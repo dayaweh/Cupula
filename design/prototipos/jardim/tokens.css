@@ -94,6 +94,7 @@
 
   --positivo:       light-dark(oklch(40% 0.07 155),    oklch(85% 0.07 155));
   --negativo:       light-dark(oklch(45% 0.11 30),     oklch(82% 0.08 30));
+  --mascara:        oklch(0% 0 0); /* só para mask-image: opaco */
   --veu:            light-dark(oklch(30% 0.04 350 / 0.32), oklch(10% 0.02 340 / 0.6));
 
   /* ======================= COR · áreas =======================
@@ -190,6 +191,7 @@
   --t-26: 1.625rem;
   --t-32: 2rem;
   --t-saudacao: clamp(2.75rem, 1.9rem + 3.6vw, 4.75rem);
+  --t-clima: clamp(2rem, 1.5rem + 1.7vw, 3rem);
   --t-titulo-nota: clamp(2.5rem, 1.9rem + 2.6vw, 3.75rem);
 
   --peso-normal: 400;

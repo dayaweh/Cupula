@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-area="notas">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Reforma da cozinha · Anotações · Cúpula</title>
+  <script>
+    /* Aplica tema e estado da barra lateral antes da primeira pintura (sem flash). */
+    (function () {
+      var d = document.documentElement, t = "sistema", l = "";
+      try {
+        t = localStorage.getItem("cupula:tema") || "sistema";
+        l = localStorage.getItem("cupula:lateral") || "";
+      } catch (e) {}
+      d.dataset.temaPref = t;
+      if (t === "claro" || t === "escuro") d.dataset.tema = t;
+      if (l === "recolhida") d.dataset.lateral = "recolhida";
+    })();
+  </script>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="estilos.css">
+</head>
+<body>
+  <a class="pular" href="#conteudo">Pular para o conteúdo</a>
+
+  <!-- Conjunto único de ícones: grade 24, traço 1.6, pontas redondas -->
+  <svg class="icones-base" aria-hidden="true" focusable="false" width="0" height="0">
+    <defs>
+      <symbol id="i-inicio" viewBox="0 0 24 24"><path d="M4 11.2 12 4.5l8 6.7V19a1.25 1.25 0 0 1-1.25 1.25H15v-5.5H9v5.5H5.25A1.25 1.25 0 0 1 4 19z"/></symbol>
+      <symbol id="i-calendario" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14.5" rx="3"/><path d="M4 10.25h16M8.5 3.5v4M15.5 3.5v4"/></symbol>
+      <symbol id="i-notas" viewBox="0 0 24 24"><path d="M7 3.5h7L18.5 8v11a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5z"/><path d="M13.75 3.75V8.25h4.5M9 12.5h6M9 16h3.5"/></symbol>
+      <symbol id="i-metas" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.25"/><path d="M12 12h.01"/></symbol>
+      <symbol id="i-financas" viewBox="0 0 24 24"><path d="M4 8.25A2.25 2.25 0 0 1 6.25 6H17a1 1 0 0 1 1 1v1.5"/><path d="M4 8.25v8.5A2.25 2.25 0 0 0 6.25 19H19a1 1 0 0 0 1-1V9.5a1 1 0 0 0-1-1H4.2"/><path d="M16 13.75h.01"/></symbol>
+      <symbol id="i-projetos" viewBox="0 0 24 24"><path d="m12 4-8 4.25L12 12.5l8-4.25z"/><path d="m4 12.25 8 4.25 8-4.25M4 16.25l8 4.25 8-4.25"/></symbol>
+      <symbol id="i-pessoas" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.25"/><path d="M3.25 19.5c.55-3.1 2.85-4.75 5.75-4.75s5.2 1.65 5.75 4.75M15.75 5.6a3.25 3.25 0 0 1 0 5.8M17.75 15.1c1.65.65 2.65 2.05 3 4.4"/></symbol>
+      <symbol id="i-viagens" viewBox="0 0 24 24"><path d="M20.5 3.5 3.5 10.25l6.75 2.75L13 19.75z"/><path d="m10.25 13 4.25-4.25"/></symbol>
+      <symbol id="i-sonhos" viewBox="0 0 24 24"><path d="M18.5 14.75A7.5 7.5 0 0 1 9.25 5.5a7.5 7.5 0 1 0 9.25 9.25z"/><path d="M17 4v3.5M15.25 5.75h3.5"/></symbol>
+      <symbol id="i-busca" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></symbol>
+      <symbol id="i-lateral" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M9.5 4.5v15"/></symbol>
+      <symbol id="i-sol" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.75"/><path d="M12 3.5v1.75M12 18.75v1.75M3.5 12h1.75M18.75 12h1.75M6 6l1.25 1.25M16.75 16.75 18 18M6 18l1.25-1.25M16.75 7.25 18 6"/></symbol>
+      <symbol id="i-lua" viewBox="0 0 24 24"><path d="M19.5 14.25A7.75 7.75 0 0 1 9.75 4.5a7.75 7.75 0 1 0 9.75 9.75z"/></symbol>
+      <symbol id="i-sistema" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="11.5" rx="2.5"/><path d="M9 20h6M12 16v4"/></symbol>
+      <symbol id="i-mais" viewBox="0 0 24 24"><path d="M12 5.5v13M5.5 12h13"/></symbol>
+      <symbol id="i-seta" viewBox="0 0 24 24"><path d="m9.5 6 6 6-6 6"/></symbol>
+      <symbol id="i-fechar" viewBox="0 0 24 24"><path d="m6.5 6.5 11 11M17.5 6.5l-11 11"/></symbol>
+      <symbol id="i-lampada" viewBox="0 0 24 24"><path d="M12 3.5a5.5 5.5 0 0 0-3.4 9.85c.6.5.9 1.2.9 1.95v.45h5v-.45c0-.75.3-1.45.9-1.95A5.5 5.5 0 0 0 12 3.5z"/><path d="M9.75 18.25h4.5M10.75 20.75h2.5"/></symbol>
+      <symbol id="i-copiar" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 8.5V7A2.5 2.5 0 0 0 13 4.5H7A2.5 2.5 0 0 0 4.5 7v6A2.5 2.5 0 0 0 7 15.5h1.5"/></symbol>
+      <symbol id="i-pontos" viewBox="0 0 24 24"><path d="M6 12h.01M12 12h.01M18 12h.01"/></symbol>
+    </defs>
+  </svg>
+
+  <div class="atmosfera" aria-hidden="true"></div>
+
+  <div class="app">
+    <!-- ===================== BARRA LATERAL ===================== -->
+    <aside class="lateral" id="lateral" aria-label="Barra lateral">
+      <div class="lateral__topo">
+        <a class="marca" href="index.html" aria-label="Cúpula, ir para o Início">
+          <svg class="marca__sinal" viewBox="0 0 28 28" aria-hidden="true"><path d="M4.5 21.5v-5a9.5 9.5 0 0 1 19 0v5"/><path d="M10 21.5v-4.75a4 4 0 0 1 8 0v4.75M2.75 21.5h22.5M14 7V4.5"/></svg>
+          <span class="marca__nome lateral__rotulo">Cúpula</span>
+        </a>
+        <button class="botao-icone lateral__fechar" type="button" data-fechar-gaveta aria-label="Fechar menu">
+          <svg class="icone" aria-hidden="true"><use href="#i-fechar"/></svg>
+        </button>
+      </div>
+
+      <button class="buscar" type="button" data-abrir-paleta aria-label="Buscar ou executar um comando (Ctrl K)" aria-keyshortcuts="Control+K">
+        <svg class="icone" aria-hidden="true"><use href="#i-busca"/></svg>
+        <span class="lateral__rotulo">Buscar</span>
+        <kbd class="tecla lateral__rotulo">Ctrl K</kbd>
+      </button>
+
+      <nav class="areas" aria-label="Áreas">
+        <ul>
+          <li><a class="area" href="index.html" data-atmosfera="inicio" style="--a-suave:var(--area-inicio-suave);--a-tinta:var(--area-inicio-tinta)" title="Início"><span class="area__icone"><svg class="icone" aria-hidden="true"><use href="#i-inicio"/></svg></span><span class="lateral__rotulo">Início</span></a></li>
+          <li><a class="area" href="#" data-atmosfera="calendario" style="--a-suave:var(--area-calendario-suave);--a-tinta:var(--area-calendario-tinta)" title="Calendário"><span class="area__icone"><svg class="icone" aria-hidden="true"><use href="#i-calendario"/></svg></span><span class="lateral__rotulo">Calendário</span><span class="area__conta lateral__rotulo" aria-label="5 eventos hoje">5</span></a></li>
+          <li><a class="area" href="nota.html" aria-current="true" data-atmosfera="notas" style="--a-suave:var(--area-notas-suave);--a-tinta:var(--area-notas-tinta)" title="Anotações"><span class="area__icone"><svg class="icone" aria-hidden="true"><use href="#i-notas"/></svg></span><span class="lateral__rotulo">Anotações</span></a></li>
+          <li><a class="area" href="#" data-atmosfera="metas" style="--a-suave:var(--area-metas-suave);--a-tinta:var(--area-metas-tinta)" title="Metas e Hábitos"><span class="area__icone"><svg class="icone" aria-hidden="true"><use href="#i-metas"/></svg></span><span class="lateral__rotulo">Metas e Hábitos</span></a></li>
+          <li><a class="area" href="#" data-atmosfera="financas" style="--a-suave:var(--area-financas-suave);--a-tinta:var(--area-financas-tinta)" title="Finanças"><span class="area__icone"><svg class="icone" aria-hidden="true"><use href="#i-financas"/></svg></span><span class="lateral__rotulo">Finanças</span></a></li>
+          <li><a class="area" href="#" data-atmosfera="projetos" style="--a-suave:var(--area-projetos-suave);--a-tinta:var(--area-projetos-tinta)" title="Projetos"><span class="area__icone"><svg class="icone" aria-hidden="true"><use href="#i-projetos"/></svg></span><span class="lateral__rotulo">Projetos</span></a></li>
+          <li><a class="area" href="#" data-atmosfera="pessoas" style="--a-suave:var(--area-pessoas-suave);--a-tinta:var(--area-pessoas-tinta)" title="Pessoas"><span class="area__icone"><svg class="icone" aria-hidden="true"><use href="#i-pessoas"/></svg></span><span class="lateral__rotulo">Pessoas</span><span class="area__conta lateral__rotulo" aria-label="1 aniversário amanhã">1</span></a></li>
+          <li><a class="area" href="#" data-atmosfera="viagens" style="--a-suave:var(--area-viagens-suave);--a-tinta:var(--area-viagens-tinta)" title="Viagens"><span class="area__icone"><svg class="icone" aria-hidden="true"><use href="#i-viagens"/></svg></span><span class="lateral__rotulo">Viagens</span></a></li>
+          <li><a class="area" href="#" data-atmosfera="sonhos" style="--a-suave:var(--area-sonhos-suave);--a-tinta:var(--area-sonhos-tinta)" title="Quadro dos Sonhos"><span class="area__icone"><svg class="icone" aria-hidden="true"><use href="#i-sonhos"/></svg></span><span class="lateral__rotulo">Quadro dos Sonhos</span></a></li>
+        </ul>
+      </nav>
+
+      <nav class="paginas lateral__rotulo" aria-labelledby="paginas-titulo">
+        <div class="lateral__secao-topo">
+          <h2 class="lateral__secao" id="paginas-titulo">Páginas</h2>
+          <button class="botao-icone" type="button" aria-label="Nova página"><svg class="icone" aria-hidden="true"><use href="#i-mais"/></svg></button>
+        </div>
+        <ul class="arvore">
+          <li>
+            <div class="arvore__linha">
+              <button class="arvore__seta" type="button" aria-expanded="false" aria-controls="ramo-diario" aria-label="Abrir ou fechar Diário"><svg class="icone" aria-hidden="true"><use href="#i-seta"/></svg></button>
+              <a class="pagina" href="#"><span class="pagina__emoji" aria-hidden="true">📓</span>Diário</a>
+            </div>
+            <ul id="ramo-diario" hidden>
+              <li><div class="arvore__linha"><span class="arvore__vazio"></span><a class="pagina" href="#">Novembro de 2026</a></div></li>
+              <li><div class="arvore__linha"><span class="arvore__vazio"></span><a class="pagina" href="#">Outubro de 2026</a></div></li>
+            </ul>
+          </li>
+          <li>
+            <div class="arvore__linha">
+              <button class="arvore__seta" type="button" aria-expanded="true" aria-controls="ramo-casa" aria-label="Abrir ou fechar Casa Nova"><svg class="icone" aria-hidden="true"><use href="#i-seta"/></svg></button>
+              <a class="pagina" href="#"><span class="pagina__emoji" aria-hidden="true">🏡</span>Casa Nova</a>
+            </div>
+            <ul id="ramo-casa">
+              <li><div class="arvore__linha"><span class="arvore__vazio"></span><a class="pagina" href="nota.html" aria-current="page"><span class="pagina__emoji" aria-hidden="true">🍳</span>Reforma da cozinha</a></div></li>
+              <li><div class="arvore__linha"><span class="arvore__vazio"></span><a class="pagina" href="#"><span class="pagina__emoji" aria-hidden="true">🧾</span>Orçamentos</a></div></li>
+              <li><div class="arvore__linha"><span class="arvore__vazio"></span><a class="pagina" href="#"><span class="pagina__emoji" aria-hidden="true">📦</span>Lista da mudança</a></div></li>
+            </ul>
+          </li>
+          <li>
+            <div class="arvore__linha">
+              <button class="arvore__seta" type="button" aria-expanded="false" aria-controls="ramo-leituras" aria-label="Abrir ou fechar Leituras"><svg class="icone" aria-hidden="true"><use href="#i-seta"/></svg></button>
+              <a class="pagina" href="#"><span class="pagina__emoji" aria-hidden="true">📚</span>Leituras</a>
+            </div>
+            <ul id="ramo-leituras" hidden>
+              <li><div class="arvore__linha"><span class="arvore__vazio"></span><a class="pagina" href="#">Torto Arado</a></div></li>
+              <li><div class="arvore__linha"><span class="arvore__vazio"></span><a class="pagina" href="#">A hora da estrela</a></div></li>
+            </ul>
+          </li>
+          <li><div class="arvore__linha"><span class="arvore__vazio"></span><a class="pagina" href="#"><span class="pagina__emoji" aria-hidden="true">🌿</span>Plantas da varanda</a></div></li>
+          <li><div class="arvore__linha"><span class="arvore__vazio"></span><a class="pagina" href="#"><span class="pagina__emoji" aria-hidden="true">🍲</span>Receitas de domingo</a></div></li>
+        </ul>
+      </nav>
+
+      <div class="lateral__pe">
+        <span class="avatar avatar--eu" aria-hidden="true">D</span>
+        <p class="lateral__rotulo"><strong>Dã</strong><span>Tudo guardado neste computador</span></p>
+      </div>
+    </aside>
+    <div class="veu" data-fechar-gaveta aria-hidden="true"></div>
+
+    <!-- ===================== PALCO ===================== -->
+    <div class="palco">
+      <header class="topo">
+        <button class="botao-icone" type="button" id="alternar-lateral" aria-controls="lateral" aria-expanded="true" aria-label="Recolher ou abrir a barra lateral">
+          <svg class="icone" aria-hidden="true"><use href="#i-lateral"/></svg>
+        </button>
+        <nav class="trilha" aria-label="Trilha de navegação">
+          <ol>
+            <li><a href="index.html">Início</a></li>
+            <li><a href="#">Anotações</a></li>
+            <li><a href="#">Casa Nova</a></li>
+            <li><span aria-current="page">Reforma da cozinha</span></li>
+          </ol>
+        </nav>
+        <div class="topo__acoes">
+          <span class="topo__info">Editada hoje às 08:47</span>
+          <button class="botao-icone topo__busca" type="button" data-abrir-paleta aria-label="Buscar (Ctrl K)">
+            <svg class="icone" aria-hidden="true"><use href="#i-busca"/></svg>
+          </button>
+          <fieldset class="tema">
+            <legend class="vo">Tema</legend>
+            <span class="tema__marca" aria-hidden="true"></span>
+            <input class="vo" type="radio" name="tema" id="tema-claro" value="claro">
+            <label for="tema-claro" title="Claro"><svg class="icone" aria-hidden="true"><use href="#i-sol"/></svg><span class="vo">Claro</span></label>
+            <input class="vo" type="radio" name="tema" id="tema-sistema" value="sistema" checked>
+            <label for="tema-sistema" title="Seguir o sistema"><svg class="icone" aria-hidden="true"><use href="#i-sistema"/></svg><span class="vo">Seguir o sistema</span></label>
+            <input class="vo" type="radio" name="tema" id="tema-escuro" value="escuro">
+            <label for="tema-escuro" title="Escuro"><svg class="icone" aria-hidden="true"><use href="#i-lua"/></svg><span class="vo">Escuro</span></label>
+          </fieldset>
+          <button class="botao-icone" type="button" aria-label="Mais opções da página"><svg class="icone" aria-hidden="true"><use href="#i-pontos"/></svg></button>
+        </div>
+      </header>
+
+      <main class="nota-palco" id="conteudo" tabindex="-1">
+        <div class="capa" aria-hidden="true">
+          <!-- estufa: arcos de um jardim de inverno -->
+          <svg class="capa__desenho" viewBox="0 0 360 200" focusable="false">
+            <path d="M20 200V110a80 80 0 0 1 160 0v90M52 200v-88a48 48 0 0 1 96 0v88M100 30v170M20 118h160M20 160h160"/>
+            <path d="M196 200v-62a56 56 0 0 1 112 0v62M224 200v-60a28 28 0 0 1 56 0v60M252 82v118M196 150h112"/>
+            <path d="M322 200v-30a14 14 0 0 1 28 0v30M336 156v44M4 200h352"/>
+          </svg>
+        </div>
+
+        <div class="nota-grade">
+          <article class="nota" aria-labelledby="nota-titulo">
+            <div class="nota__icone" role="img" aria-label="Ícone da página: frigideira">🍳</div>
+            <h1 class="nota__titulo" id="nota-titulo">Reforma da cozinha</h1>
+            <div class="nota__meta">
+              <span>Criada em 02/10/2026</span>
+              <ul class="etiquetas" aria-label="Tags">
+                <li><a class="etiqueta" href="#">#casa-nova</a></li>
+                <li><a class="etiqueta" href="#">#reforma</a></li>
+                <li><a class="etiqueta" href="#">#orçamento</a></li>
+              </ul>
+            </div>
+
+            <div class="prosa">
+              <p>A ideia é trocar os armários, a bancada e a iluminação sem mexer no encanamento. Conversei com o <a class="mencao" href="#">@Rafael Monteiro</a> no sábado e ele topou emprestar a serra de bancada. Os valores detalhados estão em <a class="elo" href="#"><span aria-hidden="true">[[</span>Orçamentos<span aria-hidden="true">]]</span></a>, e aqui fica só o que já foi decidido.</p>
+
+              <h2 id="decidido">O que já está decidido</h2>
+              <ul class="lista-tarefas">
+                <li><label class="tarefa"><input type="checkbox" class="caixa" checked><span class="tarefa__nome">Armários em freijó, portas lisas, sem puxador aparente</span></label></li>
+                <li><label class="tarefa"><input type="checkbox" class="caixa" checked><span class="tarefa__nome">Bancada em quartzo cinza-claro, formato em L</span></label></li>
+                <li><label class="tarefa"><input type="checkbox" class="caixa"><span class="tarefa__nome">Escolher os pendentes sobre a bancada</span></label></li>
+                <li><label class="tarefa"><input type="checkbox" class="caixa"><span class="tarefa__nome">Confirmar a data de instalação com a marcenaria</span></label></li>
+              </ul>
+
+              <blockquote class="citacao">
+                <p>Cozinha boa é a que dá vontade de cozinhar numa terça-feira.</p>
+                <footer>Dona Cecília Arantes, marceneira</footer>
+              </blockquote>
+
+              <div class="destaque" role="note">
+                <svg class="icone" aria-hidden="true"><use href="#i-lampada"/></svg>
+                <p><strong>Prazo combinado.</strong> A marcenaria entrega até 18/12/2026. Atraso acima de 7 dias dá 5% de desconto no valor final.</p>
+              </div>
+
+              <h2 id="orcamentos">Orçamentos recebidos</h2>
+              <p>Três fornecedores fecham a obra inteira. O total cabe na reserva separada para a casa, com folga de R$ 1.770,00.</p>
+              <div class="tabela-rolagem" role="region" aria-label="Tabela de orçamentos" tabindex="0">
+                <table class="tabela">
+                  <thead>
+                    <tr><th scope="col">Fornecedor</th><th scope="col">Item</th><th scope="col" class="dir">Valor</th><th scope="col" class="dir">Prazo</th></tr>
+                  </thead>
+                  <tbody>
+                    <tr><th scope="row">Marcenaria Arantes</th><td>Armários sob medida</td><td class="dir">R$ 14.800,00</td><td class="dir">35 dias</td></tr>
+                    <tr><th scope="row">Pedras Itaúna</th><td>Bancada em quartzo</td><td class="dir">R$ 6.250,00</td><td class="dir">15 dias</td></tr>
+                    <tr><th scope="row">Elétrica Bonfim</th><td>Pontos e iluminação</td><td class="dir">R$ 2.180,00</td><td class="dir">4 dias</td></tr>
+                  </tbody>
+                  <tfoot>
+                    <tr><th scope="row" colspan="2">Total</th><td class="dir">R$ 23.230,00</td><td class="dir"></td></tr>
+                  </tfoot>
+                </table>
+              </div>
+
+              <hr class="divisor">
+
+              <h3 id="calculo">Conta da bancada</h3>
+              <p>Para conferir o orçamento da pedra, medi os dois trechos do L. O fornecedor arredondou para <code>R$ 6.250,00</code>.</p>
+              <figure class="codigo">
+                <figcaption class="codigo__topo"><span>Python</span><button class="botao-fantasma" type="button" data-copiar="codigo-bancada"><svg class="icone" aria-hidden="true"><use href="#i-copiar"/></svg><span>Copiar</span></button></figcaption>
+                <pre tabindex="0"><code id="codigo-bancada"><span class="c-com"># bancada em L, 60 cm de profundidade</span>
+<span class="c-nom">trecho_a</span> = <span class="c-num">2.40</span> * <span class="c-num">0.60</span>   <span class="c-com"># 1,44 m²</span>
+<span class="c-nom">trecho_b</span> = <span class="c-num">1.35</span> * <span class="c-num">0.60</span>   <span class="c-com"># 0,81 m²</span>
+<span class="c-nom">area</span> = trecho_a + trecho_b  <span class="c-com"># 2,25 m²</span>
+<span class="c-nom">custo</span> = area * <span class="c-num">2780</span>        <span class="c-com"># R$ 6.255,00</span></code></pre>
+              </figure>
+
+              <h2 id="proximos">Próximos passos</h2>
+              <p>Antes de qualquer instalação, esvaziar os armários antigos seguindo a <a class="elo" href="#"><span aria-hidden="true">[[</span>Lista da mudança<span aria-hidden="true">]]</span></a>. A <a class="mencao" href="#">@Helena Prado</a> indicou um eletricista de confiança, falta só ligar para ele. Para voltar ao dia, é só abrir o <a class="ligacao" href="index.html">Início</a>.</p>
+            </div>
+
+            <aside class="retornos" aria-labelledby="retornos-titulo">
+              <h2 id="retornos-titulo">Mencionada em 2 páginas</h2>
+              <ul>
+                <li><a class="retorno" href="#"><strong>🧾 Orçamentos</strong><span>“…comparar com os valores da Reforma da cozinha antes de fechar…”</span></a></li>
+                <li><a class="retorno" href="#"><strong>📓 Diário, 07/11/2026</strong><span>“Sábado bom. Medimos a bancada com o Rafael e…”</span></a></li>
+              </ul>
+            </aside>
+          </article>
+
+          <nav class="sumario" aria-labelledby="sumario-titulo">
+            <h2 id="sumario-titulo">Nesta página</h2>
+            <ol>
+              <li><a href="#decidido">O que já está decidido</a></li>
+              <li><a href="#orcamentos">Orçamentos recebidos</a></li>
+              <li><a class="nivel-3" href="#calculo">Conta da bancada</a></li>
+              <li><a href="#proximos">Próximos passos</a></li>
+            </ol>
+          </nav>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Paleta de comandos -->
+  <dialog class="paleta" id="paleta" aria-label="Buscar ou executar um comando">
+    <div class="paleta__campo">
+      <svg class="icone" aria-hidden="true"><use href="#i-busca"/></svg>
+      <label class="vo" for="paleta-campo">Buscar páginas, pessoas e comandos</label>
+      <input id="paleta-campo" type="text" placeholder="Buscar páginas, pessoas e comandos" autocomplete="off">
+      <kbd class="tecla">Esc</kbd>
+    </div>
+    <ul class="paleta__lista" id="paleta-lista">
+      <li><a href="index.html"><svg class="icone" aria-hidden="true"><use href="#i-inicio"/></svg>Ir para o Início</a></li>
+      <li><a href="nota.html"><svg class="icone" aria-hidden="true"><use href="#i-notas"/></svg>Reforma da cozinha<span>Anotações · Casa Nova</span></a></li>
+      <li><a href="#"><svg class="icone" aria-hidden="true"><use href="#i-calendario"/></svg>Novo evento no Calendário</a></li>
+      <li><a href="#"><svg class="icone" aria-hidden="true"><use href="#i-financas"/></svg>Registrar um gasto</a></li>
+      <li><a href="#"><svg class="icone" aria-hidden="true"><use href="#i-pessoas"/></svg>Helena Prado<span>Pessoas</span></a></li>
+      <li><a href="#"><svg class="icone" aria-hidden="true"><use href="#i-sonhos"/></svg>Abrir o Quadro dos Sonhos</a></li>
+    </ul>
+    <p class="paleta__vazio" id="paleta-vazio" hidden>Nada encontrado. Pressione Enter para guardar como anotação.</p>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>
