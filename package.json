@@ -27,8 +27,12 @@
     "check": "npm run typecheck && npm run lint && npm run test"
   },
   "devDependencies": {
+    "@testing-library/jest-dom": "7.0.1",
+    "@testing-library/react": "16.3.3",
+    "@testing-library/user-event": "14.6.10",
     "@types/node": "26.6.6",
     "eslint": "10.14.0",
+    "jsdom": "31.0.0",
     "prettier": "3.10.0",
     "tsx": "4.23.15",
     "typescript": "6.0.3",

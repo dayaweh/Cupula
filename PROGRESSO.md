@@ -36,7 +36,7 @@ Atualizado em 12/11/2026. Este arquivo permite retomar o trabalho em qualquer se
 ## Depende do dono do produto
 
 - GitHub: o `gh` não está autenticado neste computador. Para criar o repositório privado e ativar o CI, rodar `gh auth login`.
-- Escolher a direção visual depois de abrir os três protótipos.
+- (resolvido em 12/11/2026) Direção visual: Ateliê como base, com a saudação grande e a atmosfera por área do Jardim de Inverno em versão discreta.
 
 ## Achados abertos
 
