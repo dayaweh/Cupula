@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.base.json",
+  "include": ["packages/*/src", "apps/server/src", "scripts", "*.config.ts"],
+  "exclude": ["packages/ui", "node_modules"]
+}

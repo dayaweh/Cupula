@@ -1,0 +1,17 @@
+{
+  "name": "@cupula/domain",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@cupula/contracts": "0.0.0",
+    "@cupula/crypto": "0.0.0",
+    "@cupula/db": "0.0.0",
+    "@cupula/storage": "0.0.0",
+    "file-type": "22.3.0",
+    "zod": "4.6.7"
+  }
+}

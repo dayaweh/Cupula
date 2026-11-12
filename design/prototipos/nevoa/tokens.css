@@ -1,0 +1,234 @@
+/* ==========================================================================
+   CÚPULA · direção "Névoa" · tokens de design
+   Toda cor do protótipo mora aqui, em OKLCH. Cada token de cor traz os dois
+   modos lado a lado: light-dark(claro, escuro). O modo ativo é decidido por
+   `color-scheme` (ver o fim do arquivo), então "seguir o sistema" funciona
+   até sem JavaScript.
+   ========================================================================== */
+
+/* ---------- Fontes locais (sem CDN) ---------- */
+@font-face {
+  font-family: "Bricolage Grotesque";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 800;
+  src: url("fonts/bricolage-grotesque-latin-opsz-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Bricolage Grotesque";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 800;
+  src: url("fonts/bricolage-grotesque-latin-ext-opsz-normal.woff2") format("woff2-variations");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Hanken Grotesk";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("fonts/hanken-grotesk-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Hanken Grotesk";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("fonts/hanken-grotesk-latin-ext-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Hanken Grotesk";
+  font-style: italic;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("fonts/hanken-grotesk-latin-wght-italic.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Hanken Grotesk";
+  font-style: italic;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("fonts/hanken-grotesk-latin-ext-wght-italic.woff2") format("woff2-variations");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+:root {
+  /* ======================================================================
+     COR · neutros (branco quente de manhã fria / azul-noite quente)
+     ====================================================================== */
+  --fundo:            light-dark(oklch(98% 0.005 250),   oklch(21% 0.02 260));
+  --fundo-recuado:    light-dark(oklch(96.4% 0.008 252), oklch(18.6% 0.02 260));
+  --superficie:       light-dark(oklch(99.6% 0.002 250), oklch(24.6% 0.022 260));
+  --superficie-alta:  light-dark(oklch(99.8% 0.001 250), oklch(27.5% 0.024 260));
+  --superficie-funda: light-dark(oklch(95.6% 0.009 254), oklch(19.4% 0.02 260));
+  --realce:           light-dark(oklch(94% 0.012 256),   oklch(29% 0.026 260));
+
+  --borda:            light-dark(oklch(91% 0.011 255),   oklch(31% 0.022 260));
+  --borda-forte:      light-dark(oklch(84% 0.016 257),   oklch(39% 0.026 260));
+  --borda-controle:   light-dark(oklch(58% 0.03 260),    oklch(64% 0.03 258));
+
+  --texto:            light-dark(oklch(27% 0.026 262),   oklch(93.5% 0.01 255));
+  --texto-suave:      light-dark(oklch(42% 0.026 260),   oklch(80% 0.018 256));
+  --texto-tenue:      light-dark(oklch(50% 0.024 258),   oklch(70% 0.022 256));
+
+  /* ---------- Acento de ação: índigo acinzentado ---------- */
+  --acento:           light-dark(oklch(45% 0.07 265),    oklch(80% 0.065 268));
+  --acento-vivo:      light-dark(oklch(39% 0.075 265),   oklch(86% 0.055 268));
+  --sobre-acento:     light-dark(oklch(98.5% 0.006 260), oklch(21% 0.03 265));
+  --acento-nevoa:     light-dark(oklch(93.5% 0.022 265), oklch(31% 0.04 266));
+  --foco:             light-dark(oklch(52% 0.11 265),    oklch(80% 0.09 268));
+  --selecao:          light-dark(oklch(88% 0.04 265),    oklch(40% 0.06 266));
+
+  /* ======================================================================
+     COR · assinatura de cada área
+     -nevoa = fundo pastel · -meio = preenchimento (barras) · -tinta = ícone e texto
+     ====================================================================== */
+  --calendario-nevoa: light-dark(oklch(93.5% 0.026 238), oklch(31% 0.035 240));
+  --calendario-meio:  light-dark(oklch(60% 0.07 240),    oklch(72% 0.07 238));
+  --calendario-tinta: light-dark(oklch(42% 0.07 242),    oklch(85% 0.055 236));
+
+  --notas-nevoa:      light-dark(oklch(94.5% 0.04 88),   oklch(31% 0.035 80));
+  --notas-meio:       light-dark(oklch(60% 0.09 78),     oklch(76% 0.08 84));
+  --notas-tinta:      light-dark(oklch(43% 0.075 72),    oklch(87% 0.065 88));
+
+  --financas-nevoa:   light-dark(oklch(93.5% 0.03 152),  oklch(30.5% 0.032 155));
+  --financas-meio:    light-dark(oklch(59% 0.065 155),   oklch(73% 0.065 155));
+  --financas-tinta:   light-dark(oklch(41% 0.06 156),    oklch(86% 0.055 154));
+
+  --metas-nevoa:      light-dark(oklch(94% 0.035 55),    oklch(31.5% 0.035 50));
+  --metas-meio:       light-dark(oklch(62% 0.1 50),      oklch(76% 0.08 55));
+  --metas-tinta:      light-dark(oklch(44% 0.085 46),    oklch(87% 0.06 58));
+
+  --pessoas-nevoa:    light-dark(oklch(93.8% 0.028 12),  oklch(31.5% 0.035 10));
+  --pessoas-meio:     light-dark(oklch(61% 0.085 12),    oklch(75% 0.07 12));
+  --pessoas-tinta:    light-dark(oklch(43% 0.08 10),     oklch(86.5% 0.05 12));
+
+  --viagens-nevoa:    light-dark(oklch(93.5% 0.027 196), oklch(30.5% 0.032 198));
+  --viagens-meio:     light-dark(oklch(59% 0.06 198),    oklch(73% 0.06 196));
+  --viagens-tinta:    light-dark(oklch(41% 0.055 200),   oklch(86% 0.05 194));
+
+  --sonhos-nevoa:     light-dark(oklch(93.5% 0.028 300), oklch(31.5% 0.04 298));
+  --sonhos-meio:      light-dark(oklch(61% 0.075 300),   oklch(74% 0.07 300));
+  --sonhos-tinta:     light-dark(oklch(43% 0.075 298),   oklch(86.5% 0.055 300));
+
+  --projetos-nevoa:   light-dark(oklch(93.2% 0.012 262), oklch(31% 0.022 262));
+  --projetos-meio:    light-dark(oklch(59% 0.03 262),    oklch(72% 0.028 262));
+  --projetos-tinta:   light-dark(oklch(41% 0.032 262),   oklch(86% 0.022 262));
+
+  /* ======================================================================
+     COR · camadas translúcidas, cortinas e sombras (com alfa)
+     ====================================================================== */
+  --veu:              light-dark(oklch(98% 0.005 250 / 0.78),   oklch(21% 0.02 260 / 0.76));
+  --veu-alto:         light-dark(oklch(99.6% 0.002 250 / 0.86), oklch(27.5% 0.024 260 / 0.86));
+  --veu-borda:        light-dark(oklch(100% 0 0 / 0.7),         oklch(100% 0 0 / 0.07));
+  --cortina:          light-dark(oklch(30% 0.03 262 / 0.22),    oklch(10% 0.02 262 / 0.55));
+  --bruma-a:          light-dark(oklch(90% 0.045 238 / 0.75),   oklch(40% 0.07 242 / 0.5));
+  --bruma-b:          light-dark(oklch(91% 0.04 300 / 0.6),     oklch(38% 0.07 300 / 0.42));
+  --bruma-c:          light-dark(oklch(94% 0.04 60 / 0.6),      oklch(40% 0.05 50 / 0.26));
+  --sombra-a:         light-dark(oklch(35% 0.04 262 / 0.05),    oklch(8% 0.02 262 / 0.3));
+  --sombra-b:         light-dark(oklch(35% 0.04 262 / 0.07),    oklch(8% 0.02 262 / 0.36));
+  --sombra-c:         light-dark(oklch(35% 0.05 262 / 0.1),     oklch(8% 0.02 262 / 0.5));
+  --brilho-topo:      light-dark(oklch(100% 0 0 / 0.9),         oklch(100% 0 0 / 0.045));
+
+  /* ======================================================================
+     TIPOGRAFIA
+     ====================================================================== */
+  --fonte-titulo: "Bricolage Grotesque", "Hanken Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --fonte-texto:  "Hanken Grotesk", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --fonte-mono:   ui-monospace, "Cascadia Code", "SF Mono", Consolas, "Liberation Mono", monospace;
+
+  --t-micro: 0.75rem;     /* 12 */
+  --t-menor: 0.8125rem;   /* 13 */
+  --t-base:  0.9375rem;   /* 15 */
+  --t-nota:  1.0625rem;   /* 17, corpo de anotação */
+  --t-medio: 1.125rem;    /* 18 */
+  --t-grande: 1.375rem;   /* 22 */
+  --t-maior: 1.75rem;     /* 28 */
+  --t-saudacao: clamp(2rem, 1.35rem + 2.4vw, 3.125rem);
+  --t-titulo-nota: clamp(1.875rem, 1.4rem + 1.9vw, 2.75rem);
+
+  --peso-normal: 400;
+  --peso-medio: 500;
+  --peso-forte: 600;
+  --peso-titulo: 560;
+
+  --linha-justa: 1.12;
+  --linha-curta: 1.35;
+  --linha-base: 1.55;
+  --linha-leitura: 1.7;
+
+  --tracking-titulo: -0.022em;
+  --tracking-fino: 0.01em;
+
+  /* ======================================================================
+     ESPAÇAMENTO (base 4)
+     ====================================================================== */
+  --e-1: 0.25rem;
+  --e-2: 0.5rem;
+  --e-3: 0.75rem;
+  --e-4: 1rem;
+  --e-5: 1.25rem;
+  --e-6: 1.5rem;
+  --e-8: 2rem;
+  --e-10: 2.5rem;
+  --e-12: 3rem;
+  --e-16: 4rem;
+  --e-20: 5rem;
+
+  --lateral-aberta: 16.5rem;
+  --lateral-trilho: 4.25rem;
+  --topo-altura: 3.5rem;
+  --largura-conteudo: 73rem;
+  --largura-leitura: 44rem;
+
+  /* ======================================================================
+     RAIOS
+     ====================================================================== */
+  --raio-pp: 0.375rem;   /* 6  · marcações, kbd */
+  --raio-p:  0.5rem;     /* 8  · botões, itens de lista */
+  --raio-m:  0.75rem;    /* 12 · campos, blocos */
+  --raio-g:  1.125rem;   /* 18 · cartões */
+  --raio-gg: 1.5rem;     /* 24 · capa, diálogo */
+  --raio-total: 999px;
+
+  /* ======================================================================
+     SOMBRAS (em camadas, sempre suaves)
+     ====================================================================== */
+  --sombra-1: 0 1px 1px var(--sombra-a), 0 3px 8px -3px var(--sombra-b);
+  --sombra-2: 0 1px 1px var(--sombra-a), 0 6px 14px -6px var(--sombra-b), 0 18px 36px -20px var(--sombra-c);
+  --sombra-3: 0 2px 4px var(--sombra-a), 0 16px 32px -12px var(--sombra-b), 0 40px 80px -28px var(--sombra-c);
+  --luz-interna: inset 0 1px 0 var(--brilho-topo);
+
+  /* ======================================================================
+     MOVIMENTO
+     ====================================================================== */
+  --mola: cubic-bezier(0.3, 1.36, 0.5, 1);        /* passa um pouco do ponto e assenta */
+  --mola-leve: cubic-bezier(0.25, 1.15, 0.45, 1);
+  --suave: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --d-rapida: 140ms;
+  --d-media: 240ms;
+  --d-lenta: 420ms;
+  --d-deriva: 46s;
+
+  /* ---------- Modo: por padrão segue o sistema ---------- */
+  color-scheme: light dark;
+}
+
+/* Escolha explícita (gravada pelo botão de tema) */
+:root[data-tema="claro"]  { color-scheme: light; }
+:root[data-tema="escuro"] { color-scheme: dark; }
+
+/* Cada área expõe a própria cor-assinatura como --a-* para os componentes */
+[data-area="inicio"]     { --a-nevoa: var(--acento-nevoa);     --a-meio: var(--acento);          --a-tinta: var(--acento); }
+[data-area="calendario"] { --a-nevoa: var(--calendario-nevoa); --a-meio: var(--calendario-meio); --a-tinta: var(--calendario-tinta); }
+[data-area="notas"]      { --a-nevoa: var(--notas-nevoa);      --a-meio: var(--notas-meio);      --a-tinta: var(--notas-tinta); }
+[data-area="metas"]      { --a-nevoa: var(--metas-nevoa);      --a-meio: var(--metas-meio);      --a-tinta: var(--metas-tinta); }
+[data-area="financas"]   { --a-nevoa: var(--financas-nevoa);   --a-meio: var(--financas-meio);   --a-tinta: var(--financas-tinta); }
+[data-area="projetos"]   { --a-nevoa: var(--projetos-nevoa);   --a-meio: var(--projetos-meio);   --a-tinta: var(--projetos-tinta); }
+[data-area="pessoas"]    { --a-nevoa: var(--pessoas-nevoa);    --a-meio: var(--pessoas-meio);    --a-tinta: var(--pessoas-tinta); }
+[data-area="viagens"]    { --a-nevoa: var(--viagens-nevoa);    --a-meio: var(--viagens-meio);    --a-tinta: var(--viagens-tinta); }
+[data-area="sonhos"]     { --a-nevoa: var(--sonhos-nevoa);     --a-meio: var(--sonhos-meio);     --a-tinta: var(--sonhos-tinta); }

@@ -1,0 +1,264 @@
+/* ==========================================================================
+   CÚPULA · direção "Jardim de Inverno" · tokens de design
+   Toda cor do protótipo mora aqui. As telas só usam var(--...).
+   Cada cor é declarada com light-dark(claro, escuro): o modo é decidido por
+   `color-scheme` na raiz (sistema por padrão; data-tema força claro/escuro).
+   ========================================================================== */
+
+/* ---------- Fontes locais (sem CDN) ---------- */
+@font-face {
+  font-family: "Instrument Serif";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("fonts/instrument-serif-latin-ext-400-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Instrument Serif";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("fonts/instrument-serif-latin-400-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Instrument Serif";
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url("fonts/instrument-serif-latin-ext-400-italic.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Instrument Serif";
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url("fonts/instrument-serif-latin-400-italic.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Onest";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("fonts/onest-latin-ext-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Onest";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("fonts/onest-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* ---------- Atmosfera: cores registradas para poderem transicionar ---------- */
+@property --atm-1 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --atm-2 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
+:root {
+  color-scheme: light dark;
+
+  /* ======================= COR · neutros ======================= */
+  --fundo:          light-dark(oklch(97% 0.012 30),    oklch(22% 0.02 340));
+  --fundo-fundo:    light-dark(oklch(94.8% 0.016 30),  oklch(19% 0.018 340));
+  --superficie:     light-dark(oklch(99.3% 0.004 40),  oklch(26% 0.022 340));
+  --superficie-2:   light-dark(oklch(96% 0.013 28),    oklch(30% 0.024 340));
+  --superficie-alta: light-dark(oklch(99.6% 0.003 40), oklch(29% 0.024 340));
+  --borda:          light-dark(oklch(90.5% 0.018 25),  oklch(34% 0.024 340));
+  --borda-suave:    light-dark(oklch(93.5% 0.014 25),  oklch(30.5% 0.022 340));
+  --borda-forte:    light-dark(oklch(60% 0.035 350),   oklch(62% 0.03 340));
+
+  --tinta:          light-dark(oklch(27% 0.03 350),    oklch(93.5% 0.012 30));
+  --tinta-2:        light-dark(oklch(42% 0.03 350),    oklch(81% 0.018 20));
+  --tinta-3:        light-dark(oklch(49% 0.028 350),   oklch(72% 0.02 10));
+
+  /* ======================= COR · ação ======================= */
+  --acento:         light-dark(oklch(42% 0.08 350),    oklch(82% 0.07 350));
+  --acento-forte:   light-dark(oklch(35% 0.085 350),   oklch(88% 0.06 350));
+  --acento-suave:   light-dark(oklch(93% 0.028 350),   oklch(33% 0.045 350));
+  --sobre-acento:   light-dark(oklch(98.5% 0.008 30),  oklch(22% 0.03 345));
+  --foco:           light-dark(oklch(42% 0.08 350),    oklch(82% 0.07 350));
+  --selecao:        light-dark(oklch(88% 0.05 350),    oklch(42% 0.07 350));
+
+  --positivo:       light-dark(oklch(40% 0.07 155),    oklch(85% 0.07 155));
+  --negativo:       light-dark(oklch(45% 0.11 30),     oklch(82% 0.08 30));
+  --veu:            light-dark(oklch(30% 0.04 350 / 0.32), oklch(10% 0.02 340 / 0.6));
+
+  /* ======================= COR · áreas =======================
+     Quatro tons por área:
+     -lavagem  atmosfera de fundo (texto normal precisa passar AA sobre ela)
+     -suave    chips, ícones, selos
+     -forte    preenchimentos de progresso e marcas (3:1 sobre superfície)
+     -tinta    texto e ícone na cor da área (4.5:1 sobre lavagem/suave/superfície) */
+
+  /* Início · creme rosado */
+  --area-inicio-lavagem:     light-dark(oklch(92.5% 0.04 22),   oklch(30% 0.04 15));
+  --area-inicio-suave:       light-dark(oklch(89% 0.045 25),    oklch(37% 0.045 15));
+  --area-inicio-forte:       light-dark(oklch(60% 0.09 20),     oklch(73% 0.075 20));
+  --area-inicio-tinta:       light-dark(oklch(37% 0.075 15),    oklch(88% 0.05 20));
+
+  /* Calendário · azul-névoa */
+  --area-calendario-lavagem: light-dark(oklch(92.5% 0.032 245), oklch(30% 0.035 250));
+  --area-calendario-suave:   light-dark(oklch(88.5% 0.042 245), oklch(37% 0.042 250));
+  --area-calendario-forte:   light-dark(oklch(59% 0.075 248),   oklch(73% 0.065 245));
+  --area-calendario-tinta:   light-dark(oklch(37% 0.065 250),   oklch(88% 0.045 245));
+
+  /* Anotações · creme-âmbar */
+  --area-notas-lavagem:      light-dark(oklch(93.5% 0.052 88),  oklch(30% 0.035 80));
+  --area-notas-suave:        light-dark(oklch(89.5% 0.07 86),   oklch(37% 0.045 80));
+  --area-notas-forte:        light-dark(oklch(60% 0.095 75),    oklch(75% 0.08 82));
+  --area-notas-tinta:        light-dark(oklch(38% 0.07 70),     oklch(89% 0.06 86));
+
+  /* Metas e Hábitos · pêssego */
+  --area-metas-lavagem:      light-dark(oklch(93% 0.045 58),    oklch(30% 0.04 50));
+  --area-metas-suave:        light-dark(oklch(89% 0.062 56),    oklch(37% 0.05 50));
+  --area-metas-forte:        light-dark(oklch(60% 0.11 48),     oklch(74% 0.085 55));
+  --area-metas-tinta:        light-dark(oklch(38% 0.085 45),    oklch(88.5% 0.06 58));
+
+  /* Finanças · sálvia */
+  --area-financas-lavagem:   light-dark(oklch(93% 0.034 150),   oklch(30% 0.03 155));
+  --area-financas-suave:     light-dark(oklch(89% 0.045 150),   oklch(37% 0.038 155));
+  --area-financas-forte:     light-dark(oklch(58% 0.07 152),    oklch(73% 0.065 152));
+  --area-financas-tinta:     light-dark(oklch(36% 0.06 155),    oklch(88% 0.05 150));
+
+  /* Projetos · malva */
+  --area-projetos-lavagem:   light-dark(oklch(92.5% 0.03 330),  oklch(30% 0.035 330));
+  --area-projetos-suave:     light-dark(oklch(88.5% 0.04 330),  oklch(37% 0.042 330));
+  --area-projetos-forte:     light-dark(oklch(59% 0.075 332),   oklch(73% 0.065 330));
+  --area-projetos-tinta:     light-dark(oklch(37% 0.07 335),    oklch(88% 0.045 330));
+
+  /* Pessoas · rosa-chá */
+  --area-pessoas-lavagem:    light-dark(oklch(92.5% 0.04 5),    oklch(30% 0.04 5));
+  --area-pessoas-suave:      light-dark(oklch(88.5% 0.052 5),   oklch(37% 0.05 5));
+  --area-pessoas-forte:      light-dark(oklch(60% 0.1 5),       oklch(74% 0.08 5));
+  --area-pessoas-tinta:      light-dark(oklch(38% 0.085 5),     oklch(88% 0.05 5));
+
+  /* Viagens · água-marinha acinzentada */
+  --area-viagens-lavagem:    light-dark(oklch(93% 0.028 195),   oklch(30% 0.028 200));
+  --area-viagens-suave:      light-dark(oklch(89% 0.038 195),   oklch(37% 0.035 200));
+  --area-viagens-forte:      light-dark(oklch(58% 0.06 198),    oklch(73% 0.055 195));
+  --area-viagens-tinta:      light-dark(oklch(36% 0.05 200),    oklch(88% 0.04 195));
+
+  /* Quadro dos Sonhos · lavanda */
+  --area-sonhos-lavagem:     light-dark(oklch(92.5% 0.035 295), oklch(30% 0.04 295));
+  --area-sonhos-suave:       light-dark(oklch(88.5% 0.048 295), oklch(37% 0.05 295));
+  --area-sonhos-forte:       light-dark(oklch(60% 0.09 295),    oklch(74% 0.075 295));
+  --area-sonhos-tinta:       light-dark(oklch(38% 0.08 295),    oklch(88% 0.05 295));
+
+  /* ======================= COR · código ======================= */
+  --codigo-fundo:      light-dark(oklch(95.5% 0.014 30),  oklch(19.5% 0.018 340));
+  --codigo-tinta:      light-dark(oklch(30% 0.03 350),    oklch(90% 0.014 30));
+  --codigo-comentario: light-dark(oklch(48% 0.025 350),   oklch(70% 0.02 10));
+  --codigo-numero:     light-dark(oklch(42% 0.1 45),      oklch(82% 0.08 60));
+  --codigo-nome:       light-dark(oklch(40% 0.08 250),    oklch(82% 0.06 245));
+
+  /* ======================= SOMBRAS (em camadas) ======================= */
+  --sombra-cor-a: light-dark(oklch(35% 0.06 350 / 0.05), oklch(8% 0.02 340 / 0.28));
+  --sombra-cor-b: light-dark(oklch(35% 0.06 350 / 0.07), oklch(8% 0.02 340 / 0.34));
+  --sombra-cor-c: light-dark(oklch(35% 0.06 350 / 0.10), oklch(8% 0.02 340 / 0.42));
+  --brilho-topo:  light-dark(oklch(100% 0 0 / 0.7),      oklch(100% 0 0 / 0.045));
+
+  --sombra-1: 0 1px 1px var(--sombra-cor-a), 0 2px 6px -2px var(--sombra-cor-a);
+  --sombra-2: 0 1px 1px var(--sombra-cor-a), 0 4px 10px -4px var(--sombra-cor-b), 0 14px 28px -18px var(--sombra-cor-b);
+  --sombra-3: 0 2px 4px var(--sombra-cor-a), 0 12px 24px -8px var(--sombra-cor-b), 0 32px 64px -24px var(--sombra-cor-c);
+  --sombra-interna: inset 0 1px 0 var(--brilho-topo);
+
+  /* ======================= TIPOGRAFIA ======================= */
+  --fonte-serifada: "Instrument Serif", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  --fonte-texto: "Onest", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --fonte-mono: ui-monospace, "Cascadia Code", "SF Mono", Consolas, "Liberation Mono", monospace;
+
+  --t-12: 0.75rem;
+  --t-13: 0.8125rem;
+  --t-14: 0.875rem;
+  --t-15: 0.9375rem;
+  --t-16: 1rem;
+  --t-18: 1.125rem;
+  --t-22: 1.375rem;
+  --t-26: 1.625rem;
+  --t-32: 2rem;
+  --t-saudacao: clamp(2.75rem, 1.9rem + 3.6vw, 4.75rem);
+  --t-titulo-nota: clamp(2.5rem, 1.9rem + 2.6vw, 3.75rem);
+
+  --peso-normal: 400;
+  --peso-medio: 500;
+  --peso-forte: 600;
+
+  --linha-justa: 1.05;
+  --linha-titulo: 1.2;
+  --linha-ui: 1.4;
+  --linha-texto: 1.65;
+
+  --espaco-letras-serifada: -0.01em;
+  --espaco-letras-rotulo: 0.01em;
+
+  /* ======================= ESPAÇAMENTO (base 4) ======================= */
+  --e-1: 0.25rem;
+  --e-2: 0.5rem;
+  --e-3: 0.75rem;
+  --e-4: 1rem;
+  --e-5: 1.25rem;
+  --e-6: 1.5rem;
+  --e-8: 2rem;
+  --e-10: 2.5rem;
+  --e-12: 3rem;
+  --e-16: 4rem;
+  --e-20: 5rem;
+
+  /* ======================= RAIOS ======================= */
+  --raio-p: 8px;
+  --raio-m: 12px;
+  --raio-g: 20px;
+  --raio-gg: 28px;
+  --raio-total: 999px;
+
+  /* ======================= MEDIDAS ======================= */
+  --lateral-largura: 272px;
+  --lateral-recolhida: 72px;
+  --topo-altura: 60px;
+  --conteudo-max: 1240px;
+  --nota-max: 720px;
+  --alvo-toque: 44px;
+  --traco-icone: 1.6;
+
+  /* ======================= MOVIMENTO ======================= */
+  --dur-1: 120ms;
+  --dur-2: 220ms;
+  --dur-3: 420ms;
+  --dur-atmosfera: 900ms;
+  --curva-saida: cubic-bezier(0.22, 1, 0.36, 1);
+  --curva-padrao: cubic-bezier(0.4, 0, 0.2, 1);
+  --curva-mola: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+/* Mola de verdade onde o navegador suporta linear() */
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    --curva-mola: linear(0, 0.009, 0.035 2.1%, 0.141, 0.281 6.7%, 0.723 12.9%, 0.938 16.7%, 1.017, 1.077, 1.121, 1.149 24.3%, 1.159, 1.163, 1.161, 1.154 29.9%, 1.129 32.8%, 1.051 39.6%, 1.017 43.1%, 0.991, 0.977 51%, 0.974 53.8%, 0.975 57.1%, 0.997 69.8%, 1.003 76.9%, 1.004 83.8%, 1);
+  }
+}
+
+/* Preferência explícita do usuário (definida pelo script do <head>) */
+:root[data-tema="claro"]  { color-scheme: light; }
+:root[data-tema="escuro"] { color-scheme: dark; }
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-1: 0ms;
+    --dur-2: 0ms;
+    --dur-3: 0ms;
+    --dur-atmosfera: 0ms;
+  }
+}

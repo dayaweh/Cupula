@@ -1,0 +1,269 @@
+/* ==========================================================================
+   CÚPULA · direção "Ateliê" · tokens
+   Papel, cerâmica, caderno bem cuidado.
+
+   Toda cor do protótipo mora aqui, em OKLCH.
+   Cada token de cor usa light-dark(claro, escuro): os dois modos ficam lado a
+   lado e são desenhados um a um (o escuro não é inversão do claro).
+   O modo ativo vem de `color-scheme`:
+     - sem atributo  -> segue o sistema
+     - data-tema="claro" | "escuro" -> escolha da pessoa (salva em localStorage)
+   ========================================================================== */
+
+/* ---------- Fontes locais (sem CDN) ---------- */
+@font-face {
+  font-family: "Fraunces";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("fonts/fraunces-latin-full-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Fraunces";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("fonts/fraunces-latin-ext-full-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Fraunces";
+  font-style: italic;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("fonts/fraunces-latin-full-italic.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Fraunces";
+  font-style: italic;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("fonts/fraunces-latin-ext-full-italic.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Figtree";
+  font-style: normal;
+  font-weight: 300 900;
+  font-display: swap;
+  src: url("fonts/figtree-latin-wght-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Figtree";
+  font-style: normal;
+  font-weight: 300 900;
+  font-display: swap;
+  src: url("fonts/figtree-latin-ext-wght-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Figtree";
+  font-style: italic;
+  font-weight: 300 900;
+  font-display: swap;
+  src: url("fonts/figtree-latin-wght-italic.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Figtree";
+  font-style: italic;
+  font-weight: 300 900;
+  font-display: swap;
+  src: url("fonts/figtree-latin-ext-wght-italic.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+/* ---------- Modo de cor ---------- */
+:root { color-scheme: light dark; }
+:root[data-tema="claro"] { color-scheme: light; }
+:root[data-tema="escuro"] { color-scheme: dark; }
+
+:root {
+  /* ======================= COR · neutros ======================= */
+  /* Papel: o fundo da página. Creme quente no claro, grafite quente no escuro. */
+  --papel:          light-dark(oklch(96.6% 0.013 85), oklch(21.5% 0.008 62));
+  --papel-fundo:    light-dark(oklch(94.6% 0.016 84), oklch(19% 0.008 62));
+  /* Superfícies: a "cerâmica" dos cartões. */
+  --superficie:     light-dark(oklch(99.2% 0.006 88), oklch(25.5% 0.009 62));
+  --superficie-2:   light-dark(oklch(96.2% 0.012 85), oklch(29% 0.010 62));
+  --superficie-3:   light-dark(oklch(93.2% 0.016 84), oklch(33% 0.011 62));
+  /* Linhas */
+  --linha:          light-dark(oklch(90.5% 0.015 82), oklch(31.5% 0.010 62));
+  --linha-forte:    light-dark(oklch(84% 0.020 80), oklch(38% 0.012 62));
+  --controle:       light-dark(oklch(58% 0.030 78), oklch(62% 0.016 70));
+  /* Tinta: texto */
+  --tinta:          light-dark(oklch(26% 0.016 60), oklch(93% 0.012 85));
+  --tinta-2:        light-dark(oklch(42% 0.016 65), oklch(80% 0.014 80));
+  --tinta-3:        light-dark(oklch(49% 0.016 70), oklch(70% 0.014 78));
+
+  /* ======================= COR · ação (sálvia) ======================= */
+  --acao:           light-dark(oklch(46% 0.065 152), oklch(80% 0.060 152));
+  --acao-forte:     light-dark(oklch(40% 0.065 152), oklch(86% 0.055 152));
+  --sobre-acao:     light-dark(oklch(98.5% 0.010 100), oklch(22% 0.025 152));
+  --acao-suave:     light-dark(oklch(93% 0.030 150), oklch(31% 0.030 152));
+  --acao-tinta:     light-dark(oklch(40% 0.070 152), oklch(83% 0.065 152));
+  --foco:           light-dark(oklch(50% 0.090 152), oklch(82% 0.080 152));
+
+  /* Apoio pêssego */
+  --pessego:        light-dark(oklch(86% 0.060 55), oklch(62% 0.060 55));
+  --pessego-suave:  light-dark(oklch(94% 0.030 60), oklch(31% 0.028 55));
+
+  /* ======================= COR · áreas =======================
+     Três tons por área:
+       -suave : fundo de selo, etiqueta, realce
+       -meio  : preenchimento de barra, anel, marcador
+       -tinta : ícone e texto sobre -suave ou sobre superfície            */
+  --calendario-suave: light-dark(oklch(93.5% 0.024 245), oklch(32% 0.028 245));
+  --calendario-meio:  light-dark(oklch(66% 0.060 245),   oklch(70% 0.055 245));
+  --calendario-tinta: light-dark(oklch(41% 0.065 245),   oklch(85% 0.045 245));
+
+  --notas-suave:      light-dark(oklch(94% 0.042 88),    oklch(32% 0.030 85));
+  --notas-meio:       light-dark(oklch(65.5% 0.100 82),    oklch(74% 0.075 85));
+  --notas-tinta:      light-dark(oklch(42% 0.070 75),    oklch(86% 0.060 88));
+
+  --financas-suave:   light-dark(oklch(93.5% 0.030 150), oklch(32% 0.028 152));
+  --financas-meio:    light-dark(oklch(65% 0.065 150),   oklch(70% 0.060 152));
+  --financas-tinta:   light-dark(oklch(40% 0.065 152),   oklch(85% 0.055 152));
+
+  --metas-suave:      light-dark(oklch(93.5% 0.036 58),  oklch(32% 0.030 55));
+  --metas-meio:       light-dark(oklch(66% 0.095 52),    oklch(73% 0.075 55));
+  --metas-tinta:      light-dark(oklch(43% 0.085 48),    oklch(86% 0.055 58));
+
+  --pessoas-suave:    light-dark(oklch(93.5% 0.028 12),  oklch(32% 0.028 12));
+  --pessoas-meio:     light-dark(oklch(66% 0.070 12),    oklch(72% 0.060 12));
+  --pessoas-tinta:    light-dark(oklch(42% 0.075 12),    oklch(86% 0.045 12));
+
+  --viagens-suave:    light-dark(oklch(93.5% 0.022 200), oklch(32% 0.022 200));
+  --viagens-meio:     light-dark(oklch(65% 0.050 200),   oklch(71% 0.045 200));
+  --viagens-tinta:    light-dark(oklch(40% 0.050 205),   oklch(85% 0.038 200));
+
+  --sonhos-suave:     light-dark(oklch(93.5% 0.028 300), oklch(32% 0.030 300));
+  --sonhos-meio:      light-dark(oklch(66% 0.065 300),   oklch(72% 0.060 300));
+  --sonhos-tinta:     light-dark(oklch(42% 0.075 300),   oklch(86% 0.045 300));
+
+  /* Áreas sem cor-assinatura (Início, Projetos): pedra neutra */
+  --neutro-suave:     light-dark(oklch(92.5% 0.014 80),  oklch(32% 0.010 62));
+  --neutro-meio:      light-dark(oklch(64% 0.020 78),    oklch(68% 0.014 75));
+  --neutro-tinta:     light-dark(oklch(40% 0.018 65),    oklch(84% 0.014 80));
+
+  /* ======================= COR · semânticas ======================= */
+  --positivo:         var(--financas-tinta);
+  --negativo:         light-dark(oklch(46% 0.110 35),    oklch(79% 0.080 38));
+  --aviso-suave:      var(--notas-suave);
+  --aviso-tinta:      var(--notas-tinta);
+  --codigo-fundo:     light-dark(oklch(95.2% 0.012 82),  oklch(19.5% 0.008 62));
+  --selecao:          light-dark(oklch(88% 0.050 150),   oklch(40% 0.050 152));
+
+  /* ======================= COR · materiais ======================= */
+  /* Grão de papel: tinta do ruído (o alfa regula a força da textura) */
+  --grao:             light-dark(oklch(34% 0.030 60 / 0.085), oklch(96% 0.010 85 / 0.045));
+  --grao-capa:        light-dark(oklch(34% 0.030 60 / 0.14),  oklch(96% 0.010 85 / 0.09));
+  /* Aguadas: as manchas de aquarela das capas */
+  --capa-base:        light-dark(oklch(95.5% 0.022 82),       oklch(27% 0.014 62));
+  --aguada-pessego:   light-dark(oklch(84% 0.080 52 / 0.85),  oklch(52% 0.070 50 / 0.60));
+  --aguada-ambar:     light-dark(oklch(90% 0.080 88 / 0.85),  oklch(58% 0.065 85 / 0.50));
+  --aguada-salvia:    light-dark(oklch(85% 0.060 150 / 0.80), oklch(48% 0.055 152 / 0.60));
+  --aguada-nevoa:     light-dark(oklch(86% 0.045 240 / 0.75), oklch(46% 0.050 245 / 0.60));
+  --aguada-lavanda:   light-dark(oklch(85% 0.055 300 / 0.75), oklch(48% 0.060 300 / 0.60));
+  --aguada-rosa:      light-dark(oklch(86% 0.055 12 / 0.75),  oklch(50% 0.060 12 / 0.55));
+  --aguada-agua:      light-dark(oklch(85% 0.045 200 / 0.80), oklch(47% 0.045 200 / 0.60));
+  --aguada-sol:       light-dark(oklch(93% 0.090 92 / 0.95),  oklch(80% 0.085 88 / 0.85));
+  /* Véu atrás de gaveta e diálogo */
+  --veu:              light-dark(oklch(30% 0.020 60 / 0.28),  oklch(12% 0.008 62 / 0.60));
+
+  /* ======================= SOMBRAS (em camadas, quentes) ======================= */
+  --sombra-a:         light-dark(oklch(40% 0.040 60 / 0.05), oklch(10% 0.008 62 / 0.30));
+  --sombra-b:         light-dark(oklch(40% 0.040 60 / 0.07), oklch(10% 0.008 62 / 0.36));
+  --brilho:           light-dark(oklch(100% 0 0 / 0.70),     oklch(100% 0 0 / 0.045));
+  --sombra-1: 0 1px 1px var(--sombra-a), 0 2px 5px -1px var(--sombra-a);
+  --sombra-2: 0 1px 1px var(--sombra-a), 0 3px 8px -2px var(--sombra-b), 0 12px 24px -12px var(--sombra-b);
+  --sombra-3: 0 2px 4px var(--sombra-a), 0 12px 28px -6px var(--sombra-b), 0 32px 64px -24px var(--sombra-b);
+  --relevo: inset 0 1px 0 var(--brilho);
+
+  /* ======================= TIPOGRAFIA ======================= */
+  --fonte-titulo: "Fraunces", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  --fonte-texto: "Figtree", "Segoe UI", system-ui, sans-serif;
+  --fonte-mono: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace;
+  /* Fraunces: eixo SOFT no máximo (terminais arredondados), sem "wonk" */
+  --fraunces-eixos: "SOFT" 100, "WONK" 0;
+
+  --t-11: 0.6875rem;
+  --t-12: 0.75rem;
+  --t-13: 0.8125rem;
+  --t-14: 0.875rem;
+  --t-15: 0.9375rem;
+  --t-16: 1rem;
+  --t-17: 1.0625rem;
+  --t-18: 1.125rem;
+  --t-20: 1.25rem;
+  --t-24: 1.5rem;
+  --t-30: 1.875rem;
+  --t-40: 2.5rem;
+  --t-52: 3.25rem;
+
+  --peso-leve: 380;
+  --peso-normal: 420;
+  --peso-medio: 520;
+  --peso-forte: 620;
+
+  --altura-justa: 1.15;
+  --altura-titulo: 1.25;
+  --altura-texto: 1.55;
+  --altura-leitura: 1.7;
+
+  /* ======================= ESPAÇAMENTO (base 4) ======================= */
+  --e-1: 0.25rem;
+  --e-2: 0.5rem;
+  --e-3: 0.75rem;
+  --e-4: 1rem;
+  --e-5: 1.25rem;
+  --e-6: 1.5rem;
+  --e-8: 2rem;
+  --e-10: 2.5rem;
+  --e-12: 3rem;
+  --e-16: 4rem;
+  --e-20: 5rem;
+
+  /* ======================= RAIOS ======================= */
+  --raio-1: 6px;
+  --raio-2: 10px;
+  --raio-3: 14px;
+  --raio-4: 20px;
+  --raio-total: 999px;
+
+  /* ======================= MEDIDAS ======================= */
+  --lateral-aberta: 272px;
+  --lateral-recolhida: 68px;
+  --barra-altura: 56px;
+  --barra-inferior-altura: 64px;
+  --largura-painel: 1180px;
+  --largura-leitura: 720px;
+  --alvo-toque: 44px;
+
+  /* ======================= MOVIMENTO ======================= */
+  --dur-1: 120ms;
+  --dur-2: 220ms;
+  --dur-3: 420ms;
+  --dur-mola: 560ms;
+  --suave: cubic-bezier(0.3, 0.7, 0.2, 1);
+  /* Mola com um leve repique (aproximação em linear()) */
+  --mola: linear(0, 0.009, 0.035 2.1%, 0.141 4.4%, 0.723 12.9%, 0.938 16.7%, 1.017, 1.077, 1.121, 1.149 24.3%, 1.159, 1.163, 1.161, 1.154 29.9%, 1.129 32.8%, 1.051 39.6%, 1.017 43.1%, 0.991, 0.977 51%, 0.974 53.8%, 0.975 57.1%, 0.997 69.8%, 1.003 76.9%, 1.004 83.8%, 1);
+
+  /* ======================= CAMADAS ======================= */
+  --z-barra: 10;
+  --z-lateral: 30;
+  --z-veu: 25;
+  --z-inferior: 20;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-1: 1ms;
+    --dur-2: 1ms;
+    --dur-3: 1ms;
+    --dur-mola: 1ms;
+  }
+}

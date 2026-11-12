@@ -1,0 +1,21 @@
+{
+  "name": "@cupula/server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "start": "node src/main.ts",
+    "dev": "node --watch src/main.ts"
+  },
+  "dependencies": {
+    "@cupula/contracts": "0.0.0",
+    "@cupula/domain": "0.0.0",
+    "@hono/node-server": "2.1.7",
+    "@hono/zod-openapi": "1.6.3",
+    "hono": "4.13.18",
+    "zod": "4.6.7"
+  }
+}

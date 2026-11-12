@@ -1,0 +1,9 @@
+node_modules
+dist
+data
+coverage
+package-lock.json
+packages/db/drizzle
+design/prototipos
+playwright-report
+test-results

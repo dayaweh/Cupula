@@ -1,0 +1,38 @@
+{
+  "name": "cupula",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Cúpula: painel de vida pessoal, local-first.",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=24"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*",
+    "e2e"
+  ],
+  "scripts": {
+    "start": "npm run build && npm run serve",
+    "serve": "npm run start -w @cupula/server",
+    "dev": "node scripts/dev.mjs",
+    "build": "npm run build -w @cupula/web",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "eslint . && prettier --check .",
+    "format": "prettier --write .",
+    "test": "vitest run",
+    "e2e": "npm run test -w @cupula/e2e",
+    "db:generate": "npm run generate -w @cupula/db",
+    "check": "npm run typecheck && npm run lint && npm run test"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.6",
+    "eslint": "10.14.0",
+    "prettier": "3.10.0",
+    "tsx": "4.23.15",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.72.2",
+    "vitest": "5.1.0"
+  }
+}
