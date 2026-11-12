@@ -1,0 +1,22 @@
+export * from './schema/index.ts';
+export * as schema from './schema/index.ts';
+
+export { DatabaseKeyError, openDatabase, UnencryptedMemoryDatabaseError } from './open.ts';
+export type {
+  CupulaDatabase,
+  DatabaseHandle,
+  DatabaseKeyErrorReason,
+  OpenDatabaseOptions,
+  SqliteDatabase,
+} from './open.ts';
+
+export { hasPendingMigrations, migrate } from './migrate.ts';
+export { backupDatabase, BackupDestinationExistsError, verifyDatabaseFile } from './backup.ts';
+export type { VerifyResult } from './backup.ts';
+export { isId, newId } from './id.ts';
+export { notDeleted, restore, scoped, softDelete, touch } from './scope.ts';
+export { searchIndex } from './search.ts';
+export { tagNameKey } from './tag-name.ts';
+export type { SearchDocument, SearchHit, SearchQuery, SearchRef } from './search.ts';
+export { dumpTable, listTables, loadTable, UnknownTableError } from './export.ts';
+export type { SqlValue, TableRow } from './export.ts';

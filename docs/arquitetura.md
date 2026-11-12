@@ -105,8 +105,8 @@ Tabelas da fase 0:
 | `settings`            | `key` (único por usuário), `value_json`                                                                                                                                                                                    |
 | `activity_log`        | `actor_type` (user, agent, mcp, system, sync), `actor_id`, `action` (create, update, delete, restore, custom), `entity_type`, `entity_id`, `summary`, `before_json`, `after_json`, `request_id`, `undone_at`, `undo_of_id` |
 | `links`               | `source_type`, `source_id`, `target_type`, `target_id`, `relation`, `meta_json`; único por (origem, destino, relação)                                                                                                      |
-| `tags`                | `name` (único por usuário, sem diferenciar maiúsculas), `color`                                                                                                                                                            |
-| `taggings`            | `tag_id`, `entity_type`, `entity_id`                                                                                                                                                                                       |
+| `tags`                | `name`, `name_key` (nome normalizado; único por usuário), `color`                                                                                                                                                          |
+| `taggings`            | `tag_id`, `entity_type`, `entity_id`; único por (tag, entidade)                                                                                                                                                            |
 | `files`               | `storage_key`, `sha256`, `mime`, `size`, `original_name`, `extracted_text`, `width`, `height`                                                                                                                              |
 | `attachments`         | `file_id`, `entity_type`, `entity_id`, `position`                                                                                                                                                                          |
 | `custom_field_defs`   | `entity_type`, `key`, `label`, `field_type`, `options_json`, `position`                                                                                                                                                    |
@@ -169,6 +169,6 @@ Tabela `jobs` e um laço no processo (intervalo de 30 s). Cada tipo de tarefa re
 
 ## Backup e exportação (ADR 0005)
 
-- Backup: pasta `backups/<carimbo>/` com cópia consistente do banco (API de backup do SQLite), `keystore.json`, os arquivos (ligação física quando possível, cópia quando não) e `manifest.json` com SHA-256 de cada item. Mantém os últimos 14 automáticos. Como banco e arquivos já são criptografados, o backup é sempre criptografado e depende da senha mestra.
+- Backup: pasta `backups/<carimbo>/` com cópia consistente do banco com `VACUUM INTO` (a API de backup online do SQLite não funciona com banco cifrado nesta biblioteca; a cópia é gravada em arquivo temporário e renomeada no fim), `keystore.json`, os arquivos (ligação física quando possível, cópia quando não) e `manifest.json` com SHA-256 de cada item. Mantém os últimos 14 automáticos. Como banco e arquivos já são criptografados, o backup é sempre criptografado e depende da senha mestra.
 - Verificação: confere o manifesto e abre a cópia do banco com `PRAGMA integrity_check`.
 - Exportação: JSON com todas as linhas de todas as tabelas e os arquivos decifrados. É em claro por definição; a interface avisa antes.
