@@ -45,7 +45,7 @@ data/
 ## Chaves e criptografia (ADR 0002)
 
 - Chave mestra (MK): 32 bytes aleatórios, gerada na configuração inicial.
-- KEK: Argon2id(senha mestra, sal de 16 bytes), parâmetros gravados em `keystore.json` (mínimo: 64 MiB, 3 iterações, paralelismo 1).
+- KEK: Argon2id(senha mestra normalizada em NFKC, sal de 16 bytes), parâmetros gravados em `keystore.json`. Cofres novos usam 256 MiB, 3 iterações, paralelismo 1 (cerca de 0,5 s neste computador); o mínimo aceito ao abrir é 64 MiB, 3, 1.
 - MK é embrulhada com AES-256-GCM pela KEK. Conseguir desembrulhar é a verificação da senha; não existe hash de senha separado.
 - Subchaves por HKDF-SHA256(MK, info): `cupula/db/v1`, `cupula/files/v1`, `cupula/backup/v1`.
 - Banco: SQLCipher via `better-sqlite3-multiple-ciphers`, chave bruta em hexadecimal (`PRAGMA cipher='sqlcipher'` e `PRAGMA key="x'...'"`).
@@ -55,11 +55,11 @@ data/
 
 ## Estados do servidor
 
-| Estado | Condição | O que funciona |
-|---|---|---|
-| `uninitialized` | não existe `keystore.json` | `GET /status`, `POST /auth/setup` |
-| `sealed` | existe keystore, banco fechado (processo recém-iniciado) | `GET /status`, `POST /auth/login` |
-| `open` | banco aberto | tudo, conforme a sessão |
+| Estado          | Condição                                                 | O que funciona                    |
+| --------------- | -------------------------------------------------------- | --------------------------------- |
+| `uninitialized` | não existe `keystore.json`                               | `GET /status`, `POST /auth/setup` |
+| `sealed`        | existe keystore, banco fechado (processo recém-iniciado) | `GET /status`, `POST /auth/login` |
+| `open`          | banco aberto                                             | tudo, conforme a sessão           |
 
 Com o banco aberto, a sessão do navegador pode estar `locked` (bloqueio por inatividade): a API responde `423` até `POST /auth/unlock`. As tarefas de fundo seguem rodando enquanto o processo estiver `open`.
 
@@ -98,25 +98,25 @@ Convenções:
 
 Tabelas da fase 0:
 
-| Tabela | Colunas além das padrão |
-|---|---|
-| `users` | `display_name`, `locale`, `timezone` |
-| `sessions` | `token_hash` (único), `expires_at`, `last_seen_at`, `locked_at`, `user_agent` |
-| `settings` | `key` (único por usuário), `value_json` |
-| `activity_log` | `actor_type` (user, agent, mcp, system, sync), `actor_id`, `action` (create, update, delete, restore, custom), `entity_type`, `entity_id`, `summary`, `before_json`, `after_json`, `request_id`, `undone_at`, `undo_of_id` |
-| `links` | `source_type`, `source_id`, `target_type`, `target_id`, `relation`, `meta_json`; único por (origem, destino, relação) |
-| `tags` | `name` (único por usuário, sem diferenciar maiúsculas), `color` |
-| `taggings` | `tag_id`, `entity_type`, `entity_id` |
-| `files` | `storage_key`, `sha256`, `mime`, `size`, `original_name`, `extracted_text`, `width`, `height` |
-| `attachments` | `file_id`, `entity_type`, `entity_id`, `position` |
-| `custom_field_defs` | `entity_type`, `key`, `label`, `field_type`, `options_json`, `position` |
-| `custom_field_values` | `def_id`, `entity_id`, `value_json` |
-| `life_areas` | `name`, `color`, `icon`, `position` |
-| `reminders` | `entity_type`, `entity_id`, `title`, `due_at`, `rrule`, `status` (pending, fired, done, dismissed), `snoozed_until` |
-| `notifications` | `reminder_id`, `title`, `body`, `link`, `read_at` |
-| `jobs` | `kind`, `payload_json`, `run_at`, `status` (pending, running, done, failed), `attempts`, `last_error`, `locked_at`, `finished_at` |
-| `backups` | `path`, `size`, `sha256`, `kind` (auto, manual, pre_migration), `verified_at` |
-| `search_fts` | tabela virtual FTS5: `entity_type`, `entity_id`, `user_id` (não indexados), `title`, `body`; tokenizer `unicode61 remove_diacritics 2` |
+| Tabela                | Colunas além das padrão                                                                                                                                                                                                    |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `users`               | `display_name`, `locale`, `timezone`                                                                                                                                                                                       |
+| `sessions`            | `token_hash` (único), `expires_at`, `last_seen_at`, `locked_at`, `user_agent`                                                                                                                                              |
+| `settings`            | `key` (único por usuário), `value_json`                                                                                                                                                                                    |
+| `activity_log`        | `actor_type` (user, agent, mcp, system, sync), `actor_id`, `action` (create, update, delete, restore, custom), `entity_type`, `entity_id`, `summary`, `before_json`, `after_json`, `request_id`, `undone_at`, `undo_of_id` |
+| `links`               | `source_type`, `source_id`, `target_type`, `target_id`, `relation`, `meta_json`; único por (origem, destino, relação)                                                                                                      |
+| `tags`                | `name` (único por usuário, sem diferenciar maiúsculas), `color`                                                                                                                                                            |
+| `taggings`            | `tag_id`, `entity_type`, `entity_id`                                                                                                                                                                                       |
+| `files`               | `storage_key`, `sha256`, `mime`, `size`, `original_name`, `extracted_text`, `width`, `height`                                                                                                                              |
+| `attachments`         | `file_id`, `entity_type`, `entity_id`, `position`                                                                                                                                                                          |
+| `custom_field_defs`   | `entity_type`, `key`, `label`, `field_type`, `options_json`, `position`                                                                                                                                                    |
+| `custom_field_values` | `def_id`, `entity_id`, `value_json`                                                                                                                                                                                        |
+| `life_areas`          | `name`, `color`, `icon`, `position`                                                                                                                                                                                        |
+| `reminders`           | `entity_type`, `entity_id`, `title`, `due_at`, `rrule`, `status` (pending, fired, done, dismissed), `snoozed_until`                                                                                                        |
+| `notifications`       | `reminder_id`, `title`, `body`, `link`, `read_at`                                                                                                                                                                          |
+| `jobs`                | `kind`, `payload_json`, `run_at`, `status` (pending, running, done, failed), `attempts`, `last_error`, `locked_at`, `finished_at`                                                                                          |
+| `backups`             | `path`, `size`, `sha256`, `kind` (auto, manual, pre_migration), `verified_at`                                                                                                                                              |
+| `search_fts`          | tabela virtual FTS5: `entity_type`, `entity_id`, `user_id` (não indexados), `title`, `body`; tokenizer `unicode61 remove_diacritics 2`                                                                                     |
 
 Migrações: SQL versionado gerado pelo drizzle-kit em `packages/db/drizzle`, aplicado na abertura do banco. Antes de aplicar migração pendente em banco existente, o servidor faz um backup `pre_migration`.
 
@@ -133,26 +133,26 @@ Migrações: SQL versionado gerado pelo drizzle-kit em `packages/db/drizzle`, ap
 
 Prefixo `/api/v1`. Todos os corpos e respostas têm schema Zod em `packages/contracts`, de onde sai o OpenAPI servido em `/api/v1/openapi.json`.
 
-| Método e rota | Função |
-|---|---|
-| `GET /status` | estado do servidor, se há sessão, se está bloqueada, versão |
-| `POST /auth/setup` | cria a senha mestra, o cofre, o banco e a primeira sessão |
-| `POST /auth/login` | abre o banco se estiver selado e cria sessão |
-| `POST /auth/logout` | encerra a sessão |
-| `POST /auth/lock`, `POST /auth/unlock` | bloqueio manual e desbloqueio |
-| `POST /auth/change-password` | troca a senha (exige a atual) e encerra as outras sessões |
-| `GET /settings`, `PATCH /settings` | preferências tipadas (tema, densidade, idioma, minutos de bloqueio, backup) |
-| `GET /activity`, `POST /activity/:id/undo` | log de atividades com paginação por cursor; desfazer |
-| `POST /files`, `GET /files/:id`, `GET /files/:id/meta`, `DELETE /files/:id` | upload multipart, conteúdo, metadados, exclusão lógica |
-| `GET /links`, `POST /links`, `DELETE /links/:id` | vínculos genéricos |
-| `GET /tags`, `POST /tags`, `PATCH /tags/:id`, `DELETE /tags/:id`, `PUT /taggings` | tags |
-| `GET /life-areas`, `POST`, `PATCH /:id`, `DELETE /:id` | áreas da vida |
-| `GET /reminders`, `POST`, `PATCH /:id`, `DELETE /:id` | lembretes |
-| `GET /notifications`, `POST /notifications/:id/read` | notificações |
-| `GET /search?q=` | busca global FTS5 |
-| `GET /backups`, `POST /backups`, `POST /backups/:id/verify` | lista, backup manual, verificação de integridade |
-| `POST /export` | exportação completa em claro para `data/exports/<carimbo>/` |
-| `GET /system/jobs` | estado do agendador |
+| Método e rota                                                                     | Função                                                                      |
+| --------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `GET /status`                                                                     | estado do servidor, se há sessão, se está bloqueada, versão                 |
+| `POST /auth/setup`                                                                | cria a senha mestra, o cofre, o banco e a primeira sessão                   |
+| `POST /auth/login`                                                                | abre o banco se estiver selado e cria sessão                                |
+| `POST /auth/logout`                                                               | encerra a sessão                                                            |
+| `POST /auth/lock`, `POST /auth/unlock`                                            | bloqueio manual e desbloqueio                                               |
+| `POST /auth/change-password`                                                      | troca a senha (exige a atual) e encerra as outras sessões                   |
+| `GET /settings`, `PATCH /settings`                                                | preferências tipadas (tema, densidade, idioma, minutos de bloqueio, backup) |
+| `GET /activity`, `POST /activity/:id/undo`                                        | log de atividades com paginação por cursor; desfazer                        |
+| `POST /files`, `GET /files/:id`, `GET /files/:id/meta`, `DELETE /files/:id`       | upload multipart, conteúdo, metadados, exclusão lógica                      |
+| `GET /links`, `POST /links`, `DELETE /links/:id`                                  | vínculos genéricos                                                          |
+| `GET /tags`, `POST /tags`, `PATCH /tags/:id`, `DELETE /tags/:id`, `PUT /taggings` | tags                                                                        |
+| `GET /life-areas`, `POST`, `PATCH /:id`, `DELETE /:id`                            | áreas da vida                                                               |
+| `GET /reminders`, `POST`, `PATCH /:id`, `DELETE /:id`                             | lembretes                                                                   |
+| `GET /notifications`, `POST /notifications/:id/read`                              | notificações                                                                |
+| `GET /search?q=`                                                                  | busca global FTS5                                                           |
+| `GET /backups`, `POST /backups`, `POST /backups/:id/verify`                       | lista, backup manual, verificação de integridade                            |
+| `POST /export`                                                                    | exportação completa em claro para `data/exports/<carimbo>/`                 |
+| `GET /system/jobs`                                                                | estado do agendador                                                         |
 
 Restauração de backup e importação de exportação rodam por linha de comando com o servidor parado (`npm run restore`, `npm run import`), porque trocam o banco inteiro.
 

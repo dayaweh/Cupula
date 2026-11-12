@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Ideias para a Cúpula · Anotações · Cúpula</title>
+<meta name="description" content="Cúpula: seu cantinho calmo para anotar, planejar e viver o dia. Protótipo da direção Ateliê.">
+<script>(function(){try{var r=document.documentElement,t=localStorage.getItem('cupula-tema');if(t==='claro'||t==='escuro')r.dataset.tema=t;if(localStorage.getItem('cupula-lateral')==='recolhida')r.dataset.lateral='recolhida';}catch(e){}})();</script>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="estilos.css">
+</head>
+<body>
+<a class="pular" href="#principal">Pular para o conteúdo</a>
+<svg class="estoque" aria-hidden="true" focusable="false"><defs><symbol id="i-cupula" viewBox="0 0 24 24"><path d="M4 17.5a8 8 0 0 1 16 0z"/><path d="M2.5 20.5h19"/><path d="M12 9.5V5.5"/></symbol><symbol id="i-casa" viewBox="0 0 24 24"><path d="M3.5 11 12 4l8.5 7"/><path d="M5.5 9.5V19a1 1 0 0 0 1 1H10v-5h4v5h3.5a1 1 0 0 0 1-1V9.5"/></symbol><symbol id="i-calendario" viewBox="0 0 24 24"><path d="M7 5.5h10a3 3 0 0 1 3 3V17a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V8.5a3 3 0 0 1 3-3z"/><path d="M4 10h16"/><path d="M8.5 3.5v4"/><path d="M15.5 3.5v4"/></symbol><symbol id="i-nota" viewBox="0 0 24 24"><path d="M7 3.5h7.5L19 8v11.5a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1z"/><path d="M14.5 3.5V8H19"/><path d="M9 13h6"/><path d="M9 16.5h4"/></symbol><symbol id="i-meta" viewBox="0 0 24 24"><path d="M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16z"/><path d="M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z"/><path d="M12 12h.01"/></symbol><symbol id="i-moeda" viewBox="0 0 24 24"><path d="M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17z"/><path d="M14.6 9.4c-.5-.8-1.5-1.300-2.600-1.300-1.500 0-2.600.8-2.600 2 0 1.200 1 1.600 2.600 2s2.600.8 2.600 2c0 1.200-1.100 2-2.600 2-1.200 0-2.200-.5-2.700-1.400"/><path d="M12 6.300V8"/><path d="M12 16v1.700"/></symbol><symbol id="i-pasta" viewBox="0 0 24 24"><path d="M3.500 7.500A1.500 1.500 0 0 1 5 6h4l2 2.200h8a1.500 1.500 0 0 1 1.500 1.500v7.800A1.500 1.500 0 0 1 19 19H5a1.500 1.500 0 0 1-1.500-1.500z"/></symbol><symbol id="i-pessoas" viewBox="0 0 24 24"><path d="M9 11.500a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/><path d="M3.500 19c.5-3 2.700-4.500 5.500-4.500s5 1.500 5.500 4.500"/><path d="M17 11.700a2.200 2.200 0 1 0 0-4.400"/><path d="M16.500 14.300c2.200.1 3.700 1.400 4 3.700"/></symbol><symbol id="i-aviao" viewBox="0 0 24 24"><path d="M20.500 3.500 3.500 10.500l6.500 2.500 2.500 6.500z"/><path d="M10 13 20.500 3.500"/></symbol><symbol id="i-sonhos" viewBox="0 0 24 24"><path d="M19.500 14.500A8 8 0 0 1 9.500 4.500a8 8 0 1 0 10 10z"/><path d="M17 3.500v3.500"/><path d="M15.250 5.250h3.500"/></symbol><symbol id="i-busca" viewBox="0 0 24 24"><path d="M11 17.500a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13z"/><path d="M16 16l4 4"/></symbol><symbol id="i-sol" viewBox="0 0 24 24"><path d="M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z"/><path d="M12 3v2"/><path d="M12 19v2"/><path d="M3 12h2"/><path d="M19 12h2"/><path d="M5.600 5.600 7 7"/><path d="M17 17l1.400 1.400"/><path d="M5.600 18.400 7 17"/><path d="M17 7l1.400-1.400"/></symbol><symbol id="i-lua" viewBox="0 0 24 24"><path d="M20 14.500A8 8 0 0 1 9.500 4 8 8 0 1 0 20 14.500z"/></symbol><symbol id="i-sistema" viewBox="0 0 24 24"><path d="M6 4.500h12a2.500 2.500 0 0 1 2.500 2.500v6.500a2.500 2.500 0 0 1-2.500 2.500H6a2.500 2.500 0 0 1-2.500-2.500V7A2.500 2.500 0 0 1 6 4.500z"/><path d="M9 20h6"/><path d="M12 16v4"/></symbol><symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h10"/></symbol><symbol id="i-painel" viewBox="0 0 24 24"><path d="M6.500 4.500h11a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-11a3 3 0 0 1-3-3v-9a3 3 0 0 1 3-3z"/><path d="M9.500 4.500v15"/></symbol><symbol id="i-mais" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M5 12h14"/></symbol><symbol id="i-menos" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol><symbol id="i-seta" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></symbol><symbol id="i-gota" viewBox="0 0 24 24"><path d="M12 3.500c3.500 4 6 7 6 10a6 6 0 0 1-12 0c0-3 2.500-6 6-10z"/></symbol><symbol id="i-chevron" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol><symbol id="i-copiar" viewBox="0 0 24 24"><path d="M10.500 8.500h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z"/><path d="M15.500 8.500V6.500a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/></symbol><symbol id="i-presente" viewBox="0 0 24 24"><path d="M5.500 9h13a1 1 0 0 1 1 1v2.500h-15V10a1 1 0 0 1 1-1z"/><path d="M5.500 12.500V19a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-6.500"/><path d="M12 9v11"/><path d="M12 9C10 9 8 8 8 6.500S10 4.500 12 9c2-4.500 4-3 4-2.500S14 9 12 9z"/></symbol><symbol id="i-mensagem" viewBox="0 0 24 24"><path d="M6.500 4.500h11a2.500 2.500 0 0 1 2.500 2.500v7a2.500 2.500 0 0 1-2.500 2.500H11l-4 3.500v-3.500h-.5A2.500 2.500 0 0 1 4 14V7a2.500 2.500 0 0 1 2.500-2.500z"/></symbol><symbol id="i-desce" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M6 13l6 6 6-6"/></symbol><symbol id="i-sobe" viewBox="0 0 24 24"><path d="M12 19V5"/><path d="M6 11l6-6 6 6"/></symbol><symbol id="i-clima" viewBox="0 0 24 24"><path d="M8.500 11.500a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/><path d="M8.500 2v1.500"/><path d="M3 8.500h1.500"/><path d="M4.600 4.600l1 1"/><path d="M12.400 4.600l-1 1"/><path d="M9 20h8.500a3.500 3.500 0 0 0 .5-6.950 5 5 0 0 0-9.600 1.300A3 3 0 0 0 9 20z"/></symbol><symbol id="i-dica" viewBox="0 0 24 24"><path d="M9 18h6"/><path d="M10 21h4"/><path d="M12 3.500a6 6 0 0 0-3.500 10.900c.6.500 1 1.200 1 2v.100h5v-.100c0-.8.400-1.500 1-2A6 6 0 0 0 12 3.500z"/></symbol><symbol id="i-relogio" viewBox="0 0 24 24"><path d="M12 20.500a8.500 8.500 0 1 0 0-17 8.500 8.500 0 0 0 0 17z"/><path d="M12 7.500V12l3 2"/></symbol><symbol id="i-tag" viewBox="0 0 24 24"><path d="M3.500 12.500v-7a2 2 0 0 1 2-2h7l8 8a2 2 0 0 1 0 2.800l-6.200 6.200a2 2 0 0 1-2.800 0z"/><path d="M8.500 8.500h.01"/></symbol><symbol id="i-fechar" viewBox="0 0 24 24"><path d="M6 6l12 12"/><path d="M18 6 6 18"/></symbol><symbol id="i-elo" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.700 0l3-3a4 4 0 0 0-5.700-5.700l-1 1"/><path d="M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l1-1"/></symbol><symbol id="i-entrar" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></symbol><symbol id="i-hash" viewBox="0 0 24 24"><path d="M5 9h14"/><path d="M5 15h14"/><path d="M10 4 8 20"/><path d="M16 4l-2 20"/></symbol></defs></svg>
+<svg class="grao" aria-hidden="true" focusable="false"><filter id="graoPapel" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed="7" stitchTiles="stitch" result="r"/><feColorMatrix in="r" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  1.6 0 0 0 -0.55" result="a"/><feFlood class="grao-tinta" result="c"/><feComposite in="c" in2="a" operator="in"/></filter><rect width="100%" height="100%" filter="url(#graoPapel)"/></svg>
+<div class="app">
+
+<aside class="lateral" id="lateral" aria-label="Barra lateral">
+  <svg class="grao" aria-hidden="true" focusable="false"><rect width="100%" height="100%" filter="url(#graoPapel)"/></svg>
+  <div class="lateral__topo">
+    <a class="marca" href="index.html" aria-label="Cúpula, ir para o início"><svg class="icone " aria-hidden="true" focusable="false"><use href="#i-cupula"/></svg><span>Cúpula</span></a>
+    <button class="btn-icone so-mesa" type="button" data-acao="lateral" aria-expanded="true" aria-label="Recolher barra lateral" title="Recolher barra lateral"><svg class="icone " aria-hidden="true" focusable="false"><use href="#i-painel"/></svg></button>
+    <button class="btn-icone so-celular" type="button" data-acao="fechar-gaveta" aria-label="Fechar menu"><svg class="icone " aria-hidden="true" focusable="false"><use href="#i-fechar"/></svg></button>
+  </div>
+  <button class="busca" type="button" data-acao="paleta" aria-label="Buscar e abrir paleta de comandos (Ctrl+K)" title="Buscar (Ctrl+K)">
+    <svg class="icone icone--p" aria-hidden="true" focusable="false"><use href="#i-busca"/></svg><span class="busca__texto">Buscar ou comandar</span><kbd>Ctrl K</kbd>
+  </button>
+  <nav aria-label="Áreas">
+    <ul class="areas">
+      <li><a class="area" data-area="neutro" href="index.html" title="Início"><span class="selo"><svg class="icone " aria-hidden="true" focusable="false"><use href="#i-casa"/></svg></span><span class="area__nome">Início</span></a></li>
+      <li><a class="area" data-area="calendario" href="#" title="Calendário"><span class="selo"><svg class="icone " aria-hidden="true" focusable="false"><use href="#i-calendario"/></svg></span><span class="area__nome">Calendário</span></a></li>
+      <li><a class="area" data-area="notas" href="nota.html" title="Anotações" aria-current="page"><span class="selo"><svg class="icone " aria-hidden="true" focusable="false"><use href="#i-nota"/></svg></span><span class="area__nome">Anotações</span></a></li>
+      <li><a class="area" data-area="metas" href="#" title="Metas e Hábitos"><span class="selo"><svg class="icone " aria-hidden="true" focusable="false"><use href="#i-meta"/></svg></span><span class="area__nome">Metas e Hábitos</span></a></li>
+      <li><a class="area" data-area="financas" href="#" title="Finanças"><span class="selo"><svg class="icone " aria-hidden="true" focusable="false"><use href="#i-moeda"/></svg></span><span class="area__nome">Finanças</span></a></li>
+      <li><a class="area" data-area="neutro" href="#" title="Projetos"><span class="selo"><svg class="icone " aria-hidden="true" focusable="false"><use href="#i-pasta"/></svg></span><span class="area__nome">Projetos</span></a></li>
+      <li><a class="area" data-area="pessoas" href="#" title="Pessoas"><span class="selo"><svg class="icone " aria-hidden="true" focusable="false"><use href="#i-pessoas"/></svg></span><span class="area__nome">Pessoas</span></a></li>
+      <li><a class="area" data-area="viagens" href="#" title="Viagens"><span class="selo"><svg class="icone " aria-hidden="true" focusable="false"><use href="#i-aviao"/></svg></span><span class="area__nome">Viagens</span></a></li>
+      <li><a class="area" data-area="sonhos" href="#" title="Quadro dos Sonhos"><span class="selo"><svg class="icone " aria-hidden="true" focusable="false"><use href="#i-sonhos"/></svg></span><span class="area__nome">Quadro dos Sonhos</span></a></li>
+    </ul>
+  </nav>
+  
+<div class="paginas">
+  <div class="lateral__rotulo"><span>Páginas</span><button class="btn-icone" type="button" aria-label="Nova página"><svg class="icone icone--p" aria-hidden="true" focusable="false"><use href="#i-mais"/></svg></button></div>
+  <nav class="arvore" aria-label="Árvore de páginas">
+    <details open>
+      <summary><svg class="icone icone--p" aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg><span class="arvore__emoji" aria-hidden="true">🪴</span><span class="arvore__nome">Projetos pessoais</span></summary>
+      <ul>
+        <li><a class="arvore__folha" href="nota.html" aria-current="page"><span class="arvore__emoji" aria-hidden="true">🌱</span><span class="arvore__nome">Ideias para a Cúpula</span></a></li>
+        <li><a class="arvore__folha" href="#"><span class="arvore__emoji" aria-hidden="true">🎨</span><span class="arvore__nome">Decisões de design</span></a></li>
+        <li><a class="arvore__folha" href="#"><span class="arvore__emoji" aria-hidden="true">🗺️</span><span class="arvore__nome">Roteiro do MVP</span></a></li>
+      </ul>
+    </details>
+    <details>
+      <summary><svg class="icone icone--p" aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg><span class="arvore__emoji" aria-hidden="true">📓</span><span class="arvore__nome">Diário</span></summary>
+      <ul>
+        <li><a class="arvore__folha" href="#"><span class="arvore__nome">Novembro de 2026</span></a></li>
+        <li><a class="arvore__folha" href="#"><span class="arvore__nome">Outubro de 2026</span></a></li>
+      </ul>
+    </details>
+    <details>
+      <summary><svg class="icone icone--p" aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg><span class="arvore__emoji" aria-hidden="true">📚</span><span class="arvore__nome">Estudos</span></summary>
+      <ul>
+        <li><a class="arvore__folha" href="#"><span class="arvore__nome">Cerâmica: esmaltes</span></a></li>
+        <li><a class="arvore__folha" href="#"><span class="arvore__nome">Inglês: vocabulário</span></a></li>
+      </ul>
+    </details>
+    <a class="arvore__folha" href="#"><span class="arvore__emoji" aria-hidden="true">🍲</span><span class="arvore__nome">Receitas da casa</span></a>
+  </nav>
+</div>
+  <div class="lateral__pe">
+    <span class="avatar" aria-hidden="true">D</span>
+    <div class="lateral__quem"><strong>Dã</strong><span><svg class="icone " aria-hidden="true" focusable="false"><use href="#i-cupula"/></svg>Tudo salvo neste aparelho</span></div>
+  </div>
+</aside>
+<div class="veu" data-acao="fechar-gaveta" aria-hidden="true"></div>
+<div class="palco">
+  <header class="barra">
+    <button class="btn-icone so-celular" type="button" data-acao="gaveta" aria-expanded="false" aria-controls="lateral" aria-label="Abrir menu"><svg class="icone " aria-hidden="true" focusable="false"><use href="#i-menu"/></svg></button>
+    <nav class="trilha" aria-label="Trilha de navegação">
+      <ol>
+        <li><a href="nota.html">Anotações</a></li>
+        <li><a href="#">Projetos pessoais</a></li>
+        <li><span aria-current="page">Ideias para a Cúpula</span></li>
+      </ol>
+    </nav>
+    <div class="barra__acoes">
+      <button class="btn-icone" type="button" data-acao="paleta" aria-label="Buscar e abrir paleta de comandos (Ctrl+K)"><svg class="icone " aria-hidden="true" focusable="false"><use href="#i-busca"/></svg></button>
+      
+<div class="tema" role="group" aria-label="Tema de cor">
+  <button type="button" data-tema-escolha="claro" aria-pressed="false" aria-label="Claro" title="Claro"><svg class="icone " aria-hidden="true" focusable="false"><use href="#i-sol"/></svg></button>
+  <button type="button" data-tema-escolha="sistema" aria-pressed="true" aria-label="Seguir o sistema" title="Seguir o sistema"><svg class="icone " aria-hidden="true" focusable="false"><use href="#i-sistema"/></svg></button>
+  <button type="button" data-tema-escolha="escuro" aria-pressed="false" aria-label="Escuro" title="Escuro"><svg class="icone " aria-hidden="true" focusable="false"><use href="#i-lua"/></svg></button>
+</div>
+    </div>
+  </header>
+
+  <main class="nota" id="principal" tabindex="-1">
+    
+<svg class="capa" viewBox="0 0 1200 260" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Capa em aquarela com manchas de pêssego, âmbar, sálvia e névoa">
+  <defs>
+    <filter id="aq-capa" x="-25%" y="-40%" width="150%" height="180%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.011 0.02" numOctaves="3" seed="7" result="t"/>
+      <feDisplacementMap in="SourceGraphic" in2="t" scale="70" xChannelSelector="R" yChannelSelector="G" result="d"/>
+      <feGaussianBlur in="d" stdDeviation="8"/>
+    </filter>
+    <filter id="papel-capa" x="0" y="0" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.7" numOctaves="3" seed="11" stitchTiles="stitch" result="r"/>
+      <feColorMatrix in="r" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  1.8 0 0 0 -0.6" result="a"/>
+      <feFlood class="grao-tinta-capa" result="c"/>
+      <feComposite in="c" in2="a" operator="in"/>
+    </filter>
+  </defs>
+  <rect class="ag-base" width="100%" height="100%"/>
+  <g filter="url(#aq-capa)">
+  <ellipse class="ag-pessego" cx="170" cy="120" rx="330" ry="120"/>
+  <ellipse class="ag-ambar" cx="520" cy="60" rx="300" ry="90"/>
+  <ellipse class="ag-salvia" cx="760" cy="190" rx="360" ry="100"/>
+  <ellipse class="ag-nevoa" cx="1090" cy="80" rx="260" ry="110"/>
+  <ellipse class="ag-rosa" cx="360" cy="250" rx="230" ry="60"/>
+  <ellipse class="ag-sol" cx="940" cy="40" rx="120" ry="50"/></g>
+  <rect width="100%" height="100%" filter="url(#papel-capa)"/>
+</svg>
+    <div class="nota__grade">
+      <article class="folha" data-area="notas">
+        <div class="nota__icone" aria-hidden="true">🌱</div>
+        <h1>Ideias para a Cúpula</h1>
+        <div class="nota__meta">
+          <span><svg class="icone icone--p" aria-hidden="true" focusable="false"><use href="#i-relogio"/></svg>Editada hoje, 11/11/2026 às 08:12</span>
+          <ul class="etiquetas" aria-label="Etiquetas">
+            <li><a class="etiqueta" href="#">#projeto</a></li>
+            <li><a class="etiqueta" href="#" data-area="metas">#design</a></li>
+            <li><a class="etiqueta" href="#" data-area="sonhos">#ideia</a></li>
+          </ul>
+        </div>
+
+        <div class="prosa">
+          <p>Um caderno só meu, que abre devagar e já mostra o que importa no dia. Estas são as notas da semana 46, antes de virar roteiro. Conversei com <a class="mencao" href="#">@Helena Prado</a> sobre o tom, e a base técnica vem de <a class="elo" href="#"><span class="elo__c">[[</span>Roteiro do MVP<span class="elo__c">]]</span></a>.</p>
+
+          <h2 id="principios">O que a Cúpula precisa ser</h2>
+          <p>Simples antes de enfeitado. Se uma tela exige explicação, ela ainda não está pronta. O resto vem do <strong>respeito pelo tempo</strong> de quem abre o app às sete da manhã com a cabeça cheia.</p>
+
+          <h3 id="a-fazer">Para esta semana</h3>
+          <ul class="lista-marcar">
+          <li><label><input class="caixa" type="checkbox" id="ck1" checked><span class="lista-marcar__texto"><span class="lista-marcar__titulo">Escolher a paleta de acento (sálvia ou terracota)</span></span></label></li>
+          <li><label><input class="caixa" type="checkbox" id="ck2" checked><span class="lista-marcar__texto"><span class="lista-marcar__titulo">Desenhar a captura rápida: um campo, zero formulários</span></span></label></li>
+          <li><label><input class="caixa" type="checkbox" id="ck3"><span class="lista-marcar__texto"><span class="lista-marcar__titulo">Testar o modo escuro à noite, com a luz do quarto apagada</span></span></label></li>
+          <li><label><input class="caixa" type="checkbox" id="ck4"><span class="lista-marcar__texto"><span class="lista-marcar__titulo">Marcar café com Helena para mostrar o protótipo</span></span></label></li>
+          </ul>
+
+          <blockquote class="citacao">
+            <p>Não existe produtividade sem descanso: o app também precisa saber ficar quieto.</p>
+            <footer>Frase anotada em 02/11/2026, depois de uma semana corrida</footer>
+          </blockquote>
+
+          <div class="aviso" role="note">
+            <svg class="icone " aria-hidden="true" focusable="false"><use href="#i-dica"/></svg>
+            <p><strong>Lembrete.</strong> Tudo fica salvo neste aparelho. Sem conta, sem nuvem, sem pedir nada ao mundo. Se mudar isso um dia, precisa ser uma decisão consciente e registrada aqui.</p>
+          </div>
+
+          <hr class="divisor">
+
+          <h2 id="dados">Como guardar as páginas</h2>
+          <p>Uma tabela única para tudo que a pessoa escreve. A área (Finanças, Viagens, Sonhos…) é só um rótulo, assim uma nota pode morar em dois lugares sem copiar nada.</p>
+          <figure class="codigo">
+            <div class="codigo__topo"><span>SQL</span><button type="button" data-copiar="#sql"><svg class="icone icone--p" aria-hidden="true" focusable="false"><use href="#i-copiar"/></svg><span>Copiar</span></button></div>
+            <pre><code id="sql"><span class="c-coment">-- uma tabela para tudo que é escrito</span>
+<span class="c-chave">CREATE TABLE</span> paginas (
+  id         <span class="c-chave">INTEGER PRIMARY KEY</span>,
+  titulo     <span class="c-chave">TEXT NOT NULL</span>,
+  area       <span class="c-chave">TEXT</span>,
+  icone      <span class="c-chave">TEXT</span> <span class="c-chave">DEFAULT</span> '🌱',
+  criada_em  <span class="c-chave">TEXT DEFAULT</span> <span class="c-chave">CURRENT_TIMESTAMP</span>
+);</code></pre>
+          </figure>
+
+          <h3 id="decisoes">Decisões até aqui</h3>
+          <div class="tabela">
+            <table>
+              <caption>Estimativa em horas, por decisão</caption>
+              <thead><tr><th scope="col">Decisão</th><th scope="col">Escolha</th><th scope="col" class="dir">Horas</th></tr></thead>
+              <tbody>
+                <tr><th scope="row">Onde guardar</th><td>Arquivo local (SQLite)</td><td class="dir num">12</td></tr>
+                <tr><th scope="row">Busca</th><td>Paleta de comandos, Ctrl+K</td><td class="dir num">8</td></tr>
+                <tr><th scope="row">Modo escuro</th><td>Automático, com chave manual</td><td class="dir num">6</td></tr>
+                <tr><th scope="row">Sincronizar</th><td>Fica para depois</td><td class="dir num">0</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <p>Antes de decidir mais coisas, ler de novo <a class="elo" href="#"><span class="elo__c">[[</span>Decisões de design<span class="elo__c">]]</span></a> e perguntar a <a class="mencao" href="#">@Tomás Albuquerque</a> como ele organiza as anotações de trabalho.</p>
+        </div>
+
+        <aside class="retornos" aria-labelledby="t-retornos">
+          <h2 id="t-retornos">Mencionada em</h2>
+          <ul>
+            <li><a href="#"><strong>Roteiro do MVP</strong><span>“…as ideias soltas moram em Ideias para a Cúpula…”</span></a></li>
+            <li><a href="#"><strong>Diário · 02/11/2026</strong><span>“Semana corrida, mas saiu uma frase boa”</span></a></li>
+          </ul>
+        </aside>
+      </article>
+
+      <nav class="indice" aria-labelledby="t-indice">
+        <h2 id="t-indice">Nesta página</h2>
+        <ol>
+          <li><a href="#principios">O que a Cúpula precisa ser</a></li>
+          <li class="sub"><a href="#a-fazer">Para esta semana</a></li>
+          <li><a href="#dados">Como guardar as páginas</a></li>
+          <li class="sub"><a href="#decisoes">Decisões até aqui</a></li>
+        </ol>
+      </nav>
+    </div>
+  </main>
+</div>
+</div>
+
+<nav class="barra-inferior" aria-label="Navegação rápida">
+  <a href="index.html"><svg class="icone " aria-hidden="true" focusable="false"><use href="#i-casa"/></svg><span>Hoje</span></a>
+  <a href="#"><svg class="icone " aria-hidden="true" focusable="false"><use href="#i-calendario"/></svg><span>Agenda</span></a>
+  <a class="barra-inferior__mais" href="index.html#captura" aria-label="Nova anotação"><svg class="icone icone--g" aria-hidden="true" focusable="false"><use href="#i-mais"/></svg></a>
+  <a href="nota.html" aria-current="page"><svg class="icone " aria-hidden="true" focusable="false"><use href="#i-nota"/></svg><span>Notas</span></a>
+  <button type="button" data-acao="gaveta" aria-expanded="false" aria-controls="lateral"><svg class="icone " aria-hidden="true" focusable="false"><use href="#i-menu"/></svg><span>Menu</span></button>
+</nav>
+
+<dialog class="paleta" id="paleta" aria-label="Paleta de comandos">
+  <div class="paleta__campo"><svg class="icone " aria-hidden="true" focusable="false"><use href="#i-busca"/></svg><input type="text" placeholder="Buscar páginas, pessoas, comandos…" aria-label="Buscar" autocomplete="off"></div>
+  <div class="paleta__lista">
+    <div class="paleta__grupo">Ir para</div>
+    <a href="index.html"><span class="selo" data-area="neutro"><svg class="icone " aria-hidden="true" focusable="false"><use href="#i-casa"/></svg></span><span>Início · Hoje</span></a>
+    <a href="#"><span class="selo" data-area="calendario"><svg class="icone " aria-hidden="true" focusable="false"><use href="#i-calendario"/></svg></span><span>Calendário</span></a>
+    <a href="nota.html"><span class="selo" data-area="notas"><svg class="icone " aria-hidden="true" focusable="false"><use href="#i-nota"/></svg></span><span>Anotações</span></a>
+    <a href="#"><span class="selo" data-area="financas"><svg class="icone " aria-hidden="true" focusable="false"><use href="#i-moeda"/></svg></span><span>Finanças</span></a>
+    <a href="#"><span class="selo" data-area="pessoas"><svg class="icone " aria-hidden="true" focusable="false"><use href="#i-pessoas"/></svg></span><span>Pessoas</span></a>
+    <div class="paleta__grupo">Recentes</div>
+    <a href="nota.html"><span class="selo" data-area="notas"><svg class="icone " aria-hidden="true" focusable="false"><use href="#i-nota"/></svg></span><span>Ideias para a Cúpula</span><span class="cartao__nota">hoje</span></a>
+    <a href="#"><span class="selo" data-area="viagens"><svg class="icone " aria-hidden="true" focusable="false"><use href="#i-aviao"/></svg></span><span>Roteiro de Lisboa</span><span class="cartao__nota">08/11/2026</span></a>
+    <a href="#"><span class="selo" data-area="pessoas"><svg class="icone " aria-hidden="true" focusable="false"><use href="#i-pessoas"/></svg></span><span>Helena Prado</span><span class="cartao__nota">Pessoas</span></a>
+    <div class="paleta__grupo">Ações</div>
+    <a href="index.html#captura"><span class="selo" data-area="notas"><svg class="icone " aria-hidden="true" focusable="false"><use href="#i-mais"/></svg></span><span>Nova anotação</span></a>
+    <a href="#" data-tema-comando><span class="selo" data-area="neutro"><svg class="icone " aria-hidden="true" focusable="false"><use href="#i-lua"/></svg></span><span>Alternar claro e escuro</span></a>
+    <p class="paleta__grupo paleta__vazio" hidden>Nada encontrado. Tente outra palavra.</p>
+  </div>
+  <div class="paleta__pe"><span><kbd>↑</kbd><kbd>↓</kbd> navegar</span><span><kbd>Enter</kbd> abrir</span><span><kbd>Esc</kbd> fechar</span></div>
+</dialog>
+<script src="app.js"></script>
+</body>
+</html>

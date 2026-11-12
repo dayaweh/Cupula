@@ -3,9 +3,11 @@
 Data: 11/11/2026. Estado: registro, sem implementação.
 
 ## Já preparado
+
 `user_id` em todas as tabelas; domínio separado de API e interface; `FileStore` e acesso ao banco atrás de interfaces; configuração por ambiente; i18n; contexto por chamada nos serviços.
 
 ## O que seria necessário
+
 1. Contas: cadastro, verificação de e-mail, recuperação de acesso, passkey e 2FA, sessões por dispositivo.
 2. Isolamento: trocar SQLite por Postgres com segurança por linha, ou um banco por usuário. Testes automáticos que tentam ler dados de outro usuário em cada serviço.
 3. Chaves: a criptografia hoje depende de uma senha que abre o banco inteiro. Em servidor, cada usuário precisa de chave própria (envelope por usuário, KMS).

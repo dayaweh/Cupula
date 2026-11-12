@@ -129,6 +129,20 @@
   --bruma-a:          light-dark(oklch(90% 0.045 238 / 0.75),   oklch(40% 0.07 242 / 0.5));
   --bruma-b:          light-dark(oklch(91% 0.04 300 / 0.6),     oklch(38% 0.07 300 / 0.42));
   --bruma-c:          light-dark(oklch(94% 0.04 60 / 0.6),      oklch(40% 0.05 50 / 0.26));
+  /* Paisagem do Quadro dos Sonhos e capa de anotação (ilustração em SVG/CSS) */
+  --paisagem-ceu:     light-dark(oklch(94.5% 0.026 288),        oklch(25% 0.04 282));
+  --paisagem-longe:   light-dark(oklch(89% 0.034 278),          oklch(31% 0.046 274));
+  --paisagem-media:   light-dark(oklch(83.5% 0.038 262),        oklch(27.5% 0.04 264));
+  --paisagem-perto:   light-dark(oklch(76% 0.042 255),          oklch(22.5% 0.03 260));
+  --paisagem-lua:     light-dark(oklch(99% 0.012 90),           oklch(93% 0.025 90));
+  --paisagem-bruma:   light-dark(oklch(99% 0.005 250 / 0.7),    oklch(60% 0.04 260 / 0.2));
+  --aurora-a:         light-dark(oklch(88% 0.075 172 / 0.8),    oklch(74% 0.11 168 / 0.5));
+  --aurora-b:         light-dark(oklch(89% 0.06 318 / 0.7),     oklch(66% 0.11 312 / 0.36));
+  --capa-a:           light-dark(oklch(89% 0.05 200),           oklch(35% 0.05 202));
+  --capa-b:           light-dark(oklch(89.5% 0.05 300),         oklch(34% 0.06 298));
+  --capa-c:           light-dark(oklch(93% 0.055 82),           oklch(38% 0.05 66));
+  --capa-d:           light-dark(oklch(91% 0.036 242),          oklch(29% 0.04 246));
+
   --sombra-a:         light-dark(oklch(35% 0.04 262 / 0.05),    oklch(8% 0.02 262 / 0.3));
   --sombra-b:         light-dark(oklch(35% 0.04 262 / 0.07),    oklch(8% 0.02 262 / 0.36));
   --sombra-c:         light-dark(oklch(35% 0.05 262 / 0.1),     oklch(8% 0.02 262 / 0.5));

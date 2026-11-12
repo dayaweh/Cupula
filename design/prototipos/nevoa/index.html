@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Hoje · Cúpula</title>
+<script>try{var t=localStorage.getItem("cupula-tema");if(t==="claro"||t==="escuro"){document.documentElement.dataset.tema=t}if(localStorage.getItem("cupula-lateral")==="recolhida"){document.documentElement.dataset.lateral="recolhida"}}catch(e){}</script>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="estilos.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-cupula" viewBox="0 0 24 24"><path d="M4 19v-6a8 8 0 0 1 16 0v6"/><path d="M2.5 19h19"/><path d="M9 19v-4a3 3 0 0 1 6 0v4"/></symbol>
+    <symbol id="i-inicio" viewBox="0 0 24 24"><path d="M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4v-5H9v5H5a1 1 0 0 1-1-1z"/></symbol>
+    <symbol id="i-cal" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14.5" rx="3"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/></symbol>
+    <symbol id="i-notas" viewBox="0 0 24 24"><path d="M6 4.5A1.5 1.5 0 0 1 7.5 3H15l4 4v12.5a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 6 19.5z"/><path d="M9 12h6M9 16h4"/></symbol>
+    <symbol id="i-metas" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r=".8"/></symbol>
+    <symbol id="i-financas" viewBox="0 0 24 24"><path d="M4 8a3 3 0 0 1 3-3h10a1 1 0 0 1 1 1v2"/><path d="M4 8v9a2.5 2.5 0 0 0 2.5 2.5H19a1 1 0 0 0 1-1V9a1 1 0 0 0-1-1H4z"/><circle cx="16" cy="13.5" r=".7"/></symbol>
+    <symbol id="i-projetos" viewBox="0 0 24 24"><rect x="4" y="4.5" width="6" height="15" rx="1.8"/><rect x="14" y="4.5" width="6" height="9" rx="1.8"/></symbol>
+    <symbol id="i-pessoas" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19c.5-3.2 2.7-5 5.5-5s5 1.8 5.5 5"/><path d="M15.5 5.6a3 3 0 0 1 0 5.8"/><path d="M17 14.3c1.8.5 3 2.2 3.4 4.7"/></symbol>
+    <symbol id="i-viagens" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></symbol>
+    <symbol id="i-sonhos" viewBox="0 0 24 24"><path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z"/><path d="M17 4v3M15.5 5.5h3"/></symbol>
+    <symbol id="i-busca" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></symbol>
+    <symbol id="i-sol" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/></symbol>
+    <symbol id="i-lua" viewBox="0 0 24 24"><path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z"/></symbol>
+    <symbol id="i-sistema" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="12" rx="2.5"/><path d="M9 20h6M12 16.5V20"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-seta" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-mais" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-gota" viewBox="0 0 24 24"><path d="M12 3.5c3.5 4 6 7 6 10a6 6 0 0 1-12 0c0-3 2.5-6 6-10z"/></symbol>
+    <symbol id="i-solnuvem" viewBox="0 0 24 24"><circle cx="9" cy="9" r="3"/><path d="M9 3v1M3 9h1M4.8 4.8l.7.7M13.2 4.8l-.7.7"/><path d="M8 19h9a3.5 3.5 0 0 0 .4-7A5 5 0 0 0 8 13.2 3 3 0 0 0 8 19z"/></symbol>
+    <symbol id="i-nuvem" viewBox="0 0 24 24"><path d="M7 18.5h10a4 4 0 0 0 .4-8A5.5 5.5 0 0 0 7 11.5a3.5 3.5 0 0 0 0 7z"/></symbol>
+    <symbol id="i-sobe" viewBox="0 0 24 24"><path d="M7 17 17 7M9 7h8v8"/></symbol>
+    <symbol id="i-desce" viewBox="0 0 24 24"><path d="M7 7l10 10M17 9v8H9"/></symbol>
+    <symbol id="i-presente" viewBox="0 0 24 24"><rect x="4" y="9" width="16" height="4" rx="1.2"/><path d="M5.5 13v6.5h13V13M12 9v10.5"/><path d="M12 9c-1-3-4.5-3.5-4.5-1.5S10 9 12 9zm0 0c1-3 4.5-3.5 4.5-1.5S14 9 12 9z"/></symbol>
+    <symbol id="i-msg" viewBox="0 0 24 24"><path d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5h-7l-4.5 3v-3H5A1.5 1.5 0 0 1 3.5 15V7A1.5 1.5 0 0 1 5 5.5z"/></symbol>
+    <symbol id="i-luz" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3.5a5.5 5.5 0 0 0-3.2 10c.7.5 1.2 1.3 1.2 2.2V16h4v-.3c0-.9.5-1.7 1.2-2.2A5.5 5.5 0 0 0 12 3.5z"/></symbol>
+    <symbol id="i-copiar" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 8.5v-2a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/></symbol>
+    <symbol id="i-estrela" viewBox="0 0 24 24"><path d="m12 3.8 2.4 5 5.4.7-4 3.8 1 5.4L12 16l-4.8 2.7 1-5.4-4-3.8 5.4-.7z"/></symbol>
+    <symbol id="i-pena" viewBox="0 0 24 24"><path d="M5 19l.8-3.6L16.2 5a2 2 0 0 1 2.8 2.8L8.6 18.2z"/><path d="M14.5 6.8l2.7 2.7"/></symbol>
+    <symbol id="i-tarefa" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="m8.5 12.3 2.5 2.5 4.5-5"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
+  </defs>
+</svg>
+
+<a class="pular" href="#principal">Pular para o conteúdo</a>
+
+<div class="app">
+  <aside class="lateral" id="lateral" aria-label="Barra lateral">
+    <a class="marca" href="index.html" aria-label="Cúpula, início">
+      <span class="marca-sinal"><svg class="ico" aria-hidden="true"><use href="#i-cupula"/></svg></span>
+      <span class="rotulo">Cúpula</span>
+    </a>
+
+    <button class="busca-botao" type="button" data-paleta-abrir aria-label="Buscar e abrir a paleta de comandos">
+      <svg class="ico" aria-hidden="true"><use href="#i-busca"/></svg>
+      <span class="rotulo">Buscar…</span>
+      <span class="busca-teclas" aria-hidden="true"><kbd>Ctrl</kbd><kbd>K</kbd></span>
+    </button>
+
+    <nav class="nav" aria-label="Áreas">
+      <ul>
+        <li><a class="nav-item" href="index.html" data-area="inicio" aria-current="page"><span class="selo"><svg class="ico" aria-hidden="true"><use href="#i-inicio"/></svg></span><span class="rotulo">Início</span></a></li>
+        <li><a class="nav-item" href="#" data-area="calendario"><span class="selo"><svg class="ico" aria-hidden="true"><use href="#i-cal"/></svg></span><span class="rotulo">Calendário</span></a></li>
+        <li><a class="nav-item" href="nota.html" data-area="notas"><span class="selo"><svg class="ico" aria-hidden="true"><use href="#i-notas"/></svg></span><span class="rotulo">Anotações</span><span class="nav-conta num">214</span></a></li>
+        <li><a class="nav-item" href="#" data-area="metas"><span class="selo"><svg class="ico" aria-hidden="true"><use href="#i-metas"/></svg></span><span class="rotulo">Metas e Hábitos</span></a></li>
+        <li><a class="nav-item" href="#" data-area="financas"><span class="selo"><svg class="ico" aria-hidden="true"><use href="#i-financas"/></svg></span><span class="rotulo">Finanças</span></a></li>
+        <li><a class="nav-item" href="#" data-area="projetos"><span class="selo"><svg class="ico" aria-hidden="true"><use href="#i-projetos"/></svg></span><span class="rotulo">Projetos</span></a></li>
+        <li><a class="nav-item" href="#" data-area="pessoas"><span class="selo"><svg class="ico" aria-hidden="true"><use href="#i-pessoas"/></svg></span><span class="rotulo">Pessoas</span><span class="nav-conta num">38</span></a></li>
+        <li><a class="nav-item" href="#" data-area="viagens"><span class="selo"><svg class="ico" aria-hidden="true"><use href="#i-viagens"/></svg></span><span class="rotulo">Viagens</span></a></li>
+        <li><a class="nav-item" href="#" data-area="sonhos"><span class="selo"><svg class="ico" aria-hidden="true"><use href="#i-sonhos"/></svg></span><span class="rotulo">Quadro dos Sonhos</span></a></li>
+      </ul>
+    </nav>
+
+    <section class="lateral-secao" aria-labelledby="fixadas-titulo">
+      <h2 class="lateral-titulo" id="fixadas-titulo">Fixadas</h2>
+      <a class="fixada" href="nota.html"><span class="emoji" aria-hidden="true">☕</span><span>Receitas de café</span></a>
+      <a class="fixada" href="#"><span class="emoji" aria-hidden="true">📚</span><span>Lista de leitura 2026</span></a>
+      <a class="fixada" href="#"><span class="emoji" aria-hidden="true">🌿</span><span>Jardim de ideias</span></a>
+    </section>
+
+    <div class="lateral-pe" data-area="inicio">
+      <span class="avatar" aria-hidden="true">DÃ</span>
+      <span class="lateral-pe-texto"><strong>Dã</strong>Tudo salvo neste computador</span>
+    </div>
+  </aside>
+  <button class="cortina-gaveta" type="button" data-gaveta-fechar aria-label="Fechar a barra lateral" tabindex="-1"></button>
+
+  <div class="principal">
+    <header class="topo">
+      <button class="botao-icone" type="button" data-lateral-alternar aria-controls="lateral" aria-expanded="true" aria-label="Recolher a barra lateral"><svg class="ico" aria-hidden="true"><use href="#i-menu"/></svg></button>
+      <p class="topo-data"><span class="longa">Quarta-feira, 11/11/2026</span><span class="curta">Qua, 11/11</span></p>
+      <div class="topo-fim">
+        <span class="topo-info">Salvo há 2 min</span>
+        <button class="botao-icone topo-busca" type="button" data-paleta-abrir aria-label="Buscar"><svg class="ico" aria-hidden="true"><use href="#i-busca"/></svg></button>
+        <div class="tema" role="group" aria-label="Tema">
+          <button type="button" data-tema-opcao="claro" aria-pressed="false" aria-label="Tema claro"><svg class="ico" aria-hidden="true"><use href="#i-sol"/></svg></button>
+          <button type="button" data-tema-opcao="sistema" aria-pressed="true" aria-label="Seguir o sistema"><svg class="ico" aria-hidden="true"><use href="#i-sistema"/></svg></button>
+          <button type="button" data-tema-opcao="escuro" aria-pressed="false" aria-label="Tema escuro"><svg class="ico" aria-hidden="true"><use href="#i-lua"/></svg></button>
+        </div>
+      </div>
+    </header>
+
+    <main class="pagina" id="principal">
+      <section class="abertura" aria-labelledby="saudacao">
+        <div class="bruma" aria-hidden="true"><span></span><span></span><span></span></div>
+        <div>
+          <h1 class="saudacao" id="saudacao"><span data-saudacao>Bom dia</span>, Dã.</h1>
+          <p class="frase"><q>O que importa hoje cabe em três coisas. O resto pode esperar com calma.</q> <cite>— lembrete seu, de 02/11</cite></p>
+        </div>
+
+        <aside class="clima" aria-label="Clima em Belo Horizonte">
+          <div class="clima-agora">
+            <svg class="ico" aria-hidden="true"><use href="#i-solnuvem"/></svg>
+            <div>
+              <div class="clima-temp num">19°</div>
+            </div>
+            <div>
+              <div class="clima-estado">Névoa até o meio-dia</div>
+              <div class="clima-local">Belo Horizonte · máx. <span class="num">26°</span>, mín. <span class="num">16°</span></div>
+            </div>
+          </div>
+          <ul class="clima-horas num">
+            <li>12h<svg class="ico" aria-hidden="true"><use href="#i-solnuvem"/></svg><strong>23°</strong></li>
+            <li>15h<svg class="ico" aria-hidden="true"><use href="#i-sol"/></svg><strong>26°</strong></li>
+            <li>18h<svg class="ico" aria-hidden="true"><use href="#i-nuvem"/></svg><strong>22°</strong></li>
+            <li>21h<svg class="ico" aria-hidden="true"><use href="#i-lua"/></svg><strong>18°</strong></li>
+          </ul>
+        </aside>
+
+        <div class="captura-area">
+          <form class="captura" data-captura role="search" aria-label="Captura rápida" novalidate>
+            <svg class="ico" aria-hidden="true"><use href="#i-pena"/></svg>
+            <label class="sr" for="captura-campo">Anote qualquer coisa</label>
+            <input id="captura-campo" type="text" placeholder="Anote qualquer coisa…" autocomplete="off">
+            <div class="captura-tipos" role="group" aria-label="Tipo da captura">
+              <button class="tipo" type="button" data-tipo="nota" data-area="notas" aria-pressed="true"><svg class="ico" aria-hidden="true"><use href="#i-notas"/></svg>Nota</button>
+              <button class="tipo" type="button" data-tipo="tarefa" data-area="calendario" aria-pressed="false"><svg class="ico" aria-hidden="true"><use href="#i-tarefa"/></svg>Tarefa</button>
+              <button class="tipo" type="button" data-tipo="ideia" data-area="sonhos" aria-pressed="false"><svg class="ico" aria-hidden="true"><use href="#i-luz"/></svg>Ideia</button>
+            </div>
+            <button class="botao" type="submit">Guardar</button>
+          </form>
+          <p class="captura-aviso" id="captura-aviso" role="status">Dica: <kbd>Ctrl</kbd> <kbd>K</kbd> abre a busca de qualquer lugar.</p>
+        </div>
+      </section>
+
+      <div class="grade">
+        <section class="cartao" data-area="calendario" style="--i:0" aria-labelledby="h-agenda">
+          <div class="cartao-topo">
+            <span class="selo"><svg class="ico" aria-hidden="true"><use href="#i-cal"/></svg></span>
+            <h2 id="h-agenda">Agenda de hoje</h2>
+            <a class="cartao-link" href="#">Semana<svg class="ico" aria-hidden="true"><use href="#i-seta"/></svg></a>
+          </div>
+          <ol class="agenda num">
+            <li class="evento passado"><time datetime="08:00">08:00</time><div><div class="evento-titulo">Caminhada no parque</div></div><span class="marca-area" aria-hidden="true"></span></li>
+            <li class="agora" aria-label="Agora são 10h30"><span>10:30</span></li>
+            <li class="evento"><time datetime="11:00">11:00</time><div><div class="evento-titulo">Reunião de alinhamento do projeto</div><div class="evento-meta">com Camila e Rodrigo · 45 min</div></div><span class="marca-area" aria-hidden="true"></span></li>
+            <li class="evento"><time datetime="14:00">14:00</time><div><div class="evento-titulo">Consulta com a Dra. Helena</div><div class="evento-meta">Clínica Bem-Estar · Savassi</div></div><span class="marca-area" aria-hidden="true"></span></li>
+            <li class="evento"><time datetime="19:30">19:30</time><div><div class="evento-titulo">Jantar na casa da Marina</div><div class="evento-meta">levar a sobremesa</div></div><span class="marca-area" aria-hidden="true"></span></li>
+          </ol>
+        </section>
+
+        <section class="cartao" data-area="inicio" style="--i:1" aria-labelledby="h-tarefas">
+          <div class="cartao-topo">
+            <span class="selo"><svg class="ico" aria-hidden="true"><use href="#i-tarefa"/></svg></span>
+            <h2 id="h-tarefas">Tarefas do dia</h2>
+            <button class="botao-fantasma" type="button" style="margin-left:auto"><svg class="ico" aria-hidden="true"><use href="#i-mais"/></svg>Nova</button>
+          </div>
+          <ul class="lista-marcar" data-lista="#tarefas-conta">
+            <li><label class="marcar"><input type="checkbox" checked><span class="caixa"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg></span><span class="marcar-texto">Enviar proposta para a Ateliê Norte</span></label></li>
+            <li><label class="marcar"><input type="checkbox" checked><span class="caixa"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg></span><span class="marcar-texto">Pagar o boleto do condomínio</span></label></li>
+            <li><label class="marcar"><input type="checkbox"><span class="caixa"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg></span><span class="marcar-texto">Revisar o roteiro da viagem a Paraty<small>até 14/11/2026</small></span></label></li>
+            <li><label class="marcar"><input type="checkbox"><span class="caixa"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg></span><span class="marcar-texto">Ligar para a mãe</span></label></li>
+            <li><label class="marcar"><input type="checkbox"><span class="caixa"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg></span><span class="marcar-texto">Escrever o diário da noite</span></label></li>
+          </ul>
+          <div class="cartao-pe"><span class="num" id="tarefas-conta">2 de 5 concluídas</span></div>
+        </section>
+
+        <section class="cartao" data-area="metas" style="--i:2" aria-labelledby="h-habitos">
+          <div class="cartao-topo">
+            <span class="selo"><svg class="ico" aria-hidden="true"><use href="#i-metas"/></svg></span>
+            <h2 id="h-habitos">Hábitos</h2>
+            <a class="cartao-link" href="#">Todos<svg class="ico" aria-hidden="true"><use href="#i-seta"/></svg></a>
+          </div>
+          <ul class="lista-marcar">
+            <li><label class="marcar"><input type="checkbox" checked><span class="caixa"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg></span><span class="marcar-texto">Meditar por 10 minutos</span><span class="marcar-lado num">12 dias</span></label></li>
+            <li><label class="marcar"><input type="checkbox"><span class="caixa"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg></span><span class="marcar-texto">Ler 20 páginas</span><span class="marcar-lado num">5 dias</span></label></li>
+            <li><label class="marcar"><input type="checkbox"><span class="caixa"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg></span><span class="marcar-texto">Alongar ao acordar</span><span class="marcar-lado num">3 dias</span></label></li>
+          </ul>
+          <div class="agua" data-contador data-atual="1250" data-meta="2000" data-passo="250">
+            <div class="agua-topo">
+              <span class="agua-nome"><svg class="ico" aria-hidden="true"><use href="#i-gota"/></svg>Água</span>
+              <span class="agua-valor num" role="status"><output>1.250</output> de 2.000 ml</span>
+            </div>
+            <div class="agua-acao">
+              <div class="barra" role="progressbar" aria-label="Água bebida hoje, em mililitros" aria-valuemin="0" aria-valuemax="2000" aria-valuenow="1250"><span></span></div>
+              <button class="botao-contador num" type="button" data-contador-botao>+250 ml</button>
+            </div>
+          </div>
+          <ul class="semana" aria-label="Últimos sete dias">
+            <li data-dia="cheio"><i></i>Q</li><li data-dia="cheio"><i></i>Q</li><li data-dia="parcial"><i></i>S</li><li data-dia="cheio"><i></i>S</li><li data-dia="cheio"><i></i>D</li><li data-dia="cheio"><i></i>S</li><li data-dia="parcial" data-hoje><i></i>T</li>
+          </ul>
+        </section>
+
+        <section class="cartao" data-area="financas" style="--i:3" aria-labelledby="h-fin">
+          <div class="cartao-topo">
+            <span class="selo"><svg class="ico" aria-hidden="true"><use href="#i-financas"/></svg></span>
+            <h2 id="h-fin">Finanças de novembro</h2>
+            <a class="cartao-link" href="#">Abrir<svg class="ico" aria-hidden="true"><use href="#i-seta"/></svg></a>
+          </div>
+          <div class="fin-saldo num">R$ 3.231,27</div>
+          <div class="fin-legenda">saldo do mês até 11/11/2026</div>
+          <dl class="fin-fluxo num">
+            <div class="entra"><dt><svg class="ico" aria-hidden="true"><use href="#i-desce"/></svg>Entradas</dt><dd>R$ 8.450,00</dd></div>
+            <div class="sai"><dt><svg class="ico" aria-hidden="true"><use href="#i-sobe"/></svg>Saídas</dt><dd>R$ 5.218,73</dd></div>
+          </dl>
+          <div class="fin-orcamento">
+            <div class="linha-dupla num"><span>Orçamento do mês</span><span>84% de R$ 6.200,00</span></div>
+            <div class="barra" role="progressbar" aria-label="Orçamento usado" aria-valuemin="0" aria-valuemax="100" aria-valuenow="84"><span style="--p:84%"></span></div>
+          </div>
+          <ul class="fin-categorias num">
+            <li><span>Moradia</span><div class="barra barra-fina" aria-hidden="true"><span style="--p:100%"></span></div><span>R$ 1.850,00</span></li>
+            <li><span>Mercado</span><div class="barra barra-fina" aria-hidden="true"><span style="--p:61%"></span></div><span>R$ 1.126,40</span></li>
+            <li><span>Lazer</span><div class="barra barra-fina" aria-hidden="true"><span style="--p:33%"></span></div><span>R$ 612,33</span></li>
+          </ul>
+        </section>
+
+        <section class="cartao" data-area="metas" style="--i:4" aria-labelledby="h-metas">
+          <div class="cartao-topo">
+            <span class="selo"><svg class="ico" aria-hidden="true"><use href="#i-metas"/></svg></span>
+            <h2 id="h-metas">Metas do ano</h2>
+            <a class="cartao-link" href="#">Ver<svg class="ico" aria-hidden="true"><use href="#i-seta"/></svg></a>
+          </div>
+          <div class="metas">
+            <div class="meta">
+              <div class="linha-dupla num"><span>Ler 24 livros</span><span>15 de 24</span></div>
+              <div class="barra" role="progressbar" aria-label="Livros lidos" aria-valuemin="0" aria-valuemax="24" aria-valuenow="15"><span style="--p:62.5%"></span></div>
+              <p class="meta-nota">No ritmo: faltam 9 livros em 50 dias.</p>
+            </div>
+            <div class="meta">
+              <div class="linha-dupla num"><span>Reserva de emergência</span><span>61%</span></div>
+              <div class="barra" role="progressbar" aria-label="Reserva de emergência" aria-valuemin="0" aria-valuemax="100" aria-valuenow="61"><span style="--p:61.3%"></span></div>
+              <p class="meta-nota">R$ 18.400,00 de R$ 30.000,00 · aporte de R$ 800,00 todo dia 05.</p>
+            </div>
+            <div class="meta">
+              <div class="linha-dupla num"><span>Correr 10 km sem parar</span><span>7,5 de 10 km</span></div>
+              <div class="barra" role="progressbar" aria-label="Distância corrida sem parar" aria-valuemin="0" aria-valuemax="10" aria-valuenow="7.5"><span style="--p:75%"></span></div>
+              <p class="meta-nota">Próximo treino: sexta, 13/11/2026.</p>
+            </div>
+          </div>
+        </section>
+
+        <section class="cartao" data-area="pessoas" style="--i:5" aria-labelledby="h-pessoas">
+          <div class="cartao-topo">
+            <span class="selo"><svg class="ico" aria-hidden="true"><use href="#i-pessoas"/></svg></span>
+            <h2 id="h-pessoas">Pessoas</h2>
+            <a class="cartao-link" href="#">Todas<svg class="ico" aria-hidden="true"><use href="#i-seta"/></svg></a>
+          </div>
+          <ul class="pessoas">
+            <li class="pessoa"><span class="avatar" aria-hidden="true">MA</span><div class="pessoa-texto"><strong>Marina Albuquerque</strong><span><svg class="ico" aria-hidden="true"><use href="#i-presente"/></svg>Aniversário amanhã, 12/11</span></div></li>
+            <li class="pessoa"><span class="avatar" aria-hidden="true">TB</span><div class="pessoa-texto"><strong>Téo Bragança</strong><span><svg class="ico" aria-hidden="true"><use href="#i-msg"/></svg>Sem contato há 5 semanas</span></div></li>
+            <li class="pessoa"><span class="avatar" aria-hidden="true">LP</span><div class="pessoa-texto"><strong>Dona Lúcia Prado</strong><span><svg class="ico" aria-hidden="true"><use href="#i-presente"/></svg>Aniversário em 18/11</span></div></li>
+            <li class="pessoa"><span class="avatar" aria-hidden="true">RC</span><div class="pessoa-texto"><strong>Rodrigo Carvalho</strong><span><svg class="ico" aria-hidden="true"><use href="#i-msg"/></svg>Retornar a conversa de sábado</span></div></li>
+          </ul>
+        </section>
+
+        <section class="cartao sonho largo" data-area="sonhos" style="--i:6" aria-labelledby="h-sonho">
+          <svg class="sonho-cena" viewBox="0 0 900 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+            <rect class="ceu" width="900" height="300"/>
+            <g class="auroras">
+              <path class="aurora-a" d="M560 0c30 26 24 58 80 72s130-6 180-34c30-17 50-26 80-38V0z"/>
+              <path class="aurora-b" d="M640 0c30 18 60 26 110 20s100-20 150-14V0z"/>
+            </g>
+            <circle class="lua" cx="760" cy="74" r="22"/>
+            <path class="longe" d="M0 200c80-40 150-70 240-50s140 60 230 40 150-80 250-70 130 30 180 50v130H0z"/>
+            <path class="media" d="M0 240c100-30 190-40 280-20s160 40 270 20 200-50 350-20v80H0z"/>
+            <path class="bruma-faixa" d="M0 232c150 16 330-10 480 4s300 4 420-8v40H0z"/>
+            <path class="perto" d="M0 276c140-14 260-12 400 0s330 8 500-6v30H0z"/>
+          </svg>
+          <div class="cartao-topo">
+            <span class="selo"><svg class="ico" aria-hidden="true"><use href="#i-sonhos"/></svg></span>
+            <h2>Quadro dos Sonhos</h2>
+          </div>
+          <div>
+            <p class="sonho-frase" id="h-sonho">Uma casa de pedra, de manhã, no alto da serra.</p>
+            <p class="sonho-meta">Sonho fixado em 03/03/2026 · 4 passos já dados</p>
+            <div class="sonho-acoes">
+              <a class="botao" href="#"><svg class="ico" aria-hidden="true"><use href="#i-estrela"/></svg>Dar o próximo passo</a>
+              <a class="botao botao-quieto" href="#">Abrir o quadro</a>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+</div>
+
+<dialog class="paleta" id="paleta" aria-label="Busca e comandos">
+  <div class="paleta-campo">
+    <svg class="ico" aria-hidden="true"><use href="#i-busca"/></svg>
+    <label class="sr" for="paleta-campo">Buscar páginas, pessoas e comandos</label>
+    <input id="paleta-campo" type="search" placeholder="Buscar páginas, pessoas e comandos…" autocomplete="off">
+    <kbd>Esc</kbd>
+  </div>
+  <div class="paleta-corpo">
+    <div class="paleta-titulo">Ir para</div>
+    <a class="paleta-item" href="index.html" data-area="inicio"><span class="selo"><svg class="ico" aria-hidden="true"><use href="#i-inicio"/></svg></span>Início</a>
+    <a class="paleta-item" href="#" data-area="calendario"><span class="selo"><svg class="ico" aria-hidden="true"><use href="#i-cal"/></svg></span>Calendário</a>
+    <a class="paleta-item" href="nota.html" data-area="notas"><span class="selo"><svg class="ico" aria-hidden="true"><use href="#i-notas"/></svg></span>Anotações<small>214 páginas</small></a>
+    <a class="paleta-item" href="#" data-area="financas"><span class="selo"><svg class="ico" aria-hidden="true"><use href="#i-financas"/></svg></span>Finanças</a>
+    <a class="paleta-item" href="#" data-area="pessoas"><span class="selo"><svg class="ico" aria-hidden="true"><use href="#i-pessoas"/></svg></span>Pessoas</a>
+    <a class="paleta-item" href="#" data-area="sonhos"><span class="selo"><svg class="ico" aria-hidden="true"><use href="#i-sonhos"/></svg></span>Quadro dos Sonhos</a>
+    <div class="paleta-titulo">Recentes</div>
+    <a class="paleta-item" href="nota.html" data-area="notas"><span class="emoji" aria-hidden="true">☕</span>Método do coador de pano<small>nota</small></a>
+    <a class="paleta-item" href="#" data-area="viagens"><span class="selo"><svg class="ico" aria-hidden="true"><use href="#i-viagens"/></svg></span>Roteiro de Paraty<small>viagem</small></a>
+    <p class="paleta-vazio" hidden>Nada encontrado. Tente outra palavra.</p>
+  </div>
+  <div class="paleta-pe"><span><kbd>↑</kbd> <kbd>↓</kbd> navegar</span><span><kbd>Enter</kbd> abrir</span></div>
+</dialog>
+</body>
+</html>

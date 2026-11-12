@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Método do coador de pano · Anotações · Cúpula</title>
+<script>try{var t=localStorage.getItem("cupula-tema");if(t==="claro"||t==="escuro"){document.documentElement.dataset.tema=t}if(localStorage.getItem("cupula-lateral")==="recolhida"){document.documentElement.dataset.lateral="recolhida"}}catch(e){}</script>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="estilos.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-cupula" viewBox="0 0 24 24"><path d="M4 19v-6a8 8 0 0 1 16 0v6"/><path d="M2.5 19h19"/><path d="M9 19v-4a3 3 0 0 1 6 0v4"/></symbol>
+    <symbol id="i-inicio" viewBox="0 0 24 24"><path d="M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4v-5H9v5H5a1 1 0 0 1-1-1z"/></symbol>
+    <symbol id="i-cal" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14.5" rx="3"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/></symbol>
+    <symbol id="i-notas" viewBox="0 0 24 24"><path d="M6 4.5A1.5 1.5 0 0 1 7.5 3H15l4 4v12.5a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 6 19.5z"/><path d="M9 12h6M9 16h4"/></symbol>
+    <symbol id="i-metas" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r=".8"/></symbol>
+    <symbol id="i-financas" viewBox="0 0 24 24"><path d="M4 8a3 3 0 0 1 3-3h10a1 1 0 0 1 1 1v2"/><path d="M4 8v9a2.5 2.5 0 0 0 2.5 2.5H19a1 1 0 0 0 1-1V9a1 1 0 0 0-1-1H4z"/><circle cx="16" cy="13.5" r=".7"/></symbol>
+    <symbol id="i-projetos" viewBox="0 0 24 24"><rect x="4" y="4.5" width="6" height="15" rx="1.8"/><rect x="14" y="4.5" width="6" height="9" rx="1.8"/></symbol>
+    <symbol id="i-pessoas" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19c.5-3.2 2.7-5 5.5-5s5 1.8 5.5 5"/><path d="M15.5 5.6a3 3 0 0 1 0 5.8"/><path d="M17 14.3c1.8.5 3 2.2 3.4 4.7"/></symbol>
+    <symbol id="i-viagens" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></symbol>
+    <symbol id="i-sonhos" viewBox="0 0 24 24"><path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z"/><path d="M17 4v3M15.5 5.5h3"/></symbol>
+    <symbol id="i-busca" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></symbol>
+    <symbol id="i-sol" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/></symbol>
+    <symbol id="i-lua" viewBox="0 0 24 24"><path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z"/></symbol>
+    <symbol id="i-sistema" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="12" rx="2.5"/><path d="M9 20h6M12 16.5V20"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-seta" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-mais" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-gota" viewBox="0 0 24 24"><path d="M12 3.5c3.5 4 6 7 6 10a6 6 0 0 1-12 0c0-3 2.5-6 6-10z"/></symbol>
+    <symbol id="i-solnuvem" viewBox="0 0 24 24"><circle cx="9" cy="9" r="3"/><path d="M9 3v1M3 9h1M4.8 4.8l.7.7M13.2 4.8l-.7.7"/><path d="M8 19h9a3.5 3.5 0 0 0 .4-7A5 5 0 0 0 8 13.2 3 3 0 0 0 8 19z"/></symbol>
+    <symbol id="i-nuvem" viewBox="0 0 24 24"><path d="M7 18.5h10a4 4 0 0 0 .4-8A5.5 5.5 0 0 0 7 11.5a3.5 3.5 0 0 0 0 7z"/></symbol>
+    <symbol id="i-sobe" viewBox="0 0 24 24"><path d="M7 17 17 7M9 7h8v8"/></symbol>
+    <symbol id="i-desce" viewBox="0 0 24 24"><path d="M7 7l10 10M17 9v8H9"/></symbol>
+    <symbol id="i-presente" viewBox="0 0 24 24"><rect x="4" y="9" width="16" height="4" rx="1.2"/><path d="M5.5 13v6.5h13V13M12 9v10.5"/><path d="M12 9c-1-3-4.5-3.5-4.5-1.5S10 9 12 9zm0 0c1-3 4.5-3.5 4.5-1.5S14 9 12 9z"/></symbol>
+    <symbol id="i-msg" viewBox="0 0 24 24"><path d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5h-7l-4.5 3v-3H5A1.5 1.5 0 0 1 3.5 15V7A1.5 1.5 0 0 1 5 5.5z"/></symbol>
+    <symbol id="i-luz" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3.5a5.5 5.5 0 0 0-3.2 10c.7.5 1.2 1.3 1.2 2.2V16h4v-.3c0-.9.5-1.7 1.2-2.2A5.5 5.5 0 0 0 12 3.5z"/></symbol>
+    <symbol id="i-copiar" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 8.5v-2a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/></symbol>
+    <symbol id="i-estrela" viewBox="0 0 24 24"><path d="m12 3.8 2.4 5 5.4.7-4 3.8 1 5.4L12 16l-4.8 2.7 1-5.4-4-3.8 5.4-.7z"/></symbol>
+    <symbol id="i-pena" viewBox="0 0 24 24"><path d="M5 19l.8-3.6L16.2 5a2 2 0 0 1 2.8 2.8L8.6 18.2z"/><path d="M14.5 6.8l2.7 2.7"/></symbol>
+    <symbol id="i-tarefa" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="m8.5 12.3 2.5 2.5 4.5-5"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
+  </defs>
+</svg>
+<a class="pular" href="#principal">Pular para o conteúdo</a>
+
+<div class="app">
+  <aside class="lateral" id="lateral" aria-label="Barra lateral">
+    <a class="marca" href="index.html" aria-label="Cúpula, início">
+      <span class="marca-sinal"><svg class="ico" aria-hidden="true"><use href="#i-cupula"/></svg></span>
+      <span class="rotulo">Cúpula</span>
+    </a>
+
+    <button class="busca-botao" type="button" data-paleta-abrir aria-label="Buscar e abrir a paleta de comandos">
+      <svg class="ico" aria-hidden="true"><use href="#i-busca"/></svg>
+      <span class="rotulo">Buscar…</span>
+      <span class="busca-teclas" aria-hidden="true"><kbd>Ctrl</kbd><kbd>K</kbd></span>
+    </button>
+
+    <nav class="nav" aria-label="Áreas">
+      <ul>
+        <li><a class="nav-item" href="index.html" data-area="inicio"><span class="selo"><svg class="ico" aria-hidden="true"><use href="#i-inicio"/></svg></span><span class="rotulo">Início</span></a></li>
+        <li><a class="nav-item" href="#" data-area="calendario"><span class="selo"><svg class="ico" aria-hidden="true"><use href="#i-cal"/></svg></span><span class="rotulo">Calendário</span></a></li>
+        <li><a class="nav-item" href="nota.html" data-area="notas" aria-current="page"><span class="selo"><svg class="ico" aria-hidden="true"><use href="#i-notas"/></svg></span><span class="rotulo">Anotações</span><span class="nav-conta num">214</span></a></li>
+        <li><a class="nav-item" href="#" data-area="metas"><span class="selo"><svg class="ico" aria-hidden="true"><use href="#i-metas"/></svg></span><span class="rotulo">Metas e Hábitos</span></a></li>
+        <li><a class="nav-item" href="#" data-area="financas"><span class="selo"><svg class="ico" aria-hidden="true"><use href="#i-financas"/></svg></span><span class="rotulo">Finanças</span></a></li>
+        <li><a class="nav-item" href="#" data-area="projetos"><span class="selo"><svg class="ico" aria-hidden="true"><use href="#i-projetos"/></svg></span><span class="rotulo">Projetos</span></a></li>
+        <li><a class="nav-item" href="#" data-area="pessoas"><span class="selo"><svg class="ico" aria-hidden="true"><use href="#i-pessoas"/></svg></span><span class="rotulo">Pessoas</span><span class="nav-conta num">38</span></a></li>
+        <li><a class="nav-item" href="#" data-area="viagens"><span class="selo"><svg class="ico" aria-hidden="true"><use href="#i-viagens"/></svg></span><span class="rotulo">Viagens</span></a></li>
+        <li><a class="nav-item" href="#" data-area="sonhos"><span class="selo"><svg class="ico" aria-hidden="true"><use href="#i-sonhos"/></svg></span><span class="rotulo">Quadro dos Sonhos</span></a></li>
+      </ul>
+    </nav>
+
+    <nav class="lateral-secao arvore" aria-labelledby="arvore-titulo">
+      <h2 class="lateral-titulo" id="arvore-titulo">Páginas</h2>
+      <ul>
+        <li>
+          <div class="arvore-linha" style="--nivel:0">
+            <button class="arvore-abre" type="button" aria-expanded="true" aria-label="Mostrar ou ocultar subpáginas de Café e rotina"><svg class="ico" aria-hidden="true"><use href="#i-seta"/></svg></button>
+            <a class="arvore-link" href="#"><span class="emoji" aria-hidden="true">☕</span><span>Café e rotina</span></a>
+          </div>
+          <ul>
+            <li><div class="arvore-linha" data-atual style="--nivel:1"><span class="arvore-vazio"></span><a class="arvore-link" href="nota.html" aria-current="page"><span class="emoji" aria-hidden="true">🫖</span><span>Método do coador de pano</span></a></div></li>
+            <li><div class="arvore-linha" style="--nivel:1"><span class="arvore-vazio"></span><a class="arvore-link" href="#"><span class="emoji" aria-hidden="true">⚙️</span><span>Moedor e regulagem</span></a></div></li>
+            <li><div class="arvore-linha" style="--nivel:1"><span class="arvore-vazio"></span><a class="arvore-link" href="#"><span class="emoji" aria-hidden="true">🌱</span><span>Fornecedores de grão</span></a></div></li>
+          </ul>
+        </li>
+        <li>
+          <div class="arvore-linha" style="--nivel:0">
+            <button class="arvore-abre" type="button" aria-expanded="false" aria-label="Mostrar ou ocultar subpáginas de Estudos"><svg class="ico" aria-hidden="true"><use href="#i-seta"/></svg></button>
+            <a class="arvore-link" href="#"><span class="emoji" aria-hidden="true">📚</span><span>Estudos</span></a>
+          </div>
+          <ul>
+            <li><div class="arvore-linha" style="--nivel:1"><span class="arvore-vazio"></span><a class="arvore-link" href="#"><span class="emoji" aria-hidden="true">🧮</span><span>Estatística básica</span></a></div></li>
+            <li><div class="arvore-linha" style="--nivel:1"><span class="arvore-vazio"></span><a class="arvore-link" href="#"><span class="emoji" aria-hidden="true">🐍</span><span>Python do zero</span></a></div></li>
+          </ul>
+        </li>
+        <li>
+          <div class="arvore-linha" style="--nivel:0">
+            <button class="arvore-abre" type="button" aria-expanded="false" aria-label="Mostrar ou ocultar subpáginas de Diário"><svg class="ico" aria-hidden="true"><use href="#i-seta"/></svg></button>
+            <a class="arvore-link" href="#"><span class="emoji" aria-hidden="true">🌙</span><span>Diário</span></a>
+          </div>
+          <ul>
+            <li><div class="arvore-linha" style="--nivel:1"><span class="arvore-vazio"></span><a class="arvore-link" href="#"><span class="emoji" aria-hidden="true">📓</span><span>Novembro de 2026</span></a></div></li>
+          </ul>
+        </li>
+        <li><div class="arvore-linha" style="--nivel:0"><span class="arvore-vazio"></span><a class="arvore-link" href="#"><span class="emoji" aria-hidden="true">🌿</span><span>Jardim de ideias</span></a></div></li>
+      </ul>
+    </nav>
+
+    <div class="lateral-pe" data-area="notas">
+      <span class="avatar" aria-hidden="true">DÃ</span>
+      <span class="lateral-pe-texto"><strong>Dã</strong>Tudo salvo neste computador</span>
+    </div>
+  </aside>
+  <button class="cortina-gaveta" type="button" data-gaveta-fechar aria-label="Fechar a barra lateral" tabindex="-1"></button>
+
+  <div class="principal">
+    <header class="topo">
+      <button class="botao-icone" type="button" data-lateral-alternar aria-controls="lateral" aria-expanded="true" aria-label="Recolher a barra lateral"><svg class="ico" aria-hidden="true"><use href="#i-menu"/></svg></button>
+      <nav aria-label="Trilha de navegação" style="min-width:0">
+        <ol class="trilha">
+          <li><a href="index.html">Início</a></li>
+          <li><a href="#">Anotações</a></li>
+          <li><a href="#">Café e rotina</a></li>
+          <li><span aria-current="page">Método do coador de pano</span></li>
+        </ol>
+      </nav>
+      <div class="topo-fim">
+        <span class="topo-info">Editado em 10/11/2026</span>
+        <button class="botao-icone" type="button" data-favoritar aria-pressed="false" aria-label="Adicionar aos favoritos"><svg class="ico" aria-hidden="true"><use href="#i-estrela"/></svg></button>
+        <button class="botao-icone topo-busca" type="button" data-paleta-abrir aria-label="Buscar"><svg class="ico" aria-hidden="true"><use href="#i-busca"/></svg></button>
+        <div class="tema" role="group" aria-label="Tema">
+          <button type="button" data-tema-opcao="claro" aria-pressed="false" aria-label="Tema claro"><svg class="ico" aria-hidden="true"><use href="#i-sol"/></svg></button>
+          <button type="button" data-tema-opcao="sistema" aria-pressed="true" aria-label="Seguir o sistema"><svg class="ico" aria-hidden="true"><use href="#i-sistema"/></svg></button>
+          <button type="button" data-tema-opcao="escuro" aria-pressed="false" aria-label="Tema escuro"><svg class="ico" aria-hidden="true"><use href="#i-lua"/></svg></button>
+        </div>
+      </div>
+    </header>
+
+    <main class="pagina nota" id="principal" data-area="notas">
+      <div class="capa" role="img" aria-label="Capa em gradiente pastel com montanhas ao amanhecer">
+        <svg viewBox="0 0 1200 160" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+          <circle class="lua" cx="930" cy="46" r="20"/>
+          <path class="longe" d="M0 90c120-40 220-60 340-34s210 54 330 36 230-70 360-56c70 8 130 24 170 40v84H0z"/>
+          <path class="media" d="M0 120c140-22 260-30 390-12s250 24 400 4 270-30 410-8v52H0z"/>
+          <path class="bruma-faixa" d="M0 124c200 14 420-10 640 4s400 2 560-8v40H0z"/>
+          <path class="perto" d="M0 150c200-10 420-8 640 0s400 6 560-4v14H0z"/>
+        </svg>
+      </div>
+
+      <div class="nota-grade">
+        <article>
+          <header class="nota-cabeca">
+            <span class="nota-icone" aria-hidden="true">🫖</span>
+            <h1 class="nota-titulo">Método do coador de pano</h1>
+            <div class="nota-meta">
+              <span>Criada em 14/03/2026</span>
+              <span>4 min de leitura</span>
+              <ul class="tags" aria-label="Tags">
+                <li><a class="tag" href="#">#café</a></li>
+                <li><a class="tag" href="#">#rotina</a></li>
+                <li><a class="tag" href="#">#receitas</a></li>
+              </ul>
+            </div>
+          </header>
+
+          <div class="blocos">
+            <p>Voltei ao coador de pano depois de um ano de cafeteira elétrica. A bebida fica mais limpa, o ritual acalma a manhã e o cheiro invade a casa antes das sete. Estas são as notas que eu gostaria de ter lido no começo, junto com os ajustes de <a class="elo" href="#"><span>[[</span>Moedor e regulagem<span>]]</span></a>.</p>
+
+            <h2 id="preparo">Preparo da manhã</h2>
+            <ul class="lista-marcar">
+              <li><label class="marcar"><input type="checkbox" checked><span class="caixa"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg></span><span class="marcar-texto">Escaldar o coador com água quente e descartar</span></label></li>
+              <li><label class="marcar"><input type="checkbox" checked><span class="caixa"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg></span><span class="marcar-texto">Moer 22 g de café, em grão médio</span></label></li>
+              <li><label class="marcar"><input type="checkbox"><span class="caixa"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg></span><span class="marcar-texto">Fazer a pré-infusão por 30 segundos</span></label></li>
+              <li><label class="marcar"><input type="checkbox"><span class="caixa"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg></span><span class="marcar-texto">Verter 330 ml em círculos lentos, sem tocar as bordas</span></label></li>
+            </ul>
+
+            <blockquote class="citacao">
+              <p>Beber café devagar é a menor forma de cerimônia que o dia permite.</p>
+              <footer>— trecho do caderno de 02/05/2026</footer>
+            </blockquote>
+
+            <div class="aviso" role="note">
+              <span class="selo"><svg class="ico" aria-hidden="true"><use href="#i-luz"/></svg></span>
+              <p><strong>Dica da Marina.</strong> Se o café sair amargo, não troque o grão: moa um pouco mais grosso e reduza o tempo para 3 minutos e 30 segundos. Conversa de 09/11/2026 com <a class="mencao" data-area="pessoas" href="#">@Marina Albuquerque</a>.</p>
+            </div>
+
+            <h2 id="proporcao">A conta da proporção</h2>
+            <p>Uso <code class="em-linha">1:15</code> como ponto de partida. Para não fazer conta de cabeça com sono, deixei um pequeno cálculo guardado:</p>
+
+            <figure class="codigo">
+              <figcaption class="codigo-topo"><span>python</span>
+                <button class="botao-icone" type="button" data-copiar="#codigo-razao" aria-label="Copiar código"><svg class="ico" aria-hidden="true"><use href="#i-copiar"/></svg><span class="sr">Copiar código</span></button>
+              </figcaption>
+              <pre><code id="codigo-razao"><span class="c"># proporção 1:15, café para água</span>
+<span class="k">def</span> <span class="f">agua_para</span>(cafe_g, razao=<span class="n">15</span>):
+    <span class="k">return</span> cafe_g * razao
+
+dose = <span class="n">22</span>  <span class="c"># gramas</span>
+<span class="f">print</span>(<span class="s">f"Use {agua_para(dose)} ml de água"</span>)</code></pre>
+            </figure>
+
+            <h3 id="receitas">Receitas que repito</h3>
+            <div class="tabela-moldura">
+              <table class="tabela">
+                <caption class="sr">Receitas de café com dose, água e tempo</caption>
+                <thead><tr><th scope="col">Receita</th><th scope="col" class="valor">Café</th><th scope="col" class="valor">Água</th><th scope="col" class="valor">Tempo</th></tr></thead>
+                <tbody class="num">
+                  <tr><th scope="row">Manhã tranquila</th><td class="valor">22 g</td><td class="valor">330 ml</td><td class="valor">3:30</td></tr>
+                  <tr><th scope="row">Para duas xícaras</th><td class="valor">36 g</td><td class="valor">540 ml</td><td class="valor">4:10</td></tr>
+                  <tr><th scope="row">Para visitas</th><td class="valor">60 g</td><td class="valor">900 ml</td><td class="valor">5:00</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <hr class="divisor">
+
+            <h2 id="proximos">Para experimentar</h2>
+            <ul class="pontos">
+              <li>Testar o grão do sítio de Carmo do Paranaíba, que já anotei em <a class="elo" href="#"><span>[[</span>Fornecedores de grão<span>]]</span></a>.</li>
+              <li>Comparar a água filtrada com a água mineral, em 3 manhãs seguidas.</li>
+              <li>Levar o coador na viagem de 20/12/2026.</li>
+            </ul>
+          </div>
+        </article>
+
+        <aside class="margem" aria-label="Sobre esta página">
+          <nav aria-labelledby="toc-titulo">
+            <h2 id="toc-titulo">Nesta página</h2>
+            <ul>
+              <li><a href="#preparo">Preparo da manhã</a></li>
+              <li><a href="#proporcao">A conta da proporção</a></li>
+              <li class="sub"><a href="#receitas">Receitas que repito</a></li>
+              <li><a href="#proximos">Para experimentar</a></li>
+            </ul>
+          </nav>
+          <section aria-labelledby="refs-titulo">
+            <h2 id="refs-titulo">Mencionada em</h2>
+            <ul>
+              <li><a href="#"><span class="emoji" aria-hidden="true">📓</span>Diário de 09/11/2026</a></li>
+              <li><a href="#"><span class="emoji" aria-hidden="true">🌿</span>Jardim de ideias</a></li>
+            </ul>
+          </section>
+        </aside>
+      </div>
+    </main>
+  </div>
+</div>
+
+<dialog class="paleta" id="paleta" aria-label="Busca e comandos">
+  <div class="paleta-campo">
+    <svg class="ico" aria-hidden="true"><use href="#i-busca"/></svg>
+    <label class="sr" for="paleta-campo">Buscar páginas, pessoas e comandos</label>
+    <input id="paleta-campo" type="search" placeholder="Buscar páginas, pessoas e comandos…" autocomplete="off">
+    <kbd>Esc</kbd>
+  </div>
+  <div class="paleta-corpo">
+    <div class="paleta-titulo">Ir para</div>
+    <a class="paleta-item" href="index.html" data-area="inicio"><span class="selo"><svg class="ico" aria-hidden="true"><use href="#i-inicio"/></svg></span>Início</a>
+    <a class="paleta-item" href="#" data-area="calendario"><span class="selo"><svg class="ico" aria-hidden="true"><use href="#i-cal"/></svg></span>Calendário</a>
+    <a class="paleta-item" href="nota.html" data-area="notas"><span class="selo"><svg class="ico" aria-hidden="true"><use href="#i-notas"/></svg></span>Anotações<small>214 páginas</small></a>
+    <a class="paleta-item" href="#" data-area="financas"><span class="selo"><svg class="ico" aria-hidden="true"><use href="#i-financas"/></svg></span>Finanças</a>
+    <a class="paleta-item" href="#" data-area="pessoas"><span class="selo"><svg class="ico" aria-hidden="true"><use href="#i-pessoas"/></svg></span>Pessoas</a>
+    <a class="paleta-item" href="#" data-area="sonhos"><span class="selo"><svg class="ico" aria-hidden="true"><use href="#i-sonhos"/></svg></span>Quadro dos Sonhos</a>
+    <div class="paleta-titulo">Recentes</div>
+    <a class="paleta-item" href="nota.html" data-area="notas"><span class="emoji" aria-hidden="true">🫖</span>Método do coador de pano<small>nota</small></a>
+    <a class="paleta-item" href="#" data-area="viagens"><span class="selo"><svg class="ico" aria-hidden="true"><use href="#i-viagens"/></svg></span>Roteiro de Paraty<small>viagem</small></a>
+    <p class="paleta-vazio" hidden>Nada encontrado. Tente outra palavra.</p>
+  </div>
+  <div class="paleta-pe"><span><kbd>↑</kbd> <kbd>↓</kbd> navegar</span><span><kbd>Enter</kbd> abrir</span></div>
+</dialog>
+</body>
+</html>
