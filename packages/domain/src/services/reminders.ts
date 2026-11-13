@@ -1,0 +1,195 @@
+import { and, asc, eq, isNull, lte, or } from 'drizzle-orm';
+import type {
+  Reminder,
+  ReminderCreateInput,
+  ReminderList,
+  ReminderListQuery,
+  ReminderUpdateInput,
+} from '@cupula/contracts';
+import { newId, notifications, reminders, scoped, softDelete, touch } from '@cupula/db';
+import type { Reminder as ReminderRow } from '@cupula/db';
+import type { Core } from '../core.ts';
+import type { Ctx } from '../ctx.ts';
+import { NotFoundError } from '../errors.ts';
+
+function toReminder(row: ReminderRow): Reminder {
+  return {
+    id: row.id,
+    title: row.title,
+    dueAt: row.dueAt,
+    rrule: row.rrule,
+    status: row.status,
+    snoozedUntil: row.snoozedUntil,
+    entityType: row.entityType,
+    entityId: row.entityId,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+export interface RemindersService {
+  list(ctx: Ctx, query: ReminderListQuery): ReminderList;
+  create(ctx: Ctx, input: ReminderCreateInput): Reminder;
+  update(ctx: Ctx, id: string, input: ReminderUpdateInput): Reminder;
+  delete(ctx: Ctx, id: string): void;
+  /** Transforma os lembretes vencidos do usuário em notificações, uma vez cada. */
+  fireDue(ctx: Ctx): { fired: number };
+}
+
+export function createRemindersService(core: Core): RemindersService {
+  const { db, registry } = core;
+
+  function find(ctx: Ctx, id: string): ReminderRow {
+    const row = db
+      .select()
+      .from(reminders)
+      .where(and(scoped(reminders, ctx.userId), eq(reminders.id, id)))
+      .get();
+    if (row === undefined) {
+      throw new NotFoundError('Lembrete não encontrado.');
+    }
+    return row;
+  }
+
+  return {
+    list(ctx, query) {
+      if (query.entityType !== undefined) {
+        registry.get(query.entityType);
+      }
+      const rows = db
+        .select()
+        .from(reminders)
+        .where(
+          and(
+            scoped(reminders, ctx.userId),
+            query.status === undefined ? undefined : eq(reminders.status, query.status),
+            query.entityType === undefined ? undefined : eq(reminders.entityType, query.entityType),
+            query.entityId === undefined ? undefined : eq(reminders.entityId, query.entityId),
+          ),
+        )
+        .orderBy(asc(reminders.dueAt), asc(reminders.id))
+        .all();
+      return { items: rows.map(toReminder) };
+    },
+
+    create(ctx, input) {
+      const id = newId();
+      const now = ctx.now();
+      const entityType = input.entityType ?? null;
+      const entityId = input.entityId ?? null;
+      return core.mutate(
+        ctx,
+        { action: 'create', entityType: 'reminder', entityId: id, summary: 'Lembrete criado' },
+        () => {
+          if (entityType !== null && entityId !== null) {
+            registry.assertLinkable(db, ctx.userId, entityType, entityId);
+          }
+          db.insert(reminders)
+            .values({
+              id,
+              userId: ctx.userId,
+              createdAt: now,
+              updatedAt: now,
+              title: input.title,
+              dueAt: input.dueAt,
+              rrule: input.rrule ?? null,
+              entityType,
+              entityId,
+            })
+            .run();
+          return toReminder(find(ctx, id));
+        },
+      );
+    },
+
+    update(ctx, id, input) {
+      return core.mutate(
+        ctx,
+        { action: 'update', entityType: 'reminder', entityId: id, summary: 'Lembrete alterado' },
+        () => {
+          const row = find(ctx, id);
+          const rescheduled =
+            input.dueAt !== undefined ||
+            (input.snoozedUntil !== undefined && input.snoozedUntil !== null);
+          // Adiar ou remarcar um lembrete já disparado o arma de novo.
+          const status =
+            input.status ?? (rescheduled && row.status === 'fired' ? 'pending' : row.status);
+          db.update(reminders)
+            .set({
+              title: input.title ?? row.title,
+              dueAt: input.dueAt ?? row.dueAt,
+              rrule: input.rrule === undefined ? row.rrule : input.rrule,
+              snoozedUntil:
+                input.snoozedUntil === undefined ? row.snoozedUntil : input.snoozedUntil,
+              status,
+              ...touch(ctx.now()),
+            })
+            .where(and(scoped(reminders, ctx.userId), eq(reminders.id, id)))
+            .run();
+          return toReminder(find(ctx, id));
+        },
+      );
+    },
+
+    delete(ctx, id) {
+      core.mutate(
+        ctx,
+        { action: 'delete', entityType: 'reminder', entityId: id, summary: 'Lembrete excluído' },
+        () => {
+          find(ctx, id);
+          db.update(reminders)
+            .set(softDelete(ctx.now()))
+            .where(and(scoped(reminders, ctx.userId), eq(reminders.id, id)))
+            .run();
+        },
+      );
+    },
+
+    fireDue(ctx) {
+      const now = ctx.now();
+      const due = db
+        .select({ id: reminders.id })
+        .from(reminders)
+        .where(
+          and(
+            scoped(reminders, ctx.userId),
+            eq(reminders.status, 'pending'),
+            lte(reminders.dueAt, now),
+            or(isNull(reminders.snoozedUntil), lte(reminders.snoozedUntil, now)),
+          ),
+        )
+        .orderBy(asc(reminders.dueAt))
+        .all();
+
+      let fired = 0;
+      for (const { id } of due) {
+        core.mutate(
+          ctx,
+          { action: 'update', entityType: 'reminder', entityId: id, summary: 'Lembrete disparado' },
+          () => {
+            const row = find(ctx, id);
+            // Conferido de novo dentro da transação: é isso que garante "uma vez só".
+            if (row.status !== 'pending') {
+              return;
+            }
+            db.update(reminders)
+              .set({ status: 'fired', ...touch(now) })
+              .where(and(scoped(reminders, ctx.userId), eq(reminders.id, id)))
+              .run();
+            db.insert(notifications)
+              .values({
+                userId: ctx.userId,
+                createdAt: now,
+                updatedAt: now,
+                reminderId: id,
+                title: row.title,
+              })
+              .run();
+            fired += 1;
+          },
+        );
+      }
+      return { fired };
+    },
+  };
+}

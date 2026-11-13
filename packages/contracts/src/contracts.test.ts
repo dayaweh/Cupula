@@ -1,0 +1,254 @@
+import { describe, expect, it } from 'vitest';
+import {
+  activityListQuerySchema,
+  changePasswordInputSchema,
+  cursorQuerySchema,
+  daySchema,
+  DEFAULT_SETTINGS,
+  ERROR_CODES,
+  ERROR_HTTP_STATUS,
+  errorEnvelopeSchema,
+  idParamsSchema,
+  idSchema,
+  lifeAreaCreateInputSchema,
+  LIMITS,
+  linkCreateInputSchema,
+  loginInputSchema,
+  MAX_PASSWORD_INPUT_LENGTH,
+  notificationListQuerySchema,
+  reminderCreateInputSchema,
+  reminderUpdateInputSchema,
+  searchQuerySchema,
+  setTaggingsInputSchema,
+  settingsPatchSchema,
+  settingsSchema,
+  setupInputSchema,
+  tagCreateInputSchema,
+  tagUpdateInputSchema,
+  timeOfDaySchema,
+  timestampSchema,
+} from './index.ts';
+
+const ID = '01938f3e-7b2a-7c41-9d3e-5a1b2c3d4e5f';
+const OTHER_ID = '01938f3e-7b2a-7c41-9d3e-5a1b2c3d4e60';
+
+describe('ids', () => {
+  it('aceita UUID em minúsculas', () => {
+    expect(idSchema.safeParse(ID).success).toBe(true);
+  });
+
+  it.each([
+    '',
+    'abc',
+    ID.toUpperCase(),
+    `${ID} `,
+    `../${ID}`,
+    ID.replaceAll('-', ''),
+    `${ID}\u0000`,
+    123,
+    null,
+  ])('recusa id inválido: %j', (value) => {
+    expect(idSchema.safeParse(value).success).toBe(false);
+  });
+
+  it('recusa parâmetro de rota com campo extra', () => {
+    expect(idParamsSchema.safeParse({ id: ID }).success).toBe(true);
+    expect(idParamsSchema.safeParse({ id: ID, other: 1 }).success).toBe(false);
+  });
+});
+
+describe('objetos de entrada são estritos', () => {
+  it.each([
+    ['setup', setupInputSchema, { password: 'uma senha qualquer' }],
+    ['login', loginInputSchema, { password: 'uma senha qualquer' }],
+    ['troca de senha', changePasswordInputSchema, { currentPassword: 'a', newPassword: 'b' }],
+    ['tag', tagCreateInputSchema, { name: 'Casa' }],
+    ['tag (patch)', tagUpdateInputSchema, { name: 'Casa' }],
+    ['taggings', setTaggingsInputSchema, { entityType: 'reminder', entityId: ID, tagIds: [] }],
+    ['área', lifeAreaCreateInputSchema, { name: 'Saúde' }],
+    ['lembrete', reminderCreateInputSchema, { title: 'Pagar conta', dueAt: 1 }],
+    ['lembrete (patch)', reminderUpdateInputSchema, { status: 'done' }],
+    [
+      'vínculo',
+      linkCreateInputSchema,
+      { sourceType: 'tag', sourceId: ID, targetType: 'tag', targetId: OTHER_ID },
+    ],
+    ['settings (patch)', settingsPatchSchema, { theme: 'dark' }],
+    ['busca', searchQuerySchema, { q: 'café' }],
+    ['atividade', activityListQuerySchema, {}],
+    ['paginação', cursorQuerySchema, {}],
+    ['notificações', notificationListQuerySchema, {}],
+  ] as const)('%s: aceita o válido e recusa campo extra', (_name, schema, valid) => {
+    expect(schema.safeParse(valid).success).toBe(true);
+    expect(schema.safeParse({ ...valid, isAdmin: true }).success).toBe(false);
+  });
+
+  it('recusa campo extra dentro de settings.backup', () => {
+    expect(settingsPatchSchema.safeParse({ backup: { keep: 3 } }).success).toBe(true);
+    expect(settingsPatchSchema.safeParse({ backup: { keep: 3, path: 'x' } }).success).toBe(false);
+  });
+});
+
+describe('limites de tamanho', () => {
+  it('senha: só teto, sem política', () => {
+    expect(loginInputSchema.safeParse({ password: 'a' }).success).toBe(true);
+    expect(loginInputSchema.safeParse({ password: '' }).success).toBe(false);
+    expect(
+      loginInputSchema.safeParse({ password: 'a'.repeat(MAX_PASSWORD_INPUT_LENGTH) }).success,
+    ).toBe(true);
+    expect(
+      loginInputSchema.safeParse({ password: 'a'.repeat(MAX_PASSWORD_INPUT_LENGTH + 1) }).success,
+    ).toBe(false);
+  });
+
+  it('nome de tag: tira espaços, recusa vazio, longo e com controle', () => {
+    expect(tagCreateInputSchema.parse({ name: '  Casa  ' }).name).toBe('Casa');
+    expect(tagCreateInputSchema.safeParse({ name: '   ' }).success).toBe(false);
+    expect(tagCreateInputSchema.safeParse({ name: 'a'.repeat(64) }).success).toBe(true);
+    expect(tagCreateInputSchema.safeParse({ name: 'a'.repeat(65) }).success).toBe(false);
+    expect(tagCreateInputSchema.safeParse({ name: 'a\u0000b' }).success).toBe(false);
+    expect(tagCreateInputSchema.safeParse({ name: 'a\nb' }).success).toBe(false);
+  });
+
+  it('cor precisa ser #RRGGBB', () => {
+    expect(tagCreateInputSchema.safeParse({ name: 'a', color: '#12abEF' }).success).toBe(true);
+    expect(tagCreateInputSchema.safeParse({ name: 'a', color: 'red' }).success).toBe(false);
+    expect(tagCreateInputSchema.safeParse({ name: 'a', color: 'url(javascript:1)' }).success).toBe(
+      false,
+    );
+  });
+
+  it('título de lembrete e nome de área têm teto', () => {
+    expect(
+      reminderCreateInputSchema.safeParse({ title: 'a'.repeat(LIMITS.title + 1), dueAt: 1 })
+        .success,
+    ).toBe(false);
+    expect(lifeAreaCreateInputSchema.safeParse({ name: 'a'.repeat(LIMITS.name + 1) }).success).toBe(
+      false,
+    );
+  });
+
+  it('consulta de busca tem teto e limite de resultados', () => {
+    expect(searchQuerySchema.safeParse({ q: 'a'.repeat(LIMITS.searchQuery) }).success).toBe(true);
+    expect(searchQuerySchema.safeParse({ q: 'a'.repeat(LIMITS.searchQuery + 1) }).success).toBe(
+      false,
+    );
+    expect(searchQuerySchema.safeParse({ q: '' }).success).toBe(false);
+    expect(searchQuerySchema.safeParse({ q: 'a', limit: 1000 }).success).toBe(false);
+  });
+
+  it('lista de tags por entidade tem teto', () => {
+    const tagIds = Array.from({ length: LIMITS.tagIdsPerEntity + 1 }, () => ID);
+    expect(
+      setTaggingsInputSchema.safeParse({ entityType: 'reminder', entityId: ID, tagIds }).success,
+    ).toBe(false);
+  });
+
+  it('metadados de vínculo têm teto', () => {
+    const base = { sourceType: 'tag', sourceId: ID, targetType: 'tag', targetId: OTHER_ID };
+    const meta = Object.fromEntries(
+      Array.from({ length: 20 }, (_, index) => [`k${index}`, 'x'.repeat(400)]),
+    );
+    expect(linkCreateInputSchema.safeParse({ ...base, meta: { note: 'ok' } }).success).toBe(true);
+    expect(linkCreateInputSchema.safeParse({ ...base, meta }).success).toBe(false);
+  });
+});
+
+describe('query string', () => {
+  it('converte limite em número e aplica o padrão', () => {
+    expect(cursorQuerySchema.parse({})).toEqual({ limit: 50 });
+    expect(cursorQuerySchema.parse({ limit: '10' })).toEqual({ limit: 10 });
+    expect(cursorQuerySchema.safeParse({ limit: '0' }).success).toBe(false);
+    expect(cursorQuerySchema.safeParse({ limit: '101' }).success).toBe(false);
+    expect(cursorQuerySchema.safeParse({ limit: 'abc' }).success).toBe(false);
+  });
+
+  it('busca aceita tipos separados por vírgula e valida cada um', () => {
+    expect(searchQuerySchema.parse({ q: ' café ', entityTypes: 'reminder,file' })).toEqual({
+      q: 'café',
+      limit: 20,
+      entityTypes: ['reminder', 'file'],
+    });
+    expect(searchQuerySchema.safeParse({ q: 'x', entityTypes: 'Reminder;drop' }).success).toBe(
+      false,
+    );
+  });
+
+  it('notificações: unreadOnly vem como texto', () => {
+    expect(notificationListQuerySchema.parse({ unreadOnly: 'true' }).unreadOnly).toBe(true);
+    expect(notificationListQuerySchema.parse({}).unreadOnly).toBe(false);
+    expect(notificationListQuerySchema.safeParse({ unreadOnly: 'sim' }).success).toBe(false);
+  });
+});
+
+describe('datas', () => {
+  it('instante é inteiro em milissegundos', () => {
+    expect(timestampSchema.safeParse(1_700_000_000_000).success).toBe(true);
+    expect(timestampSchema.safeParse(1.5).success).toBe(false);
+    expect(timestampSchema.safeParse(-1).success).toBe(false);
+    expect(timestampSchema.safeParse('2026-01-01').success).toBe(false);
+  });
+
+  it('dia é AAAA-MM-DD e precisa existir', () => {
+    expect(daySchema.safeParse('2026-02-28').success).toBe(true);
+    expect(daySchema.safeParse('2026-02-30').success).toBe(false);
+    expect(daySchema.safeParse('28/02/2026').success).toBe(false);
+  });
+
+  it('hora do dia é HH:MM', () => {
+    expect(timeOfDaySchema.safeParse('03:00').success).toBe(true);
+    expect(timeOfDaySchema.safeParse('24:00').success).toBe(false);
+    expect(timeOfDaySchema.safeParse('3:00').success).toBe(false);
+  });
+});
+
+describe('settings', () => {
+  it('os padrões são válidos', () => {
+    expect(settingsSchema.safeParse(DEFAULT_SETTINGS).success).toBe(true);
+  });
+
+  it('valida tema, densidade, idioma e limites', () => {
+    expect(settingsPatchSchema.safeParse({ theme: 'blue' }).success).toBe(false);
+    expect(settingsPatchSchema.safeParse({ density: 'tiny' }).success).toBe(false);
+    expect(settingsPatchSchema.safeParse({ locale: 'pt_br' }).success).toBe(false);
+    expect(settingsPatchSchema.safeParse({ autoLockMinutes: 0 }).success).toBe(false);
+    expect(settingsPatchSchema.safeParse({ autoLockMinutes: 100_000 }).success).toBe(false);
+    expect(settingsPatchSchema.safeParse({ backup: { keep: 0 } }).success).toBe(false);
+    expect(settingsPatchSchema.safeParse({ backup: { time: '25:00' } }).success).toBe(false);
+    expect(settingsPatchSchema.safeParse({ backup: { dir: null, enabled: false } }).success).toBe(
+      true,
+    );
+  });
+});
+
+describe('lembretes', () => {
+  it('exige entityType e entityId juntos', () => {
+    const base = { title: 'x', dueAt: 1 };
+    expect(reminderCreateInputSchema.safeParse({ ...base, entityType: 'tag' }).success).toBe(false);
+    expect(
+      reminderCreateInputSchema.safeParse({ ...base, entityType: 'tag', entityId: ID }).success,
+    ).toBe(true);
+  });
+
+  it('patch vazio é recusado', () => {
+    expect(reminderUpdateInputSchema.safeParse({}).success).toBe(false);
+    expect(tagUpdateInputSchema.safeParse({}).success).toBe(false);
+  });
+});
+
+describe('erros', () => {
+  it('todo código tem status HTTP', () => {
+    for (const code of ERROR_CODES) {
+      expect(ERROR_HTTP_STATUS[code]).toBeGreaterThanOrEqual(400);
+    }
+  });
+
+  it('o envelope só aceita códigos da lista', () => {
+    expect(
+      errorEnvelopeSchema.safeParse({ error: { code: 'not_found', message: 'x' } }).success,
+    ).toBe(true);
+    expect(
+      errorEnvelopeSchema.safeParse({ error: { code: 'whatever', message: 'x' } }).success,
+    ).toBe(false);
+  });
+});

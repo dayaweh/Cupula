@@ -1,0 +1,143 @@
+import { and, eq, isNotNull, lt, lte } from 'drizzle-orm';
+import { notDeleted, sessions, softDelete } from '@cupula/db';
+import type { Core } from '../core.ts';
+import { IntegrityError } from '../errors.ts';
+import type { Scheduler } from '../scheduler.ts';
+import { nextTimeOfDay } from '../time.ts';
+import { createActivityService } from './activity.ts';
+import type { ActivityService } from './activity.ts';
+import { createBackupsService } from './backups.ts';
+import type { BackupsService } from './backups.ts';
+import { createExporterService } from './exporter.ts';
+import type { ExporterService } from './exporter.ts';
+import { createFilesService } from './files.ts';
+import type { FilesService } from './files.ts';
+import { createLifeAreasService } from './life-areas.ts';
+import type { LifeAreasService } from './life-areas.ts';
+import { createLinksService } from './links.ts';
+import type { LinksService } from './links.ts';
+import { createNotificationsService } from './notifications.ts';
+import type { NotificationsService } from './notifications.ts';
+import { createRemindersService } from './reminders.ts';
+import type { RemindersService } from './reminders.ts';
+import { createSearchService } from './search.ts';
+import type { SearchService } from './search.ts';
+import { BACKUP_JOB_KIND, createSettingsService, readSettings, userTimeZone } from './settings.ts';
+import type { SettingsService } from './settings.ts';
+import { createTagsService } from './tags.ts';
+import type { TagsService } from './tags.ts';
+
+export interface Services {
+  readonly settings: SettingsService;
+  readonly activity: ActivityService;
+  readonly tags: TagsService;
+  readonly lifeAreas: LifeAreasService;
+  readonly links: LinksService;
+  readonly reminders: RemindersService;
+  readonly notifications: NotificationsService;
+  readonly files: FilesService;
+  readonly search: SearchService;
+  readonly backups: BackupsService;
+  readonly exporter: ExporterService;
+}
+
+export function createServices(core: Core): Services {
+  return {
+    settings: createSettingsService(core),
+    activity: createActivityService(core),
+    tags: createTagsService(core),
+    lifeAreas: createLifeAreasService(core),
+    links: createLinksService(core),
+    reminders: createRemindersService(core),
+    notifications: createNotificationsService(core),
+    files: createFilesService(core),
+    search: createSearchService(core),
+    backups: createBackupsService(core),
+    exporter: createExporterService(core),
+  };
+}
+
+export const JOB_KINDS = Object.freeze({
+  backupDaily: BACKUP_JOB_KIND,
+  remindersFire: 'reminders.fire',
+  sessionsCleanup: 'sessions.cleanup',
+});
+
+const REMINDERS_INTERVAL_MS = 60_000;
+const SESSIONS_CLEANUP_INTERVAL_MS = 60 * 60_000;
+/** Sessões encerradas ficam um tempo para auditoria e depois saem do banco de vez. */
+const SESSION_RETENTION_MS = 30 * 24 * 60 * 60_000;
+
+/** Registra os manipuladores das tarefas da fase 0. */
+export function registerDefaultJobs(scheduler: Scheduler, core: Core, services: Services): void {
+  scheduler.register(JOB_KINDS.backupDaily, async (_job, ctx) => {
+    const { backup } = readSettings(core.db, ctx.userId);
+    if (backup.enabled) {
+      const created = await services.backups.create(ctx, 'auto');
+      const check = await services.backups.verify(ctx, created.id);
+      if (!check.ok) {
+        throw new IntegrityError('O backup automático não passou na verificação.');
+      }
+      await services.backups.prune(ctx);
+    }
+    return {
+      nextRunAt: nextTimeOfDay(ctx.now(), backup.time, userTimeZone(core.db, ctx.userId)),
+    };
+  });
+
+  scheduler.register(JOB_KINDS.remindersFire, (_job, ctx) => {
+    services.reminders.fireDue(ctx);
+    return { nextRunAt: ctx.now() + REMINDERS_INTERVAL_MS };
+  });
+
+  scheduler.register(JOB_KINDS.sessionsCleanup, (_job, ctx) => {
+    const now = ctx.now();
+    core.transaction(() => {
+      core.db
+        .update(sessions)
+        .set(softDelete(now))
+        .where(
+          and(eq(sessions.userId, ctx.userId), notDeleted(sessions), lte(sessions.expiresAt, now)),
+        )
+        .run();
+      core.db
+        .delete(sessions)
+        .where(
+          and(
+            eq(sessions.userId, ctx.userId),
+            isNotNull(sessions.deletedAt),
+            lt(sessions.deletedAt, now - SESSION_RETENTION_MS),
+          ),
+        )
+        .run();
+    });
+    return { nextRunAt: now + SESSIONS_CLEANUP_INTERVAL_MS };
+  });
+}
+
+/** Cria as tarefas recorrentes do usuário que ainda não existirem. */
+export function ensureDefaultJobs(scheduler: Scheduler, core: Core, userId: string): void {
+  const now = core.now();
+  const { backup } = readSettings(core.db, userId);
+  scheduler.ensureJob(
+    userId,
+    JOB_KINDS.backupDaily,
+    nextTimeOfDay(now, backup.time, userTimeZone(core.db, userId)),
+  );
+  scheduler.ensureJob(userId, JOB_KINDS.remindersFire, now);
+  scheduler.ensureJob(userId, JOB_KINDS.sessionsCleanup, now);
+}
+
+export type {
+  ActivityService,
+  BackupsService,
+  ExporterService,
+  FilesService,
+  LifeAreasService,
+  LinksService,
+  NotificationsService,
+  RemindersService,
+  SearchService,
+  SettingsService,
+  TagsService,
+};

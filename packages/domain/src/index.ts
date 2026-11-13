@@ -1,0 +1,61 @@
+export { createCupula, LAST_SEEN_WRITE_INTERVAL_MS, SESSION_TTL_MS, Vault } from './vault.ts';
+export type {
+  AuthenticatedSession,
+  CupulaOptions,
+  ImportResult,
+  SessionGrant,
+  SessionMeta,
+} from './vault.ts';
+
+export { silentLogger, systemCtx, userCtx } from './ctx.ts';
+export type { Actor, Clock, Ctx, Logger } from './ctx.ts';
+
+export {
+  AUTH_FAILED_MESSAGE,
+  ConflictError,
+  DomainError,
+  ForbiddenError,
+  IntegrityError,
+  InvalidStateError,
+  LockedError,
+  NotFoundError,
+  PayloadTooLargeError,
+  RateLimitedError,
+  sanitizeError,
+  SealedError,
+  UnauthorizedError,
+  ValidationError,
+} from './errors.ts';
+
+export { Core } from './core.ts';
+export type { CoreOptions, MutationSpec } from './core.ts';
+export { EntityRegistry } from './registry.ts';
+export type { EntityDefinition, EntityTable, SearchDoc } from './registry.ts';
+export { createRegistry } from './entities.ts';
+
+export { DEFAULT_TICK_INTERVAL_MS, Scheduler, STALE_JOB_MS } from './scheduler.ts';
+export type { JobHandler, JobOutcome, JobRun, TickResult } from './scheduler.ts';
+
+export { THROTTLE_BASE_MS, THROTTLE_MAX_MS, THROTTLE_THRESHOLD } from './auth-state.ts';
+
+export { ensureDefaultJobs, JOB_KINDS, registerDefaultJobs } from './services/index.ts';
+export type {
+  ActivityService,
+  BackupsService,
+  ExporterService,
+  FilesService,
+  LifeAreasService,
+  LinksService,
+  NotificationsService,
+  RemindersService,
+  SearchService,
+  Services,
+  SettingsService,
+  TagsService,
+} from './services/index.ts';
+export type { FileContent, FileUploadInput } from './services/files.ts';
+export { dispositionFor, sanitizeFileName } from './services/file-type.ts';
+export { DEFAULT_LIFE_AREAS } from './services/life-areas.ts';
+
+export { importExport, restoreBackup } from './cli.ts';
+export type { ImportExportOptions, RestoreBackupOptions, RestoreBackupResult } from './cli.ts';

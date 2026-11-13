@@ -1,0 +1,780 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  activityLog,
+  backups,
+  dumpTable,
+  files,
+  jobs,
+  lifeAreas,
+  links,
+  newId,
+  notifications,
+  reminders,
+  searchIndex,
+  settings,
+  tagNameKey,
+  tags,
+  users,
+} from '@cupula/db';
+import type { DatabaseHandle } from '@cupula/db';
+import type { Ctx } from '../ctx.ts';
+import { ConflictError, NotFoundError, ValidationError } from '../errors.ts';
+import { cleanup, openVault, rawHandle } from '../test-helpers.ts';
+import type { OpenVault } from '../test-helpers.ts';
+import type { Services } from './index.ts';
+
+let env: OpenVault;
+let ctx: Ctx;
+let services: Services;
+
+beforeEach(async () => {
+  env = await openVault();
+  ctx = env.ctx;
+  services = env.vault.services;
+});
+
+afterEach(cleanup);
+
+function activity(entityId?: string) {
+  return services.activity.list(ctx, {
+    limit: 100,
+    ...(entityId === undefined ? {} : { entityId }),
+  }).items;
+}
+
+describe('tags', () => {
+  it('cria, lista em ordem, altera e exclui', () => {
+    const work = services.tags.create(ctx, { name: 'Trabalho', color: '#112233' });
+    const home = services.tags.create(ctx, { name: 'casa' });
+    expect(services.tags.list(ctx).items.map((tag) => tag.name)).toEqual(['casa', 'Trabalho']);
+
+    env.clock.advance(1000);
+    const renamed = services.tags.update(ctx, work.id, { name: 'Escritório' });
+    expect(renamed).toMatchObject({ name: 'Escritório', color: '#112233' });
+    expect(renamed.updatedAt).toBe(work.updatedAt + 1000);
+    expect(services.tags.update(ctx, work.id, { color: null }).color).toBeNull();
+
+    services.tags.delete(ctx, home.id);
+    expect(services.tags.list(ctx).items.map((tag) => tag.id)).toEqual([work.id]);
+    expect(() => {
+      services.tags.delete(ctx, home.id);
+    }).toThrow(NotFoundError);
+    expect(() => services.tags.update(ctx, home.id, { name: 'x' })).toThrow(NotFoundError);
+  });
+
+  it('duplicata por maiúscula, acento ou espaço é conflito', () => {
+    const tag = services.tags.create(ctx, { name: 'Ação' });
+    for (const name of ['ação', 'ACAO', 'acao', 'AÇÃO']) {
+      expect(() => services.tags.create(ctx, { name })).toThrow(ConflictError);
+    }
+    const other = services.tags.create(ctx, { name: 'Outra' });
+    expect(() => services.tags.update(ctx, other.id, { name: 'ACAO' })).toThrow(ConflictError);
+    // Mudar só a grafia da própria tag não é conflito.
+    expect(services.tags.update(ctx, tag.id, { name: 'ACAO' }).name).toBe('ACAO');
+    // A tentativa recusada não deixa rastro no histórico.
+    expect(activity(other.id).map((entry) => entry.action)).toEqual(['create']);
+  });
+
+  it('recriar depois de excluir funciona', () => {
+    const first = services.tags.create(ctx, { name: 'Viagem' });
+    services.tags.delete(ctx, first.id);
+    const second = services.tags.create(ctx, { name: 'viagem' });
+    expect(second.id).not.toBe(first.id);
+    expect(services.tags.list(ctx).items).toHaveLength(1);
+  });
+
+  it('setTaggings substitui o conjunto e é idempotente', () => {
+    const a = services.tags.create(ctx, { name: 'a' });
+    const b = services.tags.create(ctx, { name: 'b' });
+    const c = services.tags.create(ctx, { name: 'c' });
+    const reminder = services.reminders.create(ctx, { title: 'Alvo', dueAt: env.clock.now() });
+    const target = { entityType: 'reminder', entityId: reminder.id };
+    const sorted = (ids: string[]) => [...ids].sort();
+
+    const first = services.tags.setTaggings(ctx, { ...target, tagIds: [a.id, b.id, a.id] });
+    expect(first.tagIds).toEqual(sorted([a.id, b.id]));
+    const logged = activity(reminder.id).length;
+
+    const again = services.tags.setTaggings(ctx, { ...target, tagIds: [b.id, a.id] });
+    expect(again.tagIds).toEqual(sorted([a.id, b.id]));
+    expect(activity(reminder.id)).toHaveLength(logged);
+
+    expect(services.tags.setTaggings(ctx, { ...target, tagIds: [b.id, c.id] }).tagIds).toEqual(
+      sorted([b.id, c.id]),
+    );
+    // Voltar uma tag que já tinha sido tirada não esbarra no índice único.
+    expect(services.tags.setTaggings(ctx, { ...target, tagIds: [a.id] }).tagIds).toEqual([a.id]);
+    expect(services.tags.listTaggings(ctx, target).tagIds).toEqual([a.id]);
+
+    // Tag excluída some das marcações.
+    services.tags.delete(ctx, a.id);
+    expect(services.tags.listTaggings(ctx, target).tagIds).toEqual([]);
+  });
+
+  it('setTaggings valida entidade e tags', () => {
+    const tag = services.tags.create(ctx, { name: 'a' });
+    const reminder = services.reminders.create(ctx, { title: 'Alvo', dueAt: 1 });
+    expect(() =>
+      services.tags.setTaggings(ctx, { entityType: 'nave', entityId: reminder.id, tagIds: [] }),
+    ).toThrow(ValidationError);
+    expect(() =>
+      services.tags.setTaggings(ctx, { entityType: 'reminder', entityId: newId(), tagIds: [] }),
+    ).toThrow(NotFoundError);
+    expect(() =>
+      services.tags.setTaggings(ctx, {
+        entityType: 'reminder',
+        entityId: reminder.id,
+        tagIds: [tag.id, newId()],
+      }),
+    ).toThrow(NotFoundError);
+    expect(
+      services.tags.listTaggings(ctx, { entityType: 'reminder', entityId: reminder.id }).tagIds,
+    ).toEqual([]);
+  });
+});
+
+describe('log de atividades e desfazer', () => {
+  it('create, update e delete de tag geram entradas com antes e depois', () => {
+    const tag = services.tags.create(ctx, { name: 'Casa' });
+    services.tags.update(ctx, tag.id, { name: 'Lar' });
+    services.tags.delete(ctx, tag.id);
+
+    const [removed, updated, created] = activity(tag.id);
+    expect(created).toMatchObject({
+      action: 'create',
+      entityType: 'tag',
+      actorType: 'user',
+      actorId: ctx.userId,
+      requestId: 'req-teste',
+      before: null,
+      undoable: true,
+    });
+    expect(created?.after).toMatchObject({ id: tag.id, name: 'Casa', nameKey: 'casa' });
+    expect(updated).toMatchObject({ action: 'update' });
+    expect(updated?.before).toMatchObject({ name: 'Casa' });
+    expect(updated?.after).toMatchObject({ name: 'Lar', nameKey: 'lar' });
+    expect(removed).toMatchObject({ action: 'delete' });
+    expect(removed?.before).toMatchObject({ deletedAt: null });
+    expect(removed?.after?.deletedAt).toBe(env.clock.now());
+  });
+
+  it('desfaz criação, alteração e exclusão; desfazer duas vezes é conflito', () => {
+    const tag = services.tags.create(ctx, { name: 'Casa', color: '#000000' });
+    services.tags.update(ctx, tag.id, { name: 'Lar', color: '#ffffff' });
+    services.tags.delete(ctx, tag.id);
+    const [removed, updated, created] = activity(tag.id);
+    if (removed === undefined || updated === undefined || created === undefined) {
+      throw new Error('faltou entrada no histórico');
+    }
+
+    // Exclusão → restaura.
+    const undoDelete = services.activity.undo(ctx, removed.id);
+    expect(undoDelete).toMatchObject({ action: 'restore', undoOfId: removed.id });
+    expect(services.tags.list(ctx).items).toMatchObject([{ id: tag.id, name: 'Lar' }]);
+    expect(() => services.activity.undo(ctx, removed.id)).toThrow(ConflictError);
+
+    // Alteração → volta ao que era.
+    const undoUpdate = services.activity.undo(ctx, updated.id);
+    expect(undoUpdate).toMatchObject({ action: 'update', undoOfId: updated.id });
+    expect(undoUpdate.after).toMatchObject({ name: 'Casa', nameKey: 'casa', color: '#000000' });
+    expect(services.tags.list(ctx).items).toMatchObject([{ name: 'Casa', color: '#000000' }]);
+    expect(() => services.activity.undo(ctx, updated.id)).toThrow(ConflictError);
+
+    // Criação → exclusão lógica.
+    const undoCreate = services.activity.undo(ctx, created.id);
+    expect(undoCreate).toMatchObject({ action: 'delete', undoOfId: created.id });
+    expect(services.tags.list(ctx).items).toEqual([]);
+    expect(() => services.activity.undo(ctx, created.id)).toThrow(ConflictError);
+
+    const entries = activity(tag.id);
+    expect(
+      entries
+        .filter((entry) => entry.undoneAt !== null)
+        .map((entry) => entry.id)
+        .sort(),
+    ).toEqual([removed.id, updated.id, created.id].sort());
+    // O próprio desfazer pode ser desfeito (refazer).
+    services.activity.undo(ctx, undoCreate.id);
+    expect(services.tags.list(ctx).items).toHaveLength(1);
+  });
+
+  it('desfazer que esbarra em nome já usado é conflito e não muda nada', () => {
+    const tag = services.tags.create(ctx, { name: 'Casa' });
+    services.tags.delete(ctx, tag.id);
+    services.tags.create(ctx, { name: 'casa' });
+    const removed = activity(tag.id)[0];
+    if (removed === undefined) {
+      throw new Error('faltou entrada');
+    }
+    expect(() => services.activity.undo(ctx, removed.id)).toThrow(ConflictError);
+    expect(services.tags.list(ctx).items).toHaveLength(1);
+    expect(activity(tag.id)[0]).toMatchObject({ id: removed.id, undoneAt: null });
+  });
+
+  it('recusa desfazer ações de autenticação, preferências e id inexistente', () => {
+    services.settings.patch(ctx, { theme: 'dark' });
+    const all = activity();
+    const login = all.find((entry) => entry.entityType === 'session');
+    const prefs = all.find((entry) => entry.entityType === 'settings');
+    expect(login?.undoable).toBe(false);
+    expect(prefs?.undoable).toBe(false);
+    expect(() => services.activity.undo(ctx, login?.id ?? '')).toThrow(ValidationError);
+    expect(() => services.activity.undo(ctx, prefs?.id ?? '')).toThrow(ValidationError);
+    expect(() => services.activity.undo(ctx, newId())).toThrow(NotFoundError);
+  });
+
+  it('pagina por cursor e filtra por entidade', () => {
+    const made = Array.from({ length: 5 }, (_, index) => {
+      env.clock.advance(10);
+      return services.tags.create(ctx, { name: `tag ${index}` });
+    });
+    const tagEntries = { entityType: 'tag', limit: 2 } as const;
+    const first = services.activity.list(ctx, tagEntries);
+    expect(first.items.map((entry) => entry.entityId)).toEqual([made[4]?.id, made[3]?.id]);
+    if (first.nextCursor === null) {
+      throw new Error('faltou cursor');
+    }
+    const second = services.activity.list(ctx, { ...tagEntries, cursor: first.nextCursor });
+    expect(second.items.map((entry) => entry.entityId)).toEqual([made[2]?.id, made[1]?.id]);
+    const third = services.activity.list(ctx, { ...tagEntries, cursor: second.nextCursor ?? '' });
+    expect(third.items.map((entry) => entry.entityId)).toEqual([made[0]?.id]);
+    expect(third.nextCursor).toBeNull();
+    expect(() => services.activity.list(ctx, { limit: 2, cursor: 'lixo' })).toThrow(
+      ValidationError,
+    );
+  });
+
+  it('erro no meio da alteração não grava nada (transação)', () => {
+    const before = activity().length;
+    expect(() =>
+      services.links.create(ctx, {
+        sourceType: 'tag',
+        sourceId: newId(),
+        targetType: 'tag',
+        targetId: newId(),
+        relation: 'related',
+      }),
+    ).toThrow(NotFoundError);
+    expect(activity()).toHaveLength(before);
+  });
+});
+
+describe('áreas da vida', () => {
+  it('CRUD com posição', () => {
+    const created = services.lifeAreas.create(ctx, { name: 'Casa', icon: 'home' });
+    expect(created.position).toBe(6);
+    const moved = services.lifeAreas.update(ctx, created.id, { position: 0, color: '#abcdef' });
+    expect(moved).toMatchObject({ position: 0, color: '#abcdef', icon: 'home', name: 'Casa' });
+    const names = services.lifeAreas.list(ctx).items.map((area) => area.name);
+    expect(names).toHaveLength(7);
+    expect(names.slice(0, 2).sort()).toEqual(['Casa', 'Saúde']);
+    services.lifeAreas.delete(ctx, created.id);
+    expect(services.lifeAreas.list(ctx).items).toHaveLength(6);
+    expect(() => services.lifeAreas.update(ctx, created.id, { name: 'x' })).toThrow(NotFoundError);
+  });
+});
+
+describe('vínculos', () => {
+  it('cria, lista nos dois sentidos e exclui', () => {
+    const tag = services.tags.create(ctx, { name: 'a' });
+    const reminder = services.reminders.create(ctx, { title: 'r', dueAt: 1 });
+    const link = services.links.create(ctx, {
+      sourceType: 'reminder',
+      sourceId: reminder.id,
+      targetType: 'tag',
+      targetId: tag.id,
+      relation: 'about',
+      meta: { note: 'importante' },
+    });
+    expect(link).toMatchObject({ relation: 'about', meta: { note: 'importante' } });
+    expect(
+      services.links.list(ctx, { entityType: 'reminder', entityId: reminder.id }).items,
+    ).toHaveLength(1);
+    expect(services.links.list(ctx, { entityType: 'tag', entityId: tag.id }).items).toMatchObject([
+      { id: link.id },
+    ]);
+    services.links.delete(ctx, link.id);
+    expect(services.links.list(ctx, { entityType: 'tag', entityId: tag.id }).items).toEqual([]);
+    expect(() => {
+      services.links.delete(ctx, link.id);
+    }).toThrow(NotFoundError);
+  });
+
+  it('recusa tipo desconhecido, destino inexistente, duplicata e vínculo consigo mesmo', () => {
+    const a = services.tags.create(ctx, { name: 'a' });
+    const b = services.tags.create(ctx, { name: 'b' });
+    const base = {
+      sourceType: 'tag',
+      sourceId: a.id,
+      targetType: 'tag',
+      targetId: b.id,
+      relation: 'related',
+    };
+    expect(() => services.links.create(ctx, { ...base, targetType: 'nave' })).toThrow(
+      ValidationError,
+    );
+    expect(() => services.links.create(ctx, { ...base, sourceType: 'nave' })).toThrow(
+      ValidationError,
+    );
+    // Tipo registrado, mas que não aceita vínculo.
+    expect(() => services.links.create(ctx, { ...base, targetType: 'link' })).toThrow(
+      ValidationError,
+    );
+    expect(() => services.links.create(ctx, { ...base, targetId: newId() })).toThrow(NotFoundError);
+    expect(() => services.links.create(ctx, { ...base, targetId: a.id })).toThrow(ValidationError);
+    expect(() => services.links.list(ctx, { entityType: 'nave', entityId: a.id })).toThrow(
+      ValidationError,
+    );
+
+    services.links.create(ctx, base);
+    expect(() => services.links.create(ctx, base)).toThrow(ConflictError);
+    // Outra relação entre os mesmos registros é outro vínculo.
+    expect(services.links.create(ctx, { ...base, relation: 'blocks' }).relation).toBe('blocks');
+
+    // Destino excluído não aceita vínculo novo.
+    services.tags.delete(ctx, b.id);
+    expect(() => services.links.create(ctx, { ...base, relation: 'other' })).toThrow(NotFoundError);
+  });
+});
+
+describe('lembretes e notificações', () => {
+  it('CRUD e filtros', () => {
+    const tag = services.tags.create(ctx, { name: 'a' });
+    const first = services.reminders.create(ctx, { title: 'Pagar conta', dueAt: 2000 });
+    const second = services.reminders.create(ctx, {
+      title: 'Ligar',
+      dueAt: 1000,
+      rrule: 'FREQ=DAILY',
+      entityType: 'tag',
+      entityId: tag.id,
+    });
+    expect(second).toMatchObject({ status: 'pending', rrule: 'FREQ=DAILY', entityType: 'tag' });
+    expect(services.reminders.list(ctx, {}).items.map((item) => item.id)).toEqual([
+      second.id,
+      first.id,
+    ]);
+    expect(
+      services.reminders.list(ctx, { entityType: 'tag', entityId: tag.id }).items,
+    ).toHaveLength(1);
+
+    const done = services.reminders.update(ctx, first.id, { status: 'done', title: 'Pago' });
+    expect(done).toMatchObject({ status: 'done', title: 'Pago', dueAt: 2000 });
+    expect(services.reminders.list(ctx, { status: 'done' }).items).toHaveLength(1);
+
+    services.reminders.delete(ctx, first.id);
+    expect(services.reminders.list(ctx, {}).items).toHaveLength(1);
+    expect(() =>
+      services.reminders.create(ctx, {
+        title: 'x',
+        dueAt: 1,
+        entityType: 'tag',
+        entityId: newId(),
+      }),
+    ).toThrow(NotFoundError);
+    expect(() =>
+      services.reminders.create(ctx, {
+        title: 'x',
+        dueAt: 1,
+        entityType: 'nave',
+        entityId: tag.id,
+      }),
+    ).toThrow(ValidationError);
+  });
+
+  it('fireDue dispara uma vez só e respeita o adiamento', () => {
+    const now = env.clock.now();
+    const due = services.reminders.create(ctx, { title: 'Vencido', dueAt: now - 1 });
+    const future = services.reminders.create(ctx, { title: 'Futuro', dueAt: now + 60_000 });
+    const snoozed = services.reminders.create(ctx, { title: 'Adiado', dueAt: now - 1 });
+    services.reminders.update(ctx, snoozed.id, { snoozedUntil: now + 30_000 });
+    const dismissed = services.reminders.create(ctx, { title: 'Dispensado', dueAt: now - 1 });
+    services.reminders.update(ctx, dismissed.id, { status: 'dismissed' });
+
+    expect(services.reminders.fireDue(ctx)).toEqual({ fired: 1 });
+    expect(services.reminders.fireDue(ctx)).toEqual({ fired: 0 });
+    let page = services.notifications.list(ctx, { limit: 50, unreadOnly: false });
+    expect(page.items).toMatchObject([{ title: 'Vencido', reminderId: due.id, readAt: null }]);
+    expect(services.reminders.list(ctx, { status: 'fired' }).items).toMatchObject([{ id: due.id }]);
+
+    env.clock.advance(30_000);
+    expect(services.reminders.fireDue(ctx)).toEqual({ fired: 1 });
+    env.clock.advance(30_000);
+    expect(services.reminders.fireDue(ctx)).toEqual({ fired: 1 });
+    page = services.notifications.list(ctx, { limit: 50, unreadOnly: false });
+    expect(page.items.map((item) => item.title)).toEqual(['Futuro', 'Adiado', 'Vencido']);
+    expect(future.status).toBe('pending');
+
+    // Adiar um lembrete já disparado o arma de novo.
+    services.reminders.update(ctx, due.id, { snoozedUntil: env.clock.now() + 5_000 });
+    expect(services.reminders.fireDue(ctx)).toEqual({ fired: 0 });
+    env.clock.advance(5_000);
+    expect(services.reminders.fireDue(ctx)).toEqual({ fired: 1 });
+  });
+
+  it('notificações: lista com cursor, só não lidas e marcar como lida', () => {
+    for (let index = 0; index < 3; index += 1) {
+      services.reminders.create(ctx, { title: `n${index}`, dueAt: env.clock.now() - 1 });
+      services.reminders.fireDue(ctx);
+      env.clock.advance(10);
+    }
+    const first = services.notifications.list(ctx, { limit: 2, unreadOnly: false });
+    expect(first.items.map((item) => item.title)).toEqual(['n2', 'n1']);
+    const rest = services.notifications.list(ctx, {
+      limit: 2,
+      unreadOnly: false,
+      cursor: first.nextCursor ?? '',
+    });
+    expect(rest.items.map((item) => item.title)).toEqual(['n0']);
+
+    const target = first.items[0];
+    if (target === undefined) {
+      throw new Error('faltou notificação');
+    }
+    const read = services.notifications.markRead(ctx, target.id);
+    expect(read.readAt).toBe(env.clock.now());
+    env.clock.advance(1000);
+    expect(services.notifications.markRead(ctx, target.id).readAt).toBe(read.readAt);
+    expect(
+      services.notifications.list(ctx, { limit: 50, unreadOnly: true }).items.map((n) => n.title),
+    ).toEqual(['n1', 'n0']);
+    expect(() => services.notifications.markRead(ctx, newId())).toThrow(NotFoundError);
+  });
+});
+
+describe('preferências', () => {
+  it('devolve os padrões e aplica alterações parciais', () => {
+    expect(services.settings.get(ctx)).toEqual({
+      theme: 'system',
+      density: 'comfortable',
+      locale: 'pt-BR',
+      autoLockMinutes: 15,
+      backup: { enabled: true, time: '03:00', keep: 14, dir: null },
+    });
+    const patched = services.settings.patch(ctx, { theme: 'dark', backup: { keep: 3 } });
+    expect(patched).toMatchObject({
+      theme: 'dark',
+      density: 'comfortable',
+      backup: { enabled: true, time: '03:00', keep: 3, dir: null },
+    });
+    expect(services.settings.patch(ctx, { density: 'compact' })).toMatchObject({
+      theme: 'dark',
+      density: 'compact',
+    });
+    expect(services.settings.get(ctx).backup.keep).toBe(3);
+    expect(() => services.settings.patch(ctx, { backup: { dir: 'relativa/pasta' } })).toThrow(
+      ValidationError,
+    );
+
+    const entry = activity().find((item) => item.entityType === 'settings');
+    expect(entry?.before).toMatchObject({ density: 'comfortable' });
+    expect(entry?.after).toMatchObject({ density: 'compact' });
+  });
+
+  it('mudar a hora do backup reagenda a tarefa', () => {
+    const backupJob = () =>
+      env.vault.scheduler.list(ctx).items.find((job) => job.kind === 'backup.daily');
+    const before = backupJob()?.runAt ?? 0;
+    expect(before).toBeGreaterThan(env.clock.now());
+    services.settings.patch(ctx, { backup: { time: '04:30' } });
+    const after = backupJob()?.runAt ?? 0;
+    expect(after).not.toBe(before);
+    expect(after).toBeGreaterThan(env.clock.now());
+    expect(after - env.clock.now()).toBeLessThanOrEqual(24 * 60 * 60_000);
+    // 04:30 no fuso do usuário (America/Sao_Paulo, UTC-3).
+    expect(new Date(after).toISOString().slice(11, 16)).toBe('07:30');
+  });
+
+  it('valor gravado inválido é ignorado e cai no padrão', async () => {
+    const handle = await rawHandle(env.dataDir);
+    try {
+      const now = env.clock.now();
+      handle.db
+        .insert(settings)
+        .values([
+          { userId: ctx.userId, createdAt: now, updatedAt: now, key: 'theme', valueJson: 'roxo' },
+          {
+            userId: ctx.userId,
+            createdAt: now,
+            updatedAt: now,
+            key: 'autoLockMinutes',
+            valueJson: 5,
+          },
+        ])
+        .run();
+    } finally {
+      handle.close();
+    }
+    expect(services.settings.get(ctx)).toMatchObject({ theme: 'system', autoLockMinutes: 5 });
+  });
+});
+
+describe('busca', () => {
+  it('indexa ao criar, acha sem acento, acompanha alteração e some ao excluir', () => {
+    const reminder = services.reminders.create(ctx, {
+      title: 'Renovação do seguro',
+      dueAt: env.clock.now(),
+    });
+    const find = (q: string) => services.search.query(ctx, { q, limit: 10 }).items;
+
+    expect(find('renovacao')).toMatchObject([
+      { entityType: 'reminder', entityId: reminder.id, title: 'Renovação do seguro' },
+    ]);
+    expect(find('SEGURO')).toHaveLength(1);
+    expect(find('segu')).toHaveLength(1);
+    expect(find('inexistente')).toEqual([]);
+
+    services.reminders.update(ctx, reminder.id, { title: 'Vistoria do carro' });
+    expect(find('seguro')).toEqual([]);
+    expect(find('vistoria')).toHaveLength(1);
+
+    services.reminders.delete(ctx, reminder.id);
+    expect(find('vistoria')).toEqual([]);
+
+    // Desfazer a exclusão devolve ao índice.
+    const removed = activity(reminder.id)[0];
+    services.activity.undo(ctx, removed?.id ?? '');
+    expect(find('vistoria')).toHaveLength(1);
+  });
+
+  it('filtra por tipo, recusa tipo desconhecido e trata operadores como texto', () => {
+    services.reminders.create(ctx, { title: 'Relatório anual', dueAt: 1 });
+    const query = (input: { q: string; entityTypes?: string[] }) =>
+      services.search.query(ctx, { limit: 10, ...input }).items;
+    expect(query({ q: 'relatorio', entityTypes: ['reminder'] })).toHaveLength(1);
+    expect(query({ q: 'relatorio', entityTypes: ['file'] })).toEqual([]);
+    expect(() => query({ q: 'relatorio', entityTypes: ['nave'] })).toThrow(ValidationError);
+    for (const hostile of [
+      '"',
+      'a OR b',
+      'title:x',
+      'NEAR(a b)',
+      '* ) (',
+      "'; DROP TABLE tags;--",
+    ]) {
+      expect(() => query({ q: hostile })).not.toThrow();
+    }
+    expect(services.tags.list(ctx).items).toEqual([]);
+  });
+
+  it('reindex reconstrói o índice', async () => {
+    const reminder = services.reminders.create(ctx, { title: 'Dentista', dueAt: 1 });
+    const handle = await rawHandle(env.dataDir);
+    try {
+      searchIndex.remove(handle, {
+        userId: ctx.userId,
+        entityType: 'reminder',
+        entityId: reminder.id,
+      });
+    } finally {
+      handle.close();
+    }
+    expect(services.search.query(ctx, { q: 'dentista', limit: 5 }).items).toEqual([]);
+    expect(services.search.reindex(ctx)).toEqual({ indexed: 1 });
+    expect(services.search.query(ctx, { q: 'dentista', limit: 5 }).items).toHaveLength(1);
+  });
+});
+
+describe('isolamento entre usuários', () => {
+  const other = { tag: '', area: '', reminder: '', link: '', file: '', notification: '' };
+  let otherUser = '';
+  let otherActivity = '';
+  let otherBackup = '';
+  let handle: DatabaseHandle;
+
+  beforeEach(async () => {
+    handle = await rawHandle(env.dataDir);
+    const now = env.clock.now();
+    const base = (userId: string) => ({ userId, createdAt: now, updatedAt: now });
+    otherUser = newId();
+    handle.db
+      .insert(users)
+      .values({ id: otherUser, displayName: 'Outra pessoa', createdAt: now, updatedAt: now })
+      .run();
+    const stamp = base(otherUser);
+    other.tag = newId();
+    other.area = newId();
+    other.reminder = newId();
+    other.link = newId();
+    other.file = newId();
+    other.notification = newId();
+    otherActivity = newId();
+    otherBackup = newId();
+    handle.db
+      .insert(tags)
+      .values({ ...stamp, id: other.tag, name: 'Segredo', nameKey: tagNameKey('Segredo') })
+      .run();
+    handle.db
+      .insert(lifeAreas)
+      .values({ ...stamp, id: other.area, name: 'Área alheia' })
+      .run();
+    handle.db
+      .insert(reminders)
+      .values({ ...stamp, id: other.reminder, title: 'Lembrete alheio', dueAt: now - 1 })
+      .run();
+    handle.db
+      .insert(links)
+      .values({
+        ...stamp,
+        id: other.link,
+        sourceType: 'tag',
+        sourceId: other.tag,
+        targetType: 'reminder',
+        targetId: other.reminder,
+        relation: 'related',
+      })
+      .run();
+    handle.db
+      .insert(files)
+      .values({
+        ...stamp,
+        id: other.file,
+        storageKey: other.file,
+        sha256: 'a'.repeat(64),
+        mime: 'text/plain',
+        size: 1,
+        originalName: 'alheio.txt',
+      })
+      .run();
+    handle.db
+      .insert(notifications)
+      .values({ ...stamp, id: other.notification, title: 'Aviso alheio' })
+      .run();
+    handle.db
+      .insert(activityLog)
+      .values({
+        ...stamp,
+        id: otherActivity,
+        actorType: 'user',
+        action: 'create',
+        entityType: 'tag',
+        entityId: other.tag,
+        summary: 'Tag criada',
+      })
+      .run();
+    handle.db
+      .insert(backups)
+      .values({
+        ...stamp,
+        id: otherBackup,
+        path: env.dataDir,
+        size: 1,
+        sha256: 'b'.repeat(64),
+        kind: 'auto',
+      })
+      .run();
+    handle.db
+      .insert(jobs)
+      .values({ ...stamp, kind: 'alheio', runAt: now + 999_999 })
+      .run();
+    handle.db
+      .insert(settings)
+      .values({ ...stamp, key: 'theme', valueJson: 'dark' })
+      .run();
+    searchIndex.upsert(handle, {
+      userId: otherUser,
+      entityType: 'reminder',
+      entityId: other.reminder,
+      title: 'Lembrete alheio',
+      body: '',
+    });
+  });
+
+  afterEach(() => {
+    handle.close();
+  });
+
+  it('nada do outro usuário aparece em listagens ou buscas', async () => {
+    expect(services.tags.list(ctx).items).toEqual([]);
+    expect(services.lifeAreas.list(ctx).items.map((area) => area.name)).not.toContain(
+      'Área alheia',
+    );
+    expect(services.reminders.list(ctx, {}).items).toEqual([]);
+    expect(services.links.list(ctx, { entityType: 'tag', entityId: other.tag }).items).toEqual([]);
+    expect(services.notifications.list(ctx, { limit: 50, unreadOnly: false }).items).toEqual([]);
+    expect(activity().map((entry) => entry.id)).not.toContain(otherActivity);
+    expect(activity(other.tag)).toEqual([]);
+    expect(services.search.query(ctx, { q: 'alheio', limit: 10 }).items).toEqual([]);
+    expect(services.backups.list(ctx).items).toEqual([]);
+    expect(env.vault.scheduler.list(ctx).items.map((job) => job.kind)).not.toContain('alheio');
+    expect(services.settings.get(ctx).theme).toBe('system');
+    expect(services.reminders.fireDue(ctx)).toEqual({ fired: 0 });
+    await expect(services.backups.prune(ctx, 0)).resolves.toEqual({ removed: 0 });
+  });
+
+  it('nada do outro usuário pode ser lido, alterado, excluído ou referenciado', async () => {
+    const mine = services.tags.create(ctx, { name: 'minha' });
+    const myReminder = services.reminders.create(ctx, { title: 'meu', dueAt: 1 });
+    const before = JSON.stringify(
+      ['tags', 'life_areas', 'reminders', 'links', 'files', 'notifications', 'backups'].map(
+        (table) => dumpTable(handle, table).filter((row) => row.user_id === otherUser),
+      ),
+    );
+
+    const denied: (() => unknown)[] = [
+      () => services.tags.update(ctx, other.tag, { name: 'x' }),
+      () => {
+        services.tags.delete(ctx, other.tag);
+      },
+      () => services.lifeAreas.update(ctx, other.area, { name: 'x' }),
+      () => {
+        services.lifeAreas.delete(ctx, other.area);
+      },
+      () => services.reminders.update(ctx, other.reminder, { title: 'x' }),
+      () => {
+        services.reminders.delete(ctx, other.reminder);
+      },
+      () => {
+        services.links.delete(ctx, other.link);
+      },
+      () => services.files.getMeta(ctx, other.file),
+      () => {
+        services.files.delete(ctx, other.file);
+      },
+      () => services.notifications.markRead(ctx, other.notification),
+      () => services.activity.undo(ctx, otherActivity),
+      () =>
+        services.tags.setTaggings(ctx, {
+          entityType: 'reminder',
+          entityId: myReminder.id,
+          tagIds: [other.tag],
+        }),
+      () =>
+        services.tags.setTaggings(ctx, {
+          entityType: 'reminder',
+          entityId: other.reminder,
+          tagIds: [mine.id],
+        }),
+      () => services.tags.listTaggings(ctx, { entityType: 'tag', entityId: other.tag }),
+      () =>
+        services.links.create(ctx, {
+          sourceType: 'tag',
+          sourceId: mine.id,
+          targetType: 'reminder',
+          targetId: other.reminder,
+          relation: 'related',
+        }),
+      () =>
+        services.reminders.create(ctx, {
+          title: 'x',
+          dueAt: 1,
+          entityType: 'tag',
+          entityId: other.tag,
+        }),
+    ];
+    for (const attempt of denied) {
+      expect(attempt).toThrow(NotFoundError);
+    }
+    await expect(services.files.getContent(ctx, other.file)).rejects.toBeInstanceOf(NotFoundError);
+    await expect(services.backups.verify(ctx, otherBackup)).rejects.toBeInstanceOf(NotFoundError);
+
+    // O nome usado pelo outro usuário continua livre para mim.
+    expect(services.tags.create(ctx, { name: 'Segredo' }).name).toBe('Segredo');
+
+    const after = JSON.stringify(
+      ['tags', 'life_areas', 'reminders', 'links', 'files', 'notifications', 'backups'].map(
+        (table) => dumpTable(handle, table).filter((row) => row.user_id === otherUser),
+      ),
+    );
+    expect(after).toBe(before);
+  });
+});

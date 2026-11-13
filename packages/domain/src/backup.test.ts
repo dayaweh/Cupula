@@ -1,0 +1,435 @@
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { dumpTable } from '@cupula/db';
+import { importExport, restoreBackup } from './cli.ts';
+import { IntegrityError, InvalidStateError, ValidationError } from './errors.ts';
+import {
+  cleanup,
+  createClock,
+  newVault,
+  openVault,
+  PASSWORD,
+  rawHandle,
+  tempDir,
+  TEST_KDF,
+} from './test-helpers.ts';
+import type { OpenVault } from './test-helpers.ts';
+
+afterEach(cleanup);
+
+const SECRET_TEXT = 'conteúdo em claro do anexo';
+
+async function populate(env: OpenVault) {
+  const { services } = env.vault;
+  const tag = services.tags.create(env.ctx, { name: 'Viagem' });
+  const reminder = services.reminders.create(env.ctx, {
+    title: 'Renovar passaporte',
+    dueAt: env.clock.now() + 1000,
+  });
+  services.tags.setTaggings(env.ctx, {
+    entityType: 'reminder',
+    entityId: reminder.id,
+    tagIds: [tag.id],
+  });
+  const file = await services.files.upload(env.ctx, {
+    bytes: Buffer.from(SECRET_TEXT),
+    originalName: 'anexo.txt',
+  });
+  return { tag, reminder, file };
+}
+
+function listRecursive(dir: string): string[] {
+  return readdirSync(dir, { recursive: true })
+    .map((entry) => String(entry).replaceAll('\\', '/'))
+    .sort();
+}
+
+describe('backup', () => {
+  it('cria a pasta com banco, cofre, blobs e manifesto, e verifica ok', async () => {
+    const env = await openVault();
+    const { file } = await populate(env);
+    const { backups } = env.vault.services;
+
+    const backup = await backups.create(env.ctx, 'manual');
+    expect(backup).toMatchObject({ kind: 'manual', verifiedAt: null });
+    expect(path.dirname(backup.path)).toBe(path.join(env.dataDir, 'backups'));
+    expect(path.basename(backup.path)).toMatch(/^\d{8}-\d{6}$/);
+
+    const blob = `files/${file.id.slice(0, 2)}/${file.id}`;
+    expect(
+      listRecursive(backup.path).filter((entry) => !/^files(\/[0-9a-f]{2})?$/.test(entry)),
+    ).toEqual(['cupula.db', blob, 'keystore.json', 'manifest.json'].sort());
+    const manifest = JSON.parse(readFileSync(path.join(backup.path, 'manifest.json'), 'utf8')) as {
+      items: { path: string; size: number; sha256: string }[];
+    };
+    expect(manifest.items.map((item) => item.path).sort()).toEqual(
+      ['cupula.db', blob, 'keystore.json'].sort(),
+    );
+    expect(backup.size).toBe(manifest.items.reduce((total, item) => total + item.size, 0));
+    // O backup continua cifrado.
+    for (const name of ['cupula.db', blob]) {
+      const bytes = readFileSync(path.join(backup.path, name));
+      expect(bytes.includes(SECRET_TEXT)).toBe(false);
+      expect(bytes.includes('Renovar passaporte')).toBe(false);
+      expect(bytes.includes('SQLite format 3')).toBe(false);
+    }
+    // Não sobra pasta provisória.
+    expect(readdirSync(path.join(env.dataDir, 'backups'))).toEqual([path.basename(backup.path)]);
+
+    const check = await backups.verify(env.ctx, backup.id);
+    expect(check).toEqual({ id: backup.id, ok: true, problems: [], verifiedAt: env.clock.now() });
+    expect(backups.list(env.ctx).items).toMatchObject([
+      { id: backup.id, verifiedAt: env.clock.now() },
+    ]);
+
+    // Dois backups no mesmo segundo não se sobrescrevem.
+    const second = await backups.create(env.ctx, 'manual');
+    expect(second.path).toBe(`${backup.path}-2`);
+  });
+
+  it('adulterar qualquer item faz a verificação falhar', async () => {
+    const env = await openVault();
+    const { file } = await populate(env);
+    const { backups } = env.vault.services;
+    const blob = path.join('files', file.id.slice(0, 2), file.id);
+
+    for (const name of ['cupula.db', 'keystore.json', blob]) {
+      const backup = await backups.create(env.ctx, 'manual');
+      const target = path.join(backup.path, name);
+      const bytes = readFileSync(target);
+      bytes[bytes.length - 1] = (bytes[bytes.length - 1] ?? 0) ^ 0x01;
+      writeFileSync(target, bytes);
+      const check = await backups.verify(env.ctx, backup.id);
+      expect(check.ok).toBe(false);
+      expect(check.problems).toHaveLength(1);
+      expect(check.verifiedAt).toBeNull();
+      // Desfaz a adulteração: o blob é uma ligação física para o arquivo original.
+      bytes[bytes.length - 1] = (bytes[bytes.length - 1] ?? 0) ^ 0x01;
+      writeFileSync(target, bytes);
+      expect((await backups.verify(env.ctx, backup.id)).ok).toBe(true);
+    }
+
+    const broken = await backups.create(env.ctx, 'manual');
+    writeFileSync(path.join(broken.path, 'manifest.json'), '{"items": []}');
+    expect((await backups.verify(env.ctx, broken.id)).ok).toBe(false);
+
+    const hostile = await backups.create(env.ctx, 'manual');
+    const manifestPath = path.join(hostile.path, 'manifest.json');
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
+      items: { path: string }[];
+    };
+    manifest.items.push({ ...manifest.items[0], path: '../../keystore.json' });
+    writeFileSync(manifestPath, JSON.stringify(manifest));
+    expect((await backups.verify(env.ctx, hostile.id)).ok).toBe(false);
+  });
+
+  it('prune mantém os N automáticos mais recentes e não toca nos manuais', async () => {
+    const env = await openVault();
+    const { backups } = env.vault.services;
+    const manual = await backups.create(env.ctx, 'manual');
+    const autos = [];
+    for (let index = 0; index < 4; index += 1) {
+      env.clock.advance(60_000);
+      autos.push(await backups.create(env.ctx, 'auto'));
+    }
+    expect(await backups.prune(env.ctx, 2)).toEqual({ removed: 2 });
+    expect(backups.list(env.ctx).items.map((item) => item.id)).toEqual([
+      autos[3]?.id,
+      autos[2]?.id,
+      manual.id,
+    ]);
+    expect(existsSync(autos[0]?.path ?? '')).toBe(false);
+    expect(existsSync(autos[1]?.path ?? '')).toBe(false);
+    expect(existsSync(autos[2]?.path ?? '')).toBe(true);
+    expect(existsSync(manual.path)).toBe(true);
+    expect(await backups.prune(env.ctx, 2)).toEqual({ removed: 0 });
+
+    // Sem argumento, vale o número das preferências.
+    env.vault.services.settings.patch(env.ctx, { backup: { keep: 1 } });
+    expect(await backups.prune(env.ctx)).toEqual({ removed: 1 });
+  });
+
+  it('a pasta configurada é só a raiz; o caminho final é montado pelo servidor', async () => {
+    const env = await openVault();
+    const root = tempDir();
+    env.vault.services.settings.patch(env.ctx, { backup: { dir: root } });
+    const backup = await env.vault.services.backups.create(env.ctx, 'manual');
+    expect(path.dirname(backup.path)).toBe(root);
+    expect((await env.vault.services.backups.verify(env.ctx, backup.id)).ok).toBe(true);
+  });
+
+  it('migração pendente em banco existente gera backup pre_migration antes', async () => {
+    const env = await openVault();
+    await populate(env);
+    env.vault.close();
+
+    // Simula um banco de versão anterior: desfaz a última migração (o índice de busca).
+    const handle = await rawHandle(env.dataDir);
+    handle.sqlite.exec('DROP TABLE search_fts');
+    handle.sqlite
+      .prepare(
+        'DELETE FROM __drizzle_migrations WHERE created_at = (SELECT max(created_at) FROM __drizzle_migrations)',
+      )
+      .run();
+    handle.close();
+
+    const reopened = newVault(env.dataDir, env.clock);
+    const grant = await reopened.login(PASSWORD);
+    const ctx = reopened.ctx(grant, 'r');
+    const list = reopened.services.backups.list(ctx).items;
+    expect(list).toMatchObject([{ kind: 'pre_migration' }]);
+    expect((await reopened.services.backups.verify(ctx, list[0]?.id ?? '')).ok).toBe(true);
+    // A migração foi aplicada: a busca voltou a existir.
+    expect(() => reopened.services.search.query(ctx, { q: 'x', limit: 1 })).not.toThrow();
+
+    // Login seguinte, sem migração pendente, não cria outro.
+    reopened.close();
+    const third = newVault(env.dataDir, env.clock);
+    const thirdGrant = await third.login(PASSWORD);
+    expect(third.services.backups.list(third.ctx(thirdGrant, 'r')).items).toHaveLength(1);
+  });
+});
+
+describe('restoreBackup', () => {
+  it('restaura em outra pasta preservando o que estava lá', async () => {
+    const env = await openVault();
+    const { tag, reminder, file } = await populate(env);
+    const backup = await env.vault.services.backups.create(env.ctx, 'manual');
+    // Alteração feita depois do backup não deve aparecer na restauração.
+    env.vault.services.tags.create(env.ctx, { name: 'Depois do backup' });
+    env.vault.close();
+
+    // A pasta de destino já tem outro cofre, com outra senha e outros dados.
+    const targetDir = tempDir();
+    const otherPassword = 'outra senha, de outro cofre';
+    const previous = newVault(targetDir, env.clock);
+    const previousGrant = await previous.setup(otherPassword);
+    previous.services.tags.create(previous.ctx(previousGrant, 'r'), { name: 'Dado antigo' });
+    await previous.services.files.upload(previous.ctx(previousGrant, 'r'), {
+      bytes: Buffer.from('arquivo antigo'),
+      originalName: 'antigo.txt',
+    });
+    previous.close();
+
+    const result = await restoreBackup({
+      dataDir: targetDir,
+      backupDir: backup.path,
+      now: env.clock.now,
+    });
+    expect(result.items).toBe(3);
+    expect(result.preservedDir).not.toBeNull();
+    const preserved = result.preservedDir ?? '';
+    expect(path.dirname(preserved)).toBe(targetDir);
+    expect(path.basename(preserved)).toMatch(/^_antes-da-restauracao-\d{8}-\d{6}$/);
+    expect(readdirSync(preserved)).toEqual(
+      expect.arrayContaining(['cupula.db', 'files', 'keystore.json']),
+    );
+    expect(readdirSync(targetDir).filter((name) => name.startsWith('.restauracao'))).toEqual([]);
+
+    const restored = newVault(targetDir, env.clock);
+    await expect(restored.login(otherPassword)).rejects.toThrow();
+    const grant = await restored.login(PASSWORD);
+    const ctx = restored.ctx(grant, 'r');
+    expect(restored.services.tags.list(ctx).items).toMatchObject([{ id: tag.id, name: 'Viagem' }]);
+    expect(restored.services.reminders.list(ctx, {}).items).toMatchObject([{ id: reminder.id }]);
+    expect(
+      restored.services.tags.listTaggings(ctx, { entityType: 'reminder', entityId: reminder.id })
+        .tagIds,
+    ).toEqual([tag.id]);
+    expect((await restored.services.files.getContent(ctx, file.id)).bytes.toString()).toBe(
+      SECRET_TEXT,
+    );
+    expect(restored.services.search.query(ctx, { q: 'passaporte', limit: 5 }).items).toHaveLength(
+      1,
+    );
+    restored.close();
+
+    // Os dados anteriores continuam abrindo com a senha deles, a partir da pasta preservada.
+    const old = newVault(preserved, env.clock);
+    const oldGrant = await old.login(otherPassword);
+    expect(old.services.tags.list(old.ctx(oldGrant, 'r')).items).toMatchObject([
+      { name: 'Dado antigo' },
+    ]);
+  });
+
+  it('restaura na própria pasta de dados e em pasta vazia', async () => {
+    const env = await openVault();
+    const { tag } = await populate(env);
+    const backup = await env.vault.services.backups.create(env.ctx, 'manual');
+    env.vault.services.tags.delete(env.ctx, tag.id);
+    env.vault.close();
+
+    const result = await restoreBackup({ dataDir: env.dataDir, backupDir: backup.path });
+    expect(result.preservedDir).not.toBeNull();
+    // O backup usado continua no lugar e íntegro.
+    expect(existsSync(path.join(backup.path, 'manifest.json'))).toBe(true);
+    const again = newVault(env.dataDir, env.clock);
+    const grant = await again.login(PASSWORD);
+    expect(again.services.tags.list(again.ctx(grant, 'r')).items).toHaveLength(1);
+    again.close();
+
+    const emptyDir = path.join(tempDir(), 'nova');
+    expect(await restoreBackup({ dataDir: emptyDir, backupDir: backup.path })).toEqual({
+      preservedDir: null,
+      items: 3,
+    });
+    expect(newVault(emptyDir, env.clock).state).toBe('sealed');
+  });
+
+  it('backup adulterado é recusado antes de mexer em qualquer coisa', async () => {
+    const env = await openVault();
+    await populate(env);
+    const backup = await env.vault.services.backups.create(env.ctx, 'manual');
+    env.vault.close();
+    const keystoreCopy = path.join(backup.path, 'keystore.json');
+    writeFileSync(keystoreCopy, `${readFileSync(keystoreCopy, 'utf8')} `);
+
+    const before = listRecursive(env.dataDir);
+    const dbBefore = readFileSync(path.join(env.dataDir, 'cupula.db'));
+    await expect(
+      restoreBackup({ dataDir: env.dataDir, backupDir: backup.path }),
+    ).rejects.toBeInstanceOf(IntegrityError);
+    await expect(
+      restoreBackup({ dataDir: env.dataDir, backupDir: path.join(env.dataDir, 'nao-existe') }),
+    ).rejects.toBeInstanceOf(IntegrityError);
+    expect(listRecursive(env.dataDir)).toEqual(before);
+    expect(readFileSync(path.join(env.dataDir, 'cupula.db')).equals(dbBefore)).toBe(true);
+  });
+});
+
+describe('exportação e importação', () => {
+  it('exporta em claro, sem a tabela de sessões', async () => {
+    const env = await openVault();
+    const { file } = await populate(env);
+    const result = await env.vault.services.exporter.exportAll(env.ctx);
+
+    expect(path.dirname(result.path)).toBe(path.join(env.dataDir, 'exports'));
+    expect(result.files).toBe(1);
+    const text = readFileSync(path.join(result.path, 'data.json'), 'utf8');
+    const data = JSON.parse(text) as {
+      format: string;
+      version: number;
+      exportedAt: number;
+      tables: Record<string, unknown[]>;
+    };
+    expect(data).toMatchObject({
+      format: 'cupula-export',
+      version: 1,
+      exportedAt: env.clock.now(),
+    });
+    expect(Object.keys(data.tables)).not.toContain('sessions');
+    expect(Object.keys(data.tables)).toEqual(
+      expect.arrayContaining(['users', 'tags', 'taggings', 'reminders', 'files', 'activity_log']),
+    );
+    expect(result.tables).toBe(Object.keys(data.tables).length);
+    expect(data.tables.tags).toMatchObject([{ name: 'Viagem' }]);
+    expect(text).not.toContain(env.grant.token);
+    expect(text).not.toContain('token_hash');
+    expect(readFileSync(path.join(result.path, 'files', file.id), 'utf8')).toBe(SECRET_TEXT);
+  });
+
+  it('ida e volta em pasta nova, com outra senha', async () => {
+    const env = await openVault();
+    const { tag, reminder, file } = await populate(env);
+    const deleted = env.vault.services.tags.create(env.ctx, { name: 'Excluída' });
+    env.vault.services.tags.delete(env.ctx, deleted.id);
+    const exported = await env.vault.services.exporter.exportAll(env.ctx);
+    env.vault.close();
+
+    const targetDir = path.join(tempDir(), 'importado');
+    const newPassword = 'senha do cofre importado';
+    const result = await importExport({
+      dataDir: targetDir,
+      exportDir: exported.path,
+      password: newPassword,
+      now: env.clock.now,
+      testKdf: TEST_KDF,
+    });
+    expect(result).toEqual({ tables: exported.tables, rows: exported.rows, files: 1 });
+
+    const imported = newVault(targetDir, env.clock);
+    expect(imported.state).toBe('sealed');
+    await expect(imported.login(PASSWORD)).rejects.toThrow();
+    const grant = await imported.login(newPassword);
+    expect(grant.userId).toBe(env.grant.userId);
+    const ctx = imported.ctx(grant, 'r');
+    const { services } = imported;
+
+    expect(services.tags.list(ctx).items).toMatchObject([{ id: tag.id, name: 'Viagem' }]);
+    expect(services.reminders.list(ctx, {}).items).toMatchObject([
+      { id: reminder.id, title: 'Renovar passaporte' },
+    ]);
+    expect(
+      services.tags.listTaggings(ctx, { entityType: 'reminder', entityId: reminder.id }).tagIds,
+    ).toEqual([tag.id]);
+    expect(services.lifeAreas.list(ctx).items).toHaveLength(6);
+
+    const content = await services.files.getContent(ctx, file.id);
+    expect(content.bytes.toString()).toBe(SECRET_TEXT);
+    expect(services.files.getMeta(ctx, file.id).sha256).toBe(file.sha256);
+    // O arquivo foi cifrado de novo, com a chave do cofre novo.
+    const blob = readFileSync(path.join(targetDir, 'files', file.id.slice(0, 2), file.id));
+    expect(blob.includes(SECRET_TEXT)).toBe(false);
+    expect(
+      blob.equals(readFileSync(path.join(env.dataDir, 'files', file.id.slice(0, 2), file.id))),
+    ).toBe(false);
+
+    // O índice de busca é refeito, o histórico vem junto e o desfazer continua valendo.
+    expect(services.search.query(ctx, { q: 'passaporte', limit: 5 }).items).toHaveLength(1);
+    const removal = services.activity
+      .list(ctx, { limit: 10, entityId: deleted.id })
+      .items.find((entry) => entry.action === 'delete');
+    services.activity.undo(ctx, removal?.id ?? '');
+    expect(services.tags.list(ctx).items).toHaveLength(2);
+
+    // Só existe a sessão criada pelo login de agora.
+    imported.close();
+    const handle = await rawHandle(targetDir, newPassword);
+    try {
+      expect(dumpTable(handle, 'sessions')).toHaveLength(1);
+      expect(dumpTable(handle, 'users')).toHaveLength(1);
+    } finally {
+      handle.close();
+    }
+  });
+
+  it('só importa em pasta vazia e recusa exportação inválida sem deixar restos', async () => {
+    const env = await openVault();
+    const { file } = await populate(env);
+    const exported = await env.vault.services.exporter.exportAll(env.ctx);
+    env.vault.close();
+    const options = { exportDir: exported.path, password: PASSWORD, testKdf: TEST_KDF };
+
+    await expect(importExport({ ...options, dataDir: env.dataDir })).rejects.toBeInstanceOf(
+      InvalidStateError,
+    );
+
+    const target = path.join(tempDir(), 'destino');
+    await expect(
+      importExport({ ...options, dataDir: target, exportDir: path.join(target, 'nada') }),
+    ).rejects.toBeInstanceOf(ValidationError);
+    await expect(
+      importExport({ ...options, dataDir: target, password: 'curta' }),
+    ).rejects.toBeInstanceOf(ValidationError);
+
+    // Arquivo exportado adulterado: o SHA-256 não bate.
+    writeFileSync(path.join(exported.path, 'files', file.id), 'outro conteúdo');
+    await expect(importExport({ ...options, dataDir: target })).rejects.toBeInstanceOf(
+      IntegrityError,
+    );
+    expect(existsSync(target) ? readdirSync(target) : []).toEqual([]);
+    expect(newVault(target, createClock()).state).toBe('uninitialized');
+
+    // Tabela desconhecida no JSON.
+    writeFileSync(path.join(exported.path, 'files', file.id), SECRET_TEXT);
+    const dataPath = path.join(exported.path, 'data.json');
+    const data = JSON.parse(readFileSync(dataPath, 'utf8')) as { tables: Record<string, unknown> };
+    data.tables.sqlite_master = [];
+    writeFileSync(dataPath, JSON.stringify(data));
+    await expect(importExport({ ...options, dataDir: target })).rejects.toBeInstanceOf(
+      ValidationError,
+    );
+    expect(existsSync(target) ? readdirSync(target) : []).toEqual([]);
+  });
+});

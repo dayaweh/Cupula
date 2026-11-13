@@ -11,6 +11,7 @@
     "@cupula/crypto": "0.0.0",
     "@cupula/db": "0.0.0",
     "@cupula/storage": "0.0.0",
+    "drizzle-orm": "0.45.4",
     "file-type": "22.3.0",
     "zod": "4.6.7"
   }
