@@ -153,6 +153,50 @@ export function DrawerContent({
   );
 }
 
+/* ---------- ScreenLayer (tela inteira por cima do app, sem como dispensar) ---------- */
+
+export interface ScreenLayerProps {
+  open: boolean;
+  /** Nome do diálogo para leitores de tela. */
+  title: string;
+  className?: string;
+  children: ReactNode;
+}
+
+/**
+ * Cobre o app inteiro com uma tela opaca e prende o foco nela: o que está por
+ * baixo continua montado, mas fora da vista e do alcance do teclado. Não fecha
+ * com Esc nem com clique; quem decide é o `open`.
+ */
+export function ScreenLayer({ open, title, className, children }: ScreenLayerProps) {
+  return (
+    <DialogPrimitive.Root open={open}>
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Content
+          aria-describedby={undefined}
+          onEscapeKeyDown={(event) => {
+            event.preventDefault();
+          }}
+          onPointerDownOutside={(event) => {
+            event.preventDefault();
+          }}
+          onInteractOutside={(event) => {
+            event.preventDefault();
+          }}
+          className={cn(
+            'fixed inset-0 z-[80] overflow-y-auto bg-paper text-ink outline-none data-[state=closed]:animate-fade-out data-[state=open]:animate-fade-in',
+            className,
+          )}
+        >
+          <ScrollLock />
+          <DialogPrimitive.Title className="sr-only">{title}</DialogPrimitive.Title>
+          {children}
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
+  );
+}
+
 /* ---------- AlertDialog ---------- */
 
 export const AlertDialog = AlertDialogPrimitive.Root;

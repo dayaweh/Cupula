@@ -1,11 +1,12 @@
 import { cva, type VariantProps } from 'class-variance-authority';
-import { Command } from 'cmdk';
+import { Command, defaultFilter } from 'cmdk';
 import { Search } from 'lucide-react';
 import { Dialog as DialogPrimitive } from 'radix-ui';
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { cn } from '../lib/cn.ts';
 import { ScrollLock } from '../lib/scroll-lock.tsx';
 import { Kbd } from './display.tsx';
+import { Spinner } from './feedback.tsx';
 
 export interface CommandPaletteItem {
   /** Identificador estável e único na paleta. */
@@ -44,7 +45,58 @@ export interface CommandPaletteProps extends VariantProps<typeof paletteVariants
   emptyText: string;
   /** Rótulo da tecla que fecha, mostrado ao lado da busca (ex.: "Esc"). */
   closeKeyLabel: string;
+  /** Texto digitado, quando quem usa precisa dele (ex.: busca no servidor). */
+  query?: string | undefined;
+  onQueryChange?: ((query: string) => void) | undefined;
+  /** Mostra um indicador de atividade no lugar da lupa. */
+  busy?: boolean | undefined;
   className?: string;
+}
+
+const MIN_FUZZY_SCORE = 0.05;
+
+/** Minúsculas e sem acentos: "configuracoes" encontra "Configurações". */
+function normalize(text: string): string {
+  return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
+}
+
+/**
+ * Nota de um item para o texto digitado (0 = fica de fora). Rótulo ou palavra-chave igual ao
+ * texto vem primeiro, depois o que começa com ele, depois palavra que começa com ele, e só
+ * então a busca aproximada do cmdk.
+ */
+function scoreItem(item: CommandPaletteItem, search: string): number {
+  const wanted = normalize(search);
+  if (wanted.length === 0) return 1;
+  const terms = [item.label, ...(item.keywords ?? [])].map(normalize);
+  if (terms.some((term) => term === wanted)) return 1;
+  if (terms.some((term) => term.startsWith(wanted))) return 0.95;
+  if (terms.some((term) => term.split(/[\s:,.-]+/).some((word) => word.startsWith(wanted)))) {
+    return 0.9;
+  }
+  const fuzzy = defaultFilter(normalize(item.id), wanted, terms);
+  // Abaixo disso a semelhança é acaso ("seguro" achava "Sair"): melhor ficar de fora.
+  return fuzzy < MIN_FUZZY_SCORE ? 0 : fuzzy * 0.8;
+}
+
+/**
+ * Filtra e ordena aqui, e não no cmdk: a ordenação de grupos do cmdk 1.1 procura cada grupo
+ * por um id interno que não bate com o atributo do elemento, então os grupos nunca trocavam
+ * de lugar e "sair" escolhia "Tema: seguir o sistema" (grupo de cima) antes de "Sair".
+ */
+function rankGroups(groups: readonly CommandPaletteGroup[], search: string): CommandPaletteGroup[] {
+  if (normalize(search).length === 0) return [...groups];
+  return groups
+    .map((group) => {
+      const scored = group.items
+        .map((item) => ({ item, score: scoreItem(item, search) }))
+        .filter((entry) => entry.score > 0)
+        .sort((a, b) => b.score - a.score);
+      return { group, scored, best: scored[0]?.score ?? 0 };
+    })
+    .filter((entry) => entry.scored.length > 0)
+    .sort((a, b) => b.best - a.best)
+    .map(({ group, scored }) => ({ ...group, items: scored.map((entry) => entry.item) }));
 }
 
 /**
@@ -60,6 +112,9 @@ export function CommandPalette({
   placeholder,
   emptyText,
   closeKeyLabel,
+  query,
+  onQueryChange,
+  busy = false,
   size,
   className,
 }: CommandPaletteProps) {
@@ -80,8 +135,32 @@ export function CommandPalette({
   // foco: guardamos quem tinha o foco ao abrir e devolvemos ao fechar.
   const returnFocus = useRef<Element | null>(null);
 
+  // O texto pode ser controlado por quem usa (busca no servidor) ou ficar aqui dentro.
+  const [ownQuery, setOwnQuery] = useState('');
+  const search = query ?? ownQuery;
+  const changeQuery = (next: string) => {
+    setOwnQuery(next);
+    onQueryChange?.(next);
+  };
+  const handleOpenChange = (next: boolean) => {
+    if (!next) setOwnQuery('');
+    onOpenChange(next);
+  };
+  const visible = useMemo(() => rankGroups(groups, search), [groups, search]);
+
+  // O item em destaque é sempre o primeiro da lista quando ela muda de cara (inclusive
+  // quando os resultados do servidor chegam depois da digitação), para Enter escolher o
+  // que aparece no topo.
+  const firstId = visible[0]?.items[0]?.id ?? '';
+  const [selected, setSelected] = useState(firstId);
+  const [lastFirstId, setLastFirstId] = useState(firstId);
+  if (firstId !== lastFirstId) {
+    setLastFirstId(firstId);
+    setSelected(firstId);
+  }
+
   return (
-    <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
+    <DialogPrimitive.Root open={open} onOpenChange={handleOpenChange}>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Content
           aria-describedby={undefined}
@@ -99,10 +178,23 @@ export function CommandPalette({
             <div aria-hidden="true" className="fixed inset-0 bg-veil" />
           </DialogPrimitive.Close>
           <DialogPrimitive.Title className="sr-only">{label}</DialogPrimitive.Title>
-          <Command label={label} loop className={cn(paletteVariants({ size }), className)}>
+          <Command
+            label={label}
+            loop
+            shouldFilter={false}
+            value={selected}
+            onValueChange={setSelected}
+            className={cn(paletteVariants({ size }), className)}
+          >
             <div className="flex items-center gap-3 border-b border-line px-4">
-              <Search aria-hidden="true" className="size-5 shrink-0 text-ink-3" />
+              {busy ? (
+                <Spinner tone="muted" />
+              ) : (
+                <Search aria-hidden="true" className="size-5 shrink-0 text-ink-3" />
+              )}
               <Command.Input
+                value={search}
+                onValueChange={changeQuery}
                 placeholder={placeholder}
                 className="h-14 min-w-0 flex-1 bg-transparent text-lg text-ink outline-none placeholder:text-ink-3"
               />
@@ -112,9 +204,10 @@ export function CommandPalette({
               <Command.Empty className="px-3 py-10 text-center text-md text-ink-3">
                 {emptyText}
               </Command.Empty>
-              {groups.map((group) => (
+              {visible.map((group) => (
                 <Command.Group
                   key={group.id}
+                  value={group.id}
                   heading={group.heading}
                   className="[&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:pt-3 [&_[cmdk-group-heading]]:pb-1.5 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-ink-3"
                 >
@@ -122,9 +215,8 @@ export function CommandPalette({
                     <Command.Item
                       key={item.id}
                       value={item.id}
-                      keywords={[item.label, ...(item.keywords ?? [])]}
                       onSelect={() => {
-                        onOpenChange(false);
+                        handleOpenChange(false);
                         item.onSelect();
                       }}
                       className="flex min-h-10 cursor-default items-center gap-3 rounded-md px-3 text-md text-ink-2 select-none data-[selected=true]:bg-surface-3 data-[selected=true]:text-ink [&_svg]:size-4 [&_svg]:shrink-0"

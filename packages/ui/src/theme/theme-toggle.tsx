@@ -32,6 +32,8 @@ const order = ['light', 'system', 'dark'] as const;
 
 export interface ThemeToggleProps extends VariantProps<typeof groupVariants> {
   labels: { group: string; light: string; system: string; dark: string };
+  /** Avisado quando a pessoa escolhe um tema (além da troca local, que já acontece). */
+  onChoiceChange?: ((choice: ThemeChoice) => void) | undefined;
   className?: string;
 }
 
@@ -40,7 +42,7 @@ function isThemeChoice(value: string): value is ThemeChoice {
 }
 
 /** Alternador de tema: claro, seguir o sistema, escuro. */
-export function ThemeToggle({ labels, size, className }: ThemeToggleProps) {
+export function ThemeToggle({ labels, size, className, onChoiceChange }: ThemeToggleProps) {
   const { choice, setChoice } = useTheme();
   return (
     <ToggleGroup.Root
@@ -49,7 +51,9 @@ export function ThemeToggle({ labels, size, className }: ThemeToggleProps) {
       aria-label={labels.group}
       onValueChange={(value) => {
         // Clicar na opção ativa devolve '': o tema nunca fica sem escolha.
-        if (isThemeChoice(value)) setChoice(value);
+        if (!isThemeChoice(value)) return;
+        setChoice(value);
+        onChoiceChange?.(value);
       }}
       className={cn(groupVariants({ size }), className)}
     >

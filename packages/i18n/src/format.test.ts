@@ -4,6 +4,7 @@ import {
   formatCurrency,
   formatDate,
   formatDateLong,
+  formatDayLabel,
   formatNumber,
   formatPercent,
   formatRelativeDate,
@@ -98,5 +99,25 @@ describe('período do dia', () => {
     expect(dayPeriod(Date.UTC(2026, 10, 12, 15, 0))).toBe('afternoon'); // 12:00
     expect(dayPeriod(Date.UTC(2026, 10, 12, 21, 0))).toBe('evening'); // 18:00
     expect(dayPeriod(Date.UTC(2026, 10, 12, 7, 59))).toBe('evening'); // 04:59
+  });
+});
+
+describe('formatDayLabel', () => {
+  it('perto de hoje, relativo', () => {
+    expect(formatDayLabel(NOW, NOW)).toBe('hoje');
+    expect(formatDayLabel(NOW + DAY, NOW)).toBe('amanhã');
+    expect(formatDayLabel(NOW - DAY, NOW)).toBe('ontem');
+  });
+
+  it('nos próximos dias, o dia da semana', () => {
+    // 12/11/2026 é quinta-feira.
+    expect(formatDayLabel(NOW + 2 * DAY, NOW)).toBe('sábado');
+    expect(formatDayLabel(NOW + 6 * DAY, NOW)).toBe('quarta-feira');
+  });
+
+  it('mais longe ou no passado, a data; o ano só quando muda', () => {
+    expect(formatDayLabel(NOW + 8 * DAY, NOW)).toBe('20 de nov.');
+    expect(formatDayLabel(NOW - 3 * DAY, NOW)).toBe('9 de nov.');
+    expect(formatDayLabel(NOW + 60 * DAY, NOW)).toBe('11 de jan. de 2027');
   });
 });

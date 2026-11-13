@@ -5,7 +5,18 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
     <title>Cúpula</title>
+    <meta name="description" content="Seu espaço pessoal, local e privado." />
+    <meta name="theme-color" content="#f8f3ea" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#1c1916" media="(prefers-color-scheme: dark)" />
+    <meta name="application-name" content="Cúpula" />
+    <meta name="apple-mobile-web-app-title" content="Cúpula" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="referrer" content="no-referrer" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <!-- PWA mínimo: o manifesto torna o app instalável. Sem service worker de propósito: os
+         dados são sensíveis e não devem ficar no cache do navegador. -->
+    <link rel="manifest" href="/manifest.webmanifest" />
     <!-- Clássico e bloqueante de propósito: define tema e densidade antes da primeira pintura.
          A CSP do app não permite script inline. -->
     <script src="/theme-init.js"></script>

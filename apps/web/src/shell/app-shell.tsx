@@ -11,11 +11,14 @@ import {
   useStoredState,
 } from '@cupula/ui';
 import { Menu, Search } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Outlet, ScrollRestoration, useLocation, useOutletContext } from 'react-router';
 import { areaForPath } from '../areas.ts';
+import { useAppearance } from './appearance.ts';
 import { CommandMenu } from './command-menu.tsx';
+import { NotificationsBell } from './notifications.tsx';
 import { Sidebar } from './sidebar.tsx';
+import { UserMenu } from './user-menu.tsx';
 
 export const SIDEBAR_STORAGE_KEY = 'cupula.sidebar';
 const SIDEBAR_STATES = ['open', 'collapsed'] as const;
@@ -50,11 +53,23 @@ export function AppShell() {
   const t = useT();
   const { pathname } = useLocation();
   const area = areaForPath(pathname);
+  // Uma "tela" é o primeiro trecho do endereço: as seções das Configurações trocam o
+  // conteúdo sem refazer a entrada nem tirar o foco da navegação delas.
+  const screen = pathname.split('/')[1] ?? '';
+  const lastScreen = useRef(screen);
+  useEffect(() => {
+    if (lastScreen.current === screen) return;
+    lastScreen.current = screen;
+    // Ao trocar de tela, o foco vai para o conteúdo novo (quem usa teclado ou leitor de
+    // tela continua dali, e não do link em que clicou).
+    document.getElementById('conteudo')?.focus({ preventScroll: true });
+  }, [screen]);
   const [sidebar, setSidebar] = useStoredState(SIDEBAR_STORAGE_KEY, SIDEBAR_STATES, 'open');
   const collapsed = sidebar === 'collapsed';
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const scrolled = useScrolled();
+  const { persistTheme } = useAppearance();
   const shellContext = useMemo<ShellContext>(
     () => ({
       openPalette: () => {
@@ -134,9 +149,13 @@ export function AppShell() {
             <Kbd className="max-sm:hidden">{t('nav.searchShortcut')}</Kbd>
           </button>
 
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex items-center gap-1 sm:gap-2">
+            <NotificationsBell />
+            <UserMenu />
             <ThemeToggle
               size="sm"
+              className="ml-1 max-sm:hidden"
+              onChoiceChange={persistTheme}
               labels={{
                 group: t('theme.label'),
                 light: t('theme.light'),
@@ -150,7 +169,7 @@ export function AppShell() {
         <main id="conteudo" tabIndex={-1} className="min-w-0 flex-1 outline-none">
           {/* A chave refaz a entrada a cada rota: transição curta entre telas. */}
           <div
-            key={pathname}
+            key={screen}
             className="mx-auto w-full max-w-6xl animate-rise-in px-4 pt-6 pb-20 sm:px-page sm:pt-10"
           >
             <Outlet context={shellContext} />

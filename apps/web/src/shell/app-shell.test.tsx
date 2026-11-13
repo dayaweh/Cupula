@@ -129,12 +129,16 @@ describe('paleta de comandos do app', () => {
 });
 
 describe('rotas', () => {
-  it('a Tela Inicial mostra a saudação e o estado vazio', () => {
+  it('a Tela Inicial mostra a saudação e o cartão de lembretes vazio', async () => {
     renderApp();
     expect(
       screen.getByRole('heading', { level: 1, name: /^(Bom dia|Boa tarde|Boa noite)\.$/ }),
     ).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Sua casa ainda está vazia' })).toBeInTheDocument();
+    // O estado vazio genérico da fase 0 deu lugar ao cartão "Lembretes".
+    const card = screen.getByRole('region', { name: 'Lembretes' });
+    expect(
+      await within(card).findByRole('heading', { name: 'Nenhum lembrete pendente' }),
+    ).toBeInTheDocument();
   });
 
   it.each(AREAS.filter((area) => area.id !== 'home').map((area) => [area.path]))(

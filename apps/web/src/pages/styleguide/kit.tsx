@@ -59,10 +59,17 @@ export function useTokenValues(names: readonly string[]): (name: string) => stri
   const key = names.join(' ');
 
   useLayoutEffect(() => {
-    const style = window.getComputedStyle(document.documentElement);
-    setValues(
-      new Map(key.split(' ').map((name) => [name, style.getPropertyValue(name).trim()] as const)),
-    );
+    // No quadro seguinte: os atributos de tema e densidade do <html> já foram aplicados
+    // pelos providers, que rodam depois deste efeito.
+    const frame = window.requestAnimationFrame(() => {
+      const style = window.getComputedStyle(document.documentElement);
+      setValues(
+        new Map(key.split(' ').map((name) => [name, style.getPropertyValue(name).trim()] as const)),
+      );
+    });
+    return () => {
+      window.cancelAnimationFrame(frame);
+    };
   }, [key, resolved, density]);
 
   return (name) => values.get(name) ?? '';

@@ -1,0 +1,186 @@
+import type { ActivityEntry } from '@cupula/contracts';
+import { formatDateLong, formatRelativeDate, formatTime, type MessageKey } from '@cupula/i18n';
+import { useT } from '@cupula/i18n/react';
+import { Badge, Button, Card, EmptyState, PageHeader, useToast } from '@cupula/ui';
+import {
+  CircleDot,
+  History,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Trash2,
+  Undo2,
+  type LucideIcon,
+} from 'lucide-react';
+import { useState } from 'react';
+import { useErrorToast } from '../api/feedback.ts';
+import { useActivity, useUndoActivity } from '../api/hooks.ts';
+import { useDocumentTitle } from '../shell/document-title.ts';
+import { LoadError, LoadingRows } from './query-state.tsx';
+
+const ACTOR_LABELS = {
+  user: 'activity.actors.user',
+  agent: 'activity.actors.agent',
+  mcp: 'activity.actors.mcp',
+  system: 'activity.actors.system',
+  sync: 'activity.actors.sync',
+} as const satisfies Record<ActivityEntry['actorType'], MessageKey>;
+
+const ACTION_LABELS = {
+  create: 'activity.actions.create',
+  update: 'activity.actions.update',
+  delete: 'activity.actions.delete',
+  restore: 'activity.actions.restore',
+  custom: 'activity.actions.custom',
+} as const satisfies Record<ActivityEntry['action'], MessageKey>;
+
+const ACTION_ICONS = {
+  create: Plus,
+  update: Pencil,
+  delete: Trash2,
+  restore: RotateCcw,
+  custom: CircleDot,
+} as const satisfies Record<ActivityEntry['action'], LucideIcon>;
+
+const ENTITY_LABELS: Readonly<Record<string, MessageKey>> = {
+  tag: 'activity.entities.tag',
+  life_area: 'activity.entities.lifeArea',
+  reminder: 'activity.entities.reminder',
+  link: 'activity.entities.link',
+  file: 'activity.entities.file',
+  notification: 'activity.entities.notification',
+  session: 'activity.entities.session',
+  settings: 'activity.entities.settings',
+  backup: 'activity.entities.backup',
+  export: 'activity.entities.export',
+};
+
+function ActivityRow({ entry, now }: { entry: ActivityEntry; now: number }) {
+  const t = useT();
+  const { toast } = useToast();
+  const notifyError = useErrorToast();
+  const undo = useUndoActivity();
+  const Icon = ACTION_ICONS[entry.action];
+  const entityKey = ENTITY_LABELS[entry.entityType];
+  const canUndo = entry.undoable && entry.undoneAt === null;
+
+  return (
+    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 px-card py-3.5">
+      <span className="grid size-8 shrink-0 place-items-center rounded-full bg-surface-3 text-ink-2">
+        <Icon aria-hidden="true" className="size-4" />
+      </span>
+      <div className="grid min-w-0 flex-1 basis-48 gap-0.5">
+        <p className="text-base text-ink">{entry.summary}</p>
+        <p className="flex flex-wrap items-center gap-x-1.5 text-sm text-ink-3">
+          <span>{t(ACTOR_LABELS[entry.actorType])}</span>
+          <span aria-hidden="true">·</span>
+          <span>{t(ACTION_LABELS[entry.action])}</span>
+          <span aria-hidden="true">·</span>
+          <span>{entityKey ? t(entityKey) : entry.entityType}</span>
+        </p>
+      </div>
+      <div className="ml-auto flex shrink-0 items-center gap-3 max-sm:w-full max-sm:justify-between max-sm:pl-12">
+        <time
+          dateTime={new Date(entry.createdAt).toISOString()}
+          title={t('common.dateAtTime', {
+            date: formatDateLong(entry.createdAt, { weekday: true }),
+            time: formatTime(entry.createdAt),
+          })}
+          className="text-sm text-ink-3 tabular-nums"
+        >
+          {t('common.dateAtTime', {
+            date: formatRelativeDate(entry.createdAt, now),
+            time: formatTime(entry.createdAt),
+          })}
+        </time>
+        {entry.undoneAt !== null ? (
+          <Badge tone="outline">{t('activity.undone')}</Badge>
+        ) : canUndo ? (
+          <Button
+            variant="secondary"
+            size="sm"
+            loading={undo.isPending}
+            iconStart={<Undo2 aria-hidden="true" />}
+            aria-label={t('activity.undoOf', { summary: entry.summary })}
+            onClick={() => {
+              undo.mutate(entry.id, {
+                onSuccess: () => {
+                  toast({
+                    tone: 'success',
+                    title: t('activity.undoDone'),
+                    description: entry.summary,
+                  });
+                },
+                onError: (error) => {
+                  notifyError(error, t('activity.undoFailed'));
+                },
+              });
+            }}
+          >
+            {t('activity.undo')}
+          </Button>
+        ) : null}
+      </div>
+    </li>
+  );
+}
+
+/** Linha do tempo do que aconteceu na Cúpula, com desfazer. */
+export function ActivityPage() {
+  const t = useT();
+  useDocumentTitle(t('nav.activity'));
+  const activity = useActivity();
+  const [now] = useState(() => Date.now());
+  const entries = activity.data?.pages.flatMap((page) => page.items) ?? [];
+
+  return (
+    <>
+      <PageHeader
+        title={t('nav.activity')}
+        description={t('activity.description')}
+        icon={<History aria-hidden="true" />}
+      />
+      {activity.isPending ? (
+        <Card>
+          <LoadingRows label={t('activity.loading')} rows={6} />
+        </Card>
+      ) : activity.isError ? (
+        <LoadError
+          title={t('activity.errorTitle')}
+          error={activity.error}
+          onRetry={() => {
+            void activity.refetch();
+          }}
+        />
+      ) : entries.length === 0 ? (
+        <EmptyState
+          size="lg"
+          title={t('activity.emptyTitle')}
+          description={t('activity.emptyDescription')}
+        />
+      ) : (
+        <div className="grid max-w-4xl gap-5">
+          <Card padding="none">
+            <ol className="divide-y divide-line">
+              {entries.map((entry) => (
+                <ActivityRow key={entry.id} entry={entry} now={now} />
+              ))}
+            </ol>
+          </Card>
+          {activity.hasNextPage ? (
+            <Button
+              variant="secondary"
+              className="justify-self-center"
+              loading={activity.isFetchingNextPage}
+              onClick={() => {
+                void activity.fetchNextPage();
+              }}
+            >
+              {t('activity.loadMore')}
+            </Button>
+          ) : null}
+        </div>
+      )}
+    </>
+  );
+}

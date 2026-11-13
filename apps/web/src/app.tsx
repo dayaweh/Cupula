@@ -1,7 +1,10 @@
 import { I18nProvider, useT } from '@cupula/i18n/react';
 import { DensityProvider, ThemeProvider, ToastProvider, TooltipProvider } from '@cupula/ui';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { Status } from '@cupula/contracts';
 import { useState, type ReactNode } from 'react';
+import { isApiError } from './api/client.ts';
+import { SessionProvider } from './session/session.tsx';
 
 function UiProviders({ children }: { children: ReactNode }) {
   const t = useT();
@@ -15,13 +18,29 @@ function UiProviders({ children }: { children: ReactNode }) {
 }
 
 /** Tudo o que as telas precisam em volta: idioma, tema, densidade, dados e avisos. */
-export function AppProviders({ children }: { children: ReactNode }) {
+export interface AppProvidersProps {
+  /** Estado de sessão já conhecido (testes): pula a consulta inicial ao servidor. */
+  initialStatus?: Status | undefined;
+  children: ReactNode;
+}
+
+/** Só falha de rede merece nova tentativa; resposta de erro do servidor é definitiva. */
+function shouldRetry(failureCount: number, error: unknown): boolean {
+  return failureCount < 1 && isApiError(error) && error.code === 'network_error';
+}
+
+export function AppProviders({ initialStatus, children }: AppProvidersProps) {
   const [queryClient] = useState(
     () =>
       new QueryClient({
         defaultOptions: {
           // App local: o servidor está na mesma máquina, não há por que insistir muito.
-          queries: { staleTime: 30_000, retry: 1, refetchOnWindowFocus: false },
+          queries: {
+            staleTime: 30_000,
+            retry: shouldRetry,
+            retryDelay: 400,
+            refetchOnWindowFocus: false,
+          },
         },
       }),
   );
@@ -30,7 +49,9 @@ export function AppProviders({ children }: { children: ReactNode }) {
       <ThemeProvider>
         <DensityProvider>
           <QueryClientProvider client={queryClient}>
-            <UiProviders>{children}</UiProviders>
+            <UiProviders>
+              <SessionProvider initialStatus={initialStatus}>{children}</SessionProvider>
+            </UiProviders>
           </QueryClientProvider>
         </DensityProvider>
       </ThemeProvider>

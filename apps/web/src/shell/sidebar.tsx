@@ -1,9 +1,9 @@
 import { useT } from '@cupula/i18n/react';
 import { AreaSeal, IconButton, Tooltip, cn } from '@cupula/ui';
-import { PanelLeft, Settings, X } from 'lucide-react';
+import { History, PanelLeft, Settings, X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link, NavLink } from 'react-router';
-import { AREAS, SETTINGS_PATH } from '../areas.ts';
+import { ACTIVITY_PATH, AREAS, SETTINGS_PATH } from '../areas.ts';
 import { BrandMark } from './brand-mark.tsx';
 
 const itemClass =
@@ -127,7 +127,17 @@ export function Sidebar({
         </ul>
       </nav>
 
-      <div className={cn('border-t border-line pt-2', collapsed ? 'w-full' : '')}>
+      <div className={cn('grid gap-0.5 border-t border-line pt-2', collapsed ? 'w-full' : '')}>
+        <NavItem
+          to={ACTIVITY_PATH}
+          label={t('nav.activity')}
+          collapsed={collapsed}
+          onNavigate={onNavigate}
+        >
+          <span className="grid size-7 shrink-0 place-items-center text-ink-3 group-hover:text-ink">
+            <History aria-hidden="true" className="size-[18px]" />
+          </span>
+        </NavItem>
         <NavItem
           to={SETTINGS_PATH}
           label={t('nav.settings')}

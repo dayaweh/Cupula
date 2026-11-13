@@ -1,12 +1,8 @@
 import type { RouteObject } from 'react-router';
-import { SETTINGS_PATH, STYLEGUIDE_PATH } from './areas.ts';
-import {
-  AreaPlaceholderPage,
-  HomePage,
-  NotFoundPage,
-  RouteErrorPage,
-  SettingsPage,
-} from './pages/pages.tsx';
+import { ACTIVITY_PATH, SETTINGS_PATH, STYLEGUIDE_PATH } from './areas.ts';
+import { ActivityPage } from './pages/activity.tsx';
+import { AreaPlaceholderPage, HomePage, NotFoundPage, RouteErrorPage } from './pages/pages.tsx';
+import { SettingsPage } from './pages/settings/settings-page.tsx';
 import { StyleguidePage } from './pages/styleguide/styleguide.tsx';
 import { AppShell } from './shell/app-shell.tsx';
 
@@ -29,7 +25,9 @@ export const routes: RouteObject[] = [
           { path: 'pessoas', element: <AreaPlaceholderPage area="people" /> },
           { path: 'viagens', element: <AreaPlaceholderPage area="travel" /> },
           { path: 'sonhos', element: <AreaPlaceholderPage area="dreams" /> },
+          { path: ACTIVITY_PATH.slice(1), element: <ActivityPage /> },
           { path: SETTINGS_PATH.slice(1), element: <SettingsPage /> },
+          { path: `${SETTINGS_PATH.slice(1)}/:section`, element: <SettingsPage /> },
           { path: STYLEGUIDE_PATH.slice(1), element: <StyleguidePage /> },
           { path: '*', element: <NotFoundPage /> },
         ],

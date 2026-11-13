@@ -35,6 +35,7 @@ export const AREAS = [
 ] as const satisfies readonly AreaDefinition[];
 
 export const SETTINGS_PATH = '/configuracoes';
+export const ACTIVITY_PATH = '/atividades';
 export const STYLEGUIDE_PATH = '/styleguide';
 
 /** Área dona do caminho atual. Telas fora das áreas ficam com a atmosfera do Início. */

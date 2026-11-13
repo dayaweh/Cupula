@@ -1,32 +1,21 @@
 import { dayPeriod, formatDateLong, type MessageKey } from '@cupula/i18n';
 import { useT } from '@cupula/i18n/react';
-import {
-  Button,
-  EmptyState,
-  ErrorState,
-  InboxIllustration,
-  PageHeader,
-  type AreaId,
-} from '@cupula/ui';
-import { Settings } from 'lucide-react';
-import { useEffect } from 'react';
+import { Button, EmptyState, ErrorState, PageHeader, type AreaId } from '@cupula/ui';
+import { useState } from 'react';
 import { Link, isRouteErrorResponse, useRouteError } from 'react-router';
 import { AREAS } from '../areas.ts';
+import { useDocumentTitle } from '../shell/document-title.ts';
+import { RemindersCard } from './reminders-card.tsx';
 
 /** Título da aba: "Página – Cúpula". */
-export function usePageTitle(title: string | null): void {
-  const t = useT();
-  const appName = t('app.name');
-  useEffect(() => {
-    document.title = title ? `${title} – ${appName}` : appName;
-  }, [title, appName]);
-}
+export const usePageTitle = useDocumentTitle;
 
-/** Tela Inicial: por ora só a saudação e um estado vazio. O conteúdo vem nas próximas fases. */
+/** Tela Inicial: a saudação e os lembretes. O resto do conteúdo vem nas próximas fases. */
 export function HomePage() {
   const t = useT();
   usePageTitle(null);
-  const now = Date.now();
+  // Fixado na montagem: ler o relógio a cada renderização faria a saudação "pular".
+  const [now] = useState(() => Date.now());
   const greetings = {
     morning: 'home.greeting.morning',
     afternoon: 'home.greeting.afternoon',
@@ -41,13 +30,9 @@ export function HomePage() {
         title={t(greetings[dayPeriod(now)])}
         description={t('home.today', { date: formatDateLong(now, { weekday: true }) })}
       />
-      <EmptyState
-        size="lg"
-        className="pt-4"
-        illustration={<InboxIllustration className="illustration" />}
-        title={t('home.empty.title')}
-        description={t('home.empty.description')}
-      />
+      <div className="max-w-3xl">
+        <RemindersCard />
+      </div>
     </>
   );
 }
@@ -81,21 +66,6 @@ export function AreaPlaceholderPage({ area }: { area: FutureAreaId }) {
         icon={Icon ? <Icon aria-hidden="true" /> : undefined}
       />
       <EmptyState size="lg" title={t('areas.comingSoon')} description={t(areaCopy[area].future)} />
-    </>
-  );
-}
-
-export function SettingsPage() {
-  const t = useT();
-  usePageTitle(t('nav.settings'));
-  return (
-    <>
-      <PageHeader
-        title={t('nav.settings')}
-        description={t('settings.description')}
-        icon={<Settings aria-hidden="true" />}
-      />
-      <EmptyState size="lg" title={t('areas.comingSoon')} description={t('settings.future')} />
     </>
   );
 }

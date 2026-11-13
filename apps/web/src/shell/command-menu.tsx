@@ -1,27 +1,69 @@
 import { useT } from '@cupula/i18n/react';
+import { CommandPalette, type CommandPaletteGroup, type ThemeChoice } from '@cupula/ui';
 import {
-  CommandPalette,
-  useDensity,
-  useTheme,
-  type CommandPaletteGroup,
-  type ThemeChoice,
-} from '@cupula/ui';
-import { Monitor, Moon, Palette, Rows3, Rows4, Settings, Sun } from 'lucide-react';
-import { useMemo } from 'react';
+  AlarmClock,
+  FileText,
+  History,
+  Lock,
+  LogOut,
+  Monitor,
+  Moon,
+  Palette,
+  Rows3,
+  Rows4,
+  Settings,
+  Sun,
+} from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { AREAS, SETTINGS_PATH, STYLEGUIDE_PATH } from '../areas.ts';
+import { useSearch } from '../api/hooks.ts';
+import { ACTIVITY_PATH, AREAS, SETTINGS_PATH, STYLEGUIDE_PATH } from '../areas.ts';
+import { useAppearance } from './appearance.ts';
+import { useSessionActions } from './session-actions.ts';
+
+const SEARCH_DEBOUNCE_MS = 250;
+
+/** O valor só muda depois de `delay` ms sem digitação. */
+function useDebounced(value: string, delay: number): string {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebounced(value);
+    }, delay);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [value, delay]);
+  return debounced;
+}
+
+/** Na fase 0 só lembretes são indexados, e eles moram na Tela Inicial. */
+const HIT_PATH = '/';
 
 export interface CommandMenuProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
 
-/** A paleta do app: ir para qualquer área, trocar tema e densidade. */
+/** A paleta do app: busca global, ir para qualquer área, tema, densidade e sessão. */
 export function CommandMenu({ open, onOpenChange }: CommandMenuProps) {
   const t = useT();
   const navigate = useNavigate();
-  const { choice, setChoice } = useTheme();
-  const { density, setDensity } = useDensity();
+  const { theme: choice, density, changeTheme, changeDensity } = useAppearance();
+  const { lockNow, signOut } = useSessionActions();
+  const [query, setQuery] = useState('');
+  const searchText = useDebounced(query, SEARCH_DEBOUNCE_MS).trim();
+  const search = useSearch(open ? searchText : '');
+  const hits = searchText.length > 0 && query.trim().length > 0 ? search.data?.items : undefined;
+
+  const handleOpenChange = useCallback(
+    (next: boolean) => {
+      // A busca não fica guardada: a paleta sempre abre limpa.
+      if (!next) setQuery('');
+      onOpenChange(next);
+    },
+    [onOpenChange],
+  );
 
   const groups = useMemo<CommandPaletteGroup[]>(() => {
     const go = (path: string) => () => {
@@ -30,12 +72,41 @@ export function CommandMenu({ open, onOpenChange }: CommandMenuProps) {
     const theme = (value: ThemeChoice) => ({
       ...(choice === value ? { hint: t('palette.commands.current') } : {}),
       onSelect: () => {
-        setChoice(value);
+        changeTheme(value);
       },
     });
     const compact = density === 'compact';
 
+    const searchGroup: CommandPaletteGroup[] =
+      hits && hits.length > 0
+        ? [
+            {
+              id: 'search',
+              heading: t('palette.groups.search'),
+              items: hits.map((hit) => ({
+                id: `hit-${hit.entityType}-${hit.entityId}`,
+                label: hit.title,
+                icon:
+                  hit.entityType === 'reminder' ? (
+                    <AlarmClock aria-hidden="true" />
+                  ) : (
+                    <FileText aria-hidden="true" />
+                  ),
+                hint:
+                  hit.entityType === 'reminder'
+                    ? t('palette.hitTypes.reminder')
+                    : t('palette.hitTypes.item'),
+                // O filtro da paleta compara com o texto digitado: o resultado veio do
+                // servidor para esse texto, então ele entra como palavra-chave.
+                keywords: [query, searchText, hit.snippet],
+                onSelect: go(HIT_PATH),
+              })),
+            },
+          ]
+        : [];
+
     return [
+      ...searchGroup,
       {
         id: 'navigate',
         heading: t('palette.groups.navigate'),
@@ -49,6 +120,13 @@ export function CommandMenu({ open, onOpenChange }: CommandMenuProps) {
               onSelect: go(area.path),
             };
           }),
+          {
+            id: 'go-activity',
+            label: t('nav.activity'),
+            icon: <History aria-hidden="true" />,
+            keywords: ['log', 'desfazer'],
+            onSelect: go(ACTIVITY_PATH),
+          },
           {
             id: 'go-settings',
             label: t('nav.settings'),
@@ -96,23 +174,58 @@ export function CommandMenu({ open, onOpenChange }: CommandMenuProps) {
             icon: compact ? <Rows3 aria-hidden="true" /> : <Rows4 aria-hidden="true" />,
             keywords: [t('density.label')],
             onSelect: () => {
-              setDensity(compact ? 'comfortable' : 'compact');
+              changeDensity(compact ? 'comfortable' : 'compact');
             },
           },
         ],
       },
+      {
+        id: 'session',
+        heading: t('palette.groups.session'),
+        items: [
+          {
+            id: 'session-lock',
+            label: t('nav.lockNow'),
+            icon: <Lock aria-hidden="true" />,
+            keywords: ['travar', 'bloqueio'],
+            onSelect: lockNow,
+          },
+          {
+            id: 'session-sign-out',
+            label: t('nav.signOut'),
+            icon: <LogOut aria-hidden="true" />,
+            keywords: ['encerrar', 'logout'],
+            onSelect: signOut,
+          },
+        ],
+      },
     ];
-  }, [t, navigate, choice, setChoice, density, setDensity]);
+  }, [
+    t,
+    navigate,
+    choice,
+    changeTheme,
+    density,
+    changeDensity,
+    lockNow,
+    signOut,
+    hits,
+    query,
+    searchText,
+  ]);
 
   return (
     <CommandPalette
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={handleOpenChange}
       groups={groups}
       label={t('palette.label')}
       placeholder={t('palette.placeholder')}
       emptyText={t('palette.empty')}
       closeKeyLabel={t('common.escapeKey')}
+      query={query}
+      onQueryChange={setQuery}
+      busy={open && searchText.length > 0 && search.isFetching}
     />
   );
 }

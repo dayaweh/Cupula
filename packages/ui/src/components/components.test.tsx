@@ -239,6 +239,21 @@ describe('CommandPalette', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
+  it('o que bate melhor vem primeiro, mesmo em outro grupo, e sem ligar para acentos', async () => {
+    const user = userEvent.setup();
+    const onPick = vi.fn();
+    render(<Harness onPick={onPick} />);
+    await user.keyboard('{Control>}k{/Control}');
+    // "escuro" está no último grupo; "calendario" (sem acento) acha "Calendário".
+    await user.keyboard('escuro');
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'Usar tema escuro',
+    ]);
+    await user.clear(screen.getByPlaceholderText('Para onde vamos?'));
+    await user.keyboard('calendario{Enter}');
+    expect(onPick).toHaveBeenCalledWith('calendar');
+  });
+
   it('também abre com Cmd+K', async () => {
     const user = userEvent.setup();
     render(<Harness onPick={vi.fn()} />);
