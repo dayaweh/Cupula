@@ -539,7 +539,23 @@ export class Vault {
     }
   }
 
-  /** Em `sealed`, abre o banco; em `open`, só confere a senha. Cria uma sessão. */
+  /** Encerra todas as sessões vivas do usuário. */
+  #endAllSessions(open: OpenState): void {
+    const now = this.#now();
+    open.core.transaction(() => {
+      open.core.db
+        .update(sessions)
+        .set(softDelete(now))
+        .where(and(eq(sessions.userId, open.userId), notDeleted(sessions)))
+        .run();
+    });
+    this.#lastSeen.clear();
+  }
+
+  /**
+   * Em `sealed`, abre o banco e encerra as sessões que ficaram de antes; em `open`, só
+   * confere a senha. Cria uma sessão.
+   */
   login(password: string, meta: SessionMeta = {}): Promise<SessionGrant> {
     return this.#exclusive(async () => {
       if (this.state === 'uninitialized') {
@@ -548,7 +564,11 @@ export class Vault {
       const masterKey = await this.#verifyPassword(password);
       try {
         if (this.#open === undefined) {
-          this.#activate(await this.#unseal(masterKey));
+          const open = await this.#unseal(masterKey);
+          // Reiniciar encerra o acesso: um cookie de antes não pode voltar a valer só
+          // porque alguém fez login depois.
+          this.#endAllSessions(open);
+          this.#activate(open);
         }
       } finally {
         zeroize(masterKey);

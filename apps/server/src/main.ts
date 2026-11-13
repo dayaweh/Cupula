@@ -1,0 +1,69 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { serve } from '@hono/node-server';
+import { createCupula, sanitizeError } from '@cupula/domain';
+import { createApp } from './app.ts';
+import { LOOPBACK_HOST, resolveDataDir, resolvePort } from './config.ts';
+import { createLineLogger } from './logger.ts';
+
+function readVersion(): string {
+  try {
+    const parsed: unknown = JSON.parse(
+      readFileSync(path.join(import.meta.dirname, '..', 'package.json'), 'utf8'),
+    );
+    const version: unknown =
+      typeof parsed === 'object' && parsed !== null ? Reflect.get(parsed, 'version') : undefined;
+    return typeof version === 'string' ? version : '0.0.0';
+  } catch {
+    return '0.0.0';
+  }
+}
+
+const logger = createLineLogger((line) => {
+  process.stdout.write(`${line}\n`);
+});
+
+const port = resolvePort(process.env);
+const dataDir = resolveDataDir(process.env);
+
+// O agendador liga sozinho quando o cofre abre (setup ou login).
+const vault = createCupula({ dataDir, logger, scheduler: { autoStart: true } });
+const app = createApp({ vault, port, logger, version: readVersion() });
+
+// Só em 127.0.0.1, sem opção de ambiente para outro endereço: a Cúpula não é exposta na rede.
+const server = serve({ fetch: app.fetch, port, hostname: LOOPBACK_HOST }, (info) => {
+  logger.info('Servidor no ar.', { address: info.address, port: info.port, state: vault.state });
+});
+
+server.on('error', (error: unknown) => {
+  logger.error('O servidor não subiu.', { error: sanitizeError(error) });
+  process.exitCode = 1;
+});
+
+let stopping = false;
+function shutdown(signal: string): void {
+  if (stopping) {
+    return;
+  }
+  stopping = true;
+  logger.info('Encerrando.', { signal });
+  if (vault.state === 'open') {
+    vault.scheduler.stop();
+  }
+  // Para de aceitar conexões; as abertas terminam e o processo sai sozinho.
+  server.close(() => {
+    vault.close();
+  });
+  // Conexão ociosa do navegador não pode segurar o encerramento.
+  setTimeout(() => {
+    vault.close();
+    process.exit(0);
+  }, 3_000).unref();
+}
+
+process.on('SIGINT', () => {
+  shutdown('SIGINT');
+});
+process.on('SIGTERM', () => {
+  shutdown('SIGTERM');
+});

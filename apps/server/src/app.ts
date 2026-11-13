@@ -1,0 +1,82 @@
+import { OpenAPIHono } from '@hono/zod-openapi';
+import type { Clock, Logger, Vault } from '@cupula/domain';
+import { defaultWebDist } from './config.ts';
+import { isApiPath } from './env.ts';
+import type { App, AppEnv, RouteDeps } from './env.ts';
+import { createErrorHandler, notFoundResponse, RequestValidationError } from './errors.ts';
+import { registerAuthRoutes } from './routes/auth.ts';
+import { registerCoreRoutes } from './routes/core.ts';
+import { registerFileRoutes } from './routes/files.ts';
+import { registerSystemRoutes } from './routes/system.ts';
+import {
+  bodyLimits,
+  contentTypeGuard,
+  csrfGuard,
+  hostAllowlist,
+  originCheck,
+  requestLog,
+  securityHeaders,
+} from './security.ts';
+import { sessionGuard } from './session.ts';
+import { staticFiles } from './static.ts';
+
+export interface AppOptions {
+  readonly vault: Vault;
+  /** Porta em que o servidor atende: entra na lista fechada de `Host` e de `Origin`. */
+  readonly port: number;
+  readonly logger: Logger;
+  /** Pasta do front compilado. Padrão: `apps/web/dist`. */
+  readonly webDist?: string;
+  /** Versão informada em `GET /status` e no OpenAPI. */
+  readonly version?: string;
+  /** Relógio usado no `Max-Age` do cookie; deve ser o mesmo do cofre. Padrão: `Date.now`. */
+  readonly now?: Clock;
+}
+
+/** Monta a aplicação sem abrir porta: os testes chamam `app.request(...)`. */
+export function createApp(options: AppOptions): App {
+  const { vault, port, logger } = options;
+  const deps: RouteDeps = {
+    vault,
+    now: options.now ?? Date.now,
+    version: options.version ?? '0.0.0',
+  };
+
+  const app = new OpenAPIHono<AppEnv>({
+    // Falha de validação vira erro e segue para o tratador único.
+    defaultHook: (result) => {
+      if (!result.success) {
+        throw new RequestValidationError(result.target, result.error.issues);
+      }
+    },
+  });
+
+  app.onError(createErrorHandler(logger));
+  app.notFound((c) =>
+    isApiPath(c.req.path)
+      ? notFoundResponse()
+      : new Response('Não encontrado.\n', {
+          status: 404,
+          headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+        }),
+  );
+
+  // A ordem é a do contrato ("Segurança HTTP"). Os cabeçalhos são postos na volta, por
+  // isso o middleware deles envolve as conferências e cobre também as recusas.
+  app.use('*', requestLog(logger));
+  app.use('*', securityHeaders());
+  app.use('*', hostAllowlist(port));
+  app.use('*', originCheck(port));
+  app.use('*', csrfGuard());
+  app.use('*', bodyLimits());
+  app.use('*', contentTypeGuard());
+  app.use('*', sessionGuard(vault));
+
+  registerAuthRoutes(app, deps);
+  registerCoreRoutes(app, deps);
+  registerFileRoutes(app, deps);
+  registerSystemRoutes(app, deps);
+
+  app.get('*', staticFiles(options.webDist ?? defaultWebDist()));
+  return app;
+}

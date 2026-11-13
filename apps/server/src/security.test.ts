@@ -1,0 +1,643 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { CONTENT_SECURITY_POLICY } from './security.ts';
+import {
+  API,
+  call,
+  cleanup,
+  createHarness,
+  HOST,
+  ORIGIN,
+  PASSWORD,
+  readError,
+  readJson,
+  sessionCookie,
+  signedIn,
+  WRONG_PASSWORD,
+} from './test-helpers.ts';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  cleanup();
+});
+
+const CONTRACT_CSP =
+  "default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+
+function expectSecurityHeaders(response: Response): void {
+  expect(response.headers.get('content-security-policy')).toBe(CONTRACT_CSP);
+  expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+  expect(response.headers.get('referrer-policy')).toBe('no-referrer');
+  expect(response.headers.get('cross-origin-opener-policy')).toBe('same-origin');
+  expect(response.headers.get('cross-origin-resource-policy')).toBe('same-origin');
+  expect(response.headers.get('x-frame-options')).toBe('DENY');
+  const permissions = response.headers.get('permissions-policy') ?? '';
+  for (const feature of ['camera=()', 'microphone=()', 'geolocation=()']) {
+    expect(permissions).toContain(feature);
+  }
+}
+
+describe('fluxo de autenticação', () => {
+  it('uninitialized → setup → cookie → rotas autenticadas → logout → 401', async () => {
+    const { app } = createHarness();
+
+    const before = await call(app, `${API}/status`);
+    expect(before.status).toBe(200);
+    expect(await readJson(before)).toEqual({
+      state: 'uninitialized',
+      authenticated: false,
+      locked: false,
+      version: '9.9.9',
+    });
+    expect((await call(app, `${API}/tags`)).status).toBe(401);
+    // Login antes de existir cofre é erro de estado, não de senha.
+    expect((await call(app, `${API}/auth/login`, { json: { password: PASSWORD } })).status).toBe(
+      409,
+    );
+
+    const setup = await call(app, `${API}/auth/setup`, { json: { password: PASSWORD } });
+    expect(setup.status).toBe(200);
+    const [setCookie] = setup.headers.getSetCookie();
+    expect(setCookie).toMatch(/^cupula_session=[A-Za-z0-9_-]{20,};/);
+    expect(setCookie).toContain('HttpOnly');
+    expect(setCookie).toContain('SameSite=Strict');
+    expect(setCookie).toContain('Path=/');
+    expect(setCookie).not.toMatch(/Domain=/i);
+    // Http local: `Secure` impediria o cookie de voltar.
+    expect(setCookie).not.toMatch(/Secure/i);
+    const maxAge = Number(/Max-Age=(\d+)/.exec(setCookie ?? '')?.[1]);
+    expect(maxAge).toBeGreaterThan(7 * 24 * 3600 - 60);
+    expect(maxAge).toBeLessThanOrEqual(7 * 24 * 3600);
+
+    const cookie = sessionCookie(setup);
+    const token = cookie.split('=')[1] ?? '';
+    const info = await readJson(setup);
+    expect(Object.keys(info).sort()).toEqual(['expiresAt', 'locked']);
+    expect(JSON.stringify(info)).not.toContain(token);
+
+    const status = await readJson(await call(app, `${API}/status`, { cookie }));
+    expect(status).toMatchObject({ state: 'open', authenticated: true, locked: false });
+    expect((await call(app, `${API}/tags`, { cookie })).status).toBe(200);
+    expect((await call(app, `${API}/auth/session`, { cookie })).status).toBe(200);
+
+    // Setup de novo, com o cofre criado, é recusado.
+    const again = await call(app, `${API}/auth/setup`, { json: { password: PASSWORD } });
+    expect(again.status).toBe(409);
+    expect(again.headers.getSetCookie()).toEqual([]);
+
+    const logout = await call(app, `${API}/auth/logout`, { method: 'POST', cookie });
+    expect(logout.status).toBe(200);
+    expect(logout.headers.getSetCookie()[0]).toMatch(/^cupula_session=;.*Max-Age=0/);
+    expect((await call(app, `${API}/tags`, { cookie })).status).toBe(401);
+    expect((await call(app, `${API}/auth/logout`, { method: 'POST', cookie })).status).toBe(401);
+  });
+
+  it('senha fraca no setup dá 400 e o estado continua uninitialized', async () => {
+    const { app } = createHarness();
+    const response = await call(app, `${API}/auth/setup`, { json: { password: 'curta' } });
+    expect(response.status).toBe(400);
+    expect(response.headers.getSetCookie()).toEqual([]);
+    expect(await readJson(await call(app, `${API}/status`))).toMatchObject({
+      state: 'uninitialized',
+    });
+  });
+
+  it('novo processo: selado, cookie antigo não vale nem depois do novo login', async () => {
+    const first = await signedIn();
+    expect((await call(first.app, `${API}/tags`, { cookie: first.cookie })).status).toBe(200);
+    first.vault.close();
+
+    const second = createHarness({ dataDir: first.dataDir });
+    const sealed = await readJson(
+      await call(second.app, `${API}/status`, { cookie: first.cookie }),
+    );
+    expect(sealed).toMatchObject({ state: 'sealed', authenticated: false });
+    expect((await call(second.app, `${API}/tags`, { cookie: first.cookie })).status).toBe(401);
+    expect(
+      (await call(second.app, `${API}/auth/setup`, { json: { password: PASSWORD } })).status,
+    ).toBe(409);
+
+    const login = await call(second.app, `${API}/auth/login`, { json: { password: PASSWORD } });
+    expect(login.status).toBe(200);
+    const fresh = sessionCookie(login);
+    expect(fresh).not.toBe(first.cookie);
+    expect((await call(second.app, `${API}/tags`, { cookie: fresh })).status).toBe(200);
+    expect((await call(second.app, `${API}/tags`, { cookie: first.cookie })).status).toBe(401);
+  });
+
+  it('troca de senha: exige a atual; a nova passa a valer', async () => {
+    const { app, cookie } = await signedIn();
+    const newPassword = 'outra senha mestra';
+    const wrong = await call(app, `${API}/auth/change-password`, {
+      cookie,
+      json: { currentPassword: WRONG_PASSWORD, newPassword },
+    });
+    expect(wrong.status).toBe(401);
+
+    const changed = await call(app, `${API}/auth/change-password`, {
+      cookie,
+      json: { currentPassword: PASSWORD, newPassword },
+    });
+    expect(changed.status).toBe(200);
+    expect((await call(app, `${API}/auth/login`, { json: { password: PASSWORD } })).status).toBe(
+      401,
+    );
+    expect((await call(app, `${API}/auth/login`, { json: { password: newPassword } })).status).toBe(
+      200,
+    );
+  });
+});
+
+describe('Host, Origin e CSRF', () => {
+  it.each([
+    ['evil.com'],
+    ['evil.com:4317'],
+    ['127.0.0.1:9999'],
+    ['127.0.0.1'],
+    ['127.0.0.1.evil.com'],
+    ['127.0.0.1.evil.com:4317'],
+    ['localhost.evil.com:4317'],
+    ['127.0.0.1:4317.evil.com'],
+    ['[::1]:4317'],
+    ['0.0.0.0:4317'],
+  ])('Host %s é recusado', async (host) => {
+    const { app } = createHarness();
+    const response = await call(app, `${API}/status`, { headers: { Host: host } });
+    expect(response.status).toBe(403);
+    expect((await readError(response)).code).toBe('forbidden');
+    expectSecurityHeaders(response);
+  });
+
+  it('Host ausente é recusado; localhost na porta certa é aceito', async () => {
+    const { app } = createHarness();
+    expect((await call(app, `${API}/status`, { headers: { Host: null } })).status).toBe(403);
+    expect((await call(app, '/', { headers: { Host: null } })).status).toBe(403);
+    expect((await call(app, `${API}/status`, { headers: { Host: 'localhost:4317' } })).status).toBe(
+      200,
+    );
+    expect(
+      (
+        await call(app, `${API}/auth/setup`, {
+          json: { password: PASSWORD },
+          headers: { Host: 'localhost:4317', Origin: 'http://localhost:4317' },
+        })
+      ).status,
+    ).toBe(200);
+  });
+
+  it.each([
+    ['https://evil.com'],
+    ['http://evil.com:4317'],
+    ['http://127.0.0.1:9999'],
+    ['https://127.0.0.1:4317'],
+    ['http://127.0.0.1:4317.evil.com'],
+    ['null'],
+  ])('Origin %s é recusado, em GET e em POST', async (origin) => {
+    const { app } = createHarness();
+    const get = await call(app, `${API}/status`, { headers: { Origin: origin } });
+    expect(get.status).toBe(403);
+    const post = await call(app, `${API}/auth/setup`, {
+      json: { password: PASSWORD },
+      headers: { Origin: origin },
+    });
+    expect(post.status).toBe(403);
+    expect(await readJson(await call(app, `${API}/status`))).toMatchObject({
+      state: 'uninitialized',
+    });
+  });
+
+  it('Sec-Fetch-Site cross-site é recusado; same-site é recusado na API', async () => {
+    const { app } = createHarness();
+    for (const target of [`${API}/status`, '/']) {
+      const response = await call(app, target, { headers: { 'Sec-Fetch-Site': 'cross-site' } });
+      expect(response.status).toBe(403);
+    }
+    expect(
+      (await call(app, `${API}/status`, { headers: { 'Sec-Fetch-Site': 'same-site' } })).status,
+    ).toBe(403);
+    for (const site of ['same-origin', 'none']) {
+      expect(
+        (await call(app, `${API}/status`, { headers: { 'Sec-Fetch-Site': site } })).status,
+      ).toBe(200);
+    }
+  });
+
+  it('POST sem X-Cupula-Request ou sem Origin é recusado', async () => {
+    const { app } = createHarness();
+    const json = { password: PASSWORD };
+    for (const headers of [
+      { 'X-Cupula-Request': null },
+      { 'X-Cupula-Request': '0' },
+      { 'X-Cupula-Request': 'true' },
+      { Origin: null },
+    ]) {
+      const response = await call(app, `${API}/auth/setup`, { json, headers });
+      expect(response.status).toBe(403);
+      expect((await readError(response)).message).toBe('Requisição recusada.');
+    }
+    expect(await readJson(await call(app, `${API}/status`))).toMatchObject({
+      state: 'uninitialized',
+    });
+  });
+
+  it('todo método que altera estado passa pela mesma exigência', async () => {
+    const { app, cookie } = await signedIn();
+    for (const method of ['PUT', 'PATCH', 'DELETE']) {
+      const response = await call(app, `${API}/tags`, {
+        method,
+        cookie,
+        headers: { 'X-Cupula-Request': null },
+      });
+      expect(response.status).toBe(403);
+    }
+  });
+
+  it('preflight OPTIONS recebe 403 e nenhum cabeçalho Access-Control', async () => {
+    const { app } = createHarness();
+    for (const origin of ['https://evil.com', ORIGIN]) {
+      const response = await call(app, `${API}/tags`, {
+        method: 'OPTIONS',
+        headers: {
+          Origin: origin,
+          'Access-Control-Request-Method': 'POST',
+          'Access-Control-Request-Headers': 'x-cupula-request, content-type',
+        },
+      });
+      expect(response.status).toBe(403);
+      const names = [...response.headers.keys()];
+      expect(names.filter((name) => name.startsWith('access-control-'))).toEqual([]);
+    }
+  });
+
+  it('nenhuma resposta leva cabeçalho de CORS', async () => {
+    const { app, cookie } = await signedIn();
+    const responses = [
+      await call(app, `${API}/status`, { headers: { Origin: ORIGIN } }),
+      await call(app, `${API}/tags`, { cookie, headers: { Origin: ORIGIN } }),
+      await call(app, `${API}/tags`, { cookie, json: { name: 'x' } }),
+    ];
+    for (const response of responses) {
+      const names = [...response.headers.keys()];
+      expect(names.filter((name) => name.startsWith('access-control-'))).toEqual([]);
+    }
+  });
+
+  it.each([
+    ['text/plain'],
+    ['application/x-www-form-urlencoded'],
+    ['multipart/form-data; boundary=x'],
+    ['application/jsonx'],
+  ])('POST com Content-Type %s em rota JSON é recusado', async (contentType) => {
+    const { app } = createHarness();
+    const response = await call(app, `${API}/auth/setup`, {
+      method: 'POST',
+      body: JSON.stringify({ password: PASSWORD }),
+      headers: { 'Content-Type': contentType },
+    });
+    expect(response.status).toBe(415);
+    expect((await readError(response)).code).toBe('validation_error');
+    expect(await readJson(await call(app, `${API}/status`))).toMatchObject({
+      state: 'uninitialized',
+    });
+  });
+
+  it('rota JSON sem Content-Type não aceita o corpo', async () => {
+    const { app } = createHarness();
+    const response = await call(app, `${API}/auth/setup`, {
+      method: 'POST',
+      body: new Blob([JSON.stringify({ password: PASSWORD })]),
+      headers: { 'Content-Type': null },
+    });
+    expect(response.status).toBeGreaterThanOrEqual(400);
+    expect(response.status).toBeLessThan(500);
+    expect(await readJson(await call(app, `${API}/status`))).toMatchObject({
+      state: 'uninitialized',
+    });
+  });
+});
+
+describe('cabeçalhos de segurança', () => {
+  it('a CSP é exatamente a do contrato', () => {
+    expect(CONTENT_SECURITY_POLICY).toBe(CONTRACT_CSP);
+  });
+
+  it('estão em resposta de API, de erro, de 404 e na raiz', async () => {
+    const { app, cookie } = await signedIn();
+    const ok = await call(app, `${API}/tags`, { cookie });
+    const unauthorized = await call(app, `${API}/tags`);
+    const invalid = await call(app, `${API}/tags`, { cookie, json: {} });
+    const missingApi = await call(app, `${API}/nao-existe`, { cookie });
+    const missingStatic = await call(app, '/arquivo.js');
+    const root = await call(app, '/');
+    expect([
+      ok.status,
+      unauthorized.status,
+      invalid.status,
+      missingApi.status,
+      missingStatic.status,
+      root.status,
+    ]).toEqual([200, 401, 400, 404, 404, 200]);
+    for (const response of [ok, unauthorized, invalid, missingApi, missingStatic, root]) {
+      expectSecurityHeaders(response);
+    }
+    for (const response of [ok, unauthorized, invalid, missingApi]) {
+      expect(response.headers.get('cache-control')).toBe('no-store');
+    }
+    expect(await readError(missingApi)).toEqual({
+      code: 'not_found',
+      message: 'Rota não encontrada.',
+    });
+  });
+
+  it('rota inexistente da API sem sessão não revela se existe', async () => {
+    const { app } = await signedIn();
+    expect((await call(app, `${API}/nao-existe`)).status).toBe(401);
+    expect((await call(app, '/api/outra-coisa')).status).toBe(401);
+  });
+});
+
+describe('sessão bloqueada', () => {
+  it('423 nas rotas; unlock com a senha certa libera, com a errada não', async () => {
+    const { app, cookie } = await signedIn();
+    expect((await call(app, `${API}/auth/lock`, { method: 'POST', cookie })).status).toBe(200);
+
+    for (const target of [`${API}/tags`, `${API}/settings`, `${API}/openapi.json`]) {
+      const response = await call(app, target, { cookie });
+      expect(response.status).toBe(423);
+      expect((await readError(response)).code).toBe('locked');
+    }
+    expect((await call(app, `${API}/tags`, { cookie, json: { name: 'x' } })).status).toBe(423);
+    expect(
+      (
+        await call(app, `${API}/auth/change-password`, {
+          cookie,
+          json: { currentPassword: PASSWORD, newPassword: 'outra senha mestra' },
+        })
+      ).status,
+    ).toBe(423);
+
+    // Estas atendem mesmo com a sessão bloqueada.
+    expect(await readJson(await call(app, `${API}/status`, { cookie }))).toMatchObject({
+      authenticated: true,
+      locked: true,
+    });
+    expect(await readJson(await call(app, `${API}/auth/session`, { cookie }))).toMatchObject({
+      locked: true,
+    });
+
+    const wrong = await call(app, `${API}/auth/unlock`, {
+      cookie,
+      json: { password: WRONG_PASSWORD },
+    });
+    expect(wrong.status).toBe(401);
+    expect((await call(app, `${API}/tags`, { cookie })).status).toBe(423);
+
+    const right = await call(app, `${API}/auth/unlock`, { cookie, json: { password: PASSWORD } });
+    expect(right.status).toBe(200);
+    expect(await readJson(right)).toMatchObject({ locked: false });
+    expect((await call(app, `${API}/tags`, { cookie })).status).toBe(200);
+  });
+
+  it('logout funciona com a sessão bloqueada; unlock sem sessão dá 401', async () => {
+    const { app, cookie } = await signedIn();
+    await call(app, `${API}/auth/lock`, { method: 'POST', cookie });
+    expect((await call(app, `${API}/auth/logout`, { method: 'POST', cookie })).status).toBe(200);
+    expect(
+      (await call(app, `${API}/auth/unlock`, { cookie, json: { password: PASSWORD } })).status,
+    ).toBe(401);
+  });
+});
+
+describe('limite de tentativas', () => {
+  it('5 logins errados → 429 com Retry-After; as falhas são idênticas', async () => {
+    const { app } = await signedIn();
+    const failures: string[] = [];
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const response = await call(app, `${API}/auth/login`, { json: { password: WRONG_PASSWORD } });
+      expect(response.status).toBe(401);
+      expect(response.headers.getSetCookie()).toEqual([]);
+      failures.push(await response.text());
+    }
+    // Senha errada, curta demais ou enorme: a resposta não distingue o motivo.
+    expect(new Set(failures).size).toBe(1);
+    expect(failures[0]).toBe(
+      JSON.stringify({
+        error: {
+          code: 'unauthorized',
+          message: 'Não foi possível autenticar. Confira a senha e tente de novo.',
+        },
+      }),
+    );
+
+    // Com a espera ativa, nem a senha certa passa.
+    for (const password of [WRONG_PASSWORD, PASSWORD]) {
+      const limited = await call(app, `${API}/auth/login`, { json: { password } });
+      expect(limited.status).toBe(429);
+      expect(limited.headers.get('retry-after')).toBe('30');
+      expect((await readError(limited)).code).toBe('rate_limited');
+    }
+  });
+
+  it('senha curta e senha errada dão a mesma resposta no login', async () => {
+    const { app } = await signedIn();
+    const short = await call(app, `${API}/auth/login`, { json: { password: 'a' } });
+    const wrong = await call(app, `${API}/auth/login`, { json: { password: WRONG_PASSWORD } });
+    expect(short.status).toBe(401);
+    expect(await short.text()).toBe(await wrong.text());
+  });
+});
+
+describe('validação', () => {
+  it('campo extra é recusado, sem ecoar chave nem valor', async () => {
+    const { app, cookie } = await signedIn();
+    const response = await call(app, `${API}/tags`, {
+      cookie,
+      json: { name: 'trabalho', chaveSecretaExtra: 'valor-secreto-123' },
+    });
+    expect(response.status).toBe(400);
+    const raw = await response.clone().text();
+    expect(raw).not.toContain('valor-secreto-123');
+    expect(raw).not.toContain('chaveSecretaExtra');
+    const error = await readError(response);
+    expect(error.code).toBe('validation_error');
+    expect(error.details).toMatchObject({ target: 'json' });
+  });
+
+  it('a resposta aponta o campo e não repete o valor enviado', async () => {
+    const { app, cookie } = await signedIn();
+    const response = await call(app, `${API}/tags`, {
+      cookie,
+      json: { name: 'ok', color: 'valor-hostil-<script>' },
+    });
+    expect(response.status).toBe(400);
+    const raw = await response.clone().text();
+    expect(raw).not.toContain('valor-hostil');
+    expect(raw).not.toContain('<script>');
+    expect((await readError(response)).details).toEqual({
+      target: 'json',
+      fields: [{ path: 'color', message: 'Cor inválida: use #RRGGBB.' }],
+    });
+  });
+
+  it('a senha nunca volta na resposta de validação', async () => {
+    const { app } = createHarness();
+    const response = await call(app, `${API}/auth/setup`, {
+      json: { password: 'senha-que-nao-pode-voltar', outro: 1 },
+    });
+    expect(response.status).toBe(400);
+    expect(await response.text()).not.toContain('senha-que-nao-pode-voltar');
+  });
+
+  it('id malformado dá 400', async () => {
+    const { app, cookie } = await signedIn();
+    for (const id of ['abc', '123', '..%2F..%2Fetc', 'A0000000-0000-7000-8000-000000000000']) {
+      const response = await call(app, `${API}/tags/${id}`, { method: 'DELETE', cookie });
+      expect(response.status).toBe(400);
+      expect((await readError(response)).details).toMatchObject({ target: 'param' });
+    }
+  });
+
+  it('query inválida dá 400', async () => {
+    const { app, cookie } = await signedIn();
+    expect((await call(app, `${API}/activity?limit=0`, { cookie })).status).toBe(400);
+    expect((await call(app, `${API}/activity?desconhecido=1`, { cookie })).status).toBe(400);
+    expect((await call(app, `${API}/search`, { cookie })).status).toBe(400);
+  });
+
+  it('JSON inválido dá 400', async () => {
+    const { app, cookie } = await signedIn();
+    for (const body of ['{"name": ', 'não é json', '']) {
+      const response = await call(app, `${API}/tags`, {
+        method: 'POST',
+        cookie,
+        body,
+        headers: { 'Content-Type': 'application/json' },
+      });
+      expect(response.status).toBe(400);
+      expect((await readError(response)).code).toBe('validation_error');
+    }
+  });
+
+  it('corpo acima de 1 MiB dá 413, com e sem Content-Length', async () => {
+    const { app, cookie } = await signedIn();
+    const big = JSON.stringify({ name: 'a'.repeat(1024 * 1024) });
+
+    // Sem Content-Length: a leitura é interrompida ao passar do limite.
+    const streamed = await call(app, `${API}/tags`, {
+      method: 'POST',
+      cookie,
+      body: big,
+      headers: { 'Content-Type': 'application/json' },
+    });
+    expect(streamed.status).toBe(413);
+    expect((await readError(streamed)).code).toBe('payload_too_large');
+
+    // Com Content-Length: recusado pelo tamanho declarado, antes de ler.
+    const declared = await call(app, `${API}/tags`, {
+      method: 'POST',
+      cookie,
+      body: '{}',
+      headers: { 'Content-Type': 'application/json', 'Content-Length': String(big.length) },
+    });
+    expect(declared.status).toBe(413);
+
+    const fits = await call(app, `${API}/tags`, { cookie, json: { name: 'cabe' } });
+    expect(fits.status).toBe(201);
+  });
+});
+
+describe('erro interno', () => {
+  it('500 genérico, sem mensagem interna nem pilha; o log recebe só o erro saneado', async () => {
+    const { app, cookie, vault, logs } = await signedIn();
+    vi.spyOn(vault.services.tags, 'list').mockImplementation(() => {
+      throw new TypeError('falha em C:\\dados\\segredo.db: SELECT * FROM tags');
+    });
+    const response = await call(app, `${API}/tags`, { cookie });
+    expect(response.status).toBe(500);
+    const raw = await response.text();
+    expect(raw).toBe(
+      JSON.stringify({
+        error: { code: 'internal_error', message: 'Erro interno. Tente de novo.' },
+      }),
+    );
+    for (const leak of ['segredo', 'SELECT', 'TypeError', 'at ', '.ts']) {
+      expect(raw).not.toContain(leak);
+    }
+    expectSecurityHeaders(response);
+
+    const errors = logs.filter((line) => line.level === 'error');
+    expect(errors).toHaveLength(1);
+    expect(errors[0]?.fields.error).toBe('Erro interno: TypeError');
+    expect(JSON.stringify(logs)).not.toContain('segredo.db');
+  });
+});
+
+describe('log', () => {
+  it('uma linha por requisição, com o padrão da rota e sem a URL crua', async () => {
+    const { app, cookie, logs } = await signedIn();
+    logs.length = 0;
+    const id = '01234567-89ab-7def-8123-456789abcdef';
+    const response = await call(app, `${API}/files/${id}/meta?x=busca-secreta`, { cookie });
+    expect(response.status).toBe(404);
+    const lines = logs.filter((line) => line.message === 'http');
+    expect(lines).toHaveLength(1);
+    const fields = lines[0]?.fields ?? {};
+    expect(Object.keys(fields).sort()).toEqual([
+      'durationMs',
+      'method',
+      'requestId',
+      'route',
+      'status',
+    ]);
+    expect(fields).toMatchObject({ method: 'GET', route: '/api/v1/files/:id/meta', status: 404 });
+    expect(fields.requestId).toBe(response.headers.get('x-request-id'));
+    expect(JSON.stringify(logs)).not.toContain('busca-secreta');
+    expect(JSON.stringify(logs)).not.toContain(id);
+  });
+
+  it('nenhuma linha tem senha, token, cookie, nome de arquivo ou texto de busca', async () => {
+    const { app, logs, vault } = createHarness();
+    const newPassword = 'nova senha mestra 2';
+    const setup = await call(app, `${API}/auth/setup`, { json: { password: PASSWORD } });
+    const cookie = sessionCookie(setup);
+
+    await call(app, `${API}/auth/login`, { json: { password: WRONG_PASSWORD } });
+    await call(app, `${API}/tags`, { cookie, json: { name: 'etiqueta-particular' } });
+    await call(app, `${API}/search?q=${encodeURIComponent('consulta-particular')}`, { cookie });
+    const form = new FormData();
+    form.set('file', new File(['conteudo-particular'], 'nome-particular.txt'));
+    const upload = await call(app, `${API}/files`, { method: 'POST', cookie, body: form });
+    expect(upload.status).toBe(201);
+    await call(app, `${API}/auth/lock`, { method: 'POST', cookie });
+    await call(app, `${API}/auth/unlock`, { cookie, json: { password: PASSWORD } });
+    await call(app, `${API}/auth/change-password`, {
+      cookie,
+      json: { currentPassword: PASSWORD, newPassword },
+    });
+    await call(app, `${API}/tags`, { cookie: 'cupula_session=token-forjado-123' });
+    const login = await call(app, `${API}/auth/login`, { json: { password: newPassword } });
+    const second = sessionCookie(login);
+    await call(app, `${API}/auth/logout`, { method: 'POST', cookie });
+    vault.close();
+
+    const all = JSON.stringify(logs);
+    expect(logs.filter((line) => line.message === 'http').length).toBeGreaterThanOrEqual(11);
+    for (const secret of [
+      PASSWORD,
+      WRONG_PASSWORD,
+      newPassword,
+      cookie,
+      cookie.split('=')[1] ?? '',
+      second.split('=')[1] ?? '',
+      'token-forjado-123',
+      'cupula_session',
+      'etiqueta-particular',
+      'consulta-particular',
+      'nome-particular',
+      'conteudo-particular',
+      HOST,
+    ]) {
+      expect(secret.length).toBeGreaterThan(3);
+      expect(all).not.toContain(secret);
+    }
+  });
+});

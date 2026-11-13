@@ -102,6 +102,23 @@ describe('ciclo de vida', () => {
     expect(second.services.lifeAreas.list(second.ctx(again, 'r')).items).toHaveLength(6);
   });
 
+  it('o primeiro login depois de reiniciar encerra as sessões de antes', async () => {
+    const { vault, dataDir, clock, grant } = await openVault();
+    const other = await vault.login(PASSWORD);
+    vault.close();
+
+    const second = newVault(dataDir, clock);
+    const fresh = await second.login(PASSWORD);
+    expect(() => second.authenticate(grant.token)).toThrow(UnauthorizedError);
+    expect(() => second.authenticate(other.token)).toThrow(UnauthorizedError);
+    expect(second.authenticate(fresh.token).sessionId).toBe(fresh.sessionId);
+
+    // Com o cofre já aberto, um novo login não derruba a sessão que está valendo.
+    const another = await second.login(PASSWORD);
+    expect(second.authenticate(fresh.token).locked).toBe(false);
+    expect(second.authenticate(another.token).locked).toBe(false);
+  });
+
   it('login com o cofre já aberto só confere a senha e cria outra sessão', async () => {
     const { vault, grant } = await openVault();
     await expect(vault.login(WRONG)).rejects.toThrow(AUTH_FAILED_MESSAGE);

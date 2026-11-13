@@ -1,0 +1,552 @@
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  API,
+  call,
+  cleanup,
+  readError,
+  readItems,
+  readJson,
+  signedIn,
+  text,
+} from './test-helpers.ts';
+
+afterEach(cleanup);
+
+const MISSING_ID = '01234567-89ab-7def-8123-456789abcdef';
+
+describe('settings', () => {
+  it('lê os padrões e altera', async () => {
+    const { app, cookie } = await signedIn();
+    const initial = await readJson(await call(app, `${API}/settings`, { cookie }));
+    expect(initial).toMatchObject({ theme: 'system', autoLockMinutes: 15 });
+
+    const patched = await call(app, `${API}/settings`, {
+      method: 'PATCH',
+      cookie,
+      json: { theme: 'dark', backup: { keep: 7 } },
+    });
+    expect(patched.status).toBe(200);
+    expect(await readJson(patched)).toMatchObject({ theme: 'dark', backup: { keep: 7 } });
+    expect(await readJson(await call(app, `${API}/settings`, { cookie }))).toMatchObject({
+      theme: 'dark',
+    });
+  });
+
+  it('valor fora da lista dá 400; sem sessão dá 401', async () => {
+    const { app, cookie } = await signedIn();
+    const invalid = await call(app, `${API}/settings`, {
+      method: 'PATCH',
+      cookie,
+      json: { theme: 'neon' },
+    });
+    expect(invalid.status).toBe(400);
+    expect((await call(app, `${API}/settings`)).status).toBe(401);
+  });
+});
+
+describe('tags e taggings', () => {
+  it('cria, lista, altera, marca uma entidade e exclui', async () => {
+    const { app, cookie } = await signedIn();
+    const created = await call(app, `${API}/tags`, {
+      cookie,
+      json: { name: 'Trabalho', color: '#336699' },
+    });
+    expect(created.status).toBe(201);
+    const tagId = text((await readJson(created)).id);
+
+    const renamed = await call(app, `${API}/tags/${tagId}`, {
+      method: 'PATCH',
+      cookie,
+      json: { name: 'Projetos' },
+    });
+    expect(await readJson(renamed)).toMatchObject({ id: tagId, name: 'Projetos' });
+    expect(await readItems(await call(app, `${API}/tags`, { cookie }))).toHaveLength(1);
+
+    const [area] = await readItems(await call(app, `${API}/life-areas`, { cookie }));
+    const areaId = text(area?.id);
+    const query = `entityType=life_area&entityId=${areaId}`;
+    const set = await call(app, `${API}/taggings`, {
+      method: 'PUT',
+      cookie,
+      json: { entityType: 'life_area', entityId: areaId, tagIds: [tagId] },
+    });
+    expect(set.status).toBe(200);
+    expect(await readJson(await call(app, `${API}/taggings?${query}`, { cookie }))).toEqual({
+      entityType: 'life_area',
+      entityId: areaId,
+      tagIds: [tagId],
+    });
+
+    expect((await call(app, `${API}/tags/${tagId}`, { method: 'DELETE', cookie })).status).toBe(
+      200,
+    );
+    expect(await readItems(await call(app, `${API}/tags`, { cookie }))).toHaveLength(0);
+  });
+
+  it('nome repetido dá 409; id inexistente dá 404; entidade desconhecida dá 400', async () => {
+    const { app, cookie } = await signedIn();
+    await call(app, `${API}/tags`, { cookie, json: { name: 'Casa' } });
+    const clash = await call(app, `${API}/tags`, { cookie, json: { name: 'casa' } });
+    expect(clash.status).toBe(409);
+    expect((await readError(clash)).code).toBe('conflict');
+
+    const missing = await call(app, `${API}/tags/${MISSING_ID}`, {
+      method: 'PATCH',
+      cookie,
+      json: { name: 'x' },
+    });
+    expect(missing.status).toBe(404);
+
+    const unknown = await call(app, `${API}/taggings`, {
+      method: 'PUT',
+      cookie,
+      json: { entityType: 'nao_existe', entityId: MISSING_ID, tagIds: [] },
+    });
+    expect(unknown.status).toBe(400);
+    expect((await call(app, `${API}/taggings`, { cookie })).status).toBe(400);
+  });
+});
+
+describe('activity e undo', () => {
+  it('lista com paginação por cursor e desfaz uma criação', async () => {
+    const { app, cookie } = await signedIn();
+    for (const name of ['um', 'dois', 'três']) {
+      await call(app, `${API}/tags`, { cookie, json: { name } });
+    }
+    const first = await readJson(await call(app, `${API}/activity?limit=2`, { cookie }));
+    expect(first.items).toHaveLength(2);
+    const cursor = text(first.nextCursor);
+    const second = await call(app, `${API}/activity?limit=2&cursor=${encodeURIComponent(cursor)}`, {
+      cookie,
+    });
+    expect(second.status).toBe(200);
+
+    const entries = await readItems(
+      await call(app, `${API}/activity?entityType=tag&limit=1`, { cookie }),
+    );
+    const entry = entries[0];
+    expect(entry).toMatchObject({ action: 'create', entityType: 'tag', undoable: true });
+    const undone = await call(app, `${API}/activity/${text(entry?.id)}/undo`, {
+      method: 'POST',
+      cookie,
+    });
+    expect(undone.status).toBe(200);
+    expect(await readJson(undone)).toMatchObject({ action: 'delete', undoOfId: entry?.id });
+    expect(await readItems(await call(app, `${API}/tags`, { cookie }))).toHaveLength(2);
+
+    const twice = await call(app, `${API}/activity/${text(entry?.id)}/undo`, {
+      method: 'POST',
+      cookie,
+    });
+    expect(twice.status).toBe(409);
+  });
+
+  it('desfazer entrada inexistente dá 404; a entrada de sessão não tem o token', async () => {
+    const { app, cookie } = await signedIn();
+    const missing = await call(app, `${API}/activity/${MISSING_ID}/undo`, {
+      method: 'POST',
+      cookie,
+    });
+    expect(missing.status).toBe(404);
+    const raw = await (await call(app, `${API}/activity`, { cookie })).text();
+    expect(raw).not.toContain(cookie.split('=')[1] ?? 'x');
+  });
+});
+
+describe('life-areas', () => {
+  it('lista as padrão, cria, altera e exclui', async () => {
+    const { app, cookie } = await signedIn();
+    expect(await readItems(await call(app, `${API}/life-areas`, { cookie }))).toHaveLength(6);
+    const created = await call(app, `${API}/life-areas`, {
+      cookie,
+      json: { name: 'Estudos', icon: 'book' },
+    });
+    expect(created.status).toBe(201);
+    const id = text((await readJson(created)).id);
+    const updated = await call(app, `${API}/life-areas/${id}`, {
+      method: 'PATCH',
+      cookie,
+      json: { color: '#112233' },
+    });
+    expect(await readJson(updated)).toMatchObject({ name: 'Estudos', color: '#112233' });
+    expect((await call(app, `${API}/life-areas/${id}`, { method: 'DELETE', cookie })).status).toBe(
+      200,
+    );
+    expect(await readItems(await call(app, `${API}/life-areas`, { cookie }))).toHaveLength(6);
+  });
+
+  it('nome vazio dá 400; alterar sem campos dá 400; id inexistente dá 404', async () => {
+    const { app, cookie } = await signedIn();
+    expect((await call(app, `${API}/life-areas`, { cookie, json: { name: '  ' } })).status).toBe(
+      400,
+    );
+    const [area] = await readItems(await call(app, `${API}/life-areas`, { cookie }));
+    const empty = await call(app, `${API}/life-areas/${text(area?.id)}`, {
+      method: 'PATCH',
+      cookie,
+      json: {},
+    });
+    expect(empty.status).toBe(400);
+    expect((await readError(empty)).details).toMatchObject({
+      fields: [{ path: '', message: 'Informe ao menos um campo.' }],
+    });
+    expect(
+      (await call(app, `${API}/life-areas/${MISSING_ID}`, { method: 'DELETE', cookie })).status,
+    ).toBe(404);
+  });
+});
+
+describe('links', () => {
+  it('cria, lista pelos dois lados e exclui', async () => {
+    const { app, cookie } = await signedIn();
+    const areas = await readItems(await call(app, `${API}/life-areas`, { cookie }));
+    const sourceId = text(areas[0]?.id);
+    const targetId = text(areas[1]?.id);
+    const created = await call(app, `${API}/links`, {
+      cookie,
+      json: {
+        sourceType: 'life_area',
+        sourceId,
+        targetType: 'life_area',
+        targetId,
+        meta: { nota: 'teste' },
+      },
+    });
+    expect(created.status).toBe(201);
+    const link = await readJson(created);
+    expect(link).toMatchObject({ relation: 'related', meta: { nota: 'teste' } });
+
+    for (const entityId of [sourceId, targetId]) {
+      const listed = await readItems(
+        await call(app, `${API}/links?entityType=life_area&entityId=${entityId}`, { cookie }),
+      );
+      expect(listed).toHaveLength(1);
+    }
+    expect(
+      (await call(app, `${API}/links/${text(link.id)}`, { method: 'DELETE', cookie })).status,
+    ).toBe(200);
+  });
+
+  it('vínculo repetido dá 409; consigo mesmo dá 400; destino inexistente não é criado', async () => {
+    const { app, cookie } = await signedIn();
+    const areas = await readItems(await call(app, `${API}/life-areas`, { cookie }));
+    const sourceId = text(areas[0]?.id);
+    const body = {
+      sourceType: 'life_area',
+      sourceId,
+      targetType: 'life_area',
+      targetId: text(areas[1]?.id),
+    };
+    expect((await call(app, `${API}/links`, { cookie, json: body })).status).toBe(201);
+    expect((await call(app, `${API}/links`, { cookie, json: body })).status).toBe(409);
+    expect(
+      (await call(app, `${API}/links`, { cookie, json: { ...body, targetId: sourceId } })).status,
+    ).toBe(400);
+    const ghost = await call(app, `${API}/links`, {
+      cookie,
+      json: { ...body, targetId: MISSING_ID },
+    });
+    expect([400, 404]).toContain(ghost.status);
+    expect((await call(app, `${API}/links`, { cookie })).status).toBe(400);
+  });
+});
+
+describe('reminders e notifications', () => {
+  it('cria, lista, altera, dispara a notificação, marca como lida e exclui', async () => {
+    const { app, cookie, vault } = await signedIn();
+    const created = await call(app, `${API}/reminders`, {
+      cookie,
+      json: { title: 'Pagar o aluguel', dueAt: Date.now() - 60_000 },
+    });
+    expect(created.status).toBe(201);
+    const id = text((await readJson(created)).id);
+    expect(
+      await readItems(await call(app, `${API}/reminders?status=pending`, { cookie })),
+    ).toHaveLength(1);
+
+    const updated = await call(app, `${API}/reminders/${id}`, {
+      method: 'PATCH',
+      cookie,
+      json: { title: 'Pagar o aluguel e o condomínio' },
+    });
+    expect(await readJson(updated)).toMatchObject({ title: 'Pagar o aluguel e o condomínio' });
+
+    // O agendador é quem dispara; aqui uma volta dele, sem esperar o intervalo.
+    await vault.scheduler.tick();
+    const notifications = await readItems(
+      await call(app, `${API}/notifications?unreadOnly=true`, { cookie }),
+    );
+    expect(notifications).toHaveLength(1);
+    expect(notifications[0]).toMatchObject({ reminderId: id, readAt: null });
+
+    const read = await call(app, `${API}/notifications/${text(notifications[0]?.id)}/read`, {
+      method: 'POST',
+      cookie,
+    });
+    expect(read.status).toBe(200);
+    expect((await readJson(read)).readAt).toBeTypeOf('number');
+    expect(
+      await readItems(await call(app, `${API}/notifications?unreadOnly=true`, { cookie })),
+    ).toHaveLength(0);
+
+    expect((await call(app, `${API}/reminders/${id}`, { method: 'DELETE', cookie })).status).toBe(
+      200,
+    );
+  });
+
+  it('erros: lembrete sem título, status inválido, ids inexistentes', async () => {
+    const { app, cookie } = await signedIn();
+    expect(
+      (await call(app, `${API}/reminders`, { cookie, json: { dueAt: Date.now() } })).status,
+    ).toBe(400);
+    expect((await call(app, `${API}/reminders?status=talvez`, { cookie })).status).toBe(400);
+    expect(
+      (
+        await call(app, `${API}/reminders/${MISSING_ID}`, {
+          method: 'PATCH',
+          cookie,
+          json: { status: 'done' },
+        })
+      ).status,
+    ).toBe(404);
+    expect(
+      (await call(app, `${API}/notifications/${MISSING_ID}/read`, { method: 'POST', cookie }))
+        .status,
+    ).toBe(404);
+    expect((await call(app, `${API}/notifications?unreadOnly=talvez`, { cookie })).status).toBe(
+      400,
+    );
+  });
+});
+
+describe('search', () => {
+  it('acha um lembrete pelo título', async () => {
+    const { app, cookie } = await signedIn();
+    await call(app, `${API}/reminders`, {
+      cookie,
+      json: { title: 'Renovar o passaporte', dueAt: Date.now() + 86_400_000 },
+    });
+    const hits = await readItems(
+      await call(app, `${API}/search?q=passaporte&entityTypes=reminder,file`, { cookie }),
+    );
+    expect(hits).toHaveLength(1);
+    expect(hits[0]).toMatchObject({ entityType: 'reminder', title: 'Renovar o passaporte' });
+  });
+
+  it('consulta vazia, longa demais ou com sintaxe do FTS não quebra', async () => {
+    const { app, cookie } = await signedIn();
+    expect((await call(app, `${API}/search?q=`, { cookie })).status).toBe(400);
+    expect((await call(app, `${API}/search?q=${'a'.repeat(201)}`, { cookie })).status).toBe(400);
+    expect((await call(app, `${API}/search?q=x&limit=999`, { cookie })).status).toBe(400);
+    const hostile = encodeURIComponent('" OR title:* NEAR( AND --');
+    const response = await call(app, `${API}/search?q=${hostile}`, { cookie });
+    expect(response.status).toBe(200);
+  });
+});
+
+describe('backups e export', () => {
+  it('faz backup manual, lista e verifica', async () => {
+    const { app, cookie, dataDir } = await signedIn();
+    const created = await call(app, `${API}/backups`, { method: 'POST', cookie });
+    expect(created.status).toBe(201);
+    const backup = await readJson(created);
+    expect(backup).toMatchObject({ kind: 'manual', verifiedAt: null });
+    expect(text(backup.path).startsWith(path.join(dataDir, 'backups'))).toBe(true);
+
+    expect(await readItems(await call(app, `${API}/backups`, { cookie }))).toHaveLength(1);
+    const verified = await call(app, `${API}/backups/${text(backup.id)}/verify`, {
+      method: 'POST',
+      cookie,
+    });
+    expect(verified.status).toBe(200);
+    expect(await readJson(verified)).toMatchObject({ ok: true, problems: [] });
+  });
+
+  it('o cliente não escolhe o tipo do backup; verificar id inexistente dá 404', async () => {
+    const { app, cookie } = await signedIn();
+    const forced = await call(app, `${API}/backups`, { cookie, json: { kind: 'auto' } });
+    expect(forced.status).toBe(400);
+    const withEmpty = await call(app, `${API}/backups`, { cookie, json: {} });
+    expect(withEmpty.status).toBe(201);
+    expect(
+      (await call(app, `${API}/backups/${MISSING_ID}/verify`, { method: 'POST', cookie })).status,
+    ).toBe(404);
+  });
+
+  it('exporta em claro para a pasta de dados', async () => {
+    const { app, cookie, dataDir } = await signedIn();
+    const response = await call(app, `${API}/export`, { method: 'POST', cookie });
+    expect(response.status).toBe(201);
+    const result = await readJson(response);
+    expect(text(result.path).startsWith(path.join(dataDir, 'exports'))).toBe(true);
+    expect(existsSync(path.join(text(result.path), 'data.json'))).toBe(true);
+    expect(result.rows).toBeGreaterThan(0);
+  });
+
+  it('export com campo no corpo dá 400; sem sessão dá 401', async () => {
+    const { app, cookie } = await signedIn();
+    expect((await call(app, `${API}/export`, { cookie, json: { dir: 'C:/' } })).status).toBe(400);
+    expect((await call(app, `${API}/export`, { method: 'POST' })).status).toBe(401);
+  });
+});
+
+describe('system/jobs', () => {
+  it('mostra as tarefas da fase 0', async () => {
+    const { app, cookie } = await signedIn();
+    const jobs = await readItems(await call(app, `${API}/system/jobs`, { cookie }));
+    expect(jobs.map((job) => job.kind).sort()).toEqual([
+      'backup.daily',
+      'reminders.fire',
+      'sessions.cleanup',
+    ]);
+  });
+
+  it('sem sessão dá 401; com a sessão bloqueada dá 423', async () => {
+    const { app, cookie } = await signedIn();
+    expect((await call(app, `${API}/system/jobs`)).status).toBe(401);
+    await call(app, `${API}/auth/lock`, { method: 'POST', cookie });
+    expect((await call(app, `${API}/system/jobs`, { cookie })).status).toBe(423);
+  });
+});
+
+/** Tabela "API da fase 0" de `docs/arquitetura.md`, mais as duas rotas de apoio. */
+const CONTRACT_ROUTES: readonly (readonly [string, string])[] = [
+  ['get', '/status'],
+  ['post', '/auth/setup'],
+  ['post', '/auth/login'],
+  ['post', '/auth/logout'],
+  ['post', '/auth/lock'],
+  ['post', '/auth/unlock'],
+  ['post', '/auth/change-password'],
+  ['get', '/auth/session'],
+  ['get', '/settings'],
+  ['patch', '/settings'],
+  ['get', '/activity'],
+  ['post', '/activity/{id}/undo'],
+  ['post', '/files'],
+  ['get', '/files/{id}'],
+  ['get', '/files/{id}/meta'],
+  ['delete', '/files/{id}'],
+  ['get', '/links'],
+  ['post', '/links'],
+  ['delete', '/links/{id}'],
+  ['get', '/tags'],
+  ['post', '/tags'],
+  ['patch', '/tags/{id}'],
+  ['delete', '/tags/{id}'],
+  ['put', '/taggings'],
+  ['get', '/taggings'],
+  ['get', '/life-areas'],
+  ['post', '/life-areas'],
+  ['patch', '/life-areas/{id}'],
+  ['delete', '/life-areas/{id}'],
+  ['get', '/reminders'],
+  ['post', '/reminders'],
+  ['patch', '/reminders/{id}'],
+  ['delete', '/reminders/{id}'],
+  ['get', '/notifications'],
+  ['post', '/notifications/{id}/read'],
+  ['get', '/search'],
+  ['get', '/backups'],
+  ['post', '/backups'],
+  ['post', '/backups/{id}/verify'],
+  ['post', '/export'],
+  ['get', '/system/jobs'],
+];
+
+function record(value: unknown): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new Error('Esperava um objeto.');
+  }
+  return Object.fromEntries(Object.entries(value));
+}
+
+describe('OpenAPI', () => {
+  it('exige sessão', async () => {
+    const { app, cookie } = await signedIn();
+    expect((await call(app, `${API}/openapi.json`)).status).toBe(401);
+    expect((await call(app, `${API}/openapi.json`, { cookie })).status).toBe(200);
+  });
+
+  it('é um documento válido, com todas as rotas da tabela e os schemas dos contratos', async () => {
+    const { app, cookie } = await signedIn();
+    const response = await call(app, `${API}/openapi.json`, { cookie });
+    expect(response.headers.get('content-type')).toContain('application/json');
+    const document = await readJson(response);
+    expect(document.openapi).toBe('3.0.3');
+    expect(record(document.info)).toMatchObject({ title: 'Cúpula', version: '9.9.9' });
+
+    const paths = record(document.paths);
+    for (const [method, route] of CONTRACT_ROUTES) {
+      const operation = record(record(paths[`${API}${route}`])[method]);
+      expect(Object.keys(record(operation.responses)).length).toBeGreaterThan(1);
+    }
+    // Nada além do que foi declarado: uma rota nova precisa entrar na lista acima.
+    const documented = Object.entries(paths).flatMap(([route, operations]) =>
+      Object.keys(record(operations)).map((method) => `${method} ${route}`),
+    );
+    expect(documented.sort()).toEqual(
+      CONTRACT_ROUTES.map(([method, route]) => `${method} ${API}${route}`).sort(),
+    );
+
+    // Os schemas vêm dos contratos: objeto estrito e limites aparecem no documento.
+    const tagBody = record(
+      record(
+        record(record(record(record(paths[`${API}/tags`]).post).requestBody).content)[
+          'application/json'
+        ],
+      ).schema,
+    );
+    expect(tagBody).toMatchObject({
+      type: 'object',
+      required: ['name'],
+      additionalProperties: false,
+    });
+    expect(record(record(tagBody.properties).name)).toMatchObject({
+      type: 'string',
+      maxLength: 64,
+    });
+
+    const search = record(record(paths[`${API}/search`]).get);
+    const parameters = Array.isArray(search.parameters) ? search.parameters.map(record) : [];
+    expect(parameters.map((parameter) => parameter.name).sort()).toEqual([
+      'entityTypes',
+      'limit',
+      'q',
+    ]);
+    expect(parameters.find((parameter) => parameter.name === 'q')).toMatchObject({
+      in: 'query',
+      required: true,
+    });
+
+    const fileParams = record(record(paths[`${API}/files/{id}`]).get).parameters;
+    expect(Array.isArray(fileParams) ? fileParams.map(record) : []).toMatchObject([
+      { name: 'id', in: 'path', required: true },
+    ]);
+  });
+
+  it('toda rota documentada responde (nenhuma cai em 404)', async () => {
+    const { app, cookie } = await signedIn();
+    for (const [method, route] of CONTRACT_ROUTES) {
+      const target = `${API}${route.replace('{id}', MISSING_ID)}`;
+      // O tipo de conteúdo errado para a requisição antes do serviço: serve só para ver que a rota existe.
+      const response =
+        method === 'get'
+          ? await call(app, target, { cookie })
+          : await call(app, target, {
+              method: method.toUpperCase(),
+              cookie,
+              body: 'x',
+              headers: { 'Content-Type': 'application/xml' },
+            });
+      // Um 404 aqui só pode ser do registro que não existe, nunca da rota.
+      const raw = await response.text();
+      expect([route, raw.includes('Rota não encontrada.')]).toEqual([route, false]);
+      if (method !== 'get' && method !== 'delete') {
+        expect([route, response.status]).toEqual([route, 415]);
+      }
+    }
+  });
+});
