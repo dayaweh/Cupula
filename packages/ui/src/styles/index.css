@@ -1,0 +1,3 @@
+/* Entrada de estilos do design system. Importe depois de "tailwindcss". */
+@import './tokens.css';
+@import './base.css';

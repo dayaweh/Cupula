@@ -1,0 +1,614 @@
+/* ==========================================================================
+   CÚPULA · tokens do design system (direção "Ateliê")
+   Papel, cerâmica, caderno bem cuidado.
+
+   Este é o ÚNICO arquivo do front que pode conter cor fixa. Todo o resto
+   (componentes, telas, CSS de base) consome estes tokens. Um teste varre o
+   código e falha se achar cor fora daqui.
+
+   Tema: o atributo `data-theme="light|dark"` no <html> é sempre o tema já
+   resolvido (o script anti-flash e o ThemeProvider resolvem "seguir o sistema").
+   Densidade: `data-density="comfortable|compact"` no <html>.
+   ========================================================================== */
+
+/* ---------- Fontes locais (pacotes fontsource; nada de CDN) ---------- */
+/* Fraunces "full": traz os eixos SOFT e WONK, usados nos títulos. */
+@font-face {
+  font-family: 'Fraunces';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('@fontsource-variable/fraunces/files/fraunces-latin-full-normal.woff2') format('woff2');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Fraunces';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('@fontsource-variable/fraunces/files/fraunces-latin-ext-full-normal.woff2')
+    format('woff2');
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F,
+    U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Fraunces';
+  font-style: italic;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('@fontsource-variable/fraunces/files/fraunces-latin-full-italic.woff2') format('woff2');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Fraunces';
+  font-style: italic;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('@fontsource-variable/fraunces/files/fraunces-latin-ext-full-italic.woff2')
+    format('woff2');
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F,
+    U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Figtree';
+  font-style: normal;
+  font-weight: 300 900;
+  font-display: swap;
+  src: url('@fontsource-variable/figtree/files/figtree-latin-wght-normal.woff2') format('woff2');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Figtree';
+  font-style: normal;
+  font-weight: 300 900;
+  font-display: swap;
+  src: url('@fontsource-variable/figtree/files/figtree-latin-ext-wght-normal.woff2') format('woff2');
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F,
+    U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Figtree';
+  font-style: italic;
+  font-weight: 300 900;
+  font-display: swap;
+  src: url('@fontsource-variable/figtree/files/figtree-latin-wght-italic.woff2') format('woff2');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Figtree';
+  font-style: italic;
+  font-weight: 300 900;
+  font-display: swap;
+  src: url('@fontsource-variable/figtree/files/figtree-latin-ext-wght-italic.woff2') format('woff2');
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F,
+    U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+/* A cor da atmosfera é registrada para poder transicionar entre áreas. */
+@property --atmosphere {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: transparent;
+}
+
+/* ==========================================================================
+   TEMA CLARO (padrão)
+   ========================================================================== */
+:root {
+  color-scheme: light;
+
+  /* ---------- Superfícies ---------- */
+  /* Papel: fundo da página. Creme quente. */
+  --paper: oklch(96.6% 0.013 85);
+  --paper-deep: oklch(94.6% 0.016 84);
+  /* Cerâmica: cartões e controles. */
+  --surface: oklch(99.2% 0.006 88);
+  --surface-2: oklch(96.2% 0.012 85);
+  --surface-3: oklch(93.2% 0.016 84);
+
+  /* ---------- Bordas ---------- */
+  --line: oklch(90.5% 0.015 82);
+  --line-strong: oklch(84% 0.02 80);
+  /* Contorno de controle: precisa de 3:1 contra a superfície. */
+  --control: oklch(58% 0.03 78);
+
+  /* ---------- Texto (tinta) ---------- */
+  --ink: oklch(26% 0.016 60);
+  --ink-2: oklch(42% 0.016 65);
+  --ink-3: oklch(49% 0.016 70);
+
+  /* ---------- Acento (sálvia profunda) ---------- */
+  --action: oklch(46% 0.065 152);
+  --action-strong: oklch(40% 0.065 152);
+  --on-action: oklch(98.5% 0.01 100);
+  --action-soft: oklch(93% 0.03 150);
+  --action-ink: oklch(40% 0.07 152);
+  --focus: oklch(50% 0.09 152);
+
+  /* ---------- Estados ---------- */
+  --success-soft: oklch(93.5% 0.03 150);
+  --success-mid: oklch(65% 0.065 150);
+  --success-ink: oklch(40% 0.065 152);
+  --warning-soft: oklch(94% 0.042 88);
+  --warning-mid: oklch(65.5% 0.1 82);
+  --warning-ink: oklch(42% 0.07 75);
+  --danger-soft: oklch(93.5% 0.03 32);
+  --danger-mid: oklch(64% 0.11 32);
+  --danger-ink: oklch(45% 0.115 32);
+  --danger: oklch(50% 0.13 30);
+  --danger-strong: oklch(44% 0.13 30);
+  --on-danger: oklch(98.5% 0.01 60);
+  --info-soft: oklch(93.5% 0.024 245);
+  --info-mid: oklch(66% 0.06 245);
+  --info-ink: oklch(41% 0.065 245);
+
+  /* ---------- Cores-assinatura das áreas ----------
+     soft : clara (selo, etiqueta, trilho)
+     mid  : média (barra, anel, marcador; 3:1 contra a superfície)
+     deep : profunda (texto e ícone; 4.5:1 sobre soft, wash e superfícies)
+     wash : lavagem da atmosfera (texto normal passa AA sobre ela)          */
+  --area-home-soft: oklch(90.5% 0.018 78);
+  --area-home-mid: oklch(64% 0.02 78);
+  --area-home-deep: oklch(40% 0.018 65);
+  --area-home-wash: oklch(94% 0.032 72);
+
+  --area-calendar-soft: oklch(93.5% 0.024 245);
+  --area-calendar-mid: oklch(66% 0.06 245);
+  --area-calendar-deep: oklch(41% 0.065 245);
+  --area-calendar-wash: oklch(93.5% 0.03 245);
+
+  --area-notes-soft: oklch(94% 0.042 88);
+  --area-notes-mid: oklch(65.5% 0.1 82);
+  --area-notes-deep: oklch(42% 0.07 75);
+  --area-notes-wash: oklch(94.5% 0.05 90);
+
+  --area-goals-soft: oklch(93.5% 0.036 58);
+  --area-goals-mid: oklch(66% 0.095 52);
+  --area-goals-deep: oklch(43% 0.085 48);
+  --area-goals-wash: oklch(94% 0.042 58);
+
+  --area-finance-soft: oklch(93.5% 0.03 150);
+  --area-finance-mid: oklch(65% 0.065 150);
+  --area-finance-deep: oklch(40% 0.065 152);
+  --area-finance-wash: oklch(94% 0.034 150);
+
+  /* Projetos: índigo-ardósia, entre a névoa do Calendário e a lavanda dos Sonhos. */
+  --area-projects-soft: oklch(93.5% 0.026 275);
+  --area-projects-mid: oklch(66% 0.065 275);
+  --area-projects-deep: oklch(42% 0.075 275);
+  --area-projects-wash: oklch(93.5% 0.03 275);
+
+  --area-people-soft: oklch(93.5% 0.028 12);
+  --area-people-mid: oklch(66% 0.07 12);
+  --area-people-deep: oklch(42% 0.075 12);
+  --area-people-wash: oklch(93.5% 0.034 12);
+
+  --area-travel-soft: oklch(93.5% 0.022 200);
+  --area-travel-mid: oklch(65% 0.05 200);
+  --area-travel-deep: oklch(40% 0.05 205);
+  --area-travel-wash: oklch(94% 0.028 200);
+
+  --area-dreams-soft: oklch(93.5% 0.028 300);
+  --area-dreams-mid: oklch(66% 0.065 300);
+  --area-dreams-deep: oklch(42% 0.075 300);
+  --area-dreams-wash: oklch(93.5% 0.032 300);
+
+  /* ---------- Materiais ---------- */
+  /* Tinta do grão de papel: o alfa regula a força da textura. */
+  --grain: oklch(34% 0.03 60 / 0.085);
+  --selection: oklch(88% 0.05 150);
+  --veil: oklch(30% 0.02 60 / 0.28);
+  --code: oklch(95.2% 0.012 82);
+
+  /* ---------- Sombras em camadas (quentes) ---------- */
+  --shade-a: oklch(40% 0.04 60 / 0.05);
+  --shade-b: oklch(40% 0.04 60 / 0.07);
+  --gleam: oklch(100% 0 0 / 0.7);
+}
+
+/* ==========================================================================
+   TEMA ESCURO · grafite quente, desenhado à parte: superfícies sobem em vez
+   de escurecer, pastéis ficam dessaturados e as tintas ganham luz.
+   ========================================================================== */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --paper: oklch(21.5% 0.008 62);
+  --paper-deep: oklch(19% 0.008 62);
+  --surface: oklch(25.5% 0.009 62);
+  --surface-2: oklch(29% 0.01 62);
+  --surface-3: oklch(33% 0.011 62);
+
+  --line: oklch(31.5% 0.01 62);
+  --line-strong: oklch(38% 0.012 62);
+  --control: oklch(62% 0.016 70);
+
+  --ink: oklch(93% 0.012 85);
+  --ink-2: oklch(80% 0.014 80);
+  --ink-3: oklch(70% 0.014 78);
+
+  --action: oklch(80% 0.06 152);
+  --action-strong: oklch(86% 0.055 152);
+  --on-action: oklch(22% 0.025 152);
+  --action-soft: oklch(31% 0.03 152);
+  --action-ink: oklch(83% 0.065 152);
+  --focus: oklch(82% 0.08 152);
+
+  --success-soft: oklch(32% 0.028 152);
+  --success-mid: oklch(70% 0.06 152);
+  --success-ink: oklch(85% 0.055 152);
+  --warning-soft: oklch(32% 0.03 85);
+  --warning-mid: oklch(74% 0.075 85);
+  --warning-ink: oklch(86% 0.06 88);
+  --danger-soft: oklch(32% 0.035 32);
+  --danger-mid: oklch(70% 0.085 35);
+  --danger-ink: oklch(84% 0.065 38);
+  --danger: oklch(76% 0.09 35);
+  --danger-strong: oklch(82% 0.08 35);
+  --on-danger: oklch(22% 0.03 35);
+  --info-soft: oklch(32% 0.028 245);
+  --info-mid: oklch(70% 0.055 245);
+  --info-ink: oklch(85% 0.045 245);
+
+  --area-home-soft: oklch(32% 0.01 62);
+  --area-home-mid: oklch(68% 0.014 75);
+  --area-home-deep: oklch(84% 0.014 80);
+  --area-home-wash: oklch(27% 0.018 68);
+
+  --area-calendar-soft: oklch(32% 0.028 245);
+  --area-calendar-mid: oklch(70% 0.055 245);
+  --area-calendar-deep: oklch(85% 0.045 245);
+  --area-calendar-wash: oklch(27.5% 0.03 245);
+
+  --area-notes-soft: oklch(32% 0.03 85);
+  --area-notes-mid: oklch(74% 0.075 85);
+  --area-notes-deep: oklch(86% 0.06 88);
+  --area-notes-wash: oklch(27.5% 0.03 85);
+
+  --area-goals-soft: oklch(32% 0.03 55);
+  --area-goals-mid: oklch(73% 0.075 55);
+  --area-goals-deep: oklch(86% 0.055 58);
+  --area-goals-wash: oklch(27.5% 0.032 55);
+
+  --area-finance-soft: oklch(32% 0.028 152);
+  --area-finance-mid: oklch(70% 0.06 152);
+  --area-finance-deep: oklch(85% 0.055 152);
+  --area-finance-wash: oklch(27.5% 0.028 152);
+
+  --area-projects-soft: oklch(32% 0.03 275);
+  --area-projects-mid: oklch(72% 0.058 275);
+  --area-projects-deep: oklch(86% 0.045 275);
+  --area-projects-wash: oklch(27.5% 0.032 275);
+
+  --area-people-soft: oklch(32% 0.028 12);
+  --area-people-mid: oklch(72% 0.06 12);
+  --area-people-deep: oklch(86% 0.045 12);
+  --area-people-wash: oklch(27.5% 0.03 12);
+
+  --area-travel-soft: oklch(32% 0.022 200);
+  --area-travel-mid: oklch(71% 0.045 200);
+  --area-travel-deep: oklch(85% 0.038 200);
+  --area-travel-wash: oklch(27.5% 0.024 200);
+
+  --area-dreams-soft: oklch(32% 0.03 300);
+  --area-dreams-mid: oklch(72% 0.06 300);
+  --area-dreams-deep: oklch(86% 0.045 300);
+  --area-dreams-wash: oklch(27.5% 0.032 300);
+
+  --grain: oklch(96% 0.01 85 / 0.045);
+  --selection: oklch(40% 0.05 152);
+  --veil: oklch(12% 0.008 62 / 0.6);
+  --code: oklch(19.5% 0.008 62);
+
+  --shade-a: oklch(10% 0.008 62 / 0.3);
+  --shade-b: oklch(10% 0.008 62 / 0.36);
+  --gleam: oklch(100% 0 0 / 0.045);
+}
+
+/* ==========================================================================
+   TOKENS QUE NÃO MUDAM COM O TEMA
+   ========================================================================== */
+:root {
+  /* Sombras compostas a partir das tintas de sombra do tema. */
+  --elevation-1: 0 1px 1px var(--shade-a), 0 2px 5px -1px var(--shade-a);
+  --elevation-2:
+    0 1px 1px var(--shade-a), 0 3px 8px -2px var(--shade-b), 0 12px 24px -12px var(--shade-b);
+  --elevation-3:
+    0 2px 4px var(--shade-a), 0 12px 28px -6px var(--shade-b), 0 32px 64px -24px var(--shade-b);
+  /* Fio de luz no topo: dá o relevo de cerâmica. */
+  --relief: inset 0 1px 0 var(--gleam);
+
+  /* Grão de papel: ruído fino só em alfa, usado como máscara sobre --grain. */
+  --grain-texture: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1.6 0 0 0 -0.55'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+
+  /* Fraunces: terminais arredondados (SOFT no máximo), sem "wonk". */
+  --display-axes: 'SOFT' 100, 'WONK' 0;
+
+  /* ---------- Movimento ---------- */
+  --dur-1: 120ms;
+  --dur-2: 220ms;
+  --dur-3: 420ms;
+  --dur-spring: 560ms;
+  --dur-atmosphere: 900ms;
+
+  /* ---------- Medidas da casca ---------- */
+  --sidebar-open: 17rem;
+  --sidebar-collapsed: 4.25rem;
+  --header-height: 3.5rem;
+
+  /* ---------- Área atual (padrão: Início) ---------- */
+  --area-soft: var(--area-home-soft);
+  --area-mid: var(--area-home-mid);
+  --area-deep: var(--area-home-deep);
+  --area-wash: var(--area-home-wash);
+
+  /* ---------- Densidade: confortável (padrão) ---------- */
+  --control-sm: 2rem;
+  --control-md: 2.375rem;
+  --control-lg: 2.875rem;
+  --row: 2.5rem;
+  --pad-card: 1.25rem;
+  --pad-page: 2rem;
+  --gap-stack: 1.25rem;
+  --text-body: 0.9375rem;
+}
+
+:root[data-density='compact'] {
+  --control-sm: 1.75rem;
+  --control-md: 2rem;
+  --control-lg: 2.5rem;
+  --row: 2.125rem;
+  --pad-card: 0.875rem;
+  --pad-page: 1.25rem;
+  --gap-stack: 0.75rem;
+  --text-body: 0.875rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-1: 1ms;
+    --dur-2: 1ms;
+    --dur-3: 1ms;
+    --dur-spring: 1ms;
+    --dur-atmosphere: 1ms;
+  }
+}
+
+/* Cada elemento com data-area recebe os quatro tons da sua área. */
+[data-area='home'] {
+  --area-soft: var(--area-home-soft);
+  --area-mid: var(--area-home-mid);
+  --area-deep: var(--area-home-deep);
+  --area-wash: var(--area-home-wash);
+}
+[data-area='calendar'] {
+  --area-soft: var(--area-calendar-soft);
+  --area-mid: var(--area-calendar-mid);
+  --area-deep: var(--area-calendar-deep);
+  --area-wash: var(--area-calendar-wash);
+}
+[data-area='notes'] {
+  --area-soft: var(--area-notes-soft);
+  --area-mid: var(--area-notes-mid);
+  --area-deep: var(--area-notes-deep);
+  --area-wash: var(--area-notes-wash);
+}
+[data-area='goals'] {
+  --area-soft: var(--area-goals-soft);
+  --area-mid: var(--area-goals-mid);
+  --area-deep: var(--area-goals-deep);
+  --area-wash: var(--area-goals-wash);
+}
+[data-area='finance'] {
+  --area-soft: var(--area-finance-soft);
+  --area-mid: var(--area-finance-mid);
+  --area-deep: var(--area-finance-deep);
+  --area-wash: var(--area-finance-wash);
+}
+[data-area='projects'] {
+  --area-soft: var(--area-projects-soft);
+  --area-mid: var(--area-projects-mid);
+  --area-deep: var(--area-projects-deep);
+  --area-wash: var(--area-projects-wash);
+}
+[data-area='people'] {
+  --area-soft: var(--area-people-soft);
+  --area-mid: var(--area-people-mid);
+  --area-deep: var(--area-people-deep);
+  --area-wash: var(--area-people-wash);
+}
+[data-area='travel'] {
+  --area-soft: var(--area-travel-soft);
+  --area-mid: var(--area-travel-mid);
+  --area-deep: var(--area-travel-deep);
+  --area-wash: var(--area-travel-wash);
+}
+[data-area='dreams'] {
+  --area-soft: var(--area-dreams-soft);
+  --area-mid: var(--area-dreams-mid);
+  --area-deep: var(--area-dreams-deep);
+  --area-wash: var(--area-dreams-wash);
+}
+
+/* ==========================================================================
+   PONTE COM O TAILWIND 4
+   As classes utilitárias só enxergam tokens: a paleta padrão é apagada.
+   ========================================================================== */
+@theme static {
+  --font-*: initial;
+  --font-display: 'Fraunces', 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
+  --font-sans: 'Figtree', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: ui-monospace, 'Cascadia Code', 'SF Mono', Consolas, monospace;
+
+  /* Escala tipográfica: passos de ~1,2 a partir do corpo, afinados à mão. */
+  --text-*: initial;
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1.45;
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1.45;
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.5;
+  --text-md: 0.875rem;
+  --text-md--line-height: 1.5;
+  --text-base: 0.9375rem;
+  --text-base--line-height: 1.55;
+  --text-lg: 1.0625rem;
+  --text-lg--line-height: 1.5;
+  --text-xl: 1.25rem;
+  --text-xl--line-height: 1.3;
+  --text-2xl: 1.5rem;
+  --text-2xl--line-height: 1.25;
+  --text-3xl: 1.875rem;
+  --text-3xl--line-height: 1.2;
+  --text-4xl: 2.5rem;
+  --text-4xl--line-height: 1.15;
+  --text-5xl: 3.25rem;
+  --text-5xl--line-height: 1.1;
+
+  --font-weight-*: initial;
+  --font-weight-light: 380;
+  --font-weight-normal: 420;
+  --font-weight-medium: 520;
+  --font-weight-semibold: 620;
+
+  --leading-*: initial;
+  --leading-tight: 1.15;
+  --leading-snug: 1.25;
+  --leading-normal: 1.55;
+  --leading-relaxed: 1.7;
+
+  --tracking-*: initial;
+  --tracking-display: -0.022em;
+  --tracking-snug: -0.01em;
+  --tracking-normal: 0em;
+
+  --radius-*: initial;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+  --radius-full: 999px;
+
+  --ease-*: initial;
+  --ease-soft: cubic-bezier(0.3, 0.7, 0.2, 1);
+  /* Mola com um leve repique (aproximação em linear()). */
+  --ease-spring: linear(
+    0,
+    0.009,
+    0.035 2.1%,
+    0.141 4.4%,
+    0.723 12.9%,
+    0.938 16.7%,
+    1.017,
+    1.077,
+    1.121,
+    1.149 24.3%,
+    1.159,
+    1.163,
+    1.161,
+    1.154 29.9%,
+    1.129 32.8%,
+    1.051 39.6%,
+    1.017 43.1%,
+    0.991,
+    0.977 51%,
+    0.974 53.8%,
+    0.975 57.1%,
+    0.997 69.8%,
+    1.003 76.9%,
+    1.004 83.8%,
+    1
+  );
+}
+
+@theme inline {
+  --color-*: initial;
+  --color-paper: var(--paper);
+  --color-paper-deep: var(--paper-deep);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-control: var(--control);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-action: var(--action);
+  --color-action-strong: var(--action-strong);
+  --color-on-action: var(--on-action);
+  --color-action-soft: var(--action-soft);
+  --color-action-ink: var(--action-ink);
+  --color-focus: var(--focus);
+  --color-success-soft: var(--success-soft);
+  --color-success-mid: var(--success-mid);
+  --color-success-ink: var(--success-ink);
+  --color-warning-soft: var(--warning-soft);
+  --color-warning-mid: var(--warning-mid);
+  --color-warning-ink: var(--warning-ink);
+  --color-danger-soft: var(--danger-soft);
+  --color-danger-mid: var(--danger-mid);
+  --color-danger-ink: var(--danger-ink);
+  --color-danger: var(--danger);
+  --color-danger-strong: var(--danger-strong);
+  --color-on-danger: var(--on-danger);
+  --color-info-soft: var(--info-soft);
+  --color-info-mid: var(--info-mid);
+  --color-info-ink: var(--info-ink);
+  --color-area-soft: var(--area-soft);
+  --color-area-mid: var(--area-mid);
+  --color-area-deep: var(--area-deep);
+  --color-area-wash: var(--area-wash);
+  --color-veil: var(--veil);
+  --color-code: var(--code);
+  --color-selection: var(--selection);
+
+  --shadow-*: initial;
+  --shadow-1: var(--elevation-1);
+  --shadow-2: var(--elevation-2);
+  --shadow-3: var(--elevation-3);
+  --shadow-relief: var(--relief);
+  --shadow-card: var(--elevation-1), var(--relief);
+  --shadow-raised: var(--elevation-2), var(--relief);
+
+  --inset-shadow-*: initial;
+  --drop-shadow-*: initial;
+
+  /* Medidas que mudam com a densidade. */
+  --spacing-control-sm: var(--control-sm);
+  --spacing-control-md: var(--control-md);
+  --spacing-control-lg: var(--control-lg);
+  --spacing-row: var(--row);
+  --spacing-card: var(--pad-card);
+  --spacing-page: var(--pad-page);
+  --spacing-stack: var(--gap-stack);
+  --spacing-sidebar: var(--sidebar-open);
+  --spacing-sidebar-collapsed: var(--sidebar-collapsed);
+  --spacing-header: var(--header-height);
+
+  --animate-*: initial;
+  --animate-fade-in: fade-in var(--dur-2) var(--ease-soft) both;
+  --animate-fade-out: fade-out var(--dur-1) var(--ease-soft) both;
+  --animate-rise-in: rise-in var(--dur-3) var(--ease-soft) both;
+  --animate-pop-in: pop-in var(--dur-2) var(--ease-soft) both;
+  --animate-pop-out: pop-out var(--dur-1) var(--ease-soft) both;
+  --animate-slide-in-left: slide-in-left var(--dur-3) var(--ease-soft) both;
+  --animate-slide-out-left: slide-out-left var(--dur-2) var(--ease-soft) both;
+  --animate-toast-in: toast-in var(--dur-spring) var(--ease-spring) both;
+  --animate-toast-out: fade-out var(--dur-2) var(--ease-soft) both;
+  --animate-spin: spin 0.9s linear infinite;
+  --animate-shimmer: shimmer 1.6s var(--ease-soft) infinite;
+  --animate-indeterminate: indeterminate 1.4s var(--ease-soft) infinite;
+}

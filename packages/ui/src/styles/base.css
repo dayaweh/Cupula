@@ -1,0 +1,236 @@
+/* ==========================================================================
+   CÚPULA · base
+   Só consome tokens. Nenhuma cor fixa aqui (há um teste que garante isso).
+   ========================================================================== */
+
+@layer base {
+  html {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 100%;
+    font-weight: var(--font-weight-normal);
+    line-height: var(--leading-normal);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    scrollbar-color: var(--line-strong) transparent;
+    scroll-padding-top: calc(var(--header-height) + 1rem);
+  }
+
+  body {
+    min-height: 100dvh;
+    font-size: var(--text-body);
+    isolation: isolate;
+  }
+
+  /* Grão de papel sobre a página inteira: máscara de ruído tingida por --grain. */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: var(--grain);
+    -webkit-mask: var(--grain-texture) 0 0 / 240px 240px;
+    mask: var(--grain-texture) 0 0 / 240px 240px;
+  }
+
+  ::selection {
+    background: var(--selection);
+    color: var(--ink);
+  }
+
+  :focus {
+    outline: none;
+  }
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  /* Troca de tema: transição curta só enquanto o atributo está presente,
+     para não animar a primeira pintura. */
+  html[data-theme-transition],
+  html[data-theme-transition] *,
+  html[data-theme-transition] *::before,
+  html[data-theme-transition] *::after {
+    transition:
+      background-color var(--dur-3) var(--ease-soft),
+      border-color var(--dur-3) var(--ease-soft),
+      color var(--dur-3) var(--ease-soft),
+      fill var(--dur-3) var(--ease-soft),
+      stroke var(--dur-3) var(--ease-soft),
+      box-shadow var(--dur-3) var(--ease-soft) !important;
+  }
+
+  button:not(:disabled),
+  [role='button']:not([aria-disabled='true']),
+  summary,
+  select:not(:disabled),
+  label[for] {
+    cursor: pointer;
+  }
+}
+
+/* Títulos em Fraunces: eixos e aperto de letras vêm junto com a família. */
+.font-display {
+  font-variation-settings: var(--display-axes);
+  letter-spacing: var(--tracking-snug);
+}
+
+/* Superfície com grão próprio (ex.: barra lateral, que cobre o grão da página). */
+.paper-grain {
+  position: relative;
+  isolation: isolate;
+}
+.paper-grain::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--grain);
+  -webkit-mask: var(--grain-texture) 0 0 / 240px 240px;
+  mask: var(--grain-texture) 0 0 / 240px 240px;
+}
+
+/* Atmosfera por área: luz na cor da área entrando pelo topo do papel. */
+.area-atmosphere {
+  --atmosphere: var(--area-wash);
+  transition: --atmosphere var(--dur-atmosphere) var(--ease-soft);
+  background:
+    radial-gradient(ellipse 70% 100% at 12% 0%, var(--atmosphere) 0%, transparent 72%),
+    radial-gradient(
+      ellipse 50% 70% at 92% 0%,
+      color-mix(in oklch, var(--atmosphere) 60%, transparent) 0%,
+      transparent 70%
+    );
+}
+
+/* Rolagem com barra fina nas cores do papel. */
+.scroll-area {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+  overscroll-behavior: contain;
+}
+
+/* <select> nativo: onde o navegador permite, a lista também usa os tokens. */
+@supports (appearance: base-select) {
+  .select-native,
+  .select-native::picker(select) {
+    appearance: base-select;
+  }
+  /* No modo base-select o valor deixa de ser centrado pelo navegador. */
+  .select-native {
+    display: inline-flex;
+    align-items: center;
+  }
+  .select-native::picker-icon {
+    display: none;
+  }
+  .select-native::picker(select) {
+    margin-top: 0.375rem;
+    padding: 0.25rem;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    color: var(--ink);
+    box-shadow: var(--elevation-3);
+  }
+  .select-native option {
+    padding: 0.5rem 0.625rem;
+    border-radius: var(--radius-sm);
+  }
+  .select-native option:hover,
+  .select-native option:focus-visible {
+    background: var(--surface-3);
+    outline: none;
+  }
+  .select-native option:checked {
+    background: var(--action-soft);
+    color: var(--action-ink);
+    font-weight: var(--font-weight-medium);
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+}
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.25rem) scale(0.98);
+  }
+}
+@keyframes pop-out {
+  to {
+    opacity: 0;
+    transform: translateY(0.25rem) scale(0.98);
+  }
+}
+@keyframes slide-in-left {
+  from {
+    transform: translateX(-100%);
+  }
+}
+@keyframes slide-out-left {
+  to {
+    transform: translateX(-100%);
+  }
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.75rem) scale(0.96);
+  }
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes shimmer {
+  0% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+@keyframes indeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(250%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}

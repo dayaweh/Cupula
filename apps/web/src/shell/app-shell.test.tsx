@@ -1,0 +1,166 @@
+import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { AREAS } from '../areas.ts';
+import { renderApp } from '../test/render-app.tsx';
+import { SIDEBAR_STORAGE_KEY } from './app-shell.tsx';
+
+function sidebar() {
+  return within(screen.getByRole('complementary'));
+}
+
+describe('barra lateral', () => {
+  it('lista as nove áreas e as Configurações, com a atual marcada', () => {
+    renderApp('/financas');
+    const nav = sidebar().getByRole('navigation', { name: 'Áreas' });
+    const names = within(nav)
+      .getAllByRole('link')
+      .map((link) => link.textContent);
+    expect(names).toEqual([
+      'Início',
+      'Calendário',
+      'Anotações',
+      'Metas e Hábitos',
+      'Finanças',
+      'Projetos',
+      'Pessoas',
+      'Viagens',
+      'Quadro dos Sonhos',
+    ]);
+    expect(within(nav).getByRole('link', { name: 'Finanças' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(within(nav).getByRole('link', { name: 'Início' })).not.toHaveAttribute('aria-current');
+    expect(sidebar().getByRole('link', { name: 'Configurações' })).toBeInTheDocument();
+  });
+
+  it('recolhe, expande e salva o estado', async () => {
+    const user = userEvent.setup();
+    renderApp();
+    const toggle = sidebar().getByRole('button', { name: 'Recolher barra lateral' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+
+    await user.click(toggle);
+    expect(window.localStorage.getItem(SIDEBAR_STORAGE_KEY)).toBe('collapsed');
+    const expand = sidebar().getByRole('button', { name: 'Expandir barra lateral' });
+    expect(expand).toHaveAttribute('aria-expanded', 'false');
+    // Recolhida, os nomes continuam disponíveis para leitores de tela.
+    expect(sidebar().getByRole('link', { name: 'Calendário' })).toBeInTheDocument();
+
+    await user.click(expand);
+    expect(window.localStorage.getItem(SIDEBAR_STORAGE_KEY)).toBe('open');
+  });
+
+  it('volta recolhida quando o estado salvo é esse', () => {
+    window.localStorage.setItem(SIDEBAR_STORAGE_KEY, 'collapsed');
+    renderApp();
+    expect(sidebar().getByRole('button', { name: 'Expandir barra lateral' })).toBeInTheDocument();
+  });
+
+  it('navega entre áreas e troca a atmosfera', async () => {
+    const user = userEvent.setup();
+    const { container } = renderApp();
+    await user.click(sidebar().getByRole('link', { name: 'Viagens' }));
+    expect(screen.getByRole('heading', { level: 1, name: 'Viagens' })).toBeInTheDocument();
+    expect(container.querySelector('.area-atmosphere')).toHaveAttribute('data-area', 'travel');
+  });
+});
+
+describe('gaveta do celular', () => {
+  it('abre como diálogo com foco preso, fecha com Esc e ao navegar', async () => {
+    const user = userEvent.setup();
+    renderApp();
+    const open = screen.getByRole('button', { name: 'Abrir menu' });
+
+    await user.click(open);
+    const drawer = screen.getByRole('dialog', { name: 'Menu de navegação' });
+    expect(drawer).toContainElement(
+      document.activeElement instanceof HTMLElement ? document.activeElement : null,
+    );
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(open).toHaveFocus();
+
+    await user.click(open);
+    await user.click(within(screen.getByRole('dialog')).getByRole('link', { name: 'Pessoas' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Pessoas' })).toBeInTheDocument();
+  });
+});
+
+describe('paleta de comandos do app', () => {
+  it('abre com Ctrl+K e leva a qualquer área', async () => {
+    const user = userEvent.setup();
+    renderApp();
+    await user.keyboard('{Control>}k{/Control}');
+    const palette = screen.getByRole('dialog', { name: 'Paleta de comandos' });
+    for (const area of ['Início', 'Calendário', 'Quadro dos Sonhos', 'Configurações']) {
+      expect(within(palette).getByRole('option', { name: area })).toBeInTheDocument();
+    }
+
+    await user.keyboard('finan{Enter}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Finanças' })).toBeInTheDocument();
+  });
+
+  it('abre pelo botão de busca do cabeçalho', async () => {
+    const user = userEvent.setup();
+    renderApp();
+    await user.click(screen.getByRole('button', { name: /Buscar ou comandar/ }));
+    expect(screen.getByRole('dialog', { name: 'Paleta de comandos' })).toBeInTheDocument();
+  });
+
+  it('alterna tema e densidade', async () => {
+    const user = userEvent.setup();
+    renderApp();
+    await user.keyboard('{Control>}k{/Control}');
+    await user.keyboard('tema escuro{Enter}');
+    expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
+
+    await user.keyboard('{Control>}k{/Control}');
+    await user.keyboard('compacta{Enter}');
+    expect(document.documentElement).toHaveAttribute('data-density', 'compact');
+
+    await user.keyboard('{Control>}k{/Control}');
+    await user.keyboard('confort{Enter}');
+    expect(document.documentElement).toHaveAttribute('data-density', 'comfortable');
+  });
+});
+
+describe('rotas', () => {
+  it('a Tela Inicial mostra a saudação e o estado vazio', () => {
+    renderApp();
+    expect(
+      screen.getByRole('heading', { level: 1, name: /^(Bom dia|Boa tarde|Boa noite)\.$/ }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Sua casa ainda está vazia' })).toBeInTheDocument();
+  });
+
+  it.each(AREAS.filter((area) => area.id !== 'home').map((area) => [area.path]))(
+    '%s diz que a área chega em uma fase futura',
+    (path) => {
+      renderApp(path);
+      expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument();
+      expect(
+        screen.getByRole('heading', { name: 'Esta área chega em uma fase futura' }),
+      ).toBeInTheDocument();
+    },
+  );
+
+  it('endereço desconhecido cai na página 404, dentro da casca', () => {
+    renderApp('/nao-existe');
+    expect(screen.getByRole('heading', { name: 'Esta página não existe' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Voltar para o Início' })).toHaveAttribute('href', '/');
+    expect(screen.getByRole('complementary')).toBeInTheDocument();
+  });
+
+  it('tem o link de pular para o conteúdo apontando para o <main>', () => {
+    renderApp();
+    expect(screen.getByRole('link', { name: 'Pular para o conteúdo' })).toHaveAttribute(
+      'href',
+      '#conteudo',
+    );
+    expect(screen.getByRole('main')).toHaveAttribute('id', 'conteudo');
+  });
+});

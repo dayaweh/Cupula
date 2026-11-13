@@ -1,9 +1,35 @@
+import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
-    include: ['packages/*/src/**/*.test.ts', 'apps/server/src/**/*.test.ts'],
-    environment: 'node',
     testTimeout: 20_000,
+    projects: [
+      {
+        // Servidor, banco, domínio e o núcleo do i18n: Node puro.
+        test: {
+          name: 'node',
+          include: ['packages/*/src/**/*.test.ts', 'apps/server/src/**/*.test.ts'],
+          exclude: ['packages/ui/**', '**/node_modules/**'],
+          environment: 'node',
+          testTimeout: 20_000,
+        },
+      },
+      {
+        // Front: componentes e telas em jsdom.
+        plugins: [react()],
+        test: {
+          name: 'web',
+          include: [
+            'packages/ui/src/**/*.test.{ts,tsx}',
+            'packages/i18n/src/**/*.test.tsx',
+            'apps/web/src/**/*.test.{ts,tsx}',
+          ],
+          environment: 'jsdom',
+          setupFiles: ['packages/ui/src/test/setup.ts'],
+          testTimeout: 20_000,
+        },
+      },
+    ],
   },
 });
