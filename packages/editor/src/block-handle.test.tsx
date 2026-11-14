@@ -2,7 +2,7 @@ import type { EditorDoc } from '@cupula/contracts';
 import { editorDocSchema } from '@cupula/contracts';
 import { Editor } from '@tiptap/core';
 import '@testing-library/jest-dom/vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -210,6 +210,17 @@ async function openMenuWithKeyboard(
   await user.keyboard('{Control>}{Shift>}b{/Shift}{/Control}');
   return screen.getByRole('menu', { name: 'Menu do bloco' });
 }
+
+describe('menu do bloco no celular (D7)', () => {
+  it('toque longo abre o menu sem depender de hover', async () => {
+    const { textbox } = renderEditor();
+
+    fireEvent.pointerDown(textbox, { pointerType: 'touch', clientX: 24, clientY: 24 });
+
+    const menu = await screen.findByRole('menu', { name: 'Menu do bloco' }, { timeout: 2_000 });
+    expect(menu).toBeVisible();
+  });
+});
 
 describe('menu do bloco pelo teclado (D3)', () => {
   it('Ctrl+Shift+B abre o menu com os itens da seção 7.5', async () => {

@@ -5,7 +5,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
-import { NoteEditor } from './note-editor.tsx';
+import { NoteEditor, keyboardOpened } from './note-editor.tsx';
 import { createEmptyNoteDoc } from './extensions.ts';
 
 /*
@@ -162,6 +162,14 @@ describe('NoteEditor (D1)', () => {
     expect(screen.getByRole('textbox').textContent).toContain('Reunião de sexta');
     // A tabela vira tabela de verdade, não div estilizada (seção 7.5).
     expect(document.querySelector('table th')?.textContent).toBe('assunto');
+    // O TipTap embrulha em `.tableWrapper`, que rola dentro do bloco no celular (7.6).
+    expect(document.querySelector('.tableWrapper table th')?.textContent).toBe('assunto');
+  });
+
+  it('reconhece o teclado virtual pelo encolhimento do visualViewport', () => {
+    expect(keyboardOpened(800, 800)).toBe(false);
+    expect(keyboardOpened(800, 760)).toBe(false);
+    expect(keyboardOpened(800, 500)).toBe(true);
   });
 
   it('toda saída de onSave passa no editorDocSchema', async () => {

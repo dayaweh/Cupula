@@ -42,6 +42,14 @@ import type { SlashTrigger } from './slash-menu.tsx';
  * - Imagens usam o cache LRU de `blob:` (seção 2.10) criado aqui e revogado no desmonte.
  */
 
+/** Diferença de altura do `visualViewport` que conta como teclado virtual aberto. */
+export const KEYBOARD_HEIGHT_DELTA = 80;
+
+/** O `visualViewport` encolheu o bastante para ser o teclado virtual? (seção 7.6) */
+export function keyboardOpened(previousHeight: number, nextHeight: number): boolean {
+  return nextHeight < previousHeight - KEYBOARD_HEIGHT_DELTA;
+}
+
 export interface NoteEditorProps {
   /** Documento validado pelo contrato; é a última versão conhecida do servidor. */
   readonly doc: EditorDoc;
@@ -76,6 +84,11 @@ export interface NoteEditorProps {
    * um `input type=file` e entrega os arquivos ao mesmo caminho de upload do colar/arrastar.
    */
   readonly onPickImage?: (() => void) | undefined;
+  /**
+   * Abre o seletor amplo do comando "Arquivo" (PDF, texto e o resto). Sem ele, o editor cria o
+   * `input` com accept amplo; a câmera aparece pelo comando "Imagem".
+   */
+  readonly onPickFile?: (() => void) | undefined;
 }
 
 /** Atributos do elemento editável (o `.ProseMirror`). */
@@ -157,6 +170,7 @@ export function NoteEditor(props: NoteEditorProps) {
     resolveFile,
     renderPdfPreview,
     onPickImage,
+    onPickFile,
   } = props;
 
   const translate = useT();
@@ -215,6 +229,35 @@ export function NoteEditor(props: NoteEditorProps) {
       alive.current = false;
     };
   }, []);
+
+  // Teclado virtual (7.6): quando o `visualViewport` encolhe, o cursor pode ficar atrás do
+  // teclado. Rola a seleção para a vista uma vez por resize, sem roubar o foco de quem digita.
+  useEffect(() => {
+    if (readOnly) return;
+    const viewport = window.visualViewport ?? null;
+    if (viewport === null) return;
+
+    let previousHeight = viewport.height;
+    let frame: number | null = null;
+
+    const onResize = (): void => {
+      const height = viewport.height;
+      if (keyboardOpened(previousHeight, height)) {
+        if (frame !== null) cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(() => {
+          frame = null;
+          editor.commands.scrollIntoView();
+        });
+      }
+      previousHeight = height;
+    };
+
+    viewport.addEventListener('resize', onResize);
+    return () => {
+      viewport.removeEventListener('resize', onResize);
+      if (frame !== null) cancelAnimationFrame(frame);
+    };
+  }, [editor, readOnly]);
 
   useEffect(() => {
     if (!supported) return;
@@ -366,33 +409,41 @@ export function NoteEditor(props: NoteEditorProps) {
     });
   }, [describedBy, editor, labelledBy, onClipboardFiles, readOnly]);
 
-  // Comando "Imagem" do menu `/`: o bloco só é válido com `fileId` (seção 6.1), então o caminho
-  // é escolher o arquivo e deixar o upload inserir o bloco com o id real.
-  const pickImage = useCallback(() => {
-    if (onPickImage !== undefined) {
-      onPickImage();
-      return;
-    }
+  // Comando "Imagem"/"Arquivo" do menu `/`: o bloco só é válido com `fileId` (seção 6.1), então o
+  // caminho é escolher o arquivo e deixar o upload inserir o bloco com o id real. No celular o
+  // `accept` de imagem abre câmera/galeria; o de arquivo é amplo (PDF, texto, o resto).
+  const pickFiles = useCallback(
+    (kind: 'image' | 'file') => {
+      if (kind === 'image' && onPickImage !== undefined) {
+        onPickImage();
+        return;
+      }
+      if (kind === 'file' && onPickFile !== undefined) {
+        onPickFile();
+        return;
+      }
 
-    if (typeof document === 'undefined') return;
+      if (typeof document === 'undefined') return;
 
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = 'image/*';
-    input.multiple = true;
-    input.hidden = true;
-    input.addEventListener(
-      'change',
-      () => {
-        const files = input.files === null ? [] : Array.from(input.files);
-        input.remove();
-        if (files.length > 0) void handleAttachmentFiles(files, editor.state.selection.from);
-      },
-      { once: true },
-    );
-    document.body.append(input);
-    input.click();
-  }, [editor, handleAttachmentFiles, onPickImage]);
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = kind === 'image' ? 'image/*' : '*/*';
+      input.multiple = true;
+      input.hidden = true;
+      input.addEventListener(
+        'change',
+        () => {
+          const files = input.files === null ? [] : Array.from(input.files);
+          input.remove();
+          if (files.length > 0) void handleAttachmentFiles(files, editor.state.selection.from);
+        },
+        { once: true },
+      );
+      document.body.append(input);
+      input.click();
+    },
+    [editor, handleAttachmentFiles, onPickFile, onPickImage],
+  );
 
   if (!supported) {
     // O TipTap descarta nó desconhecido em silêncio; salvar depois disso apagaria conteúdo.
@@ -422,7 +473,12 @@ export function NoteEditor(props: NoteEditorProps) {
           editor={editor}
           trigger={slash}
           onDismiss={dismissSlash}
-          onPickImage={pickImage}
+          onPickImage={() => {
+            pickFiles('image');
+          }}
+          onPickFile={() => {
+            pickFiles('file');
+          }}
         />
       )}
     </div>

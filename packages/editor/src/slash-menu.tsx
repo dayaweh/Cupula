@@ -23,6 +23,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 export type SlashCommandId =
   | 'table'
   | 'image'
+  | 'file'
   | 'list'
   | 'heading'
   | 'quote'
@@ -54,6 +55,12 @@ export const SLASH_COMMANDS: readonly SlashCommandDefinition[] = Object.freeze([
     labelKey: 'editor.commands.image',
     descriptionKey: 'editor.commands.imageDescription',
     keywords: ['imagem', 'image', 'foto', 'figura'],
+  },
+  {
+    id: 'file',
+    labelKey: 'editor.commands.file',
+    descriptionKey: 'editor.commands.fileDescription',
+    keywords: ['arquivo', 'file', 'anexo', 'pdf', 'documento'],
   },
   {
     id: 'list',
@@ -292,7 +299,8 @@ export function applySlashCommand(
 
   // O bloco de imagem exige `fileId` existente (seção 6.1): a barra e a consulta saem do texto e
   // quem chamou abre o seletor de arquivo; o upload (D4) insere o bloco com o `fileId` real.
-  if (id === 'image') return true;
+  // O comando "Arquivo" segue o mesmo caminho, com `accept` amplo para PDF, texto e o resto.
+  if (id === 'image' || id === 'file') return true;
 
   const blocks = blocksOf(id);
   if (blocks !== null) return insertBlocks(editor, blocks);
@@ -318,6 +326,8 @@ export interface SlashMenuProps {
   readonly onDismiss: () => void;
   /** Abre o seletor de arquivo do comando "Imagem" (o upload insere o bloco, D4). */
   readonly onPickImage?: (() => void) | undefined;
+  /** Abre o seletor de arquivo amplo do comando "Arquivo" (PDF, texto, o resto). */
+  readonly onPickFile?: (() => void) | undefined;
 }
 
 /** Id estável da opção, usado por `aria-activedescendant`. */
@@ -325,7 +335,7 @@ function optionId(id: SlashCommandId): string {
   return `note-slash-option-${id}`;
 }
 
-export function SlashMenu({ editor, trigger, onDismiss, onPickImage }: SlashMenuProps) {
+export function SlashMenu({ editor, trigger, onDismiss, onPickImage, onPickFile }: SlashMenuProps) {
   const translate = useT();
   const commands = filterSlashCommands(trigger.query, translate);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -345,9 +355,10 @@ export function SlashMenu({ editor, trigger, onDismiss, onPickImage }: SlashMenu
     (command: SlashCommandDefinition): void => {
       if (!applySlashCommand(editor, trigger, command.id)) return;
       if (command.id === 'image') onPickImage?.();
+      if (command.id === 'file') onPickFile?.();
       onDismiss();
     },
-    [editor, onDismiss, onPickImage, trigger],
+    [editor, onDismiss, onPickFile, onPickImage, trigger],
   );
 
   useEffect(() => {

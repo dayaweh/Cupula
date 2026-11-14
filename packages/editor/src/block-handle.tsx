@@ -294,6 +294,9 @@ type BlockMenuEntry =
 /** Identificador do menu do bloco (referenciado por `aria-controls`/`aria-activedescendant`). */
 export const BLOCK_MENU_ID = 'note-block-menu';
 
+/** Tempo do toque longo no celular antes de abrir o menu do bloco (seção 7.6). */
+export const LONG_PRESS_MS = 500;
+
 function entryId(entry: BlockMenuEntry): string {
   if (entry.kind === 'transform') return `${BLOCK_MENU_ID}-transform-${entry.target}`;
   if (entry.kind === 'transform-toggle') return `${BLOCK_MENU_ID}-transform-toggle`;
@@ -506,6 +509,66 @@ export function BlockHandle({ editor }: BlockHandleProps) {
     surface.addEventListener('keydown', onKeyDown, true);
     return () => {
       surface.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [editor, openMenu]);
+
+  // Celular (7.6): a alça não depende de hover. O toque longo no bloco abre o menu, que é o
+  // caminho principal; arrastar continua sendo atalho e o teclado tem Ctrl/Cmd+Shift+B.
+  useEffect(() => {
+    const surface = editor.view.dom;
+    let timer: number | null = null;
+    let start: { readonly x: number; readonly y: number } | null = null;
+
+    const clear = (): void => {
+      if (timer !== null) {
+        window.clearTimeout(timer);
+        timer = null;
+      }
+      start = null;
+    };
+
+    const onPointerDown = (event: PointerEvent): void => {
+      if (event.pointerType !== 'touch') return;
+      clear();
+      const x = event.clientX;
+      const y = event.clientY;
+      start = { x, y };
+      timer = window.setTimeout(() => {
+        timer = null;
+        let pos: number | null = null;
+        try {
+          const at = editor.view.posAtCoords({ left: x, top: y });
+          pos =
+            at === null ? currentBlockPos(editor) : (blockAtPos(editor.state, at.pos)?.pos ?? null);
+        } catch {
+          pos = currentBlockPos(editor);
+        }
+        if (pos !== null) openMenu(pos);
+      }, LONG_PRESS_MS);
+    };
+
+    const onPointerMove = (event: PointerEvent): void => {
+      if (start === null) return;
+      if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) clear();
+    };
+
+    const onPointerUp = (): void => {
+      clear();
+    };
+
+    surface.addEventListener('pointerdown', onPointerDown);
+    surface.addEventListener('pointermove', onPointerMove);
+    surface.addEventListener('pointerup', onPointerUp);
+    surface.addEventListener('pointercancel', onPointerUp);
+    window.addEventListener('scroll', onPointerUp, { passive: true });
+
+    return () => {
+      clear();
+      surface.removeEventListener('pointerdown', onPointerDown);
+      surface.removeEventListener('pointermove', onPointerMove);
+      surface.removeEventListener('pointerup', onPointerUp);
+      surface.removeEventListener('pointercancel', onPointerUp);
+      window.removeEventListener('scroll', onPointerUp);
     };
   }, [editor, openMenu]);
 

@@ -74,15 +74,17 @@ describe('menu / (D3)', () => {
     expect(idsFor('citacao')).toEqual(['quote']);
     expect(idsFor('codigo')).toEqual(['code']);
     expect(idsFor('imagem')).toEqual(['image']);
+    expect(idsFor('arquivo')).toEqual(['file']);
     expect(idsFor('lista')).toEqual(['list']);
     expect(idsFor('divisor')).toEqual(['divider']);
     expect(idsFor('banco de dados')).toEqual(['database']);
   });
 
-  it('tem os onze blocos do critério de aceite', () => {
+  it('tem os doze blocos do critério de aceite', () => {
     expect(SLASH_COMMANDS.map((command) => command.id)).toEqual([
       'table',
       'image',
+      'file',
       'list',
       'heading',
       'quote',
@@ -104,6 +106,7 @@ describe('menu / (D3)', () => {
     const expected: readonly (readonly [string, SlashCommandId])[] = [
       ['tabela', 'table'],
       ['imagem', 'image'],
+      ['arquivo', 'file'],
       ['lista', 'list'],
       ['titulo', 'heading'],
       ['citacao', 'quote'],
@@ -132,7 +135,7 @@ describe('menu / (D3)', () => {
     expect(screen.getAllByRole('option')).toHaveLength(SLASH_COMMANDS.length);
     expect(textbox).toHaveAttribute('aria-activedescendant', 'note-slash-option-table');
     expect(textbox).toHaveAttribute('aria-controls', 'note-slash-menu');
-    expect(screen.getByRole('status')).toHaveTextContent('Menu de blocos, 11 opções');
+    expect(screen.getByRole('status')).toHaveTextContent('Menu de blocos, 12 opções');
   });
 
   it('não abre no meio de uma palavra', async () => {
@@ -190,9 +193,9 @@ describe('menu / (D3)', () => {
 
     await user.click(textbox);
     await user.type(textbox, '/');
-    await user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
+    await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{Enter}');
 
-    // Terceira opção da lista: lista com marcadores.
+    // Quarta opção da lista: lista com marcadores (imagem e arquivo abrem seletor).
     expect(blockTypes(lastSaved(onSave))).toContain('bulletList');
     expect(document.activeElement).toBe(textbox);
   });
@@ -234,6 +237,30 @@ describe('menu / (D3)', () => {
     await user.click(screen.getByRole('option', { name: /Imagem/ }));
 
     expect(onPickImage).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(textbox.textContent).toBe('');
+  });
+
+  it('a opção de arquivo pede um anexo amplo', async () => {
+    const user = userEvent.setup();
+    const onPickFile = vi.fn();
+    render(
+      <NoteEditor
+        doc={createEmptyNoteDoc()}
+        revision={1}
+        onSave={() => undefined}
+        onUpload={() => undefined}
+        onPickFile={onPickFile}
+        labelledBy="titulo-da-nota"
+      />,
+    );
+    const textbox = screen.getByRole('textbox');
+
+    await user.click(textbox);
+    await user.type(textbox, '/arquivo');
+    await user.click(screen.getByRole('option', { name: /Arquivo/ }));
+
+    expect(onPickFile).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('listbox')).toBeNull();
     expect(textbox.textContent).toBe('');
   });

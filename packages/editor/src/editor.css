@@ -220,6 +220,17 @@ img.ProseMirror-separator {
   table-layout: fixed;
 }
 
+/* A tabela do TipTap vem embrulhada em `.tableWrapper`; no celular a rolagem fica contida
+   no bloco (7.6), nunca na página. */
+.note-editor__surface .tableWrapper {
+  max-inline-size: 100%;
+  overflow-x: auto;
+}
+
+.note-editor__surface .tableWrapper table {
+  min-inline-size: 32rem;
+}
+
 .note-editor__surface th,
 .note-editor__surface td {
   min-inline-size: 4rem;
@@ -473,6 +484,8 @@ img.ProseMirror-separator {
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
+  min-inline-size: 0;
+  overflow-x: auto;
   margin-block: 1em;
   padding: 0.9rem 1rem;
   border: 1px dashed var(--line-strong);
@@ -490,6 +503,7 @@ img.ProseMirror-separator {
 
 .note-editor__surface .note-database__title {
   font-weight: var(--font-weight-semibold);
+  overflow-wrap: anywhere;
 }
 
 .note-editor__surface .note-database__view {
@@ -1004,12 +1018,38 @@ img.ProseMirror-separator {
     grid-auto-flow: row;
   }
 
+  /* Alvos de toque do editor (7.6): alça, menu do bloco, diálogo de link e cartão de arquivo. */
+  .note-block-handle {
+    inline-size: 44px;
+    block-size: 44px;
+  }
+
+  .note-block-menu__item {
+    display: flex;
+    align-items: center;
+    min-block-size: 44px;
+  }
+
+  .note-link-dialog__button,
+  .note-link-dialog__input {
+    min-block-size: 44px;
+  }
+
+  .note-file__name {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: 44px;
+  }
+
   /* Barra fixa no topo com os comandos essenciais e o resto no menu "⋯" (seção 7.6).
-     Alvo de 44 px, rolagem horizontal para o teclado virtual não cobrir o cursor. */
+     Fica abaixo do cabeçalho do app e acima do teclado virtual, com alvo de 44 px e rolagem
+     horizontal para o teclado virtual não cobrir o cursor. */
   .note-toolbar-shell {
     position: sticky;
-    inset-block-start: 0;
+    inset-block-start: var(--header-height, 0rem);
+    z-index: 20;
     margin-inline: -0.5rem;
+    max-inline-size: calc(100% + 1rem);
     border-radius: 0;
     box-shadow: var(--shadow-1);
   }
