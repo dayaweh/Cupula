@@ -50,7 +50,7 @@ import {
   usePage,
   useUpdatePage,
 } from '../../api/notes-hooks.ts';
-import { listTrashPages } from '../../api/notes.ts';
+import { listLinkTargets, listTrashPages } from '../../api/notes.ts';
 import { useDocumentTitle } from '../../shell/document-title.ts';
 import { LoadError, LoadingRows } from '../query-state.tsx';
 import { BacklinksPanel } from './backlinks-panel.tsx';
@@ -368,6 +368,12 @@ function NotePage({ page }: { page: PageDetail }) {
     [files],
   );
 
+  // Autocomplete do `[[ ]]`: a função é estável e o editor a lê na hora da digitação.
+  const searchLinkTargets = useCallback(async (term: string, signal?: AbortSignal) => {
+    const result = await listLinkTargets(term, signal);
+    return result.items;
+  }, []);
+
   const toggleMetadata = (input: { isFavorite?: boolean; isPinned?: boolean }) => {
     update.mutate(
       { id: page.id, input },
@@ -545,6 +551,7 @@ function NotePage({ page }: { page: PageDetail }) {
             }}
             onUpload={() => undefined}
             resolveFile={resolveFile}
+            searchLinkTargets={searchLinkTargets}
             onOpenPage={(pageId) => {
               void navigate(`/anotacoes/${pageId}`);
             }}

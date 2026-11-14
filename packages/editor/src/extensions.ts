@@ -23,6 +23,8 @@ import { FileBlock } from './nodes/file-block.ts';
 import type { PdfPreviewRenderer } from './nodes/file-block.ts';
 import type { NoteFileResolver } from './nodes/file-info.ts';
 import { ImageBlock } from './nodes/image-block.ts';
+import { createNoteNodeLiveOptions } from './nodes/live-options.ts';
+import type { NoteLinkTargetSearch, NoteNodeLiveOptions } from './nodes/live-options.ts';
 import { NoteDetails, NoteDetailsContent, NoteDetailsSummary } from './nodes/toggle.ts';
 import { Wikilink } from './nodes/wikilink.ts';
 import { NotePaste } from './paste.ts';
@@ -140,6 +142,14 @@ export interface NoteExtensionsOptions {
   readonly blobCache?: BlobUrlCache | undefined;
   /** Carregador de blob dos anexos; o padrão é `GET /api/v1/files/:id` (injeção para teste). */
   readonly loadBlob?: ((fileId: string) => Promise<Blob>) | undefined;
+  /** Busca de páginas para o autocomplete do `[[ ]]` (seção 5.1), injetada pela tela. */
+  readonly searchLinkTargets?: NoteLinkTargetSearch | undefined;
+  /**
+   * Suporte estável das opções que mudam sem recriar o editor. O `NoteEditor` cria um e mantém
+   * identidade fixa; os node views leem os valores atuais a cada pintura e repintam no `notify`.
+   * Sem ele, um suporte é criado com as opções acima (útil em teste e uso isolado).
+   */
+  readonly liveOptions?: NoteNodeLiveOptions | undefined;
 }
 
 /** Identificador novo de bloco (UUID v4 em minúsculas, formato aceito por `idSchema`). */
@@ -210,6 +220,21 @@ function createDocumentVersionExtension(): Extension {
  * editor por nota, sem estado compartilhado).
  */
 export function createNoteExtensions(options: NoteExtensionsOptions = {}): Extensions {
+  // Suporte estável dos blocos que dependem de opções de fora do documento (metadados de
+  // anexo, autocomplete do `[[ ]]`). Quem cria o editor pode passar um já existente para
+  // atualizar os valores sem recriar as extensões.
+  const live =
+    options.liveOptions ??
+    createNoteNodeLiveOptions({
+      resolveFile: options.resolveFile,
+      renderPdfPreview: options.renderPdfPreview,
+      blobCache: options.blobCache,
+      loadBlob: options.loadBlob,
+      searchLinkTargets: options.searchLinkTargets,
+      onCreateFromWikilink: options.onCreateFromWikilink,
+      onOpenPage: options.onOpenPage,
+    });
+
   // StarterKit 3 já traz parágrafo, título, listas, citação, código, régua, negrito, itálico,
   // riscado, sublinhado, código inline e link. O link do kit é trocado pelo restrito abaixo
   // (o do kit carrega `target`/`rel`/`class`, que o contrato não aceita).
@@ -280,15 +305,18 @@ export function createNoteExtensions(options: NoteExtensionsOptions = {}): Exten
       resolveFile: options.resolveFile,
       blobCache: options.blobCache,
       loadBlob: options.loadBlob,
+      liveOptions: live,
     }),
     FileBlock.configure({
       resolveFile: options.resolveFile,
       renderPdfPreview: options.renderPdfPreview,
+      liveOptions: live,
     }),
     DatabaseBlock,
     Wikilink.configure({
       onCreateFromWikilink: options.onCreateFromWikilink,
       onOpenPage: options.onOpenPage,
+      liveOptions: live,
     }),
     createDocumentVersionExtension(),
     // Placeholder do bloco vazio (seção 7.3): o texto vem do i18n e o visual do CSS da casa.

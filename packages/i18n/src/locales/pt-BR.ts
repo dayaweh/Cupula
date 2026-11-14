@@ -1176,6 +1176,18 @@ export const ptBR = {
     wikilink: {
       open: 'Abrir a nota "{title}"',
       create: 'Criar a nota "{title}"',
+      // Autocomplete do `[[ ]]` (seção 2.5): a lista abre ao digitar `[[` e o foco fica no editor.
+      suggestionsLabel: 'Sugestões de notas',
+      suggestionsAnnounce: {
+        one: 'Sugestões de notas, {count} opção',
+        other: 'Sugestões de notas, {count} opções',
+      },
+      suggestionsEmpty: 'Nenhuma nota com esse título',
+      suggestionsLoading: 'Procurando notas…',
+      suggestionsHint: 'Setas escolhem, Enter insere, Esc fecha',
+      typeToSearch: 'Digite o título da nota',
+      createOption: 'Criar a nota "{title}"',
+      createOptionHint: 'O vínculo fica pendente até a nota existir',
     },
     placeholder: 'Digite / para comandos',
     // Barra de formatação do editor (seção 7.5). Os rótulos são o nome acessível de cada

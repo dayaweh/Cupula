@@ -13,13 +13,14 @@ import {
   Textarea,
   useToast,
 } from '@cupula/ui';
-import { useId, useMemo, useState, type SyntheticEvent } from 'react';
+import { useCallback, useId, useMemo, useState, type SyntheticEvent } from 'react';
 import { useErrorToast } from '../../api/feedback.ts';
 import {
   useCreateNoteTemplate,
   useNoteTemplate,
   useUpdateNoteTemplate,
 } from '../../api/notes-hooks.ts';
+import { listLinkTargets } from '../../api/notes.ts';
 import { LoadError, LoadingRows } from '../query-state.tsx';
 
 /**
@@ -105,6 +106,10 @@ function TemplateEditorForm({ template, initialDoc, onDone }: TemplateEditorForm
   const [doc, setDoc] = useState<EditorDoc>(initialDoc);
   const [nameError, setNameError] = useState<string | undefined>(undefined);
   const contentId = useId();
+  const searchLinkTargets = useCallback(async (term: string, signal?: AbortSignal) => {
+    const result = await listLinkTargets(term, signal);
+    return result.items;
+  }, []);
 
   const submit = (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -209,6 +214,7 @@ function TemplateEditorForm({ template, initialDoc, onDone }: TemplateEditorForm
             labelledBy={contentId}
             onSave={setDoc}
             onUpload={NOOP_UPLOAD}
+            searchLinkTargets={searchLinkTargets}
           />
         </div>
       </div>

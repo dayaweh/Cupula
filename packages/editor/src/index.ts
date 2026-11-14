@@ -19,6 +19,7 @@
  * | `onCreateFromWikilink` | não       | Cria a nota de um `[[título]]` sem `pageId` (seção 2.5).                      |
  * | `onOpenPage`         | não         | Abre a nota de um `[[título]]` com `pageId` sem recarregar a tela.             |
  * | `resolveFile`        | não         | Metadados do anexo por `fileId` (nome/MIME/tamanho) para imagem e arquivo.    |
+ * | `searchLinkTargets`  | não         | Busca de páginas do autocomplete do `[[ ]]` (seção 5.1).                     |
  * | `renderPdfPreview`   | não         | Prévia de PDF; padrão `createPdfPreview`. Devolver `null` deixa só o cartão.  |
  * | `onPickImage`        | não         | Seletor de arquivo do comando "Imagem"; sem ele o editor cria um `input`.      |
  *
@@ -70,8 +71,30 @@ export { NOTE_PREVIEW_MAX_LENGTH, countWords, excerptFromText, notePreview } fro
 export type { NotePreview, NotePreviewOptions } from './preview.ts';
 export { fileContentUrl, isPdfMime, isRasterImageMime, isSvgMime } from './nodes/file-info.ts';
 export type { NoteFileInfo, NoteFileResolver } from './nodes/file-info.ts';
+export { createNoteNodeLiveOptions } from './nodes/live-options.ts';
+export type {
+  NoteLinkTargetSearch,
+  NoteNodeLiveOptions,
+  NoteNodeLiveValues,
+} from './nodes/live-options.ts';
 export type { PdfPreviewContext, PdfPreviewRenderer } from './nodes/file-block.ts';
 export { createPdfPreview, isPreviewablePdfFileId } from './nodes/pdf-preview.ts';
+export {
+  WIKILINK_INPUT_PATTERN,
+  WIKILINK_TRIGGER,
+  exactLinkTarget,
+  isSafeWikilinkTarget,
+  noteHref,
+  resolvePendingWikilinks,
+  wikilinkTitleKey,
+} from './nodes/wikilink.ts';
+export {
+  WIKILINK_MENU_ID,
+  WikilinkMenu,
+  detectWikilinkTrigger,
+  insertWikilink,
+} from './wikilink-menu.tsx';
+export type { WikilinkMenuProps, WikilinkTrigger } from './wikilink-menu.tsx';
 export {
   BLOCK_MENU_ID,
   BlockHandle,

@@ -1,6 +1,7 @@
 import { editorDocSchema } from '@cupula/contracts';
 import type { EditorDoc } from '@cupula/contracts';
 import { useT } from '@cupula/i18n/react';
+import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import type { EditorProps } from '@tiptap/pm/view';
 import { EditorContent, useEditor } from '@tiptap/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -20,9 +21,14 @@ import {
 import type { AttachmentInsertion, UploadFailure } from './media/upload.ts';
 import type { PdfPreviewRenderer } from './nodes/file-block.ts';
 import type { NoteFileResolver } from './nodes/file-info.ts';
+import { readStringAttribute } from './nodes/attributes.ts';
+import { createNoteNodeLiveOptions } from './nodes/live-options.ts';
+import type { NoteLinkTargetSearch } from './nodes/live-options.ts';
 import { filesFromTransfer } from './paste.ts';
 import { SlashMenu, detectSlashTrigger } from './slash-menu.tsx';
 import type { SlashTrigger } from './slash-menu.tsx';
+import { WikilinkMenu, detectWikilinkTrigger } from './wikilink-menu.tsx';
+import type { WikilinkTrigger } from './wikilink-menu.tsx';
 
 /**
  * Editor de uma nota (contrato da fase 1, seções 2.1, 7.4, 7.5, 7.6, 9.4/D4 e 9.4/IP2).
@@ -80,6 +86,11 @@ export interface NoteEditorProps {
   /** Prévia de PDF (spike P1); sem ela, o cartão é o padrão. */
   readonly renderPdfPreview?: PdfPreviewRenderer | undefined;
   /**
+   * Busca de páginas do autocomplete do `[[ ]]` (`GET /pages/link-targets`). Sem ela o vínculo
+   * ainda nasce ao digitar `[[título]]`, mas a lista de sugestões não abre.
+   */
+  readonly searchLinkTargets?: NoteLinkTargetSearch | undefined;
+  /**
    * Abre o seletor de arquivo do comando "Imagem" do menu `/` (seção 7.6). Sem ele, o editor cria
    * um `input type=file` e entrega os arquivos ao mesmo caminho de upload do colar/arrastar.
    */
@@ -115,6 +126,30 @@ function surfaceAttributes(
 
 /** Recebe os arquivos do clipboard/arrasto com a posição onde o bloco deve entrar. */
 type FilesHandler = (files: readonly File[], pos: number) => void;
+
+/**
+ * Impressão digital dos metadados dos anexos que o documento usa. O editor só repinta os
+ * blocos de imagem/arquivo quando ela muda — digitar não repinta (e não recarrega a prévia do
+ * PDF, nem perde o cursor). O documento pode ter até 200 anexos (seção 6.4).
+ */
+function attachmentMetadataSignature(
+  doc: ProseMirrorNode,
+  resolveFile: NoteFileResolver | undefined,
+): string {
+  const parts: string[] = [];
+
+  doc.descendants((node) => {
+    if (node.type.name !== 'imageBlock' && node.type.name !== 'fileBlock') return true;
+    const fileId = readStringAttribute(node.attrs, 'fileId') ?? '';
+    const info = fileId.length > 0 ? (resolveFile?.(fileId) ?? null) : null;
+    parts.push(
+      info === null ? `${fileId}:` : `${fileId}:${info.name}|${info.mime}|${String(info.size)}`,
+    );
+    return false;
+  });
+
+  return parts.join(';');
+}
 
 interface EditorSurfaceOptions {
   readonly labelledBy: string | undefined;
@@ -169,6 +204,7 @@ export function NoteEditor(props: NoteEditorProps) {
     onOpenPage,
     resolveFile,
     renderPdfPreview,
+    searchLinkTargets,
     onPickImage,
     onPickFile,
   } = props;
@@ -176,16 +212,28 @@ export function NoteEditor(props: NoteEditorProps) {
   const translate = useT();
   // Cache LRU de `blob:` dos anexos (seção 2.10): um por editor, revogado no desmonte.
   const blobCache = useBlobUrlCache();
+  /**
+   * Identidade estável das opções dos node views. O `useEditor` só chama `setOptions` e as
+   * extensões nascem uma vez; sem este suporte, os blocos ficariam com o `resolveFile` do
+   * primeiro render para sempre (o bug dos anexos sem metadados).
+   */
+  const [liveOptions] = useState(() =>
+    createNoteNodeLiveOptions({
+      onCreateFromWikilink,
+      onOpenPage,
+      resolveFile,
+      renderPdfPreview,
+      blobCache,
+      searchLinkTargets,
+    }),
+  );
   const extensions = useMemo(
     () =>
       createNoteExtensions({
-        onCreateFromWikilink,
-        onOpenPage,
-        resolveFile,
-        renderPdfPreview,
+        liveOptions,
         blobCache,
       }),
-    [onCreateFromWikilink, onOpenPage, resolveFile, renderPdfPreview, blobCache],
+    [liveOptions, blobCache],
   );
   const schema = useMemo(() => createNoteSchema(), []);
   const supported = isDocSupportedBySchema(doc, schema);
@@ -214,8 +262,11 @@ export function NoteEditor(props: NoteEditorProps) {
   });
 
   const appliedRevision = useRef<number | null>(null);
+  const appliedFileSignature = useRef<string | null>(null);
   const dismissedSlash = useRef<{ readonly from: number; readonly to: number } | null>(null);
+  const dismissedWikilink = useRef<{ readonly from: number; readonly to: number } | null>(null);
   const [slash, setSlash] = useState<SlashTrigger | null>(null);
+  const [wikilink, setWikilink] = useState<WikilinkTrigger | null>(null);
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   /** Evita mexer no estado do React depois do desmonte (envio pode terminar depois). */
@@ -229,6 +280,27 @@ export function NoteEditor(props: NoteEditorProps) {
       alive.current = false;
     };
   }, []);
+
+  // Opções dos node views continuam atuais sem recriar o editor (metadados de anexo que chegam
+  // depois, callbacks novos da tela, busca do `[[ ]]`).
+  useEffect(() => {
+    liveOptions.update({
+      onCreateFromWikilink,
+      onOpenPage,
+      resolveFile,
+      renderPdfPreview,
+      blobCache,
+      searchLinkTargets,
+    });
+  }, [
+    blobCache,
+    liveOptions,
+    onCreateFromWikilink,
+    onOpenPage,
+    renderPdfPreview,
+    resolveFile,
+    searchLinkTargets,
+  ]);
 
   // Teclado virtual (7.6): quando o `visualViewport` encolhe, o cursor pode ficar atrás do
   // teclado. Rola a seleção para a vista uma vez por resize, sem roubar o foco de quem digita.
@@ -266,34 +338,74 @@ export function NoteEditor(props: NoteEditorProps) {
     editor.commands.setContent(editor.schema.nodeFromJSON(doc), { emitUpdate: false });
   }, [doc, editor, revision, supported]);
 
-  // Menu `/` (seção 9.4/D3): observa digitação e movimento do cursor; o foco nunca sai daqui.
+  // Repinta imagem/arquivo somente quando o metadado dos anexos do documento muda. Digitar não
+  // muda a impressão digital, então a prévia do PDF não recarrega e o cursor fica onde está.
+  // Fica depois do `setContent` para a primeira leitura já ser do documento aberto.
+  useEffect(() => {
+    if (!supported) return;
+
+    const signature = attachmentMetadataSignature(editor.state.doc, resolveFile);
+    if (appliedFileSignature.current !== null && appliedFileSignature.current !== signature) {
+      liveOptions.notify();
+    }
+    appliedFileSignature.current = signature;
+  }, [doc, editor, liveOptions, resolveFile, revision, supported]);
+
+  // Menu `/` (seção 9.4/D3) e autocomplete do `[[ ]]` (seção 2.5): observam digitação e
+  // movimento do cursor; o foco nunca sai do editor. Quando os dois gatilhos aparecem no mesmo
+  // bloco, vence o mais recente (o outro menu não pode agir sobre uma faixa que já mudou).
   useEffect(() => {
     if (readOnly || !supported) return;
 
     const sync = (): void => {
-      const next = detectSlashTrigger(editor);
+      const slashNext = detectSlashTrigger(editor);
+      const wikilinkNext = searchLinkTargets === undefined ? null : detectWikilinkTrigger(editor);
+      const wikilinkWins =
+        wikilinkNext !== null && (slashNext === null || wikilinkNext.from > slashNext.from);
 
-      if (next === null) {
+      const nextSlash = slashNext !== null && !wikilinkWins ? slashNext : null;
+      if (nextSlash === null) {
         dismissedSlash.current = null;
         setSlash(null);
-        return;
-      }
-
-      const dismissed = dismissedSlash.current;
-      if (dismissed !== null && dismissed.from === next.from && next.to >= dismissed.to) {
+      } else if (
+        dismissedSlash.current !== null &&
+        dismissedSlash.current.from === nextSlash.from &&
+        nextSlash.to >= dismissedSlash.current.to
+      ) {
         setSlash(null);
-        return;
+      } else {
+        dismissedSlash.current = null;
+        setSlash((current) =>
+          current !== null &&
+          current.from === nextSlash.from &&
+          current.to === nextSlash.to &&
+          current.query === nextSlash.query
+            ? current
+            : nextSlash,
+        );
       }
 
-      dismissedSlash.current = null;
-      setSlash((current) =>
-        current !== null &&
-        current.from === next.from &&
-        current.to === next.to &&
-        current.query === next.query
-          ? current
-          : next,
-      );
+      const nextWikilink = wikilinkWins ? wikilinkNext : null;
+      if (nextWikilink === null) {
+        dismissedWikilink.current = null;
+        setWikilink(null);
+      } else if (
+        dismissedWikilink.current !== null &&
+        dismissedWikilink.current.from === nextWikilink.from &&
+        nextWikilink.to >= dismissedWikilink.current.to
+      ) {
+        setWikilink(null);
+      } else {
+        dismissedWikilink.current = null;
+        setWikilink((current) =>
+          current !== null &&
+          current.from === nextWikilink.from &&
+          current.to === nextWikilink.to &&
+          current.query === nextWikilink.query
+            ? current
+            : nextWikilink,
+        );
+      }
     };
 
     editor.on('update', sync);
@@ -303,12 +415,21 @@ export function NoteEditor(props: NoteEditorProps) {
       editor.off('update', sync);
       editor.off('selectionUpdate', sync);
     };
-  }, [editor, readOnly, supported]);
+  }, [editor, readOnly, searchLinkTargets, supported]);
 
   const dismissSlash = useCallback(() => {
     setSlash((current) => {
       if (current !== null) {
         dismissedSlash.current = { from: current.from, to: current.to };
+      }
+      return null;
+    });
+  }, []);
+
+  const dismissWikilink = useCallback(() => {
+    setWikilink((current) => {
+      if (current !== null) {
+        dismissedWikilink.current = { from: current.from, to: current.to };
       }
       return null;
     });
@@ -479,6 +600,14 @@ export function NoteEditor(props: NoteEditorProps) {
           onPickFile={() => {
             pickFiles('file');
           }}
+        />
+      )}
+      {readOnly || wikilink === null || searchLinkTargets === undefined ? null : (
+        <WikilinkMenu
+          editor={editor}
+          trigger={wikilink}
+          searchLinkTargets={searchLinkTargets}
+          onDismiss={dismissWikilink}
         />
       )}
     </div>

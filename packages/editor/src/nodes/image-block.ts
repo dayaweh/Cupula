@@ -7,6 +7,8 @@ import { readNumberAttribute, readStringAttribute } from './attributes.ts';
 import { createFileCard } from './file-card.ts';
 import { fileContentUrl, isRasterImageMime, isSvgMime } from './file-info.ts';
 import type { NoteFileResolver } from './file-info.ts';
+import { createNoteNodeLiveOptions } from './live-options.ts';
+import type { NoteNodeLiveOptions } from './live-options.ts';
 
 /**
  * Bloco `imageBlock` (contrato da fase 1, seções 2.10, 6.1, 6.3 e 7.5).
@@ -34,6 +36,11 @@ export interface ImageBlockOptions {
   readonly blobCache?: BlobUrlCache | undefined;
   /** Carrega o blob de um anexo; o padrão é `GET /api/v1/files/:id` nesta mesma origem. */
   readonly loadBlob?: ((fileId: string) => Promise<Blob>) | undefined;
+  /**
+   * Suporte estável das opções que mudam sem recriar o editor (metadados que chegam depois).
+   * Sem ele, as opções acima valem só no primeiro render.
+   */
+  readonly liveOptions?: NoteNodeLiveOptions | undefined;
 }
 
 const IMAGE_LABEL_KEY = 'editor.image.label';
@@ -185,6 +192,7 @@ export const ImageBlock = Node.create<ImageBlockOptions>({
       resolveFile: undefined,
       blobCache: undefined,
       loadBlob: (fileId: string) => fetchAttachmentBlob(fileId),
+      liveOptions: undefined,
     };
   },
 
@@ -256,6 +264,13 @@ export const ImageBlock = Node.create<ImageBlockOptions>({
 
   addNodeView() {
     const options = this.options;
+    const live =
+      options.liveOptions ??
+      createNoteNodeLiveOptions({
+        resolveFile: options.resolveFile,
+        blobCache: options.blobCache,
+        loadBlob: options.loadBlob,
+      });
 
     return ({ node }) => {
       const dom = document.createElement('figure');
@@ -266,19 +281,30 @@ export const ImageBlock = Node.create<ImageBlockOptions>({
 
       let generation = 0;
       let alive = true;
+      let current = node;
 
-      const paint = (current: ProseMirrorNode): void => {
+      const paint = (updated: ProseMirrorNode): void => {
+        current = updated;
         generation += 1;
         const token = generation;
+        // Lê os valores agora, não na criação do node view: o `resolveFile` pode ter mudado
+        // desde o primeiro render (metadados do anexo chegaram depois).
+        const values = live.values();
         paintImageBlock(dom, current, {
-          resolveFile: options.resolveFile,
-          blobCache: options.blobCache,
-          loadBlob: options.loadBlob,
+          resolveFile: values.resolveFile,
+          blobCache: values.blobCache,
+          loadBlob: values.loadBlob,
           isCurrent: () => alive && token === generation,
         });
       };
 
       paint(node);
+
+      // A tela avisa quando os metadados mudaram; repintar é barato e não toca no documento
+      // nem na seleção (o cursor continua onde estava).
+      const unsubscribe = live.subscribe(() => {
+        paint(current);
+      });
 
       return {
         dom,
@@ -291,6 +317,7 @@ export const ImageBlock = Node.create<ImageBlockOptions>({
           // As URLs `blob:` pertencem ao cache (compartilhado): quem revoga é o `dispose` do
           // desmonte do editor. Aqui só impedimos resposta atrasada de tocar num bloco morto.
           alive = false;
+          unsubscribe();
         },
         // O bloco é atômico: nada dentro dele é conteúdo editável.
         ignoreMutation: () => true,

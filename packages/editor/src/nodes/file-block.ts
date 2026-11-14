@@ -6,6 +6,8 @@ import { readStringAttribute } from './attributes.ts';
 import { createFileCard } from './file-card.ts';
 import { isPdfMime } from './file-info.ts';
 import type { NoteFileInfo, NoteFileResolver } from './file-info.ts';
+import { createNoteNodeLiveOptions } from './live-options.ts';
+import type { NoteNodeLiveOptions } from './live-options.ts';
 import { createPdfPreview, isPreviewablePdfFileId } from './pdf-preview.ts';
 
 /**
@@ -34,11 +36,18 @@ export interface FileBlockOptions {
   readonly HTMLAttributes: Record<string, string>;
   readonly resolveFile?: NoteFileResolver | undefined;
   readonly renderPdfPreview?: PdfPreviewRenderer | undefined;
+  /** Suporte estável das opções que mudam sem recriar o editor (metadados que chegam depois). */
+  readonly liveOptions?: NoteNodeLiveOptions | undefined;
 }
 
 const FILE_LABEL_KEY = 'editor.file.label';
 
-function paintFileBlock(dom: HTMLElement, node: ProseMirrorNode, options: FileBlockOptions): void {
+interface FilePaintOptions {
+  readonly resolveFile: NoteFileResolver | undefined;
+  readonly renderPdfPreview: PdfPreviewRenderer | undefined;
+}
+
+function paintFileBlock(dom: HTMLElement, node: ProseMirrorNode, options: FilePaintOptions): void {
   const doc = dom.ownerDocument;
   dom.replaceChildren();
 
@@ -81,6 +90,7 @@ export const FileBlock = Node.create<FileBlockOptions>({
       HTMLAttributes: {},
       resolveFile: undefined,
       renderPdfPreview: createPdfPreview,
+      liveOptions: undefined,
     };
   },
 
@@ -122,6 +132,12 @@ export const FileBlock = Node.create<FileBlockOptions>({
 
   addNodeView() {
     const options = this.options;
+    const live =
+      options.liveOptions ??
+      createNoteNodeLiveOptions({
+        resolveFile: options.resolveFile,
+        renderPdfPreview: options.renderPdfPreview,
+      });
 
     return ({ node }) => {
       const dom = document.createElement('div');
@@ -130,14 +146,35 @@ export const FileBlock = Node.create<FileBlockOptions>({
       dom.setAttribute('role', 'group');
       dom.setAttribute('aria-label', t(FILE_LABEL_KEY));
 
-      paintFileBlock(dom, node, options);
+      let current = node;
+
+      const paint = (updated: ProseMirrorNode): void => {
+        current = updated;
+        // Lê os valores na pintura, não na criação: o `resolveFile` pode ter chegado depois.
+        const values = live.values();
+        paintFileBlock(dom, current, {
+          resolveFile: values.resolveFile,
+          renderPdfPreview: values.renderPdfPreview,
+        });
+      };
+
+      paint(node);
+
+      // Repinta quando a tela avisa que os metadados mudaram; o documento e o cursor ficam
+      // intocados (só o DOM do bloco é refeito).
+      const unsubscribe = live.subscribe(() => {
+        paint(current);
+      });
 
       return {
         dom,
         update: (updated: ProseMirrorNode) => {
           if (updated.type !== this.type) return false;
-          paintFileBlock(dom, updated, options);
+          paint(updated);
           return true;
+        },
+        destroy: () => {
+          unsubscribe();
         },
         ignoreMutation: () => true,
       };
