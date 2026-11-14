@@ -4,6 +4,7 @@ import { serve } from '@hono/node-server';
 import { createCupula, sanitizeError } from '@cupula/domain';
 import { createApp } from './app.ts';
 import { canonicalOrigin, LOOPBACK_HOST, resolveDataDir, resolvePort } from './config.ts';
+import { loadProjectEnv } from './env.ts';
 import { createLineLogger } from './logger.ts';
 
 function readVersion(): string {
@@ -22,6 +23,15 @@ function readVersion(): string {
 const logger = createLineLogger((line) => {
   process.stdout.write(`${line}\n`);
 });
+
+// O .env da raiz vale para o servidor; o terminal tem prioridade. Arquivo malformado
+// impede a subida em vez de deixar a configuração pela metade (valores não vão para o log).
+try {
+  loadProjectEnv();
+} catch {
+  logger.error('Não foi possível ler o arquivo .env da raiz. Confira o formato.');
+  process.exit(1);
+}
 
 const port = resolvePort(process.env);
 const dataDir = resolveDataDir(process.env);

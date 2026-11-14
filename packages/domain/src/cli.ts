@@ -1,8 +1,17 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { copyFile, mkdir, rename, rm } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
-import type { KdfParams } from '@cupula/crypto';
+import {
+  deriveSubkey,
+  InvalidKeystoreError,
+  InvalidPasswordError,
+  parseKeystore,
+  unlockKeystore,
+  zeroize,
+} from '@cupula/crypto';
+import type { KdfParams, Keystore } from '@cupula/crypto';
+import { verifyDatabaseFile } from '@cupula/db';
 import { checkBackupFolder, hashFile } from './backup-folder.ts';
 import type { Clock, Logger } from './ctx.ts';
 import { IntegrityError, ValidationError } from './errors.ts';
@@ -15,7 +24,16 @@ export interface RestoreBackupOptions {
   readonly dataDir: string;
   /** Pasta de um backup (a que contém `manifest.json`). */
   readonly backupDir: string;
+  /**
+   * Senha mestra que valia quando o backup foi feito. É o que abre o `keystore.json` do
+   * backup e permite rodar `PRAGMA integrity_check` na cópia restaurada. Sem ela, o banco
+   * é cifrado e não há como conferir a integridade interna: o comando `npm run restore`
+   * sempre pede a senha.
+   */
+  readonly password?: string;
   readonly now?: Clock;
+  /** SOMENTE PARA TESTES. Libera parâmetros de KDF fracos do cofre do backup. */
+  readonly testKdf?: KdfParams;
 }
 
 export interface RestoreBackupResult {
@@ -39,10 +57,64 @@ function freeDir(base: string): string {
 }
 
 /**
+ * Confere a integridade do banco já copiado para a pasta temporária. A chave sai do
+ * `keystore.json` do próprio backup, aberto pela senha da época: é a única forma de rodar
+ * `PRAGMA integrity_check` num banco SQLCipher. Qualquer falha vira `IntegrityError`, e a
+ * restauração para antes de os dados atuais saírem do lugar.
+ */
+async function checkStagedDatabase(
+  stageDir: string,
+  password: string,
+  allowWeakKdfForTests: boolean,
+): Promise<void> {
+  const parseOptions = allowWeakKdfForTests ? { allowWeakKdfForTests: true } : {};
+  let keystore: Keystore;
+  try {
+    const text = await readFile(path.join(stageDir, KEYSTORE_FILE), 'utf8');
+    const parsed: unknown = JSON.parse(text);
+    keystore = parseKeystore(parsed, parseOptions);
+  } catch (error) {
+    if (error instanceof SyntaxError || error instanceof InvalidKeystoreError) {
+      throw new IntegrityError('O cofre deste backup está inválido. Nada foi alterado.');
+    }
+    throw error;
+  }
+
+  let masterKey: Buffer;
+  try {
+    masterKey = await unlockKeystore(keystore, password, parseOptions);
+  } catch (error) {
+    if (error instanceof InvalidPasswordError || error instanceof InvalidKeystoreError) {
+      throw new IntegrityError('A senha não abre o cofre deste backup. Nada foi alterado.');
+    }
+    throw error;
+  }
+
+  let dbKey: Buffer;
+  try {
+    dbKey = deriveSubkey(masterKey, 'db');
+  } finally {
+    zeroize(masterKey);
+  }
+  try {
+    const result = verifyDatabaseFile(path.join(stageDir, DB_FILE), dbKey);
+    if (!result.ok) {
+      throw new IntegrityError(
+        'O banco deste backup não passou na verificação de integridade. Nada foi alterado.',
+        { problems: ['a cópia do banco não passou na verificação de integridade'] },
+      );
+    }
+  } finally {
+    zeroize(dbKey);
+  }
+}
+
+/**
  * Restaura um backup, com o servidor parado. O manifesto é conferido antes de qualquer
- * mudança; os dados atuais nunca são apagados, só movidos para
- * `<dataDir>/_antes-da-restauracao-<carimbo>/`. O `auth-state.json` fica onde está, para a
- * restauração não zerar o limite de tentativas de senha.
+ * mudança; com a senha do backup, a cópia do banco é aberta e passa por
+ * `PRAGMA integrity_check` antes de tocar nos dados. Os dados atuais nunca são apagados,
+ * só movidos para `<dataDir>/_antes-da-restauracao-<carimbo>/`. O `auth-state.json` fica
+ * onde está, para a restauração não zerar o limite de tentativas de senha.
  */
 export async function restoreBackup(options: RestoreBackupOptions): Promise<RestoreBackupResult> {
   const dataDir = path.resolve(options.dataDir);
@@ -76,6 +148,11 @@ export async function restoreBackup(options: RestoreBackupOptions): Promise<Rest
           'A cópia do backup saiu diferente do original. Nada foi alterado.',
         );
       }
+    }
+
+    // A cópia só entra no lugar depois de abrir com a senha do backup e conferir o banco.
+    if (options.password !== undefined) {
+      await checkStagedDatabase(stage, options.password, options.testKdf !== undefined);
     }
 
     const current = [KEYSTORE_FILE, DB_FILE, `${DB_FILE}-wal`, `${DB_FILE}-shm`, FILES_DIR].filter(

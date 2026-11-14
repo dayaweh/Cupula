@@ -3,7 +3,14 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { restoreBackup } from '@cupula/domain';
 import { LOOPBACK_HOST, resolveDataDir, resolvePort } from '../apps/server/src/config.ts';
-import { confirmTyped, describeFailure, fail, isPortInUse, say } from './lib/terminal.ts';
+import {
+  askHidden,
+  confirmTyped,
+  describeFailure,
+  fail,
+  isPortInUse,
+  say,
+} from './lib/terminal.ts';
 
 async function main(): Promise<number> {
   const [backupArg, ...rest] = process.argv.slice(2);
@@ -35,8 +42,13 @@ async function main(): Promise<number> {
     return 1;
   }
 
-  const result = await restoreBackup({ dataDir, backupDir });
-  say(`Backup restaurado: ${result.items} itens.`);
+  // A senha não entra como argumento: ficaria no histórico do shell. Ela abre o
+  // `keystore.json` do backup e só serve para conferir a integridade da cópia.
+  const password = await askHidden('Senha mestra que valia quando o backup foi feito: ');
+  say('Conferindo o banco do backup. A derivação da chave leva alguns instantes.');
+
+  const result = await restoreBackup({ dataDir, backupDir, password });
+  say(`Backup restaurado e verificado: ${result.items} itens.`);
   if (result.preservedDir !== null) {
     say(`Os dados anteriores estão em: ${result.preservedDir}`);
   }

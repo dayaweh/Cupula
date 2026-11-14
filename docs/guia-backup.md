@@ -54,11 +54,11 @@ Restaurar troca o banco inteiro. Por isso o servidor precisa estar parado.
    - se o tamanho e o SHA-256 de cada item conferem;
    - se a pasta do backup não está dentro de `data/files/`.
 
-   Ele **não abre o banco** para conferir a integridade interna: para isso, use o botão "Verificar" na tela antes de restaurar.
+5. O comando mostra o backup e a pasta de dados e pede para você digitar **`RESTAURAR`**. Sem isso, nada muda. Depois pede a **senha mestra que valia quando o backup foi feito** — ela não aparece na tela nem vai para o histórico do terminal.
 
-5. O comando mostra o backup e a pasta de dados e pede para você digitar **`RESTAURAR`**. Sem isso, nada muda.
+   Com a senha, o comando abre o `keystore.json` do backup, copia os itens para uma pasta temporária e roda `PRAGMA integrity_check` no `cupula.db` copiado. Se a senha não abrir o backup, ou se o banco estiver corrompido mesmo com o manifesto coerente, a restauração é recusada e **nada é alterado**. Não existe conferência de integridade sem a senha: o banco é cifrado e só abre com a chave guardada no `keystore.json`.
 
-6. **O que acontece com os dados atuais:** eles não são apagados. `keystore.json`, `cupula.db` e `files/` saem para `data/_antes-da-restauracao-<carimbo>/`. O `auth-state.json`, a pasta `backups/` e a pasta `exports/` ficam onde estão. Os itens do backup são copiados para uma pasta temporária e conferidos de novo pelo SHA-256; só então entram no lugar. Se algo falhar no meio, o comando desfaz a troca e a pasta volta a ser o que era.
+6. **O que acontece com os dados atuais:** eles não são apagados. `keystore.json`, `cupula.db` e `files/` saem para `data/_antes-da-restauracao-<carimbo>/`. O `auth-state.json`, a pasta `backups/` e a pasta `exports/` ficam onde estão. Os itens do backup já foram copiados para a pasta temporária e conferidos de novo pelo SHA-256; só então entram no lugar. Se algo falhar no meio, o comando desfaz a troca e a pasta volta a ser o que era.
 
 7. Suba de novo com `npm start` e entre com a **senha mestra que valia quando o backup foi feito**. Se você trocou a senha depois, a senha antiga é a que abre esse backup — e ela volta a ser a senha atual. Se quiser, troque de novo depois de entrar.
 
@@ -112,7 +112,7 @@ Para usar os dados importados, rode `npm start` com a mesma variável `CUPULA_DA
   npm start
   ```
 
-  Abra `http://cupula.localhost:4318`, entre com a senha daquele backup e confira alguns dados. Depois pare com `Ctrl+C`, apague `C:\Temp\cupula-teste` e limpe as variáveis com `Remove-Item Env:CUPULA_DATA_DIR` e `Remove-Item Env:CUPULA_PORT`. O cookie de sessão é do nome `cupula.localhost`, não da porta, então a Cúpula de verdade vai pedir login de novo depois do teste.
+  Abra `http://cupula.localhost:4318`, entre com a senha daquele backup (o comando `restore` pede a mesma senha para conferir a integridade) e confira alguns dados. Depois pare com `Ctrl+C`, apague `C:\Temp\cupula-teste` e limpe as variáveis com `Remove-Item Env:CUPULA_DATA_DIR` e `Remove-Item Env:CUPULA_PORT`. O cookie de sessão é do nome `cupula.localhost`, não da porta, então a Cúpula de verdade vai pedir login de novo depois do teste.
 
 - **Não edite nem renomeie arquivos dentro de um backup.** O manifesto guarda o SHA-256 de cada item; qualquer mudança faz a verificação e a restauração recusarem o backup.
 - **Anote qual senha valia em cada época.** Depois de uma troca de senha, os backups antigos só abrem com a senha antiga.
@@ -129,7 +129,7 @@ A única saída é ter uma **exportação em claro** feita antes: importe-a em u
 
 Na lista de backups, clique em **"Verificar"**. A tela mostra "Íntegro" ou "Com problemas", com a lista do que não confere. O manifesto detecta item faltando, item alterado e conteúdo com SHA-256 diferente.
 
-Se um backup falhar, tente um mais antigo. O comando de restauração recusa um backup que não passe na conferência do manifesto, com a mensagem "O backup não passou na verificação. Nada foi alterado." Nesse caso, não tente "consertar" o manifesto: copie para outro disco os backups que ainda passam.
+Se um backup falhar, tente um mais antigo. O comando de restauração recusa um backup que não passe na conferência do manifesto, que não abra com a senha informada ou cujo banco falhe na verificação de integridade — e termina com "Nada foi alterado." Nesse caso, não tente "consertar" o manifesto: copie para outro disco os backups que ainda passam.
 
 ### Troquei a senha mestra
 

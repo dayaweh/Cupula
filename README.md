@@ -62,7 +62,7 @@ Por padrão, a sessão bloqueia depois de 15 minutos sem uso e pede a senha de n
 
 ## Configuração
 
-As variáveis são lidas do ambiente do processo. **Esta versão não carrega um arquivo `.env` automaticamente:** defina as variáveis no terminal antes de rodar. No PowerShell:
+As variáveis são lidas do ambiente do processo. O servidor também carrega o arquivo `.env` da raiz do projeto, se ele existir, antes de ler a configuração. Para usar o arquivo, copie `.env.example` para `.env` e preencha. Uma variável já definida no terminal tem prioridade sobre o valor do arquivo, e é ela que vale. O `.env` está no `.gitignore`: não commite.
 
 ```powershell
 $env:CUPULA_PORT = "4400"
@@ -78,6 +78,8 @@ Valem só naquela janela do terminal. Abra a Cúpula no endereço com a porta es
 | `CUPULA_DATA_DIR` | `data` na raiz | Pasta de dados. Caminho relativo vale a partir da raiz do projeto, não da pasta de onde você chamou o comando. |
 
 O `.env.example` lista também `ANTHROPIC_API_KEY`, `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET`. Essas três ainda não são lidas pelo código: ficam reservadas para as integrações das próximas fases.
+
+Os comandos `npm run restore` e `npm run import` rodam em outro processo e leem só as variáveis do terminal, não o `.env`. Se você usa uma pasta de dados diferente da padrão, defina `CUPULA_DATA_DIR` na mesma janela antes de restaurar ou importar; o [guia de backup](docs/guia-backup.md) mostra o passo a passo. No modo de desenvolvimento (`npm run dev`), o Vite e o `scripts/dev.mjs` também leem a porta só do terminal: se você definir `CUPULA_PORT` no `.env`, exporte a mesma variável antes de rodar `npm run dev`.
 
 ## Onde ficam os dados
 
