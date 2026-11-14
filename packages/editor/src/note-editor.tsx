@@ -5,6 +5,8 @@ import { useEffect, useMemo, useRef } from 'react';
 
 import './editor.css';
 import { createNoteExtensions, createNoteSchema, isDocSupportedBySchema } from './extensions.ts';
+import type { PdfPreviewRenderer } from './nodes/file-block.ts';
+import type { NoteFileResolver } from './nodes/file-info.ts';
 
 /**
  * Editor de uma nota (contrato da fase 1, seções 2.1, 7.4, 7.5 e 9.4/IP2).
@@ -35,6 +37,14 @@ export interface NoteEditorProps {
   readonly readOnly?: boolean | undefined;
   /** `id` do `h1` com o título da nota, para o `aria-labelledby` da 7.5. */
   readonly labelledBy?: string | undefined;
+  /** Cria a nota do `wikilink` sem `pageId` na hora (resposta 4 do dono). */
+  readonly onCreateFromWikilink?: ((title: string) => void) | undefined;
+  /** Abre a nota de um `wikilink` com `pageId` sem recarregar a página. */
+  readonly onOpenPage?: ((pageId: string) => void) | undefined;
+  /** Metadados de anexo por `fileId`, para os blocos de imagem e arquivo. */
+  readonly resolveFile?: NoteFileResolver | undefined;
+  /** Prévia de PDF (spike P1); sem ela, o cartão é o padrão. */
+  readonly renderPdfPreview?: PdfPreviewRenderer | undefined;
 }
 
 /** Atributos do elemento editável (o `.ProseMirror`). */
@@ -53,9 +63,28 @@ function surfaceAttributes(labelledBy: string | undefined): Record<string, strin
 }
 
 export function NoteEditor(props: NoteEditorProps) {
-  const { doc, revision, onSave, readOnly = false, labelledBy } = props;
+  const {
+    doc,
+    revision,
+    onSave,
+    readOnly = false,
+    labelledBy,
+    onCreateFromWikilink,
+    onOpenPage,
+    resolveFile,
+    renderPdfPreview,
+  } = props;
 
-  const extensions = useMemo(() => createNoteExtensions(), []);
+  const extensions = useMemo(
+    () =>
+      createNoteExtensions({
+        onCreateFromWikilink,
+        onOpenPage,
+        resolveFile,
+        renderPdfPreview,
+      }),
+    [onCreateFromWikilink, onOpenPage, resolveFile, renderPdfPreview],
+  );
   const schema = useMemo(() => createNoteSchema(), []);
   const supported = isDocSupportedBySchema(doc, schema);
 
@@ -97,9 +126,10 @@ export function NoteEditor(props: NoteEditorProps) {
 
   if (!supported) {
     // O TipTap descarta nó desconhecido em silêncio; salvar depois disso apagaria conteúdo.
-    // Até D2 entregar callout/toggle/colunas/imagem/arquivo/banco/wikilink, falhar é melhor.
+    // Todos os nós do contrato de D2 já têm extensão: cair aqui significa documento fora do
+    // vocabulário fechado (ou de uma fase futura), e falhar é melhor do que perder conteúdo.
     throw new Error(
-      'O documento tem blocos que o editor desta fase ainda não conhece (D2): callout, toggle, colunas, imagem, arquivo, banco de dados ou wikilink.',
+      'O documento tem blocos que o editor desta fase não conhece. Atualize a nota ou o app.',
     );
   }
 

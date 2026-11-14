@@ -9,6 +9,16 @@ import { UniqueID } from '@tiptap/extension-unique-id';
 import type { Schema } from '@tiptap/pm/model';
 import { StarterKit } from '@tiptap/starter-kit';
 
+import { Callout } from './nodes/callout.ts';
+import { Column, Columns } from './nodes/columns.ts';
+import { DatabaseBlock } from './nodes/database-block.tsx';
+import { FileBlock } from './nodes/file-block.ts';
+import type { PdfPreviewRenderer } from './nodes/file-block.ts';
+import type { NoteFileResolver } from './nodes/file-info.ts';
+import { ImageBlock } from './nodes/image-block.ts';
+import { NoteDetails, NoteDetailsContent, NoteDetailsSummary } from './nodes/toggle.ts';
+import { Wikilink } from './nodes/wikilink.ts';
+
 /**
  * Lista de extensões do editor da fase 1 (contrato, seções 2.2, 6.1 e 9.4/D1).
  *
@@ -17,8 +27,8 @@ import { StarterKit } from '@tiptap/starter-kit';
  * `style`, `class`, cor ou tamanho vindos do documento. `schema-map.test.ts` falha se as duas
  * listas divergirem.
  *
- * Os nós que dependem de implementação própria (D2) estão declarados em
- * `EDITOR_PENDING_NODES` e entram por `createNoteExtensions({ extraExtensions })`.
+ * Os nós com implementação própria (D2) moram em `src/nodes` e entram na mesma lista; todos os
+ * nós do contrato têm extensão, então `EDITOR_PENDING_NODES` fica vazio.
  *
  * Decisão de CSP (seção 6.5): o `<style>` do editor vinha do `injectCSS` do `@tiptap/core`
  * (não do ProseMirror, conferido no `node_modules`). O editor é criado sempre com
@@ -30,8 +40,8 @@ import { StarterKit } from '@tiptap/starter-kit';
 export const BLOCK_ID_ATTRIBUTE = 'blockId';
 
 /**
- * Nós que carregam `blockId` (seção 6.1). A lista inclui os nós de D2 para que o `UniqueID`
- * já os cubra quando a extensão entrar.
+ * Nós que carregam `blockId` (seção 6.1), incluindo os blocos próprios de D2. O `UniqueID`
+ * cobre todos eles.
  */
 export const BLOCK_ID_NODE_TYPES = [
   'paragraph',
@@ -43,7 +53,7 @@ export const BLOCK_ID_NODE_TYPES = [
   'codeBlock',
   'horizontalRule',
   'callout',
-  'toggle',
+  'details',
   'columns',
   'table',
   'imageBlock',
@@ -52,28 +62,26 @@ export const BLOCK_ID_NODE_TYPES = [
 ] as const satisfies readonly EditorNodeName[];
 
 /**
- * Nós do contrato que ainda não têm extensão: são os blocos próprios da tarefa D2 (callout,
- * toggle via `details`, colunas, imagem, arquivo, banco de dados e `wikilink`). Enquanto
- * estiverem aqui, o teste de mapa de schema os considera pendentes declarados.
+ * Nós do contrato que ainda não têm extensão. D1 deixou aqui os blocos próprios; D2 entregou
+ * todos eles, então a lista está vazia — e `schema-map.test.ts` exige que continue vazia e que
+ * todo nó de `EDITOR_NODES` exista no schema.
  */
-export const EDITOR_PENDING_NODES = [
-  'callout',
-  'toggle',
-  'toggleSummary',
-  'columns',
-  'column',
-  'imageBlock',
-  'fileBlock',
-  'databaseBlock',
-  'wikilink',
-] as const satisfies readonly EditorNodeName[];
+export const EDITOR_PENDING_NODES = [] as const satisfies readonly EditorNodeName[];
 
 export interface NoteExtensionsOptions {
   /**
-   * Ponto de encaixe das extensões de D2/D3: entram depois das extensões de D1, então as regras
-   * de parse das extensões próprias ganham das genéricas. Nesta tarefa fica vazio.
+   * Extensões extras de tarefas seguintes (D3+: menu `/`, atalhos, colagem). Entram depois das
+   * extensões da casa, então regras de parse próprias ganham das genéricas.
    */
   readonly extraExtensions?: Extensions | undefined;
+  /** Cria a nota do `wikilink` sem `pageId` na hora (resposta 4 do dono, seção 11). */
+  readonly onCreateFromWikilink?: ((title: string) => void) | undefined;
+  /** Abre a nota do `wikilink` com `pageId` sem recarregar a página. */
+  readonly onOpenPage?: ((pageId: string) => void) | undefined;
+  /** Metadados de anexo por `fileId` (nome, MIME e tamanho) para imagem e arquivo. */
+  readonly resolveFile?: NoteFileResolver | undefined;
+  /** Ponto de encaixe da prévia de PDF (spike P1); sem ele, o cartão é o padrão. */
+  readonly renderPdfPreview?: PdfPreviewRenderer | undefined;
 }
 
 /** Identificador novo de bloco (UUID v4 em minúsculas, formato aceito por `idSchema`). */
@@ -199,6 +207,23 @@ export function createNoteExtensions(options: NoteExtensionsOptions = {}): Exten
     TableRow,
     contractTableCell,
     contractTableHeader,
+    // Blocos próprios de D2 (seção 6.1). A ordem reflete a tabela do contrato.
+    Callout,
+    NoteDetails,
+    NoteDetailsSummary,
+    NoteDetailsContent,
+    Columns,
+    Column,
+    ImageBlock.configure({ resolveFile: options.resolveFile }),
+    FileBlock.configure({
+      resolveFile: options.resolveFile,
+      renderPdfPreview: options.renderPdfPreview,
+    }),
+    DatabaseBlock,
+    Wikilink.configure({
+      onCreateFromWikilink: options.onCreateFromWikilink,
+      onOpenPage: options.onOpenPage,
+    }),
     createDocumentVersionExtension(),
     UniqueID.configure({
       attributeName: BLOCK_ID_ATTRIBUTE,
@@ -222,10 +247,10 @@ export function createNoteSchema(): Schema {
 
 /**
  * O documento usa só nós que o schema conhece? Serve para falhar alto (em vez de o TipTap
- * descartar nós desconhecidos em silêncio e o salvamento perder conteúdo) quando uma nota
- * traz um bloco de D2 antes de a extensão existir.
+ * descartar nós desconhecidos em silêncio e o salvamento perder conteúdo) quando uma nota traz
+ * nó fora do vocabulário fechado — de uma fase futura ou de conteúdo adulterado.
  */
-export function isDocSupportedBySchema(doc: EditorDoc, schema: Schema): boolean {
+export function isDocSupportedBySchema(doc: unknown, schema: Schema): boolean {
   try {
     schema.nodeFromJSON(doc);
     return true;

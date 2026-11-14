@@ -11,3 +11,6 @@ export {
   isDocSupportedBySchema,
   newBlockId,
 } from './extensions.ts';
+export { fileContentUrl, isPdfMime, isRasterImageMime, isSvgMime } from './nodes/file-info.ts';
+export type { NoteFileInfo, NoteFileResolver } from './nodes/file-info.ts';
+export type { PdfPreviewContext, PdfPreviewRenderer } from './nodes/file-block.ts';

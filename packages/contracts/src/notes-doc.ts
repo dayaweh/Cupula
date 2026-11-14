@@ -27,8 +27,9 @@ export const EDITOR_NODES = [
   'codeBlock',
   'horizontalRule',
   'callout',
-  'toggle',
-  'toggleSummary',
+  'details',
+  'detailsSummary',
+  'detailsContent',
   'columns',
   'column',
   'table',
@@ -113,6 +114,9 @@ export const NOTE_LIMITS = Object.freeze({
   /** Menor e maior largura relativa de `imageBlock`. */
   imageWidthMin: 10,
   imageWidthMax: 100,
+  /** Menor e maior altura relativa de `imageBlock`. */
+  imageHeightMin: 10,
+  imageHeightMax: 100,
   /** Maior `start` de lista ordenada. */
   orderedListStartMax: 999,
   /** Maior `colspan`/`rowspan` de célula. */
@@ -277,6 +281,12 @@ const imageBlockSchema: z.ZodType<ImageBlockNode> = z.strictObject({
       .max(NOTE_LIMITS.imageWidthMax)
       .nullable()
       .optional(),
+    height: z
+      .int()
+      .min(NOTE_LIMITS.imageHeightMin)
+      .max(NOTE_LIMITS.imageHeightMax)
+      .nullable()
+      .optional(),
   }),
 });
 
@@ -301,8 +311,8 @@ const databaseBlockSchema: z.ZodType<DatabaseBlockNode> = z.strictObject({
   }),
 });
 
-const toggleSummarySchema: z.ZodType<ToggleSummaryNode> = z.strictObject({
-  type: z.literal('toggleSummary'),
+const detailsSummarySchema: z.ZodType<DetailsSummaryNode> = z.strictObject({
+  type: z.literal('detailsSummary'),
   content: z.array(inlineNodeSchema).optional(),
 });
 
@@ -450,10 +460,15 @@ function buildLevel(level: number): LevelSchemas {
     content: z.array(next.block).min(1),
   });
 
-  const toggle: z.ZodType<ToggleNode> = z.strictObject({
-    type: z.literal('toggle'),
+  const detailsContent: z.ZodType<DetailsContentNode> = z.strictObject({
+    type: z.literal('detailsContent'),
+    content: z.array(next.block).min(1),
+  });
+
+  const details: z.ZodType<DetailsNode> = z.strictObject({
+    type: z.literal('details'),
     attrs: z.strictObject({ blockId: idSchema, open: z.boolean() }),
-    content: z.tuple([toggleSummarySchema, next.block]).rest(next.block),
+    content: z.tuple([detailsSummarySchema, detailsContent]),
   });
 
   const columns: z.ZodType<ColumnsNode> = z.strictObject({
@@ -478,7 +493,7 @@ function buildLevel(level: number): LevelSchemas {
     codeBlockSchema,
     horizontalRuleSchema,
     callout,
-    toggle,
+    details,
     columns,
     table,
     imageBlockSchema,
@@ -625,7 +640,7 @@ function blockToPlainText(node: EditorBlock): string {
   switch (node.type) {
     case 'paragraph':
     case 'heading':
-    case 'toggleSummary':
+    case 'detailsSummary':
     case 'codeBlock':
       return inlineToPlainText(node.content);
     case 'bulletList':
@@ -635,12 +650,13 @@ function blockToPlainText(node: EditorBlock): string {
     case 'taskItem':
     case 'blockquote':
     case 'callout':
+    case 'detailsContent':
     case 'columns':
     case 'column':
       return blocksToPlainText(node.content);
-    case 'toggle': {
-      const [summary, ...rest] = node.content;
-      return [inlineToPlainText(summary.content), blocksToPlainText(rest)]
+    case 'details': {
+      const [summary, content] = node.content;
+      return [inlineToPlainText(summary.content), blocksToPlainText(content.content)]
         .filter((part) => part.length > 0)
         .join('\n');
     }
@@ -947,6 +963,7 @@ function renderBlock(node: EditorBlock, indent: string, options: MarkdownOptions
     case 'listItem':
     case 'taskItem':
     case 'column':
+    case 'detailsContent':
     case 'tableRow':
     case 'tableCell':
     case 'tableHeader':
@@ -961,15 +978,15 @@ function renderBlock(node: EditorBlock, indent: string, options: MarkdownOptions
       const body = joinBlocks(node.content, '', options);
       return quoteLines([marker, body].filter((part) => part.length > 0).join('\n'), indent);
     }
-    case 'toggle': {
-      const [summary, ...rest] = node.content;
+    case 'details': {
+      const [summary, content] = node.content;
       const summaryText = inlineToMarkdown(summary.content);
-      const children = joinBlocks(rest, '  ', options);
+      const children = joinBlocks(content.content, '  ', options);
       return [`${indent}**${summaryText}**`, children]
         .filter((part) => part.length > 0)
         .join('\n\n');
     }
-    case 'toggleSummary':
+    case 'detailsSummary':
       return `${indent}${inlineToMarkdown(node.content)}`.trimEnd();
     case 'columns':
       return node.content
@@ -1141,15 +1158,20 @@ export interface CalloutNode {
   readonly content: readonly EditorBlock[];
 }
 
-export interface ToggleNode {
-  readonly type: 'toggle';
+export interface DetailsNode {
+  readonly type: 'details';
   readonly attrs: BlockIdAttrs & { readonly open: boolean };
-  readonly content: readonly [ToggleSummaryNode, ...EditorBlock[]];
+  readonly content: readonly [DetailsSummaryNode, DetailsContentNode];
 }
 
-export interface ToggleSummaryNode {
-  readonly type: 'toggleSummary';
+export interface DetailsSummaryNode {
+  readonly type: 'detailsSummary';
   readonly content?: readonly EditorInlineNode[] | undefined;
+}
+
+export interface DetailsContentNode {
+  readonly type: 'detailsContent';
+  readonly content: readonly EditorBlock[];
 }
 
 export interface ColumnsNode {
@@ -1201,6 +1223,7 @@ export interface ImageBlockNode {
     readonly alt?: string | undefined;
     readonly caption?: string | undefined;
     readonly width?: number | null | undefined;
+    readonly height?: number | null | undefined;
   };
 }
 
@@ -1235,8 +1258,9 @@ export type EditorBlock =
   | CodeBlockNode
   | HorizontalRuleNode
   | CalloutNode
-  | ToggleNode
-  | ToggleSummaryNode
+  | DetailsNode
+  | DetailsSummaryNode
+  | DetailsContentNode
   | ColumnsNode
   | ColumnNode
   | TableNode

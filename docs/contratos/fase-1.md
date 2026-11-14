@@ -497,31 +497,32 @@ O modelo de ameaça não muda: conteúdo hostil que entra no app é adversário 
 
 Lista fechada. Nome fora dela é `400 validation_error`; atributo fora da lista, `strictObject` recusa.
 
-| Nó (bloco)                   | Conteúdo               | Atributos e validação                                                                                                                      |
-| ---------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `doc`                        | `block+`               | `version: 1`                                                                                                                               |
-| `paragraph`                  | `inline*`              | `blockId`                                                                                                                                  |
-| `heading`                    | `inline*`              | `level` ∈ {1,2,3}, `blockId`                                                                                                               |
-| `bulletList` / `orderedList` | `listItem+`            | `start` 1–999 no ordenado, `blockId`                                                                                                       |
-| `taskList`                   | `taskItem+`            | `blockId`                                                                                                                                  |
-| `listItem` / `taskItem`      | `paragraph block*`     | `taskItem.checked` booleano                                                                                                                |
-| `blockquote`                 | `block+`               | `blockId`                                                                                                                                  |
-| `codeBlock`                  | `text*`                | `language` ∈ lista de 12, `blockId`                                                                                                        |
-| `horizontalRule`             | —                      | `blockId`                                                                                                                                  |
-| `callout`                    | `block+`               | `tone` ∈ {info, warning, success, danger}, `emoji` ≤ 8 caracteres, `blockId`                                                               |
-| `toggle`                     | `toggleSummary block+` | `open` booleano, `blockId`                                                                                                                 |
-| `toggleSummary`              | `inline*`              | —                                                                                                                                          |
-| `columns`                    | `column{2,3}`          | `blockId`                                                                                                                                  |
-| `column`                     | `block+`               | `width` 1–12 (proporção)                                                                                                                   |
-| `table`                      | `tableRow+`            | `blockId`                                                                                                                                  |
-| `tableRow`                   | `tableCell+`           | —                                                                                                                                          |
-| `tableCell` / `tableHeader`  | `block+`               | `colspan`/`rowspan` 1–10, `colwidth` lista de ≤ 12 inteiros 20–2000                                                                        |
-| `imageBlock`                 | —                      | `blockId`, `fileId` UUID, `alt` ≤ 300, `caption` ≤ 300, `width` 10–100 ou nulo                                                             |
-| `fileBlock`                  | —                      | `blockId`, `fileId` UUID, `caption` ≤ 300                                                                                                  |
-| `databaseBlock`              | —                      | `blockId`, `view` ∈ {table, list, gallery, board}, `title` ≤ 120, `groupField`/`sortField` chave de campo ou nulo, `sortDir` ∈ {asc, desc} |
-| `wikilink`                   | —                      | `target` 1–300 (texto digitado), `pageId` UUID ou nulo                                                                                     |
-| `text`                       | —                      | marcas abaixo                                                                                                                              |
-| `hardBreak`                  | —                      | —                                                                                                                                          |
+| Nó (bloco)                   | Conteúdo                        | Atributos e validação                                                                                                                      |
+| ---------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `doc`                        | `block+`                        | `version: 1`                                                                                                                               |
+| `paragraph`                  | `inline*`                       | `blockId`                                                                                                                                  |
+| `heading`                    | `inline*`                       | `level` ∈ {1,2,3}, `blockId`                                                                                                               |
+| `bulletList` / `orderedList` | `listItem+`                     | `start` 1–999 no ordenado, `blockId`                                                                                                       |
+| `taskList`                   | `taskItem+`                     | `blockId`                                                                                                                                  |
+| `listItem` / `taskItem`      | `paragraph block*`              | `taskItem.checked` booleano                                                                                                                |
+| `blockquote`                 | `block+`                        | `blockId`                                                                                                                                  |
+| `codeBlock`                  | `text*`                         | `language` ∈ lista de 12, `blockId`                                                                                                        |
+| `horizontalRule`             | —                               | `blockId`                                                                                                                                  |
+| `callout`                    | `block+`                        | `tone` ∈ {info, warning, success, danger}, `emoji` ≤ 8 caracteres, `blockId`                                                               |
+| `details` (toggle)           | `detailsSummary detailsContent` | `open` booleano, `blockId` (nomes do `@tiptap/extension-details`, decisão de D2)                                                           |
+| `detailsSummary`             | `inline*`                       | —                                                                                                                                          |
+| `detailsContent`             | `block+`                        | —                                                                                                                                          |
+| `columns`                    | `column{2,3}`                   | `blockId`                                                                                                                                  |
+| `column`                     | `block+`                        | `width` 1–12 (proporção)                                                                                                                   |
+| `table`                      | `tableRow+`                     | `blockId`                                                                                                                                  |
+| `tableRow`                   | `tableCell+`                    | —                                                                                                                                          |
+| `tableCell` / `tableHeader`  | `block+`                        | `colspan`/`rowspan` 1–10, `colwidth` lista de ≤ 12 inteiros 20–2000                                                                        |
+| `imageBlock`                 | —                               | `blockId`, `fileId` UUID, `alt` ≤ 300, `caption` ≤ 300, `width`/`height` relativos (limites em `NOTE_LIMITS`) ou nulos                     |
+| `fileBlock`                  | —                               | `blockId`, `fileId` UUID, `caption` ≤ 300                                                                                                  |
+| `databaseBlock`              | —                               | `blockId`, `view` ∈ {table, list, gallery, board}, `title` ≤ 120, `groupField`/`sortField` chave de campo ou nulo, `sortDir` ∈ {asc, desc} |
+| `wikilink`                   | —                               | `target` 1–300 (texto digitado), `pageId` UUID ou nulo                                                                                     |
+| `text`                       | —                               | marcas abaixo                                                                                                                              |
+| `hardBreak`                  | —                               | —                                                                                                                                          |
 
 Marcas: `bold`, `italic`, `strike`, `underline`, `code`, `highlight` e `link` com `href` (≤ 2 048) e `title` (≤ 300). Nada de `style`, `class`, `id` arbitrário, cor, fonte ou tamanho — o visual vem dos tokens do design system.
 

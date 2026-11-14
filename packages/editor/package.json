@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@cupula/contracts": "0.0.0",
+    "@cupula/i18n": "0.0.0",
     "@tiptap/core": "3.34.0",
     "@tiptap/extension-details": "3.34.0",
     "@tiptap/extension-drag-handle-react": "3.34.0",

@@ -780,4 +780,50 @@ export const ptBR = {
       items: { zero: 'Nenhum item', one: '{count} item', other: '{count} itens' },
     },
   },
+  editor: {
+    callout: {
+      tone: {
+        info: 'Informação',
+        warning: 'Atenção',
+        success: 'Sucesso',
+        danger: 'Erro',
+      },
+    },
+    details: {
+      label: 'Bloco recolhível',
+      expand: 'Expandir bloco',
+      collapse: 'Recolher bloco',
+    },
+    columns: {
+      label: 'Colunas',
+      column: 'Coluna',
+    },
+    image: {
+      label: 'Imagem',
+      unavailable: 'Imagem fora do documento',
+      svg: 'SVG fica como download por segurança',
+      missingFile: 'Arquivo de imagem não informado',
+    },
+    file: {
+      label: 'Arquivo',
+      unnamed: 'Arquivo sem nome',
+      download: 'Baixar {name}',
+      sizeAndType: '{size} · {type}',
+    },
+    database: {
+      label: 'Banco de dados',
+      untitled: 'Banco de dados sem título',
+      loading: 'As linhas aparecem quando a base carregar.',
+      views: {
+        table: 'Tabela',
+        list: 'Lista',
+        gallery: 'Galeria',
+        board: 'Quadro',
+      },
+    },
+    wikilink: {
+      open: 'Abrir a nota "{title}"',
+      create: 'Criar a nota "{title}"',
+    },
+  },
 } as const;

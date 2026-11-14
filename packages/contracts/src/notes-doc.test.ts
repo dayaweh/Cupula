@@ -16,6 +16,9 @@ import type {
   ColumnNode,
   ColumnsNode,
   DatabaseBlockNode,
+  DetailsContentNode,
+  DetailsNode,
+  DetailsSummaryNode,
   EditorBlock,
   EditorCodeLanguage,
   EditorDoc,
@@ -37,8 +40,6 @@ import type {
   TaskItemNode,
   TaskListNode,
   TextNode,
-  ToggleNode,
-  ToggleSummaryNode,
   WikilinkNode,
 } from './notes-doc.ts';
 
@@ -127,19 +128,23 @@ function callout(
   return { type: 'callout', attrs: { ...blockAttrs(), tone, emoji }, content };
 }
 
-function toggleSummary(content: readonly EditorInlineNode[]): ToggleSummaryNode {
-  return { type: 'toggleSummary', content };
+function detailsSummary(content: readonly EditorInlineNode[]): DetailsSummaryNode {
+  return { type: 'detailsSummary', content };
 }
 
-function toggle(
+function detailsContent(content: readonly EditorBlock[]): DetailsContentNode {
+  return { type: 'detailsContent', content };
+}
+
+function details(
   open: boolean,
   summary: readonly EditorInlineNode[],
   content: readonly EditorBlock[],
-): ToggleNode {
+): DetailsNode {
   return {
-    type: 'toggle',
+    type: 'details',
     attrs: { ...blockAttrs(), open },
-    content: [toggleSummary(summary), ...content],
+    content: [detailsSummary(summary), detailsContent(content)],
   };
 }
 
@@ -225,7 +230,7 @@ const fullDoc: EditorDoc = doc([
   codeBlock('const resposta = 42;', 'ts'),
   horizontalRule(),
   callout('warning', '⚠️', [paragraph([text('cuidado')])]),
-  toggle(true, [text('Resumo')], [paragraph([text('conteúdo do toggle')])]),
+  details(true, [text('Resumo')], [paragraph([text('conteúdo do details')])]),
   columns([column(6, [paragraph([text('esquerda')])]), column(6, [paragraph([text('direita')])])]),
   table([
     tableRow([
@@ -320,8 +325,9 @@ describe('vocabulário do documento', () => {
       'codeBlock',
       'horizontalRule',
       'callout',
-      'toggle',
-      'toggleSummary',
+      'details',
+      'detailsSummary',
+      'detailsContent',
       'columns',
       'column',
       'table',
@@ -522,6 +528,7 @@ describe('recusas do schema', () => {
       { type: 'codeBlock', attrs: { blockId: uid(), language: 'rust' }, content: [] },
       { type: 'databaseBlock', attrs: { blockId: uid(), view: 'table', sortDir: 'up' } },
       { type: 'imageBlock', attrs: { blockId: uid(), fileId: uid(), width: 101 } },
+      { type: 'imageBlock', attrs: { blockId: uid(), fileId: uid(), height: 9 } },
       {
         type: 'orderedList',
         attrs: { blockId: uid(), start: 1_000 },
@@ -609,7 +616,7 @@ describe('docToPlainText', () => {
     const first = docToPlainText(fullDoc);
     const second = docToPlainText(fullDoc);
     expect(first).toBe(second);
-    expect(first).toContain('conteúdo do toggle');
+    expect(first).toContain('conteúdo do details');
     expect(first).not.toContain('Legenda');
     expect(first).not.toContain('Tarefas');
   });
@@ -639,7 +646,7 @@ describe('docToMarkdown', () => {
       codeBlock('const a = 1;', 'ts'),
       horizontalRule(),
       callout('warning', '⚠️', [paragraph([text('cuidado')])]),
-      toggle(true, [text('Resumo')], [paragraph([text('conteúdo')])]),
+      details(true, [text('Resumo')], [paragraph([text('conteúdo')])]),
       columns([
         column(6, [paragraph([text('esquerda')])]),
         column(6, [paragraph([text('direita')])]),
