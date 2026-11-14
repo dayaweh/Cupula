@@ -227,6 +227,37 @@ describe('páginas: criação, leitura e listas', () => {
     expect((await call(app, `${API}/pages?parentId=${MISSING_ID}`, { cookie })).status).toBe(404);
   });
 
+  it('criação com documento valida fileId e o teto de 200 anexos (SEG-1-03)', async () => {
+    const { app, cookie } = await signedInNotes();
+    const imageDoc = (fileIds: readonly string[]) => ({
+      type: 'doc',
+      attrs: { version: 1 },
+      content: fileIds.map((fileId) => ({
+        type: 'imageBlock',
+        attrs: { blockId: randomUUID(), fileId },
+      })),
+    });
+
+    const missingFile = await call(app, `${API}/pages`, {
+      cookie,
+      json: { title: 'Fantasma', doc: imageDoc([randomUUID()]) },
+    });
+    expect(missingFile.status).toBe(404);
+    expect((await readError(missingFile)).code).toBe('not_found');
+
+    const tooMany = await call(app, `${API}/pages`, {
+      cookie,
+      json: {
+        title: 'Anexos demais',
+        doc: imageDoc(Array.from({ length: 201 }, () => randomUUID())),
+      },
+    });
+    expect(tooMany.status).toBe(409);
+    expect((await readError(tooMany)).code).toBe('conflict');
+    // Nada foi criado.
+    expect(await readItems(await call(app, `${API}/pages`, { cookie }))).toHaveLength(0);
+  });
+
   it('pagina por cursor sem repetir e recusa limite fora da faixa', async () => {
     const { app, cookie } = await signedInNotes();
     const created: string[] = [];
@@ -543,10 +574,14 @@ describe('conteúdo: revisão otimista, S3 e S4', () => {
     expect(tooDeep.status).toBe(400);
     expect((await readError(tooDeep)).code).toBe('validation_error');
 
+    // Só o bloco, sem texto, para o corpo ficar abaixo de 512 KiB: aqui o limite é o de nós.
     const tooManyNodes = {
       type: 'doc',
       attrs: { version: 1 },
-      content: Array.from({ length: 5_001 }, () => paragraph('x')),
+      content: Array.from({ length: 5_001 }, () => ({
+        type: 'paragraph',
+        attrs: { blockId: randomUUID() },
+      })),
     };
     expect((await saveContent(app, cookie, pageId, 2, tooManyNodes)).status).toBe(400);
 
@@ -565,7 +600,9 @@ describe('conteúdo: revisão otimista, S3 e S4', () => {
       })),
     };
     const tooBig = await saveContent(app, cookie, pageId, 2, huge);
-    expect([400, 413]).toContain(tooBig.status);
+    // A rota mede o documento antes do Zod e responde o `413` da tabela 5.1 (SEG-1-10).
+    expect(tooBig.status).toBe(413);
+    expect((await readError(tooBig)).code).toBe('payload_too_large');
     // Nada foi gravado pelas recusas: a revisão segue a da gravação válida.
     const detail = await readJson(await call(app, `${API}/pages/${pageId}`, { cookie }));
     expect(detail.revision).toBe(2);

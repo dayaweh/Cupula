@@ -48,7 +48,11 @@ export function createFileCard(document: Document, options: FileCardOptions): HT
   link.href = fileContentUrl(options.fileId);
   link.setAttribute('download', '');
   link.setAttribute('rel', 'noopener');
-  link.textContent = name;
+  // `<bdi>` isola o nome do resto da linha: uma marca de direção (U+202E) vinda do
+  // servidor não inverte a ordem visual do trecho seguinte (SEG-1-04).
+  const isolated = document.createElement('bdi');
+  isolated.textContent = name;
+  link.append(isolated);
   link.setAttribute('aria-label', t('editor.file.download', { name }));
   body.append(link);
 

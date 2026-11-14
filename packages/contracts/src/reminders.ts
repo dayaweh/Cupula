@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  blockIdSchema,
   cursorSchema,
   entityTypeSchema,
   idSchema,
@@ -42,7 +43,7 @@ export const reminderListQuerySchema = z.strictObject({
   status: z.string().max(64).regex(STATUS_LIST_PATTERN, 'Estado de lembrete inválido.').optional(),
   entityType: entityTypeSchema.optional(),
   entityId: idSchema.optional(),
-  blockId: idSchema.optional(),
+  blockId: blockIdSchema.optional(),
   cursor: cursorSchema.optional(),
   limit: pageLimitSchema,
 });
@@ -56,7 +57,7 @@ export const reminderCreateInputSchema = z
     entityType: entityTypeSchema.nullable().optional(),
     entityId: idSchema.nullable().optional(),
     /** Bloco da nota ao qual o lembrete está preso; só vale para `entityType: 'page'`. */
-    blockId: idSchema.nullable().optional(),
+    blockId: blockIdSchema.nullable().optional(),
   })
   .refine(sameEntityPair, 'Informe entityType e entityId juntos.')
   .refine(
@@ -86,7 +87,7 @@ export const reminderSchema = z.object({
   entityType: z.string().nullable(),
   entityId: z.string().nullable(),
   /** Opcional para que as respostas da fase 0 (sem a coluna preenchida) continuem válidas. */
-  blockId: idSchema.nullable().optional(),
+  blockId: blockIdSchema.nullable().optional(),
   createdAt: timestampSchema,
   updatedAt: timestampSchema,
 });

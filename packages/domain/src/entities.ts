@@ -28,13 +28,22 @@ function text(value: unknown): string {
  */
 function pageSearchDoc(row: JsonObject, db: CupulaDatabase): SearchDoc | null {
   const pageId = row.id;
-  if (typeof pageId !== 'string') {
+  const userId = row.userId;
+  if (typeof pageId !== 'string' || typeof userId !== 'string') {
     return null;
   }
+  // A leitura também é escopada por dono (SEG-1-08): `page_id` sozinho depende de o id ser
+  // único no banco inteiro. Numa base mesclada, o filtro impede indexar conteúdo alheio.
   const content = db
     .select({ body: pageContents.contentText })
     .from(pageContents)
-    .where(and(eq(pageContents.pageId, pageId), isNull(pageContents.deletedAt)))
+    .where(
+      and(
+        eq(pageContents.userId, userId),
+        eq(pageContents.pageId, pageId),
+        isNull(pageContents.deletedAt),
+      ),
+    )
     .get();
   return { title: text(row.title), body: content?.body ?? '' };
 }
@@ -54,6 +63,8 @@ export const noteTemplateEntity: EntityDefinition = {
   table: noteTemplates,
   linkable: false,
   undoable: true,
+  // O documento do modelo não entra no histórico (SEG-1-01).
+  contentColumns: ['contentJson'],
 };
 
 /**
@@ -97,6 +108,8 @@ export function createRegistry(): EntityRegistry {
     linkable: true,
     undoable: true,
     searchDoc: (row) => ({ title: text(row.originalName), body: text(row.extractedText) }),
+    // O texto extraído do arquivo não entra no histórico (SEG-1-01).
+    contentColumns: ['extractedText'],
   });
   registry.register({
     type: 'notification',

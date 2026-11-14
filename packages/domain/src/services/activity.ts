@@ -1,12 +1,12 @@
 import { and, desc, eq } from 'drizzle-orm';
 import type { ActivityEntry, ActivityListQuery, ActivityPage } from '@cupula/contracts';
 import { activityLog, scoped, touch } from '@cupula/db';
-import type { ActivityAction, ActivityLogEntry } from '@cupula/db';
+import type { ActivityAction, ActivityLogEntry, JsonObject } from '@cupula/db';
 import { afterCursor, toPage } from '../core.ts';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
 import { ConflictError, isUniqueViolation, NotFoundError, ValidationError } from '../errors.ts';
-import { sameSnapshot } from '../registry.ts';
+import { redactActivityRow, sameSnapshot } from '../registry.ts';
 import type { EntityRegistry } from '../registry.ts';
 
 const UNDO_SUMMARY: Record<Exclude<ActivityAction, 'custom'>, string> = {
@@ -45,6 +45,19 @@ export interface ActivityService {
 export function createActivityService(core: Core): ActivityService {
   const { db, registry } = core;
 
+  /**
+   * Retrato para a API sem as colunas de conteúdo. Vale também para linhas gravadas antes da
+   * correção de SEG-1-01: o histórico antigo de arquivo ou modelo não volta a aparecer em
+   * claro na tela (a exportação aplica a mesma limpeza em `exporter.ts`).
+   */
+  function publicSnapshot(entityType: string, value: JsonObject | null): JsonObject | null {
+    if (value === null) {
+      return null;
+    }
+    const definition = registry.find(entityType);
+    return definition === undefined ? value : redactActivityRow(definition, value);
+  }
+
   function toEntry(row: ActivityLogEntry): ActivityEntry {
     return {
       id: row.id,
@@ -54,8 +67,8 @@ export function createActivityService(core: Core): ActivityService {
       entityType: row.entityType,
       entityId: row.entityId,
       summary: row.summary,
-      before: row.beforeJson,
-      after: row.afterJson,
+      before: publicSnapshot(row.entityType, row.beforeJson),
+      after: publicSnapshot(row.entityType, row.afterJson),
       requestId: row.requestId,
       undoneAt: row.undoneAt,
       undoOfId: row.undoOfId,

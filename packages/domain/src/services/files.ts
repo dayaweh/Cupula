@@ -262,7 +262,10 @@ export function createFilesService(core: Core): FilesService {
               .from(files)
               .where(and(scoped(files, ctx.userId), eq(files.id, id)))
               .get();
-            return row === undefined ? null : toJsonObject({ ...row, extractedText: null });
+            // `undefined` sai do retrato: o registro já remove `extractedText` do histórico,
+            // e aqui ele nem aparece (nem como nulo), para os dois lados da comparação serem
+            // iguais no desfazer do upload.
+            return row === undefined ? null : toJsonObject({ ...row, extractedText: undefined });
           },
         };
         return core.mutate(ctx, spec, () => {

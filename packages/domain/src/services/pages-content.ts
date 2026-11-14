@@ -40,6 +40,7 @@ import {
 import type {
   Attachment,
   CupulaDatabase,
+  FileRecord,
   JsonObject,
   JsonValue,
   NoteDbField as NoteDbFieldRow,
@@ -118,8 +119,12 @@ export function validatePageContentDoc(value: unknown): EditorDoc {
   return parsed.data;
 }
 
-/** Bytes UTF-8 do JSON do documento; o teto de 512 KiB é conferido antes do Zod (seção 6.4). */
-function documentBytes(value: unknown): number {
+/**
+ * Bytes UTF-8 do JSON do documento; o teto de 512 KiB é conferido antes do Zod (seção 6.4).
+ * Exportado para a rota medir o corpo antes da validação do schema e responder `413` de
+ * verdade (SEG-1-10).
+ */
+export function pageDocumentBytes(value: unknown): number {
   let serialized: unknown;
   try {
     serialized = JSON.stringify(value);
@@ -347,6 +352,31 @@ function allFileIdsOwned(
       .all()
       .map((row) => row.id),
   );
+}
+
+/**
+ * Anexos citados pelo documento: teto de 200 e dono de cada `fileId` (seções 2.10 e 6.4).
+ * É a mesma validação usada no `saveContent`, na criação de página e nos modelos — criar e
+ * editar não podem aceitar um documento que o próximo salvamento recusaria (SEG-1-03).
+ * Devolve os ids únicos na ordem do documento para quem vai reconciliar `attachments`.
+ */
+export function assertDocumentFileRefs(
+  db: CupulaDatabase,
+  userId: string,
+  doc: EditorDoc,
+): string[] {
+  const fileIds = collectFileIds(doc);
+  if (fileIds.length > MAX_ATTACHMENTS_PER_PAGE) {
+    throw new ConflictError(TOO_MANY_ATTACHMENTS_MESSAGE);
+  }
+  // Arquivo de outro usuário ou inexistente é 404, não vínculo silencioso (S3).
+  const owned = allFileIdsOwned(db, userId, fileIds);
+  for (const fileId of fileIds) {
+    if (!owned.has(fileId)) {
+      throw new NotFoundError(FILE_MISSING_MESSAGE);
+    }
+  }
+  return fileIds;
 }
 
 /**
@@ -798,9 +828,9 @@ async function purgePages(
       .run();
   });
 
-  // 6. depois do commit: arquivo sem nenhuma referência perde a linha e o blob.
-  let deletedFiles = 0;
-  let deletedBlobs = 0;
+  // 6. arquivo sem nenhuma referência perde a linha, o histórico e o blob. O conjunto é
+  // decidido depois das páginas saírem, para a trava enxergar o banco já sem elas.
+  const purgedFiles: FileRecord[] = [];
   for (const fileId of plan.fileIds) {
     if (fileStillReferenced(db, fileId)) {
       continue;
@@ -810,14 +840,38 @@ async function purgePages(
       .from(files)
       .where(and(eq(files.userId, userId), eq(files.id, fileId)))
       .get();
-    if (row === undefined) {
-      continue;
+    if (row !== undefined) {
+      purgedFiles.push(row);
     }
-    core.syncSearch(userId, 'file', fileId, null);
-    db.delete(files)
-      .where(and(eq(files.userId, userId), eq(files.id, fileId)))
-      .run();
-    deletedFiles += 1;
+  }
+
+  // 7. o histórico das entidades `file` apagadas sai junto (SEG-1-02): sem isto o
+  // `activity_log` continuaria com nome, hash e o texto extraído de um anexo que não existe
+  // mais. Arquivo ainda citado por outra nota fica de fora e mantém o histórico.
+  let deletedBlobs = 0;
+  if (purgedFiles.length > 0) {
+    core.transaction(() => {
+      const fileIds = purgedFiles.map((row) => row.id);
+      db.delete(activityLog)
+        .where(
+          and(
+            eq(activityLog.userId, userId),
+            eq(activityLog.entityType, 'file'),
+            inArray(activityLog.entityId, fileIds),
+          ),
+        )
+        .run();
+      for (const row of purgedFiles) {
+        core.syncSearch(userId, 'file', row.id, null);
+        db.delete(files)
+          .where(and(eq(files.userId, userId), eq(files.id, row.id)))
+          .run();
+      }
+    });
+  }
+
+  // O blob sai depois do commit; falha aqui não desfaz a exclusão (o job cobre depois).
+  for (const row of purgedFiles) {
     try {
       await core.fileStore.delete(row.storageKey);
       deletedBlobs += 1;
@@ -833,7 +887,7 @@ async function purgePages(
 
   return {
     pages: plan.pageRows.length,
-    files: deletedFiles,
+    files: purgedFiles.length,
     blobs: deletedBlobs,
     links: plan.linkIds.length,
   };
@@ -1012,19 +1066,10 @@ export interface PagesContentService {
 export function createPagesContentService(core: Core, deps: PagesContentDeps): PagesContentService {
   const { db } = core;
 
-  function assertFilesOwned(ctx: Ctx, fileIds: readonly string[]): void {
-    const owned = allFileIdsOwned(db, ctx.userId, fileIds);
-    for (const fileId of fileIds) {
-      if (!owned.has(fileId)) {
-        throw new NotFoundError(FILE_MISSING_MESSAGE);
-      }
-    }
-  }
-
   return {
     saveContent(ctx, id, input) {
       // Teto de bytes antes do Zod: 5 000 nós já custam caro, 512 KiB custa mais (6.4).
-      if (documentBytes(input.doc) > NOTE_LIMITS.contentBytes) {
+      if (pageDocumentBytes(input.doc) > NOTE_LIMITS.contentBytes) {
         throw new PayloadTooLargeError(`O documento passa de ${NOTE_LIMITS.contentBytes} bytes.`);
       }
       const doc = validatePageContentDoc(input.doc);
@@ -1032,12 +1077,7 @@ export function createPagesContentService(core: Core, deps: PagesContentDeps): P
       if (stored.bytes > NOTE_LIMITS.contentBytes) {
         throw new PayloadTooLargeError(`O documento passa de ${NOTE_LIMITS.contentBytes} bytes.`);
       }
-      const fileIds = collectFileIds(doc);
-      if (fileIds.length > MAX_ATTACHMENTS_PER_PAGE) {
-        throw new ConflictError(TOO_MANY_ATTACHMENTS_MESSAGE);
-      }
-      // Arquivo de outro usuário ou inexistente é 404, não vínculo silencioso (S3).
-      assertFilesOwned(ctx, fileIds);
+      const fileIds = assertDocumentFileRefs(db, ctx.userId, doc);
 
       return core.transaction(() => {
         findLive(db, ctx.userId, id);

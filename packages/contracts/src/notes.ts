@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  blockIdSchema,
   colorSchema,
   cursorSchema,
   idSchema,
@@ -412,7 +413,7 @@ export type NoteDbFieldInput = z.infer<typeof noteDbFieldInputSchema>;
 export const noteDbFieldSchema = z.object({
   id: idSchema,
   pageId: idSchema,
-  blockId: idSchema,
+  blockId: blockIdSchema,
   key: z.string(),
   label: z.string(),
   fieldType: noteDbFieldTypeSchema,
@@ -451,7 +452,7 @@ export type NoteDbValue = z.infer<typeof noteDbValueSchema>;
 export const noteDbRowSchema = z.object({
   id: idSchema,
   pageId: idSchema,
-  blockId: idSchema,
+  blockId: blockIdSchema,
   values: z.record(z.string(), noteDbValueSchema),
   position: z.int().min(0),
   createdAt: timestampSchema,
@@ -540,13 +541,13 @@ export type PageVersionParams = z.infer<typeof pageVersionParamsSchema>;
 
 export const noteDbBlockParamsSchema = z.strictObject({
   id: idSchema,
-  blockId: idSchema,
+  blockId: blockIdSchema,
 });
 export type NoteDbBlockParams = z.infer<typeof noteDbBlockParamsSchema>;
 
 export const noteDbRowParamsSchema = z.strictObject({
   id: idSchema,
-  blockId: idSchema,
+  blockId: blockIdSchema,
   rowId: idSchema,
 });
 export type NoteDbRowParams = z.infer<typeof noteDbRowParamsSchema>;

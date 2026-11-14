@@ -90,7 +90,9 @@ async function seeded(): Promise<Seeded> {
 function expectDownloadHeaders(response: Response): string {
   expect(response.headers.get('content-type')).toBe('text/markdown; charset=utf-8');
   expect(response.headers.get('x-content-type-options')).toBe('nosniff');
-  expect(response.headers.get('content-security-policy')).toBe("sandbox; default-src 'none'");
+  expect(response.headers.get('content-security-policy')).toBe(
+    "sandbox; default-src 'none'; frame-ancestors 'none'",
+  );
   expect(response.headers.get('cache-control')).toBe('private, no-store');
 
   const disposition = response.headers.get('content-disposition') ?? '';

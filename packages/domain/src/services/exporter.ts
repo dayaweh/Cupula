@@ -5,10 +5,12 @@ import { z } from 'zod';
 import type { ExportResult } from '@cupula/contracts';
 import { decryptBlob } from '@cupula/crypto';
 import { dumpTable, files, listTables } from '@cupula/db';
-import type { TableRow } from '@cupula/db';
+import type { JsonObject, TableRow } from '@cupula/db';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
 import { EXPORTS_DIR, FILES_DIR } from '../paths.ts';
+import { redactActivityRow } from '../registry.ts';
+import type { EntityRegistry } from '../registry.ts';
 import { folderStamp } from '../time.ts';
 
 export const EXPORT_DATA_FILE = 'data.json';
@@ -43,6 +45,44 @@ export const exportDataSchema = z.strictObject({
 });
 export type ExportData = z.infer<typeof exportDataSchema>;
 
+/** Retrato JSON gravado em `activity_log`; qualquer coisa fora de objeto é ignorada. */
+function parseSnapshot(value: string | number | null): JsonObject | null {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    return null;
+  }
+  return Object.fromEntries(Object.entries(parsed));
+}
+
+/**
+ * Linhas antigas de `activity_log` ainda podem ter o conteúdo de arquivo ou de modelo no
+ * retrato (gravado antes da correção de SEG-1-01). A exportação aplica a mesma limpeza do
+ * retrato novo, então nem histórico antigo sai em claro no `data.json`.
+ */
+function sanitizeActivityRow(registry: EntityRegistry, row: TableRow): TableRow {
+  const entityType = row['entity_type'];
+  const definition = typeof entityType === 'string' ? registry.find(entityType) : undefined;
+  if (definition?.contentColumns === undefined) {
+    return row;
+  }
+  const result: TableRow = { ...row };
+  for (const key of ['before_json', 'after_json'] as const) {
+    const snapshot = parseSnapshot(result[key] ?? null);
+    if (snapshot !== null) {
+      result[key] = JSON.stringify(redactActivityRow(definition, snapshot));
+    }
+  }
+  return result;
+}
+
 export interface ExporterService {
   /** Grava `exports/<carimbo>/` em claro: `data.json` e `files/<id>` decifrados. */
   exportAll(ctx: Ctx): Promise<ExportResult>;
@@ -76,7 +116,11 @@ export function createExporterService(core: Core): ExporterService {
           const dump: Record<string, TableRow[]> = {};
           for (const table of listTables(core.handle)) {
             if (!EXPORT_EXCLUDED_TABLES.includes(table)) {
-              dump[table] = dumpTable(core.handle, table);
+              const rows = dumpTable(core.handle, table);
+              dump[table] =
+                table === 'activity_log'
+                  ? rows.map((row) => sanitizeActivityRow(core.registry, row))
+                  : rows;
             }
           }
           return dump;

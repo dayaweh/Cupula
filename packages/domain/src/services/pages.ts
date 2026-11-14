@@ -35,7 +35,7 @@ import { ConflictError, IntegrityError, NotFoundError, ValidationError } from '.
 import { assertBelowLimit, toJsonObject } from '../registry.ts';
 import type { UndoHandler } from '../registry.ts';
 import { createPageLinksService } from './page-links.ts';
-import { createPagesContentService } from './pages-content.ts';
+import { assertDocumentFileRefs, createPagesContentService } from './pages-content.ts';
 import type { AutoVersionFn, PageContentSaveInput, PageExport } from './pages-content.ts';
 
 /**
@@ -849,6 +849,9 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
 
           const now = ctx.now();
           const doc = initialDoc(ctx, input);
+          // Criação com documento ou modelo passa pela mesma checagem do salvamento:
+          // `fileId` existe e é do usuário, e o teto de 200 anexos vale (SEG-1-03).
+          assertDocumentFileRefs(db, ctx.userId, doc);
           const stored = storedPageContent(doc);
           const title = input.title ?? '';
           const titleKey = tagNameKey(title);

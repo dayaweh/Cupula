@@ -767,9 +767,10 @@ describe('S13: CSP final do documento e das respostas de arquivo', () => {
       call(app, `${API}/files/${png}/meta`, { cookie }),
     ]);
 
-    // Conteúdo do usuário que não é PDF: nenhuma moldura.
+    // Conteúdo do usuário que não é PDF: nenhuma moldura, nem por CSP (SEG-1-09).
     for (const response of [pngResponse, htmlResponse]) {
       expect(response.headers.get('content-security-policy')).toBe(USER_CONTENT_CSP);
+      expect(USER_CONTENT_CSP).toContain("frame-ancestors 'none'");
       expect(response.headers.get('x-frame-options')).toBe('DENY');
     }
     // Metadados nunca são moldura, nem os do PDF.

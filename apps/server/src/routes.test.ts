@@ -506,6 +506,7 @@ const CONTRACT_ROUTES: readonly (readonly [string, string])[] = [
   ['get', '/pages/trash'],
   ['delete', '/pages/trash'],
   ['get', '/pages/graph'],
+  ['get', '/pages/link-targets'],
   ['get', '/pages/{id}'],
   ['patch', '/pages/{id}'],
   ['delete', '/pages/{id}'],

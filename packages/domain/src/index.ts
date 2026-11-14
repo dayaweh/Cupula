@@ -60,6 +60,7 @@ export type {
 export type { FileContent, FileUploadInput } from './services/files.ts';
 export { dispositionFor, sanitizeFileName } from './services/file-type.ts';
 export { DEFAULT_LIFE_AREAS } from './services/life-areas.ts';
+export { pageDocumentBytes } from './services/pages-content.ts';
 
 export { importExport, restoreBackup } from './cli.ts';
 export type { ImportExportOptions, RestoreBackupOptions, RestoreBackupResult } from './cli.ts';

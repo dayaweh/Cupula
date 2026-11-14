@@ -751,6 +751,17 @@ describe('docToMarkdown', () => {
     expect(markdown).toContain('\\[link\\]');
   });
 
+  it('bloco de código também não deixa HTML cru no .md (SEG-1-11)', () => {
+    const value = doc([codeBlock('</script><script>alert(1)</script>', 'ts')]);
+    const markdown = docToMarkdown(value);
+
+    expect(markdown).not.toContain('</script>');
+    expect(markdown).not.toContain('<script>');
+    expect(markdown).toContain('&lt;/script&gt;&lt;script&gt;alert(1)&lt;/script&gt;');
+    // A cerca continua envolvendo tudo: o conteúdo escapado não sai do bloco.
+    expect(markdown).toContain('```ts');
+  });
+
   it('codifica parênteses do href para não quebrar o link Markdown', () => {
     const value = doc([paragraph([text('link', [link('https://exemplo.com/a(b)c')])])]);
     expect(docToMarkdown(value)).toContain('[link](https://exemplo.com/a%28b%29c)');

@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNotNull, isNull, ne, or } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type {
   EditorDoc,
@@ -8,8 +8,9 @@ import type {
   PageGraphQuery,
   PageLink,
   PageLinkList,
+  PageLinkTargetList,
 } from '@cupula/contracts';
-import { LIMITS } from '@cupula/contracts';
+import { LIMITS, LINK_TARGET_ITEMS } from '@cupula/contracts';
 import { links, newId, pages, scoped, softDelete, taggings, touch } from '@cupula/db';
 import type { JsonObject, JsonValue, Link as LinkRow, Page as PageRow } from '@cupula/db';
 import type { Core } from '../core.ts';
@@ -93,6 +94,8 @@ export interface PageLinksService {
   outgoing(ctx: Ctx, pageId: string, query: PageLinkQuery): PageOutgoingLinkList;
   /** Nós e arestas de `mentions`, com teto de 500 nós / 2 000 arestas (seção 2.15). */
   graph(ctx: Ctx, query: PageGraphQuery): PageGraph;
+  /** Autocomplete do `[[ ]]`: títulos normalizados, só páginas vivas, até 10 (seção 4.2). */
+  linkTargets(ctx: Ctx, term: string): PageLinkTargetList;
 }
 
 /* ------------------------------------------------------------------------------------------------
@@ -615,7 +618,14 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
                   or(inArray(links.sourceId, chunk), inArray(links.targetId, chunk)),
                 ),
               )
+              .orderBy(asc(links.createdAt), asc(links.id))
+              // Teto proporcional ao contrato: sem ele, um hub com dezenas de milhares de
+              // vínculos carregava tudo antes de cortar em 500 nós (SEG-1-07).
+              .limit(LIMITS.graphEdges + 1)
               .all();
+            if (rows.length > LIMITS.graphEdges) {
+              truncated = true;
+            }
             for (const row of rows) {
               if (row.targetId === null) continue;
               if (inChunk.has(row.sourceId)) neighbours.add(row.targetId);
@@ -688,6 +698,7 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
           .from(links)
           .where(and(mentionLink(ctx), isNotNull(links.targetId), inArray(links.sourceId, chunk)))
           .orderBy(asc(links.createdAt), asc(links.id))
+          .limit(LIMITS.graphEdges + 1)
           .all();
         for (const row of rows) {
           if (row.targetId === null) continue;
@@ -707,6 +718,22 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
       }
 
       return { nodes, edges, truncated };
+    },
+
+    linkTargets(ctx, term) {
+      const titleKey = keyOf(term);
+      if (titleKey.length === 0) {
+        return { items: [] };
+      }
+      // `instr` compara o título normalizado sem curinga: `%` e `_` digitados são texto.
+      const rows = db
+        .select({ id: pages.id, title: pages.title, icon: pages.icon })
+        .from(pages)
+        .where(and(scoped(pages, ctx.userId), sql`instr(${pages.titleKey}, ${titleKey}) > 0`))
+        .orderBy(asc(pages.titleKey), asc(pages.id))
+        .limit(LINK_TARGET_ITEMS)
+        .all();
+      return { items: rows };
     },
   };
 }

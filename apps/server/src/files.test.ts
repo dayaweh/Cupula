@@ -29,7 +29,7 @@ const PDF = Buffer.from(
   '%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n',
   'latin1',
 );
-const USER_CONTENT_CSP = "sandbox; default-src 'none'";
+const USER_CONTENT_CSP = "sandbox; default-src 'none'; frame-ancestors 'none'";
 const ACTIVE_MARKUP = '<!doctype html><script>alert(1)</script>';
 
 function upload(
@@ -176,7 +176,7 @@ describe('arquivos', () => {
     expect(download.headers.get('content-type')).toBe('image/svg+xml');
     expect(download.headers.get('content-disposition')).toMatch(/^attachment;/);
     expect(download.headers.get('content-security-policy')).toBe(USER_CONTENT_CSP);
-    expect(download.headers.get('content-security-policy')).not.toContain('frame-ancestors');
+    expect(download.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
     expect(download.headers.get('x-frame-options')).toBe('DENY');
   });
 
@@ -217,6 +217,22 @@ describe('arquivos', () => {
       /^inline; filename="[^"\\\r\n/]*"; filename\*=UTF-8''[A-Za-z0-9._~%-]+$/,
     );
     expect(header).not.toContain('..');
+  });
+
+  it('campo multipart desconhecido, inclusive __proto__, dá 400 (SEG-1-13)', async () => {
+    const signed = await signedIn();
+    for (const name of ['__proto__', 'constructor', 'campoExtra']) {
+      const form = new FormData();
+      form.set('file', new File(['conteúdo'], 'neutro.txt'));
+      form.set(name, 'x');
+      const response = await call(signed.app, `${API}/files`, {
+        method: 'POST',
+        cookie: signed.cookie,
+        body: form,
+      });
+      expect(response.status, name).toBe(400);
+      expect((await readError(response)).code).toBe('validation_error');
+    }
   });
 
   it('S5: nome com </script>, CRLF, RTL e .. sai escapado e com filename* correto', async () => {

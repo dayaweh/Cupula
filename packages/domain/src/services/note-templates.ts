@@ -24,6 +24,7 @@ import {
 } from '../errors.ts';
 import { BUILTIN_NOTE_TEMPLATES, findBuiltinNoteTemplate } from '../note-templates.ts';
 import { assertBelowLimit, toJsonObject } from '../registry.ts';
+import { assertDocumentFileRefs } from './pages-content.ts';
 
 /**
  * `NoteTemplatesService` (contrato da fase 1, seções 2.12, 4.6, 5.4 e 9.2 B5).
@@ -176,6 +177,8 @@ export function createNoteTemplatesService(core: Core, pages: PageCreator): Note
     create(ctx, input) {
       const id = newId();
       const doc = parseDoc(input.doc);
+      // Mesmo caminho do `saveContent` (SEG-1-03): dono dos anexos e teto de 200.
+      assertDocumentFileRefs(db, ctx.userId, doc);
       const nameKey = tagNameKey(input.name);
       return guardDuplicate(() =>
         core.mutate(
@@ -219,6 +222,9 @@ export function createNoteTemplatesService(core: Core, pages: PageCreator): Note
         throw new NotFoundError(MISSING_MESSAGE);
       }
       const doc = input.doc === undefined ? undefined : parseDoc(input.doc);
+      if (doc !== undefined) {
+        assertDocumentFileRefs(db, ctx.userId, doc);
+      }
       return guardDuplicate(() =>
         core.mutate(
           ctx,
@@ -227,6 +233,10 @@ export function createNoteTemplatesService(core: Core, pages: PageCreator): Note
             entityType: 'note_template',
             entityId: ref,
             summary: 'Modelo alterado',
+            // O documento não entra no retrato (SEG-1-01), então trocar só o conteúdo não
+            // pode ser desfeito: sem o retrato, o desfazer devolveria metadados e deixaria
+            // o documento novo no lugar.
+            ...(doc === undefined ? {} : { undoable: false }),
           },
           () => {
             const row = findOwn(ctx, ref);

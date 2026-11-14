@@ -12,6 +12,7 @@ import path from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  activityLog,
   attachments,
   files as filesTable,
   newId,
@@ -391,6 +392,57 @@ describe('armazenamento', () => {
     // Sem o texto no retrato, o desfazer do upload não é oferecido (o binário continua).
     expect(textEntry?.undoable).toBe(false);
     expect(() => activity.undo(ctx, textEntry?.id ?? '')).toThrow(ValidationError);
+  });
+
+  it('exclusão de arquivo de texto não leva o texto ao histórico e continua desfazível (SEG-1-01)', async () => {
+    const marker = 'TEXTO-APAGADO-QUE-NAO-PODE-FICAR-NO-LOG';
+    const meta = await files.upload(ctx, {
+      bytes: Buffer.from(`linha 1\n${marker}\nlinha 3`),
+      originalName: 'diario.txt',
+    });
+    files.delete(ctx, meta.id);
+
+    const { activity } = env.vault.services;
+    const entry = activity.list(ctx, { limit: 10, entityType: 'file', entityId: meta.id }).items[0];
+    expect(entry?.action).toBe('delete');
+    expect(JSON.stringify(entry)).not.toContain(marker);
+    expect(entry?.before).not.toHaveProperty('extractedText');
+    expect(entry?.before?.['extractedTextSha256']).toMatch(/^[0-9a-f]{64}$/);
+    expect(entry?.before?.['extractedTextBytes']).toBeGreaterThan(0);
+
+    // O desfazer da exclusão não precisa do texto: só de `deletedAt`.
+    activity.undo(ctx, entry?.id ?? '');
+    await expect(files.getContent(ctx, meta.id)).resolves.toBeDefined();
+    expect((await files.getContent(ctx, meta.id)).bytes.toString()).toContain(marker);
+  });
+
+  it('histórico gravado antes da correção é servido sem o texto (SEG-1-01)', async () => {
+    const marker = 'HISTORICO-ANTIGO-QUE-NAO-PODE-REAPARECER';
+    const meta = await files.upload(ctx, {
+      bytes: Buffer.from(marker),
+      originalName: 'antigo.txt',
+    });
+    const handle = await rawHandle(env.dataDir);
+    try {
+      handle.db
+        .update(activityLog)
+        .set({
+          beforeJson: { extractedText: marker },
+          afterJson: { extractedText: marker },
+        })
+        .where(eq(activityLog.entityId, meta.id))
+        .run();
+    } finally {
+      handle.close();
+    }
+
+    const entry = env.vault.services.activity.list(ctx, {
+      limit: 10,
+      entityType: 'file',
+      entityId: meta.id,
+    }).items[0];
+    expect(JSON.stringify(entry)).not.toContain(marker);
+    expect(entry?.before?.['extractedTextSha256']).toMatch(/^[0-9a-f]{64}$/);
   });
 
   it('o histórico do upload não guarda o conteúdo', async () => {

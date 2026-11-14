@@ -46,6 +46,15 @@ const ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 export const idSchema = z.string().regex(ID_PATTERN, 'Identificador inválido.');
 export type Id = z.infer<typeof idSchema>;
 
+/**
+ * `blockId` de um nó do documento não é id de entidade: o editor gera UUID v4
+ * (`crypto.randomUUID`) e o banco, v7 (`newId`). A única regra comum é o UUID canônico em
+ * minúsculas, de qualquer versão (SEG-1-05). Usar `idSchema` aqui recusaria todo bloco criado
+ * pelo editor.
+ */
+export const blockIdSchema = z.string().regex(ID_PATTERN, 'Identificador de bloco inválido.');
+export type BlockId = z.infer<typeof blockIdSchema>;
+
 export const idParamsSchema = z.strictObject({ id: idSchema });
 export type IdParams = z.infer<typeof idParamsSchema>;
 

@@ -353,3 +353,76 @@ Verificação do repositório (14/11/2026; nenhum código foi alterado por esta 
 - `npx vitest run packages/editor packages/contracts`: 24 arquivos, 351 testes, todos verdes.
 - `npx vitest run`: com o paralelismo padrão, a máquina derrubou workers nativos em execuções diferentes (`page-links.test.ts` exit 134, `routes/pages.test.ts` exit 3221226505, `packages/crypto/src/keystore.test.ts` exit 3221225477) e numa delas houve também 1 falha de teste que não se reproduziu isolada nem nas duas execuções com 4 workers. Os três arquivos passam sozinhos (12, 16 e 41 testes); a causa provável é a carga da máquina (outras pistas em paralelo, 83 workers, argon2/SQLCipher nativos), não asserção. Repetição com `--maxWorkers=4`, duas vezes: **83 arquivos, 1 344 testes, todos verdes**, em 56,99 s e 57,47 s.
 - `npx prettier --check docs/seguranca/fase-1.md`: aprovado; `npx eslint docs/seguranca/fase-1.md`: ignorado por não haver configuração para Markdown (0 erros).
+
+## Corre��es aplicadas
+
+Data: 14/11/2026. Feitas pelo agente SEGFIX da fase 1, sem alterar o relat�rio do auditor acima. Verifica��o na raiz: `npm run typecheck` sem erros; `npx eslint` nos arquivos alterados, sem avisos; `npx prettier --write` nos mesmos arquivos; `npx vitest run --maxWorkers=4`: **85 arquivos, 1 375 testes, todos verdes** (61,48 s). N�o houve altera��o de decis�o de contrato: `GET /pages/link-targets`, o `413` de tamanho e o teto de 200 anexos j� estavam em `docs/contratos/fase-1.md`; `blockIdSchema` � um auxiliar interno com a mesma regra de UUID can�nico em min�sculas que o contrato j� descrevia.
+
+### SEG-1-01: conte�do de arquivo e de modelo fora do hist�rico e da exporta��o
+
+- `EntityDefinition.contentColumns` (`packages/domain/src/registry.ts`) marca as colunas que nunca entram no retrato de atividade: `files.extractedText` e `note_templates.contentJson`. `EntityRegistry.snapshot` troca o valor por `<coluna>Bytes` e `<coluna>Sha256`, ent�o o retrato continua compar�vel e detecta mudan�a sem guardar o conte�do. O upload de arquivo passou a omitir `extractedText` do retrato.
+- `ActivityService.list` aplica a mesma limpeza ao devolver `before`/`after` e `ExporterService.exportAll` limpa as linhas de `activity_log` antes de gravar o `data.json`: hist�rico gravado antes da corre��o tamb�m n�o reaparece em claro na tela nem na exporta��o. O arquivo e o modelo em si continuam na exporta��o, como dados que s�o.
+- Desfazer: exclus�o/restaura��o e altera��o de metadados continuam desfaz�veis; o desfazer da exclus�o de um `.txt` s� precisa de `deletedAt`. Trocar **s� o documento** de um modelo deixou de ser oferecido como desfazer (`undoable: false`), porque sem o conte�do no retrato o desfazer devolveria apenas os metadados e deixaria o documento novo no lugar.
+- Testes: `packages/domain/src/services/files.test.ts` (exclus�o de texto n�o leva o texto, segue desfaz�vel, hist�rico antigo � servido sem o texto), `note-templates.test.ts` (create/update/delete sem conte�do no `activity_log`, `undoable` falso na troca de documento) e `packages/domain/src/backup.test.ts` (exporta��o sem o texto do arquivo, do modelo e de uma linha antiga).
+
+### SEG-1-02: a purga apaga o hist�rico dos arquivos que apaga
+
+- `purgePages` decide o conjunto de arquivos sem refer�ncia depois de apagar as linhas de `pages` e, na mesma transa��o que remove cada `files`, apaga `activity_log` com `entity_type = 'file'` e `entity_id` nesse conjunto. Arquivo ainda citado por outra nota continua com linha, blob e hist�rico.
+- Teste: `packages/domain/src/services/pages-content.test.ts` (S12) com upload de `diario.txt`, exclus�o l�gica, lixeira e purga: a linha de `files`, o hist�rico `file` e o texto somem.
+
+### SEG-1-03: cria��o de p�gina e modelos validam o documento
+
+- `assertDocumentFileRefs(db, userId, doc)` em `pages-content.ts` � a fun��o �nica do `saveContent`: teto de 200 `fileId` distintos e exist�ncia/dono de cada um. `PagesService.create` (inclusive por `templateRef` e por `doc`) e `NoteTemplatesService.create`/`update` chamam essa fun��o antes de gravar.
+- Testes: `note-templates.test.ts` (modelo e p�gina com `fileId` inexistente ? 404; 201 anexos ? 409; PATCH de modelo) e rotas em `apps/server/src/routes/pages.test.ts` e `templates.test.ts`.
+
+### SEG-1-04 (parte do editor): nome do cart�o em `<bdi>`
+
+- `packages/editor/src/nodes/file-card.ts` envolve o nome exibido em `<bdi>`, ent�o U+202E e outras marcas de dire��o n�o invertem a ordem visual do trecho seguinte. A parte das telas (`apps/web`) fica com o outro agente.
+- Teste novo: `packages/editor/src/nodes/file-card.test.tsx` com `fatura\u202Egnp.exe`.
+
+### SEG-1-05: `blockId` � validado por schema pr�prio
+
+- `blockIdSchema` em `packages/contracts/src/common.ts`: UUID can�nico em min�sculas, qualquer vers�o. Substitui `idSchema` nos campos de `blockId` de `notes.ts`, `reminders.ts` e `notes-doc.ts`; `note-databases.ts` deixa de usar `isId` (v7) e usa o schema.
+- O teste de ponta a ponta `apps/server/src/routes/note-databases.test.ts` passou a gerar todos os `blockId` com `crypto.randomUUID()` (v4), como o editor faz: campos, linhas, PATCH e DELETE deixam de responder 400.
+
+### SEG-1-06: `GET /pages/link-targets`
+
+- `PageLinksService.linkTargets` busca por t�tulo normalizado (`instr` em `pages.title_key`, sem curinga), s� p�ginas vivas do usu�rio, at� 10 itens. A rota est� em `routes/page-links.ts` e � registrada antes de `/pages/{id}` (o m�dulo j� era chamado antes de `registerPageRoutes` em `app.ts`). Entrou em `CONTRACT_ROUTES`.
+- Testes: dom�nio (`page-links.test.ts`: busca, teto de 10, lixeira e outro usu�rio) e HTTP (`routes/page-links.test.ts`: 200 com t�tulos, 400 para `q` vazio/longo; a rota n�o cai em `/pages/{id}`).
+
+### SEG-1-07: teto na consulta de vizinhos do grafo
+
+- As consultas de vizinhan�a e de arestas em `page-links.ts` ganharam `limit(LIMITS.graphEdges + 1)` e ordem determin�stica; ao passar de 2 000 linhas a resposta marca `truncated`. O grafo continua limitado a 500 n�s/2 000 arestas.
+- Teste: `page-links.test.ts` com um hub e mais de 2 000 v�nculos: a resposta trunca em vez de ler todos.
+
+### SEG-1-08: `pageSearchDoc` filtra por usu�rio
+
+- A leitura de `page_contents` no documento de busca agora comp�e `user_id` al�m de `page_id` (`entities.ts`).
+- Teste: `services/services.test.ts` insere uma linha de conte�do de outro usu�rio com o mesmo `page_id`, reindexa e confirma que o marcador alheio n�o entra na busca.
+
+### SEG-1-09: CSP do conte�do do usu�rio com `frame-ancestors 'none'`
+
+- `USER_CONTENT_CSP` virou `sandbox; default-src 'none'; frame-ancestors 'none'`. O PDF continua com `sandbox; default-src 'none'; frame-ancestors 'self'` e `X-Frame-Options: SAMEORIGIN`; o resto segue `DENY`.
+- Testes S13 ajustados em `apps/server/src/files.test.ts` (afirmava a aus�ncia da diretiva), `security.test.ts` e `routes/page-export.test.ts`.
+
+### SEG-1-10: documento grande responde 413 de verdade
+
+- `registerPageRoutes` registra um middleware em `/pages/:id/content` que l� o corpo j� cacheado e, quando ele passa de 512 KiB, mede o `doc` com `pageDocumentBytes` antes do Zod; acima do teto responde `PayloadTooLargeError` (413). Abaixo do teto nada muda e o servi�o continua conferindo o tamanho.
+- Teste S4 em `apps/server/src/routes/pages.test.ts` agora exige **413** com `payload_too_large` (antes aceitava 400/413). O caso de 5 001 n�s foi ajustado para n�o passar tamb�m do teto de bytes, preservando a asser��o de 400 por n�s.
+
+### SEG-1-11: bloco de c�digo sem HTML cru na exporta��o
+
+- `docToMarkdown` escapa `<` e `>` do texto de `codeBlock` (`&lt;`/`&gt;`) al�m de manter a cerca mais longa que qualquer sequ�ncia de crases do conte�do.
+- Teste em `packages/contracts/src/notes-doc.test.ts`: `</script><script>alert(1)</script>` n�o sai literal e o bloco continua cercado.
+
+### SEG-1-13: campo multipart desconhecido vira 400
+
+- `apps/server/src/routes/files.ts` monta os campos com `Object.fromEntries`, que cria propriedade pr�pria para `__proto__`; o `strictObject` do contrato passa a v�-lo e recusa, como j� fazia com `constructor` e campo extra.
+- Teste em `apps/server/src/files.test.ts` para `__proto__`, `constructor` e `campoExtra` (todos 400).
+
+### O que ficou de fora
+
+- **SEG-1-12** (`SECURITY.md`): � do coordenador, por instru��o da tarefa.
+- **SEG-1-04 nas telas** (`apps/web`): `page-view`, listas, t�tulo, tag e r�tulo continuam com o outro agente.
+- **Linhas antigas de `activity_log`**: n�o houve migra��o de dados nem varredura de escrita (a tarefa proibia migra��o nova sem perguntar). O conte�do j� gravado deixa de sair pela API e pela exporta��o porque as duas leituras aplicam a limpeza; a linha cifrada s� desaparece com a purga da entidade ou um `UPDATE` de limpeza, se o coordenador quiser.
+- **Navegador real**: a CSP nova e o `unicode-bidi` n�o foram exercitados em Chrome nesta tarefa.

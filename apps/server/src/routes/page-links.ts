@@ -5,6 +5,8 @@ import {
   pageGraphQuerySchema,
   pageGraphSchema,
   pageLinkListSchema,
+  pageLinkTargetListSchema,
+  pageLinkTargetQuerySchema,
 } from '@cupula/contracts';
 import { ctxOf } from '../env.ts';
 import type { App, RouteDeps } from '../env.ts';
@@ -39,6 +41,19 @@ const graphRoute = createRoute({
   },
 });
 
+const linkTargetsRoute = createRoute({
+  method: 'get',
+  path: '/api/v1/pages/link-targets',
+  tags,
+  summary: 'Busca títulos para o autocomplete do `[[ ]]`',
+  description: 'Só páginas vivas do usuário, por título normalizado; até 10 itens.',
+  request: { query: pageLinkTargetQuerySchema },
+  responses: {
+    200: jsonContent(pageLinkTargetListSchema, 'Títulos possíveis para o vínculo.'),
+    default: errorResponse,
+  },
+});
+
 const backlinksRoute = createRoute({
   method: 'get',
   path: '/api/v1/pages/{id}/backlinks',
@@ -55,6 +70,11 @@ const backlinksRoute = createRoute({
 });
 
 export function registerPageLinkRoutes(app: App, { vault }: RouteDeps): void {
+  // Estática antes de `/pages/{id}` (ordem do contrato, seção 5).
+  app.openapi(linkTargetsRoute, (c) =>
+    c.json(vault.services.pageLinks.linkTargets(ctxOf(c, vault), c.req.valid('query').q), 200),
+  );
+
   app.openapi(graphRoute, (c) =>
     c.json(vault.services.pageLinks.graph(ctxOf(c, vault), c.req.valid('query')), 200),
   );

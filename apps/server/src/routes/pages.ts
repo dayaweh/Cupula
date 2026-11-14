@@ -1,8 +1,10 @@
 import { createRoute } from '@hono/zod-openapi';
+import type { Context, Next } from 'hono';
 import {
   cursorQuerySchema,
   idParamsSchema,
   limitQuerySchema,
+  NOTE_LIMITS,
   pageContentInputSchema,
   pageContentResultSchema,
   pageCreateInputSchema,
@@ -17,8 +19,9 @@ import {
   pageUpdateInputSchema,
 } from '@cupula/contracts';
 import type { PageTrashResult } from '@cupula/contracts';
+import { pageDocumentBytes, PayloadTooLargeError } from '@cupula/domain';
 import { ctxOf } from '../env.ts';
-import type { App, RouteDeps } from '../env.ts';
+import type { App, AppEnv, RouteDeps } from '../env.ts';
 import { errorResponse, jsonBody, jsonContent } from '../http.ts';
 
 /**
@@ -176,8 +179,47 @@ const pagePurge = createRoute({
   },
 });
 
+/** O `doc` do corpo lido no middleware, sem confiar no formato do JSON. */
+function documentOf(value: unknown): unknown {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return undefined;
+  }
+  return Object.entries(value).find(([key]) => key === 'doc')?.[1];
+}
+
+/**
+ * Mede o documento antes do Zod (SEG-1-10). O schema da rota recusaria um documento acima de
+ * 512 KiB com `400`; aqui o corpo já lido é medido e o excesso vira o `413` da tabela 5.1.
+ * Só vale a pena interpretar o JSON quando o corpo inteiro passa do teto; abaixo dele o
+ * documento também não pode passar.
+ */
+function documentSizeGuard() {
+  return async (c: Context<AppEnv>, next: Next) => {
+    if (c.req.method === 'PATCH') {
+      const bodyText = await c.req.text();
+      if (Buffer.byteLength(bodyText, 'utf8') > NOTE_LIMITS.contentBytes) {
+        let body: unknown;
+        try {
+          body = JSON.parse(bodyText);
+        } catch {
+          // JSON malformado segue para o tratador único, que responde 400 sem repetir o corpo.
+          await next();
+          return;
+        }
+        const doc = documentOf(body);
+        if (doc !== undefined && pageDocumentBytes(doc) > NOTE_LIMITS.contentBytes) {
+          throw new PayloadTooLargeError(`O documento passa de ${NOTE_LIMITS.contentBytes} bytes.`);
+        }
+      }
+    }
+    await next();
+  };
+}
+
 /** Registro das rotas de páginas, na ordem do contrato (estáticas antes de `{id}`). */
 export function registerPageRoutes(app: App, { vault }: RouteDeps): void {
+  app.use('/api/v1/pages/:id/content', documentSizeGuard());
+
   app.openapi(pageList, (c) =>
     c.json(vault.services.pages.list(ctxOf(c, vault), c.req.valid('query')), 200),
   );

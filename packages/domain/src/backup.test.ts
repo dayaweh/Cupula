@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { dumpTable } from '@cupula/db';
+import { activityLog, dumpTable, newId } from '@cupula/db';
 import { importExport, restoreBackup } from './cli.ts';
 import { IntegrityError, InvalidStateError, ValidationError } from './errors.ts';
 import {
@@ -353,6 +353,67 @@ describe('exportação e importação', () => {
     expect(text).not.toContain(env.grant.token);
     expect(text).not.toContain('token_hash');
     expect(readFileSync(path.join(result.path, 'files', file.id), 'utf8')).toBe(SECRET_TEXT);
+  });
+
+  it('o activity_log exportado não leva conteúdo de arquivo nem de modelo (SEG-1-01)', async () => {
+    const env = await openVault();
+    const { file } = await populate(env);
+    env.vault.services.files.delete(env.ctx, file.id);
+    const templateMarker = 'DOCUMENTO-DE-MODELO-QUE-NAO-SAI-NA-EXPORTACAO';
+    const template = env.vault.services.noteTemplates.create(env.ctx, {
+      name: 'Modelo secreto',
+      doc: {
+        type: 'doc',
+        attrs: { version: 1 },
+        content: [
+          {
+            type: 'paragraph',
+            attrs: { blockId: newId() },
+            content: [{ type: 'text', text: templateMarker }],
+          },
+        ],
+      },
+    });
+    env.vault.services.noteTemplates.delete(env.ctx, template.ref);
+
+    // Linha gravada antes da correção: o sanitizador da exportação também precisa limpá-la.
+    const legacyMarker = 'RETRATO-ANTIGO-QUE-NAO-SAI-NA-EXPORTACAO';
+    const handle = await rawHandle(env.dataDir);
+    const now = env.clock.now();
+    try {
+      handle.db
+        .insert(activityLog)
+        .values({
+          id: newId(),
+          userId: env.ctx.userId,
+          createdAt: now,
+          updatedAt: now,
+          actorType: env.ctx.actor.type,
+          actorId: env.ctx.actor.id ?? null,
+          action: 'update',
+          entityType: 'note_template',
+          entityId: template.ref,
+          summary: 'Retrato antigo',
+          beforeJson: { contentJson: { text: legacyMarker } },
+          afterJson: { contentJson: { text: legacyMarker } },
+          requestId: null,
+          undoOfId: null,
+          undoable: true,
+        })
+        .run();
+    } finally {
+      handle.close();
+    }
+
+    const exported = await env.vault.services.exporter.exportAll(env.ctx);
+    const data: unknown = JSON.parse(readFileSync(path.join(exported.path, 'data.json'), 'utf8'));
+    const tables = z
+      .object({ tables: z.record(z.string(), z.array(z.unknown())) })
+      .parse(data).tables;
+    const exportedActivity = JSON.stringify(tables.activity_log);
+    expect(exportedActivity).not.toContain(SECRET_TEXT);
+    expect(exportedActivity).not.toContain(templateMarker);
+    expect(exportedActivity).not.toContain(legacyMarker);
   });
 
   it('ida e volta em pasta nova, com outra senha', async () => {

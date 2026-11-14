@@ -272,3 +272,28 @@ describe('GET /pages/graph', () => {
     expect((await call(app, `${API}/pages/graph`)).status).toBe(401);
   });
 });
+
+describe('GET /pages/link-targets (SEG-1-06)', () => {
+  it('é estática de verdade: devolve títulos, não cai em /pages/{id}', async () => {
+    const { app, cookie, ctx, vault } = await seeded();
+    const alfa = vault.services.pages.create(ctx, { title: 'Projeto Alfa' });
+    const beta = vault.services.pages.create(ctx, { title: 'Projeto Beta' });
+    vault.services.pages.create(ctx, { title: 'Viagem' });
+
+    const response = await call(app, `${API}/pages/link-targets?q=projeto`, { cookie });
+    expect(response.status).toBe(200);
+    const body = await readJson(response);
+    expect(body.items).toEqual([
+      { id: alfa.id, title: 'Projeto Alfa', icon: null },
+      { id: beta.id, title: 'Projeto Beta', icon: null },
+    ]);
+  });
+
+  it('termo inválido ou vazio dá 400', async () => {
+    const { app, cookie } = await seeded();
+    expect((await call(app, `${API}/pages/link-targets?q=`, { cookie })).status).toBe(400);
+    expect(
+      (await call(app, `${API}/pages/link-targets?q=${'a'.repeat(121)}`, { cookie })).status,
+    ).toBe(400);
+  });
+});

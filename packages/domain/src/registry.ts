@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { and, eq, getTableColumns, isNull, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { AnySQLiteColumn, SQLiteTable } from 'drizzle-orm/sqlite-core';
@@ -32,6 +33,50 @@ export interface EntityDefinition {
    * parâmetro.
    */
   readonly searchDoc?: (row: JsonObject, db: CupulaDatabase) => SearchDoc | null;
+  /**
+   * Colunas com conteúdo do usuário que nunca podem entrar no retrato de `activity_log`
+   * (SEG-1-01): o histórico guarda metadados — tamanho e hash — no lugar do valor. Continua
+   * sendo um retrato comparável, e o desfazer de exclusão/restauração não depende delas.
+   */
+  readonly contentColumns?: readonly string[];
+}
+
+/** Conteúdo serializado de um valor de coluna de conteúdo, só para tamanho e hash. */
+function contentMetadata(value: JsonValue | undefined): { bytes: number; sha256: string } | null {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  const serialized = typeof value === 'string' ? value : JSON.stringify(value);
+  return {
+    bytes: Buffer.byteLength(serialized, 'utf8'),
+    sha256: createHash('sha256').update(serialized, 'utf8').digest('hex'),
+  };
+}
+
+/**
+ * Troca as colunas de conteúdo (`files.extractedText`, `note_templates.contentJson`) por
+ * `...Bytes` e `...Sha256`. O valor original nunca é gravado no histórico nem exportado
+ * (SEG-1-01); as duas metainformações bastam para detectar mudança.
+ */
+export function redactActivityRow(definition: EntityDefinition, row: JsonObject): JsonObject {
+  const columns = definition.contentColumns;
+  if (columns === undefined || columns.length === 0) {
+    return row;
+  }
+  const content = new Set(columns);
+  const result: JsonObject = {};
+  for (const [key, value] of Object.entries(row)) {
+    if (!content.has(key)) {
+      result[key] = value;
+      continue;
+    }
+    const metadata = contentMetadata(value);
+    if (metadata !== null) {
+      result[`${key}Bytes`] = metadata.bytes;
+      result[`${key}Sha256`] = metadata.sha256;
+    }
+  }
+  return result;
 }
 
 /**
@@ -200,7 +245,7 @@ export class EntityRegistry {
       .from(table)
       .where(and(eq(table.id, id), eq(table.userId, userId)))
       .get();
-    return row === undefined ? null : toJsonObject(row);
+    return row === undefined ? null : redactActivityRow(definition, toJsonObject(row));
   }
 
   /** Todas as linhas vivas do usuário (para reconstruir o índice de busca). */

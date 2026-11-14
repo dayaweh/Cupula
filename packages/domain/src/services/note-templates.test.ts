@@ -1,8 +1,8 @@
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { MAX_OWN_TEMPLATES } from '@cupula/contracts';
-import type { EditorDoc } from '@cupula/contracts';
-import { newId, noteTemplates, tagNameKey, users } from '@cupula/db';
+import type { EditorBlock, EditorDoc } from '@cupula/contracts';
+import { activityLog, newId, noteTemplates, tagNameKey, users } from '@cupula/db';
 import type { DatabaseHandle } from '@cupula/db';
 import { DiskFileStore } from '@cupula/storage';
 import { Core } from '../core.ts';
@@ -53,6 +53,15 @@ function docWithText(value: string): EditorDoc {
       },
     ],
   };
+}
+
+/** Documento com `count` imagens citando arquivos (ids controlados por quem chama). */
+function docWithImages(fileIds: readonly string[]): EditorDoc {
+  const content: EditorBlock[] = fileIds.map((fileId) => ({
+    type: 'imageBlock',
+    attrs: { blockId: newId(), fileId },
+  }));
+  return { type: 'doc', attrs: { version: 1 }, content };
 }
 
 beforeEach(async () => {
@@ -197,6 +206,35 @@ describe('modelos próprios', () => {
     expect(templates.get(ctx, again.ref).name).toBe('Meu processo');
   });
 
+  it('o histórico não guarda o documento do modelo, só tamanho e hash (SEG-1-01)', () => {
+    const firstMarker = 'CONTEUDO-DO-MODELO-QUE-NAO-PODE-VAZAR';
+    const secondMarker = 'CONTEUDO-NOVO-QUE-TAMBEM-NAO-PODE-VAZAR';
+    const created = templates.create(ctx, {
+      name: 'Diário privado',
+      doc: docWithText(firstMarker),
+    });
+    templates.update(ctx, created.ref, { doc: docWithText(secondMarker) });
+    templates.delete(ctx, created.ref);
+
+    const entries = handle.db.select().from(activityLog).all();
+    const serialized = JSON.stringify(entries);
+    expect(serialized).not.toContain(firstMarker);
+    expect(serialized).not.toContain(secondMarker);
+
+    const createEntry = entries.find(
+      (entry) => entry.entityId === created.ref && entry.action === 'create',
+    );
+    expect(createEntry?.afterJson).not.toHaveProperty('contentJson');
+    expect(createEntry?.afterJson?.['contentJsonSha256']).toMatch(/^[0-9a-f]{64}$/);
+    expect(createEntry?.afterJson?.['contentJsonBytes']).toBeGreaterThan(0);
+
+    // Trocar só o documento não é desfazível: o retrato não guarda o conteúdo antigo.
+    const updateEntry = entries.find(
+      (entry) => entry.entityId === created.ref && entry.action === 'update',
+    );
+    expect(updateEntry?.undoable).toBe(false);
+  });
+
   it('nome é único por usuário, sem diferenciar caixa nem acento', () => {
     templates.create(ctx, { name: 'Reunião semanal', doc: docWithText('a') });
     expect(() => templates.create(ctx, { name: 'reuniao semanal', doc: docWithText('b') })).toThrow(
@@ -250,6 +288,37 @@ describe('modelos próprios', () => {
       templates.delete(otherCtx, mine.ref);
     }).toThrow(NotFoundError);
     expect(templates.get(ctx, mine.ref).name).toBe('Só meu');
+  });
+});
+
+describe('anexos do documento na criação (SEG-1-03)', () => {
+  it('modelo e página criados com documento recusam fileId inexistente', () => {
+    const missing = newId();
+    expect(() =>
+      templates.create(ctx, { name: 'Com anexo', doc: docWithImages([missing]) }),
+    ).toThrow(NotFoundError);
+    expect(() => pages.create(ctx, { title: 'Com anexo', doc: docWithImages([missing]) })).toThrow(
+      NotFoundError,
+    );
+  });
+
+  it('modelo e página respeitam o teto de 200 anexos', () => {
+    const fileIds = Array.from({ length: 201 }, () => newId());
+    expect(() =>
+      templates.create(ctx, { name: 'Anexos demais', doc: docWithImages(fileIds) }),
+    ).toThrow(ConflictError);
+    expect(() =>
+      pages.create(ctx, { title: 'Anexos demais', doc: docWithImages(fileIds) }),
+    ).toThrow(ConflictError);
+  });
+
+  it('PATCH de modelo valida o documento novo pelo mesmo caminho', () => {
+    const original = docWithText('ok');
+    const created = templates.create(ctx, { name: 'Sem anexo', doc: original });
+    expect(() => templates.update(ctx, created.ref, { doc: docWithImages([newId()]) })).toThrow(
+      NotFoundError,
+    );
+    expect(templates.get(ctx, created.ref).doc).toEqual(original);
   });
 });
 

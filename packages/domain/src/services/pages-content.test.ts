@@ -1043,6 +1043,38 @@ describe('purge (S12)', () => {
     expect(services.pages.get(ctx, other.id).title).toBe('Vizinha');
   });
 
+  it('purga o histórico das entidades file que ela apaga (SEG-1-02)', async () => {
+    const page = services.pages.create(ctx, { title: 'Com diário' });
+    const marker = 'DIARIO-QUE-NAO-PODE-SOBREVIVER-A-PURGA';
+    const meta = await services.files.upload(ctx, {
+      bytes: Buffer.from(marker),
+      originalName: 'diario.txt',
+      pageId: page.id,
+    });
+    // Exclusão lógica do arquivo antes da purga: o histórico dele fica para trás hoje.
+    services.files.delete(ctx, meta.id);
+
+    services.pages.trash(ctx, page.id);
+    const result = await services.pages.purge(ctx, page.id);
+    expect(result.files).toBe(1);
+
+    const remaining = await raw((handle) => ({
+      file: handle.db
+        .select()
+        .from(files)
+        .all()
+        .filter((row) => row.id === meta.id),
+      activity: handle.db
+        .select()
+        .from(activityLog)
+        .all()
+        .filter((row) => row.entityType === 'file' && row.entityId === meta.id),
+    }));
+    expect(remaining.file).toEqual([]);
+    expect(remaining.activity).toEqual([]);
+    expect(JSON.stringify(remaining.activity)).not.toContain(marker);
+  });
+
   it('purga os lembretes da página e dos blocos dela e as notificações deles', async () => {
     const page = services.pages.create(ctx, { title: 'Com lembretes' });
     const blockId = newId();

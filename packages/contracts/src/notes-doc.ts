@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { idSchema, LIMITS } from './common.ts';
+import { blockIdSchema, idSchema, LIMITS } from './common.ts';
 
 /**
  * Vocabulário fechado do documento do editor (contrato da fase 1, seções 2.2 e 6.1).
@@ -244,7 +244,7 @@ const inlineNodeSchema = z.discriminatedUnion('type', [
   wikilinkNodeSchema,
 ]) satisfies z.ZodType<EditorInlineNode>;
 
-const blockIdAttrsSchema = z.strictObject({ blockId: idSchema });
+const blockIdAttrsSchema = z.strictObject({ blockId: blockIdSchema });
 
 const headingLevelSchema = z.union([z.literal(1), z.literal(2), z.literal(3)]);
 
@@ -256,14 +256,14 @@ const paragraphSchema = z.strictObject({
 
 const headingSchema = z.strictObject({
   type: z.literal('heading'),
-  attrs: z.strictObject({ blockId: idSchema, level: headingLevelSchema }),
+  attrs: z.strictObject({ blockId: blockIdSchema, level: headingLevelSchema }),
   content: z.array(inlineNodeSchema).optional(),
 }) satisfies z.ZodType<HeadingNode>;
 
 const codeBlockSchema = z.strictObject({
   type: z.literal('codeBlock'),
   attrs: z.strictObject({
-    blockId: idSchema,
+    blockId: blockIdSchema,
     language: z.enum(EDITOR_CODE_LANGUAGES).nullable().optional(),
   }),
   content: z.array(textNodeSchema).optional(),
@@ -277,7 +277,7 @@ const horizontalRuleSchema = z.strictObject({
 const imageBlockSchema = z.strictObject({
   type: z.literal('imageBlock'),
   attrs: z.strictObject({
-    blockId: idSchema,
+    blockId: blockIdSchema,
     fileId: idSchema,
     alt: z.string().max(NOTE_LIMITS.alt).optional(),
     caption: z.string().max(NOTE_LIMITS.caption).optional(),
@@ -299,7 +299,7 @@ const imageBlockSchema = z.strictObject({
 const fileBlockSchema = z.strictObject({
   type: z.literal('fileBlock'),
   attrs: z.strictObject({
-    blockId: idSchema,
+    blockId: blockIdSchema,
     fileId: idSchema,
     caption: z.string().max(NOTE_LIMITS.caption).optional(),
   }),
@@ -308,7 +308,7 @@ const fileBlockSchema = z.strictObject({
 const databaseBlockSchema = z.strictObject({
   type: z.literal('databaseBlock'),
   attrs: z.strictObject({
-    blockId: idSchema,
+    blockId: blockIdSchema,
     view: z.enum(EDITOR_DATABASE_VIEWS),
     title: z.string().max(NOTE_LIMITS.databaseTitle).optional(),
     groupField: databaseFieldKeySchema.nullable().optional(),
@@ -424,7 +424,7 @@ function buildLevel(level: number): LevelSchemas {
   const orderedList = z.strictObject({
     type: z.literal('orderedList'),
     attrs: z.strictObject({
-      blockId: idSchema,
+      blockId: blockIdSchema,
       start: z.int().min(1).max(NOTE_LIMITS.orderedListStartMax).optional(),
     }),
     content: z.array(next.listItem).min(1),
@@ -445,7 +445,7 @@ function buildLevel(level: number): LevelSchemas {
   const callout = z.strictObject({
     type: z.literal('callout'),
     attrs: z.strictObject({
-      blockId: idSchema,
+      blockId: blockIdSchema,
       tone: z.enum(EDITOR_CALLOUT_TONES),
       emoji: z.string().max(NOTE_LIMITS.emoji).nullable().optional(),
     }),
@@ -459,7 +459,7 @@ function buildLevel(level: number): LevelSchemas {
 
   const details = z.strictObject({
     type: z.literal('details'),
-    attrs: z.strictObject({ blockId: idSchema, open: z.boolean() }),
+    attrs: z.strictObject({ blockId: blockIdSchema, open: z.boolean() }),
     content: z.tuple([detailsSummarySchema, detailsContent]),
   }) satisfies z.ZodType<DetailsNode>;
 
@@ -810,6 +810,15 @@ function codeFence(content: string): string {
   return '`'.repeat(Math.max(3, longest + 1));
 }
 
+/**
+ * Código também não pode sair como HTML cru no `.md` (contrato 2.14): `<` e `>` viram
+ * entidades, que dentro da cerca aparecem como estão (SEG-1-11). A cerca já é mais longa que
+ * qualquer sequência de crases do conteúdo, então nada escapa do bloco.
+ */
+function escapeCodeBlockHtml(content: string): string {
+  return content.replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+}
+
 /** `encodeURIComponent` deixa `!'()*` intactos; para caminho/URL de Markdown eles precisam sair. */
 function percentEncodeChar(char: string): string {
   return encodeURIComponent(char)
@@ -968,7 +977,7 @@ function renderBlock(node: EditorBlock, indent: string, options: MarkdownOptions
       return `${indent}${prefix} ${inlineToMarkdown(node.content)}`.trimEnd();
     }
     case 'codeBlock': {
-      const content = inlineToPlainText(node.content);
+      const content = escapeCodeBlockHtml(inlineToPlainText(node.content));
       const fence = codeFence(content);
       const language = node.attrs.language ?? 'plaintext';
       const body = content.length === 0 ? [] : content.split('\n');

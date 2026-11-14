@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { editorDocSchema } from '@cupula/contracts';
 import type { EditorDoc } from '@cupula/contracts';
@@ -406,9 +406,80 @@ describe('grafo', () => {
     expect(graph.truncated).toBe(true);
   });
 
+  it('limita a consulta de vizinhos e marca truncated quando o teto de arestas é atingido (SEG-1-07)', () => {
+    const hub = pagesService.create(ctx, { title: 'Hub' });
+    // 2 000 alvos apagados vêm antes (ids crescentes) e 100 vivos depois: sem o `LIMIT` da
+    // consulta de vizinhos, tudo seria lido e os 100 vivos apareceriam; com o teto de
+    // 2 000 arestas, a leitura para no limite e a resposta avisa que truncou.
+    const dead = seedPages(2_000, 'Alvo apagado');
+    const live = seedPages(100, 'Alvo vivo');
+    const now = env.clock.now();
+    handle.db.update(pages).set({ deletedAt: now }).where(inArray(pages.id, dead)).run();
+    for (const id of dead) insertMention(hub.id, id);
+    for (const id of live) insertMention(hub.id, id);
+
+    const graph = pageLinks.graph(ctx, { pageId: hub.id, depth: 1 });
+    expect(graph.truncated).toBe(true);
+    expect(graph.nodes.length).toBeGreaterThan(0);
+    expect(graph.nodes.length).toBeLessThanOrEqual(500);
+    expect(graph.edges.length).toBeLessThanOrEqual(2_000);
+  });
+
   it('página inexistente é 404 e o grafo vazio não quebra', () => {
     expect(() => pageLinks.graph(ctx, { pageId: newId(), depth: 1 })).toThrow(NotFoundError);
     expect(pageLinks.graph(ctx, { depth: 1 })).toEqual({ nodes: [], edges: [], truncated: false });
+  });
+});
+
+describe('autocomplete de títulos (SEG-1-06)', () => {
+  it('busca por título normalizado e devolve id, título e ícone', () => {
+    const alfa = pagesService.create(ctx, { title: 'Projeto Alfa', icon: '🚀' });
+    const beta = pagesService.create(ctx, { title: 'Projeto Beta' });
+    pagesService.create(ctx, { title: 'Viagem' });
+
+    expect(pageLinks.linkTargets(ctx, 'projeto')).toEqual({
+      items: [
+        { id: alfa.id, title: 'Projeto Alfa', icon: '🚀' },
+        { id: beta.id, title: 'Projeto Beta', icon: null },
+      ],
+    });
+    // Termo vazio (só espaços) não devolve a lista inteira.
+    expect(pageLinks.linkTargets(ctx, '   ')).toEqual({ items: [] });
+  });
+
+  it('respeita o teto de 10 itens e ignora página na lixeira', () => {
+    for (let index = 0; index < 12; index += 1) {
+      pagesService.create(ctx, { title: `Alvo ${String(index).padStart(2, '0')}` });
+    }
+    const removed = pagesService.create(ctx, { title: 'Alvo apagado' });
+    pagesService.trash(ctx, removed.id);
+
+    const result = pageLinks.linkTargets(ctx, 'alvo');
+    expect(result.items).toHaveLength(10);
+    expect(result.items.map((item) => item.title)).not.toContain('Alvo apagado');
+  });
+
+  it('não devolve título de outro usuário', () => {
+    const otherUser = newId();
+    const now = env.clock.now();
+    handle.db
+      .insert(users)
+      .values({ id: otherUser, displayName: 'Outra pessoa', createdAt: now, updatedAt: now })
+      .run();
+    handle.db
+      .insert(pages)
+      .values({
+        id: newId(),
+        userId: otherUser,
+        createdAt: now,
+        updatedAt: now,
+        title: 'Projeto Alheio',
+        titleKey: tagNameKey('Projeto Alheio'),
+        position: 0,
+      })
+      .run();
+
+    expect(pageLinks.linkTargets(ctx, 'projeto')).toEqual({ items: [] });
   });
 });
 

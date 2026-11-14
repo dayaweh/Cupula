@@ -850,6 +850,41 @@ describe('busca', () => {
     expect(services.search.reindex(ctx)).toEqual({ indexed: 1 });
     expect(services.search.query(ctx, { q: 'dentista', limit: 5 }).items).toHaveLength(1);
   });
+
+  it('o documento de busca lê page_contents também por user_id (SEG-1-08)', async () => {
+    const page = services.pages.create(ctx, { title: 'Minha nota' });
+    const otherUser = newId();
+    const handle = await rawHandle(env.dataDir);
+    const now = env.clock.now();
+    try {
+      handle.db
+        .insert(users)
+        .values({ id: otherUser, displayName: 'Outra pessoa', createdAt: now, updatedAt: now })
+        .run();
+      // Linha de conteúdo com o mesmo `page_id`, mas de outro dono (banco mesclado).
+      handle.db
+        .insert(pageContents)
+        .values({
+          userId: otherUser,
+          createdAt: now,
+          updatedAt: now,
+          pageId: page.id,
+          contentJson: {},
+          contentText: 'CONTEUDO-ALHEIO-QUE-NAO-PODE-INDEXAR',
+          contentBytes: 2,
+          contentHash: 'd'.repeat(64),
+        })
+        .run();
+    } finally {
+      handle.close();
+    }
+
+    expect(services.search.reindex(ctx)).toEqual({ indexed: 1 });
+    expect(services.search.query(ctx, { q: 'alheio', limit: 5 }).items).toEqual([]);
+    expect(services.search.query(ctx, { q: 'minha', limit: 5 }).items).toMatchObject([
+      { entityType: 'page', entityId: page.id },
+    ]);
+  });
 });
 
 describe('isolamento entre usuários', () => {

@@ -1,4 +1,5 @@
-﻿import { OpenAPIHono } from '@hono/zod-openapi';
+﻿import { randomUUID } from 'node:crypto';
+import { OpenAPIHono } from '@hono/zod-openapi';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { EditorDoc } from '@cupula/contracts';
 import { silentLogger } from '@cupula/domain';
@@ -43,11 +44,12 @@ import type { Harness, Signed } from '../test-helpers.ts';
 
 const MISSING_ID = '01234567-89ab-7def-8123-456789abcdef';
 
-/** `blockId` precisa ser UUIDv7 (o mesmo formato de `newId` no banco). */
-let counter = 0;
+/**
+ * `blockId` é o id que o editor gera: `crypto.randomUUID()` (v4), não o v7 de `newId` do
+ * banco. Todos os testes desta rota usam v4 de propósito (SEG-1-05).
+ */
 function newBlockId(): string {
-  counter += 1;
-  return `0193f000-0000-7000-8000-${counter.toString(16).padStart(12, '0')}`;
+  return randomUUID();
 }
 
 function createNotesApp(harness: Harness): App {

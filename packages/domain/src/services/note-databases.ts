@@ -1,5 +1,12 @@
 import { and, asc, eq, notInArray, sql } from 'drizzle-orm';
-import { daySchema, editorDocSchema, LIMITS, NOTE_DB_LIMITS, safeHref } from '@cupula/contracts';
+import {
+  blockIdSchema,
+  daySchema,
+  editorDocSchema,
+  LIMITS,
+  NOTE_DB_LIMITS,
+  safeHref,
+} from '@cupula/contracts';
 import type {
   CursorQuery,
   NoteDbField,
@@ -233,7 +240,8 @@ function requireDatabaseBlock(
   pageId: string,
   blockId: string,
 ): void {
-  if (!isId(blockId)) {
+  // `blockId` não é id de entidade: o editor gera UUID v4 e o banco, v7 (SEG-1-05).
+  if (!blockIdSchema.safeParse(blockId).success) {
     throw new ValidationError('Identificador de bloco inválido.');
   }
   const page = db

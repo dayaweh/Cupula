@@ -14,8 +14,11 @@ import { errorResponse, jsonContent, OK } from '../http.ts';
 
 const tags = ['files'];
 const FILE_FIELD = 'file';
-/** CSP das respostas com conteúdo enviado pelo usuário: nada roda, nada carrega. */
-export const USER_CONTENT_CSP = "sandbox; default-src 'none'";
+/**
+ * CSP das respostas com conteúdo enviado pelo usuário: nada roda, nada carrega e nada
+ * embute a resposta (SEG-1-09). O `X-Frame-Options: DENY` continua como defesa legada.
+ */
+export const USER_CONTENT_CSP = "sandbox; default-src 'none'; frame-ancestors 'none'";
 /**
  * CSP do PDF. Mantém o `sandbox` (sem `allow-scripts`) e acrescenta só
  * `frame-ancestors 'self'`, para a prévia no editor. Spike P1: o visualizador nativo do
@@ -120,12 +123,11 @@ export function registerFileRoutes(app: App, { vault }: RouteDeps): void {
     if (uploads.length !== 1 || !(file instanceof File)) {
       throw new ValidationError('Envie exatamente um arquivo no campo "file".');
     }
-    const fields: Record<string, unknown> = {};
-    for (const [name, value] of form.entries()) {
-      if (name !== FILE_FIELD) {
-        fields[name] = value;
-      }
-    }
+    // `Object.fromEntries` cria propriedade própria para `__proto__`; um objeto literal
+    // descartaria o campo em silêncio e o `strictObject` não o veria (SEG-1-13).
+    const fields: Record<string, unknown> = Object.fromEntries(
+      [...form.entries()].filter(([name]) => name !== FILE_FIELD),
+    );
     const parsed = fileUploadFieldsSchema.safeParse(fields);
     if (!parsed.success) {
       throw new RequestValidationError('form', parsed.error.issues);

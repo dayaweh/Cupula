@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { OpenAPIHono } from '@hono/zod-openapi';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { EditorDoc } from '@cupula/contracts';
@@ -213,6 +214,36 @@ describe('CRUD de modelo próprio', () => {
       json: { name: 'Quebrado', doc: { type: 'doc', attrs: { version: 1 }, content: [] } },
     });
     expect(invalidDoc.status).toBe(400);
+  });
+
+  it('documento com fileId inexistente dá 404 na criação e no PATCH (SEG-1-03)', async () => {
+    const harness = await signedIn();
+    const app = createNotesApp(harness);
+    const withImage = {
+      type: 'doc',
+      attrs: { version: 1 },
+      content: [{ type: 'imageBlock', attrs: { blockId: newBlockId(), fileId: randomUUID() } }],
+    };
+
+    const created = await call(app, `${API}/templates`, {
+      cookie: harness.cookie,
+      json: { name: 'Com anexo fantasma', doc: withImage },
+    });
+    expect(created.status).toBe(404);
+    expect((await readError(created)).code).toBe('not_found');
+
+    const valid = await readJson(
+      await call(app, `${API}/templates`, {
+        cookie: harness.cookie,
+        json: { name: 'Sem anexo', doc: docWithText('ok') },
+      }),
+    );
+    const patched = await call(app, `${API}/templates/${text(valid.ref)}`, {
+      method: 'PATCH',
+      cookie: harness.cookie,
+      json: { doc: withImage },
+    });
+    expect(patched.status).toBe(404);
   });
 
   it('embutido não pode ser alterado nem excluído (403)', async () => {
