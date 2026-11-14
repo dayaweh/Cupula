@@ -141,16 +141,16 @@ describe('rotas', () => {
     ).toBeInTheDocument();
   });
 
-  it.each(AREAS.filter((area) => area.id !== 'home').map((area) => [area.path]))(
-    '%s diz que a área chega em uma fase futura',
-    (path) => {
-      renderApp(path);
-      expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument();
-      expect(
-        screen.getByRole('heading', { name: 'Esta área chega em uma fase futura' }),
-      ).toBeInTheDocument();
-    },
-  );
+  // Anotações já tem tela própria (E2); aqui ficam só as áreas que ainda são placeholder.
+  it.each(
+    AREAS.filter((area) => area.id !== 'home' && area.id !== 'notes').map((area) => [area.path]),
+  )('%s diz que a área chega em uma fase futura', (path) => {
+    renderApp(path);
+    expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'Esta área chega em uma fase futura' }),
+    ).toBeInTheDocument();
+  });
 
   it('endereço desconhecido cai na página 404, dentro da casca', () => {
     renderApp('/nao-existe');

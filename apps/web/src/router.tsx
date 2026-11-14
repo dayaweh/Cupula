@@ -28,6 +28,23 @@ const StyleguidePage = lazy(() =>
     default: module.StyleguidePage,
   })),
 );
+/*
+ * Anotações inteiras (casca, árvore, captura e telas) ficam num bloco próprio: o editor é o
+ * maior pacote do app e a Tela Inicial não pode pagar por ele (seção 8.4).
+ */
+const NotesHomePage = lazy(() =>
+  import('./pages/notes/index.ts').then((module) => ({ default: module.NotesHomePage })),
+);
+const NotesSectionPlaceholderPage = lazy(() =>
+  import('./pages/notes/index.ts').then((module) => ({
+    default: module.NotesSectionPlaceholderPage,
+  })),
+);
+const NotesOpenPagePlaceholder = lazy(() =>
+  import('./pages/notes/index.ts').then((module) => ({
+    default: module.NotesOpenPagePlaceholder,
+  })),
+);
 
 /** Enquanto o bloco da tela chega, o conteúdo anuncia que está carregando. */
 function RouteFallback() {
@@ -51,7 +68,21 @@ export const routes: RouteObject[] = [
         children: [
           { index: true, element: <HomePage /> },
           { path: 'calendario', element: defer(<AreaPlaceholderPage area="calendar" />) },
-          { path: 'anotacoes', element: defer(<AreaPlaceholderPage area="notes" />) },
+          { path: 'anotacoes', element: defer(<NotesHomePage />) },
+          {
+            path: 'anotacoes/lixeira',
+            element: defer(<NotesSectionPlaceholderPage section="trash" />),
+          },
+          {
+            path: 'anotacoes/modelos',
+            element: defer(<NotesSectionPlaceholderPage section="templates" />),
+          },
+          {
+            path: 'anotacoes/grafo',
+            element: defer(<NotesSectionPlaceholderPage section="graph" />),
+          },
+          // E3 substitui este placeholder pela tela com o editor da nota.
+          { path: 'anotacoes/:pageId', element: defer(<NotesOpenPagePlaceholder />) },
           { path: 'metas', element: defer(<AreaPlaceholderPage area="goals" />) },
           { path: 'financas', element: defer(<AreaPlaceholderPage area="finance" />) },
           { path: 'projetos', element: defer(<AreaPlaceholderPage area="projects" />) },
