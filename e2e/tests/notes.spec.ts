@@ -318,12 +318,13 @@ function defineFlows(viewport: Viewport): void {
       ).toBeVisible();
 
       // Título inexistente: a sugestão sem resultado oferece criar, e o vínculo fica pendente.
+      // Substituir o parágrafo inteiro evita depender da posição do cursor depois do nó inline.
       await page.goBack();
       const sourceEditor = page.getByRole('textbox', { name: source });
       await expect(sourceEditor).toBeVisible();
       await sourceEditor.click();
-      await page.keyboard.press('Control+End');
-      await page.keyboard.type(` [[${missing}`);
+      await page.keyboard.press('Control+A');
+      await page.keyboard.type(`[[${missing}`);
       const createOption = page.getByRole('option', { name: `Criar a nota "${missing}"` });
       await expect(createOption).toBeVisible();
       await page.keyboard.press('Enter');
