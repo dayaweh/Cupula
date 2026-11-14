@@ -7,7 +7,13 @@ import { createErrorHandler, notFoundResponse, RequestValidationError } from './
 import { registerAuthRoutes } from './routes/auth.ts';
 import { registerCoreRoutes } from './routes/core.ts';
 import { registerFileRoutes } from './routes/files.ts';
+import { registerNoteDatabaseRoutes } from './routes/note-databases.ts';
+import { registerPageExportRoutes } from './routes/page-export.ts';
+import { registerPageLinkRoutes } from './routes/page-links.ts';
+import { registerPageVersionRoutes } from './routes/page-versions.ts';
+import { registerPageRoutes } from './routes/pages.ts';
 import { registerSystemRoutes } from './routes/system.ts';
+import { registerTemplateRoutes } from './routes/templates.ts';
 import {
   bodyLimits,
   contentTypeGuard,
@@ -76,6 +82,13 @@ export function createApp(options: AppOptions): App {
   registerCoreRoutes(app, deps);
   registerFileRoutes(app, deps);
   registerSystemRoutes(app, deps);
+  // Rotas estáticas sob /pages (ex.: /pages/graph) antes de /pages/{id}.
+  registerPageLinkRoutes(app, deps);
+  registerNoteDatabaseRoutes(app, deps);
+  registerTemplateRoutes(app, deps);
+  registerPageExportRoutes(app, deps);
+  registerPageRoutes(app, deps);
+  registerPageVersionRoutes(app, deps);
 
   app.get('*', staticFiles(options.webDist ?? defaultWebDist()));
   return app;
