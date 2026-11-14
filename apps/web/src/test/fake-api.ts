@@ -18,7 +18,7 @@ import { vi } from 'vitest';
 
 /** Senha mestra do servidor de mentira. */
 export const FAKE_PASSWORD = 'uma frase bem comprida';
-const ORIGIN = 'http://127.0.0.1:4317';
+const ORIGIN = 'http://cupula.localhost:4317';
 const PREFIX = '/api/v1';
 
 export interface FakeCall {
@@ -299,8 +299,22 @@ export class FakeApi {
 
     if (route === 'GET /settings') return ok(this.settings);
     if (route === 'PATCH /settings') {
-      const patch = isRecord(body) ? body : {};
+      // A senha não faz parte das preferências: sai antes de montar o resultado.
+      const patch = isRecord(body)
+        ? Object.fromEntries(Object.entries(body).filter(([key]) => key !== 'password'))
+        : {};
       const backup = isRecord(patch.backup) ? patch.backup : {};
+      // Como o servidor: caminho de rede é recusado, e trocar a pasta exige a senha.
+      if (typeof backup.dir === 'string' && backup.dir.startsWith('\\\\')) {
+        return fail(400, 'validation_error', 'A pasta de backup precisa ser um caminho absoluto.');
+      }
+      if (backup.dir !== undefined && backup.dir !== this.settings.backup.dir) {
+        if (!isRecord(body) || body.password === undefined) {
+          return fail(403, 'forbidden', 'Confirme a senha mestra para trocar a pasta de backup.');
+        }
+        const denied = this.#password(body);
+        if (denied) return denied;
+      }
       this.settings = settingsSchema.parse({
         ...this.settings,
         ...patch,
@@ -442,6 +456,8 @@ export class FakeApi {
       return ok({ id: backup.id, ok: true, problems: [], verifiedAt: this.now });
     }
     if (route === 'POST /export') {
+      const denied = this.#password(body);
+      if (denied) return denied;
       return ok({ path: 'C:\\dados\\exports\\2026-11-13', tables: 17, rows: 42, files: 0 }, 201);
     }
     if (route === 'GET /system/jobs') return ok({ items: this.jobs });

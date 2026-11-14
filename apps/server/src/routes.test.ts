@@ -5,6 +5,7 @@ import {
   API,
   call,
   cleanup,
+  PASSWORD,
   readError,
   readItems,
   readJson,
@@ -377,7 +378,7 @@ describe('backups e export', () => {
 
   it('exporta em claro para a pasta de dados', async () => {
     const { app, cookie, dataDir } = await signedIn();
-    const response = await call(app, `${API}/export`, { method: 'POST', cookie });
+    const response = await call(app, `${API}/export`, { cookie, json: { password: PASSWORD } });
     expect(response.status).toBe(201);
     const result = await readJson(response);
     expect(text(result.path).startsWith(path.join(dataDir, 'exports'))).toBe(true);
@@ -387,7 +388,12 @@ describe('backups e export', () => {
 
   it('export com campo no corpo dá 400; sem sessão dá 401', async () => {
     const { app, cookie } = await signedIn();
-    expect((await call(app, `${API}/export`, { cookie, json: { dir: 'C:/' } })).status).toBe(400);
+    expect(
+      (await call(app, `${API}/export`, { cookie, json: { password: PASSWORD, dir: 'C:/' } }))
+        .status,
+    ).toBe(400);
+    // Sem a senha não exporta (SEG-0-10).
+    expect((await call(app, `${API}/export`, { method: 'POST', cookie })).status).toBe(400);
     expect((await call(app, `${API}/export`, { method: 'POST' })).status).toBe(401);
   });
 });

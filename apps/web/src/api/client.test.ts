@@ -48,6 +48,14 @@ describe('cliente da API', () => {
     expect(calls[0]?.init.body).toBeUndefined();
   });
 
+  it('requisição de fundo leva X-Cupula-Background: 1; a comum não (SEG-0-05)', async () => {
+    const calls = stubFetch(() => json({ ok: true }));
+    await apiRequest({ path: '/notifications', schema: okSchema, background: true });
+    await apiRequest({ path: '/notifications', schema: okSchema });
+    expect(new Headers(calls[0]?.init.headers).get('X-Cupula-Background')).toBe('1');
+    expect(new Headers(calls[1]?.init.headers).has('X-Cupula-Background')).toBe(false);
+  });
+
   it.each(['POST', 'PATCH', 'PUT', 'DELETE'] as const)(
     '%s leva X-Cupula-Request: 1 e Content-Type JSON',
     async (method) => {

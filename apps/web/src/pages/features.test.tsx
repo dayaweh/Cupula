@@ -359,24 +359,84 @@ describe('configurações', () => {
     });
   });
 
-  it('exportar: só exporta depois da confirmação que avisa "em claro"', async () => {
+  it('exportar: só exporta com o aviso "em claro" e a senha mestra', async () => {
     const user = userEvent.setup();
     const { api } = renderApp('/configuracoes/exportar');
     await user.click(screen.getByRole('button', { name: 'Exportar dados' }));
 
-    const dialog = screen.getByRole('alertdialog', { name: 'Exportar sem criptografia?' });
+    let dialog = screen.getByRole('dialog', { name: 'Exportar sem criptografia?' });
     expect(dialog).toHaveTextContent('A exportação sai em claro, sem criptografia');
     await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
-    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(api.callsTo('POST', '/export')).toHaveLength(0);
 
     await user.click(screen.getByRole('button', { name: 'Exportar dados' }));
-    await user.click(screen.getByRole('button', { name: 'Exportar em claro' }));
+    dialog = screen.getByRole('dialog', { name: 'Exportar sem criptografia?' });
+    // Sem senha nem chega ao servidor.
+    await user.click(within(dialog).getByRole('button', { name: 'Exportar em claro' }));
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('Digite a senha mestra.');
+    expect(api.callsTo('POST', '/export')).toHaveLength(0);
+
+    // Senha errada: fica no diálogo, com o erro, e a sessão continua.
+    await user.type(within(dialog).getByLabelText(/Senha mestra/), 'senha errada qualquer');
+    await user.click(within(dialog).getByRole('button', { name: 'Exportar em claro' }));
+    expect(await within(dialog).findByText('A senha não confere.')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/Senha mestra/)).toHaveValue('');
+    expect(screen.queryByText('C:\\dados\\exports\\2026-11-13')).not.toBeInTheDocument();
+
+    await user.type(within(dialog).getByLabelText(/Senha mestra/), FAKE_PASSWORD);
+    await user.click(within(dialog).getByRole('button', { name: 'Exportar em claro' }));
     expect(await screen.findByText('C:\\dados\\exports\\2026-11-13')).toBeInTheDocument();
     expect(
       screen.getByText('17 tabelas, 42 registros e 0 arquivos, sem criptografia.'),
     ).toBeInTheDocument();
-    expect(api.callsTo('POST', '/export')).toHaveLength(1);
+    expect(api.callsTo('POST', '/export').map((call) => call.body)).toEqual([
+      { password: 'senha errada qualquer' },
+      { password: FAKE_PASSWORD },
+    ]);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    // A senha não fica guardada em lugar nenhum do navegador.
+    for (const storage of [localStorage, sessionStorage]) {
+      for (let index = 0; index < storage.length; index += 1) {
+        const key = storage.key(index) ?? '';
+        expect(`${key}=${storage.getItem(key) ?? ''}`).not.toContain(FAKE_PASSWORD);
+      }
+    }
+  });
+
+  it('backup: trocar a pasta pede a senha; caminho de rede é recusado no campo', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/configuracoes/backup');
+    const dir = await screen.findByLabelText(/Pasta dos backups/);
+
+    await user.type(dir, '\\\\atacante\\share');
+    await user.click(screen.getByRole('button', { name: 'Salvar agenda' }));
+    let dialog = screen.getByRole('dialog', { name: 'Confirmar a nova pasta' });
+    await user.type(within(dialog).getByLabelText(/Senha mestra/), FAKE_PASSWORD);
+    await user.click(within(dialog).getByRole('button', { name: 'Trocar a pasta' }));
+    expect(
+      await screen.findByText('A pasta de backup precisa ser um caminho absoluto.'),
+    ).toBeVisible();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(api.settings.backup.dir).toBeNull();
+
+    await user.clear(dir);
+    await user.type(dir, 'D:\\Backups');
+    await user.click(screen.getByRole('button', { name: 'Salvar agenda' }));
+    dialog = screen.getByRole('dialog', { name: 'Confirmar a nova pasta' });
+    await user.type(within(dialog).getByLabelText(/Senha mestra/), 'senha errada qualquer');
+    await user.click(within(dialog).getByRole('button', { name: 'Trocar a pasta' }));
+    expect(await within(dialog).findByText('A senha não confere.')).toBeInTheDocument();
+    expect(api.settings.backup.dir).toBeNull();
+
+    await user.type(within(dialog).getByLabelText(/Senha mestra/), FAKE_PASSWORD);
+    await user.click(within(dialog).getByRole('button', { name: 'Trocar a pasta' }));
+    expect(await screen.findByText('Preferências salvas')).toBeInTheDocument();
+    expect(api.settings.backup.dir).toBe('D:\\Backups');
+    expect(api.callsTo('PATCH', '/settings').at(-1)?.body).toEqual({
+      backup: { enabled: true, time: '03:00', keep: 14, dir: 'D:\\Backups' },
+      password: FAKE_PASSWORD,
+    });
   });
 
   it('tags: cria, e nome repetido mostra o conflito no campo', async () => {

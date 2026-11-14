@@ -43,6 +43,7 @@ export const getStatus = (signal?: AbortSignal) =>
     path: '/status',
     schema: statusSchema,
     silent: true,
+    background: true,
     ...(signal ? { signal } : {}),
   });
 
@@ -92,8 +93,15 @@ export const changePassword = (input: ChangePasswordInput) =>
 
 export const getSettings = () => apiRequest({ path: '/settings', schema: settingsSchema });
 
+// Com senha (troca da pasta de backup), o 401 é senha errada e fica com quem chamou.
 export const patchSettings = (patch: SettingsPatch) =>
-  apiRequest({ method: 'PATCH', path: '/settings', body: patch, schema: settingsSchema });
+  apiRequest({
+    method: 'PATCH',
+    path: '/settings',
+    body: patch,
+    schema: settingsSchema,
+    silent: patch.password !== undefined,
+  });
 
 /* ---------- Atividades ---------- */
 
@@ -144,11 +152,16 @@ export const deleteReminder = (id: string) =>
 
 /* ---------- Notificações ---------- */
 
-export const listNotifications = (options: { unreadOnly: boolean; limit: number }) =>
+export const listNotifications = (options: {
+  unreadOnly: boolean;
+  limit: number;
+  background?: boolean;
+}) =>
   apiRequest({
     path: '/notifications',
     query: { unreadOnly: options.unreadOnly ? true : undefined, limit: options.limit },
     schema: notificationPageSchema,
+    background: options.background === true,
   });
 
 export const markNotificationRead = (id: string) =>
@@ -174,7 +187,14 @@ export const createBackup = () =>
 export const verifyBackup = (id: string) =>
   apiRequest({ method: 'POST', path: `/backups/${id}/verify`, schema: backupVerifyResultSchema });
 
-export const exportData = () =>
-  apiRequest({ method: 'POST', path: '/export', schema: exportResultSchema });
+// A exportação pede a senha; o 401 é senha errada e fica com quem chamou.
+export const exportData = (password: string) =>
+  apiRequest({
+    method: 'POST',
+    path: '/export',
+    body: { password },
+    schema: exportResultSchema,
+    silent: true,
+  });
 
 export const listJobs = () => apiRequest({ path: '/system/jobs', schema: jobListSchema });

@@ -33,7 +33,7 @@ import {
   tagSchema,
   tagUpdateInputSchema,
 } from '@cupula/contracts';
-import { ctxOf } from '../env.ts';
+import { ctxOf, sessionOf } from '../env.ts';
 import type { App, RouteDeps } from '../env.ts';
 import { errorResponse, jsonBody, jsonContent, OK } from '../http.ts';
 
@@ -259,8 +259,12 @@ const searchRoute = createRoute({
 /** Rotas que só repassam a entrada validada ao serviço correspondente. */
 export function registerCoreRoutes(app: App, { vault }: RouteDeps): void {
   app.openapi(settingsGet, (c) => c.json(vault.services.settings.get(ctxOf(c, vault)), 200));
-  app.openapi(settingsPatch, (c) =>
-    c.json(vault.services.settings.patch(ctxOf(c, vault), c.req.valid('json')), 200),
+  // Trocar a pasta de backup exige a senha no corpo; o cofre confere (SEG-0-02/10).
+  app.openapi(settingsPatch, async (c) =>
+    c.json(
+      await vault.updateSettings(ctxOf(c, vault), sessionOf(c).sessionId, c.req.valid('json')),
+      200,
+    ),
   );
 
   app.openapi(activityList, (c) =>

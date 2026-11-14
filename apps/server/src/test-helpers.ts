@@ -5,10 +5,11 @@ import { createCupula } from '@cupula/domain';
 import type { CupulaOptions, Logger, Vault } from '@cupula/domain';
 import { createApp } from './app.ts';
 import type { App } from './env.ts';
+import { SESSION_COOKIE } from './session.ts';
 
 export const PORT = 4317;
-export const ORIGIN = `http://127.0.0.1:${PORT}`;
-export const HOST = `127.0.0.1:${PORT}`;
+export const ORIGIN = `http://cupula.localhost:${PORT}`;
+export const HOST = `cupula.localhost:${PORT}`;
 export const PASSWORD = 'senha mestra de teste';
 export const WRONG_PASSWORD = 'senha errada de teste';
 export const API = '/api/v1';
@@ -127,7 +128,9 @@ export function call(app: App, target: string, options: CallOptions = {}): Promi
 
 /** `nome=valor` do cookie de sessão que a resposta definiu. */
 export function sessionCookie(response: Response): string {
-  const header = response.headers.getSetCookie().find((item) => item.startsWith('cupula_session='));
+  const header = response.headers
+    .getSetCookie()
+    .find((item) => item.startsWith(`${SESSION_COOKIE}=`));
   if (header === undefined) {
     throw new Error('A resposta não definiu o cookie de sessão.');
   }

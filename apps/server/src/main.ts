@@ -3,7 +3,7 @@ import path from 'node:path';
 import { serve } from '@hono/node-server';
 import { createCupula, sanitizeError } from '@cupula/domain';
 import { createApp } from './app.ts';
-import { LOOPBACK_HOST, resolveDataDir, resolvePort } from './config.ts';
+import { canonicalOrigin, LOOPBACK_HOST, resolveDataDir, resolvePort } from './config.ts';
 import { createLineLogger } from './logger.ts';
 
 function readVersion(): string {
@@ -32,7 +32,13 @@ const app = createApp({ vault, port, logger, version: readVersion() });
 
 // Só em 127.0.0.1, sem opção de ambiente para outro endereço: a Cúpula não é exposta na rede.
 const server = serve({ fetch: app.fetch, port, hostname: LOOPBACK_HOST }, (info) => {
-  logger.info('Servidor no ar.', { address: info.address, port: info.port, state: vault.state });
+  // Escuta em 127.0.0.1, mas o endereço para abrir no navegador é o canônico.
+  logger.info('Servidor no ar.', {
+    url: canonicalOrigin(info.port),
+    address: info.address,
+    port: info.port,
+    state: vault.state,
+  });
 });
 
 server.on('error', (error: unknown) => {

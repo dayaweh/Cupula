@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { passwordInputSchema } from './auth.ts';
 import { LIMITS, timeOfDaySchema } from './common.ts';
 
 export const THEMES = ['light', 'dark', 'system'] as const;
@@ -20,8 +21,16 @@ const backupFields = {
   time: timeOfDaySchema,
   /** Quantos backups automáticos manter. */
   keep: z.int().min(BACKUP_KEEP_MIN).max(BACKUP_KEEP_MAX),
-  /** Pasta raiz dos backups (caminho absoluto); nulo usa `data/backups`. */
-  dir: z.string().min(1).max(LIMITS.path).nullable(),
+  /**
+   * Pasta raiz dos backups (caminho absoluto local); nulo usa `data/backups`. Aqui só o
+   * tamanho e os caracteres; a regra do caminho (unidade, sem rede, sem `..`) é do domínio.
+   */
+  dir: z
+    .string()
+    .min(1)
+    .max(LIMITS.path)
+    .regex(/^[^\p{Cc}\p{Cf}]+$/u, 'A pasta tem caracteres de controle.')
+    .nullable(),
 };
 
 export const backupSettingsSchema = z.strictObject(backupFields);
@@ -49,6 +58,8 @@ export const settingsPatchSchema = z.strictObject({
       dir: backupFields.dir.optional(),
     })
     .optional(),
+  /** Senha mestra: obrigatória quando a alteração troca a pasta de backup. */
+  password: passwordInputSchema.optional(),
 });
 export type SettingsPatch = z.infer<typeof settingsPatchSchema>;
 

@@ -57,13 +57,13 @@ describe('fluxo de autenticação', () => {
     const setup = await call(app, `${API}/auth/setup`, { json: { password: PASSWORD } });
     expect(setup.status).toBe(200);
     const [setCookie] = setup.headers.getSetCookie();
-    expect(setCookie).toMatch(/^cupula_session=[A-Za-z0-9_-]{20,};/);
+    // `__Host-` obriga `Secure`, `Path=/` e nenhum `Domain` (SEG-0-01).
+    expect(setCookie).toMatch(/^__Host-cupula_session=[A-Za-z0-9_-]{20,};/);
     expect(setCookie).toContain('HttpOnly');
     expect(setCookie).toContain('SameSite=Strict');
     expect(setCookie).toContain('Path=/');
+    expect(setCookie).toContain('Secure');
     expect(setCookie).not.toMatch(/Domain=/i);
-    // Http local: `Secure` impediria o cookie de voltar.
-    expect(setCookie).not.toMatch(/Secure/i);
     const maxAge = Number(/Max-Age=(\d+)/.exec(setCookie ?? '')?.[1]);
     expect(maxAge).toBeGreaterThan(7 * 24 * 3600 - 60);
     expect(maxAge).toBeLessThanOrEqual(7 * 24 * 3600);
@@ -86,7 +86,7 @@ describe('fluxo de autenticação', () => {
 
     const logout = await call(app, `${API}/auth/logout`, { method: 'POST', cookie });
     expect(logout.status).toBe(200);
-    expect(logout.headers.getSetCookie()[0]).toMatch(/^cupula_session=;.*Max-Age=0/);
+    expect(logout.headers.getSetCookie()[0]).toMatch(/^__Host-cupula_session=;.*Max-Age=0/);
     expect((await call(app, `${API}/tags`, { cookie })).status).toBe(401);
     expect((await call(app, `${API}/auth/logout`, { method: 'POST', cookie })).status).toBe(401);
   });
@@ -167,26 +167,65 @@ describe('Host, Origin e CSRF', () => {
     expectSecurityHeaders(response);
   });
 
-  it('Host ausente é recusado; localhost na porta certa é aceito', async () => {
+  it('Host ausente é recusado; só cupula.localhost na porta certa é atendido', async () => {
     const { app } = createHarness();
     expect((await call(app, `${API}/status`, { headers: { Host: null } })).status).toBe(403);
     expect((await call(app, '/', { headers: { Host: null } })).status).toBe(403);
-    expect((await call(app, `${API}/status`, { headers: { Host: 'localhost:4317' } })).status).toBe(
-      200,
-    );
     expect(
-      (
-        await call(app, `${API}/auth/setup`, {
-          json: { password: PASSWORD },
-          headers: { Host: 'localhost:4317', Origin: 'http://localhost:4317' },
-        })
-      ).status,
+      (await call(app, `${API}/status`, { headers: { Host: 'CUPULA.LOCALHOST:4317' } })).status,
     ).toBe(200);
+    for (const host of ['cupula.localhost', 'cupula.localhost:9999', 'x.cupula.localhost:4317']) {
+      expect((await call(app, `${API}/status`, { headers: { Host: host } })).status).toBe(403);
+    }
+  });
+
+  it('127.0.0.1 e localhost: a API recusa; a navegação vai para cupula.localhost (308)', async () => {
+    const { app } = createHarness();
+    for (const host of ['127.0.0.1:4317', 'localhost:4317', 'LOCALHOST:4317']) {
+      expect((await call(app, `${API}/status`, { headers: { Host: host } })).status).toBe(403);
+      const setup = await call(app, `${API}/auth/setup`, {
+        json: { password: PASSWORD },
+        headers: { Host: host, Origin: `http://${host.toLowerCase()}` },
+      });
+      expect(setup.status).toBe(403);
+
+      for (const method of ['GET', 'HEAD']) {
+        const response = await call(app, '/configuracoes/backup?aba=1', {
+          method,
+          headers: { Host: host },
+        });
+        expect(response.status).toBe(308);
+        expect(response.headers.get('location')).toBe(
+          'http://cupula.localhost:4317/configuracoes/backup?aba=1',
+        );
+        expect(response.headers.getSetCookie()).toEqual([]);
+        expectSecurityHeaders(response);
+      }
+      // Alterar estado fora da API também não é redirecionado.
+      expect((await call(app, '/', { method: 'POST', headers: { Host: host } })).status).toBe(403);
+    }
+    expect(await readJson(await call(app, `${API}/status`))).toMatchObject({
+      state: 'uninitialized',
+    });
+  });
+
+  it('o destino do redirecionamento é montado pelo servidor, nunca pelo pedido', async () => {
+    const { app } = createHarness();
+    for (const target of ['//evil.com/x', '/\\evil.com/x', '/%2F%2Fevil.com']) {
+      const response = await call(app, target, { headers: { Host: '127.0.0.1:4317' } });
+      expect(response.status).toBe(308);
+      const location = new URL(response.headers.get('location') ?? '');
+      expect(location.origin).toBe('http://cupula.localhost:4317');
+    }
   });
 
   it.each([
     ['https://evil.com'],
     ['http://evil.com:4317'],
+    ['http://127.0.0.1:4317'],
+    ['http://localhost:4317'],
+    ['https://cupula.localhost:4317'],
+    ['http://cupula.localhost:9999'],
     ['http://127.0.0.1:9999'],
     ['https://127.0.0.1:4317'],
     ['http://127.0.0.1:4317.evil.com'],
@@ -205,15 +244,30 @@ describe('Host, Origin e CSRF', () => {
     });
   });
 
-  it('Sec-Fetch-Site cross-site é recusado; same-site é recusado na API', async () => {
+  it('Sec-Fetch-Site: só same-origin e none passam, salvo navegação de documento fora da API', async () => {
     const { app } = createHarness();
-    for (const target of [`${API}/status`, '/']) {
-      const response = await call(app, target, { headers: { 'Sec-Fetch-Site': 'cross-site' } });
-      expect(response.status).toBe(403);
+    for (const site of ['cross-site', 'same-site']) {
+      for (const target of [`${API}/status`, '/', '/assets/app.js']) {
+        const response = await call(app, target, { headers: { 'Sec-Fetch-Site': site } });
+        expect(response.status).toBe(403);
+      }
+      // Navegação de documento (link, redirecionamento de 127.0.0.1): recebe só o front.
+      const navigation = {
+        'Sec-Fetch-Site': site,
+        'Sec-Fetch-Mode': 'navigate',
+        'Sec-Fetch-Dest': 'document',
+      };
+      expect((await call(app, '/', { headers: navigation })).status).toBe(200);
+      // Na API, em moldura ou alterando estado, continua recusado.
+      expect((await call(app, `${API}/status`, { headers: navigation })).status).toBe(403);
+      expect(
+        (await call(app, '/', { headers: { ...navigation, 'Sec-Fetch-Dest': 'iframe' } })).status,
+      ).toBe(403);
+      expect(
+        (await call(app, '/', { method: 'POST', headers: { ...navigation, Origin: ORIGIN } }))
+          .status,
+      ).toBe(403);
     }
-    expect(
-      (await call(app, `${API}/status`, { headers: { 'Sec-Fetch-Site': 'same-site' } })).status,
-    ).toBe(403);
     for (const site of ['same-origin', 'none']) {
       expect(
         (await call(app, `${API}/status`, { headers: { 'Sec-Fetch-Site': site } })).status,

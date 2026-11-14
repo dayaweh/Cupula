@@ -195,11 +195,15 @@ export function useDeleteReminder() {
 
 /* ---------- Notificações ---------- */
 
-/** Não lidas, para o contador do sino: refaz a cada 60 s e quando a janela volta ao foco. */
+/**
+ * Não lidas, para o contador do sino: refaz a cada 60 s e quando a janela volta ao foco.
+ * Toda busca do contador é de fundo: não renova a sessão no servidor.
+ */
 export function useUnreadNotifications() {
   return useQuery({
     queryKey: queryKeys.unreadNotifications,
-    queryFn: () => api.listNotifications({ unreadOnly: true, limit: UNREAD_LIMIT }),
+    queryFn: () =>
+      api.listNotifications({ unreadOnly: true, limit: UNREAD_LIMIT, background: true }),
     refetchInterval: NOTIFICATION_POLL_MS,
     refetchOnWindowFocus: true,
     staleTime: 0,
@@ -261,7 +265,7 @@ export function useVerifyBackup() {
 export function useExportData() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: () => api.exportData(),
+    mutationFn: (password: string) => api.exportData(password),
     onSuccess: () => invalidate(client, [queryKeys.activity]),
   });
 }

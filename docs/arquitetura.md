@@ -4,7 +4,7 @@ Este documento é o contrato da fundação (fase 0). Quem implementa segue o que
 
 ## Visão geral
 
-Um processo Node serve a API REST e o front compilado em uma única porta, somente em `127.0.0.1`. Interface, API, servidor MCP e agente de IA gravam no banco apenas pelos serviços de `packages/domain`.
+Um processo Node serve a API REST e o front compilado em uma única porta, somente em `127.0.0.1`. O navegador chega a ele pelo nome canônico `http://cupula.localhost:<porta>` (padrão 4317): os navegadores resolvem `*.localhost` para o loopback sem DNS, e o nome próprio isola o cookie de sessão dos outros serviços locais (ADR 0003). Interface, API, servidor MCP e agente de IA gravam no banco apenas pelos serviços de `packages/domain`.
 
 ```
 apps/server      Hono: rotas, middlewares de segurança, agendador, arquivos estáticos
@@ -66,8 +66,10 @@ Com o banco aberto, a sessão do navegador pode estar `locked` (bloqueio por ina
 ## Autenticação e sessão (ADR 0003)
 
 - Senha mestra com no mínimo 10 caracteres.
-- Sessão: token opaco de 32 bytes no cookie `cupula_session` (`HttpOnly`, `SameSite=Strict`, `Path=/`, `Secure` quando HTTPS). O banco guarda apenas o SHA-256 do token.
-- Expiração absoluta de 7 dias; bloqueio por inatividade configurável (padrão 15 minutos).
+- Sessão: token opaco de 32 bytes no cookie `__Host-cupula_session` (`HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/`, sem `Domain`). `cupula.localhost` é contexto seguro para o navegador mesmo em http, então o `Secure` vale ali. O banco guarda apenas o SHA-256 do token.
+- Expiração absoluta de 7 dias; bloqueio por inatividade configurável (padrão 15 minutos), decidido pelo servidor. Requisições automáticas do cliente (consulta periódica do sino, `GET /status`) levam `X-Cupula-Background: 1` e não renovam o prazo.
+- Reautenticação: `PATCH /settings` que troca `backup.dir` e `POST /export` exigem `password` no corpo, conferida pelo cofre com o mesmo limite de tentativas.
+- Cada falha de senha e cada espera do limite viram uma linha `warn` no log (`event`, `action`, `requestId`, contagem), sem senha nem token.
 - Tentativas: a partir da 5ª falha seguida, espera de 30 s que dobra até 15 min. O estado fica em `auth-state.json` para sobreviver a reinício.
 - Resposta de falha é sempre a mesma mensagem genérica.
 
@@ -75,8 +77,8 @@ Com o banco aberto, a sessão do navegador pode estar `locked` (bloqueio por ina
 
 Ordem dos middlewares em toda requisição:
 
-1. `Host` precisa ser `127.0.0.1:<porta>` ou `localhost:<porta>`; senão `403` (DNS rebinding).
-2. Se houver `Origin`, precisa ser a própria origem; `Sec-Fetch-Site: cross-site` é recusado. Sem CORS.
+1. `Host` precisa ser `cupula.localhost:<porta>`; senão `403` (DNS rebinding). Exceção: GET ou HEAD fora de `/api` em `127.0.0.1:<porta>` ou `localhost:<porta>` recebe `308` para o mesmo caminho em `http://cupula.localhost:<porta>`, montado com valores do servidor.
+2. Se houver `Origin`, precisa ser `http://cupula.localhost:<porta>`. `Sec-Fetch-Site` só pode ser `same-origin`, `none` ou ausente; fora da `/api`, navegação de documento (`Sec-Fetch-Mode: navigate`, `Sec-Fetch-Dest: document`, GET/HEAD) passa com qualquer valor, porque só recebe o front. Preflight `OPTIONS` é recusado. Sem CORS.
 3. Métodos que alteram estado exigem o cabeçalho `X-Cupula-Request: 1` e `Origin` presente e válido (CSRF).
 4. Cabeçalhos: CSP (`default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Resource-Policy: same-origin`, `Permissions-Policy` restritiva.
 5. Limite de tamanho de corpo (1 MiB para JSON; uploads têm limite próprio).
@@ -133,26 +135,26 @@ Migrações: SQL versionado gerado pelo drizzle-kit em `packages/db/drizzle`, ap
 
 Prefixo `/api/v1`. Todos os corpos e respostas têm schema Zod em `packages/contracts`, de onde sai o OpenAPI servido em `/api/v1/openapi.json`.
 
-| Método e rota                                                                     | Função                                                                      |
-| --------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| `GET /status`                                                                     | estado do servidor, se há sessão, se está bloqueada, versão                 |
-| `POST /auth/setup`                                                                | cria a senha mestra, o cofre, o banco e a primeira sessão                   |
-| `POST /auth/login`                                                                | abre o banco se estiver selado e cria sessão                                |
-| `POST /auth/logout`                                                               | encerra a sessão                                                            |
-| `POST /auth/lock`, `POST /auth/unlock`                                            | bloqueio manual e desbloqueio                                               |
-| `POST /auth/change-password`                                                      | troca a senha (exige a atual) e encerra as outras sessões                   |
-| `GET /settings`, `PATCH /settings`                                                | preferências tipadas (tema, densidade, idioma, minutos de bloqueio, backup) |
-| `GET /activity`, `POST /activity/:id/undo`                                        | log de atividades com paginação por cursor; desfazer                        |
-| `POST /files`, `GET /files/:id`, `GET /files/:id/meta`, `DELETE /files/:id`       | upload multipart, conteúdo, metadados, exclusão lógica                      |
-| `GET /links`, `POST /links`, `DELETE /links/:id`                                  | vínculos genéricos                                                          |
-| `GET /tags`, `POST /tags`, `PATCH /tags/:id`, `DELETE /tags/:id`, `PUT /taggings` | tags                                                                        |
-| `GET /life-areas`, `POST`, `PATCH /:id`, `DELETE /:id`                            | áreas da vida                                                               |
-| `GET /reminders`, `POST`, `PATCH /:id`, `DELETE /:id`                             | lembretes                                                                   |
-| `GET /notifications`, `POST /notifications/:id/read`                              | notificações                                                                |
-| `GET /search?q=`                                                                  | busca global FTS5                                                           |
-| `GET /backups`, `POST /backups`, `POST /backups/:id/verify`                       | lista, backup manual, verificação de integridade                            |
-| `POST /export`                                                                    | exportação completa em claro para `data/exports/<carimbo>/`                 |
-| `GET /system/jobs`                                                                | estado do agendador                                                         |
+| Método e rota                                                                     | Função                                                                         |
+| --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `GET /status`                                                                     | estado do servidor, se há sessão, se está bloqueada, versão                    |
+| `POST /auth/setup`                                                                | cria a senha mestra, o cofre, o banco e a primeira sessão                      |
+| `POST /auth/login`                                                                | abre o banco se estiver selado e cria sessão                                   |
+| `POST /auth/logout`                                                               | encerra a sessão                                                               |
+| `POST /auth/lock`, `POST /auth/unlock`                                            | bloqueio manual e desbloqueio                                                  |
+| `POST /auth/change-password`                                                      | troca a senha (exige a atual) e encerra as outras sessões                      |
+| `GET /settings`, `PATCH /settings`                                                | preferências tipadas; trocar `backup.dir` exige `password` no corpo            |
+| `GET /activity`, `POST /activity/:id/undo`                                        | log de atividades com paginação por cursor; desfazer                           |
+| `POST /files`, `GET /files/:id`, `GET /files/:id/meta`, `DELETE /files/:id`       | upload multipart, conteúdo, metadados, exclusão lógica                         |
+| `GET /links`, `POST /links`, `DELETE /links/:id`                                  | vínculos genéricos                                                             |
+| `GET /tags`, `POST /tags`, `PATCH /tags/:id`, `DELETE /tags/:id`, `PUT /taggings` | tags                                                                           |
+| `GET /life-areas`, `POST`, `PATCH /:id`, `DELETE /:id`                            | áreas da vida                                                                  |
+| `GET /reminders`, `POST`, `PATCH /:id`, `DELETE /:id`                             | lembretes                                                                      |
+| `GET /notifications`, `POST /notifications/:id/read`                              | notificações                                                                   |
+| `GET /search?q=`                                                                  | busca global FTS5                                                              |
+| `GET /backups`, `POST /backups`, `POST /backups/:id/verify`                       | lista, backup manual, verificação de integridade                               |
+| `POST /export`                                                                    | exportação completa em claro (exige `password`) para `data/exports/<carimbo>/` |
+| `GET /system/jobs`                                                                | estado do agendador                                                            |
 
 Restauração de backup e importação de exportação rodam por linha de comando com o servidor parado (`npm run restore`, `npm run import`), porque trocam o banco inteiro.
 
@@ -171,4 +173,13 @@ Tabela `jobs` e um laço no processo (intervalo de 30 s). Cada tipo de tarefa re
 
 - Backup: pasta `backups/<carimbo>/` com cópia consistente do banco com `VACUUM INTO` (a API de backup online do SQLite não funciona com banco cifrado nesta biblioteca; a cópia é gravada em arquivo temporário e renomeada no fim), `keystore.json`, os arquivos (ligação física quando possível, cópia quando não) e `manifest.json` com SHA-256 de cada item. Mantém os últimos 14 automáticos. Como banco e arquivos já são criptografados, o backup é sempre criptografado e depende da senha mestra.
 - Verificação: confere o manifesto e abre a cópia do banco com `PRAGMA integrity_check`.
-- Exportação: JSON com todas as linhas de todas as tabelas e os arquivos decifrados. É em claro por definição; a interface avisa antes.
+- Exportação: JSON com todas as linhas de todas as tabelas e os arquivos decifrados. É em claro por definição; a interface avisa antes e pede a senha mestra.
+- Pasta de backup: só caminho absoluto local (letra de unidade no Windows; `/` nos outros). Rede (UNC), `\\?\`, `\\.\`, relativo, `.`/`..`, caractere de controle, nome de dispositivo e pasta dentro de `files/` são recusados (`validateBackupDir`).
+- Limpeza: só apaga pasta com nome de carimbo, que não seja ligação/junção e cujo caminho real seja filho direto da raiz atual ou da padrão.
+- Importação: ignora `backups`, `jobs` e `sessions` (estado da máquina de origem).
+
+## Desenvolvimento
+
+- `npm run dev` sobe o servidor e o Vite; abra `http://cupula.localhost:5173`. O proxy reescreve `Host` para `cupula.localhost:<porta da API>` e só troca o `Origin` do próprio front.
+- `.npmrc` tem `ignore-scripts=true`: nenhum pacote roda script na instalação. Os nativos (`better-sqlite3-multiple-ciphers`, `@node-rs/argon2`, `esbuild`) vêm pré-compilados.
+- Depois de clonar, rode uma vez `npm run prepare` para ativar o hook de varredura de segredos (`.githooks/pre-commit`).

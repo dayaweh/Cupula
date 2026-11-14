@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { passwordInputSchema } from './auth.ts';
 import { idSchema, timestampSchema } from './common.ts';
 
 export const BACKUP_KINDS = ['auto', 'manual', 'pre_migration'] as const;
@@ -35,8 +36,8 @@ export const backupVerifyResultSchema = z.object({
 });
 export type BackupVerifyResult = z.infer<typeof backupVerifyResultSchema>;
 
-/** `POST /export` não recebe campos. */
-export const exportInputSchema = z.strictObject({});
+/** `POST /export`: a exportação sai em claro, então pede a senha mestra de novo. */
+export const exportInputSchema = z.strictObject({ password: passwordInputSchema });
 export type ExportInput = z.infer<typeof exportInputSchema>;
 
 export const exportResultSchema = z.object({

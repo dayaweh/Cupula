@@ -333,6 +333,10 @@ export const ptBR = {
       dirHelp:
         'Caminho completo de uma pasta neste computador. Em branco, usa a pasta de dados da Cúpula.',
       dirPlaceholder: 'Pasta padrão',
+      dirConfirmTitle: 'Confirmar a nova pasta',
+      dirConfirmDescription:
+        'Os backups levam uma cópia cifrada de tudo o que está na Cúpula. Para mudar o destino deles, digite a senha mestra.',
+      dirConfirm: 'Trocar a pasta',
       save: 'Salvar agenda',
       listTitle: 'Backups feitos',
       listLoading: 'Carregando backups',
@@ -357,6 +361,12 @@ export const ptBR = {
       restoreAfter: 'na pasta do projeto.',
       restoreCommand: 'npm run restore',
     },
+    reauth: {
+      password: 'Senha mestra',
+      invalid: 'A senha não confere.',
+      required: 'Digite a senha mestra.',
+      rateLimited: 'Muitas tentativas seguidas. Aguarde {time} para tentar de novo.',
+    },
     export: {
       description: 'Uma cópia completa e legível dos seus dados, para levar para onde quiser.',
       note: 'A exportação grava um arquivo JSON com tudo o que está no banco, mais os anexos, em uma pasta dentro dos dados da Cúpula.',
@@ -365,6 +375,7 @@ export const ptBR = {
       confirmDescription:
         'A exportação sai em claro, sem criptografia: qualquer pessoa com acesso à pasta consegue ler tudo. Guarde-a em lugar seguro ou apague depois de usar.',
       confirm: 'Exportar em claro',
+      passwordHelp: 'Digite a senha mestra para confirmar.',
       done: 'Exportação concluída',
       failed: 'Não deu para exportar',
       resultTitle: 'Exportação pronta',

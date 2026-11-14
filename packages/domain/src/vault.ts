@@ -3,7 +3,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { mkdir, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { and, asc, eq, ne } from 'drizzle-orm';
-import type { ServerState } from '@cupula/contracts';
+import type { ExportResult, ServerState, Settings, SettingsPatch } from '@cupula/contracts';
 import {
   assertPasswordPolicy,
   createKeystore,
@@ -43,9 +43,11 @@ import type { Clock, Ctx, Logger } from './ctx.ts';
 import { createRegistry } from './entities.ts';
 import {
   AUTH_FAILED_MESSAGE,
+  ForbiddenError,
   IntegrityError,
   InvalidStateError,
   LockedError,
+  RateLimitedError,
   SealedError,
   UnauthorizedError,
   ValidationError,
@@ -60,12 +62,12 @@ import {
 } from './paths.ts';
 import { Scheduler } from './scheduler.ts';
 import { recordBackup } from './services/backups.ts';
-import { EXPORT_DATA_FILE, EXPORT_EXCLUDED_TABLES, exportDataSchema } from './services/exporter.ts';
+import { EXPORT_DATA_FILE, exportDataSchema, IMPORT_EXCLUDED_TABLES } from './services/exporter.ts';
 import { createServices, ensureDefaultJobs, registerDefaultJobs } from './services/index.ts';
 import type { Services } from './services/index.ts';
 import { seedLifeAreas } from './services/life-areas.ts';
 import { reindexUser } from './services/search.ts';
-import { readSettings } from './services/settings.ts';
+import { readSettings, REAUTH_REQUIRED_MESSAGE } from './services/settings.ts';
 
 export const SESSION_TTL_MS = 7 * 24 * 60 * 60_000;
 /** No máximo uma escrita de `last_seen_at` por sessão neste intervalo. */
@@ -94,7 +96,28 @@ export interface CupulaOptions {
 
 export interface SessionMeta {
   readonly userAgent?: string;
+  /** Id da requisição, só para o log de falhas de autenticação. */
+  readonly requestId?: string;
 }
+
+/** Onde a senha foi pedida; entra no log de falhas, nunca a senha. */
+type AuthAction = 'login' | 'unlock' | 'change-password' | 'reauth';
+
+interface AuthAudit {
+  readonly action: AuthAction;
+  readonly requestId: string;
+}
+
+export interface AuthenticateOptions {
+  /**
+   * A requisição é ação da pessoa e renova o prazo de inatividade. Requisição de fundo
+   * (consulta periódica) passa `false`: valida e aplica o bloqueio, sem renovar. Padrão: sim.
+   */
+  readonly activity?: boolean;
+}
+
+/** `PATCH /settings`: a alteração e, quando ela troca a pasta de backup, a senha mestra. */
+export type SettingsUpdate = SettingsPatch;
 
 /** Devolvido por setup e login. O `token` vai para o cookie e não é guardado em lugar nenhum. */
 export interface SessionGrant {
@@ -234,21 +257,58 @@ export class Vault {
    * Confere a senha desembrulhando a chave mestra. Com a espera ativa nem tenta derivar.
    * Quem chama zera a chave devolvida.
    */
-  async #verifyPassword(password: string): Promise<Buffer> {
-    await this.#throttle.assertAllowed();
+  async #verifyPassword(password: string, audit: AuthAudit): Promise<Buffer> {
+    await this.#assertAllowed(audit);
     const keystore = await this.#readKeystore();
     let masterKey: Buffer;
     try {
       masterKey = await unlockKeystore(keystore, password, this.#parseOptions);
     } catch (error) {
       if (error instanceof InvalidPasswordError) {
-        await this.#throttle.registerFailure();
+        await this.#registerFailure(audit);
         throw new UnauthorizedError(AUTH_FAILED_MESSAGE);
       }
       throw error;
     }
     await this.#throttle.reset();
     return masterKey;
+  }
+
+  /** Confere o limite de tentativas e deixa rastro no log quando ele recusa (ASVS V7). */
+  async #assertAllowed(audit: AuthAudit): Promise<void> {
+    try {
+      await this.#throttle.assertAllowed();
+    } catch (error) {
+      if (error instanceof RateLimitedError) {
+        this.#logger.warn('Tentativa de senha recusada pelo limite de tentativas.', {
+          event: 'auth.throttled',
+          action: audit.action,
+          requestId: audit.requestId,
+          retryAfterMs: error.retryAfterMs,
+        });
+      }
+      throw error;
+    }
+  }
+
+  /** Conta a falha e a registra no log, com a contagem; nunca com a senha. */
+  async #registerFailure(audit: AuthAudit): Promise<void> {
+    const { failures, delayMs } = await this.#throttle.registerFailure();
+    this.#logger.warn('Senha incorreta.', {
+      event: 'auth.failed',
+      action: audit.action,
+      requestId: audit.requestId,
+      failures,
+    });
+    if (delayMs > 0) {
+      this.#logger.warn('Limite de tentativas atingido; espera iniciada.', {
+        event: 'auth.lockout',
+        action: audit.action,
+        requestId: audit.requestId,
+        failures,
+        delayMs,
+      });
+    }
   }
 
   #buildOpenState(
@@ -427,7 +487,7 @@ export class Vault {
         throw new ValidationError('O data.json da exportação tem formato inválido.');
       }
       const tables = Object.entries(parsed.data.tables).filter(
-        ([name]) => !EXPORT_EXCLUDED_TABLES.includes(name),
+        ([name]) => !IMPORT_EXCLUDED_TABLES.includes(name),
       );
 
       let rows = 0;
@@ -561,7 +621,10 @@ export class Vault {
       if (this.state === 'uninitialized') {
         throw new InvalidStateError('A Cúpula ainda não foi configurada.');
       }
-      const masterKey = await this.#verifyPassword(password);
+      const masterKey = await this.#verifyPassword(password, {
+        action: 'login',
+        requestId: meta.requestId ?? 'auth',
+      });
       try {
         if (this.#open === undefined) {
           const open = await this.#unseal(masterKey);
@@ -603,7 +666,7 @@ export class Vault {
    * (marcando `locked_at`). Lança `UnauthorizedError` se não houver sessão válida, o que
    * inclui o cofre fechado: reiniciar o servidor encerra o acesso até novo login.
    */
-  authenticate(token: string): AuthenticatedSession {
+  authenticate(token: string, options: AuthenticateOptions = {}): AuthenticatedSession {
     const open = this.#open;
     if (open === undefined || token.length === 0 || token.length > MAX_TOKEN_LENGTH) {
       throw new UnauthorizedError();
@@ -635,7 +698,7 @@ export class Vault {
           .set({ lockedAt: now, ...touch(now) })
           .where(eq(sessions.id, row.id))
           .run();
-      } else {
+      } else if (options.activity !== false) {
         this.#lastSeen.set(row.id, now);
         if (now - row.lastSeenAt >= LAST_SEEN_WRITE_INTERVAL_MS) {
           db.update(sessions)
@@ -676,11 +739,11 @@ export class Vault {
   }
 
   /** Desbloqueia a sessão conferindo a senha (sujeito ao limite de tentativas). */
-  unlock(sessionId: string, password: string): Promise<void> {
+  unlock(sessionId: string, password: string, requestId = 'auth'): Promise<void> {
     return this.#exclusive(async () => {
       const open = this.#requireOpen();
       const session = this.#findSession(open, sessionId);
-      zeroize(await this.#verifyPassword(password));
+      zeroize(await this.#verifyPassword(password, { action: 'unlock', requestId }));
       const now = this.#now();
       open.core.mutate(
         userCtx(session.userId, 'auth', this.#now),
@@ -733,7 +796,12 @@ export class Vault {
    * Troca a senha mestra: reembrulha a chave mestra, grava o cofre de forma atômica e
    * encerra as outras sessões. Banco e arquivos não são recriptografados.
    */
-  changePassword(sessionId: string, currentPassword: string, newPassword: string): Promise<void> {
+  changePassword(
+    sessionId: string,
+    currentPassword: string,
+    newPassword: string,
+    requestId = 'auth',
+  ): Promise<void> {
     return this.#exclusive(async () => {
       const open = this.#requireOpen();
       const session = this.#findSession(open, sessionId);
@@ -741,7 +809,8 @@ export class Vault {
         throw new LockedError();
       }
       Vault.#assertPolicy(newPassword);
-      await this.#throttle.assertAllowed();
+      const audit: AuthAudit = { action: 'change-password', requestId };
+      await this.#assertAllowed(audit);
       const keystore = await this.#readKeystore();
       let rewrapped: Keystore;
       try {
@@ -751,7 +820,7 @@ export class Vault {
         });
       } catch (error) {
         if (error instanceof InvalidPasswordError) {
-          await this.#throttle.registerFailure();
+          await this.#registerFailure(audit);
           throw new UnauthorizedError(AUTH_FAILED_MESSAGE);
         }
         throw error;
@@ -786,6 +855,45 @@ export class Vault {
       this.#lastSeen.clear();
       this.#lastSeen.set(sessionId, now);
     });
+  }
+
+  /**
+   * Reautenticação para ação sensível: confere a senha mestra de uma sessão aberta e
+   * desbloqueada, com o mesmo limite de tentativas do login. Senha errada é o erro genérico.
+   */
+  confirmPassword(sessionId: string, password: string, requestId: string): Promise<void> {
+    return this.#exclusive(async () => {
+      const open = this.#requireOpen();
+      const session = this.#findSession(open, sessionId);
+      if (session.lockedAt !== null) {
+        throw new LockedError();
+      }
+      zeroize(await this.#verifyPassword(password, { action: 'reauth', requestId }));
+    });
+  }
+
+  /**
+   * Altera as preferências. Trocar a pasta de backup exige a senha mestra na mesma chamada:
+   * quem tem só a sessão (cookie vazado, XSS, agente) não redireciona os backups. A pasta é
+   * validada antes de a senha ser conferida, para entrada inválida não gastar tentativa.
+   */
+  async updateSettings(ctx: Ctx, sessionId: string, input: SettingsUpdate): Promise<Settings> {
+    const { password, ...patch } = input;
+    const { settings } = this.services;
+    if (!settings.prepare(ctx, patch).reauthenticate) {
+      return settings.patch(ctx, patch);
+    }
+    if (password === undefined) {
+      throw new ForbiddenError(REAUTH_REQUIRED_MESSAGE);
+    }
+    await this.confirmPassword(sessionId, password, ctx.requestId);
+    return this.services.settings.patch(ctx, patch, { reauthenticated: true });
+  }
+
+  /** Exportação completa em claro: exige a senha mestra na mesma chamada. */
+  async exportPlain(ctx: Ctx, sessionId: string, password: string): Promise<ExportResult> {
+    await this.confirmPassword(sessionId, password, ctx.requestId);
+    return this.services.exporter.exportAll(ctx);
   }
 
   /** Fecha o banco e zera as chaves da memória. O estado volta a `sealed`. */

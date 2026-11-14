@@ -9,9 +9,9 @@ import {
   idParamsSchema,
   jobListSchema,
 } from '@cupula/contracts';
-import { API_PREFIX, ctxOf } from '../env.ts';
+import { API_PREFIX, ctxOf, sessionOf } from '../env.ts';
 import type { App, RouteDeps } from '../env.ts';
-import { errorResponse, jsonContent, optionalJsonBody } from '../http.ts';
+import { errorResponse, jsonBody, jsonContent, optionalJsonBody } from '../http.ts';
 
 const backupList = createRoute({
   method: 'get',
@@ -47,7 +47,7 @@ const exportRoute = createRoute({
   path: '/api/v1/export',
   tags: ['backups'],
   summary: 'Exportação completa em claro para a pasta de dados',
-  request: { body: optionalJsonBody(exportInputSchema) },
+  request: { body: jsonBody(exportInputSchema) },
   responses: { 201: jsonContent(exportResultSchema, 'Exportação feita.'), default: errorResponse },
 });
 
@@ -68,8 +68,16 @@ export function registerSystemRoutes(app: App, { vault, version }: RouteDeps): v
   app.openapi(backupVerify, async (c) =>
     c.json(await vault.services.backups.verify(ctxOf(c, vault), c.req.valid('param').id), 200),
   );
+  // A exportação grava tudo em claro: a senha vem no corpo e o cofre confere.
   app.openapi(exportRoute, async (c) =>
-    c.json(await vault.services.exporter.exportAll(ctxOf(c, vault)), 201),
+    c.json(
+      await vault.exportPlain(
+        ctxOf(c, vault),
+        sessionOf(c).sessionId,
+        c.req.valid('json').password,
+      ),
+      201,
+    ),
   );
   app.openapi(jobsRoute, (c) => c.json(vault.scheduler.list(ctxOf(c, vault)), 200));
 
@@ -83,7 +91,8 @@ export function registerSystemRoutes(app: App, { vault, version }: RouteDeps): v
         info: {
           title: 'Cúpula',
           version,
-          description: 'API local da Cúpula (fase 0). Atende só em 127.0.0.1.',
+          description:
+            'API local da Cúpula (fase 0). Escuta só em 127.0.0.1 e atende pelo nome cupula.localhost.',
         },
       }),
     );

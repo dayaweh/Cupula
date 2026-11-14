@@ -5,28 +5,14 @@ import {
   type Backup,
   type ExportResult,
   type Settings,
+  type SettingsPatch,
 } from '@cupula/contracts';
 import { formatBytes, formatDateTime, formatNumber, type MessageKey } from '@cupula/i18n';
 import { useT } from '@cupula/i18n/react';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-  Badge,
-  Button,
-  EmptyState,
-  Field,
-  Input,
-  Label,
-  Switch,
-  useToast,
-} from '@cupula/ui';
+import { Badge, Button, EmptyState, Field, Input, Label, Switch, useToast } from '@cupula/ui';
 import { DatabaseBackup, FileOutput, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { useId, useRef, useState, type SyntheticEvent } from 'react';
+import { isApiError } from '../../api/client.ts';
 import { useErrorToast } from '../../api/feedback.ts';
 import {
   useBackups,
@@ -36,6 +22,7 @@ import {
   useVerifyBackup,
 } from '../../api/hooks.ts';
 import { LoadError, LoadingRows } from '../query-state.tsx';
+import { ConfirmPasswordDialog } from './confirm-password.tsx';
 import { SettingsCard } from './parts.tsx';
 
 /* ---------- Agenda do backup automático ---------- */
@@ -49,7 +36,11 @@ function BackupSchedule({ settings }: { settings: Settings }) {
   const [time, setTime] = useState(settings.backup.time);
   const [keep, setKeep] = useState(String(settings.backup.keep));
   const [dir, setDir] = useState(settings.backup.dir ?? '');
-  const [errors, setErrors] = useState<{ time?: string; keep?: string }>({});
+  const [errors, setErrors] = useState<{ time?: string; keep?: string; dir?: string | undefined }>(
+    {},
+  );
+  // Alteração que troca a pasta: espera a senha no diálogo. Não guarda a senha.
+  const [pendingPatch, setPendingPatch] = useState<SettingsPatch | null>(null);
   const timeInput = useRef<HTMLInputElement>(null);
   const keepInput = useRef<HTMLInputElement>(null);
   const switchId = useId();
@@ -72,18 +63,29 @@ function BackupSchedule({ settings }: { settings: Settings }) {
     if (found.time || found.keep) return;
 
     const folder = dir.trim();
-    patch.mutate(
-      { backup: { enabled, time, keep: keepNumber, dir: folder === '' ? null : folder } },
-      {
-        onSuccess: () => {
-          toast({ tone: 'success', title: t('settings.saved') });
-        },
-        onError: (error) => {
-          notifyError(error, t('errors.saveFailed'));
-        },
+    const next: SettingsPatch = {
+      backup: { enabled, time, keep: keepNumber, dir: folder === '' ? null : folder },
+    };
+    // Trocar o destino dos backups pede a senha mestra (o servidor confere).
+    if ((folder === '' ? null : folder) !== settings.backup.dir) {
+      setPendingPatch(next);
+      return;
+    }
+    patch.mutate(next, {
+      onSuccess: () => {
+        toast({ tone: 'success', title: t('settings.saved') });
       },
-    );
+      onError: failed,
+    });
   };
+
+  function failed(error: unknown) {
+    if (isApiError(error) && error.code === 'validation_error') {
+      setErrors({ dir: error.message });
+      return;
+    }
+    notifyError(error, t('errors.saveFailed'));
+  }
 
   return (
     <SettingsCard
@@ -130,6 +132,7 @@ function BackupSchedule({ settings }: { settings: Settings }) {
           label={t('settings.backup.dir')}
           hint={t('common.optional')}
           help={t('settings.backup.dirHelp')}
+          error={errors.dir}
           className="max-w-xl"
         >
           <Input
@@ -140,6 +143,7 @@ function BackupSchedule({ settings }: { settings: Settings }) {
             spellCheck={false}
             onChange={(event) => {
               setDir(event.target.value);
+              setErrors((current) => ({ ...current, dir: undefined }));
             }}
           />
         </Field>
@@ -147,6 +151,21 @@ function BackupSchedule({ settings }: { settings: Settings }) {
           {t('settings.backup.save')}
         </Button>
       </form>
+      <ConfirmPasswordDialog
+        open={pendingPatch !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingPatch(null);
+        }}
+        title={t('settings.backup.dirConfirmTitle')}
+        description={t('settings.backup.dirConfirmDescription')}
+        confirmLabel={t('settings.backup.dirConfirm')}
+        onConfirm={async (password) => {
+          if (pendingPatch === null) return;
+          await patch.mutateAsync({ ...pendingPatch, password });
+          toast({ tone: 'success', title: t('settings.saved') });
+        }}
+        onError={failed}
+      />
     </SettingsCard>
   );
 }
@@ -340,51 +359,38 @@ export function ExportSection() {
   const { toast } = useToast();
   const notifyError = useErrorToast();
   const exporter = useExportData();
+  const [confirming, setConfirming] = useState(false);
 
   return (
     <SettingsCard description={t('settings.export.description')}>
       <p className="max-w-[65ch] text-md text-pretty text-ink-2">{t('settings.export.note')}</p>
-      <AlertDialog>
-        <AlertDialogTrigger asChild>
-          <Button
-            className="mt-5"
-            variant="secondary"
-            loading={exporter.isPending}
-            iconStart={<FileOutput aria-hidden="true" />}
-          >
-            {t('settings.export.action')}
-          </Button>
-        </AlertDialogTrigger>
-        <AlertDialogContent size="md">
-          <div className="grid gap-1.5">
-            <AlertDialogTitle>{t('settings.export.confirmTitle')}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t('settings.export.confirmDescription')}
-            </AlertDialogDescription>
-          </div>
-          <div className="mt-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-            <AlertDialogCancel asChild>
-              <Button variant="secondary">{t('common.cancel')}</Button>
-            </AlertDialogCancel>
-            <AlertDialogAction asChild>
-              <Button
-                onClick={() => {
-                  exporter.mutate(undefined, {
-                    onSuccess: () => {
-                      toast({ tone: 'success', title: t('settings.export.done') });
-                    },
-                    onError: (error) => {
-                      notifyError(error, t('settings.export.failed'));
-                    },
-                  });
-                }}
-              >
-                {t('settings.export.confirm')}
-              </Button>
-            </AlertDialogAction>
-          </div>
-        </AlertDialogContent>
-      </AlertDialog>
+      <Button
+        className="mt-5"
+        variant="secondary"
+        loading={exporter.isPending}
+        iconStart={<FileOutput aria-hidden="true" />}
+        onClick={() => {
+          setConfirming(true);
+        }}
+      >
+        {t('settings.export.action')}
+      </Button>
+      {/* A exportação sai em claro: o aviso e a senha mestra vêm juntos. */}
+      <ConfirmPasswordDialog
+        open={confirming}
+        onOpenChange={setConfirming}
+        title={t('settings.export.confirmTitle')}
+        description={t('settings.export.confirmDescription')}
+        help={t('settings.export.passwordHelp')}
+        confirmLabel={t('settings.export.confirm')}
+        onConfirm={async (password) => {
+          await exporter.mutateAsync(password);
+          toast({ tone: 'success', title: t('settings.export.done') });
+        }}
+        onError={(error) => {
+          notifyError(error, t('settings.export.failed'));
+        }}
+      />
       {exporter.data ? <ExportOutcome result={exporter.data} /> : null}
     </SettingsCard>
   );

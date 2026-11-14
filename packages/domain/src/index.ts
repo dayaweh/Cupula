@@ -1,11 +1,15 @@
 export { createCupula, LAST_SEEN_WRITE_INTERVAL_MS, SESSION_TTL_MS, Vault } from './vault.ts';
 export type {
   AuthenticatedSession,
+  AuthenticateOptions,
   CupulaOptions,
   ImportResult,
   SessionGrant,
   SessionMeta,
+  SettingsUpdate,
 } from './vault.ts';
+export { validateBackupDir } from './backup-dir.ts';
+export type { PathPlatform } from './backup-dir.ts';
 
 export { silentLogger, systemCtx, userCtx } from './ctx.ts';
 export type { Actor, Clock, Ctx, Logger } from './ctx.ts';

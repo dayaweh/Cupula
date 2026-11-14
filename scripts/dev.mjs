@@ -76,6 +76,16 @@ for (const target of targets) {
   });
 }
 
+// O app só atende pelo nome canônico (ver ADR 0003); 127.0.0.1 e localhost redirecionam.
+const apiPort = process.env.CUPULA_PORT?.trim() || '4317';
+process.stdout.write(
+  `
+Cúpula em desenvolvimento: abra http://cupula.localhost:5173 ` +
+    `(API em http://cupula.localhost:${apiPort}).
+
+`,
+);
+
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
   process.on(signal, () => {
     stopAll(0);

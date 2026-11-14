@@ -5,7 +5,13 @@ import type { AuthenticatedSession, Clock, SessionGrant, Vault } from '@cupula/d
 import { API_PREFIX, isApiPath } from './env.ts';
 import type { AppEnv } from './env.ts';
 
-export const SESSION_COOKIE = 'cupula_session';
+/**
+ * O prefixo `__Host-` obriga `Secure`, `Path=/` e ausência de `Domain`: o navegador recusa
+ * o cookie se alguém tentar defini-lo de outro jeito ou a partir de outro host.
+ */
+export const SESSION_COOKIE = '__Host-cupula_session';
+/** Requisição automática do cliente (consulta periódica): não conta como atividade. */
+export const BACKGROUND_HEADER = 'x-cupula-background';
 
 /** Rotas que atendem sem sessão. `setup` e `login` conferem o estado no domínio. */
 const PUBLIC_ROUTES = new Set([
@@ -22,9 +28,10 @@ const LOCK_EXEMPT_ROUTES = new Set([
   `POST ${API_PREFIX}/auth/logout`,
 ]);
 
-// `Secure` fica de fora de propósito: o servidor só atende http em 127.0.0.1, e um cookie
-// `Secure` não voltaria em http. Sem `Domain`, o cookie vale só para o host exato.
-const COOKIE_BASE = { httpOnly: true, sameSite: 'Strict', path: '/' } as const;
+// `Secure` mesmo em http: `cupula.localhost` é contexto seguro para o navegador, que aceita e
+// devolve o cookie ali (conferido no Chrome) e o esconde de páginas http de outros hosts.
+// Sem `Domain`, o cookie vale só para o host exato.
+const COOKIE_BASE = { httpOnly: true, secure: true, sameSite: 'Strict', path: '/' } as const;
 
 export function setSessionCookie(c: Context, grant: SessionGrant, now: Clock): void {
   const maxAge = Math.max(0, Math.floor((grant.expiresAt - now()) / 1000));
@@ -35,14 +42,28 @@ export function clearSessionCookie(c: Context): void {
   setCookie(c, SESSION_COOKIE, '', { ...COOKIE_BASE, maxAge: 0 });
 }
 
-/** Sessão do cookie, se houver uma válida. Não lança: serve ao `GET /status`. */
-export function readSession(c: Context, vault: Vault): AuthenticatedSession | undefined {
+/** Requisição que o cliente marcou como de fundo, sem ação da pessoa. */
+export function isBackgroundRequest(c: Context): boolean {
+  return c.req.header(BACKGROUND_HEADER) === '1';
+}
+
+/**
+ * Sessão do cookie, se houver uma válida. Não lança: serve ao `GET /status`. Requisição de
+ * fundo valida a sessão sem renová-la, para o bloqueio por inatividade valer de fato.
+ */
+export function readSession(
+  c: Context,
+  vault: Vault,
+  options: { readonly background?: boolean } = {},
+): AuthenticatedSession | undefined {
   const token = getCookie(c, SESSION_COOKIE);
   if (token === undefined || token === '') {
     return undefined;
   }
   try {
-    return vault.authenticate(token);
+    return vault.authenticate(token, {
+      activity: !(options.background ?? isBackgroundRequest(c)),
+    });
   } catch (error) {
     if (error instanceof UnauthorizedError) {
       return undefined;

@@ -14,6 +14,12 @@ import { folderStamp } from '../time.ts';
 export const EXPORT_DATA_FILE = 'data.json';
 /** Segredos de sessão não saem na exportação. */
 export const EXPORT_EXCLUDED_TABLES: readonly string[] = ['sessions'];
+/**
+ * Estado operacional desta máquina, não dado da pessoa: a importação ignora essas tabelas
+ * mesmo que venham no `data.json`. Um caminho em `backups` vindo de fora chegaria ao `rm`
+ * da limpeza; `jobs` agendaria tarefas arbitrárias. O cofre novo cria as tarefas padrão.
+ */
+export const IMPORT_EXCLUDED_TABLES: readonly string[] = ['sessions', 'backups', 'jobs'];
 
 export const exportDataSchema = z.strictObject({
   format: z.literal('cupula-export'),

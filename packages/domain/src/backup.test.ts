@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { dumpTable } from '@cupula/db';
 import { importExport, restoreBackup } from './cli.ts';
 import { IntegrityError, InvalidStateError, ValidationError } from './errors.ts';
@@ -153,7 +154,11 @@ describe('backup', () => {
   it('a pasta configurada é só a raiz; o caminho final é montado pelo servidor', async () => {
     const env = await openVault();
     const root = tempDir();
-    env.vault.services.settings.patch(env.ctx, { backup: { dir: root } });
+    env.vault.services.settings.patch(
+      env.ctx,
+      { backup: { dir: root } },
+      { reauthenticated: true },
+    );
     const backup = await env.vault.services.backups.create(env.ctx, 'manual');
     expect(path.dirname(backup.path)).toBe(root);
     expect((await env.vault.services.backups.verify(env.ctx, backup.id)).ok).toBe(true);
@@ -346,7 +351,17 @@ describe('exportação e importação', () => {
       now: env.clock.now,
       testKdf: TEST_KDF,
     });
-    expect(result).toEqual({ tables: exported.tables, rows: exported.rows, files: 1 });
+    // `backups` e `jobs` são estado desta máquina: a importação os ignora (SEG-0-03).
+    const data: unknown = JSON.parse(readFileSync(path.join(exported.path, 'data.json'), 'utf8'));
+    const tables = z
+      .object({ tables: z.record(z.string(), z.array(z.unknown())) })
+      .parse(data).tables;
+    const skipped = (tables.backups?.length ?? 0) + (tables.jobs?.length ?? 0);
+    expect(result).toEqual({
+      tables: exported.tables - 2,
+      rows: exported.rows - skipped,
+      files: 1,
+    });
 
     const imported = newVault(targetDir, env.clock);
     expect(imported.state).toBe('sealed');

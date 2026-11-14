@@ -1,0 +1,3 @@
+#!/bin/sh
+# Varredura de segredos no que está em stage. Ative com: npm run prepare
+exec node scripts/scan-secrets.mjs

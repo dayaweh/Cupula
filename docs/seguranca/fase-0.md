@@ -244,3 +244,58 @@ Cadeia de suprimentos:
 ## Testes que reproduzem os achados
 
 - `packages/domain/src/backup.security.test.ts`: SEG-0-02 (UNC e NUL aceitos) e SEG-0-03 (prune apaga pasta arbitrária depois de importação adulterada). Os três estão marcados com `it.fails`. Quem corrigir remove a marca. Conferido que, sem a marca, os três falham pela asserção de segurança, e não por erro de montagem.
+
+## Correções aplicadas
+
+Data: 13/11/2026. Feitas pelo agente de backend/frontend conforme as decisões do arquiteto. A parte acima é do auditor e não foi alterada. Critérios de pronto, na raiz: `npm run typecheck`, `npx eslint .`, `npx prettier --check .`, `npx vitest run` (36 arquivos, 698 testes, nenhum `it.fails`) e `npm run build -w @cupula/web`, todos verdes.
+
+Verificação real no Chrome (headless, `puppeteer-core`, Chrome instalado), servidor real com `CUPULA_PORT=4421` e dados descartáveis no scratchpad, front compilado.
+
+### SEG-0-01: cookie isolado pelo nome canônico `cupula.localhost`
+
+- O que mudou: `apps/server/src/config.ts` (`CANONICAL_HOSTNAME`, `canonicalHost`, `canonicalOrigin`); `security.ts`: `hostAllowlist` só atende `cupula.localhost:<porta>`; GET/HEAD fora de `/api` em `127.0.0.1`/`localhost` recebe `308` montado com valores do servidor; o resto, `403`. `originCheck` só aceita `http://cupula.localhost:<porta>`. `session.ts`: cookie `__Host-cupula_session` com `HttpOnly; Secure; SameSite=Strict; Path=/`, sem `Domain`. O servidor continua escutando só em `127.0.0.1`. `main.ts` e `scripts/dev.mjs` mostram a URL canônica; `vite.config.ts` reescreve `Host` para o nome canônico e só troca o `Origin` do próprio front (fecha também SEG-0-14).
+- Regra de `Sec-Fetch-Site`: na `/api`, só `same-origin`, `none` ou ausente. Fora da `/api`, o mesmo, salvo navegação de documento (GET/HEAD com `Sec-Fetch-Mode: navigate` e `Sec-Fetch-Dest: document`), que passa com qualquer valor: só recebe o front, não leva cookie `Strict` e não pode ir para moldura. `same-site` deixou de passar nos estáticos.
+- Verificado no Chrome: `http://127.0.0.1:4421/configuracoes` respondeu `308` para `http://cupula.localhost:4421/configuracoes` (a navegação digitada chegou com `Sec-Fetch-Site: none`); vindo de um link em outra porta, as duas etapas chegaram como `cross-site`, sem cookie, e a página abriu (200). `window.isSecureContext` é verdadeiro em `cupula.localhost`; o Chrome guardou `__Host-cupula_session` (domínio `cupula.localhost`, `secure`, `httpOnly`, `Strict`) e o mandou em todas as chamadas da API depois do setup e depois de recarregar (sessão mantida). Um servidor em `127.0.0.1:4422` e em `localhost:4422` recebeu `cookie: null` em todas as requisições; a página dele tentou 4 chamadas à API (CORS, `no-cors`, pelo nome antigo e `POST /export`): todas `Failed to fetch` no navegador e `403` no servidor. Vite em desenvolvimento conferido no Chrome: setup, recarregar e cookie em `cupula.localhost` pelo proxy.
+- Testes: `apps/server/src/security.test.ts` (Host, `308`, destino do redirecionamento com `//evil.com`, Origin, `Sec-Fetch-*`, atributos do cookie).
+
+### SEG-0-02 e SEG-0-10: pasta de backup e ações sensíveis
+
+- O que mudou: `packages/domain/src/backup-dir.ts` (`validateBackupDir`, função pura para Windows e POSIX); `services/settings.ts` valida, recusa pasta dentro de `files/`, devolve a pasta normalizada e recusa a troca sem reautenticação (`ForbiddenError`); valor gravado inválido volta à pasta padrão na leitura. `vault.ts`: `confirmPassword`, `updateSettings` (valida antes de conferir a senha, para entrada inválida não gastar tentativa) e `exportPlain`. Contratos: `backup.dir` sem caracteres de controle, `password` opcional no `PATCH /settings` e obrigatória no `POST /export`. Rotas usam os métodos do cofre. Telas: `confirm-password.tsx` (diálogo com a senha; o estado é desmontado ao fechar) usado na troca da pasta e na exportação; senha errada fica no diálogo e não derruba a sessão.
+- Verificado no Chrome: UNC recusado com a mensagem no campo; senha errada no diálogo mostrou "A senha não confere." e nada mudou; senha certa gravou a pasta e o backup manual saiu nela; exportação pediu a senha e concluiu; nada da senha em `localStorage`/`sessionStorage`; sair e entrar de novo funcionaram. Log: uma linha `auth.failed` com `action: reauth`.
+- Testes: os dois de SEG-0-02 em `backup.security.test.ts` agora são normais e passam; `packages/domain/src/security-fixes.test.ts` (caminhos recusados e aceitos no Windows e no POSIX, reautenticação, exportação) e `apps/server/src/security-fixes.test.ts` (400/403/401/200 pela API); `features.test.tsx` (diálogos).
+
+### SEG-0-03: importação adulterada e limpeza
+
+- O que mudou: `services/exporter.ts` (`IMPORT_EXCLUDED_TABLES = sessions, backups, jobs`), usado por `setupFromExport`. `backup-folder.ts`: `backupRemovalRefusal` exige nome de carimbo (`^\d{8}-\d{6}(-\d{1,3})?$`), recusa ligação simbólica e junção (`lstat`) e exige caminho real filho direto do caminho real da raiz atual ou da padrão (`data/backups`, para os backups feitos antes de trocar a pasta; pequena extensão da decisão, porque essa raiz é do próprio servidor). `prune` só chama `rm` com essa liberação; senão registra `warn` com id e motivo, sem caminho.
+- Testes: o de SEG-0-03 em `backup.security.test.ts` passa sem a marca; `security-fixes.test.ts` cobre nome errado, pasta fora da raiz, pasta funda, junção para a vítima e linhas hostis no banco (só o backup real é apagado, a vítima fica, o log não tem o caminho). O teste de ida e volta da importação passou a descontar `backups` e `jobs`.
+
+### SEG-0-04: scripts de instalação
+
+- O que mudou: `ignore-scripts=true` no `.npmrc`; o CI confere a linha antes do `npm ci`.
+- Verificado: `npm ci` limpo no scratchpad com `package.json`, `package-lock.json`, `.npmrc` e os `package.json` dos workspaces: 369 pacotes em 22 s, código 0. Lá, `better-sqlite3` (alias de `better-sqlite3-multiple-ciphers`, que traz `prebuilds/`) criou e reabriu um banco cifrado (sem cabeçalho `SQLite format 3` nem o texto no arquivo; chave errada deu `SQLITE_NOTADB`); `@node-rs/argon2` gerou hash; `esbuild` 0.28.2 transformou TS e `vite` 8.3.8 carregou. Nenhum pacote precisou de script. Só no Windows.
+
+### SEG-0-05: consulta de fundo e inatividade
+
+- O que mudou: o cliente manda `X-Cupula-Background: 1` na consulta do sino e no `GET /status`; `Vault.authenticate(token, { activity })` valida e aplica o bloqueio sem renovar; `GET /status` nunca renova.
+- Verificado: testes de domínio e de servidor com relógio controlado (consulta de fundo a cada 40 s por 16 min resulta em `423`; requisição comum no mesmo ritmo mantém a sessão aberta). No Chrome, a consulta do sino saiu com o cabeçalho.
+
+### SEG-0-07: segredos e CI
+
+- O que mudou: `scripts/scan-secrets.mjs` (sem dependências; lê o índice, mostra arquivo, linha e tipo sem o valor; roda `gitleaks protect --staged` se existir), `.githooks/pre-commit`, `git config core.hooksPath .githooks` aplicado neste repositório, scripts `prepare` e `scan-secrets` no `package.json`, instrução de `npm run prepare` no `SECURITY.md`. CI: ações fixadas por SHA (`actions/checkout@11d5960a326750d5838078e36cf38b85af677262` v4.4.0, `actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020` v4.4.0, `gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7` v2.3.9, obtidos com `git ls-remote`) e varredura em todos os arquivos.
+- Verificado: `scripts/scan-secrets.test.ts` cria um repositório temporário, põe no stage segredos falsos montados em tempo de execução e confere os tipos detectados, o `.env` real, a ausência do valor na saída e que vale o índice, não a pasta. `node scripts/scan-secrets.mjs --all` no repositório: limpo.
+
+### SEG-0-09: falhas de autenticação
+
+- O que mudou: `vault.ts` registra `warn` `auth.failed` (ação, `requestId`, contagem), `auth.lockout` (quando a falha abre a espera) e `auth.throttled` (pedido recusado pelo limite). As rotas passam o `requestId`.
+- Testes: domínio (login, unlock, troca, reautenticação, quinta falha e sexta recusada, sem senha nem token no log) e servidor (o `requestId` do log é o da resposta).
+
+### SEG-0-06 e SEG-0-08
+
+Sem mudança de código: registrados nos riscos aceitos do `SECURITY.md`.
+
+### O que não foi testado
+
+- Firefox, Edge e Safari (só Chrome). `npm ci` em Linux/macOS e o CI no GitHub (os SHAs foram conferidos, a execução não).
+- O hook `pre-commit` precisa do bit de execução em Linux/macOS (`git update-index --chmod=+x .githooks/pre-commit` no commit); no Windows roda sem isso. `gitleaks` não está instalado aqui.
+- Gravação real em UNC não foi tentada, de propósito: a regra é testada como função pura e pela API.
+- Sessões antigas em `127.0.0.1` deixam de valer: depois da atualização é preciso entrar uma vez em `cupula.localhost`.

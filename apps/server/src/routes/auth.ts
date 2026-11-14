@@ -11,7 +11,7 @@ import {
 } from '@cupula/contracts';
 import type { SessionMeta } from '@cupula/domain';
 import { sessionOf } from '../env.ts';
-import type { App, RouteDeps } from '../env.ts';
+import type { App, AppEnv, RouteDeps } from '../env.ts';
 import { errorResponse, jsonBody, jsonContent, OK } from '../http.ts';
 import { clearSessionCookie, readSession, setSessionCookie } from '../session.ts';
 
@@ -94,14 +94,16 @@ const changePasswordRoute = createRoute({
   responses: { 200: jsonContent(okSchema, 'Senha trocada.'), default: errorResponse },
 });
 
-function sessionMeta(c: Context): SessionMeta {
+function sessionMeta(c: Context<AppEnv>): SessionMeta {
   const userAgent = c.req.header('user-agent');
-  return userAgent === undefined ? {} : { userAgent };
+  const requestId = c.get('requestId');
+  return userAgent === undefined ? { requestId } : { userAgent, requestId };
 }
 
 export function registerAuthRoutes(app: App, { vault, now, version }: RouteDeps): void {
   app.openapi(statusRoute, (c) => {
-    const session = readSession(c, vault);
+    // Consultar o estado não é atividade: não renova a sessão.
+    const session = readSession(c, vault, { background: true });
     return c.json(
       {
         state: vault.state,
@@ -143,13 +145,18 @@ export function registerAuthRoutes(app: App, { vault, now, version }: RouteDeps)
 
   app.openapi(unlockRoute, async (c) => {
     const session = sessionOf(c);
-    await vault.unlock(session.sessionId, c.req.valid('json').password);
+    await vault.unlock(session.sessionId, c.req.valid('json').password, c.get('requestId'));
     return c.json({ expiresAt: session.expiresAt, locked: false }, 200);
   });
 
   app.openapi(changePasswordRoute, async (c) => {
     const { currentPassword, newPassword } = c.req.valid('json');
-    await vault.changePassword(sessionOf(c).sessionId, currentPassword, newPassword);
+    await vault.changePassword(
+      sessionOf(c).sessionId,
+      currentPassword,
+      newPassword,
+      c.get('requestId'),
+    );
     return c.json(OK, 200);
   });
 }

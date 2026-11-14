@@ -65,7 +65,8 @@ export class PasswordThrottle {
     }
   }
 
-  async registerFailure(): Promise<void> {
+  /** Conta uma falha. Devolve o total seguido e a espera que ela abriu (0 se nenhuma). */
+  async registerFailure(): Promise<{ failures: number; delayMs: number }> {
     const state = await this.#read();
     const failures = state.failures + 1;
     const delay = delayFor(failures);
@@ -77,6 +78,7 @@ export class PasswordThrottle {
         lockedUntil: delay > 0 ? this.#now() + delay : 0,
       } satisfies ThrottleState),
     );
+    return { failures, delayMs: delay };
   }
 
   async reset(): Promise<void> {

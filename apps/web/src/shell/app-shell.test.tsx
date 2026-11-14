@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { AREAS } from '../areas.ts';
@@ -166,5 +166,21 @@ describe('rotas', () => {
       '#conteudo',
     );
     expect(screen.getByRole('main')).toHaveAttribute('id', 'conteudo');
+  });
+});
+
+describe('consultas de fundo (SEG-0-05)', () => {
+  it('o contador do sino busca como requisição de fundo, sem renovar a sessão', async () => {
+    const { api } = renderApp();
+    await waitFor(() => {
+      expect(api.callsTo('GET', '/notifications').length).toBeGreaterThan(0);
+    });
+    for (const call of api.callsTo('GET', '/notifications')) {
+      expect(call.headers.get('X-Cupula-Background')).toBe('1');
+    }
+    // As ações da pessoa continuam contando como atividade.
+    for (const call of api.callsTo('GET', '/settings')) {
+      expect(call.headers.has('X-Cupula-Background')).toBe(false);
+    }
   });
 });

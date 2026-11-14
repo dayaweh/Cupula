@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import type { MiddlewareHandler } from 'hono';
+import type { Context, MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { routePath } from 'hono/route';
 import { MAX_FILE_BYTES } from '@cupula/contracts';
 import { PayloadTooLargeError } from '@cupula/domain';
 import type { Logger } from '@cupula/domain';
+import { canonicalHost, canonicalOrigin, LEGACY_HOSTNAMES } from './config.ts';
 import { API_PREFIX, isApiPath } from './env.ts';
 import type { AppEnv } from './env.ts';
 import { refused, unsupportedMediaType } from './errors.ts';
@@ -102,48 +103,87 @@ export function securityHeaders(): Middleware {
   };
 }
 
-/** Lista fechada de `Host`: barra DNS rebinding (um domínio de fora apontado para 127.0.0.1). */
-export function hostAllowlist(port: number): Middleware {
-  const allowed = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
-  if (port === 80) {
-    // Na porta padrão do http o navegador omite a porta.
-    allowed.add('127.0.0.1');
-    allowed.add('localhost');
-  }
-  return async (c, next) => {
-    const host = c.req.header('host');
-    if (host === undefined || !allowed.has(host.toLowerCase())) {
-      throw refused();
+/** `Host` de um nome antigo (`127.0.0.1` ou `localhost`) nesta porta. */
+function legacyHosts(port: number): Set<string> {
+  const hosts = new Set<string>();
+  for (const name of LEGACY_HOSTNAMES) {
+    hosts.add(`${name}:${port}`);
+    if (port === 80) {
+      hosts.add(name);
     }
-    await next();
+  }
+  return hosts;
+}
+
+/**
+ * Navegação de documento: o navegador está abrindo uma página na aba (ou janela), não um
+ * script buscando dados. Fora de `/api` isso só devolve o `index.html` ou um arquivo do
+ * front, que não carregam dado nenhum nem alteram estado.
+ */
+function isDocumentNavigation(c: Context<AppEnv>): boolean {
+  return (
+    SAFE_METHODS.has(c.req.method) &&
+    !isApiPath(c.req.path) &&
+    c.req.header('sec-fetch-mode')?.toLowerCase() === 'navigate' &&
+    c.req.header('sec-fetch-dest')?.toLowerCase() === 'document'
+  );
+}
+
+/**
+ * Lista fechada de `Host`: barra DNS rebinding (um domínio de fora apontado para 127.0.0.1).
+ * Só `cupula.localhost:<porta>` é atendido. Abrir a página por `127.0.0.1` ou `localhost`
+ * (GET ou HEAD fora de `/api`) recebe `308` para o mesmo caminho no nome canônico, montado
+ * com valores do servidor; o `Host` recebido nunca entra na URL. O resto é `403`.
+ */
+export function hostAllowlist(port: number): Middleware {
+  const canonical = canonicalHost(port);
+  const legacy = legacyHosts(port);
+  const origin = canonicalOrigin(port);
+  return async (c, next) => {
+    const host = c.req.header('host')?.toLowerCase();
+    if (host === canonical) {
+      await next();
+      return;
+    }
+    if (host !== undefined && legacy.has(host)) {
+      if (SAFE_METHODS.has(c.req.method) && !isApiPath(c.req.path)) {
+        const requested = new URL(c.req.url);
+        // Só caminho e query vêm da requisição; esquema, nome e porta são os do servidor.
+        const target = new URL(origin);
+        target.pathname = requested.pathname;
+        target.search = requested.search;
+        c.header('Cache-Control', 'no-store');
+        return c.redirect(target.href, 308);
+      }
+    }
+    throw refused();
   };
 }
 
 /**
  * Sem CORS: `Origin`, quando vem, tem de ser a própria origem, e nenhum cabeçalho
  * `Access-Control-*` é emitido. Preflight é sempre recusado.
+ *
+ * `Sec-Fetch-Site`: a `/api` só atende a própria origem (`same-origin`), navegação direta
+ * (`none`) ou cliente fora do navegador (sem o cabeçalho). Fora da `/api` vale o mesmo, com
+ * uma exceção: navegação de documento (GET de página na aba) passa com qualquer valor. Ela
+ * chega como `cross-site` depois do redirecionamento de `127.0.0.1` ou vinda de um link, só
+ * recebe o front (sem dado), não leva o cookie `SameSite=Strict` e não pode ser embutida
+ * em moldura (`frame-ancestors 'none'`).
  */
 export function originCheck(port: number): Middleware {
-  const allowed = new Set([`http://127.0.0.1:${port}`, `http://localhost:${port}`]);
-  if (port === 80) {
-    allowed.add('http://127.0.0.1');
-    allowed.add('http://localhost');
-  }
+  const allowed = canonicalOrigin(port);
   return async (c, next) => {
     const origin = c.req.header('origin');
-    if (origin !== undefined && !allowed.has(origin)) {
-      throw refused();
-    }
-    const site = c.req.header('sec-fetch-site')?.toLowerCase();
-    if (site === 'cross-site') {
-      throw refused();
-    }
-    // Outra porta de localhost é "same-site" e receberia o cookie mesmo com SameSite=Strict.
-    // A API só atende a própria origem (ou navegação direta, `none`).
-    if (site === 'same-site' && isApiPath(c.req.path)) {
+    if (origin !== undefined && origin !== allowed) {
       throw refused();
     }
     if (c.req.method === 'OPTIONS') {
+      throw refused();
+    }
+    const site = c.req.header('sec-fetch-site')?.toLowerCase();
+    const trusted = site === undefined || site === 'same-origin' || site === 'none';
+    if (!trusted && !isDocumentNavigation(c)) {
       throw refused();
     }
     await next();

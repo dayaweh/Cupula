@@ -1,11 +1,10 @@
-import { existsSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { and, desc, eq } from 'drizzle-orm';
 import type { Backup, BackupKind, BackupList, BackupVerifyResult } from '@cupula/contracts';
 import { backups, newId, scoped, softDelete, touch, verifyDatabaseFile } from '@cupula/db';
 import type { Backup as BackupRow } from '@cupula/db';
-import { checkBackupFolder, MANIFEST_FILE, writeBackupFolder } from '../backup-folder.ts';
+import { backupRemovalRefusal, checkBackupFolder, writeBackupFolder } from '../backup-folder.ts';
 import type { WrittenBackup } from '../backup-folder.ts';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
@@ -157,10 +156,21 @@ export function createBackupsService(core: Core): BackupsService {
         .all()
         .slice(Math.max(0, limit));
 
+      // Raiz atual e a padrão (dentro da pasta de dados, onde ficam os de antes da troca).
+      const configured = readSettings(db, ctx.userId).backup.dir;
+      const defaultRoot = path.join(core.dataDir, BACKUPS_DIR);
+      const roots = configured === null ? [defaultRoot] : [configured, defaultRoot];
       for (const row of excess) {
-        // Só apaga pasta que tem cara de backup: o caminho gravado não vira `rm` às cegas.
-        if (existsSync(path.join(row.path, MANIFEST_FILE))) {
+        const refusal = await backupRemovalRefusal(row.path, roots);
+        if (refusal === null) {
           await rm(row.path, { recursive: true, force: true });
+        } else if (refusal !== 'missing') {
+          // A linha sai da lista; a pasta fica. O log não leva o caminho.
+          core.logger.warn('Backup antigo não apagado: a pasta não passou na conferência.', {
+            backupId: row.id,
+            reason: refusal,
+            requestId: ctx.requestId,
+          });
         }
         core.mutate(
           ctx,

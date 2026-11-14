@@ -4,6 +4,11 @@ import { t } from '@cupula/i18n';
 export const API_PREFIX = '/api/v1';
 /** Cabeçalho que o servidor exige em toda alteração (defesa contra CSRF). */
 export const REQUEST_HEADER = 'X-Cupula-Request';
+/**
+ * Marca a requisição automática (consulta periódica): o servidor não a conta como atividade,
+ * e o bloqueio por inatividade vale mesmo com a aba aberta.
+ */
+export const BACKGROUND_HEADER = 'X-Cupula-Background';
 
 /** Códigos do servidor, mais os dois que só existem no cliente. */
 export type ApiErrorCode = ErrorCode | 'network_error' | 'invalid_response';
@@ -82,6 +87,8 @@ export interface RequestOptions<T> {
    * e não disparam o redirecionamento global.
    */
   silent?: boolean;
+  /** Requisição feita sem ação da pessoa (atualização automática). */
+  background?: boolean;
   signal?: AbortSignal;
 }
 
@@ -145,6 +152,7 @@ export async function apiRequest<T>(options: RequestOptions<T>): Promise<T> {
     // POST, PATCH e PUT levam corpo JSON, mesmo vazio; DELETE não leva corpo.
     if (method !== 'DELETE') init.body = JSON.stringify(options.body ?? {});
   }
+  if (options.background === true) headers[BACKGROUND_HEADER] = '1';
   if (options.signal) init.signal = options.signal;
 
   let response: Response;

@@ -6,7 +6,9 @@ import { jobs, notDeleted, scoped, settings, touch, users } from '@cupula/db';
 import type { CupulaDatabase, JsonValue } from '@cupula/db';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
-import { ValidationError } from '../errors.ts';
+import { validateBackupDir } from '../backup-dir.ts';
+import { ForbiddenError, ValidationError } from '../errors.ts';
+import { FILES_DIR } from '../paths.ts';
 import { toJsonObject } from '../registry.ts';
 import { nextTimeOfDay } from '../time.ts';
 
@@ -33,7 +35,17 @@ export function readSettings(db: CupulaDatabase, userId: string): Settings {
       merged[key] = stored[key];
     }
   }
-  return settingsSchema.parse(merged);
+  const result = settingsSchema.parse(merged);
+  // Pasta gravada que não passa na regra (banco antigo ou importação adulterada) volta à
+  // padrão: o backup nunca sai para um destino que a tela recusaria.
+  if (result.backup.dir !== null) {
+    try {
+      validateBackupDir(result.backup.dir);
+    } catch {
+      return { ...result, backup: { ...result.backup, dir: null } };
+    }
+  }
+  return result;
 }
 
 export function userTimeZone(db: CupulaDatabase, userId: string): string {
@@ -45,9 +57,24 @@ export function userTimeZone(db: CupulaDatabase, userId: string): string {
   return row?.timezone ?? 'UTC';
 }
 
+export const REAUTH_REQUIRED_MESSAGE = 'Confirme a senha mestra para trocar a pasta de backup.';
+
+export interface SettingsPatchOptions {
+  /**
+   * A senha mestra foi conferida nesta mesma requisição (`Vault.updateSettings`). Sem isso,
+   * trocar a pasta de backup é recusado.
+   */
+  readonly reauthenticated?: boolean;
+}
+
 export interface SettingsService {
   get(ctx: Ctx): Settings;
-  patch(ctx: Ctx, input: SettingsPatch): Settings;
+  /**
+   * Valida a alteração sem gravar e diz se ela exige a senha mestra (troca da pasta de
+   * backup). Devolve a alteração com a pasta normalizada.
+   */
+  prepare(ctx: Ctx, input: SettingsPatch): { patch: SettingsPatch; reauthenticate: boolean };
+  patch(ctx: Ctx, input: SettingsPatch, options?: SettingsPatchOptions): Settings;
 }
 
 export function createSettingsService(core: Core): SettingsService {
@@ -72,14 +99,44 @@ export function createSettingsService(core: Core): SettingsService {
     }
   }
 
+  function prepare(
+    ctx: Ctx,
+    input: SettingsPatch,
+  ): { patch: SettingsPatch; reauthenticate: boolean } {
+    const dir = input.backup?.dir;
+    if (input.backup === undefined || dir === undefined) {
+      return { patch: input, reauthenticate: false };
+    }
+    let normalized: string | null = null;
+    if (dir !== null) {
+      normalized = validateBackupDir(dir);
+      // Backup dentro da pasta dos anexos se misturaria com eles e seria copiado para si mesmo.
+      const files = path.join(core.dataDir, FILES_DIR);
+      const relative = path.relative(files, normalized);
+      if (relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative))) {
+        throw new ValidationError('A pasta de backup não pode ficar dentro da pasta dos anexos.');
+      }
+    }
+    const current = readSettings(core.db, ctx.userId).backup.dir;
+    return {
+      patch: { ...input, backup: { ...input.backup, dir: normalized } },
+      reauthenticate: normalized !== current,
+    };
+  }
+
   return {
     get(ctx) {
       return readSettings(core.db, ctx.userId);
     },
 
-    patch(ctx, input) {
-      if (typeof input.backup?.dir === 'string' && !path.isAbsolute(input.backup.dir)) {
-        throw new ValidationError('A pasta de backup precisa ser um caminho absoluto.');
+    prepare(ctx, input) {
+      return prepare(ctx, input);
+    },
+
+    patch(ctx, raw, options = {}) {
+      const { patch: input, reauthenticate } = prepare(ctx, raw);
+      if (reauthenticate && options.reauthenticated !== true) {
+        throw new ForbiddenError(REAUTH_REQUIRED_MESSAGE);
       }
       return core.mutate(
         ctx,
@@ -87,7 +144,9 @@ export function createSettingsService(core: Core): SettingsService {
           action: 'update',
           entityType: 'settings',
           entityId: ctx.userId,
-          summary: 'Preferências alteradas',
+          summary: reauthenticate
+            ? 'Pasta de backup alterada (senha mestra confirmada)'
+            : 'Preferências alteradas',
           snapshot: () => toJsonObject(readSettings(core.db, ctx.userId)),
         },
         () => {

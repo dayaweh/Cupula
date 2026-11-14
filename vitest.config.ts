@@ -9,7 +9,11 @@ export default defineConfig({
         // Servidor, banco, domínio e o núcleo do i18n: Node puro.
         test: {
           name: 'node',
-          include: ['packages/*/src/**/*.test.ts', 'apps/server/src/**/*.test.ts'],
+          include: [
+            'packages/*/src/**/*.test.ts',
+            'apps/server/src/**/*.test.ts',
+            'scripts/**/*.test.ts',
+          ],
           exclude: ['packages/ui/**', '**/node_modules/**'],
           environment: 'node',
           testTimeout: 20_000,

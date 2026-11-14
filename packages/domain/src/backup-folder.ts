@@ -1,6 +1,16 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream, existsSync } from 'node:fs';
-import { copyFile, link, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import {
+  copyFile,
+  link,
+  lstat,
+  mkdir,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import { BACKUP_KINDS } from '@cupula/contracts';
@@ -12,6 +22,8 @@ import { blobRelativePath, DB_FILE, KEYSTORE_FILE } from './paths.ts';
 import { folderStamp } from './time.ts';
 
 export const MANIFEST_FILE = 'manifest.json';
+/** Nome de pasta que o servidor dá a um backup: `AAAAMMDD-HHMMSS`, com `-N` se repetir. */
+export const BACKUP_FOLDER_NAME = /^\d{8}-\d{6}(-\d{1,3})?$/;
 
 // Lista fechada do que pode aparecer em um manifesto: nada de caminho livre.
 const ITEM_PATH_PATTERN =
@@ -133,6 +145,63 @@ export async function writeBackupFolder(options: WriteBackupOptions): Promise<Wr
     await rm(partial, { recursive: true, force: true }).catch(() => undefined);
     throw error;
   }
+}
+
+/** Por que uma pasta não pode ser apagada como backup antigo. Sem caminho: vai para o log. */
+export type BackupRemovalRefusal =
+  'unexpected_name' | 'outside_root' | 'link' | 'not_a_directory' | 'missing' | 'no_manifest';
+
+/**
+ * Decide se `dir` pode ser apagado como backup antigo. Só passa a pasta cujo nome é um
+ * carimbo do servidor, que não é ligação simbólica nem junção, e cujo caminho real fica
+ * direto dentro do caminho real de uma das raízes de backup. O caminho gravado no banco
+ * pode ter vindo de uma importação adulterada e nunca vira `rm` sem essa conferência.
+ */
+export async function backupRemovalRefusal(
+  dir: string,
+  roots: readonly string[],
+): Promise<BackupRemovalRefusal | null> {
+  if (!BACKUP_FOLDER_NAME.test(path.basename(dir))) {
+    return 'unexpected_name';
+  }
+  let real: string;
+  try {
+    // No Windows o `lstat` também acusa junção como ligação simbólica.
+    const info = await lstat(dir);
+    if (info.isSymbolicLink()) {
+      return 'link';
+    }
+    if (!info.isDirectory()) {
+      return 'not_a_directory';
+    }
+    real = await realpath(dir);
+  } catch {
+    return 'missing';
+  }
+  if (!BACKUP_FOLDER_NAME.test(path.basename(real))) {
+    return 'unexpected_name';
+  }
+  let inside = false;
+  for (const root of roots) {
+    let realRoot: string;
+    try {
+      realRoot = await realpath(root);
+    } catch {
+      continue;
+    }
+    // Filha direta da raiz: nem a própria raiz nem algo mais fundo.
+    if (path.relative(realRoot, path.dirname(real)) === '') {
+      inside = true;
+      break;
+    }
+  }
+  if (!inside) {
+    return 'outside_root';
+  }
+  if (!existsSync(path.join(real, MANIFEST_FILE))) {
+    return 'no_manifest';
+  }
+  return null;
 }
 
 export interface BackupFolderCheck {
