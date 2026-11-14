@@ -896,6 +896,18 @@ Só as que mudam o resultado. As demais estão decididas acima com o motivo.
 6. **PDF.** A prévia usa o visualizador do próprio navegador dentro da página. Se ele não funcionar sob a nossa CSP, a fase 1 entrega o cartão com "baixar/abrir" — aceita, ou prefere que eu avalie uma biblioteca de PDF (pesada) só para isso?
 7. **Banco de dados na nota.** 7 tipos de campo (texto, número, data, caixa, seleção, link, arquivo) e 4 visões (tabela, lista, galeria, quadro), sem fórmula nem relação entre bases — é o suficiente para a fase 1?
 
+### Respostas do dono do produto (14/11/2026)
+
+Aceitas as recomendações do coordenador. Estas respostas valem sobre qualquer texto anterior deste contrato:
+
+1. Pasta é página com filhas; uma hierarquia só.
+2. Esvaziar a lixeira pede confirmação simples. Itens na lixeira há mais de 30 dias são purgados automaticamente por job (`notes.purge_deleted`).
+3. Até 50 versões automáticas por nota (no máximo uma a cada 10 min de edição) e até 100 manuais.
+4. Clicar em `[[ ]]` de nota inexistente cria a nota na hora, com o título digitado.
+5. Anexos: 50 MiB por arquivo e 200 por nota. Vídeo grande fica para depois.
+6. PDF: se o visualizador do navegador não funcionar sob a CSP, entra o cartão "baixar/abrir". Biblioteca de PDF fica para depois.
+7. Banco de dados na nota: 7 tipos de campo e 4 visões, sem fórmula nem relação.
+
 ## 12. Anexo — o que foi conferido
 
 Conferido no repositório, nesta data:

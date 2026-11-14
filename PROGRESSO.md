@@ -48,6 +48,8 @@ Atualizado em 13/11/2026. Este arquivo permite retomar o trabalho em qualquer se
 4. Repositório git com commits e registro de tudo; criar repositório remoto no GitHub.
 5. Projeto fica em `Documents\prj_IA\my_notes`, que não é sincronizada pelo OneDrive.
 6. (12/11/2026) Direção visual: Ateliê como base, com a saudação grande e a atmosfera por área do Jardim de Inverno em versão discreta.
+7. (14/11/2026) Subagentes: orquestrador em Opus 5.5; subagentes no Orca com DeepSeek V4.1 Flash (OpenCode Go), vários em paralelo sem sobrepor arquivos.
+8. (14/11/2026) Fase 1: aceitas as 7 recomendações da seção 11 de `docs/contratos/fase-1.md` (pasta = página, lixeira com purga em 30 dias, 50+100 versões, `[[ ]]` cria nota, anexos 50 MiB/200 por nota, PDF com cartão de reserva, banco de dados com 7 campos e 4 visões).
 
 ## Depende do dono do produto
 
