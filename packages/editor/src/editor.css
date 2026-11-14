@@ -188,6 +188,27 @@ img.ProseMirror-separator {
   padding-inline-start: 1.4rem;
 }
 
+/* O reset do Tailwind tira os marcadores; a nota precisa deles. */
+.note-editor__surface ul {
+  list-style: disc;
+}
+
+.note-editor__surface ul ul {
+  list-style: circle;
+}
+
+.note-editor__surface ol {
+  list-style: decimal;
+}
+
+.note-editor__surface li::marker {
+  color: var(--ink-3);
+}
+
+.note-editor__surface ul[data-type='taskList'] input[type='checkbox'] {
+  accent-color: var(--action);
+}
+
 .note-editor__surface li > p {
   margin: 0;
 }
