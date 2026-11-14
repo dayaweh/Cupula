@@ -131,7 +131,7 @@ export interface NoteExtensionsOptions {
   readonly onOpenPage?: ((pageId: string) => void) | undefined;
   /** Metadados de anexo por `fileId` (nome, MIME e tamanho) para imagem e arquivo. */
   readonly resolveFile?: NoteFileResolver | undefined;
-  /** Ponto de encaixe da prévia de PDF (spike P1); sem ele, o cartão é o padrão. */
+  /** Prévia de PDF; sem ele, vale `createPdfPreview`. Devolver `null` deixa só o cartão. */
   readonly renderPdfPreview?: PdfPreviewRenderer | undefined;
   /**
    * Cache LRU de URLs `blob:` dos anexos (seção 2.10). Quando presente, o `imageBlock` carrega o

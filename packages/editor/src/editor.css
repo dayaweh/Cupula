@@ -449,6 +449,24 @@ img.ProseMirror-separator {
   font-size: 0.85rem;
 }
 
+/* ---- Prévia de PDF (D6, spike P1): moldura sem `sandbox`, altura fixa por classe ---- */
+
+.note-editor__surface .note-pdf {
+  /* Altura única da prévia; o `iframe` só consome o token, sem medida repetida. */
+  --note-pdf-height: 30rem;
+  display: grid;
+  gap: 0.35rem;
+  margin: 1em 0;
+}
+
+.note-editor__surface .note-pdf__frame {
+  inline-size: 100%;
+  block-size: var(--note-pdf-height);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+
 /* ---- Banco de dados: placeholder com título e visão em texto (7.5) ---- */
 
 .note-editor__surface .note-database {

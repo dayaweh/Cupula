@@ -19,7 +19,7 @@
  * | `onCreateFromWikilink` | não       | Cria a nota de um `[[título]]` sem `pageId` (seção 2.5).                      |
  * | `onOpenPage`         | não         | Abre a nota de um `[[título]]` com `pageId` sem recarregar a tela.             |
  * | `resolveFile`        | não         | Metadados do anexo por `fileId` (nome/MIME/tamanho) para imagem e arquivo.    |
- * | `renderPdfPreview`   | não         | Prévia de PDF do spike P1; sem ela, o cartão de download é o padrão.          |
+ * | `renderPdfPreview`   | não         | Prévia de PDF; padrão `createPdfPreview`. Devolver `null` deixa só o cartão.  |
  * | `onPickImage`        | não         | Seletor de arquivo do comando "Imagem"; sem ele o editor cria um `input`.      |
  *
  * Os componentes de apoio (`EditorToolbar`, `SaveStatus`, `LinkDialog`) e as leituras de
@@ -71,6 +71,7 @@ export type { NotePreview, NotePreviewOptions } from './preview.ts';
 export { fileContentUrl, isPdfMime, isRasterImageMime, isSvgMime } from './nodes/file-info.ts';
 export type { NoteFileInfo, NoteFileResolver } from './nodes/file-info.ts';
 export type { PdfPreviewContext, PdfPreviewRenderer } from './nodes/file-block.ts';
+export { createPdfPreview, isPreviewablePdfFileId } from './nodes/pdf-preview.ts';
 export {
   BLOCK_MENU_ID,
   BlockHandle,

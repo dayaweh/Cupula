@@ -6,16 +6,19 @@ import { readStringAttribute } from './attributes.ts';
 import { createFileCard } from './file-card.ts';
 import { isPdfMime } from './file-info.ts';
 import type { NoteFileInfo, NoteFileResolver } from './file-info.ts';
+import { createPdfPreview, isPreviewablePdfFileId } from './pdf-preview.ts';
 
 /**
  * Bloco `fileBlock` (contrato da fase 1, seções 2.10, 6.1 e 6.3).
  *
  * O bloco guarda `blockId`, `fileId` e `caption`; nome, tamanho e tipo vêm do resolvedor de
- * arquivos (API de arquivos, injetada pela tela). O padrão é o cartão com nome, tamanho e tipo.
+ * arquivos (API de arquivos, injetada pela tela). O cartão com nome, tamanho e link é o caminho
+ * de todos os anexos e continua abaixo da prévia.
  *
- * PDF: a prévia depende do spike P1 (o visualizador do navegador sob a CSP). O ponto de encaixe
- * é `renderPdfPreview`; enquanto ninguém o injeta, o cartão continua sendo o caminho — nunca um
- * `<iframe>` improvisado.
+ * PDF: o padrão é a prévia de `pdf-preview.ts` (spike P1) — moldura sem `sandbox`, `src` na
+ * rota do anexo e `fileId` conferido como UUID antes da URL. Fora de PDF, ou com `fileId` fora
+ * do formato, só o cartão. Quem chama ainda troca ou desliga a prévia por `renderPdfPreview`
+ * (devolver `null` mantém o cartão).
  */
 
 export interface PdfPreviewContext {
@@ -47,19 +50,23 @@ function paintFileBlock(dom: HTMLElement, node: ProseMirrorNode, options: FileBl
       ? caption
       : null;
 
-  dom.append(
-    createFileCard(doc, {
-      fileId,
-      info,
-      caption,
-      note,
-    }),
-  );
+  const card = createFileCard(doc, {
+    fileId,
+    info,
+    caption,
+    note,
+  });
 
-  if (info !== null && isPdfMime(info.mime) && options.renderPdfPreview !== undefined) {
-    const preview = options.renderPdfPreview({ fileId, info, document: doc });
-    if (preview !== null) dom.append(preview);
-  }
+  const renderPreview = options.renderPdfPreview ?? createPdfPreview;
+  const preview =
+    info !== null && isPdfMime(info.mime) && isPreviewablePdfFileId(fileId)
+      ? renderPreview({ fileId, info, document: doc })
+      : null;
+
+  // A prévia vem primeiro; o cartão fica logo abaixo como alternativa acessível (nome,
+  // tamanho e link para o anexo). Sem prévia, o cartão é o bloco inteiro.
+  if (preview === null) dom.append(card);
+  else dom.append(preview, card);
 }
 
 export const FileBlock = Node.create<FileBlockOptions>({
@@ -70,7 +77,11 @@ export const FileBlock = Node.create<FileBlockOptions>({
   atom: true,
 
   addOptions() {
-    return { HTMLAttributes: {}, resolveFile: undefined, renderPdfPreview: undefined };
+    return {
+      HTMLAttributes: {},
+      resolveFile: undefined,
+      renderPdfPreview: createPdfPreview,
+    };
   },
 
   addAttributes() {
