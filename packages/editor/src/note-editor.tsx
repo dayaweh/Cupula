@@ -1,12 +1,15 @@
 import { editorDocSchema } from '@cupula/contracts';
 import type { EditorDoc } from '@cupula/contracts';
 import { EditorContent, useEditor } from '@tiptap/react';
-import { useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import './editor.css';
+import { BlockHandle } from './block-handle.tsx';
 import { createNoteExtensions, createNoteSchema, isDocSupportedBySchema } from './extensions.ts';
 import type { PdfPreviewRenderer } from './nodes/file-block.ts';
 import type { NoteFileResolver } from './nodes/file-info.ts';
+import { SlashMenu, detectSlashTrigger } from './slash-menu.tsx';
+import type { SlashTrigger } from './slash-menu.tsx';
 
 /**
  * Editor de uma nota (contrato da fase 1, seções 2.1, 7.4, 7.5 e 9.4/IP2).
@@ -45,6 +48,11 @@ export interface NoteEditorProps {
   readonly resolveFile?: NoteFileResolver | undefined;
   /** Prévia de PDF (spike P1); sem ela, o cartão é o padrão. */
   readonly renderPdfPreview?: PdfPreviewRenderer | undefined;
+  /**
+   * Abre o seletor de arquivo do comando "Imagem" do menu `/` (seção 7.6). Sem ele, o editor cria
+   * um `input type=file` e entrega os arquivos a `onUpload`; quem insere o bloco é o upload (D4).
+   */
+  readonly onPickImage?: (() => void) | undefined;
 }
 
 /** Atributos do elemento editável (o `.ProseMirror`). */
@@ -67,12 +75,14 @@ export function NoteEditor(props: NoteEditorProps) {
     doc,
     revision,
     onSave,
+    onUpload,
     readOnly = false,
     labelledBy,
     onCreateFromWikilink,
     onOpenPage,
     resolveFile,
     renderPdfPreview,
+    onPickImage,
   } = props;
 
   const extensions = useMemo(
@@ -112,6 +122,8 @@ export function NoteEditor(props: NoteEditorProps) {
   });
 
   const appliedRevision = useRef<number | null>(null);
+  const dismissedSlash = useRef<{ readonly from: number; readonly to: number } | null>(null);
+  const [slash, setSlash] = useState<SlashTrigger | null>(null);
 
   useEffect(() => {
     if (!supported) return;
@@ -119,6 +131,82 @@ export function NoteEditor(props: NoteEditorProps) {
     appliedRevision.current = revision;
     editor.commands.setContent(editor.schema.nodeFromJSON(doc), { emitUpdate: false });
   }, [doc, editor, revision, supported]);
+
+  // Menu `/` (seção 9.4/D3): observa digitação e movimento do cursor; o foco nunca sai daqui.
+  useEffect(() => {
+    if (readOnly || !supported) return;
+
+    const sync = (): void => {
+      const next = detectSlashTrigger(editor);
+
+      if (next === null) {
+        dismissedSlash.current = null;
+        setSlash(null);
+        return;
+      }
+
+      const dismissed = dismissedSlash.current;
+      if (dismissed !== null && dismissed.from === next.from && next.to >= dismissed.to) {
+        setSlash(null);
+        return;
+      }
+
+      dismissedSlash.current = null;
+      setSlash((current) =>
+        current !== null &&
+        current.from === next.from &&
+        current.to === next.to &&
+        current.query === next.query
+          ? current
+          : next,
+      );
+    };
+
+    editor.on('update', sync);
+    editor.on('selectionUpdate', sync);
+
+    return () => {
+      editor.off('update', sync);
+      editor.off('selectionUpdate', sync);
+    };
+  }, [editor, readOnly, supported]);
+
+  const dismissSlash = useCallback(() => {
+    setSlash((current) => {
+      if (current !== null) {
+        dismissedSlash.current = { from: current.from, to: current.to };
+      }
+      return null;
+    });
+  }, []);
+
+  // Comando "Imagem" do menu `/`: o bloco só é válido com `fileId` (seção 6.1), então o caminho é
+  // escolher o arquivo e deixar o upload (D4) inserir o bloco com o id real.
+  const pickImage = useCallback(() => {
+    if (onPickImage !== undefined) {
+      onPickImage();
+      return;
+    }
+
+    if (typeof document === 'undefined') return;
+
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/*';
+    input.multiple = true;
+    input.hidden = true;
+    input.addEventListener(
+      'change',
+      () => {
+        const files = input.files === null ? [] : Array.from(input.files);
+        input.remove();
+        if (files.length > 0) onUpload(files);
+      },
+      { once: true },
+    );
+    document.body.append(input);
+    input.click();
+  }, [onPickImage, onUpload]);
 
   useEffect(() => {
     editor.setOptions({ editorProps: { attributes: surfaceAttributes(labelledBy) } });
@@ -136,6 +224,15 @@ export function NoteEditor(props: NoteEditorProps) {
   return (
     <div className="note-editor" data-read-only={readOnly} data-revision={revision}>
       <EditorContent editor={editor} />
+      {readOnly ? null : <BlockHandle editor={editor} />}
+      {readOnly || slash === null ? null : (
+        <SlashMenu
+          editor={editor}
+          trigger={slash}
+          onDismiss={dismissSlash}
+          onPickImage={pickImage}
+        />
+      )}
     </div>
   );
 }

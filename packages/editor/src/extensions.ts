@@ -1,14 +1,17 @@
 import type { EditorDoc, EditorNodeName } from '@cupula/contracts';
+import { t } from '@cupula/i18n';
 import { Extension, getSchema } from '@tiptap/core';
 import type { Attribute, Attributes, Extensions } from '@tiptap/core';
 import { Highlight } from '@tiptap/extension-highlight';
 import { Link } from '@tiptap/extension-link';
 import { OrderedList, TaskItem, TaskList } from '@tiptap/extension-list';
+import { Placeholder } from '@tiptap/extension-placeholder';
 import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table';
 import { UniqueID } from '@tiptap/extension-unique-id';
 import type { Schema } from '@tiptap/pm/model';
 import { StarterKit } from '@tiptap/starter-kit';
 
+import { NoteMarkdownInputRules } from './input-rules.ts';
 import { Callout } from './nodes/callout.ts';
 import { Column, Columns } from './nodes/columns.ts';
 import { DatabaseBlock } from './nodes/database-block.tsx';
@@ -225,6 +228,14 @@ export function createNoteExtensions(options: NoteExtensionsOptions = {}): Exten
       onOpenPage: options.onOpenPage,
     }),
     createDocumentVersionExtension(),
+    // Placeholder do bloco vazio (seção 7.3): o texto vem do i18n e o visual do CSS da casa.
+    Placeholder.configure({
+      placeholder: () => t('editor.placeholder'),
+      showOnlyWhenEditable: true,
+      showOnlyCurrent: true,
+    }),
+    // Markdown ao digitar (seção 9.4/D3), com prioridade sobre as regras do StarterKit.
+    NoteMarkdownInputRules,
     UniqueID.configure({
       attributeName: BLOCK_ID_ATTRIBUTE,
       types: [...BLOCK_ID_NODE_TYPES],
