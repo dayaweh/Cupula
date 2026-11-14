@@ -191,6 +191,20 @@ Decisões aceitas agora, com o gatilho para rever (REV-0-08):
 - `index.html` é lido uma vez por processo; trocar o front compilado exige reiniciar o servidor (ou um novo deploy).
 - As configurações do usuário ficam em cache em memória enquanto o cofre está aberto; o cache é invalidado ao fim de `settings.patch`, com sucesso ou erro. Leitura feita fora da API (importação, restauração) não passa pelo cache, porque abre um cofre novo. `backup.dir` muda com senha mestra e o mesmo `patch` invalida, então a próxima requisição já vê o valor novo.
 
+## Anotações (fase 1)
+
+Contrato completo em `docs/contratos/fase-1.md`; segurança em `docs/seguranca/fase-1.md`; medições em `docs/medicoes/fase-1.md`.
+
+- **Tabelas** (migrações `0004_notes` e `0005`): `pages` (metadados e árvore), `page_contents` (documento, texto plano, revisão), `page_versions`, `note_templates`, `note_db_fields`, `note_db_rows`; `links` passou a aceitar vínculo pendente (`target_id` nulo + `target_title_key`) para `[[título]]` de nota que ainda não existe; `reminders.block_id` prende lembrete a um bloco.
+- **Documento**: JSON do ProseMirror com vocabulário fechado (`EDITOR_NODES`/`EDITOR_MARKS` em `packages/contracts/src/notes-doc.ts`), validado inteiro no servidor a cada gravação vinda do cliente (512 KiB, 5 000 nós, profundidade 8). O que o servidor já validou é lido do banco por um caminho tipado barato; registro corrompido vira `IntegrityError`.
+- **Gravação**: conteúdo fora do `mutate` (ADR 0008), com revisão otimista e `409` com `details.currentRevision`. O front salva 800 ms depois de parar de digitar e faz flush ao sair da rota, esconder a aba ou fechar.
+- **Versões**: automática a cada 10 min de edição, antes de restaurar, no fim da sessão (`POST /pages/{id}/versions/session-end`) e manual.
+- **Vínculos e grafo**: `[[` no editor busca em `GET /pages/link-targets`; ao salvar, o domínio recalcula os vínculos da página e resolve os pendentes quando surge uma nota com o título. Grafo limitado a 500 nós e 2 000 arestas, com `truncated`.
+- **Lixeira**: exclusão manda a página e as filhas para a lixeira; restaurar devolve só o que foi junto. Purga (excluir de vez, esvaziar, job `notesPurgeDeleted` depois de 30 dias) apaga conteúdo, versões, vínculos, linhas do bloco, índice, histórico e anexos sem outra referência viva.
+- **Modelos**: 7 embutidos em código (`packages/domain/src/note-templates.ts`, `ref` `b.*`) e os do usuário em `note_templates`; embutido se edita duplicando.
+- **Editor** (`packages/editor`): TipTap 3 com `injectCSS: false` (o CSS base está em `editor.css`, só tokens), colagem pelo DOMPurify, prévia de PDF em moldura sem `sandbox` (só PDF, só da própria origem).
+- **Front**: `/anotacoes/*` em bloco lazy próprio (~790 kB, ~242 kB gzip), por causa do editor.
+
 ## Desenvolvimento
 
 - `npm run dev` sobe o servidor e o Vite; abra `http://cupula.localhost:5173`. O proxy reescreve `Host` para `cupula.localhost:<porta da API>` e só troca o `Origin` do próprio front.

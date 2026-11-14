@@ -1,0 +1,48 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+/**
+ * ADR 0008 (risco R6 do contrato da fase 1): gravar dado do usuário fora de `Core.mutate` é
+ * exceção. Só os arquivos abaixo podem chamar `transaction(...)` direto, cada um por um motivo
+ * registrado: conteúdo de página e linhas de banco do bloco (ADR 0008), versões, purga,
+ * manutenção do cofre (sessões, agendador, índice de busca, exportação) e o próprio desfazer.
+ *
+ * Um arquivo novo nesta lista precisa de justificativa no ADR 0008 ou em ADR próprio.
+ */
+const ALLOWED = [
+  'core.ts',
+  'scheduler.ts',
+  'vault.ts',
+  'services/activity.ts',
+  'services/exporter.ts',
+  'services/files.ts',
+  'services/index.ts',
+  'services/note-databases.ts',
+  'services/page-versions.ts',
+  'services/pages-content.ts',
+  'services/search.ts',
+  'services/tags.ts',
+];
+
+const ROOT = import.meta.dirname;
+
+function sourceFiles(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      return sourceFiles(full);
+    }
+    return entry.name.endsWith('.ts') && !entry.name.endsWith('.test.ts') ? [full] : [];
+  });
+}
+
+describe('transações fora do mutate (ADR 0008)', () => {
+  it('só os arquivos autorizados chamam transaction() direto', () => {
+    const callers = sourceFiles(ROOT)
+      .filter((file) => /\.transaction\(/u.test(readFileSync(file, 'utf8')))
+      .map((file) => path.relative(ROOT, file).split(path.sep).join('/'))
+      .sort();
+    expect(callers).toEqual([...ALLOWED].sort());
+  });
+});
