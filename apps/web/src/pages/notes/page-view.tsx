@@ -4,6 +4,10 @@ import { useT } from '@cupula/i18n/react';
 import {
   Button,
   Card,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
   ErrorState,
   IconButton,
   Popover,
@@ -16,12 +20,26 @@ import {
   useToast,
 } from '@cupula/ui';
 import { useQueries, useQuery } from '@tanstack/react-query';
-import { ChevronRight, FileText, Pin, PinOff, Smile, Star, TriangleAlert } from 'lucide-react';
+import {
+  ChevronRight,
+  FileText,
+  MoreHorizontal,
+  Pin,
+  PinOff,
+  Smile,
+  Star,
+  TriangleAlert,
+} from 'lucide-react';
 import { useCallback, useId, useMemo, useState, type KeyboardEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { apiRequest, isApiError } from '../../api/client.ts';
 import { useErrorToast } from '../../api/feedback.ts';
-import { useCreatePage, usePage, useUpdatePage } from '../../api/notes-hooks.ts';
+import {
+  useCreatePage,
+  useCreateNoteTemplate,
+  usePage,
+  useUpdatePage,
+} from '../../api/notes-hooks.ts';
 import { listTrashPages } from '../../api/notes.ts';
 import { useDocumentTitle } from '../../shell/document-title.ts';
 import { LoadError, LoadingRows } from '../query-state.tsx';
@@ -298,6 +316,7 @@ function NotePage({ page }: { page: PageDetail }) {
   const notifyError = useErrorToast();
   const update = useUpdatePage();
   const create = useCreatePage();
+  const createTemplate = useCreateNoteTemplate();
   const readOnly = page.deletedAt !== null;
   const autosave = useNoteAutosave({
     pageId: page.id,
@@ -332,6 +351,26 @@ function NotePage({ page }: { page: PageDetail }) {
       if (ok) toast({ tone: 'success', title: success });
       else toast({ tone: 'danger', title: t('notes.conflict.failed') });
     });
+  };
+
+  const saveAsTemplate = () => {
+    const name = page.title.trim() || t('notes.tree.untitled');
+    createTemplate.mutate(
+      {
+        name,
+        description: t('notes.templates.fromNoteDescription', { title: name }),
+        ...(page.icon !== null ? { icon: page.icon } : {}),
+        doc: autosave.doc,
+      },
+      {
+        onSuccess: () => {
+          toast({ tone: 'success', title: t('notes.templates.savedFromNote') });
+        },
+        onError: (error) => {
+          notifyError(error, t('notes.templates.saveAsTemplateFailed'));
+        },
+      },
+    );
   };
 
   return (
@@ -397,6 +436,24 @@ function NotePage({ page }: { page: PageDetail }) {
                   doc={autosave.doc}
                   readOnly={readOnly}
                 />
+                {readOnly ? null : (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <IconButton label={t('notes.page.menu')} size="sm">
+                        <MoreHorizontal aria-hidden="true" />
+                      </IconButton>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" size="sm">
+                      <DropdownMenuItem
+                        onSelect={() => {
+                          saveAsTemplate();
+                        }}
+                      >
+                        {t('notes.page.saveAsTemplate')}
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                )}
               </div>
             </div>
           </div>

@@ -1,5 +1,4 @@
 import type { NoteTemplateSummary } from '@cupula/contracts';
-import { createEmptyNoteDoc } from '@cupula/editor';
 import { useT } from '@cupula/i18n/react';
 import {
   AlertDialog,
@@ -11,20 +10,12 @@ import {
   Badge,
   Button,
   Card,
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
   EmptyState,
-  Field,
-  Input,
   PageHeader,
-  Textarea,
   useToast,
 } from '@cupula/ui';
 import { LayoutTemplate, Plus, Sparkles } from 'lucide-react';
-import { useState, type SyntheticEvent } from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useErrorToast } from '../../api/feedback.ts';
 import {
@@ -32,29 +23,31 @@ import {
   useCreatePage,
   useDeleteNoteTemplate,
   useNoteTemplates,
-  useUpdateNoteTemplate,
 } from '../../api/notes-hooks.ts';
+import { getNoteTemplate } from '../../api/notes.ts';
 import { useDocumentTitle } from '../../shell/document-title.ts';
 import { LoadError, LoadingRows } from '../query-state.tsx';
 import { NotesShell } from './notes-shell.tsx';
+import { TemplateEditorDialog } from './template-editor.tsx';
 
 /**
- * Galeria de modelos (contrato da fase 1, seções 2.12, 5.4, 7.2 e 9.5/E4).
+ * Galeria de modelos (contrato da fase 1, seções 2.12, 5.4, 7.1, 7.2 e 9.5/E4).
  *
- * Embutidos vêm em código e são somente leitura; modelos próprios podem ser criados,
- * editados e excluídos. "Usar modelo" cria a nota com `templateRef` e abre o editor. O
- * formulário mexe só nos metadados; o documento do modelo novo nasce vazio.
+ * Embutidos vêm em código e são somente leitura: a ação em destaque é "Duplicar", que cria um
+ * modelo próprio com o mesmo documento. Modelos próprios usam e editam o documento no editor
+ * de blocos (`TemplateEditorDialog`). "Usar modelo" cria a nota com `templateRef`.
  */
 
 interface TemplateCardProps {
   readonly template: NoteTemplateSummary;
   readonly busy: boolean;
   readonly onUse: (template: NoteTemplateSummary) => void;
+  readonly onDuplicate: (template: NoteTemplateSummary) => void;
   readonly onEdit?: (template: NoteTemplateSummary) => void;
   readonly onDelete?: (template: NoteTemplateSummary) => void;
 }
 
-function TemplateCard({ template, busy, onUse, onEdit, onDelete }: TemplateCardProps) {
+function TemplateCard({ template, busy, onUse, onDuplicate, onEdit, onDelete }: TemplateCardProps) {
   const t = useT();
   return (
     <Card
@@ -85,15 +78,39 @@ function TemplateCard({ template, busy, onUse, onEdit, onDelete }: TemplateCardP
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2">
+        {template.builtin ? null : (
+          <Button
+            size="sm"
+            disabled={busy}
+            onClick={() => {
+              onUse(template);
+            }}
+          >
+            {t('notes.templates.use')}
+          </Button>
+        )}
         <Button
+          variant={template.builtin ? 'primary' : 'secondary'}
           size="sm"
           disabled={busy}
           onClick={() => {
-            onUse(template);
+            onDuplicate(template);
           }}
         >
-          {t('notes.templates.use')}
+          {t('notes.templates.duplicate')}
         </Button>
+        {template.builtin ? (
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={busy}
+            onClick={() => {
+              onUse(template);
+            }}
+          >
+            {t('notes.templates.use')}
+          </Button>
+        ) : null}
         {onEdit ? (
           <Button
             variant="secondary"
@@ -133,38 +150,26 @@ export function NotesTemplatesPage() {
   const templates = useNoteTemplates();
   const createPage = useCreatePage();
   const createTemplate = useCreateNoteTemplate();
-  const updateTemplate = useUpdateNoteTemplate();
   const deleteTemplate = useDeleteNoteTemplate();
 
-  const [formOpen, setFormOpen] = useState(false);
-  const [editingRef, setEditingRef] = useState<string | null>(null);
-  const [name, setName] = useState('');
-  const [description, setDescription] = useState('');
-  const [icon, setIcon] = useState('');
-  const [nameError, setNameError] = useState<string | undefined>(undefined);
+  const [formMode, setFormMode] = useState<'create' | 'edit' | null>(null);
+  const [formTemplate, setFormTemplate] = useState<NoteTemplateSummary | null>(null);
+  const [duplicatingRef, setDuplicatingRef] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<NoteTemplateSummary | null>(null);
 
   const items = templates.data?.items ?? [];
   const builtin = items.filter((template) => template.builtin);
   const own = items.filter((template) => !template.builtin);
-  const busy = createTemplate.isPending || updateTemplate.isPending || deleteTemplate.isPending;
+  const busy = createTemplate.isPending || deleteTemplate.isPending || duplicatingRef !== null;
 
   const openCreate = () => {
-    setEditingRef(null);
-    setName('');
-    setDescription('');
-    setIcon('');
-    setNameError(undefined);
-    setFormOpen(true);
+    setFormTemplate(null);
+    setFormMode('create');
   };
 
   const openEdit = (template: NoteTemplateSummary) => {
-    setEditingRef(template.ref);
-    setName(template.name);
-    setDescription(template.description);
-    setIcon(template.icon ?? '');
-    setNameError(undefined);
-    setFormOpen(true);
+    setFormTemplate(template);
+    setFormMode('edit');
   };
 
   const useTemplate = (template: NoteTemplateSummary) => {
@@ -182,56 +187,37 @@ export function NotesTemplatesPage() {
     );
   };
 
-  const submit = (event: SyntheticEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const clean = name.trim();
-    if (clean.length === 0) {
-      setNameError(t('notes.templates.nameRequired'));
-      return;
-    }
-    setNameError(undefined);
-    const iconValue = icon.trim();
+  /** Duplicar busca o documento do modelo e cria um próprio com o mesmo conteúdo. */
+  const duplicate = (template: NoteTemplateSummary) => {
+    if (duplicatingRef !== null) return;
+    setDuplicatingRef(template.ref);
 
-    if (editingRef === null) {
-      createTemplate.mutate(
-        {
-          name: clean,
-          description: description.trim(),
-          ...(iconValue.length > 0 ? { icon: iconValue } : {}),
-          doc: createEmptyNoteDoc(),
-        },
-        {
-          onSuccess: () => {
-            setFormOpen(false);
-            toast({ tone: 'success', title: t('notes.templates.created') });
+    void getNoteTemplate(template.ref)
+      .then((detail) => {
+        createTemplate.mutate(
+          {
+            name: t('notes.templates.copyName', { name: template.name }).slice(0, 120),
+            description: detail.description,
+            ...(detail.icon !== null ? { icon: detail.icon } : {}),
+            doc: detail.doc,
           },
-          onError: (error) => {
-            notifyError(error, t('notes.templates.saveFailed'));
+          {
+            onSuccess: () => {
+              toast({ tone: 'success', title: t('notes.templates.duplicated') });
+            },
+            onError: (error) => {
+              notifyError(error, t('notes.templates.duplicateFailed'));
+            },
+            onSettled: () => {
+              setDuplicatingRef(null);
+            },
           },
-        },
-      );
-      return;
-    }
-
-    updateTemplate.mutate(
-      {
-        ref: editingRef,
-        input: {
-          name: clean,
-          description: description.trim(),
-          icon: iconValue.length > 0 ? iconValue : null,
-        },
-      },
-      {
-        onSuccess: () => {
-          setFormOpen(false);
-          toast({ tone: 'success', title: t('notes.templates.updated') });
-        },
-        onError: (error) => {
-          notifyError(error, t('notes.templates.saveFailed'));
-        },
-      },
-    );
+        );
+      })
+      .catch((error: unknown) => {
+        setDuplicatingRef(null);
+        notifyError(error, t('notes.templates.duplicateFailed'));
+      });
   };
 
   const confirmDelete = () => {
@@ -299,6 +285,7 @@ export function NotesTemplatesPage() {
                   <Sparkles aria-hidden="true" className="size-5 text-area-deep" />
                   {t('notes.templates.builtinTitle')}
                 </h2>
+                <p className="text-sm text-ink-3">{t('notes.templates.builtinHint')}</p>
                 <ul className="grid gap-3 sm:grid-cols-2" role="list">
                   {builtin.map((template) => (
                     <TemplateCard
@@ -306,6 +293,7 @@ export function NotesTemplatesPage() {
                       template={template}
                       busy={busy || createPage.isPending}
                       onUse={useTemplate}
+                      onDuplicate={duplicate}
                     />
                   ))}
                 </ul>
@@ -341,6 +329,7 @@ export function NotesTemplatesPage() {
                       template={template}
                       busy={busy || createPage.isPending}
                       onUse={useTemplate}
+                      onDuplicate={duplicate}
                       onEdit={openEdit}
                       onDelete={setDeleteTarget}
                     />
@@ -352,64 +341,16 @@ export function NotesTemplatesPage() {
         )}
       </div>
 
-      <Dialog open={formOpen} onOpenChange={setFormOpen}>
-        <DialogContent closeLabel={t('common.close')}>
-          <DialogHeader>
-            <DialogTitle>
-              {editingRef === null
-                ? t('notes.templates.formCreateTitle')
-                : t('notes.templates.formEditTitle')}
-            </DialogTitle>
-          </DialogHeader>
-          <form noValidate onSubmit={submit} className="grid gap-4">
-            <Field label={t('notes.templates.name')} error={nameError}>
-              <Input
-                autoFocus
-                value={name}
-                maxLength={120}
-                placeholder={t('notes.templates.namePlaceholder')}
-                onChange={(event) => {
-                  setName(event.target.value);
-                }}
-              />
-            </Field>
-            <Field label={t('notes.templates.descriptionField')}>
-              <Textarea
-                rows={3}
-                value={description}
-                maxLength={300}
-                placeholder={t('notes.templates.descriptionPlaceholder')}
-                onChange={(event) => {
-                  setDescription(event.target.value);
-                }}
-              />
-            </Field>
-            <Field label={t('notes.templates.icon')} hint={t('common.optional')}>
-              <Input
-                value={icon}
-                maxLength={64}
-                placeholder={t('notes.templates.iconPlaceholder')}
-                onChange={(event) => {
-                  setIcon(event.target.value);
-                }}
-              />
-            </Field>
-            <DialogFooter>
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  setFormOpen(false);
-                }}
-              >
-                {t('common.cancel')}
-              </Button>
-              <Button type="submit" loading={createTemplate.isPending || updateTemplate.isPending}>
-                {t('notes.templates.save')}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <TemplateEditorDialog
+        open={formMode !== null}
+        template={formMode === 'edit' ? formTemplate : null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setFormMode(null);
+            setFormTemplate(null);
+          }
+        }}
+      />
 
       <AlertDialog
         open={deleteTarget !== null}

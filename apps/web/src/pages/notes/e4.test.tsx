@@ -421,7 +421,7 @@ describe('modelos', () => {
     const card = await screen.findByRole('listitem', { name: 'Rotina da manhã' });
     await user.click(within(card).getByRole('button', { name: 'Editar modelo' }));
     dialog = await screen.findByRole('dialog', { name: 'Editar modelo' });
-    const nameField = within(dialog).getByLabelText('Nome');
+    const nameField = await within(dialog).findByLabelText('Nome');
     await user.clear(nameField);
     await user.type(nameField, 'Rotina nova');
     await user.click(within(dialog).getByRole('button', { name: 'Salvar modelo' }));
@@ -445,6 +445,100 @@ describe('modelos', () => {
     await waitFor(() => {
       expect(screen.queryByRole('listitem', { name: 'Rotina nova' })).not.toBeInTheDocument();
     });
+  });
+
+  it('duplica um embutido com o mesmo ícone e documento', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    renderApp('/anotacoes/modelos', { api });
+
+    const card = await screen.findByRole(
+      'listitem',
+      { name: 'Reunião' },
+      { timeout: LAZY_TIMEOUT },
+    );
+    expect(within(card).queryByRole('button', { name: 'Editar modelo' })).not.toBeInTheDocument();
+
+    await user.click(within(card).getByRole('button', { name: 'Duplicar' }));
+
+    await waitFor(() => {
+      expect(api.callsTo('POST', '/templates')).toHaveLength(1);
+    });
+    const body = api.callsTo('POST', '/templates')[0]?.body;
+    expect(isRecord(body) ? body['name'] : null).toBe('Reunião (cópia)');
+    expect(isRecord(body) ? body['icon'] : null).toBe('🗓️');
+    expect(isRecord(body) ? body['doc'] : null).toBeDefined();
+    expect(await screen.findByText('Modelo duplicado')).toBeInTheDocument();
+    expect(await screen.findByRole('listitem', { name: 'Reunião (cópia)' })).toBeInTheDocument();
+  });
+
+  it('duplica um modelo próprio preservando o documento', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    api.addOwnTemplate('Modelo base', docWith('conteúdo original do modelo', api));
+    renderApp('/anotacoes/modelos', { api });
+
+    const card = await screen.findByRole(
+      'listitem',
+      { name: 'Modelo base' },
+      { timeout: LAZY_TIMEOUT },
+    );
+    await user.click(within(card).getByRole('button', { name: 'Duplicar' }));
+
+    await waitFor(() => {
+      expect(api.callsTo('POST', '/templates')).toHaveLength(1);
+    });
+    const body = api.callsTo('POST', '/templates')[0]?.body;
+    expect(isRecord(body) ? body['name'] : null).toBe('Modelo base (cópia)');
+    expect(JSON.stringify(body)).toContain('conteúdo original do modelo');
+  });
+
+  it('edita o documento de um modelo próprio', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const own = api.addOwnTemplate('Modelo editável', docWith('texto original', api));
+    renderApp('/anotacoes/modelos', { api });
+
+    const card = await screen.findByRole(
+      'listitem',
+      { name: 'Modelo editável' },
+      { timeout: LAZY_TIMEOUT },
+    );
+    await user.click(within(card).getByRole('button', { name: 'Editar modelo' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Editar modelo' });
+    const editor = await within(dialog).findByRole('textbox', { name: 'Conteúdo do modelo' });
+    expect(editor.textContent).toContain('texto original');
+
+    await user.click(editor);
+    await user.keyboard(' novo');
+    await user.click(within(dialog).getByRole('button', { name: 'Salvar modelo' }));
+
+    await waitFor(() => {
+      expect(api.callsTo('PATCH', `/templates/${own.ref}`)).toHaveLength(1);
+    });
+    expect(JSON.stringify(api.callsTo('PATCH', `/templates/${own.ref}`)[0]?.body)).toContain(
+      'novo',
+    );
+    expect(await screen.findByText('Modelo atualizado')).toBeInTheDocument();
+  });
+
+  it('salva a nota atual como modelo pelo menu da nota', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const page = api.addPage('Nota virando modelo', { doc: docWith('texto da nota', api) });
+    await openNote(api, page.id);
+
+    await user.click(screen.getByRole('button', { name: 'Mais ações da nota' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Salvar como modelo' }));
+
+    await waitFor(() => {
+      expect(api.callsTo('POST', '/templates')).toHaveLength(1);
+    });
+    const body = api.callsTo('POST', '/templates')[0]?.body;
+    expect(isRecord(body) ? body['name'] : null).toBe('Nota virando modelo');
+    expect(JSON.stringify(body)).toContain('texto da nota');
+    expect(await screen.findByText('Nota salva como modelo')).toBeInTheDocument();
   });
 
   it('falha ao carregar: ErrorState com tentar de novo', async () => {
