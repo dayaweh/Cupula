@@ -40,9 +40,9 @@ const NotesSectionPlaceholderPage = lazy(() =>
     default: module.NotesSectionPlaceholderPage,
   })),
 );
-const NotesOpenPagePlaceholder = lazy(() =>
+const NotesPageView = lazy(() =>
   import('./pages/notes/index.ts').then((module) => ({
-    default: module.NotesOpenPagePlaceholder,
+    default: module.NotesPageView,
   })),
 );
 
@@ -81,8 +81,8 @@ export const routes: RouteObject[] = [
             path: 'anotacoes/grafo',
             element: defer(<NotesSectionPlaceholderPage section="graph" />),
           },
-          // E3 substitui este placeholder pela tela com o editor da nota.
-          { path: 'anotacoes/:pageId', element: defer(<NotesOpenPagePlaceholder />) },
+          // E3: nota aberta com editor e autosave.
+          { path: 'anotacoes/:pageId', element: defer(<NotesPageView />) },
           { path: 'metas', element: defer(<AreaPlaceholderPage area="goals" />) },
           { path: 'financas', element: defer(<AreaPlaceholderPage area="finance" />) },
           { path: 'projetos', element: defer(<AreaPlaceholderPage area="projects" />) },

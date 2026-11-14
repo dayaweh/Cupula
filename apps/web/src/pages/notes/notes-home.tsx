@@ -477,31 +477,3 @@ export function NotesSectionPlaceholderPage({ section }: { section: NotesSection
     </NotesShell>
   );
 }
-
-/** Placeholder da nota aberta; E3 troca pela tela com o editor. */
-export function NotesOpenPagePlaceholder() {
-  const t = useT();
-  useDocumentTitle(t('notes.pending.openTitle'));
-
-  return (
-    <NotesShell>
-      <div className="grid gap-6">
-        <PageHeader
-          title={t('notes.pending.openTitle')}
-          description={t('notes.pending.openDescription')}
-          icon={<FileText aria-hidden="true" />}
-        />
-        <EmptyState
-          size="lg"
-          title={t('notes.pending.openEmptyTitle')}
-          description={t('notes.pending.openEmptyDescription')}
-          action={
-            <Button asChild variant="secondary">
-              <Link to="/anotacoes">{t('notes.pending.back')}</Link>
-            </Button>
-          }
-        />
-      </div>
-    </NotesShell>
-  );
-}

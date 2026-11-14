@@ -2,7 +2,9 @@ import {
   DEFAULT_SETTINGS,
   docToMarkdown,
   editorDocSchema,
+  setTaggingsInputSchema,
   settingsSchema,
+  taggingsQuerySchema,
   type ActivityEntry,
   type Backup,
   type EditorDoc,
@@ -232,6 +234,8 @@ export class FakeApi {
   offline = false;
   settings: Settings = structuredClone(DEFAULT_SETTINGS);
   tags: Tag[] = [];
+  /** Tags por entidade (`GET/PUT /taggings`), como a tabela `taggings` da fase 0. */
+  taggings: { entityType: string; entityId: string; tagIds: string[] }[] = [];
   lifeAreas: LifeArea[] = [];
   reminders: Reminder[] = [];
   notifications: Notification[] = [];
@@ -1386,6 +1390,14 @@ export class FakeApi {
 
     /* ---------- Anotações: upload de anexo (seção 2.10) ---------- */
 
+    const fileMetaMatch = /^\/files\/([^/]+)\/meta$/.exec(path);
+    if (fileMetaMatch && method === 'GET') {
+      const id = fileMetaMatch[1];
+      const meta = id === undefined ? undefined : this.files.find((file) => file.id === id);
+      if (!meta) return fail(404, 'not_found', 'Arquivo não encontrado.');
+      return ok(meta);
+    }
+
     if (route === 'POST /files') {
       const form = requestBody instanceof FormData ? requestBody : null;
       if (form === null) return fail(400, 'validation_error', 'Envie multipart/form-data.');
@@ -1471,6 +1483,35 @@ export class FakeApi {
     }
 
     if (route === 'GET /tags') return ok({ items: this.tags });
+    if (route === 'GET /taggings') {
+      const parsed = taggingsQuerySchema.safeParse({
+        entityType: query.get('entityType'),
+        entityId: query.get('entityId'),
+      });
+      if (!parsed.success) return fail(400, 'validation_error', 'Consulta de tags inválida.');
+      const found = this.taggings.find(
+        (item) =>
+          item.entityType === parsed.data.entityType && item.entityId === parsed.data.entityId,
+      );
+      return ok({
+        entityType: parsed.data.entityType,
+        entityId: parsed.data.entityId,
+        tagIds: found?.tagIds ?? [],
+      });
+    }
+    if (route === 'PUT /taggings') {
+      const parsed = setTaggingsInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Tags inválidas.');
+      if (parsed.data.tagIds.some((id) => !this.tags.some((tag) => tag.id === id))) {
+        return fail(400, 'validation_error', 'Tag inexistente.');
+      }
+      const { entityType, entityId, tagIds } = parsed.data;
+      this.taggings = this.taggings.filter(
+        (item) => !(item.entityType === entityType && item.entityId === entityId),
+      );
+      this.taggings.push({ entityType, entityId, tagIds: [...tagIds] });
+      return ok({ entityType, entityId, tagIds: [...tagIds] });
+    }
     if (route === 'POST /tags') {
       const name = textOf(body, 'name');
       if (this.tags.some((tag) => tag.name.toLowerCase() === name.toLowerCase())) {

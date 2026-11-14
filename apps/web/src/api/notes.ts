@@ -19,6 +19,7 @@ import {
   pageTrashResultSchema,
   pageVersionDetailSchema,
   pageVersionListSchema,
+  pageVersionRestoreResultSchema,
   pageVersionSummarySchema,
   type CursorQuery,
   type FileMeta,
@@ -51,11 +52,11 @@ import {
   type PageVersionDetail,
   type PageVersionList,
   type PageVersionRestoreInput,
+  type PageVersionRestoreResult,
   type PageVersionSummary,
   type PageVersionCreateInput,
 } from '@cupula/contracts';
 import { t } from '@cupula/i18n';
-import { z } from 'zod';
 import { ApiError, API_PREFIX, REQUEST_HEADER, apiRequest, isApiError } from './client.ts';
 
 /**
@@ -291,14 +292,9 @@ export const getPageVersion = (
 
 /**
  * `POST /pages/:id/versions/:versionId/restore` devolve `PageDetail` mais as duas marcas do que
- * foi restaurado. `@cupula/contracts` não tem schema próprio para esse corpo; os campos extras
- * são declarados aqui em cima do `pageDetailSchema`, que continua validando o resto.
+ * foi restaurado; o schema mora em `@cupula/contracts` desde C2.
  */
-export const pageVersionRestoreResultSchema = pageDetailSchema.extend({
-  restoredData: z.boolean(),
-  partial: z.boolean(),
-});
-export type PageVersionRestoreResult = z.infer<typeof pageVersionRestoreResultSchema>;
+export type { PageVersionRestoreResult };
 
 export const restorePageVersion = (
   pageId: string,

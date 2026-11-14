@@ -106,7 +106,7 @@ describe('casca e tela inicial de Anotações', () => {
     await waitFor(() => {
       expect(router.state.location.pathname).toBe(`/anotacoes/${created?.id ?? ''}`);
     });
-    expect(await screen.findByRole('heading', { name: 'O editor está a caminho' })).toBeVisible();
+    expect(await screen.findByRole('textbox', { name: 'Título da nota' })).toHaveValue('Reunião');
   });
 
   it('falha ao carregar: ErrorState com "tentar de novo"', async () => {

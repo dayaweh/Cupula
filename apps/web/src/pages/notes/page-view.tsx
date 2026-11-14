@@ -1,0 +1,610 @@
+import { fileMetaSchema, type EditorDoc, type PageDetail } from '@cupula/contracts';
+import { NoteEditor, SaveStatus, fileContentUrl, type NoteFileInfo } from '@cupula/editor';
+import { useT } from '@cupula/i18n/react';
+import {
+  Button,
+  Card,
+  ErrorState,
+  IconButton,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+  useToast,
+} from '@cupula/ui';
+import { useQueries, useQuery } from '@tanstack/react-query';
+import { ChevronRight, FileText, Pin, PinOff, Smile, Star, TriangleAlert } from 'lucide-react';
+import { useCallback, useId, useMemo, useState, type KeyboardEvent } from 'react';
+import { Link, useNavigate, useParams } from 'react-router';
+import { apiRequest, isApiError } from '../../api/client.ts';
+import { useErrorToast } from '../../api/feedback.ts';
+import { useCreatePage, usePage, useUpdatePage } from '../../api/notes-hooks.ts';
+import { listTrashPages } from '../../api/notes.ts';
+import { useDocumentTitle } from '../../shell/document-title.ts';
+import { LoadError, LoadingRows } from '../query-state.tsx';
+import { ConflictBar } from './conflict-bar.tsx';
+import { CoverPicker } from './cover-picker.tsx';
+import { NotesShell } from './notes-shell.tsx';
+import { ReminderPicker } from './reminder-picker.tsx';
+import { TagPicker } from './tag-picker.tsx';
+import { useNoteAutosave } from './use-note-autosave.ts';
+
+/*
+ * Nota aberta (contrato da fase 1, seções 7.1 a 7.6 e 9.5/E3).
+ *
+ * A página vem de `GET /pages/:id` (metadados + documento + revisão + trilha). O editor é
+ * controlado pelo autosave: cada edição válida passa por `onDocChange`, que espera 800 ms e
+ * grava com revisão otimista. `409` vira a barra de três saídas; erro de rede vira o estado
+ * "não consegui salvar" com o texto intacto. A lixeira abre somente para leitura.
+ */
+
+const PAGE_ICONS = [
+  '📝',
+  '💡',
+  '📚',
+  '✅',
+  '🌟',
+  '🏡',
+  '❤️',
+  '🎯',
+  '📌',
+  '🌱',
+  '☕',
+  '🎵',
+  '🧭',
+  '🗂️',
+  '🔖',
+  '🧠',
+] as const;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** `fileId`s de imagem e arquivo referenciados pelo documento. */
+function collectFileIds(doc: EditorDoc): string[] {
+  const ids = new Set<string>();
+  const visit = (node: unknown): void => {
+    if (!isRecord(node)) return;
+    const attrs = node['attrs'];
+    if (isRecord(attrs) && typeof attrs['fileId'] === 'string') ids.add(attrs['fileId']);
+    const content = node['content'];
+    if (Array.isArray(content)) {
+      for (const child of content) visit(child);
+    }
+  };
+  visit(doc);
+  return [...ids].slice(0, 200);
+}
+
+/** Metadados dos anexos do documento, para os cartões de arquivo do editor. */
+function useResolvedFiles(doc: EditorDoc): Record<string, NoteFileInfo> {
+  const ids = useMemo(() => collectFileIds(doc), [doc]);
+  const results = useQueries({
+    queries: ids.map((id) => ({
+      queryKey: ['file-meta', id] as const,
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        apiRequest({
+          path: `/files/${encodeURIComponent(id)}/meta`,
+          schema: fileMetaSchema,
+          signal,
+        }),
+      staleTime: 5 * 60_000,
+    })),
+  });
+
+  const files: Record<string, NoteFileInfo> = {};
+  ids.forEach((id, index) => {
+    const data = results[index]?.data;
+    if (data !== undefined) {
+      files[id] = { name: data.originalName, mime: data.mime, size: data.size };
+    }
+  });
+  return files;
+}
+
+/** Título visível, com o `h1` só para leitores de tela (o `aria-labelledby` do editor). */
+function PageTitle({
+  page,
+  titleId,
+  readOnly,
+}: {
+  page: PageDetail;
+  titleId: string;
+  readOnly: boolean;
+}) {
+  const t = useT();
+  const notifyError = useErrorToast();
+  const update = useUpdatePage();
+  const [title, setTitle] = useState(page.title);
+
+  useDocumentTitle(title.trim() || t('notes.tree.untitled'));
+
+  const commit = () => {
+    const next = title.trim();
+    if (readOnly || next === page.title) return;
+    update.mutate(
+      { id: page.id, input: { title: next } },
+      {
+        onError: (error) => {
+          notifyError(error, t('notes.page.titleFailed'));
+        },
+      },
+    );
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      event.currentTarget.blur();
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      setTitle(page.title);
+      event.currentTarget.blur();
+    }
+  };
+
+  return (
+    <>
+      <h1 id={titleId} className="sr-only">
+        {title.trim() || t('notes.tree.untitled')}
+      </h1>
+      <input
+        value={title}
+        readOnly={readOnly}
+        aria-label={t('notes.page.titleLabel')}
+        placeholder={t('notes.tree.untitled')}
+        maxLength={300}
+        onChange={(event) => {
+          setTitle(event.target.value);
+        }}
+        onBlur={commit}
+        onKeyDown={onKeyDown}
+        className="w-full min-w-0 rounded-sm border-0 bg-transparent p-0 font-display text-3xl font-normal tracking-snug text-ink placeholder:text-ink-3 focus-visible:outline-2 focus-visible:outline-focus sm:text-4xl"
+      />
+    </>
+  );
+}
+
+function IconPicker({ page, readOnly }: { page: PageDetail; readOnly: boolean }) {
+  const t = useT();
+  const notifyError = useErrorToast();
+  const update = useUpdatePage();
+  const [open, setOpen] = useState(false);
+
+  const choose = (icon: string | null) => {
+    update.mutate(
+      { id: page.id, input: { icon } },
+      {
+        onSuccess: () => {
+          setOpen(false);
+        },
+        onError: (error) => {
+          notifyError(error, t('notes.page.metaFailed'));
+        },
+      },
+    );
+  };
+
+  if (readOnly) {
+    return (
+      <span
+        aria-hidden="true"
+        className="grid size-12 shrink-0 place-items-center rounded-lg border border-line bg-surface text-2xl"
+      >
+        {page.icon ?? <FileText className="size-5 text-ink-3" />}
+      </span>
+    );
+  }
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <IconButton
+          label={t('notes.page.iconLabel')}
+          size="lg"
+          className="size-12 rounded-lg border border-line bg-surface text-2xl"
+        >
+          {page.icon ? <span aria-hidden="true">{page.icon}</span> : <Smile aria-hidden="true" />}
+        </IconButton>
+      </PopoverTrigger>
+      <PopoverContent size="md" align="start">
+        <div className="grid gap-2">
+          <div className="grid grid-cols-8 gap-1">
+            {PAGE_ICONS.map((icon) => (
+              <button
+                key={icon}
+                type="button"
+                aria-label={t('notes.page.iconUse', { icon })}
+                onClick={() => {
+                  choose(icon);
+                }}
+                className="grid size-8 place-items-center rounded-sm text-lg hover:bg-surface-3"
+              >
+                {icon}
+              </button>
+            ))}
+          </div>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              choose(null);
+            }}
+          >
+            {t('notes.page.iconNone')}
+          </Button>
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function Breadcrumbs({ page }: { page: PageDetail }) {
+  const t = useT();
+  return (
+    <nav
+      aria-label={t('notes.page.breadcrumb')}
+      className="flex min-w-0 flex-wrap items-center gap-1 text-sm text-ink-3"
+    >
+      <Link to="/anotacoes" className="rounded-sm hover:text-ink">
+        {t('notes.page.back')}
+      </Link>
+      {page.ancestors.map((ancestor) => (
+        <span key={ancestor.id} className="flex min-w-0 items-center gap-1">
+          <ChevronRight aria-hidden="true" className="size-3.5 shrink-0" />
+          <Link
+            to={`/anotacoes/${ancestor.id}`}
+            className="max-w-40 truncate rounded-sm hover:text-ink"
+          >
+            {ancestor.icon ? `${ancestor.icon} ` : ''}
+            {ancestor.title.trim() || t('notes.tree.untitled')}
+          </Link>
+        </span>
+      ))}
+      <span className="flex min-w-0 items-center gap-1">
+        <ChevronRight aria-hidden="true" className="size-3.5 shrink-0" />
+        <span aria-current="page" className="max-w-52 truncate text-ink-2">
+          {page.title.trim() || t('notes.tree.untitled')}
+        </span>
+      </span>
+    </nav>
+  );
+}
+
+function TrashBanner() {
+  const t = useT();
+  return (
+    <div
+      role="status"
+      className="grid gap-0.5 rounded-lg border border-warning-mid bg-warning-soft p-3 text-sm text-ink-2"
+    >
+      <p className="font-semibold text-warning-ink">{t('notes.page.trashedTitle')}</p>
+      <p>{t('notes.page.trashedDescription')}</p>
+    </div>
+  );
+}
+
+/** A nota em si: cabeçalho editável, autosave, conflito e editor. */
+function NotePage({ page }: { page: PageDetail }) {
+  const t = useT();
+  const navigate = useNavigate();
+  const { toast } = useToast();
+  const notifyError = useErrorToast();
+  const update = useUpdatePage();
+  const create = useCreatePage();
+  const readOnly = page.deletedAt !== null;
+  const autosave = useNoteAutosave({
+    pageId: page.id,
+    doc: page.doc,
+    revision: page.revision,
+    readOnly,
+  });
+  const files = useResolvedFiles(autosave.doc);
+  const titleId = useId();
+  const statusId = useId();
+
+  const resolveFile = useCallback(
+    (fileId: string): NoteFileInfo | null => {
+      return files[fileId] ?? null;
+    },
+    [files],
+  );
+
+  const toggleMetadata = (input: { isFavorite?: boolean; isPinned?: boolean }) => {
+    update.mutate(
+      { id: page.id, input },
+      {
+        onError: (error) => {
+          notifyError(error, t('notes.page.metaFailed'));
+        },
+      },
+    );
+  };
+
+  const resolveConflict = (action: Promise<boolean>, success: string) => {
+    void action.then((ok) => {
+      if (ok) toast({ tone: 'success', title: success });
+      else toast({ tone: 'danger', title: t('notes.conflict.failed') });
+    });
+  };
+
+  return (
+    <NotesShell>
+      <article className="grid gap-5">
+        <Breadcrumbs page={page} />
+
+        {page.coverFileId ? (
+          <div className="overflow-hidden rounded-xl border border-line bg-surface-2">
+            <img
+              src={fileContentUrl(page.coverFileId)}
+              alt={t('notes.cover.previewAlt')}
+              loading="lazy"
+              decoding="async"
+              className="h-44 w-full object-cover sm:h-56"
+            />
+          </div>
+        ) : page.coverColor ? (
+          <div
+            role="img"
+            aria-label={t('notes.cover.previewAlt')}
+            className="h-24 rounded-xl border border-line"
+            style={{ backgroundColor: page.coverColor }}
+          />
+        ) : null}
+
+        <header className="grid gap-3">
+          <div className="flex items-start gap-3">
+            <IconPicker page={page} readOnly={readOnly} />
+            <div className="grid min-w-0 flex-1 gap-2">
+              <PageTitle key={page.title} page={page} titleId={titleId} readOnly={readOnly} />
+              <div className="flex flex-wrap items-center gap-1.5">
+                <IconButton
+                  label={page.isFavorite ? t('notes.page.unfavorite') : t('notes.page.favorite')}
+                  aria-pressed={page.isFavorite}
+                  size="sm"
+                  disabled={readOnly || update.isPending}
+                  onClick={() => {
+                    toggleMetadata({ isFavorite: !page.isFavorite });
+                  }}
+                >
+                  <Star
+                    aria-hidden="true"
+                    className={page.isFavorite ? 'fill-area-mid text-area-deep' : undefined}
+                  />
+                </IconButton>
+                <IconButton
+                  label={page.isPinned ? t('notes.page.unpin') : t('notes.page.pin')}
+                  aria-pressed={page.isPinned}
+                  size="sm"
+                  disabled={readOnly || update.isPending}
+                  onClick={() => {
+                    toggleMetadata({ isPinned: !page.isPinned });
+                  }}
+                >
+                  {page.isPinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />}
+                </IconButton>
+                {readOnly ? null : <CoverPicker page={page} />}
+                <TagPicker pageId={page.id} readOnly={readOnly} />
+                <ReminderPicker
+                  pageId={page.id}
+                  pageTitle={page.title}
+                  doc={autosave.doc}
+                  readOnly={readOnly}
+                />
+              </div>
+            </div>
+          </div>
+        </header>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2">
+          <SaveStatus
+            id={statusId}
+            state={autosave.state}
+            onRetry={
+              readOnly
+                ? undefined
+                : () => {
+                    autosave.retry();
+                  }
+            }
+          />
+        </div>
+
+        {readOnly ? <TrashBanner /> : null}
+
+        {autosave.conflict ? (
+          <ConflictBar
+            currentRevision={autosave.conflict.currentRevision}
+            updatedAt={autosave.conflict.updatedAt}
+            busy={autosave.conflictBusy}
+            onKeepMine={() => {
+              resolveConflict(autosave.keepMine(), t('editor.save.saved'));
+            }}
+            onUseServer={() => {
+              resolveConflict(autosave.useServer(), t('notes.conflict.serverDone'));
+            }}
+            onSaveCopy={() => {
+              resolveConflict(autosave.saveConflictCopy(), t('notes.conflict.copyDone'));
+            }}
+          />
+        ) : null}
+
+        <div className="mx-auto w-full max-w-[68ch]">
+          <NoteEditor
+            doc={autosave.doc}
+            revision={autosave.revision}
+            readOnly={readOnly}
+            labelledBy={titleId}
+            describedBy={statusId}
+            onSave={(nextDoc) => {
+              autosave.onDocChange(nextDoc);
+            }}
+            onUpload={(uploads) => {
+              toast({
+                tone: 'info',
+                title: t('notes.page.uploading', { count: uploads.length }),
+              });
+            }}
+            resolveFile={resolveFile}
+            onOpenPage={(pageId) => {
+              void navigate(`/anotacoes/${pageId}`);
+            }}
+            onCreateFromWikilink={(title) => {
+              create.mutate(
+                { title },
+                {
+                  onSuccess: (created) => {
+                    void navigate(`/anotacoes/${created.id}`);
+                  },
+                  onError: (error) => {
+                    notifyError(error, t('notes.page.metaFailed'));
+                  },
+                },
+              );
+            }}
+          />
+        </div>
+      </article>
+    </NotesShell>
+  );
+}
+
+/** Nota na lixeira: o detalhe não é lido (404), então a lista da lixeira identifica a página. */
+function TrashedLookupPage({ pageId }: { pageId: string }) {
+  const t = useT();
+  const trash = useQuery({
+    queryKey: ['page-trash-lookup', pageId] as const,
+    queryFn: ({ signal }) => listTrashPages({ limit: 100 }, signal),
+  });
+
+  if (trash.isPending) {
+    return (
+      <NotesShell>
+        <LoadingRows label={t('notes.page.trashedLoading')} rows={3} />
+      </NotesShell>
+    );
+  }
+
+  if (trash.isError) {
+    return (
+      <NotesShell>
+        <LoadError
+          title={t('notes.page.errorTitle')}
+          error={trash.error}
+          onRetry={() => {
+            void trash.refetch();
+          }}
+        />
+      </NotesShell>
+    );
+  }
+
+  const page = trash.data.items.find((item) => item.id === pageId);
+  if (!page) {
+    return (
+      <NotesShell>
+        <ErrorState
+          size="lg"
+          title={t('notes.page.notFoundTitle')}
+          description={t('notes.page.notFoundDescription')}
+          action={
+            <Button asChild variant="secondary">
+              <Link to="/anotacoes">{t('notes.page.back')}</Link>
+            </Button>
+          }
+        />
+      </NotesShell>
+    );
+  }
+
+  return (
+    <NotesShell>
+      <div className="grid gap-6">
+        <nav aria-label={t('notes.page.breadcrumb')} className="text-sm text-ink-3">
+          <Link to="/anotacoes" className="rounded-sm hover:text-ink">
+            {t('notes.page.back')}
+          </Link>
+        </nav>
+        <header className="flex items-start gap-3">
+          <span
+            aria-hidden="true"
+            className="grid size-12 shrink-0 place-items-center rounded-lg border border-line bg-surface text-2xl"
+          >
+            {page.icon ?? <FileText className="size-5 text-ink-3" />}
+          </span>
+          <div className="grid min-w-0 gap-1">
+            <h1 className="font-display text-3xl font-normal tracking-snug text-balance text-ink sm:text-4xl">
+              {page.title.trim() || t('notes.tree.untitled')}
+            </h1>
+            <p className="max-w-[60ch] text-base text-pretty text-ink-2">
+              {t('notes.page.trashedDescription')}
+            </p>
+          </div>
+        </header>
+        <TrashBanner />
+        <Card padding="lg">
+          <p className="flex items-start gap-2 text-sm text-ink-2">
+            <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning-ink" />
+            {t('notes.page.trashedBody')}
+          </p>
+        </Card>
+      </div>
+    </NotesShell>
+  );
+}
+
+function PageRoute({ pageId }: { pageId: string }) {
+  const t = useT();
+  const page = usePage(pageId);
+
+  if (page.isPending) {
+    return (
+      <NotesShell>
+        <LoadingRows label={t('notes.page.loading')} rows={6} />
+      </NotesShell>
+    );
+  }
+
+  if (page.isError) {
+    if (isApiError(page.error) && page.error.status === 404) {
+      return <TrashedLookupPage pageId={pageId} />;
+    }
+    return (
+      <NotesShell>
+        <LoadError
+          title={t('notes.page.errorTitle')}
+          error={page.error}
+          onRetry={() => {
+            void page.refetch();
+          }}
+        />
+      </NotesShell>
+    );
+  }
+
+  return <NotePage key={page.data.id} page={page.data} />;
+}
+
+/** Rota `/anotacoes/:pageId`: a nota aberta. */
+export function NotesPageView() {
+  const { pageId } = useParams<{ pageId: string }>();
+  const t = useT();
+
+  if (!pageId) {
+    return (
+      <NotesShell>
+        <ErrorState
+          title={t('notes.page.notFoundTitle')}
+          description={t('notes.page.notFoundDescription')}
+          action={
+            <Button asChild variant="secondary">
+              <Link to="/anotacoes">{t('notes.page.back')}</Link>
+            </Button>
+          }
+        />
+      </NotesShell>
+    );
+  }
+
+  return <PageRoute pageId={pageId} />;
+}
