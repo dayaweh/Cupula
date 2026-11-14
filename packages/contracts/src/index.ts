@@ -12,3 +12,4 @@ export * from './search.ts';
 export * from './backups.ts';
 export * from './system.ts';
 export * from './notes-doc.ts';
+export * from './notes.ts';

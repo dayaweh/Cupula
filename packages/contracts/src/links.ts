@@ -50,7 +50,8 @@ export const linkSchema = z.object({
   sourceType: z.string(),
   sourceId: z.string(),
   targetType: z.string(),
-  targetId: z.string(),
+  /** Nulo em referência `[[ ]]` ainda não resolvida (seção 2.5). */
+  targetId: idSchema.nullable(),
   relation: z.string(),
   meta: z.record(z.string(), z.unknown()).nullable(),
   createdAt: timestampSchema,
@@ -58,5 +59,16 @@ export const linkSchema = z.object({
 });
 export type Link = z.infer<typeof linkSchema>;
 
-export const linkListSchema = pageSchema(linkSchema);
+/**
+ * Linha de vínculo como sai do `GET /links` depois da fase 1 (seção 5.5): além do alvo que pode
+ * estar pendente, traz o título normalizado que permitiu a pendência. `targetTitleKey` é
+ * opcional para que as respostas da fase 0 (que não a trazem) continuem válidas até a A4
+ * preencher a coluna.
+ */
+export const linkReadSchema = linkSchema.extend({
+  targetTitleKey: z.string().max(LIMITS.pageTitle).nullable().optional(),
+});
+export type LinkRead = z.infer<typeof linkReadSchema>;
+
+export const linkListSchema = pageSchema(linkReadSchema);
 export type LinkList = z.infer<typeof linkListSchema>;

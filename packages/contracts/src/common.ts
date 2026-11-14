@@ -22,6 +22,19 @@ export const LIMITS = Object.freeze({
    */
   lifeAreas: 200,
   tags: 1_000,
+  /** Páginas da fase 1 (seção 6.4): título, ícone, rótulo de versão e modelo. */
+  pageTitle: 300,
+  pageIcon: 64,
+  versionLabel: 120,
+  templateName: 120,
+  templateDescription: 300,
+  /** Banco de dados do bloco: chave e rótulo de campo e opções de seleção. */
+  dbFieldKey: 40,
+  dbFieldLabel: 120,
+  dbSelectOptions: 50,
+  /** Nós do grafo de vínculos (seção 2.15). */
+  graphNodes: 500,
+  graphEdges: 2_000,
 });
 
 /** Tamanho padrão de página quando o cliente não informa `limit`. */

@@ -35,12 +35,14 @@ const STATUS_LIST_PATTERN = new RegExp(
 
 /**
  * `GET /reminders`: paginado por cursor na ordem do vencimento (`limit` padrão 50, teto 100).
- * `status` aceita um estado ou vários separados por vírgula (`pending,fired`).
+ * `status` aceita um estado ou vários separados por vírgula (`pending,fired`). `blockId`
+ * filtra os lembretes presos a um bloco de nota (seção 2.11).
  */
 export const reminderListQuerySchema = z.strictObject({
   status: z.string().max(64).regex(STATUS_LIST_PATTERN, 'Estado de lembrete inválido.').optional(),
   entityType: entityTypeSchema.optional(),
   entityId: idSchema.optional(),
+  blockId: idSchema.optional(),
   cursor: cursorSchema.optional(),
   limit: pageLimitSchema,
 });
@@ -53,8 +55,14 @@ export const reminderCreateInputSchema = z
     rrule: rruleSchema.nullable().optional(),
     entityType: entityTypeSchema.nullable().optional(),
     entityId: idSchema.nullable().optional(),
+    /** Bloco da nota ao qual o lembrete está preso; só vale para `entityType: 'page'`. */
+    blockId: idSchema.nullable().optional(),
   })
-  .refine(sameEntityPair, 'Informe entityType e entityId juntos.');
+  .refine(sameEntityPair, 'Informe entityType e entityId juntos.')
+  .refine(
+    (value) => value.blockId === undefined || value.blockId === null || value.entityType === 'page',
+    'blockId só vale para lembrete de página.',
+  );
 export type ReminderCreateInput = z.infer<typeof reminderCreateInputSchema>;
 
 export const reminderUpdateInputSchema = z
@@ -77,6 +85,8 @@ export const reminderSchema = z.object({
   snoozedUntil: timestampSchema.nullable(),
   entityType: z.string().nullable(),
   entityId: z.string().nullable(),
+  /** Opcional para que as respostas da fase 0 (sem a coluna preenchida) continuem válidas. */
+  blockId: idSchema.nullable().optional(),
   createdAt: timestampSchema,
   updatedAt: timestampSchema,
 });
