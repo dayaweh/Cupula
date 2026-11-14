@@ -106,7 +106,12 @@ export function VersionPanel({ pageId, revision }: VersionPanelProps) {
   };
 
   return (
-    <Card padding="lg" role="region" aria-label={t('notes.versions.label')}>
+    <Card
+      padding="lg"
+      role="region"
+      aria-label={t('notes.versions.label')}
+      className="max-lg:[&_button]:min-h-12"
+    >
       <CardHeader>
         <span className="grid size-8 shrink-0 place-items-center rounded-md bg-area-soft text-area-deep">
           <History aria-hidden="true" className="size-4" />
@@ -153,7 +158,7 @@ export function VersionPanel({ pageId, revision }: VersionPanelProps) {
                   onClick={() => {
                     setSelectedId(version.id);
                   }}
-                  className="flex w-full min-w-0 items-center gap-3 rounded-sm px-1 py-2 text-left text-ink hover:bg-surface-2 aria-pressed:bg-surface-2"
+                  className="flex w-full min-w-0 flex-wrap items-center gap-3 rounded-sm px-1 py-2 text-left text-ink hover:bg-surface-2 aria-pressed:bg-surface-2 max-lg:min-h-12"
                 >
                   <span className="grid min-w-0 flex-1 gap-0.5">
                     <span className="flex flex-wrap items-center gap-2">
@@ -161,7 +166,9 @@ export function VersionPanel({ pageId, revision }: VersionPanelProps) {
                         {t(KIND_LABELS[version.kind])}
                       </Badge>
                       {version.label ? (
-                        <span className="min-w-0 truncate text-md">{version.label}</span>
+                        <span className="min-w-0 truncate text-md">
+                          <bdi>{version.label}</bdi>
+                        </span>
                       ) : null}
                     </span>
                     <span className="text-xs text-ink-3">
@@ -240,7 +247,7 @@ export function VersionPanel({ pageId, revision }: VersionPanelProps) {
                 {t('notes.versions.partialHint')}
               </p>
             ) : null}
-            <div className="max-h-80 overflow-y-auto rounded-md border border-line bg-surface-2 p-3">
+            <div className="max-h-80 overflow-x-auto overflow-y-auto rounded-md border border-line bg-surface-2 p-3">
               <NoteEditor
                 doc={preview.data.doc}
                 revision={preview.data.revision}
@@ -260,7 +267,7 @@ export function VersionPanel({ pageId, revision }: VersionPanelProps) {
           if (!open) setRestoreTarget(null);
         }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent className="max-lg:[&_button]:min-h-12">
           <AlertDialogTitle>
             {t('notes.versions.restoreTitle', {
               date: restoreTarget ? formatDateTime(restoreTarget.createdAt) : '',

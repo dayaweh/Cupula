@@ -61,19 +61,19 @@ function TemplateCard({ template, busy, onUse, onDuplicate, onEdit, onDelete }: 
           aria-hidden="true"
           className="grid size-9 shrink-0 place-items-center rounded-[9px] bg-area-soft text-lg text-area-deep"
         >
-          {template.icon ?? <LayoutTemplate className="size-4" />}
+          {template.icon ? <bdi>{template.icon}</bdi> : <LayoutTemplate className="size-4" />}
         </span>
         <div className="grid min-w-0 flex-1 gap-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="min-w-0 truncate font-display text-lg font-medium text-ink">
-              {template.name}
+          <div className="flex w-full min-w-0 flex-wrap items-center gap-2 overflow-hidden">
+            <h3 className="min-w-0 max-w-full truncate font-display text-lg font-medium text-ink">
+              <bdi>{template.name}</bdi>
             </h3>
             <Badge tone={template.builtin ? 'neutral' : 'area'} size="sm">
               {template.builtin ? t('notes.templates.builtinBadge') : t('notes.templates.ownBadge')}
             </Badge>
           </div>
           <p className="text-sm text-pretty text-ink-3">
-            {template.description.trim() || t('notes.templates.noDescription')}
+            <bdi>{template.description.trim() || t('notes.templates.noDescription')}</bdi>
           </p>
         </div>
       </div>
@@ -236,7 +236,7 @@ export function NotesTemplatesPage() {
 
   return (
     <NotesShell>
-      <div className="grid gap-6">
+      <div className="grid min-w-0 gap-6 max-lg:[&_a]:min-h-12 max-lg:[&_button]:min-h-12">
         <PageHeader
           title={t('notes.templates.title')}
           description={t('notes.templates.description')}
@@ -286,7 +286,7 @@ export function NotesTemplatesPage() {
                   {t('notes.templates.builtinTitle')}
                 </h2>
                 <p className="text-sm text-ink-3">{t('notes.templates.builtinHint')}</p>
-                <ul className="grid gap-3 sm:grid-cols-2" role="list">
+                <ul className="grid min-w-0 gap-3 sm:grid-cols-2" role="list">
                   {builtin.map((template) => (
                     <TemplateCard
                       key={template.ref}
@@ -322,7 +322,7 @@ export function NotesTemplatesPage() {
                   }
                 />
               ) : (
-                <ul className="grid gap-3 sm:grid-cols-2" role="list">
+                <ul className="grid min-w-0 gap-3 sm:grid-cols-2" role="list">
                   {own.map((template) => (
                     <TemplateCard
                       key={template.ref}
@@ -358,9 +358,9 @@ export function NotesTemplatesPage() {
           if (!open) setDeleteTarget(null);
         }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent className="max-lg:[&_button]:min-h-12">
           <AlertDialogTitle>
-            {t('notes.templates.deleteTitle', { name: deleteTarget?.name ?? '' })}
+            <bdi>{t('notes.templates.deleteTitle', { name: deleteTarget?.name ?? '' })}</bdi>
           </AlertDialogTitle>
           <AlertDialogDescription>{t('notes.templates.deleteDescription')}</AlertDialogDescription>
           <div className="mt-4 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">

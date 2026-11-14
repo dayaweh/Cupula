@@ -48,7 +48,11 @@ export function TemplateEditorDialog({ open, template, onOpenChange }: TemplateE
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent closeLabel={t('common.close')} size="lg">
+      <DialogContent
+        closeLabel={t('common.close')}
+        size="lg"
+        className="max-lg:[&_button[data-item]]:w-12 max-lg:[&_button]:min-h-12 max-lg:[&_button]:min-w-12! max-lg:[&_input]:h-12"
+      >
         <DialogHeader>
           <DialogTitle>
             {template === null
@@ -162,6 +166,7 @@ function TemplateEditorForm({ template, initialDoc, onDone }: TemplateEditorForm
           autoFocus
           value={name}
           maxLength={120}
+          dir="auto"
           placeholder={t('notes.templates.namePlaceholder')}
           onChange={(event) => {
             setName(event.target.value);
@@ -173,6 +178,7 @@ function TemplateEditorForm({ template, initialDoc, onDone }: TemplateEditorForm
           rows={2}
           value={description}
           maxLength={300}
+          dir="auto"
           placeholder={t('notes.templates.descriptionPlaceholder')}
           onChange={(event) => {
             setDescription(event.target.value);
@@ -183,6 +189,7 @@ function TemplateEditorForm({ template, initialDoc, onDone }: TemplateEditorForm
         <Input
           value={icon}
           maxLength={64}
+          dir="auto"
           placeholder={t('notes.templates.iconPlaceholder')}
           onChange={(event) => {
             setIcon(event.target.value);
@@ -195,7 +202,7 @@ function TemplateEditorForm({ template, initialDoc, onDone }: TemplateEditorForm
           {t('notes.templates.contentLabel')}
         </h3>
         <p className="text-sm text-ink-3">{t('notes.templates.contentHint')}</p>
-        <div className="max-h-80 overflow-y-auto rounded-md border border-line bg-surface-2 p-3">
+        <div className="max-h-80 overflow-x-auto overflow-y-auto rounded-md border border-line bg-surface-2 p-3">
           <NoteEditor
             doc={doc}
             revision={1}

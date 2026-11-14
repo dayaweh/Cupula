@@ -13,6 +13,7 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
+  ScreenLayer,
   Tabs,
   TabsContent,
   TabsList,
@@ -29,8 +30,17 @@ import {
   Smile,
   Star,
   TriangleAlert,
+  X,
 } from 'lucide-react';
-import { useCallback, useId, useMemo, useState, type KeyboardEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { apiRequest, isApiError } from '../../api/client.ts';
 import { useErrorToast } from '../../api/feedback.ts';
@@ -170,11 +180,12 @@ function PageTitle({
   return (
     <>
       <h1 id={titleId} className="sr-only">
-        {title.trim() || t('notes.tree.untitled')}
+        <bdi>{title.trim() || t('notes.tree.untitled')}</bdi>
       </h1>
       <input
         value={title}
         readOnly={readOnly}
+        dir="auto"
         aria-label={t('notes.page.titleLabel')}
         placeholder={t('notes.tree.untitled')}
         maxLength={300}
@@ -183,7 +194,7 @@ function PageTitle({
         }}
         onBlur={commit}
         onKeyDown={onKeyDown}
-        className="w-full min-w-0 rounded-sm border-0 bg-transparent p-0 font-display text-3xl font-normal tracking-snug text-ink placeholder:text-ink-3 focus-visible:outline-2 focus-visible:outline-focus sm:text-4xl"
+        className="w-full min-w-0 rounded-sm border-0 bg-transparent p-0 font-display text-3xl font-normal tracking-snug text-ink placeholder:text-ink-3 focus-visible:outline-2 focus-visible:outline-focus max-lg:min-h-12 sm:text-4xl"
       />
     </>
   );
@@ -215,7 +226,7 @@ function IconPicker({ page, readOnly }: { page: PageDetail; readOnly: boolean })
         aria-hidden="true"
         className="grid size-12 shrink-0 place-items-center rounded-lg border border-line bg-surface text-2xl"
       >
-        {page.icon ?? <FileText className="size-5 text-ink-3" />}
+        {page.icon ? <bdi>{page.icon}</bdi> : <FileText className="size-5 text-ink-3" />}
       </span>
     );
   }
@@ -228,12 +239,16 @@ function IconPicker({ page, readOnly }: { page: PageDetail; readOnly: boolean })
           size="lg"
           className="size-12 rounded-lg border border-line bg-surface text-2xl"
         >
-          {page.icon ? <span aria-hidden="true">{page.icon}</span> : <Smile aria-hidden="true" />}
+          {page.icon ? <bdi>{page.icon}</bdi> : <Smile aria-hidden="true" />}
         </IconButton>
       </PopoverTrigger>
-      <PopoverContent size="md" align="start">
+      <PopoverContent
+        size="md"
+        align="start"
+        className="max-w-[calc(100vw-1.5rem)] max-lg:[&_button]:min-h-12 max-lg:[&_button]:min-w-12"
+      >
         <div className="grid gap-2">
-          <div className="grid grid-cols-8 gap-1">
+          <div className="grid grid-cols-4 gap-1 sm:grid-cols-8">
             {PAGE_ICONS.map((icon) => (
               <button
                 key={icon}
@@ -268,7 +283,7 @@ function Breadcrumbs({ page }: { page: PageDetail }) {
   return (
     <nav
       aria-label={t('notes.page.breadcrumb')}
-      className="flex min-w-0 flex-wrap items-center gap-1 text-sm text-ink-3"
+      className="flex min-w-0 flex-wrap items-center gap-1 text-sm text-ink-3 max-lg:[&_a]:inline-flex max-lg:[&_a]:min-h-12 max-lg:[&_a]:items-center"
     >
       <Link to="/anotacoes" className="rounded-sm hover:text-ink">
         {t('notes.page.back')}
@@ -280,15 +295,15 @@ function Breadcrumbs({ page }: { page: PageDetail }) {
             to={`/anotacoes/${ancestor.id}`}
             className="max-w-40 truncate rounded-sm hover:text-ink"
           >
-            {ancestor.icon ? `${ancestor.icon} ` : ''}
-            {ancestor.title.trim() || t('notes.tree.untitled')}
+            {ancestor.icon ? <bdi>{ancestor.icon}</bdi> : null}{' '}
+            <bdi>{ancestor.title.trim() || t('notes.tree.untitled')}</bdi>
           </Link>
         </span>
       ))}
       <span className="flex min-w-0 items-center gap-1">
         <ChevronRight aria-hidden="true" className="size-3.5 shrink-0" />
         <span aria-current="page" className="max-w-52 truncate text-ink-2">
-          {page.title.trim() || t('notes.tree.untitled')}
+          <bdi>{page.title.trim() || t('notes.tree.untitled')}</bdi>
         </span>
       </span>
     </nav>
@@ -327,6 +342,24 @@ function NotePage({ page }: { page: PageDetail }) {
   const files = useResolvedFiles(autosave.doc);
   const titleId = useId();
   const statusId = useId();
+  const [mobilePanel, setMobilePanel] = useState<'versions' | 'backlinks' | null>(null);
+  const versionsButton = useRef<HTMLButtonElement>(null);
+  const backlinksButton = useRef<HTMLButtonElement>(null);
+  const lastPanel = useRef<'versions' | 'backlinks'>('versions');
+  const panelWasOpen = useRef(false);
+
+  // Fecha a folha de versões/backlinks e devolve o foco ao botão que a abriu.
+  useEffect(() => {
+    if (mobilePanel !== null) {
+      lastPanel.current = mobilePanel;
+      panelWasOpen.current = true;
+      return;
+    }
+    if (!panelWasOpen.current) return;
+    panelWasOpen.current = false;
+    const target = lastPanel.current === 'versions' ? versionsButton : backlinksButton;
+    target.current?.focus();
+  }, [mobilePanel]);
 
   const resolveFile = useCallback(
     (fileId: string): NoteFileInfo | null => {
@@ -375,7 +408,7 @@ function NotePage({ page }: { page: PageDetail }) {
 
   return (
     <NotesShell>
-      <article className="grid gap-5">
+      <article className="grid min-w-0 gap-5">
         <Breadcrumbs page={page} />
 
         {page.coverFileId ? (
@@ -397,7 +430,7 @@ function NotePage({ page }: { page: PageDetail }) {
           />
         ) : null}
 
-        <header className="grid gap-3">
+        <header className="grid gap-3 max-lg:[&_button]:min-h-12 max-lg:[&_button]:min-w-12">
           <div className="flex items-start gap-3">
             <IconPicker page={page} readOnly={readOnly} />
             <div className="grid min-w-0 flex-1 gap-2">
@@ -445,6 +478,7 @@ function NotePage({ page }: { page: PageDetail }) {
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" size="sm">
                       <DropdownMenuItem
+                        className="max-lg:min-h-12"
                         onSelect={() => {
                           saveAsTemplate();
                         }}
@@ -459,18 +493,25 @@ function NotePage({ page }: { page: PageDetail }) {
           </div>
         </header>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2">
-          <SaveStatus
-            id={statusId}
-            state={autosave.state}
-            onRetry={
-              readOnly
-                ? undefined
-                : () => {
-                    autosave.retry();
-                  }
-            }
-          />
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2 max-lg:[&_button]:min-h-12">
+          {autosave.conflict ? (
+            // A barra de conflito já anuncia o 409; um segundo aria-live com o mesmo teor duplicaria.
+            <p id={statusId} className="sr-only">
+              {t('editor.save.conflict')}
+            </p>
+          ) : (
+            <SaveStatus
+              id={statusId}
+              state={autosave.state}
+              onRetry={
+                readOnly
+                  ? undefined
+                  : () => {
+                      autosave.retry();
+                    }
+              }
+            />
+          )}
         </div>
 
         {readOnly ? <TrashBanner /> : null}
@@ -492,7 +533,7 @@ function NotePage({ page }: { page: PageDetail }) {
           />
         ) : null}
 
-        <div className="mx-auto w-full max-w-[68ch]">
+        <div className="mx-auto w-full max-w-[68ch] min-w-0">
           <NoteEditor
             doc={autosave.doc}
             revision={autosave.revision}
@@ -502,12 +543,7 @@ function NotePage({ page }: { page: PageDetail }) {
             onSave={(nextDoc) => {
               autosave.onDocChange(nextDoc);
             }}
-            onUpload={(uploads) => {
-              toast({
-                tone: 'info',
-                title: t('notes.page.uploading', { count: uploads.length }),
-              });
-            }}
+            onUpload={() => undefined}
             resolveFile={resolveFile}
             onOpenPage={(pageId) => {
               void navigate(`/anotacoes/${pageId}`);
@@ -529,20 +565,86 @@ function NotePage({ page }: { page: PageDetail }) {
         </div>
 
         {readOnly ? null : (
-          <section aria-label={t('notes.panels.label')} className="mx-auto w-full max-w-[68ch]">
-            <Tabs defaultValue="versions">
-              <TabsList aria-label={t('notes.panels.label')}>
-                <TabsTrigger value="versions">{t('notes.panels.versionsTab')}</TabsTrigger>
-                <TabsTrigger value="backlinks">{t('notes.panels.backlinksTab')}</TabsTrigger>
-              </TabsList>
-              <TabsContent value="versions">
-                <VersionPanel pageId={page.id} revision={page.revision} />
-              </TabsContent>
-              <TabsContent value="backlinks">
-                <BacklinksPanel pageId={page.id} pageTitle={page.title} />
-              </TabsContent>
-            </Tabs>
-          </section>
+          <>
+            <section
+              aria-label={t('notes.panels.label')}
+              className="flex flex-wrap gap-2 lg:hidden"
+            >
+              <Button
+                ref={versionsButton}
+                variant="secondary"
+                size="sm"
+                className="max-lg:min-h-12"
+                onClick={() => {
+                  setMobilePanel('versions');
+                }}
+              >
+                {t('notes.panels.versionsTab')}
+              </Button>
+              <Button
+                ref={backlinksButton}
+                variant="secondary"
+                size="sm"
+                className="max-lg:min-h-12"
+                onClick={() => {
+                  setMobilePanel('backlinks');
+                }}
+              >
+                {t('notes.panels.backlinksTab')}
+              </Button>
+            </section>
+
+            <section
+              aria-label={t('notes.panels.label')}
+              className="mx-auto hidden w-full max-w-[68ch] min-w-0 lg:block"
+            >
+              <Tabs defaultValue="versions">
+                <TabsList aria-label={t('notes.panels.label')}>
+                  <TabsTrigger value="versions">{t('notes.panels.versionsTab')}</TabsTrigger>
+                  <TabsTrigger value="backlinks">{t('notes.panels.backlinksTab')}</TabsTrigger>
+                </TabsList>
+                <TabsContent value="versions">
+                  <VersionPanel pageId={page.id} revision={page.revision} />
+                </TabsContent>
+                <TabsContent value="backlinks">
+                  <BacklinksPanel pageId={page.id} pageTitle={page.title} />
+                </TabsContent>
+              </Tabs>
+            </section>
+
+            <ScreenLayer
+              open={mobilePanel !== null}
+              title={
+                mobilePanel === 'backlinks' ? t('notes.backlinks.title') : t('notes.versions.title')
+              }
+            >
+              <div className="flex min-h-dvh flex-col gap-4 bg-paper p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="font-display text-xl font-medium text-ink">
+                    {mobilePanel === 'backlinks'
+                      ? t('notes.backlinks.title')
+                      : t('notes.versions.title')}
+                  </h2>
+                  <IconButton
+                    label={t('common.close')}
+                    size="lg"
+                    onClick={() => {
+                      setMobilePanel(null);
+                    }}
+                  >
+                    <X aria-hidden="true" />
+                  </IconButton>
+                </div>
+                <div className="min-h-0 flex-1 overflow-y-auto">
+                  {mobilePanel === 'versions' ? (
+                    <VersionPanel pageId={page.id} revision={page.revision} />
+                  ) : mobilePanel === 'backlinks' ? (
+                    <BacklinksPanel pageId={page.id} pageTitle={page.title} />
+                  ) : null}
+                </div>
+              </div>
+            </ScreenLayer>
+          </>
         )}
       </article>
     </NotesShell>
@@ -610,11 +712,11 @@ function TrashedLookupPage({ pageId }: { pageId: string }) {
             aria-hidden="true"
             className="grid size-12 shrink-0 place-items-center rounded-lg border border-line bg-surface text-2xl"
           >
-            {page.icon ?? <FileText className="size-5 text-ink-3" />}
+            {page.icon ? <bdi>{page.icon}</bdi> : <FileText className="size-5 text-ink-3" />}
           </span>
           <div className="grid min-w-0 gap-1">
             <h1 className="font-display text-3xl font-normal tracking-snug text-balance text-ink sm:text-4xl">
-              {page.title.trim() || t('notes.tree.untitled')}
+              <bdi>{page.title.trim() || t('notes.tree.untitled')}</bdi>
             </h1>
             <p className="max-w-[60ch] text-base text-pretty text-ink-2">
               {t('notes.page.trashedDescription')}

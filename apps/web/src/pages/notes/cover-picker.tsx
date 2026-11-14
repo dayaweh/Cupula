@@ -78,7 +78,11 @@ export function CoverPicker({ page }: CoverPickerProps) {
           {t('notes.cover.label')}
         </Button>
       </PopoverTrigger>
-      <PopoverContent size="md" align="end">
+      <PopoverContent
+        size="md"
+        align="end"
+        className="max-w-[calc(100vw-1.5rem)] max-lg:[&_button]:min-h-12"
+      >
         <div className="grid gap-3">
           <p className="text-sm text-ink-3">{t('notes.cover.hint')}</p>
           <input

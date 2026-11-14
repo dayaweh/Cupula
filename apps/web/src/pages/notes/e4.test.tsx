@@ -232,7 +232,7 @@ describe('grafo de links', () => {
     });
     expect(await screen.findByText('Vizinhança de Alfa')).toBeInTheDocument();
 
-    await screen.findByRole('option', { name: 'Pessoal' });
+    await screen.findByRole('option', { name: /Pessoal/ });
     await user.selectOptions(screen.getByLabelText('Tag'), api.tags[0]?.id ?? '');
     await waitFor(() => {
       expect(api.callsTo('GET', '/pages/graph').at(-1)?.query.get('tagId')).toBe(api.tags[0]?.id);

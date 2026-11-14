@@ -15,6 +15,7 @@ import { AlarmClockPlus } from 'lucide-react';
 import { useState, type SyntheticEvent } from 'react';
 import { useErrorToast } from '../../api/feedback.ts';
 import { useCreateReminder } from '../../api/hooks.ts';
+import { isolateDirection } from './text-isolation.ts';
 
 /**
  * Lembrete preso a um bloco (contrato da fase 1, seções 2.11, 7.2 e 9.5/E3).
@@ -134,7 +135,11 @@ export function ReminderPicker({ pageId, pageTitle, doc, readOnly = false }: Rem
           {t('notes.reminder.open')}
         </Button>
       </PopoverTrigger>
-      <PopoverContent size="lg" align="end">
+      <PopoverContent
+        size="lg"
+        align="end"
+        className="max-w-[calc(100vw-1.5rem)] max-lg:[&_button]:min-h-12 max-lg:[&_input]:h-12 max-lg:[&_select]:h-12"
+      >
         <form
           noValidate
           aria-label={t('notes.reminder.label')}
@@ -161,7 +166,7 @@ export function ReminderPicker({ pageId, pageTitle, doc, readOnly = false }: Rem
               <option value="">{t('notes.reminder.wholePage')}</option>
               {blocks.map((block) => (
                 <option key={block.id} value={block.id}>
-                  {block.label}
+                  {isolateDirection(block.label)}
                 </option>
               ))}
             </Select>
@@ -171,6 +176,7 @@ export function ReminderPicker({ pageId, pageTitle, doc, readOnly = false }: Rem
             <Input
               value={title}
               maxLength={300}
+              dir="auto"
               placeholder={t('notes.reminder.titlePlaceholder')}
               onChange={(event) => {
                 setTitle(event.target.value);

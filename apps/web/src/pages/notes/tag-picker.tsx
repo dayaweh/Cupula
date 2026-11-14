@@ -120,7 +120,11 @@ export function TagPicker({ pageId, readOnly = false }: TagPickerProps) {
             ) : null}
           </Button>
         </PopoverTrigger>
-        <PopoverContent size="md" align="end">
+        <PopoverContent
+          size="md"
+          align="end"
+          className="max-w-[calc(100vw-1.5rem)] max-lg:[&_button]:min-h-12 max-lg:[&_input]:h-12"
+        >
           <div className="grid gap-3">
             <p className="text-sm font-medium text-ink">{t('notes.tags.label')}</p>
 
@@ -152,7 +156,7 @@ export function TagPicker({ pageId, readOnly = false }: TagPickerProps) {
               <ul className="grid max-h-56 gap-0.5 overflow-y-auto">
                 {allTags.map((tag) => (
                   <li key={tag.id}>
-                    <label className="flex min-h-8 cursor-pointer items-center gap-2.5 rounded-sm px-1.5 text-md text-ink hover:bg-surface-3">
+                    <label className="flex min-h-8 cursor-pointer items-center gap-2.5 rounded-sm px-1.5 text-md text-ink hover:bg-surface-3 max-lg:min-h-12">
                       <input
                         type="checkbox"
                         className="size-4 shrink-0 accent-action"
@@ -167,7 +171,9 @@ export function TagPicker({ pageId, readOnly = false }: TagPickerProps) {
                           toggle(tag.id, event.target.checked);
                         }}
                       />
-                      <span className="min-w-0 flex-1 truncate">{tag.name}</span>
+                      <span className="min-w-0 flex-1 truncate">
+                        <bdi>{tag.name}</bdi>
+                      </span>
                     </label>
                   </li>
                 ))}
@@ -179,6 +185,7 @@ export function TagPicker({ pageId, readOnly = false }: TagPickerProps) {
                 <Field label={t('notes.tags.newLabel')}>
                   <Input
                     size="sm"
+                    dir="auto"
                     value={newName}
                     maxLength={64}
                     placeholder={t('notes.tags.newPlaceholder')}
@@ -204,7 +211,7 @@ export function TagPicker({ pageId, readOnly = false }: TagPickerProps) {
 
       {selected.map((tag) => (
         <Badge key={tag.id} tone="area" size="sm">
-          {tag.name}
+          <bdi>{tag.name}</bdi>
         </Badge>
       ))}
     </div>

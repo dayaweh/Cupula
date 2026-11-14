@@ -438,9 +438,11 @@ export function PageTree({ onNavigate }: PageTreeProps) {
       >
         <AlertDialogContent>
           <AlertDialogTitle>
-            {t('notes.trash.title', {
-              title: trashTarget ? titleOf(trashTarget) : '',
-            })}
+            <bdi>
+              {t('notes.trash.title', {
+                title: trashTarget ? titleOf(trashTarget) : '',
+              })}
+            </bdi>
           </AlertDialogTitle>
           <AlertDialogDescription>{t('notes.trash.description')}</AlertDialogDescription>
           <div className="mt-4 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
@@ -468,9 +470,11 @@ export function PageTree({ onNavigate }: PageTreeProps) {
         <DialogContent closeLabel={t('common.close')}>
           <DialogHeader>
             <DialogTitle>
-              {t('notes.move.title', {
-                title: moveTarget ? titleOf(moveTarget) : '',
-              })}
+              <bdi>
+                {t('notes.move.title', {
+                  title: moveTarget ? titleOf(moveTarget) : '',
+                })}
+              </bdi>
             </DialogTitle>
             <DialogDescription>{t('notes.move.description')}</DialogDescription>
           </DialogHeader>
@@ -511,14 +515,14 @@ export function PageTree({ onNavigate }: PageTreeProps) {
               >
                 {item.icon ? (
                   <span aria-hidden="true" className="w-4 shrink-0 text-center text-sm">
-                    {item.icon}
+                    <bdi>{item.icon}</bdi>
                   </span>
                 ) : (
                   <FileText aria-hidden="true" className="size-4 shrink-0 text-ink-3" />
                 )}
-                <span className="min-w-0 flex-1 truncate">
+                <bdi className="min-w-0 flex-1 truncate">
                   {item.title.trim() || t('notes.tree.untitled')}
-                </span>
+                </bdi>
               </button>
             ))}
 
@@ -721,6 +725,7 @@ function TreeItem({ page, level }: TreeItemProps) {
           <Input
             autoFocus
             size="sm"
+            dir="auto"
             value={tree.renameDraft}
             aria-label={t('notes.rename.label')}
             className="h-7 min-w-0 flex-1"
@@ -748,12 +753,12 @@ function TreeItem({ page, level }: TreeItemProps) {
           >
             {page.icon ? (
               <span aria-hidden="true" className="w-5 shrink-0 text-center text-sm">
-                {page.icon}
+                <bdi>{page.icon}</bdi>
               </span>
             ) : (
               <FileText aria-hidden="true" className="size-4 shrink-0 text-ink-3" />
             )}
-            <span className="min-w-0 flex-1 truncate">{title}</span>
+            <bdi className="min-w-0 flex-1 truncate">{title}</bdi>
             {page.isFavorite ? (
               <Star aria-hidden="true" className="size-3.5 shrink-0 fill-area-mid text-area-deep" />
             ) : null}
@@ -772,6 +777,7 @@ function TreeItem({ page, level }: TreeItemProps) {
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" size="sm">
             <DropdownMenuItem
+              className="max-lg:min-h-12"
               onSelect={() => {
                 tree.createChild(page);
               }}
@@ -780,6 +786,7 @@ function TreeItem({ page, level }: TreeItemProps) {
               {t('notes.tree.newChild')}
             </DropdownMenuItem>
             <DropdownMenuItem
+              className="max-lg:min-h-12"
               onSelect={() => {
                 tree.startRename(page);
               }}
@@ -788,6 +795,7 @@ function TreeItem({ page, level }: TreeItemProps) {
               {t('notes.tree.rename')}
             </DropdownMenuItem>
             <DropdownMenuItem
+              className="max-lg:min-h-12"
               onSelect={() => {
                 tree.askMove(page);
               }}
@@ -798,6 +806,7 @@ function TreeItem({ page, level }: TreeItemProps) {
             <DropdownMenuSeparator />
             <DropdownMenuItem
               tone="danger"
+              className="max-lg:min-h-12"
               onSelect={() => {
                 tree.askTrash(page);
               }}

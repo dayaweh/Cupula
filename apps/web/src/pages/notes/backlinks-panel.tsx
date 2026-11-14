@@ -28,19 +28,23 @@ function BacklinkRow({ link }: { link: PageLink }) {
       <Link
         to={`/anotacoes/${link.pageId}`}
         aria-label={`${t('notes.backlinks.open')}: ${title}`}
-        className="flex min-h-row items-center gap-3 rounded-sm px-1 py-2 text-ink no-underline hover:bg-surface-2"
+        className="flex min-h-row flex-wrap items-center gap-2 rounded-sm px-1 py-2 text-ink no-underline hover:bg-surface-2"
       >
         <span
           aria-hidden="true"
           className="grid size-7 shrink-0 place-items-center rounded-[9px] bg-area-soft text-area-deep"
         >
           {link.icon ? (
-            <span className="text-sm">{link.icon}</span>
+            <span className="text-sm">
+              <bdi>{link.icon}</bdi>
+            </span>
           ) : (
             <FileText className="size-4" />
           )}
         </span>
-        <span className="min-w-0 flex-1 truncate text-md">{title}</span>
+        <span className="min-w-0 flex-1 truncate text-md">
+          <bdi>{title}</bdi>
+        </span>
         {link.pending ? (
           <Badge tone="warning" size="sm" title={t('notes.backlinks.pendingHint')}>
             {t('notes.backlinks.pending')}
@@ -69,7 +73,12 @@ export function BacklinksPanel({ pageId, pageTitle }: BacklinksPanelProps) {
   const title = pageTitle.trim() || t('notes.tree.untitled');
 
   return (
-    <Card padding="lg" role="region" aria-label={t('notes.backlinks.label')}>
+    <Card
+      padding="lg"
+      role="region"
+      aria-label={t('notes.backlinks.label')}
+      className="max-lg:[&_a]:min-h-12 max-lg:[&_button]:min-h-12"
+    >
       <CardHeader>
         <span className="grid size-8 shrink-0 place-items-center rounded-md bg-area-soft text-area-deep">
           <Link2 aria-hidden="true" className="size-4" />
@@ -97,7 +106,7 @@ export function BacklinksPanel({ pageId, pageTitle }: BacklinksPanelProps) {
           size="sm"
           illustration={null}
           title={t('notes.backlinks.emptyTitle')}
-          description={t('notes.backlinks.emptyDescription', { title })}
+          description={<bdi>{t('notes.backlinks.emptyDescription', { title })}</bdi>}
         />
       ) : (
         <ul className="divide-y divide-line">

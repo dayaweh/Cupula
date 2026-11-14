@@ -55,10 +55,12 @@ function TrashRow({
         aria-hidden="true"
         className="grid size-8 shrink-0 place-items-center rounded-[9px] bg-surface-3 text-sm text-ink-2"
       >
-        {page.icon ? <span>{page.icon}</span> : <FileText className="size-4" />}
+        {page.icon ? <bdi>{page.icon}</bdi> : <FileText className="size-4" />}
       </span>
       <div className="grid min-w-0 flex-1 gap-0.5">
-        <span className="truncate text-md text-ink">{title}</span>
+        <span className="truncate text-md text-ink">
+          <bdi>{title}</bdi>
+        </span>
         {page.deletedAt !== null ? (
           <time dateTime={new Date(page.deletedAt).toISOString()} className="text-xs text-ink-3">
             {t('notes.trashPage.deletedAt', { when: formatRelativeDate(page.deletedAt) })}
@@ -151,7 +153,7 @@ export function NotesTrashPage() {
 
   return (
     <NotesShell>
-      <div className="grid gap-6">
+      <div className="grid gap-6 max-lg:[&_a]:min-h-12 max-lg:[&_button]:min-h-12">
         <PageHeader
           title={t('notes.trashPage.title')}
           description={t('notes.trashPage.description')}
@@ -231,11 +233,13 @@ export function NotesTrashPage() {
           if (!open) setPurgeTarget(null);
         }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent className="max-lg:[&_button]:min-h-12">
           <AlertDialogTitle>
-            {t('notes.trashPage.purgeTitle', {
-              title: purgeTarget?.title.trim() || t('notes.tree.untitled'),
-            })}
+            <bdi>
+              {t('notes.trashPage.purgeTitle', {
+                title: purgeTarget?.title.trim() || t('notes.tree.untitled'),
+              })}
+            </bdi>
           </AlertDialogTitle>
           <AlertDialogDescription>{t('notes.trashPage.purgeDescription')}</AlertDialogDescription>
           <div className="mt-4 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
@@ -252,7 +256,7 @@ export function NotesTrashPage() {
       </AlertDialog>
 
       <AlertDialog open={emptyOpen} onOpenChange={setEmptyOpen}>
-        <AlertDialogContent>
+        <AlertDialogContent className="max-lg:[&_button]:min-h-12">
           <AlertDialogTitle>{t('notes.trashPage.emptyConfirmTitle')}</AlertDialogTitle>
           <AlertDialogDescription>
             {t('notes.trashPage.emptyConfirmDescription')}

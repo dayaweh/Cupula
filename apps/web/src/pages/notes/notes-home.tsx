@@ -61,9 +61,9 @@ function PageRow({ page, showDate }: { page: PageSummary; showDate?: boolean }) 
         aria-hidden="true"
         className="grid size-7 shrink-0 place-items-center rounded-[9px] bg-area-soft text-sm text-area-deep"
       >
-        {page.icon ? <span>{page.icon}</span> : <FileText className="size-4" />}
+        {page.icon ? <bdi>{page.icon}</bdi> : <FileText className="size-4" />}
       </span>
-      <span className="min-w-0 flex-1 truncate text-md">{title}</span>
+      <bdi className="min-w-0 flex-1 truncate text-md">{title}</bdi>
       {page.isFavorite ? (
         <Star aria-hidden="true" className="size-3.5 shrink-0 fill-area-mid text-area-deep" />
       ) : null}
@@ -215,13 +215,15 @@ function TemplatesSection({
                 }}
                 iconStart={
                   template.icon ? (
-                    <span aria-hidden="true">{template.icon}</span>
+                    <span aria-hidden="true">
+                      <bdi>{template.icon}</bdi>
+                    </span>
                   ) : (
                     <FileText aria-hidden="true" />
                   )
                 }
               >
-                {template.name}
+                <bdi>{template.name}</bdi>
               </Button>
             </li>
           ))}
@@ -320,7 +322,7 @@ export function NotesHomePage() {
 
   return (
     <NotesShell>
-      <div className="grid gap-6">
+      <div className="grid gap-6 max-lg:[&_a]:min-h-12 max-lg:[&_button]:min-h-12">
         <PageHeader
           title={t('nav.areas.notes')}
           description={t('areas.notes.description')}

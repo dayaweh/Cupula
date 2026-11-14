@@ -41,7 +41,7 @@ export function ConflictBar({
       role="alert"
       aria-label={t('notes.conflict.title')}
       data-current-revision={currentRevision}
-      className="sticky top-[calc(var(--header-height)+0.75rem)] z-10 grid gap-3 rounded-lg border border-warning-mid bg-warning-soft p-3 text-warning-ink shadow-card sm:grid-cols-[auto_minmax(0,1fr)] sm:items-start"
+      className="sticky top-[calc(var(--header-height)+0.75rem)] z-10 grid gap-3 rounded-lg border border-warning-mid bg-warning-soft p-3 text-warning-ink shadow-card max-lg:[&_button]:min-h-12 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-start"
     >
       <TriangleAlert aria-hidden="true" className="mt-0.5 hidden size-5 shrink-0 sm:block" />
       <div className="grid min-w-0 gap-2">

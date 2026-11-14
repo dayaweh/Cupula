@@ -66,6 +66,7 @@ export function CaptureBox() {
           ref={field}
           rows={2}
           maxLength={300}
+          dir="auto"
           value={text}
           placeholder={t('notes.capture.placeholder')}
           onChange={(event) => {

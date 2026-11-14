@@ -5,11 +5,13 @@ import {
   AreaSeal,
   Button,
   Dialog,
+  DialogClose,
   DialogTrigger,
   DrawerContent,
+  IconButton,
   Separator,
 } from '@cupula/ui';
-import { House, LayoutTemplate, NotebookPen, PanelLeft, Trash2, Waypoints } from 'lucide-react';
+import { House, LayoutTemplate, NotebookPen, PanelLeft, Trash2, Waypoints, X } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Link, NavLink } from 'react-router';
 import { PageTree } from './page-tree.tsx';
@@ -46,7 +48,7 @@ const navItemClass =
 function NotesSidebar({ onNavigate }: { onNavigate?: (() => void) | undefined }) {
   const t = useT();
   return (
-    <div className="flex min-h-0 flex-col gap-3">
+    <div className="flex min-h-0 flex-col gap-3 max-lg:[&_a]:min-h-12 max-lg:[&_button]:min-h-12 max-lg:[&_button]:min-w-12 max-lg:[&_input]:h-12 max-lg:[&_li]:min-h-12">
       <Link
         to="/anotacoes"
         onClick={onNavigate}
@@ -102,12 +104,27 @@ export function NotesShell({ children }: { children: ReactNode }) {
           <div className="mb-4 lg:hidden">
             <Dialog open={drawerOpen} onOpenChange={setDrawerOpen}>
               <DialogTrigger asChild>
-                <Button variant="secondary" size="sm" iconStart={<PanelLeft aria-hidden="true" />}>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="max-lg:min-h-12"
+                  iconStart={<PanelLeft aria-hidden="true" />}
+                >
                   {t('notes.shell.openTree')}
                 </Button>
               </DialogTrigger>
               <DrawerContent title={t('notes.shell.drawerTitle')} size="lg">
-                <div className="scroll-area min-h-0 flex-1 overflow-y-auto p-4">
+                <div className="flex items-center justify-between gap-2 px-4 pt-4">
+                  <p className="font-display text-lg font-medium text-ink">
+                    {t('notes.shell.drawerTitle')}
+                  </p>
+                  <DialogClose asChild>
+                    <IconButton label={t('common.close')} size="sm" className="max-lg:size-12">
+                      <X aria-hidden="true" />
+                    </IconButton>
+                  </DialogClose>
+                </div>
+                <div className="scroll-area min-h-0 flex-1 overflow-y-auto p-4 pt-2">
                   <NotesSidebar
                     onNavigate={() => {
                       setDrawerOpen(false);

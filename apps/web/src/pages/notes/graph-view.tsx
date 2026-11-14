@@ -20,6 +20,7 @@ import { useLinkTargets, usePageGraph } from '../../api/notes-hooks.ts';
 import { useDocumentTitle } from '../../shell/document-title.ts';
 import { LoadError, LoadingRows } from '../query-state.tsx';
 import { NotesShell } from './notes-shell.tsx';
+import { isolateDirection } from './text-isolation.ts';
 
 /**
  * Grafo de links (contrato da fase 1, seções 2.15, 7.2 e 9.5/E4).
@@ -205,7 +206,7 @@ export function NotesGraphPage() {
 
   return (
     <NotesShell>
-      <div className="grid gap-6">
+      <div className="grid min-w-0 gap-6 max-lg:[&_a]:min-h-12 max-lg:[&_button]:min-h-12 max-lg:[&_input]:h-12 max-lg:[&_select]:h-12">
         <header className="flex flex-wrap items-start gap-x-6 gap-y-4">
           <div className="flex min-w-0 flex-1 basis-80 items-start gap-4">
             <span className="inline-grid size-12 shrink-0 place-items-center rounded-lg bg-area-soft text-area-deep">
@@ -262,7 +263,7 @@ export function NotesGraphPage() {
                       >
                         <Link2 aria-hidden="true" className="size-4 shrink-0 text-ink-3" />
                         <span className="min-w-0 truncate">
-                          {item.title.trim() || t('notes.tree.untitled')}
+                          <bdi>{item.title.trim() || t('notes.tree.untitled')}</bdi>
                         </span>
                       </button>
                     ))
@@ -284,7 +285,7 @@ export function NotesGraphPage() {
                   <option value="">{t('notes.graph.allTags')}</option>
                   {(tags.data?.items ?? []).map((tag) => (
                     <option key={tag.id} value={tag.id}>
-                      {tag.name}
+                      {isolateDirection(tag.name)}
                     </option>
                   ))}
                 </Select>
@@ -292,7 +293,7 @@ export function NotesGraphPage() {
               <div className="flex flex-wrap items-center gap-2">
                 {selectedPage ? (
                   <Badge tone="area">
-                    {t('notes.graph.currentPage', { title: selectedPage.title })}
+                    <bdi>{t('notes.graph.currentPage', { title: selectedPage.title })}</bdi>
                   </Badge>
                 ) : null}
                 {tagId.length > 0 && currentTag ? (
@@ -346,7 +347,7 @@ export function NotesGraphPage() {
               </p>
             ) : null}
 
-            <div className="overflow-x-auto rounded-lg border border-line bg-surface-2 p-2">
+            <div className="min-w-0 max-w-full overflow-x-auto rounded-lg border border-line bg-surface-2 p-2">
               <svg
                 viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
                 role="img"
@@ -390,7 +391,9 @@ export function NotesGraphPage() {
                           className="fill-ink-2"
                           fontSize={10}
                         >
-                          {node.title.length > 18 ? `${node.title.slice(0, 17)}…` : node.title}
+                          {isolateDirection(
+                            node.title.length > 18 ? `${node.title.slice(0, 17)}…` : node.title,
+                          )}
                         </text>
                       ) : null}
                     </g>
@@ -399,7 +402,12 @@ export function NotesGraphPage() {
               </svg>
             </div>
 
-            <Card padding="lg" role="region" aria-label={t('notes.graph.listLabel')}>
+            <Card
+              padding="lg"
+              role="region"
+              aria-label={t('notes.graph.listLabel')}
+              className="min-w-0"
+            >
               <CardHeader>
                 <span className="grid size-8 shrink-0 place-items-center rounded-md bg-area-soft text-area-deep">
                   <Link2 aria-hidden="true" className="size-4" />
@@ -407,19 +415,21 @@ export function NotesGraphPage() {
                 <CardTitle>{t('notes.graph.listLabel')}</CardTitle>
               </CardHeader>
               <p className="mb-3 text-sm text-ink-3">{t('notes.graph.listHint')}</p>
-              <ul className="grid gap-1 sm:grid-cols-2">
+              <ul className="grid min-w-0 gap-1 sm:grid-cols-2">
                 {[...placed]
                   .sort((a, b) => a.title.localeCompare(b.title, 'pt-BR'))
                   .map((node) => (
-                    <li key={node.id}>
+                    <li key={node.id} className="min-w-0">
                       <Link
                         to={`/anotacoes/${node.id}`}
-                        className="flex min-h-8 items-center gap-2 rounded-sm px-1.5 text-md text-ink hover:bg-surface-3"
+                        className="flex min-h-8 min-w-0 items-center gap-2 rounded-sm px-1.5 text-md text-ink hover:bg-surface-3"
                       >
                         <span aria-hidden="true" className="w-4 shrink-0 text-center text-sm">
-                          {node.icon ?? '•'}
+                          <bdi>{node.icon ?? '•'}</bdi>
                         </span>
-                        <span className="min-w-0 truncate">{node.title}</span>
+                        <span className="min-w-0 truncate">
+                          <bdi>{node.title}</bdi>
+                        </span>
                       </Link>
                     </li>
                   ))}
