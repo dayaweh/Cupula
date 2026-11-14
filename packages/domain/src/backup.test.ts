@@ -170,11 +170,26 @@ describe('backup', () => {
     await populate(env);
     env.vault.close();
 
-    // Simula um banco da versão anterior: desfaz as migrações 0002 e 0003 (o mapa de busca e
-    // o preenchimento), mantendo o índice FTS antigo, que a 0003 deve reaproveitar.
+    // Simula um banco da versão anterior: desfaz as migrações 0002 a 0004 (o mapa de busca,
+    // o preenchimento e as tabelas de Anotações), mantendo o índice FTS antigo, que a 0003
+    // deve reaproveitar. O rebuild de `links` da 0004 recria a própria tabela e os índices,
+    // então não precisa ser desfeito aqui.
     const handle = await rawHandle(env.dataDir);
     handle.sqlite.exec('DROP TABLE search_docs');
     handle.sqlite.exec('ALTER TABLE activity_log DROP COLUMN undoable');
+    for (const table of [
+      'note_db_rows',
+      'note_db_fields',
+      'page_versions',
+      'page_contents',
+      'note_templates',
+      'pages',
+    ]) {
+      handle.sqlite.exec(`DROP TABLE "${table}"`);
+    }
+    // O índice sai antes da coluna; o SQLite não deixa excluir coluna indexada.
+    handle.sqlite.exec('DROP INDEX reminders_block_idx');
+    handle.sqlite.exec('ALTER TABLE reminders DROP COLUMN block_id');
     const lastApplied = handle.sqlite
       .prepare('SELECT created_at FROM __drizzle_migrations ORDER BY created_at LIMIT 1 OFFSET 1')
       .get() as { created_at: number };

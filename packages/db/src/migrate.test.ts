@@ -34,6 +34,12 @@ const CONTRACT_TABLES = [
   'notifications',
   'jobs',
   'backups',
+  'pages',
+  'page_contents',
+  'page_versions',
+  'note_db_fields',
+  'note_db_rows',
+  'note_templates',
 ];
 
 function columnNames(handle: DatabaseHandle, table: string): string[] {
@@ -42,6 +48,41 @@ function columnNames(handle: DatabaseHandle, table: string): string[] {
     .pluck()
     .all(table)
     .map(String);
+}
+
+/**
+ * Deixa o banco no estado de uma instalação anterior: aplica só as `count` primeiras
+ * migrações e registra cada uma na tabela de controle, como o migrador faria.
+ */
+function applyMigrationsUpTo(handle: DatabaseHandle, count: number): void {
+  const migrations = readMigrationFiles({ migrationsFolder: MIGRATIONS_FOLDER });
+  handle.sqlite.exec(
+    `CREATE TABLE "${MIGRATIONS_TABLE}" (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at numeric)`,
+  );
+  const recordMigration = handle.sqlite.prepare(
+    `INSERT INTO "${MIGRATIONS_TABLE}" (hash, created_at) VALUES (?, ?)`,
+  );
+  for (const migration of migrations.slice(0, count)) {
+    for (const statement of migration.sql) {
+      handle.sqlite.exec(statement);
+    }
+    recordMigration.run(migration.hash, migration.folderMillis);
+  }
+}
+
+function indexSql(handle: DatabaseHandle, name: string): string {
+  const row = handle.sqlite
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?")
+    .pluck()
+    .get(name);
+  if (typeof row !== 'string') {
+    throw new Error(`Índice ${name} não existe`);
+  }
+  return row;
+}
+
+function countRows(handle: DatabaseHandle, table: string): number {
+  return Number(handle.sqlite.prepare(`SELECT count(*) FROM "${table}"`).pluck().get() ?? 0);
 }
 
 describe('migrate', () => {
@@ -57,26 +98,14 @@ describe('migrate', () => {
 
   it('aplica do zero e não reaplica', () => {
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 4 });
+    expect(migrate(handle)).toEqual({ applied: 5 });
     expect(hasPendingMigrations(handle)).toBe(false);
     expect(migrate(handle)).toEqual({ applied: 0 });
   });
 
   it('aplica 0002/0003 sobre banco já usado e mantém os dados', () => {
-    const migrations = readMigrationFiles({ migrationsFolder: MIGRATIONS_FOLDER });
     // Banco como o de uma instalação anterior: só as migrações 0000 e 0001 aplicadas.
-    handle.sqlite.exec(
-      `CREATE TABLE "${MIGRATIONS_TABLE}" (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at numeric)`,
-    );
-    const recordMigration = handle.sqlite.prepare(
-      `INSERT INTO "${MIGRATIONS_TABLE}" (hash, created_at) VALUES (?, ?)`,
-    );
-    for (const migration of migrations.slice(0, 2)) {
-      for (const statement of migration.sql) {
-        handle.sqlite.exec(statement);
-      }
-      recordMigration.run(migration.hash, migration.folderMillis);
-    }
+    applyMigrationsUpTo(handle, 2);
 
     const now = 1_700_000_000_000;
     const userId = '018f0000-0000-7000-8000-000000000010';
@@ -110,7 +139,7 @@ describe('migrate', () => {
     insertDoc.run('tag', tagId, userId, 'Viagem', 'passaporte');
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 2 });
+    expect(migrate(handle)).toEqual({ applied: 3 });
     expect(hasPendingMigrations(handle)).toBe(false);
 
     // Nada de dado existente foi perdido.
@@ -144,6 +173,290 @@ describe('migrate', () => {
         .pluck()
         .get(userId, 'tag', tagId),
     ).toBe(ftsRowid);
+  });
+
+  it('aplica 0004 (Anotações) sobre banco 0003 populado sem perder linha nem índice', () => {
+    // Banco de instalação em uso: tudo o que a migração toca já tem dado.
+    applyMigrationsUpTo(handle, 4);
+
+    const now = 1_700_000_000_000;
+    const userId = '018f0000-0000-7000-8000-000000000100';
+    const fileId = '018f0000-0000-7000-8000-000000000101';
+    const otherFileId = '018f0000-0000-7000-8000-000000000102';
+    const tagId = '018f0000-0000-7000-8000-000000000103';
+    const linkId = '018f0000-0000-7000-8000-000000000104';
+    const deletedLinkId = '018f0000-0000-7000-8000-000000000105';
+    const reminderId = '018f0000-0000-7000-8000-000000000106';
+    const looseReminderId = '018f0000-0000-7000-8000-000000000107';
+    const activityId = '018f0000-0000-7000-8000-000000000108';
+
+    handle.sqlite
+      .prepare(
+        `INSERT INTO users (id, created_at, updated_at, display_name, locale, timezone)
+         VALUES (?, ?, ?, 'Pessoa', 'pt-BR', 'America/Sao_Paulo')`,
+      )
+      .run(userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO files
+           (id, user_id, created_at, updated_at, storage_key, sha256, mime, size, original_name, extracted_text, width, height)
+         VALUES (?, ?, ?, ?, 'k1', 'h1', 'image/png', 1234, 'foto.png', 'texto extraído', 640, 480)`,
+      )
+      .run(fileId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO files
+           (id, user_id, created_at, updated_at, storage_key, sha256, mime, size, original_name)
+         VALUES (?, ?, ?, ?, 'k2', 'h2', 'application/pdf', 2048, 'contrato.pdf')`,
+      )
+      .run(otherFileId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO tags (id, user_id, created_at, updated_at, name, name_key)
+         VALUES (?, ?, ?, ?, 'Viagem', 'viagem')`,
+      )
+      .run(tagId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO taggings (id, user_id, created_at, updated_at, tag_id, entity_type, entity_id)
+         VALUES (?, ?, ?, ?, ?, 'file', ?)`,
+      )
+      .run('018f0000-0000-7000-8000-000000000109', userId, now, now, tagId, fileId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO attachments (id, user_id, created_at, updated_at, file_id, entity_type, entity_id, position)
+         VALUES (?, ?, ?, ?, ?, 'reminder', ?, 2)`,
+      )
+      .run('018f0000-0000-7000-8000-00000000010a', userId, now, now, otherFileId, reminderId);
+    // Dois vínculos resolvidos: um vivo e um excluído logicamente.
+    handle.sqlite
+      .prepare(
+        `INSERT INTO links
+           (id, user_id, created_at, updated_at, deleted_at, source_type, source_id, target_type, target_id, relation, meta_json)
+         VALUES (?, ?, ?, ?, NULL, 'reminder', ?, 'tag', ?, 'related', '{"peso":2}')`,
+      )
+      .run(linkId, userId, now, now, reminderId, tagId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO links
+           (id, user_id, created_at, updated_at, deleted_at, source_type, source_id, target_type, target_id, relation)
+         VALUES (?, ?, ?, ?, ?, 'tag', ?, 'file', ?, 'mentions')`,
+      )
+      .run(deletedLinkId, userId, now, now, now + 1, tagId, fileId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO reminders
+           (id, user_id, created_at, updated_at, entity_type, entity_id, title, due_at, status, snoozed_until)
+         VALUES (?, ?, ?, ?, 'file', ?, 'Revisar contrato', ?, 'pending', ?)`,
+      )
+      .run(reminderId, userId, now, now, fileId, now + 60_000, now + 30_000);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO reminders (id, user_id, created_at, updated_at, title, due_at, status)
+         VALUES (?, ?, ?, ?, 'Lembrete solto', ?, 'done')`,
+      )
+      .run(looseReminderId, userId, now, now, now - 1);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO activity_log
+           (id, user_id, created_at, updated_at, actor_type, action, entity_type, entity_id, summary, before_json, after_json)
+         VALUES (?, ?, ?, ?, 'user', 'update', 'tag', ?, 'Tag renomeada', '{"name":"A"}', '{"name":"B"}')`,
+      )
+      .run(activityId, userId, now, now, tagId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO jobs (id, user_id, created_at, updated_at, kind, run_at, status, attempts, payload_json)
+         VALUES (?, ?, ?, ?, 'backup.daily', ?, 'pending', 0, '{"origem":"teste"}')`,
+      )
+      .run('018f0000-0000-7000-8000-00000000010b', userId, now, now, now + 1000);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO settings (id, user_id, created_at, updated_at, key, value_json)
+         VALUES (?, ?, ?, ?, 'tema', '"escuro"')`,
+      )
+      .run('018f0000-0000-7000-8000-00000000010c', userId, now, now);
+    // Índice de busca e mapa entidade → rowid já populados.
+    const insertDoc = handle.sqlite.prepare(
+      'INSERT INTO search_fts (entity_type, entity_id, user_id, title, body) VALUES (?, ?, ?, ?, ?)',
+    );
+    insertDoc.run('tag', tagId, userId, 'Viagem', 'passaporte');
+    insertDoc.run('file', fileId, userId, 'foto.png', 'texto extraído');
+    const insertMap = handle.sqlite.prepare(
+      `INSERT INTO search_docs
+         (id, user_id, created_at, updated_at, deleted_at, entity_type, entity_id, fts_rowid)
+       VALUES (?, ?, ?, ?, NULL, ?, ?, ?)`,
+    );
+    for (const [entityType, entityId] of [
+      ['tag', tagId],
+      ['file', fileId],
+    ] as const) {
+      const ftsRowid = handle.sqlite
+        .prepare('SELECT rowid FROM search_fts WHERE entity_type = ? AND entity_id = ?')
+        .pluck()
+        .get(entityType, entityId);
+      insertMap.run(
+        `018f0000-0000-7000-8000-0000000001${entityType === 'tag' ? '0d' : '0e'}`,
+        userId,
+        now,
+        now,
+        entityType,
+        entityId,
+        ftsRowid,
+      );
+    }
+
+    expect(hasPendingMigrations(handle)).toBe(true);
+    expect(migrate(handle)).toEqual({ applied: 1 });
+    expect(hasPendingMigrations(handle)).toBe(false);
+
+    // Nenhuma linha saiu de nenhuma tabela.
+    const expectedCounts: Record<string, number> = {
+      users: 1,
+      files: 2,
+      tags: 1,
+      taggings: 1,
+      attachments: 1,
+      links: 2,
+      reminders: 2,
+      activity_log: 1,
+      jobs: 1,
+      settings: 1,
+      search_fts: 2,
+      search_docs: 2,
+    };
+    for (const [table, expected] of Object.entries(expectedCounts)) {
+      expect(countRows(handle, table), table).toBe(expected);
+    }
+
+    // `links` foi reconstruída: todas as colunas antigas continuam iguais e a nova nasce nula.
+    expect(
+      handle.sqlite
+        .prepare(
+          `SELECT id, user_id, created_at, updated_at, deleted_at, source_type, source_id,
+                  target_type, target_id, target_title_key, relation, meta_json
+             FROM links ORDER BY id`,
+        )
+        .all(),
+    ).toEqual([
+      {
+        id: linkId,
+        user_id: userId,
+        created_at: now,
+        updated_at: now,
+        deleted_at: null,
+        source_type: 'reminder',
+        source_id: reminderId,
+        target_type: 'tag',
+        target_id: tagId,
+        target_title_key: null,
+        relation: 'related',
+        meta_json: '{"peso":2}',
+      },
+      {
+        id: deletedLinkId,
+        user_id: userId,
+        created_at: now,
+        updated_at: now,
+        deleted_at: now + 1,
+        source_type: 'tag',
+        source_id: tagId,
+        target_type: 'file',
+        target_id: fileId,
+        target_title_key: null,
+        relation: 'mentions',
+        meta_json: null,
+      },
+    ]);
+
+    // A nulidade mudou, a FK e o conteúdo das outras tabelas não.
+    const linkColumns = handle.sqlite
+      .prepare(`SELECT name, "notnull" AS nullable FROM pragma_table_info('links')`)
+      .all();
+    expect(linkColumns).toContainEqual({ name: 'target_id', nullable: 0 });
+    expect(linkColumns).toContainEqual({ name: 'target_title_key', nullable: 0 });
+    expect(
+      handle.sqlite
+        .prepare(
+          `SELECT name, "notnull" AS nullable FROM pragma_table_info('reminders') WHERE name = 'block_id'`,
+        )
+        .all(),
+    ).toEqual([{ name: 'block_id', nullable: 0 }]);
+    expect(
+      handle.sqlite
+        .prepare('SELECT title, due_at, status, snoozed_until FROM reminders WHERE id = ?')
+        .get(reminderId),
+    ).toEqual({
+      title: 'Revisar contrato',
+      due_at: now + 60_000,
+      status: 'pending',
+      snoozed_until: now + 30_000,
+    });
+    expect(
+      handle.sqlite
+        .prepare('SELECT original_name, extracted_text, width, height FROM files WHERE id = ?')
+        .get(fileId),
+    ).toEqual({
+      original_name: 'foto.png',
+      extracted_text: 'texto extraído',
+      width: 640,
+      height: 480,
+    });
+    expect(
+      handle.sqlite
+        .prepare('SELECT summary FROM activity_log WHERE id = ?')
+        .pluck()
+        .get(activityId),
+    ).toBe('Tag renomeada');
+
+    // Mapa da busca continua apontando para o mesmo rowid do FTS.
+    expect(
+      handle.sqlite
+        .prepare(
+          `SELECT count(*) FROM search_docs m
+             JOIN search_fts f ON f.rowid = m.fts_rowid AND f.entity_id = m.entity_id
+            WHERE m.user_id = ?`,
+        )
+        .pluck()
+        .get(userId),
+    ).toBe(2);
+
+    // Índices de `links`: os dois antigos e o parcial novo.
+    expect(indexSql(handle, 'links_source_target_relation_uq')).toContain(
+      'WHERE "deleted_at" is null',
+    );
+    expect(indexSql(handle, 'links_target_idx')).not.toContain('WHERE');
+    expect(indexSql(handle, 'links_pending_uq')).toContain(
+      '"target_id" is null and "deleted_at" is null',
+    );
+    expect(indexSql(handle, 'reminders_block_idx')).toContain(
+      '(`user_id`,`entity_type`,`entity_id`,`block_id`)',
+    );
+
+    // O índice parcial de pendentes funciona depois da reconstrução.
+    const insertPending = handle.sqlite.prepare(
+      `INSERT INTO links
+         (id, user_id, created_at, updated_at, source_type, source_id, target_type, target_title_key, relation)
+       VALUES (?, ?, ?, ?, 'reminder', ?, 'page', 'Viagem', 'mentions')`,
+    );
+    expect(() =>
+      insertPending.run('018f0000-0000-7000-8000-000000000110', userId, now, now, reminderId),
+    ).not.toThrow();
+    expect(() =>
+      insertPending.run('018f0000-0000-7000-8000-000000000111', userId, now, now, reminderId),
+    ).toThrow(/UNIQUE/);
+
+    // Tabelas novas nascem vazias e com as chaves estrangeiras coerentes.
+    for (const table of [
+      'pages',
+      'page_contents',
+      'page_versions',
+      'note_db_fields',
+      'note_db_rows',
+      'note_templates',
+    ]) {
+      expect(countRows(handle, table), table).toBe(0);
+    }
+    expect(handle.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
   });
 
   it('cria todas as tabelas do contrato com as colunas padrão', () => {

@@ -19,6 +19,8 @@ export const reminders = sqliteTable(
     // Nulos quando o lembrete não está preso a nenhuma entidade.
     entityType: text('entity_type'),
     entityId: text('entity_id'),
+    // Bloco do documento ao qual o lembrete está preso (`entity_type = 'page'`).
+    blockId: text('block_id'),
     title: text('title').notNull(),
     dueAt: integer('due_at').notNull(),
     rrule: text('rrule'),
@@ -30,6 +32,7 @@ export const reminders = sqliteTable(
     index('reminders_status_due_idx').on(t.status, t.dueAt),
     // Começa por `user_id` e também atende às consultas por usuário.
     index('reminders_entity_idx').on(t.userId, t.entityType, t.entityId),
+    index('reminders_block_idx').on(t.userId, t.entityType, t.entityId, t.blockId),
     enumCheck('reminders_status_ck', 'status', REMINDER_STATUSES),
   ],
 );

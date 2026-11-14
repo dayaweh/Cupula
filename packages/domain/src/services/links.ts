@@ -1,4 +1,4 @@
-import { and, asc, eq, or } from 'drizzle-orm';
+import { and, asc, eq, isNotNull, or } from 'drizzle-orm';
 import type { Link, LinkCreateInput, LinkList, LinkListQuery } from '@cupula/contracts';
 import { links, newId, scoped, softDelete } from '@cupula/db';
 import type { Link as LinkRow } from '@cupula/db';
@@ -9,7 +9,22 @@ import { ConflictError, isUniqueViolation, NotFoundError, ValidationError } from
 
 const DUPLICATE_MESSAGE = 'Esse vínculo já existe.';
 
-function toLink(row: LinkRow): Link {
+/**
+ * Linha de vínculo com destino resolvido. A coluna `target_id` do esquema aceita nulo desde
+ * a migração 0004 (`[[ ]]` pendente); o suporte completo a essas linhas — listá-las como
+ * origem e resolver `target_title_key` — é da tarefa A4. Até lá, só linhas resolvidas
+ * circulam por este serviço, como antes.
+ */
+type ResolvedLinkRow = LinkRow & { targetId: string };
+
+function resolveTarget(row: LinkRow): ResolvedLinkRow {
+  if (row.targetId === null) {
+    throw new NotFoundError('Vínculo não encontrado.');
+  }
+  return { ...row, targetId: row.targetId };
+}
+
+function toLink(row: ResolvedLinkRow): Link {
   return {
     id: row.id,
     sourceType: row.sourceType,
@@ -33,16 +48,16 @@ export interface LinksService {
 export function createLinksService(core: Core): LinksService {
   const { db, registry } = core;
 
-  function find(ctx: Ctx, id: string): LinkRow {
+  function find(ctx: Ctx, id: string): ResolvedLinkRow {
     const row = db
       .select()
       .from(links)
-      .where(and(scoped(links, ctx.userId), eq(links.id, id)))
+      .where(and(scoped(links, ctx.userId), eq(links.id, id), isNotNull(links.targetId)))
       .get();
     if (row === undefined) {
       throw new NotFoundError('Vínculo não encontrado.');
     }
-    return row;
+    return resolveTarget(row);
   }
 
   return {
@@ -55,6 +70,8 @@ export function createLinksService(core: Core): LinksService {
         .where(
           and(
             scoped(links, ctx.userId),
+            // Pendentes (sem alvo) ficam de fora até a A4.
+            isNotNull(links.targetId),
             or(
               and(eq(links.sourceType, query.entityType), eq(links.sourceId, query.entityId)),
               and(eq(links.targetType, query.entityType), eq(links.targetId, query.entityId)),
@@ -65,7 +82,12 @@ export function createLinksService(core: Core): LinksService {
         .orderBy(asc(links.createdAt), asc(links.id))
         .limit(query.limit + 1)
         .all();
-      return toKeyPage(rows, query.limit, (row) => row.createdAt, toLink);
+      return toKeyPage(
+        rows,
+        query.limit,
+        (row) => row.createdAt,
+        (row) => toLink(resolveTarget(row)),
+      );
     },
 
     create(ctx, input) {
