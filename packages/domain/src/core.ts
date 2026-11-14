@@ -130,7 +130,7 @@ export class Core {
     if (definition?.searchDoc === undefined) {
       return;
     }
-    const doc = row !== null && row.deletedAt === null ? definition.searchDoc(row) : null;
+    const doc = row !== null && row.deletedAt === null ? definition.searchDoc(row, this.db) : null;
     if (doc === null) {
       searchIndex.remove(this.handle, { userId, entityType, entityId });
     } else {

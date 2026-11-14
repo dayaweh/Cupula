@@ -1,12 +1,84 @@
-import { files, lifeAreas, links, notifications, reminders, tags } from '@cupula/db';
+import { and, eq, isNull } from 'drizzle-orm';
+import {
+  files,
+  lifeAreas,
+  links,
+  noteDbRows,
+  noteTemplates,
+  notifications,
+  pageContents,
+  pageVersions,
+  pages,
+  reminders,
+  tags,
+} from '@cupula/db';
+import type { CupulaDatabase, JsonObject } from '@cupula/db';
 import { EntityRegistry } from './registry.ts';
+import type { EntityDefinition, SearchDoc } from './registry.ts';
 import { lifeAreaOrderUndo } from './services/life-areas.ts';
 
 function text(value: unknown): string {
   return typeof value === 'string' ? value : '';
 }
 
-/** Entidades da fase 0. Módulos novos registram as suas aqui para ganhar vínculos, tags, busca e desfazer. */
+/**
+ * Documento de busca da página (contrato da fase 1, seções 2.13 e 3.4): título mais o texto
+ * plano derivado do documento, que mora em `page_contents`. Por isso o `searchDoc` recebe o
+ * banco: a linha de `pages` sozinha não tem o corpo da nota.
+ */
+function pageSearchDoc(row: JsonObject, db: CupulaDatabase): SearchDoc | null {
+  const pageId = row.id;
+  if (typeof pageId !== 'string') {
+    return null;
+  }
+  const content = db
+    .select({ body: pageContents.contentText })
+    .from(pageContents)
+    .where(and(eq(pageContents.pageId, pageId), isNull(pageContents.deletedAt)))
+    .get();
+  return { title: text(row.title), body: content?.body ?? '' };
+}
+
+/** Metadados da página. O conteúdo não entra no retrato do `activity_log` (seção 2.1). */
+export const pageEntity: EntityDefinition = {
+  type: 'page',
+  table: pages,
+  linkable: true,
+  undoable: true,
+  searchDoc: pageSearchDoc,
+};
+
+/** Modelo próprio do usuário. Os sete embutidos vivem em código e não são entidade. */
+export const noteTemplateEntity: EntityDefinition = {
+  type: 'note_template',
+  table: noteTemplates,
+  linkable: false,
+  undoable: true,
+};
+
+/**
+ * Retrato de conteúdo de uma página. Nasce sem desfazer nesta fase: o caminho de volta é a
+ * própria versão, e o registro existe para que `entity_type` desconhecido continue sendo erro.
+ */
+export const pageVersionEntity: EntityDefinition = {
+  type: 'page_version',
+  table: pageVersions,
+  linkable: false,
+  undoable: false,
+};
+
+/** Linha de bloco `databaseBlock`; também sem desfazer nesta fase (seção 3.4). */
+export const noteDbRowEntity: EntityDefinition = {
+  type: 'note_db_row',
+  table: noteDbRows,
+  linkable: false,
+  undoable: false,
+};
+
+/**
+ * Entidades da fase 0 e os tipos da fase 1 que já nascem registrados. Módulos novos usam
+ * `registry.get(type)` em vez de registrar de novo: o tipo repetido é erro na construção.
+ */
 export function createRegistry(): EntityRegistry {
   const registry = new EntityRegistry();
   registry.register({ type: 'tag', table: tags, linkable: true, undoable: true });
@@ -32,6 +104,10 @@ export function createRegistry(): EntityRegistry {
     linkable: false,
     undoable: false,
   });
+  registry.register(pageEntity);
+  registry.register(noteTemplateEntity);
+  registry.register(pageVersionEntity);
+  registry.register(noteDbRowEntity);
   registry.registerUndoHandler(lifeAreaOrderUndo);
   return registry;
 }

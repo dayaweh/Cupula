@@ -12,7 +12,7 @@ import type { Reminder as ReminderRow } from '@cupula/db';
 import { afterKeyCursor, toKeyPage } from '../core.ts';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
-import { NotFoundError } from '../errors.ts';
+import { NotFoundError, ValidationError } from '../errors.ts';
 
 function toReminder(row: ReminderRow): Reminder {
   return {
@@ -24,9 +24,33 @@ function toReminder(row: ReminderRow): Reminder {
     snoozedUntil: row.snoozedUntil,
     entityType: row.entityType,
     entityId: row.entityId,
+    blockId: row.blockId,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
+}
+
+/**
+ * Link da notificação de um lembrete preso a bloco (contrato da fase 1, seção 2.11). Montado
+ * pelo servidor a partir do id da página e do `blockId`, nunca de texto do usuário. Sem bloco,
+ * a notificação fica sem link, como na fase 0.
+ */
+function notificationLink(row: ReminderRow): string | null {
+  if (row.blockId === null || row.entityType !== 'page' || row.entityId === null) {
+    return null;
+  }
+  return `/anotacoes/${encodeURIComponent(row.entityId)}#b-${encodeURIComponent(row.blockId)}`;
+}
+
+/** `blockId` só faz sentido em lembrete de página, e a página precisa estar junto. */
+function assertBlockTarget(
+  entityType: string | null,
+  entityId: string | null,
+  blockId: string | null,
+): void {
+  if (blockId !== null && (entityType !== 'page' || entityId === null)) {
+    throw new ValidationError('Lembrete de bloco precisa apontar para uma página.');
+  }
 }
 
 export interface RemindersService {
@@ -68,6 +92,7 @@ export function createRemindersService(core: Core): RemindersService {
             statuses === undefined ? undefined : inArray(reminders.status, statuses),
             query.entityType === undefined ? undefined : eq(reminders.entityType, query.entityType),
             query.entityId === undefined ? undefined : eq(reminders.entityId, query.entityId),
+            query.blockId === undefined ? undefined : eq(reminders.blockId, query.blockId),
             afterKeyCursor(reminders.dueAt, reminders.id, query.cursor, 'asc'),
           ),
         )
@@ -82,6 +107,8 @@ export function createRemindersService(core: Core): RemindersService {
       const now = ctx.now();
       const entityType = input.entityType ?? null;
       const entityId = input.entityId ?? null;
+      const blockId = input.blockId ?? null;
+      assertBlockTarget(entityType, entityId, blockId);
       return core.mutate(
         ctx,
         { action: 'create', entityType: 'reminder', entityId: id, summary: 'Lembrete criado' },
@@ -100,6 +127,7 @@ export function createRemindersService(core: Core): RemindersService {
               rrule: input.rrule ?? null,
               entityType,
               entityId,
+              blockId,
             })
             .run();
           return toReminder(find(ctx, id));
@@ -196,6 +224,7 @@ export function createRemindersService(core: Core): RemindersService {
                 updatedAt: now,
                 reminderId: id,
                 title: row.title,
+                link: notificationLink(row),
               })
               .run();
             fired += 1;

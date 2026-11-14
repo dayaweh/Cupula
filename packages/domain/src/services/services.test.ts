@@ -9,6 +9,8 @@ import {
   links,
   newId,
   notifications,
+  pageContents,
+  pages,
   reminders,
   searchIndex,
   settings,
@@ -21,6 +23,7 @@ import type { Ctx } from '../ctx.ts';
 import { ConflictError, NotFoundError, ValidationError } from '../errors.ts';
 import { cleanup, LIST, openVault, rawHandle } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
+import { linkTitleKey } from './links.ts';
 import type { Services } from './index.ts';
 
 let env: OpenVault;
@@ -409,6 +412,56 @@ describe('vínculos', () => {
     services.tags.delete(ctx, b.id);
     expect(() => services.links.create(ctx, { ...base, relation: 'other' })).toThrow(NotFoundError);
   });
+
+  it('vínculo pendente aparece como origem, some do destino e pode ser excluído', async () => {
+    const handle = await rawHandle(env.dataDir);
+    const now = env.clock.now();
+    const pageId = newId();
+    const titleMatchId = newId();
+    const pendingId = newId();
+    const stamp = (id: string) => ({ id, userId: ctx.userId, createdAt: now, updatedAt: now });
+    try {
+      for (const [id, title] of [
+        [pageId, 'Ideias'],
+        [titleMatchId, 'Nota futura'],
+      ] as const) {
+        handle.db
+          .insert(pages)
+          .values({ ...stamp(id), title, titleKey: tagNameKey(title) })
+          .run();
+      }
+      // Como o serviço de páginas grava uma referência `[[ ]]` sem alvo (seção 2.5).
+      handle.db
+        .insert(links)
+        .values({
+          ...stamp(pendingId),
+          sourceType: 'page',
+          sourceId: pageId,
+          targetType: 'page',
+          targetId: null,
+          targetTitleKey: linkTitleKey('Nota futura'),
+          relation: 'mentions',
+        })
+        .run();
+    } finally {
+      handle.close();
+    }
+    expect(linkTitleKey('Nota Futura')).toBe('nota futura');
+
+    // A origem enxerga a pendência, com a chave normalizada que o `[[ ]]` gravou.
+    expect(
+      services.links.list(ctx, { ...LIST, entityType: 'page', entityId: pageId }).items,
+    ).toMatchObject([{ id: pendingId, targetId: null, targetTitleKey: 'nota futura' }]);
+    // A página cujo título casaria com a pendência não a recebe como destino: só o id resolve.
+    expect(
+      services.links.list(ctx, { ...LIST, entityType: 'page', entityId: titleMatchId }).items,
+    ).toEqual([]);
+
+    services.links.delete(ctx, pendingId);
+    expect(
+      services.links.list(ctx, { ...LIST, entityType: 'page', entityId: pageId }).items,
+    ).toEqual([]);
+  });
 });
 
 describe('lembretes e notificações', () => {
@@ -512,6 +565,68 @@ describe('lembretes e notificações', () => {
     expect(services.reminders.fireDue(ctx)).toEqual({ fired: 0 });
     env.clock.advance(5_000);
     expect(services.reminders.fireDue(ctx)).toEqual({ fired: 1 });
+  });
+
+  it('lembrete de bloco guarda blockId, filtra por ele e dispara com link para o bloco', async () => {
+    const handle = await rawHandle(env.dataDir);
+    const now = env.clock.now();
+    const pageId = newId();
+    try {
+      handle.db
+        .insert(pages)
+        .values({
+          id: pageId,
+          userId: ctx.userId,
+          createdAt: now,
+          updatedAt: now,
+          title: 'Reunião de segunda',
+          titleKey: tagNameKey('Reunião de segunda'),
+        })
+        .run();
+    } finally {
+      handle.close();
+    }
+
+    const blockId = newId();
+    const reminder = services.reminders.create(ctx, {
+      title: 'Rever este bloco',
+      dueAt: now - 1,
+      entityType: 'page',
+      entityId: pageId,
+      blockId,
+    });
+    expect(reminder).toMatchObject({ blockId, entityType: 'page', entityId: pageId });
+    expect(services.reminders.list(ctx, { ...LIST, blockId }).items.map((item) => item.id)).toEqual(
+      [reminder.id],
+    );
+    expect(services.reminders.list(ctx, { ...LIST, blockId: newId() }).items).toEqual([]);
+
+    expect(services.reminders.fireDue(ctx)).toEqual({ fired: 1 });
+    const withBlock = services.notifications.list(ctx, { limit: 50, unreadOnly: false }).items;
+    expect(withBlock).toMatchObject([
+      { reminderId: reminder.id, link: `/anotacoes/${pageId}#b-${blockId}` },
+    ]);
+
+    // Sem bloco, a notificação continua sem link, como na fase 0.
+    const plain = services.reminders.create(ctx, { title: 'Sem bloco', dueAt: now - 1 });
+    expect(services.reminders.fireDue(ctx)).toEqual({ fired: 1 });
+    const all = services.notifications.list(ctx, { limit: 50, unreadOnly: false }).items;
+    expect(all.find((item) => item.reminderId === plain.id)?.link).toBeNull();
+
+    // `blockId` só vale junto de uma página.
+    expect(() => services.reminders.create(ctx, { title: 'x', dueAt: 1, blockId })).toThrow(
+      ValidationError,
+    );
+    const tag = services.tags.create(ctx, { name: 'assunto' });
+    expect(() =>
+      services.reminders.create(ctx, {
+        title: 'x',
+        dueAt: 1,
+        entityType: 'tag',
+        entityId: tag.id,
+        blockId,
+      }),
+    ).toThrow(ValidationError);
   });
 
   it('disparo do lembrete não é desfazível: a notificação já saiu', () => {
@@ -675,6 +790,47 @@ describe('busca', () => {
       expect(() => query({ q: hostile })).not.toThrow();
     }
     expect(services.tags.list(ctx).items).toEqual([]);
+  });
+
+  it('página entra no índice pelo título e pelo texto derivado do conteúdo', async () => {
+    const handle = await rawHandle(env.dataDir);
+    const now = env.clock.now();
+    const pageId = newId();
+    try {
+      // O texto da página mora em `page_contents`: é por isso que `searchDoc` recebe o banco.
+      handle.db
+        .insert(pages)
+        .values({
+          id: pageId,
+          userId: ctx.userId,
+          createdAt: now,
+          updatedAt: now,
+          title: 'Lista de compras',
+          titleKey: tagNameKey('Lista de compras'),
+        })
+        .run();
+      handle.db
+        .insert(pageContents)
+        .values({
+          userId: ctx.userId,
+          createdAt: now,
+          updatedAt: now,
+          pageId,
+          contentJson: {},
+          contentText: 'café e pão',
+          contentBytes: 2,
+          contentHash: 'c'.repeat(64),
+        })
+        .run();
+    } finally {
+      handle.close();
+    }
+
+    expect(services.search.reindex(ctx)).toEqual({ indexed: 1 });
+    expect(services.search.query(ctx, { q: 'compras', limit: 5 }).items).toMatchObject([
+      { entityType: 'page', entityId: pageId, title: 'Lista de compras' },
+    ]);
+    expect(services.search.query(ctx, { q: 'cafe', limit: 5 }).items).toHaveLength(1);
   });
 
   it('reindex reconstrói o índice', async () => {

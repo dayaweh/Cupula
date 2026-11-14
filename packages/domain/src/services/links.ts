@@ -1,6 +1,6 @@
-import { and, asc, eq, isNotNull, or } from 'drizzle-orm';
-import type { Link, LinkCreateInput, LinkList, LinkListQuery } from '@cupula/contracts';
-import { links, newId, scoped, softDelete } from '@cupula/db';
+import { and, asc, eq, or } from 'drizzle-orm';
+import type { Link, LinkCreateInput, LinkList, LinkListQuery, LinkRead } from '@cupula/contracts';
+import { links, newId, scoped, softDelete, tagNameKey } from '@cupula/db';
 import type { Link as LinkRow } from '@cupula/db';
 import { afterKeyCursor, toKeyPage } from '../core.ts';
 import type { Core } from '../core.ts';
@@ -10,27 +10,23 @@ import { ConflictError, isUniqueViolation, NotFoundError, ValidationError } from
 const DUPLICATE_MESSAGE = 'Esse vínculo já existe.';
 
 /**
- * Linha de vínculo com destino resolvido. A coluna `target_id` do esquema aceita nulo desde
- * a migração 0004 (`[[ ]]` pendente); o suporte completo a essas linhas — listá-las como
- * origem e resolver `target_title_key` — é da tarefa A4. Até lá, só linhas resolvidas
- * circulam por este serviço, como antes.
+ * Chave normalizada do título de uma página em `[[ ]]`, a mesma de `tags.name_key`
+ * (contrato da fase 1, seção 2.5): sem acento, sem diferença de caixa. Quem grava vínculo
+ * pendente usa esta função para que `target_title_key` case com `pages.title_key`.
  */
-type ResolvedLinkRow = LinkRow & { targetId: string };
-
-function resolveTarget(row: LinkRow): ResolvedLinkRow {
-  if (row.targetId === null) {
-    throw new NotFoundError('Vínculo não encontrado.');
-  }
-  return { ...row, targetId: row.targetId };
+export function linkTitleKey(title: string): string {
+  return tagNameKey(title);
 }
 
-function toLink(row: ResolvedLinkRow): Link {
+function toLink(row: LinkRow): LinkRead {
   return {
     id: row.id,
     sourceType: row.sourceType,
     sourceId: row.sourceId,
     targetType: row.targetType,
+    // Nulo em referência `[[ ]]` ainda não resolvida.
     targetId: row.targetId,
+    targetTitleKey: row.targetTitleKey,
     relation: row.relation,
     meta: row.metaJson,
     createdAt: row.createdAt,
@@ -48,16 +44,16 @@ export interface LinksService {
 export function createLinksService(core: Core): LinksService {
   const { db, registry } = core;
 
-  function find(ctx: Ctx, id: string): ResolvedLinkRow {
+  function find(ctx: Ctx, id: string): LinkRow {
     const row = db
       .select()
       .from(links)
-      .where(and(scoped(links, ctx.userId), eq(links.id, id), isNotNull(links.targetId)))
+      .where(and(scoped(links, ctx.userId), eq(links.id, id)))
       .get();
     if (row === undefined) {
       throw new NotFoundError('Vínculo não encontrado.');
     }
-    return resolveTarget(row);
+    return row;
   }
 
   return {
@@ -70,10 +66,11 @@ export function createLinksService(core: Core): LinksService {
         .where(
           and(
             scoped(links, ctx.userId),
-            // Pendentes (sem alvo) ficam de fora até a A4.
-            isNotNull(links.targetId),
             or(
+              // Como origem, a entidade enxerga também as referências pendentes que escreveu.
               and(eq(links.sourceType, query.entityType), eq(links.sourceId, query.entityId)),
+              // Como destino, só vínculos resolvidos: `NULL` nunca casa com um id, então a
+              // pendência fica de fora (seção 4.7).
               and(eq(links.targetType, query.entityType), eq(links.targetId, query.entityId)),
             ),
             afterKeyCursor(links.createdAt, links.id, query.cursor, 'asc'),
@@ -82,12 +79,7 @@ export function createLinksService(core: Core): LinksService {
         .orderBy(asc(links.createdAt), asc(links.id))
         .limit(query.limit + 1)
         .all();
-      return toKeyPage(
-        rows,
-        query.limit,
-        (row) => row.createdAt,
-        (row) => toLink(resolveTarget(row)),
-      );
+      return toKeyPage(rows, query.limit, (row) => row.createdAt, toLink);
     },
 
     create(ctx, input) {
@@ -129,6 +121,8 @@ export function createLinksService(core: Core): LinksService {
                 sourceType: input.sourceType,
                 sourceId: input.sourceId,
                 targetType: input.targetType,
+                // O vínculo criado por aqui sempre tem alvo resolvido: a pendência só nasce
+                // da reconciliação de `[[ ]]` no serviço de páginas (seção 2.5).
                 targetId: input.targetId,
                 relation: input.relation,
                 metaJson: input.meta ?? null,
@@ -150,6 +144,7 @@ export function createLinksService(core: Core): LinksService {
         ctx,
         { action: 'delete', entityType: 'link', entityId: id, summary: 'Vínculo excluído' },
         () => {
+          // Vale também para a pendência: apagar a nota que menciona leva o vínculo junto.
           find(ctx, id);
           db.update(links)
             .set(softDelete(ctx.now()))

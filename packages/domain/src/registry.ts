@@ -25,8 +25,13 @@ export interface EntityDefinition {
   readonly linkable: boolean;
   /** As entradas de log deste tipo podem ser desfeitas pelo desfazer genérico. */
   readonly undoable: boolean;
-  /** Como montar o documento de busca; ausente quando o tipo não é indexado. */
-  readonly searchDoc?: (row: JsonObject) => SearchDoc | null;
+  /**
+   * Como montar o documento de busca; ausente quando o tipo não é indexado. Recebe o banco
+   * porque o texto de uma página mora em `page_contents` e o registro só conhece a linha de
+   * `pages` (contrato da fase 1, seção 4.1). Definições que não precisam dele ignoram o
+   * parâmetro.
+   */
+  readonly searchDoc?: (row: JsonObject, db: CupulaDatabase) => SearchDoc | null;
 }
 
 /**
