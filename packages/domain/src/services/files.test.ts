@@ -1,14 +1,55 @@
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { MAX_FILE_BYTES } from '@cupula/contracts';
+import {
+  attachments,
+  files as filesTable,
+  newId,
+  noteDbRows,
+  pageContents,
+  pageVersions,
+  pages,
+  users,
+} from '@cupula/db';
+import type { DatabaseHandle } from '@cupula/db';
+import { MAX_ATTACHMENTS_PER_PAGE, MAX_FILE_BYTES } from '@cupula/contracts';
+import { silentLogger } from '../ctx.ts';
 import type { Ctx } from '../ctx.ts';
-import { IntegrityError, NotFoundError, PayloadTooLargeError, ValidationError } from '../errors.ts';
-import { cleanup, openVault } from '../test-helpers.ts';
+import {
+  ConflictError,
+  IntegrityError,
+  NotFoundError,
+  PayloadTooLargeError,
+  ValidationError,
+} from '../errors.ts';
+import { cleanup, openVault, rawHandle } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
-import { detectMime, dispositionFor, sanitizeFileName } from './file-type.ts';
+import {
+  detectMime,
+  dispositionFor,
+  extractIndexedText,
+  MAX_EXTRACTED_TEXT_CHARS,
+  MAX_TEXT_EXTRACTION_BYTES,
+  sanitizeFileName,
+} from './file-type.ts';
 import type { FilesService } from './files.ts';
+import {
+  createFilesOrphansJob,
+  createNotesPurgeDeletedJob,
+  FILES_ORPHANS_JOB_KIND,
+  NOTES_TRASH_RETENTION_MS,
+} from './files-jobs.ts';
+import type { JobRun } from '../scheduler.ts';
 
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
@@ -19,6 +60,70 @@ const HTML = Buffer.from('<!DOCTYPE html><html><body><script>alert(1)</script></
 const SVG = Buffer.from(
   '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><circle r="1"/></svg>',
 );
+const GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
+
+/** JPEG 3×2 montado só com os marcadores que `image-size` lê (SOI, APP0, SOF0, EOI). */
+const JPEG = Buffer.from([
+  0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01,
+  0x00, 0x01, 0x00, 0x00, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x00, 0x02, 0x00, 0x03, 0x03, 0x01, 0x22,
+  0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01, 0xff, 0xd9,
+]);
+
+function u32(value: number): Buffer {
+  const buffer = Buffer.alloc(4);
+  buffer.writeUInt32BE(value, 0);
+  return buffer;
+}
+
+function box(type: string, payload: Buffer): Buffer {
+  const buffer = Buffer.alloc(8 + payload.length);
+  buffer.writeUInt32BE(8 + payload.length, 0);
+  buffer.write(type, 4, 'latin1');
+  payload.copy(buffer, 8);
+  return buffer;
+}
+
+/** WebP VP8X 7×5, com só o cabeçalho. */
+const WEBP = Buffer.alloc(30);
+WEBP.write('RIFF', 0, 'latin1');
+WEBP.writeUInt32LE(22, 4);
+WEBP.write('WEBP', 8, 'latin1');
+WEBP.write('VP8X', 12, 'latin1');
+WEBP.writeUInt32LE(10, 16);
+WEBP[20] = 0;
+WEBP.writeUIntLE(7 - 1, 24, 3);
+WEBP.writeUIntLE(5 - 1, 27, 3);
+
+/** AVIF 320×200: ftyp + meta/iprp/ipco/ispe, que é o caminho lido pelo `image-size`. */
+const AVIF = Buffer.concat([
+  box(
+    'ftyp',
+    Buffer.concat([
+      Buffer.from('avif', 'latin1'),
+      u32(0),
+      Buffer.from('avif', 'latin1'),
+      Buffer.from('mif1', 'latin1'),
+    ]),
+  ),
+  box(
+    'meta',
+    Buffer.concat([
+      Buffer.alloc(4),
+      box('iprp', box('ipco', box('ispe', Buffer.concat([Buffer.alloc(4), u32(320), u32(200)])))),
+    ]),
+  ),
+]);
+
+/** PNG de 10 000×5 000 = 50 MP: só a assinatura e o IHDR, o bastante para a recusa. */
+const BIG_PNG = Buffer.alloc(24);
+Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(BIG_PNG, 0);
+BIG_PNG.writeUInt32BE(13, 8);
+BIG_PNG.write('IHDR', 12, 'latin1');
+BIG_PNG.writeUInt32BE(10_000, 16);
+BIG_PNG.writeUInt32BE(5_000, 20);
+
+const HOUR = 60 * 60_000;
+const DAY = 24 * HOUR;
 
 let env: OpenVault;
 let ctx: Ctx;
@@ -34,6 +139,64 @@ afterEach(cleanup);
 
 function blobPath(id: string): string {
   return path.join(env.dataDir, 'files', id.slice(0, 2), id);
+}
+
+async function withDb<T>(run: (db: DatabaseHandle['db']) => T): Promise<T> {
+  const handle = await rawHandle(env.dataDir);
+  try {
+    return run(handle.db);
+  } finally {
+    handle.close();
+  }
+}
+
+async function fileRow(id: string) {
+  const handle = await rawHandle(env.dataDir);
+  try {
+    return handle.db.select().from(filesTable).where(eq(filesTable.id, id)).get();
+  } finally {
+    handle.close();
+  }
+}
+
+interface PageInsertOptions {
+  readonly parentId?: string | null;
+  readonly deletedAt?: number | null;
+}
+
+function insertPage(db: DatabaseHandle['db'], id: string, options: PageInsertOptions = {}): void {
+  const now = env.clock.now();
+  db.insert(pages)
+    .values({
+      id,
+      userId: env.grant.userId,
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: options.deletedAt ?? null,
+      parentId: options.parentId ?? null,
+      title: 'Nota',
+      titleKey: 'nota',
+      position: 0,
+    })
+    .run();
+}
+
+/** Blob no disco sem linha em `files`, como o de um upload interrompido. */
+function writeOrphanBlob(): string {
+  const key = newId();
+  const target = blobPath(key);
+  mkdirSync(path.dirname(target), { recursive: true });
+  writeFileSync(target, Buffer.from(`órfão ${key}`));
+  return key;
+}
+
+function setBlobAge(key: string, ageMs: number): void {
+  const when = new Date(env.clock.now() - ageMs);
+  utimesSync(blobPath(key), when, when);
+}
+
+function jobRun(kind: string): JobRun {
+  return { id: newId(), kind, userId: env.grant.userId, payload: null, attempts: 1 };
 }
 
 describe('detecção de tipo', () => {
@@ -213,11 +376,381 @@ describe('armazenamento', () => {
     expect((await files.getContent(ctx, meta.id)).bytes.equals(PNG)).toBe(true);
   });
 
+  it('upload binário continua desfazível; o de texto não guarda conteúdo no histórico', async () => {
+    const binary = await files.upload(ctx, { bytes: PNG, originalName: 'a.png' });
+    const { activity } = env.vault.services;
+    const binaryEntry = activity.list(ctx, { limit: 10, entityId: binary.id }).items[0];
+    expect(binaryEntry?.undoable).toBe(true);
+    activity.undo(ctx, binaryEntry?.id ?? '');
+    expect(() => files.getMeta(ctx, binary.id)).toThrow(NotFoundError);
+
+    const marker = 'MARCADOR-QUE-NAO-VAI-PARA-O-LOG';
+    const text = await files.upload(ctx, { bytes: Buffer.from(marker), originalName: 'a.txt' });
+    const textEntry = activity.list(ctx, { limit: 10, entityId: text.id }).items[0];
+    expect(JSON.stringify(textEntry)).not.toContain(marker);
+    // Sem o texto no retrato, o desfazer do upload não é oferecido (o binário continua).
+    expect(textEntry?.undoable).toBe(false);
+    expect(() => activity.undo(ctx, textEntry?.id ?? '')).toThrow(ValidationError);
+  });
+
   it('o histórico do upload não guarda o conteúdo', async () => {
     const marker = 'CONTEUDO-QUE-NAO-PODE-VAZAR';
     const meta = await files.upload(ctx, { bytes: Buffer.from(marker), originalName: 'a.txt' });
     const entries = env.vault.services.activity.list(ctx, { limit: 10, entityId: meta.id }).items;
     expect(entries).toHaveLength(1);
     expect(JSON.stringify(entries)).not.toContain(marker);
+  });
+});
+
+describe('dimensões de imagem', () => {
+  it.each([
+    ['PNG', PNG, 'foto.png', 'image/png', 1, 1],
+    ['JPEG', JPEG, 'foto.jpg', 'image/jpeg', 3, 2],
+    ['WebP', WEBP, 'foto.webp', 'image/webp', 7, 5],
+    ['GIF', GIF, 'foto.gif', 'image/gif', 1, 1],
+    ['AVIF', AVIF, 'foto.avif', 'image/avif', 320, 200],
+  ] as const)(
+    '%s preenche largura e altura',
+    async (_name, bytes, fileName, mime, width, height) => {
+      const meta = await files.upload(ctx, { bytes, originalName: fileName });
+      expect(meta).toMatchObject({ mime, width, height, disposition: 'inline' });
+      expect(files.getMeta(ctx, meta.id)).toEqual(meta);
+    },
+  );
+
+  it('recusa imagem acima de 40 megapixels sem gravar blob nem linha', async () => {
+    await expect(
+      files.upload(ctx, { bytes: BIG_PNG, originalName: 'enorme.png' }),
+    ).rejects.toBeInstanceOf(ValidationError);
+    expect(readdirSync(env.dataDir)).not.toContain('files');
+  });
+
+  it('SVG nunca é inline nem ganha dimensões (S7, domínio)', async () => {
+    const meta = await files.upload(ctx, { bytes: SVG, originalName: 'desenho.svg' });
+    expect(meta).toMatchObject({
+      mime: 'image/svg+xml',
+      disposition: 'attachment',
+      width: null,
+      height: null,
+    });
+    const content = await files.getContent(ctx, meta.id);
+    expect(content.disposition).toBe('attachment');
+  });
+
+  it('poliglota continua attachment, mesmo com cabeçalho de imagem ou PDF', async () => {
+    const gifHtml = Buffer.concat([
+      Buffer.from('GIF89a'),
+      Buffer.from('<html><script>alert(1)</script></html>'),
+    ]);
+    const pdfHtml = Buffer.concat([PDF, Buffer.from('<script>alert(1)</script>')]);
+    for (const [bytes, name, mime] of [
+      [gifHtml, 'foto.gif', 'application/octet-stream'],
+      [pdfHtml, 'documento.pdf', 'application/octet-stream'],
+    ] as const) {
+      const meta = await files.upload(ctx, { bytes, originalName: name });
+      expect(meta).toMatchObject({ mime, disposition: 'attachment', width: null, height: null });
+      expect((await files.getContent(ctx, meta.id)).disposition).toBe('attachment');
+    }
+  });
+});
+
+describe('texto extraído para a busca', () => {
+  it('extrai text/plain (que é como Markdown chega) e indexa pelo corpo', async () => {
+    const meta = await files.upload(ctx, {
+      bytes: Buffer.from('# Reunião\n\npauta da reunião de segunda'),
+      originalName: 'anotacoes.md',
+    });
+    expect(meta.mime).toBe('text/plain');
+    const row = await fileRow(meta.id);
+    expect(row?.extractedText).toContain('pauta da reunião de segunda');
+    const hits = env.vault.services.search.query(ctx, {
+      q: 'pauta',
+      limit: 10,
+      entityTypes: ['file'],
+    });
+    expect(hits.items.map((hit) => hit.entityId)).toContain(meta.id);
+  });
+
+  it('aceita os tipos textuais previstos e ignora binário', () => {
+    expect(extractIndexedText('text/markdown', Buffer.from('# título'))).toBe('# título');
+    expect(extractIndexedText('text/csv', Buffer.from('a,b\n1,2'))).toBe('a,b\n1,2');
+    expect(extractIndexedText('image/png', PNG)).toBeNull();
+    expect(extractIndexedText('application/pdf', PDF)).toBeNull();
+  });
+
+  it('trunca em 100 000 caracteres e não extrai acima de 1 MiB', async () => {
+    const longText = `${'a'.repeat(MAX_EXTRACTED_TEXT_CHARS)}FIM-DEPOIS-DO-TETO`;
+    const truncated = await files.upload(ctx, {
+      bytes: Buffer.from(longText),
+      originalName: 'longo.txt',
+    });
+    const row = await fileRow(truncated.id);
+    expect(row?.extractedText).toHaveLength(MAX_EXTRACTED_TEXT_CHARS);
+    expect(row?.extractedText).not.toContain('FIM-DEPOIS-DO-TETO');
+
+    const huge = await files.upload(ctx, {
+      bytes: Buffer.alloc(MAX_TEXT_EXTRACTION_BYTES + 1, 0x61),
+      originalName: 'gigante.txt',
+    });
+    expect((await fileRow(huge.id))?.extractedText).toBeNull();
+  });
+});
+
+describe('limite de anexos por nota', () => {
+  it('grava o vínculo quando o upload informa a nota', async () => {
+    const pageId = newId();
+    await withDb((db) => {
+      insertPage(db, pageId);
+    });
+    const meta = await files.upload(ctx, { bytes: PNG, originalName: 'a.png', pageId });
+    await withDb((db) => {
+      const rows = db.select().from(attachments).all();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        fileId: meta.id,
+        entityType: 'page',
+        entityId: pageId,
+        position: 0,
+      });
+    });
+  });
+
+  it('recusa o 201º anexo e não deixa arquivo órfão', async () => {
+    const pageId = newId();
+    await withDb((db) => {
+      insertPage(db, pageId);
+    });
+    const first = await files.upload(ctx, { bytes: PNG, originalName: 'a.png', pageId });
+    await withDb((db) => {
+      const now = env.clock.now();
+      for (let index = 1; index < MAX_ATTACHMENTS_PER_PAGE; index += 1) {
+        db.insert(attachments)
+          .values({
+            id: newId(),
+            userId: env.grant.userId,
+            createdAt: now,
+            updatedAt: now,
+            fileId: first.id,
+            entityType: 'page',
+            entityId: pageId,
+            position: index,
+          })
+          .run();
+      }
+    });
+
+    await expect(
+      files.upload(ctx, { bytes: PNG, originalName: 'b.png', pageId }),
+    ).rejects.toBeInstanceOf(ConflictError);
+    await withDb((db) => {
+      expect(db.select().from(filesTable).all()).toHaveLength(1);
+      expect(db.select().from(attachments).all()).toHaveLength(MAX_ATTACHMENTS_PER_PAGE);
+    });
+  });
+
+  it('nota inexistente é 404 antes de gravar qualquer coisa', async () => {
+    await expect(
+      files.upload(ctx, { bytes: PNG, originalName: 'a.png', pageId: newId() }),
+    ).rejects.toBeInstanceOf(NotFoundError);
+    expect(readdirSync(env.dataDir)).not.toContain('files');
+  });
+});
+
+describe('job files.orphans', () => {
+  it('apaga só o blob sem linha e com carência vencida', async () => {
+    const oldOrphan = writeOrphanBlob();
+    setBlobAge(oldOrphan, 25 * HOUR);
+    const freshOrphan = writeOrphanBlob();
+    setBlobAge(freshOrphan, 0);
+    const uploaded = await files.upload(ctx, { bytes: PNG, originalName: 'a.png' });
+    setBlobAge(uploaded.id, 25 * HOUR);
+
+    const result = await files.purgeOrphans(ctx);
+    expect(result.removed).toBe(1);
+    expect(existsSync(blobPath(oldOrphan))).toBe(false);
+    expect(existsSync(blobPath(freshOrphan))).toBe(true);
+    // Linha em `files` (mesmo excluída) protege o blob até a purga de verdade.
+    expect(existsSync(blobPath(uploaded.id))).toBe(true);
+  });
+
+  it('nunca apaga blob referenciado por nota, versão ou linha de banco de dados', async () => {
+    const inPage = writeOrphanBlob();
+    const inVersion = writeOrphanBlob();
+    const inRow = writeOrphanBlob();
+    for (const key of [inPage, inVersion, inRow]) {
+      setBlobAge(key, 25 * HOUR);
+    }
+    await withDb((db) => {
+      const now = env.clock.now();
+      const pageId = newId();
+      insertPage(db, pageId);
+      db.insert(pageContents)
+        .values({
+          id: newId(),
+          userId: env.grant.userId,
+          createdAt: now,
+          updatedAt: now,
+          pageId,
+          contentJson: { type: 'doc', content: [{ type: 'imageBlock', fileId: inPage }] },
+          contentText: '',
+          contentBytes: 2,
+          contentHash: 'hash',
+          revision: 1,
+        })
+        .run();
+      db.insert(pageVersions)
+        .values({
+          id: newId(),
+          userId: env.grant.userId,
+          createdAt: now,
+          updatedAt: now,
+          pageId,
+          title: 'Nota',
+          contentJson: { type: 'doc', content: [{ type: 'fileBlock', fileId: inVersion }] },
+          kind: 'auto',
+          actorType: 'user',
+          revision: 1,
+          size: 2,
+        })
+        .run();
+      db.insert(noteDbRows)
+        .values({
+          id: newId(),
+          userId: env.grant.userId,
+          createdAt: now,
+          updatedAt: now,
+          pageId,
+          blockId: newId(),
+          valuesJson: { anexo: inRow },
+          position: 0,
+        })
+        .run();
+    });
+
+    const result = await files.purgeOrphans(ctx);
+    expect(result.removed).toBe(0);
+    for (const key of [inPage, inVersion, inRow]) {
+      expect(existsSync(blobPath(key))).toBe(true);
+    }
+  });
+
+  it('nunca apaga blob que tem linha em `files` de outro usuário', async () => {
+    const key = writeOrphanBlob();
+    setBlobAge(key, 25 * HOUR);
+    const otherUser = newId();
+    await withDb((db) => {
+      const now = env.clock.now();
+      db.insert(users)
+        .values({ id: otherUser, createdAt: now, updatedAt: now, displayName: 'Outra pessoa' })
+        .run();
+      db.insert(filesTable)
+        .values({
+          id: key,
+          userId: otherUser,
+          createdAt: now,
+          updatedAt: now,
+          storageKey: key,
+          sha256: '0'.repeat(64),
+          mime: 'text/plain',
+          size: 1,
+          originalName: 'dela.txt',
+        })
+        .run();
+    });
+
+    const result = await files.purgeOrphans(ctx);
+    expect(result.removed).toBe(0);
+    expect(existsSync(blobPath(key))).toBe(true);
+  });
+
+  it('o job adia a rodada inteira enquanto há backup em andamento', async () => {
+    const oldOrphan = writeOrphanBlob();
+    setBlobAge(oldOrphan, 25 * HOUR);
+    const partial = path.join(env.dataDir, 'backups', '.20260101-000000-abc.partial');
+    mkdirSync(partial, { recursive: true });
+
+    const handle = await rawHandle(env.dataDir);
+    try {
+      const handler = createFilesOrphansJob(
+        { db: handle.db, dataDir: env.dataDir, logger: silentLogger },
+        files,
+      );
+      const first = await handler(jobRun(FILES_ORPHANS_JOB_KIND), ctx);
+      expect(first?.nextRunAt).toBe(ctx.now() + HOUR);
+      expect(existsSync(blobPath(oldOrphan))).toBe(true);
+
+      rmSync(partial, { recursive: true, force: true });
+      const second = await handler(jobRun(FILES_ORPHANS_JOB_KIND), ctx);
+      expect(second?.nextRunAt).toBe(ctx.now() + DAY);
+      expect(existsSync(blobPath(oldOrphan))).toBe(false);
+    } finally {
+      handle.close();
+    }
+  });
+});
+
+describe('job notes.purge_deleted', () => {
+  it('purga só as páginas na lixeira há mais de 30 dias, uma raiz por subárvore', async () => {
+    const now = env.clock.now();
+    const oldRoot = newId();
+    const oldChild = newId();
+    const recent = newId();
+    const alive = newId();
+    // O pai vencido aparece antes do filho para a chave estrangeira valer.
+    await withDb((db) => {
+      insertPage(db, oldRoot, { deletedAt: now - NOTES_TRASH_RETENTION_MS - DAY });
+      insertPage(db, oldChild, {
+        parentId: oldRoot,
+        deletedAt: now - NOTES_TRASH_RETENTION_MS - DAY,
+      });
+      insertPage(db, recent, { deletedAt: now - 10 * DAY });
+      insertPage(db, alive);
+    });
+
+    const purged: string[] = [];
+    const handle = await rawHandle(env.dataDir);
+    try {
+      const handler = createNotesPurgeDeletedJob(
+        { db: handle.db, dataDir: env.dataDir, logger: silentLogger },
+        (_ctx, id) => {
+          purged.push(id);
+        },
+      );
+      const outcome = await handler(jobRun('notes.purge_deleted'), ctx);
+      expect(purged).toEqual([oldRoot]);
+      expect(outcome?.nextRunAt).toBe(now + DAY);
+    } finally {
+      handle.close();
+    }
+  });
+
+  it('uma falha não impede as outras e o job termina em erro para o agendador', async () => {
+    const now = env.clock.now();
+    const first = newId();
+    const second = newId();
+    await withDb((db) => {
+      insertPage(db, first, { deletedAt: now - NOTES_TRASH_RETENTION_MS - DAY });
+      insertPage(db, second, { deletedAt: now - NOTES_TRASH_RETENTION_MS - DAY });
+    });
+
+    const purged: string[] = [];
+    const handle = await rawHandle(env.dataDir);
+    try {
+      const handler = createNotesPurgeDeletedJob(
+        { db: handle.db, dataDir: env.dataDir, logger: silentLogger },
+        (_ctx, id) => {
+          purged.push(id);
+          if (id === first) {
+            throw new IntegrityError('falha simulada na purga');
+          }
+        },
+      );
+      await expect(handler(jobRun('notes.purge_deleted'), ctx)).rejects.toBeInstanceOf(
+        IntegrityError,
+      );
+      expect(new Set(purged)).toEqual(new Set([first, second]));
+    } finally {
+      handle.close();
+    }
   });
 });

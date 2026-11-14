@@ -1,3 +1,4 @@
+import { imageSize } from 'image-size';
 import { fileTypeFromBuffer } from 'file-type';
 import {
   INLINE_SAFE_MIME_PREFIXES,
@@ -9,6 +10,23 @@ import type { Disposition } from '@cupula/contracts';
 const OCTET_STREAM = 'application/octet-stream';
 const SNIFF_CHARS = 64 * 1024;
 const MIME_PATTERN = /^[a-z0-9][a-z0-9.+-]*\/[a-z0-9][a-z0-9.+-]*$/;
+
+/**
+ * Marcação ativa em um arquivo binário é sinal de poliglota (GIF+HTML, PDF+HTML e afins).
+ * O contrato manda esses arquivos como `attachment`: um binário com HTML dentro pode ser
+ * interpretado como documento ativo por um navegador menos estrito (seção 6.3 e S6).
+ */
+const ACTIVE_MARKUP =
+  /<(?:!doctype\s+html|html|head|body|script|iframe|object|embed|style|img|form|meta|link|base|svg)[\s>/]/i;
+
+/** Texto que o navegador pode exibir sem executar nada; esses tipos não são "binários". */
+function isTextualMime(mime: string): boolean {
+  return mime.startsWith('text/') || mime.endsWith('+xml') || mime === 'application/xml';
+}
+
+function hasActiveMarkup(bytes: Buffer): boolean {
+  return ACTIVE_MARKUP.test(bytes.subarray(0, SNIFF_CHARS).toString('latin1'));
+}
 
 /** Texto que um navegador poderia interpretar como documento ativo. */
 function sniffMarkup(text: string): string | null {
@@ -52,13 +70,80 @@ export async function detectMime(bytes: Buffer): Promise<string> {
   const detected = await fileTypeFromBuffer(bytes);
   if (detected !== undefined) {
     const mime = detected.mime.toLowerCase();
-    return MIME_PATTERN.test(mime) ? mime : OCTET_STREAM;
+    if (!MIME_PATTERN.test(mime)) {
+      return OCTET_STREAM;
+    }
+    // Poliglota: o cabeçalho diz uma coisa, mas o corpo carrega marcação ativa. Vai como
+    // binário genérico (download), nunca `inline`.
+    if (!isTextualMime(mime) && hasActiveMarkup(bytes)) {
+      return OCTET_STREAM;
+    }
+    return mime;
   }
   const text = decodePlainText(bytes);
   if (text === null) {
     return OCTET_STREAM;
   }
   return sniffMarkup(text) ?? 'text/plain';
+}
+
+/** Tipos de imagem raster dos quais lemos dimensões (contrato, seção 2.10). */
+const RASTER_IMAGE_MIME_TYPES: ReadonlySet<string> = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+  'image/avif',
+]);
+
+/** Até 1 MiB de texto é lido para a busca; acima disso o arquivo é só nome (seção 2.10). */
+export const MAX_TEXT_EXTRACTION_BYTES = 1024 * 1024;
+/** Mesmo teto de `content_text` da página: o índice recebe os primeiros 100 000 caracteres. */
+export const MAX_EXTRACTED_TEXT_CHARS = 100_000;
+
+const TEXT_MIME_TYPES: ReadonlySet<string> = new Set(['text/plain', 'text/markdown', 'text/csv']);
+
+export interface ImageDimensions {
+  readonly width: number;
+  readonly height: number;
+}
+
+/**
+ * Lê só os cabeçalhos (`image-size`), nunca decodifica a imagem. SVG fica de fora de
+ * propósito: é marcação, não raster, e o contrato proíbe tratá-lo como imagem (seção 6.3).
+ */
+export function imageDimensions(mime: string, bytes: Buffer): ImageDimensions | null {
+  if (!RASTER_IMAGE_MIME_TYPES.has(mime)) {
+    return null;
+  }
+  try {
+    const size = imageSize(bytes);
+    if (
+      !Number.isSafeInteger(size.width) ||
+      !Number.isSafeInteger(size.height) ||
+      size.width <= 0 ||
+      size.height <= 0
+    ) {
+      return null;
+    }
+    return { width: size.width, height: size.height };
+  } catch {
+    // Cabeçalho ilegível: o arquivo continua válido como anexo, só sem dimensões.
+    return null;
+  }
+}
+
+/**
+ * Texto que entra em `files.extracted_text` para a busca de anexos. Markdown e CSV não
+ * têm assinatura própria: chegam do `detectMime` como `text/plain`, mas a lista os aceita
+ * caso um importador futuro já traga o tipo decidido.
+ */
+export function extractIndexedText(mime: string, bytes: Buffer): string | null {
+  if (!TEXT_MIME_TYPES.has(mime) || bytes.length > MAX_TEXT_EXTRACTION_BYTES) {
+    return null;
+  }
+  const text = new TextDecoder('utf-8').decode(bytes);
+  return Array.from(text).slice(0, MAX_EXTRACTED_TEXT_CHARS).join('');
 }
 
 const INLINE_TYPES: ReadonlySet<string> = new Set(INLINE_SAFE_MIME_TYPES);
