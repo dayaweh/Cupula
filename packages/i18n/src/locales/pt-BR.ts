@@ -133,6 +133,8 @@ export const ptBR = {
     removeFailed: 'Não deu para excluir o lembrete',
     loadMore: 'Ver mais',
     count: { zero: 'Nada pendente', one: '{count} pendente', other: '{count} pendentes' },
+    /** Ainda há páginas por carregar: o total é pelo menos o que já veio. */
+    countMore: { one: '{count}+ pendente', other: '{count}+ pendentes' },
   },
   auth: {
     loading: 'Abrindo a Cúpula',
@@ -809,6 +811,14 @@ export const ptBR = {
       unnamed: 'Arquivo sem nome',
       download: 'Baixar {name}',
       sizeAndType: '{size} · {type}',
+    },
+    upload: {
+      uploading: { one: 'Enviando {count} arquivo…', other: 'Enviando {count} arquivos…' },
+      done: { one: '{count} arquivo anexado.', other: '{count} arquivos anexados.' },
+      errorTooLarge: '"{name}" passa de {size}. Escolha um arquivo menor.',
+      errorTooMany: 'Esta nota já tem {max} anexos. Apague um antes de enviar outro.',
+      errorFailed: 'Não consegui enviar "{name}". Tente de novo.',
+      errorInsert: 'Não consegui inserir o anexo na nota.',
     },
     database: {
       label: 'Banco de dados',

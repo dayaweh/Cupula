@@ -50,6 +50,43 @@ export type {
 } from './slash-menu.tsx';
 export { MARKDOWN_PATTERNS, NoteMarkdownInputRules } from './input-rules.ts';
 export {
+  PASTE_ALLOWED_ATTRIBUTES,
+  PASTE_ALLOWED_TAGS,
+  SAFE_NOTE_HREF_PATTERN,
+  NotePaste,
+  filesFromTransfer,
+  sanitizePastedHtml,
+} from './paste.ts';
+export type { FileTransferLike, TransferItemLike } from './paste.ts';
+export {
+  BLOB_CACHE_MAX_BYTES,
+  BLOB_CACHE_MAX_ENTRIES,
+  BlobUrlCache,
+  useBlobUrlCache,
+} from './media/blob-cache.ts';
+export type { BlobUrlCacheOptions } from './media/blob-cache.ts';
+export {
+  MAX_ATTACHMENT_BYTES,
+  MAX_NOTE_ATTACHMENTS,
+  NOTE_FILES_ENDPOINT,
+  NOTE_REQUEST_HEADER,
+  attachmentBlockJson,
+  checkUploadLimits,
+  countAttachmentBlocks,
+  insertAttachmentBlocks,
+  uploadFailureMessage,
+  uploadNoteFile,
+} from './media/upload.ts';
+export type {
+  AttachmentInsertion,
+  NoteUploadOptions,
+  UploadFailure,
+  UploadFailureReason,
+  UploadFileResult,
+  UploadLimitOptions,
+  UploadLimitResult,
+} from './media/upload.ts';
+export {
   BLOCK_MENU_SHORTCUT,
   EDITOR_SHORTCUTS,
   SLASH_MENU_CHARACTER,

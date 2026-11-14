@@ -1,27 +1,42 @@
 import { editorDocSchema } from '@cupula/contracts';
 import type { EditorDoc } from '@cupula/contracts';
+import { useT } from '@cupula/i18n/react';
+import type { EditorProps } from '@tiptap/pm/view';
 import { EditorContent, useEditor } from '@tiptap/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import './editor.css';
 import { BlockHandle } from './block-handle.tsx';
 import { createNoteExtensions, createNoteSchema, isDocSupportedBySchema } from './extensions.ts';
+import {
+  checkUploadLimits,
+  countAttachmentBlocks,
+  insertAttachmentBlocks,
+  uploadFailureMessage,
+  uploadNoteFile,
+} from './media/upload.ts';
+import type { AttachmentInsertion, UploadFailure } from './media/upload.ts';
 import type { PdfPreviewRenderer } from './nodes/file-block.ts';
 import type { NoteFileResolver } from './nodes/file-info.ts';
+import { filesFromTransfer } from './paste.ts';
 import { SlashMenu, detectSlashTrigger } from './slash-menu.tsx';
 import type { SlashTrigger } from './slash-menu.tsx';
 
 /**
- * Editor de uma nota (contrato da fase 1, seções 2.1, 7.4, 7.5 e 9.4/IP2).
+ * Editor de uma nota (contrato da fase 1, seções 2.1, 7.4, 7.5, 9.4/IP2 e D4).
  *
  * - `doc` é a fonte da verdade vinda do servidor e `revision` diz de qual revisão ela é: o
  *   conteúdo só é reaplicado quando a revisão muda, para não atropelar quem está digitando
  *   (conflito entre abas é resolvido na tela, seção 7.4).
  * - Toda saída passa por `editorDocSchema`; documento fora do contrato não é entregue a
  *   `onSave` (melhor perder um evento do que gravar lixo no servidor).
+ * - HTML colado passa por `NotePaste` (DOMPurify + `transformPastedHTML`) antes do parser;
+ *   imagem de HTML colado é descartada, e arquivo do clipboard ou arrastado sobe por
+ *   `media/upload.ts` (seções 2.10, 6.2 e 6.3).
  * - `injectCSS: false` sempre: a folha base vive em `editor.css` (CSP `style-src 'self'`, 6.5).
- * - Acessibilidade mínima da 7.5: `role="textbox"` (o próprio TipTap já põe), `aria-multiline`
- *   e `aria-labelledby` apontando para o título da nota, que quem renderiza é a tela.
+ * - Acessibilidade mínima da 7.5: `role="textbox"` (o próprio TipTap já põe), `aria-multiline`,
+ *   `aria-labelledby` apontando para o título da nota e `role="status"`/`aria-live` para o envio
+ *   dos anexos.
  */
 
 export interface NoteEditorProps {
@@ -32,8 +47,8 @@ export interface NoteEditorProps {
   /** Chamado a cada edição com um documento que passou em `editorDocSchema`. */
   readonly onSave: (doc: EditorDoc) => void;
   /**
-   * Upload de arquivo colado ou arrastado (seção 2.10). Faz parte da assinatura de IP2; o
-   * caminho de colagem e arrasto entra em D4, que consome este prop.
+   * Aviso de upload (seção 2.10): recebe os arquivos aceitos pelos limites do cliente antes de
+   * subirem. Quem insere os blocos é o próprio editor, com o `fileId` que o servidor devolveu.
    */
   readonly onUpload: (files: readonly File[]) => void;
   /** Nota na lixeira, versão antiga ou prévia: monta sem permitir edição. */
@@ -50,7 +65,7 @@ export interface NoteEditorProps {
   readonly renderPdfPreview?: PdfPreviewRenderer | undefined;
   /**
    * Abre o seletor de arquivo do comando "Imagem" do menu `/` (seção 7.6). Sem ele, o editor cria
-   * um `input type=file` e entrega os arquivos a `onUpload`; quem insere o bloco é o upload (D4).
+   * um `input type=file` e entrega os arquivos ao mesmo caminho de upload do colar/arrastar.
    */
   readonly onPickImage?: (() => void) | undefined;
 }
@@ -70,6 +85,46 @@ function surfaceAttributes(labelledBy: string | undefined): Record<string, strin
   return attributes;
 }
 
+/** Recebe os arquivos do clipboard/arrasto com a posição onde o bloco deve entrar. */
+type FilesHandler = (files: readonly File[], pos: number) => void;
+
+interface EditorSurfaceOptions {
+  readonly labelledBy: string | undefined;
+  /** `undefined` desliga colar/arrastar (nota somente leitura). */
+  readonly onFiles: FilesHandler | undefined;
+}
+
+/**
+ * Props do ProseMirror. `handlePaste` só assume o evento quando há arquivo no clipboard; colagem
+ * de texto e HTML segue o caminho normal (com `transformPastedHTML` da extensão `NotePaste`).
+ * `handleDrop` ignora arrasto interno de bloco (`moved`), que é do `DragHandle`.
+ */
+function createEditorProps(options: EditorSurfaceOptions): EditorProps {
+  const props: EditorProps = { attributes: surfaceAttributes(options.labelledBy) };
+  const { onFiles } = options;
+  if (onFiles === undefined) return props;
+
+  props.handlePaste = (view, event) => {
+    const files = filesFromTransfer(event.clipboardData);
+    if (files.length === 0) return false;
+    event.preventDefault();
+    onFiles(files, view.state.selection.from);
+    return true;
+  };
+
+  props.handleDrop = (view, event, _slice, moved) => {
+    if (moved) return false;
+    const files = filesFromTransfer(event.dataTransfer);
+    if (files.length === 0) return false;
+    event.preventDefault();
+    const coords = view.posAtCoords({ left: event.clientX, top: event.clientY });
+    onFiles(files, coords === null ? view.state.selection.from : coords.pos);
+    return true;
+  };
+
+  return props;
+}
+
 export function NoteEditor(props: NoteEditorProps) {
   const {
     doc,
@@ -85,6 +140,7 @@ export function NoteEditor(props: NoteEditorProps) {
     onPickImage,
   } = props;
 
+  const translate = useT();
   const extensions = useMemo(
     () =>
       createNoteExtensions({
@@ -104,7 +160,7 @@ export function NoteEditor(props: NoteEditorProps) {
     content: null,
     editable: !readOnly,
     injectCSS: false,
-    editorProps: { attributes: surfaceAttributes(labelledBy) },
+    editorProps: createEditorProps({ labelledBy, onFiles: undefined }),
     onUpdate: ({ editor: current }) => {
       const parsed = editorDocSchema.safeParse(current.getJSON());
 
@@ -124,6 +180,19 @@ export function NoteEditor(props: NoteEditorProps) {
   const appliedRevision = useRef<number | null>(null);
   const dismissedSlash = useRef<{ readonly from: number; readonly to: number } | null>(null);
   const [slash, setSlash] = useState<SlashTrigger | null>(null);
+  const [uploadStatus, setUploadStatus] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  /** Evita mexer no estado do React depois do desmonte (envio pode terminar depois). */
+  const alive = useRef(true);
+  /** Arquivos aceitos que ainda não viraram bloco, contados no teto de 200 (seção 6.4). */
+  const uploadInFlight = useRef(0);
+
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!supported) return;
@@ -180,8 +249,102 @@ export function NoteEditor(props: NoteEditorProps) {
     });
   }, []);
 
-  // Comando "Imagem" do menu `/`: o bloco só é válido com `fileId` (seção 6.1), então o caminho é
-  // escolher o arquivo e deixar o upload (D4) inserir o bloco com o id real.
+  /**
+   * Caminho único de anexo: confere os limites do cliente, avisa a tela (`onUpload`), sobe cada
+   * arquivo por `POST /files` e insere `imageBlock`/`fileBlock` no ponto pedido. Falha de um
+   * arquivo não impede os outros e nunca deixa bloco sem `fileId` — o bloco só nasce com o id que
+   * o servidor devolveu (seções 2.10 e 6.1).
+   */
+  const handleAttachmentFiles = useCallback(
+    async (files: readonly File[], pos: number | null): Promise<void> => {
+      if (readOnly || files.length === 0) return;
+
+      const existing = countAttachmentBlocks(editor.state.doc) + uploadInFlight.current;
+      const { accepted, rejected } = checkUploadLimits(files, existing);
+
+      const failures: string[] = rejected.map((failure: UploadFailure) =>
+        uploadFailureMessage(failure, translate),
+      );
+
+      if (accepted.length === 0) {
+        setUploadStatus(failures.join(' '));
+        return;
+      }
+
+      onUpload(accepted);
+      uploadInFlight.current += accepted.length;
+      setUploading(true);
+      setUploadStatus(translate('editor.upload.uploading', { count: accepted.length }));
+
+      const insertions: AttachmentInsertion[] = [];
+
+      for (const file of accepted) {
+        try {
+          const result = await uploadNoteFile(file);
+          if (result.ok) {
+            insertions.push({
+              fileId: result.file.id,
+              mime: result.file.mime,
+              name: result.file.originalName,
+            });
+          } else {
+            failures.push(uploadFailureMessage(result.failure, translate));
+          }
+        } catch {
+          // Rede caiu no meio, resposta ilegível ou aborto: a mensagem é a mesma e o texto da
+          // nota não é tocado.
+          failures.push(
+            uploadFailureMessage(
+              { fileName: file.name, reason: 'failed', maxBytes: null, maxAttachments: null },
+              translate,
+            ),
+          );
+        } finally {
+          uploadInFlight.current = Math.max(0, uploadInFlight.current - 1);
+        }
+      }
+
+      if (insertions.length > 0) {
+        let inserted = false;
+        try {
+          inserted = insertAttachmentBlocks(editor, insertions, pos);
+        } catch {
+          // Editor desmontado no meio do envio: nada foi inserido.
+          inserted = false;
+        }
+        if (!inserted) failures.push(translate('editor.upload.errorInsert'));
+      }
+
+      if (!alive.current) return;
+      setUploading(false);
+      setUploadStatus(
+        failures.length > 0
+          ? failures.join(' ')
+          : translate('editor.upload.done', { count: insertions.length }),
+      );
+    },
+    [editor, onUpload, readOnly, translate],
+  );
+
+  const onClipboardFiles = useCallback<FilesHandler>(
+    (files, pos) => {
+      void handleAttachmentFiles(files, pos);
+    },
+    [handleAttachmentFiles],
+  );
+
+  // Mantém os atributos acessíveis e o caminho de colar/arrastar em sincronia com as props.
+  useEffect(() => {
+    editor.setOptions({
+      editorProps: createEditorProps({
+        labelledBy,
+        onFiles: readOnly ? undefined : onClipboardFiles,
+      }),
+    });
+  }, [editor, labelledBy, onClipboardFiles, readOnly]);
+
+  // Comando "Imagem" do menu `/`: o bloco só é válido com `fileId` (seção 6.1), então o caminho
+  // é escolher o arquivo e deixar o upload inserir o bloco com o id real.
   const pickImage = useCallback(() => {
     if (onPickImage !== undefined) {
       onPickImage();
@@ -200,17 +363,13 @@ export function NoteEditor(props: NoteEditorProps) {
       () => {
         const files = input.files === null ? [] : Array.from(input.files);
         input.remove();
-        if (files.length > 0) onUpload(files);
+        if (files.length > 0) void handleAttachmentFiles(files, editor.state.selection.from);
       },
       { once: true },
     );
     document.body.append(input);
     input.click();
-  }, [onPickImage, onUpload]);
-
-  useEffect(() => {
-    editor.setOptions({ editorProps: { attributes: surfaceAttributes(labelledBy) } });
-  }, [editor, labelledBy]);
+  }, [editor, handleAttachmentFiles, onPickImage]);
 
   if (!supported) {
     // O TipTap descarta nó desconhecido em silêncio; salvar depois disso apagaria conteúdo.
@@ -222,8 +381,17 @@ export function NoteEditor(props: NoteEditorProps) {
   }
 
   return (
-    <div className="note-editor" data-read-only={readOnly} data-revision={revision}>
+    <div
+      className="note-editor"
+      data-read-only={readOnly}
+      data-revision={revision}
+      aria-busy={uploading}
+    >
       <EditorContent editor={editor} />
+      {/* Estado do envio de anexos: só leitor de tela vê, o resultado visível é o bloco. */}
+      <p className="note-editor__sr-only" role="log" aria-live="polite" aria-atomic="true">
+        {uploadStatus ?? ''}
+      </p>
       {readOnly ? null : <BlockHandle editor={editor} />}
       {readOnly || slash === null ? null : (
         <SlashMenu

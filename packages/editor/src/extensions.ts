@@ -1,4 +1,5 @@
 import type { EditorDoc, EditorNodeName } from '@cupula/contracts';
+import { safeHref } from '@cupula/contracts';
 import { t } from '@cupula/i18n';
 import { Extension, getSchema } from '@tiptap/core';
 import type { Attribute, Attributes, Extensions } from '@tiptap/core';
@@ -21,6 +22,7 @@ import type { NoteFileResolver } from './nodes/file-info.ts';
 import { ImageBlock } from './nodes/image-block.ts';
 import { NoteDetails, NoteDetailsContent, NoteDetailsSummary } from './nodes/toggle.ts';
 import { Wikilink } from './nodes/wikilink.ts';
+import { NotePaste } from './paste.ts';
 
 /**
  * Lista de extensões do editor da fase 1 (contrato, seções 2.2, 6.1 e 9.4/D1).
@@ -170,6 +172,9 @@ export function createNoteExtensions(options: NoteExtensionsOptions = {}): Exten
     openOnClick: false,
     autolink: false,
     linkOnPaste: true,
+    // Mesma lista de permissão do contrato (6.1): URL colada que não é http/https/mailto nem
+    // caminho interno não vira marca de link. O schema confere de novo ao salvar.
+    isAllowedUri: (url) => safeHref(url),
     HTMLAttributes: {},
   });
 
@@ -236,6 +241,8 @@ export function createNoteExtensions(options: NoteExtensionsOptions = {}): Exten
     }),
     // Markdown ao digitar (seção 9.4/D3), com prioridade sobre as regras do StarterKit.
     NoteMarkdownInputRules,
+    // Colagem de HTML saneada antes do parser (seção 6.2 e S1).
+    NotePaste,
     UniqueID.configure({
       attributeName: BLOCK_ID_ATTRIBUTE,
       types: [...BLOCK_ID_NODE_TYPES],
