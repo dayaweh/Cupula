@@ -41,7 +41,7 @@ import {
   useState,
   type KeyboardEvent,
 } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { apiRequest, isApiError } from '../../api/client.ts';
 import { useErrorToast } from '../../api/feedback.ts';
 import {
@@ -59,7 +59,7 @@ import { CoverPicker } from './cover-picker.tsx';
 import { NotesShell } from './notes-shell.tsx';
 import { ReminderPicker } from './reminder-picker.tsx';
 import { TagPicker } from './tag-picker.tsx';
-import { useNoteAutosave } from './use-note-autosave.ts';
+import { useNoteAutosave, registerPendingSaveFlush } from './use-note-autosave.ts';
 import { VersionPanel } from './version-panel.tsx';
 
 /*
@@ -70,6 +70,44 @@ import { VersionPanel } from './version-panel.tsx';
  * grava com revisão otimista. `409` vira a barra de três saídas; erro de rede vira o estado
  * "não consegui salvar" com o texto intacto. A lixeira abre somente para leitura.
  */
+
+/** Tempo que o bloco do lembrete fica realçado ao abrir `/anotacoes/<id>#b-<blockId>`. */
+export const REMINDER_HIGHLIGHT_MS = 2_400;
+
+/** Localiza o bloco pelo `blockId` (UniqueID usa `data-blockid`; o banco repete em `-id`). */
+function findReminderBlock(blockId: string): HTMLElement | null {
+  for (const candidate of document.querySelectorAll<HTMLElement>(
+    '[data-blockid], [data-block-id]',
+  )) {
+    if (
+      candidate.getAttribute('data-blockid') === blockId ||
+      candidate.getAttribute('data-block-id') === blockId
+    ) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+/** Retângulo do realce, em coordenadas de viewport (o realce é `fixed`). */
+interface ReminderHighlight {
+  readonly blockId: string;
+  readonly top: number;
+  readonly left: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+function sameHighlight(current: ReminderHighlight | null, next: ReminderHighlight): boolean {
+  return (
+    current !== null &&
+    current.blockId === next.blockId &&
+    current.top === next.top &&
+    current.left === next.left &&
+    current.width === next.width &&
+    current.height === next.height
+  );
+}
 
 const PAGE_ICONS = [
   '📝',
@@ -137,15 +175,7 @@ function useResolvedFiles(doc: EditorDoc): Record<string, NoteFileInfo> {
 }
 
 /** Título visível, com o `h1` só para leitores de tela (o `aria-labelledby` do editor). */
-function PageTitle({
-  page,
-  titleId,
-  readOnly,
-}: {
-  page: PageDetail;
-  titleId: string;
-  readOnly: boolean;
-}) {
+function PageTitle({ page, titleId }: { page: PageDetail; titleId: string }) {
   const t = useT();
   const notifyError = useErrorToast();
   const update = useUpdatePage();
@@ -155,7 +185,7 @@ function PageTitle({
 
   const commit = () => {
     const next = title.trim();
-    if (readOnly || next === page.title) return;
+    if (next === page.title) return;
     update.mutate(
       { id: page.id, input: { title: next } },
       {
@@ -184,7 +214,6 @@ function PageTitle({
       </h1>
       <input
         value={title}
-        readOnly={readOnly}
         dir="auto"
         aria-label={t('notes.page.titleLabel')}
         placeholder={t('notes.tree.untitled')}
@@ -200,7 +229,7 @@ function PageTitle({
   );
 }
 
-function IconPicker({ page, readOnly }: { page: PageDetail; readOnly: boolean }) {
+function IconPicker({ page }: { page: PageDetail }) {
   const t = useT();
   const notifyError = useErrorToast();
   const update = useUpdatePage();
@@ -219,17 +248,6 @@ function IconPicker({ page, readOnly }: { page: PageDetail; readOnly: boolean })
       },
     );
   };
-
-  if (readOnly) {
-    return (
-      <span
-        aria-hidden="true"
-        className="grid size-12 shrink-0 place-items-center rounded-lg border border-line bg-surface text-2xl"
-      >
-        {page.icon ? <bdi>{page.icon}</bdi> : <FileText className="size-5 text-ink-3" />}
-      </span>
-    );
-  }
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -327,19 +345,92 @@ function TrashBanner() {
 function NotePage({ page }: { page: PageDetail }) {
   const t = useT();
   const navigate = useNavigate();
+  const location = useLocation();
   const { toast } = useToast();
   const notifyError = useErrorToast();
   const update = useUpdatePage();
   const create = useCreatePage();
   const createTemplate = useCreateNoteTemplate();
-  const readOnly = page.deletedAt !== null;
   const autosave = useNoteAutosave({
     pageId: page.id,
     doc: page.doc,
     revision: page.revision,
-    readOnly,
   });
   const files = useResolvedFiles(autosave.doc);
+  const [reminderHighlight, setReminderHighlight] = useState<ReminderHighlight | null>(null);
+  const flushBeforeTrash = autosave.flushBeforeTrash;
+  // A árvore (na casca) pode mandar esta nota para a lixeira; o DELETE espera este flush.
+  useEffect(() => registerPendingSaveFlush(page.id, flushBeforeTrash), [page.id, flushBeforeTrash]);
+
+  // Lembrete de bloco (REV-1-08): `/anotacoes/<id>#b-<blockId>` rola e realça o bloco.
+  useEffect(() => {
+    const match = /^#b-(.+)$/.exec(location.hash);
+    if (!match) return;
+    let blockId = match[1] ?? '';
+    try {
+      blockId = decodeURIComponent(blockId);
+    } catch {
+      return;
+    }
+    if (blockId === '') return;
+
+    let cancelled = false;
+    let scrolled = false;
+    let ticker: number | null = null;
+    let timer: number | null = null;
+
+    const measure = (): boolean => {
+      if (cancelled) return false;
+      const target = findReminderBlock(blockId);
+      if (target === null) return false;
+
+      if (!scrolled) {
+        scrolled = true;
+        const reduced =
+          typeof window.matchMedia === 'function' &&
+          window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (typeof target.scrollIntoView === 'function') {
+          try {
+            target.scrollIntoView({ block: 'center', behavior: reduced ? 'auto' : 'smooth' });
+          } catch {
+            // jsdom/navegador antigo pode não implementar `scrollIntoView`; o realce vale.
+          }
+        }
+      }
+
+      const rect = target.getBoundingClientRect();
+      const next: ReminderHighlight = {
+        blockId,
+        top: rect.top,
+        left: rect.left,
+        width: rect.width,
+        height: rect.height,
+      };
+      // Realce em elemento próprio (fora do ProseMirror): não mexe no DOM do editor.
+      setReminderHighlight((current) => (sameHighlight(current, next) ? current : next));
+      return true;
+    };
+
+    measure();
+    ticker = window.setInterval(() => {
+      measure();
+    }, 100);
+    timer = window.setTimeout(() => {
+      timer = null;
+      if (ticker !== null) {
+        window.clearInterval(ticker);
+        ticker = null;
+      }
+      setReminderHighlight(null);
+    }, REMINDER_HIGHLIGHT_MS);
+
+    return () => {
+      cancelled = true;
+      if (ticker !== null) window.clearInterval(ticker);
+      if (timer !== null) window.clearTimeout(timer);
+      setReminderHighlight(null);
+    };
+  }, [location.hash, page.id]);
   const titleId = useId();
   const statusId = useId();
   const [mobilePanel, setMobilePanel] = useState<'versions' | 'backlinks' | null>(null);
@@ -438,15 +529,15 @@ function NotePage({ page }: { page: PageDetail }) {
 
         <header className="grid gap-3 max-lg:[&_button]:min-h-12 max-lg:[&_button]:min-w-12">
           <div className="flex items-start gap-3">
-            <IconPicker page={page} readOnly={readOnly} />
+            <IconPicker page={page} />
             <div className="grid min-w-0 flex-1 gap-2">
-              <PageTitle key={page.title} page={page} titleId={titleId} readOnly={readOnly} />
+              <PageTitle key={page.title} page={page} titleId={titleId} />
               <div className="flex flex-wrap items-center gap-1.5">
                 <IconButton
                   label={page.isFavorite ? t('notes.page.unfavorite') : t('notes.page.favorite')}
                   aria-pressed={page.isFavorite}
                   size="sm"
-                  disabled={readOnly || update.isPending}
+                  disabled={update.isPending}
                   onClick={() => {
                     toggleMetadata({ isFavorite: !page.isFavorite });
                   }}
@@ -460,40 +551,33 @@ function NotePage({ page }: { page: PageDetail }) {
                   label={page.isPinned ? t('notes.page.unpin') : t('notes.page.pin')}
                   aria-pressed={page.isPinned}
                   size="sm"
-                  disabled={readOnly || update.isPending}
+                  disabled={update.isPending}
                   onClick={() => {
                     toggleMetadata({ isPinned: !page.isPinned });
                   }}
                 >
                   {page.isPinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />}
                 </IconButton>
-                {readOnly ? null : <CoverPicker page={page} />}
-                <TagPicker pageId={page.id} readOnly={readOnly} />
-                <ReminderPicker
-                  pageId={page.id}
-                  pageTitle={page.title}
-                  doc={autosave.doc}
-                  readOnly={readOnly}
-                />
-                {readOnly ? null : (
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <IconButton label={t('notes.page.menu')} size="sm">
-                        <MoreHorizontal aria-hidden="true" />
-                      </IconButton>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" size="sm">
-                      <DropdownMenuItem
-                        className="max-lg:min-h-12"
-                        onSelect={() => {
-                          saveAsTemplate();
-                        }}
-                      >
-                        {t('notes.page.saveAsTemplate')}
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                )}
+                <CoverPicker page={page} />
+                <TagPicker pageId={page.id} />
+                <ReminderPicker pageId={page.id} pageTitle={page.title} doc={autosave.doc} />
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <IconButton label={t('notes.page.menu')} size="sm">
+                      <MoreHorizontal aria-hidden="true" />
+                    </IconButton>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" size="sm">
+                    <DropdownMenuItem
+                      className="max-lg:min-h-12"
+                      onSelect={() => {
+                        saveAsTemplate();
+                      }}
+                    >
+                      {t('notes.page.saveAsTemplate')}
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               </div>
             </div>
           </div>
@@ -509,18 +593,12 @@ function NotePage({ page }: { page: PageDetail }) {
             <SaveStatus
               id={statusId}
               state={autosave.state}
-              onRetry={
-                readOnly
-                  ? undefined
-                  : () => {
-                      autosave.retry();
-                    }
-              }
+              onRetry={() => {
+                autosave.retry();
+              }}
             />
           )}
         </div>
-
-        {readOnly ? <TrashBanner /> : null}
 
         {autosave.conflict ? (
           <ConflictBar
@@ -539,11 +617,10 @@ function NotePage({ page }: { page: PageDetail }) {
           />
         ) : null}
 
-        <div className="mx-auto w-full max-w-[68ch] min-w-0">
+        <div className="relative mx-auto w-full max-w-[68ch] min-w-0">
           <NoteEditor
             doc={autosave.doc}
             revision={autosave.revision}
-            readOnly={readOnly}
             labelledBy={titleId}
             describedBy={statusId}
             onSave={(nextDoc) => {
@@ -569,96 +646,119 @@ function NotePage({ page }: { page: PageDetail }) {
               );
             }}
           />
+          {reminderHighlight ? (
+            <div
+              aria-hidden="true"
+              data-reminder-highlight="true"
+              data-reminder-block={reminderHighlight.blockId}
+              className="pointer-events-none fixed z-10 rounded-sm bg-area-soft opacity-50 ring-2 ring-area-mid motion-safe:transition-opacity motion-safe:duration-(--dur-2)"
+              style={{
+                top: reminderHighlight.top,
+                left: reminderHighlight.left,
+                width: reminderHighlight.width,
+                height: reminderHighlight.height,
+              }}
+            />
+          ) : null}
         </div>
 
-        {readOnly ? null : (
-          <>
-            <section
-              aria-label={t('notes.panels.label')}
-              className="flex flex-wrap gap-2 lg:hidden"
-            >
-              <Button
-                ref={versionsButton}
-                variant="secondary"
-                size="sm"
-                className="max-lg:min-h-12"
+        <section aria-label={t('notes.panels.label')} className="flex flex-wrap gap-2 lg:hidden">
+          <Button
+            ref={versionsButton}
+            variant="secondary"
+            size="sm"
+            className="max-lg:min-h-12"
+            onClick={() => {
+              setMobilePanel('versions');
+            }}
+          >
+            {t('notes.panels.versionsTab')}
+          </Button>
+          <Button
+            ref={backlinksButton}
+            variant="secondary"
+            size="sm"
+            className="max-lg:min-h-12"
+            onClick={() => {
+              setMobilePanel('backlinks');
+            }}
+          >
+            {t('notes.panels.backlinksTab')}
+          </Button>
+        </section>
+
+        <section
+          aria-label={t('notes.panels.label')}
+          className="mx-auto hidden w-full max-w-[68ch] min-w-0 lg:block"
+        >
+          <Tabs defaultValue="versions">
+            <TabsList aria-label={t('notes.panels.label')}>
+              <TabsTrigger value="versions">{t('notes.panels.versionsTab')}</TabsTrigger>
+              <TabsTrigger value="backlinks">{t('notes.panels.backlinksTab')}</TabsTrigger>
+            </TabsList>
+            <TabsContent value="versions">
+              <VersionPanel
+                pageId={page.id}
+                onBeforeRestore={() => autosave.flushForRestore()}
+                onRestored={(restored) => {
+                  autosave.adoptRestored(restored);
+                }}
+              />
+            </TabsContent>
+            <TabsContent value="backlinks">
+              <BacklinksPanel pageId={page.id} pageTitle={page.title} />
+            </TabsContent>
+          </Tabs>
+        </section>
+
+        <ScreenLayer
+          open={mobilePanel !== null}
+          title={
+            mobilePanel === 'backlinks' ? t('notes.backlinks.title') : t('notes.versions.title')
+          }
+        >
+          <div className="flex min-h-dvh flex-col gap-4 bg-paper p-4">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-xl font-medium text-ink">
+                {mobilePanel === 'backlinks'
+                  ? t('notes.backlinks.title')
+                  : t('notes.versions.title')}
+              </h2>
+              <IconButton
+                label={t('common.close')}
+                size="lg"
                 onClick={() => {
-                  setMobilePanel('versions');
+                  setMobilePanel(null);
                 }}
               >
-                {t('notes.panels.versionsTab')}
-              </Button>
-              <Button
-                ref={backlinksButton}
-                variant="secondary"
-                size="sm"
-                className="max-lg:min-h-12"
-                onClick={() => {
-                  setMobilePanel('backlinks');
-                }}
-              >
-                {t('notes.panels.backlinksTab')}
-              </Button>
-            </section>
-
-            <section
-              aria-label={t('notes.panels.label')}
-              className="mx-auto hidden w-full max-w-[68ch] min-w-0 lg:block"
-            >
-              <Tabs defaultValue="versions">
-                <TabsList aria-label={t('notes.panels.label')}>
-                  <TabsTrigger value="versions">{t('notes.panels.versionsTab')}</TabsTrigger>
-                  <TabsTrigger value="backlinks">{t('notes.panels.backlinksTab')}</TabsTrigger>
-                </TabsList>
-                <TabsContent value="versions">
-                  <VersionPanel pageId={page.id} revision={page.revision} />
-                </TabsContent>
-                <TabsContent value="backlinks">
-                  <BacklinksPanel pageId={page.id} pageTitle={page.title} />
-                </TabsContent>
-              </Tabs>
-            </section>
-
-            <ScreenLayer
-              open={mobilePanel !== null}
-              title={
-                mobilePanel === 'backlinks' ? t('notes.backlinks.title') : t('notes.versions.title')
-              }
-            >
-              <div className="flex min-h-dvh flex-col gap-4 bg-paper p-4">
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="font-display text-xl font-medium text-ink">
-                    {mobilePanel === 'backlinks'
-                      ? t('notes.backlinks.title')
-                      : t('notes.versions.title')}
-                  </h2>
-                  <IconButton
-                    label={t('common.close')}
-                    size="lg"
-                    onClick={() => {
-                      setMobilePanel(null);
-                    }}
-                  >
-                    <X aria-hidden="true" />
-                  </IconButton>
-                </div>
-                <div className="min-h-0 flex-1 overflow-y-auto">
-                  {mobilePanel === 'versions' ? (
-                    <VersionPanel pageId={page.id} revision={page.revision} />
-                  ) : mobilePanel === 'backlinks' ? (
-                    <BacklinksPanel pageId={page.id} pageTitle={page.title} />
-                  ) : null}
-                </div>
-              </div>
-            </ScreenLayer>
-          </>
-        )}
+                <X aria-hidden="true" />
+              </IconButton>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              {mobilePanel === 'versions' ? (
+                <VersionPanel
+                  pageId={page.id}
+                  onBeforeRestore={() => autosave.flushForRestore()}
+                  onRestored={(restored) => {
+                    autosave.adoptRestored(restored);
+                  }}
+                />
+              ) : mobilePanel === 'backlinks' ? (
+                <BacklinksPanel pageId={page.id} pageTitle={page.title} />
+              ) : null}
+            </div>
+          </div>
+        </ScreenLayer>
       </article>
     </NotesShell>
   );
 }
 
-/** Nota na lixeira: o detalhe não é lido (404), então a lista da lixeira identifica a página. */
+/**
+ * Nota na lixeira: caminho suportado da leitura (REV-1-12). O detalhe responde `404`, então a
+ * lista da lixeira identifica a página e a tela mostra só metadados e o aviso, sem editor.
+ * `NotePage` não tem mais ramos de "nota na lixeira": eles eram inalcançáveis.
+ */
 function TrashedLookupPage({ pageId }: { pageId: string }) {
   const t = useT();
   const trash = useQuery({

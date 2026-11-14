@@ -154,6 +154,27 @@ describe('notificações', () => {
     await user.click(await screen.findByRole('button', { name: 'Notificações' }));
     expect(await screen.findByRole('heading', { name: 'Tudo em dia' })).toBeInTheDocument();
   });
+
+  it('clicar numa notificação de lembrete navega para o link da nota e do bloco', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const page = api.addPage('Nota do lembrete');
+    const blockId = api.id();
+    const notification = api.addNotification('Lembrete: revisar o bloco');
+    notification.link = `/anotacoes/${page.id}#b-${blockId}`;
+
+    const { router } = renderApp('/', { api });
+    await user.click(await screen.findByRole('button', { name: /Notificações/ }));
+    const popover = await screen.findByRole('dialog');
+    await user.click(
+      await within(popover).findByRole('link', { name: /Lembrete: revisar o bloco/ }),
+    );
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(`/anotacoes/${page.id}`);
+      expect(router.state.location.hash).toBe(`#b-${blockId}`);
+    });
+  });
 });
 
 describe('atividades', () => {

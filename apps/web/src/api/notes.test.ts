@@ -140,9 +140,26 @@ describe('cliente de Anotações: páginas', () => {
     expect(error.currentRevision).toBe(2);
     expect(error.updatedAt).toBe(api.now);
 
+    // O `409` traz `details`; nenhuma leitura extra da página é necessária (REV-1-17).
+    expect(api.callsTo('GET', `/pages/${page.id}`)).toHaveLength(0);
+
     const server = await getPage(page.id);
     expect(server.revision).toBe(2);
     expect(server.doc).toEqual(primeiro);
+  });
+
+  it('409 sem details ainda relê a página para montar o conflito', async () => {
+    const api = new FakeApi().install();
+    const page = api.addPage('Nota');
+    api.force(`PATCH /pages/${page.id}/content`, 409, 'conflict');
+
+    const error = await failureOf(
+      savePageContent(page.id, { baseRevision: 1, doc: docWith('meu texto', api) }),
+    );
+    expect(isPageContentConflict(error)).toBe(true);
+    if (!isPageContentConflict(error)) throw new Error('Era para ser conflito de revisão.');
+    expect(error.currentRevision).toBe(page.revision);
+    expect(api.callsTo('GET', `/pages/${page.id}`)).toHaveLength(1);
   });
 
   it('move a subárvore para a lixeira, restaura e purga', async () => {

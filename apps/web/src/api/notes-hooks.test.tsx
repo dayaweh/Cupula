@@ -13,6 +13,7 @@ import {
   useMovePage,
   useNoteDbRows,
   useNoteTemplates,
+  usePageBacklinks,
   usePageChildren,
   usePageContent,
   usePageVersions,
@@ -20,6 +21,7 @@ import {
   useSavePageContent,
   useTrashPage,
   useTrashPages,
+  useUpdatePage,
   useUploadPageAttachment,
   type PageContentState,
 } from './notes-hooks.ts';
@@ -149,6 +151,40 @@ describe('hooks de Anotações: árvore', () => {
       expect(titlesOf(lists.result.current.children)).toEqual([]);
       expect(titlesOf(lists.result.current.trash)).toEqual(['Nota']);
     });
+  });
+
+  it('criar uma página invalida os backlinks (o título novo resolve pendências)', async () => {
+    const { api, client, wrapper } = setup();
+    const target = api.addPage('Alvo');
+    const links = renderHook(() => usePageBacklinks(target.id), { wrapper });
+    await waitFor(() => {
+      expect(links.result.current.isSuccess).toBe(true);
+    });
+    links.unmount();
+
+    const create = renderHook(() => useCreatePage(), { wrapper });
+    await act(async () => {
+      await create.result.current.mutateAsync({ title: 'Alvo novo' });
+    });
+
+    expect(client.getQueryState(notesKeys.backlinks(target.id))?.isInvalidated).toBe(true);
+  });
+
+  it('renomear uma página invalida os backlinks (o vínculo pendente resolve)', async () => {
+    const { api, client, wrapper } = setup();
+    const target = api.addPage('Alvo');
+    const links = renderHook(() => usePageBacklinks(target.id), { wrapper });
+    await waitFor(() => {
+      expect(links.result.current.isSuccess).toBe(true);
+    });
+    links.unmount();
+
+    const update = renderHook(() => useUpdatePage(), { wrapper });
+    await act(async () => {
+      await update.result.current.mutateAsync({ id: target.id, input: { title: 'Alvo novo' } });
+    });
+
+    expect(client.getQueryState(notesKeys.backlinks(target.id))?.isInvalidated).toBe(true);
   });
 });
 

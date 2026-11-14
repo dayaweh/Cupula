@@ -25,6 +25,7 @@ import {
   type QueryClient,
   type QueryKey,
 } from '@tanstack/react-query';
+import { useCallback } from 'react';
 import * as api from './notes.ts';
 
 /**
@@ -315,6 +316,7 @@ export function useCreatePage() {
         notesKeys.recent(RECENT_NOTES_LIMIT),
         notesKeys.linkTargetsAll,
         notesKeys.graphAll,
+        notesKeys.backlinksAll,
         notesKeys.search,
       ];
       if (input.inbox === true) {
@@ -357,6 +359,7 @@ export function useUpdatePage() {
         notesKeys.inbox,
         notesKeys.graphAll,
         notesKeys.linkTargetsAll,
+        notesKeys.backlinksAll,
         notesKeys.search,
       ]);
     },
@@ -450,6 +453,22 @@ export function useCreatePageVersion() {
       api.createPageVersion(pageId, label === undefined ? {} : { label }),
     onSuccess: (_version, variables) => invalidate(client, [notesKeys.versions(variables.pageId)]),
   });
+}
+
+/**
+ * Retrato de fim de sessão (seção 2.6, REV-1-09). Chamado depois do flush ao sair da nota,
+ * ao esconder a aba por tempo e ao fechar. Devolve a versão criada, ou `null` quando o
+ * documento não mudou; nesse caso nada é invalidado. É best-effort: falhar aqui não bloqueia
+ * a navegação nem perde o texto (que já foi salvo pelo flush).
+ */
+export function useSessionEndSnapshot(pageId: string): () => Promise<void> {
+  const client = useQueryClient();
+  return useCallback(async () => {
+    const result = await api.createSessionEndVersion(pageId);
+    if (result.version !== null) {
+      await client.invalidateQueries({ queryKey: notesKeys.versions(pageId) });
+    }
+  }, [client, pageId]);
 }
 
 export interface RestorePageVersionVariables {

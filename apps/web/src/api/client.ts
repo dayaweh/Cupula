@@ -20,6 +20,8 @@ export interface ApiErrorOptions {
   status: number;
   /** Espera pedida pelo servidor em `Retry-After`, em milissegundos. */
   retryAfterMs?: number | undefined;
+  /** `details` do envelope de erro (ex.: `currentRevision` no `409` de conteúdo). */
+  details?: Record<string, unknown> | undefined;
 }
 
 /** Todo erro de chamada à API chega às telas nesta forma. */
@@ -27,6 +29,7 @@ export class ApiError extends Error {
   readonly code: ApiErrorCode;
   readonly status: number;
   readonly retryAfterMs: number | undefined;
+  readonly details: Record<string, unknown> | undefined;
 
   constructor(options: ApiErrorOptions) {
     super(options.message);
@@ -34,6 +37,7 @@ export class ApiError extends Error {
     this.code = options.code;
     this.status = options.status;
     this.retryAfterMs = options.retryAfterMs;
+    this.details = options.details;
   }
 }
 
@@ -135,6 +139,7 @@ async function toApiError(response: Response): Promise<ApiError> {
     message: parsed.data.error.message,
     status: response.status,
     retryAfterMs,
+    details: parsed.data.error.details,
   });
 }
 

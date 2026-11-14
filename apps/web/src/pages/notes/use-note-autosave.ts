@@ -3,7 +3,12 @@ import type { SaveState } from '@cupula/editor';
 import { t } from '@cupula/i18n';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { contentStateOf, notesKeys, useSavePageContent } from '../../api/notes-hooks.ts';
+import {
+  contentStateOf,
+  notesKeys,
+  useSavePageContent,
+  useSessionEndSnapshot,
+} from '../../api/notes-hooks.ts';
 import {
   createPageVersion,
   getPage,
@@ -27,6 +32,35 @@ import type { ConflictAction } from './conflict-bar.tsx';
 /** Debounce do autosave (seção 7.4). */
 export const NOTE_AUTOSAVE_DELAY_MS = 800;
 
+/**
+ * Tempo com a aba escondida que conta como "saída" para o retrato de fim de sessão (2.6).
+ * Um Alt+Tab rápido não cria versão; cinco minutos escondido, sim.
+ */
+export const NOTE_HIDDEN_SESSION_END_MS = 5 * 60_000;
+
+/**
+ * Flush da nota aberta, registrado por `useNoteAutosave`. A árvore vive na casca e pode
+ * mandar para a lixeira a nota que está sendo editada no conteúdo; antes do `DELETE`, ela
+ * espera o texto pendente chegar ao servidor (senão o flush do desmonte receberia `404`).
+ */
+const pendingFlushes = new Map<string, () => Promise<boolean>>();
+
+export function registerPendingSaveFlush(
+  pageId: string,
+  flush: () => Promise<boolean>,
+): () => void {
+  pendingFlushes.set(pageId, flush);
+  return () => {
+    if (pendingFlushes.get(pageId) === flush) pendingFlushes.delete(pageId);
+  };
+}
+
+/** `true` quando não há nada pendente ou quando o texto pendente foi salvo. */
+export async function flushPendingSave(pageId: string): Promise<boolean> {
+  const flush = pendingFlushes.get(pageId);
+  return flush === undefined ? true : flush();
+}
+
 export interface NoteAutosaveOptions {
   readonly pageId: string;
   /** Documento do servidor; muda quando a página é recarregada ou restaurada. */
@@ -48,6 +82,15 @@ export interface NoteAutosave {
   onDocChange(doc: EditorDoc): void;
   /** Adianta o debounce; usado na saída da rota, ao esconder a aba e ao fechar. */
   flush(): void;
+  /**
+   * Espera a gravação em curso e drena o debounce; devolve a revisão resultante ou `null`
+   * quando o texto local não chegou ao servidor (a operação dependente deve parar).
+   */
+  flushForRestore: () => Promise<number | null>;
+  /** Flush antes de mandar esta nota para a lixeira; `false` aborta a exclusão. */
+  flushBeforeTrash: () => Promise<boolean>;
+  /** Adota o documento devolvido por uma restauração de versão, mesmo com edição pendente. */
+  adoptRestored: (page: PageDetail) => void;
   /** Nova tentativa depois de um erro de rede/500. */
   retry(): void;
   /** "Manter a minha": reenvia o texto local com a revisão atual do servidor. */
@@ -81,7 +124,14 @@ export function useNoteAutosave({
   const flushWanted = useRef(false);
   const timer = useRef<number | null>(null);
   const conflictRef = useRef<PageContentConflictError | null>(null);
-  const saveNowRef = useRef<() => Promise<void>>(() => Promise.resolve());
+  /** Promessa da gravação em curso, para `flush` esperar em vez de duplicar o PATCH. */
+  const inflight = useRef<Promise<boolean> | null>(null);
+  /** Houve edição desde que esta nota abriu? (evita pedir versão de sessão sem mudança) */
+  const sessionEdited = useRef(false);
+  /** O retrato de fim de sessão já foi pedido para o estado atual do documento. */
+  const sessionEndSent = useRef(false);
+  const requestSessionEnd = useSessionEndSnapshot(pageId);
+  const saveNowRef = useRef<() => Promise<boolean>>(() => Promise.resolve(true));
 
   const schedule = useCallback(() => {
     if (timer.current !== null) window.clearTimeout(timer.current);
@@ -112,43 +162,57 @@ export function useNoteAutosave({
     setState('saved');
   }, []);
 
-  const saveNow = useCallback(async () => {
-    if (readOnly || conflictRef.current !== null || !dirty.current || saving.current) return;
+  const saveNow = useCallback((): Promise<boolean> => {
+    if (readOnly) return Promise.resolve(true);
+    if (conflictRef.current !== null) return Promise.resolve(false);
+    if (!dirty.current) return Promise.resolve(true);
+    // Uma gravação em curso já leva o texto mais recente disponível; quem pediu flush espera
+    // por ela em vez de disparar uma segunda requisição.
+    if (saving.current) return inflight.current ?? Promise.resolve(false);
 
-    const candidate = docRef.current;
-    saving.current = true;
-    setState('saving');
-    let succeeded = false;
+    const run = (async (): Promise<boolean> => {
+      const candidate = docRef.current;
+      saving.current = true;
+      setState('saving');
+      let succeeded = false;
+      let drained = true;
 
-    try {
-      const result = await save.mutateAsync({
-        pageId,
-        input: { baseRevision: baseRevision.current, doc: candidate },
-      });
-      baseRevision.current = result.revision;
-      succeeded = true;
-      // Chegou edição nova enquanto a gravação corria? Ela fica para o próximo ciclo.
-      if (docRef.current === candidate) {
-        dirty.current = false;
-        setState('saved');
-      } else {
-        setState('unsaved');
-      }
-    } catch (error) {
-      applyError(error);
-    } finally {
-      saving.current = false;
-      if (succeeded && dirty.current) {
-        if (flushWanted.current) {
-          flushWanted.current = false;
-          void saveNowRef.current();
+      try {
+        const result = await save.mutateAsync({
+          pageId,
+          input: { baseRevision: baseRevision.current, doc: candidate },
+        });
+        baseRevision.current = result.revision;
+        succeeded = true;
+        // Chegou edição nova enquanto a gravação corria? Ela fica para o próximo ciclo.
+        if (docRef.current === candidate) {
+          dirty.current = false;
+          setState('saved');
         } else {
-          schedule();
+          setState('unsaved');
         }
-      } else if (!succeeded) {
-        flushWanted.current = false;
+      } catch (error) {
+        applyError(error);
+      } finally {
+        saving.current = false;
+        inflight.current = null;
+        if (succeeded && dirty.current) {
+          if (flushWanted.current) {
+            flushWanted.current = false;
+            // Quem chamou `flush` quer o documento inteiro no servidor: drena agora.
+            drained = await saveNowRef.current();
+          } else {
+            schedule();
+          }
+        } else if (!succeeded) {
+          flushWanted.current = false;
+        }
       }
-    }
+      return succeeded && drained && !dirty.current;
+    })();
+
+    inflight.current = run;
+    return run;
   }, [applyError, pageId, readOnly, save, schedule]);
 
   useEffect(() => {
@@ -161,6 +225,8 @@ export function useNoteAutosave({
       setDoc(next);
       if (readOnly) return;
       dirty.current = true;
+      sessionEdited.current = true;
+      sessionEndSent.current = false;
       // Com conflito aberto o autosave fica congelado, mas o texto local continua aceito.
       if (conflictRef.current === null) {
         setState('unsaved');
@@ -179,6 +245,52 @@ export function useNoteAutosave({
     }
     void saveNowRef.current();
   }, [readOnly]);
+
+  /**
+   * Espera a gravação em curso, drena o debounce e devolve a revisão em que a próxima
+   * operação (restaurar versão) pode se apoiar. `null` significa que o texto local **não**
+   * chegou ao servidor: a operação que depende dele deve parar, não seguir em frente.
+   */
+  const flushForRestore = useCallback(async (): Promise<number | null> => {
+    if (readOnly) return baseRevision.current;
+    if (timer.current !== null) {
+      window.clearTimeout(timer.current);
+      timer.current = null;
+    }
+    if (dirty.current) flushWanted.current = true;
+    // `saveNow` já drena tudo o que estava pendente quando `flushWanted` está ligado.
+    const saved = await saveNowRef.current();
+    if (!saved || dirty.current) return null;
+    return baseRevision.current;
+  }, [readOnly]);
+
+  /** Flush antes de mandar a nota aberta para a lixeira; `false` aborta a exclusão. */
+  const flushBeforeTrash = useCallback(async (): Promise<boolean> => {
+    return (await flushForRestore()) !== null;
+  }, [flushForRestore]);
+
+  /**
+   * Fim de sessão (seção 2.6, REV-1-09): só pede o retrato quando houve edição nesta sessão e
+   * depois que o flush confirmou o texto no servidor. A chamada é best-effort e nunca segura a
+   * navegação — o texto já está salvo pelo autosave.
+   */
+  const finishSession = useCallback(() => {
+    if (readOnly || !sessionEdited.current || sessionEndSent.current) return;
+    sessionEndSent.current = true;
+    void (async () => {
+      const revision = await flushForRestore();
+      if (revision === null) {
+        // O texto não chegou ao servidor; um novo fim de sessão pode tentar de novo.
+        sessionEndSent.current = false;
+        return;
+      }
+      try {
+        await requestSessionEnd();
+      } catch {
+        // Falhar aqui não muda o que a pessoa vê: o documento já está salvo.
+      }
+    })();
+  }, [flushForRestore, readOnly, requestSessionEnd]);
 
   const retry = useCallback(() => {
     if (readOnly || conflictRef.current !== null) return;
@@ -223,39 +335,59 @@ export function useNoteAutosave({
     }
   }, [adopt, applyError, client, pageId]);
 
+  /** Adota o documento devolvido por uma restauração de versão, mesmo com edição pendente. */
+  const adoptRestored = useCallback(
+    (page: PageDetail) => {
+      conflictRef.current = null;
+      setConflict(null);
+      adopt(page);
+    },
+    [adopt],
+  );
+
   /**
-   * A API da fase 1 cria uma versão a partir do conteúdo **atual** do servidor. Para guardar o
-   * texto local, a sequência é: grava o meu, cria a versão manual (que passa a ser a minha) e
-   * regrava o documento do servidor por cima. Ao fim, o servidor volta ao que era e a minha
-   * cópia fica no histórico com o rótulo "Cópia em conflito" (seção 2.7).
+   * "Salvar cópia e usar a do servidor" (seção 2.7), em ordem segura:
+   *
+   * 1. lê o documento do servidor e **já o guarda como versão** — antes de qualquer escrita;
+   * 2. grava o texto local com a revisão lida (a do `409` pode ter envelhecido);
+   * 3. cria a versão manual "Cópia em conflito" com o texto local;
+   * 4. só depois de (3) confirmar troca o servidor de volta para o documento do passo 1.
+   *
+   * Qualquer falha antes de (4) mantém o texto local no editor e a barra de conflito aberta;
+   * nada é descartado. Assim os dois textos ficam recuperáveis mesmo se a rede cair no meio.
    */
   const saveConflictCopy = useCallback(async (): Promise<boolean> => {
-    const active = conflictRef.current;
-    if (active === null) return false;
+    if (conflictRef.current === null) return false;
 
     setConflictBusy('copy');
     try {
       const server = await getPage(pageId);
+      await createPageVersion(pageId, { label: t('notes.conflict.serverCopyLabel') });
+
       const mine = docRef.current;
       const saved = await savePageContent(pageId, {
-        baseRevision: active.currentRevision,
+        baseRevision: server.revision,
         doc: mine,
       });
       baseRevision.current = saved.revision;
 
       await createPageVersion(pageId, { label: t('notes.conflict.copyLabel') });
 
-      await savePageContent(pageId, {
+      const restored = await savePageContent(pageId, {
         baseRevision: saved.revision,
         doc: server.doc,
       });
 
-      const finalPage = await getPage(pageId);
+      const finalPage: PageDetail = {
+        ...server,
+        doc: server.doc,
+        revision: restored.revision,
+        contentUpdatedAt: restored.updatedAt,
+        updatedAt: restored.updatedAt,
+      };
       client.setQueryData(notesKeys.page(pageId), finalPage);
       client.setQueryData(notesKeys.pageContent(pageId), contentStateOf(finalPage));
-      conflictRef.current = null;
-      setConflict(null);
-      adopt(finalPage);
+      adoptRestored(finalPage);
       await client.invalidateQueries({ queryKey: notesKeys.versions(pageId) });
       return true;
     } catch (error) {
@@ -264,7 +396,7 @@ export function useNoteAutosave({
     } finally {
       setConflictBusy(null);
     }
-  }, [adopt, applyError, client, pageId]);
+  }, [adoptRestored, applyError, client, pageId]);
 
   // Documento novo vindo de fora (restauração, recarga ou outra tela): só adota sem edição local.
   useEffect(() => {
@@ -287,18 +419,38 @@ export function useNoteAutosave({
     }
   }, [readOnly, revision, serverDoc, serverRevision]);
 
-  // Saída da rota, aba escondida e janela fechando: adianta o debounce.
+  // Saída da rota, aba escondida e janela fechando: adianta o debounce e, quando houve edição,
+  // pede o retrato de fim de sessão depois que o texto chegou ao servidor.
   const flushRef = useRef(flush);
   useEffect(() => {
     flushRef.current = flush;
   }, [flush]);
+  const finishSessionRef = useRef(finishSession);
+  useEffect(() => {
+    finishSessionRef.current = finishSession;
+  }, [finishSession]);
 
   useEffect(() => {
+    let hiddenTimer: number | null = null;
+
     const onVisibility = () => {
-      if (document.visibilityState === 'hidden') flushRef.current();
+      if (document.visibilityState === 'hidden') {
+        flushRef.current();
+        if (hiddenTimer !== null) window.clearTimeout(hiddenTimer);
+        hiddenTimer = window.setTimeout(() => {
+          hiddenTimer = null;
+          finishSessionRef.current();
+        }, NOTE_HIDDEN_SESSION_END_MS);
+        return;
+      }
+      if (hiddenTimer !== null) {
+        window.clearTimeout(hiddenTimer);
+        hiddenTimer = null;
+      }
     };
     const onLeave = () => {
       flushRef.current();
+      finishSessionRef.current();
     };
 
     document.addEventListener('visibilitychange', onVisibility);
@@ -309,11 +461,16 @@ export function useNoteAutosave({
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pagehide', onLeave);
       window.removeEventListener('beforeunload', onLeave);
+      if (hiddenTimer !== null) {
+        window.clearTimeout(hiddenTimer);
+        hiddenTimer = null;
+      }
       if (timer.current !== null) {
         window.clearTimeout(timer.current);
         timer.current = null;
       }
       flushRef.current();
+      finishSessionRef.current();
     };
   }, []);
 
@@ -325,6 +482,9 @@ export function useNoteAutosave({
     conflictBusy,
     onDocChange,
     flush,
+    flushForRestore,
+    flushBeforeTrash,
+    adoptRestored,
     retry,
     keepMine,
     useServer,

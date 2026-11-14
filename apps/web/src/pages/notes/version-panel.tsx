@@ -1,6 +1,6 @@
 import type { MessageKey } from '@cupula/i18n';
 import { formatBytes, formatDateTime } from '@cupula/i18n';
-import type { PageVersionSummary } from '@cupula/contracts';
+import type { PageVersionRestoreResult, PageVersionSummary } from '@cupula/contracts';
 import { useT } from '@cupula/i18n/react';
 import { NoteEditor } from '@cupula/editor';
 import {
@@ -50,11 +50,16 @@ const NOOP_UPLOAD = () => undefined;
 
 export interface VersionPanelProps {
   readonly pageId: string;
-  /** Revisão atual da nota; é a `baseRevision` de uma restauração. */
-  readonly revision: number;
+  /**
+   * Faz o flush do autosave antes de restaurar e devolve a `baseRevision` que o servidor
+   * aceita. `null` quer dizer que a edição pendente não foi salva: a restauração não roda.
+   */
+  readonly onBeforeRestore: () => Promise<number | null>;
+  /** Depois de restaurar, adota o documento devolvido (sem deixar o autosave sobrescrever). */
+  readonly onRestored: (page: PageVersionRestoreResult) => void;
 }
 
-export function VersionPanel({ pageId, revision }: VersionPanelProps) {
+export function VersionPanel({ pageId, onBeforeRestore, onRestored }: VersionPanelProps) {
   const t = useT();
   const { toast } = useToast();
   const notifyError = useErrorToast();
@@ -64,6 +69,7 @@ export function VersionPanel({ pageId, revision }: VersionPanelProps) {
   const create = useCreatePageVersion();
   const restore = useRestorePageVersion();
   const [restoreTarget, setRestoreTarget] = useState<PageVersionSummary | null>(null);
+  const [preparing, setPreparing] = useState(false);
   const previewTitleId = useId();
 
   const items = versions.data?.pages.flatMap((page) => page.items) ?? [];
@@ -84,25 +90,43 @@ export function VersionPanel({ pageId, revision }: VersionPanelProps) {
 
   const confirmRestore = () => {
     const target = restoreTarget;
-    if (!target) return;
-    restore.mutate(
-      { pageId, versionId: target.id, input: { baseRevision: revision } },
-      {
-        onSuccess: (result) => {
-          setRestoreTarget(null);
-          setSelectedId(null);
-          toast({
-            tone: result.partial ? 'warning' : 'success',
-            title: result.partial
-              ? t('notes.versions.restoredPartial')
-              : t('notes.versions.restored'),
-          });
+    if (!target || preparing || restore.isPending) return;
+
+    void (async () => {
+      setPreparing(true);
+      // O autosave pode ter uma edição no debounce; restaurar por cima dela daria 409
+      // contra a própria restauração. Flush primeiro e usa a revisão que o servidor aceita.
+      let baseRevision: number | null = null;
+      try {
+        baseRevision = await onBeforeRestore();
+      } finally {
+        setPreparing(false);
+      }
+      if (baseRevision === null) {
+        toast({ tone: 'danger', title: t('notes.versions.restoreUnsaved') });
+        return;
+      }
+
+      restore.mutate(
+        { pageId, versionId: target.id, input: { baseRevision } },
+        {
+          onSuccess: (result) => {
+            setRestoreTarget(null);
+            setSelectedId(null);
+            onRestored(result);
+            toast({
+              tone: result.partial ? 'warning' : 'success',
+              title: result.partial
+                ? t('notes.versions.restoredPartial')
+                : t('notes.versions.restored'),
+            });
+          },
+          onError: (error) => {
+            notifyError(error, t('notes.versions.restoreFailed'));
+          },
         },
-        onError: (error) => {
-          notifyError(error, t('notes.versions.restoreFailed'));
-        },
-      },
-    );
+      );
+    })();
   };
 
   return (
@@ -282,7 +306,7 @@ export function VersionPanel({ pageId, revision }: VersionPanelProps) {
               <Button variant="secondary">{t('common.cancel')}</Button>
             </AlertDialogCancel>
             <AlertDialogAction asChild>
-              <Button loading={restore.isPending} onClick={confirmRestore}>
+              <Button loading={restore.isPending || preparing} onClick={confirmRestore}>
                 {t('notes.versions.restoreConfirm')}
               </Button>
             </AlertDialogAction>

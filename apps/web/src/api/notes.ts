@@ -8,6 +8,7 @@ import {
   noteTemplateListSchema,
   noteTemplateSummarySchema,
   okSchema,
+  pageContentConflictDetailsSchema,
   pageContentResultSchema,
   pageDetailSchema,
   pageGraphSchema,
@@ -20,6 +21,7 @@ import {
   pageVersionDetailSchema,
   pageVersionListSchema,
   pageVersionRestoreResultSchema,
+  pageVersionSessionEndResultSchema,
   pageVersionSummarySchema,
   type CursorQuery,
   type FileMeta,
@@ -53,6 +55,7 @@ import {
   type PageVersionList,
   type PageVersionRestoreInput,
   type PageVersionRestoreResult,
+  type PageVersionSessionEndResult,
   type PageVersionSummary,
   type PageVersionCreateInput,
 } from '@cupula/contracts';
@@ -87,9 +90,9 @@ export interface PageContentConflictOptions {
 /**
  * `409` de `PATCH /pages/:id/content`.
  *
- * O cliente da fase 0 (`client.ts`) transforma o envelope de erro em `ApiError` mas não guarda
- * `details`; em vez de mexer nesse arquivo, a revisão atual é relida de `GET /pages/:id` — o
- * conflito é raro e a barra de resolução precisa do número exato. O documento local **não** é
+ * O envelope de erro traz `details: { currentRevision, updatedAt }` (contrato 2.7); quando
+ * vier, a barra de conflito usa esses números direto, sem nova leitura. O `GET /pages/:id`
+ * fica só como recurso para um `409` antigo/sem `details`. O documento local **não** é
  * tocado: quem chamou mantém o texto na tela até a pessoa escolher uma das três saídas.
  */
 export class PageContentConflictError extends Error {
@@ -215,8 +218,20 @@ export async function savePageContent(
     });
   } catch (error) {
     if (!isApiError(error) || error.status !== 409) throw error;
-    // Sem `details` no ApiError, a revisão atual vem de uma leitura da página. Se essa
-    // leitura falhar, o erro original é o que sobe (a pessoa tenta de novo).
+
+    // Caminho normal: o próprio 409 diz a revisão e o instante do conflito.
+    const details = pageContentConflictDetailsSchema.safeParse(error.details);
+    if (details.success) {
+      throw new PageContentConflictError({
+        pageId: id,
+        currentRevision: details.data.currentRevision,
+        updatedAt: details.data.updatedAt,
+        cause: error,
+      });
+    }
+
+    // Compatibilidade com um 409 sem `details`: relê a página. Se a leitura falhar, o erro
+    // original é o que sobe (a pessoa tenta de novo) — nunca um conflito inventado.
     let page: PageDetail;
     try {
       page = await getPage(id);
@@ -306,6 +321,17 @@ export const restorePageVersion = (
     path: `/pages/${encode(pageId)}/versions/${encode(versionId)}/restore`,
     body: input,
     schema: pageVersionRestoreResultSchema,
+  });
+
+/**
+ * Retrato automático de "sair da tela" (seção 2.6, REV-1-09). O servidor decide se o documento
+ * mudou desde a última versão; `version: null` quer dizer que nada foi criado.
+ */
+export const createSessionEndVersion = (pageId: string): Promise<PageVersionSessionEndResult> =>
+  apiRequest({
+    method: 'POST',
+    path: `/pages/${encode(pageId)}/versions/session-end`,
+    schema: pageVersionSessionEndResultSchema,
   });
 
 export const listPageBacklinks = (

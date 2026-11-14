@@ -72,6 +72,25 @@ function otherTabWrote(api: FakeApi, text: string): EditorDoc {
   return serverDoc;
 }
 
+/** Abre uma nota, digita e provoca o 409 de outra aba; devolve a barra de conflito. */
+async function conflictOf(api: FakeApi): Promise<HTMLElement> {
+  const user = userEvent.setup();
+  const page = api.addPage('Nota disputada');
+  await openPage(api, page.id);
+  const editor = editorOf('Nota disputada');
+  await user.click(editor);
+  await user.keyboard('meu texto');
+
+  otherTabWrote(api, 'outra aba');
+  act(() => {
+    window.dispatchEvent(new Event('pagehide'));
+  });
+
+  const bar = await screen.findByRole('alert', { name: 'A nota mudou em outra aba' });
+  expect(editor.textContent).toContain('meu texto');
+  return bar;
+}
+
 describe('nota aberta', () => {
   it('mostra título editável, editor e estado de salvamento', async () => {
     const api = new FakeApi();
@@ -263,24 +282,6 @@ describe('autosave', () => {
 });
 
 describe('conflito 409', () => {
-  async function conflictOf(api: FakeApi): Promise<HTMLElement> {
-    const user = userEvent.setup();
-    const page = api.addPage('Nota disputada');
-    await openPage(api, page.id);
-    const editor = editorOf('Nota disputada');
-    await user.click(editor);
-    await user.keyboard('meu texto');
-
-    otherTabWrote(api, 'outra aba');
-    act(() => {
-      window.dispatchEvent(new Event('pagehide'));
-    });
-
-    const bar = await screen.findByRole('alert', { name: 'A nota mudou em outra aba' });
-    expect(editor.textContent).toContain('meu texto');
-    return bar;
-  }
-
   it('"manter a minha" regrava o texto local com a revisão atual', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
@@ -430,5 +431,213 @@ describe('seletores da nota', () => {
       });
     });
     expect(await screen.findByText('Lembrete criado')).toBeInTheDocument();
+  });
+});
+
+describe('restaurar versão com autosave pendente (REV-1-07)', () => {
+  it('faz flush antes, usa a revisão salva e adota o documento restaurado', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const page = api.addPage('Nota com versão');
+    const version = api.addVersion(page.id, 'manual', 'Rascunho antigo');
+    const record = api.pages[0];
+    if (!record) throw new Error('Página do teste não encontrada no fake.');
+    record.doc = docWith('texto do servidor', api);
+    record.revision = 2;
+    const stored = api.pageVersions.find((item) => item.id === version.id);
+    if (!stored) throw new Error('Versão do teste não encontrada no fake.');
+    stored.doc = docWith('versão antiga', api);
+
+    await openPage(api, page.id);
+    const contentPath = `/pages/${page.id}/content`;
+    await user.click(editorOf('Nota com versão'));
+    await user.keyboard(' edição pendente');
+    expect(api.callsTo('PATCH', contentPath)).toHaveLength(0);
+
+    const panel = screen.getByRole('region', { name: 'Versões da nota' });
+    await user.click(within(panel).getByRole('button', { name: /Rascunho antigo/ }));
+    await user.click(within(panel).getByRole('button', { name: 'Restaurar esta versão' }));
+    const dialog = await screen.findByRole('alertdialog', { name: /Restaurar a versão de/ });
+    await user.click(within(dialog).getByRole('button', { name: 'Restaurar' }));
+
+    const restorePath = `/pages/${page.id}/versions/${version.id}/restore`;
+    await waitFor(() => {
+      expect(api.callsTo('POST', restorePath)).toHaveLength(1);
+    });
+    // O flush gravou a edição pendente (revisão 3) antes; restaurar usa essa revisão.
+    expect(api.callsTo('PATCH', contentPath)).toHaveLength(1);
+    expect(JSON.stringify(api.callsTo('PATCH', contentPath)[0]?.body)).toContain('edição pendente');
+    expect(api.callsTo('POST', restorePath)[0]?.body).toEqual({ baseRevision: 3 });
+
+    // Nenhum 409 contra a própria restauração, e o editor mostra o documento restaurado.
+    expect(
+      screen.queryByRole('alert', { name: 'A nota mudou em outra aba' }),
+    ).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(editorOf('Nota com versão').textContent).toContain('versão antiga');
+    });
+    expect(editorOf('Nota com versão').textContent).not.toContain('edição pendente');
+  });
+});
+
+describe('lembrete de bloco (REV-1-08)', () => {
+  it('lê o hash, rola até o bloco e o realça', async () => {
+    const api = new FakeApi();
+    const blockId = api.id();
+    const doc: EditorDoc = {
+      type: 'doc',
+      attrs: { version: 1 },
+      content: [
+        {
+          type: 'paragraph',
+          attrs: { blockId: api.id() },
+          content: [{ type: 'text', text: 'Antes' }],
+        },
+        {
+          type: 'paragraph',
+          attrs: { blockId },
+          content: [{ type: 'text', text: 'Trecho do lembrete' }],
+        },
+      ],
+    };
+    const page = api.addPage('Nota com lembrete', { doc });
+
+    renderApp(`/anotacoes/${page.id}#b-${blockId}`, { api });
+    await screen.findByRole('textbox', { name: 'Título da nota' }, { timeout: LAZY_TIMEOUT });
+
+    expect(
+      await screen.findByText('Trecho do lembrete', undefined, { timeout: LAZY_TIMEOUT }),
+    ).toBeInTheDocument();
+    const highlighted = await waitFor(() => {
+      const element = document.querySelector<HTMLElement>('[data-reminder-highlight="true"]');
+      expect(element).not.toBeNull();
+      return element;
+    });
+    expect(highlighted).toHaveAttribute('data-reminder-block', blockId);
+  });
+});
+
+describe('fim de sessão (REV-1-09)', () => {
+  it('pede a versão de fim de sessão ao sair, depois do flush', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const page = api.addPage('Nota de sessão');
+    await openPage(api, page.id);
+    const contentPath = `/pages/${page.id}/content`;
+
+    await user.click(editorOf('Nota de sessão'));
+    await user.keyboard('texto da sessão');
+    expect(api.callsTo('PATCH', contentPath)).toHaveLength(0);
+
+    await user.click(screen.getByRole('link', { name: 'Todas as anotações' }));
+    await screen.findByRole('heading', { level: 1, name: 'Anotações' }, { timeout: LAZY_TIMEOUT });
+
+    const sessionPath = `/pages/${page.id}/versions/session-end`;
+    await waitFor(() => {
+      expect(api.callsTo('POST', sessionPath)).toHaveLength(1);
+    });
+    const order = api.calls.map((call) => `${call.method} ${call.path}`);
+    expect(order.indexOf(`PATCH ${contentPath}`)).toBeLessThan(
+      order.indexOf(`POST ${sessionPath}`),
+    );
+  });
+
+  it('não pede versão de sessão quando nada foi editado', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const page = api.addPage('Nota intocada');
+    await openPage(api, page.id);
+
+    await user.click(screen.getByRole('link', { name: 'Todas as anotações' }));
+    await screen.findByRole('heading', { level: 1, name: 'Anotações' }, { timeout: LAZY_TIMEOUT });
+
+    expect(api.callsTo('POST', `/pages/${page.id}/versions/session-end`)).toHaveLength(0);
+  });
+
+  it('pede a versão de fim de sessão ao fechar a janela', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const page = api.addPage('Nota fechada');
+    await openPage(api, page.id);
+
+    await user.click(editorOf('Nota fechada'));
+    await user.keyboard('texto antes de fechar');
+    act(() => {
+      window.dispatchEvent(new Event('pagehide'));
+    });
+
+    await waitFor(() => {
+      expect(api.callsTo('POST', `/pages/${page.id}/versions/session-end`)).toHaveLength(1);
+    });
+  });
+});
+
+describe('apagar a nota aberta (REV-1-22)', () => {
+  it('salva a última digitação antes do DELETE', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const page = api.addPage('Nota aberta');
+    await openPage(api, page.id);
+    const contentPath = `/pages/${page.id}/content`;
+
+    await user.click(editorOf('Nota aberta'));
+    await user.keyboard('última digitação');
+    expect(api.callsTo('PATCH', contentPath)).toHaveLength(0);
+
+    await user.click(screen.getByRole('button', { name: 'Mais opções de Nota aberta' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Mover para a lixeira' }));
+    const dialog = await screen.findByRole('alertdialog', {
+      name: 'Mover "Nota aberta" para a lixeira?',
+    });
+    await user.click(within(dialog).getByRole('button', { name: 'Mover para a lixeira' }));
+
+    await waitFor(() => {
+      expect(api.callsTo('DELETE', `/pages/${page.id}`)).toHaveLength(1);
+    });
+    const order = api.calls.map((call) => `${call.method} ${call.path}`);
+    expect(order.indexOf(`PATCH ${contentPath}`)).toBeLessThan(
+      order.indexOf(`DELETE /pages/${page.id}`),
+    );
+    expect(JSON.stringify(api.pages[0]?.doc)).toContain('última digitação');
+  });
+});
+
+describe('salvar cópia e usar a do servidor (REV-1-23)', () => {
+  it('versiona o texto do servidor antes de trocar e mantém o local se a troca falhar', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const bar = await conflictOf(api);
+    const page = api.pages[0];
+    if (!page) throw new Error('Página do teste não encontrada no fake.');
+
+    // A troca final (o PATCH que devolve o documento "outra aba") falha.
+    api.forceWhen(
+      `PATCH /pages/${page.id}/content`,
+      (call) => JSON.stringify(call.body).includes('outra aba'),
+      500,
+      'internal_error',
+    );
+
+    await user.click(
+      within(bar).getByRole('button', { name: 'Salvar cópia e usar a do servidor' }),
+    );
+
+    await waitFor(() => {
+      expect(
+        api.pageVersions.some((version) => version.label === 'Cópia do servidor em conflito'),
+      ).toBe(true);
+      expect(api.pageVersions.some((version) => version.label === 'Cópia em conflito')).toBe(true);
+    });
+    const serverCopy = api.pageVersions.find(
+      (version) => version.label === 'Cópia do servidor em conflito',
+    );
+    const mineCopy = api.pageVersions.find((version) => version.label === 'Cópia em conflito');
+    expect(JSON.stringify(serverCopy?.doc)).toContain('outra aba');
+    expect(JSON.stringify(mineCopy?.doc)).toContain('meu texto');
+
+    // A troca falhou: o editor continua com o texto local e a barra segue aberta.
+    expect(editorOf('Nota disputada').textContent).toContain('meu texto');
+    expect(screen.getByRole('alert', { name: 'A nota mudou em outra aba' })).toBeInTheDocument();
+    expect(JSON.stringify(api.pages[0]?.doc)).toContain('meu texto');
   });
 });

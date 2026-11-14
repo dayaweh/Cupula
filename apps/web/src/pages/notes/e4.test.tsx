@@ -285,6 +285,29 @@ describe('grafo de links', () => {
 });
 
 describe('lixeira', () => {
+  it('abre a nota na lixeira em leitura, a partir da lista', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const page = api.addPage('Nota arquivada');
+    markDeleted(api, page.id);
+
+    const { router } = renderApp('/anotacoes/lixeira', { api });
+    await screen.findByRole('heading', { level: 1, name: 'Lixeira' }, { timeout: LAZY_TIMEOUT });
+
+    await user.click(
+      await screen.findByRole('link', { name: 'Abrir a nota na lixeira: Nota arquivada' }),
+    );
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(`/anotacoes/${page.id}`);
+    });
+    expect(
+      await screen.findByRole('heading', { name: 'Nota arquivada' }, { timeout: LAZY_TIMEOUT }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Esta nota está na lixeira')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+  });
+
   it('restaura, exclui de vez e esvazia com confirmação', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();

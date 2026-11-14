@@ -15,6 +15,7 @@ import {
 } from '@cupula/ui';
 import { Bell, Check } from 'lucide-react';
 import { useState } from 'react';
+import { Link } from 'react-router';
 import { describeError, useErrorToast } from '../api/feedback.ts';
 import {
   UNREAD_LIMIT,
@@ -23,11 +24,39 @@ import {
   useUnreadNotifications,
 } from '../api/hooks.ts';
 
-function NotificationRow({ notification }: { notification: Notification }) {
+interface NotificationRowProps {
+  readonly notification: Notification;
+  readonly onNavigate?: (() => void) | undefined;
+}
+
+function NotificationRow({ notification, onNavigate }: NotificationRowProps) {
   const t = useT();
   const markRead = useMarkNotificationRead();
   const notifyError = useErrorToast();
   const unread = notification.readAt === null;
+
+  const content = (
+    <>
+      <p className={cn('text-md text-ink', unread && 'font-semibold')}>
+        {unread ? <span className="sr-only">{t('notifications.unread')}: </span> : null}
+        {notification.title}
+      </p>
+      {notification.body ? (
+        <p className="text-sm text-pretty text-ink-2">{notification.body}</p>
+      ) : null}
+      <time
+        dateTime={new Date(notification.createdAt).toISOString()}
+        title={formatDateTime(notification.createdAt)}
+        className="text-xs text-ink-3"
+      >
+        {t('common.dateAtTime', {
+          date: formatRelativeDate(notification.createdAt),
+          time: formatTime(notification.createdAt),
+        })}
+      </time>
+    </>
+  );
+
   return (
     <li className="flex items-start gap-3 rounded-md px-2 py-2.5">
       <span
@@ -37,25 +66,19 @@ function NotificationRow({ notification }: { notification: Notification }) {
           unread ? 'bg-action' : 'bg-line-strong',
         )}
       />
-      <div className="grid min-w-0 flex-1 gap-0.5">
-        <p className={cn('text-md text-ink', unread && 'font-semibold')}>
-          {unread ? <span className="sr-only">{t('notifications.unread')}: </span> : null}
-          {notification.title}
-        </p>
-        {notification.body ? (
-          <p className="text-sm text-pretty text-ink-2">{notification.body}</p>
-        ) : null}
-        <time
-          dateTime={new Date(notification.createdAt).toISOString()}
-          title={formatDateTime(notification.createdAt)}
-          className="text-xs text-ink-3"
+      {notification.link ? (
+        // O lembrete de bloco traz `/anotacoes/<id>#b-<blockId>` (seção 2.11): o link leva
+        // direto à nota, e a nota rola até o bloco e o realça.
+        <Link
+          to={notification.link}
+          onClick={onNavigate}
+          className="grid min-w-0 flex-1 gap-0.5 rounded-sm text-inherit hover:text-ink-2 focus-visible:outline-2 focus-visible:outline-focus"
         >
-          {t('common.dateAtTime', {
-            date: formatRelativeDate(notification.createdAt),
-            time: formatTime(notification.createdAt),
-          })}
-        </time>
-      </div>
+          {content}
+        </Link>
+      ) : (
+        <div className="grid min-w-0 flex-1 gap-0.5">{content}</div>
+      )}
       {unread ? (
         <IconButton
           size="sm"
@@ -77,7 +100,7 @@ function NotificationRow({ notification }: { notification: Notification }) {
   );
 }
 
-function NotificationList() {
+function NotificationList({ onNavigate }: { onNavigate?: (() => void) | undefined }) {
   const t = useT();
   const recent = useRecentNotifications(true);
 
@@ -123,7 +146,11 @@ function NotificationList() {
   return (
     <ul className="scroll-area -mx-2 grid max-h-[min(60vh,24rem)] gap-0.5 overflow-y-auto">
       {recent.data.items.map((notification) => (
-        <NotificationRow key={notification.id} notification={notification} />
+        <NotificationRow
+          key={notification.id}
+          notification={notification}
+          onNavigate={onNavigate}
+        />
       ))}
     </ul>
   );
@@ -156,7 +183,11 @@ export function NotificationsBell() {
         <h2 className="mb-2 font-display text-lg font-medium text-ink">
           {t('notifications.title')}
         </h2>
-        <NotificationList />
+        <NotificationList
+          onNavigate={() => {
+            setOpen(false);
+          }}
+        />
       </PopoverContent>
     </Popover>
   );

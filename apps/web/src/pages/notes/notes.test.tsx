@@ -93,7 +93,9 @@ describe('casca e tela inicial de Anotações', () => {
     const api = new FakeApi();
     const { router } = await openNotes(api);
 
-    await user.click(await screen.findByRole('button', { name: 'Reunião' }));
+    await user.click(
+      await screen.findByRole('button', { name: 'Reunião' }, { timeout: LAZY_TIMEOUT }),
+    );
 
     await waitFor(() => {
       expect(api.callsTo('POST', '/pages')[0]?.body).toEqual({
@@ -106,7 +108,9 @@ describe('casca e tela inicial de Anotações', () => {
     await waitFor(() => {
       expect(router.state.location.pathname).toBe(`/anotacoes/${created?.id ?? ''}`);
     });
-    expect(await screen.findByRole('textbox', { name: 'Título da nota' })).toHaveValue('Reunião');
+    expect(
+      await screen.findByRole('textbox', { name: 'Título da nota' }, { timeout: LAZY_TIMEOUT }),
+    ).toHaveValue('Reunião');
   });
 
   it('falha ao carregar: ErrorState com "tentar de novo"', async () => {
@@ -241,6 +245,29 @@ describe('árvore de páginas', () => {
         parentId: target.id,
         position: 0,
       });
+    });
+    expect(await screen.findByText('Página movida')).toBeInTheDocument();
+  });
+
+  it('soltar na raiz manda o fim da lista, não o tamanho da primeira página', async () => {
+    const api = new FakeApi();
+    const source = api.addPage('Primeira da lista');
+    for (let index = 0; index < 54; index += 1) api.addPage(`Raiz ${index + 2}`);
+    await openNotes(api);
+
+    const sourceRow = await screen.findByRole('treeitem', { name: 'Primeira da lista' });
+    const dataTransfer = { setData: vi.fn(), effectAllowed: 'none' };
+    const dropZone = screen.getByText('Soltar aqui para mover para a raiz');
+
+    fireEvent.dragStart(sourceRow, { dataTransfer });
+    fireEvent.dragOver(dropZone, { dataTransfer });
+    fireEvent.drop(dropZone, { dataTransfer });
+
+    await waitFor(() => {
+      const body = api.callsTo('PUT', `/pages/${source.id}/move`)[0]?.body;
+      // A árvore carregou 50 raízes; o servidor recebe um valor acima do total e faz o clamp
+      // ao fim real (REV-1-18), em vez de inserir na posição 50.
+      expect(body).toEqual({ parentId: null, position: 100_000 });
     });
     expect(await screen.findByText('Página movida')).toBeInTheDocument();
   });

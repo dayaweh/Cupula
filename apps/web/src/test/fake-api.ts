@@ -255,6 +255,8 @@ export class FakeApi {
   attachments: { fileId: string; pageId: string | null }[] = [];
   /** Respostas forçadas por rota (`"POST /tags"`), no lugar do comportamento normal. */
   readonly forced = new Map<string, Reply>();
+  /** Respostas forçadas só quando a chamada satisfaz o predicado (ex.: documento enviado). */
+  readonly forcedWhen = new Map<string, { when: (call: FakeCall) => boolean; reply: Reply }[]>();
   readonly calls: FakeCall[] = [];
   now = Date.UTC(2026, 10, 13, 15, 0);
   #nextId = 1;
@@ -281,6 +283,27 @@ export class FakeApi {
 
   force(route: string, status: number, code: ErrorCode, message = 'Erro simulado.'): void {
     this.forced.set(route, fail(status, code, message));
+  }
+
+  /**
+   * Falha só na chamada que satisfizer `when` (ex.: o segundo `PATCH` que devolve o documento
+   * do servidor). As demais chamadas à mesma rota seguem o comportamento normal.
+   */
+  forceWhen(
+    route: string,
+    when: (call: FakeCall) => boolean,
+    status: number,
+    code: ErrorCode,
+    message = 'Erro simulado.',
+  ): void {
+    const entries = this.forcedWhen.get(route) ?? [];
+    entries.push({ when, reply: fail(status, code, message) });
+    this.forcedWhen.set(route, entries);
+  }
+
+  /** Remove as falhas condicionais de uma rota (as incondicionais ficam). */
+  clearForcedWhen(route: string): void {
+    this.forcedWhen.delete(route);
   }
 
   addReminder(title: string, dueAt: number, status: Reminder['status'] = 'pending'): Reminder {
@@ -624,7 +647,7 @@ export class FakeApi {
       body = undefined;
     }
     const headers = new Headers(init.headers);
-    this.calls.push({
+    const call: FakeCall = {
       method,
       path,
       query: url.searchParams,
@@ -632,10 +655,11 @@ export class FakeApi {
       credentials: init.credentials,
       rawBody,
       body,
-    });
+    };
+    this.calls.push(call);
     if (this.offline) return Promise.reject(new TypeError('Failed to fetch'));
 
-    const reply = this.#route(method, path, url.searchParams, body, headers, init.body);
+    const reply = this.#route(method, path, url.searchParams, body, headers, init.body, call);
     return Promise.resolve(
       new Response(reply.raw ? reply.raw.text : JSON.stringify(reply.body), {
         status: reply.status,
@@ -670,10 +694,13 @@ export class FakeApi {
     body: unknown,
     headers: Headers,
     requestBody: RequestInit['body'],
+    call: FakeCall,
   ): Reply {
     const route = `${method} ${path}`;
     const forced = this.forced.get(route);
     if (forced) return forced;
+    const conditional = this.forcedWhen.get(route)?.find((entry) => entry.when(call));
+    if (conditional) return conditional.reply;
 
     if (method !== 'GET' && headers.get('X-Cupula-Request') !== '1') {
       return fail(403, 'forbidden', 'Requisição recusada.');
@@ -1105,6 +1132,18 @@ export class FakeApi {
     }
 
     /* ---------- Anotações: versões (seção 5.2) ---------- */
+
+    const versionSessionEndMatch = /^\/pages\/([^/]+)\/versions\/session-end$/.exec(path);
+    if (versionSessionEndMatch && method === 'POST') {
+      const pageId = versionSessionEndMatch[1];
+      const record = pageId === undefined ? undefined : this.#alive(pageId);
+      if (!pageId || !record) return fail(404, 'not_found', 'Página não encontrada.');
+      // Como o serviço: só cria se o documento mudou desde a última versão (2.6).
+      const last = this.pageVersions.find((version) => version.pageId === pageId);
+      const changed = last === undefined || JSON.stringify(last.doc) !== JSON.stringify(record.doc);
+      const version = changed ? this.#createVersion(record, 'auto', null) : null;
+      return ok({ version: version === null ? null : this.#versionSummary(version) });
+    }
 
     const versionRestoreMatch = /^\/pages\/([^/]+)\/versions\/([^/]+)\/restore$/.exec(path);
     if (versionRestoreMatch && method === 'POST') {

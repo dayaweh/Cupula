@@ -58,9 +58,13 @@ function TrashRow({
         {page.icon ? <bdi>{page.icon}</bdi> : <FileText className="size-4" />}
       </span>
       <div className="grid min-w-0 flex-1 gap-0.5">
-        <span className="truncate text-md text-ink">
+        <Link
+          to={`/anotacoes/${page.id}`}
+          aria-label={t('notes.trashPage.open', { title })}
+          className="min-h-9 min-w-0 truncate rounded-sm text-md text-ink hover:text-ink-2 hover:underline max-lg:flex max-lg:items-center"
+        >
           <bdi>{title}</bdi>
-        </span>
+        </Link>
         {page.deletedAt !== null ? (
           <time dateTime={new Date(page.deletedAt).toISOString()} className="text-xs text-ink-3">
             {t('notes.trashPage.deletedAt', { when: formatRelativeDate(page.deletedAt) })}

@@ -57,6 +57,7 @@ import {
   useTrashPage,
   useUpdatePage,
 } from '../../api/notes-hooks.ts';
+import { flushPendingSave } from './use-note-autosave.ts';
 
 /*
  * Árvore de páginas (contrato da fase 1, seções 2.4, 7.2 e 7.5).
@@ -72,6 +73,13 @@ import {
 
 /** Uma linha de página, do jeito que a árvore precisa dela. */
 type TreePage = PageSummary;
+
+/**
+ * `position` para "soltar na raiz" no fim. A árvore só carrega a primeira página de raízes
+ * (`NOTES_PAGE_SIZE`), então `pages.length` não é o total; o servidor faz o clamp ao fim
+ * real (`positionSchema` aceita até 100 000).
+ */
+const ROOT_END_POSITION = 100_000;
 
 interface TreeController {
   readonly expanded: ReadonlySet<string>;
@@ -305,7 +313,7 @@ export function PageTree({ onNavigate }: PageTreeProps) {
       if (source === null) return;
       const page = pages.find((item) => item.id === source);
       if (!page) return;
-      moveTo(page, null, pages.length);
+      moveTo(page, null, ROOT_END_POSITION);
     },
     retry: () => {
       void roots.refetch();
@@ -315,16 +323,25 @@ export function PageTree({ onNavigate }: PageTreeProps) {
   const confirmTrash = () => {
     const page = trashTarget;
     if (!page) return;
-    trash.mutate(page.id, {
-      onSuccess: () => {
-        if (focusedId === page.id) setFocusedId(null);
-        setTrashTarget(null);
-        toast({ title: t('notes.trash.done') });
-      },
-      onError: (error) => {
-        notifyError(error, t('notes.trash.failed'));
-      },
-    });
+    void (async () => {
+      // Se a nota alvo é a que está aberta, a última digitação pode estar no debounce.
+      // O DELETE chegaria antes do PATCH e o texto se perderia; salva antes.
+      const saved = await flushPendingSave(page.id);
+      if (!saved) {
+        toast({ tone: 'danger', title: t('notes.trash.saveBeforeFailed') });
+        return;
+      }
+      trash.mutate(page.id, {
+        onSuccess: () => {
+          if (focusedId === page.id) setFocusedId(null);
+          setTrashTarget(null);
+          toast({ title: t('notes.trash.done') });
+        },
+        onError: (error) => {
+          notifyError(error, t('notes.trash.failed'));
+        },
+      });
+    })();
   };
 
   const targets = useLinkTargets(moveTerm);
@@ -495,7 +512,7 @@ export function PageTree({ onNavigate }: PageTreeProps) {
               type="button"
               disabled={moveTarget === null || move.isPending}
               onClick={() => {
-                if (moveTarget) moveTo(moveTarget, null, pages.length);
+                if (moveTarget) moveTo(moveTarget, null, ROOT_END_POSITION);
               }}
               className="flex min-h-9 items-center gap-2.5 rounded-md px-2.5 text-left text-md text-ink hover:bg-surface-3 disabled:opacity-50"
             >
