@@ -35,15 +35,19 @@ const StyleguidePage = lazy(() =>
 const NotesHomePage = lazy(() =>
   import('./pages/notes/index.ts').then((module) => ({ default: module.NotesHomePage })),
 );
-const NotesSectionPlaceholderPage = lazy(() =>
-  import('./pages/notes/index.ts').then((module) => ({
-    default: module.NotesSectionPlaceholderPage,
-  })),
-);
 const NotesPageView = lazy(() =>
   import('./pages/notes/index.ts').then((module) => ({
     default: module.NotesPageView,
   })),
+);
+const NotesTrashPage = lazy(() =>
+  import('./pages/notes/index.ts').then((module) => ({ default: module.NotesTrashPage })),
+);
+const NotesTemplatesPage = lazy(() =>
+  import('./pages/notes/index.ts').then((module) => ({ default: module.NotesTemplatesPage })),
+);
+const NotesGraphPage = lazy(() =>
+  import('./pages/notes/index.ts').then((module) => ({ default: module.NotesGraphPage })),
 );
 
 /** Enquanto o bloco da tela chega, o conteúdo anuncia que está carregando. */
@@ -71,15 +75,15 @@ export const routes: RouteObject[] = [
           { path: 'anotacoes', element: defer(<NotesHomePage />) },
           {
             path: 'anotacoes/lixeira',
-            element: defer(<NotesSectionPlaceholderPage section="trash" />),
+            element: defer(<NotesTrashPage />),
           },
           {
             path: 'anotacoes/modelos',
-            element: defer(<NotesSectionPlaceholderPage section="templates" />),
+            element: defer(<NotesTemplatesPage />),
           },
           {
             path: 'anotacoes/grafo',
-            element: defer(<NotesSectionPlaceholderPage section="graph" />),
+            element: defer(<NotesGraphPage />),
           },
           // E3: nota aberta com editor e autosave.
           { path: 'anotacoes/:pageId', element: defer(<NotesPageView />) },

@@ -83,7 +83,7 @@ describe('nota aberta', () => {
       'contenteditable',
       'true',
     );
-    expect(screen.getByRole('status')).toHaveTextContent('Salvo');
+    expect(screen.getByText('Salvo')).toBeInTheDocument();
     expect(document.querySelector('.area-atmosphere[data-area="notes"]')).not.toBeNull();
   });
 
@@ -203,7 +203,7 @@ describe('autosave', () => {
     expect(body?.baseRevision).toBe(1);
     expect(JSON.stringify(body?.doc)).toContain('primeira ideia');
     await waitFor(() => {
-      expect(screen.getByRole('status')).toHaveTextContent('Salvo');
+      expect(screen.getByText('Salvo')).toBeInTheDocument();
     });
   });
 

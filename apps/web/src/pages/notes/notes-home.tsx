@@ -1,5 +1,5 @@
 import type { NoteTemplateSummary, PageSummary } from '@cupula/contracts';
-import { formatRelativeDate, type MessageKey } from '@cupula/i18n';
+import { formatRelativeDate } from '@cupula/i18n';
 import { useT } from '@cupula/i18n/react';
 import {
   Badge,
@@ -22,9 +22,6 @@ import {
   NotebookPen,
   Plus,
   Star,
-  Trash2,
-  Waypoints,
-  type LucideIcon,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
@@ -416,63 +413,6 @@ export function NotesHomePage() {
             </div>
           </div>
         )}
-      </div>
-    </NotesShell>
-  );
-}
-
-/* ------------------------------------------------------------------------------------------------
- * Telas de /anotacoes que pertencem a E3 e E4
- * ---------------------------------------------------------------------------------------------- */
-
-export type NotesSection = 'trash' | 'templates' | 'graph';
-
-const PENDING_SECTIONS = {
-  trash: {
-    label: 'notes.nav.trash',
-    description: 'notes.pending.trashDescription',
-    icon: Trash2,
-  },
-  templates: {
-    label: 'notes.nav.templates',
-    description: 'notes.pending.templatesDescription',
-    icon: LayoutTemplate,
-  },
-  graph: {
-    label: 'notes.nav.graph',
-    description: 'notes.pending.graphDescription',
-    icon: Waypoints,
-  },
-} as const satisfies Record<
-  NotesSection,
-  { readonly label: MessageKey; readonly description: MessageKey; readonly icon: LucideIcon }
->;
-
-/** Lugar de uma tela secundária que E4 substitui (lixeira, modelos e grafo). */
-export function NotesSectionPlaceholderPage({ section }: { section: NotesSection }) {
-  const t = useT();
-  const copy = PENDING_SECTIONS[section];
-  useDocumentTitle(t(copy.label));
-  const Icon = copy.icon;
-
-  return (
-    <NotesShell>
-      <div className="grid gap-6">
-        <PageHeader
-          title={t(copy.label)}
-          description={t(copy.description)}
-          icon={<Icon aria-hidden="true" />}
-        />
-        <EmptyState
-          size="lg"
-          title={t('notes.pending.section')}
-          description={t(copy.description)}
-          action={
-            <Button asChild variant="secondary">
-              <Link to="/anotacoes">{t('notes.pending.back')}</Link>
-            </Button>
-          }
-        />
       </div>
     </NotesShell>
   );

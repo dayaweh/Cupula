@@ -9,6 +9,10 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
   useToast,
 } from '@cupula/ui';
 import { useQueries, useQuery } from '@tanstack/react-query';
@@ -21,12 +25,14 @@ import { useCreatePage, usePage, useUpdatePage } from '../../api/notes-hooks.ts'
 import { listTrashPages } from '../../api/notes.ts';
 import { useDocumentTitle } from '../../shell/document-title.ts';
 import { LoadError, LoadingRows } from '../query-state.tsx';
+import { BacklinksPanel } from './backlinks-panel.tsx';
 import { ConflictBar } from './conflict-bar.tsx';
 import { CoverPicker } from './cover-picker.tsx';
 import { NotesShell } from './notes-shell.tsx';
 import { ReminderPicker } from './reminder-picker.tsx';
 import { TagPicker } from './tag-picker.tsx';
 import { useNoteAutosave } from './use-note-autosave.ts';
+import { VersionPanel } from './version-panel.tsx';
 
 /*
  * Nota aberta (contrato da fase 1, seções 7.1 a 7.6 e 9.5/E3).
@@ -464,6 +470,23 @@ function NotePage({ page }: { page: PageDetail }) {
             }}
           />
         </div>
+
+        {readOnly ? null : (
+          <section aria-label={t('notes.panels.label')} className="mx-auto w-full max-w-[68ch]">
+            <Tabs defaultValue="versions">
+              <TabsList aria-label={t('notes.panels.label')}>
+                <TabsTrigger value="versions">{t('notes.panels.versionsTab')}</TabsTrigger>
+                <TabsTrigger value="backlinks">{t('notes.panels.backlinksTab')}</TabsTrigger>
+              </TabsList>
+              <TabsContent value="versions">
+                <VersionPanel pageId={page.id} revision={page.revision} />
+              </TabsContent>
+              <TabsContent value="backlinks">
+                <BacklinksPanel pageId={page.id} pageTitle={page.title} />
+              </TabsContent>
+            </Tabs>
+          </section>
+        )}
       </article>
     </NotesShell>
   );
