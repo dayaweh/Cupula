@@ -26,6 +26,7 @@ export default defineConfig({
           name: 'web',
           include: [
             'packages/ui/src/**/*.test.{ts,tsx}',
+            'packages/editor/src/**/*.test.tsx',
             'packages/i18n/src/**/*.test.tsx',
             'apps/web/src/**/*.test.{ts,tsx}',
           ],

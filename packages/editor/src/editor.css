@@ -1,0 +1,262 @@
+/*
+ * Folha do editor de notas (contrato da fase 1, seções 6.5 e 7.2).
+ *
+ * O `@tiptap/core` injeta a folha base num `<style>` quando `injectCSS` está ligado. A CSP da
+ * Cúpula mantém `style-src 'self'`, então o editor é sempre criado com `injectCSS: false` e a
+ * base do ProseMirror está repetida aqui, acrescida da tipografia da nota. Só tokens do design
+ * system: nenhuma cor, fonte ou medida fixa.
+ */
+
+.note-editor {
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 1rem;
+  line-height: 1.65;
+}
+
+.note-editor__surface {
+  min-block-size: 12rem;
+  max-inline-size: 68ch;
+  outline: none;
+}
+
+.note-editor__surface:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* ---- Base do ProseMirror (equivalente a @tiptap/core/src/style.ts) ---- */
+
+.ProseMirror {
+  position: relative;
+  word-wrap: break-word;
+  white-space: pre-wrap;
+  white-space: break-spaces;
+  -webkit-font-variant-ligatures: none;
+  font-variant-ligatures: none;
+  font-feature-settings: 'liga' 0;
+}
+
+.ProseMirror [contenteditable='false'] {
+  white-space: normal;
+}
+
+.ProseMirror [contenteditable='false'] [contenteditable='true'] {
+  white-space: pre-wrap;
+}
+
+.ProseMirror pre {
+  white-space: pre-wrap;
+}
+
+img.ProseMirror-separator {
+  display: inline !important;
+  margin: 0 !important;
+  border: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
+.ProseMirror-gapcursor {
+  display: none;
+  position: absolute;
+  margin: 0;
+  pointer-events: none;
+}
+
+.ProseMirror-gapcursor:after {
+  content: '';
+  display: block;
+  position: absolute;
+  top: -2px;
+  width: 20px;
+  border-top: 1px solid var(--line-strong);
+  animation: note-editor-cursor-blink 1.1s steps(2, start) infinite;
+}
+
+@keyframes note-editor-cursor-blink {
+  to {
+    visibility: hidden;
+  }
+}
+
+.ProseMirror-hideselection *::selection {
+  background: transparent;
+}
+
+.ProseMirror-hideselection *::-moz-selection {
+  background: transparent;
+}
+
+.ProseMirror-hideselection * {
+  caret-color: transparent;
+}
+
+.ProseMirror-focused .ProseMirror-gapcursor {
+  display: block;
+}
+
+/* ---- Tipografia da nota (seção 7.2: Fraunces no título, Figtree no corpo) ---- */
+
+.note-editor__surface > * + * {
+  margin-block-start: 0.75em;
+}
+
+.note-editor__surface p {
+  margin: 0;
+}
+
+.note-editor__surface h1,
+.note-editor__surface h2,
+.note-editor__surface h3,
+.note-editor__surface h4 {
+  margin-block: 1.4em 0.5em;
+  font-family: var(--font-display);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.25;
+}
+
+.note-editor__surface h1 {
+  font-size: 1.75rem;
+}
+
+.note-editor__surface h2 {
+  font-size: 1.45rem;
+}
+
+.note-editor__surface h3 {
+  font-size: 1.2rem;
+}
+
+.note-editor__surface h4 {
+  font-size: 1.05rem;
+}
+
+.note-editor__surface strong {
+  font-weight: var(--font-weight-semibold);
+}
+
+.note-editor__surface a {
+  color: var(--action-ink);
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+.note-editor__surface a:hover {
+  color: var(--action-strong);
+}
+
+.note-editor__surface mark {
+  background: var(--area-notes-soft);
+  color: inherit;
+  padding-inline: 0.1em;
+}
+
+.note-editor__surface code {
+  padding: 0.1em 0.3em;
+  border-radius: var(--radius-sm);
+  background: var(--code);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+
+.note-editor__surface pre {
+  overflow-x: auto;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--code);
+}
+
+.note-editor__surface pre code {
+  padding: 0;
+  background: none;
+  font-size: 0.875rem;
+}
+
+.note-editor__surface blockquote {
+  margin-inline: 0;
+  padding-inline-start: 1rem;
+  border-inline-start: 2px solid var(--line-strong);
+  color: var(--ink-2);
+}
+
+.note-editor__surface ul,
+.note-editor__surface ol {
+  padding-inline-start: 1.4rem;
+}
+
+.note-editor__surface li > p {
+  margin: 0;
+}
+
+.note-editor__surface ul[data-type='taskList'] {
+  padding-inline-start: 0;
+  list-style: none;
+}
+
+.note-editor__surface ul[data-type='taskList'] li {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+}
+
+.note-editor__surface ul[data-type='taskList'] li > label {
+  flex: 0 0 auto;
+  margin-block-start: 0.25em;
+}
+
+.note-editor__surface hr {
+  margin-block: 1.6em;
+  border: none;
+  border-top: 1px solid var(--line);
+}
+
+.note-editor__surface table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.note-editor__surface th,
+.note-editor__surface td {
+  min-inline-size: 4rem;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--line);
+  vertical-align: top;
+}
+
+.note-editor__surface th {
+  background: var(--surface-2);
+  font-weight: var(--font-weight-semibold);
+  text-align: start;
+}
+
+.note-editor__surface .selectedCell:after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--selection);
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+.note-editor__surface .column-resize-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--action);
+  pointer-events: none;
+}
+
+.note-editor[data-read-only='true'] .note-editor__surface {
+  color: var(--ink-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ProseMirror-gapcursor:after {
+    animation: none;
+  }
+}

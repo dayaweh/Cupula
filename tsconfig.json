@@ -7,5 +7,5 @@
     "*.config.ts",
     "packages/*/*.config.ts"
   ],
-  "exclude": ["packages/ui", "packages/i18n", "node_modules"]
+  "exclude": ["packages/ui", "packages/i18n", "packages/editor", "node_modules"]
 }
