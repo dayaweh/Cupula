@@ -23,7 +23,13 @@ import type { DatabaseHandle } from '@cupula/db';
 import { NOTE_LIMITS } from '@cupula/contracts';
 import type { EditorBlock, EditorDoc, EditorInlineNode } from '@cupula/contracts';
 import type { Ctx } from '../ctx.ts';
-import { ConflictError, DomainError, NotFoundError, ValidationError } from '../errors.ts';
+import {
+  ConflictError,
+  DomainError,
+  IntegrityError,
+  NotFoundError,
+  ValidationError,
+} from '../errors.ts';
 import { blobRelativePath } from '../paths.ts';
 import { toJsonObject } from '../registry.ts';
 import { cleanup, LIST, openVault, rawHandle } from '../test-helpers.ts';
@@ -256,6 +262,105 @@ describe('saveContent: limites do documento (S4)', () => {
     expect(expectError(() => save(page.id, 1, tooDeep))).toBeInstanceOf(ValidationError);
 
     expect(revisionOf(page.id)).toBe(1);
+  });
+
+  it('continua validando o vocabulário por inteiro dentro de uma tabela', () => {
+    const page = services.pages.create(ctx, { title: 'Tabela' });
+    const tableWithStyle = {
+      type: 'doc',
+      attrs: { version: 1 },
+      content: [
+        {
+          type: 'table',
+          attrs: { blockId: newId() },
+          content: [
+            {
+              type: 'tableRow',
+              content: [
+                {
+                  type: 'tableCell',
+                  content: [{ type: 'paragraph', attrs: { blockId: newId(), style: 'color:red' } }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+
+    expect(expectError(() => save(page.id, 1, tableWithStyle))).toBeInstanceOf(ValidationError);
+
+    // O mesmo documento sem o atributo proibido passa (união discriminada aceita célula e
+    // cabeçalho como antes).
+    const validTable = {
+      type: 'doc',
+      attrs: { version: 1 },
+      content: [
+        {
+          type: 'table',
+          attrs: { blockId: newId() },
+          content: [
+            {
+              type: 'tableRow',
+              content: [
+                { type: 'tableHeader', content: [paragraph('Etapa')] },
+                { type: 'tableCell', content: [paragraph('Captura')] },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    expect(save(page.id, 1, validTable).revision).toBe(2);
+  });
+});
+
+/* ------------------------------------------------------------------------------------------------
+ * Registro gravado corrompido: erro controlado, sem exceção bruta (R5)
+ * ---------------------------------------------------------------------------------------------- */
+
+/** Escreve o `content_json` cru da página, simulando um registro corrompido no banco. */
+async function corruptContentJson(pageId: string, value: string): Promise<void> {
+  await raw((handle) => {
+    handle.sqlite
+      .prepare('UPDATE page_contents SET content_json = ? WHERE page_id = ?')
+      .run(value, pageId);
+  });
+}
+
+function storedRevision(pageId: string): Promise<unknown> {
+  return raw((handle) =>
+    handle.sqlite
+      .prepare('SELECT revision FROM page_contents WHERE page_id = ?')
+      .pluck()
+      .get(pageId),
+  );
+}
+
+describe('documento gravado corrompido (R5)', () => {
+  it('saveContent vira IntegrityError com topo de documento inválido', async () => {
+    const page = services.pages.create(ctx, { title: 'Corrompida' });
+    await corruptContentJson(page.id, '{"type":"nope","attrs":{"version":1},"content":[]}');
+
+    expect(expectError(() => save(page.id, 1, docWithText('novo')))).toBeInstanceOf(IntegrityError);
+    expect(await storedRevision(page.id)).toBe(1);
+  });
+
+  it('saveContent vira IntegrityError com JSON ilegível', async () => {
+    const page = services.pages.create(ctx, { title: 'Ilegível' });
+    await corruptContentJson(page.id, '{isto não é json');
+
+    expect(expectError(() => save(page.id, 1, docWithText('novo')))).toBeInstanceOf(IntegrityError);
+    expect(await storedRevision(page.id)).toBe(1);
+  });
+
+  it('exportMarkdown vira IntegrityError com conteúdo corrompido', async () => {
+    const page = services.pages.create(ctx, { title: 'Exportar' });
+    await corruptContentJson(page.id, '[]');
+
+    expect(expectError(() => services.pages.exportMarkdown(ctx, page.id))).toBeInstanceOf(
+      IntegrityError,
+    );
   });
 });
 

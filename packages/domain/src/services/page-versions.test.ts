@@ -9,7 +9,7 @@ import { Core } from '../core.ts';
 import { silentLogger } from '../ctx.ts';
 import type { Ctx } from '../ctx.ts';
 import { createRegistry } from '../entities.ts';
-import { ConflictError, DomainError, NotFoundError } from '../errors.ts';
+import { ConflictError, DomainError, IntegrityError, NotFoundError } from '../errors.ts';
 import { cleanup, openVault, rawHandle, START } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
 import {
@@ -540,5 +540,58 @@ describe('list', () => {
     expect(expectError(() => versions.get(ctx, outraPagina.id, manual.id))).toBeInstanceOf(
       NotFoundError,
     );
+  });
+});
+
+/* ------------------------------------------------------------------------------------------------
+ * Documento de vers�o corrompido: erro controlado, sem exce��o bruta (R5)
+ * ---------------------------------------------------------------------------------------------- */
+
+/** Troca o `content_json` cru de uma vers�o, simulando corrup��o no banco. */
+function corruptVersionDoc(versionId: string, value: string): void {
+  handle.sqlite
+    .prepare('UPDATE page_versions SET content_json = ? WHERE id = ?')
+    .run(value, versionId);
+}
+
+describe('vers�o com documento corrompido (R5)', () => {
+  it('tolera a �ltima vers�o corrompida na regra dos 200 caracteres', () => {
+    const pages = createWiredPages();
+    const page = pages.create(ctx, { title: 'Autom�tica' });
+    const first = pages.saveContent(ctx, page.id, {
+      baseRevision: 1,
+      doc: docWithText('a'.repeat(500)),
+    });
+    expect(first.versionId).not.toBeNull();
+    if (first.versionId === null) {
+      throw new Error('A primeira vers�o autom�tica n�o foi criada.');
+    }
+    corruptVersionDoc(first.versionId, '{"type":"nope","attrs":{"version":1},"content":[]}');
+
+    env.clock.advance(10 * 60_000 + 1);
+    const second = pages.saveContent(ctx, page.id, {
+      baseRevision: first.revision,
+      doc: docWithText('b'.repeat(900)),
+    });
+    expect(second.versionId).not.toBeNull();
+  });
+
+  it('get e restore recusam vers�o com topo de documento inv�lido', () => {
+    const page = pagesService.create(ctx, { title: 'Nota' });
+    const manual = versions.create(ctx, page.id, {});
+    corruptVersionDoc(manual.id, '{"type":"nope","attrs":{"version":1},"content":[]}');
+
+    expect(expectError(() => versions.get(ctx, page.id, manual.id))).toBeInstanceOf(IntegrityError);
+    expect(
+      expectError(() => versions.restore(ctx, page.id, manual.id, { baseRevision: 1 })),
+    ).toBeInstanceOf(IntegrityError);
+  });
+
+  it('get recusa vers�o com JSON ileg�vel', () => {
+    const page = pagesService.create(ctx, { title: 'Nota' });
+    const manual = versions.create(ctx, page.id, {});
+    corruptVersionDoc(manual.id, '{isto n�o � json');
+
+    expect(expectError(() => versions.get(ctx, page.id, manual.id))).toBeInstanceOf(IntegrityError);
   });
 });

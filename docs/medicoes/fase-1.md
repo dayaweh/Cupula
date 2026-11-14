@@ -167,3 +167,91 @@ filhas criadas), **25,20 ms no total**, e o cursor fecha em `null` na última p�
 - **Variação entre execuções:** os valores absolutos mudam alguns por cento com a carga da
   máquina (outras pistas rodando). A ordem de grandeza e o veredito de R5 se repetiram em três
   execuções; os números acima são de uma execução completa.
+
+## 6. Depois da correção
+
+Data: 14/11/2026, mesma máquina e mesmos documentos da seção 3 (`node scripts/bench-notes.ts`,
+sem alteração no script). O commit medido é o da árvore de trabalho desta tarefa, sobre
+`8941843`.
+
+### 6.1 O que mudou
+
+1. **Uniões do documento discriminadas por `type`** (`packages/contracts/src/notes-doc.ts`):
+   `mark`, inline, célula e os blocos de cada nível passaram de `z.union` para
+   `z.discriminatedUnion('type', …)`. A `z.union` tentava todas as alternativas antes de
+   descobrir o tipo e, para cada tentativa perdida, percorria o conteúdo do nó criando issues
+   descartadas — o custo por célula vinha daí. O conjunto de nós, atributos e limites aceitos
+   **não mudou**: os testes de `notes-doc` (vocabulário, limites, S2, S9, S11) continuam
+   passando sem ajuste.
+2. **Uma validação de vocabulário por gravação** (`pages-content.ts`): o documento do cliente
+   continua passando por `editorDocSchema` inteiro, uma vez. O documento **gravado** (linha de
+   `page_contents`, escrita só pelo domínio depois de validada) passou a ser lido por
+   `readStoredPageDoc`, uma checagem de forma de topo tipada: `doc`, `attrs.version = 1`, ao
+   menos um bloco e `type` de topo do vocabulário. Registro corrompido (topo errado, sem bloco
+   ou JSON ilegível na coluna `mode: 'json'`) vira `IntegrityError` controlado, sem exceção
+   bruta chegando ao cliente.
+3. **Versão automática reaproveita a linha gravada** (`page-versions.ts`): a versão copia
+   `content_json` e `content_bytes` de `page_contents` (mesmo objeto já validado e serializado
+   pelo salvamento) em vez de chamar `storedPageContent` de novo; o texto da regra dos 200
+   caracteres vem de `content_text`, já truncado; e o texto da **última** versão só é derivado
+   quando a janela de 10 minutos venceu — no autosave comum a última versão nem é lida no
+   documento.
+
+### 6.2 Resultados (mesma execução de método da seção 2)
+
+| Cenário                                    | n   | Antes p50 | Depois p50  | Antes p95 | Depois p95  |
+| ------------------------------------------ | --- | --------- | ----------- | --------- | ----------- |
+| Documento realista (com tabela 4×4)        | 300 | 89,98 ms  | **5,63 ms** | 110,60 ms | **9,77 ms** |
+| Documento perto do teto (512 KiB)          | 100 | 49,68 ms  | 43,36 ms    | 68,28 ms  | 61,31 ms    |
+| Corpo mínimo (12 caracteres)               | 100 | 3,50 ms   | 3,46 ms     | 5,87 ms   | 6,25 ms     |
+| Realista sem tabela (isolando a validação) | 100 | 9,15 ms   | 7,42 ms     | 11,48 ms  | 12,31 ms    |
+
+Diagnóstico da validação (`editorDocSchema.safeParse` puro, seção 3b):
+
+| Documento                       | Antes p50 | Depois p50  | Antes p95 | Depois p95 |
+| ------------------------------- | --------- | ----------- | --------- | ---------- |
+| Realista com tabela 4×4         | 17,23 ms  | **0,13 ms** | 25,65 ms  | 0,30 ms    |
+| Realista sem tabela             | 0,29 ms   | 0,16 ms     | 0,44 ms   | 0,24 ms    |
+| Tabela 8×8 isolada (64 células) | 74,98 ms  | **0,12 ms** | 95,12 ms  | 0,26 ms    |
+
+O “efeito da tabela 4×4” medido no endpoint desabou de 80,83 ms (p50) para **−1,79 ms** — isto é,
+a tabela deixou de ser distinguível do ruído: o custo por célula saiu da casa do milissegundo e
+o documento realista ficou limitado pelo custo fixo da rota (SQLite, FTS, atividade e
+serialização do JSON de 21 KiB), não pela validação.
+
+### 6.3 Veredito
+
+- **Meta atendida com folga:** p95 do salvamento de um documento realista = **9,77 ms**
+  (< 50 ms; era 110,60 ms). O p50 caiu de 89,98 ms para 5,63 ms. R5 não dispara mais pela
+  letra do contrato.
+- **A validação deixou de ser gargalo:** uma tabela 8×8 valida em 0,12 ms (era 74,98 ms) e o
+  documento realista inteiro em 0,13 ms. A regra dos 200 caracteres da versão automática não
+  relê mais o documento quando está dentro da janela de 10 minutos.
+- **Documento perto do teto continua acima de 50 ms** (p95 61,31 ms): é um extremo de 512 KiB e
+  o custo ali é o volume de JSON/`content_text`/hash, não a validação — a meta do R5 é o
+  autosave de uma nota normal.
+- **Segurança preservada:** todo documento vindo do cliente (PATCH de conteúdo, criação com
+  conteúdo, modelos) continua validado por inteiro pelo `editorDocSchema` — vocabulário,
+  `safeHref`, limites de tamanho/profundidade da S4. Nenhum teste de S1–S13 ou de `notes-doc` foi
+  afrouxado; os testes novos cobrem corrupção do registro gravado (topo inválido e JSON
+  ilegível) e confirmam que uma tabela com atributo proibido dentro da célula continua sendo
+  recusada.
+- **Números de uma execução**: a conclusão se repetiu nas duas execuções feitas depois da
+  correção (p95 do realista 9,77 ms e 10,96 ms; p50 5,63 ms e 6,45 ms), com outras pistas da
+  fase 1 rodando na mesma máquina. A cauda do cenário de 512 KiB variou mais entre as execuções
+  (p95 61,31 ms e 72,72 ms), como já acontecia antes da correção.
+
+### 6.4 Limites desta correção
+
+- **Ligação do gancho de versão automática:** ela vive em `packages/domain/src/services/index.ts`,
+  fora dos arquivos desta tarefa. Por isso o gancho continua chamando `maybeSnapshot` só com
+  `pageId`, e o `maybeSnapshot` relê a linha de `page_contents` pelo caminho barato (sem
+  revalidar, sem reserializar e sem recalcular hash). O documento já validado e o texto gravado
+  seguem adiante dentro do próprio serviço de conteúdo. Se a ligação passar `event.doc` mais
+  tarde, a leitura some e o custo cai um pouco mais.
+- **Diagnóstico do script:** a linha impressa em 3b ainda diz "o mesmo documento é validado
+  mais de uma vez"; é texto fixo de `scripts/bench-notes.ts`, que não estava na lista de
+  arquivos desta tarefa. Os números acima são do código atual.
+- **Leitura de tela:** `pages.get` (detalhe da nota) continua validando o documento por inteiro;
+  ela não está no caminho medido do autosave e é o ponto onde o editor precisa do documento
+  tipado confiável. A leitura barata vale para o salvamento e para as versões.

@@ -3,6 +3,7 @@ import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 import { z } from 'zod';
 import {
   docToMarkdown,
+  EDITOR_NODES,
   editorDocSchema,
   MAX_ATTACHMENTS_PER_PAGE,
   NOTE_LIMITS,
@@ -104,6 +105,10 @@ const EMPTY_PURGE: PagePurgeResult = { pages: 0, files: 0, blobs: 0, links: 0 };
 /**
  * Valida o valor cru do documento e devolve a união discriminada tipada. É a mesma validação
  * usada na criação de nota e na restauração de versão, por isso é exportada.
+ *
+ * Este é o único ponto que valida o vocabulário por inteiro: só valor vindo do cliente
+ * (documento do PATCH, conteúdo da criação e modelos) passa por aqui. O que o próprio domínio
+ * acabou de validar segue adiante já tipado (R5, `docs/medicoes/fase-1.md`).
  */
 export function validatePageContentDoc(value: unknown): EditorDoc {
   const parsed = editorDocSchema.safeParse(value);
@@ -127,12 +132,47 @@ function documentBytes(value: unknown): number {
   return Buffer.byteLength(serialized, 'utf8');
 }
 
-function parseStoredDoc(row: PageContent): EditorDoc {
-  const parsed = editorDocSchema.safeParse(row.contentJson);
-  if (!parsed.success) {
-    throw new IntegrityError(CONTENT_CORRUPT_MESSAGE);
+const EDITOR_NODE_NAMES: ReadonlySet<string> = new Set(EDITOR_NODES);
+
+function isJsonRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Forma de topo de um documento já gravado (R5). Não é validação do vocabulário: `page_contents`
+ * e `page_versions` só recebem documento que passou por `editorDocSchema` nesta fronteira, e o
+ * custo de revalidar o mesmo documento quatro vezes por gravação era a causa do p95 de 110 ms.
+ *
+ * A checagem continua barata e tipada, mas não cega: JSON que não é objeto, `type` de topo
+ * diferente de `doc`, `attrs.version` diferente de 1, documento sem bloco ou bloco de topo sem
+ * `type` do vocabulário viram erro controlado (`IntegrityError`), não exceção com pilha.
+ */
+function isStoredEditorDoc(value: unknown): value is EditorDoc {
+  if (!isJsonRecord(value)) return false;
+  if (value['type'] !== 'doc') return false;
+  const attrs = value['attrs'];
+  if (!isJsonRecord(attrs) || attrs['version'] !== 1) return false;
+  const content = value['content'];
+  if (!Array.isArray(content) || content.length === 0) return false;
+  for (const block of content) {
+    if (!isJsonRecord(block)) return false;
+    const type = block['type'];
+    if (typeof type !== 'string' || !EDITOR_NODE_NAMES.has(type)) return false;
   }
-  return parsed.data;
+  return true;
+}
+
+/** Leitura barata de documento já gravado; corrupção de topo vira `IntegrityError`. */
+export function readStoredPageDoc(value: unknown, message: string): EditorDoc {
+  if (!isStoredEditorDoc(value)) {
+    throw new IntegrityError(message);
+  }
+  return value;
+}
+
+/** Leitura tolerante para quem só quer varrer o documento guardado (purga). */
+export function storedPageDocOrNull(value: unknown): EditorDoc | null {
+  return isStoredEditorDoc(value) ? value : null;
 }
 
 /* ------------------------------------------------------------------------------------------------
@@ -215,6 +255,26 @@ function pageRowById(db: CupulaDatabase, userId: string, id: string): PageRow | 
     .from(pages)
     .where(and(eq(pages.userId, userId), eq(pages.id, id)))
     .get();
+}
+
+/**
+ * Linha de conteúdo da página. JSON ilegível no banco (registro corrompido) vira
+ * `IntegrityError` em vez de `SyntaxError` com pilha: a coluna é `mode: 'json'`, então o
+ * `JSON.parse` acontece na leitura da linha.
+ */
+function contentRow(db: CupulaDatabase, userId: string, pageId: string): PageContent | undefined {
+  try {
+    return db
+      .select()
+      .from(pageContents)
+      .where(and(scoped(pageContents, userId), eq(pageContents.pageId, pageId)))
+      .get();
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      throw new IntegrityError(CONTENT_CORRUPT_MESSAGE);
+    }
+    throw error;
+  }
 }
 
 function findLive(db: CupulaDatabase, userId: string, id: string): PageRow {
@@ -515,8 +575,8 @@ function fileStillReferenced(db: CupulaDatabase, fileId: string): boolean {
 
 /** `fileId` citados por um documento guardado, tolerando conteúdo corrompido. */
 function docFileIds(value: unknown): string[] {
-  const parsed = editorDocSchema.safeParse(value);
-  return parsed.success ? collectFileIds(parsed.data) : [];
+  const doc = storedPageDocOrNull(value);
+  return doc === null ? [] : collectFileIds(doc);
 }
 
 interface PurgePlan {
@@ -981,11 +1041,7 @@ export function createPagesContentService(core: Core, deps: PagesContentDeps): P
 
       return core.transaction(() => {
         findLive(db, ctx.userId, id);
-        const current = db
-          .select()
-          .from(pageContents)
-          .where(and(scoped(pageContents, ctx.userId), eq(pageContents.pageId, id)))
-          .get();
+        const current = contentRow(db, ctx.userId, id);
         if (current === undefined) {
           throw new NotFoundError(CONTENT_MISSING_MESSAGE);
         }
@@ -1009,7 +1065,7 @@ export function createPagesContentService(core: Core, deps: PagesContentDeps): P
           };
         }
 
-        const previousDoc = parseStoredDoc(current);
+        const previousDoc = readStoredPageDoc(current.contentJson, CONTENT_CORRUPT_MESSAGE);
         const now = ctx.now();
         const revision = current.revision + 1;
 
@@ -1075,15 +1131,11 @@ export function createPagesContentService(core: Core, deps: PagesContentDeps): P
 
     exportMarkdown(ctx, id) {
       const row = findLive(db, ctx.userId, id);
-      const content = db
-        .select()
-        .from(pageContents)
-        .where(and(scoped(pageContents, ctx.userId), eq(pageContents.pageId, id)))
-        .get();
+      const content = contentRow(db, ctx.userId, id);
       if (content === undefined) {
         throw new NotFoundError(CONTENT_MISSING_MESSAGE);
       }
-      const doc = parseStoredDoc(content);
+      const doc = readStoredPageDoc(content.contentJson, CONTENT_CORRUPT_MESSAGE);
       const fileNames = attachmentNames(db, ctx.userId, doc);
       const markdown = docToMarkdown(doc, {
         title: row.title,

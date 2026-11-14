@@ -191,7 +191,13 @@ const wikilinkTargetSchema = z
     'O título não pode conter esquema de URL.',
   );
 
-const markSchema: z.ZodType<EditorMark> = z.union([
+/**
+ * Todas as uniões de nós são discriminadas por `type`: cada alternativa tem um literal próprio,
+ * então o Zod resolve o ramo por uma consulta direta em vez de tentar as outras (a `z.union`
+ * tentava todas e criava uma árvore de erros descartada só para descobrir o tipo — o custo por
+ * célula de tabela da R5 vinha daí).
+ */
+const markSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('bold') }),
   z.strictObject({ type: z.literal('italic') }),
   z.strictObject({ type: z.literal('strike') }),
@@ -205,9 +211,9 @@ const markSchema: z.ZodType<EditorMark> = z.union([
       title: z.string().max(NOTE_LIMITS.linkTitle).nullable().optional(),
     }),
   }),
-]);
+]) satisfies z.ZodType<EditorMark>;
 
-const textNodeSchema: z.ZodType<TextNode> = z.strictObject({
+const textNodeSchema = z.strictObject({
   type: z.literal('text'),
   text: z.string().min(1).max(NOTE_LIMITS.textLength),
   marks: z
@@ -218,57 +224,57 @@ const textNodeSchema: z.ZodType<TextNode> = z.strictObject({
       'Marca repetida no mesmo texto.',
     )
     .optional(),
-});
+}) satisfies z.ZodType<TextNode>;
 
-const hardBreakNodeSchema: z.ZodType<HardBreakNode> = z.strictObject({
+const hardBreakNodeSchema = z.strictObject({
   type: z.literal('hardBreak'),
-});
+}) satisfies z.ZodType<HardBreakNode>;
 
-const wikilinkNodeSchema: z.ZodType<WikilinkNode> = z.strictObject({
+const wikilinkNodeSchema = z.strictObject({
   type: z.literal('wikilink'),
   attrs: z.strictObject({
     target: wikilinkTargetSchema,
     pageId: idSchema.nullable().optional(),
   }),
-});
+}) satisfies z.ZodType<WikilinkNode>;
 
-const inlineNodeSchema: z.ZodType<EditorInlineNode> = z.union([
+const inlineNodeSchema = z.discriminatedUnion('type', [
   textNodeSchema,
   hardBreakNodeSchema,
   wikilinkNodeSchema,
-]);
+]) satisfies z.ZodType<EditorInlineNode>;
 
 const blockIdAttrsSchema = z.strictObject({ blockId: idSchema });
 
 const headingLevelSchema = z.union([z.literal(1), z.literal(2), z.literal(3)]);
 
-const paragraphSchema: z.ZodType<ParagraphNode> = z.strictObject({
+const paragraphSchema = z.strictObject({
   type: z.literal('paragraph'),
   attrs: blockIdAttrsSchema,
   content: z.array(inlineNodeSchema).optional(),
-});
+}) satisfies z.ZodType<ParagraphNode>;
 
-const headingSchema: z.ZodType<HeadingNode> = z.strictObject({
+const headingSchema = z.strictObject({
   type: z.literal('heading'),
   attrs: z.strictObject({ blockId: idSchema, level: headingLevelSchema }),
   content: z.array(inlineNodeSchema).optional(),
-});
+}) satisfies z.ZodType<HeadingNode>;
 
-const codeBlockSchema: z.ZodType<CodeBlockNode> = z.strictObject({
+const codeBlockSchema = z.strictObject({
   type: z.literal('codeBlock'),
   attrs: z.strictObject({
     blockId: idSchema,
     language: z.enum(EDITOR_CODE_LANGUAGES).nullable().optional(),
   }),
   content: z.array(textNodeSchema).optional(),
-});
+}) satisfies z.ZodType<CodeBlockNode>;
 
-const horizontalRuleSchema: z.ZodType<HorizontalRuleNode> = z.strictObject({
+const horizontalRuleSchema = z.strictObject({
   type: z.literal('horizontalRule'),
   attrs: blockIdAttrsSchema,
-});
+}) satisfies z.ZodType<HorizontalRuleNode>;
 
-const imageBlockSchema: z.ZodType<ImageBlockNode> = z.strictObject({
+const imageBlockSchema = z.strictObject({
   type: z.literal('imageBlock'),
   attrs: z.strictObject({
     blockId: idSchema,
@@ -288,18 +294,18 @@ const imageBlockSchema: z.ZodType<ImageBlockNode> = z.strictObject({
       .nullable()
       .optional(),
   }),
-});
+}) satisfies z.ZodType<ImageBlockNode>;
 
-const fileBlockSchema: z.ZodType<FileBlockNode> = z.strictObject({
+const fileBlockSchema = z.strictObject({
   type: z.literal('fileBlock'),
   attrs: z.strictObject({
     blockId: idSchema,
     fileId: idSchema,
     caption: z.string().max(NOTE_LIMITS.caption).optional(),
   }),
-});
+}) satisfies z.ZodType<FileBlockNode>;
 
-const databaseBlockSchema: z.ZodType<DatabaseBlockNode> = z.strictObject({
+const databaseBlockSchema = z.strictObject({
   type: z.literal('databaseBlock'),
   attrs: z.strictObject({
     blockId: idSchema,
@@ -311,10 +317,10 @@ const databaseBlockSchema: z.ZodType<DatabaseBlockNode> = z.strictObject({
   }),
 });
 
-const detailsSummarySchema: z.ZodType<DetailsSummaryNode> = z.strictObject({
+const detailsSummarySchema = z.strictObject({
   type: z.literal('detailsSummary'),
   content: z.array(inlineNodeSchema).optional(),
-});
+}) satisfies z.ZodType<DetailsSummaryNode>;
 
 const tableCellAttrsSchema = z.strictObject({
   colspan: z.int().min(1).max(NOTE_LIMITS.tableSpanMax).optional(),
@@ -332,8 +338,8 @@ interface LevelSchemas {
   readonly listItem: z.ZodType<ListItemNode>;
   readonly taskItem: z.ZodType<TaskItemNode>;
   readonly tableRow: z.ZodType<TableRowNode>;
-  readonly tableCell: z.ZodType<TableCellNode>;
-  readonly tableHeader: z.ZodType<TableHeaderNode>;
+  /** `tableCell` e `tableHeader` já unidos por discriminante, prontos para a linha. */
+  readonly cell: z.ZodType<TableCellNode | TableHeaderNode>;
   readonly column: z.ZodType<ColumnNode>;
 }
 
@@ -343,6 +349,11 @@ const neverSchema: z.ZodType<never> = z.never();
  * O schema é construído de baixo para cima: `blockAt(8)` só tem blocos que não aninham nada,
  * `blockAt(7)` pode conter `blockAt(8)` e assim por diante. Documento com 9 níveis falha na
  * validação estrutural, antes de qualquer percurso (seção 6.1).
+ *
+ * Cada nível monta as próprias uniões com `z.discriminatedUnion` sobre os objetos concretos
+ * daquele nível (por isso `cell` é montado aqui e não no nível de cima: a união precisa das
+ * alternativas concretas para o discriminante funcionar). O tipo declarado nas interfaces
+ * continua sendo o `EditorDoc` escrito à mão.
  */
 function buildLevel(level: number): LevelSchemas {
   const next = level < NOTE_LIMITS.depth ? buildLevel(level + 1) : null;
@@ -364,31 +375,13 @@ function buildLevel(level: number): LevelSchemas {
           content: z.tuple([next.paragraph]).rest(next.block),
         });
 
-  const tableCell: z.ZodType<TableCellNode> =
-    next === null
-      ? neverSchema
-      : z.strictObject({
-          type: z.literal('tableCell'),
-          attrs: tableCellAttrsSchema.optional(),
-          content: z.array(next.block).min(1),
-        });
-
-  const tableHeader: z.ZodType<TableHeaderNode> =
-    next === null
-      ? neverSchema
-      : z.strictObject({
-          type: z.literal('tableHeader'),
-          attrs: tableCellAttrsSchema.optional(),
-          content: z.array(next.block).min(1),
-        });
-
-  const cellSchema: z.ZodType<TableCellNode | TableHeaderNode> =
-    next === null ? neverSchema : z.union([next.tableCell, next.tableHeader]);
-
   const tableRow: z.ZodType<TableRowNode> =
     next === null
       ? neverSchema
-      : z.strictObject({ type: z.literal('tableRow'), content: z.array(cellSchema).min(1) });
+      : z.strictObject({
+          type: z.literal('tableRow'),
+          content: z.array(next.cell).min(1),
+        });
 
   const column: z.ZodType<ColumnNode> =
     next === null
@@ -402,7 +395,7 @@ function buildLevel(level: number): LevelSchemas {
         });
 
   if (next === null) {
-    const block: z.ZodType<EditorBlock> = z.union([
+    const block = z.discriminatedUnion('type', [
       paragraphSchema,
       headingSchema,
       codeBlockSchema,
@@ -410,47 +403,46 @@ function buildLevel(level: number): LevelSchemas {
       imageBlockSchema,
       fileBlockSchema,
       databaseBlockSchema,
-    ]);
+    ]) satisfies z.ZodType<EditorBlock>;
     return {
       block,
       paragraph: paragraphSchema,
       listItem,
       taskItem,
       tableRow,
-      tableCell,
-      tableHeader,
+      cell: neverSchema,
       column,
     };
   }
 
-  const bulletList: z.ZodType<BulletListNode> = z.strictObject({
+  const bulletList = z.strictObject({
     type: z.literal('bulletList'),
     attrs: blockIdAttrsSchema,
     content: z.array(next.listItem).min(1),
-  });
+  }) satisfies z.ZodType<BulletListNode>;
 
-  const orderedList: z.ZodType<OrderedListNode> = z.strictObject({
+  const orderedList = z.strictObject({
     type: z.literal('orderedList'),
     attrs: z.strictObject({
       blockId: idSchema,
       start: z.int().min(1).max(NOTE_LIMITS.orderedListStartMax).optional(),
     }),
     content: z.array(next.listItem).min(1),
-  });
+  }) satisfies z.ZodType<OrderedListNode>;
 
-  const taskList: z.ZodType<TaskListNode> = z.strictObject({
+  const taskList = z.strictObject({
     type: z.literal('taskList'),
     attrs: blockIdAttrsSchema,
     content: z.array(next.taskItem).min(1),
-  });
+  }) satisfies z.ZodType<TaskListNode>;
 
-  const blockquote: z.ZodType<BlockquoteNode> = z.strictObject({
+  const blockquote = z.strictObject({
     type: z.literal('blockquote'),
     attrs: blockIdAttrsSchema,
     content: z.array(next.block).min(1),
-  });
+  }) satisfies z.ZodType<BlockquoteNode>;
 
-  const callout: z.ZodType<CalloutNode> = z.strictObject({
+  const callout = z.strictObject({
     type: z.literal('callout'),
     attrs: z.strictObject({
       blockId: idSchema,
@@ -458,32 +450,48 @@ function buildLevel(level: number): LevelSchemas {
       emoji: z.string().max(NOTE_LIMITS.emoji).nullable().optional(),
     }),
     content: z.array(next.block).min(1),
-  });
+  }) satisfies z.ZodType<CalloutNode>;
 
-  const detailsContent: z.ZodType<DetailsContentNode> = z.strictObject({
+  const detailsContent = z.strictObject({
     type: z.literal('detailsContent'),
     content: z.array(next.block).min(1),
-  });
+  }) satisfies z.ZodType<DetailsContentNode>;
 
-  const details: z.ZodType<DetailsNode> = z.strictObject({
+  const details = z.strictObject({
     type: z.literal('details'),
     attrs: z.strictObject({ blockId: idSchema, open: z.boolean() }),
     content: z.tuple([detailsSummarySchema, detailsContent]),
-  });
+  }) satisfies z.ZodType<DetailsNode>;
 
-  const columns: z.ZodType<ColumnsNode> = z.strictObject({
+  const columns = z.strictObject({
     type: z.literal('columns'),
     attrs: blockIdAttrsSchema,
     content: z.array(next.column).min(2).max(3),
-  });
+  }) satisfies z.ZodType<ColumnsNode>;
 
-  const table: z.ZodType<TableNode> = z.strictObject({
+  const tableCell = z.strictObject({
+    type: z.literal('tableCell'),
+    attrs: tableCellAttrsSchema.optional(),
+    content: z.array(next.block).min(1),
+  }) satisfies z.ZodType<TableCellNode>;
+
+  const tableHeader = z.strictObject({
+    type: z.literal('tableHeader'),
+    attrs: tableCellAttrsSchema.optional(),
+    content: z.array(next.block).min(1),
+  }) satisfies z.ZodType<TableHeaderNode>;
+
+  const cell = z.discriminatedUnion('type', [tableCell, tableHeader]) satisfies z.ZodType<
+    TableCellNode | TableHeaderNode
+  >;
+
+  const table = z.strictObject({
     type: z.literal('table'),
     attrs: blockIdAttrsSchema,
     content: z.array(next.tableRow).min(1),
-  });
+  }) satisfies z.ZodType<TableNode>;
 
-  const block: z.ZodType<EditorBlock> = z.union([
+  const block = z.discriminatedUnion('type', [
     paragraphSchema,
     headingSchema,
     bulletList,
@@ -499,7 +507,7 @@ function buildLevel(level: number): LevelSchemas {
     imageBlockSchema,
     fileBlockSchema,
     databaseBlockSchema,
-  ]);
+  ]) satisfies z.ZodType<EditorBlock>;
 
   return {
     block,
@@ -507,8 +515,7 @@ function buildLevel(level: number): LevelSchemas {
     listItem,
     taskItem,
     tableRow,
-    tableCell,
-    tableHeader,
+    cell,
     column,
   };
 }

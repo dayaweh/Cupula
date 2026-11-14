@@ -1,6 +1,12 @@
 import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
-import { editorDocSchema, LIMITS, NOTE_DB_FIELD_TYPES, NOTE_DB_LIMITS } from '@cupula/contracts';
+import {
+  docToPlainText,
+  LIMITS,
+  NOTE_DB_FIELD_TYPES,
+  NOTE_DB_LIMITS,
+  NOTE_LIMITS,
+} from '@cupula/contracts';
 import type {
   EditorDoc,
   PageContentResult,
@@ -34,8 +40,13 @@ import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
 import { ConflictError, IntegrityError, NotFoundError } from '../errors.ts';
 import { toJsonObject } from '../registry.ts';
-import { automaticVersionDue } from './pages-content.ts';
-import { pageContentHash, storedPageContent } from './pages.ts';
+import {
+  automaticVersionDue,
+  CONTENT_ACTIVITY_WINDOW_MS,
+  readStoredPageDoc,
+  storedPageDocOrNull,
+} from './pages-content.ts';
+import { pageContentHash } from './pages.ts';
 
 /**
  * `PageVersionsService` (contrato da fase 1, seções 2.6, 4.3, 5.2 e 9.2 B3).
@@ -93,11 +104,20 @@ function findAny(db: CupulaDatabase, userId: string, id: string): PageRow {
 }
 
 function findContent(db: CupulaDatabase, userId: string, pageId: string): PageContent {
-  const row = db
-    .select()
-    .from(pageContents)
-    .where(and(scoped(pageContents, userId), eq(pageContents.pageId, pageId)))
-    .get();
+  let row: PageContent | undefined;
+  try {
+    row = db
+      .select()
+      .from(pageContents)
+      .where(and(scoped(pageContents, userId), eq(pageContents.pageId, pageId)))
+      .get();
+  } catch (error) {
+    // `content_json` é `mode: 'json'`: JSON ilegível na leitura também é conteúdo corrompido.
+    if (error instanceof SyntaxError) {
+      throw new IntegrityError(CORRUPT_DOC_MESSAGE);
+    }
+    throw error;
+  }
   if (row === undefined) {
     throw new NotFoundError(CONTENT_MISSING_MESSAGE);
   }
@@ -110,37 +130,52 @@ function findVersion(
   pageId: string,
   versionId: string,
 ): PageVersion {
-  const row = db
-    .select()
-    .from(pageVersions)
-    .where(
-      and(
-        scoped(pageVersions, userId),
-        eq(pageVersions.pageId, pageId),
-        eq(pageVersions.id, versionId),
-      ),
-    )
-    .get();
+  const row = readVersionRow(() =>
+    db
+      .select()
+      .from(pageVersions)
+      .where(
+        and(
+          scoped(pageVersions, userId),
+          eq(pageVersions.pageId, pageId),
+          eq(pageVersions.id, versionId),
+        ),
+      )
+      .get(),
+  );
   if (row === undefined) {
     throw new NotFoundError(VERSION_MISSING_MESSAGE);
   }
   return row;
 }
 
-function parseStoredDoc(value: unknown): EditorDoc {
-  const parsed = editorDocSchema.safeParse(value);
-  if (!parsed.success) {
-    throw new IntegrityError(CORRUPT_DOC_MESSAGE);
+/**
+ * `content_json` e `data_json` são `mode: 'json'`: JSON ilegível no banco vira erro controlado
+ * na leitura da linha, sem `SyntaxError` vazando para o cliente.
+ */
+function readVersionRow<T>(read: () => T): T {
+  try {
+    return read();
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      throw new IntegrityError(CORRUPT_VERSION_MESSAGE);
+    }
+    throw error;
   }
-  return parsed.data;
+}
+
+/**
+ * Leitura do documento gravado: forma de topo tipada, sem revalidar o vocabulário (R5). O banco
+ * só recebe documento que passou por `editorDocSchema` na fronteira do `saveContent`; o que
+ * esta leitura recusa é corrupção (`null`, array, `type` errado, documento sem bloco), que
+ * vira `IntegrityError` controlado em vez de exceção com pilha.
+ */
+function parseStoredDoc(value: unknown): EditorDoc {
+  return readStoredPageDoc(value, CORRUPT_DOC_MESSAGE);
 }
 
 function parseVersionDoc(value: unknown): EditorDoc {
-  const parsed = editorDocSchema.safeParse(value);
-  if (!parsed.success) {
-    throw new IntegrityError(CORRUPT_VERSION_MESSAGE);
-  }
-  return parsed.data;
+  return readStoredPageDoc(value, CORRUPT_VERSION_MESSAGE);
 }
 
 /** Última versão viva da página, de qualquer tipo: é a referência da janela de 10 minutos. */
@@ -149,21 +184,25 @@ function latestVersion(
   userId: string,
   pageId: string,
 ): PageVersion | undefined {
-  return db
-    .select()
-    .from(pageVersions)
-    .where(and(scoped(pageVersions, userId), eq(pageVersions.pageId, pageId)))
-    .orderBy(desc(pageVersions.createdAt), desc(pageVersions.id))
-    .get();
+  return readVersionRow(() =>
+    db
+      .select()
+      .from(pageVersions)
+      .where(and(scoped(pageVersions, userId), eq(pageVersions.pageId, pageId)))
+      .orderBy(desc(pageVersions.createdAt), desc(pageVersions.id))
+      .get(),
+  );
 }
 
 function liveVersions(db: CupulaDatabase, userId: string, pageId: string): PageVersion[] {
-  return db
-    .select()
-    .from(pageVersions)
-    .where(and(scoped(pageVersions, userId), eq(pageVersions.pageId, pageId)))
-    .orderBy(asc(pageVersions.createdAt), asc(pageVersions.id))
-    .all();
+  return readVersionRow(() =>
+    db
+      .select()
+      .from(pageVersions)
+      .where(and(scoped(pageVersions, userId), eq(pageVersions.pageId, pageId)))
+      .orderBy(asc(pageVersions.createdAt), asc(pageVersions.id))
+      .all(),
+  );
 }
 
 function manualCount(db: CupulaDatabase, userId: string, pageId: string): number {
@@ -481,13 +520,18 @@ export interface PageVersionsService {
   prune(ctx: Ctx, pageId: string): void;
 }
 
-/** Texto da última versão para a regra dos 200 caracteres; versão corrompida conta como vazia. */
+/**
+ * Texto da última versão para a regra dos 200 caracteres; versão corrompida conta como vazia.
+ * Só deriva o texto (na mesma truncagem de `content_text`), sem serializar nem recalcular hash.
+ */
 function versionTextLength(row: PageVersion): number {
-  const parsed = editorDocSchema.safeParse(row.contentJson);
-  if (!parsed.success) {
-    return 0;
-  }
-  return storedPageContent(parsed.data).text.length;
+  const doc = storedPageDocOrNull(row.contentJson);
+  return doc === null ? 0 : plainTextLength(doc);
+}
+
+/** Comprimento do texto que iria para `content_text` (mesma truncagem da seção 2.1). */
+function plainTextLength(doc: EditorDoc): number {
+  return docToPlainText(doc).slice(0, NOTE_LIMITS.storedTextLength).length;
 }
 
 /** Compara o documento atual ao da última versão sem regravar nada (gatilho de fim de sessão). */
@@ -495,11 +539,11 @@ function sameDocAsLatest(latest: PageVersion | undefined, currentDoc: EditorDoc)
   if (latest === undefined) {
     return false;
   }
-  const parsed = editorDocSchema.safeParse(latest.contentJson);
-  if (!parsed.success) {
+  const parsed = storedPageDocOrNull(latest.contentJson);
+  if (parsed === null) {
     return false;
   }
-  return pageContentHash(parsed.data) === pageContentHash(currentDoc);
+  return pageContentHash(parsed) === pageContentHash(currentDoc);
 }
 
 function normalizeLabel(label: string | undefined): string | null {
@@ -518,16 +562,23 @@ function versionActorType(actor: ActorType): PageVersionActorType {
 export function createPageVersionsService(core: Core, deps: PageVersionsDeps): PageVersionsService {
   const { db } = core;
 
+  /**
+   * Grava o retrato da versão com o JSON e o tamanho que já estão em `page_contents`: o
+   * documento que vira versão é sempre o conteúdo atual (já validado e serializado pelo
+   * `saveContent`), então não há motivo para serializar, derivar texto e recalcular hash de novo
+   * (R5).
+   */
   function insertVersion(
     ctx: Ctx,
     page: PageRow,
     revision: number,
-    doc: EditorDoc,
+    content: PageContent,
     kind: PageVersion['kind'],
     label: string | null,
     now: number,
   ): PageVersionSummary {
-    const stored = storedPageContent(doc);
+    // Confere a forma de topo da linha copiada: versão não nasce de conteúdo corrompido.
+    parseStoredDoc(content.contentJson);
     const data = collectPageData(db, ctx.userId, page.id);
     const id = newId();
     const row: PageVersion = {
@@ -538,13 +589,13 @@ export function createPageVersionsService(core: Core, deps: PageVersionsDeps): P
       deletedAt: null,
       pageId: page.id,
       title: page.title,
-      contentJson: stored.json,
+      contentJson: content.contentJson,
       dataJson: data.data,
       kind,
       label,
       actorType: versionActorType(ctx.actor.type),
       revision,
-      size: stored.bytes,
+      size: content.contentBytes,
       partial: data.partial,
     };
     db.insert(pageVersions).values(row).run();
@@ -588,19 +639,21 @@ export function createPageVersionsService(core: Core, deps: PageVersionsDeps): P
   return {
     list(ctx, pageId, query) {
       findAny(db, ctx.userId, pageId);
-      const rows = db
-        .select()
-        .from(pageVersions)
-        .where(
-          and(
-            scoped(pageVersions, ctx.userId),
-            eq(pageVersions.pageId, pageId),
-            afterKeyCursor(pageVersions.createdAt, pageVersions.id, query.cursor, 'desc'),
-          ),
-        )
-        .orderBy(desc(pageVersions.createdAt), desc(pageVersions.id))
-        .limit(query.limit + 1)
-        .all();
+      const rows = readVersionRow(() =>
+        db
+          .select()
+          .from(pageVersions)
+          .where(
+            and(
+              scoped(pageVersions, ctx.userId),
+              eq(pageVersions.pageId, pageId),
+              afterKeyCursor(pageVersions.createdAt, pageVersions.id, query.cursor, 'desc'),
+            ),
+          )
+          .orderBy(desc(pageVersions.createdAt), desc(pageVersions.id))
+          .limit(query.limit + 1)
+          .all(),
+      );
       return toKeyPage(rows, query.limit, (row) => row.createdAt, toSummary);
     },
 
@@ -619,12 +672,11 @@ export function createPageVersionsService(core: Core, deps: PageVersionsDeps): P
         if (manualCount(db, ctx.userId, pageId) >= MAX_MANUAL_VERSIONS) {
           throw new ConflictError(MANUAL_LIMIT_MESSAGE);
         }
-        const doc = parseStoredDoc(content.contentJson);
         const summary = insertVersion(
           ctx,
           page,
           content.revision,
-          doc,
+          content,
           'manual',
           normalizeLabel(input.label),
           ctx.now(),
@@ -652,8 +704,7 @@ export function createPageVersionsService(core: Core, deps: PageVersionsDeps): P
 
       // `pre_restore` antes de aplicar: o estado atual vira o caminho de volta (seção 2.6).
       core.transaction(() => {
-        const currentDoc = parseStoredDoc(content.contentJson);
-        insertVersion(ctx, page, content.revision, currentDoc, 'pre_restore', null, ctx.now());
+        insertVersion(ctx, page, content.revision, content, 'pre_restore', null, ctx.now());
         pruneRows(ctx, pageId);
       });
 
@@ -685,23 +736,30 @@ export function createPageVersionsService(core: Core, deps: PageVersionsDeps): P
         return null;
       }
       const content = findContent(db, ctx.userId, pageId);
-      const doc = parseStoredDoc(content.contentJson);
       const latest = latestVersion(db, ctx.userId, pageId);
       const now = ctx.now();
-      const due =
-        options.trigger === 'session_end'
-          ? !sameDocAsLatest(latest, doc)
-          : automaticVersionDue({
-              now,
-              lastVersionAt: latest?.createdAt ?? null,
-              lastVersionTextLength: latest === undefined ? null : versionTextLength(latest),
-              textLength: storedPageContent(doc).text.length,
-            });
+      // `session_end` compara o documento; `interval` só precisa reler a última versão quando a
+      // janela de 10 minutos já venceu (o caso comum do autosave sai antes, sem tocar nela).
+      let due: boolean;
+      if (options.trigger === 'session_end') {
+        const doc = parseStoredDoc(content.contentJson);
+        due = !sameDocAsLatest(latest, doc);
+      } else if (latest !== undefined && now - latest.createdAt < CONTENT_ACTIVITY_WINDOW_MS) {
+        due = false;
+      } else {
+        due = automaticVersionDue({
+          now,
+          lastVersionAt: latest?.createdAt ?? null,
+          lastVersionTextLength: latest === undefined ? null : versionTextLength(latest),
+          // A linha de `page_contents` já traz o texto truncado que a regra compara.
+          textLength: content.contentText.length,
+        });
+      }
       if (!due) {
         return null;
       }
       // O gancho roda dentro da transação do `saveContent`: nada de abrir outra aqui.
-      const summary = insertVersion(ctx, page, content.revision, doc, 'auto', null, now);
+      const summary = insertVersion(ctx, page, content.revision, content, 'auto', null, now);
       pruneRows(ctx, pageId);
       return summary;
     },
