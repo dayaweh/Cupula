@@ -10,9 +10,11 @@ import {
   newId,
   noteDbFields,
   noteDbRows,
+  notifications,
   pageContents,
   pageVersions,
   pages,
+  reminders,
   tagNameKey,
   taggings,
   users,
@@ -26,12 +28,7 @@ import { blobRelativePath } from '../paths.ts';
 import { toJsonObject } from '../registry.ts';
 import { cleanup, LIST, openVault, rawHandle } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
-import {
-  automaticVersionDue,
-  CONTENT_ACTIVITY_SUMMARY,
-  registerAutoVersionHook,
-} from './pages-content.ts';
-import type { AutoVersionEvent } from './pages-content.ts';
+import { automaticVersionDue, CONTENT_ACTIVITY_SUMMARY } from './pages-content.ts';
 import type { Services } from './index.ts';
 
 /**
@@ -51,7 +48,6 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
-  registerAutoVersionHook(null);
   cleanup();
 });
 
@@ -275,7 +271,8 @@ describe('saveContent: revisão e hash', () => {
     const result = save(page.id, 1, docWithText('primeira versão'));
     expect(result.revision).toBe(2);
     expect(result.updatedAt).toBe(env.clock.now());
-    expect(result.versionId).toBeNull();
+    // B3 ligada em `createServices`: a primeira gravação efetiva já cria a automática.
+    expect(result.versionId).not.toBeNull();
 
     const detail = services.pages.get(ctx, page.id);
     expect(detail.revision).toBe(2);
@@ -617,25 +614,22 @@ describe('saveContent: blocos que sumiram do documento', () => {
  * ---------------------------------------------------------------------------------------------- */
 
 describe('saveContent: gatilho de versão automática', () => {
-  it('entrega o evento à B3 e devolve o id da versão criada', () => {
-    const events: AutoVersionEvent[] = [];
-    registerAutoVersionHook((_core, _ctx, event) => {
-      events.push(event);
-      return 'versao-de-teste';
-    });
+  it('a instância de versões do cofre cria a automática e devolve o id', () => {
     const page = services.pages.create(ctx, { title: 'Versionada' });
     const doc = docWithText('conteúdo versionado');
     const result = save(page.id, 1, doc);
 
-    expect(result.versionId).toBe('versao-de-teste');
-    expect(events).toHaveLength(1);
-    const event = events[0];
-    if (event === undefined) {
-      throw new Error('faltou o evento da versão');
-    }
-    expect(event).toMatchObject({ pageId: page.id, revision: 2, at: env.clock.now() });
-    expect(event.doc).toEqual(doc);
-    expect(event.previousDoc).not.toBeNull();
+    expect(result.versionId).not.toBeNull();
+    const created = services.pageVersions.list(ctx, page.id, { limit: 10 }).items;
+    expect(created).toHaveLength(1);
+    expect(created[0]).toMatchObject({
+      id: result.versionId,
+      kind: 'auto',
+      pageId: page.id,
+      revision: 2,
+      createdAt: env.clock.now(),
+    });
+    expect(services.pageVersions.get(ctx, page.id, created[0]?.id ?? '').doc).toEqual(doc);
   });
 
   it('a regra pura respeita a janela de 10 minutos e os 200 caracteres', () => {
@@ -942,6 +936,61 @@ describe('purge (S12)', () => {
     expect(existsSync(backup.path)).toBe(true);
     // A página viva que mencionava a purgada continua inteira.
     expect(services.pages.get(ctx, other.id).title).toBe('Vizinha');
+  });
+
+  it('purga os lembretes da página e dos blocos dela e as notificações deles', async () => {
+    const page = services.pages.create(ctx, { title: 'Com lembretes' });
+    const blockId = newId();
+    const dueAt = env.clock.now() - 1;
+    const blockReminder = services.reminders.create(ctx, {
+      title: 'Rever este bloco',
+      dueAt,
+      entityType: 'page',
+      entityId: page.id,
+      blockId,
+    });
+    const pageReminder = services.reminders.create(ctx, {
+      title: 'Rever a nota inteira',
+      dueAt,
+      entityType: 'page',
+      entityId: page.id,
+    });
+    expect(services.reminders.fireDue(ctx).fired).toBe(2);
+    const pending = await raw((handle) =>
+      handle.db.select().from(notifications).where(eq(notifications.userId, ctx.userId)).all(),
+    );
+    expect(pending.map((row) => row.reminderId).sort()).toEqual(
+      [blockReminder.id, pageReminder.id].sort(),
+    );
+
+    services.pages.trash(ctx, page.id);
+    await services.pages.purge(ctx, page.id);
+
+    const remaining = await raw((handle) => ({
+      reminders: handle.db
+        .select()
+        .from(reminders)
+        .all()
+        .filter((row) => row.entityId === page.id),
+      notifications: handle.db
+        .select()
+        .from(notifications)
+        .all()
+        .filter((row) => row.reminderId === blockReminder.id || row.reminderId === pageReminder.id),
+      activity: handle.db
+        .select()
+        .from(activityLog)
+        .all()
+        .filter(
+          (row) =>
+            row.entityId === blockReminder.id ||
+            row.entityId === pageReminder.id ||
+            row.entityId === page.id,
+        ),
+    }));
+    expect(remaining.reminders).toEqual([]);
+    expect(remaining.notifications).toEqual([]);
+    expect(remaining.activity).toEqual([]);
   });
 
   it('só aceita página na lixeira e não toca em página de outro usuário', async () => {

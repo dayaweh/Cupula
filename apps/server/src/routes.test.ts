@@ -438,6 +438,8 @@ describe('system/jobs', () => {
     const jobs = await readItems(await call(app, `${API}/system/jobs`, { cookie }));
     expect(jobs.map((job) => job.kind).sort()).toEqual([
       'backup.daily',
+      'files.orphans',
+      'notes.purge_deleted',
       'reminders.fire',
       'sessions.cleanup',
     ]);

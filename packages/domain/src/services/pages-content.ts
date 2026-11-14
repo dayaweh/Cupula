@@ -1,16 +1,4 @@
-import {
-  and,
-  asc,
-  desc,
-  eq,
-  inArray,
-  isNotNull,
-  isNull,
-  ne,
-  notInArray,
-  or,
-  sql,
-} from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 import { z } from 'zod';
 import {
@@ -37,14 +25,15 @@ import {
   noteDbFields,
   noteDbRows,
   noteTemplates,
+  notifications,
   pageContents,
   pageVersions,
   pages,
+  reminders,
   scoped,
   softDelete,
   taggings,
   tags,
-  tagNameKey,
   touch,
 } from '@cupula/db';
 import type {
@@ -52,7 +41,6 @@ import type {
   CupulaDatabase,
   JsonObject,
   JsonValue,
-  Link as LinkRow,
   NoteDbField as NoteDbFieldRow,
   Page as PageRow,
   PageContent,
@@ -68,6 +56,8 @@ import {
 } from '../errors.ts';
 import { toJsonObject } from '../registry.ts';
 import { sanitizeFileName } from './file-type.ts';
+import { softDeleteMissingBlocks } from './note-databases.ts';
+import { reconcilePageLinks } from './page-links.ts';
 
 /**
  * `PagesService`, parte 2 (contrato da fase 1, seções 2.1, 2.5, 2.6, 2.7, 2.8, 2.9, 2.13, 2.14
@@ -78,12 +68,16 @@ import { sanitizeFileName } from './file-type.ts';
  * por `Core.mutate` (2.8): o retrato do histórico de conteúdo é a tabela de versões, e o
  * `activity_log` recebe uma linha agrupada por janela de 10 minutos, sem o documento.
  *
- * A criação de versão automática é da B3. Este arquivo só dispara o evento no fim de cada
- * gravação efetiva (`registerAutoVersionHook`); sem gancho instalado, `versionId` volta nulo.
+ * A criação de versão automática é da B3. O gancho é injetado por instância em
+ * `PagesContentDeps.autoVersion` (sem estado global de módulo); sem gancho, `versionId` volta
+ * nulo.
+ *
+ * A regra de `[[ ]]` é uma só e vive na B5 (`PageLinksService.reconcile`), chamada aqui dentro
+ * da transação do salvamento; `note-databases.ts` (B4) aposenta os campos e linhas dos blocos
+ * de banco de dados que saíram do documento.
  */
 
 const PAGE_ENTITY = 'page';
-const MENTION_RELATION = 'mentions';
 
 const MISSING_MESSAGE = 'Página não encontrada.';
 const CONTENT_MISSING_MESSAGE = 'O conteúdo da nota não foi encontrado.';
@@ -211,40 +205,6 @@ function collectDatabaseBlockIds(doc: EditorDoc): string[] {
   return result;
 }
 
-interface MentionRef {
-  /** Título normalizado por `tagNameKey` (seção 2.5). */
-  readonly titleKey: string;
-  /** Texto digitado no `[[ ]]`, guardado para exibição (nunca HTML). */
-  readonly title: string;
-  /** Alvo que o cliente já resolveu, quando mandou (`wikilink.pageId`). */
-  readonly pageId: string | null;
-}
-
-/**
- * Referências `[[ ]]` do documento, uma por título normalizado. Quando o mesmo título aparece
- * mais de uma vez, o nó que já traz `pageId` vence (renomear a página de destino não pode
- * quebrar o vínculo, seção 2.5).
- */
-function collectMentions(doc: EditorDoc): MentionRef[] {
-  const byKey = new Map<string, MentionRef>();
-  walkDoc(doc, (node) => {
-    if (node.type !== 'wikilink') {
-      return;
-    }
-    const title = node.attrs.target;
-    const titleKey = tagNameKey(title);
-    if (titleKey.length === 0) {
-      return;
-    }
-    const pageId = typeof node.attrs.pageId === 'string' ? node.attrs.pageId : null;
-    const current = byKey.get(titleKey);
-    if (current === undefined || (current.pageId === null && pageId !== null)) {
-      byKey.set(titleKey, { titleKey, title, pageId });
-    }
-  });
-  return [...byKey.values()];
-}
-
 /* ------------------------------------------------------------------------------------------------
  * Leitura de linhas
  * ---------------------------------------------------------------------------------------------- */
@@ -305,190 +265,6 @@ function subtreeRows(db: CupulaDatabase, userId: string, rootId: string): PageRo
     }
   }
   return rows;
-}
-
-/* ------------------------------------------------------------------------------------------------
- * Vínculos `[[ ]]` (seção 2.5)
- * ---------------------------------------------------------------------------------------------- */
-
-/**
- * Alvo de uma referência: `pageId` do cliente quando aponta para página do usuário (inclusive na
- * lixeira, para o backlink mostrar "na lixeira"); senão o alvo já resolvido para este título
- * (renomear não quebra vínculo, seção 2.5); senão o título, resolvido só quando há exatamente
- * uma página viva com aquela chave. Título ambíguo ou inexistente fica pendente.
- */
-function resolveMentionTarget(
-  db: CupulaDatabase,
-  userId: string,
-  sourceId: string,
-  mention: MentionRef,
-  existingByKey: ReadonlyMap<string, LinkRow>,
-): string | null {
-  if (mention.pageId !== null && mention.pageId !== sourceId) {
-    const row = db
-      .select({ id: pages.id })
-      .from(pages)
-      .where(and(eq(pages.userId, userId), eq(pages.id, mention.pageId)))
-      .get();
-    if (row !== undefined) {
-      return row.id;
-    }
-  }
-
-  // Um vínculo já resolvido para este título manda mais que o título atual: a página pode ter
-  // sido renomeada e o texto do `[[ ]]` continuar o antigo (seção 2.5).
-  const existing = existingByKey.get(mention.titleKey);
-  if (existing !== undefined && existing.targetId !== null) {
-    const target = db
-      .select({ id: pages.id })
-      .from(pages)
-      .where(and(eq(pages.userId, userId), eq(pages.id, existing.targetId)))
-      .get();
-    if (target !== undefined) {
-      return target.id;
-    }
-  }
-
-  const rows = db
-    .select({ id: pages.id })
-    .from(pages)
-    .where(and(scoped(pages, userId), eq(pages.titleKey, mention.titleKey), ne(pages.id, sourceId)))
-    .limit(2)
-    .all();
-  return rows.length === 1 ? (rows[0]?.id ?? null) : null;
-}
-
-/** Meta de exibição do vínculo: o texto digitado, nunca HTML (seção 2.5). */
-function mentionMeta(title: string): JsonObject {
-  return { title };
-}
-
-function metaTitleOf(meta: JsonObject | null): string | null {
-  const value = meta?.['title'];
-  return typeof value === 'string' ? value : null;
-}
-
-interface DesiredMention {
-  readonly titleKey: string;
-  readonly title: string;
-  readonly targetId: string | null;
-}
-
-function desiredMentions(
-  db: CupulaDatabase,
-  userId: string,
-  sourceId: string,
-  doc: EditorDoc,
-  existingByKey: ReadonlyMap<string, LinkRow>,
-): DesiredMention[] {
-  const resolvedTargets = new Set<string>();
-  const result: DesiredMention[] = [];
-  for (const mention of collectMentions(doc)) {
-    const targetId = resolveMentionTarget(db, userId, sourceId, mention, existingByKey);
-    // O índice único é por origem/destino: uma linha por página mencionada.
-    if (targetId !== null) {
-      if (resolvedTargets.has(targetId)) {
-        continue;
-      }
-      resolvedTargets.add(targetId);
-    }
-    result.push({ titleKey: mention.titleKey, title: mention.title, targetId });
-  }
-  return result;
-}
-
-/**
- * Reconciliação idempotente: calcula o conjunto desejado (título normalizado → alvo) e o atual,
- * cria, atualiza e marca como excluídos os que sumiram. Roda na transação do salvamento.
- */
-function reconcileMentions(
-  db: CupulaDatabase,
-  userId: string,
-  sourceId: string,
-  doc: EditorDoc,
-  now: number,
-): void {
-  const current = db
-    .select()
-    .from(links)
-    .where(
-      and(
-        scoped(links, userId),
-        eq(links.sourceType, PAGE_ENTITY),
-        eq(links.sourceId, sourceId),
-        eq(links.targetType, PAGE_ENTITY),
-        eq(links.relation, MENTION_RELATION),
-      ),
-    )
-    .orderBy(asc(links.createdAt), asc(links.id))
-    .all();
-
-  const existingByKey = new Map<string, LinkRow>();
-  for (const row of current) {
-    if (row.targetTitleKey !== null && !existingByKey.has(row.targetTitleKey)) {
-      existingByKey.set(row.targetTitleKey, row);
-    }
-  }
-
-  const desired = desiredMentions(db, userId, sourceId, doc, existingByKey);
-  const used = new Set<string>();
-  for (const mention of desired) {
-    let row: LinkRow | undefined;
-    if (mention.targetId !== null) {
-      row = current.find(
-        (candidate) => !used.has(candidate.id) && candidate.targetId === mention.targetId,
-      );
-    } else {
-      row = current.find(
-        (candidate) =>
-          !used.has(candidate.id) &&
-          candidate.targetId === null &&
-          candidate.targetTitleKey === mention.titleKey,
-      );
-    }
-
-    if (row === undefined) {
-      db.insert(links)
-        .values({
-          id: newId(),
-          userId,
-          createdAt: now,
-          updatedAt: now,
-          sourceType: PAGE_ENTITY,
-          sourceId,
-          targetType: PAGE_ENTITY,
-          targetId: mention.targetId,
-          // Pendente guarda a chave do título; resolvido guarda o título do momento (2.5).
-          targetTitleKey: mention.titleKey,
-          relation: MENTION_RELATION,
-          metaJson: mentionMeta(mention.title),
-        })
-        .run();
-      continue;
-    }
-
-    used.add(row.id);
-    if (row.targetTitleKey !== mention.titleKey || metaTitleOf(row.metaJson) !== mention.title) {
-      db.update(links)
-        .set({
-          targetTitleKey: mention.titleKey,
-          metaJson: mentionMeta(mention.title),
-          ...touch(now),
-        })
-        .where(and(eq(links.userId, userId), eq(links.id, row.id)))
-        .run();
-    }
-  }
-
-  for (const row of current) {
-    if (used.has(row.id)) {
-      continue;
-    }
-    db.update(links)
-      .set(softDelete(now))
-      .where(and(eq(links.userId, userId), eq(links.id, row.id)))
-      .run();
-  }
 }
 
 /* ------------------------------------------------------------------------------------------------
@@ -589,36 +365,6 @@ function reconcileAttachments(
 }
 
 /* ------------------------------------------------------------------------------------------------
- * Blocos que saíram do documento (seção 2.3)
- * ---------------------------------------------------------------------------------------------- */
-
-/**
- * Campos e linhas de banco de dados de blocos que já não estão no documento são marcados como
- * excluídos (recuperáveis por 30 dias; o job `notes.purge_deleted` apaga depois).
- */
-function retireMissingBlocks(
-  db: CupulaDatabase,
-  userId: string,
-  pageId: string,
-  doc: EditorDoc,
-  now: number,
-): void {
-  const blockIds = collectDatabaseBlockIds(doc);
-  const missingField =
-    blockIds.length === 0 ? undefined : notInArray(noteDbFields.blockId, blockIds);
-  db.update(noteDbFields)
-    .set(softDelete(now))
-    .where(and(scoped(noteDbFields, userId), eq(noteDbFields.pageId, pageId), missingField))
-    .run();
-
-  const missingRow = blockIds.length === 0 ? undefined : notInArray(noteDbRows.blockId, blockIds);
-  db.update(noteDbRows)
-    .set(softDelete(now))
-    .where(and(scoped(noteDbRows, userId), eq(noteDbRows.pageId, pageId), missingRow))
-    .run();
-}
-
-/* ------------------------------------------------------------------------------------------------
  * Atividade agrupada (seção 2.8)
  * ---------------------------------------------------------------------------------------------- */
 
@@ -687,20 +433,12 @@ export interface AutoVersionEvent {
 }
 
 /**
- * Gancho da B3. Devolve o id da versão criada (entra em `PageContentResult.versionId`) ou nulo.
- * Roda dentro da transação do salvamento: não abrir outra transação nem gravar em outro banco.
+ * Gancho da B3, injetado por instância em `PagesContentDeps` (nada de estado global: dois
+ * cofres abertos no mesmo processo não podem compartilhar o gancho). Roda dentro da
+ * transação do salvamento: não abrir outra transação nem gravar em outro banco. Devolve o id
+ * da versão criada (entra em `PageContentResult.versionId`) ou nulo.
  */
-export type AutoVersionHook = (core: Core, ctx: Ctx, event: AutoVersionEvent) => string | null;
-
-let autoVersionHook: AutoVersionHook | null = null;
-
-/**
- * Instala a política de versão automática (seção 2.6). A B3 chama esta função ao montar os
- * serviços; `null` desinstala (usado nos testes).
- */
-export function registerAutoVersionHook(hook: AutoVersionHook | null): void {
-  autoVersionHook = hook;
-}
+export type AutoVersionFn = (ctx: Ctx, event: AutoVersionEvent) => string | null;
 
 /**
  * Regra pura de "chegou a hora de uma automática": pelo menos 10 minutos desde a última versão
@@ -786,6 +524,7 @@ interface PurgePlan {
   readonly versionIds: readonly string[];
   readonly fileIds: readonly string[];
   readonly linkIds: readonly string[];
+  readonly reminderIds: readonly string[];
 }
 
 /** Lê tudo o que a purga precisa antes de apagar, na ordem que o contrato descreve (2.9). */
@@ -819,6 +558,20 @@ function readPurgePlan(db: CupulaDatabase, userId: string, ids: readonly string[
       ),
     )
     .all();
+
+  // Lembretes da página e dos blocos dela: `entity_type = 'page'` cobre os dois (2.11).
+  const reminderIds = db
+    .select({ id: reminders.id })
+    .from(reminders)
+    .where(
+      and(
+        eq(reminders.userId, userId),
+        eq(reminders.entityType, PAGE_ENTITY),
+        inArray(reminders.entityId, [...ids]),
+      ),
+    )
+    .all()
+    .map((row) => row.id);
 
   const linkIds = db
     .select({ id: links.id })
@@ -861,6 +614,7 @@ function readPurgePlan(db: CupulaDatabase, userId: string, ids: readonly string[
     versionIds: versions.map((row) => row.id),
     fileIds: [...fileIds],
     linkIds,
+    reminderIds,
   };
 }
 
@@ -933,6 +687,22 @@ async function purgePages(
         .where(and(eq(links.userId, userId), inArray(links.id, [...plan.linkIds])))
         .run();
     }
+    // Lembretes da página e dos blocos dela (seção 2.11). As notificações saem antes porque a
+    // chave estrangeira não deixa nenhuma delas apontando para lembrete apagado; as não lidas
+    // são justamente as pendentes.
+    if (plan.reminderIds.length > 0) {
+      db.delete(notifications)
+        .where(
+          and(
+            eq(notifications.userId, userId),
+            inArray(notifications.reminderId, [...plan.reminderIds]),
+          ),
+        )
+        .run();
+      db.delete(reminders)
+        .where(and(eq(reminders.userId, userId), inArray(reminders.id, [...plan.reminderIds])))
+        .run();
+    }
   });
 
   // 4. histórico dessas entidades: sem isto o `before_json` guardaria o conteúdo apagado.
@@ -948,6 +718,12 @@ async function purgePages(
         : undefined,
       plan.linkIds.length > 0
         ? and(eq(activityLog.entityType, 'link'), inArray(activityLog.entityId, [...plan.linkIds]))
+        : undefined,
+      plan.reminderIds.length > 0
+        ? and(
+            eq(activityLog.entityType, 'reminder'),
+            inArray(activityLog.entityId, [...plan.reminderIds]),
+          )
         : undefined,
     ];
     db.delete(activityLog)
@@ -1162,6 +938,8 @@ export interface PagesContentDeps {
   readonly storedContent: (doc: EditorDoc) => StoredPageContentData;
   /** Tipos de atividade sem tabela cujo `entity_id` é a página (seção 3.4): mover e lixeira. */
   readonly pageHistoryTypes: readonly string[];
+  /** Gancho de versão automática da instância (B3, seção 2.6); ausente, nada é versionado. */
+  readonly autoVersion?: AutoVersionFn | undefined;
 }
 
 export interface PagesContentService {
@@ -1252,15 +1030,17 @@ export function createPagesContentService(core: Core, deps: PagesContentDeps): P
           .where(and(eq(pages.userId, ctx.userId), eq(pages.id, id)))
           .run();
 
-        reconcileMentions(db, ctx.userId, id, doc, now);
+        // Uma única regra de `[[ ]]` (B5, seção 4.4): reconcilia dentro desta transação.
+        reconcilePageLinks(core, ctx, id, doc);
         reconcileAttachments(db, ctx.userId, id, fileIds, now);
-        retireMissingBlocks(db, ctx.userId, id, doc, now);
+        // Blocos de banco de dados que saíram do documento são aposentados pela B4 (2.3).
+        softDeleteMissingBlocks(ctx, id, collectDatabaseBlockIds(doc), db);
 
         core.syncSearch(ctx.userId, PAGE_ENTITY, id, toJsonObject(findLive(db, ctx.userId, id)));
         recordContentActivity(db, ctx, id, now);
 
         const versionId =
-          autoVersionHook?.(core, ctx, { pageId: id, revision, at: now, doc, previousDoc }) ?? null;
+          deps.autoVersion?.(ctx, { pageId: id, revision, at: now, doc, previousDoc }) ?? null;
 
         return { revision, updatedAt: now, versionId };
       });

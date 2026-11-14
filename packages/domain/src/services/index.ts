@@ -2,6 +2,7 @@ import { and, eq, isNotNull, lt, lte } from 'drizzle-orm';
 import { notDeleted, sessions, softDelete } from '@cupula/db';
 import type { Core } from '../core.ts';
 import { IntegrityError } from '../errors.ts';
+import { builtinNoteTemplateDoc } from '../note-templates.ts';
 import type { Scheduler } from '../scheduler.ts';
 import { nextTimeOfDay } from '../time.ts';
 import { createActivityService } from './activity.ts';
@@ -10,15 +11,34 @@ import { createBackupsService } from './backups.ts';
 import type { BackupsService } from './backups.ts';
 import { createExporterService } from './exporter.ts';
 import type { ExporterService } from './exporter.ts';
+import {
+  createFilesOrphansJob,
+  createNotesPurgeDeletedJob,
+  FILES_ORPHANS_JOB_KIND,
+  NOTES_PURGE_DELETED_JOB_KIND,
+} from './files-jobs.ts';
 import { createFilesService } from './files.ts';
 import type { FilesService } from './files.ts';
 import { createLifeAreasService } from './life-areas.ts';
 import type { LifeAreasService } from './life-areas.ts';
 import { createLinksService } from './links.ts';
 import type { LinksService } from './links.ts';
+import { createNoteDatabasesService } from './note-databases.ts';
+import type { NoteDatabasesService } from './note-databases.ts';
+import { createNoteTemplatesService } from './note-templates.ts';
+import type { NoteTemplatesService } from './note-templates.ts';
 import { createNotificationsService } from './notifications.ts';
 import type { NotificationsService } from './notifications.ts';
-import { createPagesService, pageMoveUndo, pageTrashUndo } from './pages.ts';
+import { createPageLinksService } from './page-links.ts';
+import type { PageLinksService } from './page-links.ts';
+import { createPageVersionsService } from './page-versions.ts';
+import type { PageVersionsService } from './page-versions.ts';
+import {
+  createPagesService,
+  pageMoveUndo,
+  pageTrashUndo,
+  registerBuiltinNoteTemplates,
+} from './pages.ts';
 import type { PagesService } from './pages.ts';
 import { createRemindersService } from './reminders.ts';
 import type { RemindersService } from './reminders.ts';
@@ -42,12 +62,32 @@ export interface Services {
   readonly backups: BackupsService;
   readonly exporter: ExporterService;
   readonly pages: PagesService;
+  readonly pageVersions: PageVersionsService;
+  readonly noteDatabases: NoteDatabasesService;
+  readonly noteTemplates: NoteTemplatesService;
+  readonly pageLinks: PageLinksService;
 }
 
 export function createServices(core: Core): Services {
   // Estados que não são uma linha de tabela ganham o desfazer do registro (seção 3.4).
   core.registry.registerUndoHandler(pageMoveUndo);
   core.registry.registerUndoHandler(pageTrashUndo);
+  // B1 + B5 (seção 2.12): os sete modelos embutidos vivem em código, e o `PagesService`
+  // recebe o catálogo aqui para `templateRef: 'b.<slug>'` resolver.
+  registerBuiltinNoteTemplates(builtinNoteTemplateDoc);
+
+  // B3 (seção 2.6): o gancho de versão automática é desta instância, não do módulo. A variável
+  // intermediária fecha o laço `pages` → `pageVersions` → `pages.saveContent`.
+  let pageVersions: PageVersionsService | null = null;
+  const pages = createPagesService(core, {
+    autoVersion: (ctx, event) =>
+      pageVersions?.maybeSnapshot(ctx, event.pageId, { trigger: 'interval' })?.id ?? null,
+  });
+  pageVersions = createPageVersionsService(core, {
+    saveContent: (ctx, pageId, input) => pages.saveContent(ctx, pageId, input),
+    pageDetail: (ctx, pageId) => pages.get(ctx, pageId),
+  });
+
   return {
     settings: createSettingsService(core),
     activity: createActivityService(core),
@@ -60,7 +100,11 @@ export function createServices(core: Core): Services {
     search: createSearchService(core),
     backups: createBackupsService(core),
     exporter: createExporterService(core),
-    pages: createPagesService(core),
+    pages,
+    pageVersions,
+    noteDatabases: createNoteDatabasesService(core),
+    noteTemplates: createNoteTemplatesService(core, pages),
+    pageLinks: createPageLinksService(core),
   };
 }
 
@@ -68,6 +112,8 @@ export const JOB_KINDS = Object.freeze({
   backupDaily: BACKUP_JOB_KIND,
   remindersFire: 'reminders.fire',
   sessionsCleanup: 'sessions.cleanup',
+  filesOrphans: FILES_ORPHANS_JOB_KIND,
+  notesPurgeDeleted: NOTES_PURGE_DELETED_JOB_KIND,
 });
 
 const REMINDERS_INTERVAL_MS = 60_000;
@@ -141,6 +187,13 @@ export function registerDefaultJobs(
     }
     return { nextRunAt: now + SESSIONS_CLEANUP_INTERVAL_MS };
   });
+
+  // B6 (seção 4.8): blob sem linha em `files` e linha de nota apagada há mais de 30 dias.
+  scheduler.register(JOB_KINDS.filesOrphans, createFilesOrphansJob(core, services.files));
+  scheduler.register(
+    JOB_KINDS.notesPurgeDeleted,
+    createNotesPurgeDeletedJob(core, (ctx, id) => services.pages.purge(ctx, id)),
+  );
 }
 
 /** Cria as tarefas recorrentes do usuário que ainda não existirem. */
@@ -154,6 +207,8 @@ export function ensureDefaultJobs(scheduler: Scheduler, core: Core, userId: stri
   );
   scheduler.ensureJob(userId, JOB_KINDS.remindersFire, now);
   scheduler.ensureJob(userId, JOB_KINDS.sessionsCleanup, now);
+  scheduler.ensureJob(userId, JOB_KINDS.filesOrphans, now);
+  scheduler.ensureJob(userId, JOB_KINDS.notesPurgeDeleted, now);
 }
 
 export type {
@@ -163,7 +218,11 @@ export type {
   FilesService,
   LifeAreasService,
   LinksService,
+  NoteDatabasesService,
+  NoteTemplatesService,
   NotificationsService,
+  PageLinksService,
+  PageVersionsService,
   PagesService,
   RemindersService,
   SearchService,

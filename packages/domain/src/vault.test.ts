@@ -61,7 +61,13 @@ describe('ciclo de vida', () => {
         .list(vault.ctx(session, 'r1'), LIST)
         .items.map((job) => job.kind)
         .sort(),
-    ).toEqual(['backup.daily', 'reminders.fire', 'sessions.cleanup']);
+    ).toEqual([
+      'backup.daily',
+      'files.orphans',
+      'notes.purge_deleted',
+      'reminders.fire',
+      'sessions.cleanup',
+    ]);
   });
 
   it('setup duas vezes falha', async () => {

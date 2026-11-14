@@ -14,7 +14,6 @@ import { cleanup, openVault, rawHandle, START } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
 import {
   createPageVersionsService,
-  installPageVersionAutoHook,
   MAX_AUTO_VERSIONS,
   MAX_MANUAL_VERSIONS,
   MAX_TOTAL_VERSIONS,
@@ -41,8 +40,6 @@ let versions: PageVersionsService;
 
 beforeEach(async () => {
   env = await openVault();
-  // O cofre também monta os serviços (e o gancho) ao abrir; o teste instala o seu quando quer.
-  installPageVersionAutoHook(null);
   ctx = env.ctx;
   handle = await rawHandle(env.dataDir);
   core = new Core({
@@ -63,10 +60,26 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
-  installPageVersionAutoHook(null);
   handle.close();
   cleanup();
 });
+
+/**
+ * O par `pages` + `pageVersions` ligado como em `createServices` (sem estado global): o
+ * `saveContent` desta instância chama `maybeSnapshot` desta instância.
+ */
+function createWiredPages(): PagesService {
+  let service: PageVersionsService | null = null;
+  const wired = createPagesService(core, {
+    autoVersion: (servicoCtx, event) =>
+      service?.maybeSnapshot(servicoCtx, event.pageId, { trigger: 'interval' })?.id ?? null,
+  });
+  service = createPageVersionsService(core, {
+    saveContent: (servicoCtx, id, input) => wired.saveContent(servicoCtx, id, input),
+    pageDetail: (servicoCtx, id) => wired.get(servicoCtx, id),
+  });
+  return wired;
+}
 
 /* ------------------------------------------------------------------------------------------------
  * Construtores de documento e utilidades de teste
@@ -210,23 +223,35 @@ function otherCtx(): Ctx {
 
 describe('versão automática', () => {
   it('cria no máximo uma a cada 10 minutos e exige 200 caracteres de diferença', () => {
-    installPageVersionAutoHook(versions);
-    const page = pagesService.create(ctx, { title: 'Automática' });
+    const pages = createWiredPages();
+    const page = pages.create(ctx, { title: 'Automática' });
 
     env.clock.advance(1_000);
-    expect(save(page.id, 1, docWithText('a'.repeat(500))).versionId).not.toBeNull();
+    expect(
+      pages.saveContent(ctx, page.id, { baseRevision: 1, doc: docWithText('a'.repeat(500)) })
+        .versionId,
+    ).not.toBeNull();
 
     // Dentro da janela, mesmo com muita diferença: nada.
     env.clock.advance(60_000);
-    expect(save(page.id, 2, docWithText('a'.repeat(900))).versionId).toBeNull();
+    expect(
+      pages.saveContent(ctx, page.id, { baseRevision: 2, doc: docWithText('a'.repeat(900)) })
+        .versionId,
+    ).toBeNull();
 
     // Passada a janela, mas só 100 caracteres de diferença em relação à última versão: nada.
     env.clock.advance(10 * 60_000);
-    expect(save(page.id, 3, docWithText('a'.repeat(600))).versionId).toBeNull();
+    expect(
+      pages.saveContent(ctx, page.id, { baseRevision: 3, doc: docWithText('a'.repeat(600)) })
+        .versionId,
+    ).toBeNull();
 
     // Janela vencida e 400 caracteres de diferença: cria a segunda automática.
     env.clock.advance(10 * 60_000);
-    expect(save(page.id, 4, docWithText('a'.repeat(900))).versionId).not.toBeNull();
+    expect(
+      pages.saveContent(ctx, page.id, { baseRevision: 4, doc: docWithText('a'.repeat(900)) })
+        .versionId,
+    ).not.toBeNull();
 
     const autos = listAll(page.id).filter((version) => version.kind === 'auto');
     expect(autos).toHaveLength(2);
@@ -249,13 +274,15 @@ describe('versão automática', () => {
   });
 
   it('não cria automática para página na lixeira', () => {
-    installPageVersionAutoHook(versions);
-    const page = pagesService.create(ctx, { title: 'Na lixeira' });
-    pagesService.trash(ctx, page.id);
+    const pages = createWiredPages();
+    const page = pages.create(ctx, { title: 'Na lixeira' });
+    pages.trash(ctx, page.id);
 
-    expect(expectError(() => save(page.id, 1, docWithText('tarde demais')))).toBeInstanceOf(
-      NotFoundError,
-    );
+    expect(
+      expectError(() =>
+        pages.saveContent(ctx, page.id, { baseRevision: 1, doc: docWithText('tarde demais') }),
+      ),
+    ).toBeInstanceOf(NotFoundError);
     expect(versions.maybeSnapshot(ctx, page.id, { trigger: 'interval' })).toBeNull();
   });
 });

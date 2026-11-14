@@ -320,11 +320,12 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
     existingByKey: ReadonlyMap<string, LinkRow>,
   ): string | null {
     // 1. O editor já sabe o id (link resolvido): é a pista mais forte e sobrevive a rename.
+    //    A página pode estar na lixeira — o backlink mostra "na lixeira" (seção 2.5).
     if (ref.pageIdHint !== null && ref.pageIdHint !== sourceId) {
       const hinted = db
         .select({ id: pages.id })
         .from(pages)
-        .where(and(scoped(pages, ctx.userId), eq(pages.id, ref.pageIdHint)))
+        .where(and(eq(pages.userId, ctx.userId), eq(pages.id, ref.pageIdHint)))
         .get();
       if (hinted !== undefined) {
         return hinted.id;

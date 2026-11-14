@@ -34,8 +34,9 @@ import type { Ctx } from '../ctx.ts';
 import { ConflictError, IntegrityError, NotFoundError, ValidationError } from '../errors.ts';
 import { assertBelowLimit, toJsonObject } from '../registry.ts';
 import type { UndoHandler } from '../registry.ts';
+import { createPageLinksService } from './page-links.ts';
 import { createPagesContentService } from './pages-content.ts';
-import type { PageContentSaveInput, PageExport } from './pages-content.ts';
+import type { AutoVersionFn, PageContentSaveInput, PageExport } from './pages-content.ts';
 
 /**
  * `PagesService`, parte 1 (contrato da fase 1, seções 2.4, 2.7, 2.8, 2.9, 2.16 e 4.2): árvore
@@ -618,14 +619,23 @@ export interface PagesService {
   exportMarkdown(ctx: Ctx, id: string): PageExport;
 }
 
-export function createPagesService(core: Core): PagesService {
+/** Dependências injetadas na instância (nunca estado global: dois cofres no mesmo processo). */
+export interface PagesServiceDeps {
+  /** Versão automática (B3, seção 2.6); roda dentro da transação do `saveContent`. */
+  readonly autoVersion?: AutoVersionFn | undefined;
+}
+
+export function createPagesService(core: Core, deps: PagesServiceDeps = {}): PagesService {
   const { db } = core;
   // Conteúdo, purga e exportação vivem em `pages-content.ts` (B2); a parte 1 empresta a
   // conversão do documento e os tipos de atividade sem tabela do histórico da página.
   const content = createPagesContentService(core, {
     storedContent: storedPageContent,
     pageHistoryTypes: [PAGE_MOVE_TYPE, PAGE_TRASH_TYPE],
+    autoVersion: deps.autoVersion,
   });
+  // Os `[[ ]]` são da B5; criar e renomear resolvem as pendências daquele título (seção 4.4).
+  const pageLinks = createPageLinksService(core);
 
   function summaryOf(ctx: Ctx, row: PageRow): PageSummary {
     const counts = childCounts(db, ctx.userId, [row.id]);
@@ -841,6 +851,7 @@ export function createPagesService(core: Core): PagesService {
           const doc = initialDoc(ctx, input);
           const stored = storedPageContent(doc);
           const title = input.title ?? '';
+          const titleKey = tagNameKey(title);
           const siblings = siblingRows(db, ctx.userId, parentId);
           const insertAt =
             input.position === undefined
@@ -855,7 +866,7 @@ export function createPagesService(core: Core): PagesService {
               updatedAt: now,
               parentId,
               title,
-              titleKey: tagNameKey(title),
+              titleKey,
               icon: input.icon ?? null,
               position: insertAt,
               inboxedAt: input.inbox === true ? now : null,
@@ -888,6 +899,10 @@ export function createPagesService(core: Core): PagesService {
             }
           });
 
+          // Quem já escreveu `[[este título]]` esperando a página ganha o vínculo agora
+          // (seções 2.5 e 4.4), na mesma transação da criação.
+          pageLinks.resolvePendingLinks(ctx, { id, title, titleKey });
+
           return detailOf(db, ctx.userId, findLive(db, ctx.userId, id));
         },
       );
@@ -898,7 +913,7 @@ export function createPagesService(core: Core): PagesService {
         ctx,
         { action: 'update', entityType: 'page', entityId: id, summary: 'Página alterada' },
         () => {
-          findLive(db, ctx.userId, id);
+          const before = findLive(db, ctx.userId, id);
           if (input.coverFileId !== undefined && input.coverFileId !== null) {
             coverFileAllowed(ctx, input.coverFileId);
           }
@@ -916,6 +931,18 @@ export function createPagesService(core: Core): PagesService {
             })
             .where(and(eq(pages.userId, ctx.userId), eq(pages.id, id)))
             .run();
+
+          // Título novo resolve as pendências dele; o anterior pode voltar a apontar para
+          // outra página (título que deixou de ser ambíguo). Seção 4.4.
+          if (input.title !== undefined) {
+            pageLinks.resolvePendingLinks(ctx, {
+              id,
+              title: input.title,
+              titleKey: tagNameKey(input.title),
+              previousTitleKey: before.titleKey,
+            });
+          }
+
           return summaryOf(ctx, findLive(db, ctx.userId, id));
         },
       );

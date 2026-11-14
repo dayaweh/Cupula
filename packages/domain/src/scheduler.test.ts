@@ -223,10 +223,16 @@ describe('tarefas da fase 0', () => {
         .list(env.ctx, LIST)
         .items.map((item) => item.kind)
         .sort();
-    expect(kinds()).toEqual(['backup.daily', 'reminders.fire', 'sessions.cleanup']);
+    expect(kinds()).toEqual([
+      'backup.daily',
+      'files.orphans',
+      'notes.purge_deleted',
+      'reminders.fire',
+      'sessions.cleanup',
+    ]);
     scheduler.ensureJob(env.grant.userId, 'backup.daily', 0);
     scheduler.ensureJob(env.grant.userId, 'reminders.fire', 0);
-    expect(kinds()).toHaveLength(3);
+    expect(kinds()).toHaveLength(5);
   });
 
   it('reminders.fire transforma vencidos em notificações e se reagenda', async () => {

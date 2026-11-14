@@ -34,7 +34,7 @@ import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
 import { ConflictError, IntegrityError, NotFoundError } from '../errors.ts';
 import { toJsonObject } from '../registry.ts';
-import { automaticVersionDue, registerAutoVersionHook } from './pages-content.ts';
+import { automaticVersionDue } from './pages-content.ts';
 import { pageContentHash, storedPageContent } from './pages.ts';
 
 /**
@@ -51,9 +51,9 @@ import { pageContentHash, storedPageContent } from './pages.ts';
  * A restauração do documento passa pelo `saveContent` (revisão otimista, vínculos, anexos,
  * busca e atividade continuam vindo de um caminho só); a dos dados do bloco é feita aqui.
  *
- * O gancho de versão automática é instalado por `installPageVersionAutoHook`, que fecha o
- * laço com `registerAutoVersionHook` de `pages-content.ts` (B2). Sem gancho instalado, o
- * salvamento devolve `versionId` nulo.
+ * O gancho de versão automática é injetado por instância em `createServices`: o
+ * `createPagesService` recebe uma função que chama `maybeSnapshot` desta instância. Não há
+ * estado global, então dois cofres abertos no mesmo processo não se atrapalham.
  */
 
 /** Teto de versões automáticas por página (resposta 3 do dono). */
@@ -713,19 +713,4 @@ export function createPageVersionsService(core: Core, deps: PageVersionsDeps): P
       });
     },
   };
-}
-
-/**
- * Instala a política de versão automática no gancho do salvamento (seção 2.6). Chamar em
- * `createServices`, depois de montar `PagesService` e `PageVersionsService`; `null` desinstala
- * (os testes usam).
- */
-export function installPageVersionAutoHook(service: PageVersionsService | null): void {
-  if (service === null) {
-    registerAutoVersionHook(null);
-    return;
-  }
-  registerAutoVersionHook((_core, ctx, event) => {
-    return service.maybeSnapshot(ctx, event.pageId, { trigger: 'interval' })?.id ?? null;
-  });
 }

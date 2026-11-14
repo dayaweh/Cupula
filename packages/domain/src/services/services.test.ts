@@ -24,6 +24,7 @@ import { ConflictError, NotFoundError, ValidationError } from '../errors.ts';
 import { cleanup, LIST, openVault, rawHandle } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
 import { linkTitleKey } from './links.ts';
+import { JOB_KINDS } from './index.ts';
 import type { Services } from './index.ts';
 
 let env: OpenVault;
@@ -1057,5 +1058,41 @@ describe('isolamento entre usuários', () => {
       ),
     );
     expect(after).toBe(before);
+  });
+});
+
+/* ------------------------------------------------------------------------------------------------
+ * Integra��o dos servi�os da fase 1 (contrato, se��es 2.12, 4 e 4.8)
+ * ---------------------------------------------------------------------------------------------- */
+
+describe('servi�os da fase 1 registrados em createServices', () => {
+  it('exp�e p�ginas, modelos, v�nculos e banco de dados do bloco', () => {
+    const fromBuiltin = services.pages.create(ctx, {
+      title: 'Reuni�o de segunda',
+      templateRef: 'b.meeting',
+    });
+    expect(services.pages.get(ctx, fromBuiltin.id).doc.type).toBe('doc');
+
+    const templates = services.noteTemplates.list(ctx).items;
+    expect(templates.filter((template) => template.builtin)).toHaveLength(7);
+    expect(templates.map((template) => template.ref)).toContain('b.meeting');
+
+    // Os v�nculos e o banco do bloco enxergam a mesma p�gina criada por `pages`.
+    expect(services.pageLinks.backlinks(ctx, fromBuiltin.id, { limit: 10 }).items).toEqual([]);
+    expect(() => services.noteDatabases.listFields(ctx, fromBuiltin.id, newId())).toThrow(
+      NotFoundError,
+    );
+  });
+
+  it('as tarefas de arquivos �rf�os e de purga da lixeira s�o registradas e agendadas', () => {
+    const kinds = env.vault.scheduler.list(ctx, { limit: 100 }).items.map((job) => job.kind);
+    expect(kinds).toContain(JOB_KINDS.filesOrphans);
+    expect(kinds).toContain(JOB_KINDS.notesPurgeDeleted);
+
+    const page = services.pages.create(ctx, { title: 'Sem lembrete' });
+    services.pages.trash(ctx, page.id);
+    expect(services.pages.listTrash(ctx, { limit: 10 }).items.map((item) => item.id)).toEqual([
+      page.id,
+    ]);
   });
 });

@@ -203,14 +203,21 @@ describe('reconciliação de [[ ]]', () => {
     pageLinks.reconcile(ctx, source.id, docWithLinks('Futura', 'Outra futura'));
     expect(outgoing(source.id).items.filter((item) => item.pending)).toHaveLength(2);
 
+    // O `create` do `PagesService` já avisa a B5 (integração, seção 4.4).
     const future = pagesService.create(ctx, { title: 'Futura' });
+    expect(backlinks(future.id).items[0]).toMatchObject({
+      pageId: source.id,
+      targetId: future.id,
+      pending: false,
+    });
+    // Chamar a resolução de novo é idempotente: nada pendente sobrou com essa chave.
     expect(
       resolvePendingLinks(core, ctx, {
         id: future.id,
         title: 'Futura',
         titleKey: tagNameKey('Futura'),
       }),
-    ).toBe(1);
+    ).toBe(0);
 
     expect(backlinks(future.id).items[0]).toMatchObject({
       pageId: source.id,
@@ -244,8 +251,16 @@ describe('reconciliação de [[ ]]', () => {
       pending: 1,
     });
 
+    // O rename do `update` avisa as duas chaves: a nova ("outra") e a antiga ("ambigua").
     pagesService.update(ctx, second.id, { title: 'Outra' });
-    // O rename avisa as duas chaves: a nova ("outra") e a antiga ("ambigua").
+    expect(backlinks(first.id).items[0]).toMatchObject({
+      pageId: citing.id,
+      targetId: first.id,
+      pending: false,
+    });
+    expect(backlinks(second.id).items).toHaveLength(0);
+
+    // Repetir a resolução depois do rename não encontra mais nada pendente com a chave.
     expect(
       resolvePendingLinks(core, ctx, {
         id: second.id,
@@ -253,25 +268,37 @@ describe('reconciliação de [[ ]]', () => {
         titleKey: tagNameKey('Outra'),
         previousTitleKey: tagNameKey('Ambigua'),
       }),
-    ).toBe(1);
-
-    expect(backlinks(first.id).items[0]).toMatchObject({
-      pageId: citing.id,
-      targetId: first.id,
-      pending: false,
-    });
-    expect(backlinks(second.id).items).toHaveLength(0);
+    ).toBe(0);
   });
 
   it('resolvePending só age quando o título aponta para uma página só', () => {
     const source = pagesService.create(ctx, { title: 'Fonte' });
     pageLinks.reconcile(ctx, source.id, docWithLinks('Depois'));
-    const target = pagesService.create(ctx, { title: 'Depois' });
+    // A página é semeada direto na tabela: fora do `create` não há resolução automática, e o
+    // teste exercita o `UPDATE` de `resolvePending` sozinho (seção 4.4).
+    const targetId = newId();
+    const now = env.clock.now();
+    handle.db
+      .insert(pages)
+      .values({
+        id: targetId,
+        userId: ctx.userId,
+        createdAt: now,
+        updatedAt: now,
+        title: 'Depois',
+        titleKey: tagNameKey('Depois'),
+        position: 0,
+      })
+      .run();
 
     expect(pageLinks.resolvePending(ctx, tagNameKey('Depois'), newId())).toBe(0);
-    expect(pageLinks.resolvePending(ctx, tagNameKey('Outro título'), target.id)).toBe(0);
-    expect(pageLinks.resolvePending(ctx, tagNameKey('depois'), target.id)).toBe(1);
-    expect(backlinks(target.id).items[0]?.pending).toBe(false);
+    expect(pageLinks.resolvePending(ctx, tagNameKey('Outro título'), targetId)).toBe(0);
+    expect(pageLinks.resolvePending(ctx, tagNameKey('depois'), targetId)).toBe(1);
+    expect(backlinks(targetId).items[0]).toMatchObject({
+      pageId: source.id,
+      targetId,
+      pending: false,
+    });
   });
 
   it('backlink de página na lixeira mostra o estado da origem', () => {
