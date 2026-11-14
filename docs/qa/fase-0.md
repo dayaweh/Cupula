@@ -159,3 +159,54 @@ Nenhum arquivo em `apps/` ou `packages/` foi tocado. Nenhum `npm install` foi ro
 3. Resolver a faixa de seções no celular (QA-0-03) com máscara nas bordas ou uma seta.
 4. Levar `npm run e2e` para o CI depois de estabilizar `packages/editor` (REV-0-34), com cache do Chrome e `--project=desktop` no mínimo.
 5. Quando existir tela de fuso/moeda, cobrir a troca e a persistência como foi feito com tema e densidade.
+
+## Correções aplicadas
+
+Data: 14/11/2026. Esta seção fecha QA-0-01, QA-0-02, QA-0-03 e os dois testes instáveis citados na seção anterior. QA-0-04 ficou fora por decisão da tarefa: pt-BR, BRL e `America/Sao_Paulo` são o padrão do produto; a tela de fuso/moeda entra quando finanças e calendário precisarem dela.
+
+### QA-0-01 — contagem de lembretes
+
+**Escolha:** a solução mais simples e segura, no cliente. Enquanto `hasNextPage` for verdadeiro, o cartão mostra `20+ pendentes` (chave nova `reminders.countMore`, com plural); ao carregar tudo pelo "Ver mais", mostra o total exato (`23 pendentes`). O piso nunca afirma um número menor que o real, e a soma deixa de "saltar" de 20 para 23 quando a última página chega.
+
+**Por que não a contagem do servidor:** o total exato exigiria um campo novo no contrato da lista, uma segunda consulta `count` no serviço de domínio e o repasse pela rota — três arquivos que o trabalho da fase 1 está editando ao mesmo tempo (`packages/contracts/src/reminders.ts` já ganhou `blockId` durante esta rodada e `packages/domain/src/services/reminders.ts` também mudou). Um "20+" honesto resolve o defeito observado sem criar conflito e sem custo de consulta. O total exato continua possível depois, se a fase 1 quiser o contador no contrato.
+
+**Teste:** `features.test.tsx > conta "20+" enquanto houver páginas e o total exato depois de carregar tudo` — 23 lembretes, espera `20+ pendentes`, clica em "Ver mais", espera `23 pendentes` e o botão sumir.
+
+### QA-0-02 — rótulo e F8
+
+**Causa real:** o Radix Toast já interpola `{hotkey}` no `aria-label` da região e já escuta F8 no documento (o `ToastViewport` é focável). O texto cru vazava por outro caminho: o `label` do `ToastPrimitive.Provider` alimenta o anúncio do `aria-live` (o `ToastAnnounce` concatena esse rótulo antes do título de cada aviso), e o nosso componente passava o rótulo sem interpolar para o Provider. O F8 não parecia existir porque ninguém tinha como descobrir/conferir o atalho, mas o foco já funcionava no primitivo.
+
+**Correção:** `packages/ui/src/components/toast.tsx` interpola o rótulo uma vez (`TOAST_HOTKEY_LABEL = 'F8'`) e passa o mesmo texto ao Provider e ao Viewport, com o `hotkey` explícito. Nada de placeholder em leitor de tela; o F8 continua sendo o atalho padrão do Radix e agora o nome anuncia isso.
+
+**Testes:** em `packages/ui/src/components/components.test.tsx`, a região é encontrada por `Avisos (F8)`, o anúncio `aria-live` não contém `{hotkey}` e um `keydown` de F8 coloca o foco dentro da região.
+
+### QA-0-03 — faixa de seções no celular
+
+**Máscara:** utilitário `.scroll-fade-x` em `packages/ui/src/styles/base.css`, com `mask-image` em gradiente cujas paradas usam `var(--paper)` — a máscara só consome a opacidade do token, então vale nos dois temas e não depende de saber qual fundo está atrás. Em `lg` (64rem) a faixa vira coluna fixa e a máscara é anulada. Nenhum `<style>` em tempo de execução e nenhuma cor fixa; o teste de cores do app continua valendo.
+
+**Seção ativa:** `apps/web/src/pages/settings/settings-page.tsx` guarda a referência da faixa e, quando ela realmente transborda (`scrollWidth > clientWidth`), centraliza o link `aria-current="page"` com `scrollIntoView({ block: 'nearest', inline: 'center' })`. Sem transbordo nada se move, e `block: 'nearest'` não mexe na rolagem vertical da página. O `scrollIntoView` é conferido antes de chamar porque o jsdom não o implementa.
+
+**Teste:** `features.test.tsx > no celular, a faixa de seções avisa que rola e traz a seção atual para a vista` — confere a classe da máscara e, com a faixa simulada estreita e `scrollIntoView` instrumentado, verifica que a seção "Sistema" é a trazida para a vista ao navegar.
+
+### Testes instáveis
+
+- `pages.test.tsx`: o bloco do `/styleguide` é resolvido com `await import(...)` antes de montar e as esperas usam `{ timeout: 10_000 }`. Nada de `retry`.
+- `session.test.tsx`: as telas lazy usadas no arquivo (Atividades e Configurações) são pré-carregadas antes da navegação, e os `waitFor` de foco usam `{ timeout: 10_000 }`, que cobre a fila de efeitos e o diálogo do Radix sob carga.
+
+Prova: `npx vitest run` inteiro, três vezes seguidas, sem `retry` — **59 arquivos e 986/986/994 testes passando**, exit 0 nas três (o total subiu na terceira porque outro agente acrescentou testes em paralelo). `npm run typecheck` exit 0 e `npx eslint`/`npx prettier` limpos nos arquivos tocados. A rodada final, já com o trabalho da fase 1 no repositório, fechou em **64 arquivos e 1057 testes passando**, exit 0 — uma rodada intermediária reprovou um teste de `packages/domain/src/services/files.test.ts` enquanto aquele serviço estava sendo editado por outro agente, e a rodada seguinte já passou sem intervenção desta tarefa.
+
+### Regressão visual e e2e
+
+`npm run e2e`: **49 passaram, 1 pulada** (`01-primeiro-acesso` no `mobile`), sem atualizar baselines, duas vezes.
+
+As baselines foram regravadas de propósito só nas telas que mudaram: `tela-inicial` (claro e escuro, desktop e celular) por causa do `20+ pendentes`, e `configuracoes` no celular (claro e escuro) por causa da máscara. As de `login`, `atividades` e `styleguide` foram mantidas — na rodada com `--update-snapshots=all` o Playwright regravou todas, e as que não eram desta correção foram restauradas byte a byte do `HEAD` antes da confirmação. A rodada seguinte, sem `--update-snapshots`, comparou contra as baselines novas e passou.
+
+Observação: a linha de prontidão da captura da Tela Inicial em `e2e/tests/90-regressao-visual.spec.ts` passou a aceitar `20+` (`/^\d+\+? pendentes?$/`), com autorização do coordenador da tarefa; sem isso o teste esperaria por um texto que a tela não mostra mais. Os valores de `maxDiffPixelRatio` e o resto do arquivo não mudaram.
+
+### Arquivos desta correção
+
+- `apps/web/src/pages/reminders-card.tsx`, `apps/web/src/pages/settings/settings-page.tsx`.
+- `apps/web/src/pages/features.test.tsx`, `apps/web/src/pages/pages.test.tsx`, `apps/web/src/session/session.test.tsx`.
+- `packages/ui/src/components/toast.tsx`, `packages/ui/src/components/components.test.tsx`, `packages/ui/src/styles/base.css`.
+- `packages/i18n/src/locales/pt-BR.ts` (só `reminders.countMore`).
+- `e2e/tests/90-regressao-visual.spec.ts` (uma linha) e as 6 baselines de `tela-inicial`/`configuracoes` no celular.

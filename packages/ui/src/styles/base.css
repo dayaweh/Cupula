@@ -117,6 +117,35 @@
   overscroll-behavior: contain;
 }
 
+/*
+ * Faixa rolável na horizontal (seções das Configurações no celular): as bordas
+ * esmaecem, avisando que há mais itens para os lados. A máscara usa a opacidade
+ * de um token, então acompanha o tema e não depende do fundo atrás.
+ * No computador a faixa vira uma coluna fixa e a máscara sai.
+ */
+.scroll-fade-x {
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    var(--paper) 1rem,
+    var(--paper) calc(100% - 1rem),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    var(--paper) 1rem,
+    var(--paper) calc(100% - 1rem),
+    transparent 100%
+  );
+}
+@media (width >= 64rem) {
+  .scroll-fade-x {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+}
+
 /* <select> nativo: onde o navegador permite, a lista também usa os tokens. */
 @supports (appearance: base-select) {
   .select-native,

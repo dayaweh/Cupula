@@ -92,6 +92,26 @@ describe('lembretes na Tela Inicial', () => {
       await screen.findByRole('heading', { name: 'Nenhum lembrete pendente' }),
     ).toBeInTheDocument();
   });
+
+  it('conta "20+" enquanto houver páginas e o total exato depois de carregar tudo', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    for (let index = 1; index <= 23; index += 1) {
+      api.addReminder(`Pendência ${index}`, api.now + index * 60_000);
+    }
+    renderApp('/', { api });
+    const card = await screen.findByRole('region', { name: 'Lembretes' });
+
+    // A primeira página traz 20, mas existem 23: o cartão não pode afirmar 20.
+    expect(await within(card).findByText('20+ pendentes')).toBeInTheDocument();
+    expect(within(card).queryByText('20 pendentes')).not.toBeInTheDocument();
+
+    await user.click(within(card).getByRole('button', { name: 'Ver mais' }));
+
+    expect(await within(card).findByText('23 pendentes')).toBeInTheDocument();
+    expect(within(card).queryByText('20+ pendentes')).not.toBeInTheDocument();
+    expect(within(card).queryByRole('button', { name: 'Ver mais' })).not.toBeInTheDocument();
+  });
 });
 
 describe('notificações', () => {
@@ -264,6 +284,33 @@ describe('configurações', () => {
     expect(screen.getByText('Nenhum dado sai deste computador')).toBeInTheDocument();
     expect(screen.getByText('Atende só em 127.0.0.1, neste computador')).toBeInTheDocument();
     expect(screen.getByText('Desligada')).toBeInTheDocument();
+  });
+
+  it('no celular, a faixa de seções avisa que rola e traz a seção atual para a vista', async () => {
+    const user = userEvent.setup();
+    renderApp('/configuracoes');
+    const nav = await screen.findByRole('navigation', { name: 'Seções das configurações' });
+    const strip = within(nav).getByRole('list');
+    // A máscara das bordas é uma classe com tokens (nada de <style> em tempo de execução).
+    expect(strip).toHaveClass('scroll-fade-x');
+
+    // jsdom não tem layout nem scrollIntoView: simula a faixa estreita com transbordo
+    // e anota qual seção foi trazida para a vista.
+    Object.defineProperty(strip, 'scrollWidth', { configurable: true, value: 640 });
+    Object.defineProperty(strip, 'clientWidth', { configurable: true, value: 390 });
+    const scrolled: HTMLElement[] = [];
+    const target = within(nav).getByRole('link', { name: 'Sistema' });
+    Object.defineProperty(target, 'scrollIntoView', {
+      configurable: true,
+      value: function (this: HTMLElement) {
+        scrolled.push(this);
+      },
+    });
+
+    await user.click(target);
+    expect(await screen.findByRole('heading', { level: 2, name: 'Sistema' })).toBeInTheDocument();
+    expect(scrolled).toEqual([target]);
+    expect(target).toHaveAttribute('aria-current', 'page');
   });
 
   it('aparência: troca o tema na hora e salva no servidor', async () => {

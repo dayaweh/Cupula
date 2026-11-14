@@ -189,6 +189,14 @@ export function RemindersCard() {
   const open = (reminders.data?.pages.flatMap((page) => page.items) ?? [])
     .filter((reminder) => reminder.status === 'pending' || reminder.status === 'fired')
     .sort((a, b) => a.dueAt - b.dueAt);
+  /*
+   * A lista vem em páginas de 20. Enquanto houver página seguinte, o total do
+   * cartão é um piso ("20+ pendentes"), nunca um número menor que o real; ao
+   * carregar tudo pelo "Ver mais", o total exato aparece.
+   */
+  const countLabel = reminders.hasNextPage
+    ? t('reminders.countMore', { count: open.length })
+    : t('reminders.count', { count: open.length });
 
   return (
     <Card padding="lg" aria-labelledby="lembretes-titulo" role="region">
@@ -197,9 +205,7 @@ export function RemindersCard() {
           <AlarmClock aria-hidden="true" className="size-5" />
         </span>
         <CardTitle id="lembretes-titulo">{t('reminders.title')}</CardTitle>
-        {reminders.isSuccess ? (
-          <span className="text-sm text-ink-3">{t('reminders.count', { count: open.length })}</span>
-        ) : null}
+        {reminders.isSuccess ? <span className="text-sm text-ink-3">{countLabel}</span> : null}
       </CardHeader>
 
       {reminders.isPending ? (

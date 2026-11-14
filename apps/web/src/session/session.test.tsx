@@ -5,6 +5,8 @@ import { FAKE_PASSWORD, FakeApi } from '../test/fake-api.ts';
 import { renderApp } from '../test/render-app.tsx';
 
 const GREETING = /^(Bom dia|Boa tarde|Boa noite)\.$/;
+/** Os `waitFor` de foco esperam efeitos e diálogos do Radix: 10 s cobrem a suíte inteira. */
+const FOCUS_TIMEOUT = { timeout: 10_000 };
 
 function apiIn(state: Partial<Pick<FakeApi, 'state' | 'authenticated' | 'locked'>>): FakeApi {
   return Object.assign(new FakeApi(), state);
@@ -157,7 +159,7 @@ describe('criar a senha mestra', () => {
     expect(api.callsTo('POST', '/auth/setup')[0]?.body).toEqual({ password: FAKE_PASSWORD });
     await waitFor(() => {
       expect(screen.getByRole('main')).toHaveFocus();
-    });
+    }, FOCUS_TIMEOUT);
   });
 });
 
@@ -219,6 +221,7 @@ describe('entrar', () => {
 describe('bloqueio', () => {
   it('423 no meio do uso abre Desbloquear e volta à mesma tela', async () => {
     const user = userEvent.setup();
+    await import('../pages/activity.tsx');
     const api = new FakeApi();
     api.addReminder('Regar as plantas', api.now + 3_600_000);
     api.log('create', 'reminder', api.reminders[0]?.id ?? '', 'Lembrete criado');
@@ -233,7 +236,7 @@ describe('bloqueio', () => {
     const password = within(dialog).getByLabelText('Senha mestra');
     await waitFor(() => {
       expect(password).toHaveFocus();
-    });
+    }, FOCUS_TIMEOUT);
     // Nada de toast de erro: a tela de bloqueio já explica.
     expect(screen.queryByText('Não deu para desfazer')).not.toBeInTheDocument();
 
@@ -333,6 +336,7 @@ describe('a senha nunca vai para o armazenamento do navegador', () => {
     });
 
     // Trocar a senha.
+    await import('../pages/settings/settings-page.tsx');
     await act(() => router.navigate('/configuracoes/seguranca'));
     await user.type(await screen.findByLabelText('Senha atual'), FAKE_PASSWORD);
     await user.type(screen.getByLabelText('Nova senha'), newPassword);

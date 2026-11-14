@@ -62,6 +62,9 @@ interface ToastContextValue {
 
 const ToastContext = createContext<ToastContextValue | null>(null);
 
+/** Atalho que leva o foco à região de avisos. O Radix Toast escuta por ele no documento. */
+export const TOAST_HOTKEY_LABEL = 'F8';
+
 export interface ToastProviderProps {
   /** Nome da região de avisos. `{hotkey}` vira o atalho que leva o foco até ela (F8). */
   regionLabel: string;
@@ -71,9 +74,14 @@ export interface ToastProviderProps {
 
 /**
  * Fila de avisos. A região é um `role="region"` nomeado e cada aviso é
- * anunciado por aria-live (cortesia do primitivo do Radix).
+ * anunciado por aria-live (cortesia do primitivo do Radix). O atalho também é
+ * do Radix: a região é focável e o F8 leva o foco até ela. O rótulo chega com
+ * `{hotkey}` porque quem chama não conhece o atalho; a interpolação é feita
+ * aqui também para o anúncio do aria-live, que recebe o nome pelo Provider.
  */
 export function ToastProvider({ regionLabel, closeLabel, children }: ToastProviderProps) {
+  const label = regionLabel.replace('{hotkey}', TOAST_HOTKEY_LABEL);
+  const hotkey = [TOAST_HOTKEY_LABEL];
   const [toasts, setToasts] = useState<ToastEntry[]>([]);
   const nextId = useRef(0);
 
@@ -98,7 +106,7 @@ export function ToastProvider({ regionLabel, closeLabel, children }: ToastProvid
 
   return (
     <ToastContext value={value}>
-      <ToastPrimitive.Provider label={regionLabel} swipeDirection="right">
+      <ToastPrimitive.Provider label={label} swipeDirection="right">
         {children}
         {toasts.map((entry) => {
           const tone = entry.tone ?? 'neutral';
@@ -143,7 +151,8 @@ export function ToastProvider({ regionLabel, closeLabel, children }: ToastProvid
           );
         })}
         <ToastPrimitive.Viewport
-          label={regionLabel}
+          label={label}
+          hotkey={hotkey}
           className={cn(
             'pointer-events-none fixed right-0 bottom-0 z-[60] flex w-full max-w-sm flex-col gap-2 p-4 outline-none',
           )}

@@ -31,7 +31,8 @@ const screens: Screen[] = [
     ready: async (page) => {
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
       await expect(page.getByRole('region', { name: 'Lembretes' })).toBeVisible();
-      await expect(page.getByText(/^\d+ pendentes?$/)).toBeVisible();
+      // "20+ pendentes" enquanto houver mais páginas; o total exato depois.
+      await expect(page.getByText(/^\d+\+? pendentes?$/)).toBeVisible();
     },
   },
   {

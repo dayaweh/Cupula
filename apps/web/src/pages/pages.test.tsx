@@ -7,15 +7,32 @@ import { AppShell } from '../shell/app-shell.tsx';
 import { renderApp } from '../test/render-app.tsx';
 import { RouteErrorPage } from './pages.tsx';
 
+/** A tela do guia entra por `React.lazy`; 10 s cobrem a carga sob a suíte inteira. */
+const LAZY_TIMEOUT = 10_000;
+
+/**
+ * Resolve o bloco lazy antes de montar: assim a montagem não depende de o
+ * transformador/carregador estar livre no momento (o teste ficava instável sob
+ * carga paralela, embora passasse sozinho).
+ */
+async function renderStyleguide() {
+  await import('./styleguide/styleguide.tsx');
+  renderApp('/styleguide');
+}
+
 describe('/styleguide', () => {
   it('renderiza tudo sem erro nem aviso no console', async () => {
     const error = vi.spyOn(console, 'error');
     const warn = vi.spyOn(console, 'warn');
-    renderApp('/styleguide');
+    await renderStyleguide();
 
     // A rota é carregada num bloco à parte (`React.lazy`), então espera o conteúdo chegar.
     expect(
-      await screen.findByRole('heading', { level: 1, name: 'Guia de estilo' }),
+      await screen.findByRole(
+        'heading',
+        { level: 1, name: 'Guia de estilo' },
+        { timeout: LAZY_TIMEOUT },
+      ),
     ).toBeInTheDocument();
     const sections = [
       'Tema e densidade',
@@ -58,8 +75,12 @@ describe('/styleguide', () => {
   });
 
   it('mostra os estados de carregando, vazio e erro', async () => {
-    renderApp('/styleguide');
-    await screen.findByRole('heading', { level: 1, name: 'Guia de estilo' });
+    await renderStyleguide();
+    await screen.findByRole(
+      'heading',
+      { level: 1, name: 'Guia de estilo' },
+      { timeout: LAZY_TIMEOUT },
+    );
     expect(screen.getAllByRole('status', { name: 'Carregando' }).length).toBeGreaterThan(0);
     expect(screen.getByRole('heading', { name: 'Nenhuma anotação ainda' })).toBeInTheDocument();
     expect(
@@ -72,9 +93,11 @@ describe('/styleguide', () => {
 
   it('as sobreposições abrem: diálogo, alerta, menu e aviso', async () => {
     const user = userEvent.setup();
-    renderApp('/styleguide');
+    await renderStyleguide();
 
-    await user.click(await screen.findByRole('button', { name: 'Abrir diálogo' }));
+    await user.click(
+      await screen.findByRole('button', { name: 'Abrir diálogo' }, { timeout: LAZY_TIMEOUT }),
+    );
     expect(screen.getByRole('dialog', { name: 'Renomear página' })).toBeInTheDocument();
     await user.keyboard('{Escape}');
 
@@ -96,8 +119,11 @@ describe('/styleguide', () => {
 
   it('a densidade muda pelo seletor', async () => {
     const user = userEvent.setup();
-    renderApp('/styleguide');
-    await user.selectOptions(await screen.findByLabelText('Densidade'), 'Compacta');
+    await renderStyleguide();
+    await user.selectOptions(
+      await screen.findByLabelText('Densidade', {}, { timeout: LAZY_TIMEOUT }),
+      'Compacta',
+    );
     expect(document.documentElement).toHaveAttribute('data-density', 'compact');
   });
 });

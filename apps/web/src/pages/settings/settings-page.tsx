@@ -15,6 +15,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { useEffect, useRef } from 'react';
 import { Link, useParams } from 'react-router';
 import { useSettings } from '../../api/hooks.ts';
 import { SETTINGS_PATH } from '../../areas.ts';
@@ -109,6 +110,22 @@ export function SettingsPage() {
   );
   const sectionTitle = current ? t(current.labelKey) : null;
   useDocumentTitle(sectionTitle ? `${sectionTitle} · ${t('nav.settings')}` : t('nav.settings'));
+  const strip = useRef<HTMLUListElement>(null);
+
+  /*
+   * No celular a faixa rola na horizontal. Quando há mesmo o que rolar, a seção
+   * atual é trazida para a vista; sem transbordo (no computador, ou com tudo
+   * cabendo) nada se move. `block: 'nearest'` evita mexer na rolagem vertical.
+   */
+  useEffect(() => {
+    const list = strip.current;
+    if (list === null || list.scrollWidth <= list.clientWidth) return;
+    const active = list.querySelector<HTMLElement>('[aria-current="page"]');
+    // jsdom não implementa scrollIntoView; no navegador é o que centraliza a seção.
+    if (active !== null && typeof active.scrollIntoView === 'function') {
+      active.scrollIntoView({ block: 'nearest', inline: 'center' });
+    }
+  }, [current?.slug]);
 
   if (!current) return <NotFoundPage />;
 
@@ -124,7 +141,10 @@ export function SettingsPage() {
           aria-label={t('settings.sectionsNav')}
           className="min-w-0 lg:sticky lg:top-[calc(var(--header-height)+1.5rem)] lg:self-start"
         >
-          <ul className="scroll-area -mx-4 flex gap-1 overflow-x-auto px-4 pb-1 sm:-mx-page sm:px-page lg:mx-0 lg:grid lg:gap-0.5 lg:overflow-visible lg:p-0">
+          <ul
+            ref={strip}
+            className="scroll-area scroll-fade-x -mx-4 flex gap-1 overflow-x-auto px-4 pb-1 sm:-mx-page sm:px-page lg:mx-0 lg:grid lg:gap-0.5 lg:overflow-visible lg:p-0"
+          >
             {SETTINGS_SECTIONS.map((section) => {
               const Icon = section.icon;
               return (

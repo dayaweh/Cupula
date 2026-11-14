@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -9,7 +9,7 @@ import { Input, Select, Textarea } from './input.tsx';
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from './overlays.tsx';
 import { Progress, ProgressRing } from './progress.tsx';
 import { ErrorState } from './states.tsx';
-import { ToastProvider, useToast } from './toast.tsx';
+import { ToastProvider, TOAST_HOTKEY_LABEL, useToast } from './toast.tsx';
 
 describe('Field', () => {
   it('liga rótulo, ajuda e erro ao controle por aria', () => {
@@ -166,21 +166,43 @@ describe('Toast', () => {
         <Trigger />
       </ToastProvider>,
     );
-    const region = screen.getByRole('region', { name: /Avisos/ });
+    // O rótulo chega com `{hotkey}` e sai interpolado, sem chave crua.
+    const region = screen.getByRole('region', { name: `Avisos (${TOAST_HOTKEY_LABEL})` });
     await user.click(screen.getByRole('button', { name: 'Avisar' }));
 
     const toast = within(region).getByRole('listitem');
     expect(toast).toHaveTextContent('Backup concluído');
-    // O anúncio para leitores de tela sai por um elemento aria-live próprio.
+    // O anúncio para leitores de tela sai por um elemento aria-live próprio,
+    // com o mesmo nome de região (antes ele vazava o `{hotkey}` cru).
     const announcement = await screen.findByRole('status');
     expect(announcement).toHaveAttribute('aria-live', 'polite');
     await waitFor(() => {
       expect(announcement).toHaveTextContent('Backup concluído');
     });
+    expect(announcement).toHaveTextContent(`Avisos (${TOAST_HOTKEY_LABEL})`);
+    expect(announcement).not.toHaveTextContent('{hotkey}');
     expect(toast).toHaveTextContent('Tudo salvo.');
 
     await user.click(within(toast).getByRole('button', { name: 'Fechar' }));
     expect(toast).toHaveAttribute('data-state', 'closed');
+  });
+
+  it('F8 leva o foco à região de avisos', async () => {
+    const user = userEvent.setup();
+    render(
+      <ToastProvider regionLabel="Avisos ({hotkey})" closeLabel="Fechar">
+        <Trigger />
+      </ToastProvider>,
+    );
+    const region = screen.getByRole('region', { name: `Avisos (${TOAST_HOTKEY_LABEL})` });
+    await user.click(screen.getByRole('button', { name: 'Avisar' }));
+
+    fireEvent.keyDown(document, { key: 'F8', code: 'F8' });
+
+    // A região é focável: o F8 leva o foco para dentro dela.
+    await waitFor(() => {
+      expect(region.contains(document.activeElement)).toBe(true);
+    });
   });
 });
 
