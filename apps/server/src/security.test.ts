@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CONTENT_SECURITY_POLICY } from './security.ts';
+import { PDF_CONTENT_CSP, USER_CONTENT_CSP } from './routes/files.ts';
+import type { App } from './env.ts';
 import {
   API,
   call,
@@ -12,6 +14,7 @@ import {
   readJson,
   sessionCookie,
   signedIn,
+  text,
   WRONG_PASSWORD,
 } from './test-helpers.ts';
 
@@ -22,6 +25,28 @@ afterEach(() => {
 
 const CONTRACT_CSP =
   "default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+  'base64',
+);
+const PDF = Buffer.from(
+  '%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n',
+  'latin1',
+);
+
+async function uploadFile(
+  app: App,
+  cookie: string,
+  content: Uint8Array<ArrayBuffer> | string,
+  name: string,
+): Promise<string> {
+  const form = new FormData();
+  form.set('file', new File([content], name));
+  const response = await call(app, `${API}/files`, { method: 'POST', cookie, body: form });
+  expect(response.status).toBe(201);
+  return text((await readJson(response)).id);
+}
 
 function expectSecurityHeaders(response: Response): void {
   expect(response.headers.get('content-security-policy')).toBe(CONTRACT_CSP);
@@ -693,5 +718,78 @@ describe('log', () => {
       expect(secret.length).toBeGreaterThan(3);
       expect(all).not.toContain(secret);
     }
+  });
+});
+
+describe('S13: CSP final do documento e das respostas de arquivo', () => {
+  it('a CSP do documento continua a do contrato, com style-src self (decisão R3)', () => {
+    expect(CONTENT_SECURITY_POLICY).toBe(CONTRACT_CSP);
+    expect(CONTENT_SECURITY_POLICY).toContain("style-src 'self'");
+    expect(CONTENT_SECURITY_POLICY).not.toContain("style-src 'unsafe-inline'");
+    expect(CONTENT_SECURITY_POLICY).toContain("style-src-attr 'unsafe-inline'");
+    expect(CONTENT_SECURITY_POLICY).toContain("object-src 'none'");
+    expect(CONTENT_SECURITY_POLICY).toContain("frame-ancestors 'none'");
+  });
+
+  it('documento, API, erro e 404 usam a CSP do contrato e X-Frame-Options DENY', async () => {
+    const { app, cookie } = await signedIn();
+    const responses = [
+      await call(app, '/'),
+      await call(app, `${API}/status`),
+      await call(app, `${API}/tags`, { cookie }),
+      await call(app, `${API}/tags`),
+      await call(app, `${API}/tags`, { cookie, json: {} }),
+      await call(app, `${API}/nao-existe`, { cookie }),
+      await call(app, '/nao-existe.js'),
+    ];
+    for (const response of responses) {
+      expect(response.headers.get('content-security-policy')).toBe(CONTENT_SECURITY_POLICY);
+      expect(response.headers.get('x-frame-options')).toBe('DENY');
+    }
+  });
+
+  it('só o conteúdo de PDF ganha frame-ancestors self e SAMEORIGIN; o resto fica sandbox/DENY', async () => {
+    const { app, cookie } = await signedIn();
+    const png = await uploadFile(app, cookie, PNG, 'foto.png');
+    const html = await uploadFile(
+      app,
+      cookie,
+      '<!doctype html><html><script>alert(1)</script></html>',
+      'pagina.png',
+    );
+    const pdf = await uploadFile(app, cookie, PDF, 'relatorio.pdf');
+
+    const [pngResponse, htmlResponse, pdfResponse, pdfMeta, pngMeta] = await Promise.all([
+      call(app, `${API}/files/${png}`, { cookie }),
+      call(app, `${API}/files/${html}`, { cookie }),
+      call(app, `${API}/files/${pdf}`, { cookie }),
+      call(app, `${API}/files/${pdf}/meta`, { cookie }),
+      call(app, `${API}/files/${png}/meta`, { cookie }),
+    ]);
+
+    // Conteúdo do usuário que não é PDF: nenhuma moldura.
+    for (const response of [pngResponse, htmlResponse]) {
+      expect(response.headers.get('content-security-policy')).toBe(USER_CONTENT_CSP);
+      expect(response.headers.get('x-frame-options')).toBe('DENY');
+    }
+    // Metadados nunca são moldura, nem os do PDF.
+    for (const response of [pdfMeta, pngMeta]) {
+      expect(response.headers.get('content-security-policy')).toBe(CONTENT_SECURITY_POLICY);
+      expect(response.headers.get('x-frame-options')).toBe('DENY');
+    }
+
+    expect(pdfResponse.headers.get('content-type')).toBe('application/pdf');
+    expect(pdfResponse.headers.get('content-security-policy')).toBe(PDF_CONTENT_CSP);
+    expect(pdfResponse.headers.get('x-frame-options')).toBe('SAMEORIGIN');
+    expect(PDF_CONTENT_CSP).toContain("frame-ancestors 'self'");
+    expect(PDF_CONTENT_CSP).toContain('sandbox');
+    expect(PDF_CONTENT_CSP).not.toContain('allow-scripts');
+    expect(PDF_CONTENT_CSP).not.toBe(CONTENT_SECURITY_POLICY);
+
+    // Em toda a varredura, um único SAMEORIGIN: a resposta de conteúdo do PDF.
+    const sameOrigin = [pngResponse, htmlResponse, pdfResponse, pdfMeta, pngMeta].filter(
+      (response) => response.headers.get('x-frame-options') === 'SAMEORIGIN',
+    );
+    expect(sameOrigin).toEqual([pdfResponse]);
   });
 });

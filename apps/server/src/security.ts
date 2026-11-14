@@ -96,7 +96,11 @@ export function securityHeaders(): Middleware {
     headers.set('Cross-Origin-Opener-Policy', 'same-origin');
     headers.set('Cross-Origin-Resource-Policy', 'same-origin');
     headers.set('Permissions-Policy', PERMISSIONS_POLICY);
-    headers.set('X-Frame-Options', 'DENY');
+    // A prévia de PDF (rota de arquivos) pede `SAMEORIGIN` para a moldura da própria
+    // origem; ela já vem da rota e não é sobrescrita aqui. Todo o resto é `DENY`.
+    if (!headers.has('X-Frame-Options')) {
+      headers.set('X-Frame-Options', 'DENY');
+    }
     if (isApiPath(c.req.path) && !headers.has('Cache-Control')) {
       headers.set('Cache-Control', 'no-store');
     }

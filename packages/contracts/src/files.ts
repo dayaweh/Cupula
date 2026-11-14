@@ -30,9 +30,15 @@ export const INLINE_SAFE_MIME_PREFIXES = ['audio/', 'video/'] as const;
 export const dispositionSchema = z.enum(['inline', 'attachment']);
 export type Disposition = z.infer<typeof dispositionSchema>;
 
-/** Campo de texto do multipart; o arquivo em si vai no campo `file`. */
+/**
+ * Campos de texto do multipart; o arquivo em si vai no campo `file`.
+ *
+ * `pageId` prende o arquivo como anexo da nota: o domínio confere que a nota é do usuário
+ * e aplica o teto de 200 anexos por página (seção 6.4). Sem ele, o arquivo é avulso.
+ */
 export const fileUploadFieldsSchema = z.strictObject({
   originalName: z.string().max(4_096).optional(),
+  pageId: idSchema.optional(),
 });
 export type FileUploadFields = z.infer<typeof fileUploadFieldsSchema>;
 

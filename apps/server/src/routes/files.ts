@@ -16,6 +16,14 @@ const tags = ['files'];
 const FILE_FIELD = 'file';
 /** CSP das respostas com conteúdo enviado pelo usuário: nada roda, nada carrega. */
 export const USER_CONTENT_CSP = "sandbox; default-src 'none'";
+/**
+ * CSP do PDF. Mantém o `sandbox` (sem `allow-scripts`) e acrescenta só
+ * `frame-ancestors 'self'`, para a prévia no editor. Spike P1: o visualizador nativo do
+ * Chrome roda numa moldura da extensão dele; o `sandbox` desta resposta não o bloqueia.
+ */
+export const PDF_CONTENT_CSP = "sandbox; default-src 'none'; frame-ancestors 'self'";
+/** Tipo com prévia em moldura. Todo o resto continua `DENY`/`frame-ancestors 'none'`. */
+const PDF_MIME = 'application/pdf';
 
 const uploadRoute = createRoute({
   method: 'post',
@@ -34,6 +42,7 @@ const uploadRoute = createRoute({
             properties: {
               [FILE_FIELD]: { type: 'string', format: 'binary' },
               originalName: { type: 'string', maxLength: 4096 },
+              pageId: { type: 'string', format: 'uuid' },
             },
           },
         },
@@ -126,6 +135,7 @@ export function registerFileRoutes(app: App, { vault }: RouteDeps): void {
     const meta = await vault.services.files.upload(ctx, {
       bytes: new Uint8Array(await file.arrayBuffer()),
       originalName: parsed.data.originalName ?? file.name,
+      ...(parsed.data.pageId === undefined ? {} : { pageId: parsed.data.pageId }),
     });
     return c.json(meta, 201);
   });
@@ -133,17 +143,19 @@ export function registerFileRoutes(app: App, { vault }: RouteDeps): void {
   app.openapi(contentRoute, async (c) => {
     const content = await vault.services.files.getContent(ctxOf(c, vault), c.req.valid('param').id);
     const contentType = content.mime === 'text/plain' ? 'text/plain; charset=utf-8' : content.mime;
-    return new Response(new Uint8Array(content.bytes), {
-      status: 200,
-      headers: {
-        'Content-Type': contentType,
-        'Content-Length': String(content.size),
-        'Content-Disposition': contentDisposition(content),
-        'Content-Security-Policy': USER_CONTENT_CSP,
-        'X-Content-Type-Options': 'nosniff',
-        'Cache-Control': 'private, no-store',
-      },
-    });
+    // Só o PDF pode entrar em moldura, e só da própria origem (spike P1); o resto do
+    // conteúdo do usuário continua `DENY` (o middleware põe o cabeçalho quando falta).
+    const isPdf = content.mime === PDF_MIME;
+    const headers: Record<string, string> = {
+      'Content-Type': contentType,
+      'Content-Length': String(content.size),
+      'Content-Disposition': contentDisposition(content),
+      'Content-Security-Policy': isPdf ? PDF_CONTENT_CSP : USER_CONTENT_CSP,
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'private, no-store',
+      ...(isPdf ? { 'X-Frame-Options': 'SAMEORIGIN' } : {}),
+    };
+    return new Response(new Uint8Array(content.bytes), { status: 200, headers });
   });
 
   app.openapi(metaRoute, (c) =>
