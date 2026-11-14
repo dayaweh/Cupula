@@ -18,7 +18,7 @@
     "serve": "npm run start -w @cupula/server",
     "dev": "node scripts/dev.mjs",
     "build": "npm run build -w @cupula/web",
-    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.web.json",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.web.json && tsc -p e2e/tsconfig.json",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
     "test": "vitest run",
