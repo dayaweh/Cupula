@@ -458,6 +458,82 @@ describe('lixeira e restauração', () => {
     expect(activity(PAGE_TRASH_TYPE).some((item) => item.undoOfId === entry.id)).toBe(true);
   });
 
+  it('desfazer a lixeira não ressuscita filha que já estava na lixeira (REV-1-02)', () => {
+    const a = services.pages.create(ctx, { title: 'Mãe' });
+    const b = services.pages.create(ctx, { title: 'Filha', parentId: a.id });
+
+    // A filha é apagada antes da mãe; o retrato da lixeira da mãe precisa guardar isso.
+    services.pages.trash(ctx, b.id);
+    const daughterDeletedAt = services.pages
+      .listTrash(ctx, LIST)
+      .items.find((page) => page.id === b.id)?.deletedAt;
+    expect(daughterDeletedAt).not.toBeNull();
+
+    env.clock.advance(1_000);
+    expect(services.pages.trash(ctx, a.id)).toEqual({ trashed: 1 });
+    const entry = activity(PAGE_TRASH_TYPE).find(
+      (item) => item.entityId === a.id && item.action === 'delete',
+    );
+    if (entry === undefined) {
+      throw new Error('faltou a entrada da lixeira da mãe');
+    }
+
+    // Desfazer devolve a mãe; a filha continua exatamente na lixeira, com o carimbo antigo.
+    services.activity.undo(ctx, entry.id);
+    expect(services.pages.get(ctx, a.id).id).toBe(a.id);
+    const trash = services.pages.listTrash(ctx, LIST);
+    expect(trash.items.map((page) => page.id)).toEqual([b.id]);
+    expect(trash.items[0]?.deletedAt).toBe(daughterDeletedAt);
+  });
+
+  it('desfazer a restauração devolve cada página ao deletedAt anterior (REV-1-02)', () => {
+    const a = services.pages.create(ctx, { title: 'Mãe' });
+    const b = services.pages.create(ctx, { title: 'Filha', parentId: a.id });
+
+    services.pages.trash(ctx, b.id);
+    const daughterDeletedAt = services.pages
+      .listTrash(ctx, LIST)
+      .items.find((page) => page.id === b.id)?.deletedAt;
+    env.clock.advance(1_000);
+    services.pages.trash(ctx, a.id);
+    const motherDeletedAt = services.pages
+      .listTrash(ctx, LIST)
+      .items.find((page) => page.id === a.id)?.deletedAt;
+
+    env.clock.advance(1_000);
+    services.pages.restore(ctx, a.id);
+    // Restaurar a mãe traz a filha junto (contrato 2.9).
+    expect(services.pages.get(ctx, b.id).deletedAt).toBeNull();
+
+    const entry = activity(PAGE_TRASH_TYPE).find((item) => item.action === 'restore');
+    if (entry === undefined) {
+      throw new Error('faltou a entrada de restauração');
+    }
+    services.activity.undo(ctx, entry.id);
+
+    const trash = services.pages.listTrash(ctx, LIST);
+    expect(trash.items.find((page) => page.id === a.id)?.deletedAt).toBe(motherDeletedAt);
+    expect(trash.items.find((page) => page.id === b.id)?.deletedAt).toBe(daughterDeletedAt);
+  });
+
+  it('página na lixeira sai da busca e volta ao restaurar (REV-1-03)', () => {
+    const page = services.pages.create(ctx, {
+      title: 'Segredo',
+      doc: docWithText('relatorio confidencial inconfundivel'),
+    });
+    const searched = () =>
+      services.search
+        .query(ctx, { q: 'inconfundivel', limit: 10 })
+        .items.map((hit) => hit.entityId);
+    expect(searched()).toContain(page.id);
+
+    services.pages.trash(ctx, page.id);
+    expect(searched()).not.toContain(page.id);
+
+    services.pages.restore(ctx, page.id);
+    expect(searched()).toContain(page.id);
+  });
+
   it('desfazer a criação tira a página da árvore', () => {
     const page = services.pages.create(ctx, { title: 'Temporária' });
     const entry = activity('page').find(

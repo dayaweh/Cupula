@@ -867,6 +867,8 @@ export const ptBR = {
       confirm: 'Mover para a lixeira',
       done: 'Página movida para a lixeira',
       failed: 'Não deu para mover para a lixeira',
+      saveBeforeFailed:
+        'Não deu para salvar a última edição da nota; ela não foi movida para a lixeira.',
     },
     move: {
       title: 'Mover "{title}" para…',
@@ -914,6 +916,7 @@ export const ptBR = {
       useServer: 'Usar a do servidor',
       saveCopy: 'Salvar cópia e usar a do servidor',
       copyLabel: 'Cópia em conflito',
+      serverCopyLabel: 'Cópia do servidor em conflito',
       copyDone: 'Cópia guardada no histórico de versões',
       serverDone: 'Versão do servidor aplicada',
       failed: 'Não deu para resolver o conflito',
@@ -994,6 +997,8 @@ export const ptBR = {
       restored: 'Versão restaurada',
       restoredPartial: 'Só o documento foi restaurado; os dados do banco não vieram nesta versão.',
       restoreFailed: 'Não deu para restaurar a versão',
+      restoreUnsaved:
+        'Não deu para salvar a edição pendente; tente de novo antes de restaurar a versão.',
     },
     backlinks: {
       tab: 'Backlinks',
@@ -1056,6 +1061,7 @@ export const ptBR = {
       },
       loadMore: 'Carregar mais',
       deletedAt: 'Apagada {when}',
+      open: 'Abrir a nota na lixeira: {title}',
       restore: 'Restaurar',
       restoreOne: 'Restaurar {title}',
       purge: 'Excluir de vez',

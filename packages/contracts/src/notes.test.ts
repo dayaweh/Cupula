@@ -26,8 +26,10 @@ import {
   noteDbRowUpdateInputSchema,
   pageContentConflictDetailsSchema,
   pageContentInputSchema,
+  pageContentRequestSchema,
   pageContentResultSchema,
   pageCreateInputSchema,
+  pageCreateRequestSchema,
   pageDetailSchema,
   pageGraphQuerySchema,
   pageGraphSchema,
@@ -247,6 +249,23 @@ describe('conteúdo e revisão otimista', () => {
     expect(pageContentInputSchema.safeParse({ ...valid, baseRevision: '1' }).success).toBe(false);
     expect(pageContentInputSchema.safeParse({ doc: doc(paragraph()) }).success).toBe(false);
     expect(pageContentInputSchema.safeParse({ ...valid, revision: 2 }).success).toBe(false);
+  });
+
+  it('o corpo da rota entrega o documento cru para o serviço validar uma vez (REV-1-10)', () => {
+    const invalidDoc = {
+      type: 'doc',
+      attrs: { version: 1 },
+      content: [{ type: 'script', attrs: { blockId: ID } }],
+    };
+    // O schema de entrada (cliente) continua fechado; o da rota só confere a forma externa.
+    expect(pageContentInputSchema.safeParse({ baseRevision: 1, doc: invalidDoc }).success).toBe(
+      false,
+    );
+    expect(pageContentRequestSchema.safeParse({ baseRevision: 1, doc: invalidDoc }).success).toBe(
+      true,
+    );
+    expect(pageCreateInputSchema.safeParse({ doc: invalidDoc }).success).toBe(false);
+    expect(pageCreateRequestSchema.safeParse({ doc: invalidDoc }).success).toBe(true);
   });
 
   it('resultado aceita versão criada ou nula', () => {

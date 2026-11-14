@@ -429,6 +429,32 @@ describe('saveContent: revisão e hash', () => {
     expect(expectError(() => save(page.id, 1, doc))).toBeInstanceOf(ConflictError);
     expect(revisionOf(page.id)).toBe(2);
   });
+
+  it('o índice FTS recebe no máximo NOTE_LIMITS.indexedTextLength (REV-1-05)', async () => {
+    const page = services.pages.create(ctx, { title: 'Nota grande' });
+    const body = 'a'.repeat(NOTE_LIMITS.indexedTextLength + 5_000);
+    save(page.id, 1, docWithText(body));
+
+    const indexed = await raw((handle) => {
+      const value: unknown = handle.sqlite
+        .prepare('SELECT body FROM search_fts WHERE entity_type = ? AND entity_id = ?')
+        .pluck()
+        .get('page', page.id);
+      return typeof value === 'string' ? value : '';
+    });
+    expect(indexed.length).toBe(NOTE_LIMITS.indexedTextLength);
+
+    // `content_text` continua guardando o texto até o teto de 100 000 (contrato 2.1).
+    const stored = await raw((handle) => {
+      const row = handle.db
+        .select({ contentText: pageContents.contentText })
+        .from(pageContents)
+        .where(eq(pageContents.pageId, page.id))
+        .get();
+      return row?.contentText ?? '';
+    });
+    expect(stored.length).toBe(body.length);
+  });
 });
 
 /* ------------------------------------------------------------------------------------------------
@@ -1041,6 +1067,44 @@ describe('purge (S12)', () => {
     expect(existsSync(backup.path)).toBe(true);
     // A página viva que mencionava a purgada continua inteira.
     expect(services.pages.get(ctx, other.id).title).toBe('Vizinha');
+  });
+
+  it('purga não deixa arquivo vivo por anexo excluído de outra página (REV-1-06)', async () => {
+    const fileId = await seedFile('imagem.png');
+    const other = services.pages.create(ctx, { title: 'Outra nota' });
+
+    // A outra nota já teve este anexo e o retirou: a linha de `attachments` é excluída, e o
+    // documento atual não cita mais o arquivo. É exatamente a armadilha do REV-1-06.
+    await raw((handle) => {
+      const now = env.clock.now();
+      handle.db
+        .insert(attachments)
+        .values({
+          id: newId(),
+          userId: ctx.userId,
+          createdAt: now,
+          updatedAt: now,
+          deletedAt: now,
+          fileId,
+          entityType: 'page',
+          entityId: other.id,
+          position: 0,
+        })
+        .run();
+    });
+
+    // Outra página usa o mesmo arquivo e é purgada.
+    const holder = services.pages.create(ctx, { title: 'Dona do arquivo' });
+    save(holder.id, 1, docWithImage(fileId));
+    services.pages.trash(ctx, holder.id);
+    const result = await services.pages.purge(ctx, holder.id);
+
+    expect(result).toMatchObject({ pages: 1, files: 1, blobs: 1 });
+    expect(existsSync(path.join(env.dataDir, blobRelativePath(fileId)))).toBe(false);
+    expect(() => services.files.getMeta(ctx, fileId)).toThrow(NotFoundError);
+
+    // A página viva que só tem a referência excluída continua intacta.
+    expect(services.pages.get(ctx, other.id).title).toBe('Outra nota');
   });
 
   it('purga o histórico das entidades file que ela apaga (SEG-1-02)', async () => {

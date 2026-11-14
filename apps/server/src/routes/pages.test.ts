@@ -711,6 +711,41 @@ describe('versões', () => {
     expect(afterRestore.map((item) => item.kind)).toContain('pre_restore');
   });
 
+  it('fim de sessão cria versão automática só quando o documento mudou (REV-1-09)', async () => {
+    const { app, cookie } = await signedInNotes();
+    const page = await createPage(app, cookie, { title: 'Saída da tela' });
+    const pageId = idOf(page);
+    expect((await saveContent(app, cookie, pageId, 1, docWithText('primeira'))).status).toBe(200);
+
+    const unchanged = await call(app, `${API}/pages/${pageId}/versions/session-end`, {
+      method: 'POST',
+      cookie,
+    });
+    expect(unchanged.status).toBe(200);
+    expect(await readJson(unchanged)).toMatchObject({ version: null });
+
+    // Gravação dentro da janela de 10 min não cria automática; o fim de sessão cria.
+    expect((await saveContent(app, cookie, pageId, 2, docWithText('segunda'))).status).toBe(200);
+    const created = await call(app, `${API}/pages/${pageId}/versions/session-end`, {
+      method: 'POST',
+      cookie,
+    });
+    expect(created.status).toBe(200);
+    const body = await readJson(created);
+    const version = record(body.version);
+    expect(version).toMatchObject({ kind: 'auto', pageId });
+    const detail = await readJson(
+      await call(app, `${API}/pages/${pageId}/versions/${text(version.id)}`, { cookie }),
+    );
+    expect(JSON.stringify(detail.doc)).toContain('segunda');
+
+    const again = await call(app, `${API}/pages/${pageId}/versions/session-end`, {
+      method: 'POST',
+      cookie,
+    });
+    expect(await readJson(again)).toMatchObject({ version: null });
+  });
+
   it('pagina a lista por cursor e recusa versão de página na lixeira', async () => {
     const { app, cookie } = await signedInNotes();
     const page = await createPage(app, cookie, { title: 'Várias versões' });
@@ -816,6 +851,7 @@ describe('OpenAPI e erros', () => {
     ['delete', '/pages/{id}/purge'],
     ['get', '/pages/{id}/versions'],
     ['post', '/pages/{id}/versions'],
+    ['post', '/pages/{id}/versions/session-end'],
     ['get', '/pages/{id}/versions/{versionId}'],
     ['post', '/pages/{id}/versions/{versionId}/restore'],
   ];

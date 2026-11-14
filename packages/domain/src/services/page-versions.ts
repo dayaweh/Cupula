@@ -46,6 +46,7 @@ import {
   readStoredPageDoc,
   storedPageDocOrNull,
 } from './pages-content.ts';
+import type { PageContentSaveInput } from './pages-content.ts';
 import { pageContentHash } from './pages.ts';
 
 /**
@@ -489,7 +490,7 @@ export interface PageVersionsDeps {
   readonly saveContent: (
     ctx: Ctx,
     pageId: string,
-    input: { readonly baseRevision: number; readonly doc: EditorDoc },
+    input: PageContentSaveInput,
   ) => PageContentResult;
   readonly pageDetail: (ctx: Ctx, pageId: string) => PageDetail;
 }
@@ -702,26 +703,27 @@ export function createPageVersionsService(core: Core, deps: PageVersionsDeps): P
       const version = findVersion(db, ctx.userId, pageId, versionId);
       const doc = parseVersionDoc(version.contentJson);
 
-      // `pre_restore` antes de aplicar: o estado atual vira o caminho de volta (seção 2.6).
-      core.transaction(() => {
-        insertVersion(ctx, page, content.revision, content, 'pre_restore', null, ctx.now());
-        pruneRows(ctx, pageId);
-      });
-
-      // Documento pelo caminho único do salvamento (revisão, vínculos, anexos, busca, atividade).
-      deps.saveContent(ctx, pageId, { baseRevision: content.revision, doc });
-
+      // A `pre_restore` e a volta dos dados do bloco acontecem na MESMA transação do
+      // `saveContent` (REV-1-19): revisão velha, falha no meio dos dados ou erro na
+      // reconciliação desfazem tudo junto, sem deixar retrato órfão nem documento restaurado
+      // pela metade.
       let restoredData = false;
-      if (version.dataJson !== null) {
-        const data = parseVersionData(version.dataJson);
-        const now = ctx.now();
-        core.transaction(() => {
-          for (const [blockId, block] of Object.entries(data.blocks)) {
-            restoreBlockData(db, ctx.userId, pageId, blockId, block, now);
+      deps.saveContent(ctx, pageId, {
+        baseRevision: content.revision,
+        doc,
+        withinTransaction: ({ current, now }) => {
+          // `current` é a linha de conteúdo de antes da gravação: é ela que vira `pre_restore`.
+          insertVersion(ctx, page, current.revision, current, 'pre_restore', null, now);
+          pruneRows(ctx, pageId);
+          if (version.dataJson !== null) {
+            const data = parseVersionData(version.dataJson);
+            for (const [blockId, block] of Object.entries(data.blocks)) {
+              restoreBlockData(db, ctx.userId, pageId, blockId, block, now);
+            }
+            restoredData = true;
           }
-        });
-        restoredData = true;
-      }
+        },
+      });
 
       return {
         ...deps.pageDetail(ctx, pageId),

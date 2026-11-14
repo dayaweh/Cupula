@@ -88,10 +88,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * Opções de seleção ficam em `note_db_fields.options_json`. A coluna é tipada como
- * `JsonObject`, então o vetor é guardado no formato aprovado pelo coordenador,
- * `{ options: [...] }`; a leitura aceita também um vetor cru, para o caso de o tipo da coluna
- * mudar depois.
+ * Opções de seleção ficam em `note_db_fields.options_json` no formato do contrato 3.1:
+ * `{ options: [{ id, label, color }] }` (REV-1-21). A leitura aceita também um vetor cru
+ * (formato anterior à correção do contrato), para não perder dado já gravado.
  */
 function readOptions(optionsJson: JsonObject | null): NoteDbSelectOption[] | null {
   if (optionsJson === null) {

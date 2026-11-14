@@ -8,6 +8,7 @@ import {
   pageVersionParamsSchema,
   pageVersionRestoreInputSchema,
   pageVersionRestoreResultSchema,
+  pageVersionSessionEndResultSchema,
   pageVersionSummarySchema,
 } from '@cupula/contracts';
 import { ctxOf } from '../env.ts';
@@ -73,6 +74,23 @@ const versionRestore = createRoute({
   },
 });
 
+/**
+ * `POST /pages/{id}/versions/session-end`: o retrato automático de "sair da tela" (seção 2.6,
+ * REV-1-09). O servidor não sabe quando a pessoa fecha a nota; o cliente pede no `flush` de
+ * saída e em `pagehide`/`visibilitychange`. Responde `version: null` quando nada mudou.
+ */
+const versionSessionEnd = createRoute({
+  method: 'post',
+  path: '/api/v1/pages/{id}/versions/session-end',
+  tags,
+  summary: 'Cria a versão automática de fim de sessão (nula quando o documento não mudou)',
+  request: { params: idParamsSchema },
+  responses: {
+    200: jsonContent(pageVersionSessionEndResultSchema, 'Versão de fim de sessão.'),
+    default: errorResponse,
+  },
+});
+
 /** Registro das rotas de versões. */
 export function registerPageVersionRoutes(app: App, { vault }: RouteDeps): void {
   app.openapi(versionList, (c) => {
@@ -118,4 +136,12 @@ export function registerPageVersionRoutes(app: App, { vault }: RouteDeps): void 
       200,
     ),
   );
+  app.openapi(versionSessionEnd, (c) => {
+    const version = vault.services.pageVersions.maybeSnapshot(
+      ctxOf(c, vault),
+      c.req.valid('param').id,
+      { trigger: 'session_end' },
+    );
+    return c.json({ version }, 200);
+  });
 }

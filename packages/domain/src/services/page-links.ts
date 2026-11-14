@@ -136,12 +136,25 @@ interface DesiredRef {
   readonly pageIdHint: string | null;
 }
 
+/** Identidade da referência no documento: título normalizado **e** dica de `pageId`. */
+function desiredRefKey(titleKey: string, pageIdHint: string | null): string {
+  return `${titleKey}\u0000${pageIdHint ?? ''}`;
+}
+
 /**
- * Percorre o JSON já validado e devolve uma referência por título normalizado. Quando o mesmo
- * título aparece mais de uma vez, vale a primeira ocorrência com `pageId` — o editor preenche
- * esse atributo ao resolver o `[[ ]]`, e ele é a pista mais forte para manter o vínculo por id.
+ * Percorre o JSON já validado e devolve uma referência por par `(titleKey, pageIdHint)`.
+ *
+ * O par é a unidade da reconciliação (REV-1-04): dois `[[Projeto]]` com `pageId` de páginas
+ * homônimas diferentes são dois vínculos, um por destino. A regra é determinística:
+ *
+ * - cada par gera no máximo uma referência (o primeiro texto digitado manda no `meta`);
+ * - a reconciliação agrupa pelo destino resolvido, então o mesmo destino não ganha dois
+ *   vínculos (o índice único permite um por `(source, target, relation)`);
+ * - título ambíguo **sem** `pageId` continua pendente, como antes; se alguma ocorrência do
+ *   mesmo título resolveu, o pendente daquele título não é criado ao lado (seria a mesma
+ *   referência em dois estados e colidiria com o índice único de pendências).
  */
-function desiredRefs(doc: EditorDoc): Map<string, DesiredRef> {
+function desiredRefs(doc: EditorDoc): DesiredRef[] {
   const refs = new Map<string, DesiredRef>();
 
   const visit = (value: JsonValue): void => {
@@ -162,9 +175,9 @@ function desiredRefs(doc: EditorDoc): Map<string, DesiredRef> {
           if (titleKey.length > 0) {
             const pageId = attrs['pageId'];
             const hint = typeof pageId === 'string' && pageId.length > 0 ? pageId : null;
-            const current = refs.get(titleKey);
-            if (current === undefined || (current.pageIdHint === null && hint !== null)) {
-              refs.set(titleKey, { title: target, titleKey, pageIdHint: hint });
+            const key = desiredRefKey(titleKey, hint);
+            if (!refs.has(key)) {
+              refs.set(key, { title: target, titleKey, pageIdHint: hint });
             }
           }
         }
@@ -179,7 +192,7 @@ function desiredRefs(doc: EditorDoc): Map<string, DesiredRef> {
 
   // O documento já passou pelo schema fechado; a travessia só lê `type`/`attrs`/`content`.
   visit(toJsonObject(doc));
-  return refs;
+  return [...refs.values()];
 }
 
 /* ------------------------------------------------------------------------------------------------
@@ -216,9 +229,12 @@ export function resolvePendingLinks(
     if (only === undefined) {
       continue;
     }
-    const result = db
-      .update(links)
-      .set({ targetId: only.id, ...touch(ctx.now()) })
+    // Cada pendência é resolvida por id. Se a mesma origem já tem um vínculo vivo para este
+    // destino (caso de dois `[[ ]]` do mesmo título, um com `pageId` e outro pendente), a
+    // pendência duplicada sai: um vínculo por (origem, destino, relação), como no REV-1-04.
+    const pendingRows = db
+      .select({ id: links.id, sourceId: links.sourceId })
+      .from(links)
       .where(
         and(
           scoped(links, ctx.userId),
@@ -229,8 +245,36 @@ export function resolvePendingLinks(
           eq(links.targetTitleKey, titleKey),
         ),
       )
-      .run();
-    resolved += result.changes;
+      .all();
+    for (const pending of pendingRows) {
+      const duplicate = db
+        .select({ id: links.id })
+        .from(links)
+        .where(
+          and(
+            scoped(links, ctx.userId),
+            isNull(links.deletedAt),
+            eq(links.sourceType, 'page'),
+            eq(links.sourceId, pending.sourceId),
+            eq(links.targetType, 'page'),
+            eq(links.targetId, only.id),
+            eq(links.relation, MENTION_RELATION),
+          ),
+        )
+        .get();
+      if (duplicate !== undefined) {
+        db.update(links)
+          .set(softDelete(ctx.now()))
+          .where(and(eq(links.userId, ctx.userId), eq(links.id, pending.id)))
+          .run();
+        continue;
+      }
+      db.update(links)
+        .set({ targetId: only.id, ...touch(ctx.now()) })
+        .where(and(eq(links.userId, ctx.userId), eq(links.id, pending.id)))
+        .run();
+      resolved += 1;
+    }
   }
   return resolved;
 }
@@ -320,7 +364,7 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
     ctx: Ctx,
     sourceId: string,
     ref: DesiredRef,
-    existingByKey: ReadonlyMap<string, LinkRow>,
+    existingResolvedByKey: ReadonlyMap<string, LinkRow>,
   ): string | null {
     // 1. O editor já sabe o id (link resolvido): é a pista mais forte e sobrevive a rename.
     //    A página pode estar na lixeira — o backlink mostra "na lixeira" (seção 2.5).
@@ -335,7 +379,7 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
       }
     }
     // 2. Já havia vínculo resolvido para este título: mantém o alvo por id (seção 2.5).
-    const existing = existingByKey.get(ref.titleKey);
+    const existing = existingResolvedByKey.get(ref.titleKey);
     if (existing !== undefined && existing.targetId !== null && existing.targetId !== sourceId) {
       const target = anyPage(ctx, existing.targetId);
       if (target !== undefined) {
@@ -356,27 +400,45 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
         .where(and(mentionLink(ctx), eq(links.sourceId, pageId)))
         .all();
 
-      const existingByKey = new Map<string, LinkRow>();
+      const existingResolvedByKey = new Map<string, LinkRow>();
+      const existingPendingByKey = new Map<string, LinkRow>();
       const existingByTarget = new Map<string, LinkRow>();
       for (const row of existing) {
-        if (row.targetTitleKey !== null && !existingByKey.has(row.targetTitleKey)) {
-          existingByKey.set(row.targetTitleKey, row);
-        }
-        if (row.targetId !== null && !existingByTarget.has(row.targetId)) {
-          existingByTarget.set(row.targetId, row);
+        if (row.targetId !== null) {
+          if (row.targetTitleKey !== null && !existingResolvedByKey.has(row.targetTitleKey)) {
+            existingResolvedByKey.set(row.targetTitleKey, row);
+          }
+          if (!existingByTarget.has(row.targetId)) {
+            existingByTarget.set(row.targetId, row);
+          }
+        } else if (row.targetTitleKey !== null && !existingPendingByKey.has(row.targetTitleKey)) {
+          existingPendingByKey.set(row.targetTitleKey, row);
         }
       }
 
-      // Resolve cada título e agrupa pelo alvo: o índice único permite um vínculo por destino.
+      // Resolve cada referência (par título + dica) e agrupa pelo destino: o índice único
+      // permite um vínculo por destino, então dois `[[Título]]` para a mesma página continuam
+      // sendo um vínculo; para páginas homônimas diferentes são dois (REV-1-04).
       const desiredByTarget = new Map<string, DesiredRef>();
       const desiredPending = new Map<string, DesiredRef>();
-      for (const ref of refs.values()) {
-        const targetId = resolveTargetId(ctx, pageId, ref, existingByKey);
+      const resolvedTitleKeys = new Set<string>();
+      for (const ref of refs) {
+        const targetId = resolveTargetId(ctx, pageId, ref, existingResolvedByKey);
         if (targetId === null) {
-          desiredPending.set(ref.titleKey, ref);
-        } else if (!desiredByTarget.has(targetId)) {
-          desiredByTarget.set(targetId, ref);
+          if (!desiredPending.has(ref.titleKey)) {
+            desiredPending.set(ref.titleKey, ref);
+          }
+        } else {
+          resolvedTitleKeys.add(ref.titleKey);
+          if (!desiredByTarget.has(targetId)) {
+            desiredByTarget.set(targetId, ref);
+          }
         }
+      }
+      // Regra determinística: um título com ocorrência resolvida não ganha pendência ao lado
+      // (o índice único guarda uma pendência por título de origem).
+      for (const titleKey of resolvedTitleKeys) {
+        desiredPending.delete(titleKey);
       }
 
       const now = ctx.now();
@@ -400,8 +462,8 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
           resolved += 1;
           continue;
         }
-        const pending = existingByKey.get(ref.titleKey);
-        if (pending !== undefined && pending.targetId === null && !kept.has(pending.id)) {
+        const pending = existingPendingByKey.get(ref.titleKey);
+        if (pending !== undefined && !kept.has(pending.id)) {
           db.update(links)
             .set({
               targetId,
@@ -437,8 +499,8 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
 
       let pending = 0;
       for (const [titleKey, ref] of desiredPending) {
-        const current = existingByKey.get(titleKey);
-        if (current !== undefined && current.targetId === null) {
+        const current = existingPendingByKey.get(titleKey);
+        if (current !== undefined) {
           kept.add(current.id);
           pending += 1;
           continue;

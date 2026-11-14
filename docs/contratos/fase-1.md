@@ -67,7 +67,7 @@ Título normalizado usa a mesma função de `tags` (`tagNameKey`: sem acento, se
 
 **Decisão.** Tabela `page_versions` com `kind` (`auto`, `manual`, `pre_restore`) e `revision` de origem.
 
-- **Automática:** no máximo uma a cada 10 minutos por página, e só se o texto mudou pelo menos 200 caracteres desde a última (ignora salvamento de ajuste fino). Mais uma ao sair da tela com alteração não versionada ("fim de sessão").
+- **Automática:** no máximo uma a cada 10 minutos por página, e só se o texto mudou pelo menos 200 caracteres desde a última (ignora salvamento de ajuste fino). Mais uma ao sair da tela com alteração não versionada ("fim de sessão"), pedida pelo cliente em `POST /pages/:id/versions/session-end` (REV-1-09).
 - **Manual:** botão "Salvar versão", com rótulo opcional.
 - **`pre_restore`:** criada automaticamente antes de aplicar qualquer restauração, para que restaurar seja reversível.
 - **Poda:** mantém 50 automáticas e até 100 manuais por página, com teto de 150 linhas; poda sempre as automáticas mais antigas primeiro e nunca apaga manual.
@@ -192,7 +192,7 @@ Tags não ganham tabela: `tags`/`taggings` da fase 0 atendem com `entity_type = 
 | `inboxed_at`         | inteiro, nulo     | captura rápida ainda não organizada                        |
 | `content_updated_at` | inteiro, nulo     | última edição de conteúdo (≠ metadados), para "editado há" |
 
-Índices: `pages_parent_idx (user_id, parent_id, position) WHERE deleted_at IS NULL`; `pages_title_idx (user_id, title_key) WHERE deleted_at IS NULL`; `pages_favorite_idx (user_id, is_favorite) WHERE is_favorite = 1 AND deleted_at IS NULL`; `pages_inbox_idx (user_id, inboxed_at) WHERE inboxed_at IS NOT NULL AND deleted_at IS NULL`; `pages_updated_idx (user_id, updated_at) WHERE deleted_at IS NULL`.
+Índices: `pages_parent_idx (user_id, parent_id, position) WHERE deleted_at IS NULL`; `pages_title_idx (user_id, title_key) WHERE deleted_at IS NULL`; `pages_favorite_idx (user_id, is_favorite) WHERE is_favorite = 1 AND deleted_at IS NULL`; `pages_inbox_idx (user_id, inboxed_at) WHERE inboxed_at IS NOT NULL AND deleted_at IS NULL`; `pages_updated_idx (user_id, updated_at) WHERE deleted_at IS NULL`; `pages_content_updated_idx (user_id, content_updated_at, id) WHERE content_updated_at IS NOT NULL AND deleted_at IS NULL` (recentes, REV-1-11).
 
 **`page_contents`** — 1:1 com `pages`, o payload grande.
 
@@ -228,16 +228,16 @@ Tags não ganham tabela: `tags`/`taggings` da fase 0 atendem com `entity_type = 
 
 **`note_db_fields`**
 
-| Coluna         | Tipo       | Regra                                                         |
-| -------------- | ---------- | ------------------------------------------------------------- |
-| padrão         |            | colunas padrão                                                |
-| `page_id`      | texto      | FK `pages(id)`                                                |
-| `block_id`     | texto      | `blockId` do nó `databaseBlock`; UUID                         |
-| `key`          | texto      | `^[a-z][a-z0-9_]{0,39}$`, único no bloco                      |
-| `label`        | texto      | até 120                                                       |
-| `field_type`   | texto      | `text`, `number`, `date`, `checkbox`, `select`, `url`, `file` |
-| `options_json` | JSON, nulo | `select`: `[{ id, label, color }]`, até 50 opções             |
-| `position`     | inteiro    | ordem                                                         |
+| Coluna         | Tipo       | Regra                                                                       |
+| -------------- | ---------- | --------------------------------------------------------------------------- |
+| padrão         |            | colunas padrão                                                              |
+| `page_id`      | texto      | FK `pages(id)`                                                              |
+| `block_id`     | texto      | `blockId` do nó `databaseBlock`; UUID                                       |
+| `key`          | texto      | `^[a-z][a-z0-9_]{0,39}$`, único no bloco                                    |
+| `label`        | texto      | até 120                                                                     |
+| `field_type`   | texto      | `text`, `number`, `date`, `checkbox`, `select`, `url`, `file`               |
+| `options_json` | JSON, nulo | `select`: `{ "options": [{ id, label, color }] }`, até 50 opções (REV-1-21) |
+| `position`     | inteiro    | ordem                                                                       |
 
 Índices: `note_db_fields_uq (user_id, page_id, block_id, key) WHERE deleted_at IS NULL`; `note_db_fields_pos_idx (user_id, page_id, block_id, position) WHERE deleted_at IS NULL`.
 
@@ -277,7 +277,7 @@ Tags não ganham tabela: `tags`/`taggings` da fase 0 atendem com `entity_type = 
 
 ### 3.3 Migração
 
-Uma migração incremental nova: `packages/db/drizzle/0004_notes.sql` + `meta/0004_snapshot.json` + entrada no `_journal.json`, geradas por `npm run db:generate` e revisadas à mão (o drizzle-kit não modela FTS; aqui não há DDL de FTS, mas a mudança de nulidade em `links` **obriga a reconstruir a tabela** — copiar, dropar, renomear — e é o ponto mais delicado da fase).
+Uma migração incremental nova: `packages/db/drizzle/0004_notes.sql` + `meta/0004_snapshot.json` + entrada no `_journal.json`, geradas por `npm run db:generate` e revisadas à mão (o drizzle-kit não modela FTS; aqui não há DDL de FTS, mas a mudança de nulidade em `links` **obriga a reconstruir a tabela** — copiar, dropar, renomear — e é o ponto mais delicado da fase). A correção REV-1-11 acrescenta a migração `0005_pages_content_updated_idx.sql` (só o índice de recentes, sem dado a migrar) com o journal e o snapshot coerentes.
 
 Regras para essa migração:
 
@@ -445,6 +445,7 @@ Ordem de registro importa: rotas estáticas (`/pages/trash`, `/pages/favorites`,
 | --------------------------------------------- | ------------------ | ------------------------------------------ | ---------------------------- |
 | `GET /pages/:id/versions`                     | `cursor`, `limit`  | `PageVersionList` (resumos)                | `404`                        |
 | `POST /pages/:id/versions`                    | `{ label? }`       | `PageVersionSummary` (201)                 | `404`; `409` teto de versões |
+| `POST /pages/:id/versions/session-end`        | —                  | `{ version: PageVersionSummary \| null }`  | `404`                        |
 | `GET /pages/:id/versions/:versionId`          | —                  | `PageVersionDetail` (`doc` + `data`)       | `404`                        |
 | `POST /pages/:id/versions/:versionId/restore` | `{ baseRevision }` | `PageDetail` + `{ restoredData, partial }` | `404`; `409` revisão         |
 | `GET /pages/:id/backlinks`                    | `cursor`, `limit`  | `PageLinkList`                             | `404`                        |
@@ -485,7 +486,7 @@ Ordem de registro importa: rotas estáticas (`/pages/trash`, `/pages/favorites`,
 
 `notes-doc.ts`: `EDITOR_NODES`, `EDITOR_MARKS`, `editorDocSchema`, `safeHref`, `docToPlainText`, `docToMarkdown`, `NOTE_LIMITS`.
 
-`notes.ts`: `pageSummarySchema`, `pageDetailSchema`, `pageListSchema`, `pageCreateInputSchema`, `pageUpdateInputSchema`, `pageMoveInputSchema`, `pageContentInputSchema`, `pageContentResultSchema`, `pageListQuerySchema`, `pageTrashQuerySchema`, `pageVersionSummarySchema`, `pageVersionDetailSchema`, `pageVersionListSchema`, `pageVersionCreateInputSchema`, `pageVersionRestoreInputSchema`, `pageLinkSchema`, `pageLinkListSchema`, `pageGraphSchema`, `pageLinkTargetSchema`, `noteDbFieldSchema` (+input/list), `noteDbRowSchema` (+input/list), `noteTemplateSummarySchema`, `noteTemplateDetailSchema`, `noteTemplateRefSchema`, `noteTemplateInputSchema`.
+`notes.ts`: `pageSummarySchema`, `pageDetailSchema`, `pageListSchema`, `pageCreateInputSchema`, `pageCreateRequestSchema` (corpo da rota, `doc` cru), `pageUpdateInputSchema`, `pageMoveInputSchema`, `pageContentInputSchema`, `pageContentRequestSchema` (corpo da rota, `doc` cru), `pageContentResultSchema`, `pageListQuerySchema`, `pageTrashQuerySchema`, `pageVersionSummarySchema`, `pageVersionDetailSchema`, `pageVersionListSchema`, `pageVersionCreateInputSchema`, `pageVersionRestoreInputSchema`, `pageVersionSessionEndResultSchema`, `pageLinkSchema`, `pageLinkListSchema`, `pageGraphSchema`, `pageLinkTargetSchema`, `noteDbFieldSchema` (+input/list), `noteDbRowSchema` (+input/list), `noteTemplateSummarySchema`, `noteTemplateDetailSchema`, `noteTemplateRefSchema`, `noteTemplateInputSchema`.
 
 `common.ts`: `NOTE_LIMITS` pode morar em `notes-doc.ts`; `LIMITS` ganha `pageTitle`, `pageIcon`, `versionLabel`, `templateName`, `templateDescription`, `dbFieldKey`, `dbFieldLabel`, `dbSelectOptions`, `graphNodes`.
 

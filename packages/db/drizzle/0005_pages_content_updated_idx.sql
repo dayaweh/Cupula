@@ -1,0 +1,1 @@
+CREATE INDEX `pages_content_updated_idx` ON `pages` (`user_id`,`content_updated_at`,`id`) WHERE "content_updated_at" is not null and "deleted_at" is null;

@@ -1,4 +1,5 @@
 import { and, eq, isNull } from 'drizzle-orm';
+import { NOTE_LIMITS } from '@cupula/contracts';
 import {
   files,
   lifeAreas,
@@ -45,7 +46,10 @@ function pageSearchDoc(row: JsonObject, db: CupulaDatabase): SearchDoc | null {
       ),
     )
     .get();
-  return { title: text(row.title), body: content?.body ?? '' };
+  return {
+    title: text(row.title),
+    body: (content?.body ?? '').slice(0, NOTE_LIMITS.indexedTextLength),
+  };
 }
 
 /** Metadados da página. O conteúdo não entra no retrato do `activity_log` (seção 2.1). */
@@ -107,7 +111,11 @@ export function createRegistry(): EntityRegistry {
     table: files,
     linkable: true,
     undoable: true,
-    searchDoc: (row) => ({ title: text(row.originalName), body: text(row.extractedText) }),
+    searchDoc: (row) => ({
+      title: text(row.originalName),
+      // O FTS recebe o mesmo teto das outras entidades (contrato 2.1, 2.13 e 6.4; REV-1-05).
+      body: text(row.extractedText).slice(0, NOTE_LIMITS.indexedTextLength),
+    }),
     // O texto extraído do arquivo não entra no histórico (SEG-1-01).
     contentColumns: ['extractedText'],
   });

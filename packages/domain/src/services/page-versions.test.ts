@@ -405,6 +405,28 @@ describe('restore', () => {
     expect(JSON.stringify(detail.doc)).toContain('versão alterada');
   });
 
+  it('falha ao aplicar os dados do bloco desfaz documento e pre_restore juntos (REV-1-19)', () => {
+    const page = pagesService.create(ctx, { title: 'Restauração atômica' });
+    const blockId = newId();
+    save(page.id, 1, docWithDatabase(blockId));
+    const before = pagesService.get(ctx, page.id);
+    // `data_json` fora do formato: `parseVersionData` estoura no meio da restauração.
+    const bad = seedVersion(page.id, 'manual', env.clock.now(), {
+      dataJson: { blocks: { [blockId]: { fields: 'nao-e-vetor' } } },
+    });
+
+    const error = expectError(() =>
+      versions.restore(ctx, page.id, bad, { baseRevision: before.revision }),
+    );
+    expect(error).toBeInstanceOf(IntegrityError);
+
+    // A transação inteira voltou: documento, revisão e a `pre_restore` que seria órfã.
+    const after = pagesService.get(ctx, page.id);
+    expect(after.revision).toBe(before.revision);
+    expect(after.doc).toEqual(before.doc);
+    expect(listAll(page.id).filter((version) => version.kind === 'pre_restore')).toEqual([]);
+  });
+
   it('baseRevision velho dá 409 e não grava pre_restore', () => {
     const page = pagesService.create(ctx, { title: 'Conflito' });
     const manual = versions.create(ctx, page.id, {});

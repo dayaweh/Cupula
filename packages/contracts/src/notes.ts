@@ -142,16 +142,31 @@ export type PageTrashQuery = z.infer<typeof pageTrashQuerySchema>;
  * `POST /pages`. `templateRef` aplica o documento do modelo; `inbox: true` cria sem pai e marca
  * a Caixa de Entrada (seção 2.16). `doc`, quando vem, passa pela mesma validação de conteúdo.
  */
-export const pageCreateInputSchema = z.strictObject({
+const pageCreateFields = {
   title: pageTitleSchema.optional(),
   parentId: idSchema.nullable().optional(),
   position: positionSchema.optional(),
   icon: pageIconSchema.nullable().optional(),
   inbox: z.boolean().optional(),
   templateRef: noteTemplateRefSchema.optional(),
+} as const;
+
+export const pageCreateInputSchema = z.strictObject({
+  ...pageCreateFields,
   doc: editorDocSchema.optional(),
 });
 export type PageCreateInput = z.infer<typeof pageCreateInputSchema>;
+
+/**
+ * Corpo aceito pela rota `POST /pages`: só os campos escalares são validados na rota; `doc`
+ * segue cru para o serviço, que é a fronteira de confiança e valida o vocabulário uma vez só
+ * (REV-1-10). O schema de entrada continua sendo `pageCreateInputSchema`, usado pelo cliente.
+ */
+export const pageCreateRequestSchema = z.strictObject({
+  ...pageCreateFields,
+  doc: z.unknown().optional(),
+});
+export type PageCreateRequest = z.infer<typeof pageCreateRequestSchema>;
 
 /** `PATCH /pages/:id`: só metadados; conteúdo tem rota própria com revisão otimista. */
 export const pageUpdateInputSchema = z
@@ -179,6 +194,17 @@ export const pageContentInputSchema = z.strictObject({
   doc: editorDocSchema,
 });
 export type PageContentInput = z.infer<typeof pageContentInputSchema>;
+
+/**
+ * Corpo aceito pela rota `PATCH /pages/:id/content`: `baseRevision` é validada aqui e `doc`
+ * chega cru para o serviço validar uma vez só (REV-1-10). O `413` de tamanho continua sendo
+ * medido antes, no middleware da rota.
+ */
+export const pageContentRequestSchema = z.strictObject({
+  baseRevision: z.int().min(1),
+  doc: z.unknown(),
+});
+export type PageContentRequest = z.infer<typeof pageContentRequestSchema>;
 
 export const pageContentResultSchema = z.object({
   revision: z.int().min(1),
@@ -275,6 +301,16 @@ export const pageVersionRestoreResultSchema = pageDetailSchema.extend({
   partial: z.boolean(),
 });
 export type PageVersionRestoreResult = z.infer<typeof pageVersionRestoreResultSchema>;
+
+/**
+ * `POST /pages/:id/versions/session-end`: o retrato automático de fim de sessão (seção 2.6).
+ * `version` é nulo quando o documento não mudou desde a última versão — nada foi criado. O
+ * front chama no `flush` de saída da nota e em `pagehide`/`visibilitychange` (REV-1-09).
+ */
+export const pageVersionSessionEndResultSchema = z.object({
+  version: pageVersionSummarySchema.nullable(),
+});
+export type PageVersionSessionEndResult = z.infer<typeof pageVersionSessionEndResultSchema>;
 
 /* ------------------------------------------------------------------------------------------------
  * Vínculos, backlinks e grafo (seções 2.5, 2.15 e 5.2)

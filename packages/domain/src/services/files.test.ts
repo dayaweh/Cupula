@@ -23,7 +23,7 @@ import {
   users,
 } from '@cupula/db';
 import type { DatabaseHandle } from '@cupula/db';
-import { MAX_ATTACHMENTS_PER_PAGE, MAX_FILE_BYTES } from '@cupula/contracts';
+import { MAX_ATTACHMENTS_PER_PAGE, MAX_FILE_BYTES, NOTE_LIMITS } from '@cupula/contracts';
 import { silentLogger } from '../ctx.ts';
 import type { Ctx } from '../ctx.ts';
 import {
@@ -546,6 +546,23 @@ describe('texto extraído para a busca', () => {
     });
     expect((await fileRow(huge.id))?.extractedText).toBeNull();
   });
+
+  it('o índice FTS do arquivo respeita NOTE_LIMITS.indexedTextLength (REV-1-05)', async () => {
+    const meta = await files.upload(ctx, {
+      bytes: Buffer.from('b'.repeat(NOTE_LIMITS.indexedTextLength + 2_000)),
+      originalName: 'texto-grande.txt',
+    });
+    const handle = await rawHandle(env.dataDir);
+    try {
+      const value: unknown = handle.sqlite
+        .prepare('SELECT body FROM search_fts WHERE entity_type = ? AND entity_id = ?')
+        .pluck()
+        .get('file', meta.id);
+      expect(typeof value === 'string' ? value.length : 0).toBe(NOTE_LIMITS.indexedTextLength);
+    } finally {
+      handle.close();
+    }
+  });
 });
 
 describe('limite de anexos por nota', () => {
@@ -621,8 +638,47 @@ describe('job files.orphans', () => {
     expect(result.removed).toBe(1);
     expect(existsSync(blobPath(oldOrphan))).toBe(false);
     expect(existsSync(blobPath(freshOrphan))).toBe(true);
-    // Linha em `files` (mesmo excluída) protege o blob até a purga de verdade.
+    // Linha em `files` recém-criada ainda está dentro da carência e protege o blob; a
+    // varredura de linhas órfãs só recolhe depois de 24 h (REV-1-16).
     expect(existsSync(blobPath(uploaded.id))).toBe(true);
+  });
+
+  it('recolhe linha de `files` sem referência viva depois da carência (REV-1-16)', async () => {
+    // Upload colado/arrastado que não terminou em bloco: linha e blob, nenhuma referência.
+    const loose = await files.upload(ctx, { bytes: PNG, originalName: 'solto.png' });
+    env.clock.advance(25 * HOUR);
+
+    const result = await files.purgeOrphans(ctx);
+    expect(result.rows).toBe(1);
+    expect(result.removed).toBe(1);
+    expect(existsSync(blobPath(loose.id))).toBe(false);
+    expect(await fileRow(loose.id)).toBeUndefined();
+    expect(() => files.getMeta(ctx, loose.id)).toThrow(NotFoundError);
+  });
+
+  it('não recolhe linha de `files` com anexo vivo nem dentro da carência (REV-1-16)', async () => {
+    const pageId = newId();
+    await withDb((db) => {
+      insertPage(db, pageId);
+    });
+    const attached = await files.upload(ctx, {
+      bytes: PNG,
+      originalName: 'presa.png',
+      pageId,
+    });
+
+    // Dentro da carência: nada acontece, mesmo sem referência.
+    const fresh = await files.upload(ctx, { bytes: PNG, originalName: 'nova.png' });
+    expect((await files.purgeOrphans(ctx)).rows).toBe(0);
+    expect(await fileRow(fresh.id)).toBeDefined();
+
+    env.clock.advance(25 * HOUR);
+    const result = await files.purgeOrphans(ctx);
+    // A nova também venceu, mas o arquivo com anexo vivo fica.
+    expect(result.rows).toBe(1);
+    expect(await fileRow(fresh.id)).toBeUndefined();
+    expect(await fileRow(attached.id)).toBeDefined();
+    expect(existsSync(blobPath(attached.id))).toBe(true);
   });
 
   it('nunca apaga blob referenciado por nota, versão ou linha de banco de dados', async () => {

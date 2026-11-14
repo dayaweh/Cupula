@@ -1,8 +1,7 @@
 import { createHash } from 'node:crypto';
 import { stat as statFile } from 'node:fs/promises';
 import path from 'node:path';
-import { and, eq, or, sql } from 'drizzle-orm';
-import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
+import { and, eq, lt, sql } from 'drizzle-orm';
 import {
   MAX_ATTACHMENTS_PER_PAGE,
   MAX_FILE_BYTES,
@@ -11,20 +10,8 @@ import {
 } from '@cupula/contracts';
 import type { Disposition, FileMeta } from '@cupula/contracts';
 import { decryptBlob, DecryptionError, encryptBlob } from '@cupula/crypto';
-import {
-  attachments,
-  customFieldValues,
-  files,
-  newId,
-  noteDbRows,
-  noteTemplates,
-  pageContents,
-  pageVersions,
-  pages,
-  scoped,
-  softDelete,
-} from '@cupula/db';
-import type { CupulaDatabase, FileRecord } from '@cupula/db';
+import { activityLog, attachments, files, newId, pages, scoped, softDelete } from '@cupula/db';
+import type { FileRecord } from '@cupula/db';
 import { FileNotFoundError } from '@cupula/storage';
 import type { Core, MutationSpec } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
@@ -37,6 +24,7 @@ import {
 } from '../errors.ts';
 import { blobRelativePath } from '../paths.ts';
 import { toJsonObject } from '../registry.ts';
+import { fileHasLiveReference } from './file-refs.ts';
 import {
   detectMime,
   dispositionFor,
@@ -73,10 +61,12 @@ export interface FileContent {
 export interface OrphanPurgeResult {
   /** Blobs vistos no disco. */
   readonly scanned: number;
-  /** Blobs apagados nesta varredura. */
+  /** Blobs apagados nesta varredura (sem linha ou de linha recolhida). */
   readonly removed: number;
   /** Soma dos tamanhos apagados, em bytes. */
   readonly bytes: number;
+  /** Linhas de `files` recolhidas junto (REV-1-16): upload que nunca virou referência. */
+  readonly rows: number;
 }
 
 export interface OrphanPurgeOptions {
@@ -119,56 +109,8 @@ function toMeta(row: FileRecord): FileMeta {
   };
 }
 
-/** Coluna JSON consultada sem abrir o documento: só para saber se cita este arquivo. */
-function jsonMentions(column: AnySQLiteColumn, fileId: string) {
-  return sql`instr(${column}, ${fileId}) > 0`;
-}
-
-/**
- * Referência viva a um id de arquivo em qualquer entidade. É a trava do job de órfãos:
- * mesmo que a linha de `files` tenha sumido, um documento, versão, anexo, capa, modelo ou
- * valor de banco de dados ainda pode precisar do blob. A conferência é global porque o
- * armazenamento de blobs é único na instalação: apagar o blob de outro usuário seria pior
- * do que deixar lixo para a próxima rodada.
- */
-function isReferenced(db: CupulaDatabase, fileId: string): boolean {
-  const total = sql<number>`count(*)`;
-  const checks = [
-    db.select({ n: total }).from(attachments).where(eq(attachments.fileId, fileId)).get(),
-    db.select({ n: total }).from(pages).where(eq(pages.coverFileId, fileId)).get(),
-    db
-      .select({ n: total })
-      .from(pageContents)
-      .where(jsonMentions(pageContents.contentJson, fileId))
-      .get(),
-    db
-      .select({ n: total })
-      .from(pageVersions)
-      .where(
-        or(
-          jsonMentions(pageVersions.contentJson, fileId),
-          jsonMentions(pageVersions.dataJson, fileId),
-        ),
-      )
-      .get(),
-    db
-      .select({ n: total })
-      .from(noteDbRows)
-      .where(jsonMentions(noteDbRows.valuesJson, fileId))
-      .get(),
-    db
-      .select({ n: total })
-      .from(noteTemplates)
-      .where(jsonMentions(noteTemplates.contentJson, fileId))
-      .get(),
-    db
-      .select({ n: total })
-      .from(customFieldValues)
-      .where(jsonMentions(customFieldValues.valueJson, fileId))
-      .get(),
-  ];
-  return checks.some((row) => (row?.n ?? 0) > 0);
-}
+// A trava de referência viva é uma só, em `file-refs.ts` (REV-1-06 e REV-1-15): a purga e o
+// job de órfãos usam exatamente a mesma regra.
 
 export function createFilesService(core: Core): FilesService {
   const { db, fileStore, filesKey } = core;
@@ -375,11 +317,11 @@ export function createFilesService(core: Core): FilesService {
           .where(eq(files.storageKey, storageKey))
           .get();
         if (hasRow !== undefined) {
-          // A linha existe, mesmo que excluída logicamente: o desfazer e o backup ainda
-          // podem precisar do blob. Quem decide apagar de vez é a purga (seção 2.9).
+          // Blob com linha: quem decide é a varredura de linhas abaixo (REV-1-16), que só
+          // recolhe o arquivo sem nenhuma referência viva e com a carência vencida.
           continue;
         }
-        if (isReferenced(db, storageKey)) {
+        if (fileHasLiveReference(db, storageKey)) {
           continue;
         }
         let info: { mtimeMs: number; size: number };
@@ -399,7 +341,59 @@ export function createFilesService(core: Core): FilesService {
         bytes += info.size;
       }
 
-      return { scanned, removed, bytes };
+      // Linhas de `files` órfãs (REV-1-16): upload colado/arrastado que nunca virou bloco,
+      // ou arquivo cujo último anexo/documento saiu. Mesma trava e mesma idade do blob.
+      let rows = 0;
+      const staleRows = db
+        .select()
+        .from(files)
+        .where(and(eq(files.userId, ctx.userId), lt(files.updatedAt, now - graceMs)))
+        .all();
+      for (const row of staleRows) {
+        if (fileHasLiveReference(db, row.id)) {
+          continue;
+        }
+        core.transaction(() => {
+          // Histórico do arquivo sai junto: sem a linha, o log guardaria só metadado morto.
+          db.delete(activityLog)
+            .where(
+              and(
+                eq(activityLog.userId, ctx.userId),
+                eq(activityLog.entityType, 'file'),
+                eq(activityLog.entityId, row.id),
+              ),
+            )
+            .run();
+          core.syncSearch(ctx.userId, 'file', row.id, null);
+          // Anexo excluído logicamente ainda referencia `files` pela FK (REV-1-06); como a
+          // trava já garantiu que não há referência viva, a linha de anexo sai junto.
+          db.delete(attachments)
+            .where(and(eq(attachments.userId, ctx.userId), eq(attachments.fileId, row.id)))
+            .run();
+          db.delete(files)
+            .where(and(eq(files.userId, ctx.userId), eq(files.id, row.id)))
+            .run();
+        });
+        rows += 1;
+        try {
+          await fileStore.delete(row.storageKey);
+          removed += 1;
+          bytes += row.size;
+        } catch (error) {
+          // Blob já sumiu: a linha saiu e nada mais referencia o id. Outra falha fica para a
+          // próxima rodada, com o blob já sem linha.
+          if (!(error instanceof FileNotFoundError)) {
+            core.logger.warn(
+              'Não foi possível apagar o blob de um arquivo órfão; o job tenta de novo.',
+              {
+                event: 'files.orphans.blob',
+              },
+            );
+          }
+        }
+      }
+
+      return { scanned, removed, bytes, rows };
     },
   };
 }

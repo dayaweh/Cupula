@@ -37,6 +37,7 @@ import type { UndoHandler } from '../registry.ts';
 import { createPageLinksService } from './page-links.ts';
 import { assertDocumentFileRefs, createPagesContentService } from './pages-content.ts';
 import type { AutoVersionFn, PageContentSaveInput, PageExport } from './pages-content.ts';
+import { findAny, findLive, pageRowById, subtreeRows } from './pages-tree.ts';
 
 /**
  * `PagesService`, parte 1 (contrato da fase 1, seções 2.4, 2.7, 2.8, 2.9, 2.16 e 4.2): árvore
@@ -145,34 +146,8 @@ export function registerBuiltinNoteTemplates(source: BuiltinNoteTemplateDoc): vo
  * Leitura de linhas
  * ---------------------------------------------------------------------------------------------- */
 
-function pageRowById(db: CupulaDatabase, userId: string, id: string): PageRow | undefined {
-  return db
-    .select()
-    .from(pages)
-    .where(and(eq(pages.userId, userId), eq(pages.id, id)))
-    .get();
-}
-
-function findLive(db: CupulaDatabase, userId: string, id: string): PageRow {
-  const row = db
-    .select()
-    .from(pages)
-    .where(and(scoped(pages, userId), eq(pages.id, id)))
-    .get();
-  if (row === undefined) {
-    throw new NotFoundError(MISSING_MESSAGE);
-  }
-  return row;
-}
-
-/** Inclui páginas na lixeira: necessário para restaurar e retratar a subárvore. */
-function findAny(db: CupulaDatabase, userId: string, id: string): PageRow {
-  const row = pageRowById(db, userId, id);
-  if (row === undefined) {
-    throw new NotFoundError(MISSING_MESSAGE);
-  }
-  return row;
-}
+// `pageRowById`, `findLive`, `findAny` e `subtreeRows` vivem em `pages-tree.ts` (REV-1-15): a
+// mesma travessia vale para a parte 1 e para a parte 2 do serviço.
 
 function isAlive(db: CupulaDatabase, userId: string, id: string): boolean {
   const row = db
@@ -222,36 +197,8 @@ function reindexSiblings(
 }
 
 /**
- * Subárvore inteira em largura, **incluindo** páginas na lixeira (seção 2.9). A ordem é
- * determinística (pai antes dos filhos, `position`, id), o que deixa o retrato do desfazer
- * comparável campo a campo.
+ * Profundidade da página (raiz = 1), com guarda contra ciclo em dado corrompido.
  */
-function subtreeRows(db: CupulaDatabase, userId: string, rootId: string): PageRow[] {
-  const root = findAny(db, userId, rootId);
-  const rows: PageRow[] = [root];
-  const seen = new Set<string>([root.id]);
-  for (let index = 0; index < rows.length; index += 1) {
-    const parent = rows[index];
-    if (parent === undefined) {
-      break;
-    }
-    const children = db
-      .select()
-      .from(pages)
-      .where(and(eq(pages.userId, userId), eq(pages.parentId, parent.id)))
-      .orderBy(asc(pages.position), asc(pages.id))
-      .all();
-    for (const child of children) {
-      if (!seen.has(child.id)) {
-        seen.add(child.id);
-        rows.push(child);
-      }
-    }
-  }
-  return rows;
-}
-
-/** Profundidade da página (raiz = 1), com guarda contra ciclo em dado corrompido. */
 function depthOf(db: CupulaDatabase, userId: string, pageId: string): number {
   let depth = 0;
   let current: string | null = pageId;
@@ -439,6 +386,13 @@ function pageMoveSnapshot(db: CupulaDatabase, userId: string, pageId: string): J
   };
 }
 
+/**
+ * Retrato da lixeira: guarda o `deletedAt` de cada página da subárvore, não só a lista.
+ *
+ * O retrato antigo (só ids) fazia o desfazer ressuscitar filhas que já estavam na lixeira
+ * antes da operação (REV-1-02). Campo a campo, desfazer devolve exatamente o estado anterior;
+ * `trashed` continua ordenando o sentido para o formato antigo que o restaurador ainda aceita.
+ */
 function pageTrashSnapshot(db: CupulaDatabase, userId: string, pageId: string): JsonObject | null {
   const row = pageRowById(db, userId, pageId);
   if (row === undefined) {
@@ -447,7 +401,10 @@ function pageTrashSnapshot(db: CupulaDatabase, userId: string, pageId: string): 
   return {
     pageId: row.id,
     trashed: row.deletedAt !== null,
-    ids: subtreeRows(db, userId, row.id).map((child) => child.id),
+    ids: subtreeRows(db, userId, row.id).map((child) => ({
+      id: child.id,
+      deletedAt: child.deletedAt,
+    })),
   };
 }
 
@@ -503,19 +460,51 @@ function readSiblings(
   });
 }
 
-function readIds(snapshot: JsonObject): string[] {
+interface IdSnapshotState {
+  readonly id: string;
+  readonly deletedAt: number | null;
+}
+
+/**
+ * Lê o retrato da lixeira. O restaurador aceita o formato antigo (`ids: string[]`) com a regra
+ * anterior (`trashed` decide o sentido), mas o desfazer genérico só compara entradas novas:
+ * o `after_json` antigo não tem o `deletedAt` por página. Não há dado de produção nesta fase.
+ */
+function readIdStates(snapshot: JsonObject): {
+  states: IdSnapshotState[];
+  legacy: boolean;
+} {
   const { ids } = snapshot;
   if (!Array.isArray(ids)) {
     throw new ValidationError('Retrato da página inválido.');
   }
-  const result: string[] = [];
+  const legacy = ids.length > 0 && ids.every((value) => typeof value === 'string');
+  const states: IdSnapshotState[] = [];
   for (const value of ids) {
-    if (typeof value !== 'string' || value.length === 0) {
+    if (typeof value === 'string') {
+      if (value.length === 0) {
+        throw new ValidationError('Retrato da página inválido.');
+      }
+      states.push({ id: value, deletedAt: null });
+      continue;
+    }
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
       throw new ValidationError('Retrato da página inválido.');
     }
-    result.push(value);
+    const id = value['id'];
+    const deletedAt = value['deletedAt'];
+    if (typeof id !== 'string' || id.length === 0) {
+      throw new ValidationError('Retrato da página inválido.');
+    }
+    if (
+      deletedAt !== null &&
+      (typeof deletedAt !== 'number' || !Number.isSafeInteger(deletedAt) || deletedAt < 0)
+    ) {
+      throw new ValidationError('Retrato da página inválido.');
+    }
+    states.push({ id, deletedAt });
   }
-  return result;
+  return { states, legacy };
 }
 
 /**
@@ -554,7 +543,9 @@ export const pageMoveUndo: UndoHandler = {
 
 /**
  * Desfazer de mover para a lixeira — e também de restaurar, já que os dois são o mesmo tipo
- * de estado. `snapshot.trashed` ordena o alvo: verdadeiro põe na lixeira, falso tira.
+ * de estado. `snapshot.trashed` ordena o alvo para retratos antigos; os retratos novos trazem
+ * o `deletedAt` de cada página e restauram campo a campo, sem ressuscitar quem já estava na
+ * lixeira antes da operação desfeita (REV-1-02).
  */
 export const pageTrashUndo: UndoHandler = {
   type: PAGE_TRASH_TYPE,
@@ -563,17 +554,16 @@ export const pageTrashUndo: UndoHandler = {
   },
   restore(db, userId, _entityId, snapshot, now) {
     const trashed = readBoolean(snapshot, 'trashed');
-    const ids = readIds(snapshot);
-    if (ids.length === 0) {
-      return;
+    const { states, legacy } = readIdStates(snapshot);
+    for (const state of states) {
+      db.update(pages)
+        .set({
+          deletedAt: legacy ? (trashed ? now : null) : state.deletedAt,
+          updatedAt: now,
+        })
+        .where(and(eq(pages.userId, userId), eq(pages.id, state.id)))
+        .run();
     }
-    db.update(pages)
-      .set({
-        deletedAt: trashed ? now : null,
-        updatedAt: now,
-      })
-      .where(and(eq(pages.userId, userId), inArray(pages.id, ids)))
-      .run();
   },
 };
 
@@ -589,6 +579,14 @@ export interface PageRecentQuery {
 /** Cursor das listas curtas de páginas (`favoritos`, `Caixa de Entrada`, `lixeira`). */
 export type PageCursorQuery = Pick<PageTrashQuery, 'cursor' | 'limit'>;
 
+/**
+ * Entrada do `create`. `doc` chega cru do corpo e é validado uma única vez aqui (REV-1-10):
+ * a rota entrega o tipo de entrada sem revalidar o vocabulário do documento.
+ */
+export type PageCreateServiceInput = Omit<PageCreateInput, 'doc'> & {
+  readonly doc?: unknown;
+};
+
 export interface PagesService {
   /** Filhas de um pai; `parentId` ausente = raízes (seção 2.4). */
   list(ctx: Ctx, query: PageListQuery): PageList;
@@ -602,7 +600,7 @@ export interface PagesService {
   listTrash(ctx: Ctx, query: PageCursorQuery): PageList;
   /** Metadados + documento + revisão + ancestrais. */
   get(ctx: Ctx, id: string): PageDetail;
-  create(ctx: Ctx, input: PageCreateInput): PageDetail;
+  create(ctx: Ctx, input: PageCreateServiceInput): PageDetail;
   update(ctx: Ctx, id: string, input: PageUpdateInput): PageSummary;
   move(ctx: Ctx, id: string, input: PageMoveInput): PageSummary;
   /** Move a página e a subárvore para a lixeira; devolve quantas foram movidas. */
@@ -642,7 +640,7 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
     return toSummary(row, counts.get(row.id) ?? 0);
   }
 
-  function initialDoc(ctx: Ctx, input: PageCreateInput): EditorDoc {
+  function initialDoc(ctx: Ctx, input: PageCreateServiceInput): EditorDoc {
     if (input.doc !== undefined && input.templateRef !== undefined) {
       throw new ValidationError('Informe o documento ou o modelo, não os dois.');
     }
@@ -1042,6 +1040,9 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
                 and(eq(pages.userId, ctx.userId), eq(pages.id, child.id), isNull(pages.deletedAt)),
               )
               .run();
+            // Página na lixeira sai do índice de busca (REV-1-03): o texto não continua
+            // pesquisável durante os 30 dias de retenção e o resultado não leva a um 404.
+            core.syncSearch(ctx.userId, 'page', child.id, null);
             trashed += 1;
           }
           return { trashed };
@@ -1085,6 +1086,13 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
               .set(restoreRow(now))
               .where(and(eq(pages.userId, ctx.userId), eq(pages.id, child.id)))
               .run();
+            // Restaurar devolve a página ao índice com o texto atual (REV-1-03).
+            core.syncSearch(
+              ctx.userId,
+              'page',
+              child.id,
+              toJsonObject({ ...child, deletedAt: null, updatedAt: now }),
+            );
             restored.add(child.id);
           }
         },

@@ -5,9 +5,9 @@ import {
   idParamsSchema,
   limitQuerySchema,
   NOTE_LIMITS,
-  pageContentInputSchema,
+  pageContentRequestSchema,
   pageContentResultSchema,
-  pageCreateInputSchema,
+  pageCreateRequestSchema,
   pageDetailSchema,
   pageListQuerySchema,
   pageListSchema,
@@ -92,7 +92,7 @@ const pageCreate = createRoute({
   path: '/api/v1/pages',
   tags,
   summary: 'Cria uma página (com documento vazio, modelo ou documento enviado)',
-  request: { body: jsonBody(pageCreateInputSchema) },
+  request: { body: jsonBody(pageCreateRequestSchema) },
   responses: { 201: jsonContent(pageDetailSchema, 'Página criada.'), default: errorResponse },
 });
 
@@ -139,7 +139,7 @@ const pageContent = createRoute({
   path: '/api/v1/pages/{id}/content',
   tags,
   summary: 'Salva o documento com revisão otimista (409 com `details.currentRevision`)',
-  request: { params: idParamsSchema, body: jsonBody(pageContentInputSchema) },
+  request: { params: idParamsSchema, body: jsonBody(pageContentRequestSchema) },
   responses: {
     200: jsonContent(pageContentResultSchema, 'Conteúdo salvo.'),
     default: errorResponse,

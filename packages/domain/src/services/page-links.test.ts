@@ -167,6 +167,39 @@ describe('reconciliação de [[ ]]', () => {
     expect(backlinks(target.id).items).toHaveLength(1);
   });
 
+  it('dois [[Título]] com pageId de homônimas mantêm um vínculo por destino (REV-1-04)', () => {
+    const first = pagesService.create(ctx, { title: 'Projeto' });
+    const second = pagesService.create(ctx, { title: 'Projeto' });
+    const source = pagesService.create(ctx, { title: 'Fonte' });
+    const doc = editorDocSchema.parse({
+      type: 'doc',
+      attrs: { version: 1 },
+      content: [
+        {
+          type: 'paragraph',
+          attrs: { blockId: newId() },
+          content: [
+            { type: 'wikilink', attrs: { target: 'Projeto', pageId: first.id } },
+            { type: 'wikilink', attrs: { target: 'Projeto', pageId: second.id } },
+          ],
+        },
+      ],
+    });
+
+    expect(pageLinks.reconcile(ctx, source.id, doc)).toEqual({ resolved: 2, pending: 0 });
+    expect(
+      outgoing(source.id)
+        .items.map((item) => item.targetId)
+        .sort(),
+    ).toEqual([first.id, second.id].sort());
+    expect(backlinks(first.id).items).toHaveLength(1);
+    expect(backlinks(second.id).items).toHaveLength(1);
+
+    // Idempotente: gravar de novo não duplica nem apaga nenhum dos dois.
+    expect(pageLinks.reconcile(ctx, source.id, doc)).toEqual({ resolved: 2, pending: 0 });
+    expect(outgoing(source.id).items).toHaveLength(2);
+  });
+
   it('título ambíguo mantém o vínculo pendente e não inventa alvo', () => {
     const first = pagesService.create(ctx, { title: 'Duplicada' });
     const second = pagesService.create(ctx, { title: 'Duplicada' });

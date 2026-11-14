@@ -1,5 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
-import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   docToMarkdown,
@@ -19,13 +18,11 @@ import type {
 import {
   activityLog,
   attachments,
-  customFieldValues,
   files,
   links,
   newId,
   noteDbFields,
   noteDbRows,
-  noteTemplates,
   notifications,
   pageContents,
   pageVersions,
@@ -57,9 +54,11 @@ import {
   ValidationError,
 } from '../errors.ts';
 import { toJsonObject } from '../registry.ts';
+import { fileHasLiveReference } from './file-refs.ts';
 import { sanitizeFileName } from './file-type.ts';
 import { softDeleteMissingBlocks } from './note-databases.ts';
 import { reconcilePageLinks } from './page-links.ts';
+import { findAny, findLive, subtreeRows } from './pages-tree.ts';
 
 /**
  * `PagesService`, parte 2 (contrato da fase 1, seções 2.1, 2.5, 2.6, 2.7, 2.8, 2.9, 2.13, 2.14
@@ -81,7 +80,6 @@ import { reconcilePageLinks } from './page-links.ts';
 
 const PAGE_ENTITY = 'page';
 
-const MISSING_MESSAGE = 'Página não encontrada.';
 const CONTENT_MISSING_MESSAGE = 'O conteúdo da nota não foi encontrado.';
 const NOT_TRASHED_MESSAGE = 'Mova a nota para a lixeira antes de excluir de vez.';
 const CONTENT_CONFLICT_MESSAGE = 'A nota foi alterada em outra aba. Recarregue antes de salvar.';
@@ -254,13 +252,7 @@ function collectDatabaseBlockIds(doc: EditorDoc): string[] {
  * Leitura de linhas
  * ---------------------------------------------------------------------------------------------- */
 
-function pageRowById(db: CupulaDatabase, userId: string, id: string): PageRow | undefined {
-  return db
-    .select()
-    .from(pages)
-    .where(and(eq(pages.userId, userId), eq(pages.id, id)))
-    .get();
-}
+// `pageRowById`, `findLive`, `findAny` e `subtreeRows` vêm de `pages-tree.ts` (REV-1-15).
 
 /**
  * Linha de conteúdo da página. JSON ilegível no banco (registro corrompido) vira
@@ -280,56 +272,6 @@ function contentRow(db: CupulaDatabase, userId: string, pageId: string): PageCon
     }
     throw error;
   }
-}
-
-function findLive(db: CupulaDatabase, userId: string, id: string): PageRow {
-  const row = db
-    .select()
-    .from(pages)
-    .where(and(scoped(pages, userId), eq(pages.id, id)))
-    .get();
-  if (row === undefined) {
-    throw new NotFoundError(MISSING_MESSAGE);
-  }
-  return row;
-}
-
-/** Inclui páginas na lixeira: a purga só aceita página que está lá (seção 4.2). */
-function findAny(db: CupulaDatabase, userId: string, id: string): PageRow {
-  const row = pageRowById(db, userId, id);
-  if (row === undefined) {
-    throw new NotFoundError(MISSING_MESSAGE);
-  }
-  return row;
-}
-
-/**
- * Subárvore inteira em largura, incluindo páginas na lixeira, com a mesma ordem determinística
- * de `pages.ts`. A purga apaga a página e tudo o que está abaixo dela (seção 2.9).
- */
-function subtreeRows(db: CupulaDatabase, userId: string, rootId: string): PageRow[] {
-  const root = findAny(db, userId, rootId);
-  const rows: PageRow[] = [root];
-  const seen = new Set<string>([root.id]);
-  for (let index = 0; index < rows.length; index += 1) {
-    const parent = rows[index];
-    if (parent === undefined) {
-      break;
-    }
-    const children = db
-      .select()
-      .from(pages)
-      .where(and(eq(pages.userId, userId), eq(pages.parentId, parent.id)))
-      .orderBy(asc(pages.position), asc(pages.id))
-      .all();
-    for (const child of children) {
-      if (!seen.has(child.id)) {
-        seen.add(child.id);
-        rows.push(child);
-      }
-    }
-  }
-  return rows;
 }
 
 /* ------------------------------------------------------------------------------------------------
@@ -555,53 +497,8 @@ export function automaticVersionDue(input: {
  * Purga (seção 2.9)
  * ---------------------------------------------------------------------------------------------- */
 
-/** Coluna JSON consultada sem abrir o documento: só para saber se cita este arquivo. */
-function jsonMentions(column: AnySQLiteColumn, fileId: string) {
-  return sql`instr(${column}, ${fileId}) > 0`;
-}
-
-/**
- * Mesma trava do job de órfãos (seção 2.9): o blob só sai quando nenhuma entidade — anexo,
- * capa, documento, versão, linha de banco, modelo ou campo personalizado — o cita.
- */
-function fileStillReferenced(db: CupulaDatabase, fileId: string): boolean {
-  const total = sql<number>`count(*)`;
-  const checks = [
-    db.select({ n: total }).from(attachments).where(eq(attachments.fileId, fileId)).get(),
-    db.select({ n: total }).from(pages).where(eq(pages.coverFileId, fileId)).get(),
-    db
-      .select({ n: total })
-      .from(pageContents)
-      .where(jsonMentions(pageContents.contentJson, fileId))
-      .get(),
-    db
-      .select({ n: total })
-      .from(pageVersions)
-      .where(
-        or(
-          jsonMentions(pageVersions.contentJson, fileId),
-          jsonMentions(pageVersions.dataJson, fileId),
-        ),
-      )
-      .get(),
-    db
-      .select({ n: total })
-      .from(noteDbRows)
-      .where(jsonMentions(noteDbRows.valuesJson, fileId))
-      .get(),
-    db
-      .select({ n: total })
-      .from(noteTemplates)
-      .where(jsonMentions(noteTemplates.contentJson, fileId))
-      .get(),
-    db
-      .select({ n: total })
-      .from(customFieldValues)
-      .where(jsonMentions(customFieldValues.valueJson, fileId))
-      .get(),
-  ];
-  return checks.some((row) => (row?.n ?? 0) > 0);
-}
+// A trava de "arquivo ainda referenciado" é uma só, em `file-refs.ts` (REV-1-06 e REV-1-15):
+// só referência viva conta, e o job de órfãos usa exatamente a mesma função.
 
 /** `fileId` citados por um documento guardado, tolerando conteúdo corrompido. */
 function docFileIds(value: unknown): string[] {
@@ -832,7 +729,7 @@ async function purgePages(
   // decidido depois das páginas saírem, para a trava enxergar o banco já sem elas.
   const purgedFiles: FileRecord[] = [];
   for (const fileId of plan.fileIds) {
-    if (fileStillReferenced(db, fileId)) {
+    if (fileHasLiveReference(db, fileId)) {
       continue;
     }
     const row = db
@@ -852,6 +749,12 @@ async function purgePages(
   if (purgedFiles.length > 0) {
     core.transaction(() => {
       const fileIds = purgedFiles.map((row) => row.id);
+      // Anexo excluído logicamente ainda referencia `files` pela FK: sem esta limpeza o
+      // DELETE da linha de arquivo falharia (REV-1-06). A trava já garantiu que não há
+      // nenhum anexo vivo para estes arquivos.
+      db.delete(attachments)
+        .where(and(eq(attachments.userId, userId), inArray(attachments.fileId, fileIds)))
+        .run();
       db.delete(activityLog)
         .where(
           and(
@@ -1032,12 +935,28 @@ function attachmentNames(
  * ---------------------------------------------------------------------------------------------- */
 
 /**
- * Entrada do salvamento: o documento chega cru e é validado aqui (seções 2.2 e 6.2). O corpo já
- * validado pela rota (`PageContentInput`) entra sem conversão.
+ * Entrada do salvamento: o documento chega cru e é validado aqui, **uma vez só** (seções 2.2,
+ * 6.2 e REV-1-10). A rota entrega o corpo cru; o serviço é a fronteira de confiança e não
+ * revalida o que a rota já teria validado — só existe uma validação do vocabulário por gravação.
  */
+export interface PageContentSaveContext {
+  /** Linha de `page_contents` como estava antes da gravação (origem da `pre_restore`). */
+  readonly current: PageContent;
+  /** Relógio da gravação. */
+  readonly now: number;
+  /** `true` quando o documento é igual ao gravado e só o trabalho extra rodou. */
+  readonly unchanged: boolean;
+}
+
 export interface PageContentSaveInput {
   readonly baseRevision: number;
   readonly doc: unknown;
+  /**
+   * Trabalho extra na mesma transação, depois da conferência de revisão e antes da
+   * reconciliação do documento. É o caminho da restauração de versão (REV-1-19): a
+   * `pre_restore` e a volta dos dados do bloco sofrem o mesmo commit (ou o mesmo rollback).
+   */
+  readonly withinTransaction?: ((context: PageContentSaveContext) => void) | undefined;
 }
 
 /** O que a parte 1 do serviço empresta: a mesma conversão de documento para `page_contents`. */
@@ -1097,7 +1016,10 @@ export function createPagesContentService(core: Core, deps: PagesContentDeps): P
         }
 
         // Hash igual: nada mudou, então não mexe em revisão, busca, atividade nem versão (2.1).
+        // Mesmo assim o trabalho extra roda: restaurar uma versão com o mesmo documento ainda
+        // repõe os dados do bloco de banco de dados, dentro desta transação (REV-1-19).
         if (stored.hash === current.contentHash) {
+          input.withinTransaction?.({ current, now: ctx.now(), unchanged: true });
           return {
             revision: current.revision,
             updatedAt: current.updatedAt,
@@ -1125,6 +1047,10 @@ export function createPagesContentService(core: Core, deps: PagesContentDeps): P
           .set({ contentUpdatedAt: now })
           .where(and(eq(pages.userId, ctx.userId), eq(pages.id, id)))
           .run();
+
+        // Restauração de versão: `pre_restore` e dados do bloco antes da reconciliação, na
+        // mesma transação — falha no meio não deixa retrato órfão nem estado misto (REV-1-19).
+        input.withinTransaction?.({ current, now, unchanged: false });
 
         // Uma única regra de `[[ ]]` (B5, seção 4.4): reconcilia dentro desta transação.
         reconcilePageLinks(core, ctx, id, doc);

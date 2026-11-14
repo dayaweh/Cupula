@@ -254,6 +254,34 @@ describe('campos do bloco', () => {
     expect(fieldRowCount(pageId, blockId).filter((row) => row.deletedAt === null)).toHaveLength(2);
   });
 
+  it('grava options_json no formato do contrato, { options: [...] } (REV-1-21)', () => {
+    const { pageId, blockId } = createPageWithBlock();
+    databases.replaceFields(ctx, pageId, blockId, {
+      fields: [
+        fieldInput('status', 'select', [
+          { id: 'todo', label: 'A fazer' },
+          { id: 'done', label: 'Feito', color: '#00aa00' },
+        ]),
+      ],
+    });
+
+    const row = fieldRowCount(pageId, blockId).find((field) => field.key === 'status');
+    expect(row?.optionsJson).toEqual({
+      options: [
+        { id: 'todo', label: 'A fazer', color: null },
+        { id: 'done', label: 'Feito', color: '#00aa00' },
+      ],
+    });
+    // Ida e volta pelo serviço devolve o vetor do contrato, sem o invólucro.
+    expect(
+      databases.listFields(ctx, pageId, blockId).items.find((field) => field.key === 'status')
+        ?.options,
+    ).toEqual([
+      { id: 'todo', label: 'A fazer' },
+      { id: 'done', label: 'Feito', color: '#00aa00' },
+    ]);
+  });
+
   it('valida as opções de seleção', () => {
     const { pageId, blockId } = createPageWithBlock();
     expect(() =>

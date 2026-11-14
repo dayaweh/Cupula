@@ -29,6 +29,11 @@ function indexSql(handle: DatabaseHandle, name: string): string {
   return row;
 }
 
+/** Linhas de `EXPLAIN QUERY PLAN` como texto, sem confiar no formato do driver. */
+function planLines(value: unknown): string {
+  return JSON.stringify(value);
+}
+
 describe('esquema de Anotações', () => {
   let handle: DatabaseHandle;
   let userId: string;
@@ -86,6 +91,29 @@ describe('esquema de Anotações', () => {
     expect(indexSql(handle, 'pages_inbox_idx')).toContain(
       '"inboxed_at" is not null and "deleted_at" is null',
     );
+  });
+
+  it('pages: o índice de recentes atende a ordenação sem B-tree temporária (REV-1-11)', () => {
+    const sql = indexSql(handle, 'pages_content_updated_idx');
+    expect(sql).toContain('(`user_id`,`content_updated_at`,`id`)');
+    expect(sql).toContain('"content_updated_at" is not null and "deleted_at" is null');
+
+    for (let index = 0; index < 5; index += 1) {
+      insertPage(`Recente ${index}`, { contentUpdatedAt: now - index * 1_000 });
+    }
+    const plan = planLines(
+      handle.sqlite
+        .prepare(
+          `EXPLAIN QUERY PLAN
+           SELECT * FROM pages
+            WHERE user_id = ? AND deleted_at IS NULL AND content_updated_at IS NOT NULL
+            ORDER BY content_updated_at DESC, id DESC
+            LIMIT 20`,
+        )
+        .all(userId),
+    );
+    expect(plan).toContain('pages_content_updated_idx');
+    expect(plan).not.toContain('TEMP B-TREE');
   });
 
   it('pages: pai e capa são chaves estrangeiras reais', () => {

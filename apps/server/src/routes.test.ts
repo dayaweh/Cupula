@@ -518,6 +518,7 @@ const CONTRACT_ROUTES: readonly (readonly [string, string])[] = [
   ['get', '/pages/{id}/export.md'],
   ['get', '/pages/{id}/versions'],
   ['post', '/pages/{id}/versions'],
+  ['post', '/pages/{id}/versions/session-end'],
   ['get', '/pages/{id}/versions/{versionId}'],
   ['post', '/pages/{id}/versions/{versionId}/restore'],
   ['get', '/pages/{id}/databases/{blockId}/fields'],

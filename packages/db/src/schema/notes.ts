@@ -60,6 +60,11 @@ export const pages = sqliteTable(
       .on(t.userId, t.inboxedAt)
       .where(sql`"inboxed_at" is not null and "deleted_at" is null`),
     index('pages_updated_idx').on(t.userId, t.updatedAt).where(notDeletedSql),
+    // `GET /pages/recent` ordena por `content_updated_at DESC, id DESC` (REV-1-11). O id entra
+    // no índice para o desempate não cair em B-tree temporária.
+    index('pages_content_updated_idx')
+      .on(t.userId, t.contentUpdatedAt, t.id)
+      .where(sql`"content_updated_at" is not null and "deleted_at" is null`),
   ],
 );
 
@@ -125,7 +130,7 @@ export const noteDbFields = sqliteTable(
     key: text('key').notNull(),
     label: text('label').notNull(),
     fieldType: text('field_type', { enum: NOTE_DB_FIELD_TYPES }).notNull(),
-    // `select`: `[{ id, label, color }]`.
+    // `select`: `{ options: [{ id, label, color }] }` (contrato 3.1 depois do REV-1-21).
     optionsJson: text('options_json', { mode: 'json' }).$type<JsonObject>(),
     position: integer('position').notNull().default(0),
   },
