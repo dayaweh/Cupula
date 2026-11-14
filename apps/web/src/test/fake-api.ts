@@ -323,7 +323,17 @@ export class FakeApi {
       return ok(this.settings);
     }
 
-    if (route === 'GET /reminders') return ok({ items: this.reminders });
+    if (route === 'GET /reminders') {
+      const statuses = (query.get('status') ?? '').split(',').filter(Boolean);
+      const open = this.reminders.filter(
+        (item) => statuses.length === 0 || statuses.includes(item.status),
+      );
+      const limit = Math.max(1, Number(query.get('limit') ?? '20'));
+      const start = Number(query.get('cursor') ?? '0');
+      const items = open.slice(start, start + limit);
+      const next = start + limit;
+      return ok({ items, nextCursor: next < open.length ? String(next) : null });
+    }
     if (route === 'POST /reminders') {
       const dueAt = isRecord(body) && typeof body.dueAt === 'number' ? body.dueAt : this.now;
       const reminder = this.addReminder(textOf(body, 'title'), dueAt);
@@ -387,6 +397,24 @@ export class FakeApi {
       };
       this.lifeAreas.push(area);
       return ok(area, 201);
+    }
+    if (route === 'PUT /life-areas/order') {
+      const ids =
+        isRecord(body) && Array.isArray(body.ids)
+          ? body.ids.filter((id): id is string => typeof id === 'string')
+          : [];
+      if (ids.length !== this.lifeAreas.length || new Set(ids).size !== ids.length) {
+        return fail(400, 'validation_error', 'A ordem precisa incluir todas as áreas.');
+      }
+      const ordered: LifeArea[] = [];
+      for (const [position, id] of ids.entries()) {
+        const area = this.lifeAreas.find((item) => item.id === id);
+        if (!area) return fail(400, 'validation_error', 'Área desconhecida na ordem.');
+        ordered.push({ ...area, position });
+      }
+      this.lifeAreas = ordered;
+      this.log('custom', 'life_area_order', 'life-areas', 'Ordem das áreas alterada', false);
+      return ok({ items: this.lifeAreas });
     }
     const areaId = /^\/life-areas\/([^/]+)$/.exec(path)?.[1];
     if (areaId !== undefined) {

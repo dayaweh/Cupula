@@ -5,3 +5,4 @@ export * from './auth.ts';
 export * from './activity.ts';
 export * from './relations.ts';
 export * from './system.ts';
+export * from './search.ts';

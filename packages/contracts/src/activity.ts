@@ -10,6 +10,31 @@ import {
 
 export const ACTOR_TYPES = ['user', 'agent', 'mcp', 'system', 'sync'] as const;
 export const ACTIVITY_ACTIONS = ['create', 'update', 'delete', 'restore', 'custom'] as const;
+/**
+ * Tipos de entidade que o log da fase 0 grava. `entityType` continua texto livre no
+ * contrato (fases futuras acrescentam tipos), mas o front usa esta lista para garantir
+ * que todo tipo conhecido tem rótulo traduzido.
+ */
+export const ACTIVITY_ENTITY_TYPES = [
+  'tag',
+  'tagging',
+  'life_area',
+  'life_area_order',
+  'reminder',
+  'link',
+  'file',
+  'notification',
+  'session',
+  'settings',
+  'backup',
+  'export',
+  'vault',
+] as const;
+export type ActivityEntityType = (typeof ACTIVITY_ENTITY_TYPES)[number];
+
+export function isActivityEntityType(value: string): value is ActivityEntityType {
+  return (ACTIVITY_ENTITY_TYPES as readonly string[]).includes(value);
+}
 
 export const actorTypeSchema = z.enum(ACTOR_TYPES);
 export const activityActionSchema = z.enum(ACTIVITY_ACTIONS);

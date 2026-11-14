@@ -2,7 +2,7 @@ import { and, eq, getTableColumns, isNull, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { AnySQLiteColumn, SQLiteTable } from 'drizzle-orm/sqlite-core';
 import type { CupulaDatabase, JsonObject, JsonValue } from '@cupula/db';
-import { NotFoundError, ValidationError } from './errors.ts';
+import { ConflictError, NotFoundError, ValidationError } from './errors.ts';
 
 /** Tabela com as colunas padrão do contrato. */
 export type EntityTable = SQLiteTable & {
@@ -27,6 +27,61 @@ export interface EntityDefinition {
   readonly undoable: boolean;
   /** Como montar o documento de busca; ausente quando o tipo não é indexado. */
   readonly searchDoc?: (row: JsonObject) => SearchDoc | null;
+}
+
+/**
+ * Desfazer de um estado que não é uma linha de tabela (por exemplo, a ordem das áreas da
+ * vida). O retrato precisa ser determinístico: o desfazer compara o atual com o `after`.
+ */
+export interface UndoHandler {
+  readonly type: string;
+  snapshot(db: CupulaDatabase, userId: string, entityId: string): JsonObject | null;
+  restore(
+    db: CupulaDatabase,
+    userId: string,
+    entityId: string,
+    snapshot: JsonObject,
+    now: number,
+  ): void;
+}
+
+function sameJson(a: JsonValue | undefined, b: JsonValue | undefined): boolean {
+  if (a === b) {
+    return true;
+  }
+  if (a === undefined || b === undefined || a === null || b === null) {
+    return false;
+  }
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return (
+      Array.isArray(a) &&
+      Array.isArray(b) &&
+      a.length === b.length &&
+      a.every((item, index) => sameJson(item, b[index]))
+    );
+  }
+  if (typeof a === 'object' && typeof b === 'object') {
+    return sameSnapshot(a, b, new Set());
+  }
+  return false;
+}
+
+/**
+ * Compara dois retratos campo a campo, ignorando as chaves de `ignore`. Ausente e nulo
+ * contam como diferentes: um retrato é sempre a linha inteira.
+ */
+export function sameSnapshot(
+  a: JsonObject,
+  b: JsonObject,
+  ignore: ReadonlySet<string> = new Set(['updatedAt']),
+): boolean {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  for (const key of keys) {
+    if (!ignore.has(key) && !sameJson(a[key], b[key])) {
+      return false;
+    }
+  }
+  return true;
 }
 
 // Nunca voltam atrás no desfazer: identidade e dono do registro não mudam.
@@ -60,15 +115,49 @@ export function toJsonObject(value: object): JsonObject {
   return result;
 }
 
+/**
+ * Recusa criar mais um registro quando o usuário já tem `limit` vivos. Garante o teto das
+ * listas que o contrato devolve inteiras, sem paginação (tags, áreas da vida).
+ */
+export function assertBelowLimit(
+  db: CupulaDatabase,
+  table: EntityTable,
+  userId: string,
+  limit: number,
+  message: string,
+): void {
+  const row = db
+    .select({ n: sql<number>`count(*)` })
+    .from(table)
+    .where(and(eq(table.userId, userId), isNull(table.deletedAt)))
+    .get();
+  if ((row?.n ?? 0) >= limit) {
+    throw new ConflictError(message);
+  }
+}
+
 /** Registro central `entityType → tabela`. Tipo desconhecido é erro de validação. */
 export class EntityRegistry {
   readonly #definitions = new Map<string, EntityDefinition>();
+  readonly #undoHandlers = new Map<string, UndoHandler>();
 
   register(definition: EntityDefinition): void {
-    if (this.#definitions.has(definition.type)) {
+    if (this.#definitions.has(definition.type) || this.#undoHandlers.has(definition.type)) {
       throw new Error(`Tipo de entidade registrado duas vezes: ${definition.type}`);
     }
     this.#definitions.set(definition.type, definition);
+  }
+
+  /** Tipo sem tabela própria que mesmo assim aceita o desfazer genérico. */
+  registerUndoHandler(handler: UndoHandler): void {
+    if (this.#definitions.has(handler.type) || this.#undoHandlers.has(handler.type)) {
+      throw new Error(`Tipo de entidade registrado duas vezes: ${handler.type}`);
+    }
+    this.#undoHandlers.set(handler.type, handler);
+  }
+
+  findUndoHandler(type: string): UndoHandler | undefined {
+    return this.#undoHandlers.get(type);
   }
 
   find(type: string): EntityDefinition | undefined {

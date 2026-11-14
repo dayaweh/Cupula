@@ -15,9 +15,10 @@ const ACTIVITY_EVENTS = ['pointerdown', 'keydown', 'wheel', 'touchstart'] as con
 const IDLE_CHECK_MS = 15_000;
 
 /**
- * Acompanha o bloqueio por inatividade. O servidor conta a inatividade pelas requisições,
- * e as consultas periódicas (notificações) contam como uso; por isso, depois do tempo
- * configurado sem toque nem tecla, o cliente pede o bloqueio ao servidor.
+ * Acompanha o bloqueio por inatividade. O servidor conta a inatividade pelas requisições
+ * com atividade; as consultas periódicas (notificações) vão marcadas como segundo plano
+ * e não renovam a sessão. Assim, depois do tempo configurado sem toque nem tecla, o
+ * cliente pede o bloqueio ao servidor.
  */
 function IdleLock({ minutes }: { minutes: number }) {
   const { lock } = useSession();

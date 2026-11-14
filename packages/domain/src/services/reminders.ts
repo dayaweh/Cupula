@@ -1,4 +1,5 @@
-import { and, asc, eq, isNull, lte, or } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, lte, or } from 'drizzle-orm';
+import { isReminderStatus } from '@cupula/contracts';
 import type {
   Reminder,
   ReminderCreateInput,
@@ -8,6 +9,7 @@ import type {
 } from '@cupula/contracts';
 import { newId, notifications, reminders, scoped, softDelete, touch } from '@cupula/db';
 import type { Reminder as ReminderRow } from '@cupula/db';
+import { afterKeyCursor, toKeyPage } from '../core.ts';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
 import { NotFoundError } from '../errors.ts';
@@ -56,20 +58,23 @@ export function createRemindersService(core: Core): RemindersService {
       if (query.entityType !== undefined) {
         registry.get(query.entityType);
       }
+      const statuses = query.status?.split(',').filter(isReminderStatus);
       const rows = db
         .select()
         .from(reminders)
         .where(
           and(
             scoped(reminders, ctx.userId),
-            query.status === undefined ? undefined : eq(reminders.status, query.status),
+            statuses === undefined ? undefined : inArray(reminders.status, statuses),
             query.entityType === undefined ? undefined : eq(reminders.entityType, query.entityType),
             query.entityId === undefined ? undefined : eq(reminders.entityId, query.entityId),
+            afterKeyCursor(reminders.dueAt, reminders.id, query.cursor, 'asc'),
           ),
         )
         .orderBy(asc(reminders.dueAt), asc(reminders.id))
+        .limit(query.limit + 1)
         .all();
-      return { items: rows.map(toReminder) };
+      return toKeyPage(rows, query.limit, (row) => row.dueAt, toReminder);
     },
 
     create(ctx, input) {
@@ -165,7 +170,15 @@ export function createRemindersService(core: Core): RemindersService {
       for (const { id } of due) {
         core.mutate(
           ctx,
-          { action: 'update', entityType: 'reminder', entityId: id, summary: 'Lembrete disparado' },
+          {
+            action: 'update',
+            entityType: 'reminder',
+            entityId: id,
+            summary: 'Lembrete disparado',
+            // A notificação criada aqui não volta atrás: desfazer só armaria o lembrete de
+            // novo e geraria uma segunda notificação (REV-0-05).
+            undoable: false,
+          },
           () => {
             const row = find(ctx, id);
             // Conferido de novo dentro da transação: é isso que garante "uma vez só".

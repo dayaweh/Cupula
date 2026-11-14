@@ -19,7 +19,7 @@ import {
 import type { DatabaseHandle } from '@cupula/db';
 import type { Ctx } from '../ctx.ts';
 import { ConflictError, NotFoundError, ValidationError } from '../errors.ts';
-import { cleanup, openVault, rawHandle } from '../test-helpers.ts';
+import { cleanup, LIST, openVault, rawHandle } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
 import type { Services } from './index.ts';
 
@@ -198,6 +198,29 @@ describe('log de atividades e desfazer', () => {
     expect(services.tags.list(ctx).items).toHaveLength(1);
   });
 
+  it('desfazer A→B→C exige a ordem inversa: alteração mais nova primeiro', () => {
+    const tag = services.tags.create(ctx, { name: 'A' });
+    services.tags.update(ctx, tag.id, { name: 'B' });
+    services.tags.update(ctx, tag.id, { name: 'C' });
+    const entries = activity(tag.id);
+    const toB = entries.find((entry) => entry.action === 'update' && entry.after?.name === 'B');
+    const toC = entries.find((entry) => entry.action === 'update' && entry.after?.name === 'C');
+    if (toB === undefined || toC === undefined) {
+      throw new Error('faltou entrada no histórico');
+    }
+
+    // Desfazer B→C por cima de A→B apagaria a alteração mais nova sem aviso.
+    expect(() => services.activity.undo(ctx, toB.id)).toThrow(ConflictError);
+    expect(services.tags.list(ctx).items).toMatchObject([{ name: 'C' }]);
+    expect(activity(tag.id).find((entry) => entry.id === toB.id)?.undoneAt).toBeNull();
+
+    // Na ordem inversa, cada passo confere e o nome volta até A.
+    expect(services.activity.undo(ctx, toC.id).after).toMatchObject({ name: 'B' });
+    expect(services.tags.list(ctx).items).toMatchObject([{ name: 'B' }]);
+    expect(services.activity.undo(ctx, toB.id).after).toMatchObject({ name: 'A' });
+    expect(services.tags.list(ctx).items).toMatchObject([{ name: 'A' }]);
+  });
+
   it('desfazer que esbarra em nome já usado é conflito e não muda nada', () => {
     const tag = services.tags.create(ctx, { name: 'Casa' });
     services.tags.delete(ctx, tag.id);
@@ -272,6 +295,55 @@ describe('áreas da vida', () => {
     expect(services.lifeAreas.list(ctx).items).toHaveLength(6);
     expect(() => services.lifeAreas.update(ctx, created.id, { name: 'x' })).toThrow(NotFoundError);
   });
+
+  it('reordenar grava uma única entrada e o desfazer volta a ordem anterior', () => {
+    const before = services.lifeAreas.list(ctx).items;
+    const reversed = [...before].reverse().map((area) => area.id);
+    const result = services.lifeAreas.reorder(ctx, { ids: reversed });
+    expect(result.items.map((area) => area.id)).toEqual(reversed);
+
+    const entries = activity().filter((entry) => entry.entityType === 'life_area_order');
+    expect(entries).toHaveLength(1);
+    const ordered = entries[0];
+    if (ordered === undefined) {
+      throw new Error('faltou entrada da reordenação');
+    }
+    expect(ordered).toMatchObject({ action: 'update', entityId: ctx.userId, undoable: true });
+
+    services.activity.undo(ctx, ordered.id);
+    expect(services.lifeAreas.list(ctx).items.map((area) => area.id)).toEqual(
+      before.map((area) => area.id),
+    );
+  });
+
+  it('ordem incompleta ou repetida não grava nada', () => {
+    const ids = services.lifeAreas.list(ctx).items.map((area) => area.id);
+    const count = activity().length;
+    expect(() => services.lifeAreas.reorder(ctx, { ids: ids.slice(1) })).toThrow(ValidationError);
+    expect(() => services.lifeAreas.reorder(ctx, { ids: [...ids, ids[0] ?? ''] })).toThrow(
+      ValidationError,
+    );
+    expect(activity()).toHaveLength(count);
+  });
+
+  it('criar ou mover uma área depois impede desfazer a reordenação', () => {
+    const before = services.lifeAreas.list(ctx).items;
+    const reversed = [...before].reverse().map((area) => area.id);
+    services.lifeAreas.reorder(ctx, { ids: reversed });
+    const ordered = activity().find((entry) => entry.entityType === 'life_area_order');
+    if (ordered === undefined) {
+      throw new Error('faltou entrada da reordenação');
+    }
+
+    services.lifeAreas.create(ctx, { name: 'Nova' });
+    expect(() => services.activity.undo(ctx, ordered.id)).toThrow(ConflictError);
+    expect(
+      services.lifeAreas
+        .list(ctx)
+        .items.map((area) => area.id)
+        .slice(0, 1),
+    ).toEqual([reversed[0]]);
+  });
 });
 
 describe('vínculos', () => {
@@ -288,13 +360,15 @@ describe('vínculos', () => {
     });
     expect(link).toMatchObject({ relation: 'about', meta: { note: 'importante' } });
     expect(
-      services.links.list(ctx, { entityType: 'reminder', entityId: reminder.id }).items,
+      services.links.list(ctx, { ...LIST, entityType: 'reminder', entityId: reminder.id }).items,
     ).toHaveLength(1);
-    expect(services.links.list(ctx, { entityType: 'tag', entityId: tag.id }).items).toMatchObject([
-      { id: link.id },
-    ]);
+    expect(
+      services.links.list(ctx, { ...LIST, entityType: 'tag', entityId: tag.id }).items,
+    ).toMatchObject([{ id: link.id }]);
     services.links.delete(ctx, link.id);
-    expect(services.links.list(ctx, { entityType: 'tag', entityId: tag.id }).items).toEqual([]);
+    expect(
+      services.links.list(ctx, { ...LIST, entityType: 'tag', entityId: tag.id }).items,
+    ).toEqual([]);
     expect(() => {
       services.links.delete(ctx, link.id);
     }).toThrow(NotFoundError);
@@ -322,7 +396,7 @@ describe('vínculos', () => {
     );
     expect(() => services.links.create(ctx, { ...base, targetId: newId() })).toThrow(NotFoundError);
     expect(() => services.links.create(ctx, { ...base, targetId: a.id })).toThrow(ValidationError);
-    expect(() => services.links.list(ctx, { entityType: 'nave', entityId: a.id })).toThrow(
+    expect(() => services.links.list(ctx, { ...LIST, entityType: 'nave', entityId: a.id })).toThrow(
       ValidationError,
     );
 
@@ -349,20 +423,25 @@ describe('lembretes e notificações', () => {
       entityId: tag.id,
     });
     expect(second).toMatchObject({ status: 'pending', rrule: 'FREQ=DAILY', entityType: 'tag' });
-    expect(services.reminders.list(ctx, {}).items.map((item) => item.id)).toEqual([
+    expect(services.reminders.list(ctx, LIST).items.map((item) => item.id)).toEqual([
       second.id,
       first.id,
     ]);
     expect(
-      services.reminders.list(ctx, { entityType: 'tag', entityId: tag.id }).items,
+      services.reminders.list(ctx, { ...LIST, entityType: 'tag', entityId: tag.id }).items,
     ).toHaveLength(1);
 
     const done = services.reminders.update(ctx, first.id, { status: 'done', title: 'Pago' });
     expect(done).toMatchObject({ status: 'done', title: 'Pago', dueAt: 2000 });
-    expect(services.reminders.list(ctx, { status: 'done' }).items).toHaveLength(1);
+    expect(services.reminders.list(ctx, { ...LIST, status: 'done' }).items).toHaveLength(1);
+    expect(
+      services.reminders
+        .list(ctx, { ...LIST, status: 'pending,fired' })
+        .items.map((item) => item.id),
+    ).toEqual([second.id]);
 
     services.reminders.delete(ctx, first.id);
-    expect(services.reminders.list(ctx, {}).items).toHaveLength(1);
+    expect(services.reminders.list(ctx, LIST).items).toHaveLength(1);
     expect(() =>
       services.reminders.create(ctx, {
         title: 'x',
@@ -381,6 +460,28 @@ describe('lembretes e notificações', () => {
     ).toThrow(ValidationError);
   });
 
+  it('pagina por vencimento e desempata pelo id, sem repetir nem perder', () => {
+    const dueAt = env.clock.now() + 1000;
+    // Todos com o mesmo `dueAt`: só o id desempata as páginas (REV-0-35).
+    const created = Array.from({ length: 5 }, (_, index) =>
+      services.reminders.create(ctx, { title: `r${index}`, dueAt }),
+    );
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    for (;;) {
+      const page = services.reminders.list(
+        ctx,
+        cursor === undefined ? { limit: 2 } : { limit: 2, cursor },
+      );
+      seen.push(...page.items.map((item) => item.id));
+      if (page.nextCursor === null) break;
+      cursor = page.nextCursor;
+    }
+    expect(seen).toHaveLength(created.length);
+    expect(new Set(seen).size).toBe(created.length);
+    expect([...seen].sort()).toEqual(created.map((item) => item.id).sort());
+  });
+
   it('fireDue dispara uma vez só e respeita o adiamento', () => {
     const now = env.clock.now();
     const due = services.reminders.create(ctx, { title: 'Vencido', dueAt: now - 1 });
@@ -394,7 +495,9 @@ describe('lembretes e notificações', () => {
     expect(services.reminders.fireDue(ctx)).toEqual({ fired: 0 });
     let page = services.notifications.list(ctx, { limit: 50, unreadOnly: false });
     expect(page.items).toMatchObject([{ title: 'Vencido', reminderId: due.id, readAt: null }]);
-    expect(services.reminders.list(ctx, { status: 'fired' }).items).toMatchObject([{ id: due.id }]);
+    expect(services.reminders.list(ctx, { ...LIST, status: 'fired' }).items).toMatchObject([
+      { id: due.id },
+    ]);
 
     env.clock.advance(30_000);
     expect(services.reminders.fireDue(ctx)).toEqual({ fired: 1 });
@@ -409,6 +512,24 @@ describe('lembretes e notificações', () => {
     expect(services.reminders.fireDue(ctx)).toEqual({ fired: 0 });
     env.clock.advance(5_000);
     expect(services.reminders.fireDue(ctx)).toEqual({ fired: 1 });
+  });
+
+  it('disparo do lembrete não é desfazível: a notificação já saiu', () => {
+    const reminder = services.reminders.create(ctx, {
+      title: 'Vencido',
+      dueAt: env.clock.now() - 1,
+    });
+    expect(services.reminders.fireDue(ctx)).toEqual({ fired: 1 });
+    const fired = activity(reminder.id).find((entry) => entry.summary === 'Lembrete disparado');
+    if (fired === undefined) {
+      throw new Error('faltou entrada do disparo');
+    }
+    expect(fired).toMatchObject({ action: 'update', undoable: false });
+    expect(() => services.activity.undo(ctx, fired.id)).toThrow(ValidationError);
+    // A notificação continua lá: o disparo não volta atrás.
+    expect(services.notifications.list(ctx, { limit: 50, unreadOnly: false }).items).toMatchObject([
+      { reminderId: reminder.id },
+    ]);
   });
 
   it('notificações: lista com cursor, só não lidas e marcar como lida', () => {
@@ -472,7 +593,7 @@ describe('preferências', () => {
 
   it('mudar a hora do backup reagenda a tarefa', () => {
     const backupJob = () =>
-      env.vault.scheduler.list(ctx).items.find((job) => job.kind === 'backup.daily');
+      env.vault.scheduler.list(ctx, LIST).items.find((job) => job.kind === 'backup.daily');
     const before = backupJob()?.runAt ?? 0;
     expect(before).toBeGreaterThan(env.clock.now());
     services.settings.patch(ctx, { backup: { time: '04:30' } });
@@ -688,14 +809,18 @@ describe('isolamento entre usuários', () => {
     expect(services.lifeAreas.list(ctx).items.map((area) => area.name)).not.toContain(
       'Área alheia',
     );
-    expect(services.reminders.list(ctx, {}).items).toEqual([]);
-    expect(services.links.list(ctx, { entityType: 'tag', entityId: other.tag }).items).toEqual([]);
+    expect(services.reminders.list(ctx, LIST).items).toEqual([]);
+    expect(
+      services.links.list(ctx, { ...LIST, entityType: 'tag', entityId: other.tag }).items,
+    ).toEqual([]);
     expect(services.notifications.list(ctx, { limit: 50, unreadOnly: false }).items).toEqual([]);
     expect(activity().map((entry) => entry.id)).not.toContain(otherActivity);
     expect(activity(other.tag)).toEqual([]);
     expect(services.search.query(ctx, { q: 'alheio', limit: 10 }).items).toEqual([]);
-    expect(services.backups.list(ctx).items).toEqual([]);
-    expect(env.vault.scheduler.list(ctx).items.map((job) => job.kind)).not.toContain('alheio');
+    expect(services.backups.list(ctx, LIST).items).toEqual([]);
+    expect(env.vault.scheduler.list(ctx, LIST).items.map((job) => job.kind)).not.toContain(
+      'alheio',
+    );
     expect(services.settings.get(ctx).theme).toBe('system');
     expect(services.reminders.fireDue(ctx)).toEqual({ fired: 0 });
     await expect(services.backups.prune(ctx, 0)).resolves.toEqual({ removed: 0 });

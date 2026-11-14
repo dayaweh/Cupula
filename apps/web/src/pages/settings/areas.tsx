@@ -77,7 +77,7 @@ export function LifeAreasSection() {
     next[index] = other;
     next[target] = moved;
     reorder.mutate(
-      next.map((area) => ({ id: area.id, position: area.position })),
+      next.map((area) => area.id),
       {
         onError: (error) => {
           notifyError(error, t('settings.areas.moveFailed'));

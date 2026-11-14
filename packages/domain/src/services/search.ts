@@ -11,6 +11,8 @@ export interface SearchService {
 
 /** Reindexa todas as entidades pesquisáveis de um usuário. Roda dentro de uma transação. */
 export function reindexUser(core: Core, userId: string): number {
+  // Começa do zero: documento de entidade que não existe mais também sai.
+  searchIndex.clearUser(core.handle, userId);
   let indexed = 0;
   for (const type of core.registry.searchableTypes()) {
     const definition = core.registry.get(type);

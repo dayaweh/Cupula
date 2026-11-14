@@ -20,10 +20,13 @@ function readName(row: unknown): string {
   return value;
 }
 
+/** Tabelas derivadas: o conteúdo é refeito a partir das demais e não faz parte da exportação. */
+const DERIVED_TABLES: ReadonlySet<string> = new Set(['search_docs']);
+
 /**
  * Tabelas de dados, em ordem alfabética. Ficam de fora as internas do SQLite, a tabela
- * virtual de busca com suas tabelas de apoio (o índice é reconstruído a partir dos dados)
- * e o controle de migrações.
+ * virtual de busca com suas tabelas de apoio (o índice é reconstruído a partir dos dados),
+ * o mapa do índice e o controle de migrações.
  */
 export function listTables(handle: DatabaseHandle): string[] {
   return handle.sqlite
@@ -34,7 +37,7 @@ export function listTables(handle: DatabaseHandle): string[] {
     )
     .all()
     .map(readName)
-    .filter((name: string) => name !== MIGRATIONS_TABLE);
+    .filter((name: string) => name !== MIGRATIONS_TABLE && !DERIVED_TABLES.has(name));
 }
 
 /**

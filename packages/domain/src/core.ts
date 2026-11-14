@@ -1,4 +1,4 @@
-import { and, eq, lt, or } from 'drizzle-orm';
+import { and, eq, gt, lt, or } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 import { activityLog, searchIndex } from '@cupula/db';
@@ -20,6 +20,12 @@ export interface MutationSpec {
    */
   readonly snapshot?: () => JsonObject | null;
   readonly undoOfId?: string;
+  /**
+   * Falso para efeitos do sistema que não fazem sentido desfazer. Toda ação do agendador
+   * (disparo de lembrete, por exemplo) passa `false`: desfazê-la só repetiria o efeito.
+   * Padrão: verdadeiro (o tipo da entidade ainda precisa aceitar o desfazer).
+   */
+  readonly undoable?: boolean;
 }
 
 export interface CoreOptions {
@@ -102,6 +108,7 @@ export class Core {
           afterJson: after,
           requestId: ctx.requestId,
           undoOfId: spec.undoOfId ?? null,
+          undoable: spec.undoable ?? true,
         })
         .run();
 
@@ -127,7 +134,7 @@ export class Core {
     if (doc === null) {
       searchIndex.remove(this.handle, { userId, entityType, entityId });
     } else {
-      searchIndex.upsert(this.handle, { userId, entityType, entityId, ...doc });
+      searchIndex.upsert(this.handle, { userId, entityType, entityId, ...doc }, this.now());
     }
   }
 }
@@ -157,14 +164,25 @@ export function afterCursor(
   table: { createdAt: AnySQLiteColumn; id: AnySQLiteColumn },
   cursor: string | undefined,
 ): SQL | undefined {
+  return afterKeyCursor(table.createdAt, table.id, cursor, 'desc');
+}
+
+/**
+ * Condição "depois do cursor" para a ordem `<key> <direção>, id <direção>`. O id desempata
+ * linhas com a mesma chave, então nenhuma se repete nem some entre páginas.
+ */
+export function afterKeyCursor(
+  key: AnySQLiteColumn,
+  id: AnySQLiteColumn,
+  cursor: string | undefined,
+  direction: 'asc' | 'desc',
+): SQL | undefined {
   if (cursor === undefined) {
     return undefined;
   }
   const position = decodeCursor(cursor);
-  return or(
-    lt(table.createdAt, position.createdAt),
-    and(eq(table.createdAt, position.createdAt), lt(table.id, position.id)),
-  );
+  const past = direction === 'desc' ? lt : gt;
+  return or(past(key, position.createdAt), and(eq(key, position.createdAt), past(id, position.id)));
 }
 
 /** Recebe `limit + 1` linhas e devolve a página com o cursor da próxima, se houver. */
@@ -173,10 +191,23 @@ export function toPage<Row extends CursorPosition, Item>(
   limit: number,
   map: (row: Row) => Item,
 ): { items: Item[]; nextCursor: string | null } {
+  return toKeyPage(rows, limit, (row) => row.createdAt, map);
+}
+
+/** Como `toPage`, com a chave de ordenação escolhida por quem chama (`afterKeyCursor`). */
+export function toKeyPage<Row extends { id: string }, Item>(
+  rows: readonly Row[],
+  limit: number,
+  keyOf: (row: Row) => number,
+  map: (row: Row) => Item,
+): { items: Item[]; nextCursor: string | null } {
   const pageRows = rows.slice(0, limit);
   const last = pageRows.at(-1);
   return {
     items: pageRows.map(map),
-    nextCursor: rows.length > limit && last !== undefined ? encodeCursor(last) : null,
+    nextCursor:
+      rows.length > limit && last !== undefined
+        ? encodeCursor({ createdAt: keyOf(last), id: last.id })
+        : null,
   };
 }

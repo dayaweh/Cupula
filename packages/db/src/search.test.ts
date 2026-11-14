@@ -97,6 +97,69 @@ describe('searchIndex', () => {
     expect(searchIndex.query(handle, { userId: alice, q: 'cha', limit: 10 })).toEqual([]);
   });
 
+  it('o mapa guarda o rowid e a troca reaproveita o mesmo documento', () => {
+    // O mapa existe para remover pelo rowid, sem varrer o índice (REV-0-04).
+    const rowid = () =>
+      handle.sqlite
+        .prepare(
+          'SELECT fts_rowid FROM search_docs WHERE user_id = ? AND entity_type = ? AND entity_id = ?',
+        )
+        .pluck()
+        .get(alice, 'note', 'n1');
+    const before = rowid();
+    expect(typeof before).toBe('number');
+
+    searchIndex.upsert(handle, {
+      userId: alice,
+      entityType: 'note',
+      entityId: 'n1',
+      title: 'Café da manhã reforçado',
+      body: 'Pão e café.',
+    });
+    expect(rowid()).toBe(before);
+    expect(
+      handle.sqlite.prepare('SELECT count(*) FROM search_fts WHERE rowid = ?').pluck().get(before),
+    ).toBe(1);
+
+    // A busca do mapa usa o índice único, não uma varredura da tabela.
+    const plan = handle.sqlite
+      .prepare(
+        'EXPLAIN QUERY PLAN SELECT fts_rowid FROM search_docs WHERE user_id = ? AND entity_type = ? AND entity_id = ?',
+      )
+      .all(alice, 'note', 'n1')
+      .map((row) => {
+        const detail: unknown =
+          typeof row === 'object' && row !== null ? Reflect.get(row, 'detail') : '';
+        return typeof detail === 'string' ? detail : '';
+      })
+      .join(' | ');
+    expect(plan).toContain('USING INDEX search_docs_entity_uq');
+    expect(plan).not.toContain('SCAN search_docs');
+  });
+
+  it('remove apaga só a linha do rowid certo, sem varrer o índice', () => {
+    const rowid = handle.sqlite
+      .prepare(
+        'SELECT fts_rowid FROM search_docs WHERE user_id = ? AND entity_type = ? AND entity_id = ?',
+      )
+      .pluck()
+      .get(alice, 'task', 't1');
+    searchIndex.remove(handle, { userId: alice, entityType: 'task', entityId: 't1' });
+    expect(
+      handle.sqlite.prepare('SELECT count(*) FROM search_fts WHERE rowid = ?').pluck().get(rowid),
+    ).toBe(0);
+    expect(
+      handle.sqlite
+        .prepare(
+          'SELECT count(*) FROM search_docs WHERE user_id = ? AND entity_type = ? AND entity_id = ?',
+        )
+        .pluck()
+        .get(alice, 'task', 't1'),
+    ).toBe(0);
+    // Os documentos das outras entidades continuam lá.
+    expect(searchIndex.query(handle, { userId: alice, q: 'cafe', limit: 10 })).toHaveLength(1);
+  });
+
   it('não lança nem vaza com entradas hostis', () => {
     const hostile = [
       '',

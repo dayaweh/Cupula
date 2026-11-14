@@ -84,6 +84,21 @@ async function resolveAsset(root: string, pathname: string): Promise<string | nu
  */
 export function staticFiles(webDist: string): Handler<AppEnv> {
   const configuredRoot = path.resolve(webDist);
+  // O front compilado não muda com o servidor em execução: resolve a raiz e lê o
+  // `index.html` uma vez só, em vez de tocar o disco a cada navegação.
+  let cached: { root: string; index: Buffer } | null = null;
+
+  const load = async (): Promise<{ root: string; index: Buffer }> => {
+    if (cached !== null) return cached;
+    const root = await realpath(configuredRoot);
+    const index = await readFile(path.join(root, INDEX_FILE));
+    cached = { root, index };
+    return cached;
+  };
+
+  // Já começa a leitura na subida do servidor. Se o front ainda não foi compilado, a
+  // primeira navegação tenta de novo e mostra o aviso (útil em desenvolvimento).
+  void load().catch(() => undefined);
 
   return async (c) => {
     const pathname = c.req.path;
@@ -94,8 +109,7 @@ export function staticFiles(webDist: string): Handler<AppEnv> {
     let root: string;
     let index: Buffer;
     try {
-      root = await realpath(configuredRoot);
-      index = await readFile(path.join(root, INDEX_FILE));
+      ({ root, index } = await load());
     } catch {
       return pathname === '/' ? text(MISSING_BUILD_MESSAGE, 200) : text('Não encontrado.\n', 404);
     }

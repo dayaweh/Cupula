@@ -1,5 +1,6 @@
 import { files, lifeAreas, links, notifications, reminders, tags } from '@cupula/db';
 import { EntityRegistry } from './registry.ts';
+import { lifeAreaOrderUndo } from './services/life-areas.ts';
 
 function text(value: unknown): string {
   return typeof value === 'string' ? value : '';
@@ -31,5 +32,6 @@ export function createRegistry(): EntityRegistry {
     linkable: false,
     undoable: false,
   });
+  registry.registerUndoHandler(lifeAreaOrderUndo);
   return registry;
 }

@@ -6,6 +6,7 @@ import { afterCursor, toPage } from '../core.ts';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
 import { ConflictError, isUniqueViolation, NotFoundError, ValidationError } from '../errors.ts';
+import { sameSnapshot } from '../registry.ts';
 import type { EntityRegistry } from '../registry.ts';
 
 const UNDO_SUMMARY: Record<Exclude<ActivityAction, 'custom'>, string> = {
@@ -15,11 +16,23 @@ const UNDO_SUMMARY: Record<Exclude<ActivityAction, 'custom'>, string> = {
   restore: 'Restauração desfeita',
 };
 
+/** Mensagem do conflito do desfazer (REV-0-01). */
+export const UNDO_STALE_MESSAGE =
+  'Este item foi alterado depois; desfaça primeiro a alteração mais recente.';
+
+function typeAcceptsUndo(registry: EntityRegistry, entityType: string): boolean {
+  return (
+    registry.find(entityType)?.undoable === true ||
+    registry.findUndoHandler(entityType) !== undefined
+  );
+}
+
 function isUndoable(registry: EntityRegistry, row: ActivityLogEntry): boolean {
   return (
+    row.undoable &&
     row.action !== 'custom' &&
     row.undoneAt === null &&
-    registry.find(row.entityType)?.undoable === true
+    typeAcceptsUndo(registry, row.entityType)
   );
 }
 
@@ -49,6 +62,25 @@ export function createActivityService(core: Core): ActivityService {
       undoable: isUndoable(registry, row),
       createdAt: row.createdAt,
     };
+  }
+
+  /** Marca a entrada como desfeita e devolve a entrada nova que o desfazer gravou. */
+  function finish(ctx: Ctx, entryId: string, now: number): ActivityEntry {
+    db.update(activityLog)
+      .set({ undoneAt: now, ...touch(now) })
+      .where(and(scoped(activityLog, ctx.userId), eq(activityLog.id, entryId)))
+      .run();
+
+    const created = db
+      .select()
+      .from(activityLog)
+      .where(and(scoped(activityLog, ctx.userId), eq(activityLog.undoOfId, entryId)))
+      .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
+      .get();
+    if (created === undefined) {
+      throw new Error('A entrada do desfazer não foi gravada.');
+    }
+    return toEntry(created);
   }
 
   return {
@@ -85,19 +117,57 @@ export function createActivityService(core: Core): ActivityService {
         if (entry.undoneAt !== null) {
           throw new ConflictError('Esta ação já foi desfeita.');
         }
-        const definition = registry.find(entry.entityType);
-        if (entry.action === 'custom' || definition?.undoable !== true) {
+        if (!entry.undoable || entry.action === 'custom') {
           throw new ValidationError('Esta ação não pode ser desfeita.');
         }
-
         const { action } = entry;
         const { entityType, entityId } = entry;
+        const now = ctx.now();
+
+        // Tipo sem tabela (ordem das áreas): o manipulador sabe retratar e restaurar.
+        const handler = registry.findUndoHandler(entityType);
+        if (handler !== undefined) {
+          const current = handler.snapshot(db, ctx.userId, entityId);
+          if (
+            current === null ||
+            entry.afterJson === null ||
+            entry.beforeJson === null ||
+            !sameSnapshot(current, entry.afterJson)
+          ) {
+            throw new ConflictError(UNDO_STALE_MESSAGE);
+          }
+          const before = entry.beforeJson;
+          core.mutate(
+            ctx,
+            {
+              action: 'update',
+              entityType,
+              entityId,
+              summary: UNDO_SUMMARY.update,
+              undoOfId: entry.id,
+              snapshot: () => handler.snapshot(db, ctx.userId, entityId),
+            },
+            () => {
+              handler.restore(db, ctx.userId, entityId, before, now);
+            },
+          );
+          return finish(ctx, entry.id, now);
+        }
+
+        const definition = registry.find(entityType);
+        if (definition?.undoable !== true) {
+          throw new ValidationError('Esta ação não pode ser desfeita.');
+        }
         const current = registry.snapshot(db, definition, ctx.userId, entityId);
         if (current === null) {
           throw new ConflictError('O registro não existe mais.');
         }
+        // Só desfaz se o registro ainda está como esta entrada o deixou: aplicar o `before`
+        // por cima de uma alteração mais nova a apagaria sem aviso (REV-0-01).
+        if (entry.afterJson === null || !sameSnapshot(current, entry.afterJson)) {
+          throw new ConflictError(UNDO_STALE_MESSAGE);
+        }
         const isDeleted = current.deletedAt !== null;
-        const now = ctx.now();
 
         const undoAction: ActivityAction =
           action === 'create' || action === 'restore'
@@ -145,22 +215,7 @@ export function createActivityService(core: Core): ActivityService {
           }
           throw error;
         }
-
-        db.update(activityLog)
-          .set({ undoneAt: now, ...touch(now) })
-          .where(and(scoped(activityLog, ctx.userId), eq(activityLog.id, entry.id)))
-          .run();
-
-        const created = db
-          .select()
-          .from(activityLog)
-          .where(and(scoped(activityLog, ctx.userId), eq(activityLog.undoOfId, entry.id)))
-          .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
-          .get();
-        if (created === undefined) {
-          throw new Error('A entrada do desfazer não foi gravada.');
-        }
-        return toEntry(created);
+        return finish(ctx, entry.id, now);
       });
     },
   };

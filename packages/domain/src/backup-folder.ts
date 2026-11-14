@@ -96,6 +96,34 @@ function freeFinalDir(root: string, stamp: string): string {
   throw new Error('Não foi possível escolher um nome de pasta para o backup.');
 }
 
+/** O nome já foi tomado entre a conferência e o `rename` (REV-0-31). */
+function isNameTaken(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) {
+    return false;
+  }
+  const code: unknown = Reflect.get(error, 'code');
+  return code === 'EEXIST' || code === 'ENOTEMPTY' || code === 'EPERM';
+}
+
+/**
+ * Renomeia a pasta provisória para o primeiro nome de carimbo livre. Se outro backup
+ * tomar o nome entre a conferência e o `rename`, tenta o próximo sufixo em vez de falhar.
+ */
+async function renameIntoFreeDir(partial: string, root: string, stamp: string): Promise<string> {
+  for (let attempt = 0; attempt < 999; attempt += 1) {
+    const dir = freeFinalDir(root, stamp);
+    try {
+      await rename(partial, dir);
+      return dir;
+    } catch (error) {
+      if (!isNameTaken(error)) {
+        throw error;
+      }
+    }
+  }
+  throw new Error('Não foi possível escolher um nome de pasta para o backup.');
+}
+
 /**
  * Monta `<root>/<carimbo>/` com a cópia do banco, o cofre de chaves, os blobs e o
  * manifesto. Tudo é escrito em uma pasta provisória e renomeado no fim: uma pasta com
@@ -134,8 +162,7 @@ export async function writeBackupFolder(options: WriteBackupOptions): Promise<Wr
     const manifestText = `${JSON.stringify(manifest, null, 2)}\n`;
     await writeFile(path.join(partial, MANIFEST_FILE), manifestText, { flag: 'wx' });
 
-    const dir = freeFinalDir(root, stamp);
-    await rename(partial, dir);
+    const dir = await renameIntoFreeDir(partial, root, stamp);
     return {
       dir,
       size: items.reduce((total, item) => total + item.size, 0),

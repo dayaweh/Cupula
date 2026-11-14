@@ -3,7 +3,8 @@ import { migrate as drizzleMigrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { readMigrationFiles } from 'drizzle-orm/migrator';
 import type { DatabaseHandle } from './open.ts';
 
-const MIGRATIONS_FOLDER = fileURLToPath(new URL('../drizzle', import.meta.url));
+/** Pasta das migrações, exposta para testes que precisam aplicar só um prefixo delas. */
+export const MIGRATIONS_FOLDER = fileURLToPath(new URL('../drizzle', import.meta.url));
 
 /** Tabela de controle criada pelo migrador do Drizzle. */
 export const MIGRATIONS_TABLE = '__drizzle_migrations';

@@ -147,23 +147,33 @@ export function useDeleteLifeArea() {
   });
 }
 
-/** Grava a nova ordem: só as áreas cuja posição mudou recebem `PATCH`, uma por vez. */
+/** Grava a ordem inteira de uma vez: uma transação e uma entrada de atividade. */
 export function useReorderLifeAreas() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async (orderedIds: readonly { id: string; position: number }[]) => {
-      for (const [index, item] of orderedIds.entries()) {
-        if (item.position !== index) await api.updateLifeArea(item.id, { position: index });
-      }
-    },
+    mutationFn: (orderedIds: readonly string[]) => api.reorderLifeAreas(orderedIds),
     onSettled: () => invalidate(client, lifeAreaKeys),
   });
 }
 
 /* ---------- Lembretes ---------- */
 
+export const REMINDER_PAGE_SIZE = 20;
+/** Só os que ainda pedem ação: concluídos e dispensados ficam fora do cartão. */
+export const OPEN_REMINDER_STATUSES = 'pending,fired';
+
 export function useReminders() {
-  return useQuery({ queryKey: queryKeys.reminders, queryFn: api.listReminders });
+  return useInfiniteQuery({
+    queryKey: queryKeys.reminders,
+    queryFn: ({ pageParam }) =>
+      api.listReminders(
+        pageParam === undefined
+          ? { status: OPEN_REMINDER_STATUSES, limit: REMINDER_PAGE_SIZE }
+          : { status: OPEN_REMINDER_STATUSES, limit: REMINDER_PAGE_SIZE, cursor: pageParam },
+      ),
+    initialPageParam: FIRST_PAGE,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+  });
 }
 
 const reminderKeys = [queryKeys.reminders, queryKeys.activity, queryKeys.search];

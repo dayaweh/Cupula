@@ -165,6 +165,25 @@ describe('atividades', () => {
     expect(await screen.findByText('Criação desfeita')).toBeInTheDocument();
   });
 
+  it('conflito no desfazer vira aviso amigável e a entrada fica', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const reminder = api.addReminder('Regar as plantas', api.now + 3_600_000);
+    const entry = api.log('create', 'reminder', reminder.id, 'Lembrete criado');
+    // Alguém alterou o item depois desta entrada: o servidor recusa o desfazer (REV-0-01).
+    api.force(`POST /activity/${entry.id}/undo`, 409, 'conflict', 'alterado depois');
+    renderApp('/atividades', { api });
+
+    await user.click(await screen.findByRole('button', { name: 'Desfazer: Lembrete criado' }));
+    expect(
+      await screen.findByText(
+        'Este item foi alterado depois. Desfaça primeiro a alteração mais recente.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Lembrete criado')).toBeInTheDocument();
+    expect(api.reminders).toHaveLength(1);
+  });
+
   it('pagina com "Carregar mais"', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
@@ -231,7 +250,7 @@ describe('configurações', () => {
   it('abre em Aparência e navega entre as seções', async () => {
     const user = userEvent.setup();
     renderApp('/configuracoes');
-    const nav = screen.getByRole('navigation', { name: 'Seções das configurações' });
+    const nav = await screen.findByRole('navigation', { name: 'Seções das configurações' });
     expect(within(nav).getAllByRole('link')).toHaveLength(8);
     expect(within(nav).getByRole('link', { name: 'Aparência' })).toHaveAttribute(
       'aria-current',
@@ -520,9 +539,13 @@ describe('configurações', () => {
     await waitFor(() => {
       expect(names()).toEqual(['Família', 'Saúde']);
     });
-    expect(api.lifeAreas.map((area) => [area.name, area.position])).toEqual([
-      ['Saúde', 1],
+    expect(
+      [...api.lifeAreas]
+        .sort((a, b) => a.position - b.position)
+        .map((area) => [area.name, area.position]),
+    ).toEqual([
       ['Família', 0],
+      ['Saúde', 1],
     ]);
   });
 

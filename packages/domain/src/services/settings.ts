@@ -48,6 +48,31 @@ export function readSettings(db: CupulaDatabase, userId: string): Settings {
   return result;
 }
 
+// Preferências em memória por cofre aberto: a autenticação de cada requisição consulta o
+// bloqueio automático e não precisa ir ao banco (REV-0-08). Só `settings.patch` grava
+// preferências, e ele invalida a entrada ao terminar, com sucesso ou não.
+const settingsCache = new WeakMap<Core, Map<string, Settings>>();
+
+/** `readSettings` com cache por cofre aberto. O objeto devolvido não deve ser alterado. */
+export function cachedSettings(core: Core, userId: string): Settings {
+  let perUser = settingsCache.get(core);
+  if (perUser === undefined) {
+    perUser = new Map();
+    settingsCache.set(core, perUser);
+  }
+  const hit = perUser.get(userId);
+  if (hit !== undefined) {
+    return hit;
+  }
+  const fresh = readSettings(core.db, userId);
+  perUser.set(userId, fresh);
+  return fresh;
+}
+
+function invalidateSettings(core: Core, userId: string): void {
+  settingsCache.get(core)?.delete(userId);
+}
+
 export function userTimeZone(db: CupulaDatabase, userId: string): string {
   const row = db
     .select({ timezone: users.timezone })
@@ -99,6 +124,48 @@ export function createSettingsService(core: Core): SettingsService {
     }
   }
 
+  function applyPatch(ctx: Ctx, current: Settings, input: SettingsPatch): Settings {
+    const { backup: backupPatch, ...simple } = input;
+    const next: Settings = { ...current };
+    if (simple.theme !== undefined) next.theme = simple.theme;
+    if (simple.density !== undefined) next.density = simple.density;
+    if (simple.locale !== undefined) next.locale = simple.locale;
+    if (simple.autoLockMinutes !== undefined) next.autoLockMinutes = simple.autoLockMinutes;
+    if (backupPatch !== undefined) {
+      next.backup = {
+        enabled: backupPatch.enabled ?? current.backup.enabled,
+        time: backupPatch.time ?? current.backup.time,
+        keep: backupPatch.keep ?? current.backup.keep,
+        dir: backupPatch.dir === undefined ? current.backup.dir : backupPatch.dir,
+      };
+    }
+    for (const key of KEYS) {
+      if (JSON.stringify(next[key]) !== JSON.stringify(current[key])) {
+        writeKey(ctx, key, next[key]);
+      }
+    }
+    if (next.backup.time !== current.backup.time) {
+      // A tarefa já agendada guardou a hora antiga; sem isto a mudança só valeria
+      // depois do próximo backup.
+      const now = ctx.now();
+      core.db
+        .update(jobs)
+        .set({
+          runAt: nextTimeOfDay(now, next.backup.time, userTimeZone(core.db, ctx.userId)),
+          ...touch(now),
+        })
+        .where(
+          and(
+            scoped(jobs, ctx.userId),
+            eq(jobs.kind, BACKUP_JOB_KIND),
+            inArray(jobs.status, ['pending', 'failed']),
+          ),
+        )
+        .run();
+    }
+    return next;
+  }
+
   function prepare(
     ctx: Ctx,
     input: SettingsPatch,
@@ -117,7 +184,7 @@ export function createSettingsService(core: Core): SettingsService {
         throw new ValidationError('A pasta de backup não pode ficar dentro da pasta dos anexos.');
       }
     }
-    const current = readSettings(core.db, ctx.userId).backup.dir;
+    const current = cachedSettings(core, ctx.userId).backup.dir;
     return {
       patch: { ...input, backup: { ...input.backup, dir: normalized } },
       reauthenticate: normalized !== current,
@@ -126,7 +193,7 @@ export function createSettingsService(core: Core): SettingsService {
 
   return {
     get(ctx) {
-      return readSettings(core.db, ctx.userId);
+      return cachedSettings(core, ctx.userId);
     },
 
     prepare(ctx, input) {
@@ -138,60 +205,29 @@ export function createSettingsService(core: Core): SettingsService {
       if (reauthenticate && options.reauthenticated !== true) {
         throw new ForbiddenError(REAUTH_REQUIRED_MESSAGE);
       }
-      return core.mutate(
-        ctx,
-        {
-          action: 'update',
-          entityType: 'settings',
-          entityId: ctx.userId,
-          summary: reauthenticate
-            ? 'Pasta de backup alterada (senha mestra confirmada)'
-            : 'Preferências alteradas',
-          snapshot: () => toJsonObject(readSettings(core.db, ctx.userId)),
-        },
-        () => {
-          const current = readSettings(core.db, ctx.userId);
-          const { backup: backupPatch, ...simple } = input;
-          const next: Settings = { ...current };
-          if (simple.theme !== undefined) next.theme = simple.theme;
-          if (simple.density !== undefined) next.density = simple.density;
-          if (simple.locale !== undefined) next.locale = simple.locale;
-          if (simple.autoLockMinutes !== undefined) next.autoLockMinutes = simple.autoLockMinutes;
-          if (backupPatch !== undefined) {
-            next.backup = {
-              enabled: backupPatch.enabled ?? current.backup.enabled,
-              time: backupPatch.time ?? current.backup.time,
-              keep: backupPatch.keep ?? current.backup.keep,
-              dir: backupPatch.dir === undefined ? current.backup.dir : backupPatch.dir,
-            };
-          }
-          for (const key of KEYS) {
-            if (JSON.stringify(next[key]) !== JSON.stringify(current[key])) {
-              writeKey(ctx, key, next[key]);
-            }
-          }
-          if (next.backup.time !== current.backup.time) {
-            // A tarefa já agendada guardou a hora antiga; sem isto a mudança só valeria
-            // depois do próximo backup.
-            const now = ctx.now();
-            core.db
-              .update(jobs)
-              .set({
-                runAt: nextTimeOfDay(now, next.backup.time, userTimeZone(core.db, ctx.userId)),
-                ...touch(now),
-              })
-              .where(
-                and(
-                  scoped(jobs, ctx.userId),
-                  eq(jobs.kind, BACKUP_JOB_KIND),
-                  inArray(jobs.status, ['pending', 'failed']),
-                ),
-              )
-              .run();
-          }
-          return next;
-        },
-      );
+      // Uma leitura só: o retrato de antes é o `current`; o de depois é o `next` gravado.
+      const current = cachedSettings(core, ctx.userId);
+      let written: Settings | undefined;
+      try {
+        return core.mutate(
+          ctx,
+          {
+            action: 'update',
+            entityType: 'settings',
+            entityId: ctx.userId,
+            summary: reauthenticate
+              ? 'Pasta de backup alterada (senha mestra confirmada)'
+              : 'Preferências alteradas',
+            snapshot: () => toJsonObject(written ?? current),
+          },
+          () => {
+            written = applyPatch(ctx, current, input);
+            return written;
+          },
+        );
+      } finally {
+        invalidateSettings(core, ctx.userId);
+      }
     },
   };
 }

@@ -1,5 +1,14 @@
 import { z } from 'zod';
-import { entityTypeSchema, idSchema, LIMITS, singleLineText, timestampSchema } from './common.ts';
+import {
+  cursorSchema,
+  entityTypeSchema,
+  idSchema,
+  LIMITS,
+  pageLimitSchema,
+  pageSchema,
+  singleLineText,
+  timestampSchema,
+} from './common.ts';
 
 export const REMINDER_STATUSES = ['pending', 'fired', 'done', 'dismissed'] as const;
 export const reminderStatusSchema = z.enum(REMINDER_STATUSES);
@@ -20,10 +29,20 @@ function sameEntityPair(value: { entityType?: unknown; entityId?: unknown }): bo
   );
 }
 
+const STATUS_LIST_PATTERN = new RegExp(
+  `^(${REMINDER_STATUSES.join('|')})(,(${REMINDER_STATUSES.join('|')}))*$`,
+);
+
+/**
+ * `GET /reminders`: paginado por cursor na ordem do vencimento (`limit` padrão 50, teto 100).
+ * `status` aceita um estado ou vários separados por vírgula (`pending,fired`).
+ */
 export const reminderListQuerySchema = z.strictObject({
-  status: reminderStatusSchema.optional(),
+  status: z.string().max(64).regex(STATUS_LIST_PATTERN, 'Estado de lembrete inválido.').optional(),
   entityType: entityTypeSchema.optional(),
   entityId: idSchema.optional(),
+  cursor: cursorSchema.optional(),
+  limit: pageLimitSchema,
 });
 export type ReminderListQuery = z.infer<typeof reminderListQuerySchema>;
 
@@ -63,5 +82,9 @@ export const reminderSchema = z.object({
 });
 export type Reminder = z.infer<typeof reminderSchema>;
 
-export const reminderListSchema = z.object({ items: z.array(reminderSchema) });
+export const reminderListSchema = pageSchema(reminderSchema);
 export type ReminderList = z.infer<typeof reminderListSchema>;
+
+export function isReminderStatus(value: string): value is ReminderStatus {
+  return (REMINDER_STATUSES as readonly string[]).includes(value);
+}

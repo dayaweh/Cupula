@@ -137,9 +137,23 @@ export const updateLifeArea = (id: string, input: LifeAreaUpdateInput) =>
 export const deleteLifeArea = (id: string) =>
   apiRequest({ method: 'DELETE', path: `/life-areas/${id}`, schema: okSchema });
 
+/** Reordena todas as áreas em uma transação, com uma única entrada de atividade. */
+export const reorderLifeAreas = (ids: readonly string[]) =>
+  apiRequest({
+    method: 'PUT',
+    path: '/life-areas/order',
+    body: { ids },
+    schema: lifeAreaListSchema,
+  });
+
 /* ---------- Lembretes ---------- */
 
-export const listReminders = () => apiRequest({ path: '/reminders', schema: reminderListSchema });
+export const listReminders = (query: { status?: string; cursor?: string; limit: number }) =>
+  apiRequest({
+    path: '/reminders',
+    query: { status: query.status, cursor: query.cursor, limit: query.limit },
+    schema: reminderListSchema,
+  });
 
 export const createReminder = (input: ReminderCreateInput) =>
   apiRequest({ method: 'POST', path: '/reminders', body: input, schema: reminderSchema });

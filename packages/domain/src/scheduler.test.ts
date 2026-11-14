@@ -6,7 +6,7 @@ import type { DatabaseHandle } from '@cupula/db';
 import { ConflictError, UnauthorizedError } from './errors.ts';
 import { STALE_JOB_MS } from './scheduler.ts';
 import type { Scheduler } from './scheduler.ts';
-import { cleanup, openVault, PASSWORD, rawHandle } from './test-helpers.ts';
+import { cleanup, LIST, openVault, PASSWORD, rawHandle } from './test-helpers.ts';
 import type { OpenVault } from './test-helpers.ts';
 import { nextTimeOfDay } from './time.ts';
 
@@ -177,13 +177,22 @@ describe('agendador', () => {
 
   it('ticks sobrepostos não executam a mesma tarefa duas vezes', async () => {
     let runs = 0;
+    // Portão em vez de espera: a segunda chamada só precisa acontecer com a primeira
+    // suspensa no `await` (REV-0-35, teste sem depender de tempo).
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     scheduler.register('teste.lenta', async () => {
       runs += 1;
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await gate;
       return undefined;
     });
     scheduler.enqueue(env.grant.userId, 'teste.lenta', env.clock.now());
-    const results = await Promise.all([scheduler.tick(), scheduler.tick()]);
+    const first = scheduler.tick();
+    const second = scheduler.tick();
+    release();
+    const results = await Promise.all([first, second]);
     expect(results.map((result) => result.ran).sort()).toEqual([0, 1]);
     expect(runs).toBe(1);
   });
@@ -211,7 +220,7 @@ describe('tarefas da fase 0', () => {
   it('ensureDefaultJobs cria cada tarefa uma vez só', () => {
     const kinds = () =>
       scheduler
-        .list(env.ctx)
+        .list(env.ctx, LIST)
         .items.map((item) => item.kind)
         .sort();
     expect(kinds()).toEqual(['backup.daily', 'reminders.fire', 'sessions.cleanup']);
@@ -233,7 +242,7 @@ describe('tarefas da fase 0', () => {
     expect(
       services.notifications.list(env.ctx, { limit: 10, unreadOnly: true }).items,
     ).toMatchObject([{ title: 'Tomar remédio' }]);
-    const fire = scheduler.list(env.ctx).items.find((item) => item.kind === 'reminders.fire');
+    const fire = scheduler.list(env.ctx, LIST).items.find((item) => item.kind === 'reminders.fire');
     expect(fire).toMatchObject({ status: 'pending', runAt: env.clock.now() + MINUTE });
     // A ação fica no histórico como do sistema.
     const entry = services.activity.list(env.ctx, { limit: 1, entityType: 'reminder' }).items[0];
@@ -256,12 +265,14 @@ describe('tarefas da fase 0', () => {
       expect(await runBackup()).toEqual({ ran: 1, failed: 0, recovered: 0 });
       env.clock.advance(24 * HOUR);
     }
-    const list = services.backups.list(env.ctx).items;
+    const list = services.backups.list(env.ctx, LIST).items;
     expect(list).toHaveLength(2);
     expect(list.every((item) => item.kind === 'auto' && item.verifiedAt !== null)).toBe(true);
     expect(list.every((item) => existsSync(item.path))).toBe(true);
 
-    const backupJob = scheduler.list(env.ctx).items.find((item) => item.kind === 'backup.daily');
+    const backupJob = scheduler
+      .list(env.ctx, LIST)
+      .items.find((item) => item.kind === 'backup.daily');
     expect(backupJob?.status).toBe('pending');
     // 03:00 em America/Sao_Paulo (UTC-3), no futuro e a menos de um dia.
     expect(new Date(backupJob?.runAt ?? 0).toISOString().slice(11, 19)).toBe('06:00:00');
@@ -269,7 +280,7 @@ describe('tarefas da fase 0', () => {
     // Desligado: não cria backup, mas continua agendado.
     services.settings.patch(env.ctx, { backup: { enabled: false } });
     expect((await runBackup()).failed).toBe(0);
-    expect(services.backups.list(env.ctx).items).toHaveLength(2);
+    expect(services.backups.list(env.ctx, LIST).items).toHaveLength(2);
   });
 
   it('sessions.cleanup encerra as expiradas e apaga as antigas', async () => {
@@ -326,5 +337,18 @@ describe('nextTimeOfDay', () => {
     // Virada do horário de verão em Nova York (1º/11/2026).
     const result = nextTimeOfDay(at('2026-10-31T10:00:00Z'), '03:00', 'America/New_York');
     expect(result).toBe(at('2026-11-01T08:00:00Z'));
+  });
+
+  it('horário que não existe no adiantamento vai para o fim do buraco', () => {
+    // 8/3/2026: em Nova York o relógio salta de 02:00 para 03:00. 02:30 não existe;
+    // o próximo instante válido é 03:00 EDT (07:00Z), não o dia seguinte.
+    const result = nextTimeOfDay(at('2026-03-07T17:00:00Z'), '02:30', 'America/New_York');
+    expect(result).toBe(at('2026-03-08T07:00:00Z'));
+  });
+
+  it('horário repetido no atraso usa a primeira ocorrência', () => {
+    // 1/11/2026: 01:30 acontece duas vezes em Nova York; agenda a primeira (EDT).
+    const result = nextTimeOfDay(at('2026-10-31T12:00:00Z'), '01:30', 'America/New_York');
+    expect(result).toBe(at('2026-11-01T05:30:00Z'));
   });
 });

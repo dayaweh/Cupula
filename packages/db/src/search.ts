@@ -1,3 +1,4 @@
+import { newId } from './id.ts';
 import type { DatabaseHandle } from './open.ts';
 
 export interface SearchDocument {
@@ -80,23 +81,84 @@ function toHit(row: unknown): SearchHit {
   };
 }
 
-function remove(handle: DatabaseHandle, ref: SearchRef): void {
-  handle.sqlite
-    .prepare('DELETE FROM search_fts WHERE user_id = ? AND entity_type = ? AND entity_id = ?')
-    .run(ref.userId, ref.entityType, ref.entityId);
+/** `rowid` do documento da entidade em `search_fts`, pelo mapa indexado `search_docs`. */
+function findRowid(handle: DatabaseHandle, ref: SearchRef): number | undefined {
+  const value: unknown = handle.sqlite
+    .prepare(
+      'SELECT fts_rowid FROM search_docs WHERE user_id = ? AND entity_type = ? AND entity_id = ?',
+    )
+    .pluck()
+    .get(ref.userId, ref.entityType, ref.entityId);
+  return typeof value === 'number' ? value : undefined;
 }
 
-function upsert(handle: DatabaseHandle, doc: SearchDocument): void {
-  // FTS5 não tem chave única: troca-se o documento apagando e inserindo na mesma transação.
+// Toda remoção e troca vai pelo `rowid`, que é a chave do FTS5: nunca varre o índice.
+function remove(handle: DatabaseHandle, ref: SearchRef): void {
+  const run = handle.sqlite.transaction(() => {
+    const rowid = findRowid(handle, ref);
+    if (rowid === undefined) {
+      return;
+    }
+    handle.sqlite.prepare('DELETE FROM search_fts WHERE rowid = ?').run(rowid);
+    handle.sqlite
+      .prepare('DELETE FROM search_docs WHERE user_id = ? AND entity_type = ? AND entity_id = ?')
+      .run(ref.userId, ref.entityType, ref.entityId);
+  });
+  run();
+}
+
+function upsert(handle: DatabaseHandle, doc: SearchDocument, now: number = Date.now()): void {
+  // FTS5 não tem chave única nem UPDATE barato de texto: troca-se o documento apagando e
+  // inserindo com o mesmo `rowid`, na mesma transação, e o mapa continua valendo.
   const replace = handle.sqlite.transaction(() => {
-    remove(handle, doc);
+    const rowid = findRowid(handle, doc);
+    const insert = handle.sqlite.prepare(
+      'INSERT INTO search_fts (rowid, entity_type, entity_id, user_id, title, body) VALUES (?, ?, ?, ?, ?, ?)',
+    );
+    if (rowid !== undefined) {
+      handle.sqlite.prepare('DELETE FROM search_fts WHERE rowid = ?').run(rowid);
+      insert.run(rowid, doc.entityType, doc.entityId, doc.userId, doc.title, doc.body);
+      handle.sqlite
+        .prepare('UPDATE search_docs SET updated_at = ? WHERE fts_rowid = ? AND user_id = ?')
+        .run(now, rowid, doc.userId);
+      return;
+    }
+    const inserted = insert.run(
+      null,
+      doc.entityType,
+      doc.entityId,
+      doc.userId,
+      doc.title,
+      doc.body,
+    );
     handle.sqlite
       .prepare(
-        'INSERT INTO search_fts (entity_type, entity_id, user_id, title, body) VALUES (?, ?, ?, ?, ?)',
+        `INSERT INTO search_docs (id, user_id, created_at, updated_at, entity_type, entity_id, fts_rowid)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(doc.entityType, doc.entityId, doc.userId, doc.title, doc.body);
+      .run(
+        newId(),
+        doc.userId,
+        now,
+        now,
+        doc.entityType,
+        doc.entityId,
+        Number(inserted.lastInsertRowid),
+      );
   });
   replace();
+}
+
+/**
+ * Apaga o índice inteiro de um usuário (antes de reconstruí-lo). Varre `search_fts` de
+ * propósito: também leva documentos sem linha no mapa. É operação rara (importação, reparo).
+ */
+function clearUser(handle: DatabaseHandle, userId: string): void {
+  const run = handle.sqlite.transaction(() => {
+    handle.sqlite.prepare('DELETE FROM search_fts WHERE user_id = ?').run(userId);
+    handle.sqlite.prepare('DELETE FROM search_docs WHERE user_id = ?').run(userId);
+  });
+  run();
 }
 
 function query(handle: DatabaseHandle, input: SearchQuery): SearchHit[] {
@@ -124,4 +186,4 @@ function query(handle: DatabaseHandle, input: SearchQuery): SearchHit[] {
   return rows.map(toHit);
 }
 
-export const searchIndex = { upsert, remove, query };
+export const searchIndex = { upsert, remove, clearUser, query };

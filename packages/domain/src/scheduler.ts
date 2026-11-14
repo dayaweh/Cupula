@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray, isNull, lt, lte } from 'drizzle-orm';
-import type { Job, JobList } from '@cupula/contracts';
+import type { Job, JobList, LimitQuery } from '@cupula/contracts';
 import { jobs, notDeleted, scoped, touch } from '@cupula/db';
 import type { Job as JobRow, JsonObject } from '@cupula/db';
 import type { Core } from './core.ts';
@@ -63,6 +63,8 @@ export class Scheduler {
   readonly #handlers = new Map<string, JobHandler>();
   #timer: NodeJS.Timeout | undefined;
   #ticking = false;
+  #stopRequested = false;
+  #currentTick: Promise<unknown> = Promise.resolve();
 
   constructor(core: Core) {
     this.#core = core;
@@ -106,22 +108,29 @@ export class Scheduler {
   }
 
   /** Estado das tarefas do usuário (`GET /system/jobs`). */
-  list(ctx: Ctx): JobList {
+  list(ctx: Ctx, query: LimitQuery): JobList {
     const rows = this.#core.db
       .select()
       .from(jobs)
       .where(scoped(jobs, ctx.userId))
       .orderBy(asc(jobs.runAt), asc(jobs.id))
+      .limit(query.limit)
       .all();
     return { items: rows.map(toJob) };
   }
 
   /** Executa as tarefas vencidas. Chamadas sobrepostas são ignoradas. */
-  async tick(): Promise<TickResult> {
+  tick(): Promise<TickResult> {
     if (this.#ticking) {
-      return { ran: 0, failed: 0, recovered: 0 };
+      return Promise.resolve({ ran: 0, failed: 0, recovered: 0 });
     }
     this.#ticking = true;
+    const current = this.#tick();
+    this.#currentTick = current;
+    return current;
+  }
+
+  async #tick(): Promise<TickResult> {
     try {
       const { db } = this.#core;
       const now = this.#core.now();
@@ -152,6 +161,9 @@ export class Scheduler {
       let ran = 0;
       let failed = 0;
       for (const job of due) {
+        if (this.#stopRequested) {
+          break;
+        }
         const claimed = db
           .update(jobs)
           .set({ status: 'running', lockedAt: now, ...touch(now) })
@@ -168,6 +180,7 @@ export class Scheduler {
       return { ran, failed, recovered };
     } finally {
       this.#ticking = false;
+      this.#stopRequested = false;
     }
   }
 
@@ -237,11 +250,26 @@ export class Scheduler {
     this.#timer.unref();
   }
 
+  /**
+   * Desliga o laço. A tarefa em execução termina; as que faltavam na mesma rodada ficam
+   * para depois. Use `idle()` para esperar essa tarefa antes de fechar o banco.
+   */
   stop(): void {
     if (this.#timer !== undefined) {
       clearInterval(this.#timer);
       this.#timer = undefined;
     }
+    if (this.#ticking) {
+      this.#stopRequested = true;
+    }
+  }
+
+  /** Resolve quando não há rodada em andamento (nunca rejeita). */
+  idle(): Promise<void> {
+    return this.#currentTick.then(
+      () => undefined,
+      () => undefined,
+    );
   }
 
   get running(): boolean {

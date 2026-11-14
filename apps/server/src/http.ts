@@ -14,11 +14,6 @@ export function jsonBody<T extends z.ZodType>(schema: T) {
   return { required: true, content: { 'application/json': { schema } } };
 }
 
-/** Corpo JSON que pode faltar (rotas cujo schema é um objeto vazio). */
-export function optionalJsonBody<T extends z.ZodType>(schema: T) {
-  return { required: false, content: { 'application/json': { schema } } };
-}
-
 /** Todo erro sai no mesmo envelope, qualquer que seja o status. */
 export const errorResponse = jsonContent(
   errorEnvelopeSchema,

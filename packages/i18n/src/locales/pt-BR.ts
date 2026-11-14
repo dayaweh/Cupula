@@ -88,6 +88,18 @@ export const ptBR = {
       densityComfortable: 'Usar densidade confortável',
       current: 'atual',
     },
+    // Palavras que ajudam a achar o comando sem digitar o rótulo (REV-0-24).
+    keywords: {
+      activityLog: 'log',
+      activityUndo: 'desfazer',
+      design: 'design',
+      tokens: 'tokens',
+      components: 'componentes',
+      lock: 'travar',
+      lockout: 'bloqueio',
+      signOut: 'encerrar',
+      logout: 'logout',
+    },
   },
   home: {
     greeting: {
@@ -119,6 +131,7 @@ export const ptBR = {
     createFailed: 'Não deu para criar o lembrete',
     updateFailed: 'Não deu para alterar o lembrete',
     removeFailed: 'Não deu para excluir o lembrete',
+    loadMore: 'Ver mais',
     count: { zero: 'Nada pendente', one: '{count} pendente', other: '{count} pendentes' },
   },
   auth: {
@@ -203,6 +216,7 @@ export const ptBR = {
     undone: 'Desfeita',
     undoDone: 'Ação desfeita',
     undoFailed: 'Não deu para desfazer',
+    undoConflict: 'Este item foi alterado depois. Desfaça primeiro a alteração mais recente.',
     actors: {
       user: 'Você',
       agent: 'Assistente',
@@ -220,6 +234,7 @@ export const ptBR = {
     entities: {
       tag: 'Tag',
       lifeArea: 'Área da vida',
+      lifeAreaOrder: 'Ordem das áreas',
       reminder: 'Lembrete',
       link: 'Vínculo',
       file: 'Arquivo',
@@ -228,6 +243,8 @@ export const ptBR = {
       settings: 'Preferências',
       backup: 'Backup',
       export: 'Exportação',
+      tagging: 'Tags do item',
+      vault: 'Cofre',
     },
   },
   errors: {

@@ -2,6 +2,7 @@ import { and, asc, eq, or } from 'drizzle-orm';
 import type { Link, LinkCreateInput, LinkList, LinkListQuery } from '@cupula/contracts';
 import { links, newId, scoped, softDelete } from '@cupula/db';
 import type { Link as LinkRow } from '@cupula/db';
+import { afterKeyCursor, toKeyPage } from '../core.ts';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
 import { ConflictError, isUniqueViolation, NotFoundError, ValidationError } from '../errors.ts';
@@ -58,11 +59,13 @@ export function createLinksService(core: Core): LinksService {
               and(eq(links.sourceType, query.entityType), eq(links.sourceId, query.entityId)),
               and(eq(links.targetType, query.entityType), eq(links.targetId, query.entityId)),
             ),
+            afterKeyCursor(links.createdAt, links.id, query.cursor, 'asc'),
           ),
         )
         .orderBy(asc(links.createdAt), asc(links.id))
+        .limit(query.limit + 1)
         .all();
-      return { items: rows.map(toLink) };
+      return toKeyPage(rows, query.limit, (row) => row.createdAt, toLink);
     },
 
     create(ctx, input) {

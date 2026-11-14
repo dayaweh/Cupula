@@ -1,5 +1,13 @@
 import { z } from 'zod';
-import { entityTypeSchema, idSchema, LIMITS, timestampSchema } from './common.ts';
+import {
+  cursorSchema,
+  entityTypeSchema,
+  idSchema,
+  LIMITS,
+  pageLimitSchema,
+  pageSchema,
+  timestampSchema,
+} from './common.ts';
 
 export const relationSchema = z
   .string()
@@ -18,9 +26,12 @@ const metaSchema = z
     'Metadados grandes demais.',
   );
 
+/** `GET /links`: paginado por cursor, do mais antigo ao mais novo (`limit` padrão 50, teto 100). */
 export const linkListQuerySchema = z.strictObject({
   entityType: entityTypeSchema,
   entityId: idSchema,
+  cursor: cursorSchema.optional(),
+  limit: pageLimitSchema,
 });
 export type LinkListQuery = z.infer<typeof linkListQuerySchema>;
 
@@ -47,5 +58,5 @@ export const linkSchema = z.object({
 });
 export type Link = z.infer<typeof linkSchema>;
 
-export const linkListSchema = z.object({ items: z.array(linkSchema) });
+export const linkListSchema = pageSchema(linkSchema);
 export type LinkList = z.infer<typeof linkListSchema>;

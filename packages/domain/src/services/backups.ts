@@ -1,7 +1,13 @@
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { and, desc, eq } from 'drizzle-orm';
-import type { Backup, BackupKind, BackupList, BackupVerifyResult } from '@cupula/contracts';
+import type {
+  Backup,
+  BackupKind,
+  BackupList,
+  BackupVerifyResult,
+  LimitQuery,
+} from '@cupula/contracts';
 import { backups, newId, scoped, softDelete, touch, verifyDatabaseFile } from '@cupula/db';
 import type { Backup as BackupRow } from '@cupula/db';
 import { backupRemovalRefusal, checkBackupFolder, writeBackupFolder } from '../backup-folder.ts';
@@ -66,7 +72,8 @@ export function recordBackup(
 }
 
 export interface BackupsService {
-  list(ctx: Ctx): BackupList;
+  /** Os mais recentes primeiro, no máximo `query.limit`. */
+  list(ctx: Ctx, query: LimitQuery): BackupList;
   create(ctx: Ctx, kind: BackupKind): Promise<Backup>;
   verify(ctx: Ctx, id: string): Promise<BackupVerifyResult>;
   /** Apaga os automáticos além dos `keep` mais recentes (padrão: o das preferências). */
@@ -89,12 +96,13 @@ export function createBackupsService(core: Core): BackupsService {
   }
 
   return {
-    list(ctx) {
+    list(ctx, query) {
       const rows = db
         .select()
         .from(backups)
         .where(scoped(backups, ctx.userId))
         .orderBy(desc(backups.createdAt), desc(backups.id))
+        .limit(query.limit)
         .all();
       return { items: rows.map(toBackup) };
     },

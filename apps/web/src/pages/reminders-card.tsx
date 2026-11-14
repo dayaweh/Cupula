@@ -186,7 +186,7 @@ export function RemindersCard() {
   const reminders = useReminders();
   // O "agora" é fixado na montagem: a tela não muda sozinha enquanto a pessoa lê.
   const [now] = useState(() => Date.now());
-  const open = (reminders.data?.items ?? [])
+  const open = (reminders.data?.pages.flatMap((page) => page.items) ?? [])
     .filter((reminder) => reminder.status === 'pending' || reminder.status === 'fired')
     .sort((a, b) => a.dueAt - b.dueAt);
 
@@ -221,11 +221,26 @@ export function RemindersCard() {
           description={t('reminders.emptyDescription')}
         />
       ) : (
-        <ul className="divide-y divide-line">
-          {open.map((reminder) => (
-            <ReminderRow key={reminder.id} reminder={reminder} now={now} />
-          ))}
-        </ul>
+        <>
+          <ul className="divide-y divide-line">
+            {open.map((reminder) => (
+              <ReminderRow key={reminder.id} reminder={reminder} now={now} />
+            ))}
+          </ul>
+          {reminders.hasNextPage ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              className="mt-3"
+              loading={reminders.isFetchingNextPage}
+              onClick={() => {
+                void reminders.fetchNextPage();
+              }}
+            >
+              {t('reminders.loadMore')}
+            </Button>
+          ) : null}
+        </>
       )}
 
       {reminders.isError ? null : (

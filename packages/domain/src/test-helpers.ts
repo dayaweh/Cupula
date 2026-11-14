@@ -13,6 +13,8 @@ import type { SessionGrant, Vault } from './vault.ts';
 export const TEST_KDF: KdfParams = { memoryKiB: 8, iterations: 1, parallelism: 1 };
 export const PASSWORD = 'senha mestra de teste';
 export const START = 1_800_000_000_000;
+/** Página grande o bastante para os testes verem a lista inteira. */
+export const LIST = { limit: 100 } as const;
 
 export interface TestClock {
   now: () => number;

@@ -8,11 +8,13 @@ import type {
   TagList,
   TagUpdateInput,
 } from '@cupula/contracts';
+import { LIMITS } from '@cupula/contracts';
 import { newId, scoped, softDelete, taggings, tagNameKey, tags, touch } from '@cupula/db';
 import type { Tag as TagRow } from '@cupula/db';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
 import { ConflictError, isUniqueViolation, NotFoundError } from '../errors.ts';
+import { assertBelowLimit } from '../registry.ts';
 
 const DUPLICATE_MESSAGE = 'Já existe uma tag com esse nome.';
 
@@ -99,6 +101,7 @@ export function createTagsService(core: Core): TagsService {
         .from(tags)
         .where(scoped(tags, ctx.userId))
         .orderBy(asc(tags.nameKey))
+        .limit(LIMITS.tags)
         .all();
       return { items: rows.map(toTag) };
     },
@@ -113,6 +116,7 @@ export function createTagsService(core: Core): TagsService {
           { action: 'create', entityType: 'tag', entityId: id, summary: 'Tag criada' },
           () => {
             assertNameFree(ctx, nameKey);
+            assertBelowLimit(db, tags, ctx.userId, LIMITS.tags, 'Limite de tags atingido.');
             db.insert(tags)
               .values({
                 id,

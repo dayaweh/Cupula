@@ -25,6 +25,9 @@ export const activityLog = sqliteTable(
     requestId: text('request_id'),
     undoneAt: integer('undone_at'),
     undoOfId: text('undo_of_id').references((): AnySQLiteColumn => activityLog.id),
+    // Falso para efeitos do sistema (disparo de lembrete pelo agendador): desfazê-los só
+    // repetiria o efeito.
+    undoable: integer('undoable', { mode: 'boolean' }).notNull().default(true),
   },
   (t) => [
     // Os dois índices começam por `user_id` e também atendem às consultas por usuário.

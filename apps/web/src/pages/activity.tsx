@@ -1,4 +1,8 @@
-import type { ActivityEntry } from '@cupula/contracts';
+import {
+  isActivityEntityType,
+  type ActivityEntityType,
+  type ActivityEntry,
+} from '@cupula/contracts';
 import { formatDateLong, formatRelativeDate, formatTime, type MessageKey } from '@cupula/i18n';
 import { useT } from '@cupula/i18n/react';
 import { Badge, Button, Card, EmptyState, PageHeader, useToast } from '@cupula/ui';
@@ -13,6 +17,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useState } from 'react';
+import { isApiError } from '../api/client.ts';
 import { useErrorToast } from '../api/feedback.ts';
 import { useActivity, useUndoActivity } from '../api/hooks.ts';
 import { useDocumentTitle } from '../shell/document-title.ts';
@@ -42,9 +47,11 @@ const ACTION_ICONS = {
   custom: CircleDot,
 } as const satisfies Record<ActivityEntry['action'], LucideIcon>;
 
-const ENTITY_LABELS: Readonly<Record<string, MessageKey>> = {
+const ENTITY_LABELS = {
   tag: 'activity.entities.tag',
+  tagging: 'activity.entities.tagging',
   life_area: 'activity.entities.lifeArea',
+  life_area_order: 'activity.entities.lifeAreaOrder',
   reminder: 'activity.entities.reminder',
   link: 'activity.entities.link',
   file: 'activity.entities.file',
@@ -53,7 +60,8 @@ const ENTITY_LABELS: Readonly<Record<string, MessageKey>> = {
   settings: 'activity.entities.settings',
   backup: 'activity.entities.backup',
   export: 'activity.entities.export',
-};
+  vault: 'activity.entities.vault',
+} as const satisfies Record<ActivityEntityType, MessageKey>;
 
 function ActivityRow({ entry, now }: { entry: ActivityEntry; now: number }) {
   const t = useT();
@@ -61,7 +69,7 @@ function ActivityRow({ entry, now }: { entry: ActivityEntry; now: number }) {
   const notifyError = useErrorToast();
   const undo = useUndoActivity();
   const Icon = ACTION_ICONS[entry.action];
-  const entityKey = ENTITY_LABELS[entry.entityType];
+  const entityKey = isActivityEntityType(entry.entityType) ? ENTITY_LABELS[entry.entityType] : null;
   const canUndo = entry.undoable && entry.undoneAt === null;
 
   return (
@@ -112,6 +120,10 @@ function ActivityRow({ entry, now }: { entry: ActivityEntry; now: number }) {
                   });
                 },
                 onError: (error) => {
+                  if (isApiError(error) && error.code === 'conflict') {
+                    toast({ tone: 'danger', title: t('activity.undoConflict') });
+                    return;
+                  }
                   notifyError(error, t('activity.undoFailed'));
                 },
               });

@@ -29,6 +29,8 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
+      - name: Build do front (falha se algum bloco passar do limite)
+        run: npm run build -w @cupula/web
       - name: Auditoria de dependências do app
         run: npm audit --omit=dev --audit-level=high
       - name: Licenças

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync } from 'node:fs';
-import { mkdir, readFile, rm } from 'node:fs/promises';
+import { mkdir, readFile, rm, rmdir } from 'node:fs/promises';
 import path from 'node:path';
 import { and, asc, eq, ne } from 'drizzle-orm';
 import type { ExportResult, ServerState, Settings, SettingsPatch } from '@cupula/contracts';
@@ -52,10 +52,12 @@ import {
   UnauthorizedError,
   ValidationError,
 } from './errors.ts';
+import { BACKUP_PARTIAL_NAME, EXPORT_PARTIAL_NAME, removeOrphanPartials } from './partials.ts';
 import {
   AUTH_STATE_FILE,
   BACKUPS_DIR,
   DB_FILE,
+  EXPORTS_DIR,
   FILES_DIR,
   KEYSTORE_FILE,
   writeFileAtomic,
@@ -67,7 +69,7 @@ import { createServices, ensureDefaultJobs, registerDefaultJobs } from './servic
 import type { Services } from './services/index.ts';
 import { seedLifeAreas } from './services/life-areas.ts';
 import { reindexUser } from './services/search.ts';
-import { readSettings, REAUTH_REQUIRED_MESSAGE } from './services/settings.ts';
+import { cachedSettings, readSettings, REAUTH_REQUIRED_MESSAGE } from './services/settings.ts';
 
 export const SESSION_TTL_MS = 7 * 24 * 60 * 60_000;
 /** No máximo uma escrita de `last_seen_at` por sessão neste intervalo. */
@@ -138,6 +140,8 @@ export interface ImportResult {
   readonly tables: number;
   readonly rows: number;
   readonly files: number;
+  /** Arquivos listados em `files` cujo conteúdo não veio na pasta da exportação. */
+  readonly missingFiles: number;
 }
 
 interface OpenState {
@@ -329,7 +333,14 @@ export class Vault {
     });
     const services = createServices(core);
     const scheduler = new Scheduler(core);
-    registerDefaultJobs(scheduler, core, services);
+    registerDefaultJobs(scheduler, core, services, {
+      // Sessão expirada pela limpeza também sai do mapa em memória (REV-0-25).
+      onSessionsEnded: (ids) => {
+        for (const id of ids) {
+          this.#lastSeen.delete(id);
+        }
+      },
+    });
     return { core, services, scheduler, userId, dbKey, filesKey };
   }
 
@@ -489,9 +500,15 @@ export class Vault {
       const tables = Object.entries(parsed.data.tables).filter(
         ([name]) => !IMPORT_EXCLUDED_TABLES.includes(name),
       );
+      // A pasta já foi conferida vazia: sai agora para que, se a importação falhar, a limpeza
+      // de `#initialize` leve junto os blobs gravados por esta execução (REV-0-15).
+      if (existsSync(filesDir)) {
+        await rmdir(filesDir);
+      }
 
       let rows = 0;
       let fileCount = 0;
+      let missingFiles = 0;
       const open = await this.#initialize(password, async ({ core }) => {
         try {
           core.transaction(() => {
@@ -517,6 +534,9 @@ export class Vault {
           }
           const source = path.join(exportDir, FILES_DIR, id);
           if (!existsSync(source)) {
+            // A linha entra (a exportação pode ter vindo sem o arquivo), mas quem importou
+            // fica sabendo quantos ficaram de fora.
+            missingFiles += 1;
             continue;
           }
           const plain = await readFile(source);
@@ -540,7 +560,12 @@ export class Vault {
         });
       });
       this.#activate(open);
-      return { tables: tables.length, rows, files: fileCount };
+      if (missingFiles > 0) {
+        this.#logger.warn('Arquivos listados na exportação não foram encontrados.', {
+          missingFiles,
+        });
+      }
+      return { tables: tables.length, rows, files: fileCount, missingFiles };
     });
   }
 
@@ -599,6 +624,27 @@ export class Vault {
     }
   }
 
+  /**
+   * Na abertura, nenhuma exportação ou backup está em andamento neste processo: pasta
+   * provisória que sobrou é de um processo que caiu no meio (REV-0-02 e REV-0-14). A de
+   * exportação tem dados em claro e não pode ficar esquecida no disco.
+   */
+  async #removeOrphanPartials(open: OpenState): Promise<void> {
+    await removeOrphanPartials(
+      path.join(this.dataDir, EXPORTS_DIR),
+      EXPORT_PARTIAL_NAME,
+      this.#logger,
+    );
+    const backupRoots = new Set([path.join(this.dataDir, BACKUPS_DIR)]);
+    const configured = readSettings(open.core.db, open.userId).backup.dir;
+    if (configured !== null) {
+      backupRoots.add(configured);
+    }
+    for (const root of backupRoots) {
+      await removeOrphanPartials(root, BACKUP_PARTIAL_NAME, this.#logger);
+    }
+  }
+
   /** Encerra todas as sessões vivas do usuário. */
   #endAllSessions(open: OpenState): void {
     const now = this.#now();
@@ -631,6 +677,7 @@ export class Vault {
           // Reiniciar encerra o acesso: um cookie de antes não pode voltar a valer só
           // porque alguém fez login depois.
           this.#endAllSessions(open);
+          await this.#removeOrphanPartials(open);
           this.#activate(open);
         }
       } finally {
@@ -691,7 +738,7 @@ export class Vault {
     let locked = row.lockedAt !== null;
     if (!locked) {
       const lastSeen = Math.max(row.lastSeenAt, this.#lastSeen.get(row.id) ?? 0);
-      const autoLockMs = readSettings(db, row.userId).autoLockMinutes * 60_000;
+      const autoLockMs = cachedSettings(open.core, row.userId).autoLockMinutes * 60_000;
       if (now - lastSeen >= autoLockMs) {
         locked = true;
         db.update(sessions)

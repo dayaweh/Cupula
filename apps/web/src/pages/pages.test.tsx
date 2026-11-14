@@ -8,12 +8,15 @@ import { renderApp } from '../test/render-app.tsx';
 import { RouteErrorPage } from './pages.tsx';
 
 describe('/styleguide', () => {
-  it('renderiza tudo sem erro nem aviso no console', () => {
+  it('renderiza tudo sem erro nem aviso no console', async () => {
     const error = vi.spyOn(console, 'error');
     const warn = vi.spyOn(console, 'warn');
     renderApp('/styleguide');
 
-    expect(screen.getByRole('heading', { level: 1, name: 'Guia de estilo' })).toBeInTheDocument();
+    // A rota é carregada num bloco à parte (`React.lazy`), então espera o conteúdo chegar.
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Guia de estilo' }),
+    ).toBeInTheDocument();
     const sections = [
       'Tema e densidade',
       'Cores',
@@ -54,8 +57,9 @@ describe('/styleguide', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it('mostra os estados de carregando, vazio e erro', () => {
+  it('mostra os estados de carregando, vazio e erro', async () => {
     renderApp('/styleguide');
+    await screen.findByRole('heading', { level: 1, name: 'Guia de estilo' });
     expect(screen.getAllByRole('status', { name: 'Carregando' }).length).toBeGreaterThan(0);
     expect(screen.getByRole('heading', { name: 'Nenhuma anotação ainda' })).toBeInTheDocument();
     expect(
@@ -70,7 +74,7 @@ describe('/styleguide', () => {
     const user = userEvent.setup();
     renderApp('/styleguide');
 
-    await user.click(screen.getByRole('button', { name: 'Abrir diálogo' }));
+    await user.click(await screen.findByRole('button', { name: 'Abrir diálogo' }));
     expect(screen.getByRole('dialog', { name: 'Renomear página' })).toBeInTheDocument();
     await user.keyboard('{Escape}');
 
@@ -93,7 +97,7 @@ describe('/styleguide', () => {
   it('a densidade muda pelo seletor', async () => {
     const user = userEvent.setup();
     renderApp('/styleguide');
-    await user.selectOptions(screen.getByLabelText('Densidade'), 'Compacta');
+    await user.selectOptions(await screen.findByLabelText('Densidade'), 'Compacta');
     expect(document.documentElement).toHaveAttribute('data-density', 'compact');
   });
 });

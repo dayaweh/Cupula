@@ -53,12 +53,18 @@ function shutdown(signal: string): void {
   }
   stopping = true;
   logger.info('Encerrando.', { signal });
+  let jobDone = Promise.resolve();
   if (vault.state === 'open') {
     vault.scheduler.stop();
+    // Backup ou exportação em andamento termina antes de o banco fechar e as chaves serem
+    // zeradas; o limite de 3 s abaixo continua valendo (REV-0-13).
+    jobDone = vault.scheduler.idle();
   }
   // Para de aceitar conexões; as abertas terminam e o processo sai sozinho.
   server.close(() => {
-    vault.close();
+    void jobDone.then(() => {
+      vault.close();
+    });
   });
   // Conexão ociosa do navegador não pode segurar o encerramento.
   setTimeout(() => {

@@ -69,10 +69,19 @@ const SESSIONS_CLEANUP_INTERVAL_MS = 60 * 60_000;
 const SESSION_RETENTION_MS = 30 * 24 * 60 * 60_000;
 
 /** Registra os manipuladores das tarefas da fase 0. */
-export function registerDefaultJobs(scheduler: Scheduler, core: Core, services: Services): void {
+export interface DefaultJobHooks {
+  /** Sessões encerradas pela limpeza (expiradas): quem guarda estado por sessão o descarta. */
+  readonly onSessionsEnded?: (sessionIds: readonly string[]) => void;
+}
+
+export function registerDefaultJobs(
+  scheduler: Scheduler,
+  core: Core,
+  services: Services,
+  hooks: DefaultJobHooks = {},
+): void {
   scheduler.register(JOB_KINDS.backupDaily, async (_job, ctx) => {
-    const { backup } = readSettings(core.db, ctx.userId);
-    if (backup.enabled) {
+    if (readSettings(core.db, ctx.userId).backup.enabled) {
       const created = await services.backups.create(ctx, 'auto');
       const check = await services.backups.verify(ctx, created.id);
       if (!check.ok) {
@@ -80,8 +89,11 @@ export function registerDefaultJobs(scheduler: Scheduler, core: Core, services: 
       }
       await services.backups.prune(ctx);
     }
+    // Lido depois do backup: se a pessoa mudou o horário enquanto ele rodava, o próximo
+    // já sai no horário novo (REV-0-18).
+    const { time } = readSettings(core.db, ctx.userId).backup;
     return {
-      nextRunAt: nextTimeOfDay(ctx.now(), backup.time, userTimeZone(core.db, ctx.userId)),
+      nextRunAt: nextTimeOfDay(ctx.now(), time, userTimeZone(core.db, ctx.userId)),
     };
   });
 
@@ -92,14 +104,19 @@ export function registerDefaultJobs(scheduler: Scheduler, core: Core, services: 
 
   scheduler.register(JOB_KINDS.sessionsCleanup, (_job, ctx) => {
     const now = ctx.now();
-    core.transaction(() => {
-      core.db
-        .update(sessions)
-        .set(softDelete(now))
-        .where(
-          and(eq(sessions.userId, ctx.userId), notDeleted(sessions), lte(sessions.expiresAt, now)),
-        )
-        .run();
+    const expired = and(
+      eq(sessions.userId, ctx.userId),
+      notDeleted(sessions),
+      lte(sessions.expiresAt, now),
+    );
+    const ended = core.transaction(() => {
+      const ids = core.db
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(expired)
+        .all()
+        .map((row) => row.id);
+      core.db.update(sessions).set(softDelete(now)).where(expired).run();
       core.db
         .delete(sessions)
         .where(
@@ -110,7 +127,11 @@ export function registerDefaultJobs(scheduler: Scheduler, core: Core, services: 
           ),
         )
         .run();
+      return ids;
     });
+    if (ended.length > 0) {
+      hooks.onSessionsEnded?.(ended);
+    }
     return { nextRunAt: now + SESSIONS_CLEANUP_INTERVAL_MS };
   });
 }

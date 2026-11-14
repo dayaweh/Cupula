@@ -1,6 +1,7 @@
+import { readMigrationFiles } from 'drizzle-orm/migrator';
 import { and, eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { hasPendingMigrations, migrate } from './migrate.ts';
+import { hasPendingMigrations, migrate, MIGRATIONS_FOLDER, MIGRATIONS_TABLE } from './migrate.ts';
 import type { DatabaseHandle } from './open.ts';
 import {
   jobs,
@@ -56,9 +57,93 @@ describe('migrate', () => {
 
   it('aplica do zero e não reaplica', () => {
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 2 });
+    expect(migrate(handle)).toEqual({ applied: 4 });
     expect(hasPendingMigrations(handle)).toBe(false);
     expect(migrate(handle)).toEqual({ applied: 0 });
+  });
+
+  it('aplica 0002/0003 sobre banco já usado e mantém os dados', () => {
+    const migrations = readMigrationFiles({ migrationsFolder: MIGRATIONS_FOLDER });
+    // Banco como o de uma instalação anterior: só as migrações 0000 e 0001 aplicadas.
+    handle.sqlite.exec(
+      `CREATE TABLE "${MIGRATIONS_TABLE}" (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at numeric)`,
+    );
+    const recordMigration = handle.sqlite.prepare(
+      `INSERT INTO "${MIGRATIONS_TABLE}" (hash, created_at) VALUES (?, ?)`,
+    );
+    for (const migration of migrations.slice(0, 2)) {
+      for (const statement of migration.sql) {
+        handle.sqlite.exec(statement);
+      }
+      recordMigration.run(migration.hash, migration.folderMillis);
+    }
+
+    const now = 1_700_000_000_000;
+    const userId = '018f0000-0000-7000-8000-000000000010';
+    const tagId = '018f0000-0000-7000-8000-000000000011';
+    const entryId = '018f0000-0000-7000-8000-000000000012';
+    handle.sqlite
+      .prepare(
+        `INSERT INTO users (id, created_at, updated_at, display_name, locale, timezone)
+         VALUES (?, ?, ?, ?, 'pt-BR', 'America/Sao_Paulo')`,
+      )
+      .run(userId, now, now, 'Pessoa');
+    handle.sqlite
+      .prepare(
+        `INSERT INTO tags (id, user_id, created_at, updated_at, name, name_key)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run(tagId, userId, now, now, 'Viagem', 'viagem');
+    handle.sqlite
+      .prepare(
+        `INSERT INTO activity_log
+           (id, user_id, created_at, updated_at, actor_type, action, entity_type, entity_id, summary)
+         VALUES (?, ?, ?, ?, 'system', 'update', 'reminder', ?, 'Lembrete disparado')`,
+      )
+      .run(entryId, userId, now, now, '018f0000-0000-7000-8000-000000000013');
+
+    // Índice antigo: dois documentos para a mesma tag (o FTS5 não tem chave única).
+    const insertDoc = handle.sqlite.prepare(
+      'INSERT INTO search_fts (entity_type, entity_id, user_id, title, body) VALUES (?, ?, ?, ?, ?)',
+    );
+    insertDoc.run('tag', tagId, userId, 'Viagem antiga', '');
+    insertDoc.run('tag', tagId, userId, 'Viagem', 'passaporte');
+
+    expect(hasPendingMigrations(handle)).toBe(true);
+    expect(migrate(handle)).toEqual({ applied: 2 });
+    expect(hasPendingMigrations(handle)).toBe(false);
+
+    // Nada de dado existente foi perdido.
+    expect(handle.sqlite.prepare('SELECT name FROM tags WHERE id = ?').pluck().get(tagId)).toBe(
+      'Viagem',
+    );
+    expect(
+      handle.sqlite.prepare('SELECT summary FROM activity_log WHERE id = ?').pluck().get(entryId),
+    ).toBe('Lembrete disparado');
+    // O disparo do agendador no histórico antigo deixou de ser desfazível.
+    expect(
+      handle.sqlite.prepare('SELECT undoable FROM activity_log WHERE id = ?').pluck().get(entryId),
+    ).toBe(0);
+
+    // O duplicado saiu e o mapa aponta para o rowid que ficou no índice.
+    expect(
+      handle.sqlite
+        .prepare('SELECT count(*) FROM search_fts WHERE entity_type = ? AND entity_id = ?')
+        .pluck()
+        .get('tag', tagId),
+    ).toBe(1);
+    const ftsRowid = handle.sqlite
+      .prepare('SELECT rowid FROM search_fts WHERE entity_type = ? AND entity_id = ?')
+      .pluck()
+      .get('tag', tagId);
+    expect(
+      handle.sqlite
+        .prepare(
+          'SELECT fts_rowid FROM search_docs WHERE user_id = ? AND entity_type = ? AND entity_id = ?',
+        )
+        .pluck()
+        .get(userId, 'tag', tagId),
+    ).toBe(ftsRowid);
   });
 
   it('cria todas as tabelas do contrato com as colunas padrão', () => {

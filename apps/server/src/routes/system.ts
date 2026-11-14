@@ -8,16 +8,19 @@ import {
   exportResultSchema,
   idParamsSchema,
   jobListSchema,
+  limitQuerySchema,
 } from '@cupula/contracts';
+import { ValidationError } from '@cupula/domain';
 import { API_PREFIX, ctxOf, sessionOf } from '../env.ts';
 import type { App, RouteDeps } from '../env.ts';
-import { errorResponse, jsonBody, jsonContent, optionalJsonBody } from '../http.ts';
+import { errorResponse, jsonBody, jsonContent } from '../http.ts';
 
 const backupList = createRoute({
   method: 'get',
   path: '/api/v1/backups',
   tags: ['backups'],
-  summary: 'Lista os backups',
+  summary: 'Lista os backups, mais recentes primeiro',
+  request: { query: limitQuerySchema },
   responses: { 200: jsonContent(backupListSchema, 'Backups.'), default: errorResponse },
 });
 
@@ -26,7 +29,7 @@ const backupCreate = createRoute({
   path: '/api/v1/backups',
   tags: ['backups'],
   summary: 'Faz um backup manual',
-  request: { body: optionalJsonBody(backupCreateInputSchema) },
+  description: 'Corpo opcional: ausente, vazio ou {}. O backup pedido pela API é sempre manual.',
   responses: { 201: jsonContent(backupSchema, 'Backup criado.'), default: errorResponse },
 });
 
@@ -56,15 +59,40 @@ const jobsRoute = createRoute({
   path: '/api/v1/system/jobs',
   tags: ['system'],
   summary: 'Estado do agendador',
+  request: { query: limitQuerySchema },
   responses: { 200: jsonContent(jobListSchema, 'Tarefas.'), default: errorResponse },
 });
 
+/**
+ * Corpo de rota que não recebe campos: ausente, vazio (mesmo com `Content-Type:
+ * application/json`) ou `{}`. Qualquer outra coisa é erro de validação (REV-0-33). O limite
+ * de tamanho do corpo já foi aplicado pelo middleware.
+ */
+async function readOptionalEmptyBody(request: Request): Promise<void> {
+  const text = (await request.text()).trim();
+  if (text === '') {
+    return;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new ValidationError('O corpo da requisição não é um JSON válido.');
+  }
+  if (!backupCreateInputSchema.safeParse(parsed).success) {
+    throw new ValidationError('Esta rota não recebe campos.');
+  }
+}
+
 export function registerSystemRoutes(app: App, { vault, version }: RouteDeps): void {
-  app.openapi(backupList, (c) => c.json(vault.services.backups.list(ctxOf(c, vault)), 200));
-  app.openapi(backupCreate, async (c) =>
-    // Backup pedido pela API é sempre manual; o tipo não vem do cliente.
-    c.json(await vault.services.backups.create(ctxOf(c, vault), 'manual'), 201),
+  app.openapi(backupList, (c) =>
+    c.json(vault.services.backups.list(ctxOf(c, vault), c.req.valid('query')), 200),
   );
+  app.openapi(backupCreate, async (c) => {
+    await readOptionalEmptyBody(c.req.raw);
+    // Backup pedido pela API é sempre manual; o tipo não vem do cliente.
+    return c.json(await vault.services.backups.create(ctxOf(c, vault), 'manual'), 201);
+  });
   app.openapi(backupVerify, async (c) =>
     c.json(await vault.services.backups.verify(ctxOf(c, vault), c.req.valid('param').id), 200),
   );
@@ -79,7 +107,9 @@ export function registerSystemRoutes(app: App, { vault, version }: RouteDeps): v
       201,
     ),
   );
-  app.openapi(jobsRoute, (c) => c.json(vault.scheduler.list(ctxOf(c, vault)), 200));
+  app.openapi(jobsRoute, (c) =>
+    c.json(vault.scheduler.list(ctxOf(c, vault), c.req.valid('query')), 200),
+  );
 
   // Registrada por último e fora do registro: o documento descreve as rotas acima e a de
   // autenticação. O middleware de sessão cobre este caminho como qualquer outro da API.

@@ -26,6 +26,16 @@ export const lifeAreaUpdateInputSchema = z
   .refine((value) => Object.keys(value).length > 0, 'Informe ao menos um campo.');
 export type LifeAreaUpdateInput = z.infer<typeof lifeAreaUpdateInputSchema>;
 
+/** `PUT /life-areas/order`: todas as áreas vivas, na nova ordem, cada uma uma vez. */
+export const lifeAreaOrderInputSchema = z.strictObject({
+  ids: z
+    .array(idSchema)
+    .min(1)
+    .max(LIMITS.lifeAreas)
+    .refine((ids) => new Set(ids).size === ids.length, 'A lista tem áreas repetidas.'),
+});
+export type LifeAreaOrderInput = z.infer<typeof lifeAreaOrderInputSchema>;
+
 export const lifeAreaSchema = z.object({
   id: idSchema,
   name: z.string(),
@@ -37,5 +47,8 @@ export const lifeAreaSchema = z.object({
 });
 export type LifeArea = z.infer<typeof lifeAreaSchema>;
 
-export const lifeAreaListSchema = z.object({ items: z.array(lifeAreaSchema) });
+/** `GET /life-areas`: todas as áreas, sem paginação. Teto: `LIMITS.lifeAreas` por usuário. */
+export const lifeAreaListSchema = z.object({
+  items: z.array(lifeAreaSchema).max(LIMITS.lifeAreas),
+});
 export type LifeAreaList = z.infer<typeof lifeAreaListSchema>;

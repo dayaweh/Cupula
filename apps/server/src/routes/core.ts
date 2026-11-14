@@ -6,6 +6,7 @@ import {
   idParamsSchema,
   lifeAreaCreateInputSchema,
   lifeAreaListSchema,
+  lifeAreaOrderInputSchema,
   lifeAreaSchema,
   lifeAreaUpdateInputSchema,
   linkCreateInputSchema,
@@ -143,6 +144,18 @@ const lifeAreaCreate = createRoute({
   summary: 'Cria uma área',
   request: { body: jsonBody(lifeAreaCreateInputSchema) },
   responses: { 201: jsonContent(lifeAreaSchema, 'Área criada.'), default: errorResponse },
+});
+
+const lifeAreaOrder = createRoute({
+  method: 'put',
+  path: '/api/v1/life-areas/order',
+  tags: ['life-areas'],
+  summary: 'Reordena as áreas (lista completa de ids, em uma transação)',
+  request: { body: jsonBody(lifeAreaOrderInputSchema) },
+  responses: {
+    200: jsonContent(lifeAreaListSchema, 'Áreas na nova ordem.'),
+    default: errorResponse,
+  },
 });
 
 const lifeAreaUpdate = createRoute({
@@ -298,6 +311,9 @@ export function registerCoreRoutes(app: App, { vault }: RouteDeps): void {
   app.openapi(lifeAreaList, (c) => c.json(vault.services.lifeAreas.list(ctxOf(c, vault)), 200));
   app.openapi(lifeAreaCreate, (c) =>
     c.json(vault.services.lifeAreas.create(ctxOf(c, vault), c.req.valid('json')), 201),
+  );
+  app.openapi(lifeAreaOrder, (c) =>
+    c.json(vault.services.lifeAreas.reorder(ctxOf(c, vault), c.req.valid('json')), 200),
   );
   app.openapi(lifeAreaUpdate, (c) =>
     c.json(

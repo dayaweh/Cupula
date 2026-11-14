@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -8,6 +8,7 @@ import { IntegrityError, InvalidStateError, ValidationError } from './errors.ts'
 import {
   cleanup,
   createClock,
+  LIST,
   newVault,
   openVault,
   PASSWORD,
@@ -80,7 +81,7 @@ describe('backup', () => {
 
     const check = await backups.verify(env.ctx, backup.id);
     expect(check).toEqual({ id: backup.id, ok: true, problems: [], verifiedAt: env.clock.now() });
-    expect(backups.list(env.ctx).items).toMatchObject([
+    expect(backups.list(env.ctx, LIST).items).toMatchObject([
       { id: backup.id, verifiedAt: env.clock.now() },
     ]);
 
@@ -135,7 +136,7 @@ describe('backup', () => {
       autos.push(await backups.create(env.ctx, 'auto'));
     }
     expect(await backups.prune(env.ctx, 2)).toEqual({ removed: 2 });
-    expect(backups.list(env.ctx).items.map((item) => item.id)).toEqual([
+    expect(backups.list(env.ctx, LIST).items.map((item) => item.id)).toEqual([
       autos[3]?.id,
       autos[2]?.id,
       manual.id,
@@ -169,30 +170,35 @@ describe('backup', () => {
     await populate(env);
     env.vault.close();
 
-    // Simula um banco de versão anterior: desfaz a última migração (o índice de busca).
+    // Simula um banco da versão anterior: desfaz as migrações 0002 e 0003 (o mapa de busca e
+    // o preenchimento), mantendo o índice FTS antigo, que a 0003 deve reaproveitar.
     const handle = await rawHandle(env.dataDir);
-    handle.sqlite.exec('DROP TABLE search_fts');
+    handle.sqlite.exec('DROP TABLE search_docs');
+    handle.sqlite.exec('ALTER TABLE activity_log DROP COLUMN undoable');
+    const lastApplied = handle.sqlite
+      .prepare('SELECT created_at FROM __drizzle_migrations ORDER BY created_at LIMIT 1 OFFSET 1')
+      .get() as { created_at: number };
     handle.sqlite
-      .prepare(
-        'DELETE FROM __drizzle_migrations WHERE created_at = (SELECT max(created_at) FROM __drizzle_migrations)',
-      )
-      .run();
+      .prepare('DELETE FROM __drizzle_migrations WHERE created_at > ?')
+      .run(lastApplied.created_at);
     handle.close();
 
     const reopened = newVault(env.dataDir, env.clock);
     const grant = await reopened.login(PASSWORD);
     const ctx = reopened.ctx(grant, 'r');
-    const list = reopened.services.backups.list(ctx).items;
+    const list = reopened.services.backups.list(ctx, LIST).items;
     expect(list).toMatchObject([{ kind: 'pre_migration' }]);
     expect((await reopened.services.backups.verify(ctx, list[0]?.id ?? '')).ok).toBe(true);
-    // A migração foi aplicada: a busca voltou a existir.
-    expect(() => reopened.services.search.query(ctx, { q: 'x', limit: 1 })).not.toThrow();
+    // A migração foi aplicada: o índice antigo foi reaproveitado pela busca.
+    expect(reopened.services.search.query(ctx, { q: 'passaporte', limit: 5 }).items).toHaveLength(
+      1,
+    );
 
     // Login seguinte, sem migração pendente, não cria outro.
     reopened.close();
     const third = newVault(env.dataDir, env.clock);
     const thirdGrant = await third.login(PASSWORD);
-    expect(third.services.backups.list(third.ctx(thirdGrant, 'r')).items).toHaveLength(1);
+    expect(third.services.backups.list(third.ctx(thirdGrant, 'r'), LIST).items).toHaveLength(1);
   });
 });
 
@@ -237,7 +243,7 @@ describe('restoreBackup', () => {
     const grant = await restored.login(PASSWORD);
     const ctx = restored.ctx(grant, 'r');
     expect(restored.services.tags.list(ctx).items).toMatchObject([{ id: tag.id, name: 'Viagem' }]);
-    expect(restored.services.reminders.list(ctx, {}).items).toMatchObject([{ id: reminder.id }]);
+    expect(restored.services.reminders.list(ctx, LIST).items).toMatchObject([{ id: reminder.id }]);
     expect(
       restored.services.tags.listTaggings(ctx, { entityType: 'reminder', entityId: reminder.id })
         .tagIds,
@@ -361,6 +367,7 @@ describe('exportação e importação', () => {
       tables: exported.tables - 2,
       rows: exported.rows - skipped,
       files: 1,
+      missingFiles: 0,
     });
 
     const imported = newVault(targetDir, env.clock);
@@ -372,7 +379,7 @@ describe('exportação e importação', () => {
     const { services } = imported;
 
     expect(services.tags.list(ctx).items).toMatchObject([{ id: tag.id, name: 'Viagem' }]);
-    expect(services.reminders.list(ctx, {}).items).toMatchObject([
+    expect(services.reminders.list(ctx, LIST).items).toMatchObject([
       { id: reminder.id, title: 'Renovar passaporte' },
     ]);
     expect(
@@ -407,6 +414,35 @@ describe('exportação e importação', () => {
     } finally {
       handle.close();
     }
+  });
+
+  it('falha no meio da exportação não deixa cópia em claro', async () => {
+    const env = await openVault();
+    const { file } = await populate(env);
+    // Blob adulterado: a decifragem falha depois que a pasta provisória já existe.
+    writeFileSync(
+      path.join(env.dataDir, 'files', file.id.slice(0, 2), file.id),
+      Buffer.from('não é um blob'),
+    );
+    await expect(env.vault.services.exporter.exportAll(env.ctx)).rejects.toThrow();
+    expect(readdirSync(path.join(env.dataDir, 'exports'))).toEqual([]);
+  });
+
+  it('pasta provisória esquecida é apagada ao abrir o cofre e o resto fica', async () => {
+    const env = await openVault();
+    const exportsDir = path.join(env.dataDir, 'exports');
+    const partial = path.join(exportsDir, '20240101-000000.partial');
+    const kept = path.join(exportsDir, '20240101-000000');
+    mkdirSync(path.join(partial, 'files'), { recursive: true });
+    writeFileSync(path.join(partial, 'data.json'), 'conteúdo em claro');
+    mkdirSync(kept, { recursive: true });
+    writeFileSync(path.join(kept, 'data.json'), 'exportação completa');
+    env.vault.close();
+
+    const reopened = newVault(env.dataDir, env.clock);
+    await reopened.login(PASSWORD);
+    expect(existsSync(partial)).toBe(false);
+    expect(existsSync(kept)).toBe(true);
   });
 
   it('só importa em pasta vazia e recusa exportação inválida sem deixar restos', async () => {

@@ -12,10 +12,20 @@ export const LIMITS = Object.freeze({
   rrule: 500,
   link: 2_000,
   path: 1_024,
+  /** Teto de toda página paginada por cursor e de toda lista com `limit`. */
   pageSize: 100,
   tagIdsPerEntity: 100,
   metaJsonBytes: 4_096,
+  /**
+   * Listas naturalmente pequenas, devolvidas inteiras e sem paginação: o serviço recusa
+   * criar além do teto, então a lista nunca passa dele.
+   */
+  lifeAreas: 200,
+  tags: 1_000,
 });
+
+/** Tamanho padrão de página quando o cliente não informa `limit`. */
+export const DEFAULT_PAGE_SIZE = 50;
 
 // UUID em minúsculas: é a forma que o banco gera e a única que o armazenamento aceita.
 const ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -63,7 +73,16 @@ export function singleLineText(max: number) {
 }
 
 /** Tamanho de página vindo da query string (texto) ou de chamada direta (número). */
-export const pageLimitSchema = z.coerce.number().int().min(1).max(LIMITS.pageSize).default(50);
+export const pageLimitSchema = z.coerce
+  .number()
+  .int()
+  .min(1)
+  .max(LIMITS.pageSize)
+  .default(DEFAULT_PAGE_SIZE);
+
+/** Query de listas curtas que só aceitam um teto (`GET /backups`, `GET /system/jobs`). */
+export const limitQuerySchema = z.strictObject({ limit: pageLimitSchema });
+export type LimitQuery = z.infer<typeof limitQuerySchema>;
 
 export const cursorSchema = z.string().min(1).max(LIMITS.cursor);
 

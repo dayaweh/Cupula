@@ -178,6 +178,40 @@ describe('life-areas', () => {
     expect(await readItems(await call(app, `${API}/life-areas`, { cookie }))).toHaveLength(6);
   });
 
+  it('reordena pela rota própria, numa única entrada de atividade', async () => {
+    const { app, cookie } = await signedIn();
+    const before = await readItems(await call(app, `${API}/life-areas`, { cookie }));
+    const ids = before.map((area) => text(area.id));
+    const reversed = [...ids].reverse();
+
+    const ordered = await call(app, `${API}/life-areas/order`, {
+      method: 'PUT',
+      cookie,
+      json: { ids: reversed },
+    });
+    expect(ordered.status).toBe(200);
+    expect((await readItems(ordered)).map((area) => text(area.id))).toEqual(reversed);
+
+    // A lista precisa ser a completa: faltando uma área, nada é gravado.
+    const incomplete = await call(app, `${API}/life-areas/order`, {
+      method: 'PUT',
+      cookie,
+      json: { ids: reversed.slice(1) },
+    });
+    expect(incomplete.status).toBe(400);
+    expect(
+      (await readItems(await call(app, `${API}/life-areas`, { cookie }))).map((area) =>
+        text(area.id),
+      ),
+    ).toEqual(reversed);
+
+    const entries = await readItems(
+      await call(app, `${API}/activity?entityType=life_area_order`, { cookie }),
+    );
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ entityType: 'life_area_order', undoable: true });
+  });
+
   it('nome vazio dá 400; alterar sem campos dá 400; id inexistente dá 404', async () => {
     const { app, cookie } = await signedIn();
     expect((await call(app, `${API}/life-areas`, { cookie, json: { name: '  ' } })).status).toBe(
@@ -446,6 +480,7 @@ const CONTRACT_ROUTES: readonly (readonly [string, string])[] = [
   ['get', '/taggings'],
   ['get', '/life-areas'],
   ['post', '/life-areas'],
+  ['put', '/life-areas/order'],
   ['patch', '/life-areas/{id}'],
   ['delete', '/life-areas/{id}'],
   ['get', '/reminders'],

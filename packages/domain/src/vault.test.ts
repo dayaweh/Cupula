@@ -16,6 +16,7 @@ import {
 import {
   cleanup,
   createClock,
+  LIST,
   newVault,
   openVault,
   PASSWORD,
@@ -57,7 +58,7 @@ describe('ciclo de vida', () => {
     expect(areas.map((area) => area.name)).toEqual([...DEFAULT_LIFE_AREAS]);
     expect(
       vault.scheduler
-        .list(vault.ctx(session, 'r1'))
+        .list(vault.ctx(session, 'r1'), LIST)
         .items.map((job) => job.kind)
         .sort(),
     ).toEqual(['backup.daily', 'reminders.fire', 'sessions.cleanup']);

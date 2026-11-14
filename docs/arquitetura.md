@@ -38,8 +38,8 @@ data/
   auth-state.json   contador de tentativas e bloqueio temporário
   cupula.db         banco SQLite criptografado (SQLCipher)
   files/ab/<id>     anexos criptografados (ab = dois primeiros caracteres do id)
-  backups/<carimbo>/  cópias diárias
-  exports/<carimbo>/  exportações em claro, feitas a pedido
+  backups/<carimbo UTC>/  cópias diárias
+  exports/<carimbo UTC>/  exportações em claro, feitas a pedido
 ```
 
 ## Chaves e criptografia (ADR 0002)
@@ -143,18 +143,22 @@ Prefixo `/api/v1`. Todos os corpos e respostas têm schema Zod em `packages/cont
 | `POST /auth/logout`                                                               | encerra a sessão                                                               |
 | `POST /auth/lock`, `POST /auth/unlock`                                            | bloqueio manual e desbloqueio                                                  |
 | `POST /auth/change-password`                                                      | troca a senha (exige a atual) e encerra as outras sessões                      |
+| `GET /auth/session`                                                               | dono da sessão e validade (usado pelo portão de sessão do web)                 |
 | `GET /settings`, `PATCH /settings`                                                | preferências tipadas; trocar `backup.dir` exige `password` no corpo            |
 | `GET /activity`, `POST /activity/:id/undo`                                        | log de atividades com paginação por cursor; desfazer                           |
 | `POST /files`, `GET /files/:id`, `GET /files/:id/meta`, `DELETE /files/:id`       | upload multipart, conteúdo, metadados, exclusão lógica                         |
 | `GET /links`, `POST /links`, `DELETE /links/:id`                                  | vínculos genéricos                                                             |
 | `GET /tags`, `POST /tags`, `PATCH /tags/:id`, `DELETE /tags/:id`, `PUT /taggings` | tags                                                                           |
+| `GET /taggings`                                                                   | tags de uma entidade (`entityType` e `entityId`)                               |
 | `GET /life-areas`, `POST`, `PATCH /:id`, `DELETE /:id`                            | áreas da vida                                                                  |
-| `GET /reminders`, `POST`, `PATCH /:id`, `DELETE /:id`                             | lembretes                                                                      |
+| `PUT /life-areas/order`                                                           | grava a ordem inteira numa transação e numa única entrada de atividade         |
+| `GET /reminders`, `POST`, `PATCH /:id`, `DELETE /:id`                             | lembretes; a lista aceita `status` (vírgula) e pagina por cursor de `dueAt`    |
 | `GET /notifications`, `POST /notifications/:id/read`                              | notificações                                                                   |
 | `GET /search?q=`                                                                  | busca global FTS5                                                              |
 | `GET /backups`, `POST /backups`, `POST /backups/:id/verify`                       | lista, backup manual, verificação de integridade                               |
 | `POST /export`                                                                    | exportação completa em claro (exige `password`) para `data/exports/<carimbo>/` |
 | `GET /system/jobs`                                                                | estado do agendador                                                            |
+| `GET /openapi.json`                                                               | documento OpenAPI gerado a partir dos schemas Zod                              |
 
 Restauração de backup e importação de exportação rodam por linha de comando com o servidor parado (`npm run restore`, `npm run import`), porque trocam o banco inteiro.
 
@@ -171,12 +175,21 @@ Tabela `jobs` e um laço no processo (intervalo de 30 s). Cada tipo de tarefa re
 
 ## Backup e exportação (ADR 0005)
 
-- Backup: pasta `backups/<carimbo>/` com cópia consistente do banco com `VACUUM INTO` (a API de backup online do SQLite não funciona com banco cifrado nesta biblioteca; a cópia é gravada em arquivo temporário e renomeada no fim), `keystore.json`, os arquivos (ligação física quando possível, cópia quando não) e `manifest.json` com SHA-256 de cada item. Mantém os últimos 14 automáticos. Como banco e arquivos já são criptografados, o backup é sempre criptografado e depende da senha mestra.
+- Backup: pasta `backups/<carimbo UTC>/` com cópia consistente do banco com `VACUUM INTO` (a API de backup online do SQLite não funciona com banco cifrado nesta biblioteca; a cópia é gravada em arquivo temporário e renomeada no fim), `keystore.json`, os arquivos (ligação física quando possível, cópia quando não) e `manifest.json` com SHA-256 de cada item. Mantém os últimos 14 automáticos. Como banco e arquivos já são criptografados, o backup é sempre criptografado e depende da senha mestra. A pasta é montada em `.<carimbo>-<12 hex>.partial` e só recebe o nome final ao terminar; duas execuções no mesmo segundo recebem sufixo `-2`, `-3` e assim por diante, inclusive se o nome for tomado entre a conferência e o `rename`.
 - Verificação: confere o manifesto e abre a cópia do banco com `PRAGMA integrity_check`.
-- Exportação: JSON com todas as linhas de todas as tabelas e os arquivos decifrados. É em claro por definição; a interface avisa antes e pede a senha mestra.
+- Exportação: JSON com todas as linhas de todas as tabelas e os arquivos decifrados. É em claro por definição; a interface avisa antes e pede a senha mestra. Também usa pasta provisória (`<carimbo>.partial`), renomeada só ao concluir. Na abertura do cofre, pastas `*.partial` órfãs de exportação e backup são apagadas (só dentro da raiz, sem seguir ligação).
 - Pasta de backup: só caminho absoluto local (letra de unidade no Windows; `/` nos outros). Rede (UNC), `\\?\`, `\\.\`, relativo, `.`/`..`, caractere de controle, nome de dispositivo e pasta dentro de `files/` são recusados (`validateBackupDir`).
 - Limpeza: só apaga pasta com nome de carimbo, que não seja ligação/junção e cujo caminho real seja filho direto da raiz atual ou da padrão.
 - Importação: ignora `backups`, `jobs` e `sessions` (estado da máquina de origem).
+
+## Limitações conhecidas da fase 0
+
+Decisões aceitas agora, com o gatilho para rever (REV-0-08):
+
+- `VACUUM INTO`, `PRAGMA integrity_check` e a montagem da exportação rodam na thread principal do servidor. Durante um backup ou exportação, as outras requisições esperam. O custo é aceitável com o banco da fase 0 (dezenas de MB); a partir de ~100 MB, ou se um backup passar de ~500 ms, essas tarefas passam para `worker_threads` com conexão própria.
+- O download de arquivo e o upload fazem cópias em memória (`Uint8Array`, `formData`). O limite de 50 MiB por arquivo mantém isso sob controle; acima disso, o caminho vira streaming.
+- `index.html` é lido uma vez por processo; trocar o front compilado exige reiniciar o servidor (ou um novo deploy).
+- As configurações do usuário ficam em cache em memória enquanto o cofre está aberto; o cache é invalidado ao fim de `settings.patch`, com sucesso ou erro. Leitura feita fora da API (importação, restauração) não passa pelo cache, porque abre um cofre novo. `backup.dir` muda com senha mestra e o mesmo `patch` invalida, então a próxima requisição já vê o valor novo.
 
 ## Desenvolvimento
 

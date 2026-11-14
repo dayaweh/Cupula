@@ -47,5 +47,8 @@ export default defineConfig({
     // A CSP só aceita fontes e imagens da própria origem (font-src 'self'):
     // nenhum arquivo pode virar data: URI dentro do CSS.
     assetsInlineLimit: 0,
+    // As telas fora da Inicial têm blocos próprios; o limite confirma que nenhum
+    // bloco voltou a engordar sem necessidade.
+    chunkSizeWarningLimit: 500,
   },
 });
