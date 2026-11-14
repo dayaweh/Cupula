@@ -1,0 +1,27 @@
+{
+  "name": "@cupula/editor",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@cupula/contracts": "0.0.0",
+    "@tiptap/extension-details": "3.34.0",
+    "@tiptap/extension-drag-handle-react": "3.34.0",
+    "@tiptap/extension-highlight": "3.34.0",
+    "@tiptap/extension-link": "3.34.0",
+    "@tiptap/extension-list": "3.34.0",
+    "@tiptap/extension-placeholder": "3.34.0",
+    "@tiptap/extension-table": "3.34.0",
+    "@tiptap/extension-underline": "3.34.0",
+    "@tiptap/extension-unique-id": "3.34.0",
+    "@tiptap/pm": "3.34.0",
+    "@tiptap/react": "3.34.0",
+    "@tiptap/starter-kit": "3.34.0",
+    "dompurify": "3.4.17",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  }
+}
