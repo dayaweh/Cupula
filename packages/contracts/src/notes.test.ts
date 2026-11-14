@@ -47,6 +47,7 @@ import {
   pageVersionDetailSchema,
   pageVersionListSchema,
   pageVersionRestoreInputSchema,
+  pageVersionRestoreResultSchema,
   pageVersionSummarySchema,
   MAX_OWN_TEMPLATES,
   MAX_PAGE_DEPTH,
@@ -311,6 +312,25 @@ describe('versões: schemas da seção 5.2', () => {
     expect(pageVersionRestoreInputSchema.safeParse({ baseRevision: 3 }).success).toBe(true);
     expect(pageVersionRestoreInputSchema.safeParse({ baseRevision: 0 }).success).toBe(false);
     expect(pageVersionRestoreInputSchema.safeParse({}).success).toBe(false);
+  });
+
+  it('o resultado da restauração é o detalhe mais `restoredData` e `partial`', () => {
+    expect(
+      pageVersionRestoreResultSchema.safeParse({
+        ...details(),
+        restoredData: false,
+        partial: true,
+      }).success,
+    ).toBe(true);
+    // Os dois avisos são obrigatórios e booleanos.
+    expect(pageVersionRestoreResultSchema.safeParse(details()).success).toBe(false);
+    expect(
+      pageVersionRestoreResultSchema.safeParse({
+        ...details(),
+        restoredData: 'sim',
+        partial: false,
+      }).success,
+    ).toBe(false);
   });
 });
 

@@ -576,7 +576,16 @@ function utf8Bytes(value: string): number {
   return new TextEncoder().encode(value).byteLength;
 }
 
-/** Documento validado do editor. */
+/**
+ * Documento validado do editor.
+ *
+ * O `.meta()` do Zod é lido pelo gerador do OpenAPI (`@hono/zod-openapi`) e diz "não desça":
+ * o vocabulário é recursivo e tem `z.never()` e tuplas nas pontas, que o gerador não percorre
+ * (a deduplicação das uniões quebra em `Object.entries(null)`). O documento aparece no
+ * OpenAPI como objeto com esta descrição; quem valida de verdade é este schema, em runtime,
+ * exatamente como antes — `.meta()` não altera a validação. Ver `docs/contratos/fase-1.md`
+ * seção 6.1.
+ */
 export const editorDocSchema: z.ZodType<EditorDoc> = z
   .strictObject({
     type: z.literal('doc'),
@@ -616,6 +625,12 @@ export const editorDocSchema: z.ZodType<EditorDoc> = z
         message: `O documento passa de ${NOTE_LIMITS.contentBytes} bytes.`,
       });
     }
+  })
+  .meta({
+    type: 'object',
+    description:
+      'Documento do editor (JSON do ProseMirror). Vocabulário fechado validado no servidor; ' +
+      'ver docs/contratos/fase-1.md seção 6.1.',
   });
 
 function inlineToPlainText(content: readonly EditorInlineNode[] | undefined): string {

@@ -262,6 +262,19 @@ export const pageVersionRestoreInputSchema = z.strictObject({
 });
 export type PageVersionRestoreInput = z.infer<typeof pageVersionRestoreInputSchema>;
 
+/**
+ * `POST /pages/:id/versions/:versionId/restore`: o `PageDetail` mais os dois avisos da
+ * seção 4.3 — `restoredData` (os dados do bloco de banco de dados foram aplicados) e
+ * `partial` (a versão não coube em `data_json` e só o documento foi restaurado).
+ *
+ * O front compunha este schema localmente; agora ele vem de `contracts`.
+ */
+export const pageVersionRestoreResultSchema = pageDetailSchema.extend({
+  restoredData: z.boolean(),
+  partial: z.boolean(),
+});
+export type PageVersionRestoreResult = z.infer<typeof pageVersionRestoreResultSchema>;
+
 /* ------------------------------------------------------------------------------------------------
  * Vínculos, backlinks e grafo (seções 2.5, 2.15 e 5.2)
  * ---------------------------------------------------------------------------------------------- */
