@@ -1,0 +1,1079 @@
+import { createHash } from 'node:crypto';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
+import { docToPlainText, editorDocSchema, MAX_PAGE_DEPTH, NOTE_LIMITS } from '@cupula/contracts';
+import type {
+  EditorDoc,
+  PageAncestor,
+  PageCreateInput,
+  PageDetail,
+  PageList,
+  PageListQuery,
+  PageMoveInput,
+  PageSummary,
+  PageTrashQuery,
+  PageUpdateInput,
+} from '@cupula/contracts';
+import {
+  files,
+  newId,
+  noteTemplates,
+  pageContents,
+  pages,
+  scoped,
+  softDelete,
+  restore as restoreRow,
+  tagNameKey,
+  touch,
+} from '@cupula/db';
+import type { CupulaDatabase, JsonObject, JsonValue, Page as PageRow } from '@cupula/db';
+import type { Core } from '../core.ts';
+import { afterKeyCursor, toKeyPage } from '../core.ts';
+import type { Ctx } from '../ctx.ts';
+import { ConflictError, IntegrityError, NotFoundError, ValidationError } from '../errors.ts';
+import { assertBelowLimit, toJsonObject } from '../registry.ts';
+import type { UndoHandler } from '../registry.ts';
+
+/**
+ * `PagesService`, parte 1 (contrato da fase 1, seções 2.4, 2.7, 2.8, 2.9, 2.16 e 4.2): árvore
+ * de páginas, metadados, movimentação e lixeira.
+ *
+ * A hierarquia é a "pasta" (2.4): não existe tabela de pastas, e mover para uma pasta é mover
+ * para dentro de uma página. Conteúdo (`page_contents`) é assunto de `pages-content.ts` (B2);
+ * aqui a página nasce com um documento válido e ganha a linha de conteúdo na mesma transação.
+ */
+
+/** Teto de páginas vivas por usuário (seção 6.4). */
+const MAX_PAGES_PER_USER = 20_000;
+
+/** Tipos de atividade sem tabela própria (seção 3.4). */
+export const PAGE_MOVE_TYPE = 'page_move';
+export const PAGE_TRASH_TYPE = 'page_trash';
+
+const DEPTH_MESSAGE = `A árvore de páginas vai até ${MAX_PAGE_DEPTH} níveis.`;
+const ALREADY_TRASHED_MESSAGE = 'Esta página já está na lixeira.';
+const ALREADY_ACTIVE_MESSAGE = 'Esta página já está ativa.';
+const PARENT_TRASHED_MESSAGE = 'A página-mãe continua na lixeira.';
+const MISSING_MESSAGE = 'Página não encontrada.';
+
+/** Capa de página: só imagem raster (seção 6.3). SVG fica de fora mesmo com `fileId` válido. */
+const COVER_MIME_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/avif']);
+
+/* ------------------------------------------------------------------------------------------------
+ * Documento inicial e conteúdo derivado
+ * ---------------------------------------------------------------------------------------------- */
+
+/** Documento vazio válido: um parágrafo sem texto (o schema exige ao menos um bloco). */
+export function emptyPageDoc(): EditorDoc {
+  return {
+    type: 'doc',
+    attrs: { version: 1 },
+    content: [{ type: 'paragraph', attrs: { blockId: newId() } }],
+  };
+}
+
+/** JSON canônico (chaves ordenadas) para o `content_hash` ser estável (seção 2.1). */
+function canonicalJson(value: JsonValue): string {
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => canonicalJson(item)).join(',')}]`;
+  }
+  if (value !== null && typeof value === 'object') {
+    const keys = Object.keys(value).sort();
+    return `{${keys
+      .map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key] ?? null)}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
+/** SHA-256 do JSON canônico do documento (seção 2.1). */
+export function pageContentHash(doc: EditorDoc): string {
+  return createHash('sha256')
+    .update(canonicalJson(toJsonObject(doc)), 'utf8')
+    .digest('hex');
+}
+
+export interface StoredPageContent {
+  readonly json: JsonObject;
+  readonly text: string;
+  readonly bytes: number;
+  readonly hash: string;
+}
+
+/**
+ * O que vai para `page_contents` a partir do documento: JSON, texto derivado truncado em
+ * 100 000 caracteres, tamanho em bytes e hash (seção 2.1). Exportado para a parte 2 do
+ * serviço reusar a mesma conversão.
+ */
+export function storedPageContent(doc: EditorDoc): StoredPageContent {
+  const json = toJsonObject(doc);
+  const text = docToPlainText(doc).slice(0, NOTE_LIMITS.storedTextLength);
+  const bytes = Buffer.byteLength(JSON.stringify(json), 'utf8');
+  return { json, text, bytes, hash: pageContentHash(doc) };
+}
+
+function parseDoc(value: unknown): EditorDoc {
+  const parsed = editorDocSchema.safeParse(value);
+  if (!parsed.success) {
+    throw new ValidationError(parsed.error.issues[0]?.message ?? 'Documento da nota inválido.');
+  }
+  return parsed.data;
+}
+
+/* ------------------------------------------------------------------------------------------------
+ * Modelos (o catálogo embutido é instalado pela tarefa de modelos, B5)
+ * ---------------------------------------------------------------------------------------------- */
+
+export type BuiltinNoteTemplateDoc = (ref: string) => EditorDoc | null;
+
+let builtinNoteTemplates: BuiltinNoteTemplateDoc | null = null;
+
+/**
+ * Instala o catálogo de modelos embutidos (seção 2.12). A tarefa de modelos (B5) chama esta
+ * função ao carregar o catálogo; até lá, `b.<slug>` não resolve e a criação recusa com 404.
+ * Modelos próprios já funcionam sem catálogo, porque vivem em `note_templates`.
+ */
+export function registerBuiltinNoteTemplates(source: BuiltinNoteTemplateDoc): void {
+  builtinNoteTemplates = source;
+}
+
+/* ------------------------------------------------------------------------------------------------
+ * Leitura de linhas
+ * ---------------------------------------------------------------------------------------------- */
+
+function pageRowById(db: CupulaDatabase, userId: string, id: string): PageRow | undefined {
+  return db
+    .select()
+    .from(pages)
+    .where(and(eq(pages.userId, userId), eq(pages.id, id)))
+    .get();
+}
+
+function findLive(db: CupulaDatabase, userId: string, id: string): PageRow {
+  const row = db
+    .select()
+    .from(pages)
+    .where(and(scoped(pages, userId), eq(pages.id, id)))
+    .get();
+  if (row === undefined) {
+    throw new NotFoundError(MISSING_MESSAGE);
+  }
+  return row;
+}
+
+/** Inclui páginas na lixeira: necessário para restaurar e retratar a subárvore. */
+function findAny(db: CupulaDatabase, userId: string, id: string): PageRow {
+  const row = pageRowById(db, userId, id);
+  if (row === undefined) {
+    throw new NotFoundError(MISSING_MESSAGE);
+  }
+  return row;
+}
+
+function isAlive(db: CupulaDatabase, userId: string, id: string): boolean {
+  const row = db
+    .select({ deletedAt: pages.deletedAt })
+    .from(pages)
+    .where(and(eq(pages.userId, userId), eq(pages.id, id)))
+    .get();
+  return row !== undefined && row.deletedAt === null;
+}
+
+/** Irmãos vivos em ordem de `position` (o id desempata posições repetidas). */
+function siblingRows(
+  db: CupulaDatabase,
+  userId: string,
+  parentId: string | null,
+  excludeId?: string,
+): PageRow[] {
+  return db
+    .select()
+    .from(pages)
+    .where(
+      and(
+        scoped(pages, userId),
+        parentId === null ? isNull(pages.parentId) : eq(pages.parentId, parentId),
+        excludeId === undefined ? undefined : ne(pages.id, excludeId),
+      ),
+    )
+    .orderBy(asc(pages.position), asc(pages.id))
+    .all();
+}
+
+/** Reordena os irmãos vivos de um pai para `position = índice`. */
+function reindexSiblings(
+  db: CupulaDatabase,
+  userId: string,
+  parentId: string | null,
+  now: number,
+): void {
+  siblingRows(db, userId, parentId).forEach((row, index) => {
+    if (row.position !== index) {
+      db.update(pages)
+        .set({ position: index, ...touch(now) })
+        .where(and(eq(pages.userId, userId), eq(pages.id, row.id)))
+        .run();
+    }
+  });
+}
+
+/**
+ * Subárvore inteira em largura, **incluindo** páginas na lixeira (seção 2.9). A ordem é
+ * determinística (pai antes dos filhos, `position`, id), o que deixa o retrato do desfazer
+ * comparável campo a campo.
+ */
+function subtreeRows(db: CupulaDatabase, userId: string, rootId: string): PageRow[] {
+  const root = findAny(db, userId, rootId);
+  const rows: PageRow[] = [root];
+  const seen = new Set<string>([root.id]);
+  for (let index = 0; index < rows.length; index += 1) {
+    const parent = rows[index];
+    if (parent === undefined) {
+      break;
+    }
+    const children = db
+      .select()
+      .from(pages)
+      .where(and(eq(pages.userId, userId), eq(pages.parentId, parent.id)))
+      .orderBy(asc(pages.position), asc(pages.id))
+      .all();
+    for (const child of children) {
+      if (!seen.has(child.id)) {
+        seen.add(child.id);
+        rows.push(child);
+      }
+    }
+  }
+  return rows;
+}
+
+/** Profundidade da página (raiz = 1), com guarda contra ciclo em dado corrompido. */
+function depthOf(db: CupulaDatabase, userId: string, pageId: string): number {
+  let depth = 0;
+  let current: string | null = pageId;
+  const seen = new Set<string>();
+  while (current !== null) {
+    if (seen.has(current)) {
+      throw new ConflictError('A árvore de páginas tem um ciclo.');
+    }
+    seen.add(current);
+    depth += 1;
+    if (depth > MAX_PAGE_DEPTH) {
+      throw new ConflictError(DEPTH_MESSAGE);
+    }
+    const row = db
+      .select({ parentId: pages.parentId })
+      .from(pages)
+      .where(and(eq(pages.userId, userId), eq(pages.id, current)))
+      .get();
+    if (row === undefined) {
+      throw new NotFoundError(MISSING_MESSAGE);
+    }
+    current = row.parentId;
+  }
+  return depth;
+}
+
+/** Número de níveis abaixo da página, contando ela (folha = 1). Inclui a lixeira. */
+function subtreeHeight(db: CupulaDatabase, userId: string, pageId: string): number {
+  let height = 0;
+  let level: string[] = [pageId];
+  const seen = new Set<string>();
+  while (level.length > 0) {
+    height += 1;
+    if (height > MAX_PAGE_DEPTH) {
+      throw new ConflictError(DEPTH_MESSAGE);
+    }
+    const next: string[] = [];
+    for (const current of level) {
+      if (seen.has(current)) {
+        continue;
+      }
+      seen.add(current);
+      const children = db
+        .select({ id: pages.id })
+        .from(pages)
+        .where(and(eq(pages.userId, userId), eq(pages.parentId, current)))
+        .all();
+      for (const child of children) {
+        if (!seen.has(child.id)) {
+          next.push(child.id);
+        }
+      }
+    }
+    level = next;
+  }
+  return height;
+}
+
+/** `position` fica entre 0 e o fim da lista; a interface manda o índice de destino. */
+function clampPosition(position: number, length: number): number {
+  return position > length ? length : position;
+}
+
+/** Contagem de filhas vivas por página-mãe, para `hasChildren`/`childCount`. */
+function childCounts(
+  db: CupulaDatabase,
+  userId: string,
+  ids: readonly string[],
+): Map<string, number> {
+  const result = new Map<string, number>();
+  if (ids.length === 0) {
+    return result;
+  }
+  const rows = db
+    .select({ parentId: pages.parentId, total: sql<number>`count(*)` })
+    .from(pages)
+    .where(and(scoped(pages, userId), inArray(pages.parentId, [...ids])))
+    .groupBy(pages.parentId)
+    .all();
+  for (const row of rows) {
+    if (row.parentId !== null) {
+      result.set(row.parentId, row.total);
+    }
+  }
+  return result;
+}
+
+function toSummary(row: PageRow, childCount: number): PageSummary {
+  return {
+    id: row.id,
+    parentId: row.parentId,
+    title: row.title,
+    icon: row.icon,
+    coverFileId: row.coverFileId,
+    coverColor: row.coverColor,
+    position: row.position,
+    isFavorite: row.isFavorite,
+    isPinned: row.isPinned,
+    inboxedAt: row.inboxedAt,
+    contentUpdatedAt: row.contentUpdatedAt,
+    hasChildren: childCount > 0,
+    childCount,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    deletedAt: row.deletedAt,
+  };
+}
+
+/** Trilha da interface: raiz primeiro, pai imediato por último (até 32). */
+function ancestorsOf(db: CupulaDatabase, userId: string, row: PageRow): PageAncestor[] {
+  const ancestors: PageAncestor[] = [];
+  const seen = new Set<string>([row.id]);
+  let parentId = row.parentId;
+  while (parentId !== null && ancestors.length < MAX_PAGE_DEPTH) {
+    if (seen.has(parentId)) {
+      break;
+    }
+    seen.add(parentId);
+    const parent = db
+      .select({
+        id: pages.id,
+        title: pages.title,
+        icon: pages.icon,
+        parentId: pages.parentId,
+      })
+      .from(pages)
+      .where(and(eq(pages.userId, userId), eq(pages.id, parentId)))
+      .get();
+    if (parent === undefined) {
+      break;
+    }
+    ancestors.push({ id: parent.id, title: parent.title, icon: parent.icon });
+    parentId = parent.parentId;
+  }
+  return ancestors.reverse();
+}
+
+function detailOf(db: CupulaDatabase, userId: string, row: PageRow): PageDetail {
+  const content = db
+    .select()
+    .from(pageContents)
+    .where(and(scoped(pageContents, userId), eq(pageContents.pageId, row.id)))
+    .get();
+  if (content === undefined) {
+    throw new NotFoundError('O conteúdo da página não foi encontrado.');
+  }
+  const doc = editorDocSchema.safeParse(content.contentJson);
+  if (!doc.success) {
+    throw new IntegrityError('O conteúdo da página está corrompido.');
+  }
+  const counts = childCounts(db, userId, [row.id]);
+  return {
+    ...toSummary(row, counts.get(row.id) ?? 0),
+    doc: doc.data,
+    revision: content.revision,
+    ancestors: ancestorsOf(db, userId, row),
+  };
+}
+
+/* ------------------------------------------------------------------------------------------------
+ * Retratos e desfazer (seção 3.4)
+ * ---------------------------------------------------------------------------------------------- */
+
+export interface PageMoveSnapshot {
+  readonly pageId: string;
+  readonly parentId: string | null;
+  readonly position: number;
+  readonly siblings: readonly { readonly id: string; readonly position: number }[];
+}
+
+function pageMoveSnapshot(db: CupulaDatabase, userId: string, pageId: string): JsonObject | null {
+  const row = pageRowById(db, userId, pageId);
+  // Página na lixeira não se move: o retrato nulo transforma o desfazer em conflito.
+  if (row === undefined || row.deletedAt !== null) {
+    return null;
+  }
+  return {
+    pageId: row.id,
+    parentId: row.parentId,
+    position: row.position,
+    siblings: siblingRows(db, userId, row.parentId).map((sibling) => ({
+      id: sibling.id,
+      position: sibling.position,
+    })),
+  };
+}
+
+function pageTrashSnapshot(db: CupulaDatabase, userId: string, pageId: string): JsonObject | null {
+  const row = pageRowById(db, userId, pageId);
+  if (row === undefined) {
+    return null;
+  }
+  return {
+    pageId: row.id,
+    trashed: row.deletedAt !== null,
+    ids: subtreeRows(db, userId, row.id).map((child) => child.id),
+  };
+}
+
+function readNullableString(snapshot: JsonObject, key: string): string | null {
+  const value = snapshot[key];
+  if (value === null) {
+    return null;
+  }
+  if (typeof value !== 'string') {
+    throw new ValidationError('Retrato da página inválido.');
+  }
+  return value;
+}
+
+function readPosition(snapshot: JsonObject, key: string): number {
+  const value = snapshot[key];
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+    throw new ValidationError('Retrato da página inválido.');
+  }
+  return value;
+}
+
+function readBoolean(snapshot: JsonObject, key: string): boolean {
+  const value = snapshot[key];
+  if (typeof value !== 'boolean') {
+    throw new ValidationError('Retrato da página inválido.');
+  }
+  return value;
+}
+
+function readSiblings(
+  snapshot: JsonObject,
+): readonly { readonly id: string; readonly position: number }[] {
+  const { siblings } = snapshot;
+  if (!Array.isArray(siblings)) {
+    throw new ValidationError('Retrato da página inválido.');
+  }
+  return siblings.map((entry) => {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+      throw new ValidationError('Retrato da página inválido.');
+    }
+    const id = entry['id'];
+    const position = entry['position'];
+    if (
+      typeof id !== 'string' ||
+      typeof position !== 'number' ||
+      !Number.isSafeInteger(position) ||
+      position < 0
+    ) {
+      throw new ValidationError('Retrato da página inválido.');
+    }
+    return { id, position };
+  });
+}
+
+function readIds(snapshot: JsonObject): string[] {
+  const { ids } = snapshot;
+  if (!Array.isArray(ids)) {
+    throw new ValidationError('Retrato da página inválido.');
+  }
+  const result: string[] = [];
+  for (const value of ids) {
+    if (typeof value !== 'string' || value.length === 0) {
+      throw new ValidationError('Retrato da página inválido.');
+    }
+    result.push(value);
+  }
+  return result;
+}
+
+/**
+ * Desfazer de mover: volta o nó ao pai anterior e devolve a posição dos irmãos antigos. O
+ * pai que o nó deixa agora é compactado para não ficar com buraco na ordem.
+ */
+export const pageMoveUndo: UndoHandler = {
+  type: PAGE_MOVE_TYPE,
+  snapshot(db, userId, entityId) {
+    return pageMoveSnapshot(db, userId, entityId);
+  },
+  restore(db, userId, entityId, snapshot, now) {
+    const parentId = readNullableString(snapshot, 'parentId');
+    const position = readPosition(snapshot, 'position');
+    const siblings = readSiblings(snapshot);
+    const row = pageRowById(db, userId, entityId);
+    if (row === undefined) {
+      throw new ValidationError('Retrato da página inválido.');
+    }
+    const currentParentId = row.parentId;
+    db.update(pages)
+      .set({ parentId, position, ...touch(now) })
+      .where(and(eq(pages.userId, userId), eq(pages.id, entityId)))
+      .run();
+    if (currentParentId !== parentId) {
+      reindexSiblings(db, userId, currentParentId, now);
+    }
+    for (const sibling of siblings) {
+      db.update(pages)
+        .set({ position: sibling.position, ...touch(now) })
+        .where(and(eq(pages.userId, userId), eq(pages.id, sibling.id), isNull(pages.deletedAt)))
+        .run();
+    }
+  },
+};
+
+/**
+ * Desfazer de mover para a lixeira — e também de restaurar, já que os dois são o mesmo tipo
+ * de estado. `snapshot.trashed` ordena o alvo: verdadeiro põe na lixeira, falso tira.
+ */
+export const pageTrashUndo: UndoHandler = {
+  type: PAGE_TRASH_TYPE,
+  snapshot(db, userId, entityId) {
+    return pageTrashSnapshot(db, userId, entityId);
+  },
+  restore(db, userId, _entityId, snapshot, now) {
+    const trashed = readBoolean(snapshot, 'trashed');
+    const ids = readIds(snapshot);
+    if (ids.length === 0) {
+      return;
+    }
+    db.update(pages)
+      .set({
+        deletedAt: trashed ? now : null,
+        updatedAt: now,
+      })
+      .where(and(eq(pages.userId, userId), inArray(pages.id, ids)))
+      .run();
+  },
+};
+
+/* ------------------------------------------------------------------------------------------------
+ * Serviço
+ * ---------------------------------------------------------------------------------------------- */
+
+/** `GET /pages/recent`: só o teto, sem cursor (seção 5.1). */
+export interface PageRecentQuery {
+  readonly limit: number;
+}
+
+/** Cursor das listas curtas de páginas (`favoritos`, `Caixa de Entrada`, `lixeira`). */
+export type PageCursorQuery = Pick<PageTrashQuery, 'cursor' | 'limit'>;
+
+export interface PagesService {
+  /** Filhas de um pai; `parentId` ausente = raízes (seção 2.4). */
+  list(ctx: Ctx, query: PageListQuery): PageList;
+  /** `GET /pages/favorites`. */
+  listFavorites(ctx: Ctx, query: PageCursorQuery): PageList;
+  /** `GET /pages/inbox`: captura rápida ainda não organizada (seção 2.16). */
+  listInbox(ctx: Ctx, query: PageCursorQuery): PageList;
+  /** `GET /pages/recent`: por `content_updated_at` (seção 5.1). */
+  listRecent(ctx: Ctx, query: PageRecentQuery): PageList;
+  /** `GET /pages/trash`: inclui `deletedAt` e `parentId` (seção 5.1). */
+  listTrash(ctx: Ctx, query: PageCursorQuery): PageList;
+  /** Metadados + documento + revisão + ancestrais. */
+  get(ctx: Ctx, id: string): PageDetail;
+  create(ctx: Ctx, input: PageCreateInput): PageDetail;
+  update(ctx: Ctx, id: string, input: PageUpdateInput): PageSummary;
+  move(ctx: Ctx, id: string, input: PageMoveInput): PageSummary;
+  /** Move a página e a subárvore para a lixeira; devolve quantas foram movidas. */
+  trash(ctx: Ctx, id: string): { trashed: number };
+  /** Restaura a subárvore; recusa quando a página-mãe continua na lixeira. */
+  restore(ctx: Ctx, id: string): PageDetail;
+}
+
+export function createPagesService(core: Core): PagesService {
+  const { db } = core;
+
+  function summaryOf(ctx: Ctx, row: PageRow): PageSummary {
+    const counts = childCounts(db, ctx.userId, [row.id]);
+    return toSummary(row, counts.get(row.id) ?? 0);
+  }
+
+  function initialDoc(ctx: Ctx, input: PageCreateInput): EditorDoc {
+    if (input.doc !== undefined && input.templateRef !== undefined) {
+      throw new ValidationError('Informe o documento ou o modelo, não os dois.');
+    }
+    if (input.doc !== undefined) {
+      return parseDoc(input.doc);
+    }
+    if (input.templateRef !== undefined) {
+      if (input.templateRef.startsWith('b.')) {
+        const builtin = builtinNoteTemplates?.(input.templateRef) ?? null;
+        if (builtin === null) {
+          throw new NotFoundError('Modelo não encontrado.');
+        }
+        return parseDoc(builtin);
+      }
+      const template = db
+        .select({ contentJson: noteTemplates.contentJson })
+        .from(noteTemplates)
+        .where(and(scoped(noteTemplates, ctx.userId), eq(noteTemplates.id, input.templateRef)))
+        .get();
+      if (template === undefined) {
+        throw new NotFoundError('Modelo não encontrado.');
+      }
+      return parseDoc(template.contentJson);
+    }
+    return emptyPageDoc();
+  }
+
+  function coverFileAllowed(ctx: Ctx, fileId: string): void {
+    const file = db
+      .select({ mime: files.mime })
+      .from(files)
+      .where(and(scoped(files, ctx.userId), eq(files.id, fileId)))
+      .get();
+    if (file === undefined) {
+      throw new NotFoundError('Arquivo da capa não encontrado.');
+    }
+    if (!COVER_MIME_TYPES.has(file.mime)) {
+      throw new ValidationError('A capa precisa ser uma imagem PNG, JPEG, WebP ou AVIF.');
+    }
+  }
+
+  return {
+    list(ctx, query) {
+      if (query.parentId !== undefined) {
+        findLive(db, ctx.userId, query.parentId);
+      }
+      const parentCondition =
+        query.parentId === undefined ? isNull(pages.parentId) : eq(pages.parentId, query.parentId);
+      const rows = db
+        .select()
+        .from(pages)
+        .where(
+          and(
+            scoped(pages, ctx.userId),
+            parentCondition,
+            // Captura rápida aparece na Caixa de Entrada, não na árvore (seção 2.16).
+            isNull(pages.inboxedAt),
+            afterKeyCursor(pages.position, pages.id, query.cursor, 'asc'),
+          ),
+        )
+        .orderBy(asc(pages.position), asc(pages.id))
+        .limit(query.limit + 1)
+        .all();
+      const counts = childCounts(
+        db,
+        ctx.userId,
+        rows.map((row) => row.id),
+      );
+      return toKeyPage(
+        rows,
+        query.limit,
+        (row) => row.position,
+        (row) => toSummary(row, counts.get(row.id) ?? 0),
+      );
+    },
+
+    listFavorites(ctx, query) {
+      const rows = db
+        .select()
+        .from(pages)
+        .where(
+          and(
+            scoped(pages, ctx.userId),
+            eq(pages.isFavorite, true),
+            afterKeyCursor(pages.updatedAt, pages.id, query.cursor, 'desc'),
+          ),
+        )
+        .orderBy(desc(pages.updatedAt), desc(pages.id))
+        .limit(query.limit + 1)
+        .all();
+      const counts = childCounts(
+        db,
+        ctx.userId,
+        rows.map((row) => row.id),
+      );
+      return toKeyPage(
+        rows,
+        query.limit,
+        (row) => row.updatedAt,
+        (row) => toSummary(row, counts.get(row.id) ?? 0),
+      );
+    },
+
+    listInbox(ctx, query) {
+      const rows = db
+        .select()
+        .from(pages)
+        .where(
+          and(
+            scoped(pages, ctx.userId),
+            isNotNull(pages.inboxedAt),
+            afterKeyCursor(pages.inboxedAt, pages.id, query.cursor, 'desc'),
+          ),
+        )
+        .orderBy(desc(pages.inboxedAt), desc(pages.id))
+        .limit(query.limit + 1)
+        .all();
+      const counts = childCounts(
+        db,
+        ctx.userId,
+        rows.map((row) => row.id),
+      );
+      return toKeyPage(
+        rows,
+        query.limit,
+        (row) => row.inboxedAt ?? 0,
+        (row) => toSummary(row, counts.get(row.id) ?? 0),
+      );
+    },
+
+    listRecent(ctx, query) {
+      const rows = db
+        .select()
+        .from(pages)
+        .where(and(scoped(pages, ctx.userId), isNotNull(pages.contentUpdatedAt)))
+        .orderBy(desc(pages.contentUpdatedAt), desc(pages.id))
+        .limit(query.limit)
+        .all();
+      const counts = childCounts(
+        db,
+        ctx.userId,
+        rows.map((row) => row.id),
+      );
+      return {
+        items: rows.map((row) => toSummary(row, counts.get(row.id) ?? 0)),
+        nextCursor: null,
+      };
+    },
+
+    listTrash(ctx, query) {
+      const rows = db
+        .select()
+        .from(pages)
+        .where(
+          and(
+            eq(pages.userId, ctx.userId),
+            isNotNull(pages.deletedAt),
+            afterKeyCursor(pages.deletedAt, pages.id, query.cursor, 'desc'),
+          ),
+        )
+        .orderBy(desc(pages.deletedAt), desc(pages.id))
+        .limit(query.limit + 1)
+        .all();
+      const counts = childCounts(
+        db,
+        ctx.userId,
+        rows.map((row) => row.id),
+      );
+      return toKeyPage(
+        rows,
+        query.limit,
+        (row) => row.deletedAt ?? 0,
+        (row) => toSummary(row, counts.get(row.id) ?? 0),
+      );
+    },
+
+    get(ctx, id) {
+      return detailOf(db, ctx.userId, findLive(db, ctx.userId, id));
+    },
+
+    create(ctx, input) {
+      const id = newId();
+      return core.mutate(
+        ctx,
+        { action: 'create', entityType: 'page', entityId: id, summary: 'Página criada' },
+        () => {
+          assertBelowLimit(
+            db,
+            pages,
+            ctx.userId,
+            MAX_PAGES_PER_USER,
+            'Limite de páginas atingido.',
+          );
+          // `inbox: true` grava `inboxed_at` e ignora `parentId` (seção 2.16).
+          const parentId = input.inbox === true ? null : (input.parentId ?? null);
+          let parentDepth = 0;
+          if (parentId !== null) {
+            findLive(db, ctx.userId, parentId);
+            parentDepth = depthOf(db, ctx.userId, parentId);
+          }
+          if (parentDepth + 1 > MAX_PAGE_DEPTH) {
+            throw new ConflictError(DEPTH_MESSAGE);
+          }
+
+          const now = ctx.now();
+          const doc = initialDoc(ctx, input);
+          const stored = storedPageContent(doc);
+          const title = input.title ?? '';
+          const siblings = siblingRows(db, ctx.userId, parentId);
+          const insertAt =
+            input.position === undefined
+              ? siblings.length
+              : clampPosition(input.position, siblings.length);
+
+          db.insert(pages)
+            .values({
+              id,
+              userId: ctx.userId,
+              createdAt: now,
+              updatedAt: now,
+              parentId,
+              title,
+              titleKey: tagNameKey(title),
+              icon: input.icon ?? null,
+              position: insertAt,
+              inboxedAt: input.inbox === true ? now : null,
+              // A criação já grava conteúdo: é a primeira edição da nota (seção 3.1).
+              contentUpdatedAt: now,
+            })
+            .run();
+          db.insert(pageContents)
+            .values({
+              userId: ctx.userId,
+              createdAt: now,
+              updatedAt: now,
+              pageId: id,
+              contentJson: stored.json,
+              contentText: stored.text,
+              contentBytes: stored.bytes,
+              contentHash: stored.hash,
+              revision: 1,
+            })
+            .run();
+
+          // Abrir espaço na posição pedida: os irmãos a partir dela andam um passo.
+          siblings.forEach((sibling, index) => {
+            const target = index < insertAt ? index : index + 1;
+            if (sibling.position !== target) {
+              db.update(pages)
+                .set({ position: target, ...touch(now) })
+                .where(and(eq(pages.userId, ctx.userId), eq(pages.id, sibling.id)))
+                .run();
+            }
+          });
+
+          return detailOf(db, ctx.userId, findLive(db, ctx.userId, id));
+        },
+      );
+    },
+
+    update(ctx, id, input) {
+      return core.mutate(
+        ctx,
+        { action: 'update', entityType: 'page', entityId: id, summary: 'Página alterada' },
+        () => {
+          findLive(db, ctx.userId, id);
+          if (input.coverFileId !== undefined && input.coverFileId !== null) {
+            coverFileAllowed(ctx, input.coverFileId);
+          }
+          db.update(pages)
+            .set({
+              ...(input.title === undefined
+                ? {}
+                : { title: input.title, titleKey: tagNameKey(input.title) }),
+              ...(input.icon === undefined ? {} : { icon: input.icon }),
+              ...(input.coverFileId === undefined ? {} : { coverFileId: input.coverFileId }),
+              ...(input.coverColor === undefined ? {} : { coverColor: input.coverColor }),
+              ...(input.isFavorite === undefined ? {} : { isFavorite: input.isFavorite }),
+              ...(input.isPinned === undefined ? {} : { isPinned: input.isPinned }),
+              ...touch(ctx.now()),
+            })
+            .where(and(eq(pages.userId, ctx.userId), eq(pages.id, id)))
+            .run();
+          return summaryOf(ctx, findLive(db, ctx.userId, id));
+        },
+      );
+    },
+
+    move(ctx, id, input) {
+      return core.mutate(
+        ctx,
+        {
+          action: 'update',
+          entityType: PAGE_MOVE_TYPE,
+          entityId: id,
+          summary: 'Página movida',
+          snapshot: () => pageMoveSnapshot(db, ctx.userId, id),
+        },
+        () => {
+          // Todas as checagens rodam dentro da transação do mutate (risco R12): duas abas
+          // movendo ao mesmo tempo não conseguem criar um ciclo.
+          const row = findLive(db, ctx.userId, id);
+          const parentId = input.parentId;
+          if (parentId === id) {
+            throw new ConflictError('Não é possível mover a página para dentro dela mesma.');
+          }
+          let parentDepth = 0;
+          if (parentId !== null) {
+            findLive(db, ctx.userId, parentId);
+            if (isDescendant(db, ctx.userId, id, parentId)) {
+              throw new ConflictError(
+                'Não é possível mover a página para dentro de uma página sua descendente.',
+              );
+            }
+            parentDepth = depthOf(db, ctx.userId, parentId);
+          }
+          if (parentDepth + subtreeHeight(db, ctx.userId, id) > MAX_PAGE_DEPTH) {
+            throw new ConflictError(DEPTH_MESSAGE);
+          }
+
+          const now = ctx.now();
+          const oldParentId = row.parentId;
+          const target = siblingRows(db, ctx.userId, parentId, id);
+          const insertAt = clampPosition(input.position, target.length);
+          const orderedIds = target.map((sibling) => sibling.id);
+          orderedIds.splice(insertAt, 0, id);
+
+          // Organizar a captura rápida tira a página da Caixa de Entrada (seção 2.16).
+          db.update(pages)
+            .set({ parentId, position: insertAt, inboxedAt: null, ...touch(now) })
+            .where(and(eq(pages.userId, ctx.userId), eq(pages.id, id)))
+            .run();
+
+          if (oldParentId !== parentId) {
+            reindexSiblings(db, ctx.userId, oldParentId, now);
+          }
+          const previous = new Map(target.map((sibling) => [sibling.id, sibling.position]));
+          orderedIds.forEach((siblingId, index) => {
+            if (siblingId === id || previous.get(siblingId) === index) {
+              return;
+            }
+            db.update(pages)
+              .set({ position: index, ...touch(now) })
+              .where(and(eq(pages.userId, ctx.userId), eq(pages.id, siblingId)))
+              .run();
+          });
+
+          return summaryOf(ctx, findLive(db, ctx.userId, id));
+        },
+      );
+    },
+
+    trash(ctx, id) {
+      return core.mutate(
+        ctx,
+        {
+          action: 'delete',
+          entityType: PAGE_TRASH_TYPE,
+          entityId: id,
+          summary: 'Página movida para a lixeira',
+          snapshot: () => pageTrashSnapshot(db, ctx.userId, id),
+        },
+        () => {
+          const row = findAny(db, ctx.userId, id);
+          if (row.deletedAt !== null) {
+            throw new ConflictError(ALREADY_TRASHED_MESSAGE);
+          }
+          const now = ctx.now();
+          let trashed = 0;
+          for (const child of subtreeRows(db, ctx.userId, id)) {
+            if (child.deletedAt !== null) {
+              continue;
+            }
+            db.update(pages)
+              .set(softDelete(now))
+              .where(
+                and(eq(pages.userId, ctx.userId), eq(pages.id, child.id), isNull(pages.deletedAt)),
+              )
+              .run();
+            trashed += 1;
+          }
+          return { trashed };
+        },
+      );
+    },
+
+    restore(ctx, id) {
+      core.mutate(
+        ctx,
+        {
+          action: 'restore',
+          entityType: PAGE_TRASH_TYPE,
+          entityId: id,
+          summary: 'Página restaurada da lixeira',
+          snapshot: () => pageTrashSnapshot(db, ctx.userId, id),
+        },
+        () => {
+          const row = findAny(db, ctx.userId, id);
+          if (row.deletedAt === null) {
+            throw new ConflictError(ALREADY_ACTIVE_MESSAGE);
+          }
+          if (row.parentId !== null) {
+            const parent = findAny(db, ctx.userId, row.parentId);
+            if (parent.deletedAt !== null) {
+              throw new ConflictError(PARENT_TRASHED_MESSAGE);
+            }
+          }
+          const now = ctx.now();
+          const restored = new Set<string>();
+          // Pai antes dos filhos: uma página só volta se o pai dela já está vivo (seção 2.9).
+          for (const child of subtreeRows(db, ctx.userId, id)) {
+            const parentOk =
+              child.parentId === null ||
+              restored.has(child.parentId) ||
+              isAlive(db, ctx.userId, child.parentId);
+            if (!parentOk) {
+              continue;
+            }
+            db.update(pages)
+              .set(restoreRow(now))
+              .where(and(eq(pages.userId, ctx.userId), eq(pages.id, child.id)))
+              .run();
+            restored.add(child.id);
+          }
+        },
+      );
+      return detailOf(db, ctx.userId, findLive(db, ctx.userId, id));
+    },
+  };
+}
+
+/**
+ * `newParentId` está dentro da subárvore de `pageId`? A checagem sobe do pai proposto até a
+ * raiz e é chamada dentro da transação do `move` (risco R12).
+ */
+function isDescendant(
+  db: CupulaDatabase,
+  userId: string,
+  pageId: string,
+  newParentId: string,
+): boolean {
+  let current: string | null = newParentId;
+  const seen = new Set<string>();
+  let steps = 0;
+  while (current !== null && steps <= MAX_PAGE_DEPTH) {
+    if (current === pageId) {
+      return true;
+    }
+    if (seen.has(current)) {
+      return false;
+    }
+    seen.add(current);
+    steps += 1;
+    const row = db
+      .select({ parentId: pages.parentId })
+      .from(pages)
+      .where(and(eq(pages.userId, userId), eq(pages.id, current)))
+      .get();
+    current = row === undefined ? null : row.parentId;
+  }
+  return false;
+}

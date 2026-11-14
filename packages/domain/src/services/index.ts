@@ -18,6 +18,8 @@ import { createLinksService } from './links.ts';
 import type { LinksService } from './links.ts';
 import { createNotificationsService } from './notifications.ts';
 import type { NotificationsService } from './notifications.ts';
+import { createPagesService, pageMoveUndo, pageTrashUndo } from './pages.ts';
+import type { PagesService } from './pages.ts';
 import { createRemindersService } from './reminders.ts';
 import type { RemindersService } from './reminders.ts';
 import { createSearchService } from './search.ts';
@@ -39,9 +41,13 @@ export interface Services {
   readonly search: SearchService;
   readonly backups: BackupsService;
   readonly exporter: ExporterService;
+  readonly pages: PagesService;
 }
 
 export function createServices(core: Core): Services {
+  // Estados que não são uma linha de tabela ganham o desfazer do registro (seção 3.4).
+  core.registry.registerUndoHandler(pageMoveUndo);
+  core.registry.registerUndoHandler(pageTrashUndo);
   return {
     settings: createSettingsService(core),
     activity: createActivityService(core),
@@ -54,6 +60,7 @@ export function createServices(core: Core): Services {
     search: createSearchService(core),
     backups: createBackupsService(core),
     exporter: createExporterService(core),
+    pages: createPagesService(core),
   };
 }
 
@@ -157,6 +164,7 @@ export type {
   LifeAreasService,
   LinksService,
   NotificationsService,
+  PagesService,
   RemindersService,
   SearchService,
   SettingsService,
