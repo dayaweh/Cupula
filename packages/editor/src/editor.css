@@ -682,9 +682,327 @@ img.ProseMirror-separator {
   cursor: not-allowed;
 }
 
+/* ---- Barra de formatação e diálogo de link (seções 7.5 e 7.6) ---- */
+
+.note-toolbar-shell {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 20;
+  display: flex;
+  gap: 0.25rem;
+  align-items: center;
+  margin-block-end: 0.75rem;
+  padding: 0.25rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.note-toolbar {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 0.15rem;
+  align-items: center;
+  min-inline-size: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.note-toolbar__button {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 2rem;
+  block-size: 2rem;
+  padding: 0 0.4rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  cursor: pointer;
+}
+
+.note-toolbar__button:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.note-toolbar__button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.note-toolbar__button[aria-pressed='true'] {
+  border-color: var(--area-notes-mid);
+  background: var(--area-notes-soft);
+  color: var(--ink);
+}
+
+.note-toolbar__glyph {
+  line-height: 1;
+}
+
+.note-toolbar__button[data-item='bold'] .note-toolbar__glyph {
+  font-weight: var(--font-weight-semibold);
+}
+
+.note-toolbar__button[data-item='italic'] .note-toolbar__glyph {
+  font-style: italic;
+}
+
+.note-toolbar__button[data-item='underline'] .note-toolbar__glyph {
+  text-decoration: underline;
+  text-underline-offset: 0.12em;
+}
+
+.note-toolbar__button[data-item='strike'] .note-toolbar__glyph {
+  text-decoration: line-through;
+}
+
+.note-toolbar__button[data-item='code'] .note-toolbar__glyph {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+}
+
+.note-toolbar__button[data-item='highlight'] .note-toolbar__glyph {
+  padding-inline: 0.2em;
+  border-radius: var(--radius-sm);
+  background: var(--area-notes-soft);
+}
+
+.note-toolbar__icon {
+  display: block;
+}
+
+.note-toolbar__button--more {
+  font-size: 1.1rem;
+  letter-spacing: 0.1em;
+}
+
+.note-toolbar__more {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.note-toolbar__menu {
+  position: absolute;
+  z-index: 40;
+  inset-block-start: calc(100% + 0.35rem);
+  inset-inline-end: 0;
+  display: grid;
+  gap: 0.1rem;
+  min-inline-size: 12rem;
+  padding: 0.35rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-2);
+}
+
+.note-toolbar__menu-item {
+  padding: 0.45rem 0.6rem;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.note-toolbar__menu-item[data-active='true'],
+.note-toolbar__menu-item:hover {
+  background: var(--area-notes-soft);
+}
+
+.note-toolbar__menu-item[aria-checked='true'] {
+  font-weight: var(--font-weight-semibold);
+}
+
+.note-toolbar__menu-item:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+/* Diálogo de link: overlay sobre a tela, fundo derivado de token (sem cor fixa). */
+.note-link-dialog__backdrop {
+  position: fixed;
+  z-index: 60;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: color-mix(in oklab, var(--ink) 32%, transparent);
+}
+
+.note-link-dialog {
+  inline-size: min(26rem, 100%);
+  padding: 1rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-3);
+}
+
+.note-link-dialog:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.note-link-dialog__title {
+  margin: 0 0 0.75rem;
+  font-family: var(--font-display);
+  font-size: 1.1rem;
+}
+
+.note-link-dialog__form {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.note-link-dialog__label {
+  font-size: 0.85rem;
+  font-weight: var(--font-weight-medium);
+  color: var(--ink-2);
+}
+
+.note-link-dialog__input {
+  inline-size: 100%;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--ink);
+  font: inherit;
+}
+
+.note-link-dialog__input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.note-link-dialog__input[aria-invalid='true'] {
+  border-color: var(--danger-mid);
+}
+
+.note-link-dialog__hint,
+.note-link-dialog__error {
+  margin: 0;
+  font-size: 0.8rem;
+}
+
+.note-link-dialog__hint {
+  color: var(--ink-3);
+}
+
+.note-link-dialog__error {
+  color: var(--danger-ink);
+}
+
+.note-link-dialog__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  justify-content: flex-end;
+  margin-block-start: 0.5rem;
+}
+
+.note-link-dialog__button {
+  padding: 0.4rem 0.8rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.note-link-dialog__button:hover {
+  background: var(--surface-2);
+}
+
+.note-link-dialog__button[data-primary='true'] {
+  border-color: var(--action);
+  background: var(--action);
+  color: var(--action-ink);
+}
+
+.note-link-dialog__button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* ---- Estado do salvamento (seção 7.4) ---- */
+
+.note-save-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  color: var(--ink-3);
+  font-size: 0.85rem;
+}
+
+.note-save-status__text {
+  margin: 0;
+}
+
+.note-save-status[data-state='conflict'] {
+  color: var(--warning-ink);
+}
+
+.note-save-status[data-state='error'] {
+  color: var(--danger-ink);
+}
+
+.note-save-status__retry {
+  padding: 0.2rem 0.5rem;
+  border: 1px solid currentColor;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.note-save-status__retry:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Imagem cujo blob ainda está sendo lido do cache (2.10): sem ícone de imagem quebrada. */
+.note-image__picture[data-loading='true'] {
+  min-block-size: 4rem;
+  background: var(--surface-2);
+  border-radius: var(--radius-md);
+}
+
 @media (max-width: 768px) {
   .note-editor__surface div[data-type='columns'] {
     grid-auto-flow: row;
+  }
+
+  /* Barra fixa no topo com os comandos essenciais e o resto no menu "⋯" (seção 7.6).
+     Alvo de 44 px, rolagem horizontal para o teclado virtual não cobrir o cursor. */
+  .note-toolbar-shell {
+    position: sticky;
+    inset-block-start: 0;
+    margin-inline: -0.5rem;
+    border-radius: 0;
+    box-shadow: var(--shadow-1);
+  }
+
+  .note-toolbar__button {
+    min-inline-size: 44px;
+    block-size: 44px;
+  }
+
+  .note-toolbar__menu-item {
+    min-block-size: 44px;
   }
 
   /* Menu `/` como folha inferior, com alvo de 44 px (seção 7.6). */

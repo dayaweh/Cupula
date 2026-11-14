@@ -2,6 +2,7 @@ import { t } from '@cupula/i18n';
 import { mergeAttributes, Node } from '@tiptap/core';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 
+import type { BlobUrlCache } from '../media/blob-cache.ts';
 import { readNumberAttribute, readStringAttribute } from './attributes.ts';
 import { createFileCard } from './file-card.ts';
 import { fileContentUrl, isRasterImageMime, isSvgMime } from './file-info.ts';
@@ -17,15 +18,43 @@ import type { NoteFileResolver } from './file-info.ts';
  * SVG nunca vira `<img>` (S7): o node view só cria a imagem quando o resolvedor de arquivos diz
  * que o MIME é raster permitido. Sem metadados, com MIME desconhecido ou SVG, o bloco mostra o
  * cartão de download. O `<img>` usa `loading="lazy"` e `decoding="async"` (2.10).
+ *
+ * **Cache de blobs (D4/D5, seção 2.10).** A rota responde `Cache-Control: private, no-store`, então
+ * o editor injeta um `BlobUrlCache` (LRU de 50 entradas/100 MB). Com cache, o `src` da imagem é
+ * uma URL `blob:` criada uma vez e reaproveitada em toda rolagem; sem cache (teste, uso isolado),
+ * o `src` continua sendo a rota de arquivos. Nenhuma URL é revogada pelo node view: o cache é
+ * compartilhado entre blocos e revoga tudo no desmonte do editor (`useBlobUrlCache`).
  */
 
 export interface ImageBlockOptions {
   readonly HTMLAttributes: Record<string, string>;
   /** Metadados do anexo (nome/MIME/tamanho), injetados pela tela. */
   readonly resolveFile?: NoteFileResolver | undefined;
+  /** Cache LRU de URLs `blob:` dos anexos; ausente mantém a rota direta. */
+  readonly blobCache?: BlobUrlCache | undefined;
+  /** Carrega o blob de um anexo; o padrão é `GET /api/v1/files/:id` nesta mesma origem. */
+  readonly loadBlob?: ((fileId: string) => Promise<Blob>) | undefined;
 }
 
 const IMAGE_LABEL_KEY = 'editor.image.label';
+
+/**
+ * Blob do anexo pela rota real de arquivos (seção 2.10). `no-store` é exatamente o motivo de o
+ * cache existir; falha é tratada por quem chama, que cai para o `src` direto.
+ */
+export async function fetchAttachmentBlob(fileId: string): Promise<Blob> {
+  const response = await fetch(fileContentUrl(fileId), {
+    credentials: 'same-origin',
+    cache: 'no-store',
+    headers: { Accept: 'application/octet-stream' },
+  });
+
+  if (!response.ok) {
+    throw new Error(`Não consegui baixar o anexo ${fileId}.`);
+  }
+
+  return response.blob();
+}
 
 /** Aplica largura/altura relativas (10–100) como medidas de layout, nunca como cor. */
 function applyImageSize(dom: HTMLElement, node: ProseMirrorNode): void {
@@ -39,12 +68,53 @@ function applyImageSize(dom: HTMLElement, node: ProseMirrorNode): void {
   else dom.style.setProperty('--note-image-height', `${height}%`);
 }
 
+interface PaintOptions {
+  readonly resolveFile: NoteFileResolver | undefined;
+  readonly blobCache: BlobUrlCache | undefined;
+  readonly loadBlob: ((fileId: string) => Promise<Blob>) | undefined;
+  /** Ainda é o desenho atual do bloco? Evita `src` atrasado depois de troca/desmonte. */
+  readonly isCurrent: () => boolean;
+}
+
+/**
+ * Preenche o `<img>` com a URL do cache (ou direto na rota, sem cache). A carga é assíncrona;
+ * o token de `isCurrent` garante que uma resposta velha não sobrescreve o bloco atual.
+ */
+function applyImageSource(image: HTMLImageElement, fileId: string, options: PaintOptions): void {
+  const { blobCache, isCurrent } = options;
+  const loadBlob = options.loadBlob ?? fetchAttachmentBlob;
+
+  if (blobCache === undefined) {
+    image.setAttribute('src', fileContentUrl(fileId));
+    return;
+  }
+
+  const cached = blobCache.get(fileId);
+  if (cached !== null) {
+    image.setAttribute('src', cached);
+    return;
+  }
+
+  image.setAttribute('data-loading', 'true');
+
+  void blobCache
+    .load(fileId, () => loadBlob(fileId))
+    .then((url) => {
+      if (!isCurrent()) return;
+      image.removeAttribute('data-loading');
+      image.setAttribute('src', url);
+    })
+    .catch(() => {
+      // Falha de rede não deixa bloco quebrado: a rota direta ainda desenha a imagem (ou o
+      // navegador mostra o estado de erro padrão).
+      if (!isCurrent()) return;
+      image.removeAttribute('data-loading');
+      image.setAttribute('src', fileContentUrl(fileId));
+    });
+}
+
 /** Desenha o conteúdo do bloco: imagem quando seguro, cartão em todo o resto. */
-function paintImageBlock(
-  dom: HTMLElement,
-  node: ProseMirrorNode,
-  resolveFile: NoteFileResolver | undefined,
-): void {
+function paintImageBlock(dom: HTMLElement, node: ProseMirrorNode, options: PaintOptions): void {
   const doc = dom.ownerDocument;
   dom.replaceChildren();
   applyImageSize(dom, node);
@@ -53,6 +123,7 @@ function paintImageBlock(
   const alt = readStringAttribute(node.attrs, 'alt') ?? '';
   const fileId = readStringAttribute(node.attrs, 'fileId');
   const label = t(IMAGE_LABEL_KEY);
+  const { resolveFile } = options;
 
   if (fileId === null || fileId.length === 0) {
     const missing = doc.createElement('p');
@@ -84,17 +155,17 @@ function paintImageBlock(
       }),
     );
   } else {
-    const image = document.createElement('img');
+    const image = doc.createElement('img');
     image.className = 'note-image__picture';
-    image.src = fileContentUrl(fileId);
     image.alt = alt.length > 0 ? alt : label;
     image.setAttribute('loading', 'lazy');
     image.setAttribute('decoding', 'async');
+    applyImageSource(image, fileId, options);
     dom.append(image);
   }
 
   if (caption !== null && caption.length > 0) {
-    const figcaption = document.createElement('figcaption');
+    const figcaption = doc.createElement('figcaption');
     figcaption.className = 'note-image__caption';
     figcaption.textContent = caption;
     dom.append(figcaption);
@@ -109,7 +180,12 @@ export const ImageBlock = Node.create<ImageBlockOptions>({
   atom: true,
 
   addOptions() {
-    return { HTMLAttributes: {}, resolveFile: undefined };
+    return {
+      HTMLAttributes: {},
+      resolveFile: undefined,
+      blobCache: undefined,
+      loadBlob: (fileId: string) => fetchAttachmentBlob(fileId),
+    };
   },
 
   addAttributes() {
@@ -179,7 +255,7 @@ export const ImageBlock = Node.create<ImageBlockOptions>({
   },
 
   addNodeView() {
-    const resolveFile = this.options.resolveFile;
+    const options = this.options;
 
     return ({ node }) => {
       const dom = document.createElement('figure');
@@ -188,14 +264,33 @@ export const ImageBlock = Node.create<ImageBlockOptions>({
       dom.setAttribute('role', 'group');
       dom.setAttribute('aria-label', t(IMAGE_LABEL_KEY));
 
-      paintImageBlock(dom, node, resolveFile);
+      let generation = 0;
+      let alive = true;
+
+      const paint = (current: ProseMirrorNode): void => {
+        generation += 1;
+        const token = generation;
+        paintImageBlock(dom, current, {
+          resolveFile: options.resolveFile,
+          blobCache: options.blobCache,
+          loadBlob: options.loadBlob,
+          isCurrent: () => alive && token === generation,
+        });
+      };
+
+      paint(node);
 
       return {
         dom,
         update: (updated: ProseMirrorNode) => {
           if (updated.type !== this.type) return false;
-          paintImageBlock(dom, updated, resolveFile);
+          paint(updated);
           return true;
+        },
+        destroy: () => {
+          // As URLs `blob:` pertencem ao cache (compartilhado): quem revoga é o `dispose` do
+          // desmonte do editor. Aqui só impedimos resposta atrasada de tocar num bloco morto.
+          alive = false;
         },
         // O bloco é atômico: nada dentro dele é conteúdo editável.
         ignoreMutation: () => true,

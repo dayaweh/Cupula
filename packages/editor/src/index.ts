@@ -1,3 +1,31 @@
+/**
+ * `@cupula/editor` — editor de notas da fase 1 e interface de IP2.
+ *
+ * ## `<NoteEditor />` (IP2, libera E3)
+ *
+ * O componente é controlado pela tela: o documento vem de `page_contents` e cada edição válida
+ * sai por `onSave`, que a tela entrega ao autosave (seção 7.4). O editor **não** guarda cópia
+ * própria do documento nem decide quando salvar.
+ *
+ * | Prop                 | Obrigatória | O que faz                                                                     |
+ * | -------------------- | ----------- | ----------------------------------------------------------------------------- |
+ * | `doc`                | sim         | Documento validado pelo contrato (`EditorDoc`), última versão do servidor.     |
+ * | `revision`           | sim         | Revisão de `page_contents` a que `doc` corresponde (conflito entre abas).      |
+ * | `onSave`             | sim         | Recebe cada documento que passou em `editorDocSchema`; descarte é silencioso.  |
+ * | `onUpload`           | sim         | Aviso dos arquivos aceitos antes de subirem (limites de 2.10 conferidos).     |
+ * | `readOnly`           | não         | Monta sem edição, sem barra e sem menu `/` (prévia, versão antiga, lixeira).   |
+ * | `labelledBy`         | não         | `id` do `h1` do título da nota, para `aria-labelledby` (seção 7.5).            |
+ * | `describedBy`        | não         | `id` do `SaveStatus`, para `aria-describedby` (seção 7.5).                     |
+ * | `onCreateFromWikilink` | não       | Cria a nota de um `[[título]]` sem `pageId` (seção 2.5).                      |
+ * | `onOpenPage`         | não         | Abre a nota de um `[[título]]` com `pageId` sem recarregar a tela.             |
+ * | `resolveFile`        | não         | Metadados do anexo por `fileId` (nome/MIME/tamanho) para imagem e arquivo.    |
+ * | `renderPdfPreview`   | não         | Prévia de PDF do spike P1; sem ela, o cartão de download é o padrão.          |
+ * | `onPickImage`        | não         | Seletor de arquivo do comando "Imagem"; sem ele o editor cria um `input`.      |
+ *
+ * Os componentes de apoio (`EditorToolbar`, `SaveStatus`, `LinkDialog`) e as leituras de
+ * `preview.ts` são exportados para E3 compor a tela sem reimplementar estado de salvamento,
+ * diálogo de link ou contagem de palavras.
+ */
 export { NoteEditor } from './note-editor.tsx';
 export type { NoteEditorProps } from './note-editor.tsx';
 export type { NoteExtensionsOptions } from './extensions.ts';
@@ -5,12 +33,41 @@ export {
   BLOCK_ID_ATTRIBUTE,
   BLOCK_ID_NODE_TYPES,
   EDITOR_PENDING_NODES,
+  HEADING_TAG_BY_LEVEL,
   createEmptyNoteDoc,
   createNoteExtensions,
   createNoteSchema,
+  headingTagForLevel,
   isDocSupportedBySchema,
   newBlockId,
 } from './extensions.ts';
+export type { NoteHeadingTag } from './extensions.ts';
+export {
+  ALL_EDITOR_SHORTCUTS,
+  LINK_SHORTCUT,
+  NOTE_TOOLBAR_MENU_ID,
+  TOOLBAR_BLOCK_ITEMS,
+  TOOLBAR_ITEMS,
+  TOOLBAR_SHORTCUTS,
+  EditorToolbar,
+  ariaKeyShortcuts,
+  isLinkShortcut,
+} from './editor-toolbar.tsx';
+export type {
+  EditorToolbarProps,
+  ToolbarBlockDefinition,
+  ToolbarBlockId,
+  ToolbarItemDefinition,
+  ToolbarItemId,
+  ToolbarMarkId,
+  ToolbarShortcut,
+} from './editor-toolbar.tsx';
+export { NOTE_LINK_DIALOG_ID, LinkDialog } from './link-dialog.tsx';
+export type { LinkDialogProps } from './link-dialog.tsx';
+export { SAVE_STATE_MESSAGE_KEYS, SaveStatus, saveStatusMessageKey } from './save-status.tsx';
+export type { SaveState, SaveStatusProps } from './save-status.tsx';
+export { NOTE_PREVIEW_MAX_LENGTH, countWords, excerptFromText, notePreview } from './preview.ts';
+export type { NotePreview, NotePreviewOptions } from './preview.ts';
 export { fileContentUrl, isPdfMime, isRasterImageMime, isSvgMime } from './nodes/file-info.ts';
 export type { NoteFileInfo, NoteFileResolver } from './nodes/file-info.ts';
 export type { PdfPreviewContext, PdfPreviewRenderer } from './nodes/file-block.ts';
@@ -65,6 +122,7 @@ export {
   useBlobUrlCache,
 } from './media/blob-cache.ts';
 export type { BlobUrlCacheOptions } from './media/blob-cache.ts';
+export { fetchAttachmentBlob } from './nodes/image-block.ts';
 export {
   MAX_ATTACHMENT_BYTES,
   MAX_NOTE_ATTACHMENTS,

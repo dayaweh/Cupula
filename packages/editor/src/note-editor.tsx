@@ -7,7 +7,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import './editor.css';
 import { BlockHandle } from './block-handle.tsx';
+import { EditorToolbar } from './editor-toolbar.tsx';
 import { createNoteExtensions, createNoteSchema, isDocSupportedBySchema } from './extensions.ts';
+import { useBlobUrlCache } from './media/blob-cache.ts';
 import {
   checkUploadLimits,
   countAttachmentBlocks,
@@ -23,7 +25,7 @@ import { SlashMenu, detectSlashTrigger } from './slash-menu.tsx';
 import type { SlashTrigger } from './slash-menu.tsx';
 
 /**
- * Editor de uma nota (contrato da fase 1, seções 2.1, 7.4, 7.5, 9.4/IP2 e D4).
+ * Editor de uma nota (contrato da fase 1, seções 2.1, 7.4, 7.5, 7.6, 9.4/D4 e 9.4/IP2).
  *
  * - `doc` é a fonte da verdade vinda do servidor e `revision` diz de qual revisão ela é: o
  *   conteúdo só é reaplicado quando a revisão muda, para não atropelar quem está digitando
@@ -34,9 +36,10 @@ import type { SlashTrigger } from './slash-menu.tsx';
  *   imagem de HTML colado é descartada, e arquivo do clipboard ou arrastado sobe por
  *   `media/upload.ts` (seções 2.10, 6.2 e 6.3).
  * - `injectCSS: false` sempre: a folha base vive em `editor.css` (CSP `style-src 'self'`, 6.5).
- * - Acessibilidade mínima da 7.5: `role="textbox"` (o próprio TipTap já põe), `aria-multiline`,
- *   `aria-labelledby` apontando para o título da nota e `role="status"`/`aria-live` para o envio
- *   dos anexos.
+ * - Acessibilidade da 7.5: `role="textbox"` (o próprio TipTap já põe), `aria-multiline`,
+ *   `aria-labelledby` apontando para o título da nota, `aria-describedby` opcional para o estado
+ *   de salvamento, barra de formatação com `role="toolbar"` e link por `Mod+K`.
+ * - Imagens usam o cache LRU de `blob:` (seção 2.10) criado aqui e revogado no desmonte.
  */
 
 export interface NoteEditorProps {
@@ -55,6 +58,11 @@ export interface NoteEditorProps {
   readonly readOnly?: boolean | undefined;
   /** `id` do `h1` com o título da nota, para o `aria-labelledby` da 7.5. */
   readonly labelledBy?: string | undefined;
+  /**
+   * `id` do elemento com o estado de salvamento (`SaveStatus`), para o `aria-describedby` da
+   * 7.5. Sem ele, o editor não descreve nada além do título.
+   */
+  readonly describedBy?: string | undefined;
   /** Cria a nota do `wikilink` sem `pageId` na hora (resposta 4 do dono). */
   readonly onCreateFromWikilink?: ((title: string) => void) | undefined;
   /** Abre a nota de um `wikilink` com `pageId` sem recarregar a página. */
@@ -71,7 +79,10 @@ export interface NoteEditorProps {
 }
 
 /** Atributos do elemento editável (o `.ProseMirror`). */
-function surfaceAttributes(labelledBy: string | undefined): Record<string, string> {
+function surfaceAttributes(
+  labelledBy: string | undefined,
+  describedBy: string | undefined,
+): Record<string, string> {
   const attributes: Record<string, string> = {
     class: 'note-editor__surface',
     role: 'textbox',
@@ -82,6 +93,10 @@ function surfaceAttributes(labelledBy: string | undefined): Record<string, strin
     attributes['aria-labelledby'] = labelledBy;
   }
 
+  if (describedBy !== undefined && describedBy.length > 0) {
+    attributes['aria-describedby'] = describedBy;
+  }
+
   return attributes;
 }
 
@@ -90,6 +105,7 @@ type FilesHandler = (files: readonly File[], pos: number) => void;
 
 interface EditorSurfaceOptions {
   readonly labelledBy: string | undefined;
+  readonly describedBy: string | undefined;
   /** `undefined` desliga colar/arrastar (nota somente leitura). */
   readonly onFiles: FilesHandler | undefined;
 }
@@ -100,7 +116,9 @@ interface EditorSurfaceOptions {
  * `handleDrop` ignora arrasto interno de bloco (`moved`), que é do `DragHandle`.
  */
 function createEditorProps(options: EditorSurfaceOptions): EditorProps {
-  const props: EditorProps = { attributes: surfaceAttributes(options.labelledBy) };
+  const props: EditorProps = {
+    attributes: surfaceAttributes(options.labelledBy, options.describedBy),
+  };
   const { onFiles } = options;
   if (onFiles === undefined) return props;
 
@@ -133,6 +151,7 @@ export function NoteEditor(props: NoteEditorProps) {
     onUpload,
     readOnly = false,
     labelledBy,
+    describedBy,
     onCreateFromWikilink,
     onOpenPage,
     resolveFile,
@@ -141,6 +160,8 @@ export function NoteEditor(props: NoteEditorProps) {
   } = props;
 
   const translate = useT();
+  // Cache LRU de `blob:` dos anexos (seção 2.10): um por editor, revogado no desmonte.
+  const blobCache = useBlobUrlCache();
   const extensions = useMemo(
     () =>
       createNoteExtensions({
@@ -148,8 +169,9 @@ export function NoteEditor(props: NoteEditorProps) {
         onOpenPage,
         resolveFile,
         renderPdfPreview,
+        blobCache,
       }),
-    [onCreateFromWikilink, onOpenPage, resolveFile, renderPdfPreview],
+    [onCreateFromWikilink, onOpenPage, resolveFile, renderPdfPreview, blobCache],
   );
   const schema = useMemo(() => createNoteSchema(), []);
   const supported = isDocSupportedBySchema(doc, schema);
@@ -160,7 +182,7 @@ export function NoteEditor(props: NoteEditorProps) {
     content: null,
     editable: !readOnly,
     injectCSS: false,
-    editorProps: createEditorProps({ labelledBy, onFiles: undefined }),
+    editorProps: createEditorProps({ labelledBy, describedBy, onFiles: undefined }),
     onUpdate: ({ editor: current }) => {
       const parsed = editorDocSchema.safeParse(current.getJSON());
 
@@ -338,10 +360,11 @@ export function NoteEditor(props: NoteEditorProps) {
     editor.setOptions({
       editorProps: createEditorProps({
         labelledBy,
+        describedBy,
         onFiles: readOnly ? undefined : onClipboardFiles,
       }),
     });
-  }, [editor, labelledBy, onClipboardFiles, readOnly]);
+  }, [describedBy, editor, labelledBy, onClipboardFiles, readOnly]);
 
   // Comando "Imagem" do menu `/`: o bloco só é válido com `fileId` (seção 6.1), então o caminho
   // é escolher o arquivo e deixar o upload inserir o bloco com o id real.
@@ -387,6 +410,7 @@ export function NoteEditor(props: NoteEditorProps) {
       data-revision={revision}
       aria-busy={uploading}
     >
+      {readOnly ? null : <EditorToolbar editor={editor} />}
       <EditorContent editor={editor} />
       {/* Estado do envio de anexos: só leitor de tela vê, o resultado visível é o bloco. */}
       <p className="note-editor__sr-only" role="log" aria-live="polite" aria-atomic="true">

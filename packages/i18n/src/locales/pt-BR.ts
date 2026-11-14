@@ -836,6 +836,49 @@ export const ptBR = {
       create: 'Criar a nota "{title}"',
     },
     placeholder: 'Digite / para comandos',
+    // Barra de formatação do editor (seção 7.5). Os rótulos são o nome acessível de cada
+    // botão; as teclas ficam em `TOOLBAR_SHORTCUTS` (`editor-toolbar.tsx`).
+    toolbar: {
+      label: 'Formatação',
+      bold: 'Negrito',
+      italic: 'Itálico',
+      underline: 'Sublinhado',
+      strike: 'Riscado',
+      code: 'Código',
+      highlight: 'Realce',
+      link: 'Link',
+      more: 'Mais formatação',
+      menuLabel: 'Transformar o bloco em',
+      paragraph: 'Texto normal',
+      heading1: 'Título 1',
+      heading2: 'Título 2',
+      heading3: 'Título 3',
+    },
+    // Diálogo de link (seção 7.5): Mod+K abre, `safeHref` valida e `javascript:` nunca entra.
+    link: {
+      title: 'Link',
+      urlLabel: 'Endereço',
+      placeholder: 'https://exemplo.com ou /anotacoes/...',
+      hint: 'Aceita http, https, mailto ou um caminho interno do app.',
+      invalid: 'Endereço não permitido. Use http, https, mailto ou um caminho interno.',
+      apply: 'Aplicar',
+      cancel: 'Cancelar',
+      remove: 'Remover link',
+    },
+    // Estado do salvamento (seção 7.4), anunciado em `aria-live="polite"`.
+    save: {
+      saved: 'Salvo',
+      saving: 'Salvando…',
+      unsaved: 'Não salvo',
+      conflict: 'Conflito: a nota mudou em outra aba',
+      error: 'Não consegui salvar',
+      retry: 'Tentar de novo',
+    },
+    // Leitura da nota para listas e resumos (`preview.ts`).
+    preview: {
+      words: { zero: 'Nenhuma palavra', one: '{count} palavra', other: '{count} palavras' },
+      empty: 'Sem texto ainda',
+    },
     slash: {
       label: 'Menu de blocos',
       announce: 'Menu de blocos, {count} opções',

@@ -1,9 +1,10 @@
 import type { EditorDoc, EditorNodeName } from '@cupula/contracts';
 import { safeHref } from '@cupula/contracts';
 import { t } from '@cupula/i18n';
-import { Extension, getSchema } from '@tiptap/core';
+import { Extension, getSchema, mergeAttributes } from '@tiptap/core';
 import type { Attribute, Attributes, Extensions } from '@tiptap/core';
 import { Highlight } from '@tiptap/extension-highlight';
+import { Heading } from '@tiptap/extension-heading';
 import { Link } from '@tiptap/extension-link';
 import { OrderedList, TaskItem, TaskList } from '@tiptap/extension-list';
 import { Placeholder } from '@tiptap/extension-placeholder';
@@ -13,6 +14,8 @@ import type { Schema } from '@tiptap/pm/model';
 import { StarterKit } from '@tiptap/starter-kit';
 
 import { NoteMarkdownInputRules } from './input-rules.ts';
+import type { BlobUrlCache } from './media/blob-cache.ts';
+import { readNumberAttribute } from './nodes/attributes.ts';
 import { Callout } from './nodes/callout.ts';
 import { Column, Columns } from './nodes/columns.ts';
 import { DatabaseBlock } from './nodes/database-block.tsx';
@@ -73,6 +76,49 @@ export const BLOCK_ID_NODE_TYPES = [
  */
 export const EDITOR_PENDING_NODES = [] as const satisfies readonly EditorNodeName[];
 
+/**
+ * Tag do DOM para cada nível de título do documento (contrato, seção 7.5).
+ *
+ * O `h1` da tela é o título da página; por isso o nível 1 do documento (o "Título 1" do menu)
+ * vira `h2`, o 2 vira `h3` e o 3 vira `h4`. A estrutura de títulos nunca fica com dois `h1` nem
+ * com um título em `div` estilizada, e o nível guardado no JSON continua sendo 1–3.
+ */
+export const HEADING_TAG_BY_LEVEL = {
+  1: 'h2',
+  2: 'h3',
+  3: 'h4',
+} as const satisfies Readonly<Record<1 | 2 | 3, string>>;
+
+export type NoteHeadingTag = (typeof HEADING_TAG_BY_LEVEL)[keyof typeof HEADING_TAG_BY_LEVEL];
+
+/**
+ * Tag do DOM de um nível do documento. Nível fora de 1–3 (não acontece no schema) cai no `h2`,
+ * o menor título de seção permitido.
+ */
+export function headingTagForLevel(level: number): NoteHeadingTag {
+  if (level === 2) return HEADING_TAG_BY_LEVEL[2];
+  if (level === 3) return HEADING_TAG_BY_LEVEL[3];
+  return HEADING_TAG_BY_LEVEL[1];
+}
+
+/**
+ * `heading` do contrato: níveis 1–3 no JSON, `h2`/`h3`/`h4` no DOM (seção 7.5).
+ *
+ * O `parseHTML` herdado continua lendo `h1`/`h2`/`h3` de conteúdo colado como níveis 1–3, e o
+ * `renderHTML` é o único ponto que muda a tag de saída — a serialização para JSON não depende
+ * do DOM.
+ */
+const ContractHeading = Heading.extend({
+  renderHTML({ node, HTMLAttributes }) {
+    const level = readNumberAttribute(node.attrs, 'level') ?? 1;
+    return [
+      headingTagForLevel(level),
+      mergeAttributes(this.options.HTMLAttributes, HTMLAttributes),
+      0,
+    ];
+  },
+});
+
 export interface NoteExtensionsOptions {
   /**
    * Extensões extras de tarefas seguintes (D3+: menu `/`, atalhos, colagem). Entram depois das
@@ -87,6 +133,13 @@ export interface NoteExtensionsOptions {
   readonly resolveFile?: NoteFileResolver | undefined;
   /** Ponto de encaixe da prévia de PDF (spike P1); sem ele, o cartão é o padrão. */
   readonly renderPdfPreview?: PdfPreviewRenderer | undefined;
+  /**
+   * Cache LRU de URLs `blob:` dos anexos (seção 2.10). Quando presente, o `imageBlock` carrega o
+   * blob uma vez e reaproveita a URL; quem desmonta (`NoteEditor`) revoga tudo com `dispose`.
+   */
+  readonly blobCache?: BlobUrlCache | undefined;
+  /** Carregador de blob dos anexos; o padrão é `GET /api/v1/files/:id` (injeção para teste). */
+  readonly loadBlob?: ((fileId: string) => Promise<Blob>) | undefined;
 }
 
 /** Identificador novo de bloco (UUID v4 em minúsculas, formato aceito por `idSchema`). */
@@ -199,12 +252,13 @@ export function createNoteExtensions(options: NoteExtensionsOptions = {}): Exten
 
   const extensions: Extensions = [
     StarterKit.configure({
-      // O documento usa h2/h3/h4 no DOM quando o `h1` é o título da página (seção 7.5). O
-      // remapeamento da tag fica para D5; aqui garantimos os três níveis do contrato.
-      heading: { levels: [1, 2, 3] },
+      // O título do documento sai como h2/h3/h4 no DOM (o h1 é o título da página, seção 7.5):
+      // o `heading` do kit é trocado pelo `ContractHeading`, com os três níveis do contrato.
+      heading: false,
       link: false,
       orderedList: false,
     }),
+    ContractHeading.configure({ levels: [1, 2, 3] }),
     contractLink,
     contractOrderedList,
     // `taskList`/`taskItem` não vêm no kit; `nested` é o que permite `paragraph block*`.
@@ -222,7 +276,11 @@ export function createNoteExtensions(options: NoteExtensionsOptions = {}): Exten
     NoteDetailsContent,
     Columns,
     Column,
-    ImageBlock.configure({ resolveFile: options.resolveFile }),
+    ImageBlock.configure({
+      resolveFile: options.resolveFile,
+      blobCache: options.blobCache,
+      loadBlob: options.loadBlob,
+    }),
     FileBlock.configure({
       resolveFile: options.resolveFile,
       renderPdfPreview: options.renderPdfPreview,
