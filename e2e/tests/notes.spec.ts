@@ -252,15 +252,6 @@ function defineFlows(viewport: Viewport): void {
     });
 
     test('sobe imagem pelo comando e PDF arrastado, com prévia em moldura', async ({ page }) => {
-      // Bug conhecido do app: o editor guarda o `resolveFile` do primeiro render e os blocos de
-      // anexo nunca repintam quando os metadados chegam (ver o relatório da tarefa F2). O teste
-      // segue rodando para acompanhar a correção; quando ela chegar, o Playwright acusa
-      // "passou sem dever" e o marcador sai.
-      test.fail(
-        true,
-        'os blocos de imagem e arquivo ficam com metadados nulos (cartão de download) mesmo com GET /files/:id/meta em 200',
-      );
-
       const title = unique('Nota com anexos', viewport);
       const editor = await createNoteFromHome(page, title);
 
@@ -275,16 +266,12 @@ function defineFlows(viewport: Viewport): void {
       await chooser.setFiles(IMAGE_FIXTURE);
 
       await expect(page.getByRole('group', { name: 'Imagem' })).toBeVisible();
-      await expect
-        .soft(page.getByRole('img', { name: IMAGE_NAME }), 'imagem raster dentro do bloco')
-        .toBeVisible();
+      await expect(page.getByRole('img', { name: IMAGE_NAME })).toBeVisible();
       await waitSaved(page);
 
       // Recarregar confirma que o bloco ficou no documento, não só na tela.
       await page.reload();
-      await expect
-        .soft(page.getByRole('img', { name: IMAGE_NAME }), 'imagem depois de recarregar')
-        .toBeVisible();
+      await expect(page.getByRole('img', { name: IMAGE_NAME })).toBeVisible();
 
       // PDF pelo arrasto: o bloco abre a prévia em moldura, sem `sandbox`, na rota de anexos.
       const reloadedEditor = page.getByRole('textbox', { name: title });
@@ -292,21 +279,14 @@ function defineFlows(viewport: Viewport): void {
       await dropAttachment(reloadedEditor, PDF_NAME, 'application/pdf', PDF_BASE64);
 
       const frame = page.getByTitle(`Arquivo: ${PDF_NAME}`);
-      await expect.soft(frame, 'prévia do PDF em moldura').toBeVisible();
-      if ((await frame.count()) > 0) {
-        expect(await frame.getAttribute('sandbox')).toBeNull();
-        await expect(frame).toHaveAttribute('src', /^\/api\/v1\/files\/[0-9a-f-]{36}$/u);
-        await expect(page.getByRole('link', { name: `Baixar ${PDF_NAME}` })).toBeVisible();
-      }
+      await expect(frame).toBeVisible();
+      expect(await frame.getAttribute('sandbox')).toBeNull();
+      await expect(frame).toHaveAttribute('src', /^\/api\/v1\/files\/[0-9a-f-]{36}$/u);
+      await expect(page.getByRole('link', { name: `Baixar ${PDF_NAME}` })).toBeVisible();
       await waitSaved(page);
     });
 
     test('linka outra nota com [[ ]] e oferece criar a que não existe', async ({ page }) => {
-      // Bug conhecido do app: não existe regra de entrada para `[[` nem autocomplete de páginas
-      // no editor (o `useLinkTargets` só é usado no diálogo "Mover para…"). O teste documenta o
-      // contrato; quando o vínculo existir, ele deixa de falhar e o marcador sai.
-      test.fail(true, 'digitar [[título]] não cria o wikilink: o editor não tem regra de entrada');
-
       const target = unique('Destino do link', viewport);
       const source = unique('Nota que menciona', viewport);
       const missing = unique('Nota que ainda não existe', viewport);
@@ -315,11 +295,18 @@ function defineFlows(viewport: Viewport): void {
       await createNoteFromHome(page, target);
       const editor = await createNoteFromHome(page, source);
 
+      // `[[` abre as sugestões; a consulta filtra e `Enter` escolhe a nota existente.
       await editor.click();
-      await page.keyboard.type(`Veja [[${target}]] e continue.`);
+      await page.keyboard.type(`Veja [[${target}`);
+      const suggestions = page.getByRole('listbox', { name: 'Sugestões de notas' });
+      await expect(suggestions).toBeVisible();
+      const targetOption = page.getByRole('option', { name: target, exact: true });
+      await expect(targetOption).toBeVisible();
+      await page.keyboard.press('Enter');
 
       const resolved = page.getByRole('link', { name: `Abrir a nota "${target}"` });
       await expect(resolved).toBeVisible();
+      await page.keyboard.type(' e continue.');
       await waitSaved(page);
 
       // A nota de destino mostra o backlink para a que menciona.
@@ -330,13 +317,17 @@ function defineFlows(viewport: Viewport): void {
         backlinks.getByRole('link', { name: `Abrir a nota que menciona: ${source}` }),
       ).toBeVisible();
 
-      // Título inexistente: o vínculo pendente vira o botão de criar a nota na hora.
+      // Título inexistente: a sugestão sem resultado oferece criar, e o vínculo fica pendente.
       await page.goBack();
       const sourceEditor = page.getByRole('textbox', { name: source });
       await expect(sourceEditor).toBeVisible();
       await sourceEditor.click();
       await page.keyboard.press('Control+End');
-      await page.keyboard.type(` [[${missing}]]`);
+      await page.keyboard.type(` [[${missing}`);
+      const createOption = page.getByRole('option', { name: `Criar a nota "${missing}"` });
+      await expect(createOption).toBeVisible();
+      await page.keyboard.press('Enter');
+
       const create = page.getByRole('button', { name: `Criar a nota "${missing}"` });
       await expect(create).toBeVisible();
       await create.click();
