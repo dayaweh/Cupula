@@ -4,11 +4,13 @@ import { docToPlainText, editorDocSchema, MAX_PAGE_DEPTH, NOTE_LIMITS } from '@c
 import type {
   EditorDoc,
   PageAncestor,
+  PageContentResult,
   PageCreateInput,
   PageDetail,
   PageList,
   PageListQuery,
   PageMoveInput,
+  PagePurgeResult,
   PageSummary,
   PageTrashQuery,
   PageUpdateInput,
@@ -32,6 +34,8 @@ import type { Ctx } from '../ctx.ts';
 import { ConflictError, IntegrityError, NotFoundError, ValidationError } from '../errors.ts';
 import { assertBelowLimit, toJsonObject } from '../registry.ts';
 import type { UndoHandler } from '../registry.ts';
+import { createPagesContentService } from './pages-content.ts';
+import type { PageContentSaveInput, PageExport } from './pages-content.ts';
 
 /**
  * `PagesService`, parte 1 (contrato da fase 1, seções 2.4, 2.7, 2.8, 2.9, 2.16 e 4.2): árvore
@@ -604,10 +608,24 @@ export interface PagesService {
   trash(ctx: Ctx, id: string): { trashed: number };
   /** Restaura a subárvore; recusa quando a página-mãe continua na lixeira. */
   restore(ctx: Ctx, id: string): PageDetail;
+  /** Salva o documento com revisão otimista (seções 2.7 e 4.2; implementação em B2). */
+  saveContent(ctx: Ctx, id: string, input: PageContentSaveInput): PageContentResult;
+  /** Exclusão definitiva de uma página da lixeira e da subárvore (seção 2.9). */
+  purge(ctx: Ctx, id: string): Promise<PagePurgeResult>;
+  /** Esvazia a lixeira; a confirmação é da tela (seção 2.9). */
+  emptyTrash(ctx: Ctx): Promise<PagePurgeResult>;
+  /** Markdown de uma nota (`GET /pages/:id/export.md`, seção 2.14). */
+  exportMarkdown(ctx: Ctx, id: string): PageExport;
 }
 
 export function createPagesService(core: Core): PagesService {
   const { db } = core;
+  // Conteúdo, purga e exportação vivem em `pages-content.ts` (B2); a parte 1 empresta a
+  // conversão do documento e os tipos de atividade sem tabela do histórico da página.
+  const content = createPagesContentService(core, {
+    storedContent: storedPageContent,
+    pageHistoryTypes: [PAGE_MOVE_TYPE, PAGE_TRASH_TYPE],
+  });
 
   function summaryOf(ctx: Ctx, row: PageRow): PageSummary {
     const counts = childCounts(db, ctx.userId, [row.id]);
@@ -1043,6 +1061,11 @@ export function createPagesService(core: Core): PagesService {
       );
       return detailOf(db, ctx.userId, findLive(db, ctx.userId, id));
     },
+
+    saveContent: (ctx, id, input) => content.saveContent(ctx, id, input),
+    purge: (ctx, id) => content.purge(ctx, id),
+    emptyTrash: (ctx) => content.emptyTrash(ctx),
+    exportMarkdown: (ctx, id) => content.exportMarkdown(ctx, id),
   };
 }
 
