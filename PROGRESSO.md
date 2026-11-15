@@ -24,8 +24,9 @@ Contrato: `docs/contratos/fase-1.md`. Arquitetura: seção "Anotações" de `doc
 - Desempenho (`docs/medicoes/fase-1.md`): p95 do salvamento de nota ~10 ms (meta 50 ms); grafo de 500 nós p95 12,5 ms.
 - Auditoria de segurança (`docs/seguranca/fase-1.md`): 0 crítico/alto, 1 médio, 3 baixos, 9 informativos; todos corrigidos, menos o SEG-1-12, que era só documentação e foi resolvido no `SECURITY.md`.
 - Revisão de código (`docs/revisao/fase-1.md`): 1 alta, 8 médias, 14 baixas; corrigidas (REV-1-14 mapeado, sem remoção).
-- QA no Chrome (`docs/qa/fase-1.md`): 13 achados (1 bloqueante de perda de dado no toggle) corrigidos e retestados; achados do reteste (QA-1-14 a 17) em correção na tarefa final (`task-FINAL`, worker `ctx_27486f612d03`); se a sessão cair antes do commit dela, conferir `git status` e retomar daí.
-- Testes: unidade/integração (Vitest) e e2e (Playwright) com 9 fluxos de Anotações e 28 baselines visuais (claro/escuro, 1280 e 360 px).
+- QA no Chrome (`docs/qa/fase-1.md`): 13 achados (1 bloqueante de perda de dado no toggle) corrigidos e retestados; achados do reteste (QA-1-14 a 17) corrigidos no commit `890bd72`.
+- Testes no fechamento (15/11/2026): Vitest 95 arquivos / 1 497 testes verdes; e2e (Playwright) 95 passaram, 0 falharam, 19 pulados, em duas rodadas seguidas; 9 fluxos de Anotações e 28 baselines visuais (claro/escuro, 1280 e 360 px).
+- A verificação no navegador foi feita pelo QA (Chrome real, 1280 e 360 px, reteste de todos os achados) e pelo e2e; o orquestrador revisou as capturas, mas não fez uma passada manual própria antes de encerrar, a pedido do dono.
 
 ## Próximos passos (fase 2: calendário local, tarefas e rotinas)
 
@@ -85,6 +86,8 @@ Contrato: `docs/contratos/fase-1.md`. Arquitetura: seção "Anotações" de `doc
 - Leitor de tela real (NVDA/VoiceOver) não foi testado; a acessibilidade foi conferida por papéis, nomes e teclado.
 - Firefox e Edge não foram testados com o nome `cupula.localhost`.
 - Linhas antigas de `activity_log` com texto extraído de arquivo são limpas na leitura (API e exportação), não no banco.
+- Grafo: para evitar sobreposição, alguns nós de uma cadeia ficam sem rótulo no desenho (o nome aparece no foco e na lista ao lado); o layout com poucos nós ainda espalha muito. Melhorar numa fase futura.
+- Modelos: o bloco de banco de dados dentro de um modelo mostra só a configuração, sem dados (decisão da D8).
 - Métodos de serviço sem rota nem tela (REV-1-14): mapeados em `docs/revisao/fase-1.md`, ficam para as fases que os usarem.
 
 ## Próximas fases
