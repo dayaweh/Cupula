@@ -35,6 +35,82 @@ const WIDTH = 800;
 const HEIGHT = 520;
 const MARGIN = 36;
 const MAX_NODES = 500;
+/** Piso do recorte do desenho: com poucos nós, o conteúdo vira o tamanho do SVG. */
+const MIN_VIEW_WIDTH = 320;
+const MIN_VIEW_HEIGHT = 220;
+/** Folga entre o nó (com o rótulo) e a borda do `viewBox`. */
+const VIEW_PADDING = 12;
+
+/** Raio mínimo por quantidade: dois nós não podem virar dois pontos no meio do painel. */
+function nodeRadius(count: number): number {
+  if (count <= 4) return 22;
+  if (count <= 12) return 18;
+  if (count <= 40) return 13;
+  return 9;
+}
+
+function labelFontSize(count: number): number {
+  if (count <= 8) return 14;
+  if (count <= 30) return 12;
+  return 10;
+}
+
+function labelMaxChars(count: number): number {
+  if (count <= 8) return 28;
+  if (count <= 30) return 20;
+  return 14;
+}
+
+interface DiagramBox {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/**
+ * `viewBox` justo ao conteúdo (QA-1-12): antes o desenho tinha 800×520 fixos e, com dois nós,
+ * os círculos ficavam minúsculos no meio do painel. O retângulo acompanha os nós e os rótulos,
+ * com um piso para o desenho não colapsar num nó só.
+ */
+function diagramBox(
+  nodes: readonly PlacedNode[],
+  radius: number,
+  fontSize: number,
+  maxChars: number,
+): DiagramBox {
+  if (nodes.length === 0) {
+    return { x: 0, y: 0, width: WIDTH, height: HEIGHT };
+  }
+
+  let minX = Number.POSITIVE_INFINITY;
+  let maxX = Number.NEGATIVE_INFINITY;
+  let minY = Number.POSITIVE_INFINITY;
+  let maxY = Number.NEGATIVE_INFINITY;
+
+  for (const node of nodes) {
+    const halfLabel = Math.max(
+      radius,
+      (Math.min(node.title.length, maxChars) * fontSize * 0.6) / 2,
+    );
+    minX = Math.min(minX, node.x - halfLabel);
+    maxX = Math.max(maxX, node.x + halfLabel);
+    minY = Math.min(minY, node.y - radius);
+    maxY = Math.max(maxY, node.y + radius + fontSize + 4);
+  }
+
+  minX -= VIEW_PADDING;
+  maxX += VIEW_PADDING;
+  minY -= VIEW_PADDING;
+  maxY += VIEW_PADDING;
+
+  const centerX = (minX + maxX) / 2;
+  const centerY = (minY + maxY) / 2;
+  const width = Math.max(MIN_VIEW_WIDTH, maxX - minX);
+  const height = Math.max(MIN_VIEW_HEIGHT, maxY - minY);
+
+  return { x: centerX - width / 2, y: centerY - height / 2, width, height };
+}
 
 interface PlacedNode {
   readonly id: string;
@@ -62,10 +138,17 @@ function layoutGraph(
 ): PlacedNode[] {
   const count = nodes.length;
   if (count === 0) return [];
+  if (count === 1) {
+    const only = nodes[0];
+    return only === undefined
+      ? []
+      : [{ id: only.id, title: titleOf(only), icon: only.icon, x: WIDTH / 2, y: HEIGHT / 2 }];
+  }
 
   const positions = nodes.map((_, index) => {
     const angle = (2 * Math.PI * index) / count;
-    const radius = Math.min(WIDTH, HEIGHT) * 0.36;
+    // Com poucos nós o anel precisa ser largo o bastante para o desenho não nascer colado.
+    const radius = Math.min(WIDTH, HEIGHT) * (count <= 4 ? 0.28 : 0.36);
     return {
       x: WIDTH / 2 + Math.cos(angle) * radius,
       y: HEIGHT / 2 + Math.sin(angle) * radius,
@@ -192,6 +275,14 @@ export function NotesGraphPage() {
     [visibleEdges, visibleNodes],
   );
   const byId = useMemo(() => new Map(placed.map((node) => [node.id, node])), [placed]);
+  const radius = nodeRadius(placed.length);
+  const fontSize = labelFontSize(placed.length);
+  const maxLabel = labelMaxChars(placed.length);
+  const box = diagramBox(placed, radius, fontSize, maxLabel);
+  const diagramLabel = t('notes.graph.diagram', {
+    pages: t('notes.graph.diagramPages', { count: placed.length }),
+    links: t('notes.graph.diagramLinks', { count: visibleEdges.length }),
+  });
 
   const filtered = selectedPage !== null || tagId.length > 0 || text.length > 0;
   const truncated =
@@ -349,13 +440,10 @@ export function NotesGraphPage() {
 
             <div className="min-w-0 max-w-full overflow-x-auto rounded-lg border border-line bg-surface-2 p-2">
               <svg
-                viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+                viewBox={`${box.x} ${box.y} ${box.width} ${box.height}`}
                 role="img"
-                aria-label={t('notes.graph.diagram', {
-                  nodes: placed.length,
-                  edges: visibleEdges.length,
-                })}
-                className="h-auto w-full min-w-160"
+                aria-label={diagramLabel}
+                className="h-auto w-full"
               >
                 <g aria-hidden="true">
                   {visibleEdges.map((edge, index) => {
@@ -379,20 +467,22 @@ export function NotesGraphPage() {
                       <circle
                         cx={node.x}
                         cy={node.y}
-                        r={8}
+                        r={radius}
                         className="fill-area-soft stroke-area-deep"
-                        strokeWidth={1.5}
+                        strokeWidth={2}
                       />
                       {placed.length <= 80 ? (
                         <text
                           x={node.x}
-                          y={node.y + 22}
+                          y={node.y + radius + fontSize + 2}
                           textAnchor="middle"
                           className="fill-ink-2"
-                          fontSize={10}
+                          fontSize={fontSize}
                         >
                           {isolateDirection(
-                            node.title.length > 18 ? `${node.title.slice(0, 17)}…` : node.title,
+                            node.title.length > maxLabel
+                              ? `${node.title.slice(0, maxLabel - 1)}…`
+                              : node.title,
                           )}
                         </text>
                       ) : null}

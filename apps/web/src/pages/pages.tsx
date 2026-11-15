@@ -1,8 +1,8 @@
 import { dayPeriod, formatDateLong, type MessageKey } from '@cupula/i18n';
 import { useT } from '@cupula/i18n/react';
 import { Button, EmptyState, ErrorState, PageHeader } from '@cupula/ui';
-import { useState } from 'react';
-import { Link, isRouteErrorResponse, useRouteError } from 'react-router';
+import { useEffect, useState } from 'react';
+import { Link, useRouteError } from 'react-router';
 import { useDocumentTitle } from '../shell/document-title.ts';
 import { RemindersCard } from './reminders-card.tsx';
 
@@ -54,24 +54,27 @@ export function NotFoundPage() {
   );
 }
 
-function describeError(error: unknown): string | undefined {
-  if (isRouteErrorResponse(error)) return `${error.status} ${error.statusText}`;
-  if (error instanceof Error) return error.message;
-  return undefined;
-}
-
-/** Limite de erro das rotas: a casca continua de pé e a tela quebrada vira um ErrorState. */
+/**
+ * Limite de erro das rotas: a casca continua de pé e a tela quebrada vira um ErrorState.
+ *
+ * A mensagem crua do erro é detalhe interno (QA-1-13): fica só no console, e a tela diz o que
+ * aconteceu e o que a pessoa pode fazer.
+ */
 export function RouteErrorPage() {
   const t = useT();
   const error = useRouteError();
   usePageTitle(t('error.title'));
+
+  useEffect(() => {
+    console.error('[cupula/web] erro de renderização na rota:', error);
+  }, [error]);
+
   return (
     <ErrorState
       size="lg"
       className="pt-[8vh]"
       title={t('error.title')}
       description={t('error.description')}
-      details={describeError(error)}
       action={
         <>
           <Button

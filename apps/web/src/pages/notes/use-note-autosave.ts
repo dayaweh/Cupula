@@ -93,6 +93,12 @@ export interface NoteAutosave {
   adoptRestored: (page: PageDetail) => void;
   /** Nova tentativa depois de um erro de rede/500. */
   retry(): void;
+  /**
+   * Desliga o autosave em definitivo para esta montagem (QA-1-01): depois de uma falha fatal
+   * do editor, nada mais é gravado — nem o debounce pendente, nem um flush de saída. Só uma
+   * restauração de versão (que chama `adoptRestored`) volta a ligar.
+   */
+  readonly freeze: () => void;
   /** "Manter a minha": reenvia o texto local com a revisão atual do servidor. */
   keepMine(): Promise<boolean>;
   /** "Usar a do servidor": busca e aplica o documento mais recente. */
@@ -124,6 +130,8 @@ export function useNoteAutosave({
   const flushWanted = useRef(false);
   const timer = useRef<number | null>(null);
   const conflictRef = useRef<PageContentConflictError | null>(null);
+  /** Falha fatal do editor: nenhuma gravação de conteúdo sai daqui para frente. */
+  const frozen = useRef(false);
   /** Promessa da gravação em curso, para `flush` esperar em vez de duplicar o PATCH. */
   const inflight = useRef<Promise<boolean> | null>(null);
   /** Houve edição desde que esta nota abriu? (evita pedir versão de sessão sem mudança) */
@@ -153,6 +161,7 @@ export function useNoteAutosave({
 
   /** Adota o documento do servidor e limpa qualquer estado pendente. */
   const adopt = useCallback((page: PageDetail) => {
+    frozen.current = false;
     docRef.current = page.doc;
     baseRevision.current = page.revision;
     dirty.current = false;
@@ -163,7 +172,7 @@ export function useNoteAutosave({
   }, []);
 
   const saveNow = useCallback((): Promise<boolean> => {
-    if (readOnly) return Promise.resolve(true);
+    if (readOnly || frozen.current) return Promise.resolve(true);
     if (conflictRef.current !== null) return Promise.resolve(false);
     if (!dirty.current) return Promise.resolve(true);
     // Uma gravação em curso já leva o texto mais recente disponível; quem pediu flush espera
@@ -221,6 +230,8 @@ export function useNoteAutosave({
 
   const onDocChange = useCallback(
     (next: EditorDoc) => {
+      // Editor já falhou: o documento que ele mandar depois do erro não pode virar PATCH.
+      if (frozen.current) return;
       docRef.current = next;
       setDoc(next);
       if (readOnly) return;
@@ -237,7 +248,7 @@ export function useNoteAutosave({
   );
 
   const flush = useCallback(() => {
-    if (readOnly) return;
+    if (readOnly || frozen.current) return;
     if (dirty.current) flushWanted.current = true;
     if (timer.current !== null) {
       window.clearTimeout(timer.current);
@@ -252,7 +263,9 @@ export function useNoteAutosave({
    * chegou ao servidor: a operação que depende dele deve parar, não seguir em frente.
    */
   const flushForRestore = useCallback(async (): Promise<number | null> => {
-    if (readOnly) return baseRevision.current;
+    // Congelado ou somente leitura: não há edição local a salvar; a restauração pode seguir
+    // apoiada na revisão que já está no servidor.
+    if (readOnly || frozen.current) return baseRevision.current;
     if (timer.current !== null) {
       window.clearTimeout(timer.current);
       timer.current = null;
@@ -275,7 +288,7 @@ export function useNoteAutosave({
    * navegação — o texto já está salvo pelo autosave.
    */
   const finishSession = useCallback(() => {
-    if (readOnly || !sessionEdited.current || sessionEndSent.current) return;
+    if (readOnly || frozen.current || !sessionEdited.current || sessionEndSent.current) return;
     sessionEndSent.current = true;
     void (async () => {
       const revision = await flushForRestore();
@@ -293,11 +306,27 @@ export function useNoteAutosave({
   }, [flushForRestore, readOnly, requestSessionEnd]);
 
   const retry = useCallback(() => {
-    if (readOnly || conflictRef.current !== null) return;
+    if (readOnly || frozen.current || conflictRef.current !== null) return;
     dirty.current = true;
     setState('unsaved');
     void saveNowRef.current();
   }, [readOnly]);
+
+  /**
+   * Depois de uma falha fatal do editor, o autosave para de existir para esta montagem. O
+   * debounce pendente é descartado (é justamente ele que gravava o documento vazio no
+   * QA-1-01); um `flush` de saída também não grava. A restauração de versão chama
+   * `adoptRestored` → `adopt`, que descongela com o documento que veio do servidor.
+   */
+  const freeze = useCallback(() => {
+    frozen.current = true;
+    dirty.current = false;
+    flushWanted.current = false;
+    if (timer.current !== null) {
+      window.clearTimeout(timer.current);
+      timer.current = null;
+    }
+  }, []);
 
   const keepMine = useCallback(async (): Promise<boolean> => {
     const active = conflictRef.current;
@@ -486,6 +515,7 @@ export function useNoteAutosave({
     flushBeforeTrash,
     adoptRestored,
     retry,
+    freeze,
     keepMine,
     useServer,
     saveConflictCopy,

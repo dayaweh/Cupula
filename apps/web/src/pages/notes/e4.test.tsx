@@ -243,6 +243,41 @@ describe('grafo de links', () => {
     expect(await screen.findByRole('img', { name: /Grafo com 3 páginas/ })).toBeInTheDocument();
   });
 
+  it('usa plural correto e ajusta o desenho ao número de nós (QA-1-12)', async () => {
+    const api = new FakeApi();
+    const unica = api.addPage('Referências de estudo');
+    renderApp('/anotacoes/grafo', { api });
+
+    const diagram = await screen.findByRole(
+      'img',
+      { name: 'Grafo com 1 página e 0 links' },
+      { timeout: LAZY_TIMEOUT },
+    );
+    expect(diagram.getAttribute('viewBox')).not.toBe('0 0 800 520');
+    const circle = diagram.querySelector('circle');
+    expect(circle).not.toBeNull();
+    expect(Number(circle?.getAttribute('r'))).toBeGreaterThanOrEqual(18);
+    // O rótulo cabe inteiro: com um nó, o nome longo não nasce truncado.
+    expect(diagram.textContent).toContain('Referências de estudo');
+    expect(unica.title).toBe('Referências de estudo');
+  });
+
+  it('singular do link também concorda (QA-1-12)', async () => {
+    const api = new FakeApi();
+    const alfa = api.addPage('Alfa');
+    const beta = api.addPage('Beta');
+    api.addBacklink(alfa.id, beta.id);
+    renderApp('/anotacoes/grafo', { api });
+
+    expect(
+      await screen.findByRole(
+        'img',
+        { name: 'Grafo com 2 páginas e 1 link' },
+        { timeout: LAZY_TIMEOUT },
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('sem links: estado vazio', async () => {
     const api = new FakeApi();
     renderApp('/anotacoes/grafo', { api });

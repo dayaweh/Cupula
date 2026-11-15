@@ -1,3 +1,4 @@
+import type { SearchHit } from '@cupula/contracts';
 import { useT } from '@cupula/i18n/react';
 import { CommandPalette, type CommandPaletteGroup, type ThemeChoice } from '@cupula/ui';
 import {
@@ -37,8 +38,14 @@ function useDebounced(value: string, delay: number): string {
   return debounced;
 }
 
-/** Na fase 0 só lembretes são indexados, e eles moram na Tela Inicial. */
-const HIT_PATH = '/';
+/** Destino de um resultado da busca global; `null` quando o tipo ainda não tem tela. */
+function hitDestination(hit: SearchHit): string | null {
+  if (hit.entityType === 'page') return `/anotacoes/${encodeURIComponent(hit.entityId)}`;
+  // Lembretes moram no cartão da Tela Inicial; é a rota que já existe para eles.
+  if (hit.entityType === 'reminder') return '/';
+  // Arquivos (e qualquer tipo novo) não têm tela: melhor não navegar do que cair no Início.
+  return null;
+}
 
 export interface CommandMenuProps {
   open: boolean;
@@ -68,6 +75,11 @@ export function CommandMenu({ open, onOpenChange }: CommandMenuProps) {
   const groups = useMemo<CommandPaletteGroup[]>(() => {
     const go = (path: string) => () => {
       void navigate(path);
+    };
+    // Resultado de tipo sem tela não navega; não cai no Início por engano (QA-1-03).
+    const hitAction = (hit: SearchHit): (() => void) => {
+      const destination = hitDestination(hit);
+      return destination === null ? () => undefined : go(destination);
     };
     const theme = (value: ThemeChoice) => ({
       ...(choice === value ? { hint: t('palette.commands.current') } : {}),
@@ -99,7 +111,7 @@ export function CommandMenu({ open, onOpenChange }: CommandMenuProps) {
                 // O filtro da paleta compara com o texto digitado: o resultado veio do
                 // servidor para esse texto, então ele entra como palavra-chave.
                 keywords: [query, searchText, hit.snippet],
-                onSelect: go(HIT_PATH),
+                onSelect: hitAction(hit),
               })),
             },
           ]

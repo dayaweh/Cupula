@@ -23,6 +23,7 @@ import {
 import { useQueries, useQuery } from '@tanstack/react-query';
 import {
   ChevronRight,
+  Download,
   FileText,
   MoreHorizontal,
   Pin,
@@ -33,6 +34,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  Component,
   useCallback,
   useEffect,
   useId,
@@ -40,7 +42,9 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
+  type ReactNode,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { apiRequest, isApiError } from '../../api/client.ts';
 import { useErrorToast } from '../../api/feedback.ts';
@@ -50,7 +54,7 @@ import {
   usePage,
   useUpdatePage,
 } from '../../api/notes-hooks.ts';
-import { listLinkTargets, listTrashPages } from '../../api/notes.ts';
+import { exportPageMarkdown, listLinkTargets, listTrashPages } from '../../api/notes.ts';
 import { useDocumentTitle } from '../../shell/document-title.ts';
 import { LoadError, LoadingRows } from '../query-state.tsx';
 import { BacklinksPanel } from './backlinks-panel.tsx';
@@ -107,6 +111,40 @@ function sameHighlight(current: ReminderHighlight | null, next: ReminderHighligh
     current.width === next.width &&
     current.height === next.height
   );
+}
+
+interface EditorBoundaryProps {
+  readonly children: ReactNode;
+  /** Recebe o erro fatal do editor; a nota congela o autosave e mostra o estado de erro. */
+  readonly onError: (error: unknown) => void;
+  readonly fallback: ReactNode;
+}
+
+interface EditorBoundaryState {
+  readonly failed: boolean;
+}
+
+/**
+ * Rede de proteção do editor (QA-1-01). O `NoteEditor` já avisa a falha de carga por
+ * `onError`; este limite cobre o que escapar dele (erro de renderização do próprio editor).
+ * A nota mostra o estado de erro e o detalhe técnico fica no console, nunca na tela.
+ */
+class EditorBoundary extends Component<EditorBoundaryProps, EditorBoundaryState> {
+  override state: EditorBoundaryState = { failed: false };
+
+  static getDerivedStateFromError(): EditorBoundaryState {
+    return { failed: true };
+  }
+
+  override componentDidCatch(error: Error): void {
+    // Detalhe técnico só aqui: a tela mostra a mensagem para a pessoa (QA-1-13).
+    console.error('[cupula/web] falha ao montar o editor da nota:', error);
+    this.props.onError(error);
+  }
+
+  override render(): ReactNode {
+    return this.state.failed ? this.props.fallback : this.props.children;
+  }
 }
 
 const PAGE_ICONS = [
@@ -358,9 +396,19 @@ function NotePage({ page }: { page: PageDetail }) {
   });
   const files = useResolvedFiles(autosave.doc);
   const [reminderHighlight, setReminderHighlight] = useState<ReminderHighlight | null>(null);
+  /** Revisão em que o editor falhou; se o servidor trouxer outra, a nota tenta abrir de novo. */
+  const [editorFailedRevision, setEditorFailedRevision] = useState<number | null>(null);
+  const editorFailed = editorFailedRevision === autosave.revision;
+  const freezeAutosave = autosave.freeze;
   const flushBeforeTrash = autosave.flushBeforeTrash;
   // A árvore (na casca) pode mandar esta nota para a lixeira; o DELETE espera este flush.
   useEffect(() => registerPendingSaveFlush(page.id, flushBeforeTrash), [page.id, flushBeforeTrash]);
+
+  const onEditorError = useCallback(() => {
+    // Nada de PATCH depois disso: o debounce pendente é descartado e o flush de saída não grava.
+    freezeAutosave();
+    setEditorFailedRevision(autosave.revision);
+  }, [autosave.revision, freezeAutosave]);
 
   // Lembrete de bloco (REV-1-08): `/anotacoes/<id>#b-<blockId>` rola e realça o bloco.
   useEffect(() => {
@@ -503,6 +551,34 @@ function NotePage({ page }: { page: PageDetail }) {
     );
   };
 
+  /**
+   * “Exportar em Markdown” (QA-1-11): usa a rota que já existe (`GET /pages/:id/export.md`) e
+   * entrega o arquivo pelo mesmo caminho de download do navegador, sem montar URL na mão.
+   */
+  const exportMarkdown = () => {
+    void (async () => {
+      try {
+        const exported = await exportPageMarkdown(page.id);
+        const url = URL.createObjectURL(
+          new Blob([exported.markdown], { type: 'text/markdown;charset=utf-8' }),
+        );
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.download = exported.fileName;
+        anchor.rel = 'noopener';
+        document.body.append(anchor);
+        anchor.click();
+        anchor.remove();
+        window.setTimeout(() => {
+          URL.revokeObjectURL(url);
+        }, 0);
+        toast({ tone: 'success', title: t('notes.page.exportDone') });
+      } catch (error) {
+        notifyError(error, t('notes.page.exportFailed'));
+      }
+    })();
+  };
+
   return (
     <NotesShell>
       <article className="grid min-w-0 gap-5">
@@ -568,6 +644,10 @@ function NotePage({ page }: { page: PageDetail }) {
                     </IconButton>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" size="sm">
+                    <DropdownMenuItem className="max-lg:min-h-12" onSelect={exportMarkdown}>
+                      <Download aria-hidden="true" />
+                      {t('notes.page.exportMarkdown')}
+                    </DropdownMenuItem>
                     <DropdownMenuItem
                       className="max-lg:min-h-12"
                       onSelect={() => {
@@ -618,48 +698,72 @@ function NotePage({ page }: { page: PageDetail }) {
         ) : null}
 
         <div className="relative mx-auto w-full max-w-[68ch] min-w-0">
-          <NoteEditor
-            doc={autosave.doc}
-            revision={autosave.revision}
-            labelledBy={titleId}
-            describedBy={statusId}
-            onSave={(nextDoc) => {
-              autosave.onDocChange(nextDoc);
-            }}
-            onUpload={() => undefined}
-            resolveFile={resolveFile}
-            searchLinkTargets={searchLinkTargets}
-            onOpenPage={(pageId) => {
-              void navigate(`/anotacoes/${pageId}`);
-            }}
-            onCreateFromWikilink={(title) => {
-              create.mutate(
-                { title },
-                {
-                  onSuccess: (created) => {
-                    void navigate(`/anotacoes/${created.id}`);
-                  },
-                  onError: (error) => {
-                    notifyError(error, t('notes.page.metaFailed'));
-                  },
-                },
-              );
-            }}
-          />
-          {reminderHighlight ? (
-            <div
-              aria-hidden="true"
-              data-reminder-highlight="true"
-              data-reminder-block={reminderHighlight.blockId}
-              className="pointer-events-none fixed z-10 rounded-sm bg-area-soft opacity-50 ring-2 ring-area-mid motion-safe:transition-opacity motion-safe:duration-(--dur-2)"
-              style={{
-                top: reminderHighlight.top,
-                left: reminderHighlight.left,
-                width: reminderHighlight.width,
-                height: reminderHighlight.height,
-              }}
+          {editorFailed ? (
+            <ErrorState
+              size="md"
+              title={t('notes.page.editorErrorTitle')}
+              description={t('notes.page.editorErrorDescription')}
+              action={
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    setMobilePanel('versions');
+                  }}
+                >
+                  {t('notes.page.editorErrorOpenVersions')}
+                </Button>
+              }
             />
-          ) : null}
+          ) : (
+            <EditorBoundary key={autosave.revision} onError={onEditorError} fallback={null}>
+              <NoteEditor
+                doc={autosave.doc}
+                revision={autosave.revision}
+                labelledBy={titleId}
+                describedBy={statusId}
+                onError={onEditorError}
+                onSave={(nextDoc) => {
+                  autosave.onDocChange(nextDoc);
+                }}
+                onUpload={() => undefined}
+                resolveFile={resolveFile}
+                searchLinkTargets={searchLinkTargets}
+                onOpenPage={(pageId) => {
+                  void navigate(`/anotacoes/${pageId}`);
+                }}
+                onCreateFromWikilink={(title) => {
+                  create.mutate(
+                    { title },
+                    {
+                      onSuccess: (created) => {
+                        void navigate(`/anotacoes/${created.id}`);
+                      },
+                      onError: (error) => {
+                        notifyError(error, t('notes.page.metaFailed'));
+                      },
+                    },
+                  );
+                }}
+              />
+            </EditorBoundary>
+          )}
+          {reminderHighlight
+            ? createPortal(
+                <div
+                  aria-hidden="true"
+                  data-reminder-highlight="true"
+                  data-reminder-block={reminderHighlight.blockId}
+                  className="pointer-events-none fixed z-10 rounded-sm bg-area-soft opacity-50 ring-2 ring-area-mid motion-safe:transition-opacity motion-safe:duration-(--dur-2)"
+                  style={{
+                    top: reminderHighlight.top,
+                    left: reminderHighlight.left,
+                    width: reminderHighlight.width,
+                    height: reminderHighlight.height,
+                  }}
+                />,
+                document.body,
+              )
+            : null}
         </div>
 
         <section aria-label={t('notes.panels.label')} className="flex flex-wrap gap-2 lg:hidden">

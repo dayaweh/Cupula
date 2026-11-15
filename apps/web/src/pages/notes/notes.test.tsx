@@ -249,6 +249,38 @@ describe('árvore de páginas', () => {
     expect(await screen.findByText('Página movida')).toBeInTheDocument();
   });
 
+  it('arrasta a subpágina, não a mãe (QA-1-02)', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const mother = api.addPage('Mãe H');
+    const daughter = api.addPage('Filha H', { parentId: mother.id });
+    const rival = api.addPage('Rival H');
+    await openNotes(api);
+
+    await user.click(await screen.findByRole('button', { name: 'Expandir Mãe H' }));
+    const daughterRow = await screen.findByRole('treeitem', { name: 'Filha H' });
+    const motherRow = screen.getByRole('treeitem', { name: 'Mãe H' });
+    const rivalRow = screen.getByRole('treeitem', { name: 'Rival H' });
+    const dataTransfer = { setData: vi.fn(), effectAllowed: 'none' };
+
+    fireEvent.dragStart(daughterRow, { dataTransfer });
+    // A linha marcada como “sendo arrastada” é a filha; a mãe fica intacta.
+    expect(daughterRow).toHaveClass('opacity-50');
+    expect(motherRow).not.toHaveClass('opacity-50');
+
+    fireEvent.dragOver(rivalRow, { dataTransfer });
+    fireEvent.drop(rivalRow, { dataTransfer });
+
+    await waitFor(() => {
+      expect(api.callsTo('PUT', `/pages/${daughter.id}/move`)[0]?.body).toEqual({
+        parentId: rival.id,
+        position: 0,
+      });
+    });
+    expect(api.callsTo('PUT', `/pages/${mother.id}/move`)).toHaveLength(0);
+    expect(await screen.findByText('Página movida')).toBeInTheDocument();
+  });
+
   it('soltar na raiz manda o fim da lista, não o tamanho da primeira página', async () => {
     const api = new FakeApi();
     const source = api.addPage('Primeira da lista');
@@ -293,6 +325,38 @@ describe('árvore de páginas', () => {
       });
     });
     expect(await screen.findByText('Página movida')).toBeInTheDocument();
+  });
+});
+
+describe('Fixar no topo (QA-1-10)', () => {
+  it('põe as fixadas primeiro em Recentes, mantendo a ordem do resto', async () => {
+    const api = new FakeApi();
+    api.addPage('Recente nova', { contentUpdatedAt: api.now });
+    api.addPage('Fixada antiga', { pinned: true, contentUpdatedAt: api.now - 5_000 });
+    api.addPage('Recente do meio', { contentUpdatedAt: api.now - 1_000 });
+    await openNotes(api);
+
+    const recent = await screen.findByRole('region', { name: 'Recentes' });
+    const names = within(recent)
+      .getAllByRole('link')
+      .map((link) => link.textContent);
+    expect(names[0]).toContain('Fixada antiga');
+    expect(names.slice(1).join(' ')).toContain('Recente nova');
+    expect(names.slice(1).join(' ')).toContain('Recente do meio');
+  });
+
+  it('põe as fixadas primeiro entre as irmãs da árvore', async () => {
+    const api = new FakeApi();
+    api.addPage('Primeira', { position: 0 });
+    api.addPage('Fixada na árvore', { position: 1, pinned: true });
+    api.addPage('Terceira', { position: 2 });
+    await openNotes(api);
+
+    const tree = await screen.findByRole('tree', { name: 'Árvore de páginas' });
+    const names = within(tree)
+      .getAllByRole('treeitem')
+      .map((item) => item.getAttribute('aria-label'));
+    expect(names.slice(0, 3)).toEqual(['Fixada na árvore', 'Primeira', 'Terceira']);
   });
 });
 

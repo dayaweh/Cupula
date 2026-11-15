@@ -1,7 +1,7 @@
 import type { EditorDoc } from '@cupula/contracts';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { renderApp } from '../../test/render-app.tsx';
 
@@ -432,6 +432,48 @@ describe('seletores da nota', () => {
     });
     expect(await screen.findByText('Lembrete criado')).toBeInTheDocument();
   });
+
+  it('exporta em Markdown pelo menu da nota (QA-1-11)', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const page = api.addPage('Minha nota');
+    const created = vi.fn(() => 'blob:nota');
+    const revoke = vi.fn();
+    const originalCreate = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
+    const originalRevoke = Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL');
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: created });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: revoke });
+    const anchorClick = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => undefined);
+
+    try {
+      await openPage(api, page.id);
+      await user.click(screen.getByRole('button', { name: 'Mais ações da nota' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Exportar em Markdown' }));
+
+      await waitFor(() => {
+        expect(api.callsTo('GET', `/pages/${page.id}/export.md`)).toHaveLength(1);
+      });
+      await waitFor(() => {
+        expect(anchorClick).toHaveBeenCalledTimes(1);
+      });
+      expect(created).toHaveBeenCalledTimes(1);
+      expect(await screen.findByText('Markdown exportado')).toBeInTheDocument();
+    } finally {
+      anchorClick.mockRestore();
+      if (originalCreate === undefined) {
+        Reflect.deleteProperty(URL, 'createObjectURL');
+      } else {
+        Object.defineProperty(URL, 'createObjectURL', originalCreate);
+      }
+      if (originalRevoke === undefined) {
+        Reflect.deleteProperty(URL, 'revokeObjectURL');
+      } else {
+        Object.defineProperty(URL, 'revokeObjectURL', originalRevoke);
+      }
+    }
+  });
 });
 
 describe('restaurar versão com autosave pendente (REV-1-07)', () => {
@@ -513,7 +555,11 @@ describe('lembrete de bloco (REV-1-08)', () => {
       expect(element).not.toBeNull();
       return element;
     });
+    expect(highlighted).not.toBeNull();
+    if (highlighted === null) throw new Error('O realce do lembrete não apareceu.');
     expect(highlighted).toHaveAttribute('data-reminder-block', blockId);
+    // QA-1-06: o realce é portal para o `body`, fora de qualquer bloco de contenção.
+    expect(highlighted.parentElement).toBe(document.body);
   });
 });
 

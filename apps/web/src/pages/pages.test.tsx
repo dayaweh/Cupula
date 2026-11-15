@@ -137,9 +137,9 @@ describe('limite de erro', () => {
     throw new Error('falha de teste');
   }
 
-  it('uma tela que quebra vira ErrorState e a casca continua de pé', () => {
+  it('uma tela que quebra vira ErrorState com mensagem para a pessoa, sem o detalhe técnico', () => {
     // O React registra o erro capturado no console; aqui ele é esperado.
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const router = createMemoryRouter(
       [
         {
@@ -160,7 +160,14 @@ describe('limite de erro', () => {
 
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent('Algo saiu do lugar');
-    expect(alert).toHaveTextContent('falha de teste');
+    // QA-1-13: a mensagem crua não aparece na tela; o detalhe fica no console.
+    expect(alert).not.toHaveTextContent('falha de teste');
+    expect(alert).not.toHaveTextContent('Error');
+    expect(
+      consoleError.mock.calls.some(
+        (args) => args[0] === '[cupula/web] erro de renderização na rota:',
+      ),
+    ).toBe(true);
     expect(screen.getByRole('button', { name: 'Recarregar a página' })).toBeInTheDocument();
     expect(screen.getByRole('complementary')).toBeInTheDocument();
   });

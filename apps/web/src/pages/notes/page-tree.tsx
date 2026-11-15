@@ -57,6 +57,7 @@ import {
   useTrashPage,
   useUpdatePage,
 } from '../../api/notes-hooks.ts';
+import { pinnedFirst } from './pin-order.ts';
 import { flushPendingSave } from './use-note-autosave.ts';
 
 /*
@@ -168,14 +169,21 @@ export function PageTree({ onNavigate }: PageTreeProps) {
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [draggingId, setDraggingId] = useState<string | null>(null);
+  /**
+   * A página que está sendo arrastada, não só o id. A filha não mora na lista de raízes, e o
+   * `dropOn` antigo procurava o id só em `pages`: arrastar uma subpágina não achava a origem.
+   */
+  const draggingPage = useRef<TreePage | null>(null);
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
   const [trashTarget, setTrashTarget] = useState<TreePage | null>(null);
   const [moveTarget, setMoveTarget] = useState<TreePage | null>(null);
   const [moveTerm, setMoveTerm] = useState('');
   const [rootDropActive, setRootDropActive] = useState(false);
 
-  const pages = (roots.data?.pages.flatMap((page) => page.items) ?? []).filter(
-    (page) => page.inboxedAt === null,
+  const pages = pinnedFirst(
+    (roots.data?.pages.flatMap((page) => page.items) ?? []).filter(
+      (page) => page.inboxedAt === null,
+    ),
   );
   const firstRootId = pages[0]?.id ?? null;
 
@@ -281,10 +289,12 @@ export function PageTree({ onNavigate }: PageTreeProps) {
       void navigate(`/anotacoes/${id}`);
     },
     dragStart: (page) => {
+      draggingPage.current = page;
       setDraggingId(page.id);
       setDropTargetId(null);
     },
     dragEnd: () => {
+      draggingPage.current = null;
       setDraggingId(null);
       setDropTargetId(null);
       setRootDropActive(false);
@@ -298,21 +308,21 @@ export function PageTree({ onNavigate }: PageTreeProps) {
     },
     dropOn: (target) => {
       const source = draggingId;
+      const page = draggingPage.current;
+      draggingPage.current = null;
       setDraggingId(null);
       setDropTargetId(null);
-      if (source === null || source === target.id) return;
-      const page = pages.find((item) => item.id === source);
-      if (!page) return;
+      if (source === null || source === target.id || page === null) return;
       moveTo(page, target.id, target.childCount);
     },
     dropOnRoot: () => {
       const source = draggingId;
+      const page = draggingPage.current;
+      draggingPage.current = null;
       setDraggingId(null);
       setDropTargetId(null);
       setRootDropActive(false);
-      if (source === null) return;
-      const page = pages.find((item) => item.id === source);
-      if (!page) return;
+      if (source === null || page === null) return;
       moveTo(page, null, ROOT_END_POSITION);
     },
     retry: () => {
@@ -669,6 +679,15 @@ function TreeItem({ page, level }: TreeItemProps) {
   };
 
   const onDragStart = (event: DragEvent<HTMLLIElement>) => {
+    // A filha fica dentro do `li` da mãe, e o `dragstart` sobe a árvore. Sem as duas
+    // proteções, o `onDragStart` da mãe rodava depois e trocava `draggingId` por ela
+    // (QA-1-02): o alvo é o `treeitem` mais próximo, não o ancestral que também escuta.
+    const source =
+      event.target instanceof Element
+        ? event.target.closest('[role="treeitem"]')
+        : event.currentTarget;
+    if (source !== event.currentTarget) return;
+    event.stopPropagation();
     event.dataTransfer.setData('text/plain', page.id);
     event.dataTransfer.effectAllowed = 'move';
     tree.dragStart(page);
@@ -854,8 +873,10 @@ function TreeChildren({ page, level }: TreeChildrenProps) {
   const t = useT();
   const tree = useTree();
   const children = usePageChildren(page.id);
-  const pages = (children.data?.pages.flatMap((item) => item.items) ?? []).filter(
-    (item) => item.inboxedAt === null,
+  const pages = pinnedFirst(
+    (children.data?.pages.flatMap((item) => item.items) ?? []).filter(
+      (item) => item.inboxedAt === null,
+    ),
   );
 
   if (children.isPending) {

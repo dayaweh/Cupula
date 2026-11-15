@@ -38,6 +38,7 @@ import { useDocumentTitle } from '../../shell/document-title.ts';
 import { LoadError, LoadingRows } from '../query-state.tsx';
 import { CaptureBox } from './capture-box.tsx';
 import { NotesShell } from './notes-shell.tsx';
+import { pinnedFirst } from './pin-order.ts';
 
 /*
  * Tela inicial de Anotações (contrato da fase 1, seções 2.16, 7.1 e 7.3).
@@ -259,12 +260,16 @@ export function NotesHomePage() {
   const recent = useRecentPages();
   const templates = useNoteTemplates();
 
-  const treePages = (roots.data?.pages.flatMap((page) => page.items) ?? []).filter(
-    (page) => page.inboxedAt === null,
+  const treePages = pinnedFirst(
+    (roots.data?.pages.flatMap((page) => page.items) ?? []).filter(
+      (page) => page.inboxedAt === null,
+    ),
   );
   const inboxPages = inbox.data?.pages.flatMap((page) => page.items) ?? [];
-  const favoritePages = favorites.data?.pages.flatMap((page) => page.items) ?? [];
-  const recentPages = recent.data?.items ?? [];
+  // “Fixar no topo” vale também nas listas curtas: as fixadas sobem, o resto fica na ordem
+  // do servidor (Recentes por edição, Favoritos por atualização).
+  const favoritePages = pinnedFirst(favorites.data?.pages.flatMap((page) => page.items) ?? []);
+  const recentPages = pinnedFirst(recent.data?.items ?? []);
 
   const openPage = (page: PageSummary) => {
     void navigate(`/anotacoes/${page.id}`);

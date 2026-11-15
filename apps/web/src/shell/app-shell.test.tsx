@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { AREAS } from '../areas.ts';
+import { FakeApi } from '../test/fake-api.ts';
 import { renderApp } from '../test/render-app.tsx';
 import { SIDEBAR_STORAGE_KEY } from './app-shell.tsx';
 
@@ -109,6 +110,48 @@ describe('paleta de comandos do app', () => {
     renderApp();
     await user.click(screen.getByRole('button', { name: /Buscar ou comandar/ }));
     expect(screen.getByRole('dialog', { name: 'Paleta de comandos' })).toBeInTheDocument();
+  });
+
+  it('abre a nota escolhida nos resultados da busca global (QA-1-03)', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const page = api.addPage('Projeto Cúpula');
+    api.searchHits.push({
+      entityType: 'page',
+      entityId: page.id,
+      title: 'Projeto Cúpula',
+      snippet: 'Projeto Cúpula',
+    });
+    const { router } = renderApp('/', { api });
+
+    await user.keyboard('{Control>}k{/Control}');
+    await user.keyboard('Projeto');
+    await screen.findByRole('option', { name: /Projeto Cúpula/ });
+    await user.keyboard('{Enter}');
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(`/anotacoes/${page.id}`);
+    });
+  });
+
+  it('resultado sem tela não leva ao Início por engano (QA-1-03)', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    api.searchHits.push({
+      entityType: 'file',
+      entityId: 'arquivo-sem-tela',
+      title: 'Contrato.pdf',
+      snippet: 'Contrato',
+    });
+    const { router } = renderApp('/financas', { api });
+
+    await user.keyboard('{Control>}k{/Control}');
+    await user.keyboard('Contrato');
+    await screen.findByRole('option', { name: /Contrato\.pdf/ });
+    await user.keyboard('{Enter}');
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/financas');
   });
 
   it('alterna tema e densidade', async () => {

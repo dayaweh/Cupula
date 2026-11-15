@@ -900,6 +900,13 @@ export const ptBR = {
       metaFailed: 'Não deu para atualizar a nota',
       menu: 'Mais ações da nota',
       saveAsTemplate: 'Salvar como modelo',
+      exportMarkdown: 'Exportar em Markdown',
+      exportDone: 'Markdown exportado',
+      exportFailed: 'Não deu para exportar a nota',
+      editorErrorTitle: 'Não deu para abrir o editor desta nota',
+      editorErrorDescription:
+        'O conteúdo não foi alterado: o salvamento automático ficou desligado para não gravar por cima do que está guardado. Abra as versões para restaurar um retrato anterior.',
+      editorErrorOpenVersions: 'Abrir versões',
       uploading: { one: 'Enviando {count} anexo…', other: 'Enviando {count} anexos…' },
       trashedTitle: 'Esta nota está na lixeira',
       trashedDescription:
@@ -1035,7 +1042,9 @@ export const ptBR = {
       filteredEmptyTitle: 'Nada neste filtro',
       filteredEmptyDescription: 'Nenhuma nota deste recorte tem links para mostrar.',
       truncated: 'O grafo foi cortado em 500 nós. Use um filtro para ver o resto.',
-      diagram: 'Grafo com {nodes} páginas e {edges} links',
+      diagram: 'Grafo com {pages} e {links}',
+      diagramPages: { zero: '{count} páginas', one: '{count} página', other: '{count} páginas' },
+      diagramLinks: { zero: '{count} links', one: '{count} link', other: '{count} links' },
       listLabel: 'Páginas do grafo',
       listHint: 'Lista alternativa ao desenho, navegável por teclado.',
       noResults: 'Nenhuma página encontrada.',
@@ -1143,6 +1152,17 @@ export const ptBR = {
       label: 'Bloco recolhível',
       expand: 'Expandir bloco',
       collapse: 'Recolher bloco',
+    },
+    // Falha ao abrir a nota (QA-1-01): a tela de erro aparece no lugar do editor e nada é
+    // gravado. O detalhe técnico vai para o console, não para a pessoa.
+    loadError: {
+      title: 'Não foi possível abrir esta nota',
+      description: 'O conteúdo salvo não pôde ser carregado. Nada foi gravado; tente recarregar.',
+      unsupported: 'A nota tem blocos que esta versão do editor ainda não conhece.',
+    },
+    taskItem: {
+      checkboxLabel: 'Concluir a tarefa: {text}',
+      checkboxLabelEmpty: 'Concluir a tarefa sem texto',
     },
     columns: {
       label: 'Colunas',
