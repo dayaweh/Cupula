@@ -1,4 +1,12 @@
 import type { PageLinkTarget } from '@cupula/contracts';
+import type {
+  NoteDbFieldList,
+  NoteDbFieldReplaceInput,
+  NoteDbRow,
+  NoteDbRowInput,
+  NoteDbRowList,
+  NoteDbRowUpdateInput,
+} from '@cupula/contracts';
 
 import type { BlobUrlCache } from '../media/blob-cache.ts';
 import type { PdfPreviewRenderer } from './file-block.ts';
@@ -22,6 +30,29 @@ export type NoteLinkTargetSearch = (
   signal?: AbortSignal,
 ) => Promise<readonly PageLinkTarget[]>;
 
+/**
+ * Campos e linhas do bloco "Banco de dados" (contrato da fase 1, seções 2.3, 4.5 e 5.3).
+ *
+ * A tela injeta as funções já ligadas à página; o pacote do editor nunca importa a API do app,
+ * o domínio ou o servidor. O `blockId` é sempre o do nó, então a mesma API serve a todos os
+ * blocos da nota.
+ */
+export interface NoteDatabaseApi {
+  readonly listFields: (blockId: string) => Promise<NoteDbFieldList>;
+  readonly saveFields: (
+    blockId: string,
+    input: NoteDbFieldReplaceInput,
+  ) => Promise<NoteDbFieldList>;
+  readonly listRows: (blockId: string, cursor?: string) => Promise<NoteDbRowList>;
+  readonly createRow: (blockId: string, input: NoteDbRowInput) => Promise<NoteDbRow>;
+  readonly updateRow: (
+    blockId: string,
+    rowId: string,
+    input: NoteDbRowUpdateInput,
+  ) => Promise<NoteDbRow>;
+  readonly deleteRow: (blockId: string, rowId: string) => Promise<unknown>;
+}
+
 /** Valores que podem mudar sem recriar o editor. */
 export interface NoteNodeLiveValues {
   readonly resolveFile?: NoteFileResolver | undefined;
@@ -31,6 +62,7 @@ export interface NoteNodeLiveValues {
   readonly searchLinkTargets?: NoteLinkTargetSearch | undefined;
   readonly onCreateFromWikilink?: ((title: string) => void) | undefined;
   readonly onOpenPage?: ((pageId: string) => void) | undefined;
+  readonly databaseApi?: NoteDatabaseApi | undefined;
 }
 
 /** Suporte estável e observável às opções dos node views. */

@@ -499,14 +499,14 @@ img.ProseMirror-separator {
   background: var(--surface-2);
 }
 
-/* ---- Banco de dados: placeholder com título e visão em texto (7.5) ---- */
+/* ---- Banco de dados: configuração no documento, campos e linhas pela API (2.3, 5.3, 7.5, 7.6) ---- */
 
 .note-editor__surface .note-database {
   display: flex;
   flex-direction: column;
-  gap: 0.35rem;
+  gap: 0.5rem;
   min-inline-size: 0;
-  overflow-x: auto;
+  overflow-x: hidden;
   margin-block: 1em;
   padding: 0.9rem 1rem;
   border: 1px dashed var(--line-strong);
@@ -538,6 +538,318 @@ img.ProseMirror-separator {
   margin: 0;
   color: var(--ink-3);
   font-size: 0.875rem;
+}
+
+.note-editor__surface .note-database__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+}
+
+.note-editor__surface .note-database__button {
+  display: inline-flex;
+  gap: 0.25rem;
+  align-items: center;
+  justify-content: center;
+  min-block-size: 2rem;
+  padding: 0.2rem 0.55rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.note-editor__surface .note-database__button:hover {
+  background: var(--surface-2);
+}
+
+.note-editor__surface .note-database__button:focus-visible,
+.note-editor__surface .note-database__input:focus-visible,
+.note-editor__surface .note-database__select:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.note-editor__surface .note-database__button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.note-editor__surface .note-database__button--primary {
+  border-color: var(--action);
+  background: var(--action);
+  color: var(--action-ink);
+}
+
+.note-editor__surface .note-database__view-button[aria-pressed='true'] {
+  border-color: var(--area-notes-mid);
+  background: var(--area-notes-soft);
+  font-weight: var(--font-weight-semibold);
+}
+
+.note-editor__surface .note-database__icon-button {
+  min-inline-size: 2rem;
+  padding-inline: 0;
+}
+
+.note-editor__surface .note-database__control {
+  display: inline-flex;
+  gap: 0.3rem;
+  align-items: center;
+  color: var(--ink-2);
+  font-size: 0.85rem;
+}
+
+.note-editor__surface .note-database__control-label {
+  white-space: nowrap;
+}
+
+.note-editor__surface .note-database__input,
+.note-editor__surface .note-database__select {
+  min-inline-size: 0;
+  padding: 0.3rem 0.45rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.9rem;
+}
+
+.note-editor__surface .note-database__input:disabled,
+.note-editor__surface .note-database__select:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+
+.note-editor__surface .note-database__input[aria-invalid='true'] {
+  border-color: var(--danger-mid);
+}
+
+.note-editor__surface .note-database__scroll {
+  max-inline-size: 100%;
+  overflow-x: auto;
+}
+
+.note-editor__surface .note-database__table {
+  inline-size: 100%;
+  min-inline-size: 32rem;
+  border-collapse: collapse;
+}
+
+.note-editor__surface .note-database__table th,
+.note-editor__surface .note-database__table td {
+  min-inline-size: 5rem;
+  padding: 0.35rem 0.45rem;
+  border: 1px solid var(--line);
+  text-align: start;
+  vertical-align: top;
+}
+
+.note-editor__surface .note-database__table th {
+  background: var(--surface);
+  font-weight: var(--font-weight-semibold);
+}
+
+.note-editor__surface .note-database__actions-head,
+.note-editor__surface .note-database__actions-cell {
+  inline-size: 6rem;
+  text-align: end;
+}
+
+.note-editor__surface .note-database__cell {
+  display: grid;
+  gap: 0.15rem;
+  min-inline-size: 0;
+}
+
+.note-editor__surface .note-database__cell .note-database__input {
+  inline-size: 100%;
+}
+
+.note-editor__surface .note-database__cell-error {
+  color: var(--danger-ink);
+  font-size: 0.75rem;
+}
+
+.note-editor__surface .note-database__file-name {
+  color: var(--ink-3);
+  font-size: 0.75rem;
+}
+
+.note-editor__surface .note-database__checkbox {
+  inline-size: 1.1rem;
+  block-size: 1.1rem;
+  accent-color: var(--action);
+}
+
+.note-editor__surface .note-database__error {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--danger-mid);
+  border-radius: var(--radius-sm);
+  background: var(--danger-soft);
+  color: var(--danger-ink);
+  font-size: 0.875rem;
+}
+
+.note-editor__surface .note-database__list,
+.note-editor__surface .note-database__gallery,
+.note-editor__surface .note-database__board-list,
+.note-editor__surface .note-database__field-list,
+.note-editor__surface .note-database__option-list,
+.note-editor__surface .note-database__row-fields {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.note-editor__surface .note-database__list-item,
+.note-editor__surface .note-database__card,
+.note-editor__surface .note-database__board-card {
+  display: grid;
+  gap: 0.35rem;
+  min-inline-size: 0;
+  padding: 0.6rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.note-editor__surface .note-database__gallery {
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+}
+
+.note-editor__surface .note-database__row-head {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.note-editor__surface .note-database__row-label {
+  color: var(--ink-3);
+  font-size: 0.8rem;
+  font-weight: var(--font-weight-medium);
+}
+
+.note-editor__surface .note-database__row-fields {
+  gap: 0.35rem;
+}
+
+.note-editor__surface .note-database__row-field {
+  display: grid;
+  grid-template-columns: minmax(6rem, 30%) minmax(0, 1fr);
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.note-editor__surface .note-database__row-field dt {
+  color: var(--ink-3);
+  font-size: 0.8rem;
+}
+
+.note-editor__surface .note-database__row-field dd {
+  min-inline-size: 0;
+  margin: 0;
+}
+
+.note-editor__surface .note-database__board {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(14rem, 1fr);
+  gap: 0.6rem;
+  max-inline-size: 100%;
+  overflow-x: auto;
+  padding-block-end: 0.25rem;
+}
+
+.note-editor__surface .note-database__board-column {
+  display: grid;
+  gap: 0.4rem;
+  align-content: start;
+  min-inline-size: 0;
+  padding: 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+
+.note-editor__surface .note-database__board-title {
+  display: flex;
+  gap: 0.4rem;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.note-editor__surface .note-database__board-count {
+  color: var(--ink-3);
+  font-weight: normal;
+}
+
+.note-editor__surface .note-database__fields {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.note-editor__surface .note-database__field {
+  display: grid;
+  gap: 0.35rem;
+  padding-block-end: 0.4rem;
+  border-block-end: 1px solid var(--line);
+}
+
+.note-editor__surface .note-database__field-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+}
+
+.note-editor__surface .note-database__field-label {
+  flex: 1 1 10rem;
+}
+
+.note-editor__surface .note-database__field-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+}
+
+.note-editor__surface .note-database__option {
+  display: flex;
+  gap: 0.35rem;
+  align-items: center;
+}
+
+.note-editor__surface .note-database__option .note-database__input {
+  flex: 1 1 auto;
+}
+
+.note-editor__surface .note-database__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.note-editor__surface .note-database__delete {
+  color: var(--danger-ink);
 }
 
 /* ---- Wikilink: link interno ou convite a criar a nota (2.5) ---- */
@@ -1063,6 +1375,23 @@ img.ProseMirror-separator {
 @media (max-width: 768px) {
   .note-editor__surface div[data-type='columns'] {
     grid-auto-flow: row;
+  }
+
+  /* Banco de dados no celular (7.6): quadro empilhado, campos em uma coluna e alvos de 44 px;
+     a tabela continua rolando dentro do bloco (`.note-database__scroll`). */
+  .note-editor__surface .note-database__board {
+    grid-auto-flow: row;
+    grid-auto-columns: auto;
+  }
+
+  .note-editor__surface .note-database__row-field {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .note-editor__surface .note-database__button,
+  .note-editor__surface .note-database__input,
+  .note-editor__surface .note-database__select {
+    min-block-size: 44px;
   }
 
   /* Alvos de toque do editor (7.6): alça, menu do bloco, diálogo de link e cartão de arquivo. */

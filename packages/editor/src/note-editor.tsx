@@ -24,7 +24,7 @@ import type { PdfPreviewRenderer } from './nodes/file-block.ts';
 import type { NoteFileResolver } from './nodes/file-info.ts';
 import { readStringAttribute } from './nodes/attributes.ts';
 import { createNoteNodeLiveOptions } from './nodes/live-options.ts';
-import type { NoteLinkTargetSearch } from './nodes/live-options.ts';
+import type { NoteDatabaseApi, NoteLinkTargetSearch } from './nodes/live-options.ts';
 import { filesFromTransfer } from './paste.ts';
 import { SlashMenu, detectSlashTrigger } from './slash-menu.tsx';
 import type { SlashTrigger } from './slash-menu.tsx';
@@ -91,6 +91,11 @@ export interface NoteEditorProps {
    * ainda nasce ao digitar `[[título]]`, mas a lista de sugestões não abre.
    */
   readonly searchLinkTargets?: NoteLinkTargetSearch | undefined;
+  /**
+   * Campos e linhas do bloco "Banco de dados" (seções 2.3, 4.5 e 5.3). A tela liga as funções à
+   * página; sem elas o bloco mostra só a configuração de visão guardada no documento.
+   */
+  readonly databaseApi?: NoteDatabaseApi | undefined;
   /**
    * Abre o seletor de arquivo do comando "Imagem" do menu `/` (seção 7.6). Sem ele, o editor cria
    * um `input type=file` e entrega os arquivos ao mesmo caminho de upload do colar/arrastar.
@@ -287,6 +292,7 @@ function NoteEditorSurface(props: NoteEditorProps) {
     resolveFile,
     renderPdfPreview,
     searchLinkTargets,
+    databaseApi,
     onPickImage,
     onPickFile,
     onError,
@@ -336,6 +342,7 @@ function NoteEditorSurface(props: NoteEditorProps) {
       renderPdfPreview,
       blobCache,
       searchLinkTargets,
+      databaseApi,
     }),
   );
   const extensions = useMemo(
@@ -404,6 +411,7 @@ function NoteEditorSurface(props: NoteEditorProps) {
       renderPdfPreview,
       blobCache,
       searchLinkTargets,
+      databaseApi,
     });
   }, [
     blobCache,
@@ -413,6 +421,7 @@ function NoteEditorSurface(props: NoteEditorProps) {
     renderPdfPreview,
     resolveFile,
     searchLinkTargets,
+    databaseApi,
   ]);
 
   // Teclado virtual (7.6): quando o `visualViewport` encolhe, o cursor pode ficar atrás do

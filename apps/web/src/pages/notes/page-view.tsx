@@ -1,5 +1,6 @@
 import { fileMetaSchema, type EditorDoc, type PageDetail } from '@cupula/contracts';
 import { NoteEditor, SaveStatus, fileContentUrl, type NoteFileInfo } from '@cupula/editor';
+import type { NoteDatabaseApi } from '@cupula/editor';
 import { useT } from '@cupula/i18n/react';
 import {
   Button,
@@ -54,7 +55,17 @@ import {
   usePage,
   useUpdatePage,
 } from '../../api/notes-hooks.ts';
-import { exportPageMarkdown, listLinkTargets, listTrashPages } from '../../api/notes.ts';
+import {
+  createNoteDbRow,
+  deleteNoteDbRow,
+  exportPageMarkdown,
+  listLinkTargets,
+  listNoteDbFields,
+  listNoteDbRows,
+  listTrashPages,
+  replaceNoteDbFields,
+  updateNoteDbRow,
+} from '../../api/notes.ts';
 import { useDocumentTitle } from '../../shell/document-title.ts';
 import { LoadError, LoadingRows } from '../query-state.tsx';
 import { BacklinksPanel } from './backlinks-panel.tsx';
@@ -65,6 +76,9 @@ import { ReminderPicker } from './reminder-picker.tsx';
 import { TagPicker } from './tag-picker.tsx';
 import { useNoteAutosave, registerPendingSaveFlush } from './use-note-autosave.ts';
 import { VersionPanel } from './version-panel.tsx';
+
+/** Tamanho máximo de cada página de linhas do banco de dados (teto de `GET .../rows`). */
+const NOTE_DB_ROWS_PAGE_SIZE = 100;
 
 /*
  * Nota aberta (contrato da fase 1, seções 7.1 a 7.6 e 9.5/E3).
@@ -395,6 +409,52 @@ function NotePage({ page }: { page: PageDetail }) {
     revision: page.revision,
   });
   const files = useResolvedFiles(autosave.doc);
+  const flushBeforeDatabase = autosave.flushForRestore;
+  /**
+   * Campos e linhas do bloco "Banco de dados" (contrato 2.3/5.3). As funções são ligadas à
+   * página aqui; o editor só conhece `blockId`.
+   *
+   * O serviço exige que o `blockId` exista no documento **já salvo** da página (4.5): um bloco
+   * recém-inserido ainda não chegou ao servidor quando o node view pede as linhas. Por isso toda
+   * chamada adianta o autosave primeiro (`flushForRestore`); sem edição pendente ele responde na
+   * hora, sem PATCH extra.
+   */
+  const databaseApi = useMemo<NoteDatabaseApi>(() => {
+    const ensureSaved = async (): Promise<void> => {
+      const revision = await flushBeforeDatabase();
+      if (revision === null) throw new Error('A nota não foi salva antes do banco de dados.');
+    };
+
+    return {
+      listFields: async (blockId) => {
+        await ensureSaved();
+        return listNoteDbFields(page.id, blockId);
+      },
+      saveFields: async (blockId, input) => {
+        await ensureSaved();
+        return replaceNoteDbFields(page.id, blockId, input);
+      },
+      listRows: async (blockId, cursor) => {
+        await ensureSaved();
+        return listNoteDbRows(page.id, blockId, {
+          limit: NOTE_DB_ROWS_PAGE_SIZE,
+          ...(cursor === undefined ? {} : { cursor }),
+        });
+      },
+      createRow: async (blockId, input) => {
+        await ensureSaved();
+        return createNoteDbRow(page.id, blockId, input);
+      },
+      updateRow: async (blockId, rowId, input) => {
+        await ensureSaved();
+        return updateNoteDbRow(page.id, blockId, rowId, input);
+      },
+      deleteRow: async (blockId, rowId) => {
+        await ensureSaved();
+        return deleteNoteDbRow(page.id, blockId, rowId);
+      },
+    };
+  }, [flushBeforeDatabase, page.id]);
   const [reminderHighlight, setReminderHighlight] = useState<ReminderHighlight | null>(null);
   /** Revisão em que o editor falhou; se o servidor trouxer outra, a nota tenta abrir de novo. */
   const [editorFailedRevision, setEditorFailedRevision] = useState<number | null>(null);
@@ -728,6 +788,7 @@ function NotePage({ page }: { page: PageDetail }) {
                 onUpload={() => undefined}
                 resolveFile={resolveFile}
                 searchLinkTargets={searchLinkTargets}
+                databaseApi={databaseApi}
                 onOpenPage={(pageId) => {
                   void navigate(`/anotacoes/${pageId}`);
                 }}

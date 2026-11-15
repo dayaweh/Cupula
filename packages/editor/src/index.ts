@@ -23,6 +23,7 @@
  * | `renderPdfPreview`   | não         | Prévia de PDF; padrão `createPdfPreview`. Devolver `null` deixa só o cartão.  |
  * | `onPickImage`        | não         | Seletor de arquivo do comando "Imagem"; sem ele o editor cria um `input`.      |
  * | `onError`            | não         | Falha ao criar/carregar a nota; a tela mostra o erro e nada é gravado.        |
+ * | `databaseApi`        | não         | Campos e linhas do bloco "Banco de dados" (2.3/5.3), ligados à página.          |
  *
  * Os componentes de apoio (`EditorToolbar`, `SaveStatus`, `LinkDialog`) e as leituras de
  * `preview.ts` são exportados para E3 compor a tela sem reimplementar estado de salvamento,
@@ -74,6 +75,7 @@ export { fileContentUrl, isPdfMime, isRasterImageMime, isSvgMime } from './nodes
 export type { NoteFileInfo, NoteFileResolver } from './nodes/file-info.ts';
 export { createNoteNodeLiveOptions } from './nodes/live-options.ts';
 export type {
+  NoteDatabaseApi,
   NoteLinkTargetSearch,
   NoteNodeLiveOptions,
   NoteNodeLiveValues,

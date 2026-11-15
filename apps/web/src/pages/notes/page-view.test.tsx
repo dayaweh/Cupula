@@ -1,4 +1,4 @@
-import type { EditorDoc } from '@cupula/contracts';
+import type { EditorDoc, NoteDbField, NoteDbRow } from '@cupula/contracts';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
@@ -685,5 +685,152 @@ describe('salvar cópia e usar a do servidor (REV-1-23)', () => {
     expect(editorOf('Nota disputada').textContent).toContain('meu texto');
     expect(screen.getByRole('alert', { name: 'A nota mudou em outra aba' })).toBeInTheDocument();
     expect(JSON.stringify(api.pages[0]?.doc)).toContain('meu texto');
+  });
+});
+
+describe('banco de dados do bloco (QA-1-05)', () => {
+  const BLOCK = '00000000-0000-4000-8000-0000000000bb';
+  const NOW = 1_700_000_000_000;
+
+  function databaseDoc(): EditorDoc {
+    return {
+      type: 'doc',
+      attrs: { version: 1 },
+      content: [
+        {
+          type: 'databaseBlock',
+          attrs: {
+            blockId: BLOCK,
+            view: 'table',
+            title: 'Tarefas',
+            groupField: null,
+            sortField: null,
+            sortDir: 'asc',
+          },
+        },
+        { type: 'paragraph', attrs: { blockId: '00000000-0000-4000-8000-0000000000cc' } },
+      ],
+    };
+  }
+
+  function titleField(): NoteDbField {
+    return {
+      id: '00000000-0000-4000-8000-0000000000d1',
+      pageId: 'page-id',
+      blockId: BLOCK,
+      key: 'titulo',
+      label: 'Título',
+      fieldType: 'text',
+      options: null,
+      position: 0,
+      createdAt: NOW,
+      updatedAt: NOW,
+    };
+  }
+
+  function firstRow(pageId: string): NoteDbRow {
+    return {
+      id: '00000000-0000-4000-8000-0000000000e1',
+      pageId,
+      blockId: BLOCK,
+      values: { titulo: 'Pauta' },
+      position: 0,
+      createdAt: NOW,
+      updatedAt: NOW,
+    };
+  }
+
+  it('carrega, cria e edita linha, troca a visão e não regrava o conteúdo ao editar célula', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const page = api.addPage('Base de tarefas', { doc: databaseDoc() });
+    const field = titleField();
+    api.noteDbFields.push({ ...field, pageId: page.id });
+    api.noteDbRows.push(firstRow(page.id));
+
+    renderApp(`/anotacoes/${page.id}`, { api });
+
+    const group = await screen.findByRole(
+      'group',
+      { name: 'Banco de dados' },
+      { timeout: LAZY_TIMEOUT },
+    );
+    const firstCell = await within(group).findByRole('textbox', { name: 'Título, linha 1' });
+    expect(firstCell).toHaveValue('Pauta');
+
+    await user.click(within(group).getByRole('button', { name: 'Adicionar linha' }));
+    const secondCell = await within(group).findByRole('textbox', { name: 'Título, linha 2' });
+    await user.type(secondCell, 'Nova tarefa');
+    await user.tab();
+
+    await waitFor(() => {
+      expect(api.noteDbRows.at(-1)?.values['titulo']).toBe('Nova tarefa');
+    });
+    // Editar célula não toca no documento da nota (2.3).
+    expect(api.callsTo('PATCH', `/pages/${page.id}/content`)).toHaveLength(0);
+
+    await user.click(within(group).getByRole('button', { name: 'Lista' }));
+    await waitFor(() => {
+      expect(screen.getByRole('group', { name: 'Banco de dados' })).toHaveAttribute(
+        'data-view',
+        'list',
+      );
+    });
+
+    // A configuração de visão vai no documento e o autosave grava.
+    await waitFor(
+      () => {
+        const saved = api.pages.find((item) => item.id === page.id);
+        const block = saved?.doc.content.find((node) => node.type === 'databaseBlock');
+        expect(block?.attrs).toMatchObject({ view: 'list' });
+      },
+      { timeout: LAZY_TIMEOUT },
+    );
+
+    await user.click(
+      within(screen.getByRole('group', { name: 'Banco de dados' })).getByRole('button', {
+        name: 'Excluir a linha 2',
+      }),
+    );
+    await waitFor(() => {
+      expect(api.noteDbRows).toHaveLength(1);
+    });
+  });
+
+  it('inserir o bloco salva a nota antes e já cria o campo título', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const page = api.addPage('Base nova');
+    renderApp(`/anotacoes/${page.id}`, { api });
+
+    const editor = await screen.findByRole(
+      'textbox',
+      { name: 'Base nova' },
+      { timeout: LAZY_TIMEOUT },
+    );
+    await user.click(editor);
+    await user.type(editor, '/banco');
+    await user.keyboard('{Enter}');
+
+    const group = await screen.findByRole(
+      'group',
+      { name: 'Banco de dados' },
+      { timeout: LAZY_TIMEOUT },
+    );
+
+    await waitFor(() => {
+      expect(api.noteDbFields).toHaveLength(1);
+    });
+    expect(api.noteDbFields[0]).toMatchObject({ key: 'titulo', label: 'Título' });
+    expect(within(group).getByRole('columnheader', { name: 'Título' })).toBeInTheDocument();
+
+    // O serviço exige o bloco no documento salvo: o PATCH do conteúdo vem antes do GET de campos.
+    const order = api.calls.map((call) => `${call.method} ${call.path}`);
+    const contentIndex = order.indexOf(`PATCH /pages/${page.id}/content`);
+    const fieldsIndex = order.findIndex((call) =>
+      /^GET \/pages\/[^/]+\/databases\/[^/]+\/fields$/u.test(call),
+    );
+    expect(contentIndex).toBeGreaterThanOrEqual(0);
+    expect(fieldsIndex).toBeGreaterThan(contentIndex);
   });
 });

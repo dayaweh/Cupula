@@ -24,7 +24,11 @@ import type { PdfPreviewRenderer } from './nodes/file-block.ts';
 import type { NoteFileResolver } from './nodes/file-info.ts';
 import { ImageBlock } from './nodes/image-block.ts';
 import { createNoteNodeLiveOptions } from './nodes/live-options.ts';
-import type { NoteLinkTargetSearch, NoteNodeLiveOptions } from './nodes/live-options.ts';
+import type {
+  NoteLinkTargetSearch,
+  NoteDatabaseApi,
+  NoteNodeLiveOptions,
+} from './nodes/live-options.ts';
 import { NoteTable } from './nodes/table.ts';
 import { NoteDetails, NoteDetailsContent, NoteDetailsSummary } from './nodes/toggle.ts';
 import { Wikilink } from './nodes/wikilink.ts';
@@ -146,6 +150,11 @@ export interface NoteExtensionsOptions {
   /** Busca de páginas para o autocomplete do `[[ ]]` (seção 5.1), injetada pela tela. */
   readonly searchLinkTargets?: NoteLinkTargetSearch | undefined;
   /**
+   * Campos e linhas do bloco "Banco de dados" (seções 2.3, 4.5 e 5.3). Sem ela, o bloco mostra
+   * só a configuração guardada no documento.
+   */
+  readonly databaseApi?: NoteDatabaseApi | undefined;
+  /**
    * Suporte estável das opções que mudam sem recriar o editor. O `NoteEditor` cria um e mantém
    * identidade fixa; os node views leem os valores atuais a cada pintura e repintam no `notify`.
    * Sem ele, um suporte é criado com as opções acima (útil em teste e uso isolado).
@@ -245,6 +254,7 @@ export function createNoteExtensions(options: NoteExtensionsOptions = {}): Exten
       searchLinkTargets: options.searchLinkTargets,
       onCreateFromWikilink: options.onCreateFromWikilink,
       onOpenPage: options.onOpenPage,
+      databaseApi: options.databaseApi,
     });
 
   // StarterKit 3 já traz parágrafo, título, listas, citação, código, régua, negrito, itálico,
@@ -329,7 +339,9 @@ export function createNoteExtensions(options: NoteExtensionsOptions = {}): Exten
       renderPdfPreview: options.renderPdfPreview,
       liveOptions: live,
     }),
-    DatabaseBlock,
+    // Banco de dados do bloco: configuração no documento, campos e linhas pela API da tela
+    // (seções 2.3 e 5.3; QA-1-05).
+    DatabaseBlock.configure({ liveOptions: live }),
     Wikilink.configure({
       onCreateFromWikilink: options.onCreateFromWikilink,
       onOpenPage: options.onOpenPage,
