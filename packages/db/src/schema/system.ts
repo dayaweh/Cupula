@@ -1,4 +1,5 @@
-import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { sql } from 'drizzle-orm';
+import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import { baseColumns } from './base.ts';
 import { enumCheck } from './columns.ts';
 import type { JsonObject } from './columns.ts';
@@ -23,6 +24,9 @@ export const reminders = sqliteTable(
     blockId: text('block_id'),
     title: text('title').notNull(),
     dueAt: integer('due_at').notNull(),
+    // Início da ocorrência do item (evento, tarefa ou rotina) que gerou o lembrete;
+    // nulo nos lembretes avulsos e de bloco da fase 0 (fase 2, 2.11 e 2.12).
+    occurrenceAt: integer('occurrence_at'),
     rrule: text('rrule'),
     status: text('status', { enum: REMINDER_STATUSES }).notNull().default('pending'),
     snoozedUntil: integer('snoozed_until'),
@@ -33,6 +37,11 @@ export const reminders = sqliteTable(
     // Começa por `user_id` e também atende às consultas por usuário.
     index('reminders_entity_idx').on(t.userId, t.entityType, t.entityId),
     index('reminders_block_idx').on(t.userId, t.entityType, t.entityId, t.blockId),
+    // Uma linha por ocorrência de item (2.11): o job do horizonte recria as pendentes
+    // sem duplicar. Lembrete avulso tem `occurrence_at` nulo e fica fora do índice.
+    uniqueIndex('reminders_occurrence_uq')
+      .on(t.userId, t.entityType, t.entityId, t.occurrenceAt, t.dueAt)
+      .where(sql`"occurrence_at" is not null and "deleted_at" is null`),
     enumCheck('reminders_status_ck', 'status', REMINDER_STATUSES),
   ],
 );

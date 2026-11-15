@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { hasPendingMigrations, migrate, MIGRATIONS_FOLDER, MIGRATIONS_TABLE } from './migrate.ts';
 import type { DatabaseHandle } from './open.ts';
 import {
+  calendars,
+  events,
   jobs,
   links,
   reminders,
@@ -11,6 +13,7 @@ import {
   settings,
   taggings,
   tags,
+  tasks,
   users,
 } from './schema/index.ts';
 import { scoped, softDelete } from './scope.ts';
@@ -40,6 +43,14 @@ const CONTRACT_TABLES = [
   'note_db_fields',
   'note_db_rows',
   'note_templates',
+  'calendars',
+  'events',
+  'event_exceptions',
+  'tasks',
+  'task_completions',
+  'routines',
+  'routine_steps',
+  'routine_checks',
 ];
 
 function columnNames(handle: DatabaseHandle, table: string): string[] {
@@ -85,6 +96,23 @@ function countRows(handle: DatabaseHandle, table: string): number {
   return Number(handle.sqlite.prepare(`SELECT count(*) FROM "${table}"`).pluck().get() ?? 0);
 }
 
+/** Mapa `nome → SQL` das tabelas que existem no banco, para comparar antes e depois. */
+function tableSqlMap(handle: DatabaseHandle): Map<string, string> {
+  const rows = handle.sqlite
+    .prepare("SELECT name, sql FROM sqlite_master WHERE type = 'table' ORDER BY name")
+    .all();
+  const map = new Map<string, string>();
+  for (const row of rows) {
+    if (typeof row === 'object' && row !== null && 'name' in row && 'sql' in row) {
+      const { name, sql } = row;
+      if (typeof name === 'string' && typeof sql === 'string') {
+        map.set(name, sql);
+      }
+    }
+  }
+  return map;
+}
+
 describe('migrate', () => {
   let handle: DatabaseHandle;
 
@@ -98,7 +126,7 @@ describe('migrate', () => {
 
   it('aplica do zero e não reaplica', () => {
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 6 });
+    expect(migrate(handle)).toEqual({ applied: 7 });
     expect(hasPendingMigrations(handle)).toBe(false);
     expect(migrate(handle)).toEqual({ applied: 0 });
   });
@@ -139,7 +167,7 @@ describe('migrate', () => {
     insertDoc.run('tag', tagId, userId, 'Viagem', 'passaporte');
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 4 });
+    expect(migrate(handle)).toEqual({ applied: 5 });
     expect(hasPendingMigrations(handle)).toBe(false);
 
     // Nada de dado existente foi perdido.
@@ -306,7 +334,7 @@ describe('migrate', () => {
     }
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 2 });
+    expect(migrate(handle)).toEqual({ applied: 3 });
     expect(hasPendingMigrations(handle)).toBe(false);
 
     // Nenhuma linha saiu de nenhuma tabela.
@@ -459,6 +487,245 @@ describe('migrate', () => {
     expect(handle.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
   });
 
+  it('aplica 0006 (Agenda) sobre banco 0005 populado sem perder linha nem reconstruir tabela', () => {
+    // Banco de instalação em uso: tudo o que já existia tem dado.
+    applyMigrationsUpTo(handle, 6);
+
+    const now = 1_700_000_000_000;
+    const userId = '018f0000-0000-7000-8000-000000000200';
+    const pageId = '018f0000-0000-7000-8000-000000000201';
+    const childPageId = '018f0000-0000-7000-8000-000000000202';
+    const tagId = '018f0000-0000-7000-8000-000000000203';
+    const reminderId = '018f0000-0000-7000-8000-000000000204';
+    const recurringReminderId = '018f0000-0000-7000-8000-000000000205';
+
+    handle.sqlite
+      .prepare(
+        `INSERT INTO users (id, created_at, updated_at, display_name, locale, timezone)
+         VALUES (?, ?, ?, 'Pessoa', 'pt-BR', 'America/Sao_Paulo')`,
+      )
+      .run(userId, now, now);
+    const insertPage = handle.sqlite.prepare(
+      `INSERT INTO pages (id, user_id, created_at, updated_at, title, title_key, parent_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    );
+    insertPage.run(pageId, userId, now, now, 'Diário', 'diario', null);
+    insertPage.run(childPageId, userId, now, now, 'Segunda', 'segunda', pageId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO page_contents
+           (id, user_id, created_at, updated_at, page_id, content_json, content_text, content_bytes, content_hash)
+         VALUES (?, ?, ?, ?, ?, '{"type":"doc"}', 'texto da nota', 14, 'hash-1')`,
+      )
+      .run('018f0000-0000-7000-8000-000000000206', userId, now, now, pageId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO tags (id, user_id, created_at, updated_at, name, name_key)
+         VALUES (?, ?, ?, ?, 'Rotina', 'rotina')`,
+      )
+      .run(tagId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO links
+           (id, user_id, created_at, updated_at, source_type, source_id, target_type, target_id, relation)
+         VALUES (?, ?, ?, ?, 'page', ?, 'tag', ?, 'related')`,
+      )
+      .run('018f0000-0000-7000-8000-000000000207', userId, now, now, pageId, tagId);
+    // Lembrete de bloco e lembrete avulso recorrente, ambos da fase 0.
+    handle.sqlite
+      .prepare(
+        `INSERT INTO reminders
+           (id, user_id, created_at, updated_at, entity_type, entity_id, block_id, title, due_at, status)
+         VALUES (?, ?, ?, ?, 'page', ?, 'b-1', 'Revisar bloco', ?, 'pending')`,
+      )
+      .run(reminderId, userId, now, now, pageId, now + 60_000);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO reminders (id, user_id, created_at, updated_at, title, due_at, rrule, status)
+         VALUES (?, ?, ?, ?, 'Semanal', ?, 'FREQ=WEEKLY', 'pending')`,
+      )
+      .run(recurringReminderId, userId, now, now, now + 120_000);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO activity_log
+           (id, user_id, created_at, updated_at, actor_type, action, entity_type, entity_id, summary)
+         VALUES (?, ?, ?, ?, 'user', 'create', 'page', ?, 'Nota criada')`,
+      )
+      .run('018f0000-0000-7000-8000-000000000208', userId, now, now, pageId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO jobs (id, user_id, created_at, updated_at, kind, run_at, status, attempts)
+         VALUES (?, ?, ?, ?, 'agenda.reminder_horizon', ?, 'pending', 0)`,
+      )
+      .run('018f0000-0000-7000-8000-000000000209', userId, now, now, now + 1000);
+
+    const tablesBefore = tableSqlMap(handle);
+    const remindersRootPageBefore = handle.sqlite
+      .prepare("SELECT rootpage FROM sqlite_master WHERE type = 'table' AND name = 'reminders'")
+      .pluck()
+      .get();
+
+    expect(hasPendingMigrations(handle)).toBe(true);
+    expect(migrate(handle)).toEqual({ applied: 1 });
+    expect(hasPendingMigrations(handle)).toBe(false);
+
+    // Nenhuma linha saiu de nenhuma tabela anterior.
+    const expectedCounts: Record<string, number> = {
+      users: 1,
+      pages: 2,
+      page_contents: 1,
+      tags: 1,
+      links: 1,
+      reminders: 2,
+      activity_log: 1,
+      jobs: 1,
+    };
+    for (const [table, expected] of Object.entries(expectedCounts)) {
+      expect(countRows(handle, table), table).toBe(expected);
+    }
+
+    // Nenhuma tabela antiga foi reconstruída: o SQL guardado só ganhou a coluna nova em
+    // `reminders`, e o `rootpage` dela continuou o mesmo.
+    const tablesAfter = tableSqlMap(handle);
+    for (const [name, sql] of tablesBefore) {
+      if (name === 'reminders') {
+        continue;
+      }
+      expect(tablesAfter.get(name), name).toBe(sql);
+    }
+    expect(tablesAfter.get('reminders')?.replace(', `occurrence_at` integer', '')).toBe(
+      tablesBefore.get('reminders'),
+    );
+    expect(tablesAfter.get('reminders')).not.toContain('__new_');
+    expect(
+      handle.sqlite
+        .prepare("SELECT rootpage FROM sqlite_master WHERE type = 'table' AND name = 'reminders'")
+        .pluck()
+        .get(),
+    ).toBe(remindersRootPageBefore);
+
+    // `reminders` continua com as linhas e `occurrence_at` nasce nulo.
+    expect(
+      handle.sqlite
+        .prepare(
+          'SELECT id, title, due_at, status, block_id, occurrence_at FROM reminders ORDER BY id',
+        )
+        .all(),
+    ).toEqual([
+      {
+        id: reminderId,
+        title: 'Revisar bloco',
+        due_at: now + 60_000,
+        status: 'pending',
+        block_id: 'b-1',
+        occurrence_at: null,
+      },
+      {
+        id: recurringReminderId,
+        title: 'Semanal',
+        due_at: now + 120_000,
+        status: 'pending',
+        block_id: null,
+        occurrence_at: null,
+      },
+    ]);
+    expect(
+      handle.sqlite
+        .prepare(
+          `SELECT name, "notnull" AS nullable FROM pragma_table_info('reminders') WHERE name = 'occurrence_at'`,
+        )
+        .all(),
+    ).toEqual([{ name: 'occurrence_at', nullable: 0 }]);
+    expect(
+      handle.sqlite
+        .prepare("SELECT summary FROM activity_log WHERE entity_type = 'page' AND entity_id = ?")
+        .pluck()
+        .get(pageId),
+    ).toBe('Nota criada');
+    expect(
+      handle.sqlite.prepare('SELECT title_key FROM pages WHERE id = ?').pluck().get(childPageId),
+    ).toBe('segunda');
+
+    // Tabelas novas nascem vazias e com as chaves estrangeiras coerentes.
+    for (const table of [
+      'calendars',
+      'events',
+      'event_exceptions',
+      'tasks',
+      'task_completions',
+      'routines',
+      'routine_steps',
+      'routine_checks',
+    ]) {
+      expect(countRows(handle, table), table).toBe(0);
+    }
+    expect(handle.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+
+    // Índices parciais da fase 2.
+    expect(indexSql(handle, 'reminders_occurrence_uq')).toContain(
+      '(`user_id`,`entity_type`,`entity_id`,`occurrence_at`,`due_at`)',
+    );
+    expect(indexSql(handle, 'reminders_occurrence_uq')).toContain(
+      'WHERE "occurrence_at" is not null and "deleted_at" is null',
+    );
+    expect(indexSql(handle, 'events_range_idx')).toContain('WHERE "deleted_at" is null');
+    expect(indexSql(handle, 'events_series_idx')).toContain(
+      'WHERE "rrule" is not null and "deleted_at" is null',
+    );
+    expect(indexSql(handle, 'events_google_uq')).toMatch(/^CREATE UNIQUE INDEX/);
+    expect(indexSql(handle, 'events_google_uq')).toContain(
+      'WHERE "google_event_id" is not null and "deleted_at" is null',
+    );
+    expect(indexSql(handle, 'event_exceptions_uq')).toContain(
+      '(`user_id`,`event_id`,`recurrence_at`)',
+    );
+    expect(indexSql(handle, 'tasks_due_idx')).toContain(
+      'WHERE "status" = \'open\' and "deleted_at" is null',
+    );
+    expect(indexSql(handle, 'routine_checks_uq')).toContain('(`user_id`,`step_id`,`day`)');
+    expect(indexSql(handle, 'calendars_pos_idx')).toContain('(`user_id`,`position`)');
+
+    // Uma linha por ocorrência de item; avulso (nulo) e excluído ficam fora do índice.
+    const insertOccurrence = handle.sqlite.prepare(
+      `INSERT INTO reminders
+         (id, user_id, created_at, updated_at, entity_type, entity_id, occurrence_at, title, due_at, status)
+       VALUES (?, ?, ?, ?, 'event', ?, ?, 'Aviso', ?, 'pending')`,
+    );
+    const eventId = '018f0000-0000-7000-8000-00000000020a';
+    const occurrenceAt = now + 300_000;
+    insertOccurrence.run(
+      '018f0000-0000-7000-8000-00000000020b',
+      userId,
+      now,
+      now,
+      eventId,
+      occurrenceAt,
+      occurrenceAt - 600_000,
+    );
+    expect(() =>
+      insertOccurrence.run(
+        '018f0000-0000-7000-8000-00000000020c',
+        userId,
+        now,
+        now,
+        eventId,
+        occurrenceAt,
+        occurrenceAt - 600_000,
+      ),
+    ).toThrow(/UNIQUE/);
+    expect(() =>
+      insertOccurrence.run(
+        '018f0000-0000-7000-8000-00000000020d',
+        userId,
+        now,
+        now,
+        eventId,
+        null,
+        occurrenceAt,
+      ),
+    ).not.toThrow();
+  });
+
   it('cria todas as tabelas do contrato com as colunas padrão', () => {
     migrate(handle);
     for (const table of CONTRACT_TABLES) {
@@ -577,6 +844,86 @@ describe('restrições do schema', () => {
     const [user] = handle.db.select().from(users).where(eq(users.id, userId)).all();
     expect(user?.timezone).toBe('America/Sao_Paulo');
     expect(user?.locale).toBe('pt-BR');
+  });
+
+  it('agenda: origin nasce local, colunas do Google ficam nulas e o evento do Google é único', () => {
+    const [calendar] = handle.db
+      .insert(calendars)
+      .values({ userId, name: 'Pessoal', palette: 'blue', ...stamps })
+      .returning()
+      .all();
+    expect(calendar?.origin).toBe('local');
+    expect(calendar?.googleCalendarId).toBeNull();
+    expect(calendar?.position).toBe(0);
+    expect(calendar?.isVisible).toBe(true);
+    expect(calendar?.isDefault).toBe(false);
+
+    const [otherCalendar] = handle.db
+      .insert(calendars)
+      .values({ userId, name: 'Trabalho', palette: 'teal', position: 1, ...stamps })
+      .returning()
+      .all();
+    const calendarId = calendar?.id ?? '';
+    const otherCalendarId = otherCalendar?.id ?? '';
+
+    const eventValues = {
+      userId,
+      calendarId,
+      title: 'Reunião',
+      startAt: now,
+      endAt: now + 3_600_000,
+      timeZone: 'America/Sao_Paulo',
+      ...stamps,
+    };
+    const [event] = handle.db.insert(events).values(eventValues).returning().all();
+    expect(event?.origin).toBe('local');
+    expect(event?.status).toBe('confirmed');
+    expect(event?.allDay).toBe(false);
+    expect(event?.revision).toBe(1);
+    expect(event?.reminderMinutes).toBeNull();
+    expect(event?.googleEventId).toBeNull();
+    expect(event?.googleEtag).toBeNull();
+    expect(event?.googleRecurringEventId).toBeNull();
+    expect(event?.externalUpdatedAt).toBeNull();
+
+    // Mesmo evento do Google no mesmo calendário só entra uma vez.
+    const googleEvent = { ...eventValues, googleEventId: 'g-1' };
+    const [first] = handle.db.insert(events).values(googleEvent).returning().all();
+    expect(first?.origin).toBe('local');
+    expect(() => handle.db.insert(events).values(googleEvent).run()).toThrow(/UNIQUE/);
+    expect(() =>
+      handle.db
+        .insert(events)
+        .values({ ...googleEvent, calendarId: otherCalendarId })
+        .run(),
+    ).not.toThrow();
+
+    // Exclusão lógica libera a linha para o mesmo id do Google.
+    handle.db
+      .update(events)
+      .set(softDelete(now + 1))
+      .where(eq(events.id, first?.id ?? ''))
+      .run();
+    expect(() => handle.db.insert(events).values(googleEvent).run()).not.toThrow();
+
+    // A paleta é enumeração fechada conferida pelo banco.
+    expect(() =>
+      handle.sqlite
+        .prepare(
+          'INSERT INTO calendars (id, user_id, created_at, updated_at, name, palette) VALUES (?, ?, ?, ?, ?, ?)',
+        )
+        .run('018f0000-0000-7000-8000-000000000007', userId, now, now, 'Solto', '#ff0000'),
+    ).toThrow(/CHECK/);
+
+    const [task] = handle.db
+      .insert(tasks)
+      .values({ userId, title: 'Escrever', ...stamps })
+      .returning()
+      .all();
+    expect(task?.priority).toBe('none');
+    expect(task?.status).toBe('open');
+    expect(task?.revision).toBe(1);
+    expect(task?.projectId).toBeNull();
   });
 
   it('guarda e devolve colunas JSON', () => {

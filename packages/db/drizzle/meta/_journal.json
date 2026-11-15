@@ -43,6 +43,13 @@
       "when": 1794692133807,
       "tag": "0005_pages_content_updated_idx",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1794767793529,
+      "tag": "0006_agenda",
+      "breakpoints": true
     }
   ]
 }
