@@ -4,7 +4,7 @@ Atualizado em 15/11/2026. Este arquivo permite retomar o trabalho em qualquer se
 
 ## Estado: fase 2 (calendário local, tarefas e rotinas) em andamento
 
-O dono pediu para parar ao fim da fase 1. A próxima sessão começa pela fase 2.
+Contrato em `docs/contratos/fase-2.md` (commit `52e36c6`), perguntas respondidas (decisão 11). Construção em andamento pela onda 1 (A1 recorrência e tempo, A3 migração 0006).
 
 ### Fase 0 (fundação): concluída
 
@@ -71,6 +71,7 @@ Contrato: `docs/contratos/fase-1.md`. Arquitetura: seção "Anotações" de `doc
 8. (14/11/2026) Fase 1: aceitas as 7 recomendações da seção 11 de `docs/contratos/fase-1.md` (pasta = página, lixeira com purga em 30 dias, 50+100 versões, `[[ ]]` cria nota, anexos 50 MiB/200 por nota, PDF com cartão de reserva, banco de dados com 7 campos e 4 visões).
 9. (14/11/2026) Parar ao fim da fase 1 e retomar depois a partir deste arquivo.
 10. (15/11/2026) As áreas devem interagir entre si quando houver relação que faça sentido (ex.: lembretes, inclusive os de notas, aparecem no calendário). Todo contrato de fase tem uma seção de integração com as outras áreas.
+11. (15/11/2026) Fase 2: aceitas as 8 recomendações da seção 11 de `docs/contratos/fase-2.md` (tarefas e rotinas como abas de `/calendario`; CSP com hash do CSS do FullCalendar no app inteiro, e `unsafe-inline` em `style-src` só voltando ao dono se o hash falhar; semana no domingo, configurável; rotina ocupa bloco na grade; tarefa recorrente rola depois de concluir; lembretes de item 30 dias à frente com soneca por ocorrência; histórico de 2 anos; arrastar muda só a ocorrência, com desfazer).
 
 ## Depende do dono do produto
 
