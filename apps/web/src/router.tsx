@@ -49,6 +49,22 @@ const NotesTemplatesPage = lazy(() =>
 const NotesGraphPage = lazy(() =>
   import('./pages/notes/index.ts').then((module) => ({ default: module.NotesGraphPage })),
 );
+/*
+ * Calendário inteiro (casca, barra, visões e as abas de Tarefas e Rotinas) num bloco
+ * próprio: o FullCalendar e as telas do dia não pesam no primeiro carregamento.
+ */
+const CalendarArea = lazy(() =>
+  import('./pages/calendar/index.ts').then((module) => ({ default: module.CalendarArea })),
+);
+const CalendarPage = lazy(() =>
+  import('./pages/calendar/index.ts').then((module) => ({ default: module.CalendarPage })),
+);
+const CalendarTasksPage = lazy(() =>
+  import('./pages/calendar/index.ts').then((module) => ({ default: module.CalendarTasksPage })),
+);
+const CalendarRoutinesPage = lazy(() =>
+  import('./pages/calendar/index.ts').then((module) => ({ default: module.CalendarRoutinesPage })),
+);
 
 /** Enquanto o bloco da tela chega, o conteúdo anuncia que está carregando. */
 function RouteFallback() {
@@ -71,7 +87,17 @@ export const routes: RouteObject[] = [
         errorElement: <RouteErrorPage />,
         children: [
           { index: true, element: <HomePage /> },
-          { path: 'calendario', element: defer(<AreaPlaceholderPage area="calendar" />) },
+          {
+            // Um bloco lazy para `/calendario/*` (7.1). Mês e agenda chegam pelos encaixes
+            // da casca (import lazy); semana e dia entram quando a D3 publicar as visões.
+            path: 'calendario',
+            element: defer(<CalendarArea />),
+            children: [
+              { index: true, element: <CalendarPage /> },
+              { path: 'tarefas', element: <CalendarTasksPage /> },
+              { path: 'rotinas', element: <CalendarRoutinesPage /> },
+            ],
+          },
           { path: 'anotacoes', element: defer(<NotesHomePage />) },
           {
             path: 'anotacoes/lixeira',

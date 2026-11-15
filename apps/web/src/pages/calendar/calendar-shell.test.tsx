@@ -1,0 +1,342 @@
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { FakeApi } from '../../test/fake-api.ts';
+import { renderApp } from '../../test/render-app.tsx';
+import {
+  addDays,
+  addMonths,
+  dayStartInZone,
+  isDayKey,
+  periodLabel,
+  periodWindow,
+  shiftPeriod,
+  startOfWeek,
+  todayInZone,
+} from './calendar-shell.tsx';
+
+/*
+ * Casca e barra do calendário (contrato da fase 2, seções 7.1, 7.2, 7.4–7.7 e 9.5/E2).
+ *
+ * O que este teste protege é o que a casca é dona: período e visão no endereço (`?view=`,
+ * `?data=`), abas Calendário/Tarefas/Rotinas, calendários e fontes com visibilidade,
+ * atalhos de teclado, a atmosfera azul da área, os estados da 7.5 e a gaveta do celular.
+ * As visões (D2) entram pelos encaixes e são exercitadas nos testes delas.
+ */
+
+const LAZY_TIMEOUT = 10_000;
+const SP = 'America/Sao_Paulo';
+/** O fake nasce em 2026-11-13 15:00 UTC: 12:00 em São Paulo. */
+const TODAY = '2026-11-13';
+/** "Hoje" é o dia em que o teste roda, no fuso do produto; não o do fake. */
+const REAL_TODAY = todayInZone(SP);
+
+function toMillis(day: string, hour: number): number {
+  return Date.UTC(2026, 10, Number(day.slice(8, 10)), hour + 3);
+}
+
+describe('datas e janelas do período', () => {
+  it('só aceita dia de calendário que existe', () => {
+    expect(isDayKey('2026-11-15')).toBe(true);
+    expect(isDayKey('2026-02-30')).toBe(false);
+    expect(isDayKey('2026-13-01')).toBe(false);
+    expect(isDayKey('15/11/2026')).toBe(false);
+    expect(isDayKey(null)).toBe(false);
+  });
+
+  it('soma dias e meses sem passar pelo fuso, preservando o dia quando existe', () => {
+    expect(addDays('2026-11-30', 1)).toBe('2026-12-01');
+    expect(addDays('2026-03-01', -1)).toBe('2026-02-28');
+    expect(addMonths('2026-01-31', 1)).toBe('2026-02-28');
+    expect(addMonths('2026-03-31', -1)).toBe('2026-02-28');
+    expect(addMonths('2026-11-15', 12)).toBe('2027-11-15');
+  });
+
+  it('começa a semana no dia configurado (domingo por padrão)', () => {
+    expect(startOfWeek('2026-11-15', 0)).toBe('2026-11-15');
+    expect(startOfWeek('2026-11-15', 1)).toBe('2026-11-09');
+    expect(startOfWeek('2026-11-11', 0)).toBe('2026-11-08');
+  });
+
+  it('converte dia local em instante UTC no fuso do usuário, com horário de verão', () => {
+    expect(dayStartInZone('2026-11-15', SP)).toBe(Date.UTC(2026, 10, 15, 3));
+    // 8 de março de 2026: Nova York sai do horário de verão às 2h; a meia-noite ainda é EST.
+    expect(dayStartInZone('2026-03-08', 'America/New_York')).toBe(Date.UTC(2026, 2, 8, 5));
+    expect(dayStartInZone('2026-07-01', 'America/New_York')).toBe(Date.UTC(2026, 6, 1, 4));
+  });
+
+  it('a janela do mês cobre as seis semanas da grade e respeita o teto de 62 dias', () => {
+    const month = periodWindow('month', '2026-11-15', SP, 0);
+    expect(month.from).toBe(dayStartInZone('2026-11-01', SP));
+    expect(month.to).toBe(dayStartInZone('2026-12-13', SP));
+    expect(month.to - month.from).toBe(42 * 86_400_000);
+    expect(month.to - month.from).toBeLessThanOrEqual(62 * 86_400_000);
+
+    const week = periodWindow('week', '2026-11-15', SP, 0);
+    expect(week.from).toBe(dayStartInZone('2026-11-15', SP));
+    expect(week.to).toBe(dayStartInZone('2026-11-22', SP));
+
+    const day = periodWindow('day', '2026-11-15', SP, 0);
+    expect(day.to - day.from).toBe(86_400_000);
+  });
+
+  it('anda o período na unidade da visão', () => {
+    expect(shiftPeriod('day', '2026-11-15', 1)).toBe('2026-11-16');
+    expect(shiftPeriod('day', '2026-11-15', -1)).toBe('2026-11-14');
+    expect(shiftPeriod('week', '2026-11-15', 1)).toBe('2026-11-22');
+    expect(shiftPeriod('month', '2026-01-31', 1)).toBe('2026-02-28');
+    expect(shiftPeriod('agenda', '2026-11-13', 1)).toBe('2026-12-14');
+  });
+
+  it('escreve o período por extenso no fuso do usuário', () => {
+    expect(periodLabel('month', '2026-11-15', SP)).toContain('novembro');
+    expect(periodLabel('month', '2026-11-15', SP)).toContain('2026');
+    expect(periodLabel('day', '2026-11-15', SP)).toContain('domingo');
+    expect(periodLabel('week', '2026-11-15', SP)).toContain('21/11/2026');
+    expect(periodLabel('agenda', '2026-11-13', SP)).toContain('13/11/2026');
+  });
+});
+
+interface Scenario {
+  readonly api: FakeApi;
+  readonly calendarId: string;
+}
+
+/** Um calendário, um evento, uma tarefa e uma rotina nos dias do fake. */
+function scenario(): Scenario {
+  const api = new FakeApi();
+  const calendar = api.addCalendar('Pessoal');
+  api.addEvent({
+    title: 'Dentista',
+    calendarId: calendar.id,
+    startAt: toMillis('2026-11-13', 9),
+    endAt: toMillis('2026-11-13', 10),
+  });
+  api.addTask('Pagar conta', { dueDate: '2026-11-14' });
+  api.addRoutine('Rotina da manhã', {
+    startTime: '07:00',
+    daysOfWeek: [0, 1, 2, 3, 4, 5, 6],
+    steps: ['Alongar', 'Água', 'Café'],
+  });
+  return { api, calendarId: calendar.id };
+}
+
+async function openArea(path: string, api: FakeApi) {
+  const view = renderApp(path, { api });
+  await screen.findByRole('heading', { name: 'Calendário' }, { timeout: LAZY_TIMEOUT });
+  return view;
+}
+
+describe('casca do calendário', () => {
+  it('abre no mês com cabeçalho, abas, calendários e fontes', async () => {
+    const { api } = scenario();
+    await openArea(`/calendario?data=${TODAY}`, api);
+
+    const tabs = screen.getByRole('navigation', { name: 'Seções do calendário' });
+    expect(within(tabs).getByRole('link', { name: 'Calendário' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(within(tabs).getByRole('link', { name: 'Tarefas' })).toBeInTheDocument();
+    expect(within(tabs).getByRole('link', { name: 'Rotinas' })).toBeInTheDocument();
+
+    // A visão de mês da D2 entra pelo encaixe, com a grade e o evento do feed.
+    const month = await screen.findByRole('region', { name: 'Mês' }, { timeout: LAZY_TIMEOUT });
+    expect(within(month).getAllByText(/Dentista/).length).toBeGreaterThan(0);
+
+    expect(await screen.findByRole('checkbox', { name: 'Pessoal' })).toBeVisible();
+    expect(screen.getByRole('checkbox', { name: 'Tarefas' })).toBeChecked();
+    expect(screen.getByRole('button', { name: 'Novo evento' })).toBeInTheDocument();
+  });
+
+  it('troca a visão por ?view= e pelos botões, sem perder a data', async () => {
+    const user = userEvent.setup();
+    const { api } = scenario();
+    const { router } = await openArea(`/calendario?view=agenda&data=${TODAY}`, api);
+
+    const agenda = await screen.findByRole(
+      'region',
+      { name: 'Agenda por dia' },
+      {
+        timeout: LAZY_TIMEOUT,
+      },
+    );
+    expect(within(agenda).getAllByText(/Dentista/).length).toBeGreaterThan(0);
+
+    await user.click(screen.getByRole('tab', { name: 'Semana' }));
+    await waitFor(() => {
+      expect(router.state.location.search).toContain('view=week');
+    });
+    expect(await screen.findByText(/visão de semana entra aqui/i)).toBeInTheDocument();
+    expect(router.state.location.search).toContain(`data=${TODAY}`);
+
+    await user.click(screen.getByRole('tab', { name: 'Mês' }));
+    await waitFor(() => {
+      expect(router.state.location.search).toContain('view=month');
+    });
+    expect(
+      await screen.findByRole('region', { name: 'Mês' }, { timeout: LAZY_TIMEOUT }),
+    ).toBeInTheDocument();
+  });
+
+  it('navega o período (anterior, hoje, próximo) pelo ?data=', async () => {
+    const user = userEvent.setup();
+    const { api } = scenario();
+    const { router } = await openArea('/calendario?view=day&data=2026-11-20', api);
+
+    await user.click(screen.getByRole('button', { name: 'Hoje' }));
+    await waitFor(() => {
+      expect(router.state.location.search).toContain(`data=${REAL_TODAY}`);
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Próximo período' }));
+    await waitFor(() => {
+      expect(router.state.location.search).toContain(`data=${addDays(REAL_TODAY, 1)}`);
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Período anterior' }));
+    await waitFor(() => {
+      expect(router.state.location.search).toContain(`data=${REAL_TODAY}`);
+    });
+  });
+
+  it('a agenda mostra evento, tarefa e rotina do período', async () => {
+    const { api } = scenario();
+    renderApp(`/calendario?view=agenda&data=${TODAY}`, { api });
+
+    await screen.findByRole('region', { name: 'Agenda por dia' }, { timeout: LAZY_TIMEOUT });
+    expect(await screen.findByRole('button', { name: /Dentista/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Pagar conta/ })).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /Rotina da manhã/ }).length).toBeGreaterThan(0);
+  });
+
+  it('esconde calendário e fonte pela barra lateral', async () => {
+    const user = userEvent.setup();
+    const { api, calendarId } = scenario();
+    renderApp(`/calendario?view=agenda&data=${TODAY}`, { api });
+
+    expect(await screen.findByRole('button', { name: /Dentista/ })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('checkbox', { name: 'Pessoal' }));
+    await waitFor(() => {
+      expect(api.callsTo('PATCH', `/calendars/${calendarId}`)[0]?.body).toEqual({
+        isVisible: false,
+      });
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: /Dentista/ })).not.toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole('checkbox', { name: 'Tarefas' }));
+    await waitFor(() => {
+      expect(api.callsTo('PATCH', '/settings')[0]?.body).toEqual({
+        calendar: { hiddenSources: ['tasks'] },
+      });
+    });
+  });
+
+  it('fonte desligada nas preferências não aparece na grade', async () => {
+    const { api } = scenario();
+    // O fake ainda não mescla o bloco `calendar` no PATCH (lacuna da E1); aqui o estado
+    // inicial já vem com a fonte desligada, que é o que a casca precisa respeitar.
+    api.settings = {
+      ...api.settings,
+      calendar: { ...api.settings.calendar, hiddenSources: ['tasks'] },
+    };
+    renderApp(`/calendario?view=agenda&data=${TODAY}`, { api });
+
+    expect(await screen.findByRole('button', { name: /Dentista/ })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Tarefas' })).not.toBeChecked();
+    expect(screen.queryByRole('button', { name: /Pagar conta/ })).not.toBeInTheDocument();
+  });
+
+  it('atalhos de teclado andam o período, trocam a visão e abrem o novo evento', async () => {
+    const { api } = scenario();
+    const { router } = await openArea(`/calendario?view=agenda&data=${TODAY}`, api);
+
+    fireEvent.keyDown(window, { key: 'PageDown' });
+    await waitFor(() => {
+      expect(router.state.location.search).toContain('data=2026-12-14');
+    });
+
+    fireEvent.keyDown(window, { key: 'm' });
+    await waitFor(() => {
+      expect(router.state.location.search).toContain('view=month');
+    });
+
+    fireEvent.keyDown(window, { key: 't' });
+    await waitFor(() => {
+      expect(router.state.location.search).toContain(`data=${REAL_TODAY}`);
+    });
+
+    fireEvent.keyDown(window, { key: 'n' });
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Novo evento')).toBeInTheDocument();
+  });
+
+  it('atalho não dispara enquanto a pessoa digita', async () => {
+    const user = userEvent.setup();
+    const { api } = scenario();
+    const { router } = await openArea('/calendario?view=day&data=2026-11-20', api);
+    const before = router.state.location.search;
+
+    const search = screen.getByRole('button', { name: /Buscar ou comandar/ });
+    // Campo de texto de verdade: o menu de comandos tem um campo de busca.
+    await user.click(search);
+    const field = await screen.findByRole('combobox');
+    await user.type(field, 'm');
+
+    expect(router.state.location.search).toBe(before);
+  });
+
+  it('erro do feed fica na grade e a barra de ferramentas continua utilizável', async () => {
+    const { api } = scenario();
+    api.force('GET /agenda/feed', 500, 'internal_error', 'Falha simulada.');
+
+    renderApp(`/calendario?view=agenda&data=${TODAY}`, { api });
+
+    expect(
+      await screen.findByText('Não deu para carregar a agenda', undefined, {
+        timeout: LAZY_TIMEOUT,
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Novo evento' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Tentar de novo' })).toBeInTheDocument();
+  });
+
+  it('a gaveta do celular abre os calendários e fontes', async () => {
+    const user = userEvent.setup();
+    const { api } = scenario();
+    renderApp(`/calendario?view=agenda&data=${TODAY}`, { api });
+
+    await user.click(await screen.findByRole('button', { name: 'Abrir calendários e fontes' }));
+    const drawer = await screen.findByRole('dialog');
+    // O diálogo modal esconde o resto do app da árvore de acessibilidade: só a gaveta conta.
+    expect(within(drawer).getByRole('checkbox', { name: 'Pessoal' })).toBeVisible();
+    expect(within(drawer).getByRole('checkbox', { name: 'Rotinas' })).toBeChecked();
+
+    await user.click(within(drawer).getByRole('button', { name: 'Fechar calendários e fontes' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+  });
+
+  it('Tarefas e Rotinas são abas da mesma área', async () => {
+    const user = userEvent.setup();
+    const { api } = scenario();
+    await openArea('/calendario/tarefas', api);
+
+    expect(await screen.findByRole('heading', { name: 'Tarefas' })).toBeInTheDocument();
+    expect(screen.getByText('A tela de Tarefas entra aqui')).toBeInTheDocument();
+
+    const tabs = screen.getByRole('navigation', { name: 'Seções do calendário' });
+    await user.click(within(tabs).getByRole('link', { name: 'Rotinas' }));
+    expect(await screen.findByRole('heading', { name: 'Rotinas' })).toBeInTheDocument();
+    expect(screen.getByText('A tela de Rotinas entra aqui')).toBeInTheDocument();
+
+    await user.click(within(tabs).getByRole('link', { name: 'Calendário' }));
+    expect(
+      await screen.findByRole('heading', { name: 'Calendário' }, { timeout: LAZY_TIMEOUT }),
+    ).toBeInTheDocument();
+  });
+});

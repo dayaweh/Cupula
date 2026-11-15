@@ -1,0 +1,267 @@
+import type { AgendaOccurrence } from '@cupula/contracts';
+import { t } from '@cupula/i18n';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  AREA_BY_PALETTE,
+  AgendaItem,
+  agendaItemLabel,
+  agendaSummary,
+  isOccurrenceDone,
+} from './agenda-item.tsx';
+
+/*
+ * Chip unificado do feed (contrato da fase 2, seções 7.4, 7.6 e 7.7).
+ *
+ * O que este teste protege: o nome acessível do contrato ("10:00–11:00, Dentista,
+ * evento do calendário Pessoal"), a identidade por fonte (cor por token + ícone), as
+ * três teclas da visão de agenda (`Enter` abre, `Espaço` marca, `Delete` pede para
+ * apagar) e o alvo de 44 px do celular.
+ */
+
+const SP = 'America/Sao_Paulo';
+const LISBOA = 'Europe/Lisbon';
+const CALENDAR_ID = '0199c0de-0000-7000-8000-0000000000aa';
+
+/** Instante UTC de uma hora de parede em São Paulo (UTC−3). */
+function sp(day: number, hour: number, minute = 0): number {
+  return Date.UTC(2026, 10, day, hour + 3, minute);
+}
+
+const event: AgendaOccurrence = {
+  kind: 'event',
+  id: '0199c0de-0000-7000-8000-000000000001',
+  occurrenceAt: sp(15, 9),
+  title: 'Dentista',
+  start: sp(15, 9),
+  end: sp(15, 10),
+  allDay: false,
+  timeZone: SP,
+  palette: 'blue',
+  icon: 'calendar-days',
+  sourceId: CALENDAR_ID,
+  navigable: true,
+  meta: { calendarId: CALENDAR_ID },
+};
+
+const allDay: AgendaOccurrence = {
+  kind: 'event',
+  id: '0199c0de-0000-7000-8000-000000000002',
+  occurrenceAt: sp(17, 0),
+  title: 'Viagem',
+  start: sp(17, 0),
+  end: sp(19, 0),
+  allDay: true,
+  timeZone: SP,
+  palette: 'amber',
+  icon: 'calendar-days',
+  sourceId: CALENDAR_ID,
+  navigable: true,
+  meta: {},
+};
+
+const lisbon: AgendaOccurrence = {
+  kind: 'event',
+  id: '0199c0de-0000-7000-8000-000000000003',
+  occurrenceAt: Date.UTC(2026, 10, 16, 9),
+  title: 'Reunião',
+  start: Date.UTC(2026, 10, 16, 9),
+  end: Date.UTC(2026, 10, 16, 10),
+  allDay: false,
+  timeZone: LISBOA,
+  palette: 'violet',
+  icon: 'calendar-days',
+  sourceId: CALENDAR_ID,
+  navigable: true,
+  meta: {},
+};
+
+const task: AgendaOccurrence = {
+  kind: 'task',
+  id: '0199c0de-0000-7000-8000-000000000004',
+  occurrenceAt: sp(17, 9),
+  title: 'Pagar conta',
+  start: sp(17, 9),
+  end: sp(17, 9, 30),
+  allDay: false,
+  timeZone: SP,
+  palette: 'orange',
+  icon: 'square-check',
+  sourceId: null,
+  navigable: true,
+  meta: { status: 'open', priority: 'high' },
+};
+
+const routine: AgendaOccurrence = {
+  kind: 'routine',
+  id: '0199c0de-0000-7000-8000-000000000005',
+  occurrenceAt: sp(18, 7),
+  title: 'Rotina da manhã',
+  start: sp(18, 7),
+  end: sp(18, 8),
+  allDay: false,
+  timeZone: SP,
+  palette: 'green',
+  icon: 'list-checks',
+  sourceId: null,
+  navigable: true,
+  meta: { routineId: '0199c0de-0000-7000-8000-000000000005', checkedSteps: 1, totalSteps: 3 },
+};
+
+const reminder: AgendaOccurrence = {
+  kind: 'reminder',
+  id: '0199c0de-0000-7000-8000-000000000006',
+  occurrenceAt: sp(19, 8),
+  title: 'Tomar remédio',
+  start: sp(19, 8),
+  end: sp(19, 8, 15),
+  allDay: false,
+  timeZone: SP,
+  palette: 'amber',
+  icon: 'alarm-clock',
+  sourceId: null,
+  navigable: false,
+  meta: {},
+};
+
+describe('item da agenda', () => {
+  it('tem o nome acessível do contrato, com hora, título, tipo e calendário', () => {
+    render(<AgendaItem occurrence={event} displayTimeZone={SP} sourceLabel="Pessoal" />);
+
+    const item = screen.getByRole('button', {
+      name: '09:00–10:00, Dentista, evento do calendário Pessoal',
+    });
+    expect(item).toHaveAttribute('data-kind', 'event');
+    expect(item).toHaveAttribute('data-icon', 'calendar-days');
+    expect(item).toHaveAttribute('data-palette', 'blue');
+    // A cor sai de token: `data-area` aponta para a paleta de área do design system.
+    expect(item).toHaveAttribute('data-area', 'calendar');
+  });
+
+  it('dia inteiro não mostra hora e continua com o tipo no nome', () => {
+    render(<AgendaItem occurrence={allDay} displayTimeZone={SP} sourceLabel="Pessoal" />);
+
+    expect(
+      screen.getByRole('button', { name: 'dia inteiro, Viagem, evento do calendário Pessoal' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/^09:00/)).not.toBeInTheDocument();
+  });
+
+  it('evento em outro fuso mostra a hora do evento e a marca de fuso (7.5)', () => {
+    render(<AgendaItem occurrence={lisbon} displayTimeZone={SP} sourceLabel="Pessoal" />);
+
+    const item = screen.getByRole('button', {
+      name: '09:00–10:00 (Europe/Lisbon), Reunião, evento do calendário Pessoal',
+    });
+    expect(item).toHaveAttribute('data-foreign-zone', 'true');
+    expect(item).toHaveAttribute('title', 'Fuso do evento: Europe/Lisbon');
+  });
+
+  it('Enter abre, Espaço marca e Delete pede confirmação (7.6)', async () => {
+    const user = userEvent.setup();
+    const onOpen = vi.fn();
+    const onToggle = vi.fn();
+    const onDelete = vi.fn();
+    render(
+      <AgendaItem
+        occurrence={task}
+        displayTimeZone={SP}
+        onOpen={onOpen}
+        onToggle={onToggle}
+        onDelete={onDelete}
+      />,
+    );
+
+    const item = screen.getByRole('button', { name: '09:00–09:30, Pagar conta, tarefa' });
+    item.focus();
+
+    await user.keyboard('{Enter}');
+    expect(onOpen).toHaveBeenCalledTimes(1);
+
+    // Espaço marca sem abrir o item (o `preventDefault` corta o clique do botão).
+    await user.keyboard(' ');
+    expect(onToggle).toHaveBeenCalledTimes(1);
+    expect(onOpen).toHaveBeenCalledTimes(1);
+
+    await user.keyboard('{Delete}');
+    expect(onDelete).toHaveBeenCalledTimes(1);
+    expect(onToggle).toHaveBeenCalledTimes(1);
+  });
+
+  it('tarefa concluída fica marcada e prensada para o leitor de tela', () => {
+    render(
+      <AgendaItem
+        occurrence={{ ...task, meta: { status: 'done' } }}
+        displayTimeZone={SP}
+        onToggle={() => undefined}
+      />,
+    );
+
+    const item = screen.getByRole('button', {
+      name: '09:00–09:30, Pagar conta, tarefa, concluída',
+    });
+    expect(item).toHaveAttribute('aria-pressed', 'true');
+    expect(item).toHaveAttribute('data-done', 'true');
+  });
+
+  it('rotina é bloco com horário e mostra os passos do dia', () => {
+    render(<AgendaItem occurrence={routine} displayTimeZone={SP} variant="chip" />);
+
+    const item = screen.getByRole('button', {
+      name: '07:00–08:00, Rotina da manhã, rotina, 1 de 3 passos',
+    });
+    expect(item).toHaveAttribute('data-area', 'finance');
+    // Alvo do celular: 44 px na linha da agenda (7.7).
+    expect(item.className).toContain('bg-area-soft');
+  });
+
+  it('a linha da agenda tem alvo de 44 px e é o caminho de teclado', () => {
+    render(<AgendaItem occurrence={event} displayTimeZone={SP} />);
+    const item = screen.getByRole('button', { name: /Dentista/ });
+    expect(item.className).toContain('min-h-11');
+    expect(item).toHaveAttribute('type', 'button');
+  });
+});
+
+describe('identidade das fontes e resumo', () => {
+  it('cada paleta do contrato cai numa área do design system (2.3)', () => {
+    expect(AREA_BY_PALETTE).toEqual({
+      blue: 'calendar',
+      amber: 'notes',
+      orange: 'goals',
+      green: 'finance',
+      violet: 'projects',
+      red: 'people',
+      teal: 'travel',
+      magenta: 'dreams',
+    });
+    expect(new Set(Object.values(AREA_BY_PALETTE)).size).toBe(8);
+  });
+
+  it('o resumo conta por tipo e diz "nada marcado" no vazio', () => {
+    expect(agendaSummary([event, allDay, task, routine, reminder], t)).toBe(
+      '2 eventos, 1 tarefa, 1 rotina, 1 lembrete',
+    );
+    expect(agendaSummary([event], t)).toBe('1 evento');
+    expect(agendaSummary([], t)).toBe('nada marcado');
+  });
+
+  it('o lembrete aparece como lembrete, com ícone próprio', () => {
+    render(<AgendaItem occurrence={reminder} displayTimeZone={SP} />);
+    const item = screen.getByRole('button', {
+      name: '08:00–08:15, Tomar remédio, lembrete',
+    });
+    expect(item).toHaveAttribute('data-icon', 'alarm-clock');
+    expect(item).toHaveAttribute('data-area', 'notes');
+  });
+
+  it('o rótulo puro segue a regra do 7.6 sem depender do React', () => {
+    expect(agendaItemLabel({ occurrence: task, displayTimeZone: SP, t })).toBe(
+      '09:00–09:30, Pagar conta, tarefa',
+    );
+    expect(isOccurrenceDone(task)).toBe(false);
+    expect(isOccurrenceDone({ ...task, meta: { status: 'done' } })).toBe(true);
+    expect(isOccurrenceDone(event)).toBe(false);
+  });
+});
