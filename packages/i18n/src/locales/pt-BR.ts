@@ -1242,6 +1242,11 @@ export const ptBR = {
       addOptionShort: 'Adicionar opção',
       removeOption: 'Remover a opção {option}',
       optionDefault: 'Opção {number}',
+      chooseFile: 'Escolher arquivo',
+      changeFile: 'Trocar arquivo',
+      chooseFileFor: 'Escolher arquivo para {field}, linha {row}',
+      uploadingFile: 'Enviando o arquivo…',
+      uploadFileFailed: 'Não deu para enviar o arquivo.',
       fieldTypes: {
         text: 'Texto',
         number: 'Número',

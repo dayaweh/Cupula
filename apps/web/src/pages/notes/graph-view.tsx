@@ -19,6 +19,7 @@ import { useTags } from '../../api/hooks.ts';
 import { useLinkTargets, usePageGraph } from '../../api/notes-hooks.ts';
 import { useDocumentTitle } from '../../shell/document-title.ts';
 import { LoadError, LoadingRows } from '../query-state.tsx';
+import { placeGraphLabels } from './graph-labels.ts';
 import { NotesShell } from './notes-shell.tsx';
 import { isolateDirection } from './text-isolation.ts';
 
@@ -279,6 +280,13 @@ export function NotesGraphPage() {
   const fontSize = labelFontSize(placed.length);
   const maxLabel = labelMaxChars(placed.length);
   const box = diagramBox(placed, radius, fontSize, maxLabel);
+  // QA-1-16: com o `viewBox` justo ao conteúdo, os rótulos passaram a se sobrepor. A posição de
+  // cada um é decidida sem sobreposição; quem não cabe fica só no `<title>` e na lista abaixo.
+  const labels = useMemo(
+    () => placeGraphLabels(placed, { radius, fontSize, maxChars: maxLabel }),
+    [placed, radius, fontSize, maxLabel],
+  );
+  const labelById = useMemo(() => new Map(labels.map((label) => [label.id, label])), [labels]);
   const diagramLabel = t('notes.graph.diagram', {
     pages: t('notes.graph.diagramPages', { count: placed.length }),
     links: t('notes.graph.diagramLinks', { count: visibleEdges.length }),
@@ -462,32 +470,32 @@ export function NotesGraphPage() {
                       />
                     );
                   })}
-                  {placed.map((node) => (
-                    <g key={node.id}>
-                      <circle
-                        cx={node.x}
-                        cy={node.y}
-                        r={radius}
-                        className="fill-area-soft stroke-area-deep"
-                        strokeWidth={2}
-                      />
-                      {placed.length <= 80 ? (
-                        <text
-                          x={node.x}
-                          y={node.y + radius + fontSize + 2}
-                          textAnchor="middle"
-                          className="fill-ink-2"
-                          fontSize={fontSize}
-                        >
-                          {isolateDirection(
-                            node.title.length > maxLabel
-                              ? `${node.title.slice(0, maxLabel - 1)}…`
-                              : node.title,
-                          )}
-                        </text>
-                      ) : null}
-                    </g>
-                  ))}
+                  {placed.map((node) => {
+                    const label = labelById.get(node.id);
+                    return (
+                      <g key={node.id}>
+                        <title>{node.title}</title>
+                        <circle
+                          cx={node.x}
+                          cy={node.y}
+                          r={radius}
+                          className="fill-area-soft stroke-area-deep"
+                          strokeWidth={2}
+                        />
+                        {placed.length <= 80 && label !== undefined && label.visible ? (
+                          <text
+                            x={label.x}
+                            y={label.y}
+                            textAnchor="middle"
+                            className="fill-ink-2"
+                            fontSize={fontSize}
+                          >
+                            {isolateDirection(label.text)}
+                          </text>
+                        ) : null}
+                      </g>
+                    );
+                  })}
                 </g>
               </svg>
             </div>

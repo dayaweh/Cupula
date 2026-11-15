@@ -1,5 +1,6 @@
 import type { PageLinkTarget } from '@cupula/contracts';
 import type {
+  FileMeta,
   NoteDbFieldList,
   NoteDbFieldReplaceInput,
   NoteDbRow,
@@ -51,6 +52,12 @@ export interface NoteDatabaseApi {
     input: NoteDbRowUpdateInput,
   ) => Promise<NoteDbRow>;
   readonly deleteRow: (blockId: string, rowId: string) => Promise<unknown>;
+  /**
+   * Sobe um arquivo pelo mesmo caminho dos anexos da nota (`POST /files` com `pageId`) e devolve
+   * os metadados. O campo do tipo `file` usa isto para deixar de depender de colar um id
+   * (QA-1-15). Sem esta função, o bloco mostra o id em texto (modelos e leitura).
+   */
+  readonly uploadFile?: ((file: File) => Promise<FileMeta>) | undefined;
 }
 
 /** Valores que podem mudar sem recriar o editor. */

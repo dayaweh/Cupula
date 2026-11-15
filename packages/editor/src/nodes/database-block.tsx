@@ -1,6 +1,7 @@
 import { EDITOR_DATABASE_VIEWS, LIMITS, NOTE_DB_LIMITS } from '@cupula/contracts';
 import type {
   EditorDatabaseView,
+  FileMeta,
   NoteDbField,
   NoteDbFieldInput,
   NoteDbFieldType,
@@ -15,7 +16,7 @@ import { mergeAttributes, Node } from '@tiptap/core';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import type { NodeViewProps } from '@tiptap/react';
 import { NodeViewWrapper, ReactNodeViewRenderer } from '@tiptap/react';
-import { useCallback, useEffect, useId, useMemo, useReducer, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useReducer, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, SubmitEventHandler } from 'react';
 
 import { readStringAttribute } from './attributes.ts';
@@ -116,6 +117,8 @@ interface DatabaseCellProps {
   readonly rowIndex: number;
   readonly editable: boolean;
   readonly resolveFile: NoteFileResolver | undefined;
+  /** Upload pelo caminho dos anexos da nota; sem ele, o campo Arquivo mostra o id em texto. */
+  readonly uploadFile?: ((file: File) => Promise<FileMeta>) | undefined;
   readonly onCommit: (value: NoteDbValue) => Promise<boolean>;
 }
 
@@ -125,6 +128,7 @@ function DatabaseCell({
   rowIndex,
   editable,
   resolveFile,
+  uploadFile,
   onCommit,
 }: DatabaseCellProps) {
   const t = useT();
@@ -166,10 +170,13 @@ function DatabaseCell({
     const options = field.options ?? [];
     const current =
       typeof value === 'string' && options.some((item) => item.id === value) ? value : '';
+    const selectedLabel =
+      options.find((item) => item.id === current)?.label ?? t('editor.database.noValue');
     return (
       <select
         className="note-database__select"
         aria-label={label}
+        title={selectedLabel}
         value={current}
         disabled={!editable}
         onChange={(event) => {
@@ -187,6 +194,21 @@ function DatabaseCell({
     );
   }
 
+  if (field.fieldType === 'file') {
+    return (
+      <FileCell
+        field={field}
+        label={label}
+        rowIndex={rowIndex}
+        value={value}
+        editable={editable}
+        resolveFile={resolveFile}
+        uploadFile={uploadFile}
+        onCommit={onCommit}
+      />
+    );
+  }
+
   const inputType =
     field.fieldType === 'number'
       ? 'number'
@@ -195,10 +217,6 @@ function DatabaseCell({
         : field.fieldType === 'url'
           ? 'url'
           : 'text';
-  const fileInfo =
-    field.fieldType === 'file' && typeof value === 'string' && value.length > 0
-      ? (resolveFile?.(value) ?? null)
-      : null;
 
   return (
     <span className="note-database__cell">
@@ -207,6 +225,9 @@ function DatabaseCell({
         className="note-database__input"
         aria-label={label}
         aria-invalid={invalid ? true : undefined}
+        // Com a coluna mais estreita, o valor é cortado com reticências; o `title` guarda o
+        // valor inteiro para quem precisa conferir sem entrar na edição (QA-1-14).
+        title={text.length > 0 ? text : undefined}
         value={text}
         disabled={!editable}
         onChange={(event) => {
@@ -225,7 +246,155 @@ function DatabaseCell({
       {invalid ? (
         <span className="note-database__cell-error">{t('editor.database.invalidValue')}</span>
       ) : null}
-      {fileInfo === null ? null : <span className="note-database__file-name">{fileInfo.name}</span>}
+    </span>
+  );
+}
+
+interface FileCellProps {
+  readonly field: NoteDbField;
+  readonly label: string;
+  readonly rowIndex: number;
+  readonly value: NoteDbValue | undefined;
+  readonly editable: boolean;
+  readonly resolveFile: NoteFileResolver | undefined;
+  readonly uploadFile: ((file: File) => Promise<FileMeta>) | undefined;
+  readonly onCommit: (value: NoteDbValue) => Promise<boolean>;
+}
+
+/**
+ * Célula do campo `file` (QA-1-15).
+ *
+ * Com `uploadFile` (a nota real injeta o upload com `pageId`), a pessoa escolhe um arquivo pelo
+ * botão, o upload vira anexo da nota e o id é gravado na linha. Sem ele — modelo e leitura — fica
+ * o texto com o id, que era o único caminho antes.
+ */
+function FileCell({
+  field,
+  label,
+  rowIndex,
+  value,
+  editable,
+  resolveFile,
+  uploadFile,
+  onCommit,
+}: FileCellProps) {
+  const t = useT();
+  const currentId = typeof value === 'string' && value.length > 0 ? value : '';
+  const info = currentId.length > 0 ? (resolveFile?.(currentId) ?? null) : null;
+  const [justUploaded, setJustUploaded] = useState<{
+    readonly id: string;
+    readonly name: string;
+  } | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [uploadFailed, setUploadFailed] = useState(false);
+  const [text, setText] = useState(() => cellTextOf(field, value));
+  const input = useRef<HTMLInputElement>(null);
+
+  const uploadedName =
+    justUploaded !== null && justUploaded.id === currentId ? justUploaded.name : null;
+  const name = uploadedName ?? info?.name ?? null;
+
+  const choose = async (file: File | null): Promise<void> => {
+    if (file === null || uploadFile === undefined) return;
+    setUploading(true);
+    setUploadFailed(false);
+    try {
+      const meta = await uploadFile(file);
+      const saved = await onCommit(meta.id);
+      if (saved) {
+        setJustUploaded({ id: meta.id, name: meta.originalName });
+        setText('');
+      } else {
+        setUploadFailed(true);
+      }
+    } catch {
+      setUploadFailed(true);
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  if (!editable) {
+    return (
+      <span className="note-database__cell note-database__cell--file">
+        <span className="note-database__file-name" title={name ?? ''}>
+          {name ?? t('editor.database.noValue')}
+        </span>
+      </span>
+    );
+  }
+
+  if (uploadFile === undefined) {
+    return (
+      <span className="note-database__cell">
+        <input
+          type="text"
+          className="note-database__input"
+          aria-label={label}
+          title={text.length > 0 ? text : undefined}
+          value={text}
+          onChange={(event) => {
+            setText(event.currentTarget.value);
+          }}
+          onBlur={() => {
+            const parsed = parseCellText(field, text);
+            if (parsed.ok) void onCommit(parsed.value);
+          }}
+          onKeyDown={(event: ReactKeyboardEvent<HTMLInputElement>) => {
+            if (event.key !== 'Enter') return;
+            event.preventDefault();
+            const parsed = parseCellText(field, text);
+            if (parsed.ok) void onCommit(parsed.value);
+          }}
+        />
+        {name === null ? null : (
+          <span className="note-database__file-name" title={name}>
+            {name}
+          </span>
+        )}
+      </span>
+    );
+  }
+
+  return (
+    <span className="note-database__cell note-database__cell--file">
+      <input
+        ref={input}
+        type="file"
+        className="note-database__file-input"
+        aria-hidden="true"
+        tabIndex={-1}
+        onChange={(event) => {
+          const file = event.currentTarget.files?.[0] ?? null;
+          event.currentTarget.value = '';
+          void choose(file);
+        }}
+      />
+      <button
+        type="button"
+        className="note-database__button"
+        aria-label={t('editor.database.chooseFileFor', {
+          field: field.label,
+          row: String(rowIndex + 1),
+        })}
+        disabled={uploading}
+        onClick={() => {
+          input.current?.click();
+        }}
+      >
+        {name === null ? t('editor.database.chooseFile') : t('editor.database.changeFile')}
+      </button>
+      <span className="note-database__file-name" title={name ?? ''}>
+        {name ?? t('editor.database.noValue')}
+      </span>
+      {uploading ? (
+        <span role="status" className="note-database__cell-status">
+          {t('editor.database.uploadingFile')}
+        </span>
+      ) : null}
+      {uploadFailed ? (
+        <span className="note-database__cell-error">{t('editor.database.uploadFileFailed')}</span>
+      ) : null}
     </span>
   );
 }
@@ -506,6 +675,7 @@ interface RowsViewProps {
   readonly rows: readonly NoteDbRow[];
   readonly editable: boolean;
   readonly resolveFile: NoteFileResolver | undefined;
+  readonly uploadFile?: ((file: File) => Promise<FileMeta>) | undefined;
   readonly onCommit: (row: NoteDbRow, field: NoteDbField, value: NoteDbValue) => Promise<boolean>;
   readonly onDelete: (row: NoteDbRow) => void;
   readonly onAddRow: (values: Readonly<Record<string, NoteDbValue>>) => void;
@@ -533,7 +703,15 @@ function DeleteRowButton(props: {
   );
 }
 
-function DatabaseTable({ fields, rows, editable, resolveFile, onCommit, onDelete }: RowsViewProps) {
+function DatabaseTable({
+  fields,
+  rows,
+  editable,
+  resolveFile,
+  uploadFile,
+  onCommit,
+  onDelete,
+}: RowsViewProps) {
   const t = useT();
 
   return (
@@ -545,10 +723,19 @@ function DatabaseTable({ fields, rows, editable, resolveFile, onCommit, onDelete
         aria-colcount={fields.length + 1}
         aria-label={t('editor.database.tableLabel')}
       >
+        <colgroup>
+          {fields.map((field) => (
+            <col
+              key={field.key}
+              className={`note-database__col note-database__col--${field.fieldType}`}
+            />
+          ))}
+          <col className="note-database__col note-database__col--actions" />
+        </colgroup>
         <thead>
           <tr>
             {fields.map((field) => (
-              <th key={field.key} scope="col">
+              <th key={field.key} scope="col" data-field-type={field.fieldType}>
                 {field.label}
               </th>
             ))}
@@ -561,7 +748,7 @@ function DatabaseTable({ fields, rows, editable, resolveFile, onCommit, onDelete
           {rows.map((row, rowIndex) => (
             <tr key={row.id}>
               {fields.map((field) => (
-                <td key={field.key}>
+                <td key={field.key} data-field-type={field.fieldType}>
                   <DatabaseCell
                     key={`${field.key}:${field.fieldType}`}
                     field={field}
@@ -569,6 +756,7 @@ function DatabaseTable({ fields, rows, editable, resolveFile, onCommit, onDelete
                     rowIndex={rowIndex}
                     editable={editable}
                     resolveFile={resolveFile}
+                    uploadFile={uploadFile}
                     onCommit={(value) => onCommit(row, field, value)}
                   />
                 </td>
@@ -595,6 +783,7 @@ function RowFieldList(props: {
   readonly rowIndex: number;
   readonly editable: boolean;
   readonly resolveFile: NoteFileResolver | undefined;
+  readonly uploadFile?: ((file: File) => Promise<FileMeta>) | undefined;
   readonly onCommit: (row: NoteDbRow, field: NoteDbField, value: NoteDbValue) => Promise<boolean>;
 }) {
   return (
@@ -610,6 +799,7 @@ function RowFieldList(props: {
               rowIndex={props.rowIndex}
               editable={props.editable}
               resolveFile={props.resolveFile}
+              uploadFile={props.uploadFile}
               onCommit={(value) => props.onCommit(props.row, field, value)}
             />
           </dd>
@@ -619,7 +809,15 @@ function RowFieldList(props: {
   );
 }
 
-function DatabaseList({ fields, rows, editable, resolveFile, onCommit, onDelete }: RowsViewProps) {
+function DatabaseList({
+  fields,
+  rows,
+  editable,
+  resolveFile,
+  uploadFile,
+  onCommit,
+  onDelete,
+}: RowsViewProps) {
   const t = useT();
 
   return (
@@ -638,6 +836,7 @@ function DatabaseList({ fields, rows, editable, resolveFile, onCommit, onDelete 
             rowIndex={rowIndex}
             editable={editable}
             resolveFile={resolveFile}
+            uploadFile={uploadFile}
             onCommit={onCommit}
           />
         </li>
@@ -651,6 +850,7 @@ function DatabaseGallery({
   rows,
   editable,
   resolveFile,
+  uploadFile,
   onCommit,
   onDelete,
 }: RowsViewProps) {
@@ -675,6 +875,7 @@ function DatabaseGallery({
               rowIndex={rowIndex}
               editable={editable}
               resolveFile={resolveFile}
+              uploadFile={uploadFile}
               onCommit={(value) => onCommit(row, titleField, value)}
             />
           )}
@@ -684,6 +885,7 @@ function DatabaseGallery({
             rowIndex={rowIndex}
             editable={editable}
             resolveFile={resolveFile}
+            uploadFile={uploadFile}
             onCommit={onCommit}
           />
         </li>
@@ -698,6 +900,7 @@ function BoardColumn(props: {
   readonly fields: readonly NoteDbField[];
   readonly editable: boolean;
   readonly resolveFile: NoteFileResolver | undefined;
+  readonly uploadFile?: ((file: File) => Promise<FileMeta>) | undefined;
   readonly onCommit: (row: NoteDbRow, field: NoteDbField, value: NoteDbValue) => Promise<boolean>;
   readonly onDelete: (row: NoteDbRow) => void;
   readonly onAddRow: (values: Readonly<Record<string, NoteDbValue>>) => void;
@@ -729,6 +932,7 @@ function BoardColumn(props: {
               rowIndex={rowIndex}
               editable={props.editable}
               resolveFile={props.resolveFile}
+              uploadFile={props.uploadFile}
               onCommit={props.onCommit}
             />
           </li>
@@ -770,6 +974,7 @@ function DatabaseBoard(
           fields={props.fields}
           editable={props.editable}
           resolveFile={props.resolveFile}
+          uploadFile={props.uploadFile}
           onCommit={props.onCommit}
           onDelete={props.onDelete}
           onAddRow={props.onAddRow}
@@ -1199,6 +1404,7 @@ export function DatabaseBlockView({
               rows={visibleRows}
               editable={editable}
               resolveFile={resolveFile}
+              uploadFile={api?.uploadFile}
               onCommit={commitCell}
               onDelete={deleteRow}
               onAddRow={addRow}
@@ -1210,6 +1416,7 @@ export function DatabaseBlockView({
               rows={visibleRows}
               editable={editable}
               resolveFile={resolveFile}
+              uploadFile={api?.uploadFile}
               onCommit={commitCell}
               onDelete={deleteRow}
               onAddRow={addRow}
@@ -1221,6 +1428,7 @@ export function DatabaseBlockView({
               rows={visibleRows}
               editable={editable}
               resolveFile={resolveFile}
+              uploadFile={api?.uploadFile}
               onCommit={commitCell}
               onDelete={deleteRow}
               onAddRow={addRow}
@@ -1236,6 +1444,7 @@ export function DatabaseBlockView({
                 rows={visibleRows}
                 editable={editable}
                 resolveFile={resolveFile}
+                uploadFile={api?.uploadFile}
                 onCommit={commitCell}
                 onDelete={deleteRow}
                 onAddRow={addRow}

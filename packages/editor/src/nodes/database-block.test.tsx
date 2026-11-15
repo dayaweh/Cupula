@@ -1,5 +1,6 @@
 import type {
   EditorDoc,
+  FileMeta,
   NoteDbField,
   NoteDbFieldInput,
   NoteDbFieldList,
@@ -686,5 +687,95 @@ describe('databaseBlock: quadro e ordenação (D8)', () => {
     expect(descending[0]).toHaveValue('Zebra');
     expect(descending[1]).toHaveValue('Beta');
     expect(descending[2]).toHaveValue('Alfa');
+  });
+});
+
+describe('databaseBlock: tabela larga e campo Arquivo (QA-1-14/15)', () => {
+  function fileMeta(id: string, name: string): FileMeta {
+    return {
+      id,
+      mime: 'application/pdf',
+      size: 12,
+      sha256: 'a'.repeat(64),
+      originalName: name,
+      safeName: name,
+      disposition: 'attachment',
+      width: null,
+      height: null,
+      createdAt: NOW,
+      updatedAt: NOW,
+    };
+  }
+
+  function fileDatabase() {
+    return fakeDatabase({
+      fields: [
+        dbField({ key: 'titulo', label: 'Título', fieldType: 'text', position: 0 }),
+        dbField({ key: 'numero', label: 'Número', fieldType: 'number', position: 1 }),
+        dbField({ key: 'arquivo', label: 'Arquivo', fieldType: 'file', position: 2 }),
+      ],
+      rows: [dbRow(1, { titulo: 'Primeira linha', numero: 42 })],
+    });
+  }
+
+  it('a tabela marca o tipo de cada coluna e guarda o valor inteiro no title', async () => {
+    const { api } = fileDatabase();
+    renderEditor(databaseDoc({}), api);
+    const grid = await screen.findByRole('grid');
+
+    const titulo = within(grid).getByRole('columnheader', { name: 'Título' });
+    expect(titulo).toHaveAttribute('data-field-type', 'text');
+    const colunas = [...grid.querySelectorAll('col')].map((col) => col.className);
+    expect(colunas).toEqual([
+      'note-database__col note-database__col--text',
+      'note-database__col note-database__col--number',
+      'note-database__col note-database__col--file',
+      'note-database__col note-database__col--actions',
+    ]);
+
+    const celula = within(grid).getByRole('textbox', { name: 'Título, linha 1' });
+    expect(celula).toHaveAttribute('title', 'Primeira linha');
+    expect(within(grid).getByRole('spinbutton', { name: 'Número, linha 1' })).toHaveAttribute(
+      'title',
+      '42',
+    );
+  });
+
+  it('campo Arquivo escolhe um arquivo, sobe e grava o id mostrando o nome (QA-1-15)', async () => {
+    const meta = fileMeta('00000000-0000-4000-8000-0000000000bb', 'doc.pdf');
+    const uploadFile = vi.fn((): Promise<FileMeta> => Promise.resolve(meta));
+    const { api, store } = fileDatabase();
+    renderEditor(databaseDoc({}), { ...api, uploadFile });
+    const group = await screen.findByRole('group', { name: 'Banco de dados' });
+
+    const botao = await within(group).findByRole('button', {
+      name: 'Escolher arquivo para Arquivo, linha 1',
+    });
+    const input = group.querySelector<HTMLInputElement>('input[type="file"]');
+    expect(input).not.toBeNull();
+    expect(input?.getAttribute('aria-hidden')).toBe('true');
+
+    const arquivo = new File(['conteudo'], 'doc.pdf', { type: 'application/pdf' });
+    fireEvent.change(input as HTMLInputElement, { target: { files: [arquivo] } });
+
+    await waitFor(() => {
+      expect(store.rows[0]?.values['arquivo']).toBe(meta.id);
+    });
+    expect(uploadFile).toHaveBeenCalledWith(arquivo);
+    expect(await within(group).findByText('doc.pdf')).toBeInTheDocument();
+    expect(botao).toHaveTextContent('Trocar arquivo');
+    expect(store.rows[0]?.values['titulo']).toBe('Primeira linha');
+  });
+
+  it('sem uploadFile o campo Arquivo continua aceitando o id em texto', async () => {
+    const { api } = fileDatabase();
+    renderEditor(databaseDoc({}), api);
+    const group = await screen.findByRole('group', { name: 'Banco de dados' });
+
+    const campo = within(group).getByRole('textbox', { name: 'Arquivo, linha 1' });
+    expect(campo).toHaveAttribute('type', 'text');
+    expect(
+      within(group).queryByRole('button', { name: 'Escolher arquivo para Arquivo, linha 1' }),
+    ).toBeNull();
   });
 });

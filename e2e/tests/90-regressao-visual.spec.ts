@@ -73,6 +73,14 @@ const screens: Screen[] = [
 /** A fonte precisa ter carregado antes da foto, senão o texto muda de largura. */
 async function settle(page: Page): Promise<void> {
   await page.evaluate(() => document.fonts.ready);
+  // As horas relativas mudam de largura a cada execução (ex.: "hoje, 9:05" × "hoje, 19:45") e a
+  // máscara acompanha a caixa do `<time>`, então a própria máscara mudava de tamanho. Um texto
+  // fixo deixa a caixa (e a máscara) igual em toda execução; o conteúdo continua mascarado.
+  await page.evaluate(() => {
+    for (const el of document.querySelectorAll('time')) {
+      el.textContent = '00:00';
+    }
+  });
   // Sai de cima de qualquer controle: hover não entra na captura.
   await page.mouse.move(2, 2);
 }

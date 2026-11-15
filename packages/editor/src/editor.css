@@ -631,23 +631,50 @@ img.ProseMirror-separator {
 }
 
 .note-editor__surface .note-database__scroll {
+  inline-size: 100%;
+  min-inline-size: 0;
   max-inline-size: 100%;
   overflow-x: auto;
+  /* A tabela larga não pode empurrar a página (QA-1-14): o transbordo fica contido aqui. */
+  contain: paint;
+}
+
+/* Largura mínima por tipo de campo (QA-1-14): a tabela deixa de espremer as colunas e rola
+   dentro do bloco, no computador e no celular. */
+.note-editor__surface .note-database__col--text,
+.note-editor__surface .note-database__col--url,
+.note-editor__surface .note-database__col--file {
+  inline-size: 12rem;
+}
+
+.note-editor__surface .note-database__col--number,
+.note-editor__surface .note-database__col--date,
+.note-editor__surface .note-database__col--select {
+  inline-size: 9rem;
+}
+
+.note-editor__surface .note-database__col--checkbox {
+  inline-size: 5rem;
+}
+
+.note-editor__surface .note-database__col--actions {
+  inline-size: 6rem;
 }
 
 .note-editor__surface .note-database__table {
-  inline-size: 100%;
-  min-inline-size: 32rem;
+  inline-size: max-content;
+  min-inline-size: 100%;
   border-collapse: collapse;
 }
 
 .note-editor__surface .note-database__table th,
 .note-editor__surface .note-database__table td {
-  min-inline-size: 5rem;
+  min-inline-size: 0;
   padding: 0.35rem 0.45rem;
   border: 1px solid var(--line);
   text-align: start;
   vertical-align: top;
+  white-space: nowrap;
 }
 
 .note-editor__surface .note-database__table th {
@@ -657,7 +684,6 @@ img.ProseMirror-separator {
 
 .note-editor__surface .note-database__actions-head,
 .note-editor__surface .note-database__actions-cell {
-  inline-size: 6rem;
   text-align: end;
 }
 
@@ -665,10 +691,14 @@ img.ProseMirror-separator {
   display: grid;
   gap: 0.15rem;
   min-inline-size: 0;
+  justify-items: start;
 }
 
 .note-editor__surface .note-database__cell .note-database__input {
   inline-size: 100%;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .note-editor__surface .note-database__cell-error {
@@ -677,6 +707,26 @@ img.ProseMirror-separator {
 }
 
 .note-editor__surface .note-database__file-name {
+  display: inline-block;
+  max-inline-size: 10rem;
+  overflow: hidden;
+  color: var(--ink-3);
+  font-size: 0.75rem;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.note-editor__surface .note-database__file-input {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  opacity: 0;
+  clip-path: inset(50%);
+}
+
+.note-editor__surface .note-database__cell-status {
   color: var(--ink-3);
   font-size: 0.75rem;
 }

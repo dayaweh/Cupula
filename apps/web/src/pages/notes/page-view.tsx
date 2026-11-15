@@ -65,6 +65,7 @@ import {
   listTrashPages,
   replaceNoteDbFields,
   updateNoteDbRow,
+  uploadPageAttachment,
 } from '../../api/notes.ts';
 import { useDocumentTitle } from '../../shell/document-title.ts';
 import { LoadError, LoadingRows } from '../query-state.tsx';
@@ -453,6 +454,8 @@ function NotePage({ page }: { page: PageDetail }) {
         await ensureSaved();
         return deleteNoteDbRow(page.id, blockId, rowId);
       },
+      // O campo `file` do banco usa o mesmo upload dos anexos da nota, com `pageId` (QA-1-15).
+      uploadFile: (file) => uploadPageAttachment(page.id, file),
     };
   }, [flushBeforeDatabase, page.id]);
   const [reminderHighlight, setReminderHighlight] = useState<ReminderHighlight | null>(null);

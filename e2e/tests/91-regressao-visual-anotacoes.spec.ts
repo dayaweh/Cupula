@@ -506,7 +506,7 @@ async function openNote(page: Page): Promise<void> {
   await page.goto(`/anotacoes/${id}`);
   await expect(page.getByRole('textbox', { name: NOTE_TITLE })).toBeVisible();
   await expect(page.getByRole('heading', { level: 2, name: 'O que importa hoje' })).toBeVisible();
-  await expect(page.getByRole('table')).toBeVisible();
+  await expect(page.getByRole('grid')).toBeVisible();
 }
 
 async function shot(
