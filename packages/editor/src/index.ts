@@ -22,6 +22,7 @@
  * | `searchLinkTargets`  | não         | Busca de páginas do autocomplete do `[[ ]]` (seção 5.1).                     |
  * | `renderPdfPreview`   | não         | Prévia de PDF; padrão `createPdfPreview`. Devolver `null` deixa só o cartão.  |
  * | `onPickImage`        | não         | Seletor de arquivo do comando "Imagem"; sem ele o editor cria um `input`.      |
+ * | `onError`            | não         | Falha ao criar/carregar a nota; a tela mostra o erro e nada é gravado.        |
  *
  * Os componentes de apoio (`EditorToolbar`, `SaveStatus`, `LinkDialog`) e as leituras de
  * `preview.ts` são exportados para E3 compor a tela sem reimplementar estado de salvamento,

@@ -4,7 +4,8 @@ import { useT } from '@cupula/i18n/react';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import type { EditorProps } from '@tiptap/pm/view';
 import { EditorContent, useEditor } from '@tiptap/react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Component, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 
 import './editor.css';
 import { BlockHandle } from './block-handle.tsx';
@@ -100,6 +101,13 @@ export interface NoteEditorProps {
    * `input` com accept amplo; a câmera aparece pelo comando "Imagem".
    */
   readonly onPickFile?: (() => void) | undefined;
+  /**
+   * Falha ao criar ou carregar o editor (QA-1-01). Recebe o erro uma vez; a partir daí o editor
+   * mostra o estado de erro no lugar do documento e **nunca** chama `onSave` — gravar um
+   * documento vazio por cima do conteúdo salvo é justamente a perda de dado que não pode haver.
+   * A tela usa a prop para exibir o próprio aviso ou oferecer "tentar de novo".
+   */
+  readonly onError?: ((error: Error) => void) | undefined;
 }
 
 /** Atributos do elemento editável (o `.ProseMirror`). */
@@ -191,7 +199,81 @@ function createEditorProps(options: EditorSurfaceOptions): EditorProps {
   return props;
 }
 
+/**
+ * Estado visível de falha de carregamento (QA-1-01).
+ *
+ * Fica no lugar do documento enquanto o editor não consegue abrir o conteúdo salvo. Sem barra,
+ * sem superfície editável e sem menu: nada do que a pessoa digitar aqui poderia ser salvo sem
+ * gravar por cima da nota.
+ */
+function NoteEditorLoadError(props: { readonly description: string; readonly readOnly: boolean }) {
+  const translate = useT();
+
+  return (
+    <div className="note-editor" data-read-only={props.readOnly} data-load-error="true">
+      <div className="note-editor__load-error" role="alert">
+        <p className="note-editor__load-error-title">{translate('editor.loadError.title')}</p>
+        <p className="note-editor__load-error-description">{props.description}</p>
+      </div>
+    </div>
+  );
+}
+
+interface NoteEditorBoundaryProps {
+  readonly fallback: ReactNode;
+  readonly onError: ((error: Error) => void) | undefined;
+  readonly children: ReactNode;
+}
+
+interface NoteEditorBoundaryState {
+  readonly failed: boolean;
+}
+
+/**
+ * Rede de segurança da criação do editor (QA-1-01): se uma extensão ou o próprio `useEditor`
+ * lançar durante o render, o erro vira estado de erro da nota em vez de derrubar a tela
+ * inteira — e a tela recebe o erro por `onError`, sem nenhum `onSave` no caminho.
+ *
+ * Não leva `key` por revisão de propósito: trocar a `key` remontaria o editor a cada salvamento
+ * (o autosave sobe a revisão) e a pessoa perderia o cursor. A tela que quiser tentar de novo
+ * remonta o `NoteEditor` (é o que a tela da nota faz ao sair do estado de erro).
+ */
+class NoteEditorBoundary extends Component<NoteEditorBoundaryProps, NoteEditorBoundaryState> {
+  override state: NoteEditorBoundaryState = { failed: false };
+
+  static getDerivedStateFromError(): NoteEditorBoundaryState {
+    return { failed: true };
+  }
+
+  override componentDidCatch(error: Error): void {
+    console.error('[cupula/editor] falha ao criar o editor; gravação bloqueada.', error);
+    this.props.onError?.(error);
+  }
+
+  override render(): ReactNode {
+    return this.state.failed ? this.props.fallback : this.props.children;
+  }
+}
+
 export function NoteEditor(props: NoteEditorProps) {
+  const translate = useT();
+
+  return (
+    <NoteEditorBoundary
+      onError={props.onError}
+      fallback={
+        <NoteEditorLoadError
+          readOnly={props.readOnly ?? false}
+          description={translate('editor.loadError.description')}
+        />
+      }
+    >
+      <NoteEditorSurface {...props} />
+    </NoteEditorBoundary>
+  );
+}
+
+function NoteEditorSurface(props: NoteEditorProps) {
   const {
     doc,
     revision,
@@ -207,9 +289,38 @@ export function NoteEditor(props: NoteEditorProps) {
     searchLinkTargets,
     onPickImage,
     onPickFile,
+    onError,
   } = props;
 
   const translate = useT();
+  /**
+   * Documento que não carregou (QA-1-01). Enquanto `loadError` existe, o editor não é montado e
+   * `onSave` fica bloqueado: gravar um documento vazio por cima da nota salva é perda de dado.
+   */
+  const [loadError, setLoadError] = useState<Error | null>(null);
+  /** Trava de gravação; um `ref` porque o `onUpdate` do TipTap lê o valor fora do render. */
+  const saveBlocked = useRef(false);
+  /** Evita mexer no estado do React depois do desmonte (envio/carga podem terminar depois). */
+  const alive = useRef(true);
+  const onErrorRef = useRef(onError);
+
+  useEffect(() => {
+    onErrorRef.current = onError;
+  }, [onError]);
+
+  const reportLoadError = useCallback((error: unknown) => {
+    saveBlocked.current = true;
+    const normalized = error instanceof Error ? error : new Error(String(error));
+    console.error('[cupula/editor] falha ao carregar a nota; gravação bloqueada.', normalized);
+    onErrorRef.current?.(normalized);
+    // Fora do corpo do efeito: o estado de erro aparece no próximo microtask, e o lint do React
+    // não acusa `setState` síncrono em efeito (render em cascata).
+    queueMicrotask(() => {
+      if (!alive.current) return;
+      setLoadError(normalized);
+    });
+  }, []);
+
   // Cache LRU de `blob:` dos anexos (seção 2.10): um por editor, revogado no desmonte.
   const blobCache = useBlobUrlCache();
   /**
@@ -246,6 +357,10 @@ export function NoteEditor(props: NoteEditorProps) {
     injectCSS: false,
     editorProps: createEditorProps({ labelledBy, describedBy, onFiles: undefined }),
     onUpdate: ({ editor: current }) => {
+      // Carga que falhou nunca vira gravação (QA-1-01): sem esta trava, o primeiro evento
+      // depois do erro mandaria o documento vazio do editor para o autosave.
+      if (saveBlocked.current) return;
+
       const parsed = editorDocSchema.safeParse(current.getJSON());
 
       if (!parsed.success) {
@@ -269,8 +384,6 @@ export function NoteEditor(props: NoteEditorProps) {
   const [wikilink, setWikilink] = useState<WikilinkTrigger | null>(null);
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
-  /** Evita mexer no estado do React depois do desmonte (envio pode terminar depois). */
-  const alive = useRef(true);
   /** Arquivos aceitos que ainda não viraram bloco, contados no teto de 200 (seção 6.4). */
   const uploadInFlight = useRef(0);
 
@@ -331,12 +444,34 @@ export function NoteEditor(props: NoteEditorProps) {
     };
   }, [editor, readOnly]);
 
+  // Carga do documento salvo. Qualquer falha (schema, extensão, o `appendTransaction` do
+  // Toggle que derrubava a nota antes do QA-1-01) vira estado de erro visível e bloqueia a
+  // gravação; jamais segue com o documento vazio do editor.
   useEffect(() => {
-    if (!supported) return;
+    if (!supported) {
+      if (!saveBlocked.current) {
+        reportLoadError(new Error(translate('editor.loadError.unsupported')));
+      }
+      return;
+    }
     if (appliedRevision.current === revision) return;
     appliedRevision.current = revision;
-    editor.commands.setContent(editor.schema.nodeFromJSON(doc), { emitUpdate: false });
-  }, [doc, editor, revision, supported]);
+
+    try {
+      editor.commands.setContent(editor.schema.nodeFromJSON(doc), { emitUpdate: false });
+    } catch (error) {
+      reportLoadError(error);
+      return;
+    }
+
+    // Carga boa: a nota volta a poder ser salva (outra revisão pode ter falhado antes). O aviso
+    // de erro some no próximo microtask, fora do corpo do efeito.
+    saveBlocked.current = false;
+    queueMicrotask(() => {
+      if (!alive.current) return;
+      setLoadError(null);
+    });
+  }, [doc, editor, reportLoadError, revision, supported, translate]);
 
   // Repinta imagem/arquivo somente quando o metadado dos anexos do documento muda. Digitar não
   // muda a impressão digital, então a prévia do PDF não recarrega e o cursor fica onde está.
@@ -566,12 +701,19 @@ export function NoteEditor(props: NoteEditorProps) {
     [editor, handleAttachmentFiles, onPickFile, onPickImage],
   );
 
-  if (!supported) {
-    // O TipTap descarta nó desconhecido em silêncio; salvar depois disso apagaria conteúdo.
-    // Todos os nós do contrato de D2 já têm extensão: cair aqui significa documento fora do
-    // vocabulário fechado (ou de uma fase futura), e falhar é melhor do que perder conteúdo.
-    throw new Error(
-      'O documento tem blocos que o editor desta fase não conhece. Atualize a nota ou o app.',
+  // Documento fora do vocabulário fechado ou carga que falhou: o TipTap descartaria nós
+  // desconhecidos em silêncio e o primeiro salvamento apagaria conteúdo. O estado de erro fica
+  // no lugar do documento e a tela recebe o motivo por `onError` (QA-1-01).
+  if (!supported || loadError !== null) {
+    return (
+      <NoteEditorLoadError
+        readOnly={readOnly}
+        description={
+          supported
+            ? translate('editor.loadError.description')
+            : translate('editor.loadError.unsupported')
+        }
+      />
     );
   }
 

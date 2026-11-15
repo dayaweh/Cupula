@@ -8,9 +8,9 @@ import { Heading } from '@tiptap/extension-heading';
 import { Link } from '@tiptap/extension-link';
 import { OrderedList, TaskItem, TaskList } from '@tiptap/extension-list';
 import { Placeholder } from '@tiptap/extension-placeholder';
-import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table';
+import { TableCell, TableHeader, TableRow } from '@tiptap/extension-table';
 import { UniqueID } from '@tiptap/extension-unique-id';
-import type { Schema } from '@tiptap/pm/model';
+import type { Node as ProseMirrorNode, Schema } from '@tiptap/pm/model';
 import { StarterKit } from '@tiptap/starter-kit';
 
 import { NoteMarkdownInputRules } from './input-rules.ts';
@@ -25,6 +25,7 @@ import type { NoteFileResolver } from './nodes/file-info.ts';
 import { ImageBlock } from './nodes/image-block.ts';
 import { createNoteNodeLiveOptions } from './nodes/live-options.ts';
 import type { NoteLinkTargetSearch, NoteNodeLiveOptions } from './nodes/live-options.ts';
+import { NoteTable } from './nodes/table.ts';
 import { NoteDetails, NoteDetailsContent, NoteDetailsSummary } from './nodes/toggle.ts';
 import { Wikilink } from './nodes/wikilink.ts';
 import { NotePaste } from './paste.ts';
@@ -216,6 +217,17 @@ function createDocumentVersionExtension(): Extension {
 }
 
 /**
+ * Nome acessível da caixa de tarefa (contrato, 7.5: checklist com texto visível e em pt-BR).
+ * Tarefa vazia também precisa de rótulo: a caixa sozinha não diz nada ao leitor de tela.
+ */
+function taskItemCheckboxLabel(node: ProseMirrorNode): string {
+  const text = node.textContent.trim();
+  return text.length === 0
+    ? t('editor.taskItem.checkboxLabelEmpty')
+    : t('editor.taskItem.checkboxLabel', { text });
+}
+
+/**
  * Monta a lista de extensões do editor de notas. Cada chamada devolve instâncias novas (um
  * editor por nota, sem estado compartilhado).
  */
@@ -287,10 +299,15 @@ export function createNoteExtensions(options: NoteExtensionsOptions = {}): Exten
     contractLink,
     contractOrderedList,
     // `taskList`/`taskItem` não vêm no kit; `nested` é o que permite `paragraph block*`.
+    // O rótulo da caixa é da casa, em pt-BR (QA-1-09), inclusive para tarefa vazia.
     TaskList,
-    TaskItem.configure({ nested: true }),
+    TaskItem.configure({
+      nested: true,
+      a11y: { checkboxLabel: taskItemCheckboxLabel },
+    }),
     Highlight,
-    Table,
+    // Tabela com `role="grid"` e contagens ARIA atualizadas (contrato 7.5, QA-1-07).
+    NoteTable.configure({ HTMLAttributes: { role: 'grid' } }),
     TableRow,
     contractTableCell,
     contractTableHeader,

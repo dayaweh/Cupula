@@ -989,6 +989,32 @@ img.ProseMirror-separator {
   outline-offset: 2px;
 }
 
+/* ---- Estado de erro de carregamento (QA-1-01): no lugar do documento, nunca editável ---- */
+
+.note-editor__load-error {
+  display: grid;
+  gap: 0.35rem;
+  max-inline-size: 68ch;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--danger-mid);
+  border-radius: var(--radius-md);
+  background: var(--danger-soft);
+  color: var(--ink);
+}
+
+.note-editor__load-error-title {
+  margin: 0;
+  color: var(--danger-ink);
+  font-family: var(--font-display);
+  font-weight: var(--font-weight-semibold);
+}
+
+.note-editor__load-error-description {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 0.9rem;
+}
+
 /* ---- Estado do salvamento (seção 7.4) ---- */
 
 .note-save-status {

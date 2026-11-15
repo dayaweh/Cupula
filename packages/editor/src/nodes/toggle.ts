@@ -37,6 +37,20 @@ function attrsWithBlockId(attrs: Attrs, blockId: string): Attrs {
   return next;
 }
 
+/**
+ * Nó na posição do documento *antigo*, ou `null` quando a posição nem existe lá.
+ *
+ * A posição vem do documento novo (`descendants`), e os dois documentos não têm o mesmo
+ * tamanho: ao carregar uma nota salva o documento antigo é o parágrafo vazio de um editor
+ * recém-criado. `Node.nodeAt` lança `RangeError` para posição além do fragment (QA-1-01:
+ * `Position 21 outside of fragment (<paragraph>)`), derrubando o carregamento e mandando um
+ * documento vazio para o autosave. Fora da faixa, não há nada a restaurar.
+ */
+function nodeAtOrNull(doc: ProseMirrorNode, pos: number): ProseMirrorNode | null {
+  if (pos < 0 || pos > doc.content.size) return null;
+  return doc.nodeAt(pos);
+}
+
 /** Resumo do bloco: aceita o `inline*` do contrato (inclusive `wikilink` e `hardBreak`). */
 export const NoteDetailsSummary = DetailsSummary.extend({
   content: 'inline*',
@@ -71,7 +85,7 @@ export const NoteDetails = Details.extend({
           newState.doc.descendants((node: ProseMirrorNode, pos: number) => {
             if (node.type.name !== 'details') return true;
 
-            const before = oldState.doc.nodeAt(pos);
+            const before = nodeAtOrNull(oldState.doc, pos);
             if (before === null || before.type.name !== 'details') return true;
 
             const oldId = readStringAttribute(before.attrs, 'blockId');

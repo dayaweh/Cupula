@@ -227,4 +227,48 @@ describe('NoteEditor (D1)', () => {
 
     expect(screen.getByRole('textbox').textContent).toContain('Reunião de sexta');
   });
+
+  it('abre documento salvo com Toggle depois de um título (QA-1-01)', () => {
+    // O caso que derrubava a nota: documento salvo com `details` depois de outro bloco. O
+    // carregamento não pode lançar, não pode virar estado de erro e não pode salvar nada.
+    const document: EditorDoc = {
+      type: 'doc',
+      attrs: { version: 1 },
+      content: [
+        {
+          type: 'heading',
+          attrs: { blockId: blockId(20), level: 1 },
+          content: [{ type: 'text', text: 'Título do documento' }],
+        },
+        {
+          type: 'details',
+          attrs: { blockId: blockId(21), open: false },
+          content: [
+            { type: 'detailsSummary', content: [{ type: 'text', text: 'Resumo do toggle' }] },
+            {
+              type: 'detailsContent',
+              content: [
+                {
+                  type: 'paragraph',
+                  attrs: { blockId: blockId(22) },
+                  content: [{ type: 'text', text: 'Conteúdo escondido que não pode sumir.' }],
+                },
+              ],
+            },
+          ],
+        },
+        {
+          type: 'paragraph',
+          attrs: { blockId: blockId(23) },
+          content: [{ type: 'text', text: 'Fim da nota.' }],
+        },
+      ],
+    };
+
+    const { onSave } = renderEditor({ doc: document });
+
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('textbox').textContent).toContain('Resumo do toggle');
+    expect(onSave).not.toHaveBeenCalled();
+  });
 });

@@ -151,6 +151,9 @@ export async function resolvePendingWikilinks(
     for (const pos of positions) {
       transaction = transaction.setNodeAttribute(pos, 'pageId', match.id);
     }
+    // Resolver um vínculo pendente não é uma edição da pessoa: não entra no desfazer (QA-1-08).
+    // O autosave recebe a transação normalmente e grava o `pageId` no documento.
+    transaction.setMeta('addToHistory', false);
     editor.view.dispatch(transaction);
   } catch {
     // Editor desmontado no meio da resposta: o vínculo fica como está.
@@ -264,6 +267,23 @@ export const Wikilink = Node.create<WikilinkOptions>({
       const titleOf = (): string => readStringAttribute(current.attrs, 'target') ?? '';
       const pageIdOf = (): string | null => readStringAttribute(current.attrs, 'pageId');
 
+      /**
+       * Re-resolve o vínculo pendente ao abrir a nota (QA-1-08). O servidor não reescreve o
+       * documento quando a página alvo nasce depois; quem resolve é a mesma busca do autocomplete
+       * (`searchLinkTargets`), com a mesma regra exata e única da inserção. Uma tentativa por
+       * título e por bloco: sem correspondência, o nó continua "criar"; ao recarregar a nota, a
+       * tentativa acontece de novo.
+       */
+      let requestedTarget: string | null = null;
+      const requestResolution = (target: string): void => {
+        if (target.length === 0 || requestedTarget === target) return;
+        if (live.values().searchLinkTargets === undefined) return;
+        requestedTarget = target;
+        queueMicrotask(() => {
+          void resolvePendingWikilinks(editor, target, live.values().searchLinkTargets);
+        });
+      };
+
       const paint = (next: ProseMirrorNode): void => {
         current = next;
         const title = titleOf();
@@ -286,6 +306,7 @@ export const Wikilink = Node.create<WikilinkOptions>({
           dom.setAttribute('tabindex', '0');
           dom.setAttribute('aria-label', t('editor.wikilink.create', { title }));
           dom.classList.add('note-wikilink--missing');
+          requestResolution(title);
         }
       };
 
