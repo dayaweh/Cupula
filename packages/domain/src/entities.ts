@@ -1,6 +1,8 @@
-import { and, eq, isNull } from 'drizzle-orm';
-import { NOTE_LIMITS } from '@cupula/contracts';
+import { and, asc, eq, isNull } from 'drizzle-orm';
+import { LIMITS, NOTE_LIMITS } from '@cupula/contracts';
 import {
+  calendars,
+  events,
   files,
   lifeAreas,
   links,
@@ -11,7 +13,11 @@ import {
   pageVersions,
   pages,
   reminders,
+  routineChecks,
+  routines,
+  routineSteps,
   tags,
+  tasks,
 } from '@cupula/db';
 import type { CupulaDatabase, JsonObject } from '@cupula/db';
 import { EntityRegistry } from './registry.ts';
@@ -90,6 +96,110 @@ export const noteDbRowEntity: EntityDefinition = {
   undoable: false,
 };
 
+/** Junta as partes não vazias do documento de busca e aplica o teto de `LIMITS.body`. */
+function searchBody(parts: readonly string[]): string {
+  return parts
+    .filter((part) => part !== '')
+    .join('\n')
+    .slice(0, LIMITS.body);
+}
+
+/**
+ * Documento de busca do evento (contrato da fase 2, seções 3.4 e 3.5): título, local e
+ * descrição da série. O texto de uma exceção não entra — só a série é indexada.
+ */
+function eventSearchDoc(row: JsonObject): SearchDoc | null {
+  return {
+    title: text(row.title),
+    body: searchBody([text(row.location), text(row.description)]),
+  };
+}
+
+/** Documento de busca da tarefa (3.5): título mais as notas. Subtarefa cai aqui naturalmente. */
+function taskSearchDoc(row: JsonObject): SearchDoc | null {
+  return {
+    title: text(row.title),
+    body: searchBody([text(row.notes)]),
+  };
+}
+
+/**
+ * Documento de busca da rotina (3.4 e 3.5): título mais o texto dos passos, que moram em
+ * `routine_steps` e por isso precisam do banco — o mesmo motivo do caso de `page`.
+ */
+function routineSearchDoc(row: JsonObject, db: CupulaDatabase): SearchDoc | null {
+  const routineId = row.id;
+  const userId = row.userId;
+  if (typeof routineId !== 'string' || typeof userId !== 'string') {
+    return null;
+  }
+  // Escopado por dono também na leitura (SEG-1-08), como o documento da página.
+  const steps = db
+    .select({ title: routineSteps.title })
+    .from(routineSteps)
+    .where(
+      and(
+        eq(routineSteps.userId, userId),
+        eq(routineSteps.routineId, routineId),
+        isNull(routineSteps.deletedAt),
+      ),
+    )
+    .orderBy(asc(routineSteps.position), asc(routineSteps.id))
+    .all();
+  return {
+    title: text(row.title),
+    body: searchBody(steps.map((step) => text(step.title))),
+  };
+}
+
+/** Calendário local (2.3). Não recebe vínculo nem busca, mas entrar e sair é desfazível. */
+export const calendarEntity: EntityDefinition = {
+  type: 'calendar',
+  table: calendars,
+  linkable: false,
+  undoable: true,
+};
+
+/** Série de evento (2.1). `event_exception` fica fora do registro de propósito (3.4). */
+export const eventEntity: EntityDefinition = {
+  type: 'event',
+  table: events,
+  linkable: true,
+  undoable: true,
+  searchDoc: eventSearchDoc,
+};
+
+export const taskEntity: EntityDefinition = {
+  type: 'task',
+  table: tasks,
+  linkable: true,
+  undoable: true,
+  searchDoc: taskSearchDoc,
+};
+
+export const routineEntity: EntityDefinition = {
+  type: 'routine',
+  table: routines,
+  linkable: true,
+  undoable: true,
+  searchDoc: routineSearchDoc,
+};
+
+/** Passo e marcação vivem dentro da rotina: desfazíveis, sem vínculo nem busca. */
+export const routineStepEntity: EntityDefinition = {
+  type: 'routine_step',
+  table: routineSteps,
+  linkable: false,
+  undoable: true,
+};
+
+export const routineCheckEntity: EntityDefinition = {
+  type: 'routine_check',
+  table: routineChecks,
+  linkable: false,
+  undoable: true,
+};
+
 /**
  * Entidades da fase 0 e os tipos da fase 1 que já nascem registrados. Módulos novos usam
  * `registry.get(type)` em vez de registrar de novo: o tipo repetido é erro na construção.
@@ -129,6 +239,13 @@ export function createRegistry(): EntityRegistry {
   registry.register(noteTemplateEntity);
   registry.register(pageVersionEntity);
   registry.register(noteDbRowEntity);
+  // Fase 2 (3.4): a agenda entra no mesmo registro. `event_exception` não é entidade de topo.
+  registry.register(calendarEntity);
+  registry.register(eventEntity);
+  registry.register(taskEntity);
+  registry.register(routineEntity);
+  registry.register(routineStepEntity);
+  registry.register(routineCheckEntity);
   registry.registerUndoHandler(lifeAreaOrderUndo);
   return registry;
 }

@@ -88,6 +88,9 @@ export function createServices(core: Core): Services {
     pageDetail: (ctx, pageId) => pages.get(ctx, pageId),
   });
 
+  // A fase 2 (4.2 a 4.6) acrescenta ao objeto abaixo `calendars`, `events`, `tasks`,
+  // `routines` e `agenda` quando a pista B entregar os serviços; o registro de entidades
+  // desta tarefa é o que eles usam, e nenhuma interface é inventada antes de existir.
   return {
     settings: createSettingsService(core),
     activity: createActivityService(core),
@@ -108,12 +111,23 @@ export function createServices(core: Core): Services {
   };
 }
 
+/**
+ * Nomes das tarefas da agenda (contrato da fase 2, seção 4.8). O nome nasce aqui, no ponto
+ * de registro; o manipulador entra em `registerDefaultJobs` e a tarefa em `ensureDefaultJobs`
+ * quando o serviço da pista B chegar. Antecipar a tarefa só produziria falha de tick, porque
+ * `Scheduler` recusa rodar tipo sem manipulador.
+ */
+export const AGENDA_REMINDER_HORIZON_JOB_KIND = 'agenda.reminder_horizon';
+export const AGENDA_PRUNE_JOB_KIND = 'agenda.prune';
+
 export const JOB_KINDS = Object.freeze({
   backupDaily: BACKUP_JOB_KIND,
   remindersFire: 'reminders.fire',
   sessionsCleanup: 'sessions.cleanup',
   filesOrphans: FILES_ORPHANS_JOB_KIND,
   notesPurgeDeleted: NOTES_PURGE_DELETED_JOB_KIND,
+  agendaReminderHorizon: AGENDA_REMINDER_HORIZON_JOB_KIND,
+  agendaPrune: AGENDA_PRUNE_JOB_KIND,
 });
 
 const REMINDERS_INTERVAL_MS = 60_000;

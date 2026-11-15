@@ -37,6 +37,48 @@ export { EntityRegistry } from './registry.ts';
 export type { EntityDefinition, EntityTable, SearchDoc } from './registry.ts';
 export { createRegistry } from './entities.ts';
 
+// Fase 2: a regra de repetição e as conversões de fuso são puras e ficam na API pública do
+// domínio, porque o servidor (rotas) e as pistas seguintes as usam sem passar por serviço.
+export {
+  defaultRecurrenceLimits,
+  expandSeries,
+  nextAfter,
+  parseAndCanonicalize,
+  splitRule,
+} from './recurrence.ts';
+export type {
+  Occurrence,
+  RecurrenceLimits,
+  RecurrenceRange,
+  SeriesException,
+  SeriesInput,
+  SplitAnchor,
+  SplitRuleResult,
+} from './recurrence.ts';
+
+export {
+  addDays,
+  allDayRange,
+  assertSupportedTimeZone,
+  DEFAULT_TIME_ZONE,
+  dayStartMs,
+  dayTimeToWallClock,
+  daysBetween,
+  formatDay,
+  instantAtWallClock,
+  isSupportedTimeZone,
+  parseDay,
+  resolveTimeZone,
+  toZonedParts,
+  wallClockAt,
+  wallClockDay,
+  weekdayName,
+  weekdayOfDay,
+  zonedDateTimeToInstant,
+  zoneOffsetMs,
+} from './calendar-time.ts';
+export type { ZonedParts } from './calendar-time.ts';
+
 export { DEFAULT_TICK_INTERVAL_MS, Scheduler, STALE_JOB_MS } from './scheduler.ts';
 export type { JobHandler, JobOutcome, JobRun, TickResult } from './scheduler.ts';
 
