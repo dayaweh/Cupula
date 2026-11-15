@@ -1,0 +1,337 @@
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  EventDialog,
+  type EventDialogProps,
+  type EventFormValues,
+  type EventSaveInput,
+} from './event-dialog.tsx';
+
+/*
+ * Diálogo de evento (seções 2.2, 2.8, 2.10, 6.3 e 7.2–7.7): dia inteiro e com horário,
+ * local, descrição, link, fuso, deslocamento, lembretes, nota ligada, recorrência,
+ * escopo de série e barra de conflito. O componente não chama API: o teste confere o
+ * que ele entrega em `onSubmit`/`onDelete`.
+ */
+
+const TIME_ZONE = 'America/Sao_Paulo';
+
+/** Quarta-feira, 18/11/2026, 09:00–10:00 em São Paulo. */
+const BASE_VALUES: EventFormValues = {
+  title: '',
+  allDay: false,
+  startAt: Date.UTC(2026, 10, 18, 12, 0),
+  endAt: Date.UTC(2026, 10, 18, 13, 0),
+  startDate: null,
+  endDate: null,
+  timeZone: TIME_ZONE,
+  description: null,
+  location: null,
+  linkUrl: null,
+  travelMinutes: null,
+  reminderMinutes: [],
+  rrule: null,
+  page: null,
+};
+
+const SERIES_VALUES: EventFormValues = {
+  ...BASE_VALUES,
+  title: 'Reunião semanal',
+  rrule: 'FREQ=WEEKLY;BYDAY=WE',
+};
+
+function renderDialog(overrides: Partial<EventDialogProps> = {}) {
+  const onSubmit = vi.fn<(input: EventSaveInput) => void>();
+  const onDelete = vi.fn();
+  const onKeepMine = vi.fn();
+  const onUseServer = vi.fn();
+  const onPickPage = vi.fn();
+  const props: EventDialogProps = {
+    open: true,
+    mode: 'create',
+    initial: BASE_VALUES,
+    occurrence: null,
+    systemTimeZone: TIME_ZONE,
+    onOpenChange: () => undefined,
+    onSubmit,
+    onDelete,
+    onKeepMine,
+    onUseServer,
+    onPickPage,
+    ...overrides,
+  };
+  render(<EventDialog {...props} />);
+  return { onSubmit, onDelete, onKeepMine, onUseServer, onPickPage };
+}
+
+describe('diálogo de evento', () => {
+  it('preenche todos os campos de um evento de dia inteiro', async () => {
+    const user = userEvent.setup();
+    const { onSubmit, onPickPage } = renderDialog();
+
+    expect(screen.getByRole('dialog', { name: 'Novo evento' })).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText('Título'), 'Viagem a Lisboa');
+    await user.click(screen.getByRole('checkbox', { name: 'Dia inteiro' }));
+
+    const startDate = screen.getByLabelText('Data de início');
+    const endDate = screen.getByLabelText('Data de fim');
+    expect(startDate).toHaveValue('2026-11-18');
+    fireEvent.change(endDate, { target: { value: '2026-11-19' } });
+
+    await user.selectOptions(screen.getByLabelText('Fuso do evento'), 'Europe/Lisbon');
+    await user.type(screen.getByLabelText('Local'), 'Lisboa');
+    await user.type(screen.getByLabelText('Descrição'), 'Encontro com a equipe.');
+    await user.type(screen.getByLabelText('Link'), 'https://meet.example.com/abc');
+    await user.type(screen.getByLabelText('Deslocamento'), '30');
+
+    await user.click(screen.getByRole('checkbox', { name: 'Na hora' }));
+    await user.click(screen.getByRole('checkbox', { name: '10 minutos antes' }));
+    await user.click(screen.getByRole('checkbox', { name: '1 hora antes' }));
+    expect(screen.getByText('3 de 3')).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: '5 minutos antes' })).toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: 'Ligar a uma nota' }));
+    expect(onPickPage).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+
+    const saved = onSubmit.mock.calls.at(-1)?.[0];
+    expect(saved?.scope).toBeNull();
+    expect(saved?.occurrence).toBeNull();
+    expect(saved?.values).toMatchObject({
+      title: 'Viagem a Lisboa',
+      allDay: true,
+      startAt: null,
+      endAt: null,
+      startDate: '2026-11-18',
+      endDate: '2026-11-19',
+      timeZone: 'Europe/Lisbon',
+      location: 'Lisboa',
+      description: 'Encontro com a equipe.',
+      linkUrl: 'https://meet.example.com/abc',
+      travelMinutes: 30,
+      reminderMinutes: [0, 10, 60],
+    });
+  });
+
+  it('converte a hora do fuso do evento para instante UTC', async () => {
+    const user = userEvent.setup();
+    const { onSubmit } = renderDialog();
+
+    await user.type(screen.getByLabelText('Título'), 'Dentista');
+    fireEvent.change(screen.getByLabelText('Início'), {
+      target: { value: '2026-11-18T14:30' },
+    });
+    fireEvent.change(screen.getByLabelText('Fim'), {
+      target: { value: '2026-11-18T15:00' },
+    });
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+
+    const saved = onSubmit.mock.calls.at(-1)?.[0];
+    expect(saved?.values).toMatchObject({
+      allDay: false,
+      startAt: Date.UTC(2026, 10, 18, 17, 30),
+      endAt: Date.UTC(2026, 10, 18, 18, 0),
+      startDate: null,
+      endDate: null,
+    });
+  });
+
+  it('recusa link fora de http/https e fim antes do início', async () => {
+    const user = userEvent.setup();
+    const { onSubmit } = renderDialog();
+
+    await user.type(screen.getByLabelText('Link'), 'javascript:alert(1)');
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+    expect(screen.getByText('Link inválido: use http ou https.')).toBeInTheDocument();
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    await user.clear(screen.getByLabelText('Link'));
+    fireEvent.change(screen.getByLabelText('Fim'), {
+      target: { value: '2026-11-18T08:00' },
+    });
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+    expect(screen.getByText('O fim precisa ser depois do início.')).toBeInTheDocument();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('pergunta o escopo ao salvar uma série e devolve a ocorrência', async () => {
+    const user = userEvent.setup();
+    const occurrence = Date.UTC(2026, 10, 18, 12, 0);
+    const { onSubmit } = renderDialog({
+      mode: 'edit',
+      initial: SERIES_VALUES,
+      occurrence,
+    });
+
+    expect(
+      screen.getByText('Esta é uma ocorrência de uma série que se repete.'),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+
+    const scope = await screen.findByRole('alertdialog', { name: 'Alterar a repetição' });
+    await user.click(within(scope).getByRole('radio', { name: 'Este e os próximos' }));
+    await user.click(within(scope).getByRole('button', { name: 'Alterar' }));
+
+    const saved = onSubmit.mock.calls.at(-1)?.[0];
+    expect(saved?.scope).toBe('following');
+    expect(saved?.occurrence).toBe(occurrence);
+  });
+
+  it('usa a série inteira quando a ocorrência não está em foco', async () => {
+    const user = userEvent.setup();
+    const { onSubmit } = renderDialog({ mode: 'edit', initial: SERIES_VALUES, occurrence: null });
+
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+
+    const saved = onSubmit.mock.calls.at(-1)?.[0];
+    expect(saved?.scope).toBe('all');
+    expect(saved?.occurrence).toBeNull();
+  });
+
+  it('apaga a série inteira pelo diálogo de escopo', async () => {
+    const user = userEvent.setup();
+    const { onDelete } = renderDialog({
+      mode: 'edit',
+      initial: SERIES_VALUES,
+      occurrence: Date.UTC(2026, 10, 18, 12, 0),
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Excluir evento' }));
+    const scope = await screen.findByRole('alertdialog', { name: 'Apagar da repetição' });
+    await user.click(within(scope).getByRole('radio', { name: 'Todos' }));
+    await user.click(within(scope).getByRole('button', { name: 'Apagar' }));
+
+    expect(onDelete).toHaveBeenCalledWith('all');
+  });
+
+  it('confirma antes de apagar um evento único', async () => {
+    const user = userEvent.setup();
+    const { onDelete } = renderDialog({ mode: 'edit', initial: BASE_VALUES });
+
+    await user.click(screen.getByRole('button', { name: 'Excluir evento' }));
+    const confirm = await screen.findByRole('alertdialog', { name: 'Excluir este evento?' });
+    await user.click(within(confirm).getByRole('button', { name: 'Excluir' }));
+
+    expect(onDelete).toHaveBeenCalledWith('all');
+  });
+
+  it('mostra a barra de conflito e as duas saídas', async () => {
+    const user = userEvent.setup();
+    const { onKeepMine, onUseServer } = renderDialog({
+      mode: 'edit',
+      initial: BASE_VALUES,
+      conflict: { currentRevision: 4, updatedAt: Date.UTC(2026, 10, 15, 12, 0), busy: null },
+    });
+
+    expect(screen.getByRole('alert', { name: 'O evento mudou em outra aba' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Manter a minha' }));
+    expect(onKeepMine).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole('button', { name: 'Usar a do servidor' }));
+    expect(onUseServer).toHaveBeenCalledTimes(1);
+  });
+
+  it('mostra a nota ligada, desvincula e devolve a nota no envio', async () => {
+    const user = userEvent.setup();
+    const { onSubmit } = renderDialog({
+      initial: { ...BASE_VALUES, page: { id: 'page-1', title: 'Plano de viagem' } },
+    });
+
+    expect(screen.getByText('Ligada à nota “Plano de viagem”.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Desvincular' }));
+    expect(screen.getByText('Nenhuma nota ligada.')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+    const saved = onSubmit.mock.calls.at(-1)?.[0];
+    expect(saved?.values.page).toBeNull();
+  });
+
+  it('recusa fim antes do início no dia inteiro e deslocamento fora da faixa', async () => {
+    const user = userEvent.setup();
+    const { onSubmit } = renderDialog({
+      initial: {
+        ...BASE_VALUES,
+        allDay: true,
+        startAt: null,
+        endAt: null,
+        startDate: '2026-11-18',
+        endDate: '2026-11-18',
+      },
+    });
+
+    fireEvent.change(screen.getByLabelText('Data de início'), {
+      target: { value: '2026-11-20' },
+    });
+    await user.type(screen.getByLabelText('Deslocamento'), '1600');
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+
+    expect(
+      screen.getByText('O fim precisa ser no mesmo dia do início ou depois.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Use um número de minutos entre 0 e 1.440.')).toBeInTheDocument();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('fecha com Esc sem salvar', async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    renderDialog({ onOpenChange });
+
+    await user.keyboard('{Escape}');
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('recarrega o formulário quando o servidor vence o conflito', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn<(input: EventSaveInput) => void>();
+    const { rerender } = render(
+      <EventDialog
+        open
+        mode="edit"
+        initial={BASE_VALUES}
+        occurrence={null}
+        revision={1}
+        systemTimeZone={TIME_ZONE}
+        onOpenChange={() => undefined}
+        onSubmit={onSubmit}
+      />,
+    );
+
+    const title = screen.getByLabelText('Título');
+    await user.type(title, 'Minha versão');
+    expect(title).toHaveValue('Minha versão');
+
+    rerender(
+      <EventDialog
+        open
+        mode="edit"
+        initial={{ ...BASE_VALUES, title: 'Versão do servidor' }}
+        occurrence={null}
+        revision={2}
+        systemTimeZone={TIME_ZONE}
+        onOpenChange={() => undefined}
+        onSubmit={onSubmit}
+      />,
+    );
+
+    expect(screen.getByLabelText('Título')).toHaveValue('Versão do servidor');
+  });
+
+  it('bloqueia o salvamento quando a regra de repetição está inválida', async () => {
+    const user = userEvent.setup();
+    const { onSubmit } = renderDialog();
+
+    await user.selectOptions(screen.getByLabelText('Repetição'), 'custom');
+    await user.click(screen.getByRole('radio', { name: 'Depois de' }));
+    const count = screen.getByLabelText('Número de ocorrências');
+    await user.clear(count);
+    await user.type(count, '0');
+
+    expect(screen.getByText('Use um número de 1 a 500.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Salvar' })).toBeDisabled();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+});
