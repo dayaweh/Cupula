@@ -1688,6 +1688,49 @@ export const ptBR = {
         compactHint: 'Toque num dia para abrir. Setas, Home e End percorrem os dias.',
       },
     },
+    // Semana e dia (fase 2, D3, seções 2.8, 2.10, 7.2, 7.3, 7.5, 7.6 e 7.7): a grade de
+    // horários, o deslocamento desenhado antes do evento, o arrastar/redimensionar e a
+    // lista de 360 px. A visão de agenda continua sendo a via acessível oficial.
+    timeGrid: {
+      week: {
+        label: 'Semana',
+        emptyHint: 'Nenhum compromisso nesta semana. Clique num horário para criar.',
+      },
+      day: {
+        label: 'Dia',
+        emptyHint: 'Nenhum compromisso neste dia. Clique num horário para criar.',
+      },
+      dragHint:
+        'Arraste um evento para mudar o horário; arraste a borda de baixo para mudar a duração.',
+      touchHint: 'No celular não há arrastar: toque no item para abrir e mudar por lá.',
+      agendaHint: 'Pelo teclado, a visão de agenda lista tudo em ordem cronológica.',
+      openDay: 'Ver o dia',
+      hourHeading: '{hour}h',
+      dayBlockLabel: '{date}: {summary}',
+      travelTitle: 'Deslocamento de {minutes} min',
+      travelBefore: 'deslocamento de {minutes} min antes de {title}',
+      emptyDay: 'sem itens',
+      drag: {
+        movedTitle: 'Evento movido',
+        seriesTitle: 'Mudei só esta ocorrência',
+        seriesDescription:
+          'O resto da série ficou como estava. Para alterar a série toda, abra o evento e escolha “Todos”.',
+        undo: 'Desfazer',
+        undoAlt: 'Desfazer a mudança do evento {title}',
+        undoDone: 'Mudança desfeita',
+        undoFailed: 'Não deu para desfazer a mudança',
+        failedTitle: 'Não deu para mover o evento',
+        conflictTitle: 'O evento mudou em outra aba',
+        conflictDescription: 'A grade foi recarregada e a mudança não foi aplicada.',
+        conflictAnnounce: 'O evento mudou em outra aba. A grade foi recarregada.',
+        unsupportedTitle: 'Só eventos se movem na grade',
+        unsupportedDescription: 'Tarefa, rotina e lembrete se mudam na tela deles.',
+        busyTitle: 'A mudança anterior ainda está indo',
+        busyDescription: 'Espere um instante e arraste de novo.',
+        announce: '{title} movido para {when}.',
+        undoAnnounce: '{title} de volta para {when}.',
+      },
+    },
     // Tarefas (fase 2, E3, seções 2.4, 2.8, 2.13 e 7.2–7.7): as quatro listas, a captura
     // rápida, o formulário com prazo, prioridade, repetição, estimativa, tags, nota e
     // subtarefas, e o anúncio lido ao concluir. A recorrência rola depois de concluir.

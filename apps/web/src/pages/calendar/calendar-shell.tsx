@@ -6,6 +6,8 @@ import {
   type AgendaSourceId,
   type CalendarPalette,
   type CalendarSummary,
+  type EventDetail,
+  type EventMoveInput,
 } from '@cupula/contracts';
 import { TIME_ZONE, type MessageKey } from '@cupula/i18n';
 import { useT } from '@cupula/i18n/react';
@@ -27,7 +29,8 @@ import {
   Tabs,
   TabsContent,
 } from '@cupula/ui';
-import { CalendarDays, Plus, X } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
+import { CalendarDays, X } from 'lucide-react';
 import {
   Suspense,
   lazy,
@@ -39,24 +42,23 @@ import {
 } from 'react';
 import { NavLink, Outlet, useNavigate, useSearchParams } from 'react-router';
 import {
+  agendaKeys,
   selectAgendaItems,
   useAgendaFeed,
   useCalendars,
+  useMoveEvent,
   useUpdateCalendar,
   type AgendaWindow,
 } from '../../api/agenda-hooks.ts';
+import { getEvent, isEventConflict } from '../../api/calendar.ts';
 import { useErrorToast } from '../../api/feedback.ts';
 import { usePatchSettings, useSettings } from '../../api/hooks.ts';
 import { useDocumentTitle } from '../../shell/document-title.ts';
 import { LoadError } from '../query-state.tsx';
-import { CALENDAR_VIEW_ORDER, CalendarToolbar, VIEW_LABEL_KEY } from './calendar-toolbar.tsx';
-import {
-  CalendarSidebar,
-  PALETTE_AREA,
-  SOURCE_ICON,
-  SOURCE_LABEL_KEY,
-} from './calendar-sidebar.tsx';
+import { CALENDAR_VIEW_ORDER, CalendarToolbar } from './calendar-toolbar.tsx';
+import { CalendarSidebar } from './calendar-sidebar.tsx';
 import type { CalendarViewId } from './fullcalendar-adapter.tsx';
+import type { MoveHandler, MoveRequest, MoveResult } from './use-calendar-drag.ts';
 
 /*
  * Casca da área de Calendário (contrato da fase 2, seções 7.1, 7.2, 7.4, 7.5, 7.6 e 7.7).
@@ -67,12 +69,12 @@ import type { CalendarViewId } from './fullcalendar-adapter.tsx';
  * 2. `CalendarPage` — a tela do calendário: período e visão no endereço (`?view=` e `?data=`),
  *    feed da janela visível pelos hooks da agenda, barra lateral com calendários e fontes,
  *    atalhos de teclado e os estados da 7.5.
- * 3. `CalendarViewFrame` — o ponto de encaixe das visões da pista D. Mês e agenda chegam
- *    por import lazy (D2) e semana e dia usam um placeholder declarado até a D3 publicar
- *    as visões. O `router.tsx` pode substituir qualquer uma por `views`, sem tocar aqui.
+ * 3. `CalendarViewFrame` — o ponto de encaixe das visões da pista D. As quatro visões chegam
+ *    por import lazy: mês e agenda da D2, semana e dia da D3. O `router.tsx` pode substituir
+ *    qualquer uma por `views`, sem tocar aqui.
  *
- * Nenhuma visão é implementada nesta tarefa, e nenhuma chamada de API mora nas visões: elas
- * recebem `AgendaOccurrence[]` e o período já resolvidos.
+ * Nenhuma chamada de API mora nas visões: elas recebem `AgendaOccurrence[]`, o período já
+ * resolvido e o callback de escrita (`onMove`) ligado aqui aos hooks da agenda.
  */
 
 /* ------------------------------------------------------------------------------------------------
@@ -312,14 +314,6 @@ export function formatDayLong(day: string, timeZone: string): string {
   }).format(new Date(dayStartInZone(day, timeZone)));
 }
 
-function formatClock(instant: number, timeZone: string): string {
-  return cachedFormatter('pt-BR', 'clock', timeZone, {
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  }).format(new Date(instant));
-}
-
 /** Rótulo do período visível: mês por extenso, semana, dia ou página da agenda. */
 export function periodLabel(
   view: CalendarViewId,
@@ -370,6 +364,11 @@ export interface CalendarViewProps {
   readonly onOpen?: ((occurrence: AgendaOccurrence) => void) | undefined;
   /** Abrir um dia na visão de dia (7.7: o toque no dia no celular). */
   readonly onOpenDay?: ((day: string) => void) | undefined;
+  /**
+   * Arrastar e redimensionar (2.8 e 2.10). Só as visões de horário usam; a casca liga o
+   * gesto ao `useMoveEvent` e devolve o escopo aplicado para o toast.
+   */
+  readonly onMove?: MoveHandler | undefined;
 }
 
 export type CalendarViewComponent = ComponentType<CalendarViewProps>;
@@ -427,107 +426,10 @@ export function CalendarGridSkeleton({ label }: { label: string }) {
   );
 }
 
-/** Prévia do período enquanto as visões da pista D não chegam (placeholder declarado). */
-function PlaceholderView({ view, date, timeZone, items, onCreateEvent }: CalendarViewProps) {
-  const t = useT();
-  const preview = items.slice(0, 8);
-
-  // Sem item nenhum, o estado vazio da 7.5 também aparece no encaixe provisório.
-  if (items.length === 0) {
-    return (
-      <div className="rounded-xl border border-line bg-surface p-2">
-        <EmptyState
-          size="md"
-          illustration={null}
-          title={t('calendar.shell.emptyTitle')}
-          description={t('calendar.shell.emptyHint')}
-          action={
-            <Button
-              iconStart={<Plus aria-hidden="true" />}
-              onClick={() => {
-                onCreateEvent(date);
-              }}
-            >
-              {t('calendar.shell.newEvent')}
-            </Button>
-          }
-        />
-      </div>
-    );
-  }
-
-  return (
-    <div className="grid min-w-0 gap-4 rounded-xl border border-dashed border-line-strong bg-surface/70 p-4">
-      <div className="grid gap-1">
-        <h2 className="font-display text-lg leading-snug font-medium text-ink">
-          {t('calendar.shell.slotTitle', { view: t(VIEW_LABEL_KEY[view]).toLowerCase() })}
-        </h2>
-        <p className="text-sm text-pretty text-ink-2">{t('calendar.shell.slotDescription')}</p>
-      </div>
-
-      <div className="grid gap-1.5">
-        <h3 className="text-2xs font-medium tracking-wide text-ink-3 uppercase">
-          {t('calendar.shell.previewTitle')}
-        </h3>
-        <ul className="divide-y divide-line">
-          {preview.map((occurrence) => {
-            const source = KIND_SOURCE[occurrence.kind];
-            const Icon = SOURCE_ICON[source];
-            return (
-              <li
-                key={`${occurrence.kind}:${occurrence.id}:${occurrence.occurrenceAt}`}
-                className="flex min-h-10 items-center gap-2.5 py-1"
-              >
-                <span
-                  aria-hidden="true"
-                  data-area={PALETTE_AREA[occurrence.palette]}
-                  className="grid size-7 shrink-0 place-items-center rounded-md bg-area-soft text-area-deep [&_svg]:size-3.5"
-                >
-                  <Icon />
-                </span>
-                <time
-                  dateTime={new Date(occurrence.start).toISOString()}
-                  className="shrink-0 text-xs text-ink-3 tabular-nums"
-                >
-                  {occurrence.allDay
-                    ? t('calendar.shell.allDay')
-                    : `${formatClock(occurrence.start, timeZone)}–${formatClock(occurrence.end, timeZone)}`}
-                </time>
-                <span className="min-w-0 flex-1 truncate text-md text-ink">{occurrence.title}</span>
-                <span className="shrink-0 text-xs text-ink-3">{t(SOURCE_LABEL_KEY[source])}</span>
-              </li>
-            );
-          })}
-        </ul>
-        {items.length > preview.length ? (
-          <p className="text-xs text-ink-3">
-            {t('calendar.shell.previewMore', { count: items.length - preview.length })}
-          </p>
-        ) : null}
-      </div>
-
-      {/* O encaixe real: o botão já nasce na casca para o dia escolhido. */}
-      <div>
-        <Button
-          variant="secondary"
-          size="sm"
-          iconStart={<Plus aria-hidden="true" />}
-          onClick={() => {
-            onCreateEvent(date);
-          }}
-        >
-          {t('calendar.shell.newEvent')}
-        </Button>
-      </div>
-    </div>
-  );
-}
-
 /*
  * Encaixe das visões da pista D (7.3). O import é lazy para a casca não arrastar o
- * FullCalendar para o primeiro desenho e para a troca pelo componente definitivo da D3
- * (semana e dia) não mexer em mais nada aqui. Os adaptadores só traduzem o contrato do
- * feed já resolvido — nenhuma chamada de API dentro da visão.
+ * FullCalendar para o primeiro desenho. Semana e dia (D3) reaproveitam a mesma política de
+ * gesto da casca (`onMove`) e só desenham: nenhuma chamada de API mora na visão.
  */
 const LazyMonthView = lazy(async () => {
   const module = await import('./views/month-view.tsx');
@@ -536,6 +438,14 @@ const LazyMonthView = lazy(async () => {
 const LazyAgendaView = lazy(async () => {
   const module = await import('./views/agenda-view.tsx');
   return { default: module.AgendaView };
+});
+const LazyWeekView = lazy(async () => {
+  const module = await import('./views/week-view.tsx');
+  return { default: module.WeekView };
+});
+const LazyDayView = lazy(async () => {
+  const module = await import('./views/day-view.tsx');
+  return { default: module.DayView };
 });
 
 function MonthViewSlot({
@@ -587,15 +497,72 @@ function AgendaViewSlot({
   );
 }
 
+function WeekViewSlot({
+  items,
+  date,
+  timeZone,
+  weekStartsOn,
+  periodLabel: label,
+  sourceLabels,
+  onOpen,
+  onOpenDay,
+  onCreateEvent,
+  onMove,
+}: CalendarViewProps) {
+  return (
+    <LazyWeekView
+      items={items}
+      date={date}
+      timeZone={timeZone}
+      weekStartsOn={weekStartsOn}
+      onCreate={onCreateEvent}
+      {...(label === undefined ? {} : { periodLabel: label })}
+      {...(sourceLabels === undefined ? {} : { sourceLabels })}
+      {...(onOpen === undefined ? {} : { onOpen })}
+      {...(onOpenDay === undefined ? {} : { onOpenDay })}
+      {...(onMove === undefined ? {} : { onMove })}
+    />
+  );
+}
+
+function DayViewSlot({
+  items,
+  date,
+  timeZone,
+  periodLabel: label,
+  sourceLabels,
+  onOpen,
+  onCreateEvent,
+  onMove,
+}: CalendarViewProps) {
+  return (
+    <LazyDayView
+      items={items}
+      date={date}
+      timeZone={timeZone}
+      onCreate={onCreateEvent}
+      {...(label === undefined ? {} : { periodLabel: label })}
+      {...(sourceLabels === undefined ? {} : { sourceLabels })}
+      {...(onOpen === undefined ? {} : { onOpen })}
+      {...(onMove === undefined ? {} : { onMove })}
+    />
+  );
+}
+
 const DEFAULT_VIEWS: CalendarViews = {
   month: MonthViewSlot,
-  week: PlaceholderView,
-  day: PlaceholderView,
+  week: WeekViewSlot,
+  day: DayViewSlot,
   agenda: AgendaViewSlot,
 };
 
 /** Visões que já anunciam o próprio período: a casca não anuncia duas vezes (7.6). */
-const SELF_ANNOUNCING_VIEWS: ReadonlySet<CalendarViewId> = new Set(['month', 'agenda']);
+const SELF_ANNOUNCING_VIEWS: ReadonlySet<CalendarViewId> = new Set([
+  'month',
+  'week',
+  'day',
+  'agenda',
+]);
 
 export interface CalendarViewFrameProps extends Omit<CalendarViewProps, 'view'> {
   readonly view: CalendarViewId;
@@ -957,6 +924,85 @@ export function CalendarPage({ views, createSlot }: CalendarPageProps = {}) {
     [updateSearch],
   );
 
+  /*
+   * Arrastar e redimensionar (2.8 e 2.10). O feed não carrega `revision`, então cada gesto
+   * relê a série antes de escrever: é essa leitura que também diz se a ocorrência é de uma
+   * série e, portanto, se o escopo é **"só este"** (decisão 11 do dono, pergunta 8). O
+   * retorno conta ao hook o escopo aplicado e como desfazer.
+   */
+  const queryClient = useQueryClient();
+  const moveEvent = useMoveEvent();
+  const refetchFeed = feed.refetch;
+
+  const moveOccurrence = useCallback(
+    async (request: MoveRequest): Promise<MoveResult> => {
+      const occurrence = request.occurrence;
+      const readEvent = () =>
+        queryClient.query({
+          queryKey: agendaKeys.event(occurrence.id),
+          queryFn: ({ signal }) => getEvent(occurrence.id, {}, signal),
+          staleTime: 0,
+        });
+
+      let detail: EventDetail;
+      try {
+        detail = await readEvent();
+      } catch (error) {
+        return { status: 'failed', error };
+      }
+
+      const series = detail.rrule !== null;
+      const scope = series ? 'this' : 'all';
+      // Dia inteiro anda por datas (`AAAA-MM-DD` inclusivas); com hora, por instantes (2.2).
+      const inputFor = (baseRevision: number, start: number, end: number): EventMoveInput =>
+        request.allDay
+          ? {
+              baseRevision,
+              scope,
+              allDay: true,
+              startDate: localDayKey(start, occurrence.timeZone),
+              endDate: localDayKey(Math.max(start, end - 1), occurrence.timeZone),
+              ...(series ? { occurrence: occurrence.occurrenceAt } : {}),
+            }
+          : {
+              baseRevision,
+              scope,
+              start,
+              end: Math.max(start + 1, end),
+              ...(series ? { occurrence: occurrence.occurrenceAt } : {}),
+            };
+
+      try {
+        await moveEvent.mutateAsync({
+          id: occurrence.id,
+          input: inputFor(detail.revision, request.start, request.end),
+          window: agendaWindow,
+        });
+      } catch (error) {
+        // 2.8: o gesto é descartado e a janela volta ao que o servidor tem.
+        if (isEventConflict(error)) {
+          void refetchFeed();
+          return { status: 'conflict' };
+        }
+        return { status: 'failed', error };
+      }
+
+      return {
+        status: 'moved',
+        scope,
+        undo: async () => {
+          const fresh = await readEvent();
+          await moveEvent.mutateAsync({
+            id: occurrence.id,
+            input: inputFor(fresh.revision, occurrence.start, occurrence.end),
+            window: agendaWindow,
+          });
+        },
+      };
+    },
+    [agendaWindow, moveEvent, queryClient, refetchFeed],
+  );
+
   const [createRequest, setCreateRequest] = useState<CalendarCreateRequest | null>(null);
   const closeCreate = useCallback(() => {
     setCreateRequest(null);
@@ -1113,6 +1159,7 @@ export function CalendarPage({ views, createSlot }: CalendarPageProps = {}) {
                 sourceLabels={sourceLabels}
                 onOpen={openOccurrence}
                 onOpenDay={openDay}
+                onMove={moveOccurrence}
                 loading={feedEnabled && feed.isPending}
                 refreshing={feedEnabled && feed.isFetching && !feed.isPending}
                 error={feedEnabled ? feed.error : null}

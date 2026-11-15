@@ -167,7 +167,10 @@ describe('casca do calendário', () => {
     await waitFor(() => {
       expect(router.state.location.search).toContain('view=week');
     });
-    expect(await screen.findByText(/visão de semana entra aqui/i)).toBeInTheDocument();
+    // A D3 publicou a visão de semana: o encaixe da casca agora é a grade de horários.
+    expect(
+      await screen.findByRole('region', { name: 'Semana' }, { timeout: LAZY_TIMEOUT }),
+    ).toBeInTheDocument();
     expect(router.state.location.search).toContain(`data=${TODAY}`);
 
     await user.click(screen.getByRole('tab', { name: 'Mês' }));
