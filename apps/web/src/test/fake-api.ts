@@ -1,14 +1,36 @@
 import {
   DEFAULT_SETTINGS,
+  TASK_VIEWS,
+  agendaFeedQuerySchema,
+  calendarCreateInputSchema,
+  calendarUpdateInputSchema,
+  CALENDAR_PALETTES,
   docToMarkdown,
   editorDocSchema,
+  eventCreateInputSchema,
+  eventScopeQuerySchema,
+  routineCheckInputSchema,
+  routineCreateInputSchema,
+  routineStepsInputSchema,
+  routineUpdateInputSchema,
   setTaggingsInputSchema,
   settingsSchema,
   taggingsQuerySchema,
+  taskCreateInputSchema,
+  taskFromChecklistInputSchema,
+  taskUpdateInputSchema,
   type ActivityEntry,
+  type AgendaOccurrence,
+  type AgendaSource,
   type Backup,
+  type Calendar,
+  type CalendarPalette,
   type EditorDoc,
   type ErrorCode,
+  type EventDetail,
+  type EventException,
+  type EventStatus,
+  type EventSummary,
   type FileMeta,
   type Job,
   type LifeArea,
@@ -26,11 +48,19 @@ import {
   type PageVersionKind,
   type PageVersionSummary,
   type Reminder,
+  type RoutineDayStatus,
+  type RoutineDetail,
+  type RoutineStep,
+  type RoutineSummary,
   type SearchHit,
   type ServerState,
   type Settings,
   type Status,
   type Tag,
+  type TaskDetail,
+  type TaskPriority,
+  type TaskStatus,
+  type TaskSummary,
 } from '@cupula/contracts';
 import { vi } from 'vitest';
 
@@ -148,6 +178,138 @@ interface FakeOwnTemplate {
   doc: EditorDoc;
 }
 
+/* ---------- Fase 2: calendário, tarefas e rotinas ---------- */
+
+/** Calendário local: o resumo da API mais a exclusão lógica. */
+interface FakeCalendarRecord extends Calendar {
+  deletedAt: number | null;
+}
+
+/** Ocorrência alterada ou cancelada de uma série (2.1). */
+interface FakeEventExceptionRecord {
+  id: string;
+  eventId: string;
+  recurrenceAt: number;
+  kind: 'override' | 'cancelled';
+  startAt: number | null;
+  endAt: number | null;
+  allDay: boolean | null;
+  startDate: string | null;
+  endDate: string | null;
+  title: string | null;
+  description: string | null;
+  location: string | null;
+  linkUrl: string | null;
+  timeZone: string | null;
+  travelMinutes: number | null;
+  status: EventStatus | null;
+  deletedAt: number | null;
+}
+
+/** A série (ou o evento único), como `events`. */
+interface FakeEventRecord {
+  id: string;
+  calendarId: string;
+  title: string;
+  description: string | null;
+  location: string | null;
+  linkUrl: string | null;
+  allDay: boolean;
+  startAt: number;
+  endAt: number;
+  startDate: string | null;
+  endDate: string | null;
+  timeZone: string;
+  travelMinutes: number | null;
+  rrule: string | null;
+  reminderMinutes: number[] | null;
+  pageId: string | null;
+  status: EventStatus;
+  revision: number;
+  origin: 'local';
+  createdAt: number;
+  updatedAt: number;
+  deletedAt: number | null;
+}
+
+/** Tarefa: o detalhe da API sem as subtarefas, que são derivadas do `parentId`. */
+interface FakeTaskRecord extends Omit<TaskDetail, 'subtasks'> {
+  deletedAt: number | null;
+}
+
+/** Passo da rotina, com a exclusão lógica que o `replaceSteps` usa. */
+interface FakeRoutineStepRecord extends RoutineStep {
+  deletedAt: number | null;
+}
+
+/** Rotina: o detalhe da API sem os passos, que ficam na lista à parte. */
+interface FakeRoutineRecord extends Omit<RoutineDetail, 'steps'> {
+  deletedAt: number | null;
+}
+
+/** Marcação de passo num dia (`routine_checks`). */
+interface FakeRoutineCheckRecord {
+  id: string;
+  routineId: string;
+  stepId: string;
+  day: string;
+  checkedAt: number;
+}
+
+/** Opções de `addCalendar`, só para preparar o estado dos testes. */
+export interface FakeCalendarOptions {
+  palette?: CalendarPalette;
+  isDefault?: boolean;
+  isVisible?: boolean;
+}
+
+/** Opções de `addEvent`: datas, recorrência e o resto dos campos do evento. */
+export interface FakeEventOptions {
+  title?: string;
+  calendarId?: string;
+  allDay?: boolean;
+  startAt?: number;
+  endAt?: number;
+  startDate?: string;
+  endDate?: string;
+  timeZone?: string;
+  rrule?: string | null;
+  description?: string | null;
+  location?: string | null;
+  linkUrl?: string | null;
+  travelMinutes?: number | null;
+  reminderMinutes?: number[] | null;
+  pageId?: string | null;
+  status?: EventStatus;
+}
+
+/** Opções de `addTask`. */
+export interface FakeTaskOptions {
+  dueAt?: number | null;
+  dueDate?: string | null;
+  priority?: TaskPriority;
+  status?: TaskStatus;
+  notes?: string | null;
+  rrule?: string | null;
+  estimateMinutes?: number | null;
+  parentId?: string | null;
+  pageId?: string | null;
+  tagIds?: string[];
+}
+
+/** Opções de `addRoutine`; `steps` é a lista de títulos, na ordem. */
+export interface FakeRoutineOptions {
+  icon?: string | null;
+  startTime?: string;
+  durationMinutes?: number;
+  daysOfWeek?: number[];
+  reminderOffsetMinutes?: number | null;
+  isActive?: boolean;
+  pageId?: string | null;
+  position?: number;
+  steps?: readonly string[];
+}
+
 /** Opções de `addPage`, só para preparar o estado dos testes. */
 export interface FakePageOptions {
   parentId?: string | null;
@@ -219,6 +381,255 @@ function isDbValue(value: unknown): value is string | number | boolean | null {
   );
 }
 
+/* ------------------------------------------------------------------------------------------------
+ * Calendário, tarefas e rotinas (fase 2): apoio do servidor de mentira
+ *
+ * O fake **não** importa `packages/domain` nem `packages/db`: a regra de repetição aqui é uma
+ * expansão simplificada, em UTC, com as partes que as telas usam (`FREQ`, `INTERVAL`, `COUNT`,
+ * `UNTIL`, `BYDAY`). O servidor de verdade expande em hora de parede do fuso do evento; o fake
+ * trata todo dia como UTC, porque o que está em teste é o cliente e a tela, não a recorrência.
+ * ---------------------------------------------------------------------------------------------- */
+
+const DAY_MS = 24 * 60 * 60 * 1_000;
+/** Teto de iterações da expansão de mentira, como no domínio. */
+const FAKE_RULE_ITERATIONS = 1_000;
+/** Ocorrências por série numa consulta (6.4). */
+const FAKE_RULE_OCCURRENCES = 400;
+
+type FakeFrequency = 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY';
+
+interface FakeRule {
+  freq: FakeFrequency;
+  interval: number;
+  count: number | null;
+  until: number | null;
+  /** Dias da semana (0 = domingo), ou nulo quando a regra não limita. */
+  byDay: number[] | null;
+}
+
+const WEEKDAY_BY_NAME: Readonly<Record<string, number>> = {
+  SU: 0,
+  MO: 1,
+  TU: 2,
+  WE: 3,
+  TH: 4,
+  FR: 5,
+  SA: 6,
+};
+
+const DAY_FORMAT = /^(\d{4})-(\d{2})-(\d{2})$/;
+const RULE_UNTIL = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/;
+
+/** Início do dia UTC de um instante. */
+function dayStartOf(instant: number): number {
+  const date = new Date(instant);
+  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+}
+
+/** `AAAA-MM-DD` de um instante, em UTC. */
+function dayOf(instant: number): string {
+  return new Date(dayStartOf(instant)).toISOString().slice(0, 10);
+}
+
+/** Instante da meia-noite UTC de um dia `AAAA-MM-DD`; nulo quando o dia não existe. */
+function instantOfDay(day: string): number | null {
+  const match = DAY_FORMAT.exec(day);
+  if (match === null) return null;
+  const instant = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  return dayOf(instant) === day ? instant : null;
+}
+
+/** Dia da semana de um `AAAA-MM-DD` (0 = domingo). */
+function weekdayOf(day: string): number {
+  const instant = instantOfDay(day);
+  return instant === null ? 0 : new Date(instant).getUTCDay();
+}
+
+function parseFakeRule(rule: string | null): FakeRule | null {
+  if (rule === null) return null;
+  const parts = new Map<string, string>();
+  for (const segment of rule.split(';')) {
+    const at = segment.indexOf('=');
+    if (at > 0) parts.set(segment.slice(0, at), segment.slice(at + 1));
+  }
+  const freq = parts.get('FREQ');
+  if (freq !== 'DAILY' && freq !== 'WEEKLY' && freq !== 'MONTHLY' && freq !== 'YEARLY') {
+    return null;
+  }
+  const interval = Math.max(1, Number(parts.get('INTERVAL') ?? '1') || 1);
+  const countRaw = Number(parts.get('COUNT') ?? '0');
+  const count = Number.isFinite(countRaw) && countRaw > 0 ? countRaw : null;
+  const untilRaw = RULE_UNTIL.exec(parts.get('UNTIL') ?? '');
+  const until =
+    untilRaw === null
+      ? null
+      : Date.UTC(
+          Number(untilRaw[1]),
+          Number(untilRaw[2]) - 1,
+          Number(untilRaw[3]),
+          Number(untilRaw[4]),
+          Number(untilRaw[5]),
+          Number(untilRaw[6]),
+        );
+  const byDayRaw = parts.get('BYDAY');
+  const byDay =
+    byDayRaw === undefined
+      ? null
+      : byDayRaw
+          .split(',')
+          .map((name) => WEEKDAY_BY_NAME[name.slice(-2)] ?? -1)
+          .filter((value) => value >= 0);
+  return {
+    freq,
+    interval,
+    count,
+    until,
+    byDay: byDay === null || byDay.length === 0 ? null : byDay,
+  };
+}
+
+/** Mesmo dia do mês, no mês deslocado; dia 31 em mês curto cai no último dia do mês. */
+function addMonthsUtc(instant: number, months: number): number {
+  const date = new Date(instant);
+  const target = new Date(
+    Date.UTC(
+      date.getUTCFullYear(),
+      date.getUTCMonth() + months,
+      1,
+      date.getUTCHours(),
+      date.getUTCMinutes(),
+      date.getUTCSeconds(),
+      date.getUTCMilliseconds(),
+    ),
+  );
+  const lastDay = new Date(
+    Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0),
+  ).getUTCDate();
+  target.setUTCDate(Math.min(date.getUTCDate(), lastDay));
+  return target.getTime();
+}
+
+/** Candidatos da regra, em ordem, a partir do início da série. */
+function* fakeCandidates(rule: FakeRule, startAt: number): Generator<number> {
+  const startDay = new Date(startAt).getUTCDay();
+  if (rule.freq === 'DAILY') {
+    for (let step = 0; step < FAKE_RULE_ITERATIONS; step += 1) {
+      const instant = startAt + step * rule.interval * DAY_MS;
+      if (rule.byDay === null || rule.byDay.includes(new Date(instant).getUTCDay())) {
+        yield instant;
+      }
+    }
+    return;
+  }
+  if (rule.freq === 'WEEKLY') {
+    // Semana começando no dia do evento, como a regra canônica do domínio.
+    const days = [...new Set(rule.byDay ?? [startDay])].sort(
+      (a, b) => ((a - startDay + 7) % 7) - ((b - startDay + 7) % 7),
+    );
+    for (let week = 0; week < FAKE_RULE_ITERATIONS; week += 1) {
+      const base = startAt + week * rule.interval * 7 * DAY_MS;
+      for (const day of days) {
+        yield base + ((day - startDay + 7) % 7) * DAY_MS;
+      }
+    }
+    return;
+  }
+  const months = rule.freq === 'MONTHLY' ? rule.interval : rule.interval * 12;
+  for (let step = 0; step < FAKE_RULE_ITERATIONS; step += 1) {
+    yield addMonthsUtc(startAt, step * months);
+  }
+}
+
+/**
+ * Instantes em que a série começa dentro de `[from, to)`. Aplica `COUNT` e `UNTIL` e para no
+ * teto de ocorrências; janela e teto são os mesmos do servidor (6.4).
+ */
+function expandFakeSeries(
+  rule: FakeRule | null,
+  startAt: number,
+  from: number,
+  to: number,
+): number[] {
+  if (rule === null) return startAt >= from && startAt < to ? [startAt] : [];
+  const instants: number[] = [];
+  let accepted = 0;
+  for (const candidate of fakeCandidates(rule, startAt)) {
+    if (rule.until !== null && candidate > rule.until) break;
+    accepted += 1;
+    if (rule.count !== null && accepted > rule.count) break;
+    if (candidate >= to) break;
+    if (candidate >= from) instants.push(candidate);
+    if (instants.length >= FAKE_RULE_OCCURRENCES) break;
+  }
+  return instants;
+}
+
+/** Regra com `UNTIL` novo e sem `COUNT` (divisão de série, 2.10). */
+function ruleUntil(rule: string, until: number): string {
+  const date = new Date(Math.max(0, until));
+  const stamp = [
+    String(date.getUTCFullYear()).padStart(4, '0'),
+    String(date.getUTCMonth() + 1).padStart(2, '0'),
+    String(date.getUTCDate()).padStart(2, '0'),
+  ].join('');
+  const time = [
+    String(date.getUTCHours()).padStart(2, '0'),
+    String(date.getUTCMinutes()).padStart(2, '0'),
+    String(date.getUTCSeconds()).padStart(2, '0'),
+  ].join('');
+  const parts = rule
+    .split(';')
+    .filter((segment) => !segment.startsWith('COUNT=') && !segment.startsWith('UNTIL='));
+  parts.push(`UNTIL=${stamp}T${time}Z`);
+  return parts.join(';');
+}
+
+function priorityRank(priority: TaskPriority): number {
+  if (priority === 'high') return 3;
+  if (priority === 'medium') return 2;
+  if (priority === 'low') return 1;
+  return 0;
+}
+
+/** Vencimento de uma tarefa: o instante do prazo com hora, ou a meia-noite UTC do dia. */
+function dueOf(task: { dueAt: number | null; dueDate: string | null }): number | null {
+  if (task.dueAt !== null) return task.dueAt;
+  if (task.dueDate !== null) return instantOfDay(task.dueDate);
+  return null;
+}
+
+/** Regra sem `COUNT` (a série nova da divisão ganha a contagem recalculada, 2.10). */
+function ruleWithoutCount(rule: string): string {
+  const parts = rule.split(';').filter((segment) => !segment.startsWith('COUNT='));
+  return parts.join(';');
+}
+
+/** `AAAA-MM-DD` deslocado por dias, recontando o mês e o ano. */
+function shiftDay(day: string, days: number): string {
+  const instant = instantOfDay(day);
+  return instant === null ? day : dayOf(instant + days * DAY_MS);
+}
+
+/** Campos de uma escrita em evento, já normalizados do corpo da requisição. */
+interface FakeEventPatch {
+  calendarId?: string;
+  title?: string;
+  description?: string | null;
+  location?: string | null;
+  linkUrl?: string | null;
+  allDay?: boolean;
+  startAt?: number;
+  endAt?: number;
+  startDate?: string;
+  endDate?: string;
+  timeZone?: string;
+  travelMinutes?: number | null;
+  rrule?: string | null;
+  reminderMinutes?: number[] | null;
+  pageId?: string | null;
+  status?: EventStatus;
+}
+
 /**
  * Servidor da Cúpula de mentira, em memória, para os testes do front. Guarda o estado,
  * responde às rotas da fase 0 no formato dos contratos e anota cada chamada recebida.
@@ -253,6 +664,15 @@ export class FakeApi {
   files: FileMeta[] = [];
   /** Anexos: qual arquivo entrou em qual página no upload multipart. */
   attachments: { fileId: string; pageId: string | null }[] = [];
+  /** Fase 2: calendários locais, séries de evento e exceções (2.1 e 2.3). */
+  calendars: FakeCalendarRecord[] = [];
+  events: FakeEventRecord[] = [];
+  eventExceptions: FakeEventExceptionRecord[] = [];
+  /** Fase 2: tarefas, rotinas, passos e marcações por dia (2.4 e 2.5). */
+  tasks: FakeTaskRecord[] = [];
+  routines: FakeRoutineRecord[] = [];
+  routineSteps: FakeRoutineStepRecord[] = [];
+  routineChecks: FakeRoutineCheckRecord[] = [];
   /** Respostas forçadas por rota (`"POST /tags"`), no lugar do comportamento normal. */
   readonly forced = new Map<string, Reply>();
   /** Respostas forçadas só quando a chamada satisfaz o predicado (ex.: documento enviado). */
@@ -306,7 +726,12 @@ export class FakeApi {
     this.forcedWhen.delete(route);
   }
 
-  addReminder(title: string, dueAt: number, status: Reminder['status'] = 'pending'): Reminder {
+  addReminder(
+    title: string,
+    dueAt: number,
+    status: Reminder['status'] = 'pending',
+    entity: { entityType?: string; entityId?: string; blockId?: string | null } = {},
+  ): Reminder {
     const reminder: Reminder = {
       id: this.id(),
       title,
@@ -314,8 +739,9 @@ export class FakeApi {
       rrule: null,
       status,
       snoozedUntil: null,
-      entityType: null,
-      entityId: null,
+      entityType: entity.entityType ?? null,
+      entityId: entity.entityId ?? null,
+      ...(entity.blockId === undefined ? {} : { blockId: entity.blockId }),
       createdAt: this.now,
       updatedAt: this.now,
     };
@@ -465,6 +891,132 @@ export class FakeApi {
     const record = this.#record(pageId);
     if (!record) throw new Error('Página inexistente no fake.');
     return this.#versionSummary(this.#createVersion(record, kind, label));
+  }
+
+  /* ---------- Estado inicial de Calendário, Tarefas e Rotinas, para os testes ---------- */
+
+  /** Calendário local pronto. Sem nenhum, o primeiro criado é o padrão. */
+  addCalendar(name: string, options: FakeCalendarOptions = {}): Calendar {
+    const record: FakeCalendarRecord = {
+      id: this.id(),
+      name,
+      palette: options.palette ?? 'blue',
+      position: this.calendars.filter((item) => item.deletedAt === null).length,
+      isVisible: options.isVisible ?? true,
+      isDefault: options.isDefault ?? this.calendars.length === 0,
+      origin: 'local',
+      googleCalendarId: null,
+      createdAt: this.now,
+      updatedAt: this.now,
+      deletedAt: null,
+    };
+    this.calendars.push(record);
+    return this.#calendarSummary(record);
+  }
+
+  /** Série de evento; sem `startAt`/`startDate`, hoje às 9h (UTC), com uma hora. */
+  addEvent(options: FakeEventOptions = {}): EventDetail {
+    const calendar = this.calendars.find((item) => item.deletedAt === null);
+    const calendarId = options.calendarId ?? calendar?.id;
+    if (calendarId === undefined) throw new Error('Crie um calendário antes do evento.');
+    if (!this.#aliveCalendar(calendarId)) throw new Error('Calendário inexistente no fake.');
+
+    const allDay = options.allDay ?? false;
+    const startAt = options.startAt ?? dayStartOf(this.now) + 9 * 60 * 60 * 1_000;
+    const endAt = options.endAt ?? startAt + 60 * 60 * 1_000;
+    const record: FakeEventRecord = {
+      id: this.id(),
+      calendarId,
+      title: options.title ?? 'Evento',
+      description: options.description ?? null,
+      location: options.location ?? null,
+      linkUrl: options.linkUrl ?? null,
+      allDay,
+      startAt,
+      endAt,
+      startDate: options.startDate ?? (allDay ? dayOf(startAt) : null),
+      endDate: options.endDate ?? (allDay ? dayOf(endAt - 1) : null),
+      timeZone: options.timeZone ?? 'America/Sao_Paulo',
+      travelMinutes: options.travelMinutes ?? null,
+      rrule: options.rrule ?? null,
+      reminderMinutes: options.reminderMinutes ?? null,
+      pageId: options.pageId ?? null,
+      status: options.status ?? 'confirmed',
+      revision: 1,
+      origin: 'local',
+      createdAt: this.now,
+      updatedAt: this.now,
+      deletedAt: null,
+    };
+    this.events.push(record);
+    return this.#eventDetail(record);
+  }
+
+  /** Tarefa pronta; sem prazo, entra em "Sem data". */
+  addTask(title: string, options: FakeTaskOptions = {}): TaskDetail {
+    const record: FakeTaskRecord = {
+      id: this.id(),
+      title,
+      dueAt: options.dueAt ?? null,
+      dueDate: options.dueDate ?? null,
+      priority: options.priority ?? 'none',
+      status: options.status ?? 'open',
+      completedAt: options.status === 'done' ? this.now : null,
+      rrule: options.rrule ?? null,
+      estimateMinutes: options.estimateMinutes ?? null,
+      parentId: options.parentId ?? null,
+      position: this.tasks.filter((item) => item.deletedAt === null).length,
+      pageId: options.pageId ?? null,
+      lifeAreaId: null,
+      projectId: null,
+      notes: options.notes ?? null,
+      tagIds: options.tagIds ?? [],
+      revision: 1,
+      createdAt: this.now,
+      updatedAt: this.now,
+      deletedAt: null,
+    };
+    this.tasks.push(record);
+    return this.#taskDetail(record);
+  }
+
+  /** Rotina pronta, com os passos na ordem dada. */
+  addRoutine(title: string, options: FakeRoutineOptions = {}): RoutineDetail {
+    const record: FakeRoutineRecord = {
+      id: this.id(),
+      title,
+      icon: options.icon ?? null,
+      startTime: options.startTime ?? '07:00',
+      durationMinutes: options.durationMinutes ?? 60,
+      daysOfWeek: options.daysOfWeek ?? [1, 2, 3, 4, 5],
+      reminderOffsetMinutes: options.reminderOffsetMinutes ?? null,
+      isActive: options.isActive ?? true,
+      pageId: options.pageId ?? null,
+      position: options.position ?? this.routines.filter((item) => item.deletedAt === null).length,
+      revision: 1,
+      createdAt: this.now,
+      updatedAt: this.now,
+      deletedAt: null,
+    };
+    this.routines.push(record);
+    for (const [index, stepTitle] of (options.steps ?? []).entries()) {
+      this.routineSteps.push({
+        id: this.id(),
+        routineId: record.id,
+        title: stepTitle,
+        durationMinutes: null,
+        position: index,
+        deletedAt: null,
+      });
+    }
+    return this.#routineDetail(record);
+  }
+
+  /** Marca um passo num dia, como o `POST /routines/:id/check` faria. */
+  checkStep(stepId: string, day: string): void {
+    const step = this.routineSteps.find((item) => item.id === stepId && item.deletedAt === null);
+    if (!step) throw new Error('Passo inexistente no fake.');
+    this.#writeCheck(step.routineId, stepId, day, true);
   }
 
   /* ---------- Apoio de Anotações ---------- */
@@ -625,6 +1177,779 @@ export class FakeApi {
       }
     }
     return ids;
+  }
+
+  /* ---------- Apoio de Calendário, Tarefas e Rotinas (fase 2) ---------- */
+
+  #calendarSummary(record: FakeCalendarRecord): Calendar {
+    return {
+      id: record.id,
+      name: record.name,
+      palette: record.palette,
+      position: record.position,
+      isVisible: record.isVisible,
+      isDefault: record.isDefault,
+      origin: record.origin,
+      googleCalendarId: record.googleCalendarId,
+      createdAt: record.createdAt,
+      updatedAt: record.updatedAt,
+    };
+  }
+
+  #aliveCalendar(id: string): FakeCalendarRecord | undefined {
+    return this.calendars.find((item) => item.id === id && item.deletedAt === null);
+  }
+
+  /** Calendários vivos na ordem da barra lateral (5.2). */
+  #calendarList(): Calendar[] {
+    return this.calendars
+      .filter((item) => item.deletedAt === null)
+      .sort((a, b) => a.position - b.position || a.createdAt - b.createdAt)
+      .map((item) => this.#calendarSummary(item));
+  }
+
+  #eventRecord(id: string): FakeEventRecord | undefined {
+    return this.events.find((item) => item.id === id && item.deletedAt === null);
+  }
+
+  #eventSummary(record: FakeEventRecord): EventSummary {
+    return {
+      id: record.id,
+      calendarId: record.calendarId,
+      title: record.title,
+      allDay: record.allDay,
+      startAt: record.startAt,
+      endAt: record.endAt,
+      startDate: record.startDate,
+      endDate: record.endDate,
+      timeZone: record.timeZone,
+      rrule: record.rrule,
+      status: record.status,
+      revision: record.revision,
+      origin: record.origin,
+      pageId: record.pageId,
+      createdAt: record.createdAt,
+      updatedAt: record.updatedAt,
+    };
+  }
+
+  #eventDetail(record: FakeEventRecord): EventDetail {
+    return {
+      ...this.#eventSummary(record),
+      description: record.description,
+      location: record.location,
+      linkUrl: record.linkUrl,
+      travelMinutes: record.travelMinutes,
+      reminderMinutes: record.reminderMinutes,
+      exceptions: this.#exceptionsOf(record.id),
+    };
+  }
+
+  #exceptionsOf(eventId: string): EventException[] {
+    return this.eventExceptions
+      .filter((item) => item.eventId === eventId && item.deletedAt === null)
+      .sort((a, b) => a.recurrenceAt - b.recurrenceAt)
+      .map((item) => ({
+        id: item.id,
+        eventId: item.eventId,
+        recurrenceAt: item.recurrenceAt,
+        kind: item.kind,
+        startAt: item.startAt,
+        endAt: item.endAt,
+        allDay: item.allDay,
+        startDate: item.startDate,
+        endDate: item.endDate,
+        title: item.title,
+        description: item.description,
+        location: item.location,
+        linkUrl: item.linkUrl,
+        timeZone: item.timeZone,
+        travelMinutes: item.travelMinutes,
+        status: item.status,
+      }));
+  }
+
+  #exceptionAt(eventId: string, recurrenceAt: number): FakeEventExceptionRecord | undefined {
+    return this.eventExceptions.find(
+      (item) =>
+        item.eventId === eventId && item.recurrenceAt === recurrenceAt && item.deletedAt === null,
+    );
+  }
+
+  /** Cria ou reaproveita a exceção de uma ocorrência (2.1). */
+  #upsertException(
+    eventId: string,
+    recurrenceAt: number,
+    kind: 'override' | 'cancelled',
+  ): FakeEventExceptionRecord {
+    const existing = this.#exceptionAt(eventId, recurrenceAt);
+    const record =
+      existing ??
+      ((): FakeEventExceptionRecord => {
+        const created: FakeEventExceptionRecord = {
+          id: this.id(),
+          eventId,
+          recurrenceAt,
+          kind,
+          startAt: null,
+          endAt: null,
+          allDay: null,
+          startDate: null,
+          endDate: null,
+          title: null,
+          description: null,
+          location: null,
+          linkUrl: null,
+          timeZone: null,
+          travelMinutes: null,
+          status: null,
+          deletedAt: null,
+        };
+        this.eventExceptions.push(created);
+        return created;
+      })();
+    record.kind = kind;
+    // `cancelled` não guarda nenhum campo de override (3.1).
+    if (kind === 'cancelled') {
+      record.startAt = null;
+      record.endAt = null;
+      record.allDay = null;
+      record.startDate = null;
+      record.endDate = null;
+      record.title = null;
+      record.description = null;
+      record.location = null;
+      record.linkUrl = null;
+      record.timeZone = null;
+      record.travelMinutes = null;
+      record.status = null;
+    }
+    return record;
+  }
+
+  /**
+   * Ocorrências da série dentro de `[from, to)`, já com as exceções aplicadas: cancelada fica
+   * de fora, `override` sobrescreve só os campos preenchidos (2.1).
+   */
+  #occurrences(
+    record: FakeEventRecord,
+    from: number,
+    to: number,
+  ): { occurrenceAt: number; start: number; end: number; allDay: boolean; title: string }[] {
+    const span = Math.max(1, record.endAt - record.startAt);
+    const instants = new Set(
+      expandFakeSeries(parseFakeRule(record.rrule), record.startAt, from - span, to),
+    );
+    // Uma ocorrência movida para dentro da janela pode ter começado fora dela: a exceção
+    // entra na conta pelo novo início, como o serviço faz ao carregar as exceções da faixa.
+    for (const exception of this.eventExceptions) {
+      if (exception.eventId !== record.id || exception.deletedAt !== null) continue;
+      if (exception.kind !== 'override') continue;
+      const start = exception.startAt ?? exception.recurrenceAt;
+      if (start >= from && start < to) instants.add(exception.recurrenceAt);
+    }
+    const occurrences: {
+      occurrenceAt: number;
+      start: number;
+      end: number;
+      allDay: boolean;
+      title: string;
+    }[] = [];
+    for (const occurrenceAt of [...instants].sort((a, b) => a - b)) {
+      const exception = this.#exceptionAt(record.id, occurrenceAt);
+      if (exception?.kind === 'cancelled') continue;
+      const start = exception?.startAt ?? occurrenceAt;
+      const end = exception?.endAt ?? start + span;
+      if (start >= to || end <= from) continue;
+      occurrences.push({
+        occurrenceAt,
+        start,
+        end,
+        allDay: exception?.allDay ?? record.allDay,
+        title: exception?.title ?? record.title,
+      });
+    }
+    return occurrences;
+  }
+
+  /** A ocorrência existe na regra? "Só este" e "este e os próximos" exigem isso (2.10). */
+  #isOccurrence(record: FakeEventRecord, occurrence: number): boolean {
+    if (record.rrule === null) return occurrence === record.startAt;
+    return (
+      expandFakeSeries(parseFakeRule(record.rrule), record.startAt, occurrence, occurrence + 1)
+        .length > 0
+    );
+  }
+
+  /** Aplica o retângulo de campos à série: instantes ou datas, mais o resto dos campos. */
+  #applyEventPatch(record: FakeEventRecord, patch: FakeEventPatch): string | null {
+    if (patch.calendarId !== undefined) {
+      if (!this.#aliveCalendar(patch.calendarId)) return 'Calendário não encontrado.';
+      record.calendarId = patch.calendarId;
+    }
+    if (patch.title !== undefined) record.title = patch.title;
+    if (patch.description !== undefined) record.description = patch.description;
+    if (patch.location !== undefined) record.location = patch.location;
+    if (patch.linkUrl !== undefined) record.linkUrl = patch.linkUrl;
+    if (patch.timeZone !== undefined) record.timeZone = patch.timeZone;
+    if (patch.travelMinutes !== undefined) record.travelMinutes = patch.travelMinutes;
+    if (patch.rrule !== undefined) record.rrule = patch.rrule;
+    if (patch.reminderMinutes !== undefined) {
+      record.reminderMinutes =
+        patch.reminderMinutes === null
+          ? null
+          : [...new Set(patch.reminderMinutes)].sort((a, b) => a - b);
+    }
+    if (patch.pageId !== undefined) {
+      if (patch.pageId !== null && !this.#alive(patch.pageId)) return 'Página não encontrada.';
+      record.pageId = patch.pageId;
+    }
+    if (patch.status !== undefined) record.status = patch.status;
+    if (patch.allDay !== undefined) record.allDay = patch.allDay;
+
+    if (patch.startDate !== undefined && patch.endDate !== undefined) {
+      const startAt = instantOfDay(patch.startDate);
+      const endAt = instantOfDay(patch.endDate);
+      if (startAt === null || endAt === null) return 'Data inválida.';
+      record.startDate = patch.startDate;
+      record.endDate = patch.endDate;
+      record.startAt = startAt;
+      record.endAt = endAt + DAY_MS;
+    } else if (patch.startAt !== undefined && patch.endAt !== undefined) {
+      if (patch.endAt <= patch.startAt) return 'O fim precisa ser depois do início.';
+      record.startAt = patch.startAt;
+      record.endAt = patch.endAt;
+      if (record.allDay) {
+        record.startDate = dayOf(patch.startAt);
+        record.endDate = dayOf(patch.endAt - 1);
+      }
+    }
+    record.updatedAt = this.now;
+    record.revision += 1;
+    return null;
+  }
+
+  /** Campos de evento vindos do corpo de `PATCH`/`move`, sem `baseRevision`/`scope`. */
+  #eventPatch(body: unknown, instants: boolean): FakeEventPatch | null {
+    if (!isRecord(body)) return null;
+    const patch: FakeEventPatch = {};
+    const text = (key: string): string | null | undefined => {
+      const value = body[key];
+      return value === null || typeof value === 'string' ? value : undefined;
+    };
+    const number = (key: string): number | null | undefined => {
+      const value = body[key];
+      return value === null || (typeof value === 'number' && Number.isFinite(value))
+        ? value
+        : undefined;
+    };
+
+    const title = text('title');
+    if (typeof title === 'string') patch.title = title;
+    const description = text('description');
+    if (description !== undefined) patch.description = description;
+    const location = text('location');
+    if (location !== undefined) patch.location = location;
+    const linkUrl = text('linkUrl');
+    if (linkUrl !== undefined) patch.linkUrl = linkUrl;
+    const timeZone = text('timeZone');
+    if (typeof timeZone === 'string') patch.timeZone = timeZone;
+    const calendarId = text('calendarId');
+    if (typeof calendarId === 'string') patch.calendarId = calendarId;
+    const pageId = text('pageId');
+    if (pageId !== undefined) patch.pageId = pageId;
+    const rrule = text('rrule');
+    if (rrule !== undefined) patch.rrule = rrule;
+    const travelMinutes = number('travelMinutes');
+    if (travelMinutes !== undefined) patch.travelMinutes = travelMinutes;
+
+    const allDay = body['allDay'];
+    if (typeof allDay === 'boolean') patch.allDay = allDay;
+    const status = body['status'];
+    if (status === 'confirmed' || status === 'tentative' || status === 'cancelled') {
+      patch.status = status;
+    }
+    const reminderMinutes = body['reminderMinutes'];
+    if (reminderMinutes === null) {
+      patch.reminderMinutes = null;
+    } else if (Array.isArray(reminderMinutes)) {
+      if (!reminderMinutes.every((value): value is number => typeof value === 'number'))
+        return null;
+      patch.reminderMinutes = reminderMinutes;
+    }
+
+    // `move` manda `start`/`end`; `PATCH` manda `startAt`/`endAt` ou as datas.
+    const startAt = number(instants ? 'start' : 'startAt');
+    const endAt = number(instants ? 'end' : 'endAt');
+    if (typeof startAt === 'number' && typeof endAt === 'number') {
+      if (endAt <= startAt) return null;
+      patch.startAt = startAt;
+      patch.endAt = endAt;
+    }
+    const startDate = text('startDate');
+    const endDate = text('endDate');
+    if (typeof startDate === 'string' && typeof endDate === 'string') {
+      if (instantOfDay(startDate) === null || instantOfDay(endDate) === null) return null;
+      patch.startDate = startDate;
+      patch.endDate = endDate;
+    }
+    return patch;
+  }
+
+  /** Escrita em evento com escopo (2.10): `this` vira exceção, `following` divide a série. */
+  #writeEvent(
+    record: FakeEventRecord,
+    scope: unknown,
+    occurrence: number | null,
+    patch: FakeEventPatch,
+  ): Reply {
+    if (scope === 'this' || scope === 'following') {
+      if (occurrence === null) {
+        return fail(400, 'validation_error', 'Escopo por ocorrência exige occurrence.');
+      }
+      if (!this.#isOccurrence(record, occurrence)) {
+        return fail(400, 'validation_error', 'A ocorrência não pertence à regra.');
+      }
+    }
+
+    if (scope === 'this') {
+      const exception = this.#upsertException(record.id, occurrence ?? record.startAt, 'override');
+      const issue = this.#applyExceptionPatch(exception, patch);
+      if (issue !== null) return fail(404, 'not_found', issue);
+      return ok({ eventId: record.id, revision: record.revision, split: null });
+    }
+
+    if (scope === 'following' && occurrence !== null) {
+      const span = Math.max(1, record.endAt - record.startAt);
+      const dayShift = Math.round((occurrence - record.startAt) / DAY_MS);
+      // A série velha termina na véspera da ocorrência de corte; a nova começa nela.
+      if (record.rrule !== null) record.rrule = ruleUntil(record.rrule, occurrence - 1);
+      record.updatedAt = this.now;
+      record.revision += 1;
+
+      const created: FakeEventRecord = {
+        ...record,
+        id: this.id(),
+        rrule: record.rrule === null ? null : ruleWithoutCount(record.rrule),
+        startAt: occurrence,
+        endAt: occurrence + span,
+        startDate: record.startDate === null ? null : shiftDay(record.startDate, dayShift),
+        endDate: record.endDate === null ? null : shiftDay(record.endDate, dayShift),
+        revision: 1,
+        createdAt: this.now,
+        updatedAt: this.now,
+      };
+      const issue = this.#applyEventPatch(created, patch);
+      if (issue !== null) return fail(404, 'not_found', issue);
+      this.events.push(created);
+      for (const exception of this.eventExceptions) {
+        if (exception.eventId === record.id && exception.recurrenceAt >= occurrence) {
+          exception.eventId = created.id;
+        }
+      }
+      return ok({
+        eventId: created.id,
+        revision: created.revision,
+        split: { oldEventId: record.id, newEventId: created.id },
+      });
+    }
+
+    const issue = this.#applyEventPatch(record, patch);
+    if (issue !== null) return fail(404, 'not_found', issue);
+    return ok({ eventId: record.id, revision: record.revision, split: null });
+  }
+
+  /** Campos de uma exceção `override`: nulo herda da série (2.1). */
+  #applyExceptionPatch(exception: FakeEventExceptionRecord, patch: FakeEventPatch): string | null {
+    if (patch.title !== undefined) exception.title = patch.title;
+    if (patch.description !== undefined) exception.description = patch.description;
+    if (patch.location !== undefined) exception.location = patch.location;
+    if (patch.linkUrl !== undefined) exception.linkUrl = patch.linkUrl;
+    if (patch.timeZone !== undefined) exception.timeZone = patch.timeZone;
+    if (patch.travelMinutes !== undefined) exception.travelMinutes = patch.travelMinutes;
+    if (patch.status !== undefined) exception.status = patch.status;
+    if (patch.allDay !== undefined) exception.allDay = patch.allDay;
+    if (patch.startAt !== undefined) exception.startAt = patch.startAt;
+    if (patch.endAt !== undefined) exception.endAt = patch.endAt;
+    if (patch.startDate !== undefined) exception.startDate = patch.startDate;
+    if (patch.endDate !== undefined) exception.endDate = patch.endDate;
+    if (patch.startDate !== undefined && patch.endDate !== undefined) {
+      const startAt = instantOfDay(patch.startDate);
+      const endAt = instantOfDay(patch.endDate);
+      if (startAt === null || endAt === null) return 'Data inválida.';
+      exception.allDay = patch.allDay ?? true;
+      exception.startAt = startAt;
+      exception.endAt = endAt + DAY_MS;
+    }
+    return null;
+  }
+
+  #taskSummary(record: FakeTaskRecord): TaskSummary {
+    return {
+      id: record.id,
+      title: record.title,
+      dueAt: record.dueAt,
+      dueDate: record.dueDate,
+      priority: record.priority,
+      status: record.status,
+      completedAt: record.completedAt,
+      rrule: record.rrule,
+      estimateMinutes: record.estimateMinutes,
+      parentId: record.parentId,
+      position: record.position,
+      pageId: record.pageId,
+      lifeAreaId: record.lifeAreaId,
+      projectId: record.projectId,
+      revision: record.revision,
+      createdAt: record.createdAt,
+      updatedAt: record.updatedAt,
+    };
+  }
+
+  #subtasksOf(taskId: string): FakeTaskRecord[] {
+    return this.tasks
+      .filter((item) => item.deletedAt === null && item.parentId === taskId)
+      .sort((a, b) => a.position - b.position || a.createdAt - b.createdAt);
+  }
+
+  #taskDetail(record: FakeTaskRecord): TaskDetail {
+    return {
+      ...this.#taskSummary(record),
+      notes: record.notes,
+      tagIds: [...record.tagIds],
+      subtasks: this.#subtasksOf(record.id).map((item) => this.#taskSummary(item)),
+    };
+  }
+
+  #aliveTask(id: string): FakeTaskRecord | undefined {
+    return this.tasks.find((item) => item.id === id && item.deletedAt === null);
+  }
+
+  /**
+   * Lista de uma view (5.3). Ordena por vencimento, prioridade, posição e id; tarefa atrasada
+   * só aparece em "Atrasadas" quando está aberta (2.4).
+   */
+  #tasksInView(
+    view: 'today' | 'upcoming' | 'overdue' | 'no_date' | 'all',
+    day: string,
+    filters: { tagId?: string; pageId?: string; parentId?: string } = {},
+  ): FakeTaskRecord[] {
+    const start = instantOfDay(day) ?? dayStartOf(this.now);
+    const end = start + DAY_MS;
+    const candidates = this.tasks.filter((item) => {
+      if (item.deletedAt !== null || item.status === 'cancelled') return false;
+      if (filters.tagId !== undefined && !item.tagIds.includes(filters.tagId)) return false;
+      if (filters.pageId !== undefined && item.pageId !== filters.pageId) return false;
+      if (filters.parentId !== undefined) {
+        if (item.parentId !== filters.parentId) return false;
+      } else if (item.parentId !== null) {
+        return false;
+      }
+      const due = dueOf(item);
+      if (view === 'today') return due !== null && due >= start && due < end;
+      if (view === 'upcoming') return due !== null && due >= end;
+      if (view === 'overdue') return due !== null && due < start && item.status === 'open';
+      if (view === 'no_date') return due === null;
+      return true;
+    });
+    return candidates.sort((a, b) => {
+      const dueA = dueOf(a);
+      const dueB = dueOf(b);
+      if (dueA !== dueB) {
+        if (dueA === null) return 1;
+        if (dueB === null) return -1;
+        return dueA - dueB;
+      }
+      return (
+        priorityRank(b.priority) - priorityRank(a.priority) ||
+        a.position - b.position ||
+        a.id.localeCompare(b.id)
+      );
+    });
+  }
+
+  #routineSummary(record: FakeRoutineRecord): RoutineSummary {
+    return {
+      id: record.id,
+      title: record.title,
+      icon: record.icon,
+      startTime: record.startTime,
+      durationMinutes: record.durationMinutes,
+      daysOfWeek: [...record.daysOfWeek],
+      reminderOffsetMinutes: record.reminderOffsetMinutes,
+      isActive: record.isActive,
+      pageId: record.pageId,
+      position: record.position,
+      revision: record.revision,
+      createdAt: record.createdAt,
+      updatedAt: record.updatedAt,
+    };
+  }
+
+  #stepsOf(routineId: string): FakeRoutineStepRecord[] {
+    return this.routineSteps
+      .filter((item) => item.routineId === routineId && item.deletedAt === null)
+      .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
+  }
+
+  #routineDetail(record: FakeRoutineRecord): RoutineDetail {
+    return {
+      ...this.#routineSummary(record),
+      steps: this.#stepsOf(record.id).map((item) => ({
+        id: item.id,
+        routineId: item.routineId,
+        title: item.title,
+        durationMinutes: item.durationMinutes,
+        position: item.position,
+      })),
+    };
+  }
+
+  #aliveRoutine(id: string): FakeRoutineRecord | undefined {
+    return this.routines.find((item) => item.id === id && item.deletedAt === null);
+  }
+
+  /**
+   * Próxima ocorrência de uma tarefa recorrente a partir de agora (2.4). O servidor recalcula
+   * com `nextAfter`; aqui basta o mesmo passo da regra, com `COUNT`/`UNTIL` respeitados.
+   */
+  #nextDue(record: FakeTaskRecord): number | null {
+    const rule = parseFakeRule(record.rrule);
+    if (rule === null) return null;
+    const base = dueOf(record) ?? this.now;
+    let accepted = 0;
+    for (const candidate of fakeCandidates(rule, base)) {
+      if (rule.until !== null && candidate > rule.until) return null;
+      accepted += 1;
+      if (rule.count !== null && accepted > rule.count) return null;
+      if (candidate > this.now) return candidate;
+      if (accepted >= FAKE_RULE_OCCURRENCES) return null;
+    }
+    return null;
+  }
+
+  /** Estado da rotina num dia: cada passo e as contagens (4.5). */
+  #dayStatus(record: FakeRoutineRecord, day: string): RoutineDayStatus {
+    const steps = this.#stepsOf(record.id).map((item) => {
+      const check = this.routineChecks.find(
+        (entry) => entry.stepId === item.id && entry.day === day,
+      );
+      return {
+        stepId: item.id,
+        title: item.title,
+        durationMinutes: item.durationMinutes,
+        position: item.position,
+        checked: check !== undefined,
+        checkedAt: check?.checkedAt ?? null,
+      };
+    });
+    const checked = steps.filter((step) => step.checked).length;
+    return {
+      routineId: record.id,
+      title: record.title,
+      icon: record.icon,
+      day,
+      startTime: record.startTime,
+      durationMinutes: record.durationMinutes,
+      total: steps.length,
+      checked,
+      done: steps.length > 0 && checked === steps.length,
+      steps,
+    };
+  }
+
+  #writeCheck(routineId: string, stepId: string, day: string, checked: boolean): RoutineDayStatus {
+    const record = this.#aliveRoutine(routineId);
+    if (!record) throw new Error('Rotina inexistente no fake.');
+    this.routineChecks = this.routineChecks.filter(
+      (entry) => !(entry.stepId === stepId && entry.day === day),
+    );
+    if (checked) {
+      this.routineChecks.push({ id: this.id(), routineId, stepId, day, checkedAt: this.now });
+    }
+    return this.#dayStatus(record, day);
+  }
+
+  /** Identidade visual das fontes do feed (7.4). */
+  #agendaSources(): AgendaSource[] {
+    return [
+      { id: 'events', label: 'Eventos', icon: 'calendar-days', palettes: [...CALENDAR_PALETTES] },
+      { id: 'tasks', label: 'Tarefas', icon: 'square-check', palettes: ['green'] },
+      { id: 'routines', label: 'Rotinas', icon: 'list-checks', palettes: ['orange'] },
+      { id: 'reminders', label: 'Lembretes', icon: 'alarm-clock', palettes: ['violet'] },
+    ];
+  }
+
+  /** Itens de evento da janela, com a paleta do calendário. */
+  #eventFeedItems(from: number, to: number): AgendaOccurrence[] {
+    const items: AgendaOccurrence[] = [];
+    for (const record of this.events) {
+      if (record.deletedAt !== null) continue;
+      const calendar = this.#aliveCalendar(record.calendarId);
+      if (calendar === undefined) continue;
+      for (const occurrence of this.#occurrences(record, from, to)) {
+        items.push({
+          kind: 'event',
+          id: record.id,
+          occurrenceAt: occurrence.occurrenceAt,
+          title: occurrence.title,
+          start: occurrence.start,
+          end: occurrence.end,
+          allDay: occurrence.allDay,
+          timeZone: record.timeZone,
+          palette: calendar.palette,
+          icon: 'calendar-days',
+          sourceId: calendar.id,
+          navigable: true,
+          meta: {
+            eventId: record.id,
+            calendarId: calendar.id,
+            ...(record.travelMinutes === null ? {} : { travelMinutes: record.travelMinutes }),
+            ...(record.linkUrl === null ? {} : { link: record.linkUrl }),
+          },
+        });
+      }
+    }
+    return items;
+  }
+
+  /** Itens de tarefa com prazo: dia inteiro para `dueDate`, bloco curto para `dueAt`. */
+  #taskFeedItems(from: number, to: number): AgendaOccurrence[] {
+    const items: AgendaOccurrence[] = [];
+    for (const record of this.tasks) {
+      if (record.deletedAt !== null || record.status === 'cancelled') continue;
+      const due = dueOf(record);
+      if (due === null) continue;
+      const allDay = record.dueAt === null;
+      const start = allDay ? dayStartOf(due) : due;
+      const end = allDay
+        ? start + DAY_MS
+        : due + Math.max(1, record.estimateMinutes ?? 30) * 60_000;
+      if (start >= to || end <= from) continue;
+      items.push({
+        kind: 'task',
+        id: record.id,
+        occurrenceAt: due,
+        title: record.title,
+        start,
+        end,
+        allDay,
+        timeZone: 'UTC',
+        palette: 'green',
+        icon: 'square-check',
+        sourceId: null,
+        navigable: true,
+        meta: {
+          status: record.status === 'done' ? 'done' : 'open',
+          priority: record.priority,
+          taskId: record.id,
+          pageId: record.pageId,
+        },
+      });
+    }
+    return items;
+  }
+
+  /** Itens de rotina: um bloco por dia em que a rotina é ativa (2.5). */
+  #routineFeedItems(from: number, to: number): AgendaOccurrence[] {
+    const items: AgendaOccurrence[] = [];
+    for (const record of this.routines) {
+      if (record.deletedAt !== null || !record.isActive) continue;
+      const [hours = 0, minutes = 0] = record.startTime.split(':').map(Number);
+      for (let dayStart = dayStartOf(from); dayStart < to; dayStart += DAY_MS) {
+        const day = dayOf(dayStart);
+        if (!record.daysOfWeek.includes(weekdayOf(day))) continue;
+        const start = dayStart + (hours * 60 + minutes) * 60_000;
+        const end = start + record.durationMinutes * 60_000;
+        if (start >= to || end <= from) continue;
+        const status = this.#dayStatus(record, day);
+        items.push({
+          kind: 'routine',
+          id: record.id,
+          occurrenceAt: start,
+          title: record.title,
+          start,
+          end,
+          allDay: false,
+          timeZone: 'UTC',
+          palette: 'orange',
+          icon: 'list-checks',
+          sourceId: null,
+          navigable: true,
+          meta: {
+            routineId: record.id,
+            checkedSteps: status.checked,
+            totalSteps: status.total,
+          },
+        });
+      }
+    }
+    return items;
+  }
+
+  /** Lembretes avulsos e de bloco de nota; os presos a item não viram item (2.6). */
+  #reminderFeedItems(from: number, to: number): AgendaOccurrence[] {
+    const items: AgendaOccurrence[] = [];
+    for (const reminder of this.reminders) {
+      const standalone = reminder.entityType === null;
+      if (!standalone && reminder.entityType !== 'page') continue;
+      if (reminder.dueAt < from || reminder.dueAt >= to) continue;
+      items.push({
+        kind: 'reminder',
+        id: reminder.id,
+        occurrenceAt: reminder.dueAt,
+        title: reminder.title,
+        start: reminder.dueAt,
+        end: reminder.dueAt + 30 * 60_000,
+        allDay: false,
+        timeZone: 'UTC',
+        palette: 'violet',
+        icon: 'alarm-clock',
+        sourceId: null,
+        navigable: true,
+        meta: {
+          pageId: standalone ? null : reminder.entityId,
+          blockId: standalone ? null : (reminder.blockId ?? null),
+          link: null,
+        },
+      });
+    }
+    return items;
+  }
+
+  /**
+   * Feed da janela (5.1): junta as quatro fontes, ordena por `(start, id)` e pagina por cursor.
+   * A validação de janela e de fontes repete o serviço, para a tela receber os mesmos erros.
+   */
+  #agendaFeed(query: URLSearchParams): Reply {
+    const from = Number(query.get('from') ?? '');
+    const to = Number(query.get('to') ?? '');
+    const parsed = agendaFeedQuerySchema.safeParse({
+      from,
+      to,
+      ...(query.get('sources') === null ? {} : { sources: query.get('sources') ?? '' }),
+      ...(query.get('cursor') === null ? {} : { cursor: query.get('cursor') ?? '' }),
+      ...(query.get('limit') === null ? {} : { limit: query.get('limit') ?? '' }),
+    });
+    if (!parsed.success) return fail(400, 'validation_error', 'Intervalo do feed inválido.');
+    const sources = parsed.data.sources ?? ['events', 'tasks', 'routines', 'reminders'];
+    const wanted = new Set(sources);
+    const items: AgendaOccurrence[] = [
+      ...(wanted.has('events') ? this.#eventFeedItems(from, to) : []),
+      ...(wanted.has('tasks') ? this.#taskFeedItems(from, to) : []),
+      ...(wanted.has('routines') ? this.#routineFeedItems(from, to) : []),
+      ...(wanted.has('reminders') ? this.#reminderFeedItems(from, to) : []),
+    ].sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
+
+    const limit = Math.max(1, parsed.data.limit);
+    const start = Math.max(0, Number(parsed.data.cursor ?? '0'));
+    const page = items.slice(start, start + limit);
+    const next = start + limit;
+    return ok({
+      items: page,
+      truncated: false,
+      nextCursor: next < items.length ? String(next) : null,
+    });
   }
 
   /** Troca o `fetch` global por este servidor. O `vi.unstubAllGlobals()` do setup desfaz. */
@@ -1683,6 +3008,729 @@ export class FakeApi {
       return ok({ path: 'C:\\dados\\exports\\2026-11-13', tables: 17, rows: 42, files: 0 }, 201);
     }
     if (route === 'GET /system/jobs') return ok({ items: this.jobs });
+
+    /* ---------- Calendário: calendários (seção 5.2) ---------- */
+
+    if (route === 'GET /calendars') return ok({ items: this.#calendarList() });
+
+    if (route === 'POST /calendars') {
+      const parsed = calendarCreateInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Calendário inválido.');
+      if (this.#calendarList().length >= 20) {
+        return fail(409, 'conflict', 'Teto de calendários atingido.');
+      }
+      const calendar = this.addCalendar(parsed.data.name, {
+        palette: parsed.data.palette,
+        ...(parsed.data.isDefault === true ? { isDefault: true } : {}),
+      });
+      if (parsed.data.isDefault === true) {
+        for (const item of this.calendars) item.isDefault = item.id === calendar.id;
+      }
+      return ok(calendar, 201);
+    }
+
+    if (route === 'PUT /calendars/order') {
+      const ids =
+        isRecord(body) && Array.isArray(body['ids'])
+          ? body['ids'].filter((id): id is string => typeof id === 'string')
+          : [];
+      const alive = this.#calendarList();
+      if (
+        ids.length !== alive.length ||
+        new Set(ids).size !== ids.length ||
+        alive.some((item) => !ids.includes(item.id))
+      ) {
+        return fail(400, 'validation_error', 'A ordem precisa incluir todos os calendários.');
+      }
+      for (const [position, id] of ids.entries()) {
+        const calendar = this.#aliveCalendar(id);
+        if (calendar) calendar.position = position;
+      }
+      return ok({ items: this.#calendarList() });
+    }
+
+    const calendarMatch = /^\/calendars\/([^/]+)$/.exec(path);
+    if (calendarMatch) {
+      const calendarId = calendarMatch[1];
+      const calendar = calendarId === undefined ? undefined : this.#aliveCalendar(calendarId);
+      if (!calendar) return fail(404, 'not_found', 'Calendário não encontrado.');
+      if (method === 'PATCH') {
+        const parsed = calendarUpdateInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Calendário inválido.');
+        if (parsed.data.name !== undefined) calendar.name = parsed.data.name;
+        if (parsed.data.palette !== undefined) calendar.palette = parsed.data.palette;
+        if (parsed.data.isVisible !== undefined) calendar.isVisible = parsed.data.isVisible;
+        if (parsed.data.isDefault === true) {
+          for (const item of this.calendars) item.isDefault = item.id === calendar.id;
+        } else if (parsed.data.isDefault === false) {
+          calendar.isDefault = false;
+        }
+        calendar.updatedAt = this.now;
+        return ok(this.#calendarSummary(calendar));
+      }
+      if (method === 'DELETE') {
+        const events = this.events.filter(
+          (item) => item.deletedAt === null && item.calendarId === calendar.id,
+        ).length;
+        if (events > 0) {
+          return fail(409, 'conflict', `O calendário ainda tem ${events} evento(s).`);
+        }
+        calendar.deletedAt = this.now;
+        return ok({ ok: true, events: 0 });
+      }
+    }
+
+    /* ---------- Calendário: eventos (seção 5.2) ---------- */
+
+    if (route === 'GET /events') {
+      const from = Number(query.get('from') ?? '');
+      const to = Number(query.get('to') ?? '');
+      if (!Number.isInteger(from) || !Number.isInteger(to) || to <= from) {
+        return fail(400, 'validation_error', 'Intervalo inválido.');
+      }
+      const wantedCalendar = query.get('calendarId');
+      if (wantedCalendar !== null && !this.#aliveCalendar(wantedCalendar)) {
+        return fail(404, 'not_found', 'Calendário não encontrado.');
+      }
+      const items = this.events
+        .filter((item) => item.deletedAt === null)
+        .filter((item) => wantedCalendar === null || item.calendarId === wantedCalendar)
+        // A série que começou antes da janela continua aparecendo depois dela (2.1).
+        .filter((item) => item.startAt < to && (item.rrule !== null || item.endAt > from))
+        .sort((a, b) => a.startAt - b.startAt || a.id.localeCompare(b.id))
+        .map((item) => this.#eventSummary(item));
+      return ok(paginate(items, query));
+    }
+
+    if (route === 'POST /events') {
+      const parsed = eventCreateInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Evento inválido.');
+      const data = parsed.data;
+      if (!this.#aliveCalendar(data.calendarId)) {
+        return fail(404, 'not_found', 'Calendário não encontrado.');
+      }
+      if (data.pageId !== undefined && data.pageId !== null && !this.#alive(data.pageId)) {
+        return fail(404, 'not_found', 'Página não encontrada.');
+      }
+      let startAt: number;
+      let endAt: number;
+      let startDate: string | null = null;
+      let endDate: string | null = null;
+      if (data.allDay) {
+        if (data.startDate === undefined || data.endDate === undefined) {
+          return fail(400, 'validation_error', 'Evento de dia inteiro exige startDate e endDate.');
+        }
+        const start = instantOfDay(data.startDate);
+        const end = instantOfDay(data.endDate);
+        if (start === null || end === null) return fail(400, 'validation_error', 'Data inválida.');
+        startAt = start;
+        endAt = end + DAY_MS;
+        startDate = data.startDate;
+        endDate = data.endDate;
+      } else {
+        if (data.startAt === undefined || data.endAt === undefined) {
+          return fail(400, 'validation_error', 'Evento com horário exige startAt e endAt.');
+        }
+        startAt = data.startAt;
+        endAt = data.endAt;
+      }
+      const reminders = data.reminderMinutes ?? null;
+      const record: FakeEventRecord = {
+        id: this.id(),
+        calendarId: data.calendarId,
+        title: data.title,
+        description: data.description ?? null,
+        location: data.location ?? null,
+        linkUrl: data.linkUrl ?? null,
+        allDay: data.allDay,
+        startAt,
+        endAt,
+        startDate,
+        endDate,
+        timeZone: data.timeZone,
+        travelMinutes: data.travelMinutes ?? null,
+        rrule: data.rrule ?? null,
+        reminderMinutes: reminders === null ? null : [...new Set(reminders)].sort((a, b) => a - b),
+        pageId: data.pageId ?? null,
+        status: data.status ?? 'confirmed',
+        revision: 1,
+        origin: 'local',
+        createdAt: this.now,
+        updatedAt: this.now,
+        deletedAt: null,
+      };
+      this.events.push(record);
+      return ok(this.#eventDetail(record), 201);
+    }
+
+    const eventActionMatch = /^\/events\/([^/]+)\/(move|duplicate|reminders|page)$/.exec(path);
+    if (eventActionMatch) {
+      const eventId = eventActionMatch[1];
+      const action = eventActionMatch[2];
+      const record = eventId === undefined ? undefined : this.#eventRecord(eventId);
+      if (!record) return fail(404, 'not_found', 'Evento não encontrado.');
+      if (!isRecord(body)) return fail(400, 'validation_error', 'Corpo inválido.');
+      const baseRevision = typeof body['baseRevision'] === 'number' ? body['baseRevision'] : 0;
+
+      if (action === 'move') {
+        if (baseRevision !== record.revision) {
+          return failWithDetails(409, 'conflict', 'O evento mudou em outra aba.', {
+            currentRevision: record.revision,
+            updatedAt: record.updatedAt,
+          });
+        }
+        const patch = this.#eventPatch(body, true);
+        if (patch === null) return fail(400, 'validation_error', 'Movimento inválido.');
+        const scope = body['scope'];
+        const occurrence = typeof body['occurrence'] === 'number' ? body['occurrence'] : null;
+        return this.#writeEvent(record, scope, occurrence, patch);
+      }
+
+      if (action === 'duplicate') {
+        const occurrence = typeof body['occurrence'] === 'number' ? body['occurrence'] : null;
+        if (occurrence === null || !this.#isOccurrence(record, occurrence)) {
+          return fail(400, 'validation_error', 'A ocorrência não pertence à regra.');
+        }
+        const instance = this.#occurrences(record, occurrence, occurrence + 1)[0];
+        const copy: FakeEventRecord = {
+          ...record,
+          id: this.id(),
+          rrule: null,
+          startAt: instance?.start ?? occurrence,
+          endAt: instance?.end ?? occurrence + (record.endAt - record.startAt),
+          allDay: instance?.allDay ?? record.allDay,
+          title: instance?.title ?? record.title,
+          revision: 1,
+          createdAt: this.now,
+          updatedAt: this.now,
+        };
+        this.events.push(copy);
+        return ok(this.#eventDetail(copy), 201);
+      }
+
+      if (action === 'reminders') {
+        const minutes = body['minutes'];
+        if (
+          !Array.isArray(minutes) ||
+          !minutes.every((value): value is number => typeof value === 'number')
+        ) {
+          return fail(400, 'validation_error', 'Lista de lembretes inválida.');
+        }
+        record.reminderMinutes = [...new Set(minutes)].sort((a, b) => a - b);
+        record.updatedAt = this.now;
+        return ok(this.#eventDetail(record));
+      }
+
+      // action === 'page'
+      const pageId = body['pageId'];
+      if (pageId !== null && typeof pageId !== 'string') {
+        return fail(400, 'validation_error', 'Página inválida.');
+      }
+      if (pageId !== null && !this.#alive(pageId)) {
+        return fail(404, 'not_found', 'Página não encontrada.');
+      }
+      record.pageId = pageId;
+      record.updatedAt = this.now;
+      return ok(this.#eventDetail(record));
+    }
+
+    const eventMatch = /^\/events\/([^/]+)$/.exec(path);
+    if (eventMatch) {
+      const eventId = eventMatch[1];
+      const record = eventId === undefined ? undefined : this.#eventRecord(eventId);
+      if (!record) return fail(404, 'not_found', 'Evento não encontrado.');
+
+      if (method === 'GET') {
+        const detail = this.#eventDetail(record);
+        const fromParam = query.get('from');
+        const toParam = query.get('to');
+        const occurrenceParam = query.get('occurrence');
+        if (occurrenceParam !== null) {
+          const occurrence = Number(occurrenceParam);
+          return ok({
+            ...detail,
+            exceptions: detail.exceptions.filter((item) => item.recurrenceAt === occurrence),
+          });
+        }
+        if (fromParam === null && toParam === null) return ok(detail);
+        const from = Number(fromParam ?? '0');
+        const to = Number(toParam ?? String(Number.MAX_SAFE_INTEGER));
+        return ok({
+          ...detail,
+          exceptions: detail.exceptions.filter(
+            (item) => item.recurrenceAt >= from && item.recurrenceAt < to,
+          ),
+        });
+      }
+
+      if (method === 'PATCH') {
+        const patch = this.#eventPatch(body, false);
+        if (patch === null) return fail(400, 'validation_error', 'Evento inválido.');
+        const baseRevision =
+          isRecord(body) && typeof body['baseRevision'] === 'number' ? body['baseRevision'] : 0;
+        if (baseRevision !== record.revision) {
+          return failWithDetails(409, 'conflict', 'O evento mudou em outra aba.', {
+            currentRevision: record.revision,
+            updatedAt: record.updatedAt,
+          });
+        }
+        const scope = isRecord(body) ? body['scope'] : undefined;
+        const occurrence =
+          isRecord(body) && typeof body['occurrence'] === 'number' ? body['occurrence'] : null;
+        return this.#writeEvent(record, scope, occurrence, patch);
+      }
+
+      if (method === 'DELETE') {
+        const occurrenceParam = query.get('occurrence');
+        const parsed = eventScopeQuerySchema.safeParse({
+          scope: query.get('scope'),
+          ...(occurrenceParam === null ? {} : { occurrence: Number(occurrenceParam) }),
+        });
+        if (!parsed.success) return fail(400, 'validation_error', 'Escopo inválido.');
+        const occurrence = parsed.data.occurrence ?? null;
+        if (parsed.data.scope !== 'all') {
+          if (occurrence === null || !this.#isOccurrence(record, occurrence)) {
+            return fail(400, 'validation_error', 'A ocorrência não pertence à regra.');
+          }
+        }
+        if (parsed.data.scope === 'this') {
+          this.#upsertException(record.id, occurrence ?? record.startAt, 'cancelled');
+          return ok({ eventId: record.id, revision: record.revision, split: null });
+        }
+        if (parsed.data.scope === 'following') {
+          if (record.rrule !== null) {
+            record.rrule = ruleUntil(record.rrule, (occurrence ?? record.startAt) - 1);
+          }
+          record.revision += 1;
+          record.updatedAt = this.now;
+          return ok({ eventId: record.id, revision: record.revision, split: null });
+        }
+        record.deletedAt = this.now;
+        record.updatedAt = this.now;
+        for (const exception of this.eventExceptions) {
+          if (exception.eventId === record.id) exception.deletedAt = this.now;
+        }
+        return ok({ eventId: record.id, revision: record.revision, split: null });
+      }
+    }
+
+    /* ---------- Tarefas (seção 5.3) ---------- */
+
+    if (route === 'GET /tasks') {
+      const view = TASK_VIEWS.find((item) => item === (query.get('view') ?? 'all'));
+      if (view === undefined) return fail(400, 'validation_error', 'View de tarefa inválida.');
+      const day = query.get('date') ?? dayOf(this.now);
+      if (instantOfDay(day) === null) return fail(400, 'validation_error', 'Data inválida.');
+      const tagId = query.get('tagId');
+      const pageId = query.get('pageId');
+      const parentId = query.get('parentId');
+      const items = this.#tasksInView(view, day, {
+        ...(tagId === null ? {} : { tagId }),
+        ...(pageId === null ? {} : { pageId }),
+        ...(parentId === null ? {} : { parentId }),
+      }).map((item) => this.#taskSummary(item));
+      return ok(paginate(items, query));
+    }
+
+    if (route === 'GET /tasks/today') {
+      const day = query.get('date') ?? dayOf(this.now);
+      if (instantOfDay(day) === null) return fail(400, 'validation_error', 'Data inválida.');
+      return ok({
+        today: this.#tasksInView('today', day)
+          .slice(0, 50)
+          .map((item) => this.#taskSummary(item)),
+        overdue: this.#tasksInView('overdue', day)
+          .slice(0, 50)
+          .map((item) => this.#taskSummary(item)),
+      });
+    }
+
+    if (route === 'POST /tasks') {
+      const parsed = taskCreateInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Tarefa inválida.');
+      const data = parsed.data;
+      if (data.pageId !== undefined && data.pageId !== null && !this.#alive(data.pageId)) {
+        return fail(404, 'not_found', 'Página não encontrada.');
+      }
+      if (
+        data.parentId !== undefined &&
+        data.parentId !== null &&
+        !this.#aliveTask(data.parentId)
+      ) {
+        return fail(404, 'not_found', 'Tarefa mãe não encontrada.');
+      }
+      const record: FakeTaskRecord = {
+        id: this.id(),
+        title: data.title,
+        dueAt: data.dueAt ?? null,
+        dueDate: data.dueDate ?? null,
+        priority: data.priority ?? 'none',
+        status: 'open',
+        completedAt: null,
+        rrule: data.rrule ?? null,
+        estimateMinutes: data.estimateMinutes ?? null,
+        parentId: data.parentId ?? null,
+        position: this.tasks.filter((item) => item.deletedAt === null).length,
+        pageId: data.pageId ?? null,
+        lifeAreaId: data.lifeAreaId ?? null,
+        projectId: null,
+        notes: data.notes ?? null,
+        tagIds: data.tagIds === undefined ? [] : [...data.tagIds],
+        revision: 1,
+        createdAt: this.now,
+        updatedAt: this.now,
+        deletedAt: null,
+      };
+      this.tasks.push(record);
+      return ok(this.#taskDetail(record), 201);
+    }
+
+    if (route === 'POST /tasks/from-checklist') {
+      const parsed = taskFromChecklistInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Tarefa inválida.');
+      if (!this.#alive(parsed.data.pageId)) return fail(404, 'not_found', 'Página não encontrada.');
+      const record: FakeTaskRecord = {
+        id: this.id(),
+        title: parsed.data.text,
+        dueAt: null,
+        dueDate: null,
+        priority: 'none',
+        status: 'open',
+        completedAt: null,
+        rrule: null,
+        estimateMinutes: null,
+        parentId: null,
+        position: this.tasks.filter((item) => item.deletedAt === null).length,
+        pageId: parsed.data.pageId,
+        lifeAreaId: null,
+        projectId: null,
+        notes: null,
+        tagIds: [],
+        revision: 1,
+        createdAt: this.now,
+        updatedAt: this.now,
+        deletedAt: null,
+      };
+      this.tasks.push(record);
+      return ok(this.#taskDetail(record), 201);
+    }
+
+    const taskActionMatch = /^\/tasks\/([^/]+)\/(complete|reopen|move|page)$/.exec(path);
+    if (taskActionMatch) {
+      const taskId = taskActionMatch[1];
+      const action = taskActionMatch[2];
+      const record = taskId === undefined ? undefined : this.#aliveTask(taskId);
+      if (!record) return fail(404, 'not_found', 'Tarefa não encontrada.');
+      if (!isRecord(body)) return fail(400, 'validation_error', 'Corpo inválido.');
+      const baseRevision = typeof body['baseRevision'] === 'number' ? body['baseRevision'] : 0;
+
+      if (action === 'page') {
+        const pageId = body['pageId'];
+        if (pageId !== null && typeof pageId !== 'string') {
+          return fail(400, 'validation_error', 'Página inválida.');
+        }
+        if (pageId !== null && !this.#alive(pageId)) {
+          return fail(404, 'not_found', 'Página não encontrada.');
+        }
+        record.pageId = pageId;
+        record.updatedAt = this.now;
+        return ok(this.#taskDetail(record));
+      }
+
+      if (baseRevision !== record.revision) {
+        return failWithDetails(409, 'conflict', 'A tarefa mudou em outra aba.', {
+          currentRevision: record.revision,
+          updatedAt: record.updatedAt,
+        });
+      }
+
+      if (action === 'complete') {
+        if (record.status === 'done') {
+          return fail(400, 'validation_error', 'A tarefa já está concluída.');
+        }
+        const next = record.rrule === null ? null : this.#nextDue(record);
+        if (next !== null) {
+          // Tarefa recorrente rola depois de concluir e continua aberta (2.4).
+          if (record.dueAt !== null) record.dueAt = next;
+          else record.dueDate = dayOf(next);
+          record.revision += 1;
+          record.updatedAt = this.now;
+          return ok({
+            task: this.#taskDetail(record),
+            next: this.#taskSummary(record),
+          });
+        }
+        record.status = 'done';
+        record.completedAt = this.now;
+        record.revision += 1;
+        record.updatedAt = this.now;
+        return ok({ task: this.#taskDetail(record), next: null });
+      }
+
+      if (action === 'reopen') {
+        record.status = 'open';
+        record.completedAt = null;
+        record.revision += 1;
+        record.updatedAt = this.now;
+        return ok(this.#taskDetail(record));
+      }
+
+      // action === 'move'
+      const beforeId = body['beforeId'];
+      if (beforeId !== null && typeof beforeId !== 'string') {
+        return fail(400, 'validation_error', 'Referência inválida.');
+      }
+      const siblings = this.tasks
+        .filter(
+          (item) =>
+            item.deletedAt === null && item.id !== record.id && item.parentId === record.parentId,
+        )
+        .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
+      const index =
+        beforeId === null ? siblings.length : siblings.findIndex((item) => item.id === beforeId);
+      if (index < 0) return fail(404, 'not_found', 'Tarefa de referência não encontrada.');
+      siblings.splice(index, 0, record);
+      for (const [position, item] of siblings.entries()) item.position = position;
+      record.updatedAt = this.now;
+      return ok(this.#taskSummary(record));
+    }
+
+    const taskMatch = /^\/tasks\/([^/]+)$/.exec(path);
+    if (taskMatch) {
+      const taskId = taskMatch[1];
+      const record = taskId === undefined ? undefined : this.#aliveTask(taskId);
+      if (!record) return fail(404, 'not_found', 'Tarefa não encontrada.');
+      if (method === 'GET') return ok(this.#taskDetail(record));
+      if (method === 'PATCH') {
+        const parsed = taskUpdateInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Tarefa inválida.');
+        if (parsed.data.baseRevision !== record.revision) {
+          return failWithDetails(409, 'conflict', 'A tarefa mudou em outra aba.', {
+            currentRevision: record.revision,
+            updatedAt: record.updatedAt,
+          });
+        }
+        const data = parsed.data;
+        if (data.title !== undefined) record.title = data.title;
+        if (data.notes !== undefined) record.notes = data.notes;
+        if (data.priority !== undefined) record.priority = data.priority;
+        if (data.rrule !== undefined) record.rrule = data.rrule;
+        if (data.estimateMinutes !== undefined) record.estimateMinutes = data.estimateMinutes;
+        if (data.lifeAreaId !== undefined) record.lifeAreaId = data.lifeAreaId;
+        if (data.tagIds !== undefined) record.tagIds = [...data.tagIds];
+        if (data.dueAt !== undefined) {
+          record.dueAt = data.dueAt;
+          if (data.dueAt !== null) record.dueDate = null;
+        }
+        if (data.dueDate !== undefined) {
+          record.dueDate = data.dueDate;
+          if (data.dueDate !== null) record.dueAt = null;
+        }
+        if (data.pageId !== undefined) {
+          if (data.pageId !== null && !this.#alive(data.pageId)) {
+            return fail(404, 'not_found', 'Página não encontrada.');
+          }
+          record.pageId = data.pageId;
+        }
+        if (data.parentId !== undefined) {
+          if (data.parentId !== null && !this.#aliveTask(data.parentId)) {
+            return fail(404, 'not_found', 'Tarefa mãe não encontrada.');
+          }
+          record.parentId = data.parentId;
+        }
+        if (data.status !== undefined) {
+          record.status = data.status;
+          if (data.status === 'done') record.completedAt = this.now;
+          else if (data.status === 'open') record.completedAt = null;
+        }
+        record.revision += 1;
+        record.updatedAt = this.now;
+        return ok(this.#taskDetail(record));
+      }
+      if (method === 'DELETE') {
+        record.deletedAt = this.now;
+        return ok({ ok: true });
+      }
+    }
+
+    /* ---------- Rotinas (seção 5.4) ---------- */
+
+    if (route === 'GET /routines') {
+      const items = this.routines
+        .filter((item) => item.deletedAt === null)
+        .sort((a, b) => a.position - b.position || a.createdAt - b.createdAt)
+        .map((item) => this.#routineDetail(item));
+      return ok({ items });
+    }
+
+    if (route === 'POST /routines') {
+      const parsed = routineCreateInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Rotina inválida.');
+      if (this.routines.filter((item) => item.deletedAt === null).length >= 50) {
+        return fail(409, 'conflict', 'Teto de rotinas atingido.');
+      }
+      if (
+        parsed.data.pageId !== undefined &&
+        parsed.data.pageId !== null &&
+        !this.#alive(parsed.data.pageId)
+      ) {
+        return fail(404, 'not_found', 'Página não encontrada.');
+      }
+      const record: FakeRoutineRecord = {
+        id: this.id(),
+        title: parsed.data.title,
+        icon: parsed.data.icon ?? null,
+        startTime: parsed.data.startTime,
+        durationMinutes: parsed.data.durationMinutes ?? 60,
+        daysOfWeek: [...new Set(parsed.data.daysOfWeek)].sort((a, b) => a - b),
+        reminderOffsetMinutes: parsed.data.reminderOffsetMinutes ?? null,
+        isActive: parsed.data.isActive ?? true,
+        pageId: parsed.data.pageId ?? null,
+        position: parsed.data.position ?? this.routines.length,
+        revision: 1,
+        createdAt: this.now,
+        updatedAt: this.now,
+        deletedAt: null,
+      };
+      this.routines.push(record);
+      return ok(this.#routineDetail(record), 201);
+    }
+
+    if (route === 'GET /routines/today') {
+      const day = query.get('date') ?? dayOf(this.now);
+      if (instantOfDay(day) === null) return fail(400, 'validation_error', 'Data inválida.');
+      const weekday = weekdayOf(day);
+      const items = this.routines
+        .filter(
+          (item) => item.deletedAt === null && item.isActive && item.daysOfWeek.includes(weekday),
+        )
+        .sort((a, b) => a.position - b.position || a.createdAt - b.createdAt)
+        .map((item) => this.#dayStatus(item, day));
+      return ok({ items });
+    }
+
+    const routineActionMatch = /^\/routines\/([^/]+)\/(steps|check)$/.exec(path);
+    if (routineActionMatch) {
+      const routineId = routineActionMatch[1];
+      const action = routineActionMatch[2];
+      const record = routineId === undefined ? undefined : this.#aliveRoutine(routineId);
+      if (!record) return fail(404, 'not_found', 'Rotina não encontrada.');
+      if (!isRecord(body)) return fail(400, 'validation_error', 'Corpo inválido.');
+
+      if (action === 'steps') {
+        const parsed = routineStepsInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Passos inválidos.');
+        if (parsed.data.baseRevision !== record.revision) {
+          return failWithDetails(409, 'conflict', 'A rotina mudou em outra aba.', {
+            currentRevision: record.revision,
+            updatedAt: record.updatedAt,
+          });
+        }
+        const kept: FakeRoutineStepRecord[] = [];
+        for (const [position, step] of parsed.data.steps.entries()) {
+          const existing =
+            step.id === undefined
+              ? undefined
+              : this.routineSteps.find(
+                  (item) =>
+                    item.id === step.id && item.routineId === record.id && item.deletedAt === null,
+                );
+          if (existing !== undefined) {
+            existing.title = step.title;
+            existing.durationMinutes = step.durationMinutes ?? null;
+            existing.position = position;
+            kept.push(existing);
+            continue;
+          }
+          const created: FakeRoutineStepRecord = {
+            id: this.id(),
+            routineId: record.id,
+            title: step.title,
+            durationMinutes: step.durationMinutes ?? null,
+            position,
+            deletedAt: null,
+          };
+          this.routineSteps.push(created);
+          kept.push(created);
+        }
+        // O passo que saiu da lista é excluído; a marcação antiga continua no histórico (4.5).
+        for (const item of this.routineSteps) {
+          if (item.routineId === record.id && item.deletedAt === null && !kept.includes(item)) {
+            item.deletedAt = this.now;
+          }
+        }
+        record.revision += 1;
+        record.updatedAt = this.now;
+        return ok(this.#routineDetail(record));
+      }
+
+      // action === 'check'
+      const parsed = routineCheckInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Marcação inválida.');
+      const step = this.routineSteps.find(
+        (item) =>
+          item.id === parsed.data.stepId && item.routineId === record.id && item.deletedAt === null,
+      );
+      if (!step) return fail(404, 'not_found', 'Passo não encontrado.');
+      const dayInstant = instantOfDay(parsed.data.day);
+      if (dayInstant === null) return fail(400, 'validation_error', 'Data inválida.');
+      if (Math.abs(dayInstant - dayStartOf(this.now)) > 366 * DAY_MS) {
+        return fail(400, 'validation_error', 'Dia fora do intervalo permitido.');
+      }
+      return ok(this.#writeCheck(record.id, step.id, parsed.data.day, parsed.data.checked));
+    }
+
+    const routineMatch = /^\/routines\/([^/]+)$/.exec(path);
+    if (routineMatch) {
+      const routineId = routineMatch[1];
+      const record = routineId === undefined ? undefined : this.#aliveRoutine(routineId);
+      if (!record) return fail(404, 'not_found', 'Rotina não encontrada.');
+      if (method === 'GET') return ok(this.#routineDetail(record));
+      if (method === 'PATCH') {
+        const parsed = routineUpdateInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Rotina inválida.');
+        if (parsed.data.baseRevision !== record.revision) {
+          return failWithDetails(409, 'conflict', 'A rotina mudou em outra aba.', {
+            currentRevision: record.revision,
+            updatedAt: record.updatedAt,
+          });
+        }
+        const data = parsed.data;
+        if (data.title !== undefined) record.title = data.title;
+        if (data.icon !== undefined) record.icon = data.icon;
+        if (data.startTime !== undefined) record.startTime = data.startTime;
+        if (data.durationMinutes !== undefined) record.durationMinutes = data.durationMinutes;
+        if (data.daysOfWeek !== undefined) {
+          record.daysOfWeek = [...new Set(data.daysOfWeek)].sort((a, b) => a - b);
+        }
+        if (data.reminderOffsetMinutes !== undefined) {
+          record.reminderOffsetMinutes = data.reminderOffsetMinutes;
+        }
+        if (data.isActive !== undefined) record.isActive = data.isActive;
+        if (data.pageId !== undefined) {
+          if (data.pageId !== null && !this.#alive(data.pageId)) {
+            return fail(404, 'not_found', 'Página não encontrada.');
+          }
+          record.pageId = data.pageId;
+        }
+        if (data.position !== undefined) record.position = data.position;
+        record.revision += 1;
+        record.updatedAt = this.now;
+        return ok(this.#routineDetail(record));
+      }
+      if (method === 'DELETE') {
+        record.deletedAt = this.now;
+        for (const step of this.routineSteps) {
+          if (step.routineId === record.id) step.deletedAt = this.now;
+        }
+        return ok({ ok: true });
+      }
+    }
+
+    /* ---------- Agenda (seção 5.1) ---------- */
+
+    if (route === 'GET /agenda/sources') return ok({ items: this.#agendaSources() });
+    if (route === 'GET /agenda/feed') return this.#agendaFeed(query);
 
     return fail(404, 'not_found', 'Rota não encontrada.');
   }
