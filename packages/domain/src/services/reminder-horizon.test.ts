@@ -1,0 +1,578 @@
+import path from 'node:path';
+import { eq } from 'drizzle-orm';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { EventCreateInput } from '@cupula/contracts';
+import {
+  eventExceptions,
+  events,
+  newId,
+  reminders as reminderTable,
+  routineChecks,
+  taskCompletions,
+} from '@cupula/db';
+import type { DatabaseHandle } from '@cupula/db';
+import { DiskFileStore } from '@cupula/storage';
+import { formatDay } from '../calendar-time.ts';
+import { Core } from '../core.ts';
+import type { Ctx, Logger } from '../ctx.ts';
+import { createRegistry } from '../entities.ts';
+import { IntegrityError } from '../errors.ts';
+import { cleanup, openVault, rawHandle } from '../test-helpers.ts';
+import type { OpenVault } from '../test-helpers.ts';
+import { createCalendarsService } from './calendars.ts';
+import { createEventsService } from './events.ts';
+import type { EventsService } from './events.ts';
+import { createNotificationsService } from './notifications.ts';
+import {
+  AGENDA_HISTORY_RETENTION_MS,
+  createReminderHorizonJob,
+  pruneAgendaHistory,
+  refreshReminderHorizon,
+} from './reminder-horizon.ts';
+import { createRemindersService } from './reminders.ts';
+import type { RemindersService } from './reminders.ts';
+import { createRoutinesService } from './routines.ts';
+import type { RoutinesService } from './routines.ts';
+import { createTasksService } from './tasks.ts';
+import type { TasksService } from './tasks.ts';
+
+/**
+ * Horizonte de lembretes, expansão de `rrule` do lembrete avulso, links de notificação e
+ * poda do histórico (contrato da fase 2, tarefa B6, S10, S13 e seções 2.11, 2.12, 2.14,
+ * 4.8 e 6.4).
+ */
+
+const TZ = 'America/Sao_Paulo';
+const DAY_MS = 24 * 60 * 60_000;
+const MINUTE_MS = 60_000;
+
+let env: OpenVault;
+let handle: DatabaseHandle;
+let core: Core;
+let ctx: Ctx;
+let eventsService: EventsService;
+let tasksService: TasksService;
+let routinesService: RoutinesService;
+let reminders: RemindersService;
+let notifications: ReturnType<typeof createNotificationsService>;
+let calendarId: string;
+let warns: string[];
+
+function recordingLogger(): Logger {
+  return {
+    info: () => undefined,
+    warn: (message) => {
+      warns.push(message);
+    },
+    error: () => undefined,
+  };
+}
+
+beforeEach(async () => {
+  env = await openVault();
+  ctx = env.ctx;
+  handle = await rawHandle(env.dataDir);
+  warns = [];
+  core = new Core({
+    handle,
+    registry: createRegistry(),
+    dataDir: env.dataDir,
+    fileStore: new DiskFileStore(path.join(env.dataDir, 'files-horizonte-teste')),
+    filesKey: Buffer.alloc(32, 7),
+    dbKey: Buffer.alloc(32, 8),
+    logger: recordingLogger(),
+    now: env.clock.now,
+  });
+  eventsService = createEventsService(core);
+  tasksService = createTasksService(core);
+  routinesService = createRoutinesService(core);
+  reminders = createRemindersService(core);
+  notifications = createNotificationsService(core);
+  calendarId = createCalendarsService(core).ensureDefault(ctx).id;
+});
+
+afterEach(() => {
+  handle.close();
+  cleanup();
+});
+
+function timedEvent(startAt: number, minutes: number[], overrides: Partial<EventCreateInput> = {}) {
+  return eventsService.create(ctx, {
+    calendarId,
+    title: 'Consulta',
+    allDay: false,
+    startAt,
+    endAt: startAt + 60 * MINUTE_MS,
+    timeZone: TZ,
+    reminderMinutes: minutes,
+    ...overrides,
+  });
+}
+
+function pendingOf(entityType: 'event' | 'task' | 'routine', entityId: string) {
+  return reminders.list(ctx, {
+    limit: 100,
+    entityType,
+    entityId,
+    status: 'pending',
+    source: entityType,
+  }).items;
+}
+
+describe('horizonte de lembretes (2.11)', () => {
+  it('cria uma linha por ocorrência, é idempotente e respeita o horizonte de 30 dias', () => {
+    const now = env.clock.now();
+    const startAt = now + 3 * 60 * MINUTE_MS;
+    const event = timedEvent(startAt, [10, 60]);
+
+    const first = refreshReminderHorizon(core, ctx);
+    expect(first).toMatchObject({ created: 2, removed: 0, pending: 2, capped: false });
+    const rows = pendingOf('event', event.id);
+    expect(rows.map((row) => row.dueAt).sort((a, b) => a - b)).toEqual([
+      startAt - 60 * MINUTE_MS,
+      startAt - 10 * MINUTE_MS,
+    ]);
+    expect(rows.map((row) => row.occurrenceAt)).toEqual([startAt, startAt]);
+
+    // Rodar de novo não duplica nem apaga.
+    expect(refreshReminderHorizon(core, ctx)).toMatchObject({
+      created: 0,
+      removed: 0,
+      pending: 2,
+      capped: false,
+    });
+    expect(pendingOf('event', event.id)).toHaveLength(2);
+
+    // Diária: 30 dias à frente, nunca além do horizonte.
+    const series = timedEvent(now + 60 * MINUTE_MS, [0], {
+      title: 'Diário',
+      endAt: now + 120 * MINUTE_MS,
+      rrule: 'FREQ=DAILY',
+    });
+    refreshReminderHorizon(core, ctx);
+    const seriesRows = pendingOf('event', series.id);
+    expect(seriesRows).toHaveLength(30);
+    expect(Math.max(...seriesRows.map((row) => row.occurrenceAt ?? 0))).toBeLessThan(
+      now + 30 * DAY_MS + 60 * MINUTE_MS,
+    );
+  });
+
+  it('apaga as pendentes ao editar o horário e ao apagar o evento, e recria as válidas', () => {
+    const startAt = env.clock.now() + 3 * 60 * MINUTE_MS;
+    const event = timedEvent(startAt, [10]);
+    refreshReminderHorizon(core, ctx);
+    expect(pendingOf('event', event.id)).toHaveLength(1);
+
+    const moved = startAt + 2 * 60 * MINUTE_MS;
+    eventsService.update(ctx, event.id, {
+      baseRevision: event.revision,
+      startAt: moved,
+      endAt: moved + 60 * MINUTE_MS,
+    });
+    expect(refreshReminderHorizon(core, ctx)).toMatchObject({
+      created: 1,
+      removed: 1,
+      pending: 1,
+    });
+    expect(pendingOf('event', event.id).map((row) => row.dueAt)).toEqual([moved - 10 * MINUTE_MS]);
+
+    eventsService.delete(ctx, event.id, { scope: 'all' });
+    expect(refreshReminderHorizon(core, ctx)).toMatchObject({
+      created: 0,
+      removed: 1,
+      pending: 0,
+    });
+    expect(pendingOf('event', event.id)).toHaveLength(0);
+  });
+
+  it('não apaga pendente vencida e ainda não disparada; o disparo continua no `fire`', () => {
+    const now = env.clock.now();
+    const event = timedEvent(now + 60 * MINUTE_MS, []);
+    const reminder = reminders.createForOccurrence(ctx, {
+      title: 'Consulta',
+      dueAt: now - 10 * MINUTE_MS,
+      occurrenceAt: now - 5 * MINUTE_MS,
+      entityType: 'event',
+      entityId: event.id,
+    });
+    if (reminder === null) {
+      throw new Error('Esperava a linha de lembrete da ocorrência.');
+    }
+
+    // O horizonte só reconcilia ocorrência futura (2.11): a vencida fica para o `fire`.
+    expect(refreshReminderHorizon(core, ctx)).toMatchObject({ removed: 0, pending: 1 });
+    expect(pendingOf('event', event.id)).toHaveLength(1);
+
+    expect(reminders.fireDue(ctx)).toEqual({ fired: 1 });
+    expect(notifications.list(ctx, { limit: 10, unreadOnly: false }).items[0]).toMatchObject({
+      reminderId: reminder.id,
+    });
+  });
+
+  it('cobre rotina pelos dias da semana e pelo deslocamento próprio', () => {
+    const today = formatDay(env.clock.now(), TZ);
+    const routine = routinesService.create(ctx, {
+      title: 'Rotina da manhã',
+      startTime: '23:00',
+      daysOfWeek: [0, 1, 2, 3, 4, 5, 6],
+      reminderOffsetMinutes: 15,
+    });
+
+    refreshReminderHorizon(core, ctx);
+    const rows = pendingOf('routine', routine.id);
+    expect(rows.length).toBeGreaterThanOrEqual(29);
+    expect(rows[0]?.dueAt).toBe((rows[0]?.occurrenceAt ?? 0) - 15 * MINUTE_MS);
+    expect(rows.every((row) => formatDay(row.occurrenceAt ?? 0, TZ) >= today)).toBe(true);
+    expect(rows.every((row) => row.title === 'Rotina da manhã')).toBe(true);
+    // Rotina inativa não gera lembrete.
+    routinesService.update(ctx, routine.id, {
+      baseRevision: routine.revision,
+      isActive: false,
+    });
+    expect(refreshReminderHorizon(core, ctx)).toMatchObject({
+      created: 0,
+      removed: rows.length,
+    });
+  });
+
+  it('para de criar no teto e o job grava a contagem sem dado do item', async () => {
+    const startAt = env.clock.now() + 5 * 60 * MINUTE_MS;
+    timedEvent(startAt, [10, 60, 120]);
+
+    const result = refreshReminderHorizon(core, ctx, { maxPending: 2 });
+    expect(result).toMatchObject({ created: 2, pending: 2, capped: true });
+
+    // Com o teto atingido, o job falha; a mensagem leva a contagem e nada do item.
+    const job = createReminderHorizonJob(core, { maxPending: 2 });
+    const run = {
+      id: 'job-1',
+      kind: 'agenda.reminder_horizon',
+      userId: ctx.userId,
+      payload: null,
+      attempts: 1,
+    };
+    try {
+      await job(run, ctx);
+      throw new Error('o job deveria falhar no teto');
+    } catch (error) {
+      expect(error).toBeInstanceOf(IntegrityError);
+      expect((error as Error).message).toContain('2 pendentes');
+      expect((error as Error).message).not.toContain('Consulta');
+    }
+  });
+});
+
+describe('soneca por ocorrência (2.11)', () => {
+  it('adiar uma ocorrência não arma nem adia as outras', () => {
+    const now = env.clock.now();
+    const event = timedEvent(now + 60 * MINUTE_MS, []);
+    const first = reminders.createForOccurrence(ctx, {
+      title: 'Consulta',
+      dueAt: now - 10 * MINUTE_MS,
+      occurrenceAt: now - 5 * MINUTE_MS,
+      entityType: 'event',
+      entityId: event.id,
+    });
+    const second = reminders.createForOccurrence(ctx, {
+      title: 'Consulta',
+      dueAt: now - 10 * MINUTE_MS,
+      occurrenceAt: now - 4 * MINUTE_MS,
+      entityType: 'event',
+      entityId: event.id,
+    });
+    if (first === null || second === null) {
+      throw new Error('Esperava as duas linhas de ocorrência.');
+    }
+
+    reminders.update(ctx, first.id, { snoozedUntil: now + 60 * MINUTE_MS });
+    expect(reminders.fireDue(ctx)).toEqual({ fired: 1 });
+    expect(
+      notifications
+        .list(ctx, { limit: 10, unreadOnly: false })
+        .items.map((item) => item.reminderId),
+    ).toEqual([second.id]);
+
+    // A adiada continua pendente e só dispara depois da soneca.
+    env.clock.advance(61 * MINUTE_MS);
+    expect(reminders.fireDue(ctx)).toEqual({ fired: 1 });
+    expect(
+      notifications
+        .list(ctx, { limit: 10, unreadOnly: false })
+        .items.map((item) => item.reminderId),
+    ).toContain(first.id);
+  });
+  it('não avisa lembrete de item apagado: a pendente vencida é descartada', () => {
+    const now = env.clock.now();
+    const occurrenceAt = now + 60 * MINUTE_MS;
+    const event = timedEvent(occurrenceAt, []);
+    reminders.createForOccurrence(ctx, {
+      entityType: 'event',
+      entityId: event.id,
+      title: 'Consulta',
+      occurrenceAt,
+      dueAt: now - 1,
+    });
+    eventsService.delete(ctx, event.id, { scope: 'all' });
+
+    expect(reminders.fireDue(ctx)).toEqual({ fired: 0 });
+    expect(pendingOf('event', event.id)).toEqual([]);
+    expect(notifications.list(ctx, { limit: 10, unreadOnly: false }).items).toEqual([]);
+  });
+
+  it('a soneca vale por ocorrência: adiar uma não adia a outra', () => {
+    const now = env.clock.now();
+    const occurrenceAt = now + 60 * MINUTE_MS;
+    const event = timedEvent(occurrenceAt, []);
+    for (const offset of [0, 60 * MINUTE_MS]) {
+      reminders.createForOccurrence(ctx, {
+        entityType: 'event',
+        entityId: event.id,
+        title: 'Consulta',
+        occurrenceAt: occurrenceAt + offset,
+        dueAt: now - 1,
+      });
+    }
+    const [first, second] = pendingOf('event', event.id);
+    if (first === undefined || second === undefined) {
+      throw new Error('faltaram os lembretes da ocorrência');
+    }
+
+    reminders.update(ctx, first.id, { snoozedUntil: now + 30 * MINUTE_MS });
+    expect(reminders.fireDue(ctx)).toEqual({ fired: 1 });
+    expect(reminders.list(ctx, { limit: 10, status: 'fired' }).items.map((row) => row.id)).toEqual([
+      second.id,
+    ]);
+
+    env.clock.advance(30 * MINUTE_MS);
+    expect(reminders.fireDue(ctx)).toEqual({ fired: 1 });
+    expect(
+      reminders
+        .list(ctx, { limit: 10, status: 'fired' })
+        .items.map((row) => row.id)
+        .sort(),
+    ).toEqual([first.id, second.id].sort());
+  });
+});
+
+describe('expansão de rrule do lembrete avulso (2.12 e S10)', () => {
+  it('dispara e move due_at para a próxima ocorrência depois de agora', () => {
+    const now = env.clock.now();
+    const reminder = reminders.create(ctx, {
+      title: 'Revisão semanal',
+      dueAt: now,
+      rrule: 'FREQ=WEEKLY',
+    });
+    expect(reminder.occurrenceAt).toBe(now);
+
+    expect(reminders.fireDue(ctx)).toEqual({ fired: 1 });
+    expect(reminders.list(ctx, { limit: 10 }).items[0]).toMatchObject({
+      id: reminder.id,
+      status: 'pending',
+      dueAt: now + 7 * DAY_MS,
+    });
+
+    env.clock.advance(7 * DAY_MS);
+    expect(reminders.fireDue(ctx)).toEqual({ fired: 1 });
+    expect(reminders.list(ctx, { limit: 10 }).items[0]).toMatchObject({
+      status: 'pending',
+      dueAt: now + 14 * DAY_MS,
+    });
+  });
+
+  it('quando COUNT acaba, o lembrete vira fired', () => {
+    const now = env.clock.now();
+    const reminder = reminders.create(ctx, {
+      title: 'Duas vezes',
+      dueAt: now - 1,
+      rrule: 'FREQ=DAILY;COUNT=2',
+    });
+    expect(reminders.fireDue(ctx)).toEqual({ fired: 1 });
+    expect(reminders.list(ctx, { limit: 10 }).items[0]).toMatchObject({ status: 'pending' });
+
+    env.clock.advance(DAY_MS);
+    expect(reminders.fireDue(ctx)).toEqual({ fired: 1 });
+    expect(reminders.list(ctx, { limit: 10 }).items[0]).toMatchObject({
+      id: reminder.id,
+      status: 'fired',
+    });
+  });
+
+  it('grava a regra do lembrete avulso em forma canônica (6.1)', () => {
+    const now = env.clock.now();
+    const created = reminders.create(ctx, {
+      title: 'Revisão',
+      dueAt: now + MINUTE_MS,
+      rrule: 'FREQ=WEEKLY;BYDAY=MO,WE;INTERVAL=1',
+    });
+    expect(created.rrule).toBe('FREQ=WEEKLY;BYDAY=MO,WE');
+
+    const updated = reminders.update(ctx, created.id, {
+      dueAt: now + 2 * MINUTE_MS,
+      rrule: 'FREQ=DAILY;INTERVAL=2',
+    });
+    expect(updated.rrule).toBe('FREQ=DAILY;INTERVAL=2');
+    expect(updated.occurrenceAt).toBe(now + 2 * MINUTE_MS);
+  });
+
+  it('S10: regra antiga inválida não derruba o laço, marca fired e não vaza a regra no log', () => {
+    const now = env.clock.now();
+    // Dado antigo da fase 0: gravado sem validação, direto no banco. A escrita pelo serviço
+    // recusaria `FREQ=MINUTELY` (6.1), e é por isso que o cenário precisa da linha crua.
+    const invalidId = newId();
+    handle.db
+      .insert(reminderTable)
+      .values({
+        id: invalidId,
+        userId: ctx.userId,
+        createdAt: now,
+        updatedAt: now,
+        title: 'Regra quebrada',
+        dueAt: now - 2,
+        occurrenceAt: now - 2,
+        rrule: 'FREQ=MINUTELY',
+        status: 'pending',
+      })
+      .run();
+    const healthy = reminders.create(ctx, { title: 'Saudável', dueAt: now - 1 });
+
+    // O laço segue com o segundo lembrete mesmo com o primeiro inválido.
+    expect(reminders.fireDue(ctx)).toEqual({ fired: 2 });
+    const fired = reminders.list(ctx, { limit: 10, status: 'fired' }).items;
+    expect(fired.map((row) => row.id).sort()).toEqual([invalidId, healthy.id].sort());
+
+    expect(warns).toHaveLength(1);
+    expect(warns[0]).not.toContain('MINUTELY');
+    expect(warns[0]).not.toContain('Regra quebrada');
+    // As duas notificações saíram: o aviso perdido não é silencioso.
+    expect(
+      notifications
+        .list(ctx, { limit: 10, unreadOnly: false })
+        .items.map((item) => item.title)
+        .sort(),
+    ).toEqual(['Regra quebrada', 'Saudável']);
+  });
+});
+
+describe('link da notificação (2.14 e S13)', () => {
+  it('monta o destino de evento, tarefa e rotina no servidor, sem texto do usuário', () => {
+    const now = env.clock.now();
+    const occurrenceAt = now + 60 * MINUTE_MS;
+    const day = formatDay(occurrenceAt, TZ);
+    const event = timedEvent(occurrenceAt, []);
+    const task = tasksService.create(ctx, { title: 'Comprar café' });
+    const routine = routinesService.create(ctx, {
+      title: 'Alongar',
+      startTime: '07:00',
+      daysOfWeek: [1],
+    });
+
+    for (const [entityType, entityId, title] of [
+      ['event', event.id, 'Consulta'],
+      ['task', task.id, 'Comprar café'],
+      ['routine', routine.id, 'Alongar'],
+    ] as const) {
+      reminders.createForOccurrence(ctx, {
+        entityType,
+        entityId,
+        title,
+        occurrenceAt,
+        dueAt: now - 1,
+      });
+    }
+    expect(reminders.fireDue(ctx)).toEqual({ fired: 3 });
+
+    const links = new Map(
+      notifications
+        .list(ctx, { limit: 10, unreadOnly: false })
+        .items.map((item) => [item.title, item.link]),
+    );
+    expect(links.get('Consulta')).toBe(`/calendario?evento=${event.id}&data=${day}`);
+    expect(links.get('Comprar café')).toBe(`/calendario/tarefas?tarefa=${task.id}`);
+    expect(links.get('Alongar')).toBe(`/calendario/rotinas?rotina=${routine.id}&dia=${day}`);
+    for (const link of links.values()) {
+      expect(link).not.toContain(' ');
+      expect(link).not.toContain('Comprar');
+    }
+  });
+});
+
+describe('poda do histórico (4.8 e 6.4)', () => {
+  it('apaga conclusões e marcações com mais de 2 anos e mantém as recentes', () => {
+    const now = env.clock.now();
+    const task = tasksService.create(ctx, { title: 'Tarefa' });
+    const routine = routinesService.create(ctx, {
+      title: 'Rotina',
+      startTime: '07:00',
+      daysOfWeek: [1],
+    });
+    const withSteps = routinesService.replaceSteps(ctx, routine.id, {
+      baseRevision: routine.revision,
+      steps: [{ title: 'Beber água' }],
+    });
+    const stepId = withSteps.steps[0]?.id;
+    if (stepId === undefined) {
+      throw new Error('faltou o passo');
+    }
+
+    const old = now - AGENDA_HISTORY_RETENTION_MS - DAY_MS;
+    for (const completedAt of [old, now]) {
+      handle.db
+        .insert(taskCompletions)
+        .values({
+          userId: ctx.userId,
+          createdAt: completedAt,
+          updatedAt: completedAt,
+          taskId: task.id,
+          occurrenceAt: completedAt,
+          completedAt,
+        })
+        .run();
+      handle.db
+        .insert(routineChecks)
+        .values({
+          userId: ctx.userId,
+          createdAt: completedAt,
+          updatedAt: completedAt,
+          routineId: routine.id,
+          stepId,
+          day: formatDay(completedAt, TZ),
+          checkedAt: completedAt,
+        })
+        .run();
+    }
+
+    expect(pruneAgendaHistory(core, ctx)).toEqual({
+      taskCompletions: 1,
+      routineChecks: 1,
+      eventExceptions: 0,
+    });
+    expect(handle.db.select().from(taskCompletions).all()).toHaveLength(1);
+    expect(handle.db.select().from(routineChecks).all()).toHaveLength(1);
+  });
+
+  it('apaga exceções de séries excluídas há mais de 30 dias', () => {
+    const now = env.clock.now();
+    const startAt = now + 60 * MINUTE_MS;
+    const event = timedEvent(startAt, [], { rrule: 'FREQ=WEEKLY' });
+    eventsService.delete(ctx, event.id, { scope: 'all' });
+    handle.db
+      .update(events)
+      .set({ deletedAt: now - 40 * DAY_MS })
+      .where(eq(events.id, event.id))
+      .run();
+    handle.db
+      .insert(eventExceptions)
+      .values({
+        userId: ctx.userId,
+        createdAt: now,
+        updatedAt: now,
+        eventId: event.id,
+        recurrenceAt: startAt,
+        kind: 'cancelled',
+      })
+      .run();
+
+    expect(pruneAgendaHistory(core, ctx)).toMatchObject({ eventExceptions: 1 });
+    expect(handle.db.select().from(eventExceptions).all()).toEqual([]);
+  });
+});

@@ -437,6 +437,8 @@ describe('system/jobs', () => {
     const { app, cookie } = await signedIn();
     const jobs = await readItems(await call(app, `${API}/system/jobs`, { cookie }));
     expect(jobs.map((job) => job.kind).sort()).toEqual([
+      'agenda.prune',
+      'agenda.reminder_horizon',
       'backup.daily',
       'files.orphans',
       'notes.purge_deleted',

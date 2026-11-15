@@ -49,6 +49,7 @@ import {
 import type { PagesService } from './pages.ts';
 import { createRemindersService } from './reminders.ts';
 import type { RemindersService } from './reminders.ts';
+import { createAgendaPruneJob, createReminderHorizonJob } from './reminder-horizon.ts';
 import { createRoutinesService } from './routines.ts';
 import type { RoutinesService } from './routines.ts';
 import { createSearchService } from './search.ts';
@@ -237,6 +238,10 @@ export function registerDefaultJobs(
     JOB_KINDS.notesPurgeDeleted,
     createNotesPurgeDeletedJob(core, (ctx, id) => services.pages.purge(ctx, id)),
   );
+
+  // B6 (seção 4.8): horizonte de 30 dias dos lembretes de item e poda de 2 anos.
+  scheduler.register(JOB_KINDS.agendaReminderHorizon, createReminderHorizonJob(core));
+  scheduler.register(JOB_KINDS.agendaPrune, createAgendaPruneJob(core));
 }
 
 /** Cria as tarefas recorrentes do usuário que ainda não existirem. */
@@ -252,6 +257,8 @@ export function ensureDefaultJobs(scheduler: Scheduler, core: Core, userId: stri
   scheduler.ensureJob(userId, JOB_KINDS.sessionsCleanup, now);
   scheduler.ensureJob(userId, JOB_KINDS.filesOrphans, now);
   scheduler.ensureJob(userId, JOB_KINDS.notesPurgeDeleted, now);
+  scheduler.ensureJob(userId, JOB_KINDS.agendaReminderHorizon, now);
+  scheduler.ensureJob(userId, JOB_KINDS.agendaPrune, now);
 }
 
 export type {

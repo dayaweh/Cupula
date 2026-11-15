@@ -1,20 +1,21 @@
 import path from 'node:path';
 import { and, eq, inArray } from 'drizzle-orm';
 import { DEFAULT_SETTINGS, settingsSchema } from '@cupula/contracts';
-import type { Settings, SettingsPatch } from '@cupula/contracts';
-import { jobs, notDeleted, scoped, settings, touch, users } from '@cupula/db';
-import type { CupulaDatabase, JsonValue } from '@cupula/db';
+import type { CalendarSettings, Settings, SettingsPatch } from '@cupula/contracts';
+import { calendars, jobs, notDeleted, scoped, settings, touch, users } from '@cupula/db';
+import type { CupulaDatabase, JsonObject, JsonValue } from '@cupula/db';
+import { DEFAULT_TIME_ZONE, assertSupportedTimeZone } from '../calendar-time.ts';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
 import { validateBackupDir } from '../backup-dir.ts';
-import { ForbiddenError, ValidationError } from '../errors.ts';
+import { ForbiddenError, NotFoundError, ValidationError } from '../errors.ts';
 import { FILES_DIR } from '../paths.ts';
 import { toJsonObject } from '../registry.ts';
 import { nextTimeOfDay } from '../time.ts';
 
 export const BACKUP_JOB_KIND = 'backup.daily';
 
-const KEYS = ['theme', 'density', 'locale', 'autoLockMinutes', 'backup'] as const;
+const KEYS = ['theme', 'density', 'locale', 'autoLockMinutes', 'backup', 'calendar'] as const;
 type SettingKey = (typeof KEYS)[number];
 
 /** Lê as preferências gravadas e completa com os padrões. Valor gravado inválido é ignorado. */
@@ -36,6 +37,10 @@ export function readSettings(db: CupulaDatabase, userId: string): Settings {
     }
   }
   const result = settingsSchema.parse(merged);
+  // O fuso do usuário é uma verdade só, em `users.timezone` (3.6): o bloco de settings
+  // reflete a coluna e nunca guarda uma segunda cópia. `null` = padrão do produto.
+  const zone = userTimeZone(db, userId);
+  result.calendar = { ...result.calendar, timeZone: zone === DEFAULT_TIME_ZONE ? null : zone };
   // Pasta gravada que não passa na regra (banco antigo ou importação adulterada) volta à
   // padrão: o backup nunca sai para um destino que a tela recusaria.
   if (result.backup.dir !== null) {
@@ -84,6 +89,19 @@ export function userTimeZone(db: CupulaDatabase, userId: string): string {
 
 export const REAUTH_REQUIRED_MESSAGE = 'Confirme a senha mestra para trocar a pasta de backup.';
 
+/**
+ * Bloco `calendar` como vai para `settings.value_json` (3.6). O fuso **não** entra: a
+ * verdade dele é `users.timezone`, e duplicar aqui recriaria o defeito que a fase 0 apontou.
+ */
+function storedCalendar(calendar: CalendarSettings): JsonObject {
+  return {
+    weekStartsOn: calendar.weekStartsOn,
+    hiddenSources: [...calendar.hiddenSources],
+    defaultCalendarId: calendar.defaultCalendarId,
+    timeZone: null,
+  };
+}
+
 export interface SettingsPatchOptions {
   /**
    * A senha mestra foi conferida nesta mesma requisição (`Vault.updateSettings`). Sem isso,
@@ -124,8 +142,19 @@ export function createSettingsService(core: Core): SettingsService {
     }
   }
 
+  function assertCalendar(ctx: Ctx, calendarId: string): void {
+    const row = core.db
+      .select({ id: calendars.id })
+      .from(calendars)
+      .where(and(scoped(calendars, ctx.userId), eq(calendars.id, calendarId)))
+      .get();
+    if (row === undefined) {
+      throw new NotFoundError('Calendário não encontrado.');
+    }
+  }
+
   function applyPatch(ctx: Ctx, current: Settings, input: SettingsPatch): Settings {
-    const { backup: backupPatch, ...simple } = input;
+    const { backup: backupPatch, calendar: calendarPatch, ...simple } = input;
     const next: Settings = { ...current };
     if (simple.theme !== undefined) next.theme = simple.theme;
     if (simple.density !== undefined) next.density = simple.density;
@@ -139,7 +168,47 @@ export function createSettingsService(core: Core): SettingsService {
         dir: backupPatch.dir === undefined ? current.backup.dir : backupPatch.dir,
       };
     }
+    if (calendarPatch !== undefined) {
+      const calendar: CalendarSettings = {
+        weekStartsOn: calendarPatch.weekStartsOn ?? current.calendar.weekStartsOn,
+        hiddenSources: calendarPatch.hiddenSources ?? current.calendar.hiddenSources,
+        defaultCalendarId:
+          calendarPatch.defaultCalendarId === undefined
+            ? current.calendar.defaultCalendarId
+            : calendarPatch.defaultCalendarId,
+        timeZone:
+          calendarPatch.timeZone === undefined ? current.calendar.timeZone : calendarPatch.timeZone,
+      };
+      if (calendar.defaultCalendarId !== null) {
+        assertCalendar(ctx, calendar.defaultCalendarId);
+      }
+      if (calendar.timeZone !== null) {
+        // Defesa em profundidade: o contrato valida a forma (S4); o domínio confere a lista
+        // IANA do processo antes de gravar em `users.timezone` (6.2).
+        assertSupportedTimeZone(calendar.timeZone);
+      }
+      // `timeZone` no bloco é **a** forma de editar `users.timezone` (3.6): grava na coluna,
+      // e `readSettings` devolve o valor de lá.
+      if (calendar.timeZone !== current.calendar.timeZone) {
+        const now = ctx.now();
+        core.db
+          .update(users)
+          .set({ timezone: calendar.timeZone ?? DEFAULT_TIME_ZONE, ...touch(now) })
+          .where(and(eq(users.id, ctx.userId), notDeleted(users)))
+          .run();
+      }
+      next.calendar = calendar;
+    }
     for (const key of KEYS) {
+      if (key === 'calendar') {
+        if (
+          JSON.stringify(storedCalendar(next.calendar)) !==
+          JSON.stringify(storedCalendar(current.calendar))
+        ) {
+          writeKey(ctx, key, storedCalendar(next.calendar));
+        }
+        continue;
+      }
       if (JSON.stringify(next[key]) !== JSON.stringify(current[key])) {
         writeKey(ctx, key, next[key]);
       }

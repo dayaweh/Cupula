@@ -3,6 +3,7 @@ import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle
 import { docToPlainText, editorDocSchema, MAX_PAGE_DEPTH, NOTE_LIMITS } from '@cupula/contracts';
 import type {
   EditorDoc,
+  EventSummary,
   PageAncestor,
   PageContentResult,
   PageCreateInput,
@@ -14,26 +15,41 @@ import type {
   PageSummary,
   PageTrashQuery,
   PageUpdateInput,
+  Reminder,
+  TaskSummary,
 } from '@cupula/contracts';
 import {
+  events,
   files,
   newId,
   noteTemplates,
   pageContents,
   pages,
+  reminders,
+  routines,
   scoped,
   softDelete,
   restore as restoreRow,
   tagNameKey,
+  tasks,
   touch,
 } from '@cupula/db';
-import type { CupulaDatabase, JsonObject, JsonValue, Page as PageRow } from '@cupula/db';
+import type {
+  CalendarEvent,
+  CupulaDatabase,
+  JsonObject,
+  JsonValue,
+  Page as PageRow,
+  Reminder as ReminderRow,
+  Task as TaskRow,
+} from '@cupula/db';
 import type { Core } from '../core.ts';
 import { afterKeyCursor, toKeyPage } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
 import { ConflictError, IntegrityError, NotFoundError, ValidationError } from '../errors.ts';
 import { assertBelowLimit, toJsonObject } from '../registry.ts';
 import type { UndoHandler } from '../registry.ts';
+import { toEventSummary } from './events-occurrences.ts';
 import { createPageLinksService } from './page-links.ts';
 import { assertDocumentFileRefs, createPagesContentService } from './pages-content.ts';
 import type { AutoVersionFn, PageContentSaveInput, PageExport } from './pages-content.ts';
@@ -60,6 +76,8 @@ const ALREADY_TRASHED_MESSAGE = 'Esta página já está na lixeira.';
 const ALREADY_ACTIVE_MESSAGE = 'Esta página já está ativa.';
 const PARENT_TRASHED_MESSAGE = 'A página-mãe continua na lixeira.';
 const MISSING_MESSAGE = 'Página não encontrada.';
+/** Mesma recusa de `pages-content.ts`: só se purga o que já está na lixeira. */
+const NOT_TRASHED_MESSAGE = 'Mova a nota para a lixeira antes de excluir de vez.';
 
 /** Capa de página: só imagem raster (seção 6.3). SVG fica de fora mesmo com `fileId` válido. */
 const COVER_MIME_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/avif']);
@@ -568,6 +586,127 @@ export const pageTrashUndo: UndoHandler = {
 };
 
 /* ------------------------------------------------------------------------------------------------
+ * Itens da nota: painel "itens desta nota" e purga (contrato da fase 2, 2.13, 4.7, I5 e S11)
+ * ---------------------------------------------------------------------------------------------- */
+
+/** Teto de cada lista do painel da nota (2.13). */
+const ATTACHED_LIMIT = 50;
+
+/** `GET /pages/:id/attached`: o que está ligado à nota, por `page_id` (2.13). */
+export interface PageAttached {
+  readonly tasks: TaskSummary[];
+  readonly events: EventSummary[];
+  readonly reminders: Reminder[];
+}
+
+function attachedTask(row: TaskRow): TaskSummary {
+  return {
+    id: row.id,
+    title: row.title,
+    dueAt: row.dueAt,
+    dueDate: row.dueDate,
+    priority: row.priority,
+    status: row.status,
+    completedAt: row.completedAt,
+    rrule: row.rrule,
+    estimateMinutes: row.estimateMinutes,
+    parentId: row.parentId,
+    position: row.position,
+    pageId: row.pageId,
+    lifeAreaId: row.lifeAreaId,
+    projectId: row.projectId,
+    revision: row.revision,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+function attachedReminder(row: ReminderRow): Reminder {
+  return {
+    id: row.id,
+    title: row.title,
+    dueAt: row.dueAt,
+    rrule: row.rrule,
+    status: row.status,
+    snoozedUntil: row.snoozedUntil,
+    entityType: row.entityType,
+    entityId: row.entityId,
+    blockId: row.blockId,
+    occurrenceAt: row.occurrenceAt,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+/**
+ * Purga de nota **desliga** a ligação e mantém o item (2.13): apagar uma nota não pode
+ * apagar compromisso de agenda nem tarefa. Roda antes da exclusão das linhas de `pages`
+ * porque `page_id` tem chave estrangeira para elas. A revisão sobe: é alteração real e o
+ * cliente com a revisão antiga recebe `409` em vez de sobrescrever.
+ */
+function unlinkPageItems(
+  core: Core,
+  userId: string,
+  pageIds: readonly string[],
+  now: number,
+): void {
+  if (pageIds.length === 0) {
+    return;
+  }
+  const ids = [...pageIds];
+  core.db
+    .update(tasks)
+    .set({ pageId: null, revision: sql`${tasks.revision} + 1`, ...touch(now) })
+    .where(and(eq(tasks.userId, userId), inArray(tasks.pageId, ids)))
+    .run();
+  core.db
+    .update(events)
+    .set({ pageId: null, revision: sql`${events.revision} + 1`, ...touch(now) })
+    .where(and(eq(events.userId, userId), inArray(events.pageId, ids)))
+    .run();
+  core.db
+    .update(routines)
+    .set({ pageId: null, revision: sql`${routines.revision} + 1`, ...touch(now) })
+    .where(and(eq(routines.userId, userId), inArray(routines.pageId, ids)))
+    .run();
+}
+
+function attachedOf(db: CupulaDatabase, userId: string, pageId: string): PageAttached {
+  const taskRows = db
+    .select()
+    .from(tasks)
+    .where(and(scoped(tasks, userId), eq(tasks.pageId, pageId)))
+    .orderBy(asc(tasks.position), asc(tasks.id))
+    .limit(ATTACHED_LIMIT)
+    .all();
+  const eventRows: CalendarEvent[] = db
+    .select()
+    .from(events)
+    .where(and(scoped(events, userId), eq(events.pageId, pageId)))
+    .orderBy(asc(events.startAt), asc(events.id))
+    .limit(ATTACHED_LIMIT)
+    .all();
+  const reminderRows = db
+    .select()
+    .from(reminders)
+    .where(
+      and(
+        scoped(reminders, userId),
+        eq(reminders.entityType, 'page'),
+        eq(reminders.entityId, pageId),
+      ),
+    )
+    .orderBy(asc(reminders.dueAt), asc(reminders.id))
+    .limit(ATTACHED_LIMIT)
+    .all();
+  return {
+    tasks: taskRows.map(attachedTask),
+    events: eventRows.map(toEventSummary),
+    reminders: reminderRows.map(attachedReminder),
+  };
+}
+
+/* ------------------------------------------------------------------------------------------------
  * Serviço
  * ---------------------------------------------------------------------------------------------- */
 
@@ -613,6 +752,8 @@ export interface PagesService {
   purge(ctx: Ctx, id: string): Promise<PagePurgeResult>;
   /** Esvazia a lixeira; a confirmação é da tela (seção 2.9). */
   emptyTrash(ctx: Ctx): Promise<PagePurgeResult>;
+  /** Tarefas, eventos e lembretes presos à nota (fase 2, 2.13 e I5). */
+  attached(ctx: Ctx, id: string): PageAttached;
   /** Markdown de uma nota (`GET /pages/:id/export.md`, seção 2.14). */
   exportMarkdown(ctx: Ctx, id: string): PageExport;
 }
@@ -1101,8 +1242,34 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
     },
 
     saveContent: (ctx, id, input) => content.saveContent(ctx, id, input),
-    purge: (ctx, id) => content.purge(ctx, id),
-    emptyTrash: (ctx) => content.emptyTrash(ctx),
+    async purge(ctx, id) {
+      // A subárvore inteira é lida antes da purga: são as páginas cujo `page_id` será desligado.
+      const ids = subtreeRows(db, ctx.userId, id).map((child) => child.id);
+      const row = findAny(db, ctx.userId, id);
+      if (row.deletedAt === null) {
+        throw new ConflictError(NOT_TRASHED_MESSAGE);
+      }
+      unlinkPageItems(core, ctx.userId, ids, ctx.now());
+      return content.purge(ctx, id);
+    },
+    async emptyTrash(ctx) {
+      const rows = db
+        .select({ id: pages.id })
+        .from(pages)
+        .where(and(eq(pages.userId, ctx.userId), isNotNull(pages.deletedAt)))
+        .all();
+      unlinkPageItems(
+        core,
+        ctx.userId,
+        rows.map((row) => row.id),
+        ctx.now(),
+      );
+      return content.emptyTrash(ctx);
+    },
+    attached(ctx, id) {
+      findLive(db, ctx.userId, id);
+      return attachedOf(db, ctx.userId, id);
+    },
     exportMarkdown: (ctx, id) => content.exportMarkdown(ctx, id),
   };
 }

@@ -1,0 +1,420 @@
+import { and, eq, inArray, isNotNull, lt, ne } from 'drizzle-orm';
+import {
+  eventExceptions,
+  events,
+  reminders,
+  routineChecks,
+  routines,
+  scoped,
+  taskCompletions,
+} from '@cupula/db';
+import {
+  addDays,
+  formatDay,
+  resolveTimeZone,
+  weekdayOfDay,
+  zonedDateTimeToInstant,
+} from '../calendar-time.ts';
+import type { Core } from '../core.ts';
+import type { Ctx } from '../ctx.ts';
+import { IntegrityError } from '../errors.ts';
+import { defaultRecurrenceLimits, expandSeries } from '../recurrence.ts';
+import type { SeriesException, SeriesInput } from '../recurrence.ts';
+import type { JobHandler } from '../scheduler.ts';
+import { listExceptionRows } from './events-occurrences.ts';
+import { createRemindersService } from './reminders.ts';
+import type { ReminderItemType } from './reminders.ts';
+import { userTimeZone } from './settings.ts';
+
+/**
+ * Horizonte de lembretes e poda do histórico da agenda (contrato da fase 2, seções 2.9, 2.11,
+ * 2.12, 4.8 e 6.4).
+ *
+ * O job `agenda.reminder_horizon` garante **uma linha em `reminders` por ocorrência futura
+ * dentro de 30 dias** (decisão 6 do dono). Ele é idempotente pelo índice único parcial
+ * `(user_id, entity_type, entity_id, occurrence_at, due_at)` e reconciliador: o que deixou de
+ * existir — item apagado, ocorrência cancelada, horário ou offset alterado — é apagado
+ * (`deleted_at`) e recriado no ciclo seguinte. Linha já disparada nunca volta (senão a pessoa
+ * receberia o aviso duas vezes).
+ *
+ * A geração é **estado derivado**: nenhuma das operações é desfazível (2.9). O único caminho
+ * que cria notificação continua sendo `reminders.fire` (2.11), e é por isso que este arquivo
+ * não escreve em `notifications`.
+ */
+
+/** Horizonte do job: 30 dias à frente (2.11 e decisão 6 do dono). */
+export const REMINDER_HORIZON_DAYS = 30;
+
+/** Teto de linhas pendentes por usuário (2.11 e 6.4). */
+export const MAX_PENDING_OCCURRENCE_REMINDERS = 2_000;
+
+/** Histórico de conclusão e de marcação de passo fica guardado por 2 anos (6.4). */
+export const AGENDA_HISTORY_RETENTION_MS = 2 * 365 * 24 * 60 * 60_000;
+
+/** Exceção de série excluída some depois de 30 dias (4.8). */
+export const DELETED_SERIES_EXCEPTION_RETENTION_MS = 30 * 24 * 60 * 60_000;
+
+const DAY_MS = 24 * 60 * 60_000;
+const HOUR_MS = 60 * 60_000;
+const MINUTE_MS = 60_000;
+
+/** Tipos de item que geram lembrete por ocorrência. */
+const ITEM_TYPES: readonly ReminderItemType[] = ['event', 'task', 'routine'];
+
+/** Uma linha que deveria existir em `reminders` para a ocorrência de um item. */
+interface DesiredReminder {
+  readonly entityType: ReminderItemType;
+  readonly entityId: string;
+  readonly occurrenceAt: number;
+  readonly dueAt: number;
+  readonly title: string;
+}
+
+export interface ReminderHorizonOptions {
+  /** Só para teste: baixa o teto para não criar 2 000 linhas na verificação. */
+  readonly maxPending?: number;
+}
+
+export interface ReminderHorizonResult {
+  readonly created: number;
+  readonly removed: number;
+  /** Pendentes de ocorrência que sobraram depois da rodada. */
+  readonly pending: number;
+  /** `true` quando o teto impediu criar alguma linha. */
+  readonly capped: boolean;
+}
+
+export interface AgendaPruneOptions {
+  /** Só para teste: encurta a retenção do histórico (o padrão é 2 anos). */
+  readonly retentionMs?: number;
+}
+
+export interface AgendaPruneResult {
+  readonly taskCompletions: number;
+  readonly routineChecks: number;
+  readonly eventExceptions: number;
+}
+
+function keyOf(row: {
+  readonly entityType: string | null;
+  readonly entityId: string | null;
+  readonly occurrenceAt: number | null;
+  readonly dueAt: number;
+}): string {
+  return `${row.entityType ?? ''}:${row.entityId ?? ''}:${row.occurrenceAt ?? ''}:${row.dueAt}`;
+}
+
+/**
+ * Ocorrências do evento na janela. Regra corrompida no banco não derruba a rodada: o log
+ * registra o id do evento (nunca o texto da regra) e o item fica sem lembrete até ser editado.
+ */
+function collectEventReminders(
+  core: Core,
+  ctx: Ctx,
+  now: number,
+  horizonEnd: number,
+  desired: Map<string, DesiredReminder>,
+): void {
+  const rows = core.db
+    .select()
+    .from(events)
+    .where(
+      and(
+        scoped(events, ctx.userId),
+        isNotNull(events.reminderMinutes),
+        // Evento cancelado não avisa; `tentative` ainda é compromisso (3.1).
+        ne(events.status, 'cancelled'),
+      ),
+    )
+    .all();
+
+  for (const row of rows) {
+    const minutes = row.reminderMinutes === null ? [] : [...row.reminderMinutes];
+    if (minutes.length === 0) {
+      continue;
+    }
+    const exceptions: SeriesException[] = listExceptionRows(
+      core.db,
+      ctx.userId,
+      row.id,
+      null,
+      undefined,
+    ).map((exception) => ({
+      recurrenceAt: exception.recurrenceAt,
+      kind: exception.kind,
+      startAt: exception.startAt,
+      endAt: exception.endAt,
+      allDay: exception.allDay,
+    }));
+    const series: SeriesInput = {
+      startAt: row.startAt,
+      endAt: row.endAt,
+      allDay: row.allDay,
+      timeZone: row.timeZone,
+      rrule: row.rrule,
+      exceptions,
+    };
+    let occurrences;
+    try {
+      occurrences = expandSeries(
+        series,
+        { from: now, to: horizonEnd },
+        defaultRecurrenceLimits(now),
+      );
+    } catch {
+      core.logger.warn('Evento com regra de repetição inválida; lembretes não gerados.', {
+        requestId: ctx.requestId,
+        eventId: row.id,
+      });
+      continue;
+    }
+    for (const occurrence of occurrences) {
+      // Só ocorrência futura (2.11); a janela do expansor ainda inclui evento em andamento.
+      if (occurrence.startAt < now) {
+        continue;
+      }
+      for (const offset of minutes) {
+        const dueAt = occurrence.startAt - offset * MINUTE_MS;
+        const want: DesiredReminder = {
+          entityType: 'event',
+          entityId: row.id,
+          occurrenceAt: occurrence.startAt,
+          dueAt,
+          title: row.title,
+        };
+        desired.set(keyOf(want), want);
+      }
+    }
+  }
+}
+
+/** Ocorrências futuras de rotina na janela: um bloco por dia marcado em `days_of_week`. */
+function collectRoutineReminders(
+  core: Core,
+  ctx: Ctx,
+  now: number,
+  horizonEnd: number,
+  timeZone: string,
+  desired: Map<string, DesiredReminder>,
+): void {
+  const rows = core.db
+    .select()
+    .from(routines)
+    .where(
+      and(
+        scoped(routines, ctx.userId),
+        eq(routines.isActive, true),
+        isNotNull(routines.reminderOffsetMinutes),
+      ),
+    )
+    .all();
+
+  const zone = resolveTimeZone(timeZone);
+  const lastDay = formatDay(horizonEnd, zone);
+  for (const row of rows) {
+    const offset = row.reminderOffsetMinutes;
+    if (offset === null) {
+      continue;
+    }
+    const days = new Set(
+      row.daysOfWeek
+        .split(',')
+        .map((part) => Number(part))
+        .filter((day) => Number.isInteger(day) && day >= 0 && day <= 6),
+    );
+    let day = formatDay(now, zone);
+    while (day <= lastDay) {
+      if (days.has(weekdayOfDay(day))) {
+        let startAt: number;
+        try {
+          startAt = zonedDateTimeToInstant(day, row.startTime, zone);
+        } catch {
+          core.logger.warn('Rotina com horário inválido; lembretes não gerados.', {
+            requestId: ctx.requestId,
+            routineId: row.id,
+          });
+          break;
+        }
+        if (startAt >= now && startAt < horizonEnd) {
+          const want: DesiredReminder = {
+            entityType: 'routine',
+            entityId: row.id,
+            occurrenceAt: startAt,
+            dueAt: startAt - offset * MINUTE_MS,
+            title: row.title,
+          };
+          desired.set(keyOf(want), want);
+        }
+      }
+      day = addDays(day, 1);
+    }
+  }
+}
+
+/**
+ * Reconcilia as linhas de lembrete por ocorrência dos próximos 30 dias. Devolve quantas
+ * criou, quantas apagou e quantas pendentes sobraram; `capped` quando o teto barrou criação.
+ */
+export function refreshReminderHorizon(
+  core: Core,
+  ctx: Ctx,
+  options: ReminderHorizonOptions = {},
+): ReminderHorizonResult {
+  const now = ctx.now();
+  const horizonEnd = now + REMINDER_HORIZON_DAYS * DAY_MS;
+  const maxPending = options.maxPending ?? MAX_PENDING_OCCURRENCE_REMINDERS;
+  const timeZone = userTimeZone(core.db, ctx.userId);
+  const desired = new Map<string, DesiredReminder>();
+
+  collectEventReminders(core, ctx, now, horizonEnd, desired);
+  // A tarefa fica de fora nesta fase: o contrato 2.11 fala do offset dela, mas `tasks` da
+  // 0006 (3.1) não tem a coluna, e criá-la é migração de outro dono. `ReminderItemType`
+  // continua aceitando `task`, então a linha já é válida quando a coluna existir.
+  collectRoutineReminders(core, ctx, now, horizonEnd, timeZone, desired);
+
+  const existing = core.db
+    .select()
+    .from(reminders)
+    .where(
+      and(
+        scoped(reminders, ctx.userId),
+        eq(reminders.status, 'pending'),
+        isNotNull(reminders.occurrenceAt),
+        inArray(reminders.entityType, [...ITEM_TYPES]),
+      ),
+    )
+    .all();
+
+  const remindersService = createRemindersService(core);
+  let removed = 0;
+  const kept = new Set<string>();
+  for (const row of existing) {
+    const key = keyOf(row);
+    if (desired.has(key)) {
+      kept.add(key);
+      continue;
+    }
+    // Só a ocorrência **futura** sai daqui (2.11). Uma pendente já vencida e ainda não
+    // disparada é do `reminders.fire`: apagá-la faria a pessoa perder o aviso atrasado.
+    if (row.occurrenceAt === null || row.occurrenceAt <= now) {
+      continue;
+    }
+    // Item editado ou apagado: a pendente sai; o job recria o que continuar valendo.
+    remindersService.discardPending(ctx, row.id);
+    removed += 1;
+  }
+
+  let pending = existing.length - removed;
+  let created = 0;
+  let capped = false;
+  for (const [key, want] of desired) {
+    if (kept.has(key)) {
+      continue;
+    }
+    if (pending >= maxPending) {
+      capped = true;
+      break;
+    }
+    remindersService.createForOccurrence(ctx, want);
+    pending += 1;
+    created += 1;
+  }
+
+  return { created, removed, pending, capped };
+}
+
+/**
+ * Poda o histórico da agenda (4.8): conclusões de tarefa e marcações de rotina com mais de
+ * 2 anos; exceções de séries excluídas há mais de 30 dias. Não é desfazível (2.9).
+ */
+export function pruneAgendaHistory(
+  core: Core,
+  ctx: Ctx,
+  options: AgendaPruneOptions = {},
+): AgendaPruneResult {
+  const now = ctx.now();
+  const historyCutoff = now - (options.retentionMs ?? AGENDA_HISTORY_RETENTION_MS);
+  const seriesCutoff = now - DELETED_SERIES_EXCEPTION_RETENTION_MS;
+  return core.mutate(
+    ctx,
+    {
+      action: 'delete',
+      entityType: 'agenda_prune',
+      entityId: ctx.userId,
+      summary: 'Histórico da agenda podado',
+      snapshot: () => null,
+      undoable: false,
+    },
+    () => {
+      const taskCompletionsDeleted = core.db
+        .delete(taskCompletions)
+        .where(
+          and(
+            eq(taskCompletions.userId, ctx.userId),
+            lt(taskCompletions.completedAt, historyCutoff),
+          ),
+        )
+        .run().changes;
+      const routineChecksDeleted = core.db
+        .delete(routineChecks)
+        .where(
+          and(eq(routineChecks.userId, ctx.userId), lt(routineChecks.checkedAt, historyCutoff)),
+        )
+        .run().changes;
+      const deadSeries = core.db
+        .select({ id: events.id })
+        .from(events)
+        .where(
+          and(
+            eq(events.userId, ctx.userId),
+            isNotNull(events.deletedAt),
+            lt(events.deletedAt, seriesCutoff),
+          ),
+        )
+        .all()
+        .map((row) => row.id);
+      const eventExceptionsDeleted =
+        deadSeries.length === 0
+          ? 0
+          : core.db
+              .delete(eventExceptions)
+              .where(
+                and(
+                  eq(eventExceptions.userId, ctx.userId),
+                  inArray(eventExceptions.eventId, deadSeries),
+                ),
+              )
+              .run().changes;
+      return {
+        taskCompletions: taskCompletionsDeleted,
+        routineChecks: routineChecksDeleted,
+        eventExceptions: eventExceptionsDeleted,
+      };
+    },
+  );
+}
+
+/** Job `agenda.reminder_horizon`: 1×/hora (4.8). Teto estourado grava `jobs.last_error`. */
+export function createReminderHorizonJob(
+  core: Core,
+  options: ReminderHorizonOptions = {},
+): JobHandler {
+  return (_job, ctx) => {
+    const result = refreshReminderHorizon(core, ctx, options);
+    if (result.capped) {
+      // A mensagem leva só a contagem: nunca título, local ou descrição do item (2.11).
+      throw new IntegrityError(
+        `Horizonte de lembretes atingiu ${result.pending} pendentes; criação interrompida.`,
+      );
+    }
+    return { nextRunAt: ctx.now() + HOUR_MS };
+  };
+}
+
+/** Job `agenda.prune`: 1×/dia (4.8). */
+export function createAgendaPruneJob(core: Core): JobHandler {
+  return (_job, ctx) => {
+    pruneAgendaHistory(core, ctx);
+    return { nextRunAt: ctx.now() + DAY_MS };
+  };
+}

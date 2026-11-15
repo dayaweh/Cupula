@@ -62,6 +62,8 @@ describe('ciclo de vida', () => {
         .items.map((job) => job.kind)
         .sort(),
     ).toEqual([
+      'agenda.prune',
+      'agenda.reminder_horizon',
       'backup.daily',
       'files.orphans',
       'notes.purge_deleted',
