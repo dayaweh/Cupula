@@ -5,7 +5,9 @@ import type {
   EventChangeArg,
   EventClickArg,
   EventInput,
+  FormatterInput,
 } from '@fullcalendar/core';
+import ptBrLocale from '@fullcalendar/core/locales/pt-br';
 import dayGridPlugin from '@fullcalendar/daygrid';
 import interactionPlugin from '@fullcalendar/interaction';
 import listPlugin from '@fullcalendar/list';
@@ -47,6 +49,30 @@ export const CALENDAR_PLUGINS = [
   listPlugin,
   interactionPlugin,
 ] as const;
+
+/**
+ * Localização do calendário (7.3): nomes de mês, dia e "dia inteiro" em português do Brasil.
+ * O locale vem do próprio pacote MIT `@fullcalendar/core`, com a versão fixada (6.1.22).
+ */
+export const CALENDAR_LOCALE = ptBrLocale;
+
+/**
+ * Eixo de horas e hora do evento em 24 h. Sem isto o FullCalendar segue o `en-US` do
+ * locale e desenha "1 PM" na coluna da semana, que é o oposto do resto do app.
+ */
+export const CALENDAR_HOUR_FORMAT: FormatterInput = {
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+  meridiem: false,
+};
+
+/** `weekStartsOn` de Configurações (3.6); valor inválido cai no domingo, sem quebrar a grade. */
+export function firstDayOf(weekStartsOn: number): number {
+  return Number.isInteger(weekStartsOn) && weekStartsOn >= 0 && weekStartsOn <= 6
+    ? weekStartsOn
+    : 0;
+}
 
 /** Referência curta de uma ocorrência: o que sobra do `EventInput` depois do FullCalendar. */
 export interface OccurrenceRef {
@@ -288,11 +314,15 @@ export function CalendarSurface({
 
   const options: CalendarOptions = {
     plugins: [...CALENDAR_PLUGINS],
+    locale: CALENDAR_LOCALE,
     initialView: FULLCALENDAR_VIEW[view],
     initialDate: date,
-    firstDay: weekStartsOn,
+    firstDay: firstDayOf(weekStartsOn),
     headerToolbar: false,
     height: '100%',
+    // Eixo e hora em 24 h, como o resto do app (7.3).
+    slotLabelFormat: CALENDAR_HOUR_FORMAT,
+    eventTimeFormat: CALENDAR_HOUR_FORMAT,
     events: toEventInputs(items),
     datesSet: handleDatesSet,
     eventClick: handleEventClick,

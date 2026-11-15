@@ -249,6 +249,25 @@ describe('diálogo de evento', () => {
     expect(saved?.values.page).toBeNull();
   });
 
+  it('aplica a nota escolhida no seletor sem fechar nem perder o que foi digitado', async () => {
+    const user = userEvent.setup();
+    const { onSubmit } = renderDialog({
+      onPickPage: () => Promise.resolve({ id: 'page-2', title: 'Rotina da manhã' }),
+    });
+
+    await user.type(screen.getByLabelText('Título'), 'Alongamento');
+    await user.click(screen.getByRole('button', { name: 'Ligar a uma nota' }));
+
+    // A nota chega pela promessa do seletor; o título digitado continua no campo.
+    expect(await screen.findByText('Ligada à nota “Rotina da manhã”.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Título')).toHaveValue('Alongamento');
+
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+    const saved = onSubmit.mock.calls.at(-1)?.[0];
+    expect(saved?.values.page).toEqual({ id: 'page-2', title: 'Rotina da manhã' });
+    expect(saved?.values.title).toBe('Alongamento');
+  });
+
   it('recusa fim antes do início no dia inteiro e deslocamento fora da faixa', async () => {
     const user = userEvent.setup();
     const { onSubmit } = renderDialog({

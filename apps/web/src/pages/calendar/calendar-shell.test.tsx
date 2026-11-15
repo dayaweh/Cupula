@@ -324,22 +324,258 @@ describe('casca do calendário', () => {
     });
   });
 
-  it('Tarefas e Rotinas são abas da mesma área', async () => {
+  it('Tarefas e Rotinas são abas da mesma área, com as telas reais', async () => {
     const user = userEvent.setup();
     const { api } = scenario();
     await openArea('/calendario/tarefas', api);
 
+    // A tela real de Tarefas (E3) entra no lugar do placeholder, com suas listas.
     expect(await screen.findByRole('heading', { name: 'Tarefas' })).toBeInTheDocument();
-    expect(screen.getByText('A tela de Tarefas entra aqui')).toBeInTheDocument();
+    expect(
+      await screen.findByRole('tab', { name: 'Hoje' }, { timeout: LAZY_TIMEOUT }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Nova tarefa' })).toBeInTheDocument();
 
     const tabs = screen.getByRole('navigation', { name: 'Seções do calendário' });
     await user.click(within(tabs).getByRole('link', { name: 'Rotinas' }));
     expect(await screen.findByRole('heading', { name: 'Rotinas' })).toBeInTheDocument();
-    expect(screen.getByText('A tela de Rotinas entra aqui')).toBeInTheDocument();
+    expect(
+      await screen.findByRole('button', { name: 'Nova rotina' }, { timeout: LAZY_TIMEOUT }),
+    ).toBeInTheDocument();
+    // A rotina do cenário aparece no bloco do dia e na lista completa.
+    expect((await screen.findAllByText('Rotina da manhã')).length).toBeGreaterThan(0);
 
     await user.click(within(tabs).getByRole('link', { name: 'Calendário' }));
     expect(
       await screen.findByRole('heading', { name: 'Calendário' }, { timeout: LAZY_TIMEOUT }),
     ).toBeInTheDocument();
+  });
+});
+
+/*
+ * Diálogo de evento ligado à API (2.2, 2.8, 2.10, 2.13 e 2.14): criar pelo botão e pelo
+ * atalho, editar clicando no item da agenda, abrir por `?evento=`, salvar com escopo e
+ * tratar o `409` com as duas saídas. Os corpos das chamadas são os do contrato, não os do
+ * formulário: é isto que o teste confere no fake.
+ */
+describe('diálogo de evento', () => {
+  it('cria um evento pelo botão da barra e ele entra no feed', async () => {
+    const user = userEvent.setup();
+    const { api, calendarId } = scenario();
+    renderApp(`/calendario?view=day&data=2026-11-20`, { api });
+
+    // A grade de dia (D3) chega por import lazy; o botão já está na barra.
+    await screen.findByRole('region', { name: 'Dia' }, { timeout: LAZY_TIMEOUT });
+    await user.click(screen.getByRole('button', { name: 'Novo evento' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Novo evento' });
+    await user.type(within(dialog).getByLabelText('Título'), 'Consulta');
+    await user.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+
+    await waitFor(() => {
+      const created = api.callsTo('POST', '/events')[0];
+      expect(created?.body).toMatchObject({
+        calendarId,
+        title: 'Consulta',
+        allDay: false,
+        startAt: toMillis('2026-11-20', 9),
+        endAt: toMillis('2026-11-20', 10),
+        timeZone: SP,
+        pageId: null,
+      });
+    });
+    // O diálogo fecha depois de salvar.
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Novo evento' })).not.toBeInTheDocument();
+    });
+  });
+
+  it('abre a edição ao clicar no item da agenda, com os dados do evento', async () => {
+    const user = userEvent.setup();
+    const { api } = scenario();
+    renderApp(`/calendario?view=agenda&data=${TODAY}`, { api });
+
+    await user.click(await screen.findByRole('button', { name: /Dentista/ }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Editar evento' });
+    expect(within(dialog).getByLabelText('Título')).toHaveValue('Dentista');
+  });
+
+  it('abre o evento pelo link ?evento=<id>&data= da notificação e da busca', async () => {
+    const api = new FakeApi();
+    const calendar = api.addCalendar('Pessoal');
+    const event = api.addEvent({
+      title: 'Dentista',
+      calendarId: calendar.id,
+      startAt: toMillis('2026-11-13', 9),
+      endAt: toMillis('2026-11-13', 10),
+    });
+
+    renderApp(`/calendario?view=day&data=2026-11-13&evento=${event.id}`, { api });
+
+    const dialog = await screen.findByRole(
+      'dialog',
+      { name: 'Editar evento' },
+      { timeout: LAZY_TIMEOUT },
+    );
+    expect(within(dialog).getByLabelText('Título')).toHaveValue('Dentista');
+    expect(within(dialog).getByDisplayValue('2026-11-13T09:00')).toBeInTheDocument();
+  });
+
+  it('salva uma ocorrência da série com o escopo escolhido', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const calendar = api.addCalendar('Pessoal');
+    const series = api.addEvent({
+      title: 'Reunião',
+      calendarId: calendar.id,
+      startAt: toMillis('2026-11-13', 9),
+      endAt: toMillis('2026-11-13', 10),
+      rrule: 'FREQ=WEEKLY;BYDAY=FR',
+    });
+
+    renderApp(`/calendario?view=day&data=2026-11-13&evento=${series.id}`, { api });
+
+    const dialog = await screen.findByRole(
+      'dialog',
+      { name: 'Editar evento' },
+      { timeout: LAZY_TIMEOUT },
+    );
+    const title = within(dialog).getByLabelText('Título');
+    await user.clear(title);
+    await user.type(title, 'Reunião com o time');
+    await user.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+
+    // Série pergunta o escopo (2.10); "só este" já vem escolhido.
+    const scope = await screen.findByRole('alertdialog', { name: 'Alterar a repetição' });
+    expect(within(scope).getByRole('radio', { name: /Só este/ })).toBeChecked();
+    await user.click(within(scope).getByRole('button', { name: 'Alterar' }));
+
+    await waitFor(() => {
+      const patch = api.callsTo('PATCH', `/events/${series.id}`)[0];
+      expect(patch?.body).toMatchObject({
+        baseRevision: 1,
+        scope: 'this',
+        occurrence: series.startAt,
+        title: 'Reunião com o time',
+      });
+    });
+  });
+
+  it('no 409 oferece manter a minha e usar a do servidor', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const calendar = api.addCalendar('Pessoal');
+    const event = api.addEvent({
+      title: 'Dentista',
+      calendarId: calendar.id,
+      startAt: toMillis('2026-11-13', 9),
+      endAt: toMillis('2026-11-13', 10),
+    });
+
+    renderApp(`/calendario?view=day&data=2026-11-13&evento=${event.id}`, { api });
+
+    const dialog = await screen.findByRole(
+      'dialog',
+      { name: 'Editar evento' },
+      { timeout: LAZY_TIMEOUT },
+    );
+    // Outra aba grava primeiro: a revisão do servidor passa a 2.
+    await fetch(`/api/v1/events/${event.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', 'X-Cupula-Request': '1' },
+      body: JSON.stringify({ baseRevision: 1, title: 'Dentista (outra aba)' }),
+    });
+
+    const title = within(dialog).getByLabelText('Título');
+    await user.clear(title);
+    await user.type(title, 'Dentista (aqui)');
+    await user.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+
+    // Barra de conflito com as duas saídas (2.8); o texto digitado continua no formulário.
+    expect(await screen.findByText('O evento mudou em outra aba')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Título')).toHaveValue('Dentista (aqui)');
+
+    await user.click(within(dialog).getByRole('button', { name: 'Manter a minha' }));
+    await waitFor(() => {
+      const patches = api.callsTo('PATCH', `/events/${event.id}`);
+      expect(patches.at(-1)?.body).toMatchObject({
+        baseRevision: 2,
+        title: 'Dentista (aqui)',
+      });
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Editar evento' })).not.toBeInTheDocument();
+    });
+  });
+
+  it('no 409, usar a do servidor recarrega o evento no formulário', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const calendar = api.addCalendar('Pessoal');
+    const event = api.addEvent({
+      title: 'Dentista',
+      calendarId: calendar.id,
+      startAt: toMillis('2026-11-13', 9),
+      endAt: toMillis('2026-11-13', 10),
+    });
+
+    renderApp(`/calendario?view=day&data=2026-11-13&evento=${event.id}`, { api });
+
+    const dialog = await screen.findByRole(
+      'dialog',
+      { name: 'Editar evento' },
+      { timeout: LAZY_TIMEOUT },
+    );
+    await fetch(`/api/v1/events/${event.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', 'X-Cupula-Request': '1' },
+      body: JSON.stringify({ baseRevision: 1, title: 'Dentista (outra aba)' }),
+    });
+
+    const title = within(dialog).getByLabelText('Título');
+    await user.clear(title);
+    await user.type(title, 'Dentista (aqui)');
+    await user.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+    expect(await screen.findByText('O evento mudou em outra aba')).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Usar a do servidor' }));
+
+    // O formulário remonta com o que está no servidor, e a barra de conflito some.
+    await waitFor(() => {
+      expect(within(dialog).getByLabelText('Título')).toHaveValue('Dentista (outra aba)');
+    });
+    expect(screen.queryByText('O evento mudou em outra aba')).not.toBeInTheDocument();
+  });
+
+  it('liga o evento a uma nota pelo seletor e envia o pageId', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    api.addCalendar('Pessoal');
+    const page = api.addPage('Plano de viagem');
+
+    renderApp(`/calendario?view=day&data=2026-11-20`, { api });
+    await screen.findByRole('region', { name: 'Dia' }, { timeout: LAZY_TIMEOUT });
+    // O dia vazio tem o botão no estado vazio **e** na barra: qualquer um abre o diálogo.
+    const [newEventButton] = screen.getAllByRole('button', { name: 'Novo evento' });
+    expect(newEventButton).toBeDefined();
+    if (newEventButton === undefined) return;
+    await user.click(newEventButton);
+
+    const dialog = await screen.findByRole('dialog', { name: 'Novo evento' });
+    await user.type(within(dialog).getByLabelText('Título'), 'Passagens');
+    await user.click(within(dialog).getByRole('button', { name: 'Ligar a uma nota' }));
+
+    const picker = await screen.findByRole('dialog', { name: 'Ligar a uma nota' });
+    await user.type(within(picker).getByLabelText('Buscar nota'), 'Viagem');
+    await user.click(await within(picker).findByRole('button', { name: 'Plano de viagem' }));
+
+    expect(await within(dialog).findByText('Ligada à nota “Plano de viagem”.')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+
+    await waitFor(() => {
+      const created = api.callsTo('POST', '/events')[0];
+      expect(created?.body).toMatchObject({ title: 'Passagens', pageId: page.id });
+    });
   });
 });

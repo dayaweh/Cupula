@@ -19,7 +19,7 @@ import {
 } from '@cupula/ui';
 import { Plus, SquareCheck } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import {
   agendaKeys,
   selectTaskItems,
@@ -211,12 +211,13 @@ export function TasksPage() {
   const t = useT();
   useDocumentTitle(t('calendar.tasks.title'));
   const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
   const { toast } = useToast();
   const notifyError = useErrorToast();
   const client = useQueryClient();
 
   const [tab, setTab] = useState<TaskListId>('today');
-  const [editing, setEditing] = useState<EditingState | null>(null);
+  const [manualEditing, setManualEditing] = useState<EditingState | null>(null);
   const [deleting, setDeleting] = useState<TaskSummary | null>(null);
   const [conflict, setConflict] = useState<TaskConflictState | null>(null);
   const [conflictValues, setConflictValues] = useState<TaskFormValues | null>(null);
@@ -234,6 +235,22 @@ export function TasksPage() {
     () => new Map((tagsQuery.data?.items ?? []).map((tag) => [tag.id, tag.name])),
     [tagsQuery.data],
   );
+
+  const linkedTaskId = params.get('tarefa');
+  const linkedTask = useTask(linkedTaskId ?? '');
+  /*
+   * `?tarefa=<id>` (2.14): a busca global e a notificação abrem a tarefa no diálogo, mesmo
+   * que ela não esteja na lista do dia. O pedido é derivado do endereço e da consulta — sem
+   * efeito; o diálogo manual (clique/atalho) manda mais que o link.
+   */
+  const linkedEditing = useMemo<EditingState | null>(
+    () =>
+      linkedTaskId === null || linkedTask.data === undefined
+        ? null
+        : { mode: 'edit', task: linkedTask.data },
+    [linkedTask.data, linkedTaskId],
+  );
+  const editing = manualEditing ?? linkedEditing;
 
   const editingId = editing?.mode === 'edit' ? editing.task.id : '';
   const detailQuery = useTask(editingId);
@@ -256,24 +273,35 @@ export function TasksPage() {
       : null;
 
   const closeDialog = () => {
-    setEditing(null);
+    setManualEditing(null);
     setConflict(null);
     setConflictValues(null);
     setServerDetail(null);
+    // `?tarefa=` é de uma chegada só (2.14): fechado o diálogo, o link não reabre.
+    if (params.has('tarefa')) {
+      setParams(
+        (current) => {
+          const next = new URLSearchParams(current);
+          next.delete('tarefa');
+          return next;
+        },
+        { replace: true },
+      );
+    }
   };
 
   const openCreate = () => {
     setConflict(null);
     setConflictValues(null);
     setServerDetail(null);
-    setEditing({ mode: 'create' });
+    setManualEditing({ mode: 'create' });
   };
 
   const openEdit = (task: TaskSummary) => {
     setConflict(null);
     setConflictValues(null);
     setServerDetail(null);
-    setEditing({ mode: 'edit', task });
+    setManualEditing({ mode: 'edit', task });
   };
 
   const announce = (message: string) => {

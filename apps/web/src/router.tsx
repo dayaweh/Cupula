@@ -59,12 +59,11 @@ const CalendarArea = lazy(() =>
 const CalendarPage = lazy(() =>
   import('./pages/calendar/index.ts').then((module) => ({ default: module.CalendarPage })),
 );
+// As abas têm módulo próprio (E3/E4) e entram no mesmo bloco lazy da área.
 const CalendarTasksPage = lazy(() =>
-  import('./pages/calendar/index.ts').then((module) => ({ default: module.CalendarTasksPage })),
+  import('./pages/calendar/tasks-page.tsx').then((module) => ({ default: module.TasksPage })),
 );
-const CalendarRoutinesPage = lazy(() =>
-  import('./pages/calendar/index.ts').then((module) => ({ default: module.CalendarRoutinesPage })),
-);
+const CalendarRoutinesPage = lazy(() => import('./pages/calendar/routines-page.tsx'));
 
 /** Enquanto o bloco da tela chega, o conteúdo anuncia que está carregando. */
 function RouteFallback() {

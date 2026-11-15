@@ -1,13 +1,17 @@
 import {
   AGENDA_SOURCE_IDS,
   DEFAULT_SETTINGS,
+  LINK_TARGET_QUERY_MAX,
   type AgendaKind,
   type AgendaOccurrence,
   type AgendaSourceId,
   type CalendarPalette,
   type CalendarSummary,
+  type EventCreateInput,
   type EventDetail,
   type EventMoveInput,
+  type EventScope,
+  type EventUpdateInput,
 } from '@cupula/contracts';
 import { TIME_ZONE, type MessageKey } from '@cupula/i18n';
 import { useT } from '@cupula/i18n/react';
@@ -22,14 +26,16 @@ import {
   DialogHeader,
   DialogTitle,
   DrawerContent,
-  EmptyState,
+  Field,
   IconButton,
+  Input,
   PageHeader,
   Skeleton,
   Tabs,
   TabsContent,
+  useToast,
 } from '@cupula/ui';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarDays, X } from 'lucide-react';
 import {
   Suspense,
@@ -37,6 +43,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ComponentType,
 } from 'react';
@@ -46,18 +53,32 @@ import {
   selectAgendaItems,
   useAgendaFeed,
   useCalendars,
+  useCreateEvent,
+  useDeleteEvent,
+  useEvent,
   useMoveEvent,
   useUpdateCalendar,
+  useUpdateEvent,
   type AgendaWindow,
 } from '../../api/agenda-hooks.ts';
 import { getEvent, isEventConflict } from '../../api/calendar.ts';
 import { useErrorToast } from '../../api/feedback.ts';
 import { usePatchSettings, useSettings } from '../../api/hooks.ts';
+import { listLinkTargets } from '../../api/notes.ts';
+import { usePage } from '../../api/notes-hooks.ts';
 import { useDocumentTitle } from '../../shell/document-title.ts';
 import { LoadError } from '../query-state.tsx';
 import { CALENDAR_VIEW_ORDER, CalendarToolbar } from './calendar-toolbar.tsx';
 import { CalendarSidebar } from './calendar-sidebar.tsx';
+import {
+  EventDialog,
+  type EventDialogConflict,
+  type EventFormValues,
+  type EventLinkedPage,
+  type EventSaveInput,
+} from './event-dialog.tsx';
 import type { CalendarViewId } from './fullcalendar-adapter.tsx';
+import { parseZonedDateTimeInput } from './timezone-select.tsx';
 import type { MoveHandler, MoveRequest, MoveResult } from './use-calendar-drag.ts';
 
 /*
@@ -341,6 +362,134 @@ export function periodLabel(
 }
 
 /* ------------------------------------------------------------------------------------------------
+ * Evento: do formulário para o cliente, e do detalhe para o formulário
+ *
+ * O `EventDialog` fala `EventFormValues` e não conhece HTTP; a casca traduz para as entradas
+ * do contrato (5.2). Dia inteiro manda datas inclusivas; com horário manda instantes UTC (2.2).
+ * ---------------------------------------------------------------------------------------------- */
+
+/** Um novo evento começa às 9h e termina às 10h do dia clicado, no fuso do usuário. */
+export function createEventValues(date: string, timeZone: string): EventFormValues {
+  return {
+    title: '',
+    allDay: false,
+    startAt: parseZonedDateTimeInput(`${date}T09:00`, timeZone),
+    endAt: parseZonedDateTimeInput(`${date}T10:00`, timeZone),
+    startDate: null,
+    endDate: null,
+    timeZone,
+    description: null,
+    location: null,
+    linkUrl: null,
+    travelMinutes: null,
+    reminderMinutes: [],
+    rrule: null,
+    page: null,
+  };
+}
+
+/**
+ * Valores do formulário para a ocorrência de `occurrence` (2.1). Campo nulo da exceção herda
+ * da série; a exceção só sobrescreve o que ela realmente guardou.
+ */
+export function eventValuesFromDetail(
+  detail: EventDetail,
+  occurrence: number | null,
+  page: EventLinkedPage | null,
+): EventFormValues {
+  const exception =
+    occurrence === null
+      ? undefined
+      : detail.exceptions.find(
+          (item) => item.kind === 'override' && item.recurrenceAt === occurrence,
+        );
+  const seriesSpan = Math.max(1, detail.endAt - detail.startAt);
+  const startAt = exception?.startAt ?? occurrence ?? detail.startAt;
+  const endAt = exception?.endAt ?? (occurrence === null ? detail.endAt : startAt + seriesSpan);
+  const allDay = exception?.allDay ?? detail.allDay;
+  return {
+    title: exception?.title ?? detail.title,
+    allDay,
+    startAt: allDay ? null : startAt,
+    endAt: allDay ? null : endAt,
+    startDate: allDay ? (exception?.startDate ?? localDayKey(startAt, detail.timeZone)) : null,
+    endDate: allDay
+      ? (exception?.endDate ?? localDayKey(Math.max(startAt, endAt - 1), detail.timeZone))
+      : null,
+    timeZone: exception?.timeZone ?? detail.timeZone,
+    description: exception?.description ?? detail.description,
+    location: exception?.location ?? detail.location,
+    linkUrl: exception?.linkUrl ?? detail.linkUrl,
+    travelMinutes: exception?.travelMinutes ?? detail.travelMinutes,
+    reminderMinutes: detail.reminderMinutes ?? [],
+    rrule: detail.rrule,
+    page,
+  };
+}
+
+/** `POST /events` (5.2): o calendário escolhido pela casca, o resto vem do formulário. */
+export function eventCreateInputFrom(
+  values: EventFormValues,
+  calendarId: string,
+): EventCreateInput {
+  const when =
+    values.allDay && values.startDate !== null && values.endDate !== null
+      ? { allDay: true, startDate: values.startDate, endDate: values.endDate }
+      : values.startAt !== null && values.endAt !== null
+        ? { allDay: false, startAt: values.startAt, endAt: values.endAt }
+        : { allDay: false };
+  return {
+    calendarId,
+    title: values.title,
+    description: values.description,
+    location: values.location,
+    linkUrl: values.linkUrl,
+    ...when,
+    timeZone: values.timeZone,
+    travelMinutes: values.travelMinutes,
+    rrule: values.rrule,
+    reminderMinutes: values.reminderMinutes.length === 0 ? null : [...values.reminderMinutes],
+    pageId: values.page === null ? null : values.page.id,
+  };
+}
+
+/**
+ * `PATCH /events/:id` (2.8 e 2.10). `scope` só vai em evento de série; `occurrence` só em
+ * `this`/`following`. `page` indefinido significa "não mexe na nota" (a nota do servidor não
+ * pôde ser lida), e nesse caso `pageId` fica de fora.
+ */
+export function eventUpdateInputFrom(
+  values: EventFormValues,
+  baseRevision: number,
+  scope: EventScope | null,
+  occurrence: number | null,
+  page: EventLinkedPage | null | undefined,
+): EventUpdateInput {
+  const when =
+    values.allDay && values.startDate !== null && values.endDate !== null
+      ? { allDay: true, startDate: values.startDate, endDate: values.endDate }
+      : values.startAt !== null && values.endAt !== null
+        ? { allDay: false, startAt: values.startAt, endAt: values.endAt }
+        : { allDay: false };
+  return {
+    baseRevision,
+    ...(scope === null ? {} : { scope }),
+    ...(scope === null || scope === 'all' || occurrence === null ? {} : { occurrence }),
+    title: values.title,
+    description: values.description,
+    location: values.location,
+    linkUrl: values.linkUrl,
+    ...when,
+    timeZone: values.timeZone,
+    travelMinutes: values.travelMinutes,
+    // Regra só muda na série inteira; em "só este" e "este e os próximos" o servidor manda.
+    ...(scope === 'this' || scope === 'following' ? {} : { rrule: values.rrule }),
+    reminderMinutes: values.reminderMinutes.length === 0 ? null : [...values.reminderMinutes],
+    ...(page === undefined ? {} : { pageId: page === null ? null : page.id }),
+  };
+}
+
+/* ------------------------------------------------------------------------------------------------
  * Tipos das visões (ponto de encaixe da pista D)
  * ---------------------------------------------------------------------------------------------- */
 
@@ -379,12 +528,18 @@ export interface CalendarCreateRequest {
   readonly timeZone: string;
 }
 
-export interface CalendarCreateSlotProps {
-  readonly request: CalendarCreateRequest;
-  readonly onClose: () => void;
-}
-
-export type CalendarCreateSlotComponent = ComponentType<CalendarCreateSlotProps>;
+/**
+ * Pedido de diálogo de evento: criação a partir de um dia da grade ou edição de uma ocorrência.
+ * `day` é o dia do endereço (`?data=`), usado para achar a ocorrência de um link `?evento=`.
+ */
+export type EventDialogRequest =
+  | ({ readonly mode: 'create' } & CalendarCreateRequest)
+  | {
+      readonly mode: 'edit';
+      readonly eventId: string;
+      readonly occurrence: number | null;
+      readonly day: string | null;
+    };
 
 const KIND_SOURCE: Readonly<Record<AgendaKind, AgendaSourceId>> = {
   event: 'events',
@@ -681,24 +836,91 @@ function matchesMobile(): boolean {
   );
 }
 
-function CreateEventPlaceholder({ request, onClose }: CalendarCreateSlotProps) {
+/** Fuso do sistema (o navegador); sem `Intl` quebrado, cai no fuso do produto. */
+function systemTimeZoneOf(): string {
+  try {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return zone.length > 0 ? zone : TIME_ZONE;
+  } catch {
+    return TIME_ZONE;
+  }
+}
+
+/* ------------------------------------------------------------------------------------------------
+ * Seletor de nota do evento (2.13)
+ *
+ * O diálogo de evento é dono do formulário, mas não conhece páginas: ele pede a nota por
+ * `onPickPage` e recebe a escolha por promessa. Quem lista é este seletor, pela rota de
+ * autocomplete que as Anotações já usam (`GET /pages/link-targets`).
+ * ---------------------------------------------------------------------------------------------- */
+
+interface NotePickerDialogProps {
+  readonly onOpenChange: (open: boolean) => void;
+  readonly onSelect: (page: EventLinkedPage) => void;
+}
+
+function NotePickerDialog({ onOpenChange, onSelect }: NotePickerDialogProps) {
   const t = useT();
+  const [term, setTerm] = useState('');
+  const query = term.trim();
+  const search = useQuery({
+    queryKey: ['calendar', 'note-picker', query] as const,
+    queryFn: ({ signal }) => listLinkTargets(query, signal),
+    enabled: query.length > 0,
+  });
+  const results = search.data?.items ?? [];
+
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-    >
+    <Dialog open onOpenChange={onOpenChange}>
       <DialogContent closeLabel={t('common.close')}>
         <DialogHeader>
-          <DialogTitle>{t('calendar.shell.createTitle')}</DialogTitle>
-          <DialogDescription>
-            {t('calendar.shell.createDescription', {
-              date: formatDayLong(request.date, request.timeZone),
-            })}
-          </DialogDescription>
+          <DialogTitle>{t('calendar.shell.pagePickerTitle')}</DialogTitle>
+          <DialogDescription>{t('calendar.shell.pagePickerDescription')}</DialogDescription>
         </DialogHeader>
+
+        <Field label={t('calendar.shell.pagePickerField')}>
+          <Input
+            autoFocus
+            value={term}
+            maxLength={LINK_TARGET_QUERY_MAX}
+            dir="auto"
+            placeholder={t('calendar.shell.pagePickerPlaceholder')}
+            onChange={(event) => {
+              setTerm(event.target.value);
+            }}
+          />
+        </Field>
+
+        <div className="grid min-h-24 content-start gap-1" aria-live="polite">
+          {query.length === 0 ? (
+            <p className="text-sm text-ink-3">{t('calendar.shell.pagePickerHint')}</p>
+          ) : search.isPending ? (
+            <p className="text-sm text-ink-3">{t('calendar.shell.pagePickerLoading')}</p>
+          ) : search.isError ? (
+            <p className="text-sm font-medium text-danger-ink">
+              {t('calendar.shell.pagePickerError')}
+            </p>
+          ) : results.length === 0 ? (
+            <p className="text-sm text-ink-3">{t('calendar.shell.pagePickerEmpty')}</p>
+          ) : (
+            <ul className="grid gap-1">
+              {results.map((item) => (
+                <li key={item.id}>
+                  <Button
+                    variant="ghost"
+                    className="w-full justify-start"
+                    onClick={() => {
+                      onSelect({ id: item.id, title: item.title });
+                    }}
+                  >
+                    {item.title}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
         <DialogFooter>
           <DialogClose asChild>
             <Button variant="secondary">{t('common.close')}</Button>
@@ -709,17 +931,359 @@ function CreateEventPlaceholder({ request, onClose }: CalendarCreateSlotProps) {
   );
 }
 
+/* ------------------------------------------------------------------------------------------------
+ * Diálogo de evento ligado à API (2.2, 2.8, 2.10, 2.13 e 5.2)
+ *
+ * O `EventDialog` é só formulário; aqui ficam as três portas de entrada (clique na grade,
+ * clique no item, link `?evento=`) e as três saídas (criar, editar com escopo, apagar),
+ * sempre pelos hooks de `apps/web/src/api`. Nenhum `fetch` solto nesta tela.
+ * ---------------------------------------------------------------------------------------------- */
+
+function EventDialogLoading({ onClose }: { readonly onClose: () => void }) {
+  const t = useT();
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <DialogContent closeLabel={t('common.close')}>
+        <p role="status" className="py-6 text-sm text-ink-3">
+          {t('calendar.shell.loadingEvent')}
+        </p>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+interface EventDialogErrorProps {
+  readonly error: unknown;
+  readonly onRetry: () => void;
+  readonly onClose: () => void;
+}
+
+function EventDialogError({ error, onRetry, onClose }: EventDialogErrorProps) {
+  const t = useT();
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <DialogContent closeLabel={t('common.close')}>
+        <LoadError
+          title={t('calendar.shell.eventErrorTitle')}
+          error={error}
+          onRetry={onRetry}
+          size="sm"
+        />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export interface EventDialogHostProps {
+  readonly request: EventDialogRequest;
+  readonly agendaWindow: AgendaWindow;
+  /** Itens do feed do período: resolvem a ocorrência de um link `?evento=` (2.14). */
+  readonly items: readonly AgendaOccurrence[];
+  readonly calendars: readonly CalendarSummary[];
+  readonly defaultCalendarId: string | null;
+  readonly systemTimeZone: string;
+  readonly onClose: () => void;
+}
+
+/**
+ * Diálogo de evento com a API real. Em edição ele carrega a série (e a exceção da ocorrência
+ * em foco, quando há), salva com o escopo escolhido e, no `409`, oferece as duas saídas da 2.8.
+ * Também é o dono do seletor de nota, que devolve a escolha ao formulário sem fechá-lo.
+ */
+export function EventDialogHost({
+  request,
+  agendaWindow,
+  items,
+  calendars,
+  defaultCalendarId,
+  systemTimeZone,
+  onClose,
+}: EventDialogHostProps) {
+  const t = useT();
+  const notifyError = useErrorToast();
+  const { toast } = useToast();
+  const client = useQueryClient();
+
+  const create = useCreateEvent();
+  const update = useUpdateEvent();
+  const remove = useDeleteEvent();
+
+  const editing = request.mode === 'edit';
+  const eventId = editing ? request.eventId : '';
+  const detailQuery = useEvent(eventId, { from: agendaWindow.from, to: agendaWindow.to });
+  const [serverDetail, setServerDetail] = useState<EventDetail | null>(null);
+  const [conflict, setConflict] = useState<EventDialogConflict | null>(null);
+  // Só remonta o formulário depois de "usar a do servidor" (2.8); não é revisão de escrita.
+  const [formVersion, setFormVersion] = useState(0);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const lastSave = useRef<EventSaveInput | null>(null);
+  const pickerResolve = useRef<((page: EventLinkedPage | null) => void) | null>(null);
+
+  const detail =
+    serverDetail !== null && serverDetail.id === eventId
+      ? serverDetail
+      : detailQuery.data !== undefined && detailQuery.data.id === eventId
+        ? detailQuery.data
+        : undefined;
+
+  /**
+   * Ocorrência em foco: a do item clicado ou, num link `?evento=<id>&data=`, a que começa
+   * naquele dia — pelo feed, pela exceção movida ou pela primeira ocorrência da série.
+   */
+  const occurrence = useMemo(() => {
+    if (!editing || detail === undefined || detail.rrule === null) return null;
+    if (request.occurrence !== null) return request.occurrence;
+    const day = request.day;
+    if (day === null) return null;
+    const inFeed = items.find(
+      (item) =>
+        item.kind === 'event' &&
+        item.id === detail.id &&
+        localDayKey(item.occurrenceAt, item.timeZone) === day,
+    );
+    if (inFeed !== undefined) return inFeed.occurrenceAt;
+    const exception = detail.exceptions.find(
+      (item) => localDayKey(item.recurrenceAt, detail.timeZone) === day,
+    );
+    if (exception !== undefined) return exception.recurrenceAt;
+    return localDayKey(detail.startAt, detail.timeZone) === day ? detail.startAt : null;
+  }, [detail, editing, items, request]);
+
+  // A nota do evento vem do servidor com id e sem título: o título é lido da página (2.13).
+  const pageId = detail?.pageId ?? null;
+  const pageQuery = usePage(pageId ?? '');
+  // Erro ao ler a página não pode desvincular a nota: monta o formulário, mas omite `pageId`.
+  const pageResolved = pageId === null || pageQuery.data !== undefined;
+  const pageReady = pageResolved || pageQuery.isError;
+  const page: EventLinkedPage | null =
+    pageId !== null && pageQuery.data !== undefined
+      ? { id: pageQuery.data.id, title: pageQuery.data.title }
+      : null;
+
+  const closePicker = useCallback((chosen: EventLinkedPage | null) => {
+    setPickerOpen(false);
+    const resolve = pickerResolve.current;
+    pickerResolve.current = null;
+    resolve?.(chosen);
+  }, []);
+
+  const pickPage = useCallback((): Promise<EventLinkedPage | null> => {
+    setPickerOpen(true);
+    return new Promise<EventLinkedPage | null>((resolve) => {
+      pickerResolve.current = resolve;
+    });
+  }, []);
+
+  const finishSaved = (title: string, key: MessageKey) => {
+    toast({ tone: 'success', title: t(key), description: title });
+    onClose();
+  };
+
+  const saveUpdate = (
+    input: EventSaveInput,
+    values: EventFormValues,
+    baseRevision: number,
+    pageArg: EventLinkedPage | null | undefined,
+  ) => {
+    if (detail === undefined) return;
+    update.mutate(
+      {
+        id: detail.id,
+        input: eventUpdateInputFrom(values, baseRevision, input.scope, input.occurrence, pageArg),
+        window: agendaWindow,
+      },
+      {
+        onSuccess: () => {
+          finishSaved(values.title, 'calendar.shell.eventSaved');
+        },
+        onError: (error) => {
+          if (isEventConflict(error)) {
+            setConflict({
+              currentRevision: error.currentRevision,
+              updatedAt: error.updatedAt,
+              busy: null,
+            });
+            return;
+          }
+          notifyError(error, t('calendar.shell.eventSaveFailed'));
+        },
+      },
+    );
+  };
+
+  const submit = (input: EventSaveInput) => {
+    lastSave.current = input;
+    if (request.mode === 'create') {
+      const calendarId = defaultCalendarId ?? calendars[0]?.id ?? null;
+      if (calendarId === null) {
+        toast({ tone: 'warning', title: t('calendar.shell.noCalendar') });
+        return;
+      }
+      create.mutate(
+        { input: eventCreateInputFrom(input.values, calendarId), window: agendaWindow },
+        {
+          onSuccess: (event) => {
+            finishSaved(event.title, 'calendar.shell.eventCreated');
+          },
+          onError: (error) => {
+            notifyError(error, t('calendar.shell.eventSaveFailed'));
+          },
+        },
+      );
+      return;
+    }
+    setConflict(null);
+    saveUpdate(
+      input,
+      input.values,
+      detail?.revision ?? 1,
+      pageResolved ? input.values.page : undefined,
+    );
+  };
+
+  /** "Manter a minha": reenvia o mesmo texto com a revisão que o servidor informou (2.8). */
+  const keepMine = () => {
+    const pending = lastSave.current;
+    if (pending === null || conflict === null) return;
+    setConflict({ ...conflict, busy: 'keep' });
+    saveUpdate(
+      pending,
+      pending.values,
+      conflict.currentRevision,
+      pageResolved ? pending.values.page : undefined,
+    );
+  };
+
+  /** "Usar a do servidor": descarta o texto local e relê a série (2.8). */
+  const useServer = () => {
+    if (detail === undefined || conflict === null) return;
+    setConflict({ ...conflict, busy: 'server' });
+    void (async () => {
+      try {
+        const fresh = await getEvent(detail.id, {
+          from: agendaWindow.from,
+          to: agendaWindow.to,
+        });
+        client.setQueryData(agendaKeys.event(fresh.id), fresh);
+        setServerDetail(fresh);
+        setFormVersion((value) => value + 1);
+        setConflict(null);
+      } catch (error) {
+        setConflict(null);
+        notifyError(error, t('calendar.shell.eventSaveFailed'));
+      }
+    })();
+  };
+
+  const removeEvent = (scope: EventScope) => {
+    if (detail === undefined) return;
+    const occurrenceForDelete = scope === 'all' ? null : (occurrence ?? detail.startAt);
+    remove.mutate(
+      {
+        id: detail.id,
+        query:
+          occurrenceForDelete === null ? { scope } : { scope, occurrence: occurrenceForDelete },
+        window: agendaWindow,
+      },
+      {
+        onSuccess: () => {
+          finishSaved(detail.title, 'calendar.shell.eventDeleted');
+        },
+        onError: (error) => {
+          notifyError(error, t('calendar.shell.eventDeleteFailed'));
+        },
+      },
+    );
+  };
+
+  const picker = pickerOpen ? (
+    <NotePickerDialog
+      onOpenChange={(open) => {
+        if (!open) closePicker(null);
+      }}
+      onSelect={closePicker}
+    />
+  ) : null;
+
+  if (request.mode === 'create') {
+    return (
+      <>
+        <EventDialog
+          open
+          mode="create"
+          initial={createEventValues(request.date, request.timeZone)}
+          occurrence={null}
+          systemTimeZone={systemTimeZone}
+          submitting={create.isPending}
+          onOpenChange={(open) => {
+            if (!open) onClose();
+          }}
+          onSubmit={submit}
+          onPickPage={pickPage}
+        />
+        {picker}
+      </>
+    );
+  }
+
+  if (detailQuery.isError && detail === undefined) {
+    return (
+      <EventDialogError
+        error={detailQuery.error}
+        onRetry={() => {
+          void detailQuery.refetch();
+        }}
+        onClose={onClose}
+      />
+    );
+  }
+
+  if (detail === undefined || !pageReady) return <EventDialogLoading onClose={onClose} />;
+
+  return (
+    <>
+      <EventDialog
+        open
+        mode="edit"
+        initial={eventValuesFromDetail(detail, occurrence, page)}
+        occurrence={occurrence}
+        revision={formVersion}
+        systemTimeZone={systemTimeZone}
+        submitting={update.isPending}
+        conflict={conflict}
+        onOpenChange={(open) => {
+          if (!open) onClose();
+        }}
+        onSubmit={submit}
+        onDelete={removeEvent}
+        onKeepMine={keepMine}
+        onUseServer={useServer}
+        onPickPage={pickPage}
+      />
+      {picker}
+    </>
+  );
+}
+
 export interface CalendarPageProps {
   /**
    * Visões da pista D. O padrão já encaixa mês e agenda por import lazy; quem quiser
    * trocar (D3 publicando semana e dia) passa a visão aqui, sem mudar a casca.
    */
   readonly views?: Partial<CalendarViews>;
-  /** Diálogo de evento (D4) no lugar do formulário provisório. */
-  readonly createSlot?: CalendarCreateSlotComponent;
 }
 
-export function CalendarPage({ views, createSlot }: CalendarPageProps = {}) {
+export function CalendarPage({ views }: CalendarPageProps = {}) {
   const t = useT();
   const notifyError = useErrorToast();
   const [params, setParams] = useSearchParams();
@@ -730,9 +1294,11 @@ export function CalendarPage({ views, createSlot }: CalendarPageProps = {}) {
   const timeZone = calendarSettings.timeZone ?? TIME_ZONE;
   const weekStartsOn = calendarSettings.weekStartsOn;
   const hiddenSources = calendarSettings.hiddenSources;
+  const systemTimeZone = useMemo(() => systemTimeZoneOf(), []);
 
   const today = useMemo(() => todayInZone(timeZone), [timeZone]);
   const requestedView = params.get('view');
+  const linkedEventId = params.get('evento');
   const view: CalendarViewId = isCalendarView(requestedView)
     ? requestedView
     : narrow
@@ -777,6 +1343,32 @@ export function CalendarPage({ views, createSlot }: CalendarPageProps = {}) {
       }),
     [feed.data, visibleSources, hiddenCalendarIds],
   );
+
+  /*
+   * `?evento=<id>&data=<dia>` (2.14): o link da notificação e da busca abre o diálogo no dia
+   * certo. O pedido é derivado do endereço e do feed — sem efeito e sem estado paralelo;
+   * quando o feed chega, a ocorrência daquele dia é resolvida.
+   */
+  const linkedRequest = useMemo<EventDialogRequest | null>(() => {
+    if (linkedEventId === null) return null;
+    if (feedEnabled && feed.isPending) return null;
+    const day = isDayKey(requestedDate) ? requestedDate : null;
+    const inFeed =
+      day === null
+        ? undefined
+        : items.find(
+            (item) =>
+              item.kind === 'event' &&
+              item.id === linkedEventId &&
+              localDayKey(item.occurrenceAt, item.timeZone) === day,
+          );
+    return {
+      mode: 'edit',
+      eventId: linkedEventId,
+      occurrence: inFeed?.occurrenceAt ?? null,
+      day,
+    };
+  }, [feed.isPending, feedEnabled, items, linkedEventId, requestedDate]);
 
   const announcement = useMemo(() => {
     if (items.length === 0) return t('calendar.shell.announceEmpty', { period: label });
@@ -878,6 +1470,37 @@ export function CalendarPage({ views, createSlot }: CalendarPageProps = {}) {
 
   const navigate = useNavigate();
 
+  /*
+   * Diálogo de evento: criação a partir de um dia da grade, edição de uma ocorrência ou o
+   * link `?evento=<id>&data=` das notificações e da busca (2.14). Um estado só para as três
+   * portas de entrada; o host do diálogo cuida da API.
+   */
+  const [eventDialog, setEventDialog] = useState<EventDialogRequest | null>(null);
+
+  const closeEventDialog = useCallback(() => {
+    setEventDialog(null);
+    // Fechar o diálogo tira o `?evento=` para o link não reabrir no próximo render.
+    setParams(
+      (current) => {
+        if (!current.has('evento')) return current;
+        const search = new URLSearchParams(current);
+        search.delete('evento');
+        return search;
+      },
+      { replace: true },
+    );
+  }, [setParams]);
+
+  const openCreate = useCallback(
+    (day: string) => {
+      setEventDialog({ mode: 'create', date: day, timeZone });
+    },
+    [timeZone],
+  );
+
+  // O diálogo manual (clique/atalho) manda; sem ele, o do link `?evento=` responde.
+  const activeDialog = eventDialog ?? linkedRequest;
+
   /** Nomes dos calendários para o nome acessível do evento (7.6). */
   const sourceLabels = useMemo(
     () => new Map(calendars.map((calendar) => [calendar.id, calendar.name])),
@@ -885,16 +1508,20 @@ export function CalendarPage({ views, createSlot }: CalendarPageProps = {}) {
   );
 
   /**
-   * Destinos da 2.14: tarefa e rotina abrem na aba delas com o id no endereço; o evento
-   * abre o dia dele; lembrete de nota abre a nota (e o bloco, quando tem). O diálogo de
-   * edição é da D4 e entra por `createSlot`; a casca aqui só navega.
+   * Destinos da 2.14: evento abre o diálogo de edição (7.3); tarefa e rotina abrem na aba
+   * delas com o id no endereço; lembrete de nota abre a nota (e o bloco, quando tem).
    */
   const openOccurrence = useCallback(
     (occurrence: AgendaOccurrence) => {
       const day = localDayKey(occurrence.start, timeZone);
       switch (occurrence.kind) {
         case 'event':
-          updateSearch({ view: 'day', data: day });
+          setEventDialog({
+            mode: 'edit',
+            eventId: occurrence.id,
+            occurrence: occurrence.occurrenceAt,
+            day,
+          });
           return;
         case 'task':
           void navigate(`/calendario/tarefas?tarefa=${encodeURIComponent(occurrence.id)}`);
@@ -914,7 +1541,7 @@ export function CalendarPage({ views, createSlot }: CalendarPageProps = {}) {
         }
       }
     },
-    [navigate, timeZone, updateSearch],
+    [navigate, timeZone],
   );
 
   const openDay = useCallback(
@@ -1003,17 +1630,6 @@ export function CalendarPage({ views, createSlot }: CalendarPageProps = {}) {
     [agendaWindow, moveEvent, queryClient, refetchFeed],
   );
 
-  const [createRequest, setCreateRequest] = useState<CalendarCreateRequest | null>(null);
-  const closeCreate = useCallback(() => {
-    setCreateRequest(null);
-  }, []);
-  const openCreate = useCallback(
-    (day: string) => {
-      setCreateRequest({ date: day, timeZone });
-    },
-    [timeZone],
-  );
-
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   // Atalhos da 7.6 fora de campos de texto: PageUp/PageDown andam o período, M/S/D/A
@@ -1029,8 +1645,8 @@ export function CalendarPage({ views, createSlot }: CalendarPageProps = {}) {
           return;
         }
       }
-      // Com um diálogo aberto (novo evento ou gaveta da barra lateral), as teclas são dele.
-      if (createRequest !== null || drawerOpen) return;
+      // Com um diálogo aberto (evento ou gaveta da barra lateral), as teclas são dele.
+      if (activeDialog !== null || drawerOpen) return;
       if (event.key === 'PageUp') {
         event.preventDefault();
         goPrevious();
@@ -1074,7 +1690,7 @@ export function CalendarPage({ views, createSlot }: CalendarPageProps = {}) {
     return () => {
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [changeView, createRequest, date, drawerOpen, goNext, goPrevious, goToday, openCreate]);
+  }, [activeDialog, changeView, date, drawerOpen, goNext, goPrevious, goToday, openCreate]);
 
   const activeViews = useMemo<CalendarViews>(
     () => ({
@@ -1085,7 +1701,6 @@ export function CalendarPage({ views, createSlot }: CalendarPageProps = {}) {
     }),
     [views],
   );
-  const CreateSlot = createSlot ?? CreateEventPlaceholder;
 
   const sidebar = (
     <CalendarSidebar
@@ -1194,7 +1809,22 @@ export function CalendarPage({ views, createSlot }: CalendarPageProps = {}) {
         </DrawerContent>
       </Dialog>
 
-      {createRequest !== null ? <CreateSlot request={createRequest} onClose={closeCreate} /> : null}
+      {activeDialog === null ? null : (
+        <EventDialogHost
+          key={
+            activeDialog.mode === 'create'
+              ? `create:${activeDialog.date}`
+              : `edit:${activeDialog.eventId}:${activeDialog.occurrence ?? 'serie'}`
+          }
+          request={activeDialog}
+          agendaWindow={agendaWindow}
+          items={items}
+          calendars={calendars}
+          defaultCalendarId={calendarSettings.defaultCalendarId}
+          systemTimeZone={systemTimeZone}
+          onClose={closeEventDialog}
+        />
+      )}
     </div>
   );
 }
@@ -1249,42 +1879,4 @@ export function CalendarArea() {
 function LoadingArea() {
   const t = useT();
   return <CalendarGridSkeleton label={t('calendar.shell.loading')} />;
-}
-
-/** Ponto de encaixe da tela de Tarefas (E3). */
-export function CalendarTasksPage() {
-  const t = useT();
-  useDocumentTitle(t('calendar.shell.tabTasks'));
-  return (
-    <div className="grid gap-4">
-      <h2 className="font-display text-2xl leading-snug font-medium text-ink">
-        {t('calendar.shell.tasksTitle')}
-      </h2>
-      <EmptyState
-        size="md"
-        illustration={null}
-        title={t('calendar.shell.tasksSlotTitle')}
-        description={t('calendar.shell.tasksSlotDescription')}
-      />
-    </div>
-  );
-}
-
-/** Ponto de encaixe da tela de Rotinas (E4). */
-export function CalendarRoutinesPage() {
-  const t = useT();
-  useDocumentTitle(t('calendar.shell.tabRoutines'));
-  return (
-    <div className="grid gap-4">
-      <h2 className="font-display text-2xl leading-snug font-medium text-ink">
-        {t('calendar.shell.routinesTitle')}
-      </h2>
-      <EmptyState
-        size="md"
-        illustration={null}
-        title={t('calendar.shell.routinesSlotTitle')}
-        description={t('calendar.shell.routinesSlotDescription')}
-      />
-    </div>
-  );
 }

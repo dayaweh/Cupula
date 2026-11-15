@@ -1,4 +1,5 @@
 import type { RoutineDetail } from '@cupula/contracts';
+import { TIME_ZONE } from '@cupula/i18n';
 import { useT } from '@cupula/i18n/react';
 import {
   AlertDialog,
@@ -18,7 +19,9 @@ import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useDeleteRoutine, useRoutineDay, useRoutines } from '../../api/agenda-hooks.ts';
 import { useErrorToast } from '../../api/feedback.ts';
+import { useSettings } from '../../api/hooks.ts';
 import { LoadError, LoadingRows } from '../query-state.tsx';
+import { formatDayLong, isDayKey, todayInZone } from './calendar-shell.tsx';
 import { RoutineCard, RoutineListRow } from './routine-card.tsx';
 import { RoutineEditor } from './routine-editor.tsx';
 
@@ -53,10 +56,32 @@ export default function RoutinesPage() {
   const t = useT();
   const { toast } = useToast();
   const notifyError = useErrorToast();
-  const day = useRoutineDay();
+  const [params, setParams] = useSearchParams();
+  const settings = useSettings();
+  const timeZone = settings.data?.calendar.timeZone ?? TIME_ZONE;
+
+  /*
+   * `?rotina=<id>&dia=<AAAA-MM-DD>` é o destino da busca e da notificação (2.14): abre o
+   * editor da rotina e mostra o bloco daquele dia, não o de hoje. Sem `?rotina`, o
+   * parâmetro `dia` é ignorado e a tela continua sendo a do dia.
+   */
+  const linkedId = params.get('rotina');
+  const requestedDay = params.get('dia');
+  const linkedDay =
+    linkedId !== null && requestedDay !== null && isDayKey(requestedDay) ? requestedDay : null;
+  const today = todayInZone(timeZone);
+  const dayHeading =
+    linkedDay !== null && linkedDay !== today
+      ? t('calendar.shell.routineDayLabel', { date: formatDayLong(linkedDay, timeZone) })
+      : t('calendar.routines.page.todayTitle');
+  const emptyDayTitle =
+    linkedDay !== null && linkedDay !== today
+      ? t('calendar.shell.routineDayEmpty')
+      : t('calendar.routines.page.emptyDayTitle');
+
+  const day = useRoutineDay(linkedDay ?? undefined);
   const routines = useRoutines();
   const remove = useDeleteRoutine();
-  const [params, setParams] = useSearchParams();
   const [editor, setEditor] = useState<EditorState | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<RoutineDetail | null>(null);
 
@@ -72,7 +97,6 @@ export default function RoutinesPage() {
    * o estado derivado some quando o parâmetro é limpo, e o que a pessoa abriu na tela
    * manda mais que o link.
    */
-  const linkedId = params.get('rotina');
   const linked = linkedId === null ? undefined : routineItems.find((item) => item.id === linkedId);
   const editorView: EditorState | null =
     editor ?? (linked === undefined ? null : { mode: 'edit', routine: linked });
@@ -160,7 +184,7 @@ export default function RoutinesPage() {
                 id="rotinas-hoje"
                 className="font-display text-xl leading-snug font-medium text-ink"
               >
-                {t('calendar.routines.page.todayTitle')}
+                {dayHeading}
               </h2>
               {day.data === undefined || totals.total === 0 ? null : (
                 <p className="text-sm text-ink-3 tabular-nums">
@@ -186,7 +210,7 @@ export default function RoutinesPage() {
               />
             ) : dayItems.length === 0 ? (
               <Card variant="inset" padding="md" className="grid gap-1">
-                <p className="text-md text-ink-2">{t('calendar.routines.page.emptyDayTitle')}</p>
+                <p className="text-md text-ink-2">{emptyDayTitle}</p>
                 <p className="text-sm text-ink-3">
                   {t('calendar.routines.page.emptyDayDescription')}
                 </p>
@@ -194,7 +218,11 @@ export default function RoutinesPage() {
             ) : (
               <ul className="grid gap-4">
                 {dayItems.map((status) => (
-                  <li key={status.routineId} className="min-w-0">
+                  <li
+                    key={status.routineId}
+                    data-linked={status.routineId === linkedId ? 'true' : undefined}
+                    className="min-w-0 rounded-xl data-[linked=true]:ring-2 data-[linked=true]:ring-action"
+                  >
                     <RoutineCard
                       status={status}
                       onEdit={() => {

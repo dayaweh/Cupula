@@ -109,8 +109,11 @@ export interface EventDialogProps {
   readonly onDelete?: ((scope: EventScope) => void) | undefined;
   readonly onKeepMine?: (() => void) | undefined;
   readonly onUseServer?: (() => void) | undefined;
-  /** Abre o seletor de nota (2.13); sem ele, só mostra a nota ligada. */
-  readonly onPickPage?: (() => void) | undefined;
+  /**
+   * Abre o seletor de nota (2.13) e devolve a nota escolhida; `null` quando a pessoa fecha
+   * o seletor sem escolher. Sem ele, o diálogo só mostra a nota ligada.
+   */
+  readonly onPickPage?: (() => Promise<EventLinkedPage | null>) | undefined;
 }
 
 /** Lembretes oferecidos (2.11): até três offsets, em minutos. */
@@ -285,6 +288,23 @@ function EventDialogForm({
       return;
     }
     update({ reminders: form.reminders.filter((item) => item !== minutes) });
+  };
+
+  /**
+   * O seletor de nota é do pai (ele é quem conhece a API de páginas) e devolve a escolha
+   * por promessa: a nota entra no formulário sem fechar o diálogo nem perder o que já foi
+   * digitado (2.13).
+   */
+  const pickPage = () => {
+    if (onPickPage === undefined) return;
+    void Promise.resolve<EventLinkedPage | null | undefined>(onPickPage()).then(
+      (page) => {
+        // Seletor fechado sem escolha devolve `null`; o resto é a nota que fica ligada.
+        if (page === null || page === undefined) return;
+        update({ page });
+      },
+      () => undefined,
+    );
   };
 
   const submit = (event: SyntheticEvent<HTMLFormElement>) => {
@@ -592,7 +612,7 @@ function EventDialogForm({
               <div className="flex flex-wrap items-center gap-2">
                 <p className="min-w-0 flex-1 text-sm text-ink-3">{t('calendar.event.pageNone')}</p>
                 {onPickPage === undefined ? null : (
-                  <Button variant="secondary" size="sm" disabled={submitting} onClick={onPickPage}>
+                  <Button variant="secondary" size="sm" disabled={submitting} onClick={pickPage}>
                     {t('calendar.event.pageLink')}
                   </Button>
                 )}

@@ -6,8 +6,11 @@ import { render } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import {
   agendaPropsOf,
+  CALENDAR_HOUR_FORMAT,
+  CALENDAR_LOCALE,
   CalendarSurface,
   feedWindow,
+  firstDayOf,
   fromEventInput,
   localDay,
   occurrenceEventId,
@@ -100,6 +103,52 @@ function securitySource(): string {
 }
 
 describe('adaptador AgendaOccurrence ⇄ EventInput (7.3)', () => {
+  it('eixo, nomes e semana seguem o português e as preferências (7.3)', () => {
+    // O locale é o do pacote MIT, não uma tradução nossa.
+    expect(CALENDAR_LOCALE.code).toBe('pt-br');
+    // 24 h: nada de AM/PM no eixo nem na hora do evento.
+    expect(CALENDAR_HOUR_FORMAT).toMatchObject({
+      hour12: false,
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    expect(firstDayOf(0)).toBe(0);
+    expect(firstDayOf(1)).toBe(1);
+    expect(firstDayOf(6)).toBe(6);
+    // Valor inválido não derruba a grade: volta ao domingo.
+    expect(firstDayOf(-1)).toBe(0);
+    expect(firstDayOf(7)).toBe(0);
+    expect(firstDayOf(1.5)).toBe(0);
+
+    const week = render(
+      <CalendarSurface items={items} view="week" date="2026-11-15" weekStartsOn={0} />,
+    );
+    const headers = [...week.container.querySelectorAll('.fc-col-header-cell')].map(
+      (cell) => cell.textContent,
+    );
+    expect(headers).toHaveLength(7);
+    // Domingo, 15/11/2026, no português do Brasil.
+    expect(headers.at(0) ?? '').toContain('dom');
+    expect(headers.at(0) ?? '').toContain('15');
+    expect(headers.at(6) ?? '').toContain('sáb');
+    // O eixo de horas é 24 h (07:00, não 7 AM).
+    const slots = [...week.container.querySelectorAll('.fc-timegrid-slot-label')].map(
+      (slot) => slot.textContent,
+    );
+    expect(slots).toContain('07:00');
+    expect(slots.join(' ')).not.toMatch(/AM|PM/i);
+    week.unmount();
+
+    // `weekStartsOn = 1`: a mesma semana começa na segunda (9/11), não no domingo.
+    const mondayFirst = render(
+      <CalendarSurface items={items} view="week" date="2026-11-15" weekStartsOn={1} />,
+    );
+    const firstHeader = mondayFirst.container.querySelector('.fc-col-header-cell')?.textContent;
+    expect(firstHeader).toContain('seg');
+    expect(firstHeader).toContain('9');
+    mondayFirst.unmount();
+  });
+
   it('traduz ocorrência com horário para EventInput, com id estável por ocorrência', () => {
     const input = toEventInput(timed);
     expect(input.id).toBe(`event:${EVENT_ID}:${timed.occurrenceAt}`);

@@ -37,7 +37,7 @@ const TAG: Tag = {
   updatedAt: 0,
 };
 
-function renderTasks(api: FakeApi) {
+function renderTasks(api: FakeApi, path = '/calendario/tarefas') {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: 0 }, mutations: { retry: false } },
   });
@@ -46,7 +46,7 @@ function renderTasks(api: FakeApi) {
     <I18nProvider>
       <QueryClientProvider client={client}>
         <ToastProvider regionLabel="Avisos" closeLabel="Fechar">
-          <MemoryRouter initialEntries={['/calendario/tarefas']}>
+          <MemoryRouter initialEntries={[path]}>
             <TasksPage />
           </MemoryRouter>
         </ToastProvider>
@@ -181,6 +181,22 @@ describe('tela de tarefas', () => {
     expect(
       await within(todayList()).findByRole('link', { name: 'Abrir nota' }),
     ).toBeInTheDocument();
+  });
+
+  it('abre a tarefa do link ?tarefa=<id> e fecha sem reabrir', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    // Tarefa de amanhã: não está na lista de Hoje, mas o link abre o diálogo mesmo assim.
+    const task = api.addTask('Pagar conta', { dueDate: TOMORROW });
+    renderTasks(api, `/calendario/tarefas?tarefa=${task.id}`);
+
+    const dialog = await screen.findByRole('dialog', { name: 'Editar tarefa' });
+    expect(within(dialog).getByLabelText('Título')).toHaveValue('Pagar conta');
+
+    await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Editar tarefa' })).not.toBeInTheDocument();
+    });
   });
 
   it('lista, cria e conclui subtarefas', async () => {
