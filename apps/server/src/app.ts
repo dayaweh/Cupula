@@ -12,7 +12,9 @@ import { registerPageExportRoutes } from './routes/page-export.ts';
 import { registerPageLinkRoutes } from './routes/page-links.ts';
 import { registerPageVersionRoutes } from './routes/page-versions.ts';
 import { registerPageRoutes } from './routes/pages.ts';
+import { registerRoutineRoutes } from './routes/routines.ts';
 import { registerSystemRoutes } from './routes/system.ts';
+import { registerTaskRoutes } from './routes/tasks.ts';
 import { registerTemplateRoutes } from './routes/templates.ts';
 import {
   bodyLimits,
@@ -89,6 +91,10 @@ export function createApp(options: AppOptions): App {
   registerPageExportRoutes(app, deps);
   registerPageRoutes(app, deps);
   registerPageVersionRoutes(app, deps);
+  // Fase 2 (9.3 C2): cada registro põe as rotas estáticas (`/tasks/today`,
+  // `/routines/today` e `/tasks/from-checklist`) antes de `{id}`.
+  registerTaskRoutes(app, deps);
+  registerRoutineRoutes(app, deps);
 
   app.get('*', staticFiles(options.webDist ?? defaultWebDist()));
   return app;

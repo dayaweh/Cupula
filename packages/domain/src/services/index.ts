@@ -7,8 +7,15 @@ import type { Scheduler } from '../scheduler.ts';
 import { nextTimeOfDay } from '../time.ts';
 import { createActivityService } from './activity.ts';
 import type { ActivityService } from './activity.ts';
+import { createAgendaService } from './agenda.ts';
+import type { AgendaService } from './agenda.ts';
 import { createBackupsService } from './backups.ts';
 import type { BackupsService } from './backups.ts';
+import { createCalendarsService, calendarOrderUndo } from './calendars.ts';
+import type { CalendarsService } from './calendars.ts';
+import { createEventsService } from './events.ts';
+import type { EventsService } from './events.ts';
+import { eventDeleteUndo, eventSeriesUndo } from './events-occurrences.ts';
 import { createExporterService } from './exporter.ts';
 import type { ExporterService } from './exporter.ts';
 import {
@@ -42,12 +49,16 @@ import {
 import type { PagesService } from './pages.ts';
 import { createRemindersService } from './reminders.ts';
 import type { RemindersService } from './reminders.ts';
+import { createRoutinesService } from './routines.ts';
+import type { RoutinesService } from './routines.ts';
 import { createSearchService } from './search.ts';
 import type { SearchService } from './search.ts';
 import { BACKUP_JOB_KIND, createSettingsService, readSettings, userTimeZone } from './settings.ts';
 import type { SettingsService } from './settings.ts';
 import { createTagsService } from './tags.ts';
 import type { TagsService } from './tags.ts';
+import { createTasksService } from './tasks.ts';
+import type { TasksService } from './tasks.ts';
 
 export interface Services {
   readonly settings: SettingsService;
@@ -66,12 +77,22 @@ export interface Services {
   readonly noteDatabases: NoteDatabasesService;
   readonly noteTemplates: NoteTemplatesService;
   readonly pageLinks: PageLinksService;
+  readonly calendars: CalendarsService;
+  readonly events: EventsService;
+  readonly agenda: AgendaService;
+  readonly tasks: TasksService;
+  readonly routines: RoutinesService;
 }
 
 export function createServices(core: Core): Services {
   // Estados que não são uma linha de tabela ganham o desfazer do registro (seção 3.4).
   core.registry.registerUndoHandler(pageMoveUndo);
   core.registry.registerUndoHandler(pageTrashUndo);
+  // Fase 2 (2.9): a ordem dos calendários e a divisão/exclusão de série têm manipulador
+  // próprio, no padrão de `page_trash`, e a ligação é aqui — o serviço não se registra.
+  core.registry.registerUndoHandler(calendarOrderUndo);
+  core.registry.registerUndoHandler(eventSeriesUndo);
+  core.registry.registerUndoHandler(eventDeleteUndo);
   // B1 + B5 (seção 2.12): os sete modelos embutidos vivem em código, e o `PagesService`
   // recebe o catálogo aqui para `templateRef: 'b.<slug>'` resolver.
   registerBuiltinNoteTemplates(builtinNoteTemplateDoc);
@@ -88,9 +109,8 @@ export function createServices(core: Core): Services {
     pageDetail: (ctx, pageId) => pages.get(ctx, pageId),
   });
 
-  // A fase 2 (4.2 a 4.6) acrescenta ao objeto abaixo `calendars`, `events`, `tasks`,
-  // `routines` e `agenda` quando a pista B entregar os serviços; o registro de entidades
-  // desta tarefa é o que eles usam, e nenhuma interface é inventada antes de existir.
+  // A fase 2 (4.2, 4.3 e 4.6) entrega `calendars`, `events` e `agenda`; `tasks` e `routines`
+  // vêm das tarefas B3 e B4.
   return {
     settings: createSettingsService(core),
     activity: createActivityService(core),
@@ -108,6 +128,15 @@ export function createServices(core: Core): Services {
     noteDatabases: createNoteDatabasesService(core),
     noteTemplates: createNoteTemplatesService(core, pages),
     pageLinks: createPageLinksService(core),
+    // B3 e B4: `createTasksService` registra sozinho o desfazer `task_move`; quem liga não
+    // registra de novo (ver o comentário do serviço).
+    tasks: createTasksService(core),
+    routines: createRoutinesService(core),
+    // B1, B2 e B5 (seções 4.2, 4.3 e 4.6): calendários, eventos e o feed da agenda, que é a
+    // única porta para "o que tem neste intervalo" e já nasce com as quatro fontes.
+    calendars: createCalendarsService(core),
+    events: createEventsService(core),
+    agenda: createAgendaService(core),
   };
 }
 
@@ -227,7 +256,10 @@ export function ensureDefaultJobs(scheduler: Scheduler, core: Core, userId: stri
 
 export type {
   ActivityService,
+  AgendaService,
   BackupsService,
+  CalendarsService,
+  EventsService,
   ExporterService,
   FilesService,
   LifeAreasService,

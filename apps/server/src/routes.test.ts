@@ -532,6 +532,26 @@ const CONTRACT_ROUTES: readonly (readonly [string, string])[] = [
   ['get', '/templates/{ref}'],
   ['patch', '/templates/{ref}'],
   ['delete', '/templates/{ref}'],
+  // Fase 2: tarefas e rotinas (9.3 C2).
+  ['get', '/tasks'],
+  ['get', '/tasks/today'],
+  ['post', '/tasks'],
+  ['post', '/tasks/from-checklist'],
+  ['get', '/tasks/{id}'],
+  ['patch', '/tasks/{id}'],
+  ['delete', '/tasks/{id}'],
+  ['post', '/tasks/{id}/complete'],
+  ['post', '/tasks/{id}/reopen'],
+  ['post', '/tasks/{id}/move'],
+  ['put', '/tasks/{id}/page'],
+  ['get', '/routines'],
+  ['post', '/routines'],
+  ['get', '/routines/today'],
+  ['get', '/routines/{id}'],
+  ['patch', '/routines/{id}'],
+  ['put', '/routines/{id}/steps'],
+  ['post', '/routines/{id}/check'],
+  ['delete', '/routines/{id}'],
 ];
 
 function record(value: unknown): Record<string, unknown> {

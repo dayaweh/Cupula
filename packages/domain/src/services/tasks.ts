@@ -722,7 +722,7 @@ export function createTasksService(core: Core): TasksService {
 
   return {
     list(ctx, query) {
-      return pageOf(ctx, query, query.view, query.limit);
+      return pageOf(ctx, query, query.view, query.limit, query.date);
     },
 
     today(ctx, query = {}) {

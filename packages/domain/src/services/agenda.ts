@@ -1,0 +1,190 @@
+import { AGENDA_LIMITS, agendaRangeBounds } from '@cupula/contracts';
+import type {
+  AgendaFeed,
+  AgendaFeedQuery,
+  AgendaOccurrence,
+  AgendaSourceList,
+} from '@cupula/contracts';
+import { AgendaRegistry, compareAgendaOccurrences } from '../agenda/registry.ts';
+import type { AgendaProvider, AgendaRange } from '../agenda/registry.ts';
+import { createEventsProvider } from '../agenda/providers/events.ts';
+import { createRemindersProvider } from '../agenda/providers/reminders.ts';
+import { createRoutinesProvider } from '../agenda/providers/routines.ts';
+import { createTasksProvider } from '../agenda/providers/tasks.ts';
+import type { Core } from '../core.ts';
+import type { Ctx } from '../ctx.ts';
+import { ValidationError } from '../errors.ts';
+
+/**
+ * `AgendaService` (contrato da fase 2, seções 2.6, 2.7, 4.6, 5.1 e 6.4).
+ *
+ * `feed` é o **único** caminho para "o que tem neste intervalo". Ele não conhece fonte
+ * nenhuma: valida a janela, resolve as fontes no registro, distribui o orçamento
+ * (400 por fonte, 1 000 no total), junta, ordena por `(start, id)`, pagina por cursor e
+ * marca `truncated` quando o orçamento cortou.
+ *
+ * A ordem da junção é a mesma da grade e do leitor de tela: início crescente, id como
+ * desempate e, para duas ocorrências da mesma entidade no mesmo instante, `occurrenceAt`
+ * e `kind` fecham a ordem para o cursor nunca repetir nem pular item.
+ */
+
+export interface AgendaService {
+  /** `GET /agenda/feed`: itens da janela, com `truncated` e cursor (5.1). */
+  feed(ctx: Ctx, query: AgendaFeedQuery): AgendaFeed;
+  /** `GET /agenda/sources`: identidade visual de cada fonte registrada (5.1). */
+  sources(ctx: Ctx): AgendaSourceList;
+}
+
+/** Chave do cursor do feed: a mesma tupla da ordenação (4.6). */
+interface FeedCursor {
+  readonly start: number;
+  readonly id: string;
+  readonly occurrenceAt: number;
+  readonly kind: string;
+}
+
+const CURSOR_PATTERN = /^(\d{1,16})\.([0-9a-f-]{36})\.(\d{1,16})\.(event|task|routine|reminder)$/;
+
+function encodeFeedCursor(item: AgendaOccurrence): string {
+  return Buffer.from(`${item.start}.${item.id}.${item.occurrenceAt}.${item.kind}`, 'utf8').toString(
+    'base64url',
+  );
+}
+
+function decodeFeedCursor(raw: string): FeedCursor {
+  const text = Buffer.from(raw, 'base64url').toString('utf8');
+  const match = CURSOR_PATTERN.exec(text);
+  const start = Number(match?.[1]);
+  const id = match?.[2];
+  const occurrenceAt = Number(match?.[3]);
+  const kind = match?.[4];
+  if (
+    id === undefined ||
+    kind === undefined ||
+    !Number.isSafeInteger(start) ||
+    !Number.isSafeInteger(occurrenceAt)
+  ) {
+    throw new ValidationError('Cursor de paginação inválido.');
+  }
+  return { start, id, occurrenceAt, kind };
+}
+
+/** Verdadeiro quando o item fica estritamente depois do cursor na ordenação do feed. */
+function isAfterCursor(item: AgendaOccurrence, cursor: FeedCursor): boolean {
+  if (item.start !== cursor.start) {
+    return item.start > cursor.start;
+  }
+  if (item.id !== cursor.id) {
+    return item.id > cursor.id;
+  }
+  if (item.occurrenceAt !== cursor.occurrenceAt) {
+    return item.occurrenceAt > cursor.occurrenceAt;
+  }
+  return item.kind > cursor.kind;
+}
+
+/**
+ * Resolve a lista de fontes pedida. Ausente = todas, na ordem de registro. Fonte
+ * desconhecida é `400` (4.6); repetida é deduplicada para o orçamento não contar duas
+ * vezes a mesma fonte. A entrada é `string[]` de propósito: é aqui que o texto vindo da
+ * query é validado contra o registro.
+ */
+export function resolveAgendaProviders(
+  registry: AgendaRegistry,
+  sources: readonly string[] | undefined,
+): readonly AgendaProvider[] {
+  if (sources === undefined) {
+    return registry.list();
+  }
+  const seen = new Set<string>();
+  const providers: AgendaProvider[] = [];
+  for (const id of sources) {
+    if (seen.has(id)) {
+      continue;
+    }
+    seen.add(id);
+    providers.push(registry.get(id));
+  }
+  return providers;
+}
+
+/** As quatro fontes desta fase, na ordem em que aparecem na barra lateral (2.7). */
+export function createDefaultAgendaRegistry(core: Core): AgendaRegistry {
+  const registry = new AgendaRegistry();
+  registry.register(createEventsProvider(core));
+  registry.register(createTasksProvider(core));
+  registry.register(createRoutinesProvider(core));
+  registry.register(createRemindersProvider(core));
+  return registry;
+}
+
+/**
+ * O registro é parâmetro para que uma fase futura (ou um teste) acrescente um provedor
+ * sem tocar no serviço (I11). Em produção, `services/index.ts` usa o padrão.
+ */
+export function createAgendaService(
+  core: Core,
+  registry: AgendaRegistry = createDefaultAgendaRegistry(core),
+): AgendaService {
+  return {
+    feed(ctx, query) {
+      const bounds = agendaRangeBounds(query.from, query.to);
+      if (!bounds.ok) {
+        throw new ValidationError(
+          bounds.reason === 'window'
+            ? `A janela do feed passa de ${AGENDA_LIMITS.windowDays} dias.`
+            : 'Intervalo do feed inválido.',
+        );
+      }
+      const range: AgendaRange = { from: bounds.from, to: bounds.to };
+      const providers = resolveAgendaProviders(registry, query.sources);
+      const collected: AgendaOccurrence[] = [];
+      let remaining: number = AGENDA_LIMITS.items;
+      let truncated = false;
+
+      for (const [index, provider] of providers.entries()) {
+        if (remaining <= 0) {
+          truncated = true;
+          break;
+        }
+        const limit = Math.min(AGENDA_LIMITS.itemsPerSource, remaining);
+        let items: AgendaOccurrence[];
+        try {
+          items = provider.expand(ctx, range, { limit, remaining });
+        } catch (error) {
+          // Erro de programação do provedor não vira grade vazia silenciosa (4.6). O log
+          // registra só o id da fonte, nunca dado do usuário.
+          core.logger.error('Provedor da agenda falhou.', { provider: provider.id });
+          throw error;
+        }
+        if (items.length > limit) {
+          // O item extra é a sonda de `truncated` (ver `AgendaBudget`).
+          truncated = true;
+          items = items.slice(0, limit);
+        }
+        collected.push(...items);
+        remaining -= items.length;
+        if (remaining <= 0 && index < providers.length - 1) {
+          truncated = true;
+        }
+      }
+
+      collected.sort(compareAgendaOccurrences);
+      const cursor = query.cursor === undefined ? null : decodeFeedCursor(query.cursor);
+      const after =
+        cursor === null ? collected : collected.filter((item) => isAfterCursor(item, cursor));
+      const items = after.slice(0, query.limit);
+      const last = items.at(-1);
+      return {
+        items,
+        truncated,
+        nextCursor:
+          after.length > query.limit && last !== undefined ? encodeFeedCursor(last) : null,
+      };
+    },
+
+    sources() {
+      return { items: registry.sources() };
+    },
+  };
+}
