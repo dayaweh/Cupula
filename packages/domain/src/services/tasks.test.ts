@@ -1,0 +1,718 @@
+import path from 'node:path';
+import { eq } from 'drizzle-orm';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  lifeAreas,
+  newId,
+  pageContents,
+  pages,
+  tagNameKey,
+  tasks,
+  taskCompletions,
+  users,
+} from '@cupula/db';
+import type { DatabaseHandle } from '@cupula/db';
+import { LIMITS } from '@cupula/contracts';
+import type { EditorDoc, TaskListQuery, TaskView } from '@cupula/contracts';
+import { DiskFileStore } from '@cupula/storage';
+import { addDays, dayStartMs, formatDay, zonedDateTimeToInstant } from '../calendar-time.ts';
+import { Core } from '../core.ts';
+import { silentLogger } from '../ctx.ts';
+import type { Ctx } from '../ctx.ts';
+import { createRegistry } from '../entities.ts';
+import { ConflictError, NotFoundError, ValidationError } from '../errors.ts';
+import { cleanup, openVault, rawHandle } from '../test-helpers.ts';
+import type { OpenVault } from '../test-helpers.ts';
+import { createActivityService } from './activity.ts';
+import type { ActivityService } from './activity.ts';
+import { createTasksService, TASK_MOVE_TYPE } from './tasks.ts';
+import type { TasksService } from './tasks.ts';
+
+/**
+ * Testes de `TasksService` (contrato da fase 2, tarefa B3): criação, quatro listas, cursor,
+ * subtarefas de profundidade 2, conclusão rolante (S15), revisão otimista (S7),
+ * `createFromChecklist`, reordenação com desfazer, isolamento por usuário (S6) e o teto de
+ * 50 000 tarefas (6.4). O serviço é instanciado direto porque `services/index.ts` é do
+ * orquestrador.
+ */
+
+const TIME_ZONE = 'America/Sao_Paulo';
+const LIST: TaskListQuery = { view: 'all', limit: 50 };
+
+let env: OpenVault;
+let handle: DatabaseHandle;
+let core: Core;
+let ctx: Ctx;
+let service: TasksService;
+let activity: ActivityService;
+let today: string;
+
+beforeEach(async () => {
+  env = await openVault();
+  ctx = env.ctx;
+  handle = await rawHandle(env.dataDir);
+  core = new Core({
+    handle,
+    registry: createRegistry(),
+    dataDir: env.dataDir,
+    fileStore: new DiskFileStore(path.join(env.dataDir, 'files-tarefas-teste')),
+    filesKey: Buffer.alloc(32, 7),
+    dbKey: Buffer.alloc(32, 8),
+    logger: silentLogger,
+    now: env.clock.now,
+  });
+  service = createTasksService(core);
+  activity = createActivityService(core);
+  today = formatDay(env.clock.now(), TIME_ZONE);
+});
+
+afterEach(() => {
+  handle.close();
+  cleanup();
+});
+
+function listIds(view: TaskView, extra: Partial<TaskListQuery> = {}): string[] {
+  return service.list(ctx, { ...LIST, view, ...extra }).items.map((task) => task.id);
+}
+
+/** Entradas de atividade, mais recentes primeiro. */
+function entries() {
+  return activity.list(ctx, { limit: 100 }).items;
+}
+
+function completionRows(taskId: string) {
+  return core.db
+    .select()
+    .from(taskCompletions)
+    .where(eq(taskCompletions.taskId, taskId))
+    .orderBy(taskCompletions.occurrenceAt)
+    .all();
+}
+
+/** Segunda conexão, para semear linhas que o serviço não cria (outro usuário, 50 000). */
+async function raw<T>(run: (handle: DatabaseHandle) => T): Promise<T> {
+  const extra = await rawHandle(env.dataDir);
+  try {
+    return run(extra);
+  } finally {
+    extra.close();
+  }
+}
+
+const docWithBlock = (blockId: string): EditorDoc => ({
+  type: 'doc',
+  attrs: { version: 1 },
+  content: [{ type: 'paragraph', attrs: { blockId }, content: [] }],
+});
+
+describe('criação e leitura', () => {
+  it('cria com os padrões, devolve o detalhe e entra na busca', () => {
+    const task = service.create(ctx, {
+      title: 'Comprar pão',
+      notes: 'na padaria da esquina',
+      dueDate: today,
+      priority: 'high',
+    });
+
+    expect(task).toMatchObject({
+      title: 'Comprar pão',
+      notes: 'na padaria da esquina',
+      dueDate: today,
+      dueAt: null,
+      priority: 'high',
+      status: 'open',
+      completedAt: null,
+      rrule: null,
+      estimateMinutes: null,
+      parentId: null,
+      pageId: null,
+      lifeAreaId: null,
+      projectId: null,
+      position: 0,
+      revision: 1,
+      tagIds: [],
+      subtasks: [],
+    });
+    expect(service.get(ctx, task.id).id).toBe(task.id);
+
+    expect(entries()[0]).toMatchObject({
+      action: 'create',
+      entityType: 'task',
+      entityId: task.id,
+      summary: 'Tarefa criada',
+    });
+    expect(
+      env.vault.services.search
+        .query(ctx, { q: 'padaria', limit: 5 })
+        .items.map((hit) => hit.entityId),
+    ).toContain(task.id);
+  });
+
+  it('grava a regra em forma canônica e recusa regra inválida', () => {
+    const task = service.create(ctx, {
+      title: 'Revisão',
+      dueDate: today,
+      rrule: 'FREQ=WEEKLY;BYDAY=WE,MO;INTERVAL=2',
+    });
+    expect(task.rrule).toBe('FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE');
+
+    expect(() =>
+      service.create(ctx, { title: 'Nunca', dueDate: today, rrule: 'FREQ=MINUTELY' }),
+    ).toThrow(ValidationError);
+    expect(() =>
+      service.create(ctx, {
+        title: 'Dois',
+        dueDate: today,
+        rrule: 'FREQ=DAILY;COUNT=2;UNTIL=20270101T000000Z',
+      }),
+    ).toThrow(ValidationError);
+  });
+
+  it('recusa prazo com hora e dia ao mesmo tempo', () => {
+    expect(() =>
+      service.create(ctx, {
+        title: 'Ambíguo',
+        dueAt: zonedDateTimeToInstant(today, '09:00', TIME_ZONE),
+        dueDate: today,
+      }),
+    ).toThrow(ValidationError);
+  });
+
+  it('atualiza campos e troca o tipo de prazo limpando o outro lado', () => {
+    const task = service.create(ctx, { title: 'Prazo', dueDate: today });
+    const instant = zonedDateTimeToInstant(today, '15:20', TIME_ZONE);
+    const updated = service.update(ctx, task.id, {
+      baseRevision: task.revision,
+      title: 'Prazo com hora',
+      dueAt: instant,
+      priority: 'medium',
+      estimateMinutes: 30,
+    });
+    expect(updated).toMatchObject({
+      title: 'Prazo com hora',
+      dueAt: instant,
+      dueDate: null,
+      priority: 'medium',
+      estimateMinutes: 30,
+      revision: task.revision + 1,
+    });
+  });
+});
+
+describe('listas', () => {
+  it('separa Hoje, Próximos, Atrasadas e Sem data, sem repetir atrasada em Hoje', () => {
+    const yesterday = addDays(today, -1);
+    const tomorrow = addDays(today, 1);
+
+    const overdue = service.create(ctx, { title: 'Ontem', dueDate: yesterday });
+    const todayDate = service.create(ctx, { title: 'Hoje (dia)', dueDate: today });
+    const todayTime = service.create(ctx, {
+      title: 'Hoje (hora)',
+      dueAt: zonedDateTimeToInstant(today, '18:30', TIME_ZONE),
+    });
+    const upcomingDate = service.create(ctx, { title: 'Amanhã (dia)', dueDate: tomorrow });
+    const upcomingTime = service.create(ctx, {
+      title: 'Amanhã (hora)',
+      dueAt: zonedDateTimeToInstant(tomorrow, '09:00', TIME_ZONE),
+    });
+    const noDate = service.create(ctx, { title: 'Sem data' });
+
+    expect(listIds('today')).toEqual([todayDate.id, todayTime.id]);
+    expect(listIds('upcoming')).toEqual([upcomingDate.id, upcomingTime.id]);
+    expect(listIds('overdue')).toEqual([overdue.id]);
+    expect(listIds('no_date')).toEqual([noDate.id]);
+    // A atrasada não é duplicada em Hoje: as duas consultas somam na tela (2.4).
+    expect(listIds('today')).not.toContain(overdue.id);
+    expect(listIds('all')).toEqual([
+      overdue.id,
+      todayDate.id,
+      todayTime.id,
+      upcomingDate.id,
+      upcomingTime.id,
+      noDate.id,
+    ]);
+  });
+
+  it('ordena por prazo, prioridade desc, posição e id', () => {
+    const low = service.create(ctx, { title: 'Baixa', dueDate: today, priority: 'low' });
+    const high = service.create(ctx, { title: 'Alta', dueDate: today, priority: 'high' });
+    const none = service.create(ctx, { title: 'Sem prioridade', dueDate: today });
+    expect(listIds('today')).toEqual([high.id, low.id, none.id]);
+  });
+
+  it('esconde tarefas concluídas das listas de pendência', () => {
+    const done = service.create(ctx, { title: 'Feita', dueDate: today });
+    const open = service.create(ctx, { title: 'Aberta', dueDate: today });
+    service.complete(ctx, done.id, { baseRevision: done.revision });
+
+    expect(listIds('today')).toEqual([open.id]);
+    expect(listIds('all').sort()).toEqual([done.id, open.id].sort());
+  });
+
+  it('pagina por cursor sem repetir nem pular tarefa', () => {
+    const created = ['a', 'b', 'c', 'd', 'e'].map((title, index) =>
+      service.create(ctx, {
+        title,
+        dueDate: today,
+        priority: index % 2 === 0 ? 'high' : 'low',
+      }),
+    );
+    expect(created).toHaveLength(5);
+
+    const expected = listIds('today');
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const query: TaskListQuery =
+        cursor === null
+          ? { ...LIST, view: 'today', limit: 2 }
+          : { ...LIST, view: 'today', limit: 2, cursor };
+      const page = service.list(ctx, query);
+      seen.push(...page.items.map((task) => task.id));
+      cursor = page.nextCursor;
+    } while (cursor !== null);
+
+    expect(seen).toEqual(expected);
+    expect(new Set(seen).size).toBe(5);
+  });
+
+  it('recusa cursor adulterado', () => {
+    expect(() => service.list(ctx, { ...LIST, view: 'today', cursor: 'nada-a-ver' })).toThrow(
+      ValidationError,
+    );
+  });
+
+  it('devolve Hoje e Atrasadas em blocos separados, com teto de 50', () => {
+    const overdue = service.create(ctx, { title: 'Atrasada', dueDate: addDays(today, -1) });
+    const dueToday = service.create(ctx, { title: 'Hoje', dueDate: today });
+    const block = service.today(ctx);
+    expect(block.today.map((task) => task.id)).toEqual([dueToday.id]);
+    expect(block.overdue.map((task) => task.id)).toEqual([overdue.id]);
+  });
+});
+
+describe('subtarefas', () => {
+  it('tem profundidade 2, some da lista de primeiro nível e aparece no pai', () => {
+    const parent = service.create(ctx, { title: 'Projeto' });
+    const child = service.create(ctx, { title: 'Parte 1', parentId: parent.id });
+
+    expect(service.get(ctx, parent.id).subtasks.map((task) => task.id)).toEqual([child.id]);
+    expect(listIds('all')).toEqual([parent.id]);
+    expect(listIds('all', { parentId: parent.id })).toEqual([child.id]);
+
+    expect(() => service.create(ctx, { title: 'Neto', parentId: child.id })).toThrow(
+      ValidationError,
+    );
+    expect(() =>
+      service.update(ctx, child.id, { baseRevision: child.revision, parentId: child.id }),
+    ).toThrow(ValidationError);
+    // Tarefa com filhas não vira subtarefa (senão passaria de dois níveis).
+    expect(() =>
+      service.update(ctx, parent.id, { baseRevision: parent.revision, parentId: child.id }),
+    ).toThrow(ConflictError);
+  });
+
+  it('limita a 50 subtarefas por tarefa', () => {
+    const parent = service.create(ctx, { title: 'Mãe' });
+    for (let index = 0; index < LIMITS.subtasksPerTask; index += 1) {
+      service.create(ctx, { title: `Passo ${index}`, parentId: parent.id });
+    }
+    expect(service.get(ctx, parent.id).subtasks).toHaveLength(LIMITS.subtasksPerTask);
+    expect(() => service.create(ctx, { title: 'Um a mais', parentId: parent.id })).toThrow(
+      ConflictError,
+    );
+  });
+
+  it('apagar o pai leva as subtarefas e tira as duas da busca', () => {
+    const parent = service.create(ctx, { title: 'Relatório' });
+    const child = service.create(ctx, { title: 'Anexo do relatório', parentId: parent.id });
+
+    service.remove(ctx, parent.id);
+    expect(() => service.get(ctx, parent.id)).toThrow(NotFoundError);
+    expect(() => service.get(ctx, child.id)).toThrow(NotFoundError);
+    expect(
+      env.vault.services.search
+        .query(ctx, { q: 'relatório', limit: 5 })
+        .items.map((hit) => hit.entityId),
+    ).not.toContain(child.id);
+  });
+});
+
+describe('conclusão', () => {
+  it('S15: tarefa com rrule rola para a próxima ocorrência e não duplica', () => {
+    const task = service.create(ctx, { title: 'Alongar', dueDate: today, rrule: 'FREQ=DAILY' });
+    const now = env.clock.now();
+    const result = service.complete(ctx, task.id, { baseRevision: task.revision });
+
+    expect(result.task).toMatchObject({
+      id: task.id,
+      status: 'open',
+      completedAt: null,
+      dueDate: addDays(today, 1),
+      dueAt: null,
+      revision: task.revision + 1,
+    });
+    expect(result.next?.id).toBe(task.id);
+    // A tarefa é a mesma linha: nenhuma instância materializada.
+    expect(service.list(ctx, LIST).items).toHaveLength(1);
+    expect(listIds('today')).toEqual([]);
+
+    const completions = completionRows(task.id);
+    expect(completions).toHaveLength(1);
+    expect(completions[0]).toMatchObject({
+      occurrenceAt: dayStartMs(today, TIME_ZONE),
+      completedAt: now,
+    });
+
+    // Concluir de novo (cedo) mantém a data futura e registra a ocorrência seguinte.
+    const again = service.complete(ctx, task.id, { baseRevision: result.task.revision });
+    expect(again.task.dueDate).toBe(addDays(today, 1));
+    expect(completionRows(task.id)).toHaveLength(2);
+    expect(service.list(ctx, LIST).items).toHaveLength(1);
+  });
+
+  it('S15: com COUNT esgotado, fecha como done e devolve next nulo', () => {
+    const task = service.create(ctx, {
+      title: 'Uma vez só',
+      dueDate: today,
+      rrule: 'FREQ=DAILY;COUNT=1',
+    });
+    const now = env.clock.now();
+    const result = service.complete(ctx, task.id, { baseRevision: task.revision });
+
+    expect(result.task).toMatchObject({ status: 'done', dueDate: today, completedAt: now });
+    expect(result.next).toBeNull();
+    expect(() => service.complete(ctx, task.id, { baseRevision: result.task.revision })).toThrow(
+      ValidationError,
+    );
+  });
+
+  it('recalcula o prazo com hora preservando o tipo', () => {
+    const yesterday = addDays(today, -1);
+    const task = service.create(ctx, {
+      title: 'Beber água',
+      dueAt: zonedDateTimeToInstant(yesterday, '09:00', TIME_ZONE),
+      rrule: 'FREQ=DAILY',
+    });
+    const result = service.complete(ctx, task.id, { baseRevision: task.revision });
+    expect(result.task.dueAt).toBe(zonedDateTimeToInstant(today, '09:00', TIME_ZONE));
+    expect(result.task.dueDate).toBeNull();
+  });
+
+  it('sem rrule fecha, e reabrir volta ao estado aberto', () => {
+    const task = service.create(ctx, { title: 'Fechar', dueDate: today });
+    const done = service.complete(ctx, task.id, { baseRevision: task.revision });
+    expect(done.task.status).toBe('done');
+    expect(done.next).toBeNull();
+
+    const reopened = service.reopen(ctx, task.id, { baseRevision: done.task.revision });
+    expect(reopened).toMatchObject({
+      status: 'open',
+      completedAt: null,
+      revision: done.task.revision + 1,
+    });
+
+    // Reabrir o que já está aberto é idempotente e não altera a revisão.
+    const again = service.reopen(ctx, task.id, { baseRevision: reopened.revision });
+    expect(again.revision).toBe(reopened.revision);
+    expect(entries()[0]?.action).toBe('update');
+  });
+});
+
+describe('revisão e concorrência', () => {
+  it('S7: duas escritas com a mesma baseRevision — a segunda é 409 e nada é sobrescrito', () => {
+    const task = service.create(ctx, { title: 'Original', dueDate: today });
+    const updated = service.update(ctx, task.id, { baseRevision: task.revision, title: 'Nova' });
+    expect(updated.revision).toBe(task.revision + 1);
+
+    let error: unknown;
+    try {
+      service.update(ctx, task.id, { baseRevision: task.revision, title: 'Concorrente' });
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toBeInstanceOf(ConflictError);
+    if (!(error instanceof ConflictError)) {
+      throw new Error('a segunda escrita deveria ser um conflito de revisão');
+    }
+    expect(error.details).toMatchObject({
+      currentRevision: updated.revision,
+      updatedAt: updated.updatedAt,
+    });
+    expect(service.get(ctx, task.id).title).toBe('Nova');
+  });
+
+  it('concluir, reabrir e reordenar também conferem a revisão', () => {
+    const task = service.create(ctx, { title: 'Revisão', dueDate: today });
+    const stale = task.revision + 5;
+    expect(() => service.complete(ctx, task.id, { baseRevision: stale })).toThrow(ConflictError);
+    expect(() => service.reopen(ctx, task.id, { baseRevision: stale })).toThrow(ConflictError);
+    expect(() => service.move(ctx, task.id, { beforeId: null, baseRevision: stale })).toThrow(
+      ConflictError,
+    );
+  });
+});
+
+describe('reordenação', () => {
+  it('move antes de outra tarefa e o desfazer devolve a ordem', () => {
+    const a = service.create(ctx, { title: 'A' });
+    const b = service.create(ctx, { title: 'B' });
+    const c = service.create(ctx, { title: 'C' });
+    expect(listIds('all')).toEqual([a.id, b.id, c.id]);
+
+    const moved = service.move(ctx, c.id, { beforeId: a.id, baseRevision: c.revision });
+    expect(moved.revision).toBe(c.revision + 1);
+    expect(listIds('all')).toEqual([c.id, a.id, b.id]);
+
+    const entry = entries().find(
+      (item) => item.entityType === TASK_MOVE_TYPE && item.entityId === c.id,
+    );
+    expect(entry).toBeDefined();
+    if (entry === undefined) {
+      throw new Error('a reordenação deveria estar no histórico');
+    }
+    const undone = activity.undo(ctx, entry.id);
+    expect(undone.undoOfId).toBe(entry.id);
+    expect(listIds('all')).toEqual([a.id, b.id, c.id]);
+  });
+
+  it('beforeId nulo põe no fim e trocar de lista é recusado', () => {
+    const a = service.create(ctx, { title: 'A' });
+    const b = service.create(ctx, { title: 'B' });
+    const moved = service.move(ctx, a.id, { beforeId: null, baseRevision: a.revision });
+    expect(moved.position).toBe(1);
+    expect(listIds('all')).toEqual([b.id, a.id]);
+
+    const parent = service.create(ctx, { title: 'Pai' });
+    const child = service.create(ctx, { title: 'Filho', parentId: parent.id });
+    expect(() =>
+      service.move(ctx, child.id, { beforeId: a.id, baseRevision: child.revision }),
+    ).toThrow(ValidationError);
+  });
+});
+
+describe('desfazer', () => {
+  it('desfazer a conclusão devolve o estado e desfazer a criação apaga', () => {
+    // Criação, conclusão e exclusão são desfazíveis pelo retrato genérico da linha (2.9).
+    const task = service.create(ctx, { title: 'Desfazer', dueDate: today });
+    const createEntry = entries()[0];
+    if (createEntry === undefined) {
+      throw new Error('a criação deveria estar no histórico');
+    }
+
+    const done = service.complete(ctx, task.id, { baseRevision: task.revision });
+    const completeEntry = entries()[0];
+    if (completeEntry === undefined) {
+      throw new Error('a conclusão deveria estar no histórico');
+    }
+    expect(completeEntry.entityId).toBe(task.id);
+
+    activity.undo(ctx, completeEntry.id);
+    const restored = service.get(ctx, task.id);
+    expect(restored).toMatchObject({
+      status: 'open',
+      completedAt: null,
+      dueDate: today,
+      revision: done.task.revision - 1,
+    });
+
+    activity.undo(ctx, createEntry.id);
+    expect(() => service.get(ctx, task.id)).toThrow(NotFoundError);
+  });
+
+  it('apagar é desfazível e a tarefa volta à lista', () => {
+    const task = service.create(ctx, { title: 'Voltar', dueDate: today });
+    service.remove(ctx, task.id);
+    const removeEntry = entries()[0];
+    if (removeEntry === undefined) {
+      throw new Error('a exclusão deveria estar no histórico');
+    }
+    activity.undo(ctx, removeEntry.id);
+    expect(service.get(ctx, task.id).id).toBe(task.id);
+    expect(listIds('today')).toEqual([task.id]);
+  });
+});
+
+describe('nota, tags e checklist', () => {
+  it('liga e desliga a nota da tarefa', () => {
+    const page = env.vault.services.pages.create(ctx, { title: 'Reunião' });
+    const task = service.create(ctx, { title: 'Preparar pauta', pageId: page.id });
+    expect(service.get(ctx, task.id).pageId).toBe(page.id);
+
+    const unlinked = service.linkPage(ctx, task.id, { pageId: null });
+    expect(unlinked.pageId).toBeNull();
+    expect(unlinked.revision).toBe(task.revision + 1);
+
+    const linked = service.linkPage(ctx, task.id, { pageId: page.id });
+    expect(linked.pageId).toBe(page.id);
+  });
+
+  it('substitui as tags e filtra a lista por tag', () => {
+    const home = env.vault.services.tags.create(ctx, { name: 'Casa' });
+    const work = env.vault.services.tags.create(ctx, { name: 'Trabalho' });
+    const task = service.create(ctx, { title: 'Luz', tagIds: [home.id] });
+    expect(service.get(ctx, task.id).tagIds).toEqual([home.id]);
+
+    const updated = service.update(ctx, task.id, {
+      baseRevision: task.revision,
+      tagIds: [work.id],
+    });
+    expect(updated.tagIds).toEqual([work.id]);
+    expect(listIds('all', { tagId: work.id })).toEqual([task.id]);
+    expect(listIds('all', { tagId: home.id })).toEqual([]);
+  });
+
+  it('cria a tarefa a partir de um item de checklist, mantendo o item na nota', () => {
+    const blockId = newId();
+    const page = env.vault.services.pages.create(ctx, {
+      title: 'Lista',
+      doc: docWithBlock(blockId),
+    });
+
+    const task = service.createFromChecklist(ctx, {
+      pageId: page.id,
+      blockId,
+      text: '  Comprar leite  ',
+    });
+    expect(task).toMatchObject({
+      title: 'Comprar leite',
+      pageId: page.id,
+      dueAt: null,
+      dueDate: null,
+      status: 'open',
+    });
+    expect(listIds('no_date')).toContain(task.id);
+    // O item continua no documento: não removemos conteúdo da nota (4.4).
+    expect(JSON.stringify(env.vault.services.pages.get(ctx, page.id).doc)).toContain(blockId);
+
+    expect(() =>
+      service.createFromChecklist(ctx, { pageId: page.id, blockId: newId(), text: 'Fantasma' }),
+    ).toThrow(NotFoundError);
+    expect(() =>
+      service.createFromChecklist(ctx, { pageId: page.id, blockId, text: '   ' }),
+    ).toThrow(ValidationError);
+  });
+});
+
+describe('isolamento por usuário (S6)', () => {
+  async function seedOtherUser() {
+    const otherUser = newId();
+    const otherTask = newId();
+    const otherPage = newId();
+    const otherArea = newId();
+    await raw((handle) => {
+      const now = env.clock.now();
+      handle.db
+        .insert(users)
+        .values({ id: otherUser, displayName: 'Outra pessoa', createdAt: now, updatedAt: now })
+        .run();
+      handle.db
+        .insert(lifeAreas)
+        .values({
+          id: otherArea,
+          userId: otherUser,
+          createdAt: now,
+          updatedAt: now,
+          name: 'Trabalho',
+        })
+        .run();
+      handle.db
+        .insert(pages)
+        .values({
+          id: otherPage,
+          userId: otherUser,
+          createdAt: now,
+          updatedAt: now,
+          title: 'Nota alheia',
+          titleKey: tagNameKey('Nota alheia'),
+        })
+        .run();
+      handle.db
+        .insert(pageContents)
+        .values({
+          userId: otherUser,
+          createdAt: now,
+          updatedAt: now,
+          pageId: otherPage,
+          contentJson: { type: 'doc', attrs: { version: 1 }, content: [] },
+          contentText: '',
+          contentBytes: 1,
+          contentHash: 'a'.repeat(64),
+        })
+        .run();
+      handle.db
+        .insert(tasks)
+        .values({
+          id: otherTask,
+          userId: otherUser,
+          createdAt: now,
+          updatedAt: now,
+          title: 'Alheia',
+          priority: 'none',
+          status: 'open',
+          position: 0,
+          revision: 1,
+        })
+        .run();
+    });
+    return { otherUser, otherTask, otherPage, otherArea };
+  }
+
+  it('não lê, não altera e não referencia dado de outro usuário', async () => {
+    const { otherUser, otherTask, otherPage, otherArea } = await seedOtherUser();
+
+    expect(service.list(ctx, LIST).items).toEqual([]);
+    expect(() => service.get(ctx, otherTask)).toThrow(NotFoundError);
+    expect(() => service.update(ctx, otherTask, { baseRevision: 1, title: 'x' })).toThrow(
+      NotFoundError,
+    );
+    expect(() => service.complete(ctx, otherTask, { baseRevision: 1 })).toThrow(NotFoundError);
+    expect(() => service.reopen(ctx, otherTask, { baseRevision: 1 })).toThrow(NotFoundError);
+    expect(() => {
+      service.remove(ctx, otherTask);
+    }).toThrow(NotFoundError);
+    expect(() => service.move(ctx, otherTask, { beforeId: null, baseRevision: 1 })).toThrow(
+      NotFoundError,
+    );
+    expect(() => service.linkPage(ctx, otherTask, { pageId: null })).toThrow(NotFoundError);
+
+    // Referências alheias em escrita e em filtro são 404, não vínculo silencioso.
+    expect(() => service.create(ctx, { title: 'X', parentId: otherTask })).toThrow(NotFoundError);
+    expect(() => service.create(ctx, { title: 'X', pageId: otherPage })).toThrow(NotFoundError);
+    expect(() => service.create(ctx, { title: 'X', lifeAreaId: otherArea })).toThrow(NotFoundError);
+    expect(() => service.list(ctx, { ...LIST, parentId: otherTask })).toThrow(NotFoundError);
+    expect(() => service.list(ctx, { ...LIST, pageId: otherPage })).toThrow(NotFoundError);
+
+    // O mesmo serviço, com o contexto do outro usuário, enxerga só o que é dele.
+    const otherCtx: Ctx = {
+      userId: otherUser,
+      actor: { type: 'user', id: otherUser },
+      requestId: 'req-outro',
+      now: env.clock.now,
+    };
+    const theirs = service.create(otherCtx, { title: 'Deles' });
+    expect(service.list(otherCtx, LIST).items.map((task) => task.id)).toEqual([
+      otherTask,
+      theirs.id,
+    ]);
+    expect(service.list(ctx, LIST).items).toEqual([]);
+  });
+});
+
+describe('limites', () => {
+  it('recusa a tarefa 50 001', async () => {
+    await raw((handle) => {
+      const now = env.clock.now();
+      // Uma instrução só: semear 50 000 linhas uma a uma deixaria o teste lento.
+      handle.sqlite
+        .prepare(
+          `with recursive n(i) as (select 1 union all select i + 1 from n where i < ?)
+           insert into tasks (id, user_id, created_at, updated_at, title, priority, status, position, revision)
+           select 'seed-' || i, ?, ?, ?, 'Semeada', 'none', 'open', i, 1 from n`,
+        )
+        .run(LIMITS.tasks, ctx.userId, now, now);
+    });
+
+    expect(() => service.create(ctx, { title: 'A mais' })).toThrow(ConflictError);
+  });
+});
