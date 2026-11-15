@@ -4,8 +4,11 @@ import { defaultWebDist } from './config.ts';
 import { isApiPath } from './env.ts';
 import type { App, AppEnv, RouteDeps } from './env.ts';
 import { createErrorHandler, notFoundResponse, RequestValidationError } from './errors.ts';
+import { registerAgendaRoutes } from './routes/agenda.ts';
 import { registerAuthRoutes } from './routes/auth.ts';
+import { registerCalendarRoutes } from './routes/calendars.ts';
 import { registerCoreRoutes } from './routes/core.ts';
+import { registerEventRoutes } from './routes/events.ts';
 import { registerFileRoutes } from './routes/files.ts';
 import { registerNoteDatabaseRoutes } from './routes/note-databases.ts';
 import { registerPageExportRoutes } from './routes/page-export.ts';
@@ -95,6 +98,11 @@ export function createApp(options: AppOptions): App {
   // `/routines/today` e `/tasks/from-checklist`) antes de `{id}`.
   registerTaskRoutes(app, deps);
   registerRoutineRoutes(app, deps);
+  // Fase 2 (9.3 C1): calendários, eventos e o feed da agenda. O feed é o único caminho
+  // para "o que tem neste intervalo" (4.6).
+  registerCalendarRoutes(app, deps);
+  registerEventRoutes(app, deps);
+  registerAgendaRoutes(app, deps);
 
   app.get('*', staticFiles(options.webDist ?? defaultWebDist()));
   return app;

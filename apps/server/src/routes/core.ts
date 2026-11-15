@@ -43,6 +43,8 @@ const settingsGet = createRoute({
   path: '/api/v1/settings',
   tags: ['settings'],
   summary: 'Preferências',
+  description:
+    'Inclui o bloco `calendar` (fase 2, 3.6); o `timeZone` dele reflete `users.timezone`.',
   responses: { 200: jsonContent(settingsSchema, 'Preferências.'), default: errorResponse },
 });
 
@@ -51,6 +53,8 @@ const settingsPatch = createRoute({
   path: '/api/v1/settings',
   tags: ['settings'],
   summary: 'Altera preferências',
+  description:
+    'Aceita o bloco `calendar`; `calendar.timeZone` grava em `users.timezone` (3.6) e fuso fora da lista IANA é recusado (6.2).',
   request: { body: jsonBody(settingsPatchSchema) },
   responses: { 200: jsonContent(settingsSchema, 'Preferências.'), default: errorResponse },
 });
@@ -208,6 +212,8 @@ const reminderList = createRoute({
   path: '/api/v1/reminders',
   tags: ['reminders'],
   summary: 'Lista os lembretes',
+  description:
+    '`source` (`standalone`, `page`, `event`, `task`, `routine`) filtra pela origem, derivada de `entity_type` (fase 2, 5.5); `occurrenceAt` acompanha cada linha.',
   request: { query: reminderListQuerySchema },
   responses: { 200: jsonContent(reminderListSchema, 'Lembretes.'), default: errorResponse },
 });
@@ -244,6 +250,8 @@ const notificationList = createRoute({
   path: '/api/v1/notifications',
   tags: ['notifications'],
   summary: 'Lista as notificações',
+  description:
+    '`link` vem montado pelo servidor a partir de ids e datas (fase 2, 2.14 e S13): evento, tarefa, rotina e bloco de nota abrem o item certo; nunca leva texto do usuário no caminho.',
   request: { query: notificationListQuerySchema },
   responses: {
     200: jsonContent(notificationPageSchema, 'Página de notificações.'),
@@ -265,6 +273,8 @@ const searchRoute = createRoute({
   path: '/api/v1/search',
   tags: ['search'],
   summary: 'Busca global',
+  description:
+    '`entityTypes` filtra por tipo; desde a fase 2, `event`, `task` e `routine` entram no índice (3.5) e a paleta abre o item pelo tipo.',
   request: { query: searchQuerySchema },
   responses: { 200: jsonContent(searchResultSchema, 'Resultados.'), default: errorResponse },
 });

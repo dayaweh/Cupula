@@ -5,6 +5,7 @@ import {
   idParamsSchema,
   limitQuerySchema,
   NOTE_LIMITS,
+  pageAttachedSchema,
   pageContentRequestSchema,
   pageContentResultSchema,
   pageCreateRequestSchema,
@@ -30,7 +31,8 @@ import { errorResponse, jsonBody, jsonContent } from '../http.ts';
  * A ordem de registro é a do contrato: as rotas estáticas (`/pages/favorites`,
  * `/pages/recent`, `/pages/inbox`, `/pages/trash` e o `DELETE /pages/trash`) vêm antes de
  * `/pages/{id}`, senão `favorites` seria lida como identificador de página. `/pages/graph`,
- * `/pages/link-targets`, `/pages/{id}/export.md` e os vínculos são da C2.
+ * `/pages/link-targets`, `/pages/{id}/export.md` e os vínculos são da C2; o painel
+ * `GET /pages/{id}/attached` (fase 2, 2.13) fica aqui, antes de `/pages/{id}`.
  *
  * Nenhuma rota fala com o banco: toda leitura e escrita passa pelos serviços de domínio, e
  * os erros tipados (`NotFoundError`, `ConflictError`, `PayloadTooLargeError`) viram o
@@ -179,6 +181,20 @@ const pagePurge = createRoute({
   },
 });
 
+const pageAttached = createRoute({
+  method: 'get',
+  path: '/api/v1/pages/{id}/attached',
+  tags,
+  summary: 'Tarefas, eventos e lembretes presos à nota (até 50 de cada)',
+  description:
+    'Painel "itens desta nota" (fase 2, 2.13): lê `tasks.page_id`, `events.page_id` e os lembretes com `entity_type` `page`. Nota de outro usuário responde 404 (6.6).',
+  request: { params: idParamsSchema },
+  responses: {
+    200: jsonContent(pageAttachedSchema, 'Itens presos à nota.'),
+    default: errorResponse,
+  },
+});
+
 /** O `doc` do corpo lido no middleware, sem confiar no formato do JSON. */
 function documentOf(value: unknown): unknown {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
@@ -241,6 +257,11 @@ export function registerPageRoutes(app: App, { vault }: RouteDeps): void {
   // `DELETE /pages/trash` antes de `DELETE /pages/{id}`: a lixeira cheia é uma rota própria.
   app.openapi(pageEmptyTrash, async (c) =>
     c.json(await vault.services.pages.emptyTrash(ctxOf(c, vault)), 200),
+  );
+  // `GET /pages/{id}/attached` vem antes de `{id}`: o painel da nota é leitura do que está
+  // preso a ela (2.13), e o id desconhecido responde 404 pelo serviço.
+  app.openapi(pageAttached, (c) =>
+    c.json(vault.services.pages.attached(ctxOf(c, vault), c.req.valid('param').id), 200),
   );
 
   app.openapi(pageGet, (c) =>

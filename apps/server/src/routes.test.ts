@@ -516,6 +516,7 @@ const CONTRACT_ROUTES: readonly (readonly [string, string])[] = [
   ['put', '/pages/{id}/move'],
   ['post', '/pages/{id}/restore'],
   ['delete', '/pages/{id}/purge'],
+  ['get', '/pages/{id}/attached'],
   ['get', '/pages/{id}/backlinks'],
   ['get', '/pages/{id}/export.md'],
   ['get', '/pages/{id}/versions'],
@@ -554,6 +555,23 @@ const CONTRACT_ROUTES: readonly (readonly [string, string])[] = [
   ['put', '/routines/{id}/steps'],
   ['post', '/routines/{id}/check'],
   ['delete', '/routines/{id}'],
+  // Fase 2: calendários, eventos e feed da agenda (9.3 C1).
+  ['get', '/calendars'],
+  ['post', '/calendars'],
+  ['put', '/calendars/order'],
+  ['patch', '/calendars/{id}'],
+  ['delete', '/calendars/{id}'],
+  ['get', '/events'],
+  ['post', '/events'],
+  ['get', '/events/{id}'],
+  ['patch', '/events/{id}'],
+  ['delete', '/events/{id}'],
+  ['post', '/events/{id}/move'],
+  ['post', '/events/{id}/duplicate'],
+  ['put', '/events/{id}/reminders'],
+  ['put', '/events/{id}/page'],
+  ['get', '/agenda/feed'],
+  ['get', '/agenda/sources'],
 ];
 
 function record(value: unknown): Record<string, unknown> {
