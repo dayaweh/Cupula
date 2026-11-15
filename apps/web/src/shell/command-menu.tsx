@@ -1,10 +1,13 @@
 import type { SearchHit } from '@cupula/contracts';
+import type { Translate } from '@cupula/i18n';
 import { useT } from '@cupula/i18n/react';
 import { CommandPalette, type CommandPaletteGroup, type ThemeChoice } from '@cupula/ui';
 import {
   AlarmClock,
+  CalendarDays,
   FileText,
   History,
+  ListChecks,
   Lock,
   LogOut,
   Monitor,
@@ -13,6 +16,7 @@ import {
   Rows3,
   Rows4,
   Settings,
+  SquareCheck,
   Sun,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -38,13 +42,49 @@ function useDebounced(value: string, delay: number): string {
   return debounced;
 }
 
-/** Destino de um resultado da busca global; `null` quando o tipo ainda não tem tela. */
+/**
+ * Destino de um resultado da busca global; `null` quando o tipo ainda não tem tela.
+ *
+ * Os três tipos da fase 2 têm endereço próprio (contrato 2.14 e 5.7): a paleta não é dona
+ * dessas telas, só entrega o id no formato que cada uma espera. O `SearchHit` não carrega
+ * data, então o evento abre o calendário no dia de hoje com o id no endereço — quem lê
+ * `?evento=` é a tela de calendário.
+ */
 function hitDestination(hit: SearchHit): string | null {
-  if (hit.entityType === 'page') return `/anotacoes/${encodeURIComponent(hit.entityId)}`;
+  const id = encodeURIComponent(hit.entityId);
+  if (hit.entityType === 'page') return `/anotacoes/${id}`;
+  if (hit.entityType === 'event') return `/calendario?evento=${id}`;
+  if (hit.entityType === 'task') return `/calendario/tarefas?tarefa=${id}`;
+  if (hit.entityType === 'routine') return `/calendario/rotinas?rotina=${id}`;
   // Lembretes moram no cartão da Tela Inicial; é a rota que já existe para eles.
   if (hit.entityType === 'reminder') return '/';
   // Arquivos (e qualquer tipo novo) não têm tela: melhor não navegar do que cair no Início.
   return null;
+}
+
+/** Ícone do resultado por tipo: cada área com o seu, como no feed (7.4). */
+function hitIcon(hit: SearchHit) {
+  if (hit.entityType === 'event') return <CalendarDays aria-hidden="true" />;
+  if (hit.entityType === 'task') return <SquareCheck aria-hidden="true" />;
+  if (hit.entityType === 'routine') return <ListChecks aria-hidden="true" />;
+  if (hit.entityType === 'reminder') return <AlarmClock aria-hidden="true" />;
+  return <FileText aria-hidden="true" />;
+}
+
+/** Rótulo do tipo, no mesmo vocabulário do feed e do painel da nota. */
+function hitTypeLabel(hit: SearchHit, t: Translate): string {
+  switch (hit.entityType) {
+    case 'event':
+      return t('calendar.views.kinds.event');
+    case 'task':
+      return t('calendar.views.kinds.task');
+    case 'routine':
+      return t('calendar.views.kinds.routine');
+    case 'reminder':
+      return t('palette.hitTypes.reminder');
+    default:
+      return t('palette.hitTypes.item');
+  }
 }
 
 export interface CommandMenuProps {
@@ -98,16 +138,8 @@ export function CommandMenu({ open, onOpenChange }: CommandMenuProps) {
               items: hits.map((hit) => ({
                 id: `hit-${hit.entityType}-${hit.entityId}`,
                 label: hit.title,
-                icon:
-                  hit.entityType === 'reminder' ? (
-                    <AlarmClock aria-hidden="true" />
-                  ) : (
-                    <FileText aria-hidden="true" />
-                  ),
-                hint:
-                  hit.entityType === 'reminder'
-                    ? t('palette.hitTypes.reminder')
-                    : t('palette.hitTypes.item'),
+                icon: hitIcon(hit),
+                hint: hitTypeLabel(hit, t),
                 // O filtro da paleta compara com o texto digitado: o resultado veio do
                 // servidor para esse texto, então ele entra como palavra-chave.
                 keywords: [query, searchText, hit.snippet],

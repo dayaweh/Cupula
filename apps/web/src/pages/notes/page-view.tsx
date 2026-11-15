@@ -1,14 +1,26 @@
-import { fileMetaSchema, type EditorDoc, type PageDetail } from '@cupula/contracts';
+import {
+  PAGE_ATTACHED_LIMIT,
+  fileMetaSchema,
+  pageAttachedSchema,
+  type EditorBlock,
+  type EditorDoc,
+  type EditorInlineNode,
+  type PageAttached,
+  type PageDetail,
+} from '@cupula/contracts';
 import { NoteEditor, SaveStatus, fileContentUrl, type NoteFileInfo } from '@cupula/editor';
 import type { NoteDatabaseApi } from '@cupula/editor';
+import { formatDate, formatDateTime, type MessageKey } from '@cupula/i18n';
 import { useT } from '@cupula/i18n/react';
 import {
+  Badge,
   Button,
   Card,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  EmptyState,
   ErrorState,
   IconButton,
   Popover,
@@ -21,11 +33,14 @@ import {
   TabsTrigger,
   useToast,
 } from '@cupula/ui';
-import { useQueries, useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  AlarmClock,
+  CalendarDays,
   ChevronRight,
   Download,
   FileText,
+  ListChecks,
   MoreHorizontal,
   Pin,
   PinOff,
@@ -47,6 +62,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
+import { useCreateTaskFromChecklist } from '../../api/agenda-hooks.ts';
 import { apiRequest, isApiError } from '../../api/client.ts';
 import { useErrorToast } from '../../api/feedback.ts';
 import {
@@ -92,6 +108,15 @@ const NOTE_DB_ROWS_PAGE_SIZE = 100;
 
 /** Tempo que o bloco do lembrete fica realçado ao abrir `/anotacoes/<id>#b-<blockId>`. */
 export const REMINDER_HIGHLIGHT_MS = 2_400;
+
+/** Painéis da nota: no desktop são abas; no celular, folhas de tela cheia (7.7). */
+type MobilePanel = 'versions' | 'backlinks' | 'attached';
+
+const PANEL_TITLE_KEY = {
+  versions: 'notes.versions.title',
+  backlinks: 'notes.backlinks.title',
+  attached: 'notes.attached.title',
+} as const satisfies Record<MobilePanel, MessageKey>;
 
 /** Localiza o bloco pelo `blockId` (UniqueID usa `data-blockid`; o banco repete em `-id`). */
 function findReminderBlock(blockId: string): HTMLElement | null {
@@ -225,6 +250,335 @@ function useResolvedFiles(doc: EditorDoc): Record<string, NoteFileInfo> {
     }
   });
   return files;
+}
+
+/* ------------------------------------------------------------------------------------------------
+ * Itens desta nota (fase 2, 2.13 e 9.5/E5)
+ *
+ * A nota mostra o que está preso a ela por `page_id` — tarefas, eventos e lembretes — em uma
+ * rota só (`GET /pages/:id/attached`, teto de 50 de cada) e oferece "virar tarefa" para os
+ * itens de checklist do documento. O item continua na nota: a tarefa nasce com o texto
+ * copiado e o `page_id` preenchido (`POST /tasks/from-checklist`, 4.4).
+ *
+ * O `blockId` do item é o do primeiro bloco dentro dele (o parágrafo que carrega o texto);
+ * quando o documento vier sem ele, vale o `blockId` da lista. O serviço confere que o bloco
+ * existe no documento salvo, então a lista só oferece itens que já foram gravados.
+ * ---------------------------------------------------------------------------------------------- */
+
+/** Um item de checklist do documento, com o bloco que o ancora. */
+export interface ChecklistItem {
+  readonly blockId: string;
+  readonly text: string;
+}
+
+/** Texto visível de nós inline (`texto`, quebra de linha e wiki-link). */
+function inlineText(nodes: readonly EditorInlineNode[] | undefined): string {
+  if (nodes === undefined) return '';
+  return nodes
+    .map((node) => {
+      if (node.type === 'text') return node.text;
+      if (node.type === 'wikilink') return node.attrs.target;
+      return ' ';
+    })
+    .join('');
+}
+
+/** Texto de um bloco: o parágrafo é o caso comum; listas e células somam os filhos. */
+function blockText(block: EditorBlock): string {
+  switch (block.type) {
+    case 'paragraph':
+    case 'heading':
+    case 'detailsSummary':
+      return inlineText(block.content);
+    case 'taskItem':
+    case 'listItem':
+    case 'blockquote':
+    case 'callout':
+    case 'detailsContent':
+    case 'column':
+      return block.content.map(blockText).join(' ');
+    case 'bulletList':
+    case 'orderedList':
+      return block.content.map(blockText).join(' ');
+    case 'details':
+      return block.content.map(blockText).join(' ');
+    case 'columns':
+      return block.content.map(blockText).join(' ');
+    case 'table':
+      return block.content.map(blockText).join(' ');
+    case 'tableRow':
+      return block.content.map(blockText).join(' ');
+    case 'tableCell':
+    case 'tableHeader':
+      return block.content.map(blockText).join(' ');
+    default:
+      return '';
+  }
+}
+
+/** Primeiro `blockId` dentro do bloco (o parágrafo do item vem antes de tudo). */
+function firstBlockId(block: EditorBlock): string | null {
+  if ('attrs' in block) {
+    const attrs: unknown = block.attrs;
+    if (isRecord(attrs) && typeof attrs['blockId'] === 'string') return attrs['blockId'];
+  }
+  for (const child of blockChildren(block)) {
+    const found = firstBlockId(child);
+    if (found !== null) return found;
+  }
+  return null;
+}
+
+/** Filhos blocados de um nó, para a busca de checklists aninhados. */
+function blockChildren(block: EditorBlock): readonly EditorBlock[] {
+  switch (block.type) {
+    case 'bulletList':
+    case 'orderedList':
+    case 'taskList':
+    case 'listItem':
+    case 'taskItem':
+    case 'blockquote':
+    case 'callout':
+    case 'detailsContent':
+    case 'column':
+      return block.content;
+    case 'details':
+      return block.content;
+    case 'columns':
+      return block.content;
+    case 'table':
+      return block.content;
+    case 'tableRow':
+    case 'tableCell':
+    case 'tableHeader':
+      return block.content;
+    default:
+      return [];
+  }
+}
+
+/** Itens de checklist do documento, na ordem em que aparecem (teto do painel). */
+export function collectChecklistItems(doc: EditorDoc): ChecklistItem[] {
+  const items: ChecklistItem[] = [];
+
+  const visit = (block: EditorBlock): void => {
+    if (block.type === 'taskList') {
+      for (const item of block.content) {
+        const text = blockText(item).replace(/\s+/gu, ' ').trim();
+        if (text.length === 0) continue;
+        const blockId = firstBlockId(item) ?? block.attrs.blockId;
+        items.push({ blockId, text });
+      }
+      return;
+    }
+    for (const child of blockChildren(block)) visit(child);
+  };
+
+  for (const block of doc.content) visit(block);
+  return items.slice(0, PAGE_ATTACHED_LIMIT);
+}
+
+/** `['page-attached', pageId]`: o painel da nota e a invalidação depois de criar a tarefa. */
+function attachedKey(pageId: string) {
+  return ['page-attached', pageId] as const;
+}
+
+function useAttachedItems(pageId: string) {
+  return useQuery({
+    queryKey: attachedKey(pageId),
+    queryFn: ({ signal }): Promise<PageAttached> =>
+      apiRequest({
+        path: `/pages/${encodeURIComponent(pageId)}/attached`,
+        schema: pageAttachedSchema,
+        signal,
+      }),
+  });
+}
+
+function AttachedGroup({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="grid gap-1.5">
+      <h3 className="text-sm font-semibold text-ink-2">{title}</h3>
+      {children}
+    </div>
+  );
+}
+
+/**
+ * Painel "Itens desta nota": o que está preso à nota e os itens de checklist que podem
+ * virar tarefa. Fica na aba própria no desktop e na folha cheia no celular (7.7).
+ */
+function AttachedPanel({ page, doc }: { page: PageDetail; doc: EditorDoc }) {
+  const t = useT();
+  const { toast } = useToast();
+  const notifyError = useErrorToast();
+  const client = useQueryClient();
+  const attached = useAttachedItems(page.id);
+  const createTask = useCreateTaskFromChecklist();
+  const checklist = useMemo(() => collectChecklistItems(doc), [doc]);
+  const [converted, setConverted] = useState<readonly string[]>([]);
+
+  const turnIntoTask = (item: ChecklistItem) => {
+    createTask.mutate(
+      { pageId: page.id, blockId: item.blockId, text: item.text },
+      {
+        onSuccess: () => {
+          setConverted((current) => [...current, `${item.blockId}:${item.text}`]);
+          toast({ tone: 'success', title: t('notes.attached.created') });
+          void client.invalidateQueries({ queryKey: attachedKey(page.id) });
+        },
+        onError: (error) => {
+          notifyError(error, t('notes.attached.createFailed'));
+        },
+      },
+    );
+  };
+
+  const tasks = attached.data?.tasks ?? [];
+  const events = attached.data?.events ?? [];
+  const reminders = attached.data?.reminders ?? [];
+  const attachedCount = tasks.length + events.length + reminders.length;
+  const empty = attached.isSuccess && attachedCount === 0 && checklist.length === 0;
+  /** Tarefas já presas à nota: o item com o mesmo texto não oferece "virar tarefa" de novo. */
+  const taskTitles = new Set(tasks.map((task) => task.title.trim()));
+
+  return (
+    <section aria-label={t('notes.attached.title')} className="grid gap-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="font-display text-lg font-medium text-ink">{t('notes.attached.title')}</h2>
+        {attached.isSuccess ? (
+          <span className="text-sm text-ink-3">
+            {t('notes.attached.attachedCount', { count: attachedCount })}
+          </span>
+        ) : null}
+      </div>
+
+      {attached.isPending ? (
+        <LoadingRows label={t('notes.attached.loading')} rows={2} />
+      ) : attached.isError ? (
+        <LoadError
+          size="sm"
+          title={t('notes.attached.errorTitle')}
+          error={attached.error}
+          onRetry={() => {
+            void attached.refetch();
+          }}
+        />
+      ) : empty ? (
+        <EmptyState
+          size="sm"
+          title={t('notes.attached.emptyTitle')}
+          description={t('notes.attached.emptyDescription')}
+        />
+      ) : null}
+
+      {tasks.length === 0 ? null : (
+        <AttachedGroup title={t('notes.attached.tasks')}>
+          <ul className="grid gap-1.5">
+            {tasks.map((task) => (
+              <li key={task.id} className="min-w-0">
+                <Link
+                  to={`/calendario/tarefas?tarefa=${encodeURIComponent(task.id)}`}
+                  aria-label={t('notes.attached.openTask', { title: task.title })}
+                  className="flex min-h-11 min-w-0 items-center gap-2 rounded-md border border-line bg-surface px-2.5 py-2 text-md text-ink hover:border-line-strong hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+                >
+                  <span className="min-w-0 flex-1 truncate">{task.title}</span>
+                  {task.status === 'done' ? (
+                    <Badge tone="neutral" size="sm">
+                      {t('notes.attached.done')}
+                    </Badge>
+                  ) : null}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </AttachedGroup>
+      )}
+
+      {events.length === 0 ? null : (
+        <AttachedGroup title={t('notes.attached.events')}>
+          <ul className="grid gap-1.5">
+            {events.map((event) => (
+              <li key={event.id} className="min-w-0">
+                <Link
+                  to={`/calendario?evento=${encodeURIComponent(event.id)}`}
+                  aria-label={t('notes.attached.openEvent', { title: event.title })}
+                  className="flex min-h-11 min-w-0 items-center gap-2 rounded-md border border-line bg-surface px-2.5 py-2 text-md text-ink hover:border-line-strong hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+                >
+                  <CalendarDays aria-hidden="true" className="size-4 shrink-0 text-ink-3" />
+                  <span className="min-w-0 flex-1 truncate">{event.title}</span>
+                  <span className="shrink-0 text-sm text-ink-3">
+                    {event.allDay && event.startDate !== null
+                      ? event.startDate
+                      : formatDate(event.startAt)}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </AttachedGroup>
+      )}
+
+      {reminders.length === 0 ? null : (
+        <AttachedGroup title={t('notes.attached.reminders')}>
+          <ul className="grid gap-1.5">
+            {reminders.map((reminder) => (
+              <li
+                key={reminder.id}
+                className="flex min-h-11 min-w-0 items-center gap-2 rounded-md border border-line bg-surface px-2.5 py-2 text-md text-ink"
+              >
+                <AlarmClock aria-hidden="true" className="size-4 shrink-0 text-ink-3" />
+                <span className="min-w-0 flex-1 truncate">{reminder.title}</span>
+                <span className="shrink-0 text-sm text-ink-3">
+                  {formatDateTime(reminder.dueAt)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </AttachedGroup>
+      )}
+
+      <AttachedGroup title={t('notes.attached.checklist')}>
+        {checklist.length === 0 ? (
+          <p className="text-sm text-ink-3">{t('notes.attached.checklistEmpty')}</p>
+        ) : (
+          <ul className="grid gap-1.5">
+            {checklist.map((item) => {
+              const key = `${item.blockId}:${item.text}`;
+              const already = converted.includes(key) || taskTitles.has(item.text);
+              return (
+                <li
+                  key={key}
+                  className="flex min-w-0 flex-wrap items-center gap-2 rounded-md border border-line bg-surface px-2.5 py-2"
+                >
+                  <ListChecks aria-hidden="true" className="size-4 shrink-0 text-ink-3" />
+                  <span className="min-w-0 flex-1 truncate text-md text-ink">{item.text}</span>
+                  {already ? (
+                    <Badge tone="success" size="sm">
+                      {t('notes.attached.alreadyTask')}
+                    </Badge>
+                  ) : (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      className="max-lg:min-h-11"
+                      loading={createTask.isPending}
+                      aria-label={t('notes.attached.toTaskLabel', { text: item.text })}
+                      onClick={() => {
+                        turnIntoTask(item);
+                      }}
+                    >
+                      {t('notes.attached.toTask')}
+                    </Button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </AttachedGroup>
+    </section>
+  );
 }
 
 /** Título visível, com o `h1` só para leitores de tela (o `aria-labelledby` do editor). */
@@ -544,13 +898,14 @@ function NotePage({ page }: { page: PageDetail }) {
   }, [location.hash, page.id]);
   const titleId = useId();
   const statusId = useId();
-  const [mobilePanel, setMobilePanel] = useState<'versions' | 'backlinks' | null>(null);
+  const [mobilePanel, setMobilePanel] = useState<MobilePanel | null>(null);
   const versionsButton = useRef<HTMLButtonElement>(null);
   const backlinksButton = useRef<HTMLButtonElement>(null);
-  const lastPanel = useRef<'versions' | 'backlinks'>('versions');
+  const attachedButton = useRef<HTMLButtonElement>(null);
+  const lastPanel = useRef<MobilePanel>('versions');
   const panelWasOpen = useRef(false);
 
-  // Fecha a folha de versões/backlinks e devolve o foco ao botão que a abriu.
+  // Fecha a folha de versões/backlinks/itens e devolve o foco ao botão que a abriu.
   useEffect(() => {
     if (mobilePanel !== null) {
       lastPanel.current = mobilePanel;
@@ -559,8 +914,12 @@ function NotePage({ page }: { page: PageDetail }) {
     }
     if (!panelWasOpen.current) return;
     panelWasOpen.current = false;
-    const target = lastPanel.current === 'versions' ? versionsButton : backlinksButton;
-    target.current?.focus();
+    const buttons = {
+      versions: versionsButton,
+      backlinks: backlinksButton,
+      attached: attachedButton,
+    } as const;
+    buttons[lastPanel.current].current?.focus();
   }, [mobilePanel]);
 
   const resolveFile = useCallback(
@@ -853,6 +1212,17 @@ function NotePage({ page }: { page: PageDetail }) {
           >
             {t('notes.panels.backlinksTab')}
           </Button>
+          <Button
+            ref={attachedButton}
+            variant="secondary"
+            size="sm"
+            className="max-lg:min-h-12"
+            onClick={() => {
+              setMobilePanel('attached');
+            }}
+          >
+            {t('notes.attached.tab')}
+          </Button>
         </section>
 
         <section
@@ -863,6 +1233,7 @@ function NotePage({ page }: { page: PageDetail }) {
             <TabsList aria-label={t('notes.panels.label')}>
               <TabsTrigger value="versions">{t('notes.panels.versionsTab')}</TabsTrigger>
               <TabsTrigger value="backlinks">{t('notes.panels.backlinksTab')}</TabsTrigger>
+              <TabsTrigger value="attached">{t('notes.attached.tab')}</TabsTrigger>
             </TabsList>
             <TabsContent value="versions">
               <VersionPanel
@@ -876,21 +1247,20 @@ function NotePage({ page }: { page: PageDetail }) {
             <TabsContent value="backlinks">
               <BacklinksPanel pageId={page.id} pageTitle={page.title} />
             </TabsContent>
+            <TabsContent value="attached">
+              <AttachedPanel page={page} doc={autosave.doc} />
+            </TabsContent>
           </Tabs>
         </section>
 
         <ScreenLayer
           open={mobilePanel !== null}
-          title={
-            mobilePanel === 'backlinks' ? t('notes.backlinks.title') : t('notes.versions.title')
-          }
+          title={mobilePanel === null ? '' : t(PANEL_TITLE_KEY[mobilePanel])}
         >
           <div className="flex min-h-dvh flex-col gap-4 bg-paper p-4">
             <div className="flex items-center justify-between gap-2">
               <h2 className="font-display text-xl font-medium text-ink">
-                {mobilePanel === 'backlinks'
-                  ? t('notes.backlinks.title')
-                  : t('notes.versions.title')}
+                {mobilePanel === null ? '' : t(PANEL_TITLE_KEY[mobilePanel])}
               </h2>
               <IconButton
                 label={t('common.close')}
@@ -913,6 +1283,8 @@ function NotePage({ page }: { page: PageDetail }) {
                 />
               ) : mobilePanel === 'backlinks' ? (
                 <BacklinksPanel pageId={page.id} pageTitle={page.title} />
+              ) : mobilePanel === 'attached' ? (
+                <AttachedPanel page={page} doc={autosave.doc} />
               ) : null}
             </div>
           </div>

@@ -1,0 +1,152 @@
+import { I18nProvider } from '@cupula/i18n/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
+import { describe, expect, it } from 'vitest';
+import { FakeApi } from '../../test/fake-api.ts';
+import { renderApp } from '../../test/render-app.tsx';
+import { TodayAgenda, dayStartOf, todayClock } from './today-agenda.tsx';
+
+/*
+ * "Agenda de hoje" da Início (contrato da fase 2, seções 2.7, 7.8, 9.5/E5 e os testes de
+ * integração I2 e I10).
+ *
+ * O cartão lê o **feed único** (`GET /agenda/feed`), então evento, tarefa com hora, rotina
+ * e lembrete de hoje — inclusive o lembrete de bloco de nota — aparecem juntos, cada um com o
+ * ícone da fonte. A tarefa de dia inteiro fica no cartão de tarefas (7.8) e o lembrete de
+ * bloco abre a nota no bloco (I2).
+ */
+
+const TIME_ZONE = 'America/Sao_Paulo';
+const HOUR = 3_600_000;
+
+/** O dia de hoje no fuso do produto: o mesmo que a tela usa. */
+const CLOCK = todayClock(Date.now(), TIME_ZONE);
+
+function renderAgenda(api: FakeApi) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: 0 }, mutations: { retry: false } },
+  });
+  api.install();
+  render(
+    <I18nProvider>
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/']}>
+          <TodayAgenda />
+        </MemoryRouter>
+      </QueryClientProvider>
+    </I18nProvider>,
+  );
+  return api;
+}
+
+function agendaRegion(): Promise<HTMLElement> {
+  return screen.findByRole('region', { name: 'Agenda de hoje' });
+}
+
+describe('janela do dia local', () => {
+  it('vai da meia-noite local à meia-noite seguinte, nos dois fusos com horário de verão', () => {
+    // Brasil (UTC−3) e o dia em que Nova York entra no horário de verão (UTC−4).
+    expect(dayStartOf('2026-11-15', 'America/Sao_Paulo')).toBe(Date.UTC(2026, 10, 15, 3));
+    expect(dayStartOf('2026-03-08', 'America/New_York')).toBe(Date.UTC(2026, 2, 8, 5));
+    expect(todayClock(Date.UTC(2026, 10, 15, 15), 'America/Sao_Paulo')).toEqual({
+      day: '2026-11-15',
+      from: Date.UTC(2026, 10, 15, 3),
+      to: Date.UTC(2026, 10, 16, 3),
+    });
+  });
+
+  it('um instante depois da meia-noite local já é o dia seguinte', () => {
+    // 02:00 UTC do dia 16 é 23:00 do dia 15 em São Paulo.
+    expect(todayClock(Date.UTC(2026, 10, 16, 2), 'America/Sao_Paulo').day).toBe('2026-11-15');
+    expect(todayClock(Date.UTC(2026, 10, 16, 4), 'America/Sao_Paulo').day).toBe('2026-11-16');
+  });
+});
+
+describe('agenda de hoje na Início', () => {
+  it('mostra evento, tarefa com hora, rotina e lembrete de hoje pelo feed (I10)', async () => {
+    const api = new FakeApi();
+    api.addCalendar('Pessoal');
+    api.addEvent({
+      title: 'Dentista',
+      startAt: CLOCK.from + 10 * HOUR,
+      endAt: CLOCK.from + 11 * HOUR,
+      timeZone: TIME_ZONE,
+    });
+    api.addTask('Revisar metas', { dueAt: CLOCK.from + 14 * HOUR });
+    api.addRoutine('Rotina da manhã', { daysOfWeek: [0, 1, 2, 3, 4, 5, 6], steps: ['Beber água'] });
+    api.addReminder('Pagar a luz', CLOCK.from + 16 * HOUR);
+    renderAgenda(api);
+
+    const agenda = await agendaRegion();
+    expect(await within(agenda).findByRole('button', { name: /Dentista/ })).toBeInTheDocument();
+    expect(within(agenda).getByRole('button', { name: /Revisar metas/ })).toBeInTheDocument();
+    expect(within(agenda).getByRole('button', { name: /Rotina da manhã/ })).toBeInTheDocument();
+    expect(within(agenda).getByRole('button', { name: /Pagar a luz/ })).toBeInTheDocument();
+    // O resumo conta as quatro fontes, como o `aria-live` do calendário (7.6).
+    expect(within(agenda).getByText(/1 evento/)).toBeInTheDocument();
+    expect(within(agenda).getByText(/1 lembrete/)).toBeInTheDocument();
+  });
+
+  it('lembrete de bloco de nota abre a nota no bloco (I2)', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const page = api.addPage('Leituras');
+    const blockId = '00000000-0000-7000-8000-0000000000b1';
+    api.addReminder('Terminar o capítulo', CLOCK.from + 15 * HOUR, 'pending', {
+      entityType: 'page',
+      entityId: page.id,
+      blockId,
+    });
+    const { router } = renderApp('/', { api });
+
+    const agenda = await agendaRegion();
+    await user.click(await within(agenda).findByRole('button', { name: /Terminar o capítulo/ }));
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(`/anotacoes/${page.id}`);
+    });
+    expect(router.state.location.hash).toBe(`#b-${blockId}`);
+  });
+
+  it('a tarefa de dia inteiro fica no cartão de tarefas, não na agenda (7.8)', async () => {
+    const api = new FakeApi();
+    api.addTask('Sem hora marcada', { dueDate: CLOCK.day });
+    renderApp('/', { api });
+
+    const agenda = await agendaRegion();
+    expect(
+      await within(agenda).findByRole('heading', { name: 'O dia está livre' }),
+    ).toBeInTheDocument();
+    const tasks = screen.getByRole('region', { name: 'Tarefas e rotinas do dia' });
+    expect(
+      await within(tasks).findByRole('button', { name: 'Sem hora marcada' }),
+    ).toBeInTheDocument();
+  });
+
+  it('dia vazio convida a ver o calendário, sem tela em branco (7.5)', async () => {
+    renderAgenda(new FakeApi());
+    const agenda = await agendaRegion();
+    expect(
+      await within(agenda).findByRole('heading', { name: 'O dia está livre' }),
+    ).toBeInTheDocument();
+    expect(
+      within(agenda).getByText(/Nenhum evento, tarefa com hora, rotina ou lembrete/),
+    ).toBeInTheDocument();
+  });
+
+  it('erro do feed mostra o aviso com tentar de novo dentro do cartão (7.5)', async () => {
+    const api = new FakeApi();
+    api.force('GET /agenda/feed', 500, 'internal_error');
+    renderAgenda(api);
+
+    const agenda = await agendaRegion();
+    expect(
+      await within(agenda).findByRole('heading', {
+        name: 'Não deu para carregar a agenda de hoje',
+      }),
+    ).toBeInTheDocument();
+    expect(within(agenda).getByRole('button', { name: 'Tentar de novo' })).toBeInTheDocument();
+  });
+});
