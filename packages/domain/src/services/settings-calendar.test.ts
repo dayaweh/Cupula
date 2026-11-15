@@ -96,6 +96,33 @@ describe('preferências do calendário (3.6)', () => {
     expect(userTimeZone(core.db, ctx.userId)).toBe('America/Sao_Paulo');
   });
 
+  it('PATCH com o fuso padrão e o GET seguinte concordam (nulo = padrão do produto)', () => {
+    // Regra única da 3.6: o fuso igual ao padrão é relatado como nulo, tanto no PATCH
+    // quanto no GET. Antes, o PATCH devolvia o texto e o GET devolvia nulo.
+    const patched = settings.patch(ctx, { calendar: { timeZone: 'America/Sao_Paulo' } });
+    expect(patched.calendar.timeZone).toBeNull();
+    expect(settings.get(ctx).calendar).toEqual(patched.calendar);
+    expect(userTimeZone(core.db, ctx.userId)).toBe('America/Sao_Paulo');
+
+    // Fuso diferente continua indo e voltando por extenso.
+    const lisbon = settings.patch(ctx, { calendar: { timeZone: 'Europe/Lisbon' } });
+    expect(lisbon.calendar.timeZone).toBe('Europe/Lisbon');
+    expect(settings.get(ctx).calendar).toEqual(lisbon.calendar);
+
+    // E voltar ao padrão pelo nome devolve nulo de novo, sem deixar cópia em value_json.
+    const back = settings.patch(ctx, {
+      calendar: { timeZone: 'America/Sao_Paulo', weekStartsOn: 3 },
+    });
+    expect(back.calendar.timeZone).toBeNull();
+    expect(settings.get(ctx).calendar).toEqual(back.calendar);
+    const stored = core.db
+      .select()
+      .from(settingsTable)
+      .where(and(eq(settingsTable.userId, ctx.userId), eq(settingsTable.key, 'calendar')))
+      .get();
+    expect(stored?.valueJson).toMatchObject({ timeZone: null });
+  });
+
   it('recusa calendário que não é do usuário e fuso fora da lista IANA', () => {
     expect(() =>
       settings.patch(ctx, {

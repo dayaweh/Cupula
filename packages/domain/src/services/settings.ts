@@ -290,7 +290,10 @@ export function createSettingsService(core: Core): SettingsService {
             snapshot: () => toJsonObject(written ?? current),
           },
           () => {
-            written = applyPatch(ctx, current, input);
+            applyPatch(ctx, current, input);
+            // A resposta é **exatamente** o que o `GET` seguinte devolve: o fuso por extenso
+            // igual ao padrão do produto volta nulo (3.6), não o texto que o cliente mandou.
+            written = readSettings(core.db, ctx.userId);
             return written;
           },
         );

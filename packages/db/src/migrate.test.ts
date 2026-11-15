@@ -126,7 +126,7 @@ describe('migrate', () => {
 
   it('aplica do zero e não reaplica', () => {
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 7 });
+    expect(migrate(handle)).toEqual({ applied: 8 });
     expect(hasPendingMigrations(handle)).toBe(false);
     expect(migrate(handle)).toEqual({ applied: 0 });
   });
@@ -167,7 +167,7 @@ describe('migrate', () => {
     insertDoc.run('tag', tagId, userId, 'Viagem', 'passaporte');
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 5 });
+    expect(migrate(handle)).toEqual({ applied: 6 });
     expect(hasPendingMigrations(handle)).toBe(false);
 
     // Nada de dado existente foi perdido.
@@ -334,7 +334,7 @@ describe('migrate', () => {
     }
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 3 });
+    expect(migrate(handle)).toEqual({ applied: 4 });
     expect(hasPendingMigrations(handle)).toBe(false);
 
     // Nenhuma linha saiu de nenhuma tabela.
@@ -566,7 +566,7 @@ describe('migrate', () => {
       .get();
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 1 });
+    expect(migrate(handle)).toEqual({ applied: 2 });
     expect(hasPendingMigrations(handle)).toBe(false);
 
     // Nenhuma linha saiu de nenhuma tabela anterior.
@@ -585,7 +585,8 @@ describe('migrate', () => {
     }
 
     // Nenhuma tabela antiga foi reconstruída: o SQL guardado só ganhou a coluna nova em
-    // `reminders`, e o `rootpage` dela continuou o mesmo.
+    // `reminders`, e o `rootpage` dela continuou o mesmo. (`tasks` nasce nesta migração;
+    // a coluna dela chega na 0007, coberta no teste seguinte.)
     const tablesAfter = tableSqlMap(handle);
     for (const [name, sql] of tablesBefore) {
       if (name === 'reminders') {
@@ -724,6 +725,190 @@ describe('migrate', () => {
         occurrenceAt,
       ),
     ).not.toThrow();
+  });
+
+  it('aplica 0007 (lembrete de tarefa) sobre banco 0006 com dados, sem reconstruir `tasks`', () => {
+    // Banco de instalação em uso: as tabelas da fase 2 já têm dado quando a 0007 chega.
+    applyMigrationsUpTo(handle, 7);
+
+    const now = 1_700_000_000_000;
+    const userId = '018f0000-0000-7000-8000-000000000300';
+    const calendarId = '018f0000-0000-7000-8000-000000000301';
+    const eventId = '018f0000-0000-7000-8000-000000000302';
+    const taskId = '018f0000-0000-7000-8000-000000000303';
+    const subtaskId = '018f0000-0000-7000-8000-000000000304';
+    const routineId = '018f0000-0000-7000-8000-000000000305';
+
+    handle.sqlite
+      .prepare(
+        `INSERT INTO users (id, created_at, updated_at, display_name, locale, timezone)
+         VALUES (?, ?, ?, 'Pessoa', 'pt-BR', 'America/Sao_Paulo')`,
+      )
+      .run(userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO calendars (id, user_id, created_at, updated_at, name, palette)
+         VALUES (?, ?, ?, ?, 'Pessoal', 'blue')`,
+      )
+      .run(calendarId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO events
+           (id, user_id, created_at, updated_at, calendar_id, title, start_at, end_at, time_zone, reminder_minutes)
+         VALUES (?, ?, ?, ?, ?, 'Consulta', ?, ?, 'America/Sao_Paulo', '[10,60]')`,
+      )
+      .run(eventId, userId, now, now, calendarId, now + 3_600_000, now + 7_200_000);
+    const insertTask = handle.sqlite.prepare(
+      `INSERT INTO tasks
+         (id, user_id, created_at, updated_at, title, due_date, status, priority, position, parent_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    insertTask.run(taskId, userId, now, now, 'Pagar conta', '2026-11-15', 'open', 'high', 0, null);
+    insertTask.run(
+      subtaskId,
+      userId,
+      now,
+      now,
+      'Conferir boleto',
+      '2026-11-15',
+      'open',
+      'none',
+      0,
+      taskId,
+    );
+    handle.sqlite
+      .prepare(
+        `INSERT INTO routines
+           (id, user_id, created_at, updated_at, title, start_time, duration_minutes, days_of_week, reminder_offset_minutes, position)
+         VALUES (?, ?, ?, ?, 'Rotina da manhã', '07:00', 60, '1,2,3,4,5', 15, 0)`,
+      )
+      .run(routineId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO reminders
+           (id, user_id, created_at, updated_at, entity_type, entity_id, occurrence_at, title, due_at, status)
+         VALUES (?, ?, ?, ?, 'routine', ?, ?, 'Rotina da manhã', ?, 'pending')`,
+      )
+      .run(
+        '018f0000-0000-7000-8000-000000000306',
+        userId,
+        now,
+        now,
+        routineId,
+        now + 3_600_000,
+        now + 2_700_000,
+      );
+    handle.sqlite
+      .prepare(
+        `INSERT INTO activity_log
+           (id, user_id, created_at, updated_at, actor_type, action, entity_type, entity_id, summary)
+         VALUES (?, ?, ?, ?, 'user', 'create', 'task', ?, 'Tarefa criada')`,
+      )
+      .run('018f0000-0000-7000-8000-000000000307', userId, now, now, taskId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO jobs (id, user_id, created_at, updated_at, kind, run_at, status, attempts)
+         VALUES (?, ?, ?, ?, 'agenda.reminder_horizon', ?, 'pending', 0)`,
+      )
+      .run('018f0000-0000-7000-8000-000000000308', userId, now, now, now + 1000);
+
+    const tablesBefore = tableSqlMap(handle);
+    const tasksRootPageBefore = handle.sqlite
+      .prepare("SELECT rootpage FROM sqlite_master WHERE type = 'table' AND name = 'tasks'")
+      .pluck()
+      .get();
+
+    expect(hasPendingMigrations(handle)).toBe(true);
+    expect(migrate(handle)).toEqual({ applied: 1 });
+    expect(hasPendingMigrations(handle)).toBe(false);
+
+    // Nenhuma linha saiu de nenhuma tabela anterior.
+    const expectedCounts: Record<string, number> = {
+      users: 1,
+      calendars: 1,
+      events: 1,
+      tasks: 2,
+      routines: 1,
+      reminders: 1,
+      activity_log: 1,
+      jobs: 1,
+    };
+    for (const [table, expected] of Object.entries(expectedCounts)) {
+      expect(countRows(handle, table), table).toBe(expected);
+    }
+
+    // Só `tasks` mudou, e só ganhou a coluna: nada de reconstrução de tabela.
+    const tablesAfter = tableSqlMap(handle);
+    for (const [name, sql] of tablesBefore) {
+      if (name === 'tasks') {
+        continue;
+      }
+      expect(tablesAfter.get(name), name).toBe(sql);
+    }
+    expect(tablesAfter.get('tasks')?.replace(', `reminder_offset_minutes` integer', '')).toBe(
+      tablesBefore.get('tasks'),
+    );
+    expect(tablesAfter.get('tasks')).not.toContain('__new_');
+    expect(
+      handle.sqlite
+        .prepare("SELECT rootpage FROM sqlite_master WHERE type = 'table' AND name = 'tasks'")
+        .pluck()
+        .get(),
+    ).toBe(tasksRootPageBefore);
+
+    // As linhas continuam iguais e a coluna nasce nula; o offset de rotina não foi tocado.
+    expect(
+      handle.sqlite
+        .prepare(
+          `SELECT id, title, due_date, status, parent_id, reminder_offset_minutes
+             FROM tasks ORDER BY id`,
+        )
+        .all(),
+    ).toEqual([
+      {
+        id: taskId,
+        title: 'Pagar conta',
+        due_date: '2026-11-15',
+        status: 'open',
+        parent_id: null,
+        reminder_offset_minutes: null,
+      },
+      {
+        id: subtaskId,
+        title: 'Conferir boleto',
+        due_date: '2026-11-15',
+        status: 'open',
+        parent_id: taskId,
+        reminder_offset_minutes: null,
+      },
+    ]);
+    expect(
+      handle.sqlite
+        .prepare(
+          `SELECT name, "notnull" AS nullable, type FROM pragma_table_info('tasks')
+            WHERE name = 'reminder_offset_minutes'`,
+        )
+        .all(),
+    ).toEqual([{ name: 'reminder_offset_minutes', nullable: 0, type: 'INTEGER' }]);
+    expect(
+      handle.sqlite
+        .prepare('SELECT reminder_offset_minutes FROM routines WHERE id = ?')
+        .pluck()
+        .get(routineId),
+    ).toBe(15);
+
+    // A coluna nova aceita gravação e não interfere nos índices existentes.
+    handle.sqlite.prepare('UPDATE tasks SET reminder_offset_minutes = 30 WHERE id = ?').run(taskId);
+    expect(
+      handle.sqlite
+        .prepare('SELECT reminder_offset_minutes FROM tasks WHERE id = ?')
+        .pluck()
+        .get(taskId),
+    ).toBe(30);
+    expect(indexSql(handle, 'tasks_due_idx')).toContain(
+      'WHERE "status" = \'open\' and "deleted_at" is null',
+    );
+    expect(handle.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
   });
 
   it('cria todas as tabelas do contrato com as colunas padrão', () => {

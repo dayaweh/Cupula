@@ -35,6 +35,7 @@ import type { Ctx } from '../ctx.ts';
 import { ConflictError, NotFoundError, ValidationError } from '../errors.ts';
 import { assertBelowLimit, toJsonObject } from '../registry.ts';
 import { findLive } from './pages-tree.ts';
+import { createRemindersService } from './reminders.ts';
 import { userTimeZone } from './settings.ts';
 
 /**
@@ -328,6 +329,9 @@ type StepPlan = RoutineStepsInput['steps'][number];
 
 export function createRoutinesService(core: Core): RoutinesService {
   const { db } = core;
+  // Editar horário, dias ou offset invalida as pendentes futuras (2.11); o job do horizonte
+  // recria as que continuarem valendo.
+  const reminders = createRemindersService(core);
 
   /** Valida um passo da lista antes de qualquer escrita (a transação é de cada `mutate`). */
   function validateStepPlan(plan: StepPlan, seen: Set<string>): void {
@@ -447,6 +451,8 @@ export function createRoutinesService(core: Core): RoutinesService {
             })
             .where(and(eq(routines.userId, ctx.userId), eq(routines.id, id)))
             .run();
+          // Editar a rotina apaga as pendentes futuras na mesma transação (2.11).
+          reminders.clearPendingForItem(ctx, 'routine', id);
           return detailOf(db, ctx.userId, id);
         },
       );
@@ -464,6 +470,8 @@ export function createRoutinesService(core: Core): RoutinesService {
             .set(softDelete(ctx.now()))
             .where(and(eq(routines.userId, ctx.userId), eq(routines.id, id)))
             .run();
+          // Apagar o item apaga as pendentes na mesma transação (2.11).
+          reminders.clearPendingForItem(ctx, 'routine', id);
         },
       );
     },

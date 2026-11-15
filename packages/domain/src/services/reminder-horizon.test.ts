@@ -12,7 +12,7 @@ import {
 } from '@cupula/db';
 import type { DatabaseHandle } from '@cupula/db';
 import { DiskFileStore } from '@cupula/storage';
-import { formatDay } from '../calendar-time.ts';
+import { dayStartMs, formatDay } from '../calendar-time.ts';
 import { Core } from '../core.ts';
 import type { Ctx, Logger } from '../ctx.ts';
 import { createRegistry } from '../entities.ts';
@@ -169,17 +169,20 @@ describe('horizonte de lembretes (2.11)', () => {
       startAt: moved,
       endAt: moved + 60 * MINUTE_MS,
     });
+    // A limpeza é imediata, na mesma transação da edição (2.11): não espera o job.
+    expect(pendingOf('event', event.id)).toEqual([]);
     expect(refreshReminderHorizon(core, ctx)).toMatchObject({
       created: 1,
-      removed: 1,
+      removed: 0,
       pending: 1,
     });
     expect(pendingOf('event', event.id).map((row) => row.dueAt)).toEqual([moved - 10 * MINUTE_MS]);
 
     eventsService.delete(ctx, event.id, { scope: 'all' });
+    expect(pendingOf('event', event.id)).toEqual([]);
     expect(refreshReminderHorizon(core, ctx)).toMatchObject({
       created: 0,
-      removed: 1,
+      removed: 0,
       pending: 0,
     });
     expect(pendingOf('event', event.id)).toHaveLength(0);
@@ -224,15 +227,62 @@ describe('horizonte de lembretes (2.11)', () => {
     expect(rows[0]?.dueAt).toBe((rows[0]?.occurrenceAt ?? 0) - 15 * MINUTE_MS);
     expect(rows.every((row) => formatDay(row.occurrenceAt ?? 0, TZ) >= today)).toBe(true);
     expect(rows.every((row) => row.title === 'Rotina da manhã')).toBe(true);
-    // Rotina inativa não gera lembrete.
+    // Rotina inativa não gera lembrete; desativar limpa as pendentes na hora (2.11).
     routinesService.update(ctx, routine.id, {
       baseRevision: routine.revision,
       isActive: false,
     });
+    expect(pendingOf('routine', routine.id)).toEqual([]);
     expect(refreshReminderHorizon(core, ctx)).toMatchObject({
       created: 0,
-      removed: rows.length,
+      removed: 0,
     });
+  });
+
+  it('cobre tarefa com data pelo offset próprio e limpa as pendentes ao editar e concluir', () => {
+    const now = env.clock.now();
+    const dueAt = now + 3 * 60 * MINUTE_MS;
+    const task = tasksService.create(ctx, {
+      title: 'Pagar conta',
+      dueAt,
+      reminderOffsetMinutes: 10,
+    });
+    const tomorrow = formatDay(now + DAY_MS, TZ);
+    const dayTask = tasksService.create(ctx, {
+      title: 'Regar plantas',
+      dueDate: tomorrow,
+      reminderOffsetMinutes: 30,
+    });
+    const withoutReminder = tasksService.create(ctx, { title: 'Sem aviso', dueAt });
+    const undated = tasksService.create(ctx, { title: 'Sem data', reminderOffsetMinutes: 5 });
+
+    expect(refreshReminderHorizon(core, ctx)).toMatchObject({ created: 2, capped: false });
+    expect(pendingOf('task', task.id)).toMatchObject([
+      { occurrenceAt: dueAt, dueAt: dueAt - 10 * MINUTE_MS, title: 'Pagar conta' },
+    ]);
+    // Tarefa de dia inteiro ancora na meia-noite local, a mesma chave de `task_completions`.
+    expect(pendingOf('task', dayTask.id)).toMatchObject([
+      { occurrenceAt: dayStartMs(tomorrow, TZ), dueAt: dayStartMs(tomorrow, TZ) - 30 * MINUTE_MS },
+    ]);
+    expect(pendingOf('task', withoutReminder.id)).toEqual([]);
+    expect(pendingOf('task', undated.id)).toEqual([]);
+
+    // Editar o prazo apaga as pendentes futuras na mesma transação (2.11).
+    const moved = dueAt + 2 * 60 * MINUTE_MS;
+    const updated = tasksService.update(ctx, task.id, {
+      baseRevision: task.revision,
+      dueAt: moved,
+    });
+    expect(pendingOf('task', task.id)).toEqual([]);
+    expect(refreshReminderHorizon(core, ctx)).toMatchObject({ created: 1, removed: 0 });
+    expect(pendingOf('task', task.id).map((row) => row.dueAt)).toEqual([moved - 10 * MINUTE_MS]);
+
+    // Concluir move o prazo: a pendente da ocorrência antiga sai na hora e não volta — a
+    // tarefa sem regra fecha, e tarefa concluída não avisa (2.11).
+    tasksService.complete(ctx, task.id, { baseRevision: updated.revision });
+    expect(pendingOf('task', task.id)).toEqual([]);
+    expect(refreshReminderHorizon(core, ctx)).toMatchObject({ created: 0, removed: 0 });
+    expect(pendingOf('task', task.id)).toEqual([]);
   });
 
   it('para de criar no teto e o job grava a contagem sem dado do item', async () => {

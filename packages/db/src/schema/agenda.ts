@@ -169,6 +169,8 @@ export const tasks = sqliteTable(
     status: text('status', { enum: TASK_STATUSES }).notNull().default('open'),
     completedAt: integer('completed_at'),
     rrule: text('rrule'),
+    // Deslocamento do lembrete da tarefa, em minutos antes do prazo (2.11); nulo = sem aviso.
+    reminderOffsetMinutes: integer('reminder_offset_minutes'),
     estimateMinutes: integer('estimate_minutes'),
     parentId: text('parent_id').references((): AnySQLiteColumn => tasks.id),
     position: integer('position').notNull().default(0),

@@ -69,9 +69,10 @@ describe('configurações: bloco calendar e fuso (3.6)', () => {
       calendar: { weekStartsOn: 2, timeZone: 'Europe/Lisbon', hiddenSources: [] },
     });
 
-    // O padrão do produto de volta: a coluna recebe `America/Sao_Paulo` e a leitura seguinte
-    // devolve nulo, que é a forma de dizer "não trocou do padrão" (3.6). A resposta do próprio
-    // PATCH devolve o valor pedido, como faz o serviço de domínio.
+    // O padrão do produto de volta: a coluna recebe `America/Sao_Paulo` e o fuso igual ao
+    // padrão é relatado como nulo, que é a forma de dizer "não trocou do padrão" (3.6). O
+    // PATCH devolve **o mesmo** retrato do GET seguinte — a resposta é a leitura, não o texto
+    // que o cliente mandou.
     const back = await call(app, `${API}/settings`, {
       method: 'PATCH',
       cookie,
@@ -79,7 +80,7 @@ describe('configurações: bloco calendar e fuso (3.6)', () => {
     });
     expect(back.status).toBe(200);
     expect(await readJson(back)).toMatchObject({
-      calendar: { timeZone: 'America/Sao_Paulo', weekStartsOn: 2 },
+      calendar: { timeZone: null, weekStartsOn: 2 },
     });
     expect(await readJson(await call(app, `${API}/settings`, { cookie }))).toMatchObject({
       calendar: { timeZone: null, weekStartsOn: 2 },

@@ -7,9 +7,11 @@ import {
   routines,
   scoped,
   taskCompletions,
+  tasks,
 } from '@cupula/db';
 import {
   addDays,
+  dayStartMs,
   formatDay,
   resolveTimeZone,
   weekdayOfDay,
@@ -188,6 +190,68 @@ function collectEventReminders(
   }
 }
 
+/**
+ * Ocorrência futura de tarefa com data (2.11). A tarefa tem **um** prazo, e a ocorrência é
+ * esse prazo: com hora, o próprio instante; por dia, a meia-noite local do dia — a mesma
+ * chave que a conclusão grava em `task_completions` (3.1). Tarefa sem data não avisa, e a
+ * recorrência rolante (2.4) só anda depois de concluir, quando este job já recolheu a
+ * pendente antiga.
+ */
+function collectTaskReminders(
+  core: Core,
+  ctx: Ctx,
+  now: number,
+  horizonEnd: number,
+  timeZone: string,
+  desired: Map<string, DesiredReminder>,
+): void {
+  const rows = core.db
+    .select()
+    .from(tasks)
+    .where(
+      and(
+        scoped(tasks, ctx.userId),
+        eq(tasks.status, 'open'),
+        isNotNull(tasks.reminderOffsetMinutes),
+      ),
+    )
+    .all();
+
+  for (const row of rows) {
+    const offset = row.reminderOffsetMinutes;
+    if (offset === null) {
+      continue;
+    }
+    let occurrenceAt: number;
+    if (row.dueAt !== null) {
+      occurrenceAt = row.dueAt;
+    } else if (row.dueDate !== null) {
+      try {
+        occurrenceAt = dayStartMs(row.dueDate, timeZone);
+      } catch {
+        core.logger.warn('Tarefa com data inválida; lembretes não gerados.', {
+          requestId: ctx.requestId,
+          taskId: row.id,
+        });
+        continue;
+      }
+    } else {
+      continue;
+    }
+    if (occurrenceAt < now || occurrenceAt >= horizonEnd) {
+      continue;
+    }
+    const want: DesiredReminder = {
+      entityType: 'task',
+      entityId: row.id,
+      occurrenceAt,
+      dueAt: occurrenceAt - offset * MINUTE_MS,
+      title: row.title,
+    };
+    desired.set(keyOf(want), want);
+  }
+}
+
 /** Ocorrências futuras de rotina na janela: um bloco por dia marcado em `days_of_week`. */
 function collectRoutineReminders(
   core: Core,
@@ -267,9 +331,8 @@ export function refreshReminderHorizon(
   const desired = new Map<string, DesiredReminder>();
 
   collectEventReminders(core, ctx, now, horizonEnd, desired);
-  // A tarefa fica de fora nesta fase: o contrato 2.11 fala do offset dela, mas `tasks` da
-  // 0006 (3.1) não tem a coluna, e criá-la é migração de outro dono. `ReminderItemType`
-  // continua aceitando `task`, então a linha já é válida quando a coluna existir.
+  // A tarefa entra pelo offset próprio (2.11): a ocorrência é o prazo dela.
+  collectTaskReminders(core, ctx, now, horizonEnd, timeZone, desired);
   collectRoutineReminders(core, ctx, now, horizonEnd, timeZone, desired);
 
   const existing = core.db

@@ -47,6 +47,11 @@ const estimateMinutesSchema = z
   .int()
   .min(LIMITS.taskEstimateMinutesMin)
   .max(LIMITS.taskEstimateMinutesMax);
+/**
+ * Deslocamento do lembrete da tarefa, em minutos antes do prazo (2.11). O teto é o mesmo
+ * dos lembretes de evento (6.4): nulo = sem aviso.
+ */
+const reminderOffsetSchema = z.int().min(0).max(LIMITS.eventReminderMinutes);
 
 function dueIssues(value: {
   dueAt?: number | null | undefined;
@@ -89,6 +94,12 @@ export type TaskSummary = z.infer<typeof taskSummarySchema>;
 /** `GET /tasks/:id`: a tarefa com notas, tags e subtarefas (profundidade 2). */
 export const taskDetailSchema = taskSummarySchema.extend({
   notes: z.string().nullable(),
+  /**
+   * Minutos antes do prazo em que o lembrete avisa; nulo = sem lembrete (2.11). Vive no
+   * detalhe, e não no resumo: as listas não usam o offset, e o painel da nota monta os
+   * resumos sem passar por aqui.
+   */
+  reminderOffsetMinutes: reminderOffsetSchema.nullable(),
   tagIds: z.array(idSchema).max(LIMITS.tagIdsPerEntity),
   subtasks: z.array(taskSummarySchema).max(LIMITS.subtasksPerTask),
 });
@@ -119,6 +130,7 @@ export const taskCreateInputSchema = z
     dueDate: daySchema.nullable().optional(),
     priority: taskPrioritySchema.optional(),
     rrule: rruleInputSchema.nullable().optional(),
+    reminderOffsetMinutes: reminderOffsetSchema.nullable().optional(),
     estimateMinutes: estimateMinutesSchema.nullable().optional(),
     parentId: idSchema.nullable().optional(),
     pageId: idSchema.nullable().optional(),
@@ -142,6 +154,7 @@ export const taskUpdateInputSchema = z
     priority: taskPrioritySchema.optional(),
     status: taskStatusSchema.optional(),
     rrule: rruleInputSchema.nullable().optional(),
+    reminderOffsetMinutes: reminderOffsetSchema.nullable().optional(),
     estimateMinutes: estimateMinutesSchema.nullable().optional(),
     parentId: idSchema.nullable().optional(),
     pageId: idSchema.nullable().optional(),

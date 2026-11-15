@@ -1,5 +1,6 @@
 import {
   DEFAULT_SETTINGS,
+  PAGE_ATTACHED_LIMIT,
   TASK_VIEWS,
   agendaFeedQuerySchema,
   calendarCreateInputSchema,
@@ -291,6 +292,7 @@ export interface FakeTaskOptions {
   status?: TaskStatus;
   notes?: string | null;
   rrule?: string | null;
+  reminderOffsetMinutes?: number | null;
   estimateMinutes?: number | null;
   parentId?: string | null;
   pageId?: string | null;
@@ -963,6 +965,7 @@ export class FakeApi {
       status: options.status ?? 'open',
       completedAt: options.status === 'done' ? this.now : null,
       rrule: options.rrule ?? null,
+      reminderOffsetMinutes: options.reminderOffsetMinutes ?? null,
       estimateMinutes: options.estimateMinutes ?? null,
       parentId: options.parentId ?? null,
       position: this.tasks.filter((item) => item.deletedAt === null).length,
@@ -1616,6 +1619,7 @@ export class FakeApi {
     return {
       ...this.#taskSummary(record),
       notes: record.notes,
+      reminderOffsetMinutes: record.reminderOffsetMinutes,
       tagIds: [...record.tagIds],
       subtasks: this.#subtasksOf(record.id).map((item) => this.#taskSummary(item)),
     };
@@ -2796,6 +2800,28 @@ export class FakeApi {
       return ok(meta, 201);
     }
 
+    /* ---------- Anotações: itens presos à nota (fase 2, 2.13) ---------- */
+
+    const pageAttachedMatch = /^\/pages\/([^/]+)\/attached$/.exec(path);
+    if (pageAttachedMatch && method === 'GET') {
+      const id = pageAttachedMatch[1];
+      const record = id === undefined ? undefined : this.#alive(id);
+      if (!id || !record) return fail(404, 'not_found', 'Página não encontrada.');
+      return ok({
+        tasks: this.tasks
+          .filter((item) => item.deletedAt === null && item.pageId === record.id)
+          .slice(0, PAGE_ATTACHED_LIMIT)
+          .map((item) => this.#taskSummary(item)),
+        events: this.events
+          .filter((item) => item.deletedAt === null && item.pageId === record.id)
+          .slice(0, PAGE_ATTACHED_LIMIT)
+          .map((item) => this.#eventSummary(item)),
+        reminders: this.reminders
+          .filter((item) => item.entityType === 'page' && item.entityId === record.id)
+          .slice(0, PAGE_ATTACHED_LIMIT),
+      });
+    }
+
     /* ---------- Anotações: página por id (por último, para não capturar as estáticas) ---------- */
 
     const pageByIdMatch = /^\/pages\/([^/]+)$/.exec(path);
@@ -3368,6 +3394,7 @@ export class FakeApi {
         status: 'open',
         completedAt: null,
         rrule: data.rrule ?? null,
+        reminderOffsetMinutes: data.reminderOffsetMinutes ?? null,
         estimateMinutes: data.estimateMinutes ?? null,
         parentId: data.parentId ?? null,
         position: this.tasks.filter((item) => item.deletedAt === null).length,
@@ -3398,6 +3425,7 @@ export class FakeApi {
         status: 'open',
         completedAt: null,
         rrule: null,
+        reminderOffsetMinutes: null,
         estimateMinutes: null,
         parentId: null,
         position: this.tasks.filter((item) => item.deletedAt === null).length,

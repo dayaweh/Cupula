@@ -52,6 +52,7 @@ import { assertBelowLimit } from '../registry.ts';
 import type { UndoHandler } from '../registry.ts';
 import { defaultRecurrenceLimits, nextAfter, parseAndCanonicalize } from '../recurrence.ts';
 import type { Occurrence, SeriesInput } from '../recurrence.ts';
+import { createRemindersService } from './reminders.ts';
 import { userTimeZone } from './settings.ts';
 import { createTagsService } from './tags.ts';
 
@@ -268,6 +269,20 @@ function dayInUse(now: number, timeZone: string, date: string | undefined): stri
   return date ?? formatDay(now, timeZone);
 }
 
+/**
+ * Deslocamento do lembrete da tarefa (2.11): inteiro de 0 a 10 080 minutos, ou nulo.
+ * O contrato já valida; o serviço é a última linha antes do banco.
+ */
+function assertReminderOffset(value: number | null): number | null {
+  if (value === null) {
+    return null;
+  }
+  if (!Number.isInteger(value) || value < 0 || value > LIMITS.eventReminderMinutes) {
+    throw new ValidationError('Lembrete da tarefa inválido.');
+  }
+  return value;
+}
+
 /* ------------------------------------------------------------------------------------------------
  * Documento da nota (item de checklist)
  * ---------------------------------------------------------------------------------------------- */
@@ -389,6 +404,9 @@ export interface TasksService {
 export function createTasksService(core: Core): TasksService {
   const { db } = core;
   const tags = createTagsService(core);
+  // Limpeza das pendentes de lembrete (2.11): a tarefa avisa quantas ocorrências futuras
+  // perderam o aviso, para o job do horizonte recriar as que ainda valem.
+  const reminders = createRemindersService(core);
 
   // `services/index.ts` é do orquestrador; o manipulador de desfazer nasce aqui, uma vez por
   // cofre. O guarda evita o erro de tipo repetido se a ligação for refeita.
@@ -484,6 +502,8 @@ export function createTasksService(core: Core): TasksService {
     return {
       ...toSummary(row),
       notes: row.notes,
+      // O offset do lembrete é do detalhe (2.11): a lista não o usa.
+      reminderOffsetMinutes: row.reminderOffsetMinutes,
       tagIds: tags.listTaggings(ctx, { entityType: 'task', entityId: row.id }).tagIds,
       subtasks: subtasks.map(toSummary),
     };
@@ -607,6 +627,7 @@ export function createTasksService(core: Core): TasksService {
         dueDate,
         priority: input.priority ?? 'none',
         rrule: canonicalRule(ctx, input.rrule ?? null),
+        reminderOffsetMinutes: assertReminderOffset(input.reminderOffsetMinutes ?? null),
         estimateMinutes: input.estimateMinutes ?? null,
         parentId,
         position: nextPosition(ctx, parentId),
@@ -824,6 +845,10 @@ export function createTasksService(core: Core): TasksService {
               status,
               completedAt,
               rrule: input.rrule === undefined ? row.rrule : canonicalRule(ctx, input.rrule),
+              reminderOffsetMinutes:
+                input.reminderOffsetMinutes === undefined
+                  ? row.reminderOffsetMinutes
+                  : assertReminderOffset(input.reminderOffsetMinutes),
               estimateMinutes:
                 input.estimateMinutes === undefined ? row.estimateMinutes : input.estimateMinutes,
               parentId,
@@ -851,6 +876,9 @@ export function createTasksService(core: Core): TasksService {
           if (input.tagIds !== undefined) {
             tags.setTaggings(ctx, { entityType: 'task', entityId: id, tagIds: input.tagIds });
           }
+          // Editar a tarefa apaga as pendentes futuras na mesma transação (2.11); o job do
+          // horizonte recria no próximo ciclo o que continuar valendo.
+          reminders.clearPendingForItem(ctx, 'task', id);
           return detailOf(ctx, findLive(ctx, id));
         },
       );
@@ -901,6 +929,9 @@ export function createTasksService(core: Core): TasksService {
             .where(and(eq(tasks.userId, ctx.userId), eq(tasks.id, id)))
             .run();
 
+          // Concluir move o prazo: as pendentes futuras da ocorrência antiga saem (2.11).
+          reminders.clearPendingForItem(ctx, 'task', id);
+
           const updated = findLive(ctx, id);
           return {
             task: detailOf(ctx, updated),
@@ -947,6 +978,8 @@ export function createTasksService(core: Core): TasksService {
             .set(softDelete(now))
             .where(and(eq(tasks.userId, ctx.userId), eq(tasks.id, row.id)))
             .run();
+          // Apagar o item apaga as pendentes na mesma transação (2.11).
+          reminders.clearPendingForItem(ctx, 'task', row.id);
           // Apagar o pai leva as subtarefas junto: sem isso elas ficariam órfãs e invisíveis,
           // porque as listas só mostram tarefas de primeiro nível.
           const children = db
@@ -959,6 +992,7 @@ export function createTasksService(core: Core): TasksService {
               .set(softDelete(now))
               .where(and(eq(tasks.userId, ctx.userId), eq(tasks.id, child.id)))
               .run();
+            reminders.clearPendingForItem(ctx, 'task', child.id);
             // O `mutate` só sincroniza a tarefa da própria entrada.
             core.syncSearch(ctx.userId, 'task', child.id, null);
           }

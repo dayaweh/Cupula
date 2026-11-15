@@ -148,6 +148,36 @@ describe('criação e leitura', () => {
     ).toContain(task.id);
   });
 
+  it('guarda o lembrete da tarefa e recusa offset fora da faixa (2.11)', () => {
+    const instant = zonedDateTimeToInstant(today, '15:20', TIME_ZONE);
+    const task = service.create(ctx, {
+      title: 'Pagar conta',
+      dueAt: instant,
+      reminderOffsetMinutes: 15,
+    });
+    expect(task.reminderOffsetMinutes).toBe(15);
+    expect(service.get(ctx, task.id).reminderOffsetMinutes).toBe(15);
+
+    const cleared = service.update(ctx, task.id, {
+      baseRevision: task.revision,
+      reminderOffsetMinutes: null,
+    });
+    expect(cleared.reminderOffsetMinutes).toBeNull();
+    expect(cleared.revision).toBe(task.revision + 1);
+
+    // O serviço é a última linha antes do banco: fora da faixa não grava nada.
+    expect(() =>
+      service.update(ctx, task.id, {
+        baseRevision: cleared.revision,
+        reminderOffsetMinutes: 10_081,
+      }),
+    ).toThrow(ValidationError);
+    expect(() => service.create(ctx, { title: 'x', reminderOffsetMinutes: -1 })).toThrow(
+      ValidationError,
+    );
+    expect(service.get(ctx, task.id).reminderOffsetMinutes).toBeNull();
+  });
+
   it('grava a regra em forma canônica e recusa regra inválida', () => {
     const task = service.create(ctx, {
       title: 'Revisão',

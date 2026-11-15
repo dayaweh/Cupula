@@ -43,6 +43,7 @@ import {
   writeOccurrenceThis,
 } from './events-occurrences.ts';
 import type { EventPatch } from './events-occurrences.ts';
+import { createRemindersService } from './reminders.ts';
 
 /**
  * `EventsService` (contrato da fase 2, seções 2.1, 2.2, 2.8, 2.10 e 4.3).
@@ -137,6 +138,9 @@ function movePatch(input: EventMoveInput): EventPatch {
 
 export function createEventsService(core: Core): EventsService {
   const { db } = core;
+  // Limpeza das pendentes de lembrete ao editar ou apagar (2.11). O job do horizonte recria
+  // no próximo ciclo o que continuar valendo, e a linha já disparada nunca volta.
+  const reminders = createRemindersService(core);
 
   function detailOf(ctx: Ctx, id: string, options?: EventGetOptions): EventDetail {
     const row = findEventRow(db, ctx.userId, id);
@@ -176,7 +180,7 @@ export function createEventsService(core: Core): EventsService {
         () => {
           const row = findEventRow(db, ctx.userId, id);
           assertBaseRevision(row, baseRevision);
-          return splitSeriesForUpdate(
+          const result = splitSeriesForUpdate(
             db,
             core,
             ctx,
@@ -185,6 +189,10 @@ export function createEventsService(core: Core): EventsService {
             requireOccurrence(occurrenceInput),
             newEventId,
           );
+          // Editar "este e os próximos" muda a série: as pendentes futuras das duas saem.
+          reminders.clearPendingForItem(ctx, 'event', id);
+          reminders.clearPendingForItem(ctx, 'event', newEventId);
+          return result;
         },
       );
     }
@@ -201,7 +209,9 @@ export function createEventsService(core: Core): EventsService {
         () => {
           const row = findEventRow(db, ctx.userId, id);
           assertBaseRevision(row, baseRevision);
-          return writeOccurrenceThis(db, ctx, row, patch, occurrence);
+          const result = writeOccurrenceThis(db, ctx, row, patch, occurrence);
+          reminders.clearPendingForItem(ctx, 'event', id);
+          return result;
         },
       );
     }
@@ -219,6 +229,8 @@ export function createEventsService(core: Core): EventsService {
           .set({ ...values, revision, ...touch(now) })
           .where(and(eq(events.userId, ctx.userId), eq(events.id, id)))
           .run();
+        // Editar o evento apaga as pendentes futuras na mesma transação (2.11).
+        reminders.clearPendingForItem(ctx, 'event', id);
         return { eventId: id, revision, split: null };
       },
     );
@@ -314,7 +326,9 @@ export function createEventsService(core: Core): EventsService {
           { action: 'update', entityType: 'event', entityId: id, summary: 'Ocorrência cancelada' },
           () => {
             const row = findEventRow(db, ctx.userId, id);
-            return cancelOccurrenceThis(db, ctx, row, occurrence);
+            const result = cancelOccurrenceThis(db, ctx, row, occurrence);
+            reminders.clearPendingForItem(ctx, 'event', id);
+            return result;
           },
         );
       }
@@ -334,7 +348,10 @@ export function createEventsService(core: Core): EventsService {
           },
           () => {
             const row = findEventRow(db, ctx.userId, id);
-            return splitSeriesForDelete(db, ctx, row, occurrence, newEventId);
+            const result = splitSeriesForDelete(db, ctx, row, occurrence, newEventId);
+            reminders.clearPendingForItem(ctx, 'event', id);
+            reminders.clearPendingForItem(ctx, 'event', newEventId);
+            return result;
           },
         );
       }
@@ -350,7 +367,10 @@ export function createEventsService(core: Core): EventsService {
         },
         () => {
           const row = findEventRow(db, ctx.userId, id);
-          return deleteWholeSeries(db, core, ctx, row);
+          const result = deleteWholeSeries(db, core, ctx, row);
+          // Apagar o item apaga as pendentes na mesma transação (2.11).
+          reminders.clearPendingForItem(ctx, 'event', id);
+          return result;
         },
       );
     },
@@ -421,6 +441,8 @@ export function createEventsService(core: Core): EventsService {
             })
             .where(and(eq(events.userId, ctx.userId), eq(events.id, id)))
             .run();
+          // A lista de offsets mudou: as pendentes antigas saem e o job gera as novas (2.11).
+          reminders.clearPendingForItem(ctx, 'event', id);
           return detailOf(ctx, id);
         },
       );

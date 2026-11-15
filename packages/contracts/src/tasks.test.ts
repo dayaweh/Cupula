@@ -97,6 +97,42 @@ describe('tarefas — entrada', () => {
     expect(taskCreateInputSchema.safeParse({ title: 'x', tagIds }).success).toBe(false);
   });
 
+  it('lembrete da tarefa: offset de 0 a 10 080 minutos, ou nulo (2.11)', () => {
+    expect(taskCreateInputSchema.safeParse({ title: 'x', reminderOffsetMinutes: 0 }).success).toBe(
+      true,
+    );
+    expect(
+      taskCreateInputSchema.safeParse({ title: 'x', reminderOffsetMinutes: 10_080 }).success,
+    ).toBe(true);
+    expect(
+      taskCreateInputSchema.safeParse({ title: 'x', reminderOffsetMinutes: null }).success,
+    ).toBe(true);
+    expect(
+      taskCreateInputSchema.safeParse({ title: 'x', reminderOffsetMinutes: 10_081 }).success,
+    ).toBe(false);
+    expect(taskCreateInputSchema.safeParse({ title: 'x', reminderOffsetMinutes: -1 }).success).toBe(
+      false,
+    );
+    expect(
+      taskCreateInputSchema.safeParse({ title: 'x', reminderOffsetMinutes: 10.5 }).success,
+    ).toBe(false);
+    expect(
+      taskUpdateInputSchema.safeParse({ baseRevision: 1, reminderOffsetMinutes: 30 }).success,
+    ).toBe(true);
+    expect(
+      taskUpdateInputSchema.safeParse({ baseRevision: 1, reminderOffsetMinutes: null }).success,
+    ).toBe(true);
+    // O detalhe devolve o offset; sem ele o detalhe não é o da tarefa.
+    const detail = { ...summary, notes: null, tagIds: [], subtasks: [] };
+    expect(taskDetailSchema.safeParse({ ...detail, reminderOffsetMinutes: 30 }).success).toBe(true);
+    expect(taskDetailSchema.safeParse({ ...detail, reminderOffsetMinutes: null }).success).toBe(
+      true,
+    );
+    const withoutOffset: Record<string, unknown> = { ...detail, reminderOffsetMinutes: 30 };
+    delete withoutOffset['reminderOffsetMinutes'];
+    expect(taskDetailSchema.safeParse(withoutOffset).success).toBe(false);
+  });
+
   it('atualização exige baseRevision e ao menos um campo', () => {
     expect(taskUpdateInputSchema.safeParse({ title: 'Novo' }).success).toBe(false);
     expect(taskUpdateInputSchema.safeParse({ baseRevision: 1 }).success).toBe(false);
@@ -143,6 +179,7 @@ describe('tarefas — respostas', () => {
     const detail = {
       ...summary,
       notes: 'notas',
+      reminderOffsetMinutes: 15,
       tagIds: [ID],
       subtasks: [{ ...summary, id: OTHER_ID, parentId: ID, title: 'Subtarefa' }],
     };
@@ -158,13 +195,13 @@ describe('tarefas — respostas', () => {
   it('conclusão devolve a tarefa e a próxima ocorrência', () => {
     expect(
       taskCompleteResultSchema.safeParse({
-        task: { ...summary, notes: null, tagIds: [], subtasks: [] },
+        task: { ...summary, notes: null, reminderOffsetMinutes: null, tagIds: [], subtasks: [] },
         next: { ...summary, id: OTHER_ID },
       }).success,
     ).toBe(true);
     expect(
       taskCompleteResultSchema.safeParse({
-        task: { ...summary, notes: null, tagIds: [], subtasks: [] },
+        task: { ...summary, notes: null, reminderOffsetMinutes: null, tagIds: [], subtasks: [] },
         next: null,
       }).success,
     ).toBe(true);
