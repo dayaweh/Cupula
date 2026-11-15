@@ -338,3 +338,133 @@ Na hora de fechar esta rodada:
 7. **QA-1-07, QA-1-09:** papéis ARIA da tabela e `a11y.checkboxLabel` em pt-BR; são ajustes pequenos e fecham duas exigências do contrato.
 8. **QA-1-10 e QA-1-11:** dar efeito ao “Fixar no topo” (ordenar Recentes/árvore) e colocar “Exportar em Markdown” no menu da nota, reusando a rota que já funciona.
 9. **QA-1-12 e QA-1-13:** plural no rótulo do grafo, escala mínima dos nós e mensagem amigável na tela de erro.
+
+## Reteste (14/11/2026)
+
+Segunda rodada, depois das correções: `20c2f4a` (QAFIX-W), `e8816b8` (QAFIX-ED) e `e444cb4` (banco de dados, D8), com `773e653` (marcadores) já na base. Build temporária nova (`%TEMP%\opencode\qa1\web-dist`), cofre novo, Chrome 157.0.8103.79, mesmos passos da primeira rodada, em 1280 px e 360 px, mais o banco de dados completo e a exportação `.md` pelo menu. Foram 36 passos distintos (`RETESTE-00` a `RETESTE-35`; 39 registros, contando os refeitos), além do `npm run build` e do `npm run e2e` inteiros. Capturas em `C:\Users\Dã Yaweh\AppData\Local\Temp\opencode\qa1\shots\` (prefixo `reteste-`).
+
+### Status de cada achado
+
+| Achado                                     | Status                                     | Evidência do reteste                                                                           |
+| ------------------------------------------ | ------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| QA-1-01 — Toggle derrubava a nota          | **Corrigido**                              | `reteste-10-toggle-antes.png`, `reteste-10-toggle-depois.png`, `reteste-11-toggle-callout.png` |
+| QA-1-02 — arrastar movia a página mãe      | **Corrigido**                              | `reteste-28-arrastando-subpagina.png`, `reteste-28-arvore-depois.png`                          |
+| QA-1-03 — busca global abria o Início      | **Corrigido**                              | `reteste-07` (URL `/anotacoes/<id>`)                                                           |
+| QA-1-04 — listas sem marcador              | **Corrigido** (já em `773e653`)            | `reteste-12-listas-tabela-caixa.png`                                                           |
+| QA-1-05 — banco de dados morto             | **Corrigido**                              | `reteste-36-tabela-sete-campos.png`, `reteste-37-campos-painel.png`, `reteste-23-*.png`        |
+| QA-1-06 — realce do lembrete deslocado     | **Corrigido**                              | `reteste-29-realce.png`                                                                        |
+| QA-1-07 — tabela sem `role="grid"`         | **Corrigido**                              | `reteste-12-listas-tabela-caixa.png`                                                           |
+| QA-1-08 — vínculo pendente não resolvia    | **Corrigido**                              | `reteste-14-vinculo-resolvido.png`, `reteste-06-vinculo-resolvido.png`                         |
+| QA-1-09 — caixa de tarefa em inglês        | **Corrigido**                              | `reteste-12-listas-tabela-caixa.png`                                                           |
+| QA-1-10 — “Fixar no topo” sem efeito       | **Corrigido**                              | `reteste-05-fixada-no-topo.png`                                                                |
+| QA-1-11 — exportação `.md` sem ação        | **Corrigido**                              | `reteste-13-menu-exportar.png`, `reteste-13-nota.md`                                           |
+| QA-1-12 — grafo “1 páginas” e minúsculo    | **Corrigido** (com ressalva nova, QA-1-16) | `reteste-09-grafo.png`, `reteste-e2e-grafo-atual.png`                                          |
+| QA-1-13 — mensagem técnica na tela de erro | **Corrigido** (verificação indireta)       | teste de unidade + código; ver abaixo                                                          |
+
+Todos os achados foram reverificados em 1280 px. A 360 px, além do banco (QA-1-05), da exportação (QA-1-11) e do toggle/listas/tabela/caixa, conferi que a página não transborda; busca, arrastar, fixar, versões e backlinks não foram repetidos a 360 nesta rodada e ficam cobertos em 1280 (as correções não têm caminho específico de largura).
+
+### O que foi verificado em cada um
+
+- **QA-1-01:** criei uma nota com `# Título` seguido de Toggle e outra com callout seguido de Toggle, esperei “Salvo” e **recarreguei**. As duas abriram, o Toggle recolheu/expandiu e o texto “Conteúdo escondido…” continuou lá; nenhum erro de console. O documento no servidor conserva `heading` + `details` (o reteste não apagou nada).
+- **QA-1-02:** a linha “R filha” é a única marcada como sendo arrastada (antes era a mãe); depois do drop, “R filha” aparece dentro de “R rival” e “R pai” ficou com 0 filhas. O caminho “Mover para…” continua funcionando.
+- **QA-1-03:** `Ctrl+K`, título “R editor”, `Enter` → `/anotacoes/01a1dcf1-d7f8-75ca-bfb8-c6d555f2ca3a` e o editor aberto.
+- **QA-1-04:** `listStyleType` voltou `disc` na `ul` e `decimal` na `ol`; os marcadores aparecem nas capturas.
+- **QA-1-05:** banco novo ganhou o campo “Título” sozinho; criei os outros seis tipos pelo painel “Campos” e conferi na API: `Título:text, Número:number, Data:date, Caixa:checkbox, Seleção:select, Link:url, Arquivo:file`. Criei as linhas até chegar a 5 (a última pelo quadro), preenchi a linha 1 com número 42, data 2026-12-14, caixa marcada, seleção “Feito”, link `https://example.com` e o anexo PDF; a API devolveu todos os valores, e o nome `anexo-e2e.pdf` apareceu na célula. As quatro visões funcionaram: Tabela (`role="grid"`, `aria-rowcount=6`, `aria-colcount=8`), Lista (4 itens), Galeria (4 cartões) e Quadro agrupado por “Seleção” com as seções “A fazer”, “Feito” e “Sem valor”; “Adicionar linha em Feito” criou a 5ª linha já com a seleção “Feito”. “Ordenar por Número” + “Crescente/Decrescente” alternou a ordem. Ao recarregar, a visão Quadro e o agrupamento por “Seleção” continuaram (o documento guarda `view`/`groupField`). Teclado: foco no “Título, linha 1” → `Tab` para “Número, linha 1” → `Tab` para “Data, linha 1”; digitar e `Enter` gravou. Duas ressalvas viraram QA-1-14 e QA-1-15.
+- **QA-1-06:** a notificação abriu `/anotacoes/<id>#b-<blockId>`; o retângulo do realce ficou `x=616, y=346, w=632`, exatamente igual ao bloco medido no mesmo instante (antes ficava 272 px à direita e 113 px acima). O `left/top` inline e o retângulo da tela agora coincidem.
+- **QA-1-07:** a tabela do editor tem `role="grid"`, `aria-rowcount="3"`, `aria-colcount="3"` e os três `<th>`; `Tab` continua passando célula a célula. Efeito colateral na suíte: QA-1-17.
+- **QA-1-08:** o vínculo nasceu `note-wikilink--missing` (“Criar a nota…”), a nota alvo foi criada, e ao reabrir a fonte o nó virou `Abrir a nota "R alvo dois"` com `href="/anotacoes/01a1dcf3-c0fd-…"`; clicar abriu a nota. A API confirma `backlinks` com `pending:false` e o grafo com a aresta correspondente.
+- **QA-1-09:** o `aria-label` da caixa agora é “Concluir a tarefa: Tarefa do reteste”.
+- **QA-1-10:** com “R antiga” (mais velha) fixada, ela passou a ser a primeira em “Recentes” e a primeira raiz da árvore; antes e depois mudaram como esperado.
+- **QA-1-11:** o menu “⋯” mostra “Exportar em Markdown”; o clique baixou `R editor.md` (327 bytes) com cabeçalho YAML, `# R editor`, a lista (“Item com marcador”) e a tabela (`| Etapa`). Também funcionou a 360 px.
+- **QA-1-12:** sem filtro, “Grafo com 8 páginas e 0 links”; com filtro de página, “Grafo com 1 página e 0 links” (plural certo). O SVG ficou 614×422 com `viewBox="240 159 320 220"` e nós de ~84 px, em vez dos círculos minúsculos. A mudança de escala trouxe o QA-1-16.
+- **QA-1-13:** o gatilho original (QA-1-01) não existe mais, então não há como reproduzir a tela de erro pelo fluxo. A correção foi conferida no código (`RouteErrorPage` não passa mais `details`, registra o erro no console) e no teste de unidade `apps/web/src/pages/pages.test.tsx` (“… sem o detalhe técnico”), que passa e afirma que a tela não contém a mensagem crua.
+
+### Problemas novos
+
+#### QA-1-14 — A tabela do banco espreme as colunas e corta os valores (Média)
+
+**Onde provavelmente está:** `packages/editor/src/nodes/database-block.tsx` (tabela sem largura mínima por coluna) e `packages/editor/src/editor.css` (`.note-database__table`/`.note-database__scroll`).
+
+**Reproduzir:**
+
+1. Numa nota, insira `/banco` e crie os 7 campos (Título, Número, Data, Caixa, Seleção, Link, Arquivo).
+2. Adicione linhas e preencha a primeira.
+3. Fique na visão “Tabela” em 1280 px.
+
+**Esperado (contrato 7.6):** colunas legíveis e rolagem horizontal **dentro do bloco** quando não couber, como a tabela do editor.
+
+**Obtido:** oito colunas de 72 px (Ações 96 px) dentro de 598 px; os cabeçalhos ficam com 65 px de altura e quebram no meio da palavra (“Númer/o”, “Seleçã/o”, “Arquiv/o”); os valores aparecem cortados (“Primei”, “Segun”, “14/12”, “https:”, “01a1dc…”). O contêiner tem `clientWidth=598` e `scrollWidth=598` — ele **não rola** em 1280; a tabela encolhe. Em 360 px o contêiner rola (294 → 512), mas as colunas continuam ~64 px. Medição em `reteste-25`.
+
+**Evidência:** `reteste-36-tabela-sete-campos.png` (1280) e `reteste-27-tabela-360.png` (360).
+
+**Por que importa:** a pessoa não lê o valor sem clicar e andar com o cursor dentro da célula; a tabela é a visão principal do banco.
+
+#### QA-1-15 — O campo “Arquivo” do banco é um id em texto, sem seletor de arquivo (Média)
+
+**Onde provavelmente está:** `packages/editor/src/nodes/database-block.tsx` (`DatabaseCell` cai no `<input type="text">` para `file`; não há upload/seleção).
+
+**Reproduzir:** crie um campo “Arquivo”, adicione uma linha e clique na célula.
+
+**Esperado:** um seletor/upload de arquivo (como o anexo da nota) ou um botão para vincular um arquivo já enviado.
+
+**Obtido:** `<input type="text">` com `aria-label="Arquivo, linha 1"`, **zero** `input[type="file"]` no bloco. Só funciona colando o UUID de um arquivo existente: usei o id do PDF anexado à mesma nota e o nome `anexo-e2e.pdf` apareceu ao lado. Não há caminho pela interface para descobrir esse id.
+
+**Evidência:** `reteste-36-tabela-sete-campos.png` (a célula com o UUID e o nome) e a medição de `reteste-24` (`{ tag: 'INPUT', tipo: 'text' }`, `uploads: 0`, `nomeArquivo: 1`).
+
+**Por que importa:** o tipo existe na lista dos 7 e é inutilizável por quem usa a tela; o valor pode até ser gravado por quem souber o id.
+
+#### QA-1-16 — Grafo com o novo `viewBox`: nós legíveis, mas rótulos se sobrepõem (Cosmética)
+
+**Onde provavelmente está:** `apps/web/src/pages/notes/graph-view.tsx` (layout de força e rótulos; o QA-1-12 trocou o `viewBox` pelo conteúdo).
+
+**Reproduzir:** abra `/anotacoes/grafo` com o cofre de exemplo (8 páginas e 3 links).
+
+**Esperado:** nós e rótulos legíveis, sem colisão.
+
+**Obtido:** os círculos ficaram grandes e legíveis, mas no conjunto da direita “Rotina da manhã” e “Projetos” se sobrepõem ao nó acima e entre si (“Cúpula” colada em “Projetos”); a lista alternativa continua correta. A captura da baseline nova (`1280×1238`, antes `1203`) mostra a colisão.
+
+**Evidência:** `reteste-e2e-grafo-atual.png`, `reteste-e2e-grafo-360-atual.png` e `reteste-e2e-grafo-diff.png`.
+
+**Por que importa:** o desenho é a leitura principal do grafo; com 3 links já não se lê. Cosmética porque a lista ao lado resolve.
+
+#### QA-1-17 — O teste visual espera `role="table"` e a tabela virou `role="grid"` (Baixa, suíte e2e)
+
+**Onde provavelmente está:** `e2e/tests/91-regressao-visual-anotacoes.spec.ts:509` (`openNote` faz `await expect(page.getByRole('table')).toBeVisible()`).
+
+**Reproduzir:** `npm run e2e` (projetos `notas-desktop` e `notas-360`).
+
+**Esperado:** o teste encontra a tabela e segue para a captura.
+
+**Obtido:** `getByRole('table')` não acha mais o elemento (a tabela agora é `grid`), então **8 testes** (“nota aberta” e “painel de versões”, claro/escuro, 1280/360) falham antes de qualquer captura. Não é regressão visual: nenhuma imagem foi comparada nesses 8; o seletor é que precisa de `getByRole('grid')`. Não alterei o arquivo (fora do escopo desta tarefa, que só permite `docs/qa/fase-1.md`).
+
+**Evidência:** `%TEMP%\opencode\qa1\e2e.log` (linhas 507–509 da spec e a lista das 14 falhas).
+
+**Por que importa:** a suíte fica vermelha e a comparação visual da nota/versões não é feita nesta rodada; é uma correção de uma palavra, mas hoje esconde as baselines.
+
+### Build e e2e
+
+- `npm run build`: **exit 0** (1,3 s; só o aviso de tamanho de bloco).
+- `npm run e2e`: **exit 1** — **81 passaram, 14 falharam, 19 puladas**, 8,2 min. Nenhuma baseline foi atualizada.
+- As 14 falhas, por grupo:
+  - **8** são o QA-1-17 (seletor `table` × `grid`), nos projetos `notas-desktop` e `notas-360`, temas claro e escuro: “nota aberta com conteúdo de exemplo” e “painel de versões”. Nenhuma imagem foi comparada.
+  - **4** são o grafo (`anotacoes-grafo-{light,dark}-{desktop,360}.png`): mudança esperada do QA-1-12 (`viewBox` pelo conteúdo; 1280×1238 contra 1203, e 360×1476 contra 1665; 56 253 px e 74 305 px de diferença). **Não atualizei**; a decisão é de quem for aceitar o novo tamanho, e o QA-1-16 mostra que ainda falta ajustar os rótulos.
+  - **2** são a árvore no computador (`anotacoes-arvore-{light,dark}-notas-desktop.png`): mudança esperada do QA-1-10 (a nota fixada “Rotina da manhã” sobe para o topo; 3 316 e 3 771 px de diferença). **Não atualizei**; é a melhoria pedida.
+  - As outras 14 capturas da spec de Anotações passaram. As 19 puladas são 18 testes de `notes.spec.ts` no projeto `desktop` (o arquivo roda no `mobile`, por desenho) e `01-primeiro-acesso` no `mobile` (o cofre já existe).
+- Observação: o e2e **não** cobre o banco de dados nem a exportação `.md`; por isso a QA-1-14/15 só aparece no reteste manual.
+
+### Verificações
+
+- `npm run typecheck`: **exit 0** (inclui `tsconfig.web.json` e `e2e/tsconfig.json`).
+- `npx vitest run`: **94 arquivos, 1 488 testes passando**, exit 0. Rodei três vezes: a primeira teve **1 falha isolada** que não se repetiu (não identifiquei o arquivo na saída resumida); as duas seguintes passaram 1 488/1 488, sem `retry`.
+- `npx prettier --write docs/qa/fase-1.md` e `--check`: limpos.
+- `npx eslint` nos arquivos desta tarefa: **não se aplica** (só o `.md`).
+- Banco de dados em unidade: os testes novos do bloco (`database-block.test.tsx`, `database-fields.test.ts`) entram nos 1 488 e passam.
+- Nenhum `npm install`, nenhum `npx playwright install`, `package.json`/`package-lock.json` intocados. `apps/web/dist` foi gerado pelo `npm run build`/e2e (pasta ignorada); o único arquivo do repositório alterado é este `.md`. Os artefatos de `e2e/test-results` e `e2e/playwright-report` são ignorados e foram removidos no fim.
+
+### O que ficou de fora e o que fazer agora
+
+- **Corrigir QA-1-17** no arquivo da spec (`getByRole('grid')`) para a suíte voltar a comparar nota e versões; depois rodar o e2e de novo e avaliar as baselines de nota/versões (não foram comparadas nesta rodada).
+- **Decidir as baselines** de grafo e árvore: as mudanças são esperadas (QA-1-10/12), mas os arquivos só devem ser regravados com o aceite da revisão visual; o QA-1-16 pede um ajuste de rótulos antes disso.
+- **QA-1-14 e QA-1-15** no bloco de banco: largura mínima/rolagem por coluna e um seletor de arquivo de verdade. Sem isso, o “banco completo” funciona por API e teclado, mas a visão Tabela e o campo Arquivo não são usáveis por uma pessoa.
+- **QA-1-13:** não há mais reprodução ao vivo; a garantia é o teste de unidade.
+- O que já estava fora continua fora: leitor de tela real, Firefox/Edge/Safari, larguras intermediárias, importação/backup por CLI e o limite de 500 nós do grafo.
