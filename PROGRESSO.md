@@ -1,8 +1,8 @@
 # Progresso da Cúpula
 
-Atualizado em 14/11/2026. Este arquivo permite retomar o trabalho em qualquer sessão.
+Atualizado em 15/11/2026. Este arquivo permite retomar o trabalho em qualquer sessão.
 
-## Estado: fase 1 (Anotações) concluída; trabalho pausado a pedido do dono
+## Estado: fase 2 (calendário local, tarefas e rotinas) em andamento
 
 O dono pediu para parar ao fim da fase 1. A próxima sessão começa pela fase 2.
 
@@ -70,6 +70,7 @@ Contrato: `docs/contratos/fase-1.md`. Arquitetura: seção "Anotações" de `doc
 7. (14/11/2026) Subagentes: orquestrador em Opus 5.5; subagentes no Orca com DeepSeek V4.1 Flash (OpenCode Go), vários em paralelo sem sobrepor arquivos. O envio de código ao provedor foi aceito pelo dono.
 8. (14/11/2026) Fase 1: aceitas as 7 recomendações da seção 11 de `docs/contratos/fase-1.md` (pasta = página, lixeira com purga em 30 dias, 50+100 versões, `[[ ]]` cria nota, anexos 50 MiB/200 por nota, PDF com cartão de reserva, banco de dados com 7 campos e 4 visões).
 9. (14/11/2026) Parar ao fim da fase 1 e retomar depois a partir deste arquivo.
+10. (15/11/2026) As áreas devem interagir entre si quando houver relação que faça sentido (ex.: lembretes, inclusive os de notas, aparecem no calendário). Todo contrato de fase tem uma seção de integração com as outras áreas.
 
 ## Depende do dono do produto
 
