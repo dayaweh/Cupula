@@ -16,9 +16,30 @@ export const MAX_JSON_BYTES = 1024 * 1024;
 /** Teto do corpo do upload: o arquivo mais a moldura do multipart (limites, cabeçalhos, nome). */
 export const MAX_UPLOAD_BODY_BYTES = MAX_FILE_BYTES + 1024 * 1024;
 
-/** CSP do contrato (`docs/arquitetura.md`, "Segurança HTTP"). */
+/**
+ * Hash de CSP do `<style>` que o FullCalendar 6.1.22 injeta (contrato da fase 2, 6.5,
+ * spike P1 relatado em `docs/seguranca/fase-2-spike-csp.md`).
+ *
+ * O pacote não publica CSS: na montagem ele cria **um** `<style data-fullcalendar>` sem
+ * texto e insere as 249 regras por `sheet.insertRule`. A CSP confere o texto do elemento
+ * — vazio —, então o hash que autoriza o calendário é o SHA-256 da string vazia. O hash
+ * do texto das regras **não** autoriza o elemento (conferido no Chrome; ver o relatório).
+ *
+ * Consequências, registradas para quem subir a versão: o CSS continua vindo de JS, então
+ * este hash não cobre o conteúdo das regras; o que mantém a política fechada é
+ * `script-src 'self'` e a ausência de HTML injetado. `node scripts/calendar-csp-hashes.mjs
+ * --check` (e o teste S14) falha quando o FullCalendar deixa o elemento vazio de ser vazio.
+ */
+export const CALENDAR_STYLE_HASH = 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=';
+
+/** Todos os hashes de `<style>` aceitos hoje: só o do elemento vazio do FullCalendar. */
+export const CALENDAR_STYLE_HASHES = [CALENDAR_STYLE_HASH] as const;
+
+/** CSP do contrato (`docs/arquitetura.md`, "Segurança HTTP") com o hash do calendário. */
 export const CONTENT_SECURITY_POLICY =
-  "default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; " +
+  "default-src 'self'; script-src 'self'; " +
+  `style-src 'self' ${CALENDAR_STYLE_HASHES.map((hash) => `'${hash}'`).join(' ')}; ` +
+  "style-src-attr 'unsafe-inline'; " +
   "img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; object-src 'none'; " +
   "base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 

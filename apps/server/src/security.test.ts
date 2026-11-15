@@ -1,5 +1,6 @@
+import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CONTENT_SECURITY_POLICY } from './security.ts';
+import { CALENDAR_STYLE_HASH, CALENDAR_STYLE_HASHES, CONTENT_SECURITY_POLICY } from './security.ts';
 import { PDF_CONTENT_CSP, USER_CONTENT_CSP } from './routes/files.ts';
 import type { App } from './env.ts';
 import {
@@ -23,8 +24,13 @@ afterEach(() => {
   cleanup();
 });
 
-const CONTRACT_CSP =
-  "default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+/**
+ * Texto final da CSP (contrato da fase 2, 6.5; decisão 11 do dono; spike P1 em
+ * `docs/seguranca/fase-2-spike-csp.md`). O único acréscimo é o hash do `<style>` vazio
+ * que o FullCalendar injeta — `style-src` continua sem `'unsafe-inline'`.
+ */
+const FINAL_CSP =
+  "default-src 'self'; script-src 'self'; style-src 'self' 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='; style-src-attr 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
@@ -49,7 +55,7 @@ async function uploadFile(
 }
 
 function expectSecurityHeaders(response: Response): void {
-  expect(response.headers.get('content-security-policy')).toBe(CONTRACT_CSP);
+  expect(response.headers.get('content-security-policy')).toBe(FINAL_CSP);
   expect(response.headers.get('x-content-type-options')).toBe('nosniff');
   expect(response.headers.get('referrer-policy')).toBe('no-referrer');
   expect(response.headers.get('cross-origin-opener-policy')).toBe('same-origin');
@@ -396,7 +402,7 @@ describe('Host, Origin e CSRF', () => {
 
 describe('cabeçalhos de segurança', () => {
   it('a CSP é exatamente a do contrato', () => {
-    expect(CONTENT_SECURITY_POLICY).toBe(CONTRACT_CSP);
+    expect(CONTENT_SECURITY_POLICY).toBe(FINAL_CSP);
   });
 
   it('estão em resposta de API, de erro, de 404 e na raiz', async () => {
@@ -721,17 +727,32 @@ describe('log', () => {
   });
 });
 
-describe('S13: CSP final do documento e das respostas de arquivo', () => {
-  it('a CSP do documento continua a do contrato, com style-src self (decisão R3)', () => {
-    expect(CONTENT_SECURITY_POLICY).toBe(CONTRACT_CSP);
+describe('S14: CSP final do documento e das respostas de arquivo', () => {
+  it('a CSP do documento é a final da fase 2, com o hash do FullCalendar e sem unsafe-inline em style-src', () => {
+    expect(CONTENT_SECURITY_POLICY).toBe(FINAL_CSP);
     expect(CONTENT_SECURITY_POLICY).toContain("style-src 'self'");
-    expect(CONTENT_SECURITY_POLICY).not.toContain("style-src 'unsafe-inline'");
+    expect(CONTENT_SECURITY_POLICY).not.toContain("style-src 'self' 'unsafe-inline'");
     expect(CONTENT_SECURITY_POLICY).toContain("style-src-attr 'unsafe-inline'");
     expect(CONTENT_SECURITY_POLICY).toContain("object-src 'none'");
     expect(CONTENT_SECURITY_POLICY).toContain("frame-ancestors 'none'");
   });
 
-  it('documento, API, erro e 404 usam a CSP do contrato e X-Frame-Options DENY', async () => {
+  it('o hash é o do <style> vazio do FullCalendar, e só ele vai em style-src', () => {
+    // O elemento injetado não tem texto (o CSS entra por CSSOM): o hash é o da string vazia.
+    const emptyTextHash = `sha256-${createHash('sha256').update('', 'utf8').digest('base64')}`;
+    expect(CALENDAR_STYLE_HASH).toBe(emptyTextHash);
+    expect(CALENDAR_STYLE_HASHES).toEqual([emptyTextHash]);
+
+    const styleSrc = /style-src ([^;]+);/.exec(CONTENT_SECURITY_POLICY)?.[1];
+    expect(styleSrc).toBe(`'self' '${emptyTextHash}'`);
+    // Nenhum outro hash e nenhuma palavra-chave frouxa em style-src.
+    expect(styleSrc?.match(/sha256-/g)).toHaveLength(1);
+    expect(styleSrc).not.toContain('unsafe-inline');
+    expect(styleSrc).not.toContain('*');
+    expect(styleSrc).not.toContain('data:');
+  });
+
+  it('documento, API, erro e 404 usam a CSP final e X-Frame-Options DENY', async () => {
     const { app, cookie } = await signedIn();
     const responses = [
       await call(app, '/'),

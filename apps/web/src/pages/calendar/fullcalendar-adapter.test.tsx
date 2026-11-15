@@ -1,0 +1,278 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import type { AgendaOccurrence } from '@cupula/contracts';
+import { render } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  agendaPropsOf,
+  CalendarSurface,
+  feedWindow,
+  fromEventInput,
+  localDay,
+  occurrenceEventId,
+  parseOccurrenceEventId,
+  toEventInput,
+  toEventInputs,
+} from './fullcalendar-adapter.tsx';
+
+/*
+ * Spike P1 do contrato da fase 2 (6.5, 7.3, 7.4 e 7.6).
+ *
+ * O jsdom é aceito como prova de estabilidade do CSS injetado (foi assim que o spike foi
+ * medido, e o relatório diz isso). O Chrome real foi usado à parte, com a CSP de verdade,
+ * e os números dos dois bateram: um `<style data-fullcalendar>` **vazio** e as regras
+ * entrando por `sheet.insertRule`.
+ */
+
+const HOUR = 60 * 60 * 1_000;
+const EVENT_ID = '0199c0de-0000-7000-8000-000000000001';
+const TASK_ID = '0199c0de-0000-7000-8000-000000000002';
+const CALENDAR_ID = '0199c0de-0000-7000-8000-0000000000aa';
+
+const timed: AgendaOccurrence = {
+  kind: 'event',
+  id: EVENT_ID,
+  occurrenceAt: Date.UTC(2026, 10, 15, 12, 0),
+  title: 'Dentista',
+  start: Date.UTC(2026, 10, 15, 12, 0),
+  end: Date.UTC(2026, 10, 15, 13, 0),
+  allDay: false,
+  timeZone: 'America/Sao_Paulo',
+  palette: 'blue',
+  icon: 'calendar-days',
+  sourceId: CALENDAR_ID,
+  navigable: true,
+  meta: { calendarId: CALENDAR_ID },
+};
+
+// 17/11 00:00 em São Paulo (UTC−3); o fim é o dia seguinte ao último dia (exclusivo).
+const allDay: AgendaOccurrence = {
+  kind: 'event',
+  id: '0199c0de-0000-7000-8000-000000000003',
+  occurrenceAt: Date.UTC(2026, 10, 17, 3, 0),
+  title: 'Viagem',
+  start: Date.UTC(2026, 10, 17, 3, 0),
+  end: Date.UTC(2026, 10, 19, 3, 0),
+  allDay: true,
+  timeZone: 'America/Sao_Paulo',
+  palette: 'amber',
+  icon: 'calendar-days',
+  sourceId: CALENDAR_ID,
+  navigable: true,
+  meta: {},
+};
+
+const task: AgendaOccurrence = {
+  kind: 'task',
+  id: TASK_ID,
+  occurrenceAt: Date.UTC(2026, 10, 17, 3, 0),
+  title: 'Pagar conta',
+  start: Date.UTC(2026, 10, 17, 3, 0),
+  end: Date.UTC(2026, 10, 17, 3, 30),
+  allDay: false,
+  timeZone: 'America/Sao_Paulo',
+  palette: 'green',
+  icon: 'square-check',
+  sourceId: null,
+  navigable: true,
+  meta: { status: 'open' },
+};
+
+const items: readonly AgendaOccurrence[] = [timed, allDay, task];
+
+function styleElement(): HTMLStyleElement | null {
+  return document.querySelector<HTMLStyleElement>('style[data-fullcalendar]');
+}
+
+function rules(): string[] {
+  const sheet = styleElement()?.sheet;
+  if (sheet === null || sheet === undefined) return [];
+  return [...sheet.cssRules].map((rule) => rule.cssText);
+}
+
+/** A CSP publicada pelo servidor; o teste do front confere o hash contra ela. */
+function securitySource(): string {
+  return readFileSync(
+    path.resolve(import.meta.dirname, '../../../../..', 'apps/server/src/security.ts'),
+    'utf8',
+  );
+}
+
+describe('adaptador AgendaOccurrence ⇄ EventInput (7.3)', () => {
+  it('traduz ocorrência com horário para EventInput, com id estável por ocorrência', () => {
+    const input = toEventInput(timed);
+    expect(input.id).toBe(`event:${EVENT_ID}:${timed.occurrenceAt}`);
+    expect(occurrenceEventId(timed)).toBe(input.id);
+    expect(input.title).toBe('Dentista');
+    expect(input.allDay).toBe(false);
+    expect(input.start).toBeInstanceOf(Date);
+    expect((input.start as Date).getTime()).toBe(timed.start);
+    expect((input.end as Date).getTime()).toBe(timed.end);
+    expect(input.backgroundColor).toBe('transparent');
+    expect(input.classNames).toEqual([
+      'fc-agenda-item',
+      'fc-agenda-event',
+      'fc-agenda-palette-blue',
+    ]);
+  });
+
+  it('dia inteiro vira data local no fuso do evento, com fim exclusivo', () => {
+    const input = toEventInput(allDay);
+    expect(input.allDay).toBe(true);
+    // O instante é 00:00 em São Paulo: mandar o instante cru faria o evento andar um dia.
+    expect(input.start).toBe('2026-11-17');
+    expect(input.end).toBe('2026-11-19');
+  });
+
+  it('localDay respeita o fuso, o DST e cai para UTC num fuso inválido', () => {
+    expect(localDay(Date.UTC(2026, 10, 17, 2, 59), 'America/Sao_Paulo')).toBe('2026-11-16');
+    expect(localDay(Date.UTC(2026, 10, 17, 3, 0), 'America/Sao_Paulo')).toBe('2026-11-17');
+    expect(localDay(Date.UTC(2026, 10, 17, 23, 30), 'UTC')).toBe('2026-11-17');
+    // 00:30 em Lisboa no dia em que o horário de verão começa continua sendo o dia 29.
+    expect(localDay(Date.UTC(2026, 2, 29, 0, 30), 'Europe/Lisbon')).toBe('2026-03-29');
+    expect(localDay(Date.UTC(2026, 10, 17, 23, 30), 'Fuso/Que/Nao/Existe')).toBe('2026-11-17');
+  });
+
+  it('o id volta para a ocorrência; id estranho devolve null em vez de lançar', () => {
+    const input = toEventInput(timed);
+    expect(fromEventInput(input)).toEqual({
+      kind: 'event',
+      id: EVENT_ID,
+      occurrenceAt: timed.occurrenceAt,
+    });
+    for (const id of [
+      '',
+      'event',
+      'event:',
+      ':x:1',
+      'event:x:abc',
+      'desconhecido:x:1',
+      'event:x:1:2:3',
+    ]) {
+      expect(parseOccurrenceEventId(id), id).toBeNull();
+    }
+    expect(fromEventInput({})).toBeNull();
+    // A ocorrência é a chave: duas datas da mesma série não colidem.
+    const other = parseOccurrenceEventId(
+      occurrenceEventId({ ...timed, occurrenceAt: timed.occurrenceAt + 7 * 24 * HOUR }),
+    );
+    expect(other?.occurrenceAt).toBe(timed.occurrenceAt + 7 * 24 * HOUR);
+    expect(other?.id).toBe(EVENT_ID);
+  });
+
+  it('guarda paleta, ícone e fonte para o chip ler sem cor fixa (7.4)', () => {
+    const props = agendaPropsOf(toEventInput(task));
+    expect(props).toEqual({
+      kind: 'task',
+      occurrenceAt: task.occurrenceAt,
+      palette: 'green',
+      icon: 'square-check',
+      navigable: true,
+      sourceId: null,
+    });
+    expect(agendaPropsOf({ id: 'x', extendedProps: {} })).toBeNull();
+    expect(agendaPropsOf({ id: 'x', extendedProps: { agenda: { kind: 'evento' } } })).toBeNull();
+  });
+
+  it('a janela do datesSet vira from/to em UTC ms para o feed', () => {
+    const window = feedWindow({ start: new Date(1_000), end: new Date(62 * 24 * HOUR) });
+    expect(window).toEqual({ from: 1_000, to: 62 * 24 * HOUR });
+  });
+
+  it('monta a grade a partir do feed sem chamar a API', () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+
+    const view = render(
+      <CalendarSurface items={items} view="month" date="2026-11-15" onEventClick={() => {}} />,
+    );
+    expect(view.container.querySelectorAll('.fc-event').length).toBeGreaterThanOrEqual(3);
+    expect(toEventInputs(items)).toHaveLength(3);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('spike P1: o <style> que o FullCalendar injeta', () => {
+  it('é um único elemento, vazio: o CSS entra por CSSOM, não por texto', () => {
+    render(<CalendarSurface items={items} view="month" date="2026-11-15" />);
+    const styles = document.querySelectorAll('style[data-fullcalendar]');
+    expect(styles).toHaveLength(1);
+    const element = styles[0] as HTMLStyleElement;
+    // É este vazio que explica o hash da CSP ser o da string vazia.
+    expect(element.textContent).toBe('');
+    expect(element.attributes).toHaveLength(1);
+    expect(element.getAttribute('data-fullcalendar')).toBe('');
+    // 249 regras é o total dos cinco pacotes em 6.1.22; se a versão subir, este número
+    // muda e o hash precisa ser conferido de novo (scripts/calendar-csp-hashes.mjs).
+    expect(rules()).toHaveLength(249);
+  });
+
+  it('o hash do texto do elemento é o que a CSP publica (S14)', () => {
+    render(<CalendarSurface items={items} view="month" date="2026-11-15" />);
+    const text = styleElement()?.textContent ?? '';
+    const hash = `sha256-${createHash('sha256').update(text, 'utf8').digest('base64')}`;
+    expect(hash).toBe('sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=');
+    expect(securitySource()).toContain(`CALENDAR_STYLE_HASH = '${hash}'`);
+    // O hash do texto das regras NÃO autoriza o elemento (conferido no Chrome).
+    const rulesHash = createHash('sha256').update(rules().join('\n'), 'utf8').digest('base64');
+    expect(rulesHash).not.toBe(hash.slice('sha256-'.length));
+  });
+
+  it('o texto das regras é o mesmo entre montagens, visões e builds', () => {
+    const view = render(<CalendarSurface items={items} view="month" date="2026-11-15" />);
+    const first = rules();
+    view.rerender(<CalendarSurface items={items} view="week" date="2026-11-15" />);
+    expect(rules()).toEqual(first);
+    view.rerender(<CalendarSurface items={items} view="day" date="2026-11-15" />);
+    expect(rules()).toEqual(first);
+    view.unmount();
+
+    render(<CalendarSurface items={items} view="agenda" date="2026-11-15" />);
+    // Sem duplicar regra na remontagem: o elemento é reaproveitado, não recriado.
+    expect(document.querySelectorAll('style[data-fullcalendar]')).toHaveLength(1);
+    expect(rules()).toEqual(first);
+  });
+
+  it('as cores vêm por variável CSS; o style="" só carrega geometria', () => {
+    render(<CalendarSurface items={items} view="month" date="2026-11-15" />);
+    const all = rules();
+    // A paleta do design system sobrescreve --fc-* (D2); aqui o dado é a variável.
+    expect(all.filter((rule) => rule.includes('var(--fc-'))).toHaveLength(50);
+    const literal = all.filter((rule) => /#[0-9a-f]{3,8}\b/i.test(rule));
+    expect(literal).toHaveLength(2);
+    for (const rule of literal) expect(rule.startsWith(':root')).toBe(true);
+
+    for (const element of document.querySelectorAll<HTMLElement>('.fc-event')) {
+      const inline = element.getAttribute('style') ?? '';
+      expect(inline).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+      expect(inline).not.toMatch(/rgba?\(|hsla?\(/i);
+    }
+  });
+
+  it('o teclado alcança os eventos; as células da grade ficam para a visão de agenda (7.6)', () => {
+    render(
+      <CalendarSurface
+        items={items}
+        view="month"
+        date="2026-11-15"
+        editable
+        selectable
+        onEventClick={() => {}}
+      />,
+    );
+    const events = [...document.querySelectorAll('.fc-event')];
+    expect(events.length).toBeGreaterThanOrEqual(3);
+    for (const element of events) expect(element.getAttribute('tabindex')).toBe('0');
+
+    // Realidade do FullCalendar 6: grade com role=grid, células gridcell sem tabindex,
+    // nenhuma região aria-live. A navegação por setas e o anúncio são nossos (D2).
+    const table = document.querySelector('table.fc-scrollgrid');
+    expect(table?.getAttribute('role')).toBe('grid');
+    expect(table?.getAttribute('aria-rowcount')).toBeNull();
+    const cells = [...document.querySelectorAll('td[role="gridcell"]')];
+    expect(cells.length).toBeGreaterThanOrEqual(35);
+    expect(cells.filter((cell) => cell.hasAttribute('tabindex'))).toHaveLength(0);
+    expect(document.querySelectorAll('[aria-live]')).toHaveLength(0);
+  });
+});
