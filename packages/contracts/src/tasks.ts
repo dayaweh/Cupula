@@ -1,0 +1,202 @@
+import { z } from 'zod';
+import {
+  blockIdSchema,
+  cursorSchema,
+  daySchema,
+  idSchema,
+  LIMITS,
+  pageLimitSchema,
+  pageSchema,
+  singleLineText,
+  timestampSchema,
+} from './common.ts';
+import { rruleInputSchema } from './events.ts';
+
+/**
+ * Tarefas (contrato da fase 2, seções 2.4, 3.1, 4.4 e 5.3).
+ *
+ * Tarefa é modelo próprio, com recorrência **rolante**: concluir grava histórico e
+ * recalcula a próxima ocorrência, sem instâncias materializadas. No máximo um entre
+ * `dueAt` e `dueDate` é preenchido — invariante do serviço, conferida também aqui.
+ */
+
+export const TASK_PRIORITIES = ['none', 'low', 'medium', 'high'] as const;
+export const taskPrioritySchema = z.enum(TASK_PRIORITIES);
+export type TaskPriority = z.infer<typeof taskPrioritySchema>;
+
+export const TASK_STATUSES = ['open', 'done', 'cancelled'] as const;
+export const taskStatusSchema = z.enum(TASK_STATUSES);
+export type TaskStatus = z.infer<typeof taskStatusSchema>;
+
+export const TASK_VIEWS = ['today', 'upcoming', 'overdue', 'no_date', 'all'] as const;
+export const taskViewSchema = z.enum(TASK_VIEWS);
+export type TaskView = z.infer<typeof taskViewSchema>;
+
+/** Teto de cada bloco de `GET /tasks/today` (5.3). */
+const TODAY_LIMIT = 50;
+
+const revisionSchema = z.int().min(1);
+const notesSchema = z
+  .string()
+  .max(LIMITS.taskNotes)
+  .refine(
+    (value) => !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value),
+    'Caracteres de controle não são aceitos.',
+  );
+const estimateMinutesSchema = z
+  .int()
+  .min(LIMITS.taskEstimateMinutesMin)
+  .max(LIMITS.taskEstimateMinutesMax);
+
+function dueIssues(value: {
+  dueAt?: number | null | undefined;
+  dueDate?: string | null | undefined;
+}): string[] {
+  if (
+    value.dueAt !== undefined &&
+    value.dueAt !== null &&
+    value.dueDate !== undefined &&
+    value.dueDate !== null
+  ) {
+    return ['Informe dueAt ou dueDate, não os dois.'];
+  }
+  return [];
+}
+
+/** Tarefa como as listas devolvem. */
+export const taskSummarySchema = z.object({
+  id: idSchema,
+  title: z.string(),
+  dueAt: timestampSchema.nullable(),
+  dueDate: daySchema.nullable(),
+  priority: taskPrioritySchema,
+  status: taskStatusSchema,
+  completedAt: timestampSchema.nullable(),
+  rrule: z.string().nullable(),
+  estimateMinutes: z.int().nullable(),
+  parentId: idSchema.nullable(),
+  position: z.int(),
+  pageId: idSchema.nullable(),
+  lifeAreaId: idSchema.nullable(),
+  /** Reservado para a fase 6 (projetos), sem FK nesta fase. */
+  projectId: z.string().nullable(),
+  revision: z.int(),
+  createdAt: timestampSchema,
+  updatedAt: timestampSchema,
+});
+export type TaskSummary = z.infer<typeof taskSummarySchema>;
+
+/** `GET /tasks/:id`: a tarefa com notas, tags e subtarefas (profundidade 2). */
+export const taskDetailSchema = taskSummarySchema.extend({
+  notes: z.string().nullable(),
+  tagIds: z.array(idSchema).max(LIMITS.tagIdsPerEntity),
+  subtasks: z.array(taskSummarySchema).max(LIMITS.subtasksPerTask),
+});
+export type TaskDetail = z.infer<typeof taskDetailSchema>;
+
+export const taskListSchema = pageSchema(taskSummarySchema);
+export type TaskList = z.infer<typeof taskListSchema>;
+
+/** `GET /tasks/today`: os dois blocos da tela, cada um com teto de 50. */
+export const taskTodaySchema = z.object({
+  today: z.array(taskSummarySchema).max(TODAY_LIMIT),
+  overdue: z.array(taskSummarySchema).max(TODAY_LIMIT),
+});
+export type TaskToday = z.infer<typeof taskTodaySchema>;
+
+/** `POST /tasks/:id/complete`: `next` é a próxima ocorrência de uma tarefa rolante. */
+export const taskCompleteResultSchema = z.object({
+  task: taskDetailSchema,
+  next: taskSummarySchema.nullable(),
+});
+export type TaskCompleteResult = z.infer<typeof taskCompleteResultSchema>;
+
+export const taskCreateInputSchema = z
+  .strictObject({
+    title: singleLineText(LIMITS.taskTitle),
+    notes: notesSchema.nullable().optional(),
+    dueAt: timestampSchema.nullable().optional(),
+    dueDate: daySchema.nullable().optional(),
+    priority: taskPrioritySchema.optional(),
+    rrule: rruleInputSchema.nullable().optional(),
+    estimateMinutes: estimateMinutesSchema.nullable().optional(),
+    parentId: idSchema.nullable().optional(),
+    pageId: idSchema.nullable().optional(),
+    lifeAreaId: idSchema.nullable().optional(),
+    tagIds: z.array(idSchema).max(LIMITS.tagIdsPerEntity).optional(),
+  })
+  .superRefine((value, ctx) => {
+    for (const message of dueIssues(value)) {
+      ctx.addIssue({ code: 'custom', message });
+    }
+  });
+export type TaskCreateInput = z.infer<typeof taskCreateInputSchema>;
+
+export const taskUpdateInputSchema = z
+  .strictObject({
+    baseRevision: revisionSchema,
+    title: singleLineText(LIMITS.taskTitle).optional(),
+    notes: notesSchema.nullable().optional(),
+    dueAt: timestampSchema.nullable().optional(),
+    dueDate: daySchema.nullable().optional(),
+    priority: taskPrioritySchema.optional(),
+    status: taskStatusSchema.optional(),
+    rrule: rruleInputSchema.nullable().optional(),
+    estimateMinutes: estimateMinutesSchema.nullable().optional(),
+    parentId: idSchema.nullable().optional(),
+    pageId: idSchema.nullable().optional(),
+    lifeAreaId: idSchema.nullable().optional(),
+    tagIds: z.array(idSchema).max(LIMITS.tagIdsPerEntity).optional(),
+  })
+  .superRefine((value, ctx) => {
+    const fields: Record<string, unknown> = { ...value };
+    delete fields.baseRevision;
+    if (Object.keys(fields).length === 0) {
+      ctx.addIssue({ code: 'custom', message: 'Informe ao menos um campo.' });
+    }
+    for (const message of dueIssues(value)) {
+      ctx.addIssue({ code: 'custom', message });
+    }
+  });
+export type TaskUpdateInput = z.infer<typeof taskUpdateInputSchema>;
+
+export const taskCompleteInputSchema = z.strictObject({
+  baseRevision: revisionSchema,
+});
+export type TaskCompleteInput = z.infer<typeof taskCompleteInputSchema>;
+
+/** `POST /tasks/:id/move`: põe a tarefa antes de `beforeId`; `null` vai para o fim. */
+export const taskMoveInputSchema = z.strictObject({
+  beforeId: idSchema.nullable(),
+  baseRevision: revisionSchema,
+});
+export type TaskMoveInput = z.infer<typeof taskMoveInputSchema>;
+
+/** `PUT /tasks/:id/page`: liga ou desliga a nota da tarefa (2.13). */
+export const taskLinkPageInputSchema = z.strictObject({
+  pageId: idSchema.nullable(),
+});
+export type TaskLinkPageInput = z.infer<typeof taskLinkPageInputSchema>;
+
+/** `POST /tasks/from-checklist`: item de checklist da nota vira tarefa ligada a ela. */
+export const taskFromChecklistInputSchema = z.strictObject({
+  pageId: idSchema,
+  blockId: blockIdSchema,
+  text: singleLineText(LIMITS.taskTitle),
+});
+export type TaskFromChecklistInput = z.infer<typeof taskFromChecklistInputSchema>;
+
+/** `GET /tasks`: view, filtros e cursor (5.3). */
+export const taskListQuerySchema = z.strictObject({
+  view: taskViewSchema.default('all'),
+  date: daySchema.optional(),
+  tagId: idSchema.optional(),
+  pageId: idSchema.optional(),
+  parentId: idSchema.optional(),
+  cursor: cursorSchema.optional(),
+  limit: pageLimitSchema,
+});
+export type TaskListQuery = z.infer<typeof taskListQuerySchema>;
+
+export const taskDeleteResultSchema = z.object({ ok: z.literal(true) });
+export type TaskDeleteResult = z.infer<typeof taskDeleteResultSchema>;

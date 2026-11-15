@@ -17,6 +17,8 @@ import {
   MAX_PASSWORD_INPUT_LENGTH,
   notificationListQuerySchema,
   reminderCreateInputSchema,
+  reminderListQuerySchema,
+  reminderSchema,
   reminderUpdateInputSchema,
   searchQuerySchema,
   setTaggingsInputSchema,
@@ -219,6 +221,40 @@ describe('settings', () => {
       true,
     );
   });
+
+  it('a semana começa no domingo por padrão (decisão 11 do dono)', () => {
+    expect(DEFAULT_SETTINGS.calendar.weekStartsOn).toBe(0);
+    expect(DEFAULT_SETTINGS.calendar.hiddenSources).toEqual([]);
+    expect(DEFAULT_SETTINGS.calendar.defaultCalendarId).toBeNull();
+    expect(DEFAULT_SETTINGS.calendar.timeZone).toBeNull();
+  });
+
+  it('o bloco calendar aceita fuso editável e recusa valores fora do contrato', () => {
+    expect(settingsPatchSchema.safeParse({ calendar: { weekStartsOn: 1 } }).success).toBe(true);
+    expect(settingsPatchSchema.safeParse({ calendar: { timeZone: 'Europe/Lisbon' } }).success).toBe(
+      true,
+    );
+    expect(settingsPatchSchema.safeParse({ calendar: { timeZone: null } }).success).toBe(true);
+    expect(
+      settingsPatchSchema.safeParse({ calendar: { hiddenSources: ['events', 'tasks'] } }).success,
+    ).toBe(true);
+    expect(settingsPatchSchema.safeParse({ calendar: { weekStartsOn: 7 } }).success).toBe(false);
+    expect(settingsPatchSchema.safeParse({ calendar: { weekStartsOn: 1.5 } }).success).toBe(false);
+    expect(settingsPatchSchema.safeParse({ calendar: { hiddenSources: ['habits'] } }).success).toBe(
+      false,
+    );
+    expect(
+      settingsPatchSchema.safeParse({ calendar: { hiddenSources: ['tasks', 'tasks'] } }).success,
+    ).toBe(false);
+    expect(settingsPatchSchema.safeParse({ calendar: { timeZone: 'Foo/Bar' } }).success).toBe(
+      false,
+    );
+    expect(settingsPatchSchema.safeParse({ calendar: { timeZone: '+05:00' } }).success).toBe(false);
+    expect(settingsPatchSchema.safeParse({ calendar: { defaultCalendarId: 'x' } }).success).toBe(
+      false,
+    );
+    expect(settingsPatchSchema.safeParse({ calendar: { extra: 1 } }).success).toBe(false);
+  });
 });
 
 describe('lembretes', () => {
@@ -233,6 +269,46 @@ describe('lembretes', () => {
   it('patch vazio é recusado', () => {
     expect(reminderUpdateInputSchema.safeParse({}).success).toBe(false);
     expect(tagUpdateInputSchema.safeParse({}).success).toBe(false);
+  });
+
+  it('a lista aceita o filtro source da fase 2', () => {
+    expect(reminderListQuerySchema.safeParse({ source: 'event' }).success).toBe(true);
+    expect(reminderListQuerySchema.parse({ source: 'standalone' }).source).toBe('standalone');
+    expect(reminderListQuerySchema.safeParse({ source: 'habits' }).success).toBe(false);
+  });
+
+  it('a regra de repetição passa pela lista fechada de 6.1', () => {
+    const base = { title: 'x', dueAt: 1 };
+    expect(
+      reminderCreateInputSchema.safeParse({ ...base, rrule: 'FREQ=WEEKLY;BYDAY=MO' }).success,
+    ).toBe(true);
+    expect(reminderCreateInputSchema.safeParse({ ...base, rrule: 'FREQ=MINUTELY' }).success).toBe(
+      false,
+    );
+    expect(
+      reminderCreateInputSchema.safeParse({ ...base, rrule: 'RRULE:FREQ=DAILY' }).success,
+    ).toBe(false);
+    expect(
+      reminderCreateInputSchema.safeParse({ ...base, rrule: 'FREQ=DAILY;COUNT=100000' }).success,
+    ).toBe(false);
+  });
+
+  it('occurrenceAt é opcional para a resposta da fase 0 continuar válida', () => {
+    const base = {
+      id: ID,
+      title: 'x',
+      dueAt: 1,
+      rrule: null,
+      status: 'pending',
+      snoozedUntil: null,
+      entityType: null,
+      entityId: null,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    expect(reminderSchema.safeParse(base).success).toBe(true);
+    expect(reminderSchema.safeParse({ ...base, occurrenceAt: null }).success).toBe(true);
+    expect(reminderSchema.safeParse({ ...base, occurrenceAt: 1 }).success).toBe(true);
   });
 });
 

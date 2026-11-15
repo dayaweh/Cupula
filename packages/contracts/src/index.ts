@@ -13,3 +13,8 @@ export * from './backups.ts';
 export * from './system.ts';
 export * from './notes-doc.ts';
 export * from './notes.ts';
+export * from './calendar.ts';
+export * from './events.ts';
+export * from './tasks.ts';
+export * from './routines.ts';
+export * from './agenda.ts';

@@ -1,6 +1,8 @@
 import { z } from 'zod';
+import { agendaSourceIdSchema } from './agenda.ts';
+import type { AgendaSourceId } from './agenda.ts';
 import { passwordInputSchema } from './auth.ts';
-import { LIMITS, timeOfDaySchema } from './common.ts';
+import { idSchema, LIMITS, timeOfDaySchema, timeZoneSchema } from './common.ts';
 
 export const THEMES = ['light', 'dark', 'system'] as const;
 export const DENSITIES = ['comfortable', 'compact'] as const;
@@ -36,12 +38,35 @@ const backupFields = {
 export const backupSettingsSchema = z.strictObject(backupFields);
 export type BackupSettings = z.infer<typeof backupSettingsSchema>;
 
+/**
+ * Preferências do calendário (fase 2, 3.6). `weekStartsOn` começa em 0 (domingo, decisão 11
+ * do dono); `timeZone` é a **única** forma de editar `users.timezone` e é nulo quando o
+ * usuário não trocou o padrão do produto.
+ */
+const weekStartsOnSchema = z.int().min(0).max(6);
+const hiddenSourcesSchema = z
+  .array(agendaSourceIdSchema)
+  .max(LIMITS.agendaSources)
+  .refine((sources) => new Set(sources).size === sources.length, 'Fonte repetida.')
+  .readonly();
+
+const calendarFields = {
+  weekStartsOn: weekStartsOnSchema,
+  hiddenSources: hiddenSourcesSchema,
+  defaultCalendarId: idSchema.nullable(),
+  timeZone: timeZoneSchema.nullable(),
+};
+
+export const calendarSettingsSchema = z.strictObject(calendarFields);
+export type CalendarSettings = z.infer<typeof calendarSettingsSchema>;
+
 export const settingsSchema = z.strictObject({
   theme: themeSchema,
   density: densitySchema,
   locale: localeSchema,
   autoLockMinutes: autoLockMinutesSchema,
   backup: backupSettingsSchema,
+  calendar: calendarSettingsSchema,
 });
 export type Settings = z.infer<typeof settingsSchema>;
 
@@ -58,6 +83,14 @@ export const settingsPatchSchema = z.strictObject({
       dir: backupFields.dir.optional(),
     })
     .optional(),
+  calendar: z
+    .strictObject({
+      weekStartsOn: calendarFields.weekStartsOn.optional(),
+      hiddenSources: calendarFields.hiddenSources.optional(),
+      defaultCalendarId: calendarFields.defaultCalendarId.optional(),
+      timeZone: calendarFields.timeZone.optional(),
+    })
+    .optional(),
   /** Senha mestra: obrigatória quando a alteração troca a pasta de backup. */
   password: passwordInputSchema.optional(),
 });
@@ -69,4 +102,10 @@ export const DEFAULT_SETTINGS: Settings = Object.freeze({
   locale: 'pt-BR',
   autoLockMinutes: 15,
   backup: Object.freeze({ enabled: true, time: '03:00', keep: 14, dir: null }),
+  calendar: Object.freeze({
+    weekStartsOn: 0,
+    hiddenSources: Object.freeze<AgendaSourceId[]>([]),
+    defaultCalendarId: null,
+    timeZone: null,
+  }),
 });

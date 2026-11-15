@@ -1,0 +1,169 @@
+import { z } from 'zod';
+import { calendarPaletteSchema } from './calendar.ts';
+import {
+  blockIdSchema,
+  cursorSchema,
+  idSchema,
+  LIMITS,
+  pageLimitSchema,
+  timestampSchema,
+} from './common.ts';
+import { taskPrioritySchema } from './tasks.ts';
+
+/**
+ * Feed da agenda (contrato da fase 2, seções 2.6, 2.7, 5.1 e 6.4).
+ *
+ * `AgendaOccurrence` é o contrato fechado e estável de toda fonte: o front e todas as
+ * visões leem só ele. A janela máxima é de 62 dias por consulta (6.4), conferida tanto
+ * pelo schema quanto pelo serviço.
+ */
+
+const DAY_MS = 24 * 60 * 60 * 1_000;
+
+export const AGENDA_SOURCE_IDS = ['events', 'tasks', 'routines', 'reminders'] as const;
+export const agendaSourceIdSchema = z.enum(AGENDA_SOURCE_IDS);
+export type AgendaSourceId = z.infer<typeof agendaSourceIdSchema>;
+
+export const AGENDA_ICONS = [
+  'calendar-days',
+  'square-check',
+  'list-checks',
+  'alarm-clock',
+] as const;
+export const agendaIconSchema = z.enum(AGENDA_ICONS);
+export type AgendaIconName = z.infer<typeof agendaIconSchema>;
+
+export const AGENDA_KINDS = ['event', 'task', 'routine', 'reminder'] as const;
+export const agendaKindSchema = z.enum(AGENDA_KINDS);
+export type AgendaKind = z.infer<typeof agendaKindSchema>;
+
+/** Tetos do feed (6.4). */
+export const AGENDA_LIMITS = Object.freeze({
+  /** Janela máxima de uma consulta, em dias e em milissegundos. */
+  windowDays: LIMITS.agendaWindowDays,
+  windowMs: LIMITS.agendaWindowDays * DAY_MS,
+  /** Itens por consulta e por provedor. */
+  items: LIMITS.agendaItems,
+  itemsPerSource: LIMITS.agendaItemsPerSource,
+});
+
+const MAX_AGENDA_SOURCE_IDS = LIMITS.agendaSources;
+
+/** Resultado da conferência da janela pedida. */
+export type AgendaRangeBounds =
+  | { readonly ok: true; readonly from: number; readonly to: number }
+  | { readonly ok: false; readonly reason: 'invalid' | 'window' };
+
+/**
+ * Confere a janela do feed (2.7 e 4.6): inteiros UTC, `from < to` e no máximo 62 dias.
+ * Função pura, usada pelo schema e pelo serviço para a mesma resposta.
+ */
+export function agendaRangeBounds(from: number, to: number): AgendaRangeBounds {
+  if (
+    !Number.isInteger(from) ||
+    !Number.isInteger(to) ||
+    from < 0 ||
+    to < 0 ||
+    to <= from ||
+    from > 8_640_000_000_000_000 ||
+    to > 8_640_000_000_000_000
+  ) {
+    return { ok: false, reason: 'invalid' };
+  }
+  if (to - from > AGENDA_LIMITS.windowMs) {
+    return { ok: false, reason: 'window' };
+  }
+  return { ok: true, from, to };
+}
+
+/** Metadados opcionais por tipo de item; nunca carregam texto do usuário além do link válido. */
+export const agendaOccurrenceMetaSchema = z.object({
+  status: z.enum(['open', 'done']).optional(),
+  priority: taskPrioritySchema.optional(),
+  pageId: idSchema.nullable().optional(),
+  blockId: blockIdSchema.nullable().optional(),
+  eventId: idSchema.optional(),
+  taskId: idSchema.optional(),
+  routineId: idSchema.optional(),
+  calendarId: idSchema.optional(),
+  travelMinutes: z.int().optional(),
+  checkedSteps: z.int().optional(),
+  totalSteps: z.int().optional(),
+  /** Só `http`/`https`, já validado na escrita do evento (6.3). */
+  link: z.string().nullable().optional(),
+});
+export type AgendaOccurrenceMeta = z.infer<typeof agendaOccurrenceMetaSchema>;
+
+/** Ocorrência do feed: o mesmo contrato para evento, tarefa, rotina e lembrete. */
+export const agendaOccurrenceSchema = z.object({
+  kind: agendaKindSchema,
+  /** Id da entidade (não é id de ocorrência: a chave é `occurrenceAt`). */
+  id: idSchema,
+  /** Chave estável da ocorrência (2.1). */
+  occurrenceAt: timestampSchema,
+  title: z.string(),
+  start: timestampSchema,
+  end: timestampSchema,
+  allDay: z.boolean(),
+  timeZone: z.string(),
+  palette: calendarPaletteSchema,
+  icon: agendaIconSchema,
+  /** Calendário, quando `kind = 'event'`. */
+  sourceId: z.string().nullable(),
+  /** Falso quando a origem não tem tela de detalhe. */
+  navigable: z.boolean(),
+  meta: agendaOccurrenceMetaSchema,
+});
+export type AgendaOccurrence = z.infer<typeof agendaOccurrenceSchema>;
+
+export const agendaFeedSchema = z.object({
+  items: z.array(agendaOccurrenceSchema).max(AGENDA_LIMITS.items),
+  /** Verdadeiro quando o serviço cortou itens pelo orçamento ou pela janela cheia. */
+  truncated: z.boolean(),
+  nextCursor: cursorSchema.nullable(),
+});
+export type AgendaFeed = z.infer<typeof agendaFeedSchema>;
+
+// Na query string as fontes chegam como `a,b`; em chamada direta, como lista.
+const agendaSourcesInputSchema = z
+  .union([z.string().max(LIMITS.entityType * MAX_AGENDA_SOURCE_IDS), z.array(z.string())])
+  .transform((value) => (typeof value === 'string' ? value.split(',') : value))
+  .pipe(z.array(agendaSourceIdSchema).min(1).max(MAX_AGENDA_SOURCE_IDS));
+
+/** `GET /agenda/feed`: intervalo obrigatório, fontes opcionais, cursor. */
+export const agendaFeedQuerySchema = z
+  .strictObject({
+    from: timestampSchema,
+    to: timestampSchema,
+    sources: agendaSourcesInputSchema.optional(),
+    cursor: cursorSchema.optional(),
+    limit: pageLimitSchema,
+  })
+  .superRefine((value, ctx) => {
+    const bounds = agendaRangeBounds(value.from, value.to);
+    if (!bounds.ok) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['to'],
+        message:
+          bounds.reason === 'window'
+            ? `A janela do feed passa de ${AGENDA_LIMITS.windowDays} dias.`
+            : 'Intervalo do feed inválido.',
+      });
+    }
+  });
+export type AgendaFeedQuery = z.infer<typeof agendaFeedQuerySchema>;
+
+/** `GET /agenda/sources`: identidade visual de cada fonte (7.4). */
+export const agendaSourceSchema = z.object({
+  id: agendaSourceIdSchema,
+  label: z.string(),
+  icon: agendaIconSchema,
+  palettes: z.array(calendarPaletteSchema).min(1).max(LIMITS.calendarPalettes),
+});
+export type AgendaSource = z.infer<typeof agendaSourceSchema>;
+
+export const agendaSourceListSchema = z.object({
+  items: z.array(agendaSourceSchema).max(LIMITS.agendaSources),
+});
+export type AgendaSourceList = z.infer<typeof agendaSourceListSchema>;

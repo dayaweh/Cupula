@@ -1,6 +1,9 @@
 import { z } from 'zod';
 
-/** Limites de tamanho compartilhados pelos schemas. */
+/**
+ * Limites de tamanho compartilhados pelos schemas. Os valores da fase 2 são os da
+ * seção 6.4 do contrato; os da fase 0/1 continuam iguais.
+ */
 export const LIMITS = Object.freeze({
   name: 120,
   title: 300,
@@ -35,7 +38,71 @@ export const LIMITS = Object.freeze({
   /** Nós do grafo de vínculos (seção 2.15). */
   graphNodes: 500,
   graphEdges: 2_000,
+
+  // Fase 2 — calendário, tarefas e rotinas (seção 6.4).
+  /** Nome de calendário local. */
+  calendarName: 60,
+  /** Calendários por usuário; lista curta, sem paginação. */
+  calendars: 20,
+  /** Paletas do design system (2.3): a lista fechada de `CALENDAR_PALETTES`. */
+  calendarPalettes: 8,
+  eventTitle: 300,
+  eventDescription: 10_000,
+  eventLocation: 300,
+  /** Link do evento: `http`/`https`, seção 6.3. */
+  eventLink: 2_048,
+  /** Exceções por série (2.1). */
+  eventExceptions: 500,
+  /** Offsets de lembrete por evento (2.11). */
+  eventReminders: 3,
+  /** Deslocamento máximo de lembrete e de tempo de deslocamento, em minutos. */
+  eventReminderMinutes: 10_080,
+  eventTravelMinutes: 1_440,
+  /** Duração máxima de um evento (6.4). */
+  eventDurationDays: 365,
+  /** `COUNT` máximo de uma regra de repetição (6.1). */
+  rruleCount: 500,
+  /** Ocorrências por série em uma consulta e iterações do expansor (6.4). */
+  occurrencesPerSeries: 400,
+  recurrenceIterations: 1_000,
+  /** Janela máxima do feed em dias (2.1 e 6.4). */
+  agendaWindowDays: 62,
+  /** Itens por consulta do feed e por provedor (6.4). */
+  agendaItems: 1_000,
+  agendaItemsPerSource: 400,
+  /** Fontes do feed (`AGENDA_SOURCE_IDS`) e ícones (`AGENDA_ICONS`). */
+  agendaSources: 4,
+  agendaIcons: 4,
+  taskTitle: 300,
+  taskNotes: 10_000,
+  /** Tarefas vivas por usuário (`assertBelowLimit`, 4.4). */
+  tasks: 50_000,
+  /** Subtarefas por tarefa, profundidade 2 (4.4). */
+  subtasksPerTask: 50,
+  /** Estimativa de tempo de uma tarefa, em minutos. */
+  taskEstimateMinutesMin: 1,
+  taskEstimateMinutesMax: 10_080,
+  routineTitle: 120,
+  routineStepTitle: 200,
+  /** Rotinas por usuário e passos por rotina (4.5). */
+  routines: 50,
+  routineSteps: 30,
+  /** Duração de rotina e de passo, em minutos (5–720). */
+  routineDurationMinutesMin: 5,
+  routineDurationMinutesMax: 720,
+  /** Deslocamento de lembrete de rotina e de tarefa, em minutos. */
+  routineReminderMinutes: 1_440,
+  /** Lembretes de item pendentes por usuário, teto do job do horizonte (2.11). */
+  pendingItemReminders: 2_000,
+  /** Histórico de marcações e conclusões guardado pelo job de poda, em anos. */
+  historyYears: 2,
+  /** Corpo JSON aceito pelo middleware (fase 0). */
+  jsonBodyBytes: 1_048_576,
 });
+
+/** Lista de um dia da semana: 0 = domingo, como `Date#getUTCDay`. */
+export const WEEKDAY_MIN = 0;
+export const WEEKDAY_MAX = 6;
 
 /** Tamanho padrão de página quando o cliente não informa `limit`. */
 export const DEFAULT_PAGE_SIZE = 50;
@@ -76,6 +143,52 @@ export const daySchema = z
 export const timeOfDaySchema = z
   .string()
   .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Hora inválida: use HH:MM.');
+
+/**
+ * Fuso IANA (fase 2, 6.2). O formato é conferido antes da lista e a lista vem de
+ * `Intl.supportedValuesOf('timeZone')`, montada uma única vez no processo. `UTC` é
+ * aceito explicitamente porque não aparece na lista do Node.
+ *
+ * O domínio valida o mesmo nome pelo seu próprio módulo de tempo; aqui a cópia existe
+ * só para o contrato recusar cedo, sem que `packages/contracts` importe `packages/domain`.
+ */
+const TIME_ZONE_PATTERN = /^[A-Za-z][A-Za-z0-9_+\-/]{1,63}$/;
+
+let supportedTimeZones: ReadonlySet<string> | null = null;
+
+function timeZoneList(): ReadonlySet<string> {
+  if (supportedTimeZones === null) {
+    try {
+      supportedTimeZones = new Set(Intl.supportedValuesOf('timeZone'));
+    } catch {
+      supportedTimeZones = new Set<string>();
+    }
+  }
+  return supportedTimeZones;
+}
+
+function isKnownTimeZone(name: string): boolean {
+  if (name === 'UTC') {
+    return true;
+  }
+  if (name.length > 64 || !TIME_ZONE_PATTERN.test(name)) {
+    return false;
+  }
+  const known = timeZoneList();
+  if (known.size > 0) {
+    return known.has(name);
+  }
+  // Motor sem `supportedValuesOf`: a decisão fica com o próprio `Intl`.
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: name });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Fuso IANA aceito pelo processo. A mensagem não ecoa o valor recebido (6.2). */
+export const timeZoneSchema = z.string().max(64).refine(isKnownTimeZone, 'Fuso inválido.');
 
 export const entityTypeSchema = z
   .string()

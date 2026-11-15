@@ -10,18 +10,21 @@ import {
   singleLineText,
   timestampSchema,
 } from './common.ts';
+import { rruleInputSchema } from './events.ts';
 
 export const REMINDER_STATUSES = ['pending', 'fired', 'done', 'dismissed'] as const;
 export const reminderStatusSchema = z.enum(REMINDER_STATUSES);
 export type ReminderStatus = z.infer<typeof reminderStatusSchema>;
 
+/**
+ * Origem do lembrete na tela da fase 0 (5.5): avulso, de bloco de nota ou de item da
+ * agenda. É um filtro derivado de `entityType`, não uma coluna.
+ */
+export const REMINDER_SOURCES = ['standalone', 'page', 'event', 'task', 'routine'] as const;
+export const reminderSourceSchema = z.enum(REMINDER_SOURCES);
+export type ReminderSource = z.infer<typeof reminderSourceSchema>;
+
 const titleSchema = singleLineText(LIMITS.title);
-// A regra de recorrência é só guardada na fase 0; a expansão vem depois.
-const rruleSchema = z
-  .string()
-  .min(1)
-  .max(LIMITS.rrule)
-  .regex(/^[\x20-\x7e]+$/, 'Regra de recorrência inválida.');
 
 function sameEntityPair(value: { entityType?: unknown; entityId?: unknown }): boolean {
   return (
@@ -37,13 +40,15 @@ const STATUS_LIST_PATTERN = new RegExp(
 /**
  * `GET /reminders`: paginado por cursor na ordem do vencimento (`limit` padrão 50, teto 100).
  * `status` aceita um estado ou vários separados por vírgula (`pending,fired`). `blockId`
- * filtra os lembretes presos a um bloco de nota (seção 2.11).
+ * filtra os lembretes presos a um bloco de nota (seção 2.11); `source` é a conveniência
+ * `standalone`/`page`/`event`/`task`/`routine` da fase 2 (5.5).
  */
 export const reminderListQuerySchema = z.strictObject({
   status: z.string().max(64).regex(STATUS_LIST_PATTERN, 'Estado de lembrete inválido.').optional(),
   entityType: entityTypeSchema.optional(),
   entityId: idSchema.optional(),
   blockId: blockIdSchema.optional(),
+  source: reminderSourceSchema.optional(),
   cursor: cursorSchema.optional(),
   limit: pageLimitSchema,
 });
@@ -53,7 +58,8 @@ export const reminderCreateInputSchema = z
   .strictObject({
     title: titleSchema,
     dueAt: timestampSchema,
-    rrule: rruleSchema.nullable().optional(),
+    /** Regra de 6.1: lista fechada de partes, `COUNT` ≤ 500 e sem prefixo `RRULE:`. */
+    rrule: rruleInputSchema.nullable().optional(),
     entityType: entityTypeSchema.nullable().optional(),
     entityId: idSchema.nullable().optional(),
     /** Bloco da nota ao qual o lembrete está preso; só vale para `entityType: 'page'`. */
@@ -70,7 +76,7 @@ export const reminderUpdateInputSchema = z
   .strictObject({
     title: titleSchema.optional(),
     dueAt: timestampSchema.optional(),
-    rrule: rruleSchema.nullable().optional(),
+    rrule: rruleInputSchema.nullable().optional(),
     status: reminderStatusSchema.optional(),
     snoozedUntil: timestampSchema.nullable().optional(),
   })
@@ -88,6 +94,8 @@ export const reminderSchema = z.object({
   entityId: z.string().nullable(),
   /** Opcional para que as respostas da fase 0 (sem a coluna preenchida) continuem válidas. */
   blockId: blockIdSchema.nullable().optional(),
+  /** Ocorrência do item que gerou o lembrete (2.11); nulo em lembrete avulso antigo. */
+  occurrenceAt: timestampSchema.nullable().optional(),
   createdAt: timestampSchema,
   updatedAt: timestampSchema,
 });

@@ -686,6 +686,12 @@ describe('preferências', () => {
       locale: 'pt-BR',
       autoLockMinutes: 15,
       backup: { enabled: true, time: '03:00', keep: 14, dir: null },
+      calendar: {
+        weekStartsOn: 0,
+        hiddenSources: [],
+        defaultCalendarId: null,
+        timeZone: null,
+      },
     });
     const patched = services.settings.patch(ctx, { theme: 'dark', backup: { keep: 3 } });
     expect(patched).toMatchObject({

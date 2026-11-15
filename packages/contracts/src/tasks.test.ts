@@ -1,0 +1,182 @@
+import { describe, expect, it } from 'vitest';
+import {
+  TASK_PRIORITIES,
+  TASK_STATUSES,
+  TASK_VIEWS,
+  taskCompleteInputSchema,
+  taskCompleteResultSchema,
+  taskCreateInputSchema,
+  taskDetailSchema,
+  taskFromChecklistInputSchema,
+  taskListQuerySchema,
+  taskListSchema,
+  taskMoveInputSchema,
+  taskPrioritySchema,
+  taskSummarySchema,
+  taskTodaySchema,
+  taskUpdateInputSchema,
+} from './index.ts';
+
+const ID = '01938f3e-7b2a-7c41-9d3e-5a1b2c3d4e5f';
+const OTHER_ID = '01938f3e-7b2a-7c41-9d3e-5a1b2c3d4e60';
+
+const summary = {
+  id: ID,
+  title: 'Pagar conta',
+  dueAt: null,
+  dueDate: '2026-11-15',
+  priority: 'medium',
+  status: 'open',
+  completedAt: null,
+  rrule: null,
+  estimateMinutes: 15,
+  parentId: null,
+  position: 0,
+  pageId: null,
+  lifeAreaId: null,
+  projectId: null,
+  revision: 1,
+  createdAt: 1,
+  updatedAt: 1,
+};
+
+describe('tarefas — listas fechadas', () => {
+  it('prioridades, estados e views são as do contrato', () => {
+    expect(TASK_PRIORITIES).toEqual(['none', 'low', 'medium', 'high']);
+    expect(TASK_STATUSES).toEqual(['open', 'done', 'cancelled']);
+    expect(TASK_VIEWS).toEqual(['today', 'upcoming', 'overdue', 'no_date', 'all']);
+    expect(taskPrioritySchema.safeParse('urgent').success).toBe(false);
+  });
+});
+
+describe('tarefas — entrada', () => {
+  it('criação exige título e recusa campo extra', () => {
+    expect(taskCreateInputSchema.safeParse({ title: 'Ligar' }).success).toBe(true);
+    expect(taskCreateInputSchema.safeParse({ title: '  Ligar  ' }).success).toBe(true);
+    expect(taskCreateInputSchema.safeParse({ title: '   ' }).success).toBe(false);
+    expect(taskCreateInputSchema.safeParse({ title: 'a'.repeat(301) }).success).toBe(false);
+    expect(taskCreateInputSchema.safeParse({ title: 'Ligar', projectId: ID }).success).toBe(false);
+  });
+
+  it('no máximo um entre dueAt e dueDate', () => {
+    expect(taskCreateInputSchema.safeParse({ title: 'x', dueDate: '2026-11-15' }).success).toBe(
+      true,
+    );
+    expect(
+      taskCreateInputSchema.safeParse({ title: 'x', dueAt: 1, dueDate: '2026-11-15' }).success,
+    ).toBe(false);
+    expect(
+      taskUpdateInputSchema.safeParse({
+        baseRevision: 1,
+        dueAt: 1,
+        dueDate: '2026-11-15',
+      }).success,
+    ).toBe(false);
+    // Limpar o instante e manter a data é permitido.
+    expect(
+      taskUpdateInputSchema.safeParse({
+        baseRevision: 1,
+        dueAt: null,
+        dueDate: '2026-11-15',
+      }).success,
+    ).toBe(true);
+  });
+
+  it('estimativa, notas e teto de tags', () => {
+    expect(taskCreateInputSchema.safeParse({ title: 'x', estimateMinutes: 0 }).success).toBe(false);
+    expect(taskCreateInputSchema.safeParse({ title: 'x', estimateMinutes: 10_081 }).success).toBe(
+      false,
+    );
+    expect(taskCreateInputSchema.safeParse({ title: 'x', estimateMinutes: 10_080 }).success).toBe(
+      true,
+    );
+    expect(taskCreateInputSchema.safeParse({ title: 'x', notes: 'a'.repeat(10_001) }).success).toBe(
+      false,
+    );
+    const tagIds = Array.from({ length: 101 }, () => ID);
+    expect(taskCreateInputSchema.safeParse({ title: 'x', tagIds }).success).toBe(false);
+  });
+
+  it('atualização exige baseRevision e ao menos um campo', () => {
+    expect(taskUpdateInputSchema.safeParse({ title: 'Novo' }).success).toBe(false);
+    expect(taskUpdateInputSchema.safeParse({ baseRevision: 1 }).success).toBe(false);
+    expect(taskUpdateInputSchema.safeParse({ baseRevision: 1, priority: 'high' }).success).toBe(
+      true,
+    );
+    expect(
+      taskUpdateInputSchema.safeParse({ baseRevision: 1, rrule: 'FREQ=WEEKLY;BYDAY=MO' }).success,
+    ).toBe(true);
+    expect(taskUpdateInputSchema.safeParse({ baseRevision: 1, rrule: 'FREQ=HOURLY' }).success).toBe(
+      false,
+    );
+  });
+
+  it('conclusão, reordenação e checklist', () => {
+    expect(taskCompleteInputSchema.safeParse({ baseRevision: 1 }).success).toBe(true);
+    expect(taskCompleteInputSchema.safeParse({}).success).toBe(false);
+    expect(taskMoveInputSchema.safeParse({ beforeId: null, baseRevision: 1 }).success).toBe(true);
+    expect(taskMoveInputSchema.safeParse({ baseRevision: 1 }).success).toBe(false);
+    expect(
+      taskFromChecklistInputSchema.safeParse({ pageId: ID, blockId: OTHER_ID, text: 'Comprar pão' })
+        .success,
+    ).toBe(true);
+    expect(
+      taskFromChecklistInputSchema.safeParse({ pageId: ID, blockId: OTHER_ID, text: '  ' }).success,
+    ).toBe(false);
+  });
+
+  it('consulta por view, com cursor e data', () => {
+    expect(taskListQuerySchema.parse({})).toMatchObject({ view: 'all', limit: 50 });
+    expect(taskListQuerySchema.parse({ view: 'today', date: '2026-11-15' }).view).toBe('today');
+    expect(taskListQuerySchema.safeParse({ view: 'amanha' }).success).toBe(false);
+    expect(taskListQuerySchema.safeParse({ view: 'today', date: '2026-02-30' }).success).toBe(
+      false,
+    );
+  });
+});
+
+describe('tarefas — respostas', () => {
+  it('resumo, lista e detalhe com subtarefas', () => {
+    expect(taskSummarySchema.safeParse(summary).success).toBe(true);
+    expect(taskSummarySchema.safeParse({ ...summary, status: 'waiting' }).success).toBe(false);
+    expect(taskListSchema.safeParse({ items: [summary], nextCursor: null }).success).toBe(true);
+    const detail = {
+      ...summary,
+      notes: 'notas',
+      tagIds: [ID],
+      subtasks: [{ ...summary, id: OTHER_ID, parentId: ID, title: 'Subtarefa' }],
+    };
+    expect(taskDetailSchema.safeParse(detail).success).toBe(true);
+    expect(
+      taskDetailSchema.safeParse({
+        ...detail,
+        subtasks: Array.from({ length: 51 }, () => summary),
+      }).success,
+    ).toBe(false);
+  });
+
+  it('conclusão devolve a tarefa e a próxima ocorrência', () => {
+    expect(
+      taskCompleteResultSchema.safeParse({
+        task: { ...summary, notes: null, tagIds: [], subtasks: [] },
+        next: { ...summary, id: OTHER_ID },
+      }).success,
+    ).toBe(true);
+    expect(
+      taskCompleteResultSchema.safeParse({
+        task: { ...summary, notes: null, tagIds: [], subtasks: [] },
+        next: null,
+      }).success,
+    ).toBe(true);
+  });
+
+  it('bloco de hoje tem teto de 50 em cada lista', () => {
+    expect(taskTodaySchema.safeParse({ today: [summary], overdue: [] }).success).toBe(true);
+    expect(
+      taskTodaySchema.safeParse({
+        today: Array.from({ length: 51 }, () => summary),
+        overdue: [],
+      }).success,
+    ).toBe(false);
+  });
+});
