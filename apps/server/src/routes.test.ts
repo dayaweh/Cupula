@@ -572,6 +572,12 @@ const CONTRACT_ROUTES: readonly (readonly [string, string])[] = [
   ['put', '/events/{id}/page'],
   ['get', '/agenda/feed'],
   ['get', '/agenda/sources'],
+  // Fase 3: integração com o Google (9.3 C1). Callback é C2; sync/conflicts só entram com o motor.
+  ['get', '/integrations/google/status'],
+  ['post', '/integrations/google/connect'],
+  ['get', '/integrations/google/calendars'],
+  ['put', '/integrations/google/calendars'],
+  ['post', '/integrations/google/disconnect'],
 ];
 
 function record(value: unknown): Record<string, unknown> {

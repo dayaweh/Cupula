@@ -1,7 +1,10 @@
+import { randomBytes } from 'node:crypto';
 import { and, eq, isNotNull, lt, lte } from 'drizzle-orm';
 import { notDeleted, sessions, softDelete } from '@cupula/db';
 import type { Core } from '../core.ts';
 import { IntegrityError } from '../errors.ts';
+import { googleEndpointsFromEnv } from '../google/endpoints.ts';
+import type { GoogleEndpoints } from '../google/endpoints.ts';
 import { builtinNoteTemplateDoc } from '../note-templates.ts';
 import type { Scheduler } from '../scheduler.ts';
 import { nextTimeOfDay } from '../time.ts';
@@ -26,6 +29,8 @@ import {
 } from './files-jobs.ts';
 import { createFilesService } from './files.ts';
 import type { FilesService } from './files.ts';
+import { createGoogleAccountsService } from './google-accounts.ts';
+import type { GoogleAccountsService, GoogleAccountsOptions } from './google-accounts.ts';
 import { createLifeAreasService } from './life-areas.ts';
 import type { LifeAreasService } from './life-areas.ts';
 import { createLinksService } from './links.ts';
@@ -83,9 +88,59 @@ export interface Services {
   readonly agenda: AgendaService;
   readonly tasks: TasksService;
   readonly routines: RoutinesService;
+  /** Fase 3 (4.2): conexão, calendários remotos e desconexão do Google. */
+  readonly googleAccounts: GoogleAccountsService;
 }
 
-export function createServices(core: Core): Services {
+/**
+ * O que o `Vault` entrega ao serviço do Google (contrato da fase 3, seções 2.2, 2.3 e 4.4).
+ *
+ * A `tokensKey` é a subchave `tokens` derivada da chave mestra na abertura do cofre; ela
+ * **não** vem do banco e não vai para a exportação. `redirectUri` é o loopback da porta real
+ * do servidor, montado em `apps/server`. Sem `clientId`/`clientSecret` o servidor sobe
+ * normal: `status.configured` é `false` e o "Conectar" explica o que falta.
+ */
+export interface GoogleServiceOptions {
+  readonly tokensKey: Buffer;
+  readonly redirectUri: string;
+  readonly clientId?: string | null | undefined;
+  readonly clientSecret?: string | null | undefined;
+  readonly endpoints?: GoogleEndpoints | undefined;
+}
+
+/**
+ * Porta padrão do app: só é usada quando o serviço do Google é montado **sem** as opções do
+ * servidor (teste de domínio que chama `createServices(core)` direto). O servidor sempre
+ * passa o `redirectUri` da porta real.
+ */
+const DEFAULT_GOOGLE_REDIRECT_URI = 'http://127.0.0.1:4317/api/v1/integrations/google/callback';
+
+/**
+ * Opções do serviço do Google. Sem o bloco do servidor (chamada direta em teste de domínio),
+ * o serviço nasce sem credencial — logo, nunca sela token — e com uma chave descartável, que
+ * a produção jamais usa: o `Vault` sempre passa a subchave `tokens` da chave mestra (4.4).
+ */
+function googleAccountsOptions(google: GoogleServiceOptions | undefined): GoogleAccountsOptions {
+  const endpoints = google?.endpoints ?? googleEndpointsFromEnv(process.env);
+  if (google === undefined) {
+    return {
+      tokensKey: randomBytes(32),
+      redirectUri: DEFAULT_GOOGLE_REDIRECT_URI,
+      clientId: null,
+      clientSecret: null,
+      endpoints,
+    };
+  }
+  return {
+    tokensKey: google.tokensKey,
+    redirectUri: google.redirectUri,
+    clientId: google.clientId ?? null,
+    clientSecret: google.clientSecret ?? null, // scan-secrets: allow (identificador, não é valor)
+    endpoints,
+  };
+}
+
+export function createServices(core: Core, google?: GoogleServiceOptions): Services {
   // Estados que não são uma linha de tabela ganham o desfazer do registro (seção 3.4).
   core.registry.registerUndoHandler(pageMoveUndo);
   core.registry.registerUndoHandler(pageTrashUndo);
@@ -141,6 +196,9 @@ export function createServices(core: Core): Services {
     calendars: createCalendarsService(core),
     events: createEventsService(core),
     agenda: createAgendaService(core),
+    // Fase 3 (B2, 4.2): a conta Google. `syncNow`/`conflicts` chegam com B3/B4; o bloco de
+    // opções vem do `Vault`, que deriva a subchave `tokens` e conhece a porta do servidor.
+    googleAccounts: createGoogleAccountsService(core, googleAccountsOptions(google)),
   };
 }
 
@@ -272,6 +330,7 @@ export type {
   EventsService,
   ExporterService,
   FilesService,
+  GoogleAccountsService,
   LifeAreasService,
   LinksService,
   NoteDatabasesService,

@@ -66,7 +66,7 @@ import { Scheduler } from './scheduler.ts';
 import { recordBackup } from './services/backups.ts';
 import { EXPORT_DATA_FILE, exportDataSchema, IMPORT_EXCLUDED_TABLES } from './services/exporter.ts';
 import { createServices, ensureDefaultJobs, registerDefaultJobs } from './services/index.ts';
-import type { Services } from './services/index.ts';
+import type { GoogleServiceOptions, Services } from './services/index.ts';
 import { seedLifeAreas } from './services/life-areas.ts';
 import { reindexUser } from './services/search.ts';
 import { cachedSettings, readSettings, REAUTH_REQUIRED_MESSAGE } from './services/settings.ts';
@@ -77,6 +77,18 @@ export const LAST_SEEN_WRITE_INTERVAL_MS = 60_000;
 const MAX_TOKEN_LENGTH = 128;
 const MAX_USER_AGENT_LENGTH = 300;
 const DEFAULT_DISPLAY_NAME = 'Você';
+/**
+ * Loopback da porta padrão do app. Só é usado quando o cofre é montado sem
+ * `google.redirectUri` (chamada direta em teste de domínio); o servidor sempre passa a porta
+ * real por `apps/server/src/main.ts`.
+ */
+const DEFAULT_GOOGLE_REDIRECT_URI = 'http://127.0.0.1:4317/api/v1/integrations/google/callback';
+
+/** Texto de ambiente sem espaços; vazio vira `null` (2.2: sem credencial o app sobe normal). */
+function trimmedOrNull(value: string | null | undefined): string | null {
+  const trimmed = value?.trim() ?? '';
+  return trimmed.length === 0 ? null : trimmed;
+}
 
 export interface CupulaOptions {
   /** Pasta de dados (`CUPULA_DATA_DIR`). */
@@ -94,6 +106,25 @@ export interface CupulaOptions {
    * por senha. O servidor nunca passa esta opção.
    */
   readonly testKdf?: KdfParams;
+  /**
+   * Opções da integração com o Google. O servidor monta este bloco a partir do `.env` e da
+   * porta real (`apps/server/src/main.ts`); sem ele, o cofre lê `GOOGLE_CLIENT_ID`/
+   * `GOOGLE_CLIENT_SECRET` do ambiente e a integração fica `configured: false`.
+   */
+  readonly google?: GoogleConnectionOptions;
+  /**
+   * SOMENTE PARA TESTES: subchave `tokens` conhecida, para provar que `close()` a zera. O
+   * servidor nunca passa esta opção: a subchave é sempre derivada da chave mestra (2.3).
+   */
+  readonly testTokensKey?: Buffer;
+}
+
+/** O que o servidor sabe da integração antes de a chave mestra ser derivada (2.2 e 4.4). */
+export interface GoogleConnectionOptions {
+  readonly clientId?: string | null;
+  readonly clientSecret?: string | null;
+  /** Loopback da porta real do servidor; o padrão só vale para chamada de teste. */
+  readonly redirectUri?: string;
 }
 
 export interface SessionMeta {
@@ -151,6 +182,8 @@ interface OpenState {
   readonly userId: string;
   readonly dbKey: Buffer;
   readonly filesKey: Buffer;
+  /** Subchave `tokens` (2.3): cifra o refresh token e o `code_verifier`; some no `close()`. */
+  readonly tokensKey: Buffer;
 }
 
 function readCount(row: unknown): number {
@@ -167,6 +200,8 @@ export class Vault {
   readonly #now: Clock;
   readonly #logger: Logger;
   readonly #testKdf: KdfParams | undefined;
+  readonly #testTokensKey: Buffer | undefined;
+  readonly #google: GoogleConnectionOptions | undefined;
   readonly #schedulerOptions: NonNullable<CupulaOptions['scheduler']>;
   readonly #throttle: PasswordThrottle;
   /** Último uso de cada sessão, exato; o banco recebe isso no máximo uma vez por minuto. */
@@ -179,6 +214,8 @@ export class Vault {
     this.#now = options.now ?? Date.now;
     this.#logger = options.logger ?? silentLogger;
     this.#testKdf = options.testKdf;
+    this.#testTokensKey = options.testTokensKey;
+    this.#google = options.google;
     this.#schedulerOptions = options.scheduler ?? {};
     this.#throttle = new PasswordThrottle(path.join(this.dataDir, AUTH_STATE_FILE), this.#now);
   }
@@ -319,6 +356,7 @@ export class Vault {
     handle: DatabaseHandle,
     dbKey: Buffer,
     filesKey: Buffer,
+    tokensKey: Buffer,
     userId: string,
   ): OpenState {
     const core = new Core({
@@ -331,7 +369,7 @@ export class Vault {
       logger: this.#logger,
       now: this.#now,
     });
-    const services = createServices(core);
+    const services = createServices(core, this.#googleServiceOptions(tokensKey));
     const scheduler = new Scheduler(core);
     registerDefaultJobs(scheduler, core, services, {
       // Sessão expirada pela limpeza também sai do mapa em memória (REV-0-25).
@@ -341,7 +379,28 @@ export class Vault {
         }
       },
     });
-    return { core, services, scheduler, userId, dbKey, filesKey };
+    return { core, services, scheduler, userId, dbKey, filesKey, tokensKey };
+  }
+
+  /**
+   * Opções do serviço do Google (4.4). A subchave `tokens` vem da chave mestra, nunca do
+   * banco; as credenciais vêm do bloco do servidor ou, na falta dele, do ambiente. Nenhum
+   * valor daqui vai para log (6.4).
+   */
+  #googleServiceOptions(tokensKey: Buffer): GoogleServiceOptions {
+    const google = this.#google;
+    const clientId = trimmedOrNull(
+      google === undefined ? process.env.GOOGLE_CLIENT_ID : google.clientId,
+    );
+    const clientSecret /* scan-secrets: allow (identificador) */ = trimmedOrNull(
+      google === undefined ? process.env.GOOGLE_CLIENT_SECRET : google.clientSecret, // scan-secrets: allow (identificador, não é valor)
+    );
+    return {
+      tokensKey,
+      redirectUri: google?.redirectUri ?? DEFAULT_GOOGLE_REDIRECT_URI,
+      clientId,
+      clientSecret,
+    };
   }
 
   #activate(open: OpenState): void {
@@ -416,9 +475,12 @@ export class Vault {
     const { keystore, masterKey } = await createKeystore(password, this.#createOptions);
     let dbKey: Buffer;
     let filesKey: Buffer;
+    let tokensKey: Buffer;
     try {
       dbKey = deriveSubkey(masterKey, 'db');
       filesKey = deriveSubkey(masterKey, 'files');
+      // Fase 3 (2.3): subchave própria dos segredos de integração; morre no `close()`.
+      tokensKey = this.#testTokensKey ?? deriveSubkey(masterKey, 'tokens');
     } finally {
       zeroize(masterKey);
     }
@@ -428,7 +490,7 @@ export class Vault {
       handle = openDatabase({ path: this.#dbPath, key: dbKey });
       migrate(handle);
       // O usuário provisório só serve para montar os serviços; a semente define o definitivo.
-      const draft = this.#buildOpenState(handle, dbKey, filesKey, '');
+      const draft = this.#buildOpenState(handle, dbKey, filesKey, tokensKey, '');
       await seed(draft);
       const user = handle.db
         .select({ id: users.id })
@@ -445,6 +507,7 @@ export class Vault {
       handle?.close();
       zeroize(dbKey);
       zeroize(filesKey);
+      zeroize(tokensKey);
       for (const suffix of ['', '-wal', '-shm']) {
         await rm(`${this.#dbPath}${suffix}`, { force: true }).catch(() => undefined);
       }
@@ -580,6 +643,7 @@ export class Vault {
     }
     const dbKey = deriveSubkey(masterKey, 'db');
     const filesKey = deriveSubkey(masterKey, 'files');
+    const tokensKey = this.#testTokensKey ?? deriveSubkey(masterKey, 'tokens');
     let handle: DatabaseHandle | undefined;
     try {
       handle = openDatabase({ path: this.#dbPath, key: dbKey });
@@ -610,7 +674,7 @@ export class Vault {
       if (user === undefined) {
         throw new InvalidStateError('O banco de dados não tem usuário.');
       }
-      const open = this.#buildOpenState(handle, dbKey, filesKey, user.id);
+      const open = this.#buildOpenState(handle, dbKey, filesKey, tokensKey, user.id);
       if (preMigration !== undefined) {
         recordBackup(
           open.core,
@@ -624,6 +688,7 @@ export class Vault {
       handle?.close();
       zeroize(dbKey);
       zeroize(filesKey);
+      zeroize(tokensKey);
       throw error;
     }
   }
@@ -958,6 +1023,9 @@ export class Vault {
     open.core.handle.close();
     zeroize(open.dbKey);
     zeroize(open.filesKey);
+    // Fase 3 (2.3 e 6.4): a subchave `tokens` não sobrevive ao fechamento; o cache de access
+    // token em memória morre junto com o objeto de serviços que a segura.
+    zeroize(open.tokensKey);
     this.#lastSeen.clear();
     this.#logger.info('Cofre fechado.');
   }

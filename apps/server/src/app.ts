@@ -10,6 +10,7 @@ import { registerCalendarRoutes } from './routes/calendars.ts';
 import { registerCoreRoutes } from './routes/core.ts';
 import { registerEventRoutes } from './routes/events.ts';
 import { registerFileRoutes } from './routes/files.ts';
+import { registerGoogleRoutes } from './routes/google.ts';
 import { registerNoteDatabaseRoutes } from './routes/note-databases.ts';
 import { registerPageExportRoutes } from './routes/page-export.ts';
 import { registerPageLinkRoutes } from './routes/page-links.ts';
@@ -103,6 +104,9 @@ export function createApp(options: AppOptions): App {
   registerCalendarRoutes(app, deps);
   registerEventRoutes(app, deps);
   registerAgendaRoutes(app, deps);
+  // Fase 3 (9.3 C1): a integração com o Google. O callback é da C2; "sincronizar agora" e
+  // conflitos só entram quando o motor (B3/B4) expuser a interface no serviço.
+  registerGoogleRoutes(app, deps);
 
   app.get('*', staticFiles(options.webDist ?? defaultWebDist()));
   return app;

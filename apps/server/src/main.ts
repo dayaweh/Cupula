@@ -4,7 +4,7 @@ import { serve } from '@hono/node-server';
 import { createCupula, sanitizeError } from '@cupula/domain';
 import { createApp } from './app.ts';
 import { canonicalOrigin, LOOPBACK_HOST, resolveDataDir, resolvePort } from './config.ts';
-import { loadProjectEnv } from './env.ts';
+import { googleCredentialsFromEnv, googleRedirectUri, loadProjectEnv } from './env.ts';
 import { createLineLogger } from './logger.ts';
 
 function readVersion(): string {
@@ -35,9 +35,21 @@ try {
 
 const port = resolvePort(process.env);
 const dataDir = resolveDataDir(process.env);
+// Fase 3 (2.2 e 4.4): as credenciais do cliente Desktop vêm do `.env` e nunca vão para log;
+// sem elas o servidor sobe do mesmo jeito e o status responde `configured: false`.
+const googleCredentials = googleCredentialsFromEnv(process.env);
 
 // O agendador liga sozinho quando o cofre abre (setup ou login).
-const vault = createCupula({ dataDir, logger, scheduler: { autoStart: true } });
+const vault = createCupula({
+  dataDir,
+  logger,
+  scheduler: { autoStart: true },
+  google: {
+    clientId: googleCredentials.clientId,
+    clientSecret: googleCredentials.clientSecret, // scan-secrets: allow (identificador, não é valor)
+    redirectUri: googleRedirectUri(port),
+  },
+});
 const app = createApp({ vault, port, logger, version: readVersion() });
 
 // Só em 127.0.0.1, sem opção de ambiente para outro endereço: a Cúpula não é exposta na rede.

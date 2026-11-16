@@ -22,9 +22,10 @@ import {
   PASSWORD,
   rawHandle,
   tempDir,
+  TEST_KDF,
 } from './test-helpers.ts';
 import { DEFAULT_LIFE_AREAS } from './services/life-areas.ts';
-import { SESSION_TTL_MS } from './vault.ts';
+import { createCupula, SESSION_TTL_MS } from './vault.ts';
 
 const MINUTE = 60_000;
 const WRONG = 'senha errada de teste';
@@ -411,5 +412,30 @@ describe('sessão', () => {
     } finally {
       handle.close();
     }
+  });
+});
+
+describe('subchave tokens da integração (fase 3, 2.3)', () => {
+  it('o cofre deriva a subchave na abertura e zera os bytes no close', async () => {
+    const dataDir = tempDir();
+    const clock = createClock();
+    const tokensKey = Buffer.alloc(32, 9);
+    const vault = createCupula({
+      dataDir,
+      now: clock.now,
+      testKdf: TEST_KDF,
+      testTokensKey: tokensKey,
+    });
+    try {
+      const grant = await vault.setup(PASSWORD);
+      // O serviço da B2 é montado com a subchave do cofre (4.4) e enxerga o banco.
+      expect(vault.services.googleAccounts.status(vault.ctx(grant, 'req'))).toMatchObject({
+        connected: false,
+        status: 'disconnected',
+      });
+    } finally {
+      vault.close();
+    }
+    expect(tokensKey.every((byte) => byte === 0)).toBe(true);
   });
 });
