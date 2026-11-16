@@ -97,4 +97,22 @@ describe('paleta: destino por tipo da busca (I8)', () => {
       `?rotina=00000000-0000-7000-8000-0000000000e3&dia=${today}`,
     );
   });
+
+  it('lembrete abre a Início com o id no endereço para o cartão destacar (QA-2-08)', async () => {
+    const { user, option, router } = await openPaletteWith({
+      entityType: 'reminder',
+      entityId: '00000000-0000-7000-8000-0000000000e4',
+      title: 'Tomar remédio',
+    });
+    expect(within(option).getByText('Lembrete')).toBeInTheDocument();
+    await user.keyboard('{Enter}');
+
+    await waitFor(
+      () => {
+        expect(router.state.location.pathname).toBe('/');
+      },
+      { timeout: 10_000 },
+    );
+    expect(router.state.location.search).toBe('?lembrete=00000000-0000-7000-8000-0000000000e4');
+  });
 });

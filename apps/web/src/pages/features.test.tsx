@@ -64,6 +64,24 @@ describe('lembretes na Tela Inicial', () => {
     expect(await screen.findByText('Lembrete concluído')).toBeInTheDocument();
   });
 
+  it('o link ?lembrete=<id> abre o lembrete no cartão da Início (QA-2-08)', async () => {
+    const api = new FakeApi();
+    const target = api.addReminder('Tomar remédio', api.now + 3_600_000);
+    api.addReminder('Outro lembrete', api.now + 7_200_000);
+    renderApp(`/?lembrete=${target.id}`, { api });
+
+    // O cartão realça a linha e leva o foco ao botão de concluir: é ali que o lembrete é
+    // concluído ou excluído (não existe tela de detalhe de lembrete).
+    const action = await screen.findByRole('button', { name: 'Concluir: Tomar remédio' });
+    await waitFor(() => {
+      expect(action).toHaveFocus();
+    });
+    expect(action.closest('li')).toHaveAttribute('data-highlighted', 'true');
+    expect(
+      screen.getByRole('button', { name: 'Concluir: Outro lembrete' }).closest('li'),
+    ).not.toHaveAttribute('data-highlighted');
+  });
+
   it('exclui um lembrete', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();

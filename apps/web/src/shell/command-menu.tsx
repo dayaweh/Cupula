@@ -68,8 +68,9 @@ function hitDestination(hit: SearchHit): string | null {
   if (hit.entityType === 'event') return `/calendario?evento=${id}`;
   if (hit.entityType === 'task') return `/calendario/tarefas?tarefa=${id}`;
   if (hit.entityType === 'routine') return `/calendario/rotinas?rotina=${id}&dia=${todayKeyNow()}`;
-  // Lembretes moram no cartão da Tela Inicial; é a rota que já existe para eles.
-  if (hit.entityType === 'reminder') return '/';
+  // Lembrete mora no cartão da Início; o id abre a linha dele lá (o mesmo destino que o
+  // servidor monta no feed e na notificação, 2.14/QA-2-08).
+  if (hit.entityType === 'reminder') return `/?lembrete=${id}`;
   // Arquivos (e qualquer tipo novo) não têm tela: melhor não navegar do que cair no Início.
   return null;
 }

@@ -1,3 +1,4 @@
+import type { AgendaOccurrence } from '@cupula/contracts';
 import { I18nProvider } from '@cupula/i18n/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
@@ -6,7 +7,7 @@ import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { renderApp } from '../../test/render-app.tsx';
-import { TodayAgenda, dayStartOf, todayClock } from './today-agenda.tsx';
+import { TodayAgenda, dayStartOf, occurrenceDestination, todayClock } from './today-agenda.tsx';
 
 /*
  * "Agenda de hoje" da Início (contrato da fase 2, seções 2.7, 7.8, 9.5/E5 e os testes de
@@ -44,6 +45,49 @@ function renderAgenda(api: FakeApi) {
 function agendaRegion(): Promise<HTMLElement> {
   return screen.findByRole('region', { name: 'Agenda de hoje' });
 }
+
+/** Lembrete como o feed o entrega, para conferir os destinos sem montar a tela. */
+const REMINDER: AgendaOccurrence = {
+  kind: 'reminder',
+  id: '0199c0de-0000-7000-8000-0000000000c1',
+  occurrenceAt: Date.UTC(2026, 10, 15, 18),
+  title: 'Tomar remédio',
+  start: Date.UTC(2026, 10, 15, 18),
+  end: Date.UTC(2026, 10, 15, 18, 30),
+  allDay: false,
+  timeZone: 'America/Sao_Paulo',
+  palette: 'amber',
+  icon: 'alarm-clock',
+  sourceId: null,
+  navigable: true,
+  meta: {},
+};
+
+describe('destino do item do feed', () => {
+  it('usa o link interno que o servidor montou para o lembrete avulso (QA-2-08)', () => {
+    expect(
+      occurrenceDestination({ ...REMINDER, meta: { link: '/?lembrete=0199c0de-1' } }, '2026-11-15'),
+    ).toBe('/?lembrete=0199c0de-1');
+  });
+
+  it('não tira a pessoa do app com o link http do evento nem com protocolo relativo', () => {
+    const event: AgendaOccurrence = {
+      ...REMINDER,
+      kind: 'event',
+      palette: 'blue',
+      icon: 'calendar-days',
+      meta: { link: 'https://meet.example.com/sala' },
+    };
+    // O link do evento é para o diálogo (6.3), não para navegar fora da agenda.
+    expect(occurrenceDestination(event, '2026-11-15')).toBe(
+      '/calendario?view=day&evento=0199c0de-0000-7000-8000-0000000000c1&data=2026-11-15',
+    );
+    // `//host` é protocolo relativo: não é caminho do app e é ignorado.
+    expect(
+      occurrenceDestination({ ...REMINDER, meta: { link: '//evil.test/x' } }, '2026-11-15'),
+    ).toBeNull();
+  });
+});
 
 describe('janela do dia local', () => {
   it('vai da meia-noite local à meia-noite seguinte, nos dois fusos com horário de verão', () => {

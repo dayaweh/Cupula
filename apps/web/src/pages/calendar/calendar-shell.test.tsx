@@ -673,6 +673,27 @@ describe('diálogo de evento', () => {
     expect(item).toHaveFocus();
   });
 
+  it('lembrete avulso no calendário abre o cartão de lembretes da Início (QA-2-08)', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    api.addCalendar('Pessoal');
+    const reminder = api.addReminder('Tomar remédio', toMillis('2026-11-13', 17));
+    const { router } = renderApp(`/calendario?view=agenda&data=${TODAY}`, { api });
+
+    const item = await screen.findByRole(
+      'button',
+      { name: /Tomar remédio/ },
+      { timeout: LAZY_TIMEOUT },
+    );
+    await user.click(item);
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/');
+    });
+    // Destino montado pelo servidor no feed (`meta.link`), não adivinhado pela tela.
+    expect(router.state.location.search).toBe(`?lembrete=${reminder.id}`);
+  });
+
   it('no 409 oferece manter a minha e usar a do servidor', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();

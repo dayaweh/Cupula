@@ -1920,6 +1920,16 @@ export class FakeApi {
       const standalone = reminder.entityType === null;
       if (!standalone && reminder.entityType !== 'page') continue;
       if (reminder.dueAt < from || reminder.dueAt >= to) continue;
+      // Mesmo `link` que o servidor monta (2.14/QA-2-08): avulso abre o cartão da Início;
+      // de nota abre a nota, no bloco quando tem.
+      const blockId = standalone ? null : (reminder.blockId ?? null);
+      const link = standalone
+        ? `/?lembrete=${encodeURIComponent(reminder.id)}`
+        : reminder.entityId === null
+          ? null
+          : `/anotacoes/${encodeURIComponent(reminder.entityId)}${
+              blockId === null ? '' : `#b-${encodeURIComponent(blockId)}`
+            }`;
       items.push({
         kind: 'reminder',
         id: reminder.id,
@@ -1935,8 +1945,8 @@ export class FakeApi {
         navigable: true,
         meta: {
           pageId: standalone ? null : reminder.entityId,
-          blockId: standalone ? null : (reminder.blockId ?? null),
-          link: null,
+          blockId,
+          link,
         },
       });
     }

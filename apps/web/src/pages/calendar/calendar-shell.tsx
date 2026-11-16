@@ -71,6 +71,7 @@ import { usePatchSettings, useSettings } from '../../api/hooks.ts';
 import { usePage } from '../../api/notes-hooks.ts';
 import { useDocumentTitle } from '../../shell/document-title.ts';
 import { LoadError } from '../query-state.tsx';
+import { internalOccurrenceLink } from './agenda-item.tsx';
 import { CALENDAR_VIEW_ORDER, CalendarToolbar } from './calendar-toolbar.tsx';
 import {
   CalendarFormDialog,
