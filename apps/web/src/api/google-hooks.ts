@@ -1,12 +1,18 @@
-import type { GoogleCalendarsInput, GoogleDisconnectInput } from '@cupula/contracts';
+import type {
+  GoogleCalendarsInput,
+  GoogleConflict,
+  GoogleDisconnectInput,
+} from '@cupula/contracts';
 import {
   useMutation,
+  useQueries,
   useQuery,
   useQueryClient,
   type QueryClient,
   type QueryKey,
 } from '@tanstack/react-query';
 import { agendaKeys } from './agenda-hooks.ts';
+import * as calendarApi from './calendar.ts';
 import * as googleApi from './google.ts';
 import { queryKeys } from './hooks.ts';
 
@@ -77,6 +83,51 @@ export function useGoogleConflicts(limit?: number, enabled = true) {
     queryFn: ({ signal }) => googleApi.getGoogleConflicts(limit, signal),
     enabled,
   });
+}
+
+/**
+ * Conflito como a tela precisa (2.6): o registro da API mais o **título** do evento, que a
+ * rota não carrega. O título vem de `GET /events/:id` (mesma chave do diálogo, então o cache é
+ * compartilhado); evento apagado depois do conflito fica sem título e a lista diz isso.
+ */
+export interface GoogleConflictView {
+  readonly id: string;
+  readonly title: string | null;
+  readonly winner: GoogleConflict['winner'];
+  readonly resolvedAt: number;
+}
+
+const EMPTY_CONFLICTS: readonly GoogleConflict[] = [];
+
+/**
+ * Conflitos resolvidos prontos para a tela de status (REV-3-10 e 2.6). `useSyncNow` invalida
+ * `['google']`, então a contagem acompanha a rodada sem recarregar a página.
+ */
+export function useGoogleConflictItems(
+  limit = 20,
+  enabled = true,
+): {
+  readonly items: readonly GoogleConflictView[];
+  readonly loading: boolean;
+} {
+  const conflicts = useGoogleConflicts(limit, enabled);
+  const rows = conflicts.data?.items ?? EMPTY_CONFLICTS;
+  const details = useQueries({
+    queries: rows.map((conflict) => ({
+      queryKey: agendaKeys.event(conflict.eventId),
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        calendarApi.getEvent(conflict.eventId, {}, signal),
+      staleTime: 60_000,
+      enabled,
+    })),
+  });
+  const items: GoogleConflictView[] = rows.map((conflict, index) => ({
+    id: conflict.id,
+    title: details[index]?.data?.title ?? null,
+    winner: conflict.winner,
+    resolvedAt: conflict.resolvedAt,
+  }));
+  return { items, loading: conflicts.isPending };
 }
 
 /* ------------------------------------------------------------------------------------------------

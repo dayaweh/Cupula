@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { CalendarSummary } from '@cupula/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import {
   EventDialog,
@@ -19,6 +20,7 @@ const TIME_ZONE = 'America/Sao_Paulo';
 
 /** Quarta-feira, 18/11/2026, 09:00–10:00 em São Paulo. */
 const BASE_VALUES: EventFormValues = {
+  calendarId: null,
   title: '',
   allDay: false,
   startAt: Date.UTC(2026, 10, 18, 12, 0),
@@ -455,5 +457,142 @@ describe('diálogo de evento: espelhado do Google (fase 3, 7.4)', () => {
     await user.click(within(confirm).getByRole('button', { name: 'Excluir' }));
 
     expect(onDelete).toHaveBeenCalledWith('all');
+  });
+});
+
+function calendar(overrides: Partial<CalendarSummary> = {}): CalendarSummary {
+  return {
+    id: '0199c0de-0000-7000-8000-0000000000a1',
+    name: 'Pessoal',
+    palette: 'blue',
+    position: 0,
+    isVisible: true,
+    isDefault: true,
+    origin: 'local',
+    googleCalendarId: null,
+    createdAt: 0,
+    updatedAt: 0,
+    ...overrides,
+  };
+}
+
+const PERSONAL = calendar();
+const WORK = calendar({
+  id: '0199c0de-0000-7000-8000-0000000000a2',
+  name: 'Trabalho',
+  palette: 'teal',
+  isDefault: false,
+  origin: 'google',
+  googleCalendarId: 'trabalho@example.com',
+});
+const HIDDEN = calendar({
+  id: '0199c0de-0000-7000-8000-0000000000a3',
+  name: 'Escondido',
+  palette: 'amber',
+  isDefault: false,
+  isVisible: false,
+});
+
+describe('diálogo de evento: calendário de destino (fase 3, QA-3-05)', () => {
+  it('escolhe entre locais e espelhos visíveis, com a marca do Google', async () => {
+    const user = userEvent.setup();
+    const { onSubmit } = renderDialog({
+      initial: { ...BASE_VALUES, title: 'Planejamento', calendarId: PERSONAL.id },
+      calendars: [PERSONAL, WORK, HIDDEN],
+    });
+
+    expect(screen.getByRole('radio', { name: 'Pessoal' })).toBeChecked();
+    // Calendário escondido (espelho desmarcado) não é oferecido.
+    expect(screen.queryByRole('radio', { name: 'Escondido' })).toBeNull();
+    // A marca do Google vem com o espelho.
+    expect(screen.getAllByRole('img', { name: 'do Google' }).length).toBeGreaterThan(0);
+
+    await user.click(screen.getByRole('radio', { name: 'Trabalho' }));
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+
+    expect(onSubmit.mock.calls.at(-1)?.[0]?.values.calendarId).toBe(WORK.id);
+  });
+
+  it('o campo de calendário funciona por teclado', async () => {
+    const user = userEvent.setup();
+    const { onSubmit } = renderDialog({
+      initial: { ...BASE_VALUES, title: 'Teclado', calendarId: PERSONAL.id },
+      calendars: [PERSONAL, WORK],
+    });
+
+    const personal = screen.getByRole('radio', { name: 'Pessoal' });
+    personal.focus();
+    await user.keyboard('{ArrowDown}');
+    // A seta move o foco pelo grupo (Radix) e o espaço escolhe, como num rádio nativo.
+    expect(screen.getByRole('radio', { name: 'Trabalho' })).toHaveFocus();
+    await user.keyboard(' ');
+    expect(screen.getByRole('radio', { name: 'Trabalho' })).toBeChecked();
+
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+    expect(onSubmit.mock.calls.at(-1)?.[0]?.values.calendarId).toBe(WORK.id);
+  });
+
+  it('mantém o calendário atual na lista mesmo escondido, em edição', () => {
+    renderDialog({
+      mode: 'edit',
+      initial: { ...BASE_VALUES, title: 'Consulta', calendarId: HIDDEN.id },
+      calendars: [PERSONAL, HIDDEN],
+    });
+
+    expect(screen.getByRole('radio', { name: 'Escondido' })).toBeChecked();
+  });
+
+  it('evento espelhado mostra o calendário em leitura, sem radios', () => {
+    renderDialog({
+      mode: 'edit',
+      initial: { ...BASE_VALUES, title: 'Standup', calendarId: WORK.id },
+      calendars: [PERSONAL, WORK],
+      mirror: { kind: 'event', updatedAt: 0 },
+    });
+
+    expect(screen.getByText('O calendário não muda nesta edição.')).toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: 'Trabalho' })).toBeNull();
+  });
+
+  it('série local também não muda de calendário (o escopo "só este" não carrega calendário)', () => {
+    renderDialog({
+      mode: 'edit',
+      initial: { ...SERIES_VALUES, calendarId: PERSONAL.id },
+      occurrence: Date.UTC(2026, 10, 18, 12, 0),
+      calendars: [PERSONAL, WORK],
+    });
+
+    expect(screen.getByText('O calendário não muda nesta edição.')).toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: 'Pessoal' })).toBeNull();
+  });
+});
+
+describe('diálogo de evento: link do Google é somente leitura (REV-3-15)', () => {
+  it('não oferece campo de link em evento importado e devolve o link do servidor', async () => {
+    const user = userEvent.setup();
+    const linkUrl = 'https://meet.google.com/abc-defg-hij';
+    const { onSubmit } = renderDialog({
+      mode: 'edit',
+      initial: { ...BASE_VALUES, title: 'Reunião', linkUrl },
+      mirror: { kind: 'event', updatedAt: 0 },
+    });
+
+    expect(screen.queryByLabelText('Link')).toBeNull();
+    expect(screen.getByText('Link recebido do Google, somente leitura.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Abrir link' })).toHaveAttribute('href', linkUrl);
+
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+    expect(onSubmit.mock.calls.at(-1)?.[0]?.values.linkUrl).toBe(linkUrl);
+  });
+
+  it('evento importado sem link diz que o Google não mandou nenhum', () => {
+    renderDialog({
+      mode: 'edit',
+      initial: { ...BASE_VALUES, title: 'Reunião' },
+      mirror: { kind: 'event', updatedAt: 0 },
+    });
+
+    expect(screen.getByText('O Google não manda link para este evento.')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Abrir link' })).toBeNull();
   });
 });

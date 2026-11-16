@@ -47,6 +47,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useId, useState, type SyntheticEvent } from 'react';
+import type { GoogleConflictView } from '../../api/google-hooks.ts';
 import { GoogleStatusLine } from '../settings/google-status-line.tsx';
 import { GoogleMirrorMark } from './google-mirror-mark.tsx';
 
@@ -126,6 +127,8 @@ export interface CalendarGoogleSidebar {
   /** Uma rodada manual ou do polling está em andamento. */
   readonly syncing: boolean;
   readonly onSyncNow: () => void;
+  /** Conflitos resolvidos nas últimas 24 h, com o título do evento (2.6 e REV-3-10). */
+  readonly conflicts?: readonly GoogleConflictView[] | undefined;
 }
 
 export interface CalendarSidebarProps {
@@ -355,7 +358,11 @@ export function CalendarSidebar({
               {t('calendar.google.status.title')}
             </h2>
             <div className="min-w-0 px-1">
-              <GoogleStatusLine status={google.status} syncing={google.syncing} />
+              <GoogleStatusLine
+                status={google.status}
+                syncing={google.syncing}
+                conflicts={google.conflicts ?? []}
+              />
             </div>
             <Button
               variant="secondary"

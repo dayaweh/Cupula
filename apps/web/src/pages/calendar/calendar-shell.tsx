@@ -68,7 +68,7 @@ import {
 } from '../../api/agenda-hooks.ts';
 import { getEvent, isEventConflict } from '../../api/calendar.ts';
 import { useErrorToast } from '../../api/feedback.ts';
-import { useGoogleStatus, useSyncNow } from '../../api/google-hooks.ts';
+import { useGoogleConflictItems, useGoogleStatus, useSyncNow } from '../../api/google-hooks.ts';
 import { usePatchSettings, useSettings } from '../../api/hooks.ts';
 import { usePage } from '../../api/notes-hooks.ts';
 import { undoActivity } from '../../api/resources.ts';
@@ -387,8 +387,13 @@ export function periodLabel(
  * ---------------------------------------------------------------------------------------------- */
 
 /** Um novo evento começa às 9h e termina às 10h do dia clicado, no fuso do usuário. */
-export function createEventValues(date: string, timeZone: string): EventFormValues {
+export function createEventValues(
+  date: string,
+  timeZone: string,
+  calendarId: string | null = null,
+): EventFormValues {
   return {
+    calendarId,
     title: '',
     allDay: false,
     startAt: parseZonedDateTimeInput(`${date}T09:00`, timeZone),
@@ -426,6 +431,7 @@ export function eventValuesFromDetail(
   const endAt = exception?.endAt ?? (occurrence === null ? detail.endAt : startAt + seriesSpan);
   const allDay = exception?.allDay ?? detail.allDay;
   return {
+    calendarId: detail.calendarId,
     title: exception?.title ?? detail.title,
     allDay,
     startAt: allDay ? null : startAt,
@@ -443,6 +449,21 @@ export function eventValuesFromDetail(
     rrule: detail.rrule,
     page,
   };
+}
+
+/**
+ * Calendário que o "novo evento" abre escolhido (QA-3-05): o padrão das Configurações quando
+ * ele ainda existe na lista; senão o primeiro gravável. Um `defaultCalendarId` de calendário
+ * apagado não pode virar `404` no `POST /events`.
+ */
+function preferredCalendarId(
+  calendars: readonly CalendarSummary[],
+  preferred: string | null,
+): string | null {
+  if (preferred !== null && calendars.some((calendar) => calendar.id === preferred)) {
+    return preferred;
+  }
+  return calendars.find((calendar) => calendar.isVisible)?.id ?? calendars[0]?.id ?? null;
 }
 
 /** `POST /events` (5.2): o calendário escolhido pela casca, o resto vem do formulário. */
@@ -499,6 +520,9 @@ export function eventUpdateInputFrom(
     baseRevision,
     ...(scope === null ? {} : { scope }),
     ...(scope === null || scope === 'all' || occurrence === null ? {} : { occurrence }),
+    // Calendário (QA-3-05): campo da série, como `rrule`/`pageId` — a exceção de "só este"
+    // não guarda calendário e o serviço recusaria o envio (buildThisValues).
+    ...(seriesFields && values.calendarId !== null ? { calendarId: values.calendarId } : {}),
     title: values.title,
     description: values.description,
     location: values.location,
@@ -1158,7 +1182,10 @@ export function EventDialogHost({
   const submit = (input: EventSaveInput) => {
     lastSave.current = input;
     if (request.mode === 'create') {
-      const calendarId = defaultCalendarId ?? calendars[0]?.id ?? null;
+      // QA-3-05: o calendário vem do campo do diálogo; sem ele, o padrão das Configurações e,
+      // por último, o primeiro gravável — a ordem da fase 2 continua valendo como reserva.
+      const calendarId =
+        input.values.calendarId ?? preferredCalendarId(calendars, defaultCalendarId);
       if (calendarId === null) {
         toast({ tone: 'warning', title: t('calendar.shell.noCalendar') });
         return;
@@ -1280,9 +1307,14 @@ export function EventDialogHost({
         <EventDialog
           open
           mode="create"
-          initial={createEventValues(request.date, request.timeZone)}
+          initial={createEventValues(
+            request.date,
+            request.timeZone,
+            preferredCalendarId(calendars, defaultCalendarId),
+          )}
           occurrence={null}
           systemTimeZone={systemTimeZone}
+          calendars={calendars}
           submitting={create.isPending}
           onOpenChange={(open) => {
             if (!open) onClose();
@@ -1318,6 +1350,7 @@ export function EventDialogHost({
         occurrence={occurrence}
         revision={formVersion}
         systemTimeZone={systemTimeZone}
+        calendars={calendars}
         submitting={update.isPending || setReminders.isPending || linkPage.isPending}
         conflict={conflict}
         mirror={mirror}
@@ -1490,6 +1523,8 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
   const googleData = googleStatus.data;
   const googleConnected = googleData?.status === 'connected';
   const lastSyncAt = googleData?.lastSyncAt ?? null;
+  // REV-3-10 e 2.6: a barra lateral conta os conflitos resolvidos com o título do evento.
+  const googleConflicts = useGoogleConflictItems(20, googleConnected);
 
   const syncNow = useCallback(() => {
     if (syncGoogle.isPending) return;
@@ -1533,7 +1568,12 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
   const googleSidebar: CalendarGoogleSidebar | null =
     googleData === undefined || googleData.status === 'disconnected'
       ? null
-      : { status: googleData, syncing: syncGoogle.isPending, onSyncNow: syncNow };
+      : {
+          status: googleData,
+          syncing: syncGoogle.isPending,
+          onSyncNow: syncNow,
+          conflicts: googleConflicts.items,
+        };
 
   const toggleCalendar = useCallback(
     (calendar: CalendarSummary, visible: boolean) => {

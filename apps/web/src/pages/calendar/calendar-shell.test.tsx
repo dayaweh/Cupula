@@ -470,6 +470,85 @@ describe('diálogo de evento', () => {
     });
   });
 
+  it('cria o evento no calendário escolhido no diálogo (QA-3-05)', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    api.addCalendar('Pessoal');
+    const work = api.addCalendar('Trabalho', {
+      palette: 'teal',
+      origin: 'google',
+      googleCalendarId: 'trabalho@example.com',
+    });
+    renderApp(`/calendario?view=day&data=2026-11-20`, { api });
+
+    await screen.findByRole('region', { name: 'Dia' }, { timeout: LAZY_TIMEOUT });
+    const createButton = screen.getAllByRole('button', { name: 'Novo evento' }).at(0);
+    if (createButton === undefined) throw new Error('sem botão de novo evento');
+    await user.click(createButton);
+
+    const dialog = await screen.findByRole('dialog', { name: 'Novo evento' });
+    expect(within(dialog).getByRole('radio', { name: 'Pessoal' })).toBeChecked();
+    // O espelho do Google entra na lista com a marca e aceita o evento novo.
+    expect(within(dialog).getByRole('img', { name: 'do Google' })).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('radio', { name: 'Trabalho' }));
+    await user.type(within(dialog).getByLabelText('Título'), 'Planejamento');
+    await user.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+
+    await waitFor(() => {
+      expect(api.callsTo('POST', '/events')[0]?.body).toMatchObject({
+        calendarId: work.id,
+        title: 'Planejamento',
+      });
+    });
+  });
+
+  it('novo evento começa no calendário padrão das Configurações (QA-3-05)', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    api.addCalendar('Pessoal');
+    const work = api.addCalendar('Trabalho', {
+      palette: 'teal',
+      origin: 'google',
+      googleCalendarId: 'trabalho@example.com',
+    });
+    // Mesmo bloco que a tela de Configurações › Calendário grava pela rota de settings.
+    api.settings = {
+      ...api.settings,
+      calendar: { ...api.settings.calendar, defaultCalendarId: work.id },
+    };
+    renderApp(`/calendario?view=day&data=2026-11-20`, { api });
+
+    await screen.findByRole('region', { name: 'Dia' }, { timeout: LAZY_TIMEOUT });
+    const createButton = screen.getAllByRole('button', { name: 'Novo evento' }).at(0);
+    if (createButton === undefined) throw new Error('sem botão de novo evento');
+    await user.click(createButton);
+
+    const dialog = await screen.findByRole('dialog', { name: 'Novo evento' });
+    await waitFor(() => {
+      expect(within(dialog).getByRole('radio', { name: 'Trabalho' })).toBeChecked();
+    });
+  });
+
+  it('move um evento local único para outro calendário local (QA-3-05)', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const personal = api.addCalendar('Pessoal');
+    const work = api.addCalendar('Trabalho');
+    const event = api.addEvent({ title: 'Mudar de casa', calendarId: personal.id });
+    renderApp(`/calendario?view=agenda&data=${TODAY}`, { api });
+
+    await user.click(await screen.findByRole('button', { name: /Mudar de casa/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Editar evento' });
+    await user.click(within(dialog).getByRole('radio', { name: 'Trabalho' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+
+    await waitFor(() => {
+      expect(api.callsTo('PATCH', `/events/${event.id}`)[0]?.body).toMatchObject({
+        calendarId: work.id,
+      });
+    });
+  });
+
   it('abre a edição ao clicar no item da agenda, com os dados do evento', async () => {
     const user = userEvent.setup();
     const { api } = scenario();

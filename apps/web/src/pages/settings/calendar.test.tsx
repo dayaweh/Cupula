@@ -77,6 +77,35 @@ describe('configurações: calendário (QA-2-05)', () => {
     expect(api.settings.calendar.timeZone).toBe('Europe/Lisbon');
   });
 
+  it('escolhe o calendário padrão do evento novo (QA-3-05)', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const personal = api.addCalendar('Pessoal', { palette: 'blue' });
+    const work = api.addCalendar('Trabalho', { palette: 'teal', origin: 'google' });
+    const { router } = renderApp('/configuracoes/calendario', { api });
+    await settleApp(router);
+
+    const select = await screen.findByLabelText('Calendário padrão');
+    // Nulo = primeiro da lista, como o contrato da fase 2 (3.6) define.
+    expect(select).toHaveValue('');
+    // O espelho vem marcado como do Google no texto da opção (a cor fica nos tokens do app).
+    expect(await screen.findByRole('option', { name: 'Trabalho (Google)' })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(select).toBeEnabled();
+    });
+
+    await user.selectOptions(select, work.id);
+
+    await waitFor(() => {
+      expect(api.callsTo('PATCH', '/settings')[0]?.body).toEqual({
+        calendar: { defaultCalendarId: work.id },
+      });
+    });
+    expect(await screen.findByText('Preferências salvas')).toBeInTheDocument();
+    expect(api.settings.calendar.defaultCalendarId).toBe(work.id);
+    expect(personal.id).not.toBe(work.id);
+  });
+
   it('a seção aparece na navegação das configurações', async () => {
     const { router } = renderApp('/configuracoes', { api: new FakeApi() });
     await settleApp(router);

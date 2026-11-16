@@ -367,6 +367,12 @@ export const ptBR = {
       description: 'Como o calendário conta os dias e em que fuso o seu dia começa.',
       weekStart: 'A semana começa em',
       weekStartHelp: 'O mês e a semana do calendário começam neste dia.',
+      defaultCalendar: 'Calendário padrão',
+      defaultCalendarHelp:
+        'É o calendário que vem escolhido ao criar um evento. Dá para trocar em cada evento.',
+      defaultCalendarFirst: 'Primeiro da lista',
+      defaultCalendarGoogle: 'Google',
+      defaultCalendarOption: '{name} ({source})',
       timeZone: 'Fuso do usuário',
       timeZoneHelp: 'É o fuso das datas do app e dos eventos novos.',
     },
@@ -440,6 +446,20 @@ export const ptBR = {
       unsupportedSeries: {
         one: '{count} série com regra fora do formato da Cúpula',
         other: '{count} séries com regra fora do formato da Cúpula',
+      },
+      // 2.6 e REV-3-10: o desfecho dos conflitos na tela, sem resolver nada à mão.
+      conflicts: {
+        count: {
+          one: '{count} conflito resolvido nas últimas 24 h',
+          other: '{count} conflitos resolvidos nas últimas 24 h',
+        },
+        open: 'Ver detalhes',
+        listLabel: 'Conflitos resolvidos nas últimas 24 h',
+        remoteWon: 'o Google venceu',
+        localWon: 'a Cúpula venceu',
+        when: 'em {date}',
+        unknownTitle: 'Evento removido',
+        more: { one: 'e mais {count} conflito', other: 'e mais {count} conflitos' },
       },
       reconnectNotice: {
         title: 'Precisa reconectar',
@@ -1662,7 +1682,14 @@ export const ptBR = {
       linkPlaceholder: 'https://',
       linkHelp: 'Só links http ou https.',
       linkInvalid: 'Link inválido: use http ou https.',
+      linkGoogleHelp: 'O link vem do Google; a Cúpula não o altera.',
+      linkGoogleNone: 'O Google não manda link para este evento.',
+      linkGoogleValue: 'Link recebido do Google, somente leitura.',
       openLink: 'Abrir link',
+      calendar: 'Calendário',
+      calendarGoogleHint: 'O evento é criado aqui e enviado ao Google na próxima sincronização.',
+      calendarLocked: 'O calendário não muda nesta edição.',
+      calendarUnknown: 'Calendário desconhecido',
       travel: 'Deslocamento',
       travelHint: 'minutos',
       travelRange: 'Use um número de minutos entre 0 e 1.440.',

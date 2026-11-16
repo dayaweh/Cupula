@@ -252,4 +252,41 @@ describe('barra lateral: status do Google (fase 3, 7.1 e 7.5)', () => {
     const help = screen.getByText('Conecte o Google nas Configurações para sincronizar.');
     expect(button).toHaveAttribute('aria-describedby', help.id);
   });
+
+  it('mostra os conflitos resolvidos nas últimas 24 h com título e vencedor (2.6)', () => {
+    const now = Date.now();
+    renderSidebar({
+      google: {
+        status: googleStatus(),
+        syncing: false,
+        onSyncNow: vi.fn(),
+        conflicts: [
+          { id: 'c1', title: 'Standup', winner: 'remote', resolvedAt: now - 60_000 },
+          { id: 'c2', title: 'Retro', winner: 'local', resolvedAt: now - 120_000 },
+        ],
+      },
+    });
+
+    const summary = screen.getByText('2 conflitos resolvidos nas últimas 24 h');
+    expect(summary).toBeInTheDocument();
+    expect(screen.getByText('Standup')).toBeInTheDocument();
+    expect(screen.getByText('Retro')).toBeInTheDocument();
+    expect(screen.getByText('o Google venceu')).toBeInTheDocument();
+    expect(screen.getByText('a Cúpula venceu')).toBeInTheDocument();
+  });
+
+  it('conflito de mais de 24 h não entra na contagem', () => {
+    renderSidebar({
+      google: {
+        status: googleStatus(),
+        syncing: false,
+        onSyncNow: vi.fn(),
+        conflicts: [
+          { id: 'c1', title: 'Antigo', winner: 'remote', resolvedAt: Date.now() - 2 * 86_400_000 },
+        ],
+      },
+    });
+
+    expect(screen.queryByText(/conflitos resolvidos/)).toBeNull();
+  });
 });

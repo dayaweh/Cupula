@@ -1,4 +1,4 @@
-import { LIMITS, safeEventLink, type EventScope } from '@cupula/contracts';
+import { LIMITS, safeEventLink, type CalendarSummary, type EventScope } from '@cupula/contracts';
 import { TIME_ZONE, formatDateTime, type Translate } from '@cupula/i18n';
 import { useT } from '@cupula/i18n/react';
 import {
@@ -19,9 +19,12 @@ import {
   Field,
   Input,
   Label,
+  RadioGroup,
+  RadioGroupItem,
   Textarea,
 } from '@cupula/ui';
 import { useId, useState, type SyntheticEvent } from 'react';
+import { PALETTE_AREA } from './calendar-sidebar.tsx';
 import { ConflictBar, type ConflictAction } from './conflict-bar.tsx';
 import { RecurrenceEditor } from './recurrence-editor.tsx';
 import { GoogleMirrorMark, type GoogleMirror } from './google-mirror-mark.tsx';
@@ -47,6 +50,9 @@ import {
  *   na pista D3, então a pergunta fica só no caminho de quem digita;
  * - evento do Google ganha a linha de espelhado (fase 3, 7.4); a ocorrência de série com
  *   regra fora da gramática só edita e apaga a si mesma, porque a regra mora no Google (2.8);
+ * - o calendário de destino é escolhido aqui na criação e só muda em evento local único
+ *   (fase 3, QA-3-05); o link de evento importado é leitura, porque quem manda nele é o Google
+ *   (REV-3-15);
  * - conflito de revisão vira a barra de duas saídas (2.8), nunca erro de página.
  *
  * Celular (7.7): a folha encosta embaixo, os controles têm 44–48 px e a rolagem fica
@@ -63,6 +69,11 @@ export interface EventLinkedPage {
 
 /** O evento como o diálogo devolve: vazio vira `null`, para o cliente não adivinhar. */
 export interface EventFormValues {
+  /**
+   * Calendário de destino (fase 3, QA-3-05). Em criação começa no padrão das
+   * Configurações; em edição é o calendário em que o evento já está.
+   */
+  readonly calendarId: string | null;
   readonly title: string;
   readonly allDay: boolean;
   readonly startAt: number | null;
@@ -126,6 +137,12 @@ export interface EventDialogProps {
    * de série ficam desabilitados: só esta ocorrência se edita e se apaga.
    */
   readonly mirror?: GoogleMirror | null | undefined;
+  /**
+   * Calendários oferecidos no campo "Calendário" (fase 3, QA-3-05). O diálogo não consulta a
+   * API: recebe a lista já filtrada por quem conhece os hooks. Ausente ou vazia, o campo não
+   * aparece (e a escrita continua com o calendário padrão da casca).
+   */
+  readonly calendars?: readonly CalendarSummary[] | undefined;
 }
 
 /** Lembretes oferecidos (2.11): até três offsets, em minutos. */
@@ -134,6 +151,7 @@ const REMINDER_PRESETS: readonly number[] = [0, 5, 10, 15, 30, 60, 120, 1_440];
 const NOOP = () => undefined;
 
 interface EventFormState {
+  readonly calendarId: string | null;
   readonly title: string;
   readonly allDay: boolean;
   readonly startText: string;
@@ -170,6 +188,7 @@ function stateFromValues(initial: EventFormValues): EventFormState {
       ? ''
       : zonedDateTimeInputValue(initial.endAt, initial.timeZone);
   return {
+    calendarId: initial.calendarId,
     title: initial.title,
     allDay: initial.allDay,
     startText,
@@ -202,6 +221,29 @@ function parseTravelMinutes(text: string): TravelResult {
   const minutes = Number(clean);
   if (minutes < 0 || minutes > LIMITS.eventTravelMinutes) return { value: null, invalid: true };
   return { value: minutes, invalid: false };
+}
+
+/**
+ * Calendários que o diálogo pode oferecer (fase 3, QA-3-05).
+ *
+ * Só entram os que recebem evento gravável: um espelho desmarcado em Configurações fica
+ * escondido e deixa de sincronizar (2.9), então criar evento nele seria criar evento que nunca
+ * chega ao Google. Calendário escondido da barra lateral também sai; o calendário atual vem
+ * sempre, mesmo escondido, para o campo mostrar a verdade do evento aberto.
+ */
+export function calendarChoices(
+  calendars: readonly CalendarSummary[],
+  currentId: string | null,
+  scope: 'any' | 'local',
+): readonly CalendarSummary[] {
+  const available = calendars.filter(
+    (calendar) => calendar.isVisible && (scope === 'any' || calendar.origin === 'local'),
+  );
+  const current = calendars.find((calendar) => calendar.id === currentId);
+  if (current === undefined || available.some((calendar) => calendar.id === current.id)) {
+    return available;
+  }
+  return [current, ...available];
 }
 
 function reminderLabel(minutes: number, t: Translate): string {
@@ -255,6 +297,7 @@ function EventDialogForm({
   onUseServer,
   onPickPage,
   mirror = null,
+  calendars,
 }: EventDialogProps) {
   const t = useT();
   const baseId = useId();
@@ -279,6 +322,19 @@ function EventDialogForm({
    * e apagável, e a explicação no lugar da pergunta de escopo.
    */
   const mirrorInstance = mirror?.kind === 'instance';
+  const mirrored = mirror !== null;
+  /**
+   * Calendário (fase 3, QA-3-05). Em criação a escolha é livre entre locais e espelhos
+   * graváveis; em edição só evento local e único muda de calendário, e só entre locais — mover
+   * para dentro ou para fora de um espelho não é suportado pelo motor de sincronização, e o
+   * escopo "só este" não carrega calendário. Evento espelhado mostra o calendário em leitura.
+   */
+  const calendarEditable = mode === 'create' || (mirror === null && !series);
+  const calendarOptions =
+    calendars === undefined || calendars.length === 0
+      ? []
+      : calendarChoices(calendars, form.calendarId, mode === 'create' ? 'any' : 'local');
+  const currentCalendar = calendars?.find((calendar) => calendar.id === form.calendarId) ?? null;
   // Link exibido só depois de passar por `safeEventLink` (6.3): o href é o canônico, não o
   // texto digitado, e o protocolo fica restrito a http/https.
   const linkPreview =
@@ -336,8 +392,16 @@ function EventDialogForm({
     const found: EventFormErrors = {};
 
     const trimmedLink = form.linkInput.trim();
-    const linkUrl = trimmedLink.length === 0 ? null : safeEventLink(trimmedLink);
-    if (trimmedLink.length > 0 && linkUrl === null) found.link = t('calendar.event.linkInvalid');
+    // 7.4 e REV-3-15: o link de evento importado é do Google (`hangoutLink`), que a Cúpula não
+    // envia no `PATCH`; o formulário não o edita e devolve o valor que veio do servidor.
+    const linkUrl = mirrored
+      ? initial.linkUrl
+      : trimmedLink.length === 0
+        ? null
+        : safeEventLink(trimmedLink);
+    if (!mirrored && trimmedLink.length > 0 && linkUrl === null) {
+      found.link = t('calendar.event.linkInvalid');
+    }
 
     const travel = parseTravelMinutes(form.travelInput);
     if (travel.invalid) found.travel = t('calendar.event.travelRange');
@@ -370,6 +434,7 @@ function EventDialogForm({
     if (Object.keys(found).length > 0) return;
 
     const values: EventFormValues = {
+      calendarId: form.calendarId,
       title: form.title.trim(),
       allDay: form.allDay,
       startAt,
@@ -487,6 +552,74 @@ function EventDialogForm({
             />
           </Field>
 
+          {/* Fase 3, QA-3-05: calendário de destino. A criação pode ir direto a um espelho do
+              Google; a edição só muda evento local único, e só entre calendários locais. */}
+          {calendarOptions.length === 0 ? null : (
+            <fieldset className="grid gap-2">
+              <legend className="mb-1 text-md font-medium text-ink">
+                {t('calendar.event.calendar')}
+              </legend>
+              {calendarEditable ? (
+                <>
+                  <RadioGroup
+                    value={form.calendarId ?? ''}
+                    disabled={submitting}
+                    className="max-h-44 gap-0.5 overflow-y-auto pr-1"
+                    onValueChange={(value) => {
+                      update({ calendarId: value });
+                    }}
+                  >
+                    {calendarOptions.map((calendar) => {
+                      const id = `${baseId}-calendario-${calendar.id}`;
+                      return (
+                        <div
+                          key={calendar.id}
+                          className="flex items-center gap-2.5 rounded-md px-1 hover:bg-surface-2"
+                        >
+                          <RadioGroupItem value={calendar.id} id={id} size="sm" />
+                          <label
+                            htmlFor={id}
+                            className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-1.5"
+                          >
+                            <span
+                              aria-hidden="true"
+                              data-area={PALETTE_AREA[calendar.palette]}
+                              className="size-2.5 shrink-0 rounded-full bg-area-mid"
+                            />
+                            <span className="min-w-0 truncate text-md text-ink">
+                              <bdi>{calendar.name}</bdi>
+                            </span>
+                          </label>
+                          <GoogleMirrorMark origin={calendar.origin} className="shrink-0" />
+                        </div>
+                      );
+                    })}
+                  </RadioGroup>
+                  {currentCalendar?.origin === 'google' ? (
+                    <p className="text-sm text-ink-3">{t('calendar.event.calendarGoogleHint')}</p>
+                  ) : null}
+                </>
+              ) : (
+                <div className="grid gap-1">
+                  <div className="flex min-w-0 items-center gap-2.5 rounded-md border border-line bg-surface-2 px-3 py-2">
+                    {currentCalendar === null ? null : (
+                      <span
+                        aria-hidden="true"
+                        data-area={PALETTE_AREA[currentCalendar.palette]}
+                        className="size-2.5 shrink-0 rounded-full bg-area-mid"
+                      />
+                    )}
+                    <span className="min-w-0 flex-1 truncate text-md text-ink">
+                      <bdi>{currentCalendar?.name ?? t('calendar.event.calendarUnknown')}</bdi>
+                    </span>
+                    <GoogleMirrorMark origin={currentCalendar?.origin} className="shrink-0" />
+                  </div>
+                  <p className="text-sm text-ink-3">{t('calendar.event.calendarLocked')}</p>
+                </div>
+              )}
+            </fieldset>
+          )}
+
           <div className="flex items-center gap-3">
             <Checkbox
               id={`${baseId}-all-day`}
@@ -572,23 +705,36 @@ function EventDialogForm({
             />
           </Field>
 
-          <Field
-            label={t('calendar.event.link')}
-            help={t('calendar.event.linkHelp')}
-            error={errors.link}
-          >
-            <Input
-              type="url"
-              inputMode="url"
-              value={form.linkInput}
-              maxLength={LIMITS.eventLink}
-              placeholder={t('calendar.event.linkPlaceholder')}
-              disabled={submitting}
-              onChange={(event) => {
-                update({ linkInput: event.target.value });
-              }}
-            />
-          </Field>
+          {mirrored ? (
+            /* REV-3-15 (metade de tela): o link de evento importado vem do Google
+               (`hangoutLink`) e a Cúpula não o envia de volta — aqui ele é leitura, para o
+               dono não digitar um valor que a puxada seguinte sobrescreveria. */
+            <Field label={t('calendar.event.link')} help={t('calendar.event.linkGoogleHelp')}>
+              <p className="text-md text-ink-2">
+                {linkPreview === null
+                  ? t('calendar.event.linkGoogleNone')
+                  : t('calendar.event.linkGoogleValue')}
+              </p>
+            </Field>
+          ) : (
+            <Field
+              label={t('calendar.event.link')}
+              help={t('calendar.event.linkHelp')}
+              error={errors.link}
+            >
+              <Input
+                type="url"
+                inputMode="url"
+                value={form.linkInput}
+                maxLength={LIMITS.eventLink}
+                placeholder={t('calendar.event.linkPlaceholder')}
+                disabled={submitting}
+                onChange={(event) => {
+                  update({ linkInput: event.target.value });
+                }}
+              />
+            </Field>
+          )}
 
           {/* O link do evento, clicável (6.3 e SEG-2-07): âncora com `rel`/`target`, nunca
               `iframe`/imagem, e só depois de `safeEventLink` aceitar http/https. */}

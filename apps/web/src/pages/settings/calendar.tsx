@@ -3,19 +3,23 @@ import { TIME_ZONE, type MessageKey } from '@cupula/i18n';
 import { useT } from '@cupula/i18n/react';
 import { Field, Select, useToast } from '@cupula/ui';
 import { useState } from 'react';
+import { useCalendars } from '../../api/agenda-hooks.ts';
 import { useErrorToast } from '../../api/feedback.ts';
 import { usePatchSettings } from '../../api/hooks.ts';
+import { calendarChoices } from '../calendar/event-dialog.tsx';
 import { TimezoneSelect } from '../calendar/timezone-select.tsx';
 import { SettingsCard } from './parts.tsx';
 
 /*
- * Seção Calendário das Configurações (contrato da fase 2, seções 2.2, 3.6 e QA-2-05).
+ * Seção Calendário das Configurações (contrato da fase 2, seções 2.2, 3.6 e QA-2-05; fase 3,
+ * QA-3-05).
  *
  * O bloco `calendar` já existia na API — `weekStartsOn`, `hiddenSources`, `defaultCalendarId` e
- * `timeZone` —, mas nenhuma tela o editava. Aqui ficam as duas preferências que mudam o desenho
- * da grade: o dia em que a semana começa e o fuso do usuário (que é gravado em `users.timezone`
- * pelo serviço de settings, uma verdade só). `hiddenSources` continua na barra lateral do
- * calendário, onde as fontes são listadas.
+ * `timeZone` —, mas nenhuma tela o editava. Aqui ficam as três preferências que mudam o desenho
+ * da grade e o destino do evento novo: o dia em que a semana começa, o fuso do usuário (que é
+ * gravado em `users.timezone` pelo serviço de settings, uma verdade só) e o **calendário
+ * padrão** do diálogo de evento. `hiddenSources` continua na barra lateral do calendário, onde
+ * as fontes são listadas.
  */
 
 /** Índices de `Date#getDay()` na ordem em que aparecem no seletor (0 = domingo). */
@@ -49,6 +53,12 @@ export function CalendarSettingsSection({ settings }: { settings: Settings }) {
   const [zone] = useState(systemTimeZone);
   const currentZone = settings.calendar.timeZone ?? zone;
   const weekStartsOn = settings.calendar.weekStartsOn;
+  const defaultCalendarId = settings.calendar.defaultCalendarId;
+  const calendarsQuery = useCalendars();
+  const calendars = calendarsQuery.data?.items ?? [];
+  // Mesmo filtro do diálogo: espelho desmarcado (escondido) não recebe evento, e o calendário
+  // que já é o padrão aparece mesmo que esteja escondido, para a escolha não sumir da tela.
+  const calendarOptions = calendarChoices(calendars, defaultCalendarId, 'any');
 
   const saved = () => {
     toast({ tone: 'success', title: t('settings.saved') });
@@ -78,6 +88,47 @@ export function CalendarSettingsSection({ settings }: { settings: Settings }) {
             {WEEK_START_CODES.map((code, index) => (
               <option key={code} value={index}>
                 {t(WEEKDAY_LABEL_KEY[code])}
+              </option>
+            ))}
+          </Select>
+        </Field>
+
+        {/* QA-3-05: o calendário do "novo evento" agora tem tela; nulo = primeiro da lista. */}
+        <Field
+          label={t('settings.calendar.defaultCalendar')}
+          help={t('settings.calendar.defaultCalendarHelp')}
+        >
+          <Select
+            value={
+              calendarOptions.some((option) => option.id === defaultCalendarId)
+                ? (defaultCalendarId ?? '')
+                : ''
+            }
+            disabled={patch.isPending || calendarsQuery.isPending}
+            onChange={(event) => {
+              const next = event.target.value;
+              const nextId = next === '' ? null : next;
+              if (nextId === defaultCalendarId) return;
+              patch.mutate(
+                { calendar: { defaultCalendarId: nextId } },
+                {
+                  onSuccess: saved,
+                  onError: (error) => {
+                    notifyError(error, t('errors.saveFailed'));
+                  },
+                },
+              );
+            }}
+          >
+            <option value="">{t('settings.calendar.defaultCalendarFirst')}</option>
+            {calendarOptions.map((calendar) => (
+              <option key={calendar.id} value={calendar.id}>
+                {calendar.origin === 'google'
+                  ? t('settings.calendar.defaultCalendarOption', {
+                      name: calendar.name,
+                      source: t('settings.calendar.defaultCalendarGoogle'),
+                    })
+                  : calendar.name}
               </option>
             ))}
           </Select>

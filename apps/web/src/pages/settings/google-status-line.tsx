@@ -3,6 +3,7 @@ import { formatDateTime, type MessageKey, type Translate } from '@cupula/i18n';
 import { useT } from '@cupula/i18n/react';
 import { Badge, Spinner } from '@cupula/ui';
 import { useState, type ReactNode } from 'react';
+import type { GoogleConflictView } from '../../api/google-hooks.ts';
 
 /*
  * Linha de status da sincronização com o Google (contrato da fase 3, seções 7.2, 7.3 e 7.5).
@@ -82,9 +83,83 @@ export interface GoogleStatusLineProps {
   readonly syncing: boolean;
   /** Relógio dos testes; em produção, o do navegador. */
   readonly now?: number;
+  /**
+   * Conflitos resolvidos (2.6 e REV-3-10), já com o título do evento. Ausente ou vazia, a
+   * linha fica exatamente como era na fase 2.
+   */
+  readonly conflicts?: readonly GoogleConflictView[] | undefined;
 }
 
-export function GoogleStatusLine({ status, syncing, now }: GoogleStatusLineProps) {
+/** Quantos itens da lista curta aparecem sem abrir uma tela de histórico (2.6). */
+const CONFLICT_LIST_LIMIT = 10;
+
+export interface GoogleConflictsProps {
+  readonly items: readonly GoogleConflictView[];
+  /** Relógio dos testes; em produção, o do navegador. */
+  readonly now?: number | undefined;
+}
+
+/**
+ * Resultado dos conflitos de sincronização (2.6 e REV-3-10): a contagem das últimas 24 h ao
+ * lado do status e, num `<details>` nativo (teclado de graça), a lista curta com **título do
+ * evento, quem venceu e quando**. Nada de resolver à mão: o motor já decidiu; aqui só se conta.
+ *
+ * Sem conflito nas últimas 24 h, não aparece nada — a tela não ganha um "0" permanente.
+ */
+export function GoogleConflicts({ items, now }: GoogleConflictsProps) {
+  const t = useT();
+  const [renderedAt] = useState(() => Date.now());
+  const clock = now ?? renderedAt;
+  const recent = items.filter((item) => {
+    // Relógio do navegador × relógio do servidor: um `resolvedAt` no futuro por alguns
+    // segundos continua sendo "das últimas 24 h"; o que fica de fora é o mais antigo.
+    const age = clock - item.resolvedAt;
+    return age < DAY_MS;
+  });
+  if (recent.length === 0) return null;
+  const shown = recent.slice(0, CONFLICT_LIST_LIMIT);
+
+  return (
+    <details className="min-w-0 text-md text-ink-2">
+      <summary className="flex cursor-pointer items-center gap-2 rounded-md py-0.5">
+        <Badge tone="warning" size="sm">
+          {t('settings.integrations.conflicts.count', { count: recent.length })}
+        </Badge>
+        <span className="text-sm text-ink-3">{t('settings.integrations.conflicts.open')}</span>
+      </summary>
+      <ul
+        aria-label={t('settings.integrations.conflicts.listLabel')}
+        className="mt-1.5 grid gap-1.5 pl-1"
+      >
+        {shown.map((item) => (
+          <li key={item.id} className="text-sm">
+            <bdi className="font-medium text-ink">
+              {item.title ?? t('settings.integrations.conflicts.unknownTitle')}
+            </bdi>{' '}
+            <span>
+              {item.winner === 'remote'
+                ? t('settings.integrations.conflicts.remoteWon')
+                : t('settings.integrations.conflicts.localWon')}
+            </span>
+            {', '}
+            <span title={formatDateTime(item.resolvedAt)}>
+              {t('settings.integrations.conflicts.when', {
+                date: formatDateTime(item.resolvedAt),
+              })}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {recent.length > shown.length ? (
+        <p className="mt-1 text-sm text-ink-3">
+          {t('settings.integrations.conflicts.more', { count: recent.length - shown.length })}
+        </p>
+      ) : null}
+    </details>
+  );
+}
+
+export function GoogleStatusLine({ status, syncing, now, conflicts }: GoogleStatusLineProps) {
   const t = useT();
   // O relógio é lido uma vez por montagem: o `aria-live` não recalcula a cada tecla digitada.
   const [renderedAt] = useState(() => Date.now());
@@ -173,23 +248,26 @@ export function GoogleStatusLine({ status, syncing, now }: GoogleStatusLineProps
   };
 
   return (
-    <div
-      role="status"
-      aria-live="polite"
-      aria-label={t('settings.integrations.status.label')}
-      className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5 text-md text-ink-2"
-    >
-      {main()}
-      {status.pendingPushes > 0 ? (
-        <Badge tone="info" size="sm">
-          {t('settings.integrations.pendingPushes', { count: status.pendingPushes })}
-        </Badge>
-      ) : null}
-      {status.unsupportedSeries > 0 ? (
-        <Badge tone="warning" size="sm">
-          {t('settings.integrations.unsupportedSeries', { count: status.unsupportedSeries })}
-        </Badge>
-      ) : null}
+    <div className="grid min-w-0 gap-1.5">
+      <div
+        role="status"
+        aria-live="polite"
+        aria-label={t('settings.integrations.status.label')}
+        className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5 text-md text-ink-2"
+      >
+        {main()}
+        {status.pendingPushes > 0 ? (
+          <Badge tone="info" size="sm">
+            {t('settings.integrations.pendingPushes', { count: status.pendingPushes })}
+          </Badge>
+        ) : null}
+        {status.unsupportedSeries > 0 ? (
+          <Badge tone="warning" size="sm">
+            {t('settings.integrations.unsupportedSeries', { count: status.unsupportedSeries })}
+          </Badge>
+        ) : null}
+      </div>
+      <GoogleConflicts items={conflicts ?? []} now={clock} />
     </div>
   );
 }

@@ -22,6 +22,7 @@ import {
 } from '@cupula/ui';
 import { Check, ExternalLink } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
+import { useGoogleConflictItems } from '../../api/google-hooks.ts';
 import { LoadError, LoadingRows } from '../query-state.tsx';
 import {
   GoogleCalendarPicker,
@@ -36,8 +37,9 @@ import { SettingsCard } from './parts.tsx';
  *
  * Todos os estados da 7.3 moram aqui: sem `.env`, desconectado, conectando, conectado,
  * sincronizando, erro e `reconnect_required`; mais o caso de nenhum calendário escolhido.
- * O componente é de apresentação — as consultas, as mutações e os avisos ficam na seção
- * (`integrations.tsx`), que é quem conhece os hooks.
+ * As consultas e mutações de conexão ficam na seção (`integrations.tsx`), que é quem conhece
+ * os hooks do Google; a única consulta daqui é a dos conflitos resolvidos (2.6 e REV-3-10),
+ * porque a linha de status é deste cartão e a seção não a monta.
  *
  * Regras que valem teste: nenhum texto vindo do Google vira HTML (tudo é texto React, com
  * `<bdi>` no nome do calendário); nenhum token aparece na tela; a cor é sempre a paleta da
@@ -222,6 +224,9 @@ function ConnectedCard({
   const [deleteEvents, setDeleteEvents] = useState(false);
 
   const connected = status.status === 'connected';
+  // REV-3-10 e 2.6: o resultado dos conflitos mora na linha de status; o cartão é quem tem o
+  // status e os hooks. A lista é curta e só existe quando há conflito resolvido.
+  const conflicts = useGoogleConflictItems(20, connected);
   const selected = calendars.filter((calendar) => calendar.isSelected);
   const syncHelp = !connected
     ? t('settings.integrations.syncBlockedHelp')
@@ -258,7 +263,12 @@ function ConnectedCard({
           </Badge>
         </div>
 
-        <GoogleStatusLine key={status.lastSyncAt ?? 'never'} status={status} syncing={syncing} />
+        <GoogleStatusLine
+          key={status.lastSyncAt ?? 'never'}
+          status={status}
+          syncing={syncing}
+          conflicts={conflicts.items}
+        />
 
         {status.status === 'reconnect_required' ? (
           <div
