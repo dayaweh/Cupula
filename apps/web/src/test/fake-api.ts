@@ -1,5 +1,7 @@
 import {
   DEFAULT_SETTINGS,
+  GOOGLE_LIMITS,
+  GOOGLE_SCOPES,
   PAGE_ATTACHED_LIMIT,
   TASK_VIEWS,
   agendaFeedQuerySchema,
@@ -10,6 +12,8 @@ import {
   editorDocSchema,
   eventCreateInputSchema,
   eventScopeQuerySchema,
+  googleCalendarsInputSchema,
+  googleDisconnectInputSchema,
   routineCheckInputSchema,
   routineCreateInputSchema,
   routineStepsInputSchema,
@@ -33,6 +37,16 @@ import {
   type EventStatus,
   type EventSummary,
   type FileMeta,
+  type GoogleAccessRole,
+  type GoogleAccountStatus,
+  type GoogleCalendar,
+  type GoogleConflict,
+  type GoogleConflictReason,
+  type GoogleConflictWinner,
+  type GoogleErrorCode,
+  type GoogleSyncOutcome,
+  type GoogleSyncResult,
+  type GoogleStatus,
   type Job,
   type LifeArea,
   type NoteDbField,
@@ -255,6 +269,60 @@ interface FakeRoutineCheckRecord {
   stepId: string;
   day: string;
   checkedAt: number;
+}
+
+/* ---------- Fase 3: Google Calendar ---------- */
+
+/**
+ * Estado da integração com o Google no fake, com os seis estados que a tela precisa
+ * distinguir: não configurado (`configured = false`), desconectado, conectado, sincronizando
+ * (`holdGoogleSync`), erro (`error`/`lastSyncResult`) e `reconnect_required`.
+ */
+export interface FakeGoogleState {
+  /** `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` no `.env` (2.2). */
+  configured: boolean;
+  status: GoogleAccountStatus;
+  accountEmail: string | null;
+  connectedAt: number | null;
+  scopes: string[];
+  lastSyncAt: number | null;
+  lastSyncResult: GoogleSyncOutcome | null;
+  error: { code: GoogleErrorCode; at: number } | null;
+  pendingPushes: number;
+  unsupportedSeries: number;
+  nextPollAt: number | null;
+  /** Última sincronização manual, para a trava de 10 s (2.5). */
+  lastManualSyncAt: number | null;
+  /** `false` simula o `revoke` que falhou na desconexão (2.11). */
+  revokeAllowed: boolean;
+  /** Calendários remotos conhecidos, com escolha e espelho local (2.9). */
+  calendars: GoogleCalendar[];
+  /** Conflitos resolvidos, do mais recente para o mais antigo (2.6). */
+  conflicts: GoogleConflict[];
+  /** Contadores da próxima rodada; nulo = derivados da fila. */
+  nextSync: GoogleSyncResult | null;
+}
+
+/** Opções de `addGoogleCalendar`, só para preparar o estado dos testes. */
+export interface FakeGoogleCalendarOptions {
+  googleCalendarId?: string;
+  accessRole?: GoogleAccessRole;
+  isPrimary?: boolean;
+  isSelected?: boolean;
+  palette?: CalendarPalette;
+  localCalendarId?: string | null;
+}
+
+/** Opções de `addGoogleConflict`; calendário e evento saem do estado quando omitidos. */
+export interface FakeGoogleConflictOptions {
+  calendarId?: string;
+  eventId?: string;
+  googleEventId?: string | null;
+  winner?: GoogleConflictWinner;
+  reason?: GoogleConflictReason;
+  fields?: readonly string[];
+  localUpdatedAt?: number;
+  remoteUpdatedAt?: number;
 }
 
 /**
@@ -700,6 +768,25 @@ export class FakeApi {
   routines: FakeRoutineRecord[] = [];
   routineSteps: FakeRoutineStepRecord[] = [];
   routineChecks: FakeRoutineCheckRecord[] = [];
+  /** Fase 3: conexão, calendários remotos, conflitos e contadores do Google (5.1). */
+  google: FakeGoogleState = {
+    configured: true,
+    status: 'disconnected',
+    accountEmail: null,
+    connectedAt: null,
+    scopes: [],
+    lastSyncAt: null,
+    lastSyncResult: null,
+    error: null,
+    pendingPushes: 0,
+    unsupportedSeries: 0,
+    nextPollAt: null,
+    lastManualSyncAt: null,
+    revokeAllowed: true,
+    calendars: [],
+    conflicts: [],
+    nextSync: null,
+  };
   /** Respostas forçadas por rota (`"POST /tags"`), no lugar do comportamento normal. */
   readonly forced = new Map<string, Reply>();
   /** Respostas forçadas só quando a chamada satisfaz o predicado (ex.: documento enviado). */
@@ -707,6 +794,10 @@ export class FakeApi {
   readonly calls: FakeCall[] = [];
   now = Date.UTC(2026, 10, 13, 15, 0);
   #nextId = 1;
+  /** Sequência do `state` do OAuth falso; nunca reutiliza (2.2). */
+  #nextGoogleState = 1;
+  /** Portão de `POST /sync`: enquanto existir, a rota fica pendente (estado "sincronizando"). */
+  #googleSyncGate: { promise: Promise<void>; release: () => void } | null = null;
 
   id(): string {
     const id = `00000000-0000-7000-8000-${this.#nextId.toString(16).padStart(12, '0')}`;
@@ -1045,6 +1136,113 @@ export class FakeApi {
     const step = this.routineSteps.find((item) => item.id === stepId && item.deletedAt === null);
     if (!step) throw new Error('Passo inexistente no fake.');
     this.#writeCheck(step.routineId, stepId, day, true);
+  }
+
+  /* ---------- Estado inicial do Google Calendar, para os testes ---------- */
+
+  /** Calendário remoto pronto; `selectable` segue o papel de acesso (2.1). */
+  addGoogleCalendar(summary: string, options: FakeGoogleCalendarOptions = {}): GoogleCalendar {
+    const accessRole = options.accessRole ?? 'owner';
+    const calendar: GoogleCalendar = {
+      googleCalendarId: options.googleCalendarId ?? `cal-${this.google.calendars.length + 1}`,
+      summary,
+      accessRole,
+      isPrimary: options.isPrimary ?? false,
+      selectable: accessRole === 'owner',
+      isSelected: options.isSelected ?? false,
+      palette: options.palette ?? 'blue',
+      localCalendarId: options.localCalendarId ?? null,
+    };
+    if (calendar.isSelected && !calendar.selectable) {
+      throw new Error('Calendário compartilhado não pode ser escolhido no fake.');
+    }
+    this.google.calendars.push(calendar);
+    return calendar;
+  }
+
+  /** Conta conectada, com os dois escopos concedidos e o poll agendado (2.2). */
+  connectGoogle(accountEmail = 'dono@exemplo.com'): void {
+    this.google.status = 'connected';
+    this.google.accountEmail = accountEmail;
+    this.google.connectedAt = this.now;
+    this.google.scopes = [...GOOGLE_SCOPES];
+    this.google.error = null;
+    this.google.nextPollAt = this.now + GOOGLE_LIMITS.pollIntervalMs;
+  }
+
+  /** Conta que precisa reconectar: acesso revogado ou token inválido (4.3). */
+  requireGoogleReconnect(code: GoogleErrorCode = 'unauthorized'): void {
+    this.google.status = 'reconnect_required';
+    this.google.error = { code, at: this.now };
+    this.google.lastSyncResult = 'error';
+    this.google.nextPollAt = null;
+  }
+
+  /** Última rodada terminou em erro, com a conta ainda conectada (7.3). */
+  setGoogleError(code: GoogleErrorCode): void {
+    this.google.error = { code, at: this.now };
+    this.google.lastSyncResult = 'error';
+  }
+
+  /** Conflito resolvido pronto, para a tela de status (2.6). */
+  addGoogleConflict(options: FakeGoogleConflictOptions = {}): GoogleConflict {
+    const calendar = this.calendars.find((item) => item.deletedAt === null);
+    const event = this.events.find((item) => item.deletedAt === null);
+    const conflict: GoogleConflict = {
+      id: this.id(),
+      calendarId: options.calendarId ?? calendar?.id ?? this.id(),
+      eventId: options.eventId ?? event?.id ?? this.id(),
+      googleEventId: options.googleEventId ?? null,
+      localUpdatedAt: options.localUpdatedAt ?? this.now - 1_000,
+      remoteUpdatedAt: options.remoteUpdatedAt ?? this.now,
+      winner: options.winner ?? 'remote',
+      reason: options.reason ?? 'both_changed',
+      fields: [...(options.fields ?? [])],
+      resolvedAt: this.now,
+    };
+    this.google.conflicts.unshift(conflict);
+    return conflict;
+  }
+
+  /**
+   * Segura o próximo `POST /sync` (estado "sincronizando" na tela). Devolve a função que
+   * libera a resposta; sem chamá-la, a chamada fica pendente de propósito.
+   */
+  holdGoogleSync(): () => void {
+    let release: () => void = () => undefined;
+    const promise = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    this.#googleSyncGate = { promise, release };
+    return () => {
+      if (this.#googleSyncGate?.promise === promise) this.#googleSyncGate = null;
+      release();
+    };
+  }
+
+  /** `GET /integrations/google/status`, derivado do estado acima (5.2). */
+  googleStatus(): GoogleStatus {
+    return {
+      configured: this.google.configured,
+      connected: this.google.status === 'connected',
+      status: this.google.status,
+      accountEmail: this.google.accountEmail,
+      connectedAt: this.google.connectedAt,
+      scopes: [...this.google.scopes],
+      lastSyncAt: this.google.lastSyncAt,
+      lastSyncResult: this.google.lastSyncResult,
+      error: this.google.error,
+      calendars: {
+        total: this.google.calendars.length,
+        selected: this.google.calendars.filter((item) => item.isSelected).length,
+        readOnly: this.google.calendars.filter(
+          (item) => item.accessRole === 'reader' || item.accessRole === 'freeBusyReader',
+        ).length,
+      },
+      pendingPushes: this.google.pendingPushes,
+      unsupportedSeries: this.google.unsupportedSeries,
+      nextPollAt: this.google.nextPollAt,
+    };
   }
 
   /* ---------- Apoio de Anotações ---------- */
@@ -2062,16 +2260,33 @@ export class FakeApi {
     this.calls.push(call);
     if (this.offline) return Promise.reject(new TypeError('Failed to fetch'));
 
-    const reply = this.#route(method, path, url.searchParams, body, headers, init.body, call);
-    return Promise.resolve(
-      new Response(reply.raw ? reply.raw.text : JSON.stringify(reply.body), {
-        status: reply.status,
-        headers: {
-          'Content-Type': reply.raw ? reply.raw.contentType : 'application/json',
-          ...reply.headers,
-        },
-      }),
-    );
+    // "Sincronizando": a resposta de `POST /sync` só sai quando o teste liberar o portão.
+    const gate = this.#googleSyncGate;
+    if (method === 'POST' && path === '/integrations/google/sync' && gate !== null) {
+      return gate.promise.then(() =>
+        this.#reply(method, path, url, body, headers, init.body, call),
+      );
+    }
+    return Promise.resolve(this.#reply(method, path, url, body, headers, init.body, call));
+  }
+
+  #reply(
+    method: string,
+    path: string,
+    url: URL,
+    body: unknown,
+    headers: Headers,
+    requestBody: RequestInit['body'],
+    call: FakeCall,
+  ): Response {
+    const reply = this.#route(method, path, url.searchParams, body, headers, requestBody, call);
+    return new Response(reply.raw ? reply.raw.text : JSON.stringify(reply.body), {
+      status: reply.status,
+      headers: {
+        'Content-Type': reply.raw ? reply.raw.contentType : 'application/json',
+        ...reply.headers,
+      },
+    });
   }
 
   #password(body: unknown): Reply | null {
@@ -3867,6 +4082,129 @@ export class FakeApi {
 
     if (route === 'GET /agenda/sources') return ok({ items: this.#agendaSources() });
     if (route === 'GET /agenda/feed') return this.#agendaFeed(query);
+
+    /* ---------- Google Calendar (fase 3, seção 5.1) ---------- */
+
+    if (route === 'GET /integrations/google/status') return ok(this.googleStatus());
+
+    if (route === 'POST /integrations/google/connect') {
+      if (!this.google.configured) {
+        return fail(
+          409,
+          'invalid_state',
+          'Faltam GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET no .env. Veja o README.',
+        );
+      }
+      const state = `fake-state-${this.#nextGoogleState}`;
+      this.#nextGoogleState += 1;
+      return ok({
+        authorizationUrl: `https://accounts.google.com/o/oauth2/v2/auth?client_id=fake-client&response_type=code&code_challenge=fake-challenge&code_challenge_method=S256&state=${state}`,
+        expiresAt: this.now + GOOGLE_LIMITS.oauthStateTtlMs,
+      });
+    }
+
+    if (route === 'GET /integrations/google/calendars') {
+      if (this.google.status !== 'connected') {
+        return fail(409, 'invalid_state', 'Conecte o Google antes de ver os calendários.');
+      }
+      return ok({ items: this.google.calendars.map((item) => ({ ...item })) });
+    }
+
+    if (route === 'PUT /integrations/google/calendars') {
+      if (this.google.status !== 'connected') {
+        return fail(409, 'invalid_state', 'Conecte o Google antes de escolher calendários.');
+      }
+      const parsed = googleCalendarsInputSchema.safeParse(body);
+      if (!parsed.success) {
+        return fail(400, 'validation_error', 'Escolha de calendários inválida.');
+      }
+      const choices = new Map(parsed.data.items.map((item) => [item.googleCalendarId, item]));
+      if (
+        choices.size !== this.google.calendars.length ||
+        this.google.calendars.some((item) => !choices.has(item.googleCalendarId))
+      ) {
+        return fail(400, 'validation_error', 'A escolha precisa incluir todos os calendários.');
+      }
+      for (const calendar of this.google.calendars) {
+        const choice = choices.get(calendar.googleCalendarId);
+        if (choice === undefined) continue;
+        if (choice.isSelected && !calendar.selectable) {
+          return fail(
+            400,
+            'validation_error',
+            'Calendário compartilhado: o escopo mínimo não dá acesso.',
+          );
+        }
+        calendar.isSelected = choice.isSelected;
+        if (choice.palette !== undefined) calendar.palette = choice.palette;
+        // Escolher liga o calendário-espelho local; desmarcar não apaga (2.9 e 2.11).
+        if (choice.isSelected && calendar.localCalendarId === null) {
+          calendar.localCalendarId = this.id();
+        }
+      }
+      return ok({ items: this.google.calendars.map((item) => ({ ...item })) });
+    }
+
+    if (route === 'POST /integrations/google/sync') {
+      if (this.google.status !== 'connected') {
+        return fail(409, 'invalid_state', 'Conecte o Google antes de sincronizar.');
+      }
+      if (
+        this.google.lastManualSyncAt !== null &&
+        this.now - this.google.lastManualSyncAt < GOOGLE_LIMITS.manualSyncGapMs
+      ) {
+        const retryAfterMs =
+          GOOGLE_LIMITS.manualSyncGapMs - (this.now - this.google.lastManualSyncAt);
+        return {
+          status: 429,
+          body: {
+            error: {
+              code: 'rate_limited',
+              message: 'Aguarde antes de sincronizar de novo.',
+              details: { retryAfterMs },
+            },
+          },
+          headers: { 'Retry-After': String(Math.ceil(retryAfterMs / 1_000)) },
+        };
+      }
+      const result: GoogleSyncResult = this.google.nextSync ?? {
+        pulled: 0,
+        pushed: this.google.pendingPushes,
+        conflicts: 0,
+        skipped: 0,
+        errors: 0,
+      };
+      this.google.lastManualSyncAt = this.now;
+      this.google.lastSyncAt = this.now;
+      this.google.pendingPushes = Math.max(0, this.google.pendingPushes - result.pushed);
+      this.google.lastSyncResult =
+        result.errors > 0 ? 'error' : this.google.pendingPushes > 0 ? 'partial' : 'ok';
+      if (result.errors === 0) this.google.error = null;
+      this.google.nextPollAt = this.now + GOOGLE_LIMITS.pollIntervalMs;
+      return ok(result);
+    }
+
+    if (route === 'POST /integrations/google/disconnect') {
+      if (this.google.status !== 'connected') {
+        return fail(409, 'invalid_state', 'O Google já está desconectado.');
+      }
+      const parsed = googleDisconnectInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Pedido de desconexão inválido.');
+      this.google.status = 'disconnected';
+      this.google.accountEmail = null;
+      this.google.connectedAt = null;
+      this.google.scopes = [];
+      this.google.error = null;
+      this.google.nextPollAt = null;
+      this.google.lastManualSyncAt = null;
+      return ok({ revoked: this.google.revokeAllowed, events: 0, kept: parsed.data.keepEvents });
+    }
+
+    if (route === 'GET /integrations/google/conflicts') {
+      const raw = Number(query.get('limit') ?? '50');
+      const limit = Number.isFinite(raw) ? Math.min(50, Math.max(1, Math.trunc(raw))) : 50;
+      return ok({ items: this.google.conflicts.slice(0, limit) });
+    }
 
     return fail(404, 'not_found', 'Rota não encontrada.');
   }
