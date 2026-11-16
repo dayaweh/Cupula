@@ -403,30 +403,51 @@ describe('orçamento agregado de iterações (SEG-2-01)', () => {
     return id;
   }
 
-  it('400 séries DAILY de 1970 respondem em menos de 200 ms, com truncated e páginas sem perda', () => {
+  it('400 séries DAILY de 1970 gastam no máximo o orçamento de candidatos, com truncated e páginas sem perda', () => {
     const now = env.clock.now();
-    for (let index = 0; index < 400; index += 1) {
+    const series = 400;
+    for (let index = 0; index < series; index += 1) {
       ancientSeries(index, 'FREQ=DAILY');
     }
     const base: AgendaFeedQuery = {
       from: now,
       to: now + 62 * DAY_MS,
       sources: ['events'],
-      limit: 400,
+      limit: series,
     };
 
-    // O corte de trabalho acontece antes do teto de séries: cada página reexpande a mesma
-    // janela, então o conjunto é determinístico. Mede a melhor de três (máquina sob carga).
-    let full = feed(base);
-    let elapsed = Number.POSITIVE_INFINITY;
-    for (let round = 0; round < 3; round += 1) {
-      const startedAt = performance.now();
-      full = feed(base);
-      elapsed = Math.min(elapsed, performance.now() - startedAt);
-    }
-    expect(elapsed).toBeLessThan(200);
+    // Prova de **trabalho**, não de relógio (SEG-2-01): o observador conta os candidatos que o
+    // `rrule` percorreu em cada série. Cronometrar media a máquina — o mesmo trabalho já
+    // apareceu como 306 ms na suíte inteira contra ~120 ms isolado, e o teste falhava por isso.
+    const candidates: number[] = [];
+    const counting = createAgendaService(core, createDefaultAgendaRegistry(core), {
+      onSeriesWork: (count) => {
+        candidates.push(count);
+      },
+    });
+
+    const startedAt = performance.now();
+    const full = counting.feed(ctx, base);
+    const elapsed = performance.now() - startedAt;
+    // Teto folgado: pega regressão de ordem de grandeza (100x), não a variação de 1,5x de uma
+    // máquina sob carga. A prova do orçamento são os contadores abaixo, não este número.
+    expect(elapsed).toBeLessThan(5_000);
+
     expect(full.truncated).toBe(true);
     expect(full.items.length).toBeGreaterThan(0);
+
+    // O avanço de `dtstart` faz a série de 1970 custar só a janela: 62 dias dão no máximo 63
+    // candidatos, nunca os ~20 000 dias desde 1970 (SEG-2-01).
+    expect(candidates.length).toBeGreaterThan(0);
+    const biggestSeries = Math.max(...candidates);
+    expect(biggestSeries).toBeLessThanOrEqual(63);
+    // O corte de trabalho chega antes do teto de 400 séries: o feed para de expandir.
+    expect(candidates.length).toBeLessThan(series);
+    // Soma dos candidatos de todas as séries: sem orçamento nem avanço de `dtstart` seriam
+    // ~400 x 63 = 25 200; aqui nunca passa do orçamento agregado, e o único candidato acima
+    // da fatia é a sonda que prova o corte, como o `limit + 1` dos itens.
+    const expanded = candidates.reduce((total, count) => total + count, 0);
+    expect(expanded).toBeLessThanOrEqual(AGENDA_ITERATION_BUDGET + 1);
 
     // A paginação não repete nem perde ocorrência anterior ao corte: o cursor percorre
     // exatamente o mesmo conjunto truncado, em ordem.
@@ -434,7 +455,7 @@ describe('orçamento agregado de iterações (SEG-2-01)', () => {
     let cursor: string | undefined;
     for (let page = 0; ; page += 1) {
       expect(page).toBeLessThan(20);
-      const result = feed({
+      const result = counting.feed(ctx, {
         ...base,
         limit: 100,
         ...(cursor === undefined ? {} : { cursor }),

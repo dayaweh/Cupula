@@ -41,6 +41,18 @@ export interface AgendaService {
   sources(ctx: Ctx): AgendaSourceList;
 }
 
+/**
+ * Ganchos de observação do serviço, usados **só por teste** desde a SEG-2-01.
+ *
+ * O teste do orçamento precisa provar trabalho (quantos candidatos o `rrule` percorreu), não
+ * relógio: cronometrar a consulta mede a máquina, e sob carga o mesmo trabalho "leva" 10x mais.
+ * Produção chama `createAgendaService(core)` e não informa nada — o comportamento é o mesmo.
+ */
+export interface AgendaServiceOptions {
+  /** Recebe, por série expandida, quantos candidatos o `rrule` percorreu nesta consulta. */
+  readonly onSeriesWork?: (candidates: number) => void;
+}
+
 /** Chave do cursor do feed: a mesma tupla da ordenação (4.6). */
 interface FeedCursor {
   readonly start: number;
@@ -131,6 +143,7 @@ export function createDefaultAgendaRegistry(core: Core): AgendaRegistry {
 export function createAgendaService(
   core: Core,
   registry: AgendaRegistry = createDefaultAgendaRegistry(core),
+  options: AgendaServiceOptions = {},
 ): AgendaService {
   return {
     feed(ctx, query) {
@@ -162,7 +175,7 @@ export function createAgendaService(
         // sem trabalho (SEG-2-01).
         const reserve = (providers.length - index - 1) * AGENDA_MIN_SOURCE_ITERATIONS;
         const share = Math.max(1, workRemaining - reserve);
-        const work = createRecurrenceWork(share);
+        const work = createRecurrenceWork(share, options.onSeriesWork);
         let items: AgendaOccurrence[];
         try {
           items = provider.expand(ctx, range, { limit, remaining, work });

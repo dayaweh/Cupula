@@ -679,28 +679,35 @@ describe('poda do histórico (4.8 e 6.4)', () => {
 describe('orçamento por rodada do horizonte (SEG-2-01)', () => {
   const BUDGET = 500;
 
-  /** Série antiga (1970) com uma ocorrência anual dentro dos próximos 30 dias. */
-  function ancientYearlySeries(index: number, month: number, dayOfMonth: number): string {
+  /**
+   * Insere `count` séries antigas em lotes de 100 (uma transação por lote, como uma
+   * restauração faria). Antes era um `insert` por série: com 1 000 séries o teste passava de
+   * 3 s e estourava o teto de 20 s do Vitest sob a suíte inteira — falha de relógio, não de
+   * regra. O volume e o que é afirmado continuam os mesmos.
+   */
+  function ancientYearlySeries(count: number, month: number, dayOfMonth: number): void {
     const now = env.clock.now();
-    const id = newId();
-    handle.db
-      .insert(events)
-      .values({
-        id,
-        userId: ctx.userId,
-        createdAt: now,
-        updatedAt: now,
-        calendarId,
-        title: `Antiga ${String(index)}`,
-        allDay: false,
-        startAt: 0,
-        endAt: 60 * MINUTE_MS,
-        timeZone: TZ,
-        rrule: `FREQ=YEARLY;BYMONTH=${String(month)};BYMONTHDAY=${String(dayOfMonth)}`,
-        reminderMinutes: [10],
-      })
-      .run();
-    return id;
+    const rrule = `FREQ=YEARLY;BYMONTH=${String(month)};BYMONTHDAY=${String(dayOfMonth)}`;
+    const rows = Array.from({ length: count }, (_, index) => ({
+      id: newId(),
+      userId: ctx.userId,
+      createdAt: now,
+      updatedAt: now,
+      calendarId,
+      title: `Antiga ${String(index)}`,
+      allDay: false,
+      startAt: 0,
+      endAt: 60 * MINUTE_MS,
+      timeZone: TZ,
+      rrule,
+      reminderMinutes: [10],
+    }));
+    for (let start = 0; start < rows.length; start += 100) {
+      handle.db
+        .insert(events)
+        .values(rows.slice(start, start + 100))
+        .run();
+    }
   }
 
   function pendingCount(): number {
@@ -711,52 +718,60 @@ describe('orçamento por rodada do horizonte (SEG-2-01)', () => {
       .all().length;
   }
 
-  it('1 000 séries antigas respeitam o orçamento e completam nas rodadas seguintes', () => {
-    const now = env.clock.now();
-    const day = formatDay(now + 5 * DAY_MS, TZ);
-    const month = Number(day.slice(5, 7));
-    const dayOfMonth = Number(day.slice(8, 10));
-    for (let index = 0; index < 1_000; index += 1) {
-      ancientYearlySeries(index, month, dayOfMonth);
-    }
+  it(
+    '1 000 séries antigas respeitam o orçamento e completam nas rodadas seguintes',
+    // Teto de harness, não meta de tempo: o que o teste prova está contado (rondas,
+    // `iterations` por rodada, lembretes criados). Criar 1 000 lembretes leva ~3 s isolado e
+    // já passou de 17 s com a suíte inteira mais carga na máquina; os 20 s padrão do Vitest
+    // são para teste comum, e um estouro ali não significava regressão nenhuma.
+    { timeout: 90_000 },
+    () => {
+      const now = env.clock.now();
+      const day = formatDay(now + 5 * DAY_MS, TZ);
+      const month = Number(day.slice(5, 7));
+      const dayOfMonth = Number(day.slice(8, 10));
+      ancientYearlySeries(1_000, month, dayOfMonth);
 
-    let cursor: HorizonCursor | null = null;
-    let rounds = 0;
-    let created = 0;
-    let iterations = 0;
-    for (;;) {
-      const result = refreshReminderHorizon(core, ctx, {
-        iterationBudget: BUDGET,
-        after: cursor,
-      });
-      rounds += 1;
-      expect(rounds).toBeLessThan(100);
-      expect(result.capped).toBe(false);
-      // A rodada nunca passa do orçamento de candidatos (SEG-2-01).
-      expect(result.iterations).toBeLessThanOrEqual(BUDGET);
-      created += result.created;
-      iterations += result.iterations;
-      cursor = result.nextCursor;
-      if (cursor === null) {
-        break;
+      let cursor: HorizonCursor | null = null;
+      let rounds = 0;
+      let created = 0;
+      let iterations = 0;
+      for (;;) {
+        const result = refreshReminderHorizon(core, ctx, {
+          iterationBudget: BUDGET,
+          after: cursor,
+        });
+        rounds += 1;
+        expect(rounds).toBeLessThan(100);
+        expect(result.capped).toBe(false);
+        // A rodada nunca passa do orçamento de candidatos (SEG-2-01).
+        expect(result.iterations).toBeLessThanOrEqual(BUDGET);
+        created += result.created;
+        iterations += result.iterations;
+        cursor = result.nextCursor;
+        if (cursor === null) {
+          break;
+        }
       }
-    }
 
-    // Completou em mais de uma rodada e não perdeu lembrete: uma pendência por série.
-    expect(rounds).toBeGreaterThan(1);
-    expect(iterations).toBeLessThanOrEqual(rounds * BUDGET);
-    expect(created).toBe(1_000);
-    expect(pendingCount()).toBe(1_000);
-  });
+      // Completou em mais de uma rodada e não perdeu lembrete: uma pendência por série.
+      expect(rounds).toBeGreaterThan(1);
+      expect(iterations).toBeLessThanOrEqual(rounds * BUDGET);
+      // Prova de trabalho, não de relógio (SEG-2-01): cada série de 1970 custa **um** candidato,
+      // porque a expansão avança o `dtstart` até a janela. Sem esse avanço seriam ~56 por série
+      // (um por ano desde 1970), ou ~56 000 no total; aqui o total é o número de séries.
+      expect(iterations).toBe(1_000);
+      expect(created).toBe(1_000);
+      expect(pendingCount()).toBe(1_000);
+    },
+  );
 
   it('o job grava o ponto de retomada e continua na rodada seguinte', async () => {
     const now = env.clock.now();
     const day = formatDay(now + 5 * DAY_MS, TZ);
     const month = Number(day.slice(5, 7));
     const dayOfMonth = Number(day.slice(8, 10));
-    for (let index = 0; index < 300; index += 1) {
-      ancientYearlySeries(index, month, dayOfMonth);
-    }
+    ancientYearlySeries(300, month, dayOfMonth);
 
     const jobId = newId();
     handle.db

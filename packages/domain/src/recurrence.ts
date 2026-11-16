@@ -128,11 +128,24 @@ export interface RecurrenceWork {
   remaining: number;
   /** `true` quando uma série pediu mais candidatos do que o orçamento tinha. */
   exhausted: boolean;
+  /**
+   * Observador de candidatos por série, só para teste (SEG-2-01). Produção nunca informa:
+   * é por aqui que o teste do feed prova **trabalho** (quantos candidatos cada série percorreu)
+   * em vez de cronometrar a consulta, que depende da máquina.
+   */
+  readonly onSeries?: ((candidates: number) => void) | undefined;
 }
 
 /** Cria um orçamento de trabalho com o teto informado (SEG-2-01). */
-export function createRecurrenceWork(limit: number): RecurrenceWork {
-  return { remaining: Math.max(0, Math.floor(limit)), exhausted: false };
+export function createRecurrenceWork(
+  limit: number,
+  onSeries?: (candidates: number) => void,
+): RecurrenceWork {
+  return {
+    remaining: Math.max(0, Math.floor(limit)),
+    exhausted: false,
+    ...(onSeries === undefined ? {} : { onSeries }),
+  };
 }
 
 /** Tetos da seção 6.4 que a expansão respeita. */
@@ -538,6 +551,9 @@ export function expandSeries(
   });
 
   if (work !== undefined) {
+    // Observador de teste antes de descontar: `generated` inclui o candidato de sonda que
+    // provou o corte, então o total observado é o trabalho real da consulta (SEG-2-01).
+    work.onSeries?.(generated);
     if (generated > work.remaining) {
       work.exhausted = true;
       work.remaining = 0;
