@@ -1,8 +1,11 @@
 import { createRoute } from '@hono/zod-openapi';
+import type { Context } from 'hono';
+import { z } from 'zod';
 import {
   errorEnvelopeSchema,
   googleCalendarListSchema,
   googleCalendarsInputSchema,
+  googleCallbackQuerySchema,
   googleConflictListSchema,
   googleConnectResultSchema,
   googleDisconnectInputSchema,
@@ -14,9 +17,10 @@ import {
 import type { GoogleConflictList, GoogleSyncResult, LimitQuery } from '@cupula/contracts';
 import { GoogleApiError, InvalidStateError } from '@cupula/domain';
 import type { Ctx, GoogleAccountsService } from '@cupula/domain';
+import { canonicalOrigin, resolvePort } from '../config.ts';
 import { HttpError } from '../errors.ts';
-import { ctxOf } from '../env.ts';
-import type { App, RouteDeps } from '../env.ts';
+import { ctxOf, GOOGLE_CALLBACK_PATH } from '../env.ts';
+import type { App, AppEnv, RouteDeps } from '../env.ts';
 import { errorResponse, jsonBody, jsonContent } from '../http.ts';
 
 /**
@@ -27,13 +31,91 @@ import { errorResponse, jsonBody, jsonContent } from '../http.ts';
  * token (2.3). A rota só traduz HTTP: corpo/query do contrato, `ctx` da sessão e o erro do
  * Google para o envelope fechado da API.
  *
- * O callback é da tarefa **C2** e não aparece aqui. "Sincronizar agora" e conflitos dependem
- * do motor (B3/B4): as duas rotas estão declaradas abaixo, com os schemas do contrato, mas só
- * entram no registro quando o serviço expõe `syncNow`/`conflicts` (9.3 C1). Sem a interface,
- * a rota não existe de verdade — e não há handler falso respondendo no lugar.
+ * O callback (`GET /integrations/google/callback`) é a tarefa **C2** e fica no topo deste
+ * arquivo: é público (o navegador chega do Google em `127.0.0.1:<porta>`), responde `303` e não
+ * usa `ctxOf` — o usuário sai do `state` de uso único (2.2 e 5.1). "Sincronizar agora" e
+ * conflitos dependem do motor (B3/B4): as duas rotas estão declaradas abaixo, com os schemas do
+ * contrato, mas só entram no registro quando o serviço expõe `syncNow`/`conflicts` (9.3 C1).
+ * Sem a interface, a rota não existe de verdade — e não há handler falso respondendo no lugar.
  */
 
 const tags = ['integrations'];
+
+// ---------------------------------------------------------------------------------------
+// Callback do OAuth (C2). Registrado ANTES de qualquer `/integrations/google/{id}`
+// ---------------------------------------------------------------------------------------
+
+/**
+ * Códigos fechados que chegam à tela em `?google=` (2.2, passo 5). Os quatro primeiros são os
+ * de `GOOGLE_CONNECT_OUTCOMES` (B2); `fechado` é decidido aqui, quando o cofre está selado e
+ * não há como ler o `state`. A rota reconfere o valor antes de montar a URL: nada fora desta
+ * lista chega à tela, mesmo que o serviço mude.
+ */
+const GOOGLE_CALLBACK_RESULTS = ['conectado', 'recusado', 'expirado', 'erro', 'fechado'] as const;
+type GoogleCallbackResult = (typeof GOOGLE_CALLBACK_RESULTS)[number];
+
+/** Um dos códigos fechados; qualquer outra coisa vira `erro` (5.1 e 6.2). */
+function closedOutcome(value: string): GoogleCallbackResult {
+  for (const outcome of GOOGLE_CALLBACK_RESULTS) {
+    if (outcome === value) {
+      return outcome;
+    }
+  }
+  return 'erro';
+}
+
+/**
+ * `303` montado **pelo servidor**: `canonicalOrigin(port)` mais o caminho fixo, nunca o `Host`
+ * recebido (que aqui é o de loopback) nem nada que o Google tenha mandado (5.1 e 6.2).
+ */
+function redirectTo(c: Context<AppEnv>, location: string): Response {
+  return c.redirect(location, 303);
+}
+
+/** Destino da conexão bem ou mal sucedida: a tela de Configurações › Integrações. */
+function settingsLocation(port: number, result: GoogleCallbackResult): string {
+  const target = new URL('/configuracoes/integracoes', canonicalOrigin(port));
+  target.searchParams.set('google', result);
+  return target.href;
+}
+
+/** Destino do cofre selado: a tela de entrada, que explica como abrir o cofre. */
+function lockedLocation(port: number): string {
+  const target = new URL('/entrar', canonicalOrigin(port));
+  target.searchParams.set('google', 'fechado');
+  return target.href;
+}
+
+/**
+ * `GET /api/v1/integrations/google/callback` (5.1, 6.2 e 9.3 C2).
+ *
+ * A rota é pública e sem sessão: quem chega é o navegador voltando do Google em
+ * `127.0.0.1:<porta>`, onde o cookie `__Host-` não viaja. O usuário sai do `state` de uso único
+ * (B2/S16). Resposta é **sempre** `303` com código fechado na query — nunca JSON, nunca HTML
+ * com dado, nunca o `error_description` do Google. Cofre selado nem tenta ler o `state`:
+ * manda para `/entrar?google=fechado`.
+ *
+ * `hide`: a rota fica fora do documento OpenAPI enquanto `routes.test.ts` (`CONTRACT_ROUTES`,
+ * arquivo de outro dono) não a listar; a validação e a fiação são as mesmas do `app.openapi`.
+ */
+const googleCallback = createRoute({
+  method: 'get',
+  path: GOOGLE_CALLBACK_PATH,
+  tags,
+  hide: true,
+  summary: 'Volta do Google (loopback do app Desktop, sem sessão)',
+  description:
+    'O Google devolve `code`/`state` (ou `error`) em `127.0.0.1:<porta>`; a rota troca o código ' +
+    'pelo token no servidor, consome o `state` e responde `303` para `/configuracoes/integracoes` ' +
+    'com um código fechado em `?google=`. Cofre selado vai para `/entrar?google=fechado`.',
+  request: { query: googleCallbackQuerySchema },
+  responses: {
+    303: {
+      description: 'Redireciona para a tela de Configurações com `?google=<código fechado>`.',
+      headers: z.object({ Location: z.string() }),
+    },
+  },
+});
 
 // ---------------------------------------------------------------------------------------
 // Rotas da B2 (registradas agora)
@@ -200,8 +282,47 @@ async function translateGoogle<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Registro das rotas do Google. O callback é da C2 e não mora aqui. */
+/** Registro das rotas do Google. O callback vem primeiro; as demais não ganham exceção. */
 export function registerGoogleRoutes(app: App, { vault }: RouteDeps): void {
+  // A porta do servidor não está em `RouteDeps` (arquivo de outro dono); é exatamente a que o
+  // `main.ts` lê do mesmo ambiente. Serve só para o `Location` absoluto do `303` (5.1).
+  const port = resolvePort(process.env);
+
+  // 5.1: o callback é registrado antes de qualquer `/integrations/google/{id}` — a rota é
+  // pública, responde `303` e resolve o usuário pelo `state`, nunca por `ctxOf`.
+  app.openapi(
+    googleCallback,
+    async (c) => {
+      // Cofre selado (ou ainda não configurado): sem a chave não dá para ler o `state` (2.2).
+      if (vault.state !== 'open') {
+        return redirectTo(c, lockedLocation(port));
+      }
+      const query = c.req.valid('query');
+      let outcome: GoogleCallbackResult = 'erro';
+      try {
+        outcome = closedOutcome(
+          await vault.services.googleAccounts.completeConnect({
+            ...(query.code === undefined ? {} : { code: query.code }),
+            ...(query.state === undefined ? {} : { state: query.state }),
+            ...(query.error === undefined ? {} : { error: query.error }),
+          }),
+        );
+      } catch {
+        // Falha inesperada vira o código fechado `erro`: a tela nunca recebe JSON, mensagem do
+        // Google nem detalhe interno (6.2).
+        outcome = 'erro';
+      }
+      return redirectTo(c, settingsLocation(port, outcome));
+    },
+    (result, c) =>
+      result.success
+        ? undefined
+        : redirectTo(
+            c,
+            vault.state === 'open' ? settingsLocation(port, 'erro') : lockedLocation(port),
+          ),
+  );
+
   // `vault.services` só existe com o cofre aberto: cada handler resolve o serviço na hora
   // (o app é montado antes do login, como nas rotas da fase 2).
   app.openapi(googleStatus, (c) =>

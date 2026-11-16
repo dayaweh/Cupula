@@ -2,7 +2,7 @@ import type { Context, MiddlewareHandler } from 'hono';
 import { getCookie, setCookie } from 'hono/cookie';
 import { LockedError, UnauthorizedError } from '@cupula/domain';
 import type { AuthenticatedSession, Clock, SessionGrant, Vault } from '@cupula/domain';
-import { API_PREFIX, isApiPath } from './env.ts';
+import { API_PREFIX, GOOGLE_CALLBACK_PATH, isApiPath } from './env.ts';
 import type { AppEnv } from './env.ts';
 
 /**
@@ -18,6 +18,11 @@ const PUBLIC_ROUTES = new Set([
   `GET ${API_PREFIX}/status`,
   `POST ${API_PREFIX}/auth/setup`,
   `POST ${API_PREFIX}/auth/login`,
+  // Fase 3 (2.2, passo 4, e 5.1 item 2): o Google devolve o navegador em `127.0.0.1:<porta>`,
+  // e o cookie `__Host-` de `cupula.localhost` não viaja para lá. O callback resolve o usuário
+  // pelo `state` de uso único (B2, S16), nunca pela sessão. É a única rota pública nova; o
+  // cofre selado é tratado na própria rota (`/entrar?google=fechado`).
+  `GET ${GOOGLE_CALLBACK_PATH}`,
 ]);
 
 /** Rotas que atendem com a sessão bloqueada. */

@@ -11,6 +11,7 @@ import {
   HOST,
   ORIGIN,
   PASSWORD,
+  PORT,
   readError,
   readJson,
   sessionCookie,
@@ -827,5 +828,157 @@ describe('S14: CSP final do documento e das respostas de arquivo', () => {
       (response) => response.headers.get('x-frame-options') === 'SAMEORIGIN',
     );
     expect(sameOrigin).toEqual([pdfResponse]);
+  });
+});
+
+/**
+ * Fase 3, 5.1 itens 1–3 e 9.3 C2 (teste de segurança S18). O callback do Google chega do
+ * navegador em `127.0.0.1:<porta>` — loopback do app Desktop —, sem o cookie `__Host-` de
+ * `cupula.localhost` e sem `Origin`. A exceção de `Host`/`Origin` é **estreita**: só `GET`, só o
+ * caminho exato e só esse `Host`. Nenhuma outra rota, método ou host a herda.
+ *
+ * Estes casos não falam com o Google: sem `state`, o serviço já responde `expirado`.
+ */
+describe('S18: callback do Google — exceção estreita de Host, método, caminho e Origin', () => {
+  const CALLBACK = `${API}/integrations/google/callback`;
+  const LOOPBACK = `127.0.0.1:${PORT}`;
+
+  it('GET no caminho exato com Host de loopback responde 303, sem sessão e com a resposta vazia', async () => {
+    const { app } = await signedIn();
+    // Sem cookie de sessão: a rota é pública e resolve o usuário pelo `state` (2.2, passo 4).
+    const response = await call(app, CALLBACK, { headers: { Host: LOOPBACK } });
+    expect(response.status).toBe(303);
+    expect(response.headers.get('location')).toBe(
+      `${ORIGIN}/configuracoes/integracoes?google=expirado`,
+    );
+    // Nunca JSON, nunca HTML e nunca corpo: só `Location`.
+    expect(response.headers.get('content-type')).toBeNull();
+    expect(response.headers.getSetCookie()).toEqual([]);
+    expect(await response.text()).toBe('');
+    expectSecurityHeaders(response);
+  });
+
+  it('o Location é do host canônico, não do Host recebido', async () => {
+    const { app } = await signedIn();
+    const response = await call(app, CALLBACK, { headers: { Host: LOOPBACK } });
+    const location = new URL(response.headers.get('location') ?? '');
+    expect(location.origin).toBe(ORIGIN);
+    expect(location.host).not.toContain('127.0.0.1');
+  });
+
+  it('query inválida também vira 303 fechado, nunca JSON (5.1 e 6.2)', async () => {
+    const { app } = await signedIn();
+    const response = await call(app, `${CALLBACK}?code=${'a'.repeat(600)}`, {
+      headers: { Host: LOOPBACK },
+    });
+    expect(response.status).toBe(303);
+    expect(response.headers.get('location')).toBe(
+      `${ORIGIN}/configuracoes/integracoes?google=erro`,
+    );
+    expect(response.headers.get('content-type')).toBeNull();
+    expect(await response.text()).toBe('');
+  });
+
+  it('a navegação que volta do Google (cross-site, navegação de documento, sem Origin) passa', async () => {
+    const { app } = await signedIn();
+    const response = await call(app, `${CALLBACK}?error=access_denied`, {
+      headers: {
+        Host: LOOPBACK,
+        'Sec-Fetch-Site': 'cross-site',
+        'Sec-Fetch-Mode': 'navigate',
+        'Sec-Fetch-Dest': 'document',
+      },
+    });
+    expect(response.status).toBe(303);
+    expect(response.headers.get('location')).toBe(
+      `${ORIGIN}/configuracoes/integracoes?google=expirado`,
+    );
+  });
+
+  it.each(['POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'])(
+    '%s no callback com Host de loopback continua 403',
+    async (method) => {
+      const { app } = await signedIn();
+      const response = await call(app, CALLBACK, { method, headers: { Host: LOOPBACK } });
+      expect(response.status).toBe(403);
+      // HEAD não tem corpo por definição; os outros saem no envelope de erro de sempre.
+      if (method !== 'HEAD') {
+        expect((await readError(response)).code).toBe('forbidden');
+      }
+      expectSecurityHeaders(response);
+    },
+  );
+
+  it.each([
+    `${API}/integrations/google/callback/`,
+    `${API}/integrations/google/callback/x`,
+    `${API}/integrations/google/callbac`,
+    `${API}/integrations/google/callbackx`,
+    `${API}/status`,
+    `${API}/integrations/google/status`,
+    `${API}/integrations/google/connect`,
+    `${API}/integrations/google/calendars`,
+    `${API}/integrations/google/disconnect`,
+    `${API}/tags`,
+  ])('%s com Host de loopback continua 403', async (target) => {
+    const { app } = await signedIn();
+    const response = await call(app, target, { headers: { Host: LOOPBACK } });
+    expect(response.status).toBe(403);
+    expect((await readError(response)).code).toBe('forbidden');
+  });
+
+  it.each([
+    ['127.0.0.1:9999'],
+    ['127.0.0.1'],
+    ['[::1]:4317'],
+    ['localhost:4317'],
+    ['127.0.0.1.evil.com'],
+    ['127.0.0.1:4317.evil.com'],
+    ['0.0.0.0:4317'],
+    ['cupula.localhost:9999'],
+    ['evil.com'],
+  ])('Host %s no callback não herda a exceção (403)', async (host) => {
+    const { app } = await signedIn();
+    const response = await call(app, CALLBACK, { headers: { Host: host } });
+    expect(response.status).toBe(403);
+  });
+
+  it('Host ausente no callback é 403', async () => {
+    const { app } = await signedIn();
+    const response = await call(app, CALLBACK, { headers: { Host: null } });
+    expect(response.status).toBe(403);
+  });
+
+  it.each([
+    ['https://evil.com'],
+    ['http://127.0.0.1:4317'],
+    ['http://localhost:4317'],
+    ['https://cupula.localhost:4317'],
+    ['http://cupula.localhost:9999'],
+    ['null'],
+  ])('Origin %s no callback de loopback é recusado (403)', async (origin) => {
+    const { app } = await signedIn();
+    const response = await call(app, CALLBACK, { headers: { Host: LOOPBACK, Origin: origin } });
+    expect(response.status).toBe(403);
+    expect((await readError(response)).code).toBe('forbidden');
+  });
+
+  it('com o cofre selado responde 303 para /entrar?google=fechado, nunca 401 nem JSON', async () => {
+    const { app, vault } = await signedIn();
+    vault.close();
+    const response = await call(app, `${CALLBACK}?code=codigo&state=qualquer`, {
+      headers: { Host: LOOPBACK },
+    });
+    expect(response.status).toBe(303);
+    expect(response.headers.get('location')).toBe(`${ORIGIN}/entrar?google=fechado`);
+    expect(response.headers.get('content-type')).toBeNull();
+    expect(await response.text()).toBe('');
+  });
+
+  it('o callback não abre exceção para o loopback fora da API (o 308 de sempre continua)', async () => {
+    const { app } = await signedIn();
+    const response = await call(app, '/entrar', { headers: { Host: LOOPBACK } });
+    expect(response.status).toBe(308);
+    expect(response.headers.get('location')).toBe(`${ORIGIN}/entrar`);
   });
 });

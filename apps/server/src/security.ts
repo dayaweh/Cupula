@@ -5,8 +5,8 @@ import { routePath } from 'hono/route';
 import { MAX_FILE_BYTES } from '@cupula/contracts';
 import { PayloadTooLargeError } from '@cupula/domain';
 import type { Logger } from '@cupula/domain';
-import { canonicalHost, canonicalOrigin, LEGACY_HOSTNAMES } from './config.ts';
-import { API_PREFIX, isApiPath } from './env.ts';
+import { canonicalHost, canonicalOrigin, LEGACY_HOSTNAMES, LOOPBACK_HOST } from './config.ts';
+import { API_PREFIX, GOOGLE_CALLBACK_PATH, isApiPath } from './env.ts';
 import type { AppEnv } from './env.ts';
 import { refused, unsupportedMediaType } from './errors.ts';
 
@@ -154,6 +154,38 @@ function isDocumentNavigation(c: Context<AppEnv>): boolean {
 }
 
 /**
+ * `Host` do callback do Google: **só** o loopback na porta do servidor (contrato da fase 3,
+ * 5.1 item 1). Sem `localhost`, sem outra porta, sem subdomínio e sem curinga. Na porta 80 o
+ * navegador omite a porta no `Host`, e `127.0.0.1` é o mesmo endereço — exatamente a regra que
+ * `legacyHosts` já usa para `cupula.localhost`.
+ */
+function loopbackHosts(port: number): Set<string> {
+  const hosts = new Set<string>([`${LOOPBACK_HOST}:${port}`]);
+  if (port === 80) {
+    hosts.add(LOOPBACK_HOST);
+  }
+  return hosts;
+}
+
+/**
+ * Exceção estreita do callback OAuth (fase 3, 2.2, 5.1 itens 1–3 e 9.3 C2): **só** `GET`, **só**
+ * o caminho exato e **só** o `Host` de loopback da porta do servidor.
+ *
+ * O Google devolve o navegador para `http://127.0.0.1:<porta>/api/v1/integrations/google/callback`
+ * (redirect de app Desktop é loopback), e o cookie `__Host-` de `cupula.localhost` não viaja
+ * para `127.0.0.1`. Por isso esta rota não depende de sessão nem de `Origin`: a prova é o
+ * `state` de uso único conferido no serviço (2.2 e 6.2). Qualquer variação — método, caminho ou
+ * host — continua `403`; nenhuma outra rota ganha a exceção (teste S18).
+ */
+export function isGoogleCallbackRequest(c: Context<AppEnv>, port: number): boolean {
+  return (
+    c.req.method === 'GET' &&
+    c.req.path === GOOGLE_CALLBACK_PATH &&
+    loopbackHosts(port).has(c.req.header('host')?.toLowerCase() ?? '')
+  );
+}
+
+/**
  * Lista fechada de `Host`: barra DNS rebinding (um domínio de fora apontado para 127.0.0.1).
  * Só `cupula.localhost:<porta>` é atendido. Abrir a página por `127.0.0.1` ou `localhost`
  * (GET ou HEAD fora de `/api`) recebe `308` para o mesmo caminho no nome canônico, montado
@@ -166,6 +198,12 @@ export function hostAllowlist(port: number): Middleware {
   return async (c, next) => {
     const host = c.req.header('host')?.toLowerCase();
     if (host === canonical) {
+      await next();
+      return;
+    }
+    // Fase 3 (5.1 item 1): o callback do Google responde direto no loopback, sem `308` e sem
+    // sessão. É a única exceção de `Host`; o resto do loopback continua `403` na `/api`.
+    if (isGoogleCallbackRequest(c, port)) {
       await next();
       return;
     }
@@ -207,7 +245,10 @@ export function originCheck(port: number): Middleware {
     }
     const site = c.req.header('sec-fetch-site')?.toLowerCase();
     const trusted = site === undefined || site === 'same-origin' || site === 'none';
-    if (!trusted && !isDocumentNavigation(c)) {
+    // O callback do Google chega como navegação `cross-site` e sem `Origin` (5.1 item 3); a
+    // exceção é a mesma do `Host` — só `GET`, caminho exato e loopback. `Origin` presente
+    // continua tendo de ser o canônico: um `Origin` hostil no callback é `403` (S18).
+    if (!trusted && !isDocumentNavigation(c) && !isGoogleCallbackRequest(c, port)) {
       throw refused();
     }
     await next();
