@@ -1,10 +1,8 @@
 # Progresso da Cúpula
 
-Atualizado em 15/11/2026. Este arquivo permite retomar o trabalho em qualquer sessão.
+Atualizado em 16/11/2026. Este arquivo permite retomar o trabalho em qualquer sessão.
 
-## Estado: fase 2 (calendário local, tarefas e rotinas) em andamento
-
-Contrato em `docs/contratos/fase-2.md` (commit `52e36c6`), perguntas respondidas (decisão 11). Construção em andamento pela onda 1 (A1 recorrência e tempo, A3 migração 0006).
+## Estado: fase 2 concluída; próxima é a fase 3 (Google Calendar), em outra sessão
 
 ### Fase 0 (fundação): concluída
 
@@ -28,12 +26,27 @@ Contrato: `docs/contratos/fase-1.md`. Arquitetura: seção "Anotações" de `doc
 - Testes no fechamento (15/11/2026): Vitest 95 arquivos / 1 497 testes verdes; e2e (Playwright) 95 passaram, 0 falharam, 19 pulados, em duas rodadas seguidas; 9 fluxos de Anotações e 28 baselines visuais (claro/escuro, 1280 e 360 px).
 - A verificação no navegador foi feita pelo QA (Chrome real, 1280 e 360 px, reteste de todos os achados) e pelo e2e; o orquestrador revisou as capturas, mas não fez uma passada manual própria antes de encerrar, a pedido do dono.
 
-## Próximos passos (fase 2: calendário local, tarefas e rotinas)
+### Fase 2 (calendário local, tarefas e rotinas): concluída
 
-1. Ler `docs/arquitetura.md`, `docs/contratos/fase-1.md` (como modelo de contrato) e este arquivo.
-2. Escrever `docs/contratos/fase-2.md` no mesmo formato (decisões, esquema, migração, serviços, rotas, testes de segurança, telas, pistas paralelas, perguntas ao dono).
-3. Levar as perguntas de produto ao dono antes de construir.
-4. Construir em pistas paralelas, depois auditoria de segurança, revisão de código, QA no Chrome, correções, e2e e baselines, documentação, resumo ao dono.
+Contrato: `docs/contratos/fase-2.md`. Arquitetura: seção "Calendário, tarefas e rotinas (fase 2)" de `docs/arquitetura.md` (inclui divergências contrato × código e limitações), ADRs 0009 e 0010.
+
+- Banco: migrações `0006_agenda` (calendários, eventos, exceções, tarefas, rotinas, `reminders.occurrence_at`), `0007` (`tasks.reminder_offset_minutes`) e `0008` (`due_key`, `priority_rank`).
+- Domínio e API: série + exceções expandidas na leitura (gramática RRULE fechada em `packages/contracts/src/rrule.ts`); feed único de agenda com provedores (eventos, tarefas, rotinas, lembretes), janela de 62 dias, cursor e `truncated`; revisão otimista (`409`); escopos `this|following|all`; desfazer (inclusive de ocorrência arrastada); lembretes por ocorrência com horizonte de 30 dias e jobs `agenda.reminder_horizon` e `agenda.prune` (2 anos); vínculo nota ↔ item por `page_id`; calendário "Pessoal" criado ao abrir o cofre.
+- Telas: `/calendario` com mês, semana, dia e agenda (FullCalendar 6.1.22, MIT), abas de tarefas e rotinas, diálogos de evento, escopo, recorrência, fuso e conflito; arrastar e redimensionar com desfazer; Agenda de hoje e Tarefas do dia na Início; painel de itens ligados na nota e checklist → tarefa; paleta de comandos abre o dia certo; configurações do calendário.
+- Integrações I1–I11 (seção 2.16 do contrato), com testes de integração e e2e.
+- CSP: a da fase 1 mais só o hash da string vazia em `style-src` (o FullCalendar injeta um `<style>` vazio e usa CSSOM); `@font-face` de ícones removido no adaptador. `unsafe-inline` em `style-src` não voltou.
+- Desempenho (`docs/medicoes/fase-2.md`): feed de mês cheio (767 ocorrências) p95 45 ms (meta 80 ms); concluir tarefa p95 7 ms; bloco `/calendario/*` 396 kB.
+- Segurança (`docs/seguranca/fase-2.md`): 0 crítico/alto, 2 médios; corrigidos, menos a parte aceita do SEG-2-01 (sem orçamento agregado de iterações por consulta).
+- Revisão (`docs/revisao/fase-2.md`): 20 achados corrigidos; REV-2-07 (setas dentro da grade) aceito.
+- QA no Chrome (`docs/qa/fase-2.md`): 18 achados no total (13 + 5 do reteste), todos corrigidos (último lote no commit `80c21da`).
+- Testes no fechamento (16/11/2026): Vitest 154 arquivos / 2 193 testes verdes; e2e 152 passaram, 0 falharam, 76 pulados, em duas rodadas seguidas; 3 specs novos (13 fluxos de calendário, 12 de integração, 32 baselines visuais).
+
+## Próximos passos (fase 3: Google Calendar)
+
+1. Ler este arquivo, `docs/arquitetura.md` (seções das fases 1 e 2) e `docs/contratos/fase-2.md` como modelo de contrato.
+2. Escrever `docs/contratos/fase-3.md` no mesmo formato, com a seção de integração (decisão 10). Atenção: Google envolve rede e OAuth; nada sai da máquina sem o dono habilitar.
+3. Levar as perguntas ao dono, cada uma com recomendação, antes de construir.
+4. Construir em pistas paralelas, depois segurança, revisão, QA no Chrome, correções, e2e e baselines, documentação, resumo ao dono.
 
 ## Como relançar os subagentes (Orca + OpenCode)
 
@@ -44,6 +57,7 @@ Contrato: `docs/contratos/fase-1.md`. Arquitetura: seção "Anotações" de `doc
 - Acompanhar: `orchestration check --run <run>`, `orchestration reply --id <msg>`, `orchestration send --to dispatch:<ctx> ...`, `orchestration worker-read --dispatch <ctx> --json`.
 - O CLI do Orca sai com código 255 mesmo quando dá certo; confira o `"ok":true`. No PowerShell 5.1, aspas duplas dentro de `--body` quebram o argumento: aponte para um arquivo de especificação em vez disso.
 - Encerrar cada worker com `orchestration worker-release --dispatch <ctx>` assim que o trabalho dele for aprovado e commitado.
+- Sessões fantasmas do OpenCode: o app Desktop mantém um servidor compartilhado (`opencode-cli serve --service`), e as sessões continuam rodando nele depois que o terminal fecha (e retomam após reiniciar). Isso gerou escritores duplicados e mensagens trocadas na fase 2. Mitigação usada: toda especificação começa com "ATENÇÃO: esta é uma sessão nova. Ignore qualquer tarefa ou conversa de sessões anteriores…", e terminais sobrando são fechados; conferir os arquivos antes de commitar. Correção definitiva proposta, aguardando o dono: acrescentar `--standalone` em `~\.local\bin\opencode.cmd` (servidor próprio por instância).
 - Cada especificação termina com as regras comuns: português, Node `.ts` com extensão, só arquivos listados, sem `npm install`, sem git que altere o repositório, nunca a pasta `data/`, verificação antes do `worker_done`. Só um agente por vez roda `npm run build`/`npm run e2e` (eles usam `apps/web/dist`); os outros usam build temporário.
 
 ## Como rodar
@@ -77,12 +91,12 @@ Contrato: `docs/contratos/fase-1.md`. Arquitetura: seção "Anotações" de `doc
 
 - GitHub: o `gh` não está autenticado neste computador. Para criar o repositório privado e ativar o CI, rodar `gh auth login`.
 - Apagar as pastas `C:\localhost` e `C:\127.0.0.1`, criadas por engano durante a auditoria de segurança da fase 0 (cópias cifradas de um backup de teste, sem dados reais).
+- Autorizar (ou não) o `--standalone` no `opencode.cmd` (ver "Como relançar os subagentes").
 
 ## Achados abertos e adiados
 
 - `npm audit`: avisos moderados só em dependências de desenvolvimento (`drizzle-kit`, `minimatch`). Não entram no app em execução.
 - QA-0-04: fuso horário e moeda nas Configurações.
-- Recorrência de lembretes (`rrule`) é guardada, mas ainda não é expandida: fase 2.
 - Nota perto do teto de 512 KiB salva com p95 ~61 ms (volume de JSON, não validação).
 - Bloco de Anotações com ~790 kB (~242 kB gzip), acima do aviso de 500 kB do Vite; é lazy e não pesa a Tela Inicial.
 - Leitor de tela real (NVDA/VoiceOver) não foi testado; a acessibilidade foi conferida por papéis, nomes e teclado.
@@ -90,13 +104,18 @@ Contrato: `docs/contratos/fase-1.md`. Arquitetura: seção "Anotações" de `doc
 - Linhas antigas de `activity_log` com texto extraído de arquivo são limpas na leitura (API e exportação), não no banco.
 - Grafo: para evitar sobreposição, alguns nós de uma cadeia ficam sem rótulo no desenho (o nome aparece no foco e na lista ao lado); o layout com poucos nós ainda espalha muito. Melhorar numa fase futura.
 - Modelos: o bloco de banco de dados dentro de um modelo mostra só a configuração, sem dados (decisão da D8).
+- Fase 2, limitações aceitas (detalhes em `docs/arquitetura.md`): sem setas dentro da grade do FullCalendar (REV-2-07; a visão de agenda é o caminho acessível); cada página do feed reexpande a janela inteira (parte do SEG-2-01); `GET /events` pode devolver menos que o `limit`; "carregar mais" da grade e filtro por tag não exercitados pelo QA; o hash do `<style>` vazio vale para qualquer `<style>` vazio (risco baixo, em `SECURITY.md`).
+- `e2e/tests/08-notificacoes` falhou 2 vezes de forma intermitente durante a fase 2 (lê o contador do sino antes da consulta resolver); passou nas rodadas finais.
 - Métodos de serviço sem rota nem tela (REV-1-14): mapeados em `docs/revisao/fase-1.md`, ficam para as fases que os usarem.
 
 ## Próximas fases
 
-2 Calendário local, tarefas e rotinas · 3 Google Calendar · 4 Metas e Hábitos · 5 Finanças · 6 Projetos · 7 Pessoas (CRM) · 8 Viagens · 9 Quadro dos Sonhos · 10 Início, busca, diário, revisão semanal · 11 MCP e chat · 12 Automações e integrações · 13 Módulos extras e insights · 14 Auditoria final, Tauri e documentação.
+3 Google Calendar · 4 Metas e Hábitos · 5 Finanças · 6 Projetos · 7 Pessoas (CRM) · 8 Viagens · 9 Quadro dos Sonhos · 10 Início, busca, diário, revisão semanal · 11 MCP e chat · 12 Automações e integrações · 13 Módulos extras e insights · 14 Auditoria final, Tauri e documentação.
 
 ## Ideias futuras
 
 - Baselines visuais com tolerância menor nas telas de nota (a de 1% não pegou os marcadores de lista sumidos).
 - Fórmulas e relações no banco de dados do bloco, se fizer falta (hoje travado em 7 tipos e 4 visões).
+- Extrair o CSS do FullCalendar para um arquivo do app e tirar o hash do `<style>` vazio da CSP (recomendação do spike da fase 2).
+- Navegação por setas dentro da grade do calendário, se o FullCalendar permitir no futuro.
+- Orçamento agregado de iterações por consulta no feed de agenda.
