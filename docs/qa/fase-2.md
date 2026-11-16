@@ -407,3 +407,184 @@ Depois do commit `9d6ab6d` e das correções ainda não commitadas, a árvore fo
 | QA-2-13 — CSP da fonte          | **Sem o erro** nas telas visitadas | `log-50.txt`/`log-50b.txt` sem entradas de console                                                             |
 
 Os demais achados foram conferidos de passagem na build B e continuam: QA-2-06 (a tarefa concluída não aparece e não há "Reabrir" — `qa2-50e-tarefas-build2.png`), QA-2-07 (o detalhe da tarefa continua com `reminderOffsetMinutes: null` e sem campo na tela) e QA-2-10 (a lista de controles de Tarefas não tem filtro). QA-2-05, QA-2-08, QA-2-09, QA-2-11 e QA-2-12 não foram refeitos na build B: as telas de Configurações, o item de lembrete, o chip do mês, o diálogo e o destino de rotina estão entre os arquivos que a árvore em trabalho modificou, e a árvore continua em movimento. Como ela ainda não fechou, a recomendação é repetir esta rodada inteira depois do fechamento, com `npm start` de verdade.
+
+## Reteste
+
+Data: 15/11/2026, à noite. Base: `7713e5b` — as três correções (`488a72b`, `124e028`, `7713e5b`) sobre a QA anterior —, com `apps/` e `packages/` iguais ao commit (a única mudança não commitada na árvore era de outro agente, em `e2e/`). Escopo: refazer os 13 achados, repetir o critério de pronto da seção 1 do contrato e as ligações da 2.16, conferir 360 px, tema escuro e console. Nenhum arquivo de `apps/` ou `packages/` foi alterado; o único arquivo do repositório tocado continua sendo este.
+
+### Como rodou
+
+1. **Build temporário**, nunca em `apps/web/dist` (`npm run e2e` de outro agente usa aquela pasta agora):
+
+   ```powershell
+   cd apps/web
+   npx vite build --outDir "$env:TEMP\opencode\qa2r\repo\apps\web\dist" --emptyOutDir
+   ```
+
+   `✓ built in 1.72s`. Cofre novo, em `%TEMP%\opencode\qa2r\data`; nada de `data/`.
+
+2. **QA-2-01, com o servidor de verdade**: `node apps/server/src/main.ts` na árvore, `CUPULA_PORT=4491` e `CUPULA_DATA_DIR` temporário. O processo subiu e respondeu:
+
+   ```
+   {"level":"info","message":"Servidor no ar.","url":"http://cupula.localhost:4491","port":4491,"state":"uninitialized"}
+   GET /api/v1/status → 200 {"state":"uninitialized","authenticated":false,"locked":false,"version":"0.0.0"}
+   GET /            → 200 (index do front) com a CSP do app
+   ```
+
+   Nada de gancho de módulo nem de lançador para o `rrule`: o `main.ts` do repositório sobe sozinho no Node 26.
+
+3. **A UI rodou no mesmo `main.ts`, sem uma linha alterada**, mas a partir de uma cópia em `%TEMP%\opencode\qa2r\repo\apps\server\src` (com `junction` para o `node_modules` do repositório e o `dist` temporário em `...\repo\apps\web\dist`): o `main.ts` sempre serve `apps/web/dist` e não tem variável para apontar outro `dist`, e essa pasta pertence ao e2e do outro agente. O código de app, rotas e serviços é o do repositório (os imports resolvem pelo `junction`); o que muda é só a pasta estática. Porta `4492`, `CUPULA_DATA_DIR` temporário.
+
+4. Chrome instalado via `@playwright/test` do workspace `e2e` (`channel: 'chrome'`, `pt-BR`, `America/Sao_Paulo`), scripts em `%TEMP%\opencode\qa2r\scripts`, capturas em `...\qa2r\shots` (`r*.png`, 76 arquivos), passos em `...\qa2r\passos.jsonl` (15 registros) e logs de console/rede por script em `...\qa2r\log-*.json`. Tudo descartável e fora do repositório.
+
+Nenhum `npm install`, `npx playwright install` ou `git` de escrita foi rodado; `package.json`/`package-lock.json` intocados.
+
+### Os 13 achados
+
+| Achado                                         | Status        | Evidência                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ---------------------------------------------- | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| QA-2-01 — o servidor real não sobe             | **Corrigido** | `node apps/server/src/main.ts` sobe e responde `200` em `/api/v1/status` e `/`; log acima. Na mesma hora, o e2e de outro agente mantinha dois servidores idênticos no ar (portas 4450 e 4451) com o mesmo comando.                                                                                                                                                                                                                                                      |
+| QA-2-02 — grade com altura zero                | **Corrigido** | Mês: `.fc` 622×**460** px, `.fc-scrollgrid` 622×460, `.fc-daygrid-body` 620×433, célula 89×72. Semana: `.fc` 622×**1240**, `.fc-timegrid-body` 620×1163, slot de 30 min = 24 px. Grade visível e utilizável nas quatro visões; `r10-mes-com-serie.png`, `r40-semana-antes.png`.                                                                                                                                                                                         |
+| QA-2-03 — sem criar calendário pela tela       | **Corrigido** | Barra lateral → "Novo calendário" → nome + cor (select de oito paletas) → "Estudos QA2R" vermelho criado; `GET /calendars` devolve `Pessoal:blue (padrão)` e `Estudos QA2R:red`. `r90-novo-calendario.png`, `r90-calendario-criado.png`.                                                                                                                                                                                                                                |
+| QA-2-04 — "só este" respondia 400              | **Corrigido** | Ocorrência de 24/11 renomeada para "Reunião semanal QA2R (só esta)" com "Só este"; o feed mostra a nova só nessa data e a série segue com `FREQ=WEEKLY;BYDAY=TU` e revisão própria. `r41-escopo-so-este.png`, `r41-semana-so-este.png`.                                                                                                                                                                                                                                 |
+| QA-2-05 — fuso e semana sem tela               | **Corrigido** | Configurações ganhou a seção **Calendário** com "A semana começa em" (domingo…sábado) e "Fuso do usuário" (sistema + lista IANA). `weekStartsOn: 1` → cabeçalho do mês `seg. … dom.` e semana `16/11–22/11`; `timeZone: Europe/Lisbon` gravado no servidor; volta a domingo/sistema depois. `r20-config-calendario.png`, `r20-semana-comeca-segunda.png`.                                                                                                               |
+| QA-2-06 — concluída não reabre                 | **Corrigido** | Nova aba **Concluídas**; concluir tira a tarefa de Hoje e ela aparece lá; o menu "Ações de …" agora tem **Reabrir** (além de Editar, Mover, Excluir) e reabrir devolve `status: open` e a tarefa à lista. `r50-concluidas.png`, `r50-menu-concluida.png`, `r50-depois-reabrir.png`.                                                                                                                                                                                     |
+| QA-2-07 — lembrete de tarefa sem campo         | **Corrigido** | O diálogo de tarefa tem **Lembrete** com "Sem lembrete", "Na hora", 5/10/15/30 min, 1 h, 2 h e 1 dia; a tarefa salva com `reminderOffsetMinutes: 10` e `dueAt` de 20/11 09:00. `r50-dialogo-tarefa.png`, `r50-tarefa-com-lembrete.png`.                                                                                                                                                                                                                                 |
+| QA-2-08 — lembrete avulso não abre nada        | **Corrigido** | Item do lembrete na agenda → `/?lembrete=<id>`; a linha da Início vem com `data-highlighted="true"`, rola até o centro e o foco cai em "Concluir: Lembrete avulso QA2R". A busca e a notificação usam o mesmo destino. `r60-lembrete-aberto.png`.                                                                                                                                                                                                                       |
+| QA-2-09 — fuso do evento divergente            | **Parcial**   | Mês e semana passaram a mostrar a hora **local** com a marca do fuso ("06:00 Consulta Lisboa QA2R · Lisbon"), coerente com o bloco das 06:00; mas a **agenda** continua em "09:00–10:00 (Europe/Lisbon)" e o próprio `aria-label` do chip do mês diz "09:00–10:00", enquanto o texto visível diz 06:00 — a mesma ocorrência ainda tem duas horas conforme a visão. `r95-mes-fuso.png`, `r95-semana-fuso.png`, `r95-agenda-fuso.png`.                                    |
+| QA-2-10 — sem filtro por tag nem por nota      | **Corrigido** | A lista de Tarefas ganhou **Filtrar por tag** (select) e **Filtrar por nota** (botão + seletor de nota por busca). Com "Nota QA2R" escolhida, "Sem data" passou a listar **só** o "Item de checklist QA2R" e deixou de listar "Tarefa da captura QA2R"; "Limpar filtros" aparece junto. Sem tags no cofre, o select de tag só tem "Todas as tags" — o filtro de tag não foi exercitado até o fim. `r81-seletor-nota.png`, `r101-filtro-nota-sem-data.png`.              |
+| QA-2-11 — `Escape` não devolve o foco          | **Corrigido** | 41 `Tab` até um evento, `Enter` abre o diálogo, `Escape` fecha e o foco volta ao **mesmo botão** ("10:00–11:00, Reunião semanal QA2R, evento do calendário Pessoal"). `r90-foco-depois-escape.png`.                                                                                                                                                                                                                                                                     |
+| QA-2-12 — busca abre rotina sem o dia          | **Parcial**   | O destino agora é `/calendario/rotinas?rotina=<id>&dia=2026-11-15`; a página abre "Hoje", destaca o bloco do dia e o editor da rotina. Mas `dia` é sempre **o dia de hoje** (`todayKeyNow()`), nunca o dia da ocorrência — o resultado da busca não carrega data. Para a ocorrência de hoje resolve; para outro dia, não. `r90-busca-rotina.png`.                                                                                                                       |
+| QA-2-13 — CSP bloqueia a fonte do FullCalendar | **Continua**  | Em toda visita a `/calendario` (mês, semana, dia e agenda, em 1280 e em 360) o console acusa de novo `Loading the font 'data:application/x-font-ttf;…' violates … "font-src 'self'"`. É o **único** erro de console das telas visitadas. Ele coincide com a grade voltar a ser desenhada — o mais provável é que, com a grade de 0 px, os ícones nem chegassem a ser pintados e a fonte nunca fosse pedida. `log-10.json`, `log-40.json`, `log-95.json`, `log-96.json`. |
+
+Resumo: **10 corrigidos**, **2 parciais** (QA-2-09 e QA-2-12) e **1 continua** (QA-2-13).
+
+### Critério de pronto da seção 1, repetido
+
+| Passo do critério                                            | Resultado                                                                                                                                                                                                                                                                                      |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cofre novo com o calendário padrão **"Pessoal"**             | ok: primeiro acesso criou a senha e o `GET /calendars` já devolveu `Pessoal:blue`, `isDefault: true`, `position: 0`, sem passar por tela nenhuma. `r00-inicio-cofre-novo.png`, `r00-calendario-cofre-novo.png`.                                                                                |
+| Criar evento **clicando num dia da grade**                   | ok: clique em 17/11 abriu "Novo evento" com 09:00–10:00; 10:00–11:00 + "Toda semana" + lembrete de 10 min + local gravou `FREQ=WEEKLY;BYDAY=TU`. `r40-mes-serie.png`.                                                                                                                          |
+| **Arrastar** a ocorrência na semana                          | ok: das 10:00 para as 12:00; aviso "Mudei só esta ocorrência" com **Desfazer**, anúncio `aria-live` "Reunião semanal QA2R movido para terça-feira, 12:00." e exceção `override` gravada (revisão 2 → origem em `recurrenceAt`, início 12:00). `r40-semana-arrastado.png`.                      |
+| **Desfazer** o arrasto                                       | ok: "de volta para terça-feira, 10:00", evento de volta ao lugar e o bloco com 47 px de novo (ver QA-2-15 sobre a exceção que fica). `r40-semana-desfeito.png`.                                                                                                                                |
+| **Redimensionar**                                            | ok: borda de baixo +30 min; bloco de 47 → 71 px, `endAt` 11:00 → 11:30 e desfazer devolve 47 px. `r40-semana-redimensionado.png`.                                                                                                                                                              |
+| Editar **"só este"**                                         | ok (QA-2-04).                                                                                                                                                                                                                                                                                  |
+| Apagar **"este e os próximos"**                              | ok: a série ficou `FREQ=WEEKLY;UNTIL=20261201T125959Z;BYDAY=TU` e o feed passou a listar só 17/11 e 24/11. `r41-escopo-apagar.png`, `r41-depois-apagar.png`.                                                                                                                                   |
+| **Notificação do lembrete** abrindo o evento                 | ok: lembrete `entityType: event` disparou em ~1 min; a notificação veio com `link: /calendario?evento=<id>&data=2026-11-15` e o clique abriu "Editar evento" na URL certa. `r60-sino.png`, `r60-notificacao-evento.png`.                                                                       |
+| Tarefas nas **quatro listas**                                | ok: Hoje ("Tarefa reabrir QA2R"), Próximos ("Tarefa de amanhã QA2R", "Tarefa com lembrete QA2R — sexta-feira, 09:00"), Atrasadas ("Tarefa atrasada QA2R — Atrasada ontem"), Sem data ("Tarefa da captura QA2R", "Item de checklist QA2R — Abrir nota") e Concluídas. `r97-listas-tarefas.png`. |
+| Concluir uma **tarefa recorrente** e vê-la voltar            | ok: "Tarefa diária QA2R" (todos os dias, hoje) → "Próxima em amanhã", segue `open` com `dueDate: 2026-11-16` e `FREQ=DAILY`. `r100-diaria-concluida.png`.                                                                                                                                      |
+| Rotina com **três passos**, dois marcados hoje, bloco no dia | ok: "Rotina da manhã QA2R", 07:00, 30 min, três passos; `GET /routines/today?date=2026-11-15` devolve `checked: 2, total: 3`; o bloco 07:00–07:30 aparece na agenda, no mês e na semana. `r70-dois-passos.png`, `r70-inicio-agenda.png`.                                                       |
+| Tudo junto no mês, com **cores e ícones distintos**          | ok: no mês e no tema escuro aparecem evento (azul), tarefa (âmbar), rotina (verde) e lembrete (âmbar-claro) com ícones próprios e os dois calendários. `r96-escuro-mes.png`.                                                                                                                   |
+
+### Integração 2.16
+
+| #   | Ligação                                                          | Resultado                                                                                                                                                                                                                                                                                             |
+| --- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| I1  | Lembrete avulso no calendário                                    | ok: "Lembrete avulso QA2R" (hoje 17:00) aparece na agenda do dia e na agenda de hoje da Início; ver QA-2-08.                                                                                                                                                                                          |
+| I2  | Lembrete de bloco de nota no calendário, abrindo a nota no bloco | ok: nota "Nota QA2R" com um parágrafo e um item de checklist; o popover "Lembrete" gravou `entityType: page` + `blockId` (16/11 09:00); o item apareceu na agenda de 16/11 e o clique levou a `/anotacoes/<id>#b-<blockId>` com o trecho realçado. `r80-popover-lembrete.png`, `r80-nota-aberta.png`. |
+| I3  | Lembrete avulso recorrente em cada ocorrência                    | ok: `FREQ=WEEKLY;BYDAY=MO` gerou 5 ocorrências entre 16/11 e 17/12 (16, 23, 30/11, 7 e 14/12), todas às 09:00; janela de 63 dias continua recusada com `400 validation_error`.                                                                                                                        |
+| I4  | Lembrete de item não duplica o item na grade                     | ok: lembrete preso à rotina e lembrete preso ao evento não criaram item no feed do dia (antes e depois idênticos; só o lembrete avulso e o de bloco viram linha).                                                                                                                                     |
+| I5  | Evento/tarefa/rotina ligados à nota, nos dois sentidos           | parcial: a tarefa do checklist nasce com `pageId` e o painel "Itens da nota" lista tarefa, evento e lembrete ligados; a purga (S11) não foi exercitada nesta rodada.                                                                                                                                  |
+| I6  | Checklist da nota vira tarefa                                    | ok: "Virar tarefa: Item de checklist QA2R" criou a tarefa com `pageId` da nota e ela aparece em "Sem data" e no filtro por nota. `r81-itens-da-nota.png`, `r81-tarefa-do-checklist.png`.                                                                                                              |
+| I7  | Captura rápida da Início cria tarefa                             | ok: destino "Tarefa" criou "Tarefa da captura QA2R" (`status: open`, sem prazo). `r60-captura-tarefa.png`.                                                                                                                                                                                            |
+| I8  | Busca global acha e abre evento, tarefa e rotina                 | ok: evento → `/calendario?evento=<id>` (abre "Editar evento"), tarefa → `/calendario/tarefas?tarefa=<id>`, rotina → `/calendario/rotinas?rotina=<id>&dia=…`; ver QA-2-12 e QA-2-18.                                                                                                                   |
+| I9  | Notificação abre o item certo                                    | ok: `link` montado pelo servidor (`/calendario?evento=<id>&data=2026-11-15`) e o clique abriu o diálogo do evento.                                                                                                                                                                                    |
+| I10 | Início mostra agenda e tarefas/rotinas do dia pelo mesmo feed    | ok: "Agenda de hoje" mostrou "1 rotina, 1 lembrete" com os blocos e "Tarefas e rotinas do dia" listou abertas, uma atrasada e a rotina com "2 de 3 passos". `r70-inicio-agenda.png`.                                                                                                                  |
+| I11 | Provedor novo sem mudar a rota                                   | não exercitado: é teste de domínio (`packages/domain`), fora do escopo desta rodada de tela.                                                                                                                                                                                                          |
+
+### 360 px, tema escuro e console
+
+- **360 px** (viewport 360×800, toque): `scrollWidth = clientWidth = 360` em Início, Calendário (agenda padrão), Mês, Semana, Dia, Tarefas e Rotinas — nenhuma rolagem horizontal. Mês vira lista de dias com pontos, semana e dia viram listas de dias com os itens; os alvos de toque continuam legíveis. `r96-360-*.png`.
+- **Tema escuro** em 1280 e em 360: alterna pelo seletor do cabeçalho (ou por `PATCH /settings`, no celular), persiste no servidor (`theme: dark`), a grade e as listas ficam legíveis e nada transborda. `r96-escuro-mes.png`, `r96-escuro-tarefas.png`, `r96-escuro-inicio.png`, `r97-360-escuro-*.png`.
+- **Console**: nenhum erro além do CSP da fonte do FullCalendar (QA-2-13), nenhum erro de `style-src`, nenhum `pageerror` e nenhuma requisição falha nas telas visitadas. O único 404 registrado foi um pedido meu, de `GET /pages/:id/content` (rota que não existe), feito pelo script de QA — não é da tela. `log-10.json`, `log-60.json`, `log-80.json`, `log-97.json`.
+
+### Achados novos
+
+Legenda igual à de cima. Todos com captura ou registro em `…\qa2r\`.
+
+#### QA-2-14 — A grade do mês anuncia 43 colunas para o leitor de tela (Baixa)
+
+**Onde provavelmente está:** `apps/web/src/pages/calendar/fullcalendar-adapter.tsx`, em `handleViewMount`: `aria-colcount` é o maior número de `td`/`th` de uma linha da tabela do FullCalendar — e o `daygrid` usa uma célula por dia **mais** as células de espaçamento, então o mês de sete colunas sai com 43.
+
+**Reproduzir:** abra `/calendario` (mês) e leia os atributos da tabela.
+
+**Esperado (7.6):** `role="grid"` com `aria-rowcount`/`aria-colcount` coerentes com a grade — 7 colunas no mês.
+
+**Obtido:** `role="grid"`, `aria-rowcount="9"` e **`aria-colcount="43"`**. O leitor de tela anuncia uma tabela de 43 colunas, e a navegação por célula fica sem referência de coluna.
+
+**Evidência:** medida em `log-10.json` (`{"role":"grid","rowcount":"9","colcount":"43"}`) e em `explo.json`.
+
+#### QA-2-15 — Desfazer um arrasto deixa uma exceção idêntica à série e trava aquela ocorrência (Média)
+
+**Onde provavelmente está:** o desfazer do gesto (`use-calendar-drag.ts` → `onMove` da casca) grava um `override` com `startAt`/`endAt` iguais aos da série, em vez de apagar a exceção (ou de gravá-la sem campos explícitos).
+
+**Reproduzir:**
+
+1. Arraste uma ocorrência de uma série na semana (17/11 das 10:00 para as 12:00).
+2. Clique em **Desfazer** no aviso.
+3. Abra o evento e mude a série inteira com **Todos** (por exemplo, 10:00 → 11:00).
+
+**Esperado:** depois do desfazer, a ocorrência volta a ser "a da série", sem linha própria; "Todos" move as ocorrências.
+
+**Obtido:** o desfazer **devolve o horário na tela**, mas deixa em `event_exceptions` um `override` com `startAt`/`endAt` explícitos iguais aos da série. Na sequência, "Todos" moveu a série para 11:00 e o feed mostrou **17/11 às 10:00 e as demais às 11:00**: a ocorrência ficou presa no horário antigo, sem nenhuma diferença visível que explique por quê. O resíduo também conta no teto de 500 exceções por série.
+
+**Evidência:** `log-40.json` (exceção com `startAt 1794920400000` = o `recurrenceAt`, depois do desfazer) e `log-99.json` (feed com `17/11 10:00` e `17/11 11:00` depois do "Todos"); capturas `r40-semana-desfeito.png` e `r40-semana-redimensionado.png`.
+
+#### QA-2-16 — O nome acessível do evento na grade não acompanha o arrasto (Baixa)
+
+**Onde provavelmente está:** o `aria-label` do evento é aplicado uma vez, no `handleEventMount` do adaptador; quando o feed re-renderiza a ocorrência com o horário novo, o atributo não é reescrito (as células do dia têm um efeito que reaplica o rótulo; os eventos não).
+
+**Reproduzir:** arraste um evento na semana e leia o `aria-label` do bloco depois que ele assentar no lugar novo.
+
+**Esperado (7.6):** o nome acompanha o item ("12:00–13:00, Reunião semanal QA2R, …").
+
+**Obtido:** o texto visível e a posição passam para 12:00–13:00, mas o `aria-label` continua "10:00–11:00, Reunião semanal QA2R, evento do calendário Pessoal". Quem usa leitor de tela ouve o horário antigo até a tela ser recarregada. Vale também para o redimensionar (QA-2-17).
+
+**Evidência:** `log-40.json` (`depoisArrasto.eventos[0].rotulo` com 10:00 e `top` de 780) e `r40-semana-arrastado.png`.
+
+#### QA-2-17 — Redimensionar anuncia "movido para" o mesmo horário (Cosmética)
+
+**Onde provavelmente está:** `use-calendar-drag.ts` usa `t('calendar.timeGrid.drag.announce')` para os dois gestos, sem distinguir mudança de horário de mudança de duração.
+
+**Reproduzir:** arraste a borda de baixo de um evento para aumentar a duração e escute o `aria-live` (`[data-drag-announcement]`).
+
+**Esperado (7.6):** um anúncio que diga o que mudou ("Dentista agora dura 1 h 30").
+
+**Obtido:** "Reunião semanal QA2R movido para terça-feira, 10:00." — o horário não mudou, só a duração; o anúncio sugere que o evento saiu do lugar.
+
+**Evidência:** `log-40.json` (`depoisResize.anuncio`) e `r40-semana-redimensionado.png`.
+
+#### QA-2-18 — A busca abre o evento sem o dia no destino (Baixa)
+
+**Onde provavelmente está:** `apps/web/src/shell/command-menu.tsx`, `hitDestination`: evento vai para `/calendario?evento=<id>`, sem `&data=<AAAA-MM-DD>`, enquanto a 2.14 pede o par.
+
+**Reproduzir:** `Ctrl+K`, busque um evento de outro dia e abra o resultado.
+
+**Esperado (2.14):** `/calendario?evento=<id>&data=<dia da ocorrência>`, com a grade no dia do evento.
+
+**Obtido:** `/calendario?evento=<id>`; o diálogo "Editar evento" abre certo, mas a grade fica no período de hoje, então o evento buscado não está à vista quando o diálogo fecha. O resultado da busca não carrega data (mesma raiz da QA-2-12).
+
+**Evidência:** `log-90.json` (`buscaEvento.url`) e `r99-busca-evento-sem-data.png`.
+
+### O que não foi coberto
+
+- **Filtro por tag de ponta a ponta:** o cofre de QA não tinha tags; o select existe e lista "Todas as tags", mas não houve tag para filtrar.
+- **Purga de nota com itens ligados (S11/I5):** é teste de domínio; só confirmei o caminho de leitura ("Itens da nota") e o `pageId` da tarefa criada do checklist.
+- **Editar "este e os próximos"** pela tela: repeti criar, arrastar, desfazer, "só este" e apagar "este e os próximos"; a edição de série com esse escopo ficou de fora (a de "só este" foi refeita).
+- **Notificação de tarefa e de rotina:** só a de evento foi disparada e aberta; o `link` das outras duas é coberto pelos testes de domínio (S13).
+- **Job do horizonte de lembretes (30 dias):** não observei a execução horária; os lembretes de item que usei foram criados pela tela/API.
+- **Navegação por setas dentro da grade**, larguras intermediárias (768–1024 px), Firefox/Edge/Safari e leitor de tela real continuam fora, como na rodada anterior.
+- **"Carregar mais" e `truncated`** do feed não foram exercitados.
+
+### Verificações do repositório
+
+- `npm run typecheck`: **exit 0** (inclui `tsconfig.web.json` e `e2e/tsconfig.json`).
+- `npx prettier --write docs/qa/fase-2.md` e `--check`: limpos.
+- `npx eslint`: não se aplica — o único arquivo desta tarefa é `.md`.
+- `npx vitest run`: **151 arquivos, 2 175 testes passando**, exit 0 (94,2 s).
+- `npm run e2e` **não** foi rodado por mim: outro agente está usando `apps/web/dist` e o e2e agora sobe o servidor de verdade (o que a QA-2-01 impedia).
+
+### Arquivos
+
+- `docs/qa/fase-2.md` (este arquivo), único do repositório.
+- Fora do repositório, em `C:\Users\Dã Yaweh\AppData\Local\Temp\opencode\qa2r\`: `repo\` (cópia de `apps/server` + `dist` temporário + `junction` para `node_modules`), `data\` (cofre de QA), `scripts\` (25 scripts), `shots\` (76 capturas), `passos.jsonl` e os `log-*.json`.
