@@ -17,6 +17,9 @@ const ALLOWED = [
   'services/activity.ts',
   'services/exporter.ts',
   'services/files.ts',
+  // Fase 3 (contrato 3.4): `calendar_oauth_states` e `calendar_outbox` são estado interno do
+  // motor, como `jobs` e `sessions`, e escrevem por `Core.transaction`, não por `mutate`.
+  'services/google-accounts.ts',
   'services/index.ts',
   'services/note-databases.ts',
   'services/page-versions.ts',
