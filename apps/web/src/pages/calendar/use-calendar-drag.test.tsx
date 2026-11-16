@@ -1,6 +1,6 @@
 ﻿import type { AgendaOccurrence } from '@cupula/contracts';
 import { ToastProvider } from '@cupula/ui';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { OccurrenceChange } from './fullcalendar-adapter.tsx';
@@ -121,6 +121,37 @@ function toasts(): HTMLElement {
   return screen.getByRole('region', { name: 'Avisos (F8)' });
 }
 
+/**
+ * Dispara o gesto e espera o que ele provoca: a promessa do `onMove` resolve no microtask (o
+ * hook não agenda timer nenhum) e o aviso do Radix monta no commit seguinte. Quando o `act`
+ * devolve, o anúncio e o aviso já estão no DOM, então as asserções não dependem de relógio.
+ *
+ * Antes daqui havia `waitFor`/`findBy*`, que param no teto de 1 000 ms do Testing Library
+ * (tempo de parede). Isolado, cada teste levava dezenas de milissegundos; na suíte inteira
+ * (quinze workers nos dezesseis núcleos) a mesma espera ficou várias vezes mais lenta e às
+ * vezes estourava o teto — a falha era de orçamento de relógio, não de estado, porque o gesto
+ * já tinha terminado quando o `act` devolve. Subir o teto só adiaria o problema: o `act`
+ * espera o commit, não o cronômetro. O aviso, aliás, some sozinho em 5 s — outro prazo de
+ * parede de que estas asserções não devem depender.
+ */
+async function dragAndSettle(): Promise<void> {
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Arrastar' }));
+    // Um giro de microtask: a continuação do `onMove` (já resolvido) roda aqui dentro.
+    await Promise.resolve();
+  });
+}
+
+/**
+ * Deixa virar commit um trabalho assíncrono já disparado por uma interação anterior (o
+ * desfazer do aviso, por exemplo): ele também só atravessa microtasks.
+ */
+async function flushUpdates(): Promise<void> {
+  await act(async () => {
+    await Promise.resolve();
+  });
+}
+
 describe('arrastar e redimensionar', () => {
   it('chama o mover com a ocorrência e o intervalo novo (2.10)', async () => {
     const onMove = vi.fn<MoveHandler>(() =>
@@ -129,11 +160,9 @@ describe('arrastar e redimensionar', () => {
     const { change, revert } = dragChange(event, sp(15, 10), sp(15, 11));
     renderProbe({ items: [event], change, onMove });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Arrastar' }));
+    await dragAndSettle();
 
-    await waitFor(() => {
-      expect(onMove).toHaveBeenCalledTimes(1);
-    });
+    expect(onMove).toHaveBeenCalledTimes(1);
     expect(onMove.mock.calls[0]?.[0]).toEqual({
       occurrence: event,
       start: sp(15, 10),
@@ -141,7 +170,7 @@ describe('arrastar e redimensionar', () => {
       allDay: false,
     });
     expect(revert).not.toHaveBeenCalled();
-    expect(await within(toasts()).findByText('Evento movido')).toBeInTheDocument();
+    expect(within(toasts()).getByText('Evento movido')).toBeInTheDocument();
     expect(screen.getByTestId('announcement').textContent).toContain(
       'Dentista movido para domingo, 10:00.',
     );
@@ -155,11 +184,8 @@ describe('arrastar e redimensionar', () => {
     const { change } = dragChange(event, sp(15, 9), sp(15, 10, 30));
     renderProbe({ items: [event], change, onMove });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Arrastar' }));
+    await dragAndSettle();
 
-    await waitFor(() => {
-      expect(screen.getByTestId('announcement').textContent).toContain('redimensionado');
-    });
     expect(screen.getByTestId('announcement').textContent).toBe(
       'Dentista redimensionado; agora termina às 10:30.',
     );
@@ -174,19 +200,17 @@ describe('arrastar e redimensionar', () => {
     const { change } = dragChange(event, sp(15, 11), sp(15, 12));
     renderProbe({ items: [event], change, onMove });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Arrastar' }));
+    await dragAndSettle();
 
-    expect(await within(toasts()).findByText('Mudei só esta ocorrência')).toBeInTheDocument();
+    expect(within(toasts()).getByText('Mudei só esta ocorrência')).toBeInTheDocument();
     expect(within(toasts()).getByText(/alterar a série toda/)).toBeInTheDocument();
 
     await user.click(within(toasts()).getByRole('button', { name: 'Desfazer' }));
-    await waitFor(() => {
-      expect(undo).toHaveBeenCalledTimes(1);
-    });
-    expect(await within(toasts()).findByText('Mudança desfeita')).toBeInTheDocument();
-    await waitFor(() => {
-      expect(screen.getByTestId('announcement').textContent).toContain('de volta para');
-    });
+    await flushUpdates();
+
+    expect(undo).toHaveBeenCalledTimes(1);
+    expect(within(toasts()).getByText('Mudança desfeita')).toBeInTheDocument();
+    expect(screen.getByTestId('announcement').textContent).toContain('de volta para');
   });
 
   it('409 descarta o gesto, avisa e não sobrescreve (2.8)', async () => {
@@ -194,12 +218,10 @@ describe('arrastar e redimensionar', () => {
     const { change, revert } = dragChange(event, sp(15, 11), sp(15, 12));
     renderProbe({ items: [event], change, onMove });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Arrastar' }));
+    await dragAndSettle();
 
-    await waitFor(() => {
-      expect(revert).toHaveBeenCalledTimes(1);
-    });
-    expect(await within(toasts()).findByText('O evento mudou em outra aba')).toBeInTheDocument();
+    expect(revert).toHaveBeenCalledTimes(1);
+    expect(within(toasts()).getByText('O evento mudou em outra aba')).toBeInTheDocument();
     expect(screen.getByTestId('announcement').textContent).toBe(
       'O evento mudou em outra aba. A grade foi recarregada.',
     );
@@ -210,12 +232,10 @@ describe('arrastar e redimensionar', () => {
     const { change, revert } = dragChange(event, sp(15, 11), sp(15, 12));
     renderProbe({ items: [event], change, onMove });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Arrastar' }));
+    await dragAndSettle();
 
-    await waitFor(() => {
-      expect(revert).toHaveBeenCalledTimes(1);
-    });
-    expect(await within(toasts()).findByText('Não deu para mover o evento')).toBeInTheDocument();
+    expect(revert).toHaveBeenCalledTimes(1);
+    expect(within(toasts()).getByText('Não deu para mover o evento')).toBeInTheDocument();
   });
 
   it('tarefa e rotina não se movem: nada é gravado (2.6)', async () => {
@@ -225,11 +245,11 @@ describe('arrastar e redimensionar', () => {
     const { change, revert } = dragChange(task, sp(15, 10), sp(15, 10, 30));
     renderProbe({ items: [task], change, onMove });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Arrastar' }));
+    await dragAndSettle();
 
     expect(revert).toHaveBeenCalledTimes(1);
     expect(onMove).not.toHaveBeenCalled();
-    expect(await within(toasts()).findByText('Só eventos se movem na grade')).toBeInTheDocument();
+    expect(within(toasts()).getByText('Só eventos se movem na grade')).toBeInTheDocument();
   });
 
   it('um gesto por vez: o segundo é descartado enquanto o primeiro não volta', async () => {
@@ -243,22 +263,19 @@ describe('arrastar e redimensionar', () => {
     const { change, revert } = dragChange(event, sp(15, 11), sp(15, 12));
     renderProbe({ items: [event], change, onMove });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Arrastar' }));
-    await waitFor(() => {
-      expect(screen.getByTestId('pending').textContent).toBe('sim');
-    });
+    await dragAndSettle();
+    expect(screen.getByTestId('pending').textContent).toBe('sim');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Arrastar' }));
+    await dragAndSettle();
     expect(revert).toHaveBeenCalledTimes(1);
     expect(onMove).toHaveBeenCalledTimes(1);
-    expect(
-      await within(toasts()).findByText('A mudança anterior ainda está indo'),
-    ).toBeInTheDocument();
+    expect(within(toasts()).getByText('A mudança anterior ainda está indo')).toBeInTheDocument();
 
-    settle({ status: 'moved', scope: 'all' });
-    await waitFor(() => {
-      expect(screen.getByTestId('pending').textContent).toBe('não');
+    await act(async () => {
+      settle({ status: 'moved', scope: 'all' });
+      await Promise.resolve();
     });
+    expect(screen.getByTestId('pending').textContent).toBe('não');
   });
 
   it('ocorrência que não é do feed é descartada sem toast', () => {
