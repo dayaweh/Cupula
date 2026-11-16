@@ -776,6 +776,39 @@ describe('série e exceções (2.7 e 2.8)', () => {
     expect(paths.some((requestPath) => requestPath.endsWith(`/events/${instanceId}`))).toBe(true);
   });
 
+  it('"só este" sem horário mantém a data da ocorrência no Google (achado do spike P0)', async () => {
+    // Na conta real, editar só o título da 2ª ocorrência mandava o início da série (a 1ª
+    // ocorrência) e o Google movia a instância para lá.
+    const id = seedSeries('series_1', true);
+    const exceptionId = newId();
+    handle.db
+      .insert(eventExceptions)
+      .values({
+        id: exceptionId,
+        userId: ctx.userId,
+        createdAt: START,
+        updatedAt: START,
+        eventId: id,
+        recurrenceAt: EVENT_START + DAY,
+        kind: 'override',
+        title: 'Só o título',
+        status: 'confirmed',
+        origin: 'local',
+      })
+      .run();
+    expect(enqueue(id)).toBe(true);
+
+    await runPush();
+    const instanceId = `series_1_${new Date(EVENT_START + DAY)
+      .toISOString()
+      .replace(/[-:]/gu, '')
+      .replace(/\.\d{3}Z$/u, 'Z')}`;
+    const remote = fake.getEvent(PRIMARY, instanceId);
+    expect(remote?.summary).toBe('Só o título');
+    expect(Date.parse(remote?.start.dateTime ?? '')).toBe(EVENT_START + DAY);
+    expect(Date.parse(remote?.end.dateTime ?? '')).toBe(EVENT_END + DAY);
+  });
+
   it('404 na instância cai no modo autônomo: EXDATE mais evento próprio (2.8)', async () => {
     const id = seedSeries('series_1', false);
     const exceptionId = insertOverride(id, EVENT_START + DAY);

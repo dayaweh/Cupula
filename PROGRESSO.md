@@ -2,9 +2,7 @@
 
 Atualizado em 16/11/2026. Este arquivo permite retomar o trabalho em qualquer sessão.
 
-## Estado: fase 3 (Google Calendar) em andamento
-
-Contrato em `docs/contratos/fase-3.md` (commit `e20f1ef`), perguntas respondidas (decisão 12). Construção pela onda 1 (A1 contratos, A2 migração 0009, B0 servidor falso do Google).
+## Estado: fase 3 (Google Calendar) concluída; próxima é a fase 4 (Metas e Hábitos)
 
 ### Fase 0 (fundação): concluída
 
@@ -43,10 +41,29 @@ Contrato: `docs/contratos/fase-2.md`. Arquitetura: seção "Calendário, tarefas
 - QA no Chrome (`docs/qa/fase-2.md`): 18 achados no total (13 + 5 do reteste), todos corrigidos (último lote no commit `80c21da`).
 - Testes no fechamento (16/11/2026): Vitest 154 arquivos / 2 193 testes verdes; e2e 152 passaram, 0 falharam, 76 pulados, em duas rodadas seguidas; 3 specs novos (13 fluxos de calendário, 12 de integração, 32 baselines visuais).
 
-## Próximos passos (fase 3: Google Calendar)
+### Fase 3 (Google Calendar): concluída
 
-1. Ler este arquivo, `docs/arquitetura.md` (seções das fases 1 e 2) e `docs/contratos/fase-2.md` como modelo de contrato.
-2. Escrever `docs/contratos/fase-3.md` no mesmo formato, com a seção de integração (decisão 10). Atenção: Google envolve rede e OAuth; nada sai da máquina sem o dono habilitar.
+Contrato: `docs/contratos/fase-3.md`. Arquitetura: seção "Integração com o Google Calendar (fase 3)" de `docs/arquitetura.md` (divergências contrato × código e limitações), ADR 0011. Passo a passo do Google Cloud: `README.md`, "Google Calendar (opcional)".
+
+- Antes de construir: fechado o resto do SEG-2-01 (orçamento agregado de iterações do feed e do horizonte de lembretes).
+- Banco: migração `0009_google_calendar` (6 tabelas: contas, calendários escolhidos, `state` do OAuth, fila de envio, conflitos, séries espelhadas; 5 colunas novas, sem rebuild). Subchave `cupula/tokens/v1`: só o refresh token vai ao disco, cifrado; o access token vive na memória e é zerado no bloqueio e no fechamento.
+- OAuth de app de computador com PKCE S256 e redirect de loopback; callback com exceção estreita em `security.ts` (só GET, caminho exato, Host `127.0.0.1:<porta>`). Escopos: `calendar.events.owned` + `calendar.calendarlist.readonly`, em `packages/domain/src/google/scopes.ts` (fora do bundle do front, S28).
+- Cliente HTTP sem dependência nova (fetch nativo, hosts fixos, sem redirect, timeout de 8 s, teto de resposta, `fields`). Motor: reconciliar → enviar (fila com hash e coalescência, `iCalUID`/`409`, `If-Match`/`412`) → puxar (`syncToken`, `410` → completa, páginas retomáveis) → espelho por instância (7 dias atrás a 120 à frente) para regra fora da gramática. Conflito: vence o mais recente, com registro. Jobs com trava por conta, orçamento e aviso no sino. Desconectar mantém os eventos por padrão.
+- Telas: Configurações › Integrações (conectar, escolher calendários, status, sincronizar agora, desconectar), calendário padrão, campo "Calendário" no diálogo de evento, marca de nuvem nos eventos do Google, linha de status com conflitos resolvidos nas últimas 24 h, sincronização ao voltar o foco (mínimo de 30 s).
+- Testes nunca falam com a rede: guarda global de rede nos dois projetos do Vitest e servidor falso do Google (`test-support/google-fake-server.ts`), também usado no e2e.
+- CSP inalterada desde a fase 2.
+- Desempenho (`docs/medicoes/fase-3.md`): feed com 50 séries importadas p95 20 ms (meta 80 ms); rodada incremental com 1.000 eventos p95 307 ms; "sincronizar agora" sem mudança 9,6 ms e 0 escrita; primeira completa com 5.000 itens 18,2 s.
+- Segurança (`docs/seguranca/fase-3.md`): 0 crítico/alto, 1 médio, 4 baixos, 3 informativos; corrigidos (ou aceitos com registro em `SECURITY.md`).
+- Revisão (`docs/revisao/fase-3.md`): 22 achados (1 alta, 9 médias, 12 baixas); corrigidos, menos REV-3-18 (sem link para o README, decisão do dono) e a segunda metade do REV-3-06 (aceita).
+- QA no Chrome (`docs/qa/fase-3.md`): 11 achados; corrigidos.
+- e2e: o S28 achou `googleapis.com` no bundle do front (escopos no pacote de contratos); corrigido.
+- Spike P0 na conta real (`docs/seguranca/fase-3-spike-p0.md`), só no calendário `Cupula teste`: id de instância, `EXDATE`, "este e os próximos" e `If-Match`/`412` passaram; `409 duplicate` só no servidor falso. Achou e corrigiu um bug: "só este" sem mudar horário mandava ao Google o início da primeira ocorrência.
+- Testes no fechamento (16/11/2026): Vitest 186 arquivos / 2 753 testes verdes; e2e 172 passaram, 0 falharam, 84 pulados, em duas rodadas seguidas; specs novos `google.spec.ts` (critério de pronto contra o servidor falso + varredura S28 do `dist`) e 12 baselines de Integrações.
+
+## Próximos passos (fase 4: Metas e Hábitos)
+
+1. Ler este arquivo, `docs/arquitetura.md` (seções das fases 1 a 3) e `docs/contratos/fase-3.md` como modelo de contrato.
+2. Escrever `docs/contratos/fase-4.md` no mesmo formato, com a seção de integração (decisão 10): hábitos e rotinas (ADR 0010), metas ligadas a tarefas e notas, o que aparece no calendário e na Início.
 3. Levar as perguntas ao dono, cada uma com recomendação, antes de construir.
 4. Construir em pistas paralelas, depois segurança, revisão, QA no Chrome, correções, e2e e baselines, documentação, resumo ao dono.
 
@@ -89,12 +106,14 @@ Contrato: `docs/contratos/fase-2.md`. Arquitetura: seção "Calendário, tarefas
 10. (15/11/2026) As áreas devem interagir entre si quando houver relação que faça sentido (ex.: lembretes, inclusive os de notas, aparecem no calendário). Todo contrato de fase tem uma seção de integração com as outras áreas.
 11. (15/11/2026) Fase 2: aceitas as 8 recomendações da seção 11 de `docs/contratos/fase-2.md` (tarefas e rotinas como abas de `/calendario`; CSP com hash do CSS do FullCalendar no app inteiro, e `unsafe-inline` em `style-src` só voltando ao dono se o hash falhar; semana no domingo, configurável; rotina ocupa bloco na grade; tarefa recorrente rola depois de concluir; lembretes de item 30 dias à frente com soneca por ocorrência; histórico de 2 anos; arrastar muda só a ocorrência, com desfazer).
 12. (16/11/2026) Fase 3: aceitas as 6 recomendações da seção 11.2 de `docs/contratos/fase-3.md` (rotina fica fora do Google nesta fase, publicação de mão única depois; ao desconectar, manter os eventos importados como cópia local, apagar como opção explícita; só calendários próprios, escopo mínimo `calendar.events.owned` + `calendar.calendarlist.readonly`; publicar o app do Google em "In production"; série com regra fora da gramática espelhada por instância em 120 dias; "enviar ao Google" de tarefas e lembretes fica para a fase 12). Spike P0 autorizado na conta real, só num calendário de teste, depois que o dono criar a credencial.
+13. (16/11/2026) O app do Google fica em "Testando", e não em "In production" como dizia a decisão 12: publicar exige logotipo, página inicial, política de privacidade e domínio, que um app local não tem. O dono é o único usuário de teste; a autorização expira a cada 7 dias e "Reconectar" resolve.
 
 ## Depende do dono do produto
 
 - GitHub: o `gh` não está autenticado neste computador. Para criar o repositório privado e ativar o CI, rodar `gh auth login`.
 - Apagar as pastas `C:\localhost` e `C:\127.0.0.1`, criadas por engano durante a auditoria de segurança da fase 0 (cópias cifradas de um backup de teste, sem dados reais).
 - Autorizar (ou não) o `--standalone` no `opencode.cmd` (ver "Como relançar os subagentes").
+- Decidir se a varredura de segredos (`scripts/scan-secrets.mjs`) pode ignorar valores sem aspas que são identificadores em código (hoje cada falso positivo é marcado com `scan-secrets: allow`). O orquestrador não mexe no scanner sem autorização.
 
 ## Achados abertos e adiados
 
@@ -109,11 +128,12 @@ Contrato: `docs/contratos/fase-2.md`. Arquitetura: seção "Calendário, tarefas
 - Modelos: o bloco de banco de dados dentro de um modelo mostra só a configuração, sem dados (decisão da D8).
 - Fase 2, limitações aceitas (detalhes em `docs/arquitetura.md`): sem setas dentro da grade do FullCalendar (REV-2-07; a visão de agenda é o caminho acessível); cada página do feed reexpande a janela inteira (custo limitado pelo orçamento agregado); `GET /events` pode devolver menos que o `limit`; "carregar mais" da grade e filtro por tag não exercitados pelo QA; o hash do `<style>` vazio vale para qualquer `<style>` vazio (risco baixo, em `SECURITY.md`).
 - `e2e/tests/08-notificacoes` falhou 2 vezes de forma intermitente durante a fase 2 (lê o contador do sino antes da consulta resolver); passou nas rodadas finais.
+- Fase 3, limitações aceitas (detalhes em `docs/arquitetura.md`): app do Google em "Testando" (reconectar a cada 7 dias); não dá para mover evento entre calendário local e do Google (o domínio não suporta); `409 duplicate` verificado só no servidor falso; LWW de ocorrência sem fila exigiria interface maior (REV-3-06, segunda metade); risco residual de página dominada por descrição gigante (SEG-3-02); com a conta desconectada, editar evento do espelho deixa envio pendente até reconectar (SEG-3-06).
 - Métodos de serviço sem rota nem tela (REV-1-14): mapeados em `docs/revisao/fase-1.md`, ficam para as fases que os usarem.
 
 ## Próximas fases
 
-3 Google Calendar · 4 Metas e Hábitos · 5 Finanças · 6 Projetos · 7 Pessoas (CRM) · 8 Viagens · 9 Quadro dos Sonhos · 10 Início, busca, diário, revisão semanal · 11 MCP e chat · 12 Automações e integrações · 13 Módulos extras e insights · 14 Auditoria final, Tauri e documentação.
+4 Metas e Hábitos · 5 Finanças · 6 Projetos · 7 Pessoas (CRM) · 8 Viagens · 9 Quadro dos Sonhos · 10 Início, busca, diário, revisão semanal · 11 MCP e chat · 12 Automações e integrações · 13 Módulos extras e insights · 14 Auditoria final, Tauri e documentação.
 
 ## Ideias futuras
 
@@ -121,3 +141,6 @@ Contrato: `docs/contratos/fase-2.md`. Arquitetura: seção "Calendário, tarefas
 - Fórmulas e relações no banco de dados do bloco, se fizer falta (hoje travado em 7 tipos e 4 visões).
 - Extrair o CSS do FullCalendar para um arquivo do app e tirar o hash do `<style>` vazio da CSP (recomendação do spike da fase 2).
 - Navegação por setas dentro da grade do calendário, se o FullCalendar permitir no futuro.
+- Mover evento entre calendário local e do Google (hoje o campo fica só leitura nesse caso).
+- Publicação de mão única das rotinas no Google e "enviar ao Google" de tarefas e lembretes (decisão 12; fase 12).
+- Exercitar o `409 duplicate` na conta real com uma falha de rede simulada, se algum dia fizer falta.

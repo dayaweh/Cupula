@@ -130,31 +130,25 @@ Depois clique **Update** e **Save**. **Não** marque `https://www.googleapis.com
 
 ### 6. Adicione o seu e-mail como usuário de teste
 
-**Audience** › **Test users** › **Add users** › o seu e-mail › **Save**. Vale só enquanto o app estiver em **Testing**; se você já publicou (passo 7), pode pular.
+**Audience** (Público-alvo) › **Test users** (Usuários de teste) › **Add users** › o seu e-mail › **Save**.
 
-### 7. Publique o app em "In production"
+### 7. Deixe o app em "Testing" (Testando)
 
-**Audience** › **Publish app** › confirme. O status sai de **Testing** e passa a **In production**.
+Não precisa publicar. O botão **Publish app** só libera com o Branding completo (logotipo, página inicial, política de privacidade e domínio), e um app local em `127.0.0.1` não tem nada disso. Em **Testing**, só os usuários de teste conseguem conectar, o que para uso pessoal é o certo.
 
-**Por quê:** com o tipo de usuário **External**, um app que fica em **Testing** faz o Google expirar a autorização em **7 dias** — você reconectaria toda semana. Em produção ela dura até você revogar (ou até 6 meses sem uso).
+**O que muda:** o Google expira a autorização a cada **7 dias**. Quando isso acontece, a Cúpula avisa no sino e você clica em **Reconectar** em Configurações › Integrações; nada se perde.
 
-Enquanto a verificação do Google não acontece, a tela de consentimento mostra **app não verificado** e o botão de continuar fica atrás de **Advanced** › **Go to Cúpula** (o nome que você deu ao app, no passo 4). Isso é esperado para um app de uso pessoal: quem está autorizando é você, no seu próprio projeto. O limite de 100 usuários de app não verificado também não atrapalha.
+Ao conectar, o Google mostra **O Google não verificou este app**. É esperado: quem autoriza é você, no seu próprio projeto. Clique em **Continuar** (ou **Avançado** › **Acessar Cúpula**).
 
 ### 8. Crie a credencial de app de computador
 
-Menu ☰ › **APIs e serviços** › **Credenciais** (em projetos novos, **Google Auth Platform** › **Clients**) › **Create client**:
+**Google Auth Platform** › **Clients** (Clientes) › **Create client** (Criar cliente). Em projetos antigos o caminho é Menu ☰ › **APIs e serviços** › **Credenciais** › **Criar credenciais** › **ID do cliente OAuth**.
 
-- **Application type**: **Desktop app**
+- **Application type** (Tipo de aplicativo): **Desktop app** (App para computador)
 - **Name**: `Cúpula (computador)`
 - **Create**
 
-Se o console pedir **Authorized redirect URIs**, adicione exatamente:
-
-```text
-http://127.0.0.1:4317/api/v1/integrations/google/callback
-```
-
-Troque `4317` pela sua porta se você mudou `CUPULA_PORT`. É o **endereço de loopback**: o Google devolve o navegador direto para esta máquina. Por isso o app de computador aceita `127.0.0.1` (ou `[::1]`, ou `localhost`) e não um nome próprio como `cupula.localhost`.
+O app de computador não pede endereço de redirecionamento: a Cúpula usa o endereço de loopback (`http://127.0.0.1:4317/api/v1/integrations/google/callback`, com a sua porta se você mudou `CUPULA_PORT`), que o Google aceita sem cadastro.
 
 ### 9. Copie o Client ID e o Client secret
 

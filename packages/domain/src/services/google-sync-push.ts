@@ -23,7 +23,7 @@ import type {
 import type { Core } from '../core.ts';
 import type { Ctx, Logger } from '../ctx.ts';
 import { ConflictError, NotFoundError } from '../errors.ts';
-import { formatDay } from '../calendar-time.ts';
+import { addDays, daysBetween, formatDay } from '../calendar-time.ts';
 import { createGoogleCalendarClient } from '../google/client.ts';
 import type { GoogleCalendarClient, RemoteEvent, RemoteEventBody } from '../google/client.ts';
 import { GOOGLE_ENDPOINTS } from '../google/endpoints.ts';
@@ -263,19 +263,44 @@ export function seriesSyncHash(
   }
 }
 
-/** Conteúdo de uma exceção para o Google, herdando da série o que ela não sobrescreve (2.1). */
+/**
+ * Início e fim da ocorrência como a regra a gera, antes de qualquer exceção. É a base que a
+ * exceção herda quando não sobrescreve o horário: a linha da série guarda só a **primeira**
+ * ocorrência, e herdar dela mandava ao Google uma edição "só este" de título com a data da
+ * primeira ocorrência, o que movia a instância (achado do spike P0 na conta real).
+ */
+function occurrenceBase(
+  series: CalendarEvent,
+  recurrenceAt: number,
+): Pick<LocalEventInput, 'startAt' | 'endAt' | 'startDate' | 'endDate'> {
+  const startAt = recurrenceAt;
+  const endAt = recurrenceAt + (series.endAt - series.startAt);
+  if (!series.allDay || series.startDate === null || series.endDate === null) {
+    return { startAt, endAt, startDate: series.startDate, endDate: series.endDate };
+  }
+  const startDate = formatDay(recurrenceAt, series.timeZone);
+  return {
+    startAt,
+    endAt,
+    startDate,
+    endDate: addDays(startDate, daysBetween(series.startDate, series.endDate)),
+  };
+}
+
+/** Conteúdo de uma exceção para o Google, herdando da ocorrência o que ela não sobrescreve (2.1). */
 function exceptionContent(series: CalendarEvent, exception: EventException): LocalEventInput {
   const allDay = exception.allDay ?? series.allDay;
   const timeZone = exception.timeZone ?? series.timeZone;
+  const base = occurrenceBase(series, exception.recurrenceAt);
   return {
     title: exception.title ?? series.title,
     description: exception.description ?? series.description,
     location: exception.location ?? series.location,
     allDay,
-    startAt: exception.startAt ?? series.startAt,
-    endAt: exception.endAt ?? series.endAt,
-    startDate: allDay ? (exception.startDate ?? series.startDate) : null,
-    endDate: allDay ? (exception.endDate ?? series.endDate) : null,
+    startAt: exception.startAt ?? base.startAt,
+    endAt: exception.endAt ?? base.endAt,
+    startDate: allDay ? (exception.startDate ?? base.startDate) : null,
+    endDate: allDay ? (exception.endDate ?? base.endDate) : null,
     timeZone,
     rrule: null,
     status: exception.status ?? 'confirmed',
@@ -288,15 +313,16 @@ function exceptionContent(series: CalendarEvent, exception: EventException): Loc
 /** Conteúdo de uma instância remota aplicada sobre a exceção local (2.6, REV-3-05). */
 function instanceContent(series: CalendarEvent, mapped: MappedException): LocalEventInput {
   const allDay = mapped.allDay ?? series.allDay;
+  const base = occurrenceBase(series, mapped.recurrenceAt);
   return {
     title: mapped.title ?? series.title,
     description: mapped.description ?? series.description,
     location: mapped.location ?? series.location,
     allDay,
-    startAt: mapped.startAt ?? series.startAt,
-    endAt: mapped.endAt ?? series.endAt,
-    startDate: allDay ? (mapped.startDate ?? series.startDate) : null,
-    endDate: allDay ? (mapped.endDate ?? series.endDate) : null,
+    startAt: mapped.startAt ?? base.startAt,
+    endAt: mapped.endAt ?? base.endAt,
+    startDate: allDay ? (mapped.startDate ?? base.startDate) : null,
+    endDate: allDay ? (mapped.endDate ?? base.endDate) : null,
     timeZone: mapped.timeZone ?? series.timeZone,
     rrule: null,
     status: mapped.status ?? 'confirmed',

@@ -531,7 +531,7 @@ Aceitas desde o contrato (seção 1) e confirmadas no código:
 - A **primeira sincronização** de um calendário importa todo o histórico (até 100 000 itens por calendário; acima disso é erro visível, `full_sync_incomplete`).
 - Descrição com HTML é **achatada em texto**; formatação só se perde se o dono reeditar aquela descrição na Cúpula.
 - Série com regra fora da gramática é **espelhada por instância**, numa janela de 7 dias atrás a 120 à frente, e não permite editar a regra na Cúpula.
-- Editar "só este" e "este e os próximos" numa série que já existe no Google depende do **spike P0** (formato do id de instância, `409 duplicate`, `If-Match`, `EXDATE` em UTC). Enquanto o spike não for feito na conta real: o formato é o documentado pelo Google, o fallback autônomo cobre `404`/`410`/`400`, e "este e os próximos" numa série importada é o caminho mais frágil da fase — se o P0 reprovar, ele passa a responder `409` com mensagem, sem mudar o modelo.
+- **Spike P0 feito na conta real** (`docs/seguranca/fase-3-spike-p0.md`): `PATCH` no id de instância, apagar ocorrência (`EXDATE`), "este e os próximos" e `If-Match`/`412` passaram. O `409 duplicate` do `iCalUID` não dá para provocar sem perder uma resposta de propósito e segue verificado só no servidor falso. O spike achou e corrigiu um bug: "só este" sem mudar horário mandava ao Google o início da primeira ocorrência.
 
 Abertas ou adiadas depois das três auditorias (revisão, segurança e QA), no código do fechamento da fase (commit `ae5903c`), registradas para quem fechar a fase:
 
@@ -545,7 +545,7 @@ Abertas ou adiadas depois das três auditorias (revisão, segurança e QA), no c
 - **`link_url` editado na Cúpula não chega ao Google** e é reposto pela puxada seguinte. A decisão (o campo é do Google) está no código e nesta seção; o contrato não a registra.
 - **Nada foi medido (F3).** A pasta `docs/medicoes/` não tem a medição da fase 3: não há p95 do feed com 50 séries importadas, nem duração de rodada com 1 000 eventos, nem custo da primeira completa com 5 000 itens. As metas da fase continuam sem número.
 - **Não há e2e do Google (F2).** `e2e/tests` não tem spec da integração; o fluxo foi exercitado por testes de domínio/servidor com o servidor falso e pelo QA manual, que usou instrumentação própria (build e lançador temporários) e contornou o botão "Conectar" enquanto QA-3-01 estava aberto — o QA-3-01 foi corrigido depois, e o caminho "botão com o falso" não foi reexecutado.
-- **Spike P0 pendente.** Falta confirmar, na conta real e num calendário de teste: `PATCH` direto no id de instância, `409 duplicate` do `iCalUID` (corpo do erro), `If-Match`/`412` em `PATCH`/`DELETE` e `EXDATE` em UTC. O resultado deve entrar em `docs/seguranca/fase-3.md` ou num anexo do ADR 0011; se o formato de instância reprovar, `this`/`following` em série do Google viram `409` com mensagem, como já previsto.
+- **App do Google em "Testando".** Publicar exige Branding completo (logotipo, página inicial, política de privacidade, domínio), que um app local não tem; o dono ficou em "Testando" com o próprio e-mail como usuário de teste. O Google expira a autorização em 7 dias: a conta vai para "reconectar", o sino avisa e "Reconectar" resolve sem perder dados.
 
 ## Desenvolvimento
 

@@ -76,7 +76,7 @@ Referências: OWASP ASVS nível 2 e OWASP Top 10, adaptados a um app local de um
 - **Google: convidados, `.ics` e feeds públicos escrevem no calendário do dono.** Esse conteúdo é tratado como hostil (texto puro, link só `https`, gramática fechada, tetos), mas o custo por item e por página é o resíduo descrito acima.
 - **Google: o `?google=<código>` fica no histórico do navegador** depois do `303`. São cinco valores (`conectado`, `recusado`, `expirado`, `erro`, `fechado`), não um token nem um `state`.
 - **Google: conflito resolvido não aparece em tela própria no fechamento da fase (`ae5903c`).** O motor registra em `calendar_sync_conflicts` e em Atividades; a contagem na tela de Integrações é pendência (REV-3-10/QA-3-07), e o dono vê o desfecho pelo histórico.
-- **Google: a auditoria da fase 3 está em `docs/seguranca/fase-3.md`** — 0 crítico, 0 alto, 1 médio (SEG-3-01, corrigido) e os baixos/informativos listados lá. O spike P0, que depende da conta real, continua pendente.
+- **Google: a auditoria da fase 3 está em `docs/seguranca/fase-3.md`** — 0 crítico, 0 alto, 1 médio (SEG-3-01, corrigido) e os baixos/informativos listados lá. O spike P0 na conta real está em `docs/seguranca/fase-3-spike-p0.md`.
 
 ## Política de conteúdo (CSP)
 
@@ -130,4 +130,4 @@ A cada fase, o agente de Segurança audita o código e registra os achados com s
 
 Da fase 2 também fazem parte o spike de CSP (`docs/seguranca/fase-2-spike-csp.md`), as decisões estruturais (`docs/adr/0009-series-excecoes-e-feed-por-provedores.md` e `docs/adr/0010-rotina-evento-e-habito.md`) e o contrato (`docs/contratos/fase-2.md`).
 
-Da fase 3 fazem parte o contrato (`docs/contratos/fase-3.md`), a decisão estrutural (`docs/adr/0011-google-calendar-escopo-e-motor.md`) e o passo a passo de credencial no `README.md` ("Google Calendar (opcional)"). O spike P0 da conta real (formato do id de instância, `409 duplicate`, `If-Match`/`412`, `EXDATE` em UTC) ainda não foi executado; o resultado entra em `docs/seguranca/fase-3.md` ou num anexo do ADR 0011.
+Da fase 3 fazem parte o contrato (`docs/contratos/fase-3.md`), a decisão estrutural (`docs/adr/0011-google-calendar-escopo-e-motor.md`) e o passo a passo de credencial no `README.md` ("Google Calendar (opcional)"). O spike P0 da conta real está em `docs/seguranca/fase-3-spike-p0.md`: id de instância, `EXDATE` em UTC e `If-Match`/`412` passaram; o `409 duplicate` segue verificado só no servidor falso.
