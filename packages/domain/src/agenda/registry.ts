@@ -8,6 +8,7 @@ import type {
 } from '@cupula/contracts';
 import type { Ctx } from '../ctx.ts';
 import { ValidationError } from '../errors.ts';
+import type { RecurrenceWork } from '../recurrence.ts';
 
 /**
  * Registro das fontes do feed da agenda (contrato da fase 2, seções 2.7, 4.6 e 5.1).
@@ -34,13 +35,37 @@ export interface AgendaRange {
  * cabem no total da consulta. Devolver `limit + 1` itens é a sonda de truncamento — o
  * serviço corta o excedente e marca `truncated`, e o provedor não precisa saber se existe
  * um item a mais depois do orçamento.
+ *
+ * `work` é o mesmo desenho para **trabalho** (SEG-2-01): candidatos de expansão que a fonte
+ * ainda pode percorrer. Quem distribui é o `AgendaService`, que reserva uma fatia por fonte e
+ * marca `truncated` quando alguma estoura. O provedor só repassa o objeto a `expandSeries`.
  */
 export interface AgendaBudget {
   /** Teto desta fonte (400 por fonte, 6.4). */
   readonly limit: number;
   /** Teto do total da consulta, já descontado o que as fontes anteriores devolveram. */
   readonly remaining: number;
+  /** Fatia do orçamento agregado de iterações da consulta (SEG-2-01). */
+  readonly work: RecurrenceWork;
 }
+
+/**
+ * Orçamento agregado de candidatos por consulta ao feed (SEG-2-01, item 2 da correção).
+ *
+ * O teto de itens corta a lista, não o trabalho: 400 séries `FREQ=DAILY` de 1970 na janela de
+ * 62 dias percorrem ~24 800 candidatos (~1,5 s) para entregar 100 itens. Com 1 500 candidatos
+ * a consulta com uma fonte só fica em ~125 ms e a com as quatro em ~100 ms; o que sobra vira
+ * `truncated: true`. O valor cobre a página normal com folga: a página cheia de 1 000 itens
+ * custa 1 candidato por ocorrência única ou alguns por série curta.
+ */
+export const AGENDA_ITERATION_BUDGET = 1_500;
+
+/**
+ * Piso de candidatos reservado a cada fonte que ainda vai rodar (SEG-2-01). A fonte da vez
+ * pode usar o orçamento inteiro menos essa reserva, então um calendário só de eventos diários
+ * não é cortado por fontes vazias; e uma fonte patológica não deixa as seguintes sem trabalho.
+ */
+export const AGENDA_MIN_SOURCE_ITERATIONS = 100;
 
 /** Uma fonte do feed. O contrato de `AgendaOccurrence` é fechado e comum a todas (5.1). */
 export interface AgendaProvider {

@@ -28,9 +28,10 @@ import { compareAgendaOccurrences } from '../registry.ts';
  * Evento `cancelled` não aparece na grade, nem a ocorrência cuja exceção está cancelada.
  *
  * Duas defesas de custo e de robustez (SEG-2-01 e SEG-2-02): a varredura é limitada ao
- * orçamento de itens por fonte, e o `expandSeries` avança o `dtstart` por períodos inteiros
- * até a janela, então série antiga custa o mesmo que série recente. Linha com regra
- * corrompida é **pulada** com `warn` (id, nunca título ou regra) em vez de derrubar o feed.
+ * orçamento de itens por fonte e ao orçamento agregado de candidatos da consulta (o
+ * `expandSeries` avança o `dtstart` por períodos inteiros até a janela, então série antiga
+ * custa o mesmo que série recente). Linha com regra corrompida é **pulada** com `warn` (id,
+ * nunca título ou regra) em vez de derrubar o feed.
  */
 
 /**
@@ -189,6 +190,11 @@ export function createEventsProvider(core: Core): AgendaProvider {
       let skippedId: string | null = null;
 
       for (const row of rows) {
+        // Orçamento agregado de candidatos (SEG-2-01): a fatia desta fonte acabou, então o
+        // que resta da varredura é corte de trabalho — o serviço marca `truncated`.
+        if (budget.work.exhausted) {
+          break;
+        }
         // Orçamento de trabalho (SEG-2-01): as séries vêm ordenadas por início e nenhuma
         // ocorrência começa antes do início da própria série. Quando já há `cap` itens que
         // começam **antes** do início desta série, nada daqui em diante entra na página.
@@ -215,6 +221,7 @@ export function createEventsProvider(core: Core): AgendaProvider {
             seriesOf(row, rowExceptions.map(toSeriesException)),
             range,
             limits,
+            budget.work,
           );
         } catch (error) {
           // Regra corrompida (banco restaurado, importação futura, `UNTIL` fora da gramática)

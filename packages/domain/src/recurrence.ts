@@ -111,6 +111,30 @@ export interface SeriesInput {
   readonly exceptions?: readonly SeriesException[];
 }
 
+/**
+ * Orçamento de trabalho **agregado** de uma consulta (SEG-2-01, item 2 da correção).
+ *
+ * Conta candidatos que o `rrule` percorre, não as ocorrências aceitas: é o custo real de uma
+ * série antiga. O teto por série (`maxIterations`) protege uma linha; este orçamento protege a
+ * requisição inteira. Quem cria e distribui é o serviço; o expansor só desconta e sinaliza
+ * quando precisou de mais um candidato do que ainda havia.
+ *
+ * O objeto é mutável de propósito: o provedor o repassa a cada `expandSeries` e o serviço lê
+ * o que sobrou. `exhausted` é a sonda de truncamento — mesmo desenho do item `limit + 1` do
+ * orçamento de itens.
+ */
+export interface RecurrenceWork {
+  /** Candidatos que ainda podem ser gerados nesta consulta. */
+  remaining: number;
+  /** `true` quando uma série pediu mais candidatos do que o orçamento tinha. */
+  exhausted: boolean;
+}
+
+/** Cria um orçamento de trabalho com o teto informado (SEG-2-01). */
+export function createRecurrenceWork(limit: number): RecurrenceWork {
+  return { remaining: Math.max(0, Math.floor(limit)), exhausted: false };
+}
+
 /** Tetos da seção 6.4 que a expansão respeita. */
 export interface RecurrenceLimits {
   readonly maxOccurrences: number;
@@ -430,11 +454,17 @@ function toWall(date: Date): number {
  * Expande a série dentro da janela, aplicando as exceções já carregadas pelo
  * serviço. Devolve no máximo `limits.maxOccurrences` ocorrências e nunca itera
  * mais que `limits.maxIterations` vezes. Estourar o teto não é erro (4.1).
+ *
+ * `work` é o orçamento agregado da consulta (SEG-2-01): quando informado, o número de
+ * candidatos desta série também fica limitado pelo que ainda resta no total, e um candidato
+ * a mais é gerado só para provar que havia corte (`exhausted`). O candidato extra é ocorrência
+ * real e volta na lista; quem interrompe a varredura é o provedor.
  */
 export function expandSeries(
   series: SeriesInput,
   range: RecurrenceRange,
   limits: RecurrenceLimits,
+  work?: RecurrenceWork,
 ): Occurrence[] {
   validateSeries(series);
   if (!Number.isFinite(range.from) || !Number.isFinite(range.to) || range.from > range.to) {
@@ -483,9 +513,15 @@ export function expandSeries(
 
   const result: Occurrence[] = [];
   let generated = 0;
+  // Teto de candidatos desta série: o da 6.4 e, quando há orçamento agregado, o que resta
+  // da consulta mais o candidato de sonda (SEG-2-01).
+  const iterationCap =
+    work === undefined
+      ? limits.maxIterations
+      : Math.max(0, Math.min(limits.maxIterations, work.remaining) + 1);
 
   rule.between(new Date(searchFrom), new Date(searchTo), true, (date) => {
-    if (generated >= limits.maxOccurrences || generated >= limits.maxIterations) {
+    if (generated >= limits.maxOccurrences || generated >= iterationCap) {
       return false;
     }
     generated += 1;
@@ -498,8 +534,17 @@ export function expandSeries(
     if (applied !== null && intersects(applied, range)) {
       result.push(applied);
     }
-    return generated < limits.maxOccurrences && generated < limits.maxIterations;
+    return generated < limits.maxOccurrences && generated < iterationCap;
   });
+
+  if (work !== undefined) {
+    if (generated > work.remaining) {
+      work.exhausted = true;
+      work.remaining = 0;
+    } else {
+      work.remaining -= generated;
+    }
+  }
 
   // Exceção que move para dentro da janela uma ocorrência original de fora: o
   // expansor não a gerou, mas o serviço a carregou (2.1).

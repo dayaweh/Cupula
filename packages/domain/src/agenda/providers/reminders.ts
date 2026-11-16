@@ -127,6 +127,10 @@ export function createRemindersProvider(core: Core): AgendaProvider {
       let skipped = 0;
 
       for (const row of rows) {
+        // Orçamento agregado de candidatos da consulta (SEG-2-01): a fatia desta fonte acabou.
+        if (budget.work.exhausted) {
+          break;
+        }
         if (row.rrule === null) {
           result.push(
             toOccurrence(row, row.dueAt, row.dueAt + REMINDER_DURATION_MS, row.dueAt, timeZone),
@@ -144,6 +148,7 @@ export function createRemindersProvider(core: Core): AgendaProvider {
               },
               range,
               limits,
+              budget.work,
             );
             for (const occurrence of occurrences) {
               result.push(

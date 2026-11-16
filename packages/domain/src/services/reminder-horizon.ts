@@ -1,14 +1,17 @@
-import { and, eq, gt, inArray, isNotNull, lt, ne, or } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNotNull, lt, ne, or } from 'drizzle-orm';
 import {
   eventExceptions,
   events,
+  jobs,
   reminders,
   routineChecks,
   routines,
   scoped,
   taskCompletions,
   tasks,
+  touch,
 } from '@cupula/db';
+import type { JsonObject } from '@cupula/db';
 import {
   addDays,
   dayStartMs,
@@ -20,8 +23,8 @@ import {
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
 import { IntegrityError } from '../errors.ts';
-import { defaultRecurrenceLimits, expandSeries } from '../recurrence.ts';
-import type { SeriesException, SeriesInput } from '../recurrence.ts';
+import { createRecurrenceWork, defaultRecurrenceLimits, expandSeries } from '../recurrence.ts';
+import type { RecurrenceWork, SeriesException, SeriesInput } from '../recurrence.ts';
 import type { JobHandler } from '../scheduler.ts';
 import { listExceptionRowsForEvents } from './events-occurrences.ts';
 import { createRemindersService } from './reminders.ts';
@@ -59,6 +62,17 @@ export const DELETED_SERIES_EXCEPTION_RETENTION_MS = 30 * 24 * 60 * 60_000;
 /** Teto de séries lidas por rodada do horizonte (mesmo desenho do provedor do feed). */
 export const EVENT_SCAN_LIMIT = 1_000;
 
+/**
+ * Orçamento agregado de candidatos por rodada do horizonte (SEG-2-01, item 2 da correção).
+ *
+ * O job expande toda série com lembrete a cada hora: mil séries `FREQ=DAILY` de 1970 custam
+ * ~30 000 candidatos (~2 s de CPU) por rodada, mesmo sem ninguém usando o app. Com o teto, a
+ * rodada gasta no máximo 2 000 candidatos e guarda o ponto de retomada para a rodada seguinte
+ * — nenhuma série fica sem lembrete, só entra no ciclo seguinte. Precisa ser maior que
+ * `LIMITS.occurrencesPerSeries` (400), senão uma única série nunca cabe numa rodada.
+ */
+export const HORIZON_ITERATION_BUDGET = 2_000;
+
 const DAY_MS = 24 * 60 * 60_000;
 const HOUR_MS = 60 * 60_000;
 const MINUTE_MS = 60_000;
@@ -75,9 +89,31 @@ interface DesiredReminder {
   readonly title: string;
 }
 
+/**
+ * Lê o estado mutável do orçamento. A chamada de função evita o estreitamento do TypeScript:
+ * `expandSeries` altera o mesmo objeto, e o compilador não vê a mutação de fora.
+ */
+function workExhausted(work: RecurrenceWork): boolean {
+  return work.exhausted;
+}
+
+/**
+ * Ponto de retomada da varredura de eventos do horizonte (SEG-2-01): a última série
+ * **totalmente** expandida numa rodada. A rodada seguinte continua depois dela; ao chegar ao
+ * fim da lista, o cursor volta a `null` e o próximo ciclo começa do início.
+ */
+export interface HorizonCursor {
+  readonly startAt: number;
+  readonly id: string;
+}
+
 export interface ReminderHorizonOptions {
   /** Só para teste: baixa o teto para não criar 2 000 linhas na verificação. */
   readonly maxPending?: number;
+  /** Só para teste: candidatos por rodada (padrão `HORIZON_ITERATION_BUDGET`). */
+  readonly iterationBudget?: number;
+  /** Retomada da rodada anterior; ausente começa do início da lista. */
+  readonly after?: HorizonCursor | null;
 }
 
 export interface ReminderHorizonResult {
@@ -87,6 +123,10 @@ export interface ReminderHorizonResult {
   readonly pending: number;
   /** `true` quando o teto impediu criar alguma linha. */
   readonly capped: boolean;
+  /** Candidatos de expansão consumidos nesta rodada (SEG-2-01). */
+  readonly iterations: number;
+  /** Onde a rodada seguinte retoma; `null` quando o ciclo foi percorrido inteiro. */
+  readonly nextCursor: HorizonCursor | null;
 }
 
 export interface AgendaPruneOptions {
@@ -116,6 +156,10 @@ function keyOf(row: {
  * As exceções de **todas** as séries da rodada vêm em uma consulta só (REV-2-09): uma
  * consulta por evento era o N+1 do caminho de fundo. A leitura também já filtra a janela no
  * SQL, em vez de carregar toda série do cofre para expandir e descartar.
+ *
+ * Orçamento por rodada (SEG-2-01): a varredura para quando a fatia de candidatos acaba e
+ * devolve o ponto de retomada. A série cortada no meio **não** entra em `scanned`, então as
+ * pendências dela não são reconciliadas nesta rodada — e nada é apagado antes de ser recriado.
  */
 function collectEventReminders(
   core: Core,
@@ -123,7 +167,13 @@ function collectEventReminders(
   now: number,
   horizonEnd: number,
   desired: Map<string, DesiredReminder>,
-): void {
+  options: { readonly iterationBudget: number; readonly after: HorizonCursor | null },
+): {
+  readonly scanned: Set<string>;
+  readonly nextCursor: HorizonCursor | null;
+  readonly iterations: number;
+} {
+  const after = options.after;
   const rows = core.db
     .select()
     .from(events)
@@ -137,30 +187,47 @@ function collectEventReminders(
         // depois dele, nem para evento único que já terminou.
         lt(events.startAt, horizonEnd),
         or(isNotNull(events.rrule), gt(events.endAt, now)),
+        // Retomada da rodada anterior, na mesma ordem de leitura (SEG-2-01).
+        after === null
+          ? undefined
+          : or(
+              gt(events.startAt, after.startAt),
+              and(eq(events.startAt, after.startAt), gt(events.id, after.id)),
+            ),
       ),
     )
-    .orderBy(events.startAt)
+    .orderBy(asc(events.startAt), asc(events.id))
+    .limit(EVENT_SCAN_LIMIT)
     .all();
 
-  // Teto de séries por rodada: o feed usa o mesmo desenho (`EVENT_SCAN_LIMIT`). O log leva
-  // só a contagem, nunca título ou regra.
-  if (rows.length > EVENT_SCAN_LIMIT) {
+  // Página cheia: o teto de leitura barrou o resto da lista desta rodada. O log leva só a
+  // contagem, nunca título ou regra.
+  if (rows.length === EVENT_SCAN_LIMIT) {
     core.logger.warn('Horizonte de lembretes limitou as séries lidas nesta rodada.', {
       requestId: ctx.requestId,
       scanned: EVENT_SCAN_LIMIT,
-      total: rows.length,
     });
   }
-  const scan = rows.slice(0, EVENT_SCAN_LIMIT);
   const exceptionsByEvent = listExceptionRowsForEvents(
     core.db,
     ctx.userId,
-    scan.map((row) => row.id),
+    rows.map((row) => row.id),
   );
+  const budget = createRecurrenceWork(options.iterationBudget);
+  const scanned = new Set<string>();
+  let lastCompleted: HorizonCursor | null = after;
+  let completed = 0;
 
-  for (const row of scan) {
+  for (const row of rows) {
+    if (workExhausted(budget)) {
+      break;
+    }
     const minutes = row.reminderMinutes === null ? [] : [...row.reminderMinutes];
     if (minutes.length === 0) {
+      // Não consome orçamento: conta como processada para o cursor avançar.
+      scanned.add(row.id);
+      lastCompleted = { startAt: row.startAt, id: row.id };
+      completed += 1;
       continue;
     }
     const exceptions: SeriesException[] = (exceptionsByEvent.get(row.id) ?? []).map(
@@ -186,13 +253,23 @@ function collectEventReminders(
         series,
         { from: now, to: horizonEnd },
         defaultRecurrenceLimits(now),
+        budget,
       );
     } catch {
       core.logger.warn('Evento com regra de repetição inválida; lembretes não gerados.', {
         requestId: ctx.requestId,
         eventId: row.id,
       });
+      // A regra é inválida de vez: nada a retomar nesta série.
+      scanned.add(row.id);
+      lastCompleted = { startAt: row.startAt, id: row.id };
+      completed += 1;
       continue;
+    }
+    if (workExhausted(budget)) {
+      // Série cortada no meio: não avança o cursor nem reconcilia, para a rodada seguinte
+      // recomeçar exatamente nela com orçamento inteiro (SEG-2-01).
+      break;
     }
     for (const occurrence of occurrences) {
       // Só ocorrência futura (2.11); a janela do expansor ainda inclui evento em andamento.
@@ -211,7 +288,18 @@ function collectEventReminders(
         desired.set(keyOf(want), want);
       }
     }
+    scanned.add(row.id);
+    lastCompleted = { startAt: row.startAt, id: row.id };
+    completed += 1;
   }
+
+  const pageFull = rows.length === EVENT_SCAN_LIMIT;
+  const nextCursor = completed < rows.length || pageFull ? lastCompleted : null;
+  return {
+    scanned,
+    nextCursor,
+    iterations: Math.max(0, options.iterationBudget - budget.remaining),
+  };
 }
 
 /**
@@ -228,6 +316,7 @@ function collectTaskReminders(
   horizonEnd: number,
   timeZone: string,
   desired: Map<string, DesiredReminder>,
+  scanned: Set<string>,
 ): void {
   const rows = core.db
     .select()
@@ -242,6 +331,8 @@ function collectTaskReminders(
     .all();
 
   for (const row of rows) {
+    // Toda tarefa é lida em toda rodada: é consulta barata, sem expansão de regra.
+    scanned.add(`task:${row.id}`);
     const offset = row.reminderOffsetMinutes;
     if (offset === null) {
       continue;
@@ -284,6 +375,7 @@ function collectRoutineReminders(
   horizonEnd: number,
   timeZone: string,
   desired: Map<string, DesiredReminder>,
+  scanned: Set<string>,
 ): void {
   const rows = core.db
     .select()
@@ -300,6 +392,8 @@ function collectRoutineReminders(
   const zone = resolveTimeZone(timeZone);
   const lastDay = formatDay(horizonEnd, zone);
   for (const row of rows) {
+    // Rotina também é lida inteira em toda rodada: o laço de dias é barato e não expande regra.
+    scanned.add(`routine:${row.id}`);
     const offset = row.reminderOffsetMinutes;
     if (offset === null) {
       continue;
@@ -341,7 +435,8 @@ function collectRoutineReminders(
 
 /**
  * Reconcilia as linhas de lembrete por ocorrência dos próximos 30 dias. Devolve quantas
- * criou, quantas apagou e quantas pendentes sobraram; `capped` quando o teto barrou criação.
+ * criou, quantas apagou, quantas pendentes sobraram, quantos candidatos gastou e onde a
+ * rodada seguinte retoma; `capped` quando o teto barrou criação.
  */
 export function refreshReminderHorizon(
   core: Core,
@@ -351,13 +446,23 @@ export function refreshReminderHorizon(
   const now = ctx.now();
   const horizonEnd = now + REMINDER_HORIZON_DAYS * DAY_MS;
   const maxPending = options.maxPending ?? MAX_PENDING_OCCURRENCE_REMINDERS;
+  const iterationBudget = options.iterationBudget ?? HORIZON_ITERATION_BUDGET;
   const timeZone = userTimeZone(core.db, ctx.userId);
   const desired = new Map<string, DesiredReminder>();
+  // Quem esta rodada realmente leu. Só o que foi lido pode ser reconciliado (apagado):
+  // com orçamento, uma rodada não cobre todas as séries (SEG-2-01).
+  const scanned = new Set<string>();
 
-  collectEventReminders(core, ctx, now, horizonEnd, desired);
+  const eventScan = collectEventReminders(core, ctx, now, horizonEnd, desired, {
+    iterationBudget,
+    after: options.after ?? null,
+  });
+  for (const id of eventScan.scanned) {
+    scanned.add(`event:${id}`);
+  }
   // A tarefa entra pelo offset próprio (2.11): a ocorrência é o prazo dela.
-  collectTaskReminders(core, ctx, now, horizonEnd, timeZone, desired);
-  collectRoutineReminders(core, ctx, now, horizonEnd, timeZone, desired);
+  collectTaskReminders(core, ctx, now, horizonEnd, timeZone, desired, scanned);
+  collectRoutineReminders(core, ctx, now, horizonEnd, timeZone, desired, scanned);
 
   const existing = core.db
     .select()
@@ -386,6 +491,15 @@ export function refreshReminderHorizon(
     if (row.occurrenceAt === null || row.occurrenceAt <= now) {
       continue;
     }
+    // Fonte não lida nesta rodada não é reconciliada: apagar aqui tiraria o lembrete até a
+    // rodada seguinte, que é justamente o que o orçamento não pode causar (SEG-2-01).
+    if (
+      row.entityType === null ||
+      row.entityId === null ||
+      !scanned.has(`${row.entityType}:${row.entityId}`)
+    ) {
+      continue;
+    }
     // Item editado ou apagado: a pendente sai; o job recria o que continuar valendo.
     remindersService.discardPending(ctx, row.id);
     removed += 1;
@@ -407,7 +521,14 @@ export function refreshReminderHorizon(
     created += 1;
   }
 
-  return { created, removed, pending, capped };
+  return {
+    created,
+    removed,
+    pending,
+    capped,
+    iterations: eventScan.iterations,
+    nextCursor: eventScan.nextCursor,
+  };
 }
 
 /**
@@ -481,19 +602,61 @@ export function pruneAgendaHistory(
   );
 }
 
-/** Job `agenda.reminder_horizon`: 1×/hora (4.8). Teto estourado grava `jobs.last_error`. */
+/** Lê o ponto de retomada gravado no `payload_json` da tarefa (SEG-2-01). */
+function readHorizonCursor(payload: JsonObject | null): HorizonCursor | null {
+  if (payload === null) {
+    return null;
+  }
+  const startAt = payload['horizonStartAt'];
+  const id = payload['horizonEventId'];
+  if (typeof startAt !== 'number' || !Number.isSafeInteger(startAt) || typeof id !== 'string') {
+    return null;
+  }
+  return { startAt, id };
+}
+
+/**
+ * Grava o ponto de retomada no `payload_json` da própria tarefa — o agendador não reescreve
+ * esse campo, então o cursor sobrevive à rodada e a reinícios do processo. `null` volta para
+ * o início do ciclo.
+ */
+function saveHorizonCursor(core: Core, jobId: string, cursor: HorizonCursor | null): void {
+  const now = core.now();
+  core.db
+    .update(jobs)
+    .set({
+      payloadJson:
+        cursor === null ? null : { horizonStartAt: cursor.startAt, horizonEventId: cursor.id },
+      ...touch(now),
+    })
+    .where(eq(jobs.id, jobId))
+    .run();
+}
+
+/**
+ * Job `agenda.reminder_horizon`: 1×/hora (4.8). Teto estourado grava `jobs.last_error`.
+ *
+ * A varredura das séries de evento tem orçamento por rodada e retoma na seguinte
+ * (SEG-2-01): quando a rodada é parcial, o cursor **não** avança no teto de pendentes, para
+ * que a próxima tentativa refaça a mesma página em vez de perder o lembrete.
+ */
 export function createReminderHorizonJob(
   core: Core,
   options: ReminderHorizonOptions = {},
 ): JobHandler {
-  return (_job, ctx) => {
-    const result = refreshReminderHorizon(core, ctx, options);
+  return (job, ctx) => {
+    const result = refreshReminderHorizon(core, ctx, {
+      ...options,
+      after: options.after ?? readHorizonCursor(job.payload),
+    });
     if (result.capped) {
       // A mensagem leva só a contagem: nunca título, local ou descrição do item (2.11).
       throw new IntegrityError(
         `Horizonte de lembretes atingiu ${result.pending} pendentes; criação interrompida.`,
       );
     }
+    // Só grava o cursor depois de a rodada concluir: teto de pendentes repete a página.
+    saveHorizonCursor(core, job.id, result.nextCursor);
     return { nextRunAt: ctx.now() + HOUR_MS };
   };
 }

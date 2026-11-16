@@ -36,7 +36,7 @@ Contrato: `docs/contratos/fase-2.md`. Arquitetura: seção "Calendário, tarefas
 - Integrações I1–I11 (seção 2.16 do contrato), com testes de integração e e2e.
 - CSP: a da fase 1 mais só o hash da string vazia em `style-src` (o FullCalendar injeta um `<style>` vazio e usa CSSOM); `@font-face` de ícones removido no adaptador. `unsafe-inline` em `style-src` não voltou.
 - Desempenho (`docs/medicoes/fase-2.md`): feed de mês cheio (767 ocorrências) p95 45 ms (meta 80 ms); concluir tarefa p95 7 ms; bloco `/calendario/*` 396 kB.
-- Segurança (`docs/seguranca/fase-2.md`): 0 crítico/alto, 2 médios; corrigidos, menos a parte aceita do SEG-2-01 (sem orçamento agregado de iterações por consulta).
+- Segurança (`docs/seguranca/fase-2.md`): 0 crítico/alto, 2 médios; todos corrigidos (o resto do SEG-2-01, orçamento agregado de iterações, foi fechado no início da fase 3).
 - Revisão (`docs/revisao/fase-2.md`): 20 achados corrigidos; REV-2-07 (setas dentro da grade) aceito.
 - QA no Chrome (`docs/qa/fase-2.md`): 18 achados no total (13 + 5 do reteste), todos corrigidos (último lote no commit `80c21da`).
 - Testes no fechamento (16/11/2026): Vitest 154 arquivos / 2 193 testes verdes; e2e 152 passaram, 0 falharam, 76 pulados, em duas rodadas seguidas; 3 specs novos (13 fluxos de calendário, 12 de integração, 32 baselines visuais).
@@ -104,7 +104,7 @@ Contrato: `docs/contratos/fase-2.md`. Arquitetura: seção "Calendário, tarefas
 - Linhas antigas de `activity_log` com texto extraído de arquivo são limpas na leitura (API e exportação), não no banco.
 - Grafo: para evitar sobreposição, alguns nós de uma cadeia ficam sem rótulo no desenho (o nome aparece no foco e na lista ao lado); o layout com poucos nós ainda espalha muito. Melhorar numa fase futura.
 - Modelos: o bloco de banco de dados dentro de um modelo mostra só a configuração, sem dados (decisão da D8).
-- Fase 2, limitações aceitas (detalhes em `docs/arquitetura.md`): sem setas dentro da grade do FullCalendar (REV-2-07; a visão de agenda é o caminho acessível); cada página do feed reexpande a janela inteira (parte do SEG-2-01); `GET /events` pode devolver menos que o `limit`; "carregar mais" da grade e filtro por tag não exercitados pelo QA; o hash do `<style>` vazio vale para qualquer `<style>` vazio (risco baixo, em `SECURITY.md`).
+- Fase 2, limitações aceitas (detalhes em `docs/arquitetura.md`): sem setas dentro da grade do FullCalendar (REV-2-07; a visão de agenda é o caminho acessível); cada página do feed reexpande a janela inteira (custo limitado pelo orçamento agregado); `GET /events` pode devolver menos que o `limit`; "carregar mais" da grade e filtro por tag não exercitados pelo QA; o hash do `<style>` vazio vale para qualquer `<style>` vazio (risco baixo, em `SECURITY.md`).
 - `e2e/tests/08-notificacoes` falhou 2 vezes de forma intermitente durante a fase 2 (lê o contador do sino antes da consulta resolver); passou nas rodadas finais.
 - Métodos de serviço sem rota nem tela (REV-1-14): mapeados em `docs/revisao/fase-1.md`, ficam para as fases que os usarem.
 
@@ -118,4 +118,3 @@ Contrato: `docs/contratos/fase-2.md`. Arquitetura: seção "Calendário, tarefas
 - Fórmulas e relações no banco de dados do bloco, se fizer falta (hoje travado em 7 tipos e 4 visões).
 - Extrair o CSS do FullCalendar para um arquivo do app e tirar o hash do `<style>` vazio da CSP (recomendação do spike da fase 2).
 - Navegação por setas dentro da grade do calendário, se o FullCalendar permitir no futuro.
-- Orçamento agregado de iterações por consulta no feed de agenda.

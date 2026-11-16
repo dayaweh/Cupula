@@ -5,7 +5,12 @@ import type {
   AgendaOccurrence,
   AgendaSourceList,
 } from '@cupula/contracts';
-import { AgendaRegistry, compareAgendaOccurrences } from '../agenda/registry.ts';
+import {
+  AGENDA_ITERATION_BUDGET,
+  AGENDA_MIN_SOURCE_ITERATIONS,
+  AgendaRegistry,
+  compareAgendaOccurrences,
+} from '../agenda/registry.ts';
 import type { AgendaProvider, AgendaRange } from '../agenda/registry.ts';
 import { createEventsProvider } from '../agenda/providers/events.ts';
 import { createRemindersProvider } from '../agenda/providers/reminders.ts';
@@ -14,14 +19,15 @@ import { createTasksProvider } from '../agenda/providers/tasks.ts';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
 import { ValidationError } from '../errors.ts';
+import { createRecurrenceWork } from '../recurrence.ts';
 
 /**
  * `AgendaService` (contrato da fase 2, seções 2.6, 2.7, 4.6, 5.1 e 6.4).
  *
  * `feed` é o **único** caminho para "o que tem neste intervalo". Ele não conhece fonte
  * nenhuma: valida a janela, resolve as fontes no registro, distribui o orçamento
- * (400 por fonte, 1 000 no total), junta, ordena por `(start, id)`, pagina por cursor e
- * marca `truncated` quando o orçamento cortou.
+ * (400 itens por fonte, 1 000 no total e 2 000 candidatos agregados — SEG-2-01), junta,
+ * ordena por `(start, id)`, pagina por cursor e marca `truncated` quando o orçamento cortou.
  *
  * A ordem da junção é a mesma da grade e do leitor de tela: início crescente, id como
  * desempate e, para duas ocorrências da mesma entidade no mesmo instante, `occurrenceAt`
@@ -136,6 +142,7 @@ export function createAgendaService(
       const providers = resolveAgendaProviders(registry, query.sources);
       const collected: AgendaOccurrence[] = [];
       let remaining: number = AGENDA_LIMITS.items;
+      let workRemaining = AGENDA_ITERATION_BUDGET;
       let truncated = false;
 
       for (const [index, provider] of providers.entries()) {
@@ -143,16 +150,33 @@ export function createAgendaService(
           truncated = true;
           break;
         }
+        // Orçamento agregado de candidatos (SEG-2-01): zerado, o resto da consulta fica de
+        // fora e o truncamento é de trabalho, não só de itens.
+        if (workRemaining <= 0) {
+          truncated = true;
+          break;
+        }
         const limit = Math.min(AGENDA_LIMITS.itemsPerSource, remaining);
+        // Fatia desta fonte: o orçamento inteiro menos um piso para cada fonte que ainda vai
+        // rodar. Uma fonte barata devolve o que não gastou às seguintes; uma cara não as deixa
+        // sem trabalho (SEG-2-01).
+        const reserve = (providers.length - index - 1) * AGENDA_MIN_SOURCE_ITERATIONS;
+        const share = Math.max(1, workRemaining - reserve);
+        const work = createRecurrenceWork(share);
         let items: AgendaOccurrence[];
         try {
-          items = provider.expand(ctx, range, { limit, remaining });
+          items = provider.expand(ctx, range, { limit, remaining, work });
         } catch (error) {
           // Erro de programação do provedor não vira grade vazia silenciosa (4.6). O log
           // registra só o id da fonte, nunca dado do usuário.
           core.logger.error('Provedor da agenda falhou.', { provider: provider.id });
           throw error;
         }
+        // Uma fonte que precisou de mais candidatos do que a fatia é corte de trabalho.
+        if (work.exhausted) {
+          truncated = true;
+        }
+        workRemaining = Math.max(0, workRemaining - (share - work.remaining));
         if (items.length > limit) {
           // O item extra é a sonda de `truncated` (ver `AgendaBudget`).
           truncated = true;

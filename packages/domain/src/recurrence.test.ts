@@ -4,6 +4,7 @@ import { isValidRrule } from '@cupula/contracts';
 import { addDays, allDayRange, dayStartMs, zonedDateTimeToInstant } from './calendar-time.ts';
 import { ValidationError } from './errors.ts';
 import {
+  createRecurrenceWork,
   defaultRecurrenceLimits,
   expandSeries,
   nextAfter,
@@ -453,6 +454,30 @@ describe('expansão de série', () => {
     const series = timedSeries('FREQ=DAILY;COUNT=100');
     const occurrences = expandSeries(series, rangeFrom('2026-11-15', 62), limits);
     expect(occurrences).toHaveLength(3);
+  });
+
+  it('orçamento agregado desconta candidatos e sinaliza o corte com um candidato de sonda (SEG-2-01)', () => {
+    const series = timedSeries('FREQ=DAILY');
+    const window = rangeFrom('2026-11-15', 62);
+
+    // Fatia pequena: o expansor gera o que cabia mais um candidato, que é a prova do corte.
+    const small = createRecurrenceWork(10);
+    const cut = expandSeries(series, window, LIMITS, small);
+    expect(cut).toHaveLength(11);
+    expect(small).toEqual({ remaining: 0, exhausted: true });
+
+    // Fatia folgada: a série inteira cabe e o orçamento só é debitado.
+    const ample = createRecurrenceWork(1_000);
+    const full = expandSeries(series, window, LIMITS, ample);
+    expect(full).toHaveLength(62);
+    expect(ample.exhausted).toBe(false);
+    expect(ample.remaining).toBeGreaterThanOrEqual(1_000 - 62);
+    expect(ample.remaining).toBeLessThan(1_000);
+
+    // Orçamento zerado ainda entrega a sonda, nunca uma série vazia sem aviso.
+    const none = createRecurrenceWork(0);
+    expect(expandSeries(series, window, LIMITS, none)).toHaveLength(1);
+    expect(none.exhausted).toBe(true);
   });
 
   it('janela invertida é recusada', () => {

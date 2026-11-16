@@ -5,6 +5,7 @@ import type { EventCreateInput } from '@cupula/contracts';
 import {
   eventExceptions,
   events,
+  jobs,
   newId,
   reminders as reminderTable,
   routineChecks,
@@ -29,6 +30,7 @@ import {
   pruneAgendaHistory,
   refreshReminderHorizon,
 } from './reminder-horizon.ts';
+import type { HorizonCursor } from './reminder-horizon.ts';
 import { createRemindersService } from './reminders.ts';
 import type { RemindersService } from './reminders.ts';
 import { createRoutinesService } from './routines.ts';
@@ -671,5 +673,136 @@ describe('poda do histórico (4.8 e 6.4)', () => {
 
     expect(pruneAgendaHistory(core, ctx)).toMatchObject({ eventExceptions: 1 });
     expect(handle.db.select().from(eventExceptions).all()).toEqual([]);
+  });
+});
+
+describe('orçamento por rodada do horizonte (SEG-2-01)', () => {
+  const BUDGET = 500;
+
+  /** Série antiga (1970) com uma ocorrência anual dentro dos próximos 30 dias. */
+  function ancientYearlySeries(index: number, month: number, dayOfMonth: number): string {
+    const now = env.clock.now();
+    const id = newId();
+    handle.db
+      .insert(events)
+      .values({
+        id,
+        userId: ctx.userId,
+        createdAt: now,
+        updatedAt: now,
+        calendarId,
+        title: `Antiga ${String(index)}`,
+        allDay: false,
+        startAt: 0,
+        endAt: 60 * MINUTE_MS,
+        timeZone: TZ,
+        rrule: `FREQ=YEARLY;BYMONTH=${String(month)};BYMONTHDAY=${String(dayOfMonth)}`,
+        reminderMinutes: [10],
+      })
+      .run();
+    return id;
+  }
+
+  function pendingCount(): number {
+    return handle.db
+      .select({ id: reminderTable.id })
+      .from(reminderTable)
+      .where(eq(reminderTable.status, 'pending'))
+      .all().length;
+  }
+
+  it('1 000 séries antigas respeitam o orçamento e completam nas rodadas seguintes', () => {
+    const now = env.clock.now();
+    const day = formatDay(now + 5 * DAY_MS, TZ);
+    const month = Number(day.slice(5, 7));
+    const dayOfMonth = Number(day.slice(8, 10));
+    for (let index = 0; index < 1_000; index += 1) {
+      ancientYearlySeries(index, month, dayOfMonth);
+    }
+
+    let cursor: HorizonCursor | null = null;
+    let rounds = 0;
+    let created = 0;
+    let iterations = 0;
+    for (;;) {
+      const result = refreshReminderHorizon(core, ctx, {
+        iterationBudget: BUDGET,
+        after: cursor,
+      });
+      rounds += 1;
+      expect(rounds).toBeLessThan(100);
+      expect(result.capped).toBe(false);
+      // A rodada nunca passa do orçamento de candidatos (SEG-2-01).
+      expect(result.iterations).toBeLessThanOrEqual(BUDGET);
+      created += result.created;
+      iterations += result.iterations;
+      cursor = result.nextCursor;
+      if (cursor === null) {
+        break;
+      }
+    }
+
+    // Completou em mais de uma rodada e não perdeu lembrete: uma pendência por série.
+    expect(rounds).toBeGreaterThan(1);
+    expect(iterations).toBeLessThanOrEqual(rounds * BUDGET);
+    expect(created).toBe(1_000);
+    expect(pendingCount()).toBe(1_000);
+  });
+
+  it('o job grava o ponto de retomada e continua na rodada seguinte', async () => {
+    const now = env.clock.now();
+    const day = formatDay(now + 5 * DAY_MS, TZ);
+    const month = Number(day.slice(5, 7));
+    const dayOfMonth = Number(day.slice(8, 10));
+    for (let index = 0; index < 300; index += 1) {
+      ancientYearlySeries(index, month, dayOfMonth);
+    }
+
+    const jobId = newId();
+    handle.db
+      .insert(jobs)
+      .values({
+        id: jobId,
+        userId: ctx.userId,
+        createdAt: now,
+        updatedAt: now,
+        kind: 'agenda.reminder_horizon',
+        runAt: now,
+      })
+      .run();
+    const job = createReminderHorizonJob(core, { iterationBudget: 100 });
+
+    function storedPayload() {
+      return handle.db.select().from(jobs).where(eq(jobs.id, jobId)).get()?.payloadJson ?? null;
+    }
+    async function runRound(): Promise<void> {
+      const outcome = await job(
+        {
+          id: jobId,
+          kind: 'agenda.reminder_horizon',
+          userId: ctx.userId,
+          payload: storedPayload(),
+          attempts: 1,
+        },
+        ctx,
+      );
+      expect(outcome?.nextRunAt).toBe(now + 60 * MINUTE_MS);
+    }
+
+    // Primeira rodada: só a fatia do orçamento, e o cursor fica gravado para a próxima.
+    await runRound();
+    expect(storedPayload()).not.toBeNull();
+    expect(pendingCount()).toBe(100);
+    expect(pendingCount()).toBeLessThan(300);
+
+    // As rodadas seguintes retomam do cursor e completam o ciclo; aí ele volta a nulo.
+    let rounds = 1;
+    while (storedPayload() !== null) {
+      rounds += 1;
+      expect(rounds).toBeLessThan(10);
+      await runRound();
+    }
+    expect(rounds).toBeGreaterThan(1);
+    expect(pendingCount()).toBe(300);
   });
 });

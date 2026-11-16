@@ -356,7 +356,7 @@ Onde os dois divergem, vale o código. Estas são as diferenças encontradas:
 ### Limitações conhecidas da fase 2
 
 - **Navegação por setas dentro da grade** do FullCalendar não existe: o callback de montagem da célula não permite refazer o foco. A grade tem `role`, contagens e nomes; a navegação por teclado por célula fica na lista compacta, e a visão de agenda é o caminho acessível completo (REV-2-07, aceito e comentado no adaptador).
-- **Cada página do feed reexpande a janela inteira.** O cursor pagina a lista já expandida, não o banco; os tetos de 62 dias, 400 itens por fonte e 1 000 iterações por série mantêm o custo limitado, mas não existe orçamento agregado de iterações por consulta (parte do SEG-2-01 segue aceita).
+- **Cada página do feed reexpande a janela inteira.** O cursor pagina a lista já expandida, não o banco; os tetos de 62 dias, 400 itens por fonte e 1 000 iterações por série mantêm o custo limitado, e um orçamento agregado de 1 500 candidatos por consulta (fatia por provedor) marca `truncated` quando estoura; o job do horizonte tem teto de 2 000 candidatos por rodada, com retomada (SEG-2-01 fechado antes da fase 3).
 - **A lista `GET /events` pode devolver menos que o `limit`** quando muitas séries já terminaram: ela descarta as terminadas e para depois de 20 rodadas de leitura.
 - **`truncated` é sinal de corte, não de fim**: a tela mostra o aviso e o atalho para a agenda, mas o "carregar mais" da grade e o aviso de truncamento não foram exercitados no QA.
 - **Filtro por tag** existe na tela de tarefas, mas o QA não o exercitou de ponta a ponta (o cofre de teste não tinha tags); o filtro por nota foi conferido.

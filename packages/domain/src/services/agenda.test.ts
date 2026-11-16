@@ -21,6 +21,7 @@ import { Core } from '../core.ts';
 import type { Ctx, Logger } from '../ctx.ts';
 import { createRegistry } from '../entities.ts';
 import { ValidationError } from '../errors.ts';
+import { createRecurrenceWork } from '../recurrence.ts';
 import { cleanup, openVault, rawHandle } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
 import { createCalendarsService, calendarOrderUndo } from './calendars.ts';
@@ -43,7 +44,7 @@ import {
   resolveAgendaProviders,
 } from './agenda.ts';
 import type { AgendaService } from './agenda.ts';
-import { AgendaRegistry } from '../agenda/registry.ts';
+import { AgendaRegistry, AGENDA_ITERATION_BUDGET } from '../agenda/registry.ts';
 import type { AgendaProvider } from '../agenda/registry.ts';
 
 /**
@@ -271,7 +272,11 @@ describe('ordenação, cursor e orçamento', () => {
     const items = provider.expand(
       ctx,
       { from: at('2026-11-01', '00:00'), to: at('2026-11-04', '00:00') },
-      { limit: 2, remaining: 1_000 },
+      {
+        limit: 2,
+        remaining: 1_000,
+        work: createRecurrenceWork(AGENDA_ITERATION_BUDGET),
+      },
     );
     expect(items.map((item) => [item.title, item.start])).toEqual([
       ['Diário', at('2026-11-01', '09:00')],
@@ -370,6 +375,88 @@ describe('ordenação, cursor e orçamento', () => {
       message: 'Provedor da agenda falhou.',
       provider: 'tasks',
     });
+  });
+});
+
+describe('orçamento agregado de iterações (SEG-2-01)', () => {
+  /** Série crua com `start_at` de 1970, como uma importação/restauração antiga teria. */
+  function ancientSeries(index: number, rrule: string, reminderMinutes?: number[]): string {
+    const id = newId();
+    const now = env.clock.now();
+    handle.db
+      .insert(eventsTable)
+      .values({
+        id,
+        userId: ctx.userId,
+        createdAt: now,
+        updatedAt: now,
+        calendarId,
+        title: `Antiga ${String(index)}`,
+        allDay: false,
+        startAt: 0,
+        endAt: 60 * MINUTE_MS,
+        timeZone: TZ,
+        rrule,
+        ...(reminderMinutes === undefined ? {} : { reminderMinutes }),
+      })
+      .run();
+    return id;
+  }
+
+  it('400 séries DAILY de 1970 respondem em menos de 200 ms, com truncated e páginas sem perda', () => {
+    const now = env.clock.now();
+    for (let index = 0; index < 400; index += 1) {
+      ancientSeries(index, 'FREQ=DAILY');
+    }
+    const base: AgendaFeedQuery = {
+      from: now,
+      to: now + 62 * DAY_MS,
+      sources: ['events'],
+      limit: 400,
+    };
+
+    // O corte de trabalho acontece antes do teto de séries: cada página reexpande a mesma
+    // janela, então o conjunto é determinístico. Mede a melhor de três (máquina sob carga).
+    let full = feed(base);
+    let elapsed = Number.POSITIVE_INFINITY;
+    for (let round = 0; round < 3; round += 1) {
+      const startedAt = performance.now();
+      full = feed(base);
+      elapsed = Math.min(elapsed, performance.now() - startedAt);
+    }
+    expect(elapsed).toBeLessThan(200);
+    expect(full.truncated).toBe(true);
+    expect(full.items.length).toBeGreaterThan(0);
+
+    // A paginação não repete nem perde ocorrência anterior ao corte: o cursor percorre
+    // exatamente o mesmo conjunto truncado, em ordem.
+    const paged: AgendaOccurrence[] = [];
+    let cursor: string | undefined;
+    for (let page = 0; ; page += 1) {
+      expect(page).toBeLessThan(20);
+      const result = feed({
+        ...base,
+        limit: 100,
+        ...(cursor === undefined ? {} : { cursor }),
+      });
+      paged.push(...result.items);
+      if (result.nextCursor === null) {
+        break;
+      }
+      cursor = result.nextCursor;
+    }
+    expect(paged).toEqual(full.items);
+    expect(paged.length).toBe(full.items.length);
+    const ids = paged.map((item) => `${item.id}:${String(item.occurrenceAt)}`);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (let index = 1; index < paged.length; index += 1) {
+      const previous = paged[index - 1];
+      const current = paged[index];
+      if (previous === undefined || current === undefined) {
+        throw new Error('item faltando na página');
+      }
+      expect(previous.start).toBeLessThanOrEqual(current.start);
+    }
   });
 });
 
@@ -558,8 +645,16 @@ describe('linha corrompida não derruba o feed (SEG-2-02)', () => {
       to: at('2026-11-12', '00:00'),
     };
     const provider = createEventsProvider(core);
-    const small = provider.expand(ctx, range, { limit: 5, remaining: 5 });
-    const full = provider.expand(ctx, range, { limit: 1_000, remaining: 1_000 });
+    const small = provider.expand(ctx, range, {
+      limit: 5,
+      remaining: 5,
+      work: createRecurrenceWork(AGENDA_ITERATION_BUDGET),
+    });
+    const full = provider.expand(ctx, range, {
+      limit: 1_000,
+      remaining: 1_000,
+      work: createRecurrenceWork(AGENDA_ITERATION_BUDGET),
+    });
     // O corte por orçamento devolve exatamente o começo da grade completa.
     expect(small).toHaveLength(6);
     expect(small).toEqual(full.slice(0, small.length));
