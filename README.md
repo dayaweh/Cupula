@@ -2,9 +2,9 @@
 
 A Cúpula é um painel de vida pessoal que roda só neste computador. Guarda anotações, finanças, projetos, pessoas, rotinas e documentos em um banco criptografado, aberto pela sua senha mestra.
 
-**Local-first, na prática:** os dados ficam nesta máquina, cifrados, e não vão para servidor nenhum. Nesta fase não há integração externa ligada: nada sai do computador. Quando Google e IA entrarem, cada envio será opcional e ligado por módulo.
+**Local-first, na prática:** os dados ficam nesta máquina, cifrados, e não vão para servidor nenhum. A única integração externa é a do Google Calendar, **opcional e desligada por padrão**: nada sai do computador até você conectar a sua conta, e o passo a passo está em [Google Calendar (opcional)](#google-calendar-opcional). A integração de IA vem depois, também opcional e ligada por módulo.
 
-Fase atual: 0 (fundação). O que já funciona e o que vem depois está em [PROGRESSO.md](PROGRESSO.md).
+Fase atual: 3 (Google Calendar), em andamento. O que já funciona e o que vem depois está em [PROGRESSO.md](PROGRESSO.md).
 
 ## Requisitos
 
@@ -77,9 +77,121 @@ Valem só naquela janela do terminal. Abra a Cúpula no endereço com a porta es
 | `CUPULA_PORT`     | `4317`         | Porta do servidor e do endereço canônico. Precisa ser um número entre 1 e 65535.                               |
 | `CUPULA_DATA_DIR` | `data` na raiz | Pasta de dados. Caminho relativo vale a partir da raiz do projeto, não da pasta de onde você chamou o comando. |
 
-O `.env.example` lista também `ANTHROPIC_API_KEY`, `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET`. Essas três ainda não são lidas pelo código: ficam reservadas para as integrações das próximas fases.
+O `.env.example` lista também `ANTHROPIC_API_KEY`, `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET`. As duas do Google alimentam a integração opcional de [Google Calendar](#google-calendar-opcional) e só fazem falta se você quiser usá-la; sem elas, o app funciona igual. `ANTHROPIC_API_KEY` ainda não é lida pelo código: fica reservada para a fase de IA.
 
 Os comandos `npm run restore` e `npm run import` rodam em outro processo e leem só as variáveis do terminal, não o `.env`. Se você usa uma pasta de dados diferente da padrão, defina `CUPULA_DATA_DIR` na mesma janela antes de restaurar ou importar; o [guia de backup](docs/guia-backup.md) mostra o passo a passo. No modo de desenvolvimento (`npm run dev`), o Vite e o `scripts/dev.mjs` também leem a porta só do terminal: se você definir `CUPULA_PORT` no `.env`, exporte a mesma variável antes de rodar `npm run dev`.
+
+## Google Calendar (opcional)
+
+Esta parte é **opcional**. Sem ela, o app é o de sempre: calendário local, dados nesta máquina, **nenhuma requisição para fora**. Nada sai do computador até você fazer os passos abaixo e clicar em **Conectar Google** — e, mesmo depois, só vão e voltam os eventos dos calendários que você marcar.
+
+Com a integração ligada, os eventos dos calendários escolhidos aparecem na grade com a marca de "do Google" (uma nuvem ao lado do nome), e o que você cria, move, edita ou apaga na Cúpula aparece no Google e vice-versa. A sincronização acontece a cada 5 minutos, quando a janela volta ao foco e quando você clica em **sincronizar agora**. Só o servidor local fala com o Google: nenhum script do Google roda na página e nenhum token passa pelo navegador.
+
+**O que não vai para o Google nesta fase:** tarefas, rotinas, lembretes, hábitos, contas e aniversários continuam só aqui. Convidados, link do Meet e anexos de um evento do Google não são alterados pela Cúpula.
+
+**Os escopos são dois, e só dois.** `https://www.googleapis.com/auth/calendar.events.owned` (ver, criar, alterar e apagar eventos nos calendários em que você é **dono**) e `https://www.googleapis.com/auth/calendar.calendarlist.readonly` (ver a lista de calendários aos quais você está inscrito). É por isso que um calendário compartilhado com você — mesmo como editor — aparece na lista desabilitado, com o motivo: o escopo mínimo não dá acesso a ele. E-mail, contatos, Drive e Gmail ficam de fora.
+
+### O que você precisa
+
+- Uma conta Google e o Google Calendar em uso. O projeto do Google Cloud é **seu**, não é do app e não é compartilhado com ninguém.
+- O app instalado e rodando (seção [Rodar](#rodar)), com o `.env` na raiz do projeto.
+- Uns 10 minutos. Não é preciso cartão de crédito: a Calendar API não exige faturamento, e a Cúpula não ativa cobrança.
+
+### 1. Entre no Google Cloud com a conta certa
+
+Abra `https://console.cloud.google.com/` e entre com a conta Google cujo calendário você quer sincronizar.
+
+### 2. Selecione ou crie um projeto
+
+No topo da página, clique no seletor de projeto › **Novo projeto** › dê um nome (por exemplo, `Cupula`) › **Criar**. Espere o console mudar para o projeto novo.
+
+### 3. Ative a Google Calendar API
+
+Menu ☰ › **APIs e serviços** › **Biblioteca** › procure **Google Calendar API** › **Ativar**. Se o console oferecer teste pago ou cobrança, pode ignorar: nada disso é necessário para a Cúpula.
+
+### 4. Configure a tela de consentimento
+
+Menu ☰ › **Google Auth Platform** (em projetos antigos, **Tela de consentimento OAuth**) › **Get started**:
+
+- **App name**: `Cúpula`
+- **User support email**: o seu e-mail
+- **Audience**: **External** — é a única opção para conta pessoal
+- **Contact information**: o seu e-mail
+- Aceite a política de dados do usuário › **Continue** › **Create**
+
+### 5. Marque exatamente os dois escopos
+
+**Data Access** › **Add or remove scopes**. Marque só estes dois (pode colar cada URL no filtro da lista):
+
+- `https://www.googleapis.com/auth/calendar.events.owned`
+- `https://www.googleapis.com/auth/calendar.calendarlist.readonly`
+
+Depois clique **Update** e **Save**. **Não** marque `https://www.googleapis.com/auth/calendar` (daria poder para apagar calendário e mexer em compartilhamento) nem `openid`, `email` ou `profile`: a Cúpula não precisa deles.
+
+### 6. Adicione o seu e-mail como usuário de teste
+
+**Audience** › **Test users** › **Add users** › o seu e-mail › **Save**. Vale só enquanto o app estiver em **Testing**; se você já publicou (passo 7), pode pular.
+
+### 7. Publique o app em "In production"
+
+**Audience** › **Publish app** › confirme. O status sai de **Testing** e passa a **In production**.
+
+**Por quê:** com o tipo de usuário **External**, um app que fica em **Testing** faz o Google expirar a autorização em **7 dias** — você reconectaria toda semana. Em produção ela dura até você revogar (ou até 6 meses sem uso).
+
+Enquanto a verificação do Google não acontece, a tela de consentimento mostra **app não verificado** e o botão de continuar fica atrás de **Advanced** › **Go to Cúpula** (o nome que você deu ao app, no passo 4). Isso é esperado para um app de uso pessoal: quem está autorizando é você, no seu próprio projeto. O limite de 100 usuários de app não verificado também não atrapalha.
+
+### 8. Crie a credencial de app de computador
+
+Menu ☰ › **APIs e serviços** › **Credenciais** (em projetos novos, **Google Auth Platform** › **Clients**) › **Create client**:
+
+- **Application type**: **Desktop app**
+- **Name**: `Cúpula (computador)`
+- **Create**
+
+Se o console pedir **Authorized redirect URIs**, adicione exatamente:
+
+```text
+http://127.0.0.1:4317/api/v1/integrations/google/callback
+```
+
+Troque `4317` pela sua porta se você mudou `CUPULA_PORT`. É o **endereço de loopback**: o Google devolve o navegador direto para esta máquina. Por isso o app de computador aceita `127.0.0.1` (ou `[::1]`, ou `localhost`) e não um nome próprio como `cupula.localhost`.
+
+### 9. Copie o Client ID e o Client secret
+
+O diálogo mostra **Client ID** e **Client secret**. Deixe essa aba aberta até o passo seguinte; dá para voltar depois em **Credenciais** › seu cliente.
+
+### 10. Cole no `.env`
+
+Na raiz do projeto, abra o `.env` (se ainda não existe, copie `.env.example` para `.env`) e acrescente as duas linhas, colando cada valor no lugar do marcador:
+
+```dotenv
+GOOGLE_CLIENT_ID=<cole-aqui>
+GOOGLE_CLIENT_SECRET=<cole-aqui>
+```
+
+O `.env` fica **fora do git** (está no `.gitignore`), e o hook de pré-commit recusa um `client_secret` com valor em arquivo versionado — o `.env.example` não tem valor nenhum. **Não** cole esses valores numa nota, no chat, num print ou em tela do app: a Cúpula não pede credencial na interface, ela lê do `.env`. O `client_secret` de um app de computador **não é confidencial** (ele vai junto com o programa instalado, e quem protege a conexão é o PKCE e o `state` de uso único), então guardá-lo fora do git é higiene, não é o que protege os seus eventos.
+
+### 11. Reinicie e conecte
+
+Rode `npm start` de novo. Em **Configurações › Integrações**, o cartão do Google deixa de dizer que falta configurar. Clique **Conectar Google** › escolha a conta › a tela do Google pede os dois acessos (eventos dos calendários que você é dono e a lista de calendários) › **Continuar**/**Permitir** › o navegador volta para a Cúpula, que mostra o status **conectado**, com o e-mail e a data da conexão.
+
+### 12. Escolha os calendários e a cor
+
+Na lista do cartão, marque os calendários que quer sincronizar e escolha a cor de cada um (as oito cores da Cúpula; a inicial vem da cor do Google, convertida para a mais próxima). A primeira sincronização importa o histórico do calendário e pode levar alguns segundos — o status mostra o progresso. Desmarcar **para** de sincronizar e esconde o calendário-espelho, sem apagar evento nenhum.
+
+### Se aparecer `redirect_uri_mismatch`
+
+Esse erro quer dizer que o endereço de volta que a Cúpula enviou não é o que está cadastrado no cliente OAuth. Copie a URL exata da mensagem, volte ao cliente (passo 8) e cadastre-a em **Authorized redirect URIs** (ou corrija a que está lá), com **Save**, e tente conectar de novo. Os dois endereços precisam ser idênticos caractere por caractere: confira a porta (a mesma `CUPULA_PORT` do `.env`) e se o endereço é `127.0.0.1`, não `localhost` nem `cupula.localhost`.
+
+### Como revogar
+
+**Pela Cúpula:** **Configurações › Integrações** › **desconectar**. O app revoga o acesso no Google e apaga o token desta máquina. Por padrão, os eventos já importados **ficam** como cópias locais editáveis; a confirmação oferece apagá-los, se você preferir.
+
+**Direto no Google:** `https://myaccount.google.com/permissions` › **Cúpula** › **Remove access**. A Cúpula percebe na sincronização seguinte e passa a mostrar **precisa reconectar**. Se a revogação pela Cúpula falhar (sem rede, por exemplo), ela avisa e dá esse link.
+
+### O que fica guardado
+
+O token de atualização fica cifrado no banco local; o de acesso vive só na memória e some quando o app fecha. Uma exportação em claro **não** leva o token: se você importar o backup em outro computador, a conta aparece como **precisa reconectar** e basta conectar de novo. Sem os dois valores do `.env`, o botão **Conectar Google** fica desabilitado e o cartão explica o que falta.
 
 ## Onde ficam os dados
 
