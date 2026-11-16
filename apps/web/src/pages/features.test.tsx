@@ -310,7 +310,7 @@ describe('configurações', () => {
     const user = userEvent.setup();
     renderApp('/configuracoes');
     const nav = await screen.findByRole('navigation', { name: 'Seções das configurações' });
-    expect(within(nav).getAllByRole('link')).toHaveLength(9);
+    expect(within(nav).getAllByRole('link')).toHaveLength(10);
     expect(within(nav).getByRole('link', { name: 'Aparência' })).toHaveAttribute(
       'aria-current',
       'page',

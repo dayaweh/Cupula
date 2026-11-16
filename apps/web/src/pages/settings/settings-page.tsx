@@ -4,6 +4,7 @@ import { useT } from '@cupula/i18n/react';
 import { PageHeader } from '@cupula/ui';
 import {
   CalendarClock,
+  Cloud,
   DatabaseBackup,
   FileOutput,
   Info,
@@ -28,6 +29,7 @@ import { LifeAreasSection } from './areas.tsx';
 import { BackupSection, ExportSection } from './backup.tsx';
 import { CalendarSettingsSection } from './calendar.tsx';
 import { AppearanceSection, SecuritySection } from './general.tsx';
+import { IntegrationsSection } from './integrations.tsx';
 import { SettingsCard } from './parts.tsx';
 import { TagsSection } from './tags.tsx';
 
@@ -41,6 +43,7 @@ interface SectionDefinition {
 export const SETTINGS_SECTIONS = [
   { slug: 'aparencia', icon: Palette, labelKey: 'settings.sections.appearance' },
   { slug: 'calendario', icon: CalendarClock, labelKey: 'settings.sections.calendar' },
+  { slug: 'integracoes', icon: Cloud, labelKey: 'settings.sections.integrations' },
   { slug: 'seguranca', icon: ShieldCheck, labelKey: 'settings.sections.security' },
   { slug: 'backup', icon: DatabaseBackup, labelKey: 'settings.sections.backup' },
   { slug: 'exportar', icon: FileOutput, labelKey: 'settings.sections.export' },
@@ -91,6 +94,8 @@ function SectionBody({ slug }: { slug: SectionSlug }) {
       return (
         <WithSettings>{(settings) => <CalendarSettingsSection settings={settings} />}</WithSettings>
       );
+    case 'integracoes':
+      return <IntegrationsSection />;
     case 'seguranca':
       return <WithSettings>{(settings) => <SecuritySection settings={settings} />}</WithSettings>;
     case 'backup':
