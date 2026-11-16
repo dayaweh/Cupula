@@ -1,7 +1,7 @@
 import { hkdfSync } from 'node:crypto';
 import { InvalidKeyError } from './errors.ts';
 
-export type SubkeyPurpose = 'db' | 'files' | 'backup';
+export type SubkeyPurpose = 'db' | 'files' | 'backup' | 'tokens';
 
 const KEY_BYTES = 32;
 
@@ -9,6 +9,9 @@ const SUBKEY_INFO: Record<SubkeyPurpose, string> = {
   db: 'cupula/db/v1',
   files: 'cupula/files/v1',
   backup: 'cupula/backup/v1',
+  // Fase 3 (contrato, 2.3 e 6.4): segredos de integração em repouso, separados do banco e
+  // da exportação. O `info` é contrato: mudá-lo tornaria ilegíveis os tokens já gravados.
+  tokens: 'cupula/tokens/v1',
 };
 
 /** Deriva a subchave de 32 bytes de um propósito com HKDF-SHA256(MK, info). */

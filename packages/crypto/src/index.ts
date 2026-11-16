@@ -24,6 +24,8 @@ export type {
 export { deriveSubkey } from './subkeys.ts';
 export type { SubkeyPurpose } from './subkeys.ts';
 export { decryptBlob, encryptBlob } from './blob.ts';
+export { openSecret, sealSecret, secretAad } from './secrets.ts';
+export type { SecretLocation } from './secrets.ts';
 export { generateToken, hashToken, safeEqual } from './tokens.ts';
 export { zeroize } from './zeroize.ts';
 export {

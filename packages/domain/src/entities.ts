@@ -1,7 +1,11 @@
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { LIMITS, NOTE_LIMITS } from '@cupula/contracts';
 import {
+  calendarAccountCalendars,
+  calendarAccounts,
+  calendarMirrorSeries,
   calendars,
+  calendarSyncConflicts,
   events,
   files,
   lifeAreas,
@@ -201,6 +205,46 @@ export const routineCheckEntity: EntityDefinition = {
 };
 
 /**
+ * Entidades da integração com o Google (contrato da fase 3, seção 3.4). Elas existem para
+ * que `activity_log` tenha `entity_type` conhecido e para que `core.mutate`/`core.record`
+ * funcionem; nenhuma aceita vínculo, busca ou desfazer, porque a volta não é uma linha de
+ * tabela — desconectar, desmarcar calendário e resolver conflito são ações da tela.
+ *
+ * `calendar_outbox` e `calendar_oauth_states` ficam de fora de propósito: são estado
+ * interno do motor, como `jobs` e `sessions`, e escrevem por `Core.transaction`.
+ */
+export const calendarAccountEntity: EntityDefinition = {
+  type: 'calendar_account',
+  table: calendarAccounts,
+  linkable: false,
+  undoable: false,
+};
+
+/** Calendário remoto conhecido (escolha, cor e estado de sincronização). */
+export const calendarAccountCalendarEntity: EntityDefinition = {
+  type: 'calendar_account_calendar',
+  table: calendarAccountCalendars,
+  linkable: false,
+  undoable: false,
+};
+
+/** Conflito de sincronização resolvido: só metadados, nunca valor de campo (2.6). */
+export const calendarConflictEntity: EntityDefinition = {
+  type: 'calendar_conflict',
+  table: calendarSyncConflicts,
+  linkable: false,
+  undoable: false,
+};
+
+/** Série do Google com regra fora da gramática, espelhada por instância (2.8). */
+export const calendarMirrorSeriesEntity: EntityDefinition = {
+  type: 'calendar_mirror_series',
+  table: calendarMirrorSeries,
+  linkable: false,
+  undoable: false,
+};
+
+/**
  * Entidades da fase 0 e os tipos da fase 1 que já nascem registrados. Módulos novos usam
  * `registry.get(type)` em vez de registrar de novo: o tipo repetido é erro na construção.
  */
@@ -246,6 +290,12 @@ export function createRegistry(): EntityRegistry {
   registry.register(routineEntity);
   registry.register(routineStepEntity);
   registry.register(routineCheckEntity);
+  // Fase 3 (3.4): os quatro tipos da integração com o Google entram no mesmo registro; os
+  // dois de estado interno do motor (fila e `state`/PKCE) não entram.
+  registry.register(calendarAccountEntity);
+  registry.register(calendarAccountCalendarEntity);
+  registry.register(calendarConflictEntity);
+  registry.register(calendarMirrorSeriesEntity);
   registry.registerUndoHandler(lifeAreaOrderUndo);
   return registry;
 }
