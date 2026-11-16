@@ -20,3 +20,4 @@ export * from './events.ts';
 export * from './tasks.ts';
 export * from './routines.ts';
 export * from './agenda.ts';
+export * from './google.ts';

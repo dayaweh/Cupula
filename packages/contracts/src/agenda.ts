@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { calendarPaletteSchema } from './calendar.ts';
+import { agendaOriginSchema, calendarPaletteSchema } from './calendar.ts';
 import {
   blockIdSchema,
   cursorSchema,
@@ -113,6 +113,11 @@ export const agendaOccurrenceMetaSchema = z.object({
   totalSteps: z.int().optional(),
   /** Só `http`/`https`, já validado na escrita do evento (6.3). */
   link: z.string().nullable().optional(),
+  /**
+   * Quem manda no registro: `local` ou `google` (fase 3, 5.2). Só o provedor de eventos
+   * preenche; o front trata ausente como `local`, então o feed da fase 2 não muda.
+   */
+  origin: agendaOriginSchema.optional(),
 });
 export type AgendaOccurrenceMeta = z.infer<typeof agendaOccurrenceMetaSchema>;
 
