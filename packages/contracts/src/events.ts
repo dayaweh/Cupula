@@ -273,6 +273,12 @@ export const eventWriteResultSchema = z.object({
       newEventId: idSchema,
     })
     .nullable(),
+  /**
+   * Entrada do histórico que desfaz esta escrita (2.9 e QA-2-15). A tela usa
+   * `POST /activity/:id/undo`, e não uma segunda escrita, para o desfazer de um arrasto
+   * remover a exceção criada em vez de gravar outra idêntica à série.
+   */
+  activityId: idSchema.optional(),
 });
 export type EventWriteResult = z.infer<typeof eventWriteResultSchema>;
 

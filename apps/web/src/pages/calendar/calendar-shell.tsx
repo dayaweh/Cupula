@@ -11,6 +11,7 @@ import {
   type EventMoveInput,
   type EventScope,
   type EventUpdateInput,
+  type EventWriteResult,
 } from '@cupula/contracts';
 import { TIME_ZONE, type MessageKey } from '@cupula/i18n';
 import { useT } from '@cupula/i18n/react';
@@ -69,6 +70,7 @@ import { getEvent, isEventConflict } from '../../api/calendar.ts';
 import { useErrorToast } from '../../api/feedback.ts';
 import { usePatchSettings, useSettings } from '../../api/hooks.ts';
 import { usePage } from '../../api/notes-hooks.ts';
+import { undoActivity } from '../../api/resources.ts';
 import { useDocumentTitle } from '../../shell/document-title.ts';
 import { LoadError } from '../query-state.tsx';
 import { internalOccurrenceLink } from './agenda-item.tsx';
@@ -1679,8 +1681,9 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
               ...(series ? { occurrence: occurrence.occurrenceAt } : {}),
             };
 
+      let written: EventWriteResult;
       try {
-        await moveEvent.mutateAsync({
+        written = await moveEvent.mutateAsync({
           id: occurrence.id,
           input: inputFor(detail.revision, request.start, request.end),
           window: agendaWindow,
@@ -1694,10 +1697,21 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
         return { status: 'failed', error };
       }
 
+      // QA-2-15: desfazer pelo histórico. O retrato da ocorrência devolve o estado anterior
+      // exato — sem a exceção criada pelo gesto — em vez de gravar uma segunda mudança que
+      // deixaria um `override` idêntico à série prendendo aquela data no "todos".
+      const activityId = written.activityId ?? null;
       return {
         status: 'moved',
         scope,
         undo: async () => {
+          if (activityId !== null) {
+            await undoActivity(activityId);
+            queryClient.removeQueries({ queryKey: agendaKeys.event(occurrence.id), exact: true });
+            await refetchFeed();
+            return;
+          }
+          // Servidor antigo, sem `activityId` na escrita: a segunda escrita é o caminho.
           const fresh = await readEvent();
           await moveEvent.mutateAsync({
             id: occurrence.id,

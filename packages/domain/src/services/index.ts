@@ -15,7 +15,7 @@ import { createCalendarsService, calendarOrderUndo } from './calendars.ts';
 import type { CalendarsService } from './calendars.ts';
 import { createEventsService } from './events.ts';
 import type { EventsService } from './events.ts';
-import { eventDeleteUndo, eventSeriesUndo } from './events-occurrences.ts';
+import { eventDeleteUndo, eventOccurrenceUndo, eventSeriesUndo } from './events-occurrences.ts';
 import { createExporterService } from './exporter.ts';
 import type { ExporterService } from './exporter.ts';
 import {
@@ -94,6 +94,9 @@ export function createServices(core: Core): Services {
   core.registry.registerUndoHandler(calendarOrderUndo);
   core.registry.registerUndoHandler(eventSeriesUndo);
   core.registry.registerUndoHandler(eventDeleteUndo);
+  // QA-2-15: a ocorrência alterada ("só este") tem retrato próprio — o desfazer remove a
+  // exceção criada em vez de gravar uma segunda mudança idêntica à série.
+  core.registry.registerUndoHandler(eventOccurrenceUndo);
   // B1 + B5 (seção 2.12): os sete modelos embutidos vivem em código, e o `PagesService`
   // recebe o catálogo aqui para `templateRef: 'b.<slug>'` resolver.
   registerBuiltinNoteTemplates(builtinNoteTemplateDoc);

@@ -29,14 +29,17 @@ import {
   createValues,
   deleteWholeSeries,
   EVENT_DELETE_TYPE,
+  EVENT_OCCURRENCE_TYPE,
   EVENT_SERIES_TYPE,
   eventDeleteUndo,
+  eventOccurrenceUndo,
   eventSeriesUndo,
   effectiveOccurrence,
   findCalendarRow,
   findEventRow,
   listExceptionRows,
   normalizeReminderMinutes,
+  occurrenceEntityId,
   seriesEntityId,
   splitSeriesForDelete,
   splitSeriesForUpdate,
@@ -203,6 +206,7 @@ export function createEventsService(core: Core): EventsService {
     scopeInput: EventScope | undefined,
     occurrenceInput: number | undefined,
     patch: EventPatch,
+    withActivity: boolean,
   ): EventWriteResult {
     const current = findEventRow(db, ctx.userId, id);
     // Em evento único o escopo é ignorado (2.10): não há "outra ocorrência" para poupar.
@@ -212,7 +216,7 @@ export function createEventsService(core: Core): EventsService {
       const occurrence = requireOccurrence(occurrenceInput);
       const newEventId = newId();
       const entityId = seriesEntityId(id, newEventId, occurrence);
-      return core.mutate(
+      const outcome = core.mutateWithActivity(
         ctx,
         {
           action: 'update',
@@ -231,17 +235,24 @@ export function createEventsService(core: Core): EventsService {
           return result;
         },
       );
+      return withActivity ? { ...outcome.result, activityId: outcome.activityId } : outcome.result;
     }
 
     if (scope === 'this') {
-      // A exceção não é entidade de topo (3.4) e o contrato reserva os manipuladores sem
-      // tabela à divisão (`event_series`) e à exclusão da série (`event_delete`). Esta
-      // entrada registra a alteração da série (revisão) no histórico; a ocorrência em si
-      // é refeita pelo diálogo, com o escopo explícito.
+      // A exceção não é entidade de topo (3.4); o histórico guarda o retrato da ocorrência
+      // (a exceção viva ou a ausência dela) para o desfazer devolver o estado exato, inclusive
+      // removendo a exceção criada por um arrasto (QA-2-15).
       const occurrence = requireOccurrence(occurrenceInput);
-      return core.mutate(
+      const entityId = occurrenceEntityId(id, occurrence);
+      const outcome = core.mutateWithActivity(
         ctx,
-        { action: 'update', entityType: 'event', entityId: id, summary: 'Ocorrência alterada' },
+        {
+          action: 'update',
+          entityType: EVENT_OCCURRENCE_TYPE,
+          entityId,
+          summary: 'Ocorrência alterada',
+          snapshot: () => eventOccurrenceUndo.snapshot(db, ctx.userId, entityId),
+        },
         () => {
           const row = findEventRow(db, ctx.userId, id);
           assertBaseRevision(row, baseRevision);
@@ -250,9 +261,10 @@ export function createEventsService(core: Core): EventsService {
           return result;
         },
       );
+      return withActivity ? { ...outcome.result, activityId: outcome.activityId } : outcome.result;
     }
 
-    return core.mutate(
+    const outcome = core.mutateWithActivity(
       ctx,
       { action: 'update', entityType: 'event', entityId: id, summary: 'Evento alterado' },
       () => {
@@ -270,6 +282,7 @@ export function createEventsService(core: Core): EventsService {
         return { eventId: id, revision, split: null };
       },
     );
+    return withActivity ? { ...outcome.result, activityId: outcome.activityId } : outcome.result;
   }
 
   return {
@@ -365,6 +378,7 @@ export function createEventsService(core: Core): EventsService {
         input.scope,
         input.occurrence,
         updatePatch(input),
+        false,
       );
     },
 
@@ -376,6 +390,7 @@ export function createEventsService(core: Core): EventsService {
         input.scope,
         input.occurrence,
         movePatch(input),
+        true,
       );
     },
 

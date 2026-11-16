@@ -158,14 +158,17 @@ describe('item da agenda', () => {
     expect(screen.queryByText(/^09:00/)).not.toBeInTheDocument();
   });
 
-  it('evento em outro fuso mostra a hora do evento e a marca de fuso (7.5)', () => {
+  it('evento em outro fuso mostra a hora no fuso do usuário e a marca do evento (7.5, QA-2-09)', () => {
     render(<AgendaItem occurrence={lisbon} displayTimeZone={SP} sourceLabel="Pessoal" />);
 
+    // A hora é a mesma em que o bloco é posicionado (06:00 em São Paulo); o nome e o texto
+    // visível dizem de qual fuso ela veio.
     const item = screen.getByRole('button', {
-      name: '09:00–10:00 (Europe/Lisbon), Reunião, evento do calendário Pessoal',
+      name: '06:00–07:00 (Europe/Lisbon), Reunião, evento do calendário Pessoal',
     });
     expect(item).toHaveAttribute('data-foreign-zone', 'true');
     expect(item).toHaveAttribute('title', 'Fuso do evento: Europe/Lisbon');
+    expect(item.textContent).toContain('06:00–07:00 · Lisbon');
   });
 
   it('Enter abre, Espaço marca e Delete pede confirmação (7.6)', async () => {

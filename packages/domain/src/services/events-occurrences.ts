@@ -23,6 +23,7 @@ import type {
   CalendarEvent as EventRow,
   EventException as EventExceptionRow,
   JsonObject,
+  JsonValue,
 } from '@cupula/db';
 import {
   addDays,
@@ -65,6 +66,12 @@ const DAY_MS = 24 * 60 * 60 * 1_000;
 /** Tipos de log sem tabela própria (3.4). */
 export const EVENT_SERIES_TYPE = 'event_series';
 export const EVENT_DELETE_TYPE = 'event_delete';
+/**
+ * Ocorrência alterada (QA-2-15). A exceção não é entidade de topo, mas o desfazer precisa
+ * devolver exatamente o estado anterior daquela ocorrência — inclusive remover a exceção
+ * criada por um arrasto. Por isso a escrita de `scope=this` tem um retrato próprio.
+ */
+export const EVENT_OCCURRENCE_TYPE = 'event_occurrence';
 
 /** Campos que uma ocorrência pode sobrescrever (2.1); os demais ficam na série. */
 export interface EventPatch {
@@ -1367,5 +1374,149 @@ export const eventDeleteUndo: UndoHandler = {
     // Apagar tirou o evento do índice; desfazer precisa pôr de volta (REV-2-03).
     const row = eventRowAnyState(db, userId, entityId);
     core.syncSearch(userId, 'event', entityId, row === undefined ? null : toJsonObject(row));
+  },
+};
+
+/* ------------------------------------------------------------------------------------------------
+ * Desfazer de uma ocorrência (QA-2-15)
+ * ---------------------------------------------------------------------------------------------- */
+
+/**
+ * Id composto da ocorrência alterada: `<eventId>:<recurrenceAt>`. Determinístico antes e
+ * depois da escrita, como o da divisão de série — é o que o histórico compara.
+ */
+export function occurrenceEntityId(eventId: string, occurrence: number): string {
+  return `${eventId}:${String(occurrence)}`;
+}
+
+export interface OccurrenceEntityRef {
+  readonly eventId: string;
+  readonly occurrence: number;
+}
+
+export function parseOccurrenceEntityId(entityId: string): OccurrenceEntityRef {
+  const separator = entityId.lastIndexOf(':');
+  const eventId = separator < 0 ? '' : entityId.slice(0, separator);
+  const occurrenceText = separator < 0 ? '' : entityId.slice(separator + 1);
+  if (eventId.length === 0 || !/^\d{1,17}$/.test(occurrenceText)) {
+    throw new ValidationError('Retrato da ocorrência inválido.');
+  }
+  return { eventId, occurrence: Number(occurrenceText) };
+}
+
+function snapshotOfException(row: EventExceptionRow | undefined): JsonObject | null {
+  if (row === undefined) return null;
+  return {
+    kind: row.kind,
+    startAt: row.startAt,
+    endAt: row.endAt,
+    allDay: row.allDay,
+    startDate: row.startDate,
+    endDate: row.endDate,
+    title: row.title,
+    description: row.description,
+    location: row.location,
+    linkUrl: row.linkUrl,
+    timeZone: row.timeZone,
+    travelMinutes: row.travelMinutes,
+    status: row.status,
+  };
+}
+
+/**
+ * Retrato da ocorrência: a exceção viva daquele `recurrenceAt` (ou `null`, quando a
+ * ocorrência ainda é a da série) e a revisão da série. Desfazer remove ou restaura a
+ * exceção e devolve a revisão, sem gravar uma segunda mudança (QA-2-15).
+ */
+function occurrenceSnapshot(db: CupulaDatabase, userId: string, entityId: string): JsonObject {
+  const { eventId, occurrence } = parseOccurrenceEntityId(entityId);
+  const row = eventRowAnyState(db, userId, eventId);
+  return {
+    eventId,
+    occurrence,
+    revision: row?.revision ?? null,
+    exception: snapshotOfException(findLiveException(db, userId, eventId, occurrence)),
+  };
+}
+
+function readExceptionField(snapshot: JsonObject, field: keyof ExceptionValues): JsonValue | null {
+  const value = snapshot[field];
+  return value === undefined ? null : value;
+}
+
+function readExceptionStatus(value: JsonValue | null): EventStatus | null {
+  if (value === null) return null;
+  if (value === 'confirmed' || value === 'tentative' || value === 'cancelled') return value;
+  throw new ValidationError('Retrato da ocorrência inválido.');
+}
+
+function readExceptionValues(snapshot: JsonObject): ExceptionValues {
+  const kind = snapshot['kind'] === 'cancelled' ? 'cancelled' : 'override';
+  const text = (field: keyof ExceptionValues): string | null => {
+    const value = readExceptionField(snapshot, field);
+    if (value === null) return null;
+    if (typeof value !== 'string') throw new ValidationError('Retrato da ocorrência inválido.');
+    return value;
+  };
+  const number = (field: keyof ExceptionValues): number | null => {
+    const value = readExceptionField(snapshot, field);
+    if (value === null) return null;
+    if (typeof value !== 'number') throw new ValidationError('Retrato da ocorrência inválido.');
+    return value;
+  };
+  const boolean = (field: keyof ExceptionValues): boolean | null => {
+    const value = readExceptionField(snapshot, field);
+    if (value === null) return null;
+    if (typeof value !== 'boolean') throw new ValidationError('Retrato da ocorrência inválido.');
+    return value;
+  };
+  const statusValue = readExceptionField(snapshot, 'status');
+  return {
+    kind,
+    startAt: number('startAt'),
+    endAt: number('endAt'),
+    allDay: boolean('allDay'),
+    startDate: text('startDate'),
+    endDate: text('endDate'),
+    title: text('title'),
+    description: text('description'),
+    location: text('location'),
+    linkUrl: text('linkUrl'),
+    timeZone: text('timeZone'),
+    travelMinutes: number('travelMinutes'),
+    status: readExceptionStatus(statusValue),
+  };
+}
+
+export const eventOccurrenceUndo: UndoHandler = {
+  type: EVENT_OCCURRENCE_TYPE,
+  snapshot(db, userId, entityId) {
+    return occurrenceSnapshot(db, userId, entityId);
+  },
+  restore(db, userId, entityId, snapshot, now) {
+    const { eventId, occurrence } = parseOccurrenceEntityId(entityId);
+    const current = findLiveException(db, userId, eventId, occurrence);
+    const before = snapshot['exception'];
+    if (before === null || before === undefined) {
+      // A ocorrência volta a ser a da série: a exceção criada pelo gesto deixa de existir.
+      if (current !== undefined) {
+        db.update(eventExceptions)
+          .set(softDelete(now))
+          .where(and(eq(eventExceptions.userId, userId), eq(eventExceptions.id, current.id)))
+          .run();
+      }
+    } else if (typeof before === 'object' && !Array.isArray(before)) {
+      const values = readExceptionValues(before);
+      writeException(db, userId, now, eventId, occurrence, current, values);
+    } else {
+      throw new ValidationError('Retrato da ocorrência inválido.');
+    }
+    const revision = snapshot['revision'];
+    if (typeof revision === 'number') {
+      db.update(events)
+        .set({ revision, ...touch(now) })
+        .where(and(eq(events.userId, userId), eq(events.id, eventId)))
+        .run();
+    }
   },
 };

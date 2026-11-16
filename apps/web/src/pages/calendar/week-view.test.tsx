@@ -123,6 +123,8 @@ describe('grade de semana', () => {
     );
     expect(chip?.textContent).toContain('06:00–07:00 Consulta · Lisbon');
     expect(chip?.textContent).not.toContain('09:00');
+    // O nome acessível usa a mesma hora e a marca completa do fuso (QA-2-09).
+    expect(chip?.getAttribute('aria-label')).toBe('06:00–07:00 (Europe/Lisbon), Consulta, evento');
   });
 
   it('mostra a hora de parede em pt-BR e a rotina como bloco (7.3, 2.5)', () => {

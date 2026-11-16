@@ -99,6 +99,27 @@ export function movedWhenLabel(instant: number, timeZone: string): string {
   return whenFormatter(timeZone).format(new Date(instant));
 }
 
+const timeFormatters = new Map<string, Intl.DateTimeFormat>();
+
+/** "13:30" — só a hora, para o anúncio de duração (QA-2-17). */
+export function timeOnlyLabel(instant: number, timeZone: string): string {
+  const cached = timeFormatters.get(timeZone);
+  if (cached !== undefined) return cached.format(new Date(instant));
+  let formatter: Intl.DateTimeFormat;
+  const options: Intl.DateTimeFormatOptions = {
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  };
+  try {
+    formatter = new Intl.DateTimeFormat(FORMAT_LOCALE, { ...options, timeZone });
+  } catch {
+    formatter = new Intl.DateTimeFormat(FORMAT_LOCALE, { ...options, timeZone: 'UTC' });
+  }
+  timeFormatters.set(timeZone, formatter);
+  return formatter.format(new Date(instant));
+}
+
 /* ------------------------------------------------------------------------------------------------
  * Teclado, toque e movimento reduzido
  * ---------------------------------------------------------------------------------------------- */
@@ -237,10 +258,21 @@ export function useCalendarDrag({
         try {
           const result = await onMove(request);
           if (result.status === 'moved') {
-            const when = movedWhenLabel(request.start, timeZone);
+            // QA-2-17: redimensionar não move o início; o anúncio diz o que mudou (a
+            // duração), em vez de repetir "movido para" o mesmo horário.
+            const resized = request.start === occurrence.start && request.end !== occurrence.end;
             setAnnouncement(
-              t('calendar.timeGrid.drag.announce', { title: occurrence.title, when }),
+              resized
+                ? t('calendar.timeGrid.drag.resizeAnnounce', {
+                    title: occurrence.title,
+                    time: timeOnlyLabel(request.end, timeZone),
+                  })
+                : t('calendar.timeGrid.drag.announce', {
+                    title: occurrence.title,
+                    when: movedWhenLabel(request.start, timeZone),
+                  }),
             );
+            const when = movedWhenLabel(request.start, timeZone);
             const undo = result.undo;
             const action =
               undo === undefined

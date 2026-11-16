@@ -19,6 +19,7 @@ async function openPaletteWith(hit: {
   entityId: string;
   title: string;
   snippet?: string;
+  day?: string | null;
 }) {
   const user = userEvent.setup();
   const api = new FakeApi();
@@ -27,6 +28,7 @@ async function openPaletteWith(hit: {
     entityId: hit.entityId,
     title: hit.title,
     snippet: hit.snippet ?? hit.title,
+    ...(hit.day === undefined ? {} : { day: hit.day }),
   });
   const view = renderApp('/', { api });
 
@@ -37,11 +39,12 @@ async function openPaletteWith(hit: {
 }
 
 describe('paleta: destino por tipo da busca (I8)', () => {
-  it('evento abre o calendário com o id no endereço', async () => {
+  it('evento abre o calendário com o id e o dia da ocorrência (QA-2-18)', async () => {
     const { user, option, router } = await openPaletteWith({
       entityType: 'event',
       entityId: '00000000-0000-7000-8000-0000000000e1',
       title: 'Dentista',
+      day: '2026-11-20',
     });
     expect(within(option).getByText('evento')).toBeInTheDocument();
     await user.keyboard('{Enter}');
@@ -52,7 +55,27 @@ describe('paleta: destino por tipo da busca (I8)', () => {
       },
       { timeout: 10_000 },
     );
-    expect(router.state.location.search).toBe('?evento=00000000-0000-7000-8000-0000000000e1');
+    // 2.14: o par `evento` + `data` é o destino do evento, e não o período de hoje.
+    expect(router.state.location.search).toBe(
+      '?evento=00000000-0000-7000-8000-0000000000e1&data=2026-11-20',
+    );
+  });
+
+  it('evento sem data no resultado cai no período de hoje (REV-2-15)', async () => {
+    const { user, router } = await openPaletteWith({
+      entityType: 'event',
+      entityId: '00000000-0000-7000-8000-0000000000e5',
+      title: 'Consulta',
+    });
+    await user.keyboard('{Enter}');
+
+    await waitFor(
+      () => {
+        expect(router.state.location.pathname).toBe('/calendario');
+      },
+      { timeout: 10_000 },
+    );
+    expect(router.state.location.search).toBe('?evento=00000000-0000-7000-8000-0000000000e5');
   });
 
   it('tarefa abre a aba de tarefas com o id no endereço', async () => {
@@ -73,11 +96,12 @@ describe('paleta: destino por tipo da busca (I8)', () => {
     expect(router.state.location.search).toBe('?tarefa=00000000-0000-7000-8000-0000000000e2');
   });
 
-  it('rotina abre a aba de rotinas com o id e o dia de hoje no endereço', async () => {
+  it('rotina abre a aba de rotinas com o id e o dia da ocorrência (QA-2-12)', async () => {
     const { user, option, router } = await openPaletteWith({
       entityType: 'routine',
       entityId: '00000000-0000-7000-8000-0000000000e3',
       title: 'Rotina da manhã',
+      day: '2026-11-18',
     });
     expect(within(option).getByText('rotina')).toBeInTheDocument();
     await user.keyboard('{Enter}');
@@ -88,13 +112,32 @@ describe('paleta: destino por tipo da busca (I8)', () => {
       },
       { timeout: 10_000 },
     );
-    // QA-2-12: o destino segue a 2.14 e leva o dia (hoje, no fuso do app) além do id.
+    // 2.14: o dia vem do resultado da busca (a próxima ocorrência), não do relógio.
+    expect(router.state.location.search).toBe(
+      '?rotina=00000000-0000-7000-8000-0000000000e3&dia=2026-11-18',
+    );
+  });
+
+  it('rotina sem data no resultado continua abrindo o dia de hoje (QA-2-12)', async () => {
+    const { user, router } = await openPaletteWith({
+      entityType: 'routine',
+      entityId: '00000000-0000-7000-8000-0000000000e6',
+      title: 'Rotina da noite',
+    });
+    await user.keyboard('{Enter}');
+
+    await waitFor(
+      () => {
+        expect(router.state.location.pathname).toBe('/calendario/rotinas');
+      },
+      { timeout: 10_000 },
+    );
     const { year, month, day } = zonedParts(Date.now());
     const today = `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(
       day,
     ).padStart(2, '0')}`;
     expect(router.state.location.search).toBe(
-      `?rotina=00000000-0000-7000-8000-0000000000e3&dia=${today}`,
+      `?rotina=00000000-0000-7000-8000-0000000000e6&dia=${today}`,
     );
   });
 

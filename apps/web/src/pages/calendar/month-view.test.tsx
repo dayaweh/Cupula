@@ -112,6 +112,9 @@ describe('grade de mês', () => {
     );
     expect(chip?.textContent).toContain('06:00 Consulta · Lisbon');
     expect(chip?.textContent).not.toContain('09:00');
+    // QA-2-09: o nome lido acompanha o texto e a posição — hora do usuário com a marca do
+    // fuso do evento, sem a hora de parede de Lisboa solta.
+    expect(chip?.getAttribute('aria-label')).toBe('06:00–07:00 (Europe/Lisbon), Consulta, evento');
   });
 
   it('mostra dia inteiro e item com hora, com a hora em pt-BR (7.3)', () => {

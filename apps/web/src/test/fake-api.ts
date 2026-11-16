@@ -257,6 +257,14 @@ interface FakeRoutineCheckRecord {
   checkedAt: number;
 }
 
+/**
+ * Resultado de `GET /search` no fake. O servidor calcula `day` a partir da entidade; o fake
+ * deixa a data opcional porque a maioria dos testes só exercita o destino da paleta.
+ */
+export interface FakeSearchHit extends Omit<SearchHit, 'day'> {
+  day?: string | null;
+}
+
 /** Opções de `addCalendar`, só para preparar o estado dos testes. */
 export interface FakeCalendarOptions {
   palette?: CalendarPalette;
@@ -662,7 +670,7 @@ export class FakeApi {
   activity: ActivityEntry[] = [];
   backups: Backup[] = [];
   jobs: Job[] = [];
-  searchHits: SearchHit[] = [];
+  searchHits: FakeSearchHit[] = [];
   /** Páginas de Anotações: metadados + documento + revisão. */
   pages: FakePageRecord[] = [];
   pageVersions: FakeVersionRecord[] = [];
@@ -677,6 +685,16 @@ export class FakeApi {
   calendars: FakeCalendarRecord[] = [];
   events: FakeEventRecord[] = [];
   eventExceptions: FakeEventExceptionRecord[] = [];
+  /** Retrato de cada "só este" do fake, para `POST /activity/:id/undo` (QA-2-15). */
+  #occurrenceUndo = new Map<
+    string,
+    {
+      eventId: string;
+      occurrence: number;
+      exception: FakeEventExceptionRecord | null;
+      revision: number;
+    }
+  >();
   /** Fase 2: tarefas, rotinas, passos e marcações por dia (2.4 e 2.5). */
   tasks: FakeTaskRecord[] = [];
   routines: FakeRoutineRecord[] = [];
@@ -1512,6 +1530,7 @@ export class FakeApi {
     scope: unknown,
     occurrence: number | null,
     patch: FakeEventPatch,
+    withActivity = false,
   ): Reply {
     if (scope === 'this' || scope === 'following') {
       if (occurrence === null) {
@@ -1533,13 +1552,36 @@ export class FakeApi {
           );
         }
       }
+      const before = this.#exceptionAt(record.id, occurrence ?? record.startAt);
+      const beforeException = before === undefined ? null : { ...before };
+      const beforeRevision = record.revision;
       const exception = this.#upsertException(record.id, occurrence ?? record.startAt, 'override');
       const issue = this.#applyExceptionPatch(exception, patch);
       if (issue !== null) return fail(404, 'not_found', issue);
       // A revisão da série sobe mesmo com a escrita na exceção (`bumpRevision` no serviço).
       record.revision += 1;
       record.updatedAt = this.now;
-      return ok({ eventId: record.id, revision: record.revision, split: null });
+      if (!withActivity) {
+        return ok({ eventId: record.id, revision: record.revision, split: null });
+      }
+      const entry = this.log(
+        'update',
+        'event_occurrence',
+        `${record.id}:${String(occurrence ?? record.startAt)}`,
+        'Ocorrência alterada',
+      );
+      this.#occurrenceUndo.set(entry.id, {
+        eventId: record.id,
+        occurrence: occurrence ?? record.startAt,
+        exception: beforeException,
+        revision: beforeRevision,
+      });
+      return ok({
+        eventId: record.id,
+        revision: record.revision,
+        split: null,
+        activityId: entry.id,
+      });
     }
 
     if (scope === 'following' && occurrence !== null) {
@@ -3042,7 +3084,30 @@ export class FakeApi {
       if (entry.action === 'create' && entry.entityType === 'tag') {
         this.tags = this.tags.filter((item) => item.id !== entry.entityId);
       }
-      const undo = this.log('delete', entry.entityType, entry.entityId, 'Criação desfeita', false);
+      if (entry.entityType === 'event_occurrence') {
+        // QA-2-15: o desfazer devolve a ocorrência ao estado anterior — sem exceção, quando
+        // o gesto criou uma —, em vez de gravar uma segunda mudança idêntica à série.
+        const saved = this.#occurrenceUndo.get(entry.id);
+        if (saved !== undefined) {
+          const live = this.#exceptionAt(saved.eventId, saved.occurrence);
+          if (saved.exception === null) {
+            if (live !== undefined) live.deletedAt = this.now;
+          } else if (live !== undefined) {
+            Object.assign(live, saved.exception, { deletedAt: null });
+          } else {
+            this.eventExceptions.push({ ...saved.exception });
+          }
+          const record = this.events.find((item) => item.id === saved.eventId);
+          if (record !== undefined) record.revision = saved.revision;
+        }
+      }
+      const undo = this.log(
+        'delete',
+        entry.entityType,
+        entry.entityId,
+        entry.action === 'create' ? 'Criação desfeita' : 'Ação desfeita',
+        false,
+      );
       undo.undoOfId = entry.id;
       return ok(undo);
     }
@@ -3249,7 +3314,7 @@ export class FakeApi {
         if (patch === null) return fail(400, 'validation_error', 'Movimento inválido.');
         const scope = body['scope'];
         const occurrence = typeof body['occurrence'] === 'number' ? body['occurrence'] : null;
-        return this.#writeEvent(record, scope, occurrence, patch);
+        return this.#writeEvent(record, scope, occurrence, patch, true);
       }
 
       if (action === 'duplicate') {

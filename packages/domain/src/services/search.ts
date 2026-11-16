@@ -1,7 +1,13 @@
+import { and, eq } from 'drizzle-orm';
 import type { SearchQuery, SearchResult } from '@cupula/contracts';
-import { searchIndex } from '@cupula/db';
+import { eventExceptions, events, routines, scoped, searchIndex } from '@cupula/db';
+import type { CupulaDatabase, EventException as EventExceptionRow } from '@cupula/db';
+import { addDays, formatDay, weekdayOfDay } from '../calendar-time.ts';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
+import { defaultRecurrenceLimits, nextAfter } from '../recurrence.ts';
+import type { SeriesException, SeriesInput } from '../recurrence.ts';
+import { userTimeZone } from './settings.ts';
 
 export interface SearchService {
   query(ctx: Ctx, input: SearchQuery): SearchResult;
@@ -26,7 +32,89 @@ export function reindexUser(core: Core, userId: string): number {
   return indexed;
 }
 
+function toSeriesException(row: EventExceptionRow): SeriesException {
+  return {
+    recurrenceAt: row.recurrenceAt,
+    kind: row.kind,
+    startAt: row.startAt,
+    endAt: row.endAt,
+    allDay: row.allDay,
+  };
+}
+
+/**
+ * Dia da próxima ocorrência do evento, no fuso do usuário (2.14 e QA-2-18). Usa a mesma
+ * expansão da agenda, com as exceções vivas da série, para uma ocorrência movida ou
+ * cancelada não mandar a paleta para o dia errado. Regra inválida no banco não derruba a
+ * busca: o resultado continua, só sem data.
+ */
+function nextEventDay(
+  db: CupulaDatabase,
+  userId: string,
+  now: number,
+  eventId: string,
+): string | null {
+  const row = db
+    .select()
+    .from(events)
+    .where(and(scoped(events, userId), eq(events.id, eventId)))
+    .get();
+  if (row === undefined) return null;
+  const exceptions = db
+    .select()
+    .from(eventExceptions)
+    .where(and(scoped(eventExceptions, userId), eq(eventExceptions.eventId, eventId)))
+    .all();
+  const series: SeriesInput = {
+    startAt: row.startAt,
+    endAt: row.endAt,
+    allDay: row.allDay,
+    timeZone: row.timeZone,
+    rrule: row.rrule,
+    exceptions: exceptions.map(toSeriesException),
+  };
+  let occurrence;
+  try {
+    occurrence = nextAfter(series, now, defaultRecurrenceLimits(now));
+  } catch {
+    return null;
+  }
+  if (occurrence === null) return null;
+  return formatDay(occurrence.startAt, userTimeZone(db, userId));
+}
+
+/**
+ * Próximo dia da rotina, no fuso do usuário (2.14 e QA-2-12): o primeiro dos próximos sete
+ * dias que está em `days_of_week`. Rotina inativa não tem próxima ocorrência.
+ */
+function nextRoutineDay(
+  db: CupulaDatabase,
+  userId: string,
+  now: number,
+  routineId: string,
+): string | null {
+  const row = db
+    .select({ daysOfWeek: routines.daysOfWeek, isActive: routines.isActive })
+    .from(routines)
+    .where(and(scoped(routines, userId), eq(routines.id, routineId)))
+    .get();
+  if (row === undefined || !row.isActive) return null;
+  const today = formatDay(now, userTimeZone(db, userId));
+  const days = new Set(
+    row.daysOfWeek
+      .split(',')
+      .map((value) => Number(value))
+      .filter((value) => Number.isInteger(value)),
+  );
+  for (let offset = 0; offset < 7; offset += 1) {
+    const day = addDays(today, offset);
+    if (days.has(weekdayOfDay(day))) return day;
+  }
+  return null;
+}
+
 export function createSearchService(core: Core): SearchService {
+  const { db } = core;
   return {
     query(ctx, input) {
       // Tipo desconhecido é erro de validação, e não um filtro que nunca casa.
@@ -37,12 +125,20 @@ export function createSearchService(core: Core): SearchService {
         limit: input.limit,
         ...(input.entityTypes === undefined ? {} : { entityTypes: input.entityTypes }),
       });
+      const now = ctx.now();
       return {
         items: hits.map((hit) => ({
           entityType: hit.entityType,
           entityId: hit.entityId,
           title: hit.title,
           snippet: hit.snippet,
+          // A paleta abre o item no dia da ocorrência, não no dia de hoje (2.14).
+          day:
+            hit.entityType === 'event'
+              ? nextEventDay(db, ctx.userId, now, hit.entityId)
+              : hit.entityType === 'routine'
+                ? nextRoutineDay(db, ctx.userId, now, hit.entityId)
+                : null,
         })),
       };
     },

@@ -23,7 +23,7 @@ import type {
   CalendarPalette,
 } from '@cupula/contracts';
 import { AGENDA_KINDS } from '@cupula/contracts';
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 
 /**
  * Adaptador entre o feed da agenda e o FullCalendar 6.1.22 (contrato da fase 2, seções
@@ -317,6 +317,40 @@ function dateKeyOf(date: Date): string {
 }
 
 /**
+ * Remove do CSS injetado pelo FullCalendar o `@font-face` embutido dos ícones (`fcicons`,
+ * um `data:application/x-font-ttf`). A CSP do app é `font-src 'self'` e o Chrome baixa a
+ * fonte declarada mesmo sem nenhum elemento `.fc-icon` na página — era o único erro de
+ * console do calendário (QA-2-13). A CSP não é afrouxada por isso.
+ *
+ * Os ícones do tema padrão não são usados (não há barra de ferramentas do FullCalendar e a
+ * opção `buttonIcons` vai desligada), então a regra pode sair. Devolve quantas regras saíram:
+ * zero depois da primeira limpeza.
+ */
+export function stripInjectedIconFont(root: ParentNode = document): number {
+  const styles = root.querySelectorAll<HTMLStyleElement>('style[data-fullcalendar]');
+  let removed = 0;
+  for (const style of styles) {
+    const sheet = style.sheet;
+    if (sheet === null) continue;
+    // De trás para a frente: `deleteRule` desloca os índices seguintes.
+    for (let index = sheet.cssRules.length - 1; index >= 0; index -= 1) {
+      const rule = sheet.cssRules[index];
+      if (rule !== undefined && rule.cssText.startsWith('@font-face')) {
+        sheet.deleteRule(index);
+        removed += 1;
+      }
+    }
+  }
+  return removed;
+}
+
+/** Nome acessível do evento na grade; `null` remove o atributo. */
+function applyEventLabel(element: Element, label: string | null): void {
+  if (label === null || label.length === 0) element.removeAttribute('aria-label');
+  else element.setAttribute('aria-label', label);
+}
+
+/**
  * Superfície mínima do FullCalendar: só recebe `AgendaOccurrence` e repassa gestos.
  * Barras, chips, diálogos e a grade acessível próprios ficam nas telas (E2/D2).
  */
@@ -335,6 +369,7 @@ export function CalendarSurface({
   onSelect,
 }: CalendarSurfaceProps) {
   const cellElements = useRef(new Map<string, HTMLElement[]>());
+  const eventElements = useRef(new Map<string, HTMLElement[]>());
 
   const handleDatesSet = (arg: DatesSetArg): void => {
     onWindowChange?.(feedWindow(arg));
@@ -371,9 +406,10 @@ export function CalendarSurface({
     // Texto do usuário: `dir="auto"` deixa a direção seguir o primeiro caractere forte e
     // evita que uma marca bidi no título inverta o layout do chip (SEG-2-04).
     arg.el.setAttribute('dir', 'auto');
-    if (label !== null && label !== undefined && label.length > 0) {
-      arg.el.setAttribute('aria-label', label);
-    }
+    const elements = eventElements.current.get(arg.event.id) ?? [];
+    elements.push(arg.el);
+    eventElements.current.set(arg.event.id, elements);
+    applyEventLabel(arg.el, label ?? null);
   };
 
   const handleDayCellMount = (arg: DayCellMountArg): void => {
@@ -389,16 +425,31 @@ export function CalendarSurface({
   };
 
   const handleViewMount = (arg: ViewMountArg): void => {
-    const table = arg.el.querySelector('table');
-    if (table === null) return;
-    const rows = [...table.querySelectorAll('tr')];
-    const columns = rows.reduce(
-      (most, row) => Math.max(most, row.querySelectorAll('td, th').length),
-      0,
-    );
-    if (rows.length > 0) table.setAttribute('aria-rowcount', String(rows.length));
-    if (columns > 0) table.setAttribute('aria-colcount', String(columns));
+    // A tabela da grade é a do scroller; a da agenda é a `fc-list-table`. As tabelas do
+    // cabeçalho e do corpo ficam aninhadas dentro dela.
+    const listTable = arg.el.querySelector<HTMLTableElement>('table.fc-list-table');
+    const target = arg.el.querySelector<HTMLTableElement>('table.fc-scrollgrid') ?? listTable;
+    if (target === null) return;
+    // As colunas são as do cabeçalho: 7 no mês, 8 na semana/dia (eixo de horas + dias) e 3
+    // na agenda. Contar as células da tabela inteira dava 43 no mês, porque o corpo traz
+    // linhas de espaçamento com 42 células (QA-2-14).
+    const headerTable = arg.el.querySelector<HTMLTableElement>('table.fc-col-header');
+    const headerRow = headerTable?.rows.item(0) ?? listTable?.rows.item(0) ?? null;
+    const columns = headerRow?.cells.length ?? 0;
+    const bodyTable =
+      arg.el.querySelector<HTMLTableElement>('.fc-timegrid-slots table') ??
+      arg.el.querySelector<HTMLTableElement>('.fc-daygrid-body table');
+    const rowCount = bodyTable?.rows.length ?? target.rows.length;
+    if (rowCount > 0) target.setAttribute('aria-rowcount', String(rowCount));
+    if (columns > 0) target.setAttribute('aria-colcount', String(columns));
   };
+
+  // O `@font-face` dos ícones entra pelo CSSOM junto com a folha (QA-2-13); sai antes de o
+  // navegador pedir a fonte. `useLayoutEffect` roda depois do `componentDidMount` do
+  // FullCalendar (filho) e antes da pintura.
+  useLayoutEffect(() => {
+    stripInjectedIconFont();
+  }, [view]);
 
   // Os rótulos das células não são refeitos quando o feed chega (a célula já está montada):
   // reaplica sobre os elementos guardados a cada mudança do texto (7.6).
@@ -413,6 +464,21 @@ export function CalendarSurface({
     }
   }, [dayCellLabel]);
 
+  // Mesma coisa para o evento: depois do arrasto o texto e a posição mudam, mas o
+  // `eventDidMount` não roda de novo. Sem isto o `aria-label` ficava no horário antigo
+  // (QA-2-16), e o redimensionar herdava o mesmo defeito (QA-2-17).
+  useEffect(() => {
+    if (eventLabel === undefined) return;
+    for (const [eventId, elements] of eventElements.current) {
+      const ref = parseOccurrenceEventId(eventId);
+      if (ref === null) continue;
+      const label = eventLabel(ref);
+      for (const element of elements) {
+        if (element.isConnected) applyEventLabel(element, label ?? null);
+      }
+    }
+  }, [eventLabel]);
+
   const options: CalendarOptions = {
     plugins: [...CALENDAR_PLUGINS],
     locale: CALENDAR_LOCALE,
@@ -420,6 +486,9 @@ export function CalendarSurface({
     initialDate: date,
     firstDay: firstDayOf(weekStartsOn),
     headerToolbar: false,
+    // Sem ícones do tema (QA-2-13): a fonte `fcicons` não é usada e o `@font-face` sai da
+    // folha; nenhuma barra de ferramentas nossa depende dela.
+    buttonIcons: false,
     height: CALENDAR_GRID_HEIGHT,
     // Eixo e hora em 24 h, como o resto do app (7.3).
     slotLabelFormat: CALENDAR_HOUR_FORMAT,

@@ -1810,6 +1810,7 @@ export const ptBR = {
         busyTitle: 'A mudança anterior ainda está indo',
         busyDescription: 'Espere um instante e arraste de novo.',
         announce: '{title} movido para {when}.',
+        resizeAnnounce: '{title} redimensionado; agora termina às {time}.',
         undoAnnounce: '{title} de volta para {when}.',
       },
     },

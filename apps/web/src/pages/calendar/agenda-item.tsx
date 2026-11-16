@@ -117,8 +117,9 @@ export function occurrenceWhen(
   t: Translate,
 ): string {
   if (occurrence.allDay) return t('calendar.views.allDay');
-  const start = timeInZone(occurrence.start, occurrence.timeZone);
-  const end = timeInZone(occurrence.end, occurrence.timeZone);
+  // Hora no fuso de quem lê: a mesma em que o bloco é posicionado na grade (QA-2-09).
+  const start = timeInZone(occurrence.start, displayTimeZone);
+  const end = timeInZone(occurrence.end, displayTimeZone);
   const range = t('calendar.views.timeRange', { start, end });
   // Fuso do evento diferente do do usuário ganha marca também no nome lido (7.5).
   return occurrence.timeZone === displayTimeZone ? range : `${range} (${occurrence.timeZone})`;
@@ -255,13 +256,14 @@ export function AgendaItem({
   const Icon = ICON_BY_NAME[occurrence.icon];
   const steps = stepsLabel(occurrence, t);
   const label = agendaItemLabel({ occurrence, displayTimeZone: zone, sourceLabel, t });
-  // No texto visível o fuso fica com o ícone e o tooltip (o rótulo lido leva o nome).
+  // No texto visível a hora também é a do usuário; o fuso do evento fica com a marca curta
+  // ao lado (QA-2-09), para a hora e a posição na grade nunca discordarem.
   const visibleWhen = occurrence.allDay
     ? t('calendar.views.allDay')
     : t('calendar.views.timeRange', {
-        start: timeInZone(occurrence.start, occurrence.timeZone),
-        end: timeInZone(occurrence.end, occurrence.timeZone),
-      });
+        start: timeInZone(occurrence.start, zone),
+        end: timeInZone(occurrence.end, zone),
+      }) + (foreignZone ? ` · ${shortZoneLabel(occurrence.timeZone)}` : '');
 
   const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>): void => {
     if (event.key === ' ' && onToggle !== undefined) {

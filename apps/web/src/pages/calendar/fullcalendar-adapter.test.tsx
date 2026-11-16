@@ -16,6 +16,7 @@ import {
   localDay,
   occurrenceEventId,
   parseOccurrenceEventId,
+  stripInjectedIconFont,
   toEventInput,
   toEventInputs,
 } from './fullcalendar-adapter.tsx';
@@ -266,9 +267,24 @@ describe('spike P1: o <style> que o FullCalendar injeta', () => {
     expect(element.textContent).toBe('');
     expect(element.attributes).toHaveLength(1);
     expect(element.getAttribute('data-fullcalendar')).toBe('');
-    // 249 regras é o total dos cinco pacotes em 6.1.22; se a versão subir, este número
-    // muda e o hash precisa ser conferido de novo (scripts/calendar-csp-hashes.mjs).
-    expect(rules()).toHaveLength(249);
+    // 248 regras é o total dos cinco pacotes em 6.1.22 menos o `@font-face` dos ícones, que
+    // o adaptador remove (QA-2-13); se a versão subir, este número muda e o hash precisa
+    // ser conferido de novo (scripts/calendar-csp-hashes.mjs).
+    expect(rules()).toHaveLength(248);
+  });
+
+  it('nenhum elemento usa a fonte de ícones e o @font-face sai da folha (QA-2-13)', () => {
+    for (const view of ['month', 'week', 'day', 'agenda'] as const) {
+      const rendered = render(<CalendarSurface items={items} view={view} date="2026-11-15" />);
+      // A CSP do app é `font-src 'self'`: o `@font-face` com `data:` não pode existir, que
+      // é o que fazia o Chrome pedir a fonte e acusar violação no console.
+      expect(rules().filter((rule) => rule.startsWith('@font-face'))).toEqual([]);
+      expect(rendered.container.querySelectorAll('.fc-icon')).toHaveLength(0);
+      expect(rendered.container.innerHTML).not.toContain('fc-icon');
+      rendered.unmount();
+    }
+    // Nada mais a remover: a limpeza é idempotente.
+    expect(stripInjectedIconFont()).toBe(0);
   });
 
   it('o hash do texto do elemento é o que a CSP publica (S14)', () => {
@@ -354,5 +370,60 @@ describe('spike P1: o <style> que o FullCalendar injeta', () => {
     expect(cells.filter((cell) => cell.hasAttribute('tabindex'))).toHaveLength(0);
     // O adaptador não inventa anúncio: o `aria-live` do período é de cada visão (7.6).
     expect(document.querySelectorAll('[aria-live]')).toHaveLength(0);
+  });
+
+  it('as contagens da grade são as colunas e linhas de verdade (QA-2-14)', () => {
+    const counts = (view: 'month' | 'week' | 'day') => {
+      const rendered = render(<CalendarSurface items={items} view={view} date="2026-11-15" />);
+      const table = rendered.container.querySelector('table.fc-scrollgrid');
+      const result = {
+        columns: Number(table?.getAttribute('aria-colcount')),
+        rows: Number(table?.getAttribute('aria-rowcount')),
+      };
+      rendered.unmount();
+      return result;
+    };
+
+    // Mês: sete colunas de dia e as seis semanas da grade (nunca 43).
+    expect(counts('month').columns).toBe(7);
+    expect(counts('month').rows).toBe(6);
+    // Semana: sete dias mais o eixo de horas; as horas viram as linhas.
+    expect(counts('week').columns).toBe(8);
+    expect(counts('week').rows).toBeGreaterThan(24);
+    // Dia: um dia mais o eixo de horas.
+    expect(counts('day').columns).toBe(2);
+    expect(counts('day').rows).toBeGreaterThan(24);
+  });
+
+  it('o nome do evento é reescrito quando o feed muda (QA-2-16)', () => {
+    const label = (when: string) => `${when}, Dentista, evento do calendário Pessoal`;
+    const rendered = render(
+      <CalendarSurface
+        items={items}
+        view="week"
+        date="2026-11-15"
+        eventLabel={() => label('10:00–11:00')}
+      />,
+    );
+    const event = rendered.container.querySelector('.fc-event');
+    expect(event?.getAttribute('aria-label')).toBe(label('10:00–11:00'));
+
+    // O arrasto troca o horário: o feed chega de novo com o rótulo novo, e o `eventDidMount`
+    // não roda outra vez. Sem o efeito, o nome ficava no horário antigo.
+    const moved = items.map((item) => ({
+      ...item,
+      start: item.start + HOUR,
+      end: item.end + HOUR,
+    }));
+    rendered.rerender(
+      <CalendarSurface
+        items={moved}
+        view="week"
+        date="2026-11-15"
+        eventLabel={() => label('11:00–12:00')}
+      />,
+    );
+    const after = rendered.container.querySelector('.fc-event');
+    expect(after?.getAttribute('aria-label')).toBe(label('11:00–12:00'));
   });
 });

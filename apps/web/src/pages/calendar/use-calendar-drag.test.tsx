@@ -147,6 +147,24 @@ describe('arrastar e redimensionar', () => {
     );
   });
 
+  it('redimensionar anuncia a duração, não "movido" (QA-2-17)', async () => {
+    const onMove = vi.fn<MoveHandler>(() =>
+      Promise.resolve<MoveResult>({ status: 'moved', scope: 'all' }),
+    );
+    // Mesmo início, fim meia hora depois: foi a borda de baixo que andou.
+    const { change } = dragChange(event, sp(15, 9), sp(15, 10, 30));
+    renderProbe({ items: [event], change, onMove });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Arrastar' }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('announcement').textContent).toContain('redimensionado');
+    });
+    expect(screen.getByTestId('announcement').textContent).toBe(
+      'Dentista redimensionado; agora termina às 10:30.',
+    );
+  });
+
   it('série assume "só este", avisa e oferece desfazer (decisão 11)', async () => {
     const user = userEvent.setup();
     const undo = vi.fn(() => Promise.resolve());

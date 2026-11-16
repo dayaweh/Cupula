@@ -53,21 +53,26 @@ function todayKeyNow(): string {
  * Destino de um resultado da busca global; `null` quando o tipo ainda não tem tela.
  *
  * Os três tipos da fase 2 têm endereço próprio (contrato 2.14 e 5.7): a paleta não é dona
- * dessas telas, só entrega o id no formato que cada uma espera. O `SearchHit` não carrega
- * data (o índice guarda id e tipo), então:
+ * dessas telas, só entrega o id e o **dia da próxima ocorrência** no formato que cada uma
+ * espera (`SearchHit.day`, calculado no servidor — QA-2-12 e QA-2-18).
  *
- * - o **evento** entra sem `data` e a tela de calendário resolve a próxima ocorrência a partir
- *   de hoje antes de abrir o diálogo (REV-2-15);
- * - a **rotina** leva `dia` com o dia de hoje, como a 2.14 fixa; o bloco do dia pedido é o que
- *   a tela de rotinas mostra (QA-2-12). Quando o `SearchHit` ganhar a data da ocorrência
- *   (fase 3), o dia certo entra aqui sem mudar as telas.
+ * - o **evento** abre `/calendario?evento=<id>&data=<dia>`; sem dia no resultado (tipo
+ *   antigo), a casca continua resolvendo a próxima ocorrência a partir de hoje (REV-2-15);
+ * - a **rotina** leva `/calendario/rotinas?rotina=<id>&dia=<dia>`; sem dia, cai no dia de
+ *   hoje, que é o comportamento anterior.
  */
 function hitDestination(hit: SearchHit): string | null {
   const id = encodeURIComponent(hit.entityId);
   if (hit.entityType === 'page') return `/anotacoes/${id}`;
-  if (hit.entityType === 'event') return `/calendario?evento=${id}`;
+  if (hit.entityType === 'event') {
+    return hit.day === null
+      ? `/calendario?evento=${id}`
+      : `/calendario?evento=${id}&data=${hit.day}`;
+  }
   if (hit.entityType === 'task') return `/calendario/tarefas?tarefa=${id}`;
-  if (hit.entityType === 'routine') return `/calendario/rotinas?rotina=${id}&dia=${todayKeyNow()}`;
+  if (hit.entityType === 'routine') {
+    return `/calendario/rotinas?rotina=${id}&dia=${hit.day ?? todayKeyNow()}`;
+  }
   // Lembrete mora no cartão da Início; o id abre a linha dele lá (o mesmo destino que o
   // servidor monta no feed e na notificação, 2.14/QA-2-08).
   if (hit.entityType === 'reminder') return `/?lembrete=${id}`;

@@ -1,7 +1,7 @@
 import { and, eq, gt, lt, or } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
-import { activityLog, searchIndex } from '@cupula/db';
+import { activityLog, newId, searchIndex } from '@cupula/db';
 import type { ActivityAction, CupulaDatabase, DatabaseHandle, JsonObject } from '@cupula/db';
 import type { FileStore } from '@cupula/storage';
 import type { Clock, Ctx, Logger } from './ctx.ts';
@@ -37,6 +37,13 @@ export interface CoreOptions {
   readonly dbKey: Buffer;
   readonly logger: Logger;
   readonly now: Clock;
+}
+
+/** O que `mutateWithActivity` devolve: o resultado da escrita e a entrada do histórico. */
+export interface MutationOutcome<T> {
+  readonly result: T;
+  /** Id da entrada em `activity_log`, para o cliente desfazer pela rota de atividades. */
+  readonly activityId: string;
 }
 
 /** O que todo serviço recebe: banco, registro de entidades e o único caminho de escrita. */
@@ -76,6 +83,14 @@ export class Core {
    * depois em `activity_log` e mantém o índice de busca em dia.
    */
   mutate<T>(ctx: Ctx, spec: MutationSpec, run: () => T): T {
+    return this.mutateWithActivity(ctx, spec, run).result;
+  }
+
+  /**
+   * Igual a `mutate`, mas devolve também o id da entrada de histórico. Quem precisa oferecer
+   * desfazer a partir do cliente (arrastar na grade, QA-2-15) usa este caminho.
+   */
+  mutateWithActivity<T>(ctx: Ctx, spec: MutationSpec, run: () => T): MutationOutcome<T> {
     return this.transaction(() => {
       const definition = this.registry.find(spec.entityType);
       const take =
@@ -92,9 +107,11 @@ export class Core {
       const after = take();
 
       const now = ctx.now();
+      const activityId = newId();
       this.db
         .insert(activityLog)
         .values({
+          id: activityId,
           userId: ctx.userId,
           createdAt: now,
           updatedAt: now,
@@ -115,7 +132,7 @@ export class Core {
       if (definition?.searchDoc !== undefined && spec.snapshot === undefined) {
         this.syncSearch(ctx.userId, spec.entityType, spec.entityId, after);
       }
-      return result;
+      return { result, activityId };
     });
   }
 
