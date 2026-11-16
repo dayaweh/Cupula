@@ -39,15 +39,48 @@ async function createCalendar(
 }
 
 describe('calendários: CRUD e padrão', () => {
+  it('cofre novo: GET /calendars já devolve "Pessoal" e o primeiro evento nasce nele (REV-2-02)', async () => {
+    const signed = await signedIn();
+    const list = await readItems(
+      await call(signed.app, `${API}/calendars`, { cookie: signed.cookie }),
+    );
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({
+      name: 'Pessoal',
+      palette: 'blue',
+      isDefault: true,
+      position: 0,
+    });
+
+    const startAt = Date.now() + 3_600_000;
+    const created = await call(signed.app, `${API}/events`, {
+      cookie: signed.cookie,
+      json: {
+        calendarId: text(list[0]?.id),
+        title: 'Primeiro evento',
+        allDay: false,
+        startAt,
+        endAt: startAt + 1_800_000,
+        timeZone: 'America/Sao_Paulo',
+      },
+    });
+    expect(created.status).toBe(201);
+  });
+
   it('cria, lista em ordem, altera e exclui um calendário vazio', async () => {
     const signed = await signedIn();
-    const pessoal = await createCalendar(signed, { name: 'Pessoal', palette: 'blue' });
+    // O cofre já nasce com "Pessoal" padrão (REV-2-02); o teste acrescenta outro.
+    const [pessoal] = await readItems(
+      await call(signed.app, `${API}/calendars`, { cookie: signed.cookie }),
+    );
+    if (pessoal === undefined) {
+      throw new Error('o cofre deveria nascer com um calendário');
+    }
     expect(pessoal).toMatchObject({
       name: 'Pessoal',
       palette: 'blue',
       position: 0,
       isVisible: true,
-      // O primeiro calendário nasce padrão mesmo sem `isDefault` (4.2).
       isDefault: true,
       origin: 'local',
       googleCalendarId: null,
@@ -109,7 +142,12 @@ describe('calendários: CRUD e padrão', () => {
 
   it('trocar o padrão desmarca o anterior, e a reordenação exige o conjunto exato', async () => {
     const signed = await signedIn();
-    const first = await createCalendar(signed, { name: 'Pessoal', palette: 'blue' });
+    const [first] = await readItems(
+      await call(signed.app, `${API}/calendars`, { cookie: signed.cookie }),
+    );
+    if (first === undefined) {
+      throw new Error('o cofre deveria nascer com um calendário');
+    }
     const second = await createCalendar(signed, { name: 'Casa', palette: 'teal' });
 
     const patched = await call(signed.app, `${API}/calendars/${text(second.id)}`, {
@@ -183,12 +221,12 @@ describe('calendários: CRUD e padrão', () => {
     expect(error.code).toBe('conflict');
     expect(error.details).toMatchObject({ events: 1 });
 
-    // O calendário continua lá.
+    // O calendário continua lá (junto do "Pessoal" da abertura do cofre).
     expect(
       (await readItems(await call(signed.app, `${API}/calendars`, { cookie: signed.cookie }))).map(
         (item) => item.id,
       ),
-    ).toEqual([calendarId]);
+    ).toContain(calendarId);
   });
 
   it('id inexistente dá 404; sem sessão dá 401', async () => {
@@ -211,7 +249,8 @@ describe('calendários: CRUD e padrão', () => {
 describe('calendários: teto e isolamento por usuário (S6)', () => {
   it('recusa o 21º calendário com 409 e mantém os 20 primeiros', async () => {
     const signed = await signedIn();
-    for (let index = 0; index < 20; index += 1) {
+    // O cofre já nasce com "Pessoal" (REV-2-02); cabem mais 19.
+    for (let index = 0; index < 19; index += 1) {
       await createCalendar(signed, { name: `Calendário ${index}`, palette: 'blue' });
     }
     const extra = await call(signed.app, `${API}/calendars`, {
@@ -236,7 +275,12 @@ describe('calendários: teto e isolamento por usuário (S6)', () => {
     other.vault.close();
 
     const signed = await signedIn();
-    const own = await createCalendar(signed, { name: 'Pessoal', palette: 'blue' });
+    const [own] = await readItems(
+      await call(signed.app, `${API}/calendars`, { cookie: signed.cookie }),
+    );
+    if (own === undefined) {
+      throw new Error('o cofre deveria nascer com um calendário');
+    }
     for (const response of [
       await call(signed.app, `${API}/calendars/${foreign.id}`, {
         method: 'PATCH',

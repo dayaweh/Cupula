@@ -25,7 +25,11 @@ const MINUTE_MS = 60_000;
 /** Tipos de item da agenda que geram lembrete por ocorrência (2.11). */
 export type ReminderItemType = 'event' | 'task' | 'routine';
 
-function toReminder(row: ReminderRow): Reminder {
+/**
+ * Mapeador único de lembrete para o contrato (REV-2-19): a lista de lembretes e o painel
+ * "itens desta nota" (`pages.ts`) usam este.
+ */
+export function toReminder(row: ReminderRow): Reminder {
   return {
     id: row.id,
     title: row.title,
@@ -93,12 +97,25 @@ function itemIsLive(
 }
 
 /**
+ * Tela que já existe para o lembrete avulso (QA-2-08): o cartão de lembretes da Tela Inicial,
+ * onde ele pode ser concluído ou excluído. O id vai na query para a tela achar o item; a rota
+ * é a mesma que a paleta de comandos usa para lembrete (2.14).
+ */
+export function standaloneReminderLink(reminderId: string): string {
+  return `/?lembrete=${encodeURIComponent(reminderId)}`;
+}
+
+/**
  * Link da notificação, montado **pelo servidor** a partir de ids e datas (contrato da fase 2,
  * seção 2.14): nunca leva texto do usuário no caminho. Os destinos são os mesmos da paleta de
- * comandos (5.7). Lembrete preso a bloco abre a nota no bloco (fase 1, 2.11); lembrete preso a
- * outra entidade sem tela própria fica sem link, como na fase 0.
+ * comandos (5.7). Lembrete preso a bloco abre a nota no bloco (fase 1, 2.11); lembrete avulso
+ * abre a lista de lembretes; lembrete preso a outra entidade sem tela própria fica sem link,
+ * como na fase 0.
  */
 function notificationLink(row: ReminderRow, timeZone: string): string | null {
+  if (row.entityType === null) {
+    return standaloneReminderLink(row.id);
+  }
   if (row.entityId === null) {
     return null;
   }

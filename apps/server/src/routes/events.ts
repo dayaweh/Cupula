@@ -1,20 +1,18 @@
 import { createRoute } from '@hono/zod-openapi';
-import { z } from 'zod';
 import {
-  cursorSchema,
   eventCreateInputSchema,
   eventDetailSchema,
   eventDuplicateInputSchema,
+  eventGetQueryInputSchema,
   eventLinkPageInputSchema,
+  eventListQueryInputSchema,
   eventListSchema,
   eventMoveInputSchema,
   eventRemindersInputSchema,
-  eventScopeSchema,
+  eventScopeQueryInputSchema,
   eventUpdateInputSchema,
   eventWriteResultSchema,
   idParamsSchema,
-  idSchema,
-  pageLimitSchema,
 } from '@cupula/contracts';
 import { ctxOf } from '../env.ts';
 import type { App, RouteDeps } from '../env.ts';
@@ -34,42 +32,12 @@ import { errorResponse, jsonBody, jsonContent } from '../http.ts';
  * (`this`/`following`/`all`) mais `occurrence`; `following` devolve `split` com as duas
  * séries para o front recarregar as duas.
  *
- * `from`, `to` e `occurrence` chegam na query string como texto (`URLSearchParams` no
- * cliente) e o contrato fala em instantes inteiros em milissegundos UTC; por isso os
- * schemas de query desta rota usam `z.coerce.number()` e espelham os campos do contrato.
+ * As queries vêm do contrato, nas variantes de entrada (`...QueryInputSchema`) que aceitam
+ * instante como texto da query string. A rota não redefine a query: uma mudança no contrato
+ * chega ao servidor (REV-2-13).
  */
 
 const tags = ['events'];
-
-/** Instante em milissegundos UTC; aceita texto da query string ou número. */
-const queryTimestampSchema = z.coerce.number().int().min(0).max(8_640_000_000_000_000);
-
-/** `GET /events`: faixa obrigatória, calendário opcional e cursor (5.2). */
-const eventListQueryInputSchema = z.strictObject({
-  from: queryTimestampSchema,
-  to: queryTimestampSchema,
-  calendarId: idSchema.optional(),
-  cursor: cursorSchema.optional(),
-  limit: pageLimitSchema,
-});
-
-/** `GET /events/{id}`: janela opcional e uma ocorrência específica (5.2). */
-const eventGetQueryInputSchema = z.strictObject({
-  occurrence: queryTimestampSchema.optional(),
-  from: queryTimestampSchema.optional(),
-  to: queryTimestampSchema.optional(),
-});
-
-/** `DELETE /events/{id}`: escopo explícito; `occurrence` obrigatório fora de `all` (2.10). */
-const eventScopeQueryInputSchema = z
-  .strictObject({
-    scope: eventScopeSchema,
-    occurrence: queryTimestampSchema.optional(),
-  })
-  .refine(
-    (value) => value.scope === 'all' || value.occurrence !== undefined,
-    'Escopo por ocorrência exige occurrence.',
-  );
 
 const eventList = createRoute({
   method: 'get',

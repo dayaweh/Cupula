@@ -40,8 +40,6 @@ import type {
   JsonObject,
   JsonValue,
   Page as PageRow,
-  Reminder as ReminderRow,
-  Task as TaskRow,
 } from '@cupula/db';
 import type { Core } from '../core.ts';
 import { afterKeyCursor, toKeyPage } from '../core.ts';
@@ -54,6 +52,8 @@ import { createPageLinksService } from './page-links.ts';
 import { assertDocumentFileRefs, createPagesContentService } from './pages-content.ts';
 import type { AutoVersionFn, PageContentSaveInput, PageExport } from './pages-content.ts';
 import { findAny, findLive, pageRowById, subtreeRows } from './pages-tree.ts';
+import { toReminder } from './reminders.ts';
+import { toTaskSummary } from './tasks.ts';
 
 /**
  * `PagesService`, parte 1 (contrato da fase 1, seções 2.4, 2.7, 2.8, 2.9, 2.16 e 4.2): árvore
@@ -76,8 +76,6 @@ const ALREADY_TRASHED_MESSAGE = 'Esta página já está na lixeira.';
 const ALREADY_ACTIVE_MESSAGE = 'Esta página já está ativa.';
 const PARENT_TRASHED_MESSAGE = 'A página-mãe continua na lixeira.';
 const MISSING_MESSAGE = 'Página não encontrada.';
-/** Mesma recusa de `pages-content.ts`: só se purga o que já está na lixeira. */
-const NOT_TRASHED_MESSAGE = 'Mova a nota para a lixeira antes de excluir de vez.';
 
 /** Capa de página: só imagem raster (seção 6.3). SVG fica de fora mesmo com `fileId` válido. */
 const COVER_MIME_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/avif']);
@@ -599,76 +597,84 @@ export interface PageAttached {
   readonly reminders: Reminder[];
 }
 
-function attachedTask(row: TaskRow): TaskSummary {
-  return {
-    id: row.id,
-    title: row.title,
-    dueAt: row.dueAt,
-    dueDate: row.dueDate,
-    priority: row.priority,
-    status: row.status,
-    completedAt: row.completedAt,
-    rrule: row.rrule,
-    estimateMinutes: row.estimateMinutes,
-    parentId: row.parentId,
-    position: row.position,
-    pageId: row.pageId,
-    lifeAreaId: row.lifeAreaId,
-    projectId: row.projectId,
-    revision: row.revision,
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
-  };
-}
-
-function attachedReminder(row: ReminderRow): Reminder {
-  return {
-    id: row.id,
-    title: row.title,
-    dueAt: row.dueAt,
-    rrule: row.rrule,
-    status: row.status,
-    snoozedUntil: row.snoozedUntil,
-    entityType: row.entityType,
-    entityId: row.entityId,
-    blockId: row.blockId,
-    occurrenceAt: row.occurrenceAt,
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
-  };
-}
-
 /**
  * Purga de nota **desliga** a ligação e mantém o item (2.13): apagar uma nota não pode
- * apagar compromisso de agenda nem tarefa. Roda antes da exclusão das linhas de `pages`
- * porque `page_id` tem chave estrangeira para elas. A revisão sobe: é alteração real e o
- * cliente com a revisão antiga recebe `409` em vez de sobrescrever.
+ * apagar compromisso de agenda nem tarefa. A revisão sobe: é alteração real e o cliente com
+ * a revisão antiga recebe `409` em vez de sobrescrever.
+ *
+ * Cada item desligado passa por `Core.mutate` (entrada própria no histórico, não desfazível
+ * porque `page_id` apontaria para uma nota que não existe mais) e a função roda **dentro**
+ * da transação da purga (REV-2-10): se a exclusão da nota falhar, o vínculo continua lá.
  */
-function unlinkPageItems(
-  core: Core,
-  userId: string,
-  pageIds: readonly string[],
-  now: number,
-): void {
+function unlinkPageItems(core: Core, ctx: Ctx, pageIds: readonly string[]): void {
   if (pageIds.length === 0) {
     return;
   }
   const ids = [...pageIds];
-  core.db
-    .update(tasks)
-    .set({ pageId: null, revision: sql`${tasks.revision} + 1`, ...touch(now) })
-    .where(and(eq(tasks.userId, userId), inArray(tasks.pageId, ids)))
-    .run();
-  core.db
-    .update(events)
-    .set({ pageId: null, revision: sql`${events.revision} + 1`, ...touch(now) })
-    .where(and(eq(events.userId, userId), inArray(events.pageId, ids)))
-    .run();
-  core.db
-    .update(routines)
-    .set({ pageId: null, revision: sql`${routines.revision} + 1`, ...touch(now) })
-    .where(and(eq(routines.userId, userId), inArray(routines.pageId, ids)))
-    .run();
+  const now = ctx.now();
+  const detach = (
+    entityType: 'task' | 'event' | 'routine',
+    entityIds: readonly string[],
+    update: (id: string) => void,
+  ): void => {
+    for (const id of entityIds) {
+      core.mutate(
+        ctx,
+        {
+          action: 'update',
+          entityType,
+          entityId: id,
+          summary: 'Item desligado da nota excluída',
+          undoable: false,
+        },
+        () => {
+          update(id);
+        },
+      );
+    }
+  };
+
+  const taskIds = core.db
+    .select({ id: tasks.id })
+    .from(tasks)
+    .where(and(eq(tasks.userId, ctx.userId), inArray(tasks.pageId, ids)))
+    .all()
+    .map((row) => row.id);
+  detach('task', taskIds, (id) => {
+    core.db
+      .update(tasks)
+      .set({ pageId: null, revision: sql`${tasks.revision} + 1`, ...touch(now) })
+      .where(and(eq(tasks.userId, ctx.userId), eq(tasks.id, id)))
+      .run();
+  });
+
+  const eventIds = core.db
+    .select({ id: events.id })
+    .from(events)
+    .where(and(eq(events.userId, ctx.userId), inArray(events.pageId, ids)))
+    .all()
+    .map((row) => row.id);
+  detach('event', eventIds, (id) => {
+    core.db
+      .update(events)
+      .set({ pageId: null, revision: sql`${events.revision} + 1`, ...touch(now) })
+      .where(and(eq(events.userId, ctx.userId), eq(events.id, id)))
+      .run();
+  });
+
+  const routineIds = core.db
+    .select({ id: routines.id })
+    .from(routines)
+    .where(and(eq(routines.userId, ctx.userId), inArray(routines.pageId, ids)))
+    .all()
+    .map((row) => row.id);
+  detach('routine', routineIds, (id) => {
+    core.db
+      .update(routines)
+      .set({ pageId: null, revision: sql`${routines.revision} + 1`, ...touch(now) })
+      .where(and(eq(routines.userId, ctx.userId), eq(routines.id, id)))
+      .run();
+  });
 }
 
 function attachedOf(db: CupulaDatabase, userId: string, pageId: string): PageAttached {
@@ -700,9 +706,9 @@ function attachedOf(db: CupulaDatabase, userId: string, pageId: string): PageAtt
     .limit(ATTACHED_LIMIT)
     .all();
   return {
-    tasks: taskRows.map(attachedTask),
+    tasks: taskRows.map(toTaskSummary),
     events: eventRows.map(toEventSummary),
-    reminders: reminderRows.map(attachedReminder),
+    reminders: reminderRows.map(toReminder),
   };
 }
 
@@ -1243,28 +1249,20 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
 
     saveContent: (ctx, id, input) => content.saveContent(ctx, id, input),
     async purge(ctx, id) {
-      // A subárvore inteira é lida antes da purga: são as páginas cujo `page_id` será desligado.
-      const ids = subtreeRows(db, ctx.userId, id).map((child) => child.id);
-      const row = findAny(db, ctx.userId, id);
-      if (row.deletedAt === null) {
-        throw new ConflictError(NOT_TRASHED_MESSAGE);
-      }
-      unlinkPageItems(core, ctx.userId, ids, ctx.now());
-      return content.purge(ctx, id);
+      // A purga lê a subárvore uma vez e desliga `page_id` dentro da própria transação
+      // (REV-2-10): falha no meio não deixa a nota na lixeira com os itens soltos.
+      return content.purge(ctx, id, {
+        unlinkItems: (pageIds) => {
+          unlinkPageItems(core, ctx, pageIds);
+        },
+      });
     },
     async emptyTrash(ctx) {
-      const rows = db
-        .select({ id: pages.id })
-        .from(pages)
-        .where(and(eq(pages.userId, ctx.userId), isNotNull(pages.deletedAt)))
-        .all();
-      unlinkPageItems(
-        core,
-        ctx.userId,
-        rows.map((row) => row.id),
-        ctx.now(),
-      );
-      return content.emptyTrash(ctx);
+      return content.emptyTrash(ctx, {
+        unlinkItems: (pageIds) => {
+          unlinkPageItems(core, ctx, pageIds);
+        },
+      });
     },
     attached(ctx, id) {
       findLive(db, ctx.userId, id);

@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull, lt, ne } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNotNull, lt, ne, or } from 'drizzle-orm';
 import {
   eventExceptions,
   events,
@@ -23,7 +23,7 @@ import { IntegrityError } from '../errors.ts';
 import { defaultRecurrenceLimits, expandSeries } from '../recurrence.ts';
 import type { SeriesException, SeriesInput } from '../recurrence.ts';
 import type { JobHandler } from '../scheduler.ts';
-import { listExceptionRows } from './events-occurrences.ts';
+import { listExceptionRowsForEvents } from './events-occurrences.ts';
 import { createRemindersService } from './reminders.ts';
 import type { ReminderItemType } from './reminders.ts';
 import { userTimeZone } from './settings.ts';
@@ -55,6 +55,9 @@ export const AGENDA_HISTORY_RETENTION_MS = 2 * 365 * 24 * 60 * 60_000;
 
 /** Exceção de série excluída some depois de 30 dias (4.8). */
 export const DELETED_SERIES_EXCEPTION_RETENTION_MS = 30 * 24 * 60 * 60_000;
+
+/** Teto de séries lidas por rodada do horizonte (mesmo desenho do provedor do feed). */
+export const EVENT_SCAN_LIMIT = 1_000;
 
 const DAY_MS = 24 * 60 * 60_000;
 const HOUR_MS = 60 * 60_000;
@@ -109,6 +112,10 @@ function keyOf(row: {
 /**
  * Ocorrências do evento na janela. Regra corrompida no banco não derruba a rodada: o log
  * registra o id do evento (nunca o texto da regra) e o item fica sem lembrete até ser editado.
+ *
+ * As exceções de **todas** as séries da rodada vêm em uma consulta só (REV-2-09): uma
+ * consulta por evento era o N+1 do caminho de fundo. A leitura também já filtra a janela no
+ * SQL, em vez de carregar toda série do cofre para expandir e descartar.
  */
 function collectEventReminders(
   core: Core,
@@ -126,28 +133,45 @@ function collectEventReminders(
         isNotNull(events.reminderMinutes),
         // Evento cancelado não avisa; `tentative` ainda é compromisso (3.1).
         ne(events.status, 'cancelled'),
+        // Nenhuma ocorrência antes do fim do horizonte pode existir para série que começa
+        // depois dele, nem para evento único que já terminou.
+        lt(events.startAt, horizonEnd),
+        or(isNotNull(events.rrule), gt(events.endAt, now)),
       ),
     )
+    .orderBy(events.startAt)
     .all();
 
-  for (const row of rows) {
+  // Teto de séries por rodada: o feed usa o mesmo desenho (`EVENT_SCAN_LIMIT`). O log leva
+  // só a contagem, nunca título ou regra.
+  if (rows.length > EVENT_SCAN_LIMIT) {
+    core.logger.warn('Horizonte de lembretes limitou as séries lidas nesta rodada.', {
+      requestId: ctx.requestId,
+      scanned: EVENT_SCAN_LIMIT,
+      total: rows.length,
+    });
+  }
+  const scan = rows.slice(0, EVENT_SCAN_LIMIT);
+  const exceptionsByEvent = listExceptionRowsForEvents(
+    core.db,
+    ctx.userId,
+    scan.map((row) => row.id),
+  );
+
+  for (const row of scan) {
     const minutes = row.reminderMinutes === null ? [] : [...row.reminderMinutes];
     if (minutes.length === 0) {
       continue;
     }
-    const exceptions: SeriesException[] = listExceptionRows(
-      core.db,
-      ctx.userId,
-      row.id,
-      null,
-      undefined,
-    ).map((exception) => ({
-      recurrenceAt: exception.recurrenceAt,
-      kind: exception.kind,
-      startAt: exception.startAt,
-      endAt: exception.endAt,
-      allDay: exception.allDay,
-    }));
+    const exceptions: SeriesException[] = (exceptionsByEvent.get(row.id) ?? []).map(
+      (exception) => ({
+        recurrenceAt: exception.recurrenceAt,
+        kind: exception.kind,
+        startAt: exception.startAt,
+        endAt: exception.endAt,
+        allDay: exception.allDay,
+      }),
+    );
     const series: SeriesInput = {
       startAt: row.startAt,
       endAt: row.endAt,

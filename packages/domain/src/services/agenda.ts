@@ -1,4 +1,4 @@
-import { AGENDA_LIMITS, agendaRangeBounds } from '@cupula/contracts';
+import { agendaRangeBounds, agendaRangeErrorMessage, AGENDA_LIMITS } from '@cupula/contracts';
 import type {
   AgendaFeed,
   AgendaFeedQuery,
@@ -130,11 +130,7 @@ export function createAgendaService(
     feed(ctx, query) {
       const bounds = agendaRangeBounds(query.from, query.to);
       if (!bounds.ok) {
-        throw new ValidationError(
-          bounds.reason === 'window'
-            ? `A janela do feed passa de ${AGENDA_LIMITS.windowDays} dias.`
-            : 'Intervalo do feed inválido.',
-        );
+        throw new ValidationError(agendaRangeErrorMessage(bounds.reason));
       }
       const range: AgendaRange = { from: bounds.from, to: bounds.to };
       const providers = resolveAgendaProviders(registry, query.sources);

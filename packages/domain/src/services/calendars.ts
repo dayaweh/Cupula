@@ -108,7 +108,10 @@ export const calendarOrderUndo: UndoHandler = {
 };
 
 export interface CalendarsService {
-  /** Lista curta, sem paginação (teto de `LIMITS.calendars`). */
+  /**
+   * Lista curta, sem paginação (teto de `LIMITS.calendars`). É **só leitura** (SEG-2-10); o
+   * "Pessoal" do primeiro uso nasce na abertura do cofre (`Vault`), não aqui.
+   */
   list(ctx: Ctx): CalendarList;
   create(ctx: Ctx, input: CalendarCreateInput): CalendarSummary;
   update(ctx: Ctx, id: string, input: CalendarUpdateInput): CalendarSummary;
@@ -194,8 +197,19 @@ export function createCalendarsService(core: Core): CalendarsService {
     );
   }
 
+  function ensureDefault(ctx: Ctx): CalendarSummary {
+    const rows = liveCalendarsInOrder(db, ctx.userId);
+    const existing = rows.find((row) => row.isDefault) ?? rows[0];
+    if (existing !== undefined) {
+      return toCalendar(existing);
+    }
+    return create(ctx, { name: 'Pessoal', palette: 'blue', isDefault: true });
+  }
+
   return {
     list(ctx) {
+      // Só leitura (SEG-2-10): o "Pessoal" do primeiro uso nasce na abertura do cofre, não
+      // aqui. Uma leitura nunca grava histórico de atividade.
       return { items: liveCalendarsInOrder(db, ctx.userId).map(toCalendar) };
     },
 
@@ -284,12 +298,7 @@ export function createCalendarsService(core: Core): CalendarsService {
     },
 
     ensureDefault(ctx) {
-      const rows = liveCalendarsInOrder(db, ctx.userId);
-      const existing = rows.find((row) => row.isDefault) ?? rows[0];
-      if (existing !== undefined) {
-        return toCalendar(existing);
-      }
-      return create(ctx, { name: 'Pessoal', palette: 'blue', isDefault: true });
+      return ensureDefault(ctx);
     },
   };
 }

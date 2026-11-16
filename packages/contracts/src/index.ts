@@ -15,6 +15,7 @@ export * from './notes-doc.ts';
 export * from './notes.ts';
 export * from './pages.ts';
 export * from './calendar.ts';
+export * from './rrule.ts';
 export * from './events.ts';
 export * from './tasks.ts';
 export * from './routines.ts';

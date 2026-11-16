@@ -153,10 +153,19 @@ describe('agenda: feed', () => {
       title: 'Rotina da manhã',
       palette: 'green',
     });
-    expect(items.find((item) => item.kind === 'reminder')).toMatchObject({
+    const reminderItem = items.find((item) => item.kind === 'reminder');
+    expect(reminderItem).toMatchObject({
       title: 'Tomar remédio',
-      navigable: false,
+      // Avulso tem destino: o cartão de lembretes da Início (QA-2-08).
+      navigable: true,
     });
+    expect(reminderItem?.meta).toBeDefined();
+    const reminderMeta = reminderItem?.meta;
+    const reminderLink: unknown =
+      typeof reminderMeta === 'object' && reminderMeta !== null
+        ? Reflect.get(reminderMeta, 'link')
+        : undefined;
+    expect(reminderLink).toMatch(/^\/\?lembrete=/);
 
     // Filtrar por uma fonte devolve só ela.
     const onlyReminders = await readItems(
@@ -183,6 +192,19 @@ describe('agenda: feed', () => {
     expect(
       (await call(signed.app, feedUrl(now + DAY, now), { cookie: signed.cookie })).status,
     ).toBe(400);
+  });
+
+  it('fim de janela fora do calendário aceito é 400 com mensagem própria (SEG-2-09)', async () => {
+    const signed = await signedIn();
+    const max = 8_640_000_000_000_000;
+    const response = await call(
+      signed.app,
+      `${API}/agenda/feed?from=${String(max - DAY)}&to=${String(max)}`,
+      { cookie: signed.cookie },
+    );
+    expect(response.status).toBe(400);
+    const error = await readError(response);
+    expect(error.code).toBe('validation_error');
   });
 
   it('pagina por cursor; cortar a página não marca truncated (o corte é do orçamento)', async () => {

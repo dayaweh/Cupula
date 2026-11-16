@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { LIMITS } from '@cupula/contracts';
 import { calendars, events, newId, users } from '@cupula/db';
@@ -66,6 +67,36 @@ function otherUserCtx(userId: string): Ctx {
 }
 
 describe('calendários', () => {
+  it('primeiro uso: o cofre nasce com "Pessoal" e a leitura não escreve (REV-2-02 e SEG-2-10)', () => {
+    const items = service.list(ctx).items;
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      name: 'Pessoal',
+      palette: 'blue',
+      position: 0,
+      isVisible: true,
+      isDefault: true,
+      origin: 'local',
+    });
+    const created = activity
+      .list(ctx, { ...LIST, entityType: 'calendar' })
+      .items.filter((entry) => entry.action === 'create');
+    expect(created.map((entry) => entry.entityId)).toEqual([items[0]?.id]);
+
+    // Sem calendário, a leitura devolve lista vazia e **não** grava nada: garantir o padrão
+    // é trabalho da abertura do cofre (SEG-2-10), não de um GET.
+    handle.db
+      .update(calendars)
+      .set({ deletedAt: env.clock.now() })
+      .where(eq(calendars.userId, ctx.userId))
+      .run();
+    const historyBefore = activity.list(ctx, { ...LIST, entityType: 'calendar' }).items.length;
+    expect(service.list(ctx).items).toEqual([]);
+    expect(activity.list(ctx, { ...LIST, entityType: 'calendar' }).items.length).toBe(
+      historyBefore,
+    );
+  });
+
   it('cria "Pessoal" no primeiro uso e garante um padrão só', () => {
     const personal = service.ensureDefault(ctx);
     expect(personal).toMatchObject({
@@ -103,7 +134,8 @@ describe('calendários', () => {
   });
 
   it('recusa o 21º calendário (teto de 20, seção 6.4)', () => {
-    for (let index = 0; index < LIMITS.calendars; index += 1) {
+    // O cofre já nasce com "Pessoal" (REV-2-02); cabem mais 19.
+    for (let index = 0; index < LIMITS.calendars - 1; index += 1) {
       service.create(ctx, { name: `Agenda ${String(index)}`, palette: 'teal' });
     }
     expect(service.list(ctx).items).toHaveLength(LIMITS.calendars);
@@ -138,15 +170,20 @@ describe('calendários', () => {
   });
 
   it('reordena só com o conjunto completo, cada calendário uma vez, e desfaz', () => {
+    // O "Pessoal" da abertura do cofre entra na ordem como qualquer outro (REV-2-02).
+    const personal = service.ensureDefault(ctx);
     const first = service.create(ctx, { name: 'A', palette: 'blue' });
     const second = service.create(ctx, { name: 'B', palette: 'amber' });
     const third = service.create(ctx, { name: 'C', palette: 'green' });
 
-    const reordered = service.reorder(ctx, { ids: [third.id, first.id, second.id] });
+    const reordered = service.reorder(ctx, {
+      ids: [third.id, first.id, personal.id, second.id],
+    });
     expect(reordered.items.map((item) => [item.id, item.position])).toEqual([
       [third.id, 0],
       [first.id, 1],
-      [second.id, 2],
+      [personal.id, 2],
+      [second.id, 3],
     ]);
 
     // Conjunto diferente é `400`, não uma reordenação parcial.
@@ -164,7 +201,12 @@ describe('calendários', () => {
       throw new Error('a reordenação deveria estar no histórico');
     }
     activity.undo(ctx, entry.id);
-    expect(service.list(ctx).items.map((item) => item.id)).toEqual([first.id, second.id, third.id]);
+    expect(service.list(ctx).items.map((item) => item.id)).toEqual([
+      personal.id,
+      first.id,
+      second.id,
+      third.id,
+    ]);
   });
 
   it('S6: calendário de outro usuário não aparece nem pode ser tocado', () => {

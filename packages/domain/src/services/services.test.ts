@@ -608,11 +608,12 @@ describe('lembretes e notificações', () => {
       { reminderId: reminder.id, link: `/anotacoes/${pageId}#b-${blockId}` },
     ]);
 
-    // Sem bloco, a notificação continua sem link, como na fase 0.
+    // Sem bloco, o lembrete avulso também tem destino: o cartão de lembretes da Início
+    // (QA-2-08), que é onde ele pode ser concluído ou excluído.
     const plain = services.reminders.create(ctx, { title: 'Sem bloco', dueAt: now - 1 });
     expect(services.reminders.fireDue(ctx)).toEqual({ fired: 1 });
     const all = services.notifications.list(ctx, { limit: 50, unreadOnly: false }).items;
-    expect(all.find((item) => item.reminderId === plain.id)?.link).toBeNull();
+    expect(all.find((item) => item.reminderId === plain.id)?.link).toBe(`/?lembrete=${plain.id}`);
 
     // `blockId` só vale junto de uma página.
     expect(() => services.reminders.create(ctx, { title: 'x', dueAt: 1, blockId })).toThrow(

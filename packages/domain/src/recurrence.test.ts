@@ -1,5 +1,6 @@
 import { RRule } from 'rrule';
 import { describe, expect, it, vi } from 'vitest';
+import { isValidRrule } from '@cupula/contracts';
 import { addDays, allDayRange, dayStartMs, zonedDateTimeToInstant } from './calendar-time.ts';
 import { ValidationError } from './errors.ts';
 import {
@@ -20,6 +21,7 @@ import type {
 const SAO_PAULO = 'America/Sao_Paulo';
 const NEW_YORK = 'America/New_York';
 const HOUR = 60 * 60 * 1_000;
+const DAY = 24 * HOUR;
 const NOW = Date.UTC(2026, 10, 15, 12);
 const LIMITS = defaultRecurrenceLimits(NOW);
 
@@ -89,6 +91,47 @@ function spyOnRuleWalking(): { walked: () => number; restore: () => void } {
 }
 
 describe('regra de repetição: validação e forma canônica (6.1)', () => {
+  it('uma fonte só: o veredito do contrato e o do serviço coincidem (REV-2-11)', () => {
+    // Lista com os casos em que as duas gramáticas já divergiram e com os limites do 6.1.
+    const rules = [
+      'FREQ=DAILY',
+      'FREQ=WEEKLY;BYDAY=MO,WE,FR',
+      'FREQ=MONTHLY;BYDAY=1MO',
+      'FREQ=MONTHLY;BYDAY=-1FR',
+      'FREQ=MONTHLY;BYDAY=1MO,01MO',
+      'FREQ=DAILY;INTERVAL=366',
+      'FREQ=DAILY;INTERVAL=367',
+      'FREQ=DAILY;COUNT=500',
+      'FREQ=DAILY;COUNT=501',
+      'FREQ=DAILY;BYMONTHDAY=01,1',
+      'FREQ=DAILY;BYSETPOS=5',
+      'FREQ=YEARLY;BYMONTH=12',
+      'FREQ=DAILY;UNTIL=20270101T000000Z',
+      'FREQ=DAILY;UNTIL=19000101T000000Z',
+      'FREQ=DAILY;WKST=SU',
+      'FREQ=DAILY;WKST=XX',
+      'FREQ=DAILY;COUNT=2;UNTIL=20270101T000000Z',
+      'FREQ=DAILY;BYHOUR=9',
+    ];
+    for (const rule of rules) {
+      const routeSays = isValidRrule(rule);
+      const serviceSays = ((): boolean => {
+        try {
+          parseAndCanonicalize(rule, LIMITS);
+          return true;
+        } catch {
+          return false;
+        }
+      })();
+      expect(serviceSays, rule).toBe(routeSays);
+    }
+    // E o caso que a rota aceitava e o serviço recusava agora é recusado pelos dois.
+    expect(isValidRrule('FREQ=MONTHLY;BYDAY=1MO,01MO')).toBe(false);
+    expect(() => parseAndCanonicalize('FREQ=MONTHLY;BYDAY=1MO,01MO', LIMITS)).toThrow(
+      ValidationError,
+    );
+  });
+
   it('S1: recusa regras inválidas antes de tocar o parser', () => {
     const invalid = [
       'FREQ=MINUTELY',
@@ -216,6 +259,69 @@ describe('expansão de série', () => {
     } finally {
       spy.restore();
     }
+  });
+
+  it('SÉRIE antiga avança o dtstart por períodos e expande em milissegundos (SEG-2-01)', () => {
+    const old: SeriesInput = {
+      startAt: 0,
+      endAt: HOUR,
+      allDay: false,
+      timeZone: SAO_PAULO,
+      rrule: 'FREQ=DAILY',
+    };
+    const range: RecurrenceRange = { from: NOW, to: NOW + 62 * DAY };
+    expect(expandSeries(old, range, LIMITS)).toHaveLength(62);
+
+    // Aquece e mede a mediana de 10 rodadas. Antes do avanço do `dtstart` esta série (1970)
+    // custava ~100 ms por expansão; a recente sempre custou poucos milissegundos.
+    const times: number[] = [];
+    for (let round = 0; round < 10; round += 1) {
+      const startedAt = performance.now();
+      expandSeries(old, range, LIMITS);
+      times.push(performance.now() - startedAt);
+    }
+    times.sort((left, right) => left - right);
+    expect(times[5]).toBeLessThan(25);
+  });
+
+  it('avanço do dtstart preserva a fase da regra (SEG-2-01)', () => {
+    const window: RecurrenceRange = {
+      from: zonedDateTimeToInstant('2026-11-16', '00:00', SAO_PAULO),
+      to: zonedDateTimeToInstant('2026-12-01', '00:00', SAO_PAULO),
+    };
+    const starts = (series: SeriesInput): number[] =>
+      expandSeries(series, window, LIMITS).map((occurrence) => occurrence.startAt);
+
+    // Semanal com dois dias: 1970 e 2026, ambos começando numa segunda, mesma grade.
+    const weeklyRule = 'FREQ=WEEKLY;BYDAY=MO,WE';
+    const oldWeekly = timedSeries(weeklyRule, '1970-01-05', '09:00');
+    const newWeekly = timedSeries(weeklyRule, '2026-11-02', '09:00');
+    expect(starts(oldWeekly)).toEqual(starts(newWeekly));
+    expect(starts(oldWeekly)).toHaveLength(5);
+
+    // Mensal no último dia útil: a fase do ordinal também é preservada.
+    const monthlyRule = 'FREQ=MONTHLY;BYDAY=-1FR';
+    expect(starts(timedSeries(monthlyRule, '1970-01-30', '09:00'))).toEqual(
+      starts(timedSeries(monthlyRule, '2026-10-30', '09:00')),
+    );
+  });
+
+  it('UNTIL vencido é série terminada na leitura e regra inválida na escrita (SEG-2-02)', () => {
+    const rule = 'FREQ=DAILY;UNTIL=20150101T000000Z';
+    // Escrita: a janela de `UNTIL` continua sendo regra de entrada.
+    expect(() => parseAndCanonicalize(rule, LIMITS)).toThrow(ValidationError);
+    // Leitura: forma válida, `UNTIL` antigo → nenhuma ocorrência, sem exceção.
+    expect(expandSeries(timedSeries(rule), { from: NOW, to: NOW + DAY }, LIMITS)).toEqual([]);
+    expect(nextAfter(timedSeries(rule), NOW, LIMITS)).toBeNull();
+  });
+
+  it('ocorrência no extremo do `Date` não estoura o rrule (SEG-2-03)', () => {
+    const series = timedSeries('FREQ=DAILY');
+    const max = 8_640_000_000_000_000;
+    // Os dois extremos do `timestampSchema` respondem "sem próxima", nunca um erro do rrule.
+    expect(() => nextAfter(series, max, LIMITS)).not.toThrow();
+    expect(nextAfter(series, max, LIMITS)).toBeNull();
+    expect(nextAfter(series, max - 1, LIMITS)).toBeNull();
   });
 
   it('não confunde regra rara com regra impossível', () => {

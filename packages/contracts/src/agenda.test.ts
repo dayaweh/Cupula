@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
   AGENDA_ICONS,
   AGENDA_LIMITS,
+  AGENDA_MAX_INSTANT,
   AGENDA_SOURCE_IDS,
+  agendaFeedQueryInputSchema,
   agendaFeedQuerySchema,
   agendaFeedSchema,
   agendaOccurrenceSchema,
   agendaRangeBounds,
+  agendaRangeErrorMessage,
   agendaSourceListSchema,
   agendaSourceSchema,
 } from './index.ts';
@@ -42,6 +45,19 @@ describe('janela do feed (6.4)', () => {
     expect(agendaRangeBounds(-1, TO)).toEqual({ ok: false, reason: 'invalid' });
   });
 
+  it('recusa fim de janela fora do calendário aceito, com mensagem própria (SEG-2-09)', () => {
+    // O teto de `Date` estoura a aritmética de dias dos provedores: o feed recusa antes.
+    const max = 8_640_000_000_000_000;
+    expect(agendaRangeBounds(max - DAY_MS, max)).toEqual({ ok: false, reason: 'horizon' });
+    expect(agendaRangeBounds(FROM, max)).toEqual({ ok: false, reason: 'window' });
+    // Exatamente no teto (com janela curta) ainda é aceito.
+    expect(agendaRangeBounds(AGENDA_MAX_INSTANT - DAY_MS, AGENDA_MAX_INSTANT).ok).toBe(true);
+    expect(agendaRangeErrorMessage('horizon')).toBe(
+      'O fim do feed passa do limite de data aceito.',
+    );
+    expect(agendaFeedQuerySchema.safeParse({ from: FROM, to: max }).success).toBe(false);
+  });
+
   it('a query aplica a mesma regra', () => {
     expect(agendaFeedQuerySchema.safeParse({ from: FROM, to: TO }).success).toBe(true);
     expect(agendaFeedQuerySchema.safeParse({ from: FROM, to: FROM + 63 * DAY_MS }).success).toBe(
@@ -49,6 +65,22 @@ describe('janela do feed (6.4)', () => {
     );
     expect(agendaFeedQuerySchema.safeParse({ from: FROM }).success).toBe(false);
     expect(agendaFeedQuerySchema.parse({ from: FROM, to: TO })).toMatchObject({ limit: 50 });
+  });
+
+  it('a variante de entrada convierte os instantes de texto e mantém a janela (REV-2-13)', () => {
+    expect(
+      agendaFeedQueryInputSchema.parse({
+        from: String(FROM),
+        to: String(TO),
+        sources: 'events,tasks',
+      }),
+    ).toMatchObject({ from: FROM, to: TO, sources: ['events', 'tasks'], limit: 50 });
+    expect(
+      agendaFeedQueryInputSchema.safeParse({
+        from: String(FROM),
+        to: String(FROM + 63 * DAY_MS),
+      }).success,
+    ).toBe(false);
   });
 
   it('fontes vêm como lista única, separadas por vírgula ou array', () => {

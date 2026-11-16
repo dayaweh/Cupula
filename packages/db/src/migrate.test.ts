@@ -126,7 +126,7 @@ describe('migrate', () => {
 
   it('aplica do zero e não reaplica', () => {
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 8 });
+    expect(migrate(handle)).toEqual({ applied: 9 });
     expect(hasPendingMigrations(handle)).toBe(false);
     expect(migrate(handle)).toEqual({ applied: 0 });
   });
@@ -167,7 +167,7 @@ describe('migrate', () => {
     insertDoc.run('tag', tagId, userId, 'Viagem', 'passaporte');
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 6 });
+    expect(migrate(handle)).toEqual({ applied: 7 });
     expect(hasPendingMigrations(handle)).toBe(false);
 
     // Nada de dado existente foi perdido.
@@ -334,7 +334,7 @@ describe('migrate', () => {
     }
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 4 });
+    expect(migrate(handle)).toEqual({ applied: 5 });
     expect(hasPendingMigrations(handle)).toBe(false);
 
     // Nenhuma linha saiu de nenhuma tabela.
@@ -566,7 +566,7 @@ describe('migrate', () => {
       .get();
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 2 });
+    expect(migrate(handle)).toEqual({ applied: 3 });
     expect(hasPendingMigrations(handle)).toBe(false);
 
     // Nenhuma linha saiu de nenhuma tabela anterior.
@@ -819,7 +819,7 @@ describe('migrate', () => {
       .get();
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 1 });
+    expect(migrate(handle)).toEqual({ applied: 2 });
     expect(hasPendingMigrations(handle)).toBe(false);
 
     // Nenhuma linha saiu de nenhuma tabela anterior.
@@ -837,7 +837,8 @@ describe('migrate', () => {
       expect(countRows(handle, table), table).toBe(expected);
     }
 
-    // Só `tasks` mudou, e só ganhou a coluna: nada de reconstrução de tabela.
+    // Só `tasks` mudou, e só ganhou colunas: nada de reconstrução de tabela. A rodada aplica
+    // 0007 e 0008 juntas (o migrador vai até a última), então as três colunas saem da conta.
     const tablesAfter = tableSqlMap(handle);
     for (const [name, sql] of tablesBefore) {
       if (name === 'tasks') {
@@ -845,9 +846,15 @@ describe('migrate', () => {
       }
       expect(tablesAfter.get(name), name).toBe(sql);
     }
-    expect(tablesAfter.get('tasks')?.replace(', `reminder_offset_minutes` integer', '')).toBe(
-      tablesBefore.get('tasks'),
-    );
+    expect(
+      tablesAfter
+        .get('tasks')
+        ?.replace(', `reminder_offset_minutes` integer', '')
+        .replace(
+          ', `due_key` integer DEFAULT 8000000000000000 NOT NULL, `priority_rank` integer DEFAULT 0 NOT NULL',
+          '',
+        ),
+    ).toBe(tablesBefore.get('tasks'));
     expect(tablesAfter.get('tasks')).not.toContain('__new_');
     expect(
       handle.sqlite
@@ -908,6 +915,100 @@ describe('migrate', () => {
     expect(indexSql(handle, 'tasks_due_idx')).toContain(
       'WHERE "status" = \'open\' and "deleted_at" is null',
     );
+    expect(handle.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  });
+
+  it('aplica 0008 (ordem da lista) sobre banco 0007 com dados e preenche a chave', () => {
+    // Instalação em uso: as tarefas da fase 2 já existem quando a 0008 chega (REV-2-05).
+    applyMigrationsUpTo(handle, 8);
+
+    const now = 1_700_000_000_000;
+    const userId = '018f0000-0000-7000-8000-000000000400';
+    const withHour = '018f0000-0000-7000-8000-000000000401';
+    const withDay = '018f0000-0000-7000-8000-000000000402';
+    const undated = '018f0000-0000-7000-8000-000000000403';
+    const done = '018f0000-0000-7000-8000-000000000404';
+
+    handle.sqlite
+      .prepare(
+        `INSERT INTO users (id, created_at, updated_at, display_name, locale, timezone)
+         VALUES (?, ?, ?, 'Pessoa', 'pt-BR', 'America/Sao_Paulo')`,
+      )
+      .run(userId, now, now);
+    const insertTask = handle.sqlite.prepare(
+      `INSERT INTO tasks
+         (id, user_id, created_at, updated_at, title, due_at, due_date, status, priority, position)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    insertTask.run(
+      withHour,
+      userId,
+      now,
+      now,
+      'Com hora',
+      now + 3_600_000,
+      null,
+      'open',
+      'high',
+      0,
+    );
+    insertTask.run(withDay, userId, now, now, 'Por dia', null, '2026-11-15', 'open', 'low', 1);
+    insertTask.run(undated, userId, now, now, 'Sem data', null, null, 'open', 'none', 2);
+    insertTask.run(done, userId, now, now, 'Concluída', now + 7_200_000, null, 'done', 'medium', 3);
+
+    const tablesBefore = tableSqlMap(handle);
+    const tasksRootPageBefore = handle.sqlite
+      .prepare("SELECT rootpage FROM sqlite_master WHERE type = 'table' AND name = 'tasks'")
+      .pluck()
+      .get();
+
+    expect(hasPendingMigrations(handle)).toBe(true);
+    expect(migrate(handle)).toEqual({ applied: 1 });
+    expect(hasPendingMigrations(handle)).toBe(false);
+
+    // Nenhuma linha saiu e nenhuma tabela foi reconstruída.
+    expect(countRows(handle, 'tasks')).toBe(4);
+    const tablesAfter = tableSqlMap(handle);
+    for (const [name, sql] of tablesBefore) {
+      if (name === 'tasks') {
+        continue;
+      }
+      expect(tablesAfter.get(name), name).toBe(sql);
+    }
+    expect(tablesAfter.get('tasks')).not.toContain('__new_');
+    expect(
+      handle.sqlite
+        .prepare("SELECT rootpage FROM sqlite_master WHERE type = 'table' AND name = 'tasks'")
+        .pluck()
+        .get(),
+    ).toBe(tasksRootPageBefore);
+
+    // Backfill: `due_key` é a chave de ordenação e `priority_rank`, o peso da prioridade.
+    expect(
+      handle.sqlite.prepare(`SELECT id, due_key, priority_rank FROM tasks ORDER BY position`).all(),
+    ).toEqual([
+      { id: withHour, due_key: now + 3_600_000, priority_rank: 3 },
+      { id: withDay, due_key: Date.UTC(2026, 10, 15), priority_rank: 1 },
+      { id: undated, due_key: 8_000_000_000_000_000, priority_rank: 0 },
+      { id: done, due_key: now + 7_200_000, priority_rank: 2 },
+    ]);
+
+    // O índice cobre ordem e cursor da lista (5.3) e o banco sabe usá-lo.
+    expect(indexSql(handle, 'tasks_order_idx')).toContain('"priority_rank" desc');
+    expect(
+      handle.sqlite
+        .prepare(
+          `EXPLAIN QUERY PLAN
+           SELECT * FROM tasks
+            WHERE user_id = ? AND deleted_at IS NULL
+            ORDER BY due_key ASC, priority_rank DESC, position ASC, id ASC`,
+        )
+        .all(userId)
+        .map((row) =>
+          String(typeof row === 'object' && row !== null ? Reflect.get(row, 'detail') : ''),
+        )
+        .join(' | '),
+    ).toContain('tasks_order_idx');
     expect(handle.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
   });
 

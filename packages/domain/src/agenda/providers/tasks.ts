@@ -5,6 +5,7 @@ import { scoped, tasks } from '@cupula/db';
 import type { Task as TaskRow } from '@cupula/db';
 import { addDays, dayStartMs, formatDay } from '../../calendar-time.ts';
 import type { Core } from '../../core.ts';
+import { ValidationError } from '../../errors.ts';
 import { userTimeZone } from '../../services/settings.ts';
 import type { AgendaBudget, AgendaProvider, AgendaRange } from '../registry.ts';
 import { compareAgendaOccurrences } from '../registry.ts';
@@ -15,6 +16,9 @@ import { compareAgendaOccurrences } from '../registry.ts';
  * Só entra tarefa com data, aberta ou concluída: cancelada não é compromisso e subtarefa
  * se lê dentro do pai, então nenhuma das duas vira linha na grade. Tarefa com hora ocupa
  * um bloco curto (`estimate_minutes` ou 30 min); tarefa de dia inteiro ocupa o dia local.
+ *
+ * Tarefa com `due_date` corrompido (`2026-02-30` vindo de banco restaurado) é pulada com
+ * `warn` e id, nunca derrubando o feed (SEG-2-02).
  */
 
 const MINUTE_MS = 60_000;
@@ -115,11 +119,30 @@ export function createTasksProvider(core: Core): AgendaProvider {
         .all();
 
       const result: AgendaOccurrence[] = [];
+      let skipped = 0;
+      let skippedId: string | null = null;
       for (const row of rows) {
-        const occurrence = toOccurrence(row, timeZone);
-        if (occurrence !== null) {
-          result.push(occurrence);
+        try {
+          const occurrence = toOccurrence(row, timeZone);
+          if (occurrence !== null) {
+            result.push(occurrence);
+          }
+        } catch (error) {
+          // `due_date` inexistente (dado de banco restaurado) não derruba o feed: pula a
+          // linha e registra só o id (SEG-2-02).
+          if (!(error instanceof ValidationError)) {
+            throw error;
+          }
+          skipped += 1;
+          skippedId ??= row.id;
         }
+      }
+      if (skipped > 0) {
+        core.logger.warn('Tarefa com data inválida ignorada no feed.', {
+          provider: 'tasks',
+          skipped,
+          ...(skippedId === null ? {} : { taskId: skippedId }),
+        });
       }
       // A chave do banco não é o início local do dia inteiro: ordena de novo antes de cortar.
       result.sort(compareAgendaOccurrences);

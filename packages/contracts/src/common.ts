@@ -128,6 +128,13 @@ export type IdParams = z.infer<typeof idParamsSchema>;
 /** Instante em milissegundos UTC. O teto é o maior valor aceito por `Date`. */
 export const timestampSchema = z.int().min(0).max(8_640_000_000_000_000);
 
+/**
+ * O mesmo instante vindo da query string (`URLSearchParams` entrega texto) ou de chamada
+ * direta. É a variante de **entrada das rotas** de um schema de contrato: quem monta a rota
+ * usa esta, e não um schema próprio, para a query nunca divergir do contrato (REV-2-13).
+ */
+export const timestampQuerySchema = z.coerce.number().int().min(0).max(8_640_000_000_000_000);
+
 function isRealDay(value: string): boolean {
   const date = new Date(`${value}T00:00:00.000Z`);
   return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value);

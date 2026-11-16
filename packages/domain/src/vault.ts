@@ -346,6 +346,10 @@ export class Vault {
 
   #activate(open: OpenState): void {
     ensureDefaultJobs(open.scheduler, open.core, open.userId);
+    // Cofre novo e cofre antigo ganham o calendário "Pessoal" **aqui**, na abertura: o
+    // primeiro uso da fase 2 precisa de destino para evento, e `GET /calendars` não escreve
+    // (REV-2-02 e SEG-2-10). Idempotente: com calendário, não faz nada.
+    open.services.calendars.ensureDefault(userCtx(open.userId, 'startup', this.#now));
     this.#open = open;
     if (this.#schedulerOptions.autoStart === true) {
       open.scheduler.start(this.#schedulerOptions.intervalMs);

@@ -39,6 +39,7 @@ import {
   scoped,
   softDelete,
   taggings,
+  TASK_UNDATED_DUE_KEY,
   tasks,
   taskCompletions,
   touch,
@@ -48,7 +49,7 @@ import { addDays, dayStartMs, formatDay, parseDay } from '../calendar-time.ts';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
 import { ConflictError, NotFoundError, ValidationError } from '../errors.ts';
-import { assertBelowLimit } from '../registry.ts';
+import { assertBelowLimit, toJsonObject } from '../registry.ts';
 import type { UndoHandler } from '../registry.ts';
 import { defaultRecurrenceLimits, nextAfter, parseAndCanonicalize } from '../recurrence.ts';
 import type { Occurrence, SeriesInput } from '../recurrence.ts';
@@ -85,7 +86,7 @@ const MAX_TASKS_PER_USER = LIMITS.tasks;
 const MAX_SUBTASKS = LIMITS.subtasksPerTask;
 
 /** Chave de ordenação das tarefas sem data: ficam no fim de `all` e de `no_date`. */
-const UNDATED_DUE_KEY = 8_000_000_000_000_000;
+const UNDATED_DUE_KEY = TASK_UNDATED_DUE_KEY;
 
 /** Teto de cada bloco de `GET /tasks/today` (5.3). */
 const TODAY_BLOCK_LIMIT = 50;
@@ -138,7 +139,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function toSummary(row: TaskRow): TaskSummary {
+/**
+ * Mapeador único de tarefa para o resumo do contrato (REV-2-19): a lista de tarefas e o
+ * painel "itens desta nota" (`pages.ts`) usam este, então um campo novo no `TaskSummary`
+ * não exige duas edições.
+ */
+export function toTaskSummary(row: TaskRow): TaskSummary {
   return {
     id: row.id,
     title: row.title,
@@ -174,24 +180,19 @@ function priorityWeight(priority: TaskPriority): number {
 }
 
 /**
- * Chave de ordenação no banco: `due_at`, ou a meia-noite UTC do `due_date` (que é só ordem,
- * não conversão de fuso — a comparação com o dia local é feita em coluna separada), ou o
- * sentinela das tarefas sem data. É a mesma chave que o cursor carrega.
+ * Chave de ordenação: `due_at`, ou a meia-noite UTC do `due_date` (que é só ordem, não
+ * conversão de fuso — a comparação com o dia local é feita em coluna separada), ou o
+ * sentinela das tarefas sem data.
+ *
+ * O valor vai para a coluna `due_key` na escrita (REV-2-05): a lista ordena e pagina por
+ * coluna simples, coberta pelo índice `tasks_order_idx`, sem B-tree temporária.
  */
-function dueKeyExpr(): SQL<number> {
-  return sql<number>`coalesce(${tasks.dueAt}, cast(strftime('%s', ${tasks.dueDate}) as integer) * 1000, ${UNDATED_DUE_KEY})`;
-}
-
-function priorityRankExpr(): SQL<number> {
-  return sql<number>`case ${tasks.priority} when 'high' then 3 when 'medium' then 2 when 'low' then 1 else 0 end`;
-}
-
-function dueKeyOf(row: TaskRow): number {
-  if (row.dueAt !== null) {
-    return row.dueAt;
+function dueKeyOf(dueAt: number | null, dueDate: string | null): number {
+  if (dueAt !== null) {
+    return dueAt;
   }
-  if (row.dueDate !== null) {
-    const day = parseDay(row.dueDate);
+  if (dueDate !== null) {
+    const day = parseDay(dueDate);
     return Date.UTC(day.year, day.month - 1, day.date);
   }
   return UNDATED_DUE_KEY;
@@ -239,12 +240,45 @@ function decodeTaskCursor(raw: string): TaskCursor {
 }
 
 function afterTaskCursor(cursor: TaskCursor): SQL {
-  const due = dueKeyExpr();
-  const rank = priorityRankExpr();
-  return sql`(${due} > ${cursor.due}
-    or (${due} = ${cursor.due} and ${rank} < ${cursor.priority})
-    or (${due} = ${cursor.due} and ${rank} = ${cursor.priority} and ${tasks.position} > ${cursor.position})
-    or (${due} = ${cursor.due} and ${rank} = ${cursor.priority} and ${tasks.position} = ${cursor.position} and ${tasks.id} > ${cursor.id}))`;
+  return sql`(${tasks.dueKey} > ${cursor.due}
+    or (${tasks.dueKey} = ${cursor.due} and ${tasks.priorityRank} < ${cursor.priority})
+    or (${tasks.dueKey} = ${cursor.due} and ${tasks.priorityRank} = ${cursor.priority} and ${tasks.position} > ${cursor.position})
+    or (${tasks.dueKey} = ${cursor.due} and ${tasks.priorityRank} = ${cursor.priority} and ${tasks.position} = ${cursor.position} and ${tasks.id} > ${cursor.id}))`;
+}
+
+/** Ordem da lista (5.3) numa chave só — a mesma do índice `tasks_order_idx`. */
+function taskOrder(): SQL[] {
+  return [asc(tasks.dueKey), desc(tasks.priorityRank), asc(tasks.position), asc(tasks.id)];
+}
+
+/** Condição de cada visão da lista (5.3), com o dia local do usuário já resolvido. */
+function viewConditionFor(
+  view: TaskView,
+  day: string,
+  dayStart: number,
+  nextStart: number,
+): SQL | undefined {
+  switch (view) {
+    case 'today':
+      return or(
+        eq(tasks.dueDate, day),
+        and(isNotNull(tasks.dueAt), gte(tasks.dueAt, dayStart), lt(tasks.dueAt, nextStart)),
+      );
+    case 'upcoming':
+      return or(
+        and(isNotNull(tasks.dueDate), gt(tasks.dueDate, day)),
+        and(isNotNull(tasks.dueAt), gte(tasks.dueAt, nextStart)),
+      );
+    case 'overdue':
+      return or(
+        and(isNotNull(tasks.dueDate), lt(tasks.dueDate, day)),
+        and(isNotNull(tasks.dueAt), lt(tasks.dueAt, dayStart)),
+      );
+    case 'no_date':
+      return and(isNull(tasks.dueAt), isNull(tasks.dueDate));
+    case 'all':
+      return undefined;
+  }
 }
 
 /* ------------------------------------------------------------------------------------------------
@@ -373,6 +407,78 @@ export const taskMoveUndo: UndoHandler = {
 };
 
 /* ------------------------------------------------------------------------------------------------
+ * Exclusão com subtarefas e desfazer (REV-2-04)
+ * ---------------------------------------------------------------------------------------------- */
+
+/** Tipo de atividade da exclusão de tarefa: o retrato leva pai **e** filhas. */
+export const TASK_DELETE_TYPE = 'task_delete';
+
+interface TaskDeleteSnapshot {
+  readonly taskId: string;
+  readonly childIds: readonly string[];
+}
+
+/**
+ * Retrato da exclusão: a tarefa e as subtarefas que caem junto. As filhas são lidas pelo
+ * `parent_id`, inclusive já excluídas, para o retrato ser o **mesmo** antes e depois da
+ * escrita (é o que o desfazer compara) e para o desfazer saber quem ressuscitar.
+ */
+function taskDeleteSnapshot(db: CupulaDatabase, userId: string, taskId: string): JsonObject | null {
+  const row = taskRowById(db, userId, taskId);
+  if (row === undefined) {
+    return null;
+  }
+  const childIds = db
+    .select({ id: tasks.id })
+    .from(tasks)
+    .where(and(eq(tasks.userId, userId), eq(tasks.parentId, taskId)))
+    .orderBy(asc(tasks.id))
+    .all()
+    .map((child) => child.id);
+  return { taskId, childIds };
+}
+
+function readDeleteSnapshot(snapshot: JsonObject): TaskDeleteSnapshot {
+  const { taskId, childIds } = snapshot;
+  if (
+    typeof taskId !== 'string' ||
+    !Array.isArray(childIds) ||
+    !childIds.every((id) => typeof id === 'string')
+  ) {
+    throw new ValidationError('Retrato da tarefa inválido.');
+  }
+  return { taskId, childIds: childIds.filter((id): id is string => typeof id === 'string') };
+}
+
+/**
+ * Desfazer da exclusão devolve a tarefa **e as subtarefas**: sem isso a filha continuaria
+ * excluída e invisível (as listas só mostram primeiro nível), e a pessoa acharia que
+ * restaurou tudo (REV-2-04). O `resync` repõe pai e filhas no índice de busca.
+ */
+export const taskDeleteUndo: UndoHandler = {
+  type: TASK_DELETE_TYPE,
+  snapshot(db, userId, entityId) {
+    return taskDeleteSnapshot(db, userId, entityId);
+  },
+  restore(db, userId, _entityId, snapshot, now) {
+    const { taskId, childIds } = readDeleteSnapshot(snapshot);
+    for (const id of [taskId, ...childIds]) {
+      db.update(tasks)
+        .set({ deletedAt: null, ...touch(now) })
+        .where(and(eq(tasks.userId, userId), eq(tasks.id, id)))
+        .run();
+    }
+  },
+  resync(db, userId, _entityId, snapshot, core) {
+    const { taskId, childIds } = readDeleteSnapshot(snapshot);
+    for (const id of [taskId, ...childIds]) {
+      const row = taskRowById(db, userId, id);
+      core.syncSearch(userId, 'task', id, row === undefined ? null : toJsonObject(row));
+    }
+  },
+};
+
+/* ------------------------------------------------------------------------------------------------
  * Serviço
  * ---------------------------------------------------------------------------------------------- */
 
@@ -412,6 +518,9 @@ export function createTasksService(core: Core): TasksService {
   // cofre. O guarda evita o erro de tipo repetido se a ligação for refeita.
   if (core.registry.findUndoHandler(TASK_MOVE_TYPE) === undefined) {
     core.registry.registerUndoHandler(taskMoveUndo);
+  }
+  if (core.registry.findUndoHandler(TASK_DELETE_TYPE) === undefined) {
+    core.registry.registerUndoHandler(taskDeleteUndo);
   }
 
   function findLive(ctx: Ctx, id: string): TaskRow {
@@ -500,12 +609,12 @@ export function createTasksService(core: Core): TasksService {
       .limit(MAX_SUBTASKS)
       .all();
     return {
-      ...toSummary(row),
+      ...toTaskSummary(row),
       notes: row.notes,
       // O offset do lembrete é do detalhe (2.11): a lista não o usa.
       reminderOffsetMinutes: row.reminderOffsetMinutes,
       tagIds: tags.listTaggings(ctx, { entityType: 'task', entityId: row.id }).tagIds,
-      subtasks: subtasks.map(toSummary),
+      subtasks: subtasks.map(toTaskSummary),
     };
   }
 
@@ -615,6 +724,7 @@ export function createTasksService(core: Core): TasksService {
     }
 
     const now = ctx.now();
+    const priority = input.priority ?? 'none';
     db.insert(tasks)
       .values({
         id,
@@ -625,7 +735,9 @@ export function createTasksService(core: Core): TasksService {
         notes: input.notes ?? null,
         dueAt,
         dueDate,
-        priority: input.priority ?? 'none',
+        dueKey: dueKeyOf(dueAt, dueDate),
+        priorityRank: priorityWeight(priority),
+        priority,
         rrule: canonicalRule(ctx, input.rrule ?? null),
         reminderOffsetMinutes: assertReminderOffset(input.reminderOffsetMinutes ?? null),
         estimateMinutes: input.estimateMinutes ?? null,
@@ -663,29 +775,7 @@ export function createTasksService(core: Core): TasksService {
     }
 
     // As listas de pendência mostram só o que está aberto; `all` mostra qualquer status.
-    const viewCondition = ((): SQL | undefined => {
-      switch (view) {
-        case 'today':
-          return or(
-            eq(tasks.dueDate, day),
-            and(isNotNull(tasks.dueAt), gte(tasks.dueAt, dayStart), lt(tasks.dueAt, nextStart)),
-          );
-        case 'upcoming':
-          return or(
-            and(isNotNull(tasks.dueDate), gt(tasks.dueDate, day)),
-            and(isNotNull(tasks.dueAt), gte(tasks.dueAt, nextStart)),
-          );
-        case 'overdue':
-          return or(
-            and(isNotNull(tasks.dueDate), lt(tasks.dueDate, day)),
-            and(isNotNull(tasks.dueAt), lt(tasks.dueAt, dayStart)),
-          );
-        case 'no_date':
-          return and(isNull(tasks.dueAt), isNull(tasks.dueDate));
-        case 'all':
-          return undefined;
-      }
-    })();
+    const viewCondition = viewConditionFor(view, day, dayStart, nextStart);
 
     const tagCondition =
       query.tagId === undefined
@@ -721,19 +811,19 @@ export function createTasksService(core: Core): TasksService {
           cursor === undefined ? undefined : afterTaskCursor(cursor),
         ),
       )
-      .orderBy(asc(dueKeyExpr()), desc(priorityRankExpr()), asc(tasks.position), asc(tasks.id))
+      .orderBy(...taskOrder())
       .limit(limit + 1)
       .all();
 
     const pageRows = rows.slice(0, limit);
     const last = pageRows.at(-1);
     return {
-      items: pageRows.map(toSummary),
+      items: pageRows.map(toTaskSummary),
       nextCursor:
         rows.length > limit && last !== undefined
           ? encodeTaskCursor({
-              due: dueKeyOf(last),
-              priority: priorityWeight(last.priority),
+              due: last.dueKey,
+              priority: last.priorityRank,
               position: last.position,
               id: last.id,
             })
@@ -748,16 +838,53 @@ export function createTasksService(core: Core): TasksService {
 
     today(ctx, query = {}) {
       const timeZone = userTimeZone(db, ctx.userId);
-      const date = dayInUse(ctx.now(), timeZone, query.date);
       if (query.date !== undefined) {
         parseDay(query.date);
       }
-      // Duas consultas, uma por bloco: um `limit` único faria "Hoje" sumir atrás de centenas
-      // de atrasadas, que vêm antes na ordem. Cada bloco tem o teto de 50 da 5.3.
-      const base: TaskListQuery = { view: 'today', limit: TODAY_BLOCK_LIMIT };
-      const todayItems = pageOf(ctx, base, 'today', TODAY_BLOCK_LIMIT, date).items;
-      const overdueItems = pageOf(ctx, base, 'overdue', TODAY_BLOCK_LIMIT, date).items;
-      return { today: todayItems, overdue: overdueItems };
+      const day = dayInUse(ctx.now(), timeZone, query.date);
+      const dayStart = dayStartMs(day, timeZone);
+      const nextStart = dayStartMs(addDays(day, 1), timeZone);
+
+      // Uma consulta só (9.3/C2 e REV-2-20): cada bloco é um `SELECT` com o próprio teto de
+      // 50, unidos por `UNION ALL`. Um `LIMIT` único faria "Hoje" sumir atrás de centenas de
+      // atrasadas, que vêm antes na ordem `(prazo, prioridade, posição, id)`.
+      const blockOf = (view: TaskView) =>
+        db
+          .select()
+          .from(tasks)
+          .where(
+            and(
+              scoped(tasks, ctx.userId),
+              eq(tasks.status, 'open'),
+              viewConditionFor(view, day, dayStart, nextStart),
+              isNull(tasks.parentId),
+            ),
+          )
+          .orderBy(...taskOrder())
+          .limit(TODAY_BLOCK_LIMIT);
+
+      const rows = db
+        .select()
+        .from(blockOf('today').as('today_block'))
+        .unionAll(db.select().from(blockOf('overdue').as('overdue_block')))
+        .all();
+
+      const isToday = (row: TaskRow): boolean =>
+        row.dueDate === day ||
+        (row.dueAt !== null && row.dueAt >= dayStart && row.dueAt < nextStart);
+      const byOrder = (left: TaskRow, right: TaskRow): number =>
+        left.dueKey - right.dueKey ||
+        right.priorityRank - left.priorityRank ||
+        left.position - right.position ||
+        (left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
+      return {
+        today: rows.filter(isToday).sort(byOrder).slice(0, TODAY_BLOCK_LIMIT).map(toTaskSummary),
+        overdue: rows
+          .filter((row) => !isToday(row))
+          .sort(byOrder)
+          .slice(0, TODAY_BLOCK_LIMIT)
+          .map(toTaskSummary),
+      };
     },
 
     get(ctx, id) {
@@ -834,6 +961,7 @@ export function createTasksService(core: Core): TasksService {
               : status === 'done'
                 ? (row.completedAt ?? now)
                 : null;
+          const priority = input.priority ?? row.priority;
 
           db.update(tasks)
             .set({
@@ -841,7 +969,9 @@ export function createTasksService(core: Core): TasksService {
               notes: input.notes === undefined ? row.notes : input.notes,
               dueAt,
               dueDate,
-              priority: input.priority ?? row.priority,
+              dueKey: dueKeyOf(dueAt, dueDate),
+              priority,
+              priorityRank: priorityWeight(priority),
               status,
               completedAt,
               rrule: input.rrule === undefined ? row.rrule : canonicalRule(ctx, input.rrule),
@@ -908,6 +1038,10 @@ export function createTasksService(core: Core): TasksService {
           const hasAnchor = row.dueAt !== null || row.dueDate !== null;
           const next = hasAnchor ? nextOccurrence(ctx, row, timeZone) : null;
           const allDay = row.dueDate !== null;
+          const due =
+            next === null
+              ? { dueAt: row.dueAt, dueDate: row.dueDate }
+              : duePatchOf(next, allDay, timeZone);
 
           db.update(tasks)
             .set(
@@ -915,13 +1049,15 @@ export function createTasksService(core: Core): TasksService {
                 ? {
                     status: 'done',
                     completedAt: now,
+                    dueKey: dueKeyOf(due.dueAt, due.dueDate),
                     revision: row.revision + 1,
                     ...touch(now),
                   }
                 : {
                     status: 'open',
                     completedAt: null,
-                    ...duePatchOf(next, allDay, timeZone),
+                    ...due,
+                    dueKey: dueKeyOf(due.dueAt, due.dueDate),
                     revision: row.revision + 1,
                     ...touch(now),
                   },
@@ -935,7 +1071,7 @@ export function createTasksService(core: Core): TasksService {
           const updated = findLive(ctx, id);
           return {
             task: detailOf(ctx, updated),
-            next: next === null ? null : toSummary(updated),
+            next: next === null ? null : toTaskSummary(updated),
           };
         },
       );
@@ -970,7 +1106,14 @@ export function createTasksService(core: Core): TasksService {
     remove(ctx, id) {
       core.mutate(
         ctx,
-        { action: 'delete', entityType: 'task', entityId: id, summary: 'Tarefa excluída' },
+        {
+          action: 'delete',
+          entityType: TASK_DELETE_TYPE,
+          entityId: id,
+          summary: 'Tarefa excluída',
+          // O retrato leva pai e filhas: o desfazer devolve as duas (REV-2-04).
+          snapshot: () => taskDeleteUndo.snapshot(db, ctx.userId, id),
+        },
         () => {
           const row = findLive(ctx, id);
           const now = ctx.now();
@@ -978,6 +1121,8 @@ export function createTasksService(core: Core): TasksService {
             .set(softDelete(now))
             .where(and(eq(tasks.userId, ctx.userId), eq(tasks.id, row.id)))
             .run();
+          // Sem `deleted_at` na busca: o `mutate` não sincroniza quando há retrato explícito.
+          core.syncSearch(ctx.userId, 'task', row.id, null);
           // Apagar o item apaga as pendentes na mesma transação (2.11).
           reminders.clearPendingForItem(ctx, 'task', row.id);
           // Apagar o pai leva as subtarefas junto: sem isso elas ficariam órfãs e invisíveis,
@@ -993,7 +1138,6 @@ export function createTasksService(core: Core): TasksService {
               .where(and(eq(tasks.userId, ctx.userId), eq(tasks.id, child.id)))
               .run();
             reminders.clearPendingForItem(ctx, 'task', child.id);
-            // O `mutate` só sincroniza a tarefa da própria entrada.
             core.syncSearch(ctx.userId, 'task', child.id, null);
           }
         },
@@ -1048,7 +1192,7 @@ export function createTasksService(core: Core): TasksService {
               .run();
           });
 
-          return toSummary(findLive(ctx, id));
+          return toTaskSummary(findLive(ctx, id));
         },
       );
     },

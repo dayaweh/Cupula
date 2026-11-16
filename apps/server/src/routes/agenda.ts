@@ -1,14 +1,8 @@
 import { createRoute } from '@hono/zod-openapi';
-import { z } from 'zod';
 import {
-  AGENDA_LIMITS,
+  agendaFeedQueryInputSchema,
   agendaFeedSchema,
-  agendaRangeBounds,
-  agendaSourceIdSchema,
   agendaSourceListSchema,
-  cursorSchema,
-  LIMITS,
-  pageLimitSchema,
 } from '@cupula/contracts';
 import { ctxOf } from '../env.ts';
 import type { App, RouteDeps } from '../env.ts';
@@ -26,46 +20,12 @@ import { errorResponse, jsonContent } from '../http.ts';
  * `GET /agenda/feed` e `GET /agenda/sources` são registradas antes de qualquer
  * `/agenda/:id` — hoje não existe nenhuma, e a ordem fica fixada para quando existir.
  *
- * `from` e `to` chegam na query string como texto (`URLSearchParams` no cliente) e o
- * contrato fala em instantes inteiros em milissegundos UTC; por isso o schema da rota usa
- * `z.coerce.number()` e repete a regra da janela de 62 dias de `agendaFeedQuerySchema`. A
- * lista de fontes continua sendo validada contra `AGENDA_SOURCE_IDS`, como no contrato: id
- * desconhecido é `400` aqui, sem chegar ao serviço.
+ * A query vem do contrato, na variante de entrada (`agendaFeedQueryInputSchema`), que aceita
+ * instante como texto e valida a janela de 62 dias e a lista fechada de fontes. A rota não
+ * redefine nada disso (REV-2-13).
  */
 
 const tags = ['agenda'];
-
-/** Instante em milissegundos UTC; aceita texto da query string ou número. */
-const queryTimestampSchema = z.coerce.number().int().min(0).max(8_640_000_000_000_000);
-
-/** Fontes como `a,b` na query string, validadas contra a lista fechada (5.1). */
-const querySourcesSchema = z
-  .string()
-  .max(LIMITS.entityType * LIMITS.agendaSources)
-  .transform((value) => value.split(','))
-  .pipe(z.array(agendaSourceIdSchema).min(1).max(LIMITS.agendaSources));
-
-const agendaFeedQueryInputSchema = z
-  .strictObject({
-    from: queryTimestampSchema,
-    to: queryTimestampSchema,
-    sources: querySourcesSchema.optional(),
-    cursor: cursorSchema.optional(),
-    limit: pageLimitSchema,
-  })
-  .superRefine((value, ctx) => {
-    const bounds = agendaRangeBounds(value.from, value.to);
-    if (!bounds.ok) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['to'],
-        message:
-          bounds.reason === 'window'
-            ? `A janela do feed passa de ${AGENDA_LIMITS.windowDays} dias.`
-            : 'Intervalo do feed inválido.',
-      });
-    }
-  });
 
 const agendaFeed = createRoute({
   method: 'get',

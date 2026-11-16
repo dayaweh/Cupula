@@ -3,6 +3,7 @@ import { and, eq, getTableColumns, isNull, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { AnySQLiteColumn, SQLiteTable } from 'drizzle-orm/sqlite-core';
 import type { CupulaDatabase, JsonObject, JsonValue } from '@cupula/db';
+import type { Core } from './core.ts';
 import { ConflictError, NotFoundError, ValidationError } from './errors.ts';
 
 /** Tabela com as colunas padrão do contrato. */
@@ -93,6 +94,21 @@ export interface UndoHandler {
     snapshot: JsonObject,
     now: number,
   ): void;
+  /**
+   * Põe o índice de busca em dia com o que a restauração mexeu. O desfazer genérico só
+   * sincroniza a linha da entrada (`entity_id`); quem restaura **outras** linhas — as
+   * exceções de uma série, as subtarefas de uma tarefa — precisa dizer quais são, senão o
+   * índice fica com documento de item apagado ou sem documento de item que voltou (REV-2-03).
+   *
+   * Recebe o retrato anterior porque é ele que lista os ids restaurados.
+   */
+  readonly resync?: (
+    db: CupulaDatabase,
+    userId: string,
+    entityId: string,
+    snapshot: JsonObject,
+    core: Core,
+  ) => void;
 }
 
 function sameJson(a: JsonValue | undefined, b: JsonValue | undefined): boolean {

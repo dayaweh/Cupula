@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { eq } from 'drizzle-orm';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EventCreateInput } from '@cupula/contracts';
 import {
   eventExceptions,
@@ -119,6 +119,20 @@ function pendingOf(entityType: 'event' | 'task' | 'routine', entityId: string) {
   }).items;
 }
 
+/**
+ * Conta as instruções SQL preparadas durante `run` cujo texto contém `needle`. O driver não
+ * tem cache de preparo: cada consulta passa por `prepare`, então o número é o de consultas.
+ */
+function countPrepared(needle: string, run: () => void): number {
+  const spy = vi.spyOn(handle.sqlite, 'prepare');
+  try {
+    run();
+    return spy.mock.calls.filter(([source]) => source.includes(needle)).length;
+  } finally {
+    spy.mockRestore();
+  }
+}
+
 describe('horizonte de lembretes (2.11)', () => {
   it('cria uma linha por ocorrência, é idempotente e respeita o horizonte de 30 dias', () => {
     const now = env.clock.now();
@@ -155,6 +169,36 @@ describe('horizonte de lembretes (2.11)', () => {
     expect(Math.max(...seriesRows.map((row) => row.occurrenceAt ?? 0))).toBeLessThan(
       now + 30 * DAY_MS + 60 * MINUTE_MS,
     );
+  });
+
+  it('lê as exceções de todas as séries numa consulta só (REV-2-09)', () => {
+    const now = env.clock.now();
+    // Quatro séries com lembrete, cada uma com uma exceção própria na primeira ocorrência.
+    const series = [0, 1, 2, 3].map((index) => {
+      const startAt = now + (index + 1) * DAY_MS + 60 * MINUTE_MS;
+      const event = timedEvent(startAt, [10], {
+        title: `Série ${String(index)}`,
+        rrule: 'FREQ=WEEKLY;COUNT=3',
+      });
+      eventsService.update(ctx, event.id, {
+        baseRevision: 1,
+        scope: 'this',
+        occurrence: startAt,
+        title: `Série ${String(index)} editada`,
+      });
+      return event;
+    });
+
+    expect(
+      countPrepared('from "event_exceptions"', () => {
+        refreshReminderHorizon(core, ctx);
+      }),
+    ).toBe(1);
+
+    // O lote não perde a exceção de nenhuma série: todas continuam com a pendência da ocorrência.
+    for (const event of series) {
+      expect(pendingOf('event', event.id).length).toBeGreaterThan(0);
+    }
   });
 
   it('apaga as pendentes ao editar o horário e ao apagar o evento, e recria as válidas', () => {
@@ -515,6 +559,7 @@ describe('link da notificação (2.14 e S13)', () => {
       startTime: '07:00',
       daysOfWeek: [1],
     });
+    const standalone = reminders.create(ctx, { title: 'Regar as plantas', dueAt: now - 1 });
 
     for (const [entityType, entityId, title] of [
       ['event', event.id, 'Consulta'],
@@ -529,7 +574,7 @@ describe('link da notificação (2.14 e S13)', () => {
         dueAt: now - 1,
       });
     }
-    expect(reminders.fireDue(ctx)).toEqual({ fired: 3 });
+    expect(reminders.fireDue(ctx)).toEqual({ fired: 4 });
 
     const links = new Map(
       notifications
@@ -539,6 +584,8 @@ describe('link da notificação (2.14 e S13)', () => {
     expect(links.get('Consulta')).toBe(`/calendario?evento=${event.id}&data=${day}`);
     expect(links.get('Comprar café')).toBe(`/calendario/tarefas?tarefa=${task.id}`);
     expect(links.get('Alongar')).toBe(`/calendario/rotinas?rotina=${routine.id}&dia=${day}`);
+    // O lembrete avulso tem destino: o cartão de lembretes da Início (QA-2-08).
+    expect(links.get('Regar as plantas')).toBe(`/?lembrete=${standalone.id}`);
     for (const link of links.values()) {
       expect(link).not.toContain(' ');
       expect(link).not.toContain('Comprar');

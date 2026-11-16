@@ -1,11 +1,12 @@
 import path from 'node:path';
-import { eq } from 'drizzle-orm';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { and, asc, desc, eq, isNull } from 'drizzle-orm';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   lifeAreas,
   newId,
   pageContents,
   pages,
+  scoped,
   tagNameKey,
   tasks,
   taskCompletions,
@@ -15,7 +16,13 @@ import type { DatabaseHandle } from '@cupula/db';
 import { LIMITS } from '@cupula/contracts';
 import type { EditorDoc, TaskListQuery, TaskView } from '@cupula/contracts';
 import { DiskFileStore } from '@cupula/storage';
-import { addDays, dayStartMs, formatDay, zonedDateTimeToInstant } from '../calendar-time.ts';
+import {
+  addDays,
+  dayStartMs,
+  formatDay,
+  parseDay,
+  zonedDateTimeToInstant,
+} from '../calendar-time.ts';
 import { Core } from '../core.ts';
 import { silentLogger } from '../ctx.ts';
 import type { Ctx } from '../ctx.ts';
@@ -25,7 +32,7 @@ import { cleanup, openVault, rawHandle } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
 import { createActivityService } from './activity.ts';
 import type { ActivityService } from './activity.ts';
-import { createTasksService, TASK_MOVE_TYPE } from './tasks.ts';
+import { createTasksService, TASK_DELETE_TYPE, TASK_MOVE_TYPE } from './tasks.ts';
 import type { TasksService } from './tasks.ts';
 
 /**
@@ -78,6 +85,25 @@ function listIds(view: TaskView, extra: Partial<TaskListQuery> = {}): string[] {
 /** Entradas de atividade, mais recentes primeiro. */
 function entries() {
   return activity.list(ctx, { limit: 100 }).items;
+}
+
+/**
+ * Conta as instruções SQL preparadas durante `run` cujo texto contém `needle`. O driver não
+ * tem cache de preparo: cada consulta passa por `prepare`, então o número é o de consultas.
+ */
+function countPrepared(needle: string, run: () => void): number {
+  const spy = vi.spyOn(handle.sqlite, 'prepare');
+  try {
+    run();
+    return spy.mock.calls.filter(([source]) => source.includes(needle)).length;
+  } finally {
+    spy.mockRestore();
+  }
+}
+
+/** Linha crua da tarefa, para conferir as chaves de ordenação materializadas. */
+function rawTask(taskId: string) {
+  return handle.db.select().from(tasks).where(eq(tasks.id, taskId)).get();
 }
 
 function completionRows(taskId: string) {
@@ -318,6 +344,61 @@ describe('listas', () => {
     const block = service.today(ctx);
     expect(block.today.map((task) => task.id)).toEqual([dueToday.id]);
     expect(block.overdue.map((task) => task.id)).toEqual([overdue.id]);
+  });
+
+  it('resolve os dois blocos numa consulta só (REV-2-20)', () => {
+    service.create(ctx, { title: 'Atrasada', dueDate: addDays(today, -1) });
+    service.create(ctx, { title: 'Hoje', dueDate: today });
+    expect(countPrepared('from "tasks"', () => void service.today(ctx))).toBe(1);
+    // A lista paginada continua sendo uma consulta.
+    expect(countPrepared('from "tasks"', () => void service.list(ctx, LIST))).toBe(1);
+  });
+
+  it('ordena e pagina pelo índice, sem B-tree temporária (REV-2-05)', () => {
+    service.create(ctx, { title: 'Atrasada', dueDate: addDays(today, -1), priority: 'high' });
+    service.create(ctx, { title: 'Hoje', dueDate: today });
+    service.create(ctx, {
+      title: 'Amanhã',
+      dueAt: zonedDateTimeToInstant(addDays(today, 1), '09:00', TIME_ZONE),
+    });
+
+    // Mesmo desenho de `pageOf` (visão de pendências, primeiro nível, ordem e cursor da 5.3).
+    const compiled = core.db
+      .select()
+      .from(tasks)
+      .where(and(scoped(tasks, ctx.userId), eq(tasks.status, 'open'), isNull(tasks.parentId)))
+      .orderBy(asc(tasks.dueKey), desc(tasks.priorityRank), asc(tasks.position), asc(tasks.id))
+      .limit(51)
+      .toSQL();
+    const plan = handle.sqlite
+      .prepare(`EXPLAIN QUERY PLAN ${compiled.sql}`)
+      .all(...compiled.params)
+      .map((row) =>
+        String(typeof row === 'object' && row !== null ? Reflect.get(row, 'detail') : ''),
+      )
+      .join(' | ');
+    expect(plan).toContain('tasks_order_idx');
+    expect(plan).not.toContain('TEMP B-TREE');
+  });
+
+  it('mantém due_key e priority_rank iguais à ordem em toda escrita (REV-2-05)', () => {
+    const day = parseDay(today);
+    const task = service.create(ctx, { title: 'Alta', dueDate: today, priority: 'high' });
+    expect(rawTask(task.id)).toMatchObject({
+      dueKey: Date.UTC(day.year, day.month - 1, day.date),
+      priorityRank: 3,
+    });
+
+    const instant = zonedDateTimeToInstant(addDays(today, 1), '09:00', TIME_ZONE);
+    const updated = service.update(ctx, task.id, {
+      baseRevision: task.revision,
+      dueAt: instant,
+      priority: 'low',
+    });
+    expect(rawTask(task.id)).toMatchObject({ dueKey: instant, priorityRank: 1 });
+
+    service.complete(ctx, task.id, { baseRevision: updated.revision });
+    expect(rawTask(task.id)).toMatchObject({ status: 'done', dueKey: instant });
   });
 });
 
@@ -560,6 +641,33 @@ describe('desfazer', () => {
     activity.undo(ctx, removeEntry.id);
     expect(service.get(ctx, task.id).id).toBe(task.id);
     expect(listIds('today')).toEqual([task.id]);
+  });
+
+  it('desfazer a exclusão do pai devolve as subtarefas e a busca (REV-2-04)', () => {
+    const parent = service.create(ctx, { title: 'Relatório' });
+    const child = service.create(ctx, { title: 'Anexo do relatório', parentId: parent.id });
+
+    service.remove(ctx, parent.id);
+    const removeEntry = entries().find((entry) => entry.entityType === TASK_DELETE_TYPE);
+    if (removeEntry === undefined) {
+      throw new Error('a exclusão deveria estar no histórico');
+    }
+    expect(removeEntry.before?.childIds).toEqual([child.id]);
+    expect(
+      env.vault.services.search
+        .query(ctx, { q: 'Anexo', limit: 10 })
+        .items.map((hit) => hit.entityId),
+    ).not.toContain(child.id);
+
+    activity.undo(ctx, removeEntry.id);
+    expect(service.get(ctx, parent.id).subtasks.map((task) => task.id)).toEqual([child.id]);
+    expect(service.get(ctx, child.id).id).toBe(child.id);
+    expect(
+      env.vault.services.search
+        .query(ctx, { q: 'Anexo', limit: 10 })
+        .items.map((hit) => hit.entityId),
+    ).toContain(child.id);
+    expect(listIds('all')).toEqual([parent.id]);
   });
 });
 

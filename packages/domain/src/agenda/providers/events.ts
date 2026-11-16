@@ -1,5 +1,5 @@
 import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, or } from 'drizzle-orm';
-import { CALENDAR_PALETTES } from '@cupula/contracts';
+import { AGENDA_LIMITS, CALENDAR_PALETTES } from '@cupula/contracts';
 import type { AgendaOccurrence, AgendaOccurrenceMeta, CalendarPalette } from '@cupula/contracts';
 import { calendars, eventExceptions, events, scoped } from '@cupula/db';
 import type {
@@ -10,6 +10,7 @@ import type {
 import { resolveTimeZone } from '../../calendar-time.ts';
 import type { Core } from '../../core.ts';
 import type { Ctx } from '../../ctx.ts';
+import { ValidationError } from '../../errors.ts';
 import { defaultRecurrenceLimits, expandSeries } from '../../recurrence.ts';
 import type { Occurrence, SeriesException, SeriesInput } from '../../recurrence.ts';
 import type { AgendaBudget, AgendaProvider, AgendaRange } from '../registry.ts';
@@ -25,14 +26,18 @@ import { compareAgendaOccurrences } from '../registry.ts';
  * sobre a ocorrência; o que ela não altera herda da série, como manda a 3.1.
  *
  * Evento `cancelled` não aparece na grade, nem a ocorrência cuja exceção está cancelada.
+ *
+ * Duas defesas de custo e de robustez (SEG-2-01 e SEG-2-02): a varredura é limitada ao
+ * orçamento de itens por fonte, e o `expandSeries` avança o `dtstart` por períodos inteiros
+ * até a janela, então série antiga custa o mesmo que série recente. Linha com regra
+ * corrompida é **pulada** com `warn` (id, nunca título ou regra) em vez de derrubar o feed.
  */
 
 /**
- * Teto de séries lidas por consulta. A janela é de 62 dias e o orçamento, 400 itens; o teto
- * existe para uma conta com milhares de eventos não transformar a leitura numa varredura sem
- * fim (6.4).
+ * Teto de séries lidas por consulta. Alinhado ao orçamento de itens por fonte (400): o corte
+ * de itens não pode esconder uma varredura de milhares de séries (6.4 e SEG-2-01).
  */
-const EVENT_SCAN_LIMIT = 1_000;
+const EVENT_SCAN_LIMIT = AGENDA_LIMITS.itemsPerSource;
 
 /** Paleta de reserva: calendário vivo sempre tem uma, mas o feed nunca cai por falta dela. */
 const FALLBACK_PALETTE: CalendarPalette = 'blue';
@@ -180,19 +185,47 @@ export function createEventsProvider(core: Core): AgendaProvider {
       const palettes = paletteByCalendar(db, ctx.userId);
       const limits = defaultRecurrenceLimits(ctx.now());
       const items: AgendaOccurrence[] = [];
+      let skipped = 0;
+      let skippedId: string | null = null;
 
       for (const row of rows) {
+        // Orçamento de trabalho (SEG-2-01): as séries vêm ordenadas por início e nenhuma
+        // ocorrência começa antes do início da própria série. Quando já há `cap` itens que
+        // começam **antes** do início desta série, nada daqui em diante entra na página.
+        if (items.length >= cap) {
+          let earlier = 0;
+          for (const item of items) {
+            if (item.start < row.startAt) {
+              earlier += 1;
+            }
+          }
+          if (earlier >= cap) {
+            break;
+          }
+        }
         // Evento cancelado não ocupa a grade (3.1).
         if (row.status === 'cancelled') {
           continue;
         }
         const rowExceptions = exceptions.get(row.id) ?? [];
         const exceptionByKey = new Map(rowExceptions.map((entry) => [entry.recurrenceAt, entry]));
-        const occurrences = expandSeries(
-          seriesOf(row, rowExceptions.map(toSeriesException)),
-          range,
-          limits,
-        );
+        let occurrences: Occurrence[];
+        try {
+          occurrences = expandSeries(
+            seriesOf(row, rowExceptions.map(toSeriesException)),
+            range,
+            limits,
+          );
+        } catch (error) {
+          // Regra corrompida (banco restaurado, importação futura, `UNTIL` fora da gramática)
+          // não derruba o feed inteiro: a linha é pulada e o log leva só o id (SEG-2-02).
+          if (!(error instanceof ValidationError)) {
+            throw error;
+          }
+          skipped += 1;
+          skippedId ??= row.id;
+          continue;
+        }
         for (const occurrence of occurrences) {
           const exception = exceptionByKey.get(occurrence.recurrenceAt);
           if (exception !== undefined && exception.status === 'cancelled') {
@@ -200,6 +233,13 @@ export function createEventsProvider(core: Core): AgendaProvider {
           }
           items.push(occurrenceItem(row, occurrence, exception, palettes));
         }
+      }
+      if (skipped > 0) {
+        core.logger.warn('Série de evento com regra inválida ignorada no feed.', {
+          provider: 'events',
+          skipped,
+          ...(skippedId === null ? {} : { eventId: skippedId }),
+        });
       }
       // O corte é depois da ordenação: a sonda `limit + 1` precisa ser o próximo item da
       // grade, não o próximo da varredura do banco.

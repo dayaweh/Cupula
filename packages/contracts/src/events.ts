@@ -7,9 +7,11 @@ import {
   LIMITS,
   pageLimitSchema,
   pageSchema,
+  timestampQuerySchema,
   timestampSchema,
   timeZoneSchema,
 } from './common.ts';
+import { defaultRruleGrammarLimits, parseRruleGrammar } from './rrule.ts';
 
 /**
  * Eventos e séries (contrato da fase 2, seções 2.1, 2.2, 2.10, 5.2, 6.1 e 6.3).
@@ -25,230 +27,17 @@ const DAY_MS = 24 * 60 * 60 * 1_000;
 // Regra de repetição (6.1)
 // ---------------------------------------------------------------------------------------
 
-const RRULE_PRINTABLE_ASCII = /^[\x20-\x7e]+$/;
-const RRULE_ALLOWED_CHARACTERS = /^[A-Z0-9=;:,\-]+$/;
-const RRULE_PART_NAME = /^([A-Z]+)=(.+)$/;
-const RRULE_UNTIL = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/;
-const RRULE_BYDAY_ITEM = /^(-?\d{1,2})?(MO|TU|WE|TH|FR|SA|SU)$/;
-
-const RRULE_PARTS: ReadonlySet<string> = new Set([
-  'FREQ',
-  'INTERVAL',
-  'COUNT',
-  'UNTIL',
-  'BYDAY',
-  'BYMONTHDAY',
-  'BYMONTH',
-  'BYSETPOS',
-  'WKST',
-]);
-
-export const RRULE_FREQUENCIES = ['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'] as const;
-const RRULE_FREQUENCIES_SET: ReadonlySet<string> = new Set(RRULE_FREQUENCIES);
-const WEEKDAY_NAMES: ReadonlySet<string> = new Set(['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU']);
-
-function parseRuleInteger(value: string): number | null {
-  if (!/^-?\d{1,6}$/.test(value)) {
-    return null;
-  }
-  return Number(value);
-}
-
-function parseRuleUntil(value: string): number | null {
-  const match = RRULE_UNTIL.exec(value);
-  if (match === null) {
-    return null;
-  }
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const date = Number(match[3]);
-  const hour = Number(match[4]);
-  const minute = Number(match[5]);
-  const second = Number(match[6]);
-  if (year < 1000 || month < 1 || month > 12 || date < 1 || date > 31) {
-    return null;
-  }
-  if (hour > 23 || minute > 59 || second > 59) {
-    return null;
-  }
-  const instant = Date.UTC(year, month - 1, date, hour, minute, second);
-  const check = new Date(instant);
-  const real =
-    check.getUTCFullYear() === year &&
-    check.getUTCMonth() === month - 1 &&
-    check.getUTCDate() === date &&
-    check.getUTCHours() === hour &&
-    check.getUTCMinutes() === minute &&
-    check.getUTCSeconds() === second;
-  return real ? instant : null;
-}
-
-/** Mesma janela de `UNTIL` do módulo de recorrência: hoje − 5 anos a hoje + 50 anos. */
-function shiftYears(instant: number, years: number): number {
-  const date = new Date(instant);
-  date.setUTCFullYear(date.getUTCFullYear() + years);
-  return date.getTime();
-}
-
-function withinUntilWindow(instant: number): boolean {
-  const now = Date.now();
-  return instant >= shiftYears(now, -5) && instant <= shiftYears(now, 50);
-}
-
-function inRange(value: number, min: number, max: number, allowZero: boolean): boolean {
-  return value >= min && value <= max && (allowZero || value !== 0);
-}
-
-function validNumberList(
-  value: string,
-  maxItems: number,
-  min: number,
-  max: number,
-  allowZero: boolean,
-): boolean {
-  const items = value.split(',');
-  if (items.length === 0 || items.length > maxItems) {
-    return false;
-  }
-  const seen = new Set<number>();
-  for (const item of items) {
-    const number = parseRuleInteger(item);
-    if (number === null || !inRange(number, min, max, allowZero) || seen.has(number)) {
-      return false;
-    }
-    seen.add(number);
-  }
-  return true;
-}
-
-function validByDay(value: string): boolean {
-  const items = value.split(',');
-  if (items.length === 0 || items.length > 7) {
-    return false;
-  }
-  const seen = new Set<string>();
-  for (const item of items) {
-    const match = RRULE_BYDAY_ITEM.exec(item);
-    if (match === null) {
-      return false;
-    }
-    const ordinal = match[1];
-    if (ordinal !== undefined) {
-      const number = parseRuleInteger(ordinal);
-      if (number === null || number === 0 || Math.abs(number) > 53) {
-        return false;
-      }
-    }
-    if (seen.has(item)) {
-      return false;
-    }
-    seen.add(item);
-  }
-  return true;
-}
-
 /**
- * Forma e lista fechada de partes da regra (6.1). Não interpreta datas de `UNTIL`
- * contra "hoje" — essa janela (hoje − 5 anos a hoje + 50 anos) depende do relógio do
- * servidor e fica no módulo de recorrência do domínio, junto da forma canônica.
+ * Forma da regra, sem interpretar contra o relógio do serviço. É só o atalho booleano da
+ * gramática compartilhada de `rrule.ts` — a mesma que o domínio usa na escrita, para a rota
+ * e o serviço nunca discordarem (REV-2-11).
  *
- * A forma canônica do A1 (`parseAndCanonicalize`) não tem o prefixo `RRULE:`; por isso
- * a entrada aqui também não aceita o prefixo.
+ * A janela de `UNTIL` (hoje − 5 anos a hoje + 50 anos) é medida aqui contra `Date.now()`;
+ * o serviço mede contra o relógio do `ctx`. A gramática é uma só; o instante de referência
+ * continua sendo o de cada lado, como manda o contrato.
  */
 export function isValidRrule(input: string): boolean {
-  if (input.length === 0 || input.length > LIMITS.rrule) {
-    return false;
-  }
-  if (!RRULE_PRINTABLE_ASCII.test(input) || !RRULE_ALLOWED_CHARACTERS.test(input)) {
-    return false;
-  }
-
-  let hasFrequency = false;
-  let hasCount = false;
-  let hasUntil = false;
-  const seen = new Set<string>();
-
-  for (const segment of input.split(';')) {
-    const match = RRULE_PART_NAME.exec(segment);
-    if (match === null) {
-      return false;
-    }
-    const key = match[1];
-    const value = match[2];
-    if (key === undefined || value === undefined || !RRULE_PARTS.has(key) || seen.has(key)) {
-      return false;
-    }
-    seen.add(key);
-
-    switch (key) {
-      case 'FREQ': {
-        if (!RRULE_FREQUENCIES_SET.has(value)) {
-          return false;
-        }
-        hasFrequency = true;
-        break;
-      }
-      case 'INTERVAL': {
-        const interval = parseRuleInteger(value);
-        if (interval === null || !inRange(interval, 1, 366, true)) {
-          return false;
-        }
-        break;
-      }
-      case 'COUNT': {
-        const count = parseRuleInteger(value);
-        if (count === null || !inRange(count, 1, LIMITS.rruleCount, true)) {
-          return false;
-        }
-        hasCount = true;
-        break;
-      }
-      case 'UNTIL': {
-        const until = parseRuleUntil(value);
-        if (until === null || !withinUntilWindow(until)) {
-          return false;
-        }
-        hasUntil = true;
-        break;
-      }
-      case 'BYDAY': {
-        if (!validByDay(value)) {
-          return false;
-        }
-        break;
-      }
-      case 'BYMONTHDAY': {
-        if (!validNumberList(value, 31, -31, 31, false)) {
-          return false;
-        }
-        break;
-      }
-      case 'BYMONTH': {
-        if (!validNumberList(value, 12, 1, 12, false)) {
-          return false;
-        }
-        break;
-      }
-      case 'BYSETPOS': {
-        if (!validNumberList(value, 5, -366, 366, false)) {
-          return false;
-        }
-        break;
-      }
-      case 'WKST': {
-        if (!WEEKDAY_NAMES.has(value)) {
-          return false;
-        }
-        break;
-      }
-      default: {
-        return false;
-      }
-    }
-  }
-
-  // `COUNT` e `UNTIL` juntos são ambíguos e recusados (6.1).
-  return hasFrequency && !(hasCount && hasUntil);
+  return parseRruleGrammar(input, defaultRruleGrammarLimits(Date.now())).ok;
 }
 
 /**
@@ -593,17 +382,30 @@ export const eventMoveInputSchema = z
   });
 export type EventMoveInput = z.infer<typeof eventMoveInputSchema>;
 
-/** `DELETE /events/:id`: escopo explícito; `occurrence` obrigatório fora de `all`. */
-export const eventScopeQuerySchema = z
-  .strictObject({
-    scope: eventScopeSchema,
-    occurrence: timestampSchema.optional(),
-  })
-  .refine(
-    (value) => value.scope === 'all' || value.occurrence !== undefined,
-    'Escopo por ocorrência exige occurrence.',
-  );
+/**
+ * `DELETE /events/:id`: escopo explícito; `occurrence` obrigatório fora de `all`.
+ *
+ * As consultas são montadas por uma fábrica que só troca o schema do instante (inteiro no
+ * contrato, com coerção na entrada da rota), para a rota não redefinir a query (REV-2-13).
+ */
+function eventScopeQuery(withTimestamp: z.ZodType<number>) {
+  return z
+    .strictObject({
+      scope: eventScopeSchema,
+      occurrence: withTimestamp.optional(),
+    })
+    .refine(
+      (value) => value.scope === 'all' || value.occurrence !== undefined,
+      'Escopo por ocorrência exige occurrence.',
+    );
+}
+
+export const eventScopeQuerySchema = eventScopeQuery(timestampSchema);
 export type EventScopeQuery = z.infer<typeof eventScopeQuerySchema>;
+
+/** Entrada de `DELETE /events/:id` na rota: os instantes chegam como texto na query. */
+export const eventScopeQueryInputSchema = eventScopeQuery(timestampQuerySchema);
+export type EventScopeQueryInput = z.infer<typeof eventScopeQueryInputSchema>;
 
 /** `PUT /events/:id/reminders`: lista vazia remove todos os lembretes. */
 export const eventRemindersInputSchema = z.strictObject({
@@ -624,11 +426,35 @@ export const eventDuplicateInputSchema = z.strictObject({
 export type EventDuplicateInput = z.infer<typeof eventDuplicateInputSchema>;
 
 /** `GET /events`: faixa por calendário, com cursor. */
-export const eventListQuerySchema = z.strictObject({
-  from: timestampSchema,
-  to: timestampSchema,
-  calendarId: idSchema.optional(),
-  cursor: cursorSchema.optional(),
-  limit: pageLimitSchema,
-});
+function eventListQuery(withTimestamp: z.ZodType<number>) {
+  return z.strictObject({
+    from: withTimestamp,
+    to: withTimestamp,
+    calendarId: idSchema.optional(),
+    cursor: cursorSchema.optional(),
+    limit: pageLimitSchema,
+  });
+}
+
+export const eventListQuerySchema = eventListQuery(timestampSchema);
 export type EventListQuery = z.infer<typeof eventListQuerySchema>;
+
+/** Entrada de `GET /events` na rota: `from` e `to` chegam como texto na query. */
+export const eventListQueryInputSchema = eventListQuery(timestampQuerySchema);
+export type EventListQueryInput = z.infer<typeof eventListQueryInputSchema>;
+
+/** `GET /events/:id`: janela opcional e uma ocorrência específica (5.2). */
+function eventGetQuery(withTimestamp: z.ZodType<number>) {
+  return z.strictObject({
+    occurrence: withTimestamp.optional(),
+    from: withTimestamp.optional(),
+    to: withTimestamp.optional(),
+  });
+}
+
+export const eventGetQuerySchema = eventGetQuery(timestampSchema);
+export type EventGetQuery = z.infer<typeof eventGetQuerySchema>;
+
+/** Entrada de `GET /events/:id` na rota: instantes como texto na query. */
+export const eventGetQueryInputSchema = eventGetQuery(timestampQuerySchema);
+export type EventGetQueryInput = z.infer<typeof eventGetQueryInputSchema>;

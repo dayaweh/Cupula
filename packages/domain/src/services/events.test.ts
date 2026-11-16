@@ -179,6 +179,33 @@ describe('eventos: criação e leitura', () => {
     expect(() => service.list(ctx, { ...RANGE, calendarId: newId() })).toThrow(NotFoundError);
   });
 
+  it('não devolve série que terminou antes da janela, e a página não encolhe (REV-2-12)', () => {
+    // Série que aconteceu em janeiro, com COUNT já consumido: não passa por novembro.
+    const ended = service.create(ctx, {
+      ...timed(at('2026-01-05', '09:00'), at('2026-01-05', '10:00'), 'Série de janeiro'),
+      rrule: 'FREQ=WEEKLY;COUNT=2',
+    });
+    // Série sem fim também não basta: com UNTIL antes da janela, some da lista.
+    const endedUntil = service.create(ctx, {
+      ...timed(at('2026-02-02', '09:00'), at('2026-02-02', '10:00'), 'Série com UNTIL'),
+      rrule: 'FREQ=WEEKLY;UNTIL=20260216T120000Z',
+    });
+    const live = service.create(ctx, {
+      ...timed(at('2026-11-09', '09:00'), at('2026-11-09', '10:00'), 'Série viva'),
+      rrule: 'FREQ=WEEKLY;COUNT=4',
+    });
+
+    const list = service.list(ctx, { ...RANGE, limit: 10 });
+    expect(list.items.map((item) => item.id)).toEqual([live.id]);
+    expect(list.items.map((item) => item.id)).not.toContain(ended.id);
+    expect(list.items.map((item) => item.id)).not.toContain(endedUntil.id);
+
+    // Série terminada não faz a página encolher: a viva ainda aparece com `limit` pequeno.
+    const tiny = service.list(ctx, { ...RANGE, limit: 1 });
+    expect(tiny.items.map((item) => item.id)).toEqual([live.id]);
+    expect(tiny.nextCursor).toBeNull();
+  });
+
   it('dia inteiro deriva os instantes da data local, com fim inclusivo (2.2)', () => {
     const created = service.create(ctx, {
       calendarId,

@@ -162,6 +162,9 @@ export function createActivityService(core: Core): ActivityService {
             },
             () => {
               handler.restore(db, ctx.userId, entityId, before, now);
+              // O `mutate` não sincroniza com retrato explícito; o manipulador diz o que
+              // mais voltou ao índice (subtarefas, exceções, série nova excluída).
+              handler.resync?.(db, ctx.userId, entityId, before, core);
             },
           );
           return finish(ctx, entry.id, now);

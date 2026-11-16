@@ -14,11 +14,14 @@ import type {
   EventWriteResult,
 } from '@cupula/contracts';
 import { events, newId, scoped, touch } from '@cupula/db';
+import type { CalendarEvent as EventRow } from '@cupula/db';
 import { formatDay, resolveTimeZone } from '../calendar-time.ts';
-import { afterKeyCursor, toKeyPage } from '../core.ts';
+import { afterKeyCursor, encodeCursor, toKeyPage } from '../core.ts';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
 import { ValidationError } from '../errors.ts';
+import { defaultRecurrenceLimits, nextAfter } from '../recurrence.ts';
+import type { SeriesInput } from '../recurrence.ts';
 import {
   assertBaseRevision,
   assertLivePage,
@@ -55,6 +58,13 @@ import { createRemindersService } from './reminders.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
 
+/**
+ * Rodadas de leitura da lista quando séries já terminadas são descartadas (REV-2-12).
+ * Cada rodada lê `limit + 1` linhas; o teto impede uma varredura sem fim num cofre em que
+ * quase toda série já acabou.
+ */
+const LIST_SCAN_ROUNDS = 20;
+
 /** Janela opcional da leitura de uma série (`GET /events/:id`). */
 export interface EventGetOptions {
   readonly from?: number;
@@ -75,6 +85,39 @@ export interface EventsService {
   duplicate(ctx: Ctx, id: string, input: { readonly occurrence: number }): EventDetail;
   setReminders(ctx: Ctx, id: string, input: EventRemindersInput): EventDetail;
   linkPage(ctx: Ctx, id: string, input: EventLinkPageInput): EventDetail;
+}
+
+/**
+ * A série ainda tem ocorrência que alcança a janela? Série com `UNTIL`/`COUNT` no passado
+ * não passa pela faixa e não pode aparecer na lista só por ter `rrule` (REV-2-12).
+ *
+ * Série **sem fim declarado** nunca termina: fica na lista sem expandir nada. A conta só
+ * acontece para quem tem `COUNT` ou `UNTIL`, e o expansor avança o `dtstart` por períodos
+ * até a janela, então nem a série de 1970 custa caro (SEG-2-01).
+ *
+ * Regra corrompida **não** esconde a série: a lista é resumo de leitura, e a expansão do
+ * feed é quem reclama da regra.
+ */
+function seriesReachesFrom(row: EventRow, from: number, now: number): boolean {
+  if (row.rrule === null) {
+    return true;
+  }
+  if (!/(?:^|;)COUNT=|(?:^|;)UNTIL=/.test(row.rrule)) {
+    return true;
+  }
+  const duration = Math.max(0, row.endAt - row.startAt);
+  const series: SeriesInput = {
+    startAt: row.startAt,
+    endAt: row.endAt,
+    allDay: row.allDay,
+    timeZone: row.timeZone,
+    rrule: row.rrule,
+  };
+  try {
+    return nextAfter(series, from - duration - 1, defaultRecurrenceLimits(now)) !== null;
+  } catch {
+    return true;
+  }
 }
 
 /** Valida a janela de leitura da série (6.4): as duas pontas ou nenhuma. */
@@ -166,8 +209,9 @@ export function createEventsService(core: Core): EventsService {
     const scope: EventScope = current.rrule === null ? 'all' : (scopeInput ?? 'all');
 
     if (scope === 'following') {
+      const occurrence = requireOccurrence(occurrenceInput);
       const newEventId = newId();
-      const entityId = seriesEntityId(id, newEventId);
+      const entityId = seriesEntityId(id, newEventId, occurrence);
       return core.mutate(
         ctx,
         {
@@ -180,15 +224,7 @@ export function createEventsService(core: Core): EventsService {
         () => {
           const row = findEventRow(db, ctx.userId, id);
           assertBaseRevision(row, baseRevision);
-          const result = splitSeriesForUpdate(
-            db,
-            core,
-            ctx,
-            row,
-            patch,
-            requireOccurrence(occurrenceInput),
-            newEventId,
-          );
+          const result = splitSeriesForUpdate(db, core, ctx, row, patch, occurrence, newEventId);
           // Editar "este e os próximos" muda a série: as pendentes futuras das duas saem.
           reminders.clearPendingForItem(ctx, 'event', id);
           reminders.clearPendingForItem(ctx, 'event', newEventId);
@@ -245,24 +281,52 @@ export function createEventsService(core: Core): EventsService {
       if (query.calendarId !== undefined) {
         findCalendarRow(db, ctx.userId, query.calendarId);
       }
-      const rows = db
-        .select()
-        .from(events)
-        .where(
-          and(
-            scoped(events, ctx.userId),
-            query.calendarId === undefined ? undefined : eq(events.calendarId, query.calendarId),
-            // Faixa: a série precisa começar antes do fim da janela; o evento único
-            // também precisa terminar depois do início dela.
-            lt(events.startAt, to),
-            or(isNotNull(events.rrule), gt(events.endAt, from)),
-            afterKeyCursor(events.startAt, events.id, query.cursor, 'asc'),
-          ),
-        )
-        .orderBy(asc(events.startAt), asc(events.id))
-        .limit(query.limit + 1)
-        .all();
-      return toKeyPage(rows, query.limit, (row) => row.startAt, toEventSummary);
+      const now = ctx.now();
+      const kept: EventRow[] = [];
+      let cursor = query.cursor;
+      let lastScanned: EventRow | undefined;
+      let more = true;
+      // Séries já terminadas são descartadas depois da leitura (REV-2-12); para a página não
+      // encolher, a varredura continua até juntar `limit + 1` linhas vivas ou acabar a faixa.
+      for (let round = 0; round < LIST_SCAN_ROUNDS; round += 1) {
+        const rows = db
+          .select()
+          .from(events)
+          .where(
+            and(
+              scoped(events, ctx.userId),
+              query.calendarId === undefined ? undefined : eq(events.calendarId, query.calendarId),
+              // Faixa: a série precisa começar antes do fim da janela; o evento único
+              // também precisa terminar depois do início dela.
+              lt(events.startAt, to),
+              or(isNotNull(events.rrule), gt(events.endAt, from)),
+              afterKeyCursor(events.startAt, events.id, cursor, 'asc'),
+            ),
+          )
+          .orderBy(asc(events.startAt), asc(events.id))
+          .limit(query.limit + 1)
+          .all();
+        more = rows.length > query.limit;
+        lastScanned = rows.at(-1);
+        for (const row of rows) {
+          if (seriesReachesFrom(row, from, now)) {
+            kept.push(row);
+          }
+        }
+        if (!more || lastScanned === undefined || kept.length > query.limit) {
+          break;
+        }
+        cursor = encodeCursor({ createdAt: lastScanned.startAt, id: lastScanned.id });
+      }
+      // Teto de rodadas atingido sem encher a página: devolve o que há e continua da última
+      // linha lida, para nenhum item ficar inalcançável.
+      if (more && lastScanned !== undefined && kept.length <= query.limit) {
+        return {
+          items: kept.map(toEventSummary),
+          nextCursor: encodeCursor({ createdAt: lastScanned.startAt, id: lastScanned.id }),
+        };
+      }
+      return toKeyPage(kept, query.limit, (row) => row.startAt, toEventSummary);
     },
 
     get(ctx, id, options) {
@@ -336,7 +400,7 @@ export function createEventsService(core: Core): EventsService {
       if (scope === 'following') {
         const occurrence = requireOccurrence(query.occurrence);
         const newEventId = newId();
-        const entityId = seriesEntityId(id, newEventId);
+        const entityId = seriesEntityId(id, newEventId, occurrence);
         return core.mutate(
           ctx,
           {

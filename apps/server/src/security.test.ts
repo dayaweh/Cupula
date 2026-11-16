@@ -385,6 +385,20 @@ describe('Host, Origin e CSRF', () => {
     });
   });
 
+  it('DELETE com corpo text/plain também é recusado (SEG-2-08)', async () => {
+    const { app, cookie } = await signedIn();
+    // Sem corpo, o DELETE continua passando pelo filtro (e falha depois por rota/409);
+    // com corpo e `text/plain`, nem chega à rota.
+    const response = await call(app, `${API}/events/01234567-89ab-7def-8123-456789abcdef`, {
+      method: 'DELETE',
+      cookie,
+      body: 'titulo=invadido',
+      headers: { 'Content-Type': 'text/plain' },
+    });
+    expect(response.status).toBe(415);
+    expect((await readError(response)).code).toBe('validation_error');
+  });
+
   it('rota JSON sem Content-Type não aceita o corpo', async () => {
     const { app } = createHarness();
     const response = await call(app, `${API}/auth/setup`, {

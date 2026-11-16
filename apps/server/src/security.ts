@@ -69,7 +69,6 @@ const PERMISSIONS_POLICY = [
 
 const KNOWN_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']);
 const SAFE_METHODS = new Set(['GET', 'HEAD']);
-const JSON_BODY_METHODS = new Set(['POST', 'PUT', 'PATCH']);
 const JSON_CONTENT_TYPE = /^application\/json\s*(;.*)?$/i;
 const MULTIPART_CONTENT_TYPE = /^multipart\/form-data\s*;/i;
 
@@ -261,11 +260,15 @@ function declaresBody(headers: Headers): boolean {
 /**
  * Corpo da API só em JSON (ou multipart no upload). `text/plain` e os tipos de formulário
  * são os que outro site consegue enviar sem preflight; aqui eles nem chegam à rota.
+ *
+ * Vale para **todo método com corpo**, não só `POST`/`PUT`/`PATCH`: `DELETE` com
+ * `text/plain` também passava pelo filtro (SEG-2-08). Método seguro e requisição sem
+ * `Content-Type` nem corpo continuam passando.
  */
 export function contentTypeGuard(): Middleware {
   return async (c, next) => {
     const { method } = c.req;
-    if (isApiPath(c.req.path) && JSON_BODY_METHODS.has(method)) {
+    if (isApiPath(c.req.path) && !SAFE_METHODS.has(method)) {
       const contentType = c.req.header('content-type');
       if (isUploadRequest(method, c.req.path)) {
         if (contentType === undefined || !MULTIPART_CONTENT_TYPE.test(contentType)) {

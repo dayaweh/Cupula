@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { safeEventLink, LIMITS } from '@cupula/contracts';
 import type {
   EventCreateInput,
@@ -311,6 +311,46 @@ export function listExceptionRows(
     .orderBy(asc(eventExceptions.recurrenceAt), asc(eventExceptions.id))
     .limit(LIMITS.eventExceptions)
     .all();
+}
+
+/**
+ * Exceções vivas de várias séries em **uma** consulta, agrupadas por série e limitadas ao
+ * teto de cada uma (2.1). É o caminho do job do horizonte, que antes fazia uma consulta por
+ * evento (REV-2-09); o provedor do feed segue o mesmo desenho.
+ */
+export function listExceptionRowsForEvents(
+  db: CupulaDatabase,
+  userId: string,
+  eventIds: readonly string[],
+): Map<string, EventExceptionRow[]> {
+  const grouped = new Map<string, EventExceptionRow[]>();
+  if (eventIds.length === 0) {
+    return grouped;
+  }
+  const rows = db
+    .select()
+    .from(eventExceptions)
+    .where(
+      and(
+        eq(eventExceptions.userId, userId),
+        inArray(eventExceptions.eventId, [...eventIds]),
+        isNull(eventExceptions.deletedAt),
+      ),
+    )
+    .orderBy(
+      asc(eventExceptions.eventId),
+      asc(eventExceptions.recurrenceAt),
+      asc(eventExceptions.id),
+    )
+    .all();
+  for (const row of rows) {
+    const list = grouped.get(row.eventId) ?? [];
+    if (list.length < LIMITS.eventExceptions) {
+      list.push(row);
+      grouped.set(row.eventId, list);
+    }
+  }
+  return grouped;
 }
 
 function findLiveException(
@@ -939,19 +979,40 @@ export function cancelOccurrenceThis(
  * Escopo `following`: divisão da série
  * ---------------------------------------------------------------------------------------------- */
 
-export function seriesEntityId(oldEventId: string, newEventId: string): string {
-  return `${oldEventId}:${newEventId}`;
+export function seriesEntityId(oldEventId: string, newEventId: string, occurrence: number): string {
+  return `${oldEventId}:${newEventId}:${String(occurrence)}`;
 }
 
-export function parseSeriesEntityId(entityId: string): {
-  oldEventId: string;
-  newEventId: string;
-} {
-  const index = entityId.indexOf(':');
-  if (index <= 0 || index === entityId.length - 1) {
+export interface SeriesEntityId {
+  readonly oldEventId: string;
+  readonly newEventId: string;
+  /**
+   * Ocorrência do corte: as exceções a partir dela são as que a divisão move. Nulo em
+   * entradas de histórico gravadas antes de a ocorrência entrar no `entityId`.
+   */
+  readonly occurrence: number | null;
+}
+
+export function parseSeriesEntityId(entityId: string): SeriesEntityId {
+  const parts = entityId.split(':');
+  const [oldEventId, newEventId, occurrenceText] = parts;
+  if (
+    (parts.length !== 2 && parts.length !== 3) ||
+    oldEventId === undefined ||
+    newEventId === undefined ||
+    oldEventId.length === 0 ||
+    newEventId.length === 0
+  ) {
     throw new ValidationError('Retrato da série inválido.');
   }
-  return { oldEventId: entityId.slice(0, index), newEventId: entityId.slice(index + 1) };
+  if (parts.length === 2) {
+    // Entrada antiga (`<velho>:<novo>`): sem o corte, o desfazer religa as exceções todas.
+    return { oldEventId, newEventId, occurrence: null };
+  }
+  if (occurrenceText === undefined || !/^\d{1,17}$/.test(occurrenceText)) {
+    throw new ValidationError('Retrato da série inválido.');
+  }
+  return { oldEventId, newEventId, occurrence: Number(occurrenceText) };
 }
 
 function seriesDates(
@@ -1169,55 +1230,105 @@ function readIdList(snapshot: JsonObject, key: string): string[] {
  *   `UNTIL`: a divisão troca `COUNT` por `UNTIL`, então sem a regra completa não há como
  *   voltar (o nome segue o contrato, o conteúdo é o que o desfazer precisa).
  * - `newEventId` é nulo antes da divisão; o id real vai no `entityId` composto
- *   (`<velho>:<novo>`), porque o retrato precisa ser determinístico antes e depois da
- *   escrita para o desfazer conseguir comparar.
- * - `movedExceptionIds` inclui exceções já excluídas pela divisão de "apagar este e os
- *   próximos", para que o desfazer as ressuscite.
+ *   (`<velho>:<novo>:<ocorrência>`), porque o retrato precisa ser determinístico antes e
+ *   depois da escrita para o desfazer conseguir comparar.
+ * - `movedExceptionIds` é o conjunto de exceções que a divisão leva para a série nova —
+ *   as da série **velha** com `recurrenceAt >= occurrence` antes da escrita, e as da série
+ *   nova (inclusive excluídas pela divisão de "apagar este e os próximos") depois. É o mesmo
+ *   conjunto de linhas: a divisão só muda `event_id` e, no caso da exclusão, `deleted_at`
+ *   (REV-2-14). O desfazer religa só estes ids.
+ * - `oldRevision`/`newRevision` guardam as revisões das duas séries: editar qualquer uma
+ *   depois da divisão invalida o desfazer com `409`, em vez de apagar a edição (SEG-2-05).
  */
 function seriesSnapshot(
   db: CupulaDatabase,
   userId: string,
   oldEventId: string,
   newEventId: string,
+  occurrence: number | null,
 ): JsonObject {
   const oldRow = eventRowAnyState(db, userId, oldEventId);
   const newRow = eventRowAnyState(db, userId, newEventId);
+  const movedIds = (): string[] => {
+    if (newRow !== undefined) {
+      // Depois da divisão: as mesmas linhas, agora na série nova (a de "apagar" nasce excluída).
+      return exceptionRows(db, userId, newEventId, true).map((row) => row.id);
+    }
+    if (occurrence === null) {
+      // Retrato antigo (sem o corte) tomado antes da escrita: só existe com a série nova.
+      return [];
+    }
+    // Antes da divisão: as exceções vivas que estão no corte ou depois dele.
+    return db
+      .select({ id: eventExceptions.id })
+      .from(eventExceptions)
+      .where(
+        and(
+          scoped(eventExceptions, userId),
+          eq(eventExceptions.eventId, oldEventId),
+          gte(eventExceptions.recurrenceAt, occurrence),
+        ),
+      )
+      .orderBy(asc(eventExceptions.id))
+      .all()
+      .map((row) => row.id);
+  };
   return {
     oldEventId,
     newEventId: newRow === undefined ? null : newEventId,
     oldUntil: oldRow?.rrule ?? null,
-    movedExceptionIds:
-      newRow === undefined
-        ? []
-        : exceptionRows(db, userId, newEventId, true)
-            .map((row) => row.id)
-            .sort((left, right) => left.localeCompare(right)),
+    // As revisões entram no retrato para o desfazer perceber edição posterior em qualquer
+    // das duas séries: sem elas, desfazer a divisão apagava a edição feita na série nova,
+    // sem `409` (SEG-2-05).
+    oldRevision: oldRow?.revision ?? null,
+    newRevision: newRow?.revision ?? null,
+    movedExceptionIds: movedIds().sort((left, right) => left.localeCompare(right)),
   };
 }
 
 export const eventSeriesUndo: UndoHandler = {
   type: EVENT_SERIES_TYPE,
   snapshot(db, userId, entityId) {
-    const { oldEventId, newEventId } = parseSeriesEntityId(entityId);
-    return seriesSnapshot(db, userId, oldEventId, newEventId);
+    const { oldEventId, newEventId, occurrence } = parseSeriesEntityId(entityId);
+    return seriesSnapshot(db, userId, oldEventId, newEventId, occurrence);
   },
   restore(db, userId, entityId, snapshot, now) {
-    const { oldEventId, newEventId } = parseSeriesEntityId(entityId);
+    const { oldEventId, newEventId, occurrence } = parseSeriesEntityId(entityId);
     const oldRule = readNullableString(snapshot, 'oldUntil');
     db.update(events)
       .set({ rrule: oldRule, ...touch(now) })
       .where(and(eq(events.userId, userId), eq(events.id, oldEventId)))
       .run();
-    // Exceções que a divisão levou (ou apagou junto) voltam para a série velha e vivas.
-    db.update(eventExceptions)
-      .set({ eventId: oldEventId, deletedAt: null, ...touch(now) })
-      .where(and(eq(eventExceptions.userId, userId), eq(eventExceptions.eventId, newEventId)))
-      .run();
+    if (occurrence === null) {
+      // Entrada antiga (sem o corte no `entityId`): volta tudo o que está na série nova.
+      db.update(eventExceptions)
+        .set({ eventId: oldEventId, deletedAt: null, ...touch(now) })
+        .where(and(eq(eventExceptions.userId, userId), eq(eventExceptions.eventId, newEventId)))
+        .run();
+    } else {
+      // Só as exceções que a divisão levou (ou apagou junto) voltam para a série velha e vivas.
+      for (const exceptionId of readIdList(snapshot, 'movedExceptionIds')) {
+        db.update(eventExceptions)
+          .set({ eventId: oldEventId, deletedAt: null, ...touch(now) })
+          .where(and(eq(eventExceptions.userId, userId), eq(eventExceptions.id, exceptionId)))
+          .run();
+      }
+    }
     // A série nova deixa de existir para todos os efeitos.
     db.update(events)
       .set(softDelete(now))
       .where(and(eq(events.userId, userId), eq(events.id, newEventId)))
       .run();
+  },
+  resync(db, userId, entityId, _snapshot, core) {
+    const { oldEventId, newEventId } = parseSeriesEntityId(entityId);
+    // A série velha volta a valer: o documento antigo é regravado a partir da linha atual.
+    const oldRow = eventRowAnyState(db, userId, oldEventId);
+    if (oldRow !== undefined) {
+      core.syncSearch(userId, 'event', oldEventId, toJsonObject(oldRow));
+    }
+    // A série nova saiu da lista de eventos vivos: o documento não pode continuar na busca.
+    core.syncSearch(userId, 'event', newEventId, null);
   },
 };
 
@@ -1251,5 +1362,10 @@ export const eventDeleteUndo: UndoHandler = {
         .where(and(eq(eventExceptions.userId, userId), eq(eventExceptions.id, exceptionId)))
         .run();
     }
+  },
+  resync(db, userId, entityId, _snapshot, core) {
+    // Apagar tirou o evento do índice; desfazer precisa pôr de volta (REV-2-03).
+    const row = eventRowAnyState(db, userId, entityId);
+    core.syncSearch(userId, 'event', entityId, row === undefined ? null : toJsonObject(row));
   },
 };

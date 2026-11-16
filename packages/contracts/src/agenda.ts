@@ -6,6 +6,7 @@ import {
   idSchema,
   LIMITS,
   pageLimitSchema,
+  timestampQuerySchema,
   timestampSchema,
 } from './common.ts';
 import { taskPrioritySchema } from './tasks.ts';
@@ -49,14 +50,33 @@ export const AGENDA_LIMITS = Object.freeze({
 
 const MAX_AGENDA_SOURCE_IDS = LIMITS.agendaSources;
 
+/**
+ * Maior instante aceito como fim de janela do feed (SEG-2-09). Fica um ano abaixo do teto de
+ * `Date` para qualquer provedor poder somar dias e semanas ao redor do fim da janela sem
+ * estourar o calendário (o `rrule` e `dayStartMs` recusariam com "Data inválida.").
+ */
+export const AGENDA_MAX_INSTANT = 8_640_000_000_000_000 - 366 * DAY_MS;
+
 /** Resultado da conferência da janela pedida. */
 export type AgendaRangeBounds =
   | { readonly ok: true; readonly from: number; readonly to: number }
-  | { readonly ok: false; readonly reason: 'invalid' | 'window' };
+  | { readonly ok: false; readonly reason: 'invalid' | 'window' | 'horizon' };
+
+/** Mensagem única da janela recusada: schema da rota e serviço dizem a mesma coisa. */
+export function agendaRangeErrorMessage(reason: 'invalid' | 'window' | 'horizon'): string {
+  switch (reason) {
+    case 'window':
+      return `A janela do feed passa de ${String(AGENDA_LIMITS.windowDays)} dias.`;
+    case 'horizon':
+      return 'O fim do feed passa do limite de data aceito.';
+    case 'invalid':
+      return 'Intervalo do feed inválido.';
+  }
+}
 
 /**
- * Confere a janela do feed (2.7 e 4.6): inteiros UTC, `from < to` e no máximo 62 dias.
- * Função pura, usada pelo schema e pelo serviço para a mesma resposta.
+ * Confere a janela do feed (2.7 e 4.6): inteiros UTC, `from < to`, no máximo 62 dias e fim
+ * dentro do calendário aceito. Função pura, usada pelo schema e pelo serviço.
  */
 export function agendaRangeBounds(from: number, to: number): AgendaRangeBounds {
   if (
@@ -65,13 +85,15 @@ export function agendaRangeBounds(from: number, to: number): AgendaRangeBounds {
     from < 0 ||
     to < 0 ||
     to <= from ||
-    from > 8_640_000_000_000_000 ||
-    to > 8_640_000_000_000_000
+    from > 8_640_000_000_000_000
   ) {
     return { ok: false, reason: 'invalid' };
   }
   if (to - from > AGENDA_LIMITS.windowMs) {
     return { ok: false, reason: 'window' };
+  }
+  if (to > AGENDA_MAX_INSTANT) {
+    return { ok: false, reason: 'horizon' };
   }
   return { ok: true, from, to };
 }
@@ -131,28 +153,33 @@ const agendaSourcesInputSchema = z
   .pipe(z.array(agendaSourceIdSchema).min(1).max(MAX_AGENDA_SOURCE_IDS));
 
 /** `GET /agenda/feed`: intervalo obrigatório, fontes opcionais, cursor. */
-export const agendaFeedQuerySchema = z
-  .strictObject({
-    from: timestampSchema,
-    to: timestampSchema,
-    sources: agendaSourcesInputSchema.optional(),
-    cursor: cursorSchema.optional(),
-    limit: pageLimitSchema,
-  })
-  .superRefine((value, ctx) => {
-    const bounds = agendaRangeBounds(value.from, value.to);
-    if (!bounds.ok) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['to'],
-        message:
-          bounds.reason === 'window'
-            ? `A janela do feed passa de ${AGENDA_LIMITS.windowDays} dias.`
-            : 'Intervalo do feed inválido.',
-      });
-    }
-  });
+function agendaFeedQuery(withTimestamp: z.ZodType<number>) {
+  return z
+    .strictObject({
+      from: withTimestamp,
+      to: withTimestamp,
+      sources: agendaSourcesInputSchema.optional(),
+      cursor: cursorSchema.optional(),
+      limit: pageLimitSchema,
+    })
+    .superRefine((value, ctx) => {
+      const bounds = agendaRangeBounds(value.from, value.to);
+      if (!bounds.ok) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['to'],
+          message: agendaRangeErrorMessage(bounds.reason),
+        });
+      }
+    });
+}
+
+export const agendaFeedQuerySchema = agendaFeedQuery(timestampSchema);
 export type AgendaFeedQuery = z.infer<typeof agendaFeedQuerySchema>;
+
+/** Entrada de `GET /agenda/feed` na rota: os instantes chegam como texto na query. */
+export const agendaFeedQueryInputSchema = agendaFeedQuery(timestampQuerySchema);
+export type AgendaFeedQueryInput = z.infer<typeof agendaFeedQueryInputSchema>;
 
 /** `GET /agenda/sources`: identidade visual de cada fonte (7.4). */
 export const agendaSourceSchema = z.object({

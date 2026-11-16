@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   eventCreateInputSchema,
   eventDuplicateInputSchema,
+  eventGetQueryInputSchema,
+  eventListQueryInputSchema,
   eventListQuerySchema,
   eventMoveInputSchema,
   eventRemindersInputSchema,
+  eventScopeQueryInputSchema,
   eventScopeQuerySchema,
   eventSummarySchema,
   eventUpdateInputSchema,
@@ -299,6 +302,29 @@ describe('eventos — escrita com escopo e revisão (2.8 e 2.10)', () => {
     expect(eventListQuerySchema.safeParse({ from: START, to: END, limit: '25' }).success).toBe(
       true,
     );
+  });
+
+  it('a variante de entrada aceita instante em texto, e é a que a rota usa (REV-2-13)', () => {
+    // A query string entrega texto; a variante de entrada converte e devolve o mesmo contrato.
+    expect(
+      eventListQueryInputSchema.parse({
+        from: String(START),
+        to: String(END),
+        calendarId: ID,
+        limit: '25',
+      }),
+    ).toMatchObject({ from: START, to: END, calendarId: ID, limit: 25 });
+    expect(eventListQueryInputSchema.safeParse({ from: 'nada', to: String(END) }).success).toBe(
+      false,
+    );
+    expect(
+      eventGetQueryInputSchema.parse({ occurrence: String(START), to: String(END) }),
+    ).toMatchObject({ occurrence: START, to: END });
+    expect(
+      eventScopeQueryInputSchema.safeParse({ scope: 'following', occurrence: String(START) })
+        .success,
+    ).toBe(true);
+    expect(eventScopeQueryInputSchema.safeParse({ scope: 'this' }).success).toBe(false);
   });
 
   it('a resposta do evento é validada como a API devolve', () => {

@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { newId, tasks as tasksTable, users } from '@cupula/db';
 import type { DatabaseHandle } from '@cupula/db';
 import { DiskFileStore } from '@cupula/storage';
 import { zonedDateTimeToInstant } from '../calendar-time.ts';
@@ -101,6 +102,15 @@ describe('itens da nota (I5 e S11)', () => {
     expect(attached.events[0]?.pageId).toBe(page.id);
     expect(attached.reminders.map((item) => item.id)).toEqual([reminder.id]);
 
+    // O painel usa o mesmo mapeador da lista (REV-2-19): o resumo é idêntico ao de `/tasks`
+    // e ao de `/reminders`, então um campo novo não diverge entre as duas respostas.
+    expect(attached.tasks[0]).toEqual(
+      tasks.list(ctx, { view: 'all', limit: 50 }).items.find((item) => item.id === task.id),
+    );
+    expect(attached.reminders[0]).toEqual(
+      reminders.list(ctx, { limit: 50 }).items.find((item) => item.id === reminder.id),
+    );
+
     // Nota de outro usuário não existe para este dono.
     const other = pages.create(ctx, { title: 'Outra nota' });
     expect(pages.attached(ctx, other.id)).toEqual({ tasks: [], events: [], reminders: [] });
@@ -139,5 +149,46 @@ describe('itens da nota (I5 e S11)', () => {
     expect(events.get(ctx, event.id).revision).toBe(event.revision + 1);
     expect(routines.get(ctx, routine.id).revision).toBe(routine.revision + 1);
     expect(() => pages.attached(ctx, page.id)).toThrow();
+  });
+
+  it('falha no meio da purga não desliga page_id: o desligamento é da mesma transação (REV-2-10)', async () => {
+    const page = pages.create(ctx, { title: 'Nota com itens' });
+    const task = tasks.create(ctx, { title: 'Tarefa viva', pageId: page.id });
+    pages.trash(ctx, page.id);
+
+    // Uma linha de outra conta apontando para a mesma nota: o desligamento deste usuário não
+    // a alcança e a chave estrangeira recusa apagar `pages` no fim da purga.
+    const otherUserId = newId();
+    const now = env.clock.now();
+    handle.db
+      .insert(users)
+      .values({ id: otherUserId, displayName: 'Outra pessoa', createdAt: now, updatedAt: now })
+      .run();
+    handle.db
+      .insert(tasksTable)
+      .values({
+        id: newId(),
+        userId: otherUserId,
+        createdAt: now,
+        updatedAt: now,
+        title: 'Alheia',
+        pageId: page.id,
+      })
+      .run();
+
+    await expect(pages.purge(ctx, page.id)).rejects.toThrow();
+    // A transação inteira voltou: a nota continua na lixeira e a tarefa continua ligada a ela.
+    expect(tasks.get(ctx, task.id)).toMatchObject({ pageId: page.id, revision: task.revision });
+
+    // Sem a linha alheia, a purga passa e o desligamento fica no histórico, não desfazível.
+    handle.sqlite.prepare('DELETE FROM tasks WHERE user_id = ?').run(otherUserId);
+    await pages.purge(ctx, page.id);
+    expect(tasks.get(ctx, task.id)).toMatchObject({ pageId: null });
+    const entry = env.vault.services.activity
+      .list(ctx, { limit: 100, entityType: 'task' })
+      .items.find(
+        (item) => item.entityId === task.id && item.summary === 'Item desligado da nota excluída',
+      );
+    expect(entry).toMatchObject({ action: 'update', undoable: false });
   });
 });

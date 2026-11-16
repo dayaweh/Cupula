@@ -1,5 +1,7 @@
-import { RRule, Weekday } from 'rrule';
-import type { Frequency, Options } from 'rrule';
+import rrule from 'rrule';
+import type { Frequency, Options, RRule as RRuleInstance } from 'rrule';
+import { LIMITS, parseRruleGrammar } from '@cupula/contracts';
+import type { RruleParts, RruleWeekday } from '@cupula/contracts';
 import {
   addDays,
   dayStartMs,
@@ -13,11 +15,23 @@ import {
 import { ValidationError } from './errors.ts';
 
 /**
+ * `rrule` é um bundle CJS/UMD sem exports nomeados detectáveis pelo Node (QA-2-01): o
+ * `import { RRule, Weekday } from 'rrule'` derrubava `node apps/server/src/main.ts` com
+ * `SyntaxError` e o Vitest escondia isso porque transforma o módulo. O import padrão recebe
+ * o `module.exports` nos dois mundos; as classes saem dele uma vez só.
+ */
+const { RRule, Weekday } = rrule;
+
+/**
  * Regra de repetição (contrato da fase 2, seções 2.1, 2.10, 4.1 e 6.1).
  *
  * O módulo é puro: não lê banco nem ambiente. A biblioteca `rrule` interpreta a
- * regra; aqui ficam a lista fechada de partes, a forma canônica e os tetos que
- * impedem expansão explosiva.
+ * regra; aqui ficam a forma canônica e os tetos que impedem expansão explosiva.
+ *
+ * A **gramática** (lista fechada de partes, normalização e recusa de valor inválido) não
+ * mora aqui: é a de `@cupula/contracts` (`rrule.ts`), a mesma que a rota usa. Com uma fonte
+ * só, uma regra não pode ser aceita pela rota e recusada pelo serviço (REV-2-11); este
+ * módulo só traduz as partes para o `rrule` e acrescenta a expansão.
  *
  * Toda recorrência é expandida em **hora de parede** do fuso do evento (o mesmo
  * caminho de `time.ts`): assim "todo dia às 9h" continua às 9h quando o
@@ -26,15 +40,15 @@ import { ValidationError } from './errors.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
 
+/** Maior instante representável por `Date` (o mesmo teto de `timestampSchema`). */
+const MAX_DATE_MS = 8_640_000_000_000_000;
+
 /** Horizonte máximo de busca de `nextAfter` quando a regra não tem `UNTIL`. */
 const NEXT_HORIZON_MS = 50 * 365 * DAY_MS;
 
 const RULE_PREFIX = 'RRULE:';
 
-const ALLOWED_CHARACTERS = /^[A-Z0-9=;:,\-]+$/;
-const PRINTABLE_ASCII = /^[\x20-\x7e]+$/;
-
-type WeekdayName = 'MO' | 'TU' | 'WE' | 'TH' | 'FR' | 'SA' | 'SU';
+type WeekdayName = RruleWeekday;
 
 const WEEKDAY_INDEX: Record<WeekdayName, number> = {
   MO: 0,
@@ -46,7 +60,7 @@ const WEEKDAY_INDEX: Record<WeekdayName, number> = {
   SU: 6,
 };
 
-type RuleFrequency = 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY';
+type RuleFrequency = RruleParts['freq'];
 
 const FREQUENCY_VALUE: Record<RuleFrequency, Frequency> = {
   DAILY: RRule.DAILY,
@@ -59,18 +73,6 @@ const FREQUENCY_VALUE: Record<RuleFrequency, Frequency> = {
 const MAX_DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] as const;
 
 const ALL_MONTHS: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
-
-const RULE_PARTS = new Set([
-  'FREQ',
-  'INTERVAL',
-  'COUNT',
-  'UNTIL',
-  'BYDAY',
-  'BYMONTHDAY',
-  'BYMONTH',
-  'BYSETPOS',
-  'WKST',
-]);
 
 /** Ocorrência concreta de uma série. */
 export interface Occurrence {
@@ -122,31 +124,15 @@ export interface RecurrenceLimits {
 /** Limites padrão da seção 6.4, ancorados no instante informado. */
 export function defaultRecurrenceLimits(now: number): RecurrenceLimits {
   return {
-    maxOccurrences: 400,
-    maxIterations: 1_000,
-    maxCount: 500,
-    maxRuleLength: 500,
+    maxOccurrences: LIMITS.occurrencesPerSeries,
+    maxIterations: LIMITS.recurrenceIterations,
+    maxCount: LIMITS.rruleCount,
+    maxRuleLength: LIMITS.rrule,
     now,
   };
 }
 
-interface ByDayPart {
-  readonly weekday: WeekdayName;
-  /** Nulo quando o dia não tem ordinal (`MO`); senão `1..53` ou `-1..-53`. */
-  readonly ordinal: number | null;
-}
-
-interface RuleParts {
-  readonly freq: RuleFrequency;
-  readonly interval: number;
-  readonly count: number | null;
-  readonly until: number | null;
-  readonly byDay: readonly ByDayPart[];
-  readonly byMonthDay: readonly number[];
-  readonly byMonth: readonly number[];
-  readonly bySetPos: readonly number[];
-  readonly weekStart: WeekdayName | null;
-}
+type RuleParts = RruleParts;
 
 interface SeriesGeometry {
   readonly timeZone: string;
@@ -160,232 +146,36 @@ function invalidRule(): ValidationError {
   return new ValidationError('Regra de recorrência inválida.');
 }
 
-function isWeekdayName(value: string): value is WeekdayName {
-  return (
-    value === 'MO' ||
-    value === 'TU' ||
-    value === 'WE' ||
-    value === 'TH' ||
-    value === 'FR' ||
-    value === 'SA' ||
-    value === 'SU'
-  );
-}
-
-function parseInteger(value: string): number {
-  if (!/^-?\d{1,6}$/.test(value)) {
-    throw invalidRule();
-  }
-  return Number(value);
-}
-
-function parseUntil(value: string): number {
-  const match = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/.exec(value);
-  if (match === null) {
-    throw invalidRule();
-  }
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const date = Number(match[3]);
-  const hour = Number(match[4]);
-  const minute = Number(match[5]);
-  const second = Number(match[6]);
-  if (year < 1000 || month < 1 || month > 12 || date < 1 || date > 31) {
-    throw invalidRule();
-  }
-  if (hour > 23 || minute > 59 || second > 59) {
-    throw invalidRule();
-  }
-  const instant = Date.UTC(year, month - 1, date, hour, minute, second);
-  const check = new Date(instant);
-  if (
-    check.getUTCFullYear() !== year ||
-    check.getUTCMonth() !== month - 1 ||
-    check.getUTCDate() !== date ||
-    check.getUTCHours() !== hour ||
-    check.getUTCMinutes() !== minute ||
-    check.getUTCSeconds() !== second
-  ) {
-    throw invalidRule();
-  }
-  return instant;
-}
-
-function shiftYears(instant: number, years: number): number {
-  const date = new Date(instant);
-  date.setUTCFullYear(date.getUTCFullYear() + years);
-  return date.getTime();
-}
-
-function parseByDay(value: string): readonly ByDayPart[] {
-  const items = value.split(',');
-  if (items.length === 0 || items.length > 7) {
-    throw invalidRule();
-  }
-  const seen = new Set<string>();
-  const parsed: ByDayPart[] = [];
-  for (const item of items) {
-    const match = /^(-?\d{1,2})?(MO|TU|WE|TH|FR|SA|SU)$/.exec(item);
-    if (match === null) {
-      throw invalidRule();
-    }
-    const day = match[2];
-    if (day === undefined || !isWeekdayName(day)) {
-      throw invalidRule();
-    }
-    const ordinalText = match[1];
-    let ordinal: number | null = null;
-    if (ordinalText !== undefined) {
-      ordinal = Number(ordinalText);
-      if (ordinal === 0 || Math.abs(ordinal) > 53) {
-        throw invalidRule();
-      }
-    }
-    const key = `${String(ordinal ?? '')}${day}`;
-    if (seen.has(key)) {
-      throw invalidRule();
-    }
-    seen.add(key);
-    parsed.push({ weekday: day, ordinal });
-  }
-  const order = (part: ByDayPart): number =>
-    WEEKDAY_INDEX[part.weekday] * 100 + (part.ordinal ?? 0);
-  return parsed.sort((left, right) => order(left) - order(right));
-}
-
-function parseNumberList(
-  value: string,
-  maxItems: number,
-  min: number,
-  max: number,
-  allowZero: boolean,
-): readonly number[] {
-  const items = value.split(',');
-  if (items.length === 0 || items.length > maxItems) {
-    throw invalidRule();
-  }
-  const numbers: number[] = [];
-  for (const item of items) {
-    const number = parseInteger(item);
-    if (number < min || number > max || (!allowZero && number === 0)) {
-      throw invalidRule();
-    }
-    if (numbers.includes(number)) {
-      throw invalidRule();
-    }
-    numbers.push(number);
-  }
-  return numbers.sort((left, right) => left - right);
-}
-
 /**
- * Interpreta e valida a regra pela lista fechada de 6.1. Nunca aceita texto
- * fora do alfabeto e nunca repassa valor do usuário na mensagem de erro.
+ * Interpreta e valida a regra pela gramática compartilhada de `@cupula/contracts`.
+ *
+ * `enforceUntilWindow` separa **escrita** de **leitura** (SEG-2-02): na escrita a janela de
+ * `UNTIL` (hoje − 5 anos a hoje + 50 anos) é regra de entrada; na leitura a forma continua
+ * sendo conferida, mas `UNTIL` antigo não é erro — é série terminada, e o expansor devolve
+ * vazio em vez de derrubar o feed inteiro.
  */
-function parseRule(input: string, limits: RecurrenceLimits): RuleParts {
-  if (input.length === 0 || input.length > limits.maxRuleLength) {
+function parseRule(
+  input: string,
+  limits: RecurrenceLimits,
+  enforceUntilWindow: boolean,
+): RuleParts {
+  const parsed = parseRruleGrammar(input, {
+    maxLength: limits.maxRuleLength,
+    maxCount: limits.maxCount,
+    now: limits.now,
+    enforceUntilWindow,
+  });
+  if (!parsed.ok) {
     throw invalidRule();
   }
-  if (!PRINTABLE_ASCII.test(input) || !ALLOWED_CHARACTERS.test(input)) {
-    throw invalidRule();
-  }
-
-  let freq: RuleFrequency | null = null;
-  let interval = 1;
-  let count: number | null = null;
-  let until: number | null = null;
-  let byDay: readonly ByDayPart[] = [];
-  let byMonthDay: readonly number[] = [];
-  let byMonth: readonly number[] = [];
-  let bySetPos: readonly number[] = [];
-  let weekStart: WeekdayName | null = null;
-  const seen = new Set<string>();
-
-  for (const segment of input.split(';')) {
-    const match = /^([A-Z]+)=(.+)$/.exec(segment);
-    if (match === null) {
-      throw invalidRule();
-    }
-    const key = match[1];
-    const value = match[2];
-    if (key === undefined || value === undefined || !RULE_PARTS.has(key) || seen.has(key)) {
-      throw invalidRule();
-    }
-    seen.add(key);
-
-    switch (key) {
-      case 'FREQ': {
-        if (value !== 'DAILY' && value !== 'WEEKLY' && value !== 'MONTHLY' && value !== 'YEARLY') {
-          throw invalidRule();
-        }
-        freq = value;
-        break;
-      }
-      case 'INTERVAL': {
-        interval = parseInteger(value);
-        if (interval < 1 || interval > 366) {
-          throw invalidRule();
-        }
-        break;
-      }
-      case 'COUNT': {
-        count = parseInteger(value);
-        if (count < 1 || count > limits.maxCount) {
-          throw invalidRule();
-        }
-        break;
-      }
-      case 'UNTIL': {
-        until = parseUntil(value);
-        if (until < shiftYears(limits.now, -5) || until > shiftYears(limits.now, 50)) {
-          throw invalidRule();
-        }
-        break;
-      }
-      case 'BYDAY': {
-        byDay = parseByDay(value);
-        break;
-      }
-      case 'BYMONTHDAY': {
-        byMonthDay = parseNumberList(value, 31, -31, 31, false);
-        break;
-      }
-      case 'BYMONTH': {
-        byMonth = parseNumberList(value, 12, 1, 12, false);
-        break;
-      }
-      case 'BYSETPOS': {
-        bySetPos = parseNumberList(value, 5, -366, 366, false);
-        break;
-      }
-      case 'WKST': {
-        if (!isWeekdayName(value)) {
-          throw invalidRule();
-        }
-        weekStart = value;
-        break;
-      }
-      default: {
-        throw invalidRule();
-      }
-    }
-  }
-
-  if (freq === null) {
-    throw invalidRule();
-  }
-  if (count !== null && until !== null) {
-    throw invalidRule();
-  }
-
-  return { freq, interval, count, until, byDay, byMonthDay, byMonth, bySetPos, weekStart };
+  return parsed.parts;
 }
 
 function ruleFromParts(
   parts: RuleParts,
   startWall: number | null,
   untilWall: number | null,
-): RRule {
+): RRuleInstance {
   const options: Partial<Options> = { freq: FREQUENCY_VALUE[parts.freq] };
   if (parts.interval !== 1) {
     options.interval = parts.interval;
@@ -434,7 +224,60 @@ function canonicalText(parts: RuleParts): string {
  * BYSETPOS, WKST) e valores equivalentes geram o mesmo texto.
  */
 export function parseAndCanonicalize(input: string, limits: RecurrenceLimits): string {
-  return canonicalText(parseRule(input, limits));
+  return canonicalText(parseRule(input, limits, true));
+}
+
+/**
+ * Avança o início de parede da regra por **períodos inteiros** até a janela de leitura,
+ * preservando a fase (SEG-2-01). Sem isso o `rrule` varre desde `dtstart`: uma diária de
+ * 1970 gasta ~20 000 dias de iteração para entregar 62 ocorrências (~100 ms por série).
+ *
+ * Só vale para regra **sem `COUNT`**: com `COUNT`, o teto de 500 ocorrências já limita a
+ * varredura, e deslocar `dtstart` mudaria a contagem. `UNTIL` é absoluto e não muda.
+ */
+function fastForwardWallStart(parts: RuleParts, startWall: number, targetWall: number): number {
+  if (targetWall <= startWall || parts.count !== null) {
+    return startWall;
+  }
+  const interval = Math.max(1, parts.interval);
+  if (parts.freq === 'DAILY' || parts.freq === 'WEEKLY') {
+    const stepMs = (parts.freq === 'DAILY' ? 1 : 7) * interval * DAY_MS;
+    // Um período de folga: o `dtstart` novo fica antes da janela e nenhuma ocorrência se perde.
+    const steps = Math.floor((targetWall - startWall) / stepMs) - 1;
+    return steps > 0 ? startWall + steps * stepMs : startWall;
+  }
+  const stepMonths = (parts.freq === 'MONTHLY' ? 1 : 12) * interval;
+  const start = new Date(startWall);
+  const target = new Date(targetWall);
+  const monthsBetween =
+    (target.getUTCFullYear() - start.getUTCFullYear()) * 12 +
+    (target.getUTCMonth() - start.getUTCMonth());
+  let steps = Math.floor(monthsBetween / stepMonths) - 1;
+  while (steps > 0) {
+    const shifted = shiftWallMonths(startWall, steps * stepMonths);
+    if (shifted !== null) {
+      return shifted;
+    }
+    // Mês que não tem o dia do início (31 em fevereiro) não existe para a regra: recua um passo.
+    steps -= 1;
+  }
+  return startWall;
+}
+
+/** Soma meses de parede preservando o dia; nulo quando o mês de destino não tem esse dia. */
+function shiftWallMonths(wall: number, months: number): number | null {
+  const base = new Date(wall);
+  const day = base.getUTCDate();
+  const year = base.getUTCFullYear();
+  const month = base.getUTCMonth() + months;
+  const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  if (lastDay < day) {
+    return null;
+  }
+  const shifted = new Date(
+    Date.UTC(year, month, day, base.getUTCHours(), base.getUTCMinutes(), base.getUTCSeconds()),
+  );
+  return shifted.getTime();
 }
 
 /**
@@ -617,7 +460,7 @@ export function expandSeries(
     return applied !== null && intersects(applied, range) ? [applied] : [];
   }
 
-  const parts = parseRule(series.rrule, limits);
+  const parts = parseRule(series.rrule, limits, false);
   if (ruleCannotMatch(parts)) {
     return [];
   }
@@ -626,7 +469,6 @@ export function expandSeries(
   if (untilWall !== null && untilWall < startWall) {
     return [];
   }
-  const rule = ruleFromParts(parts, startWall, untilWall);
   const searchTo = wallClockAt(range.to, timeZone);
   if (searchTo < startWall) {
     return [];
@@ -635,6 +477,9 @@ export function expandSeries(
     startWall,
     wallClockAt(range.from, timeZone) - geometry.durationMs - DAY_MS,
   );
+  // Avança o `dtstart` por períodos inteiros até a janela: reduz a varredura de anos de
+  // histórico a poucos períodos (SEG-2-01).
+  const rule = ruleFromParts(parts, fastForwardWallStart(parts, startWall, searchFrom), untilWall);
 
   const result: Occurrence[] = [];
   let generated = 0;
@@ -713,7 +558,7 @@ export function nextAfter(
     return occurrence.startAt > instant ? occurrence : null;
   }
 
-  const parts = parseRule(series.rrule, limits);
+  const parts = parseRule(series.rrule, limits, false);
   if (ruleCannotMatch(parts)) {
     return null;
   }
@@ -722,11 +567,11 @@ export function nextAfter(
   if (untilWall !== null && untilWall < startWall) {
     return null;
   }
-  const rule = ruleFromParts(parts, startWall, untilWall);
   // Não prendemos o cursor ao início: `between` já começa em `dtstart` e assim a
   // primeira ocorrência continua valendo quando `instant` é anterior à série.
   const cursorWall = wallClockAt(instant, timeZone);
-  const horizon = untilWall ?? cursorWall + NEXT_HORIZON_MS;
+  const rule = ruleFromParts(parts, fastForwardWallStart(parts, startWall, cursorWall), untilWall);
+  const horizon = untilWall ?? Math.min(cursorWall + NEXT_HORIZON_MS, MAX_DATE_MS);
   if (horizon < cursorWall) {
     return null;
   }
@@ -736,20 +581,25 @@ export function nextAfter(
 
   let found: Occurrence | null = null;
   let generated = 0;
-  rule.between(new Date(cursorWall), new Date(horizon), false, (date) => {
-    if (generated >= limits.maxIterations) {
+  try {
+    rule.between(new Date(cursorWall), new Date(horizon), false, (date) => {
+      if (generated >= limits.maxIterations) {
+        return false;
+      }
+      generated += 1;
+      const base = occurrenceFromWall(toWall(date), geometry);
+      const exception = exceptions.get(base.recurrenceAt);
+      const applied = exception === undefined ? base : applyException(base, exception, geometry);
+      if (applied === null || applied.startAt <= instant) {
+        return true;
+      }
+      found = applied;
       return false;
-    }
-    generated += 1;
-    const base = occurrenceFromWall(toWall(date), geometry);
-    const exception = exceptions.get(base.recurrenceAt);
-    const applied = exception === undefined ? base : applyException(base, exception, geometry);
-    if (applied === null || applied.startAt <= instant) {
-      return true;
-    }
-    found = applied;
-    return false;
-  });
+    });
+  } catch {
+    // `occurrence` fora do alcance de `Date` (ou do `rrule`) é 400, nunca 500 (SEG-2-03).
+    throw new ValidationError('Ocorrência inválida.');
+  }
   return found;
 }
 
@@ -786,7 +636,7 @@ export function splitRule(
   if (!Number.isFinite(cutoff)) {
     throw new ValidationError('Corte da série inválido.');
   }
-  const parts = parseRule(rule, limits);
+  const parts = parseRule(rule, limits, false);
   if (ruleCannotMatch(parts)) {
     throw new ValidationError('O corte não é uma ocorrência da regra.');
   }

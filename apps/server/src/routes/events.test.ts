@@ -379,6 +379,34 @@ describe('eventos: revisão e escopos', () => {
     expect(detail.revision).toBe(1);
   });
 
+  it('S9/SEG-2-03: occurrence no extremo do timestamp é 400, não 500', async () => {
+    const signed = await signedIn();
+    const calendarId = await createCalendar(signed);
+    const startAt = Date.UTC(2026, 10, 20, 12);
+    const created = await createEvent(signed, calendarId, {
+      title: 'Diária',
+      startAt,
+      endAt: startAt + HOUR,
+      rrule: 'FREQ=DAILY',
+    });
+    const id = text(created.id);
+    // O maior instante aceito por `timestampSchema`: o horizonte de 50 anos do expansor
+    // estouraria o `Date`. A rota responde 400, com o código do contrato.
+    const response = await call(
+      signed.app,
+      `${API}/events/${id}?scope=this&occurrence=8640000000000000`,
+      { method: 'DELETE', cookie: signed.cookie },
+    );
+    expect(response.status).toBe(400);
+    expect((await readError(response)).code).toBe('validation_error');
+
+    // E a série continua intacta.
+    const detail = await readJson(
+      await call(signed.app, `${API}/events/${id}`, { cookie: signed.cookie }),
+    );
+    expect(detail.exceptions).toEqual([]);
+  });
+
   it('"todos" preserva as exceções e o detalhe confere a janela de 62 dias', async () => {
     const signed = await signedIn();
     const calendarId = await createCalendar(signed);

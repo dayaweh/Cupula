@@ -594,3 +594,167 @@ describe('exclusão por escopo', () => {
     expect(() => service.get(ctx, event.id)).toThrow(NotFoundError);
   });
 });
+
+describe('desfazer e busca (REV-2-03 e REV-2-14)', () => {
+  /** Ids que a busca global devolve para o texto (o índice vive no mesmo banco). */
+  function searchIds(query: string): string[] {
+    return env.vault.services.search
+      .query(ctx, { q: query, limit: 20 })
+      .items.map((hit) => hit.entityId);
+  }
+
+  function lastEntry(type: string) {
+    const entry = activity.list(ctx, { limit: 50, entityType: type }).items.at(0);
+    if (entry === undefined) {
+      throw new Error(`a entrada ${type} deveria estar no histórico`);
+    }
+    return entry;
+  }
+
+  it('desfazer a exclusão devolve o evento à busca global', () => {
+    const event = service.create(ctx, {
+      calendarId,
+      title: 'Dentista',
+      allDay: false,
+      startAt: at('2026-11-20', '09:00'),
+      endAt: at('2026-11-20', '10:00'),
+      timeZone: TZ,
+    });
+    expect(searchIds('Dentista')).toContain(event.id);
+
+    service.delete(ctx, event.id, { scope: 'all' });
+    expect(searchIds('Dentista')).not.toContain(event.id);
+
+    activity.undo(ctx, lastEntry(EVENT_DELETE_TYPE).id);
+    expect(searchIds('Dentista')).toContain(event.id);
+  });
+
+  it('retrato da divisão lista as exceções movidas e o desfazer tira a série nova da busca', () => {
+    const event = service.create(ctx, baseInput('Série', 'FREQ=WEEKLY;BYDAY=MO'));
+    const cutoff = at('2026-11-30', '09:00');
+    const later = at('2026-12-07', '09:00');
+    service.update(ctx, event.id, {
+      baseRevision: 1,
+      scope: 'this',
+      occurrence: later,
+      title: 'Mais tarde',
+    });
+    const movedRow = handle.db
+      .select()
+      .from(eventExceptions)
+      .where(eq(eventExceptions.recurrenceAt, later))
+      .get();
+    if (movedRow === undefined) {
+      throw new Error('a exceção deveria existir');
+    }
+
+    const result = service.update(ctx, event.id, {
+      baseRevision: 2,
+      scope: 'following',
+      occurrence: cutoff,
+      title: 'Série nova',
+    });
+    if (result.split === null) {
+      throw new Error('a divisão deveria devolver as duas séries');
+    }
+    const entry = lastEntry(EVENT_SERIES_TYPE);
+    // O retrato tirado **antes** da divisão já conhece a exceção que vai mudar de série.
+    expect(entry.before?.movedExceptionIds).toEqual([movedRow.id]);
+    expect(entry.after?.movedExceptionIds).toEqual([movedRow.id]);
+    expect(searchIds('Série nova')).toContain(result.split.newEventId);
+
+    activity.undo(ctx, entry.id);
+    expect(searchIds('Série nova')).not.toContain(result.split.newEventId);
+    expect(searchIds('Série')).toContain(event.id);
+    expect(service.get(ctx, event.id).exceptions.map((exception) => exception.title)).toEqual([
+      'Mais tarde',
+    ]);
+  });
+
+  it('desfazer a divisão depois de editar a série nova responde 409 e preserva a edição (SEG-2-05)', () => {
+    const event = service.create(ctx, baseInput('Série', 'FREQ=WEEKLY;BYDAY=MO'));
+    const cutoff = at('2026-11-30', '09:00');
+    const result = service.update(ctx, event.id, {
+      baseRevision: 1,
+      scope: 'following',
+      occurrence: cutoff,
+      title: 'Série nova',
+    });
+    if (result.split === null) {
+      throw new Error('a divisão deveria devolver as duas séries');
+    }
+    const newEventId = result.split.newEventId;
+    service.update(ctx, newEventId, {
+      baseRevision: 1,
+      title: 'Editada depois',
+      location: 'Sala nova',
+    });
+
+    const entry = lastEntry(EVENT_SERIES_TYPE);
+    expect(entry.before?.oldRevision).toBe(1);
+    expect(entry.after?.newRevision).toBe(1);
+    // A revisão da série nova mudou: o retrato atual não é mais o que a ação deixou.
+    expect(() => activity.undo(ctx, entry.id)).toThrow(ConflictError);
+
+    const kept = service.get(ctx, newEventId);
+    expect(kept).toMatchObject({ title: 'Editada depois', location: 'Sala nova' });
+    expect(handle.db.select().from(events).where(eq(events.id, newEventId)).get()?.deletedAt).toBe(
+      null,
+    );
+    expect(service.get(ctx, event.id).rrule).toContain('UNTIL=');
+  });
+
+  it('o desfazer religa só as exceções do retrato, não qualquer exceção da série nova', () => {
+    const event = service.create(ctx, baseInput('Série', 'FREQ=WEEKLY;BYDAY=MO'));
+    const cutoff = at('2026-11-30', '09:00');
+    const moved = at('2026-12-07', '09:00');
+    const alreadyGone = at('2026-12-14', '09:00');
+    service.update(ctx, event.id, {
+      baseRevision: 1,
+      scope: 'this',
+      occurrence: moved,
+      title: 'Movida',
+    });
+    service.update(ctx, event.id, {
+      baseRevision: 2,
+      scope: 'this',
+      occurrence: alreadyGone,
+      title: 'Já apagada',
+    });
+    const goneRow = handle.db
+      .select()
+      .from(eventExceptions)
+      .where(eq(eventExceptions.recurrenceAt, alreadyGone))
+      .get();
+    if (goneRow === undefined) {
+      throw new Error('a exceção deveria existir');
+    }
+    // Exceção cancelada antes da divisão: a divisão não a leva e o desfazer não a ressuscita.
+    handle.db
+      .update(eventExceptions)
+      .set({ deletedAt: env.clock.now() })
+      .where(eq(eventExceptions.id, goneRow.id))
+      .run();
+
+    const result = service.update(ctx, event.id, {
+      baseRevision: 3,
+      scope: 'following',
+      occurrence: cutoff,
+      title: 'Nova',
+    });
+    if (result.split === null) {
+      throw new Error('a divisão deveria devolver as duas séries');
+    }
+    const entry = lastEntry(EVENT_SERIES_TYPE);
+    expect(entry.before?.movedExceptionIds).not.toContain(goneRow.id);
+
+    activity.undo(ctx, entry.id);
+    const afterUndo = handle.db
+      .select()
+      .from(eventExceptions)
+      .where(eq(eventExceptions.id, goneRow.id))
+      .get();
+    expect(afterUndo).toMatchObject({ eventId: event.id });
+    expect(afterUndo?.deletedAt).not.toBeNull();
+  });
+});

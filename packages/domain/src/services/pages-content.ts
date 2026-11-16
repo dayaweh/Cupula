@@ -606,16 +606,21 @@ function readPurgePlan(db: CupulaDatabase, userId: string, ids: readonly string[
 }
 
 /**
- * Exclusão definitiva em transações separadas, na ordem da seção 2.9: conteúdo e versões,
- * banco do bloco, vínculos/tags/anexos, histórico, linhas de `pages` e, por último, os blobs
- * que ficaram sem nenhuma referência. Falha ao apagar blob não desfaz a exclusão: o job
- * `files.orphans` cobre o que sobrar.
+ * Exclusão definitiva, na ordem da seção 2.9: desligar `page_id` dos itens, conteúdo e
+ * versões, banco do bloco, vínculos/tags/anexos, histórico, linhas de `pages` e, por último,
+ * os blobs que ficaram sem nenhuma referência.
+ *
+ * A parte de banco roda em **uma transação** (REV-2-10): ou a nota sai com tudo desligado,
+ * ou nada muda. Antes, o desligamento acontecia fora da transação e uma falha na purga
+ * deixava a nota na lixeira com os itens já sem nota. Falha ao apagar blob continua não
+ * desfazendo a exclusão: o job `files.orphans` cobre o que sobrar.
  */
 async function purgePages(
   core: Core,
   ctx: Ctx,
   ids: readonly string[],
   pageHistoryTypes: readonly string[],
+  hooks: PagePurgeHooks = {},
 ): Promise<PagePurgeResult> {
   const { db } = core;
   const userId = ctx.userId;
@@ -626,8 +631,11 @@ async function purgePages(
 
   const plan = readPurgePlan(db, userId, uniqueIds);
 
-  // 1. conteúdos e versões (e o índice de busca, que não pode guardar texto apagado).
   core.transaction(() => {
+    // 0. itens da nota perdem o vínculo e continuam vivos (2.13), com entrada no histórico.
+    hooks.unlinkItems?.(uniqueIds);
+
+    // 1. conteúdos e versões (e o índice de busca, que não pode guardar texto apagado).
     for (const pageId of uniqueIds) {
       core.syncSearch(userId, PAGE_ENTITY, pageId, null);
     }
@@ -637,20 +645,16 @@ async function purgePages(
     db.delete(pageVersions)
       .where(and(eq(pageVersions.userId, userId), inArray(pageVersions.pageId, uniqueIds)))
       .run();
-  });
 
-  // 2. linhas e campos de banco de dados dessas páginas.
-  core.transaction(() => {
+    // 2. linhas e campos de banco de dados dessas páginas.
     db.delete(noteDbFields)
       .where(and(eq(noteDbFields.userId, userId), inArray(noteDbFields.pageId, uniqueIds)))
       .run();
     db.delete(noteDbRows)
       .where(and(eq(noteDbRows.userId, userId), inArray(noteDbRows.pageId, uniqueIds)))
       .run();
-  });
 
-  // 3. marcações, anexos e vínculos (como origem e como destino).
-  core.transaction(() => {
+    // 3. marcações, anexos e vínculos (como origem e como destino).
     db.delete(taggings)
       .where(
         and(
@@ -690,10 +694,8 @@ async function purgePages(
         .where(and(eq(reminders.userId, userId), inArray(reminders.id, [...plan.reminderIds])))
         .run();
     }
-  });
 
-  // 4. histórico dessas entidades: sem isto o `before_json` guardaria o conteúdo apagado.
-  core.transaction(() => {
+    // 4. histórico dessas entidades: sem isto o `before_json` guardaria o conteúdo apagado.
     const historyTypes = [PAGE_ENTITY, 'tagging', ...pageHistoryTypes];
     const conditions = [
       and(inArray(activityLog.entityType, historyTypes), inArray(activityLog.entityId, uniqueIds)),
@@ -716,10 +718,9 @@ async function purgePages(
     db.delete(activityLog)
       .where(and(eq(activityLog.userId, userId), or(...conditions)))
       .run();
-  });
 
-  // 5. as linhas de `pages` (uma instrução só: as chaves estrangeiras são conferidas ao fim dela).
-  core.transaction(() => {
+    // 5. as linhas de `pages` (uma instrução só: as chaves estrangeiras são conferidas ao fim
+    // dela, e os itens já perderam `page_id` no passo 0).
     db.delete(pages)
       .where(and(eq(pages.userId, userId), inArray(pages.id, uniqueIds)))
       .run();
@@ -977,9 +978,18 @@ export interface PagesContentDeps {
 
 export interface PagesContentService {
   saveContent(ctx: Ctx, id: string, input: PageContentSaveInput): PageContentResult;
-  purge(ctx: Ctx, id: string): Promise<PagePurgeResult>;
-  emptyTrash(ctx: Ctx): Promise<PagePurgeResult>;
+  purge(ctx: Ctx, id: string, hooks?: PagePurgeHooks): Promise<PagePurgeResult>;
+  emptyTrash(ctx: Ctx, hooks?: PagePurgeHooks): Promise<PagePurgeResult>;
   exportMarkdown(ctx: Ctx, id: string): PageExport;
+}
+
+/**
+ * Ganchos da purga que precisam rodar **dentro** da transação (REV-2-10): desligar o
+ * `page_id` de tarefa, evento e rotina é escrita de dado do usuário e não pode ficar
+ * commitada quando a exclusão da nota falhar no meio.
+ */
+export interface PagePurgeHooks {
+  readonly unlinkItems?: (pageIds: readonly string[]) => void;
 }
 
 export function createPagesContentService(core: Core, deps: PagesContentDeps): PagesContentService {
@@ -1068,7 +1078,7 @@ export function createPagesContentService(core: Core, deps: PagesContentDeps): P
       });
     },
 
-    async purge(ctx, id) {
+    async purge(ctx, id, hooks = {}) {
       const row = findAny(db, ctx.userId, id);
       if (row.deletedAt === null) {
         throw new ConflictError(NOT_TRASHED_MESSAGE);
@@ -1078,10 +1088,11 @@ export function createPagesContentService(core: Core, deps: PagesContentDeps): P
         ctx,
         subtreeRows(db, ctx.userId, id).map((child) => child.id),
         deps.pageHistoryTypes,
+        hooks,
       );
     },
 
-    async emptyTrash(ctx) {
+    async emptyTrash(ctx, hooks = {}) {
       const rows = db
         .select({ id: pages.id })
         .from(pages)
@@ -1092,6 +1103,7 @@ export function createPagesContentService(core: Core, deps: PagesContentDeps): P
         ctx,
         rows.map((row) => row.id),
         deps.pageHistoryTypes,
+        hooks,
       );
     },
 

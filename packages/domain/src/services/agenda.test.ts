@@ -1,7 +1,12 @@
 import path from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { newId, reminders as remindersTable } from '@cupula/db';
+import {
+  events as eventsTable,
+  newId,
+  reminders as remindersTable,
+  tasks as tasksTable,
+} from '@cupula/db';
 import type { DatabaseHandle } from '@cupula/db';
 import type {
   AgendaFeed,
@@ -480,6 +485,113 @@ describe('rotinas no feed (decisão 11 do dono)', () => {
   });
 });
 
+describe('linha corrompida não derruba o feed (SEG-2-02)', () => {
+  /** Insere uma linha crua na tabela, como um banco restaurado ou importado teria. */
+  function rawEvent(title: string, rrule: string): string {
+    const id = newId();
+    const now = env.clock.now();
+    handle.db
+      .insert(eventsTable)
+      .values({
+        id,
+        userId: ctx.userId,
+        createdAt: now,
+        updatedAt: now,
+        calendarId,
+        title,
+        allDay: false,
+        startAt: at('2026-11-10', '11:00'),
+        endAt: at('2026-11-10', '12:00'),
+        timeZone: TZ,
+        rrule,
+      })
+      .run();
+    return id;
+  }
+
+  it('pula regra inválida e série com UNTIL envelhecido, avisa sem o texto e serve o resto', () => {
+    const good = createEvent({ rrule: 'FREQ=WEEKLY' });
+    const corrupt = rawEvent('Corrompida', 'FREQ=HOURLY;BYSECOND=0');
+    // Válida na escrita de 2015, fora da janela de `UNTIL` do relógio de hoje: terminada.
+    const expired = rawEvent('Antiga', 'FREQ=DAILY;UNTIL=20150101T000000Z');
+
+    const items = feed(rangeQuery('2026-11-10', '2026-11-11')).items.filter(
+      (item) => item.kind === 'event',
+    );
+    expect(items.map((item) => item.id)).toContain(good.id);
+    expect(items.map((item) => item.id)).not.toContain(corrupt);
+    expect(items.map((item) => item.id)).not.toContain(expired);
+
+    const warns = logEntries.filter(
+      (entry) => entry.level === 'warn' && entry.provider === 'events',
+    );
+    expect(warns).toHaveLength(1);
+    // O log leva a contagem e o id, nunca a regra (6.2).
+    const serialized = JSON.stringify(logEntries);
+    expect(serialized).not.toContain('HOURLY');
+    expect(serialized).not.toContain('Antiga');
+  });
+
+  it('para a varredura quando a página enche, sem perder ocorrência anterior (SEG-2-01)', () => {
+    const base = at('2026-11-10', '09:00');
+    for (let index = 0; index < 10; index += 1) {
+      handle.db
+        .insert(eventsTable)
+        .values({
+          id: newId(),
+          userId: ctx.userId,
+          createdAt: env.clock.now(),
+          updatedAt: env.clock.now(),
+          calendarId,
+          title: `Série ${String(index)}`,
+          allDay: false,
+          startAt: base + index * MINUTE_MS,
+          endAt: base + index * MINUTE_MS + 30 * MINUTE_MS,
+          timeZone: TZ,
+          rrule: 'FREQ=DAILY',
+        })
+        .run();
+    }
+
+    const range = {
+      from: at('2026-11-10', '00:00'),
+      to: at('2026-11-12', '00:00'),
+    };
+    const provider = createEventsProvider(core);
+    const small = provider.expand(ctx, range, { limit: 5, remaining: 5 });
+    const full = provider.expand(ctx, range, { limit: 1_000, remaining: 1_000 });
+    // O corte por orçamento devolve exatamente o começo da grade completa.
+    expect(small).toHaveLength(6);
+    expect(small).toEqual(full.slice(0, small.length));
+  });
+
+  it('pula tarefa com due_date inexistente e serve as válidas', () => {
+    const good = tasks.create(ctx, { title: 'Boa', dueDate: '2026-02-10' });
+    const now = env.clock.now();
+    // Data impossível que **passa** pelo filtro de faixa do SQL (a comparação é de texto):
+    // é o caso de banco restaurado com `2026-02-30` na janela de fevereiro a março.
+    handle.db
+      .insert(tasksTable)
+      .values({
+        id: newId(),
+        userId: ctx.userId,
+        createdAt: now,
+        updatedAt: now,
+        title: 'Corrompida',
+        dueDate: '2026-02-30',
+      })
+      .run();
+
+    const items = feed(rangeQuery('2026-02-01', '2026-04-01')).items.filter(
+      (item) => item.kind === 'task',
+    );
+    expect(items.map((item) => item.id)).toEqual([good.id]);
+    expect(logEntries.some((entry) => entry.level === 'warn' && entry.provider === 'tasks')).toBe(
+      true,
+    );
+  });
+});
+
 describe('lembretes no feed (2.6, 2.12, I1–I4 e S12)', () => {
   it('I1: lembrete avulso criado pela API da fase 0 sai no feed do dia dele', () => {
     const reminder = reminders.create(ctx, {
@@ -496,10 +608,10 @@ describe('lembretes no feed (2.6, 2.12, I1–I4 e S12)', () => {
       allDay: false,
       palette: 'amber',
       icon: 'alarm-clock',
-      navigable: false,
-      meta: {},
+      // O avulso tem destino: o cartão de lembretes da Início, onde ele é concluído (QA-2-08).
+      navigable: true,
+      meta: { link: `/?lembrete=${reminder.id}` },
     });
-    expect(feedOfDay.items[0]?.meta.link).toBeUndefined();
 
     expect(feed(rangeQuery('2026-11-11', '2026-11-12', { sources: ['reminders'] })).items).toEqual(
       [],

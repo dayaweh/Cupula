@@ -1,10 +1,16 @@
-import { sql } from 'drizzle-orm';
+import { desc, sql } from 'drizzle-orm';
 import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 import { baseColumns } from './base.ts';
 import { enumCheck, notDeletedSql } from './columns.ts';
 import { lifeAreas } from './relations.ts';
 import { pages } from './notes.ts';
+
+/**
+ * Sentinela de ordenação das tarefas sem data: ficam no fim de todas as listas. É o
+ * `due_key` de quem não tem prazo e o valor padrão da coluna na migração.
+ */
+export const TASK_UNDATED_DUE_KEY = 8_000_000_000_000_000;
 
 /** Paletas do design system (fase 2, 2.3). O front aplica `data-area="<paleta>"`. */
 export const CALENDAR_PALETTES = [
@@ -156,6 +162,11 @@ export const eventExceptions = sqliteTable(
 /**
  * Tarefa (2.4). No máximo um entre `due_at` e `due_date` é preenchido — invariante
  * do serviço, não do banco. `project_id` fica reservado para a fase 6, sem FK.
+ *
+ * `due_key` e `priority_rank` são **chaves de ordenação materializadas** (REV-2-05): o
+ * serviço as preenche na escrita e a lista ordena e pagina por colunas simples, que um
+ * índice cobre. A ordenação por expressão (`coalesce(due_at, strftime(...))` e o `case` da
+ * prioridade) obrigava o SQLite a ler todas as tarefas do usuário e ordenar em memória.
  */
 export const tasks = sqliteTable(
   'tasks',
@@ -165,6 +176,10 @@ export const tasks = sqliteTable(
     notes: text('notes'),
     dueAt: integer('due_at'),
     dueDate: text('due_date'),
+    /** `due_at`, ou a meia-noite UTC do `due_date`, ou o sentinela das sem data. */
+    dueKey: integer('due_key').notNull().default(TASK_UNDATED_DUE_KEY),
+    /** `high=3`, `medium=2`, `low=1`, `none=0`: a ordem da lista, não o texto do enum. */
+    priorityRank: integer('priority_rank').notNull().default(0),
     priority: text('priority', { enum: TASK_PRIORITIES }).notNull().default('none'),
     status: text('status', { enum: TASK_STATUSES }).notNull().default('open'),
     completedAt: integer('completed_at'),
@@ -180,6 +195,9 @@ export const tasks = sqliteTable(
     revision: integer('revision').notNull().default(1),
   },
   (t) => [
+    // Ordem e cursor da lista (5.3) numa chave só: prazo, prioridade desc, posição e id.
+    // Não é parcial porque a visão `all` também ordena por ela (REV-2-05).
+    index('tasks_order_idx').on(t.userId, t.dueKey, desc(t.priorityRank), t.position, t.id),
     index('tasks_due_idx')
       .on(t.userId, t.dueAt, t.id)
       .where(sql`"status" = 'open' and "deleted_at" is null`),

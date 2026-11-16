@@ -5,6 +5,7 @@ import type { Reminder as ReminderRow } from '@cupula/db';
 import type { Core } from '../../core.ts';
 import { ValidationError } from '../../errors.ts';
 import { defaultRecurrenceLimits, expandSeries } from '../../recurrence.ts';
+import { standaloneReminderLink } from '../../services/reminders.ts';
 import { userTimeZone } from '../../services/settings.ts';
 import type { AgendaBudget, AgendaProvider, AgendaRange } from '../registry.ts';
 import { compareAgendaOccurrences } from '../registry.ts';
@@ -32,10 +33,15 @@ const REMINDER_DURATION_MS = MINUTE_MS;
 const REMINDER_PALETTE = 'amber' as const;
 
 /**
- * Link do lembrete de nota, montado no servidor a partir dos ids (2.6 e 2.14). Com bloco,
- * abre a nota no bloco (`/anotacoes/<pageId>#b-<blockId>`, I2); sem bloco, abre a nota.
+ * Link do lembrete no feed (2.6 e 2.14), montado no servidor a partir dos ids. Com bloco,
+ * abre a nota no bloco (`/anotacoes/<pageId>#b-<blockId>`, I2); sem bloco, abre a nota; e o
+ * lembrete **avulso** abre o cartão de lembretes da Início, que é a tela onde ele pode ser
+ * concluído ou excluído (QA-2-08).
  */
 function reminderLink(row: ReminderRow): string | null {
+  if (row.entityType === null) {
+    return standaloneReminderLink(row.id);
+  }
   if (row.entityType !== 'page' || row.entityId === null) {
     return null;
   }
@@ -77,8 +83,8 @@ function toOccurrence(
     palette: REMINDER_PALETTE,
     icon: 'alarm-clock',
     sourceId: null,
-    // Só o lembrete de nota tem tela de detalhe para abrir (o bloco da nota).
-    navigable: pageId !== null,
+    // Nota abre no bloco; lembrete avulso abre o cartão de lembretes da Início (QA-2-08).
+    navigable: row.entityType === null || pageId !== null,
     meta,
   };
 }
