@@ -364,6 +364,188 @@ Onde os dois divergem, vale o código. Estas são as diferenças encontradas:
 - O **hash do `<style>` vazio** autoriza qualquer `<style>` vazio, não só o do FullCalendar. Sem sink de HTML no app, o risco residual é baixo e está descrito em `SECURITY.md`.
 - Arquivo, download e backup continuam com as limitações da fase 0; a fase 3 (Google) e a fase 4 (hábitos) não entram nesta fase.
 
+## Integração com o Google Calendar (fase 3)
+
+Contrato em `docs/contratos/fase-3.md`; segurança em `docs/seguranca/fase-3.md`; revisão em `docs/revisao/fase-3.md`; QA em `docs/qa/fase-3.md`; a decisão do dono é a 12 do `PROGRESSO.md`. É a primeira fase que fala com a internet: **a conexão é o interruptor** — desligada, nada é enviado, nada é pedido, e o app funciona como na fase 2. As decisões estruturais estão em `docs/adr/0011-google-calendar-escopo-e-motor.md`; o passo a passo do Google Cloud é o do `README.md`, seção "Google Calendar (opcional)", e as duas variáveis vivem no `.env` da raiz, listadas sem valor no `.env.example`.
+
+### Escopo e decisão 12
+
+- **Dois escopos, nesta ordem**: `https://www.googleapis.com/auth/calendar.events.owned` e `https://www.googleapis.com/auth/calendar.calendarlist.readonly`, em `GOOGLE_SCOPES` (`packages/contracts/src/google.ts`). Pedir um terceiro falha em `buildAuthorizationUrl` — não existe caminho com `calendar`, `calendar.events`, `openid`, `email` ou `profile`.
+- Consequência direta: **só calendários com `accessRole = 'owner'`** podem ser escolhidos. Compartilhado com você como `writer`/`reader` aparece na lista com `selectable: false` e o motivo escrito; marcar responde `400`.
+- **Só evento de calendário-espelho vai ao Google.** Tarefa, rotina, lembrete, hábito, vencimento, aniversário e viagem continuam locais; não existe campo "enviar ao Google" e a fila só aceita `entity = event`. O teste I20/S31 afirma que uma rodada inteira de uso local gera zero requisição.
+- **Zero dependência nova**: `fetch` nativo, `AbortSignal.timeout`, `URL`/`URLSearchParams`, `node:crypto` e o que já existia (`packages/crypto`, `calendar-time.ts`, `recurrence.ts`, `core.mutate`, `activity_log`). `googleapis` (~246 MB), `@googleapis/calendar` e `google-auth-library` foram avaliados e recusados; `packages/domain/package.json` não mudou.
+- **Desconectar mantém os eventos por padrão** (`keepEvents: true`): eles viram cópia local editável e o vínculo é refeito pelo `google_calendar_id` ao reconectar.
+
+### OAuth de app Desktop: PKCE, loopback e `state`
+
+O fluxo é o de código de autorização com PKCE, todo no servidor (`packages/domain/src/google/{pkce,oauth}.ts` e `services/google-accounts.ts`). Cliente **Desktop app** (cliente público): o `client_secret` vai junto com o binário, então quem protege o fluxo é o PKCE, não o segredo.
+
+1. `POST /api/v1/integrations/google/connect` (sessão + CSRF) gera `state` e `code_verifier` de 32 bytes aleatórios em base64url (43 caracteres), calcula `code_challenge = BASE64URL(SHA256(verifier))` sem padding e grava uma linha em `calendar_oauth_states` com o **SHA-256 do `state` em hexadecimal**, o verifier **cifrado**, o `redirect_uri` usado e `expires_at = agora + 10 min` (`GOOGLE_LIMITS.oauthStateTtlMs`). Devolve `{ authorizationUrl, expiresAt }`. Sem `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` responde `409` (`invalid_state`) com mensagem que aponta o README, sem ecoar nada; o servidor sobe sem eles e o `status` diz `configured: false`.
+2. A tela faz `window.location.assign(authorizationUrl)`. A URL é montada no servidor com `client_id`, `redirect_uri`, `response_type=code`, os dois escopos separados por espaço, `code_challenge`, `code_challenge_method=S256`, `state`, `access_type=offline` e `prompt=consent`.
+3. O Google devolve o navegador para `http://127.0.0.1:<porta>/api/v1/integrations/google/callback?code=…&state=…` (ou `?error=…`). O `redirect_uri` é montado por `googleRedirectUri(port)` (`apps/server/src/env.ts`), com o loopback e a porta real do servidor.
+4. O callback **não usa cookie de sessão** — o cookie é `__Host-` de `cupula.localhost` e não viaja para `127.0.0.1`. `completeConnect` acha o usuário pelo `state_hash`, confere validade, **consome a linha antes de falar com o Google** (uso único, `consumed_at`) e troca `code` + verifier + o `redirect_uri` **da linha** por tokens em `POST https://oauth2.googleapis.com/token` (formulário). O `code`, o `state` e o `error_description` nunca aparecem na URL de destino, no log ou na resposta.
+5. A rota responde **sempre `303`** para `http://cupula.localhost:<porta>/configuracoes/integracoes?google=<resultado>`, com `Location` montado por `canonicalOrigin(port)` — nunca com o `Host` recebido. `resultado` é só `conectado`, `recusado`, `expirado`, `erro` ou `fechado`; qualquer outra coisa vira `erro`. Cofre selado não lê o `state`: vai para `/entrar?google=fechado`.
+6. `error=access_denied` consome o `state`, devolve `recusado` e não altera a conta. Escopo concedido incompleto põe a conta em `reconnect_required` (e o callback devolve `erro`) em vez de falhar em cada chamada. Uma conexão bem-sucedida apaga as outras linhas de `state` do usuário; duas tentativas simultâneas coexistem e a segunda substitui os tokens da mesma conta (`provider` único por usuário).
+
+**A exceção de `Host`/`Origin` é estreita e existe uma só** (`apps/server/src/security.ts`): `isGoogleCallbackRequest` aceita **apenas** `GET`, no caminho exato `/api/v1/integrations/google/callback`, com `Host` igual a `127.0.0.1:<porta do servidor>` (sem `localhost`, sem outra porta, sem curinga; na porta 80, sem a porta, como o navegador envia). `hostAllowlist` deixa essa requisição responder direto (sem `308`); `originCheck` a isenta da regra de `Sec-Fetch-Site`, porque a navegação que volta do Google chega sem `Origin` e como `cross-site` na `/api` e não é navegação de documento. `Origin` presente no callback continua tendo de ser o canônico e `Origin` hostil é `403`. `PUBLIC_ROUTES` (`apps/server/src/session.ts`) ganha exatamente `GET /api/v1/integrations/google/callback`; nenhuma outra rota perde sessão. A defesa real do callback é o `state` de uso único: sem ele a rota não fala com o Google e não grava nada.
+
+### Tokens: subchave `tokens`, refresh cifrado, access só na memória
+
+- `packages/crypto/src/subkeys.ts` ganhou o propósito `tokens` (`cupula/tokens/v1`), ao lado de `db`, `files` e `backup`. `packages/crypto/src/secrets.ts` expõe `sealSecret`/`openSecret` sobre `encryptBlob`/`decryptBlob`, com **AAD `"<id da linha>:<campo>"`** e recusa de base64 não canônico.
+- **`refresh_token` é o único token em repouso**: vai cifrado em `calendar_accounts.refresh_token_cipher` (AAD `<accountId>:refresh_token`). O `code_verifier` tem o mesmo tratamento em `calendar_oauth_states.code_verifier_cipher` (AAD `<rowId>:code_verifier`).
+- **`access_token` nunca vai ao disco**: vive em `accessTokenStore(core)` (`services/google-token-store.ts`), um `Map` por `Core` — **um cache só**, compartilhado pelo serviço de contas e pelo motor, para a desconexão invalidar os dois de uma vez. É preenchido no callback ou sob demanda (margem de 60 s antes de vencer) e apagado em `disconnect`, em `markReconnect` e numa renovação forçada.
+- `dispose()` limpa o cache e é chamado no `Vault.close()` **e** no `Vault.lock()` (`packages/domain/src/vault.ts`). `close()` também zera a `tokensKey` com `zeroize`. Bloquear a sessão esquecer a access token é uma decisão a mais em relação ao contrato (2.3 fala só em `close`) e está registrada em `SECURITY.md`; o próximo poll renova, ao custo de um `refresh` por rodada enquanto a sessão estiver bloqueada.
+- Cipher que não abre (chave de outra máquina, blob corrompido) **nunca derruba a abertura do cofre**: vira `reconnect_required`, o cipher inútil é descartado, o sino avisa e a conta pede reconexão.
+- A exportação em claro leva só o ciphertext: sem a subchave `tokens` (que não está no banco nem no JSON), o token é inútil em outra máquina. Nenhum token aparece em `activity_log`, `jobs.last_error`, notificação, log de requisição, mensagem de erro ou resposta da API; `googleStatusSchema` não tem campo de token e há teste (S19) afirmando isso.
+- `google/redact.ts` (SEG-3-07) é a segunda linha: `redactToken`/`redactErrorText` e o `createRedactingLogger` que o motor usa. O formato do log continua sendo só `{ status, code, attempt }`.
+
+### Cliente HTTP
+
+Um módulo só (`packages/domain/src/google/client.ts`), sem SDK:
+
+- **Hosts fixos** em `GOOGLE_ENDPOINTS` (`accounts.google.com`, `oauth2.googleapis.com`, `www.googleapis.com`). `googleEndpointsFromEnv` só aceita `CUPULA_GOOGLE_TEST_ENDPOINTS` quando `CUPULA_E2E === '1'` **e** o host é loopback (sem `userinfo`, sem `file:`); em produção, a constante.
+- `redirect: 'error'` (um `302` do Google falha a chamada, não é seguido), `cache: 'no-store'`, `credentials: 'omit'`, `Authorization: Bearer` (nunca token em query string).
+- `AbortSignal.timeout(8 s)` combinado com o `AbortSignal` do job e do desligamento (`AbortSignal.any`).
+- Corpo lido por stream com **1 MiB** (resposta normal) e **64 KiB** (JSON de erro); acima do teto é `network` e a rodada acaba. `events.list` pede `fields` com só os campos modelados (SEG-3-02).
+- `calendarId`/`eventId` validados por `googleCalendarIdSchema` (`^[A-Za-z0-9_@.+-]{1,320}$`) antes do caminho e ainda `encodeURIComponent`; `/`, `..`, `?`, `#` e espaço nunca passam.
+- Erro classificado em `GOOGLE_ERROR_CODES` (`google/errors.ts`), com `reason` saneado e `Retry-After`; `410` só vira `sync_token_expired` em `events.list` — em `get`/`patch`/`delete`/`instances` é `not_found` (`goneMeansDeleted`).
+- Recuo `5 s × 2^(tentativas−1)`, teto de 15 min e jitter ±20%; log só com status, código e tentativa.
+
+### Adaptador: série, exceções, dia inteiro, fuso, lembretes
+
+`packages/domain/src/google/map.ts` é o único lugar do domínio que conhece o vocabulário do Google; `recurrence-map.ts` cuida de `RRULE`/`EXDATE`/`RDATE`; `html.ts` achata HTML; `palette.ts` converte cor; `hash.ts` e `services/google-conflicts.ts` calculam o hash do conteúdo enviável.
+
+- **Dia inteiro**: `end.date` do Google é exclusivo e o nosso `end_date` é inclusivo (`end.date − 1 dia`); zero dias vira um dia e é contado. Na volta, `end.date = end_date + 1 dia`. `start_at`/`end_at` são recalculados com `calendar-time.ts`.
+- **Fuso**: o instante vem do offset da string `dateTime` (nunca de `new Date(texto)`); `timeZone` ausente ou fora da lista IANA cai em `users.timezone` com `warn` só com o id.
+- **Série**: `rrule` nulo + `recurringEventId` nulo é evento único; regra canônica é série; `rrule` nulo + `google_recurring_event_id` preenchido é ocorrência materializada de série espelho. `EXDATE` vira exceção `cancelled`; `RDATE`, exceção `override`; `recurringEventId` + `originalStartTime` vira exceção com identidade remota própria. `status='cancelled'` sem `recurringEventId` é exclusão lógica; com ele, exceção `cancelled`.
+- **Lembretes**: só `method='popup'`, até 3 offsets de 0–10 080 min; `useDefault` vira `null` (não copiamos o padrão do calendário do Google). O que passa do teto é descartado e contado no status.
+- **Texto**: `summary`/`location` em texto puro de uma linha, com teto e sem marcas de direção/controle; `description` passa por `flattenHtml` (tags fora, entidades decodificadas, entrada capada em 64 KiB, resultado ≤ 10 000, idempotente). `hangoutLink` só vira `link_url` se for `https` válido.
+- **Cor**: `paletteFromGoogleColor` converte `#RRGGBB` para a paleta mais próxima por matiz (24 cores do Google no teste); cinza ou valor inválido cai em `blue`. Nenhum `#RRGGBB` do Google chega à tela.
+- **Regra fora da gramática**: a gramática fechada da fase 2 não abre. `importRecurrence` devolve `mirror` com motivo fechado (`unsupported_freq`, `unsupported_parts`, `too_many`, `multi_rule`, `exrule`, `too_many_exceptions`) e o texto cru só para diagnóstico.
+
+### Motor: ordem, orçamento e trava
+
+`services/google-jobs.ts` é o único lugar que conhece as três metades (`google-sync-pull.ts`, `google-sync-push.ts`, `google-mirror.ts`) e o resolvedor de conflito (`google-conflicts.ts`). `runOnce` roda nesta ordem:
+
+1. **`reconcile`** — rede de segurança da fila. Lê eventos dos calendários-espelho com `updated_at > scan_watermark` (teto de 300 por rodada) e enfileira o que o hash do conteúdo enviável diz que mudou. É o que cobre o **desfazer** (que escreve direto pela tabela, sem passar pelo serviço), a restauração de backup e qualquer caminho futuro.
+2. **`pushOutbox`** — envia antes de receber, para o `etag` do envio ser o mais novo possível.
+3. **`pullCalendar`** — por calendário escolhido.
+4. **`refreshMirrors`** — quando o job diário pede **ou** a rodada acabou de descobrir uma série espelho (QA-3-03).
+
+Trava por conta em memória (`running`) e trava de 10 s no "sincronizar agora" (`manualAt`, `429` com `details.retryAfterMs`). Orçamento: 90 s por rodada, 20 s por calendário, 25 envios, 8 s por requisição. Rodada que não terminou (orçamento, página retomável, desligamento) é `partial` e reencadeia em **30 s** (`next_attempt_at`), não em 5 min (REV-3-12).
+
+**Puxar** (`google-sync-pull.ts`):
+
+- **Primeira vez** (sem `sync_token`): `events.list` com `showDeleted=true`, `singleEvents=false`, `eventTypes=default`, `maxResults=2500` e o `fields` acima — **sem `timeMin`/`timeMax`** (fidelidade: série infinita antiga desaparece com filtro de data). Pagina por `pageToken`, grava a página seguinte em `full_sync_page_token` e **retoma** na rodada seguinte; o `nextSyncToken` só é gravado **depois** de a última página ser aplicada.
+- **Depois**: o mesmo conjunto de parâmetros + `syncToken`. O Google recusa `400` se um parâmetro proibido vier junto ou se os demais divergirem.
+- **`410 Gone`**: descarta o token, marca completa, limpa a página e executa a completa **na mesma rodada**, uma vez. A fila de saída **não** é tocada (R5).
+- **Reconciliação**: ao fim da completa, evento `origin='google'` daquele calendário cujo `google_event_id` não apareceu e que **não** tem linha pendente na fila é excluído logicamente (`actor = sync`, `undoable: false`). Ocorrência materializada pelo espelho fica de fora (ela não vem de `events.list`). O evento tocado por uma página desta mesma varredura sobrevive (`updated_at >= início da varredura`), para a retomada não apagar o que já foi importado.
+- **Incremental acima de 40 páginas**: a página também é retomada, reaproveitando `full_sync_page_token` (SEG-3-03); o `sync_token` preenchido é o que diz o modo.
+- Teto de 100 000 itens por completa, erro visível (`full_sync_incomplete`) — não silêncio.
+- Instância que chega antes do mestre: no máximo 25 buscas de mestre por rodada; sem mestre, o item é pulado.
+- `link_url` é do Google: não entra no corpo enviado nem na assinatura de conteúdo, e a leitura repõe o valor remoto.
+
+**Empurrar** (`google-sync-push.ts`):
+
+- A fila `calendar_outbox` guarda **estado, não operação**: a linha diz "este evento, no seu estado atual, precisa ir"; o corpo é montado na hora e a operação (`upsert`/`delete`) é derivada de `deleted_at`. Duas edições seguidas viram uma linha (índice único parcial por evento enquanto `done_at is null`); a ordem dos envios não importa.
+- **Dois caminhos para a mesma tabela**: o caminho rápido (`EventsService`/`delete`/`CalendarsService` enfileiram na transação da escrita, via `outbox.enqueue` injetado em `services/index.ts`) e a varredura de hash do `reconcile`.
+- **`enqueue` devolve `false`** quando o hash já é o guardado — é o que impede o motor de se alimentar. O hash (`seriesSyncHash`) é o mesmo número gravado pela puxada e usado pelo conflito.
+- **Idempotência**: `iCalUID = "<id local>@cupula.local"` e `extendedProperties.private.cupula_event_id`; `409 duplicate` adota o evento **de mesmo `iCalUID`** (nunca o primeiro da página) e converge com `PATCH`.
+- **`PATCH`, nunca `PUT`**; `If-Match` com o `etag` guardado; `412` vai para o resolvedor de conflito (uma vez por item por rodada); `404`/`410` no envio significa que o evento sumiu — o remoto vence e a linha local é excluída logicamente, com `reason='remote_deleted'`.
+- **Recuo e disjuntor**: transitórios (`429`, `403 rateLimitExceeded`, `5xx`, rede, timeout, `quota`) recuam `next_attempt_at`; dois `429` na rodada abrem o disjuntor e a rodada termina; `400` é permanente para o item: linha `done_at` + `last_error_code`, sem retentativa, com aviso único por código (REV-3-11). `401` pós-renovação e `403 insufficientPermissions` são de **conta**: interrompem a rodada e levam a `reconnect_required` com aviso no sino.
+- **Série e exceções**: cancelar ocorrência reescreve a `recurrence` da série inteira com um `EXDATE` a mais; alterar ocorrência faz `PATCH` na instância `"<masterId>_<originalStart>"` e, em `404`/`410`/`400` sintetizado (ou com `exceptionMode: 'autonomous'`), cai no **modo autônomo**: `EXDATE` na série + `POST` de evento próprio com `cupula_exception_of` e `cupula_original_start`. Série que vira evento único manda `recurrence: []` (`clearRecurrence`) e encerra as exceções na mesma transação (REV-3-01).
+
+**Conflito** (`google-conflicts.ts`): a regra é uma só — remoto vence se `updated` remoto > `updated_at` local + 2 000 ms; empate (dentro da margem) é do local; remoto sem data legível não participa e o local vence; `404`/`410` é `remote_deleted` com o remoto vencendo. O registro tem duas camadas: `calendar_sync_conflicts` (só metadados: `local_updated_at`, `remote_updated_at`, `winner`, `reason`, a lista de **nomes** de campos e `resolved_at`) e `activity_log` com `actor_type='sync'`, `action='update'`, `undoable: false` e resumo genérico. A ocorrência de série tem regra própria: o `412` da instância passa por `resolveOccurrence`, também registrando nas duas camadas (REV-3-05).
+
+**Espelho** (`google-mirror.ts`): série fora da gramática entra em `calendar_mirror_series` com o motivo e o texto da regra (≤ 2 000, nunca em log) e as ocorrências são **eventos locais independentes** (`origin='google'`, `rrule = null`, `google_recurring_event_id` = id da série-mãe), buscadas por `GET …/events/{id}/instances` na janela de **7 dias atrás a 120 à frente**, no máximo **50 ocorrências por série** e **20 séries por conta**. A ocorrência é editável e apagável (`scope=this`); `following`/`all` respondem `409` com "edite a série no Google" (`assertScopeEditable`). O espelho nunca sobrescreve nem apaga cópia com envio pendente. Sai do modo espelho quando a regra volta a caber na gramática (a puxada avisa `onSupportedSeries`) ou quando a série some do Google (`404`/`410` de `instances`), apagando as cópias sem fila pendente (REV-3-07).
+
+### Jobs da fase 3
+
+| Kind                    | Frequência | O que faz                                                                                                                                                     |
+| ----------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `google.sync_poll`      | 5 min      | uma rodada por conta `connected` cujo `next_attempt_at` venceu; `nextRunAt` acompanha o vencimento mais próximo (30 s numa rodada parcial), limitado a +5 min |
+| `google.token_refresh`  | 1 h        | renova o access token das contas `connected` com `forceRefresh`, para o poll seguinte já achar token válido; `invalid_grant` vira `reconnect_required` + sino |
+| `google.mirror_refresh` | 1×/dia     | renova a janela das séries em `calendar_mirror_series`; erro fica por série em `last_error_code` e a rodada segue                                             |
+| `google.outbox_prune`   | 1×/dia     | apaga fila resolvida há mais de 30 dias, conflitos com mais de 180 dias e `calendar_oauth_states` expirados/consumidos                                        |
+
+Os quatro são registrados em `services/index.ts` e criados na abertura do cofre (`ensureDefaultJobs`). Nenhum roda com o cofre fechado (ADR 0002), nenhum é desfazível. `GoogleSyncResult` devolve `pulled`, `pushed`, `conflicts`, `skipped` e `errors`; erro de conta vira **uma** notificação por código com `link = /configuracoes/integracoes` (I14), nunca o texto do Google.
+
+### API e fiação do servidor
+
+`apps/server/src/routes/google.ts` registra, nesta ordem: o **callback** (antes de qualquer `/integrations/google/{id}`) e as sete rotas autenticadas — `GET …/status`, `POST …/connect`, `GET/PUT …/calendars`, `POST …/sync`, `POST …/disconnect`, `GET …/conflicts`. Todas usam `ctxOf` (sessão), exceto o callback, que resolve o usuário pelo `state`. `POST …/sync` responde `429` com `details.retryAfterMs` e `409` desconectado; `translateGoogle` transforma `GoogleApiError` em `502` com o **código fechado** do Google (REV-3-09), e por isso os treze códigos entraram em `ERROR_CODES`/`ERROR_HTTP_STATUS` de `packages/contracts/src/common.ts`. `registerGoogleRoutes` é chamado por `apps/server/src/app.ts` depois dos middlewares de segurança; as rotas não falam com banco nem com rede — só com `vault.services.googleAccounts` (a conta) e com a superfície do motor (`syncNow`, `conflicts`).
+
+`apps/server/src/main.ts` lê as credenciais do `.env`, monta `googleRedirectUri(port)` e passa o bloco `google` para `createCupula`. `Vault` monta o serviço com a subchave `tokens`; sem o bloco, lê o ambiente e a integração fica `configured: false`.
+
+No front, `apps/web/src/api/{google,google-hooks}.ts` é o cliente e as chaves de cache (`['google','status']`, `['google','calendars']`, `['google','conflicts']`), com invalidação mínima: "sincronizar agora" refaz `['google']`, `['agenda']`, `['events']` e as notificações; escolher calendário refaz `['google']`, `['calendars']` e a agenda; desconectar refaz só o status (a lista remota não é mais consultável). As telas são `pages/settings/{integrations,google-card,google-calendar-picker,google-status-line}.tsx` e `pages/calendar/google-mirror-mark.tsx`; a marca de espelhado usa `meta.origin` do feed e aparece no chip da grade, na lista, na barra lateral e no diálogo.
+
+### Desconectar
+
+`POST …/disconnect` com `{ keepEvents: boolean }`:
+
+1. Chama `POST https://oauth2.googleapis.com/revoke` com o refresh token (best effort, timeout de 5 s). Falha não impede a limpeza local: a tela avisa e `revocation_pending` fica 1.
+2. Zera `refresh_token_cipher`, `token_scopes` e `account_email`; fecha as linhas pendentes da fila (`done_at` + exclusão lógica); apaga as linhas de `state` do usuário; limpa todos os `sync_token` e a página de retomada da conta; o access token sai do cache.
+3. A conta vira `disconnected` (não é excluída).
+4. `keepEvents = true` (padrão): os calendários-espelho e os eventos ficam, marcados "Google desconectado"; nada é enviado enquanto não há conta.
+5. `keepEvents = false`: exclusão lógica dos eventos vivos com `origin='google'` daqueles calendários, com `actor = user`, `undoable: false`, contagem na confirmação e as pendências de lembrete apagadas. Os calendários-espelho ficam vazios.
+
+Ao reconectar, o vínculo é refeito pelo `google_calendar_id`, sem duplicar calendário; evento apagado na desconexão com `keepEvents: false` volta vivo quando o Google ainda o tem (QA-3-06).
+
+### Migração 0009
+
+`packages/db/drizzle/0009_google_calendar.sql` (+ `meta/0009_snapshot.json` e `_journal.json`) cria `calendar_accounts`, `calendar_account_calendars`, `calendar_oauth_states`, `calendar_outbox`, `calendar_sync_conflicts` e `calendar_mirror_series`, com os `CHECK` de enumeração e os índices parciais do contrato, e acrescenta colunas: `events.google_sync_hash`; `event_exceptions.google_event_id`, `google_etag`, `google_sync_hash` e `origin` (`'local'` por padrão). Só `CREATE TABLE`, `CREATE INDEX` e `ALTER TABLE … ADD COLUMN`: **nenhuma tabela é reconstruída e não há backfill**. O schema Drizzle equivalente está em `packages/db/src/schema/google.ts`. O backup `pre_migration` continua sendo feito antes de aplicar, e `migrate.test.ts` confere que dados de 0000–0008 sobrevivem.
+
+### Servidor falso e guarda de rede
+
+`test-support/google-fake-server.ts` é um servidor HTTP em `127.0.0.1` (porta 0 nos testes, 4452 no e2e) que implementa só o subconjunto usado: authorize/token/revoke com **PKCE conferido de verdade** (verifier que não casa é `400 invalid_grant`), `calendarList`, `events` list/insert/patch/delete/instances/move, fixtures (`addCalendar`, `addEvent`, `addSeries`, `addException`), log de requisições, relógio injetado e falhas injetáveis (`failNext`, `delay`, `expireSyncToken`, `expireAccessToken`, `invalidateRefreshToken`, `setConsent`). `syncToken` é versionado, `etag` deriva da revisão (`"r7"`), `If-Match` divergente dá `412`, `iCalUID` repetido dá `409 duplicate` e `nextSyncToken` só vem na última página.
+
+`test-support/network-guard.setup.ts` é registrado em `setupFiles` dos projetos `node` e `web` do Vitest: só `127.0.0.1`, `localhost` e `::1` podem ser acessados, e a guarda cobre `fetch`, `dns`/`dns.promises`, `http`/`https`, `net.connect`/`createConnection` e o `connect` do protótipo de `net.Socket` (o funil de qualquer socket TCP). `test-support/import-guard.test.ts` falha se algum arquivo de `src` importar `test-support`. Em produção não existe caminho para outro host: `CUPULA_GOOGLE_TEST_ENDPOINTS` sem `CUPULA_E2E=1` derruba a abertura do cofre, em vez de abrir a porta.
+
+### Divergências entre o contrato e o código
+
+Onde os dois divergem, vale o código. Estas são as diferenças encontradas:
+
+- **A retomada da incremental usa `full_sync_page_token`.** O contrato (3.1) define a coluna como retomada da **completa**; depois do SEG-3-03 ela também guarda a página da incremental, e o `sync_token` preenchido é o que diz o modo. Não há coluna nova.
+- **`events.list` manda `fields`.** O conjunto congelado do contrato (2.5) é `showDeleted`, `singleEvents`, `eventTypes` e `maxResults`; o código acrescenta `fields` com só os campos modelados (SEG-3-02), o que o Google aceita e reduz o corpo. Continua idêntico em todas as chamadas.
+- **A interface do serviço de contas é menor que a do contrato (4.2).** `GoogleAccountsService` tem `status`, `beginConnect`, `completeConnect`, `listCalendars`, `setSelection` e `disconnect`; `syncNow`, `conflicts` e `dispose` entram por composição em `services/index.ts` (`GoogleSyncSurface`), para não acoplar OAuth ao motor.
+- **O motor é cinco arquivos.** O contrato (4.3) descreve um `GoogleSyncService` com oito métodos; o código tem `GoogleMotorService` (`runOnce`, `syncNow`, `accessToken`, `refreshMirrors`, `reportAccountError`, `conflicts`, `dispose`) em `google-jobs.ts`, mais `pullCalendar`, `pushOutbox`, `applyRemoteEvent`, `resolveConflict`, `resolveOccurrence` e `refreshMirrors` nos arquivos de cada metade. `reconcile` é interna ao motor.
+- **`google.sync_poll` não devolve sempre `agora + 5 min`.** O contrato (4.5) fixa isso; o job acompanha o `next_attempt_at` mais próximo, para a rodada parcial reencadear em 30 s (REV-3-12).
+- **Bloquear a sessão também esquece o access token.** O contrato (2.3) fala em `close()`; o código limpa no `lock()` também (SEG-3-08), ao custo de um `refresh` por rodada bloqueada.
+- **O espelho materializa na mesma rodada que descobre a série.** O contrato (2.8/4.5) deixa a materialização para o job diário; o código também roda `refreshMirrors` quando a rodada encontrou série nova (QA-3-03).
+- **`exceptionMode` é uma opção de configuração.** O contrato (2.8) decide o modo autônomo caso a caso (após `404`); o código tem `exceptionMode: 'instance' | 'autonomous'` (padrão `instance`), que é o interruptor do spike P0, além do fallback automático.
+- **O evento autônomo leva `cupula_original_start`.** O contrato (2.8) só cita `cupula_exception_of`; o `originalStartTime` da instância não existe num evento criado pelo `POST`, então o instante original viaja numa segunda `extendedProperty`.
+- **`link_url` é do Google.** O contrato (2.7) só define a importação; no código o campo não é enviado, não entra na assinatura de conteúdo e é reposto pela leitura, para o Meet não brigar com edição local (REV-3-15).
+- **O envelope de erro cresceu.** O contrato da fase 0 tinha a lista fechada de `ERROR_CODES`; os treze códigos do Google entraram em `packages/contracts/src/common.ts` para o `502` sair com código fechado (REV-3-09). `not_configured`, `insufficient_permissions`, `quota`, `sync_token_expired`, `invalid_request`, `network`, `timeout`, `revoked`, `server_error` e `full_sync_incomplete` só aparecem nesse `502`.
+- **Escopo concedido incompleto devolve `erro`, não `conectado`.** O contrato (6.1) exige a conta em `reconnect_required`, e o código faz isso; o código fechado do callback é `erro` (a lista de 2.2 não tem um valor próprio para "faltou permissão").
+- **Não há gatilho `focus` separado.** O tipo `GoogleRunOptions.trigger` aceita `'focus'`, mas nada passa esse valor: o foco da janela chama o mesmo `POST …/sync` do botão (`trigger: 'manual'`), como já previsto em 2.5.
+- **`403 insufficientPermissions` é de conta, não de item.** O contrato 2.5 o lista entre os erros permanentes "para aquele item"; o 6.7 e o código o tratam como erro de conta (`reconnect_required` + aviso no sino, rodada termina), junto com `401` pós-renovação e `revoked`. O contrato se contradiz, e o código segue o 6.7.
+- **Importar exportação não marca a conta na hora.** O contrato (2.3) diz que a conta fica `reconnect_required` porque a subchave não viaja; o importador (`Vault.setupFromExport`) copia a linha com `status='connected'`, e a marca só aparece na primeira tentativa de `refresh`, quando o cipher não abre. O efeito final é o prometido, mas não no instante da importação.
+- **`listCalendars` pagina no máximo duas vezes.** O contrato (4.1/2.9) fala em paginação; o cliente pede `maxResults=250` e aceita uma segunda página, porque 250 é o teto do `calendarList` — a segunda página só serve para completar o teto.
+
+### Limitações conhecidas da fase 3
+
+Aceitas desde o contrato (seção 1) e confirmadas no código:
+
+- A sincronização **não é instantânea**: até 5 minutos no polling ou ao voltar o foco. Sem webhooks, por decisão do dono (URL pública é impossível num app em `127.0.0.1`).
+- O app fechado não sincroniza nada; a fila de saída fica no banco e sai na próxima abertura com login (ADR 0002).
+- A **primeira sincronização** de um calendário importa todo o histórico (até 100 000 itens por calendário; acima disso é erro visível, `full_sync_incomplete`).
+- Descrição com HTML é **achatada em texto**; formatação só se perde se o dono reeditar aquela descrição na Cúpula.
+- Série com regra fora da gramática é **espelhada por instância**, numa janela de 7 dias atrás a 120 à frente, e não permite editar a regra na Cúpula.
+- Editar "só este" e "este e os próximos" numa série que já existe no Google depende do **spike P0** (formato do id de instância, `409 duplicate`, `If-Match`, `EXDATE` em UTC). Enquanto o spike não for feito na conta real: o formato é o documentado pelo Google, o fallback autônomo cobre `404`/`410`/`400`, e "este e os próximos" numa série importada é o caminho mais frágil da fase — se o P0 reprovar, ele passa a responder `409` com mensagem, sem mudar o modelo.
+
+Abertas ou adiadas depois das três auditorias (revisão, segurança e QA), no código do fechamento da fase (commit `ae5903c`), registradas para quem fechar a fase:
+
+- **REV-3-06, segunda metade.** A puxada já **pula** a instância quando a série tem fila pendente (a edição local sobrevive), mas, quando a exceção local já tem `google_event_id`, ela não entra na regra do "mais recente": o conflito é contado e a fila continua, sem registro em `calendar_sync_conflicts` até o envio resolver. O desfecho é o mesmo (o local sobrevive), mas falta a linha de auditoria.
+- **SEG-3-02 residual.** Com `fields`, a página de 2 500 itens ficou muito abaixo de 1 MiB no caso comum, mas o teto de 1 MiB por resposta continua: uma página patológica ainda é recusada como `network` e a rodada para, com código enganoso ("Sem conexão com o Google"). A correção de fundo seria uma classificação própria (`full_sync_incomplete`) ou redução de `maxResults`.
+- **SEG-3-05 parcial.** O S28 existe e cobre a metade da CSP (nenhuma diretiva com domínio do Google, na política e nas respostas). A outra metade — varrer `apps/web/dist` atrás de `accounts.google.com`/`googleapis.com` — continua manual: o teste não roda build, e o build atual não contém esses domínios.
+- **REV-3-10 / QA-3-07.** `GET …/conflicts` e `useGoogleConflicts` existem e são testados, mas **nenhuma tela** mostra os conflitos resolvidos; o dono só os vê em Atividades. O contrato (2.6) pede "a tela mostra o resultado".
+- **REV-3-18 / QA-3-10.** O cartão sem `.env` explica onde está o passo a passo, mas **não tem link** para o README nem os passos numerados (7.3).
+- **QA-3-05.** Não há seletor de calendário no diálogo de evento novo: o evento vai para `defaultCalendarId ?? calendars[0]`, e essa preferência não tem tela. Sem apontar o padrão para o espelho por API, a Cúpula só recebe evento do Google, não envia.
+- **`applyRemoteEvent` é API sem consumidor de produção.** O método público da puxada (4.3) só é chamado em teste; o caminho real é `pullCalendar`. Ficou como ponto de extensão, não como caminho paralelo.
+- **`link_url` editado na Cúpula não chega ao Google** e é reposto pela puxada seguinte. A decisão (o campo é do Google) está no código e nesta seção; o contrato não a registra.
+- **Nada foi medido (F3).** A pasta `docs/medicoes/` não tem a medição da fase 3: não há p95 do feed com 50 séries importadas, nem duração de rodada com 1 000 eventos, nem custo da primeira completa com 5 000 itens. As metas da fase continuam sem número.
+- **Não há e2e do Google (F2).** `e2e/tests` não tem spec da integração; o fluxo foi exercitado por testes de domínio/servidor com o servidor falso e pelo QA manual, que usou instrumentação própria (build e lançador temporários) e contornou o botão "Conectar" enquanto QA-3-01 estava aberto — o QA-3-01 foi corrigido depois, e o caminho "botão com o falso" não foi reexecutado.
+- **Spike P0 pendente.** Falta confirmar, na conta real e num calendário de teste: `PATCH` direto no id de instância, `409 duplicate` do `iCalUID` (corpo do erro), `If-Match`/`412` em `PATCH`/`DELETE` e `EXDATE` em UTC. O resultado deve entrar em `docs/seguranca/fase-3.md` ou num anexo do ADR 0011; se o formato de instância reprovar, `this`/`following` em série do Google viram `409` com mensagem, como já previsto.
+
 ## Desenvolvimento
 
 - `npm run dev` sobe o servidor e o Vite; abra `http://cupula.localhost:5173`. O proxy reescreve `Host` para `cupula.localhost:<porta da API>` e só troca o `Origin` do próprio front.
