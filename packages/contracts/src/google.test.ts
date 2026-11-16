@@ -9,7 +9,6 @@ import {
   GOOGLE_CONFLICT_WINNERS,
   GOOGLE_ERROR_CODES,
   GOOGLE_LIMITS,
-  GOOGLE_SCOPES,
   GOOGLE_SYNC_OUTCOMES,
   googleAccountStatusSchema,
   googleAccessRoleSchema,
@@ -28,7 +27,6 @@ import {
   googleDisconnectResultSchema,
   googleErrorCodeSchema,
   googleEventIdSchema,
-  googleScopeSchema,
   googleStatusSchema,
   googleSyncOutcomeSchema,
   googleSyncResultSchema,
@@ -72,7 +70,10 @@ const status: GoogleStatus = {
   status: 'connected',
   accountEmail: 'dono@example.com',
   connectedAt: FROM,
-  scopes: [...GOOGLE_SCOPES],
+  scopes: [
+    'https://www.googleapis.com/auth/calendar.events.owned',
+    'https://www.googleapis.com/auth/calendar.calendarlist.readonly',
+  ],
   lastSyncAt: FROM + 60_000,
   lastSyncResult: 'ok',
   error: null,
@@ -81,32 +82,6 @@ const status: GoogleStatus = {
   unsupportedSeries: 0,
   nextPollAt: FROM + GOOGLE_LIMITS.pollIntervalMs,
 };
-
-describe('google — escopos (2.1)', () => {
-  it('pede exatamente dois escopos, nesta ordem', () => {
-    expect(GOOGLE_SCOPES).toEqual([
-      'https://www.googleapis.com/auth/calendar.events.owned',
-      'https://www.googleapis.com/auth/calendar.calendarlist.readonly',
-    ]);
-    expect(GOOGLE_SCOPES).toHaveLength(2);
-    for (const scope of GOOGLE_SCOPES) {
-      expect(googleScopeSchema.safeParse(scope).success).toBe(true);
-    }
-  });
-
-  it('um terceiro escopo falha', () => {
-    expect(googleScopeSchema.safeParse('https://www.googleapis.com/auth/calendar').success).toBe(
-      false,
-    );
-    expect(
-      googleScopeSchema.safeParse('https://www.googleapis.com/auth/calendar.events').success,
-    ).toBe(false);
-    expect(googleScopeSchema.safeParse('openid').success).toBe(false);
-    expect(googleScopeSchema.safeParse('email').success).toBe(false);
-    expect(googleScopeSchema.safeParse('profile').success).toBe(false);
-    expect(googleScopeSchema.safeParse('').success).toBe(false);
-  });
-});
 
 describe('google — tetos (5.2)', () => {
   it('os números são os do contrato, congelados', () => {

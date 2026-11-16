@@ -3,12 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { and, eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import {
-  GOOGLE_LIMITS,
-  GOOGLE_SCOPES,
-  googleCalendarListSchema,
-  googleStatusSchema,
-} from '@cupula/contracts';
+import { GOOGLE_LIMITS, googleCalendarListSchema, googleStatusSchema } from '@cupula/contracts';
 import type { CalendarPalette, GoogleCalendarsInput } from '@cupula/contracts';
 import { openSecret } from '@cupula/crypto';
 import {
@@ -42,6 +37,7 @@ import type { OpenVault } from '../test-helpers.ts';
 import { createExporterService, EXPORT_DATA_FILE } from './exporter.ts';
 import { createGoogleAccountsService } from './google-accounts.ts';
 import type { GoogleAccountsService } from './google-accounts.ts';
+import { GOOGLE_SCOPES } from '../google/scopes.ts';
 
 /**
  * `GoogleAccountsService` (contrato da fase 3, tarefa B2 e seções 2.1–2.4, 2.9, 2.11, 4.2,

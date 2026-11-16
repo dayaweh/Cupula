@@ -1,7 +1,6 @@
 import {
   DEFAULT_SETTINGS,
   GOOGLE_LIMITS,
-  GOOGLE_SCOPES,
   PAGE_ATTACHED_LIMIT,
   TASK_VIEWS,
   agendaFeedQuerySchema,
@@ -78,6 +77,12 @@ import {
   type TaskSummary,
 } from '@cupula/contracts';
 import { vi } from 'vitest';
+
+/** Os dois escopos concedidos (contrato 2.1); literal para não puxar o domínio no front. */
+export const FAKE_GRANTED_SCOPES = [
+  'https://www.googleapis.com/auth/calendar.events.owned',
+  'https://www.googleapis.com/auth/calendar.calendarlist.readonly',
+] as const;
 
 /** Senha mestra do servidor de mentira. */
 export const FAKE_PASSWORD = 'uma frase bem comprida';
@@ -1170,7 +1175,7 @@ export class FakeApi {
     this.google.status = 'connected';
     this.google.accountEmail = accountEmail;
     this.google.connectedAt = this.now;
-    this.google.scopes = [...GOOGLE_SCOPES];
+    this.google.scopes = [...FAKE_GRANTED_SCOPES];
     this.google.error = null;
     this.google.nextPollAt = this.now + GOOGLE_LIMITS.pollIntervalMs;
   }

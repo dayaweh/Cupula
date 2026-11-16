@@ -19,7 +19,7 @@ O contrato da fase 3 fixa o resultado nas seções 2.1 a 2.11 e 6; este ADR regi
 
 ### 1. Escopo mínimo: dois escopos, e só calendários que o dono possui
 
-A conexão pede exatamente `https://www.googleapis.com/auth/calendar.events.owned` e `https://www.googleapis.com/auth/calendar.calendarlist.readonly`, nesta ordem, em `GOOGLE_SCOPES` (`packages/contracts/src/google.ts`). `buildAuthorizationUrl` recusa qualquer terceiro escopo, e o teste afirma a lista.
+A conexão pede exatamente `https://www.googleapis.com/auth/calendar.events.owned` e `https://www.googleapis.com/auth/calendar.calendarlist.readonly`, nesta ordem, em `GOOGLE_SCOPES` (`packages/domain/src/google/scopes.ts`). `buildAuthorizationUrl` recusa qualquer terceiro escopo, e o teste afirma a lista.
 
 Consequência direta: só entram calendários com `accessRole = 'owner'`. Calendário compartilhado aparece na tela de escolha, desabilitado, com o motivo escrito. O e-mail da conta sai do `id` do calendário `primary`, que é o próprio e-mail — sem `openid`/`email`/`profile`.
 

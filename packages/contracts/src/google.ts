@@ -9,29 +9,15 @@ import { idSchema, timestampSchema } from './common.ts';
  * nem o nome, nem o valor (2.3). O `access_token` vive só na memória do processo e o
  * `refresh_token` só existe cifrado no banco; a resposta de `GET …/status` não os enxerga.
  *
- * `GOOGLE_SCOPES` é a lista fechada de permissões pedidas (2.1) e `GOOGLE_LIMITS` reúne os
- * tetos usados pelo domínio, pelas rotas e pelo front, para os três lados lerem o mesmo
- * número.
+ * `GOOGLE_LIMITS` reúne os tetos usados pelo domínio, pelas rotas e pelo front, para os
+ * três lados lerem o mesmo número. A lista de escopos (2.1) vive em
+ * `packages/domain/src/google/scopes.ts`: o front importa este módulo, e nenhum endereço
+ * do Google pode entrar no bundle (S28).
  */
 
 // ---------------------------------------------------------------------------------------
 // Escopos, códigos e listas fechadas
 // ---------------------------------------------------------------------------------------
-
-/**
- * Os **dois únicos** escopos pedidos, nesta ordem (2.1). Pedir um terceiro é erro: o
- * `calendar` autoriza apagar calendário, o `calendar.events` alcança calendário de
- * terceiros e `openid`/`email`/`profile` não são necessários (o e-mail sai do
- * calendário `primary`).
- */
-export const GOOGLE_SCOPES = [
-  'https://www.googleapis.com/auth/calendar.events.owned',
-  'https://www.googleapis.com/auth/calendar.calendarlist.readonly',
-] as const;
-export type GoogleScope = (typeof GOOGLE_SCOPES)[number];
-
-/** Um escopo concedido ou pedido. Qualquer outro valor está fora do contrato. */
-export const googleScopeSchema = z.enum(GOOGLE_SCOPES);
 
 /**
  * Códigos fechados de erro da integração (2.5, 4.3 e 5.2). A tela traduz; a mensagem do

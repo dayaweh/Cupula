@@ -1,6 +1,6 @@
-import { GOOGLE_LIMITS, GOOGLE_SCOPES } from '@cupula/contracts';
+import { GOOGLE_LIMITS } from '@cupula/contracts';
 import { describe, expect, it } from 'vitest';
-import { FakeApi } from '../test/fake-api.ts';
+import { FAKE_GRANTED_SCOPES, FakeApi } from '../test/fake-api.ts';
 import { isApiError } from './client.ts';
 import {
   disconnectGoogle,
@@ -75,7 +75,7 @@ describe('cliente do Google: status e conexão', () => {
     expect(status.connected).toBe(true);
     expect(status.status).toBe('connected');
     expect(status.accountEmail).toBe('dono@exemplo.com');
-    expect(status.scopes).toEqual([...GOOGLE_SCOPES]);
+    expect(status.scopes).toEqual([...FAKE_GRANTED_SCOPES]);
     expect(status.nextPollAt).toBe(api.now + GOOGLE_LIMITS.pollIntervalMs);
     expect(status.calendars.total).toBe(1);
   });

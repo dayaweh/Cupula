@@ -1,10 +1,10 @@
-import { GOOGLE_SCOPES } from '@cupula/contracts';
 import { ValidationError } from '../errors.ts';
 import { requestGoogleJson } from './client.ts';
 import type { GoogleClientLogger } from './client.ts';
 import { GOOGLE_ENDPOINTS, isLoopbackHost } from './endpoints.ts';
 import type { GoogleEndpoints } from './endpoints.ts';
 import { GoogleApiError } from './errors.ts';
+import { GOOGLE_SCOPES } from './scopes.ts';
 
 /**
  * OAuth 2.0 com PKCE para app local (contrato da fase 3, 2.2, 4.1 e 6.2).

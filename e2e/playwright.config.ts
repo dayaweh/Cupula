@@ -29,8 +29,36 @@ const visualDataDir = path.join(dataDir, VISUAL_DATA_DIR_NAME);
 mkdirSync(visualDataDir, { recursive: true });
 process.env.CUPULA_E2E_NOTES_DATA_DIR = visualDataDir;
 
+/**
+ * Cofres das baselines de Integrações (fase 3), dentro da pasta da execução: um com as
+ * credenciais fictícias do falso (conectado/erro) e um sem credencial nenhuma (estado
+ * "não configurado", que só existe quando o processo sobe sem `GOOGLE_CLIENT_*`).
+ */
+const integracoesVisualDataDir = path.join(dataDir, 'integracoes-visuais');
+const integracoesSemCredencialDataDir = path.join(dataDir, 'integracoes-sem-credencial');
+mkdirSync(integracoesVisualDataDir, { recursive: true });
+mkdirSync(integracoesSemCredencialDataDir, { recursive: true });
+
 /** Arquivo das baselines visuais de Anotações: só os projetos `notas-*` o executam. */
 const NOTAS_VISUAL_MATCH = /91-regressao-visual-anotacoes\.spec\.ts/;
+
+/**
+ * Baselines visuais da fase 3 (Integrações do Google). Projeto próprio, com cofre próprio,
+ * porque os estados fotografados (conectado e erro) dependem de uma conta sincronizada contra
+ * o servidor falso — e não podem depender do que os fluxos de outras suítes deixaram no cofre.
+ */
+const INTEGRACOES_VISUAL_MATCH = /93-regressao-visual-google\.spec\.ts/;
+
+/** Portas do e2e da fase 3. O falso usa a porta fixa do contrato (6.9); as outras são nossas. */
+const GOOGLE_FAKE_PORT = 4452;
+const INTEGRACOES_VISUAL_PORT = 4453;
+const INTEGRACOES_VISUAL_FAKE_PORT = 4454;
+const INTEGRACOES_SEM_CREDENCIAL_PORT = 4455;
+
+const INTEGRACOES_VISUAL_URL = `http://cupula.localhost:${String(INTEGRACOES_VISUAL_PORT)}`;
+const INTEGRACOES_SEM_CREDENCIAL_URL = `http://cupula.localhost:${String(
+  INTEGRACOES_SEM_CREDENCIAL_PORT,
+)}`;
 
 /**
  * Restos de execuções interrompidas: o Playwright pode encerrar o servidor à força no
@@ -84,12 +112,12 @@ export default defineConfig({
   projects: [
     {
       name: 'desktop',
-      testIgnore: NOTAS_VISUAL_MATCH,
+      testIgnore: [NOTAS_VISUAL_MATCH, INTEGRACOES_VISUAL_MATCH],
       use: { viewport: { width: 1280, height: 800 } },
     },
     {
       name: 'mobile',
-      testIgnore: NOTAS_VISUAL_MATCH,
+      testIgnore: [NOTAS_VISUAL_MATCH, INTEGRACOES_VISUAL_MATCH],
       use: {
         viewport: { width: 390, height: 844 },
         deviceScaleFactor: 1,
@@ -118,10 +146,23 @@ export default defineConfig({
         hasTouch: true,
       },
     },
+    // Baselines visuais de Integrações (fase 3). As duas larguras são capturadas dentro do
+    // próprio spec (`test.use` por bloco), como em `92`, para o cofre e o servidor falso
+    // viverem uma única vez. O estado "não configurado" usa o servidor sem credencial.
+    {
+      name: 'integracoes-visual',
+      testMatch: INTEGRACOES_VISUAL_MATCH,
+      use: {
+        baseURL: INTEGRACOES_VISUAL_URL,
+        viewport: { width: 1280, height: 800 },
+      },
+    },
   ],
   webServer: [
     {
       // O front é servido de `apps/web/dist`; o build garante que o teste vê o código atual.
+      // As variáveis do Google apontam para o servidor falso (contrato 6.9): `google.spec.ts`
+      // conecta e sincroniza de verdade, sem nenhuma rede externa.
       command: 'npm run build -w @cupula/web && node apps/server/src/main.ts',
       cwd: REPO_ROOT,
       url: `${BASE_URL}/api/v1/status`,
@@ -132,6 +173,10 @@ export default defineConfig({
       env: {
         CUPULA_PORT: String(PORT),
         CUPULA_DATA_DIR: dataDir,
+        CUPULA_E2E: '1',
+        CUPULA_GOOGLE_TEST_ENDPOINTS: `http://127.0.0.1:${String(GOOGLE_FAKE_PORT)}`,
+        GOOGLE_CLIENT_ID: 'test-client-id',
+        GOOGLE_CLIENT_SECRET: 'test-client-secret', // scan-secrets: allow (valor fictício do falso)
       },
     },
     {
@@ -146,6 +191,40 @@ export default defineConfig({
       env: {
         CUPULA_PORT: String(NOTES_VISUAL_PORT),
         CUPULA_DATA_DIR: visualDataDir,
+      },
+    },
+    {
+      // Cofre das baselines de Integrações, com as credenciais fictícias: o cartão conectado
+      // e o cartão com erro são fotografados depois de conectar e sincronizar com o falso da
+      // porta 4454 (que o próprio spec sobe no `beforeAll`).
+      command: 'node apps/server/src/main.ts',
+      cwd: REPO_ROOT,
+      url: `${INTEGRACOES_VISUAL_URL}/api/v1/status`,
+      reuseExistingServer: false,
+      timeout: 180_000,
+      stdout: 'pipe',
+      stderr: 'pipe',
+      env: {
+        CUPULA_PORT: String(INTEGRACOES_VISUAL_PORT),
+        CUPULA_DATA_DIR: integracoesVisualDataDir,
+        CUPULA_E2E: '1',
+        CUPULA_GOOGLE_TEST_ENDPOINTS: `http://127.0.0.1:${String(INTEGRACOES_VISUAL_FAKE_PORT)}`,
+        GOOGLE_CLIENT_ID: 'test-client-id',
+        GOOGLE_CLIENT_SECRET: 'test-client-secret', // scan-secrets: allow (valor fictício do falso)
+      },
+    },
+    {
+      // Sem `GOOGLE_CLIENT_*`: é o estado 7.3 "sem .env", que não existe em outro servidor.
+      command: 'node apps/server/src/main.ts',
+      cwd: REPO_ROOT,
+      url: `${INTEGRACOES_SEM_CREDENCIAL_URL}/api/v1/status`,
+      reuseExistingServer: false,
+      timeout: 180_000,
+      stdout: 'pipe',
+      stderr: 'pipe',
+      env: {
+        CUPULA_PORT: String(INTEGRACOES_SEM_CREDENCIAL_PORT),
+        CUPULA_DATA_DIR: integracoesSemCredencialDataDir,
       },
     },
   ],

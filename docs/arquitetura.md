@@ -370,7 +370,7 @@ Contrato em `docs/contratos/fase-3.md`; segurança em `docs/seguranca/fase-3.md`
 
 ### Escopo e decisão 12
 
-- **Dois escopos, nesta ordem**: `https://www.googleapis.com/auth/calendar.events.owned` e `https://www.googleapis.com/auth/calendar.calendarlist.readonly`, em `GOOGLE_SCOPES` (`packages/contracts/src/google.ts`). Pedir um terceiro falha em `buildAuthorizationUrl` — não existe caminho com `calendar`, `calendar.events`, `openid`, `email` ou `profile`.
+- **Dois escopos, nesta ordem**: `https://www.googleapis.com/auth/calendar.events.owned` e `https://www.googleapis.com/auth/calendar.calendarlist.readonly`, em `GOOGLE_SCOPES` (`packages/domain/src/google/scopes.ts`). Pedir um terceiro falha em `buildAuthorizationUrl` — não existe caminho com `calendar`, `calendar.events`, `openid`, `email` ou `profile`.
 - Consequência direta: **só calendários com `accessRole = 'owner'`** podem ser escolhidos. Compartilhado com você como `writer`/`reader` aparece na lista com `selectable: false` e o motivo escrito; marcar responde `400`.
 - **Só evento de calendário-espelho vai ao Google.** Tarefa, rotina, lembrete, hábito, vencimento, aniversário e viagem continuam locais; não existe campo "enviar ao Google" e a fila só aceita `entity = event`. O teste I20/S31 afirma que uma rodada inteira de uso local gera zero requisição.
 - **Zero dependência nova**: `fetch` nativo, `AbortSignal.timeout`, `URL`/`URLSearchParams`, `node:crypto` e o que já existia (`packages/crypto`, `calendar-time.ts`, `recurrence.ts`, `core.mutate`, `activity_log`). `googleapis` (~246 MB), `@googleapis/calendar` e `google-auth-library` foram avaliados e recusados; `packages/domain/package.json` não mudou.
@@ -519,6 +519,7 @@ Onde os dois divergem, vale o código. Estas são as diferenças encontradas:
 - **Não há gatilho `focus` separado.** O tipo `GoogleRunOptions.trigger` aceita `'focus'`, mas nada passa esse valor: o foco da janela chama o mesmo `POST …/sync` do botão (`trigger: 'manual'`), como já previsto em 2.5.
 - **`403 insufficientPermissions` é de conta, não de item.** O contrato 2.5 o lista entre os erros permanentes "para aquele item"; o 6.7 e o código o tratam como erro de conta (`reconnect_required` + aviso no sino, rodada termina), junto com `401` pós-renovação e `revoked`. O contrato se contradiz, e o código segue o 6.7.
 - **Importar exportação não marca a conta na hora.** O contrato (2.3) diz que a conta fica `reconnect_required` porque a subchave não viaja; o importador (`Vault.setupFromExport`) copia a linha com `status='connected'`, e a marca só aparece na primeira tentativa de `refresh`, quando o cipher não abre. O efeito final é o prometido, mas não no instante da importação.
+- **`GOOGLE_SCOPES` mora no domínio.** O contrato (2.1/5.2) a põe em `@cupula/contracts`; o front importa esse pacote e o e2e S28 achou `googleapis.com` no bundle. A lista e o `googleScopeSchema` foram para `packages/domain/src/google/scopes.ts`, que só o servidor importa.
 - **`listCalendars` pagina no máximo duas vezes.** O contrato (4.1/2.9) fala em paginação; o cliente pede `maxResults=250` e aceita uma segunda página, porque 250 é o teto do `calendarList` — a segunda página só serve para completar o teto.
 
 ### Limitações conhecidas da fase 3

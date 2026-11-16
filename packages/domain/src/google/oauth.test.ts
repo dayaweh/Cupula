@@ -1,4 +1,3 @@
-import { GOOGLE_SCOPES } from '@cupula/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   FAKE_GOOGLE_CLIENT_ID,
@@ -11,6 +10,7 @@ import { ValidationError } from '../errors.ts';
 import { GoogleApiError } from './errors.ts';
 import { buildAuthorizationUrl, exchangeCode, refreshAccessToken, revokeToken } from './oauth.ts';
 import type { TokenSet } from './oauth.ts';
+import { GOOGLE_SCOPES } from './scopes.ts';
 
 /**
  * OAuth com PKCE contra o servidor falso (contrato da fase 3, 2.2, 6.1, 6.2 e S20).

@@ -3,7 +3,6 @@ import { and, asc, eq, inArray, isNull, max, sql } from 'drizzle-orm';
 import {
   CALENDAR_PALETTES,
   GOOGLE_LIMITS,
-  GOOGLE_SCOPES,
   LIMITS,
   googleAccessRoleSchema,
   googleCalendarIdSchema,
@@ -56,6 +55,7 @@ import { createPkcePair, newState } from '../google/pkce.ts';
 import type { RandomBytes } from '../google/pkce.ts';
 import { createRemindersService } from './reminders.ts';
 import { accessTokenStore } from './google-token-store.ts';
+import { GOOGLE_SCOPES } from '../google/scopes.ts';
 
 /**
  * `GoogleAccountsService` (contrato da fase 3, seções 2.1–2.4, 2.9, 2.11, 4.2, 6.1–6.4 e B2).
