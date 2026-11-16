@@ -171,13 +171,20 @@ describe('backup', () => {
     env.vault.close();
 
     // Simula um banco da versão anterior: desfaz as migrações 0002 a 0004 (o mapa de busca,
-    // o preenchimento e as tabelas de Anotações) e a 0006 (Agenda), mantendo o índice FTS
-    // antigo, que a 0003 deve reaproveitar. O rebuild de `links` da 0004 recria a própria
-    // tabela e os índices, então não precisa ser desfeito aqui.
+    // o preenchimento e as tabelas de Anotações), a 0006 (Agenda) e a 0009 (Google
+    // Calendar), mantendo o índice FTS antigo, que a 0003 deve reaproveitar. O rebuild de
+    // `links` da 0004 recria a própria tabela e os índices, então não precisa ser desfeito aqui.
     const handle = await rawHandle(env.dataDir);
     handle.sqlite.exec('DROP TABLE search_docs');
     handle.sqlite.exec('ALTER TABLE activity_log DROP COLUMN undoable');
     for (const table of [
+      // Google Calendar (0009): as filhas antes da conta e de `calendars`/`events`.
+      'calendar_account_calendars',
+      'calendar_outbox',
+      'calendar_sync_conflicts',
+      'calendar_mirror_series',
+      'calendar_oauth_states',
+      'calendar_accounts',
       // Agenda (0006) antes de `pages`, que é referenciada por eventos, tarefas e rotinas.
       'event_exceptions',
       'events',

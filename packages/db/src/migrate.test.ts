@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { hasPendingMigrations, migrate, MIGRATIONS_FOLDER, MIGRATIONS_TABLE } from './migrate.ts';
 import type { DatabaseHandle } from './open.ts';
 import {
+  calendarAccounts,
+  calendarOutbox,
   calendars,
   events,
   jobs,
@@ -51,6 +53,12 @@ const CONTRACT_TABLES = [
   'routines',
   'routine_steps',
   'routine_checks',
+  'calendar_accounts',
+  'calendar_account_calendars',
+  'calendar_oauth_states',
+  'calendar_outbox',
+  'calendar_sync_conflicts',
+  'calendar_mirror_series',
 ];
 
 function columnNames(handle: DatabaseHandle, table: string): string[] {
@@ -96,6 +104,24 @@ function countRows(handle: DatabaseHandle, table: string): number {
   return Number(handle.sqlite.prepare(`SELECT count(*) FROM "${table}"`).pluck().get() ?? 0);
 }
 
+/**
+ * SQL de `events`/`event_exceptions` sem as colunas que a `0009` acrescenta. Deixa os
+ * testes das migrações anteriores compararem o antes e o depois da tabela mesmo quando
+ * rodam depois da `0009`: a única diferença permitida é a coluna nova no fim.
+ */
+function withoutGoogleColumns(table: string, sql: string): string {
+  if (table === 'events') {
+    return sql.replace(', `google_sync_hash` text', '');
+  }
+  if (table === 'event_exceptions') {
+    return sql.replace(
+      ", `google_event_id` text, `google_etag` text, `google_sync_hash` text, `origin` text DEFAULT 'local' NOT NULL",
+      '',
+    );
+  }
+  return sql;
+}
+
 /** Mapa `nome → SQL` das tabelas que existem no banco, para comparar antes e depois. */
 function tableSqlMap(handle: DatabaseHandle): Map<string, string> {
   const rows = handle.sqlite
@@ -126,7 +152,7 @@ describe('migrate', () => {
 
   it('aplica do zero e não reaplica', () => {
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 9 });
+    expect(migrate(handle)).toEqual({ applied: 10 });
     expect(hasPendingMigrations(handle)).toBe(false);
     expect(migrate(handle)).toEqual({ applied: 0 });
   });
@@ -167,7 +193,7 @@ describe('migrate', () => {
     insertDoc.run('tag', tagId, userId, 'Viagem', 'passaporte');
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 7 });
+    expect(migrate(handle)).toEqual({ applied: 8 });
     expect(hasPendingMigrations(handle)).toBe(false);
 
     // Nada de dado existente foi perdido.
@@ -334,7 +360,7 @@ describe('migrate', () => {
     }
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 5 });
+    expect(migrate(handle)).toEqual({ applied: 6 });
     expect(hasPendingMigrations(handle)).toBe(false);
 
     // Nenhuma linha saiu de nenhuma tabela.
@@ -566,7 +592,7 @@ describe('migrate', () => {
       .get();
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 3 });
+    expect(migrate(handle)).toEqual({ applied: 4 });
     expect(hasPendingMigrations(handle)).toBe(false);
 
     // Nenhuma linha saiu de nenhuma tabela anterior.
@@ -819,7 +845,7 @@ describe('migrate', () => {
       .get();
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 2 });
+    expect(migrate(handle)).toEqual({ applied: 3 });
     expect(hasPendingMigrations(handle)).toBe(false);
 
     // Nenhuma linha saiu de nenhuma tabela anterior.
@@ -838,13 +864,15 @@ describe('migrate', () => {
     }
 
     // Só `tasks` mudou, e só ganhou colunas: nada de reconstrução de tabela. A rodada aplica
-    // 0007 e 0008 juntas (o migrador vai até a última), então as três colunas saem da conta.
+    // 0007, 0008 e 0009 juntas (o migrador vai até a última), então as colunas de `tasks`
+    // saem da conta aqui, e as de `events`/`event_exceptions` (0009) saem por
+    // `withoutGoogleColumns` — a 0009 tem teste próprio logo abaixo.
     const tablesAfter = tableSqlMap(handle);
     for (const [name, sql] of tablesBefore) {
       if (name === 'tasks') {
         continue;
       }
-      expect(tablesAfter.get(name), name).toBe(sql);
+      expect(withoutGoogleColumns(name, tablesAfter.get(name) ?? ''), name).toBe(sql);
     }
     expect(
       tablesAfter
@@ -963,17 +991,18 @@ describe('migrate', () => {
       .get();
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 1 });
+    expect(migrate(handle)).toEqual({ applied: 2 });
     expect(hasPendingMigrations(handle)).toBe(false);
 
-    // Nenhuma linha saiu e nenhuma tabela foi reconstruída.
+    // Nenhuma linha saiu e nenhuma tabela foi reconstruída. As colunas da 0009 em
+    // `events`/`event_exceptions` também chegam nesta rodada e saem da conta aqui.
     expect(countRows(handle, 'tasks')).toBe(4);
     const tablesAfter = tableSqlMap(handle);
     for (const [name, sql] of tablesBefore) {
       if (name === 'tasks') {
         continue;
       }
-      expect(tablesAfter.get(name), name).toBe(sql);
+      expect(withoutGoogleColumns(name, tablesAfter.get(name) ?? ''), name).toBe(sql);
     }
     expect(tablesAfter.get('tasks')).not.toContain('__new_');
     expect(
@@ -1010,6 +1039,335 @@ describe('migrate', () => {
         .join(' | '),
     ).toContain('tasks_order_idx');
     expect(handle.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  });
+
+  it('aplica 0009 (Google Calendar) sobre banco 0008 com dados sem perder linha nem reconstruir tabela', () => {
+    // Instalação em uso na fase 2: todas as áreas já têm dado quando a 0009 chega.
+    applyMigrationsUpTo(handle, 9);
+
+    const now = 1_700_000_000_000;
+    const userId = '018f0000-0000-7000-8000-000000000500';
+    const pageId = '018f0000-0000-7000-8000-000000000501';
+    const calendarId = '018f0000-0000-7000-8000-000000000502';
+    const seriesId = '018f0000-0000-7000-8000-000000000503';
+    const googleEventId = '018f0000-0000-7000-8000-000000000504';
+    const overrideId = '018f0000-0000-7000-8000-000000000505';
+    const cancelledId = '018f0000-0000-7000-8000-000000000506';
+    const taskId = '018f0000-0000-7000-8000-000000000507';
+    const routineId = '018f0000-0000-7000-8000-000000000508';
+    const stepId = '018f0000-0000-7000-8000-000000000509';
+
+    handle.sqlite
+      .prepare(
+        `INSERT INTO users (id, created_at, updated_at, display_name, locale, timezone)
+         VALUES (?, ?, ?, 'Pessoa', 'pt-BR', 'America/Sao_Paulo')`,
+      )
+      .run(userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO pages (id, user_id, created_at, updated_at, title, title_key)
+         VALUES (?, ?, ?, ?, 'Diário', 'diario')`,
+      )
+      .run(pageId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO page_contents
+           (id, user_id, created_at, updated_at, page_id, content_json, content_text, content_bytes, content_hash)
+         VALUES (?, ?, ?, ?, ?, '{"type":"doc"}', 'texto da nota', 14, 'hash-1')`,
+      )
+      .run('018f0000-0000-7000-8000-00000000050a', userId, now, now, pageId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO page_versions
+           (id, user_id, created_at, updated_at, page_id, title, content_json, kind, actor_type, revision, size)
+         VALUES (?, ?, ?, ?, ?, 'Diário', '{"type":"doc"}', 'manual', 'user', 1, 14)`,
+      )
+      .run('018f0000-0000-7000-8000-00000000050b', userId, now, now, pageId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO calendars (id, user_id, created_at, updated_at, name, palette)
+         VALUES (?, ?, ?, ?, 'Pessoal', 'blue')`,
+      )
+      .run(calendarId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO events
+           (id, user_id, created_at, updated_at, calendar_id, title, start_at, end_at, time_zone, rrule)
+         VALUES (?, ?, ?, ?, ?, 'Alongar', ?, ?, 'America/Sao_Paulo', 'FREQ=DAILY')`,
+      )
+      .run(seriesId, userId, now, now, calendarId, now + 3_600_000, now + 5_400_000);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO events
+           (id, user_id, created_at, updated_at, calendar_id, title, start_at, end_at, time_zone, origin, google_event_id)
+         VALUES (?, ?, ?, ?, ?, 'Consulta', ?, ?, 'America/Sao_Paulo', 'google', 'g-1')`,
+      )
+      .run(googleEventId, userId, now, now, calendarId, now + 7_200_000, now + 10_800_000);
+    const insertException = handle.sqlite.prepare(
+      `INSERT INTO event_exceptions
+         (id, user_id, created_at, updated_at, event_id, recurrence_at, kind, title)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    insertException.run(
+      overrideId,
+      userId,
+      now,
+      now,
+      seriesId,
+      now + 3_600_000,
+      'override',
+      'Outro',
+    );
+    insertException.run(
+      cancelledId,
+      userId,
+      now,
+      now,
+      seriesId,
+      now + 90_000_000,
+      'cancelled',
+      null,
+    );
+    handle.sqlite
+      .prepare(
+        `INSERT INTO tasks (id, user_id, created_at, updated_at, title, due_date, status, priority, position)
+         VALUES (?, ?, ?, ?, 'Pagar conta', '2026-11-15', 'open', 'high', 0)`,
+      )
+      .run(taskId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO routines (id, user_id, created_at, updated_at, title, start_time, duration_minutes, days_of_week, position)
+         VALUES (?, ?, ?, ?, 'Rotina da manhã', '07:00', 60, '1,2,3,4,5', 0)`,
+      )
+      .run(routineId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO routine_steps (id, user_id, created_at, updated_at, routine_id, title, position)
+         VALUES (?, ?, ?, ?, ?, 'Beber água', 0)`,
+      )
+      .run(stepId, userId, now, now, routineId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO routine_checks (id, user_id, created_at, updated_at, routine_id, step_id, day, checked_at)
+         VALUES (?, ?, ?, ?, ?, ?, '2026-11-16', ?)`,
+      )
+      .run('018f0000-0000-7000-8000-00000000050c', userId, now, now, routineId, stepId, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO reminders
+           (id, user_id, created_at, updated_at, entity_type, entity_id, occurrence_at, title, due_at, status)
+         VALUES (?, ?, ?, ?, 'event', ?, ?, 'Alongar', ?, 'pending')`,
+      )
+      .run(
+        '018f0000-0000-7000-8000-00000000050d',
+        userId,
+        now,
+        now,
+        seriesId,
+        now + 3_600_000,
+        now + 3_000_000,
+      );
+    handle.sqlite
+      .prepare(
+        `INSERT INTO activity_log
+           (id, user_id, created_at, updated_at, actor_type, action, entity_type, entity_id, summary)
+         VALUES (?, ?, ?, ?, 'user', 'create', 'event', ?, 'Evento criado')`,
+      )
+      .run('018f0000-0000-7000-8000-00000000050e', userId, now, now, seriesId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO jobs (id, user_id, created_at, updated_at, kind, run_at, status, attempts)
+         VALUES (?, ?, ?, ?, 'agenda.reminder_horizon', ?, 'pending', 0)`,
+      )
+      .run('018f0000-0000-7000-8000-00000000050f', userId, now, now, now + 1000);
+
+    const tablesBefore = tableSqlMap(handle);
+    const eventsRootPageBefore = handle.sqlite
+      .prepare("SELECT rootpage FROM sqlite_master WHERE type = 'table' AND name = 'events'")
+      .pluck()
+      .get();
+    const exceptionsRootPageBefore = handle.sqlite
+      .prepare(
+        "SELECT rootpage FROM sqlite_master WHERE type = 'table' AND name = 'event_exceptions'",
+      )
+      .pluck()
+      .get();
+
+    expect(hasPendingMigrations(handle)).toBe(true);
+    expect(migrate(handle)).toEqual({ applied: 1 });
+    expect(hasPendingMigrations(handle)).toBe(false);
+
+    // Nenhuma linha saiu de nenhuma tabela que já existia.
+    const expectedCounts: Record<string, number> = {
+      users: 1,
+      pages: 1,
+      page_contents: 1,
+      page_versions: 1,
+      calendars: 1,
+      events: 2,
+      event_exceptions: 2,
+      tasks: 1,
+      routines: 1,
+      routine_steps: 1,
+      routine_checks: 1,
+      reminders: 1,
+      activity_log: 1,
+      jobs: 1,
+    };
+    for (const [table, expected] of Object.entries(expectedCounts)) {
+      expect(countRows(handle, table), table).toBe(expected);
+    }
+
+    // Nenhuma tabela existente foi reconstruída: o SQL guardado só ganhou as colunas novas
+    // de `events` e `event_exceptions`, e o `rootpage` das duas continua o mesmo.
+    const tablesAfter = tableSqlMap(handle);
+    for (const [name, sql] of tablesBefore) {
+      expect(withoutGoogleColumns(name, tablesAfter.get(name) ?? ''), name).toBe(sql);
+      expect(tablesAfter.get(name), name).not.toContain('__new_');
+    }
+    expect(tablesAfter.get('events')).toContain(', `google_sync_hash` text');
+    expect(tablesAfter.get('event_exceptions')).toContain(
+      ", `origin` text DEFAULT 'local' NOT NULL",
+    );
+    expect(
+      handle.sqlite
+        .prepare("SELECT rootpage FROM sqlite_master WHERE type = 'table' AND name = 'events'")
+        .pluck()
+        .get(),
+    ).toBe(eventsRootPageBefore);
+    expect(
+      handle.sqlite
+        .prepare(
+          "SELECT rootpage FROM sqlite_master WHERE type = 'table' AND name = 'event_exceptions'",
+        )
+        .pluck()
+        .get(),
+    ).toBe(exceptionsRootPageBefore);
+
+    // As exceções antigas continuam com o conteúdo e ganham `origin = 'local'` com os três
+    // campos remotos nulos; `google_sync_hash` dos eventos nasce nulo (sem backfill).
+    expect(
+      handle.sqlite
+        .prepare(
+          `SELECT id, event_id, recurrence_at, kind, title, origin, google_event_id,
+                  google_etag, google_sync_hash
+             FROM event_exceptions ORDER BY recurrence_at`,
+        )
+        .all(),
+    ).toEqual([
+      {
+        id: overrideId,
+        event_id: seriesId,
+        recurrence_at: now + 3_600_000,
+        kind: 'override',
+        title: 'Outro',
+        origin: 'local',
+        google_event_id: null,
+        google_etag: null,
+        google_sync_hash: null,
+      },
+      {
+        id: cancelledId,
+        event_id: seriesId,
+        recurrence_at: now + 90_000_000,
+        kind: 'cancelled',
+        title: null,
+        origin: 'local',
+        google_event_id: null,
+        google_etag: null,
+        google_sync_hash: null,
+      },
+    ]);
+    expect(
+      handle.sqlite.prepare('SELECT google_sync_hash FROM events ORDER BY id').pluck().all(),
+    ).toEqual([null, null]);
+
+    // Tabelas novas nascem vazias e com as chaves estrangeiras coerentes.
+    for (const table of [
+      'calendar_accounts',
+      'calendar_account_calendars',
+      'calendar_oauth_states',
+      'calendar_outbox',
+      'calendar_sync_conflicts',
+      'calendar_mirror_series',
+    ]) {
+      expect(countRows(handle, table), table).toBe(0);
+    }
+    expect(handle.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+
+    // Índices parciais da fase 3, com a condição que os torna parciais.
+    expect(indexSql(handle, 'calendar_accounts_provider_uq')).toMatch(/^CREATE UNIQUE INDEX/);
+    expect(indexSql(handle, 'calendar_accounts_provider_uq')).toContain(
+      '(`user_id`,`provider`) WHERE "deleted_at" is null',
+    );
+    expect(indexSql(handle, 'calendar_accounts_poll_idx')).toContain(
+      '(`user_id`,`next_attempt_at`) WHERE "deleted_at" is null and "status" = \'connected\'',
+    );
+    expect(indexSql(handle, 'calendar_account_calendars_uq')).toMatch(/^CREATE UNIQUE INDEX/);
+    expect(indexSql(handle, 'calendar_account_calendars_uq')).toContain(
+      '(`user_id`,`account_id`,`google_calendar_id`) WHERE "deleted_at" is null',
+    );
+    expect(indexSql(handle, 'calendar_account_calendars_selected_idx')).toContain(
+      'WHERE "is_selected" = 1 and "deleted_at" is null',
+    );
+    expect(indexSql(handle, 'calendar_oauth_states_hash_uq')).toMatch(/^CREATE UNIQUE INDEX/);
+    expect(indexSql(handle, 'calendar_oauth_states_hash_uq')).toContain(
+      'WHERE "consumed_at" is null and "deleted_at" is null',
+    );
+    expect(indexSql(handle, 'calendar_oauth_states_expiry_idx')).toContain(
+      'WHERE "deleted_at" is null',
+    );
+    expect(indexSql(handle, 'calendar_outbox_pending_uq')).toMatch(/^CREATE UNIQUE INDEX/);
+    expect(indexSql(handle, 'calendar_outbox_pending_uq')).toContain(
+      '(`user_id`,`event_id`) WHERE "done_at" is null',
+    );
+    expect(indexSql(handle, 'calendar_outbox_due_idx')).toContain(
+      '(`user_id`,`next_attempt_at`,`id`) WHERE "done_at" is null',
+    );
+    expect(indexSql(handle, 'calendar_sync_conflicts_recent_idx')).toContain('"resolved_at" desc');
+    expect(indexSql(handle, 'calendar_sync_conflicts_event_idx')).toContain(
+      '(`user_id`,`event_id`,`resolved_at`)',
+    );
+    expect(indexSql(handle, 'calendar_mirror_series_uq')).toMatch(/^CREATE UNIQUE INDEX/);
+    expect(indexSql(handle, 'calendar_mirror_series_uq')).toContain(
+      '(`user_id`,`calendar_id`,`google_event_id`) WHERE "deleted_at" is null',
+    );
+
+    // O índice único de pendência coalesce a fila: uma linha por evento enquanto não resolvida.
+    const [account] = handle.db
+      .insert(calendarAccounts)
+      .values({ userId, provider: 'google', createdAt: now, updatedAt: now })
+      .returning()
+      .all();
+    expect(account?.status).toBe('disconnected');
+    expect(account?.consecutiveFailures).toBe(0);
+    expect(account?.scanWatermark).toBe(0);
+    expect(account?.revocationPending).toBe(false);
+    expect(() =>
+      handle.db
+        .insert(calendarAccounts)
+        .values({ userId, provider: 'google', createdAt: now, updatedAt: now })
+        .run(),
+    ).toThrow(/UNIQUE/);
+
+    const outboxRow = {
+      userId,
+      accountId: account?.id ?? '',
+      calendarId,
+      eventId: seriesId,
+      operation: 'upsert' as const,
+      nextAttemptAt: now,
+      createdAt: now,
+      updatedAt: now,
+    };
+    const [pending] = handle.db.insert(calendarOutbox).values(outboxRow).returning().all();
+    expect(() => handle.db.insert(calendarOutbox).values(outboxRow).run()).toThrow(/UNIQUE/);
+    handle.db
+      .update(calendarOutbox)
+      .set({ doneAt: now + 1 })
+      .where(eq(calendarOutbox.id, pending?.id ?? ''))
+      .run();
+    expect(() => handle.db.insert(calendarOutbox).values(outboxRow).run()).not.toThrow();
   });
 
   it('cria todas as tabelas do contrato com as colunas padrão', () => {

@@ -102,6 +102,8 @@ export const events = sqliteTable(
     googleEtag: text('google_etag'),
     googleRecurringEventId: text('google_recurring_event_id'),
     externalUpdatedAt: integer('external_updated_at'),
+    // Fase 3 (2.5 e 2.7): hash do conteúdo enviável; decide "precisa enviar?" e corta o laço.
+    googleSyncHash: text('google_sync_hash'),
   },
   (t) => [
     // Faixa e ordenação do feed: um único caminho de índice para `start_at`.
@@ -149,6 +151,14 @@ export const eventExceptions = sqliteTable(
     timeZone: text('time_zone'),
     travelMinutes: integer('travel_minutes'),
     status: text('status', { enum: EVENT_STATUSES }),
+    // Fase 3 (3.2): exceção é um evento próprio no Google e ganha identidade remota.
+    googleEventId: text('google_event_id'),
+    googleEtag: text('google_etag'),
+    googleSyncHash: text('google_sync_hash'),
+    // Quem manda nesta exceção. Sem `CHECK` de propósito: acrescentar constraint no SQLite
+    // exige reconstruir a tabela, e a 0009 não reconstrói nenhuma (3.3). A lista fechada
+    // continua valendo pelo tipo `AgendaOrigin`.
+    origin: text('origin', { enum: AGENDA_ORIGINS }).notNull().default('local'),
   },
   (t) => [
     uniqueIndex('event_exceptions_uq').on(t.userId, t.eventId, t.recurrenceAt).where(notDeletedSql),

@@ -8,3 +8,4 @@ export * from './system.ts';
 export * from './search.ts';
 export * from './notes.ts';
 export * from './agenda.ts';
+export * from './google.ts';
