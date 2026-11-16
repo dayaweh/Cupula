@@ -3,6 +3,7 @@
   "include": [
     "packages/*/src",
     "apps/server/src",
+    "test-support",
     "scripts",
     "*.config.ts",
     "packages/*/*.config.ts"
