@@ -147,3 +147,118 @@ export function localDateTimeInput(offsetMs: number): string {
 export async function freezeClock(page: Page): Promise<void> {
   await page.clock.setFixedTime(new Date('2026-11-14T13:00:00.000Z'));
 }
+
+/** Relógio fixo num instante escolhido (as baselines do calendário usam um mês só delas). */
+export async function freezeClockAt(page: Page, iso: string): Promise<void> {
+  await page.clock.setFixedTime(new Date(iso));
+}
+
+/** `AAAA-MM-DD` no fuso de São Paulo para daqui a `offsetMs` (prazo e dia do feed). */
+export function localDayInput(offsetMs = 0): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date(Date.now() + offsetMs));
+  const get = (type: string): string => parts.find((part) => part.type === type)?.value ?? '00';
+  return `${get('year')}-${get('month')}-${get('day')}`;
+}
+
+/* ------------------------------------------------------------------------------------------------
+ * Semeadura pela API
+ *
+ * Os fluxos visíveis (diálogo, arrasto, escopo, checklist, paleta) são feitos na tela; o que é
+ * só pré-requisito — um segundo calendário, uma série com `COUNT`, os passos da rotina — entra
+ * pela API para o teste falhar no que ele se propõe a provar, e não em dez cliques de preparação.
+ * Toda resposta é conferida campo a campo: nada de `any` nem de ler JSON sem forma.
+ * ---------------------------------------------------------------------------------------------- */
+
+/** Objeto JSON simples (nem `null`, nem lista) — guarda de tipo para respostas e itens. */
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** Lista JSON — guarda de tipo que evita `any` do `Array.isArray`. */
+export function isList(value: unknown): value is readonly unknown[] {
+  return Array.isArray(value);
+}
+
+/** Objeto JSON simples (nem `null`, nem lista). */
+function expectRecord(value: unknown, what: string): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new Error(`Resposta inesperada de ${what}: não é um objeto JSON.`);
+  }
+  const record: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value)) record[key] = item;
+  return record;
+}
+
+/** Lista JSON de uma resposta da API, conferida em tempo de execução. */
+function expectArray(value: unknown, what: string): unknown[] {
+  if (!Array.isArray(value)) {
+    throw new Error(`Resposta inesperada de ${what}: não é uma lista JSON.`);
+  }
+  return value;
+}
+
+/** `id` de um corpo já criado (evento, tarefa, rotina, lembrete ou página). */
+export function idFrom(body: Record<string, unknown>, what: string): string {
+  const id = body['id'];
+  if (typeof id !== 'string' || id.length === 0) {
+    throw new Error(`Resposta de ${what} sem id.`);
+  }
+  return id;
+}
+
+/** `GET` autenticado pelo cookie da página; devolve o corpo como objeto. */
+export async function apiGet(page: Page, target: string): Promise<Record<string, unknown>> {
+  const response = await page.request.get(target);
+  expect(response.ok(), `GET ${target} falhou (${response.status()})`).toBe(true);
+  return expectRecord(await response.json(), `GET ${target}`);
+}
+
+/** `POST` autenticado (com os cabeçalhos de alteração); espera `201` e devolve o corpo. */
+export async function apiCreate(
+  page: Page,
+  target: string,
+  data: unknown,
+): Promise<Record<string, unknown>> {
+  const response = await page.request.post(target, { headers: CHANGE_HEADERS, data });
+  const body: unknown = await response.json();
+  expect(response.status(), `POST ${target} falhou: ${JSON.stringify(body)}`).toBe(201);
+  return expectRecord(body, `POST ${target}`);
+}
+
+/** `PATCH` autenticado; espera `200` e devolve o corpo (usado para a lista de passos). */
+export async function apiPatch(
+  page: Page,
+  target: string,
+  data: unknown,
+): Promise<Record<string, unknown>> {
+  const response = await page.request.patch(target, { headers: CHANGE_HEADERS, data });
+  const body: unknown = await response.json();
+  expect(response.status(), `PATCH ${target} falhou: ${JSON.stringify(body)}`).toBe(200);
+  return expectRecord(body, `PATCH ${target}`);
+}
+
+/** `PUT` autenticado; espera `200` e devolve o corpo. */
+export async function apiPut(
+  page: Page,
+  target: string,
+  data: unknown,
+): Promise<Record<string, unknown>> {
+  const response = await page.request.put(target, { headers: CHANGE_HEADERS, data });
+  const body: unknown = await response.json();
+  expect(response.status(), `PUT ${target} falhou: ${JSON.stringify(body)}`).toBe(200);
+  return expectRecord(body, `PUT ${target}`);
+}
+
+/** Id do calendário padrão ("Pessoal"), criado na abertura do cofre. */
+export async function defaultCalendarId(page: Page): Promise<string> {
+  const body = await apiGet(page, '/api/v1/calendars');
+  const items = expectArray(body['items'], 'GET /calendars');
+  const first = items[0];
+  if (first === undefined) throw new Error('O cofre não tem calendário nenhum.');
+  return idFrom(expectRecord(first, 'GET /calendars (item)'), 'GET /calendars (item)');
+}

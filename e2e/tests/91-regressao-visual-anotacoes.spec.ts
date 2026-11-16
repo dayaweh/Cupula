@@ -1,6 +1,6 @@
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
-import { freezeClock } from './helpers.ts';
+import { freezeClockAt } from './helpers.ts';
 import { NOTES_VISUAL_BASE_URL, PASSWORD } from '../support.ts';
 
 /**
@@ -68,6 +68,25 @@ function pause(): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, 25);
   });
+}
+
+/**
+ * Relógio congelado da captura: **quatro horas depois da semeadura**, e não uma data absoluta.
+ *
+ * O cofre das baselines é semeado pela API, com o relógio real do servidor; a lixeira e as
+ * versões mostram rótulos relativos ("há 4 horas") calculados entre esse instante e o relógio da
+ * página. Com uma data fixa (14/11/2026) o rótulo mudava a cada dia — e a 360 px ele quebrava em
+ * duas linhas, mudando a altura da linha. Ancorado na semeadura, o texto sai igual em qualquer
+ * dia, sem afrouxar a tolerância nem mascarar a linha inteira.
+ */
+const FROZEN_OFFSET_MS = 4 * 60 * 60_000;
+
+/** Instante da semeadura deste projeto (`beforeAll`); a captura acontece 4 h depois dele. */
+let seedInstant = Date.now();
+
+/** Relógio da página, relativo à semeadura (ver `FROZEN_OFFSET_MS`). */
+function frozenNow(): string {
+  return new Date(seedInstant + FROZEN_OFFSET_MS).toISOString();
 }
 
 /* ------------------------------------------------------------------------------------------------
@@ -443,8 +462,11 @@ async function seedVisualVault(request: APIRequestContext): Promise<void> {
 
 test.beforeAll(async ({ request }) => {
   await ensureVault(request);
-  if (await seedExists(request)) return;
-  await seedVisualVault(request);
+  if (!(await seedExists(request))) {
+    await seedVisualVault(request);
+  }
+  // Ancora o relógio da captura na semeadura (ver `FROZEN_OFFSET_MS`).
+  seedInstant = Date.now();
 });
 
 /* ------------------------------------------------------------------------------------------------
@@ -529,7 +551,7 @@ async function shot(
 for (const theme of THEMES) {
   test.describe(`Anotações, tema ${theme}`, () => {
     test.beforeEach(async ({ page }) => {
-      await freezeClock(page);
+      await freezeClockAt(page, frozenNow());
       await signInVisual(page);
       await setVisualSettings(page, theme);
     });
