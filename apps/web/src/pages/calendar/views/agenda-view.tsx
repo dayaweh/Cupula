@@ -4,7 +4,7 @@ import { useT } from '@cupula/i18n/react';
 import { Button, EmptyState, Skeleton } from '@cupula/ui';
 import { useId } from 'react';
 import { LoadError } from '../../query-state.tsx';
-import { AgendaItem, agendaSummary } from '../agenda-item.tsx';
+import { AgendaItem, agendaSummary, occurrenceSourceLabel } from '../agenda-item.tsx';
 import { localDay } from '../fullcalendar-adapter.tsx';
 
 /**
@@ -90,8 +90,7 @@ function sourceLabelOf(
   occurrence: AgendaOccurrence,
   sourceLabels: ReadonlyMap<string, string> | undefined,
 ): string | null {
-  if (occurrence.sourceId === null || sourceLabels === undefined) return null;
-  return sourceLabels.get(occurrence.sourceId) ?? null;
+  return occurrenceSourceLabel(occurrence, sourceLabels);
 }
 
 export function AgendaView({

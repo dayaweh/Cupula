@@ -38,12 +38,15 @@ describe('cliente de Tarefas: listas', () => {
     api.addTask('Hoje às 18h', { dueAt: Date.UTC(2026, 10, 13, 18, 0) });
 
     const today = await listTasks({ view: 'today' });
-    expect(titles(today.items)).toEqual(['Hoje', 'Concluída hoje', 'Hoje às 18h']);
+    // As listas por data trazem só abertas, como o servidor (2.4): a concluída fica em "all".
+    expect(titles(today.items)).toEqual(['Hoje', 'Hoje às 18h']);
 
     expect(titles((await listTasks({ view: 'upcoming' })).items)).toEqual(['Amanhã']);
     expect(titles((await listTasks({ view: 'overdue' })).items)).toEqual(['Atrasada']);
     expect(titles((await listTasks({ view: 'no_date' })).items)).toEqual(['Sem data']);
-    expect((await listTasks({ view: 'all' })).items).toHaveLength(6);
+    const all = await listTasks({ view: 'all' });
+    expect(all.items).toHaveLength(6);
+    expect(all.items.find((item) => item.title === 'Concluída hoje')?.status).toBe('done');
   });
 
   it('ordena por prioridade dentro do mesmo dia e pagina por cursor', async () => {

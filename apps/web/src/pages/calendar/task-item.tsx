@@ -21,6 +21,7 @@ import {
   MoreHorizontal,
   NotebookPen,
   Repeat,
+  RotateCcw,
   Trash2,
 } from 'lucide-react';
 import { Link } from 'react-router';
@@ -181,7 +182,7 @@ export function TaskItem({
                 done && 'text-ink-3 line-through',
               )}
             >
-              {task.title}
+              <bdi>{task.title}</bdi>
             </button>
             {task.priority === 'none' ? null : (
               <Badge tone={PRIORITY_TONE[task.priority]} size="sm" data-priority={task.priority}>
@@ -266,6 +267,16 @@ export function TaskItem({
             </IconButton>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
+            {done ? (
+              <DropdownMenuItem
+                onSelect={() => {
+                  onToggle(task);
+                }}
+              >
+                <RotateCcw aria-hidden="true" />
+                {t('calendar.tasks.item.reopenAction')}
+              </DropdownMenuItem>
+            ) : null}
             <DropdownMenuItem
               onSelect={() => {
                 onEdit(task);

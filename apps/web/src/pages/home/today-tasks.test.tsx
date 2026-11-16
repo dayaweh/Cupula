@@ -77,16 +77,14 @@ describe('tarefas e rotinas do dia na Início', () => {
     expect(JSON.parse(calls[0]?.rawBody ?? '{}')).toEqual({ baseRevision: 1 });
   });
 
-  it('tarefa já concluída reabre pela mesma caixa, sem pedir concluir de novo (4.4)', async () => {
-    const user = userEvent.setup();
+  it('tarefa já concluída não aparece no bloco Hoje; reabre em Concluídas (QA-2-06)', async () => {
     const api = new FakeApi();
-    const task = api.addTask('Comprar café', { dueDate: CLOCK.day, status: 'done' });
+    api.addTask('Comprar café', { dueDate: CLOCK.day, status: 'done' });
     renderTasks(api);
 
-    await user.click(await screen.findByRole('checkbox', { name: 'Reabrir: Comprar café' }));
-
-    expect(api.callsTo('POST', `/tasks/${task.id}/reopen`)).toHaveLength(1);
-    expect(api.callsTo('POST', `/tasks/${task.id}/complete`)).toHaveLength(0);
+    // `/tasks/today` só devolve abertas (2.4), como o servidor: o bloco não mostra a concluída.
+    expect(await screen.findByText('Nada para hoje', { selector: 'span' })).toBeInTheDocument();
+    expect(screen.queryByText('Comprar café')).not.toBeInTheDocument();
   });
 
   it('marca o passo da rotina no dia, ali mesmo (2.5)', async () => {

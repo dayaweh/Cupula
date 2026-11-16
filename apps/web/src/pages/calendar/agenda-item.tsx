@@ -124,6 +124,40 @@ export function occurrenceWhen(
   return occurrence.timeZone === displayTimeZone ? range : `${range} (${occurrence.timeZone})`;
 }
 
+/** Nome do calendário da ocorrência, quando ela vem de um (7.6). */
+export function occurrenceSourceLabel(
+  occurrence: AgendaOccurrence,
+  sourceLabels: ReadonlyMap<string, string> | undefined,
+): string | null {
+  if (occurrence.sourceId === null || sourceLabels === undefined) return null;
+  return sourceLabels.get(occurrence.sourceId) ?? null;
+}
+
+/**
+ * Rótulo curto do fuso para o chip da grade (QA-2-09): `Europe/Lisbon` → `Lisbon`. A marca é
+ * o que diz, na própria hora visível, que aquele horário não é o do usuário.
+ */
+export function shortZoneLabel(timeZone: string): string {
+  const parts = timeZone.split('/');
+  const last = parts.at(-1) ?? timeZone;
+  return last.replaceAll('_', ' ');
+}
+
+/**
+ * Destino interno que o servidor montou no feed (`meta.link`, 2.14 e QA-2-08): lembrete avulso
+ * → `/?lembrete=<id>` (o cartão de lembretes da Início), lembrete de nota →
+ * `/anotacoes/<id>#b-<blockId>`. Só caminho do **próprio app**: `http(s)://` é o link do
+ * evento (6.3), que abre no diálogo e não tira a pessoa da tela; `//host` (protocolo
+ * relativo) e barra invertida ficam de fora pela mesma razão.
+ */
+export function internalOccurrenceLink(occurrence: AgendaOccurrence): string | null {
+  const link = occurrence.meta.link;
+  if (link === null || link === undefined || link.length === 0) return null;
+  if (!link.startsWith('/') || link.startsWith('//')) return null;
+  if (link.includes('\\') || /\s/.test(link)) return null;
+  return link;
+}
+
 export interface AgendaItemLabelInput {
   readonly occurrence: AgendaOccurrence;
   readonly displayTimeZone: string;
@@ -273,7 +307,7 @@ export function AgendaItem({
           done && 'line-through opacity-70',
         )}
       >
-        {occurrence.title}
+        <bdi>{occurrence.title}</bdi>
       </span>
       {steps === null ? null : (
         <span className={cn('shrink-0 text-xs', variant === 'row' ? 'text-ink-3' : '')}>

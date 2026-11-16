@@ -66,6 +66,24 @@ function renderDialog(overrides: Partial<EventDialogProps> = {}) {
 }
 
 describe('diálogo de evento', () => {
+  it('mostra o link do evento como âncora segura (6.3 e SEG-2-07)', async () => {
+    const user = userEvent.setup();
+    renderDialog();
+
+    const link = screen.getByLabelText('Link');
+    // `javascript:` não vira âncora: só http/https (safeEventLink).
+    await user.type(link, 'javascript:alert(1)');
+    expect(screen.queryByRole('link', { name: 'Abrir link' })).not.toBeInTheDocument();
+    expect(document.querySelector('a[href^="javascript:"]')).toBeNull();
+
+    await user.clear(link);
+    await user.type(link, 'https://exemplo.test/reuniao');
+    const anchor = await screen.findByRole('link', { name: 'Abrir link' });
+    expect(anchor).toHaveAttribute('href', 'https://exemplo.test/reuniao');
+    expect(anchor).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(anchor).toHaveAttribute('target', '_blank');
+  });
+
   it('preenche todos os campos de um evento de dia inteiro', async () => {
     const user = userEvent.setup();
     const { onSubmit, onPickPage } = renderDialog();

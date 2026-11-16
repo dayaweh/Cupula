@@ -7,7 +7,7 @@ import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { selectAgendaItems, useAgendaFeed, useCalendars } from '../../api/agenda-hooks.ts';
 import { useSettings } from '../../api/hooks.ts';
-import { AgendaItem, agendaSummary } from '../calendar/agenda-item.tsx';
+import { AgendaItem, agendaSummary, internalOccurrenceLink } from '../calendar/agenda-item.tsx';
 import { LoadError, LoadingRows } from '../query-state.tsx';
 
 /*
@@ -161,12 +161,16 @@ export function todayClock(now: number, timeZone: string): TodayClock {
 }
 
 /**
- * Destino de um item do feed (2.14). Evento abre o dia dele no calendário, tarefa abre a aba
- * de tarefas com o id, rotina abre a aba de rotinas com o dia, e lembrete de bloco abre a
- * nota no bloco — o mesmo formato que o servidor monta no `link` da notificação (I9).
+ * Destino de um item do feed (2.14). Quando o servidor já montou o destino interno em
+ * `meta.link` (lembrete avulso → `/?lembrete=<id>`, lembrete de nota → `/anotacoes/<id>#b-…`),
+ * ele manda. Sem isso, o tipo decide: evento abre o dia dele no calendário, tarefa abre a aba
+ * de tarefas com o id, rotina abre a aba de rotinas com o dia e lembrete de bloco abre a nota
+ * no bloco — o mesmo formato que o servidor monta no `link` da notificação (I9).
  */
 export function occurrenceDestination(occurrence: AgendaOccurrence, day: string): string | null {
   if (!occurrence.navigable) return null;
+  const fromServer = internalOccurrenceLink(occurrence);
+  if (fromServer !== null) return fromServer;
   switch (occurrence.kind) {
     case 'event':
       return `/calendario?view=day&evento=${encodeURIComponent(occurrence.id)}&data=${day}`;

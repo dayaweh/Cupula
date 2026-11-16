@@ -105,6 +105,26 @@ function eventsIn(container: HTMLElement): HTMLElement[] {
 }
 
 describe('grade de semana', () => {
+  it('a hora do bloco é a do fuso do usuário, com a marca do fuso de origem (QA-2-09)', () => {
+    const lisbon: AgendaOccurrence = {
+      ...event,
+      id: '0199c0de-0000-7000-8000-000000000015',
+      occurrenceAt: Date.UTC(2026, 10, 16, 9),
+      start: Date.UTC(2026, 10, 16, 9),
+      end: Date.UTC(2026, 10, 16, 10),
+      title: 'Consulta',
+      timeZone: 'Europe/Lisbon',
+      meta: {},
+    };
+    const view = renderWeek(<WeekView items={[lisbon]} date="2026-11-17" timeZone={SP} />);
+
+    const chip = eventsIn(view.container).find((element) =>
+      element.textContent.includes('Consulta'),
+    );
+    expect(chip?.textContent).toContain('06:00–07:00 Consulta · Lisbon');
+    expect(chip?.textContent).not.toContain('09:00');
+  });
+
   it('mostra a hora de parede em pt-BR e a rotina como bloco (7.3, 2.5)', () => {
     const view = renderWeek(<WeekView items={items} date="2026-11-17" timeZone={SP} />);
 
@@ -187,6 +207,32 @@ describe('grade de semana', () => {
     expect(chip).toBeDefined();
     if (chip !== undefined) await user.click(chip);
     expect(onOpen).toHaveBeenCalledWith(event);
+  });
+
+  it('a grade entrega nome acessível nos eventos e atalho para a agenda (7.6, REV-2-07)', async () => {
+    const user = userEvent.setup();
+    const onOpenAgenda = vi.fn();
+    const labels = new Map<string, string>([[CALENDAR_ID, 'Pessoal']]);
+    const view = renderWeek(
+      <WeekView
+        items={items}
+        date="2026-11-17"
+        timeZone={SP}
+        sourceLabels={labels}
+        onOpenAgenda={onOpenAgenda}
+      />,
+    );
+
+    const chip = eventsIn(view.container).find((element) =>
+      element.textContent.includes('09:00–10:00 Dentista'),
+    );
+    expect(chip?.getAttribute('role')).toBe('button');
+    expect(chip?.getAttribute('aria-label')).toBe(
+      '09:00–10:00, Dentista, evento do calendário Pessoal',
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Abrir a visão de agenda acessível' }));
+    expect(onOpenAgenda).toHaveBeenCalledTimes(1);
   });
 
   it('com ponteiro fino e escrita o gesto é oferecido; sem eles, o texto do celular (7.7)', () => {
@@ -276,7 +322,7 @@ describe('dias da semana', () => {
 
 describe('itens da grade', () => {
   it('põe o deslocamento antes do evento e mantém o dia inteiro sem hora (2.2)', () => {
-    const grid = timeGridItems([event, allDay], t);
+    const grid = timeGridItems([event, allDay], SP, t);
 
     expect(grid).toHaveLength(3);
     const travel = grid[0];

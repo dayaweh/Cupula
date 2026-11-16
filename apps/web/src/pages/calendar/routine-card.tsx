@@ -149,7 +149,7 @@ export function RoutineCard({ status, onEdit }: RoutineCardProps) {
             id={headingId}
             className="min-w-0 font-display text-lg leading-snug font-medium break-words text-ink"
           >
-            {status.title}
+            <bdi>{status.title}</bdi>
           </h3>
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-3">
             <Clock aria-hidden="true" className="size-4 shrink-0" />
@@ -220,7 +220,7 @@ export function RoutineCard({ status, onEdit }: RoutineCardProps) {
                         step.checked && 'text-ink-3 line-through',
                       )}
                     >
-                      {step.title}
+                      <bdi>{step.title}</bdi>
                     </Label>
                     {step.durationMinutes === null ? null : (
                       <span className="shrink-0 text-sm text-ink-3 tabular-nums">
@@ -262,7 +262,7 @@ export function RoutineListRow({ routine, onEdit, onDelete }: RoutineListRowProp
         <div className="grid min-w-0 flex-1 gap-1">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <h3 className="min-w-0 font-display text-md leading-snug font-medium break-words text-ink">
-              {routine.title}
+              <bdi>{routine.title}</bdi>
             </h3>
             {routine.isActive ? null : (
               <Badge tone="neutral" size="sm">

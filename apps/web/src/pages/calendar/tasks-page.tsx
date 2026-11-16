@@ -10,7 +10,9 @@ import {
   AlertDialogDescription,
   AlertDialogTitle,
   Button,
+  Field,
   PageHeader,
+  Select,
   Tabs,
   TabsContent,
   TabsList,
@@ -18,7 +20,7 @@ import {
   useToast,
 } from '@cupula/ui';
 import { Plus, SquareCheck } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import {
   agendaKeys,
@@ -37,6 +39,7 @@ import { useErrorToast } from '../../api/feedback.ts';
 import { useTags } from '../../api/hooks.ts';
 import { isTaskConflict, getTask } from '../../api/tasks.ts';
 import { useDocumentTitle } from '../../shell/document-title.ts';
+import { NotePickerDialog, type NoteTarget } from './note-picker.tsx';
 import { QuickAdd, type QuickAddInput } from './quick-add.tsx';
 import { TaskDialog, type TaskConflictState, type TaskFormValues } from './task-dialog.tsx';
 import { TaskList } from './task-list.tsx';
@@ -58,8 +61,22 @@ import { taskDueLabel, todayKey } from './task-item.tsx';
  * Exportada como `default` para o encaixe `lazy` da casca (`calendar-shell`/`router`).
  */
 
-const TASK_LIST_IDS = ['today', 'upcoming', 'overdue', 'no_date'] as const;
+const TASK_LIST_IDS = ['today', 'upcoming', 'overdue', 'no_date', 'done'] as const;
 type TaskListId = (typeof TASK_LIST_IDS)[number];
+
+/**
+ * View da API por aba. "Concluídas" é uma lista nossa: o contrato não tem `view=done`, então a
+ * tela lê `all` e filtra o que está `done` (QA-2-06). O caminho de volta é o `reopen`.
+ */
+const LIST_VIEW: Readonly<
+  Record<TaskListId, 'today' | 'upcoming' | 'overdue' | 'no_date' | 'all'>
+> = {
+  today: 'today',
+  upcoming: 'upcoming',
+  overdue: 'overdue',
+  no_date: 'no_date',
+  done: 'all',
+};
 
 interface ListText {
   readonly title: MessageKey;
@@ -88,6 +105,11 @@ const LIST_TEXT = {
     emptyTitle: 'calendar.tasks.lists.no_date.emptyTitle',
     emptyDescription: 'calendar.tasks.lists.no_date.emptyDescription',
   },
+  done: {
+    title: 'calendar.tasks.tabs.done',
+    emptyTitle: 'calendar.tasks.lists.done.emptyTitle',
+    emptyDescription: 'calendar.tasks.lists.done.emptyDescription',
+  },
 } as const satisfies Record<TaskListId, ListText>;
 
 /** Valores iniciais do diálogo de edição, a partir do detalhe da tarefa. */
@@ -100,6 +122,7 @@ function editValues(detail: TaskDetail): TaskFormValues {
     priority: detail.priority,
     rrule: detail.rrule,
     estimateMinutes: detail.estimateMinutes,
+    reminderOffsetMinutes: detail.reminderOffsetMinutes,
     tagIds: detail.tagIds,
   };
 }
@@ -113,6 +136,7 @@ function createValues(dueDate: string | null): TaskFormValues {
     priority: 'none',
     rrule: null,
     estimateMinutes: null,
+    reminderOffsetMinutes: null,
     tagIds: [],
   };
 }
@@ -128,6 +152,7 @@ function updateInput(values: TaskFormValues, baseRevision: number): TaskUpdateIn
     priority: values.priority,
     rrule: values.rrule,
     estimateMinutes: values.estimateMinutes,
+    reminderOffsetMinutes: values.reminderOffsetMinutes,
     tagIds: [...values.tagIds],
   };
 }
@@ -142,6 +167,7 @@ function createInput(values: TaskFormValues): TaskCreateInput {
     priority: values.priority,
     rrule: values.rrule,
     estimateMinutes: values.estimateMinutes,
+    reminderOffsetMinutes: values.reminderOffsetMinutes,
     tagIds: [...values.tagIds],
   };
 }
@@ -154,6 +180,8 @@ interface TaskListViewProps {
   readonly today: string;
   readonly now: number;
   readonly tagNames: ReadonlyMap<string, string>;
+  readonly tagId: string | null;
+  readonly pageId: string | null;
   readonly busyId: string | null;
   readonly onCreate: () => void;
   readonly onToggle: (task: TaskSummary) => void;
@@ -168,6 +196,8 @@ function TaskListView({
   today,
   now,
   tagNames,
+  tagId,
+  pageId,
   busyId,
   onCreate,
   onToggle,
@@ -176,13 +206,26 @@ function TaskListView({
   onMove,
 }: TaskListViewProps) {
   const t = useT();
-  const query = useTasks({ view: id, date: today });
+  const query = useTasks({
+    view: LIST_VIEW[id],
+    date: today,
+    ...(tagId === null ? {} : { tagId }),
+    ...(pageId === null ? {} : { pageId }),
+  });
   const text = LIST_TEXT[id];
+  const page = selectTaskItems(query.data);
+  // "Concluídas" filtra o `view=all` do servidor; as demais listas já vêm como são (2.4).
+  const tasks =
+    id === 'done'
+      ? page
+          .filter((task) => task.status === 'done')
+          .sort((left, right) => (right.completedAt ?? 0) - (left.completedAt ?? 0))
+      : page;
 
   return (
     <TaskList
       title={t(text.title)}
-      tasks={selectTaskItems(query.data)}
+      tasks={tasks}
       loading={query.isPending}
       error={query.error ?? undefined}
       onRetry={() => {
@@ -217,6 +260,10 @@ export function TasksPage() {
   const client = useQueryClient();
 
   const [tab, setTab] = useState<TaskListId>('today');
+  const [tagId, setTagId] = useState<string | null>(null);
+  const [pageFilter, setPageFilter] = useState<NoteTarget | null>(null);
+  const [pagePickerOpen, setPagePickerOpen] = useState(false);
+  const filterLabelId = useId();
   const [manualEditing, setManualEditing] = useState<EditingState | null>(null);
   const [deleting, setDeleting] = useState<TaskSummary | null>(null);
   const [conflict, setConflict] = useState<TaskConflictState | null>(null);
@@ -231,10 +278,14 @@ export function TasksPage() {
   const today = todayKey(now);
 
   const tagsQuery = useTags();
+  const tags = tagsQuery.data?.items ?? [];
   const tagNames = useMemo(
     () => new Map((tagsQuery.data?.items ?? []).map((tag) => [tag.id, tag.name])),
     [tagsQuery.data],
   );
+  // A tag filtrada pode ter sido apagada: o seletor mantém o valor para o filtro não sumir.
+  const tagFallback = tagId !== null && !tags.some((tag) => tag.id === tagId);
+  const filtersActive = tagId !== null || pageFilter !== null;
 
   const linkedTaskId = params.get('tarefa');
   const linkedTask = useTask(linkedTaskId ?? '');
@@ -576,6 +627,64 @@ export function TasksPage() {
 
       <QuickAdd today={today} pending={create.isPending} onCreate={quickCreate} />
 
+      {/* Filtros por tag e por nota (contrato 5.3, QA-2-10): valem para todas as listas. */}
+      <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
+        <Field label={t('calendar.tasks.filters.tag')} className="w-full max-w-56">
+          <Select
+            value={tagId ?? ''}
+            onChange={(event) => {
+              setTagId(event.target.value === '' ? null : event.target.value);
+            }}
+          >
+            <option value="">{t('calendar.tasks.filters.allTags')}</option>
+            {tags.map((tag) => (
+              <option key={tag.id} value={tag.id}>
+                {tag.name}
+              </option>
+            ))}
+            {tagFallback ? (
+              <option value={tagId}>{t('calendar.tasks.filters.tagFallback')}</option>
+            ) : null}
+          </Select>
+        </Field>
+
+        <div className="grid gap-1.5">
+          <span id={filterLabelId} className="text-md font-medium text-ink">
+            {t('calendar.tasks.filters.page')}
+          </span>
+          <div
+            role="group"
+            aria-labelledby={filterLabelId}
+            className="flex flex-wrap items-center gap-2"
+          >
+            <Button
+              variant="secondary"
+              size="sm"
+              className="max-w-56 justify-start"
+              onClick={() => {
+                setPagePickerOpen(true);
+              }}
+            >
+              <span className="truncate">
+                {pageFilter === null ? t('calendar.tasks.filters.allPages') : pageFilter.title}
+              </span>
+            </Button>
+            {filtersActive ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setTagId(null);
+                  setPageFilter(null);
+                }}
+              >
+                {t('calendar.tasks.filters.clear')}
+              </Button>
+            ) : null}
+          </div>
+        </div>
+      </div>
+
       <Tabs
         value={tab}
         onValueChange={(value) => {
@@ -598,6 +707,8 @@ export function TasksPage() {
               today={today}
               now={now}
               tagNames={tagNames}
+              tagId={tagId}
+              pageId={pageFilter === null ? null : pageFilter.id}
               busyId={busyId}
               onCreate={openCreate}
               onToggle={toggle}
@@ -608,6 +719,16 @@ export function TasksPage() {
           </TabsContent>
         ))}
       </Tabs>
+
+      {pagePickerOpen ? (
+        <NotePickerDialog
+          onOpenChange={setPagePickerOpen}
+          onSelect={(page) => {
+            setPageFilter(page);
+            setPagePickerOpen(false);
+          }}
+        />
+      ) : null}
 
       {editing === null ? null : (
         <TaskDialog

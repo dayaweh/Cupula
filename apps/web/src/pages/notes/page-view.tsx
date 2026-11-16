@@ -482,7 +482,9 @@ function AttachedPanel({ page, doc }: { page: PageDetail; doc: EditorDoc }) {
                   aria-label={t('notes.attached.openTask', { title: task.title })}
                   className="flex min-h-11 min-w-0 items-center gap-2 rounded-md border border-line bg-surface px-2.5 py-2 text-md text-ink hover:border-line-strong hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
                 >
-                  <span className="min-w-0 flex-1 truncate">{task.title}</span>
+                  <span className="min-w-0 flex-1 truncate">
+                    <bdi>{task.title}</bdi>
+                  </span>
                   {task.status === 'done' ? (
                     <Badge tone="neutral" size="sm">
                       {t('notes.attached.done')}
@@ -506,7 +508,9 @@ function AttachedPanel({ page, doc }: { page: PageDetail; doc: EditorDoc }) {
                   className="flex min-h-11 min-w-0 items-center gap-2 rounded-md border border-line bg-surface px-2.5 py-2 text-md text-ink hover:border-line-strong hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
                 >
                   <CalendarDays aria-hidden="true" className="size-4 shrink-0 text-ink-3" />
-                  <span className="min-w-0 flex-1 truncate">{event.title}</span>
+                  <span className="min-w-0 flex-1 truncate">
+                    <bdi>{event.title}</bdi>
+                  </span>
                   <span className="shrink-0 text-sm text-ink-3">
                     {event.allDay && event.startDate !== null
                       ? event.startDate
@@ -528,7 +532,9 @@ function AttachedPanel({ page, doc }: { page: PageDetail; doc: EditorDoc }) {
                 className="flex min-h-11 min-w-0 items-center gap-2 rounded-md border border-line bg-surface px-2.5 py-2 text-md text-ink"
               >
                 <AlarmClock aria-hidden="true" className="size-4 shrink-0 text-ink-3" />
-                <span className="min-w-0 flex-1 truncate">{reminder.title}</span>
+                <span className="min-w-0 flex-1 truncate">
+                  <bdi>{reminder.title}</bdi>
+                </span>
                 <span className="shrink-0 text-sm text-ink-3">
                   {formatDateTime(reminder.dueAt)}
                 </span>

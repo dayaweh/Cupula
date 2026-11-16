@@ -126,6 +126,16 @@ const reminder: AgendaOccurrence = {
 };
 
 describe('item da agenda', () => {
+  it('isola o título do usuário com bdi contra spoofing bidi (SEG-2-04)', () => {
+    const rlo = '\u202Egnp.exe';
+    const { container } = render(
+      <AgendaItem occurrence={{ ...event, title: rlo }} displayTimeZone={SP} />,
+    );
+
+    const title = [...container.querySelectorAll('bdi')].map((element) => element.textContent);
+    expect(title).toEqual([rlo]);
+  });
+
   it('tem o nome acessível do contrato, com hora, título, tipo e calendário', () => {
     render(<AgendaItem occurrence={event} displayTimeZone={SP} sourceLabel="Pessoal" />);
 

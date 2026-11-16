@@ -118,7 +118,7 @@ describe('tela de tarefas', () => {
     expect(field).toHaveValue('');
   });
 
-  it('conclui e reabre, com o anúncio no aria-live', async () => {
+  it('conclui e a tarefa sai de Hoje; reabre pela lista de Concluídas (QA-2-06)', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
     const task = api.addTask('Regar plantas', { dueDate: TODAY });
@@ -126,11 +126,82 @@ describe('tela de tarefas', () => {
 
     await user.click(await screen.findByRole('checkbox', { name: 'Concluir Regar plantas' }));
     expect(await screen.findByText('Tarefa concluída: Regar plantas.')).toBeInTheDocument();
+    // A lista por data só traz abertas, como o servidor: a concluída sai de Hoje.
+    await waitFor(() => {
+      expect(within(todayList()).queryByRole('button', { name: 'Regar plantas' })).toBeNull();
+    });
 
-    await user.click(await screen.findByRole('checkbox', { name: 'Reabrir Regar plantas' }));
+    await user.click(screen.getByRole('tab', { name: 'Concluídas' }));
+    const doneList = await screen.findByRole('region', { name: 'Concluídas' });
+    await user.click(
+      await within(doneList).findByRole('checkbox', { name: 'Reabrir Regar plantas' }),
+    );
+
     expect(await screen.findByText('Tarefa reaberta: Regar plantas.')).toBeInTheDocument();
     expect(api.callsTo('POST', `/tasks/${task.id}/complete`)).toHaveLength(1);
     expect(api.callsTo('POST', `/tasks/${task.id}/reopen`)).toHaveLength(1);
+    // Reaberta, ela volta para a lista do dia.
+    await user.click(screen.getByRole('tab', { name: 'Hoje' }));
+    expect(await within(todayList()).findByRole('button', { name: 'Regar plantas' })).toBeVisible();
+  });
+
+  it('isola o título da tarefa com bdi contra spoofing bidi (SEG-2-04)', async () => {
+    const rlo = '\u202Egnp.exe';
+    const api = new FakeApi();
+    api.addTask(rlo, { dueDate: TODAY });
+    renderTasks(api);
+
+    const item = await within(todayList()).findByRole('button', { name: rlo });
+    expect(item.querySelector('bdi')?.textContent).toBe(rlo);
+  });
+
+  it('filtra por tag e por nota (contrato 5.3, QA-2-10)', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    api.tags.push(TAG);
+    const page = api.addPage('Casa');
+    api.addTask('Comprar pão', { dueDate: TODAY, tagIds: [TAG.id], pageId: page.id });
+    api.addTask('Lavar roupa', { dueDate: TODAY });
+    renderTasks(api);
+
+    expect(await within(todayList()).findByRole('button', { name: 'Comprar pão' })).toBeVisible();
+    expect(within(todayList()).getByRole('button', { name: 'Lavar roupa' })).toBeVisible();
+
+    // Por tag: só a tarefa com a tag fica na lista.
+    await user.selectOptions(screen.getByLabelText('Filtrar por tag'), TAG.id);
+    await waitFor(() => {
+      expect(within(todayList()).queryByRole('button', { name: 'Lavar roupa' })).toBeNull();
+    });
+    expect(within(todayList()).getByRole('button', { name: 'Comprar pão' })).toBeVisible();
+
+    // Por nota: o seletor busca a nota e o filtro vale junto com a tag.
+    await user.click(screen.getByRole('button', { name: 'Todas as notas' }));
+    const picker = await screen.findByRole('dialog', { name: 'Ligar a uma nota' });
+    await user.type(within(picker).getByLabelText('Buscar nota'), 'Casa');
+    await user.click(await within(picker).findByRole('button', { name: 'Casa' }));
+    expect(await screen.findByRole('button', { name: 'Casa' })).toBeInTheDocument();
+
+    // Limpar filtros devolve a lista inteira.
+    await user.click(screen.getByRole('button', { name: 'Limpar filtros' }));
+    expect(await within(todayList()).findByRole('button', { name: 'Lavar roupa' })).toBeVisible();
+    expect(screen.getByLabelText('Filtrar por tag')).toHaveValue('');
+  });
+
+  it('o menu da tarefa concluída oferece Reabrir (QA-2-06)', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const task = api.addTask('Feita ontem', { dueDate: YESTERDAY, status: 'done' });
+    renderTasks(api);
+
+    await user.click(screen.getByRole('tab', { name: 'Concluídas' }));
+    const doneList = await screen.findByRole('region', { name: 'Concluídas' });
+    await user.click(await within(doneList).findByRole('button', { name: 'Ações de Feita ontem' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Reabrir' }));
+
+    await waitFor(() => {
+      expect(api.callsTo('POST', `/tasks/${task.id}/reopen`)).toHaveLength(1);
+    });
+    expect(await screen.findByText('Tarefa reaberta: Feita ontem.')).toBeInTheDocument();
   });
 
   it('tarefa recorrente rola depois de concluir', async () => {

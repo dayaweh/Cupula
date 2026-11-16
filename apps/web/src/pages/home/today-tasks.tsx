@@ -93,7 +93,7 @@ function TaskRow({
                 done && 'text-ink-3 line-through',
               )}
             >
-              {task.title}
+              <bdi>{task.title}</bdi>
             </button>
             {task.priority === 'none' ? null : (
               <Badge tone={PRIORITY_TONE[task.priority]} size="sm">
@@ -141,7 +141,7 @@ function RoutineRow({
             }}
             className="min-w-0 max-w-full truncate rounded-sm text-left text-md font-medium text-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
           >
-            {routine.title}
+            <bdi>{routine.title}</bdi>
           </button>
           <span className="shrink-0 text-sm text-ink-3">
             {t('home.agenda.tasks.steps', {
@@ -169,7 +169,7 @@ function RoutineRow({
                     step.checked && 'text-ink-3 line-through',
                   )}
                 >
-                  {step.title}
+                  <bdi>{step.title}</bdi>
                 </span>
               </li>
             ))}

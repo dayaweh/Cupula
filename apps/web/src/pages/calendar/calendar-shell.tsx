@@ -1,7 +1,6 @@
 import {
   AGENDA_SOURCE_IDS,
   DEFAULT_SETTINGS,
-  LINK_TARGET_QUERY_MAX,
   type AgendaKind,
   type AgendaOccurrence,
   type AgendaSourceId,
@@ -17,25 +16,25 @@ import { TIME_ZONE, type MessageKey } from '@cupula/i18n';
 import { useT } from '@cupula/i18n/react';
 import {
   AreaAtmosphere,
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogTitle,
   Button,
   Dialog,
   DialogClose,
   DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
   DrawerContent,
-  Field,
   IconButton,
-  Input,
   PageHeader,
   Skeleton,
   Tabs,
   TabsContent,
   useToast,
 } from '@cupula/ui';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { CalendarDays, X } from 'lucide-react';
 import {
   Suspense,
@@ -53,10 +52,15 @@ import {
   selectAgendaItems,
   useAgendaFeed,
   useCalendars,
+  useCreateCalendar,
   useCreateEvent,
+  useDeleteCalendar,
   useDeleteEvent,
+  useDuplicateEvent,
   useEvent,
+  useLinkEventPage,
   useMoveEvent,
+  useSetEventReminders,
   useUpdateCalendar,
   useUpdateEvent,
   type AgendaWindow,
@@ -64,12 +68,15 @@ import {
 import { getEvent, isEventConflict } from '../../api/calendar.ts';
 import { useErrorToast } from '../../api/feedback.ts';
 import { usePatchSettings, useSettings } from '../../api/hooks.ts';
-import { listLinkTargets } from '../../api/notes.ts';
 import { usePage } from '../../api/notes-hooks.ts';
 import { useDocumentTitle } from '../../shell/document-title.ts';
 import { LoadError } from '../query-state.tsx';
 import { CALENDAR_VIEW_ORDER, CalendarToolbar } from './calendar-toolbar.tsx';
-import { CalendarSidebar } from './calendar-sidebar.tsx';
+import {
+  CalendarFormDialog,
+  CalendarSidebar,
+  type CalendarFormValues,
+} from './calendar-sidebar.tsx';
 import {
   EventDialog,
   type EventDialogConflict,
@@ -78,6 +85,7 @@ import {
   type EventSaveInput,
 } from './event-dialog.tsx';
 import type { CalendarViewId } from './fullcalendar-adapter.tsx';
+import { NotePickerDialog } from './note-picker.tsx';
 import { parseZonedDateTimeInput } from './timezone-select.tsx';
 import type { MoveHandler, MoveRequest, MoveResult } from './use-calendar-drag.ts';
 
@@ -457,6 +465,11 @@ export function eventCreateInputFrom(
  * `PATCH /events/:id` (2.8 e 2.10). `scope` só vai em evento de série; `occurrence` só em
  * `this`/`following`. `page` indefinido significa "não mexe na nota" (a nota do servidor não
  * pôde ser lida), e nesse caso `pageId` fica de fora.
+ *
+ * Em `scope=this` a escrita é uma **exceção** (2.1), que não guarda calendário, nota,
+ * lembretes nem regra: `calendarId`, `pageId`, `reminderMinutes` e `rrule` são campos da
+ * série e o serviço responde `400` se aparecerem (`buildThisValues`). Note e lembretes
+ * seguem pelas rotas dedicadas depois do `PATCH` (REV-2-01 e REV-2-17).
  */
 export function eventUpdateInputFrom(
   values: EventFormValues,
@@ -471,6 +484,7 @@ export function eventUpdateInputFrom(
       : values.startAt !== null && values.endAt !== null
         ? { allDay: false, startAt: values.startAt, endAt: values.endAt }
         : { allDay: false };
+  const seriesFields = scope !== 'this';
   return {
     baseRevision,
     ...(scope === null ? {} : { scope }),
@@ -484,9 +498,18 @@ export function eventUpdateInputFrom(
     travelMinutes: values.travelMinutes,
     // Regra só muda na série inteira; em "só este" e "este e os próximos" o servidor manda.
     ...(scope === 'this' || scope === 'following' ? {} : { rrule: values.rrule }),
-    reminderMinutes: values.reminderMinutes.length === 0 ? null : [...values.reminderMinutes],
-    ...(page === undefined ? {} : { pageId: page === null ? null : page.id }),
+    ...(seriesFields
+      ? {
+          reminderMinutes: values.reminderMinutes.length === 0 ? null : [...values.reminderMinutes],
+        }
+      : {}),
+    ...(seriesFields && page !== undefined ? { pageId: page === null ? null : page.id } : {}),
   };
+}
+
+/** Mesma lista de minutos (a ordem já vem da tela e do servidor, ambos ordenados). */
+function sameMinutes(left: readonly number[], right: readonly number[]): boolean {
+  return left.length === right.length && left.every((minutes, index) => minutes === right[index]);
 }
 
 /* ------------------------------------------------------------------------------------------------
@@ -513,6 +536,11 @@ export interface CalendarViewProps {
   readonly onOpen?: ((occurrence: AgendaOccurrence) => void) | undefined;
   /** Abrir um dia na visão de dia (7.7: o toque no dia no celular). */
   readonly onOpenDay?: ((day: string) => void) | undefined;
+  /**
+   * Atalho para a visão de agenda acessível (7.6). A grade do FullCalendar não tem setas por
+   * célula nem `tabindex` nas células (spike P1); o atalho é o caminho de teclado declarado.
+   */
+  readonly onShowAgenda?: (() => void) | undefined;
   /**
    * Arrastar e redimensionar (2.8 e 2.10). Só as visões de horário usam; a casca liga o
    * gesto ao `useMoveEvent` e devolve o escopo aplicado para o toast.
@@ -548,12 +576,11 @@ const KIND_SOURCE: Readonly<Record<AgendaKind, AgendaSourceId>> = {
   reminder: 'reminders',
 };
 
-const COUNT_KEYS: readonly { kind: AgendaKind; key: MessageKey }[] = [
-  { kind: 'event', key: 'calendar.shell.countEvents' },
-  { kind: 'task', key: 'calendar.shell.countTasks' },
-  { kind: 'routine', key: 'calendar.shell.countRoutines' },
-  { kind: 'reminder', key: 'calendar.shell.countReminders' },
-];
+/*
+ * O anúncio do período é **de cada visão** (7.6): mês, semana, dia e agenda montam o próprio
+ * `aria-live` com `calendar.views.announce`. A casca não anuncia de novo — o bloco que existia
+ * aqui era inalcançável, porque o conjunto de visões que anunciam cobria todas (REV-2-16).
+ */
 
 /* ------------------------------------------------------------------------------------------------
  * Estados da 7.5
@@ -613,6 +640,7 @@ function MonthViewSlot({
   onOpen,
   onOpenDay,
   onCreateEvent,
+  onShowAgenda,
 }: CalendarViewProps) {
   return (
     <LazyMonthView
@@ -625,6 +653,7 @@ function MonthViewSlot({
       {...(sourceLabels === undefined ? {} : { sourceLabels })}
       {...(onOpen === undefined ? {} : { onOpen })}
       {...(onOpenDay === undefined ? {} : { onOpenDay })}
+      {...(onShowAgenda === undefined ? {} : { onOpenAgenda: onShowAgenda })}
     />
   );
 }
@@ -663,6 +692,7 @@ function WeekViewSlot({
   onOpenDay,
   onCreateEvent,
   onMove,
+  onShowAgenda,
 }: CalendarViewProps) {
   return (
     <LazyWeekView
@@ -676,6 +706,7 @@ function WeekViewSlot({
       {...(onOpen === undefined ? {} : { onOpen })}
       {...(onOpenDay === undefined ? {} : { onOpenDay })}
       {...(onMove === undefined ? {} : { onMove })}
+      {...(onShowAgenda === undefined ? {} : { onOpenAgenda: onShowAgenda })}
     />
   );
 }
@@ -689,6 +720,7 @@ function DayViewSlot({
   onOpen,
   onCreateEvent,
   onMove,
+  onShowAgenda,
 }: CalendarViewProps) {
   return (
     <LazyDayView
@@ -700,6 +732,7 @@ function DayViewSlot({
       {...(sourceLabels === undefined ? {} : { sourceLabels })}
       {...(onOpen === undefined ? {} : { onOpen })}
       {...(onMove === undefined ? {} : { onMove })}
+      {...(onShowAgenda === undefined ? {} : { onOpenAgenda: onShowAgenda })}
     />
   );
 }
@@ -710,14 +743,6 @@ const DEFAULT_VIEWS: CalendarViews = {
   day: DayViewSlot,
   agenda: AgendaViewSlot,
 };
-
-/** Visões que já anunciam o próprio período: a casca não anuncia duas vezes (7.6). */
-const SELF_ANNOUNCING_VIEWS: ReadonlySet<CalendarViewId> = new Set([
-  'month',
-  'week',
-  'day',
-  'agenda',
-]);
 
 export interface CalendarViewFrameProps extends Omit<CalendarViewProps, 'view'> {
   readonly view: CalendarViewId;
@@ -784,7 +809,7 @@ export function CalendarViewFrame({
       ) : null}
 
       <Suspense fallback={<CalendarGridSkeleton label={t('calendar.shell.loading')} />}>
-        <ActiveView view={view} items={items} {...viewProps} />
+        <ActiveView view={view} items={items} onShowAgenda={onShowAgenda} {...viewProps} />
       </Suspense>
 
       {viewProps.hasMore ? (
@@ -844,91 +869,6 @@ function systemTimeZoneOf(): string {
   } catch {
     return TIME_ZONE;
   }
-}
-
-/* ------------------------------------------------------------------------------------------------
- * Seletor de nota do evento (2.13)
- *
- * O diálogo de evento é dono do formulário, mas não conhece páginas: ele pede a nota por
- * `onPickPage` e recebe a escolha por promessa. Quem lista é este seletor, pela rota de
- * autocomplete que as Anotações já usam (`GET /pages/link-targets`).
- * ---------------------------------------------------------------------------------------------- */
-
-interface NotePickerDialogProps {
-  readonly onOpenChange: (open: boolean) => void;
-  readonly onSelect: (page: EventLinkedPage) => void;
-}
-
-function NotePickerDialog({ onOpenChange, onSelect }: NotePickerDialogProps) {
-  const t = useT();
-  const [term, setTerm] = useState('');
-  const query = term.trim();
-  const search = useQuery({
-    queryKey: ['calendar', 'note-picker', query] as const,
-    queryFn: ({ signal }) => listLinkTargets(query, signal),
-    enabled: query.length > 0,
-  });
-  const results = search.data?.items ?? [];
-
-  return (
-    <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent closeLabel={t('common.close')}>
-        <DialogHeader>
-          <DialogTitle>{t('calendar.shell.pagePickerTitle')}</DialogTitle>
-          <DialogDescription>{t('calendar.shell.pagePickerDescription')}</DialogDescription>
-        </DialogHeader>
-
-        <Field label={t('calendar.shell.pagePickerField')}>
-          <Input
-            autoFocus
-            value={term}
-            maxLength={LINK_TARGET_QUERY_MAX}
-            dir="auto"
-            placeholder={t('calendar.shell.pagePickerPlaceholder')}
-            onChange={(event) => {
-              setTerm(event.target.value);
-            }}
-          />
-        </Field>
-
-        <div className="grid min-h-24 content-start gap-1" aria-live="polite">
-          {query.length === 0 ? (
-            <p className="text-sm text-ink-3">{t('calendar.shell.pagePickerHint')}</p>
-          ) : search.isPending ? (
-            <p className="text-sm text-ink-3">{t('calendar.shell.pagePickerLoading')}</p>
-          ) : search.isError ? (
-            <p className="text-sm font-medium text-danger-ink">
-              {t('calendar.shell.pagePickerError')}
-            </p>
-          ) : results.length === 0 ? (
-            <p className="text-sm text-ink-3">{t('calendar.shell.pagePickerEmpty')}</p>
-          ) : (
-            <ul className="grid gap-1">
-              {results.map((item) => (
-                <li key={item.id}>
-                  <Button
-                    variant="ghost"
-                    className="w-full justify-start"
-                    onClick={() => {
-                      onSelect({ id: item.id, title: item.title });
-                    }}
-                  >
-                    {item.title}
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-
-        <DialogFooter>
-          <DialogClose asChild>
-            <Button variant="secondary">{t('common.close')}</Button>
-          </DialogClose>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
 }
 
 /* ------------------------------------------------------------------------------------------------
@@ -1017,6 +957,9 @@ export function EventDialogHost({
   const create = useCreateEvent();
   const update = useUpdateEvent();
   const remove = useDeleteEvent();
+  const setReminders = useSetEventReminders();
+  const linkPage = useLinkEventPage();
+  const duplicateEvent = useDuplicateEvent();
 
   const editing = request.mode === 'edit';
   const eventId = editing ? request.eventId : '';
@@ -1089,6 +1032,38 @@ export function EventDialogHost({
     onClose();
   };
 
+  /**
+   * Nota e lembretes de "só este" (2.11, 2.13 e REV-2-17). A exceção não guarda esses
+   * campos, então eles vão pelas rotas dedicadas, depois do `PATCH`: só o que mudou, para
+   * não escrever duas vezes o que já está no servidor. `undefined` = nada a fazer.
+   */
+  const saveOccurrenceExtras = useCallback(
+    (
+      values: EventFormValues,
+      pageArg: EventLinkedPage | null | undefined,
+    ): Promise<unknown> | undefined => {
+      if (detail === undefined) return undefined;
+      const writes: Promise<unknown>[] = [];
+      const currentReminders = detail.reminderMinutes ?? [];
+      if (!sameMinutes(values.reminderMinutes, currentReminders)) {
+        writes.push(
+          setReminders.mutateAsync({
+            id: detail.id,
+            minutes: [...values.reminderMinutes],
+          }),
+        );
+      }
+      if (pageArg !== undefined) {
+        const nextPageId = pageArg === null ? null : pageArg.id;
+        if (nextPageId !== detail.pageId) {
+          writes.push(linkPage.mutateAsync({ id: detail.id, pageId: nextPageId }));
+        }
+      }
+      return writes.length === 0 ? undefined : Promise.all(writes);
+    },
+    [detail, linkPage, setReminders],
+  );
+
   const saveUpdate = (
     input: EventSaveInput,
     values: EventFormValues,
@@ -1104,7 +1079,22 @@ export function EventDialogHost({
       },
       {
         onSuccess: () => {
-          finishSaved(values.title, 'calendar.shell.eventSaved');
+          const extras = input.scope === 'this' ? saveOccurrenceExtras(values, pageArg) : undefined;
+          if (extras === undefined) {
+            finishSaved(values.title, 'calendar.shell.eventSaved');
+            return;
+          }
+          // O evento já foi gravado: se a nota ou o lembrete falharem, a pessoa é avisada e o
+          // diálogo fecha — o que ficou para trás aparece ao reabrir o evento.
+          void extras.then(
+            () => {
+              finishSaved(values.title, 'calendar.shell.eventSaved');
+            },
+            (error: unknown) => {
+              notifyError(error, t('calendar.shell.eventExtrasFailed'));
+              onClose();
+            },
+          );
         },
         onError: (error) => {
           if (isEventConflict(error)) {
@@ -1206,6 +1196,31 @@ export function EventDialogHost({
     );
   };
 
+  /** "Duplicar este" (4.3 e 5.2): a ocorrência em foco vira um evento único no mesmo horário. */
+  const duplicateOnce = () => {
+    if (detail === undefined) return;
+    duplicateEvent.mutate(
+      {
+        id: detail.id,
+        occurrence: occurrence ?? detail.startAt,
+        window: agendaWindow,
+      },
+      {
+        onSuccess: (copy) => {
+          toast({
+            tone: 'success',
+            title: t('calendar.shell.eventDuplicated'),
+            description: copy.title,
+          });
+          onClose();
+        },
+        onError: (error) => {
+          notifyError(error, t('calendar.shell.eventDuplicateFailed'));
+        },
+      },
+    );
+  };
+
   const picker = pickerOpen ? (
     <NotePickerDialog
       onOpenChange={(open) => {
@@ -1259,13 +1274,14 @@ export function EventDialogHost({
         occurrence={occurrence}
         revision={formVersion}
         systemTimeZone={systemTimeZone}
-        submitting={update.isPending}
+        submitting={update.isPending || setReminders.isPending || linkPage.isPending}
         conflict={conflict}
         onOpenChange={(open) => {
           if (!open) onClose();
         }}
         onSubmit={submit}
         onDelete={removeEvent}
+        onDuplicate={duplicateOnce}
         onKeepMine={keepMine}
         onUseServer={useServer}
         onPickPage={pickPage}
@@ -1286,6 +1302,7 @@ export interface CalendarPageProps {
 export function CalendarPage({ views }: CalendarPageProps = {}) {
   const t = useT();
   const notifyError = useErrorToast();
+  const { toast } = useToast();
   const [params, setParams] = useSearchParams();
   const narrow = useNarrowLayout();
 
@@ -1305,7 +1322,47 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
       ? 'agenda'
       : 'month';
   const requestedDate = params.get('data');
-  const date = isDayKey(requestedDate) ? requestedDate : today;
+  const requestedDay = isDayKey(requestedDate) ? requestedDate : null;
+
+  const visibleSources = useMemo(
+    () => AGENDA_SOURCE_IDS.filter((source) => !hiddenSources.includes(source)),
+    [hiddenSources],
+  );
+  // Lista vazia de `sources` é "nenhuma", que o servidor recusa: sem fontes, o feed nem sai.
+  const feedSources = hiddenSources.length === 0 ? undefined : visibleSources;
+  const feedEnabled = visibleSources.length > 0;
+
+  /*
+   * `?evento=<id>` sem `data` (2.14 e REV-2-15): o `SearchHit` não carrega data, então a casca
+   * resolve a **próxima ocorrência a partir de hoje** — a janela de 31 dias da agenda, dentro
+   * do teto de 62 dias (6.4). É o que faz a paleta abrir o dia certo (e a grade atrás do
+   * diálogo) em vez da série com a janela de hoje. Só sai quando o link pede.
+   */
+  const linkedWithoutDay = linkedEventId !== null && requestedDay === null;
+  const nextOccurrenceWindow = useMemo<AgendaWindow>(
+    () => ({
+      from: dayStartInZone(today, timeZone),
+      to: dayStartInZone(addDays(today, 31), timeZone),
+    }),
+    [today, timeZone],
+  );
+  const nextOccurrenceFeed = useAgendaFeed(
+    nextOccurrenceWindow,
+    feedSources,
+    feedEnabled && linkedWithoutDay,
+  );
+  const nextOccurrence = useMemo(
+    () =>
+      linkedWithoutDay
+        ? selectAgendaItems(nextOccurrenceFeed.data).find(
+            (item) => item.kind === 'event' && item.id === linkedEventId,
+          )
+        : undefined,
+    [linkedEventId, linkedWithoutDay, nextOccurrenceFeed.data],
+  );
+  const resolvedLinkedDay =
+    nextOccurrence === undefined ? null : localDayKey(nextOccurrence.occurrenceAt, timeZone);
+  const date = requestedDay ?? resolvedLinkedDay ?? today;
 
   const agendaWindow = useMemo(
     () => periodWindow(view, date, timeZone, weekStartsOn),
@@ -1316,13 +1373,6 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
     [view, date, timeZone, weekStartsOn],
   );
 
-  const visibleSources = useMemo(
-    () => AGENDA_SOURCE_IDS.filter((source) => !hiddenSources.includes(source)),
-    [hiddenSources],
-  );
-  // Lista vazia de `sources` é "nenhuma", que o servidor recusa: sem fontes, o feed nem sai.
-  const feedSources = hiddenSources.length === 0 ? undefined : visibleSources;
-  const feedEnabled = visibleSources.length > 0;
   const feed = useAgendaFeed(agendaWindow, feedSources, feedEnabled);
 
   const calendarsQuery = useCalendars();
@@ -1347,12 +1397,13 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
   /*
    * `?evento=<id>&data=<dia>` (2.14): o link da notificação e da busca abre o diálogo no dia
    * certo. O pedido é derivado do endereço e do feed — sem efeito e sem estado paralelo;
-   * quando o feed chega, a ocorrência daquele dia é resolvida.
+   * quando o feed chega, a ocorrência daquele dia é resolvida. Sem `data`, `date` já é o dia
+   * da próxima ocorrência resolvida acima (REV-2-15).
    */
   const linkedRequest = useMemo<EventDialogRequest | null>(() => {
     if (linkedEventId === null) return null;
     if (feedEnabled && feed.isPending) return null;
-    const day = isDayKey(requestedDate) ? requestedDate : null;
+    const day = requestedDay ?? resolvedLinkedDay;
     const inFeed =
       day === null
         ? undefined
@@ -1365,23 +1416,22 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
     return {
       mode: 'edit',
       eventId: linkedEventId,
-      occurrence: inFeed?.occurrenceAt ?? null,
+      occurrence: inFeed?.occurrenceAt ?? nextOccurrence?.occurrenceAt ?? null,
       day,
     };
-  }, [feed.isPending, feedEnabled, items, linkedEventId, requestedDate]);
-
-  const announcement = useMemo(() => {
-    if (items.length === 0) return t('calendar.shell.announceEmpty', { period: label });
-    const counts = COUNT_KEYS.map(({ kind, key }) => {
-      const count = items.filter((occurrence) => occurrence.kind === kind).length;
-      return count > 0 ? t(key, { count }) : '';
-    })
-      .filter((part) => part.length > 0)
-      .join(', ');
-    return t('calendar.shell.announce', { period: label, counts });
-  }, [items, label, t]);
+  }, [
+    feed.isPending,
+    feedEnabled,
+    items,
+    linkedEventId,
+    nextOccurrence,
+    requestedDay,
+    resolvedLinkedDay,
+  ]);
 
   const updateCalendar = useUpdateCalendar();
+  const createCalendar = useCreateCalendar();
+  const deleteCalendar = useDeleteCalendar();
   const patchSettings = usePatchSettings();
   const busyCalendarId = updateCalendar.isPending ? updateCalendar.variables.id : null;
 
@@ -1476,6 +1526,17 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
    * portas de entrada; o host do diálogo cuida da API.
    */
   const [eventDialog, setEventDialog] = useState<EventDialogRequest | null>(null);
+  /*
+   * Foco de volta ao item que abriu o diálogo (7.6 e QA-2-11). O Radix restaura o foco sozinho
+   * quando o gatilho é um `DialogTrigger`, mas aqui o diálogo abre por clique/atalho/link: o
+   * elemento em foco é guardado na abertura e devolvido quando o diálogo fecha.
+   */
+  const openerRef = useRef<HTMLElement | null>(null);
+
+  const rememberOpener = useCallback(() => {
+    const active = document.activeElement;
+    openerRef.current = active instanceof HTMLElement && active !== document.body ? active : null;
+  }, []);
 
   const closeEventDialog = useCallback(() => {
     setEventDialog(null);
@@ -1493,13 +1554,23 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
 
   const openCreate = useCallback(
     (day: string) => {
+      rememberOpener();
       setEventDialog({ mode: 'create', date: day, timeZone });
     },
-    [timeZone],
+    [rememberOpener, timeZone],
   );
 
   // O diálogo manual (clique/atalho) manda; sem ele, o do link `?evento=` responde.
   const activeDialog = eventDialog ?? linkedRequest;
+
+  // Fechado o diálogo (Escape, botão, salvar), o foco volta a quem o abriu.
+  useEffect(() => {
+    if (activeDialog !== null) return;
+    const target = openerRef.current;
+    if (target === null) return;
+    openerRef.current = null;
+    if (target.isConnected) target.focus();
+  }, [activeDialog]);
 
   /** Nomes dos calendários para o nome acessível do evento (7.6). */
   const sourceLabels = useMemo(
@@ -1508,14 +1579,22 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
   );
 
   /**
-   * Destinos da 2.14: evento abre o diálogo de edição (7.3); tarefa e rotina abrem na aba
-   * delas com o id no endereço; lembrete de nota abre a nota (e o bloco, quando tem).
+   * Destinos da 2.14: o destino interno que o servidor montou em `meta.link` manda — lembrete
+   * avulso abre o cartão de lembretes da Início (`/?lembrete=<id>`) e o de nota abre a nota no
+   * bloco (QA-2-08). Sem ele: evento abre o diálogo de edição (7.3); tarefa e rotina abrem na
+   * aba delas com o id no endereço.
    */
   const openOccurrence = useCallback(
     (occurrence: AgendaOccurrence) => {
+      const fromServer = internalOccurrenceLink(occurrence);
+      if (fromServer !== null) {
+        void navigate(fromServer);
+        return;
+      }
       const day = localDayKey(occurrence.start, timeZone);
       switch (occurrence.kind) {
         case 'event':
+          rememberOpener();
           setEventDialog({
             mode: 'edit',
             eventId: occurrence.id,
@@ -1541,7 +1620,7 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
         }
       }
     },
-    [navigate, timeZone],
+    [navigate, rememberOpener, timeZone],
   );
 
   const openDay = useCallback(
@@ -1702,6 +1781,76 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
     [views],
   );
 
+  const [calendarForm, setCalendarForm] = useState<
+    | { readonly mode: 'create' }
+    | { readonly mode: 'rename'; readonly calendar: CalendarSummary }
+    | null
+  >(null);
+  const calendarFormBusy = createCalendar.isPending || updateCalendar.isPending;
+
+  const closeCalendarForm = useCallback(() => {
+    setCalendarForm(null);
+  }, []);
+
+  const submitCalendar = (values: CalendarFormValues) => {
+    if (calendarForm === null) return;
+    if (calendarForm.mode === 'create') {
+      createCalendar.mutate(values, {
+        onSuccess: (calendar) => {
+          toast({
+            tone: 'success',
+            title: t('calendar.shell.calendarCreated'),
+            description: calendar.name,
+          });
+          setCalendarForm(null);
+        },
+        onError: (error) => {
+          notifyError(error, t('calendar.shell.calendarCreateFailed'));
+        },
+      });
+      return;
+    }
+    updateCalendar.mutate(
+      { id: calendarForm.calendar.id, input: values },
+      {
+        onSuccess: (calendar) => {
+          toast({
+            tone: 'success',
+            title: t('calendar.shell.calendarUpdated'),
+            description: calendar.name,
+          });
+          setCalendarForm(null);
+        },
+        onError: (error) => {
+          notifyError(error, t('calendar.shell.calendarUpdateFailed'));
+        },
+      },
+    );
+  };
+
+  const [calendarToDelete, setCalendarToDelete] = useState<CalendarSummary | null>(null);
+
+  const confirmDeleteCalendar = () => {
+    if (calendarToDelete === null) return;
+    const target = calendarToDelete;
+    deleteCalendar.mutate(target.id, {
+      onSuccess: () => {
+        toast({
+          tone: 'success',
+          title: t('calendar.shell.calendarDeleted'),
+          description: target.name,
+        });
+        setCalendarToDelete(null);
+      },
+      onError: (error) => {
+        // `409` quando o calendário ainda tem evento (4.2): a mensagem do servidor já diz a
+        // contagem, e nada é apagado.
+        notifyError(error, t('calendar.shell.calendarDeleteFailed'));
+        setCalendarToDelete(null);
+      },
+    });
+  };
+
   const sidebar = (
     <CalendarSidebar
       calendars={calendars}
@@ -1709,6 +1858,15 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
       calendarsError={calendarsQuery.isError}
       onRetryCalendars={() => {
         void calendarsQuery.refetch();
+      }}
+      onCreateCalendar={() => {
+        setCalendarForm({ mode: 'create' });
+      }}
+      onEditCalendar={(calendar) => {
+        setCalendarForm({ mode: 'rename', calendar });
+      }}
+      onDeleteCalendar={(calendar) => {
+        setCalendarToDelete(calendar);
       }}
       busyCalendarId={busyCalendarId}
       onToggleCalendar={toggleCalendar}
@@ -1721,13 +1879,6 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
 
   return (
     <div className="grid min-w-0 gap-4">
-      {/* Mês e agenda já anunciam o período dentro da visão (7.6): aqui só o placeholder. */}
-      {SELF_ANNOUNCING_VIEWS.has(view) ? null : (
-        <p aria-live="polite" aria-atomic="true" className="sr-only">
-          {announcement}
-        </p>
-      )}
-
       <Tabs
         value={view}
         onValueChange={(value) => {
@@ -1825,6 +1976,53 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
           onClose={closeEventDialog}
         />
       )}
+
+      {calendarForm === null ? null : (
+        <CalendarFormDialog
+          key={calendarForm.mode === 'create' ? 'create' : `rename:${calendarForm.calendar.id}`}
+          mode={calendarForm.mode}
+          initial={
+            calendarForm.mode === 'create'
+              ? { name: '', palette: 'blue' }
+              : { name: calendarForm.calendar.name, palette: calendarForm.calendar.palette }
+          }
+          busy={calendarFormBusy}
+          onOpenChange={(open) => {
+            if (!open) closeCalendarForm();
+          }}
+          onSubmit={submitCalendar}
+        />
+      )}
+
+      <AlertDialog
+        open={calendarToDelete !== null}
+        onOpenChange={(open) => {
+          if (!open) setCalendarToDelete(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogTitle>{t('calendar.shell.calendarDeleteTitle')}</AlertDialogTitle>
+          <AlertDialogDescription>
+            {t('calendar.shell.calendarDeleteDescription', {
+              name: calendarToDelete?.name ?? '',
+            })}
+          </AlertDialogDescription>
+          <div className="mt-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <AlertDialogCancel asChild>
+              <Button variant="secondary">{t('common.cancel')}</Button>
+            </AlertDialogCancel>
+            <AlertDialogAction asChild>
+              <Button
+                variant="danger"
+                loading={deleteCalendar.isPending}
+                onClick={confirmDeleteCalendar}
+              >
+                {t('common.delete')}
+              </Button>
+            </AlertDialogAction>
+          </div>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

@@ -2,9 +2,16 @@ import type { AgendaOccurrence } from '@cupula/contracts';
 import { FORMAT_LOCALE, TIME_ZONE, formatDateLong } from '@cupula/i18n';
 import { useT } from '@cupula/i18n/react';
 import { Button, Skeleton, cn } from '@cupula/ui';
-import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { LoadError } from '../../query-state.tsx';
-import { AREA_BY_PALETTE, agendaSummary, timeInZone } from '../agenda-item.tsx';
+import {
+  AREA_BY_PALETTE,
+  agendaItemLabel,
+  agendaSummary,
+  occurrenceSourceLabel,
+  shortZoneLabel,
+  timeInZone,
+} from '../agenda-item.tsx';
 import {
   CalendarSurface,
   localDay,
@@ -146,6 +153,8 @@ export interface MonthViewProps {
   readonly onOpenDay?: ((day: string) => void) | undefined;
   readonly onOpen?: ((occurrence: AgendaOccurrence) => void) | undefined;
   readonly onWindowChange?: ((window: CalendarWindow) => void) | undefined;
+  /** Nomes dos calendários, para o nome acessível do evento (7.6). */
+  readonly sourceLabels?: ReadonlyMap<string, string> | undefined;
 }
 
 function occurrenceFromRef(
@@ -177,25 +186,28 @@ export function MonthView({
   onOpenDay,
   onOpen,
   onWindowChange,
+  sourceLabels,
 }: MonthViewProps) {
   const t = useT();
   const groups = useMemo(() => groupByDay(items, timeZone), [items, timeZone]);
   const days = useMemo(() => monthDays(date), [date]);
   /*
-   * A grade do FullCalendar só recebe título e geometria. A hora entra no título em
-   * pt-BR (o adaptador não expõe `eventTimeFormat`); dia inteiro não recebe prefixo.
+   * A grade do FullCalendar só recebe título e geometria. A hora entra no título em pt-BR
+   * (o adaptador não expõe `eventTimeFormat`) e é a **hora do fuso do usuário** — a mesma em
+   * que o bloco é posicionado. Item de outro fuso leva a marca curta da origem ("· Lisbon"),
+   * então o rótulo e a posição concordam e a hora não parece local (QA-2-09). Dia inteiro não
+   * recebe prefixo.
    */
   const gridItems = useMemo(
     () =>
-      items.map((occurrence) =>
-        occurrence.allDay
-          ? occurrence
-          : {
-              ...occurrence,
-              title: `${timeInZone(occurrence.start, occurrence.timeZone)} ${occurrence.title}`,
-            },
-      ),
-    [items],
+      items.map((occurrence) => {
+        if (occurrence.allDay) return occurrence;
+        const when = timeInZone(occurrence.start, timeZone);
+        const zone =
+          occurrence.timeZone === timeZone ? '' : ` · ${shortZoneLabel(occurrence.timeZone)}`;
+        return { ...occurrence, title: `${when} ${occurrence.title}${zone}` };
+      }),
+    [items, timeZone],
   );
   const byDay = useMemo(() => {
     const map = new Map<string, readonly AgendaOccurrence[]>();
@@ -212,6 +224,42 @@ export function MonthView({
   );
   const dayButtons = useRef(new Map<string, HTMLButtonElement>());
   const rovingDay = days.includes(focusDay) ? focusDay : (days[0] ?? date);
+  const gridHintId = useId();
+
+  /*
+   * Nomes acessíveis da grade do FullCalendar (7.6, REV-2-07): o evento leva o rótulo do
+   * contrato ("10:00–11:00, Dentista, evento do calendário Pessoal") e a célula do dia leva o
+   * resumo do dia. O `calendar.views.month.dayLabel` é o mesmo da lista de 360 px.
+   */
+  const eventLabels = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const occurrence of items) {
+      map.set(
+        `${occurrence.kind}:${occurrence.id}:${occurrence.occurrenceAt}`,
+        agendaItemLabel({
+          occurrence,
+          displayTimeZone: timeZone,
+          sourceLabel: occurrenceSourceLabel(occurrence, sourceLabels),
+          t,
+        }),
+      );
+    }
+    return map;
+  }, [items, sourceLabels, t, timeZone]);
+
+  const eventLabel = useCallback(
+    (ref: OccurrenceRef) => eventLabels.get(`${ref.kind}:${ref.id}:${ref.occurrenceAt}`) ?? null,
+    [eventLabels],
+  );
+
+  const dayCellLabel = useCallback(
+    (day: string) =>
+      t('calendar.views.month.dayLabel', {
+        date: formatDateLong(dayInstant(day), { weekday: true }),
+        summary: agendaSummary(byDay.get(day) ?? [], t),
+      }),
+    [byDay, t],
+  );
 
   const announcement = t('calendar.views.announce', {
     period: periodLabel ?? monthLabel(date),
@@ -259,6 +307,7 @@ export function MonthView({
     <section
       aria-label={t('calendar.views.month.label')}
       aria-busy={loading || undefined}
+      aria-describedby={gridHintId}
       className="grid min-w-0 gap-3"
     >
       {/* Período e contagem no aria-live, como o contrato pede (7.6). */}
@@ -310,10 +359,11 @@ export function MonthView({
             </span>
           ) : null}
 
-          {/* Grade do FullCalendar: de sm para cima (7.7). */}
+          {/* Grade do FullCalendar: de sm para cima (7.7). A altura vem da opção `height`
+              (`auto`, QA-2-02); o `min-h` garante painel visível mesmo com o mês vazio. */}
           <div
             className={cn(
-              'hidden min-w-0 rounded-lg border border-line bg-surface p-2 sm:block',
+              'hidden min-w-0 rounded-lg border border-line bg-surface p-2 sm:block sm:min-h-96',
               GRID_THEME_CLASSES,
             )}
           >
@@ -323,10 +373,24 @@ export function MonthView({
               date={date}
               weekStartsOn={weekStartsOn}
               selectable={onCreate !== undefined}
+              eventLabel={eventLabel}
+              dayCellLabel={dayCellLabel}
               {...(onWindowChange === undefined ? {} : { onWindowChange })}
               {...(onOpen === undefined ? {} : { onEventClick: handleEventClick })}
               {...(onCreate === undefined ? {} : { onSelect: handleSelect })}
             />
+          </div>
+
+          {/* Atalho explícito para a visão acessível: a grade não tem setas por célula (7.6). */}
+          <div className="hidden flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-ink-3 sm:flex">
+            <p id={gridHintId} className="min-w-0 flex-1">
+              {t('calendar.views.month.gridHint')}
+            </p>
+            {onOpenAgenda === undefined ? null : (
+              <Button variant="ghost" size="sm" onClick={onOpenAgenda}>
+                {t('calendar.views.openAgenda')}
+              </Button>
+            )}
           </div>
 
           {/* Mês em 360 px: um dia por linha, com pontos de cor (7.7). */}

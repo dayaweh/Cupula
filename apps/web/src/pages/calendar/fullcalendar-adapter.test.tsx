@@ -6,6 +6,7 @@ import { render } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import {
   agendaPropsOf,
+  CALENDAR_GRID_HEIGHT,
   CALENDAR_HOUR_FORMAT,
   CALENDAR_LOCALE,
   CalendarSurface,
@@ -149,6 +150,18 @@ describe('adaptador AgendaOccurrence ⇄ EventInput (7.3)', () => {
     mondayFirst.unmount();
   });
 
+  it('a grade mede o conteúdo, não uma altura fixa: o contêiner não tem altura (QA-2-02)', () => {
+    // Com `height: '100%'` o FullCalendar media o pai (sem altura) e desenhava `.fc` com 0 px.
+    expect(CALENDAR_GRID_HEIGHT).toBe('auto');
+
+    const view = render(<CalendarSurface items={items} view="month" date="2026-11-15" />);
+    const grid = view.container.querySelector<HTMLElement>('.fc');
+    expect(grid).not.toBeNull();
+    // A grade não pede 100% de um pai que não define altura.
+    expect(grid?.getAttribute('style') ?? '').not.toContain('height: 100%');
+    expect(view.container.querySelector('.fc-event')).not.toBeNull();
+  });
+
   it('traduz ocorrência com horário para EventInput, com id estável por ocorrência', () => {
     const input = toEventInput(timed);
     expect(input.id).toBe(`event:${EVENT_ID}:${timed.occurrenceAt}`);
@@ -163,6 +176,7 @@ describe('adaptador AgendaOccurrence ⇄ EventInput (7.3)', () => {
       'fc-agenda-item',
       'fc-agenda-event',
       'fc-agenda-palette-blue',
+      '[unicode-bidi:isolate]',
     ]);
   });
 
@@ -299,7 +313,9 @@ describe('spike P1: o <style> que o FullCalendar injeta', () => {
     }
   });
 
-  it('o teclado alcança os eventos; as células da grade ficam para a visão de agenda (7.6)', () => {
+  it('o teclado alcança os eventos e a grade publica nomes e contagens (7.6, REV-2-07)', () => {
+    const label = '09:00–10:00, Dentista, evento do calendário Pessoal';
+    const cellLabel = 'terça, 17 de novembro, 2 itens';
     render(
       <CalendarSurface
         items={items}
@@ -307,21 +323,36 @@ describe('spike P1: o <style> que o FullCalendar injeta', () => {
         date="2026-11-15"
         editable
         selectable
+        eventLabel={() => label}
+        dayCellLabel={() => cellLabel}
         onEventClick={() => {}}
       />,
     );
     const events = [...document.querySelectorAll('.fc-event')];
     expect(events.length).toBeGreaterThanOrEqual(3);
-    for (const element of events) expect(element.getAttribute('tabindex')).toBe('0');
+    for (const element of events) {
+      expect(element.getAttribute('tabindex')).toBe('0');
+      // O FullCalendar entrega `<a>` sem role nem nome; o adaptador põe os dois (7.6).
+      expect(element.getAttribute('role')).toBe('button');
+      expect(element.getAttribute('aria-label')).toBe(label);
+      // Texto do usuário: direção automática e isolação bidi (SEG-2-04).
+      expect(element.getAttribute('dir')).toBe('auto');
+      expect(element.className).toContain('[unicode-bidi:isolate]');
+    }
 
-    // Realidade do FullCalendar 6: grade com role=grid, células gridcell sem tabindex,
-    // nenhuma região aria-live. A navegação por setas e o anúncio são nossos (D2).
+    // A tabela já é `role="grid"`; as contagens que o contrato pede são nossas.
     const table = document.querySelector('table.fc-scrollgrid');
     expect(table?.getAttribute('role')).toBe('grid');
-    expect(table?.getAttribute('aria-rowcount')).toBeNull();
+    expect(Number(table?.getAttribute('aria-rowcount'))).toBeGreaterThan(0);
+    expect(Number(table?.getAttribute('aria-colcount'))).toBeGreaterThanOrEqual(7);
+
     const cells = [...document.querySelectorAll('td[role="gridcell"]')];
     expect(cells.length).toBeGreaterThanOrEqual(35);
+    expect(cells.every((cell) => cell.getAttribute('aria-label') === cellLabel)).toBe(true);
+    // O limite que fica: as células continuam sem `tabindex`, então não há setas dentro da
+    // grade. A tela declara o atalho para a visão de agenda acessível (REV-2-07).
     expect(cells.filter((cell) => cell.hasAttribute('tabindex'))).toHaveLength(0);
+    // O adaptador não inventa anúncio: o `aria-live` do período é de cada visão (7.6).
     expect(document.querySelectorAll('[aria-live]')).toHaveLength(0);
   });
 });

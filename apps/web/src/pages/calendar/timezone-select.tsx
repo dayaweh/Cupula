@@ -402,6 +402,8 @@ export interface TimezoneSelectProps {
   readonly systemTimeZone: string;
   readonly disabled?: boolean | undefined;
   readonly label?: string | undefined;
+  /** Texto de ajuda; o padrão é o do evento. Configurações passa o do usuário (QA-2-05). */
+  readonly help?: string | undefined;
 }
 
 /** Seletor de fuso do evento (7.2): lista IANA curta + fuso do sistema. */
@@ -411,13 +413,14 @@ export function TimezoneSelect({
   systemTimeZone,
   disabled = false,
   label,
+  help,
 }: TimezoneSelectProps) {
   const t = useT();
   const extraZone =
     value !== '' && value !== systemTimeZone && !KNOWN_ZONES.has(value) ? value : null;
 
   return (
-    <Field label={label ?? t('calendar.timezone.label')} help={t('calendar.timezone.help')}>
+    <Field label={label ?? t('calendar.timezone.label')} help={help ?? t('calendar.timezone.help')}>
       <Select
         value={value}
         disabled={disabled}

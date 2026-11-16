@@ -93,6 +93,27 @@ function dayButtons(container: HTMLElement): HTMLButtonElement[] {
 }
 
 describe('grade de mês', () => {
+  it('a hora do chip é a do fuso do usuário, com a marca do fuso de origem (QA-2-09)', () => {
+    // 09:00 em Lisboa (UTC+0 em novembro) são 06:00 em São Paulo: a hora mostrada é a mesma
+    // em que o bloco é posicionado, e o chip diz de onde ela vem.
+    const lisbon: AgendaOccurrence = {
+      ...event,
+      id: '0199c0de-0000-7000-8000-000000000015',
+      occurrenceAt: Date.UTC(2026, 10, 16, 9),
+      start: Date.UTC(2026, 10, 16, 9),
+      end: Date.UTC(2026, 10, 16, 10),
+      title: 'Consulta',
+      timeZone: 'Europe/Lisbon',
+    };
+    const view = render(<MonthView items={[lisbon]} date="2026-11-15" timeZone={SP} />);
+
+    const chip = [...view.container.querySelectorAll<HTMLElement>('.fc-event')].find((element) =>
+      element.textContent.includes('Consulta'),
+    );
+    expect(chip?.textContent).toContain('06:00 Consulta · Lisbon');
+    expect(chip?.textContent).not.toContain('09:00');
+  });
+
   it('mostra dia inteiro e item com hora, com a hora em pt-BR (7.3)', () => {
     const view = render(<MonthView items={items} date="2026-11-15" timeZone={SP} />);
 
@@ -168,6 +189,43 @@ describe('grade de mês', () => {
 
     await user.keyboard('{End}');
     expect(document.activeElement?.getAttribute('data-day')).toBe('2026-11-30');
+  });
+
+  it('a grade entrega nome acessível nos eventos e nas células, e as contagens (7.6, REV-2-07)', () => {
+    const onOpenAgenda = vi.fn();
+    const labels = new Map<string, string>([[CALENDAR_ID, 'Pessoal']]);
+    const view = render(
+      <MonthView
+        items={items}
+        date="2026-11-15"
+        timeZone={SP}
+        sourceLabels={labels}
+        onOpenAgenda={onOpenAgenda}
+      />,
+    );
+
+    const chip = [...view.container.querySelectorAll<HTMLElement>('.fc-event')].find((element) =>
+      element.textContent.includes('09:00 Dentista'),
+    );
+    expect(chip?.getAttribute('role')).toBe('button');
+    expect(chip?.getAttribute('aria-label')).toBe(
+      '09:00–10:00, Dentista, evento do calendário Pessoal',
+    );
+
+    const cell = view.container.querySelector<HTMLElement>('td[data-date="2026-11-17"]');
+    expect(cell?.getAttribute('role')).toBe('gridcell');
+    expect(cell?.getAttribute('aria-label')).toBe(
+      'terça-feira, 17 de novembro de 2026: 1 evento, 1 tarefa',
+    );
+
+    const table = view.container.querySelector('table.fc-scrollgrid');
+    expect(Number(table?.getAttribute('aria-rowcount'))).toBeGreaterThan(0);
+    expect(Number(table?.getAttribute('aria-colcount'))).toBeGreaterThanOrEqual(7);
+
+    // As células não têm setas no FullCalendar: o atalho para a agenda é o caminho declarado.
+    expect(
+      screen.getByRole('button', { name: 'Abrir a visão de agenda acessível' }),
+    ).toBeInTheDocument();
   });
 
   it('clique no evento da grade abre a ocorrência certa', async () => {

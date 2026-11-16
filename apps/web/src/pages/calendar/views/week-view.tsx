@@ -2,9 +2,16 @@ import type { AgendaOccurrence } from '@cupula/contracts';
 import { formatDate, formatDateLong, type Translate } from '@cupula/i18n';
 import { useT } from '@cupula/i18n/react';
 import { Button, Skeleton, cn } from '@cupula/ui';
-import { useMemo, useState } from 'react';
+import { useCallback, useId, useMemo, useState } from 'react';
 import { LoadError } from '../../query-state.tsx';
-import { AgendaItem, agendaSummary, timeInZone } from '../agenda-item.tsx';
+import {
+  AgendaItem,
+  agendaItemLabel,
+  agendaSummary,
+  occurrenceSourceLabel,
+  shortZoneLabel,
+  timeInZone,
+} from '../agenda-item.tsx';
 import {
   CalendarSurface,
   localDay,
@@ -172,23 +179,29 @@ export function travelOccurrences(
 }
 
 /**
- * Itens que a grade desenha: as ocorrências do feed com a hora de parede em pt-BR no título
- * (o adaptador não expõe `eventTimeFormat`) mais os blocos de deslocamento. Dia inteiro vai
- * sem prefixo de hora.
+ * Itens que a grade desenha: as ocorrências do feed com a hora de parede do **fuso do usuário**
+ * em pt-BR no título (o adaptador não expõe `eventTimeFormat`) mais os blocos de deslocamento.
+ * A hora é a mesma em que o FullCalendar posiciona o bloco; item de outro fuso leva a marca
+ * curta da origem (QA-2-09), para o rótulo e a posição concordarem. Dia inteiro vai sem hora.
  */
 export function timeGridItems(
   items: readonly AgendaOccurrence[],
+  displayTimeZone: string,
   t: Translate,
 ): AgendaOccurrence[] {
   const timed = items
     .filter((occurrence) => !occurrence.allDay)
-    .map((occurrence) => ({
-      ...occurrence,
-      title: `${timeInZone(occurrence.start, occurrence.timeZone)}–${timeInZone(
-        occurrence.end,
-        occurrence.timeZone,
-      )} ${occurrence.title}`,
-    }));
+    .map((occurrence) => {
+      const zone =
+        occurrence.timeZone === displayTimeZone ? '' : ` · ${shortZoneLabel(occurrence.timeZone)}`;
+      return {
+        ...occurrence,
+        title: `${timeInZone(occurrence.start, displayTimeZone)}–${timeInZone(
+          occurrence.end,
+          displayTimeZone,
+        )} ${occurrence.title}${zone}`,
+      };
+    });
   const allDay = items.filter((occurrence) => occurrence.allDay);
   return [...travelOccurrences(items, t), ...allDay, ...timed];
 }
@@ -227,14 +240,6 @@ export interface TimeGridViewProps extends WeekViewProps {
 }
 
 /* ---------- Lista de 360 px e de teclado (7.6 e 7.7) ---------- */
-
-function sourceLabelOf(
-  occurrence: AgendaOccurrence,
-  sourceLabels: ReadonlyMap<string, string> | undefined,
-): string | null {
-  if (occurrence.sourceId === null || sourceLabels === undefined) return null;
-  return sourceLabels.get(occurrence.sourceId) ?? null;
-}
 
 interface DayItemsProps {
   readonly items: readonly AgendaOccurrence[];
@@ -300,7 +305,7 @@ function DayItems({ items, timeZone, sourceLabels, onOpen, withHours }: DayItems
           <AgendaItem
             occurrence={row.occurrence}
             displayTimeZone={timeZone}
-            sourceLabel={sourceLabelOf(row.occurrence, sourceLabels)}
+            sourceLabel={occurrenceSourceLabel(row.occurrence, sourceLabels)}
             onOpen={onOpen}
           />
         </li>
@@ -349,8 +354,30 @@ export function TimeGridView({
     for (const group of groupByDay(items, timeZone)) map.set(group.day, group.items);
     return map;
   }, [items, timeZone]);
-  const gridInputs = useMemo(() => timeGridItems(items, t), [items, t]);
+  const gridInputs = useMemo(() => timeGridItems(items, timeZone, t), [items, timeZone, t]);
   const drag = useCalendarDrag({ items, timeZone, onMove });
+  const gridHintId = useId();
+
+  // Nome acessível dos eventos da grade (7.6, REV-2-07): o FullCalendar não gera nenhum.
+  const eventLabels = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const occurrence of items) {
+      map.set(
+        `${occurrence.kind}:${occurrence.id}:${occurrence.occurrenceAt}`,
+        agendaItemLabel({
+          occurrence,
+          displayTimeZone: timeZone,
+          sourceLabel: occurrenceSourceLabel(occurrence, sourceLabels),
+          t,
+        }),
+      );
+    }
+    return map;
+  }, [items, sourceLabels, t, timeZone]);
+  const eventLabel = useCallback(
+    (ref: OccurrenceRef) => eventLabels.get(`${ref.kind}:${ref.id}:${ref.occurrenceAt}`) ?? null,
+    [eventLabels],
+  );
 
   // "Agora" fixado na montagem, como na grade de mês: o dia de hoje não muda sozinho.
   const [today] = useState(() => localDay(Date.now(), timeZone));
@@ -390,6 +417,7 @@ export function TimeGridView({
     <section
       aria-label={heading}
       aria-busy={loading || drag.pending || undefined}
+      aria-describedby={gridHintId}
       data-view={mode}
       className="grid min-w-0 gap-3"
     >
@@ -440,10 +468,12 @@ export function TimeGridView({
             </span>
           ) : null}
 
-          {/* Grade do FullCalendar: de sm para cima (7.7). */}
+          {/* Grade do FullCalendar: de sm para cima (7.7). A altura vem da opção `height`
+              (`auto`, QA-2-02); o `min-h` garante painel visível e o teto evita uma página
+              de 24 h inteira. */}
           <div
             className={cn(
-              'hidden min-w-0 rounded-lg border border-line bg-surface p-2 sm:block',
+              'hidden min-w-0 rounded-lg border border-line bg-surface p-2 sm:block sm:min-h-96 sm:max-h-[75dvh] sm:overflow-y-auto',
               TIME_GRID_THEME_CLASSES,
             )}
           >
@@ -454,6 +484,7 @@ export function TimeGridView({
               weekStartsOn={weekStartsOn}
               editable={drag.editable}
               selectable={onCreate !== undefined}
+              eventLabel={eventLabel}
               {...(onOpen === undefined ? {} : { onEventClick: handleEventClick })}
               {...(drag.editable ? { onEventChange: drag.handleChange } : {})}
               {...(onCreate === undefined ? {} : { onSelect: handleSelect })}
@@ -517,10 +548,12 @@ export function TimeGridView({
             <p className="min-w-0 flex-1">
               {drag.editable ? t('calendar.timeGrid.dragHint') : t('calendar.timeGrid.touchHint')}
             </p>
-            <p className="min-w-0">{t('calendar.timeGrid.agendaHint')}</p>
+            <p id={gridHintId} className="min-w-0">
+              {t('calendar.timeGrid.gridHint')}
+            </p>
             {onOpenAgenda === undefined ? null : (
               <Button variant="ghost" size="sm" onClick={onOpenAgenda}>
-                {t('calendar.views.truncatedAction')}
+                {t('calendar.views.openAgenda')}
               </Button>
             )}
           </div>

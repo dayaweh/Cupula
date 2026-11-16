@@ -1,5 +1,6 @@
 import {
   CALENDAR_PALETTES,
+  LIMITS,
   calendarPaletteSchema,
   type AgendaSourceId,
   type CalendarPalette,
@@ -11,13 +12,24 @@ import {
   Badge,
   Button,
   Checkbox,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
+  Field,
   IconButton,
+  Input,
+  Select,
   Separator,
   Skeleton,
   type AreaId,
@@ -27,10 +39,13 @@ import {
   CalendarDays,
   ListChecks,
   Palette,
+  Pencil,
+  Plus,
   SquareCheck,
+  Trash2,
   type LucideIcon,
 } from 'lucide-react';
-import { useId } from 'react';
+import { useId, useState, type SyntheticEvent } from 'react';
 
 /*
  * Barra lateral do calendário (contrato da fase 2, seções 2.3, 3.6, 7.2 e 7.4).
@@ -99,6 +114,12 @@ export interface CalendarSidebarProps {
   readonly calendarsLoading: boolean;
   readonly calendarsError: boolean;
   readonly onRetryCalendars: () => void;
+  /** Abre o formulário de novo calendário (REV-2-02): primeiro uso e "mais um". */
+  readonly onCreateCalendar: () => void;
+  /** Abre o formulário de renomear/cor do calendário existente. */
+  readonly onEditCalendar: (calendar: CalendarSummary) => void;
+  /** Pede a exclusão do calendário (a casca confirma; o servidor recusa calendário com evento). */
+  readonly onDeleteCalendar: (calendar: CalendarSummary) => void;
   /** Calendário com escrita em andamento: só ele fica desabilitado. */
   readonly busyCalendarId: string | null;
   readonly onToggleCalendar: (calendar: CalendarSummary, visible: boolean) => void;
@@ -116,6 +137,9 @@ export function CalendarSidebar({
   calendarsLoading,
   calendarsError,
   onRetryCalendars,
+  onCreateCalendar,
+  onEditCalendar,
+  onDeleteCalendar,
   busyCalendarId,
   onToggleCalendar,
   onChangePalette,
@@ -132,12 +156,22 @@ export function CalendarSidebar({
   return (
     <div className="grid gap-4">
       <section aria-labelledby={calendarsTitleId} className="grid gap-2">
-        <h2
-          id={calendarsTitleId}
-          className="px-1 text-2xs font-medium tracking-wide text-ink-3 uppercase"
-        >
-          {t('calendar.shell.calendars')}
-        </h2>
+        <div className="flex items-center justify-between gap-2">
+          <h2
+            id={calendarsTitleId}
+            className="px-1 text-2xs font-medium tracking-wide text-ink-3 uppercase"
+          >
+            {t('calendar.shell.calendars')}
+          </h2>
+          <IconButton
+            label={t('calendar.shell.newCalendar')}
+            size="sm"
+            className="size-8 max-sm:size-11"
+            onClick={onCreateCalendar}
+          >
+            <Plus aria-hidden="true" />
+          </IconButton>
+        </div>
 
         {calendarsLoading ? (
           <div
@@ -156,7 +190,13 @@ export function CalendarSidebar({
             </Button>
           </div>
         ) : calendars.length === 0 ? (
-          <p className="px-1 text-sm text-ink-2">{t('calendar.shell.calendarsEmpty')}</p>
+          <div className="grid justify-items-start gap-2 px-1 py-1">
+            <p className="text-sm text-ink-2">{t('calendar.shell.calendarsEmpty')}</p>
+            <p className="text-sm text-ink-3">{t('calendar.shell.calendarsEmptyHint')}</p>
+            <Button variant="secondary" size="sm" onClick={onCreateCalendar}>
+              {t('calendar.shell.calendarsEmptyAction')}
+            </Button>
+          </div>
         ) : (
           <ul className="grid gap-0.5">
             {calendars.map((calendar) => {
@@ -181,7 +221,9 @@ export function CalendarSidebar({
                       data-area={PALETTE_AREA[calendar.palette]}
                       className="size-2.5 shrink-0 rounded-full bg-area-mid"
                     />
-                    <span className="min-w-0 truncate text-md text-ink">{calendar.name}</span>
+                    <span className="min-w-0 truncate text-md text-ink">
+                      <bdi>{calendar.name}</bdi>
+                    </span>
                   </label>
                   {calendar.isDefault ? (
                     <Badge tone="neutral" size="sm">
@@ -191,7 +233,7 @@ export function CalendarSidebar({
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                       <IconButton
-                        label={t('calendar.shell.calendarColor', { name: calendar.name })}
+                        label={t('calendar.shell.calendarActions', { name: calendar.name })}
                         size="sm"
                         className="size-8 max-sm:size-11"
                       >
@@ -199,6 +241,15 @@ export function CalendarSidebar({
                       </IconButton>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
+                      <DropdownMenuItem
+                        onSelect={() => {
+                          onEditCalendar(calendar);
+                        }}
+                      >
+                        <Pencil aria-hidden="true" className="size-4" />
+                        {t('calendar.shell.calendarRename')}
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
                       <DropdownMenuLabel>
                         {t('calendar.shell.calendarColorTitle')}
                       </DropdownMenuLabel>
@@ -220,6 +271,16 @@ export function CalendarSidebar({
                           </DropdownMenuRadioItem>
                         ))}
                       </DropdownMenuRadioGroup>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        tone="danger"
+                        onSelect={() => {
+                          onDeleteCalendar(calendar);
+                        }}
+                      >
+                        <Trash2 aria-hidden="true" className="size-4" />
+                        {t('calendar.shell.calendarDelete')}
+                      </DropdownMenuItem>
                     </DropdownMenuContent>
                   </DropdownMenu>
                 </li>
@@ -273,5 +334,116 @@ export function CalendarSidebar({
         </ul>
       </section>
     </div>
+  );
+}
+
+/* ------------------------------------------------------------------------------------------------
+ * Formulário de calendário (REV-2-02)
+ *
+ * O contrato 4.2 e 5.2 têm o CRUD inteiro; a barra lateral é o lugar de criar e renomear, como a
+ * 7.2 já previa para o `DropdownMenu`. O formulário é só de apresentação: a casca é dona dos
+ * hooks (`useCreateCalendar`/`useUpdateCalendar`) e dos avisos. Nome e cor são o mínimo que a
+ * pessoa precisa para o primeiro uso; visibilidade continua no `Checkbox` de cada linha.
+ * ---------------------------------------------------------------------------------------------- */
+
+export interface CalendarFormValues {
+  readonly name: string;
+  readonly palette: CalendarPalette;
+}
+
+export interface CalendarFormDialogProps {
+  /** `create` cria do zero; `rename` edita nome e cor do calendário em foco. */
+  readonly mode: 'create' | 'rename';
+  readonly initial: CalendarFormValues;
+  readonly busy: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly onSubmit: (values: CalendarFormValues) => void;
+}
+
+export function CalendarFormDialog({
+  mode,
+  initial,
+  busy,
+  onOpenChange,
+  onSubmit,
+}: CalendarFormDialogProps) {
+  const t = useT();
+  const [name, setName] = useState(initial.name);
+  const [palette, setPalette] = useState<CalendarPalette>(initial.palette);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = (event: SyntheticEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const trimmed = name.trim();
+    if (trimmed.length === 0) {
+      setError(t('calendar.shell.calendarNameRequired'));
+      return;
+    }
+    setError(null);
+    onSubmit({ name: trimmed, palette });
+  };
+
+  return (
+    <Dialog open onOpenChange={onOpenChange}>
+      <DialogContent closeLabel={t('common.close')}>
+        <form noValidate onSubmit={submit} className="grid gap-4">
+          <DialogHeader>
+            <DialogTitle>
+              {mode === 'create'
+                ? t('calendar.shell.calendarCreateTitle')
+                : t('calendar.shell.calendarRenameTitle')}
+            </DialogTitle>
+            <DialogDescription>{t('calendar.shell.calendarFormHint')}</DialogDescription>
+          </DialogHeader>
+
+          <Field label={t('calendar.shell.calendarName')} error={error ?? undefined}>
+            <Input
+              autoFocus
+              value={name}
+              maxLength={LIMITS.calendarName}
+              dir="auto"
+              placeholder={t('calendar.shell.calendarNamePlaceholder')}
+              disabled={busy}
+              onChange={(event) => {
+                setName(event.target.value);
+              }}
+            />
+          </Field>
+
+          <Field label={t('calendar.shell.calendarPalette')}>
+            <Select
+              value={palette}
+              disabled={busy}
+              onChange={(event) => {
+                const parsed = calendarPaletteSchema.safeParse(event.target.value);
+                if (parsed.success) setPalette(parsed.data);
+              }}
+            >
+              {CALENDAR_PALETTES.map((item) => (
+                <option key={item} value={item}>
+                  {t(PALETTE_LABEL_KEY[item])}
+                </option>
+              ))}
+            </Select>
+          </Field>
+
+          <DialogFooter>
+            <Button
+              variant="secondary"
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                onOpenChange(false);
+              }}
+            >
+              {t('common.cancel')}
+            </Button>
+            <Button type="submit" loading={busy} disabled={busy}>
+              {t('common.save')}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }

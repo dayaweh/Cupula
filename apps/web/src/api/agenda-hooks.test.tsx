@@ -159,23 +159,24 @@ describe('hooks da agenda: invalidação', () => {
     expect(invalidated(client, agendaKeys.routineDay('2026-11-13'))).toBe(false);
   });
 
-  it('a lista de tarefas recarrega com a tarefa concluída', async () => {
+  it('concluir invalida a lista: a tarefa sai de Hoje, como no servidor (2.4)', async () => {
     const { api, wrapper } = setup();
     const task = api.addTask('Lavar louça', { dueDate: '2026-11-13' });
 
-    const tasks = renderHook(() => useTasks({ view: 'today' }), { wrapper });
+    const today = renderHook(() => useTasks({ view: 'today' }), { wrapper });
     await waitFor(() => {
-      expect(tasks.result.current.isSuccess).toBe(true);
+      expect(today.result.current.isSuccess).toBe(true);
     });
-    expect(tasks.result.current.data?.pages[0]?.items[0]?.status).toBe('open');
+    expect(today.result.current.data?.pages[0]?.items[0]?.status).toBe('open');
 
     const complete = renderHook(() => useCompleteTask(), { wrapper });
     await act(async () => {
       await complete.result.current.mutateAsync({ id: task.id, input: { baseRevision: 1 } });
     });
 
+    // A lista do dia é refeita e o servidor só devolve abertas: a concluída sai (2.4).
     await waitFor(() => {
-      expect(tasks.result.current.data?.pages[0]?.items[0]?.status).toBe('done');
+      expect(today.result.current.data?.pages[0]?.items).toHaveLength(0);
     });
   });
 });

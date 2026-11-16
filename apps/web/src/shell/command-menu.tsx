@@ -1,5 +1,5 @@
 import type { SearchHit } from '@cupula/contracts';
-import type { Translate } from '@cupula/i18n';
+import { zonedParts, type Translate } from '@cupula/i18n';
 import { useT } from '@cupula/i18n/react';
 import { CommandPalette, type CommandPaletteGroup, type ThemeChoice } from '@cupula/ui';
 import {
@@ -42,20 +42,32 @@ function useDebounced(value: string, delay: number): string {
   return debounced;
 }
 
+/** Hoje (`AAAA-MM-DD`) no fuso do app, no mesmo formato dos destinos da 2.14. */
+function todayKeyNow(): string {
+  const { year, month, day } = zonedParts(Date.now());
+  const pad = (value: number, size = 2) => String(value).padStart(size, '0');
+  return `${pad(year, 4)}-${pad(month)}-${pad(day)}`;
+}
+
 /**
  * Destino de um resultado da busca global; `null` quando o tipo ainda não tem tela.
  *
  * Os três tipos da fase 2 têm endereço próprio (contrato 2.14 e 5.7): a paleta não é dona
  * dessas telas, só entrega o id no formato que cada uma espera. O `SearchHit` não carrega
- * data, então o evento abre o calendário no dia de hoje com o id no endereço — quem lê
- * `?evento=` é a tela de calendário.
+ * data (o índice guarda id e tipo), então:
+ *
+ * - o **evento** entra sem `data` e a tela de calendário resolve a próxima ocorrência a partir
+ *   de hoje antes de abrir o diálogo (REV-2-15);
+ * - a **rotina** leva `dia` com o dia de hoje, como a 2.14 fixa; o bloco do dia pedido é o que
+ *   a tela de rotinas mostra (QA-2-12). Quando o `SearchHit` ganhar a data da ocorrência
+ *   (fase 3), o dia certo entra aqui sem mudar as telas.
  */
 function hitDestination(hit: SearchHit): string | null {
   const id = encodeURIComponent(hit.entityId);
   if (hit.entityType === 'page') return `/anotacoes/${id}`;
   if (hit.entityType === 'event') return `/calendario?evento=${id}`;
   if (hit.entityType === 'task') return `/calendario/tarefas?tarefa=${id}`;
-  if (hit.entityType === 'routine') return `/calendario/rotinas?rotina=${id}`;
+  if (hit.entityType === 'routine') return `/calendario/rotinas?rotina=${id}&dia=${todayKeyNow()}`;
   // Lembretes moram no cartão da Tela Inicial; é a rota que já existe para eles.
   if (hit.entityType === 'reminder') return '/';
   // Arquivos (e qualquer tipo novo) não têm tela: melhor não navegar do que cair no Início.

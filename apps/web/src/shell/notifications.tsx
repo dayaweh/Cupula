@@ -39,10 +39,12 @@ function NotificationRow({ notification, onNavigate }: NotificationRowProps) {
     <>
       <p className={cn('text-md text-ink', unread && 'font-semibold')}>
         {unread ? <span className="sr-only">{t('notifications.unread')}: </span> : null}
-        {notification.title}
+        <bdi>{notification.title}</bdi>
       </p>
       {notification.body ? (
-        <p className="text-sm text-pretty text-ink-2">{notification.body}</p>
+        <p className="text-sm text-pretty text-ink-2">
+          <bdi>{notification.body}</bdi>
+        </p>
       ) : null}
       <time
         dateTime={new Date(notification.createdAt).toISOString()}

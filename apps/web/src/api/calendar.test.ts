@@ -68,7 +68,12 @@ describe('cliente de Calendário: calendários', () => {
 
     await deleteEvent(event.id, { scope: 'all' });
     expect(await deleteCalendar(calendar.id)).toEqual({ ok: true, events: 0 });
-    expect((await listCalendars()).items).toHaveLength(0);
+    // Sem calendário nenhum, a leitura seguinte aplica o primeiro uso de novo e cria
+    // "Pessoal" (4.2, `ensureDefault`) — o apagado não volta.
+    const after = await listCalendars();
+    expect(after.items).toHaveLength(1);
+    expect(after.items[0]?.name).toBe('Pessoal');
+    expect(after.items[0]?.id).not.toBe(calendar.id);
   });
 
   it('limita a ordem à lista completa de calendários vivos', async () => {
@@ -220,8 +225,9 @@ describe('cliente de Calendário: eventos', () => {
       end: start + DAY + HOUR,
     });
     expect(result.split).toBeNull();
-    // A série não muda de revisão: a ocorrência alterada é uma linha à parte (2.1).
-    expect(result.revision).toBe(1);
+    // A revisão da série sobe mesmo com a escrita na exceção (bumpRevision no serviço, 2.8):
+    // é o que o duplo passou a reproduzir depois do REV-2-06.
+    expect(result.revision).toBe(2);
 
     const detail = await getEvent(event.id);
     expect(detail.exceptions).toHaveLength(1);

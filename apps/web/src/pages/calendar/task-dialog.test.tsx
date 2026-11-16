@@ -29,6 +29,7 @@ const BASE: TaskFormValues = {
   priority: 'none',
   rrule: null,
   estimateMinutes: null,
+  reminderOffsetMinutes: null,
   tagIds: [],
 };
 
@@ -145,6 +146,31 @@ describe('diálogo de tarefa', () => {
       tagIds: [TAG.id],
       notes: 'Levar a carteirinha.',
     });
+  });
+
+  it('escolhe o lembrete da tarefa e devolve reminderOffsetMinutes (QA-2-07)', async () => {
+    const user = userEvent.setup();
+    const callbacks = renderDialog();
+
+    const reminder = screen.getByLabelText('Lembrete');
+    expect(reminder).toHaveValue('none');
+    await user.selectOptions(reminder, '10');
+    await user.type(screen.getByLabelText('Título'), 'Ligar para o banco');
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+
+    expect(callbacks.onSubmit.mock.calls.at(-1)?.[0]).toMatchObject({
+      title: 'Ligar para o banco',
+      reminderOffsetMinutes: 10,
+    });
+  });
+
+  it('mostra o lembrete já salvo ao editar (QA-2-07)', () => {
+    renderDialog({
+      mode: 'edit',
+      initial: { ...BASE, title: 'Revisar', reminderOffsetMinutes: 60 },
+    });
+
+    expect(screen.getByLabelText('Lembrete')).toHaveValue('60');
   });
 
   it('aceita prazo de um dia e recusa título vazio', async () => {

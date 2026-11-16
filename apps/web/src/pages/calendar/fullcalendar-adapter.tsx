@@ -2,10 +2,13 @@ import type {
   CalendarOptions,
   DateSelectArg,
   DatesSetArg,
+  DayCellMountArg,
   EventChangeArg,
   EventClickArg,
   EventInput,
+  EventMountArg,
   FormatterInput,
+  ViewMountArg,
 } from '@fullcalendar/core';
 import ptBrLocale from '@fullcalendar/core/locales/pt-br';
 import dayGridPlugin from '@fullcalendar/daygrid';
@@ -20,6 +23,7 @@ import type {
   CalendarPalette,
 } from '@cupula/contracts';
 import { AGENDA_KINDS } from '@cupula/contracts';
+import { useEffect, useRef } from 'react';
 
 /**
  * Adaptador entre o feed da agenda e o FullCalendar 6.1.22 (contrato da fase 2, seções
@@ -73,6 +77,14 @@ export function firstDayOf(weekStartsOn: number): number {
     ? weekStartsOn
     : 0;
 }
+
+/**
+ * Altura da grade (QA-2-02). O contêiner das visões não tem altura própria e o FullCalendar
+ * mede o pai: com `height: '100%'` o `.fc` ficava com **0 px** e a grade não aparecia (só a
+ * fileira de cabeçalho). `auto` deixa a grade crescer com o conteúdo — os seis dias do mês e
+ * as horas do dia — sem depender de altura do pai. O teste do adaptador afirma a opção.
+ */
+export const CALENDAR_GRID_HEIGHT: NonNullable<CalendarOptions['height']> = 'auto';
 
 /** Referência curta de uma ocorrência: o que sobra do `EventInput` depois do FullCalendar. */
 export interface OccurrenceRef {
@@ -162,6 +174,9 @@ export function occurrenceClassNames(occurrence: AgendaOccurrence): string[] {
     `${CLASS_PREFIX}-item`,
     `${CLASS_PREFIX}-${occurrence.kind}`,
     `${CLASS_PREFIX}-palette-${occurrence.palette}`,
+    // Texto do usuário no chip: isola a direção para um título com marca bidi (RLO) não
+    // inverter o resto do bloco (SEG-2-04). A classe vira CSS do Tailwind, sem `<style>`.
+    '[unicode-bidi:isolate]',
   ];
 }
 
@@ -273,10 +288,32 @@ export interface CalendarSurfaceProps {
   readonly weekStartsOn?: number;
   readonly editable?: boolean;
   readonly selectable?: boolean;
+  /**
+   * Nome acessível do evento (7.6), no formato de `agendaItemLabel` — "10:00–11:00, Dentista,
+   * evento do calendário Pessoal". O FullCalendar não gera nome próprio (spike P1, seção 7).
+   */
+  readonly eventLabel?: (ref: OccurrenceRef) => string | null;
+  /**
+   * Nome acessível da célula do dia (7.6) — "terça, 18 de novembro, 3 itens". Vale na grade de
+   * mês, que é a que tem células de dia; na grade de horários o FullCalendar não expõe uma
+   * célula única por dia.
+   */
+  readonly dayCellLabel?: (day: string) => string | null;
   readonly onWindowChange?: (window: CalendarWindow) => void;
   readonly onEventClick?: (ref: OccurrenceRef) => void;
   readonly onEventChange?: (change: OccurrenceChange) => void;
   readonly onSelect?: (range: SelectedRange) => void;
+}
+
+/**
+ * `AAAA-MM-DD` de uma data do calendário do FullCalendar. As datas de célula são meia-noite no
+ * fuso do navegador; os getters locais devolvem o dia que a grade está desenhando.
+ */
+function dateKeyOf(date: Date): string {
+  const year = String(date.getFullYear()).padStart(4, '0');
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
 }
 
 /**
@@ -290,11 +327,15 @@ export function CalendarSurface({
   weekStartsOn = 0,
   editable = false,
   selectable = false,
+  eventLabel,
+  dayCellLabel,
   onWindowChange,
   onEventClick,
   onEventChange,
   onSelect,
 }: CalendarSurfaceProps) {
+  const cellElements = useRef(new Map<string, HTMLElement[]>());
+
   const handleDatesSet = (arg: DatesSetArg): void => {
     onWindowChange?.(feedWindow(arg));
   };
@@ -312,6 +353,66 @@ export function CalendarSurface({
     onSelect?.({ from: arg.start.getTime(), to: arg.end.getTime(), allDay: arg.allDay });
   };
 
+  /*
+   * Acessibilidade por cima do FullCalendar (7.6, REV-2-07). O que a biblioteca entrega, medido
+   * no spike P1: eventos são `<a tabindex="0">` sem `role` e sem `aria-label`; células são
+   * `role="gridcell"` sem nome; a tabela é `role="grid"` sem `aria-rowcount`/`aria-colcount`.
+   * Aqui cada evento vira botão com o nome do contrato, cada célula de dia ganha o nome
+   * "terça, 18 de novembro, 3 itens" e a tabela recebe as contagens. O que **não** dá para
+   * fazer com a biblioteca: `tabindex` por célula e navegação por setas dentro da grade (o
+   * callback de montagem da célula não permite refazer o foco) — por isso a tela oferece o
+   * atalho para a visão de agenda acessível (7.6).
+   */
+  const handleEventMount = (arg: EventMountArg): void => {
+    const ref = fromEventInput({ id: arg.event.id });
+    const label = ref === null ? null : eventLabel?.(ref);
+    arg.el.setAttribute('role', 'button');
+    arg.el.setAttribute('tabindex', '0');
+    // Texto do usuário: `dir="auto"` deixa a direção seguir o primeiro caractere forte e
+    // evita que uma marca bidi no título inverta o layout do chip (SEG-2-04).
+    arg.el.setAttribute('dir', 'auto');
+    if (label !== null && label !== undefined && label.length > 0) {
+      arg.el.setAttribute('aria-label', label);
+    }
+  };
+
+  const handleDayCellMount = (arg: DayCellMountArg): void => {
+    const day = dateKeyOf(arg.date);
+    arg.el.setAttribute('role', 'gridcell');
+    const elements = cellElements.current.get(day) ?? [];
+    elements.push(arg.el);
+    cellElements.current.set(day, elements);
+    const label = dayCellLabel?.(day);
+    if (label !== null && label !== undefined && label.length > 0) {
+      arg.el.setAttribute('aria-label', label);
+    }
+  };
+
+  const handleViewMount = (arg: ViewMountArg): void => {
+    const table = arg.el.querySelector('table');
+    if (table === null) return;
+    const rows = [...table.querySelectorAll('tr')];
+    const columns = rows.reduce(
+      (most, row) => Math.max(most, row.querySelectorAll('td, th').length),
+      0,
+    );
+    if (rows.length > 0) table.setAttribute('aria-rowcount', String(rows.length));
+    if (columns > 0) table.setAttribute('aria-colcount', String(columns));
+  };
+
+  // Os rótulos das células não são refeitos quando o feed chega (a célula já está montada):
+  // reaplica sobre os elementos guardados a cada mudança do texto (7.6).
+  useEffect(() => {
+    if (dayCellLabel === undefined) return;
+    for (const [day, elements] of cellElements.current) {
+      const label = dayCellLabel(day);
+      for (const element of elements) {
+        if (label === null || label.length === 0) element.removeAttribute('aria-label');
+        else element.setAttribute('aria-label', label);
+      }
+    }
+  }, [dayCellLabel]);
+
   const options: CalendarOptions = {
     plugins: [...CALENDAR_PLUGINS],
     locale: CALENDAR_LOCALE,
@@ -319,13 +420,16 @@ export function CalendarSurface({
     initialDate: date,
     firstDay: firstDayOf(weekStartsOn),
     headerToolbar: false,
-    height: '100%',
+    height: CALENDAR_GRID_HEIGHT,
     // Eixo e hora em 24 h, como o resto do app (7.3).
     slotLabelFormat: CALENDAR_HOUR_FORMAT,
     eventTimeFormat: CALENDAR_HOUR_FORMAT,
     events: toEventInputs(items),
     datesSet: handleDatesSet,
     eventClick: handleEventClick,
+    eventDidMount: handleEventMount,
+    dayCellDidMount: handleDayCellMount,
+    viewDidMount: handleViewMount,
     ...(editable ? { editable: true, eventDrop: handleChange, eventResize: handleChange } : {}),
     ...(selectable ? { selectable: true, select: handleSelect } : {}),
   };

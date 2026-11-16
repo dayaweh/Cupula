@@ -107,6 +107,8 @@ export interface EventDialogProps {
   readonly onOpenChange: (open: boolean) => void;
   readonly onSubmit: (input: EventSaveInput) => void;
   readonly onDelete?: ((scope: EventScope) => void) | undefined;
+  /** "Duplicar este" (4.3): a ocorrência vira um evento único. Só em edição. */
+  readonly onDuplicate?: (() => void) | undefined;
   readonly onKeepMine?: (() => void) | undefined;
   readonly onUseServer?: (() => void) | undefined;
   /**
@@ -238,6 +240,7 @@ function EventDialogForm({
   onOpenChange,
   onSubmit,
   onDelete,
+  onDuplicate,
   onKeepMine,
   onUseServer,
   onPickPage,
@@ -259,6 +262,10 @@ function EventDialogForm({
   };
 
   const series = initial.rrule !== null;
+  // Link exibido só depois de passar por `safeEventLink` (6.3): o href é o canônico, não o
+  // texto digitado, e o protocolo fica restrito a http/https.
+  const linkPreview =
+    form.linkInput.trim().length === 0 ? null : safeEventLink(form.linkInput.trim());
   const fallbackDay = todayDay;
   const startDay = isDayText(form.startText.slice(0, 10))
     ? form.startText.slice(0, 10)
@@ -540,6 +547,19 @@ function EventDialogForm({
             />
           </Field>
 
+          {/* O link do evento, clicável (6.3 e SEG-2-07): âncora com `rel`/`target`, nunca
+              `iframe`/imagem, e só depois de `safeEventLink` aceitar http/https. */}
+          {linkPreview === null ? null : (
+            <a
+              href={linkPreview}
+              rel="noopener noreferrer"
+              target="_blank"
+              className="justify-self-start text-sm font-medium text-action-ink underline decoration-line-strong underline-offset-4 hover:decoration-action"
+            >
+              {t('calendar.event.openLink')}
+            </a>
+          )}
+
           <Field
             label={t('calendar.event.travel')}
             hint={t('calendar.event.travelHint')}
@@ -638,15 +658,24 @@ function EventDialogForm({
         </div>
 
         <DialogFooter>
-          {mode === 'edit' && onDelete !== undefined ? (
-            <Button
-              variant="ghost"
-              className="mr-auto text-danger-ink"
-              disabled={submitting}
-              onClick={requestDelete}
-            >
-              {t('calendar.event.delete')}
-            </Button>
+          {mode === 'edit' ? (
+            <div className="mr-auto flex flex-wrap gap-2">
+              {onDuplicate === undefined ? null : (
+                <Button variant="ghost" disabled={submitting} onClick={onDuplicate}>
+                  {t('calendar.event.duplicate')}
+                </Button>
+              )}
+              {onDelete === undefined ? null : (
+                <Button
+                  variant="ghost"
+                  className="text-danger-ink"
+                  disabled={submitting}
+                  onClick={requestDelete}
+                >
+                  {t('calendar.event.delete')}
+                </Button>
+              )}
+            </div>
           ) : null}
           <Button
             variant="secondary"

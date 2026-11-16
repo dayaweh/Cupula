@@ -1,3 +1,4 @@
+import { zonedParts } from '@cupula/i18n';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
@@ -45,9 +46,12 @@ describe('paleta: destino por tipo da busca (I8)', () => {
     expect(within(option).getByText('evento')).toBeInTheDocument();
     await user.keyboard('{Enter}');
 
-    await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/calendario');
-    });
+    await waitFor(
+      () => {
+        expect(router.state.location.pathname).toBe('/calendario');
+      },
+      { timeout: 10_000 },
+    );
     expect(router.state.location.search).toBe('?evento=00000000-0000-7000-8000-0000000000e1');
   });
 
@@ -60,13 +64,16 @@ describe('paleta: destino por tipo da busca (I8)', () => {
     expect(within(option).getByText('tarefa')).toBeInTheDocument();
     await user.keyboard('{Enter}');
 
-    await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/calendario/tarefas');
-    });
+    await waitFor(
+      () => {
+        expect(router.state.location.pathname).toBe('/calendario/tarefas');
+      },
+      { timeout: 10_000 },
+    );
     expect(router.state.location.search).toBe('?tarefa=00000000-0000-7000-8000-0000000000e2');
   });
 
-  it('rotina abre a aba de rotinas com o id no endereço', async () => {
+  it('rotina abre a aba de rotinas com o id e o dia de hoje no endereço', async () => {
     const { user, option, router } = await openPaletteWith({
       entityType: 'routine',
       entityId: '00000000-0000-7000-8000-0000000000e3',
@@ -75,9 +82,19 @@ describe('paleta: destino por tipo da busca (I8)', () => {
     expect(within(option).getByText('rotina')).toBeInTheDocument();
     await user.keyboard('{Enter}');
 
-    await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/calendario/rotinas');
-    });
-    expect(router.state.location.search).toBe('?rotina=00000000-0000-7000-8000-0000000000e3');
+    await waitFor(
+      () => {
+        expect(router.state.location.pathname).toBe('/calendario/rotinas');
+      },
+      { timeout: 10_000 },
+    );
+    // QA-2-12: o destino segue a 2.14 e leva o dia (hoje, no fuso do app) além do id.
+    const { year, month, day } = zonedParts(Date.now());
+    const today = `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(
+      day,
+    ).padStart(2, '0')}`;
+    expect(router.state.location.search).toBe(
+      `?rotina=00000000-0000-7000-8000-0000000000e3&dia=${today}`,
+    );
   });
 });

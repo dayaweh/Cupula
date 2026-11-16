@@ -612,6 +612,13 @@ function shiftDay(day: string, days: number): string {
   return instant === null ? day : dayOf(instant + days * DAY_MS);
 }
 
+/**
+ * Campos que o servidor recusa em `scope=this` (2.10): a exceção guarda a ocorrência, não a
+ * série, então `page_id`, lembretes, calendário e regra só mudam pelo escopo dos "todos"
+ * (`THIS_FORBIDDEN_FIELDS` em `packages/domain/src/services/events-occurrences.ts`).
+ */
+const THIS_FORBIDDEN_FIELDS = ['calendarId', 'pageId', 'reminderMinutes', 'rrule'] as const;
+
 /** Campos de uma escrita em evento, já normalizados do corpo da requisição. */
 interface FakeEventPatch {
   calendarId?: string;
@@ -1516,9 +1523,22 @@ export class FakeApi {
     }
 
     if (scope === 'this') {
+      for (const field of THIS_FORBIDDEN_FIELDS) {
+        if (patch[field] !== undefined) {
+          // Mesma recusa do serviço: o duplo não pode aceitar o que o servidor recusa (REV-2-06).
+          return fail(
+            400,
+            'validation_error',
+            'Este campo é da série; altere com o escopo "todos".',
+          );
+        }
+      }
       const exception = this.#upsertException(record.id, occurrence ?? record.startAt, 'override');
       const issue = this.#applyExceptionPatch(exception, patch);
       if (issue !== null) return fail(404, 'not_found', issue);
+      // A revisão da série sobe mesmo com a escrita na exceção (`bumpRevision` no serviço).
+      record.revision += 1;
+      record.updatedAt = this.now;
       return ok({ eventId: record.id, revision: record.revision, split: null });
     }
 
@@ -1642,6 +1662,8 @@ export class FakeApi {
     const end = start + DAY_MS;
     const candidates = this.tasks.filter((item) => {
       if (item.deletedAt !== null || item.status === 'cancelled') return false;
+      // Como o servidor: as listas por data trazem só tarefas abertas; `all` traz todas (2.4).
+      if (view !== 'all' && item.status !== 'open') return false;
       if (filters.tagId !== undefined && !item.tagIds.includes(filters.tagId)) return false;
       if (filters.pageId !== undefined && item.pageId !== filters.pageId) return false;
       if (filters.parentId !== undefined) {
@@ -2083,6 +2105,8 @@ export class FakeApi {
         ? Object.fromEntries(Object.entries(body).filter(([key]) => key !== 'password'))
         : {};
       const backup = isRecord(patch.backup) ? patch.backup : {};
+      // O bloco `calendar` é parcial no PATCH e volta completo no GET: mescla como o servidor.
+      const calendar = isRecord(patch.calendar) ? patch.calendar : {};
       // Como o servidor: caminho de rede é recusado, e trocar a pasta exige a senha.
       if (typeof backup.dir === 'string' && backup.dir.startsWith('\\\\')) {
         return fail(400, 'validation_error', 'A pasta de backup precisa ser um caminho absoluto.');
@@ -2098,6 +2122,7 @@ export class FakeApi {
         ...this.settings,
         ...patch,
         backup: { ...this.settings.backup, ...backup },
+        calendar: { ...this.settings.calendar, ...calendar },
       });
       return ok(this.settings);
     }
@@ -3037,7 +3062,12 @@ export class FakeApi {
 
     /* ---------- Calendário: calendários (seção 5.2) ---------- */
 
-    if (route === 'GET /calendars') return ok({ items: this.#calendarList() });
+    if (route === 'GET /calendars') {
+      // Primeiro uso (4.2): o servidor cria "Pessoal" na primeira leitura, e o duplo faz igual
+      // para nenhum teste exercitar um estado que o app real não produz (REV-2-02/REV-2-06).
+      if (this.#calendarList().length === 0) this.addCalendar('Pessoal', { isDefault: true });
+      return ok({ items: this.#calendarList() });
+    }
 
     if (route === 'POST /calendars') {
       const parsed = calendarCreateInputSchema.safeParse(body);
@@ -3321,6 +3351,9 @@ export class FakeApi {
         }
         if (parsed.data.scope === 'this') {
           this.#upsertException(record.id, occurrence ?? record.startAt, 'cancelled');
+          // "Apagar só este" também sobe a revisão da série (`cancelOccurrenceThis`, REV-2-06).
+          record.revision += 1;
+          record.updatedAt = this.now;
           return ok({ eventId: record.id, revision: record.revision, split: null });
         }
         if (parsed.data.scope === 'following') {

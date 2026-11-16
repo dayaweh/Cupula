@@ -238,6 +238,81 @@ describe('casca do calendário', () => {
     });
   });
 
+  it('cofre novo ganha "Pessoal" na primeira leitura e cria o segundo pelo botão (REV-2-02)', async () => {
+    const user = userEvent.setup();
+    // Cofre recém-criado: `GET /calendars` vazio. O servidor cria "Pessoal" na primeira
+    // leitura (`ensureDefault`), e o duplo reproduz isso — é o que faz o primeiro uso criar
+    // evento sem tela extra.
+    const api = new FakeApi();
+    renderApp(`/calendario?view=agenda&data=${TODAY}`, { api });
+
+    expect(await screen.findByRole('checkbox', { name: 'Pessoal' })).toBeVisible();
+    expect(screen.getByText('Padrão')).toBeInTheDocument();
+
+    // O botão da barra lateral cria o segundo calendário, com nome e cor da paleta.
+    await user.click(screen.getByRole('button', { name: 'Novo calendário' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Novo calendário' });
+    await user.type(within(dialog).getByLabelText('Nome'), 'Trabalho');
+    await user.selectOptions(within(dialog).getByLabelText('Cor'), 'violet');
+    await user.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+
+    await waitFor(() => {
+      expect(api.callsTo('POST', '/calendars')[0]?.body).toEqual({
+        name: 'Trabalho',
+        palette: 'violet',
+      });
+    });
+    // A lista da barra lateral é refeita com o calendário novo.
+    expect(await screen.findByRole('checkbox', { name: 'Trabalho' })).toBeVisible();
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Novo calendário' })).not.toBeInTheDocument();
+    });
+  });
+
+  it('renomeia o calendário pelo menu da linha (REV-2-02)', async () => {
+    const user = userEvent.setup();
+    const { api, calendarId } = scenario();
+    renderApp(`/calendario?view=agenda&data=${TODAY}`, { api });
+
+    await user.click(await screen.findByRole('button', { name: 'Ações de Pessoal' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Renomear e mudar a cor' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Renomear calendário' });
+    const name = within(dialog).getByLabelText('Nome');
+    await user.clear(name);
+    await user.type(name, 'Casa');
+    await user.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+
+    await waitFor(() => {
+      expect(api.callsTo('PATCH', `/calendars/${calendarId}`)[0]?.body).toEqual({
+        name: 'Casa',
+        palette: 'blue',
+      });
+    });
+    expect(await screen.findByRole('checkbox', { name: 'Casa' })).toBeVisible();
+  });
+
+  it('apaga um calendário vazio pelo menu, com confirmação (REV-2-02)', async () => {
+    const user = userEvent.setup();
+    const { api } = scenario();
+    const extra = api.addCalendar('Trabalho');
+    renderApp(`/calendario?view=agenda&data=${TODAY}`, { api });
+
+    await user.click(await screen.findByRole('button', { name: 'Ações de Trabalho' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Apagar calendário' }));
+
+    const confirm = await screen.findByRole('alertdialog', { name: 'Apagar este calendário?' });
+    await user.click(within(confirm).getByRole('button', { name: 'Excluir' }));
+
+    await waitFor(() => {
+      expect(api.callsTo('DELETE', `/calendars/${extra.id}`)).toHaveLength(1);
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('checkbox', { name: 'Trabalho' })).not.toBeInTheDocument();
+    });
+  });
+
   it('fonte desligada nas preferências não aparece na grade', async () => {
     const { api } = scenario();
     // O fake ainda não mescla o bloco `calendar` no PATCH (lacuna da E1); aqui o estado
@@ -401,6 +476,39 @@ describe('diálogo de evento', () => {
     expect(within(dialog).getByLabelText('Título')).toHaveValue('Dentista');
   });
 
+  it('sem data no link, abre a próxima ocorrência a partir de hoje (REV-2-15)', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const calendar = api.addCalendar('Pessoal');
+    // Próxima ocorrência a dez dias: a paleta manda só `?evento=`, sem `data`.
+    const day = addDays(REAL_TODAY, 10);
+    const start = dayStartInZone(day, SP) + 9 * 3_600_000;
+    const series = api.addEvent({
+      title: 'Retorno',
+      calendarId: calendar.id,
+      startAt: start,
+      endAt: start + 3_600_000,
+      rrule: 'FREQ=MONTHLY',
+    });
+
+    renderApp(`/calendario?evento=${series.id}`, { api });
+
+    const dialog = await screen.findByRole(
+      'dialog',
+      { name: 'Editar evento' },
+      { timeout: LAZY_TIMEOUT },
+    );
+    expect(within(dialog).getByLabelText('Título')).toHaveValue('Retorno');
+    // O formulário abre no dia da próxima ocorrência (e não na série com a janela de hoje).
+    expect(within(dialog).getByDisplayValue(`${day}T09:00`)).toBeInTheDocument();
+
+    // E a ocorrência está em foco: salvar pergunta o escopo (2.10). Sem a resolução, o
+    // diálogo abriria a série e o "Salvar" aplicaria "todos" sem perguntar.
+    await user.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+    const scope = await screen.findByRole('alertdialog', { name: 'Alterar a repetição' });
+    expect(within(scope).getByRole('radio', { name: /Só este/ })).toBeChecked();
+  });
+
   it('abre o evento pelo link ?evento=<id>&data= da notificação e da busca', async () => {
     const api = new FakeApi();
     const calendar = api.addCalendar('Pessoal');
@@ -459,7 +567,110 @@ describe('diálogo de evento', () => {
         occurrence: series.startAt,
         title: 'Reunião com o time',
       });
+      // A exceção não guarda nota, lembretes nem regra: o corpo de "só este" não os leva
+      // (REV-2-01) e o duplo, fiel ao servidor, responderia 400 se levassem (REV-2-06).
+      expect(patch?.body).not.toHaveProperty('pageId');
+      expect(patch?.body).not.toHaveProperty('reminderMinutes');
+      expect(patch?.body).not.toHaveProperty('rrule');
     });
+    // A edição "só este" fecha o diálogo: o servidor aceitou a exceção.
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Editar evento' })).not.toBeInTheDocument();
+    });
+  });
+
+  it('"só este" grava lembretes e nota pelas rotas dedicadas (REV-2-01 e REV-2-17)', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const calendar = api.addCalendar('Pessoal');
+    const page = api.addPage('Pauta da reunião');
+    const series = api.addEvent({
+      title: 'Reunião',
+      calendarId: calendar.id,
+      startAt: toMillis('2026-11-13', 9),
+      endAt: toMillis('2026-11-13', 10),
+      rrule: 'FREQ=WEEKLY;BYDAY=FR',
+    });
+
+    renderApp(`/calendario?view=day&data=2026-11-13&evento=${series.id}`, { api });
+    const dialog = await screen.findByRole(
+      'dialog',
+      { name: 'Editar evento' },
+      { timeout: LAZY_TIMEOUT },
+    );
+
+    // Um lembrete e uma nota escolhidos no formulário.
+    await user.click(within(dialog).getByRole('checkbox', { name: '10 minutos antes' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Ligar a uma nota' }));
+    const picker = await screen.findByRole('dialog', { name: 'Ligar a uma nota' });
+    await user.type(within(picker).getByLabelText('Buscar nota'), 'Pauta');
+    await user.click(await within(picker).findByRole('button', { name: 'Pauta da reunião' }));
+
+    await user.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+    const scope = await screen.findByRole('alertdialog', { name: 'Alterar a repetição' });
+    await user.click(within(scope).getByRole('button', { name: 'Alterar' }));
+
+    await waitFor(() => {
+      expect(api.callsTo('PUT', `/events/${series.id}/reminders`)[0]?.body).toEqual({
+        minutes: [10],
+      });
+      expect(api.callsTo('PUT', `/events/${series.id}/page`)[0]?.body).toEqual({ pageId: page.id });
+    });
+    // O PATCH em si continua sem os campos da série, e a exceção nasce com o título.
+    const patch = api.callsTo('PATCH', `/events/${series.id}`)[0];
+    expect(patch?.body).not.toHaveProperty('reminderMinutes');
+    expect(patch?.body).not.toHaveProperty('pageId');
+    expect(api.eventExceptions[0]).toMatchObject({ recurrenceAt: series.startAt });
+  });
+
+  it('"Duplicar este" cria um evento único na mesma ocorrência (REV-2-17)', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const calendar = api.addCalendar('Pessoal');
+    const series = api.addEvent({
+      title: 'Reunião',
+      calendarId: calendar.id,
+      startAt: toMillis('2026-11-13', 9),
+      endAt: toMillis('2026-11-13', 10),
+      rrule: 'FREQ=WEEKLY;BYDAY=FR',
+    });
+
+    renderApp(`/calendario?view=day&data=2026-11-13&evento=${series.id}`, { api });
+    const dialog = await screen.findByRole(
+      'dialog',
+      { name: 'Editar evento' },
+      { timeout: LAZY_TIMEOUT },
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Duplicar este' }));
+
+    await waitFor(() => {
+      expect(api.callsTo('POST', `/events/${series.id}/duplicate`)[0]?.body).toEqual({
+        occurrence: series.startAt,
+      });
+    });
+    // O evento novo é uma cópia única, sem regra (4.3).
+    await waitFor(() => {
+      expect(api.events.filter((item) => item.deletedAt === null)).toHaveLength(2);
+    });
+    expect(api.events[1]?.rrule).toBeNull();
+  });
+
+  it('Escape no diálogo devolve o foco ao item que o abriu (QA-2-11)', async () => {
+    const user = userEvent.setup();
+    const { api } = scenario();
+    renderApp(`/calendario?view=agenda&data=${TODAY}`, { api });
+
+    const item = await screen.findByRole('button', { name: /Dentista/ });
+    item.focus();
+    await user.keyboard('{Enter}');
+    const dialog = await screen.findByRole('dialog', { name: 'Editar evento' });
+    expect(dialog).toBeInTheDocument();
+
+    await user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Editar evento' })).not.toBeInTheDocument();
+    });
+    expect(item).toHaveFocus();
   });
 
   it('no 409 oferece manter a minha e usar a do servidor', async () => {

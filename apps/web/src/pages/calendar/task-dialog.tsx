@@ -1,5 +1,11 @@
 import type { Tag, TaskPriority, TaskSummary } from '@cupula/contracts';
-import { formatDateTime, formatTime, parseLocalDateTime, zonedParts } from '@cupula/i18n';
+import {
+  formatDateTime,
+  formatTime,
+  parseLocalDateTime,
+  zonedParts,
+  type Translate,
+} from '@cupula/i18n';
 import { useT } from '@cupula/i18n/react';
 import {
   Button,
@@ -21,11 +27,19 @@ import { Trash2, TriangleAlert } from 'lucide-react';
 import { useState, type SyntheticEvent } from 'react';
 import { PRIORITY_LABEL_KEY } from './task-item.tsx';
 
+/** Rótulo curto de um offset de lembrete, igual ao do evento (2.11). */
+function reminderLabel(minutes: number, t: Translate): string {
+  if (minutes === 0) return t('calendar.event.reminderOnTime');
+  if (minutes % 1_440 === 0) return t('calendar.event.reminderDays', { count: minutes / 1_440 });
+  if (minutes % 60 === 0) return t('calendar.event.reminderHours', { count: minutes / 60 });
+  return t('calendar.event.reminderMinutes', { count: minutes });
+}
+
 /**
  * Diálogo de tarefa (contrato da fase 2, seções 2.4, 2.8, 2.13 e 7.2–7.7).
  *
  * Reúne numa folha só o que a tarefa tem: título, prazo (nenhum, um dia ou data e hora),
- * prioridade com nome e cor, repetição, estimativa, tags, notas, nota ligada e
+ * prioridade com nome e cor, repetição, estimativa, lembrete, tags, notas, nota ligada e
  * subtarefas. Como o diálogo de evento, **não chama API**: recebe os valores iniciais e
  * devolve o que a tela deve salvar, o que deixa o `409` de revisão (2.8) como uma barra
  * dentro do próprio formulário, com "manter a minha" e "usar a do servidor".
@@ -46,6 +60,8 @@ export interface TaskFormValues {
   readonly priority: TaskPriority;
   readonly rrule: string | null;
   readonly estimateMinutes: number | null;
+  /** Lembrete da tarefa, em minutos antes (2.11 e QA-2-07); nulo = sem aviso. */
+  readonly reminderOffsetMinutes: number | null;
   readonly tagIds: readonly string[];
 }
 
@@ -99,6 +115,12 @@ export function dueModeOf(values: TaskFormValues): TaskDueMode {
 }
 
 export type RecurrenceMode = 'none' | 'daily' | 'weekdays' | 'weekly' | 'monthly' | 'custom';
+
+/**
+ * Lembretes oferecidos para a tarefa (2.11 e QA-2-07): um offset só, de 0 a 1 440 minutos.
+ * São os mesmos valores do evento, para a pessoa não ter duas escalas de aviso no app.
+ */
+export const TASK_REMINDER_PRESETS: readonly number[] = [0, 5, 10, 15, 30, 60, 120, 1_440];
 
 const WEEKDAY_CODES = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'] as const;
 const WEEKDAYS_RULE = 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR';
@@ -244,6 +266,9 @@ function TaskForm({
     initial.estimateMinutes === null ? '' : String(initial.estimateMinutes),
   );
   const [tagIds, setTagIds] = useState<string[]>([...initial.tagIds]);
+  const [reminder, setReminder] = useState(
+    initial.reminderOffsetMinutes === null ? 'none' : String(initial.reminderOffsetMinutes),
+  );
   const [subtaskDraft, setSubtaskDraft] = useState('');
   const [errors, setErrors] = useState<{
     readonly title?: string;
@@ -293,6 +318,7 @@ function TaskForm({
       priority,
       rrule: ruleForMode(recurrence, date, initial.rrule),
       estimateMinutes,
+      reminderOffsetMinutes: reminder === 'none' ? null : Number(reminder),
       tagIds,
     });
   };
@@ -456,6 +482,26 @@ function TaskForm({
           />
         </Field>
       </div>
+
+      {/* Aviso da tarefa (2.11): um offset só, como o contrato guarda (QA-2-07). */}
+      <Field
+        label={t('calendar.tasks.dialog.reminder')}
+        help={t('calendar.tasks.dialog.reminderHint')}
+      >
+        <Select
+          value={reminder}
+          onChange={(event) => {
+            setReminder(event.target.value);
+          }}
+        >
+          <option value="none">{t('calendar.tasks.dialog.reminderNone')}</option>
+          {TASK_REMINDER_PRESETS.map((minutes) => (
+            <option key={minutes} value={minutes}>
+              {reminderLabel(minutes, t)}
+            </option>
+          ))}
+        </Select>
+      </Field>
 
       <div className="grid gap-2">
         <p className="flex items-baseline justify-between gap-3 text-sm font-medium text-ink">

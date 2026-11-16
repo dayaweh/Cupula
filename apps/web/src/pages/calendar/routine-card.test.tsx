@@ -29,6 +29,18 @@ async function dayStatusAt(index: number) {
 }
 
 describe('cartão da rotina do dia', () => {
+  it('isola o texto da rotina e dos passos com bdi (SEG-2-04)', async () => {
+    const api = new FakeApi().install();
+    const rlo = '\u202Egnp.exe';
+    api.addRoutine(`Manhã ${rlo}`, { daysOfWeek: [5], steps: [`Água ${rlo}`] });
+
+    const { container } = renderWithProviders(<RoutineCard status={await dayStatusAt(0)} />, api);
+
+    const hidden = [...container.querySelectorAll('bdi')].map((element) => element.textContent);
+    expect(hidden).toContain(`Manhã ${rlo}`);
+    expect(hidden).toContain(`Água ${rlo}`);
+  });
+
   it('mostra nome, faixa de horário, contagem e progresso dos passos', async () => {
     const api = new FakeApi().install();
     api.addRoutine('Manhã', {
