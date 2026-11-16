@@ -2,7 +2,9 @@
 
 Atualizado em 16/11/2026. Este arquivo permite retomar o trabalho em qualquer sessão.
 
-## Estado: fase 2 concluída; próxima é a fase 3 (Google Calendar), em outra sessão
+## Estado: fase 3 (Google Calendar) em andamento
+
+Contrato em `docs/contratos/fase-3.md` (commit `e20f1ef`), perguntas respondidas (decisão 12). Construção pela onda 1 (A1 contratos, A2 migração 0009, B0 servidor falso do Google).
 
 ### Fase 0 (fundação): concluída
 
@@ -86,6 +88,7 @@ Contrato: `docs/contratos/fase-2.md`. Arquitetura: seção "Calendário, tarefas
 9. (14/11/2026) Parar ao fim da fase 1 e retomar depois a partir deste arquivo.
 10. (15/11/2026) As áreas devem interagir entre si quando houver relação que faça sentido (ex.: lembretes, inclusive os de notas, aparecem no calendário). Todo contrato de fase tem uma seção de integração com as outras áreas.
 11. (15/11/2026) Fase 2: aceitas as 8 recomendações da seção 11 de `docs/contratos/fase-2.md` (tarefas e rotinas como abas de `/calendario`; CSP com hash do CSS do FullCalendar no app inteiro, e `unsafe-inline` em `style-src` só voltando ao dono se o hash falhar; semana no domingo, configurável; rotina ocupa bloco na grade; tarefa recorrente rola depois de concluir; lembretes de item 30 dias à frente com soneca por ocorrência; histórico de 2 anos; arrastar muda só a ocorrência, com desfazer).
+12. (16/11/2026) Fase 3: aceitas as 6 recomendações da seção 11.2 de `docs/contratos/fase-3.md` (rotina fica fora do Google nesta fase, publicação de mão única depois; ao desconectar, manter os eventos importados como cópia local, apagar como opção explícita; só calendários próprios, escopo mínimo `calendar.events.owned` + `calendar.calendarlist.readonly`; publicar o app do Google em "In production"; série com regra fora da gramática espelhada por instância em 120 dias; "enviar ao Google" de tarefas e lembretes fica para a fase 12). Spike P0 autorizado na conta real, só num calendário de teste, depois que o dono criar a credencial.
 
 ## Depende do dono do produto
 
