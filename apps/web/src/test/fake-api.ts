@@ -241,7 +241,7 @@ interface FakeEventRecord {
   pageId: string | null;
   status: EventStatus;
   revision: number;
-  origin: 'local';
+  origin: 'local' | 'google';
   createdAt: number;
   updatedAt: number;
   deletedAt: number | null;
@@ -338,6 +338,9 @@ export interface FakeCalendarOptions {
   palette?: CalendarPalette;
   isDefault?: boolean;
   isVisible?: boolean;
+  /** Fase 3: calendário-espelho do Google na barra lateral (2.9 e 7.4). */
+  origin?: 'local' | 'google';
+  googleCalendarId?: string | null;
 }
 
 /** Opções de `addEvent`: datas, recorrência e o resto dos campos do evento. */
@@ -358,6 +361,8 @@ export interface FakeEventOptions {
   reminderMinutes?: number[] | null;
   pageId?: string | null;
   status?: EventStatus;
+  /** Fase 3: evento importado do Google, para a marca de espelhado (7.4). */
+  origin?: 'local' | 'google';
 }
 
 /** Opções de `addTask`. */
@@ -1022,8 +1027,8 @@ export class FakeApi {
       position: this.calendars.filter((item) => item.deletedAt === null).length,
       isVisible: options.isVisible ?? true,
       isDefault: options.isDefault ?? this.calendars.length === 0,
-      origin: 'local',
-      googleCalendarId: null,
+      origin: options.origin ?? 'local',
+      googleCalendarId: options.googleCalendarId ?? null,
       createdAt: this.now,
       updatedAt: this.now,
       deletedAt: null,
@@ -1061,7 +1066,7 @@ export class FakeApi {
       pageId: options.pageId ?? null,
       status: options.status ?? 'confirmed',
       revision: 1,
-      origin: 'local',
+      origin: options.origin ?? 'local',
       createdAt: this.now,
       updatedAt: this.now,
       deletedAt: null,
@@ -2070,6 +2075,7 @@ export class FakeApi {
           meta: {
             eventId: record.id,
             calendarId: calendar.id,
+            origin: record.origin,
             ...(record.travelMinutes === null ? {} : { travelMinutes: record.travelMinutes }),
             ...(record.linkUrl === null ? {} : { link: record.linkUrl }),
           },

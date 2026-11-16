@@ -1,5 +1,5 @@
 import { LIMITS, safeEventLink, type EventScope } from '@cupula/contracts';
-import { TIME_ZONE, type Translate } from '@cupula/i18n';
+import { TIME_ZONE, formatDateTime, type Translate } from '@cupula/i18n';
 import { useT } from '@cupula/i18n/react';
 import {
   AlertDialog,
@@ -24,6 +24,7 @@ import {
 import { useId, useState, type SyntheticEvent } from 'react';
 import { ConflictBar, type ConflictAction } from './conflict-bar.tsx';
 import { RecurrenceEditor } from './recurrence-editor.tsx';
+import { GoogleMirrorMark, type GoogleMirror } from './google-mirror-mark.tsx';
 import { ScopeDialog } from './scope-dialog.tsx';
 import {
   TimezoneSelect,
@@ -33,7 +34,8 @@ import {
 } from './timezone-select.tsx';
 
 /**
- * Diálogo de evento (contrato da fase 2, seções 2.2, 2.8, 2.10, 6.3, 7.2, 7.5–7.7 e 9.4/D4).
+ * Diálogo de evento (contrato da fase 2, seções 2.2, 2.8, 2.10, 6.3, 7.2, 7.5–7.7 e 9.4/D4;
+ * fase 3, seções 7.4 e 7.5).
  *
  * O componente recebe o evento e devolve a escrita por `onSubmit`; não conhece o
  * cliente HTTP. A ordem do contrato aparece toda aqui:
@@ -43,6 +45,8 @@ import {
  * - o link só passa por `safeEventLink` — `http`/`https`, sem usuário/senha (6.3);
  * - série pergunta o escopo ao salvar e ao apagar (2.10); arrastar já assume "só este"
  *   na pista D3, então a pergunta fica só no caminho de quem digita;
+ * - evento do Google ganha a linha de espelhado (fase 3, 7.4); a ocorrência de série com
+ *   regra fora da gramática só edita e apaga a si mesma, porque a regra mora no Google (2.8);
  * - conflito de revisão vira a barra de duas saídas (2.8), nunca erro de página.
  *
  * Celular (7.7): a folha encosta embaixo, os controles têm 44–48 px e a rolagem fica
@@ -116,6 +120,12 @@ export interface EventDialogProps {
    * o seletor sem escolher. Sem ele, o diálogo só mostra a nota ligada.
    */
   readonly onPickPage?: (() => Promise<EventLinkedPage | null>) | undefined;
+  /**
+   * Evento espelhado do Google (fase 3, 7.4): `null` ou ausente em evento local. Em `instance`
+   * — ocorrência de série com regra fora da gramática da Cúpula (2.8) — a regra e os escopos
+   * de série ficam desabilitados: só esta ocorrência se edita e se apaga.
+   */
+  readonly mirror?: GoogleMirror | null | undefined;
 }
 
 /** Lembretes oferecidos (2.11): até três offsets, em minutos. */
@@ -244,6 +254,7 @@ function EventDialogForm({
   onKeepMine,
   onUseServer,
   onPickPage,
+  mirror = null,
 }: EventDialogProps) {
   const t = useT();
   const baseId = useId();
@@ -262,6 +273,12 @@ function EventDialogForm({
   };
 
   const series = initial.rrule !== null;
+  /**
+   * Ocorrência de série do Google com regra fora da gramática da Cúpula (2.8 e decisão 12/5):
+   * a regra é do Google, então não há "este e os próximos" aqui — só esta ocorrência, editável
+   * e apagável, e a explicação no lugar da pergunta de escopo.
+   */
+  const mirrorInstance = mirror?.kind === 'instance';
   // Link exibido só depois de passar por `safeEventLink` (6.3): o href é o canônico, não o
   // texto digitado, e o protocolo fica restrito a http/https.
   const linkPreview =
@@ -369,6 +386,13 @@ function EventDialogForm({
       page: form.page,
     };
 
+    if (mode === 'edit' && mirrorInstance) {
+      // Série espelho (2.8): a regra e os escopos de série são do Google. A gravação vale só
+      // para esta ocorrência — o evento materializado tem id próprio e aceita `PATCH`/`DELETE`.
+      onSubmit({ values, scope: occurrence === null ? null : 'this', occurrence });
+      return;
+    }
+
     if (mode === 'edit' && series) {
       if (occurrence !== null) {
         setPending(values);
@@ -398,7 +422,8 @@ function EventDialogForm({
 
   const requestDelete = () => {
     if (onDelete === undefined) return;
-    if (series && occurrence !== null) {
+    // Ocorrência espelho não tem escopo a perguntar: apagar é apagar esta ocorrência (2.8).
+    if (!mirrorInstance && series && occurrence !== null) {
       setScopeIntent('delete');
       return;
     }
@@ -418,6 +443,24 @@ function EventDialogForm({
             <DialogDescription>{t('calendar.event.seriesDescription')}</DialogDescription>
           ) : null}
         </DialogHeader>
+
+        {/* Fase 3, 7.4: linha informativa de evento espelhado. Em série fora da gramática
+            (2.8), a linha explica que a regra se edita no Google e o que ainda dá para fazer. */}
+        {mirror === null ? null : (
+          <div className="grid gap-1 rounded-md border border-line bg-surface-2 px-3 py-2 text-ink-2">
+            <GoogleMirrorMark origin="google" label={t('calendar.google.mirrored')} />
+            {mirrorInstance ? (
+              <>
+                <p className="text-sm">{t('calendar.google.mirrorSeries')}</p>
+                <p className="text-sm text-ink-3">{t('calendar.google.mirrorSeriesHint')}</p>
+              </>
+            ) : (
+              <p className="text-sm text-ink-3">
+                {t('calendar.google.mirrorUpdated', { date: formatDateTime(mirror.updatedAt) })}
+              </p>
+            )}
+          </div>
+        )}
 
         {conflict ? (
           <ConflictBar
@@ -617,12 +660,17 @@ function EventDialogForm({
             value={form.rrule}
             startDay={startDay}
             timeZone={form.timeZone}
-            disabled={submitting}
+            disabled={submitting || mirrorInstance}
             onChange={(rrule) => {
               update({ rrule });
             }}
             onValidityChange={setRecurrenceValid}
           />
+
+          {/* 2.8: na série espelho a repetição é do Google; a Cúpula não reescreve a regra. */}
+          {mirrorInstance ? (
+            <p className="text-sm text-ink-3">{t('calendar.google.mirrorSeriesRecurrence')}</p>
+          ) : null}
 
           <fieldset className="grid gap-2">
             <legend className="mb-1 text-md font-medium text-ink">
@@ -708,7 +756,11 @@ function EventDialogForm({
       <AlertDialog open={confirmDeleteOpen} onOpenChange={setConfirmDeleteOpen}>
         <AlertDialogContent className="max-lg:[&_button]:min-h-12">
           <AlertDialogTitle>{t('calendar.event.deleteTitle')}</AlertDialogTitle>
-          <AlertDialogDescription>{t('calendar.event.deleteDescription')}</AlertDialogDescription>
+          <AlertDialogDescription>
+            {mirrorInstance
+              ? t('calendar.google.mirrorSeriesDelete')
+              : t('calendar.event.deleteDescription')}
+          </AlertDialogDescription>
           <div className="mt-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
             <AlertDialogCancel asChild>
               <Button variant="secondary">{t('common.cancel')}</Button>

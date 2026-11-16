@@ -1,14 +1,19 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { CalendarSummary, GoogleStatus } from '@cupula/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { CalendarSidebar } from './calendar-sidebar.tsx';
 
 /*
- * Barra lateral do calendário (contrato da fase 2, seções 7.2 e REV-2-02).
+ * Barra lateral do calendário (contrato da fase 2, seções 7.2 e REV-2-02; fase 3, 7.4 e 7.5).
  *
  * O servidor garante "Pessoal" na primeira leitura (`ensureDefault`), mas a lista pode chegar
  * vazia (resposta antiga, cofre restaurado). O estado vazio precisa **guiar** o primeiro uso,
  * não só dizer que não há nada: é esta a diferença que o REV-2-02 apontou.
+ *
+ * Fase 3: o calendário-espelho do Google mostra a nuvem ao lado do nome e "não sincronizando"
+ * quando está desmarcado (2.9); a seção do Google traz o status curto e o "sincronizar agora",
+ * desligado com o motivo no `aria-describedby` (7.5).
  */
 
 function renderSidebar(overrides: Partial<Parameters<typeof CalendarSidebar>[0]> = {}) {
@@ -94,5 +99,141 @@ describe('barra lateral: estado vazio do calendário (REV-2-02)', () => {
 
     await user.click(screen.getByRole('button', { name: 'Novo calendário' }));
     expect(onCreateCalendar).toHaveBeenCalledTimes(1);
+  });
+});
+
+/** Calendário-espelho do Google, como a API devolve (2.9). */
+function googleCalendar(overrides: Partial<CalendarSummary> = {}): CalendarSummary {
+  return {
+    id: '0199c0de-0000-7000-8000-0000000000bb',
+    name: 'Trabalho',
+    palette: 'teal',
+    position: 1,
+    isVisible: true,
+    isDefault: false,
+    origin: 'google',
+    googleCalendarId: 'cal-1',
+    createdAt: 0,
+    updatedAt: 0,
+    ...overrides,
+  };
+}
+
+/** `GoogleStatus` mínimo: os testes mexem só no que a barra lateral mostra. */
+function googleStatus(overrides: Partial<GoogleStatus> = {}): GoogleStatus {
+  return {
+    configured: true,
+    connected: true,
+    status: 'connected',
+    accountEmail: 'dona@exemplo.com',
+    connectedAt: 0,
+    scopes: [],
+    lastSyncAt: null,
+    lastSyncResult: null,
+    error: null,
+    calendars: { total: 1, selected: 1, readOnly: 0 },
+    pendingPushes: 0,
+    unsupportedSeries: 0,
+    nextPollAt: null,
+    ...overrides,
+  };
+}
+
+describe('barra lateral: calendário espelho do Google (fase 3, 7.4)', () => {
+  it('marca o calendário do Google com a nuvem e o texto, nunca só o ícone', () => {
+    renderSidebar({
+      calendars: [googleCalendar()],
+      google: { status: googleStatus(), syncing: false, onSyncNow: vi.fn() },
+    });
+
+    expect(screen.getByRole('img', { name: 'do Google' })).toHaveTextContent('do Google');
+    expect(screen.queryByText('não sincronizando')).toBeNull();
+  });
+
+  it('escondido, continua na barra com "não sincronizando" (2.9)', () => {
+    renderSidebar({
+      calendars: [googleCalendar({ isVisible: false })],
+      google: { status: googleStatus(), syncing: false, onSyncNow: vi.fn() },
+    });
+
+    expect(screen.getByText('não sincronizando')).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: /Trabalho/ })).not.toBeChecked();
+  });
+
+  it('sem conta conectada, o espelho continua e avisa que não sincroniza (2.11)', () => {
+    renderSidebar({ calendars: [googleCalendar()] });
+
+    expect(screen.getByText('não sincronizando')).toBeInTheDocument();
+  });
+
+  it('calendário local não ganha a marca', () => {
+    renderSidebar({
+      calendars: [googleCalendar({ id: 'local-1', origin: 'local', googleCalendarId: null })],
+    });
+
+    expect(screen.queryByRole('img', { name: 'do Google' })).toBeNull();
+  });
+
+  it('sem conta, a seção do Google não aparece e o app segue local', () => {
+    renderSidebar({ calendars: [googleCalendar()] });
+
+    expect(screen.queryByRole('button', { name: 'Sincronizar agora' })).toBeNull();
+  });
+});
+
+describe('barra lateral: status do Google (fase 3, 7.1 e 7.5)', () => {
+  it('conectado: status no aria-live e "sincronizar agora" pelo botão', async () => {
+    const user = userEvent.setup();
+    const onSyncNow = vi.fn();
+    renderSidebar({
+      google: {
+        status: googleStatus({ lastSyncAt: Date.now() - 120_000 }),
+        syncing: false,
+        onSyncNow,
+      },
+    });
+
+    const live = screen.getByRole('status', { name: 'Status da sincronização' });
+    expect(live).toHaveTextContent('Última sincronização há 2 minutos');
+
+    const button = screen.getByRole('button', { name: 'Sincronizar agora' });
+    expect(button).toBeEnabled();
+    await user.click(button);
+    expect(onSyncNow).toHaveBeenCalledTimes(1);
+  });
+
+  it('sem rodada nenhuma, o botão continua disponível', () => {
+    renderSidebar({
+      google: { status: googleStatus(), syncing: false, onSyncNow: vi.fn() },
+    });
+
+    expect(screen.getByText('Ainda não sincronizou')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sincronizar agora' })).toBeEnabled();
+  });
+
+  it('sincronizando: botão desligado, com o motivo no aria-describedby (7.5)', () => {
+    renderSidebar({
+      google: { status: googleStatus(), syncing: true, onSyncNow: vi.fn() },
+    });
+
+    const button = screen.getByRole('button', { name: 'Sincronizando…' });
+    expect(button).toBeDisabled();
+    const help = screen.getByText('A sincronização já está em andamento.');
+    expect(button).toHaveAttribute('aria-describedby', help.id);
+  });
+
+  it('precisa reconectar: botão desligado apontando para as Configurações', () => {
+    renderSidebar({
+      google: {
+        status: googleStatus({ status: 'reconnect_required', connected: false }),
+        syncing: false,
+        onSyncNow: vi.fn(),
+      },
+    });
+
+    const button = screen.getByRole('button', { name: 'Sincronizar agora' });
+    expect(button).toBeDisabled();
+    const help = screen.getByText('Conecte o Google nas Configurações para sincronizar.');
+    expect(button).toHaveAttribute('aria-describedby', help.id);
   });
 });

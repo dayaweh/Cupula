@@ -5,6 +5,7 @@ import {
   type AgendaSourceId,
   type CalendarPalette,
   type CalendarSummary,
+  type GoogleStatus,
 } from '@cupula/contracts';
 import type { MessageKey } from '@cupula/i18n';
 import { useT } from '@cupula/i18n/react';
@@ -46,14 +47,21 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useId, useState, type SyntheticEvent } from 'react';
+import { GoogleStatusLine } from '../settings/google-status-line.tsx';
+import { GoogleMirrorMark } from './google-mirror-mark.tsx';
 
 /*
- * Barra lateral do calendário (contrato da fase 2, seções 2.3, 3.6, 7.2 e 7.4).
+ * Barra lateral do calendário (contrato da fase 2, seções 2.3, 3.6, 7.2 e 7.4; fase 3, 7.4 e 7.5).
  *
  * Duas listas curtas: os **calendários** do usuário (visibilidade e cor) e as
  * **fontes** do feed (o `hiddenSources` das preferências). A cor nunca é o único
  * indício: cada paleta vira `data-area` sobre os tokens `--area-*` que já existem,
  * e cada fonte carrega o seu ícone (7.4).
+ *
+ * Na fase 3, o calendário-espelho do Google ganha a nuvem ao lado do nome (7.4) e a
+ * seção do Google mostra o status curto da sincronização e o botão "sincronizar agora"
+ * (7.1). A linha de status é a mesma das Configurações (`GoogleStatusLine`): um só lugar
+ * traduz os treze códigos de erro fechados e anuncia a mudança em `aria-live` (7.5).
  *
  * O componente é só de apresentação: as mutações ficam na casca, que é quem
  * conhece os hooks e os avisos de erro.
@@ -109,6 +117,17 @@ export const SOURCE_LABEL_KEY = {
 
 const SOURCE_IDS: readonly AgendaSourceId[] = ['events', 'tasks', 'routines', 'reminders'];
 
+/**
+ * Integração com o Google na barra lateral (fase 3, 7.4 e 7.5). Nulo quando não há conta
+ * conectada nem conta pedindo reconexão: aí a barra continua só local, como na fase 2.
+ */
+export interface CalendarGoogleSidebar {
+  readonly status: GoogleStatus;
+  /** Uma rodada manual ou do polling está em andamento. */
+  readonly syncing: boolean;
+  readonly onSyncNow: () => void;
+}
+
 export interface CalendarSidebarProps {
   readonly calendars: readonly CalendarSummary[];
   readonly calendarsLoading: boolean;
@@ -127,6 +146,8 @@ export interface CalendarSidebarProps {
   readonly hiddenSources: readonly AgendaSourceId[];
   readonly sourcesBusy: boolean;
   readonly onToggleSource: (source: AgendaSourceId) => void;
+  /** Estado da conexão com o Google; ausente ou nulo, a seção não aparece (7.4). */
+  readonly google?: CalendarGoogleSidebar | null | undefined;
 }
 
 const rowClass =
@@ -146,12 +167,26 @@ export function CalendarSidebar({
   hiddenSources,
   sourcesBusy,
   onToggleSource,
+  google = null,
 }: CalendarSidebarProps) {
   const t = useT();
   // Duas instâncias convivem (coluna fixa e gaveta do celular): os ids precisam ser únicos.
   const prefix = useId();
   const calendarsTitleId = `${prefix}-calendarios`;
+  const googleTitleId = `${prefix}-google`;
+  const googleHelpId = `${prefix}-google-ajuda`;
   const sourcesTitleId = `${prefix}-fontes`;
+
+  // O botão só roda com a conta conectada; o motivo do bloqueio vai no `aria-describedby` (7.5).
+  const googleActive = google !== null && google.status.status === 'connected';
+  const syncHelp =
+    google === null
+      ? ''
+      : !googleActive
+        ? t('calendar.google.status.blocked')
+        : google.syncing
+          ? t('calendar.google.status.busy')
+          : t('calendar.google.status.help');
 
   return (
     <div className="grid gap-4">
@@ -201,6 +236,7 @@ export function CalendarSidebar({
           <ul className="grid gap-0.5">
             {calendars.map((calendar) => {
               const checkboxId = `${prefix}-cal-${calendar.id}`;
+              const mirrored = calendar.origin === 'google';
               return (
                 <li key={calendar.id} className={rowClass}>
                   <Checkbox
@@ -225,6 +261,15 @@ export function CalendarSidebar({
                       <bdi>{calendar.name}</bdi>
                     </span>
                   </label>
+                  {/* 7.4: o calendário espelho do Google mostra a nuvem ao lado do nome. */}
+                  <GoogleMirrorMark origin={calendar.origin} className="shrink-0" />
+                  {/* 2.9 e 7.4: escondido, ou sem conta conectada, ele continua na barra
+                      dizendo que não está sincronizando. */}
+                  {mirrored && (!calendar.isVisible || !googleActive) ? (
+                    <Badge tone="outline" size="sm">
+                      {t('calendar.google.notSyncing')}
+                    </Badge>
+                  ) : null}
                   {calendar.isDefault ? (
                     <Badge tone="neutral" size="sm">
                       {t('calendar.shell.calendarDefault')}
@@ -289,6 +334,40 @@ export function CalendarSidebar({
           </ul>
         )}
       </section>
+
+      {/* Fase 3, 7.4 e 7.5: status curto e "sincronizar agora" na barra lateral. */}
+      {google === null ? null : (
+        <>
+          <Separator />
+          <section aria-labelledby={googleTitleId} className="grid justify-items-start gap-2">
+            <h2
+              id={googleTitleId}
+              className="px-1 text-2xs font-medium tracking-wide text-ink-3 uppercase"
+            >
+              {t('calendar.google.status.title')}
+            </h2>
+            <div className="min-w-0 px-1">
+              <GoogleStatusLine status={google.status} syncing={google.syncing} />
+            </div>
+            <Button
+              variant="secondary"
+              size="sm"
+              className="min-h-9 max-sm:min-h-11"
+              loading={google.syncing}
+              disabled={google.syncing || !googleActive}
+              aria-describedby={googleHelpId}
+              onClick={google.onSyncNow}
+            >
+              {google.syncing
+                ? t('calendar.google.status.syncing')
+                : t('calendar.google.status.syncNow')}
+            </Button>
+            <p id={googleHelpId} className="px-1 text-sm text-ink-3">
+              {syncHelp}
+            </p>
+          </section>
+        </>
+      )}
 
       <Separator />
 

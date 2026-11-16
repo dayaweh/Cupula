@@ -372,3 +372,88 @@ describe('diálogo de evento', () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 });
+
+describe('diálogo de evento: espelhado do Google (fase 3, 7.4)', () => {
+  it('evento local não ganha a linha de espelhado', () => {
+    renderDialog({ mode: 'edit', initial: BASE_VALUES });
+
+    expect(screen.queryByRole('img', { name: 'Espelhado do Google' })).toBeNull();
+  });
+
+  it('mostra a marca e a data da última alteração', () => {
+    renderDialog({
+      mode: 'edit',
+      initial: { ...BASE_VALUES, title: 'Reunião com a equipe' },
+      mirror: { kind: 'event', updatedAt: Date.UTC(2026, 10, 15, 12, 0) },
+    });
+
+    expect(screen.getByRole('img', { name: 'Espelhado do Google' })).toBeInTheDocument();
+    expect(screen.getByText(/Última alteração: 15\/11\/2026/)).toBeInTheDocument();
+  });
+
+  it('série espelho: explica a regra do Google e desabilita a repetição (2.8)', () => {
+    renderDialog({
+      mode: 'edit',
+      initial: { ...BASE_VALUES, title: 'Aula de inglês' },
+      occurrence: Date.UTC(2026, 10, 18, 12, 0),
+      mirror: { kind: 'instance', updatedAt: 0 },
+    });
+
+    expect(
+      screen.getByText('Série com regra fora do formato da Cúpula — edite no Google.'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Aqui dá para mudar ou apagar só esta ocorrência; “este e os próximos” fica no Google.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Repetição')).toBeDisabled();
+    expect(
+      screen.getByText('A repetição desta série é do Google e não muda por aqui.'),
+    ).toBeInTheDocument();
+  });
+
+  it('série espelho: salva só esta ocorrência, sem perguntar escopo', async () => {
+    const user = userEvent.setup();
+    const occurrence = Date.UTC(2026, 10, 18, 12, 0);
+    const { onSubmit } = renderDialog({
+      mode: 'edit',
+      initial: { ...BASE_VALUES, title: 'Aula de inglês' },
+      occurrence,
+      mirror: { kind: 'instance', updatedAt: 0 },
+    });
+
+    await user.clear(screen.getByLabelText('Título'));
+    await user.type(screen.getByLabelText('Título'), 'Aula de conversação');
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+
+    const saved = onSubmit.mock.calls.at(-1)?.[0];
+    expect(saved?.scope).toBe('this');
+    expect(saved?.occurrence).toBe(occurrence);
+    expect(saved?.values.title).toBe('Aula de conversação');
+    expect(screen.queryByRole('alertdialog', { name: 'Alterar a repetição' })).toBeNull();
+  });
+
+  it('série espelho: apagar é só a ocorrência, sem pergunta de escopo', async () => {
+    const user = userEvent.setup();
+    const { onDelete } = renderDialog({
+      mode: 'edit',
+      initial: { ...BASE_VALUES, title: 'Aula de inglês' },
+      occurrence: Date.UTC(2026, 10, 18, 12, 0),
+      mirror: { kind: 'instance', updatedAt: 0 },
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Excluir evento' }));
+
+    expect(screen.queryByRole('alertdialog', { name: 'Apagar da repetição' })).toBeNull();
+    const confirm = await screen.findByRole('alertdialog', { name: 'Excluir este evento?' });
+    expect(
+      within(confirm).getByText(
+        'Esta ocorrência sai da Cúpula e do Google. As outras ocorrências da série ficam.',
+      ),
+    ).toBeInTheDocument();
+    await user.click(within(confirm).getByRole('button', { name: 'Excluir' }));
+
+    expect(onDelete).toHaveBeenCalledWith('all');
+  });
+});

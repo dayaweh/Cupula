@@ -11,17 +11,22 @@ import {
   periodLabel,
   periodWindow,
   shiftPeriod,
+  shouldSyncOnFocus,
   startOfWeek,
   todayInZone,
 } from './calendar-shell.tsx';
 
 /*
- * Casca e barra do calendário (contrato da fase 2, seções 7.1, 7.2, 7.4–7.7 e 9.5/E2).
+ * Casca e barra do calendário (contrato da fase 2, seções 7.1, 7.2, 7.4–7.7 e 9.5/E2; fase 3,
+ * seções 7.4 e 7.5).
  *
  * O que este teste protege é o que a casca é dona: período e visão no endereço (`?view=`,
  * `?data=`), abas Calendário/Tarefas/Rotinas, calendários e fontes com visibilidade,
  * atalhos de teclado, a atmosfera azul da área, os estados da 7.5 e a gaveta do celular.
  * As visões (D2) entram pelos encaixes e são exercitadas nos testes delas.
+ *
+ * Fase 3: o status do Google e o "sincronizar agora" na barra lateral, a sincronização ao
+ * voltar o foco com o intervalo mínimo de 30 s (2.5) e a marca de espelhado no diálogo (7.4).
  */
 
 const LAZY_TIMEOUT = 10_000;
@@ -809,5 +814,120 @@ describe('diálogo de evento', () => {
       const created = api.callsTo('POST', '/events')[0];
       expect(created?.body).toMatchObject({ title: 'Passagens', pageId: page.id });
     });
+  });
+});
+
+describe('casca do calendário: Google Calendar (fase 3, 7.4, 7.5 e I18)', () => {
+  /** Conta conectada, um calendário local e o espelho do Google escolhido. */
+  function googleScenario(): FakeApi {
+    const api = new FakeApi();
+    // O relógio do fake anda com o do teste: o status relativo da 7.5 depende disso.
+    api.now = Date.now();
+    api.connectGoogle('dona@exemplo.com');
+    api.addCalendar('Pessoal');
+    api.addGoogleCalendar('Pessoal', { isSelected: true });
+    return api;
+  }
+
+  it('conectado: status curto na barra e "sincronizar agora" sem recarregar (I18)', async () => {
+    const user = userEvent.setup();
+    const api = googleScenario();
+    await openArea(`/calendario?data=${TODAY}`, api);
+
+    expect(await screen.findByText('Ainda não sincronizou')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Sincronizar agora' }));
+
+    await waitFor(() => {
+      expect(api.callsTo('POST', '/integrations/google/sync')).toHaveLength(1);
+    });
+    const live = await screen.findByRole('status', { name: 'Status da sincronização' });
+    await waitFor(() => {
+      expect(live).toHaveTextContent('agora mesmo');
+    });
+  });
+
+  it('voltar o foco sincroniza quando a última rodada é antiga (2.5)', async () => {
+    const api = googleScenario();
+    api.google.lastSyncAt = Date.now() - 5 * 60_000;
+    api.google.lastManualSyncAt = null;
+    await openArea(`/calendario?data=${TODAY}`, api);
+    await screen.findByRole('button', { name: 'Sincronizar agora' });
+
+    fireEvent(window, new Event('focus'));
+
+    await waitFor(() => {
+      expect(api.callsTo('POST', '/integrations/google/sync')).toHaveLength(1);
+    });
+  });
+
+  it('voltar o foco pouco depois de sincronizar não chama o servidor', async () => {
+    const api = googleScenario();
+    api.google.lastSyncAt = Date.now() - 5_000;
+    api.google.lastManualSyncAt = null;
+    await openArea(`/calendario?data=${TODAY}`, api);
+    await screen.findByRole('button', { name: 'Sincronizar agora' });
+
+    fireEvent(window, new Event('focus'));
+
+    expect(api.callsTo('POST', '/integrations/google/sync')).toHaveLength(0);
+  });
+
+  it('sem conexão, o foco não chama a rota do Google', async () => {
+    const api = new FakeApi();
+    api.addCalendar('Pessoal');
+    await openArea(`/calendario?data=${TODAY}`, api);
+    await screen.findByRole('checkbox', { name: 'Pessoal' });
+
+    fireEvent(window, new Event('focus'));
+
+    expect(api.callsTo('POST', '/integrations/google/sync')).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: 'Sincronizar agora' })).toBeNull();
+  });
+
+  it('evento do Google abre o diálogo com a marca de espelhado (7.4)', async () => {
+    const api = new FakeApi();
+    const calendar = api.addCalendar('Trabalho', {
+      origin: 'google',
+      googleCalendarId: 'cal-1',
+    });
+    const event = api.addEvent({
+      title: 'Reunião',
+      calendarId: calendar.id,
+      origin: 'google',
+      startAt: toMillis('2026-11-13', 9),
+      endAt: toMillis('2026-11-13', 10),
+    });
+
+    renderApp(`/calendario?view=day&data=2026-11-13&evento=${event.id}`, { api });
+
+    const dialog = await screen.findByRole(
+      'dialog',
+      { name: 'Editar evento' },
+      { timeout: LAZY_TIMEOUT },
+    );
+    expect(within(dialog).getByRole('img', { name: 'Espelhado do Google' })).toBeInTheDocument();
+  });
+});
+
+describe('regra do foco para sincronizar (contrato da fase 3, 2.5)', () => {
+  const NOW = 1_000_000_000;
+
+  it('só sincroniza conectado, sem rodada em andamento e fora do intervalo mínimo', () => {
+    expect(
+      shouldSyncOnFocus({ connected: false, syncing: false, lastSyncAt: null, now: NOW }),
+    ).toBe(false);
+    expect(shouldSyncOnFocus({ connected: true, syncing: true, lastSyncAt: null, now: NOW })).toBe(
+      false,
+    );
+    expect(shouldSyncOnFocus({ connected: true, syncing: false, lastSyncAt: null, now: NOW })).toBe(
+      true,
+    );
+    expect(
+      shouldSyncOnFocus({ connected: true, syncing: false, lastSyncAt: NOW - 5_000, now: NOW }),
+    ).toBe(false);
+    // A borda dos 30 s já libera a rodada.
+    expect(
+      shouldSyncOnFocus({ connected: true, syncing: false, lastSyncAt: NOW - 30_000, now: NOW }),
+    ).toBe(true);
   });
 });

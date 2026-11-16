@@ -1683,6 +1683,29 @@ export const ptBR = {
       deleteTitle: 'Excluir este evento?',
       deleteDescription: 'O evento sai da agenda. Dá para desfazer em Atividades.',
     },
+    // Google Calendar (fase 3, D3, seções 7.2, 7.4 e 7.5): a marca de espelhado, a linha do
+    // diálogo e o status curto da barra lateral. Texto fechado: nada do Google vem para cá.
+    google: {
+      mark: 'do Google',
+      mirrored: 'Espelhado do Google',
+      mirrorUpdated: 'Última alteração: {date}',
+      mirrorSeries: 'Série com regra fora do formato da Cúpula — edite no Google.',
+      mirrorSeriesHint:
+        'Aqui dá para mudar ou apagar só esta ocorrência; “este e os próximos” fica no Google.',
+      mirrorSeriesRecurrence: 'A repetição desta série é do Google e não muda por aqui.',
+      mirrorSeriesDelete:
+        'Esta ocorrência sai da Cúpula e do Google. As outras ocorrências da série ficam.',
+      notSyncing: 'não sincronizando',
+      status: {
+        title: 'Google',
+        syncNow: 'Sincronizar agora',
+        syncing: 'Sincronizando…',
+        help: 'Traz do Google e envia a ele os eventos dos calendários escolhidos.',
+        blocked: 'Conecte o Google nas Configurações para sincronizar.',
+        busy: 'A sincronização já está em andamento.',
+        failed: 'Não deu para sincronizar com o Google',
+      },
+    },
     recurrence: {
       label: 'Repetição',
       modes: {

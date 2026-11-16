@@ -68,6 +68,7 @@ import {
 } from '../../api/agenda-hooks.ts';
 import { getEvent, isEventConflict } from '../../api/calendar.ts';
 import { useErrorToast } from '../../api/feedback.ts';
+import { useGoogleStatus, useSyncNow } from '../../api/google-hooks.ts';
 import { usePatchSettings, useSettings } from '../../api/hooks.ts';
 import { usePage } from '../../api/notes-hooks.ts';
 import { undoActivity } from '../../api/resources.ts';
@@ -79,6 +80,7 @@ import {
   CalendarFormDialog,
   CalendarSidebar,
   type CalendarFormValues,
+  type CalendarGoogleSidebar,
 } from './calendar-sidebar.tsx';
 import {
   EventDialog,
@@ -88,6 +90,7 @@ import {
   type EventSaveInput,
 } from './event-dialog.tsx';
 import type { CalendarViewId } from './fullcalendar-adapter.tsx';
+import { googleMirrorOf } from './google-mirror-mark.tsx';
 import { NotePickerDialog } from './note-picker.tsx';
 import { parseZonedDateTimeInput } from './timezone-select.tsx';
 import type { MoveHandler, MoveRequest, MoveResult } from './use-calendar-drag.ts';
@@ -107,6 +110,10 @@ import type { MoveHandler, MoveRequest, MoveResult } from './use-calendar-drag.t
  *
  * Nenhuma chamada de API mora nas visões: elas recebem `AgendaOccurrence[]`, o período já
  * resolvido e o callback de escrita (`onMove`) ligado aqui aos hooks da agenda.
+ *
+ * Fase 3 (7.4 e 7.5): a casca também é dona do status do Google e do `POST …/sync` — o botão
+ * da barra lateral e o foco da janela (com o intervalo mínimo de 30 s do 2.5). O diálogo recebe
+ * a marca de espelhado do `origin` do evento, nunca de uma consulta extra.
  */
 
 /* ------------------------------------------------------------------------------------------------
@@ -833,6 +840,37 @@ export function CalendarViewFrame({
 const NO_CALENDARS: readonly CalendarSummary[] = [];
 const MOBILE_QUERY = '(max-width: 639px)';
 
+/**
+ * Intervalo mínimo entre a sincronização automática do foco e a última rodada (contrato da
+ * fase 3, 2.5): voltar para a janela várias vezes não pode virar rajada no Google. É diferente
+ * da trava de 10 s do botão (`GOOGLE_LIMITS.manualSyncGapMs`), que é do servidor.
+ */
+const FOCUS_SYNC_MIN_GAP_MS = 30_000;
+
+/** O que a decisão do foco precisa saber (contrato da fase 3, 2.5). */
+export interface FocusSyncInput {
+  readonly connected: boolean;
+  readonly syncing: boolean;
+  readonly lastSyncAt: number | null;
+  readonly now: number;
+}
+
+/**
+ * Regra do foco da janela (2.5): só sincroniza conectado, sem rodada em andamento e com a
+ * última sincronização mais velha que o intervalo mínimo. Função pura para o teste não
+ * depender de relógio.
+ */
+export function shouldSyncOnFocus({
+  connected,
+  syncing,
+  lastSyncAt,
+  now,
+}: FocusSyncInput): boolean {
+  if (!connected || syncing) return false;
+  if (lastSyncAt === null) return true;
+  return now - lastSyncAt >= FOCUS_SYNC_MIN_GAP_MS;
+}
+
 function isCalendarView(value: string | null): value is CalendarViewId {
   return value !== null && CALENDAR_VIEW_ORDER.some((id) => id === value);
 }
@@ -981,6 +1019,9 @@ export function EventDialogHost({
       : detailQuery.data !== undefined && detailQuery.data.id === eventId
         ? detailQuery.data
         : undefined;
+
+  /* 7.4: a marca de espelhado sai do `origin` do evento; evento local não tem marca. */
+  const mirror = detail === undefined ? null : googleMirrorOf(detail);
 
   /**
    * Ocorrência em foco: a do item clicado ou, num link `?evento=<id>&data=`, a que começa
@@ -1279,6 +1320,7 @@ export function EventDialogHost({
         systemTimeZone={systemTimeZone}
         submitting={update.isPending || setReminders.isPending || linkPage.isPending}
         conflict={conflict}
+        mirror={mirror}
         onOpenChange={(open) => {
           if (!open) onClose();
         }}
@@ -1437,6 +1479,61 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
   const deleteCalendar = useDeleteCalendar();
   const patchSettings = usePatchSettings();
   const busyCalendarId = updateCalendar.isPending ? updateCalendar.variables.id : null;
+
+  /*
+   * Google Calendar (fase 3, 7.4 e 7.5). O status vem do servidor e não tem token; o botão
+   * "sincronizar agora" e o foco da janela chamam `POST …/sync`, e o hook invalida
+   * `['google']`, `['agenda']` e `['events']` — a grade e o status mudam sem recarregar (I18).
+   */
+  const googleStatus = useGoogleStatus();
+  const syncGoogle = useSyncNow();
+  const googleData = googleStatus.data;
+  const googleConnected = googleData?.status === 'connected';
+  const lastSyncAt = googleData?.lastSyncAt ?? null;
+
+  const syncNow = useCallback(() => {
+    if (syncGoogle.isPending) return;
+    syncGoogle.mutate(undefined, {
+      onError: (error) => {
+        notifyError(error, t('calendar.google.status.failed'));
+      },
+    });
+  }, [notifyError, syncGoogle, t]);
+
+  /*
+   * Ao voltar o foco (ou a aba), o app sincroniza sozinho — mas só quando o contrato deixa
+   * (2.5): a conta precisa estar conectada e a última rodada precisa ter mais de 30 s. A
+   * checagem é feita na hora do evento, não no render, para o `Date.now()` valer de verdade.
+   */
+  useEffect(() => {
+    if (!googleConnected) return;
+    const maybeSync = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (
+        !shouldSyncOnFocus({
+          connected: googleConnected,
+          syncing: syncGoogle.isPending,
+          lastSyncAt,
+          now: Date.now(),
+        })
+      ) {
+        return;
+      }
+      syncNow();
+    };
+    window.addEventListener('focus', maybeSync);
+    document.addEventListener('visibilitychange', maybeSync);
+    return () => {
+      window.removeEventListener('focus', maybeSync);
+      document.removeEventListener('visibilitychange', maybeSync);
+    };
+  }, [googleConnected, lastSyncAt, syncGoogle.isPending, syncNow]);
+
+  // Sem conta (ou desconectada) a barra lateral fica só local, como na fase 2 (7.4).
+  const googleSidebar: CalendarGoogleSidebar | null =
+    googleData === undefined || googleData.status === 'disconnected'
+      ? null
+      : { status: googleData, syncing: syncGoogle.isPending, onSyncNow: syncNow };
 
   const toggleCalendar = useCallback(
     (calendar: CalendarSummary, visible: boolean) => {
@@ -1889,6 +1986,7 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
       hiddenSources={hiddenSources}
       sourcesBusy={patchSettings.isPending}
       onToggleSource={toggleSource}
+      google={googleSidebar}
     />
   );
 
