@@ -231,6 +231,29 @@ describe('grade de mês', () => {
     ).toBeInTheDocument();
   });
 
+  it('evento do Google diz "do Google" no nome acessível do chip da grade (fase 3, 7.4)', () => {
+    const google: AgendaOccurrence = {
+      ...event,
+      meta: { calendarId: CALENDAR_ID, origin: 'google' },
+    };
+    const view = render(
+      <MonthView
+        items={[google]}
+        date="2026-11-15"
+        timeZone={SP}
+        sourceLabels={new Map([[CALENDAR_ID, 'Pessoal']])}
+      />,
+    );
+
+    // A grade do FullCalendar desenha o título; a marca chega pelo nome acessível do chip.
+    const chip = [...view.container.querySelectorAll<HTMLElement>('.fc-event')].find((element) =>
+      element.textContent.includes('09:00 Dentista'),
+    );
+    expect(chip?.getAttribute('aria-label')).toBe(
+      '09:00–10:00, Dentista, evento do calendário Pessoal, do Google',
+    );
+  });
+
   it('clique no evento da grade abre a ocorrência certa', async () => {
     const user = userEvent.setup();
     const onOpen = vi.fn();

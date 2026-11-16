@@ -1,6 +1,6 @@
 import type { AgendaOccurrence } from '@cupula/contracts';
 import { t } from '@cupula/i18n';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -8,16 +8,18 @@ import {
   AgendaItem,
   agendaItemLabel,
   agendaSummary,
+  isGoogleEvent,
   isOccurrenceDone,
 } from './agenda-item.tsx';
 
 /*
- * Chip unificado do feed (contrato da fase 2, seções 7.4, 7.6 e 7.7).
+ * Chip unificado do feed (contrato da fase 2, seções 7.4, 7.6 e 7.7; fase 3, seção 7.4).
  *
  * O que este teste protege: o nome acessível do contrato ("10:00–11:00, Dentista,
  * evento do calendário Pessoal"), a identidade por fonte (cor por token + ícone), as
  * três teclas da visão de agenda (`Enter` abre, `Espaço` marca, `Delete` pede para
- * apagar) e o alvo de 44 px do celular.
+ * apagar), o alvo de 44 px do celular e a marca de espelhado do evento que veio do Google
+ * (`meta.origin`), que aparece com o texto e também no nome acessível.
  */
 
 const SP = 'America/Sao_Paulo';
@@ -43,6 +45,17 @@ const event: AgendaOccurrence = {
   sourceId: CALENDAR_ID,
   navigable: true,
   meta: { calendarId: CALENDAR_ID },
+};
+
+/** O mesmo evento, agora espelhado do Google (fase 3, 5.2 e 7.4). */
+const googleEvent: AgendaOccurrence = {
+  ...event,
+  id: '0199c0de-0000-7000-8000-000000000007',
+  title: 'Reunião',
+  occurrenceAt: sp(15, 14),
+  start: sp(15, 14),
+  end: sp(15, 15),
+  meta: { calendarId: CALENDAR_ID, origin: 'google' },
 };
 
 const allDay: AgendaOccurrence = {
@@ -234,6 +247,52 @@ describe('item da agenda', () => {
     const item = screen.getByRole('button', { name: /Dentista/ });
     expect(item.className).toContain('min-h-11');
     expect(item).toHaveAttribute('type', 'button');
+  });
+});
+
+describe('evento espelhado do Google (fase 3, 7.4)', () => {
+  it('mostra a nuvem com o texto antes do título da linha', () => {
+    render(<AgendaItem occurrence={googleEvent} displayTimeZone={SP} sourceLabel="Pessoal" />);
+
+    const item = screen.getByRole('button', {
+      name: '14:00–15:00, Reunião, evento do calendário Pessoal, do Google',
+    });
+    const mark = within(item).getByRole('img', { name: 'do Google' });
+    expect(mark).toHaveTextContent('do Google');
+    // O título vem depois da marca, como o contrato pede.
+    const text = item.textContent;
+    expect(text.indexOf('do Google')).toBeLessThan(text.indexOf('Reunião'));
+  });
+
+  it('o nome acessível carrega a marca, porque o aria-label substitui o conteúdo', () => {
+    expect(agendaItemLabel({ occurrence: googleEvent, displayTimeZone: SP, t })).toBe(
+      '14:00–15:00, Reunião, evento, do Google',
+    );
+  });
+
+  it('o chip compacto também leva a marca', () => {
+    render(<AgendaItem occurrence={googleEvent} displayTimeZone={SP} variant="chip" />);
+
+    const item = screen.getByRole('button', { name: /Reunião/ });
+    expect(within(item).getByRole('img', { name: 'do Google' })).toBeInTheDocument();
+  });
+
+  it('evento local e os outros tipos não ganham marca', () => {
+    const view = render(
+      <>
+        <AgendaItem occurrence={event} displayTimeZone={SP} />
+        <AgendaItem occurrence={{ ...task, meta: { ...task.meta, origin: 'google' } }} />
+      </>,
+    );
+
+    expect(view.container.querySelector('[data-google-mark]')).toBeNull();
+    expect(screen.queryByRole('img', { name: 'do Google' })).toBeNull();
+  });
+
+  it('só evento com origin google é espelhado', () => {
+    expect(isGoogleEvent(googleEvent)).toBe(true);
+    expect(isGoogleEvent(event)).toBe(false);
+    expect(isGoogleEvent({ ...task, meta: { ...task.meta, origin: 'google' } })).toBe(false);
   });
 });
 

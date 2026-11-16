@@ -196,6 +196,36 @@ describe('grade de semana', () => {
     expect(onOpenDay).toHaveBeenCalledWith('2026-11-17');
   });
 
+  it('evento do Google leva a marca na linha do dia e no nome da grade (fase 3, 7.4)', () => {
+    const google: AgendaOccurrence = {
+      ...event,
+      meta: { calendarId: CALENDAR_ID, travelMinutes: 30, origin: 'google' },
+    };
+    const view = renderWeek(
+      <WeekView
+        items={[google]}
+        date="2026-11-17"
+        timeZone={SP}
+        sourceLabels={new Map([[CALENDAR_ID, 'Pessoal']])}
+      />,
+    );
+
+    // A linha do dia (lista de 360 px) é o `AgendaItem`, com a nuvem e o texto.
+    const marks = view.container.querySelectorAll('[data-google-mark]');
+    expect(marks).toHaveLength(1);
+    expect(marks[0]?.closest('button')?.getAttribute('aria-label')).toBe(
+      '09:00–10:00, Dentista, evento do calendário Pessoal, do Google',
+    );
+
+    // A grade do FullCalendar desenha o título; a marca chega pelo nome acessível do bloco.
+    const chip = eventsIn(view.container).find((element) =>
+      element.textContent.includes('09:00–10:00 Dentista'),
+    );
+    expect(chip?.getAttribute('aria-label')).toBe(
+      '09:00–10:00, Dentista, evento do calendário Pessoal, do Google',
+    );
+  });
+
   it('clique no bloco abre a ocorrência certa', async () => {
     const user = userEvent.setup();
     const onOpen = vi.fn();

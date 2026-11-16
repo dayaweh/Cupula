@@ -147,6 +147,25 @@ describe('visão de agenda', () => {
     ).toBeInTheDocument();
   });
 
+  it('evento espelhado mostra a marca e diz de onde veio no nome (fase 3, 7.4)', () => {
+    const google: AgendaOccurrence = {
+      ...event,
+      meta: { calendarId: CALENDAR_ID, origin: 'google' },
+    };
+    render(
+      <AgendaView
+        items={[google]}
+        timeZone={SP}
+        sourceLabels={new Map([[CALENDAR_ID, 'Pessoal']])}
+      />,
+    );
+
+    const item = screen.getByRole('button', {
+      name: '09:00–10:00, Dentista, evento do calendário Pessoal, do Google',
+    });
+    expect(within(item).getByRole('img', { name: 'do Google' })).toBeInTheDocument();
+  });
+
   it('estado vazio convida a criar, sem tela em branco (7.5)', async () => {
     const user = userEvent.setup();
     const onCreate = vi.fn();

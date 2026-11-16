@@ -18,14 +18,20 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import type { KeyboardEvent } from 'react';
+import { GoogleMirrorMark } from './google-mirror-mark.tsx';
 
 /**
- * O chip unificado do feed (contrato da fase 2, seções 7.2, 7.4 e 7.6).
+ * O chip unificado do feed (contrato da fase 2, seções 7.2, 7.4 e 7.6; fase 3, seção 7.4).
  *
  * Toda fonte chega como `AgendaOccurrence`, então evento, tarefa, rotina e lembrete usam
  * o **mesmo** componente na grade compacta, na visão de agenda e no rótulo lido pelo
  * leitor de tela. A cor nunca é o único indicador (7.4): o item sempre leva ícone da
  * fonte, e o nome acessível diz o tipo ("evento", "tarefa", "rotina", "lembrete").
+ *
+ * Na fase 3, o evento que veio do Google leva a nuvem com o texto "do Google" antes do
+ * título, e o mesmo texto entra no nome acessível — o `aria-label` do botão substitui o
+ * conteúdo, então a marca precisa estar nos dois lugares para não sumir para quem usa
+ * leitor de tela. A origem vem do `meta.origin` do feed (5.2), sem consulta extra.
  *
  * A identidade visual sai de tokens: `palette` vira `data-area`, e as classes
  * `bg-area-soft`/`text-area-deep` leem `--area-*` do escopo. Nada de `#RRGGBB` aqui (2.3).
@@ -103,6 +109,11 @@ export function isOccurrenceDone(occurrence: AgendaOccurrence): boolean {
   return occurrence.kind === 'task' && occurrence.meta.status === 'done';
 }
 
+/** Evento que veio do Google (`meta.origin`, fase 3, 5.2); só o provedor de eventos o preenche. */
+export function isGoogleEvent(occurrence: AgendaOccurrence): boolean {
+  return occurrence.kind === 'event' && occurrence.meta.origin === 'google';
+}
+
 function stepsLabel(occurrence: AgendaOccurrence, t: Translate): string | null {
   const total = occurrence.meta.totalSteps;
   if (occurrence.kind !== 'routine' || total === undefined || total <= 0) return null;
@@ -169,6 +180,9 @@ export interface AgendaItemLabelInput {
 /**
  * Nome acessível do item, no formato do contrato 7.6:
  * `10:00–11:00, Dentista, evento do calendário Pessoal`.
+ *
+ * Evento espelhado do Google fecha com a marca ("do Google", 7.4), porque o botão tem
+ * `aria-label` e o texto desenhado dentro dele não chega ao leitor de tela.
  */
 export function agendaItemLabel({
   occurrence,
@@ -192,6 +206,7 @@ export function agendaItemLabel({
   const steps = stepsLabel(occurrence, t);
   if (steps !== null) parts.push(steps);
   if (isOccurrenceDone(occurrence)) parts.push(t('calendar.views.taskDone'));
+  if (isGoogleEvent(occurrence)) parts.push(t('calendar.google.mark'));
   return parts.join(', ');
 }
 
@@ -302,6 +317,9 @@ export function AgendaItem({
       <span className={cn('shrink-0 tabular-nums', variant === 'row' && 'text-ink-2')}>
         {visibleWhen}
       </span>
+      {/* 7.4: a nuvem discreta antes do título, sempre com o texto. O nome acessível do
+          botão já leva "do Google" por `agendaItemLabel`; aqui é o indício visual. */}
+      {isGoogleEvent(occurrence) ? <GoogleMirrorMark origin="google" className="shrink-0" /> : null}
       <span
         className={cn(
           'min-w-0 truncate',
