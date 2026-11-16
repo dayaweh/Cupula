@@ -20,6 +20,10 @@ const ALLOWED = [
   // Fase 3 (contrato 3.4): `calendar_oauth_states` e `calendar_outbox` são estado interno do
   // motor, como `jobs` e `sessions`, e escrevem por `Core.transaction`, não por `mutate`.
   'services/google-accounts.ts',
+  // Fase 3 (contrato 3.4): a fila de saída (`calendar_outbox`) é estado interno do motor;
+  // `google-sync-push.ts` (B4) e `google-sync-pull.ts` (B3) escrevem por `Core.transaction`.
+  'services/google-sync-pull.ts',
+  'services/google-sync-push.ts',
   'services/index.ts',
   'services/note-databases.ts',
   'services/page-versions.ts',
