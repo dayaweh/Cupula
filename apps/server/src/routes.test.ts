@@ -441,6 +441,10 @@ describe('system/jobs', () => {
       'agenda.reminder_horizon',
       'backup.daily',
       'files.orphans',
+      'google.mirror_refresh',
+      'google.outbox_prune',
+      'google.sync_poll',
+      'google.token_refresh',
       'notes.purge_deleted',
       'reminders.fire',
       'sessions.cleanup',
@@ -572,12 +576,16 @@ const CONTRACT_ROUTES: readonly (readonly [string, string])[] = [
   ['put', '/events/{id}/page'],
   ['get', '/agenda/feed'],
   ['get', '/agenda/sources'],
-  // Fase 3: integração com o Google (9.3 C1). Callback é C2; sync/conflicts só entram com o motor.
+  // Fase 3: integração com o Google (9.3 C1/C2). O callback é público; `sync` e `conflicts`
+  // entram com o motor (B6).
+  ['get', '/integrations/google/callback'],
   ['get', '/integrations/google/status'],
   ['post', '/integrations/google/connect'],
   ['get', '/integrations/google/calendars'],
   ['put', '/integrations/google/calendars'],
   ['post', '/integrations/google/disconnect'],
+  ['post', '/integrations/google/sync'],
+  ['get', '/integrations/google/conflicts'],
 ];
 
 function record(value: unknown): Record<string, unknown> {

@@ -228,13 +228,17 @@ describe('tarefas da fase 0', () => {
       'agenda.reminder_horizon',
       'backup.daily',
       'files.orphans',
+      'google.mirror_refresh',
+      'google.outbox_prune',
+      'google.sync_poll',
+      'google.token_refresh',
       'notes.purge_deleted',
       'reminders.fire',
       'sessions.cleanup',
     ]);
     scheduler.ensureJob(env.grant.userId, 'backup.daily', 0);
     scheduler.ensureJob(env.grant.userId, 'reminders.fire', 0);
-    expect(kinds()).toHaveLength(7);
+    expect(kinds()).toHaveLength(11);
   });
 
   it('reminders.fire transforma vencidos em notificações e se reagenda', async () => {

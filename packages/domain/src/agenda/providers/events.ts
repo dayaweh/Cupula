@@ -117,6 +117,8 @@ function occurrenceItem(
     eventId: row.id,
     calendarId: row.calendarId,
     link: exception?.linkUrl ?? row.linkUrl,
+    // Fase 3 (5.2 e I12): a marca de espelhado do feed vem daqui, sem consulta extra.
+    origin: row.origin,
   };
   if (row.pageId !== null) {
     meta.pageId = row.pageId;

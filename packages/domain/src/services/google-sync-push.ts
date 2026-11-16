@@ -225,6 +225,38 @@ function uniqueSorted(values: readonly number[]): number[] {
   return [...new Set(values)].sort((left, right) => left - right);
 }
 
+/**
+ * Hash do conteúdo enviável de uma série, incluindo as exceções que viram `EXDATE`: as
+ * canceladas e as autônomas (ocorrência publicada como evento próprio, 2.8).
+ *
+ * Exportada porque a **puxada** (B3) precisa gravar exatamente este número em
+ * `events.google_sync_hash`: era só o `EXDATE` das canceladas, e o envio inclui também o das
+ * autônomas — a diferença faria o motor reenviar sem mudança. Uma convenção, um lugar.
+ */
+export function seriesSyncHash(
+  row: CalendarEvent,
+  exceptions: readonly EventException[],
+): string | null {
+  const cancelled = exceptions
+    .filter((exception) => exception.kind === 'cancelled')
+    .map((exception) => exception.recurrenceAt);
+  const autonomous = exceptions
+    .filter(
+      (exception) =>
+        exception.kind === 'override' &&
+        exception.googleEventId !== null &&
+        !isInstanceOf(row.googleEventId, exception.googleEventId),
+    )
+    .map((exception) => exception.recurrenceAt);
+  try {
+    return contentSyncHash(contentOfEvent(row), uniqueSorted([...cancelled, ...autonomous]));
+  } catch {
+    // Linha inconsistente (data de dia inteiro ausente, por exemplo): o envio vai tentar e
+    // marcar o item como erro permanente com código fechado.
+    return null;
+  }
+}
+
 /** Conteúdo de uma exceção para o Google, herdando da série o que ela não sobrescreve (2.1). */
 function exceptionContent(series: CalendarEvent, exception: EventException): LocalEventInput {
   const allDay = exception.allDay ?? series.allDay;
@@ -479,6 +511,11 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
     return exception.googleSyncHash !== contentSyncHash(exceptionContent(series, exception));
   }
 
+  /**
+   * Hash do conteúdo enviável de uma linha com as exceções vivas — **a mesma convenção** da
+   * puxada (B3) e da resolução de conflito (B4). É a função que fecha o R4: importar não faz a
+   * fila enxergar mudança, porque o número que o pull grava é o que o push calcula.
+   */
   function eventNeedsPush(row: CalendarEvent, exceptions: readonly EventException[]): boolean {
     if (row.deletedAt !== null) {
       return row.googleEventId !== null;
@@ -486,26 +523,7 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
     if (row.googleEventId === null) {
       return true;
     }
-    const cancelled = exceptions
-      .filter((exception) => exception.kind === 'cancelled')
-      .map((exception) => exception.recurrenceAt);
-    const autonomous = exceptions
-      .filter(
-        (exception) =>
-          exception.kind === 'override' &&
-          exception.googleEventId !== null &&
-          !isInstanceOf(row.googleEventId, exception.googleEventId),
-      )
-      .map((exception) => exception.recurrenceAt);
-    const hash = ((): string | null => {
-      try {
-        return contentSyncHash(contentOfEvent(row), uniqueSorted([...cancelled, ...autonomous]));
-      } catch {
-        // Linha inconsistente (data de dia inteiro ausente, por exemplo): o envio vai tentar
-        // e marcar o item como erro permanente com código fechado.
-        return null;
-      }
-    })();
+    const hash = seriesSyncHash(row, exceptions);
     if (hash === null || row.googleSyncHash !== hash) {
       return true;
     }

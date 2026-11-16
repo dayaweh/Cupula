@@ -9,7 +9,15 @@ import type {
   CalendarSummary,
   CalendarUpdateInput,
 } from '@cupula/contracts';
-import { calendars, events, newId, scoped, softDelete, touch } from '@cupula/db';
+import {
+  calendarAccountCalendars,
+  calendars,
+  events,
+  newId,
+  scoped,
+  softDelete,
+  touch,
+} from '@cupula/db';
 import type { Calendar as CalendarRow, CupulaDatabase, JsonObject } from '@cupula/db';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
@@ -107,6 +115,32 @@ export const calendarOrderUndo: UndoHandler = {
   },
 };
 
+/**
+ * Calendários que podem ser o padrão da tela. Espelho do Google **desmarcado** fica de fora:
+ * ele não sincroniza e está escondido, então apontar "novo evento" para ele seria um destino
+ * que some da grade (contrato da fase 3, 4.4).
+ */
+function defaultCandidates(db: CupulaDatabase, userId: string): CalendarRow[] {
+  const selected = new Set(
+    db
+      .select({ googleCalendarId: calendarAccountCalendars.googleCalendarId })
+      .from(calendarAccountCalendars)
+      .where(
+        and(
+          scoped(calendarAccountCalendars, userId),
+          eq(calendarAccountCalendars.isSelected, true),
+        ),
+      )
+      .all()
+      .map((row) => row.googleCalendarId),
+  );
+  return liveCalendarsInOrder(db, userId).filter(
+    (row) =>
+      row.origin !== 'google' ||
+      (row.googleCalendarId !== null && selected.has(row.googleCalendarId)),
+  );
+}
+
 export interface CalendarsService {
   /**
    * Lista curta, sem paginação (teto de `LIMITS.calendars`). É **só leitura** (SEG-2-10); o
@@ -198,7 +232,7 @@ export function createCalendarsService(core: Core): CalendarsService {
   }
 
   function ensureDefault(ctx: Ctx): CalendarSummary {
-    const rows = liveCalendarsInOrder(db, ctx.userId);
+    const rows = defaultCandidates(db, ctx.userId);
     const existing = rows.find((row) => row.isDefault) ?? rows[0];
     if (existing !== undefined) {
       return toCalendar(existing);
@@ -245,7 +279,14 @@ export function createCalendarsService(core: Core): CalendarsService {
         ctx,
         { action: 'delete', entityType: 'calendar', entityId: id, summary: 'Calendário excluído' },
         () => {
-          find(ctx, id);
+          const row = find(ctx, id);
+          // 2.9 e I21: calendário do Google não se apaga pela Cúpula; a operação inversa é
+          // desmarcar em Configurações › Integrações.
+          if (row.origin === 'google') {
+            throw new ConflictError(
+              'Este calendário é do Google. Desmarque-o em Configurações › Integrações.',
+            );
+          }
           const count = db
             .select({ n: sql<number>`count(*)` })
             .from(events)

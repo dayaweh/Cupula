@@ -24,6 +24,10 @@ const ALLOWED = [
   // `google-sync-push.ts` (B4) e `google-sync-pull.ts` (B3) escrevem por `Core.transaction`.
   'services/google-sync-pull.ts',
   'services/google-sync-push.ts',
+  // Fase 3 (contrato 3.4 e 4.5): o motor grava o estado da conta que não é linha de tabela do
+  // usuário (`last_sync_*`, `scan_watermark`, recuo) e a poda da fila/`state` por transação,
+  // como já fazem a puxada e o envio.
+  'services/google-jobs.ts',
   'services/index.ts',
   'services/note-databases.ts',
   'services/page-versions.ts',

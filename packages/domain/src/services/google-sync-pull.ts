@@ -25,12 +25,9 @@ import { createGoogleCalendarClient } from '../google/client.ts';
 import type { GoogleCalendarClient, RemoteEvent, RemoteEventPage } from '../google/client.ts';
 import type { GoogleEndpoints } from '../google/endpoints.ts';
 import { GoogleApiError } from '../google/errors.ts';
-import { syncHash } from '../google/hash.ts';
-import type { SyncHashProjection } from '../google/hash.ts';
-import { fromRemoteEvent, toRemoteEventBody } from '../google/map.ts';
+import { fromRemoteEvent } from '../google/map.ts';
 import type {
   LocalEventFields,
-  LocalEventInput,
   MappedException,
   MapContext,
   MapNotes,
@@ -38,6 +35,7 @@ import type {
 } from '../google/map.ts';
 import type { MirrorReason } from '../google/recurrence-map.ts';
 import { userTimeZone } from './settings.ts';
+import { seriesSyncHash } from './google-sync-push.ts';
 
 /**
  * Puxada do Google (contrato da fase 3, seções 2.5–2.10, 4.3, 6.3 e tarefa B3).
@@ -70,9 +68,9 @@ import { userTimeZone } from './settings.ts';
  *   o estado interno do motor (`sync_token`, página e `done_at`) usa `Core.transaction`,
  *   como `calendar_outbox`/`calendar_oauth_states` (3.4 e ADR 0008) — liberado ao B3 pelo
  *   coordenador, com a entrada em `ALLOWED` do `transaction-guard` feita pelo B4.
- * - **Sem laço**: o `google_sync_hash` do evento é recalculado a cada escrita a partir do
- *   mesmo corpo que o envio montaria (`toRemoteEventBody`), então importar não faz a fila
- *   de saída enxergar mudança.
+ * - **Sem laço**: o `google_sync_hash` do evento é recalculado a cada escrita pela **mesma**
+ *   função do envio (`seriesSyncHash`, B4), então importar não faz a fila de saída enxergar
+ *   mudança.
  */
 
 // ---------------------------------------------------------------------------------------
@@ -385,60 +383,6 @@ function exceptionValues(exception: MappedException): ExceptionValues {
 }
 
 /**
- * Projeção do conteúdo enviável, montada a partir do **mesmo corpo** que o envio usaria
- * (`toRemoteEventBody`). É o que mantém `google_sync_hash` coerente entre puxar e empurrar e
- * o que impede o motor de se alimentar (2.5 e 2.7).
- */
-function projectionOf(input: LocalEventInput, cancelled: readonly number[]): SyncHashProjection {
-  const body = toRemoteEventBody(input, { cancelledExceptions: cancelled });
-  return {
-    summary: body.summary,
-    description: body.description,
-    location: body.location,
-    start: {
-      date: body.start.date ?? null,
-      dateTime: body.start.dateTime ?? null,
-      timeZone: body.start.timeZone ?? null,
-    },
-    end: {
-      date: body.end.date ?? null,
-      dateTime: body.end.dateTime ?? null,
-      timeZone: body.end.timeZone ?? null,
-    },
-    status: body.status,
-    recurrence: body.recurrence === undefined ? [] : [...body.recurrence],
-    reminders:
-      body.reminders === undefined ? null : body.reminders.overrides.map((item) => item.minutes),
-  };
-}
-
-function localEventInput(row: EventRow): LocalEventInput {
-  return {
-    title: row.title,
-    description: row.description,
-    location: row.location,
-    allDay: row.allDay,
-    startAt: row.startAt,
-    endAt: row.endAt,
-    startDate: row.startDate,
-    endDate: row.endDate,
-    timeZone: row.timeZone,
-    rrule: row.rrule,
-    status: row.status,
-    reminderMinutes: row.reminderMinutes,
-  };
-}
-
-/** Hash do conteúdo enviável; falha de validação da linha vira `null` (não derruba a rodada). */
-function hashOf(input: LocalEventInput, cancelled: readonly number[]): string | null {
-  try {
-    return syncHash(projectionOf(input, cancelled));
-  } catch {
-    return null;
-  }
-}
-
-/**
  * Assinatura do conteúdo que o Google manda, para reconhecer o eco do nosso próprio envio
  * (processo caiu entre o `POST` e o `COMMIT`): se o conteúdo é igual, não há conflito.
  */
@@ -703,16 +647,13 @@ export function createGoogleSyncPullService(
       .run();
   }
 
-  /** Recalcula o `google_sync_hash` da linha a partir do que acabou de ser gravado. */
+  /** Recalcula o `google_sync_hash` da linha com a **mesma** convenção do envio (B4). */
   function refreshEventHash(run: PullRun, eventId: string): void {
     const row = findEventById(run.ctx.userId, eventId);
     if (row === undefined) {
       return;
     }
-    const cancelled = liveExceptions(run.ctx.userId, eventId)
-      .filter((exception) => exception.kind === 'cancelled')
-      .map((exception) => exception.recurrenceAt);
-    const hash = hashOf(localEventInput(row), cancelled);
+    const hash = seriesSyncHash(row, liveExceptions(run.ctx.userId, eventId));
     db.update(events)
       .set({ googleSyncHash: hash })
       .where(and(eq(events.userId, run.ctx.userId), eq(events.id, eventId)))

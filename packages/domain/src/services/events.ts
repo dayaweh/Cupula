@@ -49,6 +49,7 @@ import {
   writeOccurrenceThis,
 } from './events-occurrences.ts';
 import type { EventPatch } from './events-occurrences.ts';
+import type { OutboxEnqueueInput } from './google-sync-push.ts';
 import { createRemindersService } from './reminders.ts';
 
 /**
@@ -88,6 +89,30 @@ export interface EventsService {
   duplicate(ctx: Ctx, id: string, input: { readonly occurrence: number }): EventDetail;
   setReminders(ctx: Ctx, id: string, input: EventRemindersInput): EventDetail;
   linkPage(ctx: Ctx, id: string, input: EventLinkPageInput): EventDetail;
+}
+
+/**
+ * O que o serviço de eventos precisa do motor do Google (contrato da fase 3, 2.5, 2.8 e 4.4):
+ *
+ * - `outbox.enqueue`: caminho rápido da fila de saída, chamado **na transação da escrita**;
+ * - `findMirror`: dado o calendário local, a conta e o calendário-espelho vivos (nulo quando
+ *   não é do Google ou está desmarcado);
+ * - `assertScopeEditable`: `409` para `following`/`all` numa ocorrência de série em modo
+ *   espelho (2.8), antes de normalizar evento único para `all`.
+ *
+ * Sem o bloco (chamada direta em teste de domínio), o serviço continua só local: nada sai da
+ * máquina (2.12).
+ */
+export interface EventsGoogleOptions {
+  readonly outbox?: Pick<{ enqueue(ctx: Ctx, input: OutboxEnqueueInput): boolean }, 'enqueue'>;
+  readonly findMirror?:
+    | ((
+        userId: string,
+        calendarId: string,
+      ) => { readonly accountId: string; readonly calendarId: string } | null)
+    | undefined;
+  readonly assertScopeEditable?:
+    ((ctx: Ctx, eventId: string, scope: EventScope) => void) | undefined;
 }
 
 /**
@@ -182,11 +207,55 @@ function movePatch(input: EventMoveInput): EventPatch {
   };
 }
 
-export function createEventsService(core: Core): EventsService {
+export function createEventsService(core: Core, google: EventsGoogleOptions = {}): EventsService {
   const { db } = core;
   // Limpeza das pendentes de lembrete ao editar ou apagar (2.11). O job do horizonte recria
   // no próximo ciclo o que continuar valendo, e a linha já disparada nunca volta.
   const reminders = createRemindersService(core);
+
+  /**
+   * Caminho rápido da fila de saída do Google (2.5): a escrita local de um evento num
+   * calendário-espelho enfileira `upsert`/`delete` na **mesma transação** do `mutate`. A fila
+   * coalesce por evento e o hash decide se há o que enviar; calendário local ou desmarcado
+   * não enfileira nada (2.9 e 2.12).
+   */
+  function enqueue(ctx: Ctx, eventId: string, operation: 'upsert' | 'delete'): void {
+    const outbox = google.outbox;
+    const findMirror = google.findMirror;
+    if (outbox === undefined || findMirror === undefined) {
+      return;
+    }
+    const row = db
+      .select()
+      .from(events)
+      .where(and(eq(events.userId, ctx.userId), eq(events.id, eventId)))
+      .get();
+    if (row === undefined) {
+      return;
+    }
+    const mirror = findMirror(ctx.userId, row.calendarId);
+    if (mirror === null) {
+      return;
+    }
+    outbox.enqueue(ctx, {
+      accountId: mirror.accountId,
+      calendarId: mirror.calendarId,
+      eventId,
+      operation,
+    });
+  }
+
+  /** Enfileira o resultado de uma escrita: a série editada e, na divisão, as duas. */
+  function enqueueWrite(ctx: Ctx, eventId: string, split: { oldEventId: string } | null): void {
+    enqueue(ctx, eventId, 'upsert');
+    if (split !== null) {
+      enqueue(ctx, split.oldEventId, 'upsert');
+    }
+  }
+
+  function assertScope(ctx: Ctx, eventId: string, scope: EventScope): void {
+    google.assertScopeEditable?.(ctx, eventId, scope);
+  }
 
   function detailOf(ctx: Ctx, id: string, options?: EventGetOptions): EventDetail {
     const row = findEventRow(db, ctx.userId, id);
@@ -195,7 +264,14 @@ export function createEventsService(core: Core): EventsService {
     if (occurrence !== undefined && !Number.isFinite(occurrence)) {
       throw new ValidationError('Ocorrência inválida.');
     }
-    return toEventDetail(row, listExceptionRows(db, ctx.userId, id, window, occurrence));
+    const detail = toEventDetail(row, listExceptionRows(db, ctx.userId, id, window, occurrence));
+    // Fase 3 (7.4): o diálogo mostra a data da última alteração remota e reconhece a
+    // ocorrência materializada de série espelho (`googleRecurringEventId`).
+    return {
+      ...detail,
+      externalUpdatedAt: row.externalUpdatedAt,
+      googleRecurringEventId: row.googleRecurringEventId,
+    };
   }
 
   /** Núcleo de `update` e `move`: escolhe o escopo e exige a revisão dentro da transação. */
@@ -209,6 +285,9 @@ export function createEventsService(core: Core): EventsService {
     withActivity: boolean,
   ): EventWriteResult {
     const current = findEventRow(db, ctx.userId, id);
+    // 2.8: numa ocorrência de série em modo espelho só `this` é editável; `following` e `all`
+    // respondem `409` antes de qualquer escrita.
+    assertScope(ctx, id, scopeInput ?? 'this');
     // Em evento único o escopo é ignorado (2.10): não há "outra ocorrência" para poupar.
     const scope: EventScope = current.rrule === null ? 'all' : (scopeInput ?? 'all');
 
@@ -232,6 +311,8 @@ export function createEventsService(core: Core): EventsService {
           // Editar "este e os próximos" muda a série: as pendentes futuras das duas saem.
           reminders.clearPendingForItem(ctx, 'event', id);
           reminders.clearPendingForItem(ctx, 'event', newEventId);
+          // As duas séries são conteúdo novo para o Google (2.5 e 2.8).
+          enqueueWrite(ctx, newEventId, { oldEventId: id });
           return result;
         },
       );
@@ -258,6 +339,8 @@ export function createEventsService(core: Core): EventsService {
           assertBaseRevision(row, baseRevision);
           const result = writeOccurrenceThis(db, ctx, row, patch, occurrence);
           reminders.clearPendingForItem(ctx, 'event', id);
+          // A ocorrência é um evento no Google: a série inteira entra na fila (2.8).
+          enqueueWrite(ctx, id, null);
           return result;
         },
       );
@@ -279,6 +362,7 @@ export function createEventsService(core: Core): EventsService {
           .run();
         // Editar o evento apaga as pendentes futuras na mesma transação (2.11).
         reminders.clearPendingForItem(ctx, 'event', id);
+        enqueueWrite(ctx, id, null);
         return { eventId: id, revision, split: null };
       },
     );
@@ -365,6 +449,8 @@ export function createEventsService(core: Core): EventsService {
               ...values,
             })
             .run();
+          // Evento criado num calendário-espelho entra na fila do Google (2.5 e I16).
+          enqueueWrite(ctx, id, null);
           return toEventDetail(findEventRow(db, ctx.userId, id), []);
         },
       );
@@ -396,6 +482,10 @@ export function createEventsService(core: Core): EventsService {
 
     delete(ctx, id, query) {
       const current = findEventRow(db, ctx.userId, id);
+      // 2.8: numa ocorrência de série em modo espelho só `this` é editável. Evento único
+      // (`rrule` nulo) recebe `all` da tela para "apagar este" — antes de normalizar, o
+      // escopo pedido é `this`, como manda o contrato.
+      assertScope(ctx, id, current.rrule === null ? 'this' : query.scope);
       const scope: EventScope = current.rrule === null ? 'all' : query.scope;
 
       if (scope === 'this') {
@@ -407,6 +497,8 @@ export function createEventsService(core: Core): EventsService {
             const row = findEventRow(db, ctx.userId, id);
             const result = cancelOccurrenceThis(db, ctx, row, occurrence);
             reminders.clearPendingForItem(ctx, 'event', id);
+            // Cancelar a ocorrência reescreve o `EXDATE` da série no Google (2.8).
+            enqueueWrite(ctx, id, null);
             return result;
           },
         );
@@ -430,6 +522,8 @@ export function createEventsService(core: Core): EventsService {
             const result = splitSeriesForDelete(db, ctx, row, occurrence, newEventId);
             reminders.clearPendingForItem(ctx, 'event', id);
             reminders.clearPendingForItem(ctx, 'event', newEventId);
+            // A série velha muda de regra; a parte nova nasce já excluída (2.8).
+            enqueueWrite(ctx, id, { oldEventId: newEventId });
             return result;
           },
         );
@@ -449,6 +543,8 @@ export function createEventsService(core: Core): EventsService {
           const result = deleteWholeSeries(db, core, ctx, row);
           // Apagar o item apaga as pendentes na mesma transação (2.11).
           reminders.clearPendingForItem(ctx, 'event', id);
+          // Evento importado continua local + `delete` na fila (4.4 e 2.10).
+          enqueue(ctx, id, 'delete');
           return result;
         },
       );
@@ -499,6 +595,8 @@ export function createEventsService(core: Core): EventsService {
               origin: 'local',
             })
             .run();
+          // Duplicar num calendário-espelho cria evento lá também (2.5).
+          enqueueWrite(ctx, newEventId, null);
           return toEventDetail(findEventRow(db, ctx.userId, newEventId), []);
         },
       );
@@ -522,6 +620,8 @@ export function createEventsService(core: Core): EventsService {
             .run();
           // A lista de offsets mudou: as pendentes antigas saem e o job gera as novas (2.11).
           reminders.clearPendingForItem(ctx, 'event', id);
+          // Lembrete entra no hash do conteúdo enviável (2.7).
+          enqueueWrite(ctx, id, null);
           return detailOf(ctx, id);
         },
       );

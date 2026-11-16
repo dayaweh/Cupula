@@ -1020,6 +1020,9 @@ export class Vault {
     }
     this.#open = undefined;
     open.scheduler.stop();
+    // Fase 3 (2.3 e 4.4): o cache de access token morre antes do banco — nenhum token sobra
+    // em memória depois do fechamento.
+    open.services.googleAccounts.dispose();
     open.core.handle.close();
     zeroize(open.dbKey);
     zeroize(open.filesKey);

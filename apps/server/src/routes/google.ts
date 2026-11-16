@@ -34,9 +34,8 @@ import { errorResponse, jsonBody, jsonContent } from '../http.ts';
  * O callback (`GET /integrations/google/callback`) é a tarefa **C2** e fica no topo deste
  * arquivo: é público (o navegador chega do Google em `127.0.0.1:<porta>`), responde `303` e não
  * usa `ctxOf` — o usuário sai do `state` de uso único (2.2 e 5.1). "Sincronizar agora" e
- * conflitos dependem do motor (B3/B4): as duas rotas estão declaradas abaixo, com os schemas do
- * contrato, mas só entram no registro quando o serviço expõe `syncNow`/`conflicts` (9.3 C1).
- * Sem a interface, a rota não existe de verdade — e não há handler falso respondendo no lugar.
+ * conflitos são do motor (B3/B4) e entram pelo fim deste arquivo (`registerGoogleMotorRoutes`,
+ * chamado pelo registro padrão desde a B6).
  */
 
 const tags = ['integrations'];
@@ -94,15 +93,11 @@ function lockedLocation(port: number): string {
  * (B2/S16). Resposta é **sempre** `303` com código fechado na query — nunca JSON, nunca HTML
  * com dado, nunca o `error_description` do Google. Cofre selado nem tenta ler o `state`:
  * manda para `/entrar?google=fechado`.
- *
- * `hide`: a rota fica fora do documento OpenAPI enquanto `routes.test.ts` (`CONTRACT_ROUTES`,
- * arquivo de outro dono) não a listar; a validação e a fiação são as mesmas do `app.openapi`.
  */
 const googleCallback = createRoute({
   method: 'get',
   path: GOOGLE_CALLBACK_PATH,
   tags,
-  hide: true,
   summary: 'Volta do Google (loopback do app Desktop, sem sessão)',
   description:
     'O Google devolve `code`/`state` (ou `error`) em `127.0.0.1:<porta>`; a rota troca o código ' +
@@ -112,6 +107,12 @@ const googleCallback = createRoute({
   responses: {
     303: {
       description: 'Redireciona para a tela de Configurações com `?google=<código fechado>`.',
+      headers: z.object({ Location: z.string() }),
+    },
+    // A rota nunca responde JSON: qualquer saída fora do `303` esperado ainda é um `303` com
+    // código fechado (5.1 e 6.2). O `default` documenta isso sem inventar um corpo de erro.
+    default: {
+      description: 'Também `303` com código fechado; nunca JSON, HTML com dado ou eco do Google.',
       headers: z.object({ Location: z.string() }),
     },
   },
@@ -283,7 +284,8 @@ async function translateGoogle<T>(run: () => Promise<T>): Promise<T> {
 }
 
 /** Registro das rotas do Google. O callback vem primeiro; as demais não ganham exceção. */
-export function registerGoogleRoutes(app: App, { vault }: RouteDeps): void {
+export function registerGoogleRoutes(app: App, deps: RouteDeps): void {
+  const { vault } = deps;
   // A porta do servidor não está em `RouteDeps` (arquivo de outro dono); é exatamente a que o
   // `main.ts` lê do mesmo ambiente. Serve só para o `Location` absoluto do `303` (5.1).
   const port = resolvePort(process.env);
@@ -349,12 +351,17 @@ export function registerGoogleRoutes(app: App, { vault }: RouteDeps): void {
       200,
     ),
   );
+
+  // Fase 3 (B6): com o motor montado no serviço, "sincronizar agora" e conflitos entram no
+  // mesmo registro — sem handler falso e sem segunda chamada no `app.ts`.
+  registerGoogleMotorRoutes(app, deps);
 }
 
 /**
- * Rotas do motor (B3/B4), **fora** do registro padrão enquanto `syncNow`/`conflicts` não
- * existirem no serviço (9.3 C1). Quando a interface chegar, o orquestrador chama esta função
- * no `app.ts`; ela não cria handler falso: sem o motor, responde `409` explicando o estado.
+ * Rotas do motor (B3/B4): "sincronizar agora" e conflitos. Chamada por `registerGoogleRoutes`
+ * desde a B6, quando o `GoogleAccountsService` passou a expor `syncNow`/`conflicts`. Se algum
+ * teste trocar o serviço por um dublê incompleto, a rota responde `409` explicando o estado em
+ * vez de inventar contadores.
  */
 export function registerGoogleMotorRoutes(app: App, { vault }: RouteDeps): void {
   app.openapi(GOOGLE_SYNC_ROUTE, async (c) => {

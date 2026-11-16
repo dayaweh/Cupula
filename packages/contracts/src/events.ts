@@ -248,7 +248,13 @@ export const eventSummarySchema = z.object({
 });
 export type EventSummary = z.infer<typeof eventSummarySchema>;
 
-/** `GET /events/:id`: a série mais as exceções da janela pedida. */
+/**
+ * `GET /events/:id`: a série mais as exceções da janela pedida.
+ *
+ * Os dois campos do Google são opcionais para a fase 2 não mudar: `externalUpdatedAt` é a
+ * data da última alteração remota (7.4, "Espelhado do Google") e `googleRecurringEventId`
+ * marca a ocorrência materializada de série espelho (2.8).
+ */
 export const eventDetailSchema = eventSummarySchema.extend({
   description: z.string().nullable(),
   location: z.string().nullable(),
@@ -256,6 +262,10 @@ export const eventDetailSchema = eventSummarySchema.extend({
   travelMinutes: z.int().nullable(),
   reminderMinutes: z.array(z.int()).max(LIMITS.eventReminders).nullable(),
   exceptions: z.array(eventExceptionSchema).max(LIMITS.eventExceptions),
+  /** `updated` do Google em ms; nulo em evento local (fase 3, 7.4). */
+  externalUpdatedAt: timestampSchema.nullable().optional(),
+  /** Id da série-mãe quando a linha é instância espelhada (fase 3, 2.8). */
+  googleRecurringEventId: z.string().max(320).nullable().optional(),
 });
 export type EventDetail = z.infer<typeof eventDetailSchema>;
 

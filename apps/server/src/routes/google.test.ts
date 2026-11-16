@@ -1,4 +1,3 @@
-import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { googleDisconnectInputSchema, googleStatusSchema } from '@cupula/contracts';
 import { RateLimitedError } from '@cupula/domain';
@@ -8,7 +7,6 @@ import {
   startGoogleFakeServer,
 } from '../../../../test-support/google-fake-server.ts';
 import type { GoogleFakeServer } from '../../../../test-support/google-fake-server.ts';
-import { createApp } from '../app.ts';
 import { GOOGLE_CALLBACK_PATH } from '../env.ts';
 import {
   API,
@@ -24,7 +22,7 @@ import {
   text,
 } from '../test-helpers.ts';
 import type { Signed } from '../test-helpers.ts';
-import { GOOGLE_CONFLICTS_ROUTE, GOOGLE_SYNC_ROUTE, registerGoogleMotorRoutes } from './google.ts';
+import { GOOGLE_CONFLICTS_ROUTE, GOOGLE_SYNC_ROUTE } from './google.ts';
 
 /**
  * Testes HTTP da integração com o Google (contrato da fase 3, seções 5.1, 6.4 e 9.3 C1).
@@ -428,8 +426,83 @@ describe('segurança das rotas (6.4 e 6.6)', () => {
   });
 });
 
-describe('OpenAPI (9.3 C1)', () => {
-  it('as cinco rotas da B2 estão no documento; sync e conflitos não', async () => {
+describe('sincronização e calendário espelho (I14 e I21)', () => {
+  it('DELETE de calendário do Google responde 409 e manda desmarcar em Integrações (I21)', async () => {
+    useFakeGoogle();
+    const signed = await signedIn();
+    await connect(signed);
+    await call(signed.app, `${API}/integrations/google/calendars`, {
+      method: 'PUT',
+      cookie: signed.cookie,
+      json: choices([PRIMARY]),
+    });
+
+    const calendars = await readItems(
+      await call(signed.app, `${API}/calendars`, { cookie: signed.cookie }),
+    );
+    const mirror = calendars.find((calendar) => calendar.origin === 'google');
+    expect(mirror).toBeDefined();
+    const removed = await call(signed.app, `${API}/calendars/${text(mirror?.id)}`, {
+      method: 'DELETE',
+      cookie: signed.cookie,
+    });
+    expect(removed.status).toBe(409);
+    expect((await readError(removed)).message).toMatch(/Desmarque/u);
+    // O calendário continua lá: nada foi apagado.
+    expect(
+      (await readItems(await call(signed.app, `${API}/calendars`, { cookie: signed.cookie }))).map(
+        (calendar) => calendar.id,
+      ),
+    ).toContain(mirror?.id);
+  });
+
+  it('erro de sincronização vira aviso no sino com link para Configurações (I14)', async () => {
+    useFakeGoogle();
+    const signed = await signedIn();
+    await connect(signed);
+    await call(signed.app, `${API}/integrations/google/calendars`, {
+      method: 'PUT',
+      cookie: signed.cookie,
+      json: choices([PRIMARY]),
+    });
+
+    fake.failNext({
+      status: 500,
+      message: 'texto-interno-do-google',
+      pathIncludes: '/calendar/v3',
+    });
+    const sync = await call(signed.app, `${API}/integrations/google/sync`, {
+      method: 'POST',
+      cookie: signed.cookie,
+    });
+    expect(sync.status).toBe(200);
+    expect(await readJson(sync)).toMatchObject({ pulled: 0, errors: 0 });
+
+    const notifications = await readItems(
+      await call(signed.app, `${API}/notifications?unreadOnly=true`, { cookie: signed.cookie }),
+    );
+    const warning = notifications.find((item) => item.link === '/configuracoes/integracoes');
+    expect(warning).toMatchObject({ link: '/configuracoes/integracoes', reminderId: null });
+    const raw = JSON.stringify(warning);
+    // Nem a mensagem do Google nem token aparecem no aviso (6.4).
+    expect(raw).not.toContain('texto-interno-do-google');
+    expect(raw).not.toMatch(/refresh_token|access_token/u);
+    for (const token of fake.getTokens().refresh) {
+      expect(raw).not.toContain(token);
+    }
+
+    const status = googleStatusSchema.parse(
+      await readJson(
+        await call(signed.app, `${API}/integrations/google/status`, { cookie: signed.cookie }),
+      ),
+    );
+    expect(status).toMatchObject({ connected: true, lastSyncResult: 'error' });
+    expect(status.error?.code).toBe('server_error');
+  });
+});
+
+describe('OpenAPI (9.3 C1/B6)', () => {
+  it('todas as rotas do Google estão no documento, inclusive callback, sync e conflitos', async () => {
     useFakeGoogle();
     const signed = await signedIn();
     const document = await readJson(
@@ -440,12 +513,17 @@ describe('OpenAPI (9.3 C1)', () => {
       throw new Error('o documento não tem paths.');
     }
     const routes = Object.keys(paths);
-    for (const suffix of ['status', 'connect', 'calendars', 'disconnect']) {
+    for (const suffix of [
+      'callback',
+      'status',
+      'connect',
+      'calendars',
+      'disconnect',
+      'sync',
+      'conflicts',
+    ]) {
       expect(routes).toContain(`${API}/integrations/google/${suffix}`);
     }
-    // Sem o motor (B3/B4), essas duas não existem de verdade (9.3 C1).
-    expect(routes).not.toContain(`${API}/integrations/google/sync`);
-    expect(routes).not.toContain(`${API}/integrations/google/conflicts`);
   });
 
   it('as rotas do motor estão declaradas com o schema do contrato (inclusive o 429)', () => {
@@ -459,13 +537,13 @@ describe('OpenAPI (9.3 C1)', () => {
     expect(Object.keys(GOOGLE_CONFLICTS_ROUTE.responses).sort()).toEqual(['200', 'default']);
   });
 
-  it('com o motor no serviço, as duas rotas entram e o 429 traz details.retryAfterMs', async () => {
+  it('o 429 do "sincronizar agora" traz details.retryAfterMs e a rota responde', async () => {
     useFakeGoogle();
     const harness = createHarness();
     const setup = await call(harness.app, `${API}/auth/setup`, { json: { password: PASSWORD } });
     const cookie = sessionCookie(setup);
 
-    // Dublê do que a B3/B4 vão acrescentar ao serviço: a rota é a mesma.
+    // Dublê do motor: a rota já está registrada por `registerGoogleRoutes` no `createApp`.
     const stub = {
       ...harness.vault.services.googleAccounts,
       syncNow() {
@@ -477,31 +555,12 @@ describe('OpenAPI (9.3 C1)', () => {
     };
     Object.assign(harness.vault.services, { googleAccounts: stub });
 
-    const app = createApp({
-      vault: harness.vault,
-      port: 4317,
-      logger: { info: () => undefined, warn: () => undefined, error: () => undefined },
-      version: '9.9.9',
-      webDist: path.join(harness.dataDir, 'sem-front'),
-    });
-    // A fiação que o orquestrador fará quando B3/B4 chegarem.
-    registerGoogleMotorRoutes(app, { vault: harness.vault, now: Date.now, version: '9.9.9' });
-
-    const sync = await call(app, `${API}/integrations/google/sync`, {
+    const sync = await call(harness.app, `${API}/integrations/google/sync`, {
       method: 'POST',
       cookie,
     });
     expect(sync.status).toBe(429);
     expect(sync.headers.get('retry-after')).toBe('5');
     expect((await readError(sync)).details).toMatchObject({ retryAfterMs: 5_000 });
-
-    // As duas rotas entram no documento quando a fiação do motor é chamada.
-    const document = await readJson(await call(app, `${API}/openapi.json`, { cookie }));
-    const paths = document.paths;
-    if (typeof paths !== 'object' || paths === null) {
-      throw new Error('o documento não tem paths.');
-    }
-    expect(Object.keys(paths)).toContain(`${API}/integrations/google/sync`);
-    expect(Object.keys(paths)).toContain(`${API}/integrations/google/conflicts`);
   });
 });

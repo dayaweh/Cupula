@@ -1,7 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import { and, eq, isNotNull, lt, lte } from 'drizzle-orm';
 import { notDeleted, sessions, softDelete } from '@cupula/db';
+import type { GoogleConflictList, GoogleSyncResult, LimitQuery } from '@cupula/contracts';
 import type { Core } from '../core.ts';
+import type { Ctx } from '../ctx.ts';
 import { IntegrityError } from '../errors.ts';
 import { googleEndpointsFromEnv } from '../google/endpoints.ts';
 import type { GoogleEndpoints } from '../google/endpoints.ts';
@@ -31,6 +33,21 @@ import { createFilesService } from './files.ts';
 import type { FilesService } from './files.ts';
 import { createGoogleAccountsService } from './google-accounts.ts';
 import type { GoogleAccountsService, GoogleAccountsOptions } from './google-accounts.ts';
+import {
+  createGoogleMirrorRefreshJob,
+  createGoogleMotor,
+  createGoogleOutboxPruneJob,
+  createGoogleSyncPollJob,
+  createGoogleTokenRefreshJob,
+  createMirrorLookup,
+  GOOGLE_MIRROR_REFRESH_JOB_KIND,
+  GOOGLE_OUTBOX_PRUNE_JOB_KIND,
+  GOOGLE_SYNC_POLL_JOB_KIND,
+  GOOGLE_TOKEN_REFRESH_JOB_KIND,
+} from './google-jobs.ts';
+import type { GoogleMotorService } from './google-jobs.ts';
+import type { GoogleConflictsService } from './google-conflicts.ts';
+import type { GoogleMirrorService } from './google-mirror.ts';
 import { createLifeAreasService } from './life-areas.ts';
 import type { LifeAreasService } from './life-areas.ts';
 import { createLinksService } from './links.ts';
@@ -88,8 +105,28 @@ export interface Services {
   readonly agenda: AgendaService;
   readonly tasks: TasksService;
   readonly routines: RoutinesService;
-  /** Fase 3 (4.2): conexão, calendários remotos e desconexão do Google. */
-  readonly googleAccounts: GoogleAccountsService;
+  /**
+   * Fase 3 (4.2): conexão, calendários remotos e desconexão do Google, mais a superfície do
+   * motor que as rotas e a tela usam (`syncNow` com a trava de 10 s e `conflicts`).
+   */
+  readonly googleAccounts: GoogleAccountsService & GoogleSyncSurface;
+  /** Fase 3 (4.3): a rodada completa, a renovação de token e o espelho. */
+  readonly googleSync: GoogleMotorService;
+  /** Fase 3 (2.6): resolução e listagem dos conflitos. */
+  readonly googleConflicts: GoogleConflictsService;
+  /** Fase 3 (2.8): séries do Google fora da gramática. */
+  readonly googleMirror: GoogleMirrorService;
+}
+
+/**
+ * O que o motor acrescenta ao serviço de contas (B6). As rotas do "sincronizar agora" e dos
+ * conflitos verificam em tempo de execução; o tipo aqui é o que evita `as` no registro.
+ */
+export interface GoogleSyncSurface {
+  syncNow(ctx: Ctx): Promise<GoogleSyncResult>;
+  conflicts(ctx: Ctx, query: LimitQuery): GoogleConflictList;
+  /** Zera o cache de access token em memória; chamado no `Vault.close()` (2.3). */
+  dispose(): void;
 }
 
 /**
@@ -106,6 +143,8 @@ export interface GoogleServiceOptions {
   readonly clientId?: string | null | undefined;
   readonly clientSecret?: string | null | undefined;
   readonly endpoints?: GoogleEndpoints | undefined;
+  /** `fetch` injetável (testes de integração); produção usa o global do Node (2.4). */
+  readonly fetch?: typeof fetch | undefined;
 }
 
 /**
@@ -156,6 +195,25 @@ export function createServices(core: Core, google?: GoogleServiceOptions): Servi
   // recebe o catálogo aqui para `templateRef: 'b.<slug>'` resolver.
   registerBuiltinNoteTemplates(builtinNoteTemplateDoc);
 
+  // Fase 3 (4.3): o motor do Google é uma peça só — token, puxada, envio, conflito e espelho
+  // —, montada aqui para a conta, as rotas e os jobs enxergarem a mesma instância.
+  const accountsOptions = googleAccountsOptions(google);
+  // O motor usa os **mesmos** endpoints do serviço de contas: o bloco do servidor quando ele
+  // existe, senão o ambiente (servidor falso no e2e, `GOOGLE_ENDPOINTS` em produção).
+  const endpoints = google?.endpoints ?? googleEndpointsFromEnv(process.env);
+  const googleMotor = createGoogleMotor(core, {
+    tokensKey: accountsOptions.tokensKey,
+    ...(accountsOptions.clientId === null ? {} : { clientId: accountsOptions.clientId }),
+    ...(accountsOptions.clientSecret === null // scan-secrets: allow (identificador, não é valor)
+      ? {}
+      : { clientSecret: accountsOptions.clientSecret }), // scan-secrets: allow (identificador, não é valor)
+    endpoints,
+    ...(google?.fetch === undefined ? {} : { fetch: google.fetch }),
+    logger: core.logger,
+  });
+  const accounts = createGoogleAccountsService(core, accountsOptions);
+  const motorLookup = createMirrorLookup(core);
+
   // B3 (seção 2.6): o gancho de versão automática é desta instância, não do módulo. A variável
   // intermediária fecha o laço `pages` → `pageVersions` → `pages.saveContent`.
   let pageVersions: PageVersionsService | null = null;
@@ -194,11 +252,29 @@ export function createServices(core: Core, google?: GoogleServiceOptions): Servi
     // B1, B2 e B5 (seções 4.2, 4.3 e 4.6): calendários, eventos e o feed da agenda, que é a
     // única porta para "o que tem neste intervalo" e já nasce com as quatro fontes.
     calendars: createCalendarsService(core),
-    events: createEventsService(core),
+    // B6 (seção 2.5): escrita num calendário-espelho entra na fila do Google na mesma
+    // transação; o hash decide se há o que enviar.
+    events: createEventsService(core, {
+      outbox: googleMotor.pushService,
+      findMirror: motorLookup.findMirror,
+      assertScopeEditable: (ctx, eventId, scope) => {
+        googleMotor.mirrorService.assertScopeEditable(ctx, eventId, scope);
+      },
+    }),
     agenda: createAgendaService(core),
-    // Fase 3 (B2, 4.2): a conta Google. `syncNow`/`conflicts` chegam com B3/B4; o bloco de
+    // Fase 3 (B2, 4.2 e B6): a conta Google com a superfície do motor por cima. O bloco de
     // opções vem do `Vault`, que deriva a subchave `tokens` e conhece a porta do servidor.
-    googleAccounts: createGoogleAccountsService(core, googleAccountsOptions(google)),
+    googleAccounts: {
+      ...accounts,
+      syncNow: (ctx) => googleMotor.syncNow(ctx),
+      conflicts: (ctx, query) => googleMotor.conflicts(ctx, query),
+      dispose: () => {
+        googleMotor.dispose();
+      },
+    },
+    googleSync: googleMotor,
+    googleConflicts: googleMotor.conflictsService,
+    googleMirror: googleMotor.mirrorService,
   };
 }
 
@@ -219,6 +295,11 @@ export const JOB_KINDS = Object.freeze({
   notesPurgeDeleted: NOTES_PURGE_DELETED_JOB_KIND,
   agendaReminderHorizon: AGENDA_REMINDER_HORIZON_JOB_KIND,
   agendaPrune: AGENDA_PRUNE_JOB_KIND,
+  // Fase 3 (4.5): os quatro jobs do motor do Google.
+  googleSyncPoll: GOOGLE_SYNC_POLL_JOB_KIND,
+  googleTokenRefresh: GOOGLE_TOKEN_REFRESH_JOB_KIND,
+  googleMirrorRefresh: GOOGLE_MIRROR_REFRESH_JOB_KIND,
+  googleOutboxPrune: GOOGLE_OUTBOX_PRUNE_JOB_KIND,
 });
 
 const REMINDERS_INTERVAL_MS = 60_000;
@@ -303,6 +384,18 @@ export function registerDefaultJobs(
   // B6 (seção 4.8): horizonte de 30 dias dos lembretes de item e poda de 2 anos.
   scheduler.register(JOB_KINDS.agendaReminderHorizon, createReminderHorizonJob(core));
   scheduler.register(JOB_KINDS.agendaPrune, createAgendaPruneJob(core));
+
+  // Fase 3 (4.5): polling de 5 min, renovação de token de 1 h, espelho diário e poda diária.
+  scheduler.register(JOB_KINDS.googleSyncPoll, createGoogleSyncPollJob(core, services.googleSync));
+  scheduler.register(
+    JOB_KINDS.googleTokenRefresh,
+    createGoogleTokenRefreshJob(core, services.googleSync),
+  );
+  scheduler.register(
+    JOB_KINDS.googleMirrorRefresh,
+    createGoogleMirrorRefreshJob(core, services.googleSync),
+  );
+  scheduler.register(JOB_KINDS.googleOutboxPrune, createGoogleOutboxPruneJob(core));
 }
 
 /** Cria as tarefas recorrentes do usuário que ainda não existirem. */
@@ -320,6 +413,11 @@ export function ensureDefaultJobs(scheduler: Scheduler, core: Core, userId: stri
   scheduler.ensureJob(userId, JOB_KINDS.notesPurgeDeleted, now);
   scheduler.ensureJob(userId, JOB_KINDS.agendaReminderHorizon, now);
   scheduler.ensureJob(userId, JOB_KINDS.agendaPrune, now);
+  // Fase 3 (4.5): criados na abertura do cofre, junto com os da fase 2 (4.4).
+  scheduler.ensureJob(userId, JOB_KINDS.googleSyncPoll, now);
+  scheduler.ensureJob(userId, JOB_KINDS.googleTokenRefresh, now);
+  scheduler.ensureJob(userId, JOB_KINDS.googleMirrorRefresh, now);
+  scheduler.ensureJob(userId, JOB_KINDS.googleOutboxPrune, now);
 }
 
 export type {
@@ -331,6 +429,9 @@ export type {
   ExporterService,
   FilesService,
   GoogleAccountsService,
+  GoogleConflictsService,
+  GoogleMirrorService,
+  GoogleMotorService,
   LifeAreasService,
   LinksService,
   NoteDatabasesService,
