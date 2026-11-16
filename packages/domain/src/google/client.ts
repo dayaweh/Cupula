@@ -34,6 +34,14 @@ const MAX_INSTANCE_PAGE_SIZE = 2_500;
 const DEFAULT_INSTANCE_PAGE_SIZE = 250;
 const GOOGLE_ERROR_REASON = /^[A-Za-z0-9_.-]{1,64}$/u;
 const PRINTABLE_ETAG = /^[\x20-\x7e]{1,128}$/u;
+/**
+ * Campos que a puxada realmente usa (SEG-3-02). Sem `fields`, o Google devolve o recurso
+ * inteiro (convidados, `conferenceData`, anexos) e 2 500 itens ricos passam do teto de 1 MiB
+ * do cliente — a página nunca é aceita e o calendário fica sem sincronizar. O adaptador ignora
+ * tudo o que não está nesta lista, então pedir menos não perde nada.
+ */
+export const EVENT_LIST_FIELDS =
+  'items(id,etag,updated,status,eventType,summary,description,location,hangoutLink,start,end,recurrence,recurringEventId,originalStartTime,reminders,iCalUID,extendedProperties),nextPageToken,nextSyncToken';
 
 /** Campos que o logger do cliente pode ver (6.4). */
 export interface GoogleClientLog {
@@ -213,6 +221,12 @@ interface JsonRequest {
   readonly signal?: AbortSignal | undefined;
   readonly attempt?: number | undefined;
   readonly maxBytes?: number | undefined;
+  /**
+   * `410 Gone` de um item (`events.get/patch/delete`, `instances`) significa "o evento não
+   * existe mais"; só em `events.list` ele fala do `syncToken` (REV-3-04). Com esta opção a
+   * classificação vira `not_found` em vez de `sync_token_expired`.
+   */
+  readonly goneMeansDeleted?: boolean | undefined;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -404,7 +418,10 @@ export async function requestGoogleJson(
       body = null;
     }
     const reason = errorReasonOf(body);
-    const code = classifyGoogleError(response.status, reason);
+    const code =
+      response.status === 410 && request.goneMeansDeleted === true
+        ? 'not_found'
+        : classifyGoogleError(response.status, reason);
     logFailure(deps, code, response.status, attempt);
     throw new GoogleApiError(code, {
       status: response.status,
@@ -648,6 +665,8 @@ export function createGoogleCalendarClient(
         throw new ValidationError('Sincronização incremental não aceita busca por iCalUID.');
       }
       // Conjunto congelado (2.5): o Google exige os mesmos parâmetros em todas as chamadas.
+      // `fields` corta convidados/Meet/anexos da resposta (SEG-3-02), sem mudar o que modelamos.
+      url.searchParams.set('fields', EVENT_LIST_FIELDS);
       url.searchParams.set('showDeleted', 'true');
       url.searchParams.set('singleEvents', 'false');
       url.searchParams.set('eventTypes', GOOGLE_EVENT_TYPES);
@@ -677,6 +696,8 @@ export function createGoogleCalendarClient(
         accessToken: input.accessToken,
         signal: input.signal,
         attempt: input.attempt,
+        // `410` só fala do `syncToken` quando há um; a busca por `iCalUID`, não (REV-3-04).
+        goneMeansDeleted: syncToken === null,
       });
       return toEventPage(json);
     },
@@ -694,6 +715,7 @@ export function createGoogleCalendarClient(
           accessToken,
           signal: options.signal,
           attempt: options.attempt,
+          goneMeansDeleted: true,
         });
         return requireRemoteEvent(json);
       } catch (error) {
@@ -736,6 +758,7 @@ export function createGoogleCalendarClient(
         body: JSON.stringify(input.body),
         signal: input.signal,
         attempt: input.attempt,
+        goneMeansDeleted: true,
       });
       return requireRemoteEvent(json);
     },
@@ -753,6 +776,7 @@ export function createGoogleCalendarClient(
         headers,
         signal: input.signal,
         attempt: input.attempt,
+        goneMeansDeleted: true,
       });
     },
 
@@ -779,6 +803,7 @@ export function createGoogleCalendarClient(
         accessToken: input.accessToken,
         signal: input.signal,
         attempt: input.attempt,
+        goneMeansDeleted: true,
       });
       const page = toEventPage(json);
       return [...page.items];

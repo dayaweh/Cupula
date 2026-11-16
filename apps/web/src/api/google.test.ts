@@ -80,6 +80,38 @@ describe('cliente do Google: status e conexão', () => {
     expect(status.calendars.total).toBe(1);
   });
 
+  it('aceita http só em loopback na URL de autorização e exige https no resto (QA-3-01)', async () => {
+    const api = new FakeApi().install();
+    const expiresAt = api.now + GOOGLE_LIMITS.oauthStateTtlMs;
+    const approved = (authorizationUrl: string) => {
+      api.forced.set('POST /integrations/google/connect', {
+        status: 200,
+        body: { authorizationUrl, expiresAt },
+      });
+    };
+
+    // O servidor falso do contrato (6.9) é loopback e serve http; o botão precisa navegar.
+    approved('http://127.0.0.1:4599/o/oauth2/v2/auth?client_id=fake&state=s');
+    await expect(startGoogleConnect()).resolves.toMatchObject({ expiresAt });
+    approved('http://localhost:4599/o/oauth2/v2/auth?client_id=fake&state=s');
+    await expect(startGoogleConnect()).resolves.toMatchObject({ expiresAt });
+    approved('https://accounts.google.com/o/oauth2/v2/auth?client_id=fake&state=s');
+    await expect(startGoogleConnect()).resolves.toMatchObject({ expiresAt });
+
+    // `http` fora do loopback (ou host que só parece loopback) continua recusado no schema.
+    for (const authorizationUrl of [
+      'http://accounts.google.com/o/oauth2/v2/auth?client_id=fake',
+      'http://127.0.0.1.evil.com/o/oauth2/v2/auth?client_id=fake',
+      'http://127.0.0.1@evil.com/o/oauth2/v2/auth?client_id=fake',
+    ]) {
+      approved(authorizationUrl);
+      const error = await failureOf(startGoogleConnect());
+      expect(isApiError(error)).toBe(true);
+      if (!isApiError(error)) throw new Error('Era para recusar a URL de autorização.');
+      expect(error.code).toBe('invalid_response');
+    }
+  });
+
   it('distingue não configurado, erro de rodada e "precisa reconectar"', async () => {
     const api = new FakeApi().install();
     api.google.configured = false;

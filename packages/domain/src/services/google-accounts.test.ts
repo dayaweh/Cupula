@@ -885,6 +885,25 @@ describe('desconectar (2.11 e S27)', () => {
       ConflictError,
     );
   });
+
+  it('REV-3-19: a contagem da desconexão só inclui eventos vivos', async () => {
+    const { imported } = await connectedWithMirrors();
+    const tombstone = imported[0] ?? '';
+    const alive = imported[1] ?? '';
+    handle.db
+      .update(events)
+      .set({ deletedAt: env.clock.now() })
+      .where(eq(events.id, tombstone))
+      .run();
+
+    const result = await service.disconnect(ctx, { keepEvents: false });
+
+    // O importado já excluído não entra em "apagar N eventos importados".
+    expect(result.events).toBe(1);
+    expect(
+      handle.db.select().from(events).where(eq(events.id, alive)).get()?.deletedAt,
+    ).not.toBeNull();
+  });
 });
 
 // ---------------------------------------------------------------------------------------

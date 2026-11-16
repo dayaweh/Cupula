@@ -317,15 +317,23 @@ export function CalendarSidebar({
                         ))}
                       </DropdownMenuRadioGroup>
                       <DropdownMenuSeparator />
-                      <DropdownMenuItem
-                        tone="danger"
-                        onSelect={() => {
-                          onDeleteCalendar(calendar);
-                        }}
-                      >
-                        <Trash2 aria-hidden="true" className="size-4" />
-                        {t('calendar.shell.calendarDelete')}
-                      </DropdownMenuItem>
+                      {/* 2.9: calendário do Google não se apaga pela Cúpula; o caminho certo é
+                          desmarcar em Configurações › Integrações (REV-3-21). */}
+                      {mirrored ? (
+                        <p className="max-w-64 px-2.5 py-1.5 text-sm text-ink-3">
+                          {t('calendar.shell.calendarDeleteGoogle')}
+                        </p>
+                      ) : (
+                        <DropdownMenuItem
+                          tone="danger"
+                          onSelect={() => {
+                            onDeleteCalendar(calendar);
+                          }}
+                        >
+                          <Trash2 aria-hidden="true" className="size-4" />
+                          {t('calendar.shell.calendarDelete')}
+                        </DropdownMenuItem>
+                      )}
                     </DropdownMenuContent>
                   </DropdownMenu>
                 </li>

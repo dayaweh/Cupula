@@ -10,6 +10,7 @@ import {
   events,
   newId,
   scoped,
+  softDelete,
   touch,
 } from '@cupula/db';
 import type {
@@ -28,8 +29,8 @@ import type { GoogleCalendarClient, RemoteEvent, RemoteEventBody } from '../goog
 import { GOOGLE_ENDPOINTS } from '../google/endpoints.ts';
 import type { GoogleEndpoints } from '../google/endpoints.ts';
 import { GoogleApiError, googleRetryDelayMs, isTransientGoogleError } from '../google/errors.ts';
-import { toRemoteEventBody } from '../google/map.ts';
-import type { LocalEventInput } from '../google/map.ts';
+import { mapRemoteEvent, toRemoteEventBody } from '../google/map.ts';
+import type { LocalEventInput, MappedException } from '../google/map.ts';
 import {
   bodyOfContent,
   bodySyncHash,
@@ -149,6 +150,11 @@ export interface GooglePushOptions {
   /** Chamado uma vez quando a conta precisa reconectar (B6 liga em `markAccountError`). */
   readonly onAccountError?:
     ((ctx: Ctx, accountId: string, code: GoogleErrorCode) => void) | undefined;
+  /**
+   * Chamado para cada código distinto que virou erro permanente de item nesta rodada
+   * (REV-3-11). O motor liga no aviso único do sino; a linha já fica `failed`.
+   */
+  readonly onItemError?: ((ctx: Ctx, code: GoogleErrorCode) => void) | undefined;
 }
 
 export interface GooglePushService {
@@ -279,6 +285,50 @@ function exceptionContent(series: CalendarEvent, exception: EventException): Loc
   };
 }
 
+/** Conteúdo de uma instância remota aplicada sobre a exceção local (2.6, REV-3-05). */
+function instanceContent(series: CalendarEvent, mapped: MappedException): LocalEventInput {
+  const allDay = mapped.allDay ?? series.allDay;
+  return {
+    title: mapped.title ?? series.title,
+    description: mapped.description ?? series.description,
+    location: mapped.location ?? series.location,
+    allDay,
+    startAt: mapped.startAt ?? series.startAt,
+    endAt: mapped.endAt ?? series.endAt,
+    startDate: allDay ? (mapped.startDate ?? series.startDate) : null,
+    endDate: allDay ? (mapped.endDate ?? series.endDate) : null,
+    timeZone: mapped.timeZone ?? series.timeZone,
+    rrule: null,
+    status: mapped.status ?? 'confirmed',
+    reminderMinutes: null,
+  };
+}
+
+/** Nomes dos campos da ocorrência que divergiram — nunca o valor (3.1). */
+function instanceDivergentFields(
+  series: CalendarEvent,
+  exception: EventException,
+  mapped: MappedException,
+): string[] {
+  const local = exceptionContent(series, exception);
+  const remote = instanceContent(series, mapped);
+  const names: string[] = [];
+  const add = (name: string, different: boolean): void => {
+    if (different && names.length < 24) {
+      names.push(name);
+    }
+  };
+  add('title', local.title !== remote.title);
+  add('description', (local.description ?? null) !== (remote.description ?? null));
+  add('location', (local.location ?? null) !== (remote.location ?? null));
+  add('all_day', local.allDay !== remote.allDay);
+  add('start_at', local.startAt !== remote.startAt);
+  add('end_at', local.endAt !== remote.endAt);
+  add('time_zone', local.timeZone !== remote.timeZone);
+  add('status', local.status !== remote.status);
+  return names;
+}
+
 // ---------------------------------------------------------------------------------------
 // Estado da rodada
 // ---------------------------------------------------------------------------------------
@@ -302,6 +352,10 @@ interface RoundState {
   breakerOpen: boolean;
   token: string | null;
   accountError: GoogleErrorCode | null;
+  /** Conflitos de **ocorrência** resolvidos na rodada (a linha da série não muda de estado). */
+  conflicts: number;
+  /** Códigos de erro permanente de item, para o aviso único do fim da rodada (REV-3-11). */
+  readonly itemErrors: Set<GoogleErrorCode>;
 }
 
 function hasBudget(state: RoundState, ctx: Ctx): boolean {
@@ -494,6 +548,40 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
     });
   }
 
+  /** Remoto venceu o conflito da ocorrência: grava a instância remota sobre a exceção (2.6). */
+  function applyRemoteInstance(
+    userId: string,
+    exceptionId: string,
+    mapped: MappedException,
+    hash: string | null,
+    now: number,
+  ): void {
+    core.transaction(() => {
+      db.update(eventExceptions)
+        .set({
+          kind: mapped.kind,
+          startAt: mapped.startAt,
+          endAt: mapped.endAt,
+          allDay: mapped.allDay,
+          startDate: mapped.startDate,
+          endDate: mapped.endDate,
+          title: mapped.title,
+          description: mapped.description,
+          location: mapped.location,
+          linkUrl: mapped.linkUrl,
+          timeZone: mapped.timeZone,
+          status: mapped.status,
+          googleEventId: mapped.googleEventId,
+          googleEtag: mapped.etag,
+          googleSyncHash: hash,
+          origin: 'google',
+          ...touch(now),
+        })
+        .where(and(eq(eventExceptions.userId, userId), eq(eventExceptions.id, exceptionId)))
+        .run();
+    });
+  }
+
   // -------------------------------------------------------------------------------------
   // Enfileirar (coalescência, 2.5)
   // -------------------------------------------------------------------------------------
@@ -611,11 +699,12 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
       return 'deferred';
     }
     // Erro de item, permanente: a linha vira `failed` (done_at + last_error_code), sem
-    // retentativa; a notificação única é do job (B6), não do motor (2.5).
+    // retentativa; o código entra na lista do aviso único do fim da rodada (REV-3-11).
     logger?.warn('Envio de evento ao Google falhou de forma permanente.', {
       code: error.code,
       status: error.status ?? 0,
     });
+    state.itemErrors.add(error.code);
     markDone(row, now, error.code);
     return 'failed';
   }
@@ -653,7 +742,10 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
       iCalUid,
       maxResults: 10,
     });
-    const remote = page.items.find((item) => item.iCalUID === iCalUid) ?? page.items[0] ?? null;
+    // REV-3-13: adota **só** o evento com o mesmo `iCalUID`. Cair no primeiro item da página
+    // ligaria o id local ao evento errado e o `PATCH` de convergência sobrescreveria um evento
+    // de terceiro. Sem a correspondência, o chamador trata como item inválido (sem `PATCH`).
+    const remote = page.items.find((item) => item.iCalUID === iCalUid) ?? null;
     return remote === null ? { ok: false, reason: 'missing' } : { ok: true, remote };
   }
 
@@ -779,6 +871,7 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
     remoteCalendarId: string,
     body: RemoteEventBody,
     hash: string,
+    clearExceptions = false,
   ): Promise<RowStatus | null> {
     const now = ctx.now();
     if (event.googleEventId === null) {
@@ -796,7 +889,29 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
         accessToken: await accessTokenFor(ctx, state),
         etag: event.googleEtag,
       });
-      saveEventMeta(ctx.userId, event.id, remote, hash);
+      if (clearExceptions) {
+        // Série que virou evento único (REV-3-01): as exceções locais deixam de existir junto
+        // com a `recurrence` limpa, na mesma transação da escrita.
+        core.transaction(() => {
+          db.update(events)
+            .set({
+              googleEventId: remote.id,
+              googleEtag: remote.etag,
+              externalUpdatedAt: remoteUpdatedOf(remote),
+              googleSyncHash: hash,
+            })
+            .where(and(eq(events.userId, ctx.userId), eq(events.id, event.id)))
+            .run();
+          db.update(eventExceptions)
+            .set(softDelete(now))
+            .where(
+              and(eq(eventExceptions.userId, ctx.userId), eq(eventExceptions.eventId, event.id)),
+            )
+            .run();
+        });
+      } else {
+        saveEventMeta(ctx.userId, event.id, remote, hash);
+      }
       return null;
     } catch (error) {
       if (!(error instanceof GoogleApiError)) {
@@ -1030,44 +1145,82 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
       if (!(error instanceof GoogleApiError)) {
         throw error;
       }
-      if (error.status === 404 || (synthesized && error.status === 400)) {
-        // A instância nunca existiu (ou o formato do id reprovou no spike P0): modo autônomo.
+      if (error.status === 404 || error.status === 410 || (synthesized && error.status === 400)) {
+        // A instância nunca existiu, o Google apagou a ocorrência (`404`/`410`) ou o formato do
+        // id reprovou no spike P0: modo autônomo (2.8). O `410` de item é "não existe mais",
+        // não "syncToken expirou" (REV-3-04).
         return autonomous();
       }
       if (error.status === 412) {
-        if (hasBudget(state, ctx)) {
-          state.requests += 1;
-          const remote = await client.getEvent(
-            remoteCalendarId,
-            targetId,
-            await accessTokenFor(ctx, state),
-          );
-          if (remote === null) {
-            return autonomous();
-          }
-          // Local vence a exceção: adota o `etag` novo e reenvia nesta mesma operação.
-          if (hasBudget(state, ctx)) {
-            state.requests += 1;
-            try {
-              const patched = await client.patchEvent({
-                calendarId: remoteCalendarId,
-                eventId: targetId,
-                body,
-                accessToken: await accessTokenFor(ctx, state),
-                etag: remote.etag,
-              });
-              saveExceptionMeta(ctx.userId, exception.id, patched, hash, now);
-              return null;
-            } catch (retryError) {
-              if (!(retryError instanceof GoogleApiError)) {
-                throw retryError;
-              }
-              return handleGoogleError(state, row, retryError, now);
-            }
-          }
+        if (!hasBudget(state, ctx)) {
+          defer(row, now, null);
+          return 'deferred';
         }
-        defer(row, now, null);
-        return 'deferred';
+        state.requests += 1;
+        const remote = await client.getEvent(
+          remoteCalendarId,
+          targetId,
+          await accessTokenFor(ctx, state),
+        );
+        if (remote === null) {
+          return autonomous();
+        }
+        // 2.6 e REV-3-05: a ocorrência segue a mesma regra de "vence o mais recente" do evento,
+        // com registro em `calendar_sync_conflicts` e `activity_log` — nada de "local sempre
+        // vence" em silêncio.
+        const mapped = mapRemoteEvent(remote, { now, fallbackTimeZone: series.timeZone });
+        const mappedFields =
+          mapped.ok && mapped.mapped.type === 'instance' ? mapped.mapped.exception : null;
+        const winner = conflicts.resolveOccurrence(ctx, {
+          accountId: state.accountId,
+          calendarId: series.calendarId,
+          eventId: series.id,
+          googleEventId: targetId,
+          localUpdatedAt: exception.updatedAt,
+          remoteUpdatedAt: remoteUpdatedOf(remote),
+          reason: 'precondition_failed',
+          fields:
+            mappedFields === null ? [] : instanceDivergentFields(series, exception, mappedFields),
+        });
+        state.conflicts += 1;
+        if (winner === 'remote') {
+          if (mappedFields === null) {
+            // Instância sem forma aplicável: adota só o `etag`; a puxada traz o conteúdo.
+            saveExceptionEtag(ctx.userId, exception.id, remote.etag);
+            return null;
+          }
+          let remoteHash: string | null;
+          try {
+            remoteHash = contentSyncHash(instanceContent(series, mappedFields));
+          } catch {
+            remoteHash = null;
+          }
+          applyRemoteInstance(ctx.userId, exception.id, mappedFields, remoteHash, now);
+          return null;
+        }
+        // Local venceu: adota o `etag` novo e reenvia nesta mesma operação (um `412` por item
+        // por rodada, S24).
+        if (!hasBudget(state, ctx)) {
+          defer(row, now, null);
+          return 'deferred';
+        }
+        state.requests += 1;
+        try {
+          const patched = await client.patchEvent({
+            calendarId: remoteCalendarId,
+            eventId: targetId,
+            body,
+            accessToken: await accessTokenFor(ctx, state),
+            etag: remote.etag,
+          });
+          saveExceptionMeta(ctx.userId, exception.id, patched, hash, now);
+          return null;
+        } catch (retryError) {
+          if (!(retryError instanceof GoogleApiError)) {
+            throw retryError;
+          }
+          return handleGoogleError(state, row, retryError, now);
+        }
       }
       return handleGoogleError(state, row, error, now);
     }
@@ -1125,17 +1278,21 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
       )
       .map((exception) => exception.recurrenceAt);
     const seriesCancelled = uniqueSorted([...cancelled, ...autonomous]);
+    // Série importada que o dono editou para "não repetir" (REV-3-01): o `PATCH` sem
+    // `recurrence` mescla e o Google preserva a regra, e a puxada seguinte a traria de volta.
+    const becameSingle = event.googleEventId !== null && event.rrule === null;
     let body: RemoteEventBody;
     let hash: string;
     try {
       body = eventBody(event, {
-        cancelled: seriesCancelled,
+        cancelled: becameSingle ? [] : seriesCancelled,
         ...(event.googleEventId === null
           ? {
               iCalUID: `${event.id}@cupula.local`,
               extendedProperties: { cupula_event_id: event.id },
             }
           : {}),
+        ...(becameSingle ? { clearRecurrence: true } : {}),
       });
       hash = bodySyncHash(body);
     } catch {
@@ -1154,7 +1311,16 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
         series = inserted;
       }
     } else if (series.googleSyncHash !== hash) {
-      const status = await patchSeries(ctx, state, row, series, remoteCalendarId, body, hash);
+      const status = await patchSeries(
+        ctx,
+        state,
+        row,
+        series,
+        remoteCalendarId,
+        body,
+        hash,
+        becameSingle,
+      );
       if (status !== null) {
         return status;
       }
@@ -1279,6 +1445,8 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
       breakerOpen: false,
       token: null,
       accountError: null,
+      conflicts: 0,
+      itemErrors: new Set<GoogleErrorCode>(),
     };
 
     let attempted = 0;
@@ -1347,11 +1515,15 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
     if (state.accountError !== null) {
       options.onAccountError?.(ctx, accountId, state.accountError);
     }
+    // REV-3-11: um aviso por código distinto de erro permanente de item, uma vez por rodada.
+    for (const code of state.itemErrors) {
+      options.onItemError?.(ctx, code);
+    }
     return emptyOutcome({
       attempted,
       pushed,
       skipped,
-      conflicts: conflictsCount,
+      conflicts: conflictsCount + state.conflicts,
       errors,
       deferred,
       requests: state.requests,

@@ -8,17 +8,20 @@ import {
 } from '@tanstack/react-query';
 import { agendaKeys } from './agenda-hooks.ts';
 import * as googleApi from './google.ts';
+import { queryKeys } from './hooks.ts';
 
 /**
  * Hooks da integração com o Google Calendar (contrato da fase 3, seções 5.3 e 7).
  *
  * Regra de cache: sem invalidação global. Cada mutação invalida só o que mudou:
- * - **sincronizar agora** refaz `['google']`, `['agenda']` e `['events']`, porque a rodada pode
- *   trazer evento novo do Google e mudar o status na mesma tela (I18);
+ * - **sincronizar agora** refaz `['google']`, `['agenda']`, `['events']` e os avisos (a rodada
+ *   pode trazer evento novo, mudar o status e criar erro no sino na mesma tela — I18 e
+ *   QA-3-08);
  * - **escolher calendário** refaz `['google']` (o status conta os escolhidos), `['calendars']`
  *   (nasce ou religa o espelho local) e `['agenda']` (o espelho pode aparecer na grade);
- * - **desconectar** refaz `['google']`, os calendários locais, a agenda, os eventos e as
- *   atividades (a desconexão entra no histórico).
+ * - **desconectar** refaz só `['google','status']` (a lista remota não é mais consultável —
+ *   refazê-la depois da desconexão só produziria `409` no console, QA-3-09), os calendários
+ *   locais, a agenda, os eventos e as atividades (a desconexão entra no histórico).
  *
  * Este é o único lugar da integração com React: `google.ts` é cliente puro.
  */
@@ -114,15 +117,22 @@ export function useSetGoogleCalendars() {
 /**
  * `POST …/sync`: o botão "sincronizar agora" e o foco da janela.
  *
- * Invalida `['google']`, `['agenda']` e `['events']` (I18): a grade e a linha de status se
- * atualizam sem recarregar a página. O `429` da trava de 10 s sobe como `ApiError` com
- * `details.retryAfterMs`, e a tela só espera — não há o que invalidar.
+ * Invalida `['google']`, `['agenda']`, `['events']` (I18) e `['notifications']`: a rodada pode
+ * criar aviso de erro no sino (I14) e o contador precisa acompanhar sem recarregar a página
+ * (QA-3-08). O `429` da trava de 10 s sobe como `ApiError` com `details.retryAfterMs`, e a tela
+ * só espera — não há o que invalidar.
  */
 export function useSyncNow() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: () => googleApi.syncGoogleNow(),
-    onSuccess: () => invalidate(client, [googleKeys.all, agendaKeys.feeds, EVENTS_PREFIX]),
+    onSuccess: () =>
+      invalidate(client, [
+        googleKeys.all,
+        agendaKeys.feeds,
+        EVENTS_PREFIX,
+        queryKeys.notifications,
+      ]),
   });
 }
 
@@ -131,6 +141,11 @@ export function useSyncNow() {
  *
  * `keepEvents: true` é o padrão da tela: os eventos importados ficam como cópia local, então a
  * agenda continua funcionando offline; com `false`, eles saem da grade.
+ *
+ * Invalida **só** o status dentro de `['google']`: a lista remota de calendários (`GET
+ * …/calendars`) responderia `409` depois da desconexão, e refazê-la no mesmo ciclo gerava um
+ * erro no console de um fluxo normal (QA-3-09). Ela fica em cache e é refeita quando a conta
+ * reconectar (a consulta volta a ficar `enabled`).
  */
 export function useDisconnectGoogle() {
   const client = useQueryClient();
@@ -138,7 +153,7 @@ export function useDisconnectGoogle() {
     mutationFn: (input: GoogleDisconnectInput) => googleApi.disconnectGoogle(input),
     onSuccess: () =>
       invalidate(client, [
-        googleKeys.all,
+        googleKeys.status,
         agendaKeys.calendars,
         agendaKeys.feeds,
         EVENTS_PREFIX,

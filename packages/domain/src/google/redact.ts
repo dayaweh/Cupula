@@ -38,6 +38,60 @@ export function redactToken(text: string): string {
   return output;
 }
 
+/** Interface mínima de log que a redação precisa (mesma forma de `ctx.Logger`). */
+export interface RedactableLogger {
+  info(message: string, fields?: Readonly<Record<string, string | number | boolean>>): void;
+  warn(message: string, fields?: Readonly<Record<string, string | number | boolean>>): void;
+  error(message: string, fields?: Readonly<Record<string, string | number | boolean>>): void;
+}
+
+function redactFields(
+  fields: Readonly<Record<string, string | number | boolean>> | undefined,
+): Readonly<Record<string, string | number | boolean>> | undefined {
+  if (fields === undefined) {
+    return undefined;
+  }
+  const output: Record<string, string | number | boolean> = {};
+  for (const [key, value] of Object.entries(fields)) {
+    output[key] = typeof value === 'string' ? redactToken(value) : value;
+  }
+  return output;
+}
+
+/**
+ * Envolve um logger aplicando a redação ao texto e aos campos de texto (contrato 6.4 e
+ * SEG-3-07). É a rede de baixo do motor: o formato do log já exclui token, mas uma mensagem de
+ * exceção de biblioteca não passa pelo formato — e passa por aqui.
+ */
+export function createRedactingLogger(logger: RedactableLogger): RedactableLogger {
+  return {
+    info(message, fields) {
+      const clean = redactFields(fields);
+      if (clean === undefined) {
+        logger.info(redactToken(message));
+      } else {
+        logger.info(redactToken(message), clean);
+      }
+    },
+    warn(message, fields) {
+      const clean = redactFields(fields);
+      if (clean === undefined) {
+        logger.warn(redactToken(message));
+      } else {
+        logger.warn(redactToken(message), clean);
+      }
+    },
+    error(message, fields) {
+      const clean = redactFields(fields);
+      if (clean === undefined) {
+        logger.error(redactToken(message));
+      } else {
+        logger.error(redactToken(message), clean);
+      }
+    },
+  };
+}
+
 /**
  * Junta o erro num texto seguro para `jobs.last_error`/log: a mensagem passa pela redação e
  * o nome da exceção fica só quando é um nome simples (sem caminho nem conteúdo).

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { redactErrorText, redactToken } from './redact.ts';
+import { createRedactingLogger, redactErrorText, redactToken } from './redact.ts';
 
 /**
  * Redação de token em erro/log (contrato da fase 3, 2.3 e 6.4).
@@ -57,5 +57,28 @@ describe('redactToken (6.4)', () => {
     const text = redactErrorText(new Error('falhou com access_token=abc123'));
     expect(text).toBe('Error: falhou com access_token=[token]');
     expect(redactErrorText('string solta')).toBe('Erro interno.');
+  });
+});
+
+describe('createRedactingLogger (SEG-3-07)', () => {
+  it('redige mensagem e campos de texto antes de entregar ao log', () => {
+    const lines: string[] = [];
+    const logger = createRedactingLogger({
+      info: (message, fields) => lines.push(`info ${message} ${JSON.stringify(fields ?? {})}`),
+      warn: (message, fields) => lines.push(`warn ${message} ${JSON.stringify(fields ?? {})}`),
+      error: (message, fields) => lines.push(`error ${message} ${JSON.stringify(fields ?? {})}`),
+    });
+
+    logger.warn('falhou com Bearer ya29.a0AfH6SMBx123456789', {
+      code: 'network',
+      detail: 'access_token=abc123',
+      attempts: 2,
+    });
+    const raw = lines.join('\n');
+    expect(raw).toContain('Bearer [token]');
+    expect(raw).toContain('access_token=[token]');
+    expect(raw).toContain('network');
+    expect(raw).toContain('2');
+    expect(raw).not.toContain('ya29.');
   });
 });

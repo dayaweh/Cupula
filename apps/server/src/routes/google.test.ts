@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { googleDisconnectInputSchema, googleStatusSchema } from '@cupula/contracts';
+import {
+  GOOGLE_ERROR_CODES,
+  errorEnvelopeSchema,
+  googleDisconnectInputSchema,
+  googleStatusSchema,
+} from '@cupula/contracts';
 import { RateLimitedError } from '@cupula/domain';
 import {
   FAKE_GOOGLE_CLIENT_ID,
@@ -302,7 +307,7 @@ describe('calendários do Google (2.9)', () => {
     expect((await readError(shared)).message).toMatch(/compartilhado/u);
   });
 
-  it('falha do Google vira 502 com mensagem fechada, sem texto do Google', async () => {
+  it('falha do Google vira 502 com o código fechado, sem texto do Google (REV-3-09)', async () => {
     useFakeGoogle();
     const signed = await signedIn();
     await connect(signed);
@@ -318,8 +323,38 @@ describe('calendários do Google (2.9)', () => {
     expect(failed.status).toBe(502);
     const raw = await failed.clone().text();
     const error = await readError(failed);
-    expect(error.code).toBe('invalid_state');
+    // O `code` é o da integração (`GOOGLE_ERROR_CODES`, 5.2), não o genérico `invalid_state`.
+    expect(error.code).toBe('server_error');
+    expect(error.message).toBe('O Google respondeu com erro.');
     expect(raw).not.toContain('detalhe-interno-do-google');
+  });
+
+  it('o 502 guarda a diferença entre esperar e reconectar (5.1)', async () => {
+    useFakeGoogle();
+    const signed = await signedIn();
+    await connect(signed);
+
+    fake.failNext({ status: 429, reason: 'rateLimitExceeded' });
+    const limited = await call(signed.app, `${API}/integrations/google/calendars`, {
+      cookie: signed.cookie,
+    });
+    expect(limited.status).toBe(502);
+    expect((await readError(limited)).code).toBe('rate_limited');
+
+    fake.failNext({ status: 403, reason: 'insufficientPermissions' });
+    const forbidden = await call(signed.app, `${API}/integrations/google/calendars`, {
+      cookie: signed.cookie,
+    });
+    expect(forbidden.status).toBe(502);
+    expect((await readError(forbidden)).code).toBe('insufficient_permissions');
+  });
+
+  it('o envelope de erro aceita os treze códigos do Google (REV-3-09)', () => {
+    // Garante que `ERROR_CODES` (contrato) e `GOOGLE_ERROR_CODES` continuam em sincronia:
+    // acrescentar um código novo em `google.ts` sem o envelope aceitar quebraria aqui.
+    for (const code of GOOGLE_ERROR_CODES) {
+      expect(errorEnvelopeSchema.safeParse({ error: { code, message: 'x' } }).success).toBe(true);
+    }
   });
 });
 

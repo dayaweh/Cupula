@@ -55,6 +55,7 @@ import { paletteFromGoogleColor } from '../google/palette.ts';
 import { createPkcePair, newState } from '../google/pkce.ts';
 import type { RandomBytes } from '../google/pkce.ts';
 import { createRemindersService } from './reminders.ts';
+import { accessTokenStore } from './google-token-store.ts';
 
 /**
  * `GoogleAccountsService` (contrato da fase 3, seções 2.1–2.4, 2.9, 2.11, 4.2, 6.1–6.4 e B2).
@@ -282,8 +283,11 @@ export function createGoogleAccountsService(
       ...(clientLogger === undefined ? {} : { logger: clientLogger }),
     });
 
-  /** `accountId → token`, só na memória; reiniciar custa um `refresh` (2.3). */
-  const accessTokens = new Map<string, { readonly token: string; readonly expiresAt: number }>();
+  /**
+   * `accountId → token`, só na memória; reiniciar custa um `refresh` (2.3). O mesmo `Map` é do
+   * motor (REV-3-02): desconectar ou fechar o cofre esquece o token dos dois de uma vez.
+   */
+  const accessTokens = accessTokenStore(core);
   /**
    * Paleta derivada do `backgroundColor` do último `calendarList` (2.9). O esquema não
    * guarda a cor do Google — só a nossa paleta, e só no calendário-espelho —, então este
@@ -1236,6 +1240,8 @@ export function createGoogleAccountsService(
 
     // 2) Estado interno: fila pendente e tokens de sincronização (2.11, passo 2).
     const mirrorIds = mirrorCalendarIds(ctx.userId, account.id);
+    // Só eventos vivos: a mensagem "apagar N eventos importados" fala do que será apagado ou
+    // ficará — o tombstone não conta (REV-3-19).
     const imported =
       mirrorIds.length === 0
         ? []
@@ -1247,6 +1253,7 @@ export function createGoogleAccountsService(
                 scoped(events, ctx.userId),
                 inArray(events.calendarId, mirrorIds),
                 eq(events.origin, 'google'),
+                isNull(events.deletedAt),
               ),
             )
             .all();

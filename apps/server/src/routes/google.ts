@@ -269,15 +269,20 @@ function hasGoogleSync(
 
 /**
  * Traduz a falha do Google para o envelope da API: `502` com a **mensagem fechada** do próprio
- * erro de domínio (nunca a mensagem, o corpo ou o cabeçalho do Google — 6.3 e 6.4). O envelope
- * só conhece os códigos de `ERROR_CODES`, então o status é 502 e o código é `invalid_state`.
+ * erro de domínio (nunca a mensagem, o corpo ou o cabeçalho do Google — 6.3 e 6.4).
+ *
+ * O `code` do envelope é o `GoogleErrorCode` (5.1: "`502` Google fora, código fechado"): os
+ * treze códigos de `GOOGLE_ERROR_CODES` entram em `ERROR_CODES` justamente por isto, e a tela
+ * já os traduz (`googleErrorLabelKey`). Antes desta correção tudo virava `invalid_state` e a
+ * resposta perdia a diferença entre "o Google pediu para esperar" e "conecte de novo"
+ * (REV-3-09).
  */
 async function translateGoogle<T>(run: () => Promise<T>): Promise<T> {
   try {
     return await run();
   } catch (error) {
     if (error instanceof GoogleApiError) {
-      throw new HttpError(502, 'invalid_state', error.message);
+      throw new HttpError(502, error.code, error.message);
     }
     throw error;
   }

@@ -138,6 +138,40 @@ describe('client: leitura (2.4 e 2.5)', () => {
     expect(request?.query['syncToken']).toBeUndefined();
   });
 
+  it('SEG-3-02: projeta só os campos modelados e não estoura o teto de corpo', async () => {
+    const token = await accessToken();
+    fake.clearRequests();
+    await client().listEvents({ calendarId: CALENDAR, accessToken: token });
+    const request = fake.requests.find((entry) => entry.path.endsWith('/events'));
+    const fields = request?.query['fields'] ?? '';
+    expect(fields).toContain('summary');
+    expect(fields).toContain('recurrence');
+    expect(fields).toContain('extendedProperties');
+    expect(fields).not.toContain('attendees');
+    expect(fields).not.toContain('conferenceData');
+
+    // Um corpo "rico" sem projeção passa do teto de 1 MiB e vira `network`; com `fields` a
+    // resposta é a projetada. O teste prova que o pedido é projetado (antes não era).
+    let projected = false;
+    const richFetch: typeof fetch = (input) => {
+      const url = input instanceof Request ? input.url : input.toString();
+      projected = new URL(url).searchParams.has('fields');
+      const payload = projected
+        ? { items: [], nextSyncToken: 'token.1' }
+        : { items: [{ description: 'x'.repeat(1_200_000) }], nextSyncToken: 'token.1' };
+      return Promise.resolve(
+        new Response(JSON.stringify(payload), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+      );
+    };
+    const google = createGoogleCalendarClient({ endpoints: fake.endpoints, fetch: richFetch });
+    const page = await google.listEvents({ calendarId: CALENDAR, accessToken: token });
+    expect(projected).toBe(true);
+    expect(page.items).toHaveLength(0);
+  });
+
   it('incremental devolve só o que mudou; 410 vira sync_token_expired', async () => {
     const token = await accessToken();
     const google = client();

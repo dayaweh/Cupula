@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
@@ -13,6 +13,39 @@ import { renderApp } from '../../test/render-app.tsx';
  * devolveu e S28/S29 valem no DOM renderizado.
  */
 
+/**
+ * Espera a tela terminar de montar sem depender de relógio (REV-3-20).
+ *
+ * O `findBy*` do Testing Library para no teto de 1 000 ms de **tempo de parede**; com a suíte
+ * inteira em paralelo, o carregamento dos blocos `lazy()` passava desse teto mesmo sem nada
+ * errado no estado. Aqui a espera é o próprio evento: `await import()` do mesmo módulo que o
+ * roteador pede — a primeira renderização já o disparou, então a promessa resolve quando o
+ * bloco chega —, o `state.initialized` do roteador e um giro de microtasks dentro de `act`,
+ * como o `use-calendar-drag.test.tsx` fez com os avisos. Sem `timeout` maior.
+ */
+async function settleApp(router: ReturnType<typeof renderApp>['router']): Promise<void> {
+  await act(async () => {
+    await import('./settings-page.tsx');
+  });
+  if (!router.state.initialized) {
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        const unsubscribe = router.subscribe((state) => {
+          if (!state.initialized) return;
+          unsubscribe();
+          resolve();
+        });
+      });
+    });
+  }
+  // Deixa o `FakeApi` (promessa já resolvida) e o React Query atravessarem as microtasks.
+  await act(async () => {
+    for (let turn = 0; turn < 10; turn += 1) {
+      await Promise.resolve();
+    }
+  });
+}
+
 function connectedApi(): FakeApi {
   const api = new FakeApi();
   api.now = Date.now();
@@ -22,15 +55,17 @@ function connectedApi(): FakeApi {
 
 describe('configurações: integrações', () => {
   it('aparece na navegação das configurações', async () => {
-    renderApp('/configuracoes', { api: new FakeApi() });
-    const nav = await screen.findByRole('navigation', { name: 'Seções das configurações' });
+    const { router } = renderApp('/configuracoes', { api: new FakeApi() });
+    await settleApp(router);
+    const nav = screen.getByRole('navigation', { name: 'Seções das configurações' });
     expect(within(nav).getByRole('link', { name: 'Integrações' })).toBeInTheDocument();
   });
 
   it('sem .env, explica o que falta e deixa o botão desligado', async () => {
     const api = new FakeApi();
     api.google.configured = false;
-    renderApp('/configuracoes/integracoes', { api });
+    const { router } = renderApp('/configuracoes/integracoes', { api });
+    await settleApp(router);
 
     expect(await screen.findByText(/GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET/)).toBeInTheDocument();
     expect(screen.getByText('README.md')).toBeInTheDocument();
@@ -44,7 +79,8 @@ describe('configurações: integrações', () => {
     // A navegação do jsdom não sai da página; o teste confere a chamada, não a saída.
     const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     try {
-      renderApp('/configuracoes/integracoes', { api });
+      const { router } = renderApp('/configuracoes/integracoes', { api });
+      await settleApp(router);
       await user.click(await screen.findByRole('button', { name: 'Conectar Google' }));
       await waitFor(() => {
         expect(api.callsTo('POST', '/integrations/google/connect')).toHaveLength(1);
@@ -60,7 +96,8 @@ describe('configurações: integrações', () => {
     const user = userEvent.setup();
     const api = connectedApi();
     api.addGoogleCalendar('Pessoal', { isPrimary: true, isSelected: true, palette: 'teal' });
-    renderApp('/configuracoes/integracoes', { api });
+    const { router } = renderApp('/configuracoes/integracoes', { api });
+    await settleApp(router);
 
     expect(await screen.findByText('dona@exemplo.com')).toBeInTheDocument();
     expect(await screen.findByText('Pessoal')).toBeInTheDocument();
@@ -85,7 +122,8 @@ describe('configurações: integrações', () => {
   it('sem calendário escolhido, o app segue local com o estado vazio', async () => {
     const api = connectedApi();
     api.addGoogleCalendar('Pessoal', { isSelected: false });
-    renderApp('/configuracoes/integracoes', { api });
+    const { router } = renderApp('/configuracoes/integracoes', { api });
+    await settleApp(router);
 
     expect(
       await screen.findByRole('heading', {
@@ -99,7 +137,8 @@ describe('configurações: integrações', () => {
     const api = connectedApi();
     api.addGoogleCalendar('Pessoal', { isSelected: true });
     api.setGoogleError('rate_limited');
-    renderApp('/configuracoes/integracoes', { api });
+    const { router } = renderApp('/configuracoes/integracoes', { api });
+    await settleApp(router);
 
     expect(await screen.findByText('O Google pediu para esperar um pouco.')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Tentar de novo' }));
@@ -108,11 +147,32 @@ describe('configurações: integrações', () => {
     });
   });
 
+  it('o 502 do Google chega como código fechado e a tela traduz (REV-3-09)', async () => {
+    const user = userEvent.setup();
+    const api = connectedApi();
+    api.addGoogleCalendar('Pessoal', { isSelected: true });
+    // O servidor responde `502` com o `GoogleErrorCode` no envelope; a mensagem crua não aparece.
+    api.forced.set('POST /integrations/google/sync', {
+      status: 502,
+      body: { error: { code: 'server_error', message: 'detalhe-interno-do-google' } },
+    });
+    const { router } = renderApp('/configuracoes/integracoes', { api });
+    await settleApp(router);
+
+    await user.click(await screen.findByRole('button', { name: 'Sincronizar agora' }));
+
+    expect(
+      await screen.findByText('O Google teve um problema. Tente de novo em instantes.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/detalhe-interno-do-google/)).toBeNull();
+  });
+
   it('reconnect_required: faixa com o link de permissões e sem sincronizar', async () => {
     const api = connectedApi();
     api.addGoogleCalendar('Pessoal', { isSelected: true });
     api.requireGoogleReconnect('unauthorized');
-    renderApp('/configuracoes/integracoes', { api });
+    const { router } = renderApp('/configuracoes/integracoes', { api });
+    await settleApp(router);
 
     expect(
       await screen.findByText(/O acesso expirou ou foi revogado no Google/),
@@ -128,7 +188,8 @@ describe('configurações: integrações', () => {
     const user = userEvent.setup();
     const api = connectedApi();
     api.addGoogleCalendar('Pessoal', { isSelected: true });
-    renderApp('/configuracoes/integracoes', { api });
+    const { router } = renderApp('/configuracoes/integracoes', { api });
+    await settleApp(router);
 
     await user.click(await screen.findByRole('button', { name: 'Desconectar' }));
     const dialog = screen.getByRole('alertdialog');
@@ -148,12 +209,14 @@ describe('configurações: integrações', () => {
     const user = userEvent.setup();
     const api = connectedApi();
     api.addGoogleCalendar('Pessoal', { isSelected: true });
-    // O fake responde 0 eventos; a rota forçada prova que a tela usa o número do servidor.
+    // A tela usa o número do servidor: a rota forçada prova isso com um valor que o fake não
+    // produziria sozinho (o fake agora conta os importados de verdade — REV-3-17).
     api.forced.set('POST /integrations/google/disconnect', {
       status: 200,
       body: { revoked: false, events: 412, kept: false },
     });
-    renderApp('/configuracoes/integracoes', { api });
+    const { router } = renderApp('/configuracoes/integracoes', { api });
+    await settleApp(router);
 
     await user.click(await screen.findByRole('button', { name: 'Desconectar' }));
     const dialog = screen.getByRole('alertdialog');
@@ -174,7 +237,10 @@ describe('configurações: integrações', () => {
   });
 
   it('o retorno do Google vira um aviso de código fechado, traduzido', async () => {
-    renderApp('/configuracoes/integracoes?google=recusado', { api: new FakeApi() });
+    const { router } = renderApp('/configuracoes/integracoes?google=recusado', {
+      api: new FakeApi(),
+    });
+    await settleApp(router);
 
     expect(
       await screen.findByText('Você não autorizou o acesso. Nada foi alterado.'),
@@ -186,7 +252,8 @@ describe('configurações: integrações', () => {
     const user = userEvent.setup();
     const api = connectedApi();
     api.addGoogleCalendar('Pessoal', { isSelected: true });
-    renderApp('/configuracoes/integracoes', { api });
+    const { router } = renderApp('/configuracoes/integracoes', { api });
+    await settleApp(router);
 
     const trigger = await screen.findByRole('button', { name: 'Escolher calendários' });
     await user.click(trigger);

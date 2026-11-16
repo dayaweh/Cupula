@@ -982,3 +982,43 @@ describe('S18: callback do Google — exceção estreita de Host, método, camin
     expect(response.headers.get('location')).toBe(`${ORIGIN}/entrar`);
   });
 });
+
+/*
+ * SEG-3-05 (S28): a integração fala com o Google **só pelo servidor** (contrato da fase 3,
+ * 2.4). O navegador continua com `connect-src 'self'`: nenhuma diretiva de CSP pode citar
+ * `accounts.google.com`, `googleapis.com` ou `google.com`, porque isso abriria a porta que a
+ * 2.4 fechou e exporia token/URL de autorização ao front. A varredura do `apps/web/dist` é do
+ * e2e (não roda build aqui); este teste cobre a CSP que o servidor emite em todas as respostas.
+ */
+describe('SEG-3-05 (S28): a CSP não abre a porta para o Google', () => {
+  const FORBIDDEN_HOSTS = ['accounts.google.com', 'googleapis.com', 'google.com'] as const;
+
+  it.each(FORBIDDEN_HOSTS)('nenhuma diretiva das CSPs conhecidas cita %s', (host) => {
+    for (const policy of [CONTENT_SECURITY_POLICY, USER_CONTENT_CSP, PDF_CONTENT_CSP]) {
+      for (const directive of policy.split(';')) {
+        expect(directive).not.toContain(host);
+      }
+    }
+  });
+
+  it('documento, API, erro e arquivo respondem sem domínio do Google no cabeçalho', async () => {
+    const { app, cookie } = await signedIn();
+    const png = await uploadFile(app, cookie, PNG, 'foto.png');
+    const responses = [
+      await call(app, '/'),
+      await call(app, `${API}/status`),
+      await call(app, `${API}/tags`, { cookie }),
+      await call(app, `${API}/nao-existe`, { cookie }),
+      await call(app, `${API}/files/${png}`, { cookie }),
+    ];
+    for (const response of responses) {
+      const policy = response.headers.get('content-security-policy') ?? '';
+      expect(policy).not.toBe('');
+      for (const directive of policy.split(';')) {
+        for (const host of FORBIDDEN_HOSTS) {
+          expect(directive).not.toContain(host);
+        }
+      }
+    }
+  });
+});

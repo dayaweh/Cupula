@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
@@ -12,11 +12,40 @@ import { renderApp } from '../../test/render-app.tsx';
  * IANA do diálogo de evento.
  */
 
+/**
+ * Espera a tela terminar de montar sem relógio (REV-3-20): o mesmo módulo que o roteador
+ * carrega por `lazy()` é aguardado aqui, e o `act` deixa o React commitar o Suspense e as
+ * promessas do `FakeApi`. O `findBy*` padrão parava em 1 000 ms de parede e estourava na
+ * suíte inteira em paralelo; nenhum `timeout` foi aumentado.
+ */
+async function settleApp(router: ReturnType<typeof renderApp>['router']): Promise<void> {
+  await act(async () => {
+    await import('./settings-page.tsx');
+  });
+  if (!router.state.initialized) {
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        const unsubscribe = router.subscribe((state) => {
+          if (!state.initialized) return;
+          unsubscribe();
+          resolve();
+        });
+      });
+    });
+  }
+  await act(async () => {
+    for (let turn = 0; turn < 10; turn += 1) {
+      await Promise.resolve();
+    }
+  });
+}
+
 describe('configurações: calendário (QA-2-05)', () => {
   it('troca o início da semana pelo seletor', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    renderApp('/configuracoes/calendario', { api });
+    const { router } = renderApp('/configuracoes/calendario', { api });
+    await settleApp(router);
 
     const select = await screen.findByLabelText('A semana começa em');
     expect(select).toHaveValue('0');
@@ -34,7 +63,8 @@ describe('configurações: calendário (QA-2-05)', () => {
   it('troca o fuso do usuário pelo seletor IANA', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    renderApp('/configuracoes/calendario', { api });
+    const { router } = renderApp('/configuracoes/calendario', { api });
+    await settleApp(router);
 
     const select = await screen.findByLabelText('Fuso do usuário');
     await user.selectOptions(select, 'Europe/Lisbon');
@@ -48,8 +78,9 @@ describe('configurações: calendário (QA-2-05)', () => {
   });
 
   it('a seção aparece na navegação das configurações', async () => {
-    renderApp('/configuracoes', { api: new FakeApi() });
-    const nav = await screen.findByRole('navigation', { name: 'Seções das configurações' });
+    const { router } = renderApp('/configuracoes', { api: new FakeApi() });
+    await settleApp(router);
+    const nav = screen.getByRole('navigation', { name: 'Seções das configurações' });
     expect(within(nav).getByRole('link', { name: 'Calendário' })).toBeInTheDocument();
   });
 });

@@ -2231,6 +2231,8 @@ export const ptBR = {
       calendarDefault: 'Padrão',
       calendarRename: 'Renomear e mudar a cor',
       calendarDelete: 'Apagar calendário',
+      calendarDeleteGoogle:
+        'Calendário do Google: para parar de sincronizar, desmarque-o em Configurações › Integrações.',
       calendarDeleteTitle: 'Apagar este calendário?',
       calendarDeleteDescription:
         'O calendário “{name}” sai da barra lateral. Dá para desfazer em Atividades.',

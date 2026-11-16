@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { eq } from 'drizzle-orm';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { hashToken } from '@cupula/crypto';
 import { dumpTable, sessions } from '@cupula/db';
 import {
@@ -349,6 +349,14 @@ describe('sessão', () => {
     expect(() => {
       vault.lock(grant.sessionId);
     }).toThrow(UnauthorizedError);
+  });
+
+  it('SEG-3-08: bloquear a sessão descarta o access token do Google em memória', async () => {
+    const { vault, grant } = await openVault();
+    const dispose = vi.spyOn(vault.services.googleAccounts, 'dispose');
+    vault.lock(grant.sessionId);
+    expect(dispose).toHaveBeenCalledTimes(1);
+    dispose.mockRestore();
   });
 
   it('troca de senha: a antiga para de valer, as outras sessões caem, a atual fica', async () => {

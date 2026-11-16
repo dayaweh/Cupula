@@ -131,3 +131,77 @@ describe('fake-api: primeiro uso como o servidor (REV-2-02)', () => {
     expect(api.calendars).toHaveLength(1);
   });
 });
+
+/**
+ * O duplo do Google precisa devolver o mesmo número do servidor (REV-3-17):
+ * `readOnly` conta `accessRole !== 'owner'` (2.1) e a desconexão conta/apaga só os eventos
+ * importados vivos dos calendários-espelho (2.11). Antes, a tela era testada contra "sempre 0
+ * eventos" e "só reader é somente leitura".
+ */
+describe('fake-api: Google como o servidor (REV-3-17)', () => {
+  it('readOnly conta writer e writerWithoutPrivateAccess, como o servidor', () => {
+    const api = new FakeApi();
+    api.connectGoogle();
+    api.addGoogleCalendar('Pessoal', { isPrimary: true });
+    api.addGoogleCalendar('Equipe', { accessRole: 'writer' });
+    api.addGoogleCalendar('Feriados', { accessRole: 'reader' });
+    api.addGoogleCalendar('Sala', { accessRole: 'writerWithoutPrivateAccess' });
+
+    expect(api.googleStatus().calendars).toEqual({ total: 4, selected: 0, readOnly: 3 });
+  });
+
+  it('desconectar com keepEvents conta os importados vivos e não apaga nada', async () => {
+    const api = new FakeApi().install();
+    api.connectGoogle();
+    const mirror = api.addCalendar('Trabalho', { origin: 'google', googleCalendarId: 'cal-1' });
+    const local = api.addCalendar('Pessoal');
+    const imported = api.addEvent({
+      calendarId: mirror.id,
+      title: 'Do Google',
+      origin: 'google',
+    });
+    api.addEvent({ calendarId: mirror.id, title: 'Outro importado', origin: 'google' });
+    const localEvent = api.addEvent({ calendarId: local.id, title: 'Local' });
+    // Um importado já excluído logicamente não entra na contagem (REV-3-19 no domínio).
+    const tombstone = api.events.find(
+      (item) => item.id !== imported.id && item.origin === 'google',
+    );
+    if (tombstone !== undefined) tombstone.deletedAt = api.now;
+
+    const response = await request('POST', '/integrations/google/disconnect', {
+      keepEvents: true,
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ revoked: true, events: 1, kept: true });
+    expect(api.events.find((item) => item.id === imported.id)?.deletedAt).toBeNull();
+    expect(api.events.find((item) => item.id === localEvent.id)?.deletedAt).toBeNull();
+  });
+
+  it('desconectar com keepEvents=false apaga só os importados e não toca no local', async () => {
+    const api = new FakeApi().install();
+    api.connectGoogle();
+    const mirror = api.addCalendar('Trabalho', { origin: 'google', googleCalendarId: 'cal-1' });
+    const local = api.addCalendar('Pessoal');
+    const imported = api.addEvent({
+      calendarId: mirror.id,
+      title: 'Do Google',
+      origin: 'google',
+    });
+    const localEvent = api.addEvent({ calendarId: local.id, title: 'Local' });
+
+    const response = await request('POST', '/integrations/google/disconnect', {
+      keepEvents: false,
+    });
+    expect(await response.json()).toEqual({ revoked: true, events: 1, kept: false });
+    expect(api.events.find((item) => item.id === imported.id)?.deletedAt).toBe(api.now);
+    expect(api.events.find((item) => item.id === localEvent.id)?.deletedAt).toBeNull();
+
+    // O feed não devolve o importado apagado; o local continua.
+    const from = 0;
+    const to = api.now + 86_400_000;
+    const events = (await (await request('GET', `/events?from=${from}&to=${to}`)).json()) as {
+      items: { id: string }[];
+    };
+    expect(events.items.map((item) => item.id)).toEqual([localEvent.id]);
+  });
+});

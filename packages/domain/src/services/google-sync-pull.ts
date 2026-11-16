@@ -98,6 +98,19 @@ export interface UnsupportedSeriesInput {
  */
 export interface UnsupportedSeriesSink {
   onUnsupportedSeries(ctx: Ctx, input: UnsupportedSeriesInput): void;
+  /**
+   * Série que voltou a caber na gramática da Cúpula (REV-3-07): o espelho sai de cena e as
+   * ocorrências materializadas sem envio pendente são removidas. Opcional para não quebrar
+   * quem só consome o aviso de série não suportada.
+   */
+  onSupportedSeries?(ctx: Ctx, input: SupportedSeriesInput): void;
+}
+
+/** Série que deixou o modo espelho porque a regra agora é suportada (REV-3-07). */
+export interface SupportedSeriesInput {
+  readonly accountId: string;
+  readonly localCalendarId: string;
+  readonly googleEventId: string;
 }
 
 /** Motivo do conflito registrado (2.6): mudaram os dois lados, ou empataram na margem. */
@@ -391,7 +404,9 @@ function localSignature(row: EventRow): string {
     row.title,
     row.description,
     row.location,
-    row.linkUrl,
+    // `link_url` é do Google (2.7 e REV-3-15): o dono não consegue enviá-lo e o `hangoutLink`
+    // manda na importação. Fora da assinatura, editar o link local não cria conflito nem
+    // provoca escrita — a próxima leitura repõe o valor remoto, como documentado no contrato.
     row.allDay,
     row.startAt,
     row.endAt,
@@ -410,7 +425,6 @@ function remoteSignature(mapped: MappedEvent, remote: RemoteEvent): string {
     fields.title,
     fields.description,
     fields.location,
-    fields.linkUrl,
     fields.allDay,
     fields.startAt,
     fields.endAt,
@@ -433,9 +447,6 @@ function divergentFields(row: EventRow, mapped: MappedEvent): string[] {
   }
   if (row.location !== mapped.fields.location) {
     fields.push('location');
-  }
-  if (row.linkUrl !== mapped.fields.linkUrl) {
-    fields.push('linkUrl');
   }
   if (row.allDay !== mapped.fields.allDay) {
     fields.push('allDay');
@@ -674,6 +685,7 @@ export function createGoogleSyncPullService(
     row: EventRow,
     mapped: MappedEvent,
     resolveQueue: boolean,
+    revive = false,
   ): void {
     const now = run.ctx.now();
     core.transaction(() => {
@@ -682,6 +694,10 @@ export function createGoogleSyncPullService(
           googleEtag: mapped.etag,
           externalUpdatedAt: mapped.updatedAt,
           ...(row.googleEventId === null ? { googleEventId: mapped.googleEventId } : {}),
+          // QA-3-06: o evento voltou vivo do Google e não há exclusão local pendente — a
+          // lápide da desconexão (ou de uma exclusão antiga) deixa de valer. Sem isso, quem
+          // "desconectou apagando" nunca mais via os eventos daquele calendário.
+          ...(revive && row.deletedAt !== null ? { deletedAt: null } : {}),
         })
         .where(and(eq(events.userId, run.ctx.userId), eq(events.id, row.id)))
         .run();
@@ -935,8 +951,9 @@ export function createGoogleSyncPullService(
 
     if (!pending) {
       if (sameContent) {
-        if (!sameMeta) {
-          writeRemoteMeta(run, row, mapped, false);
+        if (!sameMeta || row.deletedAt !== null) {
+          // `revive`: a linha é lápide e o Google ainda tem o evento (QA-3-06).
+          writeRemoteMeta(run, row, mapped, false, row.deletedAt !== null);
         }
         return;
       }
@@ -977,6 +994,16 @@ export function createGoogleSyncPullService(
   }
 
   function applyEvent(run: PullRun, mapped: MappedEvent, remote: RemoteEvent): void {
+    // REV-3-07: a série voltou a caber na gramática (o dono consertou a regra no Google). Só
+    // série interessa aqui — evento único nunca teve linha de espelho, e a consulta extra
+    // ficaria no caminho de todo item importado.
+    if (mapped.fields.rrule !== null) {
+      options.mirror?.onSupportedSeries?.(run.syncCtx, {
+        accountId: run.accountId,
+        localCalendarId: run.localCalendarId,
+        googleEventId: mapped.googleEventId,
+      });
+    }
     const row =
       findEventByGoogleId(run.ctx.userId, run.localCalendarId, mapped.googleEventId) ??
       findAdoptable(run, mapped);
@@ -1010,6 +1037,14 @@ export function createGoogleSyncPullService(
     const master = findEventById(run.ctx.userId, eventId);
     if (master === undefined || master.deletedAt !== null) {
       run.stats.skipped += 1;
+      return;
+    }
+    if (hasPendingOutbox(run.ctx.userId, run.accountId, eventId)) {
+      // REV-3-06: o dono editou a ocorrência (ou a série) e a fila ainda não saiu. A instância
+      // remota não pode passar por cima da edição local; a rodada conta o conflito e a fila
+      // continua. O envio resolve pelo mais recente (2.6).
+      run.stats.skipped += 1;
+      run.stats.conflicts += 1;
       return;
     }
     const now = run.ctx.now();
@@ -1102,8 +1137,10 @@ export function createGoogleSyncPullService(
   /** Encaminha a série fora da gramática para o espelho (B5); aqui não se grava nada (2.8). */
   function registerMirror(run: PullRun, mapped: MappedMirror): void {
     run.stats.mirrors += 1;
+    // SEG-3-04: nada de `googleCalendarId` aqui — no calendário `primary` ele é o e-mail da
+    // conta, e o log vai para o stdout, fora do banco cifrado. O id local é opaco.
     options.logger?.warn('Série do Google fora da gramática encaminhada ao espelho.', {
-      calendar: run.calendar.googleCalendarId,
+      calendar: run.localCalendarId,
       event: mapped.googleEventId,
       reason: mapped.reason,
     });
@@ -1308,7 +1345,12 @@ export function createGoogleSyncPullService(
     run.accessToken = await options.tokens.accessToken(ctx, account.id, false);
 
     let complete = calendar.syncToken === null;
-    let pageToken: string | null = complete ? calendar.fullSyncPageToken : null;
+    // SEG-3-03: a página da **incremental** também é retomável. O campo é o mesmo da completa
+    // (`full_sync_page_token`), e o `sync_token` preenchido é o que diz qual é o modo; a
+    // alternativa sem coluna nova seria reiniciar da página 1 para sempre quando a incremental
+    // passasse de 40 páginas.
+    let pageToken: string | null =
+      complete || calendar.fullSyncPageToken !== null ? calendar.fullSyncPageToken : null;
     // Início da varredura completa: marca da reconciliação (2.5). Numa retomada, é o da
     // rodada que começou a varredura, não o desta.
     let sweepStartedAt = calendar.fullSyncStartedAt ?? startedAt;
@@ -1401,6 +1443,10 @@ export function createGoogleSyncPullService(
             fullSyncPageToken: nextPage,
             fullSyncStartedAt: sweepStartedAt,
           });
+        } else {
+          // Incremental também retomável (SEG-3-03): grava a página e mantém o `sync_token`
+          // antigo, que é o que a rodada seguinte volta a usar.
+          writeCalendarState(run, { fullSyncPageToken: nextPage });
         }
         if (complete && stats.items >= GOOGLE_LIMITS.fullSyncItems) {
           // Teto de itens (2.5): erro visível, nunca silêncio.

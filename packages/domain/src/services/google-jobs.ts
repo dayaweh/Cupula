@@ -29,6 +29,7 @@ import { GOOGLE_ENDPOINTS } from '../google/endpoints.ts';
 import type { GoogleEndpoints } from '../google/endpoints.ts';
 import { GoogleApiError, googleRetryDelayMs } from '../google/errors.ts';
 import { refreshAccessToken } from '../google/oauth.ts';
+import { createRedactingLogger, redactErrorText } from '../google/redact.ts';
 import type { JobHandler } from '../scheduler.ts';
 import { createGoogleConflictsService } from './google-conflicts.ts';
 import type { GoogleConflictsService } from './google-conflicts.ts';
@@ -38,6 +39,7 @@ import { createGoogleSyncPullService } from './google-sync-pull.ts';
 import type { GoogleSyncPullService, PullConflictInput } from './google-sync-pull.ts';
 import { createGooglePushService } from './google-sync-push.ts';
 import type { GooglePushService, PushOutcome } from './google-sync-push.ts';
+import { accessTokenStore } from './google-token-store.ts';
 
 /**
  * Orquestração, jobs e integração do motor do Google (contrato da fase 3, seções 2.5, 2.6,
@@ -80,6 +82,8 @@ const DAILY_INTERVAL_MS = 24 * 60 * 60_000;
 /** Falhas seguidas a partir das quais o poll passa a 1 h até um sucesso (6.7). */
 const BREAKER_FAILURES = 10;
 const BREAKER_INTERVAL_MS = 60 * 60_000;
+/** Rodada parcial reencadeia em 30 s, sem perder o trabalho que sobrou (4.3 e REV-3-12). */
+const PARTIAL_RECHAIN_MS = 30_000;
 /** Margem para renovar o access token antes de ele vencer (4.3). */
 const ACCESS_TOKEN_MARGIN_MS = 60_000;
 /** Campo do AAD do refresh token (2.3). */
@@ -217,7 +221,8 @@ export interface GoogleMotorService {
 
 export function createGoogleMotor(core: Core, options: GoogleMotorOptions): GoogleMotorService {
   const { db } = core;
-  const logger = options.logger ?? core.logger;
+  // SEG-3-07: a rede de baixo do 6.4 — mensagem e campos de texto passam pela redação.
+  const logger = createRedactingLogger(options.logger ?? core.logger);
   const endpoints = options.endpoints ?? GOOGLE_ENDPOINTS;
   const random = options.random ?? Math.random;
   const clientCredentials = ((): { clientId: string; clientSecret: string } | null => {
@@ -227,8 +232,11 @@ export function createGoogleMotor(core: Core, options: GoogleMotorOptions): Goog
     return clientId.length > 0 && clientSecret.length > 0 ? { clientId, clientSecret } : null;
   })();
 
-  /** `accountId → { token, expiresAt }`, só na memória; some no `dispose()` (2.3). */
-  const accessTokens = new Map<string, { readonly token: string; readonly expiresAt: number }>();
+  /**
+   * `accountId → { token, expiresAt }`, só na memória; some no `dispose()` (2.3). É o **mesmo**
+   * cache do serviço de contas (REV-3-02): um token, uma invalidação.
+   */
+  const accessTokens = accessTokenStore(core);
   /** Renovações em andamento por conta: uma por vez, as demais esperam a mesma (4.3). */
   const refreshing = new Map<string, Promise<string>>();
   /** Trava por conta: nunca duas rodadas sobrepostas (4.3). */
@@ -241,6 +249,8 @@ export function createGoogleMotor(core: Core, options: GoogleMotorOptions): Goog
     accessToken: (ctx: Ctx, accountId: string, forceRefresh?: boolean): Promise<string> =>
       accessToken(ctx, accountId, forceRefresh ?? false),
   };
+  /** Erro de conta já engatilhado pelo gancho do envio nesta rodada (evita contar duas vezes). */
+  const reportedAccountErrors = new Map<string, GoogleErrorCode>();
   const pushService = createGooglePushService(core, {
     accessToken: (ctx, accountId) => tokenSource.accessToken(ctx, accountId, false),
     conflicts: conflictsService,
@@ -249,6 +259,15 @@ export function createGoogleMotor(core: Core, options: GoogleMotorOptions): Goog
     ...(options.client === undefined ? {} : { client: options.client }),
     logger,
     random,
+    // REV-3-03: `auth`/`insufficient_permissions` no envio viram `reconnect_required` + sino.
+    onAccountError: (ctx, accountId, code) => {
+      reportedAccountErrors.set(accountId, code);
+      reportAccountError(ctx, accountId, code);
+    },
+    // REV-3-11: item com erro permanente avisa no sino uma vez por código.
+    onItemError: (ctx, code) => {
+      notifyError(ctx, code);
+    },
   });
   const mirrorService = createGoogleMirrorService(core, {
     tokens: tokenSource,
@@ -448,13 +467,16 @@ export function createGoogleMotor(core: Core, options: GoogleMotorOptions): Goog
   }
 
   function recordSuccess(ctx: Ctx, accountId: string, result: 'ok' | 'partial'): void {
+    // REV-3-12: rodada parcial (orçamento, página retomável) reencadeia em 30 s; rodada
+    // completa espera o intervalo do polling (4.3).
+    const delay = result === 'partial' ? PARTIAL_RECHAIN_MS : GOOGLE_LIMITS.pollIntervalMs;
     writeAccountState(ctx, accountId, {
       lastSyncAt: ctx.now(),
       lastSyncResult: result,
       lastErrorCode: null,
       lastErrorAt: null,
       consecutiveFailures: 0,
-      nextAttemptAt: ctx.now() + GOOGLE_LIMITS.pollIntervalMs,
+      nextAttemptAt: ctx.now() + delay,
     });
   }
 
@@ -635,9 +657,39 @@ export function createGoogleMotor(core: Core, options: GoogleMotorOptions): Goog
           maxMs: 20_000,
         });
         result = addResult(result, pushCounters(push));
-        partial = partial || push.exhausted || push.busy;
+        // Sobrou linha vencida (orçamento de 25/20 s): a rodada é parcial e reencadeia em 30 s
+        // (4.3 e REV-3-12), mesmo que o laço tenha terminado cheio sem marcar `exhausted`.
+        partial = partial || push.exhausted || push.busy || push.accountError !== null;
+        if (!partial) {
+          const remaining = db
+            .select({ id: calendarOutbox.id })
+            .from(calendarOutbox)
+            .where(
+              and(
+                scoped(calendarOutbox, ctx.userId),
+                eq(calendarOutbox.accountId, account.id),
+                isNull(calendarOutbox.doneAt),
+                lte(calendarOutbox.nextAttemptAt, ctx.now()),
+              ),
+            )
+            .get();
+          partial = remaining !== undefined;
+        }
+        // Cinto do REV-3-03: o gancho cobre o caminho normal; o retorno cobre um chamador
+        // direto do serviço de envio. O mapa evita contar a mesma falha duas vezes.
+        const reported = reportedAccountErrors.get(account.id);
+        reportedAccountErrors.delete(account.id);
+        if (push.accountError !== null && reported !== push.accountError) {
+          reportAccountError(ctx, account.id, push.accountError);
+        }
+        if (push.accountError !== null) {
+          // A conta parou (reconectar/recuo): a puxada não tem por que continuar com o mesmo
+          // token e o `summarize` não pode apagar o estado de erro recém-gravado.
+          return result;
+        }
       }
       // 3) Puxar cada calendário escolhido, com o mesmo prazo da rodada.
+      let discoveredMirrors = 0;
       for (const calendar of selectedCalendars(ctx.userId, account.id)) {
         if (stopped()) {
           partial = true;
@@ -651,10 +703,12 @@ export function createGoogleMotor(core: Core, options: GoogleMotorOptions): Goog
           skipped: outcome.skipped,
           errors: outcome.errors,
         });
+        discoveredMirrors += outcome.mirrors;
         partial = partial || outcome.resumable;
       }
-      // 4) Espelho, só quando o job diário pediu (4.3).
-      if (!stopped() && runOptions.mirrors === true) {
+      // 4) Espelho: o job diário pede; uma série recém-descoberta entra na agenda na **mesma**
+      // rodada (REV-3-14), sem esperar o `google.mirror_refresh`.
+      if (!stopped() && (runOptions.mirrors === true || discoveredMirrors > 0)) {
         await mirrorService.refreshMirrors(ctx, account.id, { deadline });
       }
       summarize(ctx, account.id, result, partial);
@@ -765,14 +819,29 @@ export function createGoogleSyncPollJob(core: Core, motor: GoogleMotorService): 
         await motor.runOnce(ctx, { trigger: 'poll', accountId: account.id });
       } catch (error) {
         // Erro inesperado (banco, bug) não pode parar as outras contas: a tarefa registra e
-        // segue; o recuo da conta já foi gravado quando o erro era do Google.
+        // segue; o recuo da conta já foi gravado quando o erro era do Google. O texto da
+        // exceção passa pela redação do contrato 6.4 (SEG-3-07).
         core.logger.warn('Rodada do Google falhou na tarefa de polling.', {
           code: error instanceof GoogleApiError ? error.code : 'internal',
+          detail: redactErrorText(error),
           requestId: ctx.requestId,
         });
       }
     }
-    return { nextRunAt: ctx.now() + GOOGLE_LIMITS.pollIntervalMs };
+    // REV-3-12: rodada parcial deixa `next_attempt_at` em +30 s; o job acompanha o vencimento
+    // mais próximo em vez de empurrar tudo para +5 min. Conta sem cipher não entra (ficaria
+    // vencida para sempre e o job viraria laço).
+    const now = ctx.now();
+    const scheduled = connectedAccounts(core, ctx.userId, false, now)
+      .filter((account) => account.refreshTokenCipher !== null)
+      .map((account) => account.nextAttemptAt)
+      .filter((value): value is number => value !== null && value > now);
+    const earliest = scheduled.length === 0 ? null : Math.min(...scheduled);
+    const nextRunAt =
+      earliest === null
+        ? now + GOOGLE_LIMITS.pollIntervalMs
+        : Math.min(earliest, now + GOOGLE_LIMITS.pollIntervalMs);
+    return { nextRunAt };
   };
 }
 
@@ -901,12 +970,18 @@ export function createMirrorLookup(core: Core): GoogleMirrorLookup {
       if (remote === undefined) {
         return null;
       }
+      // SEG-3-06: sem conta conectada nada é enfileirado. A linha pendente criada aqui ficaria
+      // fantasma (o envio recusa com 409) e apareceria em `pendingPushes` até reconectar. A
+      // varredura de hash reenfileira se o dono reconectar e editar de novo.
+      const account = core.db
+        .select({ status: calendarAccounts.status, cipher: calendarAccounts.refreshTokenCipher })
+        .from(calendarAccounts)
+        .where(and(scoped(calendarAccounts, userId), eq(calendarAccounts.id, remote.accountId)))
+        .get();
+      if (account === undefined || account.status !== 'connected' || account.cipher === null) {
+        return null;
+      }
       return { accountId: remote.accountId, calendarId: calendar.id };
     },
   };
 }
-
-/**
- * Recalcula o `google_sync_hash` gravado depois de uma escrita local. O envio já atualiza o
- * hash; manter o banco coerente aqui evita uma varredura “achando” mudança onde não há.
- */

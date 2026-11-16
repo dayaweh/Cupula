@@ -1240,9 +1240,9 @@ export class FakeApi {
       calendars: {
         total: this.google.calendars.length,
         selected: this.google.calendars.filter((item) => item.isSelected).length,
-        readOnly: this.google.calendars.filter(
-          (item) => item.accessRole === 'reader' || item.accessRole === 'freeBusyReader',
-        ).length,
+        // O servidor conta `accessRole !== 'owner'` (services/google-accounts.ts): `writer` e
+        // `writerWithoutPrivateAccess` também não podem ser escolhidos (REV-3-17).
+        readOnly: this.google.calendars.filter((item) => item.accessRole !== 'owner').length,
       },
       pendingPushes: this.google.pendingPushes,
       unsupportedSeries: this.google.unsupportedSeries,
@@ -4196,6 +4196,25 @@ export class FakeApi {
       }
       const parsed = googleDisconnectInputSchema.safeParse(body);
       if (!parsed.success) return fail(400, 'validation_error', 'Pedido de desconexão inválido.');
+      // O servidor conta os eventos importados **vivos** dos calendários-espelho e, com
+      // `keepEvents = false`, apaga só eles (2.11 e REV-3-17). O espelho local existe para os
+      // dois lados: a linha em `calendars` (`origin: 'google'`) e o `localCalendarId` da lista
+      // remota; os dois entram.
+      const mirrorIds = new Set(
+        this.calendars
+          .filter((item) => item.deletedAt === null && item.origin === 'google')
+          .map((item) => item.id),
+      );
+      for (const remote of this.google.calendars) {
+        if (remote.localCalendarId !== null) mirrorIds.add(remote.localCalendarId);
+      }
+      const imported = this.events.filter(
+        (item) =>
+          item.deletedAt === null && item.origin === 'google' && mirrorIds.has(item.calendarId),
+      );
+      if (!parsed.data.keepEvents) {
+        for (const event of imported) event.deletedAt = this.now;
+      }
       this.google.status = 'disconnected';
       this.google.accountEmail = null;
       this.google.connectedAt = null;
@@ -4203,7 +4222,11 @@ export class FakeApi {
       this.google.error = null;
       this.google.nextPollAt = null;
       this.google.lastManualSyncAt = null;
-      return ok({ revoked: this.google.revokeAllowed, events: 0, kept: parsed.data.keepEvents });
+      return ok({
+        revoked: this.google.revokeAllowed,
+        events: imported.length,
+        kept: parsed.data.keepEvents,
+      });
     }
 
     if (route === 'GET /integrations/google/conflicts') {

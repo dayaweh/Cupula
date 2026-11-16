@@ -204,6 +204,22 @@ function requiredString(source: Record<string, unknown>, key: string): string {
   return value;
 }
 
+/** Valor de token da resposta do Google: ASCII imprimível, sem espaço, com teto (REV-3-22). */
+const RESPONSE_TOKEN_PATTERN = /^[\x21-\x7e]{1,2048}$/u;
+
+/**
+ * Token vindo do `/token` é entrada não confiável (6.3): ele vai para o cabeçalho
+ * `Authorization` de todas as chamadas seguintes. Formato fora do teto/do padrão é
+ * `server_error` e a conexão **não** grava token inválido (REV-3-22).
+ */
+function responseToken(source: Record<string, unknown>, key: string): string {
+  const value = requiredString(source, key);
+  if (!RESPONSE_TOKEN_PATTERN.test(value) || value.length > MAX_TOKEN) {
+    throw new GoogleApiError('server_error', { status: null, reason: null });
+  }
+  return value;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -212,17 +228,21 @@ function parseTokenSet(json: unknown, now: number): TokenSet {
   if (!isRecord(json)) {
     throw new GoogleApiError('server_error', { status: null, reason: null });
   }
-  const accessToken = requiredString(json, 'access_token');
+  const accessToken = responseToken(json, 'access_token');
   const expiresIn = json['expires_in'];
   const seconds =
     typeof expiresIn === 'number' && Number.isFinite(expiresIn) && expiresIn > 0
       ? expiresIn
       : DEFAULT_EXPIRES_IN_SECONDS;
   const refreshToken = json['refresh_token'];
+  const validRefresh =
+    typeof refreshToken === 'string' && refreshToken.length > 0
+      ? responseToken(json, 'refresh_token')
+      : null;
   const tokenType = json['token_type'];
   return {
     accessToken,
-    refreshToken: typeof refreshToken === 'string' && refreshToken.length > 0 ? refreshToken : null,
+    refreshToken: validRefresh,
     expiresAt: now + seconds * 1_000,
     scopes: scopesOf(json['scope']),
     tokenType: typeof tokenType === 'string' ? tokenType : 'Bearer',

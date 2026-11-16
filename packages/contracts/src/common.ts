@@ -244,7 +244,32 @@ export interface Page<T> {
   nextCursor: string | null;
 }
 
-/** Lista fechada de códigos de erro da API. */
+/**
+ * Códigos fechados da integração com o Google que o envelope de erro também aceita (fase 3,
+ * 5.1 e 6.7): a falha do Google responde `502` com o código da própria integração, e a tela
+ * já traduz os treze. `GOOGLE_ERROR_CODES` nasce em `google.ts` (5.2); esta lista é o mínimo
+ * para o envelope não depender dele (import cruzado entre `common.ts` e `google.ts`). O teste
+ * de `apps/server/src/routes/google.test.ts` confere que todos os códigos do Google passam
+ * por `errorEnvelopeSchema` — acrescentar um lá sem acrescentar aqui falha.
+ */
+const GOOGLE_ENVELOPE_ERROR_CODES = [
+  'not_configured',
+  'insufficient_permissions',
+  'quota',
+  'sync_token_expired',
+  'invalid_request',
+  'network',
+  'timeout',
+  'revoked',
+  'server_error',
+  'full_sync_incomplete',
+] as const;
+
+/**
+ * Lista fechada de códigos de erro da API. Os de `GOOGLE_ENVELOPE_ERROR_CODES` só aparecem
+ * na resposta `502` da integração (os três que já estavam aqui — `unauthorized`, `not_found`
+ * e `rate_limited` — coincidem com `GOOGLE_ERROR_CODES` e não se repetem).
+ */
 export const ERROR_CODES = [
   'validation_error',
   'unauthorized',
@@ -258,6 +283,7 @@ export const ERROR_CODES = [
   'payload_too_large',
   'integrity_error',
   'internal_error',
+  ...GOOGLE_ENVELOPE_ERROR_CODES,
 ] as const;
 export const errorCodeSchema = z.enum(ERROR_CODES);
 export type ErrorCode = z.infer<typeof errorCodeSchema>;
@@ -276,6 +302,17 @@ export const ERROR_HTTP_STATUS: Readonly<Record<ErrorCode, number>> = Object.fre
   payload_too_large: 413,
   integrity_error: 500,
   internal_error: 500,
+  // Falha do Google: o contrato 5.1 fixa `502` para a integração fora do ar.
+  not_configured: 502,
+  insufficient_permissions: 502,
+  quota: 502,
+  sync_token_expired: 502,
+  invalid_request: 502,
+  network: 502,
+  timeout: 502,
+  revoked: 502,
+  server_error: 502,
+  full_sync_incomplete: 502,
 });
 
 export const errorEnvelopeSchema = z.object({

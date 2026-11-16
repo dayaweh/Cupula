@@ -28,7 +28,7 @@ import {
 } from '../../../../test-support/google-fake-server.ts';
 import type { GoogleFakeServer } from '../../../../test-support/google-fake-server.ts';
 import { Core } from '../core.ts';
-import type { Ctx } from '../ctx.ts';
+import type { Ctx, Logger } from '../ctx.ts';
 import { createRegistry } from '../entities.ts';
 import { NotFoundError } from '../errors.ts';
 import { createGoogleCalendarClient } from '../google/client.ts';
@@ -72,6 +72,7 @@ let calendarRowId: string;
 let localCalendarId: string;
 let service: GoogleSyncPullService;
 let mirrors: UnsupportedSeriesInput[];
+let supported: string[];
 let conflictInputs: PullConflictInput[];
 let conflictWinner: 'local' | 'remote';
 
@@ -147,6 +148,7 @@ beforeEach(async () => {
     .run();
 
   mirrors = [];
+  supported = [];
   conflictInputs = [];
   conflictWinner = 'remote';
   service = buildService();
@@ -180,14 +182,22 @@ async function issueAccessToken(): Promise<void> {
 }
 
 function buildService(
-  input: { client?: GoogleCalendarClient; withoutConflicts?: boolean } = {},
+  input: {
+    client?: GoogleCalendarClient;
+    withoutConflicts?: boolean;
+    logger?: Logger;
+  } = {},
 ): GoogleSyncPullService {
   return createGoogleSyncPullService(core, {
     client: input.client ?? createGoogleCalendarClient({ endpoints: fake.endpoints }),
     tokens: { accessToken: () => Promise.resolve(FAKE_GOOGLE_ACCESS_TOKEN) },
+    ...(input.logger === undefined ? {} : { logger: input.logger }),
     mirror: {
       onUnsupportedSeries: (_ctx, item) => {
         mirrors.push(item);
+      },
+      onSupportedSeries: (_ctx, item) => {
+        supported.push(item.googleEventId);
       },
     },
     ...(input.withoutConflicts === true
@@ -1105,5 +1115,202 @@ describe('isolamento e aplicação isolada (6.6 e 4.3)', () => {
     expect(updated.googleEventId).toBe(fixture.id);
     expect(updated.googleSyncHash).toMatch(SHA256_HEX);
     expect(GOOGLE_ID.test(updated.googleEventId ?? '')).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------------------
+// Correções da revisão e da segurança na puxada
+// ---------------------------------------------------------------------------------------
+
+describe('correções da puxada (REV-3-06, REV-3-15, SEG-3-03 e SEG-3-04)', () => {
+  function masterAndInstance(instanceTitle: string): {
+    master: RemoteEvent;
+    instance: RemoteEvent;
+  } {
+    const master = remoteEvent('evt_master', {
+      summary: 'Série',
+      status: 'confirmed',
+      etag: '"r1"',
+      updated: '2026-11-16T12:00:00Z',
+      start: { dateTime: '2026-11-16T09:00:00-03:00', timeZone: 'America/Sao_Paulo' },
+      end: { dateTime: '2026-11-16T09:30:00-03:00', timeZone: 'America/Sao_Paulo' },
+      recurrence: ['RRULE:FREQ=DAILY;COUNT=3'],
+    });
+    const instance = remoteEvent('evt_master_20261117T120000Z', {
+      status: 'confirmed',
+      summary: instanceTitle,
+      etag: '"r2"',
+      updated: '2026-11-16T12:00:00Z',
+      recurringEventId: 'evt_master',
+      originalStartTime: {
+        dateTime: '2026-11-17T09:00:00-03:00',
+        timeZone: 'America/Sao_Paulo',
+      },
+      start: { dateTime: '2026-11-17T09:00:00-03:00', timeZone: 'America/Sao_Paulo' },
+      end: { dateTime: '2026-11-17T09:30:00-03:00', timeZone: 'America/Sao_Paulo' },
+    });
+    return { master, instance };
+  }
+
+  it('REV-3-06: instância remota não sobrescreve ocorrência com fila pendente', async () => {
+    const first = masterAndInstance('Ocorrência local');
+    const setup = stubClient({ pages: [page([first.master, first.instance], null, 'sync.1')] });
+    service = buildService({ client: setup.client });
+    await pullNow();
+
+    const masterRow = eventRow('evt_master');
+    const exception = exceptionRows(masterRow.id)[0];
+    expect(exception?.title).toBe('Ocorrência local');
+    if (exception === undefined) {
+      throw new Error('a exceção deveria existir');
+    }
+    const outboxId = addPendingOutbox(masterRow.id);
+    handle.db
+      .update(eventExceptions)
+      .set({ title: 'Editada na Cúpula', updatedAt: START + 60_000 })
+      .where(eq(eventExceptions.id, exception.id))
+      .run();
+
+    const later = masterAndInstance('Versão do Google');
+    const second = stubClient({ pages: [page([later.instance], null, 'sync.2')] });
+    service = buildService({ client: second.client });
+    const outcome = await pullNow();
+
+    expect(outcome.conflicts).toBe(1);
+    expect(exceptionRows(masterRow.id)[0]?.title).toBe('Editada na Cúpula');
+    expect(outboxRow(outboxId)?.doneAt).toBeNull();
+  });
+
+  it('REV-3-15: link_url é do Google; edição local só não dispara escrita nem conflito', async () => {
+    const fixture = fake.addEvent(PRIMARY, {
+      summary: 'Com Meet',
+      hangoutLink: 'https://meet.google.com/abc-defg-hij',
+      start: { dateTime: '2026-11-16T09:00:00-03:00', timeZone: 'America/Sao_Paulo' },
+      end: { dateTime: '2026-11-16T10:00:00-03:00', timeZone: 'America/Sao_Paulo' },
+    });
+    await pullNow();
+    const row = eventRow(fixture.id);
+    expect(row.linkUrl).toBe('https://meet.google.com/abc-defg-hij');
+    const activityBefore = activityCount();
+
+    // `link_url` não entra no corpo do `PATCH` nem na assinatura de conteúdo: editar localmente
+    // não pode criar conflito, revisão nova ou escrita (quem manda no campo é o Google).
+    handle.db
+      .update(events)
+      .set({ linkUrl: 'https://exemplo.test/outro' })
+      .where(eq(events.id, row.id))
+      .run();
+    await pullNow();
+
+    const unchanged = eventRow(fixture.id);
+    expect(unchanged.revision).toBe(row.revision);
+    expect(activityCount()).toBe(activityBefore);
+    expect(conflictInputs).toHaveLength(0);
+
+    // Mudança real do Google repõe o link remoto (o campo é da leitura).
+    const edit = createGoogleCalendarClient({ endpoints: fake.endpoints });
+    await edit.patchEvent({
+      calendarId: PRIMARY,
+      eventId: fixture.id,
+      accessToken: FAKE_GOOGLE_ACCESS_TOKEN,
+      body: {
+        summary: 'Com Meet (novo)',
+        description: null,
+        location: null,
+        start: { dateTime: '2026-11-16T09:00:00-03:00', timeZone: 'America/Sao_Paulo' },
+        end: { dateTime: '2026-11-16T10:00:00-03:00', timeZone: 'America/Sao_Paulo' },
+        status: 'confirmed',
+      },
+    });
+    await pullNow();
+
+    const after = eventRow(fixture.id);
+    expect(after.title).toBe('Com Meet (novo)');
+    expect(after.linkUrl).toBe('https://meet.google.com/abc-defg-hij');
+    expect(after.revision).toBe(row.revision + 1);
+  });
+
+  it('SEG-3-03: incremental acima de 40 páginas retoma da página gravada', async () => {
+    handle.db
+      .update(calendarAccountCalendars)
+      .set({ syncToken: 'tok.1', syncTokenAt: START })
+      .where(eq(calendarAccountCalendars.id, calendarRowId))
+      .run();
+    const pages = Array.from({ length: GOOGLE_LIMITS.fullSyncPages }, (_item, index) =>
+      page([], `inc.${String(index + 1)}`, null),
+    );
+    const first = stubClient({ pages });
+    service = buildService({ client: first.client });
+
+    const outcome = await pullNow();
+
+    expect(outcome.stopped).toBe('pages');
+    expect(outcome.resumable).toBe(true);
+    const state = accountCalendarRow();
+    expect(state.syncToken).toBe('tok.1');
+    expect(state.fullSyncPageToken).toBe(`inc.${String(GOOGLE_LIMITS.fullSyncPages)}`);
+
+    const second = stubClient({ pages: [page([], null, 'tok.2')] });
+    service = buildService({ client: second.client });
+    const resumed = await pullNow();
+
+    expect(second.listCalls[0]).toEqual({
+      pageToken: `inc.${String(GOOGLE_LIMITS.fullSyncPages)}`,
+      syncToken: 'tok.1',
+    });
+    expect(resumed.stopped).toBeNull();
+    expect(accountCalendarRow().syncToken).toBe('tok.2');
+    expect(accountCalendarRow().fullSyncPageToken).toBeNull();
+  });
+
+  it('REV-3-07: série que voltou a caber na gramática avisa o espelho para sair de cena', async () => {
+    const accepted = remoteEvent('evt_aceita', {
+      summary: 'Série aceita',
+      status: 'confirmed',
+      etag: '"r1"',
+      updated: '2026-11-16T12:00:00Z',
+      start: { dateTime: '2026-11-16T09:00:00-03:00', timeZone: 'America/Sao_Paulo' },
+      end: { dateTime: '2026-11-16T09:30:00-03:00', timeZone: 'America/Sao_Paulo' },
+      recurrence: ['RRULE:FREQ=DAILY;COUNT=3'],
+    });
+    const single = remoteEvent('evt_unico', {
+      summary: 'Evento único',
+      status: 'confirmed',
+      start: { dateTime: '2026-11-17T09:00:00-03:00', timeZone: 'America/Sao_Paulo' },
+      end: { dateTime: '2026-11-17T10:00:00-03:00', timeZone: 'America/Sao_Paulo' },
+    });
+    const stub = stubClient({ pages: [page([accepted, single], null, 'sync.1')] });
+    service = buildService({ client: stub.client });
+
+    await pullNow();
+
+    expect(supported).toEqual(['evt_aceita']);
+    expect(eventRow('evt_aceita').rrule).toBe('FREQ=DAILY;COUNT=3');
+  });
+
+  it('SEG-3-04: o aviso do espelho não grava o id do calendário remoto no log', async () => {
+    const lines: { message: string; fields: string }[] = [];
+    const logger: Logger = {
+      info: () => undefined,
+      error: () => undefined,
+      warn(message, fields) {
+        lines.push({ message, fields: JSON.stringify(fields ?? {}) });
+      },
+    };
+    const series = fake.addSeries(PRIMARY, {
+      summary: 'Plantão',
+      start: { dateTime: '2026-11-17T09:00:00-03:00', timeZone: 'America/Sao_Paulo' },
+      end: { dateTime: '2026-11-17T10:00:00-03:00', timeZone: 'America/Sao_Paulo' },
+      recurrence: ['RRULE:FREQ=DAILY;BYHOUR=7'],
+    });
+    service = buildService({ logger });
+
+    await pullNow();
+
+    expect(mirrors.map((item) => item.googleEventId)).toEqual([series.id]);
+    const raw = JSON.stringify(lines);
+    // O id do calendário `primary` é o e-mail da conta: não pode aparecer no log.
+    expect(raw).not.toContain(PRIMARY);
+    expect(raw).not.toContain('@');
   });
 });

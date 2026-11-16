@@ -13,6 +13,7 @@ import {
   feedWindow,
   firstDayOf,
   fromEventInput,
+  isIconFontRule,
   localDay,
   occurrenceEventId,
   parseOccurrenceEventId,
@@ -85,6 +86,14 @@ const task: AgendaOccurrence = {
 };
 
 const items: readonly AgendaOccurrence[] = [timed, allDay, task];
+
+/** Mesmo evento, agora importado do Google (`meta.origin`, 5.2 da fase 3). */
+const googleEvent: AgendaOccurrence = {
+  ...timed,
+  id: '0199c0de-0000-7000-8000-000000000004',
+  title: 'Consulta',
+  meta: { calendarId: CALENDAR_ID, origin: 'google' },
+};
 
 function styleElement(): HTMLStyleElement | null {
   return document.querySelector<HTMLStyleElement>('style[data-fullcalendar]');
@@ -234,9 +243,28 @@ describe('adaptador AgendaOccurrence ⇄ EventInput (7.3)', () => {
       icon: 'square-check',
       navigable: true,
       sourceId: null,
+      origin: 'local',
     });
+    // A origem do feed chega ao chip (fase 3, 7.4): só `google` ganha a nuvem.
+    expect(agendaPropsOf(toEventInput(googleEvent))?.origin).toBe('google');
     expect(agendaPropsOf({ id: 'x', extendedProps: {} })).toBeNull();
     expect(agendaPropsOf({ id: 'x', extendedProps: { agenda: { kind: 'evento' } } })).toBeNull();
+    expect(
+      agendaPropsOf({
+        id: 'x',
+        extendedProps: {
+          agenda: {
+            kind: 'task',
+            occurrenceAt: 0,
+            palette: 'green',
+            icon: 'square-check',
+            navigable: true,
+            sourceId: null,
+            origin: 'outra',
+          },
+        },
+      }),
+    ).toBeNull();
   });
 
   it('a janela do datesSet vira from/to em UTC ms para o feed', () => {
@@ -425,5 +453,60 @@ describe('spike P1: o <style> que o FullCalendar injeta', () => {
     );
     const after = rendered.container.querySelector('.fc-event');
     expect(after?.getAttribute('aria-label')).toBe(label('11:00–12:00'));
+  });
+});
+
+/**
+ * QA-3-02: o `@font-face` dos ícones não pode existir na folha em momento nenhum. A correção
+ * antiga (QA-2-13) removia depois de inserir, e o Chrome já tinha pedido a fonte `data:` — o
+ * console acusava `font-src 'self'` em toda abertura do calendário. Agora ele é descartado na
+ * inserção.
+ */
+describe('QA-3-02: o @font-face dos ícones é descartado na inserção', () => {
+  it('insertRule de fonte não cria regra e não deixa o índice do lote inválido', () => {
+    const style = document.createElement('style');
+    document.head.append(style);
+    const sheet = style.sheet;
+    if (sheet === null) throw new Error('O jsdom não criou a folha de estilo.');
+
+    const font =
+      '@font-face { font-family: "fcicons"; src: url("data:application/x-font-ttf;base64,AAE=") format("truetype"); }';
+    expect(isIconFontRule(font)).toBe(true);
+    expect(sheet.insertRule(font, 0)).toBe(-1);
+    expect(sheet.cssRules).toHaveLength(0);
+
+    // O FullCalendar conta as posições antes do lote; com uma regra a menos, o índice seguinte
+    // passa do fim. O filtro limita ao tamanho atual em vez de lançar `IndexSizeError`.
+    expect(sheet.insertRule('.fc-x { margin: 0; }', 4)).toBe(0);
+    expect(sheet.cssRules).toHaveLength(1);
+    expect([...sheet.cssRules].some((rule) => rule.cssText.startsWith('@font-face'))).toBe(false);
+    style.remove();
+  });
+});
+
+/**
+ * QA-3-04: a marca de espelhado da 7.4 precisa aparecer no chip da grade (mês, semana e dia),
+ * não só na agenda e no Início. O nome acessível do evento (7.6) continua trazendo o texto.
+ */
+describe('QA-3-04: marca de espelhado no chip da grade', () => {
+  it.each(['month', 'week', 'day'] as const)(
+    'visão %s: só o evento do Google ganha a nuvem',
+    (view) => {
+      const rendered = render(
+        <CalendarSurface items={[timed, googleEvent]} view={view} date="2026-11-15" />,
+      );
+      const marks = rendered.container.querySelectorAll('.fc-event [data-google-mark]');
+      expect(marks).toHaveLength(1);
+      const mark = marks[0];
+      expect(mark).toHaveAttribute('aria-label', 'do Google');
+      expect(mark?.querySelector('svg')).not.toBeNull();
+      expect(rendered.container.textContent).toContain('Consulta');
+      rendered.unmount();
+    },
+  );
+
+  it('evento local não ganha a marca no chip', () => {
+    const rendered = render(<CalendarSurface items={[timed]} view="month" date="2026-11-15" />);
+    expect(rendered.container.querySelectorAll('[data-google-mark]')).toHaveLength(0);
   });
 });

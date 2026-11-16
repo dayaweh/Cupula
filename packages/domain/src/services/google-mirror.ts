@@ -19,7 +19,6 @@ import type {
   CalendarAccountCalendar,
   CalendarEvent as EventRow,
   CalendarMirrorSeries,
-  CalendarOutboxOperation,
 } from '@cupula/db';
 import type { Core } from '../core.ts';
 import type { Ctx, Logger } from '../ctx.ts';
@@ -32,7 +31,11 @@ import { mapRemoteOccurrence } from '../google/map.ts';
 import type { LocalEventFields, MapContext, MappedRemote } from '../google/map.ts';
 import { contentSyncHash } from './google-conflicts.ts';
 import type { OutboxEnqueueInput } from './google-sync-push.ts';
-import type { UnsupportedSeriesInput, UnsupportedSeriesSink } from './google-sync-pull.ts';
+import type {
+  SupportedSeriesInput,
+  UnsupportedSeriesInput,
+  UnsupportedSeriesSink,
+} from './google-sync-pull.ts';
 import { userTimeZone } from './settings.ts';
 
 /**
@@ -141,6 +144,8 @@ export interface MirrorRefreshResult {
 }
 
 export interface GoogleMirrorService extends UnsupportedSeriesSink {
+  /** Série que voltou a caber na gramática: o espelho sai de cena (REV-3-07). */
+  onSupportedSeries(ctx: Ctx, input: SupportedSeriesInput): void;
   /**
    * Registra ou atualiza a série que a puxada (B3) encaminhou. Síncrono por contrato da
    * interface; a materialização é de `refreshSeries`/`refreshMirrors`.
@@ -168,8 +173,6 @@ export interface GoogleMirrorService extends UnsupportedSeriesSink {
    * evento único para `all`.
    */
   assertScopeEditable(ctx: Ctx, eventId: string, scope: EventScope): void;
-  /** Enfileira o estado atual da ocorrência no outbox do B4 (caminho rápido, 2.5). */
-  enqueueOccurrence(ctx: Ctx, eventId: string, operation: CalendarOutboxOperation): boolean;
 }
 
 // ---------------------------------------------------------------------------------------
@@ -504,11 +507,16 @@ export function createGoogleMirrorService(
     onUnsupportedSeries(ctx, input) {
       registerSeries(ctx, input);
     },
+    onSupportedSeries(ctx, input) {
+      const series = findSeriesForEvent(ctx.userId, input.localCalendarId, input.googleEventId);
+      if (series !== undefined) {
+        retireSeries(ctx, series, 'Série do Google passou a ser suportada pela Cúpula');
+      }
+    },
     refreshSeries,
     refreshMirrors,
     seriesOfEvent,
     assertScopeEditable,
-    enqueueOccurrence,
   };
 
   // -------------------------------------------------------------------------------------
@@ -724,6 +732,19 @@ export function createGoogleMirrorService(
     } catch (error) {
       if (!(error instanceof GoogleApiError)) {
         throw error;
+      }
+      if (error.status === 404 || error.status === 410 || error.code === 'not_found') {
+        // A série sumiu no Google (REV-3-07): tombstone da linha e das cópias sem envio
+        // pendente, com registro em `activity_log`. A rodada segue.
+        const removed = retireSeries(ctx, series, 'Série do Google apagada no Google');
+        return {
+          seriesId: series.id,
+          occurrences: 0,
+          removed,
+          skipped: 0,
+          error: null,
+          window,
+        };
       }
       // Por série em `last_error_code`; as outras continuam (4.5). Nada de texto do Google.
       recordSeriesError(ctx, series, error.code);
@@ -941,6 +962,41 @@ export function createGoogleMirrorService(
     return removed;
   }
 
+  /**
+   * Sai do modo espelho (REV-3-07): apaga logicamente a linha e as cópias materializadas sem
+   * envio pendente. Dois gatilhos: a regra voltou a caber na gramática (o dono consertou no
+   * Google) ou a série sumiu do Google (`404`/`410` de `instances`). Sem isso a tabela só
+   * cresce: regra consertada duplica a grade e série apagada deixa fantasmas.
+   */
+  function retireSeries(ctx: Ctx, series: CalendarMirrorSeries, summary: string): number {
+    const now = ctx.now();
+    const removed = removeMissingOccurrences(ctx, series, new Set<string>(), now);
+    core.mutate(
+      syncContext(ctx),
+      {
+        action: 'delete',
+        entityType: 'calendar_mirror_series',
+        entityId: series.id,
+        summary,
+        snapshot: () => null,
+        undoable: false,
+      },
+      () => {
+        db.update(calendarMirrorSeries)
+          .set(softDelete(now))
+          .where(
+            and(
+              eq(calendarMirrorSeries.userId, ctx.userId),
+              eq(calendarMirrorSeries.id, series.id),
+            ),
+          )
+          .run();
+      },
+    );
+    logger?.info('Série do Google saiu do modo espelho.', { reason: summary });
+    return removed;
+  }
+
   function removeOccurrence(ctx: Ctx, row: EventRow, now: number): void {
     core.mutate(
       syncContext(ctx),
@@ -1056,38 +1112,5 @@ export function createGoogleMirrorService(
     throw new ConflictError(
       'Série do Google com regra fora do formato da Cúpula — edite a série no Google.',
     );
-  }
-
-  function enqueueOccurrence(
-    ctx: Ctx,
-    eventId: string,
-    operation: CalendarOutboxOperation,
-  ): boolean {
-    const outbox = options.outbox;
-    if (outbox === undefined) {
-      throw new Error('Fila de saída do Google não configurada.');
-    }
-    const event = findEventAnyState(ctx.userId, eventId);
-    if (event === undefined) {
-      throw new NotFoundError('Evento não encontrado.');
-    }
-    const series = seriesOfEventRow(ctx, event);
-    if (series === null) {
-      return false;
-    }
-    return outbox.enqueue(ctx, {
-      accountId: series.accountId,
-      calendarId: series.calendarId,
-      eventId: event.id,
-      operation,
-    });
-  }
-
-  /** Série de uma linha de evento, sem exigir que a linha esteja viva (tombstone). */
-  function seriesOfEventRow(ctx: Ctx, row: EventRow): CalendarMirrorSeries | null {
-    if (row.origin !== 'google' || row.googleRecurringEventId === null) {
-      return null;
-    }
-    return findSeriesForEvent(ctx.userId, row.calendarId, row.googleRecurringEventId) ?? null;
   }
 }

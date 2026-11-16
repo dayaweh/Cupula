@@ -211,11 +211,16 @@ describe('grade de semana', () => {
     );
 
     // A linha do dia (lista de 360 px) é o `AgendaItem`, com a nuvem e o texto.
-    const marks = view.container.querySelectorAll('[data-google-mark]');
-    expect(marks).toHaveLength(1);
-    expect(marks[0]?.closest('button')?.getAttribute('aria-label')).toBe(
+    const marks = [...view.container.querySelectorAll('[data-google-mark]')];
+    // Duas marcas: a linha do dia e o chip da grade (QA-3-04 trouxe a marca para o chip).
+    expect(marks).toHaveLength(2);
+    const listMark = marks.find((mark) => mark.closest('.fc-event') === null);
+    const chipMark = marks.find((mark) => mark.closest('.fc-event') !== null);
+    expect(listMark?.closest('button')?.getAttribute('aria-label')).toBe(
       '09:00–10:00, Dentista, evento do calendário Pessoal, do Google',
     );
+    expect(chipMark?.getAttribute('aria-label')).toBe('do Google');
+    expect(chipMark?.querySelector('svg')).not.toBeNull();
 
     // A grade do FullCalendar desenha o título; a marca chega pelo nome acessível do bloco.
     const chip = eventsIn(view.container).find((element) =>
@@ -224,6 +229,8 @@ describe('grade de semana', () => {
     expect(chip?.getAttribute('aria-label')).toBe(
       '09:00–10:00, Dentista, evento do calendário Pessoal, do Google',
     );
+    // A hora vem uma vez só: o título da visão já a carrega e o chip não a repete (QA-3-04).
+    expect(chip?.textContent).toBe('09:00–10:00 Dentista');
   });
 
   it('clique no bloco abre a ocorrência certa', async () => {

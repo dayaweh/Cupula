@@ -700,3 +700,174 @@ describe('jobs do motor', () => {
     expect(core.db.select().from(notifications).all()).toEqual([]);
   });
 });
+
+// ---------------------------------------------------------------------------------------
+// Correções da revisão, da segurança e do QA (ponta a ponta)
+// ---------------------------------------------------------------------------------------
+
+describe('correções da fase 3 (REV-3-02, 03, 12, 14; SEG-3-06; QA-3-03 e 06)', () => {
+  function mirrorCalendarId(): string {
+    const mirror = core.db
+      .select()
+      .from(calendars)
+      .where(and(eq(calendars.userId, ctx.userId), eq(calendars.origin, 'google')))
+      .get();
+    if (mirror === undefined) {
+      throw new Error('faltou o calendário-espelho.');
+    }
+    return mirror.id;
+  }
+
+  it('REV-3-02: depois de reconectar, o primeiro envio usa o token novo', async () => {
+    await prepareMirrors();
+    const remote = addRemoteEvent({ summary: 'Evento que volta' });
+    await runRound();
+    const imported = localEventByTitle('Evento que volta');
+
+    // Desconectar revoga os tokens no Google; reconectar emite outros. O motor já tinha um
+    // access token em cache desta primeira rodada.
+    await services.googleAccounts.disconnect(ctx, { keepEvents: true });
+    await connect();
+
+    // A edição é feita depois de reconectar (o desconectar fecha a fila, 2.11).
+    services.events.update(ctx, imported.id, {
+      baseRevision: imported.revision,
+      title: 'Evento que volta (editado)',
+    });
+    expect(pendingOutbox()).toBe(1);
+
+    const result = await runRound();
+
+    expect(result.pushed).toBeGreaterThanOrEqual(1);
+    expect(pendingOutbox()).toBe(0);
+    const account = core.db.select().from(calendarAccounts).get();
+    expect(account).toMatchObject({ status: 'connected', lastErrorCode: null });
+    expect(fake.getEvent(PRIMARY, remote.id)?.summary).toBe('Evento que volta (editado)');
+  });
+
+  it('REV-3-03: 401 no envio marca reconectar e avisa no sino', async () => {
+    await prepareMirrors();
+    addRemoteEvent({ summary: 'Evento com 401' });
+    await runRound();
+    const imported = localEventByTitle('Evento com 401');
+    services.events.update(ctx, imported.id, {
+      baseRevision: imported.revision,
+      title: 'Evento com 401 (editado)',
+    });
+    fake.failNext({ status: 401 });
+
+    await runRound();
+
+    const account = core.db.select().from(calendarAccounts).get();
+    expect(account).toMatchObject({ status: 'reconnect_required', lastErrorCode: 'unauthorized' });
+    const items = services.notifications.list(ctx, { limit: 20, unreadOnly: true }).items;
+    expect(items.some((item) => item.link === '/configuracoes/integracoes')).toBe(true);
+    // A fila não se perde: a linha continua pendente para depois de reconectar.
+    expect(pendingOutbox()).toBe(1);
+  });
+
+  it('REV-3-12: rodada parcial reencadeia conta e job em 30 s', async () => {
+    await prepareMirrors();
+    // 30 eventos novos: o envio gasta os 25 de orçamento e para antes da fila vazia.
+    const calendarId = mirrorCalendarId();
+    for (let index = 0; index < 30; index += 1) {
+      services.events.create(ctx, {
+        calendarId,
+        title: `Envio ${String(index)}`,
+        allDay: false,
+        startAt: EVENT_START + index * 60_000,
+        endAt: EVENT_END + index * 60_000,
+        timeZone: TZ,
+      });
+    }
+    expect(pendingOutbox()).toBe(30);
+    core.db.update(calendarAccounts).set({ nextAttemptAt: 0 }).run();
+
+    const job = createGoogleSyncPollJob(core, services.googleSync);
+    const outcome = await job(
+      {
+        id: 'job-poll',
+        kind: GOOGLE_SYNC_POLL_JOB_KIND,
+        userId: ctx.userId,
+        payload: null,
+        attempts: 1,
+      },
+      ctx,
+    );
+
+    const account = core.db.select().from(calendarAccounts).get();
+    expect(account?.lastSyncResult).toBe('partial');
+    expect(account?.nextAttemptAt).toBe(ctx.now() + 30_000);
+    expect(outcome?.nextRunAt).toBe(ctx.now() + 30_000);
+    expect(pendingOutbox()).toBe(5);
+  });
+
+  it('QA-3-03/REV-3-14: a rodada que descobre a série espelho já materializa', async () => {
+    await prepareMirrors();
+    const series = fake.addSeries(PRIMARY, {
+      summary: 'Plantão',
+      start: fakeTime(EVENT_START),
+      end: fakeTime(EVENT_START + HOUR),
+      recurrence: ['RRULE:FREQ=DAILY;BYHOUR=7'],
+    });
+    fake.addException(PRIMARY, series.id, {
+      originalStartTime: fakeTime(EVENT_START + 24 * HOUR),
+      status: 'confirmed',
+      start: fakeTime(EVENT_START + 24 * HOUR),
+      end: fakeTime(EVENT_START + 25 * HOUR),
+    });
+
+    await runRound();
+
+    const occurrences = core.db
+      .select()
+      .from(events)
+      .where(
+        and(
+          eq(events.userId, ctx.userId),
+          eq(events.calendarId, mirrorCalendarId()),
+          eq(events.googleRecurringEventId, series.id),
+        ),
+      )
+      .all();
+    expect(occurrences).toHaveLength(1);
+    expect(occurrences[0]?.deletedAt).toBeNull();
+    expect(services.googleAccounts.status(ctx).unsupportedSeries).toBe(1);
+  });
+
+  it('SEG-3-06: com a conta desconectada, editar não cria fila fantasma', async () => {
+    await prepareMirrors();
+    addRemoteEvent({ summary: 'Evento offline' });
+    await runRound();
+    const imported = localEventByTitle('Evento offline');
+    await services.googleAccounts.disconnect(ctx, { keepEvents: true });
+
+    services.events.update(ctx, imported.id, {
+      baseRevision: imported.revision,
+      title: 'Evento offline (editado sem conta)',
+    });
+
+    expect(pendingOutbox()).toBe(0);
+    expect(services.googleAccounts.status(ctx).pendingPushes).toBe(0);
+  });
+
+  it('QA-3-06: reconectar depois de "desconectar apagando" reimporta os eventos', async () => {
+    await prepareMirrors();
+    const remote = addRemoteEvent({ summary: 'Volta depois da desconexão' });
+    await runRound();
+    const imported = localEventByTitle('Volta depois da desconexão');
+    const removed = await services.googleAccounts.disconnect(ctx, { keepEvents: false });
+    expect(removed).toMatchObject({ events: 1, kept: false });
+    expect(
+      core.db.select().from(events).where(eq(events.id, imported.id)).get()?.deletedAt,
+    ).not.toBeNull();
+
+    await connect();
+    await runRound();
+
+    const revived = core.db.select().from(events).where(eq(events.id, imported.id)).get();
+    expect(revived?.deletedAt).toBeNull();
+    expect(revived?.googleEventId).toBe(remote.id);
+    expect(revived?.title).toBe('Volta depois da desconexão');
+  });
+});

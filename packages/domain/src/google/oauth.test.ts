@@ -8,6 +8,7 @@ import {
 } from '../../../../test-support/google-fake-server.ts';
 import type { GoogleFakeServer } from '../../../../test-support/google-fake-server.ts';
 import { ValidationError } from '../errors.ts';
+import { GoogleApiError } from './errors.ts';
 import { buildAuthorizationUrl, exchangeCode, refreshAccessToken, revokeToken } from './oauth.ts';
 import type { TokenSet } from './oauth.ts';
 
@@ -166,6 +167,43 @@ describe('exchangeCode (2.2, passo 4)', () => {
       }),
     ).rejects.toBeInstanceOf(ValidationError);
     expect(fake.countRequests()).toBe(0);
+  });
+
+  it('REV-3-22: token da resposta fora do teto/formato vira server_error', async () => {
+    const code = fake.authorize({ codeVerifier: VERIFIER, redirectUri: FAKE_GOOGLE_REDIRECT_URI });
+    const response = (body: unknown): typeof fetch => {
+      return () =>
+        Promise.resolve(
+          new Response(JSON.stringify(body), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          }),
+        );
+    };
+    const oversized = response({ access_token: 'a'.repeat(4_096), expires_in: 3_600 });
+    await expect(
+      exchangeCode({
+        code,
+        codeVerifier: VERIFIER,
+        redirectUri: FAKE_GOOGLE_REDIRECT_URI,
+        clientId: FAKE_GOOGLE_CLIENT_ID,
+        clientSecret: FAKE_GOOGLE_CLIENT_SECRET, // scan-secrets: allow (identificador, não é valor)
+        endpoints: fake.endpoints,
+        fetch: oversized,
+      }),
+    ).rejects.toBeInstanceOf(GoogleApiError);
+    const withControl = response({ access_token: 'abc\u0000def', expires_in: 3_600 });
+    await expect(
+      exchangeCode({
+        code,
+        codeVerifier: VERIFIER,
+        redirectUri: FAKE_GOOGLE_REDIRECT_URI,
+        clientId: FAKE_GOOGLE_CLIENT_ID,
+        clientSecret: FAKE_GOOGLE_CLIENT_SECRET, // scan-secrets: allow (identificador, não é valor)
+        endpoints: fake.endpoints,
+        fetch: withControl,
+      }),
+    ).rejects.toBeInstanceOf(GoogleApiError);
   });
 });
 

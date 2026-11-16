@@ -84,4 +84,42 @@ describe('marca de espelhado', () => {
       updatedAt: 10,
     });
   });
+
+  it('série espelho: `googleRecurringEventId` preenchido vira `instance` (REV-3-08)', () => {
+    const detail = {
+      origin: 'google' as const,
+      updatedAt: 10,
+      googleRecurringEventId: 'serie-1',
+      externalUpdatedAt: 20,
+    };
+
+    expect(googleMirrorOf(detail)).toEqual({ kind: 'instance', updatedAt: 20 });
+  });
+
+  it('evento comum usa a data remota quando existe e a local quando não (7.4)', () => {
+    expect(
+      googleMirrorOf({
+        origin: 'google',
+        updatedAt: 10,
+        googleRecurringEventId: null,
+        externalUpdatedAt: 30,
+      }),
+    ).toEqual({ kind: 'event', updatedAt: 30 });
+    // `googleRecurringEventId: null` é evento único; `externalUpdatedAt` nulo cai no local.
+    expect(
+      googleMirrorOf({
+        origin: 'google',
+        updatedAt: 10,
+        googleRecurringEventId: null,
+        externalUpdatedAt: null,
+      }),
+    ).toEqual({ kind: 'event', updatedAt: 10 });
+  });
+
+  it('detalhe sem os campos opcionais do Google continua sendo evento único', () => {
+    expect(googleMirrorOf({ origin: 'google', updatedAt: 5 })).toEqual({
+      kind: 'event',
+      updatedAt: 5,
+    });
+  });
 });

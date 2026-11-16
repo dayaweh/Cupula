@@ -31,6 +31,8 @@ import { Core } from '../core.ts';
 import { silentLogger } from '../ctx.ts';
 import type { Ctx } from '../ctx.ts';
 import { createRegistry } from '../entities.ts';
+import type { GoogleCalendarClient, RemoteEvent } from '../google/client.ts';
+import { GoogleApiError } from '../google/errors.ts';
 import { cleanup, openVault, rawHandle } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
 import { createGoogleConflictsService } from './google-conflicts.ts';
@@ -843,3 +845,238 @@ describe('fila como estado (2.5) e isolamento (6.6)', () => {
 async function runPushWith(otherAccountId: string): Promise<PushOutcome> {
   return push.pushOutbox(ctx, otherAccountId);
 }
+
+// ---------------------------------------------------------------------------------------
+// Correções da revisão e da segurança no envio
+// ---------------------------------------------------------------------------------------
+
+describe('correções do envio (REV-3-01, 04, 05, 11 e 13)', () => {
+  function seedSeries(seriesId: string): string {
+    const id = insertLocalEvent({
+      title: 'Diária',
+      rrule: 'FREQ=DAILY;COUNT=3',
+      googleEventId: seriesId,
+      googleEtag: '"r1"',
+    });
+    fake.addSeries(PRIMARY, {
+      id: seriesId,
+      summary: 'Diária',
+      start: fakeTime(EVENT_START),
+      end: fakeTime(EVENT_END),
+      recurrence: ['RRULE:FREQ=DAILY;COUNT=3'],
+    });
+    return id;
+  }
+
+  function insertOverride(
+    seriesId: string,
+    instant: number,
+    title = 'Ocorrência alterada',
+  ): string {
+    const id = newId();
+    handle.db
+      .insert(eventExceptions)
+      .values({
+        id,
+        userId: ctx.userId,
+        createdAt: START,
+        updatedAt: START,
+        eventId: seriesId,
+        recurrenceAt: instant,
+        kind: 'override',
+        startAt: instant,
+        endAt: instant + 3_600_000,
+        allDay: false,
+        title,
+        timeZone: TZ,
+        status: 'confirmed',
+        origin: 'local',
+      })
+      .run();
+    return id;
+  }
+
+  function compactUtc(instant: number): string {
+    return new Date(instant)
+      .toISOString()
+      .replace(/[-:]/gu, '')
+      .replace(/\.\d{3}Z$/u, 'Z');
+  }
+
+  function patchRequests(): FakeRequest[] {
+    return fake.requests.filter((request) => request.method === 'PATCH');
+  }
+
+  it('REV-3-01: série editada para não repetir limpa a recurrence no Google', async () => {
+    const id = seedSeries('series_1');
+    const exceptionId = insertOverride(id, EVENT_START + DAY);
+    // O dono desmarca a repetição na Cúpula (`events.update` com `rrule: null`).
+    handle.db.update(events).set({ rrule: null }).where(eq(events.id, id)).run();
+    expect(enqueue(id)).toBe(true);
+
+    const outcome = await runPush();
+    expect(outcome.pushed).toBe(1);
+    expect(outcome.errors).toBe(0);
+
+    const masterPatch = patchRequests().find((request) =>
+      request.path.endsWith('/events/series_1'),
+    );
+    expect(masterPatch).toBeDefined();
+    // `recurrence: []` é o que limpa a regra: `PATCH` sem o campo preservaria a antiga.
+    const masterBody = masterPatch === undefined ? {} : requestJson(masterPatch);
+    expect(masterBody).toMatchObject({ recurrence: [] });
+    expect(fake.getEvent(PRIMARY, 'series_1')?.recurrence ?? []).toEqual([]);
+    // As exceções da série deixaram de existir junto com a regra.
+    expect(exceptionRow(exceptionId)?.deletedAt).not.toBeNull();
+    // A puxada seguinte não encontra regra nenhuma e nada volta para a fila.
+    expect(enqueue(id)).toBe(false);
+    expect(pendingRows()).toHaveLength(0);
+  });
+
+  it('REV-3-04: 410 na instância cai no modo autônomo em vez de erro permanente', async () => {
+    const id = seedSeries('series_1');
+    const instant = EVENT_START + DAY;
+    const exceptionId = insertOverride(id, instant);
+    const instanceId = `series_1_${compactUtc(instant)}`;
+    expect(enqueue(id)).toBe(true);
+    // Só o `PATCH` da instância recebe 410; o da série passa.
+    fake.failNext({ status: 410, reason: 'deleted', method: 'PATCH', pathIncludes: instanceId });
+
+    const outcome = await runPush();
+
+    expect(outcome.errors).toBe(0);
+    expect(outcome.pushed).toBe(1);
+    const exception = exceptionRow(exceptionId);
+    expect(exception?.googleEventId).not.toBeNull();
+    expect(exception?.googleEventId).not.toBe(instanceId);
+    expect(pendingRows()).toHaveLength(0);
+  });
+
+  it('REV-3-05: 412 de ocorrência com o Google mais recente registra conflito e o remoto vence', async () => {
+    const id = seedSeries('series_1');
+    const instant = EVENT_START + DAY;
+    const exceptionId = insertOverride(id, instant);
+    const instanceId = `series_1_${compactUtc(instant)}`;
+    // A exceção local já conhece a instância, com `etag` velho: o `PATCH` vai bater em 412.
+    handle.db
+      .update(eventExceptions)
+      .set({ googleEventId: instanceId, googleEtag: '"r0"' })
+      .where(eq(eventExceptions.id, exceptionId))
+      .run();
+    fake.addException(PRIMARY, 'series_1', {
+      originalStartTime: fakeTime(instant),
+      status: 'confirmed',
+      summary: 'Versão antiga',
+      start: fakeTime(instant),
+      end: fakeTime(instant + 3_600_000),
+    });
+    // O Google edita a ocorrência depois da última sincronização.
+    fake.advance(60_000);
+    const token = fake.getTokens().access.at(-1) ?? '';
+    const patched = await fetch(
+      `${fake.endpoints.api}/calendars/${encodeURIComponent(PRIMARY)}/events/${encodeURIComponent(instanceId)}`,
+      {
+        method: 'PATCH',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ summary: 'Google mudou a ocorrência' }),
+      },
+    );
+    expect(patched.status).toBe(200);
+    expect(enqueue(id)).toBe(true);
+
+    const outcome = await runPush();
+
+    expect(outcome.conflicts).toBe(1);
+    const registered = conflictList()[0];
+    expect(registered).toMatchObject({
+      winner: 'remote',
+      reason: 'precondition_failed',
+      eventId: id,
+    });
+    expect(registered?.fields).toContain('title');
+    expect(exceptionRow(exceptionId)?.title).toBe('Google mudou a ocorrência');
+    expect(pendingRows()).toHaveLength(0);
+  });
+
+  it('REV-3-11: erro permanente de item chama o aviso uma vez por código', async () => {
+    const codes: string[] = [];
+    const reporting = createGooglePushService(core, {
+      accessToken: () => Promise.resolve(FAKE_GOOGLE_ACCESS_TOKEN),
+      endpoints: fake.endpoints,
+      conflicts,
+      random: () => 0.5,
+      onItemError: (_ctx, code) => codes.push(code),
+    });
+    const id = insertLocalEvent({ title: 'Item inválido' });
+    reporting.enqueue(ctx, {
+      accountId,
+      calendarId: googleLocalCalendarId,
+      eventId: id,
+      operation: 'upsert',
+    });
+    fake.failNext({ status: 400, reason: 'invalid' });
+
+    const outcome = await reporting.pushOutbox(ctx, accountId);
+
+    expect(outcome.errors).toBe(1);
+    expect(codes).toEqual(['invalid_request']);
+  });
+
+  it('REV-3-13: 409 duplicate sem o iCalUID esperado não adota outro evento nem faz PATCH', async () => {
+    const other: RemoteEvent = {
+      id: 'evt_de_terceiro',
+      etag: '"r9"',
+      updated: '2026-11-16T12:00:00Z',
+      status: 'confirmed',
+      eventType: 'default',
+      summary: 'Evento de terceiro',
+      description: null,
+      location: null,
+      hangoutLink: null,
+      start: { dateTime: '2026-11-16T09:00:00-03:00', timeZone: TZ },
+      end: { dateTime: '2026-11-16T10:00:00-03:00', timeZone: TZ },
+      recurrence: null,
+      recurringEventId: null,
+      originalStartTime: null,
+      reminders: null,
+      iCalUID: 'outro@exemplo.local',
+      extendedProperties: null,
+    };
+    let patchCalls = 0;
+    const client: GoogleCalendarClient = {
+      listCalendars: () => Promise.reject(new Error('não usado')),
+      listEvents: () =>
+        Promise.resolve({ items: [other], nextPageToken: null, nextSyncToken: null }),
+      getEvent: () => Promise.resolve(null),
+      insertEvent: () =>
+        Promise.reject(new GoogleApiError('invalid_request', { status: 409, reason: 'duplicate' })),
+      patchEvent: () => {
+        patchCalls += 1;
+        return Promise.reject(new Error('não deveria fazer PATCH'));
+      },
+      deleteEvent: () => Promise.reject(new Error('não usado')),
+      listInstances: () => Promise.resolve([]),
+    };
+    const isolated = createGooglePushService(core, {
+      accessToken: () => Promise.resolve(FAKE_GOOGLE_ACCESS_TOKEN),
+      client,
+      conflicts,
+      random: () => 0.5,
+    });
+    const id = insertLocalEvent({ title: 'Sem par no Google' });
+    isolated.enqueue(ctx, {
+      accountId,
+      calendarId: googleLocalCalendarId,
+      eventId: id,
+      operation: 'upsert',
+    });
+
+    const outcome = await isolated.pushOutbox(ctx, accountId);
+
+    expect(patchCalls).toBe(0);
+    expect(outcome.errors).toBe(1);
+    expect(eventRow(id)?.googleEventId).toBeNull();
+    expect(pendingRows()).toHaveLength(0);
+    expect(outboxRows()[0]?.lastErrorCode).toBe('invalid_request');
+  });
+});

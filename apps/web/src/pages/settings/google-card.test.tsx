@@ -91,6 +91,8 @@ describe('cartão do Google: estados da 7.3', () => {
 
     expect(screen.getByText(/GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET/)).toBeInTheDocument();
     expect(screen.getByText('README.md')).toBeInTheDocument();
+    // REV-3-18 foi encerrado pelo dono do produto: o app não serve o README.md, então o
+    // cartão nomeia o arquivo sem link. A 7.3 fica atendida pelo texto, não por um `<a>`.
     expect(screen.queryByRole('link', { name: /README/ })).toBeNull();
     const button = screen.getByRole('button', { name: 'Conectar Google' });
     expect(button).toBeDisabled();

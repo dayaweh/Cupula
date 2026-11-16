@@ -26,20 +26,31 @@ export type GoogleMirrorKind = 'event' | 'instance';
 export interface GoogleMirror {
   readonly kind: GoogleMirrorKind;
   /**
-   * Última alteração do registro. O contrato da fase 3 ainda não devolve o `updated` do Google
-   * no detalhe do evento; quando devolver, este campo passa a ser a data remota da 7.4.
+   * Última alteração do registro: o `updated` do Google (`externalUpdatedAt`) quando existe,
+   * senão o `updatedAt` local. É a data da 7.4, não a da última escrita na Cúpula.
    */
   readonly updatedAt: number;
 }
 
+/**
+ * O que a decisão precisa do detalhe: os campos que a fase 3 (B6) acrescentou a `EventDetail`
+ * (`externalUpdatedAt` e `googleRecurringEventId`), mais a origem.
+ */
+export type GoogleMirrorSource = Pick<
+  EventDetail,
+  'origin' | 'updatedAt' | 'externalUpdatedAt' | 'googleRecurringEventId'
+>;
+
 /** Detalhe do evento → marca de espelhado; `null` em evento local (7.4). */
-export function googleMirrorOf(
-  event: Pick<EventDetail, 'origin' | 'updatedAt'>,
-): GoogleMirror | null {
+export function googleMirrorOf(event: GoogleMirrorSource): GoogleMirror | null {
   if (event.origin !== 'google') return null;
-  // `kind: 'instance'` depende do vínculo com a série-mãe (`google_recurring_event_id`), que o
-  // contrato ainda não expõe. O dia em que expuser, a decisão fica aqui, num lugar só.
-  return { kind: 'event', updatedAt: event.updatedAt };
+  // 2.8: `rrule` nulo + `googleRecurringEventId` preenchido é a ocorrência materializada de
+  // uma série fora da gramática; nulo nos dois é evento único (ou série importada comum).
+  const recurringId = event.googleRecurringEventId ?? null;
+  return {
+    kind: recurringId === null ? 'event' : 'instance',
+    updatedAt: event.externalUpdatedAt ?? event.updatedAt,
+  };
 }
 
 export interface GoogleMirrorMarkProps {

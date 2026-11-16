@@ -852,6 +852,10 @@ export class Vault {
           .run();
       },
     );
+    // SEG-3-08: bloquear = esquecer o access token do Google por enquanto. O cofre continua
+    // aberto (o job de polling segue rodando), então o próximo poll renova o token: custa um
+    // `refresh` e tira da memória um segredo que ninguém precisa enquanto a tela está travada.
+    open.services.googleAccounts.dispose();
   }
 
   /** Desbloqueia a sessão conferindo a senha (sujeito ao limite de tentativas). */

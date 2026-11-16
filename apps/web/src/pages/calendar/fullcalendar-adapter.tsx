@@ -5,6 +5,7 @@ import type {
   DayCellMountArg,
   EventChangeArg,
   EventClickArg,
+  EventContentArg,
   EventInput,
   EventMountArg,
   FormatterInput,
@@ -20,9 +21,11 @@ import type {
   AgendaIconName,
   AgendaKind,
   AgendaOccurrence,
+  AgendaOrigin,
   CalendarPalette,
 } from '@cupula/contracts';
 import { AGENDA_KINDS } from '@cupula/contracts';
+import { useT } from '@cupula/i18n/react';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 
 /**
@@ -101,6 +104,11 @@ export interface AgendaEventProps {
   readonly icon: AgendaIconName;
   readonly navigable: boolean;
   readonly sourceId: string | null;
+  /**
+   * Quem manda no registro (`meta.origin`, 5.2 da fase 3). `google` ganha a nuvem no chip
+   * da grade (7.4); ausente continua sendo `local`, como na fase 2.
+   */
+  readonly origin: AgendaOrigin;
 }
 
 /**
@@ -192,6 +200,8 @@ export function toEventInput(occurrence: AgendaOccurrence): EventInput {
     icon: occurrence.icon,
     navigable: occurrence.navigable,
     sourceId: occurrence.sourceId,
+    // Só o provedor de eventos preenche `meta.origin` (5.2 da fase 3); ausente = local.
+    origin: occurrence.meta.origin ?? 'local',
   };
   const allDay = occurrence.allDay;
   return {
@@ -220,12 +230,13 @@ export function agendaPropsOf(input: EventInput): AgendaEventProps | null {
   if (!isRecord(extended)) return null;
   const agenda: unknown = extended.agenda;
   if (!isRecord(agenda)) return null;
-  const { kind, occurrenceAt, palette, icon, navigable, sourceId } = agenda;
+  const { kind, occurrenceAt, palette, icon, navigable, sourceId, origin } = agenda;
   if (typeof kind !== 'string' || !KIND_SET.has(kind)) return null;
   if (typeof occurrenceAt !== 'number' || !Number.isSafeInteger(occurrenceAt)) return null;
   if (typeof palette !== 'string' || typeof icon !== 'string') return null;
   if (typeof navigable !== 'boolean') return null;
   if (sourceId !== null && typeof sourceId !== 'string') return null;
+  if (origin !== undefined && origin !== 'local' && origin !== 'google') return null;
   return {
     kind: kind as AgendaKind,
     occurrenceAt,
@@ -233,6 +244,7 @@ export function agendaPropsOf(input: EventInput): AgendaEventProps | null {
     icon: icon as AgendaIconName,
     navigable,
     sourceId,
+    origin: origin ?? 'local',
   };
 }
 
@@ -240,6 +252,117 @@ export function agendaPropsOf(input: EventInput): AgendaEventProps | null {
 export function fromEventInput(input: { readonly id?: string | undefined }): OccurrenceRef | null {
   return input.id === undefined ? null : parseOccurrenceEventId(input.id);
 }
+
+/**
+ * Nuvem do contrato 7.2 (o mesmo desenho do `Cloud` do `lucide-react`) desenhada com DOM
+ * puro, porque o conteúdo do chip do FullCalendar não é React. `aria-hidden` fica por conta
+ * do nome acessível do evento, que já termina em "do Google" (7.6).
+ */
+function cloudIcon(): SVGSVGElement {
+  const namespace = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(namespace, 'svg');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '2');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('class', 'size-3.5 shrink-0');
+  const path = document.createElementNS(namespace, 'path');
+  path.setAttribute('d', 'M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z');
+  svg.append(path);
+  return svg;
+}
+
+/** Resultado do `eventContent`: conteúdo próprio ou `true` para o padrão do FullCalendar. */
+export type EventContentResult = true | { readonly domNodes: Node[] };
+
+/**
+ * Conteúdo do chip da grade (7.4 e QA-3-04): `true` mantém o desenho padrão do FullCalendar em
+ * evento local — a nuvem só entra no evento do Google, e o resto da grade não muda. No Google,
+ * o título que a visão já montou (nas visões de mês, semana e dia ele começa pela hora de
+ * parede em pt-BR) vem precedido da nuvem discreta. O nome acessível do evento é do adaptador
+ * (`eventLabel`, 7.6) e já traz "do Google"; aqui a nuvem é só o indício visual — nunca cor.
+ */
+export function eventContentOf(
+  arg: Pick<EventContentArg, 'event'>,
+  googleLabel: string,
+): EventContentResult {
+  const props = agendaPropsOf({ id: arg.event.id, extendedProps: arg.event.extendedProps });
+  if (props?.origin !== 'google') return true;
+  const row = document.createElement('div');
+  row.className = 'flex min-w-0 items-center gap-1';
+  const mark = document.createElement('span');
+  mark.setAttribute('data-google-mark', '');
+  mark.setAttribute('role', 'img');
+  mark.setAttribute('aria-label', googleLabel);
+  mark.className = 'inline-flex shrink-0 items-center text-ink-3';
+  mark.append(cloudIcon());
+  row.append(mark);
+  const text = document.createElement('span');
+  text.className = 'min-w-0 truncate';
+  // Sem `timeText`: as visões já põem a hora pt-BR no título e escondem a hora do FullCalendar
+  // (que sairia em inglês). Repetir aqui duplicaria o horário no chip.
+  text.textContent = arg.event.title;
+  row.append(text);
+  return { domNodes: [row] };
+}
+
+/** Regra `@font-face` dos ícones (`fcicons`, `data:`): a que a CSP `font-src 'self'` bloqueia. */
+export function isIconFontRule(rule: string): boolean {
+  return /^@font-face\b[\s\S]*\b(?:fcicons|data:)/iu.test(rule);
+}
+
+let restoreIconFontRuleFilter: (() => void) | null = null;
+
+/** Assinatura de `CSSStyleSheet.insertRule`, para recuperar o original sem `any`. */
+type InsertRule = (this: CSSStyleSheet, rule: string, index?: number) => number;
+
+function isInsertRule(value: unknown): value is InsertRule {
+  return typeof value === 'function';
+}
+
+/**
+ * Descarta o `@font-face` dos ícones **na inserção** (QA-3-02).
+ *
+ * O FullCalendar injeta o CSS por `CSSStyleSheet.insertRule`, depois de anexar o `<style>` ao
+ * documento. Remover a regra num `useLayoutEffect` (a correção do QA-2-13) chegava tarde: o
+ * Chrome já tinha pedido a fonte `data:` e acusava violação de `font-src 'self'` no console em
+ * toda abertura do calendário. Filtrando na inserção, a regra nunca existe na folha. O índice
+ * é limitado ao tamanho atual da folha porque o chamador conta as posições antes do lote — sem
+ * isso, o `insertRule` seguinte lançaria `IndexSizeError`. A CSP **não** é afrouxada.
+ *
+ * Devolve a restauração do `insertRule` original; o módulo instala uma vez, no import.
+ */
+export function installIconFontRuleFilter(): () => void {
+  if (restoreIconFontRuleFilter !== null) return restoreIconFontRuleFilter;
+  if (typeof CSSStyleSheet === 'undefined') return () => undefined;
+  const proto = CSSStyleSheet.prototype;
+  const descriptor = Object.getOwnPropertyDescriptor(proto, 'insertRule');
+  if (descriptor === undefined || !isInsertRule(descriptor.value)) return () => undefined;
+  const original: InsertRule = descriptor.value;
+  proto.insertRule = function insertRuleWithoutIconFont(
+    this: CSSStyleSheet,
+    rule: string,
+    index?: number,
+  ): number {
+    if (isIconFontRule(rule)) return -1;
+    const target =
+      index === undefined ? this.cssRules.length : Math.min(index, this.cssRules.length);
+    return original.call(this, rule, target);
+  };
+  const restore = (): void => {
+    proto.insertRule = original;
+    restoreIconFontRuleFilter = null;
+  };
+  restoreIconFontRuleFilter = restore;
+  return restore;
+}
+
+// Instalado no import: o `componentDidMount` do FullCalendar (filho) insere as regras antes de
+// qualquer efeito do adaptador, então o filtro precisa estar pronto antes da primeira renderização.
+installIconFontRuleFilter();
 
 /** Janela visível do `datesSet`, em UTC ms, pronta para `GET /agenda/feed` (7.3). */
 export interface CalendarWindow {
@@ -317,14 +440,10 @@ function dateKeyOf(date: Date): string {
 }
 
 /**
- * Remove do CSS injetado pelo FullCalendar o `@font-face` embutido dos ícones (`fcicons`,
- * um `data:application/x-font-ttf`). A CSP do app é `font-src 'self'` e o Chrome baixa a
- * fonte declarada mesmo sem nenhum elemento `.fc-icon` na página — era o único erro de
- * console do calendário (QA-2-13). A CSP não é afrouxada por isso.
- *
- * Os ícones do tema padrão não são usados (não há barra de ferramentas do FullCalendar e a
- * opção `buttonIcons` vai desligada), então a regra pode sair. Devolve quantas regras saíram:
- * zero depois da primeira limpeza.
+ * Rede de segurança do QA-2-13: remove um `@font-face` que já esteja na folha. Depois do
+ * filtro de inserção (`installIconFontRuleFilter`, QA-3-02), a regra não chega a entrar e isto
+ * devolve zero — fica para folha antiga, HMR ou navegador sem o filtro. Devolve quantas regras
+ * saíram.
  */
 export function stripInjectedIconFont(root: ParentNode = document): number {
   const styles = root.querySelectorAll<HTMLStyleElement>('style[data-fullcalendar]');
@@ -368,6 +487,7 @@ export function CalendarSurface({
   onEventChange,
   onSelect,
 }: CalendarSurfaceProps) {
+  const t = useT();
   const cellElements = useRef(new Map<string, HTMLElement[]>());
   const eventElements = useRef(new Map<string, HTMLElement[]>());
 
@@ -444,9 +564,8 @@ export function CalendarSurface({
     if (columns > 0) target.setAttribute('aria-colcount', String(columns));
   };
 
-  // O `@font-face` dos ícones entra pelo CSSOM junto com a folha (QA-2-13); sai antes de o
-  // navegador pedir a fonte. `useLayoutEffect` roda depois do `componentDidMount` do
-  // FullCalendar (filho) e antes da pintura.
+  // O filtro de inserção (QA-3-02) já impede o `@font-face` dos ícones de existir; esta
+  // chamada é a rede de segurança do QA-2-13 para uma folha que já estivesse no documento.
   useLayoutEffect(() => {
     stripInjectedIconFont();
   }, [view]);
@@ -494,6 +613,9 @@ export function CalendarSurface({
     slotLabelFormat: CALENDAR_HOUR_FORMAT,
     eventTimeFormat: CALENDAR_HOUR_FORMAT,
     events: toEventInputs(items),
+    // Chip próprio só no evento do Google (7.4 e QA-3-04): a nuvem precisa aparecer no mês,
+    // na semana e no dia, não só na agenda e no Início. Evento local mantém o padrão.
+    eventContent: (arg) => eventContentOf(arg, t('calendar.google.mark')),
     datesSet: handleDatesSet,
     eventClick: handleEventClick,
     eventDidMount: handleEventMount,

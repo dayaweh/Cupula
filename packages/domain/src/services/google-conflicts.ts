@@ -255,12 +255,35 @@ export interface ConflictResolutionInput {
   readonly reason: GoogleConflictReason;
 }
 
+/** Conflito de uma ocorrência de série (o evento local é a série-mãe, 2.6 e REV-3-05). */
+export interface OccurrenceConflictInput {
+  readonly accountId: string;
+  /** Calendário local (o espelho). */
+  readonly calendarId: string;
+  /** Id local da série, dona das exceções. */
+  readonly eventId: string;
+  /** Id remoto da instância ou do evento autônomo. */
+  readonly googleEventId: string | null;
+  /** `event_exceptions.updated_at` da ocorrência no momento da resolução. */
+  readonly localUpdatedAt: number;
+  readonly remoteUpdatedAt: number | null;
+  readonly reason: GoogleConflictReason;
+  /** Nomes dos campos que divergiram (nunca o valor). */
+  readonly fields: readonly string[];
+}
+
 export interface GoogleConflictsService {
   /**
    * Resolve um conflito uma vez, gravando `calendar_sync_conflicts` e `activity_log`, e
    * devolve o vencedor. No empate e no "sem data remota", vence o local (2.6).
    */
   resolve(ctx: Ctx, input: ConflictResolutionInput): GoogleConflictWinner;
+  /**
+   * Conflito de uma **ocorrência** de série (2.6, REV-3-05). Registra nas duas camadas e
+   * devolve o vencedor; quem aplica a instância remota (ou mantém a local) é o envio, porque
+   * a ocorrência não é uma linha de `events`.
+   */
+  resolveOccurrence(ctx: Ctx, input: OccurrenceConflictInput): GoogleConflictWinner;
   /** `GET …/conflicts`: lista curta, no máximo 50 (5.1). Escopada pelo usuário. */
   conflicts(ctx: Ctx, query: LimitQuery): GoogleConflictList;
 }
@@ -600,6 +623,76 @@ export function createGoogleConflictsService(core: Core): GoogleConflictsService
     return winner;
   }
 
+  /**
+   * Conflito de ocorrência (REV-3-05): registra `calendar_sync_conflicts` + `activity_log` e
+   * devolve o vencedor, sem aplicar nada. Quem aplica é o envio, que conhece a instância.
+   */
+  function resolveOccurrence(ctx: Ctx, input: OccurrenceConflictInput): GoogleConflictWinner {
+    const row = findEventRow(core, ctx.userId, input.eventId);
+    if (row === undefined) {
+      return 'remote';
+    }
+    const calendar = db
+      .select({ id: calendars.id })
+      .from(calendars)
+      .where(and(scoped(calendars, ctx.userId), eq(calendars.id, row.calendarId)))
+      .get();
+    if (calendar === undefined || calendar.id !== input.calendarId) {
+      throw new NotFoundError('Evento não encontrado.');
+    }
+    const account = db
+      .select({ id: calendarAccounts.id })
+      .from(calendarAccounts)
+      .where(and(scoped(calendarAccounts, ctx.userId), eq(calendarAccounts.id, input.accountId)))
+      .get();
+    if (account === undefined) {
+      throw new NotFoundError('Conta do Google não encontrada.');
+    }
+    const now = ctx.now();
+    const decision = decideConflict({
+      localUpdatedAt: input.localUpdatedAt,
+      remoteUpdatedAt: input.remoteUpdatedAt,
+      reason: input.reason,
+    });
+    const fields = input.fields
+      .filter((name) => name.length > 0 && name.length <= MAX_FIELD_NAME_LENGTH)
+      .slice(0, MAX_CONFLICT_FIELDS);
+    const remoteStamp = input.remoteUpdatedAt ?? row.externalUpdatedAt ?? row.updatedAt;
+    const winner = decision.winner;
+    core.mutate(
+      { ...ctx, actor: { type: 'sync' } },
+      {
+        action: 'update',
+        entityType: 'event',
+        entityId: row.id,
+        summary: winner === 'remote' ? REMOTE_WON_SUMMARY : LOCAL_WON_SUMMARY,
+        snapshot: () => null,
+        undoable: false,
+      },
+      () => {
+        db.insert(calendarSyncConflicts)
+          .values({
+            id: newId(),
+            userId: ctx.userId,
+            createdAt: now,
+            updatedAt: now,
+            accountId: input.accountId,
+            calendarId: row.calendarId,
+            eventId: row.id,
+            googleEventId: input.googleEventId,
+            localUpdatedAt: input.localUpdatedAt,
+            remoteUpdatedAt: remoteStamp,
+            winner,
+            reason: decision.reason,
+            fields,
+            resolvedAt: now,
+          })
+          .run();
+      },
+    );
+    return winner;
+  }
+
   function conflicts(ctx: Ctx, query: LimitQuery): GoogleConflictList {
     const limit = Math.min(Math.max(query.limit, 1), GOOGLE_LIMITS.conflictsKept, 50);
     const rows = db
@@ -631,5 +724,5 @@ export function createGoogleConflictsService(core: Core): GoogleConflictsService
     return { items };
   }
 
-  return { resolve, conflicts };
+  return { resolve, resolveOccurrence, conflicts };
 }

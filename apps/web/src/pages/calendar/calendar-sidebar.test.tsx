@@ -179,6 +179,22 @@ describe('barra lateral: calendário espelho do Google (fase 3, 7.4)', () => {
 
     expect(screen.queryByRole('button', { name: 'Sincronizar agora' })).toBeNull();
   });
+
+  it('não oferece "Apagar": manda desmarcar em Configurações › Integrações (REV-3-21)', async () => {
+    const user = userEvent.setup();
+    const { onDeleteCalendar } = renderSidebar({ calendars: [googleCalendar()] });
+
+    await user.click(screen.getByRole('button', { name: 'Ações de Trabalho' }));
+
+    // O servidor responde `409` a `DELETE /calendars/:id` de espelho (2.9); a tela não oferece.
+    expect(screen.queryByRole('menuitem', { name: 'Apagar calendário' })).toBeNull();
+    expect(
+      screen.getByText(
+        'Calendário do Google: para parar de sincronizar, desmarque-o em Configurações › Integrações.',
+      ),
+    ).toBeInTheDocument();
+    expect(onDeleteCalendar).not.toHaveBeenCalled();
+  });
 });
 
 describe('barra lateral: status do Google (fase 3, 7.1 e 7.5)', () => {

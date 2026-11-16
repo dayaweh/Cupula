@@ -7,12 +7,14 @@ import { FakeApi } from '../test/fake-api.ts';
 import { agendaKeys } from './agenda-hooks.ts';
 import {
   googleKeys,
+  useDisconnectGoogle,
   useGoogleCalendars,
   useGoogleStatus,
   useSetGoogleCalendars,
   useStartGoogleConnect,
   useSyncNow,
 } from './google-hooks.ts';
+import { queryKeys } from './hooks.ts';
 
 const HOUR = 60 * 60 * 1_000;
 const FROM = Date.UTC(2026, 10, 13);
@@ -115,6 +117,7 @@ describe('hooks do Google: invalidação', () => {
     seed(client, ['events', event.id]);
     seed(client, googleKeys.conflicts);
     seed(client, agendaKeys.tasks({ view: 'today' }));
+    seed(client, queryKeys.unreadNotifications);
 
     const status = renderHook(() => useGoogleStatus(), { wrapper });
     await waitFor(() => {
@@ -134,6 +137,8 @@ describe('hooks do Google: invalidação', () => {
     expect(invalidated(client, ['events', event.id])).toBe(true);
     expect(invalidated(client, googleKeys.conflicts)).toBe(true);
     expect(invalidated(client, agendaKeys.tasks({ view: 'today' }))).toBe(false);
+    // QA-3-08: a rodada pode criar aviso no sino; o contador acompanha sem recarregar.
+    expect(invalidated(client, queryKeys.unreadNotifications)).toBe(true);
 
     // O status é refeito na mesma tela, sem recarregar.
     await waitFor(() => {
@@ -180,6 +185,28 @@ describe('hooks do Google: invalidação', () => {
     await waitFor(() => {
       expect(sync.result.current.isSuccess).toBe(true);
     });
+  });
+
+  it('desconectar refaz o status, não a lista remota, e não gera 409 no console (QA-3-09)', async () => {
+    const { api, client, wrapper } = setup();
+    api.connectGoogle();
+    api.addGoogleCalendar('Pessoal', { isSelected: true });
+    const window = { from: FROM, to: TO };
+
+    seed(client, googleKeys.status);
+    seed(client, googleKeys.calendars);
+    seed(client, agendaKeys.feed(window));
+
+    const disconnect = renderHook(() => useDisconnectGoogle(), { wrapper });
+    await act(async () => {
+      await disconnect.result.current.mutateAsync({ keepEvents: true });
+    });
+
+    expect(invalidated(client, googleKeys.status)).toBe(true);
+    expect(invalidated(client, agendaKeys.feed(window))).toBe(true);
+    // A lista remota não é consultada de novo: a conta já está desconectada e a rota daria 409.
+    expect(invalidated(client, googleKeys.calendars)).toBe(false);
+    expect(api.callsTo('GET', '/integrations/google/calendars')).toHaveLength(0);
   });
 
   it('escolher calendário refaz google, calendários locais e agenda, sem tocar nas tarefas', async () => {

@@ -36,6 +36,7 @@ import { cleanup, openVault, rawHandle, START } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
 import { createGooglePushService } from './google-sync-push.ts';
 import type { GooglePushService } from './google-sync-push.ts';
+import { createMirrorLookup } from './google-jobs.ts';
 import { createGoogleMirrorService, mirrorWindow } from './google-mirror.ts';
 import type { GoogleMirrorService } from './google-mirror.ts';
 
@@ -240,6 +241,17 @@ function seriesRow(googleEventId: string) {
     throw new Error(`a série ${googleEventId} não foi registrada`);
   }
   return row;
+}
+
+/** Quantas linhas de `calendar_mirror_series` o histórico registrou (não desfazível). */
+function mirrorActivityCount(): number {
+  return handle.db
+    .select()
+    .from(activityLog)
+    .where(
+      and(eq(activityLog.userId, ctx.userId), eq(activityLog.entityType, 'calendar_mirror_series')),
+    )
+    .all().length;
 }
 
 function occurrenceRows(googleSeriesId: string): EventRow[] {
@@ -541,11 +553,62 @@ describe('janela materializada e tetos (2.8 e SEG-2-01)', () => {
 
     expect(result.series).toBe(2);
     expect(result.occurrences).toBe(1);
-    expect(result.errors).toBe(1);
     expect(result.exhausted).toBe(false);
     expect(seriesRow(good.id).lastErrorCode).toBeNull();
     expect(seriesRow(good.id).lastExpandedAt).toBe(START);
-    expect(seriesRow('evt_that_does_not_exist').lastErrorCode).toBe('not_found');
+    // REV-3-07: série que sumiu no Google (404 de `instances`) sai de cena — tombstone da
+    // linha e das cópias — em vez de repetir o erro para sempre.
+    expect(result.errors).toBe(0);
+    const retired = seriesRow('evt_that_does_not_exist');
+    expect(retired.deletedAt).not.toBeNull();
+    expect(mirrorActivityCount()).toBeGreaterThan(0);
+  });
+
+  it('erro transitório fica no código por série e a rodada segue (4.5)', async () => {
+    const flaky = addSeries(START + 2 * DAY, 'Instável');
+    register(flaky.id, 'unsupported_freq');
+    fake.failNext({ status: 500 });
+
+    const result = await mirror.refreshMirrors(ctx, accountId);
+
+    expect(result.errors).toBe(1);
+    expect(seriesRow(flaky.id).lastErrorCode).toBe('server_error');
+  });
+
+  it('REV-3-07: série que volta a caber na gramática sai do espelho sem duplicar', async () => {
+    const series = addSeries();
+    const first = addOccurrence(series.id, START + DAY);
+    const second = addOccurrence(series.id, START + 2 * DAY);
+    register(series.id, 'unsupported_freq');
+    await mirror.refreshSeries(ctx, seriesRow(series.id).id);
+    expect(occurrenceRow(first).deletedAt).toBeNull();
+    expect(occurrenceRow(second).deletedAt).toBeNull();
+
+    // A ocorrência `second` tem edição local pendente: o tombstone do espelho não a apaga.
+    handle.db
+      .update(events)
+      .set({ title: 'Editada na Cúpula', deletedAt: null })
+      .where(eq(events.id, occurrenceRow(second).id))
+      .run();
+    expect(
+      push.enqueue(ctx, {
+        accountId,
+        calendarId: localCalendarId,
+        eventId: occurrenceRow(second).id,
+        operation: 'upsert',
+      }),
+    ).toBe(true);
+
+    mirror.onSupportedSeries(ctx, {
+      accountId,
+      localCalendarId,
+      googleEventId: series.id,
+    });
+
+    // A série virou evento normal na puxada: a linha de espelho e as cópias saem de cena.
+    expect(seriesRow(series.id).deletedAt).not.toBeNull();
+    expect(occurrenceRow(first).deletedAt).not.toBeNull();
+    expect(occurrenceRow(second).deletedAt).toBeNull();
   });
 });
 
@@ -555,6 +618,22 @@ describe('janela materializada e tetos (2.8 e SEG-2-01)', () => {
 
 describe('ocorrência espelho na fila de saída (I16 e B4)', () => {
   it('edita e apaga a instância no Google pelo outbox', async () => {
+    // Caminho de produção (2.5): `EventsService` resolve o espelho pelo lookup e enfileira no
+    // envio. É o mesmo par que a fiação da B6 usa — sem método só de teste (REV-3-16).
+    const lookup = createMirrorLookup(core);
+    function enqueueThroughHook(eventId: string, operation: 'upsert' | 'delete'): boolean {
+      const mirrorRef = lookup.findMirror(ctx.userId, localCalendarId);
+      if (mirrorRef === null) {
+        return false;
+      }
+      return push.enqueue(ctx, {
+        accountId: mirrorRef.accountId,
+        calendarId: mirrorRef.calendarId,
+        eventId,
+        operation,
+      });
+    }
+
     const series = addSeries();
     const remoteId = addOccurrence(series.id, START + DAY);
     register(series.id, 'unsupported_freq');
@@ -578,7 +657,7 @@ describe('ocorrência espelho na fila de saída (I16 e B4)', () => {
           .run();
       },
     );
-    expect(mirror.enqueueOccurrence(ctx, local.id, 'upsert')).toBe(true);
+    expect(enqueueThroughHook(local.id, 'upsert')).toBe(true);
     const edited = await push.pushOutbox(ctx, accountId);
     expect(edited.pushed).toBeGreaterThanOrEqual(1);
     expect(fake.getEvent(PRIMARY, remoteId)?.summary).toBe('Editada na Cúpula');
@@ -600,11 +679,25 @@ describe('ocorrência espelho na fila de saída (I16 e B4)', () => {
           .run();
       },
     );
-    expect(mirror.enqueueOccurrence(ctx, afterEdit.id, 'delete')).toBe(true);
+    expect(enqueueThroughHook(afterEdit.id, 'delete')).toBe(true);
     await push.pushOutbox(ctx, accountId);
     expect(fake.getEvent(PRIMARY, remoteId)).toBeNull();
 
-    // Evento que não é ocorrência de série espelho não entra por este atalho.
+    // Evento em calendário local não tem espelho: o lookup devolve nulo e nada é enfileirado.
+    const localCalendar = newId();
+    handle.db
+      .insert(calendars)
+      .values({
+        id: localCalendar,
+        userId: ctx.userId,
+        createdAt: START,
+        updatedAt: START,
+        name: 'Pessoal',
+        palette: 'blue',
+        position: 2,
+        origin: 'local',
+      })
+      .run();
     const localOnly = newId();
     handle.db
       .insert(events)
@@ -613,7 +706,7 @@ describe('ocorrência espelho na fila de saída (I16 e B4)', () => {
         userId: ctx.userId,
         createdAt: now,
         updatedAt: now,
-        calendarId: localCalendarId,
+        calendarId: localCalendar,
         title: 'Evento local',
         allDay: false,
         startAt: START,
@@ -625,7 +718,7 @@ describe('ocorrência espelho na fila de saída (I16 e B4)', () => {
         origin: 'local',
       })
       .run();
-    expect(mirror.enqueueOccurrence(ctx, localOnly, 'upsert')).toBe(false);
+    expect(lookup.findMirror(ctx.userId, localCalendar)).toBeNull();
   });
 
   it('seriesOfEvent reconhece a ocorrência; evento comum não é espelho', async () => {

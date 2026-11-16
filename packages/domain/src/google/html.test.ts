@@ -106,6 +106,21 @@ describe('S21 — flattenHtml achata HTML de fora', () => {
     expect(flattenHtml(once)).toBe(once);
   });
 
+  it('SEG-3-01: 1 MiB de `<` sem `>` é cortado e achatado em tempo limitado', () => {
+    // Antes da correção o casamento de tag retrocedia até o fim da string (quadrático): 64 KiB
+    // já custavam ~2,7 s e 1 MiB passaria de dez minutos. O teto de 64 KiB e o `/<[^<>]*>/`
+    // deixam o trabalho linear; o limite de 1 s é folgado até em máquina carregada.
+    const hostile = '<'.repeat(1_024 * 1_024);
+    const startedAt = Date.now();
+    const flat = flattenHtml(hostile, 10_000);
+    const elapsed = Date.now() - startedAt;
+    expect(elapsed).toBeLessThan(1_000);
+    expect(flat).toHaveLength(10_000);
+    expect(flat).not.toContain('>');
+    // Entrada cortada continua idempotente.
+    expect(flattenHtml(flat)).toBe(flat);
+  });
+
   it('é idempotente em entidade aninhada funda', () => {
     let deep = '&';
     for (let level = 0; level < 20; level += 1) {

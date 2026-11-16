@@ -22,9 +22,19 @@ import { LIMITS } from '@cupula/contracts';
 
 const MAX_ENTITIES_PASSES = 8;
 const MAX_TAG_PASSES = 8;
+/**
+ * Teto de entrada antes do achatamento (SEG-3-01). O corpo da resposta tem teto de 1 MiB, mas o
+ * texto final é truncado em `LIMITS.eventDescription` de qualquer forma: achatar mais que isso
+ * só gasta tempo. 64 KiB é folgado para qualquer descrição útil e mantém o custo linear.
+ */
+const MAX_HTML_INPUT = 64 * 1_024;
 
 const LINE_BREAK_TAG = /<br\b[^>]*>|<\/p\s*>|<\/div\s*>|<li\b[^>]*>/giu;
-const ANY_TAG = /<[^>]*>/gu;
+/**
+ * Tag só quando há fechamento. `/<[^>]*>/` (sem `<` no meio) é **linear**: um `<` sem `>` não
+ * retrocede até o fim da string, que era o custo quadrático do SEG-3-01.
+ */
+const ANY_TAG = /<[^<>]*>/gu;
 const CONTROL = /\p{Cc}/gu;
 const EXCESS_NEWLINES = /\n{3,}/gu;
 
@@ -88,11 +98,21 @@ function flattenOnce(output: string): string {
  */
 export function flattenHtml(text: string, max: number = LIMITS.eventDescription): string {
   const limit = Number.isFinite(max) && max >= 0 ? Math.floor(max) : LIMITS.eventDescription;
+  // Entrada hostil não paga o custo de ser achatada até o fim (SEG-3-01): o resultado seria
+  // truncado de qualquer jeito. O corte não parte par substituto.
+  let input = text;
+  if (input.length > MAX_HTML_INPUT) {
+    input = input.slice(0, MAX_HTML_INPUT);
+    const last = input.charCodeAt(input.length - 1);
+    if (last >= 0xd800 && last <= 0xdbff) {
+      input = input.slice(0, -1);
+    }
+  }
   // Quebras de linha do Google (`\r\n`, `\r`) e as tags de bloco viram `\n` de verdade.
-  let output = text.replace(/\r\n?/gu, '\n');
+  let output = input.replace(/\r\n?/gu, '\n');
   // Repete até a forma estável: decodificar entidade pode revelar uma tag (`&lt;b&gt;`), e a
   // tag revelada precisa sair também — sem isso a segunda chamada mudaria o resultado.
-  const passes = Math.max(MAX_PASSES, Math.min(32, Math.floor(text.length / 4) + 1));
+  const passes = Math.max(MAX_PASSES, Math.min(32, Math.floor(input.length / 4) + 1));
   for (let pass = 0; pass < passes; pass += 1) {
     const before = output;
     output = flattenOnce(output);

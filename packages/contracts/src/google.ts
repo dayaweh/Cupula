@@ -178,20 +178,29 @@ export const googleCalendarIdSchema = z
 /** O mesmo formato de id vale para evento, série e instância remota. */
 export const googleEventIdSchema = googleCalendarIdSchema;
 
-/** URL `https` absoluta, sem usuário/senha. A mensagem não ecoa o valor recebido. */
-function isHttpsUrl(value: string): boolean {
+/**
+ * Hosts de loopback aceitos em `http` na URL de autorização. O Google real é sempre `https`;
+ * o servidor falso do contrato (6.9) é `http://127.0.0.1:<porta>` e precisa passar pelo mesmo
+ * schema do front, senão nenhum e2e do fluxo de conexão funciona pelo botão (QA-3-01).
+ */
+const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(['127.0.0.1', 'localhost']);
+
+/**
+ * URL de autorização do OAuth: `https` em qualquer host, `http` **só** em loopback (6.9).
+ * Sem usuário/senha e sem esquema exótico. O `http` de loopback não abre a porta para a
+ * internet: `accounts.google.com` continua exigindo `https`, e um host como
+ * `127.0.0.1.evil.com` é recusado.
+ */
+function isAuthorizationUrl(value: string): boolean {
   let parsed: URL;
   try {
     parsed = new URL(value);
   } catch {
     return false;
   }
-  return (
-    parsed.protocol === 'https:' &&
-    parsed.hostname !== '' &&
-    parsed.username === '' &&
-    parsed.password === ''
-  );
+  if (parsed.username !== '' || parsed.password !== '') return false;
+  if (parsed.protocol === 'https:') return parsed.hostname !== '';
+  return parsed.protocol === 'http:' && LOOPBACK_HOSTS.has(parsed.hostname);
 }
 
 // ---------------------------------------------------------------------------------------
@@ -238,7 +247,7 @@ export const googleConnectResultSchema = z.object({
   authorizationUrl: z
     .string()
     .max(MAX_URL_LENGTH)
-    .refine(isHttpsUrl, 'Endereço de autorização inválido.'),
+    .refine(isAuthorizationUrl, 'Endereço de autorização inválido.'),
   expiresAt: timestampSchema,
 });
 export type GoogleConnectResult = z.infer<typeof googleConnectResultSchema>;
