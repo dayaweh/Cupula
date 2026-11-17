@@ -232,6 +232,11 @@ export const goalSchema = z.object({
   pageId: idSchema.nullable(),
   position: z.int(),
   revision: z.int(),
+  /**
+   * Verdadeiro quando a fonte é um hábito removido logicamente: a meta continua valendo
+   * só com os registros até a exclusão e a tela oferece "converter para manual" (4.3).
+   */
+  habitRemoved: z.boolean(),
   createdAt: timestampSchema,
   updatedAt: timestampSchema,
   progress: goalProgressSummarySchema,
@@ -264,6 +269,8 @@ export const goalProgressSchema = z.object({
   currentValue: z.number(),
   percent: z.number().min(0).max(100),
   status: goalStatusSchema,
+  /** Verdadeiro quando a meta lê um hábito removido logicamente (4.3). */
+  habitRemoved: z.boolean(),
   /** Série real: check-ins, ou a métrica do hábito, um ponto por dia. */
   real: z.array(goalSeriesPointSchema).max(LIMITS.goalCheckins),
   /** Reta ideal de `start_value` em `start_day` até `target_value` em `due_day`. */

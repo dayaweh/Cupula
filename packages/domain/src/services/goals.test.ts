@@ -491,6 +491,12 @@ describe('fonte por hábito (I4)', () => {
 
     let detail = service.get(ctx, goal.id);
     expect(detail.progress.currentValue).toBe(9);
+    expect(detail.habitRemoved).toBe(true);
+    expect(
+      service.list(ctx, { archived: false }).items.find((item) => item.id === goal.id)
+        ?.habitRemoved,
+    ).toBe(true);
+    expect(service.progress(ctx, goal.id).habitRemoved).toBe(true);
 
     const source = createGoalSourceRegistry().get('habit').read({
       db: core.db,
@@ -516,6 +522,7 @@ describe('fonte por hábito (I4)', () => {
     expect(converted.habitId).toBeNull();
     expect(converted.habitMetric).toBeNull();
     expect(converted.progress.currentValue).toBe(9);
+    expect(converted.habitRemoved).toBe(false);
     expect(converted.checkins.at(-1)?.value).toBe(9);
     expect(converted.checkins.at(-1)?.day).toBe(today());
   });

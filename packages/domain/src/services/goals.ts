@@ -257,6 +257,7 @@ function goalContract(row: GoalRow): Goal {
     pageId: row.pageId,
     position: row.position,
     revision: row.revision,
+    habitRemoved: false,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     progress: { currentValue: 0, percent: 0, status: 'on_track' },
@@ -538,7 +539,7 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
       percent: percentOf(input),
       status: statusOf(input),
     };
-    return { goal: { ...base, progress }, milestones, real, habitRemoved, input };
+    return { goal: { ...base, habitRemoved, progress }, milestones, real, habitRemoved, input };
   }
 
   /** Marcos da meta em uma consulta só, usada por `get`, `list` e `progress`. */
@@ -1156,6 +1157,7 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
         currentValue: evaluated.goal.progress.currentValue,
         percent: evaluated.goal.progress.percent,
         status: evaluated.goal.progress.status,
+        habitRemoved: evaluated.habitRemoved,
         real: [...built.real],
         ideal: [...built.ideal],
         projection: projectionOf(evaluated.input),

@@ -1389,6 +1389,7 @@ export class FakeApi {
       pageId: options.pageId ?? null,
       position: options.position ?? this.goals.filter((item) => item.deletedAt === null).length,
       revision: 1,
+      habitRemoved: false,
       createdAt: this.now,
       updatedAt: this.now,
       deletedAt: null,
@@ -2686,6 +2687,13 @@ export class FakeApi {
     return last?.value ?? start;
   }
 
+  /** Meta lê um hábito removido logicamente? A meta continua com os registros até a exclusão. */
+  #goalHabitRemoved(record: FakeGoalRecord): boolean {
+    if (record.source !== 'habit' || record.habitId === null) return false;
+    const habit = this.habits.find((item) => item.id === record.habitId);
+    return habit !== undefined && habit.deletedAt !== null;
+  }
+
   #goalStatus(record: FakeGoalRecord, percent: number, today: string): GoalStatus {
     if (record.completedAt !== null || percent >= 100) return 'completed';
     if (record.dueDay === null) return 'no_due';
@@ -2764,6 +2772,7 @@ export class FakeApi {
       currentValue,
       percent,
       status: this.#goalStatus(record, percent, today),
+      habitRemoved: this.#goalHabitRemoved(record),
       real,
       ideal,
       projection,
@@ -2791,6 +2800,7 @@ export class FakeApi {
       pageId: record.pageId,
       position: record.position,
       revision: record.revision,
+      habitRemoved: this.#goalHabitRemoved(record),
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,
       progress: {
@@ -5192,6 +5202,7 @@ export class FakeApi {
         pageId: data.pageId ?? null,
         position: data.position ?? this.goals.filter((item) => item.deletedAt === null).length,
         revision: 1,
+        habitRemoved: false,
         createdAt: this.now,
         updatedAt: this.now,
         deletedAt: null,

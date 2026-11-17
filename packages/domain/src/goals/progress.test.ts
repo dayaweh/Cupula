@@ -43,6 +43,7 @@ function makeGoal(overrides: GoalOverrides = {}): Goal {
     pageId: null,
     position: 0,
     revision: 1,
+    habitRemoved: false,
     createdAt: 0,
     updatedAt: 0,
     progress: { currentValue: 0, percent: 0, status: 'on_track' },

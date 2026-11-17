@@ -167,6 +167,7 @@ function makeGoal(overrides: Partial<Goal> = {}): Goal {
     updatedAt: 0,
     progress: { currentValue: 0, percent: 0, status: 'on_track' },
     ...overrides,
+    habitRemoved: overrides.habitRemoved ?? false,
   };
 }
 

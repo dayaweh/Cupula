@@ -52,6 +52,7 @@ const goal = {
   pageId: null,
   position: 0,
   revision: 1,
+  habitRemoved: false,
   createdAt: 1,
   updatedAt: 1,
   progress: { currentValue: 120, percent: 20, status: 'on_track' },
@@ -346,6 +347,17 @@ describe('metas — respostas', () => {
     ).toBe(false);
   });
 
+  it('marca o hábito removido na meta e na lista (4.3)', () => {
+    const removed = { ...goal, habitRemoved: true };
+    expect(goalSchema.safeParse(removed).success).toBe(true);
+    expect(goalListSchema.safeParse({ items: [removed] }).success).toBe(true);
+
+    const withoutField: Record<string, unknown> = { ...goal };
+    delete withoutField['habitRemoved'];
+    expect(goalSchema.safeParse(withoutField).success).toBe(false);
+    expect(goalSchema.safeParse({ ...goal, habitRemoved: 'sim' }).success).toBe(false);
+  });
+
   it('o detalhe tem marcos e check-ins com teto', () => {
     const detail = { ...goal, milestones: [milestone], checkins: [checkin] };
     expect(goalDetailSchema.safeParse(detail).success).toBe(true);
@@ -371,6 +383,7 @@ describe('metas — respostas', () => {
       currentValue: 120,
       percent: 20,
       status: 'on_track',
+      habitRemoved: false,
       real: [
         { day: '2026-01-31', value: 60 },
         { day: '2026-02-28', value: 120 },
@@ -383,6 +396,8 @@ describe('metas — respostas', () => {
     };
     expect(goalProgressSchema.safeParse(progress).success).toBe(true);
     expect(goalProgressSchema.safeParse({ ...progress, projection: null }).success).toBe(true);
+    expect(goalProgressSchema.safeParse({ ...progress, habitRemoved: true }).success).toBe(true);
+    expect(goalProgressSchema.safeParse({ ...progress, habitRemoved: 'sim' }).success).toBe(false);
     expect(goalProgressSchema.safeParse({ ...progress, status: 'done' }).success).toBe(false);
     expect(
       goalProgressSchema.safeParse({
