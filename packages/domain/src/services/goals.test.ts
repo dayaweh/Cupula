@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { and, asc, eq } from 'drizzle-orm';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LIMITS } from '@cupula/contracts';
 import type { ActivityEntry, GoalCreateInput, GoalDetail, GoalMilestone } from '@cupula/contracts';
 import {
@@ -232,6 +232,43 @@ function milestoneAt(detail: GoalDetail, index: number): GoalMilestone {
     throw new Error(`a meta não tem o marco ${String(index)}`);
   }
   return found;
+}
+
+/** Id válido que não existe em nenhuma tabela. */
+const MISSING_ID = '01234567-89ab-7def-8123-456789abcdef';
+
+/** Conta as instruções SQL preparadas durante `run` (padrão de `habits.test.ts`). */
+function countPrepared(needle: string, run: () => void): number {
+  const spy = vi.spyOn(handle.sqlite, 'prepare');
+  try {
+    run();
+    return spy.mock.calls.filter(([source]) => source.includes(needle)).length;
+  } finally {
+    spy.mockRestore();
+  }
+}
+
+/** Todas as instruções preparadas durante `run`. */
+function countAllPrepared(run: () => void): number {
+  const spy = vi.spyOn(handle.sqlite, 'prepare');
+  try {
+    run();
+    return spy.mock.calls.length;
+  } finally {
+    spy.mockRestore();
+  }
+}
+
+function conflictOf(run: () => void): ConflictError {
+  try {
+    run();
+  } catch (error) {
+    if (error instanceof ConflictError) {
+      return error;
+    }
+    throw error;
+  }
+  throw new Error('esperava ConflictError');
 }
 
 describe('CRUD, revisão e ordem (4.3)', () => {
@@ -528,6 +565,241 @@ describe('fonte por hábito (I4)', () => {
   });
 });
 
+describe('conversão para manual (REV-4-06 e I8)', () => {
+  it('grava o check-in na mesma entrada e o desfazer devolve a meta e remove o registro', () => {
+    const habitId = seedHabit({ target: 10, startDay: dayOffset(-10) });
+    const goal = createNumeric({
+      source: 'habit',
+      habitId,
+      habitMetric: 'sum',
+      startValue: 0,
+      targetValue: 100,
+      startDay: dayOffset(-10),
+    });
+    seedLog(habitId, dayOffset(-1), 4);
+    seedLog(habitId, today(), 5);
+
+    const before = service.get(ctx, goal.id);
+    expect(before.progress.currentValue).toBe(9);
+    expect(before.checkins).toHaveLength(0);
+
+    const converted = service.update(ctx, goal.id, {
+      baseRevision: before.revision,
+      source: 'manual',
+      habitId: null,
+      habitMetric: null,
+    });
+    expect(converted.source).toBe('manual');
+    expect(converted.habitId).toBeNull();
+    expect(converted.progress.currentValue).toBe(9);
+    expect(converted.checkins).toHaveLength(1);
+    expect(converted.checkins[0]).toMatchObject({ day: today(), value: 9, note: null });
+
+    // Uma entrada só, com tipo próprio: o desfazer devolve a meta ao hábito **e** apaga o
+    // registro que a conversão criou (I8).
+    const entry = entryOf('goal_convert');
+    expect(entry.action).toBe('update');
+    activity.undo(ctx, entry.id);
+
+    const restored = service.get(ctx, goal.id);
+    expect(restored.source).toBe('habit');
+    expect(restored.habitId).toBe(habitId);
+    expect(restored.habitMetric).toBe('sum');
+    expect(restored.checkins).toHaveLength(0);
+    expect(restored.progress.currentValue).toBe(9);
+    expect(
+      handle.db.select().from(goalCheckins).where(eq(goalCheckins.goalId, goal.id)).all(),
+    ).toHaveLength(1);
+  });
+
+  it('respeita o teto de 2 000 check-ins antes de converter', () => {
+    const habitId = seedHabit({ startDay: dayOffset(-10) });
+    const goal = createNumeric({
+      source: 'habit',
+      habitId,
+      habitMetric: 'sum',
+      startDay: dayOffset(-10),
+    });
+    seedLog(habitId, today(), 3);
+    // A meta já foi manual um dia: os registros continuam guardados (2.6).
+    const now = env.clock.now();
+    const total = LIMITS.goalCheckins;
+    for (let start = 0; start < total; start += 500) {
+      const size = Math.min(500, total - start);
+      const values: NewGoalCheckin[] = Array.from({ length: size }, (_, index) => ({
+        id: newId(),
+        userId: ctx.userId,
+        createdAt: now + start + index,
+        updatedAt: now + start + index,
+        goalId: goal.id,
+        day: dayOffset(-5),
+        value: 1,
+      }));
+      handle.db.insert(goalCheckins).values(values).run();
+    }
+
+    const conflict = conflictOf(() =>
+      service.update(ctx, goal.id, {
+        baseRevision: goal.revision,
+        source: 'manual',
+        habitId: null,
+        habitMetric: null,
+      }),
+    );
+    expect(conflict.code).toBe('conflict');
+    expect(conflict.message).toBe(
+      `Uma meta vai até ${String(LIMITS.goalCheckins)} registros de progresso.`,
+    );
+    expect(service.get(ctx, goal.id).source).toBe('habit');
+  });
+
+  it('meta com início futuro converte sem criar registro antes do início', () => {
+    const habitId = seedHabit({ startDay: dayOffset(-10) });
+    const goal = createNumeric({
+      source: 'habit',
+      habitId,
+      habitMetric: 'sum',
+      startDay: dayOffset(2),
+      dueDay: dayOffset(30),
+    });
+    const converted = service.update(ctx, goal.id, {
+      baseRevision: goal.revision,
+      source: 'manual',
+      habitId: null,
+      habitMetric: null,
+    });
+    expect(converted.source).toBe('manual');
+    expect(converted.checkins).toHaveLength(0);
+  });
+});
+
+describe('lista sem N+1 (REV-4-07)', () => {
+  it('mantém a mesma quantidade de consultas com poucas ou muitas metas', () => {
+    const habitId = seedHabit({ target: 10, startDay: dayOffset(-10) });
+    seedLog(habitId, dayOffset(-1), 4);
+    const first = createNumeric({ title: 'Manual', startDay: dayOffset(-10) });
+    service.addCheckin(ctx, first.id, { day: dayOffset(-2), value: 10 });
+    createNumeric({
+      title: 'Por hábito',
+      source: 'habit',
+      habitId,
+      habitMetric: 'sum',
+      startDay: dayOffset(-10),
+    });
+
+    const small = countAllPrepared(() => service.list(ctx, { archived: false }));
+
+    for (let index = 0; index < 5; index += 1) {
+      const manual = createNumeric({ title: `Manual ${String(index)}`, startDay: dayOffset(-10) });
+      service.addCheckin(ctx, manual.id, { day: dayOffset(-1), value: 5 });
+      createNumeric({
+        title: `Hábito ${String(index)}`,
+        source: 'habit',
+        habitId,
+        habitMetric: 'days',
+        startDay: dayOffset(-10),
+      });
+    }
+
+    const large = countAllPrepared(() => service.list(ctx, { archived: false }));
+    expect(large).toBe(small);
+    // Uma consulta por família: metas, fuso, marcos, check-ins, hábitos e logs.
+    expect(small).toBeLessThanOrEqual(6);
+    expect(countPrepared('from "goals"', () => service.list(ctx, { archived: false }))).toBe(1);
+    expect(
+      countPrepared('from "goal_milestones"', () => service.list(ctx, { archived: false })),
+    ).toBe(1);
+    expect(countPrepared('from "users"', () => service.list(ctx, { archived: false }))).toBe(1);
+    expect(
+      countPrepared('from "goal_checkins"', () => service.list(ctx, { archived: false })),
+    ).toBe(1);
+    expect(countPrepared('from "habits"', () => service.list(ctx, { archived: false }))).toBe(1);
+    expect(countPrepared('from "habit_logs"', () => service.list(ctx, { archived: false }))).toBe(
+      1,
+    );
+  });
+});
+
+describe('completed_at da meta por hábito (REV-4-16)', () => {
+  it('grava quando a leitura cruza o alvo e limpa quando volta abaixo', () => {
+    const habitId = seedHabit({ target: 10, startDay: dayOffset(-10) });
+    const goal = createNumeric({
+      source: 'habit',
+      habitId,
+      habitMetric: 'sum',
+      startValue: 0,
+      targetValue: 20,
+      startDay: dayOffset(-10),
+    });
+    seedLog(habitId, dayOffset(-1), 7);
+
+    const open = service.list(ctx, { archived: false }).items.find((item) => item.id === goal.id);
+    expect(open?.progress.percent).toBe(35);
+    expect(open?.completedAt).toBeNull();
+
+    // O registro do hábito fecha a meta sem nenhuma escrita da meta: a leitura da lista grava
+    // a data (2.6).
+    seedLog(habitId, today(), 13);
+    const finished = service
+      .list(ctx, { archived: false })
+      .items.find((item) => item.id === goal.id);
+    expect(finished?.progress.percent).toBe(100);
+    expect(finished?.progress.status).toBe('completed');
+    expect(finished?.completedAt).not.toBeNull();
+    const row = handle.db.select().from(goals).where(eq(goals.id, goal.id)).get();
+    expect(row?.completedAt).not.toBeNull();
+
+    // Corrigir o registro para baixo reabre e limpa a data.
+    handle.db
+      .update(habitLogs)
+      .set({ value: 3 })
+      .where(
+        and(
+          eq(habitLogs.userId, ctx.userId),
+          eq(habitLogs.habitId, habitId),
+          eq(habitLogs.day, today()),
+        ),
+      )
+      .run();
+    const reopened = service.get(ctx, goal.id);
+    expect(reopened.progress.percent).toBe(50);
+    expect(reopened.completedAt).toBeNull();
+    expect(
+      handle.db.select().from(goals).where(eq(goals.id, goal.id)).get()?.completedAt,
+    ).toBeNull();
+  });
+
+  it('o progresso também grava a data na leitura', () => {
+    const habitId = seedHabit({ target: 5, startDay: dayOffset(-10) });
+    const goal = createNumeric({
+      source: 'habit',
+      habitId,
+      habitMetric: 'sum',
+      startValue: 0,
+      targetValue: 5,
+      startDay: dayOffset(-10),
+    });
+    seedLog(habitId, today(), 5);
+    expect(service.progress(ctx, goal.id).status).toBe('completed');
+    expect(
+      handle.db.select().from(goals).where(eq(goals.id, goal.id)).get()?.completedAt,
+    ).not.toBeNull();
+  });
+});
+
+describe('piso do início da meta (SEG-4-01)', () => {
+  it('recusa início anterior a 2000-01-01 na criação e na edição', () => {
+    expect(() => createNumeric({ startDay: '0100-01-01' })).toThrow(
+      'O início da meta não pode ser anterior a 2000-01-01.',
+    );
+    const goal = createNumeric();
+    expect(() =>
+      service.update(ctx, goal.id, { baseRevision: goal.revision, startDay: '1999-12-31' }),
+    ).toThrow(ValidationError);
+    expect(service.get(ctx, goal.id).startDay).toBe(dayOffset(-10));
+  });
+});
+
 describe('status e projeção (2.6 e 4.1)', () => {
   it('calcula atraso, ritmo, série real, reta ideal e projeção', () => {
     const behind = createNumeric({
@@ -572,10 +844,23 @@ describe('status e projeção (2.6 e 4.1)', () => {
     service.addCheckin(ctx, goal.id, { day: today(), value: 95 });
     expect(service.get(ctx, goal.id).progress.percent).toBe(50);
   });
+
+  it('projeção além de 100 anos vira sem projeção (defeito do SEG-4)', () => {
+    const goal = createNumeric({
+      title: 'Alvo absurdo',
+      unit: 'un',
+      startValue: 0,
+      targetValue: 1_000_000_000,
+      startDay: dayOffset(-1),
+    });
+    service.addCheckin(ctx, goal.id, { day: today(), value: 1 });
+    // Antes a data projetada saía do calendário e virava `0NaN-NaN-NaN`.
+    expect(service.progress(ctx, goal.id).projection).toBeNull();
+  });
 });
 
-describe('tetos (6.3)', () => {
-  it('recusa a meta de número 201', () => {
+describe('tetos (6.3 e REV-4-05)', () => {
+  it('recusa a meta de número 201 com mensagem fechada', () => {
     const now = env.clock.now();
     const values: NewGoal[] = Array.from({ length: LIMITS.goals }, (_, index) => ({
       id: newId(),
@@ -591,10 +876,12 @@ describe('tetos (6.3)', () => {
       position: index,
     }));
     handle.db.insert(goals).values(values).run();
-    expect(() => createNumeric()).toThrow(ConflictError);
+    const conflict = conflictOf(() => createNumeric());
+    expect(conflict.code).toBe('conflict');
+    expect(conflict.message).toBe('Limite de metas atingido.');
   });
 
-  it('recusa o marco 51', () => {
+  it('recusa o marco 51 com mensagem fechada', () => {
     const goal = createMilestones();
     const now = env.clock.now();
     const values: NewGoalMilestone[] = Array.from(
@@ -610,10 +897,12 @@ describe('tetos (6.3)', () => {
       }),
     );
     handle.db.insert(goalMilestones).values(values).run();
-    expect(() => service.addMilestone(ctx, goal.id, { title: 'Mais um' })).toThrow(ConflictError);
+    const conflict = conflictOf(() => service.addMilestone(ctx, goal.id, { title: 'Mais um' }));
+    expect(conflict.code).toBe('conflict');
+    expect(conflict.message).toBe(`Uma meta vai até ${String(LIMITS.goalMilestones)} marcos.`);
   });
 
-  it('recusa o check-in 2001', () => {
+  it('recusa o check-in 2001 com mensagem fechada', () => {
     const goal = createNumeric();
     const now = env.clock.now();
     const total = LIMITS.goalCheckins;
@@ -630,8 +919,10 @@ describe('tetos (6.3)', () => {
       }));
       handle.db.insert(goalCheckins).values(values).run();
     }
-    expect(() => service.addCheckin(ctx, goal.id, { day: today(), value: 2 })).toThrow(
-      ConflictError,
+    const conflict = conflictOf(() => service.addCheckin(ctx, goal.id, { day: today(), value: 2 }));
+    expect(conflict.code).toBe('conflict');
+    expect(conflict.message).toBe(
+      `Uma meta vai até ${String(LIMITS.goalCheckins)} registros de progresso.`,
     );
   });
 });
@@ -668,6 +959,34 @@ describe('isolamento e referências de outro usuário (6.2)', () => {
     expect(() =>
       service.updateMilestone(ctx, ownMilestones.id, otherMilestone, { done: true }),
     ).toThrow(NotFoundError);
+  });
+
+  it('reordenar com id alheio ou inexistente responde 404 (SEG-4-03)', () => {
+    const other = seedUser('Outra pessoa');
+    const own = createNumeric({ title: 'Minha' });
+    const otherGoal = seedGoalRow(other, { title: 'Meta alheia' });
+    const otherMilestone = seedMilestoneRow(otherGoal, other, 'Marco alheio', 0);
+
+    // Meta alheia e id inexistente: 404, não 400 — não há oráculo de existência (6.2).
+    expect(() => service.reorder(ctx, { ids: [otherGoal] })).toThrow(NotFoundError);
+    expect(() => service.reorder(ctx, { ids: [MISSING_ID] })).toThrow(NotFoundError);
+    // Lista incompleta de metas próprias continua sendo erro de validação (400).
+    const second = createNumeric({ title: 'Segunda' });
+    expect(() => service.reorder(ctx, { ids: [own.id, second.id, MISSING_ID] })).toThrow(
+      NotFoundError,
+    );
+
+    const goal = createMilestones({ title: 'Com marcos' });
+    service.addMilestone(ctx, goal.id, { title: 'Planta' });
+    expect(() => service.reorderMilestones(ctx, goal.id, { ids: [otherMilestone] })).toThrow(
+      NotFoundError,
+    );
+    expect(() => service.reorderMilestones(ctx, otherGoal, { ids: [otherMilestone] })).toThrow(
+      NotFoundError,
+    );
+    expect(() => service.reorderMilestones(ctx, goal.id, { ids: [MISSING_ID] })).toThrow(
+      NotFoundError,
+    );
   });
 });
 

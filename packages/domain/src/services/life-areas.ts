@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, max } from 'drizzle-orm';
+import { and, asc, eq, isNull, max, sql } from 'drizzle-orm';
 import { LIMITS } from '@cupula/contracts';
 import type {
   LifeArea,
@@ -166,6 +166,10 @@ function readLifeAreaDeleteSnapshot(snapshot: JsonObject): LifeAreaDeleteSnapsho
  * Aplica o estado do retrato: excluída, a área sai e hábitos/metas ficam sem área; viva, a
  * área volta e os itens listados são religados **só se ainda estiverem sem área**, para não
  * sobrescrever uma área escolhida depois da exclusão. `life_wheel_scores` nunca é tocado.
+ *
+ * A `revision` de cada hábito e meta sobe junto (REV-4-10): o vínculo mudou de fato, e uma
+ * aba com o formulário aberto precisa ver `409` em vez de reenviar a área morta e receber
+ * `404` — e o front invalida as listas pela revisão, como em `unlinkPageItems`.
  */
 function applyLifeAreaDeleteState(
   db: CupulaDatabase,
@@ -177,11 +181,11 @@ function applyLifeAreaDeleteState(
   if (snapshot.deleted) {
     db.update(lifeAreas).set(softDelete(now)).where(areaCondition).run();
     db.update(habits)
-      .set({ lifeAreaId: null, ...touch(now) })
+      .set({ lifeAreaId: null, revision: sql`${habits.revision} + 1`, ...touch(now) })
       .where(and(eq(habits.userId, userId), eq(habits.lifeAreaId, snapshot.areaId)))
       .run();
     db.update(goals)
-      .set({ lifeAreaId: null, ...touch(now) })
+      .set({ lifeAreaId: null, revision: sql`${goals.revision} + 1`, ...touch(now) })
       .where(and(eq(goals.userId, userId), eq(goals.lifeAreaId, snapshot.areaId)))
       .run();
     return;
@@ -192,13 +196,17 @@ function applyLifeAreaDeleteState(
     .run();
   for (const habitId of snapshot.habitIds) {
     db.update(habits)
-      .set({ lifeAreaId: snapshot.areaId, ...touch(now) })
+      .set({
+        lifeAreaId: snapshot.areaId,
+        revision: sql`${habits.revision} + 1`,
+        ...touch(now),
+      })
       .where(and(eq(habits.userId, userId), eq(habits.id, habitId), isNull(habits.lifeAreaId)))
       .run();
   }
   for (const goalId of snapshot.goalIds) {
     db.update(goals)
-      .set({ lifeAreaId: snapshot.areaId, ...touch(now) })
+      .set({ lifeAreaId: snapshot.areaId, revision: sql`${goals.revision} + 1`, ...touch(now) })
       .where(and(eq(goals.userId, userId), eq(goals.id, goalId), isNull(goals.lifeAreaId)))
       .run();
   }

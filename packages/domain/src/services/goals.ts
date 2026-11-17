@@ -1,5 +1,5 @@
-import { and, asc, eq, max, sql } from 'drizzle-orm';
-import { LIMITS } from '@cupula/contracts';
+import { and, asc, eq, inArray, max, sql } from 'drizzle-orm';
+import { LIMITS, MIN_START_DAY } from '@cupula/contracts';
 import type {
   Goal,
   GoalCheckin,
@@ -38,6 +38,7 @@ import type {
   Goal as GoalRow,
   GoalCheckin as GoalCheckinRow,
   GoalMilestone as GoalMilestoneRow,
+  JsonObject,
 } from '@cupula/db';
 import { formatDay, parseDay } from '../calendar-time.ts';
 import type { Core } from '../core.ts';
@@ -65,10 +66,13 @@ import { userTimeZone } from './settings.ts';
  * - **Progresso é cálculo de leitura.** Nenhum valor, percentual ou status é denormalizado
  *   na linha da meta: `get`, `list` e `progress` resolvem a fonte (`goals/sources.ts`) e
  *   aplicam `goals/progress.ts` na hora. A meta alimentada por hábito muda sozinha quando o
- *   hábito registra, sem o serviço de hábitos conhecer metas (I4).
+ *   hábito registra, sem o serviço de hábitos conhecer metas (I4). A lista lê as fontes e os
+ *   marcos em lote, sem N+1 (REV-4-07).
  * - **`completed_at` é a única marca gravada.** Ao atingir o alvo (ou todos os marcos) ele é
- *   gravado; corrigir um registro para baixo do alvo reabre e limpa a data. Em `boolean` e
- *   `milestones` o dono também conclui e reabre pelos métodos próprios.
+ *   gravado; corrigir um registro para baixo do alvo reabre e limpa a data. Na meta numérica
+ *   a data é derivada do valor, então a sincronização acontece em toda avaliação — inclusive
+ *   na leitura, porque o registro do hábito muda a meta sem uma escrita dela (REV-4-16). Em
+ *   `boolean` e `milestones` o dono também conclui e reabre pelos métodos próprios.
  * - **Toda escrita passa por `Core.mutate`** (I8), com atividade e desfazer. O `goal_order`
  *   tem retrato próprio (ordem inteira) e manipulador registrado na construção, como
  *   `task_move`; `services/index.ts` não registra de novo.
@@ -140,6 +144,36 @@ function checkinsOf(db: CupulaDatabase, userId: string, goalId: string): GoalChe
     .orderBy(asc(goalCheckins.day), asc(goalCheckins.createdAt), asc(goalCheckins.id))
     .limit(LIMITS.goalCheckins)
     .all();
+}
+
+/**
+ * Marcos de várias metas numa consulta só (REV-4-07): a lista não paga um `select` por meta.
+ * O teto por meta continua valendo, e a ordem é a mesma de `milestonesOf`.
+ */
+function milestonesOfMany(
+  db: CupulaDatabase,
+  userId: string,
+  goalIds: readonly string[],
+): Map<string, GoalMilestoneRow[]> {
+  const byGoal = new Map<string, GoalMilestoneRow[]>();
+  if (goalIds.length === 0) {
+    return byGoal;
+  }
+  const rows = db
+    .select()
+    .from(goalMilestones)
+    .where(and(scoped(goalMilestones, userId), inArray(goalMilestones.goalId, [...goalIds])))
+    .orderBy(asc(goalMilestones.goalId), asc(goalMilestones.position), asc(goalMilestones.id))
+    .all();
+  for (const row of rows) {
+    const list = byGoal.get(row.goalId);
+    if (list === undefined) {
+      byGoal.set(row.goalId, [row]);
+    } else {
+      list.push(row);
+    }
+  }
+  return byGoal;
 }
 
 function findMilestone(
@@ -310,6 +344,132 @@ export const goalOrderUndo: UndoHandler = {
 };
 
 /* ------------------------------------------------------------------------------------------------
+ * Conversão para manual: meta, check-in e desfazer numa entrada só (REV-4-06)
+ * ---------------------------------------------------------------------------------------------- */
+
+/**
+ * Tipo da conversão de meta por hábito para manual. Não tem tabela própria: o retrato leva os
+ * campos da meta que a conversão altera **e** os ids dos check-ins vivos, para o desfazer
+ * devolver a meta a `source = habit` e remover o registro que a conversão criou — tudo na
+ * mesma entrada de atividade (I8). Um tipo próprio evita trocar o retrato da meta inteira
+ * (com até 2 000 check-ins) em toda alteração comum.
+ */
+export const GOAL_CONVERT_TYPE = 'goal_convert';
+
+interface GoalConvertSnapshot {
+  readonly source: GoalSource;
+  readonly habitId: string | null;
+  readonly habitMetric: GoalHabitMetric | null;
+  readonly completedAt: number | null;
+  readonly revision: number;
+  readonly checkinIds: readonly string[];
+}
+
+function liveCheckinIds(db: CupulaDatabase, userId: string, goalId: string): string[] {
+  return db
+    .select({ id: goalCheckins.id })
+    .from(goalCheckins)
+    .where(and(scoped(goalCheckins, userId), eq(goalCheckins.goalId, goalId)))
+    .orderBy(asc(goalCheckins.id))
+    .all()
+    .map((row) => row.id);
+}
+
+/**
+ * Retrato determinístico da conversão: os campos da meta que mudam e o conjunto de check-ins
+ * vivos. Antes da escrita o conjunto tem os registros anteriores; depois, mais o criado.
+ */
+function goalConvertSnapshot(
+  db: CupulaDatabase,
+  userId: string,
+  goalId: string,
+): JsonObject | null {
+  const row = goalRow(db, userId, goalId);
+  if (row === undefined) {
+    return null;
+  }
+  return {
+    source: row.source,
+    habitId: row.habitId,
+    habitMetric: row.habitMetric,
+    completedAt: row.completedAt,
+    revision: row.revision,
+    checkinIds: liveCheckinIds(db, userId, goalId),
+  };
+}
+
+function readConvertSnapshot(snapshot: JsonObject): GoalConvertSnapshot {
+  const { source, habitId, habitMetric, completedAt, revision, checkinIds } = snapshot;
+  if (
+    (source !== 'manual' && source !== 'habit') ||
+    (habitId !== null && typeof habitId !== 'string') ||
+    (habitMetric !== null && habitMetric !== 'sum' && habitMetric !== 'days') ||
+    (completedAt !== null && typeof completedAt !== 'number') ||
+    typeof revision !== 'number' ||
+    !Array.isArray(checkinIds) ||
+    !checkinIds.every((id) => typeof id === 'string')
+  ) {
+    throw new ValidationError('Retrato da conversão da meta inválido.');
+  }
+  return {
+    source,
+    habitId,
+    habitMetric,
+    completedAt,
+    revision,
+    checkinIds: checkinIds.filter((id): id is string => typeof id === 'string'),
+  };
+}
+
+/** Volta a meta ao estado do retrato e apaga o check-in que a conversão criou. */
+function applyGoalConvertState(
+  db: CupulaDatabase,
+  userId: string,
+  goalId: string,
+  snapshot: GoalConvertSnapshot,
+  now: number,
+): void {
+  db.update(goals)
+    .set({
+      source: snapshot.source,
+      habitId: snapshot.habitId,
+      habitMetric: snapshot.habitMetric,
+      completedAt: snapshot.completedAt,
+      revision: snapshot.revision,
+      ...touch(now),
+    })
+    .where(and(eq(goals.userId, userId), eq(goals.id, goalId)))
+    .run();
+
+  const keep = new Set(snapshot.checkinIds);
+  const live = db
+    .select({ id: goalCheckins.id })
+    .from(goalCheckins)
+    .where(and(scoped(goalCheckins, userId), eq(goalCheckins.goalId, goalId)))
+    .all();
+  for (const row of live) {
+    if (keep.has(row.id)) {
+      continue;
+    }
+    db.update(goalCheckins)
+      .set(softDelete(now))
+      .where(and(eq(goalCheckins.userId, userId), eq(goalCheckins.id, row.id)))
+      .run();
+  }
+}
+
+/** Desfazer da conversão: meta de volta a `habit` e check-in da conversão apagado (I8). */
+export const goalConvertUndo: UndoHandler = {
+  type: GOAL_CONVERT_TYPE,
+  snapshot(db, userId, entityId) {
+    return goalConvertSnapshot(db, userId, entityId);
+  },
+  restore(db, userId, entityId, snapshot, now) {
+    applyGoalConvertState(db, userId, entityId, readConvertSnapshot(snapshot), now);
+  },
+};
+
+/* ------------------------------------------------------------------------------------------------
  * Validação dos campos da meta
  * ---------------------------------------------------------------------------------------------- */
 
@@ -337,6 +497,11 @@ function assertFiniteValue(value: number): number {
  * estado inteiro é conferido, porque a linha gravada precisa continuar válida).
  */
 function assertGoalFields(fields: GoalFields): void {
+  // Piso do dia de início (6.1 e SEG-4-01): o contrato recusa cedo, e o serviço repete para
+  // a chamada direta e para a importação. Sem ele a métrica `days` varreria séculos.
+  if (fields.startDay < MIN_START_DAY) {
+    throw new ValidationError(`O início da meta não pode ser anterior a ${MIN_START_DAY}.`);
+  }
   if (fields.kind === 'numeric') {
     if (fields.startValue === null || fields.targetValue === null) {
       throw new ValidationError('Meta numérica exige valor inicial e alvo.');
@@ -441,6 +606,10 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
   if (core.registry.findUndoHandler(GOAL_ORDER_TYPE) === undefined) {
     core.registry.registerUndoHandler(goalOrderUndo);
   }
+  // A conversão para manual tem retrato próprio (meta + check-in), então também nasce aqui.
+  if (core.registry.findUndoHandler(GOAL_CONVERT_TYPE) === undefined) {
+    core.registry.registerUndoHandler(goalConvertUndo);
+  }
 
   function todayIn(ctx: Ctx): { readonly today: string; readonly timeZone: string } {
     const timeZone = userTimeZone(db, ctx.userId);
@@ -501,8 +670,84 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
   }
 
   /**
-   * Avalia a meta na leitura: resolve o valor atual pelo tipo, aplica as fórmulas puras e
-   * devolve a meta do contrato já com o progresso resumido.
+   * Resolve as fontes de todas as metas numéricas da lista: uma leitura em lote por fonte
+   * (REV-4-07), com uma consulta por família, em vez de uma por meta. Fonte sem `readMany`
+   * cai no `read` meta a meta, como uma fonte nova das fases 5 e 6 pode fazer.
+   */
+  function readSources(
+    ctx: Ctx,
+    rows: readonly GoalRow[],
+    today: string,
+    timeZone: string,
+  ): Map<string, GoalSourceResult> {
+    const results = new Map<string, GoalSourceResult>();
+    const bySource = new Map<string, Goal[]>();
+    for (const row of rows) {
+      if (row.kind !== 'numeric') {
+        continue;
+      }
+      const goal = goalContract(row);
+      const list = bySource.get(row.source);
+      if (list === undefined) {
+        bySource.set(row.source, [goal]);
+      } else {
+        list.push(goal);
+      }
+    }
+
+    for (const [sourceId, goals] of bySource) {
+      const source = sources.get(sourceId);
+      if (source.readMany !== undefined) {
+        for (const [goalId, result] of source.readMany({
+          db,
+          userId: ctx.userId,
+          goals,
+          today,
+          timeZone,
+        })) {
+          results.set(goalId, result);
+        }
+        continue;
+      }
+      for (const goal of goals) {
+        results.set(goal.id, source.read({ db, userId: ctx.userId, goal, today, timeZone }));
+      }
+    }
+    return results;
+  }
+
+  /**
+   * Grava `completed_at` quando o cálculo cruza o alvo e limpa quando volta abaixo (2.6).
+   *
+   * Nas metas numéricas a marca é **derivada do valor**: a meta alimentada por hábito muda
+   * quando o registro do hábito entra, sem que nenhuma escrita da meta aconteça (REV-4-16).
+   * Por isso a sincronização roda em toda avaliação — lista, detalhe e progresso —, sempre
+   * idempotente: só grava na transição. Não cria entrada de atividade: a data é consequência
+   * do valor, não uma ação do dono (o registro do hábito já tem a sua).
+   *
+   * `boolean` e `milestones` ficam de fora: neles a conclusão é uma ação do dono
+   * (`complete`/`reopen`) e é sincronizada nas escritas da meta por `syncCompletion`.
+   */
+  function persistNumericCompletion(ctx: Ctx, row: GoalRow, percent: number): number | null {
+    if (row.kind !== 'numeric') {
+      return row.completedAt;
+    }
+    const reached = percent >= 100;
+    if (reached === (row.completedAt !== null)) {
+      return row.completedAt;
+    }
+    const now = ctx.now();
+    db.update(goals)
+      .set({ completedAt: reached ? now : null, ...touch(now) })
+      .where(and(eq(goals.userId, ctx.userId), eq(goals.id, row.id)))
+      .run();
+    return reached ? now : null;
+  }
+
+  /**
+   * Avalia a meta na leitura: resolve o valor atual pelo tipo (reaproveitando a fonte já
+   * resolvida em lote, quando houver), aplica as fórmulas puras e devolve a meta do
+   * contrato já com o progresso resumido e `completed_at` sincronizado.
    */
   function evaluateGoal(
     ctx: Ctx,
@@ -510,6 +755,7 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
     today: string,
     timeZone: string,
     milestones: readonly GoalMilestoneRow[],
+    resolved?: GoalSourceResult,
   ): EvaluatedGoal {
     const base = goalContract(row);
     const doneMilestones = milestones.filter((milestone) => milestone.doneAt !== null).length;
@@ -518,7 +764,7 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
     let real: readonly GoalSeriesPoint[] = [];
     let habitRemoved = false;
     if (row.kind === 'numeric') {
-      const source = readSource(ctx, row, today, timeZone);
+      const source = resolved ?? readSource(ctx, row, today, timeZone);
       current = source.currentValue;
       real = source.series;
       habitRemoved = source.habitRemoved;
@@ -539,7 +785,14 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
       percent: percentOf(input),
       status: statusOf(input),
     };
-    return { goal: { ...base, habitRemoved, progress }, milestones, real, habitRemoved, input };
+    const completedAt = persistNumericCompletion(ctx, row, progress.percent);
+    return {
+      goal: { ...base, completedAt, habitRemoved, progress },
+      milestones,
+      real,
+      habitRemoved,
+      input,
+    };
   }
 
   /** Marcos da meta em uma consulta só, usada por `get`, `list` e `progress`. */
@@ -557,17 +810,39 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
     };
   }
 
+  /**
+   * Lista com o progresso resumido sem N+1 (REV-4-07): fuso uma vez, marcos de todas as
+   * metas numa consulta, fontes em lote e a mesma avaliação pura para cada linha.
+   */
   function listOf(
     ctx: Ctx,
     includeArchived: boolean,
     onlyStatus?: Goal['progress']['status'],
   ): GoalList {
+    const rows = liveGoalsInOrder(db, ctx.userId).filter(
+      (row) => includeArchived || row.archivedAt === null,
+    );
+    if (rows.length === 0) {
+      return { items: [] };
+    }
+    const { today, timeZone } = todayIn(ctx);
+    const milestones = milestonesOfMany(
+      db,
+      ctx.userId,
+      rows.map((row) => row.id),
+    );
+    const resolved = readSources(ctx, rows, today, timeZone);
+
     const items: Goal[] = [];
-    for (const row of liveGoalsInOrder(db, ctx.userId)) {
-      if (!includeArchived && row.archivedAt !== null) {
-        continue;
-      }
-      const evaluated = evaluatedOf(ctx, row);
+    for (const row of rows) {
+      const evaluated = evaluateGoal(
+        ctx,
+        row,
+        today,
+        timeZone,
+        milestones.get(row.id) ?? [],
+        resolved.get(row.id),
+      );
       if (onlyStatus !== undefined && evaluated.goal.progress.status !== onlyStatus) {
         continue;
       }
@@ -577,18 +852,21 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
   }
 
   /**
-   * Sincroniza `completed_at` com o progresso calculado. Não sobe `revision`: a data é
-   * derivada e o formulário aberto em outra aba não precisa recarregar por causa dela.
-   * `boolean` fica de fora porque a conclusão é sempre uma ação do dono.
+   * Sincroniza `completed_at` de `milestones` nas escritas da meta. Não sobe `revision`: a
+   * data é derivada e o formulário aberto em outra aba não precisa recarregar por causa
+   * dela. `boolean` fica de fora porque a conclusão é sempre uma ação do dono; a numérica
+   * é sincronizada pela própria avaliação (`persistNumericCompletion`), inclusive na
+   * leitura de uma meta por hábito (REV-4-16).
    */
   function syncCompletion(ctx: Ctx, id: string): void {
     const row = findGoal(db, ctx.userId, id);
-    if (row.kind === 'boolean') {
+    if (row.kind !== 'milestones') {
       return;
     }
     const evaluated = evaluatedOf(ctx, row);
     const reached = evaluated.goal.progress.percent >= 100;
-    if (reached === (row.completedAt !== null)) {
+    const fresh = findGoal(db, ctx.userId, id);
+    if (reached === (fresh.completedAt !== null)) {
       return;
     }
     const now = ctx.now();
@@ -694,9 +972,20 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
     },
 
     update(ctx, id, input) {
+      // A conversão de meta por hábito para manual cria um check-in na mesma escrita; ela
+      // ganha tipo e retrato próprios para o desfazer remover meta **e** registro (REV-4-06).
+      const current = findGoal(db, ctx.userId, id);
+      const conversion =
+        current.source === 'habit' && (input.source ?? current.source) === 'manual';
       return core.mutate(
         ctx,
-        { action: 'update', entityType: 'goal', entityId: id, summary: 'Meta alterada' },
+        {
+          action: 'update',
+          entityType: conversion ? GOAL_CONVERT_TYPE : 'goal',
+          entityId: id,
+          summary: conversion ? 'Meta convertida para manual' : 'Meta alterada',
+          ...(conversion ? { snapshot: () => goalConvertSnapshot(db, ctx.userId, id) } : {}),
+        },
         () => {
           const row = findGoal(db, ctx.userId, id);
           assertRevision(row, input.baseRevision);
@@ -756,14 +1045,25 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
           }
 
           // "Converter para manual": o valor atual vira o primeiro check-in, para a meta não
-          // voltar ao valor inicial quando deixa de ler o hábito.
-          const conversion = row.source === 'habit' && source === 'manual';
-          const convertedValue = conversion
-            ? evaluatedOf(ctx, row).goal.progress.currentValue
-            : null;
+          // voltar ao valor inicial quando deixa de ler o hábito. O valor é lido da fonte
+          // dentro da transação e o registro entra pelo mesmo caminho de `addCheckin`:
+          // teto de 2 000 e dia nunca anterior ao início da meta. Só meta numérica tem
+          // registro de progresso; converter para `boolean`/`milestones` não cria linha.
+          const converting = row.source === 'habit' && source === 'manual' && kind === 'numeric';
+          let convertedValue = converting ? evaluatedOf(ctx, row).goal.progress.currentValue : null;
+          const { today } = todayIn(ctx);
+          if (converting && today < startDay) {
+            // Meta com início futuro não tem progresso a preservar: o valor atual é o
+            // inicial e o check-in nasceria antes do início, que o serviço recusaria.
+            convertedValue = null;
+          }
+          if (converting && convertedValue !== null) {
+            if (countCheckins(db, ctx.userId, id) >= LIMITS.goalCheckins) {
+              throw new ConflictError(TOO_MANY_CHECKINS_MESSAGE);
+            }
+          }
 
           const now = ctx.now();
-          const { today } = todayIn(ctx);
           db.update(goals)
             .set({
               title:
@@ -789,7 +1089,7 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
             .where(and(eq(goals.userId, ctx.userId), eq(goals.id, id)))
             .run();
 
-          if (conversion && convertedValue !== null) {
+          if (convertedValue !== null) {
             db.insert(goalCheckins)
               .values({
                 id: newId(),
@@ -875,13 +1175,20 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
           snapshot: () => goalOrderUndo.snapshot(db, ctx.userId, ctx.userId),
         },
         () => {
-          const live = new Set(liveGoalsInOrder(db, ctx.userId).map((row) => row.id));
+          const live = liveGoalsInOrder(db, ctx.userId).map((row) => row.id);
+          const liveSet = new Set(live);
           const given = new Set(input.ids);
-          if (
-            given.size !== input.ids.length ||
-            given.size !== live.size ||
-            input.ids.some((id) => !live.has(id))
-          ) {
+          if (given.size !== input.ids.length) {
+            throw new ValidationError('A lista tem metas repetidas.');
+          }
+          // Id que não é meta viva do usuário (alheio ou inexistente) responde 404, como toda
+          // referência de outro dono (6.2 e SEG-4-03).
+          for (const id of input.ids) {
+            if (!liveSet.has(id)) {
+              throw new NotFoundError(MISSING_MESSAGE);
+            }
+          }
+          if (given.size !== liveSet.size) {
             throw new ValidationError(
               'A nova ordem precisa conter todas as suas metas, cada uma uma vez só.',
             );
@@ -1108,14 +1415,21 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
     },
 
     reorderMilestones(ctx, id, input) {
+      // Meta alheia ou inexistente responde 404 antes de olhar os marcos (SEG-4-03).
+      findGoal(db, ctx.userId, id);
       const rows = milestonesOf(db, ctx.userId, id);
       const live = new Set(rows.map((row) => row.id));
       const given = new Set(input.ids);
-      if (
-        given.size !== input.ids.length ||
-        given.size !== live.size ||
-        input.ids.some((milestoneId) => !live.has(milestoneId))
-      ) {
+      if (given.size !== input.ids.length) {
+        throw new ValidationError('A lista tem marcos repetidos.');
+      }
+      // Marco de outra meta, de outro dono ou inexistente: 404, como toda referência (6.2).
+      for (const milestoneId of input.ids) {
+        if (!live.has(milestoneId)) {
+          throw new NotFoundError(MILESTONE_MISSING_MESSAGE);
+        }
+      }
+      if (given.size !== live.size) {
         throw new ValidationError(
           'A nova ordem precisa conter todos os marcos da meta, cada um uma vez só.',
         );

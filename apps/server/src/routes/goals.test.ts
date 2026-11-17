@@ -572,6 +572,53 @@ describe('metas: validação, teto e referência alheia (6.1, 6.3 e 6.6)', () =>
     expect(
       (await call(signed.app, `${API}/goals?status=talvez`, { cookie: signed.cookie })).status,
     ).toBe(400);
+
+    // Piso do dia de início (SEG-4-01): nem pela rota `0100-01-01` entra, na criação nem na
+    // edição, e o serviço repete a mesma mensagem fechada.
+    const ancient = await call(signed.app, `${API}/goals`, {
+      cookie: signed.cookie,
+      json: {
+        title: 'Desde 0100',
+        kind: 'numeric',
+        startValue: 0,
+        targetValue: 10,
+        startDay: '0100-01-01',
+      },
+    });
+    expect(ancient.status).toBe(400);
+    expect((await readError(ancient)).code).toBe('validation_error');
+    expect(
+      (
+        await call(signed.app, `${API}/goals/${id}`, {
+          method: 'PATCH',
+          cookie: signed.cookie,
+          json: { baseRevision: 1, startDay: '1999-12-31' },
+        })
+      ).status,
+    ).toBe(400);
+  });
+
+  it('recusa a 201ª meta com 409 e mensagem fechada (6.3 e REV-4-05)', async () => {
+    const signed = await signedIn();
+    const grant = await signed.vault.login(PASSWORD);
+    const ctx = signed.vault.ctx(grant, 'teste-rota-metas');
+    for (let index = 0; index < 200; index += 1) {
+      signed.vault.services.goals.create(ctx, {
+        title: `Meta ${String(index)}`,
+        kind: 'numeric',
+        startValue: 0,
+        targetValue: 10,
+        startDay: today(),
+      });
+    }
+    const extra = await call(signed.app, `${API}/goals`, {
+      cookie: signed.cookie,
+      json: { title: 'A 201ª', kind: 'boolean' },
+    });
+    expect(extra.status).toBe(409);
+    const error = await readError(extra);
+    expect(error.code).toBe('conflict');
+    expect(error.message).toBe('Limite de metas atingido.');
   });
 
   it('recusa o 51º marco com 409 (6.3)', async () => {
@@ -599,7 +646,9 @@ describe('metas: validação, teto e referência alheia (6.1, 6.3 e 6.6)', () =>
       json: { title: 'Marco 51' },
     });
     expect(extra.status).toBe(409);
-    expect((await readError(extra)).code).toBe('conflict');
+    const error = await readError(extra);
+    expect(error.code).toBe('conflict');
+    expect(error.message).toBe('Uma meta vai até 50 marcos.');
   });
 
   it('referência de outro usuário responde 404 em toda rota de meta (6.2)', async () => {
@@ -688,6 +737,35 @@ describe('metas: validação, teto e referência alheia (6.1, 6.3 e 6.6)', () =>
         )
       ).status,
     ).toBe(404);
+
+    // Reordenar com id alheio (ou inexistente) responde 404, não 400 (SEG-4-03).
+    const order = await call(signed.app, `${API}/goals/order`, {
+      method: 'PUT',
+      cookie: signed.cookie,
+      json: { ids: [foreign.goalId] },
+    });
+    expect(order.status).toBe(404);
+    expect((await readError(order)).code).toBe('not_found');
+
+    const milestonesOrder = await call(signed.app, `${API}/goals/${mineId}/milestones/order`, {
+      method: 'PUT',
+      cookie: signed.cookie,
+      json: { ids: [foreign.milestoneId] },
+    });
+    expect(milestonesOrder.status).toBe(404);
+    expect((await readError(milestonesOrder)).code).toBe('not_found');
+
+    const foreignMilestonesOrder = await call(
+      signed.app,
+      `${API}/goals/${foreign.goalId}/milestones/order`,
+      {
+        method: 'PUT',
+        cookie: signed.cookie,
+        json: { ids: [foreign.milestoneId] },
+      },
+    );
+    expect(foreignMilestonesOrder.status).toBe(404);
+    expect((await readError(foreignMilestonesOrder)).code).toBe('not_found');
   });
 
   it('sem sessão dá 401 e sem CSRF dá 403, como as outras rotas', async () => {

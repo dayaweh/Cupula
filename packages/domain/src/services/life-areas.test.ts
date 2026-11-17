@@ -74,6 +74,10 @@ describe('área da vida: excluir desliga hábito e meta (I7)', () => {
     // Hábito e meta continuam existindo, agora sem área.
     expect(habits.get(ctx, habit.id)).toMatchObject({ id: habit.id, lifeAreaId: null });
     expect(goals.get(ctx, goal.id)).toMatchObject({ id: goal.id, lifeAreaId: null });
+    // A revisão sobe na mesma escrita (REV-4-10): o formulário aberto vê 409 em vez de
+    // reenviar a área morta e receber 404.
+    expect(habits.get(ctx, habit.id).revision).toBe(habit.revision + 1);
+    expect(goals.get(ctx, goal.id).revision).toBe(goal.revision + 1);
     expect(habits.get(ctx, untouchedHabit.id).lifeAreaId).toBe(otherArea.id);
     expect(goals.get(ctx, untouchedGoal.id).lifeAreaId).toBe(otherArea.id);
     expect(lifeAreas.list(ctx).items.map((item) => item.id)).not.toContain(area.id);
@@ -108,6 +112,9 @@ describe('área da vida: excluir desliga hábito e meta (I7)', () => {
     expect(lifeAreas.list(ctx).items.map((item) => item.id)).toContain(area.id);
     expect(habits.get(ctx, habit.id).lifeAreaId).toBe(area.id);
     expect(goals.get(ctx, goal.id).lifeAreaId).toBe(area.id);
+    // Religar também é mudança de vínculo: a revisão sobe de novo.
+    expect(habits.get(ctx, habit.id).revision).toBe(habit.revision + 2);
+    expect(goals.get(ctx, goal.id).revision).toBe(goal.revision + 2);
     expect(habits.get(ctx, untouchedHabit.id).lifeAreaId).toBe(otherArea.id);
     // O histórico da Roda segue o mesmo, em qualquer ordem de restauração.
     expect(lifeWheel.get(ctx, month).scores).toEqual(
@@ -141,9 +148,18 @@ describe('área da vida: excluir desliga hábito e meta (I7)', () => {
     });
 
     lifeAreas.delete(ctx, area.id);
-    // Depois da exclusão, o hábito e a meta ganham outra área.
-    habits.update(ctx, habit.id, { baseRevision: habit.revision, lifeAreaId: otherArea.id });
-    goals.update(ctx, goal.id, { baseRevision: goal.revision, lifeAreaId: otherArea.id });
+    // Depois da exclusão, o hábito e a meta ganham outra área (com a revisão que a exclusão
+    // subiu, REV-4-10).
+    const habitAfterDelete = habits.get(ctx, habit.id);
+    const goalAfterDelete = goals.get(ctx, goal.id);
+    habits.update(ctx, habit.id, {
+      baseRevision: habitAfterDelete.revision,
+      lifeAreaId: otherArea.id,
+    });
+    goals.update(ctx, goal.id, {
+      baseRevision: goalAfterDelete.revision,
+      lifeAreaId: otherArea.id,
+    });
 
     const entry = activity
       .list(ctx, { limit: 20, entityType: 'life_area_delete', entityId: area.id })

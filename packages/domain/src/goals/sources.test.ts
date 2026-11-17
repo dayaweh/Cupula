@@ -286,6 +286,97 @@ describe('fonte habit (2.6 e I4)', () => {
   });
 });
 
+describe('leitura em lote (REV-4-07)', () => {
+  it('manual devolve o mesmo resultado do read, meta a meta', () => {
+    const first = seedGoal({ startValue: 7 });
+    const second = seedGoal();
+    seedCheckin(first, dayOffset(-2), 10, 1_000);
+    seedCheckin(first, dayOffset(-1), 20, 2_000);
+    seedCheckin(second, dayOffset(-1), 5, 1_000);
+    const goals = [makeGoal({ id: first, startValue: 7 }), makeGoal({ id: second })];
+
+    const many = manualGoalSource.readMany?.({
+      db: core.db,
+      userId: ctx.userId,
+      goals,
+      today: today(),
+      timeZone: TIME_ZONE,
+    });
+    if (many === undefined) throw new Error('a fonte manual precisa de readMany');
+    for (const goal of goals) {
+      expect(many.get(goal.id)).toEqual(manualGoalSource.read(context(goal)));
+    }
+    expect(many.get(first)?.currentValue).toBe(20);
+    expect(many.get(second)?.currentValue).toBe(5);
+  });
+
+  it('habit respeita a janela de cada meta com uma consulta de logs', () => {
+    const habitId = seedHabit({ target: 10, startDay: dayOffset(-10) });
+    seedLog(habitId, dayOffset(-6), 10);
+    seedLog(habitId, dayOffset(-2), 10);
+    const early = makeGoal({
+      id: 'early',
+      source: 'habit',
+      habitId,
+      habitMetric: 'days',
+      startDay: dayOffset(-8),
+    });
+    const late = makeGoal({
+      id: 'late',
+      source: 'habit',
+      habitId,
+      habitMetric: 'days',
+      startDay: dayOffset(-4),
+    });
+
+    const many = habitGoalSource.readMany?.({
+      db: core.db,
+      userId: ctx.userId,
+      goals: [early, late],
+      today: today(),
+      timeZone: TIME_ZONE,
+    });
+    if (many === undefined) throw new Error('a fonte de hábito precisa de readMany');
+    // A meta que começou depois não conta o dia anterior ao início dela.
+    expect(many.get('early')?.currentValue).toBe(2);
+    expect(many.get('late')?.currentValue).toBe(1);
+    expect(many.get('early')).toEqual(habitGoalSource.read(context(early)));
+    expect(many.get('late')).toEqual(habitGoalSource.read(context(late)));
+  });
+
+  it('habit pulou o hábito inexistente e o intervalo vazio sem quebrar a lista', () => {
+    const habitId = seedHabit({ startDay: dayOffset(-2) });
+    const missing = makeGoal({
+      id: 'missing',
+      source: 'habit',
+      habitId: '01234567-89ab-7def-8123-456789abcdef',
+      habitMetric: 'sum',
+    });
+    const future = makeGoal({
+      id: 'future',
+      source: 'habit',
+      habitId,
+      habitMetric: 'sum',
+      startDay: dayOffset(2),
+    });
+    const many = habitGoalSource.readMany?.({
+      db: core.db,
+      userId: ctx.userId,
+      goals: [missing, future],
+      today: today(),
+      timeZone: TIME_ZONE,
+    });
+    if (many === undefined) throw new Error('a fonte de hábito precisa de readMany');
+    expect(many.get('missing')).toEqual({
+      currentValue: 0,
+      series: [{ day: missing.startDay, value: 0 }],
+      habitRemoved: true,
+    });
+    expect(many.get('future')?.currentValue).toBe(0);
+    expect(many.get('future')?.series).toEqual([{ day: dayOffset(2), value: 0 }]);
+  });
+});
+
 describe('registro de fontes (I10)', () => {
   it('nasce com manual e habit', () => {
     const registry = createGoalSourceRegistry();

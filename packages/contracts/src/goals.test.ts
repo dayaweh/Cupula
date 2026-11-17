@@ -162,6 +162,24 @@ describe('metas — entrada', () => {
     expect(goalCreateInputSchema.safeParse({ ...numeric, habitMetric: 'sum' }).success).toBe(false);
   });
 
+  it('o início da meta tem piso em 2000-01-01 (SEG-4-01)', () => {
+    expect(goalCreateInputSchema.safeParse({ ...numeric, startDay: '2000-01-01' }).success).toBe(
+      true,
+    );
+    expect(goalCreateInputSchema.safeParse({ ...numeric, startDay: '1999-12-31' }).success).toBe(
+      false,
+    );
+    expect(goalCreateInputSchema.safeParse({ ...numeric, startDay: '0100-01-01' }).success).toBe(
+      false,
+    );
+    expect(
+      goalUpdateInputSchema.safeParse({ baseRevision: 1, startDay: '0100-01-01' }).success,
+    ).toBe(false);
+    expect(
+      goalUpdateInputSchema.safeParse({ baseRevision: 1, startDay: '2026-01-01' }).success,
+    ).toBe(true);
+  });
+
   it('o prazo nunca é antes do início (3.1)', () => {
     expect(
       goalCreateInputSchema.safeParse({

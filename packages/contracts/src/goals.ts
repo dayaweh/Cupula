@@ -1,5 +1,12 @@
 import { z } from 'zod';
-import { daySchema, idSchema, LIMITS, singleLineText, timestampSchema } from './common.ts';
+import {
+  daySchema,
+  idSchema,
+  LIMITS,
+  MIN_START_DAY,
+  singleLineText,
+  timestampSchema,
+} from './common.ts';
 
 /**
  * Metas (contrato da fase 4, seções 2.6, 3.1, 4.1, 4.3, 5.2 e 6.1).
@@ -31,6 +38,16 @@ export type GoalStatus = z.infer<typeof goalStatusSchema>;
 const revisionSchema = z.int().min(1);
 
 const positionSchema = z.int().min(0).max(100_000);
+
+/**
+ * Dia de início da meta com piso (6.1 e SEG-4-01): sem ele, um `start_day` como
+ * `0100-01-01` faria a métrica `days` da fonte por hábito percorrer séculos por chamada.
+ * O mesmo piso vale para hábito (`MIN_START_DAY`), e o serviço repete a conferência.
+ */
+const goalStartDaySchema = daySchema.refine(
+  (day) => day >= MIN_START_DAY,
+  `O início da meta não pode ser anterior a ${MIN_START_DAY}.`,
+);
 
 // ---------------------------------------------------------------------------------------
 // Números de meta (6.1)
@@ -298,7 +315,7 @@ export const goalCreateInputSchema = z
     habitId: idSchema.nullable().optional(),
     habitMetric: goalHabitMetricSchema.nullable().optional(),
     /** Primeiro dia da meta; o servidor usa hoje quando ausente (2.2). */
-    startDay: daySchema.optional(),
+    startDay: goalStartDaySchema.optional(),
     dueDay: daySchema.nullable().optional(),
     pageId: idSchema.nullable().optional(),
     position: positionSchema.optional(),
@@ -321,7 +338,7 @@ export const goalUpdateInputSchema = z
     source: goalSourceSchema.optional(),
     habitId: idSchema.nullable().optional(),
     habitMetric: goalHabitMetricSchema.nullable().optional(),
-    startDay: daySchema.optional(),
+    startDay: goalStartDaySchema.optional(),
     dueDay: daySchema.nullable().optional(),
     pageId: idSchema.nullable().optional(),
     position: positionSchema.optional(),

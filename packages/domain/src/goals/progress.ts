@@ -135,9 +135,17 @@ export function idealAt(goal: Goal, day: string): number | null {
 }
 
 /**
+ * Teto da projeção em dias (100 anos): um alvo de 1e9 com velocidade de 1 por dia projetaria
+ * uma data fora do calendário (`Date` estoura e o dia virava `0NaN-NaN-NaN`, SEG-4). Acima
+ * disso a resposta é "sem projeção", não uma data inventada.
+ */
+const MAX_PROJECTION_DAYS = 36_525;
+
+/**
  * Projeção da data de chegada (2.6): velocidade média desde `start_day`, projetada até
  * o alvo. Devolve `null` sem velocidade positiva rumo ao alvo (parado, andando para o
- * lado errado ou ainda no primeiro dia). Chegar ou passar do alvo projeta hoje.
+ * lado errado ou ainda no primeiro dia). Chegar ou passar do alvo projeta hoje; uma
+ * chegada a mais de 100 anos também devolve `null` (SEG-4, projeção fora do calendário).
  */
 export function projection(input: GoalProgressInput): GoalSeriesPoint | null {
   if (input.goal.kind !== 'numeric') {
@@ -162,7 +170,11 @@ export function projection(input: GoalProgressInput): GoalSeriesPoint | null {
   if (remaining <= 0) {
     return { day: input.today, value: target };
   }
-  return { day: addDays(input.today, Math.ceil(remaining)), value: target };
+  const days = Math.ceil(remaining);
+  if (!Number.isFinite(days) || days > MAX_PROJECTION_DAYS) {
+    return null;
+  }
+  return { day: addDays(input.today, days), value: target };
 }
 
 function isCompleted(input: GoalProgressInput): boolean {

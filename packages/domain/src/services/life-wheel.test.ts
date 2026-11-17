@@ -173,6 +173,26 @@ describe('leitura e escrita do mês (2.7 e 4.4)', () => {
     activity.undo(ctx, entryOf('life_wheel_month').id);
     expect(service.get(ctx, currentMonth())).toEqual(previous);
   });
+
+  it('apagar a avaliação inteira com lista vazia e desfazer devolve o mês (REV-4-11)', () => {
+    const first = areaAt(0);
+    const second = areaAt(1);
+    service.save(ctx, currentMonth(), {
+      scores: [
+        { lifeAreaId: first.id, score: 8, note: 'Bom mês' },
+        { lifeAreaId: second.id, score: 5 },
+      ],
+    });
+    const previous = service.get(ctx, currentMonth());
+    env.clock.advance(1_000);
+
+    const cleared = service.save(ctx, currentMonth(), { scores: [] });
+    expect(cleared.scores).toEqual([]);
+    expect(service.get(ctx, currentMonth()).scores).toEqual([]);
+
+    activity.undo(ctx, entryOf('life_wheel_month').id);
+    expect(service.get(ctx, currentMonth())).toEqual(previous);
+  });
 });
 
 describe('limites e calendário (2.7 e 6.3)', () => {
@@ -245,5 +265,40 @@ describe('isolamento e área apagada (2.7 e 6.2)', () => {
     ).toThrow(NotFoundError);
     service.save(ctx, monthOffset(-1), { scores: [{ lifeAreaId: second.id, score: 4 }] });
     expect(service.get(ctx, monthOffset(-1)).scores[0]?.score).toBe(4);
+  });
+
+  it('salvar o mês de novo não apaga a nota da área apagada (REV-4-02)', () => {
+    const first = areaAt(0);
+    const second = areaAt(1);
+    const month = monthOffset(-1);
+    service.save(ctx, month, {
+      scores: [
+        { lifeAreaId: first.id, score: 8, note: 'Saúde em dia' },
+        { lifeAreaId: second.id, score: 6 },
+      ],
+    });
+    handle.db
+      .update(lifeAreas)
+      .set(softDelete(env.clock.now()))
+      .where(and(eq(lifeAreas.userId, ctx.userId), eq(lifeAreas.id, first.id)))
+      .run();
+
+    // Salvar o mês de novo manda só as áreas vivas: a nota histórica continua no mês (2.7).
+    const saved = service.save(ctx, month, { scores: [{ lifeAreaId: second.id, score: 9 }] });
+    expect(saved.scores).toEqual([
+      { lifeAreaId: first.id, lifeAreaName: first.name, score: 8, note: 'Saúde em dia' },
+      { lifeAreaId: second.id, lifeAreaName: second.name, score: 9, note: null },
+    ]);
+    expect(service.get(ctx, month).scores).toHaveLength(2);
+
+    // A leitura por intervalo (radar e evolução) continua com as duas linhas.
+    const range = service.range(ctx, month, month);
+    expect(range.items[0]?.scores).toHaveLength(2);
+
+    // Apagar a avaliação do mês limpa as áreas vivas e preserva o histórico da apagada: a
+    // lista vazia é a operação inversa do salvamento para quem ainda existe (4.4/REV-4-11).
+    expect(service.save(ctx, month, { scores: [] }).scores).toEqual([
+      { lifeAreaId: first.id, lifeAreaName: first.name, score: 8, note: 'Saúde em dia' },
+    ]);
   });
 });

@@ -3,6 +3,15 @@ import { existsSync, readdirSync } from 'node:fs';
 import { mkdir, readFile, rm, rmdir } from 'node:fs/promises';
 import path from 'node:path';
 import { and, asc, eq, ne } from 'drizzle-orm';
+import {
+  GOAL_HABIT_METRICS,
+  GOAL_KINDS,
+  GOAL_SOURCES,
+  HABIT_FREQUENCIES,
+  HABIT_KINDS,
+  LIMITS,
+  MIN_START_DAY,
+} from '@cupula/contracts';
 import type { ExportResult, ServerState, Settings, SettingsPatch } from '@cupula/contracts';
 import {
   assertPasswordPolicy,
@@ -32,11 +41,12 @@ import {
   UnknownTableError,
   users,
 } from '@cupula/db';
-import type { DatabaseHandle, Session } from '@cupula/db';
+import type { DatabaseHandle, Session, TableRow } from '@cupula/db';
 import { DiskFileStore } from '@cupula/storage';
 import { PasswordThrottle } from './auth-state.ts';
 import { writeBackupFolder } from './backup-folder.ts';
 import type { WrittenBackup } from './backup-folder.ts';
+import { parseDay } from './calendar-time.ts';
 import { Core } from './core.ts';
 import { silentLogger, systemCtx, userCtx } from './ctx.ts';
 import type { Clock, Ctx, Logger } from './ctx.ts';
@@ -189,6 +199,395 @@ interface OpenState {
 function readCount(row: unknown): number {
   const value: unknown = typeof row === 'object' && row !== null ? Reflect.get(row, 'n') : 0;
   return typeof value === 'number' ? value : 0;
+}
+
+/* ------------------------------------------------------------------------------------------------
+ * Importação: linhas das seis tabelas novas da fase 4 (SEG-4-02)
+ * ---------------------------------------------------------------------------------------------- */
+
+/**
+ * A importação entrega cada linha crua a `loadTable`, e o banco só barra o que tem `CHECK`.
+ * Sem esta conferência uma exportação hostil entra com `life_area_id`/`habit_id`/`page_id` de
+ * outro `user_id` e com valores que a API nunca aceitaria (target negativo, dia inexistente,
+ * `1e308`). A régua aqui é a mesma do contrato (3.1 e 6.3) e da importação: a linha inválida
+ * derruba a importação inteira, dentro da transação, com mensagem fechada e sem citar o dado.
+ */
+const IMPORT_VALIDATED_TABLES: ReadonlySet<string> = new Set([
+  'habits',
+  'habit_logs',
+  'goals',
+  'goal_checkins',
+  'goal_milestones',
+  'life_wheel_scores',
+]);
+
+/** Referências das tabelas novas: o pai precisa existir **e** ser do mesmo dono. */
+const IMPORT_OWNER_REFERENCES: readonly {
+  readonly child: string;
+  readonly column: string;
+  readonly parent: string;
+}[] = [
+  { child: 'habits', column: 'life_area_id', parent: 'life_areas' },
+  { child: 'habits', column: 'page_id', parent: 'pages' },
+  { child: 'habit_logs', column: 'habit_id', parent: 'habits' },
+  { child: 'goals', column: 'life_area_id', parent: 'life_areas' },
+  { child: 'goals', column: 'habit_id', parent: 'habits' },
+  { child: 'goals', column: 'page_id', parent: 'pages' },
+  { child: 'goal_checkins', column: 'goal_id', parent: 'goals' },
+  { child: 'goal_milestones', column: 'goal_id', parent: 'goals' },
+  { child: 'life_wheel_scores', column: 'life_area_id', parent: 'life_areas' },
+];
+
+const IMPORT_DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const IMPORT_MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
+const IMPORT_DAYS_OF_WEEK_PATTERN = /^[0-6](,[0-6])*$/;
+const IMPORT_TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+const IMPORT_TIMESTAMP_MAX = 8_640_000_000_000_000;
+
+function invalidImportRow(table: string): never {
+  throw new ValidationError(`A exportação tem uma linha inválida em "${table}".`);
+}
+
+function inList<T extends string>(value: string, allowed: readonly T[]): value is T {
+  return allowed.some((item) => item === value);
+}
+
+function importId(row: TableRow, key: string, table: string): string {
+  const value = row[key];
+  if (typeof value !== 'string' || !isId(value)) {
+    invalidImportRow(table);
+  }
+  return value;
+}
+
+function importNullableId(row: TableRow, key: string, table: string): string | null {
+  const value = row[key];
+  if (value === null || value === undefined) {
+    return null;
+  }
+  if (typeof value !== 'string' || !isId(value)) {
+    invalidImportRow(table);
+  }
+  return value;
+}
+
+function importString(row: TableRow, key: string, max: number, table: string): string {
+  const value = row[key];
+  if (typeof value !== 'string' || value.length === 0 || value.length > max) {
+    invalidImportRow(table);
+  }
+  return value;
+}
+
+function importNullableString(
+  row: TableRow,
+  key: string,
+  max: number,
+  table: string,
+): string | null {
+  const value = row[key];
+  if (value === null || value === undefined) {
+    return null;
+  }
+  if (typeof value !== 'string' || value.length > max) {
+    invalidImportRow(table);
+  }
+  return value;
+}
+
+function importNumber(row: TableRow, key: string, table: string, max: number): number {
+  const value = row[key];
+  if (typeof value !== 'number' || !Number.isFinite(value) || Math.abs(value) > max) {
+    invalidImportRow(table);
+  }
+  return value;
+}
+
+function importNullableNumber(
+  row: TableRow,
+  key: string,
+  table: string,
+  max: number,
+): number | null {
+  const value = row[key];
+  if (value === null || value === undefined) {
+    return null;
+  }
+  if (typeof value !== 'number' || !Number.isFinite(value) || Math.abs(value) > max) {
+    invalidImportRow(table);
+  }
+  return value;
+}
+
+function importInt(row: TableRow, key: string, table: string, min: number, max: number): number {
+  const value = row[key];
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) {
+    invalidImportRow(table);
+  }
+  return value;
+}
+
+function importNullableInt(
+  row: TableRow,
+  key: string,
+  table: string,
+  min: number,
+  max: number,
+): number | null {
+  const value = row[key];
+  if (value === null || value === undefined) {
+    return null;
+  }
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) {
+    invalidImportRow(table);
+  }
+  return value;
+}
+
+function importEnum<T extends string>(
+  row: TableRow,
+  key: string,
+  allowed: readonly T[],
+  table: string,
+): T {
+  const value = row[key];
+  if (typeof value !== 'string') {
+    invalidImportRow(table);
+  }
+  if (!inList(value, allowed)) {
+    invalidImportRow(table);
+  }
+  return value;
+}
+
+/** Dia real do calendário; `floor` exige o piso de início de hábito e de meta (SEG-4-01). */
+function importDay(
+  row: TableRow,
+  key: string,
+  table: string,
+  required: boolean,
+  floor?: string,
+): string | null {
+  const value = row[key];
+  if (value === null || value === undefined) {
+    if (required) {
+      invalidImportRow(table);
+    }
+    return null;
+  }
+  if (typeof value !== 'string' || !IMPORT_DAY_PATTERN.test(value)) {
+    invalidImportRow(table);
+  }
+  try {
+    parseDay(value);
+  } catch {
+    invalidImportRow(table);
+  }
+  if (floor !== undefined && value < floor) {
+    invalidImportRow(table);
+  }
+  return value;
+}
+
+function importMonth(row: TableRow, key: string, table: string): string {
+  const value = row[key];
+  if (typeof value !== 'string' || !IMPORT_MONTH_PATTERN.test(value)) {
+    invalidImportRow(table);
+  }
+  return value;
+}
+
+/** Colunas padrão de toda tabela do contrato (`id`, dono e instantes). */
+function importBaseColumns(row: TableRow, table: string): void {
+  importId(row, 'id', table);
+  importId(row, 'user_id', table);
+  importInt(row, 'created_at', table, 0, IMPORT_TIMESTAMP_MAX);
+  importInt(row, 'updated_at', table, 0, IMPORT_TIMESTAMP_MAX);
+  importNullableInt(row, 'deleted_at', table, 0, IMPORT_TIMESTAMP_MAX);
+}
+
+function validateHabitsRow(row: TableRow, table: string): void {
+  importBaseColumns(row, table);
+  importString(row, 'title', LIMITS.habitTitle, table);
+  importNullableString(row, 'icon', LIMITS.iconName, table);
+  importNullableId(row, 'life_area_id', table);
+  const kind = importEnum(row, 'kind', HABIT_KINDS, table);
+  const target = importNullableNumber(row, 'target', table, LIMITS.habitValue);
+  const unit = importNullableString(row, 'unit', LIMITS.unit, table);
+  const step = importNullableNumber(row, 'step', table, LIMITS.habitValue * 10);
+  const frequency = importEnum(row, 'frequency', HABIT_FREQUENCIES, table);
+  const daysOfWeek = importNullableString(row, 'days_of_week', 13, table);
+  const timesPerWeek = importNullableInt(row, 'times_per_week', table, 1, 7);
+  const reminderTime = importNullableString(row, 'reminder_time', 5, table);
+  importDay(row, 'start_day', table, true, MIN_START_DAY);
+  importNullableInt(row, 'archived_at', table, 0, IMPORT_TIMESTAMP_MAX);
+  importNullableId(row, 'page_id', table);
+  importInt(row, 'position', table, 0, 100_000);
+  importInt(row, 'revision', table, 1, Number.MAX_SAFE_INTEGER);
+
+  if (kind === 'quantity') {
+    if (target === null || target <= 0) {
+      invalidImportRow(table);
+    }
+    if (step !== null && (step <= 0 || step > target * 10)) {
+      invalidImportRow(table);
+    }
+  } else if (target !== null || unit !== null || step !== null) {
+    invalidImportRow(table);
+  }
+
+  if (frequency === 'weekdays') {
+    if (daysOfWeek === null || !IMPORT_DAYS_OF_WEEK_PATTERN.test(daysOfWeek)) {
+      invalidImportRow(table);
+    }
+  } else if (daysOfWeek !== null) {
+    invalidImportRow(table);
+  }
+
+  if (frequency === 'weekly') {
+    if (timesPerWeek === null) {
+      invalidImportRow(table);
+    }
+  } else if (timesPerWeek !== null) {
+    invalidImportRow(table);
+  }
+
+  if (reminderTime !== null && !IMPORT_TIME_PATTERN.test(reminderTime)) {
+    invalidImportRow(table);
+  }
+}
+
+function validateHabitLogsRow(row: TableRow, table: string): void {
+  importBaseColumns(row, table);
+  importId(row, 'habit_id', table);
+  importDay(row, 'day', table, true);
+  const value = importNumber(row, 'value', table, LIMITS.habitValue);
+  if (value < 0) {
+    invalidImportRow(table);
+  }
+}
+
+function validateGoalsRow(row: TableRow, table: string): void {
+  importBaseColumns(row, table);
+  importString(row, 'title', LIMITS.goalTitle, table);
+  importNullableString(row, 'description', LIMITS.goalDescription, table);
+  importNullableId(row, 'life_area_id', table);
+  const kind = importEnum(row, 'kind', GOAL_KINDS, table);
+  const unit = importNullableString(row, 'unit', LIMITS.unit, table);
+  const startValue = importNullableNumber(row, 'start_value', table, LIMITS.goalValue);
+  const targetValue = importNullableNumber(row, 'target_value', table, LIMITS.goalValue);
+  const source = importEnum(row, 'source', GOAL_SOURCES, table);
+  const habitId = importNullableId(row, 'habit_id', table);
+  const habitMetric = importNullableString(row, 'habit_metric', 8, table);
+  const startDay = importDay(row, 'start_day', table, true, MIN_START_DAY);
+  const dueDay = importDay(row, 'due_day', table, false);
+  importNullableInt(row, 'completed_at', table, 0, IMPORT_TIMESTAMP_MAX);
+  importNullableInt(row, 'archived_at', table, 0, IMPORT_TIMESTAMP_MAX);
+  importNullableId(row, 'page_id', table);
+  importInt(row, 'position', table, 0, 100_000);
+  importInt(row, 'revision', table, 1, Number.MAX_SAFE_INTEGER);
+
+  if (kind === 'numeric') {
+    if (startValue === null || targetValue === null || startValue === targetValue) {
+      invalidImportRow(table);
+    }
+  } else if (startValue !== null || targetValue !== null || unit !== null) {
+    invalidImportRow(table);
+  }
+
+  if (source === 'habit') {
+    if (kind !== 'numeric' || habitId === null) {
+      invalidImportRow(table);
+    }
+    if (habitMetric === null || !inList(habitMetric, GOAL_HABIT_METRICS)) {
+      invalidImportRow(table);
+    }
+  } else if (habitId !== null || habitMetric !== null) {
+    invalidImportRow(table);
+  }
+
+  if (dueDay !== null && startDay !== null && dueDay < startDay) {
+    invalidImportRow(table);
+  }
+}
+
+function validateGoalCheckinsRow(row: TableRow, table: string): void {
+  importBaseColumns(row, table);
+  importId(row, 'goal_id', table);
+  importDay(row, 'day', table, true);
+  importNumber(row, 'value', table, LIMITS.goalValue);
+  importNullableString(row, 'note', LIMITS.note, table);
+}
+
+function validateGoalMilestonesRow(row: TableRow, table: string): void {
+  importBaseColumns(row, table);
+  importId(row, 'goal_id', table);
+  importString(row, 'title', LIMITS.goalMilestoneTitle, table);
+  importDay(row, 'due_day', table, false);
+  importNullableInt(row, 'done_at', table, 0, IMPORT_TIMESTAMP_MAX);
+  importInt(row, 'position', table, 0, Number.MAX_SAFE_INTEGER);
+}
+
+function validateLifeWheelScoresRow(row: TableRow, table: string): void {
+  importBaseColumns(row, table);
+  importMonth(row, 'month', table);
+  importId(row, 'life_area_id', table);
+  importInt(row, 'score', table, 0, 10);
+  importNullableString(row, 'note', LIMITS.note, table);
+}
+
+const IMPORT_ROW_VALIDATORS: Readonly<Record<string, (row: TableRow, table: string) => void>> = {
+  habits: validateHabitsRow,
+  habit_logs: validateHabitLogsRow,
+  goals: validateGoalsRow,
+  goal_checkins: validateGoalCheckinsRow,
+  goal_milestones: validateGoalMilestonesRow,
+  life_wheel_scores: validateLifeWheelScoresRow,
+};
+
+/** Confere formato e limites de cada linha antes de qualquer `INSERT`. */
+function validateImportRows(table: string, rows: readonly TableRow[]): void {
+  const validate = IMPORT_ROW_VALIDATORS[table];
+  if (validate === undefined) {
+    return;
+  }
+  for (const row of rows) {
+    validate(row, table);
+  }
+}
+
+/** Dono de cada linha das tabelas novas precisa existir (FK para `users`). */
+function assertImportedUsers(handle: DatabaseHandle): void {
+  for (const table of IMPORT_VALIDATED_TABLES) {
+    const row = handle.sqlite
+      .prepare(
+        `SELECT count(*) AS n FROM "${table}" c LEFT JOIN "users" u ON u.id = c."user_id" WHERE u.id IS NULL`,
+      )
+      .get();
+    if (readCount(row) > 0) {
+      throw new ValidationError(`A exportação tem uma linha sem dono em "${table}".`);
+    }
+  }
+}
+
+/**
+ * Referência entre donos: `life_area_id`, `habit_id`, `page_id` e `goal_id` precisam apontar
+ * para uma linha do **mesmo** `user_id`. Roda depois das cargas, dentro da transação, antes do
+ * `COMMIT` (as FKs estão deferidas) — uma linha hostil derruba a importação inteira.
+ */
+function assertImportedOwners(handle: DatabaseHandle): void {
+  for (const reference of IMPORT_OWNER_REFERENCES) {
+    const row = handle.sqlite
+      .prepare(
+        `SELECT count(*) AS n FROM "${reference.child}" c LEFT JOIN "${reference.parent}" p ON p.id = c."${reference.column}" WHERE c."${reference.column}" IS NOT NULL AND (p.id IS NULL OR p.user_id <> c.user_id)`,
+      )
+      .get();
+    if (readCount(row) > 0) {
+      throw new ValidationError(
+        `A exportação tem uma referência entre donos diferentes em "${reference.child}".`,
+      );
+    }
+  }
 }
 
 /**
@@ -581,9 +980,18 @@ export class Vault {
           core.transaction(() => {
             // A ordem das tabelas no JSON não segue as chaves estrangeiras.
             core.handle.sqlite.pragma('defer_foreign_keys = ON');
+            // SEG-4-02: linha a linha nas seis tabelas novas, antes de qualquer INSERT. Uma
+            // linha hostil derruba a transação inteira e a importação não fica pela metade.
+            for (const [name, tableRows] of tables) {
+              if (IMPORT_VALIDATED_TABLES.has(name)) {
+                validateImportRows(name, tableRows);
+              }
+            }
             for (const [name, tableRows] of tables) {
               rows += loadTable(core.handle, name, tableRows).inserted;
             }
+            assertImportedUsers(core.handle);
+            assertImportedOwners(core.handle);
           });
         } catch (error) {
           if (error instanceof UnknownTableError) {

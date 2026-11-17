@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, lte } from 'drizzle-orm';
+import { and, asc, eq, gte, isNull, lte } from 'drizzle-orm';
 import { LIMITS } from '@cupula/contracts';
 import type {
   LifeWheelList,
@@ -99,6 +99,20 @@ function areasOfUser(db: CupulaDatabase, userId: string): Map<string, AreaInfo> 
   return areas;
 }
 
+/**
+ * Áreas **vivas** do usuário. Uma área apagada logicamente continua no histórico da Roda
+ * com o nome que tinha, mas não entra numa avaliação nova nem é removida de um mês antigo
+ * por um salvamento posterior (2.7 e REV-4-02).
+ */
+function liveAreaIds(db: CupulaDatabase, userId: string): Set<string> {
+  const rows = db
+    .select({ id: lifeAreas.id })
+    .from(lifeAreas)
+    .where(and(eq(lifeAreas.userId, userId), isNull(lifeAreas.deletedAt)))
+    .all();
+  return new Set(rows.map((row) => row.id));
+}
+
 function scoresOfRows(
   rows: readonly LifeWheelScoreRow[],
   areas: ReadonlyMap<string, AreaInfo>,
@@ -196,7 +210,10 @@ function monthSnapshot(db: CupulaDatabase, userId: string, month: string): JsonO
 /**
  * Substitui as notas do mês pelo conjunto pedido. Linha viva é atualizada; linha excluída
  * da mesma área é restaurada (o índice único vale só para as vivas); área que saiu é
- * excluída logicamente. Roda dentro da transação do `Core.mutate`.
+ * excluída logicamente **quando a área ainda existe** (REV-4-02). A nota de uma área
+ * apagada é histórico: sai do radar dos meses novos e continua no mês em que foi avaliada
+ * (2.7), então nenhum salvamento posterior a remove. Roda dentro da transação do
+ * `Core.mutate`.
  */
 function replaceMonth(
   db: CupulaDatabase,
@@ -259,8 +276,13 @@ function replaceMonth(
       .run();
   }
 
+  const liveAreas = liveAreaIds(db, userId);
   for (const [lifeAreaId, row] of live) {
     if (desired.has(lifeAreaId)) {
+      continue;
+    }
+    // Área apagada logicamente: a linha dela no mês é histórico e fica como está (2.7).
+    if (!liveAreas.has(lifeAreaId)) {
       continue;
     }
     db.update(lifeWheelScores)

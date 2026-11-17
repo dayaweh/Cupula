@@ -725,4 +725,249 @@ describe('exportação e importação', () => {
     );
     expect(existsSync(target) ? readdirSync(target) : []).toEqual([]);
   });
+
+  it('recusa linha hostil nas seis tabelas novas sem restaurar pela metade (SEG-4-02)', async () => {
+    const env = await openVault();
+    const today = formatDay(env.clock.now(), DEFAULT_TIME_ZONE);
+    const month = today.slice(0, 7);
+    const { services } = env.vault;
+    const [first, second] = services.lifeAreas.list(env.ctx).items;
+    if (first === undefined || second === undefined) throw new Error('faltaram as áreas padrão');
+    const habit = services.habits.create(env.ctx, {
+      title: 'Hidratar',
+      lifeAreaId: first.id,
+      kind: 'quantity',
+      target: 3000,
+      unit: 'ml',
+      step: 250,
+      frequency: 'daily',
+      startDay: today,
+    });
+    services.habits.setLog(env.ctx, habit.id, today, 1500);
+    const goal = services.goals.create(env.ctx, {
+      title: 'Ler 600 páginas',
+      lifeAreaId: first.id,
+      kind: 'numeric',
+      unit: 'páginas',
+      startValue: 0,
+      targetValue: 600,
+      startDay: today,
+    });
+    services.goals.addCheckin(env.ctx, goal.id, { day: today, value: 120 });
+    const milestones = services.goals.create(env.ctx, {
+      title: 'Organizar o escritório',
+      lifeAreaId: second.id,
+      kind: 'milestones',
+      startDay: today,
+    });
+    services.goals.addMilestone(env.ctx, milestones.id, { title: 'Esvaziar a estante' });
+    services.lifeWheel.save(env.ctx, month, {
+      scores: [{ lifeAreaId: first.id, score: 7 }],
+    });
+
+    const exported = await services.exporter.exportAll(env.ctx);
+    env.vault.close();
+    const dataPath = path.join(exported.path, 'data.json');
+    const original = readFileSync(dataPath, 'utf8');
+
+    type Row = Record<string, string | number | null>;
+    type Tables = Record<string, Row[]>;
+    const OTHER_USER = '01938f3e-7b2a-7c41-9d3e-5a1b2c3d4e6a';
+    const OTHER_AREA = '01938f3e-7b2a-7c41-9d3e-5a1b2c3d4e6b';
+    const OTHER_HABIT = '01938f3e-7b2a-7c41-9d3e-5a1b2c3d4e6c';
+    const OTHER_GOAL = '01938f3e-7b2a-7c41-9d3e-5a1b2c3d4e6d';
+
+    function firstRow(tables: Tables, table: string): Row {
+      const row = tables[table]?.[0];
+      if (row === undefined) throw new Error(`a exportação não tem ${table}`);
+      return row;
+    }
+
+    /** Um segundo dono com área, hábito e meta válidos, para as referências cruzadas. */
+    function addOtherUser(tables: Tables): void {
+      tables.users = [
+        ...(tables.users ?? []),
+        {
+          id: OTHER_USER,
+          created_at: 1,
+          updated_at: 1,
+          deleted_at: null,
+          display_name: 'Outra pessoa',
+          locale: 'pt-BR',
+          timezone: 'UTC',
+        },
+      ];
+      tables.life_areas = [
+        ...(tables.life_areas ?? []),
+        {
+          id: OTHER_AREA,
+          user_id: OTHER_USER,
+          created_at: 1,
+          updated_at: 1,
+          deleted_at: null,
+          name: 'Área alheia',
+          color: null,
+          icon: null,
+          position: 0,
+        },
+      ];
+      tables.habits = [
+        ...(tables.habits ?? []),
+        {
+          id: OTHER_HABIT,
+          user_id: OTHER_USER,
+          created_at: 1,
+          updated_at: 1,
+          deleted_at: null,
+          title: 'Hábito alheio',
+          icon: null,
+          life_area_id: OTHER_AREA,
+          kind: 'check',
+          target: null,
+          unit: null,
+          step: null,
+          frequency: 'daily',
+          days_of_week: null,
+          times_per_week: null,
+          reminder_time: null,
+          start_day: '2026-01-01',
+          archived_at: null,
+          page_id: null,
+          position: 0,
+          revision: 1,
+        },
+      ];
+      tables.goals = [
+        ...(tables.goals ?? []),
+        {
+          id: OTHER_GOAL,
+          user_id: OTHER_USER,
+          created_at: 1,
+          updated_at: 1,
+          deleted_at: null,
+          title: 'Meta alheia',
+          description: null,
+          life_area_id: OTHER_AREA,
+          kind: 'numeric',
+          unit: 'un',
+          start_value: 0,
+          target_value: 10,
+          source: 'manual',
+          habit_id: null,
+          habit_metric: null,
+          start_day: '2026-01-01',
+          due_day: null,
+          completed_at: null,
+          archived_at: null,
+          page_id: null,
+          position: 0,
+          revision: 1,
+        },
+      ];
+    }
+
+    const cases: readonly { readonly name: string; readonly mutate: (tables: Tables) => void }[] = [
+      {
+        name: 'valor de registro acima do teto',
+        mutate: (tables) => {
+          firstRow(tables, 'habit_logs')['value'] = 1e308;
+        },
+      },
+      {
+        name: 'dia inexistente',
+        mutate: (tables) => {
+          firstRow(tables, 'habit_logs')['day'] = '2026-02-30';
+        },
+      },
+      {
+        name: 'hábito com meta negativa',
+        mutate: (tables) => {
+          firstRow(tables, 'habits')['target'] = -5;
+        },
+      },
+      {
+        name: 'meta com alvo acima do teto',
+        mutate: (tables) => {
+          firstRow(tables, 'goals')['target_value'] = 1e308;
+        },
+      },
+      {
+        name: 'início antes do piso',
+        mutate: (tables) => {
+          firstRow(tables, 'habits')['start_day'] = '0100-01-01';
+        },
+      },
+      {
+        name: 'hábito em área de outro dono',
+        mutate: (tables) => {
+          addOtherUser(tables);
+          firstRow(tables, 'habits')['life_area_id'] = OTHER_AREA;
+        },
+      },
+      {
+        name: 'registro em hábito de outro dono',
+        mutate: (tables) => {
+          addOtherUser(tables);
+          firstRow(tables, 'habit_logs')['habit_id'] = OTHER_HABIT;
+        },
+      },
+      {
+        name: 'registro de progresso em meta de outro dono',
+        mutate: (tables) => {
+          addOtherUser(tables);
+          firstRow(tables, 'goal_checkins')['goal_id'] = OTHER_GOAL;
+        },
+      },
+      {
+        name: 'marco em meta de outro dono',
+        mutate: (tables) => {
+          addOtherUser(tables);
+          firstRow(tables, 'goal_milestones')['goal_id'] = OTHER_GOAL;
+        },
+      },
+      {
+        name: 'nota da Roda em área de outro dono',
+        mutate: (tables) => {
+          addOtherUser(tables);
+          firstRow(tables, 'life_wheel_scores')['life_area_id'] = OTHER_AREA;
+        },
+      },
+    ];
+
+    for (const [index, testCase] of cases.entries()) {
+      const data = JSON.parse(original) as { tables: Tables };
+      testCase.mutate(data.tables);
+      writeFileSync(dataPath, JSON.stringify(data));
+
+      const target = path.join(tempDir(), `hostil-${String(index)}`);
+      const outcome = await importExport({
+        dataDir: target,
+        exportDir: exported.path,
+        password: PASSWORD,
+        testKdf: TEST_KDF,
+      }).then(
+        () => null,
+        (error: unknown) => error,
+      );
+      if (outcome === null) {
+        throw new Error(`a importação aceitou a linha hostil: ${testCase.name}`);
+      }
+      expect(outcome, testCase.name).toBeInstanceOf(ValidationError);
+      // Nada restou: nem banco, nem cofre, nem blob.
+      expect(existsSync(target) ? readdirSync(target) : [], testCase.name).toEqual([]);
+      expect(newVault(target, createClock()).state).toBe('uninitialized');
+    }
+
+    // A exportação honesta continua entrando depois de todas as recusas.
+    writeFileSync(dataPath, original);
+    const goodTarget = path.join(tempDir(), 'hostil-honesta');
+    await expect(
+      importExport({
+        dataDir: goodTarget,
+        exportDir: exported.path,
+        password: PASSWORD,
+        testKdf: TEST_KDF,
+      }),
+    ).resolves.toMatchObject({ missingFiles: 0 });
+  });
 });
