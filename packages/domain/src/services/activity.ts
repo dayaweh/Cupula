@@ -214,12 +214,25 @@ export function createActivityService(core: Core): ActivityService {
                 }
                 registry.setDeleted(db, definition, ctx.userId, entityId, null, now);
               } else {
-                if (isDeleted || entry.beforeJson === null) {
+                // A própria entrada `update` pode ter excluído a linha logicamente — é o
+                // caso do incremento que zera o dia (REV-4-04): o `after` traz `deletedAt`
+                // preenchido. Aí o desfazer devolve o retrato anterior inteiro, inclusive o
+                // `deletedAt` nulo, restaurando o valor de antes. Uma exclusão feita por
+                // outra entrada continua sendo conflito (REV-0-01).
+                const deletedByEntry =
+                  entry.afterJson !== null && entry.afterJson['deletedAt'] !== null;
+                if (isDeleted && !deletedByEntry) {
                   throw new ConflictError('O registro foi excluído e não pode voltar ao que era.');
                 }
-                // `deletedAt` fica como está: desfazer uma alteração não exclui nem restaura.
+                if (entry.beforeJson === null) {
+                  throw new ConflictError('O registro foi excluído e não pode voltar ao que era.');
+                }
+                // `deletedAt` fica como está ao desfazer uma alteração comum: desfazer não
+                // exclui nem restaura. Quando a entrada excluiu, ele volta ao valor anterior.
                 const fields = Object.fromEntries(
-                  Object.entries(entry.beforeJson).filter(([key]) => key !== 'deletedAt'),
+                  Object.entries(entry.beforeJson).filter(
+                    ([key]) => deletedByEntry || key !== 'deletedAt',
+                  ),
                 );
                 registry.applySnapshot(db, definition, ctx.userId, entityId, fields, now);
               }

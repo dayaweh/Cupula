@@ -3,6 +3,7 @@ import {
   daySchema,
   idSchema,
   LIMITS,
+  MIN_START_DAY,
   singleLineText,
   timestampSchema,
   timeOfDaySchema,
@@ -107,6 +108,29 @@ const habitStepSchema = decimalsSchema(3, MAX_STEP).gt(
 const habitDeltaSchema = decimalsSchema(3, LIMITS.habitValue).min(
   -LIMITS.habitValue,
   `Use no mínimo ${String(-LIMITS.habitValue)}.`,
+);
+
+/**
+ * Valor de um hábito de caixa: só 0 (não feito) ou 1 (feito), 2.3 e REV-4-09. O corpo do
+ * `PUT /habits/:id/logs/:day` é genérico porque a rota não conhece o tipo antes de ler o
+ * hábito, então o serviço aplica esta regra sempre; o schema fechado fica aqui para cliente
+ * gerado, importação e teste de contrato.
+ */
+export const habitCheckValueSchema = z.union([z.literal(0), z.literal(1)]);
+
+// ---------------------------------------------------------------------------------------
+// Dia de início (SEG-4-01)
+// ---------------------------------------------------------------------------------------
+
+/**
+ * Piso do dia de início do hábito (`MIN_START_DAY`): sem ele, um `start_day` como
+ * `0100-01-01` faria a sequência, o recorde e a métrica `days` das metas varrerem ~700 mil
+ * dias por chamada. O piso vale para todo histórico real do produto, e a leitura continua
+ * aceitando qualquer dia (dado antigo não deixa de abrir).
+ */
+const habitStartDaySchema = daySchema.refine(
+  (day) => day >= MIN_START_DAY,
+  `O início do hábito não pode ser anterior a ${MIN_START_DAY}.`,
 );
 
 // ---------------------------------------------------------------------------------------
@@ -417,7 +441,7 @@ export const habitCreateInputSchema = z
     /** Horário do lembrete no sino, `HH:MM` (2.9). */
     reminderTime: timeOfDaySchema.nullable().optional(),
     /** Primeiro dia do hábito; o servidor usa hoje quando ausente (2.2). */
-    startDay: daySchema.optional(),
+    startDay: habitStartDaySchema.optional(),
     pageId: idSchema.nullable().optional(),
     position: positionSchema.optional(),
   })
@@ -440,7 +464,7 @@ export const habitUpdateInputSchema = z
     daysOfWeek: daysOfWeekSchema.nullable().optional(),
     timesPerWeek: timesPerWeekSchema.nullable().optional(),
     reminderTime: timeOfDaySchema.nullable().optional(),
-    startDay: daySchema.optional(),
+    startDay: habitStartDaySchema.optional(),
     pageId: idSchema.nullable().optional(),
     position: positionSchema.optional(),
   })
@@ -460,7 +484,21 @@ export const habitLogInputSchema = z.strictObject({
 });
 export type HabitLogInput = z.infer<typeof habitLogInputSchema>;
 
-/** `POST /habits/:id/logs/:day/increment`: soma no banco; `delta` pode ser negativo. */
+/**
+ * Corpo de `PUT /habits/:id/logs/:day` de um hábito de **caixa** (REV-4-09): só 0 ou 1.
+ * A rota usa o schema genérico porque o tipo só é conhecido depois de ler o hábito; o
+ * serviço aplica este limite em toda escrita. Vale para cliente gerado e importação.
+ */
+export const habitCheckLogInputSchema = z.strictObject({
+  value: habitCheckValueSchema,
+});
+export type HabitCheckLogInput = z.infer<typeof habitCheckLogInputSchema>;
+
+/**
+ * `POST /habits/:id/logs/:day/increment`: soma no banco; `delta` pode ser negativo. Em
+ * hábito de caixa o incremento é interruptor: positivo marca o dia (1), negativo desmarca
+ * (0), zero não muda (REV-4-09; o serviço aplica, o corpo não conhece o tipo).
+ */
 export const habitIncrementInputSchema = z.strictObject({
   delta: habitDeltaSchema,
 });

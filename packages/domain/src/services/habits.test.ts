@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { and, eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LIMITS } from '@cupula/contracts';
+import { LIMITS, MIN_START_DAY } from '@cupula/contracts';
 import type { AgendaOccurrence } from '@cupula/contracts';
 import { habitLogs, habits, newId, pages, tagNameKey, users } from '@cupula/db';
 import type { DatabaseHandle } from '@cupula/db';
@@ -406,6 +406,74 @@ describe('hábito: registro do dia', () => {
     expect(liveLogRows(habit.id).map((row) => row.value)).toEqual([0.5]);
   });
 
+  it('desfazer o incremento que zera o dia devolve o valor anterior (REV-4-04)', () => {
+    const habit = createHabit({ startDay: addDays(today(), -1) });
+    service.incrementLog(ctx, habit.id, today(), 1);
+    service.incrementLog(ctx, habit.id, today(), 0.5);
+
+    // O passo que zera apaga a linha viva dentro de uma entrada `update`.
+    expect(service.incrementLog(ctx, habit.id, today(), -1.5)).toMatchObject({
+      value: 0,
+      done: false,
+    });
+    expect(liveLogRows(habit.id)).toEqual([]);
+
+    const zeroing = entries().find(
+      (item) =>
+        item.entityType === 'habit_log' &&
+        item.action === 'update' &&
+        item.after !== null &&
+        item.after['value'] === 0,
+    );
+    if (zeroing === undefined) {
+      throw new Error('faltou a entrada do incremento que zerou o dia');
+    }
+    activity.undo(ctx, zeroing.id);
+
+    // A linha volta viva com o valor de antes (1,5), não com zero.
+    expect(liveLogRows(habit.id).map((row) => row.value)).toEqual([1.5]);
+    expect(service.today(ctx).items[0]).toMatchObject({ value: 1.5, done: false });
+  });
+
+  it('hábito de caixa só aceita 0 ou 1 e o incremento é interruptor (REV-4-09)', () => {
+    const habit = createHabit({ kind: 'check', title: 'Alongar' });
+
+    // 2 e 0,5 não são estados de caixa (2.3).
+    expect(() => service.setLog(ctx, habit.id, today(), 2)).toThrow(ValidationError);
+    expect(() => service.setLog(ctx, habit.id, today(), 0.5)).toThrow(ValidationError);
+    expect(() => service.setLog(ctx, habit.id, today(), -1)).toThrow(ValidationError);
+    expect(liveLogRows(habit.id)).toEqual([]);
+
+    // Incremento é interruptor: positivo marca 1 (não acumula), negativo desmarca 0.
+    expect(service.incrementLog(ctx, habit.id, today(), 0.25)).toMatchObject({
+      value: 1,
+      done: true,
+    });
+    expect(service.incrementLog(ctx, habit.id, today(), 3)).toMatchObject({
+      value: 1,
+      done: true,
+    });
+    expect(service.incrementLog(ctx, habit.id, today(), -0.5)).toMatchObject({
+      value: 0,
+      done: false,
+    });
+    expect(liveLogRows(habit.id)).toEqual([]);
+
+    // Um passo positivo depois do zero volta a marcar o dia com 1.
+    expect(service.incrementLog(ctx, habit.id, today(), 0.5)).toMatchObject({ value: 1 });
+
+    // Desmarcar pelo `setLog(0)` continua desfazível como antes.
+    service.setLog(ctx, habit.id, today(), 0);
+    const removed = entries().find(
+      (item) => item.entityType === 'habit_log' && item.action === 'delete',
+    );
+    if (removed === undefined) {
+      throw new Error('faltou a entrada de exclusão do registro');
+    }
+    activity.undo(ctx, removed.id);
+    expect(liveLogRows(habit.id).map((row) => row.value)).toEqual([1]);
+  });
+
   it('recusa dia futuro e dia anterior ao início; retroativo é aceito (2.2 e 4.2)', () => {
     const habit = createHabit({ startDay: addDays(today(), -5) });
 
@@ -582,6 +650,49 @@ describe('hábito: hoje', () => {
     });
     expect(service.today(ctx, today()).items[0]).toMatchObject({ value: 0, done: false });
     expect(() => service.today(ctx, '2026-02-30')).toThrow(ValidationError);
+    // Leitura também recusa dia futuro (SEG-4-05), como a escrita.
+    expect(() => service.today(ctx, addDays(today(), 1))).toThrow(ValidationError);
+  });
+
+  it('lê o fuso pelo cache de preferências, sem consulta extra (SEG-4-07)', () => {
+    createHabit({ startDay: addDays(today(), -1) });
+    // A primeira chamada aquece o cache; depois dele, `today` não volta a `users`.
+    expect(service.today(ctx).items).toHaveLength(1);
+    expect(countPrepared('from "users"', () => service.today(ctx))).toBe(0);
+    // As três consultas do contrato continuam as mesmas.
+    expect(countPrepared('from "habits"', () => service.today(ctx))).toBe(1);
+    expect(countPrepared('from "habit_logs"', () => service.today(ctx))).toBe(2);
+  });
+});
+
+describe('hábito: piso do dia de início (SEG-4-01)', () => {
+  it('recusa início antes de MIN_START_DAY na criação e na edição', () => {
+    expect(() => createHabit({ startDay: '0100-01-01' })).toThrow(ValidationError);
+    expect(() => createHabit({ startDay: addDays(MIN_START_DAY, -1) })).toThrow(ValidationError);
+
+    const habit = createHabit({ startDay: MIN_START_DAY });
+    expect(habit.startDay).toBe(MIN_START_DAY);
+    expect(() =>
+      service.update(ctx, habit.id, { baseRevision: 1, startDay: addDays(MIN_START_DAY, -1) }),
+    ).toThrow(ValidationError);
+    expect(service.get(ctx, habit.id).startDay).toBe(MIN_START_DAY);
+  });
+
+  it('estatística com início em 2000 é barata: 9 800 dias, não 700 mil', () => {
+    const habit = createHabit({ startDay: MIN_START_DAY });
+    const query = {
+      from: addDays(today(), -LIMITS.habitStatsWindowDays),
+      to: today(),
+      bucket: 'day' as const,
+    };
+    service.stats(ctx, habit.id, query);
+    const timings = [0, 1, 2].map(() => {
+      const started = performance.now();
+      service.stats(ctx, habit.id, query);
+      return performance.now() - started;
+    });
+    // O melhor de três: o clique que travava ~900 ms com `0100-01-01` fica na casa de 1 ms.
+    expect(Math.min(...timings)).toBeLessThan(300);
   });
 });
 
@@ -644,6 +755,61 @@ describe('hábito: estatística', () => {
     expect(() =>
       service.stats(ctx, habit.id, { from: today(), to: yesterday(), bucket: 'day' }),
     ).toThrow(ValidationError);
+  });
+
+  it('o recorde olha todo o histórico, não só os três anos (REV-4-19)', () => {
+    const habit = createHabit({ startDay: addDays(today(), -5 * 365) });
+    // Uma sequência de quatro dias há ~4 anos: fora da janela de três anos da estatística.
+    const oldRun = addDays(today(), -4 * 365);
+    for (let offset = 0; offset < 4; offset += 1) {
+      service.setLog(ctx, habit.id, addDays(oldRun, offset), 3);
+    }
+
+    const stats = service.stats(ctx, habit.id, {
+      from: addDays(today(), -30),
+      to: today(),
+      bucket: 'day',
+    });
+    // A sequência atual é 0 (nada recente), mas o recorde continua sendo 4.
+    expect(stats.streak).toEqual({ unit: 'day', current: 0, best: 4 });
+    // A janela pedida continua pequena: 30 dias de janela dão 31 pontos, não o histórico.
+    expect(stats.series).toHaveLength(31);
+  });
+
+  it('balde diário de três anos monta o mapa uma vez (REV-4-08)', () => {
+    const startDay = addDays(today(), -LIMITS.habitStatsWindowDays);
+    const habit = createHabit({ startDay });
+    // Semeia direto na tabela: 1 096 registros são dados, não o caminho sob teste.
+    const now = env.clock.now();
+    const rows = Array.from({ length: LIMITS.habitStatsWindowDays + 1 }, (_, offset) => ({
+      id: newId(),
+      userId: ctx.userId,
+      createdAt: now,
+      updatedAt: now,
+      habitId: habit.id,
+      day: addDays(startDay, offset),
+      value: 3,
+    }));
+    for (let start = 0; start < rows.length; start += 200) {
+      handle.db
+        .insert(habitLogs)
+        .values(rows.slice(start, start + 200))
+        .run();
+    }
+
+    const query = { from: startDay, to: today(), bucket: 'day' as const };
+    expect(service.stats(ctx, habit.id, query).series).toHaveLength(1_096);
+
+    // Antes da correção, `completionRate` remontava o mapa em cada um dos 1 096 baldes:
+    // ~1,2 milhão de `set`. Agora o mapa é montado uma vez (~1 096). Contar as inserções é
+    // determinístico — cronometrar media a máquina, não o algoritmo (medido no bench de F3).
+    const counter = vi.spyOn(Map.prototype, 'set');
+    try {
+      service.stats(ctx, habit.id, query);
+      expect(counter.mock.calls.length).toBeLessThan(10_000);
+    } finally {
+      counter.mockRestore();
+    }
   });
 });
 

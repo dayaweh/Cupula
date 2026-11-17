@@ -4,6 +4,7 @@ Data: 17/11/2026. Contrato: `docs/contratos/fase-4.md`, seção 9.5 (metas F3) e
 Commit medido: `7efff49` (`feat(web): aba Hoje, habitos, detalhe com calor, cartao da Inicio,
 habitos na agenda e preferencia habitsInGrid (fase 4, D3)`), com a árvore de trabalho desta
 tarefa — nada em `src` foi alterado por ela; o script e este documento são os arquivos novos.
+A seção 5 mede de novo depois das correções da FIX-H, na árvore de trabalho.
 
 Script (nenhum toca `data/`; cada cenário abre um cofre novo em `os.tmpdir()` e remove a pasta
 no fim):
@@ -247,7 +248,113 @@ resultado `capped` no estado do job, para o painel de tarefas não mostrar falha
 comportamento é o desenho. O efeito funcional hoje é degradação ordenada: as pendentes mais
 próximas são criadas primeiro.
 
-## 5. O que ficou de fora
+## 5. Depois das correções (FIX-H)
+
+Data: 17/11/2026, mesma máquina e método da seção 2 (cofre temporário, `app.request`, 10
+leituras de aquecimento e 200 medidas por variante; percentil por posto mais próximo). O
+commit medido é a árvore de trabalho com as correções da FIX-H (itens 1 a 9). Os cenários 1, 2
+e 4 foram rodados de novo com `node scripts/bench-habits.ts`; duas rodadas de cada. A variante
+de "início em 2000" do cenário 1 entrou depois e tem duas rodadas próprias. A subseção 5.5 é da
+FIX-G (domínio de metas).
+
+### 5.1 `GET /habits/:id/stats` com 3 anos de logs (meta p95 < 50 ms)
+
+| Variante                                                  | Rodada | n   | p50 (ms) | p95 (ms)  | p99 (ms) | máx (ms) |
+| --------------------------------------------------------- | ------ | --- | -------- | --------- | -------- | -------- |
+| rota — 3 anos, balde **mensal** (37 pontos)               | 1      | 200 | 8,61     | **10,22** | 10,55    | 10,86    |
+| rota — 3 anos, balde mensal                               | 2      | 200 | 8,73     | **10,51** | 11,57    | 12,87    |
+| rota — 3 anos, balde **diário** (1 096 pontos)            | 1      | 200 | 11,87    | **13,85** | 15,65    | 20,85    |
+| rota — 3 anos, balde diário                               | 2      | 200 | 11,77    | **13,31** | 13,76    | 18,11    |
+| serviço — 3 anos, balde diário                            | 1      | 200 | 10,46    | 12,14     | 12,90    | 15,16    |
+| serviço — 3 anos, balde diário                            | 2      | 200 | 10,48    | 11,83     | 12,29    | 13,61    |
+| rota — 1 ano, balde semanal (53 pontos, gráfico da tela)  | 1      | 200 | 7,21     | **8,47**  | 8,82     | 9,15     |
+| rota — 1 ano, balde semanal                               | 2      | 200 | 6,95     | **8,43**  | 8,90     | 9,79     |
+| serviço — início em 2000, 3 anos, balde diário (SEG-4-01) | 1      | 200 | 22,70    | **24,70** | 25,72    | 38,66    |
+| serviço — início em 2000, 3 anos, balde diário            | 2      | 200 | 22,19    | **23,74** | 24,20    | 25,21    |
+
+**Antes → depois (REV-4-08/SEG-4-08 e item 5).** O balde diário de 3 anos saiu de **60,46 /
+65,41 ms** no p95 (seção 3.1) para **13,85 / 13,31 ms** — 4,5× mais rápido e agora **dentro**
+da meta de 50 ms, no pior caso que a API aceita. O balde mensal ficou em 10,22 / 10,51 ms e o
+semanal de 1 ano em 8,47 / 8,43 ms. A causa é a mesma da seção 4.1, corrigida: `stats` monta o
+mapa `dia → valor` **uma vez** (`dayValues`) e passa o mesmo mapa para `series`,
+`completionRate`, `heatmap` e `streaks`; cada balde só percorre os próprios dias, então o custo
+é O(dias + registros) em vez de O(baldes × registros). A leitura de logs também deixou de
+incluir o período anterior quando a comparação não existe (o caso da janela de 3 anos): em vez
+de ~2 190 dias, lê os 1 095 da janela.
+
+**Piso do dia de início (SEG-4-01, item 4).** A variante "início em 2000" usa
+`start_day = MIN_START_DAY` e nenhum log: é o pior caso do histórico permitido, com sequência
+e recorde varrendo ~9 800 dias. Fica em **22,2–22,7 ms no p50** e **23,7–24,7 ms no p95**; com
+`0100-01-01`, que o contrato agora recusa, a mesma chamada custava **~900 ms** (seção SEG-4-01
+da auditoria de segurança) por varrer ~700 mil dias.
+
+### 5.2 `GET /habits/today` com 100 hábitos (meta p95 < 30 ms; 3 consultas)
+
+| Variante                          | Rodada | n   | p50 (ms) | p95 (ms) | p99 (ms) | máx (ms) |
+| --------------------------------- | ------ | --- | -------- | -------- | -------- | -------- |
+| rota — `GET /habits/today`        | 1      | 200 | **4,21** | **5,44** | 7,09     | 12,97    |
+| rota — `GET /habits/today`        | 2      | 200 | **4,91** | **5,68** | 6,04     | 6,30     |
+| serviço `habits.today` (sem rota) | 1      | 20  | 3,53     | 4,28     | 4,60     | 4,60     |
+| serviço `habits.today` (sem rota) | 2      | 20  | 3,30     | 3,95     | 4,23     | 4,23     |
+
+**Consultas por chamada:** o script aquece o cache de preferências antes de contar (uma
+sessão aberta já o tem) e mede **3 no serviço** (`habits` + logs do dia + logs da semana) e
+**4 na rota inteira** (sessão), com **0 de fuso**. Antes eram 4 no serviço e 5 na rota
+(seção 3.2): `today` passou a ler fuso e semana de `cachedSettings`, que já traz os dois
+(SEG-4-07 e item 9). Tempo no p95: 5,44 / 5,68 ms, folga de ~5× sobre a meta de 30 ms.
+
+### 5.3 `refreshReminderHorizon` com 100 hábitos com lembrete (SEG-4-06, itens 1 e 2)
+
+O horizonte de hábito passou a ser **7 dias** (`HABIT_REMINDER_HORIZON_DAYS`, divergência
+registrada do contrato 2.9): 100 hábitos diários pedem 700 ocorrências, e não ~3 000.
+
+| Medida                                      | Rodada 1         | Rodada 2         |
+| ------------------------------------------- | ---------------- | ---------------- |
+| 1ª rodada (cria 700 e cabe no teto)         | **1 069,70 ms**  | **1 187,40 ms**  |
+| `capped`                                    | **false**        | **false**        |
+| `jobs.last_error`                           | `null`           | `null`           |
+| rodadas seguintes (estado estável, n=3) p50 | **22,08 ms**     | **23,43 ms**     |
+| rodadas seguintes p95 / máx                 | 23,34 / 23,34 ms | 23,90 / 23,90 ms |
+
+**Antes → depois.** A 1ª rodada caiu de **6 030,61 / 4 119,15 ms** para **1 069,70 /
+1 187,40 ms** (~4×), deixou de chegar ao teto (`capped=false`, sem `integrity_error` a cada
+hora) e as rodadas seguintes caíram de 73,93–104,29 ms para **22–24 ms**. O dia já cumprido
+também deixou de voltar como pendente na rodada seguinte (REV-4-01): o horizonte pula o dia
+quando `isDone` é verdadeiro (e, em `weekly`, a semana que bateu a meta).
+
+### 5.4 O que esta seção não mede
+
+- Feed da agenda (cenário 3) não foi alterado por esta correção e não foi remedido.
+- Rede, build e Playwright continuam fora, como na seção 6.
+
+### 5.5 `GET /goals` com 200 metas (REV-4-07, FIX-G)
+
+Data: 17/11/2026, mesma máquina e método da seção 2. Cenário 4 de
+`node scripts/bench-habits.ts extras` (100 hábitos, 200 metas — 100 `habit` com `sum`/`days`
+alternados e 100 manuais com 5 check-ins, 500 registros), rotas por `app.request` e contagem
+de `prepare` do driver; duas rodadas. A correção da FIX-G está na árvore de trabalho.
+
+| Variante                        | Rodada | n   | p50 (ms) | p95 (ms)  | p99 (ms) | máx (ms) |
+| ------------------------------- | ------ | --- | -------- | --------- | -------- | -------- |
+| rota — `GET /goals`             | 1      | 200 | 27,93    | **45,83** | 65,36    | 87,19    |
+| rota — `GET /goals`             | 2      | 200 | 8,72     | **10,52** | 11,10    | 13,74    |
+| serviço `goals.list` (sem rota) | 1      | 20  | 24,92    | 36,44     | 43,82    | 43,82    |
+| serviço `goals.list` (sem rota) | 2      | 20  | 7,39     | 8,81      | 9,20     | 9,20     |
+
+**Consultas por chamada: 6 no serviço e 7 na rota**, constante com 2 ou 200 metas. Composição:
+1 da lista + 1 dos marcos + 1 do fuso + 1 dos check-ins manuais + 1 dos hábitos + 1 dos logs de
+hábito — as fontes e os marcos entram em lote (`readMany`/`inArray`), e o fuso é lido uma vez
+por chamada.
+
+**Antes → depois (seção 3.4).** Eram **701 consultas no serviço** e 702 na rota, proporcionais
+ao número de metas (1 lista + 200 marcos + 200 fusos + 300 fontes), com p95 de **151,32 /
+106,57 ms** e ~0,5–0,7 ms por meta no p50. Agora são **6 / 7 consultas fixas**, p95 de
+**45,83 / 10,52 ms** e **0,12 / 0,04 ms por meta** no p50 — ~2× a ~12× mais rápido conforme a
+máquina e o número de metas. A rodada 1 pegou a máquina dividida com outros agentes (a cauda
+vai a 87 ms); a rodada 2 é a leitura limpa. Não há meta de tempo do contrato para `list`; o
+número fica registrado para a fase 5, que vai reusar o mesmo endpoint.
+
+## 6. O que ficou de fora
 
 - **Rede:** nenhuma medição usa rede; tudo é cofre temporário e `app.request` em processo.
 - **Suíte inteira, build e Playwright:** não rodados por esta tarefa, de propósito (outros

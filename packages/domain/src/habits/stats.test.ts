@@ -1,15 +1,32 @@
 import type { Habit, HabitStreakUnit } from '@cupula/contracts';
 import { describe, expect, it } from 'vitest';
+import { addDays } from '../calendar-time.ts';
 import { ValidationError } from '../errors.ts';
 import {
   compare,
   completionRate,
+  dayValues,
   heatmap,
   isDone,
   series,
   streaks,
+  type HabitDayValues,
   type HabitLogLike,
 } from './stats.ts';
+
+/** Mapa dia → valor que conta cada leitura, para provar que o mapa não é remontado. */
+class CountingValues extends Map<string, number> implements HabitDayValues {
+  reads = 0;
+
+  override get(day: string): number | undefined {
+    this.reads += 1;
+    return super.get(day);
+  }
+
+  reset(): void {
+    this.reads = 0;
+  }
+}
 
 interface HabitOverrides {
   readonly kind?: Habit['kind'];
@@ -596,6 +613,56 @@ describe('estatísticas: comparação entre períodos', () => {
       rateDelta: 2 / 7,
       valueDelta: 6,
     });
+  });
+});
+
+describe('estatísticas: mapa por dia reutilizado (REV-4-08)', () => {
+  it('as funções aceitam o mapa montado uma vez e dão o mesmo resultado', () => {
+    const habit = makeHabit({ kind: 'quantity', target: 3, startDay: '2026-03-01' });
+    const entries = logs(
+      ['2026-03-01', 3],
+      ['2026-03-02', 1],
+      ['2026-03-03', 2.5],
+      ['2026-03-05', 4],
+    );
+    const map = dayValues(entries);
+
+    expect(heatmap(habit, map, '2026-03-01', '2026-03-05')).toEqual(
+      heatmap(habit, entries, '2026-03-01', '2026-03-05'),
+    );
+    expect(completionRate(habit, map, '2026-03-01', '2026-03-05', '2026-03-05', 0, 'UTC')).toEqual(
+      completionRate(habit, entries, '2026-03-01', '2026-03-05', '2026-03-05', 0, 'UTC'),
+    );
+    expect(series(map, '2026-03-01', '2026-03-05', 'day')).toEqual(
+      series(entries, '2026-03-01', '2026-03-05', 'day'),
+    );
+    expect(streaks(habit, map, '2026-03-05', 0, 'UTC')).toEqual(
+      streaks(habit, entries, '2026-03-05', 0, 'UTC'),
+    );
+  });
+
+  /**
+   * Prova o custo O(dias + registros) de REV-4-08: com o mapa pronto, cada balde só percorre
+   * os próprios dias. Antes, `completionRate` remontava o mapa a cada balde (1 096 baldes ×
+   * 1 096 registros na janela de três anos).
+   */
+  it('cada balde lê só os próprios dias, não a lista inteira', () => {
+    const habit = makeHabit({ kind: 'check', startDay: '2026-01-01' });
+    const counting = new CountingValues();
+    for (let offset = 0; offset < 400; offset += 1) {
+      counting.set(addDays('2026-01-01', offset), 1);
+    }
+    counting.reset();
+
+    // Quatro baldes semanais cobrindo 28 dias: no máximo uma leitura por dia do balde.
+    const buckets = series(counting, '2026-01-04', '2026-01-31', 'week', 0);
+    expect(buckets).toHaveLength(4);
+    expect(counting.reads).toBeLessThanOrEqual(28);
+    // A taxa de um balde também só percorre os dias dele (duas leituras por dia: soma e
+    // "cumprido"), nunca os 400 registros do mapa inteiro.
+    counting.reset();
+    completionRate(habit, counting, '2026-01-01', '2026-01-07', '2026-01-28', 0, 'UTC');
+    expect(counting.reads).toBeLessThanOrEqual(14);
   });
 });
 

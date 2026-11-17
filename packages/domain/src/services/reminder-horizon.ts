@@ -43,7 +43,9 @@ import { cachedSettings, userTimeZone } from './settings.ts';
  * 2.12, 4.8 e 6.4).
  *
  * O job `agenda.reminder_horizon` garante **uma linha em `reminders` por ocorrência futura
- * dentro de 30 dias** (decisão 6 do dono). Ele é idempotente pelo índice único parcial
+ * dentro de 30 dias** (decisão 6 do dono) — 7 dias para hábito, que o job recria de hora em
+ * hora (`HABIT_REMINDER_HORIZON_DAYS`, divergência registrada da 2.9). Ele é idempotente pelo
+ * índice único parcial
  * `(user_id, entity_type, entity_id, occurrence_at, due_at)` e reconciliador: o que deixou de
  * existir — item apagado, ocorrência cancelada, horário ou offset alterado — é apagado
  * (`deleted_at`) e recriado no ciclo seguinte. Linha já disparada nunca volta (senão a pessoa
@@ -56,6 +58,17 @@ import { cachedSettings, userTimeZone } from './settings.ts';
 
 /** Horizonte do job: 30 dias à frente (2.11 e decisão 6 do dono). */
 export const REMINDER_HORIZON_DAYS = 30;
+
+/**
+ * Horizonte **curto** dos lembretes de hábito: 7 dias (decisão do orquestrador na FIX-H).
+ *
+ * Divergência registrada do contrato 2.9, que fala do mesmo horizonte de 30 dias das rotinas:
+ * o job roda de hora em hora e **recria** a janela a cada rodada, então um hábito diário não
+ * precisa de 30 dias à frente. Com 100 hábitos diários e 30 dias o desejado passa de 3 000
+ * ocorrências, estoura o teto de 2 000 pendentes e o job falha a cada hora (SEG-4-06); com
+ * 7 dias o pior caso é 700 — folga para eventos e rotinas no mesmo teto.
+ */
+export const HABIT_REMINDER_HORIZON_DAYS = 7;
 
 /** Teto de linhas pendentes por usuário (2.11 e 6.4). */
 export const MAX_PENDING_OCCURRENCE_REMINDERS = 2_000;
@@ -445,19 +458,20 @@ function collectRoutineReminders(
 
 /**
  * Ocorrências futuras de hábito na janela (fase 4, 2.9 e I3): um lembrete por dia **agendado**
- * nos próximos 30 dias, no horário de `reminder_time`. Em `weekly`, o dia já não avisa quando
- * a semana chegou a `times_per_week`; o resto da semana continua valendo.
+ * nos próximos `HABIT_REMINDER_HORIZON_DAYS` dias (7, divergência registrada da 2.9), no
+ * horário de `reminder_time`. Dia já cumprido não avisa (REV-4-01); em `weekly`, a semana que
+ * chegou a `times_per_week` também não avisa, e o resto da semana continua valendo.
  *
  * Cada hábito custa **um** candidato do orçamento agregado (SEG-2-01): o laço interno é de no
- * máximo 31 dias por construção, então o custo desta fonte é o número de hábitos com
- * lembrete (≤ 100). Os valores do dia vêm em uma consulta só, incluindo os dias da semana
- * corrente que ficaram antes de hoje, para a meta semanal ser contada inteira.
+ * máximo 7 dias por construção, então o custo desta fonte é o número de hábitos com lembrete
+ * (≤ 100). Os valores do dia vêm em uma consulta só, incluindo os dias da semana corrente que
+ * ficaram antes de hoje, para a meta semanal ser contada inteira.
  */
 function collectHabitReminders(
   core: Core,
   ctx: Ctx,
   now: number,
-  horizonEnd: number,
+  habitHorizonEnd: number,
   timeZone: string,
   weekStartsOn: number,
   desired: Map<string, DesiredReminder>,
@@ -477,7 +491,7 @@ function collectHabitReminders(
 
   const zone = resolveTimeZone(timeZone);
   const firstDay = formatDay(now, zone);
-  const lastDay = formatDay(horizonEnd, zone);
+  const lastDay = formatDay(habitHorizonEnd, zone);
   const week = weekOf(firstDay, weekStartsOn);
   const logsFrom = week.from < firstDay ? week.from : firstDay;
 
@@ -517,6 +531,12 @@ function collectHabitReminders(
     const doneWeeks = new Map<string, number>();
 
     for (const day of scheduledDays(habit, firstDay, lastDay, zone)) {
+      // Dia já cumprido não avisa mais (I3 e REV-4-01): sem esta checagem, a rodada seguinte
+      // do horizonte recriava o lembrete que o registro do dia havia cancelado. Dia futuro
+      // tem valor 0 e continua agendado.
+      if (isDone(habit, values.get(`${habit.id}|${day}`) ?? 0)) {
+        continue;
+      }
       if (habit.frequency === 'weekly') {
         const weekStart = weekOf(day, weekStartsOn).from;
         let done = doneWeeks.get(weekStart);
@@ -538,7 +558,7 @@ function collectHabitReminders(
         });
         break;
       }
-      if (at < now || at >= horizonEnd) {
+      if (at < now || at >= habitHorizonEnd) {
         continue;
       }
       const want: DesiredReminder = {
@@ -574,9 +594,10 @@ function doneDaysOfWeek(
 }
 
 /**
- * Reconcilia as linhas de lembrete por ocorrência dos próximos 30 dias. Devolve quantas
- * criou, quantas apagou, quantas pendentes sobraram, quantos candidatos gastou e onde a
- * rodada seguinte retoma; `capped` quando o teto barrou criação.
+ * Reconcilia as linhas de lembrete por ocorrência: 30 dias para eventos, tarefas e rotinas
+ * (2.11) e 7 para hábitos (`HABIT_REMINDER_HORIZON_DAYS`, divergência registrada da 2.9).
+ * Devolve quantas criou, quantas apagou, quantas pendentes sobraram, quantos candidatos
+ * gastou e onde a rodada seguinte retoma; `capped` quando o teto barrou criação.
  */
 export function refreshReminderHorizon(
   core: Core,
@@ -585,6 +606,7 @@ export function refreshReminderHorizon(
 ): ReminderHorizonResult {
   const now = ctx.now();
   const horizonEnd = now + REMINDER_HORIZON_DAYS * DAY_MS;
+  const habitHorizonEnd = now + HABIT_REMINDER_HORIZON_DAYS * DAY_MS;
   const maxPending = options.maxPending ?? MAX_PENDING_OCCURRENCE_REMINDERS;
   const iterationBudget = options.iterationBudget ?? HORIZON_ITERATION_BUDGET;
   const timeZone = userTimeZone(core.db, ctx.userId);
@@ -599,7 +621,7 @@ export function refreshReminderHorizon(
     core,
     ctx,
     now,
-    horizonEnd,
+    habitHorizonEnd,
     timeZone,
     cachedSettings(core, ctx.userId).calendar.weekStartsOn,
     desired,

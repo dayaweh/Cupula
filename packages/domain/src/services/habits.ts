@@ -1,5 +1,5 @@
 import { and, asc, eq, gte, inArray, isNull, lte, max, sql } from 'drizzle-orm';
-import { HABIT_HEATMAP_DAYS, LIMITS } from '@cupula/contracts';
+import { HABIT_HEATMAP_DAYS, LIMITS, MIN_START_DAY } from '@cupula/contracts';
 import type {
   Habit,
   HabitCreateInput,
@@ -33,10 +33,18 @@ import type {
   HabitLog as HabitLogRow,
   JsonObject,
 } from '@cupula/db';
-import { addDays, daysBetween, formatDay, parseDay } from '../calendar-time.ts';
+import { addDays, daysBetween, DEFAULT_TIME_ZONE, formatDay, parseDay } from '../calendar-time.ts';
 import { archivedDay, isScheduled, weekOf } from '../habits/schedule.ts';
-import { compare, completionRate, heatmap, isDone, series, streaks } from '../habits/stats.ts';
-import type { HabitLogLike } from '../habits/stats.ts';
+import {
+  compare,
+  completionRate,
+  dayValues,
+  heatmap,
+  isDone,
+  series,
+  streaks,
+} from '../habits/stats.ts';
+import type { HabitDayValues, HabitLogLike } from '../habits/stats.ts';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
 import { ConflictError, NotFoundError, ValidationError } from '../errors.ts';
@@ -69,8 +77,11 @@ const CONFLICT_MESSAGE = 'O hábito mudou em outra aba. Recarregue antes de salv
 const TOO_MANY_HABITS_MESSAGE = `Você já tem ${String(LIMITS.habits)} hábitos.`;
 const TOO_MANY_ACTIVE_HABITS_MESSAGE = `Você já tem ${String(LIMITS.activeHabits)} hábitos ativos. Arquive um antes de criar outro.`;
 const FUTURE_DAY_MESSAGE = 'Não dá para registrar um hábito em dia futuro.';
+const FUTURE_READ_DAY_MESSAGE = 'Não dá para consultar os hábitos de um dia futuro.';
 const BEFORE_START_MESSAGE = 'O dia é anterior ao início do hábito.';
 const AFTER_ARCHIVE_MESSAGE = 'O hábito foi arquivado antes desse dia.';
+const START_BEFORE_FLOOR_MESSAGE = `O início do hábito não pode ser anterior a ${MIN_START_DAY}.`;
+const CHECK_VALUE_MESSAGE = 'Hábito de caixa só aceita 0 (não feito) ou 1 (feito).';
 const TOO_LONG_TITLE_MESSAGE = `O título vai até ${String(LIMITS.habitTitle)} caracteres.`;
 const TOO_LONG_UNIT_MESSAGE = `A unidade vai até ${String(LIMITS.unit)} caracteres.`;
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -239,6 +250,24 @@ function weekStartsOnOf(core: Core, userId: string): number {
 }
 
 /**
+ * Fuso e semana do usuário numa leitura só (SEG-4-07): o cache de preferências já guarda os
+ * dois, e `readSettings` preenche o fuso a partir de `users.timezone` (3.6). Assim a
+ * consulta do dia não paga uma ida ao banco só para saber o fuso.
+ */
+interface UserCalendar {
+  readonly timeZone: string;
+  readonly weekStartsOn: number;
+}
+
+function calendarOf(core: Core, userId: string): UserCalendar {
+  const calendar = cachedSettings(core, userId).calendar;
+  return {
+    timeZone: calendar.timeZone ?? DEFAULT_TIME_ZONE,
+    weekStartsOn: calendar.weekStartsOn,
+  };
+}
+
+/**
  * Progresso da semana corrente (2.5 e 5.1): dias cumpridos e a meta da semana.
  *
  * `daily`/`weekdays` contam dias **agendados** dentro da semana (fora de `start_day` e
@@ -277,6 +306,18 @@ function weekProgressOf(
     }
   }
   return { target: Math.max(1, target), done };
+}
+
+/**
+ * Dia de início aceitável (SEG-4-01): existe no calendário e não antecede `MIN_START_DAY`.
+ * Sem o piso, `0100-01-01` faria a sequência, o recorde e a métrica `days` das metas
+ * varrerem ~700 mil dias por chamada — quase um segundo no thread único.
+ */
+function assertStartDay(startDay: string): void {
+  parseDay(startDay);
+  if (startDay < MIN_START_DAY) {
+    throw new ValidationError(START_BEFORE_FLOOR_MESSAGE);
+  }
 }
 
 /**
@@ -536,11 +577,11 @@ export interface HabitsService {
 }
 
 /**
- * Teto do histórico lido numa chamada de estatística (6.3 e 6.4): a janela do contrato mais
- * o calor de 12 meses que sempre acompanha a resposta. Uma consulta indexada só.
+ * Serviço de hábitos. A leitura da estatística é limitada à janela pedida mais o calor de 12
+ * meses (que sempre acompanha a resposta) e, quando existe, o período anterior de comparação
+ * — nunca mais que isso (6.3, 6.4 e SEG-4-08). O recorde completo pode custar uma segunda
+ * consulta curta, só com os dias cumpridos (2.5 e REV-4-19).
  */
-const STATS_LOOKBACK_DAYS = LIMITS.habitStatsWindowDays;
-
 export function createHabitsService(core: Core): HabitsService {
   const { db } = core;
   const reminders = createRemindersService(core);
@@ -699,12 +740,17 @@ export function createHabitsService(core: Core): HabitsService {
    * Soma `delta` no valor do dia **no banco** (2.3): a linha é atualizada com
    * `value = value + delta`, então dois toques simultâneos somam os dois. O resultado abaixo
    * de zero vira 0 e o teto de valor do contrato é respeitado.
+   *
+   * Em hábito de caixa a soma não faz sentido (2.3 diz 0 ou 1, REV-4-09): o incremento é um
+   * interruptor — passo positivo marca o dia (1), negativo desmarca (0) e zero não escreve.
+   * É a regra mais simples que mantém o dia sempre em [0, 1].
    */
   function addToDay(ctx: Ctx, habit: HabitRow, day: string, delta: number): number {
     const rows = logRowsOfDay(db, ctx.userId, habit.id, day);
     const live = liveLogOfDay(rows);
+    const switchValue = habit.kind === 'check' ? (delta > 0 ? 1 : delta < 0 ? 0 : null) : null;
     if (live === undefined) {
-      const value = clampValue(delta);
+      const value = switchValue ?? clampValue(delta);
       if (value === 0) {
         return 0;
       }
@@ -754,6 +800,11 @@ export function createHabitsService(core: Core): HabitsService {
       return value;
     }
 
+    // Incremento zero num caixa vivo não muda o dia nem grava atividade.
+    if (switchValue === null && habit.kind === 'check') {
+      return live.value;
+    }
+
     // A conta é do SQLite: o serviço nunca lê o valor para depois gravar (2.3).
     let result = 0;
     core.mutate(
@@ -765,11 +816,12 @@ export function createHabitsService(core: Core): HabitsService {
         summary: 'Registro do hábito incrementado',
       },
       () => {
+        const value =
+          switchValue === null
+            ? sql<number>`round(min(${LIMITS.habitValue}, max(0, ${habitLogs.value} + ${delta})), 3)`
+            : switchValue;
         db.update(habitLogs)
-          .set({
-            value: sql<number>`round(min(${LIMITS.habitValue}, max(0, ${habitLogs.value} + ${delta})), 3)`,
-            ...touch(ctx.now()),
-          })
+          .set({ value, ...touch(ctx.now()) })
           .where(and(eq(habitLogs.userId, ctx.userId), eq(habitLogs.id, live.id)))
           .run();
         const after = db
@@ -821,7 +873,7 @@ export function createHabitsService(core: Core): HabitsService {
 
           const today = todayOf(db, ctx.userId, ctx.now());
           const startDay = input.startDay ?? today;
-          parseDay(startDay);
+          assertStartDay(startDay);
           if (startDay > today) {
             throw new ValidationError('O início do hábito não pode ser no futuro.');
           }
@@ -898,7 +950,7 @@ export function createHabitsService(core: Core): HabitsService {
 
           const today = todayOf(db, ctx.userId, ctx.now());
           const startDay = input.startDay ?? row.startDay;
-          parseDay(startDay);
+          assertStartDay(startDay);
           if (startDay > today) {
             throw new ValidationError('O início do hábito não pode ser no futuro.');
           }
@@ -1053,10 +1105,17 @@ export function createHabitsService(core: Core): HabitsService {
     },
 
     today(ctx, day) {
-      const timeZone = userTimeZone(db, ctx.userId);
-      const target = day ?? formatDay(ctx.now(), timeZone);
+      // Fuso e semana saem do cache de preferências, sem consulta extra (SEG-4-07).
+      const calendar = calendarOf(core, ctx.userId);
+      const timeZone = calendar.timeZone;
+      const today = formatDay(ctx.now(), timeZone);
+      const target = day ?? today;
       parseDay(target);
-      const weekStartsOn = weekStartsOnOf(core, ctx.userId);
+      // Leitura também recusa dia futuro, como a escrita (SEG-4-05 e 4.2).
+      if (target > today) {
+        throw new ValidationError(FUTURE_READ_DAY_MESSAGE);
+      }
+      const weekStartsOn = calendar.weekStartsOn;
 
       // 6.4: no máximo três consultas — hábitos, logs do dia e logs da semana.
       const rows = liveHabitsInOrder(db, ctx.userId);
@@ -1108,6 +1167,11 @@ export function createHabitsService(core: Core): HabitsService {
       if (value < 0 || value > LIMITS.habitValue) {
         throw new ValidationError('O valor do dia vai de 0 a 1 000 000.');
       }
+      // Caixa é 0 ou 1 (2.3 e REV-4-09). O contrato genérico não conhece o tipo do hábito,
+      // então o serviço é a defesa que vale para rota, importação e cliente.
+      if (row.kind === 'check' && value !== 0 && value !== 1) {
+        throw new ValidationError(CHECK_VALUE_MESSAGE);
+      }
 
       writeAbsolute(ctx, row, day, value);
       const habit = toHabit(row);
@@ -1147,9 +1211,11 @@ export function createHabitsService(core: Core): HabitsService {
     stats(ctx, id, query) {
       const row = findHabit(db, ctx.userId, id);
       const habit = toHabit(row);
-      const timeZone = userTimeZone(db, ctx.userId);
+      // Fuso e semana pelo cache de preferências (SEG-4-07), sem consulta de fuso extra.
+      const calendar = calendarOf(core, ctx.userId);
+      const timeZone = calendar.timeZone;
+      const weekStartsOn = calendar.weekStartsOn;
       const today = formatDay(ctx.now(), timeZone);
-      const weekStartsOn = weekStartsOnOf(core, ctx.userId);
 
       const span = daysBetween(query.from, query.to);
       if (span < 0) {
@@ -1162,24 +1228,24 @@ export function createHabitsService(core: Core): HabitsService {
       }
 
       // O calor é sempre 12 meses, terminando no fim da janela (ou em hoje, se ele é futuro).
-      const heatTo = query.to < today ? query.to : today;
-      const heatFrom = addDays(heatTo, -(HABIT_HEATMAP_DAYS - 1));
-      // A sequência olha até três anos para trás (6.3); a comparação, o período anterior
-      // completo de mesmo tamanho.
-      const streakFrom = addDays(today, -STATS_LOOKBACK_DAYS);
+      const windowTo = query.to < today ? query.to : today;
+      const heatFrom = addDays(windowTo, -(HABIT_HEATMAP_DAYS - 1));
+      // A comparação é o período anterior de mesmo tamanho; ela só existe quando cabe
+      // inteiro depois de `start_day`. Decidir antes da consulta evita ler ~1 100 dias que
+      // seriam descartados (SEG-4-08 e REV-4-08).
       const previousTo = addDays(query.from, -1);
       const previousFrom = addDays(previousTo, -span);
+      const comparable = previousFrom >= habit.startDay;
       let first = query.from;
-      for (const candidate of [heatFrom, streakFrom, previousFrom]) {
+      for (const candidate of comparable ? [heatFrom, previousFrom] : [heatFrom]) {
         if (candidate < first) {
           first = candidate;
         }
       }
       const queryFrom = first > habit.startDay ? first : habit.startDay;
-      const queryTo = query.to > today ? query.to : today;
 
-      // Uma consulta indexada por hábito para tudo (6.4): o índice único (usuário, hábito,
-      // dia) cobre o intervalo.
+      // Uma consulta indexada por hábito para a janela pedida, o calor e a comparação (6.4):
+      // o índice único (usuário, hábito, dia) cobre o intervalo.
       const logs: HabitLogLike[] = db
         .select({ day: habitLogs.day, value: habitLogs.value })
         .from(habitLogs)
@@ -1188,15 +1254,48 @@ export function createHabitsService(core: Core): HabitsService {
             scoped(habitLogs, ctx.userId),
             eq(habitLogs.habitId, habit.id),
             gte(habitLogs.day, queryFrom),
-            lte(habitLogs.day, queryTo),
+            lte(habitLogs.day, windowTo),
           ),
         )
         .orderBy(asc(habitLogs.day))
         .all();
+      // O mapa é montado **uma** vez e reutilizado por série, taxa, calor e sequência: o
+      // custo é O(dias + registros), não O(baldes × registros) (medição de F3, 4.1).
+      const values: HabitDayValues = dayValues(logs);
+
+      // O recorde olha **todo o histórico** (2.5 e REV-4-19). Quando a janela lida já vai de
+      // `start_day` até hoje, o mapa acima cobre o histórico; senão uma segunda consulta —
+      // só os dias **cumpridos**, de `start_day` (com piso, SEG-4-01) a hoje — completa. Dias
+      // abaixo da meta nunca entram na sequência, então não precisam ser lidos.
+      const coversHistory = queryFrom <= habit.startDay && windowTo >= today;
+      const doneFrom = habit.kind === 'check' ? 1 : habit.target;
+      let streakValues: HabitDayValues;
+      if (coversHistory) {
+        streakValues = values;
+      } else if (doneFrom === null) {
+        streakValues = dayValues([]);
+      } else {
+        streakValues = dayValues(
+          db
+            .select({ day: habitLogs.day, value: habitLogs.value })
+            .from(habitLogs)
+            .where(
+              and(
+                scoped(habitLogs, ctx.userId),
+                eq(habitLogs.habitId, habit.id),
+                gte(habitLogs.day, habit.startDay),
+                lte(habitLogs.day, today),
+                gte(habitLogs.value, doneFrom),
+              ),
+            )
+            .orderBy(asc(habitLogs.day))
+            .all(),
+        );
+      }
 
       const period = completionRate(
         habit,
-        logs,
+        values,
         query.from,
         query.to,
         today,
@@ -1204,7 +1303,7 @@ export function createHabitsService(core: Core): HabitsService {
         timeZone,
       );
       const points: HabitSeriesPoint[] = series(
-        logs,
+        values,
         query.from,
         query.to,
         query.bucket,
@@ -1212,7 +1311,7 @@ export function createHabitsService(core: Core): HabitsService {
       ).map((bucket) => {
         const rate = completionRate(
           habit,
-          logs,
+          values,
           bucket.from,
           bucket.to,
           today,
@@ -1230,18 +1329,17 @@ export function createHabitsService(core: Core): HabitsService {
         };
       });
 
-      const previous =
-        previousFrom >= habit.startDay
-          ? completionRate(habit, logs, previousFrom, previousTo, today, weekStartsOn, timeZone)
-          : null;
+      const previous = comparable
+        ? completionRate(habit, values, previousFrom, previousTo, today, weekStartsOn, timeZone)
+        : null;
 
       return {
         habitId: habit.id,
         from: query.from,
         to: query.to,
         bucket: query.bucket,
-        heatmap: heatmap(habit, logs, heatFrom, heatTo),
-        streak: streaks(habit, logs, today, weekStartsOn, timeZone),
+        heatmap: heatmap(habit, values, heatFrom, windowTo),
+        streak: streaks(habit, streakValues, today, weekStartsOn, timeZone),
         period,
         series: points,
         comparison: previous === null ? null : compare(period, previous),

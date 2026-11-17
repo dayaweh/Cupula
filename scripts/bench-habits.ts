@@ -42,6 +42,7 @@ import type {
   HabitStatsBucket,
   HabitStatsQuery,
 } from '@cupula/contracts';
+import { MIN_START_DAY } from '@cupula/contracts';
 import { createApp } from '../apps/server/src/app.ts';
 import type { App } from '../apps/server/src/env.ts';
 import { API, call, readJson, sessionCookie } from '../apps/server/src/test-helpers.ts';
@@ -500,6 +501,27 @@ async function benchStats(): Promise<void> {
     }
     printMeta('stats 3 anos, por mês, pela rota', monthP95, 50);
     printMeta('stats 3 anos, por dia, pela rota (pior caso)', dayRouteP95, 50);
+
+    // Piso do dia de início (SEG-4-01): com `2000-01-01`, sequência e recorde varrem ~9 800
+    // dias; antes do piso, `0100-01-01` fazia a mesma chamada varrer ~700 mil (~900 ms).
+    const ancient = createHabit(bench, {
+      title: 'Hábito desde 2000',
+      kind: 'check',
+      frequency: 'daily',
+      startDay: MIN_START_DAY,
+    });
+    const ancientQuery: HabitStatsQuery = {
+      from: addDays(today, -STATS_WINDOW_DAYS),
+      to: today,
+      bucket: 'day',
+    };
+    const ancientSamples = collectServiceSamples(() => {
+      bench.vault.services.habits.stats(bench.ctx, ancient.id, ancientQuery);
+    }, REPS);
+    printStats(
+      'serviço — início em 2000, 3 anos, balde diário (SEG-4-01)',
+      percentiles(ancientSamples),
+    );
   } finally {
     bench.close();
   }
@@ -559,6 +581,9 @@ async function benchToday(counter: QueryCounter): Promise<void> {
     say(`  itens devolvidos: ${String(itemCount(last.body))}`);
 
     // Consultas por chamada: no serviço (o número do contrato, 6.4) e na rota inteira.
+    // Uma chamada aquece o cache de preferências (SEG-4-07): depois dela, o fuso não custa
+    // consulta nenhuma e o número medido é o do estado normal de uma sessão.
+    bench.vault.services.habits.today(bench.ctx);
     counter.reset();
     const service = bench.vault.services.habits.today(bench.ctx);
     const serviceQueries = counter.read();
@@ -575,8 +600,8 @@ async function benchToday(counter: QueryCounter): Promise<void> {
     printStats('serviço habits.today (sem a rota)', serviceStats);
     say(
       `  consultas por chamada: serviço ${String(serviceQueries)} ` +
-        `(hábitos ${String(1)} + logs do dia ${String(1)} + logs da semana ${String(1)} + fuso ` +
-        `${String(serviceQueries - 3)}), rota inteira ${String(routeQueries)} ` +
+        `(hábitos 1 + logs do dia 1 + logs da semana 1 + fuso ` +
+        `${String(Math.max(0, serviceQueries - 3))}), rota inteira ${String(routeQueries)} ` +
         `(sessão e cabeçalhos entram aqui)`,
     );
     say(
@@ -584,12 +609,12 @@ async function benchToday(counter: QueryCounter): Promise<void> {
         `${String(itemCount(route.body))} na rota`,
     );
     printMeta('habits/today com 100 hábitos', percentiles(samples).p95, 30);
-    const domainQueries = Math.max(0, serviceQueries - 1);
     printCheck(
       'consultas em GET /habits/today',
-      domainQueries <= 3,
-      `${String(domainQueries)} do contrato (hábitos, logs do dia e logs da semana) + ` +
-        `${String(serviceQueries - domainQueries)} de fuso (total ${String(serviceQueries)})`,
+      serviceQueries <= 3,
+      `${String(Math.min(3, serviceQueries))} do contrato (hábitos, logs do dia e logs da ` +
+        `semana) + ${String(Math.max(0, serviceQueries - 3))} de fuso ` +
+        `(total ${String(serviceQueries)})`,
     );
   } finally {
     bench.close();
@@ -818,16 +843,24 @@ async function benchExtras(counter: QueryCounter): Promise<void> {
     printStats('serviço goals.list (sem a rota)', serviceStats);
     say(
       `  consultas por chamada: serviço ${String(serviceQueries)} para ` +
-        `${String(list.items.length)} metas (1 da lista + 1 dos marcos + 1 de fuso + 1 a 2 da ` +
-        `fonte por meta), rota inteira ${String(routeQueries)}`,
+        `${String(list.items.length)} metas (1 da lista + 1 dos marcos + 1 de fuso + 1 dos ` +
+        `check-ins + 1 dos hábitos + 1 dos logs, em lote), rota inteira ${String(routeQueries)}`,
     );
     say(
       `  itens: ${String(list.items.length)} no serviço, ` +
         `${String(itemCount(route.body))} na rota · ` +
         `${fixed(serviceStats.p50 / Math.max(1, list.items.length))} ms por meta no p50`,
     );
+    // REV-4-07: o número não cresce com o número de metas (antes eram 701 para 200 metas).
+    printCheck(
+      'consultas em GET /goals com 200 metas',
+      serviceQueries <= 7,
+      `${String(serviceQueries)} no serviço e ${String(routeQueries)} na rota, constante ` +
+        `(antes 701 / 702)`,
+    );
 
-    // Horizonte: uma rodada cria até o teto de 2.000 pendentes e para (`capped`).
+    // Horizonte: 7 dias por hábito (divergência registrada da 2.9, SEG-4-06); a rodada cabe
+    // no teto de 2 000 pendentes, então `capped` deve ser falso.
     const first = await runHorizon(bench);
     const capped = first.lastError !== null && first.lastError.includes('atingiu');
     say(
@@ -846,7 +879,7 @@ async function benchExtras(counter: QueryCounter): Promise<void> {
           `capped=${String(roundCapped)}`,
       );
     }
-    printStats('agenda.reminder_horizon — estado estável (capped)', percentiles(rounds));
+    printStats('agenda.reminder_horizon — estado estável', percentiles(rounds));
   } finally {
     bench.close();
   }

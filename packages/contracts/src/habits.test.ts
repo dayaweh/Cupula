@@ -5,6 +5,8 @@ import {
   HABIT_STATS_BUCKETS,
   HABIT_STREAK_UNITS,
   habitComparisonSchema,
+  habitCheckLogInputSchema,
+  habitCheckValueSchema,
   habitCreateInputSchema,
   habitHeatDaySchema,
   habitIncrementInputSchema,
@@ -190,6 +192,29 @@ describe('hábitos — entrada', () => {
     );
   });
 
+  it('dia de início respeita o piso de MIN_START_DAY (SEG-4-01)', () => {
+    // Sem piso, `0100-01-01` faria sequência, recorde e `days` varrerem ~700 mil dias.
+    expect(habitCreateInputSchema.safeParse({ ...daily, startDay: '0100-01-01' }).success).toBe(
+      false,
+    );
+    expect(habitCreateInputSchema.safeParse({ ...daily, startDay: '1999-12-31' }).success).toBe(
+      false,
+    );
+    expect(habitCreateInputSchema.safeParse({ ...daily, startDay: '2000-01-01' }).success).toBe(
+      true,
+    );
+    expect(habitCreateInputSchema.safeParse({ ...daily, startDay: '2000-02-29' }).success).toBe(
+      true,
+    );
+    // A edição tem o mesmo piso.
+    expect(
+      habitUpdateInputSchema.safeParse({ baseRevision: 1, startDay: '0100-01-01' }).success,
+    ).toBe(false);
+    expect(
+      habitUpdateInputSchema.safeParse({ baseRevision: 1, startDay: '2000-01-01' }).success,
+    ).toBe(true);
+  });
+
   it('ícone é um emoji ou um nome do design system, nunca URL (6.1)', () => {
     expect(habitCreateInputSchema.safeParse({ ...daily, icon: '💧' }).success).toBe(true);
     expect(habitCreateInputSchema.safeParse({ ...daily, icon: '👨‍👩‍👧' }).success).toBe(true);
@@ -288,6 +313,17 @@ describe('hábitos — entrada', () => {
     expect(habitIncrementInputSchema.safeParse({ delta: -1_000_001 }).success).toBe(false);
     expect(habitIncrementInputSchema.safeParse({ delta: Number.NaN }).success).toBe(false);
     expect(habitIncrementInputSchema.safeParse({}).success).toBe(false);
+  });
+
+  it('caixa só aceita 0 ou 1 no registro do dia (2.3 e REV-4-09)', () => {
+    expect(habitCheckLogInputSchema.safeParse({ value: 0 }).success).toBe(true);
+    expect(habitCheckLogInputSchema.safeParse({ value: 1 }).success).toBe(true);
+    expect(habitCheckLogInputSchema.safeParse({ value: 2 }).success).toBe(false);
+    expect(habitCheckLogInputSchema.safeParse({ value: 0.5 }).success).toBe(false);
+    expect(habitCheckLogInputSchema.safeParse({ value: 1_000_000 }).success).toBe(false);
+    expect(habitCheckLogInputSchema.safeParse({ value: '1' }).success).toBe(false);
+    expect(habitCheckValueSchema.safeParse(1).success).toBe(true);
+    expect(habitCheckValueSchema.safeParse(-1).success).toBe(false);
   });
 
   it('reordenação recusa lista repetida e acima do teto', () => {

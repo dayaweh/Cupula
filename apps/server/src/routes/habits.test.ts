@@ -265,6 +265,13 @@ describe('hábitos: CRUD, lista e ordem', () => {
       (await call(signed.app, `${API}/habits/today?day=2026-02-30`, { cookie: signed.cookie }))
         .status,
     ).toBe(400);
+
+    // Dia futuro também é recusado na leitura (SEG-4-05), como já era na escrita.
+    const futureResponse = await call(signed.app, `${API}/habits/today?day=${daysFromToday(1)}`, {
+      cookie: signed.cookie,
+    });
+    expect(futureResponse.status).toBe(400);
+    expect((await readError(futureResponse)).code).toBe('validation_error');
   });
 });
 
@@ -344,6 +351,39 @@ describe('hábitos: registro do dia (2.3 e 6.6)', () => {
       json: { value: 0 },
     });
     expect(await readJson(unchecked)).toMatchObject({ value: 0, done: false });
+  });
+
+  it('caixa recusa valor diferente de 0/1 e o incremento limita a [0,1] (REV-4-09)', async () => {
+    const signed = await signedIn();
+    const day = today();
+    const habit = await createHabit(signed, { title: 'Alongar', ...CHECK_BODY });
+    const id = text(habit.id);
+
+    // 2 e 0,5 não são estados de caixa (2.3); o schema aceita os dois, então quem recusa é
+    // o serviço, que vê o tipo do hábito.
+    for (const value of [2, 0.5, 1_000_000]) {
+      const rejected = await call(signed.app, `${API}/habits/${id}/logs/${day}`, {
+        method: 'PUT',
+        cookie: signed.cookie,
+        json: { value },
+      });
+      expect(rejected.status).toBe(400);
+      expect((await readError(rejected)).code).toBe('validation_error');
+    }
+
+    const increment = await call(signed.app, `${API}/habits/${id}/logs/${day}/increment`, {
+      method: 'POST',
+      cookie: signed.cookie,
+      json: { delta: 5 },
+    });
+    expect(await readJson(increment)).toMatchObject({ value: 1, done: true });
+
+    const back = await call(signed.app, `${API}/habits/${id}/logs/${day}/increment`, {
+      method: 'POST',
+      cookie: signed.cookie,
+      json: { delta: -5 },
+    });
+    expect(await readJson(back)).toMatchObject({ value: 0, done: false });
   });
 
   it('recusa dia inexistente, futuro e anterior ao início', async () => {
@@ -499,6 +539,14 @@ describe('hábitos: validação, teto e referência alheia (6.1, 6.3 e 6.6)', ()
         })
       ).status,
     ).toBe(400);
+
+    // Piso do dia de início (SEG-4-01): `0100-01-01` faria a estatística varrer 700 mil dias.
+    const ancient = await call(signed.app, `${API}/habits`, {
+      cookie: signed.cookie,
+      json: { title: 'Desde 0100', ...CHECK_BODY, startDay: '0100-01-01' },
+    });
+    expect(ancient.status).toBe(400);
+    expect((await readError(ancient)).code).toBe('validation_error');
   });
 
   it('recusa o 101º hábito ativo com 409 (6.3)', async () => {

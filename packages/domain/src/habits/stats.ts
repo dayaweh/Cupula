@@ -29,6 +29,12 @@ import { archivedDay, isScheduledOn, weekOf } from './schedule.ts';
  *
  * A janela de qualquer cálculo é limitada a `LIMITS.habitStatsWindowDays` (três anos,
  * 6.3); estourar lança `ValidationError`.
+ *
+ * Custo (6.4, REV-4-08 e SEG-4-08): todas as funções aceitam os registros **ou** o mapa
+ * `dia → valor` já montado por `dayValues`. Quem chama uma função por balde — a série
+ * diária de três anos, por exemplo — monta o mapa **uma vez** e passa o mesmo: o custo vira
+ * O(dias + registros), não O(baldes × registros). O recorde olha o mapa inteiro, ou seja,
+ * todo o histórico que quem chama entregou (2.5).
  */
 
 /** Linha de `habit_logs` como o módulo precisa vê-la: o dia local e o valor somado. */
@@ -36,6 +42,12 @@ export interface HabitLogLike {
   readonly day: string;
   readonly value: number;
 }
+
+/** Valores por dia já somados: a forma reutilizável entre as contas de uma chamada. */
+export type HabitDayValues = ReadonlyMap<string, number>;
+
+/** O que as funções puras aceitam: as linhas cruas ou o mapa montado uma vez. */
+export type HabitValueSource = readonly HabitLogLike[] | HabitDayValues;
 
 /** Um balde da série de quantidade (4.1), com a chave estável da tela. */
 export interface HabitSeriesBucket {
@@ -68,13 +80,29 @@ function roundValue(value: number): number {
   return Math.round(value * 1_000) / 1_000;
 }
 
-function valuesByDay(logs: readonly HabitLogLike[]): Map<string, number> {
+function valuesByDay(logs: readonly HabitLogLike[]): HabitDayValues {
   // O banco garante uma linha por hábito por dia; se vier repetido, vale a última.
   const values = new Map<string, number>();
   for (const log of logs) {
     values.set(log.day, log.value);
   }
   return values;
+}
+
+/**
+ * Mapa `dia → valor` montado uma vez (4.1 e 6.4). A série, a taxa, o calor e a sequência
+ * da mesma chamada compartilham este mapa; cada balde só percorre os próprios dias.
+ */
+export function dayValues(logs: readonly HabitLogLike[]): HabitDayValues {
+  return valuesByDay(logs);
+}
+
+function isDayValues(source: HabitValueSource): source is HabitDayValues {
+  return !Array.isArray(source);
+}
+
+function asDayValues(source: HabitValueSource): HabitDayValues {
+  return isDayValues(source) ? source : valuesByDay(source);
 }
 
 function valueOf(values: ReadonlyMap<string, number>, day: string): number {
@@ -125,12 +153,12 @@ function heatLevel(habit: Habit, value: number): number {
 /** Um registro de calor por dia da janela, do mais antigo ao mais recente (4.1). */
 export function heatmap(
   habit: Habit,
-  logs: readonly HabitLogLike[],
+  logs: HabitValueSource,
   from: string,
   to: string,
 ): HabitHeatDay[] {
   assertWindow(from, to);
-  const values = valuesByDay(logs);
+  const values = asDayValues(logs);
   const days: HabitHeatDay[] = [];
   for (let day = from; day <= to; day = addDays(day, 1)) {
     const value = valueOf(values, day);
@@ -180,7 +208,7 @@ interface RateTally {
  */
 export function completionRate(
   habit: Habit,
-  logs: readonly HabitLogLike[],
+  logs: HabitValueSource,
   from: string,
   to: string,
   today: string,
@@ -191,7 +219,7 @@ export function completionRate(
   // `weekOf` valida `weekStartsOn` também no caso `daily`, mantendo o erro uniforme.
   weekOf(from, weekStartsOn);
   const archived = archivedDay(habit, timeZone);
-  const values = valuesByDay(logs);
+  const values = asDayValues(logs);
   const window = effectiveWindow(habit, from, to, today, archived);
   if (window === null) {
     return { from, to, value: 0, scheduled: 0, done: 0, rate: 0 };
@@ -386,10 +414,13 @@ function weeklyBest(
 /**
  * Sequência atual e recorde (2.5). Dia para `daily`/`weekdays`, semana para `weekly`
  * (`HABIT_STREAK_UNITS`). Hoje e a semana corrente não quebram enquanto não terminarem.
+ *
+ * O **recorde** olha todo o mapa recebido: quem quer o histórico inteiro (2.5) passa os
+ * registros desde `start_day`, não só os três anos da janela pedida (REV-4-19).
  */
 export function streaks(
   habit: Habit,
-  logs: readonly HabitLogLike[],
+  logs: HabitValueSource,
   today: string,
   weekStartsOn: number,
   timeZone: string,
@@ -398,7 +429,7 @@ export function streaks(
   // Valida o dia de hoje e a semana antes de devolver qualquer número.
   weekOf(today, weekStartsOn);
   const archived = archivedDay(habit, timeZone);
-  const values = valuesByDay(logs);
+  const values = asDayValues(logs);
   if (habit.frequency === 'weekly') {
     return {
       unit,
@@ -450,14 +481,14 @@ function isoWeekKey(weekStart: string): string {
  * `weekStartsOn`. Só os valores entram aqui: taxa e contagens são de `completionRate`.
  */
 export function series(
-  logs: readonly HabitLogLike[],
+  logs: HabitValueSource,
   from: string,
   to: string,
   bucket: HabitStatsBucket,
   weekStartsOn = 0,
 ): HabitSeriesBucket[] {
   assertWindow(from, to);
-  const values = valuesByDay(logs);
+  const values = asDayValues(logs);
   const buckets: HabitSeriesBucket[] = [];
 
   if (bucket === 'day') {

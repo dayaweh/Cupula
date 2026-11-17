@@ -14,13 +14,7 @@ import {
 } from '@cupula/db';
 import type { DatabaseHandle } from '@cupula/db';
 import { DiskFileStore } from '@cupula/storage';
-import {
-  dayStartMs,
-  addDays,
-  daysBetween,
-  formatDay,
-  zonedDateTimeToInstant,
-} from '../calendar-time.ts';
+import { dayStartMs, addDays, formatDay, zonedDateTimeToInstant } from '../calendar-time.ts';
 import { Core } from '../core.ts';
 import type { Ctx, Logger } from '../ctx.ts';
 import { createRegistry } from '../entities.ts';
@@ -38,6 +32,7 @@ import { weekOf } from '../habits/schedule.ts';
 import {
   AGENDA_HISTORY_RETENTION_MS,
   createReminderHorizonJob,
+  HABIT_REMINDER_HORIZON_DAYS,
   pruneAgendaHistory,
   refreshReminderHorizon,
 } from './reminder-horizon.ts';
@@ -860,15 +855,19 @@ describe('lembretes de hábito (I3)', () => {
     return pendingOf('habit', habitId).map(dayOf);
   }
 
-  it('gera um lembrete por dia agendado nos próximos 30 dias (2.9)', () => {
+  it('gera um lembrete por dia agendado no horizonte curto de 7 dias (2.9 e SEG-4-06)', () => {
     const habit = createHabit();
     const result = refreshReminderHorizon(core, ctx);
 
-    expect(result).toMatchObject({ created: 30, capped: false, iterations: 1 });
+    expect(result).toMatchObject({
+      created: HABIT_REMINDER_HORIZON_DAYS,
+      capped: false,
+      iterations: 1,
+    });
     const rows = pendingOf('habit', habit.id);
     const today = formatDay(env.clock.now(), TZ);
     expect(rows.map(dayOf)).toEqual(
-      Array.from({ length: 30 }, (_, index) => addDays(today, index)),
+      Array.from({ length: HABIT_REMINDER_HORIZON_DAYS }, (_, index) => addDays(today, index)),
     );
     // O lembrete de hábito não tem antecedência: vence no horário do próprio dia.
     expect(rows.every((row) => row.dueAt === row.occurrenceAt)).toBe(true);
@@ -879,14 +878,14 @@ describe('lembretes de hábito (I3)', () => {
     expect(refreshReminderHorizon(core, ctx)).toMatchObject({
       created: 0,
       removed: 0,
-      pending: 30,
+      pending: HABIT_REMINDER_HORIZON_DAYS,
     });
   });
 
   it('em weekly, para de criar na semana que atingiu a meta (2.9)', () => {
     const habit = createHabit({ frequency: 'weekly', timesPerWeek: 1 });
     refreshReminderHorizon(core, ctx);
-    expect(pendingOf('habit', habit.id)).toHaveLength(30);
+    expect(pendingOf('habit', habit.id)).toHaveLength(HABIT_REMINDER_HORIZON_DAYS);
 
     const today = formatDay(env.clock.now(), TZ);
     const week = weekOf(today, 0);
@@ -896,10 +895,12 @@ describe('lembretes de hábito (I3)', () => {
 
     refreshReminderHorizon(core, ctx);
     const after = daysOf(habit.id);
-    // O resto da semana corrente também deixa de avisar; a semana seguinte volta.
-    expect(after).not.toContain(addDays(today, 1));
-    expect(after).toHaveLength(30 - 1 - daysBetween(today, week.to));
-    expect(after).toContain(addDays(week.to, 1));
+    // O resto da semana corrente também deixa de avisar; a semana seguinte volta se couber
+    // no horizonte curto (num sábado ele termina hoje, e não há dia seguinte para avisar).
+    const expected = Array.from({ length: HABIT_REMINDER_HORIZON_DAYS }, (_, index) =>
+      addDays(today, index),
+    ).filter((day) => day > week.to);
+    expect([...after].sort()).toEqual(expected);
   });
 
   it('cumprir antes do horário cancela o do dia; desfazer não o recria na hora (I3)', () => {
@@ -913,7 +914,7 @@ describe('lembretes de hábito (I3)', () => {
     habitsService.setLog(ctx, habit.id, today, 1);
     const cancelled = pendingOf('habit', habit.id);
     expect(cancelled.map(dayOf)).not.toContain(today);
-    expect(cancelled).toHaveLength(29);
+    expect(cancelled).toHaveLength(HABIT_REMINDER_HORIZON_DAYS - 1);
 
     // Desfazer o registro não ressuscita o aviso na hora.
     const entry = activity
@@ -923,22 +924,39 @@ describe('lembretes de hábito (I3)', () => {
       throw new Error('faltou a entrada do registro do hábito');
     }
     activity.undo(ctx, entry.id);
-    expect(pendingOf('habit', habit.id)).toHaveLength(29);
+    expect(pendingOf('habit', habit.id)).toHaveLength(HABIT_REMINDER_HORIZON_DAYS - 1);
 
     // A rodada seguinte do horizonte recria, porque o horário ainda está no futuro (2.9).
     refreshReminderHorizon(core, ctx);
     expect(daysOf(habit.id)).toContain(today);
-    expect(pendingOf('habit', habit.id)).toHaveLength(30);
+    expect(pendingOf('habit', habit.id)).toHaveLength(HABIT_REMINDER_HORIZON_DAYS);
+  });
+
+  it('um dia já cumprido não vira pendência na rodada seguinte (REV-4-01)', () => {
+    const habit = createHabit();
+    refreshReminderHorizon(core, ctx);
+    const today = formatDay(env.clock.now(), TZ);
+    expect(daysOf(habit.id)).toContain(today);
+
+    // Registrar como cumprido antes do horário cancela a pendente do dia (I3).
+    habitsService.setLog(ctx, habit.id, today, 1);
+    expect(daysOf(habit.id)).not.toContain(today);
+
+    // A rodada seguinte com o dia **ainda cumprido** não pode trazer o aviso de volta.
+    const result = refreshReminderHorizon(core, ctx);
+    expect(result.created).toBe(0);
+    expect(daysOf(habit.id)).not.toContain(today);
+    expect(pendingOf('habit', habit.id)).toHaveLength(HABIT_REMINDER_HORIZON_DAYS - 1);
   });
 
   it('arquivar remove as pendentes futuras e o aviso daquele dia não dispara', () => {
     const habit = createHabit();
     refreshReminderHorizon(core, ctx);
-    expect(pendingOf('habit', habit.id)).toHaveLength(30);
+    expect(pendingOf('habit', habit.id)).toHaveLength(HABIT_REMINDER_HORIZON_DAYS);
 
     habitsService.archive(ctx, habit.id);
     const result = refreshReminderHorizon(core, ctx);
-    expect(result.removed).toBe(29);
+    expect(result.removed).toBe(HABIT_REMINDER_HORIZON_DAYS - 1);
     // O dia do arquivamento ainda é agendado (2.4); depois dele, não.
     expect(daysOf(habit.id)).toEqual([formatDay(env.clock.now(), TZ)]);
 
@@ -981,8 +999,8 @@ describe('lembretes de hábito (I3)', () => {
     // Evento amanhã às 09:00: o aviso mais próximo da janela.
     const event = timedEvent(zonedDateTimeToInstant(addDays(today, 1), '09:00', TZ), [0]);
 
-    // Hábito semeado direto com início daqui a 20 dias (o serviço recusa início futuro): o
-    // primeiro aviso dele fica bem depois do evento.
+    // Hábito semeado direto com início daqui a 3 dias (o serviço recusa início futuro): o
+    // primeiro aviso dele fica depois do evento, mas ainda dentro do horizonte curto.
     const habitId = newId();
     handle.db
       .insert(habits)
@@ -994,7 +1012,7 @@ describe('lembretes de hábito (I3)', () => {
         title: 'Beber água',
         kind: 'check',
         frequency: 'daily',
-        startDay: addDays(today, 20),
+        startDay: addDays(today, 3),
         reminderTime: REMINDER_TIME,
         position: 0,
         revision: 1,
@@ -1003,13 +1021,13 @@ describe('lembretes de hábito (I3)', () => {
 
     const first = refreshReminderHorizon(core, ctx, { maxPending: 1 });
     expect(first).toMatchObject({ created: 1, capped: true, pending: 1 });
-    // A vaga é do aviso de amanhã, não do hábito daqui a 20 dias.
+    // A vaga é do aviso de amanhã, não do hábito daqui a 3 dias.
     expect(pendingOf('event', event.id)).toHaveLength(1);
     expect(pendingOf('habit', habitId)).toEqual([]);
 
     // Com uma vaga a mais entra o hábito, e o aviso mais próximo dele — nunca um dia além.
     const second = refreshReminderHorizon(core, ctx, { maxPending: 2 });
     expect(second).toMatchObject({ created: 1, capped: true, pending: 2 });
-    expect(pendingOf('habit', habitId).map(dayOf)).toEqual([addDays(today, 20)]);
+    expect(pendingOf('habit', habitId).map(dayOf)).toEqual([addDays(today, 3)]);
   });
 });
