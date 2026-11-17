@@ -184,12 +184,13 @@ describe('rotas', () => {
     ).toBeInTheDocument();
   });
 
-  // Anotações (fase 1) e Calendário (fase 2) já têm tela própria; aqui ficam só as áreas
-  // que ainda são placeholder.
+  // Anotações (fase 1), Calendário (fase 2) e Metas (fase 4) já têm tela própria; aqui ficam
+  // só as áreas que ainda são placeholder.
   it.each(
-    AREAS.filter((area) => area.id !== 'home' && area.id !== 'notes' && area.id !== 'calendar').map(
-      (area) => [area.path],
-    ),
+    AREAS.filter(
+      (area) =>
+        area.id !== 'home' && area.id !== 'notes' && area.id !== 'calendar' && area.id !== 'goals',
+    ).map((area) => [area.path]),
   )('%s diz que a área chega em uma fase futura', (path) => {
     renderApp(path);
     expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument();

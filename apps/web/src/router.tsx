@@ -64,6 +64,18 @@ const CalendarTasksPage = lazy(() =>
   import('./pages/calendar/tasks-page.tsx').then((module) => ({ default: module.TasksPage })),
 );
 const CalendarRoutinesPage = lazy(() => import('./pages/calendar/routines-page.tsx'));
+/*
+ * Metas e Hábitos (fase 4, seção 7.1) num bloco próprio: gráficos e telas da área não pesam
+ * no primeiro carregamento.
+ */
+const goalsModule = () => import('./pages/goals/index.ts');
+const GoalsArea = lazy(() => goalsModule().then((m) => ({ default: m.GoalsArea })));
+const GoalsTodayPage = lazy(() => goalsModule().then((m) => ({ default: m.GoalsTodayPage })));
+const HabitsPage = lazy(() => goalsModule().then((m) => ({ default: m.HabitsPage })));
+const HabitDetailPage = lazy(() => goalsModule().then((m) => ({ default: m.HabitDetailPage })));
+const GoalsListPage = lazy(() => goalsModule().then((m) => ({ default: m.GoalsListPage })));
+const GoalDetailPage = lazy(() => goalsModule().then((m) => ({ default: m.GoalDetailPage })));
+const LifeWheelPage = lazy(() => goalsModule().then((m) => ({ default: m.LifeWheelPage })));
 
 /** Enquanto o bloco da tela chega, o conteúdo anuncia que está carregando. */
 function RouteFallback() {
@@ -112,7 +124,18 @@ export const routes: RouteObject[] = [
           },
           // E3: nota aberta com editor e autosave.
           { path: 'anotacoes/:pageId', element: defer(<NotesPageView />) },
-          { path: 'metas', element: defer(<AreaPlaceholderPage area="goals" />) },
+          {
+            path: 'metas',
+            element: defer(<GoalsArea />),
+            children: [
+              { index: true, element: defer(<GoalsTodayPage />) },
+              { path: 'habitos', element: defer(<HabitsPage />) },
+              { path: 'habitos/:habitId', element: defer(<HabitDetailPage />) },
+              { path: 'metas', element: defer(<GoalsListPage />) },
+              { path: 'metas/:goalId', element: defer(<GoalDetailPage />) },
+              { path: 'roda-da-vida', element: defer(<LifeWheelPage />) },
+            ],
+          },
           { path: 'financas', element: defer(<AreaPlaceholderPage area="finance" />) },
           { path: 'projetos', element: defer(<AreaPlaceholderPage area="projects" />) },
           { path: 'pessoas', element: defer(<AreaPlaceholderPage area="people" />) },
