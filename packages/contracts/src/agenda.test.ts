@@ -21,7 +21,7 @@ const TO = FROM + 31 * DAY_MS;
 
 describe('feed da agenda — listas fechadas', () => {
   it('as fontes e os ícones são as listas do contrato', () => {
-    expect(AGENDA_SOURCE_IDS).toEqual(['events', 'tasks', 'routines', 'reminders']);
+    expect(AGENDA_SOURCE_IDS).toEqual(['events', 'tasks', 'routines', 'reminders', 'habits']);
     expect(AGENDA_ICONS).toEqual(['calendar-days', 'square-check', 'list-checks', 'alarm-clock']);
     expect(AGENDA_LIMITS).toMatchObject({
       windowDays: 62,
@@ -136,6 +136,22 @@ describe('ocorrência do feed (5.1)', () => {
         meta: { taskId: ID, status: 'open', priority: 'high', checkedSteps: 2, totalSteps: 3 },
       }).success,
     ).toBe(true);
+    // Item de hábito (2.8): valor do dia, meta, unidade e cumprido no `meta`.
+    expect(
+      agendaOccurrenceSchema.safeParse({
+        ...occurrence,
+        kind: 'habit',
+        icon: 'square-check',
+        meta: { habitId: ID, value: 1.5, target: 3, unit: 'L', done: false },
+      }).success,
+    ).toBe(true);
+    expect(
+      agendaOccurrenceSchema.safeParse({
+        ...occurrence,
+        kind: 'habit',
+        meta: { habitId: ID, value: 1.5, target: 3, unit: 'a'.repeat(25) },
+      }).success,
+    ).toBe(false);
   });
 
   it('o feed tem teto de itens e marca truncamento', () => {
@@ -162,8 +178,15 @@ describe('fontes do feed (5.1)', () => {
       palettes: ['blue', 'amber'],
     };
     expect(agendaSourceSchema.safeParse(source).success).toBe(true);
-    expect(agendaSourceSchema.safeParse({ ...source, id: 'habits' }).success).toBe(false);
+    expect(agendaSourceSchema.safeParse({ ...source, id: 'habit' }).success).toBe(false);
     expect(agendaSourceSchema.safeParse({ ...source, palettes: [] }).success).toBe(false);
     expect(agendaSourceListSchema.safeParse({ items: [source] }).success).toBe(true);
+    // Fase 4: a fonte "Hábitos" entra no feed (2.8 e decisão 14).
+    expect(agendaSourceSchema.safeParse({ ...source, id: 'habits' }).success).toBe(true);
+    expect(
+      agendaSourceListSchema.safeParse({
+        items: [{ ...source, id: 'habits', label: 'Hábitos' }],
+      }).success,
+    ).toBe(true);
   });
 });

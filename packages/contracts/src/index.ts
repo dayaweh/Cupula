@@ -19,5 +19,8 @@ export * from './rrule.ts';
 export * from './events.ts';
 export * from './tasks.ts';
 export * from './routines.ts';
+export * from './habits.ts';
+export * from './goals.ts';
+export * from './life-wheel.ts';
 export * from './agenda.ts';
 export * from './google.ts';

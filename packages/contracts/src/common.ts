@@ -71,7 +71,7 @@ export const LIMITS = Object.freeze({
   agendaItems: 1_000,
   agendaItemsPerSource: 400,
   /** Fontes do feed (`AGENDA_SOURCE_IDS`) e ícones (`AGENDA_ICONS`). */
-  agendaSources: 4,
+  agendaSources: 5,
   agendaIcons: 4,
   taskTitle: 300,
   taskNotes: 10_000,
@@ -98,6 +98,36 @@ export const LIMITS = Object.freeze({
   historyYears: 2,
   /** Corpo JSON aceito pelo middleware (fase 0). */
   jsonBodyBytes: 1_048_576,
+
+  // Fase 4 — metas, hábitos e Roda da Vida (contrato da fase 4, seção 6.3).
+  /** Título de hábito, de meta e de marco. */
+  habitTitle: 120,
+  goalTitle: 120,
+  goalMilestoneTitle: 120,
+  /** Unidade de medida do hábito e da meta numérica. */
+  unit: 24,
+  /** Um emoji (um grafema) ou um nome de ícone do design system. */
+  iconName: 16,
+  /** Descrição curta da meta. */
+  goalDescription: 2_000,
+  /** Nota de check-in de meta e de avaliação da Roda da Vida. */
+  note: 500,
+  /** Hábitos ativos e total (arquivados incluídos). */
+  activeHabits: 100,
+  habits: 300,
+  /** Metas por usuário; lista curta, sem paginação. */
+  goals: 200,
+  /** Marcos por meta e check-ins por meta. */
+  goalMilestones: 50,
+  goalCheckins: 2_000,
+  /** Valor do dia, incremento e meta de um hábito. */
+  habitValue: 1_000_000,
+  /** Valor de meta (`start_value`, `target_value`, check-in), em módulo (3.1). */
+  goalValue: 1_000_000_000,
+  /** Janela máxima de estatística de hábito, em dias: três anos (6.3). */
+  habitStatsWindowDays: 1_095,
+  /** Meses por leitura da Roda da Vida (6.3). */
+  lifeWheelMonths: 24,
 });
 
 /** Lista de um dia da semana: 0 = domingo, como `Date#getUTCDay`. */
@@ -145,6 +175,14 @@ export const daySchema = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, 'Data inválida: use AAAA-MM-DD.')
   .refine(isRealDay, 'Data inválida: esse dia não existe.');
+
+/**
+ * Mês sem dia, `AAAA-MM` (contrato da fase 4, 2.7). O intervalo do mês está no próprio
+ * regex: `2026-13` e `2026-00` não passam, e não há calendário a conferir além disso.
+ */
+export const monthSchema = z
+  .string()
+  .regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Mês inválido: use AAAA-MM, de 01 a 12.');
 
 /** Hora do dia, `HH:MM` (24 horas). */
 export const timeOfDaySchema = z

@@ -240,9 +240,13 @@ describe('settings', () => {
     ).toBe(true);
     expect(settingsPatchSchema.safeParse({ calendar: { weekStartsOn: 7 } }).success).toBe(false);
     expect(settingsPatchSchema.safeParse({ calendar: { weekStartsOn: 1.5 } }).success).toBe(false);
+    // Fase 4: "Hábitos" é fonte do feed e pode ser escondida na grade (decisão 14).
     expect(settingsPatchSchema.safeParse({ calendar: { hiddenSources: ['habits'] } }).success).toBe(
-      false,
+      true,
     );
+    expect(
+      settingsPatchSchema.safeParse({ calendar: { hiddenSources: ['habitos'] } }).success,
+    ).toBe(false);
     expect(
       settingsPatchSchema.safeParse({ calendar: { hiddenSources: ['tasks', 'tasks'] } }).success,
     ).toBe(false);
@@ -271,9 +275,10 @@ describe('lembretes', () => {
     expect(tagUpdateInputSchema.safeParse({}).success).toBe(false);
   });
 
-  it('a lista aceita o filtro source da fase 2', () => {
+  it('a lista aceita o filtro source das fases 2 e 4', () => {
     expect(reminderListQuerySchema.safeParse({ source: 'event' }).success).toBe(true);
     expect(reminderListQuerySchema.parse({ source: 'standalone' }).source).toBe('standalone');
+    expect(reminderListQuerySchema.safeParse({ source: 'habit' }).success).toBe(true);
     expect(reminderListQuerySchema.safeParse({ source: 'habits' }).success).toBe(false);
   });
 

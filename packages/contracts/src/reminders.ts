@@ -20,7 +20,14 @@ export type ReminderStatus = z.infer<typeof reminderStatusSchema>;
  * Origem do lembrete na tela da fase 0 (5.5): avulso, de bloco de nota ou de item da
  * agenda. É um filtro derivado de `entityType`, não uma coluna.
  */
-export const REMINDER_SOURCES = ['standalone', 'page', 'event', 'task', 'routine'] as const;
+export const REMINDER_SOURCES = [
+  'standalone',
+  'page',
+  'event',
+  'task',
+  'routine',
+  'habit',
+] as const;
 export const reminderSourceSchema = z.enum(REMINDER_SOURCES);
 export type ReminderSource = z.infer<typeof reminderSourceSchema>;
 
@@ -41,7 +48,7 @@ const STATUS_LIST_PATTERN = new RegExp(
  * `GET /reminders`: paginado por cursor na ordem do vencimento (`limit` padrão 50, teto 100).
  * `status` aceita um estado ou vários separados por vírgula (`pending,fired`). `blockId`
  * filtra os lembretes presos a um bloco de nota (seção 2.11); `source` é a conveniência
- * `standalone`/`page`/`event`/`task`/`routine` da fase 2 (5.5).
+ * `standalone`/`page`/`event`/`task`/`routine` da fase 2 e `habit` da fase 4 (5.5).
  */
 export const reminderListQuerySchema = z.strictObject({
   status: z.string().max(64).regex(STATUS_LIST_PATTERN, 'Estado de lembrete inválido.').optional(),

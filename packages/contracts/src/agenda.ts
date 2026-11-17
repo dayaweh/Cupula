@@ -21,7 +21,7 @@ import { taskPrioritySchema } from './tasks.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
 
-export const AGENDA_SOURCE_IDS = ['events', 'tasks', 'routines', 'reminders'] as const;
+export const AGENDA_SOURCE_IDS = ['events', 'tasks', 'routines', 'reminders', 'habits'] as const;
 export const agendaSourceIdSchema = z.enum(AGENDA_SOURCE_IDS);
 export type AgendaSourceId = z.infer<typeof agendaSourceIdSchema>;
 
@@ -34,7 +34,7 @@ export const AGENDA_ICONS = [
 export const agendaIconSchema = z.enum(AGENDA_ICONS);
 export type AgendaIconName = z.infer<typeof agendaIconSchema>;
 
-export const AGENDA_KINDS = ['event', 'task', 'routine', 'reminder'] as const;
+export const AGENDA_KINDS = ['event', 'task', 'routine', 'reminder', 'habit'] as const;
 export const agendaKindSchema = z.enum(AGENDA_KINDS);
 export type AgendaKind = z.infer<typeof agendaKindSchema>;
 
@@ -111,6 +111,15 @@ export const agendaOccurrenceMetaSchema = z.object({
   travelMinutes: z.int().optional(),
   checkedSteps: z.int().optional(),
   totalSteps: z.int().optional(),
+  /**
+   * Item de hábito (fase 4, 2.8): `value` é a soma do dia, `target` a meta atual, `unit` a
+   * unidade e `done` o cumprido. Só o provedor de hábitos preenche.
+   */
+  habitId: idSchema.optional(),
+  value: z.number().optional(),
+  target: z.number().nullable().optional(),
+  unit: z.string().max(LIMITS.unit).nullable().optional(),
+  done: z.boolean().optional(),
   /** Só `http`/`https`, já validado na escrita do evento (6.3). */
   link: z.string().nullable().optional(),
   /**
@@ -121,7 +130,7 @@ export const agendaOccurrenceMetaSchema = z.object({
 });
 export type AgendaOccurrenceMeta = z.infer<typeof agendaOccurrenceMetaSchema>;
 
-/** Ocorrência do feed: o mesmo contrato para evento, tarefa, rotina e lembrete. */
+/** Ocorrência do feed: o mesmo contrato para evento, tarefa, rotina, lembrete e hábito. */
 export const agendaOccurrenceSchema = z.object({
   kind: agendaKindSchema,
   /** Id da entidade (não é id de ocorrência: a chave é `occurrenceAt`). */
