@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { dateKeyOf } from '../calendar/task-dialog.tsx';
 import { todayKey } from '../calendar/task-item.tsx';
@@ -22,32 +22,6 @@ import { GoalDetailPage } from './goal-detail-page.tsx';
 const DAY = 86_400_000;
 const TODAY = todayKey(Date.now());
 
-/*
- * O `fake-api` (arquivo da FIX-W2) ainda responde o marco/check-in nas escritas de progresso,
- * e as rotas reais respondem a meta inteira. Este adaptador relê a meta depois da escrita,
- * como o servidor responde de fato; quando o duplo for alinhado, ele continua inofensivo.
- */
-function respondGoalWritesWithDetail(): void {
-  const base = globalThis.fetch;
-  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-    const response = await base(input, init);
-    const method = (init?.method ?? 'GET').toUpperCase();
-    const url = new URL(input instanceof Request ? input.url : String(input), 'http://localhost');
-    const match = /^\/api\/v1\/goals\/([^/]+)\/(?:checkins|milestones)(?:\/[^/]+)?$/.exec(
-      url.pathname,
-    );
-    if (match === null || method === 'GET' || !response.ok) return response;
-    const detail = await base(`/api/v1/goals/${match[1] ?? ''}`, {
-      credentials: 'same-origin',
-      ...(init?.headers === undefined ? {} : { headers: init.headers }),
-    });
-    return new Response(await detail.text(), {
-      status: response.status,
-      headers: { 'Content-Type': 'application/json' },
-    });
-  });
-}
-
 function shiftDay(day: string, days: number): string {
   const [year, month, date] = day.split('-').map(Number);
   return dateKeyOf(Date.UTC(year ?? 0, (month ?? 1) - 1, date ?? 1, 12) + days * DAY);
@@ -58,7 +32,6 @@ function renderDetail(api: FakeApi, goalId: string) {
     defaultOptions: { queries: { retry: false, staleTime: 0 }, mutations: { retry: false } },
   });
   api.install();
-  respondGoalWritesWithDetail();
   render(
     <I18nProvider>
       <QueryClientProvider client={client}>

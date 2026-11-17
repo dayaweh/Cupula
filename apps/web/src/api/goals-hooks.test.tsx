@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { FakeApi } from '../test/fake-api.ts';
 import { agendaKeys } from './agenda-hooks.ts';
 import { addGoalMilestone, getGoal, updateGoal } from './goals.ts';
@@ -30,35 +30,8 @@ import { habitsKeys } from './habits-hooks.ts';
 
 const DAY = '2026-11-13';
 
-/*
- * O `fake-api` (arquivo da FIX-W2) ainda responde o marco/check-in nas escritas de progresso,
- * e as rotas reais respondem a meta inteira. Este adaptador relê a meta depois da escrita,
- * como o servidor responde de fato; quando o duplo for alinhado, ele continua inofensivo.
- */
-function respondGoalWritesWithDetail(): void {
-  const base = globalThis.fetch;
-  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-    const response = await base(input, init);
-    const method = (init?.method ?? 'GET').toUpperCase();
-    const url = new URL(input instanceof Request ? input.url : String(input), 'http://localhost');
-    const match = /^\/api\/v1\/goals\/([^/]+)\/(?:checkins|milestones)(?:\/[^/]+)?$/.exec(
-      url.pathname,
-    );
-    if (match === null || method === 'GET' || !response.ok) return response;
-    const detail = await base(`/api/v1/goals/${match[1] ?? ''}`, {
-      credentials: 'same-origin',
-      ...(init?.headers === undefined ? {} : { headers: init.headers }),
-    });
-    return new Response(await detail.text(), {
-      status: response.status,
-      headers: { 'Content-Type': 'application/json' },
-    });
-  });
-}
-
 function setup() {
   const api = new FakeApi().install();
-  respondGoalWritesWithDetail();
   const client = new QueryClient({
     defaultOptions: {
       queries: { retry: false, staleTime: 0 },

@@ -20,7 +20,8 @@ const encode = encodeURIComponent;
 
 /**
  * `GET /life-wheel?from=&to=`: as avaliações do intervalo, no máximo 24 meses (6.3).
- * Meses sem avaliação não voltam na lista.
+ * **Todos** os meses do intervalo voltam, inclusive os que ainda não têm nota — o mês sem
+ * avaliação vem com `scores: []` (4.4 e REV-4-13).
  */
 export const listLifeWheel = (
   from: string,

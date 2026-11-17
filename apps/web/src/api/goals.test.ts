@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { FakeApi } from '../test/fake-api.ts';
 import { isApiError } from './client.ts';
 import {
@@ -29,37 +29,8 @@ import {
 
 const DAY = '2026-11-13';
 
-/*
- * O `fake-api` (arquivo da FIX-W2) ainda responde o marco/check-in nas escritas de progresso,
- * e as rotas reais respondem a **meta inteira** (`goalDetailSchema`, QA-4-01). Este adaptador
- * relê a meta depois da escrita, como o servidor responde de fato; quando o duplo for
- * alinhado, ele continua inofensivo.
- */
-function respondGoalWritesWithDetail(): void {
-  const base = globalThis.fetch;
-  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-    const response = await base(input, init);
-    const method = (init?.method ?? 'GET').toUpperCase();
-    const url = new URL(input instanceof Request ? input.url : String(input), 'http://localhost');
-    const match = /^\/api\/v1\/goals\/([^/]+)\/(?:checkins|milestones)(?:\/[^/]+)?$/.exec(
-      url.pathname,
-    );
-    if (match === null || method === 'GET' || !response.ok) return response;
-    const detail = await base(`/api/v1/goals/${match[1] ?? ''}`, {
-      credentials: 'same-origin',
-      ...(init?.headers === undefined ? {} : { headers: init.headers }),
-    });
-    return new Response(await detail.text(), {
-      status: response.status,
-      headers: { 'Content-Type': 'application/json' },
-    });
-  });
-}
-
 function setup(): FakeApi {
-  const api = new FakeApi().install();
-  respondGoalWritesWithDetail();
-  return api;
+  return new FakeApi().install();
 }
 
 function failureOf(promise: Promise<unknown>): Promise<unknown> {

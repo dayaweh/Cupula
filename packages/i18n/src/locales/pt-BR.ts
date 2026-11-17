@@ -331,6 +331,7 @@ export const ptBR = {
       goalCheckin: 'Registro de meta',
       goalMilestone: 'Marco da meta',
       goalOrder: 'Ordem das metas',
+      goalConvert: 'Conversão da meta',
       lifeWheelMonth: 'Avaliação da Roda',
       lifeWheelScore: 'Nota da Roda',
     },

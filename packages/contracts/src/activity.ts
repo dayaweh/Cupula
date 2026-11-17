@@ -55,6 +55,8 @@ export const ACTIVITY_ENTITY_TYPES = [
   'goal_checkin',
   'goal_milestone',
   'goal_order',
+  // Conversão de meta alimentada por hábito para manual: retrato próprio (FIX-G, 4.3).
+  'goal_convert',
   'life_wheel_month',
   'life_wheel_score',
 ] as const;

@@ -9,8 +9,9 @@ import { ActivityPage } from './activity.tsx';
  * Tela de Atividades (REV-4-18).
  *
  * Todo tipo de entidade que o log grava aparece com rótulo traduzido; o identificador cru é só
- * o fallback para um tipo desconhecido. A fase 4 estreou hábito, meta, Roda e `life_area_delete`
- * e a fase 2/3 já gravava evento, tarefa, rotina e calendário.
+ * o fallback para um tipo desconhecido. A fase 4 estreou hábito, meta, Roda, `goal_convert` (a
+ * conversão da meta para manual) e `life_area_delete`, e a fase 2/3 já gravava evento, tarefa,
+ * rotina e calendário.
  */
 
 const TYPES: readonly (readonly [string, string])[] = [
@@ -21,6 +22,7 @@ const TYPES: readonly (readonly [string, string])[] = [
   ['goal_checkin', 'Registro de meta'],
   ['goal_milestone', 'Marco da meta'],
   ['goal_order', 'Ordem das metas'],
+  ['goal_convert', 'Conversão da meta'],
   ['life_wheel_month', 'Avaliação da Roda'],
   ['life_wheel_score', 'Nota da Roda'],
   ['life_area_delete', 'Área da vida'],

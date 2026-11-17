@@ -88,6 +88,8 @@ const ENTITY_LABELS = {
   goal_checkin: 'activity.entities.goalCheckin',
   goal_milestone: 'activity.entities.goalMilestone',
   goal_order: 'activity.entities.goalOrder',
+  // Conversão para manual tem retrato próprio na atividade, com este tipo (4.3, FIX-G).
+  goal_convert: 'activity.entities.goalConvert',
   life_wheel_month: 'activity.entities.lifeWheelMonth',
   life_wheel_score: 'activity.entities.lifeWheelScore',
 } as const satisfies Record<ActivityEntityType, MessageKey>;
