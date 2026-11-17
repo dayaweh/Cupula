@@ -185,9 +185,9 @@ const pageAttached = createRoute({
   method: 'get',
   path: '/api/v1/pages/{id}/attached',
   tags,
-  summary: 'Tarefas, eventos e lembretes presos à nota (até 50 de cada)',
+  summary: 'Tarefas, eventos, lembretes, hábitos e metas presos à nota (até 50 de cada)',
   description:
-    'Painel "itens desta nota" (fase 2, 2.13): lê `tasks.page_id`, `events.page_id` e os lembretes com `entity_type` `page`. Nota de outro usuário responde 404 (6.6).',
+    'Painel "itens desta nota" (fase 2, 2.13; fase 4, I5): lê `tasks.page_id`, `events.page_id` e, desde a fase 4, `habits.page_id` e `goals.page_id` — hábito e meta trazem `id`, `title`, `pageId` e `archived`, e o arquivado aparece marcado como a tarefa concluída. Os lembretes vêm de `entity_type` `page`. Item excluído logicamente não aparece. Nota de outro usuário responde 404 (6.6).',
   request: { params: idParamsSchema },
   responses: {
     200: jsonContent(pageAttachedSchema, 'Itens presos à nota.'),
