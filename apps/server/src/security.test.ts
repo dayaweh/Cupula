@@ -1022,3 +1022,40 @@ describe('SEG-3-05 (S28): a CSP não abre a porta para o Google', () => {
     }
   });
 });
+
+/**
+ * Hábitos, metas e Roda da Vida (fase 4, 6.6): as três famílias de rota passam pela mesma
+ * exigência de sessão e de CSRF das fases anteriores. As regras de negócio de cada uma
+ * ficam nos testes de rota (`habits.test.ts`, `goals.test.ts` e `life-wheel.test.ts`).
+ */
+describe('fase 4: sessão e CSRF em hábitos, metas e Roda da Vida', () => {
+  const READS = ['/habits', '/habits/today', '/goals', '/life-wheel?from=2026-01&to=2026-01'];
+  const WRITES: readonly (readonly [string, string])[] = [
+    ['POST', '/habits'],
+    ['PUT', '/habits/order'],
+    ['POST', '/goals'],
+    ['PUT', '/goals/order'],
+    ['PUT', '/life-wheel/2026-01'],
+  ];
+
+  it('sem sessão, toda leitura responde 401 e não revela se a rota existe', async () => {
+    const { app } = createHarness();
+    for (const route of READS) {
+      const response = await call(app, `${API}${route}`);
+      expect([route, response.status]).toEqual([route, 401]);
+      expect((await readError(response)).code).toBe('unauthorized');
+    }
+  });
+
+  it('sem X-Cupula-Request ou sem Origin, toda escrita responde 403', async () => {
+    const { app, cookie } = await signedIn();
+    const json = { title: 'x' };
+    for (const [method, route] of WRITES) {
+      for (const headers of [{ 'X-Cupula-Request': null }, { Origin: null }]) {
+        const response = await call(app, `${API}${route}`, { method, cookie, json, headers });
+        expect([route, response.status]).toEqual([route, 403]);
+        expect((await readError(response)).message).toBe('Requisição recusada.');
+      }
+    }
+  });
+});

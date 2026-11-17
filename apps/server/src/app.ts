@@ -10,7 +10,10 @@ import { registerCalendarRoutes } from './routes/calendars.ts';
 import { registerCoreRoutes } from './routes/core.ts';
 import { registerEventRoutes } from './routes/events.ts';
 import { registerFileRoutes } from './routes/files.ts';
+import { registerGoalRoutes } from './routes/goals.ts';
 import { registerGoogleRoutes } from './routes/google.ts';
+import { registerHabitRoutes } from './routes/habits.ts';
+import { registerLifeWheelRoutes } from './routes/life-wheel.ts';
 import { registerNoteDatabaseRoutes } from './routes/note-databases.ts';
 import { registerPageExportRoutes } from './routes/page-export.ts';
 import { registerPageLinkRoutes } from './routes/page-links.ts';
@@ -107,6 +110,12 @@ export function createApp(options: AppOptions): App {
   // Fase 3 (9.3 C1): a integração com o Google. O callback é da C2; "sincronizar agora" e
   // conflitos só entram quando o motor (B3/B4) expuser a interface no serviço.
   registerGoogleRoutes(app, deps);
+  // Fase 4 (9.3 C1): hábitos, metas e Roda da Vida. Cada registro põe as rotas fixas
+  // (`/habits/today`, `/habits/order`, `/goals/order` e `/goals/{id}/milestones/order`)
+  // antes das que recebem parâmetro.
+  registerHabitRoutes(app, deps);
+  registerGoalRoutes(app, deps);
+  registerLifeWheelRoutes(app, deps);
 
   app.get('*', staticFiles(options.webDist ?? defaultWebDist()));
   return app;
