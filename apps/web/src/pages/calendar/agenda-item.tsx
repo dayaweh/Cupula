@@ -64,6 +64,7 @@ const KIND_LABEL_KEY = {
   task: 'calendar.views.kinds.task',
   routine: 'calendar.views.kinds.routine',
   reminder: 'calendar.views.kinds.reminder',
+  habit: 'calendar.views.kinds.habit',
 } as const satisfies Record<AgendaKind, MessageKey>;
 
 const COUNT_KEY = {
@@ -71,6 +72,7 @@ const COUNT_KEY = {
   task: 'calendar.views.counts.task',
   routine: 'calendar.views.counts.routine',
   reminder: 'calendar.views.counts.reminder',
+  habit: 'calendar.views.counts.habit',
 } as const satisfies Record<AgendaKind, MessageKey>;
 
 const timeFormatters = new Map<string, Intl.DateTimeFormat>();

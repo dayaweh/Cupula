@@ -608,6 +608,7 @@ const KIND_SOURCE: Readonly<Record<AgendaKind, AgendaSourceId>> = {
   task: 'tasks',
   routine: 'routines',
   reminder: 'reminders',
+  habit: 'habits',
 };
 
 /*

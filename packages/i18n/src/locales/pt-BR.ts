@@ -1961,7 +1961,15 @@ export const ptBR = {
       foreignZone: 'Fuso do evento: {zone}',
       taskDone: 'concluída',
       steps: { one: '{checked} de {count} passo', other: '{checked} de {count} passos' },
-      kinds: { event: 'evento', task: 'tarefa', routine: 'rotina', reminder: 'lembrete' },
+      // Fase 4, A1: o hábito entra no feed como fonte e tipo novos (contrato 2.8). Os rótulos
+      // moram aqui porque o chip da grade e o nome acessível são os mesmos para as fontes.
+      kinds: {
+        event: 'evento',
+        task: 'tarefa',
+        routine: 'rotina',
+        reminder: 'lembrete',
+        habit: 'hábito',
+      },
       itemLabel: '{when}, {title}, {kind}',
       itemLabelSource: '{when}, {title}, {kind} do calendário {source}',
       announce: '{period}: {summary}.',
@@ -1970,6 +1978,7 @@ export const ptBR = {
         task: { one: '{count} tarefa', other: '{count} tarefas' },
         routine: { one: '{count} rotina', other: '{count} rotinas' },
         reminder: { one: '{count} lembrete', other: '{count} lembretes' },
+        habit: { one: '{count} hábito', other: '{count} hábitos' },
         empty: 'nada marcado',
       },
       agenda: { label: 'Agenda por dia' },
@@ -2282,6 +2291,7 @@ export const ptBR = {
       sourceTasks: 'Tarefas',
       sourceRoutines: 'Rotinas',
       sourceReminders: 'Lembretes',
+      sourceHabits: 'Hábitos',
       sourceUpdateFailed: 'Não deu para atualizar as fontes',
       palettes: {
         blue: 'Azul',

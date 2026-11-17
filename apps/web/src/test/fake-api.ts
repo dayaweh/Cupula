@@ -1,6 +1,8 @@
 import {
   DEFAULT_SETTINGS,
   GOOGLE_LIMITS,
+  HABIT_HEATMAP_DAYS,
+  LIMITS,
   PAGE_ATTACHED_LIMIT,
   TASK_VIEWS,
   agendaFeedQuerySchema,
@@ -11,8 +13,27 @@ import {
   editorDocSchema,
   eventCreateInputSchema,
   eventScopeQuerySchema,
+  goalCheckinInputSchema,
+  goalCreateInputSchema,
+  goalListQuerySchema,
+  goalMilestoneCreateInputSchema,
+  goalMilestoneOrderInputSchema,
+  goalMilestoneUpdateInputSchema,
+  goalOrderInputSchema,
+  goalUpdateInputSchema,
   googleCalendarsInputSchema,
   googleDisconnectInputSchema,
+  habitCreateInputSchema,
+  habitIncrementInputSchema,
+  habitListQuerySchema,
+  habitLogInputSchema,
+  habitOrderInputSchema,
+  habitStatsQuerySchema,
+  habitTodayQuerySchema,
+  habitUpdateInputSchema,
+  lifeWheelRangeQuerySchema,
+  lifeWheelSaveInputSchema,
+  monthSchema,
   routineCheckInputSchema,
   routineCreateInputSchema,
   routineStepsInputSchema,
@@ -36,6 +57,15 @@ import {
   type EventStatus,
   type EventSummary,
   type FileMeta,
+  type Goal,
+  type GoalCheckin,
+  type GoalDetail,
+  type GoalHabitMetric,
+  type GoalKind,
+  type GoalMilestone,
+  type GoalProgress,
+  type GoalSource,
+  type GoalStatus,
   type GoogleAccessRole,
   type GoogleAccountStatus,
   type GoogleCalendar,
@@ -46,8 +76,21 @@ import {
   type GoogleSyncOutcome,
   type GoogleSyncResult,
   type GoogleStatus,
+  type Habit,
+  type HabitComparison,
+  type HabitHeatDay,
+  type HabitKind,
+  type HabitLogResult,
+  type HabitPeriod,
+  type HabitSeriesPoint,
+  type HabitStats,
+  type HabitStatsBucket,
+  type HabitTodayItem,
+  type HabitWeekProgress,
   type Job,
   type LifeArea,
+  type LifeWheelMonth,
+  type LifeWheelScore,
   type NoteDbField,
   type NoteDbRow,
   type NoteTemplateDetail,
@@ -336,6 +379,86 @@ export interface FakeGoogleConflictOptions {
  */
 export interface FakeSearchHit extends Omit<SearchHit, 'day'> {
   day?: string | null;
+}
+
+/* ---------- Fase 4: hábitos, metas e Roda da Vida ---------- */
+
+/** Hábito do fake: o detalhe da API mais a exclusão lógica. */
+interface FakeHabitRecord extends Habit {
+  deletedAt: number | null;
+}
+
+/** Valor de um dia (`habit_logs`): uma linha por hábito por dia (2.1). */
+interface FakeHabitLogRecord {
+  id: string;
+  habitId: string;
+  day: string;
+  value: number;
+}
+
+/** Meta sem o progresso calculado, que sai da leitura (2.6). */
+interface FakeGoalRecord extends Omit<Goal, 'progress'> {
+  deletedAt: number | null;
+}
+
+interface FakeGoalMilestoneRecord extends GoalMilestone {
+  deletedAt: number | null;
+}
+
+interface FakeGoalCheckinRecord extends GoalCheckin {
+  deletedAt: number | null;
+}
+
+/** Nota de uma área num mês (`life_wheel_scores`). */
+interface FakeLifeWheelScoreRecord {
+  id: string;
+  month: string;
+  lifeAreaId: string;
+  score: number;
+  note: string | null;
+}
+
+/** Opções de `addHabit`, só para preparar o estado dos testes. */
+export interface FakeHabitOptions {
+  icon?: string | null;
+  lifeAreaId?: string | null;
+  kind?: HabitKind;
+  target?: number | null;
+  unit?: string | null;
+  step?: number | null;
+  frequency?: Habit['frequency'];
+  daysOfWeek?: number[] | null;
+  timesPerWeek?: number | null;
+  reminderTime?: string | null;
+  startDay?: string;
+  archivedAt?: number | null;
+  pageId?: string | null;
+  position?: number;
+}
+
+/** Opções de `addGoal`. */
+export interface FakeGoalOptions {
+  description?: string | null;
+  lifeAreaId?: string | null;
+  kind?: GoalKind;
+  unit?: string | null;
+  startValue?: number | null;
+  targetValue?: number | null;
+  source?: GoalSource;
+  habitId?: string | null;
+  habitMetric?: GoalHabitMetric | null;
+  startDay?: string;
+  dueDay?: string | null;
+  completedAt?: number | null;
+  archivedAt?: number | null;
+  pageId?: string | null;
+  position?: number;
+}
+
+/** Opções de `addGoalMilestone`. */
+export interface FakeGoalMilestoneOptions {
+  dueDay?: string | null;
+  done?: boolean;
 }
 
 /** Opções de `addCalendar`, só para preparar o estado dos testes. */
@@ -698,6 +821,53 @@ function shiftDay(day: string, days: number): string {
   return instant === null ? day : dayOf(instant + days * DAY_MS);
 }
 
+/** Índice absoluto do mês (`AAAA-MM`), como no contrato da Roda (2.7). */
+function monthIndex(month: string): number {
+  return Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1;
+}
+
+/** Mês deslocado por `delta`, formatado de volta em `AAAA-MM`. */
+function shiftMonth(month: string, delta: number): string {
+  const index = monthIndex(month) + delta;
+  return `${String(Math.floor(index / 12)).padStart(4, '0')}-${String((index % 12) + 1).padStart(2, '0')}`;
+}
+
+/** Chave do balde semanal no formato do contrato (`2026-W47`). */
+function isoWeekKey(day: string): string {
+  const instant = instantOfDay(day) ?? 0;
+  const target = new Date(instant);
+  const weekday = (target.getUTCDay() + 6) % 7;
+  target.setUTCDate(target.getUTCDate() - weekday + 3);
+  const firstThursday = new Date(Date.UTC(target.getUTCFullYear(), 0, 4));
+  const firstWeekday = (firstThursday.getUTCDay() + 6) % 7;
+  firstThursday.setUTCDate(firstThursday.getUTCDate() - firstWeekday + 3);
+  const week = 1 + Math.round((target.getTime() - firstThursday.getTime()) / (7 * DAY_MS));
+  return `${target.getUTCFullYear()}-W${String(week).padStart(2, '0')}`;
+}
+
+/** Distância em dias entre dois `AAAA-MM-DD`, contando o início e sem contar o fim. */
+function daysBetweenDays(from: string, to: string): number {
+  const start = instantOfDay(from);
+  const end = instantOfDay(to);
+  if (start === null || end === null) return 0;
+  return Math.round((end - start) / DAY_MS);
+}
+
+/** Calor do dia: 0 sem registro, 4 cumprido, 1–3 frações da meta (4.1). */
+function heatLevel(kind: HabitKind, target: number | null, value: number): number {
+  if (value <= 0) return 0;
+  if (kind === 'check') return 4;
+  const goal = target !== null && target > 0 ? target : 1;
+  if (value >= goal) return 4;
+  return Math.min(3, Math.max(1, Math.ceil((value / goal) * 3)));
+}
+
+/** Percentual limitado a [0, 100] entre o valor inicial e o alvo (2.6). */
+function percentBetween(current: number, start: number, target: number): number {
+  if (target === start) return current >= target ? 100 : 0;
+  return Math.min(100, Math.max(0, ((current - start) / (target - start)) * 100));
+}
+
 /**
  * Campos que o servidor recusa em `scope=this` (2.10): a exceção guarda a ocorrência, não a
  * série, então `page_id`, lembretes, calendário e regra só mudam pelo escopo dos "todos"
@@ -778,6 +948,13 @@ export class FakeApi {
   routines: FakeRoutineRecord[] = [];
   routineSteps: FakeRoutineStepRecord[] = [];
   routineChecks: FakeRoutineCheckRecord[] = [];
+  /** Fase 4: hábitos, valores do dia, metas, marcos, check-ins e a Roda (3.1). */
+  habits: FakeHabitRecord[] = [];
+  habitLogs: FakeHabitLogRecord[] = [];
+  goals: FakeGoalRecord[] = [];
+  goalMilestones: FakeGoalMilestoneRecord[] = [];
+  goalCheckins: FakeGoalCheckinRecord[] = [];
+  lifeWheelScores: FakeLifeWheelScoreRecord[] = [];
   /** Fase 3: conexão, calendários remotos, conflitos e contadores do Google (5.1). */
   google: FakeGoogleState = {
     configured: true,
@@ -1146,6 +1323,159 @@ export class FakeApi {
     const step = this.routineSteps.find((item) => item.id === stepId && item.deletedAt === null);
     if (!step) throw new Error('Passo inexistente no fake.');
     this.#writeCheck(step.routineId, stepId, day, true);
+  }
+
+  /* ---------- Estado inicial de Hábitos, Metas e Roda da Vida, para os testes ---------- */
+
+  /** Hábito pronto; sem `kind`, é uma caixa diária que começa hoje no fake. */
+  addHabit(title: string, options: FakeHabitOptions = {}): Habit {
+    const kind = options.kind ?? 'check';
+    const record: FakeHabitRecord = {
+      id: this.id(),
+      title,
+      icon: options.icon ?? null,
+      lifeAreaId: options.lifeAreaId ?? null,
+      kind,
+      target: kind === 'quantity' ? (options.target ?? 1) : null,
+      unit: kind === 'quantity' ? (options.unit ?? null) : null,
+      step: kind === 'quantity' ? (options.step ?? options.target ?? 1) : null,
+      frequency: options.frequency ?? 'daily',
+      daysOfWeek: options.daysOfWeek === undefined ? null : options.daysOfWeek,
+      timesPerWeek: options.timesPerWeek ?? null,
+      reminderTime: options.reminderTime ?? null,
+      startDay: options.startDay ?? dayOf(this.now),
+      archivedAt: options.archivedAt ?? null,
+      pageId: options.pageId ?? null,
+      position: options.position ?? this.habits.filter((item) => item.deletedAt === null).length,
+      revision: 1,
+      createdAt: this.now,
+      updatedAt: this.now,
+      deletedAt: null,
+    };
+    this.habits.push(record);
+    return this.#habitSummary(record);
+  }
+
+  /** Valor de um dia, como o `PUT …/logs/:day` gravaria (valor 0 remove a linha, 2.3). */
+  addHabitLog(habitId: string, day: string, value: number): void {
+    const habit = this.#habitRecord(habitId);
+    if (!habit) throw new Error('Hábito inexistente no fake.');
+    this.habitLogs = this.habitLogs.filter(
+      (item) => !(item.habitId === habitId && item.day === day),
+    );
+    if (value > 0) this.habitLogs.push({ id: this.id(), habitId, day, value });
+  }
+
+  /** Meta pronta; sem `kind`, é numérica de 0 a 100, manual, começando hoje. */
+  addGoal(title: string, options: FakeGoalOptions = {}): Goal {
+    const kind = options.kind ?? 'numeric';
+    const source = options.source ?? 'manual';
+    const record: FakeGoalRecord = {
+      id: this.id(),
+      title,
+      description: options.description ?? null,
+      lifeAreaId: options.lifeAreaId ?? null,
+      kind,
+      unit: kind === 'numeric' ? (options.unit ?? null) : null,
+      startValue: kind === 'numeric' ? (options.startValue ?? 0) : null,
+      targetValue: kind === 'numeric' ? (options.targetValue ?? 100) : null,
+      source,
+      habitId: source === 'habit' ? (options.habitId ?? null) : null,
+      habitMetric: source === 'habit' ? (options.habitMetric ?? 'sum') : null,
+      startDay: options.startDay ?? dayOf(this.now),
+      dueDay: options.dueDay ?? null,
+      completedAt: options.completedAt ?? null,
+      archivedAt: options.archivedAt ?? null,
+      pageId: options.pageId ?? null,
+      position: options.position ?? this.goals.filter((item) => item.deletedAt === null).length,
+      revision: 1,
+      createdAt: this.now,
+      updatedAt: this.now,
+      deletedAt: null,
+    };
+    this.goals.push(record);
+    return this.#goalSummary(record);
+  }
+
+  /** Registro manual de progresso (2.6); vale o último por `createdAt`. */
+  addGoalCheckin(
+    goalId: string,
+    day: string,
+    value: number,
+    note: string | null = null,
+  ): GoalCheckin {
+    const goal = this.#goalRecord(goalId);
+    if (!goal) throw new Error('Meta inexistente no fake.');
+    const record: FakeGoalCheckinRecord = {
+      id: this.id(),
+      goalId,
+      day,
+      value,
+      note,
+      // Um milissegundo por registro: o fake tem relógio fixo, mas "o último" precisa ser
+      // distinguível, como o `created_at` do servidor (3.1).
+      createdAt: this.now + this.goalCheckins.length,
+      deletedAt: null,
+    };
+    this.goalCheckins.push(record);
+    return {
+      id: record.id,
+      goalId: record.goalId,
+      day: record.day,
+      value: record.value,
+      note: record.note,
+      createdAt: record.createdAt,
+    };
+  }
+
+  /** Marco pronto; `done` grava a conclusão no instante do fake. */
+  addGoalMilestone(
+    goalId: string,
+    title: string,
+    options: FakeGoalMilestoneOptions = {},
+  ): GoalMilestone {
+    const goal = this.#goalRecord(goalId);
+    if (!goal) throw new Error('Meta inexistente no fake.');
+    const record: FakeGoalMilestoneRecord = {
+      id: this.id(),
+      goalId,
+      title,
+      dueDay: options.dueDay ?? null,
+      doneAt: options.done === true ? this.now : null,
+      position: this.goalMilestones.filter(
+        (item) => item.goalId === goalId && item.deletedAt === null,
+      ).length,
+      deletedAt: null,
+    };
+    this.goalMilestones.push(record);
+    return {
+      id: record.id,
+      goalId: record.goalId,
+      title: record.title,
+      dueDay: record.dueDay,
+      doneAt: record.doneAt,
+      position: record.position,
+    };
+  }
+
+  /** Avaliação de uma área num mês; substitui a anterior da mesma área e mês (4.4). */
+  addLifeWheelScore(
+    month: string,
+    lifeAreaId: string,
+    score: number,
+    note: string | null = null,
+  ): LifeWheelScore {
+    this.lifeWheelScores = this.lifeWheelScores.filter(
+      (item) => !(item.month === month && item.lifeAreaId === lifeAreaId),
+    );
+    const record: FakeLifeWheelScoreRecord = { id: this.id(), month, lifeAreaId, score, note };
+    this.lifeWheelScores.push(record);
+    return {
+      lifeAreaId,
+      lifeAreaName: this.#lifeAreaName(lifeAreaId),
+      score,
+      note,
+    };
   }
 
   /* ---------- Estado inicial do Google Calendar, para os testes ---------- */
@@ -2044,6 +2374,471 @@ export class FakeApi {
       this.routineChecks.push({ id: this.id(), routineId, stepId, day, checkedAt: this.now });
     }
     return this.#dayStatus(record, day);
+  }
+
+  /* ---------- Apoio de Hábitos, Metas e Roda da Vida (fase 4) ---------- */
+
+  #habitRecord(id: string): FakeHabitRecord | undefined {
+    return this.habits.find((item) => item.id === id && item.deletedAt === null);
+  }
+
+  #goalRecord(id: string): FakeGoalRecord | undefined {
+    return this.goals.find((item) => item.id === id && item.deletedAt === null);
+  }
+
+  #lifeAreaName(lifeAreaId: string): string {
+    return this.lifeAreas.find((area) => area.id === lifeAreaId)?.name ?? 'Área removida';
+  }
+
+  #lifeAreaPosition(lifeAreaId: string): number {
+    return (
+      this.lifeAreas.find((area) => area.id === lifeAreaId)?.position ?? Number.MAX_SAFE_INTEGER
+    );
+  }
+
+  #habitSummary(record: FakeHabitRecord): Habit {
+    return {
+      id: record.id,
+      title: record.title,
+      icon: record.icon,
+      lifeAreaId: record.lifeAreaId,
+      kind: record.kind,
+      target: record.target,
+      unit: record.unit,
+      step: record.step,
+      frequency: record.frequency,
+      daysOfWeek: record.daysOfWeek === null ? null : [...record.daysOfWeek],
+      timesPerWeek: record.timesPerWeek,
+      reminderTime: record.reminderTime,
+      startDay: record.startDay,
+      archivedAt: record.archivedAt,
+      pageId: record.pageId,
+      position: record.position,
+      revision: record.revision,
+      createdAt: record.createdAt,
+      updatedAt: record.updatedAt,
+    };
+  }
+
+  #habitValue(habitId: string, day: string): number {
+    return this.habitLogs.find((item) => item.habitId === habitId && item.day === day)?.value ?? 0;
+  }
+
+  #habitDone(record: FakeHabitRecord, value: number): boolean {
+    if (record.kind === 'check') return value >= 1;
+    return record.target !== null && value >= record.target;
+  }
+
+  /** Agendado no dia: `daily` sempre, `weekdays` nos dias marcados, `weekly` todo dia (2.4). */
+  #habitScheduled(record: FakeHabitRecord, day: string): boolean {
+    if (instantOfDay(day) === null) return false;
+    if (day < record.startDay) return false;
+    if (record.archivedAt !== null && day > dayOf(record.archivedAt)) return false;
+    if (record.frequency === 'weekdays') return (record.daysOfWeek ?? []).includes(weekdayOf(day));
+    return true;
+  }
+
+  /** Progresso da semana corrente, na unidade da frequência (2.5). */
+  #habitWeek(record: FakeHabitRecord, day: string): HabitWeekProgress {
+    const start = shiftDay(day, -weekdayOf(day));
+    let done = 0;
+    for (let index = 0; index < 7; index += 1) {
+      const current = shiftDay(start, index);
+      if (!this.#habitScheduled(record, current)) continue;
+      if (this.#habitDone(record, this.#habitValue(record.id, current))) done += 1;
+    }
+    const target =
+      record.frequency === 'weekly'
+        ? (record.timesPerWeek ?? 1)
+        : record.frequency === 'weekdays'
+          ? Math.max(1, record.daysOfWeek?.length ?? 1)
+          : 7;
+    return { done: Math.min(done, 7), target };
+  }
+
+  #habitTodayItem(record: FakeHabitRecord, day: string): HabitTodayItem {
+    const value = this.#habitValue(record.id, day);
+    return {
+      habitId: record.id,
+      title: record.title,
+      icon: record.icon,
+      lifeAreaId: record.lifeAreaId,
+      kind: record.kind,
+      unit: record.unit,
+      step: record.step,
+      frequency: record.frequency,
+      day,
+      value,
+      target: record.target,
+      done: this.#habitDone(record, value),
+      week: this.#habitWeek(record, day),
+      position: record.position,
+      revision: record.revision,
+    };
+  }
+
+  #habitLogResult(record: FakeHabitRecord, day: string): HabitLogResult {
+    const value = this.#habitValue(record.id, day);
+    return {
+      habitId: record.id,
+      day,
+      value,
+      target: record.target,
+      done: this.#habitDone(record, value),
+      week: this.#habitWeek(record, day),
+    };
+  }
+
+  #habitPeriod(record: FakeHabitRecord, from: string, to: string): HabitPeriod {
+    let value = 0;
+    let scheduled = 0;
+    let done = 0;
+    for (const log of this.habitLogs) {
+      if (log.habitId !== record.id || log.day < from || log.day > to) continue;
+      value += log.value;
+    }
+    for (let day = from; day <= to; day = shiftDay(day, 1)) {
+      if (!this.#habitScheduled(record, day)) continue;
+      scheduled += 1;
+      if (this.#habitDone(record, this.#habitValue(record.id, day))) done += 1;
+    }
+    return { from, to, value, scheduled, done, rate: scheduled === 0 ? 0 : done / scheduled };
+  }
+
+  /**
+   * Sequência atual e recorde na unidade da frequência (2.5). O fake calcula sobre os últimos
+   * doze meses de calor: fora da janela o histórico não é explorado, como no teto de 6.3.
+   */
+  #habitStreak(record: FakeHabitRecord, to: string): HabitStats['streak'] {
+    const first =
+      record.startDay > shiftDay(to, -(HABIT_HEATMAP_DAYS - 1))
+        ? record.startDay
+        : shiftDay(to, -(HABIT_HEATMAP_DAYS - 1));
+
+    if (record.frequency === 'weekly') {
+      const target = record.timesPerWeek ?? 1;
+      const weekStart = (day: string): string => shiftDay(day, -weekdayOf(day));
+      const doneInWeek = (start: string): number => {
+        let done = 0;
+        for (let index = 0; index < 7; index += 1) {
+          const day = shiftDay(start, index);
+          if (this.#habitDone(record, this.#habitValue(record.id, day))) done += 1;
+        }
+        return done;
+      };
+      const firstWeek = weekStart(first);
+      const lastWeek = weekStart(to);
+      let best = 0;
+      let run = 0;
+      for (let start = firstWeek; start <= lastWeek; start = shiftDay(start, 7)) {
+        if (doneInWeek(start) >= target) {
+          run += 1;
+          best = Math.max(best, run);
+        } else {
+          run = 0;
+        }
+      }
+      let current = 0;
+      let cursor = lastWeek;
+      while (cursor >= firstWeek) {
+        if (doneInWeek(cursor) >= target) current += 1;
+        // A semana corrente ainda pode fechar: não quebra enquanto não terminar (2.5).
+        else if (cursor !== lastWeek) break;
+        cursor = shiftDay(cursor, -7);
+      }
+      return { unit: 'week', current, best };
+    }
+
+    let best = 0;
+    let run = 0;
+    for (let day = first; day <= to; day = shiftDay(day, 1)) {
+      if (!this.#habitScheduled(record, day)) continue;
+      if (this.#habitDone(record, this.#habitValue(record.id, day))) {
+        run += 1;
+        best = Math.max(best, run);
+      } else {
+        run = 0;
+      }
+    }
+    let current = 0;
+    let cursor = to;
+    // Hoje que ainda não foi cumprido não quebra: a sequência é a que termina ontem (2.5).
+    if (
+      this.#habitScheduled(record, to) &&
+      !this.#habitDone(record, this.#habitValue(record.id, to))
+    ) {
+      cursor = shiftDay(to, -1);
+    }
+    while (cursor >= first) {
+      if (this.#habitScheduled(record, cursor)) {
+        if (this.#habitDone(record, this.#habitValue(record.id, cursor))) current += 1;
+        else break;
+      }
+      cursor = shiftDay(cursor, -1);
+    }
+    return { unit: 'day', current, best };
+  }
+
+  /** Série por balde (`day`, `week` ou `month`), somando valor e contando agendados (4.1). */
+  #habitSeries(
+    record: FakeHabitRecord,
+    from: string,
+    to: string,
+    bucket: HabitStatsBucket,
+  ): HabitSeriesPoint[] {
+    const buckets = new Map<
+      string,
+      { key: string; from: string; to: string; value: number; scheduled: number; done: number }
+    >();
+    for (let day = from; day <= to; day = shiftDay(day, 1)) {
+      const key = bucket === 'day' ? day : bucket === 'week' ? isoWeekKey(day) : day.slice(0, 7);
+      const entry = buckets.get(key) ?? {
+        key,
+        from: day,
+        to: day,
+        value: 0,
+        scheduled: 0,
+        done: 0,
+      };
+      entry.to = day;
+      const value = this.#habitValue(record.id, day);
+      entry.value += value;
+      if (this.#habitScheduled(record, day)) {
+        entry.scheduled += 1;
+        if (this.#habitDone(record, value)) entry.done += 1;
+      }
+      buckets.set(key, entry);
+    }
+    return [...buckets.values()].map((entry) => ({
+      ...entry,
+      rate: entry.scheduled === 0 ? 0 : entry.done / entry.scheduled,
+    }));
+  }
+
+  /** `GET /habits/:id/stats` no fake: calor determinístico e contas simples, sem domínio. */
+  #habitStats(
+    record: FakeHabitRecord,
+    query: { from: string; to: string; bucket: HabitStatsBucket },
+  ): HabitStats {
+    const heatmap: HabitHeatDay[] = [];
+    const heatStart = shiftDay(query.to, -(HABIT_HEATMAP_DAYS - 1));
+    for (let index = 0; index < HABIT_HEATMAP_DAYS; index += 1) {
+      const day = shiftDay(heatStart, index);
+      const value = this.#habitValue(record.id, day);
+      heatmap.push({ day, value, level: heatLevel(record.kind, record.target, value) });
+    }
+
+    const period = this.#habitPeriod(record, query.from, query.to);
+    const previousTo = shiftDay(query.from, -1);
+    const previousFrom = shiftDay(query.from, -(daysBetweenDays(query.from, query.to) + 1));
+    let comparison: HabitComparison | null = null;
+    if (previousFrom >= record.startDay) {
+      const previous = this.#habitPeriod(record, previousFrom, previousTo);
+      comparison = {
+        current: period,
+        previous,
+        rateDelta: period.rate - previous.rate,
+        valueDelta: period.value - previous.value,
+      };
+    }
+
+    return {
+      habitId: record.id,
+      from: query.from,
+      to: query.to,
+      bucket: query.bucket,
+      heatmap,
+      streak: this.#habitStreak(record, query.to),
+      period,
+      series: this.#habitSeries(record, query.from, query.to, query.bucket),
+      comparison,
+    };
+  }
+
+  #goalMilestonesOf(goalId: string): FakeGoalMilestoneRecord[] {
+    return this.goalMilestones
+      .filter((item) => item.goalId === goalId && item.deletedAt === null)
+      .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
+  }
+
+  #goalCheckinsOf(goalId: string): FakeGoalCheckinRecord[] {
+    return this.goalCheckins
+      .filter((item) => item.goalId === goalId && item.deletedAt === null)
+      .sort((a, b) => a.day.localeCompare(b.day) || a.createdAt - b.createdAt);
+  }
+
+  /** Valor atual de uma meta numérica (2.6): último check-in ou `start_value` + métrica. */
+  #goalCurrentValue(record: FakeGoalRecord, checkins: readonly FakeGoalCheckinRecord[]): number {
+    const start = record.startValue ?? 0;
+    if (record.source === 'habit' && record.habitId !== null) {
+      const habit = this.habits.find((item) => item.id === record.habitId);
+      if (habit === undefined) return start;
+      const logs = this.habitLogs.filter(
+        (item) => item.habitId === habit.id && item.day >= record.startDay,
+      );
+      const metric =
+        record.habitMetric === 'days'
+          ? logs.filter((item) => this.#habitDone(habit, item.value)).length
+          : logs.reduce((sum, item) => sum + item.value, 0);
+      return start + metric;
+    }
+    const last = [...checkins].sort((a, b) => a.createdAt - b.createdAt).at(-1);
+    return last?.value ?? start;
+  }
+
+  #goalStatus(record: FakeGoalRecord, percent: number, today: string): GoalStatus {
+    if (record.completedAt !== null || percent >= 100) return 'completed';
+    if (record.dueDay === null) return 'no_due';
+    if (record.dueDay < today) return 'behind';
+    if (record.kind === 'numeric' && record.startValue !== null && record.targetValue !== null) {
+      const span = daysBetweenDays(record.startDay, record.dueDay);
+      const elapsed = Math.max(0, daysBetweenDays(record.startDay, today));
+      const ideal = span <= 0 ? 100 : Math.min(100, (elapsed / span) * 100);
+      // Mais de cinco pontos abaixo do ritmo ideal é "atrasada" (2.6).
+      if (percent < ideal - 5) return 'behind';
+    }
+    return 'on_track';
+  }
+
+  /** `GET /goals/:id/progress` no fake: série real, reta ideal, projeção e status (2.6). */
+  #goalProgressOf(record: FakeGoalRecord): GoalProgress {
+    const today = dayOf(this.now);
+    const checkins = this.#goalCheckinsOf(record.id);
+    const milestones = this.#goalMilestonesOf(record.id);
+
+    let currentValue: number;
+    if (record.kind === 'boolean') currentValue = record.completedAt === null ? 0 : 1;
+    else if (record.kind === 'milestones') {
+      currentValue = milestones.filter((item) => item.doneAt !== null).length;
+    } else currentValue = this.#goalCurrentValue(record, checkins);
+
+    let percent: number;
+    if (record.kind === 'boolean') percent = currentValue >= 1 ? 100 : 0;
+    else if (record.kind === 'milestones') {
+      percent = milestones.length === 0 ? 0 : (currentValue / milestones.length) * 100;
+    } else {
+      percent = percentBetween(currentValue, record.startValue ?? 0, record.targetValue ?? 0);
+    }
+
+    const habitLogs =
+      record.source === 'habit' && record.habitId !== null
+        ? this.habitLogs.filter(
+            (item) => item.habitId === record.habitId && item.day >= record.startDay,
+          )
+        : [];
+    const real: GoalProgress['real'] =
+      record.kind === 'numeric'
+        ? record.source === 'habit'
+          ? [...habitLogs]
+              .sort((a, b) => a.day.localeCompare(b.day))
+              .map((item) => ({ day: item.day, value: item.value }))
+          : checkins.map((item) => ({ day: item.day, value: item.value }))
+        : [];
+
+    const ideal: GoalProgress['ideal'] =
+      record.kind === 'numeric' &&
+      record.startValue !== null &&
+      record.targetValue !== null &&
+      record.dueDay !== null
+        ? [
+            { day: record.startDay, value: record.startValue },
+            { day: record.dueDay, value: record.targetValue },
+          ]
+        : [];
+
+    let projection: GoalProgress['projection'] = null;
+    if (record.kind === 'numeric' && record.startValue !== null && record.targetValue !== null) {
+      const elapsed = daysBetweenDays(record.startDay, today);
+      const remaining = record.targetValue - currentValue;
+      const speed = elapsed <= 0 ? 0 : (currentValue - record.startValue) / elapsed;
+      if (speed > 0 && remaining > 0) {
+        projection = {
+          day: shiftDay(today, Math.ceil(remaining / speed)),
+          value: record.targetValue,
+        };
+      }
+    }
+
+    return {
+      goalId: record.id,
+      currentValue,
+      percent,
+      status: this.#goalStatus(record, percent, today),
+      real,
+      ideal,
+      projection,
+    };
+  }
+
+  #goalSummary(record: FakeGoalRecord): Goal {
+    const progress = this.#goalProgressOf(record);
+    return {
+      id: record.id,
+      title: record.title,
+      description: record.description,
+      lifeAreaId: record.lifeAreaId,
+      kind: record.kind,
+      unit: record.unit,
+      startValue: record.startValue,
+      targetValue: record.targetValue,
+      source: record.source,
+      habitId: record.habitId,
+      habitMetric: record.habitMetric,
+      startDay: record.startDay,
+      dueDay: record.dueDay,
+      completedAt: record.completedAt,
+      archivedAt: record.archivedAt,
+      pageId: record.pageId,
+      position: record.position,
+      revision: record.revision,
+      createdAt: record.createdAt,
+      updatedAt: record.updatedAt,
+      progress: {
+        currentValue: progress.currentValue,
+        percent: progress.percent,
+        status: progress.status,
+      },
+    };
+  }
+
+  #goalDetail(record: FakeGoalRecord): GoalDetail {
+    return {
+      ...this.#goalSummary(record),
+      milestones: this.#goalMilestonesOf(record.id).map((item) => ({
+        id: item.id,
+        goalId: item.goalId,
+        title: item.title,
+        dueDay: item.dueDay,
+        doneAt: item.doneAt,
+        position: item.position,
+      })),
+      checkins: this.#goalCheckinsOf(record.id).map((item) => ({
+        id: item.id,
+        goalId: item.goalId,
+        day: item.day,
+        value: item.value,
+        note: item.note,
+        createdAt: item.createdAt,
+      })),
+    };
+  }
+
+  /** `GET /life-wheel` e `PUT /life-wheel/:month`: notas do mês na ordem das áreas (2.7). */
+  #lifeWheelMonth(month: string): LifeWheelMonth {
+    const scores = this.lifeWheelScores
+      .filter((item) => item.month === month)
+      .sort(
+        (a, b) =>
+          this.#lifeAreaPosition(a.lifeAreaId) - this.#lifeAreaPosition(b.lifeAreaId) ||
+          a.lifeAreaId.localeCompare(b.lifeAreaId),
+      )
+      .map((item) => ({
+        lifeAreaId: item.lifeAreaId,
+        lifeAreaName: this.#lifeAreaName(item.lifeAreaId),
+        score: item.score,
+        note: item.note,
+      }));
+    return { month, scores };
   }
 
   /** Identidade visual das fontes do feed (7.4). */
@@ -4087,6 +4882,655 @@ export class FakeApi {
         }
         return ok({ ok: true });
       }
+    }
+
+    /* ---------- Hábitos (fase 4, seção 5.1) ---------- */
+
+    if (route === 'GET /habits') {
+      const parsed = habitListQuerySchema.safeParse(
+        query.get('archived') === null ? {} : { archived: query.get('archived') ?? '' },
+      );
+      if (!parsed.success) return fail(400, 'validation_error', 'Filtro de hábitos inválido.');
+      const items = this.habits
+        .filter(
+          (item) => item.deletedAt === null && (parsed.data.archived || item.archivedAt === null),
+        )
+        .sort((a, b) => a.position - b.position || a.createdAt - b.createdAt)
+        .map((item) => this.#habitSummary(item));
+      return ok({ items });
+    }
+
+    if (route === 'POST /habits') {
+      const parsed = habitCreateInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Hábito inválido.');
+      const alive = this.habits.filter((item) => item.deletedAt === null);
+      if (alive.filter((item) => item.archivedAt === null).length >= LIMITS.activeHabits) {
+        return fail(409, 'conflict', 'Teto de hábitos ativos atingido.');
+      }
+      if (alive.length >= LIMITS.habits) {
+        return fail(409, 'conflict', 'Teto de hábitos atingido.');
+      }
+      const data = parsed.data;
+      if (data.pageId !== undefined && data.pageId !== null && !this.#alive(data.pageId)) {
+        return fail(404, 'not_found', 'Página não encontrada.');
+      }
+      if (
+        data.lifeAreaId !== undefined &&
+        data.lifeAreaId !== null &&
+        !this.lifeAreas.some((area) => area.id === data.lifeAreaId)
+      ) {
+        return fail(404, 'not_found', 'Área da vida não encontrada.');
+      }
+      const record: FakeHabitRecord = {
+        id: this.id(),
+        title: data.title,
+        icon: data.icon ?? null,
+        lifeAreaId: data.lifeAreaId ?? null,
+        kind: data.kind,
+        target: data.kind === 'quantity' ? (data.target ?? null) : null,
+        unit: data.kind === 'quantity' ? (data.unit ?? null) : null,
+        step: data.kind === 'quantity' ? (data.step ?? data.target ?? null) : null,
+        frequency: data.frequency,
+        daysOfWeek:
+          data.daysOfWeek === undefined || data.daysOfWeek === null
+            ? null
+            : [...new Set(data.daysOfWeek)].sort((a, b) => a - b),
+        timesPerWeek: data.timesPerWeek ?? null,
+        reminderTime: data.reminderTime ?? null,
+        startDay: data.startDay ?? dayOf(this.now),
+        archivedAt: null,
+        pageId: data.pageId ?? null,
+        position: data.position ?? alive.length,
+        revision: 1,
+        createdAt: this.now,
+        updatedAt: this.now,
+        deletedAt: null,
+      };
+      this.habits.push(record);
+      this.log('create', 'habit', record.id, 'Hábito criado');
+      return ok(this.#habitSummary(record), 201);
+    }
+
+    if (route === 'GET /habits/today') {
+      const parsed = habitTodayQuerySchema.safeParse(
+        query.get('day') === null ? {} : { day: query.get('day') ?? '' },
+      );
+      if (!parsed.success) return fail(400, 'validation_error', 'Dia inválido.');
+      const day = parsed.data.day ?? dayOf(this.now);
+      if (instantOfDay(day) === null) return fail(400, 'validation_error', 'Dia inválido.');
+      const items = this.habits
+        .filter(
+          (item) =>
+            item.deletedAt === null && item.archivedAt === null && this.#habitScheduled(item, day),
+        )
+        .sort((a, b) => a.position - b.position || a.createdAt - b.createdAt)
+        .map((item) => this.#habitTodayItem(item, day));
+      return ok({ day, items });
+    }
+
+    if (route === 'PUT /habits/order') {
+      const parsed = habitOrderInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Ordem de hábitos inválida.');
+      const alive = this.habits.filter((item) => item.deletedAt === null);
+      const ids = parsed.data.ids;
+      if (ids.length !== alive.length || alive.some((item) => !ids.includes(item.id))) {
+        return fail(400, 'validation_error', 'A ordem precisa incluir todos os hábitos.');
+      }
+      for (const [position, id] of ids.entries()) {
+        const record = alive.find((item) => item.id === id);
+        if (record !== undefined) record.position = position;
+      }
+      this.log('custom', 'habit_order', 'habits', 'Ordem dos hábitos alterada', false);
+      return ok({
+        items: this.habits
+          .filter((item) => item.deletedAt === null)
+          .sort((a, b) => a.position - b.position || a.createdAt - b.createdAt)
+          .map((item) => this.#habitSummary(item)),
+      });
+    }
+
+    const habitLogMatch = /^\/habits\/([^/]+)\/logs\/([^/]+?)(\/increment)?$/.exec(path);
+    if (habitLogMatch) {
+      const record =
+        habitLogMatch[1] === undefined ? undefined : this.#habitRecord(habitLogMatch[1]);
+      if (!record) return fail(404, 'not_found', 'Hábito não encontrado.');
+      const day = habitLogMatch[2] ?? '';
+      const increment = habitLogMatch[3] === '/increment';
+      if (instantOfDay(day) === null) return fail(400, 'validation_error', 'Dia inválido.');
+      if (day > dayOf(this.now)) {
+        return fail(400, 'validation_error', 'Não dá para registrar um dia futuro.');
+      }
+      if (day < record.startDay) {
+        return fail(400, 'validation_error', 'O dia é anterior ao início do hábito.');
+      }
+      if (record.archivedAt !== null && day > dayOf(record.archivedAt)) {
+        return fail(400, 'validation_error', 'O hábito está arquivado desde esse dia.');
+      }
+
+      if (method === 'PUT') {
+        const parsed = habitLogInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Valor do dia inválido.');
+        this.habitLogs = this.habitLogs.filter(
+          (item) => !(item.habitId === record.id && item.day === day),
+        );
+        // Valor 0 apaga a linha: "sem linha" e "zero" significam a mesma coisa (2.3).
+        if (parsed.data.value > 0) {
+          this.habitLogs.push({ id: this.id(), habitId: record.id, day, value: parsed.data.value });
+        }
+        return ok(this.#habitLogResult(record, day));
+      }
+
+      if (method === 'POST' && increment) {
+        const parsed = habitIncrementInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Incremento inválido.');
+        const value = Math.max(0, this.#habitValue(record.id, day) + parsed.data.delta);
+        this.habitLogs = this.habitLogs.filter(
+          (item) => !(item.habitId === record.id && item.day === day),
+        );
+        if (value > 0) this.habitLogs.push({ id: this.id(), habitId: record.id, day, value });
+        return ok(this.#habitLogResult(record, day));
+      }
+
+      if (method === 'DELETE') {
+        this.habitLogs = this.habitLogs.filter(
+          (item) => !(item.habitId === record.id && item.day === day),
+        );
+        return ok(this.#habitLogResult(record, day));
+      }
+
+      return fail(404, 'not_found', 'Rota não encontrada.');
+    }
+
+    const habitStatsMatch = /^\/habits\/([^/]+)\/stats$/.exec(path);
+    if (habitStatsMatch !== null && method === 'GET') {
+      const record =
+        habitStatsMatch[1] === undefined ? undefined : this.#habitRecord(habitStatsMatch[1]);
+      if (!record) return fail(404, 'not_found', 'Hábito não encontrado.');
+      const parsed = habitStatsQuerySchema.safeParse({
+        from: query.get('from') ?? '',
+        to: query.get('to') ?? '',
+        ...(query.get('bucket') === null ? {} : { bucket: query.get('bucket') ?? '' }),
+      });
+      if (!parsed.success) return fail(400, 'validation_error', 'Janela de estatística inválida.');
+      return ok(this.#habitStats(record, parsed.data));
+    }
+
+    const habitActionMatch = /^\/habits\/([^/]+)\/(archive|unarchive)$/.exec(path);
+    if (habitActionMatch !== null && method === 'POST') {
+      const record =
+        habitActionMatch[1] === undefined ? undefined : this.#habitRecord(habitActionMatch[1]);
+      if (!record) return fail(404, 'not_found', 'Hábito não encontrado.');
+      record.archivedAt = habitActionMatch[2] === 'archive' ? this.now : null;
+      record.revision += 1;
+      record.updatedAt = this.now;
+      this.log(
+        'update',
+        'habit',
+        record.id,
+        record.archivedAt === null ? 'Hábito desarquivado' : 'Hábito arquivado',
+      );
+      return ok(this.#habitSummary(record));
+    }
+
+    const habitMatch = /^\/habits\/([^/]+)$/.exec(path);
+    if (habitMatch) {
+      const record = habitMatch[1] === undefined ? undefined : this.#habitRecord(habitMatch[1]);
+      if (!record) return fail(404, 'not_found', 'Hábito não encontrado.');
+      if (method === 'GET') return ok(this.#habitSummary(record));
+      if (method === 'PATCH') {
+        const parsed = habitUpdateInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Hábito inválido.');
+        if (parsed.data.baseRevision !== record.revision) {
+          return failWithDetails(409, 'conflict', 'O hábito mudou em outra aba.', {
+            currentRevision: record.revision,
+            updatedAt: record.updatedAt,
+          });
+        }
+        const data = parsed.data;
+        if (
+          data.lifeAreaId !== undefined &&
+          data.lifeAreaId !== null &&
+          !this.lifeAreas.some((area) => area.id === data.lifeAreaId)
+        ) {
+          return fail(404, 'not_found', 'Área da vida não encontrada.');
+        }
+        if (data.pageId !== undefined && data.pageId !== null && !this.#alive(data.pageId)) {
+          return fail(404, 'not_found', 'Página não encontrada.');
+        }
+        if (data.title !== undefined) record.title = data.title;
+        if (data.icon !== undefined) record.icon = data.icon;
+        if (data.lifeAreaId !== undefined) record.lifeAreaId = data.lifeAreaId;
+        if (data.kind !== undefined) record.kind = data.kind;
+        if (data.target !== undefined) record.target = data.target;
+        if (data.unit !== undefined) record.unit = data.unit;
+        if (data.step !== undefined) record.step = data.step;
+        if (data.frequency !== undefined) record.frequency = data.frequency;
+        if (data.daysOfWeek !== undefined) {
+          record.daysOfWeek =
+            data.daysOfWeek === null ? null : [...new Set(data.daysOfWeek)].sort((a, b) => a - b);
+        }
+        if (data.timesPerWeek !== undefined) record.timesPerWeek = data.timesPerWeek;
+        if (data.reminderTime !== undefined) record.reminderTime = data.reminderTime;
+        if (data.startDay !== undefined) record.startDay = data.startDay;
+        if (data.position !== undefined) record.position = data.position;
+        if (data.pageId !== undefined) record.pageId = data.pageId;
+        // O serviço vê o hábito inteiro (4.2): caixa não guarda meta, unidade nem incremento.
+        if (record.kind === 'check') {
+          record.target = null;
+          record.unit = null;
+          record.step = null;
+        }
+        record.revision += 1;
+        record.updatedAt = this.now;
+        this.log('update', 'habit', record.id, 'Hábito atualizado');
+        return ok(this.#habitSummary(record));
+      }
+      if (method === 'DELETE') {
+        record.deletedAt = this.now;
+        this.log('delete', 'habit', record.id, 'Hábito excluído');
+        return ok({ ok: true });
+      }
+    }
+
+    /* ---------- Metas (fase 4, seção 5.2) ---------- */
+
+    if (route === 'GET /goals') {
+      const parsed = goalListQuerySchema.safeParse({
+        ...(query.get('status') === null ? {} : { status: query.get('status') ?? '' }),
+        ...(query.get('archived') === null ? {} : { archived: query.get('archived') ?? '' }),
+      });
+      if (!parsed.success) return fail(400, 'validation_error', 'Filtro de metas inválido.');
+      const items = this.goals
+        .filter(
+          (item) => item.deletedAt === null && (parsed.data.archived || item.archivedAt === null),
+        )
+        .sort((a, b) => a.position - b.position || a.createdAt - b.createdAt)
+        .map((item) => this.#goalSummary(item))
+        .filter(
+          (item) => parsed.data.status === undefined || item.progress.status === parsed.data.status,
+        );
+      return ok({ items });
+    }
+
+    if (route === 'POST /goals') {
+      const parsed = goalCreateInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Meta inválida.');
+      if (this.goals.filter((item) => item.deletedAt === null).length >= LIMITS.goals) {
+        return fail(409, 'conflict', 'Teto de metas atingido.');
+      }
+      const data = parsed.data;
+      if (data.pageId !== undefined && data.pageId !== null && !this.#alive(data.pageId)) {
+        return fail(404, 'not_found', 'Página não encontrada.');
+      }
+      if (
+        data.lifeAreaId !== undefined &&
+        data.lifeAreaId !== null &&
+        !this.lifeAreas.some((area) => area.id === data.lifeAreaId)
+      ) {
+        return fail(404, 'not_found', 'Área da vida não encontrada.');
+      }
+      if (data.habitId !== undefined && data.habitId !== null && !this.#habitRecord(data.habitId)) {
+        return fail(404, 'not_found', 'Hábito não encontrado.');
+      }
+      const source = data.source ?? 'manual';
+      const record: FakeGoalRecord = {
+        id: this.id(),
+        title: data.title,
+        description: data.description ?? null,
+        lifeAreaId: data.lifeAreaId ?? null,
+        kind: data.kind,
+        unit: data.kind === 'numeric' ? (data.unit ?? null) : null,
+        startValue: data.kind === 'numeric' ? (data.startValue ?? null) : null,
+        targetValue: data.kind === 'numeric' ? (data.targetValue ?? null) : null,
+        source,
+        habitId: source === 'habit' ? (data.habitId ?? null) : null,
+        habitMetric: source === 'habit' ? (data.habitMetric ?? null) : null,
+        startDay: data.startDay ?? dayOf(this.now),
+        dueDay: data.dueDay ?? null,
+        completedAt: null,
+        archivedAt: null,
+        pageId: data.pageId ?? null,
+        position: data.position ?? this.goals.filter((item) => item.deletedAt === null).length,
+        revision: 1,
+        createdAt: this.now,
+        updatedAt: this.now,
+        deletedAt: null,
+      };
+      this.goals.push(record);
+      this.log('create', 'goal', record.id, 'Meta criada');
+      return ok(this.#goalDetail(record), 201);
+    }
+
+    if (route === 'PUT /goals/order') {
+      const parsed = goalOrderInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Ordem de metas inválida.');
+      const alive = this.goals.filter((item) => item.deletedAt === null);
+      const ids = parsed.data.ids;
+      if (ids.length !== alive.length || alive.some((item) => !ids.includes(item.id))) {
+        return fail(400, 'validation_error', 'A ordem precisa incluir todas as metas.');
+      }
+      for (const [position, id] of ids.entries()) {
+        const record = alive.find((item) => item.id === id);
+        if (record !== undefined) record.position = position;
+      }
+      this.log('custom', 'goal_order', 'goals', 'Ordem das metas alterada', false);
+      return ok({
+        items: this.goals
+          .filter((item) => item.deletedAt === null)
+          .sort((a, b) => a.position - b.position || a.createdAt - b.createdAt)
+          .map((item) => this.#goalSummary(item)),
+      });
+    }
+
+    const goalActionMatch = /^\/goals\/([^/]+)\/(progress|archive|unarchive|complete|reopen)$/.exec(
+      path,
+    );
+    if (goalActionMatch !== null) {
+      const record =
+        goalActionMatch[1] === undefined ? undefined : this.#goalRecord(goalActionMatch[1]);
+      if (!record) return fail(404, 'not_found', 'Meta não encontrada.');
+      const action = goalActionMatch[2];
+
+      if (action === 'progress' && method === 'GET') return ok(this.#goalProgressOf(record));
+
+      if (method === 'POST') {
+        if (action === 'archive') record.archivedAt = this.now;
+        else if (action === 'unarchive') record.archivedAt = null;
+        else if (action === 'complete') {
+          if (record.kind === 'numeric') {
+            return fail(400, 'validation_error', 'Só meta de sim/não ou por marcos conclui à mão.');
+          }
+          record.completedAt = this.now;
+        } else if (action === 'reopen') record.completedAt = null;
+        record.revision += 1;
+        record.updatedAt = this.now;
+        this.log('update', 'goal', record.id, 'Meta atualizada');
+        return ok(this.#goalDetail(record));
+      }
+
+      return fail(404, 'not_found', 'Rota não encontrada.');
+    }
+
+    const goalCheckinMatch = /^\/goals\/([^/]+)\/checkins(?:\/([^/]+))?$/.exec(path);
+    if (goalCheckinMatch !== null) {
+      const record =
+        goalCheckinMatch[1] === undefined ? undefined : this.#goalRecord(goalCheckinMatch[1]);
+      if (!record) return fail(404, 'not_found', 'Meta não encontrada.');
+
+      if (method === 'POST' && goalCheckinMatch[2] === undefined) {
+        if (record.source === 'habit') {
+          return fail(
+            409,
+            'invalid_state',
+            'Meta alimentada por hábito não aceita check-in manual.',
+          );
+        }
+        if (record.kind !== 'numeric') {
+          return fail(400, 'validation_error', 'Só meta numérica tem registro de progresso.');
+        }
+        const parsed = goalCheckinInputSchema.safeParse(body);
+        if (!parsed.success)
+          return fail(400, 'validation_error', 'Registro de progresso inválido.');
+        const checkin: FakeGoalCheckinRecord = {
+          id: this.id(),
+          goalId: record.id,
+          day: parsed.data.day,
+          value: parsed.data.value,
+          note: parsed.data.note ?? null,
+          createdAt: this.now + this.goalCheckins.length,
+          deletedAt: null,
+        };
+        this.goalCheckins.push(checkin);
+        this.log('create', 'goal_checkin', checkin.id, 'Progresso registrado');
+        return ok(
+          {
+            id: checkin.id,
+            goalId: checkin.goalId,
+            day: checkin.day,
+            value: checkin.value,
+            note: checkin.note,
+            createdAt: checkin.createdAt,
+          },
+          201,
+        );
+      }
+
+      if (method === 'DELETE' && goalCheckinMatch[2] !== undefined) {
+        const checkin = this.goalCheckins.find(
+          (item) =>
+            item.id === goalCheckinMatch[2] && item.goalId === record.id && item.deletedAt === null,
+        );
+        if (!checkin) return fail(404, 'not_found', 'Registro não encontrado.');
+        checkin.deletedAt = this.now;
+        this.log('delete', 'goal_checkin', checkin.id, 'Registro removido');
+        return ok({ ok: true });
+      }
+
+      return fail(404, 'not_found', 'Rota não encontrada.');
+    }
+
+    const goalMilestoneOrderMatch = /^\/goals\/([^/]+)\/milestones\/order$/.exec(path);
+    if (goalMilestoneOrderMatch !== null && method === 'PUT') {
+      const record =
+        goalMilestoneOrderMatch[1] === undefined
+          ? undefined
+          : this.#goalRecord(goalMilestoneOrderMatch[1]);
+      if (!record) return fail(404, 'not_found', 'Meta não encontrada.');
+      const parsed = goalMilestoneOrderInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Ordem de marcos inválida.');
+      const alive = this.#goalMilestonesOf(record.id);
+      const ids = parsed.data.ids;
+      if (ids.length !== alive.length || alive.some((item) => !ids.includes(item.id))) {
+        return fail(400, 'validation_error', 'A ordem precisa incluir todos os marcos.');
+      }
+      for (const [position, id] of ids.entries()) {
+        const milestone = alive.find((item) => item.id === id);
+        if (milestone !== undefined) milestone.position = position;
+      }
+      record.revision += 1;
+      record.updatedAt = this.now;
+      return ok(this.#goalDetail(record));
+    }
+
+    const goalMilestoneMatch = /^\/goals\/([^/]+)\/milestones(?:\/([^/]+))?$/.exec(path);
+    if (goalMilestoneMatch !== null) {
+      const record =
+        goalMilestoneMatch[1] === undefined ? undefined : this.#goalRecord(goalMilestoneMatch[1]);
+      if (!record) return fail(404, 'not_found', 'Meta não encontrada.');
+
+      if (method === 'POST' && goalMilestoneMatch[2] === undefined) {
+        const parsed = goalMilestoneCreateInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Marco inválido.');
+        if (this.#goalMilestonesOf(record.id).length >= LIMITS.goalMilestones) {
+          return fail(409, 'conflict', 'Teto de marcos atingido.');
+        }
+        const milestone: FakeGoalMilestoneRecord = {
+          id: this.id(),
+          goalId: record.id,
+          title: parsed.data.title,
+          dueDay: parsed.data.dueDay ?? null,
+          doneAt: null,
+          position: this.#goalMilestonesOf(record.id).length,
+          deletedAt: null,
+        };
+        this.goalMilestones.push(milestone);
+        this.log('create', 'goal_milestone', milestone.id, 'Marco criado');
+        return ok(
+          {
+            id: milestone.id,
+            goalId: milestone.goalId,
+            title: milestone.title,
+            dueDay: milestone.dueDay,
+            doneAt: milestone.doneAt,
+            position: milestone.position,
+          },
+          201,
+        );
+      }
+
+      if (goalMilestoneMatch[2] !== undefined && method === 'PATCH') {
+        const milestone = this.goalMilestones.find(
+          (item) =>
+            item.id === goalMilestoneMatch[2] &&
+            item.goalId === record.id &&
+            item.deletedAt === null,
+        );
+        if (!milestone) return fail(404, 'not_found', 'Marco não encontrado.');
+        const parsed = goalMilestoneUpdateInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Marco inválido.');
+        if (parsed.data.title !== undefined) milestone.title = parsed.data.title;
+        if (parsed.data.dueDay !== undefined) milestone.dueDay = parsed.data.dueDay;
+        if (parsed.data.done !== undefined) {
+          milestone.doneAt = parsed.data.done ? (milestone.doneAt ?? this.now) : null;
+        }
+        record.updatedAt = this.now;
+        return ok({
+          id: milestone.id,
+          goalId: milestone.goalId,
+          title: milestone.title,
+          dueDay: milestone.dueDay,
+          doneAt: milestone.doneAt,
+          position: milestone.position,
+        });
+      }
+
+      if (goalMilestoneMatch[2] !== undefined && method === 'DELETE') {
+        const milestone = this.goalMilestones.find(
+          (item) =>
+            item.id === goalMilestoneMatch[2] &&
+            item.goalId === record.id &&
+            item.deletedAt === null,
+        );
+        if (!milestone) return fail(404, 'not_found', 'Marco não encontrado.');
+        milestone.deletedAt = this.now;
+        record.updatedAt = this.now;
+        this.log('delete', 'goal_milestone', milestone.id, 'Marco removido');
+        return ok({ ok: true });
+      }
+
+      return fail(404, 'not_found', 'Rota não encontrada.');
+    }
+
+    const goalMatch = /^\/goals\/([^/]+)$/.exec(path);
+    if (goalMatch) {
+      const record = goalMatch[1] === undefined ? undefined : this.#goalRecord(goalMatch[1]);
+      if (!record) return fail(404, 'not_found', 'Meta não encontrada.');
+      if (method === 'GET') return ok(this.#goalDetail(record));
+      if (method === 'PATCH') {
+        const parsed = goalUpdateInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Meta inválida.');
+        if (parsed.data.baseRevision !== record.revision) {
+          return failWithDetails(409, 'conflict', 'A meta mudou em outra aba.', {
+            currentRevision: record.revision,
+            updatedAt: record.updatedAt,
+          });
+        }
+        const data = parsed.data;
+        if (
+          data.lifeAreaId !== undefined &&
+          data.lifeAreaId !== null &&
+          !this.lifeAreas.some((area) => area.id === data.lifeAreaId)
+        ) {
+          return fail(404, 'not_found', 'Área da vida não encontrada.');
+        }
+        if (
+          data.habitId !== undefined &&
+          data.habitId !== null &&
+          !this.#habitRecord(data.habitId)
+        ) {
+          return fail(404, 'not_found', 'Hábito não encontrado.');
+        }
+        if (data.pageId !== undefined && data.pageId !== null && !this.#alive(data.pageId)) {
+          return fail(404, 'not_found', 'Página não encontrada.');
+        }
+        const nextStartDay = data.startDay ?? record.startDay;
+        const nextDueDay = data.dueDay !== undefined ? data.dueDay : record.dueDay;
+        if (nextDueDay !== null && nextDueDay < nextStartDay) {
+          return fail(
+            400,
+            'validation_error',
+            'O prazo precisa ser no mesmo dia do início ou depois.',
+          );
+        }
+        if (data.title !== undefined) record.title = data.title;
+        if (data.description !== undefined) record.description = data.description;
+        if (data.lifeAreaId !== undefined) record.lifeAreaId = data.lifeAreaId;
+        if (data.kind !== undefined) record.kind = data.kind;
+        if (data.unit !== undefined) record.unit = data.unit;
+        if (data.startValue !== undefined) record.startValue = data.startValue;
+        if (data.targetValue !== undefined) record.targetValue = data.targetValue;
+        if (data.source !== undefined) record.source = data.source;
+        if (data.habitId !== undefined) record.habitId = data.habitId;
+        if (data.habitMetric !== undefined) record.habitMetric = data.habitMetric;
+        if (data.startDay !== undefined) record.startDay = data.startDay;
+        if (data.dueDay !== undefined) record.dueDay = data.dueDay;
+        if (data.position !== undefined) record.position = data.position;
+        if (data.pageId !== undefined) record.pageId = data.pageId;
+        // Coerência do hábito inteiro (4.3): só numérica tem valores; só a fonte `habit` liga.
+        if (record.kind !== 'numeric') {
+          record.startValue = null;
+          record.targetValue = null;
+          record.unit = null;
+        }
+        if (record.source !== 'habit') {
+          record.habitId = null;
+          record.habitMetric = null;
+        }
+        record.revision += 1;
+        record.updatedAt = this.now;
+        this.log('update', 'goal', record.id, 'Meta atualizada');
+        return ok(this.#goalDetail(record));
+      }
+      if (method === 'DELETE') {
+        record.deletedAt = this.now;
+        this.log('delete', 'goal', record.id, 'Meta excluída');
+        return ok({ ok: true });
+      }
+    }
+
+    /* ---------- Roda da Vida (fase 4, seção 5.3) ---------- */
+
+    if (route === 'GET /life-wheel') {
+      const parsed = lifeWheelRangeQuerySchema.safeParse({
+        from: query.get('from') ?? '',
+        to: query.get('to') ?? '',
+      });
+      if (!parsed.success) return fail(400, 'validation_error', 'Intervalo da Roda inválido.');
+      const items: LifeWheelMonth[] = [];
+      for (let month = parsed.data.from; month <= parsed.data.to; month = shiftMonth(month, 1)) {
+        const entry = this.#lifeWheelMonth(month);
+        if (entry.scores.length > 0) items.push(entry);
+      }
+      return ok({ items });
+    }
+
+    const lifeWheelMatch = /^\/life-wheel\/([^/]+)$/.exec(path);
+    if (lifeWheelMatch !== null && method === 'PUT') {
+      const parsedMonth = monthSchema.safeParse(lifeWheelMatch[1] ?? '');
+      if (!parsedMonth.success) return fail(400, 'validation_error', 'Mês inválido.');
+      const month = parsedMonth.data;
+      if (month > dayOf(this.now).slice(0, 7)) {
+        return fail(400, 'validation_error', 'Não dá para avaliar um mês futuro.');
+      }
+      const parsed = lifeWheelSaveInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Avaliação da Roda inválida.');
+      for (const score of parsed.data.scores) {
+        if (!this.lifeAreas.some((area) => area.id === score.lifeAreaId)) {
+          return fail(404, 'not_found', 'Área da vida não encontrada.');
+        }
+      }
+      this.lifeWheelScores = this.lifeWheelScores.filter((item) => item.month !== month);
+      for (const score of parsed.data.scores) {
+        this.lifeWheelScores.push({
+          id: this.id(),
+          month,
+          lifeAreaId: score.lifeAreaId,
+          score: score.score,
+          note: score.note ?? null,
+        });
+      }
+      this.log('update', 'life_wheel', month, 'Roda da Vida avaliada');
+      return ok(this.#lifeWheelMonth(month));
     }
 
     /* ---------- Agenda (seção 5.1) ---------- */

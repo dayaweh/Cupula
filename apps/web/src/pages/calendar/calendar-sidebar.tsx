@@ -42,6 +42,7 @@ import {
   Palette,
   Pencil,
   Plus,
+  Sprout,
   SquareCheck,
   Trash2,
   type LucideIcon,
@@ -100,6 +101,8 @@ export const SOURCE_ICON: Readonly<Record<AgendaSourceId, LucideIcon>> = {
   tasks: SquareCheck,
   routines: ListChecks,
   reminders: AlarmClock,
+  // Fase 4: hábito é constância que cresce; o broto o distingue das outras fontes.
+  habits: Sprout,
 };
 
 export const SOURCE_AREA: Readonly<Record<AgendaSourceId, AreaId>> = {
@@ -107,6 +110,8 @@ export const SOURCE_AREA: Readonly<Record<AgendaSourceId, AreaId>> = {
   tasks: 'goals',
   routines: 'finance',
   reminders: 'notes',
+  // A área de Metas e Hábitos (pêssego) também veste a fonte nova (contrato 7.1).
+  habits: 'goals',
 };
 
 export const SOURCE_LABEL_KEY = {
@@ -114,6 +119,7 @@ export const SOURCE_LABEL_KEY = {
   tasks: 'calendar.shell.sourceTasks',
   routines: 'calendar.shell.sourceRoutines',
   reminders: 'calendar.shell.sourceReminders',
+  habits: 'calendar.shell.sourceHabits',
 } as const satisfies Record<AgendaSourceId, MessageKey>;
 
 const SOURCE_IDS: readonly AgendaSourceId[] = ['events', 'tasks', 'routines', 'reminders'];

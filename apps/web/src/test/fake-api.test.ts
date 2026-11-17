@@ -205,3 +205,297 @@ describe('fake-api: Google como o servidor (REV-3-17)', () => {
     expect(events.items.map((item) => item.id)).toEqual([localEvent.id]);
   });
 });
+
+/*
+ * Fase 4: hábitos, metas e Roda da Vida (contrato 5.1 a 5.3). O fake não implementa a regra
+ * de sequência nem a projeção do domínio; devolve valores determinísticos coerentes com os
+ * schemas de saída, para as telas da D3–D5 serem construídas contra ele.
+ */
+
+interface HabitTodayBody {
+  day: string;
+  items: { value: number; done: boolean; week: { done: number; target: number } }[];
+}
+
+interface HabitStatsBody {
+  heatmap: { day: string; value: number; level: number }[];
+  period: { done: number; scheduled: number; rate: number };
+  series: { key: string }[];
+  streak: { unit: string; current: number; best: number };
+}
+
+interface GoalProgressBody {
+  currentValue: number;
+  percent: number;
+  status: string;
+  real: { day: string; value: number }[];
+}
+
+interface GoalDetailBody {
+  id: string;
+  progress: { currentValue: number; percent: number; status: string };
+  milestones: { id: string; title: string; doneAt: number | null }[];
+  checkins: { value: number }[];
+}
+
+describe('fake-api: hábitos (fase 4, seção 5.1)', () => {
+  it('cria, registra o dia e soma os incrementos no servidor', async () => {
+    const api = new FakeApi().install();
+    const created = await request('POST', '/habits', {
+      title: 'Beber água',
+      kind: 'quantity',
+      target: 2,
+      unit: 'L',
+      step: 0.25,
+      frequency: 'daily',
+    });
+    expect(created.status).toBe(201);
+    const habit = (await created.json()) as { id: string; step: number; revision: number };
+    expect(habit.step).toBe(0.25);
+    expect(habit.revision).toBe(1);
+
+    await request('PUT', `/habits/${habit.id}/logs/2026-11-13`, { value: 0.5 });
+    await request('POST', `/habits/${habit.id}/logs/2026-11-13/increment`, { delta: 0.25 });
+
+    const partial = (await (
+      await request('GET', '/habits/today?day=2026-11-13')
+    ).json()) as HabitTodayBody;
+    expect(partial.day).toBe('2026-11-13');
+    expect(partial.items[0]?.value).toBe(0.75);
+    expect(partial.items[0]?.done).toBe(false);
+
+    await request('POST', `/habits/${habit.id}/logs/2026-11-13/increment`, { delta: 1.25 });
+    const done = (await (
+      await request('GET', '/habits/today?day=2026-11-13')
+    ).json()) as HabitTodayBody;
+    expect(done.items[0]?.value).toBe(2);
+    expect(done.items[0]?.done).toBe(true);
+    expect(done.items[0]?.week.done).toBe(1);
+    expect(api.habitLogs).toHaveLength(1);
+  });
+
+  it('recusa dia futuro, incremento não finito e corpo inválido', async () => {
+    new FakeApi().install();
+    const habit = (await (
+      await request('POST', '/habits', { title: 'Ler', kind: 'check', frequency: 'daily' })
+    ).json()) as { id: string };
+
+    const future = await request('PUT', `/habits/${habit.id}/logs/2026-11-14`, { value: 1 });
+    expect(future.status).toBe(400);
+
+    const invalid = await request('POST', `/habits/${habit.id}/logs/2026-11-13/increment`, {
+      delta: 'muito',
+    });
+    expect(invalid.status).toBe(400);
+
+    const empty = await request('POST', '/habits', {
+      title: '',
+      kind: 'check',
+      frequency: 'daily',
+    });
+    expect(empty.status).toBe(400);
+  });
+
+  it('devolve 409 de revisão e arquivar tira o hábito do dia', async () => {
+    const api = new FakeApi().install();
+    const habit = api.addHabit('Ler');
+
+    const first = await request('PATCH', `/habits/${habit.id}`, {
+      baseRevision: 1,
+      title: 'Ler mais',
+    });
+    expect(first.status).toBe(200);
+
+    const stale = await request('PATCH', `/habits/${habit.id}`, {
+      baseRevision: 1,
+      title: 'Outra aba',
+    });
+    expect(stale.status).toBe(409);
+    const body = (await stale.json()) as { error: { details: { currentRevision: number } } };
+    expect(body.error.details.currentRevision).toBe(2);
+
+    await request('POST', `/habits/${habit.id}/archive`);
+    const today = (await (
+      await request('GET', '/habits/today?day=2026-11-13')
+    ).json()) as HabitTodayBody;
+    expect(today.items).toEqual([]);
+    expect((await request('GET', '/habits')).status).toBe(200);
+  });
+
+  it('estatística devolve calor de 12 meses, período e série por balde', async () => {
+    const api = new FakeApi().install();
+    const habit = api.addHabit('Água', {
+      kind: 'quantity',
+      target: 2,
+      unit: 'L',
+      startDay: '2026-11-01',
+    });
+    api.addHabitLog(habit.id, '2026-11-11', 2);
+    api.addHabitLog(habit.id, '2026-11-12', 1);
+    api.addHabitLog(habit.id, '2026-11-13', 2);
+
+    const response = await request(
+      'GET',
+      `/habits/${habit.id}/stats?from=2026-11-01&to=2026-11-13&bucket=day`,
+    );
+    expect(response.status).toBe(200);
+    const stats = (await response.json()) as HabitStatsBody;
+    expect(stats.heatmap).toHaveLength(371);
+    expect(stats.heatmap.at(-1)?.day).toBe('2026-11-13');
+    expect(stats.heatmap.at(-1)?.level).toBe(4);
+    expect(stats.period.done).toBe(2);
+    expect(stats.period.scheduled).toBe(13);
+    expect(stats.series).toHaveLength(13);
+    expect(stats.streak.unit).toBe('day');
+    expect(stats.streak.current).toBe(1);
+
+    const invalid = await request('GET', `/habits/${habit.id}/stats?from=2026-11-13&to=2026-11-01`);
+    expect(invalid.status).toBe(400);
+  });
+});
+
+describe('fake-api: metas (fase 4, seção 5.2)', () => {
+  it('meta manual usa o último registro e conclui ao atingir o alvo', async () => {
+    new FakeApi().install();
+    const created = await request('POST', '/goals', {
+      title: 'Ler 600 páginas',
+      kind: 'numeric',
+      startValue: 0,
+      targetValue: 600,
+      unit: 'páginas',
+    });
+    expect(created.status).toBe(201);
+    const goal = (await created.json()) as GoalDetailBody;
+    expect(goal.progress.percent).toBe(0);
+
+    await request('POST', `/goals/${goal.id}/checkins`, { day: '2026-11-12', value: 120 });
+    await request('POST', `/goals/${goal.id}/checkins`, { day: '2026-11-13', value: 600 });
+
+    const detail = (await (await request('GET', `/goals/${goal.id}`)).json()) as GoalDetailBody;
+    expect(detail.checkins.map((item) => item.value)).toEqual([120, 600]);
+    expect(detail.progress.currentValue).toBe(600);
+    expect(detail.progress.percent).toBe(100);
+    expect(detail.progress.status).toBe('completed');
+
+    const progress = (await (
+      await request('GET', `/goals/${goal.id}/progress`)
+    ).json()) as GoalProgressBody;
+    expect(progress.real.map((point) => point.value)).toEqual([120, 600]);
+  });
+
+  it('meta por hábito soma as quantidades (I4)', async () => {
+    const api = new FakeApi().install();
+    const habit = api.addHabit('Leitura', {
+      kind: 'quantity',
+      target: 20,
+      startDay: '2026-11-01',
+    });
+    api.addHabitLog(habit.id, '2026-11-01', 30);
+    api.addHabitLog(habit.id, '2026-11-02', 20);
+    const goal = api.addGoal('Ler 600 páginas', {
+      source: 'habit',
+      habitId: habit.id,
+      habitMetric: 'sum',
+      startDay: '2026-11-01',
+      startValue: 0,
+      targetValue: 600,
+    });
+
+    const response = await request('GET', `/goals/${goal.id}/progress`);
+    const progress = (await response.json()) as GoalProgressBody;
+    expect(progress.currentValue).toBe(50);
+    expect(progress.percent).toBeCloseTo((50 / 600) * 100, 5);
+
+    const manual = await request('POST', `/goals/${goal.id}/checkins`, {
+      day: '2026-11-13',
+      value: 10,
+    });
+    expect(manual.status).toBe(409);
+  });
+
+  it('meta por marcos conclui marco e recalcula o percentual', async () => {
+    const api = new FakeApi().install();
+    const goal = api.addGoal('Reforma', { kind: 'milestones' });
+    const first = await request('POST', `/goals/${goal.id}/milestones`, { title: 'Cozinha' });
+    expect(first.status).toBe(201);
+    const milestone = (await first.json()) as { id: string };
+    await request('POST', `/goals/${goal.id}/milestones`, { title: 'Banheiro' });
+
+    const empty = (await (
+      await request('GET', `/goals/${goal.id}/progress`)
+    ).json()) as GoalProgressBody;
+    expect(empty.percent).toBe(0);
+
+    await request('PATCH', `/goals/${goal.id}/milestones/${milestone.id}`, { done: true });
+    const half = (await (
+      await request('GET', `/goals/${goal.id}/progress`)
+    ).json()) as GoalProgressBody;
+    expect(half.percent).toBe(50);
+
+    const completed = await request('POST', `/goals/${goal.id}/complete`);
+    expect(completed.status).toBe(200);
+    const detail = (await completed.json()) as GoalDetailBody;
+    expect(detail.progress.status).toBe('completed');
+  });
+
+  it('recusa concluir meta numérica à mão e aceita arquivar', async () => {
+    const api = new FakeApi().install();
+    const goal = api.addGoal('Peso', { startValue: 100, targetValue: 90 });
+
+    expect((await request('POST', `/goals/${goal.id}/complete`)).status).toBe(400);
+    expect((await request('POST', `/goals/${goal.id}/archive`)).status).toBe(200);
+    const active = (await (await request('GET', '/goals')).json()) as { items: unknown[] };
+    expect(active.items).toEqual([]);
+    const all = (await (await request('GET', '/goals?archived=true')).json()) as {
+      items: unknown[];
+    };
+    expect(all.items).toHaveLength(1);
+  });
+});
+
+describe('fake-api: Roda da Vida (fase 4, seção 5.3)', () => {
+  it('grava o mês inteiro e lê o intervalo na ordem das áreas', async () => {
+    const api = new FakeApi().install();
+    const saude = {
+      id: api.id(),
+      name: 'Saúde',
+      color: null,
+      icon: null,
+      position: 0,
+      createdAt: api.now,
+      updatedAt: api.now,
+    };
+    const carreira = {
+      id: api.id(),
+      name: 'Carreira',
+      color: null,
+      icon: null,
+      position: 1,
+      createdAt: api.now,
+      updatedAt: api.now,
+    };
+    api.lifeAreas.push(saude, carreira);
+
+    const saved = await request('PUT', '/life-wheel/2026-11', {
+      scores: [
+        { lifeAreaId: carreira.id, score: 5, note: 'Semana cheia' },
+        { lifeAreaId: saude.id, score: 9 },
+      ],
+    });
+    expect(saved.status).toBe(200);
+    const month = (await saved.json()) as {
+      month: string;
+      scores: { lifeAreaName: string; score: number }[];
+    };
+    expect(month.month).toBe('2026-11');
+    expect(month.scores.map((score) => score.lifeAreaName)).toEqual(['Saúde', 'Carreira']);
+
+    const listed = (await (await request('GET', '/life-wheel?from=2026-01&to=2026-11')).json()) as {
+      items: { month: string }[];
+    };
+    expect(listed.items.map((item) => item.month)).toEqual(['2026-11']);
+
+    expect((await request('PUT', '/life-wheel/2026-12', { scores: [] })).status).toBe(400);
+    expect((await request('GET', '/life-wheel?from=2026-11&to=2026-10')).status).toBe(400);
+  });
+});

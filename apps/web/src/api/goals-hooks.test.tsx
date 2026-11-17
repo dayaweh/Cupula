@@ -1,0 +1,175 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { describe, expect, it } from 'vitest';
+import { FakeApi } from '../test/fake-api.ts';
+import { agendaKeys } from './agenda-hooks.ts';
+import { updateGoal } from './goals.ts';
+import {
+  goalsKeys,
+  useAddGoalCheckin,
+  useAddGoalMilestone,
+  useCreateGoal,
+  useGoalProgress,
+  useGoals,
+  useUpdateGoal,
+} from './goals-hooks.ts';
+import { habitsKeys } from './habits-hooks.ts';
+
+/*
+ * Hooks de Metas (contrato da fase 4, seções 5.5 e I4).
+ *
+ * O que está em teste: as chaves de cache, a lista com progresso resumido, as invalidações
+ * de lista/detalhe/progresso em toda escrita e o `409` de revisão como nas rotinas. A leitura
+ * do hábito registrado invalidando `['goals']` está em `habits-hooks.test.tsx` (I4).
+ */
+
+const DAY = '2026-11-13';
+
+function setup() {
+  const api = new FakeApi().install();
+  const client = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false, staleTime: 0 },
+      mutations: { retry: false },
+    },
+  });
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+  return { api, client, wrapper };
+}
+
+function invalidated(client: QueryClient, key: Parameters<QueryClient['getQueryState']>[0]) {
+  return client.getQueryState(key)?.isInvalidated;
+}
+
+function failureOf(promise: Promise<unknown>): Promise<unknown> {
+  return promise.then(
+    () => null,
+    (reason: unknown) => reason,
+  );
+}
+
+describe('chaves de cache de metas (5.5)', () => {
+  it('usa o prefixo `goals`, a lista por filtro e o progresso por id', () => {
+    expect(goalsKeys.all).toEqual(['goals']);
+    expect(goalsKeys.list({})).toEqual(['goals', 'list', null, false]);
+    expect(goalsKeys.list({ status: 'behind', includeArchived: true })).toEqual([
+      'goals',
+      'list',
+      'behind',
+      true,
+    ]);
+    expect(goalsKeys.progress('g1')).toEqual(['goals', 'g1', 'progress']);
+  });
+});
+
+describe('hooks de metas: consultas', () => {
+  it('carrega a lista com o progresso resumido', async () => {
+    const { api, wrapper } = setup();
+    api.addGoal('Ler', { startValue: 0, targetValue: 100 });
+    api.addGoalCheckin(api.goals[0]?.id ?? '', DAY, 40);
+
+    const goals = renderHook(() => useGoals(), { wrapper });
+    await waitFor(() => {
+      expect(goals.result.current.isSuccess).toBe(true);
+    });
+    expect(goals.result.current.data?.items[0]?.title).toBe('Ler');
+    expect(goals.result.current.data?.items[0]?.progress.percent).toBe(40);
+  });
+
+  it('carrega a série real e a ideal do progresso', async () => {
+    const { api, wrapper } = setup();
+    const goal = api.addGoal('Peso', {
+      startDay: '2026-11-01',
+      dueDay: '2026-12-01',
+      startValue: 100,
+      targetValue: 90,
+    });
+    api.addGoalCheckin(goal.id, '2026-11-10', 96);
+
+    const progress = renderHook(() => useGoalProgress(goal.id), { wrapper });
+    await waitFor(() => {
+      expect(progress.result.current.isSuccess).toBe(true);
+    });
+    expect(progress.result.current.data?.currentValue).toBe(96);
+    expect(progress.result.current.data?.real).toHaveLength(1);
+  });
+});
+
+describe('hooks de metas: invalidação', () => {
+  it('registrar progresso refaz lista, detalhe, série e atividade, sem tocar em hábitos', async () => {
+    const { api, client, wrapper } = setup();
+    const goal = api.addGoal('Ler', { startValue: 0, targetValue: 100 });
+    client.setQueryData(goalsKeys.list({}), { items: [] });
+    client.setQueryData(goalsKeys.detail(goal.id), {});
+    client.setQueryData(goalsKeys.progress(goal.id), {});
+    client.setQueryData(habitsKeys.list(false), { items: [] });
+    client.setQueryData(agendaKeys.activity, { pages: [], pageParams: [] });
+
+    const add = renderHook(() => useAddGoalCheckin(), { wrapper });
+    await act(async () => {
+      await add.result.current.mutateAsync({ id: goal.id, input: { day: DAY, value: 40 } });
+    });
+
+    expect(invalidated(client, goalsKeys.list({}))).toBe(true);
+    expect(invalidated(client, goalsKeys.detail(goal.id))).toBe(true);
+    expect(invalidated(client, goalsKeys.progress(goal.id))).toBe(true);
+    expect(invalidated(client, agendaKeys.activity)).toBe(true);
+    expect(invalidated(client, habitsKeys.list(false))).toBe(false);
+  });
+
+  it('marco novo refaz a lista e a série da meta', async () => {
+    const { api, client, wrapper } = setup();
+    const goal = api.addGoal('Reforma', { kind: 'milestones' });
+    client.setQueryData(goalsKeys.list({}), { items: [] });
+    client.setQueryData(goalsKeys.progress(goal.id), {});
+
+    const add = renderHook(() => useAddGoalMilestone(), { wrapper });
+    await act(async () => {
+      await add.result.current.mutateAsync({ id: goal.id, input: { title: 'Cozinha' } });
+    });
+
+    expect(invalidated(client, goalsKeys.list({}))).toBe(true);
+    expect(invalidated(client, goalsKeys.progress(goal.id))).toBe(true);
+  });
+
+  it('criar semeia o detalhe no cache', async () => {
+    const { client, wrapper } = setup();
+    client.setQueryData(goalsKeys.list({}), { items: [] });
+    const create = renderHook(() => useCreateGoal(), { wrapper });
+
+    let createdId = '';
+    await act(async () => {
+      const created = await create.result.current.mutateAsync({
+        title: 'Ler',
+        kind: 'numeric',
+        startValue: 0,
+        targetValue: 100,
+      });
+      createdId = created.id;
+    });
+
+    expect(client.getQueryData(goalsKeys.detail(createdId))).toBeDefined();
+    expect(invalidated(client, goalsKeys.list({}))).toBe(true);
+  });
+
+  it('editar com baseRevision vencida sobe o conflito e não invalida a lista', async () => {
+    const { api, client, wrapper } = setup();
+    const goal = api.addGoal('Ler', { startValue: 0, targetValue: 100 });
+    client.setQueryData(goalsKeys.list({}), { items: [] });
+    await updateGoal(goal.id, { baseRevision: 1, title: 'Ler mais' });
+
+    const update = renderHook(() => useUpdateGoal(), { wrapper });
+    const error = await failureOf(
+      update.result.current.mutateAsync({
+        id: goal.id,
+        input: { baseRevision: 1, title: 'Outra aba' },
+      }),
+    );
+
+    expect(error).not.toBeNull();
+    expect(invalidated(client, goalsKeys.list({}))).toBe(false);
+  });
+});

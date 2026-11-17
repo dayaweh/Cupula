@@ -186,6 +186,9 @@ export function occurrenceDestination(occurrence: AgendaOccurrence, day: string)
         blockId === null || blockId === undefined ? '' : `#b-${encodeURIComponent(blockId)}`;
       return `/anotacoes/${encodeURIComponent(pageId)}${hash}`;
     }
+    // Fase 4: o hábito ainda não tem destino nem registro rápido na Início; a D3 liga os dois.
+    case 'habit':
+      return null;
   }
 }
 
