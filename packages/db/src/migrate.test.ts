@@ -59,6 +59,12 @@ const CONTRACT_TABLES = [
   'calendar_outbox',
   'calendar_sync_conflicts',
   'calendar_mirror_series',
+  'habits',
+  'habit_logs',
+  'goals',
+  'goal_checkins',
+  'goal_milestones',
+  'life_wheel_scores',
 ];
 
 function columnNames(handle: DatabaseHandle, table: string): string[] {
@@ -152,7 +158,7 @@ describe('migrate', () => {
 
   it('aplica do zero e não reaplica', () => {
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 10 });
+    expect(migrate(handle)).toEqual({ applied: 11 });
     expect(hasPendingMigrations(handle)).toBe(false);
     expect(migrate(handle)).toEqual({ applied: 0 });
   });
@@ -193,7 +199,7 @@ describe('migrate', () => {
     insertDoc.run('tag', tagId, userId, 'Viagem', 'passaporte');
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 8 });
+    expect(migrate(handle)).toEqual({ applied: 9 });
     expect(hasPendingMigrations(handle)).toBe(false);
 
     // Nada de dado existente foi perdido.
@@ -360,7 +366,7 @@ describe('migrate', () => {
     }
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 6 });
+    expect(migrate(handle)).toEqual({ applied: 7 });
     expect(hasPendingMigrations(handle)).toBe(false);
 
     // Nenhuma linha saiu de nenhuma tabela.
@@ -592,7 +598,7 @@ describe('migrate', () => {
       .get();
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 4 });
+    expect(migrate(handle)).toEqual({ applied: 5 });
     expect(hasPendingMigrations(handle)).toBe(false);
 
     // Nenhuma linha saiu de nenhuma tabela anterior.
@@ -845,7 +851,7 @@ describe('migrate', () => {
       .get();
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 3 });
+    expect(migrate(handle)).toEqual({ applied: 4 });
     expect(hasPendingMigrations(handle)).toBe(false);
 
     // Nenhuma linha saiu de nenhuma tabela anterior.
@@ -991,7 +997,7 @@ describe('migrate', () => {
       .get();
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 2 });
+    expect(migrate(handle)).toEqual({ applied: 3 });
     expect(hasPendingMigrations(handle)).toBe(false);
 
     // Nenhuma linha saiu e nenhuma tabela foi reconstruída. As colunas da 0009 em
@@ -1194,7 +1200,7 @@ describe('migrate', () => {
       .get();
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 1 });
+    expect(migrate(handle)).toEqual({ applied: 2 });
     expect(hasPendingMigrations(handle)).toBe(false);
 
     // Nenhuma linha saiu de nenhuma tabela que já existia.
@@ -1368,6 +1374,377 @@ describe('migrate', () => {
       .where(eq(calendarOutbox.id, pending?.id ?? ''))
       .run();
     expect(() => handle.db.insert(calendarOutbox).values(outboxRow).run()).not.toThrow();
+  });
+
+  it('aplica 0010 (Metas e Hábitos) sobre banco 0009 com dados sem perder linha nem tocar tabela existente', () => {
+    // Instalação em uso na fase 3: todas as áreas já têm dado quando a 0010 chega.
+    applyMigrationsUpTo(handle, 10);
+
+    const now = 1_700_000_000_000;
+    const userId = '018f0000-0000-7000-8000-000000000600';
+    const lifeAreaId = '018f0000-0000-7000-8000-000000000601';
+    const pageId = '018f0000-0000-7000-8000-000000000602';
+    const tagId = '018f0000-0000-7000-8000-000000000603';
+    const calendarId = '018f0000-0000-7000-8000-000000000604';
+    const eventId = '018f0000-0000-7000-8000-000000000605';
+    const taskId = '018f0000-0000-7000-8000-000000000606';
+    const routineId = '018f0000-0000-7000-8000-000000000607';
+    const stepId = '018f0000-0000-7000-8000-000000000608';
+    const reminderId = '018f0000-0000-7000-8000-000000000609';
+    const accountId = '018f0000-0000-7000-8000-00000000060a';
+
+    handle.sqlite
+      .prepare(
+        `INSERT INTO users (id, created_at, updated_at, display_name, locale, timezone)
+         VALUES (?, ?, ?, 'Pessoa', 'pt-BR', 'America/Sao_Paulo')`,
+      )
+      .run(userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO life_areas (id, user_id, created_at, updated_at, name, position)
+         VALUES (?, ?, ?, ?, 'Saúde', 0)`,
+      )
+      .run(lifeAreaId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO pages (id, user_id, created_at, updated_at, title, title_key)
+         VALUES (?, ?, ?, ?, 'Rotina', 'rotina')`,
+      )
+      .run(pageId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO page_contents
+           (id, user_id, created_at, updated_at, page_id, content_json, content_text, content_bytes, content_hash)
+         VALUES (?, ?, ?, ?, ?, '{"type":"doc"}', 'texto da nota', 14, 'hash-1')`,
+      )
+      .run('018f0000-0000-7000-8000-00000000060b', userId, now, now, pageId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO page_versions
+           (id, user_id, created_at, updated_at, page_id, title, content_json, kind, actor_type, revision, size)
+         VALUES (?, ?, ?, ?, ?, 'Rotina', '{"type":"doc"}', 'manual', 'user', 1, 14)`,
+      )
+      .run('018f0000-0000-7000-8000-00000000060c', userId, now, now, pageId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO tags (id, user_id, created_at, updated_at, name, name_key)
+         VALUES (?, ?, ?, ?, 'Rotina', 'rotina')`,
+      )
+      .run(tagId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO links
+           (id, user_id, created_at, updated_at, source_type, source_id, target_type, target_id, relation)
+         VALUES (?, ?, ?, ?, 'page', ?, 'tag', ?, 'related')`,
+      )
+      .run('018f0000-0000-7000-8000-00000000060d', userId, now, now, pageId, tagId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO settings (id, user_id, created_at, updated_at, key, value_json)
+         VALUES (?, ?, ?, ?, 'tema', '"escuro"')`,
+      )
+      .run('018f0000-0000-7000-8000-00000000060e', userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO calendars (id, user_id, created_at, updated_at, name, palette)
+         VALUES (?, ?, ?, ?, 'Pessoal', 'blue')`,
+      )
+      .run(calendarId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO events
+           (id, user_id, created_at, updated_at, calendar_id, title, start_at, end_at, time_zone)
+         VALUES (?, ?, ?, ?, ?, 'Consulta', ?, ?, 'America/Sao_Paulo')`,
+      )
+      .run(eventId, userId, now, now, calendarId, now + 3_600_000, now + 7_200_000);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO event_exceptions
+           (id, user_id, created_at, updated_at, event_id, recurrence_at, kind, title)
+         VALUES (?, ?, ?, ?, ?, ?, 'override', 'Outro horário')`,
+      )
+      .run('018f0000-0000-7000-8000-00000000060f', userId, now, now, eventId, now + 3_600_000);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO tasks (id, user_id, created_at, updated_at, title, due_date, status, priority, position)
+         VALUES (?, ?, ?, ?, 'Pagar conta', '2026-11-15', 'open', 'high', 0)`,
+      )
+      .run(taskId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO task_completions (id, user_id, created_at, updated_at, task_id, occurrence_at, completed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run('018f0000-0000-7000-8000-000000000610', userId, now, now, taskId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO routines
+           (id, user_id, created_at, updated_at, title, start_time, duration_minutes, days_of_week, position)
+         VALUES (?, ?, ?, ?, 'Rotina da manhã', '07:00', 60, '1,2,3,4,5', 0)`,
+      )
+      .run(routineId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO routine_steps (id, user_id, created_at, updated_at, routine_id, title, position)
+         VALUES (?, ?, ?, ?, ?, 'Beber água', 0)`,
+      )
+      .run(stepId, userId, now, now, routineId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO routine_checks (id, user_id, created_at, updated_at, routine_id, step_id, day, checked_at)
+         VALUES (?, ?, ?, ?, ?, ?, '2026-11-16', ?)`,
+      )
+      .run('018f0000-0000-7000-8000-000000000611', userId, now, now, routineId, stepId, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO reminders
+           (id, user_id, created_at, updated_at, entity_type, entity_id, occurrence_at, title, due_at, status)
+         VALUES (?, ?, ?, ?, 'event', ?, ?, 'Consulta', ?, 'pending')`,
+      )
+      .run(reminderId, userId, now, now, eventId, now + 3_600_000, now + 3_000_000);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO notifications (id, user_id, created_at, updated_at, reminder_id, title)
+         VALUES (?, ?, ?, ?, ?, 'Consulta')`,
+      )
+      .run('018f0000-0000-7000-8000-000000000612', userId, now, now, reminderId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO jobs (id, user_id, created_at, updated_at, kind, run_at, status, attempts)
+         VALUES (?, ?, ?, ?, 'agenda.reminder_horizon', ?, 'pending', 0)`,
+      )
+      .run('018f0000-0000-7000-8000-000000000613', userId, now, now, now + 1000);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO activity_log
+           (id, user_id, created_at, updated_at, actor_type, action, entity_type, entity_id, summary)
+         VALUES (?, ?, ?, ?, 'user', 'create', 'event', ?, 'Evento criado')`,
+      )
+      .run('018f0000-0000-7000-8000-000000000614', userId, now, now, eventId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO calendar_accounts (id, user_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?)`,
+      )
+      .run(accountId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO calendar_account_calendars
+           (id, user_id, created_at, updated_at, account_id, google_calendar_id, local_calendar_id, summary, access_role, is_selected)
+         VALUES (?, ?, ?, ?, ?, 'g-1', ?, 'Pessoal', 'owner', 1)`,
+      )
+      .run('018f0000-0000-7000-8000-000000000615', userId, now, now, accountId, calendarId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO calendar_oauth_states
+           (id, user_id, created_at, updated_at, state_hash, code_verifier_cipher, redirect_uri, expires_at)
+         VALUES (?, ?, ?, ?, 'hash-1', 'cifra-1', 'http://127.0.0.1:1/cb', ?)`,
+      )
+      .run('018f0000-0000-7000-8000-000000000616', userId, now, now, now + 60_000);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO calendar_outbox
+           (id, user_id, created_at, updated_at, account_id, calendar_id, event_id, operation, next_attempt_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'upsert', ?)`,
+      )
+      .run(
+        '018f0000-0000-7000-8000-000000000617',
+        userId,
+        now,
+        now,
+        accountId,
+        calendarId,
+        eventId,
+        now,
+      );
+    handle.sqlite
+      .prepare(
+        `INSERT INTO calendar_sync_conflicts
+           (id, user_id, created_at, updated_at, account_id, calendar_id, event_id, local_updated_at,
+            remote_updated_at, winner, reason, fields, resolved_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'local', 'both_changed', '["title"]', ?)`,
+      )
+      .run(
+        '018f0000-0000-7000-8000-000000000618',
+        userId,
+        now,
+        now,
+        accountId,
+        calendarId,
+        eventId,
+        now,
+        now + 1,
+        now + 2,
+      );
+    handle.sqlite
+      .prepare(
+        `INSERT INTO calendar_mirror_series
+           (id, user_id, created_at, updated_at, account_id, calendar_id, google_event_id, summary, reason, rule_text)
+         VALUES (?, ?, ?, ?, ?, ?, 'g-2', 'Alongar', 'unsupported_parts', 'FREQ=DAILY;X=1')`,
+      )
+      .run('018f0000-0000-7000-8000-000000000619', userId, now, now, accountId, calendarId);
+
+    const tablesBefore = tableSqlMap(handle);
+
+    expect(hasPendingMigrations(handle)).toBe(true);
+    expect(migrate(handle)).toEqual({ applied: 1 });
+    expect(hasPendingMigrations(handle)).toBe(false);
+
+    // Nenhuma linha saiu de nenhuma tabela que já existia.
+    const expectedCounts: Record<string, number> = {
+      users: 1,
+      life_areas: 1,
+      pages: 1,
+      page_contents: 1,
+      page_versions: 1,
+      tags: 1,
+      links: 1,
+      settings: 1,
+      calendars: 1,
+      events: 1,
+      event_exceptions: 1,
+      tasks: 1,
+      task_completions: 1,
+      routines: 1,
+      routine_steps: 1,
+      routine_checks: 1,
+      reminders: 1,
+      notifications: 1,
+      jobs: 1,
+      activity_log: 1,
+      calendar_accounts: 1,
+      calendar_account_calendars: 1,
+      calendar_oauth_states: 1,
+      calendar_outbox: 1,
+      calendar_sync_conflicts: 1,
+      calendar_mirror_series: 1,
+    };
+    for (const [table, expected] of Object.entries(expectedCounts)) {
+      expect(countRows(handle, table), table).toBe(expected);
+    }
+
+    // A 0010 só cria: nenhuma tabela existente muda de SQL nem é reconstruída.
+    const tablesAfter = tableSqlMap(handle);
+    for (const [name, sql] of tablesBefore) {
+      expect(tablesAfter.get(name), name).toBe(sql);
+      expect(tablesAfter.get(name), name).not.toContain('__new_');
+    }
+    expect(handle.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+
+    // Tabelas novas nascem vazias.
+    for (const table of [
+      'goals',
+      'goal_checkins',
+      'goal_milestones',
+      'habits',
+      'habit_logs',
+      'life_wheel_scores',
+    ]) {
+      expect(countRows(handle, table), table).toBe(0);
+    }
+
+    // Índices e únicos parciais da fase 4.
+    expect(indexSql(handle, 'habits_pos_idx')).toContain(
+      '(`user_id`,`position`) WHERE "deleted_at" is null',
+    );
+    expect(indexSql(handle, 'habits_page_idx')).toContain(
+      'WHERE "page_id" is not null and "deleted_at" is null',
+    );
+    expect(indexSql(handle, 'habit_logs_uq')).toMatch(/^CREATE UNIQUE INDEX/);
+    expect(indexSql(handle, 'habit_logs_uq')).toContain(
+      '(`user_id`,`habit_id`,`day`) WHERE "deleted_at" is null',
+    );
+    expect(indexSql(handle, 'habit_logs_day_idx')).toContain(
+      '(`user_id`,`day`) WHERE "deleted_at" is null',
+    );
+    expect(indexSql(handle, 'goal_checkins_day_idx')).toContain(
+      '(`user_id`,`goal_id`,`day`) WHERE "deleted_at" is null',
+    );
+    expect(indexSql(handle, 'life_wheel_scores_uq')).toMatch(/^CREATE UNIQUE INDEX/);
+    expect(indexSql(handle, 'life_wheel_scores_uq')).toContain(
+      '(`user_id`,`month`,`life_area_id`) WHERE "deleted_at" is null',
+    );
+
+    // A lista fechada do contrato é conferida pelo banco.
+    const insertHabit = handle.sqlite.prepare(
+      `INSERT INTO habits (id, user_id, created_at, updated_at, title, kind, frequency, start_day)
+       VALUES (?, ?, ?, ?, 'Água', ?, ?, '2026-11-17')`,
+    );
+    expect(() =>
+      insertHabit.run('018f0000-0000-7000-8000-000000000620', userId, now, now, 'bogus', 'daily'),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertHabit.run(
+        '018f0000-0000-7000-8000-000000000621',
+        userId,
+        now,
+        now,
+        'quantity',
+        'bogus',
+      ),
+    ).toThrow(/CHECK/);
+    const habitId = '018f0000-0000-7000-8000-000000000622';
+    expect(() => insertHabit.run(habitId, userId, now, now, 'quantity', 'daily')).not.toThrow();
+
+    const insertGoal = handle.sqlite.prepare(
+      `INSERT INTO goals (id, user_id, created_at, updated_at, title, kind, source, start_day)
+       VALUES (?, ?, ?, ?, 'Ler 600 páginas', ?, ?, '2026-11-17')`,
+    );
+    expect(() =>
+      insertGoal.run('018f0000-0000-7000-8000-000000000623', userId, now, now, 'bogus', 'manual'),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertGoal.run('018f0000-0000-7000-8000-000000000624', userId, now, now, 'numeric', 'bogus'),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertGoal.run('018f0000-0000-7000-8000-000000000625', userId, now, now, 'numeric', 'habit'),
+    ).not.toThrow();
+
+    // Valor do dia nunca é negativo e a linha é única por hábito e dia.
+    const insertLog = handle.sqlite.prepare(
+      `INSERT INTO habit_logs (id, user_id, created_at, updated_at, habit_id, day, value)
+       VALUES (?, ?, ?, ?, ?, '2026-11-17', ?)`,
+    );
+    expect(() =>
+      insertLog.run('018f0000-0000-7000-8000-000000000626', userId, now, now, habitId, -0.5),
+    ).toThrow(/CHECK/);
+    const logId = '018f0000-0000-7000-8000-000000000627';
+    expect(() => insertLog.run(logId, userId, now, now, habitId, 0)).not.toThrow();
+    expect(() =>
+      insertLog.run('018f0000-0000-7000-8000-000000000628', userId, now, now, habitId, 1),
+    ).toThrow(/UNIQUE/);
+    handle.sqlite.prepare('UPDATE habit_logs SET deleted_at = ? WHERE id = ?').run(now + 1, logId);
+    expect(() =>
+      insertLog.run('018f0000-0000-7000-8000-000000000629', userId, now, now, habitId, 1),
+    ).not.toThrow();
+
+    // Roda da Vida: nota inteira de 0 a 10, uma por área e mês.
+    const insertScore = handle.sqlite.prepare(
+      `INSERT INTO life_wheel_scores (id, user_id, created_at, updated_at, month, life_area_id, score)
+       VALUES (?, ?, ?, ?, '2026-11', ?, ?)`,
+    );
+    expect(() =>
+      insertScore.run('018f0000-0000-7000-8000-00000000062a', userId, now, now, lifeAreaId, 11),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertScore.run('018f0000-0000-7000-8000-00000000062b', userId, now, now, lifeAreaId, 10),
+    ).not.toThrow();
+    expect(() =>
+      insertScore.run('018f0000-0000-7000-8000-00000000062c', userId, now, now, lifeAreaId, 9),
+    ).toThrow(/UNIQUE/);
+
+    // Referência de área da vida é conferida pelo banco, como no resto do schema.
+    expect(() =>
+      insertScore.run(
+        '018f0000-0000-7000-8000-00000000062d',
+        userId,
+        now,
+        now,
+        '018f0000-0000-7000-8000-0000000006ff',
+        5,
+      ),
+    ).toThrow(/FOREIGN KEY/);
+    expect(handle.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
   });
 
   it('cria todas as tabelas do contrato com as colunas padrão', () => {
