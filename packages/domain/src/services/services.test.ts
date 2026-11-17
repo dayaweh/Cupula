@@ -19,6 +19,7 @@ import {
   users,
 } from '@cupula/db';
 import type { DatabaseHandle } from '@cupula/db';
+import { formatDay } from '../calendar-time.ts';
 import type { Ctx } from '../ctx.ts';
 import { ConflictError, NotFoundError, ValidationError } from '../errors.ts';
 import { cleanup, LIST, openVault, rawHandle } from '../test-helpers.ts';
@@ -1146,7 +1147,7 @@ describe('servi�os da fase 1 registrados em createServices', () => {
 describe('serviços da fase 4 registrados em createServices', () => {
   it('expõe hábitos e a fonte nova no feed da agenda (I1)', () => {
     const habit = services.habits.create(ctx, {
-      title: 'Beber agua',
+      title: 'Beber água',
       kind: 'quantity',
       target: 3,
       unit: 'L',
@@ -1156,5 +1157,40 @@ describe('serviços da fase 4 registrados em createServices', () => {
     expect(services.habits.list(ctx).items.map((item) => item.id)).toEqual([habit.id]);
     expect(services.habits.today(ctx).items[0]).toMatchObject({ habitId: habit.id, target: 3 });
     expect(services.agenda.sources(ctx).items.map((source) => source.id)).toContain('habits');
+  });
+
+  it('expõe metas e a Roda da Vida, com o desfazer de estado ligado uma vez só', () => {
+    const goal = services.goals.create(ctx, {
+      title: 'Ler 600 páginas',
+      kind: 'numeric',
+      unit: 'páginas',
+      startValue: 0,
+      targetValue: 600,
+    });
+    expect(services.goals.list(ctx, { archived: false }).items.map((item) => item.id)).toEqual([
+      goal.id,
+    ]);
+
+    const areas = services.lifeAreas.list(ctx).items;
+    const first = areas[0];
+    const second = areas[1];
+    if (first === undefined || second === undefined) {
+      throw new Error('faltaram as áreas da vida padrão');
+    }
+    const month = formatDay(env.clock.now(), 'America/Sao_Paulo').slice(0, 7);
+    const saved = services.lifeWheel.save(ctx, month, {
+      scores: [
+        { lifeAreaId: first.id, score: 8 },
+        { lifeAreaId: second.id, score: 5, note: 'Semana cheia' },
+      ],
+    });
+    expect(saved.scores.map((score) => [score.lifeAreaName, score.score])).toEqual([
+      [first.name, 8],
+      [second.name, 5],
+    ]);
+    expect(services.lifeWheel.get(ctx, month).scores).toHaveLength(2);
+    // Os desfazers `goal_order` e `life_wheel_month` nascem dentro do próprio serviço: se
+    // fossem registrados de novo em `createServices`, o `openVault()` do `beforeEach` já
+    // teria estourado com "tipo de entidade registrado duas vezes".
   });
 });

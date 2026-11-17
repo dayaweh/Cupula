@@ -48,10 +48,14 @@ import {
 import type { GoogleMotorService } from './google-jobs.ts';
 import type { GoogleConflictsService } from './google-conflicts.ts';
 import type { GoogleMirrorService } from './google-mirror.ts';
+import { createGoalsService } from './goals.ts';
+import type { GoalsService } from './goals.ts';
 import { createHabitsService, habitOrderUndo } from './habits.ts';
 import type { HabitsService } from './habits.ts';
 import { createLifeAreasService } from './life-areas.ts';
 import type { LifeAreasService } from './life-areas.ts';
+import { createLifeWheelService } from './life-wheel.ts';
+import type { LifeWheelService } from './life-wheel.ts';
 import { createLinksService } from './links.ts';
 import type { LinksService } from './links.ts';
 import { createNoteDatabasesService } from './note-databases.ts';
@@ -109,6 +113,10 @@ export interface Services {
   readonly routines: RoutinesService;
   /** Fase 4 (4.2): hábitos, registro do dia, agenda e lembretes de hábito. */
   readonly habits: HabitsService;
+  /** Fase 4 (4.3): metas manuais e por hábito, marcos e progresso. */
+  readonly goals: GoalsService;
+  /** Fase 4 (4.4): a Roda da Vida, uma avaliação por mês. */
+  readonly lifeWheel: LifeWheelService;
   /**
    * Fase 3 (4.2): conexão, calendários remotos e desconexão do Google, mais a superfície do
    * motor que as rotas e a tela usam (`syncNow` com a trava de 10 s e `conflicts`).
@@ -256,9 +264,12 @@ export function createServices(core: Core, google?: GoogleServiceOptions): Servi
     // registra de novo (ver o comentário do serviço).
     tasks: createTasksService(core),
     routines: createRoutinesService(core),
-    // Fase 4 (4.2): hábitos. As metas e a Roda da Vida (4.3 e 4.4) entram **depois** desta
-    // linha, na onda da pista B3; esta é a única linha desta onda que muda aqui.
+    // Fase 4 (4.2): hábitos. As metas e a Roda da Vida (4.3 e 4.4) vêm logo abaixo; cada
+    // serviço registra o próprio desfazer de estado na construção (`goal_order` e
+    // `life_wheel_month`), então aqui não se registra manipulador de novo.
     habits: createHabitsService(core),
+    goals: createGoalsService(core),
+    lifeWheel: createLifeWheelService(core),
     // B1, B2 e B5 (seções 4.2, 4.3 e 4.6): calendários, eventos e o feed da agenda, que é a
     // única porta para "o que tem neste intervalo" e já nasce com as cinco fontes.
     calendars: createCalendarsService(core),
@@ -438,12 +449,14 @@ export type {
   EventsService,
   ExporterService,
   FilesService,
+  GoalsService,
   GoogleAccountsService,
   GoogleConflictsService,
   GoogleMirrorService,
   GoogleMotorService,
   HabitsService,
   LifeAreasService,
+  LifeWheelService,
   LinksService,
   NoteDatabasesService,
   NoteTemplatesService,

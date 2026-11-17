@@ -661,10 +661,18 @@ export function refreshReminderHorizon(
   let pending = existing.length - removed;
   let created = 0;
   let capped = false;
-  for (const [key, want] of desired) {
-    if (kept.has(key)) {
-      continue;
-    }
+  // A ordem de criação é a do relógio, não a da inserção no mapa: o mais próximo primeiro,
+  // qualquer fonte. Sem isso, 100 hábitos × 30 dias tomariam as vagas do teto e um evento de
+  // amanhã ficaria sem aviso. `dueAt` e a chave fecham a ordem para a rodada ser determinística.
+  const missing = [...desired.entries()]
+    .filter(([key]) => !kept.has(key))
+    .sort(
+      ([leftKey, left], [rightKey, right]) =>
+        left.occurrenceAt - right.occurrenceAt ||
+        left.dueAt - right.dueAt ||
+        (leftKey < rightKey ? -1 : leftKey > rightKey ? 1 : 0),
+    );
+  for (const [, want] of missing) {
     if (pending >= maxPending) {
       capped = true;
       break;

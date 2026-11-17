@@ -5,6 +5,7 @@ import type { EventCreateInput } from '@cupula/contracts';
 import {
   eventExceptions,
   events,
+  habits,
   jobs,
   newId,
   reminders as reminderTable,
@@ -13,7 +14,13 @@ import {
 } from '@cupula/db';
 import type { DatabaseHandle } from '@cupula/db';
 import { DiskFileStore } from '@cupula/storage';
-import { dayStartMs, addDays, daysBetween, formatDay } from '../calendar-time.ts';
+import {
+  dayStartMs,
+  addDays,
+  daysBetween,
+  formatDay,
+  zonedDateTimeToInstant,
+} from '../calendar-time.ts';
 import { Core } from '../core.ts';
 import type { Ctx, Logger } from '../ctx.ts';
 import { createRegistry } from '../entities.ts';
@@ -837,7 +844,7 @@ describe('lembretes de hábito (I3)', () => {
 
   function createHabit(overrides: Partial<Parameters<HabitsService['create']>[1]> = {}) {
     return habitsService.create(ctx, {
-      title: 'Beber agua',
+      title: 'Beber água',
       kind: 'check',
       frequency: 'daily',
       reminderTime: REMINDER_TIME,
@@ -853,7 +860,7 @@ describe('lembretes de hábito (I3)', () => {
     return pendingOf('habit', habitId).map(dayOf);
   }
 
-  it('gera um lembrete por dia agendado nos proximos 30 dias (2.9)', () => {
+  it('gera um lembrete por dia agendado nos próximos 30 dias (2.9)', () => {
     const habit = createHabit();
     const result = refreshReminderHorizon(core, ctx);
 
@@ -865,7 +872,7 @@ describe('lembretes de hábito (I3)', () => {
     );
     // O lembrete de hábito não tem antecedência: vence no horário do próprio dia.
     expect(rows.every((row) => row.dueAt === row.occurrenceAt)).toBe(true);
-    expect(rows.every((row) => row.title === 'Beber agua')).toBe(true);
+    expect(rows.every((row) => row.title === 'Beber água')).toBe(true);
     expect(rows.every((row) => row.entityType === 'habit')).toBe(true);
 
     // Idempotente: a segunda rodada não duplica nada.
@@ -895,7 +902,7 @@ describe('lembretes de hábito (I3)', () => {
     expect(after).toContain(addDays(week.to, 1));
   });
 
-  it('cumprir antes do horario cancela o do dia; desfazer nao o recria na hora (I3)', () => {
+  it('cumprir antes do horário cancela o do dia; desfazer não o recria na hora (I3)', () => {
     const habit = createHabit();
     const activity = createActivityService(core);
     refreshReminderHorizon(core, ctx);
@@ -924,7 +931,7 @@ describe('lembretes de hábito (I3)', () => {
     expect(pendingOf('habit', habit.id)).toHaveLength(30);
   });
 
-  it('arquivar remove as pendentes futuras e o aviso daquele dia nao dispara', () => {
+  it('arquivar remove as pendentes futuras e o aviso daquele dia não dispara', () => {
     const habit = createHabit();
     refreshReminderHorizon(core, ctx);
     expect(pendingOf('habit', habit.id)).toHaveLength(30);
@@ -941,7 +948,7 @@ describe('lembretes de hábito (I3)', () => {
     expect(pendingOf('habit', habit.id)).toEqual([]);
   });
 
-  it('o aviso do habito abre a tela do habito e habito excluido nao avisa', () => {
+  it('o aviso do hábito abre a tela do hábito e hábito excluído não avisa', () => {
     const habit = createHabit();
     const gone = createHabit({ title: 'Sumiu' });
     refreshReminderHorizon(core, ctx);
@@ -952,13 +959,13 @@ describe('lembretes de hábito (I3)', () => {
     const items = notifications.list(ctx, { limit: 10, unreadOnly: false }).items;
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({
-      title: 'Beber agua',
+      title: 'Beber água',
       link: `/metas/habitos/${habit.id}`,
     });
     expect(pendingOf('habit', gone.id)).toEqual([]);
   });
 
-  it('o orcamento agregado cobre habitos e eventos na mesma rodada (SEG-2-01)', () => {
+  it('o orçamento agregado cobre hábitos e eventos na mesma rodada (SEG-2-01)', () => {
     const first = createHabit();
     createHabit({ title: 'Ler', reminderTime: '07:00' });
 
@@ -966,5 +973,43 @@ describe('lembretes de hábito (I3)', () => {
     const result = refreshReminderHorizon(core, ctx, { iterationBudget: 1 });
     expect(result.iterations).toBe(1);
     expect(pendingOf('habit', first.id).length).toBeGreaterThan(0);
+  });
+
+  it('com o teto apertado cria o aviso mais próximo primeiro, de qualquer fonte (SEG-2-01)', () => {
+    const now = env.clock.now();
+    const today = formatDay(now, TZ);
+    // Evento amanhã às 09:00: o aviso mais próximo da janela.
+    const event = timedEvent(zonedDateTimeToInstant(addDays(today, 1), '09:00', TZ), [0]);
+
+    // Hábito semeado direto com início daqui a 20 dias (o serviço recusa início futuro): o
+    // primeiro aviso dele fica bem depois do evento.
+    const habitId = newId();
+    handle.db
+      .insert(habits)
+      .values({
+        id: habitId,
+        userId: ctx.userId,
+        createdAt: now,
+        updatedAt: now,
+        title: 'Beber água',
+        kind: 'check',
+        frequency: 'daily',
+        startDay: addDays(today, 20),
+        reminderTime: REMINDER_TIME,
+        position: 0,
+        revision: 1,
+      })
+      .run();
+
+    const first = refreshReminderHorizon(core, ctx, { maxPending: 1 });
+    expect(first).toMatchObject({ created: 1, capped: true, pending: 1 });
+    // A vaga é do aviso de amanhã, não do hábito daqui a 20 dias.
+    expect(pendingOf('event', event.id)).toHaveLength(1);
+    expect(pendingOf('habit', habitId)).toEqual([]);
+
+    // Com uma vaga a mais entra o hábito, e o aviso mais próximo dele — nunca um dia além.
+    const second = refreshReminderHorizon(core, ctx, { maxPending: 2 });
+    expect(second).toMatchObject({ created: 1, capped: true, pending: 2 });
+    expect(pendingOf('habit', habitId).map(dayOf)).toEqual([addDays(today, 20)]);
   });
 });
