@@ -1,10 +1,8 @@
 # Progresso da Cúpula
 
-Atualizado em 16/11/2026. Este arquivo permite retomar o trabalho em qualquer sessão.
+Atualizado em 17/11/2026. Este arquivo permite retomar o trabalho em qualquer sessão.
 
-## Estado: fase 4 (Metas e Hábitos) em andamento
-
-Contrato em `docs/contratos/fase-4.md` (commit `815538a`), perguntas respondidas (decisão 14). Construção pela onda 1 (A1 contratos).
+## Estado: fase 4 (Metas e Hábitos) concluída; próxima é a fase 5 (Finanças)
 
 ### Fase 0 (fundação): concluída
 
@@ -62,10 +60,27 @@ Contrato: `docs/contratos/fase-3.md`. Arquitetura: seção "Integração com o G
 - Spike P0 na conta real (`docs/seguranca/fase-3-spike-p0.md`), só no calendário `Cupula teste`: id de instância, `EXDATE`, "este e os próximos" e `If-Match`/`412` passaram; `409 duplicate` só no servidor falso. Achou e corrigiu um bug: "só este" sem mudar horário mandava ao Google o início da primeira ocorrência.
 - Testes no fechamento (16/11/2026): Vitest 186 arquivos / 2 753 testes verdes; e2e 172 passaram, 0 falharam, 84 pulados, em duas rodadas seguidas; specs novos `google.spec.ts` (critério de pronto contra o servidor falso + varredura S28 do `dist`) e 12 baselines de Integrações.
 
-## Próximos passos (fase 4: Metas e Hábitos)
+### Fase 4 (Metas e Hábitos): concluída
 
-1. Ler este arquivo, `docs/arquitetura.md` (seções das fases 1 a 3) e `docs/contratos/fase-3.md` como modelo de contrato.
-2. Escrever `docs/contratos/fase-4.md` no mesmo formato, com a seção de integração (decisão 10): hábitos e rotinas (ADR 0010), metas ligadas a tarefas e notas, o que aparece no calendário e na Início.
+Contrato: `docs/contratos/fase-4.md` (commit `815538a`, decisão 14). Arquitetura: seção "Metas e Hábitos (fase 4)" de `docs/arquitetura.md` (divergências contrato × código e limitações), ADR 0012, seção da fase 4 em `SECURITY.md`.
+
+- Banco: migração `0010_goals_habits` (6 tabelas, só `CREATE`). Hábito é modelo próprio: uma linha por hábito por dia local (`habit_logs`), valor 0 apaga a linha, incremento atômico por upsert. Piso de início `MIN_START_DAY = 2000-01-01`.
+- Cálculo na leitura, em módulos puros (`packages/domain/src/habits/{schedule,stats}.ts`, `goals/{progress,sources}.ts`), com fuso, `today` e `weekStartsOn` como parâmetro; sem valor denormalizado. `GET /habits/:id/stats` devolve calor, sequência, série, comparação e as taxas de semana/mês/ano prontas (a tela não recalcula).
+- Metas: numérica, por marcos e por check-in; fontes `manual` e `habit` num registro extensível (fases 5 e 6), percentual, ritmo, projeção e status; hábito removido mantém a meta e permite converter para manual.
+- Roda da Vida: áreas da vida do usuário, uma avaliação por mês (editável no mês atual e nos passados), histórico de área apagada, limpar mês com desfazer.
+- Integração: hábitos na visão Agenda e na Agenda de hoje, fora da grade por padrão (`calendar.habitsInGrid`, fonte "Hábitos" na barra lateral); lembretes de hábito com horizonte de 7 dias; busca e paleta; painel da nota; áreas da vida; exportação/importação com conferência de dono e limites; cartão "Hábitos de hoje" na Início.
+- Gráficos em SVG próprio em `packages/ui` (calor, linha, barras, radar), cada um com tabela equivalente; sem dependência nova. CSP inalterada (guarda do `@font-face` do FullCalendar importada antes do `@fullcalendar/*`, QA-4-03).
+- Desempenho (`docs/medicoes/fase-4.md`, depois das correções): stats de 3 anos em balde diário p95 13–14 ms (meta 50; eram 60–65); `GET /habits/today` com 100 hábitos p95 5,4–5,7 ms (meta 30); feed de um mês com 50 hábitos p95 ~5,8 ms (meta 80); `GET /goals` com 200 metas 6–7 consultas fixas (eram 701).
+- Segurança (`docs/seguranca/fase-4.md`): 0 crítico/alto, 1 médio, 3 baixos, 4 informativos; corrigidos ou aceitos com registro.
+- Revisão (`docs/revisao/fase-4.md`): 22 achados (2 altas); corrigidos, menos os aceitos listados nas limitações.
+- QA no Chrome (`docs/qa/fase-4.md`): 6 achados (1 alta: marco e check-in davam erro na tela); corrigidos e cobertos por teste automatizado.
+- e2e: `metas-habitos.spec.ts` (critério de pronto inteiro, celular e computador, console sem erro de CSP) e 16 baselines novas em `94-regressao-visual-metas`; 4 baselines da Início regravadas pelo cartão novo. Os servidores do e2e não leem mais as credenciais do Google do `.env` real (FIX-F) e o spec 08 espera o rótulo do sino com retry.
+- Testes no fechamento (17/11/2026): Vitest 219 arquivos / 3 283 testes verdes; e2e 202 passaram, 0 falharam, 114 pulados, em duas rodadas seguidas sem variável especial.
+
+## Próximos passos (fase 5: Finanças)
+
+1. Ler este arquivo, `docs/arquitetura.md` (seções das fases 1 a 4) e `docs/contratos/fase-4.md` como modelo de contrato.
+2. Escrever `docs/contratos/fase-5.md` no mesmo formato, com a seção de integração (decisão 10): a fonte de meta financeira no registro de fontes (I10 da fase 4), o que aparece no calendário (vencimentos) e na Início, áreas da vida, busca, exportação.
 3. Levar as perguntas ao dono, cada uma com recomendação, antes de construir.
 4. Construir em pistas paralelas, depois segurança, revisão, QA no Chrome, correções, e2e e baselines, documentação, resumo ao dono.
 
@@ -130,13 +145,14 @@ Contrato: `docs/contratos/fase-3.md`. Arquitetura: seção "Integração com o G
 - Grafo: para evitar sobreposição, alguns nós de uma cadeia ficam sem rótulo no desenho (o nome aparece no foco e na lista ao lado); o layout com poucos nós ainda espalha muito. Melhorar numa fase futura.
 - Modelos: o bloco de banco de dados dentro de um modelo mostra só a configuração, sem dados (decisão da D8).
 - Fase 2, limitações aceitas (detalhes em `docs/arquitetura.md`): sem setas dentro da grade do FullCalendar (REV-2-07; a visão de agenda é o caminho acessível); cada página do feed reexpande a janela inteira (custo limitado pelo orçamento agregado); `GET /events` pode devolver menos que o `limit`; "carregar mais" da grade e filtro por tag não exercitados pelo QA; o hash do `<style>` vazio vale para qualquer `<style>` vazio (risco baixo, em `SECURITY.md`).
-- `e2e/tests/08-notificacoes` falhou 2 vezes de forma intermitente durante a fase 2 (lê o contador do sino antes da consulta resolver); passou nas rodadas finais.
+- `e2e/tests/08-notificacoes` falhou 2 vezes de forma intermitente durante a fase 2 (lê o contador do sino antes da consulta resolver); passou nas rodadas finais. Corrigido na FIX-F da fase 4 (espera o rótulo com retry).
 - Fase 3, limitações aceitas (detalhes em `docs/arquitetura.md`): app do Google em "Testando" (reconectar a cada 7 dias); não dá para mover evento entre calendário local e do Google (o domínio não suporta); `409 duplicate` verificado só no servidor falso; LWW de ocorrência sem fila exigiria interface maior (REV-3-06, segunda metade); risco residual de página dominada por descrição gigante (SEG-3-02); com a conta desconectada, editar evento do espelho deixa envio pendente até reconectar (SEG-3-06).
+- Fase 4, limitações aceitas (detalhes em `docs/arquitetura.md`): tetos respondem `409`, não `400/422` (REV-4-05); `LifeWheelService.get` sem rota (REV-4-22); `completed_at` de meta por hábito gravado na leitura (REV-4-16); importação não confere o tipo do hábito em `habit_logs` (valor de caixa acima de 1 passa até a próxima escrita); detalhe do hábito ainda faz duas chamadas de `stats` e lê a lista de metas para filtrar as ligadas (REV-4-21); comentário de `HabitsService.archive` desatualizado; mudar a meta diária recalcula o passado; o QA no Chrome não refez os roteiros depois das correções (cobertas por teste e pelo e2e); leitor de tela real e larguras de 768–1024 px não medidos.
 - Métodos de serviço sem rota nem tela (REV-1-14): mapeados em `docs/revisao/fase-1.md`, ficam para as fases que os usarem.
 
 ## Próximas fases
 
-4 Metas e Hábitos · 5 Finanças · 6 Projetos · 7 Pessoas (CRM) · 8 Viagens · 9 Quadro dos Sonhos · 10 Início, busca, diário, revisão semanal · 11 MCP e chat · 12 Automações e integrações · 13 Módulos extras e insights · 14 Auditoria final, Tauri e documentação.
+5 Finanças · 6 Projetos · 7 Pessoas (CRM) · 8 Viagens · 9 Quadro dos Sonhos · 10 Início, busca, diário, revisão semanal · 11 MCP e chat · 12 Automações e integrações · 13 Módulos extras e insights · 14 Auditoria final, Tauri e documentação.
 
 ## Ideias futuras
 
@@ -146,4 +162,7 @@ Contrato: `docs/contratos/fase-3.md`. Arquitetura: seção "Integração com o G
 - Navegação por setas dentro da grade do calendário, se o FullCalendar permitir no futuro.
 - Mover evento entre calendário local e do Google (hoje o campo fica só leitura nesse caso).
 - Publicação de mão única das rotinas no Google e "enviar ao Google" de tarefas e lembretes (decisão 12; fase 12).
+- Fase 4: `GET /goals?habitId=` para o detalhe do hábito não ler a lista inteira de metas; endpoint leve só de taxas.
+- Fase 4: retrospectiva anual "Meu ano", cartão "Metas em andamento" na Início, conquistas, hábitos "negativos", histórico da meta diária do hábito (hoje mudar a meta recalcula o passado).
+- Fase 4: notificação do sistema operacional para lembretes de hábito (hoje só o sino, com o cofre aberto).
 - Exercitar o `409 duplicate` na conta real com uma falha de rede simulada, se algum dia fizer falta.
