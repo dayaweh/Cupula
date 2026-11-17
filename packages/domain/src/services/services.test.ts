@@ -693,6 +693,7 @@ describe('preferências', () => {
         hiddenSources: [],
         defaultCalendarId: null,
         timeZone: null,
+        habitsInGrid: false,
       },
     });
     const patched = services.settings.patch(ctx, { theme: 'dark', backup: { keep: 3 } });

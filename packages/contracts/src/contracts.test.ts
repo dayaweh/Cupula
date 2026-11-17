@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   activityListQuerySchema,
+  calendarSettingsSchema,
   changePasswordInputSchema,
   cursorQuerySchema,
   daySchema,
@@ -227,6 +228,19 @@ describe('settings', () => {
     expect(DEFAULT_SETTINGS.calendar.hiddenSources).toEqual([]);
     expect(DEFAULT_SETTINGS.calendar.defaultCalendarId).toBeNull();
     expect(DEFAULT_SETTINGS.calendar.timeZone).toBeNull();
+    // Fase 4 (REV-4-12): `habitsInGrid` é explícito e desligado por padrão.
+    expect(DEFAULT_SETTINGS.calendar.habitsInGrid).toBe(false);
+    expect(settingsSchema.parse(DEFAULT_SETTINGS).calendar).toHaveProperty('habitsInGrid', false);
+  });
+
+  it('completa `habitsInGrid` em bloco antigo e o mantém na leitura', () => {
+    const parsed = calendarSettingsSchema.parse({
+      weekStartsOn: 3,
+      hiddenSources: ['routines'],
+      defaultCalendarId: null,
+      timeZone: null,
+    });
+    expect(parsed.habitsInGrid).toBe(false);
   });
 
   it('o bloco calendar aceita fuso editável e recusa valores fora do contrato', () => {
@@ -240,10 +254,12 @@ describe('settings', () => {
     ).toBe(true);
     expect(settingsPatchSchema.safeParse({ calendar: { weekStartsOn: 7 } }).success).toBe(false);
     expect(settingsPatchSchema.safeParse({ calendar: { weekStartsOn: 1.5 } }).success).toBe(false);
-    // Fase 4: "Hábitos" é fonte do feed e pode ser escondida na grade (decisão 14).
+    // Fase 4 (REV-4-12): a fonte de hábitos só é controlada por `habitsInGrid`; a visão
+    // Agenda sempre mostra. `hiddenSources` recusa a fonte, em vez de aceitar as duas formas.
     expect(settingsPatchSchema.safeParse({ calendar: { hiddenSources: ['habits'] } }).success).toBe(
-      true,
+      false,
     );
+    expect(settingsPatchSchema.safeParse({ calendar: { habitsInGrid: true } }).success).toBe(true);
     expect(
       settingsPatchSchema.safeParse({ calendar: { hiddenSources: ['habitos'] } }).success,
     ).toBe(false);

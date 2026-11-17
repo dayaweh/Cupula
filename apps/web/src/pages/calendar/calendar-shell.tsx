@@ -1409,7 +1409,7 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
    * própria (`calendar.habitsInGrid`), não `hiddenSources`: esconder a fonte apagaria o
    * hábito de todas as visões.
    */
-  const habitsInGrid = calendarSettings.habitsInGrid === true;
+  const habitsInGrid = calendarSettings.habitsInGrid;
   const showHabits = view === 'agenda' || habitsInGrid;
 
   const visibleSources = useMemo(
@@ -1775,6 +1775,11 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
           void navigate(
             `/calendario/rotinas?rotina=${encodeURIComponent(occurrence.id)}&dia=${day}`,
           );
+          return;
+        // Fase 4 (I1, QA-4-02): o hábito da agenda abre o detalhe, como na Início. O provedor
+        // não monta `meta.link`, então o destino é o id do próprio hábito.
+        case 'habit':
+          void navigate(`/metas/habitos/${encodeURIComponent(occurrence.id)}`);
           return;
         case 'reminder': {
           const pageId = occurrence.meta.pageId;

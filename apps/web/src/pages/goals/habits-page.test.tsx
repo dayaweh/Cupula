@@ -203,6 +203,27 @@ describe('arquivar, apagar e reordenar', () => {
     });
   });
 
+  it('os botões de ícone da lista têm 44 px de altura no celular (REV-4-17)', async () => {
+    const api = new FakeApi().install();
+    api.addHabit('Manhã', { kind: 'check' });
+    api.addHabit('Noite', { kind: 'check' });
+
+    renderHabits(api);
+
+    for (const name of [
+      'Editar Manhã',
+      'Arquivar Manhã',
+      'Apagar Manhã',
+      'Mover Noite para cima',
+      'Mover Manhã para baixo',
+    ]) {
+      const button = await screen.findByRole('button', { name });
+      // O `IconButton` padrão é `size-control-md` (38 px); no toque o mínimo é 44 × 44.
+      expect(button).toHaveClass('max-sm:min-h-11');
+      expect(button).toHaveClass('max-sm:min-w-11');
+    }
+  });
+
   it('erro de rede vira estado com tentar de novo', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();

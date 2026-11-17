@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+﻿import { describe, expect, it } from 'vitest';
 import { FakeApi } from './fake-api.ts';
 
 /*
@@ -214,7 +214,12 @@ describe('fake-api: Google como o servidor (REV-3-17)', () => {
 
 interface HabitTodayBody {
   day: string;
-  items: { value: number; done: boolean; week: { done: number; target: number } }[];
+  items: {
+    habitId: string;
+    value: number;
+    done: boolean;
+    week: { done: number; target: number };
+  }[];
 }
 
 interface HabitStatsBody {
@@ -296,7 +301,7 @@ describe('fake-api: hábitos (fase 4, seção 5.1)', () => {
     expect(empty.status).toBe(400);
   });
 
-  it('devolve 409 de revisão e arquivar tira o hábito do dia', async () => {
+  it('devolve 409 de revisão e o dia do arquivamento ainda conta (2.4)', async () => {
     const api = new FakeApi().install();
     const habit = api.addHabit('Ler');
 
@@ -315,10 +320,17 @@ describe('fake-api: hábitos (fase 4, seção 5.1)', () => {
     expect(body.error.details.currentRevision).toBe(2);
 
     await request('POST', `/habits/${habit.id}/archive`);
-    const today = (await (
+    // O dia do arquivamento ainda é agendado, como no serviço (2.4 e REV-4-13).
+    const sameDay = (await (
       await request('GET', '/habits/today?day=2026-11-13')
     ).json()) as HabitTodayBody;
-    expect(today.items).toEqual([]);
+    expect(sameDay.items.map((item) => item.habitId)).toEqual([habit.id]);
+    // Do dia seguinte em diante, não.
+    api.now = Date.UTC(2026, 10, 14, 15, 0);
+    const nextDay = (await (
+      await request('GET', '/habits/today?day=2026-11-14')
+    ).json()) as HabitTodayBody;
+    expect(nextDay.items).toEqual([]);
     expect((await request('GET', '/habits')).status).toBe(200);
   });
 
@@ -417,8 +429,12 @@ describe('fake-api: metas (fase 4, seção 5.2)', () => {
     const api = new FakeApi().install();
     const goal = api.addGoal('Reforma', { kind: 'milestones' });
     const first = await request('POST', `/goals/${goal.id}/milestones`, { title: 'Cozinha' });
-    expect(first.status).toBe(201);
-    const milestone = (await first.json()) as { id: string };
+    // O servidor responde 200 com o detalhe da meta, não o marco isolado (5.2).
+    expect(first.status).toBe(200);
+    const firstBody = (await first.json()) as GoalDetailBody;
+    expect(firstBody.milestones.map((item) => item.title)).toEqual(['Cozinha']);
+    const milestone = firstBody.milestones[0];
+    if (milestone === undefined) throw new Error('O fake não devolveu o marco criado.');
     await request('POST', `/goals/${goal.id}/milestones`, { title: 'Banheiro' });
 
     const empty = (await (
@@ -426,7 +442,12 @@ describe('fake-api: metas (fase 4, seção 5.2)', () => {
     ).json()) as GoalProgressBody;
     expect(empty.percent).toBe(0);
 
-    await request('PATCH', `/goals/${goal.id}/milestones/${milestone.id}`, { done: true });
+    const patched = await request('PATCH', `/goals/${goal.id}/milestones/${milestone.id}`, {
+      done: true,
+    });
+    expect(patched.status).toBe(200);
+    const patchedBody = (await patched.json()) as GoalDetailBody;
+    expect(patchedBody.milestones.find((item) => item.id === milestone.id)?.doneAt).not.toBeNull();
     const half = (await (
       await request('GET', `/goals/${goal.id}/progress`)
     ).json()) as GoalProgressBody;
@@ -491,9 +512,13 @@ describe('fake-api: Roda da Vida (fase 4, seção 5.3)', () => {
     expect(month.scores.map((score) => score.lifeAreaName)).toEqual(['Saúde', 'Carreira']);
 
     const listed = (await (await request('GET', '/life-wheel?from=2026-01&to=2026-11')).json()) as {
-      items: { month: string }[];
+      items: { month: string; scores: unknown[] }[];
     };
-    expect(listed.items.map((item) => item.month)).toEqual(['2026-11']);
+    // O serviço devolve todos os meses do intervalo; o vazio significa "não avaliado".
+    expect(listed.items).toHaveLength(11);
+    expect(listed.items[0]).toEqual({ month: '2026-01', scores: [] });
+    expect(listed.items.at(-1)?.month).toBe('2026-11');
+    expect(listed.items.at(-1)?.scores).toHaveLength(2);
 
     expect((await request('PUT', '/life-wheel/2026-12', { scores: [] })).status).toBe(400);
     expect((await request('GET', '/life-wheel?from=2026-11&to=2026-10')).status).toBe(400);
@@ -592,5 +617,182 @@ describe('fake-api: desfazer a exclusão do hábito (fase 4, I8)', () => {
     const list = await request('GET', '/habits');
     const listBody = (await list.json()) as { items: { id: string }[] };
     expect(listBody.items.map((item) => item.id)).toEqual([habit.id]);
+  });
+});
+
+/* ------------------------------------------------------------------------------------------------
+ * Fase 4: o fake alinhado ao servidor (REV-4-13)
+ * ---------------------------------------------------------------------------------------------- */
+
+describe('fake-api: desfazer da meta e dos itens dela (fase 4, I8)', () => {
+  function entryOf(
+    items: { id: string; action: string; entityType: string; entityId: string }[],
+    action: string,
+    entityType: string,
+    entityId: string,
+  ) {
+    return items.find(
+      (item) =>
+        item.action === action && item.entityType === entityType && item.entityId === entityId,
+    );
+  }
+
+  async function page(): Promise<{
+    items: { id: string; action: string; entityType: string; entityId: string }[];
+  }> {
+    return (await (await request('GET', '/activity?limit=50')).json()) as {
+      items: { id: string; action: string; entityType: string; entityId: string }[];
+    };
+  }
+
+  it('a meta excluída volta com marcos e check-ins pelo desfazer', async () => {
+    const api = new FakeApi().install();
+    const goal = api.addGoal('Ler 600 páginas', { startValue: 0, targetValue: 600 });
+    api.addGoalCheckin(goal.id, '2026-11-12', 200);
+    const milestone = api.addGoalMilestone(goal.id, 'Primeiro capítulo');
+
+    const deleted = await request('DELETE', `/goals/${goal.id}`);
+    expect(deleted.status).toBe(200);
+    expect(api.goals[0]?.deletedAt).not.toBeNull();
+
+    const entry = entryOf((await page()).items, 'delete', 'goal', goal.id);
+    if (entry === undefined) throw new Error('O fake não registrou a exclusão da meta.');
+    expect((await request('POST', `/activity/${entry.id}/undo`)).status).toBe(200);
+
+    expect(api.goals[0]?.deletedAt).toBeNull();
+    const detail = (await (await request('GET', `/goals/${goal.id}`)).json()) as GoalDetailBody;
+    expect(detail.checkins).toHaveLength(1);
+    expect(detail.milestones.map((item) => item.id)).toEqual([milestone.id]);
+  });
+
+  it('desfaz check-in criado e marco criado/alterado/excluído', async () => {
+    const api = new FakeApi().install();
+    const goal = api.addGoal('Reforma', { kind: 'milestones' });
+    const numeric = api.addGoal('Páginas', { startValue: 0, targetValue: 600 });
+
+    // Check-in criado: desfazer apaga o registro.
+    await request('POST', `/goals/${numeric.id}/checkins`, { day: '2026-11-13', value: 10 });
+    const checkinEntry = (await page()).items.find(
+      (item) => item.action === 'create' && item.entityType === 'goal_checkin',
+    );
+    if (checkinEntry === undefined) throw new Error('Sem check-in no log.');
+    await request('POST', `/activity/${checkinEntry.id}/undo`);
+    expect(api.goalCheckins[0]?.deletedAt).not.toBeNull();
+
+    // Marco criado: desfazer apaga; marco alterado: desfazer devolve o título anterior.
+    const created = await request('POST', `/goals/${goal.id}/milestones`, { title: 'Piso' });
+    const createdBody = (await created.json()) as GoalDetailBody;
+    if (createdBody.milestones[0] === undefined) throw new Error('Sem marco criado.');
+    const createEntry = (await page()).items.find(
+      (item) => item.action === 'create' && item.entityType === 'goal_milestone',
+    );
+    if (createEntry === undefined) throw new Error('Sem criação de marco no log.');
+    await request('POST', `/activity/${createEntry.id}/undo`);
+    expect(api.goalMilestones.find((item) => item.id === createEntry.entityId)?.deletedAt).not.toBe(
+      null,
+    );
+
+    const second = await request('POST', `/goals/${goal.id}/milestones`, { title: 'Telhado' });
+    const secondBody = (await second.json()) as GoalDetailBody;
+    const milestoneId = secondBody.milestones.find((item) => item.title === 'Telhado')?.id;
+    if (milestoneId === undefined) throw new Error('Sem segundo marco.');
+    await request('PATCH', `/goals/${goal.id}/milestones/${milestoneId}`, {
+      title: 'Telhado novo',
+    });
+    const updateEntry = (await page()).items.find(
+      (item) =>
+        item.action === 'update' &&
+        item.entityType === 'goal_milestone' &&
+        item.entityId === milestoneId,
+    );
+    if (updateEntry === undefined) throw new Error('Sem alteração de marco no log.');
+    await request('POST', `/activity/${updateEntry.id}/undo`);
+    expect(api.goalMilestones.find((item) => item.id === milestoneId)?.title).toBe('Telhado');
+
+    // Marco excluído: desfazer o traz de volta.
+    await request('DELETE', `/goals/${goal.id}/milestones/${milestoneId}`);
+    const deleteEntry = (await page()).items.find(
+      (item) =>
+        item.action === 'delete' &&
+        item.entityType === 'goal_milestone' &&
+        item.entityId === milestoneId,
+    );
+    if (deleteEntry === undefined) throw new Error('Sem exclusão de marco no log.');
+    await request('POST', `/activity/${deleteEntry.id}/undo`);
+    expect(api.goalMilestones.find((item) => item.id === milestoneId)?.deletedAt).toBeNull();
+  });
+});
+
+describe('fake-api: estatística e meta alinhadas ao serviço (REV-4-13)', () => {
+  it('o recorde olha todo o histórico, não só 12 meses', async () => {
+    const api = new FakeApi().install();
+    const habit = api.addHabit('Caminhada', {
+      kind: 'check',
+      startDay: '2022-01-01',
+    });
+    // 200 dias seguidos há mais de três anos.
+    for (let index = 0; index < 200; index += 1) {
+      const day = new Date(Date.UTC(2022, 0, 1 + index)).toISOString().slice(0, 10);
+      api.addHabitLog(habit.id, day, 1);
+    }
+
+    const stats = (await (
+      await request('GET', `/habits/${habit.id}/stats?from=2026-11-01&to=2026-11-13&bucket=day`)
+    ).json()) as HabitStatsBody;
+    expect(stats.streak.best).toBe(200);
+  });
+
+  it('o valor atual manual é o último por dia, não o último criado', async () => {
+    const api = new FakeApi().install();
+    const goal = api.addGoal('Páginas', { startValue: 0, targetValue: 600 });
+    // Criado depois, mas de um dia anterior: não pode valer mais que o do dia 13.
+    api.addGoalCheckin(goal.id, '2026-11-13', 50);
+    api.addGoalCheckin(goal.id, '2026-11-10', 500);
+
+    const detail = (await (await request('GET', `/goals/${goal.id}`)).json()) as GoalDetailBody;
+    expect(detail.progress.currentValue).toBe(50);
+  });
+
+  it('a taxa semanal usa a meta proporcional da semana', async () => {
+    const api = new FakeApi().install();
+    // Semana completa (domingo a sábado) para a meta não ser proporcional a dias cobertos.
+    api.now = Date.UTC(2026, 10, 15, 15, 0);
+    const habit = api.addHabit('Corrida', {
+      kind: 'check',
+      frequency: 'weekly',
+      timesPerWeek: 4,
+      startDay: '2026-11-08',
+    });
+    // Três dias cumpridos de quatro pedidos na semana 08–14/11.
+    for (const day of ['2026-11-09', '2026-11-10', '2026-11-11']) {
+      api.addHabitLog(habit.id, day, 1);
+    }
+
+    const stats = (await (
+      await request('GET', `/habits/${habit.id}/stats?from=2026-11-08&to=2026-11-14&bucket=day`)
+    ).json()) as HabitStatsBody;
+    expect(stats.period.done).toBe(3);
+    expect(stats.period.scheduled).toBe(4);
+    expect(stats.period.rate).toBe(0.75);
+  });
+
+  it('marco e check-in devolvem o detalhe da meta, como o servidor', async () => {
+    const api = new FakeApi().install();
+    const goal = api.addGoal('Reforma', { kind: 'milestones' });
+    const milestone = await request('POST', `/goals/${goal.id}/milestones`, { title: 'Piso' });
+    expect(milestone.status).toBe(200);
+    const milestoneBody = (await milestone.json()) as GoalDetailBody;
+    expect(milestoneBody.id).toBe(goal.id);
+    expect(milestoneBody.milestones).toHaveLength(1);
+
+    const numeric = api.addGoal('Páginas', { startValue: 0, targetValue: 600 });
+    const checkin = await request('POST', `/goals/${numeric.id}/checkins`, {
+      day: '2026-11-13',
+      value: 120,
+    });
+    expect(checkin.status).toBe(200);
+    const checkinBody = (await checkin.json()) as GoalDetailBody;
+    expect(checkinBody.id).toBe(numeric.id);
+    expect(checkinBody.progress.currentValue).toBe(120);
   });
 });

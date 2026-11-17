@@ -44,10 +44,20 @@ export type BackupSettings = z.infer<typeof backupSettingsSchema>;
  * usuário não trocou o padrão do produto.
  */
 const weekStartsOnSchema = z.int().min(0).max(6);
+/**
+ * Fontes que a barra lateral do calendário pode esconder. "Hábitos" **não** entra: a fonte
+ * tem um controle próprio (`habitsInGrid`, decisão 14), que só vale para a grade — a visão
+ * Agenda sempre mostra o hábito. Aceitar as duas formas daria dois caminhos contraditórios
+ * para "esconder hábitos" (REV-4-12).
+ */
 const hiddenSourcesSchema = z
   .array(agendaSourceIdSchema)
   .max(LIMITS.agendaSources)
   .refine((sources) => new Set(sources).size === sources.length, 'Fonte repetida.')
+  .refine(
+    (sources) => !sources.includes('habits'),
+    'Hábitos na grade são controlados por habitsInGrid, e a visão Agenda sempre os mostra.',
+  )
   .readonly();
 
 const calendarFields = {
@@ -58,13 +68,14 @@ const calendarFields = {
   /**
    * Hábitos na grade de mês/semana/dia (fase 4, decisão 14, pergunta 1). Fora da grade por
    * padrão; a visão Agenda (lista) e a Agenda de hoje mostram sempre. É preferência própria,
-   * **não** `hiddenSources`: esconder a fonte apagaria o hábito de todas as visões.
+   * **não** `hiddenSources`: a fonte de hábitos só é controlada por este campo, e a Agenda
+   * sempre a mostra (REV-4-12).
    *
-   * O valor `false` é o padrão e não é gravado nem devolvido na leitura, como o fuso igual ao
-   * padrão do produto (3.6): ausente quer dizer desligado, e o campo só ocupa espaço quando
-   * alguém liga a fonte na grade. Isso mantém as preferências antigas legíveis sem migração.
+   * O campo é **explícito**: a leitura sempre traz o booleano (`false` por padrão), como o
+   * resto do bloco. Blocos gravados antes da fase 4, sem o campo, continuam legíveis porque
+   * ele tem padrão `false` no schema.
    */
-  habitsInGrid: z.boolean().optional(),
+  habitsInGrid: z.boolean().default(false),
 };
 
 export const calendarSettingsSchema = z.strictObject(calendarFields);

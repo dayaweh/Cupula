@@ -7,6 +7,8 @@ import { useGoals } from '../../api/goals-hooks.ts';
 import { LoadError, LoadingRows } from '../query-state.tsx';
 import { GoalStatusBadge } from './habit-goal-status.tsx';
 import { HabitQuickLog } from './habit-quick-log.tsx';
+import { todayInZone } from './habit-date.ts';
+import { useUserTimeZone } from './habit-time-zone.ts';
 
 /*
  * Aba **Hoje** de Metas e Hábitos (contrato da fase 4, seções 7.1, 7.3 e 7.4).
@@ -15,12 +17,17 @@ import { HabitQuickLog } from './habit-quick-log.tsx';
  * desfazer); do outro, o resumo das metas ativas — título, percentual e status calculado pelo
  * servidor (2.6) —, cada uma com o caminho para o detalhe. É a tela do critério de pronto:
  * registrar pela Início ou daqui é o mesmo serviço e as duas telas andam juntas (I2).
+ *
+ * O dia é o do fuso do usuário e a chave canônica de `['habits','today',dia]` (REV-4-03 e
+ * REV-4-20): o toque aplica o valor no mesmo retrato que a tela lê.
  */
 
 export function GoalsTodayPage() {
   const t = useT();
   const navigate = useNavigate();
-  const today = useHabitToday();
+  const timeZone = useUserTimeZone();
+  const day = todayInZone(timeZone);
+  const today = useHabitToday(day);
   const goals = useGoals();
 
   const items = today.data?.items ?? [];

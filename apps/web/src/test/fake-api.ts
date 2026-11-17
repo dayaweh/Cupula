@@ -955,6 +955,12 @@ export class FakeApi {
   goalMilestones: FakeGoalMilestoneRecord[] = [];
   goalCheckins: FakeGoalCheckinRecord[] = [];
   lifeWheelScores: FakeLifeWheelScoreRecord[] = [];
+  /** Retrato do desfazer da fase 4 (I8): marco alterado e o mês anterior da Roda. */
+  #milestoneUndo = new Map<
+    string,
+    { title: string; dueDay: string | null; doneAt: number | null; deletedAt: number | null }
+  >();
+  #lifeWheelUndo = new Map<string, FakeLifeWheelScoreRecord[]>();
   /** Fase 3: conexão, calendários remotos, conflitos e contadores do Google (5.1). */
   google: FakeGoogleState = {
     configured: true,
@@ -1398,7 +1404,7 @@ export class FakeApi {
     return this.#goalSummary(record);
   }
 
-  /** Registro manual de progresso (2.6); vale o último por `createdAt`. */
+  /** Registro manual de progresso (2.6); vale o último por `day` e depois por `createdAt`. */
   addGoalCheckin(
     goalId: string,
     day: string,
@@ -2490,31 +2496,81 @@ export class FakeApi {
     };
   }
 
+  /**
+   * Período fechado (`from`..`to`) como no serviço: recorte em `start_day`, hoje e o dia do
+   * arquivamento; soma de valores e taxa. Em `weekly`, a taxa é proporcional por semana
+   * (`times_per_week × dias cobertos ÷ 7`), como em `completionRate` (2.5); a semana do fake
+   * começa no domingo, que é o padrão de `weekStartsOn`.
+   */
   #habitPeriod(record: FakeHabitRecord, from: string, to: string): HabitPeriod {
+    const today = dayOf(this.now);
+    const archived = record.archivedAt === null ? null : dayOf(record.archivedAt);
+    const start = from > record.startDay ? from : record.startDay;
+    const upTo = to < today ? to : today;
+    const end = archived !== null && archived < upTo ? archived : upTo;
+    if (start > end) {
+      return { from, to, value: 0, scheduled: 0, done: 0, rate: 0 };
+    }
+
+    if (record.frequency === 'weekly') {
+      const target = record.timesPerWeek ?? 7;
+      let weight = 0;
+      let achieved = 0;
+      let value = 0;
+      let weekStart = shiftDay(start, -weekdayOf(start));
+      while (weekStart <= end) {
+        const weekFrom = weekStart > start ? weekStart : start;
+        const weekEnd = shiftDay(weekStart, 6);
+        const weekTo = weekEnd < end ? weekEnd : end;
+        const covered = daysBetweenDays(weekFrom, weekTo) + 1;
+        const proportionalTarget = (target * covered) / 7;
+        let doneDays = 0;
+        for (let day = weekFrom; day <= weekTo; day = shiftDay(day, 1)) {
+          const dayValue = this.#habitValue(record.id, day);
+          value += dayValue;
+          if (this.#habitDone(record, dayValue)) doneDays += 1;
+        }
+        weight += proportionalTarget;
+        achieved += Math.min(doneDays, proportionalTarget);
+        weekStart = shiftDay(weekStart, 7);
+      }
+      return {
+        from,
+        to,
+        value: Math.round(value * 1_000) / 1_000,
+        scheduled: Math.round(weight),
+        done: Math.round(achieved),
+        rate: weight === 0 ? 0 : Math.min(1, achieved / weight),
+      };
+    }
+
     let value = 0;
     let scheduled = 0;
     let done = 0;
-    for (const log of this.habitLogs) {
-      if (log.habitId !== record.id || log.day < from || log.day > to) continue;
-      value += log.value;
-    }
-    for (let day = from; day <= to; day = shiftDay(day, 1)) {
+    for (let day = start; day <= end; day = shiftDay(day, 1)) {
+      const dayValue = this.#habitValue(record.id, day);
+      value += dayValue;
       if (!this.#habitScheduled(record, day)) continue;
       scheduled += 1;
-      if (this.#habitDone(record, this.#habitValue(record.id, day))) done += 1;
+      if (this.#habitDone(record, dayValue)) done += 1;
     }
-    return { from, to, value, scheduled, done, rate: scheduled === 0 ? 0 : done / scheduled };
+    return {
+      from,
+      to,
+      value: Math.round(value * 1_000) / 1_000,
+      scheduled,
+      done,
+      rate: scheduled === 0 ? 0 : done / scheduled,
+    };
   }
 
   /**
-   * Sequência atual e recorde na unidade da frequência (2.5). O fake calcula sobre os últimos
-   * doze meses de calor: fora da janela o histórico não é explorado, como no teto de 6.3.
+   * Sequência atual e recorde na unidade da frequência (2.5 e REV-4-19). O fake percorre todo o
+   * histórico (`start_day` até o dia pedido), como o servidor, que lê o histórico inteiro só
+   * para a sequência e o recorde.
    */
   #habitStreak(record: FakeHabitRecord, to: string): HabitStats['streak'] {
-    const first =
-      record.startDay > shiftDay(to, -(HABIT_HEATMAP_DAYS - 1))
-        ? record.startDay
-        : shiftDay(to, -(HABIT_HEATMAP_DAYS - 1));
+    const first = record.startDay;
 
     if (record.frequency === 'weekly') {
       const target = record.timesPerWeek ?? 1;
@@ -2683,7 +2739,11 @@ export class FakeApi {
           : logs.reduce((sum, item) => sum + item.value, 0);
       return start + metric;
     }
-    const last = [...checkins].sort((a, b) => a.createdAt - b.createdAt).at(-1);
+    // Fonte `manual` (2.6 e REV-4-13): vale o último por `day` e, no mesmo dia, por
+    // `created_at` — não o último criado em qualquer dia.
+    const last = [...checkins]
+      .sort((a, b) => a.day.localeCompare(b.day) || a.createdAt - b.createdAt)
+      .at(-1);
     return last?.value ?? start;
   }
 
@@ -4166,6 +4226,41 @@ export class FakeApi {
         const record = this.habits.find((item) => item.id === entry.entityId);
         if (record !== undefined) record.deletedAt = null;
       }
+      if (entry.entityType === 'goal') {
+        // Meta excluída volta com marcos e check-ins intactos (2.6 e I8).
+        const record = this.goals.find((item) => item.id === entry.entityId);
+        if (record !== undefined) {
+          record.deletedAt = entry.action === 'create' ? this.now : null;
+        }
+      }
+      if (entry.entityType === 'goal_checkin') {
+        // Criar registro desfaz apagando-o; apagar desfaz restaurando-o (I8).
+        const checkin = this.goalCheckins.find((item) => item.id === entry.entityId);
+        if (checkin !== undefined) {
+          checkin.deletedAt = entry.action === 'create' ? this.now : null;
+        }
+      }
+      if (entry.entityType === 'goal_milestone') {
+        const milestone = this.goalMilestones.find((item) => item.id === entry.entityId);
+        if (milestone !== undefined) {
+          if (entry.action === 'create') milestone.deletedAt = this.now;
+          else if (entry.action === 'delete') milestone.deletedAt = null;
+          else if (entry.action === 'update') {
+            const before = this.#milestoneUndo.get(entry.id);
+            if (before !== undefined) Object.assign(milestone, before);
+          }
+        }
+      }
+      if (entry.entityType === 'life_wheel_month') {
+        // O desfazer devolve o mês inteiro, como o `PUT` substitui o mês inteiro (4.4).
+        const before = this.#lifeWheelUndo.get(entry.id);
+        if (before !== undefined) {
+          this.lifeWheelScores = [
+            ...this.lifeWheelScores.filter((item) => item.month !== entry.entityId),
+            ...before.map((item) => ({ ...item })),
+          ];
+        }
+      }
       if (entry.entityType === 'event_occurrence') {
         // QA-2-15: o desfazer devolve a ocorrência ao estado anterior — sem exceção, quando
         // o gesto criou uma —, em vez de gravar uma segunda mudança idêntica à série.
@@ -5020,10 +5115,9 @@ export class FakeApi {
       const day = parsed.data.day ?? dayOf(this.now);
       if (instantOfDay(day) === null) return fail(400, 'validation_error', 'Dia inválido.');
       const items = this.habits
-        .filter(
-          (item) =>
-            item.deletedAt === null && item.archivedAt === null && this.#habitScheduled(item, day),
-        )
+        // O dia do arquivamento ainda conta (2.4): `#habitScheduled` já exclui só os dias
+        // seguintes. Filtrar `archivedAt === null` tirava o hábito no próprio dia (REV-4-13).
+        .filter((item) => item.deletedAt === null && this.#habitScheduled(item, day))
         .sort((a, b) => a.position - b.position || a.createdAt - b.createdAt)
         .map((item) => this.#habitTodayItem(item, day));
       return ok({ day, items });
@@ -5349,17 +5443,9 @@ export class FakeApi {
         };
         this.goalCheckins.push(checkin);
         this.log('create', 'goal_checkin', checkin.id, 'Progresso registrado');
-        return ok(
-          {
-            id: checkin.id,
-            goalId: checkin.goalId,
-            day: checkin.day,
-            value: checkin.value,
-            note: checkin.note,
-            createdAt: checkin.createdAt,
-          },
-          201,
-        );
+        // O servidor devolve o detalhe da meta (5.2), não o check-in: o cliente aplica o
+        // progresso novo no cache (REV-4-13 e FIX-W1).
+        return ok(this.#goalDetail(record));
       }
 
       if (method === 'DELETE' && goalCheckinMatch[2] !== undefined) {
@@ -5370,7 +5456,7 @@ export class FakeApi {
         if (!checkin) return fail(404, 'not_found', 'Registro não encontrado.');
         checkin.deletedAt = this.now;
         this.log('delete', 'goal_checkin', checkin.id, 'Registro removido');
-        return ok({ ok: true });
+        return ok(this.#goalDetail(record));
       }
 
       return fail(404, 'not_found', 'Rota não encontrada.');
@@ -5422,17 +5508,8 @@ export class FakeApi {
         };
         this.goalMilestones.push(milestone);
         this.log('create', 'goal_milestone', milestone.id, 'Marco criado');
-        return ok(
-          {
-            id: milestone.id,
-            goalId: milestone.goalId,
-            title: milestone.title,
-            dueDay: milestone.dueDay,
-            doneAt: milestone.doneAt,
-            position: milestone.position,
-          },
-          201,
-        );
+        // O servidor devolve o detalhe da meta (5.2), com o marco novo na lista.
+        return ok(this.#goalDetail(record));
       }
 
       if (goalMilestoneMatch[2] !== undefined && method === 'PATCH') {
@@ -5445,20 +5522,24 @@ export class FakeApi {
         if (!milestone) return fail(404, 'not_found', 'Marco não encontrado.');
         const parsed = goalMilestoneUpdateInputSchema.safeParse(body);
         if (!parsed.success) return fail(400, 'validation_error', 'Marco inválido.');
+        // Retrato para o desfazer (I8): o servidor restaura o marco anterior.
+        const before = {
+          title: milestone.title,
+          dueDay: milestone.dueDay,
+          doneAt: milestone.doneAt,
+          deletedAt: milestone.deletedAt,
+        };
         if (parsed.data.title !== undefined) milestone.title = parsed.data.title;
         if (parsed.data.dueDay !== undefined) milestone.dueDay = parsed.data.dueDay;
         if (parsed.data.done !== undefined) {
           milestone.doneAt = parsed.data.done ? (milestone.doneAt ?? this.now) : null;
         }
         record.updatedAt = this.now;
-        return ok({
-          id: milestone.id,
-          goalId: milestone.goalId,
-          title: milestone.title,
-          dueDay: milestone.dueDay,
-          doneAt: milestone.doneAt,
-          position: milestone.position,
-        });
+        this.#milestoneUndo.set(
+          this.log('update', 'goal_milestone', milestone.id, 'Marco alterado').id,
+          before,
+        );
+        return ok(this.#goalDetail(record));
       }
 
       if (goalMilestoneMatch[2] !== undefined && method === 'DELETE') {
@@ -5472,7 +5553,7 @@ export class FakeApi {
         milestone.deletedAt = this.now;
         record.updatedAt = this.now;
         this.log('delete', 'goal_milestone', milestone.id, 'Marco removido');
-        return ok({ ok: true });
+        return ok(this.#goalDetail(record));
       }
 
       return fail(404, 'not_found', 'Rota não encontrada.');
@@ -5564,9 +5645,10 @@ export class FakeApi {
       });
       if (!parsed.success) return fail(400, 'validation_error', 'Intervalo da Roda inválido.');
       const items: LifeWheelMonth[] = [];
+      // O serviço devolve **todos** os meses do intervalo, inclusive os sem nota: o mês vazio
+      // é a resposta de "ainda não avaliado" (REV-4-13).
       for (let month = parsed.data.from; month <= parsed.data.to; month = shiftMonth(month, 1)) {
-        const entry = this.#lifeWheelMonth(month);
-        if (entry.scores.length > 0) items.push(entry);
+        items.push(this.#lifeWheelMonth(month));
       }
       return ok({ items });
     }
@@ -5586,6 +5668,9 @@ export class FakeApi {
           return fail(404, 'not_found', 'Área da vida não encontrada.');
         }
       }
+      const before = this.lifeWheelScores
+        .filter((item) => item.month === month)
+        .map((item) => ({ ...item }));
       this.lifeWheelScores = this.lifeWheelScores.filter((item) => item.month !== month);
       for (const score of parsed.data.scores) {
         this.lifeWheelScores.push({
@@ -5596,7 +5681,10 @@ export class FakeApi {
           note: score.note ?? null,
         });
       }
-      this.log('update', 'life_wheel', month, 'Roda da Vida avaliada');
+      this.#lifeWheelUndo.set(
+        this.log('update', 'life_wheel_month', month, 'Roda da Vida avaliada').id,
+        before,
+      );
       return ok(this.#lifeWheelMonth(month));
     }
 

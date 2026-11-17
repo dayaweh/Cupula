@@ -11,15 +11,17 @@ import {
 export const ACTOR_TYPES = ['user', 'agent', 'mcp', 'system', 'sync'] as const;
 export const ACTIVITY_ACTIONS = ['create', 'update', 'delete', 'restore', 'custom'] as const;
 /**
- * Tipos de entidade que o log da fase 0 grava. `entityType` continua texto livre no
- * contrato (fases futuras acrescentam tipos), mas o front usa esta lista para garantir
- * que todo tipo conhecido tem rótulo traduzido.
+ * Tipos de entidade que o log grava. `entityType` continua texto livre no contrato (fases
+ * futuras acrescentam tipos), mas o front usa esta lista para garantir que todo tipo conhecido
+ * tem rótulo traduzido. Cobre as fases 0 a 4 (REV-4-18): a fase 4 estreou hábito, meta, Roda e
+ * `life_area_delete`, e a fase 2/3 já gravava evento, tarefa, rotina e calendário.
  */
 export const ACTIVITY_ENTITY_TYPES = [
   'tag',
   'tagging',
   'life_area',
   'life_area_order',
+  'life_area_delete',
   'reminder',
   'link',
   'file',
@@ -29,6 +31,32 @@ export const ACTIVITY_ENTITY_TYPES = [
   'backup',
   'export',
   'vault',
+  'page',
+  'page_move',
+  'page_trash',
+  'note_template',
+  'event',
+  'event_series',
+  'event_occurrence',
+  'event_delete',
+  'task',
+  'task_move',
+  'task_delete',
+  'routine',
+  'calendar',
+  'calendar_order',
+  'calendar_account',
+  'calendar_account_calendar',
+  'calendar_mirror_series',
+  'habit',
+  'habit_log',
+  'habit_order',
+  'goal',
+  'goal_checkin',
+  'goal_milestone',
+  'goal_order',
+  'life_wheel_month',
+  'life_wheel_score',
 ] as const;
 export type ActivityEntityType = (typeof ACTIVITY_ENTITY_TYPES)[number];
 

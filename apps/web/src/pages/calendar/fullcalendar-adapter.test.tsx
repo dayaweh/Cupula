@@ -113,6 +113,20 @@ function securitySource(): string {
   );
 }
 
+/**
+ * QA-4-03: o `@font-face` não pode nem existir na folha **no import**. O FullCalendar injeta o
+ * CSS na avaliação dos próprios módulos, antes de qualquer componente montar; por isso o
+ * filtro mora num módulo importado antes dele (`fullcalendar-font-guard.tsx`). Este teste roda
+ * antes de qualquer `render` e falha se a regra tiver entrado — o que era o defeito de origem
+ * do erro de CSP (o `useLayoutEffect` removia depois, e o Chrome já tinha pedido a fonte).
+ */
+describe('QA-4-03: a folha já nasce sem o @font-face', () => {
+  it('no import do adaptador, nenhuma regra de fonte existe e as demais estão lá', () => {
+    expect(rules()).toHaveLength(248);
+    expect(rules().filter((rule) => rule.startsWith('@font-face'))).toEqual([]);
+  });
+});
+
 describe('adaptador AgendaOccurrence ⇄ EventInput (7.3)', () => {
   it('eixo, nomes e semana seguem o português e as preferências (7.3)', () => {
     // O locale é o do pacote MIT, não uma tradução nossa.

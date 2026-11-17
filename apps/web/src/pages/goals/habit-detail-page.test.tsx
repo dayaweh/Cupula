@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { RouterProvider, createMemoryRouter } from 'react-router';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppProviders } from '../../app.tsx';
 import { FakeApi } from '../../test/fake-api.ts';
 import { HabitDetailPage } from './habit-detail-page.tsx';
@@ -12,9 +12,22 @@ import { HabitDetailPage } from './habit-detail-page.tsx';
  * O que este teste protege: o calendário de calor navegável por setas com o valor anunciado,
  * a sequência e o recorde, as taxas por semana/mês/ano, a listagem de metas ligadas e o
  * registro retroativo — que aceita dia passado e **recusa** dia futuro antes de chamar a API.
+ *
+ * O relógio é fixado no mesmo instante do fake (`2026-11-13 15:00 UTC`): as telas de hábito
+ * resolvem o "hoje" no fuso do usuário (REV-4-20), então sem isso o dia padrão do registro
+ * retroativo andaria com a data real.
  */
 
 const DAY = '2026-11-13';
+const FAKE_NOW = Date.UTC(2026, 10, 13, 15, 0);
+
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(FAKE_NOW);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 function renderDetail(api: FakeApi, habitId: string) {
   const router = createMemoryRouter(
@@ -63,6 +76,43 @@ describe('detalhe do hábito: calor', () => {
     const active = document.activeElement;
     expect(active?.getAttribute('data-week')).toBe('1');
     expect(active?.getAttribute('aria-label')).toMatch(/\d{4}/);
+  });
+
+  it('pede duas estatísticas e as taxas saem da série diária (REV-4-21)', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi().install();
+    const agua = api.addHabit('Água', {
+      kind: 'quantity',
+      target: 1,
+      unit: 'L',
+      startDay: '2026-11-09',
+    });
+    api.addHabitLog(agua.id, '2026-11-11', 1);
+    api.addHabitLog(agua.id, '2026-11-12', 1);
+    api.addHabitLog(agua.id, DAY, 1);
+
+    renderDetail(api, agua.id);
+
+    await screen.findByText('Sequência atual');
+    const statsCalls = () =>
+      api.calls.filter((call) => call.method === 'GET' && call.path === `/habits/${agua.id}/stats`);
+    await waitFor(() => {
+      expect(statsCalls()).toHaveLength(2);
+    });
+    // Uma chamada diária do ano (calor + sequência + taxas) e uma do balde do gráfico.
+    expect(
+      statsCalls()
+        .map((call) => call.query.get('bucket'))
+        .sort(),
+    ).toEqual(['day', 'week']);
+
+    // Trocar o balde refaz só a chamada do gráfico: o calor e a sequência não são relidos.
+    await user.selectOptions(screen.getByLabelText('Agrupar por'), 'month');
+    await waitFor(() => {
+      expect(statsCalls().filter((call) => call.query.get('bucket') === 'month')).toHaveLength(1);
+    });
+    expect(statsCalls().filter((call) => call.query.get('bucket') === 'day')).toHaveLength(1);
+    expect(statsCalls()).toHaveLength(3);
   });
 
   it('mostra sequência, recorde e taxas das três janelas', async () => {

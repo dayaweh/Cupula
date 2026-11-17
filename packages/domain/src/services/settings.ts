@@ -18,6 +18,17 @@ export const BACKUP_JOB_KIND = 'backup.daily';
 const KEYS = ['theme', 'density', 'locale', 'autoLockMinutes', 'backup', 'calendar'] as const;
 type SettingKey = (typeof KEYS)[number];
 
+/** Um bloco `calendar` gravado por versão anterior pode ter "habits" em `hiddenSources`. */
+function sanitizeStoredCalendar(value: JsonValue): JsonValue {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return value;
+  const hidden = value['hiddenSources'];
+  if (!Array.isArray(hidden) || !hidden.includes('habits')) return value;
+  return {
+    ...value,
+    hiddenSources: hidden.filter((source) => source !== 'habits'),
+  };
+}
+
 /** Lê as preferências gravadas e completa com os padrões. Valor gravado inválido é ignorado. */
 export function readSettings(db: CupulaDatabase, userId: string): Settings {
   const rows = db
@@ -27,7 +38,7 @@ export function readSettings(db: CupulaDatabase, userId: string): Settings {
     .all();
   const stored: Record<string, JsonValue> = {};
   for (const row of rows) {
-    stored[row.key] = row.value;
+    stored[row.key] = row.key === 'calendar' ? sanitizeStoredCalendar(row.value) : row.value;
   }
   const merged: Record<string, unknown> = { ...DEFAULT_SETTINGS };
   for (const key of KEYS) {
@@ -41,14 +52,9 @@ export function readSettings(db: CupulaDatabase, userId: string): Settings {
   // reflete a coluna e nunca guarda uma segunda cópia. `null` = padrão do produto.
   const zone = userTimeZone(db, userId);
   result.calendar = { ...result.calendar, timeZone: zone === DEFAULT_TIME_ZONE ? null : zone };
-  // `habitsInGrid` desligado é o padrão e não aparece na leitura (fase 4, decisão 14): o
-  // campo só existe quando alguém liga "Hábitos" na grade, como o fuso nulo de 3.6. Assim as
-  // preferências gravadas antes da fase 4 continuam válidas sem migração.
-  if (result.calendar.habitsInGrid !== true) {
-    const calendar = { ...result.calendar };
-    delete calendar.habitsInGrid;
-    result.calendar = calendar;
-  }
+  // `habitsInGrid` é explícito na leitura (fase 4, decisão 14 e REV-4-12): `false` é o padrão
+  // e o campo sempre aparece; o schema completa blocos gravados antes da fase 4.
+  //
   // Pasta gravada que não passa na regra (banco antigo ou importação adulterada) volta à
   // padrão: o backup nunca sai para um destino que a tela recusaria.
   if (result.backup.dir !== null) {
@@ -107,8 +113,8 @@ function storedCalendar(calendar: CalendarSettings): JsonObject {
     hiddenSources: [...calendar.hiddenSources],
     defaultCalendarId: calendar.defaultCalendarId,
     timeZone: null,
-    // Gravado sempre como booleano; a leitura esconde o `false`, que é o padrão.
-    habitsInGrid: calendar.habitsInGrid === true,
+    // Booleano explícito, como o resto do bloco: a leitura devolve `false` por padrão.
+    habitsInGrid: calendar.habitsInGrid,
   };
 }
 
@@ -179,6 +185,14 @@ export function createSettingsService(core: Core): SettingsService {
       };
     }
     if (calendarPatch !== undefined) {
+      // Fase 4 (REV-4-12): a fonte de hábitos é controlada só por `habitsInGrid`; a visão
+      // Agenda sempre a mostra. O contrato já recusa, e o serviço recusa de novo (defesa em
+      // profundidade para chamadas diretas do domínio).
+      if (calendarPatch.hiddenSources?.includes('habits') === true) {
+        throw new ValidationError(
+          'Hábitos na grade são controlados por habitsInGrid, e a visão Agenda sempre os mostra.',
+        );
+      }
       const calendar: CalendarSettings = {
         weekStartsOn: calendarPatch.weekStartsOn ?? current.calendar.weekStartsOn,
         hiddenSources: calendarPatch.hiddenSources ?? current.calendar.hiddenSources,
@@ -188,9 +202,9 @@ export function createSettingsService(core: Core): SettingsService {
             : calendarPatch.defaultCalendarId,
         timeZone:
           calendarPatch.timeZone === undefined ? current.calendar.timeZone : calendarPatch.timeZone,
-        // Hábitos na grade: ligado só quando pedido; desligar grava `false` explícito, que a
-        // leitura esconde (padrão da fase 4, decisão 14).
-        habitsInGrid: (calendarPatch.habitsInGrid ?? current.calendar.habitsInGrid) === true,
+        // Hábitos na grade: ligado só quando pedido; desligar grava `false` explícito, que é
+        // o valor padrão devolvido pela leitura (padrão da fase 4, decisão 14).
+        habitsInGrid: calendarPatch.habitsInGrid ?? current.calendar.habitsInGrid,
       };
       if (calendar.defaultCalendarId !== null) {
         assertCalendar(ctx, calendar.defaultCalendarId);

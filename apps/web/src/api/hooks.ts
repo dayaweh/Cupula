@@ -17,6 +17,9 @@ import {
   type QueryKey,
 } from '@tanstack/react-query';
 import * as api from './resources.ts';
+import { habitsKeys } from './habits-hooks.ts';
+import { goalsKeys } from './goals-hooks.ts';
+import { lifeWheelKeys } from './life-wheel-hooks.ts';
 
 /** Chaves de cache, uma por recurso. */
 export const queryKeys = {
@@ -143,7 +146,11 @@ export function useDeleteLifeArea() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.deleteLifeArea(id),
-    onSuccess: () => invalidate(client, lifeAreaKeys),
+    // Apagar área não apaga hábito nem meta (I7): eles ficam "sem área". O cache deles
+    // precisa acompanhar na hora, senão o formulário reenvia o `lifeAreaId` antigo e recebe
+    // 404 (REV-4-10). A Roda também lê as áreas.
+    onSuccess: () =>
+      invalidate(client, [...lifeAreaKeys, habitsKeys.all, goalsKeys.all, lifeWheelKeys.all]),
   });
 }
 

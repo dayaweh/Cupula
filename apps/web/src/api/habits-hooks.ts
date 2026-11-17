@@ -20,9 +20,10 @@ import { goalsKeys } from './goals-hooks.ts';
 /**
  * Hooks de Hábitos (contrato da fase 4, seções 2.3, 2.5, 5.1, 5.5 e I2/I4).
  *
- * Regra de cache: nada de invalidação global. Cada escrita invalida só o que mudou:
- * - **registrar** (definir, incrementar ou zerar) é **otimista** no dia de `['habits','today',day]`
- *   e, no erro, devolve o retrato anterior. Ao assentar, refaz o dia inteiro, as estatísticas do
+ * Regra de cache: nada de invalidação global e **uma chave por dia** (`['habits','today',dia]`,
+ * com o dia resolvido no fuso do usuário; nunca `null`). Cada escrita invalida só o que mudou:
+ * - **registrar** (definir, incrementar ou zerar) é **otimista** no retrato do dia e, no erro,
+ *   devolve o retrato anterior (REV-4-03). Ao assentar, refaz o dia inteiro, as estatísticas do
  *   hábito, a agenda (o chip mostra o valor, I1) e as metas (a meta de hábito lê o registro, I4);
  * - **criar, editar, arquivar, reordenar ou excluir** refaz a lista, o dia, a agenda, as metas,
  *   a atividade e a busca;
@@ -38,7 +39,12 @@ export const habitsKeys = {
   lists: ['habits', 'list'] as const,
   list: (includeArchived: boolean) => ['habits', 'list', includeArchived] as const,
   todayAll: ['habits', 'today'] as const,
-  today: (day: string | null) => ['habits', 'today', day] as const,
+  /**
+   * Retrato do dia. A chave é **canônica**: sempre o dia resolvido no fuso do usuário
+   * (`todayInZone`), nunca `null`. As telas pedem o mesmo dia que o registro vai mutar, então
+   * o otimista encontra o retrato em cache (REV-4-03).
+   */
+  today: (day: string) => ['habits', 'today', day] as const,
   details: ['habits', 'item'] as const,
   detail: (id: string) => ['habits', 'item', id] as const,
   /** Prefixo das estatísticas de um hábito: uma chave por janela e balde (5.5). */
@@ -84,9 +90,9 @@ export function useHabits(includeArchived = false) {
 }
 
 /** `GET /habits/today`: os hábitos agendados no dia, para a Início e a tela de hábitos. */
-export function useHabitToday(day?: string) {
+export function useHabitToday(day: string) {
   return useQuery({
-    queryKey: habitsKeys.today(day ?? null),
+    queryKey: habitsKeys.today(day),
     queryFn: ({ signal }) => habitsApi.listHabitToday(day, signal),
   });
 }
@@ -160,9 +166,28 @@ export function applyHabitIncrement(today: HabitToday, habitId: string, delta: n
   return applyHabitValue(today, habitId, Math.max(0, item.value + delta));
 }
 
-interface HabitLogContext {
+interface HabitLogSnapshot {
   readonly key: QueryKey;
-  readonly previous: HabitToday | undefined;
+  readonly previous: HabitToday;
+}
+
+interface HabitLogContext {
+  readonly snapshots: readonly HabitLogSnapshot[];
+}
+
+/**
+ * Retratos de `today` em cache cujo dia é o mutado. A chave canônica é uma só, mas uma tela
+ * antiga pode ter deixado um retrato do mesmo dia em outra chave; atualizar todos mantém o
+ * cache coerente. Outro dia nunca é tocado.
+ */
+function snapshotsOfDay(client: QueryClient, day: string): HabitLogSnapshot[] {
+  const snapshots: HabitLogSnapshot[] = [];
+  for (const [key, data] of client.getQueriesData<HabitToday>({
+    queryKey: habitsKeys.todayAll,
+  })) {
+    if (data !== undefined && data.day === day) snapshots.push({ key, previous: data });
+  }
+  return snapshots;
 }
 
 /** Os três registros compartilham o mesmo retrato otimista e a mesma reversão. */
@@ -176,18 +201,20 @@ function useHabitLogMutation<TVariables extends { readonly habitId: string; read
     onMutate: async (variables: TVariables): Promise<HabitLogContext> => {
       const key = habitsKeys.today(variables.day);
       await client.cancelQueries({ queryKey: key });
-      const previous = client.getQueryData<HabitToday>(key);
-      if (previous !== undefined) {
-        client.setQueryData<HabitToday>(key, optimistic(previous, variables));
+      const snapshots = snapshotsOfDay(client, variables.day);
+      for (const snapshot of snapshots) {
+        client.setQueryData<HabitToday>(snapshot.key, optimistic(snapshot.previous, variables));
       }
-      return { key, previous };
+      return { snapshots };
     },
     onError: (
       _error: unknown,
       _variables: TVariables,
       context: HabitLogContext | undefined,
     ): void => {
-      if (context?.previous !== undefined) client.setQueryData(context.key, context.previous);
+      for (const snapshot of context?.snapshots ?? []) {
+        client.setQueryData(snapshot.key, snapshot.previous);
+      }
     },
     onSettled: (_result: unknown, _error: unknown, variables: TVariables): Promise<unknown> =>
       invalidate(client, habitLogKeys(variables.habitId)),

@@ -1066,4 +1066,20 @@ describe('hábitos no calendário (fase 4, decisão 14)', () => {
     await screen.findByRole('region', { name: 'Agenda por dia' }, { timeout: LAZY_TIMEOUT });
     expect(await screen.findByRole('button', { name: /Água.*250\/1\.000 ml/ })).toBeInTheDocument();
   });
+
+  it('clicar no hábito da Agenda abre o detalhe, como na Início (QA-4-02)', async () => {
+    const user = userEvent.setup();
+    const { api, habitId } = withHabit();
+    const { router } = renderApp(`/calendario?view=agenda&data=${TODAY}`, { api });
+
+    await screen.findByRole('region', { name: 'Agenda por dia' }, { timeout: LAZY_TIMEOUT });
+    await user.click(await screen.findByRole('button', { name: /Água.*250\/1\.000 ml/ }));
+
+    await waitFor(
+      () => {
+        expect(router.state.location.pathname).toBe(`/metas/habitos/${habitId}`);
+      },
+      { timeout: LAZY_TIMEOUT },
+    );
+  });
 });

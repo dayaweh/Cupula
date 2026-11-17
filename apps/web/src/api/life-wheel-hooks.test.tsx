@@ -76,8 +76,11 @@ describe('hooks da Roda: consultas', () => {
     await waitFor(() => {
       expect(wheel.result.current.isSuccess).toBe(true);
     });
-    expect(wheel.result.current.data?.items).toHaveLength(1);
-    expect(wheel.result.current.data?.items[0]?.scores[0]?.score).toBe(8);
+    // O serviço devolve todos os meses do intervalo; só novembro tem nota (REV-4-13).
+    const items = wheel.result.current.data?.items ?? [];
+    expect(items).toHaveLength(11);
+    expect(items.find((item) => item.month === MONTH)?.scores[0]?.score).toBe(8);
+    expect(items.filter((item) => item.scores.length > 0)).toHaveLength(1);
   });
 
   it('carrega um mês só com a chave própria', async () => {

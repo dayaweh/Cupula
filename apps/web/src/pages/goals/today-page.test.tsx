@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { RouterProvider, createMemoryRouter } from 'react-router';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppProviders } from '../../app.tsx';
 import { FakeApi } from '../../test/fake-api.ts';
 import { GoalsTodayPage } from './today-page.tsx';
@@ -12,10 +12,22 @@ import { GoalsTodayPage } from './today-page.tsx';
  * O que este teste protege: o registro rápido com um toque, o retorno otimista com reversão
  * quando a API falha, o aviso "Desfazer" que escreve a inversa, o bloco de metas ativas com
  * percentual e status, os estados vazio/carregando/erro e o texto com HTML aparecendo literal.
+ *
+ * O relógio do navegador fica no instante do fake: o dia da tela vem do fuso do usuário
+ * (REV-4-03 e REV-4-20) e precisa coincidir com o "hoje" do servidor falso.
  */
 
-/** O fake nasce em 2026-11-13: é o dia que `GET /habits/today` devolve sem `day`. */
+/** O fake nasce em 2026-11-13: é o dia que `GET /habits/today` devolve para esse instante. */
 const DAY = '2026-11-13';
+const FAKE_NOW = Date.UTC(2026, 10, 13, 15, 0);
+
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(FAKE_NOW);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 function renderToday(api: FakeApi) {
   const router = createMemoryRouter(

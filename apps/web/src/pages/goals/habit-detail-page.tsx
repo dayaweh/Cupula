@@ -47,19 +47,23 @@ import {
 import { GoalStatusBadge } from './habit-goal-status.tsx';
 import { HabitHeatmap } from './habit-heatmap.tsx';
 import { HabitQuickLog } from './habit-quick-log.tsx';
+import { rateOfDailySeries } from './habit-rates.ts';
 import { useUserTimeZone } from './habit-time-zone.ts';
 
 /*
  * Detalhe do hábito (contrato da fase 4, seções 4.1, 5.1, 7.1, 7.2 e 7.5).
  *
  * A tela não recalcula estatística: calor, sequência, recorde, taxas e série vêm de
- * `GET /habits/:id/stats` (4.1), que é a única regra (2.5). As três taxas pedem três janelas
- * pequenas — semana, mês e ano —, cada uma com o período anterior do mesmo tamanho para a
- * comparação.
+ * `GET /habits/:id/stats` (4.1), que é a única regra (2.5). São **duas** chamadas, não quatro
+ * (REV-4-21): a principal traz o calor, a sequência e a série diária do ano (dela saem as taxas
+ * de semana, mês e ano, somando `scheduled`/`done` que o servidor já calculou); a do gráfico
+ * muda com o balde escolhido e traz a série agrupada e a comparação da janela. Trocar o balde
+ * refaz só a segunda.
  *
  * O registro retroativo usa o mesmo serviço do registro rápido, com as regras de 4.2: nunca
  * dia futuro, nunca antes de `start_day`, nada depois do arquivamento. A tela recusa antes de
- * chamar a API e o servidor recusa de novo.
+ * chamar a API e o servidor recusa de novo. O "hoje" é o do fuso do usuário (REV-4-20) e é a
+ * chave canônica de `['habits','today',dia]` (REV-4-03).
  */
 
 const BUCKETS: readonly HabitStatsBucket[] = ['day', 'week', 'month'];
@@ -102,29 +106,27 @@ export function HabitDetailPage() {
   const timeZone = useUserTimeZone();
   const settings = useSettings();
   const weekStartsOn = settings.data?.calendar.weekStartsOn ?? 0;
-  const todayQuery = useHabitToday();
-  const today = todayQuery.data?.day ?? todayInZone(timeZone);
+  const today = todayInZone(timeZone);
+  const todayQuery = useHabitToday(today);
   const [bucket, setBucket] = useState<HabitStatsBucket>('week');
+
+  const weekFrom = startOfWeek(today, weekStartsOn);
+  const yearFrom = startOfYear(today);
+  // A janela principal começa no ano, mas pode precisar dos dias de dezembro que completam a
+  // semana corrente em janeiro. Uma chamada diária serve calor, sequência e as três taxas.
+  const mainFrom = weekFrom < yearFrom ? weekFrom : yearFrom;
 
   // A janela do gráfico muda com o balde; o calor é sempre de 12 meses (4.1).
   const chartFrom = bucket === 'day' ? addDays(today, -29) : addDays(today, -364);
   const enabled = habit.data !== undefined;
-  const main = useHabitStats(habitId, { from: chartFrom, to: today, bucket }, enabled);
-  const week = useHabitStats(
-    habitId,
-    { from: startOfWeek(today, weekStartsOn), to: today, bucket: 'day' },
-    enabled,
-  );
-  const month = useHabitStats(
-    habitId,
-    { from: startOfMonth(today), to: today, bucket: 'day' },
-    enabled,
-  );
-  const year = useHabitStats(
-    habitId,
-    { from: startOfYear(today), to: today, bucket: 'month' },
-    enabled,
-  );
+  const main = useHabitStats(habitId, { from: mainFrom, to: today, bucket: 'day' }, enabled);
+  // A segunda chamada só acompanha o balde: a série agrupada e a comparação da janela.
+  const chart = useHabitStats(habitId, { from: chartFrom, to: today, bucket }, enabled);
+
+  const dailySeries = main.data?.series ?? [];
+  const weekRate = rateOfDailySeries(dailySeries, weekFrom, today);
+  const monthRate = rateOfDailySeries(dailySeries, startOfMonth(today), today);
+  const yearRate = rateOfDailySeries(dailySeries, yearFrom, today);
 
   const goals = useGoals();
   const todayItem = todayQuery.data?.items.find((item) => item.habitId === habitId);
@@ -160,7 +162,7 @@ export function HabitDetailPage() {
   const streak = main.data?.streak;
   const unitLabel = record.unit === null ? '' : ` ${record.unit}`;
 
-  const series = main.data?.series ?? [];
+  const series = chart.data?.series ?? [];
   const bars = series.map((point) => ({
     id: point.key,
     label: bucket === 'month' ? t(monthKey(monthOf(point.from))) : formatDayShort(point.from),
@@ -249,7 +251,7 @@ export function HabitDetailPage() {
         />
         <StatCard
           title={t('goals.habits.detail.periodRate')}
-          value={main.data === undefined ? '—' : formatPercent(main.data.period.rate)}
+          value={chart.data === undefined ? '—' : formatPercent(chart.data.period.rate)}
         />
       </div>
 
@@ -287,18 +289,18 @@ export function HabitDetailPage() {
         <dl className="grid gap-3 sm:grid-cols-3">
           <RateItem
             label={t('goals.habits.detail.rateWeek')}
-            rate={week.data?.period.rate}
-            detail={week.data?.period}
+            rate={main.data === undefined ? undefined : weekRate.rate}
+            detail={main.data === undefined ? undefined : weekRate}
           />
           <RateItem
             label={t('goals.habits.detail.rateMonth')}
-            rate={month.data?.period.rate}
-            detail={month.data?.period}
+            rate={main.data === undefined ? undefined : monthRate.rate}
+            detail={main.data === undefined ? undefined : monthRate}
           />
           <RateItem
             label={t('goals.habits.detail.rateYear')}
-            rate={year.data?.period.rate}
-            detail={year.data?.period}
+            rate={main.data === undefined ? undefined : yearRate.rate}
+            detail={main.data === undefined ? undefined : yearRate}
           />
         </dl>
       </Card>
@@ -328,15 +330,15 @@ export function HabitDetailPage() {
             ))}
           </Select>
         </Field>
-        {main.isPending ? (
+        {chart.isPending ? (
           <LoadingRows label={t('goals.habits.detail.chartLoading')} rows={3} />
-        ) : main.isError ? (
+        ) : chart.isError ? (
           <LoadError
             size="sm"
             title={t('goals.habits.detail.chartErrorTitle')}
-            error={main.error}
+            error={chart.error}
             onRetry={() => {
-              void main.refetch();
+              void chart.refetch();
             }}
           />
         ) : (
@@ -366,9 +368,9 @@ export function HabitDetailPage() {
         <CardHeader className="mb-0">
           <CardTitle>{t('goals.habits.detail.comparisonTitle')}</CardTitle>
         </CardHeader>
-        {main.data === undefined ? (
+        {chart.data === undefined ? (
           <p className="text-sm text-ink-3">{t('goals.habits.detail.comparisonLoading')}</p>
-        ) : main.data.comparison === null ? (
+        ) : chart.data.comparison === null ? (
           <p className="text-sm text-ink-3">{t('goals.habits.detail.comparisonNone')}</p>
         ) : (
           <div className="grid gap-3 sm:grid-cols-2">
@@ -378,9 +380,9 @@ export function HabitDetailPage() {
               </p>
               <p className="text-md text-ink tabular-nums">
                 {t('goals.habits.detail.comparisonRate', {
-                  rate: formatPercent(main.data.comparison.current.rate),
-                  done: main.data.comparison.current.done,
-                  scheduled: main.data.comparison.current.scheduled,
+                  rate: formatPercent(chart.data.comparison.current.rate),
+                  done: chart.data.comparison.current.done,
+                  scheduled: chart.data.comparison.current.scheduled,
                 })}
               </p>
             </div>
@@ -390,15 +392,15 @@ export function HabitDetailPage() {
               </p>
               <p className="text-md text-ink tabular-nums">
                 {t('goals.habits.detail.comparisonRate', {
-                  rate: formatPercent(main.data.comparison.previous.rate),
-                  done: main.data.comparison.previous.done,
-                  scheduled: main.data.comparison.previous.scheduled,
+                  rate: formatPercent(chart.data.comparison.previous.rate),
+                  done: chart.data.comparison.previous.done,
+                  scheduled: chart.data.comparison.previous.scheduled,
                 })}
               </p>
             </div>
             <p className="text-sm text-ink-3 sm:col-span-2 tabular-nums">
               {t('goals.habits.detail.comparisonDelta', {
-                rate: formatPercent(Math.abs(main.data.comparison.rateDelta)),
+                rate: formatPercent(Math.abs(chart.data.comparison.rateDelta)),
               })}
             </p>
           </div>

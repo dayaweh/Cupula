@@ -63,6 +63,7 @@ describe('preferências do calendário (3.6)', () => {
       hiddenSources: ['tasks', 'routines'],
       defaultCalendarId: calendarId,
       timeZone: null,
+      habitsInGrid: false,
     });
     // Lido de novo do banco, não do cache da chamada.
     expect(settings.get(ctx).calendar).toEqual(patched.calendar);
@@ -136,11 +137,11 @@ describe('preferências do calendário (3.6)', () => {
     expect(userTimeZone(core.db, ctx.userId)).toBe('America/Sao_Paulo');
   });
 
-  it('hábitos na grade: desligado por padrão, ligado persiste e desligar volta ao padrão', () => {
-    // Padrão da fase 4 (decisão 14, pergunta 1): hábito fora da grade. O campo não aparece na
-    // leitura enquanto ninguém liga a fonte, como o fuso igual ao padrão de 3.6.
-    expect(settings.get(ctx).calendar.habitsInGrid).toBeUndefined();
-    expect(settings.get(ctx).calendar).not.toHaveProperty('habitsInGrid');
+  it('hábitos na grade: explícito, desligado por padrão, ligado persiste e desligar volta a false', () => {
+    // Padrão da fase 4 (decisão 14, pergunta 1 e REV-4-12): hábito fora da grade e o campo
+    // **sempre presente** na leitura, como o resto do bloco.
+    expect(settings.get(ctx).calendar.habitsInGrid).toBe(false);
+    expect(settings.get(ctx).calendar).toHaveProperty('habitsInGrid', false);
 
     const on = settings.patch(ctx, { calendar: { habitsInGrid: true } });
     expect(on.calendar.habitsInGrid).toBe(true);
@@ -150,16 +151,49 @@ describe('preferências do calendário (3.6)', () => {
     // Alterar outro campo do bloco não desliga a fonte.
     expect(settings.patch(ctx, { calendar: { weekStartsOn: 1 } }).calendar.habitsInGrid).toBe(true);
 
-    // Desligar é explícito: o banco guarda `false` e a leitura volta a esconder o campo.
+    // Desligar é explícito: o banco guarda `false` e a leitura devolve `false`.
     const off = settings.patch(ctx, { calendar: { habitsInGrid: false } });
-    expect(off.calendar).not.toHaveProperty('habitsInGrid');
-    expect(settings.get(ctx).calendar.habitsInGrid).toBeUndefined();
+    expect(off.calendar.habitsInGrid).toBe(false);
+    expect(settings.get(ctx).calendar.habitsInGrid).toBe(false);
     const stored = core.db
       .select()
       .from(settingsTable)
       .where(and(eq(settingsTable.userId, ctx.userId), eq(settingsTable.key, 'calendar')))
       .get();
     expect(stored?.valueJson).toMatchObject({ habitsInGrid: false, weekStartsOn: 1 });
+  });
+
+  it('recusa "habits" em hiddenSources e limpa o bloco antigo que o tinha', () => {
+    // REV-4-12: um controle só para a fonte de hábitos — `habitsInGrid`. A Agenda mostra
+    // sempre, então `hiddenSources` não aceita a fonte.
+    expect(() => settings.patch(ctx, { calendar: { hiddenSources: ['habits'] } })).toThrow(
+      ValidationError,
+    );
+    expect(settings.get(ctx).calendar.hiddenSources).toEqual([]);
+
+    // Bloco gravado por versão anterior com a fonte: a leitura ignora a entrada em vez de
+    // descartar as demais preferências do calendário.
+    settings.patch(ctx, { calendar: { weekStartsOn: 4 } });
+    const now = env.clock.now();
+    core.db
+      .update(settingsTable)
+      .set({
+        valueJson: {
+          weekStartsOn: 4,
+          hiddenSources: ['tasks', 'habits'],
+          defaultCalendarId: null,
+          timeZone: null,
+        },
+        updatedAt: now,
+      })
+      .where(and(eq(settingsTable.userId, ctx.userId), eq(settingsTable.key, 'calendar')))
+      .run();
+    settings.patch(ctx, { theme: 'light' });
+    expect(settings.get(ctx).calendar).toMatchObject({
+      weekStartsOn: 4,
+      hiddenSources: ['tasks'],
+      habitsInGrid: false,
+    });
   });
 
   it('bloco do calendário gravado antes da fase 4 continua legível', () => {
@@ -187,7 +221,7 @@ describe('preferências do calendário (3.6)', () => {
       hiddenSources: ['routines'],
       defaultCalendarId: null,
       timeZone: null,
+      habitsInGrid: false,
     });
-    expect(settings.get(ctx).calendar).not.toHaveProperty('habitsInGrid');
   });
 });

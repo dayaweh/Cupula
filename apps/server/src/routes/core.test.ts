@@ -51,6 +51,7 @@ describe('configurações: bloco calendar e fuso (3.6)', () => {
       hiddenSources: [],
       defaultCalendarId: null,
       timeZone: null,
+      habitsInGrid: false,
     });
 
     const patched = await call(app, `${API}/settings`, {
@@ -116,6 +117,30 @@ describe('configurações: bloco calendar e fuso (3.6)', () => {
     expect(unknownCalendar.status).toBe(404);
     expect(await readJson(await call(app, `${API}/settings`, { cookie }))).toMatchObject({
       calendar: { hiddenSources: ['events', 'tasks'], defaultCalendarId: calendarId },
+    });
+  });
+
+  it('REV-4-12: hábitos só por habitsInGrid; hiddenSources recusa a fonte', async () => {
+    const { app, cookie } = await seeded();
+
+    // A fonte de hábitos tem controle próprio: esconder por `hiddenSources` daria dois
+    // caminhos contraditórios, e a visão Agenda sempre mostra o hábito.
+    const hidden = await call(app, `${API}/settings`, {
+      method: 'PATCH',
+      cookie,
+      json: { calendar: { hiddenSources: ['habits'] } },
+    });
+    expect(hidden.status).toBe(400);
+
+    const on = await call(app, `${API}/settings`, {
+      method: 'PATCH',
+      cookie,
+      json: { calendar: { habitsInGrid: true } },
+    });
+    expect(on.status).toBe(200);
+    expect(await readJson(on)).toMatchObject({ calendar: { habitsInGrid: true } });
+    expect(await readJson(await call(app, `${API}/settings`, { cookie }))).toMatchObject({
+      calendar: { habitsInGrid: true, hiddenSources: [] },
     });
   });
 

@@ -1,3 +1,6 @@
+// Primeiro import de propósito: instala o filtro do `@font-face` antes de qualquer pacote do
+// FullCalendar ser avaliado (QA-4-03). O FullCalendar injeta o CSS no import, não no render.
+import './fullcalendar-font-guard.tsx';
 import type {
   CalendarOptions,
   DateSelectArg,
@@ -27,6 +30,13 @@ import type {
 import { AGENDA_KINDS } from '@cupula/contracts';
 import { useT } from '@cupula/i18n/react';
 import { useEffect, useLayoutEffect, useRef } from 'react';
+import { stripInjectedIconFont } from './fullcalendar-font-guard.tsx';
+
+export {
+  installIconFontRuleFilter,
+  isIconFontRule,
+  stripInjectedIconFont,
+} from './fullcalendar-font-guard.tsx';
 
 /**
  * Adaptador entre o feed da agenda e o FullCalendar 6.1.22 (contrato da fase 2, seções
@@ -309,61 +319,6 @@ export function eventContentOf(
   return { domNodes: [row] };
 }
 
-/** Regra `@font-face` dos ícones (`fcicons`, `data:`): a que a CSP `font-src 'self'` bloqueia. */
-export function isIconFontRule(rule: string): boolean {
-  return /^@font-face\b[\s\S]*\b(?:fcicons|data:)/iu.test(rule);
-}
-
-let restoreIconFontRuleFilter: (() => void) | null = null;
-
-/** Assinatura de `CSSStyleSheet.insertRule`, para recuperar o original sem `any`. */
-type InsertRule = (this: CSSStyleSheet, rule: string, index?: number) => number;
-
-function isInsertRule(value: unknown): value is InsertRule {
-  return typeof value === 'function';
-}
-
-/**
- * Descarta o `@font-face` dos ícones **na inserção** (QA-3-02).
- *
- * O FullCalendar injeta o CSS por `CSSStyleSheet.insertRule`, depois de anexar o `<style>` ao
- * documento. Remover a regra num `useLayoutEffect` (a correção do QA-2-13) chegava tarde: o
- * Chrome já tinha pedido a fonte `data:` e acusava violação de `font-src 'self'` no console em
- * toda abertura do calendário. Filtrando na inserção, a regra nunca existe na folha. O índice
- * é limitado ao tamanho atual da folha porque o chamador conta as posições antes do lote — sem
- * isso, o `insertRule` seguinte lançaria `IndexSizeError`. A CSP **não** é afrouxada.
- *
- * Devolve a restauração do `insertRule` original; o módulo instala uma vez, no import.
- */
-export function installIconFontRuleFilter(): () => void {
-  if (restoreIconFontRuleFilter !== null) return restoreIconFontRuleFilter;
-  if (typeof CSSStyleSheet === 'undefined') return () => undefined;
-  const proto = CSSStyleSheet.prototype;
-  const descriptor = Object.getOwnPropertyDescriptor(proto, 'insertRule');
-  if (descriptor === undefined || !isInsertRule(descriptor.value)) return () => undefined;
-  const original: InsertRule = descriptor.value;
-  proto.insertRule = function insertRuleWithoutIconFont(
-    this: CSSStyleSheet,
-    rule: string,
-    index?: number,
-  ): number {
-    if (isIconFontRule(rule)) return -1;
-    const target =
-      index === undefined ? this.cssRules.length : Math.min(index, this.cssRules.length);
-    return original.call(this, rule, target);
-  };
-  const restore = (): void => {
-    proto.insertRule = original;
-    restoreIconFontRuleFilter = null;
-  };
-  restoreIconFontRuleFilter = restore;
-  return restore;
-}
-
-// Instalado no import: o `componentDidMount` do FullCalendar (filho) insere as regras antes de
-// qualquer efeito do adaptador, então o filtro precisa estar pronto antes da primeira renderização.
-installIconFontRuleFilter();
-
 /** Janela visível do `datesSet`, em UTC ms, pronta para `GET /agenda/feed` (7.3). */
 export interface CalendarWindow {
   readonly from: number;
@@ -437,30 +392,6 @@ function dateKeyOf(date: Date): string {
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
-}
-
-/**
- * Rede de segurança do QA-2-13: remove um `@font-face` que já esteja na folha. Depois do
- * filtro de inserção (`installIconFontRuleFilter`, QA-3-02), a regra não chega a entrar e isto
- * devolve zero — fica para folha antiga, HMR ou navegador sem o filtro. Devolve quantas regras
- * saíram.
- */
-export function stripInjectedIconFont(root: ParentNode = document): number {
-  const styles = root.querySelectorAll<HTMLStyleElement>('style[data-fullcalendar]');
-  let removed = 0;
-  for (const style of styles) {
-    const sheet = style.sheet;
-    if (sheet === null) continue;
-    // De trás para a frente: `deleteRule` desloca os índices seguintes.
-    for (let index = sheet.cssRules.length - 1; index >= 0; index -= 1) {
-      const rule = sheet.cssRules[index];
-      if (rule !== undefined && rule.cssText.startsWith('@font-face')) {
-        sheet.deleteRule(index);
-        removed += 1;
-      }
-    }
-  }
-  return removed;
 }
 
 /** Nome acessível do evento na grade; `null` remove o atributo. */

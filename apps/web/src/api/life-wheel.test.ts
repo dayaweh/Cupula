@@ -78,9 +78,9 @@ describe('cliente da Roda da Vida', () => {
     expect(replaced.scores[0]?.score).toBe(4);
     expect(api.lifeWheelScores).toHaveLength(1);
 
-    // Lista vazia apaga a avaliação do mês (4.4).
+    // Lista vazia apaga a avaliação do mês (4.4). O mês continua no intervalo, sem nota.
     await saveLifeWheelMonth(MONTH, { scores: [] });
-    expect((await listLifeWheel(MONTH, MONTH)).items).toEqual([]);
+    expect((await listLifeWheel(MONTH, MONTH)).items).toEqual([{ month: MONTH, scores: [] }]);
   });
 
   it('recusa mês futuro, mês malformado e área desconhecida', async () => {
