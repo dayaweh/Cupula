@@ -1,4 +1,176 @@
-/** Esqueleto; a pista D5 substitui pela tela da seção 7.1. */
+import { useT } from '@cupula/i18n/react';
+import { Button, Card, EmptyState, Label, PageHeader, Select } from '@cupula/ui';
+import { ChevronLeft, ChevronRight, Target } from 'lucide-react';
+import { useId, useState } from 'react';
+import { Link } from 'react-router';
+import { useLifeAreas } from '../../api/hooks.ts';
+import { useLifeWheel, useLifeWheelMonth } from '../../api/life-wheel-hooks.ts';
+import { SETTINGS_PATH } from '../../areas.ts';
+import { useDocumentTitle } from '../../shell/document-title.ts';
+import { LoadError, LoadingRows } from '../query-state.tsx';
+import { LifeWheelEvolution, LifeWheelRadar } from './life-wheel-charts.tsx';
+import { LifeWheelEvaluation } from './life-wheel-evaluation.tsx';
+import { currentMonth, monthLabel, monthOptions, shiftMonth } from './life-wheel-months.ts';
+
+/*
+ * Roda da Vida (contrato da fase 4, seções 2.7, 4.4, 5.3 e 7.1).
+ *
+ * Uma avaliação por mês: nota de 0 a 10 e nota de texto por área da vida, salvas de uma
+ * vez. O mês atual vem por padrão; os anteriores são navegáveis e o futuro fica desligado.
+ * A tela combina as áreas (`['life-areas']`) com a avaliação do mês e a janela de 12 meses
+ * da evolução (`['life-wheel']`).
+ */
+
+/** Meses de história que a evolução desenha (7.1). */
+const EVOLUTION_MONTHS = 12;
+
 export function LifeWheelPage() {
-  return null;
+  const t = useT();
+  useDocumentTitle(t('goals.wheel.title'));
+  const monthId = useId();
+  const [thisMonth] = useState<string>(() => currentMonth());
+  const [month, setMonth] = useState<string>(thisMonth);
+  const areasQuery = useLifeAreas();
+
+  const areas = [...(areasQuery.data?.items ?? [])].sort(
+    (a, b) => a.position - b.position || a.createdAt - b.createdAt,
+  );
+  const ready = areasQuery.isSuccess && areas.length > 0;
+  const previousMonth = shiftMonth(month, -1);
+  const evolutionStart = shiftMonth(thisMonth, -(EVOLUTION_MONTHS - 1));
+
+  const monthQuery = useLifeWheelMonth(month, ready);
+  const previousQuery = useLifeWheelMonth(previousMonth, ready);
+  const evolutionQuery = useLifeWheel(evolutionStart, thisMonth, ready);
+
+  const current = monthQuery.data?.items.find((item) => item.month === month);
+  const previous = previousQuery.data?.items.find((item) => item.month === previousMonth);
+  const atThisMonth = month >= thisMonth;
+  const options = monthOptions(thisMonth, month);
+
+  return (
+    <div data-area="goals" className="grid min-w-0 gap-6">
+      <PageHeader
+        title={t('goals.wheel.title')}
+        description={t('goals.wheel.description')}
+        icon={<Target aria-hidden="true" />}
+      />
+
+      {areasQuery.isPending ? (
+        <LoadingRows label={t('goals.wheel.loading')} rows={4} />
+      ) : areasQuery.isError ? (
+        <LoadError
+          title={t('goals.wheel.loadFailed')}
+          error={areasQuery.error}
+          onRetry={() => {
+            void areasQuery.refetch();
+          }}
+        />
+      ) : areas.length === 0 ? (
+        <Card data-area="goals">
+          <EmptyState
+            title={t('goals.wheel.empty.title')}
+            description={t('goals.wheel.empty.description')}
+            action={
+              <Button asChild>
+                <Link to={`${SETTINGS_PATH}/areas`}>{t('goals.wheel.empty.action')}</Link>
+              </Button>
+            }
+          />
+        </Card>
+      ) : (
+        <>
+          <Card data-area="goals" className="grid min-w-0 gap-4">
+            <div className="flex min-w-0 flex-wrap items-end gap-3">
+              <Button
+                variant="secondary"
+                iconStart={<ChevronLeft aria-hidden="true" />}
+                onClick={() => {
+                  setMonth((previous) => shiftMonth(previous, -1));
+                }}
+              >
+                {t('goals.wheel.month.previous')}
+              </Button>
+
+              <div className="grid min-w-0 gap-1.5">
+                <Label htmlFor={monthId}>{t('goals.wheel.month.label')}</Label>
+                <Select
+                  id={monthId}
+                  className="min-w-0 sm:w-64"
+                  value={month}
+                  onChange={(event) => {
+                    setMonth(event.target.value);
+                  }}
+                >
+                  {options.map((option) => (
+                    <option key={option} value={option}>
+                      {monthLabel(option, t)}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+
+              <Button
+                variant="secondary"
+                iconEnd={<ChevronRight aria-hidden="true" />}
+                disabled={atThisMonth}
+                onClick={() => {
+                  setMonth((previous) =>
+                    previous >= thisMonth ? previous : shiftMonth(previous, 1),
+                  );
+                }}
+              >
+                {t('goals.wheel.month.next')}
+              </Button>
+            </div>
+          </Card>
+
+          {monthQuery.isPending ? (
+            <Card data-area="goals">
+              <LoadingRows label={t('goals.wheel.loading')} rows={4} />
+            </Card>
+          ) : monthQuery.isError ? (
+            <Card data-area="goals">
+              <LoadError
+                title={t('goals.wheel.loadFailed')}
+                error={monthQuery.error}
+                onRetry={() => {
+                  void monthQuery.refetch();
+                }}
+              />
+            </Card>
+          ) : (
+            <>
+              <LifeWheelEvaluation
+                key={month}
+                month={month}
+                areas={areas}
+                scores={current?.scores ?? []}
+              />
+              <LifeWheelRadar
+                month={month}
+                previousMonth={previousMonth}
+                areas={areas}
+                current={current}
+                previous={previous}
+                previousPending={previousQuery.isPending}
+              />
+            </>
+          )}
+
+          <LifeWheelEvolution
+            areas={areas}
+            from={evolutionStart}
+            to={thisMonth}
+            months={evolutionQuery.data?.items ?? []}
+            pending={evolutionQuery.isPending}
+            error={evolutionQuery.error}
+            onRetry={() => {
+              void evolutionQuery.refetch();
+            }}
+          />
+        </>
+      )}
+    </div>
+  );
 }
