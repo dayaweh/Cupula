@@ -53,6 +53,7 @@ describe('/styleguide', () => {
       'Abas',
       'Avisos',
       'Progresso',
+      'Gráficos',
       'Carregando',
       'Vazio e erro',
       'Cabeçalho de página',

@@ -3,6 +3,7 @@ import { useT } from '@cupula/i18n/react';
 import { PageHeader } from '@cupula/ui';
 import { Palette } from 'lucide-react';
 import { usePageTitle } from '../pages.tsx';
+import { ChartsSection } from './charts.tsx';
 import {
   AtmosphereSection,
   BadgesSection,
@@ -51,6 +52,7 @@ const index = [
   { id: 'abas', key: 'styleguide.sections.tabs' },
   { id: 'avisos', key: 'styleguide.sections.toasts' },
   { id: 'progresso', key: 'styleguide.sections.progress' },
+  { id: 'graficos', key: 'styleguide.sections.charts' },
   { id: 'carregando', key: 'styleguide.sections.loading' },
   { id: 'estados', key: 'styleguide.sections.states' },
   { id: 'cabecalho', key: 'styleguide.sections.pageHeader' },
@@ -101,6 +103,7 @@ export function StyleguidePage() {
       <TabsSection />
       <ToastsSection />
       <ProgressSection />
+      <ChartsSection />
       <LoadingSection />
       <StatesSection />
       <PageHeaderSection />

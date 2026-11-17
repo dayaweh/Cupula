@@ -23,6 +23,11 @@ export {
 } from './theme/density-provider.tsx';
 
 export * from './components/button.tsx';
+export * from './components/charts/bar-chart.tsx';
+export * from './components/charts/chart-support.tsx';
+export * from './components/charts/heatmap.tsx';
+export * from './components/charts/line-chart.tsx';
+export * from './components/charts/radar-chart.tsx';
 export * from './components/choice.tsx';
 export * from './components/command-palette.tsx';
 export * from './components/display.tsx';
