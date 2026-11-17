@@ -137,3 +137,94 @@ describe('busca: próximo dia da ocorrência', () => {
     expect(dayOf(env, ctx, 'luz')).toBeNull();
   });
 });
+
+/**
+ * Busca de hábito e meta (contrato da fase 4, seções 2.10/3.4 e teste I6): hábito entra pelo
+ * título e meta pelo título mais a descrição. Criar, editar, apagar e desfazer mexem no índice
+ * pela mesma porta das outras entidades; hábito e meta não têm dia de ocorrência.
+ */
+describe('busca: hábito e meta (I6)', () => {
+  function hits(term: string) {
+    if (env === undefined) throw new Error('cofre ausente');
+    return env.vault.services.search.query(env.ctx, { q: term, limit: 10 }).items;
+  }
+
+  it('acha hábito pelo título e meta pelo título e pela descrição', async () => {
+    env = await openVault();
+    const ctx = env.ctx;
+    const habit = env.vault.services.habits.create(ctx, {
+      title: 'Beber água',
+      kind: 'quantity',
+      target: 3,
+      unit: 'L',
+      frequency: 'daily',
+    });
+    const goal = env.vault.services.goals.create(ctx, {
+      title: 'Ler mais',
+      description: '600 páginas até março',
+      kind: 'boolean',
+    });
+
+    expect(hits('agua')).toEqual([
+      expect.objectContaining({
+        entityType: 'habit',
+        entityId: habit.id,
+        title: 'Beber água',
+        day: null,
+      }),
+    ]);
+    expect(hits('ler')).toEqual([
+      expect.objectContaining({ entityType: 'goal', entityId: goal.id, title: 'Ler mais' }),
+    ]);
+    expect(hits('paginas')).toEqual([
+      expect.objectContaining({ entityType: 'goal', entityId: goal.id, title: 'Ler mais' }),
+    ]);
+    // A descrição é corpo, não título: o tipo e o destino saem do mesmo resultado.
+    expect(hits('marco')[0]).toMatchObject({ entityType: 'goal', entityId: goal.id, day: null });
+  });
+
+  it('editar o título troca o documento, e apagar e desfazer acompanham', async () => {
+    env = await openVault();
+    const ctx = env.ctx;
+    const { activity, habits } = env.vault.services;
+    const habit = habits.create(ctx, {
+      title: 'Beber água',
+      kind: 'check',
+      frequency: 'daily',
+    });
+
+    habits.update(ctx, habit.id, { baseRevision: habit.revision, title: 'Hidratar' });
+    expect(hits('agua')).toEqual([]);
+    expect(hits('hidratar')[0]).toMatchObject({ entityType: 'habit', entityId: habit.id });
+
+    habits.remove(ctx, habit.id);
+    expect(hits('hidratar')).toEqual([]);
+
+    const removal = activity
+      .list(ctx, { limit: 20, entityType: 'habit', entityId: habit.id })
+      .items.find((entry) => entry.action === 'delete');
+    activity.undo(ctx, removal?.id ?? '');
+    expect(hits('hidratar')[0]).toMatchObject({ entityType: 'habit', entityId: habit.id });
+  });
+
+  it('meta removida sai do índice e volta com o desfazer', async () => {
+    env = await openVault();
+    const ctx = env.ctx;
+    const { activity, goals } = env.vault.services;
+    const goal = goals.create(ctx, {
+      title: 'Juntar para a viagem',
+      description: 'passagens e hospedagem',
+      kind: 'boolean',
+    });
+
+    expect(hits('viagem')[0]).toMatchObject({ entityType: 'goal', entityId: goal.id });
+    goals.remove(ctx, goal.id);
+    expect(hits('viagem')).toEqual([]);
+
+    const removal = activity
+      .list(ctx, { limit: 20, entityType: 'goal', entityId: goal.id })
+      .items.find((entry) => entry.action === 'delete');
+    activity.undo(ctx, removal?.id ?? '');
+    expect(hits('viagem')[0]).toMatchObject({ entityType: 'goal', entityId: goal.id });
+  });
+});

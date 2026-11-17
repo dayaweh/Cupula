@@ -3,6 +3,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { activityLog, dumpTable, newId } from '@cupula/db';
+import { DEFAULT_TIME_ZONE, formatDay } from './calendar-time.ts';
 import { importExport, restoreBackup } from './cli.ts';
 import { IntegrityError, InvalidStateError, ValidationError } from './errors.ts';
 import {
@@ -513,6 +514,145 @@ describe('exportação e importação', () => {
     try {
       expect(dumpTable(handle, 'sessions')).toHaveLength(1);
       expect(dumpTable(handle, 'users')).toHaveLength(1);
+    } finally {
+      handle.close();
+    }
+  });
+
+  it('ida e volta leva as seis tabelas de hábitos, metas e Roda (I9)', async () => {
+    const env = await openVault();
+    const today = formatDay(env.clock.now(), DEFAULT_TIME_ZONE);
+    const month = today.slice(0, 7);
+    const { services } = env.vault;
+    const areas = services.lifeAreas.list(env.ctx).items;
+    const first = areas[0];
+    const second = areas[1];
+    if (first === undefined || second === undefined) throw new Error('faltaram as áreas padrão');
+
+    const habit = services.habits.create(env.ctx, {
+      title: 'Hidratar',
+      lifeAreaId: first.id,
+      kind: 'quantity',
+      target: 3000,
+      unit: 'ml',
+      step: 250,
+      frequency: 'daily',
+      startDay: today,
+    });
+    services.habits.setLog(env.ctx, habit.id, today, 1500);
+
+    const numeric = services.goals.create(env.ctx, {
+      title: 'Ler 600 páginas',
+      description: 'até o fim do trimestre',
+      lifeAreaId: first.id,
+      kind: 'numeric',
+      unit: 'páginas',
+      startValue: 0,
+      targetValue: 600,
+      startDay: today,
+      dueDay: `${month}-28`,
+    });
+    services.goals.addCheckin(env.ctx, numeric.id, {
+      day: today,
+      value: 120,
+      note: 'Primeiro dia',
+    });
+
+    const milestones = services.goals.create(env.ctx, {
+      title: 'Organizar o escritório',
+      lifeAreaId: second.id,
+      kind: 'milestones',
+      startDay: today,
+    });
+    services.goals.addMilestone(env.ctx, milestones.id, { title: 'Esvaziar a estante' });
+
+    services.lifeWheel.save(env.ctx, month, {
+      scores: [
+        { lifeAreaId: first.id, score: 7, note: 'Bom ritmo' },
+        { lifeAreaId: second.id, score: 5 },
+      ],
+    });
+
+    const exported = await services.exporter.exportAll(env.ctx);
+    env.vault.close();
+
+    const data = JSON.parse(readFileSync(path.join(exported.path, 'data.json'), 'utf8')) as {
+      tables: Record<string, unknown[]>;
+    };
+    for (const table of [
+      'habits',
+      'habit_logs',
+      'goals',
+      'goal_checkins',
+      'goal_milestones',
+      'life_wheel_scores',
+    ]) {
+      expect(data.tables[table]?.length ?? 0, `${table} na exportação`).toBeGreaterThan(0);
+    }
+
+    const targetDir = path.join(tempDir(), 'importado-metas');
+    const result = await importExport({
+      dataDir: targetDir,
+      exportDir: exported.path,
+      password: PASSWORD,
+      now: env.clock.now,
+      testKdf: TEST_KDF,
+    });
+    expect(result.files).toBe(0);
+    expect(result.missingFiles).toBe(0);
+
+    const imported = newVault(targetDir, env.clock);
+    const grant = await imported.login(PASSWORD);
+    const ctx = imported.ctx(grant, 'r');
+    const restored = imported.services;
+
+    expect(restored.habits.get(ctx, habit.id)).toMatchObject({
+      title: 'Hidratar',
+      lifeAreaId: first.id,
+      target: 3000,
+      unit: 'ml',
+      step: 250,
+    });
+    expect(restored.habits.today(ctx, today).items).toEqual([
+      expect.objectContaining({ habitId: habit.id, value: 1500, done: false }),
+    ]);
+
+    const restoredNumeric = restored.goals.get(ctx, numeric.id);
+    expect(restoredNumeric).toMatchObject({
+      title: 'Ler 600 páginas',
+      description: 'até o fim do trimestre',
+      lifeAreaId: first.id,
+      unit: 'páginas',
+      startValue: 0,
+      targetValue: 600,
+    });
+    expect(restoredNumeric.checkins).toEqual([
+      expect.objectContaining({ day: today, value: 120, note: 'Primeiro dia' }),
+    ]);
+    expect(restoredNumeric.progress).toMatchObject({ currentValue: 120, percent: 20 });
+
+    expect(restored.goals.get(ctx, milestones.id).milestones).toEqual([
+      expect.objectContaining({ title: 'Esvaziar a estante', doneAt: null }),
+    ]);
+
+    expect(restored.lifeWheel.get(ctx, month).scores).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ lifeAreaId: first.id, lifeAreaName: first.name, score: 7 }),
+        expect.objectContaining({ lifeAreaId: second.id, lifeAreaName: second.name, score: 5 }),
+      ]),
+    );
+
+    // O índice de busca é refeito na importação e acha o hábito pelo título.
+    expect(restored.search.query(ctx, { q: 'hidratar', limit: 5 }).items[0]).toMatchObject({
+      entityType: 'habit',
+      entityId: habit.id,
+    });
+
+    imported.close();
+    const handle = await rawHandle(targetDir);
+    try {
+      expect(dumpTable(handle, 'habit_logs')).toHaveLength(1);
+      expect(dumpTable(handle, 'habit_logs')[0]).toMatchObject({ value: 1500, day: today });
     } finally {
       handle.close();
     }

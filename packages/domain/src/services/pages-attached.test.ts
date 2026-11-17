@@ -12,6 +12,10 @@ import type { OpenVault } from '../test-helpers.ts';
 import { createCalendarsService } from './calendars.ts';
 import { createEventsService } from './events.ts';
 import type { EventsService } from './events.ts';
+import { createGoalsService } from './goals.ts';
+import type { GoalsService } from './goals.ts';
+import { createHabitsService } from './habits.ts';
+import type { HabitsService } from './habits.ts';
 import { createPagesService } from './pages.ts';
 import type { PagesService } from './pages.ts';
 import { createRemindersService } from './reminders.ts';
@@ -38,6 +42,8 @@ let tasks: TasksService;
 let events: EventsService;
 let routines: RoutinesService;
 let reminders: RemindersService;
+let habits: HabitsService;
+let goals: GoalsService;
 let calendarId: string;
 
 beforeEach(async () => {
@@ -59,6 +65,8 @@ beforeEach(async () => {
   events = createEventsService(core);
   routines = createRoutinesService(core);
   reminders = createRemindersService(core);
+  habits = createHabitsService(core);
+  goals = createGoalsService(core);
   calendarId = createCalendarsService(core).ensureDefault(ctx).id;
 });
 
@@ -94,6 +102,37 @@ describe('itens da nota (I5 e S11)', () => {
       entityType: 'page',
       entityId: page.id,
     });
+    const habit = habits.create(ctx, {
+      title: 'Beber água',
+      kind: 'check',
+      frequency: 'daily',
+      pageId: page.id,
+    });
+    const archivedHabit = habits.create(ctx, {
+      title: 'Alongar',
+      kind: 'check',
+      frequency: 'daily',
+      pageId: page.id,
+    });
+    habits.archive(ctx, archivedHabit.id);
+    const goal = goals.create(ctx, {
+      title: 'Ler 600 páginas',
+      kind: 'boolean',
+      pageId: page.id,
+    });
+    const archivedGoal = goals.create(ctx, {
+      title: 'Organizar a casa',
+      kind: 'boolean',
+      pageId: page.id,
+    });
+    goals.archive(ctx, archivedGoal.id);
+    // Meta excluída não aparece no painel: só a linha viva conta.
+    const removedGoal = goals.create(ctx, {
+      title: 'Meta removida',
+      kind: 'boolean',
+      pageId: page.id,
+    });
+    goals.remove(ctx, removedGoal.id);
 
     const attached = pages.attached(ctx, page.id);
     expect(attached.tasks.map((item) => item.id)).toEqual([task.id]);
@@ -101,6 +140,15 @@ describe('itens da nota (I5 e S11)', () => {
     expect(attached.events.map((item) => item.id)).toEqual([event.id]);
     expect(attached.events[0]?.pageId).toBe(page.id);
     expect(attached.reminders.map((item) => item.id)).toEqual([reminder.id]);
+    // I5: hábito e meta presos à nota, com título, destino e a marca de arquivado.
+    expect(attached.habits).toEqual([
+      { id: habit.id, title: 'Beber água', pageId: page.id, archived: false },
+      { id: archivedHabit.id, title: 'Alongar', pageId: page.id, archived: true },
+    ]);
+    expect(attached.goals).toEqual([
+      { id: goal.id, title: 'Ler 600 páginas', pageId: page.id, archived: false },
+      { id: archivedGoal.id, title: 'Organizar a casa', pageId: page.id, archived: true },
+    ]);
 
     // O painel usa o mesmo mapeador da lista (REV-2-19): o resumo é idêntico ao de `/tasks`
     // e ao de `/reminders`, então um campo novo não diverge entre as duas respostas.
@@ -113,7 +161,13 @@ describe('itens da nota (I5 e S11)', () => {
 
     // Nota de outro usuário não existe para este dono.
     const other = pages.create(ctx, { title: 'Outra nota' });
-    expect(pages.attached(ctx, other.id)).toEqual({ tasks: [], events: [], reminders: [] });
+    expect(pages.attached(ctx, other.id)).toEqual({
+      tasks: [],
+      events: [],
+      reminders: [],
+      habits: [],
+      goals: [],
+    });
   });
 
   it('S11: purgar a nota desliga page_id e não apaga tarefa, evento nem rotina', async () => {
@@ -135,6 +189,17 @@ describe('itens da nota (I5 e S11)', () => {
       daysOfWeek: [1],
       pageId: page.id,
     });
+    const habit = habits.create(ctx, {
+      title: 'Hábito vivo',
+      kind: 'check',
+      frequency: 'daily',
+      pageId: page.id,
+    });
+    const goal = goals.create(ctx, {
+      title: 'Meta viva',
+      kind: 'boolean',
+      pageId: page.id,
+    });
 
     pages.trash(ctx, page.id);
     const result = await pages.purge(ctx, page.id);
@@ -144,10 +209,14 @@ describe('itens da nota (I5 e S11)', () => {
     expect(tasks.get(ctx, task.id)).toMatchObject({ id: task.id, pageId: null });
     expect(events.get(ctx, event.id)).toMatchObject({ id: event.id, pageId: null });
     expect(routines.get(ctx, routine.id)).toMatchObject({ id: routine.id, pageId: null });
+    expect(habits.get(ctx, habit.id)).toMatchObject({ id: habit.id, pageId: null });
+    expect(goals.get(ctx, goal.id)).toMatchObject({ id: goal.id, pageId: null });
     // A revisão sobe: a alteração é real e um cliente com a revisão antiga recebe 409.
     expect(tasks.get(ctx, task.id).revision).toBe(task.revision + 1);
     expect(events.get(ctx, event.id).revision).toBe(event.revision + 1);
     expect(routines.get(ctx, routine.id).revision).toBe(routine.revision + 1);
+    expect(habits.get(ctx, habit.id).revision).toBe(habit.revision + 1);
+    expect(goals.get(ctx, goal.id).revision).toBe(goal.revision + 1);
     expect(() => pages.attached(ctx, page.id)).toThrow();
   });
 

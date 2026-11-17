@@ -5,6 +5,7 @@ import type {
   EditorDoc,
   EventSummary,
   PageAncestor,
+  PageAttachedLink,
   PageContentResult,
   PageCreateInput,
   PageDetail,
@@ -21,6 +22,8 @@ import type {
 import {
   events,
   files,
+  goals,
+  habits,
   newId,
   noteTemplates,
   pageContents,
@@ -590,11 +593,16 @@ export const pageTrashUndo: UndoHandler = {
 /** Teto de cada lista do painel da nota (2.13). */
 const ATTACHED_LIMIT = 50;
 
-/** `GET /pages/:id/attached`: o que está ligado à nota, por `page_id` (2.13). */
+/**
+ * `GET /pages/:id/attached`: o que está ligado à nota, por `page_id` (2.13 e I5 da fase 4).
+ * Hábito e meta aparecem com o título e o estado de arquivamento; apagados não aparecem.
+ */
 export interface PageAttached {
   readonly tasks: TaskSummary[];
   readonly events: EventSummary[];
   readonly reminders: Reminder[];
+  readonly habits: PageAttachedLink[];
+  readonly goals: PageAttachedLink[];
 }
 
 /**
@@ -613,7 +621,7 @@ function unlinkPageItems(core: Core, ctx: Ctx, pageIds: readonly string[]): void
   const ids = [...pageIds];
   const now = ctx.now();
   const detach = (
-    entityType: 'task' | 'event' | 'routine',
+    entityType: 'task' | 'event' | 'routine' | 'habit' | 'goal',
     entityIds: readonly string[],
     update: (id: string) => void,
   ): void => {
@@ -675,6 +683,36 @@ function unlinkPageItems(core: Core, ctx: Ctx, pageIds: readonly string[]): void
       .where(and(eq(routines.userId, ctx.userId), eq(routines.id, id)))
       .run();
   });
+
+  // Fase 4 (I5): hábito e meta também apontam para a nota e precisam ser desligados antes da
+  // exclusão definitiva — a chave estrangeira recusaria apagar `pages` com vínculo vivo.
+  const habitIds = core.db
+    .select({ id: habits.id })
+    .from(habits)
+    .where(and(eq(habits.userId, ctx.userId), inArray(habits.pageId, ids)))
+    .all()
+    .map((row) => row.id);
+  detach('habit', habitIds, (id) => {
+    core.db
+      .update(habits)
+      .set({ pageId: null, revision: sql`${habits.revision} + 1`, ...touch(now) })
+      .where(and(eq(habits.userId, ctx.userId), eq(habits.id, id)))
+      .run();
+  });
+
+  const goalIds = core.db
+    .select({ id: goals.id })
+    .from(goals)
+    .where(and(eq(goals.userId, ctx.userId), inArray(goals.pageId, ids)))
+    .all()
+    .map((row) => row.id);
+  detach('goal', goalIds, (id) => {
+    core.db
+      .update(goals)
+      .set({ pageId: null, revision: sql`${goals.revision} + 1`, ...touch(now) })
+      .where(and(eq(goals.userId, ctx.userId), eq(goals.id, id)))
+      .run();
+  });
 }
 
 function attachedOf(db: CupulaDatabase, userId: string, pageId: string): PageAttached {
@@ -705,10 +743,38 @@ function attachedOf(db: CupulaDatabase, userId: string, pageId: string): PageAtt
     .orderBy(asc(reminders.dueAt), asc(reminders.id))
     .limit(ATTACHED_LIMIT)
     .all();
+  // Fase 4 (I5): hábito e meta presos pelo `page_id`. O arquivado continua na lista, marcado;
+  // o excluído logicamente já sai pelo `scoped`.
+  const habitRows = db
+    .select()
+    .from(habits)
+    .where(and(scoped(habits, userId), eq(habits.pageId, pageId)))
+    .orderBy(asc(habits.position), asc(habits.id))
+    .limit(ATTACHED_LIMIT)
+    .all();
+  const goalRows = db
+    .select()
+    .from(goals)
+    .where(and(scoped(goals, userId), eq(goals.pageId, pageId)))
+    .orderBy(asc(goals.position), asc(goals.id))
+    .limit(ATTACHED_LIMIT)
+    .all();
   return {
     tasks: taskRows.map(toTaskSummary),
     events: eventRows.map(toEventSummary),
     reminders: reminderRows.map(toReminder),
+    habits: habitRows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      pageId: pageId,
+      archived: row.archivedAt !== null,
+    })),
+    goals: goalRows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      pageId: pageId,
+      archived: row.archivedAt !== null,
+    })),
   };
 }
 

@@ -141,6 +141,44 @@ describe('paleta: destino por tipo da busca (I8)', () => {
     );
   });
 
+  it('hábito abre o detalhe do hábito na área de metas (I6)', async () => {
+    const { user, option, router } = await openPaletteWith({
+      entityType: 'habit',
+      entityId: '00000000-0000-7000-8000-0000000000a1',
+      title: 'Beber água',
+    });
+    expect(within(option).getByText('Hábito')).toBeInTheDocument();
+    await user.keyboard('{Enter}');
+
+    await waitFor(
+      () => {
+        expect(router.state.location.pathname).toBe(
+          '/metas/habitos/00000000-0000-7000-8000-0000000000a1',
+        );
+      },
+      { timeout: 10_000 },
+    );
+  });
+
+  it('meta abre o detalhe da meta na área de metas (I6)', async () => {
+    const { user, option, router } = await openPaletteWith({
+      entityType: 'goal',
+      entityId: '00000000-0000-7000-8000-0000000000a2',
+      title: 'Ler 600 páginas',
+    });
+    expect(within(option).getByText('Meta')).toBeInTheDocument();
+    await user.keyboard('{Enter}');
+
+    await waitFor(
+      () => {
+        expect(router.state.location.pathname).toBe(
+          '/metas/metas/00000000-0000-7000-8000-0000000000a2',
+        );
+      },
+      { timeout: 10_000 },
+    );
+  });
+
   it('lembrete abre a Início com o id no endereço para o cartão destacar (QA-2-08)', async () => {
     const { user, option, router } = await openPaletteWith({
       entityType: 'reminder',

@@ -10,7 +10,7 @@ import {
 } from '@cupula/contracts';
 import { NoteEditor, SaveStatus, fileContentUrl, type NoteFileInfo } from '@cupula/editor';
 import type { NoteDatabaseApi } from '@cupula/editor';
-import { formatDate, formatDateTime, type MessageKey } from '@cupula/i18n';
+import type { MessageKey } from '@cupula/i18n';
 import { useT } from '@cupula/i18n/react';
 import {
   Badge,
@@ -35,8 +35,6 @@ import {
 } from '@cupula/ui';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  AlarmClock,
-  CalendarDays,
   ChevronRight,
   Download,
   FileText,
@@ -85,6 +83,7 @@ import {
 } from '../../api/notes.ts';
 import { useDocumentTitle } from '../../shell/document-title.ts';
 import { LoadError, LoadingRows } from '../query-state.tsx';
+import { AttachedGroup, AttachedLists } from './attached-panel.tsx';
 import { BacklinksPanel } from './backlinks-panel.tsx';
 import { ConflictBar } from './conflict-bar.tsx';
 import { CoverPicker } from './cover-picker.tsx';
@@ -395,15 +394,6 @@ function useAttachedItems(pageId: string) {
   });
 }
 
-function AttachedGroup({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <div className="grid gap-1.5">
-      <h3 className="text-sm font-semibold text-ink-2">{title}</h3>
-      {children}
-    </div>
-  );
-}
-
 /**
  * Painel "Itens desta nota": o que está preso à nota e os itens de checklist que podem
  * virar tarefa. Fica na aba própria no desktop e na folha cheia no celular (7.7).
@@ -434,13 +424,22 @@ function AttachedPanel({ page, doc }: { page: PageDetail; doc: EditorDoc }) {
     );
   };
 
-  const tasks = attached.data?.tasks ?? [];
-  const events = attached.data?.events ?? [];
-  const reminders = attached.data?.reminders ?? [];
-  const attachedCount = tasks.length + events.length + reminders.length;
+  const linked: PageAttached = attached.data ?? {
+    tasks: [],
+    events: [],
+    reminders: [],
+    habits: [],
+    goals: [],
+  };
+  const attachedCount =
+    linked.tasks.length +
+    linked.events.length +
+    linked.reminders.length +
+    linked.habits.length +
+    linked.goals.length;
   const empty = attached.isSuccess && attachedCount === 0 && checklist.length === 0;
   /** Tarefas já presas à nota: o item com o mesmo texto não oferece "virar tarefa" de novo. */
-  const taskTitles = new Set(tasks.map((task) => task.title.trim()));
+  const taskTitles = new Set(linked.tasks.map((task) => task.title.trim()));
 
   return (
     <section aria-label={t('notes.attached.title')} className="grid gap-4">
@@ -472,77 +471,7 @@ function AttachedPanel({ page, doc }: { page: PageDetail; doc: EditorDoc }) {
         />
       ) : null}
 
-      {tasks.length === 0 ? null : (
-        <AttachedGroup title={t('notes.attached.tasks')}>
-          <ul className="grid gap-1.5">
-            {tasks.map((task) => (
-              <li key={task.id} className="min-w-0">
-                <Link
-                  to={`/calendario/tarefas?tarefa=${encodeURIComponent(task.id)}`}
-                  aria-label={t('notes.attached.openTask', { title: task.title })}
-                  className="flex min-h-11 min-w-0 items-center gap-2 rounded-md border border-line bg-surface px-2.5 py-2 text-md text-ink hover:border-line-strong hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
-                >
-                  <span className="min-w-0 flex-1 truncate">
-                    <bdi>{task.title}</bdi>
-                  </span>
-                  {task.status === 'done' ? (
-                    <Badge tone="neutral" size="sm">
-                      {t('notes.attached.done')}
-                    </Badge>
-                  ) : null}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </AttachedGroup>
-      )}
-
-      {events.length === 0 ? null : (
-        <AttachedGroup title={t('notes.attached.events')}>
-          <ul className="grid gap-1.5">
-            {events.map((event) => (
-              <li key={event.id} className="min-w-0">
-                <Link
-                  to={`/calendario?evento=${encodeURIComponent(event.id)}`}
-                  aria-label={t('notes.attached.openEvent', { title: event.title })}
-                  className="flex min-h-11 min-w-0 items-center gap-2 rounded-md border border-line bg-surface px-2.5 py-2 text-md text-ink hover:border-line-strong hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
-                >
-                  <CalendarDays aria-hidden="true" className="size-4 shrink-0 text-ink-3" />
-                  <span className="min-w-0 flex-1 truncate">
-                    <bdi>{event.title}</bdi>
-                  </span>
-                  <span className="shrink-0 text-sm text-ink-3">
-                    {event.allDay && event.startDate !== null
-                      ? event.startDate
-                      : formatDate(event.startAt)}
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </AttachedGroup>
-      )}
-
-      {reminders.length === 0 ? null : (
-        <AttachedGroup title={t('notes.attached.reminders')}>
-          <ul className="grid gap-1.5">
-            {reminders.map((reminder) => (
-              <li
-                key={reminder.id}
-                className="flex min-h-11 min-w-0 items-center gap-2 rounded-md border border-line bg-surface px-2.5 py-2 text-md text-ink"
-              >
-                <AlarmClock aria-hidden="true" className="size-4 shrink-0 text-ink-3" />
-                <span className="min-w-0 flex-1 truncate">
-                  <bdi>{reminder.title}</bdi>
-                </span>
-                <span className="shrink-0 text-sm text-ink-3">
-                  {formatDateTime(reminder.dueAt)}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </AttachedGroup>
-      )}
+      <AttachedLists attached={linked} />
 
       <AttachedGroup title={t('notes.attached.checklist')}>
         {checklist.length === 0 ? (

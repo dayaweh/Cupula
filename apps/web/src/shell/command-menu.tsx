@@ -13,11 +13,13 @@ import {
   Monitor,
   Moon,
   Palette,
+  Repeat,
   Rows3,
   Rows4,
   Settings,
   SquareCheck,
   Sun,
+  Target,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
@@ -76,6 +78,9 @@ function hitDestination(hit: SearchHit): string | null {
   // Lembrete mora no cartão da Início; o id abre a linha dele lá (o mesmo destino que o
   // servidor monta no feed e na notificação, 2.14/QA-2-08).
   if (hit.entityType === 'reminder') return `/?lembrete=${id}`;
+  // Fase 4 (I6): hábito e meta têm tela própria na área `/metas` e abrem no detalhe pelo id.
+  if (hit.entityType === 'habit') return `/metas/habitos/${id}`;
+  if (hit.entityType === 'goal') return `/metas/metas/${id}`;
   // Arquivos (e qualquer tipo novo) não têm tela: melhor não navegar do que cair no Início.
   return null;
 }
@@ -86,6 +91,8 @@ function hitIcon(hit: SearchHit) {
   if (hit.entityType === 'task') return <SquareCheck aria-hidden="true" />;
   if (hit.entityType === 'routine') return <ListChecks aria-hidden="true" />;
   if (hit.entityType === 'reminder') return <AlarmClock aria-hidden="true" />;
+  if (hit.entityType === 'habit') return <Repeat aria-hidden="true" />;
+  if (hit.entityType === 'goal') return <Target aria-hidden="true" />;
   return <FileText aria-hidden="true" />;
 }
 
@@ -100,6 +107,10 @@ function hitTypeLabel(hit: SearchHit, t: Translate): string {
       return t('calendar.views.kinds.routine');
     case 'reminder':
       return t('palette.hitTypes.reminder');
+    case 'habit':
+      return t('palette.hitTypes.habit');
+    case 'goal':
+      return t('palette.hitTypes.goal');
     default:
       return t('palette.hitTypes.item');
   }

@@ -1,4 +1,4 @@
-import { and, asc, eq, max } from 'drizzle-orm';
+import { and, asc, eq, isNull, max } from 'drizzle-orm';
 import { LIMITS } from '@cupula/contracts';
 import type {
   LifeArea,
@@ -7,7 +7,7 @@ import type {
   LifeAreaOrderInput,
   LifeAreaUpdateInput,
 } from '@cupula/contracts';
-import { lifeAreas, newId, scoped, softDelete, touch } from '@cupula/db';
+import { goals, habits, lifeAreas, newId, scoped, softDelete, touch } from '@cupula/db';
 import type { CupulaDatabase, JsonObject, LifeArea as LifeAreaRow } from '@cupula/db';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
@@ -91,6 +91,130 @@ export const lifeAreaOrderUndo: UndoHandler = {
   },
 };
 
+/* ------------------------------------------------------------------------------------------------
+ * Exclusão com desligamento de hábitos e metas (I7)
+ * ---------------------------------------------------------------------------------------------- */
+
+/**
+ * Tipo de atividade da exclusão de área (contrato da fase 4, seção 4.5 e teste I7): o retrato
+ * leva a área **e** os hábitos e metas que apontavam para ela. Apagar uma área não apaga o
+ * hábito nem a meta — eles ficam "sem área" (2.7). `life_wheel_scores` não entra no retrato:
+ * o histórico da Roda fica como está e lê o nome da área excluída logicamente.
+ */
+export const LIFE_AREA_DELETE_TYPE = 'life_area_delete';
+
+interface LifeAreaDeleteSnapshot {
+  readonly areaId: string;
+  readonly habitIds: readonly string[];
+  readonly goalIds: readonly string[];
+  readonly deleted: boolean;
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((id) => typeof id === 'string');
+}
+
+/**
+ * Retrato do antes e do depois da exclusão. As linhas apontadas são lidas pelo `life_area_id`,
+ * **inclusive as excluídas logicamente**, para o retrato ser o mesmo antes e depois (o
+ * desfazer compara o atual com o `after`) e para a volta saber quem religar.
+ */
+function lifeAreaDeleteSnapshot(
+  db: CupulaDatabase,
+  userId: string,
+  areaId: string,
+): JsonObject | null {
+  const row = db
+    .select({ deletedAt: lifeAreas.deletedAt })
+    .from(lifeAreas)
+    .where(and(eq(lifeAreas.userId, userId), eq(lifeAreas.id, areaId)))
+    .get();
+  if (row === undefined) {
+    return null;
+  }
+  const habitIds = db
+    .select({ id: habits.id })
+    .from(habits)
+    .where(and(eq(habits.userId, userId), eq(habits.lifeAreaId, areaId)))
+    .orderBy(asc(habits.id))
+    .all()
+    .map((habit) => habit.id);
+  const goalIds = db
+    .select({ id: goals.id })
+    .from(goals)
+    .where(and(eq(goals.userId, userId), eq(goals.lifeAreaId, areaId)))
+    .orderBy(asc(goals.id))
+    .all()
+    .map((goal) => goal.id);
+  return { areaId, habitIds, goalIds, deleted: row.deletedAt !== null };
+}
+
+function readLifeAreaDeleteSnapshot(snapshot: JsonObject): LifeAreaDeleteSnapshot {
+  const { areaId, habitIds, goalIds, deleted } = snapshot;
+  if (
+    typeof areaId !== 'string' ||
+    typeof deleted !== 'boolean' ||
+    !isStringArray(habitIds) ||
+    !isStringArray(goalIds)
+  ) {
+    throw new ValidationError('Retrato da área inválida.');
+  }
+  return { areaId, habitIds, goalIds, deleted };
+}
+
+/**
+ * Aplica o estado do retrato: excluída, a área sai e hábitos/metas ficam sem área; viva, a
+ * área volta e os itens listados são religados **só se ainda estiverem sem área**, para não
+ * sobrescrever uma área escolhida depois da exclusão. `life_wheel_scores` nunca é tocado.
+ */
+function applyLifeAreaDeleteState(
+  db: CupulaDatabase,
+  userId: string,
+  snapshot: LifeAreaDeleteSnapshot,
+  now: number,
+): void {
+  const areaCondition = and(eq(lifeAreas.userId, userId), eq(lifeAreas.id, snapshot.areaId));
+  if (snapshot.deleted) {
+    db.update(lifeAreas).set(softDelete(now)).where(areaCondition).run();
+    db.update(habits)
+      .set({ lifeAreaId: null, ...touch(now) })
+      .where(and(eq(habits.userId, userId), eq(habits.lifeAreaId, snapshot.areaId)))
+      .run();
+    db.update(goals)
+      .set({ lifeAreaId: null, ...touch(now) })
+      .where(and(eq(goals.userId, userId), eq(goals.lifeAreaId, snapshot.areaId)))
+      .run();
+    return;
+  }
+  db.update(lifeAreas)
+    .set({ deletedAt: null, ...touch(now) })
+    .where(areaCondition)
+    .run();
+  for (const habitId of snapshot.habitIds) {
+    db.update(habits)
+      .set({ lifeAreaId: snapshot.areaId, ...touch(now) })
+      .where(and(eq(habits.userId, userId), eq(habits.id, habitId), isNull(habits.lifeAreaId)))
+      .run();
+  }
+  for (const goalId of snapshot.goalIds) {
+    db.update(goals)
+      .set({ lifeAreaId: snapshot.areaId, ...touch(now) })
+      .where(and(eq(goals.userId, userId), eq(goals.id, goalId), isNull(goals.lifeAreaId)))
+      .run();
+  }
+}
+
+/** Desfazer da exclusão: devolve a área, os hábitos e as metas (I7). */
+export const lifeAreaDeleteUndo: UndoHandler = {
+  type: LIFE_AREA_DELETE_TYPE,
+  snapshot(db, userId, entityId) {
+    return lifeAreaDeleteSnapshot(db, userId, entityId);
+  },
+  restore(db, userId, _entityId, snapshot, now) {
+    applyLifeAreaDeleteState(db, userId, readLifeAreaDeleteSnapshot(snapshot), now);
+  },
+};
+
 export interface LifeAreasService {
   list(ctx: Ctx): LifeAreaList;
   create(ctx: Ctx, input: LifeAreaCreateInput): LifeArea;
@@ -105,6 +229,12 @@ export interface LifeAreasService {
 
 export function createLifeAreasService(core: Core): LifeAreasService {
   const { db } = core;
+
+  // O desfazer da exclusão nasce com o serviço, como em `createTasksService`: quem liga o
+  // serviço não registra de novo. O guarda evita o erro de tipo repetido na reconstrução.
+  if (core.registry.findUndoHandler(LIFE_AREA_DELETE_TYPE) === undefined) {
+    core.registry.registerUndoHandler(lifeAreaDeleteUndo);
+  }
 
   function find(ctx: Ctx, id: string): LifeAreaRow {
     const row = db
@@ -209,15 +339,26 @@ export function createLifeAreasService(core: Core): LifeAreasService {
     },
 
     delete(ctx, id) {
+      const now = ctx.now();
+      // Uma entrada só: área, hábitos e metas mudam na mesma transação, e o desfazer devolve
+      // os três (I7). A Roda da Vida fica intocada — o histórico guarda o id da área.
       core.mutate(
         ctx,
-        { action: 'delete', entityType: 'life_area', entityId: id, summary: 'Área excluída' },
+        {
+          action: 'delete',
+          entityType: LIFE_AREA_DELETE_TYPE,
+          entityId: id,
+          summary: 'Área excluída',
+          snapshot: () => lifeAreaDeleteSnapshot(db, ctx.userId, id),
+        },
         () => {
           find(ctx, id);
-          db.update(lifeAreas)
-            .set(softDelete(ctx.now()))
-            .where(and(scoped(lifeAreas, ctx.userId), eq(lifeAreas.id, id)))
-            .run();
+          applyLifeAreaDeleteState(
+            db,
+            ctx.userId,
+            { areaId: id, habitIds: [], goalIds: [], deleted: true },
+            now,
+          );
         },
       );
     },

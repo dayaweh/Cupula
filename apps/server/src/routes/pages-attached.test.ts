@@ -18,8 +18,9 @@ import type { Signed } from '../test-helpers.ts';
  * Testes HTTP de `GET /pages/:id/attached` (contrato da fase 2, seções 2.13, 4.7, 5.5 e 6.6).
  *
  * O serviço de domínio já é testado em `packages/domain` (I5 e S11); o que a rota prova é o
- * caminho HTTP: o painel devolve as três listas, respeita o teto de 50 de cada, responde
- * `404` para nota de outro usuário e não existe fora de `/pages/{id}`.
+ * caminho HTTP: o painel devolve as listas (tarefas, eventos, lembretes e, na fase 4, hábitos
+ * e metas), respeita o teto de 50 de cada, responde `404` para nota de outro usuário e não
+ * existe fora de `/pages/{id}`.
  */
 
 afterEach(cleanup);
@@ -83,6 +84,17 @@ describe('GET /pages/:id/attached', () => {
       },
     });
     expect(reminder.status).toBe(201);
+    const habit = vault.services.habits.create(ctx, {
+      title: 'Beber água',
+      kind: 'check',
+      frequency: 'daily',
+      pageId: page.id,
+    });
+    const goal = vault.services.goals.create(ctx, {
+      title: 'Ler 600 páginas',
+      kind: 'boolean',
+      pageId: page.id,
+    });
 
     const response = await call(app, `${API}/pages/${page.id}/attached`, { cookie });
     expect(response.status).toBe(200);
@@ -91,6 +103,8 @@ describe('GET /pages/:id/attached', () => {
       tasks: [{ id: task.id, title: 'Ligar para o cartório', pageId: page.id }],
       events: [{ id: event.id, title: 'Reunião do condomínio', pageId: page.id }],
       reminders: [{ title: 'Rever o planejamento', entityType: 'page', entityId: page.id }],
+      habits: [{ id: habit.id, title: 'Beber água', pageId: page.id, archived: false }],
+      goals: [{ id: goal.id, title: 'Ler 600 páginas', pageId: page.id, archived: false }],
     });
   });
 
@@ -106,6 +120,8 @@ describe('GET /pages/:id/attached', () => {
     expect(body.tasks).toHaveLength(50);
     expect(body.events).toEqual([]);
     expect(body.reminders).toEqual([]);
+    expect(body.habits).toEqual([]);
+    expect(body.goals).toEqual([]);
   });
 
   it('dá 404 para nota de outro usuário, nota inexistente e nota na lixeira', async () => {
@@ -132,6 +148,12 @@ describe('GET /pages/:id/attached', () => {
     const attached = await readJson(
       await call(app, `${API}/pages/${page.id}/attached`, { cookie }),
     );
-    expect(attached).toEqual({ tasks: [], events: [], reminders: [] });
+    expect(attached).toEqual({
+      tasks: [],
+      events: [],
+      reminders: [],
+      habits: [],
+      goals: [],
+    });
   });
 });

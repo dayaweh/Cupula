@@ -1,0 +1,174 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { DEFAULT_TIME_ZONE, formatDay } from '../calendar-time.ts';
+import { cleanup, openVault } from '../test-helpers.ts';
+import type { OpenVault } from '../test-helpers.ts';
+
+/**
+ * Área da vida ligando hábito, meta e Roda (contrato da fase 4, seções 2.7 e 4.5, teste I7).
+ *
+ * Apagar uma área **não** apaga hábito nem meta: os dois ficam "sem área", na mesma transação.
+ * A Roda da Vida continua com o histórico e o nome da área excluída logicamente. O desfazer
+ * devolve a área e os vínculos.
+ */
+
+let env: OpenVault | undefined;
+
+afterEach(() => {
+  cleanup();
+  env = undefined;
+});
+
+function at(): { today: string; month: string } {
+  if (env === undefined) throw new Error('cofre ausente');
+  const today = formatDay(env.clock.now(), DEFAULT_TIME_ZONE);
+  return { today, month: today.slice(0, 7) };
+}
+
+describe('área da vida: excluir desliga hábito e meta (I7)', () => {
+  it('zera o life_area_id na mesma transação e desfazer devolve os vínculos', async () => {
+    env = await openVault();
+    const ctx = env.ctx;
+    const { activity, goals, habits, lifeAreas, lifeWheel } = env.vault.services;
+    const { today, month } = at();
+
+    const area = lifeAreas.create(ctx, { name: 'Casa' });
+    // Um hábito e uma meta em outra área: a exclusão de "Casa" não pode alcançá-los.
+    const otherArea = lifeAreas.list(ctx).items[0];
+    if (otherArea === undefined) throw new Error('faltaram as áreas padrão');
+    const untouchedHabit = habits.create(ctx, {
+      title: 'Escovar os dentes',
+      lifeAreaId: otherArea.id,
+      kind: 'check',
+      frequency: 'daily',
+      startDay: today,
+    });
+    const untouchedGoal = goals.create(ctx, {
+      title: 'Terminar o curso',
+      lifeAreaId: otherArea.id,
+      kind: 'boolean',
+      startDay: today,
+    });
+
+    const habit = habits.create(ctx, {
+      title: 'Regar as plantas',
+      lifeAreaId: area.id,
+      kind: 'check',
+      frequency: 'daily',
+      startDay: today,
+    });
+    const goal = goals.create(ctx, {
+      title: 'Organizar a casa',
+      lifeAreaId: area.id,
+      kind: 'boolean',
+      startDay: today,
+    });
+    lifeWheel.save(ctx, month, {
+      scores: [
+        { lifeAreaId: area.id, score: 7, note: 'Começando' },
+        { lifeAreaId: otherArea.id, score: 8 },
+      ],
+    });
+
+    lifeAreas.delete(ctx, area.id);
+
+    // Hábito e meta continuam existindo, agora sem área.
+    expect(habits.get(ctx, habit.id)).toMatchObject({ id: habit.id, lifeAreaId: null });
+    expect(goals.get(ctx, goal.id)).toMatchObject({ id: goal.id, lifeAreaId: null });
+    expect(habits.get(ctx, untouchedHabit.id).lifeAreaId).toBe(otherArea.id);
+    expect(goals.get(ctx, untouchedGoal.id).lifeAreaId).toBe(otherArea.id);
+    expect(lifeAreas.list(ctx).items.map((item) => item.id)).not.toContain(area.id);
+
+    // A Roda não perde a nota nem o nome da área excluída logicamente (2.7).
+    expect(lifeWheel.get(ctx, month).scores).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ lifeAreaId: area.id, lifeAreaName: 'Casa', score: 7 }),
+      ]),
+    );
+
+    // Uma entrada só, com o retrato do antes (os dois ids que apontavam para a área).
+    const entry = activity
+      .list(ctx, { limit: 20, entityType: 'life_area_delete', entityId: area.id })
+      .items.at(0);
+    expect(entry).toMatchObject({ action: 'delete', undoable: true });
+    expect(entry?.before).toMatchObject({
+      areaId: area.id,
+      habitIds: [habit.id],
+      goalIds: [goal.id],
+      deleted: false,
+    });
+    expect(entry?.after).toMatchObject({
+      areaId: area.id,
+      habitIds: [],
+      goalIds: [],
+      deleted: true,
+    });
+
+    activity.undo(ctx, entry?.id ?? '');
+
+    expect(lifeAreas.list(ctx).items.map((item) => item.id)).toContain(area.id);
+    expect(habits.get(ctx, habit.id).lifeAreaId).toBe(area.id);
+    expect(goals.get(ctx, goal.id).lifeAreaId).toBe(area.id);
+    expect(habits.get(ctx, untouchedHabit.id).lifeAreaId).toBe(otherArea.id);
+    // O histórico da Roda segue o mesmo, em qualquer ordem de restauração.
+    expect(lifeWheel.get(ctx, month).scores).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ lifeAreaId: area.id, lifeAreaName: 'Casa', score: 7 }),
+      ]),
+    );
+  });
+
+  it('desfazer não sobrescreve a área escolhida depois da exclusão', async () => {
+    env = await openVault();
+    const ctx = env.ctx;
+    const { activity, goals, habits, lifeAreas } = env.vault.services;
+    const { today } = at();
+
+    const area = lifeAreas.create(ctx, { name: 'Casa' });
+    const otherArea = lifeAreas.list(ctx).items.find((item) => item.id !== area.id);
+    if (otherArea === undefined) throw new Error('faltaram as áreas padrão');
+    const habit = habits.create(ctx, {
+      title: 'Regar as plantas',
+      lifeAreaId: area.id,
+      kind: 'check',
+      frequency: 'daily',
+      startDay: today,
+    });
+    const goal = goals.create(ctx, {
+      title: 'Organizar a casa',
+      lifeAreaId: area.id,
+      kind: 'boolean',
+      startDay: today,
+    });
+
+    lifeAreas.delete(ctx, area.id);
+    // Depois da exclusão, o hábito e a meta ganham outra área.
+    habits.update(ctx, habit.id, { baseRevision: habit.revision, lifeAreaId: otherArea.id });
+    goals.update(ctx, goal.id, { baseRevision: goal.revision, lifeAreaId: otherArea.id });
+
+    const entry = activity
+      .list(ctx, { limit: 20, entityType: 'life_area_delete', entityId: area.id })
+      .items.at(0);
+    activity.undo(ctx, entry?.id ?? '');
+
+    // A área volta, mas a escolha nova continua valendo.
+    expect(lifeAreas.list(ctx).items.map((item) => item.id)).toContain(area.id);
+    expect(habits.get(ctx, habit.id).lifeAreaId).toBe(otherArea.id);
+    expect(goals.get(ctx, goal.id).lifeAreaId).toBe(otherArea.id);
+  });
+
+  it('área sem hábito nem meta volta vazia no desfazer', async () => {
+    env = await openVault();
+    const ctx = env.ctx;
+    const { activity, lifeAreas } = env.vault.services;
+    const area = lifeAreas.create(ctx, { name: 'Temporária' });
+
+    lifeAreas.delete(ctx, area.id);
+    expect(lifeAreas.list(ctx).items.map((item) => item.id)).not.toContain(area.id);
+
+    const entry = activity
+      .list(ctx, { limit: 20, entityType: 'life_area_delete', entityId: area.id })
+      .items.at(0);
+    activity.undo(ctx, entry?.id ?? '');
+    expect(lifeAreas.list(ctx).items.map((item) => item.id)).toContain(area.id);
+  });
+});

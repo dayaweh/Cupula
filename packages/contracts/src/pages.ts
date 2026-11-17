@@ -1,19 +1,35 @@
 import { z } from 'zod';
+import { idSchema } from './common.ts';
 import { eventSummarySchema } from './events.ts';
 import { reminderSchema } from './reminders.ts';
 import { taskSummarySchema } from './tasks.ts';
 
 /**
- * `GET /pages/:id/attached` (contrato da fase 2, seções 2.13, 4.7 e 5.5): o que está preso à
- * nota pelo `page_id` — tarefas e eventos — e os lembretes presos a ela por `entity_type`
- * `page`. A rotina também guarda `page_id` (3.1), mas o painel da nota lista só as três
- * fontes que o contrato fixa, até 50 de cada (2.13).
+ * `GET /pages/:id/attached` (contrato da fase 2, seções 2.13, 4.7 e 5.5; fase 4, I5): o que
+ * está preso à nota pelo `page_id` — tarefas, eventos, hábitos e metas — e os lembretes
+ * presos a ela por `entity_type` `page`, até 50 de cada. A rotina também guarda `page_id`
+ * (3.1), mas o painel da nota lista só as fontes que o contrato fixa.
  */
 export const PAGE_ATTACHED_LIMIT = 50;
+
+/**
+ * Item de hábito ou meta no painel: o suficiente para o título e o link para o detalhe. O
+ * item arquivado continua preso à nota e vem marcado — mesmo tratamento da tarefa concluída.
+ */
+export const pageAttachedLinkSchema = z.object({
+  id: idSchema,
+  title: z.string(),
+  pageId: idSchema,
+  archived: z.boolean(),
+});
+export type PageAttachedLink = z.infer<typeof pageAttachedLinkSchema>;
 
 export const pageAttachedSchema = z.object({
   tasks: z.array(taskSummarySchema).max(PAGE_ATTACHED_LIMIT),
   events: z.array(eventSummarySchema).max(PAGE_ATTACHED_LIMIT),
   reminders: z.array(reminderSchema).max(PAGE_ATTACHED_LIMIT),
+  /** Fase 4 (I5): hábito e meta ligados à nota. Resposta antiga vale como lista vazia. */
+  habits: z.array(pageAttachedLinkSchema).max(PAGE_ATTACHED_LIMIT).default([]),
+  goals: z.array(pageAttachedLinkSchema).max(PAGE_ATTACHED_LIMIT).default([]),
 });
 export type PageAttached = z.infer<typeof pageAttachedSchema>;

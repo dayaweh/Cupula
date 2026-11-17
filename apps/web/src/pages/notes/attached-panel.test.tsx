@@ -1,9 +1,12 @@
-import type { EditorDoc } from '@cupula/contracts';
-import { screen, waitFor, within } from '@testing-library/react';
+import type { EditorDoc, PageAttached } from '@cupula/contracts';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
+import { AppProviders } from '../../app.tsx';
 import { FakeApi } from '../../test/fake-api.ts';
 import { renderApp } from '../../test/render-app.tsx';
+import { AttachedLists } from './attached-panel.tsx';
 
 /*
  * Painel "Itens desta nota" da nota aberta (contrato da fase 2, seções 2.13, 7.2 e 9.5/E5,
@@ -64,7 +67,70 @@ async function openAttachedPanel(api: FakeApi, pageId: string): Promise<HTMLElem
   return screen.findByRole('region', { name: 'Itens desta nota' });
 }
 
+/** Resultado de `GET /pages/:id/attached` para montar as listas sem passar pelo servidor. */
+function attachedFixture(pageId: string): PageAttached {
+  return {
+    tasks: [],
+    events: [],
+    reminders: [],
+    habits: [
+      {
+        id: '00000000-0000-7000-8000-0000000000b1',
+        title: 'Beber água',
+        pageId,
+        archived: false,
+      },
+      {
+        id: '00000000-0000-7000-8000-0000000000b2',
+        title: 'Alongar',
+        pageId,
+        archived: true,
+      },
+    ],
+    goals: [
+      {
+        id: '00000000-0000-7000-8000-0000000000b3',
+        title: 'Ler 600 páginas',
+        pageId,
+        archived: false,
+      },
+    ],
+  };
+}
+
+function renderAttachedLists(attached: PageAttached): HTMLElement {
+  render(
+    <AppProviders>
+      <MemoryRouter initialEntries={['/']}>
+        <section aria-label="Itens desta nota">
+          <AttachedLists attached={attached} />
+        </section>
+      </MemoryRouter>
+    </AppProviders>,
+  );
+  return screen.getByRole('region', { name: 'Itens desta nota' });
+}
+
 describe('painel de itens da nota', () => {
+  it('mostra hábito e meta presos à nota, com link para o detalhe (I5)', () => {
+    const pageId = '00000000-0000-7000-8000-0000000000f1';
+    const panel = renderAttachedLists(attachedFixture(pageId));
+
+    expect(within(panel).getByRole('heading', { name: 'Hábitos' })).toBeInTheDocument();
+    expect(within(panel).getByRole('link', { name: 'Abrir o hábito Beber água' })).toHaveAttribute(
+      'href',
+      `/metas/habitos/00000000-0000-7000-8000-0000000000b1`,
+    );
+    // O arquivado aparece como a tarefa concluída: na lista, com a marca do estado.
+    const archived = within(panel).getByRole('link', { name: 'Abrir o hábito Alongar' });
+    expect(within(archived).getByText('Arquivado')).toBeInTheDocument();
+
+    expect(within(panel).getByRole('heading', { name: 'Metas' })).toBeInTheDocument();
+    expect(
+      within(panel).getByRole('link', { name: 'Abrir a meta Ler 600 páginas' }),
+    ).toHaveAttribute('href', `/metas/metas/00000000-0000-7000-8000-0000000000b3`);
+  });
+
   it('lista tarefas, eventos e lembretes presos à nota (I5)', async () => {
     const api = new FakeApi();
     const page = api.addPage('Reforma da cozinha');
