@@ -1,6 +1,6 @@
 # Contrato da fase 4 — Metas e Hábitos
 
-Status: proposta para o dono (seção 11). Nada é construído antes das respostas.
+Status: aprovado em 17/11/2026 (decisão 14 do `PROGRESSO.md`: as 6 recomendações da seção 11 aceitas).
 
 Fonte: seção 4.4 do pedido original ("Metas e Hábitos, módulo central"), decisões 10 (áreas integradas) e 11 do `PROGRESSO.md`, ADR 0010 (rotina ≠ evento ≠ hábito), contrato da fase 2 (seção 2.5, "hábito é tendência") e o protótipo Ateliê (`design/prototipos/atelie/`, cor de área "pêssego", `data-area="goals"`).
 

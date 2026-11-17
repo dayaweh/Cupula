@@ -2,7 +2,9 @@
 
 Atualizado em 16/11/2026. Este arquivo permite retomar o trabalho em qualquer sessão.
 
-## Estado: fase 3 (Google Calendar) concluída; próxima é a fase 4 (Metas e Hábitos)
+## Estado: fase 4 (Metas e Hábitos) em andamento
+
+Contrato em `docs/contratos/fase-4.md` (commit `815538a`), perguntas respondidas (decisão 14). Construção pela onda 1 (A1 contratos).
 
 ### Fase 0 (fundação): concluída
 
@@ -107,6 +109,7 @@ Contrato: `docs/contratos/fase-3.md`. Arquitetura: seção "Integração com o G
 11. (15/11/2026) Fase 2: aceitas as 8 recomendações da seção 11 de `docs/contratos/fase-2.md` (tarefas e rotinas como abas de `/calendario`; CSP com hash do CSS do FullCalendar no app inteiro, e `unsafe-inline` em `style-src` só voltando ao dono se o hash falhar; semana no domingo, configurável; rotina ocupa bloco na grade; tarefa recorrente rola depois de concluir; lembretes de item 30 dias à frente com soneca por ocorrência; histórico de 2 anos; arrastar muda só a ocorrência, com desfazer).
 12. (16/11/2026) Fase 3: aceitas as 6 recomendações da seção 11.2 de `docs/contratos/fase-3.md` (rotina fica fora do Google nesta fase, publicação de mão única depois; ao desconectar, manter os eventos importados como cópia local, apagar como opção explícita; só calendários próprios, escopo mínimo `calendar.events.owned` + `calendar.calendarlist.readonly`; publicar o app do Google em "In production"; série com regra fora da gramática espelhada por instância em 120 dias; "enviar ao Google" de tarefas e lembretes fica para a fase 12). Spike P0 autorizado na conta real, só num calendário de teste, depois que o dono criar a credencial.
 13. (16/11/2026) O app do Google fica em "Testando", e não em "In production" como dizia a decisão 12: publicar exige logotipo, página inicial, política de privacidade e domínio, que um app local não tem. O dono é o único usuário de teste; a autorização expira a cada 7 dias e "Reconectar" resolve.
+14. (17/11/2026) Fase 4: aceitas as 6 recomendações da seção 11 de `docs/contratos/fase-4.md` (hábitos na visão Agenda e na Agenda de hoje, escondidos na grade por padrão com a fonte "Hábitos" na barra lateral; registro retroativo em qualquer dia passado desde o início, nunca futuro; sequência pela regra da seção 2.5; meta por hábito com soma das quantidades ou dias cumpridos, sem conversões; Roda da Vida com as áreas da vida do usuário, uma avaliação por mês, editável no mês atual e nos passados; meta por tarefas só na fase 6).
 
 ## Depende do dono do produto
 
