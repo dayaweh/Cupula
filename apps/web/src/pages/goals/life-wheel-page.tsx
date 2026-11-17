@@ -11,6 +11,7 @@ import { LoadError, LoadingRows } from '../query-state.tsx';
 import { LifeWheelEvolution, LifeWheelRadar } from './life-wheel-charts.tsx';
 import { LifeWheelEvaluation } from './life-wheel-evaluation.tsx';
 import { currentMonth, monthLabel, monthOptions, shiftMonth } from './life-wheel-months.ts';
+import { useUserTimeZone } from './habit-time-zone.ts';
 
 /*
  * Roda da Vida (contrato da fase 4, seções 2.7, 4.4, 5.3 e 7.1).
@@ -19,6 +20,9 @@ import { currentMonth, monthLabel, monthOptions, shiftMonth } from './life-wheel
  * vez. O mês atual vem por padrão; os anteriores são navegáveis e o futuro fica desligado.
  * A tela combina as áreas (`['life-areas']`) com a avaliação do mês e a janela de 12 meses
  * da evolução (`['life-wheel']`).
+ *
+ * O mês corrente é o **do fuso do usuário** (REV-4-20): enquanto as configurações carregam,
+ * ele acompanha o fuso, e a tela só o troca quando a pessoa navega (mês escolhido).
  */
 
 /** Meses de história que a evolução desenha (7.1). */
@@ -28,8 +32,10 @@ export function LifeWheelPage() {
   const t = useT();
   useDocumentTitle(t('goals.wheel.title'));
   const monthId = useId();
-  const [thisMonth] = useState<string>(() => currentMonth());
-  const [month, setMonth] = useState<string>(thisMonth);
+  const timeZone = useUserTimeZone();
+  const thisMonth = currentMonth(timeZone);
+  const [chosen, setChosen] = useState<string | null>(null);
+  const month = chosen ?? thisMonth;
   const areasQuery = useLifeAreas();
 
   const areas = [...(areasQuery.data?.items ?? [])].sort(
@@ -86,7 +92,7 @@ export function LifeWheelPage() {
                 variant="secondary"
                 iconStart={<ChevronLeft aria-hidden="true" />}
                 onClick={() => {
-                  setMonth((previous) => shiftMonth(previous, -1));
+                  setChosen(shiftMonth(month, -1));
                 }}
               >
                 {t('goals.wheel.month.previous')}
@@ -99,7 +105,7 @@ export function LifeWheelPage() {
                   className="min-w-0 sm:w-64"
                   value={month}
                   onChange={(event) => {
-                    setMonth(event.target.value);
+                    setChosen(event.target.value);
                   }}
                 >
                   {options.map((option) => (
@@ -115,9 +121,7 @@ export function LifeWheelPage() {
                 iconEnd={<ChevronRight aria-hidden="true" />}
                 disabled={atThisMonth}
                 onClick={() => {
-                  setMonth((previous) =>
-                    previous >= thisMonth ? previous : shiftMonth(previous, 1),
-                  );
+                  setChosen(month >= thisMonth ? thisMonth : shiftMonth(month, 1));
                 }}
               >
                 {t('goals.wheel.month.next')}

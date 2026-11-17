@@ -10,6 +10,10 @@ import { ScrollArea } from '../display.tsx';
  * Nenhum gráfico conhece hábito, meta ou finanças: os dados chegam por props e
  * todo texto (rótulo, resumo, cabeçalho, estado vazio) vem do chamador, que é
  * quem tem i18n. A cor vem sempre de token: nunca há valor de cor aqui.
+ *
+ * O cabeçalho de linha da tabela vai dentro de `<bdi>`: o nome de uma área ou o
+ * título de uma meta pode trazer marca de direção (RLO/PDF) e inverter as
+ * células ao lado (SEG-4-04).
  */
 
 /** Tom de uma série, sempre por token (as classes resolvem para `--area-*`). */
@@ -35,6 +39,33 @@ export interface ChartTableColumn {
 export interface ChartTableRow {
   key: string;
   cells: readonly (string | number)[];
+}
+
+/**
+ * Largura aproximada de um texto em SVG. O componente não pode medir antes de
+ * pintar, então a folga dos eixos sai de uma média de glifo (0,62 em) por
+ * caractere — erra por pouco e nunca por menos que o texto.
+ */
+export function approximateTextWidth(text: string, fontSize: number): number {
+  return text.length * fontSize * 0.62;
+}
+
+/**
+ * Coluna do eixo Y que cabe o rótulo mais largo já formatado, entre `min` e
+ * `max`. Sem isso, "600 páginas" começa em `x` negativo e o `viewBox` corta o
+ * número — o leitor vê só o fim do rótulo (QA-4-04).
+ */
+export function axisColumnWidth(
+  labels: readonly string[],
+  fontSize: number,
+  min: number,
+  max: number,
+): number {
+  const widest = labels.reduce(
+    (width, label) => Math.max(width, approximateTextWidth(label, fontSize)),
+    0,
+  );
+  return Math.min(max, Math.max(min, Math.ceil(widest) + 10));
 }
 
 export interface ChartTableProps {
@@ -95,7 +126,7 @@ export function ChartTable({ caption, note, columns, rows }: ChartTableProps) {
                       column?.numeric === true && 'text-right',
                     )}
                   >
-                    {cell}
+                    <bdi>{cell}</bdi>
                   </th>
                 ) : (
                   <td

@@ -1,6 +1,7 @@
 import {
   CHART_TONES,
   ChartShell,
+  axisColumnWidth,
   type ChartTableColumn,
   type ChartTableRow,
   type ChartTone,
@@ -10,6 +11,9 @@ import {
  * Gráfico de linhas: uma ou mais séries de pontos e, opcionalmente, uma série
  * tracejada (a reta ideal). Os eixos são simples, com marcas formatadas por
  * funções recebidas do chamador — o componente não sabe o que está medindo.
+ *
+ * A coluna do eixo Y é calculada pelo rótulo mais largo: "600 páginas" não cabe
+ * nos 48 px de um eixo de números e era cortada pelo `viewBox` (QA-4-04).
  */
 
 export interface LinePoint {
@@ -57,11 +61,13 @@ export interface LineChartProps {
 
 const WIDTH = 640;
 const HEIGHT = 240;
-const LEFT = 48;
+/** Coluna mínima do eixo Y (números curtos) e teto para não engolir a área do gráfico. */
+const AXIS_MIN = 48;
+const AXIS_MAX = 200;
 const RIGHT = 16;
 const TOP = 16;
 const BOTTOM = 30;
-const PLOT_WIDTH = WIDTH - LEFT - RIGHT;
+const FONT = 10;
 const PLOT_HEIGHT = HEIGHT - TOP - BOTTOM;
 
 /** Marcas distribuídas do mínimo ao máximo. */
@@ -119,8 +125,12 @@ export function LineChart({
     yMax,
     valid.map((point) => point.y),
   );
+  const yTickValues = ticks(y.min, y.max, Math.max(2, yTicks));
+  // A folga do eixo sai do rótulo mais largo já formatado: nada é cortado na esquerda.
+  const left = axisColumnWidth(yTickValues.map(formatY), FONT, AXIS_MIN, AXIS_MAX);
+  const plotWidth = WIDTH - left - RIGHT;
 
-  const xOf = (value: number): number => LEFT + ((value - x.min) / (x.max - x.min)) * PLOT_WIDTH;
+  const xOf = (value: number): number => left + ((value - x.min) / (x.max - x.min)) * plotWidth;
   const yOf = (value: number): number =>
     TOP + PLOT_HEIGHT - ((value - y.min) / (y.max - y.min)) * PLOT_HEIGHT;
 
@@ -185,20 +195,20 @@ export function LineChart({
         viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
         className="block h-auto w-full min-w-[36rem]"
       >
-        {ticks(y.min, y.max, yTicks).map((value) => (
+        {yTickValues.map((value) => (
           <g key={`y-${value}`}>
             <line
-              x1={LEFT}
+              x1={left}
               y1={yOf(value)}
-              x2={LEFT + PLOT_WIDTH}
+              x2={left + plotWidth}
               y2={yOf(value)}
               strokeWidth="1"
               className="stroke-line"
             />
             <text
-              x={LEFT - 6}
+              x={left - 6}
               y={yOf(value) + 3.5}
-              fontSize={10}
+              fontSize={FONT}
               textAnchor="end"
               className="fill-ink-3"
             >
@@ -207,9 +217,9 @@ export function LineChart({
           </g>
         ))}
         <line
-          x1={LEFT}
+          x1={left}
           y1={TOP + PLOT_HEIGHT}
-          x2={LEFT + PLOT_WIDTH}
+          x2={left + plotWidth}
           y2={TOP + PLOT_HEIGHT}
           strokeWidth="1"
           className="stroke-line-strong"
@@ -219,7 +229,7 @@ export function LineChart({
             key={`x-${value}`}
             x={xOf(value)}
             y={TOP + PLOT_HEIGHT + 14}
-            fontSize={10}
+            fontSize={FONT}
             textAnchor="middle"
             className="fill-ink-3"
           >

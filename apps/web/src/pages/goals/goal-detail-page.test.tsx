@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { dateKeyOf } from '../calendar/task-dialog.tsx';
 import { todayKey } from '../calendar/task-item.tsx';
@@ -14,10 +14,39 @@ import { GoalDetailPage } from './goal-detail-page.tsx';
  * Detalhe da meta (contrato da fase 4, seções 2.6, 4.1, 4.3, 7.1 e 7.5) contra a fake-api:
  * gráfico real × ideal com a tabela equivalente, check-in mudando o percentual, marcos
  * mudando o progresso, concluir/reabrir e o aviso de hábito removido com a conversão.
+ *
+ * QA-4-01: marco e check-in devolvem a **meta inteira**; é ela que atualiza a tela, sem
+ * aviso de erro e sem recarregar a página.
  */
 
 const DAY = 86_400_000;
 const TODAY = todayKey(Date.now());
+
+/*
+ * O `fake-api` (arquivo da FIX-W2) ainda responde o marco/check-in nas escritas de progresso,
+ * e as rotas reais respondem a meta inteira. Este adaptador relê a meta depois da escrita,
+ * como o servidor responde de fato; quando o duplo for alinhado, ele continua inofensivo.
+ */
+function respondGoalWritesWithDetail(): void {
+  const base = globalThis.fetch;
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const response = await base(input, init);
+    const method = (init?.method ?? 'GET').toUpperCase();
+    const url = new URL(input instanceof Request ? input.url : String(input), 'http://localhost');
+    const match = /^\/api\/v1\/goals\/([^/]+)\/(?:checkins|milestones)(?:\/[^/]+)?$/.exec(
+      url.pathname,
+    );
+    if (match === null || method === 'GET' || !response.ok) return response;
+    const detail = await base(`/api/v1/goals/${match[1] ?? ''}`, {
+      credentials: 'same-origin',
+      ...(init?.headers === undefined ? {} : { headers: init.headers }),
+    });
+    return new Response(await detail.text(), {
+      status: response.status,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  });
+}
 
 function shiftDay(day: string, days: number): string {
   const [year, month, date] = day.split('-').map(Number);
@@ -29,6 +58,7 @@ function renderDetail(api: FakeApi, goalId: string) {
     defaultOptions: { queries: { retry: false, staleTime: 0 }, mutations: { retry: false } },
   });
   api.install();
+  respondGoalWritesWithDetail();
   render(
     <I18nProvider>
       <QueryClientProvider client={client}>
@@ -78,6 +108,7 @@ describe('detalhe da meta', () => {
 
     expect(await screen.findByText('100%')).toBeVisible();
     expect(api.callsTo('POST', `/goals/${goal.id}/checkins`)).toHaveLength(1);
+    expect(screen.queryByText('Não deu para registrar o progresso')).toBeNull();
     expect(screen.getAllByText('Concluída').length).toBeGreaterThan(0);
     expect(screen.getByText('600 páginas de 600 páginas')).toBeVisible();
   });
@@ -107,6 +138,8 @@ describe('detalhe da meta', () => {
     await user.click(screen.getByRole('button', { name: 'Adicionar' }));
     expect((await screen.findAllByText('1 de 3 marcos')).length).toBeGreaterThan(0);
     expect(api.callsTo('POST', `/goals/${goal.id}/milestones`)).toHaveLength(1);
+    // QA-4-01: a escrita devolve a meta inteira; nada de aviso de falha depois do 200.
+    expect(screen.queryByText('Não deu para salvar o marco')).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'Mover Imprimir para cima' }));
     expect(api.callsTo('PUT', `/goals/${goal.id}/milestones/order`)).toHaveLength(1);

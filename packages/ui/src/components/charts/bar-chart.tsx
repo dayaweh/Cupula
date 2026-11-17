@@ -1,6 +1,8 @@
 import {
   CHART_TONES,
   ChartShell,
+  approximateTextWidth,
+  axisColumnWidth,
   type ChartTableColumn,
   type ChartTableRow,
   type ChartTone,
@@ -9,6 +11,10 @@ import {
 /*
  * Gráfico de barras por balde, com linha de meta opcional. A escala começa em
  * zero: barra partida de outro ponto mente sobre a proporção.
+ *
+ * Duas defesas de leitura: a coluna do eixo Y cresce com o rótulo formatado
+ * (QA-4-04) e o eixo X mostra um subconjunto de rótulos, calculado pela largura
+ * da barra — 53 semanas não cabem lado a lado (QA-4-05).
  */
 
 export interface BarDatum {
@@ -46,13 +52,17 @@ export interface BarChartProps {
 
 const WIDTH = 640;
 const HEIGHT = 220;
-const LEFT = 48;
+/** Coluna mínima do eixo Y (números curtos) e teto para não engolir a área do gráfico. */
+const AXIS_MIN = 48;
+const AXIS_MAX = 200;
 const RIGHT = 16;
 const TOP = 16;
 const BOTTOM = 30;
-const PLOT_WIDTH = WIDTH - LEFT - RIGHT;
+const FONT = 10;
 const PLOT_HEIGHT = HEIGHT - TOP - BOTTOM;
 const MAX_LABEL = 8;
+/** Folga entre dois rótulos do eixo X: sem ela, as caixas de texto se tocam. */
+const LABEL_GAP = 8;
 
 /** Rótulo do eixo: encurta quando há muitas barras para não sobrepor. */
 function shortLabel(label: string, many: boolean): string {
@@ -83,9 +93,28 @@ export function BarChart({
   const ceiling =
     max !== undefined && Number.isFinite(max) && max > 0 ? max : rawMax > 0 ? rawMax * 1.08 : 1;
   const values = rawValues.map((value) => Math.min(ceiling, value));
-  const slot = bars.length > 0 ? PLOT_WIDTH / bars.length : PLOT_WIDTH;
-  const barWidth = Math.min(32, Math.max(2, slot * 0.62));
   const tickCount = Math.max(2, yTicks);
+  const tickValues = Array.from(
+    { length: tickCount },
+    (_, index) => (ceiling * index) / (tickCount - 1),
+  );
+  // A coluna do eixo cabe "1.000.000 páginas"; a área das barras começa depois dela.
+  const left = axisColumnWidth(tickValues.map(formatValue), FONT, AXIS_MIN, AXIS_MAX);
+  const plotWidth = WIDTH - left - RIGHT;
+  const slot = bars.length > 0 ? plotWidth / bars.length : plotWidth;
+  const barWidth = Math.min(32, Math.max(2, slot * 0.62));
+
+  /*
+   * Um rótulo a cada `labelStep` barras, ancorado no fim da série (o período atual), para
+   * o rodapé não virar uma faixa preta. `slot` é a largura de uma barra na tela.
+   */
+  const widestLabel = bars.reduce(
+    (width, bar) =>
+      Math.max(width, approximateTextWidth(shortLabel(bar.label, bars.length > 8), FONT)),
+    0,
+  );
+  const labelStep = Math.max(1, Math.ceil((widestLabel + LABEL_GAP) / slot));
+  const showLabel = (index: number): boolean => (bars.length - 1 - index) % labelStep === 0;
 
   const yOf = (value: number): number => TOP + PLOT_HEIGHT - (value / ceiling) * PLOT_HEIGHT;
 
@@ -142,34 +171,31 @@ export function BarChart({
         viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
         className="block h-auto w-full min-w-[36rem]"
       >
-        {Array.from({ length: tickCount }, (_, index) => {
-          const value = (ceiling * index) / (tickCount - 1);
-          return (
-            <g key={`tick-${index}`}>
-              <line
-                x1={LEFT}
-                y1={yOf(value)}
-                x2={LEFT + PLOT_WIDTH}
-                y2={yOf(value)}
-                strokeWidth="1"
-                className="stroke-line"
-              />
-              <text
-                x={LEFT - 6}
-                y={yOf(value) + 3.5}
-                fontSize={10}
-                textAnchor="end"
-                className="fill-ink-3"
-              >
-                {formatValue(value)}
-              </text>
-            </g>
-          );
-        })}
+        {tickValues.map((value, index) => (
+          <g key={`tick-${index}`}>
+            <line
+              x1={left}
+              y1={yOf(value)}
+              x2={left + plotWidth}
+              y2={yOf(value)}
+              strokeWidth="1"
+              className="stroke-line"
+            />
+            <text
+              x={left - 6}
+              y={yOf(value) + 3.5}
+              fontSize={FONT}
+              textAnchor="end"
+              className="fill-ink-3"
+            >
+              {formatValue(value)}
+            </text>
+          </g>
+        ))}
         {bars.map((bar, index) => {
           const value = values[index] ?? 0;
           const height = Math.max(0, TOP + PLOT_HEIGHT - yOf(value));
-          const x = LEFT + slot * index + (slot - barWidth) / 2;
+          const x = left + slot * index + (slot - barWidth) / 2;
           const tone = CHART_TONES[bar.tone ?? 'area'];
           return (
             <g key={bar.id}>
@@ -183,24 +209,26 @@ export function BarChart({
                   className={tone.fill}
                 />
               ) : null}
-              <text
-                x={x + barWidth / 2}
-                y={TOP + PLOT_HEIGHT + 14}
-                fontSize={10}
-                textAnchor="middle"
-                className="fill-ink-3"
-              >
-                {shortLabel(bar.label, bars.length > 8)}
-              </text>
+              {showLabel(index) ? (
+                <text
+                  x={x + barWidth / 2}
+                  y={TOP + PLOT_HEIGHT + 14}
+                  fontSize={FONT}
+                  textAnchor="middle"
+                  className="fill-ink-3"
+                >
+                  {shortLabel(bar.label, bars.length > 8)}
+                </text>
+              ) : null}
             </g>
           );
         })}
         {targetValue === undefined ? null : (
           <g>
             <line
-              x1={LEFT}
+              x1={left}
               y1={yOf(Math.min(ceiling, targetValue))}
-              x2={LEFT + PLOT_WIDTH}
+              x2={left + plotWidth}
               y2={yOf(Math.min(ceiling, targetValue))}
               strokeWidth="1.5"
               strokeDasharray="5 4"
@@ -208,9 +236,9 @@ export function BarChart({
             />
             {targetLabel === undefined ? null : (
               <text
-                x={LEFT + PLOT_WIDTH}
+                x={left + plotWidth}
                 y={yOf(Math.min(ceiling, targetValue)) - 5}
-                fontSize={10}
+                fontSize={FONT}
                 textAnchor="end"
                 className="fill-area-deep"
               >

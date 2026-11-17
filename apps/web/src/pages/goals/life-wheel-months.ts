@@ -1,11 +1,14 @@
 import { LIMITS } from '@cupula/contracts';
-import { zonedParts, type MessageKey, type Translate } from '@cupula/i18n';
+import type { MessageKey, Translate } from '@cupula/i18n';
+import { dayKeyOf } from './habit-date.ts';
 
 /*
  * Meses da Roda da Vida (contrato da fase 4, 2.7 e 4.4).
  *
- * O mês é sempre o texto `AAAA-MM`, no fuso do usuário: o mesmo formato do contrato, sem
- * `Date` no meio. A comparação lexicográfica de dois `AAAA-MM` já é a ordem cronológica.
+ * O mês é sempre o texto `AAAA-MM`, no fuso **do usuário** (2.2 e REV-4-20): o mesmo formato
+ * do contrato, sem `Date` no meio. A comparação lexicográfica de dois `AAAA-MM` já é a ordem
+ * cronológica. O fuso chega por parâmetro porque estas funções são puras; a tela lê o dela em
+ * `useUserTimeZone`, como as telas de hábito.
  */
 
 const MONTH_KEYS = [
@@ -41,10 +44,9 @@ export function shiftMonth(month: string, delta: number): string {
   return monthOfIndex(monthIndex(month) + delta);
 }
 
-/** O mês corrente no fuso do app (o mesmo dos formatadores do i18n). */
-export function currentMonth(): string {
-  const { year, month } = zonedParts(Date.now());
-  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}`;
+/** O mês corrente no fuso do usuário, como `AAAA-MM` (2.2 e 2.7). */
+export function currentMonth(timeZone: string, now: number = Date.now()): string {
+  return dayKeyOf(now, timeZone).slice(0, 7);
 }
 
 /** Nome do mês por extenso, no idioma da tela. */

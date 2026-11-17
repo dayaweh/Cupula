@@ -9,11 +9,16 @@ import { ChartShell, type ChartTableColumn, type ChartTableRow } from './chart-s
  * de token: quanto mais cheio, mais escuro o tom da área. As células são
  * navegáveis com as setas (roving tabindex) e cada uma anuncia o próprio
  * rótulo, que chega pronto do chamador (textos são de i18n, fora do pacote).
+ *
+ * Na tabela equivalente, cada linha é uma **semana**: o cabeçalho de linha traz o
+ * mês agrupador e a data do primeiro dia da semana, tirada do `id` da célula
+ * (`AAAA-MM-DD`, a chave do dia no app). Antes a linha só repetia o mês e todas
+ * as semanas de novembro ficavam indistinguíveis (REV-4-14).
  */
 
 /** Uma célula do calendário. `null` é um dia fora da janela (buraco na grade). */
 export interface HeatmapCell {
-  /** Identificador estável da célula. */
+  /** Identificador estável da célula; no app é a chave do dia (`AAAA-MM-DD`). */
   id: string;
   /** Nível 0–4; fora da faixa é limitado. */
   level: number;
@@ -99,6 +104,34 @@ function monthsByColumn(
   return months;
 }
 
+const DAY_KEY = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** `AAAA-MM-DD` como `dd/mm`: identificação curta da semana na tabela. */
+function shortDay(day: string): string {
+  return `${day.slice(8, 10)}/${day.slice(5, 7)}`;
+}
+
+/**
+ * Data do primeiro dia da semana, quando os `id` das células são chaves de dia. Sem
+ * nenhuma célula datada (chamador que usa outro id), a semana fica só com o mês.
+ */
+function weekStartOf(week: readonly (HeatmapCell | null)[]): string | null {
+  let first: string | null = null;
+  for (const cell of week) {
+    if (cell === null || !DAY_KEY.test(cell.id)) continue;
+    if (first === null || cell.id < first) first = cell.id;
+  }
+  return first;
+}
+
+/** Cabeçalho de linha: `nov · 16/11` — o mês agrupa e a data identifica a semana. */
+function weekHeading(month: string, week: readonly (HeatmapCell | null)[]): string {
+  const start = weekStartOf(week);
+  if (start === null) return month;
+  const date = shortDay(start);
+  return month.length === 0 ? date : `${month} · ${date}`;
+}
+
 export function Heatmap({
   weeks,
   dayLabels,
@@ -133,7 +166,7 @@ export function Heatmap({
   const tableRows: ChartTableRow[] = columns.map((week, index) => ({
     key: `week-${index}`,
     cells: [
-      months[index] ?? '',
+      weekHeading(months[index] ?? '', week),
       ...order.map((day) => {
         const cell = week[day];
         return cell === null || cell === undefined ? MISSING : String(levelOf(cell.level));

@@ -1,22 +1,18 @@
 import {
   pageContentConflictDetailsSchema,
-  type GoalCheckin,
   type GoalCheckinInput,
   type GoalCreateInput,
   type GoalDeleteResult,
   type GoalDetail,
   type GoalList,
-  type GoalMilestone,
   type GoalMilestoneCreateInput,
   type GoalMilestoneUpdateInput,
   type GoalProgress,
   type GoalStatus,
   type GoalUpdateInput,
-  goalCheckinSchema,
   goalDeleteResultSchema,
   goalDetailSchema,
   goalListSchema,
-  goalMilestoneSchema,
   goalProgressSchema,
 } from '@cupula/contracts';
 import { t } from '@cupula/i18n';
@@ -170,50 +166,56 @@ export const reorderGoals = (orderedIds: readonly string[]): Promise<GoalList> =
 export const deleteGoal = (id: string): Promise<GoalDeleteResult> =>
   apiRequest({ method: 'DELETE', path: `/goals/${encode(id)}`, schema: goalDeleteResultSchema });
 
-/** `POST /goals/:id/checkins`: registro manual de progresso (só fonte `manual`, 4.3). */
-export const addGoalCheckin = (id: string, input: GoalCheckinInput): Promise<GoalCheckin> =>
+/**
+ * Escritas de progresso devolvem **a meta inteira** (`goalDetailSchema`), como as demais
+ * escritas da 5.2: as rotas de marco e de check-in respondem o detalhe atualizado
+ * (`apps/server/src/routes/goals.ts`), e é ele que a tela aplica no cache (QA-4-01).
+ * Progresso, percentual e status vêm calculados de novo, então a escrita já chega pronta.
+ */
+
+export const addGoalCheckin = (id: string, input: GoalCheckinInput): Promise<GoalDetail> =>
   apiRequest({
     method: 'POST',
     path: `/goals/${encode(id)}/checkins`,
     body: input,
-    schema: goalCheckinSchema,
+    schema: goalDetailSchema,
   });
 
-export const removeGoalCheckin = (id: string, checkinId: string): Promise<GoalDeleteResult> =>
+export const removeGoalCheckin = (id: string, checkinId: string): Promise<GoalDetail> =>
   apiRequest({
     method: 'DELETE',
     path: `/goals/${encode(id)}/checkins/${encode(checkinId)}`,
-    schema: goalDeleteResultSchema,
+    schema: goalDetailSchema,
   });
 
 export const addGoalMilestone = (
   id: string,
   input: GoalMilestoneCreateInput,
-): Promise<GoalMilestone> =>
+): Promise<GoalDetail> =>
   apiRequest({
     method: 'POST',
     path: `/goals/${encode(id)}/milestones`,
     body: input,
-    schema: goalMilestoneSchema,
+    schema: goalDetailSchema,
   });
 
 export const updateGoalMilestone = (
   id: string,
   milestoneId: string,
   input: GoalMilestoneUpdateInput,
-): Promise<GoalMilestone> =>
+): Promise<GoalDetail> =>
   apiRequest({
     method: 'PATCH',
     path: `/goals/${encode(id)}/milestones/${encode(milestoneId)}`,
     body: input,
-    schema: goalMilestoneSchema,
+    schema: goalDetailSchema,
   });
 
-export const removeGoalMilestone = (id: string, milestoneId: string): Promise<GoalDeleteResult> =>
+export const removeGoalMilestone = (id: string, milestoneId: string): Promise<GoalDetail> =>
   apiRequest({
     method: 'DELETE',
     path: `/goals/${encode(id)}/milestones/${encode(milestoneId)}`,
-    schema: goalDeleteResultSchema,
+    schema: goalDetailSchema,
   });
 
 /** `PUT /goals/:id/milestones/order`: a lista de marcos, na ordem final; devolve a meta. */

@@ -1,5 +1,5 @@
 import type { LifeArea } from '@cupula/contracts';
-import { t } from '@cupula/i18n';
+import { TIME_ZONE, t } from '@cupula/i18n';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { RouterProvider, createMemoryRouter } from 'react-router';
@@ -73,7 +73,7 @@ describe('Roda da Vida: avaliação do mês', () => {
     addArea(api, 'Estudos', 2);
     renderPage(api);
 
-    const month = currentMonth();
+    const month = currentMonth(TIME_ZONE);
     await screen.findByRole('heading', { name: 'Avaliação do mês' });
 
     await rate(user, 'Saúde', 8);
@@ -103,7 +103,7 @@ describe('Roda da Vida: avaliação do mês', () => {
     addArea(api, 'Estudos', 2);
     renderPage(api);
 
-    const month = currentMonth();
+    const month = currentMonth(TIME_ZONE);
     const select = await screen.findByRole('combobox', { name: 'Mês da avaliação' });
     const nextButton = screen.getByRole('button', { name: 'Mês seguinte' });
 
@@ -128,7 +128,7 @@ describe('Roda da Vida: avaliação do mês', () => {
     const saude = addArea(api, 'Saúde', 0);
     const carreira = addArea(api, 'Carreira', 1);
     addArea(api, 'Estudos', 2);
-    const month = shiftMonth(currentMonth(), -1);
+    const month = shiftMonth(currentMonth(TIME_ZONE), -1);
     api.addLifeWheelScore(month, saude.id, 4);
     api.addLifeWheelScore(month, carreira.id, 6);
     renderPage(api);
@@ -164,7 +164,7 @@ describe('Roda da Vida: radar e evolução', () => {
     const saude = addArea(api, 'Saúde', 0);
     const carreira = addArea(api, 'Carreira', 1);
     const estudos = addArea(api, 'Estudos', 2);
-    const month = currentMonth();
+    const month = currentMonth(TIME_ZONE);
     api.addLifeWheelScore(month, saude.id, 8);
     api.addLifeWheelScore(month, carreira.id, 5);
     api.addLifeWheelScore(month, estudos.id, 7);
@@ -199,7 +199,7 @@ describe('Roda da Vida: radar e evolução', () => {
     const saude = addArea(api, 'Saúde', 0);
     const carreira = addArea(api, 'Carreira', 1);
     const estudos = addArea(api, 'Estudos', 2);
-    const month = currentMonth();
+    const month = currentMonth(TIME_ZONE);
     const before = shiftMonth(month, -1);
     api.addLifeWheelScore(month, saude.id, 8);
     api.addLifeWheelScore(month, carreira.id, 5);
@@ -239,7 +239,7 @@ describe('Roda da Vida: radar e evolução', () => {
     const saude = addArea(api, 'Saúde', 0);
     addArea(api, 'Carreira', 1);
     addArea(api, 'Estudos', 2);
-    const month = currentMonth();
+    const month = currentMonth(TIME_ZONE);
     api.addLifeWheelScore(shiftMonth(month, -2), saude.id, 3);
     api.addLifeWheelScore(shiftMonth(month, -1), saude.id, 5);
     api.addLifeWheelScore(month, saude.id, 7);
@@ -269,7 +269,7 @@ describe('Roda da Vida: áreas e estados', () => {
     const saude = addArea(api, 'Saúde', 0);
     const carreira = addArea(api, 'Carreira', 1);
     const estudos = addArea(api, 'Estudos', 2);
-    const before = shiftMonth(currentMonth(), -1);
+    const before = shiftMonth(currentMonth(TIME_ZONE), -1);
     api.addLifeWheelScore(before, saude.id, 7);
     api.addLifeWheelScore(before, carreira.id, 4);
     api.addLifeWheelScore(before, estudos.id, 9);
@@ -331,6 +331,44 @@ describe('Roda da Vida: áreas e estados', () => {
   });
 });
 
+describe('Roda da Vida: apagar a avaliação do mês (REV-4-11)', () => {
+  it('limpa o mês com confirmação, manda a lista vazia e desfaz pelo aviso', async () => {
+    const user = userEvent.setup();
+    const api = setup();
+    const saude = addArea(api, 'Saúde', 0);
+    addArea(api, 'Carreira', 1);
+    addArea(api, 'Estudos', 2);
+    const month = currentMonth(TIME_ZONE);
+    api.addLifeWheelScore(month, saude.id, 8);
+    renderPage(api);
+
+    await screen.findByRole('slider', { name: 'Nota de Saúde' });
+    await user.click(screen.getByRole('button', { name: 'Limpar avaliação do mês' }));
+
+    const dialog = await screen.findByRole('alertdialog');
+    expect(
+      within(dialog).getByText(`Limpar a avaliação de ${monthLabel(month, t)}?`),
+    ).toBeVisible();
+    await user.click(within(dialog).getByRole('button', { name: 'Limpar avaliação' }));
+
+    expect(await screen.findByText('Avaliação do mês apagada')).toBeInTheDocument();
+    expect(api.callsTo('PUT', `/life-wheel/${month}`)[0]?.body).toEqual({ scores: [] });
+    // O mês volta ao estado vazio: avaliação sem nota e radar sem camada.
+    expect(await screen.findByText('Ainda sem avaliação neste mês')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Limpar avaliação do mês' })).toBeNull();
+
+    await user.click(await screen.findByRole('button', { name: 'Desfazer' }));
+
+    expect(await screen.findByText('Avaliação desfeita')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(api.callsTo('PUT', `/life-wheel/${month}`)).toHaveLength(2);
+    });
+    expect(api.callsTo('PUT', `/life-wheel/${month}`)[1]?.body).toEqual({
+      scores: [{ lifeAreaId: saude.id, score: 8 }],
+    });
+  });
+});
+
 describe('Roda da Vida: desfazer', () => {
   it('devolve a avaliação anterior do mês pelo toast', async () => {
     const user = userEvent.setup();
@@ -338,7 +376,7 @@ describe('Roda da Vida: desfazer', () => {
     const saude = addArea(api, 'Saúde', 0);
     const carreira = addArea(api, 'Carreira', 1);
     addArea(api, 'Estudos', 2);
-    const month = currentMonth();
+    const month = currentMonth(TIME_ZONE);
     api.addLifeWheelScore(month, saude.id, 5);
     api.addLifeWheelScore(month, carreira.id, 5);
     renderPage(api);

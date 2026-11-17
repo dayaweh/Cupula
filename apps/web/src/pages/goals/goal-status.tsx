@@ -1,8 +1,9 @@
 import type { GoalHabitMetric, GoalKind, GoalSource, GoalStatus } from '@cupula/contracts';
-import { formatNumber, zonedParts, type MessageKey, type Translate } from '@cupula/i18n';
+import { formatNumber, type MessageKey, type Translate } from '@cupula/i18n';
 import { useT } from '@cupula/i18n/react';
 import { Badge } from '@cupula/ui';
 import { CircleCheck, CircleDashed, TrendingDown, TrendingUp, type LucideIcon } from 'lucide-react';
+import { dayKeyOf } from './habit-date.ts';
 
 /**
  * Peças de leitura das metas (contrato da fase 4, seções 2.6 e 7.2).
@@ -136,10 +137,13 @@ export function isGoalDay(value: string): boolean {
   );
 }
 
-/** Dia local de hoje no fuso do app, no mesmo formato gravado (2.2). */
-export function todayDay(now: number = Date.now()): string {
-  const { year, month, day } = zonedParts(now);
-  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+/**
+ * Dia local de hoje no fuso **do usuário**, no mesmo formato gravado (2.2). O fuso chega por
+ * parâmetro porque esta é uma função pura; a tela lê o dela em `useUserTimeZone` (7.5 e
+ * REV-4-20), como as telas de hábito.
+ */
+export function todayDay(timeZone: string, now: number = Date.now()): string {
+  return dayKeyOf(now, timeZone);
 }
 
 /** Ordem do dia no eixo do gráfico: dias desde a época, sem hora e sem fuso. */

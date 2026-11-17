@@ -271,12 +271,16 @@ export function GoalDetailPage() {
           </span>
           <div className="grid min-w-0 gap-2">
             <h1 className="font-display text-3xl leading-snug font-normal break-words text-ink sm:text-4xl">
-              {goal.title}
+              <bdi>{goal.title}</bdi>
             </h1>
             <div className="flex flex-wrap items-center gap-2">
               <Badge tone="area">{goalKindText(goal.kind, t)}</Badge>
               <Badge tone="outline">{goalSourceText(goal.source, t)}</Badge>
-              {areaName === null ? null : <Badge tone="neutral">{areaName}</Badge>}
+              {areaName === null ? null : (
+                <Badge tone="neutral">
+                  <bdi>{areaName}</bdi>
+                </Badge>
+              )}
               {goal.archivedAt === null ? null : (
                 <Badge tone="outline">{t('goals.goals.row.archived')}</Badge>
               )}
@@ -284,7 +288,7 @@ export function GoalDetailPage() {
             </div>
             {goal.description === null ? null : (
               <p className="max-w-[62ch] text-base break-words text-pretty text-ink-2">
-                {goal.description}
+                <bdi>{goal.description}</bdi>
               </p>
             )}
           </div>
@@ -476,9 +480,11 @@ export function GoalDetailPage() {
             {t('goals.goals.detail.habitTitle')}
           </h2>
           <p className="text-md break-words text-ink-2">
-            {t('goals.goals.detail.sourceHabit', {
-              name: habit?.title ?? t('goals.goals.form.habitMissing'),
-            })}
+            <bdi>
+              {t('goals.goals.detail.sourceHabit', {
+                name: habit?.title ?? t('goals.goals.form.habitMissing'),
+              })}
+            </bdi>
           </p>
           {goal.habitMetric === null ? null : (
             <p className="text-sm text-ink-3">
@@ -518,7 +524,7 @@ export function GoalDetailPage() {
         <AlertDialogContent className="max-lg:[&_button]:min-h-12">
           <AlertDialogTitle>{t('goals.goals.remove.title')}</AlertDialogTitle>
           <AlertDialogDescription>
-            {t('goals.goals.remove.description', { title: goal.title })}
+            <bdi>{t('goals.goals.remove.description', { title: goal.title })}</bdi>
           </AlertDialogDescription>
           <div className="mt-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
             <AlertDialogCancel asChild>

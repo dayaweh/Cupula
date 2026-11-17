@@ -117,6 +117,33 @@ describe('formulário de meta', () => {
     expect(await screen.findByRole('link', { name: 'Ler 600 páginas' })).toBeVisible();
   });
 
+  it('liga a meta a uma nota pelo mesmo seletor do hábito (REV-4-15)', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    api.now = Date.now();
+    const page = api.addPage('Plano de leitura');
+    api.addGoal('Rascunho existente', { startDay: todayKey(Date.now()) });
+    renderList(api);
+
+    await user.click(await screen.findByRole('button', { name: 'Nova meta' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText('Título'), 'Ler 12 livros');
+    await user.type(within(dialog).getByLabelText('Valor inicial'), '0');
+    await user.type(within(dialog).getByLabelText('Valor alvo'), '12');
+
+    await user.click(within(dialog).getByRole('button', { name: 'Ligar a uma nota' }));
+    const picker = await screen.findByRole('dialog', { name: 'Ligar a uma nota' });
+    await user.type(within(picker).getByLabelText('Buscar nota'), 'Plano');
+    await user.click(await within(picker).findByRole('button', { name: 'Plano de leitura' }));
+
+    // O título da nota aparece no formulário depois da escolha.
+    expect(await within(dialog).findByText('Plano de leitura')).toBeVisible();
+    await user.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+
+    expect(await screen.findByText('Meta criada')).toBeVisible();
+    expect(api.callsTo('POST', '/goals')[0]?.body).toMatchObject({ pageId: page.id });
+  });
+
   it('aplica a regra cruzada ao editar uma meta existente', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();

@@ -241,7 +241,7 @@ export function GoalsListPage() {
                   to={`/metas/metas/${goal.id}`}
                   className="text-lg font-medium break-words text-ink underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:underline"
                 >
-                  {goal.title}
+                  <bdi>{goal.title}</bdi>
                 </Link>
                 {goal.archivedAt === null ? null : (
                   <Badge tone="outline">{t('goals.goals.row.archived')}</Badge>
@@ -253,7 +253,9 @@ export function GoalsListPage() {
                   </Badge>
                 ) : null}
               </div>
-              <p className="text-sm break-words text-ink-3">{meta}</p>
+              <p className="text-sm break-words text-ink-3">
+                <bdi>{meta}</bdi>
+              </p>
               <p className="text-sm text-ink-2 tabular-nums">{current}</p>
             </div>
             <div className="flex flex-wrap items-center gap-3">
@@ -279,7 +281,7 @@ export function GoalsListPage() {
           <div className="flex flex-wrap items-center justify-end gap-1">
             <IconButton
               label={t('goals.goals.row.moveUp', { title: goal.title })}
-              className="max-sm:min-w-11"
+              className="max-sm:min-h-11 max-sm:min-w-11"
               disabled={reorder.isPending || index === 0}
               onClick={() => {
                 move(goal, -1, list);
@@ -289,7 +291,7 @@ export function GoalsListPage() {
             </IconButton>
             <IconButton
               label={t('goals.goals.row.moveDown', { title: goal.title })}
-              className="max-sm:min-w-11"
+              className="max-sm:min-h-11 max-sm:min-w-11"
               disabled={reorder.isPending || index === list.length - 1}
               onClick={() => {
                 move(goal, 1, list);
@@ -299,7 +301,7 @@ export function GoalsListPage() {
             </IconButton>
             <IconButton
               label={t('goals.goals.row.edit', { title: goal.title })}
-              className="max-sm:min-w-11"
+              className="max-sm:min-h-11 max-sm:min-w-11"
               onClick={() => {
                 setEditor({ mode: 'edit', goal });
               }}
@@ -309,7 +311,7 @@ export function GoalsListPage() {
             {goal.archivedAt === null ? (
               <IconButton
                 label={t('goals.goals.row.archive', { title: goal.title })}
-                className="max-sm:min-w-11"
+                className="max-sm:min-h-11 max-sm:min-w-11"
                 disabled={archive.isPending}
                 onClick={() => {
                   archiveGoal(goal);
@@ -320,7 +322,7 @@ export function GoalsListPage() {
             ) : (
               <IconButton
                 label={t('goals.goals.row.unarchive', { title: goal.title })}
-                className="max-sm:min-w-11"
+                className="max-sm:min-h-11 max-sm:min-w-11"
                 disabled={unarchive.isPending}
                 onClick={() => {
                   unarchiveGoal(goal);
@@ -331,7 +333,7 @@ export function GoalsListPage() {
             )}
             <IconButton
               label={t('goals.goals.row.delete', { title: goal.title })}
-              className="text-danger-ink max-sm:min-w-11"
+              className="text-danger-ink max-sm:min-h-11 max-sm:min-w-11"
               onClick={() => {
                 setDeleteTarget(goal);
               }}

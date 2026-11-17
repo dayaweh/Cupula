@@ -194,12 +194,18 @@ export interface AddGoalCheckinVariables {
   readonly input: GoalCheckinInput;
 }
 
-/** `POST /goals/:id/checkins`: o último registro vira o valor atual (2.6). */
+/**
+ * `POST /goals/:id/checkins`: o último registro vira o valor atual (2.6). A rota devolve a
+ * meta inteira, então a resposta já semeia o detalhe e a série é refeita (QA-4-01).
+ */
 export function useAddGoalCheckin() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ id, input }: AddGoalCheckinVariables) => goalsApi.addGoalCheckin(id, input),
-    onSuccess: (_checkin, variables) => invalidate(client, goalWriteKeys(variables.id)),
+    onSuccess: (goal, variables) => {
+      client.setQueryData(goalsKeys.detail(goal.id), goal);
+      return invalidate(client, goalWriteKeys(variables.id));
+    },
   });
 }
 
@@ -213,7 +219,10 @@ export function useRemoveGoalCheckin() {
   return useMutation({
     mutationFn: ({ id, checkinId }: RemoveGoalCheckinVariables) =>
       goalsApi.removeGoalCheckin(id, checkinId),
-    onSuccess: (_result, variables) => invalidate(client, goalWriteKeys(variables.id)),
+    onSuccess: (goal, variables) => {
+      client.setQueryData(goalsKeys.detail(goal.id), goal);
+      return invalidate(client, goalWriteKeys(variables.id));
+    },
   });
 }
 
@@ -222,12 +231,15 @@ export interface AddGoalMilestoneVariables {
   readonly input: GoalMilestoneCreateInput;
 }
 
-/** Marco novo muda o percentual da meta por marcos (2.6). */
+/** Marco novo muda o percentual da meta por marcos (2.6); a resposta é a meta atualizada. */
 export function useAddGoalMilestone() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ id, input }: AddGoalMilestoneVariables) => goalsApi.addGoalMilestone(id, input),
-    onSuccess: (_milestone, variables) => invalidate(client, goalWriteKeys(variables.id)),
+    onSuccess: (goal, variables) => {
+      client.setQueryData(goalsKeys.detail(goal.id), goal);
+      return invalidate(client, goalWriteKeys(variables.id));
+    },
   });
 }
 
@@ -242,7 +254,10 @@ export function useUpdateGoalMilestone() {
   return useMutation({
     mutationFn: ({ id, milestoneId, input }: UpdateGoalMilestoneVariables) =>
       goalsApi.updateGoalMilestone(id, milestoneId, input),
-    onSuccess: (_milestone, variables) => invalidate(client, goalWriteKeys(variables.id)),
+    onSuccess: (goal, variables) => {
+      client.setQueryData(goalsKeys.detail(goal.id), goal);
+      return invalidate(client, goalWriteKeys(variables.id));
+    },
   });
 }
 
@@ -256,7 +271,10 @@ export function useRemoveGoalMilestone() {
   return useMutation({
     mutationFn: ({ id, milestoneId }: RemoveGoalMilestoneVariables) =>
       goalsApi.removeGoalMilestone(id, milestoneId),
-    onSuccess: (_result, variables) => invalidate(client, goalWriteKeys(variables.id)),
+    onSuccess: (goal, variables) => {
+      client.setQueryData(goalsKeys.detail(goal.id), goal);
+      return invalidate(client, goalWriteKeys(variables.id));
+    },
   });
 }
 

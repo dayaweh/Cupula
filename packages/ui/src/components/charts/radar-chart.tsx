@@ -201,7 +201,7 @@ export function RadarChart({
                 fontSize={10}
                 textAnchor={anchor}
                 dominantBaseline="middle"
-                className="fill-ink-3"
+                className="fill-ink-3 [unicode-bidi:isolate]"
               >
                 {axis.label}
               </text>

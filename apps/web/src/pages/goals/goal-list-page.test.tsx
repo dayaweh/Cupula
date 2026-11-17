@@ -5,6 +5,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
+import type { LifeArea } from '@cupula/contracts';
 import { FakeApi } from '../../test/fake-api.ts';
 import { dateKeyOf } from '../calendar/task-dialog.tsx';
 import { todayKey } from '../calendar/task-item.tsx';
@@ -15,6 +16,9 @@ import { GoalsListPage } from './goals-list-page.tsx';
  * status como texto + ícone, filtro por status, arquivadas à parte, reordenação por teclado
  * e texto do usuário sempre literal. O `today` é o mesmo do app (fuso de São Paulo), para os
  * prazos baterem com o status calculado.
+ *
+ * SEG-4-04: título e área saem dentro de `<bdi>`, e uma marca de direção no dado não inverte
+ * o resto da linha.
  */
 
 const DAY = 86_400_000;
@@ -134,6 +138,32 @@ describe('tela de metas', () => {
     expect(api.callsTo('PUT', '/goals/order')).toHaveLength(1);
     const links = within(activeList()).getAllByRole('link');
     expect(links.map((link) => link.textContent)).toEqual(['Segunda', 'Primeira']);
+  });
+
+  it('isola a direção do título e do nome da área no `<bdi>` (SEG-4-04)', async () => {
+    const api = new FakeApi();
+    api.now = Date.now();
+    // RLO no dado: sem isolamento, a marca inverteria o resto da linha.
+    const marked = '\u202Egnp.100';
+    const area: LifeArea = {
+      id: api.id(),
+      name: marked,
+      color: null,
+      icon: null,
+      position: 0,
+      createdAt: api.now,
+      updatedAt: api.now,
+    };
+    api.lifeAreas.push(area);
+    api.addGoal(marked, { lifeAreaId: area.id, startDay: TODAY });
+    renderList(api);
+
+    const list = await screen.findByRole('region', { name: 'Metas ativas' });
+    const link = (await within(list).findAllByRole('link'))[0];
+    expect(link?.querySelector('bdi')?.textContent).toBe(marked);
+    // O nome da área também vai isolado, dentro da linha que resume a meta.
+    const metaLine = within(list).getByText(/Numérica · Manual/);
+    expect(metaLine.closest('bdi')?.textContent).toContain(marked);
   });
 
   it('trata o título como texto, nunca como HTML', async () => {

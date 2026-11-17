@@ -236,7 +236,7 @@ export function GoalMilestones({ goal, milestones }: GoalMilestonesProps) {
                         : 'text-md break-words text-ink'
                     }
                   >
-                    {title}
+                    <bdi>{title}</bdi>
                   </p>
                   {milestone.dueDay === null ? null : (
                     <p className="text-sm text-ink-3">{dayText(milestone.dueDay)}</p>
@@ -245,7 +245,7 @@ export function GoalMilestones({ goal, milestones }: GoalMilestonesProps) {
                 <div className="flex items-center gap-1">
                   <IconButton
                     label={t('goals.goals.milestones.moveUp', { title })}
-                    className="max-sm:min-w-11"
+                    className="max-sm:min-h-11 max-sm:min-w-11"
                     disabled={reorder.isPending || index === 0}
                     onClick={() => {
                       move(index, -1);
@@ -255,7 +255,7 @@ export function GoalMilestones({ goal, milestones }: GoalMilestonesProps) {
                   </IconButton>
                   <IconButton
                     label={t('goals.goals.milestones.moveDown', { title })}
-                    className="max-sm:min-w-11"
+                    className="max-sm:min-h-11 max-sm:min-w-11"
                     disabled={reorder.isPending || index === ordered.length - 1}
                     onClick={() => {
                       move(index, 1);
@@ -265,7 +265,7 @@ export function GoalMilestones({ goal, milestones }: GoalMilestonesProps) {
                   </IconButton>
                   <IconButton
                     label={t('goals.goals.milestones.edit', { title })}
-                    className="max-sm:min-w-11"
+                    className="max-sm:min-h-11 max-sm:min-w-11"
                     onClick={() => {
                       setEditing(milestone);
                     }}
@@ -274,7 +274,7 @@ export function GoalMilestones({ goal, milestones }: GoalMilestonesProps) {
                   </IconButton>
                   <IconButton
                     label={t('goals.goals.milestones.remove', { title })}
-                    className="text-danger-ink max-sm:min-w-11"
+                    className="text-danger-ink max-sm:min-h-11 max-sm:min-w-11"
                     disabled={remove.isPending}
                     onClick={() => {
                       removeMilestone(milestone);

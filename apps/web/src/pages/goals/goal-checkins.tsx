@@ -5,6 +5,7 @@ import { Trash2 } from 'lucide-react';
 import { useState, type SyntheticEvent } from 'react';
 import { useErrorToast } from '../../api/feedback.ts';
 import { useAddGoalCheckin, useRemoveGoalCheckin } from '../../api/goals-hooks.ts';
+import { useUserTimeZone } from './habit-time-zone.ts';
 import { dayText, isGoalDay, parseGoalNumber, todayDay, valueText } from './goal-status.tsx';
 
 /**
@@ -13,6 +14,9 @@ import { dayText, isGoalDay, parseGoalNumber, todayDay, valueText } from './goal
  * Cada registro tem dia, valor e nota opcional; o **último** vale como valor atual (2.6).
  * A ordem da lista é a da leitura: dia mais recente primeiro. Meta de hábito não chega
  * aqui: o valor vem do hábito ligado e a tela diz isso em vez de oferecer o formulário.
+ *
+ * O dia padrão e o máximo do campo são **do fuso do usuário** (2.2 e REV-4-20): perto da
+ * meia-noite, o "hoje" da tela é o mesmo que o servidor aceita.
  */
 
 export interface GoalCheckinsProps {
@@ -31,8 +35,12 @@ export function GoalCheckins({ goal, checkins }: GoalCheckinsProps) {
   const notifyError = useErrorToast();
   const add = useAddGoalCheckin();
   const remove = useRemoveGoalCheckin();
+  const timeZone = useUserTimeZone();
 
-  const [day, setDay] = useState(() => todayDay());
+  const today = todayDay(timeZone);
+  // O campo nasce sem valor: enquanto as configurações carregam, "hoje" acompanha o fuso.
+  const [pickedDay, setPickedDay] = useState<string | null>(null);
+  const day = pickedDay ?? today;
   const [value, setValue] = useState('');
   const [note, setNote] = useState('');
   const [errors, setErrors] = useState<DraftErrors>({});
@@ -46,7 +54,7 @@ export function GoalCheckins({ goal, checkins }: GoalCheckinsProps) {
     event.preventDefault();
     const found: DraftErrors = {};
     if (!isGoalDay(day)) found.day = t('goals.goals.checkins.dayRequired');
-    else if (day > todayDay()) found.day = t('goals.goals.checkins.dayFuture');
+    else if (day > today) found.day = t('goals.goals.checkins.dayFuture');
     const parsed = parseGoalNumber(value);
     if (value.trim().length === 0) found.value = t('goals.goals.checkins.valueRequired');
     else if (parsed === null) found.value = t('goals.goals.checkins.valueInvalid');
@@ -104,10 +112,10 @@ export function GoalCheckins({ goal, checkins }: GoalCheckinsProps) {
             <Input
               type="date"
               value={day}
-              max={todayDay()}
+              max={today}
               disabled={add.isPending || limitReached}
               onChange={(event) => {
-                setDay(event.target.value);
+                setPickedDay(event.target.value);
               }}
             />
           </Field>
@@ -168,12 +176,14 @@ export function GoalCheckins({ goal, checkins }: GoalCheckinsProps) {
                     {valueText(checkin.value, goal.unit)}
                   </p>
                   {checkin.note === null ? null : (
-                    <p className="text-sm break-words text-ink-2">{checkin.note}</p>
+                    <p className="text-sm break-words text-ink-2">
+                      <bdi>{checkin.note}</bdi>
+                    </p>
                   )}
                 </div>
                 <IconButton
                   label={t('goals.goals.checkins.remove', { day: dayText(checkin.day) })}
-                  className="text-danger-ink max-sm:min-w-11"
+                  className="text-danger-ink max-sm:min-h-11 max-sm:min-w-11"
                   disabled={remove.isPending}
                   onClick={() => {
                     removeCheckin(checkin);

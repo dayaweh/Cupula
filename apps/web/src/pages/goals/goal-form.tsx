@@ -33,6 +33,9 @@ import { useLifeAreas } from '../../api/hooks.ts';
 import { useErrorToast } from '../../api/feedback.ts';
 import { getGoal, isGoalConflict } from '../../api/goals.ts';
 import { useCreateGoal, useUpdateGoal } from '../../api/goals-hooks.ts';
+import { usePage } from '../../api/notes-hooks.ts';
+import { NotePickerDialog, type NoteTarget } from '../calendar/note-picker.tsx';
+import { useUserTimeZone } from './habit-time-zone.ts';
 import {
   KINDS,
   goalKindText,
@@ -49,6 +52,9 @@ import {
  * alvo igual ao inicial, fonte por hábito só em meta numérica, hábito e métrica obrigatórios,
  * prazo nunca antes do início. A edição leva `baseRevision` e o `409` vira a barra de duas
  * saídas — "manter a minha" ou "usar a do servidor" —, como no editor de rotina.
+ *
+ * A nota ligada (`pageId`, I5) usa o mesmo `NotePickerDialog` do editor de hábito: a meta
+ * não tem seletor próprio e o painel da nota já lista metas (REV-4-15).
  *
  * Texto é sempre texto: nada de HTML, e a descrição aceita quebras de linha sem interpretação.
  */
@@ -81,6 +87,8 @@ interface Draft {
   readonly habitMetric: GoalHabitMetric;
   readonly startDay: string;
   readonly dueDay: string;
+  /** Nota ligada (`page_id`), vazia quando não há vínculo (I5). */
+  readonly pageId: string;
 }
 
 interface DraftErrors {
@@ -94,7 +102,7 @@ interface DraftErrors {
   dueDay?: string;
 }
 
-function draftOf(goal: Goal | null): Draft {
+function draftOf(goal: Goal | null, today: string): Draft {
   if (goal === null) {
     return {
       title: '',
@@ -107,8 +115,9 @@ function draftOf(goal: Goal | null): Draft {
       source: 'manual',
       habitId: '',
       habitMetric: 'sum',
-      startDay: todayDay(),
+      startDay: today,
       dueDay: '',
+      pageId: '',
     };
   }
   return {
@@ -124,6 +133,7 @@ function draftOf(goal: Goal | null): Draft {
     habitMetric: goal.habitMetric ?? 'sum',
     startDay: goal.startDay,
     dueDay: goal.dueDay ?? '',
+    pageId: goal.pageId ?? '',
   };
 }
 
@@ -170,13 +180,20 @@ function GoalFormBody({ goal, onOpenChange, onSaved, onReloaded }: GoalFormBodyP
   const update = useUpdateGoal();
   const areas = useLifeAreas();
   const habits = useHabits(true);
+  const timeZone = useUserTimeZone();
 
   const baseId = useId();
-  const [draft, setDraft] = useState<Draft>(() => draftOf(goal));
+  const [draft, setDraft] = useState<Draft>(() => draftOf(goal, todayDay(timeZone)));
   const [errors, setErrors] = useState<DraftErrors>({});
   const [submitting, setSubmitting] = useState(false);
   const [conflict, setConflict] = useState<ConflictState | null>(null);
   const [conflictBusy, setConflictBusy] = useState<ConflictAction | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickedTitle, setPickedTitle] = useState<string | null>(null);
+
+  // O título da nota ligada: a pessoa precisa saber o que está ligado (I5).
+  const page = usePage(draft.pageId);
+  const pageTitle = pickedTitle ?? page.data?.title ?? null;
 
   const busy = submitting || conflictBusy !== null;
   const habitItems = habits.data?.items ?? [];
@@ -264,6 +281,7 @@ function GoalFormBody({ goal, onOpenChange, onSaved, onReloaded }: GoalFormBodyP
           }),
       startDay: draft.startDay,
       dueDay: draft.dueDay.length === 0 ? null : draft.dueDay,
+      pageId: draft.pageId.length === 0 ? null : draft.pageId,
     };
   };
 
@@ -323,6 +341,7 @@ function GoalFormBody({ goal, onOpenChange, onSaved, onReloaded }: GoalFormBodyP
     setConflictBusy('server');
     void getGoal(goal.id)
       .then((fresh) => {
+        setPickedTitle(null);
         onReloaded(fresh);
       })
       .catch((error: unknown) => {
@@ -331,6 +350,12 @@ function GoalFormBody({ goal, onOpenChange, onSaved, onReloaded }: GoalFormBodyP
       .finally(() => {
         setConflictBusy(null);
       });
+  };
+
+  const choosePage = (page_: NoteTarget) => {
+    setPickedTitle(page_.title);
+    patch({ pageId: page_.id });
+    setPickerOpen(false);
   };
 
   return (
@@ -595,6 +620,44 @@ function GoalFormBody({ goal, onOpenChange, onSaved, onReloaded }: GoalFormBodyP
             />
           </Field>
         </div>
+
+        <div className="grid gap-2 rounded-lg border border-line bg-surface-2 p-3">
+          <p className="text-md font-medium text-ink">{t('goals.goals.form.note')}</p>
+          {draft.pageId.length === 0 ? (
+            <p className="text-sm text-ink-3">{t('goals.goals.form.noteHint')}</p>
+          ) : (
+            <p className="min-w-0 text-sm text-ink-2">
+              <bdi>{pageTitle ?? t('goals.goals.form.noteLinked')}</bdi>
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={busy}
+              onClick={() => {
+                setPickerOpen(true);
+              }}
+            >
+              {draft.pageId.length === 0
+                ? t('goals.goals.form.notePick')
+                : t('goals.goals.form.noteChange')}
+            </Button>
+            {draft.pageId.length === 0 ? null : (
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={busy}
+                onClick={() => {
+                  setPickedTitle(null);
+                  patch({ pageId: '' });
+                }}
+              >
+                {t('goals.goals.form.noteRemove')}
+              </Button>
+            )}
+          </div>
+        </div>
       </div>
 
       <DialogFooter>
@@ -611,6 +674,8 @@ function GoalFormBody({ goal, onOpenChange, onSaved, onReloaded }: GoalFormBodyP
           {t('common.save')}
         </Button>
       </DialogFooter>
+
+      {pickerOpen ? <NotePickerDialog onOpenChange={setPickerOpen} onSelect={choosePage} /> : null}
     </form>
   );
 }

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { FakeApi } from '../test/fake-api.ts';
 import { isApiError } from './client.ts';
 import {
@@ -29,6 +29,39 @@ import {
 
 const DAY = '2026-11-13';
 
+/*
+ * O `fake-api` (arquivo da FIX-W2) ainda responde o marco/check-in nas escritas de progresso,
+ * e as rotas reais respondem a **meta inteira** (`goalDetailSchema`, QA-4-01). Este adaptador
+ * relê a meta depois da escrita, como o servidor responde de fato; quando o duplo for
+ * alinhado, ele continua inofensivo.
+ */
+function respondGoalWritesWithDetail(): void {
+  const base = globalThis.fetch;
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const response = await base(input, init);
+    const method = (init?.method ?? 'GET').toUpperCase();
+    const url = new URL(input instanceof Request ? input.url : String(input), 'http://localhost');
+    const match = /^\/api\/v1\/goals\/([^/]+)\/(?:checkins|milestones)(?:\/[^/]+)?$/.exec(
+      url.pathname,
+    );
+    if (match === null || method === 'GET' || !response.ok) return response;
+    const detail = await base(`/api/v1/goals/${match[1] ?? ''}`, {
+      credentials: 'same-origin',
+      ...(init?.headers === undefined ? {} : { headers: init.headers }),
+    });
+    return new Response(await detail.text(), {
+      status: response.status,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  });
+}
+
+function setup(): FakeApi {
+  const api = new FakeApi().install();
+  respondGoalWritesWithDetail();
+  return api;
+}
+
 function failureOf(promise: Promise<unknown>): Promise<unknown> {
   return promise.then(
     () => null,
@@ -38,7 +71,7 @@ function failureOf(promise: Promise<unknown>): Promise<unknown> {
 
 describe('cliente de Metas: consultas', () => {
   it('lista com filtro de status e inclui arquivadas quando pedido', async () => {
-    const api = new FakeApi().install();
+    const api = setup();
     api.addGoal('Atrasada', {
       startDay: '2026-10-01',
       dueDay: '2026-11-01',
@@ -66,7 +99,7 @@ describe('cliente de Metas: consultas', () => {
   });
 
   it('lê o detalhe com marcos e registros', async () => {
-    const api = new FakeApi().install();
+    const api = setup();
     const goal = api.addGoal('Ler 600 páginas');
     api.addGoalCheckin(goal.id, DAY, 120);
     api.addGoalMilestone(goal.id, 'Primeiro livro');
@@ -80,7 +113,7 @@ describe('cliente de Metas: consultas', () => {
   });
 
   it('lê o progresso com série real, reta ideal e projeção', async () => {
-    const api = new FakeApi().install();
+    const api = setup();
     const goal = api.addGoal('Peso', {
       startDay: '2026-11-01',
       dueDay: '2026-12-01',
@@ -106,7 +139,7 @@ describe('cliente de Metas: consultas', () => {
 
 describe('cliente de Metas: escritas', () => {
   it('cria, edita com baseRevision e traduz o 409 em conflito de meta', async () => {
-    new FakeApi().install();
+    setup();
     const created = await createGoal({
       title: 'Ler 600 páginas',
       kind: 'numeric',
@@ -132,7 +165,7 @@ describe('cliente de Metas: escritas', () => {
   });
 
   it('conclui e reabre meta de sim/não, e recusa concluir numérica à mão', async () => {
-    const api = new FakeApi().install();
+    const api = setup();
     const done = api.addGoal('Viagem', { kind: 'boolean' });
     const completed = await completeGoal(done.id);
     expect(completed.completedAt).toBe(api.now);
@@ -144,7 +177,7 @@ describe('cliente de Metas: escritas', () => {
   });
 
   it('arquiva, reordena e exclui', async () => {
-    const api = new FakeApi().install();
+    const api = setup();
     const first = api.addGoal('Primeira');
     const second = api.addGoal('Segunda', { position: 1 });
 
@@ -158,25 +191,35 @@ describe('cliente de Metas: escritas', () => {
 });
 
 describe('cliente de Metas: marcos e registros', () => {
-  it('registra progresso manual e o valor atual segue o último registro', async () => {
-    const api = new FakeApi().install();
+  it('registra progresso manual e o valor atual segue o último registro do dia mais recente', async () => {
+    const api = setup();
     const goal = api.addGoal('Ler', { startValue: 0, targetValue: 100 });
 
-    const checkin = await addGoalCheckin(goal.id, { day: DAY, value: 40 });
-    expect(checkin.goalId).toBe(goal.id);
-    expect(checkin.value).toBe(40);
+    const detail = await addGoalCheckin(goal.id, { day: DAY, value: 40 });
+    expect(detail.id).toBe(goal.id);
+    expect(detail.checkins.map((item) => item.value)).toEqual([40]);
+    expect(detail.progress.currentValue).toBe(40);
     expect((await getGoalProgress(goal.id)).currentValue).toBe(40);
 
+    // Um registro de dia anterior não volta a ser o atual (vale o dia mais recente, 2.6).
     const older = await addGoalCheckin(goal.id, { day: '2026-11-10', value: 70 });
-    // O último **por `createdAt`** manda, mesmo com dia anterior (3.1).
-    expect((await getGoalProgress(goal.id)).currentValue).toBe(70);
-
-    expect(await removeGoalCheckin(goal.id, older.id)).toEqual({ ok: true });
     expect((await getGoalProgress(goal.id)).currentValue).toBe(40);
+
+    // No mesmo dia, o último criado manda.
+    const sameDay = await addGoalCheckin(goal.id, { day: DAY, value: 55 });
+    expect((await getGoalProgress(goal.id)).currentValue).toBe(55);
+
+    const removed = await removeGoalCheckin(
+      goal.id,
+      sameDay.checkins.find((item) => item.value === 55)?.id ?? '',
+    );
+    expect(removed.checkins.some((item) => item.value === 55)).toBe(false);
+    expect((await getGoalProgress(goal.id)).currentValue).toBe(40);
+    expect(older.checkins.map((item) => item.value).sort((a, b) => a - b)).toEqual([40, 70]);
   });
 
   it('meta alimentada por hábito soma as quantidades desde o início', async () => {
-    const api = new FakeApi().install();
+    const api = setup();
     const habit = api.addHabit('Leitura', {
       kind: 'quantity',
       target: 20,
@@ -201,7 +244,7 @@ describe('cliente de Metas: marcos e registros', () => {
   });
 
   it('meta de hábito recusa check-in manual', async () => {
-    const api = new FakeApi().install();
+    const api = setup();
     const habit = api.addHabit('Leitura', { kind: 'quantity', target: 20 });
     const goal = api.addGoal('Ler', {
       source: 'habit',
@@ -215,14 +258,19 @@ describe('cliente de Metas: marcos e registros', () => {
   });
 
   it('marcos somam o percentual e podem ser reordenados e removidos', async () => {
-    const api = new FakeApi().install();
+    const api = setup();
     const goal = api.addGoal('Reforma', { kind: 'milestones' });
-    const first = await addGoalMilestone(goal.id, { title: 'Cozinha' });
-    const second = await addGoalMilestone(goal.id, { title: 'Banheiro' });
+    const afterFirst = await addGoalMilestone(goal.id, { title: 'Cozinha' });
+    expect(afterFirst.milestones.map((item) => item.title)).toEqual(['Cozinha']);
+    const first = afterFirst.milestones[0];
+    if (first === undefined) throw new Error('O primeiro marco não voltou na meta.');
+    const afterSecond = await addGoalMilestone(goal.id, { title: 'Banheiro' });
+    const second = afterSecond.milestones.find((item) => item.title === 'Banheiro');
+    if (second === undefined) throw new Error('O segundo marco não voltou na meta.');
     expect((await getGoalProgress(goal.id)).percent).toBe(0);
 
     const marked = await updateGoalMilestone(goal.id, first.id, { done: true });
-    expect(marked.doneAt).toBe(api.now);
+    expect(marked.milestones.find((item) => item.id === first.id)?.doneAt).toBe(api.now);
     expect((await getGoalProgress(goal.id)).percent).toBe(50);
     expect((await getGoalProgress(goal.id)).status).toBe('no_due');
 
@@ -230,7 +278,8 @@ describe('cliente de Metas: marcos e registros', () => {
     expect(reordered.milestones.map((item) => item.id)).toEqual([second.id, first.id]);
     expect(reordered.milestones.map((item) => item.position)).toEqual([0, 1]);
 
-    expect(await removeGoalMilestone(goal.id, second.id)).toEqual({ ok: true });
+    const removed = await removeGoalMilestone(goal.id, second.id);
+    expect(removed.milestones.map((item) => item.title)).toEqual(['Cozinha']);
     expect((await getGoal(goal.id)).milestones.map((item) => item.title)).toEqual(['Cozinha']);
   });
 });
