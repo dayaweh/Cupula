@@ -547,6 +547,169 @@ Abertas ou adiadas depois das três auditorias (revisão, segurança e QA), no c
 - **Não há e2e do Google (F2).** `e2e/tests` não tem spec da integração; o fluxo foi exercitado por testes de domínio/servidor com o servidor falso e pelo QA manual, que usou instrumentação própria (build e lançador temporários) e contornou o botão "Conectar" enquanto QA-3-01 estava aberto — o QA-3-01 foi corrigido depois, e o caminho "botão com o falso" não foi reexecutado.
 - **App do Google em "Testando".** Publicar exige Branding completo (logotipo, página inicial, política de privacidade, domínio), que um app local não tem; o dono ficou em "Testando" com o próprio e-mail como usuário de teste. O Google expira a autorização em 7 dias: a conta vai para "reconectar", o sino avisa e "Reconectar" resolve sem perder dados.
 
+## Metas e Hábitos (fase 4)
+
+Contrato em `docs/contratos/fase-4.md`; segurança em `docs/seguranca/fase-4.md`; revisão em `docs/revisao/fase-4.md`; QA em `docs/qa/fase-4.md`; números em `docs/medicoes/fase-4.md`; a decisão do dono é a 14 do `PROGRESSO.md`. As decisões estruturais estão em `docs/adr/0012-metas-e-habitos.md`. **Zero dependência nova**: gráficos em SVG desenhados pelo React, cálculo em módulos puros e nenhuma rota ou tela falando com o banco (`package.json` e `package-lock.json` sem mudança em toda a fase).
+
+### Hábito é modelo próprio, uma linha por dia
+
+`habits` guarda a definição (título, ícone, área, tipo, meta, frequência, lembrete, `start_day`, `archived_at`, `page_id`, ordem e revisão otimista) e `habit_logs` guarda **o valor do dia** — uma linha por hábito por dia, protegida pelo índice único parcial `habit_logs_uq (user_id, habit_id, day) where deleted_at is null`. Não existe uma linha por toque: o toque é somado no registro do dia, e o detalhe por toque fica só no `activity_log` (desfazer). É a decisão 1 do ADR 0012, herdada do ADR 0010.
+
+- **O dia é texto local `AAAA-MM-DD`** no fuso do usuário (`formatDay(now, userTimeZone)`), como `routine_checks` na fase 2. Não se guarda instante para o registro; mudar de fuso não reescreve histórico (2.2).
+- **Valor do dia**: caixa é `0` ou `1` (o serviço recusa o resto, 2.3 e REV-4-09); quantidade é a soma do dia, com até 3 casas, de `0` a `1 000 000`, e passar da meta é permitido.
+- **Zero apaga a linha** (exclusão lógica), para "sem linha" e "zero" significarem a mesma coisa. `PUT /habits/:id/logs/:day` **define** o absoluto; `POST …/increment` **soma no banco** com `round(min(1 000 000, max(0, value + delta)), 3)` e nunca lê-e-grava no cliente; linha excluída é **restaurada** pela mesma chave em vez de duplicada (`services/habits.ts`).
+- **Caixa no incremento** é interruptor: passo positivo marca `1`, negativo desmarca `0`, zero não escreve (REV-4-09).
+- **Arquivar** não apaga histórico: `archived_at` é instante e o dia do arquivamento é resolvido no fuso (`archivedDay`, `habits/schedule.ts`); o próprio dia do arquivamento ainda é agendado, os seguintes não.
+- **Limites**: 100 ativos e 300 no total, conferidos **dentro** da transação do `core.mutate`; piso de `start_day` em `MIN_START_DAY` (`2000-01-01`) e dia de registro nunca futuro, nunca antes do início, nunca depois do arquivamento.
+
+### Frequência e semana
+
+Três frequências fechadas (`HABIT_FREQUENCIES`):
+
+| `frequency` | Campos                   | Dia agendado                                         |
+| ----------- | ------------------------ | ---------------------------------------------------- |
+| `daily`     | —                        | todo dia desde `start_day`                           |
+| `weekdays`  | `days_of_week` (`0`–`6`) | os dias marcados                                     |
+| `weekly`    | `times_per_week` (1–7)   | todo dia é elegível; a meta é cumprida na **semana** |
+
+A semana começa em `settings.calendar.weekStartsOn` (domingo por padrão, fase 2) e entra por parâmetro em todo cálculo (`weekOf`). `days_of_week` mora como texto (`"1,2,3"`) e é lido por `parseDaysOfWeek`, que ignora dígito corrompido em vez de derrubar a leitura.
+
+### Módulos puros: a regra única
+
+Nenhuma tela nem rota recalcula sequência, taxa, calor, percentual, ritmo, projeção ou status: tudo vive em quatro arquivos puros, testados com tabelas de casos, e o serviço só orquestra.
+
+- **`packages/domain/src/habits/schedule.ts`** — `archivedDay`, `weekOf`, `isScheduledOn`, `isScheduled`, `scheduledDays`. Recebe o fuso (para resolver o dia do arquivamento uma vez por chamada) e `weekStartsOn`; valida o formato do dia por `weekdayOfDay`.
+- **`packages/domain/src/habits/stats.ts`** — `isDone`, `heatmap`, `completionRate`, `streaks`, `series`, `compare` e `dayValues`. As funções aceitam as linhas cruas **ou** o mapa `dia → valor` já montado; quem chama uma por balde monta o mapa uma vez, e o custo vira O(dias + registros) em vez de O(baldes × registros) (medição F3). Janela máxima de `LIMITS.habitStatsWindowDays` (1 095 dias), estourar é `ValidationError`.
+- **`packages/domain/src/goals/progress.ts`** — `currentValue`, `percent`, `idealAt`, `projection`, `status` e `series`. Recebe o valor atual já resolvido pela fonte, não lê banco.
+- **`packages/domain/src/goals/sources.ts`** — o registro de fontes (`GoalSourceRegistry`) e as duas fontes desta fase, com leitura em lote opcional.
+
+**Sequência e recorde (2.5).** `daily`/`weekdays` contam **dias agendados** cumpridos seguidos: dia fora da agenda não conta nem quebra, e hoje não quebra (a sequência é a que termina ontem). `weekly` conta **semanas** com pelo menos `times_per_week` dias cumpridos, e a semana corrente não quebra enquanto não termina. O recorde é a maior sequência na mesma unidade. O recorde olha **todo o histórico**: quando a leitura principal (limitada à janela + calor de 12 meses) não cobre `start_day..hoje`, o serviço faz uma segunda consulta curta só com os dias **cumpridos** (`value ≥ 1` em caixa, `value ≥ target` em quantidade) e refaz a sequência sobre ela (REV-4-19).
+
+**Taxa (2.5).** `daily`/`weekdays` = dias agendados cumpridos ÷ dias agendados do período, excluindo dias futuros e anteriores a `start_day`. `weekly` = `Σ min(cumpridos da semana, meta proporcional) ÷ Σ meta proporcional`, com meta da semana parcial `times_per_week × dias cobertos ÷ 7`; a taxa é exata e `scheduled`/`done` saem arredondados porque o contrato pede inteiros. A comparação é o período anterior de mesmo tamanho, e só existe quando ele cabe inteiro depois de `start_day` — decidir isso **antes** da consulta é o que evita ler o dobro da janela (SEG-4-08).
+
+**Calor (4.1).** Sempre 12 meses (`HABIT_HEATMAP_DAYS = 371` dias), terminando no fim da janela ou em hoje. Nível `0` sem registro, `4` cumprido, `1`–`3` frações da meta por `ceil(valor ÷ meta × 3)`; caixa é `0` ou `4`.
+
+### Metas: tipos, fontes e cálculo na leitura
+
+`goals` guarda tipo (`numeric`/`boolean`/`milestones`), fonte (`manual`/`habit`), valores, unidade, `start_day`, `due_day`, `completed_at`, `archived_at`, `page_id`, ordem e revisão. **Nada de progresso é denormalizado**: `get`, `list` e `progress` resolvem a fonte e aplicam as fórmulas puras na hora.
+
+- **`numeric`**: `start_value`, `target_value` (nunca iguais), unidade; alvo **menor** que o inicial é meta de redução.
+- **`boolean`**: concluída ou não, 0 % ou 100 %; a conclusão é ação do dono (`complete`/`reopen`).
+- **`milestones`**: marcos com título, data opcional e `done_at`; progresso = concluídos ÷ total; até 50 marcos.
+- **Fonte `manual`**: valor atual é o **último check-in por `day` e depois por `created_at`** (vários no mesmo dia são permitidos), ou `start_value` sem registro; a série tem um ponto por dia.
+- **Fonte `habit`**: `start_value + métrica`, contada de `max(start_day da meta, start_day do hábito)` até hoje; `sum` soma as quantidades (não depende da meta diária, R5) e `days` conta os **dias agendados** cumpridos por `isDone`. Só meta numérica pode ter fonte `habit`.
+- **Percentual** = `(atual − inicial) ÷ (alvo − inicial)`, limitado a `[0, 100]` (vale para redução). **Ritmo ideal** = reta de `start_value` em `start_day` até `target_value` em `due_day`, com o inicial antes do início e o alvo depois do prazo. **Projeção** = velocidade média desde o início projetada até o alvo; sem velocidade positiva não há projeção, e chegada a mais de 100 anos (`MAX_PROJECTION_DAYS = 36 525`) devolve `null` em vez de uma data inválida (o `Date` estourava e virava `0NaN-NaN-NaN`, defeito do relatório de segurança). **Status** = `completed` ao atingir 100 (ou ao dono marcar em `boolean`/`milestones`), `no_due` sem prazo, `behind` com mais de **5 pontos** abaixo do ideal de hoje ou prazo vencido sem atingir, senão `on_track` — a fronteira é estrita.
+- **`completed_at`** é a única marca gravada. Em meta numérica (inclusive a alimentada por hábito, que muda sem escrita da meta) a data é **derivada do valor** e sincronizada em toda avaliação — lista, detalhe e progresso (`persistNumericCompletion`); não sobe `revision` e não cria atividade, porque é consequência do valor. Corrigir um registro para baixo do alvo reabre e limpa a data. Em `milestones` a sincronização roda nas escritas da meta; em `boolean` quem manda é `complete`/`reopen` (REV-4-16).
+- **Hábito removido**: excluir o hábito não apaga a meta. A janela da fonte para no **dia da exclusão, inclusive**, a saída marca `habitRemoved` e a tela oferece "converter para manual". Converter (`PATCH source=manual`) grava o valor atual como primeiro check-in na **mesma transação**, com teto de 2 000 check-ins e tipo de atividade próprio (`goal_convert`), cujo desfazer devolve `source = habit` **e** apaga o check-in criado (REV-4-06). Desfazer a exclusão do hábito religa a fonte sem valor denormalizado.
+
+### Roda da Vida
+
+`life_wheel_scores` guarda uma nota inteira `0`–`10` e uma nota de texto opcional (≤ 500) por **mês** (`AAAA-MM`) e por **área da vida**, com índice único parcial `(user_id, month, life_area_id)`. As áreas são as do usuário, na ordem delas (`life_areas`, inclusive excluídas logicamente, para o histórico manter nome e posição). Mês futuro é recusado no fuso do usuário; a leitura por intervalo devolve **todos** os meses do intervalo, inclusive os vazios, com no máximo 24.
+
+`save` **substitui o mês inteiro** numa transação, com retrato do mês e desfazer que devolve a avaliação anterior. A regra fina é o histórico da área apagada: um salvamento posterior remove só linhas de áreas que **ainda existem** (`liveAreaIds`); a nota de uma área apagada é histórico e fica intocada (REV-4-02). Avaliar área apagada é `404`. A tela permite **limpar o mês** enviando `scores: []`, como o contrato desenha (REV-4-11).
+
+### Integração (I1–I10)
+
+| Id  | Como está no código                                                                                                                                                                                                                                                                                                                           |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| I1  | Provedor `agenda/providers/habits.ts`: um item **por hábito agendado por dia**, de dia inteiro, `kind='habit'`, com `meta = { habitId, value, target, unit, done }`. A Início e a visão Agenda mostram; a grade depende da preferência.                                                                                                       |
+| I2  | Início, chip da agenda e tela de hábitos usam o mesmo `HabitsService`; o cliente invalida `['habits','today']`, as estatísticas, a agenda e as metas no assentamento. O toque é otimista na **chave canônica do dia** (`todayInZone`), com reversão no erro (REV-4-03).                                                                       |
+| I3  | Lembrete de hábito no sino pelo job `agenda.reminder_horizon`, com `source='habit'` e link `/metas/habitos/:id`; cumprir antes do horário cancela a pendente daquele dia, e o horizonte **pula dia cumprido**, então ela não volta na rodada seguinte (REV-4-01).                                                                             |
+| I4  | Meta de hábito lê o registro na hora; nenhum valor denormalizado e nenhuma escrita cruzada entre os dois serviços.                                                                                                                                                                                                                            |
+| I5  | `page_id` conferido como do mesmo dono em hábito e meta; o painel "Itens desta nota" lista os dois; purgar a nota desliga o vínculo **subindo `revision`**; o formulário de meta ganhou o mesmo `NotePickerDialog` do hábito (REV-4-15).                                                                                                      |
+| I6  | Busca e paleta usam o índice genérico: documento do hábito é o título, o da meta é título + descrição (registro em `entities.ts`); a paleta abre pela mesma busca.                                                                                                                                                                            |
+| I7  | Área apagada: hábitos e metas ficam **sem área**, com `life_area_id = null` e `revision + 1` na mesma transação (`life-areas.ts`), e o front invalida hábitos, metas, Roda e agenda (REV-4-10); o desfazer devolve a área e os vínculos. A Roda preserva o histórico com o nome que a área tinha.                                             |
+| I8  | Toda escrita passa por `core.mutate`, com atividade e desfazer; `habit_order` e `goal_order` têm retrato da ordem inteira; `goal_convert` tem retrato próprio; desfazer uma alteração que soft-deletou a própria linha devolve o retrato anterior inteiro, inclusive `deletedAt` nulo (incremento que zera o dia, REV-4-04).                  |
+| I9  | `exportAll` é genérica e leva as seis tabelas; a importação confere cada linha das seis (limites, dia/mês, listas fechadas, regras cruzadas), exige que o dono exista e que `life_area_id`, `habit_id`, `page_id` e `goal_id` apontem para o **mesmo** `user_id`, dentro da transação — linha hostil derruba a importação inteira (SEG-4-02). |
+| I10 | `GoalSourceRegistry` é aberto: uma fonte nova implementa `{ id, read }` e, se quiser, `readMany`; `GoalsService` aceita um registro injetado e o teste de fonte nova existe. As fases 5 e 6 acrescentam `finance` e `project` sem mudar rota nem tela.                                                                                        |
+
+**Agenda e preferências.** `AGENDA_SOURCE_IDS` e `AGENDA_KINDS` ganharam `habits`/`habit`; o item de hábito sai com `sourceId: null`, `allDay: true`, paleta `orange` (área `goals`) e um candidato do orçamento por dia emitido, com a sonda de truncamento em `limit + 1` (SEG-2-01). Onde aparece é a resposta da pergunta 1: **sempre** na visão Agenda e na Agenda de hoje, e na grade só com `calendar.habitsInGrid` ligado. A barra lateral mostra "Hábitos" como preferência própria, e `hiddenSources` **recusa** `habits` (REV-4-12). Clicar no item na Agenda do calendário abre o detalhe, como na Início (QA-4-02).
+
+**Lembretes.** `HABIT_REMINDER_HORIZON_DAYS = 7` (divergência registrada da 2.9), até 7 dias de ocorrências por hábito com `reminder_time`; `source = 'habit'`, `entity_type = 'habit'`, `occurrenceAt = dueAt = horário no dia`. O horizonte pula dia cumprido e, em `weekly`, pula o resto da semana quando ela já atingiu `times_per_week`; cada hábito custa um candidato do orçamento agregado, e a fonte lê os valores de todos os hábitos numa consulta. Arquivar não apaga o histórico e o disparo descarta a pendente de hábito arquivado (`itemIsLive`).
+
+### Gráficos em SVG
+
+`packages/ui/src/components/charts/` tem `chart-support.tsx` (moldura, tabela e largura de eixo), `heatmap.tsx`, `line-chart.tsx`, `bar-chart.tsx` e `radar-chart.tsx`, exportados no barrel (`packages/ui/src/index.tsx`). `ProgressRing` já existia em `components/progress.tsx` e foi reaproveitado.
+
+- **Sem biblioteca**: `<svg>` desenhado pelo React, sem `innerHTML`, sem `dangerouslySetInnerHTML`, sem `<style>` em tempo de execução; cor só por token (`stroke-area-*`, `fill-*`), verificado por `apps/web/src/no-fixed-colors.test.ts`.
+- **Acessível**: `role="img"` com `aria-label` resumido, botão "Ver como tabela" com `aria-pressed` e `ChartTable` com `caption` e `note`; o calor tem roving tabindex e setas, anunciando o valor do dia. Cabeçalhos de linha da tabela e rótulos do radar usam isolamento bidi (`<bdi>`/`[unicode-bidi:isolate]`, SEG-4-04).
+- **Robustos ao volume**: o eixo Y do gráfico de linha calcula a coluna pelo rótulo mais largo já formatado (`axisColumnWidth`, QA-4-04); o gráfico de barras pula rótulos no rodapé conforme a largura (`labelStep`, QA-4-05); cada gráfico rola dentro do próprio cartão em 360 px. A tabela equivalente do calor usa `mês · dd/mm` como cabeçalho de linha, não o mês repetido (REV-4-14).
+
+### Migração 0010
+
+`packages/db/drizzle/0010_goals_habits.sql` (+ `meta/0010_snapshot.json` e `_journal.json`) cria `habits`, `habit_logs`, `goals`, `goal_checkins`, `goal_milestones` e `life_wheel_scores`, com os `CHECK` de `kind`/`frequency`/`source`/`score` e o de `habit_logs.value >= 0`, e os índices parciais do contrato (`habits_pos_idx`, `habits_page_idx`, `habit_logs_uq`, `habit_logs_day_idx`, `goals_pos_idx`, `goals_habit_idx`, `goals_page_idx`, `goal_milestones_pos_idx`, `goal_checkins_day_idx`, `life_wheel_scores_uq`). Só `CREATE TABLE` e `CREATE INDEX`: **nenhuma tabela é reconstruída e não há backfill**. O schema Drizzle equivalente está em `packages/db/src/schema/goals.ts`; `migrate.test.ts` confere que dados de 0000–0009 sobrevivem, e o backup `pre_migration` continua sendo feito antes de aplicar.
+
+### API e fiação do servidor
+
+`apps/server/src/routes/{habits,goals,life-wheel}.ts`, registrados em `app.ts` depois dos middlewares de segurança. Nenhuma rota fala com banco: todas chamam o serviço, que filtra por `user_id`, confere `baseRevision` (409 com `details.currentRevision`) e responde `404` para referência de outro dono.
+
+| Área    | Rotas                                                                                                                                                                                                                                                                                                                                           |
+| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Hábitos | `GET/POST /habits`, `GET /habits/today`, `PUT /habits/order`, `GET/PATCH/DELETE /habits/:id`, `POST /habits/:id/{archive,unarchive}`, `PUT/DELETE /habits/:id/logs/:day`, `POST /habits/:id/logs/:day/increment`, `GET /habits/:id/stats`                                                                                                       |
+| Metas   | `GET/POST /goals`, `PUT /goals/order`, `GET/PATCH/DELETE /goals/:id`, `POST /goals/:id/{archive,unarchive,complete,reopen}`, `GET /goals/:id/progress`, `POST /goals/:id/checkins`, `DELETE /goals/:id/checkins/:checkinId`, `POST /goals/:id/milestones`, `PUT /goals/:id/milestones/order`, `PATCH/DELETE /goals/:id/milestones/:milestoneId` |
+| Roda    | `GET /life-wheel?from=&to=` e `PUT /life-wheel/:month`                                                                                                                                                                                                                                                                                          |
+
+A ordem de registro põe as rotas fixas antes de `{id}` (`/today`, `/order`, `/milestones/order`). Os contratos novos são `packages/contracts/src/{habits,goals,life-wheel}.ts`, com listas fechadas (`HABIT_KINDS`, `HABIT_FREQUENCIES`, `GOAL_KINDS`, `GOAL_SOURCES`, `GOAL_HABIT_METRICS`, `GOAL_STATUSES`, `HABIT_STATS_BUCKETS`) e tetos em `LIMITS`; `agenda.ts`, `reminders.ts`, `settings.ts`, `pages.ts` e `activity.ts` ganharam os valores novos. Nenhum campo calculado é aceito na entrada: os schemas são `strictObject` e o teste de rota manda `streak`, `done`, `revision`, `percent`, `status`, `progress`, `completedAt`, `habitRemoved` e `lifeAreaName` para esperar `400`.
+
+No front, `apps/web/src/api/{habits,goals,life-wheel}{,-hooks}.ts` são os clientes e as chaves de cache (`['habits']`, `['habits','today',day]`, `['habits',id,'stats',…]`, `['goals']`, `['goals',id,'progress']`, `['life-wheel',…]`). A área `/metas` tem bloco lazy próprio (`router.tsx`) com as seis rotas da 7.1: Hoje, hábitos, detalhe do hábito, metas, detalhe da meta e Roda da Vida.
+
+### Desempenho (números finais)
+
+Medição em `docs/medicoes/fase-4.md`, cofre temporário e `app.request` (pilha real), 200 leituras por variante, p95 por posto mais próximo. Os números abaixo são os **depois das correções** (seção 5 de lá):
+
+| Cenário                                              | Meta do contrato            | Resultado final                                                            |
+| ---------------------------------------------------- | --------------------------- | -------------------------------------------------------------------------- |
+| `GET /habits/:id/stats`, 3 anos, balde mensal        | p95 < 50 ms                 | **10,22 / 10,51 ms**                                                       |
+| `GET /habits/:id/stats`, 3 anos, balde diário (pior) | p95 < 50 ms                 | **13,85 / 13,31 ms** (era 60,46 / 65,41 antes da FIX-H)                    |
+| `GET /habits/:id/stats`, 1 ano, balde semanal        | p95 < 50 ms                 | **8,47 / 8,43 ms**                                                         |
+| Início em `MIN_START_DAY`, 3 anos, balde diário      | p95 < 50 ms                 | **23,74 / 24,70 ms** (com `0100-01-01`, ~900 ms antes do piso)             |
+| `GET /habits/today`, 100 hábitos                     | p95 < 30 ms; 3 consultas    | **5,44 / 5,68 ms**; 3 no serviço, 4 na rota (sessão) e **0 de fuso**       |
+| `GET /agenda/feed`, mês com 50 hábitos               | p95 < 80 ms                 | **5,82 / 5,50 ms** (não remedido depois da FIX-H: a fonte não mudou)       |
+| `GET /goals`, 200 metas (100 por hábito)             | sem meta de tempo           | **6 / 7 consultas fixas**; p95 **45,83 / 10,52 ms** (era 701 consultas)    |
+| Horizonte com 100 hábitos com lembrete               | 7 dias; não estourar o teto | 700 ocorrências, `capped = false`; 1ª rodada ~1,1–1,2 s, estáveis 22–24 ms |
+
+A leitura da estatística é **uma consulta indexada** para a janela + calor + comparação; a comparação só entra no recorte quando cabe depois de `start_day` (SEG-4-08), e o recorde completo custa uma segunda consulta só com dias cumpridos. `today` lê fuso e semana do cache de preferências (`cachedSettings`), sem a consulta extra em `users` (SEG-4-07). A lista de metas resolve fuso uma vez, marcos numa consulta (`inArray`) e fontes em lote (`readMany`), sem N+1 (REV-4-07).
+
+### Divergências entre o contrato e o código
+
+Onde os dois divergem, vale o código. Estas são as diferenças encontradas:
+
+- **Os tetos respondem `409`, não `400`/`422`.** A 6.3 fecha a lista de tetos com "estourar responde 400/422 com código fechado"; o código lança `ConflictError` (`assertBelowHabitLimits`, `assertBelowLimit`) para 101º hábito ativo, 301º no total, 201ª meta, 51º marco e 2 001º check-in, e os testes de rota fixam `409` (REV-4-05). Fica registrado como divergência aceita: o `409` é o mesmo código da revisão otimista e a tela distingue pelo texto; mudar para `422` agora seria mudança de API sem ganho funcional nesta fase.
+- **O lembrete de hábito tem horizonte de 7 dias, não 30.** `HABIT_REMINDER_HORIZON_DAYS = 7` (2.9 diz 30). Com 100 hábitos diários, 30 dias pediriam ~3 000 pendências contra o teto agregado de 2 000; o horizonte de 7 mantém 700 e deixa a rodada `capped = false` (SEG-4-06). A 2.9 diz "mesmo horizonte das rotinas" na contramão do próprio texto "nos próximos 30 dias"; o código escolheu o teto.
+- **Existe um piso de início: `MIN_START_DAY = '2000-01-01'`.** O contrato não tinha piso; a 6.1 aceitava `0100-01-01`, e a sequência/recorde e a métrica `days` varriam ~700 mil dias (SEG-4-01). O piso vale para `habits.start_day` e `goals.start_day`, na rota, no serviço e na importação; a leitura continua aceitando qualquer dia.
+- **`calendar.habitsInGrid` é preferência própria, e `hiddenSources` recusa `habits`.** A 5.4 e a tabela de settings não previam o campo, e o contrato de fontes da agenda aceitava `habits` em `hiddenSources` — dois caminhos para "esconder hábitos", com escopos diferentes (REV-4-12). O schema agora rejeita `habits` em `hiddenSources` com mensagem fechada, o campo é explícito na leitura (`false` por padrão) e a visão Agenda mostra sempre. O item do feed sai com `sourceId: null`, então `hiddenSources` não teria como filtrá-lo de qualquer forma.
+- **`GET /habits/today` também recusa dia futuro.** A 4.2 fixava `day ≤ hoje` na escrita; a leitura aceitava qualquer dia (SEG-4-05). O código usa a mesma recusa da escrita, com mensagem própria.
+- **`today` e `stats` leem fuso e semana do cache, não de `users`.** A 6.4 promete no máximo três consultas em `today`; o código faz exatamente as três de dados (hábitos, logs do dia, logs da semana) no serviço, e a quarta da rota é a sessão. Antes, a leitura do fuso custava uma consulta a mais por chamada (SEG-4-07).
+- **`completed_at` de meta numérica é gravado na leitura.** A 2.6 diz "meta concluída grava `completed_at`"; numa meta alimentada por hábito, quem cruza o alvo é o registro do hábito, e o serviço de hábitos não conhece metas (I4). O código sincroniza a data em toda avaliação (`persistNumericCompletion`), sem atividade e sem subir `revision` (REV-4-16). É escrita em `GET`, idempotente e restrita à transição.
+- **O recorde usa uma segunda consulta.** A 2.5 pede "o maior em todo o histórico" e a 4.1/6.3 limitam a estatística a 3 anos. O código mantém o teto para o que a tela pede e lê separadamente os dias cumpridos desde `start_day` para o recorde, em vez de denormalizar (REV-4-19).
+- **`LifeWheelService.get(month)` não tem rota nem cliente.** A 4.4 lista o método, a 5.3 não tem `GET /life-wheel/:month` e o cliente usa `range` com `from = to`; só os testes chamam `get` (REV-4-22). Fica como superfície sem consumidor, registrada nas limitações.
+- **O incremento de hábito de caixa é interruptor.** A 2.3 diz que caixa é 0 ou 1 e a 4.2 que o incremento pode ser negativo com resultado nunca abaixo de zero; o código resolve o caso de caixa como passo positivo → `1`, negativo → `0`, zero → não escreve, e `setLog` recusa qualquer valor fora de 0/1 (REV-4-09).
+- **A atividade ganhou tipos próprios.** A tabela 3.4 fecha seis tipos de entidade; o código também grava `habit_order`, `goal_order`, `goal_convert` e `life_area_delete` — respectivamente a ordem dos hábitos, a ordem das metas, a conversão para manual com retrato próprio e a exclusão de área. `ACTIVITY_ENTITY_TYPES` e os rótulos do front foram estendidos para todos os tipos das fases 0–4 (REV-4-18).
+- **O detalhe do hábito faz duas chamadas de estatística e soma taxas no front.** A 2.5 diz que as telas não recalculam; a tela pede uma série **diária** do ano (calor, sequência e taxas) e uma série do balde do gráfico, e soma `scheduled`/`done` dos pontos diários já calculados pelo servidor para as taxas de semana/mês/ano (`habit-rates.ts`), em vez de quatro `stats` completos (REV-4-21). A regra de 2.5 continua num lugar só; o front só agrega números do servidor.
+- **Apagar área da vida sobe a revisão de hábitos e metas.** A 4.5 só diz que apaga o vínculo; o código também faz `revision + 1` na mesma transação, para uma aba com formulário aberto receber `409` em vez de reenviar a área morta e receber `404` (REV-4-10).
+- **As fontes de meta aceitam leitura em lote.** A 4.3 descreve `{ currentValue, series }`; o código acrescenta `readMany` opcional, para a lista resolver todas as metas de uma fonte com uma consulta por família (REV-4-07). Uma fonte nova das fases 5 e 6 pode implementar só `read`.
+
+### Limitações conhecidas da fase 4
+
+Aceitas desde o contrato (seção 1) e confirmadas no código:
+
+- Meta alimentada por **finanças** (fase 5) e por **tarefas de projeto** (fase 6) não existe nesta fase; o registro de fontes nasce aberto para recebê-las (I10).
+- **Retrospectiva anual "Meu ano"**, cartão "Metas em andamento" na Início, conquistas/gamificação, hábitos "negativos" e sincronização de hábitos com o Google ficam para fases futuras (decisão 12: só evento vai ao Google).
+- **Notificação do sistema operacional** não existe; o aviso é o sino do app, e ele só é gerado com o cofre aberto (ADR 0002).
+- Mudar a **meta diária** de um hábito recalcula o passado: "cumprido" é sempre avaliado com a meta atual (R5), sem histórico de metas.
+
+Abertas ou adiadas depois das três auditorias, no código do fechamento da fase (commits `5c2c273` a `fe7fd55`):
+
+- **Os tetos continuam em `409`** (REV-4-05), contra o `400/422` da 6.3. Ver a divergência acima; é decisão de contrato, não de código pendente.
+- **`LifeWheelService.get` sem rota nem tela** (REV-4-22). O método existe e é testado; a leitura real usa `range`. Se a fase 5 não usar, o caminho é expor `GET /life-wheel/:month` ou tornar o método privado.
+- **`completed_at` de meta numérica é escrito na leitura** (REV-4-16). Duas leituras simultâneas podem gravar o mesmo instante duas vezes; o valor final é o mesmo e não há efeito na revisão. Quem ler a tabela direto (relatório futuro) encontra a data coerente com o valor.
+- **A importação confere dono e limites, mas não o tipo do hábito no registro.** `habit_logs` é validada por valor `0..1 000 000` e dia real; um `value` de `5` numa linha de hábito de caixa passa na importação (o `CHECK` do banco só exige `>= 0`). O serviço recusa na próxima escrita; o dado importado pode ficar acima de 1 até ser reescrito. Fechar isso exige juntar a linha ao `habits.kind` na validação.
+- **O comentário de `HabitsService.archive` está desatualizado.** Ele diz que "o lembrete de hoje continua valendo"; o horizonte gera a pendente do dia do arquivamento, mas o disparo a descarta por `itemIsLive` (hábito arquivado não avisa). O comportamento efetivo é "arquivou, não avisa mais", e é o que o teste cobre.
+- **O detalhe do hábito ainda faz duas chamadas de `stats`** (uma diária do ano e outra do balde do gráfico) e a lista de metas inteira só para filtrar as ligadas (REV-4-21). Caiu de quatro para duas; um `GET /goals?habitId=` e um endpoint leve de taxas fechariam o resto.
+- **O QA não retestou as correções.** A rodada de QA vale para o commit `7efff49` e foi feita antes de `1f17ab4`; os achados QA-4-01 a QA-4-06 estão corrigidos no código (`9ea56f6`, `6c3d05b`) e cobertos por teste automatizado, mas os roteiros no Chrome não foram refeitos. O e2e `metas-habitos.spec.ts` e as baselines visuais são a pista F2, que fecha em paralelo a esta documentação.
+- **O feed de um mês não foi remedido depois da FIX-H**; a fonte de hábitos não mudou e o número da seção 3.3 (5,82 / 5,50 ms) continua o de referência.
+- **Acessibilidade com leitor de tela real e larguras intermediárias (768–1024 px)** não foram medidas; o QA conferiu papéis, nomes, foco, ordem de Tab e `aria-live` no Chrome, em 1280 e 360 px.
+
 ## Desenvolvimento
 
 - `npm run dev` sobe o servidor e o Vite; abra `http://cupula.localhost:5173`. O proxy reescreve `Host` para `cupula.localhost:<porta da API>` e só troca o `Origin` do próprio front.
