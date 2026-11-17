@@ -177,6 +177,12 @@ export const daySchema = z
   .refine(isRealDay, 'Data inválida: esse dia não existe.');
 
 /**
+ * Piso do dia de início de hábito e de meta (fase 4, SEG-4-01): sem ele, `0100-01-01` faria
+ * sequência, recorde e a métrica `days` varrerem ~700 mil dias por chamada.
+ */
+export const MIN_START_DAY = '2000-01-01';
+
+/**
  * Mês sem dia, `AAAA-MM` (contrato da fase 4, 2.7). O intervalo do mês está no próprio
  * regex: `2026-13` e `2026-00` não passam, e não há calendário a conferir além disso.
  */
