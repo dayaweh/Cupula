@@ -79,4 +79,18 @@ describe('registro das fontes da agenda', () => {
     expect(before).toEqual(['events']);
     expect(registry.sources().map((source) => source.id)).toEqual(['events', 'reminders']);
   });
+
+  it('a fonte de hábitos da fase 4 é uma fonte válida do registro (2.8)', () => {
+    const registry = new AgendaRegistry();
+    registry.register({
+      ...provider('habits', 'Hábitos'),
+      palettes: ['orange'],
+      icon: 'list-checks',
+    });
+
+    expect(registry.has('habits')).toBe(true);
+    expect(registry.sources()).toEqual([
+      { id: 'habits', label: 'Hábitos', icon: 'list-checks', palettes: ['orange'] },
+    ]);
+  });
 });

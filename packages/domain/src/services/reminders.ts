@@ -8,7 +8,7 @@ import type {
   ReminderUpdateInput,
 } from '@cupula/contracts';
 import { newId, notifications, reminders, scoped, softDelete, touch } from '@cupula/db';
-import { events, routines, tasks } from '@cupula/db';
+import { events, habits, routines, tasks } from '@cupula/db';
 import type { CupulaDatabase, Reminder as ReminderRow } from '@cupula/db';
 import { formatDay } from '../calendar-time.ts';
 import { afterKeyCursor, toKeyPage } from '../core.ts';
@@ -22,8 +22,11 @@ import { userTimeZone } from './settings.ts';
 /** Duração fictícia da série de um lembrete: `nextAfter` só usa o início da ocorrência. */
 const MINUTE_MS = 60_000;
 
-/** Tipos de item da agenda que geram lembrete por ocorrência (2.11). */
-export type ReminderItemType = 'event' | 'task' | 'routine';
+/**
+ * Tipos de item da agenda que geram lembrete por ocorrência (2.11 e fase 4, 2.9). `habit`
+ * entrou na fase 4: o lembrete do hábito é o aviso do horário dele naquele dia.
+ */
+export type ReminderItemType = 'event' | 'task' | 'routine' | 'habit';
 
 /**
  * Mapeador único de lembrete para o contrato (REV-2-19): a lista de lembretes e o painel
@@ -91,6 +94,15 @@ function itemIsLive(
           .get() !== undefined
       );
     }
+    case 'habit': {
+      // Hábito arquivado não avisa mais: arquivar é "sai da rotina", e o histórico fica.
+      const row = db
+        .select({ archivedAt: habits.archivedAt })
+        .from(habits)
+        .where(and(eq(habits.userId, userId), eq(habits.id, entityId), isNull(habits.deletedAt)))
+        .get();
+      return row !== undefined && row.archivedAt === null;
+    }
     default:
       return true;
   }
@@ -133,6 +145,8 @@ function notificationLink(row: ReminderRow, timeZone: string): string | null {
       return `/calendario/tarefas?tarefa=${id}`;
     case 'routine':
       return `/calendario/rotinas?rotina=${id}&dia=${occurrenceDay(row, timeZone)}`;
+    case 'habit':
+      return `/metas/habitos/${id}`;
     default:
       return null;
   }

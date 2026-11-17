@@ -29,6 +29,7 @@ import type { CalendarsService } from './calendars.ts';
 import { createEventsService } from './events.ts';
 import type { EventsService } from './events.ts';
 import { eventDeleteUndo, eventSeriesUndo } from './events-occurrences.ts';
+import { createHabitsService } from './habits.ts';
 import { createEventsProvider } from '../agenda/providers/events.ts';
 import { createPagesService } from './pages.ts';
 import type { PagesService } from './pages.ts';
@@ -224,13 +225,14 @@ describe('janela e fontes', () => {
     expect(() => resolveAgendaProviders(registry, ['habitos'])).toThrow(ValidationError);
   });
 
-  it('GET /agenda/sources devolve a identidade visual das quatro fontes (7.4)', () => {
+  it('GET /agenda/sources devolve a identidade visual das cinco fontes (7.4)', () => {
     const sources = agenda.sources(ctx).items;
     expect(sources.map((source) => source.id)).toEqual([
       'events',
       'tasks',
       'routines',
       'reminders',
+      'habits',
     ]);
     expect(sources.find((source) => source.id === 'events')).toMatchObject({
       label: 'Eventos',
@@ -250,6 +252,12 @@ describe('janela e fontes', () => {
       label: 'Lembretes',
       icon: 'alarm-clock',
       palettes: ['amber'],
+    });
+    // Fase 4 (2.8): a fonte nova nasce registrada, no pêssego da área de metas e hábitos.
+    expect(sources.find((source) => source.id === 'habits')).toMatchObject({
+      label: 'Hábitos',
+      icon: 'list-checks',
+      palettes: ['orange'],
     });
   });
 });
@@ -316,6 +324,33 @@ describe('ordenação, cursor e orçamento', () => {
 
     const ids = [...first.items, ...second.items].map((item) => `${item.kind}:${item.id}`);
     expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it('o cursor do feed aceita item de hábito e a página seguinte continua a varredura', () => {
+    const habits = createHabitsService(core);
+    habits.create(ctx, {
+      title: 'Beber água',
+      kind: 'quantity',
+      target: 3,
+      unit: 'L',
+      step: 0.25,
+      frequency: 'daily',
+      startDay: '2026-11-01',
+    });
+
+    const base = rangeQuery('2026-11-10', '2026-11-13', { sources: ['habits'], limit: 1 });
+    const first = feed(base);
+    expect(first.items.map((item) => item.kind)).toEqual(['habit']);
+    const cursor = first.nextCursor;
+    if (cursor === null) {
+      throw new Error('faltou o cursor da primeira página do hábito');
+    }
+
+    // O cursor carrega `kind = 'habit'`; decodificar é o que prova o padrão da fase 4 (2.8).
+    const second = feed({ ...base, cursor });
+    expect(second.items).toHaveLength(1);
+    expect(second.items[0]?.kind).toBe('habit');
+    expect(second.items[0]?.start).toBeGreaterThan(first.items[0]?.start ?? 0);
   });
 
   it('corta em 400 itens por fonte e marca truncated, com o item extra como sonda', () => {

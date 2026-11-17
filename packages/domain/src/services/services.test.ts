@@ -1138,3 +1138,23 @@ describe('servi�os da fase 1 registrados em createServices', () => {
     ]);
   });
 });
+
+/* ------------------------------------------------------------------------------------------------
+ * Serviços da fase 4 registrados em createServices (contrato, seções 4.2 e 4.5)
+ * ---------------------------------------------------------------------------------------------- */
+
+describe('serviços da fase 4 registrados em createServices', () => {
+  it('expõe hábitos e a fonte nova no feed da agenda (I1)', () => {
+    const habit = services.habits.create(ctx, {
+      title: 'Beber agua',
+      kind: 'quantity',
+      target: 3,
+      unit: 'L',
+      frequency: 'daily',
+    });
+
+    expect(services.habits.list(ctx).items.map((item) => item.id)).toEqual([habit.id]);
+    expect(services.habits.today(ctx).items[0]).toMatchObject({ habitId: habit.id, target: 3 });
+    expect(services.agenda.sources(ctx).items.map((source) => source.id)).toContain('habits');
+  });
+});

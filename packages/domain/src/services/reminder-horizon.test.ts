@@ -13,17 +13,21 @@ import {
 } from '@cupula/db';
 import type { DatabaseHandle } from '@cupula/db';
 import { DiskFileStore } from '@cupula/storage';
-import { dayStartMs, formatDay } from '../calendar-time.ts';
+import { dayStartMs, addDays, daysBetween, formatDay } from '../calendar-time.ts';
 import { Core } from '../core.ts';
 import type { Ctx, Logger } from '../ctx.ts';
 import { createRegistry } from '../entities.ts';
 import { IntegrityError } from '../errors.ts';
 import { cleanup, openVault, rawHandle } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
+import { createActivityService } from './activity.ts';
 import { createCalendarsService } from './calendars.ts';
 import { createEventsService } from './events.ts';
 import type { EventsService } from './events.ts';
 import { createNotificationsService } from './notifications.ts';
+import { createHabitsService } from './habits.ts';
+import type { HabitsService } from './habits.ts';
+import { weekOf } from '../habits/schedule.ts';
 import {
   AGENDA_HISTORY_RETENTION_MS,
   createReminderHorizonJob,
@@ -32,7 +36,7 @@ import {
 } from './reminder-horizon.ts';
 import type { HorizonCursor } from './reminder-horizon.ts';
 import { createRemindersService } from './reminders.ts';
-import type { RemindersService } from './reminders.ts';
+import type { RemindersService, ReminderItemType } from './reminders.ts';
 import { createRoutinesService } from './routines.ts';
 import type { RoutinesService } from './routines.ts';
 import { createTasksService } from './tasks.ts';
@@ -55,6 +59,7 @@ let ctx: Ctx;
 let eventsService: EventsService;
 let tasksService: TasksService;
 let routinesService: RoutinesService;
+let habitsService: HabitsService;
 let reminders: RemindersService;
 let notifications: ReturnType<typeof createNotificationsService>;
 let calendarId: string;
@@ -88,6 +93,7 @@ beforeEach(async () => {
   eventsService = createEventsService(core);
   tasksService = createTasksService(core);
   routinesService = createRoutinesService(core);
+  habitsService = createHabitsService(core);
   reminders = createRemindersService(core);
   notifications = createNotificationsService(core);
   calendarId = createCalendarsService(core).ensureDefault(ctx).id;
@@ -111,7 +117,7 @@ function timedEvent(startAt: number, minutes: number[], overrides: Partial<Event
   });
 }
 
-function pendingOf(entityType: 'event' | 'task' | 'routine', entityId: string) {
+function pendingOf(entityType: ReminderItemType, entityId: string) {
   return reminders.list(ctx, {
     limit: 100,
     entityType,
@@ -819,5 +825,146 @@ describe('orçamento por rodada do horizonte (SEG-2-01)', () => {
     }
     expect(rounds).toBeGreaterThan(1);
     expect(pendingCount()).toBe(300);
+  });
+});
+
+/* ------------------------------------------------------------------------------------------------
+ * Lembretes de hábito (contrato da fase 4, seção 2.9 e I3)
+ * ---------------------------------------------------------------------------------------------- */
+
+describe('lembretes de hábito (I3)', () => {
+  const REMINDER_TIME = '22:00';
+
+  function createHabit(overrides: Partial<Parameters<HabitsService['create']>[1]> = {}) {
+    return habitsService.create(ctx, {
+      title: 'Beber agua',
+      kind: 'check',
+      frequency: 'daily',
+      reminderTime: REMINDER_TIME,
+      ...overrides,
+    });
+  }
+
+  function dayOf(row: { readonly occurrenceAt?: number | null | undefined }): string {
+    return formatDay(row.occurrenceAt ?? 0, TZ);
+  }
+
+  function daysOf(habitId: string): string[] {
+    return pendingOf('habit', habitId).map(dayOf);
+  }
+
+  it('gera um lembrete por dia agendado nos proximos 30 dias (2.9)', () => {
+    const habit = createHabit();
+    const result = refreshReminderHorizon(core, ctx);
+
+    expect(result).toMatchObject({ created: 30, capped: false, iterations: 1 });
+    const rows = pendingOf('habit', habit.id);
+    const today = formatDay(env.clock.now(), TZ);
+    expect(rows.map(dayOf)).toEqual(
+      Array.from({ length: 30 }, (_, index) => addDays(today, index)),
+    );
+    // O lembrete de hábito não tem antecedência: vence no horário do próprio dia.
+    expect(rows.every((row) => row.dueAt === row.occurrenceAt)).toBe(true);
+    expect(rows.every((row) => row.title === 'Beber agua')).toBe(true);
+    expect(rows.every((row) => row.entityType === 'habit')).toBe(true);
+
+    // Idempotente: a segunda rodada não duplica nada.
+    expect(refreshReminderHorizon(core, ctx)).toMatchObject({
+      created: 0,
+      removed: 0,
+      pending: 30,
+    });
+  });
+
+  it('em weekly, para de criar na semana que atingiu a meta (2.9)', () => {
+    const habit = createHabit({ frequency: 'weekly', timesPerWeek: 1 });
+    refreshReminderHorizon(core, ctx);
+    expect(pendingOf('habit', habit.id)).toHaveLength(30);
+
+    const today = formatDay(env.clock.now(), TZ);
+    const week = weekOf(today, 0);
+    // Cumprir hoje cancela o aviso de hoje; a semana atinge a meta (1 vez).
+    habitsService.setLog(ctx, habit.id, today, 1);
+    expect(daysOf(habit.id)).not.toContain(today);
+
+    refreshReminderHorizon(core, ctx);
+    const after = daysOf(habit.id);
+    // O resto da semana corrente também deixa de avisar; a semana seguinte volta.
+    expect(after).not.toContain(addDays(today, 1));
+    expect(after).toHaveLength(30 - 1 - daysBetween(today, week.to));
+    expect(after).toContain(addDays(week.to, 1));
+  });
+
+  it('cumprir antes do horario cancela o do dia; desfazer nao o recria na hora (I3)', () => {
+    const habit = createHabit();
+    const activity = createActivityService(core);
+    refreshReminderHorizon(core, ctx);
+
+    const today = formatDay(env.clock.now(), TZ);
+    expect(daysOf(habit.id)).toContain(today);
+
+    habitsService.setLog(ctx, habit.id, today, 1);
+    const cancelled = pendingOf('habit', habit.id);
+    expect(cancelled.map(dayOf)).not.toContain(today);
+    expect(cancelled).toHaveLength(29);
+
+    // Desfazer o registro não ressuscita o aviso na hora.
+    const entry = activity
+      .list(ctx, { limit: 10 })
+      .items.find((item) => item.entityType === 'habit_log' && item.action === 'create');
+    if (entry === undefined) {
+      throw new Error('faltou a entrada do registro do hábito');
+    }
+    activity.undo(ctx, entry.id);
+    expect(pendingOf('habit', habit.id)).toHaveLength(29);
+
+    // A rodada seguinte do horizonte recria, porque o horário ainda está no futuro (2.9).
+    refreshReminderHorizon(core, ctx);
+    expect(daysOf(habit.id)).toContain(today);
+    expect(pendingOf('habit', habit.id)).toHaveLength(30);
+  });
+
+  it('arquivar remove as pendentes futuras e o aviso daquele dia nao dispara', () => {
+    const habit = createHabit();
+    refreshReminderHorizon(core, ctx);
+    expect(pendingOf('habit', habit.id)).toHaveLength(30);
+
+    habitsService.archive(ctx, habit.id);
+    const result = refreshReminderHorizon(core, ctx);
+    expect(result.removed).toBe(29);
+    // O dia do arquivamento ainda é agendado (2.4); depois dele, não.
+    expect(daysOf(habit.id)).toEqual([formatDay(env.clock.now(), TZ)]);
+
+    env.clock.advance(DAY_MS);
+    expect(reminders.fireDue(ctx)).toEqual({ fired: 0 });
+    expect(notifications.list(ctx, { limit: 10, unreadOnly: false }).items).toEqual([]);
+    expect(pendingOf('habit', habit.id)).toEqual([]);
+  });
+
+  it('o aviso do habito abre a tela do habito e habito excluido nao avisa', () => {
+    const habit = createHabit();
+    const gone = createHabit({ title: 'Sumiu' });
+    refreshReminderHorizon(core, ctx);
+
+    env.clock.advance(DAY_MS);
+    habitsService.remove(ctx, gone.id);
+    expect(reminders.fireDue(ctx)).toEqual({ fired: 1 });
+    const items = notifications.list(ctx, { limit: 10, unreadOnly: false }).items;
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      title: 'Beber agua',
+      link: `/metas/habitos/${habit.id}`,
+    });
+    expect(pendingOf('habit', gone.id)).toEqual([]);
+  });
+
+  it('o orcamento agregado cobre habitos e eventos na mesma rodada (SEG-2-01)', () => {
+    const first = createHabit();
+    createHabit({ title: 'Ler', reminderTime: '07:00' });
+
+    // Um candidato: só o primeiro hábito é lido e o evento não tem fatia nenhuma.
+    const result = refreshReminderHorizon(core, ctx, { iterationBudget: 1 });
+    expect(result.iterations).toBe(1);
+    expect(pendingOf('habit', first.id).length).toBeGreaterThan(0);
   });
 });

@@ -16,7 +16,7 @@ import type { Signed } from '../test-helpers.ts';
  * Testes HTTP do feed da agenda (contrato da fase 2, seções 2.7, 4.6, 5.1, 6.4, 6.7 e
  * 9.3 C1).
  *
- * O foco é o que só a rota prova: as quatro fontes na mesma janela, a fonte desconhecida
+ * O foco é o que só a rota prova: as cinco fontes na mesma janela, a fonte desconhecida
  * recusada (`400`), a janela de 63 dias recusada (S3), o `truncated` quando o orçamento
  * corta e a paginação por cursor do feed.
  */
@@ -78,7 +78,7 @@ function feedUrl(from: number, to: number, extra = ''): string {
 }
 
 describe('agenda: fontes', () => {
-  it('lista as quatro fontes com rótulo, ícone e paletas', async () => {
+  it('lista as cinco fontes com rótulo, ícone e paletas', async () => {
     const signed = await signedIn();
     const sources = await readItems(
       await call(signed.app, `${API}/agenda/sources`, { cookie: signed.cookie }),
@@ -88,6 +88,7 @@ describe('agenda: fontes', () => {
       'tasks',
       'routines',
       'reminders',
+      'habits',
     ]);
     expect(
       sources.every((source) => typeof source.label === 'string' && source.label.length > 0),
@@ -97,6 +98,7 @@ describe('agenda: fontes', () => {
       'square-check',
       'list-checks',
       'alarm-clock',
+      'list-checks',
     ]);
     for (const source of sources) {
       expect(Array.isArray(source.palettes) && source.palettes.length > 0).toBe(true);

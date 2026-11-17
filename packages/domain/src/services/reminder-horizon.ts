@@ -1,7 +1,11 @@
-import { and, asc, eq, gt, inArray, isNotNull, lt, ne, or } from 'drizzle-orm';
+import { and, asc, eq, gt, gte, inArray, isNotNull, lt, lte, ne, or } from 'drizzle-orm';
+import { LIMITS } from '@cupula/contracts';
+import type { Habit } from '@cupula/contracts';
 import {
   eventExceptions,
   events,
+  habitLogs,
+  habits,
   jobs,
   reminders,
   routineChecks,
@@ -23,13 +27,16 @@ import {
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
 import { IntegrityError } from '../errors.ts';
+import { archivedDay, isScheduledOn, scheduledDays, weekOf } from '../habits/schedule.ts';
+import { isDone } from '../habits/stats.ts';
 import { createRecurrenceWork, defaultRecurrenceLimits, expandSeries } from '../recurrence.ts';
 import type { RecurrenceWork, SeriesException, SeriesInput } from '../recurrence.ts';
 import type { JobHandler } from '../scheduler.ts';
 import { listExceptionRowsForEvents } from './events-occurrences.ts';
+import { toHabit } from './habits.ts';
 import { createRemindersService } from './reminders.ts';
 import type { ReminderItemType } from './reminders.ts';
-import { userTimeZone } from './settings.ts';
+import { cachedSettings, userTimeZone } from './settings.ts';
 
 /**
  * Horizonte de lembretes e poda do histórico da agenda (contrato da fase 2, seções 2.9, 2.11,
@@ -78,7 +85,10 @@ const HOUR_MS = 60 * 60_000;
 const MINUTE_MS = 60_000;
 
 /** Tipos de item que geram lembrete por ocorrência. */
-const ITEM_TYPES: readonly ReminderItemType[] = ['event', 'task', 'routine'];
+const ITEM_TYPES: readonly ReminderItemType[] = ['event', 'task', 'routine', 'habit'];
+
+/** `HH:MM` do banco; o serviço valida na escrita, mas leitura tolera dado antigo. */
+const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 /** Uma linha que deveria existir em `reminders` para a ocorrência de um item. */
 interface DesiredReminder {
@@ -434,6 +444,136 @@ function collectRoutineReminders(
 }
 
 /**
+ * Ocorrências futuras de hábito na janela (fase 4, 2.9 e I3): um lembrete por dia **agendado**
+ * nos próximos 30 dias, no horário de `reminder_time`. Em `weekly`, o dia já não avisa quando
+ * a semana chegou a `times_per_week`; o resto da semana continua valendo.
+ *
+ * Cada hábito custa **um** candidato do orçamento agregado (SEG-2-01): o laço interno é de no
+ * máximo 31 dias por construção, então o custo desta fonte é o número de hábitos com
+ * lembrete (≤ 100). Os valores do dia vêm em uma consulta só, incluindo os dias da semana
+ * corrente que ficaram antes de hoje, para a meta semanal ser contada inteira.
+ */
+function collectHabitReminders(
+  core: Core,
+  ctx: Ctx,
+  now: number,
+  horizonEnd: number,
+  timeZone: string,
+  weekStartsOn: number,
+  desired: Map<string, DesiredReminder>,
+  scanned: Set<string>,
+  iterationBudget: number,
+): number {
+  const rows = core.db
+    .select()
+    .from(habits)
+    .where(and(scoped(habits, ctx.userId), isNotNull(habits.reminderTime)))
+    .orderBy(asc(habits.position), asc(habits.id))
+    .limit(LIMITS.habits)
+    .all();
+  if (rows.length === 0) {
+    return 0;
+  }
+
+  const zone = resolveTimeZone(timeZone);
+  const firstDay = formatDay(now, zone);
+  const lastDay = formatDay(horizonEnd, zone);
+  const week = weekOf(firstDay, weekStartsOn);
+  const logsFrom = week.from < firstDay ? week.from : firstDay;
+
+  const values = new Map<string, number>();
+  const logs = core.db
+    .select({ habitId: habitLogs.habitId, day: habitLogs.day, value: habitLogs.value })
+    .from(habitLogs)
+    .where(
+      and(scoped(habitLogs, ctx.userId), gte(habitLogs.day, logsFrom), lte(habitLogs.day, lastDay)),
+    )
+    .all();
+  for (const log of logs) {
+    values.set(`${log.habitId}|${log.day}`, log.value);
+  }
+
+  let iterations = 0;
+  for (const row of rows) {
+    if (iterations >= iterationBudget) {
+      break;
+    }
+    iterations += 1;
+    // Toda hábito lido entra em `scanned`: só o que foi lido pode ser reconciliado (6.4).
+    scanned.add(`habit:${row.id}`);
+    const time = row.reminderTime;
+    if (time === null) {
+      continue;
+    }
+    if (!TIME_PATTERN.test(time)) {
+      core.logger.warn('Hábito com horário de lembrete inválido; lembretes não gerados.', {
+        requestId: ctx.requestId,
+        habitId: row.id,
+      });
+      continue;
+    }
+    const habit = toHabit(row);
+    const archived = archivedDay(habit, zone);
+    const doneWeeks = new Map<string, number>();
+
+    for (const day of scheduledDays(habit, firstDay, lastDay, zone)) {
+      if (habit.frequency === 'weekly') {
+        const weekStart = weekOf(day, weekStartsOn).from;
+        let done = doneWeeks.get(weekStart);
+        if (done === undefined) {
+          done = doneDaysOfWeek(habit, weekStart, archived, values);
+          doneWeeks.set(weekStart, done);
+        }
+        if (done >= (habit.timesPerWeek ?? 7)) {
+          continue;
+        }
+      }
+      let at: number;
+      try {
+        at = zonedDateTimeToInstant(day, time, zone);
+      } catch {
+        core.logger.warn('Hábito com horário de lembrete inválido; lembretes não gerados.', {
+          requestId: ctx.requestId,
+          habitId: row.id,
+        });
+        break;
+      }
+      if (at < now || at >= horizonEnd) {
+        continue;
+      }
+      const want: DesiredReminder = {
+        entityType: 'habit',
+        entityId: row.id,
+        occurrenceAt: at,
+        dueAt: at,
+        title: habit.title,
+      };
+      desired.set(keyOf(want), want);
+    }
+  }
+  return iterations;
+}
+
+/** Dias cumpridos da semana que contém `weekStart`, para a meta de `weekly` (2.5 e 2.9). */
+function doneDaysOfWeek(
+  habit: Habit,
+  weekStart: string,
+  archived: string | null,
+  values: ReadonlyMap<string, number>,
+): number {
+  let done = 0;
+  for (let day = weekStart; day <= addDays(weekStart, 6); day = addDays(day, 1)) {
+    if (!isScheduledOn(habit, day, archived)) {
+      continue;
+    }
+    if (isDone(habit, values.get(`${habit.id}|${day}`) ?? 0)) {
+      done += 1;
+    }
+  }
+  return done;
+}
+
+/**
  * Reconcilia as linhas de lembrete por ocorrência dos próximos 30 dias. Devolve quantas
  * criou, quantas apagou, quantas pendentes sobraram, quantos candidatos gastou e onde a
  * rodada seguinte retoma; `capped` quando o teto barrou criação.
@@ -453,8 +593,21 @@ export function refreshReminderHorizon(
   // com orçamento, uma rodada não cobre todas as séries (SEG-2-01).
   const scanned = new Set<string>();
 
-  const eventScan = collectEventReminders(core, ctx, now, horizonEnd, desired, {
+  // Os hábitos entram primeiro e o evento fica com o que sobrou: a fonte nova nunca deixa a
+  // fase 2 sem rodada, e o total continua dentro do orçamento agregado (SEG-2-01).
+  const habitIterations = collectHabitReminders(
+    core,
+    ctx,
+    now,
+    horizonEnd,
+    timeZone,
+    cachedSettings(core, ctx.userId).calendar.weekStartsOn,
+    desired,
+    scanned,
     iterationBudget,
+  );
+  const eventScan = collectEventReminders(core, ctx, now, horizonEnd, desired, {
+    iterationBudget: Math.max(0, iterationBudget - habitIterations),
     after: options.after ?? null,
   });
   for (const id of eventScan.scanned) {
@@ -526,7 +679,7 @@ export function refreshReminderHorizon(
     removed,
     pending,
     capped,
-    iterations: eventScan.iterations,
+    iterations: habitIterations + eventScan.iterations,
     nextCursor: eventScan.nextCursor,
   };
 }

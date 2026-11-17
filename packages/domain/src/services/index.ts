@@ -48,6 +48,8 @@ import {
 import type { GoogleMotorService } from './google-jobs.ts';
 import type { GoogleConflictsService } from './google-conflicts.ts';
 import type { GoogleMirrorService } from './google-mirror.ts';
+import { createHabitsService, habitOrderUndo } from './habits.ts';
+import type { HabitsService } from './habits.ts';
 import { createLifeAreasService } from './life-areas.ts';
 import type { LifeAreasService } from './life-areas.ts';
 import { createLinksService } from './links.ts';
@@ -105,6 +107,8 @@ export interface Services {
   readonly agenda: AgendaService;
   readonly tasks: TasksService;
   readonly routines: RoutinesService;
+  /** Fase 4 (4.2): hábitos, registro do dia, agenda e lembretes de hábito. */
+  readonly habits: HabitsService;
   /**
    * Fase 3 (4.2): conexão, calendários remotos e desconexão do Google, mais a superfície do
    * motor que as rotas e a tela usam (`syncNow` com a trava de 10 s e `conflicts`).
@@ -188,6 +192,9 @@ export function createServices(core: Core, google?: GoogleServiceOptions): Servi
   core.registry.registerUndoHandler(calendarOrderUndo);
   core.registry.registerUndoHandler(eventSeriesUndo);
   core.registry.registerUndoHandler(eventDeleteUndo);
+  // Fase 4 (I8): a ordem dos hábitos é um estado, não uma linha de tabela; o serviço não se
+  // registra sozinho, como no desfazer da ordem dos calendários e das áreas da vida.
+  core.registry.registerUndoHandler(habitOrderUndo);
   // QA-2-15: a ocorrência alterada ("só este") tem retrato próprio — o desfazer remove a
   // exceção criada em vez de gravar uma segunda mudança idêntica à série.
   core.registry.registerUndoHandler(eventOccurrenceUndo);
@@ -249,8 +256,11 @@ export function createServices(core: Core, google?: GoogleServiceOptions): Servi
     // registra de novo (ver o comentário do serviço).
     tasks: createTasksService(core),
     routines: createRoutinesService(core),
+    // Fase 4 (4.2): hábitos. As metas e a Roda da Vida (4.3 e 4.4) entram **depois** desta
+    // linha, na onda da pista B3; esta é a única linha desta onda que muda aqui.
+    habits: createHabitsService(core),
     // B1, B2 e B5 (seções 4.2, 4.3 e 4.6): calendários, eventos e o feed da agenda, que é a
-    // única porta para "o que tem neste intervalo" e já nasce com as quatro fontes.
+    // única porta para "o que tem neste intervalo" e já nasce com as cinco fontes.
     calendars: createCalendarsService(core),
     // B6 (seção 2.5): escrita num calendário-espelho entra na fila do Google na mesma
     // transação; o hash decide se há o que enviar.
@@ -432,6 +442,7 @@ export type {
   GoogleConflictsService,
   GoogleMirrorService,
   GoogleMotorService,
+  HabitsService,
   LifeAreasService,
   LinksService,
   NoteDatabasesService,
