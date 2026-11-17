@@ -162,14 +162,17 @@ describe('cliente da Agenda: feed', () => {
   it('lista as fontes com ícone e paletas', async () => {
     new FakeApi().install();
     const sources = await getAgendaSources();
+    // Fase 4: o hábito entra como fonte própria do feed (contrato 2.8).
     expect(sources.items.map((item) => item.id)).toEqual([
       'events',
       'tasks',
       'routines',
       'reminders',
+      'habits',
     ]);
     expect(sources.items[0]?.icon).toBe('calendar-days');
     expect(sources.items[1]?.icon).toBe('square-check');
+    expect(sources.items[4]?.icon).toBe('list-checks');
     expect(sources.items.every((item) => item.palettes.length > 0)).toBe(true);
   });
 });

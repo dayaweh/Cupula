@@ -499,3 +499,98 @@ describe('fake-api: Roda da Vida (fase 4, seção 5.3)', () => {
     expect((await request('GET', '/life-wheel?from=2026-11&to=2026-10')).status).toBe(400);
   });
 });
+
+/* ------------------------------------------------------------------------------------------------
+ * Fase 4: hábitos no feed e desfazer da exclusão (contratos 2.8, 3.4 e I1/I8)
+ * ---------------------------------------------------------------------------------------------- */
+
+describe('fake-api: hábito no feed da agenda (fase 4, 2.8)', () => {
+  const FROM = Date.UTC(2026, 10, 13);
+  const TO = Date.UTC(2026, 10, 15);
+
+  it('entrega dia inteiro com valor, meta, unidade e cumprido', async () => {
+    const api = new FakeApi().install();
+    const habit = api.addHabit('Água', {
+      kind: 'quantity',
+      target: 1_000,
+      unit: 'ml',
+      startDay: '2026-11-01',
+    });
+    api.addHabitLog(habit.id, '2026-11-13', 1_500);
+
+    const response = await request('GET', `/agenda/feed?from=${String(FROM)}&to=${String(TO)}`);
+    const body = (await response.json()) as {
+      items: { kind: string; allDay: boolean; id: string; meta: Record<string, unknown> }[];
+    };
+    const items = body.items.filter((item) => item.kind === 'habit');
+
+    expect(items).toHaveLength(2);
+    expect(items[0]?.id).toBe(habit.id);
+    expect(items[0]?.allDay).toBe(true);
+    expect(items[0]?.meta).toMatchObject({
+      habitId: habit.id,
+      value: 1_500,
+      target: 1_000,
+      unit: 'ml',
+      done: true,
+    });
+    // Dia seguinte sem registro: valor zero e não cumprido.
+    expect(items[1]?.meta).toMatchObject({ value: 0, done: false });
+  });
+
+  it('respeita dias da semana, início e arquivamento', async () => {
+    const api = new FakeApi().install();
+    // 13/11/2026 é sexta-feira: um hábito só de segunda não aparece no fim de semana.
+    const monday = api.addHabit('Corrida', {
+      kind: 'check',
+      frequency: 'weekdays',
+      daysOfWeek: [1],
+      startDay: '2026-11-01',
+    });
+    const archived = api.addHabit('Antigo', {
+      kind: 'check',
+      archivedAt: Date.UTC(2026, 10, 13, 18),
+      startDay: '2026-11-01',
+    });
+
+    const response = await request('GET', `/agenda/feed?from=${String(FROM)}&to=${String(TO)}`);
+    const body = (await response.json()) as { items: { kind: string; id: string }[] };
+    const habits = body.items.filter((item) => item.kind === 'habit');
+
+    expect(habits.some((item) => item.id === monday.id)).toBe(false);
+    // O dia do arquivamento ainda conta; do dia seguinte em diante, não (2.4).
+    expect(habits.filter((item) => item.id === archived.id)).toHaveLength(1);
+  });
+});
+
+describe('fake-api: desfazer a exclusão do hábito (fase 4, I8)', () => {
+  it('a exclusão lógica volta pelo log de atividades com histórico e posição', async () => {
+    const api = new FakeApi().install();
+    const habit = api.addHabit('Água', { kind: 'quantity', target: 1, unit: 'L' });
+    api.addHabitLog(habit.id, '2026-11-13', 1);
+
+    const deleted = await request('DELETE', `/habits/${habit.id}`);
+    expect(deleted.status).toBe(200);
+    expect(api.habits[0]?.deletedAt).not.toBeNull();
+
+    const activity = await request('GET', '/activity?limit=5');
+    const page = (await activity.json()) as {
+      items: { id: string; action: string; entityType: string; entityId: string }[];
+    };
+    const entry = page.items.find(
+      (item) =>
+        item.action === 'delete' && item.entityType === 'habit' && item.entityId === habit.id,
+    );
+    expect(entry).toBeDefined();
+    if (entry === undefined) return;
+
+    const undone = await request('POST', `/activity/${entry.id}/undo`);
+    expect(undone.status).toBe(200);
+    expect(api.habits[0]?.deletedAt).toBeNull();
+    expect(api.habitLogs).toHaveLength(1);
+
+    const list = await request('GET', '/habits');
+    const listBody = (await list.json()) as { items: { id: string }[] };
+    expect(listBody.items.map((item) => item.id)).toEqual([habit.id]);
+  });
+});

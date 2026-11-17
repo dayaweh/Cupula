@@ -2858,6 +2858,8 @@ export class FakeApi {
       { id: 'tasks', label: 'Tarefas', icon: 'square-check', palettes: ['green'] },
       { id: 'routines', label: 'Rotinas', icon: 'list-checks', palettes: ['orange'] },
       { id: 'reminders', label: 'Lembretes', icon: 'alarm-clock', palettes: ['violet'] },
+      // Fase 4, I1: hábito é fonte própria, sempre na cor da área de Metas e Hábitos.
+      { id: 'habits', label: 'Hábitos', icon: 'list-checks', palettes: ['orange'] },
     ];
   }
 
@@ -3010,7 +3012,49 @@ export class FakeApi {
   }
 
   /**
-   * Feed da janela (5.1): junta as quatro fontes, ordena por `(start, id)` e pagina por cursor.
+   * Itens de hábito (fase 4, 2.8 e I1): um por hábito **agendado** no dia, de dia inteiro, com
+   * o valor do dia, a meta, a unidade e o cumprido em `meta` — o mesmo que o provedor do
+   * domínio monta. A varredura é por dia, como a do provedor.
+   */
+  #habitFeedItems(from: number, to: number): AgendaOccurrence[] {
+    const items: AgendaOccurrence[] = [];
+    for (let dayStart = dayStartOf(from); dayStart < to; dayStart += DAY_MS) {
+      const day = dayOf(dayStart);
+      const start = dayStart;
+      const end = dayStart + DAY_MS;
+      if (start >= to || end <= from) continue;
+      for (const record of this.habits) {
+        if (record.deletedAt !== null || !this.#habitScheduled(record, day)) continue;
+        const value = this.#habitValue(record.id, day);
+        items.push({
+          kind: 'habit',
+          id: record.id,
+          occurrenceAt: start,
+          title: record.title,
+          start,
+          end,
+          allDay: true,
+          // O dia inteiro anda com o próprio dia (UTC no fake, como tarefa e rotina).
+          timeZone: 'UTC',
+          palette: 'orange',
+          icon: 'list-checks',
+          sourceId: null,
+          navigable: true,
+          meta: {
+            habitId: record.id,
+            value,
+            target: record.target,
+            unit: record.unit,
+            done: this.#habitDone(record, value),
+          },
+        });
+      }
+    }
+    return items;
+  }
+
+  /**
+   * Feed da janela (5.1): junta as fontes, ordena por `(start, id)` e pagina por cursor.
    * A validação de janela e de fontes repete o serviço, para a tela receber os mesmos erros.
    */
   #agendaFeed(query: URLSearchParams): Reply {
@@ -3024,13 +3068,14 @@ export class FakeApi {
       ...(query.get('limit') === null ? {} : { limit: query.get('limit') ?? '' }),
     });
     if (!parsed.success) return fail(400, 'validation_error', 'Intervalo do feed inválido.');
-    const sources = parsed.data.sources ?? ['events', 'tasks', 'routines', 'reminders'];
+    const sources = parsed.data.sources ?? ['events', 'tasks', 'routines', 'reminders', 'habits'];
     const wanted = new Set(sources);
     const items: AgendaOccurrence[] = [
       ...(wanted.has('events') ? this.#eventFeedItems(from, to) : []),
       ...(wanted.has('tasks') ? this.#taskFeedItems(from, to) : []),
       ...(wanted.has('routines') ? this.#routineFeedItems(from, to) : []),
       ...(wanted.has('reminders') ? this.#reminderFeedItems(from, to) : []),
+      ...(wanted.has('habits') ? this.#habitFeedItems(from, to) : []),
     ].sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
 
     const limit = Math.max(1, parsed.data.limit);
@@ -4115,6 +4160,12 @@ export class FakeApi {
       if (entry.action === 'create' && entry.entityType === 'tag') {
         this.tags = this.tags.filter((item) => item.id !== entry.entityId);
       }
+      if (entry.action === 'delete' && entry.entityType === 'habit') {
+        // Fase 4, I8: apagar hábito é exclusão lógica com desfazer; o desfazer o traz de volta
+        // com o histórico e a posição originais (contrato 3.4 e 4.2).
+        const record = this.habits.find((item) => item.id === entry.entityId);
+        if (record !== undefined) record.deletedAt = null;
+      }
       if (entry.entityType === 'event_occurrence') {
         // QA-2-15: o desfazer devolve a ocorrência ao estado anterior — sem exceção, quando
         // o gesto criou uma —, em vez de gravar uma segunda mudança idêntica à série.
@@ -4981,12 +5032,17 @@ export class FakeApi {
     if (route === 'PUT /habits/order') {
       const parsed = habitOrderInputSchema.safeParse(body);
       if (!parsed.success) return fail(400, 'validation_error', 'Ordem de hábitos inválida.');
-      const alive = this.habits.filter((item) => item.deletedAt === null);
+      const alive = [...this.habits]
+        .filter((item) => item.deletedAt === null)
+        .sort((a, b) => a.position - b.position || a.createdAt - b.createdAt);
       const ids = parsed.data.ids;
-      if (ids.length !== alive.length || alive.some((item) => !ids.includes(item.id))) {
-        return fail(400, 'validation_error', 'A ordem precisa incluir todos os hábitos.');
+      // Como o serviço: a ordem pedida vai para a frente; o que não veio (arquivados) fica
+      // depois, na ordem relativa que já tinha (4.2).
+      if (ids.some((id) => !alive.some((item) => item.id === id))) {
+        return fail(404, 'not_found', 'Hábito não encontrado.');
       }
-      for (const [position, id] of ids.entries()) {
+      const ordered = [...ids, ...alive.filter((item) => !ids.includes(item.id)).map((i) => i.id)];
+      for (const [position, id] of ordered.entries()) {
         const record = alive.find((item) => item.id === id);
         if (record !== undefined) record.position = position;
       }

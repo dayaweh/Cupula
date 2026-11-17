@@ -41,6 +41,14 @@ export function readSettings(db: CupulaDatabase, userId: string): Settings {
   // reflete a coluna e nunca guarda uma segunda cópia. `null` = padrão do produto.
   const zone = userTimeZone(db, userId);
   result.calendar = { ...result.calendar, timeZone: zone === DEFAULT_TIME_ZONE ? null : zone };
+  // `habitsInGrid` desligado é o padrão e não aparece na leitura (fase 4, decisão 14): o
+  // campo só existe quando alguém liga "Hábitos" na grade, como o fuso nulo de 3.6. Assim as
+  // preferências gravadas antes da fase 4 continuam válidas sem migração.
+  if (result.calendar.habitsInGrid !== true) {
+    const calendar = { ...result.calendar };
+    delete calendar.habitsInGrid;
+    result.calendar = calendar;
+  }
   // Pasta gravada que não passa na regra (banco antigo ou importação adulterada) volta à
   // padrão: o backup nunca sai para um destino que a tela recusaria.
   if (result.backup.dir !== null) {
@@ -99,6 +107,8 @@ function storedCalendar(calendar: CalendarSettings): JsonObject {
     hiddenSources: [...calendar.hiddenSources],
     defaultCalendarId: calendar.defaultCalendarId,
     timeZone: null,
+    // Gravado sempre como booleano; a leitura esconde o `false`, que é o padrão.
+    habitsInGrid: calendar.habitsInGrid === true,
   };
 }
 
@@ -178,6 +188,9 @@ export function createSettingsService(core: Core): SettingsService {
             : calendarPatch.defaultCalendarId,
         timeZone:
           calendarPatch.timeZone === undefined ? current.calendar.timeZone : calendarPatch.timeZone,
+        // Hábitos na grade: ligado só quando pedido; desligar grava `false` explícito, que a
+        // leitura esconde (padrão da fase 4, decisão 14).
+        habitsInGrid: (calendarPatch.habitsInGrid ?? current.calendar.habitsInGrid) === true,
       };
       if (calendar.defaultCalendarId !== null) {
         assertCalendar(ctx, calendar.defaultCalendarId);

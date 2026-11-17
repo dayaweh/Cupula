@@ -1403,12 +1403,25 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
   const requestedDate = params.get('data');
   const requestedDay = isDayKey(requestedDate) ? requestedDate : null;
 
+  /*
+   * Hábitos na grade (fase 4, decisão 14, pergunta 1): fora da grade de mês/semana/dia por
+   * padrão, sempre na visão Agenda (lista) e na Agenda de hoje da Início. É preferência
+   * própria (`calendar.habitsInGrid`), não `hiddenSources`: esconder a fonte apagaria o
+   * hábito de todas as visões.
+   */
+  const habitsInGrid = calendarSettings.habitsInGrid === true;
+  const showHabits = view === 'agenda' || habitsInGrid;
+
   const visibleSources = useMemo(
-    () => AGENDA_SOURCE_IDS.filter((source) => !hiddenSources.includes(source)),
-    [hiddenSources],
+    () =>
+      AGENDA_SOURCE_IDS.filter(
+        (source) => !hiddenSources.includes(source) && (source !== 'habits' || showHabits),
+      ),
+    [hiddenSources, showHabits],
   );
   // Lista vazia de `sources` é "nenhuma", que o servidor recusa: sem fontes, o feed nem sai.
-  const feedSources = hiddenSources.length === 0 ? undefined : visibleSources;
+  // Sem fonte escondida e com hábitos à vista, o padrão do servidor (todas) serve.
+  const feedSources = hiddenSources.length === 0 && showHabits ? undefined : visibleSources;
   const feedEnabled = visibleSources.length > 0;
 
   /*
@@ -1620,6 +1633,18 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
     },
     [hiddenSources, notifyError, patchSettings, t],
   );
+
+  /** "Hábitos" na barra lateral liga a fonte **na grade**, sem mexer em `hiddenSources`. */
+  const toggleHabitsInGrid = useCallback(() => {
+    patchSettings.mutate(
+      { calendar: { habitsInGrid: !habitsInGrid } },
+      {
+        onError: (error) => {
+          notifyError(error, t('calendar.shell.sourceUpdateFailed'));
+        },
+      },
+    );
+  }, [habitsInGrid, notifyError, patchSettings, t]);
 
   const updateSearch = useCallback(
     (next: { view?: CalendarViewId; data?: string }) => {
@@ -2027,6 +2052,8 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
       hiddenSources={hiddenSources}
       sourcesBusy={patchSettings.isPending}
       onToggleSource={toggleSource}
+      habitsInGrid={habitsInGrid}
+      onToggleHabitsInGrid={toggleHabitsInGrid}
       google={googleSidebar}
     />
   );

@@ -70,6 +70,22 @@ describe('destino do item do feed', () => {
     ).toBe('/?lembrete=0199c0de-1');
   });
 
+  it('o hábito abre o detalhe dele (fase 4, I1)', () => {
+    expect(
+      occurrenceDestination(
+        {
+          ...REMINDER,
+          kind: 'habit',
+          id: '0199c0de-0000-7000-8000-0000000000c4',
+          palette: 'orange',
+          icon: 'list-checks',
+          meta: { habitId: '0199c0de-0000-7000-8000-0000000000c4' },
+        },
+        '2026-11-15',
+      ),
+    ).toBe('/metas/habitos/0199c0de-0000-7000-8000-0000000000c4');
+  });
+
   it('não tira a pessoa do app com o link http do evento nem com protocolo relativo', () => {
     const event: AgendaOccurrence = {
       ...REMINDER,
@@ -178,6 +194,22 @@ describe('agenda de hoje na Início', () => {
     expect(
       within(agenda).getByText(/Nenhum evento, tarefa com hora, rotina ou lembrete/),
     ).toBeInTheDocument();
+  });
+
+  it('hábito agendado aparece com o valor do dia e abre o detalhe (fase 4, I1)', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const agua = api.addHabit('Água', { kind: 'quantity', target: 1_000, unit: 'ml', step: 250 });
+    api.addHabitLog(agua.id, CLOCK.day, 500);
+    const { router } = renderApp('/', { api });
+
+    const agenda = await agendaRegion();
+    const item = await within(agenda).findByRole('button', { name: /Água.*500\/1\.000 ml/ });
+    await user.click(item);
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(`/metas/habitos/${agua.id}`);
+    });
   });
 
   it('erro do feed mostra o aviso com tentar de novo dentro do cartão (7.5)', async () => {

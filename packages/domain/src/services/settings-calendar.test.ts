@@ -135,4 +135,59 @@ describe('preferências do calendário (3.6)', () => {
     // Fuso recusado não muda a coluna.
     expect(userTimeZone(core.db, ctx.userId)).toBe('America/Sao_Paulo');
   });
+
+  it('hábitos na grade: desligado por padrão, ligado persiste e desligar volta ao padrão', () => {
+    // Padrão da fase 4 (decisão 14, pergunta 1): hábito fora da grade. O campo não aparece na
+    // leitura enquanto ninguém liga a fonte, como o fuso igual ao padrão de 3.6.
+    expect(settings.get(ctx).calendar.habitsInGrid).toBeUndefined();
+    expect(settings.get(ctx).calendar).not.toHaveProperty('habitsInGrid');
+
+    const on = settings.patch(ctx, { calendar: { habitsInGrid: true } });
+    expect(on.calendar.habitsInGrid).toBe(true);
+    // Lido de novo do banco, não do cache da chamada.
+    expect(settings.get(ctx).calendar.habitsInGrid).toBe(true);
+
+    // Alterar outro campo do bloco não desliga a fonte.
+    expect(settings.patch(ctx, { calendar: { weekStartsOn: 1 } }).calendar.habitsInGrid).toBe(true);
+
+    // Desligar é explícito: o banco guarda `false` e a leitura volta a esconder o campo.
+    const off = settings.patch(ctx, { calendar: { habitsInGrid: false } });
+    expect(off.calendar).not.toHaveProperty('habitsInGrid');
+    expect(settings.get(ctx).calendar.habitsInGrid).toBeUndefined();
+    const stored = core.db
+      .select()
+      .from(settingsTable)
+      .where(and(eq(settingsTable.userId, ctx.userId), eq(settingsTable.key, 'calendar')))
+      .get();
+    expect(stored?.valueJson).toMatchObject({ habitsInGrid: false, weekStartsOn: 1 });
+  });
+
+  it('bloco do calendário gravado antes da fase 4 continua legível', () => {
+    // Forma antiga, sem `habitsInGrid`: a leitura completa com os padrões sem perder o resto.
+    const now = env.clock.now();
+    core.db
+      .insert(settingsTable)
+      .values({
+        userId: ctx.userId,
+        createdAt: now,
+        updatedAt: now,
+        key: 'calendar',
+        valueJson: {
+          weekStartsOn: 3,
+          hiddenSources: ['routines'],
+          defaultCalendarId: null,
+          timeZone: null,
+        },
+      })
+      .run();
+    // O cache foi preenchido antes da escrita direta: força uma leitura nova pelo serviço.
+    settings.patch(ctx, { theme: 'dark' });
+    expect(settings.get(ctx).calendar).toMatchObject({
+      weekStartsOn: 3,
+      hiddenSources: ['routines'],
+      defaultCalendarId: null,
+      timeZone: null,
+    });
+    expect(settings.get(ctx).calendar).not.toHaveProperty('habitsInGrid');
+  });
 });

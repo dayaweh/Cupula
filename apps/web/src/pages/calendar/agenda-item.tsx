@@ -5,7 +5,7 @@ import {
   type AgendaOccurrence,
   type CalendarPalette,
 } from '@cupula/contracts';
-import { FORMAT_LOCALE, type MessageKey, type Translate } from '@cupula/i18n';
+import { FORMAT_LOCALE, formatNumber, type MessageKey, type Translate } from '@cupula/i18n';
 import { useT } from '@cupula/i18n/react';
 import { cn, type AreaId } from '@cupula/ui';
 import {
@@ -106,9 +106,24 @@ export function timeInZone(instant: number, timeZone: string): string {
   return timeFormatter(timeZone).format(new Date(instant));
 }
 
-/** A tarefa concluída continua na agenda, mas marcada (2.6). */
+/** A tarefa concluída (e o hábito cumprido) continuam na agenda, mas marcados (2.6 e I1). */
 export function isOccurrenceDone(occurrence: AgendaOccurrence): boolean {
-  return occurrence.kind === 'task' && occurrence.meta.status === 'done';
+  if (occurrence.kind === 'task') return occurrence.meta.status === 'done';
+  if (occurrence.kind === 'habit') return occurrence.meta.done === true;
+  return false;
+}
+
+/**
+ * Valor do dia de um hábito, como o chip de dia inteiro mostra (fase 4, I1): `1,5/3 L`.
+ * Nulo em hábito de caixa e quando o feed não trouxe o valor — aí só o cumprido aparece.
+ */
+export function habitValueLabel(occurrence: AgendaOccurrence): string | null {
+  if (occurrence.kind !== 'habit') return null;
+  const { value, target, unit } = occurrence.meta;
+  if (value === undefined || target === null || target === undefined) return null;
+  const current = formatNumber(value, { maximumFractionDigits: 3 });
+  const goal = formatNumber(target, { maximumFractionDigits: 3 });
+  return unit === null || unit === undefined ? `${current}/${goal}` : `${current}/${goal} ${unit}`;
 }
 
 /** Evento que veio do Google (`meta.origin`, fase 3, 5.2); só o provedor de eventos o preenche. */
@@ -207,7 +222,13 @@ export function agendaItemLabel({
   const parts = [name];
   const steps = stepsLabel(occurrence, t);
   if (steps !== null) parts.push(steps);
-  if (isOccurrenceDone(occurrence)) parts.push(t('calendar.views.taskDone'));
+  const habitValue = habitValueLabel(occurrence);
+  if (habitValue !== null) parts.push(habitValue);
+  if (isOccurrenceDone(occurrence)) {
+    parts.push(
+      t(occurrence.kind === 'habit' ? 'goals.habits.agendaDone' : 'calendar.views.taskDone'),
+    );
+  }
   if (isGoogleEvent(occurrence)) parts.push(t('calendar.google.mark'));
   return parts.join(', ');
 }
@@ -272,6 +293,7 @@ export function AgendaItem({
   const done = isOccurrenceDone(occurrence);
   const Icon = ICON_BY_NAME[occurrence.icon];
   const steps = stepsLabel(occurrence, t);
+  const habitValue = habitValueLabel(occurrence);
   const label = agendaItemLabel({ occurrence, displayTimeZone: zone, sourceLabel, t });
   // No texto visível a hora também é a do usuário; o fuso do evento fica com a marca curta
   // ao lado (QA-2-09), para a hora e a posição na grade nunca discordarem.
@@ -331,6 +353,17 @@ export function AgendaItem({
       >
         <bdi>{occurrence.title}</bdi>
       </span>
+      {habitValue === null ? null : (
+        <span
+          className={cn(
+            'shrink-0 tabular-nums',
+            variant === 'row' ? 'text-sm text-ink-2' : 'text-2xs',
+            done && 'opacity-70',
+          )}
+        >
+          <bdi>{habitValue}</bdi>
+        </span>
+      )}
       {steps === null ? null : (
         <span className={cn('shrink-0 text-xs', variant === 'row' ? 'text-ink-3' : '')}>
           {steps}

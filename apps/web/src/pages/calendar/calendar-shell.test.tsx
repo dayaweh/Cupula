@@ -1010,3 +1010,60 @@ describe('regra do foco para sincronizar (contrato da fase 3, 2.5)', () => {
     ).toBe(true);
   });
 });
+
+/* ------------------------------------------------------------------------------------------------
+ * Fase 4, decisão 14 (pergunta 1): hábito fora da grade por padrão, com a fonte "Hábitos"
+ * ligando a grade; a visão Agenda mostra sempre.
+ * ---------------------------------------------------------------------------------------------- */
+
+describe('hábitos no calendário (fase 4, decisão 14)', () => {
+  function withHabit(): { api: FakeApi; habitId: string } {
+    const api = new FakeApi();
+    const calendar = api.addCalendar('Pessoal');
+    api.addEvent({
+      title: 'Dentista',
+      calendarId: calendar.id,
+      startAt: toMillis('2026-11-13', 9),
+      endAt: toMillis('2026-11-13', 10),
+    });
+    const habit = api.addHabit('Água', {
+      kind: 'quantity',
+      target: 1_000,
+      unit: 'ml',
+      step: 250,
+      startDay: '2026-11-01',
+    });
+    api.addHabitLog(habit.id, '2026-11-13', 250);
+    return { api, habitId: habit.id };
+  }
+
+  it('fica fora da grade por padrão e entra quando a fonte é ligada na barra lateral', async () => {
+    const user = userEvent.setup();
+    const { api } = withHabit();
+    renderApp(`/calendario?view=month&data=${TODAY}`, { api });
+
+    const month = await screen.findByRole('region', { name: 'Mês' }, { timeout: LAZY_TIMEOUT });
+    // O evento prova que o feed da grade carregou; o hábito não está nele.
+    expect(await within(month).findByText(/Dentista/)).toBeInTheDocument();
+    expect(within(month).queryByText('Água')).toBeNull();
+
+    const source = screen.getByRole('checkbox', { name: /Hábitos/ });
+    expect(source).not.toBeChecked();
+    await user.click(source);
+
+    await waitFor(() => {
+      expect(api.callsTo('PATCH', '/settings')[0]?.body).toEqual({
+        calendar: { habitsInGrid: true },
+      });
+    });
+    expect((await within(month).findAllByText('Água')).length).toBeGreaterThan(0);
+  });
+
+  it('a visão Agenda mostra o hábito mesmo com a grade desligada', async () => {
+    const { api } = withHabit();
+    renderApp(`/calendario?view=agenda&data=${TODAY}`, { api });
+
+    await screen.findByRole('region', { name: 'Agenda por dia' }, { timeout: LAZY_TIMEOUT });
+    expect(await screen.findByRole('button', { name: /Água.*250\/1\.000 ml/ })).toBeInTheDocument();
+  });
+});

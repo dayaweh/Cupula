@@ -21,6 +21,7 @@ import { useCreatePage } from '../api/notes-hooks.ts';
 import { useDocumentTitle } from '../shell/document-title.ts';
 import { RemindersCard } from './reminders-card.tsx';
 import { dayKeyOf, TodayAgenda, useUserTimeZone } from './home/today-agenda.tsx';
+import { TodayHabits } from './home/today-habits.tsx';
 import { TodayTasks } from './home/today-tasks.tsx';
 
 /** Título da aba: "Página – Cúpula". */
@@ -196,6 +197,7 @@ export function HomePage() {
         <HomeQuickCapture />
         <TodayAgenda />
         <TodayTasks />
+        <TodayHabits />
         <RemindersCard />
       </div>
     </>

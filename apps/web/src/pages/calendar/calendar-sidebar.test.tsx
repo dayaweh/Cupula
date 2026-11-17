@@ -35,6 +35,8 @@ function renderSidebar(overrides: Partial<Parameters<typeof CalendarSidebar>[0]>
       hiddenSources={[]}
       sourcesBusy={false}
       onToggleSource={vi.fn()}
+      habitsInGrid={false}
+      onToggleHabitsInGrid={vi.fn()}
       {...overrides}
     />,
   );

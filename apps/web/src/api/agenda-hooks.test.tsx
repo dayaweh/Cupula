@@ -86,7 +86,14 @@ describe('hooks da agenda: feed', () => {
     await waitFor(() => {
       expect(sources.result.current.isSuccess).toBe(true);
     });
-    expect(sources.result.current.data?.items).toHaveLength(4);
+    // Fase 4: cinco fontes, com o hábito no fim (contrato 2.8).
+    expect(sources.result.current.data?.items.map((item) => item.id)).toEqual([
+      'events',
+      'tasks',
+      'routines',
+      'reminders',
+      'habits',
+    ]);
   });
 });
 

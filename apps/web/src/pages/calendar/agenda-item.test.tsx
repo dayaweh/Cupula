@@ -8,6 +8,7 @@ import {
   AgendaItem,
   agendaItemLabel,
   agendaSummary,
+  habitValueLabel,
   isGoogleEvent,
   isOccurrenceDone,
 } from './agenda-item.tsx';
@@ -335,5 +336,57 @@ describe('identidade das fontes e resumo', () => {
     expect(isOccurrenceDone(task)).toBe(false);
     expect(isOccurrenceDone({ ...task, meta: { status: 'done' } })).toBe(true);
     expect(isOccurrenceDone(event)).toBe(false);
+  });
+});
+
+/* ------------------------------------------------------------------------------------------------
+ * Fase 4, I1: o hábito no chip — dia inteiro, com o valor do dia e a marca de cumprido
+ * ---------------------------------------------------------------------------------------------- */
+
+const habit: AgendaOccurrence = {
+  kind: 'habit',
+  id: '0199c0de-0000-7000-8000-0000000000c4',
+  occurrenceAt: sp(15, 0),
+  title: 'Água',
+  start: sp(15, 0),
+  end: sp(16, 0),
+  allDay: true,
+  timeZone: SP,
+  palette: 'orange',
+  icon: 'list-checks',
+  sourceId: null,
+  navigable: true,
+  meta: {
+    habitId: '0199c0de-0000-7000-8000-0000000000c4',
+    value: 1.5,
+    target: 3,
+    unit: 'L',
+    done: false,
+  },
+};
+
+describe('chip do hábito (I1)', () => {
+  it('mostra o valor do dia no formato "1,5/3 L" e conta como hábito no resumo', () => {
+    expect(habitValueLabel(habit)).toBe('1,5/3 L');
+    expect(habitValueLabel(event)).toBeNull();
+    // Hábito de caixa não tem meta: o chip fica só com o título e a marca.
+    expect(habitValueLabel({ ...habit, meta: { value: 1, target: null, done: true } })).toBeNull();
+    expect(agendaSummary([habit], t)).toBe('1 hábito');
+  });
+
+  it('cumprido usa meta.done e entra no nome acessível', () => {
+    expect(isOccurrenceDone(habit)).toBe(false);
+    const done: AgendaOccurrence = { ...habit, meta: { ...habit.meta, done: true } };
+    expect(isOccurrenceDone(done)).toBe(true);
+    expect(agendaItemLabel({ occurrence: done, displayTimeZone: SP, t })).toContain('cumprido');
+  });
+
+  it('desenha dia inteiro, valor e ícone da fonte de hábitos', () => {
+    render(<AgendaItem occurrence={habit} displayTimeZone={SP} />);
+    const item = screen.getByRole('button', { name: /Água/ });
+    expect(item).toHaveAttribute('data-kind', 'habit');
+    expect(item).toHaveAttribute('data-icon', 'list-checks');
+    expect(item).toHaveAttribute('data-area', 'goals');
+    expect(within(item).getByText('1,5/3 L')).toBeInTheDocument();
   });
 });

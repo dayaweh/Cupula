@@ -55,6 +55,16 @@ const calendarFields = {
   hiddenSources: hiddenSourcesSchema,
   defaultCalendarId: idSchema.nullable(),
   timeZone: timeZoneSchema.nullable(),
+  /**
+   * Hábitos na grade de mês/semana/dia (fase 4, decisão 14, pergunta 1). Fora da grade por
+   * padrão; a visão Agenda (lista) e a Agenda de hoje mostram sempre. É preferência própria,
+   * **não** `hiddenSources`: esconder a fonte apagaria o hábito de todas as visões.
+   *
+   * O valor `false` é o padrão e não é gravado nem devolvido na leitura, como o fuso igual ao
+   * padrão do produto (3.6): ausente quer dizer desligado, e o campo só ocupa espaço quando
+   * alguém liga a fonte na grade. Isso mantém as preferências antigas legíveis sem migração.
+   */
+  habitsInGrid: z.boolean().optional(),
 };
 
 export const calendarSettingsSchema = z.strictObject(calendarFields);
@@ -89,6 +99,7 @@ export const settingsPatchSchema = z.strictObject({
       hiddenSources: calendarFields.hiddenSources.optional(),
       defaultCalendarId: calendarFields.defaultCalendarId.optional(),
       timeZone: calendarFields.timeZone.optional(),
+      habitsInGrid: z.boolean().optional(),
     })
     .optional(),
   /** Senha mestra: obrigatória quando a alteração troca a pasta de backup. */
@@ -107,5 +118,8 @@ export const DEFAULT_SETTINGS: Settings = Object.freeze({
     hiddenSources: Object.freeze<AgendaSourceId[]>([]),
     defaultCalendarId: null,
     timeZone: null,
+    // Desligado por padrão: hábito só entra na grade se a pessoa ligar "Hábitos" na barra
+    // lateral do calendário (fase 4, decisão 14).
+    habitsInGrid: false,
   }),
 });

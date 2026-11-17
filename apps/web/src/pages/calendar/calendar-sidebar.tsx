@@ -122,7 +122,13 @@ export const SOURCE_LABEL_KEY = {
   habits: 'calendar.shell.sourceHabits',
 } as const satisfies Record<AgendaSourceId, MessageKey>;
 
-const SOURCE_IDS: readonly AgendaSourceId[] = ['events', 'tasks', 'routines', 'reminders'];
+const SOURCE_IDS: readonly AgendaSourceId[] = [
+  'events',
+  'tasks',
+  'routines',
+  'reminders',
+  'habits',
+];
 
 /**
  * Integração com o Google na barra lateral (fase 3, 7.4 e 7.5). Nulo quando não há conta
@@ -155,6 +161,12 @@ export interface CalendarSidebarProps {
   readonly hiddenSources: readonly AgendaSourceId[];
   readonly sourcesBusy: boolean;
   readonly onToggleSource: (source: AgendaSourceId) => void;
+  /**
+   * Hábitos na grade de mês/semana/dia (fase 4, decisão 14, pergunta 1). Fora da grade por
+   * padrão; a fonte "Hábitos" aqui liga e desliga **a grade**, sem esconder a visão Agenda.
+   */
+  readonly habitsInGrid: boolean;
+  readonly onToggleHabitsInGrid: () => void;
   /** Estado da conexão com o Google; ausente ou nulo, a seção não aparece (7.4). */
   readonly google?: CalendarGoogleSidebar | null | undefined;
 }
@@ -176,6 +188,8 @@ export function CalendarSidebar({
   hiddenSources,
   sourcesBusy,
   onToggleSource,
+  habitsInGrid,
+  onToggleHabitsInGrid,
   google = null,
 }: CalendarSidebarProps) {
   const t = useT();
@@ -404,15 +418,19 @@ export function CalendarSidebar({
             const checkboxId = `${prefix}-fonte-${source}`;
             const Icon = SOURCE_ICON[source];
             const label = t(SOURCE_LABEL_KEY[source]);
+            // O hábito é a exceção da fase 4: a caixa dele não esconde a fonte, liga a fonte
+            // **na grade** (a visão Agenda mostra sempre, decisão 14).
+            const checked = source === 'habits' ? habitsInGrid : !hiddenSources.includes(source);
             return (
               <li key={source} className={rowClass}>
                 <Checkbox
                   id={checkboxId}
                   size="sm"
-                  checked={!hiddenSources.includes(source)}
+                  checked={checked}
                   disabled={sourcesBusy}
                   onCheckedChange={() => {
-                    onToggleSource(source);
+                    if (source === 'habits') onToggleHabitsInGrid();
+                    else onToggleSource(source);
                   }}
                 />
                 <label
@@ -427,6 +445,11 @@ export function CalendarSidebar({
                     <Icon />
                   </span>
                   <span className="min-w-0 truncate text-md text-ink">{label}</span>
+                  {source === 'habits' ? (
+                    <span className="shrink-0 text-2xs text-ink-3">
+                      {t('goals.habits.gridHint')}
+                    </span>
+                  ) : null}
                 </label>
               </li>
             );
