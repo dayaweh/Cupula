@@ -4,11 +4,17 @@ import {
   calendarAccounts,
   calendarMirrorSeries,
   calendarSyncConflicts,
+  goalCheckins,
+  goalMilestones,
+  goals,
+  habitLogs,
+  habits,
+  lifeWheelScores,
   newId,
   routines,
   routineSteps,
 } from '@cupula/db';
-import { ValidationError } from './errors.ts';
+import { NotFoundError, ValidationError } from './errors.ts';
 import { createRegistry } from './entities.ts';
 import { cleanup, openVault, rawHandle } from './test-helpers.ts';
 
@@ -227,5 +233,107 @@ describe('registro de entidades da fase 3 (contrato, seção 3.4)', () => {
     expect(() => registry.get('calendar_oauth_state')).toThrow(ValidationError);
     expect(registry.types()).not.toContain('calendar_outbox');
     expect(registry.types()).not.toContain('calendar_oauth_state');
+  });
+});
+
+describe('registro de entidades da fase 4 (contrato, seção 3.4)', () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('declara os seis tipos com a tabela, o vínculo e o desfazer da tabela 3.4', () => {
+    const registry = createRegistry();
+
+    const expected = [
+      ['habit', habits, true],
+      ['habit_log', habitLogs, false],
+      ['goal', goals, true],
+      ['goal_checkin', goalCheckins, false],
+      ['goal_milestone', goalMilestones, false],
+      ['life_wheel_score', lifeWheelScores, false],
+    ] as const;
+    for (const [type, table, linkable] of expected) {
+      const definition = registry.get(type);
+      expect(definition.table).toBe(table);
+      expect(definition.linkable).toBe(linkable);
+      // Toda escrita de hábito, meta, registro, marco e Roda entra no desfazer (I8).
+      expect(definition.undoable).toBe(true);
+    }
+  });
+
+  it('indexa só hábito e meta, e nenhum dos outros quatro tipos', () => {
+    const registry = createRegistry();
+    const searchable = registry.searchableTypes();
+
+    expect(searchable).toEqual(expect.arrayContaining(['habit', 'goal']));
+    for (const type of ['habit_log', 'goal_checkin', 'goal_milestone', 'life_wheel_score']) {
+      expect(registry.get(type).searchDoc).toBeUndefined();
+      expect(searchable).not.toContain(type);
+    }
+  });
+
+  it('registro diário e check-in não aceitam tag nem vínculo; hábito e meta aceitam', async () => {
+    const env = await openVault();
+    const handle = await rawHandle(env.dataDir);
+    const registry = createRegistry();
+
+    // Tag e vínculo passam pela mesma porta (`assertLinkable`): não ser linkable recusa as
+    // duas coisas. O registro do dia e o check-in vivem dentro do pai (3.4).
+    for (const type of ['habit_log', 'goal_checkin']) {
+      expect(() => {
+        registry.assertLinkable(handle.db, env.grant.userId, type, newId());
+      }).toThrow(ValidationError);
+    }
+    // Hábito e meta passam pela porta e caem só na checagem de existência.
+    for (const type of ['habit', 'goal']) {
+      expect(() => {
+        registry.assertLinkable(handle.db, env.grant.userId, type, newId());
+      }).toThrow(NotFoundError);
+    }
+
+    handle.close();
+  });
+});
+
+describe('documento de busca das entidades da fase 4 (seção 3.4)', () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('hábito indexa só o título; meta indexa título e descrição', async () => {
+    const env = await openVault();
+    const handle = await rawHandle(env.dataDir);
+    const registry = createRegistry();
+    const habitDoc = registry.get('habit').searchDoc;
+    const goalDoc = registry.get('goal').searchDoc;
+    expect(habitDoc).toBeTypeOf('function');
+    expect(goalDoc).toBeTypeOf('function');
+    if (habitDoc === undefined || goalDoc === undefined) {
+      return;
+    }
+
+    expect(
+      habitDoc({ id: newId(), userId: env.grant.userId, title: 'Beber água' }, handle.db),
+    ).toEqual({ title: 'Beber água', body: '' });
+    expect(
+      goalDoc(
+        {
+          id: newId(),
+          userId: env.grant.userId,
+          title: 'Ler 600 páginas',
+          description: 'Até março',
+        },
+        handle.db,
+      ),
+    ).toEqual({ title: 'Ler 600 páginas', body: 'Até março' });
+    // Meta sem descrição também é indexada — só pelo título.
+    expect(
+      goalDoc(
+        { id: newId(), userId: env.grant.userId, title: 'Correr 5 km', description: null },
+        handle.db,
+      ),
+    ).toEqual({ title: 'Correr 5 km', body: '' });
+
+    handle.close();
   });
 });

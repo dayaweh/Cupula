@@ -8,7 +8,13 @@ import {
   calendarSyncConflicts,
   events,
   files,
+  goalCheckins,
+  goalMilestones,
+  goals,
+  habitLogs,
+  habits,
   lifeAreas,
+  lifeWheelScores,
   links,
   noteDbRows,
   noteTemplates,
@@ -244,6 +250,69 @@ export const calendarMirrorSeriesEntity: EntityDefinition = {
   undoable: false,
 };
 
+/** Documento de busca do hábito (contrato da fase 4, seção 3.4): só o título. */
+function habitSearchDoc(row: JsonObject): SearchDoc | null {
+  return { title: text(row.title), body: '' };
+}
+
+/** Documento de busca da meta (3.4): título mais a descrição curta. */
+function goalSearchDoc(row: JsonObject): SearchDoc | null {
+  return {
+    title: text(row.title),
+    body: searchBody([text(row.description)]),
+  };
+}
+
+/**
+ * Entidades da fase 4 (contrato, seção 3.4). Hábito e meta aceitam vínculo, tag, lembrete
+ * e desfazer; o registro diário, o check-in, o marco e a nota da Roda da Vida vivem dentro
+ * do pai — por isso não recebem vínculo nem tag, mas entrar e sair é desfazível. Só hábito
+ * (título) e meta (título e descrição) entram na busca.
+ */
+export const habitEntity: EntityDefinition = {
+  type: 'habit',
+  table: habits,
+  linkable: true,
+  undoable: true,
+  searchDoc: habitSearchDoc,
+};
+
+export const habitLogEntity: EntityDefinition = {
+  type: 'habit_log',
+  table: habitLogs,
+  linkable: false,
+  undoable: true,
+};
+
+export const goalEntity: EntityDefinition = {
+  type: 'goal',
+  table: goals,
+  linkable: true,
+  undoable: true,
+  searchDoc: goalSearchDoc,
+};
+
+export const goalCheckinEntity: EntityDefinition = {
+  type: 'goal_checkin',
+  table: goalCheckins,
+  linkable: false,
+  undoable: true,
+};
+
+export const goalMilestoneEntity: EntityDefinition = {
+  type: 'goal_milestone',
+  table: goalMilestones,
+  linkable: false,
+  undoable: true,
+};
+
+export const lifeWheelScoreEntity: EntityDefinition = {
+  type: 'life_wheel_score',
+  table: lifeWheelScores,
+  linkable: false,
+  undoable: true,
+};
+
 /**
  * Entidades da fase 0 e os tipos da fase 1 que já nascem registrados. Módulos novos usam
  * `registry.get(type)` em vez de registrar de novo: o tipo repetido é erro na construção.
@@ -296,6 +365,14 @@ export function createRegistry(): EntityRegistry {
   registry.register(calendarAccountCalendarEntity);
   registry.register(calendarConflictEntity);
   registry.register(calendarMirrorSeriesEntity);
+  // Fase 4 (3.4): hábitos, metas e a Roda da Vida entram no mesmo registro. `habit_log` e
+  // `goal_checkin` são desfazíveis, mas não recebem vínculo nem tag.
+  registry.register(habitEntity);
+  registry.register(habitLogEntity);
+  registry.register(goalEntity);
+  registry.register(goalCheckinEntity);
+  registry.register(goalMilestoneEntity);
+  registry.register(lifeWheelScoreEntity);
   registry.registerUndoHandler(lifeAreaOrderUndo);
   return registry;
 }
