@@ -396,6 +396,20 @@ export const habitComparisonSchema = z.object({
 });
 export type HabitComparison = z.infer<typeof habitComparisonSchema>;
 
+/**
+ * Taxas de **semana, mês e ano** do fim da janela consultada (2.5 e 5.1) — como a tela pede
+ * `to = hoje`, são as janelas correntes —, no fuso e no `weekStartsOn` do usuário. O servidor
+ * calcula com `completionRate`, a regra única; a tela só exibe. Em `weekly` a fórmula é por
+ * semana (Σ min(cumpridos, meta) ÷ Σ meta), então somar os pontos diários não daria o mesmo
+ * número.
+ */
+export const habitStatsRatesSchema = z.object({
+  week: habitPeriodSchema,
+  month: habitPeriodSchema,
+  year: habitPeriodSchema,
+});
+export type HabitStatsRates = z.infer<typeof habitStatsRatesSchema>;
+
 /** Sequência atual e recorde, na unidade da frequência (2.5). */
 export const habitStreakSchema = z.object({
   unit: habitStreakUnitSchema,
@@ -415,6 +429,8 @@ export const habitStatsSchema = z.object({
   streak: habitStreakSchema,
   /** Taxa do período consultado (2.5). */
   period: habitPeriodSchema,
+  /** Taxas da semana, do mês e do ano do fim da janela consultada (na tela, até hoje) — 2.5. */
+  rates: habitStatsRatesSchema,
   series: z.array(habitSeriesPointSchema).max(MAX_SERIES_POINTS),
   /** Nula quando não há período anterior completo para comparar. */
   comparison: habitComparisonSchema.nullable(),

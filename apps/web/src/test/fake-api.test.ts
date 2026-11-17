@@ -225,6 +225,11 @@ interface HabitTodayBody {
 interface HabitStatsBody {
   heatmap: { day: string; value: number; level: number }[];
   period: { done: number; scheduled: number; rate: number };
+  rates: {
+    week: { from: string; done: number; scheduled: number };
+    month: { from: string; done: number; scheduled: number };
+    year: { from: string; done: number; scheduled: number };
+  };
   series: { key: string }[];
   streak: { unit: string; current: number; best: number };
 }
@@ -774,6 +779,24 @@ describe('fake-api: estatística e meta alinhadas ao serviço (REV-4-13)', () =>
     expect(stats.period.done).toBe(3);
     expect(stats.period.scheduled).toBe(4);
     expect(stats.period.rate).toBe(0.75);
+  });
+
+  it('as taxas de semana, mês e ano correntes saem do fake (2.5 e 5.1)', async () => {
+    const api = new FakeApi().install();
+    // Sábado 14/11 no fuso do usuário: a semana de 08 a 14 está inteira.
+    api.now = Date.UTC(2026, 10, 14, 15, 0);
+    const habit = api.addHabit('Corrida', { kind: 'check', startDay: '2026-11-01' });
+    for (const day of ['2026-11-09', '2026-11-10', '2026-11-11']) {
+      api.addHabitLog(habit.id, day, 1);
+    }
+
+    const stats = (await (
+      await request('GET', `/habits/${habit.id}/stats?from=2026-11-01&to=2026-11-14&bucket=day`)
+    ).json()) as HabitStatsBody;
+    // A tela não soma nada: semana e mês correntes já vêm calculados.
+    expect(stats.rates.week).toMatchObject({ from: '2026-11-08', done: 3, scheduled: 7 });
+    expect(stats.rates.month).toMatchObject({ from: '2026-11-01', done: 3, scheduled: 14 });
+    expect(stats.rates.year).toMatchObject({ from: '2026-01-01', done: 3, scheduled: 14 });
   });
 
   it('marco e check-in devolvem o detalhe da meta, como o servidor', async () => {

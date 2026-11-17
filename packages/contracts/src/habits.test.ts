@@ -469,6 +469,11 @@ describe('hábitos — respostas', () => {
       heatmap: [{ day: '2026-11-17', value: 3, level: 4 }],
       streak: { unit: 'day', current: 3, best: 9 },
       period,
+      rates: {
+        week: { ...period, from: '2026-11-15', to: '2026-11-17', value: 6, done: 2 },
+        month: { ...period, from: '2026-11-01', value: 40 },
+        year: { ...period, from: '2026-01-01', value: 120 },
+      },
       series: [
         {
           key: '2026-11-17',
@@ -519,5 +524,15 @@ describe('hábitos — respostas', () => {
       }).success,
     ).toBe(false);
     expect(habitComparisonSchema.safeParse(stats.comparison).success).toBe(true);
+    // As três taxas correntes são obrigatórias e seguem a forma de `habitPeriod` (2.5).
+    expect(
+      habitStatsSchema.safeParse({
+        ...stats,
+        rates: { ...stats.rates, week: { ...stats.rates.week, rate: 1.5 } },
+      }).success,
+    ).toBe(false);
+    expect(
+      habitStatsSchema.safeParse({ ...stats, rates: { week: stats.rates.week } }).success,
+    ).toBe(false);
   });
 });

@@ -78,7 +78,7 @@ describe('detalhe do hábito: calor', () => {
     expect(active?.getAttribute('aria-label')).toMatch(/\d{4}/);
   });
 
-  it('pede duas estatísticas e as taxas saem da série diária (REV-4-21)', async () => {
+  it('pede duas estatísticas: a principal traz calor, sequência e taxas (REV-4-21)', async () => {
     const user = userEvent.setup();
     const api = new FakeApi().install();
     const agua = api.addHabit('Água', {
@@ -99,7 +99,7 @@ describe('detalhe do hábito: calor', () => {
     await waitFor(() => {
       expect(statsCalls()).toHaveLength(2);
     });
-    // Uma chamada diária do ano (calor + sequência + taxas) e uma do balde do gráfico.
+    // Uma chamada principal (calor, sequência e taxas) e uma do balde do gráfico.
     expect(
       statsCalls()
         .map((call) => call.query.get('bucket'))
@@ -135,6 +135,32 @@ describe('detalhe do hábito: calor', () => {
     expect(screen.getByText('Esta semana')).toBeInTheDocument();
     expect(screen.getByText('Este mês')).toBeInTheDocument();
     expect(screen.getByText('Este ano')).toBeInTheDocument();
+  });
+
+  it('usa as taxas do servidor: em hábito semanal a semana conta pela meta (2.5)', async () => {
+    // Sábado no fuso do usuário: a semana de 08/11 a 14/11 está inteira.
+    const saturday = Date.UTC(2026, 10, 14, 15, 0);
+    vi.mocked(Date.now).mockReturnValue(saturday);
+    const api = new FakeApi();
+    api.now = saturday;
+    api.install();
+    // Meta de 4 dias por semana, 3 cumpridos nesta semana e nenhum na anterior.
+    const ler = api.addHabit('Ler', {
+      kind: 'check',
+      frequency: 'weekly',
+      timesPerWeek: 4,
+      startDay: '2026-11-01',
+    });
+    api.addHabitLog(ler.id, '2026-11-08', 1);
+    api.addHabitLog(ler.id, '2026-11-09', 1);
+    api.addHabitLog(ler.id, '2026-11-10', 1);
+
+    renderDetail(api, ler.id);
+
+    expect(await screen.findByText('Sequência atual')).toBeInTheDocument();
+    // Somar os pontos diários da série daria 0 de 0; a taxa correta vem do servidor (3 de 4).
+    expect(await screen.findByText('75%')).toBeInTheDocument();
+    expect(screen.getByText('3 de 4')).toBeInTheDocument();
   });
 });
 

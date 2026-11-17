@@ -451,6 +451,17 @@ describe('hábitos: estatísticas', () => {
     expect(listOf(stats.heatmap).length).toBeGreaterThan(0);
     // O hábito começou hoje: só hoje é dia agendado no período (2.5).
     expect(stats.period).toMatchObject({ value: 2, done: 0, scheduled: 1 });
+    // As taxas de semana, mês e ano correntes vêm calculadas do servidor (2.5 e 5.1).
+    const rates = record(stats.rates);
+    expect(record(rates.week)).toMatchObject({
+      from: daysFromToday(-weekdayOf(today())),
+      to: today(),
+      scheduled: 1,
+      done: 0,
+      rate: 0,
+    });
+    expect(record(rates.month)['to']).toBe(today());
+    expect(record(rates.year)['to']).toBe(today());
     expect(listOf(stats.series).length).toBeGreaterThan(0);
 
     // A janela é obrigatória e cabe em três anos (6.3).

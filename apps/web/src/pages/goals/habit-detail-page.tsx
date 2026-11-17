@@ -1,4 +1,4 @@
-import type { HabitStatsBucket } from '@cupula/contracts';
+import type { HabitPeriod, HabitStatsBucket } from '@cupula/contracts';
 import { LIMITS } from '@cupula/contracts';
 import { formatNumber, formatPercent } from '@cupula/i18n';
 import type { MessageKey } from '@cupula/i18n';
@@ -39,15 +39,12 @@ import {
   formatDayShort,
   isDayKey,
   monthOf,
-  startOfMonth,
   startOfWeek,
-  startOfYear,
   todayInZone,
 } from './habit-date.ts';
 import { GoalStatusBadge } from './habit-goal-status.tsx';
 import { HabitHeatmap } from './habit-heatmap.tsx';
 import { HabitQuickLog } from './habit-quick-log.tsx';
-import { rateOfDailySeries } from './habit-rates.ts';
 import { useUserTimeZone } from './habit-time-zone.ts';
 
 /*
@@ -55,8 +52,8 @@ import { useUserTimeZone } from './habit-time-zone.ts';
  *
  * A tela não recalcula estatística: calor, sequência, recorde, taxas e série vêm de
  * `GET /habits/:id/stats` (4.1), que é a única regra (2.5). São **duas** chamadas, não quatro
- * (REV-4-21): a principal traz o calor, a sequência e a série diária do ano (dela saem as taxas
- * de semana, mês e ano, somando `scheduled`/`done` que o servidor já calculou); a do gráfico
+ * (REV-4-21): a principal traz o calor, a sequência e as taxas correntes de semana, mês e ano
+ * (calculadas no servidor por `completionRate`, com o fuso e a semana do usuário); a do gráfico
  * muda com o balde escolhido e traz a série agrupada e a comparação da janela. Trocar o balde
  * refaz só a segunda.
  *
@@ -111,22 +108,17 @@ export function HabitDetailPage() {
   const [bucket, setBucket] = useState<HabitStatsBucket>('week');
 
   const weekFrom = startOfWeek(today, weekStartsOn);
-  const yearFrom = startOfYear(today);
-  // A janela principal começa no ano, mas pode precisar dos dias de dezembro que completam a
-  // semana corrente em janeiro. Uma chamada diária serve calor, sequência e as três taxas.
-  const mainFrom = weekFrom < yearFrom ? weekFrom : yearFrom;
-
   // A janela do gráfico muda com o balde; o calor é sempre de 12 meses (4.1).
   const chartFrom = bucket === 'day' ? addDays(today, -29) : addDays(today, -364);
   const enabled = habit.data !== undefined;
-  const main = useHabitStats(habitId, { from: mainFrom, to: today, bucket: 'day' }, enabled);
+  // A chamada principal só precisa da semana: o calor é sempre de 12 meses e a sequência olha
+  // o histórico inteiro no servidor, e as taxas correntes já vêm calculadas na resposta.
+  const main = useHabitStats(habitId, { from: weekFrom, to: today, bucket: 'day' }, enabled);
   // A segunda chamada só acompanha o balde: a série agrupada e a comparação da janela.
   const chart = useHabitStats(habitId, { from: chartFrom, to: today, bucket }, enabled);
 
-  const dailySeries = main.data?.series ?? [];
-  const weekRate = rateOfDailySeries(dailySeries, weekFrom, today);
-  const monthRate = rateOfDailySeries(dailySeries, startOfMonth(today), today);
-  const yearRate = rateOfDailySeries(dailySeries, yearFrom, today);
+  // Taxas de semana, mês e ano correntes calculadas no servidor (2.5): a tela só exibe.
+  const rates = main.data?.rates;
 
   const goals = useGoals();
   const todayItem = todayQuery.data?.items.find((item) => item.habitId === habitId);
@@ -287,21 +279,9 @@ export function HabitDetailPage() {
         </CardHeader>
         <CardDescription>{t('goals.habits.detail.ratesDescription')}</CardDescription>
         <dl className="grid gap-3 sm:grid-cols-3">
-          <RateItem
-            label={t('goals.habits.detail.rateWeek')}
-            rate={main.data === undefined ? undefined : weekRate.rate}
-            detail={main.data === undefined ? undefined : weekRate}
-          />
-          <RateItem
-            label={t('goals.habits.detail.rateMonth')}
-            rate={main.data === undefined ? undefined : monthRate.rate}
-            detail={main.data === undefined ? undefined : monthRate}
-          />
-          <RateItem
-            label={t('goals.habits.detail.rateYear')}
-            rate={main.data === undefined ? undefined : yearRate.rate}
-            detail={main.data === undefined ? undefined : yearRate}
-          />
+          <RateItem label={t('goals.habits.detail.rateWeek')} period={rates?.week} />
+          <RateItem label={t('goals.habits.detail.rateMonth')} period={rates?.month} />
+          <RateItem label={t('goals.habits.detail.rateYear')} period={rates?.year} />
         </dl>
       </Card>
 
@@ -475,14 +455,13 @@ function StatCard({ title, value }: { readonly title: string; readonly value: st
 
 function RateItem({
   label,
-  rate,
-  detail,
+  period,
 }: {
   readonly label: string;
-  readonly rate: number | undefined;
-  readonly detail: { readonly done: number; readonly scheduled: number } | undefined;
+  readonly period: HabitPeriod | undefined;
 }) {
   const t = useT();
+  const rate = period?.rate;
   return (
     <div className="grid gap-1">
       <dt className="text-sm text-ink-3">{label}</dt>
@@ -490,11 +469,11 @@ function RateItem({
         <span className="text-md text-ink tabular-nums">
           {rate === undefined ? '—' : formatPercent(rate)}
         </span>
-        {detail === undefined ? null : (
+        {period === undefined ? null : (
           <span className="text-sm text-ink-3 tabular-nums">
             {t('goals.habits.detail.rateDetail', {
-              done: detail.done,
-              scheduled: detail.scheduled,
+              done: period.done,
+              scheduled: period.scheduled,
             })}
           </span>
         )}

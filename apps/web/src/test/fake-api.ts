@@ -2686,6 +2686,16 @@ export class FakeApi {
     }
 
     const period = this.#habitPeriod(record, query.from, query.to);
+    // Taxas das janelas do fim da janela pedida (2.5 e 5.1), como o servidor devolve: a tela
+    // não agrega e, como ela pede `to = hoje`, as janelas são as correntes.
+    const today = dayOf(this.now);
+    const anchor = query.to < today ? query.to : today;
+    const weekStart = shiftDay(anchor, -weekdayOf(anchor));
+    const rates: HabitStats['rates'] = {
+      week: this.#habitPeriod(record, weekStart, anchor),
+      month: this.#habitPeriod(record, `${anchor.slice(0, 7)}-01`, anchor),
+      year: this.#habitPeriod(record, `${anchor.slice(0, 4)}-01-01`, anchor),
+    };
     const previousTo = shiftDay(query.from, -1);
     const previousFrom = shiftDay(query.from, -(daysBetweenDays(query.from, query.to) + 1));
     let comparison: HabitComparison | null = null;
@@ -2707,6 +2717,7 @@ export class FakeApi {
       heatmap,
       streak: this.#habitStreak(record, query.to),
       period,
+      rates,
       series: this.#habitSeries(record, query.from, query.to, query.bucket),
       comparison,
     };

@@ -8,7 +8,13 @@ import type { DatabaseHandle } from '@cupula/db';
 import { DiskFileStore } from '@cupula/storage';
 import { AGENDA_ITERATION_BUDGET } from '../agenda/registry.ts';
 import { createHabitsProvider } from '../agenda/providers/habits.ts';
-import { addDays, formatDay, weekdayOfDay, zonedDateTimeToInstant } from '../calendar-time.ts';
+import {
+  addDays,
+  daysBetween,
+  formatDay,
+  weekdayOfDay,
+  zonedDateTimeToInstant,
+} from '../calendar-time.ts';
 import { Core } from '../core.ts';
 import { silentLogger } from '../ctx.ts';
 import type { Ctx } from '../ctx.ts';
@@ -774,6 +780,67 @@ describe('hábito: estatística', () => {
     expect(stats.streak).toEqual({ unit: 'day', current: 0, best: 4 });
     // A janela pedida continua pequena: 30 dias de janela dão 31 pontos, não o histórico.
     expect(stats.series).toHaveLength(31);
+  });
+
+  it('traz as taxas de semana, mês e ano correntes pela regra única (2.5 e 5.1)', () => {
+    // Semana do usuário começando no domingo, meta de 3 dias por semana. Dois dias cumpridos
+    // até hoje: em `weekly` a taxa é Σ min(cumpridos, meta proporcional) ÷ Σ meta proporcional
+    // — a soma dos pontos diários da série daria outro número, porque a regra é por semana.
+    const weekStart = addDays(today(), -weekdayOfDay(today()));
+    const habit = createHabit({
+      kind: 'check',
+      frequency: 'weekly',
+      timesPerWeek: 3,
+      startDay: weekStart,
+    });
+    service.setLog(ctx, habit.id, weekStart, 1);
+    service.setLog(ctx, habit.id, addDays(weekStart, 1), 1);
+
+    const stats = service.stats(ctx, habit.id, {
+      from: weekStart,
+      to: today(),
+      bucket: 'day',
+    });
+    const covered = daysBetween(weekStart, today()) + 1;
+    const proportionalTarget = (3 * covered) / 7;
+    expect(stats.rates.week.from).toBe(weekStart);
+    expect(stats.rates.week.to).toBe(today());
+    expect(stats.rates.week.done).toBe(2);
+    expect(stats.rates.week.scheduled).toBe(Math.round(proportionalTarget));
+    expect(stats.rates.week.rate).toBeCloseTo(2 / proportionalTarget, 10);
+    // Mês e ano correntes: o hábito começou nesta semana, então cobrem os mesmos dias.
+    expect(stats.rates.month.from).toBe(`${today().slice(0, 7)}-01`);
+    expect(stats.rates.month.to).toBe(today());
+    expect(stats.rates.month.rate).toBeCloseTo(stats.rates.week.rate, 10);
+    expect(stats.rates.year.from).toBe(`${today().slice(0, 4)}-01-01`);
+    expect(stats.rates.year.to).toBe(today());
+    expect(stats.rates.year.rate).toBeCloseTo(stats.rates.week.rate, 10);
+  });
+
+  it('as taxas seguem o fim da janela pedida e só contam até ele (5.1)', () => {
+    const habit = createHabit({ kind: 'check', startDay: addDays(today(), -6) });
+    for (let offset = 6; offset >= 0; offset -= 1) {
+      service.setLog(ctx, habit.id, addDays(today(), -offset), 1);
+    }
+
+    // Janela no passado: as taxas são as da semana, do mês e do ano daquele fim, sem olhar os
+    // dias posteriores (a tela pede `to = hoje`, onde elas são as correntes).
+    const pastTo = addDays(today(), -2);
+    const stats = service.stats(ctx, habit.id, {
+      from: addDays(today(), -6),
+      to: pastTo,
+      bucket: 'day',
+    });
+    expect(stats.rates.week).toMatchObject({
+      from: addDays(pastTo, -weekdayOfDay(pastTo)),
+      to: pastTo,
+      done: 4,
+      rate: 1,
+    });
+    expect(stats.rates.month.from).toBe(`${pastTo.slice(0, 7)}-01`);
+    expect(stats.rates.month.to).toBe(pastTo);
+    expect(stats.rates.year.done).toBe(5);
+    expect(stats.rates.year.rate).toBe(1);
   });
 
   it('balde diário de três anos monta o mapa uma vez (REV-4-08)', () => {

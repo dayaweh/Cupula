@@ -35,6 +35,10 @@ test.describe('notificações', () => {
     await page.reload();
     await expectHome(page);
 
+    // O rótulo só ganha a contagem depois da consulta de não lidas: espera com retry.
+    await expect(page.getByRole('button', { name: /^Notificações/ })).toHaveAccessibleName(
+      /^Notificações, [1-9]\d* não lidas?$/,
+    );
     const before = await bellCount(page);
     expect(before).toBeGreaterThanOrEqual(1);
     await page.getByRole('button', { name: /^Notificações/ }).click();

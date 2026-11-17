@@ -191,6 +191,10 @@ export default defineConfig({
       env: {
         CUPULA_PORT: String(NOTES_VISUAL_PORT),
         CUPULA_DATA_DIR: visualDataDir,
+        // Anotações não usa o Google: o espaço neutraliza o `.env` real do dono (ver o
+        // servidor sem credencial, abaixo), para nenhum servidor do e2e ficar configurado.
+        GOOGLE_CLIENT_ID: ' ',
+        GOOGLE_CLIENT_SECRET: ' ', // scan-secrets: allow (espaço, valor nenhum)
       },
     },
     {
@@ -214,7 +218,12 @@ export default defineConfig({
       },
     },
     {
-      // Sem `GOOGLE_CLIENT_*`: é o estado 7.3 "sem .env", que não existe em outro servidor.
+      // Sem credencial do Google: é o estado 7.3 "sem .env", que não existe em outro servidor.
+      // O `main.ts` lê o `.env` da raiz por conta própria, e o Node **não** sobrescreve
+      // variável já definida no ambiente — mas valor vazio conta como ausente e o arquivo
+      // vence. Um espaço é preservado, e `env.ts` o lê como "não configurado" (trim → null):
+      // assim o `.env` real do dono nunca liga a integração neste servidor (nada do `.env` é
+      // aberto, copiado ou impresso aqui).
       command: 'node apps/server/src/main.ts',
       cwd: REPO_ROOT,
       url: `${INTEGRACOES_SEM_CREDENCIAL_URL}/api/v1/status`,
@@ -225,6 +234,8 @@ export default defineConfig({
       env: {
         CUPULA_PORT: String(INTEGRACOES_SEM_CREDENCIAL_PORT),
         CUPULA_DATA_DIR: integracoesSemCredencialDataDir,
+        GOOGLE_CLIENT_ID: ' ',
+        GOOGLE_CLIENT_SECRET: ' ', // scan-secrets: allow (espaço, valor nenhum)
       },
     },
   ],

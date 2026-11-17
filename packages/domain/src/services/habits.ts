@@ -572,7 +572,7 @@ export interface HabitsService {
   incrementLog(ctx: Ctx, id: string, day: string, delta: number): HabitLogResult;
   /** `DELETE /habits/:id/logs/:day`: zera o dia, como `setLog` com 0. */
   clearLog(ctx: Ctx, id: string, day: string): HabitLogResult;
-  /** `GET /habits/:id/stats`: calor de 12 meses, sequências, taxa, série e comparação. */
+  /** `GET /habits/:id/stats`: calor, sequências, taxas de semana/mês/ano, série e comparação. */
   stats(ctx: Ctx, id: string, query: HabitStatsQuery): HabitStats;
 }
 
@@ -1230,6 +1230,14 @@ export function createHabitsService(core: Core): HabitsService {
       // O calor é sempre 12 meses, terminando no fim da janela (ou em hoje, se ele é futuro).
       const windowTo = query.to < today ? query.to : today;
       const heatFrom = addDays(windowTo, -(HABIT_HEATMAP_DAYS - 1));
+      // As taxas de 2.5 acompanham o **fim da janela pedida** — a tela pede `to = hoje`, então
+      // são a semana, o mês e o ano correntes —, no fuso e no `weekStartsOn` do usuário.
+      // Ancorar no fim da janela deixa a resposta determinística para um recorte passado, e o
+      // calor de 12 meses garante que a leitura principal já cobre o ano dessas taxas.
+      const rateTo = windowTo;
+      const rateWeekStart = weekOf(rateTo, weekStartsOn).from;
+      const rateMonthStart = `${rateTo.slice(0, 7)}-01`;
+      const rateYearStart = `${rateTo.slice(0, 4)}-01-01`;
       // A comparação é o período anterior de mesmo tamanho; ela só existe quando cabe
       // inteiro depois de `start_day`. Decidir antes da consulta evita ler ~1 100 dias que
       // seriam descartados (SEG-4-08 e REV-4-08).
@@ -1333,6 +1341,15 @@ export function createHabitsService(core: Core): HabitsService {
         ? completionRate(habit, values, previousFrom, previousTo, today, weekStartsOn, timeZone)
         : null;
 
+      // Taxas de semana, mês e ano do fim da janela pedida pela regra única (2.5); para a tela,
+      // que consulta até hoje, são as janelas correntes. `completionRate` já exclui dia futuro
+      // e dia anterior a `start_day`.
+      const rates = {
+        week: completionRate(habit, values, rateWeekStart, rateTo, today, weekStartsOn, timeZone),
+        month: completionRate(habit, values, rateMonthStart, rateTo, today, weekStartsOn, timeZone),
+        year: completionRate(habit, values, rateYearStart, rateTo, today, weekStartsOn, timeZone),
+      };
+
       return {
         habitId: habit.id,
         from: query.from,
@@ -1341,6 +1358,7 @@ export function createHabitsService(core: Core): HabitsService {
         heatmap: heatmap(habit, values, heatFrom, windowTo),
         streak: streaks(habit, streakValues, today, weekStartsOn, timeZone),
         period,
+        rates,
         series: points,
         comparison: previous === null ? null : compare(period, previous),
       };
