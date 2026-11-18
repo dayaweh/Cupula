@@ -763,25 +763,27 @@ function collectFinanceReminders(
   const totals = new Map<string, number>();
   const paidTotals = new Map<string, number>();
   if (months.length > 0) {
-    const purchases = db
+    const movements = db
       .select({
         accountId: financeTransactions.accountId,
         month: financeTransactions.statementMonth,
-        total: sql<number>`coalesce(sum(${financeTransactions.amountCents}), 0)`,
+        total: sql<number>`coalesce(sum(case when ${financeTransactions.kind} = 'expense' then ${financeTransactions.amountCents} else -${financeTransactions.amountCents} end), 0)`,
       })
       .from(financeTransactions)
       .where(
         and(
           scoped(financeTransactions, ctx.userId),
-          eq(financeTransactions.kind, 'expense'),
+          inArray(financeTransactions.kind, ['expense', 'income']),
           inArray(financeTransactions.accountId, cardIds),
           inArray(financeTransactions.statementMonth, months),
         ),
       )
       .groupBy(financeTransactions.accountId, financeTransactions.statementMonth)
       .all();
-    for (const row of purchases) {
-      totals.set(`${row.accountId}|${row.month}`, row.total);
+    for (const row of movements) {
+      // Total **líquido**: o estorno no cartão abate a fatura do mês dele, com piso zero
+      // (2.4, REV-5-22), como no total da fatura e no provedor da agenda.
+      totals.set(`${row.accountId}|${row.month}`, Math.max(0, row.total));
     }
     const payments = db
       .select({

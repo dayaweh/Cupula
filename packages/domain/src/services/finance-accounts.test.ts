@@ -1,10 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { newId, users } from '@cupula/db';
-import type { FinanceAccount } from '@cupula/contracts';
+import { financeTransactions, newId, users } from '@cupula/db';
+import type {
+  FinanceAccount,
+  FinanceTransactionCreateInput,
+  FinanceTransactionKind,
+} from '@cupula/contracts';
 import { DEFAULT_FINANCE_COLOR } from '@cupula/contracts';
-import { formatDay } from '../calendar-time.ts';
+import { addDays, formatDay } from '../calendar-time.ts';
 import type { Ctx } from '../ctx.ts';
 import { ConflictError, NotFoundError, ValidationError } from '../errors.ts';
+import { accountBalance } from '../finance/balances.ts';
+import type { AccountBalanceInput, MovementTotal } from '../finance/balances.ts';
 import { cleanup, openVault, rawHandle } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
 import type { Services } from './index.ts';
@@ -241,6 +247,190 @@ describe('saldo calculado da conta', () => {
     expect(() => services.financeAccounts.get(ctx, bank.id)).toThrow(NotFoundError);
   });
 });
+
+/**
+ * Equivalência com o caminho antigo (5.5 das medições): o saldo de hoje vem de um agregado
+ * por conta, e precisa dar o mesmo número que a série diária dava — receita, despesa,
+ * transferência nos dois sentidos, ajuste, previsto (fora) e lançamento futuro (fora).
+ */
+describe('saldo por agregado × série diária (5.5)', () => {
+  it('bate com o caminho antigo em todas as contas, no detalhe e na lista', async () => {
+    const bank = checking();
+    const wallet = services.financeAccounts.create(ctx, {
+      name: 'Carteira',
+      kind: 'cash',
+      openingBalanceCents: 0,
+      openingDay: '2027-01-01',
+      color: '#b8a172',
+    });
+    const card = services.financeAccounts.create(ctx, {
+      name: 'Visa',
+      kind: 'credit_card',
+      openingBalanceCents: 0,
+      openingDay: '2027-01-01',
+      color: '#a88f9e',
+      closingDay: 3,
+      dueDay: 10,
+    });
+    const expense = categoryOf('expense', 'Outros');
+    const income = categoryOf('income', 'Salário');
+    const day = today();
+
+    const create = (input: FinanceTransactionCreateInput) =>
+      services.financeTransactions.create(ctx, input);
+
+    create({
+      kind: 'income',
+      day,
+      amountCents: 50_000,
+      accountId: bank.id,
+      categoryId: income.id,
+      description: 'Pagamento',
+    });
+    create({
+      kind: 'expense',
+      day,
+      amountCents: 4_590,
+      accountId: bank.id,
+      categoryId: expense.id,
+      description: 'Mercado',
+    });
+    create({
+      kind: 'transfer',
+      day,
+      amountCents: 10_000,
+      accountId: bank.id,
+      transferAccountId: wallet.id,
+      description: 'Saque',
+    });
+    // Ajuste: 5 000 a mais na carteira, gravado como lançamento `adjustment`.
+    services.financeAccounts.adjustBalance(ctx, wallet.id, {
+      day,
+      targetBalanceCents: 15_000,
+    });
+    // Previsto fica fora do saldo (2.2), mesmo no dia de hoje.
+    create({
+      kind: 'expense',
+      day,
+      amountCents: 20_000,
+      accountId: bank.id,
+      categoryId: expense.id,
+      description: 'Conta prevista',
+      status: 'planned',
+    });
+    // Lançamento efetivado no futuro também fica fora: o saldo é o de hoje.
+    create({
+      kind: 'expense',
+      day: addDays(day, 5),
+      amountCents: 30_000,
+      accountId: bank.id,
+      categoryId: expense.id,
+      description: 'Conta futura',
+      status: 'cleared',
+    });
+    // Cartão: compra e estorno (receita) reduzem a dívida do mesmo jeito.
+    create({
+      kind: 'expense',
+      day,
+      amountCents: 60_000,
+      accountId: card.id,
+      categoryId: expense.id,
+      description: 'Loja',
+    });
+    create({
+      kind: 'income',
+      day,
+      amountCents: 10_000,
+      accountId: card.id,
+      categoryId: income.id,
+      description: 'Devolução',
+    });
+
+    const accounts = [bank, wallet, card].map((account) =>
+      services.financeAccounts.get(ctx, account.id),
+    );
+    expect(accounts.map((account) => account.balanceCents)).toEqual([235_410, 15_000, -50_000]);
+
+    const expected = await seriesBalances(accounts);
+    for (const account of accounts) {
+      expect(account.balanceCents).toBe(expected.get(account.id));
+    }
+    for (const item of services.financeAccounts.list(ctx).items) {
+      expect(item.balanceCents).toBe(expected.get(item.id));
+    }
+  });
+});
+/**
+ * Saldo pela série diária, como o serviço lia antes da correção da 5.5: agrupa os
+ * lançamentos efetivados por (conta, dia, tipo) e por (conta de destino, dia) e deixa o
+ * módulo puro aplicar os sinais. É a régua da equivalência — não uma segunda regra escrita
+ * à mão no teste.
+ */
+async function seriesBalances(accounts: readonly FinanceAccount[]): Promise<Map<string, number>> {
+  const handle = await rawHandle(env.dataDir);
+  try {
+    const rows = handle.db.select().from(financeTransactions).all();
+    const single = new Map<
+      string,
+      { accountId: string; day: string; kind: FinanceTransactionKind; totalCents: number }
+    >();
+    const incoming = new Map<string, { accountId: string; day: string; totalCents: number }>();
+    for (const row of rows) {
+      if (row.status !== 'cleared') {
+        continue;
+      }
+      const kind: FinanceTransactionKind = row.kind;
+      const key = `${row.accountId}|${row.day}|${kind}`;
+      const current = single.get(key);
+      single.set(key, {
+        accountId: row.accountId,
+        day: row.day,
+        kind,
+        totalCents: (current?.totalCents ?? 0) + row.amountCents,
+      });
+      if (kind === 'transfer' && row.transferAccountId !== null) {
+        const incomingKey = `${row.transferAccountId}|${row.day}`;
+        const entry = incoming.get(incomingKey);
+        incoming.set(incomingKey, {
+          accountId: row.transferAccountId,
+          day: row.day,
+          totalCents: (entry?.totalCents ?? 0) + row.amountCents,
+        });
+      }
+    }
+    const movements: MovementTotal[] = [
+      ...[...single.values()].map((entry) => ({
+        accountId: entry.accountId,
+        day: entry.day,
+        kind: entry.kind,
+        side: entry.kind === 'transfer' ? ('origin' as const) : ('single' as const),
+        totalCents: entry.totalCents,
+      })),
+      ...[...incoming.values()].map((entry) => ({
+        accountId: entry.accountId,
+        day: entry.day,
+        kind: 'transfer' as const,
+        side: 'destination' as const,
+        totalCents: entry.totalCents,
+      })),
+    ];
+    const balances = new Map<string, number>();
+    for (const account of accounts) {
+      const input: AccountBalanceInput = {
+        accountId: account.id,
+        kind: account.kind,
+        openingBalanceCents: account.openingBalanceCents,
+        openingDay: account.openingDay,
+        archivedDay: account.archivedAt === null ? null : formatDay(account.archivedAt, TIME_ZONE),
+        creditLimitCents: account.creditLimitCents,
+      };
+      balances.set(input.accountId, accountBalance(input, movements, today()));
+    }
+    return balances;
+  } finally {
+    handle.close();
+  }
+}
 
 describe('cartão de crédito', () => {
   it('mostra dívida, limite usado e disponível, e não aceita saldo inicial positivo', () => {

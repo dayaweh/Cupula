@@ -1,4 +1,5 @@
-import { and, asc, eq, inArray, lte, max, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, lte, max, or, sql } from 'drizzle-orm';
+import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 import { DEFAULT_FINANCE_COLOR, LIMITS, MONEY_MAX_CENTS } from '@cupula/contracts';
 import type {
   FinanceAccount,
@@ -9,7 +10,6 @@ import type {
   FinanceAccountOrderInput,
   FinanceAccountUpdateInput,
   FinanceCsvMapping,
-  FinanceTransactionKind,
 } from '@cupula/contracts';
 import {
   financeAccounts,
@@ -30,8 +30,10 @@ import { formatDay, parseDay } from '../calendar-time.ts';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
 import { ConflictError, NotFoundError, ValidationError } from '../errors.ts';
-import { accountBalance, cardDebt } from '../finance/balances.ts';
-import type { AccountBalanceInput, MovementSide, MovementTotal } from '../finance/balances.ts';
+import { accountBalanceFromTotal } from '../finance/account-balance.ts';
+import { cardDebtFromBalance } from '../finance/balances.ts';
+import type { AccountBalanceInput } from '../finance/balances.ts';
+import { addCents } from '../finance/money.ts';
 import { assertBelowLimit } from '../registry.ts';
 import type { UndoHandler } from '../registry.ts';
 import { findLive } from './pages-tree.ts';
@@ -41,14 +43,16 @@ import { userTimeZone } from './settings.ts';
 /**
  * `FinanceAccountsService` (contrato da fase 5, seções 2.1, 2.2, 2.4, 4.2, 6.2 e 6.4).
  *
- * O saldo **nunca é gravado**: a leitura agrega os lançamentos efetivados por
- * `(conta, dia, tipo)` no índice `finance_transactions_account_idx` e entrega os totais ao
- * módulo puro `finance/balances.ts`, que aplica a regra de sinais. O cartão tem saldo
+ * O saldo **nunca é gravado**: a leitura agrega os lançamentos efetivados **por conta** (uma
+ * linha por conta, `SUM(CASE kind ...)` no índice `finance_transactions_account_idx`) e
+ * entrega o total ao módulo puro `finance/account-balance.ts`, que soma o saldo inicial e
+ * aplica a regra de sinais. O detalhe e a lista precisam de um número, não da série diária
+ * que o patrimônio e o fluxo de caixa percorrem (5.5 das medições). O cartão tem saldo
  * negativo (dívida) e, com limite, o disponível. Lançamento previsto não entra no saldo.
  *
  * Conta arquivada sai das listas normais, mas continua viva para o histórico: o saldo
- * mostrado é o do **dia do arquivamento**, e não zero, porque `balances.ts` zera a conta a
- * partir do dia seguinte. A reordenação é um estado sem tabela própria, com desfazer
+ * mostrado é o do **dia do arquivamento**, e não zero, porque a janela da leitura termina
+ * nesse dia. A reordenação é um estado sem tabela própria, com desfazer
  * `finance_account_order`, no mesmo desenho das áreas da vida.
  *
  * `adjustBalance` não reimplementa a criação de lançamento: delega ao serviço de
@@ -133,48 +137,74 @@ function balanceInput(row: FinanceAccountRow, timeZone: string): AccountBalanceI
   };
 }
 
+/** Janela de movimento de uma conta: do dia de abertura ao dia do saldo mostrado. */
+interface BalanceWindow {
+  readonly accountId: string;
+  readonly fromDay: string;
+  readonly toDay: string;
+}
+
+function balanceWindow(row: FinanceAccountRow, today: string, timeZone: string): BalanceWindow {
+  return {
+    accountId: row.id,
+    fromDay: row.openingDay,
+    toDay: effectiveDay(row, today, timeZone),
+  };
+}
+
 /**
- * Totais de lançamentos **efetivados** até um dia, agrupados no índice
- * `(user_id, account_id, day)`: uma linha por conta, dia e tipo, nunca uma linha por
- * lançamento (6.4). A transferência aparece dos dois lados — origem e destino —, como o
- * módulo de saldo espera.
+ * Saldo de hoje por conta em **uma linha por conta** (5.5): o detalhe e a lista precisam de
+ * um número, não da série diária que o patrimônio e o fluxo de caixa percorrem. O `SUM(CASE
+ * kind ...)` aplica a regra de sinais da 2.2 no próprio SQL — receita soma, despesa e
+ * transferência de saída subtraem, ajuste soma o próprio sinal — e a janela de cada conta
+ * (abertura até hoje, ou até o arquivamento) usa o índice `(user_id, account_id, day)`, um
+ * ramo por conta. A transferência de entrada vem da segunda consulta, pelo índice do
+ * `transfer_account_id`, como a origem vem da primeira.
+ *
+ * `status = 'cleared'` deixa o previsto de fora, e o dia posterior a hoje também: os dois
+ * entram só na projeção (2.2 e 2.5). O saldo continua sem ser gravado (2.2).
  */
-function movementTotals(
+function signedTotalsByAccount(
   db: CupulaDatabase,
   userId: string,
-  accountIds: readonly string[],
-  toDay: string,
-): MovementTotal[] {
-  if (accountIds.length === 0) {
-    return [];
+  windows: readonly BalanceWindow[],
+): Map<string, number> {
+  const totals = new Map<string, number>();
+  if (windows.length === 0) {
+    return totals;
   }
-  const ids = [...accountIds];
-  const total = sql<number>`coalesce(sum(${financeTransactions.amountCents}), 0)`;
+  const ranges = (column: AnySQLiteColumn) =>
+    windows.map((window) =>
+      and(
+        eq(column, window.accountId),
+        gte(financeTransactions.day, window.fromDay),
+        lte(financeTransactions.day, window.toDay),
+      ),
+    );
 
-  const single = db
+  const outgoing = db
     .select({
       accountId: financeTransactions.accountId,
-      day: financeTransactions.day,
-      kind: financeTransactions.kind,
-      totalCents: total,
+      totalCents: sql<number>`coalesce(sum(case
+        when ${financeTransactions.kind} = 'expense' then -${financeTransactions.amountCents}
+        when ${financeTransactions.kind} = 'transfer' then -${financeTransactions.amountCents}
+        else ${financeTransactions.amountCents} end), 0)`,
     })
     .from(financeTransactions)
     .where(
       and(
         scoped(financeTransactions, userId),
         eq(financeTransactions.status, 'cleared'),
-        lte(financeTransactions.day, toDay),
-        inArray(financeTransactions.accountId, ids),
+        or(...ranges(financeTransactions.accountId)),
       ),
     )
-    .groupBy(financeTransactions.accountId, financeTransactions.day, financeTransactions.kind)
+    .groupBy(financeTransactions.accountId)
     .all();
 
   const incoming = db
     .select({
       accountId: financeTransactions.transferAccountId,
-      day: financeTransactions.day,
-      totalCents: total,
+      totalCents: sql<number>`coalesce(sum(${financeTransactions.amountCents}), 0)`,
     })
     .from(financeTransactions)
     .where(
@@ -182,38 +212,23 @@ function movementTotals(
         scoped(financeTransactions, userId),
         eq(financeTransactions.status, 'cleared'),
         eq(financeTransactions.kind, 'transfer'),
-        lte(financeTransactions.day, toDay),
-        inArray(financeTransactions.transferAccountId, ids),
+        or(...ranges(financeTransactions.transferAccountId)),
       ),
     )
-    .groupBy(financeTransactions.transferAccountId, financeTransactions.day)
+    .groupBy(financeTransactions.transferAccountId)
     .all();
 
-  const movements: MovementTotal[] = [];
-  for (const row of single) {
-    const kind: FinanceTransactionKind = row.kind;
-    const side: MovementSide = kind === 'transfer' ? 'origin' : 'single';
-    movements.push({
-      accountId: row.accountId,
-      day: row.day,
-      kind,
-      side,
-      totalCents: row.totalCents,
-    });
+  for (const row of outgoing) {
+    totals.set(row.accountId, row.totalCents);
   }
   for (const row of incoming) {
     if (row.accountId === null) {
       continue;
     }
-    movements.push({
-      accountId: row.accountId,
-      day: row.day,
-      kind: 'transfer',
-      side: 'destination',
-      totalCents: row.totalCents,
-    });
+    const current = totals.get(row.accountId) ?? 0;
+    totals.set(row.accountId, addCents(current, row.totalCents));
   }
-  return movements;
+  return totals;
 }
 
 /** Dia do saldo mostrado: hoje, ou o dia do arquivamento quando ele já passou. */
@@ -224,14 +239,14 @@ function effectiveDay(row: FinanceAccountRow, today: string, timeZone: string): 
 
 function toAccount(
   row: FinanceAccountRow,
-  movements: readonly MovementTotal[],
+  totalCents: number,
   today: string,
   timeZone: string,
 ): FinanceAccount {
   const input = balanceInput(row, timeZone);
   const day = effectiveDay(row, today, timeZone);
-  const balanceCents = accountBalance(input, movements, day);
-  const card = row.kind === 'credit_card' ? cardDebt(input, movements, day) : null;
+  const balanceCents = accountBalanceFromTotal(input, totalCents, day);
+  const card = row.kind === 'credit_card' ? cardDebtFromBalance(input, balanceCents) : null;
   return {
     id: row.id,
     name: row.name,
@@ -332,8 +347,22 @@ export function createFinanceAccountsService(core: Core): FinanceAccountsService
 
   function detailOf(ctx: Ctx, row: FinanceAccountRow): FinanceAccount {
     const { today, timeZone } = todayOf(ctx);
-    const movements = movementTotals(db, ctx.userId, [row.id], effectiveDay(row, today, timeZone));
-    return toAccount(row, movements, today, timeZone);
+    const totals = signedTotalsByAccount(db, ctx.userId, [balanceWindow(row, today, timeZone)]);
+    return toAccount(row, totals.get(row.id) ?? 0, today, timeZone);
+  }
+
+  /** Contas com saldo numa leitura de agregados só: a lista e a reordenação inteira. */
+  function accountsOf(ctx: Ctx, rows: readonly FinanceAccountRow[]): FinanceAccount[] {
+    if (rows.length === 0) {
+      return [];
+    }
+    const { today, timeZone } = todayOf(ctx);
+    const totals = signedTotalsByAccount(
+      db,
+      ctx.userId,
+      rows.map((row) => balanceWindow(row, today, timeZone)),
+    );
+    return rows.map((row) => toAccount(row, totals.get(row.id) ?? 0, today, timeZone));
   }
 
   function assertPage(ctx: Ctx, pageId: string | null): void {
@@ -412,27 +441,10 @@ export function createFinanceAccountsService(core: Core): FinanceAccountsService
   return {
     list(ctx, query) {
       const includeArchived = query?.archived ?? false;
-      const { today, timeZone } = todayOf(ctx);
       const rows = liveAccountsInOrder(db, ctx.userId).filter(
         (row) => includeArchived || row.archivedAt === null,
       );
-      if (rows.length === 0) {
-        return { items: [] };
-      }
-      let maxDay = today;
-      for (const row of rows) {
-        const day = effectiveDay(row, today, timeZone);
-        if (day > maxDay) {
-          maxDay = day;
-        }
-      }
-      const movements = movementTotals(
-        db,
-        ctx.userId,
-        rows.map((row) => row.id),
-        maxDay,
-      );
-      return { items: rows.map((row) => toAccount(row, movements, today, timeZone)) };
+      return { items: accountsOf(ctx, rows) };
     },
 
     get(ctx, id) {
@@ -662,7 +674,7 @@ export function createFinanceAccountsService(core: Core): FinanceAccountsService
             ...live.map((row) => row.id).filter((id) => !given.has(id)),
           ];
           applyOrder(db, ctx.userId, ordered, ctx.now());
-          return { items: liveAccountsInOrder(db, ctx.userId).map((row) => detailOf(ctx, row)) };
+          return { items: accountsOf(ctx, liveAccountsInOrder(db, ctx.userId)) };
         },
       );
     },
@@ -679,8 +691,14 @@ export function createFinanceAccountsService(core: Core): FinanceAccountsService
       const { timeZone } = todayOf(ctx);
       // A diferença é calculada **no dia pedido**: o alvo vale para aquele dia, e os
       // movimentos posteriores continuam valendo (2.2).
-      const movements = movementTotals(db, ctx.userId, [row.id], input.day);
-      const current = accountBalance(balanceInput(row, timeZone), movements, input.day);
+      const totals = signedTotalsByAccount(db, ctx.userId, [
+        { accountId: row.id, fromDay: row.openingDay, toDay: input.day },
+      ]);
+      const current = accountBalanceFromTotal(
+        balanceInput(row, timeZone),
+        totals.get(row.id) ?? 0,
+        input.day,
+      );
       const difference = input.targetBalanceCents - current;
       if (!Number.isSafeInteger(difference)) {
         throw new ValidationError('Diferença de saldo inválida.');

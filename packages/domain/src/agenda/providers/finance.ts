@@ -30,8 +30,9 @@ import { compareAgendaOccurrences } from '../registry.ts';
  * orçamento são os do serviço: no máximo 400 itens da fonte, 1 500 candidatos agregados
  * (SEG-2-01), e a varredura de recorrências consome a fatia de trabalho da fonte.
  *
- * O valor da fatura é o que **falta pagar** (total das compras menos os pagamentos já
- * efetivados): fatura coberta por inteiro não vira item.
+ * O valor da fatura é o que **falta pagar**: o total líquido do mês (compras menos estornos
+ * lançados como receita no cartão, com piso zero — 2.4 e REV-5-22) menos os pagamentos já
+ * efetivados. Fatura coberta por inteiro não vira item.
  *
  * Transferência e ajuste não viram conta a pagar: o contrato do `meta` só conhece receita e
  * despesa (`kind`). Nenhum texto do usuário vai para log — só o id da recorrência.
@@ -291,17 +292,17 @@ export function createFinanceProvider(core: Core): AgendaProvider {
           for (let index = monthIndex(fromMonth); index <= monthIndex(toMonth); index += 1) {
             months.push(monthFromIndex(index));
           }
-          const purchases = db
+          const movements = db
             .select({
               accountId: financeTransactions.accountId,
               month: financeTransactions.statementMonth,
-              total: sql<number>`coalesce(sum(${financeTransactions.amountCents}), 0)`,
+              total: sql<number>`coalesce(sum(case when ${financeTransactions.kind} = 'expense' then ${financeTransactions.amountCents} else -${financeTransactions.amountCents} end), 0)`,
             })
             .from(financeTransactions)
             .where(
               and(
                 scoped(financeTransactions, ctx.userId),
-                eq(financeTransactions.kind, 'expense'),
+                inArray(financeTransactions.kind, ['expense', 'income']),
                 inArray(financeTransactions.accountId, cardIds),
                 inArray(financeTransactions.statementMonth, months),
               ),
@@ -327,8 +328,11 @@ export function createFinanceProvider(core: Core): AgendaProvider {
             .groupBy(financeTransactions.transferAccountId, financeTransactions.statementMonth)
             .all();
           const totals = new Map<string, number>();
-          for (const row of purchases) {
-            totals.set(`${row.accountId}|${row.month}`, row.total);
+          for (const row of movements) {
+            // Total **líquido** da fatura: o estorno (receita no cartão) abate as compras do
+            // mês dele, com o mesmo sinal da dívida, e nunca deixa a fatura negativa
+            // (2.4, REV-5-22). É a regra do total da fatura em `finance-transactions.ts`.
+            totals.set(`${row.accountId}|${row.month}`, Math.max(0, row.total));
           }
           const paidTotals = new Map<string, number>();
           for (const row of payments) {

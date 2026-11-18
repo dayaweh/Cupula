@@ -731,6 +731,70 @@ describe('avisos de finanças (fase 5, I2)', () => {
     expect(pendingOf('finance', card.id)).toEqual([]);
   });
 
+  it('não avisa fatura cujo estorno passou das compras (piso zero, REV-5-22)', () => {
+    const { card, categoryId } = financeFixture();
+    const income = createFinanceCategoriesService(core)
+      .list(ctx)
+      .items.flatMap((item) => [item, ...item.children])
+      .find((item) => item.kind === 'income' && item.name === 'Salário');
+    if (income === undefined) {
+      throw new Error('faltou a categoria Salário');
+    }
+    financeTransactions.create(ctx, {
+      kind: 'expense',
+      day: '2027-01-15',
+      amountCents: 10_000,
+      accountId: card.id,
+      categoryId,
+      description: 'Loja',
+    });
+    financeTransactions.create(ctx, {
+      kind: 'income',
+      day: '2027-01-16',
+      amountCents: 15_000,
+      accountId: card.id,
+      categoryId: income.id,
+      description: 'Devolução maior',
+    });
+
+    // A fatura fica em zero, e não em 10 000: nada a pagar, nada a avisar.
+    expect(refreshReminderHorizon(core, ctx)).toMatchObject({ created: 0 });
+    expect(pendingOf('finance', card.id)).toEqual([]);
+  });
+
+  it('abate o estorno do total da fatura: pagar o líquido dispensa o aviso', () => {
+    const { account, card, categoryId } = financeFixture();
+    const income = createFinanceCategoriesService(core)
+      .list(ctx)
+      .items.flatMap((item) => [item, ...item.children])
+      .find((item) => item.kind === 'income' && item.name === 'Salário');
+    if (income === undefined) {
+      throw new Error('faltou a categoria Salário');
+    }
+    financeTransactions.create(ctx, {
+      kind: 'expense',
+      day: '2027-01-15',
+      amountCents: 10_000,
+      accountId: card.id,
+      categoryId,
+      description: 'Loja',
+    });
+    financeTransactions.create(ctx, {
+      kind: 'income',
+      day: '2027-01-16',
+      amountCents: 3_000,
+      accountId: card.id,
+      categoryId: income.id,
+      description: 'Devolução',
+    });
+    expect(refreshReminderHorizon(core, ctx)).toMatchObject({ created: 1 });
+
+    // O que falta pagar é 7 000, e não 10 000: o pagamento do líquido fecha a fatura.
+    financeTransactions.payStatement(ctx, card.id, '2027-02', account.id, 7_000, '2027-01-15');
+    refreshReminderHorizon(core, ctx);
+    expect(pendingOf('finance', card.id)).toEqual([]);
+  });
+
   it('não avisa recorrência apagada: a pendente é descartada no disparo', () => {
     const { account, categoryId } = financeFixture();
     const bill = createBill(account.id, categoryId, {
