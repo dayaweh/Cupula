@@ -1,5 +1,11 @@
-import type { GoalHabitMetric, GoalKind, GoalSource, GoalStatus } from '@cupula/contracts';
-import { formatNumber, type MessageKey, type Translate } from '@cupula/i18n';
+import type {
+  GoalFinanceMetric,
+  GoalHabitMetric,
+  GoalKind,
+  GoalSource,
+  GoalStatus,
+} from '@cupula/contracts';
+import { formatCurrency, formatNumber, type MessageKey, type Translate } from '@cupula/i18n';
 import { useT } from '@cupula/i18n/react';
 import { Badge } from '@cupula/ui';
 import { CircleCheck, CircleDashed, TrendingDown, TrendingUp, type LucideIcon } from 'lucide-react';
@@ -57,6 +63,18 @@ const METRIC_LABELS = {
   days: 'goals.goals.metric.days',
 } as const satisfies Record<GoalHabitMetric, MessageKey>;
 
+/**
+ * Métrica da fonte `finance` (contrato da fase 5, 2.7): saldo somado das contas ou o que entrou
+ * líquido nelas desde o início da meta.
+ */
+const FINANCE_METRIC_LABELS = {
+  balance: 'goals.goals.finance.metric.balance',
+  saved: 'goals.goals.finance.metric.saved',
+} as const satisfies Record<GoalFinanceMetric, MessageKey>;
+
+/** Unidade fixa da meta financeira: os valores da fonte chegam em reais (2.7). */
+export const FINANCE_UNIT = 'R$';
+
 export function goalStatusText(status: GoalStatus, t: Translate): string {
   return t(STATUS_LABELS[status]);
 }
@@ -71,6 +89,11 @@ export function goalSourceText(source: GoalSource, t: Translate): string {
 
 export function goalMetricText(metric: GoalHabitMetric, t: Translate): string {
   return t(METRIC_LABELS[metric]);
+}
+
+/** Rótulo da métrica de finanças (`balance` | `saved`). */
+export function goalFinanceMetricText(metric: GoalFinanceMetric, t: Translate): string {
+  return t(FINANCE_METRIC_LABELS[metric]);
 }
 
 export interface GoalStatusBadgeProps {
@@ -98,6 +121,23 @@ export function percentText(percent: number): string {
 export function valueText(value: number, unit: string | null): string {
   const number = formatNumber(value, { maximumFractionDigits: 4 });
   return unit === null || unit.trim().length === 0 ? number : `${number} ${unit}`;
+}
+
+/**
+ * Centavos de um valor de meta em reais. A meta guarda reais (`target_value`, com até 4
+ * casas) e a fonte financeira converte os centavos das contas na leitura (2.7); a tela faz o
+ * caminho de volta só para formatar com `formatCurrency`, que exige inteiro.
+ */
+export function goalCents(value: number): number {
+  return Math.round(value * 100);
+}
+
+/**
+ * Valor da meta para leitura: moeda nas metas em reais (`formatCurrency`, contrato da fase 5,
+ * 7.3) e `valor unidade` nas demais. Contas, alvo e o eixo do gráfico usam o mesmo formato.
+ */
+export function goalValueText(value: number, unit: string | null): string {
+  return unit === FINANCE_UNIT ? formatCurrency(goalCents(value)) : valueText(value, unit);
 }
 
 const DAY_FORMAT = new Intl.DateTimeFormat('pt-BR', {

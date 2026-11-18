@@ -2881,6 +2881,7 @@ export const ptBR = {
         moveDown: 'Mover {title} para baixo',
         archived: 'Arquivada',
         habitRemoved: 'Hábito removido',
+        financeAccountWarning: 'Conta removida ou arquivada',
       },
       form: {
         createTitle: 'Nova meta',
@@ -3063,6 +3064,52 @@ export const ptBR = {
         title: 'Apagar a meta?',
         description: '"{title}" sai da lista; dá para desfazer pelo aviso.',
         confirm: 'Apagar meta',
+      },
+      /*
+       * Meta financeira (contrato da fase 5, seções 2.7 e I3). Bloco próprio, só acréscimos:
+       * a fonte lê o saldo de uma ou mais contas e o resto do progresso é o da fase 4.
+       */
+      finance: {
+        metric: {
+          balance: 'Saldo das contas',
+          saved: 'Só o que entrou desde o início',
+        },
+        metricLabel: 'O que contar',
+        metricHint:
+          'Saldo das contas: o saldo de hoje. Só o que entrou: o que chegou líquido desde o início da meta.',
+        kindFixed: 'Meta financeira é sempre numérica.',
+        numericOnly:
+          'Meta financeira só pode ser numérica. Escolha a fonte manual ou volte para numérica.',
+        sourceHint: 'Por finanças: o valor vem do saldo das contas escolhidas.',
+        startHint:
+          'O progresso começa do zero e acompanha as contas; não há valor inicial para digitar.',
+        targetValue: 'Valor alvo em reais',
+        targetHint: 'Use reais com vírgula nos centavos: 10.000,00.',
+        targetPlaceholder: '10.000,00',
+        targetInvalid: 'Use um valor em reais, como 10.000,00.',
+        accounts: 'Contas',
+        accountsHint:
+          'Escolha uma ou mais contas abertas. O saldo delas soma o progresso; contas de cartão não entram.',
+        accountsSearch: 'Buscar conta',
+        accountsNoMatch: 'Nenhuma conta com esse nome.',
+        accountsLoading: 'Carregando contas…',
+        accountsFailed: 'Não deu para carregar as contas.',
+        accountsEmpty: 'Nenhuma conta de finanças ainda. Crie a primeira em Finanças › Contas.',
+        accountsRequired: 'Escolha ao menos uma conta.',
+        accountsLimit: 'Escolha no máximo {max} contas.',
+        accountArchived: 'Arquivada',
+        accountRemoved: 'Conta removida',
+        openAccounts: 'Abrir Contas',
+        detail: {
+          title: 'Contas da meta',
+          description: 'Esta meta soma o saldo das contas ligadas.',
+          descriptionMetric: 'O que conta: {metric}.',
+          noAccounts: 'Nenhuma conta ligada no momento.',
+          noManualCheckin: 'O progresso vem das contas; não há registro manual.',
+          warning: 'Conta removida ou arquivada',
+          warningDescription:
+            'Uma conta ligada a esta meta foi removida ou arquivada. O progresso continua com as outras contas, e o caminho para ajustar é Finanças › Contas.',
+        },
       },
     },
   },

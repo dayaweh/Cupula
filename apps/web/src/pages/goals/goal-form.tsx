@@ -1,7 +1,10 @@
 import {
+  GOAL_FINANCE_ACCOUNTS_MAX,
+  GOAL_FINANCE_METRICS,
   LIMITS,
   type Goal,
   type GoalCreateInput,
+  type GoalFinanceMetric,
   type GoalHabitMetric,
   type GoalKind,
   type GoalSource,
@@ -11,6 +14,7 @@ import { formatDateTime } from '@cupula/i18n';
 import { useT } from '@cupula/i18n/react';
 import {
   Button,
+  Checkbox,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -28,6 +32,7 @@ import {
 } from '@cupula/ui';
 import { TriangleAlert } from 'lucide-react';
 import { useId, useState, type SyntheticEvent } from 'react';
+import { Link } from 'react-router';
 import { useHabits } from '../../api/habits-hooks.ts';
 import { useLifeAreas } from '../../api/hooks.ts';
 import { useErrorToast } from '../../api/feedback.ts';
@@ -35,11 +40,17 @@ import { getGoal, isGoalConflict } from '../../api/goals.ts';
 import { useCreateGoal, useUpdateGoal } from '../../api/goals-hooks.ts';
 import { usePage } from '../../api/notes-hooks.ts';
 import { NotePickerDialog, type NoteTarget } from '../calendar/note-picker.tsx';
+import { accountKindLabel } from '../finance/finance-labels.ts';
+import { formatBrlInput, parseBrl } from '../finance/money-input.ts';
+import { useGoalFinanceAccounts } from './goal-finance-accounts.ts';
 import { useUserTimeZone } from './habit-time-zone.ts';
 import {
+  FINANCE_UNIT,
   KINDS,
+  goalFinanceMetricText,
   goalKindText,
   goalMetricText,
+  goalSourceText,
   isGoalDay,
   parseGoalNumber,
   todayDay,
@@ -85,6 +96,10 @@ interface Draft {
   readonly source: GoalSource;
   readonly habitId: string;
   readonly habitMetric: GoalHabitMetric;
+  /** Métrica da fonte `finance` (2.7 da fase 5); só vale com `source = finance`. */
+  readonly financeMetric: GoalFinanceMetric;
+  /** Contas ligadas à fonte `finance`, na ordem em que foram escolhidas. */
+  readonly financeAccountIds: readonly string[];
   readonly startDay: string;
   readonly dueDay: string;
   /** Nota ligada (`page_id`), vazia quando não há vínculo (I5). */
@@ -98,6 +113,7 @@ interface DraftErrors {
   source?: string;
   habit?: string;
   metric?: string;
+  financeAccounts?: string;
   startDay?: string;
   dueDay?: string;
 }
@@ -115,26 +131,46 @@ function draftOf(goal: Goal | null, today: string): Draft {
       source: 'manual',
       habitId: '',
       habitMetric: 'sum',
+      financeMetric: 'balance',
+      financeAccountIds: [],
       startDay: today,
       dueDay: '',
       pageId: '',
     };
   }
+  /*
+   * Meta financeira guarda o alvo em reais, e o campo digita reais com vírgula pelo mesmo
+   * `parseBrl` de Finanças (2.1 da fase 5): o texto de volta sai do `formatBrlInput`, para a
+   * edição não trocar o número.
+   */
+  const finance = goal.source === 'finance';
   return {
     title: goal.title,
     description: goal.description ?? '',
     lifeAreaId: goal.lifeAreaId ?? '',
     kind: goal.kind,
-    unit: goal.unit ?? '',
+    unit: finance ? FINANCE_UNIT : (goal.unit ?? ''),
     startValueText: goal.startValue === null ? '' : String(goal.startValue),
-    targetValueText: goal.targetValue === null ? '' : String(goal.targetValue),
+    targetValueText:
+      goal.targetValue === null
+        ? ''
+        : finance
+          ? formatBrlInput(Math.round(goal.targetValue * 100))
+          : String(goal.targetValue),
     source: goal.source,
     habitId: goal.habitId ?? '',
     habitMetric: goal.habitMetric ?? 'sum',
+    financeMetric: goal.financeMetric ?? 'balance',
+    financeAccountIds: [...goal.financeAccountIds],
     startDay: goal.startDay,
     dueDay: goal.dueDay ?? '',
     pageId: goal.pageId ?? '',
   };
+}
+
+/** Mesmas contas, em qualquer ordem: o vínculo da meta não depende da ordem da escolha. */
+function sameIds(left: readonly string[], right: readonly string[]): boolean {
+  return left.length === right.length && left.every((id) => right.includes(id));
 }
 
 /** Diálogo controlado: quem abre decide o que fazer com a meta salva. */
@@ -180,6 +216,7 @@ function GoalFormBody({ goal, onOpenChange, onSaved, onReloaded }: GoalFormBodyP
   const update = useUpdateGoal();
   const areas = useLifeAreas();
   const habits = useHabits(true);
+  const accounts = useGoalFinanceAccounts(true);
   const timeZone = useUserTimeZone();
 
   const baseId = useId();
@@ -190,6 +227,7 @@ function GoalFormBody({ goal, onOpenChange, onSaved, onReloaded }: GoalFormBodyP
   const [conflictBusy, setConflictBusy] = useState<ConflictAction | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickedTitle, setPickedTitle] = useState<string | null>(null);
+  const [accountSearch, setAccountSearch] = useState('');
 
   // O título da nota ligada: a pessoa precisa saber o que está ligado (I5).
   const page = usePage(draft.pageId);
@@ -200,6 +238,31 @@ function GoalFormBody({ goal, onOpenChange, onSaved, onReloaded }: GoalFormBodyP
   const areaItems = areas.data?.items ?? [];
   const numeric = draft.kind === 'numeric';
   const habitSource = draft.source === 'habit';
+  const financeSource = draft.source === 'finance';
+
+  /*
+   * Contas da meta financeira (2.7 da fase 5): só entram as abertas e que não são cartão. A
+   * conta arquivada ou apagada que já estava ligada continua visível (e marcada) para a edição
+   * não desfazer o vínculo em silêncio — o detalhe mostra o aviso e o caminho para Contas.
+   */
+  const accountItems = accounts.data?.items ?? [];
+  const accountIds = new Set(accountItems.map((account) => account.id));
+  const accountChoices = accountItems.filter(
+    (account) => account.archivedAt === null && account.kind !== 'credit_card',
+  );
+  const search = accountSearch.trim().toLocaleLowerCase('pt-BR');
+  const visibleAccounts =
+    search.length === 0
+      ? accountChoices
+      : accountChoices.filter((account) =>
+          account.name.toLocaleLowerCase('pt-BR').includes(search),
+        );
+  const archivedLinks = accountItems.filter(
+    (account) => account.archivedAt !== null && draft.financeAccountIds.includes(account.id),
+  );
+  const removedLinks = draft.financeAccountIds.filter((id) => !accountIds.has(id));
+
+  const selectedAccounts = new Set(draft.financeAccountIds);
 
   /*
    * O hábito de uma meta antiga pode ter sido removido: ele continua escolhível para a
@@ -213,8 +276,66 @@ function GoalFormBody({ goal, onOpenChange, onSaved, onReloaded }: GoalFormBodyP
     setDraft((current) => ({ ...current, ...next }));
   };
 
-  const startValue = parseGoalNumber(draft.startValueText);
-  const targetValue = parseGoalNumber(draft.targetValueText);
+  const toggleAccount = (accountId: string, checked: boolean) => {
+    patch({
+      financeAccountIds: checked
+        ? [...draft.financeAccountIds, accountId]
+        : draft.financeAccountIds.filter((id) => id !== accountId),
+    });
+  };
+
+  /** Reais digitados num campo de meta comum (`600`) viram o texto de moeda (`600,00`). */
+  const toMoneyText = (text: string): string => {
+    const value = parseGoalNumber(text);
+    return value === null ? '' : formatBrlInput(Math.round(value * 100));
+  };
+
+  /** Caminho de volta ao trocar para uma fonte que não é de finanças (`10.000,00` → `10000`). */
+  const toNumberText = (text: string): string => {
+    const cents = parseBrl(text);
+    return cents === null ? '' : String(cents / 100);
+  };
+
+  /**
+   * Troca de fonte com o alvo convertido junto: entrar em finanças fixa `numeric` e "R$",
+   * sair devolve o número simples que as outras fontes leem. A conversão evita obrigar a
+   * pessoa a redigitar o valor só por causa da fonte.
+   */
+  const changeSource = (source: GoalSource) => {
+    setErrors({});
+    if (source === 'finance') {
+      patch({
+        source,
+        kind: 'numeric',
+        unit: FINANCE_UNIT,
+        startValueText: '0',
+        targetValueText: toMoneyText(draft.targetValueText),
+      });
+      return;
+    }
+    patch({
+      source,
+      targetValueText: financeSource ? toNumberText(draft.targetValueText) : draft.targetValueText,
+    });
+  };
+
+  /*
+   * Valor alvo: em reais, lido pelo `parseBrl` único de Finanças (2.1 e 2.7 da fase 5). A meta
+   * guarda reais; o texto digitado é convertido para centavos e de volta, sem `parseFloat`.
+   * O valor inicial da meta financeira é zero (o progresso vem das contas); numa edição, o
+   * que estiver gravado é preservado para a tela não reescrever dado que ela não mostra.
+   */
+  const targetCents = financeSource ? parseBrl(draft.targetValueText) : null;
+  const startValue = financeSource
+    ? goal !== null && goal.source === 'finance'
+      ? (goal.startValue ?? 0)
+      : 0
+    : parseGoalNumber(draft.startValueText);
+  const targetValue = financeSource
+    ? targetCents === null
+      ? null
+      : targetCents / 100
+    : parseGoalNumber(draft.targetValueText);
   const reduction =
     numeric && startValue !== null && targetValue !== null && targetValue < startValue;
 
@@ -227,15 +348,20 @@ function GoalFormBody({ goal, onOpenChange, onSaved, onReloaded }: GoalFormBodyP
       found.startDay = t('goals.goals.form.startDayRequired');
     }
     if (numeric) {
-      if (draft.startValueText.trim().length === 0) {
-        found.startValue = t('goals.goals.form.startValueRequired');
-      } else if (startValue === null) {
-        found.startValue = t('goals.goals.form.valueInvalid');
+      // A meta financeira não pede valor inicial: o progresso vem das contas (2.7).
+      if (!financeSource) {
+        if (draft.startValueText.trim().length === 0) {
+          found.startValue = t('goals.goals.form.startValueRequired');
+        } else if (startValue === null) {
+          found.startValue = t('goals.goals.form.valueInvalid');
+        }
       }
       if (draft.targetValueText.trim().length === 0) {
         found.targetValue = t('goals.goals.form.targetValueRequired');
       } else if (targetValue === null) {
-        found.targetValue = t('goals.goals.form.valueInvalid');
+        found.targetValue = financeSource
+          ? t('goals.goals.finance.targetInvalid')
+          : t('goals.goals.form.valueInvalid');
       } else if (startValue !== null && targetValue === startValue) {
         found.targetValue = t('goals.goals.form.sameValue');
       }
@@ -243,6 +369,16 @@ function GoalFormBody({ goal, onOpenChange, onSaved, onReloaded }: GoalFormBodyP
     if (habitSource) {
       if (!numeric) found.source = t('goals.goals.form.sourceHabitNumericOnly');
       if (draft.habitId.length === 0) found.habit = t('goals.goals.form.habitRequired');
+    }
+    if (financeSource) {
+      if (!numeric) found.source = t('goals.goals.finance.numericOnly');
+      if (draft.financeAccountIds.length === 0) {
+        found.financeAccounts = t('goals.goals.finance.accountsRequired');
+      } else if (draft.financeAccountIds.length > GOAL_FINANCE_ACCOUNTS_MAX) {
+        found.financeAccounts = t('goals.goals.finance.accountsLimit', {
+          max: GOAL_FINANCE_ACCOUNTS_MAX,
+        });
+      }
     }
     if (draft.dueDay.length > 0) {
       if (!isGoalDay(draft.dueDay)) {
@@ -264,12 +400,31 @@ function GoalFormBody({ goal, onOpenChange, onSaved, onReloaded }: GoalFormBodyP
      * a conversão para manual é a ação explícita do detalhe.
      */
     const keepRemovedHabit = goal !== null && habitSource && habitMissing;
+    /*
+     * Conta apagada não pode ser reenviada (o serviço responde 404 em 6.2). Quando a seleção
+     * não mudou, o campo fica de fora e o servidor preserva o vínculo — é o que mantém o
+     * aviso de "conta removida" visível. Mudou a seleção, vão só as contas que ainda existem.
+     */
+    const keepFinanceLinks =
+      goal !== null &&
+      financeSource &&
+      goal.source === 'finance' &&
+      sameIds(draft.financeAccountIds, goal.financeAccountIds);
+    const financeAccountIds = financeSource
+      ? draft.financeAccountIds.filter((id) => accountIds.has(id))
+      : null;
     return {
       title: draft.title.trim(),
       description: draft.description.trim().length === 0 ? null : draft.description.trim(),
       lifeAreaId: draft.lifeAreaId.length === 0 ? null : draft.lifeAreaId,
       kind: draft.kind,
-      unit: numeric ? (draft.unit.trim().length === 0 ? null : draft.unit.trim()) : null,
+      unit: numeric
+        ? financeSource
+          ? FINANCE_UNIT
+          : draft.unit.trim().length === 0
+            ? null
+            : draft.unit.trim()
+        : null,
       startValue: numeric ? startValue : null,
       targetValue: numeric ? targetValue : null,
       source: draft.source,
@@ -279,6 +434,8 @@ function GoalFormBody({ goal, onOpenChange, onSaved, onReloaded }: GoalFormBodyP
             habitId: habitSource ? draft.habitId : null,
             habitMetric: habitSource ? draft.habitMetric : null,
           }),
+      financeMetric: financeSource ? draft.financeMetric : null,
+      ...(keepFinanceLinks ? {} : { financeAccountIds }),
       startDay: draft.startDay,
       dueDay: draft.dueDay.length === 0 ? null : draft.dueDay,
       pageId: draft.pageId.length === 0 ? null : draft.pageId,
@@ -463,7 +620,7 @@ function GoalFormBody({ goal, onOpenChange, onSaved, onReloaded }: GoalFormBodyP
             <RadioGroup
               orientation="vertical"
               value={draft.kind}
-              disabled={busy}
+              disabled={busy || financeSource}
               onValueChange={(value) => {
                 if (value === 'numeric' || value === 'boolean' || value === 'milestones') {
                   patch({ kind: value });
@@ -482,58 +639,93 @@ function GoalFormBody({ goal, onOpenChange, onSaved, onReloaded }: GoalFormBodyP
                 );
               })}
             </RadioGroup>
-            <p className="text-sm text-ink-3">{t('goals.goals.form.kindHint')}</p>
+            <p className="text-sm text-ink-3">
+              {financeSource ? t('goals.goals.finance.kindFixed') : t('goals.goals.form.kindHint')}
+            </p>
           </fieldset>
         </div>
 
         {numeric ? (
-          <div className="grid gap-3">
-            <div className="grid gap-3 sm:grid-cols-3">
-              <Field label={t('goals.goals.form.unit')} hint={t('goals.goals.form.optional')}>
-                <Input
-                  value={draft.unit}
-                  maxLength={LIMITS.unit}
-                  dir="auto"
-                  placeholder={t('goals.goals.form.unitPlaceholder')}
-                  disabled={busy}
-                  onChange={(event) => {
-                    patch({ unit: event.target.value });
-                  }}
-                />
-              </Field>
-              <Field label={t('goals.goals.form.startValue')} error={errors.startValue} required>
-                <Input
-                  inputMode="decimal"
-                  value={draft.startValueText}
-                  placeholder={t('goals.goals.form.startValuePlaceholder')}
-                  disabled={busy}
-                  onChange={(event) => {
-                    patch({ startValueText: event.target.value });
-                  }}
-                />
-              </Field>
-              <Field label={t('goals.goals.form.targetValue')} error={errors.targetValue} required>
-                <Input
-                  inputMode="decimal"
-                  value={draft.targetValueText}
-                  placeholder={t('goals.goals.form.targetValuePlaceholder')}
-                  disabled={busy}
-                  onChange={(event) => {
-                    patch({ targetValueText: event.target.value });
-                  }}
-                />
-              </Field>
+          financeSource ? (
+            <div className="grid gap-3">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label={t('goals.goals.form.unit')}>
+                  <Input value={FINANCE_UNIT} readOnly />
+                </Field>
+                <Field
+                  label={t('goals.goals.finance.targetValue')}
+                  help={t('goals.goals.finance.targetHint')}
+                  error={errors.targetValue}
+                  required
+                >
+                  <Input
+                    inputMode="decimal"
+                    value={draft.targetValueText}
+                    placeholder={t('goals.goals.finance.targetPlaceholder')}
+                    disabled={busy}
+                    onChange={(event) => {
+                      patch({ targetValueText: event.target.value });
+                    }}
+                  />
+                </Field>
+              </div>
+              <p className="text-sm text-ink-3">{t('goals.goals.finance.startHint')}</p>
             </div>
-            <p className="text-sm text-ink-3">
-              {reduction ? t('goals.goals.form.reduction') : t('goals.goals.form.targetHint')}
-            </p>
-          </div>
+          ) : (
+            <div className="grid gap-3">
+              <div className="grid gap-3 sm:grid-cols-3">
+                <Field label={t('goals.goals.form.unit')} hint={t('goals.goals.form.optional')}>
+                  <Input
+                    value={draft.unit}
+                    maxLength={LIMITS.unit}
+                    dir="auto"
+                    placeholder={t('goals.goals.form.unitPlaceholder')}
+                    disabled={busy}
+                    onChange={(event) => {
+                      patch({ unit: event.target.value });
+                    }}
+                  />
+                </Field>
+                <Field label={t('goals.goals.form.startValue')} error={errors.startValue} required>
+                  <Input
+                    inputMode="decimal"
+                    value={draft.startValueText}
+                    placeholder={t('goals.goals.form.startValuePlaceholder')}
+                    disabled={busy}
+                    onChange={(event) => {
+                      patch({ startValueText: event.target.value });
+                    }}
+                  />
+                </Field>
+                <Field
+                  label={t('goals.goals.form.targetValue')}
+                  error={errors.targetValue}
+                  required
+                >
+                  <Input
+                    inputMode="decimal"
+                    value={draft.targetValueText}
+                    placeholder={t('goals.goals.form.targetValuePlaceholder')}
+                    disabled={busy}
+                    onChange={(event) => {
+                      patch({ targetValueText: event.target.value });
+                    }}
+                  />
+                </Field>
+              </div>
+              <p className="text-sm text-ink-3">
+                {reduction ? t('goals.goals.form.reduction') : t('goals.goals.form.targetHint')}
+              </p>
+            </div>
+          )
         ) : null}
 
         <div className="grid gap-3 sm:grid-cols-2">
           <Field
             label={t('goals.goals.form.source')}
-            help={t('goals.goals.form.sourceHint')}
+            help={
+              financeSource ? t('goals.goals.finance.sourceHint') : t('goals.goals.form.sourceHint')
+            }
             error={errors.source}
           >
             <Select
@@ -541,11 +733,14 @@ function GoalFormBody({ goal, onOpenChange, onSaved, onReloaded }: GoalFormBodyP
               disabled={busy}
               onChange={(event) => {
                 const value = event.target.value;
-                if (value === 'manual' || value === 'habit') patch({ source: value });
+                if (value === 'manual' || value === 'habit' || value === 'finance') {
+                  changeSource(value);
+                }
               }}
             >
               <option value="manual">{t('goals.goals.source.manual')}</option>
               <option value="habit">{t('goals.goals.source.habit')}</option>
+              <option value="finance">{goalSourceText('finance', t)}</option>
             </Select>
           </Field>
 
@@ -561,6 +756,30 @@ function GoalFormBody({ goal, onOpenChange, onSaved, onReloaded }: GoalFormBodyP
               >
                 <option value="sum">{goalMetricText('sum', t)}</option>
                 <option value="days">{goalMetricText('days', t)}</option>
+              </Select>
+            </Field>
+          ) : null}
+
+          {financeSource && numeric ? (
+            <Field
+              label={t('goals.goals.finance.metricLabel')}
+              help={t('goals.goals.finance.metricHint')}
+            >
+              <Select
+                value={draft.financeMetric}
+                disabled={busy}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  if (GOAL_FINANCE_METRICS.some((metric) => metric === value)) {
+                    patch({ financeMetric: value as GoalFinanceMetric });
+                  }
+                }}
+              >
+                {GOAL_FINANCE_METRICS.map((metric) => (
+                  <option key={metric} value={metric}>
+                    {goalFinanceMetricText(metric, t)}
+                  </option>
+                ))}
               </Select>
             </Field>
           ) : null}
@@ -590,6 +809,124 @@ function GoalFormBody({ goal, onOpenChange, onSaved, onReloaded }: GoalFormBodyP
               ))}
             </Select>
           </Field>
+        ) : null}
+
+        {financeSource && numeric ? (
+          <fieldset className="grid min-w-0 gap-2 rounded-lg border border-line bg-surface-2 p-3">
+            <legend className="px-1 text-md font-medium text-ink">
+              {t('goals.goals.finance.accounts')}
+            </legend>
+            <p className="text-sm text-ink-3">{t('goals.goals.finance.accountsHint')}</p>
+            {accounts.isPending ? (
+              <p role="status" className="text-sm text-ink-3">
+                {t('goals.goals.finance.accountsLoading')}
+              </p>
+            ) : accounts.isError ? (
+              <p role="alert" className="text-sm font-medium text-danger-ink">
+                {t('goals.goals.finance.accountsFailed')}
+              </p>
+            ) : accountChoices.length === 0 &&
+              archivedLinks.length === 0 &&
+              removedLinks.length === 0 ? (
+              <div className="grid gap-2">
+                <p className="text-sm text-ink-3">{t('goals.goals.finance.accountsEmpty')}</p>
+                <div>
+                  <Button asChild size="sm" variant="secondary" className="max-sm:min-h-11">
+                    <Link to="/financas/contas">{t('goals.goals.finance.openAccounts')}</Link>
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <div className="grid min-w-0 gap-2">
+                {accountChoices.length === 0 ? null : (
+                  <>
+                    <Input
+                      type="search"
+                      aria-label={t('goals.goals.finance.accountsSearch')}
+                      placeholder={t('goals.goals.finance.accountsSearch')}
+                      value={accountSearch}
+                      disabled={busy}
+                      onChange={(event) => {
+                        setAccountSearch(event.target.value);
+                      }}
+                    />
+                    {visibleAccounts.length === 0 ? (
+                      <p className="text-sm text-ink-3">
+                        {t('goals.goals.finance.accountsNoMatch')}
+                      </p>
+                    ) : (
+                      <ul className="grid min-w-0 gap-0.5">
+                        {visibleAccounts.map((account) => {
+                          const id = `${baseId}-conta-${account.id}`;
+                          return (
+                            <li key={account.id} className="flex min-w-0 items-center gap-2">
+                              <Checkbox
+                                id={id}
+                                checked={selectedAccounts.has(account.id)}
+                                disabled={busy}
+                                onCheckedChange={(state) => {
+                                  toggleAccount(account.id, state === true);
+                                }}
+                              />
+                              <Label
+                                htmlFor={id}
+                                className="flex min-h-11 min-w-0 flex-1 items-center gap-2 font-normal"
+                              >
+                                <bdi className="min-w-0 truncate">{account.name}</bdi>
+                                <span className="text-xs text-ink-3">
+                                  {accountKindLabel(account.kind, t)}
+                                </span>
+                              </Label>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </>
+                )}
+                {archivedLinks.length === 0 && removedLinks.length === 0 ? null : (
+                  <ul className="grid min-w-0 gap-0.5">
+                    {archivedLinks.map((account) => {
+                      const id = `${baseId}-conta-arquivada-${account.id}`;
+                      return (
+                        <li key={account.id} className="flex min-w-0 items-center gap-2">
+                          <Checkbox id={id} checked disabled />
+                          <Label
+                            htmlFor={id}
+                            className="flex min-h-11 min-w-0 flex-1 items-center gap-2 font-normal text-ink-3"
+                          >
+                            <bdi className="min-w-0 truncate">{account.name}</bdi>
+                            <span className="text-xs">
+                              {t('goals.goals.finance.accountArchived')}
+                            </span>
+                          </Label>
+                        </li>
+                      );
+                    })}
+                    {removedLinks.map((accountId, index) => {
+                      const id = `${baseId}-conta-removida-${String(index)}`;
+                      return (
+                        <li key={accountId} className="flex min-w-0 items-center gap-2">
+                          <Checkbox id={id} checked disabled />
+                          <Label
+                            htmlFor={id}
+                            className="flex min-h-11 min-w-0 flex-1 items-center font-normal text-ink-3"
+                          >
+                            {t('goals.goals.finance.accountRemoved')}
+                          </Label>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            )}
+            {errors.financeAccounts ? (
+              <p role="alert" className="text-sm font-medium text-danger-ink">
+                {errors.financeAccounts}
+              </p>
+            ) : null}
+          </fieldset>
         ) : null}
 
         <div className="grid gap-3 sm:grid-cols-2">

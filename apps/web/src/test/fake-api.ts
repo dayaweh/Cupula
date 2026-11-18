@@ -7134,6 +7134,15 @@ export class FakeApi {
         if (data.pageId !== undefined && data.pageId !== null && !this.#alive(data.pageId)) {
           return fail(404, 'not_found', 'Página não encontrada.');
         }
+        // Conta da fonte `finance`: apagada ou de outro dono responde 404, como no servidor
+        // (2.7 e 6.2); a arquivada continua válida, só dispara o aviso na meta.
+        if (data.financeAccountIds !== undefined && data.financeAccountIds !== null) {
+          for (const accountId of data.financeAccountIds) {
+            if (this.#financeAccountRecord(accountId) === undefined) {
+              return fail(404, 'not_found', 'Conta não encontrada.');
+            }
+          }
+        }
         const nextStartDay = data.startDay ?? record.startDay;
         const nextDueDay = data.dueDay !== undefined ? data.dueDay : record.dueDay;
         if (nextDueDay !== null && nextDueDay < nextStartDay) {

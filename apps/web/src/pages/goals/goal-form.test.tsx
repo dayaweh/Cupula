@@ -144,6 +144,126 @@ describe('formulário de meta', () => {
     expect(api.callsTo('POST', '/goals')[0]?.body).toMatchObject({ pageId: page.id });
   });
 
+  it('cria a meta financeira com duas contas e o alvo em reais (REV-5-02)', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    api.now = Date.now();
+    const savings = api.addFinanceAccount('Poupança', 'savings', {
+      openingBalanceCents: 250_000,
+    });
+    const investment = api.addFinanceAccount('Reserva CDB', 'investment');
+    // Cartão e conta arquivada existem, mas não são oferecidos como escolha (2.7).
+    api.addFinanceAccount('Visa', 'credit_card');
+    api.addFinanceAccount('Conta antiga', 'checking', { archivedAt: api.now });
+    api.addGoal('Rascunho existente', { startDay: todayKey(Date.now()) });
+    renderList(api);
+
+    await user.click(await screen.findByRole('button', { name: 'Nova meta' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText('Título'), 'Reserva de emergência');
+    await user.selectOptions(within(dialog).getByLabelText('Fonte do progresso'), 'finance');
+
+    // Tipo fixo em numérica e unidade fixa em reais.
+    expect(within(dialog).getByRole('radio', { name: 'Numérica' })).toBeChecked();
+    expect(within(dialog).getByLabelText('Unidade')).toHaveValue('R$');
+
+    await user.type(within(dialog).getByLabelText('Valor alvo em reais'), '10.000,00');
+    expect(within(dialog).queryByRole('checkbox', { name: /Visa/ })).toBeNull();
+    expect(within(dialog).queryByRole('checkbox', { name: /Conta antiga/ })).toBeNull();
+
+    await user.click(within(dialog).getByRole('checkbox', { name: /Poupança/ }));
+    await user.click(await within(dialog).findByRole('checkbox', { name: /Reserva CDB/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+
+    expect(await screen.findByText('Meta criada')).toBeVisible();
+    expect(api.callsTo('POST', '/goals')[0]?.body).toMatchObject({
+      title: 'Reserva de emergência',
+      kind: 'numeric',
+      source: 'finance',
+      financeMetric: 'balance',
+      financeAccountIds: [savings.id, investment.id],
+      unit: 'R$',
+      startValue: 0,
+      targetValue: 10_000,
+    });
+    expect(await screen.findByRole('link', { name: 'Reserva de emergência' })).toBeVisible();
+    // A conta Poupança já tinha R$ 2.500,00: o saldo da fonte é o valor atual (2.7).
+    expect(screen.getByText('R$ 2.500,00 de R$ 10.000,00')).toBeVisible();
+  });
+
+  it('edita a métrica e as contas de uma meta financeira', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    api.now = Date.now();
+    const savings = api.addFinanceAccount('Poupança', 'savings', {
+      openingBalanceCents: 500_000,
+    });
+    const investment = api.addFinanceAccount('Reserva CDB', 'investment');
+    const goal = api.addGoal('Reserva de emergência', {
+      source: 'finance',
+      financeMetric: 'balance',
+      financeAccountIds: [savings.id, investment.id],
+      unit: 'R$',
+      startValue: 0,
+      targetValue: 10_000,
+      startDay: todayKey(Date.now()),
+    });
+    renderList(api);
+
+    await user.click(await screen.findByRole('button', { name: 'Editar Reserva de emergência' }));
+    const dialog = await screen.findByRole('dialog');
+    // O alvo volta para o campo no formato de moeda de Finanças, sem trocar o número.
+    expect(within(dialog).getByLabelText('Valor alvo em reais')).toHaveValue('10.000,00');
+
+    await user.selectOptions(within(dialog).getByLabelText('O que contar'), 'saved');
+    await user.click(await within(dialog).findByRole('checkbox', { name: /Reserva CDB/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+
+    expect(await screen.findByText('Meta salva')).toBeVisible();
+    expect(api.callsTo('PATCH', `/goals/${goal.id}`)[0]?.body).toMatchObject({
+      source: 'finance',
+      financeMetric: 'saved',
+      financeAccountIds: [savings.id],
+      unit: 'R$',
+      targetValue: 10_000,
+    });
+  });
+
+  it('preserva o vínculo da conta removida quando só o título muda', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    api.now = Date.now();
+    const savings = api.addFinanceAccount('Poupança', 'savings');
+    const archived = api.addFinanceAccount('Conta antiga', 'checking', { archivedAt: api.now });
+    const goal = api.addGoal('Reserva de emergência', {
+      source: 'finance',
+      financeMetric: 'balance',
+      financeAccountIds: [savings.id, archived.id],
+      unit: 'R$',
+      startValue: 0,
+      targetValue: 10_000,
+      startDay: todayKey(Date.now()),
+    });
+    renderList(api);
+
+    await user.click(await screen.findByRole('button', { name: 'Editar Reserva de emergência' }));
+    const dialog = await screen.findByRole('dialog');
+    // A conta arquivada continua marcada, mas não pode ser trocada por aqui (2.7).
+    const archivedBox = await within(dialog).findByRole('checkbox', { name: /Conta antiga/ });
+    expect(archivedBox).toBeChecked();
+    expect(archivedBox).toBeDisabled();
+
+    const title = within(dialog).getByLabelText('Título');
+    await user.clear(title);
+    await user.type(title, 'Reserva de emergência maior');
+    await user.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+
+    expect(await screen.findByText('Meta salva')).toBeVisible();
+    const body = api.callsTo('PATCH', `/goals/${goal.id}`)[0]?.body as Record<string, unknown>;
+    // Seleção intacta: o campo fica de fora e o servidor preserva o vínculo e o aviso (2.7).
+    expect(body).not.toHaveProperty('financeAccountIds');
+  });
+
   it('aplica a regra cruzada ao editar uma meta existente', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();

@@ -1,5 +1,5 @@
 import type { Goal, GoalProgress, GoalStatus } from '@cupula/contracts';
-import { formatNumber, type MessageKey } from '@cupula/i18n';
+import { formatCurrency, formatNumber, type MessageKey } from '@cupula/i18n';
 import { useT } from '@cupula/i18n/react';
 import {
   AlertDialog,
@@ -46,19 +46,22 @@ import { useHabits } from '../../api/habits-hooks.ts';
 import { useLifeAreas } from '../../api/hooks.ts';
 import { useDocumentTitle } from '../../shell/document-title.ts';
 import { LoadError, LoadingRows } from '../query-state.tsx';
+import { accountKindLabel } from '../finance/finance-labels.ts';
 import { GoalCheckins } from './goal-checkins.tsx';
+import { useGoalFinanceAccounts } from './goal-finance-accounts.ts';
 import { GoalForm } from './goal-form.tsx';
 import { GoalMilestones } from './goal-milestones.tsx';
 import {
   GoalStatusBadge,
   dayOrdinal,
   dayText,
+  goalFinanceMetricText,
   goalKindText,
   goalMetricText,
   goalSourceText,
+  goalValueText,
   ordinalDayText,
   percentText,
-  valueText,
 } from './goal-status.tsx';
 import { undoGoalDeletion } from './goal-undo.ts';
 
@@ -94,6 +97,8 @@ export function GoalDetailPage() {
   const progressQuery = useGoalProgress(goalId);
   const areas = useLifeAreas();
   const habits = useHabits(true);
+  // Contas só quando a meta lê a fonte `finance` (I3); nas outras, nada é buscado.
+  const financeAccounts = useGoalFinanceAccounts(goalQuery.data?.source === 'finance');
   const archive = useArchiveGoal();
   const unarchive = useUnarchiveGoal();
   const complete = useCompleteGoal();
@@ -247,6 +252,15 @@ export function GoalDetailPage() {
     goal.habitId === null
       ? null
       : ((habits.data?.items ?? []).find((item) => item.id === goal.habitId) ?? null);
+  /*
+   * Contas da meta financeira: a que foi apagada não vem na lista, mas continua no vínculo e
+   * aparece como "conta removida" — o aviso explica por que o valor pode ter mudado (2.7).
+   */
+  const accountItems = financeAccounts.data?.items ?? [];
+  const goalAccounts = goal.financeAccountIds.map((id) => ({
+    id,
+    account: accountItems.find((item) => item.id === id) ?? null,
+  }));
 
   return (
     <div data-area="goals" className="grid min-w-0 gap-8">
@@ -370,6 +384,27 @@ export function GoalDetailPage() {
         </section>
       ) : null}
 
+      {goal.financeAccountWarning ? (
+        <section
+          role="alert"
+          aria-label={t('goals.goals.finance.detail.warning')}
+          className="grid gap-3 rounded-lg border border-warning-mid bg-warning-soft p-4 text-warning-ink sm:grid-cols-[auto_minmax(0,1fr)] sm:items-start"
+        >
+          <TriangleAlert aria-hidden="true" className="mt-0.5 hidden size-5 shrink-0 sm:block" />
+          <div className="grid min-w-0 gap-2">
+            <p className="text-md font-semibold">{t('goals.goals.finance.detail.warning')}</p>
+            <p className="text-sm break-words text-ink-2">
+              {t('goals.goals.finance.detail.warningDescription')}
+            </p>
+            <div>
+              <Button asChild size="sm" variant="secondary">
+                <Link to="/financas/contas">{t('goals.goals.finance.openAccounts')}</Link>
+              </Button>
+            </div>
+          </div>
+        </section>
+      ) : null}
+
       <Card padding="md" className="grid min-w-0 gap-5">
         <div className="flex flex-wrap items-start gap-x-6 gap-y-4">
           <div className="flex items-center gap-4">
@@ -386,8 +421,8 @@ export function GoalDetailPage() {
                 <p className="text-lg text-ink tabular-nums">
                   {goal.kind === 'numeric'
                     ? t('goals.goals.detail.currentOf', {
-                        current: valueText(progress.currentValue, goal.unit),
-                        target: valueText(goal.targetValue ?? 0, goal.unit),
+                        current: goalValueText(progress.currentValue, goal.unit),
+                        target: goalValueText(goal.targetValue ?? 0, goal.unit),
                       })
                     : t('goals.goals.milestones.progress', {
                         done: goal.milestones.filter((item) => item.doneAt !== null).length,
@@ -507,6 +542,66 @@ export function GoalDetailPage() {
         </Card>
       ) : null}
 
+      {goal.source === 'finance' ? (
+        <Card padding="md" className="grid gap-3">
+          <h2 className="font-display text-xl leading-snug font-medium text-ink">
+            {t('goals.goals.finance.detail.title')}
+          </h2>
+          <p className="text-md break-words text-ink-2">
+            {goal.financeMetric === null
+              ? t('goals.goals.finance.detail.description')
+              : t('goals.goals.finance.detail.descriptionMetric', {
+                  metric: goalFinanceMetricText(goal.financeMetric, t),
+                })}
+          </p>
+          {financeAccounts.isPending ? (
+            <p role="status" className="text-sm text-ink-3">
+              {t('goals.goals.finance.accountsLoading')}
+            </p>
+          ) : financeAccounts.isError ? (
+            <p role="alert" className="text-sm font-medium text-danger-ink">
+              {t('goals.goals.finance.accountsFailed')}
+            </p>
+          ) : goalAccounts.length === 0 ? (
+            <p className="text-sm text-ink-3">{t('goals.goals.finance.detail.noAccounts')}</p>
+          ) : (
+            <ul className="grid min-w-0 gap-1.5">
+              {goalAccounts.map(({ id, account }) => (
+                <li
+                  key={id}
+                  className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5"
+                >
+                  <span className="min-w-0 break-words text-md text-ink">
+                    <bdi>
+                      {account === null ? t('goals.goals.finance.accountRemoved') : account.name}
+                    </bdi>
+                    {account !== null && account.archivedAt !== null ? (
+                      <span className="text-sm text-ink-3">
+                        {` · ${t('goals.goals.finance.accountArchived')}`}
+                      </span>
+                    ) : null}
+                  </span>
+                  <span className="text-sm text-ink-3">
+                    {account === null
+                      ? '—'
+                      : `${accountKindLabel(account.kind, t)} · ${formatCurrency(account.balanceCents)}`}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="text-sm text-ink-3">{t('goals.goals.finance.detail.noManualCheckin')}</p>
+          <div>
+            <Button asChild variant="secondary" size="sm">
+              <Link to="/financas/contas">
+                <Link2 aria-hidden="true" />
+                {t('goals.goals.finance.openAccounts')}
+              </Link>
+            </Button>
+          </div>
+        </Card>
+      ) : null}
+
       {goal.kind === 'numeric' && goal.source === 'manual' ? (
         <GoalCheckins goal={goal} checkins={goal.checkins} />
       ) : null}
@@ -552,12 +647,7 @@ function ProgressChart({ goal, progress }: ProgressChartProps) {
   const t = useT();
   const unit = goal.unit;
   const formatY = (value: number): string =>
-    unit === null
-      ? formatNumber(value, { maximumFractionDigits: 4 })
-      : t('goals.goals.chart.valueWithUnit', {
-          value: formatNumber(value, { maximumFractionDigits: 4 }),
-          unit,
-        });
+    unit === null ? formatNumber(value, { maximumFractionDigits: 4 }) : goalValueText(value, unit);
 
   const real: LineSeries = {
     id: 'real',

@@ -51,8 +51,8 @@ import {
   goalKindText,
   goalSourceText,
   goalStatusText,
+  goalValueText,
   percentText,
-  valueText,
 } from './goal-status.tsx';
 
 /**
@@ -226,8 +226,8 @@ export function GoalsListPage() {
     const current =
       goal.kind === 'numeric'
         ? t('goals.goals.row.currentOf', {
-            current: valueText(goal.progress.currentValue, goal.unit),
-            target: valueText(goal.targetValue ?? 0, goal.unit),
+            current: goalValueText(goal.progress.currentValue, goal.unit),
+            target: goalValueText(goal.targetValue ?? 0, goal.unit),
           })
         : percentText(goal.progress.percent);
 
@@ -250,6 +250,12 @@ export function GoalsListPage() {
                   <Badge tone="warning">
                     <TriangleAlert aria-hidden="true" />
                     {t('goals.goals.row.habitRemoved')}
+                  </Badge>
+                ) : null}
+                {goal.financeAccountWarning ? (
+                  <Badge tone="warning">
+                    <TriangleAlert aria-hidden="true" />
+                    {t('goals.goals.row.financeAccountWarning')}
                   </Badge>
                 ) : null}
               </div>

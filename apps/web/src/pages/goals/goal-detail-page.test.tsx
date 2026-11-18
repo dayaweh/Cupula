@@ -1,7 +1,7 @@
 import { I18nProvider } from '@cupula/i18n/react';
 import { ToastProvider } from '@cupula/ui';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { describe, expect, it } from 'vitest';
@@ -138,6 +138,108 @@ describe('detalhe da meta', () => {
     expect(await screen.findByText('Meta reaberta')).toBeVisible();
     expect(api.callsTo('POST', `/goals/${goal.id}/reopen`)).toHaveLength(1);
     expect(await screen.findByRole('button', { name: 'Concluir meta' })).toBeVisible();
+  });
+
+  it('mostra o percentual vindo das contas e ele muda com um depósito (I3)', async () => {
+    const api = new FakeApi();
+    api.now = Date.now();
+    const savings = api.addFinanceAccount('Poupança', 'savings');
+    api.addFinanceTransaction('Depósito', {
+      kind: 'income',
+      amountCents: 250_000,
+      accountId: savings.id,
+      day: TODAY,
+    });
+    const goal = api.addGoal('Reserva de emergência', {
+      source: 'finance',
+      financeMetric: 'balance',
+      financeAccountIds: [savings.id],
+      unit: 'R$',
+      startValue: 0,
+      targetValue: 10_000,
+      startDay: TODAY,
+    });
+    const { client } = renderDetail(api, goal.id);
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Reserva de emergência' }),
+    ).toBeVisible();
+    expect(screen.getByText('25%')).toBeVisible();
+    // Valores em moeda pelo `formatCurrency`, não "2500 R$".
+    expect(screen.getByText('R$ 2.500,00 de R$ 10.000,00')).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Contas da meta' })).toBeVisible();
+    expect(await screen.findByText('Poupança · R$ 2.500,00')).toBeVisible();
+
+    // O depósito entra pelas Finanças, que invalida `['goals']` (I3); a meta relê o saldo.
+    api.addFinanceTransaction('Depósito', {
+      kind: 'income',
+      amountCents: 350_000,
+      accountId: savings.id,
+      day: TODAY,
+    });
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+
+    expect(await screen.findByText('60%')).toBeVisible();
+    expect(screen.getByText('R$ 6.000,00 de R$ 10.000,00')).toBeVisible();
+  });
+
+  it('avisa quando a conta ligada foi arquivada (2.7)', async () => {
+    const api = new FakeApi();
+    api.now = Date.now();
+    const savings = api.addFinanceAccount('Poupança', 'savings', {
+      openingBalanceCents: 100_000,
+    });
+    const old = api.addFinanceAccount('Conta antiga', 'checking', { archivedAt: api.now });
+    const goal = api.addGoal('Reserva de emergência', {
+      source: 'finance',
+      financeMetric: 'balance',
+      financeAccountIds: [savings.id, old.id],
+      unit: 'R$',
+      startValue: 0,
+      targetValue: 10_000,
+      startDay: TODAY,
+    });
+    renderDetail(api, goal.id);
+
+    expect(await screen.findByRole('alert', { name: 'Conta removida ou arquivada' })).toBeVisible();
+    expect(await screen.findByText('· Arquivada')).toBeVisible();
+    // Dois caminhos para Contas: o do aviso e o do cartão das contas ligadas.
+    expect(screen.getAllByRole('link', { name: 'Abrir Contas' }).length).toBeGreaterThan(0);
+    // A conta arquivada continua listada: o vínculo e o aviso não somem (2.7).
+    expect(screen.getByText('Conta antiga')).toBeVisible();
+  });
+
+  it('avisa quando a conta ligada foi apagada (2.7)', async () => {
+    const api = new FakeApi();
+    api.now = Date.now();
+    const savings = api.addFinanceAccount('Poupança', 'savings', {
+      openingBalanceCents: 100_000,
+    });
+    const temporary = api.addFinanceAccount('Conta temporária', 'checking');
+    const goal = api.addGoal('Reserva de emergência', {
+      source: 'finance',
+      financeMetric: 'balance',
+      financeAccountIds: [savings.id, temporary.id],
+      unit: 'R$',
+      startValue: 0,
+      targetValue: 10_000,
+      startDay: TODAY,
+    });
+    // A conta some do servidor; a meta continua com o vínculo e mostra o aviso (2.7).
+    api.install();
+    await fetch(`/api/v1/finance/accounts/${temporary.id}`, {
+      method: 'DELETE',
+      headers: { 'X-Cupula-Request': '1' },
+    });
+    renderDetail(api, goal.id);
+
+    expect(await screen.findByRole('alert', { name: 'Conta removida ou arquivada' })).toBeVisible();
+    expect(await screen.findByText('Conta removida')).toBeVisible();
+    expect(screen.queryByText('Conta temporária')).toBeNull();
+    // O saldo das contas vivas continua somando (a apagada fica fora, 2.7).
+    expect(screen.getByText('R$ 1.000,00 de R$ 10.000,00')).toBeVisible();
   });
 
   it('avisa hábito removido e converte a meta para manual', async () => {
