@@ -7,7 +7,7 @@ import {
 } from '@cupula/contracts';
 import { FORMAT_LOCALE, formatNumber, type MessageKey, type Translate } from '@cupula/i18n';
 import { useT } from '@cupula/i18n/react';
-import { cn, type AreaId } from '@cupula/ui';
+import { Button, cn, useToast, type AreaId } from '@cupula/ui';
 import {
   AlarmClock,
   CalendarDays,
@@ -19,6 +19,9 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import type { KeyboardEvent } from 'react';
+import { useNavigate } from 'react-router';
+import { useErrorToast } from '../../api/feedback.ts';
+import { useClearFinanceTransaction } from '../../api/finance-hooks.ts';
 import { GoogleMirrorMark } from './google-mirror-mark.tsx';
 
 /**
@@ -251,6 +254,27 @@ export function agendaSummary(items: readonly AgendaOccurrence[], t: Translate):
   return parts.length > 0 ? parts.join(', ') : t('calendar.views.counts.empty');
 }
 
+/**
+ * Destino do vencimento de finanças (fase 5, I1). Fatura abre o cartão no **mês do
+ * vencimento** (`?mes=`); ocorrência de recorrência abre a recorrência para confirmar; conta
+ * prevista abre a conta dela. Devolve só caminho interno do app.
+ */
+export function billDestination(occurrence: AgendaOccurrence): string | null {
+  if (occurrence.kind !== 'bill') return null;
+  const meta = occurrence.meta;
+  if (meta.billOrigin === 'statement') {
+    if (meta.accountId === undefined) return null;
+    const month = new Date(occurrence.start).toISOString().slice(0, 7);
+    return `/financas/contas/${encodeURIComponent(meta.accountId)}?mes=${month}`;
+  }
+  if (meta.billOrigin === 'recurrence') {
+    if (meta.recurrenceId === undefined) return null;
+    return `/financas/recorrencias?recorrencia=${encodeURIComponent(meta.recurrenceId)}`;
+  }
+  if (meta.accountId === undefined) return null;
+  return `/financas/contas/${encodeURIComponent(meta.accountId)}`;
+}
+
 export interface AgendaItemProps {
   readonly occurrence: AgendaOccurrence;
   /** Fuso do usuário, para marcar item de outro fuso (7.5). Padrão: o do próprio item. */
@@ -279,11 +303,22 @@ const CHIP_CLASSES =
   'focus-visible:outline-action';
 
 /**
- * Chips e linhas do feed. `Tab` percorre em ordem cronológica (quem ordena é a tela);
+ * Chip e linha do feed. `Tab` percorre em ordem cronológica (quem ordena é a tela);
  * `Enter` abre, `Espaço` marca e `Delete` pede confirmação (7.6). O arrastar nunca é o
  * único caminho: o menu do item fica na tela, e aqui o botão já é o caminho de teclado.
+ *
+ * O vencimento (`bill`, fase 5, I1) ganha a ação "Pagar"/"Receber" na visão de lista:
+ * lançamento previsto confirma pelo `clear`; ocorrência ainda virtual abre a recorrência.
+ * Na grade o item continua só um chip, sem ação, como as outras fontes.
  */
-export function AgendaItem({
+export function AgendaItem(props: AgendaItemProps) {
+  if (props.occurrence.kind === 'bill' && props.variant !== 'chip') {
+    return <BillAgendaRow {...props} />;
+  }
+  return <AgendaRow {...props} />;
+}
+
+function AgendaRow({
   occurrence,
   displayTimeZone,
   sourceLabel,
@@ -383,5 +418,79 @@ export function AgendaItem({
       ) : null}
       {foreignZone ? <Globe aria-hidden="true" className="size-3 shrink-0 opacity-70" /> : null}
     </button>
+  );
+}
+
+/**
+ * Linha do vencimento com a ação de confirmar (fase 5, I1). Fica separada do `AgendaRow`
+ * para que os hooks de escrita e navegação só existam quando há um vencimento na tela: o
+ * chip, a tarefa e o evento continuam puros e testáveis sem provedores.
+ *
+ * "Pagar"/"Receber" confirma o lançamento previsto (`POST /finance/transactions/:id/clear`).
+ * Quando a ocorrência da recorrência ainda é virtual, não há lançamento para efetivar: a ação
+ * leva à recorrência, onde o valor pode ser conferido. Fatura não tem ação aqui — clicar nela
+ * abre o cartão no mês do vencimento, onde o pagamento mora.
+ */
+function BillAgendaRow(props: AgendaItemProps) {
+  const t = useT();
+  const navigate = useNavigate();
+  const { toast } = useToast();
+  const notifyError = useErrorToast();
+  const clear = useClearFinanceTransaction();
+  const { occurrence, onOpen } = props;
+  const meta = occurrence.meta;
+  const income = meta.kind === 'income';
+  const canPay = meta.billOrigin === 'planned' || meta.billOrigin === 'recurrence';
+
+  const open = () => {
+    const destination = billDestination(occurrence);
+    if (destination === null) {
+      onOpen?.(occurrence);
+      return;
+    }
+    void navigate(destination);
+  };
+
+  const pay = () => {
+    if (meta.billOrigin === 'planned' && meta.transactionId !== undefined) {
+      clear.mutate(
+        { id: meta.transactionId },
+        {
+          onSuccess: () => {
+            toast({ tone: 'success', title: t('finance.accountDetail.agenda.paid') });
+          },
+          onError: (error) => {
+            notifyError(error, t('finance.accountDetail.agenda.clearFailed'));
+          },
+        },
+      );
+      return;
+    }
+    open();
+  };
+
+  return (
+    <div className="flex min-w-0 items-stretch gap-1.5">
+      <AgendaRow {...props} onOpen={open} className={cn('flex-1', props.className)} />
+      {canPay ? (
+        <Button
+          size="sm"
+          variant="secondary"
+          className="shrink-0 self-center max-sm:min-h-11"
+          loading={clear.isPending}
+          aria-label={t(
+            income
+              ? 'finance.accountDetail.agenda.receiveLabel'
+              : 'finance.accountDetail.agenda.payLabel',
+            { description: occurrence.title },
+          )}
+          onClick={pay}
+        >
+          {income
+            ? t('finance.accountDetail.agenda.receive')
+            : t('finance.accountDetail.agenda.pay')}
+        </Button>
+      ) : null}
+    </div>
   );
 }

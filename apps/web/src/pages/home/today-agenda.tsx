@@ -7,7 +7,12 @@ import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { selectAgendaItems, useAgendaFeed, useCalendars } from '../../api/agenda-hooks.ts';
 import { useSettings } from '../../api/hooks.ts';
-import { AgendaItem, agendaSummary, internalOccurrenceLink } from '../calendar/agenda-item.tsx';
+import {
+  AgendaItem,
+  agendaSummary,
+  billDestination,
+  internalOccurrenceLink,
+} from '../calendar/agenda-item.tsx';
 import { LoadError, LoadingRows } from '../query-state.tsx';
 
 /*
@@ -189,10 +194,10 @@ export function occurrenceDestination(occurrence: AgendaOccurrence, day: string)
     // Fase 4, I1: o hábito abre o detalhe dele, onde ficam o calor e o histórico.
     case 'habit':
       return `/metas/habitos/${encodeURIComponent(occurrence.id)}`;
-    // Fase 5, I1: o vencimento aparece na Agenda de hoje; o destino e a ação de pagar
-    // chegam com a D3, então por ora o item é só leitura.
+    // Fase 5, I1: fatura abre o cartão no mês; ocorrência de recorrência abre a recorrência;
+    // conta prevista abre a conta. O item também leva a ação "Pagar"/"Receber" (agenda-item).
     case 'bill':
-      return null;
+      return billDestination(occurrence);
   }
 }
 

@@ -104,19 +104,52 @@ describe('destino do item do feed', () => {
     ).toBeNull();
   });
 
-  it('o vencimento aparece, mas ainda não leva a lugar nenhum (fase 5; a D3 liga)', () => {
+  it('o vencimento leva ao cartão, à recorrência ou à conta (fase 5, I1)', () => {
+    const base: AgendaOccurrence = {
+      ...REMINDER,
+      kind: 'bill',
+      palette: 'green',
+      icon: 'wallet',
+      meta: { billOrigin: 'planned', amountCents: 4_590, kind: 'expense' },
+    };
+    // Conta prevista sem cartão: abre a conta dela.
+    expect(
+      occurrenceDestination(
+        { ...base, meta: { ...base.meta, accountId: '0199c0de-0000-7000-8000-0000000000a1' } },
+        '2026-11-15',
+      ),
+    ).toBe('/financas/contas/0199c0de-0000-7000-8000-0000000000a1');
+    // Ocorrência ainda virtual: abre a recorrência para confirmar.
     expect(
       occurrenceDestination(
         {
-          ...REMINDER,
-          kind: 'bill',
-          palette: 'green',
-          icon: 'wallet',
-          meta: { billOrigin: 'planned', amountCents: 4_590, kind: 'expense' },
+          ...base,
+          meta: {
+            billOrigin: 'recurrence',
+            recurrenceId: '0199c0de-0000-7000-8000-0000000000a2',
+            amountCents: 150_000,
+            kind: 'expense',
+          },
         },
         '2026-11-15',
       ),
-    ).toBeNull();
+    ).toBe('/financas/recorrencias?recorrencia=0199c0de-0000-7000-8000-0000000000a2');
+    // Vencimento de fatura: abre o cartão no mês do vencimento.
+    expect(
+      occurrenceDestination(
+        {
+          ...base,
+          start: Date.UTC(2026, 11, 10),
+          meta: {
+            billOrigin: 'statement',
+            accountId: '0199c0de-0000-7000-8000-0000000000a3',
+            amountCents: 60_000,
+            kind: 'expense',
+          },
+        },
+        '2026-11-15',
+      ),
+    ).toBe('/financas/contas/0199c0de-0000-7000-8000-0000000000a3?mes=2026-12');
   });
 });
 
@@ -225,6 +258,37 @@ describe('agenda de hoje na Início', () => {
     await waitFor(() => {
       expect(router.state.location.pathname).toBe(`/metas/habitos/${agua.id}`);
     });
+  });
+
+  it('o vencimento do dia tem "Pagar" e confirma o lançamento previsto (fase 5, I1)', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const account = api.addFinanceAccount('Nubank', 'checking');
+    const transaction = api.addFinanceTransaction('Conta de luz', {
+      accountId: account.id,
+      amountCents: 12_000,
+      day: CLOCK.day,
+      status: 'planned',
+    });
+    const { router } = renderApp('/', { api });
+
+    const agenda = await agendaRegion();
+    const item = await within(agenda).findByRole('button', {
+      name: 'dia inteiro, Conta de luz, conta',
+    });
+    expect(item).toHaveAttribute('data-kind', 'bill');
+    expect(within(agenda).getByRole('button', { name: 'Pagar Conta de luz' })).toBeVisible();
+
+    await user.click(within(agenda).getByRole('button', { name: 'Pagar Conta de luz' }));
+    expect(await screen.findByText('Conta confirmada')).toBeInTheDocument();
+    expect(api.callsTo('POST', `/finance/transactions/${transaction.id}/clear`)).toHaveLength(1);
+    await waitFor(() => {
+      expect(
+        within(agenda).queryByRole('button', { name: 'dia inteiro, Conta de luz, conta' }),
+      ).toBeNull();
+    });
+    // A ação não tira a pessoa da Início.
+    expect(router.state.location.pathname).toBe('/');
   });
 
   it('erro do feed mostra o aviso com tentar de novo dentro do cartão (7.5)', async () => {

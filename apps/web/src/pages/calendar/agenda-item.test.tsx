@@ -1,8 +1,12 @@
 import type { AgendaOccurrence } from '@cupula/contracts';
 import { t } from '@cupula/i18n';
+import { ToastProvider } from '@cupula/ui';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { RouterProvider, createMemoryRouter, useLocation } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
+import { FakeApi } from '../../test/fake-api.ts';
 import {
   AREA_BY_PALETTE,
   AgendaItem,
@@ -416,9 +420,39 @@ const bill: AgendaOccurrence = {
   },
 };
 
+/** Sonda de navegação: mostra a rota em que o clique/ação levou. */
+function LocationProbe() {
+  const location = useLocation();
+  return <p>{`rota:${location.pathname}${location.search}`}</p>;
+}
+
+/** Vencimento precisa de roteador, avisos e dados: a linha tem ação de escrita (fase 5, I1). */
+function renderBillItem(api: FakeApi, occurrence: AgendaOccurrence) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: 0 }, mutations: { retry: false } },
+  });
+  api.install();
+  const router = createMemoryRouter(
+    [
+      { path: '/', element: <AgendaItem occurrence={occurrence} displayTimeZone={SP} /> },
+      { path: '/financas/contas/:accountId', element: <LocationProbe /> },
+      { path: '/financas/recorrencias', element: <LocationProbe /> },
+    ],
+    { initialEntries: ['/'] },
+  );
+  render(
+    <QueryClientProvider client={client}>
+      <ToastProvider regionLabel="Avisos" closeLabel="Fechar">
+        <RouterProvider router={router} />
+      </ToastProvider>
+    </QueryClientProvider>,
+  );
+  return { api, client, router };
+}
+
 describe('chip do vencimento (fase 5, I1)', () => {
   it('chama o item de conta, usa a carteira e a área das Finanças', () => {
-    render(<AgendaItem occurrence={bill} displayTimeZone={SP} />);
+    renderBillItem(new FakeApi(), bill);
     const item = screen.getByRole('button', { name: 'dia inteiro, Aluguel, conta' });
     expect(item).toHaveAttribute('data-kind', 'bill');
     expect(item).toHaveAttribute('data-icon', 'wallet');
@@ -428,5 +462,113 @@ describe('chip do vencimento (fase 5, I1)', () => {
   it('o resumo conta os vencimentos como contas', () => {
     expect(agendaSummary([bill], t)).toBe('1 conta');
     expect(agendaSummary([bill, bill], t)).toBe('2 contas');
+  });
+});
+
+describe('ação do vencimento (fase 5, I1)', () => {
+  it('confirma o lançamento previsto pelo clear', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const account = api.addFinanceAccount('Nubank', 'checking');
+    const transaction = api.addFinanceTransaction('Aluguel', {
+      accountId: account.id,
+      amountCents: 150_000,
+      status: 'planned',
+    });
+    const planned: AgendaOccurrence = {
+      ...bill,
+      id: transaction.id,
+      meta: {
+        billOrigin: 'planned',
+        transactionId: transaction.id,
+        accountId: account.id,
+        amountCents: 150_000,
+        kind: 'expense',
+      },
+    };
+    renderBillItem(api, planned);
+
+    await user.click(screen.getByRole('button', { name: 'Pagar Aluguel' }));
+    expect(await screen.findByText('Conta confirmada')).toBeInTheDocument();
+    expect(api.callsTo('POST', `/finance/transactions/${transaction.id}/clear`)).toHaveLength(1);
+  });
+
+  it('receita prevista se chama Receber', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const account = api.addFinanceAccount('Nubank', 'checking');
+    const transaction = api.addFinanceTransaction('Salário', {
+      kind: 'income',
+      accountId: account.id,
+      amountCents: 500_000,
+      status: 'planned',
+    });
+    renderBillItem(api, {
+      ...bill,
+      id: transaction.id,
+      title: 'Salário',
+      meta: {
+        billOrigin: 'planned',
+        transactionId: transaction.id,
+        accountId: account.id,
+        amountCents: 500_000,
+        kind: 'income',
+      },
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Receber Salário' }));
+    expect(await screen.findByText('Conta confirmada')).toBeInTheDocument();
+  });
+
+  it('a ocorrência ainda virtual abre a recorrência em vez de efetivar', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const account = api.addFinanceAccount('Nubank', 'checking');
+    const recurrence = api.addFinanceRecurrence('Aluguel', {
+      accountId: account.id,
+      amountCents: 150_000,
+    });
+    renderBillItem(api, {
+      ...bill,
+      meta: {
+        billOrigin: 'recurrence',
+        recurrenceId: recurrence.id,
+        accountId: account.id,
+        amountCents: 150_000,
+        kind: 'expense',
+      },
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Pagar Aluguel' }));
+    expect(
+      await screen.findByText(`rota:/financas/recorrencias?recorrencia=${recurrence.id}`),
+    ).toBeVisible();
+    expect(api.callsTo('POST', `/finance/recurrences/${recurrence.id}/clear`)).toHaveLength(0);
+  });
+
+  it('o vencimento da fatura abre o cartão no mês do vencimento', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const card = api.addFinanceAccount('Visa', 'credit_card', { closingDay: 10, dueDay: 20 });
+    const due = Date.UTC(2026, 11, 10);
+    renderBillItem(api, {
+      ...bill,
+      id: card.id,
+      title: 'Fatura Visa',
+      occurrenceAt: due,
+      start: due,
+      end: due + 86_400_000,
+      meta: {
+        billOrigin: 'statement',
+        accountId: card.id,
+        amountCents: 60_000,
+        kind: 'expense',
+      },
+    });
+
+    // Fatura não tem "Pagar" aqui: o pagamento mora na tela do cartão.
+    expect(screen.queryByRole('button', { name: 'Pagar Fatura Visa' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'dia inteiro, Fatura Visa, conta' }));
+    expect(await screen.findByText(`rota:/financas/contas/${card.id}?mes=2026-12`)).toBeVisible();
   });
 });
