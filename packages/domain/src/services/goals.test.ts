@@ -1,10 +1,12 @@
 import path from 'node:path';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, isNull } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LIMITS } from '@cupula/contracts';
 import type { ActivityEntry, GoalCreateInput, GoalDetail, GoalMilestone } from '@cupula/contracts';
 import {
+  financeAccounts,
   goalCheckins,
+  goalFinanceAccounts,
   goalMilestones,
   goals,
   habitLogs,
@@ -16,6 +18,7 @@ import {
 import type {
   DatabaseHandle,
   LifeArea as LifeAreaRow,
+  NewFinanceAccount,
   NewGoal,
   NewGoalCheckin,
   NewGoalMilestone,
@@ -30,6 +33,7 @@ import type { Ctx } from '../ctx.ts';
 import { createRegistry } from '../entities.ts';
 import { ConflictError, NotFoundError, ValidationError } from '../errors.ts';
 import { createGoalSourceRegistry } from '../goals/sources.ts';
+import { GoalSourceRegistry, habitGoalSource, manualGoalSource } from '../goals/sources.ts';
 import { cleanup, openVault, rawHandle } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
 import { createActivityService } from './activity.ts';
@@ -212,6 +216,63 @@ function seedMilestoneRow(goalId: string, userId: string, title: string, positio
     .values({ id, userId, createdAt: now, updatedAt: now, goalId, title, position })
     .run();
   return id;
+}
+
+function seedAccount(overrides: Partial<NewFinanceAccount> = {}, userId = ctx.userId): string {
+  const id = newId();
+  const now = env.clock.now();
+  handle.db
+    .insert(financeAccounts)
+    .values({
+      id,
+      userId,
+      createdAt: now,
+      updatedAt: now,
+      name: 'Conta',
+      kind: 'checking',
+      openingBalanceCents: 0,
+      openingDay: dayOffset(-30),
+      color: '#7aa38a',
+      ...overrides,
+    })
+    .run();
+  return id;
+}
+
+/**
+ * Serviço com uma fonte `finance` de teste: a A3 só grava e lê a métrica e as contas; a
+ * leitura do saldo chega na B4. Sem isso, toda leitura de meta `finance` cairia no
+ * esqueleto que lança "ainda não implementada".
+ */
+function createFinanceService(): GoalsService {
+  const sources = new GoalSourceRegistry();
+  sources.register(manualGoalSource);
+  sources.register(habitGoalSource);
+  sources.register({
+    id: 'finance',
+    read: (sourceContext) => ({
+      currentValue: sourceContext.goal.startValue ?? 0,
+      series: [],
+      habitRemoved: false,
+    }),
+  });
+  return createGoalsService(core, { sources });
+}
+
+/** Contas vivas ligadas a uma meta, para conferir a troca de lista (2.7). */
+function linkedAccounts(goalId: string): string[] {
+  return handle.db
+    .select({ accountId: goalFinanceAccounts.accountId })
+    .from(goalFinanceAccounts)
+    .where(
+      and(
+        eq(goalFinanceAccounts.userId, ctx.userId),
+        eq(goalFinanceAccounts.goalId, goalId),
+        isNull(goalFinanceAccounts.deletedAt),
+      ),
+    )
+    .all()
+    .map((row) => row.accountId);
 }
 
 function entries(): ActivityEntry[] {
@@ -1041,5 +1102,161 @@ describe('atividade e desfazer (I8)', () => {
       habitMetric: null,
     });
     expect(service.get(ctx, habitGoal.id).checkins).toHaveLength(1);
+  });
+});
+
+describe('meta financeira (contrato da fase 5, 2.7)', () => {
+  function financeInput(): GoalCreateInput {
+    return {
+      title: 'Reserva de emergência',
+      kind: 'numeric',
+      unit: 'R$',
+      startValue: 0,
+      targetValue: 1_000_000,
+      source: 'finance',
+      financeMetric: 'balance',
+      financeAccountIds: [],
+      startDay: dayOffset(-10),
+    };
+  }
+
+  it('cria e lê a métrica e as contas ligadas na linha, no detalhe e na lista', () => {
+    const finance = createFinanceService();
+    const checking = seedAccount({ name: 'Nubank' });
+    const savings = seedAccount({ name: 'Poupança', kind: 'savings' });
+
+    const detail = finance.create(ctx, {
+      ...financeInput(),
+      financeAccountIds: [checking, savings],
+    });
+    expect(detail.source).toBe('finance');
+    expect(detail.financeMetric).toBe('balance');
+    expect([...detail.financeAccountIds].sort()).toEqual([checking, savings].sort());
+    expect(detail.financeAccountWarning).toBe(false);
+
+    // A linha da meta guarda a métrica (2.7) e as contas ficam em `goal_finance_accounts`.
+    const row = handle.db.select().from(goals).where(eq(goals.id, detail.id)).get();
+    expect(row?.financeMetric).toBe('balance');
+    expect(linkedAccounts(detail.id).sort()).toEqual([checking, savings].sort());
+
+    const read = finance.get(ctx, detail.id);
+    expect(read.financeMetric).toBe('balance');
+    expect([...read.financeAccountIds].sort()).toEqual([checking, savings].sort());
+
+    const listed = finance
+      .list(ctx, { archived: false })
+      .items.find((item) => item.id === detail.id);
+    expect(listed?.financeMetric).toBe('balance');
+    expect([...(listed?.financeAccountIds ?? [])].sort()).toEqual([checking, savings].sort());
+    expect(listed?.financeAccountWarning).toBe(false);
+  });
+
+  it('editar troca métrica e contas; sair da fonte limpa as duas coisas', () => {
+    const finance = createFinanceService();
+    const first = seedAccount({ name: 'Corrente' });
+    const second = seedAccount({ name: 'Poupança', kind: 'savings' });
+    const detail = finance.create(ctx, { ...financeInput(), financeAccountIds: [first] });
+
+    const updated = finance.update(ctx, detail.id, {
+      baseRevision: detail.revision,
+      financeMetric: 'saved',
+      financeAccountIds: [second],
+    });
+    expect(updated.financeMetric).toBe('saved');
+    expect(updated.financeAccountIds).toEqual([second]);
+    // A ligação antiga sai de cena na mesma transação: nenhuma conta órfã.
+    expect(linkedAccounts(detail.id)).toEqual([second]);
+
+    // Editar só o título não mexe na lista de contas.
+    const renamed = finance.update(ctx, detail.id, {
+      baseRevision: updated.revision,
+      title: 'Reserva',
+    });
+    expect(renamed.title).toBe('Reserva');
+    expect(renamed.financeMetric).toBe('saved');
+    expect(renamed.financeAccountIds).toEqual([second]);
+
+    const manual = finance.update(ctx, detail.id, {
+      baseRevision: renamed.revision,
+      source: 'manual',
+      financeMetric: null,
+      financeAccountIds: null,
+    });
+    expect(manual.source).toBe('manual');
+    expect(manual.financeMetric).toBeNull();
+    expect(manual.financeAccountIds).toEqual([]);
+    expect(linkedAccounts(detail.id)).toEqual([]);
+    expect(handle.db.select().from(goals).where(eq(goals.id, detail.id)).get()?.financeMetric).toBe(
+      null,
+    );
+  });
+
+  it('conta de outro usuário responde 404 na criação e na edição', () => {
+    const finance = createFinanceService();
+    const own = seedAccount();
+    const other = seedUser('Outra pessoa');
+    const otherAccount = seedAccount({ name: 'Conta alheia' }, other);
+
+    expect(() =>
+      finance.create(ctx, { ...financeInput(), financeAccountIds: [otherAccount] }),
+    ).toThrow(NotFoundError);
+
+    const detail = finance.create(ctx, { ...financeInput(), financeAccountIds: [own] });
+    expect(() =>
+      finance.update(ctx, detail.id, {
+        baseRevision: detail.revision,
+        financeAccountIds: [otherAccount],
+      }),
+    ).toThrow(NotFoundError);
+    // A meta continua com a conta dela: a troca recusada não gravou nada.
+    expect(linkedAccounts(detail.id)).toEqual([own]);
+    expect(handle.db.select().from(goals).where(eq(goals.id, detail.id)).get()?.revision).toBe(1);
+  });
+
+  it('conta arquivada ou removida ligada à meta vira aviso, sem derrubar a leitura', () => {
+    const finance = createFinanceService();
+    const account = seedAccount();
+    const detail = finance.create(ctx, { ...financeInput(), financeAccountIds: [account] });
+
+    handle.db
+      .update(financeAccounts)
+      .set({ archivedAt: env.clock.now(), updatedAt: env.clock.now() })
+      .where(and(eq(financeAccounts.userId, ctx.userId), eq(financeAccounts.id, account)))
+      .run();
+    expect(finance.get(ctx, detail.id).financeAccountWarning).toBe(true);
+    expect(
+      finance.list(ctx, { archived: false }).items.find((item) => item.id === detail.id)
+        ?.financeAccountWarning,
+    ).toBe(true);
+
+    handle.db
+      .update(financeAccounts)
+      .set({ archivedAt: null, deletedAt: env.clock.now(), updatedAt: env.clock.now() })
+      .where(and(eq(financeAccounts.userId, ctx.userId), eq(financeAccounts.id, account)))
+      .run();
+    const removed = finance.get(ctx, detail.id);
+    expect(removed.financeAccountWarning).toBe(true);
+    // Editar o título com a conta removida continua permitido, como o hábito removido (2.7).
+    const renamed = finance.update(ctx, detail.id, {
+      baseRevision: removed.revision,
+      title: 'Reserva antiga',
+    });
+    expect(renamed.title).toBe('Reserva antiga');
+    expect(renamed.financeAccountWarning).toBe(true);
+  });
+
+  it('exige métrica, ao menos uma conta e a unidade fixa "R$"', () => {
+    const finance = createFinanceService();
+    const account = seedAccount();
+
+    expect(() =>
+      finance.create(ctx, { ...financeInput(), financeMetric: null, financeAccountIds: [account] }),
+    ).toThrow('Meta financeira exige a métrica.');
+    expect(() => finance.create(ctx, { ...financeInput(), financeAccountIds: [] })).toThrow(
+      'Meta financeira exige ao menos uma conta.',
+    );
+    expect(() =>
+      finance.create(ctx, { ...financeInput(), unit: 'km', financeAccountIds: [account] }),
+    ).toThrow('A unidade da meta financeira é "R$".');
   });
 });

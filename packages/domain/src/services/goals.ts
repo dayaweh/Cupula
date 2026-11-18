@@ -6,6 +6,7 @@ import type {
   GoalCheckinInput,
   GoalCreateInput,
   GoalDetail,
+  GoalFinanceMetric,
   GoalHabitMetric,
   GoalKind,
   GoalList,
@@ -22,7 +23,9 @@ import type {
   GoalUpdateInput,
 } from '@cupula/contracts';
 import {
+  financeAccounts,
   goalCheckins,
+  goalFinanceAccounts,
   goalMilestones,
   goals,
   habits,
@@ -86,6 +89,7 @@ const MILESTONE_MISSING_MESSAGE = 'Marco da meta não encontrado.';
 const CHECKIN_MISSING_MESSAGE = 'Registro de progresso não encontrado.';
 const LIFE_AREA_MESSAGE = 'Área da vida não encontrada.';
 const HABIT_MESSAGE = 'Hábito não encontrado.';
+const FINANCE_ACCOUNT_MESSAGE = 'Conta não encontrada.';
 const PAGE_MESSAGE = 'Nota não encontrada.';
 const CONFLICT_MESSAGE = 'A meta mudou em outra aba. Recarregue antes de salvar.';
 const TOO_MANY_GOALS_MESSAGE = 'Limite de metas atingido.';
@@ -241,6 +245,107 @@ function countCheckins(db: CupulaDatabase, userId: string, goalId: string): numb
 }
 
 /* ------------------------------------------------------------------------------------------------
+ * Contas ligadas à meta financeira (contrato da fase 5, 2.7)
+ * ---------------------------------------------------------------------------------------------- */
+
+/** Contas de uma meta `finance` no contrato de saída e o aviso de conta removida ou arquivada. */
+interface FinanceLinks {
+  readonly accountIds: readonly string[];
+  readonly warning: boolean;
+}
+
+const NO_FINANCE_LINKS: FinanceLinks = { accountIds: [], warning: false };
+
+interface FinanceLinkRow {
+  readonly accountId: string;
+  readonly archivedAt: number | null;
+  readonly deletedAt: number | null;
+}
+
+function linksFromRows(rows: readonly FinanceLinkRow[]): FinanceLinks {
+  return {
+    accountIds: rows.map((row) => row.accountId),
+    warning: rows.some((row) => row.archivedAt !== null || row.deletedAt !== null),
+  };
+}
+
+/** Contas ligadas a uma meta, com o estado de cada conta numa consulta só (índice do par). */
+function financeLinksOf(db: CupulaDatabase, userId: string, goalId: string): FinanceLinks {
+  const rows = db
+    .select({
+      accountId: goalFinanceAccounts.accountId,
+      archivedAt: financeAccounts.archivedAt,
+      deletedAt: financeAccounts.deletedAt,
+    })
+    .from(goalFinanceAccounts)
+    .innerJoin(
+      financeAccounts,
+      and(
+        eq(financeAccounts.id, goalFinanceAccounts.accountId),
+        eq(financeAccounts.userId, userId),
+      ),
+    )
+    .where(and(scoped(goalFinanceAccounts, userId), eq(goalFinanceAccounts.goalId, goalId)))
+    .orderBy(asc(goalFinanceAccounts.createdAt), asc(goalFinanceAccounts.id))
+    .all();
+  return linksFromRows(rows);
+}
+
+/** Contas de várias metas numa consulta só, para a lista não pagar N+1 (REV-4-07). */
+function financeLinksOfMany(
+  db: CupulaDatabase,
+  userId: string,
+  goalIds: readonly string[],
+): Map<string, FinanceLinks> {
+  const byGoal = new Map<string, FinanceLinkRow[]>();
+  if (goalIds.length === 0) {
+    return new Map();
+  }
+  const rows = db
+    .select({
+      goalId: goalFinanceAccounts.goalId,
+      accountId: goalFinanceAccounts.accountId,
+      archivedAt: financeAccounts.archivedAt,
+      deletedAt: financeAccounts.deletedAt,
+    })
+    .from(goalFinanceAccounts)
+    .innerJoin(
+      financeAccounts,
+      and(
+        eq(financeAccounts.id, goalFinanceAccounts.accountId),
+        eq(financeAccounts.userId, userId),
+      ),
+    )
+    .where(
+      and(scoped(goalFinanceAccounts, userId), inArray(goalFinanceAccounts.goalId, [...goalIds])),
+    )
+    .orderBy(
+      asc(goalFinanceAccounts.goalId),
+      asc(goalFinanceAccounts.createdAt),
+      asc(goalFinanceAccounts.id),
+    )
+    .all();
+  for (const row of rows) {
+    const entry = {
+      accountId: row.accountId,
+      archivedAt: row.archivedAt,
+      deletedAt: row.deletedAt,
+    };
+    const list = byGoal.get(row.goalId);
+    if (list === undefined) {
+      byGoal.set(row.goalId, [entry]);
+    } else {
+      list.push(entry);
+    }
+  }
+  const result = new Map<string, FinanceLinks>();
+  for (const [goalId, list] of byGoal) {
+    result.set(goalId, linksFromRows(list));
+  }
+  return result;
+}
+
+/* ------------------------------------------------------------------------------------------------
  * Conversão para o contrato
  * ---------------------------------------------------------------------------------------------- */
 
@@ -271,7 +376,7 @@ function toCheckin(row: GoalCheckinRow): GoalCheckin {
  * `progress.ts` só leem os campos da meta; o progresso de verdade é calculado logo depois
  * e substitui o provisório.
  */
-function goalContract(row: GoalRow): Goal {
+function goalContract(row: GoalRow, links: FinanceLinks = NO_FINANCE_LINKS): Goal {
   return {
     id: row.id,
     title: row.title,
@@ -284,6 +389,8 @@ function goalContract(row: GoalRow): Goal {
     source: row.source,
     habitId: row.habitId,
     habitMetric: row.habitMetric,
+    financeMetric: row.financeMetric,
+    financeAccountIds: [...links.accountIds],
     startDay: row.startDay,
     dueDay: row.dueDay,
     completedAt: row.completedAt,
@@ -292,6 +399,7 @@ function goalContract(row: GoalRow): Goal {
     position: row.position,
     revision: row.revision,
     habitRemoved: false,
+    financeAccountWarning: links.warning,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     progress: { currentValue: 0, percent: 0, status: 'on_track' },
@@ -481,6 +589,8 @@ interface GoalFields {
   readonly targetValue: number | null;
   readonly habitId: string | null;
   readonly habitMetric: GoalHabitMetric | null;
+  readonly financeMetric: GoalFinanceMetric | null;
+  readonly financeAccountCount: number;
   readonly startDay: string;
   readonly dueDay: string | null;
 }
@@ -532,6 +642,25 @@ function assertGoalFields(fields: GoalFields): void {
     }
   } else if (fields.habitId !== null || fields.habitMetric !== null) {
     throw new ValidationError('Só meta alimentada por hábito tem hábito e métrica.');
+  }
+
+  // Fonte `finance` (contrato da fase 5, 2.7): só numérica, com métrica e ao menos uma conta.
+  // A conta em si é conferida no serviço, que responde 404 para id de outro dono (6.2).
+  if (fields.source === 'finance') {
+    if (fields.kind !== 'numeric') {
+      throw new ValidationError('Meta financeira só pode ser numérica.');
+    }
+    if (fields.financeMetric === null) {
+      throw new ValidationError('Meta financeira exige a métrica.');
+    }
+    if (fields.financeAccountCount === 0) {
+      throw new ValidationError('Meta financeira exige ao menos uma conta.');
+    }
+    if (fields.unit !== null && fields.unit !== 'R$') {
+      throw new ValidationError('A unidade da meta financeira é "R$".');
+    }
+  } else if (fields.financeMetric !== null || fields.financeAccountCount > 0) {
+    throw new ValidationError('Só meta financeira tem métrica e contas de finanças.');
   }
 
   if (fields.dueDay !== null && fields.dueDay < fields.startDay) {
@@ -647,6 +776,18 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
     }
   }
 
+  /** Conta da meta financeira: id de outro dono ou inexistente responde 404 (6.2). */
+  function assertFinanceAccount(ctx: Ctx, accountId: string): void {
+    const row = db
+      .select({ id: financeAccounts.id })
+      .from(financeAccounts)
+      .where(and(scoped(financeAccounts, ctx.userId), eq(financeAccounts.id, accountId)))
+      .get();
+    if (row === undefined) {
+      throw new NotFoundError(FINANCE_ACCOUNT_MESSAGE);
+    }
+  }
+
   function assertPage(ctx: Ctx, pageId: string): void {
     const row = db
       .select({ id: pages.id })
@@ -659,11 +800,17 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
   }
 
   /** Valor atual e série real entregues pela fonte registrada em `goals.source`. */
-  function readSource(ctx: Ctx, row: GoalRow, today: string, timeZone: string): GoalSourceResult {
+  function readSource(
+    ctx: Ctx,
+    row: GoalRow,
+    today: string,
+    timeZone: string,
+    links: FinanceLinks = NO_FINANCE_LINKS,
+  ): GoalSourceResult {
     return sources.get(row.source).read({
       db,
       userId: ctx.userId,
-      goal: goalContract(row),
+      goal: goalContract(row, links),
       today,
       timeZone,
     });
@@ -679,6 +826,7 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
     rows: readonly GoalRow[],
     today: string,
     timeZone: string,
+    links: Map<string, FinanceLinks>,
   ): Map<string, GoalSourceResult> {
     const results = new Map<string, GoalSourceResult>();
     const bySource = new Map<string, Goal[]>();
@@ -686,7 +834,7 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
       if (row.kind !== 'numeric') {
         continue;
       }
-      const goal = goalContract(row);
+      const goal = goalContract(row, links.get(row.id) ?? NO_FINANCE_LINKS);
       const list = bySource.get(row.source);
       if (list === undefined) {
         bySource.set(row.source, [goal]);
@@ -755,16 +903,17 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
     today: string,
     timeZone: string,
     milestones: readonly GoalMilestoneRow[],
+    links: FinanceLinks = NO_FINANCE_LINKS,
     resolved?: GoalSourceResult,
   ): EvaluatedGoal {
-    const base = goalContract(row);
+    const base = goalContract(row, links);
     const doneMilestones = milestones.filter((milestone) => milestone.doneAt !== null).length;
 
     let current = 0;
     let real: readonly GoalSeriesPoint[] = [];
     let habitRemoved = false;
     if (row.kind === 'numeric') {
-      const source = resolved ?? readSource(ctx, row, today, timeZone);
+      const source = resolved ?? readSource(ctx, row, today, timeZone, links);
       current = source.currentValue;
       real = source.series;
       habitRemoved = source.habitRemoved;
@@ -798,7 +947,15 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
   /** Marcos da meta em uma consulta só, usada por `get`, `list` e `progress`. */
   function evaluatedOf(ctx: Ctx, row: GoalRow): EvaluatedGoal {
     const { today, timeZone } = todayIn(ctx);
-    return evaluateGoal(ctx, row, today, timeZone, milestonesOf(db, ctx.userId, row.id));
+    const links = row.source === 'finance' ? financeLinksOf(db, ctx.userId, row.id) : undefined;
+    return evaluateGoal(
+      ctx,
+      row,
+      today,
+      timeZone,
+      milestonesOf(db, ctx.userId, row.id),
+      links ?? NO_FINANCE_LINKS,
+    );
   }
 
   function detailOf(ctx: Ctx, row: GoalRow): GoalDetail {
@@ -831,7 +988,14 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
       ctx.userId,
       rows.map((row) => row.id),
     );
-    const resolved = readSources(ctx, rows, today, timeZone);
+    const links = rows.some((row) => row.source === 'finance')
+      ? financeLinksOfMany(
+          db,
+          ctx.userId,
+          rows.filter((row) => row.source === 'finance').map((row) => row.id),
+        )
+      : new Map<string, FinanceLinks>();
+    const resolved = readSources(ctx, rows, today, timeZone, links);
 
     const items: Goal[] = [];
     for (const row of rows) {
@@ -841,6 +1005,7 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
         today,
         timeZone,
         milestones.get(row.id) ?? [],
+        links.get(row.id) ?? NO_FINANCE_LINKS,
         resolved.get(row.id),
       );
       if (onlyStatus !== undefined && evaluated.goal.progress.status !== onlyStatus) {
@@ -916,6 +1081,8 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
           const unit = numeric ? (input.unit ?? null) : null;
           const habitId = source === 'habit' ? (input.habitId ?? null) : null;
           const habitMetric = source === 'habit' ? (input.habitMetric ?? null) : null;
+          const financeMetric = source === 'finance' ? (input.financeMetric ?? null) : null;
+          const financeAccountIds = source === 'finance' ? (input.financeAccountIds ?? []) : [];
 
           assertGoalFields({
             kind,
@@ -925,6 +1092,8 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
             targetValue,
             habitId,
             habitMetric,
+            financeMetric,
+            financeAccountCount: financeAccountIds.length,
             startDay,
             dueDay,
           });
@@ -934,6 +1103,9 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
           }
           if (habitId !== null) {
             assertHabit(ctx, habitId);
+          }
+          for (const accountId of financeAccountIds) {
+            assertFinanceAccount(ctx, accountId);
           }
           if (input.pageId !== undefined && input.pageId !== null) {
             assertPage(ctx, input.pageId);
@@ -956,6 +1128,7 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
               source,
               habitId,
               habitMetric,
+              financeMetric,
               startDay,
               dueDay,
               completedAt: null,
@@ -965,6 +1138,19 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
               revision: 1,
             })
             .run();
+          // As contas ligadas entram na mesma transação da meta (2.7).
+          for (const accountId of financeAccountIds) {
+            db.insert(goalFinanceAccounts)
+              .values({
+                id: newId(),
+                userId: ctx.userId,
+                createdAt: now,
+                updatedAt: now,
+                goalId: id,
+                accountId,
+              })
+              .run();
+          }
           syncCompletion(ctx, id);
           return detailOf(ctx, findGoal(db, ctx.userId, id));
         },
@@ -1021,6 +1207,18 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
             habitId = null;
           }
 
+          // Fonte `finance` (contrato da fase 5, 2.7): sair limpa a métrica e as contas;
+          // entrar exige as duas coisas. A lista vigente vale quando o patch não manda outra.
+          const previousLinks =
+            row.source === 'finance' ? financeLinksOf(db, ctx.userId, id) : NO_FINANCE_LINKS;
+          const requestedFinanceMetric =
+            input.financeMetric === undefined ? row.financeMetric : input.financeMetric;
+          const financeMetric = source === 'finance' ? requestedFinanceMetric : null;
+          const financeAccountIds =
+            source !== 'finance' ? [] : (input.financeAccountIds ?? previousLinks.accountIds);
+          const replaceFinanceLinks =
+            source !== row.source || input.financeAccountIds !== undefined;
+
           assertGoalFields({
             kind,
             source,
@@ -1029,6 +1227,8 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
             targetValue,
             habitId,
             habitMetric,
+            financeMetric,
+            financeAccountCount: financeAccountIds.length,
             startDay,
             dueDay,
           });
@@ -1039,6 +1239,13 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
           // Referência antiga a hábito excluído continua válida; só a nova é conferida.
           if (habitId !== null && (input.habitId !== undefined || row.source !== 'habit')) {
             assertHabit(ctx, habitId);
+          }
+          // Conta antiga removida ou arquivada continua válida (a meta só avisa); a lista
+          // nova é conferida e responde 404 para id de outro dono (6.2).
+          if (replaceFinanceLinks) {
+            for (const accountId of financeAccountIds) {
+              assertFinanceAccount(ctx, accountId);
+            }
           }
           if (input.pageId !== undefined && input.pageId !== null) {
             assertPage(ctx, input.pageId);
@@ -1077,6 +1284,7 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
               source,
               habitId,
               habitMetric,
+              financeMetric,
               startDay,
               dueDay,
               // Mudar de tipo zera a conclusão do tipo antigo; o cálculo da leitura decide.
@@ -1088,6 +1296,29 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
             })
             .where(and(eq(goals.userId, ctx.userId), eq(goals.id, id)))
             .run();
+
+          // Contas ligadas: a lista nova substitui a antiga na mesma transação (2.7). Sair da
+          // fonte apaga as ligações; a conta que some fica só no aviso da meta, nunca órfã.
+          if (replaceFinanceLinks) {
+            db.update(goalFinanceAccounts)
+              .set(softDelete(now))
+              .where(
+                and(eq(goalFinanceAccounts.userId, ctx.userId), eq(goalFinanceAccounts.goalId, id)),
+              )
+              .run();
+            for (const accountId of financeAccountIds) {
+              db.insert(goalFinanceAccounts)
+                .values({
+                  id: newId(),
+                  userId: ctx.userId,
+                  createdAt: now,
+                  updatedAt: now,
+                  goalId: id,
+                  accountId,
+                })
+                .run();
+            }
+          }
 
           if (convertedValue !== null) {
             db.insert(goalCheckins)

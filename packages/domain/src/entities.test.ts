@@ -4,6 +4,12 @@ import {
   calendarAccounts,
   calendarMirrorSeries,
   calendarSyncConflicts,
+  financeAccounts,
+  financeBudgets,
+  financeCategories,
+  financeImportBatches,
+  financeRecurrences,
+  financeTransactions,
   goalCheckins,
   goalMilestones,
   goals,
@@ -333,6 +339,104 @@ describe('documento de busca das entidades da fase 4 (seção 3.4)', () => {
         handle.db,
       ),
     ).toEqual({ title: 'Correr 5 km', body: '' });
+
+    handle.close();
+  });
+});
+
+describe('registro de entidades da fase 5 (contrato, seção 3.4)', () => {
+  it('declara os seis tipos com a tabela, o vínculo e o desfazer da tabela 3.4', () => {
+    const registry = createRegistry();
+
+    const expected = [
+      ['finance_account', financeAccounts, true],
+      ['finance_category', financeCategories, false],
+      ['finance_transaction', financeTransactions, true],
+      ['finance_recurrence', financeRecurrences, true],
+      ['finance_budget', financeBudgets, false],
+      ['finance_import_batch', financeImportBatches, false],
+    ] as const;
+    for (const [type, table, linkable] of expected) {
+      const definition = registry.get(type);
+      expect(definition.table).toBe(table);
+      expect(definition.linkable).toBe(linkable);
+      // Toda escrita de finanças entra no desfazer (I8).
+      expect(definition.undoable).toBe(true);
+    }
+  });
+
+  it('indexa conta, lançamento e recorrência, e nenhum dos outros três tipos', () => {
+    const registry = createRegistry();
+    const searchable = registry.searchableTypes();
+
+    expect(searchable).toEqual(
+      expect.arrayContaining(['finance_account', 'finance_transaction', 'finance_recurrence']),
+    );
+    for (const type of ['finance_category', 'finance_budget', 'finance_import_batch']) {
+      expect(registry.get(type).searchDoc).toBeUndefined();
+      expect(searchable).not.toContain(type);
+    }
+  });
+
+  it('categoria, orçamento e lote não aceitam tag nem vínculo; conta, lançamento e recorrência aceitam', async () => {
+    const env = await openVault();
+    const handle = await rawHandle(env.dataDir);
+    const registry = createRegistry();
+
+    for (const type of ['finance_category', 'finance_budget', 'finance_import_batch']) {
+      expect(() => {
+        registry.assertLinkable(handle.db, env.grant.userId, type, newId());
+      }).toThrow(ValidationError);
+    }
+    for (const type of ['finance_account', 'finance_transaction', 'finance_recurrence']) {
+      expect(() => {
+        registry.assertLinkable(handle.db, env.grant.userId, type, newId());
+      }).toThrow(NotFoundError);
+    }
+
+    handle.close();
+  });
+});
+
+describe('documento de busca das entidades da fase 5 (seção 3.4)', () => {
+  it('conta indexa o nome; lançamento indexa descrição e nota; recorrência, a descrição', async () => {
+    const env = await openVault();
+    const handle = await rawHandle(env.dataDir);
+    const registry = createRegistry();
+    const accountDoc = registry.get('finance_account').searchDoc;
+    const transactionDoc = registry.get('finance_transaction').searchDoc;
+    const recurrenceDoc = registry.get('finance_recurrence').searchDoc;
+    expect(accountDoc).toBeTypeOf('function');
+    expect(transactionDoc).toBeTypeOf('function');
+    expect(recurrenceDoc).toBeTypeOf('function');
+    if (accountDoc === undefined || transactionDoc === undefined || recurrenceDoc === undefined) {
+      return;
+    }
+
+    expect(
+      accountDoc({ id: newId(), userId: env.grant.userId, name: 'Nubank' }, handle.db),
+    ).toEqual({ title: 'Nubank', body: '' });
+    expect(
+      transactionDoc(
+        {
+          id: newId(),
+          userId: env.grant.userId,
+          description: 'Mercado',
+          note: 'Cupom fiscal na nota',
+        },
+        handle.db,
+      ),
+    ).toEqual({ title: 'Mercado', body: 'Cupom fiscal na nota' });
+    // Lançamento sem nota também é indexado — só pela descrição.
+    expect(
+      transactionDoc(
+        { id: newId(), userId: env.grant.userId, description: 'Farmácia', note: null },
+        handle.db,
+      ),
+    ).toEqual({ title: 'Farmácia', body: '' });
+    expect(
+      recurrenceDoc({ id: newId(), userId: env.grant.userId, description: 'Aluguel' }, handle.db),
+    ).toEqual({ title: 'Aluguel', body: '' });
 
     handle.close();
   });

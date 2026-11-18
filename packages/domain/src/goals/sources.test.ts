@@ -15,6 +15,7 @@ import { cleanup, openVault, rawHandle } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
 import {
   createGoalSourceRegistry,
+  financeGoalSource,
   habitGoalSource,
   manualGoalSource,
   GoalSourceRegistry,
@@ -156,6 +157,8 @@ function makeGoal(overrides: Partial<Goal> = {}): Goal {
     source: 'manual',
     habitId: null,
     habitMetric: null,
+    financeMetric: null,
+    financeAccountIds: [],
     startDay: dayOffset(-10),
     dueDay: null,
     completedAt: null,
@@ -166,6 +169,7 @@ function makeGoal(overrides: Partial<Goal> = {}): Goal {
     createdAt: 0,
     updatedAt: 0,
     progress: { currentValue: 0, percent: 0, status: 'on_track' },
+    financeAccountWarning: false,
     ...overrides,
     habitRemoved: overrides.habitRemoved ?? false,
   };
@@ -378,16 +382,24 @@ describe('leitura em lote (REV-4-07)', () => {
 });
 
 describe('registro de fontes (I10)', () => {
-  it('nasce com manual e habit', () => {
+  it('nasce com manual, habit e a fonte finance (esqueleto da fase 5)', () => {
     const registry = createGoalSourceRegistry();
-    expect(registry.ids()).toEqual(['manual', 'habit']);
+    expect(registry.ids()).toEqual(['manual', 'habit', 'finance']);
     expect(registry.get('manual')).toBe(manualGoalSource);
     expect(registry.get('habit')).toBe(habitGoalSource);
+    expect(registry.get('finance')).toBe(financeGoalSource);
+  });
+
+  it('a fonte finance lança erro claro enquanto a B4 não implementa a leitura', () => {
+    const registry = createGoalSourceRegistry();
+    expect(() => registry.get('finance').read(context(makeGoal({ source: 'finance' })))).toThrow(
+      'A fonte finance ainda não foi implementada.',
+    );
   });
 
   it('recusa fonte desconhecida e registrada duas vezes', () => {
     const registry = createGoalSourceRegistry();
-    expect(() => registry.get('finance')).toThrow(ValidationError);
+    expect(() => registry.get('project')).toThrow(ValidationError);
     expect(() => {
       registry.register(manualGoalSource);
     }).toThrow(/registrada duas vezes/u);

@@ -8,6 +8,12 @@ import {
   calendarSyncConflicts,
   events,
   files,
+  financeAccounts,
+  financeBudgets,
+  financeCategories,
+  financeImportBatches,
+  financeRecurrences,
+  financeTransactions,
   goalCheckins,
   goalMilestones,
   goals,
@@ -313,6 +319,74 @@ export const lifeWheelScoreEntity: EntityDefinition = {
   undoable: true,
 };
 
+/** Documento de busca da conta (contrato da fase 5, seção 3.4): só o nome. */
+function financeAccountSearchDoc(row: JsonObject): SearchDoc | null {
+  return { title: text(row.name), body: '' };
+}
+
+/** Documento de busca do lançamento (3.4): a descrição e, no corpo, a nota. */
+function financeTransactionSearchDoc(row: JsonObject): SearchDoc | null {
+  return {
+    title: text(row.description),
+    body: searchBody([text(row.note)]),
+  };
+}
+
+/** Documento de busca da recorrência (3.4): só a descrição do modelo do lançamento. */
+function financeRecurrenceSearchDoc(row: JsonObject): SearchDoc | null {
+  return { title: text(row.description), body: '' };
+}
+
+/**
+ * Entidades da fase 5 (contrato, seção 3.4). Conta, lançamento e recorrência aceitam vínculo
+ * (nota, tag, arquivo e lembrete) e entram na busca; categoria, orçamento e lote de importação
+ * não recebem vínculo nem busca. Toda escrita de finanças é desfazível (I8).
+ */
+export const financeAccountEntity: EntityDefinition = {
+  type: 'finance_account',
+  table: financeAccounts,
+  linkable: true,
+  undoable: true,
+  searchDoc: financeAccountSearchDoc,
+};
+
+export const financeCategoryEntity: EntityDefinition = {
+  type: 'finance_category',
+  table: financeCategories,
+  linkable: false,
+  undoable: true,
+};
+
+export const financeTransactionEntity: EntityDefinition = {
+  type: 'finance_transaction',
+  table: financeTransactions,
+  linkable: true,
+  undoable: true,
+  searchDoc: financeTransactionSearchDoc,
+};
+
+export const financeRecurrenceEntity: EntityDefinition = {
+  type: 'finance_recurrence',
+  table: financeRecurrences,
+  linkable: true,
+  undoable: true,
+  searchDoc: financeRecurrenceSearchDoc,
+};
+
+export const financeBudgetEntity: EntityDefinition = {
+  type: 'finance_budget',
+  table: financeBudgets,
+  linkable: false,
+  undoable: true,
+};
+
+export const financeImportBatchEntity: EntityDefinition = {
+  type: 'finance_import_batch',
+  table: financeImportBatches,
+  linkable: false,
+  undoable: true,
+};
+
 /**
  * Entidades da fase 0 e os tipos da fase 1 que já nascem registrados. Módulos novos usam
  * `registry.get(type)` em vez de registrar de novo: o tipo repetido é erro na construção.
@@ -373,6 +447,14 @@ export function createRegistry(): EntityRegistry {
   registry.register(goalCheckinEntity);
   registry.register(goalMilestoneEntity);
   registry.register(lifeWheelScoreEntity);
+  // Fase 5 (3.4): contas, categorias, lançamentos, recorrências, orçamento e lote importado
+  // no mesmo registro. Conta, lançamento e recorrência aceitam vínculo e busca; o resto não.
+  registry.register(financeAccountEntity);
+  registry.register(financeCategoryEntity);
+  registry.register(financeTransactionEntity);
+  registry.register(financeRecurrenceEntity);
+  registry.register(financeBudgetEntity);
+  registry.register(financeImportBatchEntity);
   registry.registerUndoHandler(lifeAreaOrderUndo);
   return registry;
 }

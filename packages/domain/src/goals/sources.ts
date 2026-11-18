@@ -16,9 +16,9 @@ import { isDone } from '../habits/stats.ts';
  * do módulo puro).
  *
  * O registro é aberto de propósito (I10): as fases 5 e 6 registram `finance` e `project`
- * sem que `GoalsService`, rota ou tela mudem. `createGoalSourceRegistry()` devolve um
- * registro com as duas fontes desta fase; o serviço aceita um registro injetado para o
- * teste de fonte nova.
+ * sem que `GoalsService`, rota ou tela mudem. `createGoalSourceRegistry()` devolve as fontes
+ * desta fase e a `finance` da fase 5 (esqueleto até a B4); o serviço aceita um registro
+ * injetado para o teste de fonte nova.
  *
  * **Leitura em lote (REV-4-07).** A lista de metas não pode pagar uma consulta por meta:
  * `readMany` resolve todas as metas de uma fonte com uma consulta por família (check-ins,
@@ -519,10 +519,27 @@ function sortedPoints(points: ReadonlyMap<string, number>): GoalSeriesPoint[] {
     .map(([day, value]) => ({ day, value }));
 }
 
-/** Registro pronto para a fase 4. As fontes novas (fases 5 e 6) se registram por fora. */
+/* ------------------------------------------------------------------------------------------------
+ * Fonte `finance` (contrato da fase 5, 2.7)
+ * ---------------------------------------------------------------------------------------------- */
+
+/**
+ * Fonte `finance`: **esqueleto** desta entrega (A3). A leitura do saldo das contas ligadas e
+ * da série chega na B4; até lá a fonte lança erro claro em vez de devolver zero, para uma
+ * meta financeira não aparecer vazia no gráfico como se o cálculo tivesse funcionado.
+ */
+export const financeGoalSource: GoalSource = {
+  id: 'finance',
+  read() {
+    throw new ValidationError('A fonte finance ainda não foi implementada.');
+  },
+};
+
+/** Registro pronto para a fase 4 e a fonte `finance` da fase 5. */
 export function createGoalSourceRegistry(): GoalSourceRegistry {
   const registry = new GoalSourceRegistry();
   registry.register(manualGoalSource);
   registry.register(habitGoalSource);
+  registry.register(financeGoalSource);
   return registry;
 }
