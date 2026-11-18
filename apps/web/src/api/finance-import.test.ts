@@ -81,7 +81,18 @@ describe('prévia da importação: multipart (2.9)', () => {
     expect(call?.headers.get('X-Cupula-Request')).toBe('1');
     // O `Content-Type` do multipart tem o boundary; o cliente não o define à mão.
     expect(call?.headers.get('Content-Type')).toBeNull();
-    // O mapeamento fica salvo na conta para o próximo extrato (2.9).
+    // O mapeamento **não** é gravado na conta pela prévia: como no servidor (2.9), ele só fica
+    // salvo no commit do lote. Até lá a conta continua com o mapeamento que tinha.
+    expect(api.financeAccounts[0]?.csvMapping).toBeNull();
+
+    await commitFinanceImport({
+      previewToken: preview.previewToken,
+      rows: [
+        { line: 2, include: true },
+        { line: 3, include: false },
+      ],
+    });
+    // Confirmado o lote, o mapeamento aplicado fica na conta para o próximo extrato (2.9).
     expect(api.financeAccounts[0]?.csvMapping).toEqual(CSV_MAPPING);
   });
 

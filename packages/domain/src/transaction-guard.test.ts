@@ -15,11 +15,14 @@ const ALLOWED = [
   'scheduler.ts',
   'vault.ts',
   'services/activity.ts',
-  // Fase 5 (contrato 2.5, 4.4 e 4.7): a materialização das recorrências grava o lançamento e
-  // o vínculo `recurrence_id`/`occurrence_day` na mesma transação, sem entrada de atividade
-  // própria — é efeito de sistema, como o próprio job, e o lançamento criado tem a dele pelo
-  // serviço de lançamentos. O único parcial torna a operação idempotente (R4).
-  'services/finance-recurrences.ts',
+  // Fase 5 (contrato 2.5, 3.4, 4.4 e 4.7): a materialização das recorrências cria em lote pelo
+  // caminho interno `createMany` daqui, não por uma transação da própria rodada. A transação é
+  // necessária porque a escrita toca mais de uma tabela: a linha do lançamento, a atividade e o
+  // índice de busca que o 3.4 pede para cada entidade `undoable` com `searchDoc`, com o teto da
+  // soma conferido uma vez no fim do lote. O par `recurrence_id`/`occurrence_day` entra no
+  // próprio `INSERT`, então o único parcial continua sendo a idempotência (R4) e a rodada não
+  // precisa de transação própria.
+  'services/finance-transactions.ts',
   // Fase 5 (contrato 2.9, 4.5 e 6.3): a importação de extrato grava o lote e os lançamentos
   // importados na **mesma** transação da prévia confirmada, sem uma entrada de atividade por
   // linha: a entrada é do lote, com o retrato de todas as linhas (I8), e nenhum conteúdo do
