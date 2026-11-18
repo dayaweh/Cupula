@@ -18,6 +18,11 @@ import type { CupulaDatabase } from '@cupula/db';
  * contavam linha de `attachments` excluída logicamente como referência — era o REV-1-06.
  * A partir daqui só conta referência **viva**: anexo não excluído, capa de página, documento,
  * versão, linha de banco de dados, modelo ou valor de campo não excluídos.
+ *
+ * O anexo de lançamento de finanças entra pela mesma tabela (`entity_type =
+ * 'finance_transaction'`): enquanto a linha estiver viva, o comprovante é referência viva; ao
+ * apagar o lançamento, `finance-transactions.ts` recolhe o anexo junto (I7), e o desfazer o
+ * devolve.
  */
 
 /** Coluna JSON consultada sem abrir o documento: só para saber se cita este arquivo. */

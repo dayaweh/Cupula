@@ -16,6 +16,11 @@ const ALLOWED = [
   'vault.ts',
   'services/activity.ts',
   'services/exporter.ts',
+  // Fase 5 (contrato 2.3 e 4.2): a semeadura preguiçosa das categorias padrão roda numa
+  // transação curta na primeira leitura de um usuário sem nenhuma categoria. É estado de
+  // partida do cofre, como `seedLifeAreas` na criação; não é dado do usuário nem entra no
+  // histórico.
+  'services/finance-categories.ts',
   'services/files.ts',
   // Fase 3 (contrato 3.4): `calendar_oauth_states` e `calendar_outbox` são estado interno do
   // motor, como `jobs` e `sessions`, e escrevem por `Core.transaction`, não por `mutate`.

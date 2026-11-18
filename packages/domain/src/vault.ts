@@ -77,6 +77,7 @@ import { recordBackup } from './services/backups.ts';
 import { EXPORT_DATA_FILE, exportDataSchema, IMPORT_EXCLUDED_TABLES } from './services/exporter.ts';
 import { createServices, ensureDefaultJobs, registerDefaultJobs } from './services/index.ts';
 import type { GoogleServiceOptions, Services } from './services/index.ts';
+import { seedFinanceCategories } from './services/finance-categories.ts';
 import { seedLifeAreas } from './services/life-areas.ts';
 import { reindexUser } from './services/search.ts';
 import { cachedSettings, readSettings, REAUTH_REQUIRED_MESSAGE } from './services/settings.ts';
@@ -932,6 +933,9 @@ export class Vault {
             throw new Error('O usuário não foi criado.');
           }
           seedLifeAreas(draft.core.db, user.id, now);
+          // Fase 5 (2.3): o cofre novo já nasce com o conjunto padrão de categorias, junto
+          // das áreas da vida. Cofres anteriores à 0011 recebem na primeira leitura.
+          seedFinanceCategories(draft.core.db, user.id, now);
         });
         return Promise.resolve();
       });

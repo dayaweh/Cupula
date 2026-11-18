@@ -1195,3 +1195,43 @@ describe('serviços da fase 4 registrados em createServices', () => {
     // teria estourado com "tipo de entidade registrado duas vezes".
   });
 });
+
+/* ------------------------------------------------------------------------------------------------
+ * Serviços da fase 5 registrados em createServices (contrato, seções 4.2 e 4.3)
+ * ---------------------------------------------------------------------------------------------- */
+
+describe('serviços da fase 5 registrados em createServices', () => {
+  it('expõe contas, categorias e lançamentos com a semeadura padrão', () => {
+    const categories = services.financeCategories.list(ctx).items;
+    expect(
+      categories.find((item) => item.name === 'Alimentação')?.children.map((child) => child.name),
+    ).toEqual(['Mercado', 'Restaurante']);
+
+    const account = services.financeAccounts.create(ctx, {
+      name: 'Nubank',
+      kind: 'checking',
+      openingBalanceCents: 200_000,
+      openingDay: '2027-01-01',
+      color: '#7f94a8',
+    });
+    const flat = categories.flatMap((item) => [item, ...item.children]);
+    const expense = flat.find((item) => item.kind === 'expense' && item.name === 'Mercado');
+    if (expense === undefined) {
+      throw new Error('faltou a categoria Mercado');
+    }
+    const day = formatDay(env.clock.now(), 'America/Sao_Paulo');
+    const transaction = services.financeTransactions.create(ctx, {
+      kind: 'expense',
+      day,
+      amountCents: 4_590,
+      accountId: account.id,
+      categoryId: expense.id,
+      description: 'Mercado da semana',
+    });
+    expect(services.financeAccounts.get(ctx, account.id).balanceCents).toBe(195_410);
+    expect(services.financeTransactions.get(ctx, transaction.id)).toMatchObject({
+      description: 'Mercado da semana',
+      status: 'cleared',
+    });
+  });
+});

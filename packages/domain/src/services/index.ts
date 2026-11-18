@@ -23,6 +23,12 @@ import type { EventsService } from './events.ts';
 import { eventDeleteUndo, eventOccurrenceUndo, eventSeriesUndo } from './events-occurrences.ts';
 import { createExporterService } from './exporter.ts';
 import type { ExporterService } from './exporter.ts';
+import { createFinanceAccountsService } from './finance-accounts.ts';
+import type { FinanceAccountsService } from './finance-accounts.ts';
+import { createFinanceCategoriesService } from './finance-categories.ts';
+import type { FinanceCategoriesService } from './finance-categories.ts';
+import { createFinanceTransactionsService } from './finance-transactions.ts';
+import type { FinanceTransactionsService } from './finance-transactions.ts';
 import {
   createFilesOrphansJob,
   createNotesPurgeDeletedJob,
@@ -117,6 +123,14 @@ export interface Services {
   readonly goals: GoalsService;
   /** Fase 4 (4.4): a Roda da Vida, uma avaliação por mês. */
   readonly lifeWheel: LifeWheelService;
+  /**
+   * Fase 5 (4.2 e 4.3): contas, categorias e lançamentos. Os três compartilham as tabelas
+   * `finance_*` e o cartão; recorrências, orçamento, relatórios e importação entram na
+   * mesma porta nas pistas B3 a B5.
+   */
+  readonly financeAccounts: FinanceAccountsService;
+  readonly financeCategories: FinanceCategoriesService;
+  readonly financeTransactions: FinanceTransactionsService;
   /**
    * Fase 3 (4.2): conexão, calendários remotos e desconexão do Google, mais a superfície do
    * motor que as rotas e a tela usam (`syncNow` com a trava de 10 s e `conflicts`).
@@ -270,6 +284,14 @@ export function createServices(core: Core, google?: GoogleServiceOptions): Servi
     habits: createHabitsService(core),
     goals: createGoalsService(core),
     lifeWheel: createLifeWheelService(core),
+    // Fase 5 (4.2 e 4.3): contas, categorias e lançamentos. As próximas pistas de finanças
+    // entram aqui, nesta mesma ordem: `financeRecurrences` (B3: recorrências, job e
+    // assinaturas), `financeBudgets` (B4: orçamento e alertas), `financeReports` (B4:
+    // relatórios e visão geral) e `financeImport` (B5: CSV/OFX). Cada fábrica registra o
+    // próprio desfazer de estado, como as de cima.
+    financeAccounts: createFinanceAccountsService(core),
+    financeCategories: createFinanceCategoriesService(core),
+    financeTransactions: createFinanceTransactionsService(core),
     // B1, B2 e B5 (seções 4.2, 4.3 e 4.6): calendários, eventos e o feed da agenda, que é a
     // única porta para "o que tem neste intervalo" e já nasce com as cinco fontes.
     calendars: createCalendarsService(core),
@@ -449,6 +471,9 @@ export type {
   EventsService,
   ExporterService,
   FilesService,
+  FinanceAccountsService,
+  FinanceCategoriesService,
+  FinanceTransactionsService,
   GoalsService,
   GoogleAccountsService,
   GoogleConflictsService,
