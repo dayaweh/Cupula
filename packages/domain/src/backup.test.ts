@@ -173,13 +173,23 @@ describe('backup', () => {
 
     // Simula um banco da versão anterior: desfaz as migrações 0002 a 0004 (o mapa de busca,
     // o preenchimento e as tabelas de Anotações), a 0006 (Agenda), a 0009 (Google
-    // Calendar) e a 0010 (Metas e Hábitos), mantendo o índice FTS antigo, que a 0003 deve
-    // reaproveitar. O rebuild de `links` da 0004 recria a própria tabela e os índices, então
-    // não precisa ser desfeito aqui.
+    // Calendar), a 0010 (Metas e Hábitos) e a 0011 (Finanças), mantendo o índice FTS antigo,
+    // que a 0003 deve reaproveitar. O rebuild de `links` da 0004 recria a própria tabela e os
+    // índices, então não precisa ser desfeito aqui.
     const handle = await rawHandle(env.dataDir);
     handle.sqlite.exec('DROP TABLE search_docs');
     handle.sqlite.exec('ALTER TABLE activity_log DROP COLUMN undoable');
     for (const table of [
+      // Finanças (0011): as filhas antes das contas e categorias, e `goal_finance_accounts`
+      // antes de `goals`.
+      'goal_finance_accounts',
+      'finance_budget_alerts',
+      'finance_budgets',
+      'finance_transactions',
+      'finance_import_batches',
+      'finance_recurrences',
+      'finance_categories',
+      'finance_accounts',
       // Metas e Hábitos (0010): as filhas antes de `goals` e `habits`, que apontam para `pages`.
       'goal_checkins',
       'goal_milestones',

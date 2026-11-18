@@ -10,3 +10,4 @@ export * from './notes.ts';
 export * from './agenda.ts';
 export * from './google.ts';
 export * from './goals.ts';
+export * from './finance.ts';

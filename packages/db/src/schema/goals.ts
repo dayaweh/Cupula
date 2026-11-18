@@ -32,13 +32,24 @@ export type HabitFrequency = (typeof HABIT_FREQUENCIES)[number];
 export const GOAL_KINDS = ['numeric', 'boolean', 'milestones'] as const;
 export type GoalKind = (typeof GOAL_KINDS)[number];
 
-/** De onde vem o progresso; as fases 5 e 6 acrescentam valores por migração (2.6). */
-export const GOAL_SOURCES = ['manual', 'habit'] as const;
+/**
+ * De onde vem o progresso; a fase 6 acrescenta valores por migração (2.6). A fase 5
+ * acrescentou `finance` (2.7): o `CHECK` fechado da `0010` exigiu reconstruir `goals` na
+ * `0011`, porque o SQLite não altera `CHECK` no lugar (3.2).
+ */
+export const GOAL_SOURCES = ['manual', 'habit', 'finance'] as const;
 export type GoalSource = (typeof GOAL_SOURCES)[number];
 
 /** Como uma meta por hábito lê o histórico: soma das quantidades ou dias cumpridos (2.6). */
 export const GOAL_HABIT_METRICS = ['sum', 'days'] as const;
 export type GoalHabitMetric = (typeof GOAL_HABIT_METRICS)[number];
+
+/**
+ * Como uma meta financeira lê as contas ligadas (fase 5, 2.7): saldo somado hoje ou o que
+ * entrou líquido nelas desde o início da meta. Os valores da fonte chegam em centavos.
+ */
+export const GOAL_FINANCE_METRICS = ['balance', 'saved'] as const;
+export type GoalFinanceMetric = (typeof GOAL_FINANCE_METRICS)[number];
 
 /**
  * Hábito do checklist diário (2.1 e 2.4). `target`, `unit` e `step` só existem em
@@ -104,7 +115,8 @@ export const habitLogs = sqliteTable(
 /**
  * Meta (2.6). `numeric` usa `start_value`/`target_value`; `boolean` e `milestones` os
  * deixam nulos. `source` diz de onde vem o progresso; a meta por hábito aponta para
- * `habits` e escolhe a métrica em `habit_metric`.
+ * `habits` e escolhe a métrica em `habit_metric`, e a financeira escolhe em
+ * `finance_metric` (fase 5, 2.7) as contas ligadas em `goal_finance_accounts`.
  */
 export const goals = sqliteTable(
   'goals',
@@ -122,6 +134,8 @@ export const goals = sqliteTable(
     // Sem `CHECK`: a lista fechada vale pelo tipo, e acrescentar constraint no SQLite
     // exigiria reconstruir a tabela (como em `event_exceptions.origin`).
     habitMetric: text('habit_metric', { enum: GOAL_HABIT_METRICS }),
+    // Só na fonte `finance` (fase 5, 2.7); a coerência com `source` é do serviço.
+    financeMetric: text('finance_metric', { enum: GOAL_FINANCE_METRICS }),
     startDay: text('start_day').notNull(),
     dueDay: text('due_day'),
     completedAt: integer('completed_at'),

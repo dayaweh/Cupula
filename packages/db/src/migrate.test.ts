@@ -65,6 +65,14 @@ const CONTRACT_TABLES = [
   'goal_checkins',
   'goal_milestones',
   'life_wheel_scores',
+  'finance_accounts',
+  'finance_categories',
+  'finance_transactions',
+  'finance_recurrences',
+  'finance_budgets',
+  'finance_import_batches',
+  'finance_budget_alerts',
+  'goal_finance_accounts',
 ];
 
 function columnNames(handle: DatabaseHandle, table: string): string[] {
@@ -158,7 +166,7 @@ describe('migrate', () => {
 
   it('aplica do zero e não reaplica', () => {
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 11 });
+    expect(migrate(handle)).toEqual({ applied: 12 });
     expect(hasPendingMigrations(handle)).toBe(false);
     expect(migrate(handle)).toEqual({ applied: 0 });
   });
@@ -199,7 +207,7 @@ describe('migrate', () => {
     insertDoc.run('tag', tagId, userId, 'Viagem', 'passaporte');
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 9 });
+    expect(migrate(handle)).toEqual({ applied: 10 });
     expect(hasPendingMigrations(handle)).toBe(false);
 
     // Nada de dado existente foi perdido.
@@ -366,7 +374,7 @@ describe('migrate', () => {
     }
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 7 });
+    expect(migrate(handle)).toEqual({ applied: 8 });
     expect(hasPendingMigrations(handle)).toBe(false);
 
     // Nenhuma linha saiu de nenhuma tabela.
@@ -598,7 +606,7 @@ describe('migrate', () => {
       .get();
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 5 });
+    expect(migrate(handle)).toEqual({ applied: 6 });
     expect(hasPendingMigrations(handle)).toBe(false);
 
     // Nenhuma linha saiu de nenhuma tabela anterior.
@@ -851,7 +859,7 @@ describe('migrate', () => {
       .get();
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 4 });
+    expect(migrate(handle)).toEqual({ applied: 5 });
     expect(hasPendingMigrations(handle)).toBe(false);
 
     // Nenhuma linha saiu de nenhuma tabela anterior.
@@ -997,7 +1005,7 @@ describe('migrate', () => {
       .get();
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 3 });
+    expect(migrate(handle)).toEqual({ applied: 4 });
     expect(hasPendingMigrations(handle)).toBe(false);
 
     // Nenhuma linha saiu e nenhuma tabela foi reconstruída. As colunas da 0009 em
@@ -1200,7 +1208,7 @@ describe('migrate', () => {
       .get();
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 2 });
+    expect(migrate(handle)).toEqual({ applied: 3 });
     expect(hasPendingMigrations(handle)).toBe(false);
 
     // Nenhuma linha saiu de nenhuma tabela que já existia.
@@ -1587,7 +1595,7 @@ describe('migrate', () => {
     const tablesBefore = tableSqlMap(handle);
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 1 });
+    expect(migrate(handle)).toEqual({ applied: 2 });
     expect(hasPendingMigrations(handle)).toBe(false);
 
     // Nenhuma linha saiu de nenhuma tabela que já existia.
@@ -1742,6 +1750,1144 @@ describe('migrate', () => {
         now,
         '018f0000-0000-7000-8000-0000000006ff',
         5,
+      ),
+    ).toThrow(/FOREIGN KEY/);
+    expect(handle.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  });
+
+  it('aplica 0011 (Finanças) sobre banco 0010 com metas e dados de todas as áreas sem perder linha', () => {
+    // Instalação em uso na fase 4: metas `manual` e `habit` com check-ins e marcos já
+    // existem quando a 0011 reconstrói `goals` (R3).
+    applyMigrationsUpTo(handle, 11);
+
+    const now = 1_700_000_000_000;
+    const userId = '018f0000-0000-7000-8000-000000000700';
+    const lifeAreaId = '018f0000-0000-7000-8000-000000000701';
+    const pageId = '018f0000-0000-7000-8000-000000000702';
+    const tagId = '018f0000-0000-7000-8000-000000000703';
+    const fileId = '018f0000-0000-7000-8000-000000000704';
+    const calendarId = '018f0000-0000-7000-8000-000000000705';
+    const eventId = '018f0000-0000-7000-8000-000000000706';
+    const taskId = '018f0000-0000-7000-8000-000000000707';
+    const routineId = '018f0000-0000-7000-8000-000000000708';
+    const stepId = '018f0000-0000-7000-8000-000000000709';
+    const reminderId = '018f0000-0000-7000-8000-00000000070a';
+    const habitId = '018f0000-0000-7000-8000-00000000070b';
+    const manualGoalId = '018f0000-0000-7000-8000-00000000070c';
+    const habitGoalId = '018f0000-0000-7000-8000-00000000070d';
+    const milestoneGoalId = '018f0000-0000-7000-8000-00000000070e';
+    const calendarAccountId = '018f0000-0000-7000-8000-00000000070f';
+
+    handle.sqlite
+      .prepare(
+        `INSERT INTO users (id, created_at, updated_at, display_name, locale, timezone)
+         VALUES (?, ?, ?, 'Pessoa', 'pt-BR', 'America/Sao_Paulo')`,
+      )
+      .run(userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO life_areas (id, user_id, created_at, updated_at, name, position)
+         VALUES (?, ?, ?, ?, 'Finanças', 1)`,
+      )
+      .run(lifeAreaId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO pages (id, user_id, created_at, updated_at, title, title_key)
+         VALUES (?, ?, ?, ?, 'Reserva', 'reserva')`,
+      )
+      .run(pageId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO page_contents
+           (id, user_id, created_at, updated_at, page_id, content_json, content_text, content_bytes, content_hash)
+         VALUES (?, ?, ?, ?, ?, '{"type":"doc"}', 'texto', 5, 'hash-1')`,
+      )
+      .run('018f0000-0000-7000-8000-000000000710', userId, now, now, pageId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO tags (id, user_id, created_at, updated_at, name, name_key)
+         VALUES (?, ?, ?, ?, 'Casa', 'casa')`,
+      )
+      .run(tagId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO links
+           (id, user_id, created_at, updated_at, source_type, source_id, target_type, target_id, relation)
+         VALUES (?, ?, ?, ?, 'page', ?, 'tag', ?, 'related')`,
+      )
+      .run('018f0000-0000-7000-8000-000000000711', userId, now, now, pageId, tagId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO settings (id, user_id, created_at, updated_at, key, value_json)
+         VALUES (?, ?, ?, ?, 'tema', '"claro"')`,
+      )
+      .run('018f0000-0000-7000-8000-000000000712', userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO files
+           (id, user_id, created_at, updated_at, storage_key, sha256, mime, size, original_name)
+         VALUES (?, ?, ?, ?, 'k1', 'h1', 'image/png', 100, 'cupom.png')`,
+      )
+      .run(fileId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO attachments (id, user_id, created_at, updated_at, file_id, entity_type, entity_id)
+         VALUES (?, ?, ?, ?, ?, 'page', ?)`,
+      )
+      .run('018f0000-0000-7000-8000-000000000713', userId, now, now, fileId, pageId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO calendars (id, user_id, created_at, updated_at, name, palette)
+         VALUES (?, ?, ?, ?, 'Pessoal', 'green')`,
+      )
+      .run(calendarId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO events
+           (id, user_id, created_at, updated_at, calendar_id, title, start_at, end_at, time_zone)
+         VALUES (?, ?, ?, ?, ?, 'Consulta', ?, ?, 'America/Sao_Paulo')`,
+      )
+      .run(eventId, userId, now, now, calendarId, now + 3_600_000, now + 7_200_000);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO tasks (id, user_id, created_at, updated_at, title, due_date, status, priority, position)
+         VALUES (?, ?, ?, ?, 'Pagar conta', '2026-11-15', 'open', 'high', 0)`,
+      )
+      .run(taskId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO task_completions (id, user_id, created_at, updated_at, task_id, occurrence_at, completed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run('018f0000-0000-7000-8000-000000000714', userId, now, now, taskId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO routines
+           (id, user_id, created_at, updated_at, title, start_time, duration_minutes, days_of_week, position)
+         VALUES (?, ?, ?, ?, 'Manhã', '07:00', 60, '1,2,3,4,5', 0)`,
+      )
+      .run(routineId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO routine_steps (id, user_id, created_at, updated_at, routine_id, title, position)
+         VALUES (?, ?, ?, ?, ?, 'Beber água', 0)`,
+      )
+      .run(stepId, userId, now, now, routineId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO routine_checks (id, user_id, created_at, updated_at, routine_id, step_id, day, checked_at)
+         VALUES (?, ?, ?, ?, ?, ?, '2026-11-16', ?)`,
+      )
+      .run('018f0000-0000-7000-8000-000000000715', userId, now, now, routineId, stepId, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO reminders
+           (id, user_id, created_at, updated_at, entity_type, entity_id, occurrence_at, title, due_at, status)
+         VALUES (?, ?, ?, ?, 'event', ?, ?, 'Consulta', ?, 'pending')`,
+      )
+      .run(reminderId, userId, now, now, eventId, now + 3_600_000, now + 3_000_000);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO notifications (id, user_id, created_at, updated_at, reminder_id, title)
+         VALUES (?, ?, ?, ?, ?, 'Consulta')`,
+      )
+      .run('018f0000-0000-7000-8000-000000000716', userId, now, now, reminderId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO jobs (id, user_id, created_at, updated_at, kind, run_at, status, attempts)
+         VALUES (?, ?, ?, ?, 'agenda.reminder_horizon', ?, 'pending', 0)`,
+      )
+      .run('018f0000-0000-7000-8000-000000000717', userId, now, now, now + 1000);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO activity_log
+           (id, user_id, created_at, updated_at, actor_type, action, entity_type, entity_id, summary)
+         VALUES (?, ?, ?, ?, 'user', 'create', 'goal', ?, 'Meta criada')`,
+      )
+      .run('018f0000-0000-7000-8000-000000000718', userId, now, now, manualGoalId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO calendar_accounts (id, user_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?)`,
+      )
+      .run(calendarAccountId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO calendar_mirror_series
+           (id, user_id, created_at, updated_at, account_id, calendar_id, google_event_id, summary, reason, rule_text)
+         VALUES (?, ?, ?, ?, ?, ?, 'g-1', 'Alongar', 'unsupported_parts', 'FREQ=DAILY;X=1')`,
+      )
+      .run('018f0000-0000-7000-8000-000000000719', userId, now, now, calendarAccountId, calendarId);
+
+    // Fase 4: hábito, metas das duas fontes e o histórico das metas.
+    handle.sqlite
+      .prepare(
+        `INSERT INTO habits (id, user_id, created_at, updated_at, title, kind, frequency, start_day)
+         VALUES (?, ?, ?, ?, 'Água', 'quantity', 'daily', '2026-01-01')`,
+      )
+      .run(habitId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO habit_logs (id, user_id, created_at, updated_at, habit_id, day, value)
+         VALUES (?, ?, ?, ?, ?, '2026-11-16', 2.5)`,
+      )
+      .run('018f0000-0000-7000-8000-00000000071a', userId, now, now, habitId);
+    const insertGoal = handle.sqlite.prepare(
+      `INSERT INTO goals
+         (id, user_id, created_at, updated_at, title, life_area_id, kind, unit, start_value, target_value,
+          source, habit_id, habit_metric, start_day, due_day, page_id, position, revision)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    insertGoal.run(
+      manualGoalId,
+      userId,
+      now,
+      now,
+      'Ler 600 páginas',
+      lifeAreaId,
+      'numeric',
+      'páginas',
+      0,
+      600,
+      'manual',
+      null,
+      null,
+      '2026-01-01',
+      '2026-12-31',
+      pageId,
+      0,
+      3,
+    );
+    insertGoal.run(
+      habitGoalId,
+      userId,
+      now,
+      now,
+      'Beber 2 L por dia',
+      null,
+      'numeric',
+      'ml',
+      0,
+      2000,
+      'habit',
+      habitId,
+      'sum',
+      '2026-01-01',
+      null,
+      null,
+      1,
+      2,
+    );
+    insertGoal.run(
+      milestoneGoalId,
+      userId,
+      now,
+      now,
+      'Mudança de casa',
+      null,
+      'milestones',
+      null,
+      null,
+      null,
+      'manual',
+      null,
+      null,
+      '2026-02-01',
+      null,
+      null,
+      2,
+      1,
+    );
+    const insertCheckin = handle.sqlite.prepare(
+      `INSERT INTO goal_checkins (id, user_id, created_at, updated_at, goal_id, day, value, note)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    insertCheckin.run(
+      '018f0000-0000-7000-8000-00000000071b',
+      userId,
+      now,
+      now,
+      manualGoalId,
+      '2026-11-10',
+      20,
+      'de manhã',
+    );
+    insertCheckin.run(
+      '018f0000-0000-7000-8000-00000000071c',
+      userId,
+      now,
+      now,
+      manualGoalId,
+      '2026-11-11',
+      15,
+      null,
+    );
+    insertCheckin.run(
+      '018f0000-0000-7000-8000-00000000071d',
+      userId,
+      now,
+      now,
+      habitGoalId,
+      '2026-11-12',
+      2200,
+      null,
+    );
+    const insertMilestone = handle.sqlite.prepare(
+      `INSERT INTO goal_milestones (id, user_id, created_at, updated_at, goal_id, title, due_day, done_at, position)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    insertMilestone.run(
+      '018f0000-0000-7000-8000-00000000071e',
+      userId,
+      now,
+      now,
+      milestoneGoalId,
+      'Contrato assinado',
+      '2026-03-01',
+      now,
+      0,
+    );
+    insertMilestone.run(
+      '018f0000-0000-7000-8000-00000000071f',
+      userId,
+      now,
+      now,
+      milestoneGoalId,
+      'Mudança feita',
+      null,
+      null,
+      1,
+    );
+    handle.sqlite
+      .prepare(
+        `INSERT INTO life_wheel_scores (id, user_id, created_at, updated_at, month, life_area_id, score)
+         VALUES (?, ?, ?, ?, '2026-11', ?, 7)`,
+      )
+      .run('018f0000-0000-7000-8000-000000000720', userId, now, now, lifeAreaId);
+
+    const populated = [
+      'users',
+      'life_areas',
+      'pages',
+      'page_contents',
+      'tags',
+      'links',
+      'settings',
+      'files',
+      'attachments',
+      'calendars',
+      'events',
+      'tasks',
+      'task_completions',
+      'routines',
+      'routine_steps',
+      'routine_checks',
+      'reminders',
+      'notifications',
+      'jobs',
+      'activity_log',
+      'calendar_accounts',
+      'calendar_mirror_series',
+      'habits',
+      'habit_logs',
+      'goals',
+      'goal_checkins',
+      'goal_milestones',
+      'life_wheel_scores',
+    ];
+    const countsBefore = new Map(populated.map((table) => [table, countRows(handle, table)]));
+    const goalsBefore = handle.sqlite
+      .prepare(
+        `SELECT id, title, source, habit_id, habit_metric, start_day, due_day, position, revision
+           FROM goals ORDER BY id`,
+      )
+      .all();
+    const tablesBefore = tableSqlMap(handle);
+
+    expect(hasPendingMigrations(handle)).toBe(true);
+    expect(migrate(handle)).toEqual({ applied: 1 });
+    expect(hasPendingMigrations(handle)).toBe(false);
+
+    // Nenhuma linha saiu, inclusive as das metas.
+    for (const [table, expected] of countsBefore) {
+      expect(countRows(handle, table), table).toBe(expected);
+    }
+    expect(handle.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+
+    // `goals` foi reconstruída: as colunas antigas continuam iguais (id, `revision` e a
+    // ligação com o hábito), e a nova nasce nula.
+    const goalsAfter = handle.sqlite
+      .prepare(
+        `SELECT id, title, source, habit_id, habit_metric, start_day, due_day, position, revision
+           FROM goals ORDER BY id`,
+      )
+      .all();
+    expect(goalsAfter).toEqual(goalsBefore);
+    expect(
+      handle.sqlite.prepare('SELECT finance_metric FROM goals ORDER BY id').pluck().all(),
+    ).toEqual([null, null, null]);
+    expect(
+      handle.sqlite.prepare('SELECT goal_id, day, value FROM goal_checkins ORDER BY id').all(),
+    ).toEqual([
+      { goal_id: manualGoalId, day: '2026-11-10', value: 20 },
+      { goal_id: manualGoalId, day: '2026-11-11', value: 15 },
+      { goal_id: habitGoalId, day: '2026-11-12', value: 2200 },
+    ]);
+    expect(
+      handle.sqlite
+        .prepare('SELECT id, goal_id, title, done_at FROM goal_milestones ORDER BY position')
+        .all(),
+    ).toEqual([
+      {
+        id: '018f0000-0000-7000-8000-00000000071e',
+        goal_id: milestoneGoalId,
+        title: 'Contrato assinado',
+        done_at: now,
+      },
+      {
+        id: '018f0000-0000-7000-8000-00000000071f',
+        goal_id: milestoneGoalId,
+        title: 'Mudança feita',
+        done_at: null,
+      },
+    ]);
+
+    // Só `goals` mudou, e mudou de propósito: a coluna nova e o `CHECK` com `finance`.
+    const tablesAfter = tableSqlMap(handle);
+    for (const [name, sql] of tablesBefore) {
+      if (name === 'goals') {
+        continue;
+      }
+      expect(tablesAfter.get(name), name).toBe(sql);
+      expect(tablesAfter.get(name), name).not.toContain('__new_');
+    }
+    expect(tablesAfter.get('goals')).toContain('`finance_metric` text');
+    expect(tablesAfter.get('goals')).toContain(
+      "CHECK(\"source\" in ('manual', 'habit', 'finance'))",
+    );
+    expect(tablesAfter.get('goals')).not.toContain('__new_');
+    for (const index of ['goals_pos_idx', 'goals_habit_idx', 'goals_page_idx']) {
+      expect(indexSql(handle, index), index).toContain('WHERE');
+    }
+
+    // Tabelas novas nascem vazias e com as chaves estrangeiras coerentes.
+    for (const table of [
+      'finance_accounts',
+      'finance_categories',
+      'finance_transactions',
+      'finance_recurrences',
+      'finance_budgets',
+      'finance_import_batches',
+      'finance_budget_alerts',
+      'goal_finance_accounts',
+    ]) {
+      expect(countRows(handle, table), table).toBe(0);
+    }
+    expect(handle.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+
+    // A meta aceita a fonte nova e recusa valor fora da lista.
+    const insertSourceGoal = handle.sqlite.prepare(
+      `INSERT INTO goals (id, user_id, created_at, updated_at, title, kind, source, finance_metric, start_day)
+       VALUES (?, ?, ?, ?, 'Reserva', 'numeric', ?, 'balance', '2026-11-18')`,
+    );
+    expect(() =>
+      insertSourceGoal.run('018f0000-0000-7000-8000-000000000721', userId, now, now, 'bogus'),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertSourceGoal.run('018f0000-0000-7000-8000-000000000722', userId, now, now, 'finance'),
+    ).not.toThrow();
+
+    // Índices parciais e únicos da seção 3.1 existem com a condição certa.
+    expect(indexSql(handle, 'finance_transactions_account_idx')).toContain(
+      '(`user_id`,`account_id`,`day`) WHERE "deleted_at" is null',
+    );
+    expect(indexSql(handle, 'finance_transactions_transfer_idx')).toContain(
+      '(`user_id`,`transfer_account_id`,`day`) WHERE "deleted_at" is null',
+    );
+    expect(indexSql(handle, 'finance_transactions_category_idx')).toContain(
+      '(`user_id`,`category_id`,`day`) WHERE "deleted_at" is null',
+    );
+    expect(indexSql(handle, 'finance_transactions_statement_idx')).toContain(
+      '(`user_id`,`account_id`,`statement_month`) WHERE "deleted_at" is null',
+    );
+    expect(indexSql(handle, 'finance_transactions_installment_idx')).toContain(
+      '(`user_id`,`installment_group_id`) WHERE "deleted_at" is null',
+    );
+    expect(indexSql(handle, 'finance_transactions_recurrence_uq')).toMatch(/^CREATE UNIQUE INDEX/);
+    expect(indexSql(handle, 'finance_transactions_recurrence_uq')).toContain(
+      '(`recurrence_id`,`occurrence_day`) WHERE "recurrence_id" is not null and "occurrence_day" is not null and "deleted_at" is null',
+    );
+    expect(indexSql(handle, 'finance_transactions_external_uq')).toMatch(/^CREATE UNIQUE INDEX/);
+    expect(indexSql(handle, 'finance_transactions_external_uq')).toContain(
+      '(`account_id`,`external_id`) WHERE "external_id" is not null and "deleted_at" is null',
+    );
+    expect(indexSql(handle, 'finance_budgets_month_uq')).toContain(
+      'WHERE "month" is not null and "deleted_at" is null',
+    );
+    expect(indexSql(handle, 'finance_budgets_default_uq')).toContain(
+      'WHERE "month" is null and "deleted_at" is null',
+    );
+    expect(indexSql(handle, 'finance_budget_alerts_uq')).toMatch(/^CREATE UNIQUE INDEX/);
+    expect(indexSql(handle, 'goal_finance_accounts_uq')).toContain(
+      '(`user_id`,`goal_id`,`account_id`) WHERE "deleted_at" is null',
+    );
+  });
+
+  it('recusa valor inválido nas tabelas de finanças e mantém os únicos parciais', () => {
+    migrate(handle);
+
+    const now = 1_700_000_000_000;
+    const userId = '018f0000-0000-7000-8000-000000000800';
+    handle.sqlite
+      .prepare(
+        `INSERT INTO users (id, created_at, updated_at, display_name, locale, timezone)
+         VALUES (?, ?, ?, 'Pessoa', 'pt-BR', 'America/Sao_Paulo')`,
+      )
+      .run(userId, now, now);
+
+    const insertAccount = handle.sqlite.prepare(
+      `INSERT INTO finance_accounts
+         (id, user_id, created_at, updated_at, name, kind, opening_balance_cents, opening_day, color,
+          closing_day, due_day, credit_limit_cents)
+       VALUES (?, ?, ?, ?, ?, ?, ?, '2026-01-01', '#5b7f6a', ?, ?, ?)`,
+    );
+    const checkingId = '018f0000-0000-7000-8000-000000000801';
+    expect(() =>
+      insertAccount.run(
+        '018f0000-0000-7000-8000-000000000802',
+        userId,
+        now,
+        now,
+        'Carteira',
+        'bogus',
+        0,
+        null,
+        null,
+        null,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertAccount.run(
+        '018f0000-0000-7000-8000-000000000803',
+        userId,
+        now,
+        now,
+        'Corrente',
+        'checking',
+        0,
+        29,
+        null,
+        null,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertAccount.run(
+        '018f0000-0000-7000-8000-000000000804',
+        userId,
+        now,
+        now,
+        'Corrente',
+        'checking',
+        0,
+        null,
+        0,
+        null,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertAccount.run(
+        '018f0000-0000-7000-8000-000000000805',
+        userId,
+        now,
+        now,
+        'Visa',
+        'credit_card',
+        0,
+        3,
+        10,
+        -1,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertAccount.run(
+        checkingId,
+        userId,
+        now,
+        now,
+        'Corrente',
+        'checking',
+        200000,
+        null,
+        null,
+        null,
+      ),
+    ).not.toThrow();
+    const cardId = '018f0000-0000-7000-8000-000000000806';
+    expect(() =>
+      insertAccount.run(cardId, userId, now, now, 'Visa', 'credit_card', 0, 3, 10, 500000),
+    ).not.toThrow();
+
+    const insertCategory = handle.sqlite.prepare(
+      `INSERT INTO finance_categories (id, user_id, created_at, updated_at, name, kind, parent_id, color)
+       VALUES (?, ?, ?, ?, ?, ?, ?, '#5b7f6a')`,
+    );
+    expect(() =>
+      insertCategory.run(
+        '018f0000-0000-7000-8000-000000000807',
+        userId,
+        now,
+        now,
+        'Neutra',
+        'both',
+        null,
+      ),
+    ).toThrow(/CHECK/);
+    const foodId = '018f0000-0000-7000-8000-000000000808';
+    expect(() =>
+      insertCategory.run(foodId, userId, now, now, 'Alimentação', 'expense', null),
+    ).not.toThrow();
+    const marketId = '018f0000-0000-7000-8000-000000000809';
+    expect(() =>
+      insertCategory.run(marketId, userId, now, now, 'Mercado', 'expense', foodId),
+    ).not.toThrow();
+    const salaryId = '018f0000-0000-7000-8000-00000000080a';
+    expect(() =>
+      insertCategory.run(salaryId, userId, now, now, 'Salário', 'income', null),
+    ).not.toThrow();
+
+    const insertTransaction = handle.sqlite.prepare(
+      `INSERT INTO finance_transactions
+         (id, user_id, created_at, updated_at, kind, day, amount_cents, account_id, transfer_account_id,
+          category_id, description, payment_method, status, installment_index, installment_count,
+          recurrence_id, occurrence_day, external_id, auto_clear)
+       VALUES (?, ?, ?, ?, ?, '2026-11-18', ?, ?, ?, ?, 'Teste', ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    // Caso válido: despesa efetivada no mercado.
+    expect(() =>
+      insertTransaction.run(
+        '018f0000-0000-7000-8000-00000000080b',
+        userId,
+        now,
+        now,
+        'expense',
+        4590,
+        checkingId,
+        null,
+        marketId,
+        'debit',
+        'cleared',
+        null,
+        null,
+        null,
+        null,
+        null,
+        0,
+      ),
+    ).not.toThrow();
+    // Listas fechadas de tipo, status e forma de pagamento.
+    expect(() =>
+      insertTransaction.run(
+        '018f0000-0000-7000-8000-00000000080c',
+        userId,
+        now,
+        now,
+        'bogus',
+        100,
+        checkingId,
+        null,
+        marketId,
+        null,
+        'cleared',
+        null,
+        null,
+        null,
+        null,
+        null,
+        0,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertTransaction.run(
+        '018f0000-0000-7000-8000-00000000080d',
+        userId,
+        now,
+        now,
+        'expense',
+        100,
+        checkingId,
+        null,
+        marketId,
+        null,
+        'bogus',
+        null,
+        null,
+        null,
+        null,
+        null,
+        0,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertTransaction.run(
+        '018f0000-0000-7000-8000-00000000080e',
+        userId,
+        now,
+        now,
+        'expense',
+        100,
+        checkingId,
+        null,
+        marketId,
+        'cheque',
+        'cleared',
+        null,
+        null,
+        null,
+        null,
+        null,
+        0,
+      ),
+    ).toThrow(/CHECK/);
+    // Valor: positivo fora do ajuste, com sinal e diferente de zero no ajuste, teto em módulo.
+    for (const [id, kind, cents] of [
+      ['018f0000-0000-7000-8000-00000000080f', 'expense', 0],
+      ['018f0000-0000-7000-8000-000000000810', 'income', -100],
+      ['018f0000-0000-7000-8000-000000000811', 'expense', 100_000_000_000],
+      ['018f0000-0000-7000-8000-000000000812', 'adjustment', 0],
+    ] as const) {
+      expect(() =>
+        insertTransaction.run(
+          id,
+          userId,
+          now,
+          now,
+          kind,
+          cents,
+          checkingId,
+          null,
+          kind === 'adjustment' ? null : marketId,
+          null,
+          'cleared',
+          null,
+          null,
+          null,
+          null,
+          null,
+          0,
+        ),
+      ).toThrow(/CHECK/);
+    }
+    expect(() =>
+      insertTransaction.run(
+        '018f0000-0000-7000-8000-000000000813',
+        userId,
+        now,
+        now,
+        'adjustment',
+        -1500,
+        checkingId,
+        null,
+        null,
+        null,
+        'cleared',
+        null,
+        null,
+        null,
+        null,
+        null,
+        0,
+      ),
+    ).not.toThrow();
+    // Transferência: destino diferente da origem e sem categoria.
+    expect(() =>
+      insertTransaction.run(
+        '018f0000-0000-7000-8000-000000000814',
+        userId,
+        now,
+        now,
+        'transfer',
+        10000,
+        checkingId,
+        checkingId,
+        null,
+        null,
+        'cleared',
+        null,
+        null,
+        null,
+        null,
+        null,
+        0,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertTransaction.run(
+        '018f0000-0000-7000-8000-000000000815',
+        userId,
+        now,
+        now,
+        'transfer',
+        10000,
+        checkingId,
+        cardId,
+        foodId,
+        null,
+        'cleared',
+        null,
+        null,
+        null,
+        null,
+        null,
+        0,
+      ),
+    ).toThrow(/CHECK/);
+    // Receita e despesa exigem categoria.
+    expect(() =>
+      insertTransaction.run(
+        '018f0000-0000-7000-8000-000000000816',
+        userId,
+        now,
+        now,
+        'expense',
+        100,
+        checkingId,
+        null,
+        null,
+        null,
+        'cleared',
+        null,
+        null,
+        null,
+        null,
+        null,
+        0,
+      ),
+    ).toThrow(/CHECK/);
+    // Parcelas: 1 a 48, contagem 2 a 48, índice dentro da contagem.
+    for (const [id, index, count] of [
+      ['018f0000-0000-7000-8000-000000000817', 1, 1],
+      ['018f0000-0000-7000-8000-000000000818', 49, 49],
+      ['018f0000-0000-7000-8000-000000000819', 4, 3],
+    ] as const) {
+      expect(() =>
+        insertTransaction.run(
+          id,
+          userId,
+          now,
+          now,
+          'expense',
+          20000,
+          cardId,
+          null,
+          marketId,
+          'credit',
+          'cleared',
+          index,
+          count,
+          null,
+          null,
+          null,
+          0,
+        ),
+      ).toThrow(/CHECK/);
+    }
+    // `auto_clear` é 0 ou 1.
+    expect(() =>
+      insertTransaction.run(
+        '018f0000-0000-7000-8000-00000000081a',
+        userId,
+        now,
+        now,
+        'expense',
+        100,
+        checkingId,
+        null,
+        marketId,
+        null,
+        'cleared',
+        null,
+        null,
+        null,
+        null,
+        null,
+        2,
+      ),
+    ).toThrow(/CHECK/);
+
+    // Recorrência: tipo, valor, destino, categoria e aviso dentro da faixa.
+    const insertRecurrence = handle.sqlite.prepare(
+      `INSERT INTO finance_recurrences
+         (id, user_id, created_at, updated_at, kind, amount_cents, account_id, transfer_account_id,
+          category_id, description, rrule, start_day, remind_days_before, auto_clear, is_subscription)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Aluguel', 'FREQ=MONTHLY;BYMONTHDAY=5', '2026-01-05', ?, 0, 0)`,
+    );
+    const recurrenceId = '018f0000-0000-7000-8000-00000000081b';
+    expect(() =>
+      insertRecurrence.run(
+        recurrenceId,
+        userId,
+        now,
+        now,
+        'expense',
+        150000,
+        checkingId,
+        null,
+        foodId,
+        2,
+      ),
+    ).not.toThrow();
+    expect(() =>
+      insertRecurrence.run(
+        '018f0000-0000-7000-8000-00000000081c',
+        userId,
+        now,
+        now,
+        'bogus',
+        100,
+        checkingId,
+        null,
+        foodId,
+        2,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertRecurrence.run(
+        '018f0000-0000-7000-8000-00000000081d',
+        userId,
+        now,
+        now,
+        'expense',
+        0,
+        checkingId,
+        null,
+        foodId,
+        2,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertRecurrence.run(
+        '018f0000-0000-7000-8000-00000000081e',
+        userId,
+        now,
+        now,
+        'expense',
+        100,
+        checkingId,
+        null,
+        foodId,
+        31,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertRecurrence.run(
+        '018f0000-0000-7000-8000-00000000081f',
+        userId,
+        now,
+        now,
+        'transfer',
+        100,
+        checkingId,
+        checkingId,
+        null,
+        2,
+      ),
+    ).toThrow(/CHECK/);
+
+    // Lote importado: formato fechado.
+    const insertBatch = handle.sqlite.prepare(
+      `INSERT INTO finance_import_batches
+         (id, user_id, created_at, updated_at, account_id, format, file_name, row_count, imported_count, duplicate_count)
+       VALUES (?, ?, ?, ?, ?, ?, 'extrato.csv', 10, 8, 2)`,
+    );
+    expect(() =>
+      insertBatch.run('018f0000-0000-7000-8000-000000000820', userId, now, now, checkingId, 'xml'),
+    ).toThrow(/CHECK/);
+    const batchId = '018f0000-0000-7000-8000-000000000821';
+    expect(() => insertBatch.run(batchId, userId, now, now, checkingId, 'csv')).not.toThrow();
+    // Orçamento: valor não negativo, um padrão por categoria e um ajuste por mês.
+    const insertBudget = handle.sqlite.prepare(
+      `INSERT INTO finance_budgets
+         (id, user_id, created_at, updated_at, category_id, month, start_month, amount_cents)
+       VALUES (?, ?, ?, ?, ?, ?, '2026-01', ?)`,
+    );
+    expect(() =>
+      insertBudget.run('018f0000-0000-7000-8000-000000000822', userId, now, now, foodId, null, -1),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertBudget.run('018f0000-0000-7000-8000-000000000823', userId, now, now, foodId, null, 0),
+    ).not.toThrow();
+    expect(() =>
+      insertBudget.run(
+        '018f0000-0000-7000-8000-000000000824',
+        userId,
+        now,
+        now,
+        foodId,
+        null,
+        80000,
+      ),
+    ).toThrow(/UNIQUE/);
+    expect(() =>
+      insertBudget.run(
+        '018f0000-0000-7000-8000-000000000825',
+        userId,
+        now,
+        now,
+        foodId,
+        '2026-11',
+        80000,
+      ),
+    ).not.toThrow();
+    expect(() =>
+      insertBudget.run(
+        '018f0000-0000-7000-8000-000000000826',
+        userId,
+        now,
+        now,
+        foodId,
+        '2026-11',
+        90000,
+      ),
+    ).toThrow(/UNIQUE/);
+
+    // Alerta de orçamento: limiar 80 ou 100, sem repetir.
+    const insertAlert = handle.sqlite.prepare(
+      `INSERT INTO finance_budget_alerts (id, user_id, created_at, updated_at, category_id, month, threshold)
+       VALUES (?, ?, ?, ?, ?, '2026-11', ?)`,
+    );
+    expect(() =>
+      insertAlert.run('018f0000-0000-7000-8000-000000000827', userId, now, now, foodId, 50),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertAlert.run('018f0000-0000-7000-8000-000000000828', userId, now, now, foodId, 80),
+    ).not.toThrow();
+    expect(() =>
+      insertAlert.run('018f0000-0000-7000-8000-000000000829', userId, now, now, foodId, 80),
+    ).toThrow(/UNIQUE/);
+    expect(() =>
+      insertAlert.run('018f0000-0000-7000-8000-00000000082a', userId, now, now, foodId, 100),
+    ).not.toThrow();
+
+    // R4: uma materialização por recorrência e dia; excluída logicamente libera a chave.
+    const insertOccurrence = handle.sqlite.prepare(
+      `INSERT INTO finance_transactions
+         (id, user_id, created_at, updated_at, kind, day, amount_cents, account_id, category_id,
+          description, status, recurrence_id, occurrence_day, auto_clear)
+       VALUES (?, ?, ?, ?, 'expense', '2026-11-05', 150000, ?, ?, 'Aluguel', 'planned', ?, '2026-11-05', 0)`,
+    );
+    const occurrenceId = '018f0000-0000-7000-8000-00000000082b';
+    expect(() =>
+      insertOccurrence.run(occurrenceId, userId, now, now, checkingId, foodId, recurrenceId),
+    ).not.toThrow();
+    expect(() =>
+      insertOccurrence.run(
+        '018f0000-0000-7000-8000-00000000082c',
+        userId,
+        now,
+        now,
+        checkingId,
+        foodId,
+        recurrenceId,
+      ),
+    ).toThrow(/UNIQUE/);
+    handle.sqlite
+      .prepare('UPDATE finance_transactions SET deleted_at = ? WHERE id = ?')
+      .run(now + 1, occurrenceId);
+    expect(() =>
+      insertOccurrence.run(
+        '018f0000-0000-7000-8000-00000000082d',
+        userId,
+        now,
+        now,
+        checkingId,
+        foodId,
+        recurrenceId,
+      ),
+    ).not.toThrow();
+
+    // 2.9: o mesmo `FITID` não entra duas vezes na mesma conta.
+    const insertExternal = handle.sqlite.prepare(
+      `INSERT INTO finance_transactions
+         (id, user_id, created_at, updated_at, kind, day, amount_cents, account_id, category_id,
+          description, status, external_id, auto_clear)
+       VALUES (?, ?, ?, ?, 'expense', '2026-11-06', 2500, ?, ?, 'Padaria', 'cleared', 'FIT-1', 0)`,
+    );
+    expect(() =>
+      insertExternal.run(
+        '018f0000-0000-7000-8000-00000000082e',
+        userId,
+        now,
+        now,
+        checkingId,
+        foodId,
+      ),
+    ).not.toThrow();
+    expect(() =>
+      insertExternal.run(
+        '018f0000-0000-7000-8000-00000000082f',
+        userId,
+        now,
+        now,
+        checkingId,
+        foodId,
+      ),
+    ).toThrow(/UNIQUE/);
+    expect(() =>
+      insertExternal.run('018f0000-0000-7000-8000-000000000830', userId, now, now, cardId, foodId),
+    ).not.toThrow();
+
+    // Meta financeira: o par meta e conta é único.
+    const financeGoalId = '018f0000-0000-7000-8000-000000000831';
+    handle.sqlite
+      .prepare(
+        `INSERT INTO goals (id, user_id, created_at, updated_at, title, kind, source, finance_metric, start_day, unit)
+         VALUES (?, ?, ?, ?, 'Reserva', 'numeric', 'finance', 'balance', '2026-01-01', 'R$')`,
+      )
+      .run(financeGoalId, userId, now, now);
+    const insertGoalAccount = handle.sqlite.prepare(
+      `INSERT INTO goal_finance_accounts (id, user_id, created_at, updated_at, goal_id, account_id)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    );
+    expect(() =>
+      insertGoalAccount.run(
+        '018f0000-0000-7000-8000-000000000832',
+        userId,
+        now,
+        now,
+        financeGoalId,
+        checkingId,
+      ),
+    ).not.toThrow();
+    expect(() =>
+      insertGoalAccount.run(
+        '018f0000-0000-7000-8000-000000000833',
+        userId,
+        now,
+        now,
+        financeGoalId,
+        checkingId,
+      ),
+    ).toThrow(/UNIQUE/);
+    expect(() =>
+      insertGoalAccount.run(
+        '018f0000-0000-7000-8000-000000000834',
+        userId,
+        now,
+        now,
+        financeGoalId,
+        cardId,
+      ),
+    ).not.toThrow();
+
+    // Referência de outro dono não existe: a FK do banco confere, como no resto do schema.
+    expect(() =>
+      insertGoalAccount.run(
+        '018f0000-0000-7000-8000-000000000835',
+        userId,
+        now,
+        now,
+        financeGoalId,
+        '018f0000-0000-7000-8000-0000000008ff',
       ),
     ).toThrow(/FOREIGN KEY/);
     expect(handle.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
