@@ -1059,3 +1059,51 @@ describe('fase 4: sessão e CSRF em hábitos, metas e Roda da Vida', () => {
     }
   });
 });
+
+/**
+ * Finanças (fase 5, 5 e 6): contas, categorias, lançamentos e cartão passam pela mesma
+ * exigência de sessão, CSRF e `Origin` das fases anteriores. As regras de negócio de cada
+ * família ficam em `finance.test.ts`.
+ */
+describe('fase 5: sessão e CSRF em finanças', () => {
+  const READS = [
+    '/finance/accounts',
+    '/finance/categories',
+    '/finance/transactions?from=2026-01-01&to=2026-01-31',
+    '/finance/transactions/export.csv?from=2026-01-01&to=2026-01-31',
+    '/finance/cards/01234567-89ab-7def-8123-456789abcdef/statements?from=2026-01&to=2026-01',
+  ];
+  const WRITES: readonly (readonly [string, string])[] = [
+    ['POST', '/finance/accounts'],
+    ['PUT', '/finance/accounts/order'],
+    ['POST', '/finance/accounts/01234567-89ab-7def-8123-456789abcdef/archive'],
+    ['POST', '/finance/accounts/01234567-89ab-7def-8123-456789abcdef/adjust'],
+    ['POST', '/finance/categories'],
+    ['PUT', '/finance/categories/order'],
+    ['POST', '/finance/transactions'],
+    ['POST', '/finance/transactions/01234567-89ab-7def-8123-456789abcdef/clear'],
+    ['DELETE', '/finance/transactions/01234567-89ab-7def-8123-456789abcdef'],
+    ['POST', '/finance/cards/01234567-89ab-7def-8123-456789abcdef/statements/2026-01/pay'],
+  ];
+
+  it('sem sessão, toda leitura responde 401 e não revela se a rota existe', async () => {
+    const { app } = createHarness();
+    for (const route of READS) {
+      const response = await call(app, `${API}${route}`);
+      expect([route, response.status]).toEqual([route, 401]);
+      expect((await readError(response)).code).toBe('unauthorized');
+    }
+  });
+
+  it('sem X-Cupula-Request ou sem Origin, toda escrita responde 403', async () => {
+    const { app, cookie } = await signedIn();
+    const json = { name: 'x' };
+    for (const [method, route] of WRITES) {
+      for (const headers of [{ 'X-Cupula-Request': null }, { Origin: null }]) {
+        const response = await call(app, `${API}${route}`, { method, cookie, json, headers });
+        expect([route, response.status]).toEqual([route, 403]);
+        expect((await readError(response)).message).toBe('Requisição recusada.');
+      }
+    }
+  });
+});

@@ -10,6 +10,8 @@ import { registerCalendarRoutes } from './routes/calendars.ts';
 import { registerCoreRoutes } from './routes/core.ts';
 import { registerEventRoutes } from './routes/events.ts';
 import { registerFileRoutes } from './routes/files.ts';
+import { registerFinanceRoutes } from './routes/finance.ts';
+import { registerFinanceTransactionRoutes } from './routes/finance-transactions.ts';
 import { registerGoalRoutes } from './routes/goals.ts';
 import { registerGoogleRoutes } from './routes/google.ts';
 import { registerHabitRoutes } from './routes/habits.ts';
@@ -116,6 +118,11 @@ export function createApp(options: AppOptions): App {
   registerHabitRoutes(app, deps);
   registerGoalRoutes(app, deps);
   registerLifeWheelRoutes(app, deps);
+  // Fase 5 (9.3 C1): contas, categorias, lançamentos e cartão. As rotas fixas
+  // (`/finance/accounts/order`, `/finance/categories/order` e
+  // `/finance/transactions/export.csv`) vêm antes das que recebem parâmetro.
+  registerFinanceRoutes(app, deps);
+  registerFinanceTransactionRoutes(app, deps);
 
   app.get('*', staticFiles(options.webDist ?? defaultWebDist()));
   return app;

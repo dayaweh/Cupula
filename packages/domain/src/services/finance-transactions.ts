@@ -10,6 +10,7 @@ import type {
   FinanceTransaction,
   FinanceTransactionClearInput,
   FinanceTransactionCreateInput,
+  FinanceTransactionExportQuery,
   FinanceTransactionList,
   FinanceTransactionListQuery,
   FinanceTransactionUpdateInput,
@@ -46,6 +47,8 @@ import {
   statementFor,
   statementState,
 } from '../finance/card.ts';
+import { exportTransactionsCsv } from '../finance/export-csv.ts';
+import type { CsvExportRow } from '../finance/export-csv.ts';
 import { splitInstallments } from '../finance/money.ts';
 import { monthIndex, monthOfDay, monthsBetween } from '../finance/months.ts';
 import { EntityRegistry, toJsonObject } from '../registry.ts';
@@ -275,6 +278,110 @@ function toTransactions(
   return rows.map((row) =>
     toTransaction(row, tagsById.get(row.id) ?? [], attachmentsById.get(row.id) ?? 0),
   );
+}
+
+/* ------------------------------------------------------------------------------------------------
+ * Exportação CSV (2.9)
+ * ---------------------------------------------------------------------------------------------- */
+
+/** Nomes de conta e categoria do usuário, em mapas: a exportação não faz N+1 nem `join`. */
+function financeNames(
+  db: CupulaDatabase,
+  userId: string,
+): { accounts: Map<string, string>; categories: Map<string, string> } {
+  const accounts = new Map<string, string>(
+    db
+      .select({ id: financeAccounts.id, name: financeAccounts.name })
+      .from(financeAccounts)
+      .where(scoped(financeAccounts, userId))
+      .all()
+      .map((row): [string, string] => [row.id, row.name]),
+  );
+  const categories = new Map<string, string>(
+    db
+      .select({ id: financeCategories.id, name: financeCategories.name })
+      .from(financeCategories)
+      .where(scoped(financeCategories, userId))
+      .all()
+      .map((row): [string, string] => [row.id, row.name]),
+  );
+  return { accounts, categories };
+}
+
+/**
+ * Uma linha do extrato para o CSV. O valor sai com o sinal do extrato — despesa e transferência
+ * negativas, receita positiva, ajuste com o próprio sinal —, e a transferência mostra as duas
+ * pontas no nome da conta (2.9).
+ */
+function exportRow(
+  row: FinanceTransactionRow,
+  names: {
+    readonly accounts: ReadonlyMap<string, string>;
+    readonly categories: ReadonlyMap<string, string>;
+  },
+): CsvExportRow {
+  const origin = names.accounts.get(row.accountId) ?? '';
+  const destination =
+    row.kind === 'transfer' && row.transferAccountId !== null
+      ? (names.accounts.get(row.transferAccountId) ?? '')
+      : null;
+  return {
+    day: row.day,
+    description: row.description,
+    category: row.categoryId === null ? null : (names.categories.get(row.categoryId) ?? null),
+    account: destination === null ? origin : `${origin} → ${destination}`,
+    kind: row.kind,
+    amountCents:
+      row.kind === 'income' || row.kind === 'adjustment' ? row.amountCents : -row.amountCents,
+    status: row.status,
+    note: row.note,
+  };
+}
+
+/**
+ * Condições dos filtros da lista e da exportação (4.3 e 2.9). O filtro de tag usa a tabela
+ * `taggings` do próprio usuário, e a busca escapa `%` e `_` (6.1).
+ */
+function transactionFilterConditions(
+  db: CupulaDatabase,
+  userId: string,
+  query: FinanceTransactionExportQuery,
+) {
+  return [
+    scoped(financeTransactions, userId),
+    gte(financeTransactions.day, query.from),
+    lte(financeTransactions.day, query.to),
+    query.kind === undefined ? undefined : eq(financeTransactions.kind, query.kind),
+    query.status === undefined ? undefined : eq(financeTransactions.status, query.status),
+    query.categoryId === undefined
+      ? undefined
+      : eq(financeTransactions.categoryId, query.categoryId),
+    query.accountId === undefined
+      ? undefined
+      : or(
+          eq(financeTransactions.accountId, query.accountId),
+          eq(financeTransactions.transferAccountId, query.accountId),
+        ),
+    query.tagId === undefined
+      ? undefined
+      : inArray(
+          financeTransactions.id,
+          db
+            .select({ entityId: taggings.entityId })
+            .from(taggings)
+            .where(
+              and(
+                scoped(taggings, userId),
+                eq(taggings.entityType, 'finance_transaction'),
+                eq(taggings.tagId, query.tagId),
+              ),
+            ),
+        ),
+    query.q === undefined || query.q.trim().length === 0
+      ? undefined
+      : sql`(${financeTransactions.description} like ${likePattern(query.q)} escape '\\'
+          or ${financeTransactions.note} like ${likePattern(query.q)} escape '\\')`,
+  ];
 }
 
 /* ------------------------------------------------------------------------------------------------
@@ -660,9 +767,18 @@ export interface FinanceTransactionsServiceOptions {
   readonly onExpenseChanged?: (ctx: Ctx, change: FinanceExpenseChange) => void;
 }
 
+/** CSV pronto e o nome do arquivo, com o dia local da exportação (2.9). */
+export interface FinanceCsvExport {
+  readonly csv: string;
+  /** `lancamentos-AAAA-MM-DD.csv`, no fuso do usuário. */
+  readonly fileName: string;
+}
+
 export interface FinanceTransactionsService {
   /** `GET /finance/transactions`: página por cursor com os filtros da 4.3. */
   list(ctx: Ctx, query: FinanceTransactionListQuery): FinanceTransactionList;
+  /** `GET /finance/transactions/export.csv`: o CSV do filtro atual (2.9). */
+  exportCsv(ctx: Ctx, query: FinanceTransactionExportQuery): FinanceCsvExport;
   get(ctx: Ctx, id: string): FinanceTransaction;
   /** Cria uma linha ou o grupo inteiro de parcelas, na mesma transação (2.4). */
   create(ctx: Ctx, input: FinanceTransactionCreateInput): FinanceTransaction;
@@ -1063,44 +1179,10 @@ export function createFinanceTransactionsService(
 
   return {
     list(ctx, query) {
-      const conditions = [
-        scoped(financeTransactions, ctx.userId),
-        gte(financeTransactions.day, query.from),
-        lte(financeTransactions.day, query.to),
-        query.kind === undefined ? undefined : eq(financeTransactions.kind, query.kind),
-        query.status === undefined ? undefined : eq(financeTransactions.status, query.status),
-        query.categoryId === undefined
-          ? undefined
-          : eq(financeTransactions.categoryId, query.categoryId),
-        query.accountId === undefined
-          ? undefined
-          : or(
-              eq(financeTransactions.accountId, query.accountId),
-              eq(financeTransactions.transferAccountId, query.accountId),
-            ),
-        query.tagId === undefined
-          ? undefined
-          : inArray(
-              financeTransactions.id,
-              db
-                .select({ entityId: taggings.entityId })
-                .from(taggings)
-                .where(
-                  and(
-                    scoped(taggings, ctx.userId),
-                    eq(taggings.entityType, 'finance_transaction'),
-                    eq(taggings.tagId, query.tagId),
-                  ),
-                ),
-            ),
-        query.q === undefined || query.q.trim().length === 0
-          ? undefined
-          : sql`(${financeTransactions.description} like ${likePattern(query.q)} escape '\\'
-              or ${financeTransactions.note} like ${likePattern(query.q)} escape '\\')`,
-        query.cursor === undefined
-          ? undefined
-          : afterTransactionCursor(decodeTransactionCursor(query.cursor)),
-      ];
+      const conditions = transactionFilterConditions(db, ctx.userId, query);
+      if (query.cursor !== undefined) {
+        conditions.push(afterTransactionCursor(decodeTransactionCursor(query.cursor)));
+      }
       const rows = db
         .select()
         .from(financeTransactions)
@@ -1129,6 +1211,25 @@ export function createFinanceTransactionsService(
 
     get(ctx, id) {
       return detailOf(ctx, id);
+    },
+
+    exportCsv(ctx, query) {
+      const rows = db
+        .select()
+        .from(financeTransactions)
+        .where(and(...transactionFilterConditions(db, ctx.userId, query)))
+        .orderBy(
+          asc(financeTransactions.day),
+          asc(financeTransactions.createdAt),
+          asc(financeTransactions.id),
+        )
+        .limit(LIMITS.financeTransactions)
+        .all();
+      const names = financeNames(db, ctx.userId);
+      return {
+        csv: exportTransactionsCsv(rows.map((row) => exportRow(row, names))),
+        fileName: `lancamentos-${todayOf(ctx)}.csv`,
+      };
     },
 
     create(ctx, input) {

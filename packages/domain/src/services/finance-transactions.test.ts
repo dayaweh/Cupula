@@ -768,3 +768,60 @@ describe('teto, referências e conflito', () => {
     ).toThrow(ConflictError);
   }, 90_000);
 });
+
+describe('exportação CSV (2.9)', () => {
+  it('filtra o período, mostra as duas pontas e neutraliza a fórmula', () => {
+    const account = bank();
+    const cash = wallet();
+    const expense = category('expense', 'Compras');
+    const income = category('income', 'Salário');
+    services.financeTransactions.create(ctx, {
+      kind: 'expense',
+      day: today(),
+      amountCents: 123_456,
+      accountId: account.id,
+      categoryId: expense.id,
+      description: '=HYPERLINK("x")',
+    });
+    services.financeTransactions.create(ctx, {
+      kind: 'income',
+      day: today(),
+      amountCents: 1_000,
+      accountId: account.id,
+      categoryId: income.id,
+      description: 'Receita comum',
+    });
+    services.financeTransactions.create(ctx, {
+      kind: 'transfer',
+      day: today(),
+      amountCents: 500,
+      accountId: account.id,
+      transferAccountId: cash.id,
+      description: 'Para a carteira',
+    });
+
+    const exported = services.financeTransactions.exportCsv(ctx, {
+      from: '2020-01-01',
+      to: '2099-12-31',
+    });
+
+    expect(exported.fileName).toBe(`lancamentos-${today()}.csv`);
+    expect(exported.csv.startsWith('\uFEFFData;Descrição;Categoria;Conta;Tipo;Valor')).toBe(true);
+    // Célula de texto do usuário: apóstrofo e aspas do RFC 4180.
+    expect(exported.csv).toContain(`"'=HYPERLINK(""x"")"`);
+    expect(exported.csv).not.toContain(';=HYPERLINK');
+    expect(exported.csv).toContain('Receita comum');
+    expect(exported.csv).toContain('Nubank → Carteira');
+    // Sinal do extrato: despesa e transferência negativas, receita positiva.
+    expect(exported.csv).toContain('-1.234,56');
+    expect(exported.csv).toContain(';10,00;');
+    expect(exported.csv).toContain('-5,00');
+
+    // O filtro do período vale para a exportação como vale para a lista.
+    const onlyAugust = services.financeTransactions.exportCsv(ctx, {
+      from: '2019-08-01',
+      to: '2019-08-31',
+    });
+    expect(onlyAugust.csv.trim().split('\r\n')).toHaveLength(1);
+  });
+});
