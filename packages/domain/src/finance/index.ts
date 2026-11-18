@@ -3,8 +3,8 @@
  *
  * Tudo aqui calcula centavos inteiros, dias e meses a partir de dados já agregados: sem
  * banco, sem relógio e sem ambiente. `today`, fuso e `weekStartsOn` entram por parâmetro nos
- * serviços (B2–B4); a importação e a exportação CSV (B5) ficam em `finance/import/` e
- * `finance/export-csv.ts`, fora desta porta.
+ * serviços (B2–B4); a importação (B5) fica em `finance/import/` e a exportação CSV em
+ * `finance/export-csv.ts`, ambos puros e reexportados por esta porta.
  */
 
 export {
@@ -96,3 +96,32 @@ export type {
   NetWorthReport,
   TopExpensesReport,
 } from './reports.ts';
+
+export { decodeImportText, ImportFileError } from './import/decode.ts';
+export type { ImportFileErrorReason } from './import/decode.ts';
+
+export {
+  applyMapping,
+  CSV_MAX_DATA_ROWS,
+  CSV_MAX_HEADER_ROWS,
+  CSV_MAX_RECORDS,
+  detectDecimal,
+  detectMapping,
+  detectSeparator,
+  parseCsv,
+} from './import/csv.ts';
+export type { CsvRecord, MappedCsvRow, ParsedCsv, ParseCsvOptions } from './import/csv.ts';
+
+export { parseOfx } from './import/ofx.ts';
+export type { OfxRow } from './import/ofx.ts';
+
+export {
+  duplicateKind,
+  markDuplicates,
+  normalizeDescription,
+  probableKey,
+} from './import/dedupe.ts';
+export type { DedupeCandidate } from './import/dedupe.ts';
+
+export { exportTransactionsCsv, formatExportCents } from './export-csv.ts';
+export type { CsvExportRow } from './export-csv.ts';
