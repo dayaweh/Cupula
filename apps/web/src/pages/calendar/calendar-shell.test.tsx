@@ -333,6 +333,77 @@ describe('casca do calendário', () => {
     expect(screen.queryByRole('button', { name: /Pagar conta/ })).not.toBeInTheDocument();
   });
 
+  /*
+   * Fase 5, decisão 15 e QA-5-06: o vencimento aparece sem passar pela barra lateral — a
+   * fonte "Finanças" nasce ligada (só "Hábitos" tem padrão próprio, fora da grade, decisão
+   * 14). Quem já desligou continua desligado: é o `hiddenSources` gravado, não outro padrão.
+   */
+  it('fonte "Finanças" nasce ligada e o vencimento aparece na Agenda e na grade (QA-5-06)', async () => {
+    const { api } = scenario();
+    const account = api.addFinanceAccount('Nubank', 'checking', { openingBalanceCents: 200_000 });
+    api.addFinanceTransaction('Netflix', {
+      kind: 'expense',
+      day: '2026-11-14',
+      amountCents: 3_990,
+      accountId: account.id,
+      status: 'planned',
+    });
+
+    renderApp(`/calendario?view=agenda&data=${TODAY}`, { api });
+
+    expect(await screen.findByRole('checkbox', { name: /Finanças/ })).toBeChecked();
+    expect(
+      await screen.findByRole('button', { name: /dia inteiro, Netflix, conta/ }),
+    ).toBeInTheDocument();
+    // "Hábitos" continua fora da grade por padrão (decisão 14).
+    expect(screen.getByRole('checkbox', { name: /Hábitos/ })).not.toBeChecked();
+  });
+
+  it('usuário que desligou "Finanças" continua sem o vencimento (QA-5-06)', async () => {
+    const { api } = scenario();
+    const account = api.addFinanceAccount('Nubank', 'checking');
+    api.addFinanceTransaction('Netflix', {
+      kind: 'expense',
+      day: '2026-11-14',
+      amountCents: 3_990,
+      accountId: account.id,
+      status: 'planned',
+    });
+    api.settings = {
+      ...api.settings,
+      calendar: { ...api.settings.calendar, hiddenSources: ['finance'] },
+    };
+
+    renderApp(`/calendario?view=agenda&data=${TODAY}`, { api });
+
+    expect(await screen.findByRole('button', { name: /Dentista/ })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: /Finanças/ })).not.toBeChecked();
+    expect(screen.queryByRole('button', { name: /Netflix/ })).not.toBeInTheDocument();
+  });
+
+  // QA-5-03: o chip da grade é o lugar mais visível do vencimento (I1) e precisa abrir o
+  // mesmo destino que a linha da Agenda, não ficar inerte.
+  it('clique no vencimento da grade abre o destino que a Agenda usa (QA-5-03)', async () => {
+    const user = userEvent.setup();
+    const { api } = scenario();
+    const account = api.addFinanceAccount('Nubank', 'checking');
+    api.addFinanceTransaction('Aluguel', {
+      kind: 'expense',
+      day: '2026-11-20',
+      amountCents: 150_000,
+      accountId: account.id,
+      status: 'planned',
+    });
+    const { router } = await openArea(`/calendario?view=month&data=${TODAY}`, api);
+
+    const chip = await screen.findByRole('button', { name: /Aluguel/ }, { timeout: LAZY_TIMEOUT });
+    await user.click(chip);
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(`/financas/contas/${account.id}`);
+    });
+  });
+
   it('atalhos de teclado andam o período, trocam a visão e abrem o novo evento', async () => {
     const { api } = scenario();
     const { router } = await openArea(`/calendario?view=agenda&data=${TODAY}`, api);

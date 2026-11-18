@@ -517,6 +517,114 @@ describe('painéis: fluxo de caixa futuro', () => {
     expect(report.items[0]?.balanceCents).toBe(99_000);
   });
 
+  /*
+   * QA-5-05: com a janela começando no dia de abertura das contas, o dia anterior não tem
+   * saldo — a conta ainda não existia. O saldo inicial dela entra no próprio dia de abertura;
+   * o de quem já existia continua no saldo de partida.
+   */
+  it('conta aberta no primeiro dia da janela entra com o saldo inicial no próprio dia (QA-5-05)', () => {
+    const report = cashFlow({
+      accounts: [
+        {
+          accountId: 'old',
+          kind: 'checking',
+          openingBalanceCents: 10_000,
+          openingDay: '2026-01-01',
+          archivedDay: null,
+          creditLimitCents: null,
+        },
+        {
+          accountId: 'new',
+          kind: 'cash',
+          openingBalanceCents: 119_900,
+          openingDay: '2026-01-02',
+          archivedDay: null,
+          creditLimitCents: null,
+        },
+        {
+          accountId: 'card',
+          kind: 'credit_card',
+          openingBalanceCents: 500_000,
+          openingDay: '2026-01-02',
+          archivedDay: null,
+          creditLimitCents: 500_000,
+        },
+      ],
+      accountTotals: [],
+      from: '2026-01-02',
+      to: '2026-01-03',
+      items: [
+        {
+          day: '2026-01-02',
+          kind: 'expense',
+          amountCents: 3_990,
+          accountId: 'new',
+          transferAccountId: null,
+        },
+      ],
+    });
+
+    // O saldo de partida é o das contas que já existiam no dia anterior.
+    expect(report.initialBalanceCents).toBe(10_000);
+    expect(report.items[0]).toEqual({
+      day: '2026-01-02',
+      balanceCents: 125_910,
+      inflowCents: 0,
+      outflowCents: 3_990,
+    });
+    // Cartão não entra no caixa, nem com o saldo inicial.
+    expect(report.items[1]?.balanceCents).toBe(125_910);
+  });
+
+  it('conta aberta no meio da janela entra com o saldo inicial no dia dela (QA-5-05)', () => {
+    const report = cashFlow({
+      accounts: [
+        {
+          accountId: 'checking',
+          kind: 'checking',
+          openingBalanceCents: 0,
+          openingDay: '2026-01-01',
+          archivedDay: null,
+          creditLimitCents: null,
+        },
+        {
+          accountId: 'savings',
+          kind: 'investment',
+          openingBalanceCents: 50_000,
+          openingDay: '2026-01-05',
+          archivedDay: null,
+          creditLimitCents: null,
+        },
+      ],
+      accountTotals: [],
+      from: '2026-01-02',
+      to: '2026-01-06',
+    });
+
+    expect(report.items.map((item) => item.balanceCents)).toEqual([0, 0, 0, 50_000, 50_000]);
+  });
+
+  it('conta aberta depois da janela não antecipa o saldo inicial (QA-5-05)', () => {
+    const report = cashFlow({
+      accounts: [
+        {
+          accountId: 'late',
+          kind: 'checking',
+          openingBalanceCents: 99_900,
+          openingDay: '2026-01-20',
+          archivedDay: null,
+          creditLimitCents: null,
+        },
+      ],
+      accountTotals: [],
+      from: '2026-01-02',
+      to: '2026-01-03',
+    });
+
+    expect(report.initialBalanceCents).toBe(0);
+    expect(report.items.map((item) => item.balanceCents)).toEqual([0, 0]);
+  });
+
   it('recusa janela maior que 365 dias e janela invertida', () => {
     expect(() =>
       cashFlow({ accounts, accountTotals, from: '2026-01-01', to: '2027-01-01' }),

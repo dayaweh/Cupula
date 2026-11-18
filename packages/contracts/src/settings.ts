@@ -126,6 +126,10 @@ export const DEFAULT_SETTINGS: Settings = Object.freeze({
   backup: Object.freeze({ enabled: true, time: '03:00', keep: 14, dir: null }),
   calendar: Object.freeze({
     weekStartsOn: 0,
+    // Lista vazia: nada escondido. A fonte "Finanças" nasce **ligada** (fase 5, decisão 15 e
+    // QA-5-06): vencimentos aparecem na Agenda, na Agenda de hoje e na grade, e a barra
+    // lateral serve para esconder. Só "Hábitos" tem padrão próprio, fora da grade
+    // (`habitsInGrid`, fase 4, decisão 14).
     hiddenSources: Object.freeze<AgendaSourceId[]>([]),
     defaultCalendarId: null,
     timeZone: null,

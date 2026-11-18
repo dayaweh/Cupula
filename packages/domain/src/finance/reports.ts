@@ -474,7 +474,8 @@ function cashEffect(
  * O serviço precisa agregar: o saldo de partida por conta até `from − 1` (`accountTotals`,
  * já sem os lançamentos anteriores ao dia de abertura de cada conta), lançamentos `planned`
  * ainda não efetivados, recorrências ativas (a pausa e o fim já estão na série) e as faturas
- * em aberto com o vencimento e o valor. Item fora da janela é ignorado (o serviço pode
+ * em aberto com o vencimento e o valor. Conta aberta dentro da janela entra com o saldo
+ * inicial no próprio dia de abertura (QA-5-05). Item fora da janela é ignorado (o serviço pode
  * entregar ocorrências de um horizonte maior). Despesa no cartão não mexe no caixa; o
  * pagamento da fatura, sim.
  */
@@ -547,10 +548,30 @@ export function cashFlow(input: {
     addDays(input.from, -1),
   );
   const initialBalanceCents = balance;
+  /*
+   * Conta aberta **dentro** da janela (QA-5-05): no dia anterior ela ainda não existia, então
+   * o saldo de partida não a enxerga. O saldo inicial dela entra no caixa no próprio dia de
+   * abertura — como dinheiro que chega, não como movimento de lançamento —, do mesmo jeito
+   * que `netWorthSeries` soma a abertura no mês dela. Conta aberta antes de `from` já está no
+   * saldo de partida; cartão não entra no fluxo de caixa.
+   */
+  const openingByDay = new Map<string, number>();
+  for (const account of input.accounts) {
+    if (account.kind === 'credit_card') continue;
+    if (account.openingDay < input.from || account.openingDay > input.to) continue;
+    openingByDay.set(
+      account.openingDay,
+      addCents(openingByDay.get(account.openingDay) ?? 0, account.openingBalanceCents),
+    );
+  }
   const points: CashFlowPoint[] = [];
   for (let day = input.from; day <= input.to; day = addDays(day, 1)) {
     const movement = daily.get(day) ?? { inflowCents: 0, outflowCents: 0 };
-    balance = addCents(balance, addCents(movement.inflowCents, -movement.outflowCents));
+    const opening = openingByDay.get(day) ?? 0;
+    balance = addCents(
+      balance,
+      addCents(opening, addCents(movement.inflowCents, -movement.outflowCents)),
+    );
     points.push({
       day,
       balanceCents: balance,

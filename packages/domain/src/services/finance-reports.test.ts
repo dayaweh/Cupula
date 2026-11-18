@@ -371,6 +371,42 @@ describe('painéis (2.8)', () => {
     // O saldo nunca vem de lançamento no cartão: a compra entra só na fatura.
     expect(report.items.some((item) => item.outflowCents === 20_000)).toBe(true);
   });
+
+  /*
+   * QA-5-05: a janela padrão começa hoje. A conta que já existia antes entra no saldo de
+   * partida; a aberta hoje entra com o saldo inicial no próprio dia, senão o fluxo some com
+   * o dinheiro que a pessoa acabou de cadastrar.
+   */
+  it('conta aberta hoje entra com o saldo inicial no primeiro dia do fluxo padrão (QA-5-05)', () => {
+    checking(50_000);
+    accounts.create(ctx, {
+      name: 'Poupança nova',
+      kind: 'savings',
+      openingBalanceCents: 119_910,
+      openingDay: today(),
+      color: '#b8a172',
+    });
+
+    const report = reports.cashFlow(ctx, {});
+    expect(report.from).toBe(today());
+    // O saldo de partida (ontem) só tem a conta que já existia.
+    expect(report.initialBalanceCents).toBe(50_000);
+    // O saldo inicial da conta aberta hoje entra no dia de abertura.
+    expect(report.items[0]).toEqual({
+      day: today(),
+      balanceCents: 169_910,
+      inflowCents: 0,
+      outflowCents: 0,
+    });
+  });
+
+  it('conta aberta antes da janela já está no saldo de partida (QA-5-05)', () => {
+    checking(50_000);
+
+    const report = reports.cashFlow(ctx, {});
+    expect(report.initialBalanceCents).toBe(50_000);
+    expect(report.items[0]?.balanceCents).toBe(50_000);
+  });
 });
 
 describe('visão geral (7.1)', () => {

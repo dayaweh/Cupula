@@ -226,6 +226,8 @@ describe('settings', () => {
   it('a semana começa no domingo por padrão (decisão 11 do dono)', () => {
     expect(DEFAULT_SETTINGS.calendar.weekStartsOn).toBe(0);
     expect(DEFAULT_SETTINGS.calendar.hiddenSources).toEqual([]);
+    // Fase 5 (decisão 15 e QA-5-06): "Finanças" nasce visível; a barra lateral esconde.
+    expect(DEFAULT_SETTINGS.calendar.hiddenSources).not.toContain('finance');
     expect(DEFAULT_SETTINGS.calendar.defaultCalendarId).toBeNull();
     expect(DEFAULT_SETTINGS.calendar.timeZone).toBeNull();
     // Fase 4 (REV-4-12): `habitsInGrid` é explícito e desligado por padrão.

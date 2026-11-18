@@ -74,7 +74,7 @@ import { usePage } from '../../api/notes-hooks.ts';
 import { undoActivity } from '../../api/resources.ts';
 import { useDocumentTitle } from '../../shell/document-title.ts';
 import { LoadError } from '../query-state.tsx';
-import { internalOccurrenceLink } from './agenda-item.tsx';
+import { billDestination, internalOccurrenceLink } from './agenda-item.tsx';
 import { CALENDAR_VIEW_ORDER, CalendarToolbar } from './calendar-toolbar.tsx';
 import {
   CalendarFormDialog,
@@ -1783,6 +1783,13 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
         case 'habit':
           void navigate(`/metas/habitos/${encodeURIComponent(occurrence.id)}`);
           return;
+        // Fase 5 (I1, QA-5-03): o vencimento da grade abre o mesmo destino que a linha da
+        // Agenda (`billDestination`): a fatura no cartão e no mês, a recorrência ou a conta.
+        case 'bill': {
+          const destination = billDestination(occurrence);
+          if (destination !== null) void navigate(destination);
+          return;
+        }
         case 'reminder': {
           const pageId = occurrence.meta.pageId;
           if (pageId === null || pageId === undefined) return;

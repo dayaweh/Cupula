@@ -76,6 +76,26 @@ describe('preferências do calendário (3.6)', () => {
     });
   });
 
+  /*
+   * QA-5-06 e decisão 15: a fonte "Finanças" nasce **ligada** — `hiddenSources` vazio é o
+   * padrão de cofre novo. Só "Hábitos" tem padrão próprio, fora da grade (`habitsInGrid`,
+   * decisão 14). Quem desliga Finanças grava a escolha e continua desligado.
+   */
+  it('cofre novo começa com "Finanças" visível e preserva quem desligou (QA-5-06)', () => {
+    const initial = settings.get(ctx).calendar;
+    expect(initial.hiddenSources).toEqual([]);
+    expect(initial.habitsInGrid).toBe(false);
+
+    settings.patch(ctx, { calendar: { hiddenSources: ['finance'] } });
+    expect(settings.get(ctx).calendar).toMatchObject({
+      hiddenSources: ['finance'],
+      habitsInGrid: false,
+    });
+
+    settings.patch(ctx, { calendar: { hiddenSources: [] } });
+    expect(settings.get(ctx).calendar.hiddenSources).toEqual([]);
+  });
+
   it('grava o fuso em users.timezone e lê de lá, sem duplicar em value_json', () => {
     expect(settings.get(ctx).calendar.timeZone).toBeNull();
     expect(userTimeZone(core.db, ctx.userId)).toBe('America/Sao_Paulo');
