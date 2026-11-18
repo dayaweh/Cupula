@@ -625,6 +625,106 @@ describe('limite de anexos por nota', () => {
   });
 });
 
+/** Cria uma conta e um lançamento do dono do cofre; devolve o id do lançamento. */
+function insertFinanceTransaction(): string {
+  const { financeAccounts, financeCategories, financeTransactions } = env.vault.services;
+  const account = financeAccounts.create(ctx, {
+    name: 'Nubank',
+    kind: 'checking',
+    openingBalanceCents: 0,
+    openingDay: '2026-01-01',
+  });
+  const category = financeCategories.create(ctx, { name: 'Mercado', kind: 'expense' });
+  const transaction = financeTransactions.create(ctx, {
+    kind: 'expense',
+    day: '2026-01-02',
+    amountCents: 4_590,
+    accountId: account.id,
+    categoryId: category.id,
+    description: 'Mercado',
+  });
+  return transaction.id;
+}
+
+describe('anexo de lançamento (I7)', () => {
+  it('grava o vínculo em `attachments` e conta no lançamento', async () => {
+    const transactionId = insertFinanceTransaction();
+    const meta = await files.upload(ctx, {
+      bytes: PNG,
+      originalName: 'cupom.png',
+      transactionId,
+    });
+    await withDb((db) => {
+      const rows = db
+        .select()
+        .from(attachments)
+        .where(eq(attachments.entityId, transactionId))
+        .all();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        fileId: meta.id,
+        entityType: 'finance_transaction',
+        entityId: transactionId,
+      });
+    });
+  });
+
+  it('recusa o 6º anexo e não deixa arquivo órfão', async () => {
+    const transactionId = insertFinanceTransaction();
+    for (let index = 0; index < 5; index += 1) {
+      await files.upload(ctx, { bytes: PNG, originalName: `${String(index)}.png`, transactionId });
+    }
+    await expect(
+      files.upload(ctx, { bytes: PNG, originalName: 'sexto.png', transactionId }),
+    ).rejects.toBeInstanceOf(ConflictError);
+    await withDb((db) => {
+      expect(db.select().from(filesTable).all()).toHaveLength(5);
+      expect(
+        db.select().from(attachments).where(eq(attachments.entityId, transactionId)).all(),
+      ).toHaveLength(5);
+    });
+  });
+
+  it('lançamento de outro usuário responde 404 antes de gravar', async () => {
+    const handle = await rawHandle(env.dataDir);
+    const otherId = '01938f3e-7b2a-7c41-9d3e-5a1b2c3d4e6a';
+    try {
+      handle.sqlite
+        .prepare(
+          `insert into users (id, created_at, updated_at, deleted_at, display_name, locale, timezone)
+           values (?, 1, 1, null, 'Outra pessoa', 'pt-BR', 'UTC')`,
+        )
+        .run(otherId);
+    } finally {
+      handle.close();
+    }
+    const otherCtx = { ...ctx, userId: otherId, actor: { type: 'user' as const, id: otherId } };
+    const account = env.vault.services.financeAccounts.create(otherCtx, {
+      name: 'Conta alheia',
+      kind: 'checking',
+      openingBalanceCents: 0,
+      openingDay: '2026-01-01',
+    });
+    const category = env.vault.services.financeCategories.create(otherCtx, {
+      name: 'Mercado',
+      kind: 'expense',
+    });
+    const foreign = env.vault.services.financeTransactions.create(otherCtx, {
+      kind: 'expense',
+      day: '2026-01-02',
+      amountCents: 100,
+      accountId: account.id,
+      categoryId: category.id,
+      description: 'Do outro',
+    });
+
+    await expect(
+      files.upload(ctx, { bytes: PNG, originalName: 'a.png', transactionId: foreign.id }),
+    ).rejects.toBeInstanceOf(NotFoundError);
+    expect(readdirSync(env.dataDir)).not.toContain('files');
+  });
+});
+
 describe('job files.orphans', () => {
   it('apaga só o blob sem linha e com carência vencida', async () => {
     const oldOrphan = writeOrphanBlob();

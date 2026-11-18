@@ -25,7 +25,6 @@ import { useState, type SyntheticEvent } from 'react';
 import { useErrorToast } from '../../api/feedback.ts';
 import { getFinanceAccount, isFinanceConflict } from '../../api/finance.ts';
 import { useCreateFinanceAccount, useUpdateFinanceAccount } from '../../api/finance-hooks.ts';
-import { DEFAULT_FINANCE_COLOR } from './finance-colors.ts';
 import { isFinanceDay, todayDay } from './finance-format.ts';
 import { ACCOUNT_KINDS, accountKindLabel } from './finance-labels.ts';
 import { formatBrlInput, parseBrl } from './money-input.ts';
@@ -196,7 +195,6 @@ function AccountFormBody({ account, onOpenChange, onSaved, onReloaded }: Account
       kind: draft.kind,
       openingBalanceCents: openingBalance,
       openingDay: draft.openingDay,
-      color: account?.color ?? DEFAULT_FINANCE_COLOR,
       closingDay: card ? Number(draft.closingDay) : null,
       dueDay: card ? Number(draft.dueDay) : null,
       creditLimitCents: card ? creditLimit : null,

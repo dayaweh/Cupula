@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { newId, users } from '@cupula/db';
 import type { FinanceCategory } from '@cupula/contracts';
+import { DEFAULT_FINANCE_COLOR } from '@cupula/contracts';
 import { formatDay } from '../calendar-time.ts';
 import { userCtx } from '../ctx.ts';
 import type { Ctx } from '../ctx.ts';
@@ -283,5 +284,15 @@ describe('apagar com lançamento e orçamento', () => {
     }
     services.activity.undo(ctx, entry.id);
     expect(tree().map((item) => item.id)).toEqual(beforeRoots);
+  });
+});
+
+describe('cor padr�o da categoria (2.3)', () => {
+  it('usa a cor da �rea quando a entrada n�o traz uma', () => {
+    const created = services.financeCategories.create(ctx, {
+      name: 'Sem cor',
+      kind: 'expense',
+    });
+    expect(created.color).toBe(DEFAULT_FINANCE_COLOR);
   });
 });

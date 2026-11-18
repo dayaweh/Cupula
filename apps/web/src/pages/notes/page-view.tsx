@@ -430,13 +430,19 @@ function AttachedPanel({ page, doc }: { page: PageDetail; doc: EditorDoc }) {
     reminders: [],
     habits: [],
     goals: [],
+    financeAccounts: [],
+    financeTransactions: [],
+    financeRecurrences: [],
   };
   const attachedCount =
     linked.tasks.length +
     linked.events.length +
     linked.reminders.length +
     linked.habits.length +
-    linked.goals.length;
+    linked.goals.length +
+    linked.financeAccounts.length +
+    linked.financeTransactions.length +
+    linked.financeRecurrences.length;
   const empty = attached.isSuccess && attachedCount === 0 && checklist.length === 0;
   /** Tarefas já presas à nota: o item com o mesmo texto não oferece "virar tarefa" de novo. */
   const taskTitles = new Set(linked.tasks.map((task) => task.title.trim()));

@@ -668,6 +668,258 @@ describe('exportação e importação', () => {
     }
   });
 
+  it('leva e traz as tabelas de Finanças e o finance_metric da meta (I9)', async () => {
+    const env = await openVault();
+    const today = formatDay(env.clock.now(), DEFAULT_TIME_ZONE);
+    const { services } = env.vault;
+
+    const account = services.financeAccounts.create(env.ctx, {
+      name: 'Nubank',
+      kind: 'checking',
+      openingBalanceCents: 200_000,
+      openingDay: today,
+    });
+    const category = services.financeCategories.create(env.ctx, {
+      name: 'Mercado',
+      kind: 'expense',
+    });
+    services.financeBudgets.setDefault(env.ctx, category.id, 80_000, today.slice(0, 7));
+    const transaction = services.financeTransactions.create(env.ctx, {
+      kind: 'expense',
+      day: today,
+      amountCents: 4_590,
+      accountId: account.id,
+      categoryId: category.id,
+      description: 'Mercado do mês',
+      note: 'cupom guardado',
+    });
+    services.financeTransactions.create(env.ctx, {
+      kind: 'income',
+      day: today,
+      amountCents: 10_000,
+      accountId: account.id,
+      categoryId: services.financeCategories.create(env.ctx, {
+        name: 'Renda extra',
+        kind: 'income',
+      }).id,
+      description: 'Freela',
+    });
+    const recurrence = services.financeRecurrences.create(env.ctx, {
+      kind: 'expense',
+      amountCents: 150_000,
+      accountId: account.id,
+      categoryId: category.id,
+      description: 'Aluguel',
+      rrule: 'FREQ=MONTHLY;BYMONTHDAY=5',
+      startDay: today,
+    });
+    const goal = services.goals.create(env.ctx, {
+      title: 'Reserva de emergência',
+      kind: 'numeric',
+      unit: 'R$',
+      startValue: 0,
+      targetValue: 1_000_000,
+      source: 'finance',
+      financeMetric: 'balance',
+      financeAccountIds: [account.id],
+      startDay: today,
+    });
+
+    const exported = await services.exporter.exportAll(env.ctx);
+    env.vault.close();
+
+    const data = JSON.parse(readFileSync(path.join(exported.path, 'data.json'), 'utf8')) as {
+      tables: Record<string, unknown[]>;
+    };
+    for (const table of [
+      'finance_accounts',
+      'finance_categories',
+      'finance_transactions',
+      'finance_recurrences',
+      'finance_budgets',
+      'finance_budget_alerts',
+      'finance_import_batches',
+      'goal_finance_accounts',
+    ]) {
+      expect(data.tables[table], `${table} na exportação`).toBeDefined();
+    }
+    expect(data.tables.finance_accounts).toHaveLength(1);
+    expect(data.tables.finance_transactions).toHaveLength(2);
+    expect(data.tables.finance_recurrences).toHaveLength(1);
+    expect(data.tables.finance_budgets).toHaveLength(1);
+    expect(data.tables.goal_finance_accounts).toHaveLength(1);
+    expect(data.tables.goals?.[0]).toMatchObject({ finance_metric: 'balance' });
+
+    const targetDir = path.join(tempDir(), 'importado-financas');
+    await importExport({
+      dataDir: targetDir,
+      exportDir: exported.path,
+      password: PASSWORD,
+      now: env.clock.now,
+      testKdf: TEST_KDF,
+    });
+
+    const imported = newVault(targetDir, env.clock);
+    const grant = await imported.login(PASSWORD);
+    const ctx = imported.ctx(grant, 'r');
+    const restored = imported.services;
+
+    expect(restored.financeAccounts.get(ctx, account.id)).toMatchObject({
+      name: 'Nubank',
+      openingBalanceCents: 200_000,
+      balanceCents: 200_000 - 4_590 + 10_000,
+    });
+    expect(restored.financeTransactions.get(ctx, transaction.id)).toMatchObject({
+      description: 'Mercado do mês',
+      note: 'cupom guardado',
+      amountCents: 4_590,
+    });
+    expect(restored.financeRecurrences.get(ctx, recurrence.id)).toMatchObject({
+      description: 'Aluguel',
+      amountCents: 150_000,
+    });
+    expect(restored.financeCategories.list(ctx).items.some((item) => item.id === category.id)).toBe(
+      true,
+    );
+    expect(restored.financeBudgets.month(ctx, today.slice(0, 7)).items).toContainEqual(
+      expect.objectContaining({ categoryId: category.id, budgetCents: 80_000 }),
+    );
+    expect(restored.goals.get(ctx, goal.id)).toMatchObject({
+      source: 'finance',
+      financeMetric: 'balance',
+      financeAccountIds: [account.id],
+    });
+
+    imported.close();
+    const handle = await rawHandle(targetDir);
+    try {
+      expect(dumpTable(handle, 'finance_accounts')).toHaveLength(1);
+      expect(dumpTable(handle, 'finance_transactions')).toHaveLength(2);
+      expect(dumpTable(handle, 'finance_recurrences')).toHaveLength(1);
+      expect(dumpTable(handle, 'goals')[0]).toMatchObject({ finance_metric: 'balance' });
+      expect(dumpTable(handle, 'goal_finance_accounts')).toHaveLength(1);
+    } finally {
+      handle.close();
+    }
+  });
+
+  it('recusa linha de Finanças fora do limite e referência de outro dono (I9)', async () => {
+    const env = await openVault();
+    const today = formatDay(env.clock.now(), DEFAULT_TIME_ZONE);
+    const { services } = env.vault;
+    const account = services.financeAccounts.create(env.ctx, {
+      name: 'Nubank',
+      kind: 'checking',
+      openingBalanceCents: 0,
+      openingDay: today,
+    });
+    const category = services.financeCategories.create(env.ctx, {
+      name: 'Mercado',
+      kind: 'expense',
+    });
+    services.financeTransactions.create(env.ctx, {
+      kind: 'expense',
+      day: today,
+      amountCents: 100,
+      accountId: account.id,
+      categoryId: category.id,
+      description: 'Mercado',
+    });
+    const exported = await services.exporter.exportAll(env.ctx);
+    env.vault.close();
+    const dataPath = path.join(exported.path, 'data.json');
+    const original = readFileSync(dataPath, 'utf8');
+
+    const OTHER_USER = '01938f3e-7b2a-7c41-9d3e-5a1b2c3d4e6a';
+    const OTHER_ACCOUNT = '01938f3e-7b2a-7c41-9d3e-5a1b2c3d4e6b';
+    type Row = Record<string, string | number | null>;
+    type Tables = Record<string, Row[]>;
+
+    const cases: readonly { readonly name: string; readonly mutate: (tables: Tables) => void }[] = [
+      {
+        name: 'lançamento acima do teto de centavos',
+        mutate: (tables) => {
+          const row = tables.finance_transactions?.[0];
+          if (row === undefined) throw new Error('faltou o lançamento');
+          row['amount_cents'] = 1e308;
+        },
+      },
+      {
+        name: 'lançamento em conta de outro dono',
+        mutate: (tables) => {
+          tables.users = [
+            ...(tables.users ?? []),
+            {
+              id: OTHER_USER,
+              created_at: 1,
+              updated_at: 1,
+              deleted_at: null,
+              display_name: 'Outra pessoa',
+              locale: 'pt-BR',
+              timezone: 'UTC',
+            },
+          ];
+          tables.finance_accounts = [
+            ...(tables.finance_accounts ?? []),
+            {
+              id: OTHER_ACCOUNT,
+              user_id: OTHER_USER,
+              created_at: 1,
+              updated_at: 1,
+              deleted_at: null,
+              name: 'Conta alheia',
+              kind: 'checking',
+              opening_balance_cents: 0,
+              opening_day: '2026-01-01',
+              color: '#7f9c84',
+              icon: null,
+              closing_day: null,
+              due_day: null,
+              credit_limit_cents: null,
+              csv_mapping: null,
+              archived_at: null,
+              page_id: null,
+              position: 0,
+              revision: 1,
+            },
+          ];
+          const row = tables.finance_transactions?.[0];
+          if (row === undefined) throw new Error('faltou o lançamento');
+          row['account_id'] = OTHER_ACCOUNT;
+        },
+      },
+    ];
+
+    for (const [index, testCase] of cases.entries()) {
+      const data = JSON.parse(original) as { tables: Tables };
+      testCase.mutate(data.tables);
+      writeFileSync(dataPath, JSON.stringify(data));
+      const target = path.join(tempDir(), `financas-hostil-${String(index)}`);
+      const outcome = await importExport({
+        dataDir: target,
+        exportDir: exported.path,
+        password: PASSWORD,
+        testKdf: TEST_KDF,
+      }).then(
+        () => null,
+        (error: unknown) => error,
+      );
+      expect(outcome, testCase.name).toBeInstanceOf(ValidationError);
+    }
+
+    // A exportação honesta continua entrando.
+    writeFileSync(dataPath, original);
+    const goodTarget = path.join(tempDir(), 'financas-honesta');
+    await expect(
+      importExport({
+        dataDir: goodTarget,
+        exportDir: exported.path,
+        password: PASSWORD,
+        testKdf: TEST_KDF,
+      }),
+    ).resolves.toMatchObject({ missingFiles: 0 });
+  });
+
   it('falha no meio da exportação não deixa cópia em claro', async () => {
     const env = await openVault();
     const { file } = await populate(env);

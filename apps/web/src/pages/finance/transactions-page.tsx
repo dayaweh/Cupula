@@ -21,12 +21,14 @@ import {
 import { ArrowDownRight, ArrowUpRight, Plus, Scale } from 'lucide-react';
 import { useEffect, useState, type SyntheticEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { useSearchParams } from 'react-router';
 import { useErrorToast } from '../../api/feedback.ts';
 import {
   useClearFinanceTransaction,
   useDeleteFinanceTransaction,
   useFinanceAccounts,
   useFinanceCategories,
+  useFinanceTransaction,
   useFinanceTransactions,
 } from '../../api/finance-hooks.ts';
 import type { FinanceTransactionFilters } from '../../api/finance.ts';
@@ -36,7 +38,6 @@ import { LoadError, LoadingRows } from '../query-state.tsx';
 import { categoryLabels, categoryOptions, type CategoryOption } from './finance-categories.ts';
 import { firstDayOfMonth, lastDayOfMonth, monthOf, todayDay } from './finance-format.ts';
 import { statusLabel, transactionKindLabel } from './finance-labels.ts';
-import { filterTotals } from './finance-totals.ts';
 import { undoFinanceTransactionDeletion } from './finance-undo.ts';
 import { TransactionForm } from './transaction-form.tsx';
 import { TransactionRow } from './transaction-row.tsx';
@@ -69,6 +70,8 @@ interface FiltersState {
 }
 
 const SEARCH_DEBOUNCE_MS = 250;
+const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 function initialFilters(): FiltersState {
   const month = monthOf(todayDay());
@@ -84,6 +87,46 @@ function initialFilters(): FiltersState {
   };
 }
 
+/**
+ * Filtros vindos da URL (fase 5, 7.1): o resultado da busca, o link da importação
+ * (`?accountId=`) e o comando "Novo lançamento" (`?novo=1`) chegam por aqui. Só entra o que
+ * é um valor válido; o resto é ignorado, para uma URL adulterada não quebrar a lista.
+ */
+function filtersFromSearch(search: URLSearchParams): FiltersState {
+  const base = initialFilters();
+  const day = (key: 'from' | 'to'): string => {
+    const value = search.get(key);
+    return value !== null && DAY_PATTERN.test(value) ? value : base[key];
+  };
+  const id = (key: 'accountId' | 'categoryId' | 'tagId'): string => {
+    const value = search.get(key);
+    return value !== null && ID_PATTERN.test(value) ? value : '';
+  };
+  const status = search.get('status');
+  const kind = search.get('kind');
+  const q = search.get('q') ?? '';
+  return {
+    from: day('from'),
+    to: day('to'),
+    accountId: id('accountId'),
+    categoryId: id('categoryId'),
+    tagId: id('tagId'),
+    status: status !== null && isStatus(status) ? status : '',
+    kind: kind !== null && isKind(kind) ? kind : '',
+    q,
+  };
+}
+
+const isStatus = (value: string): value is FinanceStatus | '' =>
+  value === '' || value === 'cleared' || value === 'planned';
+
+const isKind = (value: string): value is FinanceTransactionKind | '' =>
+  value === '' ||
+  value === 'income' ||
+  value === 'expense' ||
+  value === 'transfer' ||
+  value === 'adjustment';
+
 function toQuery(filters: FiltersState): FinanceTransactionFilters {
   const q = filters.q.trim();
   return {
@@ -98,26 +141,44 @@ function toQuery(filters: FiltersState): FinanceTransactionFilters {
   };
 }
 
-const isStatus = (value: string): value is FinanceStatus | '' =>
-  value === '' || value === 'cleared' || value === 'planned';
-
-const isKind = (value: string): value is FinanceTransactionKind | '' =>
-  value === '' ||
-  value === 'income' ||
-  value === 'expense' ||
-  value === 'transfer' ||
-  value === 'adjustment';
-
+/**
+ * A tela lê a URL uma vez por endereço: mudar a query remonta a visão com os filtros novos,
+ * sem efeito de sincronização. É o que faz o link da busca, o da importação e o comando
+ * "Novo lançamento" funcionarem como navegação comum.
+ */
 export function FinanceTransactionsPage() {
+  const [searchParams] = useSearchParams();
+  const paramsKey = searchParams.toString();
+  const focusedId = searchParams.get('lancamento');
+  return (
+    <FinanceTransactionsView
+      key={paramsKey}
+      initial={filtersFromSearch(searchParams)}
+      focusedId={focusedId !== null && ID_PATTERN.test(focusedId) ? focusedId : null}
+      openNew={searchParams.get('novo') === '1' || searchParams.get('novo') === 'true'}
+    />
+  );
+}
+
+interface FinanceTransactionsViewProps {
+  readonly initial: FiltersState;
+  /** Lançamento que o link da busca quer ver em foco; `null` sem foco. */
+  readonly focusedId: string | null;
+  /** `?novo=1`: abre o formulário rápido ao entrar. */
+  readonly openNew: boolean;
+}
+
+function FinanceTransactionsView({ initial, focusedId, openNew }: FinanceTransactionsViewProps) {
   const t = useT();
   useDocumentTitle(t('finance.transactions.page.title'));
   const { toast } = useToast();
   const notifyError = useErrorToast();
   const client = useQueryClient();
 
-  const [filters, setFilters] = useState<FiltersState>(initialFilters);
-  const [searchText, setSearchText] = useState('');
-  const [editor, setEditor] = useState<EditorState | null>(null);
+  const [filters, setFilters] = useState<FiltersState>(initial);
+  const [searchText, setSearchText] = useState(initial.q);
+  const [editor, setEditor] = useState<EditorState | null>(openNew ? { mode: 'create' } : null);
+  const [focusDismissed, setFocusDismissed] = useState(false);
   const [deleting, setDeleting] = useState<FinanceTransaction | null>(null);
   const [scopeTarget, setScopeTarget] = useState<FinanceTransaction | null>(null);
 
@@ -125,8 +186,15 @@ export function FinanceTransactionsPage() {
   const categories = useFinanceCategories();
   const tags = useTags();
   const transactions = useFinanceTransactions(toQuery(filters));
+  const focus = useFinanceTransaction(focusedId ?? '', focusedId !== null);
   const clear = useClearFinanceTransaction();
   const remove = useDeleteFinanceTransaction();
+
+  // O detalhe do lançamento em foco é derivado da consulta: nada de efeito para abrir o
+  // formulário, e fechá-lo só marca que o dono já viu.
+  const focusTarget = focusedId !== null && !focusDismissed ? (focus.data ?? null) : null;
+  const shownEditor =
+    editor ?? (focusTarget === null ? null : { mode: 'edit' as const, transaction: focusTarget });
 
   // A busca espera a digitação parar; os outros filtros aplicam na hora.
   useEffect(() => {
@@ -138,7 +206,7 @@ export function FinanceTransactionsPage() {
     };
   }, [searchText]);
 
-  const anyDialogOpen = editor !== null || deleting !== null || scopeTarget !== null;
+  const anyDialogOpen = shownEditor !== null || deleting !== null || scopeTarget !== null;
 
   // Atalho `N`: "Novo lançamento" na tela, sem atrapalhar quem digita num campo (7.2).
   useEffect(() => {
@@ -163,7 +231,12 @@ export function FinanceTransactionsPage() {
   }, [anyDialogOpen]);
 
   const items = (transactions.data?.pages ?? []).flatMap((page) => page.items);
-  const totals = filterTotals(items);
+  // Totais do filtro inteiro, agregados no servidor (7.1); a tela não soma páginas.
+  const totals = transactions.data?.pages[0]?.totals ?? {
+    incomeCents: 0,
+    expenseCents: 0,
+    netCents: 0,
+  };
   const accountNames = new Map(
     (accounts.data?.items ?? []).map((account) => [account.id, account.name]),
   );
@@ -175,7 +248,11 @@ export function FinanceTransactionsPage() {
   ];
 
   const editorKey =
-    editor === null ? 'fechado' : editor.mode === 'create' ? 'novo' : editor.transaction.id;
+    shownEditor === null
+      ? 'fechado'
+      : shownEditor.mode === 'create'
+        ? 'novo'
+        : shownEditor.transaction.id;
 
   const patchFilters = (next: Partial<FiltersState>) => {
     setFilters((current) => ({ ...current, ...next }));
@@ -480,17 +557,12 @@ export function FinanceTransactionsPage() {
                   {t('finance.transactions.totals.balance')}
                 </p>
                 <p className="text-lg font-medium text-ink tabular-nums">
-                  {formatCurrency(totals.balanceCents)}
+                  {formatCurrency(totals.netCents)}
                 </p>
               </Card>
             </div>
             <p className="text-sm text-ink-3">
-              {t(
-                transactions.hasNextPage
-                  ? 'finance.transactions.totals.loadedOnlyMore'
-                  : 'finance.transactions.totals.loadedOnly',
-                { count: items.length },
-              )}
+              {t('finance.transactions.totals.wholeFilter', { count: items.length })}
             </p>
           </section>
 
@@ -549,10 +621,15 @@ export function FinanceTransactionsPage() {
 
       <TransactionForm
         key={editorKey}
-        open={editor !== null}
-        transaction={editor !== null && editor.mode === 'edit' ? editor.transaction : null}
+        open={shownEditor !== null}
+        transaction={
+          shownEditor !== null && shownEditor.mode === 'edit' ? shownEditor.transaction : null
+        }
         onOpenChange={(open) => {
-          if (!open) setEditor(null);
+          if (!open) {
+            setEditor(null);
+            setFocusDismissed(true);
+          }
         }}
       />
 

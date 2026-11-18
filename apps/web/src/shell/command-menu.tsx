@@ -7,12 +7,15 @@ import {
   CalendarDays,
   FileText,
   History,
+  Landmark,
   ListChecks,
   Lock,
   LogOut,
   Monitor,
   Moon,
   Palette,
+  Plus,
+  ReceiptText,
   Repeat,
   Rows3,
   Rows4,
@@ -81,6 +84,11 @@ function hitDestination(hit: SearchHit): string | null {
   // Fase 4 (I6): hábito e meta têm tela própria na área `/metas` e abrem no detalhe pelo id.
   if (hit.entityType === 'habit') return `/metas/habitos/${id}`;
   if (hit.entityType === 'goal') return `/metas/metas/${id}`;
+  // Fase 5 (I5): conta abre o detalhe; lançamento abre a lista com o item em foco; a
+  // recorrência abre a tela de recorrências.
+  if (hit.entityType === 'finance_account') return `/financas/contas/${id}`;
+  if (hit.entityType === 'finance_transaction') return `/financas/lancamentos?lancamento=${id}`;
+  if (hit.entityType === 'finance_recurrence') return '/financas/recorrencias';
   // Arquivos (e qualquer tipo novo) não têm tela: melhor não navegar do que cair no Início.
   return null;
 }
@@ -93,6 +101,9 @@ function hitIcon(hit: SearchHit) {
   if (hit.entityType === 'reminder') return <AlarmClock aria-hidden="true" />;
   if (hit.entityType === 'habit') return <Repeat aria-hidden="true" />;
   if (hit.entityType === 'goal') return <Target aria-hidden="true" />;
+  if (hit.entityType === 'finance_account') return <Landmark aria-hidden="true" />;
+  if (hit.entityType === 'finance_transaction') return <ReceiptText aria-hidden="true" />;
+  if (hit.entityType === 'finance_recurrence') return <Repeat aria-hidden="true" />;
   return <FileText aria-hidden="true" />;
 }
 
@@ -111,6 +122,12 @@ function hitTypeLabel(hit: SearchHit, t: Translate): string {
       return t('palette.hitTypes.habit');
     case 'goal':
       return t('palette.hitTypes.goal');
+    case 'finance_account':
+      return t('palette.hitTypes.financeAccount');
+    case 'finance_transaction':
+      return t('palette.hitTypes.financeTransaction');
+    case 'finance_recurrence':
+      return t('palette.hitTypes.financeRecurrence');
     default:
       return t('palette.hitTypes.item');
   }
@@ -184,6 +201,14 @@ export function CommandMenu({ open, onOpenChange }: CommandMenuProps) {
         id: 'navigate',
         heading: t('palette.groups.navigate'),
         items: [
+          {
+            id: 'new-finance-transaction',
+            label: t('palette.commands.newTransaction'),
+            icon: <Plus aria-hidden="true" />,
+            keywords: [t('palette.keywords.newTransaction')],
+            // Fase 5 (I5 e 7.2): a tela de lançamentos lê `novo` e abre o formulário rápido.
+            onSelect: go('/financas/lancamentos?novo=1'),
+          },
           ...AREAS.map((area) => {
             const Icon = area.icon;
             return {

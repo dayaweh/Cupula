@@ -2,13 +2,14 @@ import type { PageAttached } from '@cupula/contracts';
 import { formatDate, formatDateTime } from '@cupula/i18n';
 import { useT } from '@cupula/i18n/react';
 import { Badge } from '@cupula/ui';
-import { AlarmClock, CalendarDays, Repeat, Target } from 'lucide-react';
+import { AlarmClock, CalendarDays, Landmark, ReceiptText, Repeat, Target } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 
 /**
- * Listas de itens presos à nota do painel "Itens desta nota" (contrato da fase 2, 2.13, e da
- * fase 4, I5): tarefas, eventos, lembretes, hábitos e metas.
+ * Listas de itens presos à nota do painel "Itens desta nota" (contrato da fase 2, 2.13, da
+ * fase 4, I5, e da fase 5, I4): tarefas, eventos, lembretes, hábitos, metas, contas,
+ * lançamentos e recorrências.
  *
  * O componente é só de apresentação — recebe o resultado de `GET /pages/:id/attached` e não
  * busca nada. O painel completo (com os itens de checklist) fica em `page-view.tsx`, e é daqui
@@ -35,7 +36,16 @@ export interface AttachedListsProps {
 
 export function AttachedLists({ attached }: AttachedListsProps) {
   const t = useT();
-  const { tasks, events, reminders, habits, goals } = attached;
+  const {
+    tasks,
+    events,
+    reminders,
+    habits,
+    goals,
+    financeAccounts,
+    financeTransactions,
+    financeRecurrences,
+  } = attached;
 
   return (
     <>
@@ -156,6 +166,78 @@ export function AttachedLists({ attached }: AttachedListsProps) {
                       {t('notes.attached.archived')}
                     </Badge>
                   ) : null}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </AttachedGroup>
+      )}
+
+      {financeAccounts.length === 0 ? null : (
+        <AttachedGroup title={t('notes.attached.financeAccounts')}>
+          <ul className="grid gap-1.5">
+            {financeAccounts.map((account) => (
+              <li key={account.id} className="min-w-0">
+                <Link
+                  to={`/financas/contas/${encodeURIComponent(account.id)}`}
+                  aria-label={t('notes.attached.openFinanceAccount', { title: account.title })}
+                  className={LINK_CLASS}
+                >
+                  <Landmark aria-hidden="true" className="size-4 shrink-0 text-ink-3" />
+                  <span className="min-w-0 flex-1 truncate">
+                    <bdi>{account.title}</bdi>
+                  </span>
+                  {account.archived ? (
+                    <Badge tone="neutral" size="sm">
+                      {t('notes.attached.archived')}
+                    </Badge>
+                  ) : null}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </AttachedGroup>
+      )}
+
+      {financeTransactions.length === 0 ? null : (
+        <AttachedGroup title={t('notes.attached.financeTransactions')}>
+          <ul className="grid gap-1.5">
+            {financeTransactions.map((transaction) => (
+              <li key={transaction.id} className="min-w-0">
+                <Link
+                  to={`/financas/lancamentos?lancamento=${encodeURIComponent(transaction.id)}`}
+                  aria-label={t('notes.attached.openFinanceTransaction', {
+                    title: transaction.title,
+                  })}
+                  className={LINK_CLASS}
+                >
+                  <ReceiptText aria-hidden="true" className="size-4 shrink-0 text-ink-3" />
+                  <span className="min-w-0 flex-1 truncate">
+                    <bdi>{transaction.title}</bdi>
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </AttachedGroup>
+      )}
+
+      {financeRecurrences.length === 0 ? null : (
+        <AttachedGroup title={t('notes.attached.financeRecurrences')}>
+          <ul className="grid gap-1.5">
+            {financeRecurrences.map((recurrence) => (
+              <li key={recurrence.id} className="min-w-0">
+                <Link
+                  to="/financas/recorrencias"
+                  aria-label={t('notes.attached.openFinanceRecurrence', {
+                    title: recurrence.title,
+                  })}
+                  className={LINK_CLASS}
+                >
+                  <Repeat aria-hidden="true" className="size-4 shrink-0 text-ink-3" />
+                  <span className="min-w-0 flex-1 truncate">
+                    <bdi>{recurrence.title}</bdi>
+                  </span>
                 </Link>
               </li>
             ))}

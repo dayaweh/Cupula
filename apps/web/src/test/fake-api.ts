@@ -5442,6 +5442,13 @@ export class FakeApi {
       }
       const transactionIdValue = form.get('transactionId');
       const transactionId = typeof transactionIdValue === 'string' ? transactionIdValue : null;
+      if (pageId !== null && transactionId !== null) {
+        return fail(
+          400,
+          'validation_error',
+          'O arquivo entra em uma nota ou em um lançamento, não nos dois.',
+        );
+      }
       if (transactionId !== null) {
         if (!this.#financeTransactionRecord(transactionId)) {
           return fail(404, 'not_found', 'Lançamento não encontrado.');
@@ -7228,7 +7235,7 @@ export class FakeApi {
         kind: data.kind,
         openingBalanceCents: data.openingBalanceCents,
         openingDay: data.openingDay,
-        color: data.color,
+        color: data.color ?? FAKE_FINANCE_COLOR,
         icon: data.icon ?? null,
         closingDay: data.kind === 'credit_card' ? (data.closingDay ?? null) : null,
         dueDay: data.kind === 'credit_card' ? (data.dueDay ?? null) : null,
@@ -7421,7 +7428,7 @@ export class FakeApi {
         name: data.name,
         kind: data.kind,
         parentId,
-        color: data.color,
+        color: data.color ?? FAKE_FINANCE_COLOR,
         icon: data.icon ?? null,
         position:
           data.position ??
@@ -7554,9 +7561,18 @@ export class FakeApi {
       const start = Math.max(0, Number(data.cursor ?? '0') || 0);
       const page = candidates.slice(start, start + data.limit);
       const next = start + data.limit;
+      // Totais do filtro inteiro (7.1), como o serviço soma no SQL; transferência e ajuste
+      // não entram, e a tela não soma as páginas carregadas.
+      const incomeCents = candidates
+        .filter((item) => item.kind === 'income')
+        .reduce((sum, item) => sum + item.amountCents, 0);
+      const expenseCents = candidates
+        .filter((item) => item.kind === 'expense')
+        .reduce((sum, item) => sum + item.amountCents, 0);
       return ok({
         items: page.map((item) => this.#financeTransactionOutput(item)),
         nextCursor: next < candidates.length ? String(next) : null,
+        totals: { incomeCents, expenseCents, netCents: incomeCents - expenseCents },
       });
     }
 

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { zonedDateTimeToInstant, formatDay } from '../calendar-time.ts';
 import type { Ctx } from '../ctx.ts';
-import { cleanup, openVault, START } from '../test-helpers.ts';
+import { cleanup, openVault, rawHandle, START } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
 
 /**
@@ -226,5 +226,104 @@ describe('busca: hábito e meta (I6)', () => {
       .items.find((entry) => entry.action === 'delete');
     activity.undo(ctx, removal?.id ?? '');
     expect(hits('viagem')[0]).toMatchObject({ entityType: 'goal', entityId: goal.id });
+  });
+});
+
+/**
+ * Busca de finanças (contrato da fase 5, seções 2.10/I5 e 3.4): conta pelo nome, lançamento
+ * pela descrição e pela nota, recorrência pela descrição. A conta de outro usuário não
+ * aparece, ainda que o termo seja o mesmo.
+ */
+describe('busca: finanças (I5)', () => {
+  function hits(term: string) {
+    if (env === undefined) throw new Error('cofre ausente');
+    return env.vault.services.search.query(env.ctx, { q: term, limit: 10 }).items;
+  }
+
+  it('acha conta, lançamento (descrição e nota) e recorrência', async () => {
+    env = await openVault();
+    const ctx = env.ctx;
+    const { financeAccounts, financeCategories, financeTransactions, financeRecurrences } =
+      env.vault.services;
+    const account = financeAccounts.create(ctx, {
+      name: 'Cofre Azul',
+      kind: 'checking',
+      openingBalanceCents: 0,
+      openingDay: '2026-01-01',
+    });
+    const category = financeCategories.create(ctx, { name: 'Padaria', kind: 'expense' });
+    const transaction = financeTransactions.create(ctx, {
+      kind: 'expense',
+      day: TODAY,
+      amountCents: 1_250,
+      accountId: account.id,
+      categoryId: category.id,
+      description: 'Pão de queijo',
+      note: 'Café da manhã na esquina',
+    });
+    const recurrence = financeRecurrences.create(ctx, {
+      kind: 'expense',
+      amountCents: 150_000,
+      accountId: account.id,
+      categoryId: category.id,
+      description: 'Aluguel do apê',
+      rrule: 'FREQ=MONTHLY;BYMONTHDAY=5',
+      startDay: TODAY,
+    });
+
+    expect(hits('cofre')).toEqual([
+      expect.objectContaining({
+        entityType: 'finance_account',
+        entityId: account.id,
+        title: 'Cofre Azul',
+        day: null,
+      }),
+    ]);
+    expect(hits('queijo')).toEqual([
+      expect.objectContaining({
+        entityType: 'finance_transaction',
+        entityId: transaction.id,
+        title: 'Pão de queijo',
+      }),
+    ]);
+    // A nota é corpo do documento: o mesmo lançamento responde pelo texto dela.
+    expect(hits('esquina')[0]).toMatchObject({
+      entityType: 'finance_transaction',
+      entityId: transaction.id,
+    });
+    expect(hits('aluguel')[0]).toMatchObject({
+      entityType: 'finance_recurrence',
+      entityId: recurrence.id,
+      title: 'Aluguel do apê',
+    });
+  });
+
+  it('não acha o item de outro usuário', async () => {
+    env = await openVault();
+    const ctx = env.ctx;
+    const handle = await rawHandle(env.dataDir);
+    const otherId = '01938f3e-7b2a-7c41-9d3e-5a1b2c3d4e6a';
+    try {
+      handle.sqlite
+        .prepare(
+          `insert into users (id, created_at, updated_at, deleted_at, display_name, locale, timezone)
+           values (?, 1, 1, null, 'Outra pessoa', 'pt-BR', 'UTC')`,
+        )
+        .run(otherId);
+    } finally {
+      handle.close();
+    }
+    const otherCtx = { ...ctx, userId: otherId, actor: { type: 'user' as const, id: otherId } };
+    env.vault.services.financeAccounts.create(otherCtx, {
+      name: 'Conta alheia',
+      kind: 'checking',
+      openingBalanceCents: 0,
+      openingDay: '2026-01-01',
+    });
+
+    expect(hits('alheia')).toEqual([]);
+    expect(
+      env.vault.services.search.query(otherCtx, { q: 'alheia', limit: 10 }).items,
+    ).toHaveLength(1);
   });
 });

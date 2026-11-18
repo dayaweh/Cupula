@@ -196,4 +196,76 @@ describe('paleta: destino por tipo da busca (I8)', () => {
     );
     expect(router.state.location.search).toBe('?lembrete=00000000-0000-7000-8000-0000000000e4');
   });
+
+  it('conta de finanças abre o detalhe da conta (I5)', async () => {
+    const { user, option, router } = await openPaletteWith({
+      entityType: 'finance_account',
+      entityId: '00000000-0000-7000-8000-0000000000a3',
+      title: 'Nubank',
+    });
+    expect(within(option).getByText('Conta')).toBeInTheDocument();
+    await user.keyboard('{Enter}');
+
+    await waitFor(
+      () => {
+        expect(router.state.location.pathname).toBe(
+          '/financas/contas/00000000-0000-7000-8000-0000000000a3',
+        );
+      },
+      { timeout: 10_000 },
+    );
+  });
+
+  it('lançamento abre a lista com o item em foco (I5)', async () => {
+    const { user, option, router } = await openPaletteWith({
+      entityType: 'finance_transaction',
+      entityId: '00000000-0000-7000-8000-0000000000a4',
+      title: 'Mercado do mês',
+    });
+    expect(within(option).getByText('Lançamento')).toBeInTheDocument();
+    await user.keyboard('{Enter}');
+
+    await waitFor(
+      () => {
+        expect(router.state.location.pathname).toBe('/financas/lancamentos');
+      },
+      { timeout: 10_000 },
+    );
+    expect(router.state.location.search).toBe('?lancamento=00000000-0000-7000-8000-0000000000a4');
+  });
+
+  it('recorrência abre a tela de recorrências (I5)', async () => {
+    const { user, option, router } = await openPaletteWith({
+      entityType: 'finance_recurrence',
+      entityId: '00000000-0000-7000-8000-0000000000a5',
+      title: 'Aluguel',
+    });
+    expect(within(option).getByText('Recorrência')).toBeInTheDocument();
+    await user.keyboard('{Enter}');
+
+    await waitFor(
+      () => {
+        expect(router.state.location.pathname).toBe('/financas/recorrencias');
+      },
+      { timeout: 10_000 },
+    );
+  });
+
+  it('comando "Novo lançamento" abre a lista com o formulário rápido (I5 e 7.2)', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const { router } = renderApp('/', { api });
+
+    await user.keyboard('{Control>}k{/Control}');
+    const option = await screen.findByRole('option', { name: /Novo lançamento/ });
+    await user.click(option);
+
+    await waitFor(
+      () => {
+        expect(router.state.location.pathname).toBe('/financas/lancamentos');
+      },
+      { timeout: 10_000 },
+    );
+    expect(router.state.location.search).toBe('?novo=1');
+  });
 });

@@ -814,7 +814,13 @@ function validateFinanceRecurrencesRow(row: TableRow, table: string): void {
   importRecurrenceExceptions(row, table);
   importInt(row, 'remind_days_before', table, 0, 30);
   importInt(row, 'auto_clear', table, 0, 1);
-  importInt(row, 'is_subscription', table, 0, 1);
+  const isSubscription = importInt(row, 'is_subscription', table, 0, 1);
+  if (isSubscription === 1) {
+    const kind = importEnum(row, 'kind', FINANCE_TRANSACTION_KINDS, table);
+    if (kind !== 'expense') {
+      invalidImportRow(table);
+    }
+  }
   importNullableInt(row, 'paused_at', table, 0, IMPORT_TIMESTAMP_MAX);
   importNullableId(row, 'page_id', table);
   importInt(row, 'revision', table, 1, Number.MAX_SAFE_INTEGER);

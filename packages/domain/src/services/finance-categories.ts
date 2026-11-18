@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray, isNull, max, sql } from 'drizzle-orm';
-import { LIMITS } from '@cupula/contracts';
+import { DEFAULT_FINANCE_COLOR, LIMITS } from '@cupula/contracts';
 import type {
   FinanceCategory,
   FinanceCategoryChild,
@@ -568,7 +568,7 @@ export function createFinanceCategoriesService(core: Core): FinanceCategoriesSer
               name: input.name,
               kind: input.kind,
               parentId,
-              color: input.color,
+              color: input.color ?? DEFAULT_FINANCE_COLOR,
               icon: input.icon ?? null,
               position: input.position ?? nextPosition(ctx, parentId),
             })

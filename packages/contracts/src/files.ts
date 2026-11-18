@@ -34,12 +34,26 @@ export type Disposition = z.infer<typeof dispositionSchema>;
  * Campos de texto do multipart; o arquivo em si vai no campo `file`.
  *
  * `pageId` prende o arquivo como anexo da nota: o domínio confere que a nota é do usuário
- * e aplica o teto de 200 anexos por página (seção 6.4). Sem ele, o arquivo é avulso.
+ * e aplica o teto de 200 anexos por página (seção 6.4). `transactionId` faz o mesmo para o
+ * comprovante de um lançamento de Finanças (`finance_transaction`, fase 5/I7), com o teto de
+ * 5 anexos por lançamento. Um envio aponta para **uma** entidade; os dois campos juntos
+ * deixariam o vínculo ambíguo e são recusados. Sem nenhum, o arquivo é avulso.
  */
-export const fileUploadFieldsSchema = z.strictObject({
-  originalName: z.string().max(4_096).optional(),
-  pageId: idSchema.optional(),
-});
+export const fileUploadFieldsSchema = z
+  .strictObject({
+    originalName: z.string().max(4_096).optional(),
+    pageId: idSchema.optional(),
+    transactionId: idSchema.optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (value.pageId !== undefined && value.transactionId !== undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['transactionId'],
+        message: 'O arquivo entra em uma nota ou em um lançamento, não nos dois.',
+      });
+    }
+  });
 export type FileUploadFields = z.infer<typeof fileUploadFieldsSchema>;
 
 export const fileMetaSchema = z.object({

@@ -154,6 +154,9 @@ describe('GET /pages/:id/attached', () => {
       reminders: [],
       habits: [],
       goals: [],
+      financeAccounts: [],
+      financeTransactions: [],
+      financeRecurrences: [],
     });
   });
 });

@@ -31,5 +31,13 @@ export const pageAttachedSchema = z.object({
   /** Fase 4 (I5): hábito e meta ligados à nota. Resposta antiga vale como lista vazia. */
   habits: z.array(pageAttachedLinkSchema).max(PAGE_ATTACHED_LIMIT).default([]),
   goals: z.array(pageAttachedLinkSchema).max(PAGE_ATTACHED_LIMIT).default([]),
+  /**
+   * Fase 5 (I4): conta, lançamento e recorrência presos à nota pelo `page_id`. O título é o
+   * nome da conta ou a descrição do lançamento/recorrência; `archived` marca conta arquivada
+   * e é sempre falso nos outros dois. Resposta antiga vale como lista vazia.
+   */
+  financeAccounts: z.array(pageAttachedLinkSchema).max(PAGE_ATTACHED_LIMIT).default([]),
+  financeTransactions: z.array(pageAttachedLinkSchema).max(PAGE_ATTACHED_LIMIT).default([]),
+  financeRecurrences: z.array(pageAttachedLinkSchema).max(PAGE_ATTACHED_LIMIT).default([]),
 });
 export type PageAttached = z.infer<typeof pageAttachedSchema>;

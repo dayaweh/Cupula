@@ -12,6 +12,14 @@ import type { OpenVault } from '../test-helpers.ts';
 import { createCalendarsService } from './calendars.ts';
 import { createEventsService } from './events.ts';
 import type { EventsService } from './events.ts';
+import { createFinanceAccountsService } from './finance-accounts.ts';
+import type { FinanceAccountsService } from './finance-accounts.ts';
+import { createFinanceCategoriesService } from './finance-categories.ts';
+import type { FinanceCategoriesService } from './finance-categories.ts';
+import { createFinanceRecurrencesService } from './finance-recurrences.ts';
+import type { FinanceRecurrencesService } from './finance-recurrences.ts';
+import { createFinanceTransactionsService } from './finance-transactions.ts';
+import type { FinanceTransactionsService } from './finance-transactions.ts';
 import { createGoalsService } from './goals.ts';
 import type { GoalsService } from './goals.ts';
 import { createHabitsService } from './habits.ts';
@@ -44,6 +52,10 @@ let routines: RoutinesService;
 let reminders: RemindersService;
 let habits: HabitsService;
 let goals: GoalsService;
+let financeAccounts: FinanceAccountsService;
+let financeCategories: FinanceCategoriesService;
+let financeTransactions: FinanceTransactionsService;
+let financeRecurrences: FinanceRecurrencesService;
 let calendarId: string;
 
 beforeEach(async () => {
@@ -67,6 +79,10 @@ beforeEach(async () => {
   reminders = createRemindersService(core);
   habits = createHabitsService(core);
   goals = createGoalsService(core);
+  financeAccounts = createFinanceAccountsService(core);
+  financeCategories = createFinanceCategoriesService(core);
+  financeTransactions = createFinanceTransactionsService(core);
+  financeRecurrences = createFinanceRecurrencesService(core);
   calendarId = createCalendarsService(core).ensureDefault(ctx).id;
 });
 
@@ -134,6 +150,38 @@ describe('itens da nota (I5 e S11)', () => {
     });
     goals.remove(ctx, removedGoal.id);
 
+    // Fase 5 (I4): conta, lançamento e recorrência presos pelo page_id.
+    const financeAccount = financeAccounts.create(ctx, {
+      name: 'Nubank',
+      kind: 'checking',
+      openingBalanceCents: 0,
+      openingDay: '2026-01-01',
+      pageId: page.id,
+    });
+    const financeCategory = financeCategories.create(ctx, {
+      name: 'Mercado',
+      kind: 'expense',
+    });
+    const financeTransaction = financeTransactions.create(ctx, {
+      kind: 'expense',
+      day: '2026-01-02',
+      amountCents: 4_590,
+      accountId: financeAccount.id,
+      categoryId: financeCategory.id,
+      description: 'Mercado do mês',
+      pageId: page.id,
+    });
+    const financeRecurrence = financeRecurrences.create(ctx, {
+      kind: 'expense',
+      amountCents: 150_000,
+      accountId: financeAccount.id,
+      categoryId: financeCategory.id,
+      description: 'Aluguel',
+      rrule: 'FREQ=MONTHLY;BYMONTHDAY=5',
+      startDay: '2026-01-01',
+      pageId: page.id,
+    });
+
     const attached = pages.attached(ctx, page.id);
     expect(attached.tasks.map((item) => item.id)).toEqual([task.id]);
     expect(attached.tasks[0]?.pageId).toBe(page.id);
@@ -148,6 +196,15 @@ describe('itens da nota (I5 e S11)', () => {
     expect(attached.goals).toEqual([
       { id: goal.id, title: 'Ler 600 páginas', pageId: page.id, archived: false },
       { id: archivedGoal.id, title: 'Organizar a casa', pageId: page.id, archived: true },
+    ]);
+    expect(attached.financeAccounts).toEqual([
+      { id: financeAccount.id, title: 'Nubank', pageId: page.id, archived: false },
+    ]);
+    expect(attached.financeTransactions).toEqual([
+      { id: financeTransaction.id, title: 'Mercado do mês', pageId: page.id, archived: false },
+    ]);
+    expect(attached.financeRecurrences).toEqual([
+      { id: financeRecurrence.id, title: 'Aluguel', pageId: page.id, archived: false },
     ]);
 
     // O painel usa o mesmo mapeador da lista (REV-2-19): o resumo é idêntico ao de `/tasks`
@@ -167,6 +224,9 @@ describe('itens da nota (I5 e S11)', () => {
       reminders: [],
       habits: [],
       goals: [],
+      financeAccounts: [],
+      financeTransactions: [],
+      financeRecurrences: [],
     });
   });
 
@@ -200,6 +260,33 @@ describe('itens da nota (I5 e S11)', () => {
       kind: 'boolean',
       pageId: page.id,
     });
+    const financeAccount = financeAccounts.create(ctx, {
+      name: 'Conta viva',
+      kind: 'checking',
+      openingBalanceCents: 0,
+      openingDay: '2026-01-01',
+      pageId: page.id,
+    });
+    const financeCategory = financeCategories.create(ctx, { name: 'Mercado', kind: 'expense' });
+    const financeTransaction = financeTransactions.create(ctx, {
+      kind: 'expense',
+      day: '2026-01-02',
+      amountCents: 100,
+      accountId: financeAccount.id,
+      categoryId: financeCategory.id,
+      description: 'Lançamento vivo',
+      pageId: page.id,
+    });
+    const financeRecurrence = financeRecurrences.create(ctx, {
+      kind: 'expense',
+      amountCents: 100,
+      accountId: financeAccount.id,
+      categoryId: financeCategory.id,
+      description: 'Recorrência viva',
+      rrule: 'FREQ=MONTHLY;BYMONTHDAY=5',
+      startDay: '2026-01-01',
+      pageId: page.id,
+    });
 
     pages.trash(ctx, page.id);
     const result = await pages.purge(ctx, page.id);
@@ -211,12 +298,22 @@ describe('itens da nota (I5 e S11)', () => {
     expect(routines.get(ctx, routine.id)).toMatchObject({ id: routine.id, pageId: null });
     expect(habits.get(ctx, habit.id)).toMatchObject({ id: habit.id, pageId: null });
     expect(goals.get(ctx, goal.id)).toMatchObject({ id: goal.id, pageId: null });
+    expect(financeAccounts.get(ctx, financeAccount.id)).toMatchObject({ pageId: null });
+    expect(financeTransactions.get(ctx, financeTransaction.id)).toMatchObject({ pageId: null });
+    expect(financeRecurrences.get(ctx, financeRecurrence.id)).toMatchObject({ pageId: null });
     // A revisão sobe: a alteração é real e um cliente com a revisão antiga recebe 409.
     expect(tasks.get(ctx, task.id).revision).toBe(task.revision + 1);
     expect(events.get(ctx, event.id).revision).toBe(event.revision + 1);
     expect(routines.get(ctx, routine.id).revision).toBe(routine.revision + 1);
     expect(habits.get(ctx, habit.id).revision).toBe(habit.revision + 1);
     expect(goals.get(ctx, goal.id).revision).toBe(goal.revision + 1);
+    expect(financeAccounts.get(ctx, financeAccount.id).revision).toBe(financeAccount.revision + 1);
+    expect(financeTransactions.get(ctx, financeTransaction.id).revision).toBe(
+      financeTransaction.revision + 1,
+    );
+    expect(financeRecurrences.get(ctx, financeRecurrence.id).revision).toBe(
+      financeRecurrence.revision + 1,
+    );
     expect(() => pages.attached(ctx, page.id)).toThrow();
   });
 

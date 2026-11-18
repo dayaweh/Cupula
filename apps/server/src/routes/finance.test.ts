@@ -465,7 +465,12 @@ describe('lançamentos', () => {
     const list = await call(signed.app, `${API}/finance/transactions?${window}`, {
       cookie: signed.cookie,
     });
-    expect(await readItems(list)).toHaveLength(2);
+    const listBody = await readJson(list);
+    expect(Array.isArray(listBody.items) ? listBody.items.length : 0).toBe(2);
+    // Totais do filtro inteiro, calculados no SQL (7.1).
+    expect(listBody).toMatchObject({
+      totals: { incomeCents: 500_000, expenseCents: 4_590, netCents: 495_410 },
+    });
 
     const filtered = await call(
       signed.app,

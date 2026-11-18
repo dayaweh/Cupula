@@ -23,6 +23,7 @@ export * from './habits.ts';
 export * from './goals.ts';
 export * from './finance.ts';
 export * from './finance-import.ts';
+export * from './money.ts';
 export * from './life-wheel.ts';
 export * from './agenda.ts';
 export * from './google.ts';

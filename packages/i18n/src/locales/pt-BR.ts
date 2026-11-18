@@ -80,6 +80,9 @@ export const ptBR = {
       reminder: 'Lembrete',
       habit: 'Hábito',
       goal: 'Meta',
+      financeAccount: 'Conta',
+      financeTransaction: 'Lançamento',
+      financeRecurrence: 'Recorrência',
       item: 'Item',
     },
     commands: {
@@ -89,6 +92,8 @@ export const ptBR = {
       densityCompact: 'Usar densidade compacta',
       densityComfortable: 'Usar densidade confortável',
       current: 'atual',
+      // Fase 5 (I5): o lançamento rápido também abre pela paleta.
+      newTransaction: 'Novo lançamento',
     },
     // Palavras que ajudam a achar o comando sem digitar o rótulo (REV-0-24).
     keywords: {
@@ -101,6 +106,7 @@ export const ptBR = {
       lockout: 'bloqueio',
       signOut: 'encerrar',
       logout: 'logout',
+      newTransaction: 'lançamento novo',
     },
   },
   home: {
@@ -1221,6 +1227,13 @@ export const ptBR = {
       openHabit: 'Abrir o hábito {title}',
       openGoal: 'Abrir a meta {title}',
       archived: 'Arquivado',
+      // Fase 5 (I4): conta, lançamento e recorrência presos à nota (page_id).
+      financeAccounts: 'Contas',
+      financeTransactions: 'Lançamentos',
+      financeRecurrences: 'Recorrências',
+      openFinanceAccount: 'Abrir a conta {title}',
+      openFinanceTransaction: 'Abrir o lançamento {title}',
+      openFinanceRecurrence: 'Ver a recorrência {title}',
     },
     tree: {
       label: 'Árvore de páginas',
@@ -3266,6 +3279,11 @@ export const ptBR = {
           other: 'Somando {count} lançamentos carregados.',
         },
         loadedOnlyMore: 'Somando os lançamentos carregados; há mais páginas para carregar.',
+        // Fase 5 (B6): os totais agora vêm do filtro inteiro, agregados no servidor.
+        wholeFilter: {
+          one: 'Sobre o filtro inteiro, com {count} lançamento nesta página.',
+          other: 'Sobre o filtro inteiro, com {count} lançamentos nesta página.',
+        },
       },
       list: {
         label: 'Lançamentos do filtro',

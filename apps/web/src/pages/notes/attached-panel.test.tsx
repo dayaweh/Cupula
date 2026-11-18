@@ -95,6 +95,30 @@ function attachedFixture(pageId: string): PageAttached {
         archived: false,
       },
     ],
+    financeAccounts: [
+      {
+        id: '00000000-0000-7000-8000-0000000000c1',
+        title: 'Nubank',
+        pageId,
+        archived: false,
+      },
+    ],
+    financeTransactions: [
+      {
+        id: '00000000-0000-7000-8000-0000000000c2',
+        title: 'Mercado do mês',
+        pageId,
+        archived: false,
+      },
+    ],
+    financeRecurrences: [
+      {
+        id: '00000000-0000-7000-8000-0000000000c3',
+        title: 'Aluguel',
+        pageId,
+        archived: false,
+      },
+    ],
   };
 }
 
@@ -129,6 +153,27 @@ describe('painel de itens da nota', () => {
     expect(
       within(panel).getByRole('link', { name: 'Abrir a meta Ler 600 páginas' }),
     ).toHaveAttribute('href', `/metas/metas/00000000-0000-7000-8000-0000000000b3`);
+  });
+
+  it('lista conta, lançamento e recorrência presos à nota (I4)', () => {
+    const pageId = '00000000-0000-7000-8000-0000000000f2';
+    const panel = renderAttachedLists(attachedFixture(pageId));
+
+    expect(within(panel).getByRole('heading', { name: 'Contas' })).toBeInTheDocument();
+    expect(within(panel).getByRole('link', { name: 'Abrir a conta Nubank' })).toHaveAttribute(
+      'href',
+      '/financas/contas/00000000-0000-7000-8000-0000000000c1',
+    );
+    expect(
+      within(panel).getByRole('link', { name: 'Abrir o lançamento Mercado do mês' }),
+    ).toHaveAttribute(
+      'href',
+      '/financas/lancamentos?lancamento=00000000-0000-7000-8000-0000000000c2',
+    );
+    expect(within(panel).getByRole('link', { name: 'Ver a recorrência Aluguel' })).toHaveAttribute(
+      'href',
+      '/financas/recorrencias',
+    );
   });
 
   it('lista tarefas, eventos e lembretes presos à nota (I5)', async () => {

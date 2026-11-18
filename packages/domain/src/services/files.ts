@@ -3,6 +3,7 @@ import { stat as statFile } from 'node:fs/promises';
 import path from 'node:path';
 import { and, eq, lt, sql } from 'drizzle-orm';
 import {
+  LIMITS,
   MAX_ATTACHMENTS_PER_PAGE,
   MAX_FILE_BYTES,
   MAX_IMAGE_MEGAPIXELS,
@@ -10,7 +11,16 @@ import {
 } from '@cupula/contracts';
 import type { Disposition, FileMeta } from '@cupula/contracts';
 import { decryptBlob, DecryptionError, encryptBlob } from '@cupula/crypto';
-import { activityLog, attachments, files, newId, pages, scoped, softDelete } from '@cupula/db';
+import {
+  activityLog,
+  attachments,
+  files,
+  financeTransactions,
+  newId,
+  pages,
+  scoped,
+  softDelete,
+} from '@cupula/db';
 import type { FileRecord } from '@cupula/db';
 import { FileNotFoundError } from '@cupula/storage';
 import type { Core, MutationSpec } from '../core.ts';
@@ -48,6 +58,12 @@ export interface FileUploadInput {
    * 200 anexos e grava a linha em `attachments` junto com o arquivo.
    */
   readonly pageId?: string;
+  /**
+   * Lançamento de Finanças que recebe o comprovante (I7). O teto é o de 5 anexos por
+   * lançamento (6.4), e a linha entra em `attachments` com `entity_type =
+   * 'finance_transaction'`. `pageId` e `transactionId` são exclusivos no contrato.
+   */
+  readonly transactionId?: string;
 }
 
 export interface FileContent {
@@ -127,19 +143,37 @@ export function createFilesService(core: Core): FilesService {
     return row;
   }
 
-  function assertPage(ctx: Ctx, pageId: string): void {
+  /** Entidade que recebe o anexo: a nota ou o lançamento, nunca os dois (I7). */
+  type AttachmentTarget =
+    | { readonly kind: 'page'; readonly id: string }
+    | { readonly kind: 'finance_transaction'; readonly id: string };
+
+  function assertAttachmentTarget(ctx: Ctx, target: AttachmentTarget): void {
+    if (target.kind === 'page') {
+      const row = db
+        .select({ id: pages.id })
+        .from(pages)
+        .where(and(scoped(pages, ctx.userId), eq(pages.id, target.id)))
+        .get();
+      if (row === undefined) {
+        throw new NotFoundError('A nota do anexo não existe.');
+      }
+      return;
+    }
     const row = db
-      .select({ id: pages.id })
-      .from(pages)
-      .where(and(scoped(pages, ctx.userId), eq(pages.id, pageId)))
+      .select({ id: financeTransactions.id })
+      .from(financeTransactions)
+      .where(and(scoped(financeTransactions, ctx.userId), eq(financeTransactions.id, target.id)))
       .get();
     if (row === undefined) {
-      throw new NotFoundError('A nota do anexo não existe.');
+      throw new NotFoundError('O lançamento do anexo não existe.');
     }
   }
 
-  /** Próxima posição livre e conferência do teto de anexos da nota. */
-  function nextAttachmentPosition(ctx: Ctx, pageId: string): number {
+  /** Próxima posição livre e conferência do teto de anexos da nota ou do lançamento. */
+  function nextAttachmentPosition(ctx: Ctx, target: AttachmentTarget): number {
+    const limit =
+      target.kind === 'page' ? MAX_ATTACHMENTS_PER_PAGE : LIMITS.financeAttachmentsPerTransaction;
     const row = db
       .select({
         n: sql<number>`count(*)`,
@@ -149,13 +183,17 @@ export function createFilesService(core: Core): FilesService {
       .where(
         and(
           scoped(attachments, ctx.userId),
-          eq(attachments.entityType, 'page'),
-          eq(attachments.entityId, pageId),
+          eq(attachments.entityType, target.kind),
+          eq(attachments.entityId, target.id),
         ),
       )
       .get();
-    if ((row?.n ?? 0) >= MAX_ATTACHMENTS_PER_PAGE) {
-      throw new ConflictError(`A nota já tem ${MAX_ATTACHMENTS_PER_PAGE} anexos.`);
+    if ((row?.n ?? 0) >= limit) {
+      throw new ConflictError(
+        target.kind === 'page'
+          ? `A nota já tem ${String(MAX_ATTACHMENTS_PER_PAGE)} anexos.`
+          : `O lançamento já tem ${String(LIMITS.financeAttachmentsPerTransaction)} anexos.`,
+      );
     }
     return row?.next ?? 0;
   }
@@ -178,8 +216,18 @@ export function createFilesService(core: Core): FilesService {
         );
       }
       const pageId = input.pageId;
-      if (pageId !== undefined) {
-        assertPage(ctx, pageId);
+      const transactionId = input.transactionId;
+      if (pageId !== undefined && transactionId !== undefined) {
+        throw new ValidationError('O arquivo entra em uma nota ou em um lançamento, não nos dois.');
+      }
+      const target: AttachmentTarget | null =
+        pageId !== undefined
+          ? { kind: 'page', id: pageId }
+          : transactionId !== undefined
+            ? { kind: 'finance_transaction', id: transactionId }
+            : null;
+      if (target !== null) {
+        assertAttachmentTarget(ctx, target);
       }
       const extractedText = extractIndexedText(mime, plain);
       const sha256 = createHash('sha256').update(plain).digest('hex');
@@ -211,8 +259,8 @@ export function createFilesService(core: Core): FilesService {
           },
         };
         return core.mutate(ctx, spec, () => {
-          // O teto é conferido dentro da transação: duas abas não passam juntas de 200.
-          const position = pageId === undefined ? null : nextAttachmentPosition(ctx, pageId);
+          // O teto é conferido dentro da transação: duas abas não passam juntas do limite.
+          const position = target === null ? null : nextAttachmentPosition(ctx, target);
           db.insert(files)
             .values({
               id,
@@ -229,7 +277,7 @@ export function createFilesService(core: Core): FilesService {
               extractedText,
             })
             .run();
-          if (pageId !== undefined && position !== null) {
+          if (target !== null && position !== null) {
             db.insert(attachments)
               .values({
                 id: newId(),
@@ -237,8 +285,8 @@ export function createFilesService(core: Core): FilesService {
                 createdAt: now,
                 updatedAt: now,
                 fileId: id,
-                entityType: 'page',
-                entityId: pageId,
+                entityType: target.kind,
+                entityId: target.id,
                 position,
               })
               .run();

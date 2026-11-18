@@ -37,4 +37,14 @@ describe('fileUploadFieldsSchema', () => {
       false,
     );
   });
+
+  it('aceita transactionId e recusa nota e lançamento no mesmo envio (I7)', () => {
+    expect(fileUploadFieldsSchema.parse({ transactionId: PAGE_ID })).toEqual({
+      transactionId: PAGE_ID,
+    });
+    expect(
+      fileUploadFieldsSchema.safeParse({ pageId: PAGE_ID, transactionId: PAGE_ID }).success,
+    ).toBe(false);
+    expect(fileUploadFieldsSchema.safeParse({ transactionId: 'nao-e-id' }).success).toBe(false);
+  });
 });

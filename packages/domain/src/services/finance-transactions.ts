@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, gte, inArray, lte, or, sql } from 'drizzle-orm';
+import type { SQL } from 'drizzle-orm';
 import { LIMITS, MONEY_MAX_CENTS } from '@cupula/contracts';
 import type {
   FinanceCardStatements,
@@ -13,6 +14,7 @@ import type {
   FinanceTransactionExportQuery,
   FinanceTransactionList,
   FinanceTransactionListQuery,
+  FinanceTransactionTotals,
   FinanceTransactionUpdateInput,
   FinanceTransactionKind,
 } from '@cupula/contracts';
@@ -419,6 +421,37 @@ function afterTransactionCursor(cursor: TransactionCursor) {
     or (${financeTransactions.day} = ${cursor.day} and ${financeTransactions.createdAt} = ${cursor.createdAt} and ${financeTransactions.id} < ${cursor.id}))`;
 }
 
+/**
+ * Totais do filtro inteiro (7.1), somados no índice `(user_id, day)`: receita menos despesa,
+ * sem transferência nem ajuste, como nos painéis (2.8). A soma pode passar do teto de um
+ * valor isolado, então o resultado é conferido em `Number.isSafeInteger` (2.1 e 6.6).
+ */
+function transactionTotals(
+  db: CupulaDatabase,
+  userId: string,
+  conditions: readonly (SQL | undefined)[],
+): FinanceTransactionTotals {
+  const row = db
+    .select({
+      incomeCents: sql<number>`coalesce(sum(case when ${financeTransactions.kind} = 'income' then ${financeTransactions.amountCents} else 0 end), 0)`,
+      expenseCents: sql<number>`coalesce(sum(case when ${financeTransactions.kind} = 'expense' then ${financeTransactions.amountCents} else 0 end), 0)`,
+    })
+    .from(financeTransactions)
+    .where(and(scoped(financeTransactions, userId), ...conditions))
+    .get();
+  const incomeCents = row?.incomeCents ?? 0;
+  const expenseCents = row?.expenseCents ?? 0;
+  const netCents = incomeCents - expenseCents;
+  if (
+    !Number.isSafeInteger(incomeCents) ||
+    !Number.isSafeInteger(expenseCents) ||
+    !Number.isSafeInteger(netCents)
+  ) {
+    throw new ConflictError('O total do filtro passa do limite seguro de centavos.');
+  }
+  return { incomeCents, expenseCents, netCents };
+}
+
 /* ------------------------------------------------------------------------------------------------
  * Desfazer do conjunto (lançamento, grupo de parcelas, anexos e tags)
  * ---------------------------------------------------------------------------------------------- */
@@ -765,6 +798,12 @@ export interface FinanceTransactionsServiceOptions {
    * a B4 liga os alertas de 80 % e 100 % (2.6).
    */
   readonly onExpenseChanged?: (ctx: Ctx, change: FinanceExpenseChange) => void;
+  /**
+   * Teto de lançamentos vivos por usuário. O padrão é `LIMITS.financeTransactions` (200 000,
+   * 6.4); a fábrica aceita outro valor para o teste do teto rodar em milissegundos, com a
+   * mesma regra e sem semear o banco inteiro.
+   */
+  readonly transactionLimit?: number;
 }
 
 /** CSV pronto e o nome do arquivo, com o dia local da exportação (2.9). */
@@ -813,6 +852,10 @@ export function createFinanceTransactionsService(
   const { db } = core;
   const tagsService = createTagsService(core);
   const onExpenseChanged = options.onExpenseChanged;
+  const transactionLimit = options.transactionLimit ?? LIMITS.financeTransactions;
+  if (!Number.isInteger(transactionLimit) || transactionLimit < 1) {
+    throw new Error('O teto de lançamentos precisa ser um inteiro positivo.');
+  }
 
   if (core.registry.findUndoHandler(FINANCE_TRANSACTION_EDIT_TYPE) === undefined) {
     core.registry.registerUndoHandler(financeTransactionEditUndo);
@@ -832,7 +875,7 @@ export function createFinanceTransactionsService(
       .from(financeTransactions)
       .where(scoped(financeTransactions, ctx.userId))
       .get();
-    if ((row?.n ?? 0) + adding > LIMITS.financeTransactions) {
+    if ((row?.n ?? 0) + adding > transactionLimit) {
       throw new ConflictError(TOO_MANY_MESSAGE);
     }
   }
@@ -1180,6 +1223,8 @@ export function createFinanceTransactionsService(
   return {
     list(ctx, query) {
       const conditions = transactionFilterConditions(db, ctx.userId, query);
+      // Os totais são do filtro **inteiro**, então a consulta deles roda antes do cursor.
+      const totals = transactionTotals(db, ctx.userId, conditions);
       if (query.cursor !== undefined) {
         conditions.push(afterTransactionCursor(decodeTransactionCursor(query.cursor)));
       }
@@ -1206,6 +1251,7 @@ export function createFinanceTransactionsService(
                 id: last.id,
               })
             : null,
+        totals,
       };
     },
 

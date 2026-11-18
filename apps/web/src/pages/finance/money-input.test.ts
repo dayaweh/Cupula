@@ -23,8 +23,30 @@ describe('parseBrl', () => {
     expect(parseBrl(text)).toBe(cents);
   });
 
+  it('aceita sinal só quando o formulário pede (2.2 e 2.3)', () => {
+    expect(parseBrl('-2,10', { allowNegative: true })).toBe(-210);
+    expect(parseBrl('R$ -2,10', { allowNegative: true })).toBe(-210);
+    expect(parseBrl('\u22123,00', { allowNegative: true })).toBe(-300);
+  });
+
   it('recusa ponto decimal, zero, fração longa e texto solto', () => {
-    for (const text of ['45.90', '1,999', '1.23,45', 'abc', '', ',50', '1.', '1,']) {
+    for (const text of [
+      '45.90',
+      '1,999',
+      '1.23,45',
+      'abc',
+      '',
+      ',50',
+      '1.',
+      '1,',
+      '1.23',
+      '1..500',
+      '.500',
+      '1.2.3',
+      '1 500',
+      '12a',
+      '1.2345,00',
+    ]) {
       expect(parseBrl(text), text).toBeNull();
     }
     expect(parseBrl('0')).toBeNull();

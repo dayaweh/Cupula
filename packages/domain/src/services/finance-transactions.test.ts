@@ -1,13 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { MONEY_MAX_CENTS } from '@cupula/contracts';
+import path from 'node:path';
+import { LIMITS, MONEY_MAX_CENTS } from '@cupula/contracts';
 import { newId } from '@cupula/db';
+import { DiskFileStore } from '@cupula/storage';
 import { addDays, formatDay } from '../calendar-time.ts';
 import { addMonths } from '../finance/months.ts';
+import { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
+import { createRegistry } from '../entities.ts';
 import { ConflictError, NotFoundError, ValidationError } from '../errors.ts';
 import { cleanup, openVault, rawHandle } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
 import { fileHasLiveReference } from './file-refs.ts';
+import { createFinanceTransactionsService } from './finance-transactions.ts';
 import type { Services } from './index.ts';
 
 /**
@@ -737,36 +742,63 @@ describe('teto, referências e conflito', () => {
     }).toThrow(NotFoundError);
   });
 
-  it('recusa o lançamento além do teto de 200 000 por usuário', async () => {
+  it('recusa o lançamento além do teto configurado (padrão 200 000 por usuário)', async () => {
+    // O padrão de produção continua sendo o teto do contrato (6.4).
+    expect(LIMITS.financeTransactions).toBe(200_000);
     const account = bank();
     const expense = category('expense', 'Outros');
+
+    // A fábrica aceita um teto menor para o teste rodar em milissegundos: a regra conferida é
+    // exatamente a mesma (`count + parcelas > teto`), sem semear 200 000 linhas sob carga.
+    const limit = 3;
     const handle = await rawHandle(env.dataDir);
+    const core = new Core({
+      handle,
+      registry: createRegistry(),
+      dataDir: env.dataDir,
+      fileStore: new DiskFileStore(path.join(env.dataDir, 'files-teto-teste')),
+      filesKey: Buffer.alloc(32, 1),
+      dbKey: Buffer.alloc(32, 2),
+      logger: { info: () => undefined, warn: () => undefined, error: () => undefined },
+      now: env.clock.now,
+    });
+    const limited = createFinanceTransactionsService(core, { transactionLimit: limit });
     try {
-      // Encher o teto custa: a carga é uma passada só e sem sincronização, porque o banco
-      // é temporário de teste. O teto de verdade é conferido pelo serviço abaixo.
-      handle.sqlite.pragma('synchronous = OFF');
       handle.sqlite
         .prepare(
-          `with recursive seq(x) as (select 1 union all select x + 1 from seq where x < 200000)
+          `with recursive seq(x) as (select 1 union all select x + 1 from seq where x < ?)
              insert into finance_transactions
                (id, user_id, created_at, updated_at, kind, day, amount_cents, account_id, category_id, description, status, auto_clear, revision)
              select 'bulk-' || x, ?, ?, ?, 'expense', ?, 100, ?, ?, 'Lote', 'cleared', 0, 1 from seq`,
         )
-        .run(ctx.userId, env.clock.now(), env.clock.now(), today(), account.id, expense.id);
+        .run(limit, ctx.userId, env.clock.now(), env.clock.now(), today(), account.id, expense.id);
+
+      expect(() =>
+        limited.create(ctx, {
+          kind: 'expense',
+          day: today(),
+          amountCents: 100,
+          accountId: account.id,
+          categoryId: expense.id,
+          description: 'Mais um',
+        }),
+      ).toThrow(ConflictError);
+      // Parcelas contam no teto: 3 já é o limite, então 2 parcelas também estouram.
+      expect(() =>
+        limited.create(ctx, {
+          kind: 'expense',
+          day: today(),
+          amountCents: 200,
+          accountId: account.id,
+          categoryId: expense.id,
+          description: 'Parcelado',
+          installmentCount: 2,
+        }),
+      ).toThrow(ConflictError);
     } finally {
       handle.close();
     }
-    expect(() =>
-      services.financeTransactions.create(ctx, {
-        kind: 'expense',
-        day: today(),
-        amountCents: 100,
-        accountId: account.id,
-        categoryId: expense.id,
-        description: 'Mais um',
-      }),
-    ).toThrow(ConflictError);
-  }, 90_000);
+  });
 });
 
 describe('exportação CSV (2.9)', () => {
@@ -823,5 +855,69 @@ describe('exportação CSV (2.9)', () => {
       to: '2019-08-31',
     });
     expect(onlyAugust.csv.trim().split('\r\n')).toHaveLength(1);
+  });
+});
+
+describe('totais do filtro (7.1)', () => {
+  it('devolve a soma do filtro inteiro, não só da página', () => {
+    const account = bank();
+    const expense = category('expense', 'Outros');
+    const income = category('income', 'Salário');
+    for (let index = 0; index < 30; index += 1) {
+      services.financeTransactions.create(ctx, {
+        kind: 'expense',
+        day: today(),
+        amountCents: 100,
+        accountId: account.id,
+        categoryId: expense.id,
+        description: `Despesa ${String(index)}`,
+      });
+    }
+    services.financeTransactions.create(ctx, {
+      kind: 'income',
+      day: today(),
+      amountCents: 50_000,
+      accountId: account.id,
+      categoryId: income.id,
+      description: 'Salário',
+    });
+    // Transferência e ajuste não entram no total, como nos painéis (2.8).
+    services.financeTransactions.create(ctx, {
+      kind: 'transfer',
+      day: today(),
+      amountCents: 1_000,
+      accountId: account.id,
+      transferAccountId: wallet().id,
+      description: 'Para a carteira',
+    });
+    services.financeTransactions.create(ctx, {
+      kind: 'adjustment',
+      day: today(),
+      amountCents: -500,
+      accountId: account.id,
+      description: 'Ajuste',
+    });
+
+    const first = services.financeTransactions.list(ctx, {
+      from: '2020-01-01',
+      to: '2099-12-31',
+      limit: 10,
+    });
+    expect(first.items).toHaveLength(10);
+    expect(first.nextCursor).not.toBeNull();
+    expect(first.totals).toEqual({
+      incomeCents: 50_000,
+      expenseCents: 3_000,
+      netCents: 47_000,
+    });
+
+    // A última página devolve os mesmos totais: eles são do filtro, não do cursor.
+    const last = services.financeTransactions.list(ctx, {
+      from: '2020-01-01',
+      to: '2099-12-31',
+      limit: 10,
+      cursor: first.nextCursor ?? '',
+    });
+    expect(last.totals).toEqual(first.totals);
   });
 });

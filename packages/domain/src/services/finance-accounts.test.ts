@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { newId, users } from '@cupula/db';
 import type { FinanceAccount } from '@cupula/contracts';
+import { DEFAULT_FINANCE_COLOR } from '@cupula/contracts';
 import { formatDay } from '../calendar-time.ts';
 import type { Ctx } from '../ctx.ts';
 import { ConflictError, NotFoundError, ValidationError } from '../errors.ts';
@@ -369,5 +370,17 @@ describe('revisão, ordem e isolamento', () => {
         tagIds: [otherTag],
       }),
     ).toThrow(NotFoundError);
+  });
+});
+
+describe('cor padr�o da conta (2.2)', () => {
+  it('usa a cor da �rea quando a entrada n�o traz uma', () => {
+    const account = services.financeAccounts.create(ctx, {
+      name: 'Sem cor',
+      kind: 'checking',
+      openingBalanceCents: 0,
+      openingDay: '2026-01-01',
+    });
+    expect(account.color).toBe(DEFAULT_FINANCE_COLOR);
   });
 });

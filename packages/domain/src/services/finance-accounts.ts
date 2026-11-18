@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray, lte, max, or, sql } from 'drizzle-orm';
-import { LIMITS, MONEY_MAX_CENTS } from '@cupula/contracts';
+import { DEFAULT_FINANCE_COLOR, LIMITS, MONEY_MAX_CENTS } from '@cupula/contracts';
 import type {
   FinanceAccount,
   FinanceAccountAdjustInput,
@@ -455,7 +455,7 @@ export function createFinanceAccountsService(core: Core): FinanceAccountsService
               kind: input.kind,
               openingBalanceCents: input.openingBalanceCents,
               openingDay: input.openingDay,
-              color: input.color,
+              color: input.color ?? DEFAULT_FINANCE_COLOR,
               icon: input.icon ?? null,
               closingDay,
               dueDay,

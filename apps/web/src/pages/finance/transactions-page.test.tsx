@@ -21,7 +21,7 @@ const TODAY = todayDay();
 const MONTH = monthOf(TODAY);
 const dayInMonth = (day: number): string => `${MONTH}-${String(day).padStart(2, '0')}`;
 
-function renderPage(api: FakeApi) {
+function renderPage(api: FakeApi, entry = '/financas/lancamentos') {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: 0 }, mutations: { retry: false } },
   });
@@ -30,7 +30,7 @@ function renderPage(api: FakeApi) {
     <I18nProvider>
       <QueryClientProvider client={client}>
         <ToastProvider regionLabel="Avisos" closeLabel="Fechar">
-          <MemoryRouter initialEntries={['/financas/lancamentos']}>
+          <MemoryRouter initialEntries={[entry]}>
             <FinanceTransactionsPage />
           </MemoryRouter>
         </ToastProvider>
@@ -379,5 +379,67 @@ describe('lista de lançamentos', () => {
     renderPage(api);
     expect(await screen.findByText('Nenhum lançamento no período')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Criar o primeiro lançamento' })).toBeVisible();
+  });
+
+  it('lê filtros da URL (7.1)', async () => {
+    const { api, checking, market } = baseFixture();
+    api.addFinanceTransaction('Mercado', {
+      accountId: checking.id,
+      categoryId: market.id,
+      day: dayInMonth(10),
+      amountCents: 4_590,
+    });
+    renderPage(api, `/financas/lancamentos?accountId=${checking.id}&status=cleared&q=merc`);
+
+    const filters = await screen.findByRole('search', { name: 'Filtros' });
+    await waitFor(() => {
+      expect(within(filters).getByLabelText('Conta')).toHaveValue(checking.id);
+    });
+    expect(within(filters).getByLabelText('Situação')).toHaveValue('cleared');
+    expect(within(filters).getByLabelText('Buscar')).toHaveValue('merc');
+  });
+
+  it('abre o lançamento rápido pelo parâmetro `novo` (7.2)', async () => {
+    const { api } = baseFixture();
+    renderPage(api, '/financas/lancamentos?novo=1');
+    expect(await screen.findByRole('dialog', { name: 'Novo lançamento' })).toBeVisible();
+  });
+
+  it('abre o lançamento em foco pelo parâmetro da busca (I5)', async () => {
+    const { api, checking, market } = baseFixture();
+    const focus = api.addFinanceTransaction('Mercado do mês', {
+      accountId: checking.id,
+      categoryId: market.id,
+      day: dayInMonth(10),
+      amountCents: 4_590,
+    });
+    renderPage(api, `/financas/lancamentos?lancamento=${focus.id}`);
+
+    expect(await screen.findByRole('dialog', { name: 'Editar lançamento' })).toBeVisible();
+  });
+
+  it('totais vêm do filtro inteiro, mesmo com paginação (7.1)', async () => {
+    const user = userEvent.setup();
+    const { api, checking, market } = baseFixture();
+    for (let index = 0; index < 55; index += 1) {
+      api.addFinanceTransaction(`Compra ${String(index)}`, {
+        accountId: checking.id,
+        categoryId: market.id,
+        day: dayInMonth(10),
+        amountCents: 100,
+      });
+    }
+    renderPage(api);
+
+    const totals = await screen.findByRole('region', { name: 'Totais do filtro' });
+    expect(within(totals).getByText('R$ 55,00')).toBeVisible();
+    expect(within(totals).getByText(/filtro inteiro/)).toBeVisible();
+
+    await user.click(screen.getByRole('button', { name: 'Carregar mais' }));
+    await waitFor(() => {
+      expect(api.callsTo('GET', '/finance/transactions')).toHaveLength(2);
+    });
+    // A segunda página não muda o total do filtro.
+    expect(within(totals).getByText('R$ 55,00')).toBeVisible();
   });
 });

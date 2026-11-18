@@ -29,7 +29,6 @@ import {
   useUpdateFinanceCategory,
 } from '../../api/finance-hooks.ts';
 import { categoryOptions, categoriesOf } from './finance-categories.ts';
-import { DEFAULT_FINANCE_COLOR } from './finance-colors.ts';
 import { LoadError, LoadingRows } from '../query-state.tsx';
 
 /**
@@ -148,7 +147,6 @@ function CategoryManagerBody() {
         name: trimmed,
         kind: editor.kind,
         parentId: editor.parentId,
-        color: DEFAULT_FINANCE_COLOR,
       },
       {
         onSuccess: () => {

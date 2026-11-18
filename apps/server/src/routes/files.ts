@@ -46,6 +46,7 @@ const uploadRoute = createRoute({
               [FILE_FIELD]: { type: 'string', format: 'binary' },
               originalName: { type: 'string', maxLength: 4096 },
               pageId: { type: 'string', format: 'uuid' },
+              transactionId: { type: 'string', format: 'uuid' },
             },
           },
         },
@@ -138,6 +139,9 @@ export function registerFileRoutes(app: App, { vault }: RouteDeps): void {
       bytes: new Uint8Array(await file.arrayBuffer()),
       originalName: parsed.data.originalName ?? file.name,
       ...(parsed.data.pageId === undefined ? {} : { pageId: parsed.data.pageId }),
+      ...(parsed.data.transactionId === undefined
+        ? {}
+        : { transactionId: parsed.data.transactionId }),
     });
     return c.json(meta, 201);
   });

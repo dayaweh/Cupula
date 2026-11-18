@@ -22,6 +22,9 @@ import type {
 import {
   events,
   files,
+  financeAccounts,
+  financeRecurrences,
+  financeTransactions,
   goals,
   habits,
   newId,
@@ -603,6 +606,9 @@ export interface PageAttached {
   readonly reminders: Reminder[];
   readonly habits: PageAttachedLink[];
   readonly goals: PageAttachedLink[];
+  readonly financeAccounts: PageAttachedLink[];
+  readonly financeTransactions: PageAttachedLink[];
+  readonly financeRecurrences: PageAttachedLink[];
 }
 
 /**
@@ -621,7 +627,15 @@ function unlinkPageItems(core: Core, ctx: Ctx, pageIds: readonly string[]): void
   const ids = [...pageIds];
   const now = ctx.now();
   const detach = (
-    entityType: 'task' | 'event' | 'routine' | 'habit' | 'goal',
+    entityType:
+      | 'task'
+      | 'event'
+      | 'routine'
+      | 'habit'
+      | 'goal'
+      | 'finance_account'
+      | 'finance_transaction'
+      | 'finance_recurrence',
     entityIds: readonly string[],
     update: (id: string) => void,
   ): void => {
@@ -713,6 +727,52 @@ function unlinkPageItems(core: Core, ctx: Ctx, pageIds: readonly string[]): void
       .where(and(eq(goals.userId, ctx.userId), eq(goals.id, id)))
       .run();
   });
+
+  // Fase 5 (I4): conta, lançamento e recorrência também apontam para a nota; desligar antes
+  // da exclusão evita que a chave estrangeira recuse apagar `pages` com vínculo vivo.
+  const accountIds = core.db
+    .select({ id: financeAccounts.id })
+    .from(financeAccounts)
+    .where(and(eq(financeAccounts.userId, ctx.userId), inArray(financeAccounts.pageId, ids)))
+    .all()
+    .map((row) => row.id);
+  detach('finance_account', accountIds, (id) => {
+    core.db
+      .update(financeAccounts)
+      .set({ pageId: null, revision: sql`${financeAccounts.revision} + 1`, ...touch(now) })
+      .where(and(eq(financeAccounts.userId, ctx.userId), eq(financeAccounts.id, id)))
+      .run();
+  });
+
+  const transactionIds = core.db
+    .select({ id: financeTransactions.id })
+    .from(financeTransactions)
+    .where(
+      and(eq(financeTransactions.userId, ctx.userId), inArray(financeTransactions.pageId, ids)),
+    )
+    .all()
+    .map((row) => row.id);
+  detach('finance_transaction', transactionIds, (id) => {
+    core.db
+      .update(financeTransactions)
+      .set({ pageId: null, revision: sql`${financeTransactions.revision} + 1`, ...touch(now) })
+      .where(and(eq(financeTransactions.userId, ctx.userId), eq(financeTransactions.id, id)))
+      .run();
+  });
+
+  const recurrenceIds = core.db
+    .select({ id: financeRecurrences.id })
+    .from(financeRecurrences)
+    .where(and(eq(financeRecurrences.userId, ctx.userId), inArray(financeRecurrences.pageId, ids)))
+    .all()
+    .map((row) => row.id);
+  detach('finance_recurrence', recurrenceIds, (id) => {
+    core.db
+      .update(financeRecurrences)
+      .set({ pageId: null, revision: sql`${financeRecurrences.revision} + 1`, ...touch(now) })
+      .where(and(eq(financeRecurrences.userId, ctx.userId), eq(financeRecurrences.id, id)))
+      .run();
+  });
 }
 
 function attachedOf(db: CupulaDatabase, userId: string, pageId: string): PageAttached {
@@ -759,6 +819,29 @@ function attachedOf(db: CupulaDatabase, userId: string, pageId: string): PageAtt
     .orderBy(asc(goals.position), asc(goals.id))
     .limit(ATTACHED_LIMIT)
     .all();
+  // Fase 5 (I4): conta, lançamento e recorrência presos pelo `page_id`. Conta arquivada
+  // continua na lista, marcada; os outros dois não têm estado de arquivamento.
+  const accountRows = db
+    .select()
+    .from(financeAccounts)
+    .where(and(scoped(financeAccounts, userId), eq(financeAccounts.pageId, pageId)))
+    .orderBy(asc(financeAccounts.position), asc(financeAccounts.createdAt), asc(financeAccounts.id))
+    .limit(ATTACHED_LIMIT)
+    .all();
+  const transactionRows = db
+    .select()
+    .from(financeTransactions)
+    .where(and(scoped(financeTransactions, userId), eq(financeTransactions.pageId, pageId)))
+    .orderBy(desc(financeTransactions.day), desc(financeTransactions.createdAt))
+    .limit(ATTACHED_LIMIT)
+    .all();
+  const recurrenceRows = db
+    .select()
+    .from(financeRecurrences)
+    .where(and(scoped(financeRecurrences, userId), eq(financeRecurrences.pageId, pageId)))
+    .orderBy(asc(financeRecurrences.createdAt), asc(financeRecurrences.id))
+    .limit(ATTACHED_LIMIT)
+    .all();
   return {
     tasks: taskRows.map(toTaskSummary),
     events: eventRows.map(toEventSummary),
@@ -774,6 +857,24 @@ function attachedOf(db: CupulaDatabase, userId: string, pageId: string): PageAtt
       title: row.title,
       pageId: pageId,
       archived: row.archivedAt !== null,
+    })),
+    financeAccounts: accountRows.map((row) => ({
+      id: row.id,
+      title: row.name,
+      pageId: pageId,
+      archived: row.archivedAt !== null,
+    })),
+    financeTransactions: transactionRows.map((row) => ({
+      id: row.id,
+      title: row.description,
+      pageId: pageId,
+      archived: false,
+    })),
+    financeRecurrences: recurrenceRows.map((row) => ({
+      id: row.id,
+      title: row.description,
+      pageId: pageId,
+      archived: false,
     })),
   };
 }

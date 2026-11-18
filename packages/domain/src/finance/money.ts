@@ -1,4 +1,4 @@
-import { LIMITS, MONEY_MAX_CENTS } from '@cupula/contracts';
+import { LIMITS, MONEY_MAX_CENTS, parseBrl as parseBrlResult } from '@cupula/contracts';
 import { ValidationError } from '../errors.ts';
 
 /**
@@ -21,15 +21,10 @@ import { ValidationError } from '../errors.ts';
  * milhar com grupos de três dígitos (`45,90`, `1.500`, `1.500,5`, `R$ 3,00`, `-2,10`).
  * Ponto com grupo de outro tamanho é recusado em vez de adivinhado: `45.90` não é lido
  * como `45,90`, para o formulário nunca aceitar um valor com outra intenção.
+ *
+ * A leitura é a **mesma** do front: a regra pura mora em `@cupula/contracts` (`money.ts`) e
+ * este módulo só traduz o resultado para `ValidationError`, o erro do domínio (2.1 e 6.1).
  */
-
-const CURRENCY_PREFIX = /^R\$/i;
-const ALLOWED_BODY = /^[0-9.,]+$/;
-const DIGITS_ONLY = /^\d+$/;
-const THOUSAND_GROUP_SIZE = 3;
-const MAX_FRACTION_DIGITS = 2;
-/** Maior parte inteira em reais: `MONEY_MAX_CENTS` dividido por 100, arredondado para baixo. */
-const MAX_REAIS_DIGITS = String(Math.floor(MONEY_MAX_CENTS / 100)).length;
 
 function invalid(message = 'Valor inválido.'): ValidationError {
   return new ValidationError(message);
@@ -49,79 +44,13 @@ function assertSafeInteger(value: number, message: string): void {
  * duas casas decimais, milhar malformado, zero e valor acima do teto.
  */
 export function parseBrl(text: string): number {
-  let body = text.replace(/\u00a0/g, ' ').trim();
-  let negative = false;
-
-  // Sinal e prefixo podem vir em qualquer ordem: `-R$ 2,10` e `R$ -2,10` valem igual.
-  for (;;) {
-    if (body.startsWith('-') || body.startsWith('\u2212')) {
-      negative = true;
-      body = body.slice(1).trimStart();
-      continue;
-    }
-    if (body.startsWith('+')) {
-      body = body.slice(1).trimStart();
-      continue;
-    }
-    if (CURRENCY_PREFIX.test(body)) {
-      body = body.slice(2).trimStart();
-      continue;
-    }
-    break;
+  // O domínio aceita sinal: saldo inicial, ajuste e os leitores de extrato usam negativo
+  // (2.1, 2.2 e 2.9). Zero continua recusado, como antes.
+  const result = parseBrlResult(text, { allowNegative: true });
+  if (!result.ok) {
+    throw invalid(result.message);
   }
-
-  if (body.length === 0 || !ALLOWED_BODY.test(body)) {
-    throw invalid();
-  }
-
-  const commaAt = body.indexOf(',');
-  if (commaAt !== -1 && body.indexOf(',', commaAt + 1) !== -1) {
-    throw invalid();
-  }
-
-  const integerText = commaAt === -1 ? body : body.slice(0, commaAt);
-  const fractionText = commaAt === -1 ? '' : body.slice(commaAt + 1);
-
-  if (fractionText.length > MAX_FRACTION_DIGITS) {
-    throw invalid('Use no máximo duas casas decimais.');
-  }
-  if (commaAt !== -1 && (fractionText.length === 0 || integerText.length === 0)) {
-    throw invalid();
-  }
-
-  const groups = integerText.split('.');
-  if (groups.length > 1) {
-    const first = groups[0];
-    if (first === undefined || first.length === 0 || first.length > THOUSAND_GROUP_SIZE) {
-      throw invalid();
-    }
-    for (let index = 1; index < groups.length; index += 1) {
-      const group = groups[index];
-      if (group === undefined || group.length !== THOUSAND_GROUP_SIZE) {
-        throw invalid();
-      }
-    }
-  }
-
-  const digits = groups.join('');
-  if (!DIGITS_ONLY.test(digits)) {
-    throw invalid();
-  }
-  if (digits.length > MAX_REAIS_DIGITS) {
-    throw invalid('Use no máximo R$ 999.999.999,99.');
-  }
-
-  const reais = Number(digits);
-  const fraction = fractionText.length === 0 ? 0 : Number(fractionText.padEnd(2, '0'));
-  const cents = reais * 100 + fraction;
-
-  if (!Number.isSafeInteger(cents) || cents > MONEY_MAX_CENTS) {
-    throw invalid('Use no máximo R$ 999.999.999,99.');
-  }
-  if (cents === 0) {
-    throw invalid('O valor precisa ser diferente de zero.');
-  }
-  return negative ? -cents : cents;
+  return result.cents;
 }
 
 /** Soma dois valores em centavos, conferindo o inteiro seguro do resultado (6.6). */
