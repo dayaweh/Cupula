@@ -63,7 +63,7 @@ describe('barra lateral', () => {
     const user = userEvent.setup();
     const { container } = renderApp();
     await user.click(sidebar().getByRole('link', { name: 'Viagens' }));
-    expect(screen.getByRole('heading', { level: 1, name: 'Viagens' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Viagens' })).toBeInTheDocument();
     expect(container.querySelector('.area-atmosphere')).toHaveAttribute('data-area', 'travel');
   });
 });
@@ -102,7 +102,7 @@ describe('paleta de comandos do app', () => {
 
     await user.keyboard('finan{Enter}');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 1, name: 'Finanças' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Finanças' })).toBeInTheDocument();
   });
 
   it('abre pelo botão de busca do cabeçalho', async () => {
@@ -184,12 +184,16 @@ describe('rotas', () => {
     ).toBeInTheDocument();
   });
 
-  // Anotações (fase 1), Calendário (fase 2) e Metas (fase 4) já têm tela própria; aqui ficam
+  // Anotações (fase 1), Calendário (fase 2), Metas (fase 4) e Finanças (fase 5) já têm tela própria; aqui ficam
   // só as áreas que ainda são placeholder.
   it.each(
     AREAS.filter(
       (area) =>
-        area.id !== 'home' && area.id !== 'notes' && area.id !== 'calendar' && area.id !== 'goals',
+        area.id !== 'home' &&
+        area.id !== 'notes' &&
+        area.id !== 'calendar' &&
+        area.id !== 'goals' &&
+        area.id !== 'finance',
     ).map((area) => [area.path]),
   )('%s diz que a área chega em uma fase futura', (path) => {
     renderApp(path);

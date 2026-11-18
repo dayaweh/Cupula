@@ -76,6 +76,33 @@ const HabitDetailPage = lazy(() => goalsModule().then((m) => ({ default: m.Habit
 const GoalsListPage = lazy(() => goalsModule().then((m) => ({ default: m.GoalsListPage })));
 const GoalDetailPage = lazy(() => goalsModule().then((m) => ({ default: m.GoalDetailPage })));
 const LifeWheelPage = lazy(() => goalsModule().then((m) => ({ default: m.LifeWheelPage })));
+/* Finanças (fase 5, seção 7.1) num bloco próprio, como Metas. */
+const financeModule = () => import('./pages/finance/index.ts');
+const FinanceArea = lazy(() => financeModule().then((m) => ({ default: m.FinanceArea })));
+const FinanceOverviewPage = lazy(() =>
+  financeModule().then((m) => ({ default: m.FinanceOverviewPage })),
+);
+const FinanceTransactionsPage = lazy(() =>
+  financeModule().then((m) => ({ default: m.FinanceTransactionsPage })),
+);
+const FinanceAccountsPage = lazy(() =>
+  financeModule().then((m) => ({ default: m.FinanceAccountsPage })),
+);
+const FinanceAccountDetailPage = lazy(() =>
+  financeModule().then((m) => ({ default: m.FinanceAccountDetailPage })),
+);
+const FinanceBudgetPage = lazy(() =>
+  financeModule().then((m) => ({ default: m.FinanceBudgetPage })),
+);
+const FinanceRecurrencesPage = lazy(() =>
+  financeModule().then((m) => ({ default: m.FinanceRecurrencesPage })),
+);
+const FinanceReportsPage = lazy(() =>
+  financeModule().then((m) => ({ default: m.FinanceReportsPage })),
+);
+const FinanceImportPage = lazy(() =>
+  financeModule().then((m) => ({ default: m.FinanceImportPage })),
+);
 
 /** Enquanto o bloco da tela chega, o conteúdo anuncia que está carregando. */
 function RouteFallback() {
@@ -136,7 +163,20 @@ export const routes: RouteObject[] = [
               { path: 'roda-da-vida', element: defer(<LifeWheelPage />) },
             ],
           },
-          { path: 'financas', element: defer(<AreaPlaceholderPage area="finance" />) },
+          {
+            path: 'financas',
+            element: defer(<FinanceArea />),
+            children: [
+              { index: true, element: defer(<FinanceOverviewPage />) },
+              { path: 'lancamentos', element: defer(<FinanceTransactionsPage />) },
+              { path: 'contas', element: defer(<FinanceAccountsPage />) },
+              { path: 'contas/:accountId', element: defer(<FinanceAccountDetailPage />) },
+              { path: 'orcamento', element: defer(<FinanceBudgetPage />) },
+              { path: 'recorrencias', element: defer(<FinanceRecurrencesPage />) },
+              { path: 'relatorios', element: defer(<FinanceReportsPage />) },
+              { path: 'importar', element: defer(<FinanceImportPage />) },
+            ],
+          },
           { path: 'projetos', element: defer(<AreaPlaceholderPage area="projects" />) },
           { path: 'pessoas', element: defer(<AreaPlaceholderPage area="people" />) },
           { path: 'viagens', element: defer(<AreaPlaceholderPage area="travel" />) },
