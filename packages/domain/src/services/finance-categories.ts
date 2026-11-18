@@ -11,6 +11,7 @@ import type {
 import {
   financeBudgets,
   financeCategories,
+  financeRecurrences,
   financeTransactions,
   newId,
   scoped,
@@ -29,9 +30,9 @@ import type { UndoHandler } from '../registry.ts';
  *
  * A árvore tem **um** nível: categoria mãe e subcategoria. O banco permite qualquer
  * profundidade numa auto-referência, então a profundidade e o `kind` igual ao do pai são
- * conferidos aqui. Apagar categoria com lançamento exige `moveTo` do mesmo tipo: os
- * lançamentos e os orçamentos mudam de categoria na mesma transação, e o desfazer devolve o
- * conjunto (`finance_category_delete`).
+ * conferidos aqui. Apagar categoria com lançamento ou recorrência exige `moveTo` do mesmo
+ * tipo: os lançamentos, as recorrências e os orçamentos mudam de categoria na mesma
+ * transação, e o desfazer devolve o conjunto (`finance_category_delete`).
  *
  * A semeadura padrão (2.3) roda em dois caminhos: na criação do cofre, junto de
  * `seedLifeAreas`, e de forma preguiçosa na primeira leitura de um usuário que **nunca** teve
@@ -46,6 +47,9 @@ const DEPTH_MESSAGE = 'A árvore de categorias tem só um nível: a categoria m�
 const HAS_CHILDREN_MESSAGE =
   'Esta categoria tem subcategorias. Apague ou mova as subcategorias antes.';
 const NEEDS_MOVE_MESSAGE = 'Escolha uma categoria do mesmo tipo para receber os lançamentos desta.';
+/** Recorrência viva também impede a exclusão sem destino (SEG-5-06). */
+const NEEDS_MOVE_RECURRENCE_MESSAGE =
+  'Esta categoria é usada por uma recorrência. Escolha uma categoria do mesmo tipo para receber a recorrência e os lançamentos desta.';
 const MOVE_KIND_MESSAGE = 'A categoria de destino precisa ser do mesmo tipo desta.';
 const KIND_CHANGE_MESSAGE =
   'Não dá para trocar o tipo de uma categoria que tem lançamentos ou subcategorias.';
@@ -223,6 +227,16 @@ function transactionCountOf(db: CupulaDatabase, userId: string, id: string): num
   return row?.n ?? 0;
 }
 
+/** Recorrências vivas que apontam para a categoria (SEG-5-06). */
+function recurrenceCountOf(db: CupulaDatabase, userId: string, id: string): number {
+  const row = db
+    .select({ n: sql<number>`count(*)` })
+    .from(financeRecurrences)
+    .where(and(scoped(financeRecurrences, userId), eq(financeRecurrences.categoryId, id)))
+    .get();
+  return row?.n ?? 0;
+}
+
 /* ------------------------------------------------------------------------------------------------
  * Reordenação (desfazer da ordem inteira)
  * ---------------------------------------------------------------------------------------------- */
@@ -280,6 +294,12 @@ deleteRegistry.register({
   linkable: false,
   undoable: true,
 });
+deleteRegistry.register({
+  type: 'finance_category_recurrence',
+  table: financeRecurrences,
+  linkable: false,
+  undoable: true,
+});
 
 /**
  * O `entity_id` da atividade carrega a categoria apagada e o destino da movimentação, porque
@@ -306,6 +326,7 @@ interface CategoryDeleteState {
   readonly category: JsonObject | null;
   readonly transactions: readonly { readonly id: string; readonly row: JsonObject }[];
   readonly budgets: readonly { readonly id: string; readonly row: JsonObject }[];
+  readonly recurrences: readonly { readonly id: string; readonly row: JsonObject }[];
 }
 
 function categoryDeleteSnapshot(
@@ -347,12 +368,26 @@ function categoryDeleteSnapshot(
     )
     .orderBy(asc(financeBudgets.id))
     .all();
+  // Recorrências também mudam de categoria na exclusão (SEG-5-06); o desfazer devolve.
+  const recurrences = db
+    .select()
+    .from(financeRecurrences)
+    .where(
+      and(
+        eq(financeRecurrences.userId, userId),
+        isNull(financeRecurrences.deletedAt),
+        inArray(financeRecurrences.categoryId, ids),
+      ),
+    )
+    .orderBy(asc(financeRecurrences.id))
+    .all();
   return {
     categoryId,
     moveTo,
     category: toJsonObject(category),
     transactions: transactions.map((row) => ({ id: row.id, row: toJsonObject(row) })),
     budgets: budgets.map((row) => ({ id: row.id, row: toJsonObject(row) })),
+    recurrences: recurrences.map((row) => ({ id: row.id, row: toJsonObject(row) })),
   };
 }
 
@@ -387,6 +422,9 @@ function readDeleteState(snapshot: JsonObject): CategoryDeleteState {
     category: category === null ? null : toJsonObject(category),
     transactions: readRows(snapshot.transactions, 'lançamentos'),
     budgets: readRows(snapshot.budgets, 'orçamentos'),
+    // Retratos gravados antes do SEG-5-06 não têm a lista: o desfazer antigo segue valendo.
+    recurrences:
+      snapshot.recurrences === undefined ? [] : readRows(snapshot.recurrences, 'recorrências'),
   };
 }
 
@@ -421,6 +459,16 @@ function restoreDeleteState(
     deleteRegistry.applySnapshot(
       db,
       deleteRegistry.get('finance_category_budget'),
+      userId,
+      item.id,
+      item.row,
+      now,
+    );
+  }
+  for (const item of state.recurrences) {
+    deleteRegistry.applySnapshot(
+      db,
+      deleteRegistry.get('finance_category_recurrence'),
       userId,
       item.id,
       item.row,
@@ -469,7 +517,7 @@ export interface FinanceCategoriesService {
   list(ctx: Ctx): FinanceCategoryList;
   create(ctx: Ctx, input: FinanceCategoryCreateInput): FinanceCategory;
   update(ctx: Ctx, id: string, input: FinanceCategoryUpdateInput): FinanceCategory;
-  /** Exclusão lógica; com lançamentos, `moveTo` recebe os lançamentos e os orçamentos. */
+  /** Exclusão lógica; com lançamentos ou recorrência, `moveTo` recebe ambos e os orçamentos. */
   remove(ctx: Ctx, id: string, moveTo: string | null): void;
   /** `PUT /finance/categories/order`: a ordem final das categorias vivas. */
   reorder(ctx: Ctx, input: FinanceCategoryOrderInput): FinanceCategoryList;
@@ -643,6 +691,7 @@ export function createFinanceCategoriesService(core: Core): FinanceCategoriesSer
             throw new ConflictError(HAS_CHILDREN_MESSAGE);
           }
           const used = transactionCountOf(db, ctx.userId, id) > 0;
+          const usedByRecurrence = recurrenceCountOf(db, ctx.userId, id) > 0;
           let target: FinanceCategoryRow | null = null;
           if (moveTo !== null) {
             target = findCategory(db, ctx.userId, moveTo);
@@ -652,6 +701,8 @@ export function createFinanceCategoriesService(core: Core): FinanceCategoriesSer
             if (target.kind !== row.kind) {
               throw new ValidationError(MOVE_KIND_MESSAGE);
             }
+          } else if (usedByRecurrence) {
+            throw new ConflictError(NEEDS_MOVE_RECURRENCE_MESSAGE);
           } else if (used) {
             throw new ConflictError(NEEDS_MOVE_MESSAGE);
           }
@@ -666,6 +717,15 @@ export function createFinanceCategoriesService(core: Core): FinanceCategoriesSer
                   scoped(financeTransactions, ctx.userId),
                   eq(financeTransactions.categoryId, id),
                 ),
+              )
+              .run();
+
+            // Recorrências: sem isso, a materialização passaria a falhar em silêncio, porque a
+            // conta/categoria da série deixaria de existir (SEG-5-06).
+            db.update(financeRecurrences)
+              .set({ categoryId: target.id, ...touch(now) })
+              .where(
+                and(scoped(financeRecurrences, ctx.userId), eq(financeRecurrences.categoryId, id)),
               )
               .run();
 

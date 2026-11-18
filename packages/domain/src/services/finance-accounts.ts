@@ -11,7 +11,15 @@ import type {
   FinanceCsvMapping,
   FinanceTransactionKind,
 } from '@cupula/contracts';
-import { financeAccounts, financeTransactions, newId, scoped, softDelete, touch } from '@cupula/db';
+import {
+  financeAccounts,
+  financeRecurrences,
+  financeTransactions,
+  newId,
+  scoped,
+  softDelete,
+  touch,
+} from '@cupula/db';
 import type {
   CupulaDatabase,
   FinanceAccount as FinanceAccountRow,
@@ -53,6 +61,9 @@ const MISSING_MESSAGE = 'Conta não encontrada.';
 const CONFLICT_MESSAGE = 'A conta mudou em outra aba. Recarregue antes de salvar.';
 const USED_MESSAGE =
   'Esta conta tem lançamentos e não pode ser excluída. Arquive a conta para tirá-la das listas.';
+/** Recorrência viva (origem ou destino) também impede a exclusão (SEG-5-06). */
+const USED_BY_RECURRENCE_MESSAGE =
+  'Esta conta é usada por uma recorrência e não pode ser excluída. Exclua ou mude a recorrência antes, ou arquive a conta.';
 const TOO_MANY_MESSAGE = `Você já tem ${String(LIMITS.financeAccounts)} contas.`;
 const CARD_DAY_MESSAGE = 'Cartão de crédito exige o dia de fechamento e o de vencimento.';
 const NOT_CARD_MESSAGE = 'Só cartão de crédito tem fechamento, vencimento e limite.';
@@ -376,6 +387,28 @@ export function createFinanceAccountsService(core: Core): FinanceAccountsService
     return row?.n ?? 0;
   }
 
+  /**
+   * Recorrências vivas que usam a conta como origem **ou** destino (SEG-5-06). A série não
+   * pode ficar apontando para uma conta que sumiu: a próxima materialização falharia em
+   * silêncio e o vencimento continuaria na agenda sem virar lançamento.
+   */
+  function countLiveRecurrences(ctx: Ctx, accountId: string): number {
+    const row = db
+      .select({ n: sql<number>`count(*)` })
+      .from(financeRecurrences)
+      .where(
+        and(
+          scoped(financeRecurrences, ctx.userId),
+          or(
+            eq(financeRecurrences.accountId, accountId),
+            eq(financeRecurrences.transferAccountId, accountId),
+          ),
+        ),
+      )
+      .get();
+    return row?.n ?? 0;
+  }
+
   return {
     list(ctx, query) {
       const includeArchived = query?.archived ?? false;
@@ -588,6 +621,9 @@ export function createFinanceAccountsService(core: Core): FinanceAccountsService
         },
         () => {
           findAccount(db, ctx.userId, id);
+          if (countLiveRecurrences(ctx, id) > 0) {
+            throw new ConflictError(USED_BY_RECURRENCE_MESSAGE);
+          }
           if (countLiveTransactions(ctx, id) > 0) {
             throw new ConflictError(USED_MESSAGE);
           }

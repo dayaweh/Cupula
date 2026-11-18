@@ -242,6 +242,32 @@ describe('ocorrências e materialização (2.5 e 4.7)', () => {
     expect(liveOccurrenceDays(created.id)).toHaveLength(2);
   });
 
+  it('a materialização entrega a despesa ao gancho de orçamento (REV-5-06)', () => {
+    const calls: { categoryId: string; month: string }[] = [];
+    const hooked = createFinanceRecurrencesService(core, {
+      onExpenseChanged: (_hookCtx, change) => {
+        calls.push({ categoryId: change.categoryId, month: change.month });
+      },
+    });
+    const account = checking();
+    const subscriptions = categoryId('expense', 'Assinaturas');
+    hooked.create(ctx, {
+      kind: 'expense',
+      amountCents: 90_000,
+      accountId: account.id,
+      categoryId: subscriptions,
+      description: 'Streaming',
+      rrule: 'FREQ=MONTHLY;BYMONTHDAY=5',
+      startDay: '2027-01-05',
+      remindDaysBefore: 2,
+      autoClear: true,
+    });
+
+    expect(hooked.materializeDue(ctx)).toMatchObject({ created: 1, cleared: 0 });
+    // A despesa materializada é a mesma escrita que a rota faria: o gancho recebe categoria e mês.
+    expect(calls).toEqual([{ categoryId: subscriptions, month: '2027-01' }]);
+  });
+
   it('a corrida do índice único vira "já materializado", sem duplicar nem erro', () => {
     const created = createRecurrence({
       rrule: 'FREQ=MONTHLY;BYMONTHDAY=5',

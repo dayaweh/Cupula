@@ -12,7 +12,10 @@ import { monthIndex } from './months.ts';
  * subcategorias; a parcela de cartão conta no mês da fatura, `statement_month`). Aqui ficam:
  *
  * - **orçado efetivo do mês**: o ajuste daquele mês vence; sem ajuste, vale o padrão com o
- *   maior `startMonth` que já começou. Padrão novo não reescreve meses antigos;
+ *   maior `startMonth` que já começou. Os padrões chegam como **versões** — uma linha por
+ *   `startMonth`, inclusive as que já foram substituídas —, então um padrão novo não
+ *   reescreve os meses anteriores (REV-5-05). `budgetBreakdown` é a **única** regra de
+ *   escolha: o serviço só publica o que ela devolve (REV-5-21);
  * - **progresso**: gasto ÷ orçado; orçamento zerado com gasto é 100 %, não divisão por zero;
  * - **limiares cruzados**: 80 % e 100 %, comparados em centavos inteiros (sem ponto
  *   flutuante) para o aviso do sino não repetir nem atrasar. O limite é o maior limiar
@@ -34,11 +37,27 @@ export interface BudgetRule {
   readonly amountCents: number;
 }
 
+/**
+ * Orçado do mês com a origem de cada parcela (2.6): o **efetivo** (`budgetCents`), o valor do
+ * **ajuste** do mês (`monthCents`) e o do **padrão** vigente (`defaultCents`). A tela mostra de
+ * onde vem o número, e o serviço não reimplementa a escolha (REV-5-21).
+ */
+export interface BudgetBreakdown {
+  /** Ajuste do mês, ou padrão vigente quando não há ajuste. */
+  readonly budgetCents: number;
+  /** Valor do padrão que vale no mês, ou nulo quando só há ajuste. */
+  readonly defaultCents: number | null;
+  /** Valor do ajuste exato do mês, ou nulo. */
+  readonly monthCents: number | null;
+}
+
 /** Linha do painel de orçamento do mês (2.6). */
 export interface BudgetMonthItem {
   readonly categoryId: string;
   readonly categoryName: string;
   readonly budgetCents: number;
+  readonly defaultCents: number | null;
+  readonly monthCents: number | null;
   readonly spentCents: number;
   /** Gasto ÷ orçado em pontos percentuais, com duas casas; passa de 100 quando estoura. */
   readonly percent: number;
@@ -78,13 +97,14 @@ function reached(spentCents: number, budgetCents: number, threshold: BudgetThres
 /**
  * Orçado efetivo de uma categoria no mês (2.6), ou nulo quando não há padrão nem ajuste.
  * O ajuste exato do mês vence o padrão, mesmo que o padrão tenha começado depois. Entre
- * vários padrões, vale o de `startMonth` mais recente que já começou.
+ * vários padrões (as **versões** guardadas), vale o de `startMonth` mais recente que já
+ * começou: um padrão novo vale a partir do mês dele e não reescreve os anteriores.
  */
-export function effectiveBudget(
+export function budgetBreakdown(
   rules: readonly BudgetRule[],
   categoryId: string,
   month: string,
-): number | null {
+): BudgetBreakdown | null {
   assertMonth(month);
   let adjustment: number | null = null;
   let defaultAmount: number | null = null;
@@ -110,7 +130,20 @@ export function effectiveBudget(
       defaultStart = rule.startMonth;
     }
   }
-  return adjustment ?? defaultAmount;
+  const budgetCents = adjustment ?? defaultAmount;
+  if (budgetCents === null) {
+    return null;
+  }
+  return { budgetCents, defaultCents: defaultAmount, monthCents: adjustment };
+}
+
+/** Orçado efetivo de uma categoria no mês (2.6), ou nulo; a regra é a de `budgetBreakdown`. */
+export function effectiveBudget(
+  rules: readonly BudgetRule[],
+  categoryId: string,
+  month: string,
+): number | null {
+  return budgetBreakdown(rules, categoryId, month)?.budgetCents ?? null;
 }
 
 /** Percentual do orçamento consumido, com duas casas (2.6). */
@@ -197,17 +230,19 @@ export function budgetMonth(input: {
     if (category === undefined) {
       throw new ValidationError('Orçamento de categoria desconhecida.');
     }
-    const budgetCents = effectiveBudget(input.rules, categoryId, input.month);
-    if (budgetCents === null) {
+    const breakdown = budgetBreakdown(input.rules, categoryId, input.month);
+    if (breakdown === null) {
       continue;
     }
     const spentCents =
       category.parentId === null ? (spent.get(categoryId) ?? 0) : (direct.get(categoryId) ?? 0);
-    const progress = budgetProgress(budgetCents, spentCents);
+    const progress = budgetProgress(breakdown.budgetCents, spentCents);
     items.push({
       categoryId,
       categoryName: category.name,
-      budgetCents,
+      budgetCents: breakdown.budgetCents,
+      defaultCents: breakdown.defaultCents,
+      monthCents: breakdown.monthCents,
       spentCents,
       percent: progress.percent,
       thresholdReached: progress.thresholdReached,

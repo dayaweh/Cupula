@@ -251,6 +251,60 @@ describe('orçamento mensal (2.6)', () => {
 
     expect(budgets.month(ctx, monthOf(plannedDay)).items[0]?.spentCents).toBe(12_000);
   });
+
+  it('padrão novo vale a partir do mês dele e preserva o orçado dos anteriores (REV-5-05)', () => {
+    const food = categoryOf('Alimentação');
+
+    budgets.setDefault(ctx, food.id, 80_000, '2026-01');
+    // Reajuste aberto no editor de março: o padrão novo vale de março em diante.
+    budgets.setDefault(ctx, food.id, 90_000, '2026-03');
+
+    expect(budgets.month(ctx, '2025-12').items).toEqual([]);
+    expect(budgets.month(ctx, '2026-01').items).toEqual([
+      {
+        categoryId: food.id,
+        categoryName: 'Alimentação',
+        budgetCents: 80_000,
+        defaultCents: 80_000,
+        monthCents: null,
+        spentCents: 0,
+        percent: 0,
+        thresholdReached: null,
+      },
+    ]);
+    expect(budgets.month(ctx, '2026-02').items[0]?.budgetCents).toBe(80_000);
+    expect(budgets.month(ctx, '2026-03').items[0]).toMatchObject({
+      budgetCents: 90_000,
+      defaultCents: 90_000,
+    });
+    expect(budgets.month(ctx, '2026-04').items[0]?.budgetCents).toBe(90_000);
+
+    // Reajuste de novo em maio: as três versões convivem, uma por `startMonth`.
+    budgets.setDefault(ctx, food.id, 95_000, '2026-05');
+    expect(
+      ['2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06'].map(
+        (month) => budgets.month(ctx, month).items[0]?.budgetCents,
+      ),
+    ).toEqual([80_000, 80_000, 90_000, 90_000, 95_000, 95_000]);
+  });
+
+  it('o ajuste do mês antigo continua vencendo o padrão novo', () => {
+    const food = categoryOf('Alimentação');
+    budgets.setDefault(ctx, food.id, 80_000, '2026-01');
+    budgets.setMonth(ctx, food.id, '2026-02', 40_000);
+    budgets.setDefault(ctx, food.id, 90_000, '2026-03');
+
+    expect(budgets.month(ctx, '2026-02').items[0]).toMatchObject({
+      budgetCents: 40_000,
+      defaultCents: 80_000,
+      monthCents: 40_000,
+    });
+    expect(budgets.month(ctx, '2026-04').items[0]).toMatchObject({
+      budgetCents: 90_000,
+      defaultCents: 90_000,
+      monthCents: null,
+    });
+  });
 });
 
 describe('alertas de orçamento (I10)', () => {

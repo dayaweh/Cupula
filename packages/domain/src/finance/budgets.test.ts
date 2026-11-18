@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ValidationError } from '../errors.ts';
 import type { BudgetRule } from './budgets.ts';
 import {
+  budgetBreakdown,
   budgetMonth,
   budgetProgress,
   crossedThreshold,
@@ -100,6 +101,67 @@ describe('orçamento: effectiveBudget', () => {
   });
 });
 
+describe('orçamento: budgetBreakdown (regra única, REV-5-21)', () => {
+  const versions: readonly BudgetRule[] = [
+    { categoryId: 'food', month: null, startMonth: '2026-01', amountCents: 80_000 },
+    { categoryId: 'food', month: null, startMonth: '2026-03', amountCents: 90_000 },
+    { categoryId: 'food', month: '2026-05', startMonth: '2026-05', amountCents: 60_000 },
+  ];
+
+  const cases: readonly {
+    readonly name: string;
+    readonly month: string;
+    readonly expected: {
+      readonly budgetCents: number;
+      readonly defaultCents: number | null;
+      readonly monthCents: number | null;
+    } | null;
+  }[] = [
+    { name: 'antes do primeiro padrão não há orçado', month: '2025-12', expected: null },
+    {
+      name: 'vale a versão que já começou',
+      month: '2026-02',
+      expected: { budgetCents: 80_000, defaultCents: 80_000, monthCents: null },
+    },
+    {
+      name: 'a versão nova vale do mês dela em diante',
+      month: '2026-03',
+      expected: { budgetCents: 90_000, defaultCents: 90_000, monthCents: null },
+    },
+    {
+      name: 'não reescreve os meses anteriores',
+      month: '2026-01',
+      expected: { budgetCents: 80_000, defaultCents: 80_000, monthCents: null },
+    },
+    {
+      name: 'o ajuste do mês vence o padrão e vem separado',
+      month: '2026-05',
+      expected: { budgetCents: 60_000, defaultCents: 90_000, monthCents: 60_000 },
+    },
+    {
+      name: 'depois do ajuste volta ao padrão',
+      month: '2026-06',
+      expected: { budgetCents: 90_000, defaultCents: 90_000, monthCents: null },
+    },
+  ];
+
+  it.each(cases)('$name', ({ month, expected }) => {
+    expect(budgetBreakdown(versions, 'food', month)).toEqual(expected);
+  });
+
+  it('categoria sem regra devolve nulo', () => {
+    expect(budgetBreakdown(versions, 'health', '2026-03')).toBeNull();
+  });
+
+  it('effectiveBudget é o budgetCents da quebra', () => {
+    for (const month of ['2026-01', '2026-03', '2026-05', '2026-06']) {
+      expect(effectiveBudget(versions, 'food', month)).toBe(
+        budgetBreakdown(versions, 'food', month)?.budgetCents,
+      );
+    }
+  });
+});
+
 describe('orçamento: thresholdReached', () => {
   const cases: readonly {
     readonly name: string;
@@ -192,6 +254,8 @@ describe('orçamento: budgetMonth', () => {
           categoryId: 'food',
           categoryName: 'Alimentação',
           budgetCents: 80_000,
+          defaultCents: 80_000,
+          monthCents: null,
           spentCents: 31_000,
           percent: 38.75,
           thresholdReached: null,
@@ -200,6 +264,8 @@ describe('orçamento: budgetMonth', () => {
           categoryId: 'transport',
           categoryName: 'Transporte',
           budgetCents: 20_000,
+          defaultCents: 20_000,
+          monthCents: null,
           spentCents: 20_000,
           percent: 100,
           thresholdReached: 100,
@@ -213,7 +279,11 @@ describe('orçamento: budgetMonth', () => {
   it('usa o ajuste do mês', () => {
     const month = budgetMonth({ month: '2026-03', categories, rules, totals });
     const food = month.items.find((item) => item.categoryId === 'food');
-    expect(food?.budgetCents).toBe(50_000);
+    expect(food).toMatchObject({
+      budgetCents: 50_000,
+      defaultCents: 80_000,
+      monthCents: 50_000,
+    });
     expect(food?.percent).toBe(62);
     expect(month.totalBudgetCents).toBe(70_000);
   });
@@ -229,6 +299,8 @@ describe('orçamento: budgetMonth', () => {
       categoryId: 'health',
       categoryName: 'Saúde',
       budgetCents: 10_000,
+      defaultCents: 10_000,
+      monthCents: null,
       spentCents: 0,
       percent: 0,
       thresholdReached: null,
@@ -245,6 +317,8 @@ describe('orçamento: budgetMonth', () => {
         categoryId: 'market',
         categoryName: 'Mercado',
         budgetCents: 40_000,
+        defaultCents: 40_000,
+        monthCents: null,
         spentCents: 30_000,
         percent: 75,
         thresholdReached: null,

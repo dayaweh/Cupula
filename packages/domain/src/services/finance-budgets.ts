@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { LIMITS, MONEY_MAX_CENTS } from '@cupula/contracts';
 import type { FinanceBudgetMonth } from '@cupula/contracts';
 import {
@@ -151,11 +151,27 @@ export function financeExpenseTotals(
   return totals;
 }
 
-function liveRules(db: CupulaDatabase, userId: string): BudgetRule[] {
+/**
+ * Regras de orçamento do usuário (2.6): os **ajustes de mês vivos** e **todas as versões do
+ * padrão** — inclusive as substituídas, que o banco guarda recolhidas (`deleted_at`
+ * preenchido) para preservar o orçado dos meses anteriores (REV-5-05). A versão que vale no
+ * mês é escolhida pela regra única do módulo puro.
+ *
+ * Um ajuste de mês apagado não volta: apagar o ajuste significa "este mês usa o padrão".
+ * Já o padrão não tem rota de exclusão; a linha recolhida que sobra é histórico, e o painel
+ * a ignora quando a categoria também foi apagada (o chamador filtra pelas categorias vivas).
+ */
+function budgetRules(db: CupulaDatabase, userId: string): BudgetRule[] {
   return db
     .select()
     .from(financeBudgets)
-    .where(scoped(financeBudgets, userId))
+    .where(
+      and(
+        eq(financeBudgets.userId, userId),
+        // Linhas vivas (padrão e ajustes) mais os padrões recolhidos.
+        or(isNull(financeBudgets.deletedAt), isNull(financeBudgets.month)),
+      ),
+    )
     .all()
     .map((row) => ({
       categoryId: row.categoryId,
@@ -226,42 +242,6 @@ function monthLabel(month: string): string {
   return `${name} de ${month.slice(0, 4)}`;
 }
 
-/**
- * Valor do padrão vigente e do ajuste do mês por categoria (2.6), para a tela mostrar de onde
- * vem o orçado efetivo. O padrão é o de `startMonth` mais recente que já começou, igual ao
- * módulo puro; o ajuste é o do mês exato.
- */
-function ruleAmounts(
-  rules: readonly BudgetRule[],
-  month: string,
-): { defaultById: Map<string, number>; monthById: Map<string, number> } {
-  const defaults = new Map<string, { startMonth: string; amountCents: number }>();
-  const monthById = new Map<string, number>();
-  for (const rule of rules) {
-    if (rule.month === null) {
-      if (rule.startMonth > month) {
-        continue;
-      }
-      const current = defaults.get(rule.categoryId);
-      if (current === undefined || rule.startMonth > current.startMonth) {
-        defaults.set(rule.categoryId, {
-          startMonth: rule.startMonth,
-          amountCents: rule.amountCents,
-        });
-      }
-      continue;
-    }
-    if (rule.month === month) {
-      monthById.set(rule.categoryId, rule.amountCents);
-    }
-  }
-  const defaultById = new Map<string, number>();
-  for (const [categoryId, entry] of defaults) {
-    defaultById.set(categoryId, entry.amountCents);
-  }
-  return { defaultById, monthById };
-}
-
 export function createFinanceBudgetsService(core: Core): FinanceBudgetsService {
   const { db } = core;
 
@@ -271,38 +251,135 @@ export function createFinanceBudgetsService(core: Core): FinanceBudgetsService {
     const categories = financeExpenseCategories(db, ctx.userId);
     const known = new Set(categories.map((category) => category.categoryId));
     // Regra de categoria removida (ou que virou receita) não derruba a tela: ela só sai.
-    const rules = liveRules(db, ctx.userId).filter((rule) => known.has(rule.categoryId));
+    const rules = budgetRules(db, ctx.userId).filter((rule) => known.has(rule.categoryId));
     const totals = financeExpenseTotals(db, ctx.userId, month).filter((total) =>
       known.has(total.categoryId),
     );
+    // O módulo puro já devolve o efetivo, o padrão vigente e o ajuste do mês: o serviço não
+    // reimplementa a escolha (REV-5-21). O contrato publica arrays mutáveis; o módulo puro
+    // devolve `readonly`.
     const view = budgetMonth({ month, categories, rules, totals });
-    const amounts = ruleAmounts(rules, month);
-    // O contrato publica arrays mutáveis; o módulo puro devolve `readonly`.
     return {
       month: view.month,
-      items: view.items.map((item) => ({
-        ...item,
-        defaultCents: amounts.defaultById.get(item.categoryId) ?? null,
-        monthCents: amounts.monthById.get(item.categoryId) ?? null,
-      })),
+      items: view.items.map((item) => ({ ...item })),
       totalBudgetCents: view.totalBudgetCents,
       totalSpentCents: view.totalSpentCents,
     };
   }
 
   /**
-   * Grava (ou atualiza) o padrão ou o ajuste do mês e devolve o painel do mês afetado. O
-   * `entityId` é o da linha: quando ela já existe, o desfazer genérico devolve os valores
-   * anteriores; quando nasce, o desfazer apaga a linha criada.
+   * Guarda a versão atual do padrão como **histórico** (linha recolhida) para os meses
+   * anteriores continuarem com o valor que valia neles (REV-5-05). É idempotente por
+   * `startMonth`: repetir a operação (ou desfazer e refazer) não empilha versões iguais.
    */
-  function writeBudget(
+  function keepVersion(
+    userId: string,
+    categoryId: string,
+    startMonth: string,
+    amountCents: number,
+    now: number,
+  ): void {
+    const previous = db
+      .select()
+      .from(financeBudgets)
+      .where(
+        and(
+          eq(financeBudgets.userId, userId),
+          eq(financeBudgets.categoryId, categoryId),
+          isNull(financeBudgets.month),
+          eq(financeBudgets.startMonth, startMonth),
+          isNotNull(financeBudgets.deletedAt),
+        ),
+      )
+      .get();
+    if (previous === undefined) {
+      db.insert(financeBudgets)
+        .values({
+          id: newId(),
+          userId,
+          createdAt: now,
+          updatedAt: now,
+          deletedAt: now,
+          categoryId,
+          month: null,
+          startMonth,
+          amountCents,
+        })
+        .run();
+      return;
+    }
+    if (previous.amountCents !== amountCents) {
+      db.update(financeBudgets)
+        .set({ amountCents, ...touch(now) })
+        .where(eq(financeBudgets.id, previous.id))
+        .run();
+    }
+  }
+
+  /**
+   * Grava o **padrão** e devolve o painel do mês em que ele começa (2.6, REV-5-05). O padrão
+   * novo vale de `startMonth` em diante; a versão que valia antes vira **histórico** (linha
+   * recolhida), então os meses anteriores mantêm o valor que tinham.
+   *
+   * A linha viva é sempre a versão recém-definida, e o desfazer genérico devolve a ela o
+   * `startMonth`/valor anteriores — o histórico continua lá, com os mesmos valores, e a
+   * escolha do módulo puro (maior `startMonth` que já começou) fica correta dos dois lados.
+   */
+  function writeDefault(
     ctx: Ctx,
     categoryId: string,
-    month: string | null,
     amountCents: number,
     startMonth: string,
-    summary: string,
-    viewMonth: string,
+  ): FinanceBudgetMonth {
+    const live = findBudgetRow(db, ctx.userId, categoryId, null);
+    const id = live?.id ?? newId();
+    return core.mutate(
+      ctx,
+      {
+        action: live === undefined ? 'create' : 'update',
+        entityType: 'finance_budget',
+        entityId: id,
+        summary: live === undefined ? 'Orçamento padrão definido' : 'Orçamento padrão alterado',
+      },
+      () => {
+        const now = ctx.now();
+        if (live === undefined) {
+          db.insert(financeBudgets)
+            .values({
+              id,
+              userId: ctx.userId,
+              createdAt: now,
+              updatedAt: now,
+              categoryId,
+              month: null,
+              startMonth,
+              amountCents,
+            })
+            .run();
+        } else {
+          if (live.startMonth !== startMonth) {
+            keepVersion(ctx.userId, categoryId, live.startMonth, live.amountCents, now);
+          }
+          db.update(financeBudgets)
+            .set({ amountCents, startMonth, ...touch(now) })
+            .where(and(scoped(financeBudgets, ctx.userId), eq(financeBudgets.id, live.id)))
+            .run();
+        }
+        return monthView(ctx, startMonth);
+      },
+    );
+  }
+
+  /**
+   * Grava (ou atualiza) o **ajuste do mês** e devolve o painel do mês afetado. O `entityId` é
+   * o da linha: quando ela já existe, o desfazer genérico devolve os valores anteriores;
+   * quando nasce, o desfazer apaga a linha criada.
+   */
+  function writeMonthBudget(
+    ctx: Ctx,
+    categoryId: string,
+    month: string,
+    amountCents: number,
   ): FinanceBudgetMonth {
     const existing = findBudgetRow(db, ctx.userId, categoryId, month);
     const id = existing?.id ?? newId();
@@ -312,7 +389,7 @@ export function createFinanceBudgetsService(core: Core): FinanceBudgetsService {
         action: existing === undefined ? 'create' : 'update',
         entityType: 'finance_budget',
         entityId: id,
-        summary,
+        summary: 'Ajuste de orçamento definido',
       },
       () => {
         const now = ctx.now();
@@ -325,17 +402,17 @@ export function createFinanceBudgetsService(core: Core): FinanceBudgetsService {
               updatedAt: now,
               categoryId,
               month,
-              startMonth,
+              startMonth: month,
               amountCents,
             })
             .run();
         } else {
           db.update(financeBudgets)
-            .set({ amountCents, startMonth, ...touch(now) })
+            .set({ amountCents, ...touch(now) })
             .where(and(scoped(financeBudgets, ctx.userId), eq(financeBudgets.id, existing.id)))
             .run();
         }
-        return monthView(ctx, viewMonth);
+        return monthView(ctx, month);
       },
     );
   }
@@ -423,15 +500,7 @@ export function createFinanceBudgetsService(core: Core): FinanceBudgetsService {
       monthIndex(startMonth);
       assertAmount(amountCents);
       findCategoryRow(db, ctx.userId, categoryId);
-      return writeBudget(
-        ctx,
-        categoryId,
-        null,
-        amountCents,
-        startMonth,
-        'Orçamento padrão definido',
-        startMonth,
-      );
+      return writeDefault(ctx, categoryId, amountCents, startMonth);
     },
 
     setMonth(ctx, categoryId, month, amountCents) {
@@ -463,15 +532,7 @@ export function createFinanceBudgetsService(core: Core): FinanceBudgetsService {
       }
 
       assertAmount(amountCents);
-      return writeBudget(
-        ctx,
-        categoryId,
-        month,
-        amountCents,
-        existing?.startMonth ?? month,
-        'Ajuste de orçamento definido',
-        month,
-      );
+      return writeMonthBudget(ctx, categoryId, month, amountCents);
     },
 
     /**
@@ -500,7 +561,7 @@ export function createFinanceBudgetsService(core: Core): FinanceBudgetsService {
         candidates.push(category.parentId);
       }
 
-      const rules = liveRules(db, ctx.userId);
+      const rules = budgetRules(db, ctx.userId);
       const totals = financeExpenseTotals(db, ctx.userId, change.month);
       const childrenByParent = new Map<string, string[]>();
       for (const node of categories) {

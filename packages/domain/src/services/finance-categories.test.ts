@@ -249,6 +249,66 @@ describe('apagar com lançamento e orçamento', () => {
     }
   });
 
+  it('recorrência acompanha a categoria no destino e a exclusão sem destino é recusada (SEG-5-06)', () => {
+    const bank = account();
+    const source = services.financeCategories.create(ctx, {
+      name: 'Assinaturas da casa',
+      kind: 'expense',
+      color: '#9a8fb0',
+    });
+    const target = named('expense', 'Outros');
+    const recurrence = services.financeRecurrences.create(ctx, {
+      kind: 'expense',
+      amountCents: 9_000,
+      accountId: bank.id,
+      categoryId: source.id,
+      description: 'Streaming',
+      rrule: 'FREQ=MONTHLY;BYMONTHDAY=5',
+      startDay: '2027-01-05',
+      remindDaysBefore: 2,
+    });
+
+    // Sem destino, a exclusão é recusada com o motivo (antes, a série ficava órfã e a
+    // materialização falhava em silêncio).
+    let message = '';
+    try {
+      services.financeCategories.remove(ctx, source.id, null);
+    } catch (error) {
+      message = error instanceof Error ? error.message : '';
+    }
+    expect(message).toContain('recorrência');
+    expect(() => {
+      services.financeCategories.remove(ctx, source.id, null);
+    }).toThrow(ConflictError);
+    expect(flat().map((item) => item.id)).toContain(source.id);
+
+    services.financeCategories.remove(ctx, source.id, target.id);
+    expect(services.financeRecurrences.get(ctx, recurrence.id).categoryId).toBe(target.id);
+
+    // Desfazer devolve a categoria e a recorrência ao lugar.
+    const entry = services.activity.list(ctx, { limit: 100, entityType: 'finance_category_delete' })
+      .items[0];
+    if (entry === undefined) {
+      throw new Error('faltou entrada da exclusão');
+    }
+    services.activity.undo(ctx, entry.id);
+    expect(flat().map((item) => item.id)).toContain(source.id);
+    expect(services.financeRecurrences.get(ctx, recurrence.id).categoryId).toBe(source.id);
+
+    // Excluindo de novo com destino, a materialização volta a criar o lançamento na categoria
+    // nova: o vencimento não some sem virar lançamento.
+    services.financeCategories.remove(ctx, source.id, target.id);
+    expect(services.financeRecurrences.materializeDue(ctx)).toMatchObject({ created: 1 });
+    const planned = services.financeTransactions.list(ctx, {
+      from: '2027-01-01',
+      to: '2027-01-31',
+      limit: 10,
+    });
+    expect(planned.items).toMatchObject([
+      { recurrenceId: recurrence.id, categoryId: target.id, status: 'planned' },
+    ]);
+  });
+
   it('recusa a categoria além do teto de 200', () => {
     let total = flat().length;
     while (total < 200) {

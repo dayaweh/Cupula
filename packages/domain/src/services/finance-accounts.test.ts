@@ -190,6 +190,56 @@ describe('saldo calculado da conta', () => {
     services.financeAccounts.remove(ctx, empty.id);
     expect(() => services.financeAccounts.get(ctx, empty.id)).toThrow(NotFoundError);
   });
+
+  it('excluir conta usada por recorrência é conflito, e sem a recorrência funciona (SEG-5-06)', () => {
+    const bank = checking('Conta da assinatura', 0);
+    const wallet = checking('Carteira', 0);
+    const expense = categoryOf('expense', 'Assinaturas');
+    const created = services.financeRecurrences.create(ctx, {
+      kind: 'expense',
+      amountCents: 5_000,
+      accountId: bank.id,
+      categoryId: expense.id,
+      description: 'Streaming',
+      rrule: 'FREQ=MONTHLY;BYMONTHDAY=5',
+      startDay: '2027-01-05',
+      remindDaysBefore: 2,
+    });
+    // Transferência recorrente: a conta de destino também não pode sumir.
+    const transfer = services.financeRecurrences.create(ctx, {
+      kind: 'transfer',
+      amountCents: 10_000,
+      accountId: bank.id,
+      transferAccountId: wallet.id,
+      description: 'Reserva',
+      rrule: 'FREQ=MONTHLY;BYMONTHDAY=10',
+      startDay: '2027-01-10',
+      remindDaysBefore: 2,
+    });
+
+    let message = '';
+    try {
+      services.financeAccounts.remove(ctx, bank.id);
+    } catch (error) {
+      message = error instanceof Error ? error.message : '';
+    }
+    expect(message).toContain('recorrência');
+    expect(() => {
+      services.financeAccounts.remove(ctx, wallet.id);
+    }).toThrow(ConflictError);
+    // A conta continua viva: a série não fica órfã.
+    expect(services.financeAccounts.get(ctx, bank.id).id).toBe(bank.id);
+    expect(services.financeAccounts.get(ctx, wallet.id).id).toBe(wallet.id);
+
+    services.financeRecurrences.remove(ctx, created.id);
+    expect(() => {
+      services.financeAccounts.remove(ctx, bank.id);
+    }).toThrow(ConflictError);
+    services.financeRecurrences.remove(ctx, transfer.id);
+    services.financeAccounts.remove(ctx, bank.id);
+    services.financeAccounts.remove(ctx, wallet.id);
+    expect(() => services.financeAccounts.get(ctx, bank.id)).toThrow(NotFoundError);
+  });
 });
 
 describe('cartão de crédito', () => {

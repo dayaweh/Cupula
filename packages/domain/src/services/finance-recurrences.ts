@@ -44,7 +44,7 @@ import type { FinanceRecurrenceSeries } from '../finance/recurrences.ts';
 import { assertBelowLimit } from '../registry.ts';
 import { findLive } from './pages-tree.ts';
 import { createFinanceTransactionsService } from './finance-transactions.ts';
-import type { FinanceTransactionsService } from './finance-transactions.ts';
+import type { FinanceExpenseChange, FinanceTransactionsService } from './finance-transactions.ts';
 import { createRemindersService } from './reminders.ts';
 import { createTagsService } from './tags.ts';
 import { userTimeZone } from './settings.ts';
@@ -157,6 +157,12 @@ export interface FinanceRecurrencesOptions {
    * outra execução ganhando a corrida do índice único.
    */
   readonly beforeCreate?: (recurrenceId: string, occurrenceDay: string) => void;
+  /**
+   * Gancho de orçamento (2.6/I10) repassado ao serviço de lançamentos: a materialização é uma
+   * escrita de despesa como outra qualquer e precisa avaliar os alertas de 80 % e 100 %
+   * (REV-5-06). A fiação liga em `services/index.ts`, como na instância das rotas.
+   */
+  readonly onExpenseChanged?: (ctx: Ctx, change: FinanceExpenseChange) => void;
 }
 
 export interface FinanceRecurrencesService {
@@ -486,7 +492,13 @@ export function createFinanceRecurrencesService(
   options: FinanceRecurrencesOptions = {},
 ): FinanceRecurrencesService {
   const { db } = core;
-  const transactions: FinanceTransactionsService = createFinanceTransactionsService(core);
+  // A materialização cria despesa pelo serviço de lançamentos, com o mesmo gancho de orçamento
+  // da instância das rotas (REV-5-06): sem ele, a assinatura de débito automático nunca avisa.
+  const transactions: FinanceTransactionsService = createFinanceTransactionsService(core, {
+    ...(options.onExpenseChanged === undefined
+      ? {}
+      : { onExpenseChanged: options.onExpenseChanged }),
+  });
   const remindersService = createRemindersService(core);
   const tagsService = createTagsService(core);
   const iterationBudget = options.iterationBudget ?? FINANCE_MATERIALIZE_BUDGET;
