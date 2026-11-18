@@ -399,6 +399,44 @@ describe('BarChart', () => {
     }
   });
 
+  it('desenha barras horizontais com o rótulo da categoria e o valor em coluna', async () => {
+    const user = userEvent.setup();
+    const { container } = render(
+      <BarChart
+        orientation="horizontal"
+        bars={[
+          { id: 'moradia', label: 'Moradia', value: 1200 },
+          { id: 'mercado', label: 'Alimentação › Mercado', value: 450 },
+        ]}
+        formatValue={(value) => `${String(Math.round(value))} L`}
+        bucketHeader="Categoria"
+        valueHeader="Gasto"
+        summary="Gastos por categoria"
+        tableLabel={TABLE_LABEL}
+        chartLabel={CHART_LABEL}
+        tableCaption="Gastos por categoria"
+        emptyLabel="Sem dados."
+      />,
+    );
+
+    const bars = container.querySelectorAll('svg rect');
+    expect(bars).toHaveLength(2);
+    // A barra é larga e baixa no horizontal: o contrário da vertical.
+    expect(Number(bars[0]?.getAttribute('width'))).toBeGreaterThan(
+      Number(bars[0]?.getAttribute('height')),
+    );
+    // O valor de cada barra fica na coluna da direita, alinhado.
+    expect(container.querySelector('svg')?.textContent).toContain('1200 L');
+
+    await user.click(screen.getByRole('button', { name: TABLE_LABEL }));
+    const table = screen.getByRole('table', { name: 'Gastos por categoria' });
+    const rows = within(table).getAllByRole('row');
+    expect(rowAt(rows, 1)).toHaveTextContent('Moradia');
+    expect(rowAt(rows, 1)).toHaveTextContent('1200 L');
+    expect(rowAt(rows, 2)).toHaveTextContent('Alimentação › Mercado');
+    expect(rowAt(rows, 2)).toHaveTextContent('450 L');
+  });
+
   it('sem barras mostra o estado vazio', () => {
     render(
       <BarChart
