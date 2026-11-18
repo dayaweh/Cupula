@@ -1,6 +1,7 @@
-import { and, asc, desc, eq, gte, inArray, isNotNull, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
 import { FINANCE_OVERVIEW_BILLS, LIMITS } from '@cupula/contracts';
 import type {
+  FinanceAccount,
   FinanceCashFlowQuery,
   FinanceCashFlowReport,
   FinanceCategoriesReport,
@@ -14,10 +15,18 @@ import type {
   FinanceOverviewBill,
   FinanceOverviewQuery,
   FinanceOverviewStatement,
+  FinanceStatus,
   FinanceTopExpensesQuery,
   FinanceTopExpensesReport,
+  FinanceTransactionKind,
 } from '@cupula/contracts';
-import { financeAccounts, financeRecurrences, financeTransactions, scoped } from '@cupula/db';
+import {
+  financeAccounts,
+  financeBudgets,
+  financeRecurrences,
+  financeTransactions,
+  scoped,
+} from '@cupula/db';
 import type {
   CupulaDatabase,
   FinanceAccount as FinanceAccountRow,
@@ -27,10 +36,22 @@ import { addDays, formatDay, parseDay } from '../calendar-time.ts';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
 import { ValidationError } from '../errors.ts';
-import { netWorth as netWorthAt } from '../finance/balances.ts';
-import type { AccountBalanceInput, MovementSide, MovementTotal } from '../finance/balances.ts';
-import { statementDates, statementState } from '../finance/card.ts';
-import { addCents, sumCents } from '../finance/money.ts';
+import {
+  accountBalancesFromTotals,
+  cardDebtFromBalance,
+  netWorthFromTotals,
+} from '../finance/balances.ts';
+import type {
+  AccountBalanceInput,
+  AccountMovementTotal,
+  MovementSide,
+  MovementTotal,
+} from '../finance/balances.ts';
+import { budgetMonth, effectiveBudget } from '../finance/budgets.ts';
+import type { BudgetRule } from '../finance/budgets.ts';
+import { statementDates, statementFor, statementState } from '../finance/card.ts';
+import type { CategoryNode, CategoryTotal } from '../finance/categories.ts';
+import { addCents } from '../finance/money.ts';
 import { endOfMonth, monthFromIndex, monthIndex, monthOfDay } from '../finance/months.ts';
 import { occurrences } from '../finance/recurrences.ts';
 import type { FinanceRecurrenceSeries } from '../finance/recurrences.ts';
@@ -43,12 +64,7 @@ import {
   topExpenses as buildTopExpenses,
 } from '../finance/reports.ts';
 import type { CashFlowItem, ExpenseEntry, MonthKindTotal } from '../finance/reports.ts';
-import { createFinanceAccountsService } from './finance-accounts.ts';
-import {
-  createFinanceBudgetsService,
-  financeExpenseCategories,
-  financeExpenseTotals,
-} from './finance-budgets.ts';
+import { financeExpenseCategories } from './finance-budgets.ts';
 import { userTimeZone } from './settings.ts';
 
 /**
@@ -63,7 +79,8 @@ import { userTimeZone } from './settings.ts';
  *
  * - o mês de um gasto é o da **fatura** quando houver (`statement_month`, 2.4) e o do `day`
  *   nas demais contas; é a mesma régua do orçamento (2.6), para a barra de orçamento e o
- *   painel de gastos não discordarem;
+ *   painel de gastos não discordarem. A ocorrência de recorrência virtual segue a mesma
+ *   régua (`statementFor`), senão ela mudaria de mês ao ser materializada (REV-5-08);
  * - receita, despesa e projeção usam só lançamentos **efetivados** (2.8); previsão entra
  *   como previsão, nunca somada ao efetivado;
  * - transferência e ajuste não são receita nem despesa: o módulo puro os descarta;
@@ -73,6 +90,20 @@ import { userTimeZone } from './settings.ts';
  *   lendo `finance_recurrences` direto — o serviço de recorrências é da B3 e pode chegar
  *   depois; a ocorrência que já virou lançamento (materializada) não é contada duas vezes;
  * - nenhum valor, descrição, nome de conta ou categoria vai para log (6.3).
+ *
+ * **Custo (6.4, 5.2, 5.3 e 5.4).** Cada leitura é feita **uma vez** por chamada:
+ *
+ * - a visão geral lê os movimentos uma vez, num agregado de uma linha por conta e tipo, e
+ *   dele tira o patrimônio e os saldos das contas (não chama o serviço de contas, que
+ *   refaria a mesma agregação); lê o mês uma vez, com tipo, status e categoria, e dele tira
+ *   orçamento e receita × despesa (não chama o serviço de orçamento, que refaria a leitura);
+ * - as faturas de **todos** os cartões saem de duas consultas (compras e pagamentos), sem
+ *   uma consulta por cartão (REV-5-13);
+ * - o filtro do mês efetivo é dividido em duas partes, cada uma usando um índice: o
+ *   `statement_month` do cartão e o intervalo de `day` das demais contas. A expressão
+ *   `coalesce(statement_month, substr(day, 1, 7))` não usava índice nenhum (5.3);
+ * - o fluxo de caixa pede o saldo de partida como uma linha por conta, e não a série diária
+ *   do histórico inteiro (5.4).
  */
 
 /** Janela padrão do fluxo de caixa futuro (2.8). */
@@ -81,6 +112,13 @@ const DEFAULT_CASH_FLOW_DAYS = 90;
 const OVERVIEW_BILL_HORIZON_DAYS = 30;
 /** Faturas mostradas por cartão na visão geral: a atual e a seguinte. */
 const OVERVIEW_CARD_MONTHS = 2;
+/** Meses anteriores que a projeção usa para a despesa variável (2.8, pergunta 8). */
+const PROJECTION_HISTORY_MONTHS = 3;
+/**
+ * Até onde a ocorrência virtual pode cair antes do mês da fatura pedido: uma compra depois
+ * do fechamento, num cartão que vence antes de fechar, vence dois meses à frente (2.4).
+ */
+const OCCURRENCE_MONTH_LOOKBACK = 2;
 
 export interface FinanceReportsService {
   /** `GET /finance/reports/categories?month=`: gastos por categoria no mês (2.8). */
@@ -100,7 +138,7 @@ export interface FinanceReportsService {
 }
 
 /* ------------------------------------------------------------------------------------------------
- * Leitura de contas e agregados (2.2, 2.4, 2.8 e 6.4)
+ * Leitura de contas (2.2, 2.4 e 6.4)
  * ---------------------------------------------------------------------------------------------- */
 
 function liveAccountRows(db: CupulaDatabase, userId: string): FinanceAccountRow[] {
@@ -125,49 +163,167 @@ function accountInputOf(row: FinanceAccountRow, timeZone: string): AccountBalanc
 }
 
 /**
- * Totais de lançamentos **efetivados** até um dia, agrupados no índice
- * `(user_id, account_id, day)`: uma linha por conta, dia e tipo, nunca uma linha por
- * lançamento (6.4). A transferência aparece dos dois lados — origem e destino —, como o
- * módulo de saldo espera (`finance/balances.ts`).
+ * Ids das contas vivas, sem arquivadas: é o filtro que faz o `statement_month` do mês usar o
+ * índice por conta em vez de varrer o índice inteiro (5.3).
  */
-function movementTotals(
+function liveAccountIds(db: CupulaDatabase, userId: string): string[] {
+  return db
+    .select({ id: financeAccounts.id })
+    .from(financeAccounts)
+    .where(scoped(financeAccounts, userId))
+    .limit(LIMITS.financeAccounts)
+    .all()
+    .map((row) => row.id);
+}
+
+/**
+ * Item de `GET /finance/accounts` a partir do saldo do dia: a mesma montagem do serviço de
+ * contas (2.2 e 2.4), que aqui não é chamado para não refazer a agregação de movimentos
+ * (5.2). A conta arquivada fica de fora da lista, como lá.
+ */
+function accountOf(
+  row: FinanceAccountRow,
+  input: AccountBalanceInput,
+  balanceCents: number,
+): FinanceAccount {
+  const debt = row.kind === 'credit_card' ? cardDebtFromBalance(input, balanceCents) : null;
+  return {
+    id: row.id,
+    name: row.name,
+    kind: row.kind,
+    openingBalanceCents: row.openingBalanceCents,
+    openingDay: row.openingDay,
+    balanceCents,
+    color: row.color,
+    icon: row.icon,
+    closingDay: row.closingDay,
+    dueDay: row.dueDay,
+    creditLimitCents: row.creditLimitCents,
+    debtCents: debt?.debtCents ?? null,
+    availableCents: debt?.availableCents ?? null,
+    csvMapping: row.csvMapping ?? null,
+    archivedAt: row.archivedAt,
+    pageId: row.pageId,
+    position: row.position,
+    revision: row.revision,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+/* ------------------------------------------------------------------------------------------------
+ * Agregados de movimentos (2.2, 2.8, 5.4 e 6.4)
+ * ---------------------------------------------------------------------------------------------- */
+
+/**
+ * Faixa de dias de cada conta no agregado: só o que a conta existia para receber — do dia de
+ * abertura em diante (2.2). Vem de um `JOIN` com `finance_accounts`, e não de um `OR` por
+ * conta: o `OR` faz o planejador varrer a tabela inteira a cada consulta, enquanto o join deixa
+ * a varredura por faixa no índice `(user_id, conta, dia)`.
+ */
+function openingDayOf() {
+  return gte(financeTransactions.day, financeAccounts.openingDay);
+}
+
+/** Tipo de um lançamento somado no agregado por conta (2.2). */
+type SignedKind = 'income' | 'expense' | 'adjustment' | 'transfer';
+
+/**
+ * As quatro somas de um grupo, por tipo: é o agregado que o módulo de saldo consome. A
+ * transferência sai só do lado da origem; o destino vem de uma leitura própria, como em
+ * `movementTotals` do serviço de contas.
+ */
+interface KindSums {
+  readonly accountId: string;
+  readonly incomeCents: number;
+  readonly expenseCents: number;
+  readonly adjustmentCents: number;
+  readonly transferCents: number;
+}
+
+/** Uma linha por conta e tipo, no formato do módulo de saldo e **sem** o dia (5.4). */
+function accountMovementTotalsOf(sums: KindSums): AccountMovementTotal[] {
+  const totals: AccountMovementTotal[] = [];
+  const add = (kind: SignedKind, side: MovementSide, totalCents: number): void => {
+    if (totalCents !== 0) {
+      totals.push({ accountId: sums.accountId, kind, side, totalCents });
+    }
+  };
+  add('income', 'single', sums.incomeCents);
+  add('expense', 'single', sums.expenseCents);
+  add('adjustment', 'single', sums.adjustmentCents);
+  add('transfer', 'origin', sums.transferCents);
+  return totals;
+}
+
+/**
+ * Varredura sequencial dos lançamentos efetivados até um dia, agrupada por conta (e por mês,
+ * na série do patrimônio). `NOT INDEXED` é de propósito: a consulta soma o histórico inteiro de
+ * todas as contas, então o caminho por índice — o de conta e dia, que o planejador escolhe por
+ * causa do `IN` — acrescenta uma busca na tabela por linha só para ler `status` e
+ * `amount_cents`. Medido no bench com 50 mil lançamentos: 74 ms (p50) na varredura sequencial
+ * contra 155 ms pelo índice (5.4). O corte no `openingDay` de cada conta (2.2) vai na própria
+ * varredura; o do arquivamento não precisa dela: a conta arquivada antes do dia pedido não soma
+ * (o módulo puro a descarta) e, depois dele, nenhum movimento da janela fica de fora.
+ */
+function scanMovementGroups(
   db: CupulaDatabase,
   userId: string,
-  accountIds: readonly string[],
+  accounts: readonly AccountBalanceInput[],
   toDay: string,
-): MovementTotal[] {
-  if (accountIds.length === 0) {
+  byMonth: boolean,
+): (KindSums & { readonly month: string | null })[] {
+  const openings = sql.join(
+    accounts.map((account) => sql`when ${account.accountId} then ${account.openingDay}`),
+    sql` `,
+  );
+  const ids = sql.join(
+    accounts.map((account) => sql`${account.accountId}`),
+    sql`, `,
+  );
+  const month = byMonth ? sql`substr(day, 1, 7)` : sql`null`;
+  return db.all<KindSums & { month: string | null }>(sql`
+    select account_id as "accountId",
+      ${month} as month,
+      coalesce(sum(case when kind = 'income' then amount_cents else 0 end), 0) as "incomeCents",
+      coalesce(sum(case when kind = 'expense' then amount_cents else 0 end), 0) as "expenseCents",
+      coalesce(sum(case when kind = 'adjustment' then amount_cents else 0 end), 0) as "adjustmentCents",
+      coalesce(sum(case when kind = 'transfer' then amount_cents else 0 end), 0) as "transferCents"
+    from finance_transactions not indexed
+    where user_id = ${userId}
+      and deleted_at is null
+      and status = 'cleared'
+      and day <= ${toDay}
+      and account_id in (${ids})
+      and day >= (case account_id ${openings} else '9999-12-31' end)
+    group by account_id${byMonth ? sql`, substr(day, 1, 7)` : sql``}
+  `);
+}
+
+/**
+ * Totais **efetivados** até um dia, uma linha por conta e tipo (6.4 e 5.4): o saldo de um dia
+ * sem a série diária, que é tudo o que a visão geral e o saldo de partida do fluxo de caixa
+ * precisam. A transferência aparece dos dois lados — origem e destino —, como o módulo de
+ * saldo espera (`finance/balances.ts`).
+ */
+function movementTotalsByAccount(
+  db: CupulaDatabase,
+  userId: string,
+  accounts: readonly AccountBalanceInput[],
+  toDay: string,
+): AccountMovementTotal[] {
+  if (accounts.length === 0) {
     return [];
   }
-  const ids = [...accountIds];
-  const total = sql<number>`coalesce(sum(${financeTransactions.amountCents}), 0)`;
-
-  const single = db
-    .select({
-      accountId: financeTransactions.accountId,
-      day: financeTransactions.day,
-      kind: financeTransactions.kind,
-      totalCents: total,
-    })
-    .from(financeTransactions)
-    .where(
-      and(
-        scoped(financeTransactions, userId),
-        eq(financeTransactions.status, 'cleared'),
-        lte(financeTransactions.day, toDay),
-        inArray(financeTransactions.accountId, ids),
-      ),
-    )
-    .groupBy(financeTransactions.accountId, financeTransactions.day, financeTransactions.kind)
-    .all();
+  const ids = accounts.map((account) => account.accountId);
 
   const incoming = db
     .select({
       accountId: financeTransactions.transferAccountId,
-      day: financeTransactions.day,
-      totalCents: total,
+      totalCents: sql<number>`coalesce(sum(${financeTransactions.amountCents}), 0)`,
     })
     .from(financeTransactions)
+    .innerJoin(financeAccounts, eq(financeAccounts.id, financeTransactions.transferAccountId))
     .where(
       and(
         scoped(financeTransactions, userId),
@@ -175,29 +331,85 @@ function movementTotals(
         eq(financeTransactions.kind, 'transfer'),
         lte(financeTransactions.day, toDay),
         inArray(financeTransactions.transferAccountId, ids),
+        openingDayOf(),
       ),
     )
-    .groupBy(financeTransactions.transferAccountId, financeTransactions.day)
+    .groupBy(financeTransactions.transferAccountId)
     .all();
 
-  const movements: MovementTotal[] = [];
-  for (const row of single) {
-    const side: MovementSide = row.kind === 'transfer' ? 'origin' : 'single';
-    movements.push({
+  const totals: AccountMovementTotal[] = [];
+  for (const group of scanMovementGroups(db, userId, accounts, toDay, false)) {
+    totals.push(...accountMovementTotalsOf(group));
+  }
+  for (const row of incoming) {
+    if (row.accountId === null || row.totalCents === 0) {
+      continue;
+    }
+    totals.push({
       accountId: row.accountId,
-      day: row.day,
-      kind: row.kind,
-      side,
+      kind: 'transfer',
+      side: 'destination',
       totalCents: row.totalCents,
     });
   }
+  return totals;
+}
+
+/**
+ * Totais **efetivados** até um dia, uma linha por conta, **mês** e tipo: a série que a
+ * evolução do patrimônio precisa, mas no mês em vez do dia (5.7). O dia do grupo é o último
+ * do mês, então a fotografia do fim do mês vê exatamente o que entrou nele.
+ */
+function monthlyMovementTotals(
+  db: CupulaDatabase,
+  userId: string,
+  accounts: readonly AccountBalanceInput[],
+  toDay: string,
+): MovementTotal[] {
+  if (accounts.length === 0) {
+    return [];
+  }
+  const ids = accounts.map((account) => account.accountId);
+  const monthOfTransactionDay = sql<string>`substr(${financeTransactions.day}, 1, 7)`;
+
+  const incoming = db
+    .select({
+      accountId: financeTransactions.transferAccountId,
+      month: monthOfTransactionDay,
+      totalCents: sql<number>`coalesce(sum(${financeTransactions.amountCents}), 0)`,
+    })
+    .from(financeTransactions)
+    .innerJoin(financeAccounts, eq(financeAccounts.id, financeTransactions.transferAccountId))
+    .where(
+      and(
+        scoped(financeTransactions, userId),
+        eq(financeTransactions.status, 'cleared'),
+        eq(financeTransactions.kind, 'transfer'),
+        lte(financeTransactions.day, toDay),
+        inArray(financeTransactions.transferAccountId, ids),
+        openingDayOf(),
+      ),
+    )
+    .groupBy(financeTransactions.transferAccountId, monthOfTransactionDay)
+    .all();
+
+  const movements: MovementTotal[] = [];
+  for (const group of scanMovementGroups(db, userId, accounts, toDay, true)) {
+    if (group.month === null) {
+      continue;
+    }
+    const day = endOfMonth(group.month);
+    for (const total of accountMovementTotalsOf(group)) {
+      movements.push({ ...total, day });
+    }
+  }
   for (const row of incoming) {
-    if (row.accountId === null) {
+    if (row.accountId === null || row.totalCents === 0) {
       continue;
     }
     movements.push({
       accountId: row.accountId,
-      day: row.day,
+      day: endOfMonth(row.month),
       kind: 'transfer',
       side: 'destination',
       totalCents: row.totalCents,
@@ -206,79 +418,256 @@ function movementTotals(
   return movements;
 }
 
+/* ------------------------------------------------------------------------------------------------
+ * Agregados do mês efetivo (2.4, 2.6, 2.8 e 5.3)
+ * ---------------------------------------------------------------------------------------------- */
+
 /**
- * Mês efetivo de um lançamento no painel: o da fatura quando a coluna existe (`AAAA-MM`) e o
- * do dia nas demais contas (2.4 e 2.6).
+ * Soma de um tipo (e status) num mês, como o banco entrega (agregado). O `month` é sempre o
+ * mês efetivo — o da fatura quando houver —, que é a régua do orçamento e dos painéis.
  */
-function effectiveMonthExpression() {
-  return sql<string>`coalesce(${financeTransactions.statementMonth}, substr(${financeTransactions.day}, 1, 7))`;
+interface MonthKindStatusTotal {
+  readonly month: string;
+  readonly kind: FinanceTransactionKind;
+  readonly status: FinanceStatus;
+  readonly totalCents: number;
 }
 
-/** Receita e despesa **efetivadas** por mês, já com o mês da fatura (2.8). */
+/**
+ * Receita e despesa por mês da janela, com o status: o mesmo agregado serve ao efetivado
+ * (painel e projeção) e ao previsto (projeção). A leitura vai em **duas partes**, cada uma
+ * com o índice que tem (5.3):
+ *
+ * - cartão: `statement_month` entre os meses, pelo índice
+ *   `(user_id, account_id, statement_month)` — com as contas no `IN`, o planejador faz uma
+ *   busca por conta e mês em vez de varrer o índice inteiro;
+ * - demais contas: `statement_month IS NULL` e `day` no intervalo, pelo índice
+ *   `(user_id, day)`.
+ *
+ * A expressão `coalesce(statement_month, substr(day, 1, 7))` não usava índice nenhum.
+ */
 function monthKindTotals(
   db: CupulaDatabase,
   userId: string,
+  accountIds: readonly string[],
   fromMonth: string,
   toMonth: string,
-): MonthKindTotal[] {
-  const expression = effectiveMonthExpression();
-  return db
+): MonthKindStatusTotal[] {
+  const total = sql<number>`coalesce(sum(${financeTransactions.amountCents}), 0)`;
+  const monthOfTransactionDay = sql<string>`substr(${financeTransactions.day}, 1, 7)`;
+
+  const cardRows = db
     .select({
-      month: expression,
+      month: financeTransactions.statementMonth,
       kind: financeTransactions.kind,
-      totalCents: sql<number>`coalesce(sum(${financeTransactions.amountCents}), 0)`,
+      status: financeTransactions.status,
+      totalCents: total,
     })
     .from(financeTransactions)
     .where(
       and(
         scoped(financeTransactions, userId),
-        eq(financeTransactions.status, 'cleared'),
         inArray(financeTransactions.kind, ['income', 'expense']),
-        sql`${expression} >= ${fromMonth} and ${expression} <= ${toMonth}`,
+        inArray(financeTransactions.accountId, [...accountIds]),
+        gte(financeTransactions.statementMonth, fromMonth),
+        lte(financeTransactions.statementMonth, toMonth),
       ),
     )
-    .groupBy(expression, financeTransactions.kind)
-    .all()
-    .map((row) => ({ month: row.month, kind: row.kind, totalCents: row.totalCents }));
+    .groupBy(
+      financeTransactions.statementMonth,
+      financeTransactions.kind,
+      financeTransactions.status,
+    )
+    .all();
+
+  const dayRows = db
+    .select({
+      month: monthOfTransactionDay,
+      kind: financeTransactions.kind,
+      status: financeTransactions.status,
+      totalCents: total,
+    })
+    .from(financeTransactions)
+    .where(
+      and(
+        scoped(financeTransactions, userId),
+        inArray(financeTransactions.kind, ['income', 'expense']),
+        isNull(financeTransactions.statementMonth),
+        gte(financeTransactions.day, `${fromMonth}-01`),
+        lte(financeTransactions.day, endOfMonth(toMonth)),
+      ),
+    )
+    .groupBy(monthOfTransactionDay, financeTransactions.kind, financeTransactions.status)
+    .all();
+
+  const totals: MonthKindStatusTotal[] = [];
+  for (const row of [...cardRows, ...dayRows]) {
+    if (row.month === null) {
+      continue;
+    }
+    totals.push({
+      month: row.month,
+      kind: row.kind,
+      status: row.status,
+      totalCents: row.totalCents,
+    });
+  }
+  return totals;
 }
 
-/** Receita e despesa **previstas** do mês, pela mesma régua de mês (2.8). */
-function plannedKindTotals(
+/** Soma de um tipo num mês, com todos os status (orçamento) ou só o efetivado (painel). */
+function monthKindTotal(
+  totals: readonly MonthKindStatusTotal[],
+  month: string,
+  kind: 'income' | 'expense',
+  status?: FinanceStatus,
+): number {
+  let total = 0;
+  for (const entry of totals) {
+    if (entry.month !== month || entry.kind !== kind) {
+      continue;
+    }
+    if (status !== undefined && entry.status !== status) {
+      continue;
+    }
+    total = addCents(total, entry.totalCents);
+  }
+  return total;
+}
+
+/** Despesa por categoria no mês efetivo, já no formato do módulo puro (2.6 e 2.8). */
+interface MonthCategoryTotal {
+  readonly kind: FinanceTransactionKind;
+  readonly status: FinanceStatus;
+  readonly categoryId: string | null;
+  readonly totalCents: number;
+}
+
+/**
+ * Lançamentos do mês agrupados por tipo, status e categoria, em duas partes indexadas como
+ * `monthKindTotals` (5.3). É a leitura única de que a visão geral tira o orçamento (despesa
+ * por categoria, efetivada e prevista) e a receita × despesa efetivada (5.2).
+ */
+function monthCategoryTotals(
   db: CupulaDatabase,
   userId: string,
+  accountIds: readonly string[],
   month: string,
-): { readonly incomeCents: number; readonly expenseCents: number } {
-  const expression = effectiveMonthExpression();
-  const rows = db
+): MonthCategoryTotal[] {
+  const total = sql<number>`coalesce(sum(${financeTransactions.amountCents}), 0)`;
+  const monthOfTransactionDay = sql<string>`substr(${financeTransactions.day}, 1, 7)`;
+
+  const cardRows = db
     .select({
       kind: financeTransactions.kind,
-      totalCents: sql<number>`coalesce(sum(${financeTransactions.amountCents}), 0)`,
+      status: financeTransactions.status,
+      categoryId: financeTransactions.categoryId,
+      totalCents: total,
     })
     .from(financeTransactions)
     .where(
       and(
         scoped(financeTransactions, userId),
-        eq(financeTransactions.status, 'planned'),
         inArray(financeTransactions.kind, ['income', 'expense']),
-        sql`${expression} = ${month}`,
+        inArray(financeTransactions.accountId, [...accountIds]),
+        eq(financeTransactions.statementMonth, month),
       ),
     )
-    .groupBy(financeTransactions.kind)
+    .groupBy(financeTransactions.kind, financeTransactions.status, financeTransactions.categoryId)
     .all();
-  let incomeCents = 0;
-  let expenseCents = 0;
-  for (const row of rows) {
-    if (row.kind === 'income') {
-      incomeCents = addCents(incomeCents, row.totalCents);
-    } else {
-      expenseCents = addCents(expenseCents, row.totalCents);
-    }
-  }
-  return { incomeCents, expenseCents };
+
+  const dayRows = db
+    .select({
+      kind: financeTransactions.kind,
+      status: financeTransactions.status,
+      categoryId: financeTransactions.categoryId,
+      totalCents: total,
+    })
+    .from(financeTransactions)
+    .where(
+      and(
+        scoped(financeTransactions, userId),
+        inArray(financeTransactions.kind, ['income', 'expense']),
+        isNull(financeTransactions.statementMonth),
+        gte(financeTransactions.day, `${month}-01`),
+        lte(financeTransactions.day, endOfMonth(month)),
+      ),
+    )
+    .groupBy(
+      monthOfTransactionDay,
+      financeTransactions.kind,
+      financeTransactions.status,
+      financeTransactions.categoryId,
+    )
+    .all();
+
+  return [...cardRows, ...dayRows].map((row) => ({
+    kind: row.kind,
+    status: row.status,
+    categoryId: row.categoryId,
+    totalCents: row.totalCents,
+  }));
 }
 
-function kindTotal(totals: readonly MonthKindTotal[], kind: 'income' | 'expense'): number {
-  return sumCents(totals.filter((total) => total.kind === kind).map((total) => total.totalCents));
+/**
+ * Despesa por categoria no mês efetivo, para o módulo puro do orçamento e o painel de gastos
+ * (2.6 e 2.8). `status` escolhe entre incluir os previstos (orçamento) ou só o efetivado.
+ */
+function monthExpenseTotals(
+  rows: readonly MonthCategoryTotal[],
+  status?: FinanceStatus,
+): CategoryTotal[] {
+  const byCategory = new Map<string, number>();
+  for (const row of rows) {
+    if (row.kind !== 'expense' || row.categoryId === null) {
+      continue;
+    }
+    if (status !== undefined && row.status !== status) {
+      continue;
+    }
+    byCategory.set(row.categoryId, addCents(byCategory.get(row.categoryId) ?? 0, row.totalCents));
+  }
+  return [...byCategory].map(([categoryId, totalCents]) => ({ categoryId, totalCents }));
+}
+
+/* ------------------------------------------------------------------------------------------------
+ * Orçamento (2.6) — leitura direta, sem depender do serviço da B4
+ * ---------------------------------------------------------------------------------------------- */
+
+function liveBudgetRules(db: CupulaDatabase, userId: string): BudgetRule[] {
+  return db
+    .select()
+    .from(financeBudgets)
+    .where(scoped(financeBudgets, userId))
+    .all()
+    .map((row) => ({
+      categoryId: row.categoryId,
+      month: row.month,
+      startMonth: row.startMonth,
+      amountCents: row.amountCents,
+    }));
+}
+
+/**
+ * Painel do orçamento do mês a partir do gasto já lido (2.6): a regra do painel é do módulo
+ * puro `budgetMonth`, e o padrão e o ajuste de cada categoria saem de `effectiveBudget` sobre
+ * as mesmas regras — a leitura que o serviço de orçamento faria, sem repetir a agregação de
+ * despesa (5.2).
+ */
+function budgetItemsOf(
+  month: string,
+  categories: readonly CategoryNode[],
+  rules: readonly BudgetRule[],
+  totals: readonly CategoryTotal[],
+): FinanceOverview['budgets'] {
+  const view = budgetMonth({ month, categories, rules, totals });
+  const defaults = rules.filter((rule) => rule.month === null);
+  const adjustments = rules.filter((rule) => rule.month === month);
+  return view.items.map((item) => ({
+    ...item,
+    defaultCents: effectiveBudget(defaults, item.categoryId, month),
+    monthCents: effectiveBudget(adjustments, item.categoryId, month),
+  }));
 }
 
 /* ------------------------------------------------------------------------------------------------
@@ -294,7 +683,8 @@ interface PendingOccurrence {
  * Ocorrências **virtuais** no intervalo, ou seja, as que ainda não viraram lançamento (2.5).
  * A expansão é do módulo puro `finance/recurrences.ts`; a materializada (mesmo
  * `recurrence_id` e `occurrence_day`) sai da lista, porque já está nos agregados do banco —
- * contá-la de novo inflaria a projeção e o fluxo de caixa.
+ * contá-la de novo inflaria a projeção e o fluxo de caixa. A conferência do que já foi
+ * materializado usa o índice único `(recurrence_id, occurrence_day)` das séries lidas.
  */
 function pendingOccurrences(
   db: CupulaDatabase,
@@ -319,21 +709,25 @@ function pendingOccurrences(
     return [];
   }
 
-  const materializedRows = db
-    .select({
-      recurrenceId: financeTransactions.recurrenceId,
-      occurrenceDay: financeTransactions.occurrenceDay,
-    })
-    .from(financeTransactions)
-    .where(
-      and(
-        scoped(financeTransactions, ctx.userId),
-        isNotNull(financeTransactions.recurrenceId),
-        gte(financeTransactions.occurrenceDay, from),
-        lte(financeTransactions.occurrenceDay, to),
-      ),
-    )
-    .all();
+  // `INDEXED BY`: sem estatísticas (`ANALYZE`) o planejador escolhe `page_idx`, varre os 50
+  // mil lançamentos e ignora o índice único `(recurrence_id, occurrence_day)` — a diferença
+  // medida é de 135 ms para 0,1 ms. A consulta continua escopada por dono e pelo par da
+  // série; o índice só diz por onde começar.
+  const materializedRows = db.all<{
+    recurrenceId: string | null;
+    occurrenceDay: string | null;
+  }>(sql`
+    select recurrence_id as "recurrenceId", occurrence_day as "occurrenceDay"
+    from finance_transactions indexed by finance_transactions_recurrence_uq
+    where user_id = ${ctx.userId}
+      and deleted_at is null
+      and recurrence_id in (${sql.join(
+        rows.map((row) => sql`${row.id}`),
+        sql`, `,
+      )})
+      and occurrence_day >= ${from}
+      and occurrence_day <= ${to}
+  `);
   const materialized = new Set<string>();
   for (const row of materializedRows) {
     if (row.recurrenceId !== null && row.occurrenceDay !== null) {
@@ -361,8 +755,24 @@ function pendingOccurrences(
   return pending;
 }
 
+/**
+ * Mês efetivo de uma ocorrência virtual (2.4): o da fatura quando a conta é cartão — a mesma
+ * conta de `statementFor` que o lançamento materializado recebe —, e o do dia nas demais
+ * contas. Sem isso a ocorrência muda de mês no dia em que é materializada (REV-5-08).
+ */
+function occurrenceMonth(
+  entry: PendingOccurrence,
+  cardsById: ReadonlyMap<string, FinanceAccountRow>,
+): string {
+  const card = cardsById.get(entry.recurrence.accountId);
+  if (card === undefined || card.closingDay === null || card.dueDay === null) {
+    return monthOfDay(entry.day);
+  }
+  return statementFor(entry.day, card.closingDay, card.dueDay);
+}
+
 /* ------------------------------------------------------------------------------------------------
- * Faturas (2.4) — totais por mês para o fluxo de caixa e a visão geral
+ * Faturas (2.4) — totais por cartão e mês numa leitura só
  * ---------------------------------------------------------------------------------------------- */
 
 interface StatementTotals {
@@ -370,63 +780,93 @@ interface StatementTotals {
   readonly paidByMonth: Map<string, number>;
 }
 
+/**
+ * Totais de compras e pagamentos de fatura por cartão e mês (2.4), em **duas** consultas para
+ * todos os cartões juntos (REV-5-13): compras pelo índice `(user_id, account_id,
+ * statement_month)` e pagamentos pelo de transferências. O serviço emitia duas consultas por
+ * cartão, o que crescia com o número de cartões.
+ */
 function statementTotals(
   db: CupulaDatabase,
   userId: string,
-  cardId: string,
+  cardIds: readonly string[],
   fromMonth: string,
   toMonth: string,
-): StatementTotals {
+): Map<string, StatementTotals> {
+  const byCard = new Map<string, { total: Map<string, number>; paid: Map<string, number> }>();
+  if (cardIds.length === 0) {
+    return new Map();
+  }
+  const ids = [...cardIds];
+  for (const id of ids) {
+    byCard.set(id, { total: new Map(), paid: new Map() });
+  }
+  const total = sql<number>`coalesce(sum(${financeTransactions.amountCents}), 0)`;
+
   const purchases = db
     .select({
+      accountId: financeTransactions.accountId,
       month: financeTransactions.statementMonth,
-      totalCents: sql<number>`coalesce(sum(${financeTransactions.amountCents}), 0)`,
+      totalCents: total,
     })
     .from(financeTransactions)
     .where(
       and(
         scoped(financeTransactions, userId),
-        eq(financeTransactions.accountId, cardId),
+        inArray(financeTransactions.accountId, ids),
         eq(financeTransactions.kind, 'expense'),
         gte(financeTransactions.statementMonth, fromMonth),
         lte(financeTransactions.statementMonth, toMonth),
       ),
     )
-    .groupBy(financeTransactions.statementMonth)
+    .groupBy(financeTransactions.accountId, financeTransactions.statementMonth)
     .all();
 
   const payments = db
     .select({
+      accountId: financeTransactions.transferAccountId,
       month: financeTransactions.statementMonth,
-      totalCents: sql<number>`coalesce(sum(${financeTransactions.amountCents}), 0)`,
+      totalCents: total,
     })
     .from(financeTransactions)
     .where(
       and(
         scoped(financeTransactions, userId),
-        eq(financeTransactions.transferAccountId, cardId),
+        inArray(financeTransactions.transferAccountId, ids),
         eq(financeTransactions.kind, 'transfer'),
         eq(financeTransactions.status, 'cleared'),
         gte(financeTransactions.statementMonth, fromMonth),
         lte(financeTransactions.statementMonth, toMonth),
       ),
     )
-    .groupBy(financeTransactions.statementMonth)
+    .groupBy(financeTransactions.transferAccountId, financeTransactions.statementMonth)
     .all();
 
-  const totalByMonth = new Map<string, number>();
   for (const row of purchases) {
-    if (row.month !== null) {
-      totalByMonth.set(row.month, row.totalCents);
+    if (row.month === null) {
+      continue;
     }
+    byCard.get(row.accountId)?.total.set(row.month, row.totalCents);
   }
-  const paidByMonth = new Map<string, number>();
   for (const row of payments) {
-    if (row.month !== null) {
-      paidByMonth.set(row.month, row.totalCents);
+    if (row.accountId === null || row.month === null) {
+      continue;
     }
+    byCard.get(row.accountId)?.paid.set(row.month, row.totalCents);
   }
-  return { totalByMonth, paidByMonth };
+
+  const totals = new Map<string, StatementTotals>();
+  for (const [id, entry] of byCard) {
+    totals.set(id, { totalByMonth: entry.total, paidByMonth: entry.paid });
+  }
+  return totals;
+}
+
+/** Cartões com fechamento e vencimento, que são os únicos que têm fatura (2.4). */
+function statementCardsOf(cards: readonly FinanceAccountRow[]): FinanceAccountRow[] {
+  return cards.filter(
+    (card) => card.kind === 'credit_card' && card.closingDay !== null && card.dueDay !== null,
+  );
 }
 
 function statementSummaryOf(
@@ -464,19 +904,34 @@ function cardStatementDues(
   const dues: { day: string; amountCents: number }[] = [];
   const firstMonth = monthOfDay(from);
   const lastMonth = monthOfDay(to);
-  for (const card of cards) {
-    if (card.kind !== 'credit_card' || card.closingDay === null || card.dueDay === null) {
+  const statementCards = statementCardsOf(cards);
+  if (statementCards.length === 0) {
+    return dues;
+  }
+  // Uma leitura para todos os cartões, e não duas por cartão (REV-5-13).
+  const totals = statementTotals(
+    db,
+    userId,
+    statementCards.map((card) => card.id),
+    firstMonth,
+    lastMonth,
+  );
+  for (const card of statementCards) {
+    if (card.closingDay === null || card.dueDay === null) {
       continue;
     }
-    const totals = statementTotals(db, userId, card.id, firstMonth, lastMonth);
+    const cardTotals = totals.get(card.id);
+    if (cardTotals === undefined) {
+      continue;
+    }
     for (let index = monthIndex(firstMonth); index <= monthIndex(lastMonth); index += 1) {
       const month = monthFromIndex(index);
       const dates = statementDates(month, card.closingDay, card.dueDay);
       if (dates.dueDate < from || dates.dueDate > to) {
         continue;
       }
-      const totalCents = totals.totalByMonth.get(month) ?? 0;
-      const paidCents = totals.paidByMonth.get(month) ?? 0;
+      const totalCents = cardTotals.totalByMonth.get(month) ?? 0;
+      const paidCents = cardTotals.paidByMonth.get(month) ?? 0;
       const outstandingCents = totalCents - paidCents;
       if (outstandingCents > 0) {
         dues.push({ day: dates.dueDate, amountCents: outstandingCents });
@@ -492,54 +947,18 @@ function cardStatementDues(
 
 export function createFinanceReportsService(core: Core): FinanceReportsService {
   const { db } = core;
-  // `overview()` compõe os painéis com os mesmos serviços que as rotas usam: saldo das
-  // contas e orçamento do mês. As fábricas são idempotentes quanto ao registro do desfazer.
-  const accountsService = createFinanceAccountsService(core);
-  const budgetsService = createFinanceBudgetsService(core);
 
   function clockOf(ctx: Ctx): { today: string; timeZone: string } {
     const timeZone = userTimeZone(db, ctx.userId);
     return { today: formatDay(ctx.now(), timeZone), timeZone };
   }
 
-  function accountsOf(ctx: Ctx): {
-    rows: FinanceAccountRow[];
-    inputs: AccountBalanceInput[];
-    timeZone: string;
-  } {
-    const { timeZone } = clockOf(ctx);
-    const rows = liveAccountRows(db, ctx.userId);
-    return { rows, inputs: rows.map((row) => accountInputOf(row, timeZone)), timeZone };
-  }
-
-  /** Histórico completo de despesa **efetivada** dos meses anteriores completos (2.8). */
-  function variableHistory(
+  function accountsOf(
     ctx: Ctx,
-    month: string,
-  ): { readonly month: string; readonly totalCents: number }[] {
-    const current = monthIndex(month);
-    const firstIndex = Math.max(current - 3, monthIndex('1000-01'));
-    if (firstIndex >= current) {
-      return [];
-    }
-    const months: string[] = [];
-    for (let index = firstIndex; index < current; index += 1) {
-      months.push(monthFromIndex(index));
-    }
-    const first = months[0];
-    const last = months[months.length - 1];
-    if (first === undefined || last === undefined) {
-      return [];
-    }
-    const totals = monthKindTotals(db, ctx.userId, first, last);
-    const byMonth = new Map<string, number>();
-    for (const total of totals) {
-      if (total.kind !== 'expense') {
-        continue;
-      }
-      byMonth.set(total.month, addCents(byMonth.get(total.month) ?? 0, total.totalCents));
-    }
-    return months.map((entry) => ({ month: entry, totalCents: byMonth.get(entry) ?? 0 }));
+    timeZone: string,
+  ): { rows: FinanceAccountRow[]; inputs: AccountBalanceInput[] } {
+    const rows = liveAccountRows(db, ctx.userId);
+    return { rows, inputs: rows.map((row) => accountInputOf(row, timeZone)) };
   }
 
   return {
@@ -548,9 +967,10 @@ export function createFinanceReportsService(core: Core): FinanceReportsService {
       const categories = financeExpenseCategories(db, ctx.userId);
       const known = new Set(categories.map((category) => category.categoryId));
       // Painel de gastos mostra só o que foi **efetivado** (2.8); previsão é a projeção.
-      const totals = financeExpenseTotals(db, ctx.userId, month, 'cleared').filter((total) =>
-        known.has(total.categoryId),
-      );
+      const totals = monthExpenseTotals(
+        monthCategoryTotals(db, ctx.userId, liveAccountIds(db, ctx.userId), month),
+        'cleared',
+      ).filter((total) => known.has(total.categoryId));
       const report = spendingByCategory({ month, categories, totals });
       return {
         month: report.month,
@@ -582,21 +1002,27 @@ export function createFinanceReportsService(core: Core): FinanceReportsService {
       if (first === undefined || last === undefined) {
         throw new ValidationError('O painel de receita e despesa precisa de ao menos um mês.');
       }
-      const report = incomeExpenseByMonth({
-        months,
-        totals: monthKindTotals(db, ctx.userId, first, last),
-      });
+      const totals: MonthKindTotal[] = monthKindTotals(
+        db,
+        ctx.userId,
+        liveAccountIds(db, ctx.userId),
+        first,
+        last,
+      )
+        .filter((total) => total.status === 'cleared')
+        .map((total) => ({
+          month: total.month,
+          kind: total.kind,
+          totalCents: total.totalCents,
+        }));
+      const report = incomeExpenseByMonth({ months, totals });
       return { items: report.items.map((item) => ({ ...item })) };
     },
 
     netWorth(ctx, query) {
-      const { rows, inputs } = accountsOf(ctx);
-      const movements = movementTotals(
-        db,
-        ctx.userId,
-        rows.map((row) => row.id),
-        endOfMonth(query.to),
-      );
+      const { timeZone } = clockOf(ctx);
+      const { inputs } = accountsOf(ctx, timeZone);
+      const movements = monthlyMovementTotals(db, ctx.userId, inputs, endOfMonth(query.to));
       const report = netWorthReport({
         accounts: inputs,
         movements,
@@ -609,26 +1035,66 @@ export function createFinanceReportsService(core: Core): FinanceReportsService {
     monthProjection(ctx, query) {
       const { today, timeZone } = clockOf(ctx);
       const month = query.month ?? monthOfDay(today);
-      monthIndex(month);
-      const cleared = monthKindTotals(db, ctx.userId, month, month);
-      const planned = plannedKindTotals(db, ctx.userId, month);
+      const current = monthIndex(month);
+      const { rows } = accountsOf(ctx, timeZone);
+      const cardsById = new Map(rows.map((row) => [row.id, row]));
+
+      // Efetivado e previsto do mês e a despesa efetivada dos meses anteriores completos saem
+      // da mesma leitura, em duas partes indexadas (5.3).
+      const firstHistory = Math.max(current - PROJECTION_HISTORY_MONTHS, monthIndex('1000-01'));
+      const totals = monthKindTotals(
+        db,
+        ctx.userId,
+        rows.map((row) => row.id),
+        monthFromIndex(firstHistory),
+        month,
+      );
+
+      // Ocorrências virtuais: a janela começa antes do mês porque uma compra no cartão entra
+      // no mês da fatura, que pode ser até dois meses depois do dia (2.4 e REV-5-08).
+      const occurrenceStart = monthFromIndex(Math.max(current - OCCURRENCE_MONTH_LOOKBACK, 0));
       let occurrenceIncome = 0;
       let occurrenceExpense = 0;
-      for (const entry of pendingOccurrences(db, ctx, timeZone, `${month}-01`, endOfMonth(month))) {
+      for (const entry of pendingOccurrences(
+        db,
+        ctx,
+        timeZone,
+        `${occurrenceStart}-01`,
+        endOfMonth(month),
+      )) {
+        if (occurrenceMonth(entry, cardsById) !== month) {
+          continue;
+        }
         if (entry.recurrence.kind === 'income') {
           occurrenceIncome = addCents(occurrenceIncome, entry.recurrence.amountCents);
         } else if (entry.recurrence.kind === 'expense') {
           occurrenceExpense = addCents(occurrenceExpense, entry.recurrence.amountCents);
         }
       }
+
+      const history: { month: string; totalCents: number }[] = [];
+      for (let index = firstHistory; index < current; index += 1) {
+        const historyMonth = monthFromIndex(index);
+        history.push({
+          month: historyMonth,
+          totalCents: monthKindTotal(totals, historyMonth, 'expense', 'cleared'),
+        });
+      }
+
       return buildMonthProjection({
         month,
         today,
-        incomeCents: kindTotal(cleared, 'income'),
-        expenseCents: kindTotal(cleared, 'expense'),
-        plannedIncomeCents: addCents(planned.incomeCents, occurrenceIncome),
-        plannedExpenseCents: addCents(planned.expenseCents, occurrenceExpense),
-        variableExpenseByMonth: variableHistory(ctx, month),
+        incomeCents: monthKindTotal(totals, month, 'income', 'cleared'),
+        expenseCents: monthKindTotal(totals, month, 'expense', 'cleared'),
+        plannedIncomeCents: addCents(
+          monthKindTotal(totals, month, 'income', 'planned'),
+          occurrenceIncome,
+        ),
+        plannedExpenseCents: addCents(
+          monthKindTotal(totals, month, 'expense', 'planned'),
+          occurrenceExpense,
+        ),
+        variableExpenseByMonth: history,
       });
     },
 
@@ -684,13 +1150,10 @@ export function createFinanceReportsService(core: Core): FinanceReportsService {
       const { today, timeZone } = clockOf(ctx);
       const from = query.from ?? today;
       const to = query.to ?? addDays(today, DEFAULT_CASH_FLOW_DAYS - 1);
-      const { rows, inputs } = accountsOf(ctx);
-      const movements = movementTotals(
-        db,
-        ctx.userId,
-        rows.map((row) => row.id),
-        to,
-      );
+      const { rows, inputs } = accountsOf(ctx, timeZone);
+      // O saldo de partida é o do dia anterior a `from`, uma linha por conta (5.4): não é a
+      // série do histórico inteiro, que o gráfico não usa.
+      const accountTotals = movementTotalsByAccount(db, ctx.userId, inputs, addDays(from, -1));
 
       const plannedRows = db
         .select({
@@ -731,7 +1194,7 @@ export function createFinanceReportsService(core: Core): FinanceReportsService {
 
       const report = buildCashFlow({
         accounts: inputs,
-        movements,
+        accountTotals,
         from,
         to,
         items,
@@ -749,15 +1212,50 @@ export function createFinanceReportsService(core: Core): FinanceReportsService {
       const { today, timeZone } = clockOf(ctx);
       const month = query.month ?? monthOfDay(today);
       monthIndex(month);
-      const { rows, inputs } = accountsOf(ctx);
-      const movements = movementTotals(
+      const { rows, inputs } = accountsOf(ctx, timeZone);
+
+      // Movimentos uma vez: patrimônio e saldos das contas saem do mesmo agregado (5.2).
+      const accountTotals = movementTotalsByAccount(db, ctx.userId, inputs, today);
+      const netWorthCents = netWorthFromTotals(inputs, accountTotals, today);
+      const balances = accountBalancesFromTotals(inputs, accountTotals, today);
+      const accounts: FinanceAccount[] = [];
+      for (const [index, row] of rows.entries()) {
+        if (row.archivedAt !== null) {
+          continue;
+        }
+        const input = inputs[index];
+        const balance = balances[index];
+        if (input === undefined || balance === undefined) {
+          continue;
+        }
+        accounts.push(accountOf(row, input, balance.balanceCents));
+      }
+
+      // O mês uma vez: orçamento e receita × despesa saem da mesma leitura (5.2 e 5.3).
+      const monthRows = monthCategoryTotals(
         db,
         ctx.userId,
         rows.map((row) => row.id),
-        today,
+        month,
       );
-      const netWorthCents = netWorthAt(inputs, movements, today);
-      const cleared = monthKindTotals(db, ctx.userId, month, month);
+      const categories = financeExpenseCategories(db, ctx.userId);
+      const known = new Set(categories.map((category) => category.categoryId));
+      const rules = liveBudgetRules(db, ctx.userId).filter((rule) => known.has(rule.categoryId));
+      const spentTotals = monthExpenseTotals(monthRows).filter((total) =>
+        known.has(total.categoryId),
+      );
+      let incomeCents = 0;
+      let expenseCents = 0;
+      for (const row of monthRows) {
+        if (row.status !== 'cleared') {
+          continue;
+        }
+        if (row.kind === 'income') {
+          incomeCents = addCents(incomeCents, row.totalCents);
+        } else {
+          expenseCents = addCents(expenseCents, row.totalCents);
+        }
+      }
 
       // Próximos vencimentos: previstos do horizonte curto e ocorrências ainda virtuais (2.5).
       const until = addDays(today, OVERVIEW_BILL_HORIZON_DAYS);
@@ -814,18 +1312,24 @@ export function createFinanceReportsService(core: Core): FinanceReportsService {
         return byDescription !== 0 ? byDescription : left.accountId < right.accountId ? -1 : 1;
       });
 
-      // Faturas: a atual de cada cartão ativo (mesmo zerada) e a seguinte quando tem compra.
+      // Faturas: a atual de cada cartão ativo (mesmo zerada) e a seguinte quando tem compra,
+      // com as duas consultas de `statementTotals` para todos os cartões (REV-5-13).
       const currentMonth = monthOfDay(today);
+      const lastMonth = monthFromIndex(monthIndex(currentMonth) + OVERVIEW_CARD_MONTHS - 1);
+      const statementCards = statementCardsOf(rows).filter((card) => card.archivedAt === null);
+      const statementTotalsByCard = statementTotals(
+        db,
+        ctx.userId,
+        statementCards.map((card) => card.id),
+        currentMonth,
+        lastMonth,
+      );
       const statements: FinanceOverviewStatement[] = [];
-      for (const card of rows) {
-        if (card.kind !== 'credit_card' || card.archivedAt !== null) {
+      for (const card of statementCards) {
+        const totals = statementTotalsByCard.get(card.id);
+        if (totals === undefined) {
           continue;
         }
-        if (card.closingDay === null || card.dueDay === null) {
-          continue;
-        }
-        const lastMonth = monthFromIndex(monthIndex(currentMonth) + OVERVIEW_CARD_MONTHS - 1);
-        const totals = statementTotals(db, ctx.userId, card.id, currentMonth, lastMonth);
         for (let index = 0; index < OVERVIEW_CARD_MONTHS; index += 1) {
           const cardMonth = monthFromIndex(monthIndex(currentMonth) + index);
           const totalCents = totals.totalByMonth.get(cardMonth) ?? 0;
@@ -841,10 +1345,10 @@ export function createFinanceReportsService(core: Core): FinanceReportsService {
         today,
         month,
         netWorthCents,
-        accounts: accountsService.list(ctx).items,
-        incomeCents: kindTotal(cleared, 'income'),
-        expenseCents: kindTotal(cleared, 'expense'),
-        budgets: budgetsService.month(ctx, month).items,
+        accounts,
+        incomeCents,
+        expenseCents,
+        budgets: budgetItemsOf(month, categories, rules, spentTotals),
         upcomingBills: bills.slice(0, FINANCE_OVERVIEW_BILLS),
         statements: statements.slice(0, LIMITS.financeStatements),
       };

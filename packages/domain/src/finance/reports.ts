@@ -2,8 +2,13 @@ import type { FinanceTransactionKind } from '@cupula/contracts';
 import { LIMITS } from '@cupula/contracts';
 import { addDays, daysBetween, parseDay } from '../calendar-time.ts';
 import { ValidationError } from '../errors.ts';
-import type { AccountBalanceInput, MovementTotal, NetWorthPoint } from './balances.ts';
-import { netWorthSeries, nonCardBalance } from './balances.ts';
+import type {
+  AccountBalanceInput,
+  AccountMovementTotal,
+  MovementTotal,
+  NetWorthPoint,
+} from './balances.ts';
+import { netWorthSeries, nonCardBalanceFromTotals } from './balances.ts';
 import type { CategoryNode, CategoryTotal } from './categories.ts';
 import { rollUpCategories } from './categories.ts';
 import { addCents, divideCents, percentOf, sumCents } from './money.ts';
@@ -463,18 +468,19 @@ function cashEffect(
  * Fluxo de caixa futuro dia a dia (2.8): saldo das contas **não-cartão** de `from` a `to`,
  * com os previstos (`items`), as ocorrências de recorrência (`recurrences`) e os vencimentos
  * de fatura (`statementDues`). A janela vai até 365 dias (6.4). O saldo inicial é o das
- * contas não-cartão no dia anterior a `from`, calculado dos agregados; o serviço passa os
- * lançamentos efetivados até ali.
+ * contas não-cartão no dia anterior a `from`, calculado do agregado **por conta** — uma linha
+ * por conta e tipo, sem a série diária, que o gráfico não usa (5.4).
  *
- * O serviço precisa agregar: saldo inicial por conta (ou os agregados por conta e dia),
- * lançamentos `planned` ainda não efetivados, recorrências ativas (a pausa e o fim já estão
- * na série) e as faturas em aberto com o vencimento e o valor. Item fora da janela é
- * ignorado (o serviço pode entregar ocorrências de um horizonte maior). Despesa no cartão
- * não mexe no caixa; o pagamento da fatura, sim.
+ * O serviço precisa agregar: o saldo de partida por conta até `from − 1` (`accountTotals`,
+ * já sem os lançamentos anteriores ao dia de abertura de cada conta), lançamentos `planned`
+ * ainda não efetivados, recorrências ativas (a pausa e o fim já estão na série) e as faturas
+ * em aberto com o vencimento e o valor. Item fora da janela é ignorado (o serviço pode
+ * entregar ocorrências de um horizonte maior). Despesa no cartão não mexe no caixa; o
+ * pagamento da fatura, sim.
  */
 export function cashFlow(input: {
   readonly accounts: readonly AccountBalanceInput[];
-  readonly movements: readonly MovementTotal[];
+  readonly accountTotals: readonly AccountMovementTotal[];
   readonly from: string;
   readonly to: string;
   readonly items?: readonly CashFlowItem[];
@@ -535,7 +541,11 @@ export function cashFlow(input: {
     addEffect(due.day, -due.amountCents);
   }
 
-  let balance = nonCardBalance(input.accounts, input.movements, addDays(input.from, -1));
+  let balance = nonCardBalanceFromTotals(
+    input.accounts,
+    input.accountTotals,
+    addDays(input.from, -1),
+  );
   const initialBalanceCents = balance;
   const points: CashFlowPoint[] = [];
   for (let day = input.from; day <= input.to; day = addDays(day, 1)) {

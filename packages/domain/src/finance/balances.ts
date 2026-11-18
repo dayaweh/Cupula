@@ -28,7 +28,9 @@ import { endOfMonth, monthIndex, monthsBetween } from './months.ts';
  * valendo — o histórico não muda.
  *
  * `netWorthSeries` percorre os agregados uma vez, em ordem de dia, e fotografa o fim de cada
- * mês (até 60, 6.4); é o mesmo desenho de custo de `habits/stats.ts`.
+ * mês (até 60, 6.4); é o mesmo desenho de custo de `habits/stats.ts`. Quem só precisa do saldo
+ * de **um** dia (a visão geral e o saldo de partida do fluxo de caixa) usa as variantes
+ * `*FromTotals`, que recebem uma linha por conta e tipo em vez da série diária (6.4 e 5.4).
  */
 
 /**
@@ -50,19 +52,34 @@ export interface AccountBalanceInput {
   readonly creditLimitCents: number | null;
 }
 
+/** O mínimo da regra de sinais 2.2, com ou sem o dia do grupo agregado. */
+export interface MovementSignInput {
+  readonly kind: FinanceTransactionKind;
+  readonly side: MovementSide;
+  /** Soma dos valores do grupo: sempre ≥ 0, menos em `adjustment`, que tem sinal (2.3). */
+  readonly totalCents: number;
+}
+
 /**
  * Soma de lançamentos de **um tipo** numa conta, num dia (ou num grupo que o serviço
  * escolher). Para transferência o serviço emite duas linhas — origem e destino —, cada uma
  * com o próprio `accountId` e `side`.
  */
-export interface MovementTotal {
+export interface MovementTotal extends MovementSignInput {
   readonly accountId: string;
   /** Dia local `AAAA-MM-DD` do grupo agregado. */
   readonly day: string;
-  readonly kind: FinanceTransactionKind;
-  readonly side: MovementSide;
-  /** Soma dos valores do grupo: sempre ≥ 0, menos em `adjustment`, que tem sinal (2.3). */
-  readonly totalCents: number;
+}
+
+/**
+ * Soma de lançamentos de **um tipo** numa conta **até um dia**, sem o dia no grupo (6.4): é o
+ * agregado de quem só precisa do saldo de um dia — a visão geral e o saldo de partida do
+ * fluxo de caixa —, e não da série diária. O serviço corta no SQL os lançamentos anteriores
+ * ao `openingDay` e posteriores ao arquivamento; por isso a linha não carrega o dia (a conta
+ * não teria como conferir os dois juntos).
+ */
+export interface AccountMovementTotal extends MovementSignInput {
+  readonly accountId: string;
 }
 
 /** Saldo de uma conta num dia. */
@@ -118,7 +135,7 @@ function assertAccount(account: AccountBalanceInput): void {
 }
 
 /** Sinal do agregado pela regra 2.2; combinação inválida de tipo e lado é erro de serviço. */
-export function signedMovementCents(movement: MovementTotal): number {
+export function signedMovementCents(movement: MovementSignInput): number {
   assertCents(movement.totalCents, 'Total do movimento inválido.');
   if (movement.kind === 'adjustment') {
     if (movement.side !== 'single') {
@@ -252,8 +269,19 @@ export function cardDebt(
   if (account.kind !== 'credit_card') {
     throw new ValidationError('Só cartão de crédito tem dívida de fatura.');
   }
-  const balance = accountBalance(account, movements, day);
-  const debtCents = balance < 0 ? -balance : 0;
+  return cardDebtFromBalance(account, accountBalance(account, movements, day));
+}
+
+/**
+ * A mesma dívida de `cardDebt` a partir do saldo já calculado (2.4): é o que a visão geral
+ * usa quando o saldo vem do agregado por conta.
+ */
+export function cardDebtFromBalance(account: AccountBalanceInput, balanceCents: number): CardDebt {
+  if (account.kind !== 'credit_card') {
+    throw new ValidationError('Só cartão de crédito tem dívida de fatura.');
+  }
+  assertCents(balanceCents, 'Saldo da conta inválido.');
+  const debtCents = balanceCents < 0 ? -balanceCents : 0;
   const limitCents = account.creditLimitCents;
   return {
     debtCents,
@@ -324,6 +352,98 @@ export function netWorth(
     if (totals.has(account.accountId)) {
       total = addCents(total, totals.get(account.accountId) ?? 0);
     }
+  }
+  return total;
+}
+
+/**
+ * Soma por conta dos agregados sem dia (6.4), só para as contas ativas no dia. O corte do
+ * `openingDay` e do arquivamento é do SQL; aqui fica só a regra de sinais.
+ */
+function totalsByAccount(
+  accounts: readonly AccountBalanceInput[],
+  totals: readonly AccountMovementTotal[],
+  day: string,
+): ReadonlyMap<string, number> {
+  const byId = indexAccounts(accounts);
+  const sums = new Map<string, number>();
+  for (const total of totals) {
+    const account = byId.get(total.accountId);
+    if (account === undefined || !isActiveAt(account, day)) {
+      continue;
+    }
+    const current = sums.get(account.accountId) ?? 0;
+    sums.set(account.accountId, addCents(current, signedMovementCents(total)));
+  }
+  return sums;
+}
+
+/** Saldo de uma conta ativa no dia, a partir dos agregados sem dia (2.2 e 6.4). */
+function balanceFromTotals(
+  account: AccountBalanceInput,
+  sums: ReadonlyMap<string, number>,
+  day: string,
+): number {
+  if (!isActiveAt(account, day)) {
+    return 0;
+  }
+  return addCents(account.openingBalanceCents, sums.get(account.accountId) ?? 0);
+}
+
+/**
+ * Saldos de todas as contas no dia, na ordem recebida, a partir do agregado por conta
+ * (2.2 e 6.4). É a versão de `accountBalances` para quem não precisa da série diária.
+ */
+export function accountBalancesFromTotals(
+  accounts: readonly AccountBalanceInput[],
+  totals: readonly AccountMovementTotal[],
+  day: string,
+): AccountBalance[] {
+  parseDay(day);
+  const sums = totalsByAccount(accounts, totals, day);
+  return accounts.map((account) => ({
+    accountId: account.accountId,
+    balanceCents: balanceFromTotals(account, sums, day),
+  }));
+}
+
+/**
+ * Patrimônio líquido no dia a partir do agregado por conta (2.2 e 6.4): mesma regra de
+ * `netWorth`, sem a série diária. O cartão entra com o saldo negativo, que é a dívida.
+ */
+export function netWorthFromTotals(
+  accounts: readonly AccountBalanceInput[],
+  totals: readonly AccountMovementTotal[],
+  day: string,
+): number {
+  parseDay(day);
+  const sums = totalsByAccount(accounts, totals, day);
+  let total = 0;
+  for (const account of accounts) {
+    if (isActiveAt(account, day)) {
+      total = addCents(total, balanceFromTotals(account, sums, day));
+    }
+  }
+  return total;
+}
+
+/**
+ * Saldo somado das contas que não são cartão a partir do agregado por conta (2.8 e 5.4):
+ * é o saldo de partida do fluxo de caixa, que não precisa da série diária.
+ */
+export function nonCardBalanceFromTotals(
+  accounts: readonly AccountBalanceInput[],
+  totals: readonly AccountMovementTotal[],
+  day: string,
+): number {
+  parseDay(day);
+  const sums = totalsByAccount(accounts, totals, day);
+  let total = 0;
+  for (const account of accounts) {
+    if (account.kind === 'credit_card' || !isActiveAt(account, day)) {
+      continue;
+    }
+    total = addCents(total, balanceFromTotals(account, sums, day));
   }
   return total;
 }

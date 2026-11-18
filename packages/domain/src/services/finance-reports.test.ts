@@ -28,6 +28,7 @@ import { createFinanceCategoriesService } from './finance-categories.ts';
 import type { FinanceCategoriesService } from './finance-categories.ts';
 import { createFinanceReportsService } from './finance-reports.ts';
 import type { FinanceReportsService } from './finance-reports.ts';
+import { createFinanceRecurrencesService } from './finance-recurrences.ts';
 import { createFinanceTransactionsService } from './finance-transactions.ts';
 import type { FinanceTransactionsService } from './finance-transactions.ts';
 
@@ -433,10 +434,77 @@ describe('custo dos painéis (6.4)', () => {
       expense(bank.id, food.id, dayOffset(-index), 500 + index);
     }
     expect(measure()).toEqual(small);
-    // Agregação no SQL: cada painel é um punhado de consultas indexadas.
-    expect(small.categories).toBeLessThanOrEqual(3);
-    expect(small.incomeExpense).toBeLessThanOrEqual(2);
-    // Uma de fuso, uma de contas e duas de movimentos (conta e destino da transferência).
+    // Agregação no SQL: cada painel é um punhado de consultas indexadas. As categorias somam
+    // a própria lista, as contas (para o índice do mês) e as duas partes do mês efetivo.
+    expect(small.categories).toBeLessThanOrEqual(4);
+    // Uma de fuso, as contas e as duas partes do mês efetivo, cada uma com o seu índice (5.3).
+    expect(small.incomeExpense).toBeLessThanOrEqual(4);
+    // Uma de fuso, uma de contas e as duas partes do agregado de movimentos por mês.
     expect(small.netWorth).toBeLessThanOrEqual(4);
+  });
+
+  it('a visão geral não faz N+1 por cartão (REV-5-13)', () => {
+    const bank = checking(100_000);
+    const current = monthOf(today());
+    const food = categoryOf('Alimentação');
+    budgets.setDefault(ctx, food.id, 100_000, current);
+    expense(bank.id, food.id, today(), 1_000);
+    const first = card(3, 10);
+    expense(first.id, food.id, today(), 1_000);
+
+    // As faturas de todos os cartões saem das mesmas duas consultas, então o custo não muda
+    // quando o dono acrescenta cartões.
+    const withOneCard = countAllPrepared(() => reports.overview(ctx, { month: current }));
+    for (const [closingDay, dueDay] of [
+      [5, 12],
+      [7, 14],
+      [9, 16],
+      [11, 18],
+    ] as const) {
+      const extra = card(closingDay, dueDay);
+      expense(extra.id, food.id, today(), 2_000);
+    }
+    expect(countAllPrepared(() => reports.overview(ctx, { month: current }))).toBe(withOneCard);
+    // Movimentos (2), mês (2), categorias, orçamento, vencimentos, recorrências, o que já foi
+    // materializado e faturas (2) — mais a leitura do fuso e a das contas.
+    expect(withOneCard).toBeLessThanOrEqual(14);
+  });
+});
+
+describe('projeção no mês da fatura (REV-5-08)', () => {
+  it('a ocorrência de cartão fica no mês da fatura antes e depois de materializada', () => {
+    const visa = card(3, 10);
+    const food = categoryOf('Alimentação');
+    const current = monthOf(today());
+    const next = monthFromIndex(monthIndex(current) + 1);
+    const occurrenceDay = `${current}-20`;
+
+    // Recorrência virtual no cartão, no dia 20: com fechamento no 3, a fatura vence no mês
+    // seguinte (2.4).
+    seedRecurrence({
+      kind: 'expense',
+      amountCents: 12_000,
+      accountId: visa.id,
+      categoryId: food.id,
+      rrule: 'FREQ=MONTHLY;BYMONTHDAY=20',
+      startDay: occurrenceDay,
+    });
+
+    const projectionOf = (month: string) =>
+      reports.monthProjection(ctx, { month }).plannedExpenseCents;
+    expect({ current: projectionOf(current), next: projectionOf(next) }).toEqual({
+      current: 0,
+      next: 12_000,
+    });
+
+    // O job materializa a ocorrência: o lançamento nasce com o mês da fatura e a projeção dos
+    // dois meses não pode mudar (antes da correção o valor saltava de maio para junho).
+    const recurrences = createFinanceRecurrencesService(core);
+    expect(recurrences.materializeDue(ctx, occurrenceDay).created).toBe(1);
+
+    expect({ current: projectionOf(current), next: projectionOf(next) }).toEqual({
+      current: 0,
+      next: 12_000,
+    });
   });
 });

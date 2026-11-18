@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ValidationError } from '../errors.ts';
-import type { AccountBalanceInput, MovementTotal } from './balances.ts';
+import type { AccountBalanceInput, AccountMovementTotal } from './balances.ts';
 import type { CategoryNode, CategoryTotal } from './categories.ts';
 import {
   cashFlow,
@@ -362,10 +362,9 @@ describe('painéis: fluxo de caixa futuro', () => {
     },
   ];
 
-  const movements: readonly MovementTotal[] = [
+  const accountTotals: readonly AccountMovementTotal[] = [
     {
       accountId: 'checking',
-      day: '2026-01-01',
       kind: 'income',
       side: 'single',
       totalCents: 50_000,
@@ -375,7 +374,7 @@ describe('painéis: fluxo de caixa futuro', () => {
   it('saldo dia a dia com previstos, transferências e fatura', () => {
     const report = cashFlow({
       accounts,
-      movements,
+      accountTotals,
       from: '2026-01-02',
       to: '2026-01-10',
       items: [
@@ -470,7 +469,7 @@ describe('painéis: fluxo de caixa futuro', () => {
   it('recorrência entra pelas ocorrências do intervalo', () => {
     const report = cashFlow({
       accounts,
-      movements: [],
+      accountTotals: [],
       from: '2026-01-02',
       to: '2026-01-10',
       recurrences: [
@@ -501,7 +500,7 @@ describe('painéis: fluxo de caixa futuro', () => {
   it('ajuste previsto entra com o próprio sinal', () => {
     const report = cashFlow({
       accounts,
-      movements: [],
+      accountTotals: [],
       from: '2026-01-02',
       to: '2026-01-03',
       items: [
@@ -519,12 +518,12 @@ describe('painéis: fluxo de caixa futuro', () => {
   });
 
   it('recusa janela maior que 365 dias e janela invertida', () => {
-    expect(() => cashFlow({ accounts, movements, from: '2026-01-01', to: '2027-01-01' })).toThrow(
-      ValidationError,
-    );
-    expect(() => cashFlow({ accounts, movements, from: '2026-02-01', to: '2026-01-01' })).toThrow(
-      ValidationError,
-    );
+    expect(() =>
+      cashFlow({ accounts, accountTotals, from: '2026-01-01', to: '2027-01-01' }),
+    ).toThrow(ValidationError);
+    expect(() =>
+      cashFlow({ accounts, accountTotals, from: '2026-02-01', to: '2026-01-01' }),
+    ).toThrow(ValidationError);
   });
 
   it('recusa conta desconhecida e transferência para a mesma conta', () => {
@@ -536,12 +535,12 @@ describe('painéis: fluxo de caixa futuro', () => {
       transferAccountId: null,
     };
     expect(() =>
-      cashFlow({ accounts, movements, from: '2026-01-02', to: '2026-01-03', items: [item] }),
+      cashFlow({ accounts, accountTotals, from: '2026-01-02', to: '2026-01-03', items: [item] }),
     ).toThrow(ValidationError);
     expect(() =>
       cashFlow({
         accounts,
-        movements,
+        accountTotals,
         from: '2026-01-02',
         to: '2026-01-03',
         items: [
