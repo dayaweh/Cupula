@@ -93,6 +93,7 @@ export function ReportTopExpenses() {
           chartLabel={t('finance.reports.chart.chart')}
           tableCaption={t('finance.reports.topExpenses.tableCaption')}
           emptyLabel={t('finance.reports.chart.empty')}
+          className="max-sm:[&_button]:min-h-11"
         />
       )}
     </ReportPanel>

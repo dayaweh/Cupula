@@ -1,5 +1,6 @@
 ﻿import type {
   FinanceAccount,
+  FinanceStatement,
   FinanceStatementSummary,
   FinanceStatementState,
 } from '@cupula/contracts';
@@ -77,7 +78,12 @@ export interface StatementPanelProps {
 
 export function StatementPanel({ account, month, accounts, onMonthChange }: StatementPanelProps) {
   const t = useT();
-  const [paying, setPaying] = useState(false);
+  /*
+   * A fatura em pagamento fica **congelada** no estado (QA-5-02). Depois do sucesso, a lista
+   * atualiza e a fatura "atual" passa para a seguinte; se o diálogo lesse a seleção nova, ele
+   * continuaria aberto já apontando para outra fatura e um segundo clique pagaria a errada.
+   */
+  const [paying, setPaying] = useState<FinanceStatement | null>(null);
 
   const today = useTodayKey();
   const thisMonth = monthOf(today);
@@ -317,20 +323,24 @@ export function StatementPanel({ account, month, accounts, onMonthChange }: Stat
               className="max-sm:min-h-11"
               disabled={remaining === 0}
               onClick={() => {
-                setPaying(true);
+                setPaying(statementData);
               }}
             >
               {t('finance.statements.pay')}
             </Button>
           </div>
 
-          <StatementPayDialog
-            open={paying}
-            card={account}
-            statement={statementData}
-            accounts={accounts}
-            onOpenChange={setPaying}
-          />
+          {paying === null ? null : (
+            <StatementPayDialog
+              open
+              card={account}
+              statement={paying}
+              accounts={accounts}
+              onOpenChange={(open) => {
+                if (!open) setPaying(null);
+              }}
+            />
+          )}
         </>
       )}
     </Card>

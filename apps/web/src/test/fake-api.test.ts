@@ -1757,6 +1757,48 @@ describe('fake-api: exportação CSV como o servidor (fase 5, 2.9)', () => {
   });
 });
 
+describe('fake-api: desfazer o lançamento (fase 5, I8)', () => {
+  it('grava a atividade com o tipo do retrato e o desfazer devolve o lançamento', async () => {
+    const api = new FakeApi().install();
+    const account = api.addFinanceAccount('Nubank', 'checking');
+    const category = api.addFinanceCategory('Mercado', 'expense');
+    const transaction = api.addFinanceTransaction('Mercado', {
+      accountId: account.id,
+      categoryId: category.id,
+      amountCents: 4_590,
+      day: '2026-11-05',
+    });
+
+    const deleted = await request('DELETE', `/finance/transactions/${transaction.id}`);
+    expect(deleted.status).toBe(200);
+    expect(api.financeTransactions[0]?.deletedAt).not.toBeNull();
+
+    const activity = await request('GET', '/activity?limit=10');
+    const page = (await activity.json()) as {
+      items: { id: string; action: string; entityType: string; entityId: string }[];
+    };
+    const entry = page.items.find(
+      (item) =>
+        item.action === 'delete' &&
+        item.entityId === transaction.id &&
+        item.entityType === 'finance_transaction_edit',
+    );
+    if (entry === undefined) {
+      throw new Error(
+        'O fake não gravou a exclusão com `finance_transaction_edit`, como o serviço.',
+      );
+    }
+
+    const undone = await request('POST', `/activity/${entry.id}/undo`);
+    expect(undone.status).toBe(200);
+    expect(api.financeTransactions[0]?.deletedAt).toBeNull();
+    const list = (await (
+      await request('GET', '/finance/transactions?from=2026-11-01&to=2026-11-30')
+    ).json()) as { items: { id: string }[] };
+    expect(list.items.map((item) => item.id)).toContain(transaction.id);
+  });
+});
+
 describe('fake-api: desfazer da recorrência (fase 5, I8)', () => {
   it('a recorrência excluída volta viva pelo log de atividades', async () => {
     const api = new FakeApi().install();

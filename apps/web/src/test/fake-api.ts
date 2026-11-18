@@ -5792,9 +5792,10 @@ export class FakeApi {
           ];
         }
       }
-      if (entry.entityType === 'finance_transaction' && entry.action === 'delete') {
+      if (entry.entityType === 'finance_transaction_edit' && entry.action === 'delete') {
         // Fase 5, I8: apagar é exclusão lógica; o desfazer devolve o lançamento e as parcelas
-        // apagadas junto com ele (o mesmo `deletedAt` da entrada).
+        // apagadas junto com ele (o mesmo `deletedAt` da entrada). O serviço grava a escrita
+        // com o tipo do retrato (`finance_transaction_edit`), como o `core.mutate` real.
         const record = this.financeTransactions.find((item) => item.id === entry.entityId);
         if (record !== undefined) {
           record.deletedAt = null;
@@ -7748,7 +7749,7 @@ export class FakeApi {
       this.financeTransactions.push(...records);
       this.log(
         'create',
-        'finance_transaction',
+        'finance_transaction_edit',
         records[0]?.id ?? data.accountId,
         'Lançamento criado',
       );
@@ -7902,7 +7903,7 @@ export class FakeApi {
         deletedAt: null,
       };
       this.financeTransactions.push(record);
-      this.log('create', 'finance_transaction', record.id, 'Fatura paga');
+      this.log('create', 'finance_transaction_edit', record.id, 'Fatura paga');
       return ok(
         {
           transaction: this.#financeTransactionOutput(record),
@@ -8117,7 +8118,7 @@ export class FakeApi {
       record.status = 'cleared';
       record.revision += 1;
       record.updatedAt = this.now;
-      this.log('update', 'finance_transaction', record.id, 'Lançamento efetivado');
+      this.log('update', 'finance_transaction_edit', record.id, 'Lançamento efetivado');
       return ok(this.#financeTransactionOutput(record));
     }
 
@@ -8157,7 +8158,7 @@ export class FakeApi {
         if (data.pageId !== undefined) record.pageId = data.pageId;
         record.revision += 1;
         record.updatedAt = this.now;
-        this.log('update', 'finance_transaction', record.id, 'Lançamento atualizado');
+        this.log('update', 'finance_transaction_edit', record.id, 'Lançamento atualizado');
         return ok(this.#financeTransactionOutput(record));
       }
 
@@ -8183,7 +8184,7 @@ export class FakeApi {
             }
           }
         }
-        this.log('delete', 'finance_transaction', record.id, 'Lançamento excluído');
+        this.log('delete', 'finance_transaction_edit', record.id, 'Lançamento excluído');
         return ok({ ok: true });
       }
       return fail(404, 'not_found', 'Rota não encontrada.');

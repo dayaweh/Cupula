@@ -3135,6 +3135,18 @@ export const ptBR = {
       import: 'Importar',
       loading: 'Carregando a área de Finanças',
     },
+    /*
+     * Campo de nota compartilhado por conta e recorrência (QA-5-08, contrato I4). O lançamento
+     * mantém os rótulos do próprio formulário, que já existiam.
+     */
+    linkedNote: {
+      title: 'Nota ligada',
+      hint: 'Ligue este item a uma nota do caderno.',
+      linked: 'Nota ligada',
+      pick: 'Escolher nota',
+      change: 'Trocar nota',
+      remove: 'Desligar',
+    },
     accounts: {
       page: {
         title: 'Contas',
@@ -4133,6 +4145,12 @@ export const ptBR = {
         descriptionLabel: 'Descrição da linha {line}',
         categoryLabel: 'Categoria da linha {line}',
         noCategory: 'Sem categoria',
+        /** Validação local antes do envio (QA-5-09): a linha marcada precisa de categoria. */
+        categoryMissing: 'Escolha a categoria da linha {line}.',
+        fixCategories: {
+          one: 'Escolha a categoria de {count} linha marcada.',
+          other: 'Escolha a categoria de {count} linhas marcadas.',
+        },
         columns: {
           include: 'Importar',
           line: 'Linha',

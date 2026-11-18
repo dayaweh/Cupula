@@ -263,6 +263,8 @@ export function FinanceImportPage() {
     if (preview === null) return;
     const rows = commitRows(preview, choices);
     if (!rows.some((row) => row.include)) return;
+    // A prévia já desabilita o botão; esta guarda evita o envio se a validação local faltar.
+    if (rows.some((row) => row.include && row.categoryId === undefined)) return;
     commitImport.mutate(
       { previewToken: preview.previewToken, rows: [...rows] },
       {

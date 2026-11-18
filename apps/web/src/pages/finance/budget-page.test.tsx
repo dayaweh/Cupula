@@ -273,6 +273,12 @@ describe('orçamento mensal', () => {
 
     const previous = shiftMonth(month, -1);
     await screen.findByRole('heading', { level: 1, name: 'Orçamento' });
+    // As ações de página medem 44 px no celular (QA-5-04).
+    expect(screen.getByRole('button', { name: 'Mês anterior' })).toHaveClass('max-sm:min-h-11');
+    expect(screen.getByRole('button', { name: 'Mês seguinte' })).toHaveClass('max-sm:min-h-11');
+    expect(
+      await screen.findByRole('button', { name: 'Editar orçamento de Alimentação' }),
+    ).toHaveClass('max-sm:min-h-11');
     await user.click(screen.getByRole('button', { name: 'Mês anterior' }));
 
     expect(await screen.findByText(monthLabel(previous, t))).toBeVisible();

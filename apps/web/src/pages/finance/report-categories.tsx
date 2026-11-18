@@ -38,6 +38,7 @@ export function ReportCategories() {
           <Button
             variant="secondary"
             size="sm"
+            className="max-sm:min-h-11 max-sm:min-w-11"
             iconStart={<ChevronLeft aria-hidden="true" />}
             aria-label={t('finance.reports.month.previous')}
             onClick={() => {
@@ -50,6 +51,7 @@ export function ReportCategories() {
           <Button
             variant="secondary"
             size="sm"
+            className="max-sm:min-h-11 max-sm:min-w-11"
             iconStart={<ChevronRight aria-hidden="true" />}
             aria-label={t('finance.reports.month.next')}
             disabled={month >= thisMonth}
@@ -92,6 +94,7 @@ export function ReportCategories() {
             chartLabel={t('finance.reports.chart.chart')}
             tableCaption={t('finance.reports.categories.tableCaption', { month: label })}
             emptyLabel={t('finance.reports.chart.empty')}
+            className="max-sm:[&_button]:min-h-11"
           />
 
           <div className="grid min-w-0 gap-2">

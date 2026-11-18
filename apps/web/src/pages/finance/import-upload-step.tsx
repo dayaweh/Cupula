@@ -154,6 +154,7 @@ export function ImportUploadStep({
                 <Button
                   variant="secondary"
                   size="sm"
+                  className="max-sm:min-h-11"
                   iconStart={<Upload aria-hidden="true" />}
                   onClick={() => {
                     input.current?.click();

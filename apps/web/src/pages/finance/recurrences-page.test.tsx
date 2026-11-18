@@ -1,7 +1,7 @@
 import { I18nProvider } from '@cupula/i18n/react';
 import { ToastProvider } from '@cupula/ui';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { describe, expect, it } from 'vitest';
@@ -81,6 +81,34 @@ describe('recorrências', () => {
       remindDaysBefore: 2,
       autoClear: false,
       isSubscription: false,
+    });
+  });
+
+  it('liga a recorrência a uma nota pelo formulário, como o lançamento (I4)', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const { account, housing } = seedBasics(api);
+    const note = api.addPage('Viagem');
+    renderPage(api);
+
+    await user.click(await screen.findByRole('button', { name: 'Nova recorrência' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText('Descrição'), 'Aluguel');
+    await user.type(within(dialog).getByLabelText('Valor'), '1.500,00');
+    await user.selectOptions(within(dialog).getByLabelText('Conta'), account.id);
+    await user.selectOptions(within(dialog).getByLabelText('Categoria'), housing.id);
+
+    await user.click(within(dialog).getByRole('button', { name: 'Escolher nota' }));
+    const picker = await screen.findByRole('dialog', { name: 'Ligar a uma nota' });
+    await user.type(within(picker).getByLabelText('Buscar nota'), 'Viagem');
+    await user.click(await within(picker).findByRole('button', { name: 'Viagem' }));
+    expect(within(dialog).getByText('Viagem')).toBeVisible();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Criar recorrência' }));
+    await waitFor(() => {
+      expect(api.callsTo('POST', '/finance/recurrences')[0]?.body).toMatchObject({
+        pageId: note.id,
+      });
     });
   });
 
@@ -245,6 +273,10 @@ describe('recorrências', () => {
     expect(await screen.findByText('Nenhuma recorrência ainda')).toBeVisible();
     const create = screen.getByRole('button', { name: 'Nova recorrência' });
     expect(create).toHaveClass('max-sm:min-h-11');
+    // As abas também são ação de página e medem 44 px no celular (QA-5-04).
+    for (const name of ['Recorrências', 'Assinaturas']) {
+      expect(screen.getByRole('tab', { name })).toHaveClass('max-sm:min-h-11');
+    }
 
     create.focus();
     expect(create).toHaveFocus();

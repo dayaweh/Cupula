@@ -24,20 +24,23 @@ export function ReportIncomeExpense() {
   const items = query.data?.items ?? [];
   const first = items[0]?.month;
   const last = items.at(-1)?.month;
+  // Sem lançamento efetivado na janela o servidor devolve meses zerados; desenhar o eixo
+  // "R$ 0,00 … R$ 0,01" parecia gráfico quebrado (QA-5-07). Série vazia cai no estado vazio.
+  const hasData = items.some((item) => item.incomeCents !== 0 || item.expenseCents !== 0);
   const series: LineSeries[] = [
     {
       id: 'income',
       label: t('finance.reports.incomeExpense.income'),
       tone: 'success',
       markers: true,
-      points: items.map((item, index) => ({ x: index, y: item.incomeCents })),
+      points: hasData ? items.map((item, index) => ({ x: index, y: item.incomeCents })) : [],
     },
     {
       id: 'expense',
       label: t('finance.reports.incomeExpense.expense'),
       tone: 'danger',
       markers: true,
-      points: items.map((item, index) => ({ x: index, y: item.expenseCents })),
+      points: hasData ? items.map((item, index) => ({ x: index, y: item.expenseCents })) : [],
     },
   ];
   const periodLabel = t('finance.reports.incomeExpense.periodLabel');
@@ -96,6 +99,7 @@ export function ReportIncomeExpense() {
           chartLabel={t('finance.reports.chart.chart')}
           tableCaption={t('finance.reports.incomeExpense.tableCaption')}
           emptyLabel={t('finance.reports.chart.empty')}
+          className="max-sm:[&_button]:min-h-11"
         />
       )}
     </ReportPanel>

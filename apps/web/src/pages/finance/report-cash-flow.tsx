@@ -28,11 +28,16 @@ export function ReportCashFlow() {
   const report = query.data;
   const items = report?.items ?? [];
   const endBalance = items.at(-1)?.balanceCents ?? report?.initialBalanceCents ?? 0;
+  // Sem conta com saldo e sem movimento, a série é uma reta no zero: o cartão mostra o vazio
+  // do período em vez do eixo "R$ 0,00 … R$ 0,01" (QA-5-07).
+  const hasData =
+    report !== undefined &&
+    (report.initialBalanceCents !== 0 || items.some((item) => item.balanceCents !== 0));
   const series: LineSeries[] = [
     {
       id: 'balance',
       label: t('finance.reports.cashFlow.series'),
-      points: items.map((item, index) => ({ x: index, y: item.balanceCents })),
+      points: hasData ? items.map((item, index) => ({ x: index, y: item.balanceCents })) : [],
     },
   ];
   const periodLabel = t('finance.reports.cashFlow.periodLabel');
@@ -106,6 +111,7 @@ export function ReportCashFlow() {
             chartLabel={t('finance.reports.chart.chart')}
             tableCaption={t('finance.reports.cashFlow.tableCaption')}
             emptyLabel={t('finance.reports.chart.empty')}
+            className="max-sm:[&_button]:min-h-11"
           />
         </>
       )}

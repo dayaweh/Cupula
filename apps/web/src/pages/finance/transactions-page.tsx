@@ -373,7 +373,7 @@ function FinanceTransactionsView({ initial, focusedId, openNew }: FinanceTransac
           <h2 className="font-display text-lg font-medium text-ink">
             {t('finance.transactions.filters.title')}
           </h2>
-          <Button size="sm" variant="ghost" onClick={clearFilters}>
+          <Button size="sm" variant="ghost" className="max-sm:min-h-11" onClick={clearFilters}>
             {t('finance.transactions.filters.clear')}
           </Button>
         </div>

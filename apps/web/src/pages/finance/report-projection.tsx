@@ -23,6 +23,13 @@ export function ReportProjection() {
   const query = useMonthProjection(month);
   const projection = query.data;
   const label = monthLabel(month, t);
+  // Sem despesa (real, prevista ou estimada) não há barra para desenhar: o gráfico usa o
+  // vazio do cartão em vez de eixos "R$ 0,00 … R$ 0,01" (QA-5-07).
+  const projectionHasData =
+    projection !== undefined &&
+    (projection.expenseCents !== 0 ||
+      projection.plannedExpenseCents !== 0 ||
+      projection.variableExpenseCents !== 0);
 
   return (
     <ReportPanel
@@ -33,6 +40,7 @@ export function ReportProjection() {
           <Button
             variant="secondary"
             size="sm"
+            className="max-sm:min-h-11 max-sm:min-w-11"
             iconStart={<ChevronLeft aria-hidden="true" />}
             aria-label={t('finance.reports.month.previous')}
             onClick={() => {
@@ -45,6 +53,7 @@ export function ReportProjection() {
           <Button
             variant="secondary"
             size="sm"
+            className="max-sm:min-h-11 max-sm:min-w-11"
             iconStart={<ChevronRight aria-hidden="true" />}
             aria-label={t('finance.reports.month.next')}
             disabled={month >= thisMonth}
@@ -112,26 +121,30 @@ export function ReportProjection() {
           </p>
 
           <BarChart
-            bars={[
-              {
-                id: 'spent',
-                label: t('finance.reports.projection.spent'),
-                value: projection.expenseCents,
-                tone: 'danger',
-              },
-              {
-                id: 'planned',
-                label: t('finance.reports.projection.planned'),
-                value: projection.plannedExpenseCents,
-                tone: 'warning',
-              },
-              {
-                id: 'estimated',
-                label: t('finance.reports.projection.estimated'),
-                value: projection.variableExpenseCents,
-                tone: 'ink',
-              },
-            ]}
+            bars={
+              projectionHasData
+                ? [
+                    {
+                      id: 'spent',
+                      label: t('finance.reports.projection.spent'),
+                      value: projection.expenseCents,
+                      tone: 'danger',
+                    },
+                    {
+                      id: 'planned',
+                      label: t('finance.reports.projection.planned'),
+                      value: projection.plannedExpenseCents,
+                      tone: 'warning',
+                    },
+                    {
+                      id: 'estimated',
+                      label: t('finance.reports.projection.estimated'),
+                      value: projection.variableExpenseCents,
+                      tone: 'ink',
+                    },
+                  ]
+                : []
+            }
             formatValue={chartCurrency}
             bucketHeader={t('finance.reports.projection.bucketHeader')}
             valueHeader={t('finance.reports.projection.valueHeader')}
@@ -143,6 +156,7 @@ export function ReportProjection() {
             chartLabel={t('finance.reports.chart.chart')}
             tableCaption={t('finance.reports.projection.tableCaption', { month: label })}
             emptyLabel={t('finance.reports.chart.empty')}
+            className="max-sm:[&_button]:min-h-11"
           />
         </>
       )}

@@ -12,6 +12,7 @@ import {
   monthTick,
   shiftDay,
   shiftMonth,
+  todayDay,
 } from './finance-format.ts';
 import { FinanceReportsPage } from './reports-page.tsx';
 
@@ -259,6 +260,17 @@ describe('relatórios de finanças', () => {
 
     const categories = await waitFor(() => region('Gastos por categoria'));
     const previous = shiftMonth(month, -1);
+    // Setas de mês e "Ver como tabela" medem 44 px no celular (QA-5-04).
+    expect(within(categories).getByRole('button', { name: 'Mês anterior' })).toHaveClass(
+      'max-sm:min-h-11',
+      'max-sm:min-w-11',
+    );
+    const tableButton = await within(categories).findByRole('button', {
+      name: 'Ver como tabela',
+    });
+    expect(tableButton.parentElement?.parentElement?.className ?? '').toContain(
+      'max-sm:[&_button]:min-h-11',
+    );
     await user.click(within(categories).getByRole('button', { name: 'Mês anterior' }));
     await waitFor(() => {
       expect(api.callsTo('GET', '/finance/reports/categories').at(-1)?.query.get('month')).toBe(
@@ -305,6 +317,30 @@ describe('relatórios de finanças', () => {
       expect(call?.query.get('from')).toBe(shiftDay(today, 1));
       expect(call?.query.get('to')).toBe(shiftDay(today, 30));
     });
+  });
+
+  it('mostra o vazio do período nos gráficos quando não há dados (QA-5-07)', async () => {
+    const api = new FakeApi();
+    const year = Number(todayDay(TIME_ZONE).slice(0, 4));
+    const month = Number(todayDay(TIME_ZONE).slice(5, 7));
+    api.now = Date.UTC(year, month - 1, 15, 15, 0);
+    api.install();
+    renderPage(api);
+
+    const panels = [
+      'Gastos por categoria',
+      'Receita × despesa',
+      'Evolução do patrimônio',
+      'Projeção do mês',
+      'Maiores gastos',
+      'Fluxo de caixa futuro',
+    ] as const;
+    for (const name of panels) {
+      const panel = await waitFor(() => region(name));
+      // O cartão inteiro ganha o texto do vazio, em vez do eixo "R$ 0,00 … R$ 0,01".
+      expect(await within(panel).findByText('Sem dados no período.')).toBeVisible();
+      expect(within(panel).queryByText('R$ 0,01')).toBeNull();
+    }
   });
 
   it('opera os controles e a tabela equivalente pelo teclado', async () => {

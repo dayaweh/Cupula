@@ -55,7 +55,6 @@ export function StatementPayDialog({
         className="max-sm:mt-auto max-sm:max-w-none max-sm:rounded-b-none max-lg:[&_button]:min-h-11"
       >
         <StatementPayBody
-          key={`${statement.month}:${String(statement.paidCents)}`}
           card={card}
           statement={statement}
           accounts={accounts}
@@ -147,6 +146,8 @@ function StatementPayBody({ card, statement, accounts, onOpenChange }: Statement
                 ? t('finance.statements.payDialog.paid')
                 : t('finance.statements.payDialog.partialPaid'),
           });
+          // Fecha primeiro (QA-5-02): a fatura exibida é a congelada pelo painel, então a
+          // atualização da seleção depois do sucesso nunca reaponta o diálogo para a seguinte.
           onOpenChange(false);
         },
         onError: (failure) => {

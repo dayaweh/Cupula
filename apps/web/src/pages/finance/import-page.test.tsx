@@ -79,7 +79,7 @@ describe('importação de extrato', () => {
     const user = userEvent.setup();
     const api = new FakeApi();
     const account = api.addFinanceAccount('Nubank', 'checking');
-    api.addFinanceCategory('Alimentação', 'expense');
+    const food = api.addFinanceCategory('Alimentação', 'expense');
     setup(api);
 
     await chooseAccountAndFile(user, account.id, csvFile(CSV_WITH_HEADER));
@@ -139,6 +139,8 @@ describe('importação de extrato', () => {
     await user.click(screen.getByRole('checkbox', { name: 'Marcar todas as linhas' }));
     expect(screen.getByText('2 de 2 linhas marcadas para importar.')).toBeVisible();
 
+    await user.selectOptions(screen.getByLabelText('Categoria da linha 2'), food.id);
+    await user.selectOptions(screen.getByLabelText('Categoria da linha 3'), food.id);
     await user.click(screen.getByRole('button', { name: 'Importar 2 lançamentos' }));
 
     expect(await screen.findByRole('heading', { name: 'Importação concluída' })).toBeVisible();
@@ -223,7 +225,8 @@ describe('importação de extrato', () => {
     const user = userEvent.setup();
     const api = new FakeApi();
     const account = api.addFinanceAccount('Nubank', 'checking');
-    api.addFinanceCategory('Salário', 'income');
+    const food = api.addFinanceCategory('Alimentação', 'expense');
+    const salary = api.addFinanceCategory('Salário', 'income');
     setup(api);
 
     await chooseAccountAndFile(user, account.id, ofxFile(OFX_TEXT));
@@ -242,9 +245,42 @@ describe('importação de extrato', () => {
     expect(screen.getByLabelText('Descrição da linha 1')).toHaveValue('Padaria');
     expect(screen.getByLabelText('Descrição da linha 2')).toHaveValue('Salário');
 
+    await user.selectOptions(screen.getByLabelText('Categoria da linha 1'), food.id);
+    await user.selectOptions(screen.getByLabelText('Categoria da linha 2'), salary.id);
     await user.click(screen.getByRole('button', { name: 'Importar 2 lançamentos' }));
     expect(await screen.findByRole('heading', { name: 'Importação concluída' })).toBeVisible();
     expect(api.financeTransactions.map((item) => item.externalId)).toEqual(['FIT-1', 'FIT-2']);
+  });
+
+  it('valida a categoria na prévia antes de enviar e avisa por linha (QA-5-09)', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const account = api.addFinanceAccount('Nubank', 'checking');
+    const food = api.addFinanceCategory('Alimentação', 'expense');
+    const salary = api.addFinanceCategory('Salário', 'income');
+    setup(api);
+
+    await chooseAccountAndFile(user, account.id, ofxFile(OFX_TEXT));
+    await user.click(screen.getByRole('button', { name: 'Enviar extrato' }));
+    expect(await screen.findByRole('heading', { name: 'Prévia' })).toBeVisible();
+
+    // Sem categoria sugerida, a linha marcada já nasce barrada.
+    expect(screen.getByLabelText('Categoria da linha 1')).toHaveValue('');
+    expect(screen.getByText('Escolha a categoria da linha 1.')).toBeVisible();
+    expect(screen.getByText('Escolha a categoria da linha 2.')).toBeVisible();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Escolha a categoria de 2 linhas marcadas.',
+    );
+    const confirm = screen.getByRole('button', { name: 'Importar 2 lançamentos' });
+    expect(confirm).toBeDisabled();
+    expect(api.callsTo('POST', '/finance/imports/commit')).toHaveLength(0);
+
+    // Escolher as duas categorias libera a confirmação, antes de qualquer requisição.
+    await user.selectOptions(screen.getByLabelText('Categoria da linha 1'), food.id);
+    await user.selectOptions(screen.getByLabelText('Categoria da linha 2'), salary.id);
+    expect(screen.queryByText('Escolha a categoria da linha 1.')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Importar 2 lançamentos' })).toBeEnabled();
+    expect(api.callsTo('POST', '/finance/imports/commit')).toHaveLength(0);
   });
 
   it('deixa o provável duplicado desmarcado e usa a categoria sugerida', async () => {
@@ -384,11 +420,14 @@ describe('importação de extrato', () => {
     const user = userEvent.setup();
     const api = new FakeApi();
     const account = api.addFinanceAccount('Nubank', 'checking');
+    const food = api.addFinanceCategory('Alimentação', 'expense');
     setup(api);
 
     await chooseAccountAndFile(user, account.id, csvFile(CSV_NO_HEADER));
     await user.click(screen.getByRole('button', { name: 'Enviar extrato' }));
     await user.click(await screen.findByRole('button', { name: 'Continuar para a prévia' }));
+    await user.selectOptions(await screen.findByLabelText('Categoria da linha 1'), food.id);
+    await user.selectOptions(screen.getByLabelText('Categoria da linha 2'), food.id);
 
     api.forced.set('POST /finance/imports/commit', {
       status: 409,

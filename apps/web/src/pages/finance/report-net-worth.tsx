@@ -26,12 +26,14 @@ export function ReportNetWorth() {
   const query = useNetWorthReport(from, to);
 
   const items = query.data?.items ?? [];
+  // Patrimônio todo zerado é cofre sem dado no período (QA-5-07); a série vazia usa o vazio.
+  const hasData = items.some((item) => item.balanceCents !== 0);
   const series: LineSeries[] = [
     {
       id: 'net-worth',
       label: t('finance.reports.netWorth.series'),
       markers: items.length <= 24,
-      points: items.map((item, index) => ({ x: index, y: item.balanceCents })),
+      points: hasData ? items.map((item, index) => ({ x: index, y: item.balanceCents })) : [],
     },
   ];
   const periodLabel = t('finance.reports.netWorth.periodLabel');
@@ -89,6 +91,7 @@ export function ReportNetWorth() {
           chartLabel={t('finance.reports.chart.chart')}
           tableCaption={t('finance.reports.netWorth.tableCaption')}
           emptyLabel={t('finance.reports.chart.empty')}
+          className="max-sm:[&_button]:min-h-11"
         />
       )}
     </ReportPanel>

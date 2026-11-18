@@ -464,8 +464,10 @@ export function FinanceRecurrencesPage() {
         }}
       >
         <TabsList aria-label={t('finance.recurrences.tabsLabel')}>
-          <TabsTrigger value="recurrences">{t('finance.recurrences.tabs.recurrences')}</TabsTrigger>
-          <TabsTrigger value="subscriptions">
+          <TabsTrigger value="recurrences" className="max-sm:min-h-11">
+            {t('finance.recurrences.tabs.recurrences')}
+          </TabsTrigger>
+          <TabsTrigger value="subscriptions" className="max-sm:min-h-11">
             {t('finance.recurrences.tabs.subscriptions')}
           </TabsTrigger>
         </TabsList>

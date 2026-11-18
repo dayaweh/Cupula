@@ -87,6 +87,8 @@ describe('lista de lançamentos', () => {
     expect(within(list).getByText('Pagamento')).toBeVisible();
     expect(within(list).getByText('Mercado')).toBeVisible();
     expect(within(list).getByText('Saque')).toBeVisible();
+    // "Limpar filtros" é ação de página e mede 44 px no celular (QA-5-04).
+    expect(screen.getByRole('button', { name: 'Limpar filtros' })).toHaveClass('max-sm:min-h-11');
 
     const totals = screen.getByRole('region', { name: 'Totais do filtro' });
     expect(within(totals).getByText('R$ 5.000,00')).toBeVisible();

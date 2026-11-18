@@ -77,6 +77,29 @@ describe('tela de contas', () => {
     expect(within(cards).getByText('Fecha dia 3 · Vence dia 10')).toBeVisible();
   });
 
+  it('liga a conta a uma nota pelo formulário, como o lançamento (I4)', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    api.now = Date.now();
+    const note = api.addPage('Viagem');
+    renderAccounts(api);
+
+    await user.click(await screen.findByRole('button', { name: 'Nova conta' }));
+    const dialog = screen.getByRole('dialog', { name: 'Nova conta' });
+    await user.type(within(dialog).getByLabelText('Nome'), 'Poupança');
+    await user.click(within(dialog).getByRole('button', { name: 'Escolher nota' }));
+
+    const picker = await screen.findByRole('dialog', { name: 'Ligar a uma nota' });
+    await user.type(within(picker).getByLabelText('Buscar nota'), 'Viagem');
+    await user.click(await within(picker).findByRole('button', { name: 'Viagem' }));
+    expect(within(dialog).getByText('Viagem')).toBeVisible();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+    await waitFor(() => {
+      expect(api.callsTo('POST', '/finance/accounts')[0]?.body).toMatchObject({ pageId: note.id });
+    });
+  });
+
   it('mostra fechamento, vencimento e limite só no cartão e envia o saldo em centavos', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();

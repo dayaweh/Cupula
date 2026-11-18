@@ -46,6 +46,7 @@ export function BudgetRow({ item, onEdit }: BudgetRowProps) {
           <Button
             variant="ghost"
             size="sm"
+            className="max-sm:min-h-11"
             aria-label={t('finance.budget.edit', { category: item.categoryName })}
             onClick={onEdit}
           >

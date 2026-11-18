@@ -29,6 +29,7 @@ import { useErrorToast } from '../../api/feedback.ts';
 import { isFinanceConflict } from '../../api/finance.ts';
 import { useCreateFinanceRecurrence, useUpdateFinanceRecurrence } from '../../api/finance-hooks.ts';
 import { isFinanceDay, useTodayKey } from './finance-format.ts';
+import { LinkedNoteField } from './linked-note-field.tsx';
 import { formatBrlInput, parseBrl } from './money-input.ts';
 import {
   FINANCE_RULE_INTERVAL_MAX,
@@ -90,6 +91,7 @@ interface FormState {
   readonly remindDaysBefore: string;
   readonly autoClear: boolean;
   readonly isSubscription: boolean;
+  readonly pageId: string;
 }
 
 const REMIND_MAX = 30;
@@ -123,6 +125,7 @@ function initialState(
       remindDaysBefore: String(recurrence.remindDaysBefore),
       autoClear: recurrence.autoClear,
       isSubscription: recurrence.isSubscription,
+      pageId: recurrence.pageId ?? '',
     };
   }
 
@@ -142,6 +145,7 @@ function initialState(
     remindDaysBefore: '2',
     autoClear: false,
     isSubscription: false,
+    pageId: '',
   };
 }
 
@@ -297,6 +301,7 @@ function RecurrenceFormBody({
       remindDaysBefore: remind,
       autoClear: form.autoClear,
       isSubscription,
+      pageId: form.pageId.length === 0 ? null : form.pageId,
     };
 
     const onSuccess = () => {
@@ -601,6 +606,14 @@ function RecurrenceFormBody({
             </div>
           ) : null}
         </div>
+
+        <LinkedNoteField
+          pageId={form.pageId}
+          disabled={pending}
+          onChange={(pageId) => {
+            patch({ pageId });
+          }}
+        />
       </div>
 
       <DialogFooter>

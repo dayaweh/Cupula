@@ -24,6 +24,7 @@ const TODAY = todayDay(TIME_ZONE);
 const THIS_MONTH = monthOf(TODAY);
 const NEXT_MONTH = shiftMonth(THIS_MONTH, 1);
 const PREV_MONTH = shiftMonth(THIS_MONTH, -1);
+const FOLLOWING_MONTH = shiftMonth(THIS_MONTH, 2);
 
 function dayIn(month: string, day: number): string {
   return `${month}-${String(day).padStart(2, '0')}`;
@@ -204,6 +205,44 @@ describe('faturas do cartão', () => {
     const payments = api.callsTo('POST', `/finance/cards/${card.id}/statements/${NEXT_MONTH}/pay`);
     expect(payments).toHaveLength(1);
     expect(payments[0]?.body).toMatchObject({ amountCents: 60_000 });
+  });
+
+  it('fecha o diálogo ao pagar e não deixa um segundo clique pagar a fatura seguinte (QA-5-02)', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const { card } = cardScenario(api);
+    // Uma segunda fatura aberta com movimento: depois do pagamento ela vira a "atual" e é o
+    // que antes reapontava o diálogo ainda aberto.
+    api.addFinanceTransaction('Notebook', {
+      accountId: card.id,
+      amountCents: 30_000,
+      day: dayIn(FOLLOWING_MONTH, 5),
+      statementMonth: FOLLOWING_MONTH,
+      paymentMethod: 'credit',
+    });
+    renderDetail(api, card.id);
+
+    await user.click(await screen.findByRole('button', { name: 'Pagar fatura' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByLabelText('Valor do pagamento')).toHaveValue('600,00');
+    await user.click(within(dialog).getByRole('button', { name: 'Pagar' }));
+
+    expect(await screen.findByText('Fatura paga')).toBeVisible();
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    // A lista já mostra a próxima fatura e o botão volta a ficar disponível para ela, mas o
+    // diálogo foi fechado antes: nada de pagar em sequência sem pedir.
+    expect(
+      await screen.findByText(`Fatura de ${monthShortLabel(FOLLOWING_MONTH)}, Aberta`),
+    ).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'Pagar fatura' })).toBeEnabled();
+    expect(
+      api.callsTo('POST', `/finance/cards/${card.id}/statements/${NEXT_MONTH}/pay`),
+    ).toHaveLength(1);
+    expect(
+      api.callsTo('POST', `/finance/cards/${card.id}/statements/${FOLLOWING_MONTH}/pay`),
+    ).toHaveLength(0);
   });
 
   it('aceita pagamento parcial e fecha a fatura depois', async () => {

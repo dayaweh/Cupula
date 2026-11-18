@@ -27,6 +27,7 @@ import { getFinanceAccount, isFinanceConflict } from '../../api/finance.ts';
 import { useCreateFinanceAccount, useUpdateFinanceAccount } from '../../api/finance-hooks.ts';
 import { isFinanceDay, useTodayKey } from './finance-format.ts';
 import { ACCOUNT_KINDS, accountKindLabel } from './finance-labels.ts';
+import { LinkedNoteField } from './linked-note-field.tsx';
 import { formatBrlInput, parseBrl } from './money-input.ts';
 
 /**
@@ -64,6 +65,7 @@ interface Draft {
   readonly closingDay: string;
   readonly dueDay: string;
   readonly creditLimitText: string;
+  readonly pageId: string;
 }
 
 interface DraftErrors {
@@ -85,6 +87,7 @@ function draftOf(account: FinanceAccount | null, today: string): Draft {
       closingDay: '3',
       dueDay: '10',
       creditLimitText: '',
+      pageId: '',
     };
   }
   return {
@@ -96,6 +99,7 @@ function draftOf(account: FinanceAccount | null, today: string): Draft {
     dueDay: String(account.dueDay ?? 10),
     creditLimitText:
       account.creditLimitCents === null ? '' : formatBrlInput(account.creditLimitCents),
+    pageId: account.pageId ?? '',
   };
 }
 
@@ -207,6 +211,7 @@ function AccountFormBody({ account, onOpenChange, onSaved, onReloaded }: Account
       closingDay: card ? Number(draft.closingDay) : null,
       dueDay: card ? Number(draft.dueDay) : null,
       creditLimitCents: card ? creditLimit : null,
+      pageId: draft.pageId.length === 0 ? null : draft.pageId,
     };
   };
 
@@ -438,6 +443,14 @@ function AccountFormBody({ account, onOpenChange, onSaved, onReloaded }: Account
             </Field>
           </div>
         ) : null}
+
+        <LinkedNoteField
+          pageId={draft.pageId}
+          disabled={busy}
+          onChange={(pageId) => {
+            patch({ pageId });
+          }}
+        />
       </div>
 
       <DialogFooter>

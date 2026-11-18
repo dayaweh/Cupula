@@ -75,6 +75,15 @@ export function ImportPreviewStep({
   const selected = selectable.filter((row) => choices[row.line]?.include === true);
   const allSelected = selectable.length > 0 && selected.length === selectable.length;
   const someSelected = selected.length > 0 && !allSelected;
+  /*
+   * Categoria é obrigatória no servidor para toda linha importada. A prévia valida antes de
+   * enviar (QA-5-09): a linha marcada sem categoria ganha a mensagem ao lado e o botão de
+   * confirmar fica desabilitado, em vez de a chamada voltar `400`.
+   */
+  const missingCategory = selected.filter(
+    (row) => (choices[row.line]?.categoryId ?? '').length === 0,
+  );
+  const categoryBlocked = missingCategory.length > 0;
 
   return (
     <section aria-labelledby="import-preview-title" className="grid min-w-0 gap-4">
@@ -175,7 +184,10 @@ export function ImportPreviewStep({
                   const choice = choices[row.line];
                   const include = choice?.include === true;
                   const locked = state === 'certain' || state === 'error';
+                  const missing =
+                    choice !== undefined && choice.include && choice.categoryId.length === 0;
                   const hintId = `import-row-${String(row.line)}-hint`;
+                  const categoryHintId = `import-row-${String(row.line)}-category-hint`;
                   const options = categoryOptions(categories, rowCategoryKind(row));
                   return (
                     <tr
@@ -273,6 +285,8 @@ export function ImportPreviewStep({
                         <Select
                           size="sm"
                           aria-label={t('finance.import.preview.categoryLabel', { line: row.line })}
+                          aria-invalid={missing || undefined}
+                          aria-describedby={missing ? categoryHintId : undefined}
                           disabled={locked}
                           value={choice?.categoryId ?? ''}
                           onChange={(event) => {
@@ -287,6 +301,14 @@ export function ImportPreviewStep({
                             </option>
                           ))}
                         </Select>
+                        {missing ? (
+                          <p
+                            id={categoryHintId}
+                            className="mt-1 text-xs font-medium text-danger-ink"
+                          >
+                            {t('finance.import.preview.categoryMissing', { line: row.line })}
+                          </p>
+                        ) : null}
                       </td>
                     </tr>
                   );
@@ -309,7 +331,7 @@ export function ImportPreviewStep({
               <CheckCheck aria-hidden="true" />
             )
           }
-          disabled={selected.length === 0}
+          disabled={selected.length === 0 || categoryBlocked}
           loading={confirming}
           onClick={onConfirm}
         >
@@ -319,6 +341,10 @@ export function ImportPreviewStep({
         </Button>
         {selected.length === 0 ? (
           <p className="text-sm text-ink-3">{t('finance.import.preview.confirmEmpty')}</p>
+        ) : categoryBlocked ? (
+          <p role="alert" className="text-sm font-medium text-danger-ink">
+            {t('finance.import.preview.fixCategories', { count: missingCategory.length })}
+          </p>
         ) : null}
       </div>
     </section>

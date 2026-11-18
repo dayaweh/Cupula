@@ -75,6 +75,7 @@ export function FinanceBudgetPage() {
       <Card className="flex min-w-0 flex-wrap items-end gap-4" data-area="finance">
         <Button
           variant="secondary"
+          className="max-sm:min-h-11"
           iconStart={<ChevronLeft aria-hidden="true" />}
           onClick={() => {
             setEditing(null);
@@ -93,6 +94,7 @@ export function FinanceBudgetPage() {
 
         <Button
           variant="secondary"
+          className="max-sm:min-h-11"
           iconEnd={<ChevronRight aria-hidden="true" />}
           onClick={() => {
             setEditing(null);
