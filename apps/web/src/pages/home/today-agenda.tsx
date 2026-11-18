@@ -189,6 +189,10 @@ export function occurrenceDestination(occurrence: AgendaOccurrence, day: string)
     // Fase 4, I1: o hábito abre o detalhe dele, onde ficam o calor e o histórico.
     case 'habit':
       return `/metas/habitos/${encodeURIComponent(occurrence.id)}`;
+    // Fase 5, I1: o vencimento aparece na Agenda de hoje; o destino e a ação de pagar
+    // chegam com a D3, então por ora o item é só leitura.
+    case 'bill':
+      return null;
   }
 }
 

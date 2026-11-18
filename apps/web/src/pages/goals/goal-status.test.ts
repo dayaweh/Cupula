@@ -1,6 +1,7 @@
+import { t } from '@cupula/i18n';
 import { describe, expect, it } from 'vitest';
 import { currentMonth } from './life-wheel-months.ts';
-import { todayDay } from './goal-status.tsx';
+import { goalSourceText, todayDay } from './goal-status.tsx';
 
 /*
  * Dia e mês padrão no fuso **do usuário** (2.2 e REV-4-20).
@@ -25,5 +26,10 @@ describe('dia e mês no fuso do usuário', () => {
     expect(currentMonth('Pacific/Kiritimati', BOUNDARY)).toBe(
       todayDay('Pacific/Kiritimati', BOUNDARY).slice(0, 7),
     );
+  });
+
+  it('a fonte `finance` da meta tem rótulo próprio (fase 5, I3)', () => {
+    expect(goalSourceText('finance', t)).toBe('Por finanças');
+    expect(goalSourceText('habit', t)).toBe('Por hábito');
   });
 });

@@ -819,3 +819,299 @@ describe('fake-api: estatística e meta alinhadas ao serviço (REV-4-13)', () =>
     expect(checkinBody.progress.currentValue).toBe(120);
   });
 });
+
+/*
+ * Finanças no fake (fase 5, D1): o saldo, a fatura, o orçamento, o feed e a meta precisam ser
+ * coerentes, porque as telas D2–D5 vão ser feitas contra ele. Os casos abaixo repetem as
+ * regras 2.2, 2.4, 2.6, I1 e I3.
+ */
+
+interface FinanceAccountBody {
+  id: string;
+  balanceCents: number;
+  debtCents: number | null;
+  availableCents: number | null;
+}
+
+interface FinanceStatementBody {
+  month: string;
+  closingDate: string;
+  dueDate: string;
+  totalCents: number;
+  paidCents: number;
+  state: string;
+}
+
+interface FinanceBudgetBody {
+  month: string;
+  items: { categoryId: string; budgetCents: number; spentCents: number; percent: number }[];
+}
+
+interface FinanceOverviewBody {
+  netWorthCents: number;
+  accounts: FinanceAccountBody[];
+}
+
+interface GoalProgressFinanceBody {
+  currentValue: number;
+  percent: number;
+}
+
+describe('fake-api: finanças (fase 5, 2.2, 2.4 e 2.6)', () => {
+  it('o saldo soma receita, despesa, transferência e ajuste, e o cartão entra negativo (2.2)', async () => {
+    const api = new FakeApi().install();
+    const checking = api.addFinanceAccount('Nubank', 'checking', {
+      openingBalanceCents: 200_000,
+    });
+    const cash = api.addFinanceAccount('Carteira', 'cash', { position: 1 });
+    const card = api.addFinanceAccount('Visa', 'credit_card', {
+      closingDay: 3,
+      dueDay: 10,
+      position: 2,
+    });
+
+    api.addFinanceTransaction('Salário', {
+      accountId: checking.id,
+      kind: 'income',
+      amountCents: 100_000,
+      day: '2026-11-01',
+    });
+    api.addFinanceTransaction('Feira', {
+      accountId: checking.id,
+      kind: 'expense',
+      amountCents: 30_000,
+      day: '2026-11-02',
+    });
+    api.addFinanceTransaction('Saque', {
+      accountId: checking.id,
+      transferAccountId: cash.id,
+      kind: 'transfer',
+      amountCents: 20_000,
+      day: '2026-11-03',
+    });
+    api.addFinanceTransaction('Rendimento', {
+      accountId: checking.id,
+      kind: 'adjustment',
+      amountCents: 5_000,
+      day: '2026-11-04',
+    });
+    api.addFinanceTransaction('Mercado', {
+      accountId: card.id,
+      kind: 'expense',
+      amountCents: 10_000,
+      day: '2026-11-05',
+    });
+
+    const response = await request('GET', '/finance/accounts');
+    expect(response.status).toBe(200);
+    const accounts = ((await response.json()) as { items: FinanceAccountBody[] }).items;
+    expect(accounts.find((item) => item.id === checking.id)?.balanceCents).toBe(255_000);
+    expect(accounts.find((item) => item.id === cash.id)?.balanceCents).toBe(20_000);
+    expect(accounts.find((item) => item.id === card.id)?.balanceCents).toBe(-10_000);
+    expect(accounts.find((item) => item.id === card.id)?.debtCents).toBe(10_000);
+    expect(accounts.find((item) => item.id === card.id)?.availableCents).toBeNull();
+
+    const overview = await request('GET', '/finance/overview?month=2026-11');
+    const body = (await overview.json()) as FinanceOverviewBody;
+    expect(body.netWorthCents).toBe(265_000);
+  });
+
+  it('fatura com fechamento depois do vencimento cai no mês seguinte (2.4)', async () => {
+    const api = new FakeApi().install();
+    const card = api.addFinanceAccount('Visa', 'credit_card', { closingDay: 25, dueDay: 5 });
+    api.addFinanceTransaction('Mercado', {
+      accountId: card.id,
+      kind: 'expense',
+      amountCents: 10_000,
+      day: '2026-11-20',
+    });
+
+    const response = await request('GET', `/finance/cards/${card.id}/statements/2026-12`);
+    const statement = (await response.json()) as FinanceStatementBody;
+    expect(statement.month).toBe('2026-12');
+    expect(statement.closingDate).toBe('2026-11-25');
+    expect(statement.dueDate).toBe('2026-12-05');
+    expect(statement.totalCents).toBe(10_000);
+    expect(statement.state).toBe('open');
+  });
+
+  it('a parcela do cartão conta no orçamento do mês da fatura (2.6)', async () => {
+    const api = new FakeApi().install();
+    const card = api.addFinanceAccount('Visa', 'credit_card', { closingDay: 3, dueDay: 10 });
+    const shopping = api.addFinanceCategory('Compras', 'expense');
+    api.addFinanceBudget(shopping.id, 50_000, { startMonth: '2026-11' });
+    api.addFinanceTransaction('Notebook', {
+      accountId: card.id,
+      categoryId: shopping.id,
+      kind: 'expense',
+      amountCents: 20_000,
+      day: '2026-11-05',
+    });
+
+    const november = await request('GET', '/finance/budgets/2026-11');
+    const novemberBody = (await november.json()) as FinanceBudgetBody;
+    expect(novemberBody.items[0]?.spentCents).toBe(0);
+
+    const december = await request('GET', '/finance/budgets/2026-12');
+    const decemberBody = (await december.json()) as FinanceBudgetBody;
+    expect(decemberBody.items[0]?.budgetCents).toBe(50_000);
+    expect(decemberBody.items[0]?.spentCents).toBe(20_000);
+    expect(decemberBody.items[0]?.percent).toBe(40);
+  });
+});
+
+describe('fake-api: vencimentos no feed da agenda (fase 5, I1)', () => {
+  it('recorrência, previsto e fatura entram como `bill` da fonte `finance`', async () => {
+    const api = new FakeApi().install();
+    const account = api.addFinanceAccount('Nubank', 'checking');
+    const card = api.addFinanceAccount('Visa', 'credit_card', { closingDay: 3, dueDay: 10 });
+    api.addFinanceRecurrence('Aluguel', {
+      accountId: account.id,
+      amountCents: 150_000,
+      startDay: '2026-11-05',
+      rrule: 'FREQ=MONTHLY;BYMONTHDAY=5',
+    });
+    api.addFinanceTransaction('Luz', {
+      accountId: account.id,
+      kind: 'expense',
+      amountCents: 8_000,
+      status: 'planned',
+      day: '2026-11-20',
+    });
+    api.addFinanceTransaction('Mercado', {
+      accountId: card.id,
+      kind: 'expense',
+      amountCents: 10_000,
+      day: '2026-11-01',
+    });
+
+    const from = Date.UTC(2026, 10, 1);
+    const to = Date.UTC(2026, 11, 1);
+    const response = await request(
+      'GET',
+      `/agenda/feed?from=${String(from)}&to=${String(to)}&sources=finance`,
+    );
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      items: { kind: string; title: string; meta: { billOrigin?: string; amountCents?: number } }[];
+    };
+    expect(body.items).toHaveLength(3);
+    expect(body.items.every((item) => item.kind === 'bill')).toBe(true);
+    expect(body.items.map((item) => item.meta.billOrigin).sort()).toEqual([
+      'planned',
+      'recurrence',
+      'statement',
+    ]);
+    expect(body.items.some((item) => item.title === 'Aluguel')).toBe(true);
+    expect(body.items.some((item) => item.title === 'Fatura Visa')).toBe(true);
+  });
+});
+
+describe('fake-api: meta financeira (fase 5, I3)', () => {
+  it('lê o saldo das contas ligadas e avisa quando a conta é arquivada', async () => {
+    const api = new FakeApi().install();
+    const savings = api.addFinanceAccount('Reserva', 'savings', {
+      openingBalanceCents: 500_000,
+    });
+    const goal = api.addGoal('Reserva de emergência', {
+      source: 'finance',
+      financeMetric: 'balance',
+      financeAccountIds: [savings.id],
+      unit: 'R$',
+      startValue: 0,
+      targetValue: 10_000,
+    });
+
+    const first = await request('GET', `/goals/${goal.id}/progress`);
+    expect(((await first.json()) as GoalProgressFinanceBody).currentValue).toBe(5_000);
+
+    api.addFinanceTransaction('Depósito', {
+      accountId: savings.id,
+      kind: 'income',
+      amountCents: 250_000,
+      day: '2026-11-12',
+    });
+
+    const second = await request('GET', `/goals/${goal.id}/progress`);
+    const progress = (await second.json()) as GoalProgressFinanceBody;
+    expect(progress.currentValue).toBe(7_500);
+    expect(progress.percent).toBe(75);
+
+    const archived = await request('POST', `/finance/accounts/${savings.id}/archive`);
+    expect(archived.status).toBe(200);
+    const detail = await request('GET', `/goals/${goal.id}`);
+    const body = (await detail.json()) as { financeAccountWarning: boolean };
+    expect(body.financeAccountWarning).toBe(true);
+  });
+});
+
+describe('fake-api: importação de extrato (fase 5, 2.9)', () => {
+  it('a prévia multipart devolve linhas, duplicados e categoria sugerida; o desfazer apaga o lote', async () => {
+    const api = new FakeApi().install();
+    const account = api.addFinanceAccount('Nubank', 'checking');
+    const category = api.addFinanceCategory('Mercado', 'expense');
+    api.addFinanceTransaction('Mercado', {
+      accountId: account.id,
+      categoryId: category.id,
+      amountCents: 4_590,
+      day: '2026-11-05',
+    });
+
+    const csv = [
+      'Data;Descrição;Valor',
+      '05/11/2026;Mercado;-45,90',
+      '07/11/2026;Feira;-20,00',
+    ].join('\n');
+    const form = new FormData();
+    form.set('accountId', account.id);
+    form.set('format', 'csv');
+    form.set(
+      'mapping',
+      JSON.stringify({
+        separator: ';',
+        decimal: 'comma',
+        dateFormat: 'DD/MM/AAAA',
+        headerRows: 1,
+        dateColumn: 0,
+        descriptionColumn: 1,
+        amountColumn: 2,
+      }),
+    );
+    form.set('file', new File([csv], 'extrato.csv', { type: 'text/csv' }));
+
+    const previewResponse = await fetch('/api/v1/finance/imports/preview', {
+      method: 'POST',
+      headers: { 'X-Cupula-Request': '1' },
+      body: form,
+    });
+    expect(previewResponse.status).toBe(200);
+    const preview = (await previewResponse.json()) as {
+      previewToken: string;
+      duplicateCount: number;
+      rows: { description: string | null; duplicate: string; suggestedCategoryId?: string }[];
+    };
+    expect(preview.duplicateCount).toBe(1);
+    expect(preview.rows[0]?.duplicate).toBe('probable');
+    expect(preview.rows[0]?.suggestedCategoryId).toBe(category.id);
+    expect(preview.rows[0]?.description).toBe('Mercado');
+
+    const commitResponse = await request('POST', '/finance/imports/commit', {
+      previewToken: preview.previewToken,
+      rows: [
+        { line: 2, include: false },
+        { line: 3, include: true, categoryId: category.id },
+      ],
+    });
+    expect(commitResponse.status).toBe(201);
+    const batch = (await commitResponse.json()) as { id: string; importedCount: number };
+    expect(batch.importedCount).toBe(1);
+
+    const undo = await request('DELETE', `/finance/imports/${batch.id}`);
+    expect(undo.status).toBe(200);
+    expect(
+      api.financeTransactions.filter(
+        (item) => item.importBatchId === batch.id && item.deletedAt === null,
+      ),
+    ).toHaveLength(0);
+  });
+});

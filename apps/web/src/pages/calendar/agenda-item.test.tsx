@@ -390,3 +390,43 @@ describe('chip do hábito (I1)', () => {
     expect(within(item).getByText('1,5/3 L')).toBeInTheDocument();
   });
 });
+
+/* ------------------------------------------------------------------------------------------------
+ * Fase 5, I1: vencimento de finanças no mesmo chip, com a carteira e a área sálvia
+ * ---------------------------------------------------------------------------------------------- */
+
+const bill: AgendaOccurrence = {
+  kind: 'bill',
+  id: '0199c0de-0000-7000-8000-0000000000c5',
+  occurrenceAt: sp(15, 0),
+  title: 'Aluguel',
+  start: sp(15, 0),
+  end: sp(16, 0),
+  allDay: true,
+  timeZone: SP,
+  palette: 'green',
+  icon: 'wallet',
+  sourceId: null,
+  navigable: true,
+  meta: {
+    billOrigin: 'recurrence',
+    recurrenceId: '0199c0de-0000-7000-8000-0000000000c5',
+    amountCents: 150_000,
+    kind: 'expense',
+  },
+};
+
+describe('chip do vencimento (fase 5, I1)', () => {
+  it('chama o item de conta, usa a carteira e a área das Finanças', () => {
+    render(<AgendaItem occurrence={bill} displayTimeZone={SP} />);
+    const item = screen.getByRole('button', { name: 'dia inteiro, Aluguel, conta' });
+    expect(item).toHaveAttribute('data-kind', 'bill');
+    expect(item).toHaveAttribute('data-icon', 'wallet');
+    expect(item).toHaveAttribute('data-area', 'finance');
+  });
+
+  it('o resumo conta os vencimentos como contas', () => {
+    expect(agendaSummary([bill], t)).toBe('1 conta');
+    expect(agendaSummary([bill, bill], t)).toBe('2 contas');
+  });
+});

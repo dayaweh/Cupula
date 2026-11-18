@@ -3048,9 +3048,35 @@ export const ptBR = {
       },
       remove: {
         title: 'Apagar a meta?',
-        description: '“{title}” sai da lista; dá para desfazer pelo aviso.',
+        description: '"{title}" sai da lista; dá para desfazer pelo aviso.',
         confirm: 'Apagar meta',
       },
+    },
+  },
+  /*
+   * Finanças (fase 5, D1). Bloco próprio da pista D: a D1 usa a fonte, o tipo `bill` da
+   * agenda, a atividade e a fonte `finance` de meta; as telas D2–D5 crescem aqui. Só
+   * acréscimos, como o contrato 9.6 pede.
+   */
+  finance: {
+    calendar: {
+      /** Tipo de ocorrência do feed: vencimento de conta ou de fatura (I1). */
+      kind: 'conta',
+      count: { one: '{count} conta', other: '{count} contas' },
+      /** Nome da fonte na barra lateral do calendário (decisão 15). */
+      source: 'Finanças',
+    },
+    activity: {
+      account: 'Conta',
+      category: 'Categoria de finanças',
+      transaction: 'Lançamento',
+      recurrence: 'Recorrência',
+      budget: 'Orçamento',
+      importBatch: 'Importação de extrato',
+    },
+    goals: {
+      /** Fonte `finance` do registro de metas (I3). */
+      source: 'Por finanças',
     },
   },
 } as const;

@@ -45,6 +45,7 @@ import {
   Sprout,
   SquareCheck,
   Trash2,
+  Wallet,
   type LucideIcon,
 } from 'lucide-react';
 import { useId, useState, type SyntheticEvent } from 'react';
@@ -103,6 +104,8 @@ export const SOURCE_ICON: Readonly<Record<AgendaSourceId, LucideIcon>> = {
   reminders: AlarmClock,
   // Fase 4: hábito é constância que cresce; o broto o distingue das outras fontes.
   habits: Sprout,
+  // Fase 5: vencimento de conta e de fatura usa a carteira das Finanças.
+  finance: Wallet,
 };
 
 export const SOURCE_AREA: Readonly<Record<AgendaSourceId, AreaId>> = {
@@ -112,6 +115,8 @@ export const SOURCE_AREA: Readonly<Record<AgendaSourceId, AreaId>> = {
   reminders: 'notes',
   // A área de Metas e Hábitos (pêssego) também veste a fonte nova (contrato 7.1).
   habits: 'goals',
+  // Fase 5, decisão 15: a fonte `finance` veste a área das Finanças (sálvia).
+  finance: 'finance',
 };
 
 export const SOURCE_LABEL_KEY = {
@@ -120,6 +125,7 @@ export const SOURCE_LABEL_KEY = {
   routines: 'calendar.shell.sourceRoutines',
   reminders: 'calendar.shell.sourceReminders',
   habits: 'calendar.shell.sourceHabits',
+  finance: 'finance.calendar.source',
 } as const satisfies Record<AgendaSourceId, MessageKey>;
 
 const SOURCE_IDS: readonly AgendaSourceId[] = [
@@ -128,6 +134,7 @@ const SOURCE_IDS: readonly AgendaSourceId[] = [
   'routines',
   'reminders',
   'habits',
+  'finance',
 ];
 
 /**

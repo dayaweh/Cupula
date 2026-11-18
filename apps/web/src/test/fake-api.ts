@@ -13,6 +13,38 @@ import {
   editorDocSchema,
   eventCreateInputSchema,
   eventScopeQuerySchema,
+  financeAccountAdjustInputSchema,
+  financeAccountCreateInputSchema,
+  financeAccountListQuerySchema,
+  financeAccountOrderInputSchema,
+  financeAccountUpdateInputSchema,
+  FINANCE_IMPORT_MAX_BYTES,
+  FINANCE_IMPORT_MAX_ROWS,
+  financeBudgetDefaultInputSchema,
+  financeBudgetMonthInputSchema,
+  financeCardStatementsQuerySchema,
+  financeCashFlowQuerySchema,
+  financeCategoriesReportQuerySchema,
+  financeCategoryCreateInputSchema,
+  financeCategoryOrderInputSchema,
+  financeCategoryUpdateInputSchema,
+  financeImportCommitInputSchema,
+  financeImportPreviewInputSchema,
+  financeIncomeExpenseQuerySchema,
+  financeMonthProjectionQuerySchema,
+  financeNetWorthQuerySchema,
+  financeOverviewQuerySchema,
+  financeRecurrenceCreateInputSchema,
+  financeRecurrenceSkipInputSchema,
+  financeRecurrenceUpdateInputSchema,
+  financeStatementPayInputSchema,
+  financeTopExpensesQuerySchema,
+  financeTransactionClearInputSchema,
+  financeTransactionCreateInputSchema,
+  financeTransactionExportQuerySchema,
+  financeTransactionListQuerySchema,
+  financeTransactionScopeQuerySchema,
+  financeTransactionUpdateInputSchema,
   goalCheckinInputSchema,
   goalCreateInputSchema,
   goalListQuerySchema,
@@ -57,9 +89,30 @@ import {
   type EventStatus,
   type EventSummary,
   type FileMeta,
+  type FinanceAccount,
+  type FinanceAccountKind,
+  type FinanceBudgetMonth,
+  type FinanceBudgetMonthItem,
+  type FinanceCategory,
+  type FinanceCategoryKind,
+  type FinanceCsvMapping,
+  type FinanceImportBatch,
+  type FinanceImportFormat,
+  type FinanceImportPreview,
+  type FinanceImportPreviewRow,
+  type FinanceOverview,
+  type FinancePaymentMethod,
+  type FinanceRecurrence,
+  type FinanceStatement,
+  type FinanceStatementSummary,
+  type FinanceStatus,
+  type FinanceSubscriptions,
+  type FinanceTransaction,
+  type FinanceTransactionKind,
   type Goal,
   type GoalCheckin,
   type GoalDetail,
+  type GoalFinanceMetric,
   type GoalHabitMetric,
   type GoalKind,
   type GoalMilestone,
@@ -142,6 +195,8 @@ export interface FakeCall {
   /** Corpo como foi enviado (texto), e já interpretado. */
   rawBody: string | undefined;
   body: unknown;
+  /** Corpo multipart, quando houve (prévia da importação e arquivos). */
+  form?: FormData | null;
 }
 
 interface Reply {
@@ -397,7 +452,7 @@ interface FakeHabitLogRecord {
 }
 
 /** Meta sem o progresso calculado, que sai da leitura (2.6). */
-interface FakeGoalRecord extends Omit<Goal, 'progress'> {
+interface FakeGoalRecord extends Omit<Goal, 'progress' | 'habitRemoved' | 'financeAccountWarning'> {
   deletedAt: number | null;
 }
 
@@ -416,6 +471,122 @@ interface FakeLifeWheelScoreRecord {
   lifeAreaId: string;
   score: number;
   note: string | null;
+}
+
+/* ---------- Fase 5: finanças ---------- */
+
+/** Conta como a tabela guarda: o saldo, a dívida e o disponível saem da leitura (2.2). */
+interface FakeFinanceAccountRecord {
+  id: string;
+  name: string;
+  kind: FinanceAccountKind;
+  openingBalanceCents: number;
+  openingDay: string;
+  color: string;
+  icon: string | null;
+  closingDay: number | null;
+  dueDay: number | null;
+  creditLimitCents: number | null;
+  csvMapping: FinanceCsvMapping | null;
+  archivedAt: number | null;
+  pageId: string | null;
+  position: number;
+  revision: number;
+  createdAt: number;
+  updatedAt: number;
+  deletedAt: number | null;
+}
+
+/** Categoria em dois níveis (2.3); a árvore é montada na leitura. */
+interface FakeFinanceCategoryRecord {
+  id: string;
+  name: string;
+  kind: FinanceCategoryKind;
+  parentId: string | null;
+  color: string;
+  icon: string | null;
+  position: number;
+  deletedAt: number | null;
+}
+
+/** Lançamento como a tabela guarda (3.1); `externalId` só existe no importado do OFX. */
+interface FakeFinanceTransactionRecord {
+  id: string;
+  kind: FinanceTransactionKind;
+  day: string;
+  amountCents: number;
+  accountId: string;
+  transferAccountId: string | null;
+  categoryId: string | null;
+  description: string;
+  note: string | null;
+  paymentMethod: FinancePaymentMethod | null;
+  status: FinanceStatus;
+  statementMonth: string | null;
+  installmentGroupId: string | null;
+  installmentIndex: number | null;
+  installmentCount: number | null;
+  recurrenceId: string | null;
+  occurrenceDay: string | null;
+  importBatchId: string | null;
+  externalId: string | null;
+  autoClear: boolean;
+  pageId: string | null;
+  tagIds: string[];
+  revision: number;
+  createdAt: number;
+  updatedAt: number;
+  deletedAt: number | null;
+}
+
+/** Recorrência (2.5): modelo do lançamento, regra e exceções. */
+interface FakeFinanceRecurrenceRecord {
+  id: string;
+  kind: FinanceTransactionKind;
+  amountCents: number;
+  accountId: string;
+  transferAccountId: string | null;
+  categoryId: string | null;
+  description: string;
+  note: string | null;
+  paymentMethod: FinancePaymentMethod | null;
+  rrule: string;
+  startDay: string;
+  endDay: string | null;
+  remindDaysBefore: number;
+  autoClear: boolean;
+  isSubscription: boolean;
+  paused: boolean;
+  exceptions: string[];
+  pageId: string | null;
+  tagIds: string[];
+  revision: number;
+  createdAt: number;
+  updatedAt: number;
+  deletedAt: number | null;
+}
+
+/** Orçamento por categoria (2.6): `month` nulo é o padrão que vale de `startMonth`. */
+interface FakeFinanceBudgetRecord {
+  id: string;
+  categoryId: string;
+  month: string | null;
+  startMonth: string;
+  amountCents: number;
+}
+
+/** Lote importado; o desfazer apaga os lançamentos dele (2.9). */
+interface FakeFinanceImportBatchRecord extends FinanceImportBatch {
+  deletedAt: number | null;
+}
+
+/** Prévia viva na memória do servidor por 15 minutos (4.5). */
+interface FakeFinancePreviewRecord {
+  accountId: string;
+  format: FinanceImportFormat;
+  fileName: string;
+  rows: FinanceImportPreviewRow[];
+  duplicateCount: number;
 }
 
 /** Opções de `addHabit`, só para preparar o estado dos testes. */
@@ -447,6 +618,9 @@ export interface FakeGoalOptions {
   source?: GoalSource;
   habitId?: string | null;
   habitMetric?: GoalHabitMetric | null;
+  /** Fase 5, I3: métrica e contas da fonte `finance`. */
+  financeMetric?: GoalFinanceMetric | null;
+  financeAccountIds?: string[];
   startDay?: string;
   dueDay?: string | null;
   completedAt?: number | null;
@@ -459,6 +633,80 @@ export interface FakeGoalOptions {
 export interface FakeGoalMilestoneOptions {
   dueDay?: string | null;
   done?: boolean;
+}
+
+/** Opções de `addFinanceAccount`, só para preparar o estado dos testes. */
+export interface FakeFinanceAccountOptions {
+  openingBalanceCents?: number;
+  openingDay?: string;
+  color?: string;
+  icon?: string | null;
+  closingDay?: number | null;
+  dueDay?: number | null;
+  creditLimitCents?: number | null;
+  archivedAt?: number | null;
+  pageId?: string | null;
+  position?: number;
+}
+
+/** Opções de `addFinanceCategory`. */
+export interface FakeFinanceCategoryOptions {
+  parentId?: string | null;
+  color?: string;
+  icon?: string | null;
+  position?: number;
+}
+
+/** Opções de `addFinanceTransaction`. */
+export interface FakeFinanceTransactionOptions {
+  kind?: FinanceTransactionKind;
+  day?: string;
+  amountCents?: number;
+  accountId?: string;
+  transferAccountId?: string | null;
+  categoryId?: string | null;
+  note?: string | null;
+  paymentMethod?: FinancePaymentMethod | null;
+  status?: FinanceStatus;
+  statementMonth?: string | null;
+  installmentGroupId?: string | null;
+  installmentIndex?: number | null;
+  installmentCount?: number | null;
+  recurrenceId?: string | null;
+  occurrenceDay?: string | null;
+  importBatchId?: string | null;
+  externalId?: string | null;
+  autoClear?: boolean;
+  pageId?: string | null;
+  tagIds?: string[];
+}
+
+/** Opções de `addFinanceRecurrence`. */
+export interface FakeFinanceRecurrenceOptions {
+  kind?: FinanceTransactionKind;
+  amountCents?: number;
+  accountId?: string;
+  transferAccountId?: string | null;
+  categoryId?: string | null;
+  note?: string | null;
+  paymentMethod?: FinancePaymentMethod | null;
+  rrule?: string;
+  startDay?: string;
+  endDay?: string | null;
+  remindDaysBefore?: number;
+  autoClear?: boolean;
+  isSubscription?: boolean;
+  paused?: boolean;
+  exceptions?: string[];
+  pageId?: string | null;
+  tagIds?: string[];
+}
+
+/** Opções de `addFinanceBudget`. */
+export interface FakeFinanceBudgetOptions {
+  /** Ausente ou nulo: orçamento padrão que vale de `startMonth` em diante. */
+  month?: string | null;
+  startMonth?: string;
 }
 
 /** Opções de `addCalendar`, só para preparar o estado dos testes. */
@@ -602,6 +850,11 @@ function isDbValue(value: unknown): value is string | number | boolean | null {
  * ---------------------------------------------------------------------------------------------- */
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
+/**
+ * Cor padrão das contas no fake, montada por partes: o código é varrido pela regra de "zero
+ * cor fixa", e o valor continua sendo o `#RRGGBB` que o contrato exige.
+ */
+const FAKE_FINANCE_COLOR = '#' + '7f9c84';
 /** Teto de iterações da expansão de mentira, como no domínio. */
 const FAKE_RULE_ITERATIONS = 1_000;
 /** Ocorrências por série numa consulta (6.4). */
@@ -868,6 +1121,109 @@ function percentBetween(current: number, start: number, target: number): number 
   return Math.min(100, Math.max(0, ((current - start) / (target - start)) * 100));
 }
 
+/* ---------- Fase 5: dinheiro, fatura e extrato (regras puras do fake) ---------- */
+
+/** Dia do calendário válido, no formato gravado (2.3). */
+function financeValidDay(day: string): boolean {
+  const instant = instantOfDay(day);
+  if (instant === null) return false;
+  return new Date(instant).toISOString().slice(0, 10) === day;
+}
+
+/** Mês (`AAAA-MM`) a partir do índice absoluto usado na aritmética de meses. */
+function financeMonthFromIndex(index: number): string {
+  const year = Math.floor(index / 12);
+  const month = (index % 12) + 1;
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}`;
+}
+
+/**
+ * Mês da fatura (o do vencimento) de uma compra, pela regra 2.4: fechamento no mês da compra
+ * quando o dia é até o fechamento; senão no seguinte. O vencimento é o `dueDay` depois do
+ * fechamento — quando ele vem antes do fechamento, cai no mês seguinte.
+ */
+function financeStatementMonth(day: string, closingDay: number, dueDay: number): string {
+  const closingIndex =
+    monthIndex(day.slice(0, 7)) + (Number(day.slice(8, 10)) > closingDay ? 1 : 0);
+  return financeMonthFromIndex(closingIndex + (dueDay > closingDay ? 0 : 1));
+}
+
+/** Datas de fechamento e vencimento de uma fatura identificada pelo mês do vencimento. */
+function financeStatementDates(
+  month: string,
+  closingDay: number,
+  dueDay: number,
+): { closingDate: string; dueDate: string } {
+  const dueIndex = monthIndex(month);
+  const closingIndex = dueDay > closingDay ? dueIndex : dueIndex - 1;
+  return {
+    closingDate: `${financeMonthFromIndex(closingIndex)}-${String(closingDay).padStart(2, '0')}`,
+    dueDate: `${month}-${String(dueDay).padStart(2, '0')}`,
+  };
+}
+
+/** Centavos de um texto de extrato, sem `parseFloat` no valor final (`R$ 1.234,56`). */
+function financeCentsFromText(raw: string, decimal: 'comma' | 'dot'): number | null {
+  let text = raw.trim().replace(/R\$/g, '').replace(/\s/g, '');
+  if (text === '') return null;
+  const negative = text.startsWith('(') && text.endsWith(')');
+  if (negative) text = text.slice(1, -1);
+  if (decimal === 'comma') {
+    text = text.replaceAll('.', '').replace(',', '.');
+  } else {
+    text = text.replaceAll(',', '');
+  }
+  if (!/^-?\d+(?:\.\d{1,2})?$/.test(text)) return null;
+  const isNegative = negative || text.startsWith('-');
+  const magnitude = Math.abs(Number(text));
+  const cents = Math.round(magnitude * 100);
+  if (!Number.isSafeInteger(cents)) return null;
+  return isNegative ? -cents : cents;
+}
+
+/** Descrição normalizada, a mesma ideia do duplicado provável (2.9). */
+function financeNormalizeDescription(value: string): string {
+  return value.normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+/** Células de uma linha CSV, com aspas duplas, separador simples (2.9). */
+function financeCsvCells(line: string, separator: string): string[] {
+  const cells: string[] = [];
+  let current = '';
+  let quoted = false;
+  for (let index = 0; index < line.length; index += 1) {
+    const character = line.charAt(index);
+    if (character === '"') {
+      if (quoted && line[index + 1] === '"') {
+        current += '"';
+        index += 1;
+      } else {
+        quoted = !quoted;
+      }
+      continue;
+    }
+    if (character === separator && !quoted) {
+      cells.push(current);
+      current = '';
+      continue;
+    }
+    current += character;
+  }
+  cells.push(current);
+  return cells;
+}
+
+/** Mapeamento padrão do fake: CSV brasileiro com data, descrição e valor (2.9). */
+const FAKE_CSV_MAPPING: FinanceCsvMapping = {
+  separator: ';',
+  decimal: 'comma',
+  dateFormat: 'DD/MM/AAAA',
+  headerRows: 0,
+  dateColumn: 0,
+  descriptionColumn: 1,
+  amountColumn: 2,
+};
+
 /**
  * Campos que o servidor recusa em `scope=this` (2.10): a exceção guarda a ocorrência, não a
  * série, então `page_id`, lembretes, calendário e regra só mudam pelo escopo dos "todos"
@@ -955,6 +1311,16 @@ export class FakeApi {
   goalMilestones: FakeGoalMilestoneRecord[] = [];
   goalCheckins: FakeGoalCheckinRecord[] = [];
   lifeWheelScores: FakeLifeWheelScoreRecord[] = [];
+  /** Fase 5: contas, categorias, lançamentos, recorrências, orçamentos e lotes (3.1). */
+  financeAccounts: FakeFinanceAccountRecord[] = [];
+  financeCategories: FakeFinanceCategoryRecord[] = [];
+  financeTransactions: FakeFinanceTransactionRecord[] = [];
+  financeRecurrences: FakeFinanceRecurrenceRecord[] = [];
+  financeBudgets: FakeFinanceBudgetRecord[] = [];
+  financeImportBatches: FakeFinanceImportBatchRecord[] = [];
+  /** Prévia da importação viva em memória, por token (4.5). */
+  #financePreviews = new Map<string, FakeFinancePreviewRecord>();
+  #nextPreview = 1;
   /** Retrato do desfazer da fase 4 (I8): marco alterado e o mês anterior da Roda. */
   #milestoneUndo = new Map<
     string,
@@ -1388,6 +1754,8 @@ export class FakeApi {
       source,
       habitId: source === 'habit' ? (options.habitId ?? null) : null,
       habitMetric: source === 'habit' ? (options.habitMetric ?? 'sum') : null,
+      financeMetric: source === 'finance' ? (options.financeMetric ?? 'balance') : null,
+      financeAccountIds: source === 'finance' ? (options.financeAccountIds ?? []) : [],
       startDay: options.startDay ?? dayOf(this.now),
       dueDay: options.dueDay ?? null,
       completedAt: options.completedAt ?? null,
@@ -1395,7 +1763,6 @@ export class FakeApi {
       pageId: options.pageId ?? null,
       position: options.position ?? this.goals.filter((item) => item.deletedAt === null).length,
       revision: 1,
-      habitRemoved: false,
       createdAt: this.now,
       updatedAt: this.now,
       deletedAt: null,
@@ -1483,6 +1850,635 @@ export class FakeApi {
       score,
       note,
     };
+  }
+
+  /* ---------- Fase 5: estado inicial de finanças, para os testes ---------- */
+
+  /** Conta pronta; o cartão exige fechamento e vencimento (1–28), como o contrato (2.4). */
+  addFinanceAccount(
+    name: string,
+    kind: FinanceAccountKind,
+    options: FakeFinanceAccountOptions = {},
+  ): FinanceAccount {
+    const isCard = kind === 'credit_card';
+    const record: FakeFinanceAccountRecord = {
+      id: this.id(),
+      name,
+      kind,
+      openingBalanceCents: options.openingBalanceCents ?? 0,
+      openingDay: options.openingDay ?? dayOf(this.now),
+      color: options.color ?? FAKE_FINANCE_COLOR,
+      icon: options.icon ?? null,
+      closingDay: isCard ? (options.closingDay ?? 3) : null,
+      dueDay: isCard ? (options.dueDay ?? 10) : null,
+      creditLimitCents: isCard ? (options.creditLimitCents ?? null) : null,
+      csvMapping: null,
+      archivedAt: options.archivedAt ?? null,
+      pageId: options.pageId ?? null,
+      position:
+        options.position ?? this.financeAccounts.filter((item) => item.deletedAt === null).length,
+      revision: 1,
+      createdAt: this.now,
+      updatedAt: this.now,
+      deletedAt: null,
+    };
+    this.financeAccounts.push(record);
+    return this.#financeAccountOutput(record);
+  }
+
+  /** Categoria pronta; `parentId` monta a árvore de um nível (2.3). */
+  addFinanceCategory(
+    name: string,
+    kind: FinanceCategoryKind,
+    options: FakeFinanceCategoryOptions = {},
+  ): FinanceCategory {
+    const record: FakeFinanceCategoryRecord = {
+      id: this.id(),
+      name,
+      kind,
+      parentId: options.parentId ?? null,
+      color: options.color ?? FAKE_FINANCE_COLOR,
+      icon: options.icon ?? null,
+      position:
+        options.position ??
+        this.financeCategories.filter(
+          (item) => item.deletedAt === null && item.parentId === (options.parentId ?? null),
+        ).length,
+      deletedAt: null,
+    };
+    this.financeCategories.push(record);
+    return this.#financeCategoryOutput(record);
+  }
+
+  /** Lançamento pronto; sem conta, usa a primeira viva (a ordem das contas é a da tela). */
+  addFinanceTransaction(
+    description: string,
+    options: FakeFinanceTransactionOptions = {},
+  ): FinanceTransaction {
+    const account =
+      options.accountId === undefined
+        ? this.financeAccounts.find((item) => item.deletedAt === null)
+        : this.#financeAccountRecord(options.accountId);
+    if (account === undefined) throw new Error('Crie uma conta antes do lançamento no fake.');
+    const kind = options.kind ?? 'expense';
+    const day = options.day ?? dayOf(this.now);
+    const statementMonth =
+      options.statementMonth === undefined
+        ? kind === 'expense' &&
+          account.kind === 'credit_card' &&
+          account.closingDay !== null &&
+          account.dueDay !== null
+          ? financeStatementMonth(day, account.closingDay, account.dueDay)
+          : null
+        : options.statementMonth;
+    const record: FakeFinanceTransactionRecord = {
+      id: this.id(),
+      kind,
+      day,
+      amountCents: options.amountCents ?? 1_000,
+      accountId: account.id,
+      transferAccountId: options.transferAccountId ?? null,
+      categoryId: options.categoryId ?? null,
+      description,
+      note: options.note ?? null,
+      paymentMethod: options.paymentMethod ?? null,
+      status: options.status ?? 'cleared',
+      statementMonth,
+      installmentGroupId: options.installmentGroupId ?? null,
+      installmentIndex: options.installmentIndex ?? null,
+      installmentCount: options.installmentCount ?? null,
+      recurrenceId: options.recurrenceId ?? null,
+      occurrenceDay: options.occurrenceDay ?? null,
+      importBatchId: options.importBatchId ?? null,
+      externalId: options.externalId ?? null,
+      autoClear: options.autoClear ?? false,
+      pageId: options.pageId ?? null,
+      tagIds: [...(options.tagIds ?? [])],
+      revision: 1,
+      createdAt: this.now,
+      updatedAt: this.now,
+      deletedAt: null,
+    };
+    this.financeTransactions.push(record);
+    return this.#financeTransactionOutput(record);
+  }
+
+  /** Recorrência pronta; o padrão é o aluguel mensal no dia 5 (2.5). */
+  addFinanceRecurrence(
+    description: string,
+    options: FakeFinanceRecurrenceOptions = {},
+  ): FinanceRecurrence {
+    const account =
+      options.accountId === undefined
+        ? this.financeAccounts.find((item) => item.deletedAt === null)
+        : this.#financeAccountRecord(options.accountId);
+    if (account === undefined) throw new Error('Crie uma conta antes da recorrência no fake.');
+    const record: FakeFinanceRecurrenceRecord = {
+      id: this.id(),
+      kind: options.kind ?? 'expense',
+      amountCents: options.amountCents ?? 1_000,
+      accountId: account.id,
+      transferAccountId: options.transferAccountId ?? null,
+      categoryId: options.categoryId ?? null,
+      description,
+      note: options.note ?? null,
+      paymentMethod: options.paymentMethod ?? null,
+      rrule: options.rrule ?? 'FREQ=MONTHLY;BYMONTHDAY=5',
+      startDay: options.startDay ?? dayOf(this.now),
+      endDay: options.endDay ?? null,
+      remindDaysBefore: options.remindDaysBefore ?? 2,
+      autoClear: options.autoClear ?? false,
+      isSubscription: options.isSubscription ?? false,
+      paused: options.paused ?? false,
+      exceptions: [...(options.exceptions ?? [])],
+      pageId: options.pageId ?? null,
+      tagIds: [...(options.tagIds ?? [])],
+      revision: 1,
+      createdAt: this.now,
+      updatedAt: this.now,
+      deletedAt: null,
+    };
+    this.financeRecurrences.push(record);
+    return this.#financeRecurrenceOutput(record);
+  }
+
+  /** Orçamento pronto; sem `month`, vale de `startMonth` em diante (2.6). */
+  addFinanceBudget(
+    categoryId: string,
+    amountCents: number,
+    options: FakeFinanceBudgetOptions = {},
+  ): void {
+    this.financeBudgets.push({
+      id: this.id(),
+      categoryId,
+      month: options.month ?? null,
+      startMonth: options.startMonth ?? dayOf(this.now).slice(0, 7),
+      amountCents,
+    });
+  }
+
+  /* ---------- Fase 5: leitura de contas, faturas e orçamento ---------- */
+
+  #financeAccountRecord(id: string): FakeFinanceAccountRecord | undefined {
+    return this.financeAccounts.find((item) => item.id === id && item.deletedAt === null);
+  }
+
+  #financeCategoryRecord(id: string): FakeFinanceCategoryRecord | undefined {
+    return this.financeCategories.find((item) => item.id === id && item.deletedAt === null);
+  }
+
+  #financeTransactionRecord(id: string): FakeFinanceTransactionRecord | undefined {
+    return this.financeTransactions.find((item) => item.id === id && item.deletedAt === null);
+  }
+
+  #financeRecurrenceRecord(id: string): FakeFinanceRecurrenceRecord | undefined {
+    return this.financeRecurrences.find((item) => item.id === id && item.deletedAt === null);
+  }
+
+  /**
+   * Movimento líquido de uma conta entre dois dias: receita soma, despesa subtrai,
+   * transferência subtrai na origem e soma no destino, ajuste soma o próprio sinal (2.2).
+   */
+  #financeMovement(
+    account: FakeFinanceAccountRecord,
+    fromDay: string,
+    toDay: string = '9999-12-31',
+  ): number {
+    let cents = 0;
+    for (const item of this.financeTransactions) {
+      if (item.deletedAt !== null || item.status !== 'cleared') continue;
+      if (item.day < fromDay || item.day > toDay) continue;
+      const source = item.accountId === account.id;
+      const target = item.transferAccountId === account.id;
+      if (!source && !target) continue;
+      if (source) {
+        if (item.kind === 'income' || item.kind === 'adjustment') cents += item.amountCents;
+        else cents -= item.amountCents;
+      }
+      if (target && item.kind === 'transfer') cents += item.amountCents;
+    }
+    return cents;
+  }
+
+  /** Saldo do dia: inicial mais o movimento efetivado até o dia (2.2). */
+  #financeBalance(account: FakeFinanceAccountRecord, untilDay: string = '9999-12-31'): number {
+    return account.openingBalanceCents + this.#financeMovement(account, '0000-01-01', untilDay);
+  }
+
+  #financeAccountOutput(record: FakeFinanceAccountRecord): FinanceAccount {
+    const balanceCents = this.#financeBalance(record);
+    const isCard = record.kind === 'credit_card';
+    const debtCents = isCard ? Math.max(0, -balanceCents) : null;
+    return {
+      id: record.id,
+      name: record.name,
+      kind: record.kind,
+      openingBalanceCents: record.openingBalanceCents,
+      openingDay: record.openingDay,
+      balanceCents,
+      color: record.color,
+      icon: record.icon,
+      closingDay: record.closingDay,
+      dueDay: record.dueDay,
+      creditLimitCents: record.creditLimitCents,
+      debtCents,
+      availableCents:
+        isCard && record.creditLimitCents !== null
+          ? record.creditLimitCents - (debtCents ?? 0)
+          : null,
+      csvMapping: record.csvMapping,
+      archivedAt: record.archivedAt,
+      pageId: record.pageId,
+      position: record.position,
+      revision: record.revision,
+      createdAt: record.createdAt,
+      updatedAt: record.updatedAt,
+    };
+  }
+
+  #financeCategoryOutput(record: FakeFinanceCategoryRecord): FinanceCategory {
+    return {
+      id: record.id,
+      name: record.name,
+      kind: record.kind,
+      parentId: record.parentId,
+      color: record.color,
+      icon: record.icon,
+      position: record.position,
+      children: this.financeCategories
+        .filter((item) => item.deletedAt === null && item.parentId === record.id)
+        .sort(
+          (a, b) =>
+            a.position - b.position ||
+            a.name.localeCompare(b.name, 'pt-BR') ||
+            a.id.localeCompare(b.id),
+        )
+        .map((item) => ({
+          id: item.id,
+          name: item.name,
+          kind: item.kind,
+          parentId: item.parentId,
+          color: item.color,
+          icon: item.icon,
+          position: item.position,
+        })),
+    };
+  }
+
+  /** Lista de categorias-mãe na ordem manual; o filho não aparece solto (2.3). */
+  #financeCategoryRoots(): FinanceCategory[] {
+    return this.financeCategories
+      .filter((item) => item.deletedAt === null && item.parentId === null)
+      .sort(
+        (a, b) =>
+          a.position - b.position ||
+          a.name.localeCompare(b.name, 'pt-BR') ||
+          a.id.localeCompare(b.id),
+      )
+      .map((item) => this.#financeCategoryOutput(item));
+  }
+
+  #financeTransactionOutput(record: FakeFinanceTransactionRecord): FinanceTransaction {
+    return {
+      id: record.id,
+      kind: record.kind,
+      day: record.day,
+      amountCents: record.amountCents,
+      accountId: record.accountId,
+      transferAccountId: record.transferAccountId,
+      categoryId: record.categoryId,
+      description: record.description,
+      note: record.note,
+      paymentMethod: record.paymentMethod,
+      status: record.status,
+      statementMonth: record.statementMonth,
+      installmentGroupId: record.installmentGroupId,
+      installmentIndex: record.installmentIndex,
+      installmentCount: record.installmentCount,
+      recurrenceId: record.recurrenceId,
+      occurrenceDay: record.occurrenceDay,
+      importBatchId: record.importBatchId,
+      autoClear: record.autoClear,
+      pageId: record.pageId,
+      revision: record.revision,
+      tagIds: [...record.tagIds],
+      attachmentCount: 0,
+      createdAt: record.createdAt,
+      updatedAt: record.updatedAt,
+    };
+  }
+
+  /** Linhas da fatura: despesas do cartão no mês, efetivadas ou previstas (2.4). */
+  #financeStatementItems(cardId: string, month: string): FakeFinanceTransactionRecord[] {
+    return this.financeTransactions
+      .filter(
+        (item) =>
+          item.deletedAt === null &&
+          item.accountId === cardId &&
+          item.kind === 'expense' &&
+          item.statementMonth === month,
+      )
+      .sort((a, b) => a.day.localeCompare(b.day) || a.createdAt - b.createdAt);
+  }
+
+  /** Pagamentos da fatura: a transferência para o cartão com o mês dela (2.4). */
+  #financeStatementPaid(cardId: string, month: string): number {
+    return this.financeTransactions
+      .filter(
+        (item) =>
+          item.deletedAt === null &&
+          item.kind === 'transfer' &&
+          item.transferAccountId === cardId &&
+          item.statementMonth === month,
+      )
+      .reduce((sum, item) => sum + item.amountCents, 0);
+  }
+
+  /** Fatura completa com estado calculado na leitura (2.4). */
+  #financeStatement(card: FakeFinanceAccountRecord, month: string): FinanceStatement {
+    const items = this.#financeStatementItems(card.id, month);
+    const totalCents = items.reduce((sum, item) => sum + item.amountCents, 0);
+    const paidCents = this.#financeStatementPaid(card.id, month);
+    const closingDay = card.closingDay ?? 1;
+    const dueDay = card.dueDay ?? 1;
+    const { closingDate, dueDate } = financeStatementDates(month, closingDay, dueDay);
+    const today = dayOf(this.now);
+    let state: FinanceStatementSummary['state'];
+    if (totalCents > 0 && paidCents >= totalCents) state = 'paid';
+    else if (today < closingDate) state = 'open';
+    else if (totalCents === 0) state = 'closed';
+    else if (paidCents > 0) state = 'partial';
+    else if (today > dueDate) state = 'overdue';
+    else state = 'closed';
+    return {
+      month,
+      closingDate,
+      dueDate,
+      totalCents,
+      paidCents,
+      state,
+      items: items.map((item) => ({
+        transactionId: item.id,
+        day: item.day,
+        description: item.description,
+        amountCents: Math.abs(item.amountCents),
+        categoryId: item.categoryId,
+        installmentIndex: item.installmentIndex,
+        installmentCount: item.installmentCount,
+      })),
+    };
+  }
+
+  #financeStatementSummary(statement: FinanceStatement): FinanceStatementSummary {
+    return {
+      month: statement.month,
+      closingDate: statement.closingDate,
+      dueDate: statement.dueDate,
+      totalCents: statement.totalCents,
+      paidCents: statement.paidCents,
+      state: statement.state,
+    };
+  }
+
+  /** Mês em que a despesa conta no orçamento: o da fatura, quando há (2.6). */
+  #financeBudgetMonthOf(record: FakeFinanceTransactionRecord): string {
+    return record.statementMonth ?? record.day.slice(0, 7);
+  }
+
+  /** Orçado efetivo da categoria no mês: ajuste do mês ou padrão iniciado (2.6). */
+  #financeBudgetCents(categoryId: string, month: string): number {
+    const specific = this.financeBudgets.find(
+      (item) => item.categoryId === categoryId && item.month === month,
+    );
+    if (specific !== undefined) return specific.amountCents;
+    const standard = this.financeBudgets
+      .filter(
+        (item) => item.categoryId === categoryId && item.month === null && item.startMonth <= month,
+      )
+      .sort((a, b) => b.startMonth.localeCompare(a.startMonth))[0];
+    return standard?.amountCents ?? 0;
+  }
+
+  /** Categoria e subcategorias, para o gasto do orçamento somar a árvore (2.6). */
+  #financeCategoryTree(categoryId: string): string[] {
+    return [
+      categoryId,
+      ...this.financeCategories
+        .filter((item) => item.deletedAt === null && item.parentId === categoryId)
+        .map((item) => item.id),
+    ];
+  }
+
+  #financeBudgetItem(record: FakeFinanceCategoryRecord, month: string): FinanceBudgetMonthItem {
+    const ids = new Set(this.#financeCategoryTree(record.id));
+    const spentCents = this.financeTransactions
+      .filter(
+        (item) =>
+          item.deletedAt === null &&
+          item.kind === 'expense' &&
+          item.categoryId !== null &&
+          ids.has(item.categoryId) &&
+          this.#financeBudgetMonthOf(item) === month,
+      )
+      .reduce((sum, item) => sum + item.amountCents, 0);
+    const budgetCents = this.#financeBudgetCents(record.id, month);
+    const percent = budgetCents === 0 ? 0 : (spentCents / budgetCents) * 100;
+    return {
+      categoryId: record.id,
+      categoryName: record.name,
+      budgetCents,
+      spentCents,
+      percent,
+      thresholdReached: percent >= 100 ? 100 : percent >= 80 ? 80 : null,
+    };
+  }
+
+  #financeBudgetMonth(month: string): FinanceBudgetMonth {
+    const items = this.financeCategories
+      .filter(
+        (item) => item.deletedAt === null && item.parentId === null && item.kind === 'expense',
+      )
+      .sort(
+        (a, b) =>
+          a.position - b.position ||
+          a.name.localeCompare(b.name, 'pt-BR') ||
+          a.id.localeCompare(b.id),
+      )
+      .map((item) => this.#financeBudgetItem(item, month))
+      .filter((item) => item.budgetCents > 0 || item.spentCents > 0);
+    return {
+      month,
+      items,
+      totalBudgetCents: items.reduce((sum, item) => sum + item.budgetCents, 0),
+      totalSpentCents: items.reduce((sum, item) => sum + item.spentCents, 0),
+    };
+  }
+
+  /** Dia da parcela: o mesmo dia do mês deslocado, com o fim do mês curto respeitado (2.4). */
+  #financeInstallmentDay(day: string, offset: number): string {
+    if (offset === 0) return day;
+    const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+    if (parts === null) return day;
+    const year = Number(parts[1]);
+    const month = Number(parts[2]) - 1;
+    const date = Number(parts[3]);
+    const lastDay = new Date(Date.UTC(year, month + offset + 1, 0)).getUTCDate();
+    return new Date(Date.UTC(year, month + offset, Math.min(date, lastDay)))
+      .toISOString()
+      .slice(0, 10);
+  }
+
+  /** Ocorrências da recorrência num intervalo fechado de dias (2.5). */
+  #financeRecurrenceDays(
+    record: FakeFinanceRecurrenceRecord,
+    fromDay: string,
+    toDay: string,
+  ): string[] {
+    const rule = parseFakeRule(record.rrule);
+    const startAt = instantOfDay(record.startDay);
+    const from = instantOfDay(fromDay);
+    const to = instantOfDay(toDay);
+    if (startAt === null || from === null || to === null) return [];
+    const days: string[] = [];
+    for (const instant of expandFakeSeries(rule, startAt, from, to + DAY_MS)) {
+      const day = dayOf(instant);
+      if (day < record.startDay) continue;
+      if (record.endDay !== null && day > record.endDay) continue;
+      if (record.exceptions.includes(day)) continue;
+      days.push(day);
+    }
+    return days;
+  }
+
+  #financeRecurrenceNext(record: FakeFinanceRecurrenceRecord): string[] {
+    const today = dayOf(this.now);
+    const from = record.startDay > today ? record.startDay : today;
+    return this.#financeRecurrenceDays(record, from, shiftDay(from, 730)).slice(0, 12);
+  }
+
+  #financeRecurrenceOutput(record: FakeFinanceRecurrenceRecord): FinanceRecurrence {
+    return {
+      id: record.id,
+      kind: record.kind,
+      amountCents: record.amountCents,
+      accountId: record.accountId,
+      transferAccountId: record.transferAccountId,
+      categoryId: record.categoryId,
+      description: record.description,
+      note: record.note,
+      paymentMethod: record.paymentMethod,
+      rrule: record.rrule,
+      startDay: record.startDay,
+      endDay: record.endDay,
+      remindDaysBefore: record.remindDaysBefore,
+      autoClear: record.autoClear,
+      isSubscription: record.isSubscription,
+      paused: record.paused,
+      nextOccurrences: this.#financeRecurrenceNext(record),
+      pageId: record.pageId,
+      tagIds: [...record.tagIds],
+      revision: record.revision,
+      createdAt: record.createdAt,
+      updatedAt: record.updatedAt,
+    };
+  }
+
+  /** Painel de Assinaturas: custo mensal e anual pela regra 2.5 (semanal × 52 etc.). */
+  #financeSubscriptions(): FinanceSubscriptions {
+    const items = this.financeRecurrences
+      .filter(
+        (item) =>
+          item.deletedAt === null && item.isSubscription && !item.paused && item.kind === 'expense',
+      )
+      .map((item) => {
+        const rule = parseFakeRule(item.rrule);
+        const interval = rule?.interval ?? 1;
+        const monthlyCents =
+          rule?.freq === 'WEEKLY'
+            ? Math.round((item.amountCents * 52) / 12)
+            : rule?.freq === 'YEARLY'
+              ? Math.round(item.amountCents / (12 * interval))
+              : Math.round(item.amountCents / interval);
+        const annualCents =
+          rule?.freq === 'WEEKLY'
+            ? item.amountCents * 52
+            : rule?.freq === 'YEARLY'
+              ? Math.round(item.amountCents / interval)
+              : Math.round((item.amountCents * 12) / interval);
+        return {
+          recurrenceId: item.id,
+          description: item.description,
+          accountId: item.accountId,
+          amountCents: item.amountCents,
+          nextChargeDay: this.#financeRecurrenceNext(item)[0] ?? dayOf(this.now),
+          monthlyCents,
+          annualCents,
+        };
+      })
+      .sort((a, b) => a.nextChargeDay.localeCompare(b.nextChargeDay));
+    return {
+      items,
+      totalAnnualCents: items.reduce((sum, item) => sum + item.annualCents, 0),
+    };
+  }
+
+  /** Vencimentos do mês para a visão geral (7.1): previstos, recorrências e faturas. */
+  #financeUpcomingBills(fromDay: string, toDay: string): FinanceOverview['upcomingBills'] {
+    const bills: FinanceOverview['upcomingBills'] = [];
+    for (const item of this.financeTransactions) {
+      if (item.deletedAt !== null || item.status !== 'planned') continue;
+      if (item.day < fromDay || item.day > toDay) continue;
+      if (item.kind !== 'income' && item.kind !== 'expense') continue;
+      bills.push({
+        day: item.day,
+        description: item.description,
+        amountCents: Math.abs(item.amountCents),
+        accountId: item.accountId,
+        kind: item.kind,
+      });
+    }
+    for (const item of this.financeRecurrences) {
+      if (item.deletedAt !== null || item.paused) continue;
+      for (const day of this.#financeRecurrenceDays(item, fromDay, toDay)) {
+        if (item.kind !== 'income' && item.kind !== 'expense') continue;
+        const materialized = this.financeTransactions.some(
+          (entry) =>
+            entry.deletedAt === null &&
+            entry.recurrenceId === item.id &&
+            entry.occurrenceDay === day,
+        );
+        if (materialized) continue;
+        bills.push({
+          day,
+          description: item.description,
+          amountCents: item.amountCents,
+          accountId: item.accountId,
+          kind: item.kind,
+        });
+      }
+    }
+    for (const card of this.financeAccounts) {
+      if (card.deletedAt !== null || card.kind !== 'credit_card') continue;
+      for (
+        let month = fromDay.slice(0, 7);
+        month <= toDay.slice(0, 7);
+        month = shiftMonth(month, 1)
+      ) {
+        const statement = this.#financeStatement(card, month);
+        if (statement.totalCents === 0 || statement.paidCents >= statement.totalCents) continue;
+        if (statement.dueDate < fromDay || statement.dueDate > toDay) continue;
+        bills.push({
+          day: statement.dueDate,
+          description: `Fatura ${card.name}`,
+          amountCents: statement.totalCents - statement.paidCents,
+          accountId: card.id,
+          kind: 'expense',
+        });
+      }
+    }
+    return bills
+      .sort((a, b) => a.day.localeCompare(b.day) || a.description.localeCompare(b.description))
+      .slice(0, 50);
   }
 
   /* ---------- Estado inicial do Google Calendar, para os testes ---------- */
@@ -2750,6 +3746,8 @@ export class FakeApi {
           : logs.reduce((sum, item) => sum + item.value, 0);
       return start + metric;
     }
+    // Fonte `finance`: saldo das contas ligadas (ou o que entrou nelas desde o início).
+    if (record.source === 'finance') return this.#goalFinanceValue(record, dayOf(this.now));
     // Fonte `manual` (2.6 e REV-4-13): vale o último por `day` e, no mesmo dia, por
     // `created_at` — não o último criado em qualquer dia.
     const last = [...checkins]
@@ -2763,6 +3761,46 @@ export class FakeApi {
     if (record.source !== 'habit' || record.habitId === null) return false;
     const habit = this.habits.find((item) => item.id === record.habitId);
     return habit !== undefined && habit.deletedAt !== null;
+  }
+
+  /** Meta financeira avisa quando alguma conta ligada foi removida ou arquivada (2.7 da fase 5). */
+  #goalFinanceAccountWarning(record: FakeGoalRecord): boolean {
+    if (record.source !== 'finance') return false;
+    return record.financeAccountIds.some((id) => {
+      const account = this.financeAccounts.find((item) => item.id === id);
+      return account === undefined || account.deletedAt !== null || account.archivedAt !== null;
+    });
+  }
+
+  /** Valor da meta financeira no dia, em reais (a fonte lê centavos e converte, 2.7). */
+  #goalFinanceValue(record: FakeGoalRecord, day: string): number {
+    let cents = 0;
+    for (const id of record.financeAccountIds) {
+      const account = this.#financeAccountRecord(id);
+      if (account === undefined || account.deletedAt !== null) continue;
+      cents +=
+        record.financeMetric === 'saved'
+          ? this.#financeMovement(account, record.startDay, day)
+          : this.#financeBalance(account, day);
+    }
+    return cents / 100;
+  }
+
+  /** Série mensal da meta financeira: saldo das contas no fim de cada mês, em reais. */
+  #goalFinanceSeries(record: FakeGoalRecord): GoalProgress['real'] {
+    const today = dayOf(this.now);
+    const endMonth = today.slice(0, 7);
+    const points: { day: string; value: number }[] = [];
+    for (let month = record.startDay.slice(0, 7); month <= endMonth; month = shiftMonth(month, 1)) {
+      const last =
+        month === endMonth
+          ? today
+          : new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0))
+              .toISOString()
+              .slice(0, 10);
+      points.push({ day: last, value: this.#goalFinanceValue(record, last) });
+    }
+    return points;
   }
 
   #goalStatus(record: FakeGoalRecord, percent: number, today: string): GoalStatus {
@@ -2811,7 +3849,9 @@ export class FakeApi {
           ? [...habitLogs]
               .sort((a, b) => a.day.localeCompare(b.day))
               .map((item) => ({ day: item.day, value: item.value }))
-          : checkins.map((item) => ({ day: item.day, value: item.value }))
+          : record.source === 'finance'
+            ? this.#goalFinanceSeries(record)
+            : checkins.map((item) => ({ day: item.day, value: item.value }))
         : [];
 
     const ideal: GoalProgress['ideal'] =
@@ -2864,6 +3904,8 @@ export class FakeApi {
       source: record.source,
       habitId: record.habitId,
       habitMetric: record.habitMetric,
+      financeMetric: record.financeMetric,
+      financeAccountIds: [...record.financeAccountIds],
       startDay: record.startDay,
       dueDay: record.dueDay,
       completedAt: record.completedAt,
@@ -2872,6 +3914,7 @@ export class FakeApi {
       position: record.position,
       revision: record.revision,
       habitRemoved: this.#goalHabitRemoved(record),
+      financeAccountWarning: this.#goalFinanceAccountWarning(record),
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,
       progress: {
@@ -2924,7 +3967,7 @@ export class FakeApi {
 
   /** Identidade visual das fontes do feed (7.4). */
   #agendaSources(): AgendaSource[] {
-    return [
+    const items: AgendaSource[] = [
       { id: 'events', label: 'Eventos', icon: 'calendar-days', palettes: [...CALENDAR_PALETTES] },
       { id: 'tasks', label: 'Tarefas', icon: 'square-check', palettes: ['green'] },
       { id: 'routines', label: 'Rotinas', icon: 'list-checks', palettes: ['orange'] },
@@ -2932,6 +3975,16 @@ export class FakeApi {
       // Fase 4, I1: hábito é fonte própria, sempre na cor da área de Metas e Hábitos.
       { id: 'habits', label: 'Hábitos', icon: 'list-checks', palettes: ['orange'] },
     ];
+    // Fase 5, I1 e decisão 15: a fonte `finance` entra quando o cofre de mentira tem finanças.
+    // As fixtures anteriores à fase 5 continuam vendo as cinco fontes que conheciam.
+    if (
+      this.financeAccounts.some((item) => item.deletedAt === null) ||
+      this.financeTransactions.some((item) => item.deletedAt === null) ||
+      this.financeRecurrences.some((item) => item.deletedAt === null)
+    ) {
+      items.push({ id: 'finance', label: 'Finanças', icon: 'wallet', palettes: ['green'] });
+    }
+    return items;
   }
 
   /** Itens de evento da janela, com a paleta do calendário. */
@@ -3125,6 +4178,366 @@ export class FakeApi {
   }
 
   /**
+   * Vencimentos de finanças na janela (I1): recorriências virtuais, lançamentos previstos e
+   * vencimento de fatura. É o que a Agenda de hoje e a grade mostram com a fonte `finance`.
+   */
+  #financeFeedItems(from: number, to: number): AgendaOccurrence[] {
+    const items: AgendaOccurrence[] = [];
+    const fromDay = dayOf(from);
+    const toDay = dayOf(Math.max(from, to - DAY_MS));
+    for (let dayStart = dayStartOf(from); dayStart < to; dayStart += DAY_MS) {
+      const day = dayOf(dayStart);
+      const start = dayStart;
+      const end = dayStart + DAY_MS;
+      if (start >= to || end <= from) continue;
+
+      for (const record of this.financeTransactions) {
+        if (record.deletedAt !== null || record.status !== 'planned') continue;
+        if (record.day !== day) continue;
+        if (record.kind !== 'income' && record.kind !== 'expense') continue;
+        items.push({
+          kind: 'bill',
+          id: record.id,
+          occurrenceAt: start,
+          title: record.description,
+          start,
+          end,
+          allDay: true,
+          timeZone: 'UTC',
+          palette: 'green',
+          icon: 'wallet',
+          sourceId: null,
+          navigable: true,
+          meta: {
+            billOrigin: 'planned',
+            transactionId: record.id,
+            accountId: record.accountId,
+            amountCents: Math.abs(record.amountCents),
+            kind: record.kind,
+          },
+        });
+      }
+
+      for (const record of this.financeRecurrences) {
+        if (record.deletedAt !== null || record.paused) continue;
+        if (record.kind !== 'income' && record.kind !== 'expense') continue;
+        if (!this.#financeRecurrenceDays(record, day, day).includes(day)) continue;
+        // A ocorrência materializada vira o lançamento previsto e não se repete (2.5).
+        const materialized = this.financeTransactions.some(
+          (item) =>
+            item.deletedAt === null &&
+            item.recurrenceId === record.id &&
+            item.occurrenceDay === day,
+        );
+        if (materialized) continue;
+        items.push({
+          kind: 'bill',
+          id: record.id,
+          occurrenceAt: start,
+          title: record.description,
+          start,
+          end,
+          allDay: true,
+          timeZone: 'UTC',
+          palette: 'green',
+          icon: 'wallet',
+          sourceId: null,
+          navigable: true,
+          meta: {
+            billOrigin: 'recurrence',
+            recurrenceId: record.id,
+            accountId: record.accountId,
+            amountCents: record.amountCents,
+            kind: record.kind,
+          },
+        });
+      }
+    }
+
+    for (const card of this.financeAccounts) {
+      if (card.deletedAt !== null || card.kind !== 'credit_card') continue;
+      for (
+        let month = fromDay.slice(0, 7);
+        month <= toDay.slice(0, 7);
+        month = shiftMonth(month, 1)
+      ) {
+        const statement = this.#financeStatement(card, month);
+        const dueStart = instantOfDay(statement.dueDate);
+        if (dueStart === null || dueStart < from || dueStart >= to) continue;
+        if (statement.totalCents === 0 || statement.paidCents >= statement.totalCents) continue;
+        items.push({
+          kind: 'bill',
+          id: card.id,
+          occurrenceAt: dueStart,
+          title: `Fatura ${card.name}`,
+          start: dueStart,
+          end: dueStart + DAY_MS,
+          allDay: true,
+          timeZone: 'UTC',
+          palette: 'green',
+          icon: 'wallet',
+          sourceId: null,
+          navigable: true,
+          meta: {
+            billOrigin: 'statement',
+            accountId: card.id,
+            amountCents: statement.totalCents - statement.paidCents,
+            kind: 'expense',
+          },
+        });
+      }
+    }
+
+    return items;
+  }
+
+  /** Duplicados da prévia (2.9): `certain` só com o mesmo `FITID`; senão dia, valor e descrição. */
+  #financeDuplicateState(
+    accountId: string,
+    day: string,
+    amountCents: number,
+    description: string,
+    externalId: string | null,
+  ): FinanceImportPreviewRow['duplicate'] {
+    const alive = this.financeTransactions.filter(
+      (item) => item.deletedAt === null && item.accountId === accountId,
+    );
+    if (
+      externalId !== null &&
+      alive.some((item) => item.externalId !== null && item.externalId === externalId)
+    ) {
+      return 'certain';
+    }
+    const key = financeNormalizeDescription(description);
+    const probable = alive.some(
+      (item) =>
+        item.day === day &&
+        Math.abs(item.amountCents) === Math.abs(amountCents) &&
+        financeNormalizeDescription(item.description) === key,
+    );
+    return probable ? 'probable' : 'none';
+  }
+
+  /** Última categoria usada para a mesma descrição normalizada (2.9). */
+  #financeSuggestedCategory(description: string): string | null {
+    const key = financeNormalizeDescription(description);
+    const match = [...this.financeTransactions]
+      .filter(
+        (item) =>
+          item.deletedAt === null &&
+          item.categoryId !== null &&
+          financeNormalizeDescription(item.description) === key,
+      )
+      .sort((a, b) => b.day.localeCompare(a.day) || b.createdAt - a.createdAt)[0];
+    return match?.categoryId ?? null;
+  }
+
+  /** Linhas de um CSV a partir do mapeamento escolhido, com erro por linha (2.9 e 6.3). */
+  #financeCsvRows(
+    text: string,
+    mapping: FinanceCsvMapping,
+  ): Omit<FinanceImportPreviewRow, 'duplicate' | 'suggestedCategoryId'>[] {
+    const lines = text
+      .replace(/^\uFEFF/, '')
+      .split(/\r\n|\n|\r/)
+      .slice(0, FINANCE_IMPORT_MAX_ROWS * 2);
+    const rows: Omit<FinanceImportPreviewRow, 'duplicate' | 'suggestedCategoryId'>[] = [];
+    for (const [index, line] of lines.entries()) {
+      const lineNumber = index + 1;
+      if (index < mapping.headerRows || line.trim() === '') continue;
+      if (rows.length >= FINANCE_IMPORT_MAX_ROWS) break;
+      const cells = financeCsvCells(line, mapping.separator);
+      if (cells.length > 200) {
+        rows.push({
+          line: lineNumber,
+          day: null,
+          description: null,
+          amountCents: null,
+          error: 'too_many_columns',
+        });
+        continue;
+      }
+      const rawDay = cells[mapping.dateColumn]?.trim() ?? '';
+      const day =
+        mapping.dateFormat === 'DD/MM/AAAA'
+          ? rawDay.replace(/^(\d{2})\/(\d{2})\/(\d{4})$/, '$3-$2-$1')
+          : rawDay;
+      const description = cells[mapping.descriptionColumn]?.trim() ?? '';
+      const amount =
+        mapping.amountColumn !== undefined && mapping.amountColumn !== null
+          ? financeCentsFromText(cells[mapping.amountColumn] ?? '', mapping.decimal)
+          : (financeCentsFromText(cells[mapping.creditColumn ?? 0] ?? '', mapping.decimal) ?? 0) -
+            (financeCentsFromText(cells[mapping.debitColumn ?? 0] ?? '', mapping.decimal) ?? 0);
+      const error = !financeValidDay(day)
+        ? 'invalid_date'
+        : amount === null || amount === 0
+          ? 'invalid_amount'
+          : description === ''
+            ? 'missing_description'
+            : null;
+      rows.push({
+        line: lineNumber,
+        day: error === 'invalid_date' ? null : day,
+        description: error === 'missing_description' ? null : description,
+        amountCents: error === 'invalid_amount' ? null : amount,
+        error,
+      });
+    }
+    return rows;
+  }
+
+  /** Linhas de um OFX, só com `STMTTRN` (2.9 e 6.3): nada de XML genérico no fake. */
+  #financeOfxRows(
+    text: string,
+  ): Omit<FinanceImportPreviewRow, 'duplicate' | 'suggestedCategoryId'>[] {
+    const rows: Omit<FinanceImportPreviewRow, 'duplicate' | 'suggestedCategoryId'>[] = [];
+    const blocks = text.match(/<STMTTRN>[\s\S]*?<\/STMTTRN>/gi) ?? [];
+    for (const [index, block] of blocks.slice(0, FINANCE_IMPORT_MAX_ROWS).entries()) {
+      const field = (name: string): string => {
+        const match = new RegExp(`<${name}>([^<\\r\\n]*)`, 'i').exec(block);
+        return match?.[1]?.trim() ?? '';
+      };
+      const stamp = field('DTPOSTED');
+      const day =
+        stamp.length >= 8 ? `${stamp.slice(0, 4)}-${stamp.slice(4, 6)}-${stamp.slice(6, 8)}` : '';
+      const amount = financeCentsFromText(field('TRNAMT'), 'dot');
+      const description = field('NAME') || field('MEMO');
+      const externalId = field('FITID');
+      const error = !financeValidDay(day)
+        ? 'invalid_date'
+        : amount === null || amount === 0
+          ? 'invalid_amount'
+          : description === ''
+            ? 'missing_description'
+            : null;
+      rows.push({
+        line: index + 1,
+        day: error === 'invalid_date' ? null : day,
+        description: error === 'missing_description' ? null : description,
+        amountCents: error === 'invalid_amount' ? null : amount,
+        externalId: externalId === '' ? null : externalId,
+        error,
+      });
+    }
+    return rows;
+  }
+
+  /** Fecha a prévia: duplicados, categoria sugerida, contadores e o token de 15 minutos. */
+  #financePreviewReply(
+    account: FakeFinanceAccountRecord,
+    format: FinanceImportFormat,
+    fileName: string,
+    rawRows: Omit<FinanceImportPreviewRow, 'duplicate' | 'suggestedCategoryId'>[],
+  ): Reply {
+    const rows: FinanceImportPreviewRow[] = rawRows.map((row) => ({
+      ...row,
+      duplicate:
+        row.error !== null || row.day === null || row.amountCents === null
+          ? 'none'
+          : this.#financeDuplicateState(
+              account.id,
+              row.day,
+              row.amountCents,
+              row.description ?? '',
+              row.externalId ?? null,
+            ),
+      suggestedCategoryId:
+        row.error === null && row.description !== null
+          ? (this.#financeSuggestedCategory(row.description) ?? undefined)
+          : undefined,
+    }));
+    const preview: FinanceImportPreview = {
+      previewToken: `preview_${String(this.#nextPreview).padStart(4, '0')}_${this.id().replaceAll('-', '')}`,
+      accountId: account.id,
+      format,
+      fileName,
+      rows,
+      totalRows: rows.length,
+      duplicateCount: rows.filter((row) => row.duplicate !== 'none').length,
+      errorCount: rows.filter((row) => row.error !== null).length,
+    };
+    this.#nextPreview += 1;
+    this.#financePreviews.set(preview.previewToken, {
+      accountId: account.id,
+      format,
+      fileName,
+      rows,
+      duplicateCount: preview.duplicateCount,
+    });
+    return ok(preview);
+  }
+
+  /** Multipart da prévia: o único caminho assíncrono do fake, porque o arquivo é um `File`. */
+  #financePreview(form: FormData, call: FakeCall): Promise<Response> {
+    const route = 'POST /finance/imports/preview';
+    const forced = this.forced.get(route);
+    if (forced) return Promise.resolve(this.#respond(forced));
+    const conditional = this.forcedWhen.get(route)?.find((entry) => entry.when(call));
+    if (conditional) return Promise.resolve(this.#respond(conditional.reply));
+    if (call.headers.get('X-Cupula-Request') !== '1') {
+      return Promise.resolve(this.#respond(fail(403, 'forbidden', 'Requisição recusada.')));
+    }
+
+    const accountIdValue = form.get('accountId');
+    const formatValue = form.get('format');
+    const mappingValue = form.get('mapping');
+    let mappingRaw: unknown;
+    if (typeof mappingValue === 'string') {
+      try {
+        mappingRaw = JSON.parse(mappingValue);
+      } catch {
+        return Promise.resolve(
+          this.#respond(fail(400, 'validation_error', 'Mapeamento de colunas inválido.')),
+        );
+      }
+    }
+    const parsed = financeImportPreviewInputSchema.safeParse({
+      accountId: typeof accountIdValue === 'string' ? accountIdValue : '',
+      format: typeof formatValue === 'string' ? formatValue : '',
+      ...(mappingRaw === undefined ? {} : { mapping: mappingRaw }),
+    });
+    if (!parsed.success) {
+      return Promise.resolve(
+        this.#respond(fail(400, 'validation_error', 'Envio de extrato inválido.')),
+      );
+    }
+    const account = this.#financeAccountRecord(parsed.data.accountId);
+    if (!account) {
+      return Promise.resolve(this.#respond(fail(404, 'not_found', 'Conta não encontrada.')));
+    }
+    const file = form.get('file');
+    if (!(file instanceof File)) {
+      return Promise.resolve(
+        this.#respond(fail(400, 'validation_error', 'Envie o arquivo do extrato.')),
+      );
+    }
+    if (file.size > FINANCE_IMPORT_MAX_BYTES) {
+      return Promise.resolve(
+        this.#respond(fail(400, 'validation_error', 'O arquivo passa de 5 MB.')),
+      );
+    }
+    const fileName = file.name.split(/[\\/]/).pop() ?? 'extrato';
+    if (parsed.data.format === 'ofx') {
+      return file
+        .text()
+        .then((text) =>
+          this.#respond(
+            this.#financePreviewReply(account, 'ofx', fileName, this.#financeOfxRows(text)),
+          ),
+        );
+    }
+    const mapping = parsed.data.mapping ?? FAKE_CSV_MAPPING;
+    account.csvMapping = mapping;
+    return file
+      .text()
+      .then((text) =>
+        this.#respond(
+          this.#financePreviewReply(account, 'csv', fileName, this.#financeCsvRows(text, mapping)),
+        ),
+      );
+  }
+
+  /**
    * Feed da janela (5.1): junta as fontes, ordena por `(start, id)` e pagina por cursor.
    * A validação de janela e de fontes repete o serviço, para a tela receber os mesmos erros.
    */
@@ -3139,7 +4552,14 @@ export class FakeApi {
       ...(query.get('limit') === null ? {} : { limit: query.get('limit') ?? '' }),
     });
     if (!parsed.success) return fail(400, 'validation_error', 'Intervalo do feed inválido.');
-    const sources = parsed.data.sources ?? ['events', 'tasks', 'routines', 'reminders', 'habits'];
+    const sources = parsed.data.sources ?? [
+      'events',
+      'tasks',
+      'routines',
+      'reminders',
+      'habits',
+      'finance',
+    ];
     const wanted = new Set(sources);
     const items: AgendaOccurrence[] = [
       ...(wanted.has('events') ? this.#eventFeedItems(from, to) : []),
@@ -3147,6 +4567,7 @@ export class FakeApi {
       ...(wanted.has('routines') ? this.#routineFeedItems(from, to) : []),
       ...(wanted.has('reminders') ? this.#reminderFeedItems(from, to) : []),
       ...(wanted.has('habits') ? this.#habitFeedItems(from, to) : []),
+      ...(wanted.has('finance') ? this.#financeFeedItems(from, to) : []),
     ].sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
 
     const limit = Math.max(1, parsed.data.limit);
@@ -3188,6 +4609,7 @@ export class FakeApi {
       credentials: init.credentials,
       rawBody,
       body,
+      form: init.body instanceof FormData ? init.body : null,
     };
     this.calls.push(call);
     if (this.offline) return Promise.reject(new TypeError('Failed to fetch'));
@@ -3198,6 +4620,10 @@ export class FakeApi {
       return gate.promise.then(() =>
         this.#reply(method, path, url, body, headers, init.body, call),
       );
+    }
+    // A prévia lê um `File` multipart, e só o `text()` dele é assíncrono (2.9).
+    if (method === 'POST' && path === '/finance/imports/preview' && init.body instanceof FormData) {
+      return this.#financePreview(init.body, call);
     }
     return Promise.resolve(this.#reply(method, path, url, body, headers, init.body, call));
   }
@@ -3211,7 +4637,12 @@ export class FakeApi {
     requestBody: RequestInit['body'],
     call: FakeCall,
   ): Response {
-    const reply = this.#route(method, path, url.searchParams, body, headers, requestBody, call);
+    return this.#respond(
+      this.#route(method, path, url.searchParams, body, headers, requestBody, call),
+    );
+  }
+
+  #respond(reply: Reply): Response {
     return new Response(reply.raw ? reply.raw.text : JSON.stringify(reply.body), {
       status: reply.status,
       headers: {
@@ -5344,18 +6775,27 @@ export class FakeApi {
         return fail(404, 'not_found', 'Hábito não encontrado.');
       }
       const source = data.source ?? 'manual';
+      if (source === 'finance') {
+        for (const id of data.financeAccountIds ?? []) {
+          if (this.#financeAccountRecord(id) === undefined) {
+            return fail(404, 'not_found', 'Conta não encontrada.');
+          }
+        }
+      }
       const record: FakeGoalRecord = {
         id: this.id(),
         title: data.title,
         description: data.description ?? null,
         lifeAreaId: data.lifeAreaId ?? null,
         kind: data.kind,
-        unit: data.kind === 'numeric' ? (data.unit ?? null) : null,
+        unit: data.kind === 'numeric' ? (source === 'finance' ? 'R$' : (data.unit ?? null)) : null,
         startValue: data.kind === 'numeric' ? (data.startValue ?? null) : null,
         targetValue: data.kind === 'numeric' ? (data.targetValue ?? null) : null,
         source,
         habitId: source === 'habit' ? (data.habitId ?? null) : null,
         habitMetric: source === 'habit' ? (data.habitMetric ?? null) : null,
+        financeMetric: source === 'finance' ? (data.financeMetric ?? null) : null,
+        financeAccountIds: source === 'finance' ? [...(data.financeAccountIds ?? [])] : [],
         startDay: data.startDay ?? dayOf(this.now),
         dueDay: data.dueDay ?? null,
         completedAt: null,
@@ -5363,7 +6803,6 @@ export class FakeApi {
         pageId: data.pageId ?? null,
         position: data.position ?? this.goals.filter((item) => item.deletedAt === null).length,
         revision: 1,
-        habitRemoved: false,
         createdAt: this.now,
         updatedAt: this.now,
         deletedAt: null,
@@ -5621,6 +7060,10 @@ export class FakeApi {
         if (data.source !== undefined) record.source = data.source;
         if (data.habitId !== undefined) record.habitId = data.habitId;
         if (data.habitMetric !== undefined) record.habitMetric = data.habitMetric;
+        if (data.financeMetric !== undefined) record.financeMetric = data.financeMetric;
+        if (data.financeAccountIds !== undefined && data.financeAccountIds !== null) {
+          record.financeAccountIds = [...data.financeAccountIds];
+        }
         if (data.startDay !== undefined) record.startDay = data.startDay;
         if (data.dueDay !== undefined) record.dueDay = data.dueDay;
         if (data.position !== undefined) record.position = data.position;
@@ -5634,6 +7077,10 @@ export class FakeApi {
         if (record.source !== 'habit') {
           record.habitId = null;
           record.habitMetric = null;
+        }
+        if (record.source !== 'finance') {
+          record.financeMetric = null;
+          record.financeAccountIds = [];
         }
         record.revision += 1;
         record.updatedAt = this.now;
@@ -5703,6 +7150,1349 @@ export class FakeApi {
 
     if (route === 'GET /agenda/sources') return ok({ items: this.#agendaSources() });
     if (route === 'GET /agenda/feed') return this.#agendaFeed(query);
+
+    /* ---------- Finanças (fase 5, seção 5) ---------- */
+
+    if (route === 'GET /finance/accounts') {
+      const parsed = financeAccountListQuerySchema.safeParse({
+        ...(query.get('archived') === null ? {} : { archived: query.get('archived') ?? 'false' }),
+      });
+      if (!parsed.success) return fail(400, 'validation_error', 'Filtro de contas inválido.');
+      const items = this.financeAccounts
+        .filter(
+          (item) =>
+            item.deletedAt === null && (parsed.data.archived ? true : item.archivedAt === null),
+        )
+        .sort((a, b) => a.position - b.position || a.createdAt - b.createdAt)
+        .map((item) => this.#financeAccountOutput(item));
+      return ok({ items });
+    }
+
+    if (route === 'POST /finance/accounts') {
+      const parsed = financeAccountCreateInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Conta inválida.');
+      const data = parsed.data;
+      if (
+        this.financeAccounts.filter((item) => item.deletedAt === null).length >=
+        LIMITS.financeAccounts
+      ) {
+        return fail(409, 'conflict', 'Teto de contas atingido.');
+      }
+      if (data.pageId !== undefined && data.pageId !== null && !this.#alive(data.pageId)) {
+        return fail(404, 'not_found', 'Página não encontrada.');
+      }
+      const record: FakeFinanceAccountRecord = {
+        id: this.id(),
+        name: data.name,
+        kind: data.kind,
+        openingBalanceCents: data.openingBalanceCents,
+        openingDay: data.openingDay,
+        color: data.color,
+        icon: data.icon ?? null,
+        closingDay: data.kind === 'credit_card' ? (data.closingDay ?? null) : null,
+        dueDay: data.kind === 'credit_card' ? (data.dueDay ?? null) : null,
+        creditLimitCents: data.kind === 'credit_card' ? (data.creditLimitCents ?? null) : null,
+        csvMapping: data.csvMapping ?? null,
+        archivedAt: null,
+        pageId: data.pageId ?? null,
+        position:
+          data.position ?? this.financeAccounts.filter((item) => item.deletedAt === null).length,
+        revision: 1,
+        createdAt: this.now,
+        updatedAt: this.now,
+        deletedAt: null,
+      };
+      this.financeAccounts.push(record);
+      this.log('create', 'finance_account', record.id, 'Conta criada');
+      return ok(this.#financeAccountOutput(record), 201);
+    }
+
+    if (route === 'PUT /finance/accounts/order') {
+      const parsed = financeAccountOrderInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Ordem de contas inválida.');
+      const alive = this.financeAccounts.filter((item) => item.deletedAt === null);
+      const ids = parsed.data.ids;
+      if (ids.length !== alive.length || alive.some((item) => !ids.includes(item.id))) {
+        return fail(400, 'validation_error', 'A ordem precisa incluir todas as contas.');
+      }
+      for (const [position, id] of ids.entries()) {
+        const record = alive.find((item) => item.id === id);
+        if (record !== undefined) record.position = position;
+      }
+      this.log('custom', 'finance_account', 'finance_accounts', 'Ordem das contas alterada', false);
+      return ok({ items: alive.map((item) => this.#financeAccountOutput(item)) });
+    }
+
+    const financeAccountActionMatch =
+      /^\/finance\/accounts\/([^/]+)\/(archive|unarchive|adjust)$/.exec(path);
+    if (financeAccountActionMatch !== null) {
+      const record =
+        financeAccountActionMatch[1] === undefined
+          ? undefined
+          : this.#financeAccountRecord(financeAccountActionMatch[1]);
+      if (!record) return fail(404, 'not_found', 'Conta não encontrada.');
+      const action = financeAccountActionMatch[2];
+
+      if (action === 'archive' && method === 'POST') {
+        record.archivedAt = this.now;
+        record.revision += 1;
+        record.updatedAt = this.now;
+        this.log('update', 'finance_account', record.id, 'Conta arquivada');
+        return ok(this.#financeAccountOutput(record));
+      }
+      if (action === 'unarchive' && method === 'POST') {
+        record.archivedAt = null;
+        record.revision += 1;
+        record.updatedAt = this.now;
+        this.log('update', 'finance_account', record.id, 'Conta desarquivada');
+        return ok(this.#financeAccountOutput(record));
+      }
+      if (action === 'adjust' && method === 'POST') {
+        const parsed = financeAccountAdjustInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Ajuste de saldo inválido.');
+        const difference =
+          parsed.data.targetBalanceCents - this.#financeBalance(record, parsed.data.day);
+        if (difference === 0) {
+          return fail(400, 'validation_error', 'O saldo já é o valor informado.');
+        }
+        const transaction: FakeFinanceTransactionRecord = {
+          id: this.id(),
+          kind: 'adjustment',
+          day: parsed.data.day,
+          amountCents: difference,
+          accountId: record.id,
+          transferAccountId: null,
+          categoryId: null,
+          description: 'Ajuste de saldo',
+          note: null,
+          paymentMethod: null,
+          status: 'cleared',
+          statementMonth: null,
+          installmentGroupId: null,
+          installmentIndex: null,
+          installmentCount: null,
+          recurrenceId: null,
+          occurrenceDay: null,
+          importBatchId: null,
+          externalId: null,
+          autoClear: false,
+          pageId: null,
+          tagIds: [],
+          revision: 1,
+          createdAt: this.now,
+          updatedAt: this.now,
+          deletedAt: null,
+        };
+        this.financeTransactions.push(transaction);
+        record.revision += 1;
+        record.updatedAt = this.now;
+        this.log('update', 'finance_account', record.id, 'Saldo ajustado');
+        return ok(this.#financeAccountOutput(record));
+      }
+      return fail(404, 'not_found', 'Rota não encontrada.');
+    }
+
+    const financeAccountMatch = /^\/finance\/accounts\/([^/]+)$/.exec(path);
+    if (financeAccountMatch !== null) {
+      const record =
+        financeAccountMatch[1] === undefined
+          ? undefined
+          : this.#financeAccountRecord(financeAccountMatch[1]);
+      if (!record) return fail(404, 'not_found', 'Conta não encontrada.');
+
+      if (method === 'GET') return ok(this.#financeAccountOutput(record));
+
+      if (method === 'PATCH') {
+        const parsed = financeAccountUpdateInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Conta inválida.');
+        if (parsed.data.baseRevision !== record.revision) {
+          return failWithDetails(409, 'conflict', 'A conta mudou em outra aba.', {
+            currentRevision: record.revision,
+            updatedAt: record.updatedAt,
+          });
+        }
+        const data = parsed.data;
+        if (data.name !== undefined) record.name = data.name;
+        if (data.kind !== undefined) record.kind = data.kind;
+        if (data.openingBalanceCents !== undefined)
+          record.openingBalanceCents = data.openingBalanceCents;
+        if (data.openingDay !== undefined) record.openingDay = data.openingDay;
+        if (data.color !== undefined) record.color = data.color;
+        if (data.icon !== undefined) record.icon = data.icon;
+        if (data.closingDay !== undefined) record.closingDay = data.closingDay;
+        if (data.dueDay !== undefined) record.dueDay = data.dueDay;
+        if (data.creditLimitCents !== undefined) record.creditLimitCents = data.creditLimitCents;
+        if (data.csvMapping !== undefined) record.csvMapping = data.csvMapping;
+        if (data.pageId !== undefined) record.pageId = data.pageId;
+        if (data.position !== undefined) record.position = data.position;
+        if (record.kind !== 'credit_card') {
+          record.closingDay = null;
+          record.dueDay = null;
+          record.creditLimitCents = null;
+        }
+        record.revision += 1;
+        record.updatedAt = this.now;
+        this.log('update', 'finance_account', record.id, 'Conta atualizada');
+        return ok(this.#financeAccountOutput(record));
+      }
+
+      if (method === 'DELETE') {
+        const used = this.financeTransactions.some(
+          (item) =>
+            item.deletedAt === null &&
+            (item.accountId === record.id || item.transferAccountId === record.id),
+        );
+        if (used) {
+          return fail(409, 'conflict', 'Conta com lançamentos: arquive em vez de apagar.');
+        }
+        record.deletedAt = this.now;
+        this.log('delete', 'finance_account', record.id, 'Conta excluída');
+        return ok({ ok: true });
+      }
+      return fail(404, 'not_found', 'Rota não encontrada.');
+    }
+
+    if (route === 'GET /finance/categories') return ok({ items: this.#financeCategoryRoots() });
+
+    if (route === 'POST /finance/categories') {
+      const parsed = financeCategoryCreateInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Categoria inválida.');
+      const data = parsed.data;
+      if (
+        this.financeCategories.filter((item) => item.deletedAt === null).length >=
+        LIMITS.financeCategories
+      ) {
+        return fail(409, 'conflict', 'Teto de categorias atingido.');
+      }
+      const parentId = data.parentId ?? null;
+      if (parentId !== null) {
+        const parent = this.#financeCategoryRecord(parentId);
+        if (!parent || parent.parentId !== null || parent.kind !== data.kind) {
+          return fail(
+            400,
+            'validation_error',
+            'A subcategoria precisa de uma categoria mãe do mesmo tipo.',
+          );
+        }
+      }
+      const record: FakeFinanceCategoryRecord = {
+        id: this.id(),
+        name: data.name,
+        kind: data.kind,
+        parentId,
+        color: data.color,
+        icon: data.icon ?? null,
+        position:
+          data.position ??
+          this.financeCategories.filter(
+            (item) => item.deletedAt === null && item.parentId === parentId,
+          ).length,
+        deletedAt: null,
+      };
+      this.financeCategories.push(record);
+      this.log('create', 'finance_category', record.id, 'Categoria criada');
+      return ok(this.#financeCategoryOutput(record), 201);
+    }
+
+    if (route === 'PUT /finance/categories/order') {
+      const parsed = financeCategoryOrderInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Ordem de categorias inválida.');
+      const alive = this.financeCategories.filter((item) => item.deletedAt === null);
+      const ids = parsed.data.ids;
+      if (ids.length !== alive.length || alive.some((item) => !ids.includes(item.id))) {
+        return fail(400, 'validation_error', 'A ordem precisa incluir todas as categorias.');
+      }
+      for (const [position, id] of ids.entries()) {
+        const record = alive.find((item) => item.id === id);
+        if (record !== undefined) record.position = position;
+      }
+      this.log(
+        'custom',
+        'finance_category',
+        'finance_categories',
+        'Ordem das categorias alterada',
+        false,
+      );
+      return ok({ items: this.#financeCategoryRoots() });
+    }
+
+    const financeCategoryMatch = /^\/finance\/categories\/([^/]+)$/.exec(path);
+    if (financeCategoryMatch !== null) {
+      const record =
+        financeCategoryMatch[1] === undefined
+          ? undefined
+          : this.#financeCategoryRecord(financeCategoryMatch[1]);
+      if (!record) return fail(404, 'not_found', 'Categoria não encontrada.');
+
+      if (method === 'PATCH') {
+        const parsed = financeCategoryUpdateInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Categoria inválida.');
+        const data = parsed.data;
+        if (data.name !== undefined) record.name = data.name;
+        if (data.kind !== undefined) record.kind = data.kind;
+        if (data.parentId !== undefined) record.parentId = data.parentId;
+        if (data.color !== undefined) record.color = data.color;
+        if (data.icon !== undefined) record.icon = data.icon;
+        if (data.position !== undefined) record.position = data.position;
+        this.log('update', 'finance_category', record.id, 'Categoria atualizada');
+        return ok(this.#financeCategoryOutput(record));
+      }
+
+      if (method === 'DELETE') {
+        const moveTo = query.get('moveTo');
+        if (moveTo !== null) {
+          if (!this.#financeCategoryRecord(moveTo)) {
+            return fail(404, 'not_found', 'Categoria de destino não encontrada.');
+          }
+          for (const item of this.financeTransactions) {
+            if (item.deletedAt === null && item.categoryId === record.id) item.categoryId = moveTo;
+          }
+          for (const child of this.financeCategories) {
+            if (child.deletedAt === null && child.parentId === record.id) child.parentId = moveTo;
+          }
+        } else if (
+          this.financeTransactions.some(
+            (item) => item.deletedAt === null && item.categoryId === record.id,
+          )
+        ) {
+          return fail(409, 'conflict', 'Escolha outra categoria para receber os lançamentos.');
+        }
+        record.deletedAt = this.now;
+        this.log('delete', 'finance_category', record.id, 'Categoria excluída');
+        return ok({ ok: true });
+      }
+      return fail(404, 'not_found', 'Rota não encontrada.');
+    }
+
+    if (route === 'GET /finance/transactions') {
+      const parsed = financeTransactionListQuerySchema.safeParse({
+        from: query.get('from') ?? '',
+        to: query.get('to') ?? '',
+        ...(query.get('accountId') === null ? {} : { accountId: query.get('accountId') ?? '' }),
+        ...(query.get('categoryId') === null ? {} : { categoryId: query.get('categoryId') ?? '' }),
+        ...(query.get('tagId') === null ? {} : { tagId: query.get('tagId') ?? '' }),
+        ...(query.get('status') === null ? {} : { status: query.get('status') ?? '' }),
+        ...(query.get('kind') === null ? {} : { kind: query.get('kind') ?? '' }),
+        ...(query.get('q') === null ? {} : { q: query.get('q') ?? '' }),
+        ...(query.get('cursor') === null ? {} : { cursor: query.get('cursor') ?? '' }),
+        ...(query.get('limit') === null ? {} : { limit: query.get('limit') ?? '' }),
+      });
+      if (!parsed.success) return fail(400, 'validation_error', 'Filtro de lançamentos inválido.');
+      const data = parsed.data;
+      const categoryIds =
+        data.categoryId === undefined ? null : new Set(this.#financeCategoryTree(data.categoryId));
+      const needle = data.q === undefined ? null : financeNormalizeDescription(data.q);
+      const candidates = this.financeTransactions
+        .filter((item) => {
+          if (item.deletedAt !== null) return false;
+          if (item.day < data.from || item.day > data.to) return false;
+          if (
+            data.accountId !== undefined &&
+            item.accountId !== data.accountId &&
+            item.transferAccountId !== data.accountId
+          )
+            return false;
+          if (
+            categoryIds !== null &&
+            (item.categoryId === null || !categoryIds.has(item.categoryId))
+          )
+            return false;
+          if (data.tagId !== undefined && !item.tagIds.includes(data.tagId)) return false;
+          if (data.status !== undefined && item.status !== data.status) return false;
+          if (data.kind !== undefined && item.kind !== data.kind) return false;
+          if (needle !== null) {
+            const haystack = financeNormalizeDescription(`${item.description} ${item.note ?? ''}`);
+            if (!haystack.includes(needle)) return false;
+          }
+          return true;
+        })
+        .sort(
+          (a, b) =>
+            b.day.localeCompare(a.day) || b.createdAt - a.createdAt || a.id.localeCompare(b.id),
+        );
+      const start = Math.max(0, Number(data.cursor ?? '0') || 0);
+      const page = candidates.slice(start, start + data.limit);
+      const next = start + data.limit;
+      return ok({
+        items: page.map((item) => this.#financeTransactionOutput(item)),
+        nextCursor: next < candidates.length ? String(next) : null,
+      });
+    }
+
+    if (route === 'POST /finance/transactions') {
+      const parsed = financeTransactionCreateInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Lançamento inválido.');
+      const data = parsed.data;
+      const account = this.#financeAccountRecord(data.accountId);
+      if (!account) return fail(404, 'not_found', 'Conta não encontrada.');
+      const transferAccount =
+        data.transferAccountId === undefined || data.transferAccountId === null
+          ? undefined
+          : this.#financeAccountRecord(data.transferAccountId);
+      if (
+        data.transferAccountId !== undefined &&
+        data.transferAccountId !== null &&
+        !transferAccount
+      ) {
+        return fail(404, 'not_found', 'Conta de destino não encontrada.');
+      }
+      if (data.categoryId !== undefined && data.categoryId !== null) {
+        const category = this.#financeCategoryRecord(data.categoryId);
+        if (!category) return fail(404, 'not_found', 'Categoria não encontrada.');
+        if (data.kind !== 'transfer' && data.kind !== 'adjustment' && category.kind !== data.kind) {
+          return fail(
+            400,
+            'validation_error',
+            'A categoria precisa ser do mesmo tipo do lançamento.',
+          );
+        }
+      }
+      if (
+        this.financeTransactions.filter((item) => item.deletedAt === null).length >=
+        LIMITS.financeTransactions
+      ) {
+        return fail(409, 'conflict', 'Teto de lançamentos atingido.');
+      }
+      const status = data.status ?? (data.day > dayOf(this.now) ? 'planned' : 'cleared');
+      if ((data.installmentCount ?? 0) > 1 && account.kind !== 'credit_card') {
+        return fail(400, 'validation_error', 'Só compra no cartão pode ser parcelada.');
+      }
+      const statementMonth =
+        data.statementMonth !== undefined
+          ? data.statementMonth
+          : account.kind === 'credit_card' &&
+              data.kind === 'expense' &&
+              account.closingDay !== null &&
+              account.dueDay !== null
+            ? financeStatementMonth(data.day, account.closingDay, account.dueDay)
+            : null;
+      const installments = data.installmentCount ?? null;
+      const records: FakeFinanceTransactionRecord[] = [];
+      const count = installments !== null && installments >= 2 ? installments : 1;
+      const groupId = count > 1 ? this.id() : null;
+      const base = Math.floor(data.amountCents / count);
+      const remainder = data.amountCents - base * count;
+      for (let index = 1; index <= count; index += 1) {
+        const amountCents = base + (index === 1 ? remainder : 0);
+        const day = count === 1 ? data.day : this.#financeInstallmentDay(data.day, index - 1);
+        const monthForItem =
+          account.kind === 'credit_card' &&
+          account.closingDay !== null &&
+          account.dueDay !== null &&
+          data.kind === 'expense'
+            ? financeStatementMonth(day, account.closingDay, account.dueDay)
+            : statementMonth;
+        records.push({
+          id: this.id(),
+          kind: data.kind,
+          day,
+          amountCents: data.kind === 'adjustment' ? data.amountCents : amountCents,
+          accountId: data.accountId,
+          transferAccountId: data.transferAccountId ?? null,
+          categoryId: data.categoryId ?? null,
+          description: data.description,
+          note: data.note ?? null,
+          paymentMethod: data.paymentMethod ?? null,
+          status: count > 1 ? 'cleared' : status,
+          statementMonth: count > 1 ? monthForItem : statementMonth,
+          installmentGroupId: groupId,
+          installmentIndex: count > 1 ? index : null,
+          installmentCount: count > 1 ? count : null,
+          recurrenceId: null,
+          occurrenceDay: null,
+          importBatchId: null,
+          externalId: null,
+          autoClear: data.autoClear ?? false,
+          pageId: data.pageId ?? null,
+          tagIds: [...(data.tagIds ?? [])],
+          revision: 1,
+          createdAt: this.now,
+          updatedAt: this.now,
+          deletedAt: null,
+        });
+      }
+      this.financeTransactions.push(...records);
+      this.log(
+        'create',
+        'finance_transaction',
+        records[0]?.id ?? data.accountId,
+        'Lançamento criado',
+      );
+      return ok(this.#financeTransactionOutput(records[0] as FakeFinanceTransactionRecord), 201);
+    }
+
+    if (route === 'GET /finance/transactions/export.csv') {
+      const parsed = financeTransactionExportQuerySchema.safeParse({
+        from: query.get('from') ?? '',
+        to: query.get('to') ?? '',
+        ...(query.get('accountId') === null ? {} : { accountId: query.get('accountId') ?? '' }),
+        ...(query.get('categoryId') === null ? {} : { categoryId: query.get('categoryId') ?? '' }),
+        ...(query.get('tagId') === null ? {} : { tagId: query.get('tagId') ?? '' }),
+        ...(query.get('status') === null ? {} : { status: query.get('status') ?? '' }),
+        ...(query.get('kind') === null ? {} : { kind: query.get('kind') ?? '' }),
+        ...(query.get('q') === null ? {} : { q: query.get('q') ?? '' }),
+      });
+      if (!parsed.success) return fail(400, 'validation_error', 'Filtro da exportação inválido.');
+      const data = parsed.data;
+      const rows = this.financeTransactions
+        .filter(
+          (item) =>
+            item.deletedAt === null &&
+            item.day >= data.from &&
+            item.day <= data.to &&
+            (data.accountId === undefined || item.accountId === data.accountId) &&
+            (data.categoryId === undefined || item.categoryId === data.categoryId) &&
+            (data.tagId === undefined || item.tagIds.includes(data.tagId)) &&
+            (data.status === undefined || item.status === data.status) &&
+            (data.kind === undefined || item.kind === data.kind),
+        )
+        .sort((a, b) => a.day.localeCompare(b.day) || a.createdAt - b.createdAt);
+      const escape = (value: string): string => {
+        const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+        return `"${safe.replaceAll('"', '""')}"`;
+      };
+      const formatCents = (cents: number): string => {
+        const sign = cents < 0 ? '-' : '';
+        const magnitude = Math.abs(cents);
+        return `${sign}${String(Math.floor(magnitude / 100))},${String(magnitude % 100).padStart(2, '0')}`;
+      };
+      const lines = [
+        'Data;Descrição;Valor;Tipo;Situação;Conta',
+        ...rows.map((item) =>
+          [
+            escape(item.day),
+            escape(item.description),
+            escape(formatCents(item.amountCents)),
+            escape(item.kind),
+            escape(item.status),
+            escape(
+              this.financeAccounts.find((account) => account.id === item.accountId)?.name ?? '',
+            ),
+          ].join(';'),
+        ),
+      ];
+      return {
+        status: 200,
+        body: null,
+        headers: { 'Content-Disposition': 'attachment; filename="financas.csv"' },
+        raw: { text: `\uFEFF${lines.join('\r\n')}`, contentType: 'text/csv; charset=utf-8' },
+      };
+    }
+
+    const financeStatementMatch = /^\/finance\/cards\/([^/]+)\/statements\/([^/]+)\/pay$/.exec(
+      path,
+    );
+    if (financeStatementMatch !== null && method === 'POST') {
+      const card =
+        financeStatementMatch[1] === undefined
+          ? undefined
+          : this.#financeAccountRecord(financeStatementMatch[1]);
+      if (!card || card.kind !== 'credit_card') {
+        return fail(404, 'not_found', 'Cartão não encontrado.');
+      }
+      const month = financeStatementMatch[2] ?? '';
+      const parsed = financeStatementPayInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Pagamento de fatura inválido.');
+      const fromAccount = this.#financeAccountRecord(parsed.data.fromAccountId);
+      if (!fromAccount) return fail(404, 'not_found', 'Conta pagadora não encontrada.');
+      if (fromAccount.id === card.id) {
+        return fail(400, 'validation_error', 'A conta de destino precisa ser diferente da origem.');
+      }
+      const record: FakeFinanceTransactionRecord = {
+        id: this.id(),
+        kind: 'transfer',
+        day: parsed.data.day,
+        amountCents: parsed.data.amountCents,
+        accountId: fromAccount.id,
+        transferAccountId: card.id,
+        categoryId: null,
+        description: `Pagamento da fatura ${month}`,
+        note: null,
+        paymentMethod: 'transfer',
+        status: 'cleared',
+        statementMonth: month,
+        installmentGroupId: null,
+        installmentIndex: null,
+        installmentCount: null,
+        recurrenceId: null,
+        occurrenceDay: null,
+        importBatchId: null,
+        externalId: null,
+        autoClear: false,
+        pageId: null,
+        tagIds: [],
+        revision: 1,
+        createdAt: this.now,
+        updatedAt: this.now,
+        deletedAt: null,
+      };
+      this.financeTransactions.push(record);
+      this.log('create', 'finance_transaction', record.id, 'Fatura paga');
+      return ok(
+        {
+          transaction: this.#financeTransactionOutput(record),
+          statement: this.#financeStatement(card, month),
+        },
+        201,
+      );
+    }
+
+    const financeCardStatementsMatch = /^\/finance\/cards\/([^/]+)\/statements$/.exec(path);
+    if (financeCardStatementsMatch !== null && method === 'GET') {
+      const card =
+        financeCardStatementsMatch[1] === undefined
+          ? undefined
+          : this.#financeAccountRecord(financeCardStatementsMatch[1]);
+      if (!card || card.kind !== 'credit_card') {
+        return fail(404, 'not_found', 'Cartão não encontrado.');
+      }
+      const parsed = financeCardStatementsQuerySchema.safeParse({
+        from: query.get('from') ?? '',
+        to: query.get('to') ?? '',
+      });
+      if (!parsed.success) return fail(400, 'validation_error', 'Intervalo de faturas inválido.');
+      const items: FinanceStatementSummary[] = [];
+      for (let month = parsed.data.from; month <= parsed.data.to; month = shiftMonth(month, 1)) {
+        items.push(this.#financeStatementSummary(this.#financeStatement(card, month)));
+      }
+      return ok({ items });
+    }
+
+    const financeCardStatementMatch = /^\/finance\/cards\/([^/]+)\/statements\/([^/]+)$/.exec(path);
+    if (financeCardStatementMatch !== null && method === 'GET') {
+      const card =
+        financeCardStatementMatch[1] === undefined
+          ? undefined
+          : this.#financeAccountRecord(financeCardStatementMatch[1]);
+      if (!card || card.kind !== 'credit_card') {
+        return fail(404, 'not_found', 'Cartão não encontrado.');
+      }
+      const month = financeCardStatementMatch[2] ?? '';
+      if (!/^\d{4}-\d{2}$/.test(month)) return fail(400, 'validation_error', 'Mês inválido.');
+      return ok(this.#financeStatement(card, month));
+    }
+
+    if (route === 'GET /finance/recurrences') {
+      const items = this.financeRecurrences
+        .filter((item) => item.deletedAt === null)
+        .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
+        .map((item) => this.#financeRecurrenceOutput(item));
+      return ok({ items });
+    }
+
+    if (route === 'POST /finance/recurrences') {
+      const parsed = financeRecurrenceCreateInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Recorrência inválida.');
+      const data = parsed.data;
+      const account = this.#financeAccountRecord(data.accountId);
+      if (!account) return fail(404, 'not_found', 'Conta não encontrada.');
+      if (data.categoryId !== undefined && data.categoryId !== null) {
+        const category = this.#financeCategoryRecord(data.categoryId);
+        if (!category) return fail(404, 'not_found', 'Categoria não encontrada.');
+        if (data.kind !== 'transfer' && data.kind !== 'adjustment' && category.kind !== data.kind) {
+          return fail(
+            400,
+            'validation_error',
+            'A categoria precisa ser do mesmo tipo da recorrência.',
+          );
+        }
+      }
+      if (
+        this.financeRecurrences.filter((item) => item.deletedAt === null).length >=
+        LIMITS.financeRecurrences
+      ) {
+        return fail(409, 'conflict', 'Teto de recorrências atingido.');
+      }
+      const record: FakeFinanceRecurrenceRecord = {
+        id: this.id(),
+        kind: data.kind,
+        amountCents: data.amountCents,
+        accountId: data.accountId,
+        transferAccountId: data.transferAccountId ?? null,
+        categoryId: data.categoryId ?? null,
+        description: data.description,
+        note: data.note ?? null,
+        paymentMethod: data.paymentMethod ?? null,
+        rrule: data.rrule,
+        startDay: data.startDay,
+        endDay: data.endDay ?? null,
+        remindDaysBefore: data.remindDaysBefore,
+        autoClear: data.autoClear ?? false,
+        isSubscription: data.isSubscription ?? false,
+        paused: false,
+        exceptions: [],
+        pageId: data.pageId ?? null,
+        tagIds: [...(data.tagIds ?? [])],
+        revision: 1,
+        createdAt: this.now,
+        updatedAt: this.now,
+        deletedAt: null,
+      };
+      this.financeRecurrences.push(record);
+      this.log('create', 'finance_recurrence', record.id, 'Recorrência criada');
+      return ok(this.#financeRecurrenceOutput(record), 201);
+    }
+
+    if (route === 'GET /finance/subscriptions') return ok(this.#financeSubscriptions());
+
+    const financeRecurrenceActionMatch =
+      /^\/finance\/recurrences\/([^/]+)\/(pause|resume|skip)$/.exec(path);
+    if (financeRecurrenceActionMatch !== null && method === 'POST') {
+      const record =
+        financeRecurrenceActionMatch[1] === undefined
+          ? undefined
+          : this.#financeRecurrenceRecord(financeRecurrenceActionMatch[1]);
+      if (!record) return fail(404, 'not_found', 'Recorrência não encontrada.');
+      const action = financeRecurrenceActionMatch[2];
+      if (action === 'pause') record.paused = true;
+      else if (action === 'resume') record.paused = false;
+      else if (action === 'skip') {
+        const parsed = financeRecurrenceSkipInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Dia para pular inválido.');
+        if (!record.exceptions.includes(parsed.data.day)) record.exceptions.push(parsed.data.day);
+      }
+      record.revision += 1;
+      record.updatedAt = this.now;
+      this.log('update', 'finance_recurrence', record.id, 'Recorrência alterada');
+      return ok(this.#financeRecurrenceOutput(record));
+    }
+
+    const financeRecurrenceMatch = /^\/finance\/recurrences\/([^/]+)$/.exec(path);
+    if (financeRecurrenceMatch !== null) {
+      const record =
+        financeRecurrenceMatch[1] === undefined
+          ? undefined
+          : this.#financeRecurrenceRecord(financeRecurrenceMatch[1]);
+      if (!record) return fail(404, 'not_found', 'Recorrência não encontrada.');
+
+      if (method === 'GET') return ok(this.#financeRecurrenceOutput(record));
+
+      if (method === 'PATCH') {
+        const parsed = financeRecurrenceUpdateInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Recorrência inválida.');
+        if (parsed.data.baseRevision !== record.revision) {
+          return failWithDetails(409, 'conflict', 'A recorrência mudou em outra aba.', {
+            currentRevision: record.revision,
+            updatedAt: record.updatedAt,
+          });
+        }
+        const data = parsed.data;
+        if (data.kind !== undefined) record.kind = data.kind;
+        if (data.amountCents !== undefined) record.amountCents = data.amountCents;
+        if (data.accountId !== undefined) record.accountId = data.accountId;
+        if (data.transferAccountId !== undefined) record.transferAccountId = data.transferAccountId;
+        if (data.categoryId !== undefined) record.categoryId = data.categoryId;
+        if (data.description !== undefined) record.description = data.description;
+        if (data.note !== undefined) record.note = data.note;
+        if (data.paymentMethod !== undefined) record.paymentMethod = data.paymentMethod;
+        if (data.rrule !== undefined) record.rrule = data.rrule;
+        if (data.startDay !== undefined) record.startDay = data.startDay;
+        if (data.endDay !== undefined) record.endDay = data.endDay;
+        if (data.remindDaysBefore !== undefined) record.remindDaysBefore = data.remindDaysBefore;
+        if (data.autoClear !== undefined) record.autoClear = data.autoClear;
+        if (data.isSubscription !== undefined) record.isSubscription = data.isSubscription;
+        if (data.tagIds !== undefined) record.tagIds = [...data.tagIds];
+        if (data.pageId !== undefined) record.pageId = data.pageId;
+        record.revision += 1;
+        record.updatedAt = this.now;
+        this.log('update', 'finance_recurrence', record.id, 'Recorrência atualizada');
+        return ok(this.#financeRecurrenceOutput(record));
+      }
+
+      if (method === 'DELETE') {
+        record.deletedAt = this.now;
+        this.log('delete', 'finance_recurrence', record.id, 'Recorrência excluída');
+        return ok({ ok: true });
+      }
+      return fail(404, 'not_found', 'Rota não encontrada.');
+    }
+
+    const financeTransactionClearMatch = /^\/finance\/transactions\/([^/]+)\/clear$/.exec(path);
+    if (financeTransactionClearMatch !== null && method === 'POST') {
+      const record =
+        financeTransactionClearMatch[1] === undefined
+          ? undefined
+          : this.#financeTransactionRecord(financeTransactionClearMatch[1]);
+      if (!record) return fail(404, 'not_found', 'Lançamento não encontrado.');
+      const parsed = financeTransactionClearInputSchema.safeParse(body ?? {});
+      if (!parsed.success) return fail(400, 'validation_error', 'Confirmação inválida.');
+      if (parsed.data.amountCents !== undefined) record.amountCents = parsed.data.amountCents;
+      record.status = 'cleared';
+      record.revision += 1;
+      record.updatedAt = this.now;
+      this.log('update', 'finance_transaction', record.id, 'Lançamento efetivado');
+      return ok(this.#financeTransactionOutput(record));
+    }
+
+    const financeTransactionMatch = /^\/finance\/transactions\/([^/]+)$/.exec(path);
+    if (financeTransactionMatch !== null) {
+      const record =
+        financeTransactionMatch[1] === undefined
+          ? undefined
+          : this.#financeTransactionRecord(financeTransactionMatch[1]);
+      if (!record) return fail(404, 'not_found', 'Lançamento não encontrado.');
+
+      if (method === 'GET') return ok(this.#financeTransactionOutput(record));
+
+      if (method === 'PATCH') {
+        const parsed = financeTransactionUpdateInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Lançamento inválido.');
+        if (parsed.data.baseRevision !== record.revision) {
+          return failWithDetails(409, 'conflict', 'O lançamento mudou em outra aba.', {
+            currentRevision: record.revision,
+            updatedAt: record.updatedAt,
+          });
+        }
+        const data = parsed.data;
+        if (data.kind !== undefined) record.kind = data.kind;
+        if (data.day !== undefined) record.day = data.day;
+        if (data.amountCents !== undefined) record.amountCents = data.amountCents;
+        if (data.accountId !== undefined) record.accountId = data.accountId;
+        if (data.transferAccountId !== undefined) record.transferAccountId = data.transferAccountId;
+        if (data.categoryId !== undefined) record.categoryId = data.categoryId;
+        if (data.description !== undefined) record.description = data.description;
+        if (data.note !== undefined) record.note = data.note;
+        if (data.paymentMethod !== undefined) record.paymentMethod = data.paymentMethod;
+        if (data.status !== undefined) record.status = data.status;
+        if (data.autoClear !== undefined) record.autoClear = data.autoClear;
+        if (data.statementMonth !== undefined) record.statementMonth = data.statementMonth;
+        if (data.tagIds !== undefined) record.tagIds = [...data.tagIds];
+        if (data.pageId !== undefined) record.pageId = data.pageId;
+        record.revision += 1;
+        record.updatedAt = this.now;
+        this.log('update', 'finance_transaction', record.id, 'Lançamento atualizado');
+        return ok(this.#financeTransactionOutput(record));
+      }
+
+      if (method === 'DELETE') {
+        const scope = financeTransactionScopeQuerySchema.safeParse({
+          ...(query.get('scope') === null ? {} : { scope: query.get('scope') ?? 'one' }),
+        });
+        if (!scope.success) return fail(400, 'validation_error', 'Escopo inválido.');
+        record.deletedAt = this.now;
+        if (
+          scope.data.scope === 'following' &&
+          record.installmentGroupId !== null &&
+          record.installmentIndex !== null
+        ) {
+          for (const item of this.financeTransactions) {
+            if (
+              item.deletedAt === null &&
+              item.installmentGroupId === record.installmentGroupId &&
+              item.installmentIndex !== null &&
+              item.installmentIndex > record.installmentIndex
+            ) {
+              item.deletedAt = this.now;
+            }
+          }
+        }
+        this.log('delete', 'finance_transaction', record.id, 'Lançamento excluído');
+        return ok({ ok: true });
+      }
+      return fail(404, 'not_found', 'Rota não encontrada.');
+    }
+
+    const financeBudgetDefaultMatch = /^\/finance\/budgets\/default\/([^/]+)$/.exec(path);
+    if (financeBudgetDefaultMatch !== null && method === 'PUT') {
+      const category =
+        financeBudgetDefaultMatch[1] === undefined
+          ? undefined
+          : this.#financeCategoryRecord(financeBudgetDefaultMatch[1]);
+      if (!category || category.kind !== 'expense') {
+        return fail(404, 'not_found', 'Categoria de despesa não encontrada.');
+      }
+      const parsed = financeBudgetDefaultInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Orçamento inválido.');
+      const existing = this.financeBudgets.find(
+        (item) => item.categoryId === category.id && item.month === null,
+      );
+      if (existing === undefined) {
+        this.financeBudgets.push({
+          id: this.id(),
+          categoryId: category.id,
+          month: null,
+          startMonth: parsed.data.startMonth,
+          amountCents: parsed.data.amountCents,
+        });
+      } else {
+        existing.startMonth = parsed.data.startMonth;
+        existing.amountCents = parsed.data.amountCents;
+      }
+      this.log('update', 'finance_budget', category.id, 'Orçamento padrão definido');
+      return ok(this.#financeBudgetMonth(parsed.data.startMonth));
+    }
+
+    const financeBudgetMonthMatch = /^\/finance\/budgets\/([^/]+)\/([^/]+)$/.exec(path);
+    if (financeBudgetMonthMatch !== null && method === 'PUT') {
+      const month = financeBudgetMonthMatch[1] ?? '';
+      if (!/^\d{4}-\d{2}$/.test(month)) return fail(400, 'validation_error', 'Mês inválido.');
+      const category =
+        financeBudgetMonthMatch[2] === undefined
+          ? undefined
+          : this.#financeCategoryRecord(financeBudgetMonthMatch[2]);
+      if (!category || category.kind !== 'expense') {
+        return fail(404, 'not_found', 'Categoria de despesa não encontrada.');
+      }
+      const parsed = financeBudgetMonthInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Orçamento inválido.');
+      this.financeBudgets = this.financeBudgets.filter(
+        (item) => !(item.categoryId === category.id && item.month === month),
+      );
+      if (parsed.data.amountCents !== null) {
+        this.financeBudgets.push({
+          id: this.id(),
+          categoryId: category.id,
+          month,
+          startMonth: `${month}-01`,
+          amountCents: parsed.data.amountCents,
+        });
+      }
+      this.log('update', 'finance_budget', category.id, 'Orçamento do mês ajustado');
+      return ok(this.#financeBudgetMonth(month));
+    }
+
+    const financeBudgetMatch = /^\/finance\/budgets\/([^/]+)$/.exec(path);
+    if (financeBudgetMatch !== null && method === 'GET') {
+      const month = financeBudgetMatch[1] ?? '';
+      if (!/^\d{4}-\d{2}$/.test(month)) return fail(400, 'validation_error', 'Mês inválido.');
+      return ok(this.#financeBudgetMonth(month));
+    }
+
+    if (route === 'GET /finance/reports/categories') {
+      const parsed = financeCategoriesReportQuerySchema.safeParse({
+        month: query.get('month') ?? '',
+      });
+      if (!parsed.success) return fail(400, 'validation_error', 'Mês inválido.');
+      const month = parsed.data.month;
+      const expenses = this.financeTransactions.filter((item) =>
+        item.deletedAt !== null
+          ? false
+          : item.kind === 'expense' &&
+            item.status === 'cleared' &&
+            this.#financeBudgetMonthOf(item) === month,
+      );
+      const totalCents = expenses.reduce((sum, item) => sum + item.amountCents, 0);
+      const groups = new Map<
+        string,
+        { category: FakeFinanceCategoryRecord; total: number; children: Map<string, number> }
+      >();
+      for (const item of expenses) {
+        if (item.categoryId === null) continue;
+        const category = this.financeCategories.find(
+          (entry) => entry.id === item.categoryId && entry.deletedAt === null,
+        );
+        if (category === undefined) continue;
+        const root =
+          category.parentId === null
+            ? category
+            : this.financeCategories.find(
+                (entry) => entry.id === category.parentId && entry.deletedAt === null,
+              );
+        if (root === undefined) continue;
+        const group = groups.get(root.id) ?? {
+          category: root,
+          total: 0,
+          children: new Map<string, number>(),
+        };
+        group.total += item.amountCents;
+        if (category.id !== root.id) {
+          group.children.set(
+            category.id,
+            (group.children.get(category.id) ?? 0) + item.amountCents,
+          );
+        }
+        groups.set(root.id, group);
+      }
+      const items = [...groups.values()]
+        .sort(
+          (a, b) => b.total - a.total || a.category.name.localeCompare(b.category.name, 'pt-BR'),
+        )
+        .map((group) => ({
+          categoryId: group.category.id,
+          categoryName: group.category.name,
+          totalCents: group.total,
+          percent: totalCents === 0 ? 0 : Math.min(100, (group.total / totalCents) * 100),
+          children: [...group.children.entries()]
+            .map(([categoryId, total]) => ({
+              categoryId,
+              categoryName:
+                this.financeCategories.find((item) => item.id === categoryId)?.name ?? '',
+              totalCents: total,
+            }))
+            .sort((a, b) => b.totalCents - a.totalCents),
+        }));
+      return ok({ month, totalCents, items });
+    }
+
+    if (route === 'GET /finance/reports/income-expense') {
+      const parsed = financeIncomeExpenseQuerySchema.safeParse({
+        ...(query.get('months') === null ? {} : { months: query.get('months') ?? '' }),
+      });
+      if (!parsed.success) return fail(400, 'validation_error', 'Janela do painel inválida.');
+      const endMonth = dayOf(this.now).slice(0, 7);
+      const items = [];
+      for (let offset = parsed.data.months - 1; offset >= 0; offset -= 1) {
+        const month = shiftMonth(endMonth, -offset);
+        let incomeCents = 0;
+        let expenseCents = 0;
+        for (const item of this.financeTransactions) {
+          if (item.deletedAt !== null || item.status !== 'cleared') continue;
+          if (item.day.slice(0, 7) !== month) continue;
+          if (item.kind === 'income') incomeCents += item.amountCents;
+          else if (item.kind === 'expense') expenseCents += item.amountCents;
+        }
+        items.push({
+          month,
+          incomeCents,
+          expenseCents,
+          netCents: incomeCents - expenseCents,
+        });
+      }
+      return ok({ items });
+    }
+
+    if (route === 'GET /finance/reports/net-worth') {
+      const parsed = financeNetWorthQuerySchema.safeParse({
+        from: query.get('from') ?? '',
+        to: query.get('to') ?? '',
+      });
+      if (!parsed.success)
+        return fail(400, 'validation_error', 'Intervalo do patrimônio inválido.');
+      const items = [];
+      for (let month = parsed.data.from; month <= parsed.data.to; month = shiftMonth(month, 1)) {
+        const last = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0))
+          .toISOString()
+          .slice(0, 10);
+        const day = last > dayOf(this.now) ? dayOf(this.now) : last;
+        let balanceCents = 0;
+        for (const account of this.financeAccounts) {
+          if (account.deletedAt !== null || account.archivedAt !== null) continue;
+          balanceCents += this.#financeBalance(account, day);
+        }
+        items.push({ month, balanceCents });
+      }
+      return ok({ items });
+    }
+
+    if (route === 'GET /finance/reports/month-projection') {
+      const parsed = financeMonthProjectionQuerySchema.safeParse({
+        ...(query.get('month') === null ? {} : { month: query.get('month') ?? '' }),
+      });
+      if (!parsed.success) return fail(400, 'validation_error', 'Mês inválido.');
+      const today = dayOf(this.now);
+      const month = parsed.data.month ?? today.slice(0, 7);
+      let incomeCents = 0;
+      let expenseCents = 0;
+      let plannedIncomeCents = 0;
+      let plannedExpenseCents = 0;
+      for (const item of this.financeTransactions) {
+        if (item.deletedAt !== null || item.day.slice(0, 7) !== month) continue;
+        if (item.kind !== 'income' && item.kind !== 'expense') continue;
+        if (item.status === 'cleared') {
+          if (item.kind === 'income') incomeCents += item.amountCents;
+          else expenseCents += item.amountCents;
+        } else if (item.kind === 'income') plannedIncomeCents += item.amountCents;
+        else plannedExpenseCents += item.amountCents;
+      }
+      const daysInMonth = new Date(
+        Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0),
+      ).getUTCDate();
+      const remaining =
+        month === today.slice(0, 7) ? Math.max(0, daysInMonth - Number(today.slice(8, 10))) : 0;
+      let previousExpense = 0;
+      for (let offset = 1; offset <= 3; offset += 1) {
+        const previousMonth = shiftMonth(month, -offset);
+        previousExpense += this.financeTransactions
+          .filter(
+            (item) =>
+              item.deletedAt === null &&
+              item.kind === 'expense' &&
+              item.status === 'cleared' &&
+              item.day.slice(0, 7) === previousMonth,
+          )
+          .reduce((sum, item) => sum + item.amountCents, 0);
+      }
+      const variableExpenseCents =
+        remaining === 0 ? 0 : Math.round(((previousExpense / 3) * remaining) / daysInMonth);
+      const projectedExpenseCents = expenseCents + plannedExpenseCents + variableExpenseCents;
+      return ok({
+        month,
+        today,
+        incomeCents,
+        expenseCents,
+        plannedIncomeCents,
+        plannedExpenseCents,
+        variableExpenseCents,
+        projectedExpenseCents,
+        projectedBalanceCents: incomeCents + plannedIncomeCents - projectedExpenseCents,
+      });
+    }
+
+    if (route === 'GET /finance/reports/top-expenses') {
+      const parsed = financeTopExpensesQuerySchema.safeParse({
+        from: query.get('from') ?? '',
+        to: query.get('to') ?? '',
+        ...(query.get('limit') === null ? {} : { limit: query.get('limit') ?? '' }),
+      });
+      if (!parsed.success)
+        return fail(400, 'validation_error', 'Intervalo dos maiores gastos inválido.');
+      const items = this.financeTransactions
+        .filter(
+          (item) =>
+            item.deletedAt === null &&
+            item.kind === 'expense' &&
+            item.status === 'cleared' &&
+            item.day >= parsed.data.from &&
+            item.day <= parsed.data.to,
+        )
+        .sort((a, b) => b.amountCents - a.amountCents || a.day.localeCompare(b.day))
+        .slice(0, parsed.data.limit)
+        .map((item) => ({
+          transactionId: item.id,
+          day: item.day,
+          description: item.description,
+          amountCents: Math.abs(item.amountCents),
+          categoryId: item.categoryId,
+          accountId: item.accountId,
+        }));
+      return ok({ from: parsed.data.from, to: parsed.data.to, items });
+    }
+
+    if (route === 'GET /finance/reports/cash-flow') {
+      const parsed = financeCashFlowQuerySchema.safeParse({
+        ...(query.get('from') === null ? {} : { from: query.get('from') ?? '' }),
+        ...(query.get('to') === null ? {} : { to: query.get('to') ?? '' }),
+      });
+      if (!parsed.success) return fail(400, 'validation_error', 'Janela do fluxo inválida.');
+      const from = parsed.data.from ?? shiftDay(dayOf(this.now), 1);
+      const to = parsed.data.to ?? shiftDay(from, 89);
+      const cash = this.financeAccounts.filter(
+        (account) =>
+          account.deletedAt === null &&
+          account.archivedAt === null &&
+          account.kind !== 'credit_card',
+      );
+      let balanceCents = cash.reduce(
+        (sum, account) => sum + this.#financeBalance(account, shiftDay(from, -1)),
+        0,
+      );
+      const initialBalanceCents = balanceCents;
+      const items = [];
+      for (let day = from; day <= to; day = shiftDay(day, 1)) {
+        let inflowCents = 0;
+        let outflowCents = 0;
+        for (const item of this.financeTransactions) {
+          if (
+            item.deletedAt !== null ||
+            item.status !== 'planned' ||
+            item.day !== day ||
+            (item.kind !== 'income' && item.kind !== 'expense')
+          ) {
+            continue;
+          }
+          if (!cash.some((account) => account.id === item.accountId)) continue;
+          if (item.kind === 'income') inflowCents += item.amountCents;
+          else outflowCents += item.amountCents;
+        }
+        for (const record of this.financeRecurrences) {
+          if (record.deletedAt !== null || record.paused) continue;
+          if (record.kind !== 'income' && record.kind !== 'expense') continue;
+          if (!cash.some((account) => account.id === record.accountId)) continue;
+          if (!this.#financeRecurrenceDays(record, day, day).includes(day)) continue;
+          const materialized = this.financeTransactions.some(
+            (item) =>
+              item.deletedAt === null &&
+              item.recurrenceId === record.id &&
+              item.occurrenceDay === day,
+          );
+          if (materialized) continue;
+          if (record.kind === 'income') inflowCents += record.amountCents;
+          else outflowCents += record.amountCents;
+        }
+        for (const card of this.financeAccounts) {
+          if (card.deletedAt !== null || card.kind !== 'credit_card') continue;
+          const month = day.slice(0, 7);
+          const statement = this.#financeStatement(card, month);
+          if (statement.dueDate !== day) continue;
+          if (statement.totalCents === 0 || statement.paidCents >= statement.totalCents) continue;
+          outflowCents += statement.totalCents - statement.paidCents;
+        }
+        balanceCents += inflowCents - outflowCents;
+        items.push({ day, balanceCents, inflowCents, outflowCents });
+      }
+      return ok({ from, to, initialBalanceCents, items });
+    }
+
+    if (route === 'GET /finance/overview') {
+      const parsed = financeOverviewQuerySchema.safeParse({
+        ...(query.get('month') === null ? {} : { month: query.get('month') ?? '' }),
+      });
+      if (!parsed.success) return fail(400, 'validation_error', 'Mês inválido.');
+      const today = dayOf(this.now);
+      const month = parsed.data.month ?? today.slice(0, 7);
+      let incomeCents = 0;
+      let expenseCents = 0;
+      for (const item of this.financeTransactions) {
+        if (
+          item.deletedAt !== null ||
+          item.status !== 'cleared' ||
+          item.day.slice(0, 7) !== month
+        ) {
+          continue;
+        }
+        if (item.kind === 'income') incomeCents += item.amountCents;
+        else if (item.kind === 'expense') expenseCents += item.amountCents;
+      }
+      const accounts = this.financeAccounts
+        .filter((item) => item.deletedAt === null && item.archivedAt === null)
+        .sort((a, b) => a.position - b.position || a.createdAt - b.createdAt)
+        .map((item) => this.#financeAccountOutput(item));
+      const statements: FinanceStatementSummary[] = [];
+      for (const card of this.financeAccounts) {
+        if (card.deletedAt !== null || card.kind !== 'credit_card') continue;
+        for (let offset = 0; offset <= 1; offset += 1) {
+          const statementMonth = shiftMonth(month, offset);
+          statements.push(
+            this.#financeStatementSummary(this.#financeStatement(card, statementMonth)),
+          );
+        }
+      }
+      const lastOfMonth = new Date(
+        Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0),
+      )
+        .toISOString()
+        .slice(0, 10);
+      return ok({
+        today,
+        month,
+        netWorthCents: accounts.reduce((sum, account) => sum + account.balanceCents, 0),
+        accounts,
+        incomeCents,
+        expenseCents,
+        budgets: this.#financeBudgetMonth(month).items,
+        upcomingBills: this.#financeUpcomingBills(today, lastOfMonth),
+        statements,
+      });
+    }
+
+    if (route === 'POST /finance/imports/commit') {
+      const parsed = financeImportCommitInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Importação inválida.');
+      const preview = this.#financePreviews.get(parsed.data.previewToken);
+      if (preview === undefined) {
+        return fail(409, 'invalid_state', 'A prévia expirou; envie o arquivo de novo.');
+      }
+      const account = this.#financeAccountRecord(preview.accountId);
+      if (!account) return fail(404, 'not_found', 'Conta não encontrada.');
+      const rowsByLine = new Map(preview.rows.map((row) => [row.line, row]));
+      const batch: FakeFinanceImportBatchRecord = {
+        id: this.id(),
+        accountId: preview.accountId,
+        format: preview.format,
+        fileName: preview.fileName,
+        rowCount: preview.rows.length,
+        importedCount: 0,
+        duplicateCount: preview.duplicateCount,
+        createdAt: this.now,
+        updatedAt: this.now,
+        deletedAt: null,
+      };
+      const created: FakeFinanceTransactionRecord[] = [];
+      for (const choice of parsed.data.rows) {
+        if (!choice.include) continue;
+        const row = rowsByLine.get(choice.line);
+        if (
+          row === undefined ||
+          row.error !== null ||
+          row.amountCents === null ||
+          row.day === null
+        ) {
+          return fail(
+            400,
+            'validation_error',
+            `Linha ${String(choice.line)} não pode ser importada.`,
+          );
+        }
+        const isExpense = row.amountCents < 0;
+        const kind: FinanceTransactionKind = isExpense ? 'expense' : 'income';
+        const description = choice.description ?? row.description ?? '';
+        const categoryId =
+          choice.categoryId ??
+          row.suggestedCategoryId ??
+          this.financeCategories.find(
+            (item) => item.deletedAt === null && item.parentId === null && item.kind === kind,
+          )?.id ??
+          null;
+        const statementMonth =
+          account.kind === 'credit_card' &&
+          account.closingDay !== null &&
+          account.dueDay !== null &&
+          kind === 'expense'
+            ? financeStatementMonth(row.day, account.closingDay, account.dueDay)
+            : null;
+        created.push({
+          id: this.id(),
+          kind,
+          day: row.day,
+          amountCents: Math.abs(row.amountCents),
+          accountId: account.id,
+          transferAccountId: null,
+          categoryId,
+          description,
+          note: null,
+          paymentMethod: null,
+          status: row.day > dayOf(this.now) ? 'planned' : 'cleared',
+          statementMonth,
+          installmentGroupId: null,
+          installmentIndex: null,
+          installmentCount: null,
+          recurrenceId: null,
+          occurrenceDay: null,
+          importBatchId: batch.id,
+          externalId: row.externalId ?? null,
+          autoClear: false,
+          pageId: null,
+          tagIds: [],
+          revision: 1,
+          createdAt: this.now,
+          updatedAt: this.now,
+          deletedAt: null,
+        });
+      }
+      batch.importedCount = created.length;
+      this.financeTransactions.push(...created);
+      this.financeImportBatches.push(batch);
+      this.#financePreviews.delete(parsed.data.previewToken);
+      this.log('create', 'finance_import_batch', batch.id, 'Extrato importado');
+      return ok(
+        {
+          id: batch.id,
+          accountId: batch.accountId,
+          format: batch.format,
+          fileName: batch.fileName,
+          rowCount: batch.rowCount,
+          importedCount: batch.importedCount,
+          duplicateCount: batch.duplicateCount,
+          createdAt: batch.createdAt,
+          updatedAt: batch.updatedAt,
+        },
+        201,
+      );
+    }
+
+    const financeImportMatch = /^\/finance\/imports\/([^/]+)$/.exec(path);
+    if (financeImportMatch !== null && method === 'DELETE') {
+      const batch = this.financeImportBatches.find(
+        (item) => item.id === financeImportMatch[1] && item.deletedAt === null,
+      );
+      if (!batch) return fail(404, 'not_found', 'Importação não encontrada.');
+      batch.deletedAt = this.now;
+      for (const item of this.financeTransactions) {
+        if (item.deletedAt === null && item.importBatchId === batch.id) item.deletedAt = this.now;
+      }
+      this.log('delete', 'finance_import_batch', batch.id, 'Importação desfeita');
+      return ok({ ok: true });
+    }
 
     /* ---------- Google Calendar (fase 3, seção 5.1) ---------- */
 

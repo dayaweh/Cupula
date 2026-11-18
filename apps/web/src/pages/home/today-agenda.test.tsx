@@ -103,6 +103,21 @@ describe('destino do item do feed', () => {
       occurrenceDestination({ ...REMINDER, meta: { link: '//evil.test/x' } }, '2026-11-15'),
     ).toBeNull();
   });
+
+  it('o vencimento aparece, mas ainda não leva a lugar nenhum (fase 5; a D3 liga)', () => {
+    expect(
+      occurrenceDestination(
+        {
+          ...REMINDER,
+          kind: 'bill',
+          palette: 'green',
+          icon: 'wallet',
+          meta: { billOrigin: 'planned', amountCents: 4_590, kind: 'expense' },
+        },
+        '2026-11-15',
+      ),
+    ).toBeNull();
+  });
 });
 
 describe('janela do dia local', () => {

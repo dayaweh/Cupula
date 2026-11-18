@@ -609,6 +609,8 @@ const KIND_SOURCE: Readonly<Record<AgendaKind, AgendaSourceId>> = {
   routine: 'routines',
   reminder: 'reminders',
   habit: 'habits',
+  // Fase 5, I1: vencimento (recorrência, previsto ou fatura) é da fonte `finance`.
+  bill: 'finance',
 };
 
 /*

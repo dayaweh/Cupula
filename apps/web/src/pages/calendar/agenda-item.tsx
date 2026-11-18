@@ -15,6 +15,7 @@ import {
   Globe,
   ListChecks,
   SquareCheck,
+  Wallet,
   type LucideIcon,
 } from 'lucide-react';
 import type { KeyboardEvent } from 'react';
@@ -57,6 +58,8 @@ const ICON_BY_NAME = {
   'square-check': SquareCheck,
   'list-checks': ListChecks,
   'alarm-clock': AlarmClock,
+  // Fase 5, I1: vencimento de conta ou de fatura na mesma carteira visual das Finanças.
+  wallet: Wallet,
 } as const satisfies Record<AgendaIconName, LucideIcon>;
 
 const KIND_LABEL_KEY = {
@@ -65,6 +68,8 @@ const KIND_LABEL_KEY = {
   routine: 'calendar.views.kinds.routine',
   reminder: 'calendar.views.kinds.reminder',
   habit: 'calendar.views.kinds.habit',
+  // O bloco `finance` é da pista D (fase 5, 9.6): a fonte nova nasce lá.
+  bill: 'finance.calendar.kind',
 } as const satisfies Record<AgendaKind, MessageKey>;
 
 const COUNT_KEY = {
@@ -73,6 +78,7 @@ const COUNT_KEY = {
   routine: 'calendar.views.counts.routine',
   reminder: 'calendar.views.counts.reminder',
   habit: 'calendar.views.counts.habit',
+  bill: 'finance.calendar.count',
 } as const satisfies Record<AgendaKind, MessageKey>;
 
 const timeFormatters = new Map<string, Intl.DateTimeFormat>();

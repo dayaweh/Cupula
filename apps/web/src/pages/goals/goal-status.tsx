@@ -48,6 +48,8 @@ const KIND_LABELS = {
 const SOURCE_LABELS = {
   manual: 'goals.goals.source.manual',
   habit: 'goals.goals.source.habit',
+  // Fase 5, I3: meta alimentada pelo saldo de uma ou mais contas.
+  finance: 'finance.goals.source',
 } as const satisfies Record<GoalSource, MessageKey>;
 
 const METRIC_LABELS = {

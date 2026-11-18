@@ -199,6 +199,17 @@ describe('barra lateral: calendário espelho do Google (fase 3, 7.4)', () => {
   });
 });
 
+describe('barra lateral: fontes do feed (fase 5, decisão 15)', () => {
+  it('Finanças aparece marcada por padrão, ao contrário de Hábitos na grade', () => {
+    renderSidebar();
+
+    const finance = screen.getByRole('checkbox', { name: /Finanças/ });
+    expect(finance).toBeChecked();
+    // Hábitos é a exceção da fase 4: fora da grade por padrão, controlado por `habitsInGrid`.
+    expect(screen.getByRole('checkbox', { name: /Hábitos/ })).not.toBeChecked();
+  });
+});
+
 describe('barra lateral: status do Google (fase 3, 7.1 e 7.5)', () => {
   it('conectado: status no aria-live e "sincronizar agora" pelo botão', async () => {
     const user = userEvent.setup();
