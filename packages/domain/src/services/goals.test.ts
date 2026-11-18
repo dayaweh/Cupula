@@ -38,6 +38,9 @@ import { cleanup, openVault, rawHandle } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
 import { createActivityService } from './activity.ts';
 import type { ActivityService } from './activity.ts';
+import { createFinanceAccountsService } from './finance-accounts.ts';
+import { createFinanceCategoriesService } from './finance-categories.ts';
+import { createFinanceTransactionsService } from './finance-transactions.ts';
 import { createGoalsService } from './goals.ts';
 import type { GoalsService } from './goals.ts';
 
@@ -1258,5 +1261,100 @@ describe('meta financeira (contrato da fase 5, 2.7)', () => {
     expect(() =>
       finance.create(ctx, { ...financeInput(), unit: 'km', financeAccountIds: [account] }),
     ).toThrow('A unidade da meta financeira é "R$".');
+  });
+});
+
+describe('progresso da meta financeira muda com lançamento nas contas ligadas (I3)', () => {
+  function incomeCategoryId(): string {
+    const categories = createFinanceCategoriesService(core);
+    const found = categories
+      .list(ctx)
+      .items.flatMap((item) => [item, ...item.children])
+      .find((item) => item.kind === 'income');
+    if (found === undefined) {
+      throw new Error('faltou a categoria de receita');
+    }
+    return found.id;
+  }
+
+  it('depósito na conta ligada aumenta o saldo e o percentual da meta', () => {
+    const finance = createGoalsService(core);
+    const accounts = createFinanceAccountsService(core);
+    const transactions = createFinanceTransactionsService(core);
+    const account = accounts.create(ctx, {
+      name: 'Poupança',
+      kind: 'savings',
+      openingBalanceCents: 100_000,
+      openingDay: dayOffset(-20),
+      color: '#7aa38a',
+    });
+    const goal = finance.create(ctx, {
+      title: 'Reserva de emergência',
+      kind: 'numeric',
+      unit: 'R$',
+      startValue: 0,
+      targetValue: 10_000,
+      source: 'finance',
+      financeMetric: 'balance',
+      financeAccountIds: [account.id],
+      startDay: dayOffset(-10),
+    });
+
+    // R$ 1.000,00 de saldo inicial em R$ 10.000,00 de alvo.
+    expect(goal.progress.currentValue).toBe(1000);
+    expect(goal.progress.percent).toBe(10);
+
+    transactions.create(ctx, {
+      kind: 'income',
+      day: today(),
+      amountCents: 150_000,
+      accountId: account.id,
+      categoryId: incomeCategoryId(),
+      description: 'Depósito',
+    });
+
+    const after = finance.get(ctx, goal.id);
+    expect(after.financeAccountWarning).toBe(false);
+    expect(after.progress.currentValue).toBe(2500);
+    expect(after.progress.percent).toBe(25);
+    expect(
+      finance.list(ctx, { archived: false }).items.find((item) => item.id === goal.id)?.progress
+        .percent,
+    ).toBe(25);
+  });
+
+  it('a métrica saved mede só a entrada desde o início da meta', () => {
+    const finance = createGoalsService(core);
+    const accounts = createFinanceAccountsService(core);
+    const transactions = createFinanceTransactionsService(core);
+    const account = accounts.create(ctx, {
+      name: 'Poupança',
+      kind: 'savings',
+      openingBalanceCents: 500_000,
+      openingDay: dayOffset(-20),
+      color: '#7aa38a',
+    });
+    const goal = finance.create(ctx, {
+      title: 'Viagem',
+      kind: 'numeric',
+      unit: 'R$',
+      startValue: 0,
+      targetValue: 10_000,
+      source: 'finance',
+      financeMetric: 'saved',
+      financeAccountIds: [account.id],
+      startDay: dayOffset(-5),
+    });
+    expect(goal.progress.currentValue).toBe(0);
+
+    transactions.create(ctx, {
+      kind: 'income',
+      day: today(),
+      amountCents: 50_000,
+      accountId: account.id,
+      categoryId: incomeCategoryId(),
+      description: 'Depósito',
+    });
+    expect(finance.get(ctx, goal.id).progress.percent).toBe(5);
   });
 });

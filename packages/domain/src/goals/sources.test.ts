@@ -1,9 +1,25 @@
 import path from 'node:path';
 import { and, eq } from 'drizzle-orm';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Goal } from '@cupula/contracts';
-import { goalCheckins, goals as goalsTable, habitLogs, habits, newId } from '@cupula/db';
-import type { DatabaseHandle, NewGoal, NewHabit } from '@cupula/db';
+import {
+  financeAccounts,
+  financeCategories,
+  financeTransactions,
+  goalCheckins,
+  goals as goalsTable,
+  habitLogs,
+  habits,
+  newId,
+} from '@cupula/db';
+import type {
+  DatabaseHandle,
+  NewFinanceAccount,
+  NewFinanceCategory,
+  NewFinanceTransaction,
+  NewGoal,
+  NewHabit,
+} from '@cupula/db';
 import { DiskFileStore } from '@cupula/storage';
 import { addDays, formatDay } from '../calendar-time.ts';
 import { Core } from '../core.ts';
@@ -142,6 +158,93 @@ function seedLog(habitId: string, day: string, value: number): void {
       value,
     })
     .run();
+}
+
+function seedFinanceAccount(overrides: Partial<NewFinanceAccount> = {}): string {
+  const id = newId();
+  const now = env.clock.now();
+  handle.db
+    .insert(financeAccounts)
+    .values({
+      id,
+      userId: ctx.userId,
+      createdAt: now,
+      updatedAt: now,
+      name: 'Conta',
+      kind: 'checking',
+      openingBalanceCents: 0,
+      openingDay: dayOffset(-30),
+      color: '#7aa38a',
+      ...overrides,
+    })
+    .run();
+  return id;
+}
+
+function seedFinanceCategory(overrides: Partial<NewFinanceCategory> = {}): string {
+  const id = newId();
+  const now = env.clock.now();
+  handle.db
+    .insert(financeCategories)
+    .values({
+      id,
+      userId: ctx.userId,
+      createdAt: now,
+      updatedAt: now,
+      name: 'Categoria',
+      kind: 'expense',
+      color: '#7aa38a',
+      position: 0,
+      ...overrides,
+    })
+    .run();
+  return id;
+}
+
+function seedFinanceTransaction(
+  accountId: string,
+  overrides: Partial<NewFinanceTransaction> = {},
+): string {
+  const id = newId();
+  const now = env.clock.now();
+  handle.db
+    .insert(financeTransactions)
+    .values({
+      id,
+      userId: ctx.userId,
+      createdAt: now,
+      updatedAt: now,
+      kind: 'income',
+      day: dayOffset(-1),
+      amountCents: 1_000,
+      accountId,
+      description: 'Lançamento',
+      status: 'cleared',
+      ...overrides,
+    })
+    .run();
+  return id;
+}
+
+/** Todas as instruções SQL preparadas durante `run` (padrão de `goals.test.ts`). */
+function countPrepared(needle: string, run: () => void): number {
+  const spy = vi.spyOn(handle.sqlite, 'prepare');
+  try {
+    run();
+    return spy.mock.calls.filter(([source]) => source.includes(needle)).length;
+  } finally {
+    spy.mockRestore();
+  }
+}
+
+function countAllPrepared(run: () => void): number {
+  const spy = vi.spyOn(handle.sqlite, 'prepare');
+  try {
+    run();
+    return spy.mock.calls.length;
+  } finally {
+    spy.mockRestore();
+  }
 }
 
 function makeGoal(overrides: Partial<Goal> = {}): Goal {
@@ -290,6 +393,199 @@ describe('fonte habit (2.6 e I4)', () => {
   });
 });
 
+describe('fonte finance (contrato da fase 5, 2.7 e I3)', () => {
+  it('balance soma o saldo das contas ligadas hoje e a série por dia com movimento', () => {
+    const bank = seedFinanceAccount({ openingBalanceCents: 100_000, openingDay: dayOffset(-10) });
+    const wallet = seedFinanceAccount({
+      kind: 'cash',
+      openingBalanceCents: 50_000,
+      openingDay: dayOffset(-10),
+    });
+    const income = seedFinanceCategory({ kind: 'income' });
+    const expense = seedFinanceCategory({ kind: 'expense' });
+    seedFinanceTransaction(bank, {
+      kind: 'income',
+      day: dayOffset(-2),
+      amountCents: 20_000,
+      categoryId: income,
+    });
+    seedFinanceTransaction(bank, {
+      kind: 'expense',
+      day: dayOffset(-1),
+      amountCents: 5_000,
+      categoryId: expense,
+    });
+    seedFinanceTransaction(bank, {
+      kind: 'transfer',
+      day: dayOffset(-1),
+      amountCents: 10_000,
+      transferAccountId: wallet,
+    });
+
+    const goal = makeGoal({
+      source: 'finance',
+      financeMetric: 'balance',
+      financeAccountIds: [bank, wallet],
+      startDay: dayOffset(-5),
+    });
+    const result = financeGoalSource.read(context(goal));
+
+    // R$ 1.050,00 na corrente + R$ 600,00 na carteira.
+    expect(result.currentValue).toBe(1650);
+    expect(result.series).toEqual([
+      { day: dayOffset(-5), value: 1500 },
+      { day: dayOffset(-2), value: 1700 },
+      { day: dayOffset(-1), value: 1650 },
+    ]);
+    expect(result.habitRemoved).toBe(false);
+  });
+
+  it('saved conta só a entrada líquida desde o início da meta', () => {
+    const bank = seedFinanceAccount({ openingBalanceCents: 100_000, openingDay: dayOffset(-20) });
+    const income = seedFinanceCategory({ kind: 'income' });
+    const expense = seedFinanceCategory({ kind: 'expense' });
+    // Entrada anterior ao início da meta: fica de fora do `saved`.
+    seedFinanceTransaction(bank, {
+      kind: 'income',
+      day: dayOffset(-8),
+      amountCents: 30_000,
+      categoryId: income,
+    });
+    seedFinanceTransaction(bank, {
+      kind: 'income',
+      day: dayOffset(-2),
+      amountCents: 20_000,
+      categoryId: income,
+    });
+    seedFinanceTransaction(bank, {
+      kind: 'expense',
+      day: dayOffset(-1),
+      amountCents: 5_000,
+      categoryId: expense,
+    });
+
+    const goal = makeGoal({
+      source: 'finance',
+      financeMetric: 'saved',
+      financeAccountIds: [bank],
+      startDay: dayOffset(-5),
+    });
+    const result = financeGoalSource.read(context(goal));
+
+    // R$ 200,00 entraram e R$ 50,00 saíram: R$ 150,00 líquidos.
+    expect(result.currentValue).toBe(150);
+    expect(result.series).toEqual([
+      { day: dayOffset(-5), value: 0 },
+      { day: dayOffset(-2), value: 200 },
+      { day: dayOffset(-1), value: 150 },
+    ]);
+  });
+
+  it('conta arquivada congela o saldo e conta removida sai do cálculo', () => {
+    const bank = seedFinanceAccount({ openingBalanceCents: 10_000, openingDay: dayOffset(-10) });
+    const income = seedFinanceCategory({ kind: 'income' });
+    seedFinanceTransaction(bank, {
+      kind: 'income',
+      day: dayOffset(-2),
+      amountCents: 5_000,
+      categoryId: income,
+    });
+    seedFinanceTransaction(bank, {
+      kind: 'income',
+      day: today(),
+      amountCents: 99_900,
+      categoryId: income,
+    });
+    // Arquivada ontem: o saldo é o do dia do arquivamento, sem o lançamento de hoje.
+    handle.db
+      .update(financeAccounts)
+      .set({ archivedAt: env.clock.now() - 24 * 60 * 60_000 })
+      .where(and(eq(financeAccounts.userId, ctx.userId), eq(financeAccounts.id, bank)))
+      .run();
+
+    const goal = makeGoal({
+      source: 'finance',
+      financeMetric: 'balance',
+      financeAccountIds: [bank],
+      startDay: dayOffset(-5),
+    });
+    const archived = financeGoalSource.read(context(goal));
+    expect(archived.currentValue).toBe(150);
+    expect(archived.series.at(-1)).toEqual({ day: dayOffset(-2), value: 150 });
+
+    // Apagada logicamente: sai do cálculo sem derrubar a leitura (o aviso é da meta).
+    handle.db
+      .update(financeAccounts)
+      .set({ deletedAt: env.clock.now() })
+      .where(and(eq(financeAccounts.userId, ctx.userId), eq(financeAccounts.id, bank)))
+      .run();
+    expect(financeGoalSource.read(context(goal))).toEqual({
+      currentValue: 0,
+      series: [{ day: goal.startDay, value: 0 }],
+      habitRemoved: false,
+    });
+  });
+
+  it('readMany devolve o mesmo resultado do read com uma consulta por família (REV-4-07)', () => {
+    const first = seedFinanceAccount({ openingBalanceCents: 20_000, openingDay: dayOffset(-10) });
+    const second = seedFinanceAccount({ openingBalanceCents: 5_000, openingDay: dayOffset(-10) });
+    const income = seedFinanceCategory({ kind: 'income' });
+    seedFinanceTransaction(first, {
+      kind: 'income',
+      day: dayOffset(-1),
+      amountCents: 1_500,
+      categoryId: income,
+    });
+
+    const early = makeGoal({
+      id: 'early',
+      source: 'finance',
+      financeMetric: 'balance',
+      financeAccountIds: [first],
+      startDay: dayOffset(-4),
+    });
+    const late = makeGoal({
+      id: 'late',
+      source: 'finance',
+      financeMetric: 'saved',
+      financeAccountIds: [first, second],
+      startDay: dayOffset(-2),
+    });
+
+    const many = financeGoalSource.readMany?.({
+      db: core.db,
+      userId: ctx.userId,
+      goals: [early, late],
+      today: today(),
+      timeZone: TIME_ZONE,
+    });
+    if (many === undefined) throw new Error('a fonte finance precisa de readMany');
+    expect(many.get('early')).toEqual(financeGoalSource.read(context(early)));
+    expect(many.get('late')).toEqual(financeGoalSource.read(context(late)));
+    expect(many.get('early')?.currentValue).toBe(215);
+    expect(many.get('late')?.currentValue).toBe(15);
+
+    // Uma consulta de contas e uma por lado da transferência, sem N+1.
+    const single = countAllPrepared(() => financeGoalSource.read(context(early)));
+    const batch = countAllPrepared(() =>
+      financeGoalSource.readMany?.({
+        db: core.db,
+        userId: ctx.userId,
+        goals: [early, late],
+        today: today(),
+        timeZone: TIME_ZONE,
+      }),
+    );
+    expect(batch).toBe(single);
+    expect(
+      countPrepared('from "finance_accounts"', () => financeGoalSource.read(context(early))),
+    ).toBe(1);
+    expect(
+      countPrepared('from "finance_transactions"', () => financeGoalSource.read(context(early))),
+    ).toBe(2);
+  });
+});
+
 describe('leitura em lote (REV-4-07)', () => {
   it('manual devolve o mesmo resultado do read, meta a meta', () => {
     const first = seedGoal({ startValue: 7 });
@@ -382,7 +678,7 @@ describe('leitura em lote (REV-4-07)', () => {
 });
 
 describe('registro de fontes (I10)', () => {
-  it('nasce com manual, habit e a fonte finance (esqueleto da fase 5)', () => {
+  it('nasce com manual, habit e finance', () => {
     const registry = createGoalSourceRegistry();
     expect(registry.ids()).toEqual(['manual', 'habit', 'finance']);
     expect(registry.get('manual')).toBe(manualGoalSource);
@@ -390,11 +686,14 @@ describe('registro de fontes (I10)', () => {
     expect(registry.get('finance')).toBe(financeGoalSource);
   });
 
-  it('a fonte finance lança erro claro enquanto a B4 não implementa a leitura', () => {
+  it('a fonte finance devolve zero e o ponto de início sem conta ligada', () => {
     const registry = createGoalSourceRegistry();
-    expect(() => registry.get('finance').read(context(makeGoal({ source: 'finance' })))).toThrow(
-      'A fonte finance ainda não foi implementada.',
-    );
+    const goal = makeGoal({ source: 'finance', financeMetric: 'balance' });
+    expect(registry.get('finance').read(context(goal))).toEqual({
+      currentValue: 0,
+      series: [{ day: goal.startDay, value: 0 }],
+      habitRemoved: false,
+    });
   });
 
   it('recusa fonte desconhecida e registrada duas vezes', () => {

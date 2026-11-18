@@ -1,9 +1,17 @@
-import { and, asc, eq, gte, inArray, lte } from 'drizzle-orm';
-import type { Goal, GoalSeriesPoint, Habit } from '@cupula/contracts';
-import { goalCheckins, habitLogs, habits, scoped } from '@cupula/db';
+import { and, asc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
+import type { Goal, GoalFinanceMetric, GoalSeriesPoint, Habit } from '@cupula/contracts';
+import {
+  financeAccounts,
+  financeTransactions,
+  goalCheckins,
+  habitLogs,
+  habits,
+  scoped,
+} from '@cupula/db';
 import type { CupulaDatabase, Habit as HabitRow } from '@cupula/db';
-import { formatDay } from '../calendar-time.ts';
+import { formatDay, parseDay } from '../calendar-time.ts';
 import { ValidationError } from '../errors.ts';
+import { addCents } from '../finance/money.ts';
 import { isScheduledOn } from '../habits/schedule.ts';
 import { isDone } from '../habits/stats.ts';
 
@@ -17,8 +25,7 @@ import { isDone } from '../habits/stats.ts';
  *
  * O registro é aberto de propósito (I10): as fases 5 e 6 registram `finance` e `project`
  * sem que `GoalsService`, rota ou tela mudem. `createGoalSourceRegistry()` devolve as fontes
- * desta fase e a `finance` da fase 5 (esqueleto até a B4); o serviço aceita um registro
- * injetado para o teste de fonte nova.
+ * desta fase e a `finance` da fase 5.
  *
  * **Leitura em lote (REV-4-07).** A lista de metas não pode pagar uma consulta por meta:
  * `readMany` resolve todas as metas de uma fonte com uma consulta por família (check-ins,
@@ -520,18 +527,390 @@ function sortedPoints(points: ReadonlyMap<string, number>): GoalSeriesPoint[] {
 }
 
 /* ------------------------------------------------------------------------------------------------
- * Fonte `finance` (contrato da fase 5, 2.7)
+ * Fonte `finance` (contrato da fase 5, 2.7 e I3)
  * ---------------------------------------------------------------------------------------------- */
 
 /**
- * Fonte `finance`: **esqueleto** desta entrega (A3). A leitura do saldo das contas ligadas e
- * da série chega na B4; até lá a fonte lança erro claro em vez de devolver zero, para uma
- * meta financeira não aparecer vazia no gráfico como se o cálculo tivesse funcionado.
+ * Conta ligada à meta, no mínimo que o cálculo de saldo precisa (2.2). `archivedDay` congela
+ * o saldo no dia do arquivamento, como a tela de contas faz; a conta apagada logicamente fica
+ * de fora do cálculo e o aviso é da meta (`financeAccountWarning`, em `GoalsService`).
+ */
+interface FinanceGoalAccount {
+  readonly accountId: string;
+  readonly openingBalanceCents: number;
+  readonly openingDay: string;
+  readonly archivedDay: string | null;
+}
+
+/** Contas ligadas e movimentos efetivados por conta e dia, em centavos com sinal. */
+interface FinanceGoalData {
+  readonly accounts: readonly FinanceGoalAccount[];
+  readonly movements: ReadonlyMap<string, ReadonlyMap<string, number>>;
+}
+
+/** Centavos para a unidade da meta financeira, "R$" (2.7): a conversão mora na fonte. */
+function centsToReais(cents: number): number {
+  return cents / 100;
+}
+
+/** A conta existe e ainda não foi arquivada no dia? */
+function financeActiveAt(account: FinanceGoalAccount, day: string): boolean {
+  return account.openingDay <= day && (account.archivedDay === null || account.archivedDay >= day);
+}
+
+/** Dia do saldo mostrado: hoje, ou o dia do arquivamento quando ele já passou (2.2). */
+function financeEffectiveDay(account: FinanceGoalAccount, today: string): string {
+  return account.archivedDay !== null && account.archivedDay < today ? account.archivedDay : today;
+}
+
+/**
+ * Movimentos **efetivados** por conta e dia, em centavos com sinal, numa consulta por lado da
+ * transferência (índices `finance_transactions_account_idx` e `..._transfer_idx`). Receita
+ * soma, despesa subtrai, transferência subtrai na origem e soma no destino, ajuste soma o
+ * próprio sinal — a mesma regra de `finance/balances.ts` (2.2). O banco agrega por dia; a
+ * fonte nunca lê lançamento por lançamento.
+ */
+function financeMovements(
+  db: CupulaDatabase,
+  userId: string,
+  accountIds: readonly string[],
+): Map<string, Map<string, number>> {
+  const result = new Map<string, Map<string, number>>();
+  if (accountIds.length === 0) {
+    return result;
+  }
+  const ids = [...accountIds];
+  const signedOnAccount = sql<number>`coalesce(sum(case
+    when ${financeTransactions.kind} = 'income' then ${financeTransactions.amountCents}
+    when ${financeTransactions.kind} = 'adjustment' then ${financeTransactions.amountCents}
+    else -${financeTransactions.amountCents} end), 0)`;
+
+  const outgoing = db
+    .select({
+      accountId: financeTransactions.accountId,
+      day: financeTransactions.day,
+      totalCents: signedOnAccount,
+    })
+    .from(financeTransactions)
+    .where(
+      and(
+        scoped(financeTransactions, userId),
+        eq(financeTransactions.status, 'cleared'),
+        inArray(financeTransactions.accountId, ids),
+      ),
+    )
+    .groupBy(financeTransactions.accountId, financeTransactions.day)
+    .all();
+
+  const incoming = db
+    .select({
+      accountId: financeTransactions.transferAccountId,
+      day: financeTransactions.day,
+      totalCents: sql<number>`coalesce(sum(${financeTransactions.amountCents}), 0)`,
+    })
+    .from(financeTransactions)
+    .where(
+      and(
+        scoped(financeTransactions, userId),
+        eq(financeTransactions.status, 'cleared'),
+        eq(financeTransactions.kind, 'transfer'),
+        inArray(financeTransactions.transferAccountId, ids),
+      ),
+    )
+    .groupBy(financeTransactions.transferAccountId, financeTransactions.day)
+    .all();
+
+  const add = (accountId: string | null, day: string, cents: number): void => {
+    if (accountId === null) {
+      return;
+    }
+    const byDay = result.get(accountId) ?? new Map<string, number>();
+    byDay.set(day, addCents(byDay.get(day) ?? 0, cents));
+    result.set(accountId, byDay);
+  };
+  for (const row of outgoing) {
+    add(row.accountId, row.day, row.totalCents);
+  }
+  for (const row of incoming) {
+    add(row.accountId, row.day, row.totalCents);
+  }
+  return result;
+}
+
+/**
+ * Carrega as contas ligadas e os movimentos das metas informadas com **uma** consulta de
+ * contas e uma por lado de transferência, independentemente de quantas metas existam
+ * (REV-4-07). A conta apagada logicamente não entra; a arquivada entra com o saldo congelado
+ * e o aviso da meta é resolvido pelo serviço.
+ */
+function financeDataOf(
+  db: CupulaDatabase,
+  userId: string,
+  goals: readonly Goal[],
+  timeZone: string,
+): FinanceGoalData {
+  const ids = new Set<string>();
+  for (const goal of goals) {
+    for (const accountId of goal.financeAccountIds) {
+      ids.add(accountId);
+    }
+  }
+  if (ids.size === 0) {
+    return { accounts: [], movements: new Map() };
+  }
+  const rows = db
+    .select()
+    .from(financeAccounts)
+    .where(and(eq(financeAccounts.userId, userId), inArray(financeAccounts.id, [...ids])))
+    .all();
+  const accounts: FinanceGoalAccount[] = [];
+  for (const row of rows) {
+    if (row.deletedAt !== null) {
+      continue;
+    }
+    accounts.push({
+      accountId: row.id,
+      openingBalanceCents: row.openingBalanceCents,
+      openingDay: row.openingDay,
+      archivedDay: row.archivedAt === null ? null : formatDay(row.archivedAt, timeZone),
+    });
+  }
+  return {
+    accounts,
+    movements: financeMovements(
+      db,
+      userId,
+      accounts.map((account) => account.accountId),
+    ),
+  };
+}
+
+/** Saldo de uma conta no dia: inicial mais os movimentos de `openingDay` até ali (2.2). */
+function financeBalanceOf(
+  account: FinanceGoalAccount,
+  movements: FinanceGoalData['movements'],
+  day: string,
+): number {
+  if (!financeActiveAt(account, day)) {
+    return 0;
+  }
+  let total = account.openingBalanceCents;
+  for (const [movementDay, cents] of movements.get(account.accountId) ?? []) {
+    if (movementDay >= account.openingDay && movementDay <= day) {
+      total = addCents(total, cents);
+    }
+  }
+  return total;
+}
+
+/**
+ * Série de **saldo** no fim de cada dia com movimento, de `startDay` a `today` (2.7). O
+ * primeiro ponto é o do dia de início, para o gráfico começar no nível do saldo; depois disso
+ * só os dias que mexeram nas contas, como o contrato pede. O saldo de uma conta arquivada
+ * fica congelado no dia do arquivamento em vez de sumir, para a série não cair de repente.
+ */
+function financeBalanceSeries(
+  accounts: readonly FinanceGoalAccount[],
+  movements: FinanceGoalData['movements'],
+  from: string,
+  to: string,
+): GoalSeriesPoint[] {
+  const days = new Set<string>();
+  for (const account of accounts) {
+    for (const day of movements.get(account.accountId)?.keys() ?? []) {
+      if (
+        day >= from &&
+        day <= to &&
+        day >= account.openingDay &&
+        (account.archivedDay === null || day <= account.archivedDay)
+      ) {
+        days.add(day);
+      }
+    }
+  }
+  const ordered = [...days].sort();
+  const anchor = ordered[0] === from ? ordered : [from, ...ordered];
+
+  // Saldo de cada conta no início da janela, já com o que aconteceu antes dela.
+  const running = new Map<string, number>();
+  for (const account of accounts) {
+    let value = 0;
+    if (account.openingDay <= from) {
+      value = account.openingBalanceCents;
+      for (const [movementDay, cents] of movements.get(account.accountId) ?? []) {
+        if (movementDay >= account.openingDay && movementDay < from) {
+          value = addCents(value, cents);
+        }
+      }
+    }
+    running.set(account.accountId, value);
+  }
+
+  const points: GoalSeriesPoint[] = [];
+  for (const day of anchor) {
+    for (const account of accounts) {
+      if (account.openingDay === day) {
+        running.set(account.accountId, account.openingBalanceCents);
+      }
+      const cents = movements.get(account.accountId)?.get(day);
+      if (
+        cents !== undefined &&
+        day >= account.openingDay &&
+        (account.archivedDay === null || day <= account.archivedDay)
+      ) {
+        running.set(account.accountId, (running.get(account.accountId) ?? 0) + cents);
+      }
+    }
+    let total = 0;
+    for (const account of accounts) {
+      if (account.openingDay <= day) {
+        total = addCents(total, running.get(account.accountId) ?? 0);
+      }
+    }
+    points.push({ day, value: centsToReais(total) });
+  }
+  return points;
+}
+
+/** Série de **entrada líquida** acumulada desde `startDay`, um ponto por dia com movimento. */
+function financeSavedSeries(
+  accounts: readonly FinanceGoalAccount[],
+  movements: FinanceGoalData['movements'],
+  from: string,
+  to: string,
+): GoalSeriesPoint[] {
+  const days = new Set<string>([from]);
+  for (const account of accounts) {
+    for (const day of movements.get(account.accountId)?.keys() ?? []) {
+      if (
+        day >= from &&
+        day <= to &&
+        day >= account.openingDay &&
+        (account.archivedDay === null || day <= account.archivedDay)
+      ) {
+        days.add(day);
+      }
+    }
+  }
+  const ordered = [...days].sort();
+  const points: GoalSeriesPoint[] = [];
+  let cumulative = 0;
+  for (const day of ordered) {
+    for (const account of accounts) {
+      if (!financeActiveAt(account, day)) {
+        continue;
+      }
+      cumulative = addCents(cumulative, movements.get(account.accountId)?.get(day) ?? 0);
+    }
+    points.push({ day, value: centsToReais(cumulative) });
+  }
+  return points;
+}
+
+/**
+ * Resultado de uma meta `finance` (2.7), em reais:
+ *
+ * - `balance`: saldo somado das contas ligadas hoje (conta arquivada no dia do arquivamento);
+ * - `saved`: entrada líquida nas contas desde `startDay`, sem o saldo inicial.
+ *
+ * A série é a real, já resolvida; percentual, ritmo e projeção seguem em `goals/progress.ts`.
+ */
+function financeResultOf(goal: Goal, data: FinanceGoalData, today: string): GoalSourceResult {
+  const metric: GoalFinanceMetric | null = goal.financeMetric;
+  if (metric === null) {
+    throw new ValidationError('Meta financeira sem métrica.');
+  }
+  parseDay(goal.startDay);
+  parseDay(today);
+  const from = goal.startDay;
+  const to = today > from ? today : from;
+
+  if (metric === 'saved') {
+    let current = 0;
+    for (const account of data.accounts) {
+      const limit = financeEffectiveDay(account, today);
+      if (limit < from) {
+        continue;
+      }
+      for (const [day, cents] of data.movements.get(account.accountId) ?? []) {
+        if (day >= from && day <= limit && day >= account.openingDay) {
+          current = addCents(current, cents);
+        }
+      }
+    }
+    return {
+      currentValue: centsToReais(current),
+      series: financeSavedSeries(data.accounts, data.movements, from, to),
+      habitRemoved: false,
+    };
+  }
+
+  let current = 0;
+  for (const account of data.accounts) {
+    current = addCents(
+      current,
+      financeBalanceOf(account, data.movements, financeEffectiveDay(account, today)),
+    );
+  }
+  return {
+    currentValue: centsToReais(current),
+    series: financeBalanceSeries(data.accounts, data.movements, from, to),
+    habitRemoved: false,
+  };
+}
+
+/** Resultado vazio de meta sem conta viva ligada: zero e o ponto de início (2.7). */
+function financeEmptyResult(goal: Goal): GoalSourceResult {
+  return {
+    currentValue: 0,
+    series: [{ day: goal.startDay, value: 0 }],
+    habitRemoved: false,
+  };
+}
+
+/**
+ * Fonte `finance` (2.7 e I3): saldo somado das contas ligadas (`balance`) ou entrada líquida
+ * desde o início da meta (`saved`), em reais. O dia de hoje entra por parâmetro
+ * (`GoalSourceContext`), como nas outras fontes.
+ *
+ * **Leitura em lote (REV-4-07).** `readMany` resolve todas as metas financeiras com as
+ * mesmas três consultas — contas, movimentos da conta e movimentos recebidos por
+ * transferência —, independentemente da quantidade de metas. Conta apagada fica de fora e
+ * conta arquivada congela o saldo; o aviso "conta removida/arquivada" é da meta
+ * (`financeAccountWarning`), calculado pelo `GoalsService` a partir de `goal_finance_accounts`.
  */
 export const financeGoalSource: GoalSource = {
   id: 'finance',
-  read() {
-    throw new ValidationError('A fonte finance ainda não foi implementada.');
+  read(context) {
+    const data = financeDataOf(context.db, context.userId, [context.goal], context.timeZone);
+    if (data.accounts.length === 0) {
+      return financeEmptyResult(context.goal);
+    }
+    return financeResultOf(context.goal, data, context.today);
+  },
+  readMany(context) {
+    const results = new Map<string, GoalSourceResult>();
+    if (context.goals.length === 0) {
+      return results;
+    }
+    const data = financeDataOf(context.db, context.userId, context.goals, context.timeZone);
+    const accountsById = new Map(data.accounts.map((account) => [account.accountId, account]));
+    for (const goal of context.goals) {
+      const accounts: FinanceGoalAccount[] = [];
+      for (const accountId of goal.financeAccountIds) {
+        const account = accountsById.get(accountId);
+        if (account !== undefined && !accounts.includes(account)) {
+          accounts.push(account);
+        }
+      }
+      results.set(
+        goal.id,
+        accounts.length === 0
+          ? financeEmptyResult(goal)
+          : financeResultOf(goal, { accounts, movements: data.movements }, context.today),
+      );
+    }
+    return results;
   },
 };
 

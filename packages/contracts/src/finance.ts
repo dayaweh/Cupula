@@ -157,6 +157,15 @@ function isEmoji(value: string): boolean {
   return /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(value);
 }
 
+/**
+ * Cor inicial de conta e categoria quando a entrada não traz uma (`#RRGGBB`).
+ *
+ * A cor é **dado** do item, não estilo de tela: o formulário não oferece paleta nesta fase e
+ * o servidor grava este tom da área de Finanças. Ficar no contrato evita que o front carregue
+ * um literal de cor e permite ao serviço aplicar o mesmo padrão em conta e categoria.
+ */
+export const DEFAULT_FINANCE_COLOR = '#7f9c84';
+
 /** Ícone de conta ou categoria: emoji ou nome do design system, nunca URL (6.1). */
 function isFinanceIcon(value: string): boolean {
   if (value.length === 0 || value.length > LIMITS.iconName) {
@@ -372,7 +381,8 @@ export const financeAccountCreateInputSchema = z
     kind: financeAccountKindSchema,
     openingBalanceCents: centsSchema,
     openingDay: daySchema,
-    color: colorSchema,
+    /** Ausente = `DEFAULT_FINANCE_COLOR`, aplicado pelo serviço (2.2). */
+    color: colorSchema.optional(),
     icon: financeIconSchema.nullable().optional(),
     /** Só cartão: 1 a 28 (2.4). */
     closingDay: statementDaySchema.nullable().optional(),
@@ -460,7 +470,8 @@ export const financeCategoryCreateInputSchema = z.strictObject({
   kind: financeCategoryKindSchema,
   /** Nulo ou ausente = categoria mãe; o serviço confere a profundidade de um nível. */
   parentId: idSchema.nullable().optional(),
-  color: colorSchema,
+  /** Ausente = `DEFAULT_FINANCE_COLOR`, aplicado pelo serviço (2.3). */
+  color: colorSchema.optional(),
   icon: financeIconSchema.nullable().optional(),
   position: positionSchema.optional(),
 });
@@ -539,8 +550,23 @@ export const financeTransactionSchema = z.object({
 });
 export type FinanceTransaction = z.infer<typeof financeTransactionSchema>;
 
+/**
+ * Totais do **filtro inteiro** da lista (contrato da fase 5, seção 7.1): receita menos
+ * despesa, sem transferência nem ajuste, agregados no SQL sobre todos os lançamentos que
+ * casam com o filtro — não só a página carregada. A soma pode passar do teto de um valor
+ * isolado, por isso a régua aqui é o inteiro seguro, e não `MONEY_MAX_CENTS` (2.1 e 6.6).
+ */
+export const financeTransactionTotalsSchema = z.object({
+  incomeCents: z.int().min(0).max(Number.MAX_SAFE_INTEGER),
+  expenseCents: z.int().min(0).max(Number.MAX_SAFE_INTEGER),
+  netCents: z.int().min(-Number.MAX_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER),
+});
+export type FinanceTransactionTotals = z.infer<typeof financeTransactionTotalsSchema>;
+
 /** `GET /finance/transactions`: página por cursor, com os filtros do contrato (5). */
-export const financeTransactionListSchema = pageSchema(financeTransactionSchema);
+export const financeTransactionListSchema = pageSchema(financeTransactionSchema).extend({
+  totals: financeTransactionTotalsSchema,
+});
 export type FinanceTransactionList = z.infer<typeof financeTransactionListSchema>;
 
 /** Campos de filtro comuns à lista e à exportação CSV (5 e 2.9). */
@@ -740,6 +766,17 @@ export const financeStatementSummarySchema = z.object({
   state: financeStatementStateSchema,
 });
 export type FinanceStatementSummary = z.infer<typeof financeStatementSummarySchema>;
+
+/**
+ * Fatura na **visão geral** (7.1), com o cartão dono: a tela mostra o nome e navega para a
+ * conta do cartão sem uma segunda chamada. O resumo das rotas do cartão
+ * (`financeStatementSummarySchema`) continua sem esses campos, porque o cartão já está na URL.
+ */
+export const financeOverviewStatementSchema = financeStatementSummarySchema.extend({
+  accountId: idSchema,
+  accountName: z.string(),
+});
+export type FinanceOverviewStatement = z.infer<typeof financeOverviewStatementSchema>;
 
 /** `GET /finance/cards/:id/statements/:month`: a fatura com os itens (2.4). */
 export const financeStatementSchema = financeStatementSummarySchema.extend({
@@ -973,7 +1010,12 @@ export const financeBudgetThresholdSchema = z.union([z.literal(80), z.literal(10
 export const financeBudgetMonthItemSchema = z.object({
   categoryId: idSchema,
   categoryName: z.string(),
+  /** Orçado efetivo do mês: o ajuste vence o padrão (2.6). */
   budgetCents: nonNegativeCentsSchema,
+  /** Valor padrão vigente no mês, sem o ajuste; nulo quando o mês só tem ajuste (2.6). */
+  defaultCents: nonNegativeCentsSchema.nullable(),
+  /** Ajuste do mês; nulo quando o mês usa o padrão (2.6). */
+  monthCents: nonNegativeCentsSchema.nullable(),
   spentCents: nonNegativeCentsSchema,
   /** Gasto ÷ orçado, em pontos percentuais; passa de 100 quando estoura (2.6). */
   percent: z.number().min(0),
@@ -1237,7 +1279,7 @@ export const financeOverviewSchema = z.object({
   expenseCents: nonNegativeCentsSchema,
   budgets: z.array(financeBudgetMonthItemSchema).max(LIMITS.financeCategories),
   upcomingBills: z.array(financeOverviewBillSchema).max(FINANCE_OVERVIEW_BILLS),
-  statements: z.array(financeStatementSummarySchema).max(FINANCE_OVERVIEW_STATEMENTS),
+  statements: z.array(financeOverviewStatementSchema).max(FINANCE_OVERVIEW_STATEMENTS),
 });
 export type FinanceOverview = z.infer<typeof financeOverviewSchema>;
 

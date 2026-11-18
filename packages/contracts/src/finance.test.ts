@@ -25,6 +25,7 @@ import {
   financeAccountUpdateInputSchema,
   financeBudgetDefaultInputSchema,
   financeBudgetMonthInputSchema,
+  financeBudgetMonthItemSchema,
   financeBudgetMonthSchema,
   financeCardStatementsQuerySchema,
   financeCardStatementsSchema,
@@ -41,6 +42,7 @@ import {
   financeNetWorthQuerySchema,
   financeOverviewQuerySchema,
   financeOverviewSchema,
+  financeOverviewStatementSchema,
   financeRecurrenceCreateInputSchema,
   financeRecurrenceListSchema,
   financeRecurrenceSchema,
@@ -176,6 +178,8 @@ const budgetItem = {
   categoryId: OTHER_ID,
   categoryName: 'Alimentação',
   budgetCents: 80_000,
+  defaultCents: 80_000,
+  monthCents: null,
   spentCents: 64_000,
   percent: 80,
   thresholdReached: 80,
@@ -339,6 +343,15 @@ describe('finanças — contas (2.2 e 2.4)', () => {
   });
 
   it('nome, dia e cor têm limites', () => {
+    // A cor é opcional na entrada: o serviço aplica o padrão da área (2.2).
+    expect(
+      financeAccountCreateInputSchema.safeParse({
+        name: 'Nubank',
+        kind: 'checking',
+        openingBalanceCents: 0,
+        openingDay: '2026-01-01',
+      }).success,
+    ).toBe(true);
     expect(
       financeAccountCreateInputSchema.safeParse({
         ...checking,
@@ -552,6 +565,12 @@ describe('finanças — categorias (2.3)', () => {
   };
 
   it('cria e edita categoria com um nível de filha', () => {
+    expect(
+      financeCategoryCreateInputSchema.safeParse({
+        name: 'Sem cor',
+        kind: 'expense',
+      }).success,
+    ).toBe(true);
     expect(
       financeCategoryCreateInputSchema.safeParse({
         name: 'Alimentação',
@@ -957,8 +976,34 @@ describe('finanças — lançamentos (2.3 e 2.4)', () => {
       false,
     );
     expect(
-      financeTransactionListSchema.safeParse({ items: [transaction], nextCursor: null }).success,
+      financeTransactionListSchema.safeParse({
+        items: [transaction],
+        nextCursor: null,
+        totals: { incomeCents: 500_000, expenseCents: 4_590, netCents: 495_410 },
+      }).success,
     ).toBe(true);
+    // Os totais do filtro inteiro são obrigatórios e aceitam soma acima do teto de um valor.
+    expect(
+      financeTransactionListSchema.safeParse({ items: [transaction], nextCursor: null }).success,
+    ).toBe(false);
+    expect(
+      financeTransactionListSchema.safeParse({
+        items: [],
+        nextCursor: null,
+        totals: {
+          incomeCents: Number.MAX_SAFE_INTEGER,
+          expenseCents: 0,
+          netCents: Number.MAX_SAFE_INTEGER,
+        },
+      }).success,
+    ).toBe(true);
+    expect(
+      financeTransactionListSchema.safeParse({
+        items: [],
+        nextCursor: null,
+        totals: { incomeCents: -1, expenseCents: 0, netCents: -1 },
+      }).success,
+    ).toBe(false);
   });
 });
 
@@ -1284,6 +1329,30 @@ describe('finanças — orçamento (2.6)', () => {
     ).toBe(false);
   });
 
+  it('o item traz o padrão vigente e o ajuste do mês além do efetivo', () => {
+    expect(financeBudgetMonthItemSchema.safeParse(budgetItem).success).toBe(true);
+    expect(
+      financeBudgetMonthItemSchema.safeParse({
+        ...budgetItem,
+        budgetCents: 40_000,
+        monthCents: 40_000,
+      }).success,
+    ).toBe(true);
+    expect(
+      financeBudgetMonthItemSchema.safeParse({ ...budgetItem, defaultCents: null }).success,
+    ).toBe(true);
+    expect(
+      financeBudgetMonthItemSchema.safeParse({ ...budgetItem, defaultCents: -1 }).success,
+    ).toBe(false);
+    expect(financeBudgetMonthItemSchema.safeParse({ ...budgetItem, monthCents: -1 }).success).toBe(
+      false,
+    );
+    // Os dois campos são obrigatórios na saída: a tela sempre sabe de onde vem o orçado.
+    const withoutDefault: Record<string, unknown> = { ...budgetItem };
+    delete withoutDefault['defaultCents'];
+    expect(financeBudgetMonthItemSchema.safeParse(withoutDefault).success).toBe(false);
+  });
+
   it('o padrão exige valor não negativo e mês inicial', () => {
     expect(
       financeBudgetDefaultInputSchema.safeParse({ amountCents: 80_000, startMonth: '2026-01' })
@@ -1388,9 +1457,26 @@ describe('finanças — painéis (2.8 e 6.4)', () => {
           kind: 'expense',
         },
       ],
-      statements: [statementSummary],
+      statements: [{ ...statementSummary, accountId: ID, accountName: 'Visa' }],
     };
     expect(financeOverviewSchema.safeParse(overview).success).toBe(true);
+    // A fatura da visão geral leva o cartão dono junto (7.1).
+    expect(
+      financeOverviewStatementSchema.safeParse({
+        ...statementSummary,
+        accountId: ID,
+        accountName: 'Visa',
+      }).success,
+    ).toBe(true);
+    expect(
+      financeOverviewStatementSchema.safeParse({ ...statementSummary, accountId: ID }).success,
+    ).toBe(false);
+    expect(
+      financeOverviewSchema.safeParse({
+        ...overview,
+        statements: [statementSummary],
+      }).success,
+    ).toBe(false);
     expect(
       financeOverviewSchema.safeParse({
         ...overview,
