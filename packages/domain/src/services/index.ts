@@ -25,11 +25,15 @@ import { createExporterService } from './exporter.ts';
 import type { ExporterService } from './exporter.ts';
 import { createFinanceAccountsService } from './finance-accounts.ts';
 import type { FinanceAccountsService } from './finance-accounts.ts';
+import { createFinanceBudgetsService } from './finance-budgets.ts';
+import type { FinanceBudgetsService } from './finance-budgets.ts';
 import { createFinanceCategoriesService } from './finance-categories.ts';
 import type { FinanceCategoriesService } from './finance-categories.ts';
 import { createFinanceMaterializeJob, FINANCE_MATERIALIZE_JOB_KIND } from '../finance-jobs.ts';
 import { createFinanceRecurrencesService } from './finance-recurrences.ts';
 import type { FinanceRecurrencesService } from './finance-recurrences.ts';
+import { createFinanceReportsService } from './finance-reports.ts';
+import type { FinanceReportsService } from './finance-reports.ts';
 import { createFinanceTransactionsService } from './finance-transactions.ts';
 import type { FinanceTransactionsService } from './finance-transactions.ts';
 import {
@@ -139,6 +143,10 @@ export interface Services {
    * Assinaturas. A criação do lançamento continua sendo do serviço de lançamentos.
    */
   readonly financeRecurrences: FinanceRecurrencesService;
+  /** Fase 5 (2.6 e 4.5): orçamento mensal por categoria e os alertas de 80 % e 100 %. */
+  readonly financeBudgets: FinanceBudgetsService;
+  /** Fase 5 (2.8 e 4.5): os seis painéis e a visão geral, calculados na leitura. */
+  readonly financeReports: FinanceReportsService;
   /**
    * Fase 3 (4.2): conexão, calendários remotos e desconexão do Google, mais a superfície do
    * motor que as rotas e a tela usam (`syncNow` com a trava de 10 s e `conflicts`).
@@ -265,6 +273,8 @@ export function createServices(core: Core, google?: GoogleServiceOptions): Servi
 
   // A fase 2 (4.2, 4.3 e 4.6) entrega `calendars`, `events` e `agenda`; `tasks` e `routines`
   // vêm das tarefas B3 e B4.
+  // Orçamento antes dos lançamentos: criar ou editar despesa avalia os alertas (I10).
+  const financeBudgets = createFinanceBudgetsService(core);
   return {
     settings: createSettingsService(core),
     activity: createActivityService(core),
@@ -299,10 +309,14 @@ export function createServices(core: Core, google?: GoogleServiceOptions): Servi
     // próprio desfazer de estado, como as de cima.
     financeAccounts: createFinanceAccountsService(core),
     financeCategories: createFinanceCategoriesService(core),
-    financeTransactions: createFinanceTransactionsService(core),
+    financeTransactions: createFinanceTransactionsService(core, {
+      onExpenseChanged: (ctx, change) => financeBudgets.checkBudgetAlerts(ctx, change),
+    }),
     // B3 (4.4 e 4.7): recorrências e assinaturas. A materialização é chamada pelo job e na
     // abertura do cofre. A B4 registra `financeBudgets` e `financeReports` logo depois.
     financeRecurrences: createFinanceRecurrencesService(core),
+    financeBudgets,
+    financeReports: createFinanceReportsService(core),
     // B1, B2, B5 e B3 (seções 4.2, 4.3, 4.4 e 4.6): calendários, eventos e o feed da agenda,
     // que é a única porta para "o que tem neste intervalo" e já nasce com as seis fontes.
     calendars: createCalendarsService(core),
@@ -494,8 +508,10 @@ export type {
   ExporterService,
   FilesService,
   FinanceAccountsService,
+  FinanceBudgetsService,
   FinanceCategoriesService,
   FinanceRecurrencesService,
+  FinanceReportsService,
   FinanceTransactionsService,
   GoalsService,
   GoogleAccountsService,
