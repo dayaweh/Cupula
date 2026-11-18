@@ -1,8 +1,10 @@
 # Progresso da Cúpula
 
-Atualizado em 17/11/2026. Este arquivo permite retomar o trabalho em qualquer sessão.
+Atualizado em 18/11/2026. Este arquivo permite retomar o trabalho em qualquer sessão.
 
-## Estado: fase 4 (Metas e Hábitos) concluída; próxima é a fase 5 (Finanças)
+## Estado: fase 5 (Finanças) em andamento
+
+Contrato em `docs/contratos/fase-5.md` (decisão 15). Construção pela pista A1 (contratos).
 
 ### Fase 0 (fundação): concluída
 
@@ -125,6 +127,7 @@ Contrato: `docs/contratos/fase-4.md` (commit `815538a`, decisão 14). Arquitetur
 12. (16/11/2026) Fase 3: aceitas as 6 recomendações da seção 11.2 de `docs/contratos/fase-3.md` (rotina fica fora do Google nesta fase, publicação de mão única depois; ao desconectar, manter os eventos importados como cópia local, apagar como opção explícita; só calendários próprios, escopo mínimo `calendar.events.owned` + `calendar.calendarlist.readonly`; publicar o app do Google em "In production"; série com regra fora da gramática espelhada por instância em 120 dias; "enviar ao Google" de tarefas e lembretes fica para a fase 12). Spike P0 autorizado na conta real, só num calendário de teste, depois que o dono criar a credencial.
 13. (16/11/2026) O app do Google fica em "Testando", e não em "In production" como dizia a decisão 12: publicar exige logotipo, página inicial, política de privacidade e domínio, que um app local não tem. O dono é o único usuário de teste; a autorização expira a cada 7 dias e "Reconectar" resolve.
 14. (17/11/2026) Fase 4: aceitas as 6 recomendações da seção 11 de `docs/contratos/fase-4.md` (hábitos na visão Agenda e na Agenda de hoje, escondidos na grade por padrão com a fonte "Hábitos" na barra lateral; registro retroativo em qualquer dia passado desde o início, nunca futuro; sequência pela regra da seção 2.5; meta por hábito com soma das quantidades ou dias cumpridos, sem conversões; Roda da Vida com as áreas da vida do usuário, uma avaliação por mês, editável no mês atual e nos passados; meta por tarefas só na fase 6).
+15. (18/11/2026) Fase 5: aceitas as 9 recomendações da seção 11 de `docs/contratos/fase-5.md` (só BRL, em centavos; recorrência gera lançamento previsto até confirmar, com "efetivar automaticamente" e aviso 2 dias antes; cartão com fechamento/vencimento 1–28, todas as parcelas na compra, pagamento de fatura como transferência, parcial permitido; meta financeira pelo saldo de uma ou mais contas, com opção "só o que entrou desde o início"; investimento sem cotação, saldo atualizado por ajuste; importação CSV e OFX com prévia, duplicados, categoria sugerida e desfazer do lote; orçamento por categoria repetido todo mês com ajuste mensal e alertas em 80 % e 100 %, parcela no mês da fatura; projeção do mês com média dos últimos 3 meses; vencimentos na grade do calendário com a fonte "Finanças"; fase única com a importação como última pista).
 
 ## Depende do dono do produto
 

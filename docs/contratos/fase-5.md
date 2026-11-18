@@ -1,6 +1,6 @@
 # Contrato da fase 5 — Finanças
 
-Status: proposta de 18/11/2026, aguardando as respostas da seção 11.
+Status: aprovado em 18/11/2026 (decisão 15 do `PROGRESSO.md`: as 9 recomendações da seção 11 aceitas).
 
 Fonte: seção 4.5 do pedido original ("Finanças, manual, sem conexão com banco"), decisões 10 (áreas integradas), 12 (só evento vai ao Google) e 14 do `PROGRESSO.md`, contrato e ADR 0012 da fase 4 (registro de fontes de meta, gráficos em SVG), ADR 0009 (feed por provedores), QA-0-04 (moeda e fuso) e o protótipo Ateliê (`data-area="finance"`, tons sálvia).
 
