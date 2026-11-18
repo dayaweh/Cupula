@@ -92,10 +92,10 @@ export const financeImportPreviewSchema = z.object({
   fileName: z.string().max(255),
   /**
    * Mapeamento de colunas aplicado na prévia (item 3 da rodada 2): o enviado, o salvo na
-   * conta ou o detectado. Nulo no OFX, que não tem colunas. Opcional por enquanto para o
-   * `fake-api` da pista do front não quebrar; o serviço real sempre devolve.
+   * conta ou o detectado. Nulo no OFX, que não tem colunas — nunca ausente: a tela começa o
+   * formulário daqui, sem ler o `csvMapping` salvo da conta (item 1 da rodada 2).
    */
-  mapping: financeCsvMappingSchema.nullable().optional(),
+  mapping: financeCsvMappingSchema.nullable(),
   rows: z.array(financeImportPreviewRowSchema).max(FINANCE_IMPORT_MAX_ROWS),
   totalRows: z.int().min(0).max(FINANCE_IMPORT_MAX_ROWS),
   duplicateCount: z.int().min(0).max(FINANCE_IMPORT_MAX_ROWS),

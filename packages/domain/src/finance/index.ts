@@ -4,7 +4,9 @@
  * Tudo aqui calcula centavos inteiros, dias e meses a partir de dados já agregados: sem
  * banco, sem relógio e sem ambiente. `today`, fuso e `weekStartsOn` entram por parâmetro nos
  * serviços (B2–B4); a importação (B5) fica em `finance/import/` e a exportação CSV em
- * `finance/export-csv.ts`, ambos puros e reexportados por esta porta.
+ * `finance/export-csv.ts`, ambos puros e reexportados por esta porta. O saldo de hoje a partir
+ * do agregado por conta (`finance/account-balance.ts`) e as variantes `*FromTotals` de
+ * `finance/balances.ts` também saem daqui, no padrão do arquivo.
  */
 
 export {
@@ -34,21 +36,29 @@ export type { StatementStateInput } from './card.ts';
 export {
   accountBalance,
   accountBalances,
+  accountBalancesFromTotals,
   cardDebt,
+  cardDebtFromBalance,
   netWorth,
+  netWorthFromTotals,
   netWorthSeries,
   nonCardBalance,
+  nonCardBalanceFromTotals,
   signedMovementCents,
 } from './balances.ts';
 export type {
   AccountBalance,
   AccountBalanceInput,
+  AccountMovementTotal,
   CardDebt,
   MovementSide,
   MovementTotal,
   NetWorthPoint,
   NetWorthSeriesInput,
 } from './balances.ts';
+
+export { accountActiveAt, accountBalanceFromTotal } from './account-balance.ts';
+export type { AccountSignedTotal } from './account-balance.ts';
 
 export { occurrences, nextOccurrence, recurrenceCost, reminderDays } from './recurrences.ts';
 export type { FinanceRecurrenceSeries, RecurrenceCost, ReminderDay } from './recurrences.ts';

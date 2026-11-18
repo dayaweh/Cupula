@@ -10,10 +10,10 @@ import { mappingFromForm, rowState, type MappingForm } from './import-model.tsx'
  * Passo 2 — mapeamento do CSV (contrato da fase 5, seção 2.9).
  *
  * Separador, decimal, formato de data, colunas de data, descrição e valor (ou o par débito e
- * crédito) e as linhas de cabeçalho. O formulário começa do mapeamento salvo da conta, da
- * proposta que o servidor guardou para este arquivo ou de um padrão; ao mudar qualquer campo,
- * a tela reenvia a prévia e as primeiras linhas mostram o resultado na hora. As colunas são
- * mostradas a partir de 1, mas o contrato continua em índice 0.
+ * crédito) e as linhas de cabeçalho. O formulário começa do `mapping` que a prévia devolveu —
+ * o salvo na conta ou o detectado pelo servidor —; ao mudar qualquer campo, a tela reenvia a
+ * prévia e as primeiras linhas mostram o resultado na hora. As colunas são mostradas a partir
+ * de 1, mas o contrato continua em índice 0.
  */
 
 export interface ImportMappingStepProps {
@@ -21,7 +21,8 @@ export interface ImportMappingStepProps {
   onChange: (patch: Partial<MappingForm>) => void;
   /** O mapeamento atual não fecha: as colunas se repetem. */
   invalid: boolean;
-  source: 'saved' | 'server' | 'fallback';
+  /** `server` quando a prévia devolveu o mapeamento aplicado; `fallback` quando veio nulo. */
+  source: 'server' | 'fallback';
   preview: FinanceImportPreview | null;
   updating: boolean;
   error: string | undefined;
@@ -242,11 +243,9 @@ export function ImportMappingStep({
           </fieldset>
 
           <p className="text-sm text-ink-3">
-            {source === 'saved'
-              ? t('finance.import.mapping.sourceSaved')
-              : source === 'server'
-                ? t('finance.import.mapping.sourceServer')
-                : t('finance.import.mapping.sourceFallback')}
+            {source === 'server'
+              ? t('finance.import.mapping.sourceServer')
+              : t('finance.import.mapping.sourceFallback')}
           </p>
         </div>
       </Card>

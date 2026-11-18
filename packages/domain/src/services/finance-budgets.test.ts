@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { eq } from 'drizzle-orm';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FinanceAccount, FinanceCategoryChild } from '@cupula/contracts';
 import { financeBudgetAlerts, notifications } from '@cupula/db';
 import type { DatabaseHandle } from '@cupula/db';
@@ -114,7 +114,7 @@ function expense(
   categoryId: string,
   day: string,
   amountCents: number,
-  extra: { readonly installmentCount?: number } = {},
+  extra: { readonly installmentCount?: number; readonly statementMonth?: string } = {},
 ) {
   return transactions.create(ctx, {
     kind: 'expense',
@@ -139,6 +139,17 @@ function alertRows() {
 function notificationCount(): number {
   return handle.db.select().from(notifications).where(eq(notifications.userId, ctx.userId)).all()
     .length;
+}
+
+/** SQL preparado durante `run`, em ordem (padrão de `goals/sources.test.ts`). */
+function preparedSql(run: () => void): string[] {
+  const spy = vi.spyOn(handle.sqlite, 'prepare');
+  try {
+    run();
+    return spy.mock.calls.map(([source]) => source);
+  } finally {
+    spy.mockRestore();
+  }
 }
 
 describe('orçamento mensal (2.6)', () => {
@@ -240,6 +251,49 @@ describe('orçamento mensal (2.6)', () => {
     const firstStatement = nextMonth(current);
     expect(budgets.month(ctx, firstStatement).items[0]?.spentCents).toBe(20_000);
     expect(budgets.month(ctx, nextMonth(firstStatement)).items[0]?.spentCents).toBe(20_000);
+  });
+
+  it('soma o mês em duas leituras indexadas, sem a expressão de mês que varria a tabela', () => {
+    const bank = checking();
+    const card = accounts.create(ctx, {
+      name: 'Visa',
+      kind: 'credit_card',
+      openingBalanceCents: 0,
+      openingDay: dayOffset(-30),
+      color: '#7f94a8',
+      closingDay: 3,
+      dueDay: 10,
+    });
+    const food = categoryOf('Alimentação');
+    const current = monthOf(today());
+    budgets.setDefault(ctx, food.id, 100_000, current);
+    expense(bank.id, food.id, today(), 45_000);
+    // Uma despesa de cartão garante as duas leituras: a da fatura e a do dia.
+    expense(card.id, food.id, today(), 30_000, { statementMonth: current });
+
+    const statements = preparedSql(() => budgets.month(ctx, current));
+    const transactionReads = statements.filter(
+      (text) =>
+        text.includes('from "finance_transactions"') || text.includes('from finance_transactions'),
+    );
+
+    // Uma leitura pela fatura e outra pelo dia: nenhuma usa `coalesce(...substr(day...))`.
+    expect(transactionReads).toHaveLength(2);
+    for (const text of transactionReads) {
+      expect(text).not.toMatch(/substr/i);
+    }
+    // A leitura da fatura usa o índice próprio; a do dia usa `statement_month is null`.
+    expect(
+      transactionReads.some((text) =>
+        text.includes('indexed by finance_transactions_statement_idx'),
+      ),
+    ).toBe(true);
+    expect(transactionReads.some((text) => text.includes('statement_month ='))).toBe(true);
+    expect(transactionReads.some((text) => text.includes('"statement_month" is null'))).toBe(true);
+    // O painel continua com o gasto certo, somando a conta e o cartão.
+    expect(
+      budgets.month(ctx, current).items.find((item) => item.categoryId === food.id),
+    ).toMatchObject({ spentCents: 75_000 });
   });
 
   it('despesa prevista entra no gasto do mês', () => {
@@ -400,5 +454,30 @@ describe('alertas de orçamento (I10)', () => {
     budgets.setDefault(ctx, food.id, 1_000_000, monthOf(today()));
     // O alerta é gerado na escrita do lançamento, não ao definir o orçamento.
     expect(alertRows()).toHaveLength(0);
+  });
+
+  it('avalia os limiares em no máximo seis leituras, sem N+1 por categoria ou limiar', () => {
+    const bank = checking();
+    const food = categoryOf('Alimentação');
+    const market = categoryOf('Mercado');
+    const current = monthOf(today());
+    // O gasto entra antes dos orçamentos, então o gancho da escrita não gera aviso ainda.
+    expense(bank.id, market.id, today(), 100_000);
+    budgets.setDefault(ctx, food.id, 100_000, current);
+    budgets.setDefault(ctx, market.id, 100_000, current);
+
+    const reads = preparedSql(() => {
+      budgets.checkBudgetAlerts(ctx, { categoryId: market.id, month: current });
+    }).filter((text) => text.trimStart().toLowerCase().startsWith('select'));
+
+    // Antes: categoria + árvore + regras + gasto + 4 `alertExists` = 8 leituras.
+    expect(reads.length).toBeLessThanOrEqual(6);
+    // A regra continua: a mãe e a filha avisam uma vez em 80 % e em 100 %.
+    expect(
+      alertRows()
+        .map((row) => `${row.categoryId}:${String(row.threshold)}`)
+        .sort(),
+    ).toEqual([`${food.id}:80`, `${food.id}:100`, `${market.id}:80`, `${market.id}:100`].sort());
+    expect(notificationCount()).toBe(4);
   });
 });

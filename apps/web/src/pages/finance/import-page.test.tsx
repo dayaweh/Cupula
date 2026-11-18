@@ -160,11 +160,13 @@ describe('importação de extrato', () => {
     expect(api.financeTransactions.every((item) => item.deletedAt !== null)).toBe(true);
   });
 
-  it('começa do mapeamento salvo na conta quando existe', async () => {
+  it('começa do mapeamento que a prévia devolveu, não do csvMapping lido da conta', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
     const account = api.addFinanceAccount('Nubank', 'checking');
-    const saved: FinanceCsvMapping = {
+    // O que está salvo na conta é diferente do que a prévia aplicou: a tela tem de seguir a
+    // resposta, não o campo da conta (item 1 da rodada 2).
+    const onAccount: FinanceCsvMapping = {
       separator: ',',
       decimal: 'dot',
       dateFormat: 'AAAA-MM-DD',
@@ -173,27 +175,48 @@ describe('importação de extrato', () => {
       descriptionColumn: 1,
       amountColumn: 2,
     };
+    const fromPreview: FinanceCsvMapping = {
+      separator: ';',
+      decimal: 'comma',
+      dateFormat: 'DD/MM/AAAA',
+      headerRows: 1,
+      dateColumn: 0,
+      descriptionColumn: 1,
+      amountColumn: 2,
+    };
     const record = api.financeAccounts.find((item) => item.id === account.id);
     if (record === undefined) throw new Error('A conta do fake não foi criada.');
-    record.csvMapping = saved;
+    record.csvMapping = onAccount;
+    api.forced.set('POST /finance/imports/preview', {
+      status: 200,
+      body: {
+        previewToken: 'preview_de_teste_0001', // scan-secrets: allow (token fictício de teste)
+        accountId: account.id,
+        format: 'csv',
+        fileName: 'extrato.csv',
+        mapping: fromPreview,
+        rows: [],
+        totalRows: 0,
+        duplicateCount: 0,
+        errorCount: 0,
+      },
+    });
     setup(api);
 
-    await chooseAccountAndFile(
-      user,
-      account.id,
-      csvFile('Data,Descrição,Valor\n2026-11-05,Padaria,-45.90'),
-    );
+    await chooseAccountAndFile(user, account.id, csvFile(CSV_NO_HEADER));
     await user.click(screen.getByRole('button', { name: 'Enviar extrato' }));
 
     expect(await screen.findByRole('heading', { name: 'Mapeamento' })).toBeVisible();
-    expect(screen.getByText('Começou do mapeamento salvo desta conta.')).toBeVisible();
-    expect(screen.getByLabelText('Separador de colunas')).toHaveValue(',');
-    expect(screen.getByLabelText('Separador decimal')).toHaveValue('dot');
-    expect(screen.getByLabelText('Formato da data')).toHaveValue('AAAA-MM-DD');
+    expect(screen.getByText('Começou da proposta do servidor para este arquivo.')).toBeVisible();
+    expect(screen.getByLabelText('Separador de colunas')).toHaveValue(';');
+    expect(screen.getByLabelText('Separador decimal')).toHaveValue('comma');
+    expect(screen.getByLabelText('Formato da data')).toHaveValue('DD/MM/AAAA');
+    expect(screen.getByLabelText('Linhas de cabeçalho a pular')).toHaveValue(1);
 
+    // A tela não manda o mapeamento salvo nem lê a conta para montar o formulário.
     const sent = api.callsTo('POST', '/finance/imports/preview')[0]?.form?.get('mapping');
-    if (typeof sent !== 'string') throw new Error('O mapeamento salvo não foi enviado.');
-    expect(JSON.parse(sent)).toEqual(saved);
+    expect(sent).toBeNull();
+    expect(api.callsTo('GET', `/finance/accounts/${account.id}`)).toHaveLength(0);
   });
 
   it('vai direto do envio para a prévia no OFX, sem mapeamento', async () => {

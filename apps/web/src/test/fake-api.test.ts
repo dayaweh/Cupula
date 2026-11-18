@@ -1139,6 +1139,75 @@ describe('fake-api: importação de extrato (fase 5, 2.9)', () => {
       ),
     ).toHaveLength(0);
   });
+
+  it('devolve o mapping aplicado no CSV e nulo no OFX, e o commit salva na conta', async () => {
+    const api = new FakeApi().install();
+    const account = api.addFinanceAccount('Nubank', 'checking');
+    const record = api.financeAccounts.find((item) => item.id === account.id);
+    if (record === undefined) throw new Error('A conta do fake não foi criada.');
+    const saved = {
+      separator: ',',
+      decimal: 'dot',
+      dateFormat: 'AAAA-MM-DD',
+      headerRows: 1,
+      dateColumn: 0,
+      descriptionColumn: 1,
+      amountColumn: 2,
+    } as const;
+    record.csvMapping = saved;
+
+    // Sem `mapping` no envio, vale o salvo na conta — e a prévia diz qual foi aplicado.
+    const form = new FormData();
+    form.set('accountId', account.id);
+    form.set('format', 'csv');
+    form.set(
+      'file',
+      new File(['Data,Descrição,Valor\n2026-11-05,Padaria,-45.90'], 'extrato.csv', {
+        type: 'text/csv',
+      }),
+    );
+    const previewResponse = await fetch('/api/v1/finance/imports/preview', {
+      method: 'POST',
+      headers: { 'X-Cupula-Request': '1' },
+      body: form,
+    });
+    expect(previewResponse.status).toBe(200);
+    const preview = (await previewResponse.json()) as {
+      previewToken: string;
+      mapping: unknown;
+    };
+    expect(preview.mapping).toEqual(saved);
+
+    // O OFX não tem colunas: o campo vem nulo, nunca ausente.
+    const ofxForm = new FormData();
+    ofxForm.set('accountId', account.id);
+    ofxForm.set('format', 'ofx');
+    ofxForm.set(
+      'file',
+      new File(
+        [
+          '<OFX><STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261105<TRNAMT>-45.90<FITID>FIT-1<NAME>Padaria</STMTTRN></OFX>',
+        ],
+        'extrato.ofx',
+        { type: 'application/x-ofx' },
+      ),
+    );
+    const ofxResponse = await fetch('/api/v1/finance/imports/preview', {
+      method: 'POST',
+      headers: { 'X-Cupula-Request': '1' },
+      body: ofxForm,
+    });
+    expect(ofxResponse.status).toBe(200);
+    const ofxPreview = (await ofxResponse.json()) as { mapping: unknown };
+    expect(ofxPreview.mapping).toBeNull();
+
+    const commit = await request('POST', '/finance/imports/commit', {
+      previewToken: preview.previewToken,
+      rows: [{ line: 2, include: true }],
+    });
+    expect(commit.status).toBe(201);
+    expect(record.csvMapping).toEqual(saved);
+  });
 });
 
 /*

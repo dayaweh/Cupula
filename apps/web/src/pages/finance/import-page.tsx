@@ -1,5 +1,4 @@
 import type {
-  FinanceCsvMapping,
   FinanceImportBatch,
   FinanceImportFormat,
   FinanceImportPreview,
@@ -11,7 +10,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { isApiError } from '../../api/client.ts';
 import { describeError } from '../../api/feedback.ts';
-import { getFinanceAccount } from '../../api/finance.ts';
 import { useFinanceAccounts, useFinanceCategories } from '../../api/finance-hooks.ts';
 import {
   useCommitFinanceImport,
@@ -49,8 +47,9 @@ import { ImportUploadStep } from './import-upload-step.tsx';
  * resultado, com o desfazer do lote. A conta é escolhida entre as não arquivadas; o arquivo
  * não é lido aqui e o teto de 5 MB é conferido na tela antes do envio. A prévia multipart é a
  * única fonte das linhas: duplicados, categoria sugerida e erros já vêm do servidor, e a tela
- * só decide o que entra. O mapeamento do CSV começa do salvo na conta, da proposta que o
- * servidor guardou para o arquivo ou de um padrão, e **reenvia a prévia** quando muda.
+ * só decide o que entra. O mapeamento do CSV começa do `mapping` que a **prévia** devolveu —
+ * o enviado, o salvo na conta ou o detectado pelo servidor —, nunca do `csvMapping` lido da
+ * conta, e **reenvia a prévia** quando muda.
  *
  * Erro de prévia ou de confirmação (inclusive a prévia que expirou em 15 minutos) volta ao
  * envio com a conta escolhida preservada; o lote confirmado pode ser apagado inteiro no
@@ -64,16 +63,6 @@ interface FlowAlert {
 }
 
 type FileProblem = 'missing' | 'too_large' | null;
-
-/** Mapeamento guardado na conta por uma importação anterior, lido do servidor (2.9). */
-async function readAccountMapping(accountId: string): Promise<FinanceCsvMapping | null> {
-  try {
-    const account = await getFinanceAccount(accountId);
-    return account.csvMapping;
-  } catch {
-    return null;
-  }
-}
 
 export function FinanceImportPage() {
   const t = useT();
@@ -93,7 +82,7 @@ export function FinanceImportPage() {
   const [fileProblem, setFileProblem] = useState<FileProblem>(null);
   const [accountProblem, setAccountProblem] = useState(false);
   const [mappingForm, setMappingForm] = useState<MappingForm | null>(null);
-  const [mappingSource, setMappingSource] = useState<'saved' | 'server' | 'fallback'>('fallback');
+  const [mappingSource, setMappingSource] = useState<'server' | 'fallback'>('fallback');
   const [mappingError, setMappingError] = useState<string | undefined>(undefined);
   const [preview, setPreview] = useState<FinanceImportPreview | null>(null);
   const [choices, setChoices] = useState<Record<number, RowChoice>>({});
@@ -110,7 +99,6 @@ export function FinanceImportPage() {
 
   const accounts = useMemo(() => accountsQuery.data?.items ?? [], [accountsQuery.data]);
   const categories = useMemo(() => categoriesQuery.data?.items ?? [], [categoriesQuery.data]);
-  const selectedAccount = accounts.find((account) => account.id === accountId);
   const detectedFormat = file === null ? null : formatFromFileName(file.name);
   const mapping = useMemo(
     () => (mappingForm === null ? null : mappingFromForm(mappingForm)),
@@ -147,27 +135,20 @@ export function FinanceImportPage() {
     if (accountId === '' || file === null || tooLarge) return;
 
     setFlowAlert(null);
-    const saved = format === 'csv' ? (selectedAccount?.csvMapping ?? null) : null;
-    lastMapping.current = saved === null ? null : mappingSignature(saved);
 
     void (async () => {
       try {
-        const data = await fetchPreview({
-          accountId,
-          format,
-          file,
-          ...(saved === null ? {} : { mapping: saved }),
-        });
+        // Sem `mapping`: vale o salvo na conta ou a detecção do servidor, e a resposta diz
+        // qual foi aplicado — é dele que o passo de mapeamento começa (item 1 da rodada 2).
+        const data = await fetchPreview({ accountId, format, file });
         if (data === null) return;
         if (format === 'ofx') {
           setStep('preview');
           return;
         }
-        // O servidor guarda na conta o mapeamento usado (o salvo ou o detectado por ele).
-        const proposal = saved ?? (await readAccountMapping(accountId));
-        const effective = proposal ?? FALLBACK_CSV_MAPPING;
+        const effective = data.mapping ?? FALLBACK_CSV_MAPPING;
         setMappingForm(mappingFormFrom(effective));
-        setMappingSource(saved !== null ? 'saved' : proposal !== null ? 'server' : 'fallback');
+        setMappingSource(data.mapping === null ? 'fallback' : 'server');
         lastMapping.current = mappingSignature(effective);
         setMappingError(undefined);
         setStep('mapping');

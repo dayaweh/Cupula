@@ -1,7 +1,8 @@
-import { and, asc, eq, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
 import { LIMITS, MONEY_MAX_CENTS } from '@cupula/contracts';
 import type { FinanceBudgetMonth } from '@cupula/contracts';
 import {
+  financeAccounts,
   financeBudgetAlerts,
   financeBudgets,
   financeCategories,
@@ -19,7 +20,7 @@ import { budgetMonth, effectiveBudget, thresholdReached } from '../finance/budge
 import type { BudgetRule, BudgetThreshold } from '../finance/budgets.ts';
 import type { CategoryNode, CategoryTotal } from '../finance/categories.ts';
 import { addCents } from '../finance/money.ts';
-import { monthIndex } from '../finance/months.ts';
+import { endOfMonth, monthIndex } from '../finance/months.ts';
 
 /**
  * `FinanceBudgetsService` (contrato da fase 5, seções 2.6, 4.5, 6.4 e I10).
@@ -29,11 +30,13 @@ import { monthIndex } from '../finance/months.ts';
  * mora em `finance/budgets.ts`; aqui ficam só a leitura e a escrita no banco.
  *
  * **Gasto do mês.** O banco soma as despesas (efetivadas **e** previstas) com
- * `SUM ... GROUP BY` no índice `finance_transactions_category_idx` (6.4), uma linha por
- * categoria, nunca um lançamento por vez. O mês de uma parcela de cartão é o da **fatura**
+ * `SUM ... GROUP BY`, uma linha por categoria, nunca um lançamento por vez (6.4). O mês de
+ * uma parcela de cartão é o da **fatura**
  * (`statement_month`), não o do dia da compra — a compra parcelada cai na fatura certa (2.4 e
  * 2.6); nas demais contas o mês é o do `day`. A subcategoria soma na mãe pelo módulo puro
- * (`finance/categories.ts`).
+ * (`finance/categories.ts`). A regra do mês em duas leituras **indexadas** — fatura igual ao
+ * mês e, separadamente, `statement_month IS NULL` com o `day` no intervalo — evita a expressão
+ * `coalesce(...)`, que varria a tabela (item 2 da rodada 2).
  *
  * **Alertas (I10).** `checkBudgetAlerts` é a função que a fiação liga ao gancho
  * `onExpenseChanged` de `finance-transactions` (dentro da escrita do lançamento, na mesma
@@ -41,8 +44,9 @@ import { monthIndex } from '../finance/months.ts';
  * (o orçamento pode estar em qualquer uma das duas): qualquer limiar atingido (80 % e 100 %)
  * vira **uma** linha em `finance_budget_alerts` — o único `(categoria, mês, limiar)` impede o
  * aviso repetido, inclusive ao editar o lançamento — e **um** aviso no sino. Mês seguinte
- * começa zerado porque o único inclui o mês. O aviso não leva valor em log: nada aqui é
- * registrado no log.
+ * começa zerado porque o único inclui o mês. A avaliação faz no máximo **seis leituras**
+ * (categorias, regras, contas de cartão, as duas do gasto e os avisos já enviados), sem N+1
+ * por limiar. O aviso não leva valor em log: nada aqui é registrado no log.
  *
  * Toda escrita de orçamento passa por `core.mutate` com a entidade `finance_budget`, então
  * entra na atividade e no desfazer (I8). Nenhum valor, nome de categoria ou descrição vai
@@ -111,11 +115,113 @@ export function financeExpenseCategories(db: CupulaDatabase, userId: string): Ca
 }
 
 /**
- * Gasto por categoria no mês, em centavos (2.6): `SUM ... GROUP BY` no índice
- * `finance_transactions_category_idx`, com o mês da **fatura** quando houver e o do dia nas
- * demais contas. `status` escolhe entre incluir os previstos (orçamento, 2.6) ou só os
- * efetivados (painel de gastos, 2.8). A subcategoria vem no próprio id: quem soma na mãe é
+ * Gasto por categoria no mês, em centavos (2.6), na forma usada pelo painel e pelos alertas:
+ * `SUM ... GROUP BY` numa linha por categoria, com o mês da **fatura** quando houver e o do
+ * dia nas demais contas. A subcategoria vem no próprio id: quem soma na mãe é
  * `finance/categories.ts`.
+ *
+ * A regra do mês vira **duas leituras indexadas** (6.4 e 5.3): as parcelas de cartão por
+ * `statement_month = :month`, restritas às contas de cartão e com `indexed by` no índice
+ * `(user_id, account_id, statement_month)` — sem `ANALYZE`, o planejador preferiria varrer o
+ * índice de categoria pelo `user_id` —, e as demais pelo intervalo de `day` com
+ * `statement_month IS NULL`, que usa `(user_id, day)`. A expressão única
+ * `coalesce(statement_month, substr(day, 1, 7))` obrigava a varrer a tabela inteira a cada
+ * leitura (item 2 da rodada 2); o resultado é o mesmo, pela mesma regra.
+ */
+function expenseTotals(
+  db: CupulaDatabase,
+  userId: string,
+  month: string,
+  status: 'all' | 'cleared',
+  categoryIds?: readonly string[],
+): CategoryTotal[] {
+  monthIndex(month);
+  if (categoryIds !== undefined && categoryIds.length === 0) {
+    return [];
+  }
+  const statusFilter = status === 'cleared' ? eq(financeTransactions.status, 'cleared') : undefined;
+  const categoryFilter =
+    categoryIds === undefined
+      ? undefined
+      : inArray(financeTransactions.categoryId, [...categoryIds]);
+  const selectTotal = {
+    categoryId: financeTransactions.categoryId,
+    totalCents: sql<number>`coalesce(sum(${financeTransactions.amountCents}), 0)`,
+  };
+
+  // `statement_month` só existe em despesa de cartão (2.4): restringir às contas de cartão
+  // faz a leitura cair no índice da fatura em vez de varrer o usuário inteiro. Contas
+  // arquivadas ou apagadas continuam entrando, como antes.
+  const cardIds = db
+    .select({ id: financeAccounts.id })
+    .from(financeAccounts)
+    .where(and(eq(financeAccounts.userId, userId), eq(financeAccounts.kind, 'credit_card')))
+    .all()
+    .map((row) => row.id);
+  const cardIdList = sql.join(
+    cardIds.map((cardId) => sql`${cardId}`),
+    sql`, `,
+  );
+  const categoryIdList =
+    categoryIds === undefined
+      ? sql``
+      : sql`and category_id in (${sql.join(
+          categoryIds.map((categoryId) => sql`${categoryId}`),
+          sql`, `,
+        )})`;
+  const statusCondition = status === 'cleared' ? sql`and status = 'cleared'` : sql``;
+
+  // Cartão: a compra, inclusive a parcelada, conta no mês da fatura (2.4 e 2.6). O
+  // `indexed by` é necessário porque, sem `ANALYZE`, o planejador prefere varrer o índice de
+  // categoria pelo `user_id`; com o índice da fatura a leitura vira uma busca por conta e mês.
+  const cardRows =
+    cardIds.length === 0
+      ? []
+      : db.all<{ categoryId: string | null; totalCents: number }>(sql`
+          select category_id as "categoryId",
+            coalesce(sum(amount_cents), 0) as "totalCents"
+          from finance_transactions indexed by finance_transactions_statement_idx
+          where user_id = ${userId}
+            and deleted_at is null
+            and kind = 'expense'
+            ${statusCondition}
+            ${categoryIdList}
+            and account_id in (${cardIdList})
+            and statement_month = ${month}
+          group by category_id
+        `);
+
+  // Demais contas: o mês é o do dia, dentro do intervalo que o índice cobre.
+  const dayRows = db
+    .select(selectTotal)
+    .from(financeTransactions)
+    .where(
+      and(
+        scoped(financeTransactions, userId),
+        eq(financeTransactions.kind, 'expense'),
+        statusFilter,
+        categoryFilter,
+        isNull(financeTransactions.statementMonth),
+        gte(financeTransactions.day, `${month}-01`),
+        lte(financeTransactions.day, endOfMonth(month)),
+      ),
+    )
+    .groupBy(financeTransactions.categoryId)
+    .all();
+
+  const totals = new Map<string, number>();
+  for (const row of [...cardRows, ...dayRows]) {
+    if (row.categoryId === null) {
+      continue;
+    }
+    totals.set(row.categoryId, addCents(totals.get(row.categoryId) ?? 0, row.totalCents));
+  }
+  return [...totals].map(([categoryId, totalCents]) => ({ categoryId, totalCents }));
+}
+
+/**
+ * Gasto por categoria no mês, em centavos (2.6): inclui previstos (orçamento) ou só efetivados
+ * (painel de gastos, 2.8), conforme `status`.
  */
 export function financeExpenseTotals(
   db: CupulaDatabase,
@@ -123,32 +229,7 @@ export function financeExpenseTotals(
   month: string,
   status: 'all' | 'cleared' = 'all',
 ): CategoryTotal[] {
-  monthIndex(month);
-  const monthExpression = sql<string>`coalesce(${financeTransactions.statementMonth}, substr(${financeTransactions.day}, 1, 7))`;
-  const rows = db
-    .select({
-      categoryId: financeTransactions.categoryId,
-      totalCents: sql<number>`coalesce(sum(${financeTransactions.amountCents}), 0)`,
-    })
-    .from(financeTransactions)
-    .where(
-      and(
-        scoped(financeTransactions, userId),
-        eq(financeTransactions.kind, 'expense'),
-        status === 'cleared' ? eq(financeTransactions.status, 'cleared') : undefined,
-        sql`${monthExpression} = ${month}`,
-      ),
-    )
-    .groupBy(financeTransactions.categoryId)
-    .all();
-  const totals: CategoryTotal[] = [];
-  for (const row of rows) {
-    if (row.categoryId === null) {
-      continue;
-    }
-    totals.push({ categoryId: row.categoryId, totalCents: row.totalCents });
-  }
-  return totals;
+  return expenseTotals(db, userId, month, status);
 }
 
 /**
@@ -161,7 +242,11 @@ export function financeExpenseTotals(
  * Já o padrão não tem rota de exclusão; a linha recolhida que sobra é histórico, e o painel
  * a ignora quando a categoria também foi apagada (o chamador filtra pelas categorias vivas).
  */
-function budgetRules(db: CupulaDatabase, userId: string): BudgetRule[] {
+function budgetRules(
+  db: CupulaDatabase,
+  userId: string,
+  categoryIds?: readonly string[],
+): BudgetRule[] {
   return db
     .select()
     .from(financeBudgets)
@@ -170,6 +255,9 @@ function budgetRules(db: CupulaDatabase, userId: string): BudgetRule[] {
         eq(financeBudgets.userId, userId),
         // Linhas vivas (padrão e ajustes) mais os padrões recolhidos.
         or(isNull(financeBudgets.deletedAt), isNull(financeBudgets.month)),
+        categoryIds === undefined
+          ? undefined
+          : inArray(financeBudgets.categoryId, [...categoryIds]),
       ),
     )
     .all()
@@ -431,28 +519,6 @@ export function createFinanceBudgetsService(core: Core): FinanceBudgetsService {
     return total;
   }
 
-  /** Aviso já enviado para a categoria, o mês e o limiar? (único da 3.1) */
-  function alertExists(
-    ctx: Ctx,
-    categoryId: string,
-    month: string,
-    threshold: BudgetThreshold,
-  ): boolean {
-    const row = db
-      .select({ id: financeBudgetAlerts.id })
-      .from(financeBudgetAlerts)
-      .where(
-        and(
-          scoped(financeBudgetAlerts, ctx.userId),
-          eq(financeBudgetAlerts.categoryId, categoryId),
-          eq(financeBudgetAlerts.month, month),
-          eq(financeBudgetAlerts.threshold, threshold),
-        ),
-      )
-      .get();
-    return row !== undefined;
-  }
-
   /**
    * Um aviso no sino para a categoria, o mês e o limiar (I10). O texto não tem valor
    * monetário e nada vai para log (6.3). A gravação é direta porque roda dentro da
@@ -540,29 +606,35 @@ export function createFinanceBudgetsService(core: Core): FinanceBudgetsService {
      * gasto ou na mãe; os dois são avaliados. Como a linha do alerta é única por categoria,
      * mês e limiar, criar duas vezes (editar a despesa, lançar outra no mesmo mês) não repete
      * o aviso, e o mês seguinte não herda nada.
+     *
+     * A função roda a cada despesa gravada e na materialização (~8 consultas por categoria ×
+     * mês no desenho antigo). Agora ela lê **uma vez** a árvore de categorias (que já traz a
+     * categoria do gasto), só as regras, as contas de cartão e só o gasto das categorias
+     * candidatas, e confere os avisos existentes numa consulta só — no máximo **seis
+     * leituras**, sem laço por limiar (item 2 da rodada 2).
      */
     checkBudgetAlerts(ctx, change) {
       monthIndex(change.month);
-      const category = db
-        .select()
-        .from(financeCategories)
-        .where(
-          and(scoped(financeCategories, ctx.userId), eq(financeCategories.id, change.categoryId)),
-        )
-        .get();
-      if (category === undefined || category.kind !== 'expense') {
+      const categories = financeExpenseCategories(db, ctx.userId);
+      const byId = new Map(categories.map((node) => [node.categoryId, node]));
+      const category = byId.get(change.categoryId);
+      if (category === undefined) {
         return;
       }
 
-      const categories = financeExpenseCategories(db, ctx.userId);
-      const byId = new Map(categories.map((node) => [node.categoryId, node]));
-      const candidates = [category.id];
+      const candidates = [category.categoryId];
       if (category.parentId !== null && byId.has(category.parentId)) {
         candidates.push(category.parentId);
       }
 
-      const rules = budgetRules(db, ctx.userId);
-      const totals = financeExpenseTotals(db, ctx.userId, change.month);
+      const rules = budgetRules(db, ctx.userId, candidates);
+      const withBudget = candidates.filter(
+        (candidateId) => effectiveBudget(rules, candidateId, change.month) !== null,
+      );
+      if (withBudget.length === 0) {
+        return;
+      }
+
       const childrenByParent = new Map<string, string[]>();
       for (const node of categories) {
         if (node.parentId === null) {
@@ -573,13 +645,45 @@ export function createFinanceBudgetsService(core: Core): FinanceBudgetsService {
         childrenByParent.set(node.parentId, list);
       }
 
-      for (const candidateId of candidates) {
+      // Só as categorias avaliadas (e as filhas que somam na mãe) entram no gasto do mês.
+      const ids = new Set<string>();
+      for (const candidateId of withBudget) {
+        ids.add(candidateId);
+        for (const child of childrenByParent.get(candidateId) ?? []) {
+          ids.add(child);
+        }
+      }
+      const totals = expenseTotals(db, ctx.userId, change.month, 'all', [...ids]);
+
+      // Uma leitura para todos os limiares: o único (3.1) continua sendo a garantia.
+      const sent = new Set(
+        db
+          .select({
+            categoryId: financeBudgetAlerts.categoryId,
+            threshold: financeBudgetAlerts.threshold,
+          })
+          .from(financeBudgetAlerts)
+          .where(
+            and(
+              scoped(financeBudgetAlerts, ctx.userId),
+              eq(financeBudgetAlerts.month, change.month),
+              inArray(financeBudgetAlerts.categoryId, withBudget),
+            ),
+          )
+          .all()
+          .map((row) => `${row.categoryId}#${String(row.threshold)}`),
+      );
+
+      for (const candidateId of withBudget) {
         const budgetCents = effectiveBudget(rules, candidateId, change.month);
         if (budgetCents === null) {
           continue;
         }
-        const ids = new Set<string>([candidateId, ...(childrenByParent.get(candidateId) ?? [])]);
-        const spentCents = spentOf(totals, ids);
+        const candidateIds = new Set<string>([
+          candidateId,
+          ...(childrenByParent.get(candidateId) ?? []),
+        ]);
+        const spentCents = spentOf(totals, candidateIds);
         const reached = thresholdReached(spentCents, budgetCents);
         if (reached === null) {
           continue;
@@ -587,9 +691,12 @@ export function createFinanceBudgetsService(core: Core): FinanceBudgetsService {
         const name = byId.get(candidateId)?.name ?? category.name;
         const thresholds: readonly BudgetThreshold[] = reached === 100 ? [80, 100] : [80];
         for (const threshold of thresholds) {
-          if (!alertExists(ctx, candidateId, change.month, threshold)) {
-            writeAlert(ctx, candidateId, name, change.month, threshold);
+          const key = `${candidateId}#${String(threshold)}`;
+          if (sent.has(key)) {
+            continue;
           }
+          writeAlert(ctx, candidateId, name, change.month, threshold);
+          sent.add(key);
         }
       }
     },

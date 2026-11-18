@@ -586,6 +586,8 @@ interface FakeFinancePreviewRecord {
   accountId: string;
   format: FinanceImportFormat;
   fileName: string;
+  /** Mapeamento aplicado no CSV; nulo no OFX (item 1 da rodada 2). */
+  mapping: FinanceCsvMapping | null;
   rows: FinanceImportPreviewRow[];
   duplicateCount: number;
 }
@@ -4482,6 +4484,7 @@ export class FakeApi {
     account: FakeFinanceAccountRecord,
     format: FinanceImportFormat,
     fileName: string,
+    mapping: FinanceCsvMapping | null,
     rawRows: Omit<FinanceImportPreviewRow, 'duplicate' | 'suggestedCategoryId'>[],
   ): Reply {
     const rows: FinanceImportPreviewRow[] = rawRows.map((row) => ({
@@ -4506,6 +4509,7 @@ export class FakeApi {
       accountId: account.id,
       format,
       fileName,
+      mapping,
       rows,
       totalRows: rows.length,
       duplicateCount: rows.filter((row) => row.duplicate !== 'none').length,
@@ -4516,6 +4520,7 @@ export class FakeApi {
       accountId: account.id,
       format,
       fileName,
+      mapping,
       rows,
       duplicateCount: preview.duplicateCount,
     });
@@ -4577,17 +4582,23 @@ export class FakeApi {
         .text()
         .then((text) =>
           this.#respond(
-            this.#financePreviewReply(account, 'ofx', fileName, this.#financeOfxRows(text)),
+            this.#financePreviewReply(account, 'ofx', fileName, null, this.#financeOfxRows(text)),
           ),
         );
     }
-    const mapping = parsed.data.mapping ?? FAKE_CSV_MAPPING;
-    account.csvMapping = mapping;
+    // Como o servidor real: o enviado vence, depois o salvo na conta, depois o padrão.
+    const mapping = parsed.data.mapping ?? account.csvMapping ?? FAKE_CSV_MAPPING;
     return file
       .text()
       .then((text) =>
         this.#respond(
-          this.#financePreviewReply(account, 'csv', fileName, this.#financeCsvRows(text, mapping)),
+          this.#financePreviewReply(
+            account,
+            'csv',
+            fileName,
+            mapping,
+            this.#financeCsvRows(text, mapping),
+          ),
         ),
       );
   }
@@ -8684,6 +8695,10 @@ export class FakeApi {
       batch.importedCount = created.length;
       this.financeTransactions.push(...created);
       this.financeImportBatches.push(batch);
+      // O mapeamento aplicado fica na conta para o próximo extrato (2.9), como no servidor.
+      if (preview.format === 'csv' && preview.mapping !== null) {
+        account.csvMapping = preview.mapping;
+      }
       this.#financePreviews.delete(parsed.data.previewToken);
       this.log('create', 'finance_import_batch', batch.id, 'Extrato importado');
       return ok(
