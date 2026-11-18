@@ -622,11 +622,32 @@ describe('contrato da resposta', () => {
         'accountId',
         'format',
         'fileName',
+        'mapping',
         'rows',
         'totalRows',
         'duplicateCount',
         'errorCount',
       ].sort(),
     );
+  });
+
+  it('a prévia devolve o mapeamento aplicado e nulo no OFX (item 3)', async () => {
+    const signed = await signedIn();
+    const accountId = await createAccount(signed);
+
+    const csv = await preview(signed, fileForm({ accountId, format: 'csv', content: CSV }));
+    expect(csv.body['mapping']).toMatchObject({
+      separator: ';',
+      decimal: 'comma',
+      dateFormat: 'DD/MM/AAAA',
+      headerRows: 1,
+      dateColumn: 0,
+      descriptionColumn: 1,
+      amountColumn: 2,
+    });
+
+    const ofx = await preview(signed, fileForm({ accountId, format: 'ofx', content: OFX }));
+    expect(ofx.response.status).toBe(200);
+    expect(ofx.body['mapping']).toBeNull();
   });
 });

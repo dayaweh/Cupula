@@ -7,6 +7,7 @@ import type {
   FinanceImportFormat,
   FinanceImportPreview,
 } from '@cupula/contracts';
+import { MONEY_MAX_CENTS } from '@cupula/contracts';
 import {
   activityLog,
   financeAccounts,
@@ -25,6 +26,7 @@ import {
   ValidationError,
 } from '../errors.ts';
 import { createRegistry } from '../entities.ts';
+import { SUM_OVERFLOW_MESSAGE } from '../finance/money.ts';
 import { cleanup, openVault, rawHandle } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
 import { createActivityService } from './activity.ts';
@@ -256,6 +258,16 @@ describe('CSV ponta a ponta', () => {
       errorCount: 0,
     });
     expect(result.previewToken).toMatch(/^[A-Za-z0-9_-]{16,}$/u);
+    // O mapeamento aplicado volta na prévia para a tela oferecer o ajuste (item 3).
+    expect(result.mapping).toMatchObject({
+      separator: ';',
+      decimal: 'comma',
+      dateFormat: 'DD/MM/AAAA',
+      headerRows: 1,
+      dateColumn: 0,
+      descriptionColumn: 1,
+      amountColumn: 2,
+    });
     expect(result.rows.map((row) => row.line)).toEqual([2, 3, 4]);
     expect(result.rows[0]).toMatchObject({
       day: '2026-11-05',
@@ -376,6 +388,8 @@ describe('OFX ponta a ponta', () => {
     const salario = categoryOf('Salário', 'income');
     const result = preview(account.id, OFX_SIMPLE, { format: 'ofx', fileName: 'extrato.ofx' });
     expect(result.totalRows).toBe(2);
+    // OFX não tem colunas: a prévia devolve `mapping` nulo, não ausente (item 3).
+    expect(result.mapping).toBeNull();
     expect(result.rows[0]).toMatchObject({
       externalId: '202611050001',
       day: '2026-11-05',
@@ -945,5 +959,83 @@ describe('conta', () => {
       preview(account.id, CSV_SIMPLE, { previewCtx: { ...ctx, userId: 'outro' } }),
     ).toThrow(NotFoundError);
     expect(core.db.select().from(financeAccounts).all()).toHaveLength(1);
+  });
+});
+
+describe('mapeamento salvo (item 2) e soma segura (SEG-5-09)', () => {
+  it('recusa na prévia o mapeamento salvo na conta fora do schema', () => {
+    const account = checking();
+    // JSON estruturalmente aceitável, mas com valor e descrição na mesma coluna: o schema
+    // fechado recusa, e a prévia não pode confiar no que veio do banco.
+    core.db
+      .update(financeAccounts)
+      .set({
+        csvMapping: {
+          separator: ';',
+          decimal: 'comma',
+          dateFormat: 'DD/MM/AAAA',
+          headerRows: 1,
+          dateColumn: 0,
+          descriptionColumn: 1,
+          amountColumn: 1,
+        },
+      })
+      .where(and(eq(financeAccounts.userId, env.ctx.userId), eq(financeAccounts.id, account.id)))
+      .run();
+
+    expect(() => preview(account.id, CSV_SIMPLE)).toThrow(ValidationError);
+    expect(() => preview(account.id, CSV_SIMPLE)).toThrow(/mapeamento salvo/i);
+    // Nada foi gravado e nenhuma prévia ficou viva.
+    expect(allTransactions()).toHaveLength(0);
+  });
+
+  it('recusa o lote que levaria o saldo da conta acima do inteiro seguro', () => {
+    const account = checking();
+    const mercado = categoryOf('Mercado');
+    const salario = categoryOf('Salário', 'income');
+    // O saldo fica exatamente no inteiro seguro: qualquer receita nova estoura. A carga entra
+    // de uma vez, como um histórico longo de verdade (SEG-5-09).
+    handle.sqlite.pragma('synchronous = OFF');
+    const perRow = MONEY_MAX_CENTS;
+    const count = Math.floor((Number.MAX_SAFE_INTEGER - 200_000) / perRow);
+    const rest = Number.MAX_SAFE_INTEGER - 200_000 - count * perRow;
+    const insert = handle.sqlite.prepare(
+      `WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < ?)
+       INSERT INTO finance_transactions
+         (id, user_id, created_at, updated_at, kind, day, amount_cents, account_id, category_id,
+          description, status, auto_clear, revision)
+       SELECT ? || printf('%06d', x), ?, ?, ?, 'income', '2026-01-02', ?, ?, ?,
+              'Carga', 'cleared', 0, 1
+         FROM n`,
+    );
+    const now = env.clock.now();
+    insert.run(count, 'seg509-', env.ctx.userId, now, now, perRow, account.id, salario.id);
+    if (rest > 0) {
+      insert.run(1, 'seg509-rest-', env.ctx.userId, now, now, rest, account.id, salario.id);
+    }
+
+    const result = preview(account.id, CSV_SIMPLE);
+    expect(result.mapping).toMatchObject({ separator: ';' });
+    expect(() =>
+      imports.commit(ctx, {
+        previewToken: result.previewToken,
+        rows: commitRows(result, { income: salario.id, expense: mercado.id }),
+      }),
+    ).toThrow(SUM_OVERFLOW_MESSAGE);
+    // A transação voltou inteira: nenhum lote e nenhum lançamento importado.
+    expect(core.db.select().from(financeImportBatches).all()).toHaveLength(0);
+    expect(
+      core.db
+        .select()
+        .from(financeTransactions)
+        .where(
+          and(
+            eq(financeTransactions.userId, env.ctx.userId),
+            eq(financeTransactions.accountId, account.id),
+          ),
+        )
+        .all()
+        .filter((row) => row.importBatchId !== null),
+    ).toHaveLength(0);
   });
 });

@@ -12,8 +12,6 @@ import type {
   FinanceRecurrenceUpdateInput,
   FinanceSubscription,
   FinanceSubscriptions,
-  FinanceTransaction,
-  FinanceTransactionCreateInput,
   FinanceTransactionKind,
   FinancePaymentMethod,
 } from '@cupula/contracts';
@@ -45,6 +43,7 @@ import { assertBelowLimit } from '../registry.ts';
 import { findLive } from './pages-tree.ts';
 import { createFinanceTransactionsService } from './finance-transactions.ts';
 import type { FinanceExpenseChange, FinanceTransactionsService } from './finance-transactions.ts';
+import type { FinanceTransactionBatchItem } from './finance-transactions.ts';
 import { createRemindersService } from './reminders.ts';
 import { createTagsService } from './tags.ts';
 import { userTimeZone } from './settings.ts';
@@ -60,9 +59,12 @@ import { userTimeZone } from './settings.ts';
  * lançamento ligado por `recurrence_id`/`occurrence_day`: `planned`, ou já `cleared` quando a
  * recorrência pede "efetivar automaticamente". A criação não reimplementa validação nenhuma:
  * delega ao `FinanceTransactionsService`, que é quem conhece conta, categoria, fatura e
- * limites. O único parcial `(recurrence_id, occurrence_day)` torna a materialização
- * idempotente: se outra execução ganhar a corrida entre a conferência e o `UPDATE` do vínculo,
- * a transação daquela ocorrência é desfeita e o resultado conta como já materializado.
+ * limites. A rodada cria em **lote** (`createMany`): conta e categoria são lidas uma vez,
+ * cada linha grava a própria atividade e o gancho de orçamento é chamado uma vez por
+ * categoria × mês da rodada (5.6 das medições). O único parcial `(recurrence_id,
+ * occurrence_day)` torna a materialização idempotente: se outra execução ganhar a corrida
+ * entre a conferência e a gravação, o lote volta e cada dia é tentado sozinho, contando como
+ * já materializado só o par que a outra execução gravou.
  *
  * O orçamento de candidatos por rodada é o mesmo desenho do horizonte de lembretes
  * (SEG-2-01): a rodada para no teto e o ponto de retomada é gravado no `payload_json` da
@@ -564,14 +566,26 @@ export function createFinanceRecurrencesService(
     return cleared;
   }
 
-  /** Cria o lançamento da ocorrência e grava o vínculo na mesma transação (R4). */
-  function materializeOccurrence(
+  /**
+   * Materializa as ocorrências de **uma** recorrência num lote só (5.6 das medições).
+   *
+   * A criação em lote do serviço de lançamentos lê conta e categoria uma vez, grava uma
+   * atividade por linha e confere o teto da soma no fim; o par `(recurrence_id,
+   * occurrence_day)` entra no próprio `INSERT`, então o índice único continua sendo a
+   * idempotência. O gancho de orçamento não é chamado linha a linha: os pares categoria × mês
+   * voltam para a rodada avaliar uma vez (REV-5-06).
+   *
+   * A corrida com outra execução é tratada em duas etapas: se o lote inteiro voltar com o
+   * único violado, cada dia é tentado sozinho, para contar como conflito só o par que a outra
+   * execução gravou sem perder os demais.
+   */
+  function materializeDays(
     ctx: Ctx,
     row: FinanceRecurrenceRow,
-    day: string,
+    days: readonly string[],
     beforeCreate: FinanceMaterializeOptions['beforeCreate'],
-  ): 'created' | 'conflict' {
-    const input: FinanceTransactionCreateInput = {
+  ): { created: number; conflicts: number; expenses: FinanceExpenseChange[] } {
+    const inputs = days.map((day): FinanceTransactionBatchItem => ({
       kind: row.kind,
       day,
       amountCents: row.amountCents,
@@ -581,30 +595,41 @@ export function createFinanceRecurrencesService(
       paymentMethod: row.paymentMethod,
       status: row.autoClear ? 'cleared' : 'planned',
       autoClear: row.autoClear,
+      recurrenceId: row.id,
+      occurrenceDay: day,
       ...(row.transferAccountId === null ? {} : { transferAccountId: row.transferAccountId }),
       ...(row.categoryId === null ? {} : { categoryId: row.categoryId }),
       ...(row.pageId === null ? {} : { pageId: row.pageId }),
-    };
-    // A simulação de corrida entra antes da transação: quem inserir o par aqui mantém a linha
-    // de pé mesmo quando o nosso `UPDATE` esbarra no índice único.
-    beforeCreate?.(row.id, day);
+    }));
+    // A simulação de corrida entra antes do lote: quem inserir o par aqui vence o índice único.
+    for (const day of days) {
+      beforeCreate?.(row.id, day);
+    }
     try {
-      core.transaction(() => {
-        const created: FinanceTransaction = transactions.create(ctx, input);
-        db.update(financeTransactions)
-          .set({ recurrenceId: row.id, occurrenceDay: day })
-          .where(
-            and(scoped(financeTransactions, ctx.userId), eq(financeTransactions.id, created.id)),
-          )
-          .run();
-      });
-      return 'created';
+      const batch = transactions.createMany(ctx, inputs);
+      return { created: batch.items.length, conflicts: 0, expenses: [...batch.expenses] };
     } catch (error) {
-      if (isUniqueViolation(error)) {
-        // Outra execução ganhou a corrida: a transação inteira já voltou e a linha dela fica.
-        return 'conflict';
+      if (!isUniqueViolation(error)) {
+        throw error;
       }
-      throw error;
+      let created = 0;
+      let conflicts = 0;
+      const expenses = new Map<string, FinanceExpenseChange>();
+      for (const input of inputs) {
+        try {
+          const one = transactions.createMany(ctx, [input]);
+          created += one.items.length;
+          for (const change of one.expenses) {
+            expenses.set(`${change.categoryId}\u0000${change.month}`, change);
+          }
+        } catch (inner) {
+          if (!isUniqueViolation(inner)) {
+            throw inner;
+          }
+          conflicts += 1;
+        }
+      }
+      return { created, conflicts, expenses: [...expenses.values()] };
     }
   }
 
@@ -924,6 +949,8 @@ export function createFinanceRecurrencesService(
       let iterations = 0;
       let more = false;
       let cursor: FinanceMaterializeCursor | null = null;
+      /** Pares categoria × mês da rodada inteira: uma chamada do gancho por par (2.6). */
+      const expenses = new Map<string, FinanceExpenseChange>();
 
       for (const row of rows) {
         if (after !== null && row.id < after.recurrenceId) {
@@ -977,6 +1004,7 @@ export function createFinanceRecurrencesService(
         );
         let handled = 0;
         let cut = false;
+        const pending: string[] = [];
         for (const day of days) {
           // O expansor recomeça no dia do cursor (ele conta candidatos desde um pouco antes
           // da janela); o dia já processado é pulado sem gastar orçamento.
@@ -992,9 +1020,16 @@ export function createFinanceRecurrencesService(
           if (materialized.has(day)) {
             continue;
           }
-          let result: 'created' | 'conflict';
+          pending.push(day);
+        }
+        if (pending.length > 0) {
           try {
-            result = materializeOccurrence(ctx, row, day, beforeCreate);
+            const result = materializeDays(ctx, row, pending, beforeCreate);
+            created += result.created;
+            conflicts += result.conflicts;
+            for (const change of result.expenses) {
+              expenses.set(`${change.categoryId}\u0000${change.month}`, change);
+            }
           } catch (error) {
             // Conta ou categoria apagada depois da recorrência, ou modelo antigo fora da
             // regra: a rodada segue com as outras séries. O log leva só o id.
@@ -1005,12 +1040,6 @@ export function createFinanceRecurrencesService(
               requestId: ctx.requestId,
               recurrenceId: row.id,
             });
-            continue;
-          }
-          if (result === 'created') {
-            created += 1;
-          } else {
-            conflicts += 1;
           }
         }
         budget -= handled;
@@ -1023,6 +1052,13 @@ export function createFinanceRecurrencesService(
         }
       }
 
+      // REV-5-06 (2.6 e I10): o alerta de orçamento é avaliado **uma vez por categoria × mês
+      // da rodada**, depois de todas as inserções, e não a cada ocorrência.
+      if (options.onExpenseChanged !== undefined) {
+        for (const change of expenses.values()) {
+          options.onExpenseChanged(ctx, change);
+        }
+      }
       if (!more) {
         cursor = null;
       }

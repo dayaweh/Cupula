@@ -166,7 +166,7 @@ describe('migrate', () => {
 
   it('aplica do zero e não reaplica', () => {
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 12 });
+    expect(migrate(handle)).toEqual({ applied: 13 });
     expect(hasPendingMigrations(handle)).toBe(false);
     expect(migrate(handle)).toEqual({ applied: 0 });
   });
@@ -207,7 +207,7 @@ describe('migrate', () => {
     insertDoc.run('tag', tagId, userId, 'Viagem', 'passaporte');
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 10 });
+    expect(migrate(handle)).toEqual({ applied: 11 });
     expect(hasPendingMigrations(handle)).toBe(false);
 
     // Nada de dado existente foi perdido.
@@ -374,7 +374,7 @@ describe('migrate', () => {
     }
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 8 });
+    expect(migrate(handle)).toEqual({ applied: 9 });
     expect(hasPendingMigrations(handle)).toBe(false);
 
     // Nenhuma linha saiu de nenhuma tabela.
@@ -606,7 +606,7 @@ describe('migrate', () => {
       .get();
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 6 });
+    expect(migrate(handle)).toEqual({ applied: 7 });
     expect(hasPendingMigrations(handle)).toBe(false);
 
     // Nenhuma linha saiu de nenhuma tabela anterior.
@@ -859,7 +859,7 @@ describe('migrate', () => {
       .get();
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 5 });
+    expect(migrate(handle)).toEqual({ applied: 6 });
     expect(hasPendingMigrations(handle)).toBe(false);
 
     // Nenhuma linha saiu de nenhuma tabela anterior.
@@ -1005,7 +1005,7 @@ describe('migrate', () => {
       .get();
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 4 });
+    expect(migrate(handle)).toEqual({ applied: 5 });
     expect(hasPendingMigrations(handle)).toBe(false);
 
     // Nenhuma linha saiu e nenhuma tabela foi reconstruída. As colunas da 0009 em
@@ -1208,7 +1208,7 @@ describe('migrate', () => {
       .get();
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 3 });
+    expect(migrate(handle)).toEqual({ applied: 4 });
     expect(hasPendingMigrations(handle)).toBe(false);
 
     // Nenhuma linha saiu de nenhuma tabela que já existia.
@@ -1595,7 +1595,7 @@ describe('migrate', () => {
     const tablesBefore = tableSqlMap(handle);
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 2 });
+    expect(migrate(handle)).toEqual({ applied: 3 });
     expect(hasPendingMigrations(handle)).toBe(false);
 
     // Nenhuma linha saiu de nenhuma tabela que já existia.
@@ -2105,7 +2105,7 @@ describe('migrate', () => {
     const tablesBefore = tableSqlMap(handle);
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 1 });
+    expect(migrate(handle)).toEqual({ applied: 2 });
     expect(hasPendingMigrations(handle)).toBe(false);
 
     // Nenhuma linha saiu, inclusive as das metas.
@@ -2231,6 +2231,91 @@ describe('migrate', () => {
     expect(indexSql(handle, 'goal_finance_accounts_uq')).toContain(
       '(`user_id`,`goal_id`,`account_id`) WHERE "deleted_at" is null',
     );
+  });
+
+  it('aplica 0012 (índices da lista) sobre banco 0011 com dados e o plano usa os dois índices', () => {
+    applyMigrationsUpTo(handle, 12);
+
+    const now = 1_700_000_000_000;
+    const userId = '018f0000-0000-7000-8000-000000000900';
+    const accountId = '018f0000-0000-7000-8000-000000000901';
+    const categoryId = '018f0000-0000-7000-8000-000000000902';
+    handle.sqlite
+      .prepare(
+        `INSERT INTO users (id, created_at, updated_at, display_name, locale, timezone)
+         VALUES (?, ?, ?, 'Pessoa', 'pt-BR', 'America/Sao_Paulo')`,
+      )
+      .run(userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO finance_accounts
+           (id, user_id, created_at, updated_at, name, kind, opening_balance_cents, opening_day, color)
+         VALUES (?, ?, ?, ?, 'Corrente', 'checking', 0, '2026-01-01', '#5b7f6a')`,
+      )
+      .run(accountId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO finance_categories
+           (id, user_id, created_at, updated_at, name, kind, color)
+         VALUES (?, ?, ?, ?, 'Mercado', 'expense', '#8f9eb0')`,
+      )
+      .run(categoryId, userId, now, now);
+    const insertTransaction = handle.sqlite.prepare(
+      `WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 50000)
+       INSERT INTO finance_transactions
+         (id, user_id, created_at, updated_at, kind, day, amount_cents, account_id, category_id,
+          description, status, auto_clear, revision)
+       SELECT '018f0000-0000-7000-8000-0000000009' || printf('%04d', x), ?, ?, ?,
+              case when x % 5 = 0 then 'income' else 'expense' end,
+              date('2021-01-01', '+' || (x % 1800) || ' days'), 1000 + x, ?, ?, 'Feira',
+              'cleared', 0, 1
+         FROM n`,
+    );
+    insertTransaction.run(userId, now, now, accountId, categoryId);
+
+    // A 0012 só cria índice: nenhuma tabela muda de SQL e nenhuma linha se perde.
+    const tablesBefore = tableSqlMap(handle);
+    expect(migrate(handle).applied).toBe(1);
+    expect(tableSqlMap(handle)).toEqual(tablesBefore);
+    expect(countRows(handle, 'finance_transactions')).toBe(50_000);
+
+    expect(indexSql(handle, 'finance_transactions_list_idx')).toContain(
+      '(`user_id`,`day`,`created_at`,`id`,`kind`,`status`,`amount_cents`,`account_id`,`transfer_account_id`) WHERE "deleted_at" is null',
+    );
+
+    const plan = (sql: string, ...params: (string | number)[]): string =>
+      handle.sqlite
+        .prepare(`EXPLAIN QUERY PLAN ${sql}`)
+        .all(...params)
+        .map((row) =>
+          String(typeof row === 'object' && row !== null ? Reflect.get(row, 'detail') : ''),
+        )
+        .join(' | ');
+
+    // Os totais do filtro saem do índice de cobertura (5.1 das medições).
+    const totalsPlan = plan(
+      `SELECT coalesce(sum(case when kind = 'income' then amount_cents else 0 end), 0),
+              coalesce(sum(case when kind = 'expense' then amount_cents else 0 end), 0)
+         FROM finance_transactions
+        WHERE user_id = ? AND deleted_at IS NULL AND day >= ? AND day <= ?`,
+      userId,
+      '2026-01-01',
+      '2026-12-31',
+    );
+    expect(totalsPlan).toContain('finance_transactions_list_idx');
+    // A página sai na ordem pedida sem B-tree temporário.
+    const pagePlan = plan(
+      `SELECT * FROM finance_transactions
+        WHERE user_id = ? AND deleted_at IS NULL AND day >= ? AND day <= ?
+        ORDER BY day DESC, created_at DESC, id DESC
+        LIMIT 51`,
+      userId,
+      '2026-01-01',
+      '2026-12-31',
+    );
+    expect(pagePlan).toContain('finance_transactions_list_idx');
+    expect(pagePlan).not.toContain('TEMP B-TREE');
+    expect(handle.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
   });
 
   it('recusa valor inválido nas tabelas de finanças e mantém os únicos parciais', () => {

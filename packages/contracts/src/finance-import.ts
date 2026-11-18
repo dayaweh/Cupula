@@ -90,6 +90,12 @@ export const financeImportPreviewSchema = z.object({
   format: financeImportFormatSchema,
   /** Nome seguro, sem caminho; só para a tela identificar o arquivo (6.3). */
   fileName: z.string().max(255),
+  /**
+   * Mapeamento de colunas aplicado na prévia (item 3 da rodada 2): o enviado, o salvo na
+   * conta ou o detectado. Nulo no OFX, que não tem colunas. Opcional por enquanto para o
+   * `fake-api` da pista do front não quebrar; o serviço real sempre devolve.
+   */
+  mapping: financeCsvMappingSchema.nullable().optional(),
   rows: z.array(financeImportPreviewRowSchema).max(FINANCE_IMPORT_MAX_ROWS),
   totalRows: z.int().min(0).max(FINANCE_IMPORT_MAX_ROWS),
   duplicateCount: z.int().min(0).max(FINANCE_IMPORT_MAX_ROWS),

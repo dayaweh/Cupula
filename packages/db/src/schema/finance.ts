@@ -292,6 +292,22 @@ export const financeTransactions = sqliteTable(
       .on(t.userId, t.transferAccountId, t.day)
       .where(notDeletedSql),
     index('finance_transactions_day_idx').on(t.userId, t.day).where(notDeletedSql),
+    // Lista em janela grande (5.1 das medições): um índice só, que cobre os totais do filtro
+    // (receita e despesa saem do próprio índice) e serve a ordem da página (`day desc,
+    // created_at desc, id desc`), que o SQLite percorre ao contrário sem B-tree temporário.
+    index('finance_transactions_list_idx')
+      .on(
+        t.userId,
+        t.day,
+        t.createdAt,
+        t.id,
+        t.kind,
+        t.status,
+        t.amountCents,
+        t.accountId,
+        t.transferAccountId,
+      )
+      .where(notDeletedSql),
     index('finance_transactions_category_idx')
       .on(t.userId, t.categoryId, t.day)
       .where(notDeletedSql),

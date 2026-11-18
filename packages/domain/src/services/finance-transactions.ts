@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, gte, inArray, lte, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
+import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 import { LIMITS, MONEY_MAX_CENTS } from '@cupula/contracts';
 import type {
   FinanceCardStatements,
@@ -51,7 +52,7 @@ import {
 } from '../finance/card.ts';
 import { exportTransactionsCsv } from '../finance/export-csv.ts';
 import type { CsvExportRow } from '../finance/export-csv.ts';
-import { splitInstallments } from '../finance/money.ts';
+import { splitInstallments, SUM_OVERFLOW_MESSAGE } from '../finance/money.ts';
 import {
   addMonths,
   dayOfMonth,
@@ -88,7 +89,10 @@ import { findLive } from './pages-tree.ts';
  *   anexo vivo conta como referência de arquivo (`file-refs.ts`);
  * - toda escrita passa por `Core.mutate` com o desfazer do conjunto (`finance_transaction_edit`),
  *   que devolve lançamentos, anexos e tags ao estado anterior (I8). Nenhum valor, descrição ou
- *   nome de conta vai para log.
+ *   nome de conta vai para log;
+ * - a soma que passaria do inteiro seguro é recusada **na escrita** (SEG-5-09): criar, editar,
+ *   efetivar e importar conferem o saldo das contas tocadas e respondem o `409` fechado de
+ *   `SUM_OVERFLOW_MESSAGE`, em vez de deixar a leitura de saldo presa num `400` depois.
  */
 
 const MISSING_MESSAGE = 'Lançamento não encontrado.';
@@ -724,17 +728,55 @@ function assertStatementMonth(month: string | null): void {
   }
 }
 
+/** Conta e categoria já resolvidas do dono: o caminho em lote lê cada uma **uma vez**. */
+interface ReferenceLookups {
+  readonly account: (id: string) => FinanceAccountRow;
+  readonly category: (id: string) => FinanceCategoryRow;
+}
+
+function databaseLookups(db: CupulaDatabase, userId: string): ReferenceLookups {
+  const accounts = new Map<string, FinanceAccountRow>();
+  const categories = new Map<string, FinanceCategoryRow>();
+  return {
+    account: (id) => {
+      const cached = accounts.get(id);
+      if (cached !== undefined) {
+        return cached;
+      }
+      const row = findAccount(db, userId, id);
+      accounts.set(id, row);
+      return row;
+    },
+    category: (id) => {
+      const cached = categories.get(id);
+      if (cached !== undefined) {
+        return cached;
+      }
+      const row = findCategory(db, userId, id);
+      categories.set(id, row);
+      return row;
+    },
+  };
+}
+
+/** Contas que o estado final toca: o saldo delas é quem não pode passar do inteiro seguro. */
+interface ValidatedReferences {
+  readonly account: FinanceAccountRow;
+  readonly transferAccount: FinanceAccountRow | null;
+}
+
 /**
  * Conta, destino e categoria do mesmo usuário (404), e coerência entre tipo, valor,
- * categoria e fatura (2.3 e 2.4).
+ * categoria e fatura (2.3 e 2.4). Recebe as consultas já resolvidas para o lote da
+ * materialização não repetir a leitura da mesma conta ou categoria a cada ocorrência.
  */
-function assertState(db: CupulaDatabase, userId: string, state: TransactionState): void {
+function assertState(state: TransactionState, lookups: ReferenceLookups): ValidatedReferences {
   parseDay(state.day);
   assertAmount(state.kind, state.amountCents);
   assertText(state.description, state.note);
   assertStatementMonth(state.statementMonth);
 
-  const account = findAccount(db, userId, state.accountId);
+  const account = lookups.account(state.accountId);
   let transferAccount: FinanceAccountRow | null = null;
   if (state.kind === 'transfer') {
     if (state.transferAccountId === null) {
@@ -743,7 +785,7 @@ function assertState(db: CupulaDatabase, userId: string, state: TransactionState
     if (state.transferAccountId === state.accountId) {
       throw new ValidationError(SAME_ACCOUNT_MESSAGE);
     }
-    transferAccount = findAccount(db, userId, state.transferAccountId);
+    transferAccount = lookups.account(state.transferAccountId);
     if (state.categoryId !== null) {
       throw new ValidationError('Transferência não tem categoria.');
     }
@@ -759,7 +801,7 @@ function assertState(db: CupulaDatabase, userId: string, state: TransactionState
     if (state.categoryId === null) {
       throw new ValidationError('Receita e despesa exigem a categoria.');
     }
-    const category = findCategory(db, userId, state.categoryId);
+    const category = lookups.category(state.categoryId);
     if (category.kind !== state.kind) {
       throw new ValidationError('A categoria precisa ser do mesmo tipo do lançamento.');
     }
@@ -773,6 +815,7 @@ function assertState(db: CupulaDatabase, userId: string, state: TransactionState
       throw new ValidationError(STATEMENT_ACCOUNT_MESSAGE);
     }
   }
+  return { account, transferAccount };
 }
 
 /** Mês da fatura da compra, ou nulo fora do cartão (2.4). */
@@ -807,6 +850,94 @@ function shiftDayByMonths(day: string, offset: number): string {
 }
 
 /* ------------------------------------------------------------------------------------------------
+ * Teto da soma por conta (SEG-5-09)
+ * ---------------------------------------------------------------------------------------------- */
+
+/** Conta como a conferência de soma segura a vê: o saldo inicial e a janela do movimento. */
+export interface FinanceAccountCeiling {
+  readonly id: string;
+  readonly openingDay: string;
+  readonly openingBalanceCents: number;
+}
+
+/**
+ * Recusa a escrita que levaria o saldo de alguma das contas além do inteiro seguro (SEG-5-09).
+ *
+ * Roda **dentro** da transação do lançamento ou do lote: a exceção desfaz tudo o que ainda
+ * não foi confirmado, então a soma que a leitura de saldo não saberia fazer nunca é gravada.
+ * É o mesmo `409` fechado das somas da leitura (`addCents` e os totais do filtro): o dado é
+ * legal, o estado (a soma) é que não cabe.
+ *
+ * Duas consultas por chamada, como `signedTotalsByAccount` de `finance-accounts.ts`: a saída
+ * (lançamentos da conta, com o sinal da regra 2.2) e a entrada das transferências. O corte de
+ * `opening_day` espelha a leitura — o que veio antes já está no saldo inicial.
+ */
+export function assertAccountSumsSafe(
+  db: CupulaDatabase,
+  userId: string,
+  accounts: readonly FinanceAccountCeiling[],
+): void {
+  if (accounts.length === 0) {
+    return;
+  }
+  const ranges = (column: AnySQLiteColumn) =>
+    accounts.map((account) =>
+      and(eq(column, account.id), gte(financeTransactions.day, account.openingDay)),
+    );
+
+  const outgoing = db
+    .select({
+      accountId: financeTransactions.accountId,
+      totalCents: sql<number>`coalesce(sum(case
+        when ${financeTransactions.kind} = 'expense' then -${financeTransactions.amountCents}
+        when ${financeTransactions.kind} = 'transfer' then -${financeTransactions.amountCents}
+        else ${financeTransactions.amountCents} end), 0)`,
+    })
+    .from(financeTransactions)
+    .where(
+      and(
+        scoped(financeTransactions, userId),
+        eq(financeTransactions.status, 'cleared'),
+        or(...ranges(financeTransactions.accountId)),
+      ),
+    )
+    .groupBy(financeTransactions.accountId)
+    .all();
+
+  const incoming = db
+    .select({
+      accountId: financeTransactions.transferAccountId,
+      totalCents: sql<number>`coalesce(sum(${financeTransactions.amountCents}), 0)`,
+    })
+    .from(financeTransactions)
+    .where(
+      and(
+        scoped(financeTransactions, userId),
+        eq(financeTransactions.status, 'cleared'),
+        eq(financeTransactions.kind, 'transfer'),
+        or(...ranges(financeTransactions.transferAccountId)),
+      ),
+    )
+    .groupBy(financeTransactions.transferAccountId)
+    .all();
+
+  const totals = new Map<string, number>();
+  for (const row of outgoing) {
+    totals.set(row.accountId, row.totalCents);
+  }
+  for (const row of incoming) {
+    if (row.accountId !== null) {
+      totals.set(row.accountId, (totals.get(row.accountId) ?? 0) + row.totalCents);
+    }
+  }
+  for (const account of accounts) {
+    if (!Number.isSafeInteger(account.openingBalanceCents + (totals.get(account.id) ?? 0))) {
+      throw new ConflictError(SUM_OVERFLOW_MESSAGE);
+    }
+  }
+}
+
+/* ------------------------------------------------------------------------------------------------
  * Serviço
  * ---------------------------------------------------------------------------------------------- */
 
@@ -818,12 +949,30 @@ export interface FinanceExpenseChange {
   readonly month: string;
 }
 
+/**
+ * Item do caminho interno de criação em lote, usado **só** pela materialização das
+ * recorrências (4.4 e 4.7): uma linha por ocorrência, opcionalmente já ligada ao par
+ * `(recurrence_id, occurrence_day)` que o índice único protege.
+ */
+export interface FinanceTransactionBatchItem extends FinanceTransactionCreateInput {
+  readonly recurrenceId?: string;
+  readonly occurrenceDay?: string;
+}
+
+/** Resultado do lote: as linhas criadas e os pares categoria × mês que o orçamento escuta. */
+export interface FinanceTransactionBatchResult {
+  readonly items: readonly FinanceTransaction[];
+  /** Sem repetição: o gancho de orçamento é uma chamada por categoria × mês da rodada. */
+  readonly expenses: readonly FinanceExpenseChange[];
+}
+
 export interface FinanceTransactionsServiceOptions {
   /**
    * Gancho chamado a cada criação ou edição de **despesa**, com o mês em que ela entra no
    * orçamento (o da fatura, quando houver; senão o do dia). Está ligado em `createServices`
-   * (`services/index.ts`), que avalia os alertas de 80 % e 100 % (2.6); as instâncias internas
-   * (recorrências e contas) ainda não o recebem — REV-5-06/07.
+   * (`services/index.ts`), que avalia os alertas de 80 % e 100 % (2.6). A materialização das
+   * recorrências não o chama linha a linha: o lote devolve os pares categoria × mês e a rodada
+   * chama uma vez por par (5.6 das medições).
    */
   readonly onExpenseChanged?: (ctx: Ctx, change: FinanceExpenseChange) => void;
   /**
@@ -849,6 +998,15 @@ export interface FinanceTransactionsService {
   get(ctx: Ctx, id: string): FinanceTransaction;
   /** Cria uma linha ou o grupo inteiro de parcelas, na mesma transação (2.4). */
   create(ctx: Ctx, input: FinanceTransactionCreateInput): FinanceTransaction;
+  /**
+   * Caminho interno da materialização (4.4 e 4.7): cria várias linhas numa transação, com
+   * conta e categoria lidas uma vez, uma atividade por linha e a conferência da soma segura
+   * feita uma vez por lote. Não é rota nem aceita parcelamento nem tags.
+   */
+  createMany(
+    ctx: Ctx,
+    items: readonly FinanceTransactionBatchItem[],
+  ): FinanceTransactionBatchResult;
   /** Edição de uma parcela ou da parcela e as seguintes (`scope = following`). */
   update(
     ctx: Ctx,
@@ -982,8 +1140,8 @@ export function createFinanceTransactionsService(
       .all();
   }
 
-  /** Uma linha no banco a partir do estado validado. */
-  function insertOne(
+  /** Linha completa como o banco a guarda: serve de `INSERT` e de retrato da atividade. */
+  function rowOf(
     ctx: Ctx,
     id: string,
     state: TransactionState,
@@ -994,34 +1152,236 @@ export function createFinanceTransactionsService(
       readonly installmentCount: number | null;
       readonly autoClear: boolean;
       readonly pageId: string | null;
+      readonly recurrenceId?: string | null;
+      readonly occurrenceDay?: string | null;
     },
-  ): void {
+  ): FinanceTransactionRow {
     const now = ctx.now();
-    db.insert(financeTransactions)
-      .values({
-        id,
-        userId: ctx.userId,
-        createdAt: now,
-        updatedAt: now,
-        kind: state.kind,
-        day: state.day,
-        amountCents: state.amountCents,
-        accountId: state.accountId,
-        transferAccountId: state.transferAccountId,
-        categoryId: state.categoryId,
-        description: state.description,
-        note: state.note,
-        paymentMethod: extra.paymentMethod ?? null,
-        status: state.status,
-        statementMonth: state.statementMonth,
-        installmentGroupId: extra.installmentGroupId,
-        installmentIndex: extra.installmentIndex,
-        installmentCount: extra.installmentCount,
-        autoClear: extra.autoClear,
-        pageId: extra.pageId,
-        revision: 1,
-      })
-      .run();
+    return {
+      id,
+      userId: ctx.userId,
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: null,
+      kind: state.kind,
+      day: state.day,
+      amountCents: state.amountCents,
+      accountId: state.accountId,
+      transferAccountId: state.transferAccountId,
+      categoryId: state.categoryId,
+      description: state.description,
+      note: state.note,
+      paymentMethod: extra.paymentMethod ?? null,
+      status: state.status,
+      statementMonth: state.statementMonth,
+      installmentGroupId: extra.installmentGroupId,
+      installmentIndex: extra.installmentIndex,
+      installmentCount: extra.installmentCount,
+      recurrenceId: extra.recurrenceId ?? null,
+      occurrenceDay: extra.occurrenceDay ?? null,
+      importBatchId: null,
+      externalId: null,
+      autoClear: extra.autoClear,
+      pageId: extra.pageId,
+      revision: 1,
+    };
+  }
+
+  function insertRow(row: FinanceTransactionRow): void {
+    db.insert(financeTransactions).values(row).run();
+  }
+
+  /** Uma linha no banco a partir do estado validado. */
+  function insertOne(
+    ctx: Ctx,
+    id: string,
+    state: TransactionState,
+    extra: Parameters<typeof rowOf>[3],
+  ): void {
+    insertRow(rowOf(ctx, id, state, extra));
+  }
+
+  /** Atividade e índice de busca de uma linha recém-criada, sem reler o banco. */
+  function recordCreatedRow(ctx: Ctx, row: FinanceTransactionRow): void {
+    const snapshot = toJsonObject(row);
+    // O `mutate` chama o retrato duas vezes: antes (a linha não existia — o id é novo) e
+    // depois (o próprio objeto inserido). Nenhuma leitura extra por ocorrência.
+    let taken = 0;
+    core.mutate(
+      ctx,
+      {
+        action: 'create',
+        entityType: 'finance_transaction',
+        entityId: row.id,
+        summary: 'Lançamento criado',
+        snapshot: () => (taken++ === 0 ? null : snapshot),
+      },
+      () => undefined,
+    );
+    core.syncSearch(ctx.userId, 'finance_transaction', row.id, snapshot);
+  }
+
+  /** Contas que a escrita toca, sem repetir: a conferência de soma roda uma vez por lote. */
+  function collectAccount(target: Map<string, FinanceAccountRow>, refs: ValidatedReferences): void {
+    target.set(refs.account.id, refs.account);
+    if (refs.transferAccount !== null) {
+      target.set(refs.transferAccount.id, refs.transferAccount);
+    }
+  }
+
+  /** Teto da soma por conta (SEG-5-09), dentro da transação: a exceção desfaz a escrita. */
+  function assertSumsSafe(ctx: Ctx, accounts: ReadonlyMap<string, FinanceAccountRow>): void {
+    assertAccountSumsSafe(db, ctx.userId, [...accounts.values()]);
+  }
+
+  /**
+   * Mês da fatura de um item do lote (2.4): mesma regra do `create`, sem parcelamento.
+   */
+  function statementMonthForInput(
+    account: FinanceAccountRow,
+    input: FinanceTransactionCreateInput,
+  ): string | null {
+    if (input.kind === 'income' || input.kind === 'expense') {
+      if (account.kind === 'credit_card') {
+        return statementMonthOf(account, input.day, input.statementMonth);
+      }
+      if (input.statementMonth !== undefined && input.statementMonth !== null) {
+        throw new ValidationError(STATEMENT_ACCOUNT_MESSAGE);
+      }
+      return null;
+    }
+    if (input.kind === 'transfer') {
+      return input.statementMonth === undefined ? null : input.statementMonth;
+    }
+    if (input.statementMonth !== undefined && input.statementMonth !== null) {
+      throw new ValidationError(STATEMENT_ACCOUNT_MESSAGE);
+    }
+    return null;
+  }
+
+  /**
+   * Caminho interno da materialização (4.4 e 4.7): várias linhas numa transação, com conta e
+   * categoria lidas **uma vez** por lote, uma atividade por linha e o teto da soma conferido
+   * uma vez no fim. Cada linha carrega o par `(recurrence_id, occurrence_day)` quando vier do
+   * job, e é o índice único que mantém a idempotência.
+   */
+  function createBatch(
+    ctx: Ctx,
+    items: readonly FinanceTransactionBatchItem[],
+  ): FinanceTransactionBatchResult {
+    if (items.length === 0) {
+      return { items: [], expenses: [] };
+    }
+    return core.transaction(() => {
+      const accountIds = new Set<string>();
+      const categoryIds = new Set<string>();
+      for (const item of items) {
+        if (item.installmentCount !== undefined && item.installmentCount !== null) {
+          throw new Error('O lote interno da materialização não aceita parcelamento.');
+        }
+        accountIds.add(item.accountId);
+        if (item.transferAccountId !== undefined && item.transferAccountId !== null) {
+          accountIds.add(item.transferAccountId);
+        }
+        if (item.categoryId !== undefined && item.categoryId !== null) {
+          categoryIds.add(item.categoryId);
+        }
+      }
+
+      const accountRows = new Map<string, FinanceAccountRow>(
+        db
+          .select()
+          .from(financeAccounts)
+          .where(
+            and(scoped(financeAccounts, ctx.userId), inArray(financeAccounts.id, [...accountIds])),
+          )
+          .all()
+          .map((row): [string, FinanceAccountRow] => [row.id, row]),
+      );
+      const categoryRows = new Map<string, FinanceCategoryRow>(
+        categoryIds.size === 0
+          ? []
+          : db
+              .select()
+              .from(financeCategories)
+              .where(
+                and(
+                  scoped(financeCategories, ctx.userId),
+                  inArray(financeCategories.id, [...categoryIds]),
+                ),
+              )
+              .all()
+              .map((row): [string, FinanceCategoryRow] => [row.id, row]),
+      );
+      const lookups: ReferenceLookups = {
+        account: (id) => {
+          const row = accountRows.get(id);
+          if (row === undefined) {
+            throw new NotFoundError(ACCOUNT_MESSAGE);
+          }
+          return row;
+        },
+        category: (id) => {
+          const row = categoryRows.get(id);
+          if (row === undefined) {
+            throw new NotFoundError(CATEGORY_MESSAGE);
+          }
+          return row;
+        },
+      };
+
+      for (const pageId of new Set(items.map((item) => item.pageId ?? null))) {
+        assertPage(ctx, pageId);
+      }
+      assertBelowTransactionLimit(ctx, items.length);
+
+      const touched = new Map<string, FinanceAccountRow>();
+      const seenExpenses = new Set<string>();
+      const expenses: FinanceExpenseChange[] = [];
+      const created: FinanceTransaction[] = [];
+      for (const item of items) {
+        const account = lookups.account(item.accountId);
+        const state: TransactionState = {
+          kind: item.kind,
+          day: item.day,
+          amountCents: item.amountCents,
+          accountId: item.accountId,
+          transferAccountId: item.transferAccountId ?? null,
+          categoryId: item.categoryId ?? null,
+          description: item.description,
+          note: item.note ?? null,
+          status: item.status ?? statusFor(ctx, item.day),
+          statementMonth: statementMonthForInput(account, item),
+        };
+        collectAccount(touched, assertState(state, lookups));
+
+        const row = rowOf(ctx, newId(), state, {
+          paymentMethod: item.paymentMethod,
+          installmentGroupId: null,
+          installmentIndex: null,
+          installmentCount: null,
+          autoClear: item.autoClear ?? false,
+          pageId: item.pageId ?? null,
+          recurrenceId: item.recurrenceId ?? null,
+          occurrenceDay: item.occurrenceDay ?? null,
+        });
+        insertRow(row);
+        recordCreatedRow(ctx, row);
+        created.push(toTransaction(row, [], 0));
+
+        if (state.kind === 'expense' && state.categoryId !== null) {
+          const month = state.statementMonth ?? monthOfDay(state.day);
+          const key = `${state.categoryId}\u0000${month}`;
+          if (!seenExpenses.has(key)) {
+            seenExpenses.add(key);
+            expenses.push({ categoryId: state.categoryId, month });
+          }
+        }
+      }
+
+      assertSumsSafe(ctx, touched);
+      return { items: created, expenses };
+    });
   }
 
   /**
@@ -1069,7 +1429,9 @@ export function createFinanceTransactionsService(
 
       const status =
         count === null ? (input.status ?? statusFor(ctx, input.day)) : ('cleared' as const);
+      const lookups = databaseLookups(db, ctx.userId);
       const ids: string[] = [];
+      const touched = new Map<string, FinanceAccountRow>();
       for (let index = 0; index < parts.length; index += 1) {
         const id = index === 0 ? firstId : newId();
         ids.push(id);
@@ -1090,7 +1452,7 @@ export function createFinanceTransactionsService(
           status,
           statementMonth: month,
         };
-        assertState(db, ctx.userId, state);
+        collectAccount(touched, assertState(state, lookups));
         insertOne(ctx, id, state, {
           paymentMethod: input.paymentMethod,
           installmentGroupId: groupId,
@@ -1100,6 +1462,8 @@ export function createFinanceTransactionsService(
           pageId: input.pageId ?? null,
         });
       }
+      // SEG-5-09: a soma que passaria do inteiro seguro é recusada antes de confirmar.
+      assertSumsSafe(ctx, touched);
 
       if (input.tagIds !== undefined) {
         for (const id of ids) {
@@ -1316,6 +1680,10 @@ export function createFinanceTransactionsService(
       return createTransaction(ctx, input);
     },
 
+    createMany(ctx, items) {
+      return createBatch(ctx, items);
+    },
+
     update(ctx, id, input, scope) {
       if (input.installmentCount !== undefined && input.installmentCount !== null) {
         throw new ValidationError(INSTALLMENT_CHANGE_MESSAGE);
@@ -1349,6 +1717,8 @@ export function createFinanceTransactionsService(
         }
         const anchorIndex = row.installmentIndex ?? 1;
         const anchorDay = input.day ?? row.day;
+        const touched = new Map<string, FinanceAccountRow>();
+        const lookups = databaseLookups(db, ctx.userId);
 
         for (const target of targets) {
           // A parcela-alvo recebe o dia escolhido; as seguintes mantêm o deslocamento de mês
@@ -1402,7 +1772,7 @@ export function createFinanceTransactionsService(
             status,
             statementMonth,
           };
-          assertState(db, ctx.userId, state);
+          collectAccount(touched, assertState(state, lookups));
 
           db.update(financeTransactions)
             .set({
@@ -1439,6 +1809,9 @@ export function createFinanceTransactionsService(
             notifyExpense(ctx, state.categoryId, state.day, state.statementMonth);
           }
         }
+        // SEG-5-09: só as contas do estado **novo** precisam da conferência — tirar valor de
+        // uma conta ou excluir linha nunca estoura a soma.
+        assertSumsSafe(ctx, touched);
         return detailOf(ctx, id);
       });
     },
@@ -1504,7 +1877,7 @@ export function createFinanceTransactionsService(
           status: 'cleared',
           statementMonth,
         };
-        assertState(db, ctx.userId, state);
+        const refs = assertState(state, databaseLookups(db, ctx.userId));
         db.update(financeTransactions)
           .set({
             amountCents: state.amountCents,
@@ -1515,6 +1888,10 @@ export function createFinanceTransactionsService(
           })
           .where(and(scoped(financeTransactions, ctx.userId), eq(financeTransactions.id, id)))
           .run();
+        // SEG-5-09: efetivar muda o saldo (o previsto não entra nele), então também confere.
+        const touched = new Map<string, FinanceAccountRow>();
+        collectAccount(touched, refs);
+        assertSumsSafe(ctx, touched);
         if (state.kind === 'expense') {
           notifyExpense(ctx, state.categoryId, state.day, state.statementMonth);
         }

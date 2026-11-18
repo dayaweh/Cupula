@@ -268,6 +268,51 @@ describe('ocorrências e materialização (2.5 e 4.7)', () => {
     expect(calls).toEqual([{ categoryId: subscriptions, month: '2027-01' }]);
   });
 
+  it('a rodada entrega uma vez por categoria × mês, com atividade e desfazer por linha (5.6)', () => {
+    const calls: { categoryId: string; month: string }[] = [];
+    const hooked = createFinanceRecurrencesService(core, {
+      onExpenseChanged: (_hookCtx, change) => {
+        calls.push({ categoryId: change.categoryId, month: change.month });
+      },
+    });
+    const account = checking();
+    const market = categoryId('expense', 'Mercado');
+    const create = (startDay: string) =>
+      hooked.create(ctx, {
+        kind: 'expense',
+        amountCents: 10_000,
+        accountId: account.id,
+        categoryId: market,
+        description: 'Feira',
+        rrule: 'FREQ=MONTHLY;BYMONTHDAY=5',
+        startDay,
+        remindDaysBefore: 2,
+      });
+    // Duas séries, mesma categoria e mesmo mês: antes da rodada em lote o gancho era chamado
+    // duas vezes; agora é uma vez por par categoria × mês.
+    const first = create('2027-01-05');
+    const second = create('2027-01-01');
+
+    expect(hooked.materializeDue(ctx)).toMatchObject({ created: 2, cleared: 0 });
+    expect(calls).toEqual([{ categoryId: market, month: '2027-01' }]);
+
+    // Cada ocorrência continua com a própria atividade e o desfazer devolve o estado vazio.
+    const planned = transactions.list(ctx, { from: '2027-01-01', to: '2027-01-31', limit: 10 });
+    expect(planned.items).toHaveLength(2);
+    for (const item of planned.items) {
+      const entry = env.vault.services.activity
+        .list(ctx, { limit: 10, entityType: 'finance_transaction', entityId: item.id })
+        .items.find((candidate) => candidate.action === 'create');
+      expect(entry).toBeDefined();
+      if (entry === undefined) {
+        throw new Error('faltou a atividade do lançamento materializado');
+      }
+      env.vault.services.activity.undo(ctx, entry.id);
+    }
+    expect(liveOccurrenceDays(first.id)).toEqual([]);
+    expect(liveOccurrenceDays(second.id)).toEqual([]);
+  });
+
   it('a corrida do índice único vira "já materializado", sem duplicar nem erro', () => {
     const created = createRecurrence({
       rrule: 'FREQ=MONTHLY;BYMONTHDAY=5',

@@ -126,12 +126,34 @@ describe('importação — prévia (2.9)', () => {
       accountId: ID,
       format: 'csv',
       fileName: 'extrato.csv',
+      mapping,
       rows: [row, { ...row, line: 3, duplicate: 'probable' }],
       totalRows: 2,
       duplicateCount: 1,
       errorCount: 0,
     };
     expect(financeImportPreviewSchema.safeParse(preview).success).toBe(true);
+    // Item 3 da rodada: o mapeamento aplicado volta, nulo no OFX, e continua opcional
+    // enquanto o `fake-api` da pista do front não o devolve.
+    expect(financeImportPreviewSchema.safeParse({ ...preview, mapping: null }).success).toBe(true);
+    expect(financeImportPreviewSchema.safeParse({ ...preview, mapping: undefined }).success).toBe(
+      true,
+    );
+    const withoutMapping: Record<string, unknown> = { ...preview };
+    delete withoutMapping['mapping'];
+    expect(financeImportPreviewSchema.safeParse(withoutMapping).success).toBe(true);
+    expect(
+      financeImportPreviewSchema.safeParse({
+        ...preview,
+        mapping: { ...mapping, separator: '|' },
+      }).success,
+    ).toBe(false);
+    expect(
+      financeImportPreviewSchema.safeParse({
+        ...preview,
+        mapping: { ...mapping, amountColumn: 1 },
+      }).success,
+    ).toBe(false);
     expect(
       financeImportPreviewSchema.safeParse({
         ...preview,

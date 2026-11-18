@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { and, desc, eq, gte, inArray, isNotNull, lte, sql } from 'drizzle-orm';
-import { FINANCE_IMPORT_MAX_ROWS, LIMITS } from '@cupula/contracts';
+import { FINANCE_IMPORT_MAX_ROWS, financeCsvMappingSchema, LIMITS } from '@cupula/contracts';
 import type {
   FinanceCsvMapping,
   FinanceDuplicateState,
@@ -48,6 +48,7 @@ import { parseOfx } from '../finance/import/ofx.ts';
 import { EntityRegistry, toJsonObject } from '../registry.ts';
 import type { UndoHandler } from '../registry.ts';
 import type { FinanceExpenseChange } from './finance-transactions.ts';
+import { assertAccountSumsSafe } from './finance-transactions.ts';
 
 /**
  * `FinanceImportService` (contrato da fase 5, seções 2.9, 4.5, 6.3 e 6.4).
@@ -82,6 +83,12 @@ import type { FinanceExpenseChange } from './finance-transactions.ts';
  *   importados nascem `cleared` (o extrato é fato consumado);
  * - tetos: 10 000 linhas por lote (409), 200 000 lançamentos vivos por usuário (409) e 5 MB
  *   de arquivo (413, conferido antes de decodificar);
+ * - a soma do lote não pode passar do inteiro seguro: o commit confere o saldo da conta depois
+ *   de inserir e, se estourar, responde o `409` fechado `SUM_OVERFLOW_MESSAGE` e desfaz tudo
+ *   (SEG-5-09);
+ * - o mapeamento aplicado volta na prévia (`mapping`, nulo no OFX) e o salvo na conta é
+ *   validado pelo schema fechado antes de usar: JSON fora do schema responde `400` em vez de
+ *   ser aplicado às cegas (itens 2 e 3 da rodada 2);
  * - a conta arquivada é recusada já na prévia, com a mesma mensagem e o mesmo 409 do commit
  *   (REV-5-23): o trabalho de mapear e escolher linhas não se perde no último passo;
  * - despesas gravadas pelo commit avisam o orçamento uma vez por categoria × mês, depois da
@@ -106,6 +113,8 @@ const REPEATED_LINE_MESSAGE = 'A confirmação tem linhas repetidas.';
 const FILE_TOO_LARGE_MESSAGE = 'O arquivo passa do limite de 5 MB.';
 const BINARY_MESSAGE = 'O arquivo não é um extrato de texto.';
 const MAPPING_ONLY_CSV_MESSAGE = 'O mapeamento de colunas só vale para CSV.';
+const SAVED_MAPPING_MESSAGE =
+  'O mapeamento salvo nesta conta é inválido. Envie o mapeamento de novo.';
 const EMPTY_FILE_NAME = 'extrato';
 
 /** Validade da prévia em memória (4.5). */
@@ -262,19 +271,15 @@ function mappingJson(value: FinanceCsvMapping): FinanceCsvMappingJson {
   };
 }
 
-/** O caminho inverso: o JSON da conta vira o mapeamento do contrato. */
+/** O caminho inverso: o JSON da conta vira o mapeamento do contrato, **validado**. */
 function mappingFromJson(value: FinanceCsvMappingJson): FinanceCsvMapping {
-  return {
-    separator: value.separator,
-    decimal: value.decimal,
-    dateFormat: value.dateFormat,
-    headerRows: value.headerRows,
-    dateColumn: value.dateColumn,
-    descriptionColumn: value.descriptionColumn,
-    ...(value.amountColumn === undefined ? {} : { amountColumn: value.amountColumn }),
-    ...(value.debitColumn === undefined ? {} : { debitColumn: value.debitColumn }),
-    ...(value.creditColumn === undefined ? {} : { creditColumn: value.creditColumn }),
-  };
+  // O JSON vem do banco e pode ter sido gravado por versão antiga ou edição por fora: a
+  // prévia não pode confiar nele só porque o tipo diz que é um mapeamento (item 2 da rodada).
+  const parsed = financeCsvMappingSchema.safeParse(value);
+  if (!parsed.success) {
+    throw new ValidationError(SAVED_MAPPING_MESSAGE);
+  }
+  return parsed.data;
 }
 
 /** Descrição escolhida na tela, em uma linha e no teto do contrato (2.3). */
@@ -830,6 +835,8 @@ export function createFinanceImportService(
         accountId: account.id,
         format: input.format,
         fileName,
+        // A tela precisa do mapeamento aplicado para oferecer o ajuste (item 3): nulo no OFX.
+        mapping: read.mapping,
         rows: rows.map(toPreviewRow),
         totalRows: rows.length,
         duplicateCount: rows.filter((row) => row.duplicate !== 'none').length,
@@ -1054,6 +1061,10 @@ export function createFinanceImportService(
                 })
                 .run();
             }
+
+            // SEG-5-09: o lote inteiro é conferido de uma vez, depois das inserções e ainda
+            // dentro da transação; estourar o inteiro seguro responde 409 e desfaz o lote.
+            assertAccountSumsSafe(db, ctx.userId, [account]);
 
             // O mapeamento escolhido fica na conta para o próximo extrato (2.9).
             if (entry.format === 'csv' && entry.mapping !== null) {

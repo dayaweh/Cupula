@@ -12,6 +12,7 @@ import { ConflictError, NotFoundError, ValidationError } from '../errors.ts';
 import { cleanup, openVault, rawHandle } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
 import { fileHasLiveReference } from './file-refs.ts';
+import { SUM_OVERFLOW_MESSAGE } from '../finance/money.ts';
 import { createFinanceTransactionsService } from './finance-transactions.ts';
 import type { Services } from './index.ts';
 
@@ -1197,5 +1198,102 @@ describe('totais do filtro (7.1)', () => {
       cursor: first.nextCursor ?? '',
     });
     expect(last.totals).toEqual(first.totals);
+  });
+});
+
+/**
+ * SEG-5-09: encher a conta até o inteiro seguro. Os ~90 mil lançamentos no teto entram de
+ * uma vez, por uma CTE recursiva, para o teste não pagar 90 mil `create` — o valor e a conta
+ * são os mesmos que a leitura de saldo somaria.
+ */
+async function fillAccountToCeiling(
+  accountId: string,
+  openingBalanceCents: number,
+  categoryId: string,
+): Promise<void> {
+  const handle = await rawHandle(env.dataDir);
+  try {
+    // A pasta é temporária e a carga é descartável: sem sincronizar a cada página, os 90 mil
+    // lançamentos entram em milissegundos em vez de segundos.
+    handle.sqlite.pragma('synchronous = OFF');
+    const perRow = MONEY_MAX_CENTS;
+    const count = Math.floor((Number.MAX_SAFE_INTEGER - openingBalanceCents) / perRow);
+    const rest = Number.MAX_SAFE_INTEGER - openingBalanceCents - count * perRow;
+    const insert = handle.sqlite.prepare(
+      `WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < ?)
+       INSERT INTO finance_transactions
+         (id, user_id, created_at, updated_at, kind, day, amount_cents, account_id, category_id,
+          description, status, auto_clear, revision)
+       SELECT ? || printf('%06d', x), ?, ?, ?, 'income', '2021-01-01', ?, ?, ?,
+              'Carga', 'cleared', 0, 1
+         FROM n`,
+    );
+    const now = env.clock.now();
+    insert.run(count, 'seg509-', env.ctx.userId, now, now, perRow, accountId, categoryId);
+    if (rest > 0) {
+      // O resto fecha o saldo exatamente no inteiro seguro.
+      insert.run(1, 'seg509-rest-', env.ctx.userId, now, now, rest, accountId, categoryId);
+    }
+  } finally {
+    handle.close();
+  }
+}
+
+describe('teto da soma na escrita (SEG-5-09)', () => {
+  it('recusa criar e editar quando o saldo da conta passaria do inteiro seguro', async () => {
+    const account = bank();
+    const income = category('income', 'Salário');
+    const expense = category('expense', 'Outros');
+    const small = services.financeTransactions.create(ctx, {
+      kind: 'income',
+      day: '2021-01-02',
+      amountCents: 1,
+      accountId: account.id,
+      categoryId: income.id,
+      description: 'Antes da carga',
+    });
+    await fillAccountToCeiling(account.id, 100_000, income.id);
+
+    const written = () =>
+      services.financeTransactions.list(ctx, {
+        from: '2021-01-03',
+        to: '2021-01-03',
+        limit: 10,
+      }).items;
+    expect(written()).toHaveLength(0);
+    expect(() =>
+      services.financeTransactions.create(ctx, {
+        kind: 'income',
+        day: '2021-01-03',
+        amountCents: 1,
+        accountId: account.id,
+        categoryId: income.id,
+        description: 'Estouro',
+      }),
+    ).toThrow(SUM_OVERFLOW_MESSAGE);
+    // A escrita recusada não deixou linha: a transação voltou inteira.
+    expect(written()).toHaveLength(0);
+
+    expect(() =>
+      services.financeTransactions.update(
+        ctx,
+        small.id,
+        { baseRevision: small.revision, amountCents: 3 },
+        'one',
+      ),
+    ).toThrow(SUM_OVERFLOW_MESSAGE);
+    expect(services.financeTransactions.get(ctx, small.id).amountCents).toBe(1);
+
+    // Outra conta continua aceitando: o teto é do saldo de cada conta, não do cofre.
+    expect(() =>
+      services.financeTransactions.create(ctx, {
+        kind: 'expense',
+        day: '2021-01-03',
+        amountCents: 100,
+        accountId: wallet().id,
+        categoryId: expense.id,
+        description: 'Carteira',
+      }),
+    ).not.toThrow();
   });
 });
