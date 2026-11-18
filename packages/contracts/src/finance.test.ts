@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   adjustmentCentsSchema,
+  aggregateCentsSchema,
   centsSchema,
   FINANCE_ACCOUNT_KINDS,
   FINANCE_BUDGET_THRESHOLDS,
@@ -30,7 +31,9 @@ import {
   financeCardStatementsQuerySchema,
   financeCardStatementsSchema,
   financeCashFlowQuerySchema,
+  financeCashFlowReportSchema,
   financeCategoriesReportQuerySchema,
+  financeCategoriesReportSchema,
   financeCategoryCreateInputSchema,
   financeCategoryDeleteQuerySchema,
   financeCategoryListSchema,
@@ -39,6 +42,9 @@ import {
   financeCategoryUpdateInputSchema,
   financeCsvMappingSchema,
   financeIncomeExpenseQuerySchema,
+  financeIncomeExpensePointSchema,
+  financeMonthProjectionSchema,
+  financeNetWorthPointSchema,
   financeNetWorthQuerySchema,
   financeOverviewQuerySchema,
   financeOverviewSchema,
@@ -65,6 +71,7 @@ import {
   financeTransactionUpdateInputSchema,
   LIMITS,
   MONEY_MAX_CENTS,
+  nonNegativeAggregateCentsSchema,
   nonNegativeCentsSchema,
   positiveCentsSchema,
 } from './index.ts';
@@ -1390,6 +1397,28 @@ describe('finanças — painéis (2.8 e 6.4)', () => {
     expect(financeIncomeExpenseQuerySchema.safeParse({ months: 13 }).success).toBe(false);
   });
 
+  it('os números da query são lidos como texto no contrato (REV-5-20)', () => {
+    // O fio sempre entrega texto (`?months=6`); a coerção e os limites são do contrato, e a
+    // rota não mantém cópia própria (REV-5-20).
+    expect(financeIncomeExpenseQuerySchema.parse({ months: '6' })).toEqual({ months: 6 });
+    expect(financeIncomeExpenseQuerySchema.safeParse({ months: '13' }).success).toBe(false);
+    expect(financeIncomeExpenseQuerySchema.safeParse({ months: 'seis' }).success).toBe(false);
+    expect(
+      financeTopExpensesQuerySchema.parse({
+        from: '2026-11-01',
+        to: '2026-11-30',
+        limit: '5',
+      }),
+    ).toMatchObject({ limit: 5 });
+    expect(
+      financeTopExpensesQuerySchema.safeParse({
+        from: '2026-11-01',
+        to: '2026-11-30',
+        limit: '11',
+      }).success,
+    ).toBe(false);
+  });
+
   it('patrimônio cobre até 60 meses e recusa janela invertida', () => {
     expect(financeNetWorthQuerySchema.safeParse({ from: '2021-01', to: '2025-12' }).success).toBe(
       true,
@@ -1495,5 +1524,154 @@ describe('finanças — painéis (2.8 e 6.4)', () => {
         upcomingBills: [{ ...overview.upcomingBills[0], amountCents: 0 }],
       }).success,
     ).toBe(false);
+  });
+});
+
+/*
+ * SEG-5-03: saldo, patrimônio, gasto e total de relatório são **somas**, e a régua delas é o
+ * inteiro seguro (2.1 e 6.6), não o teto de um valor isolado. Duas parcelas do teto já passam
+ * de `MONEY_MAX_CENTS`; com o schema antigo o servidor respondia 200 e o cliente recusava o
+ * corpo inteiro ("formato inesperado").
+ */
+describe('finanças — tetos de soma na saída (SEG-5-03)', () => {
+  const aboveValueCeiling = 2 * MONEY_MAX_CENTS;
+  const aboveSafeInteger = Number.MAX_SAFE_INTEGER + 1;
+
+  it('os schemas de agregado aceitam acima do teto por valor e recusam acima do inteiro seguro', () => {
+    expect(aggregateCentsSchema.safeParse(aboveValueCeiling).success).toBe(true);
+    expect(aggregateCentsSchema.safeParse(-aboveValueCeiling).success).toBe(true);
+    expect(aggregateCentsSchema.safeParse(Number.MAX_SAFE_INTEGER).success).toBe(true);
+    expect(aggregateCentsSchema.safeParse(aboveSafeInteger).success).toBe(false);
+    expect(nonNegativeAggregateCentsSchema.safeParse(aboveValueCeiling).success).toBe(true);
+    expect(nonNegativeAggregateCentsSchema.safeParse(-1).success).toBe(false);
+    expect(nonNegativeAggregateCentsSchema.safeParse(aboveSafeInteger).success).toBe(false);
+  });
+
+  it('a conta aceita saldo, dívida e disponível de soma', () => {
+    expect(
+      financeAccountSchema.safeParse({ ...account, balanceCents: aboveValueCeiling }).success,
+    ).toBe(true);
+    expect(
+      financeAccountSchema.safeParse({ ...account, balanceCents: aboveSafeInteger }).success,
+    ).toBe(false);
+    expect(
+      financeAccountSchema.safeParse({
+        ...cardAccount,
+        debtCents: aboveValueCeiling,
+        availableCents: -aboveValueCeiling,
+      }).success,
+    ).toBe(true);
+  });
+
+  it('fatura, assinaturas e orçamento aceitam totais de soma', () => {
+    expect(
+      financeStatementSummarySchema.safeParse({
+        ...statementSummary,
+        totalCents: aboveValueCeiling,
+        paidCents: aboveValueCeiling,
+      }).success,
+    ).toBe(true);
+    expect(
+      financeSubscriptionsSchema.safeParse({
+        items: [
+          {
+            recurrenceId: ID,
+            description: 'Netflix',
+            accountId: ID,
+            amountCents: 3_000,
+            nextChargeDay: '2026-11-20',
+            monthlyCents: aboveValueCeiling,
+            annualCents: aboveValueCeiling,
+          },
+        ],
+        totalAnnualCents: aboveValueCeiling,
+      }).success,
+    ).toBe(true);
+    expect(
+      financeBudgetMonthSchema.safeParse({
+        month: '2026-11',
+        items: [{ ...budgetItem, spentCents: aboveValueCeiling }],
+        totalBudgetCents: aboveValueCeiling,
+        totalSpentCents: aboveValueCeiling,
+      }).success,
+    ).toBe(true);
+    // A entrada continua com o teto por valor: o agregado é só da saída.
+    expect(
+      financeBudgetDefaultInputSchema.safeParse({
+        amountCents: MONEY_MAX_CENTS + 1,
+        startMonth: '2026-11',
+      }).success,
+    ).toBe(false);
+  });
+
+  it('os painéis aceitam patrimônio, gasto e totais de soma', () => {
+    expect(
+      financeCategoriesReportSchema.safeParse({
+        month: '2026-11',
+        totalCents: aboveValueCeiling,
+        items: [
+          {
+            categoryId: OTHER_ID,
+            categoryName: 'Alimentação',
+            totalCents: aboveValueCeiling,
+            percent: 100,
+            children: [{ categoryId: ID, categoryName: 'Mercado', totalCents: aboveValueCeiling }],
+          },
+        ],
+      }).success,
+    ).toBe(true);
+    expect(
+      financeIncomeExpensePointSchema.safeParse({
+        month: '2026-11',
+        incomeCents: aboveValueCeiling,
+        expenseCents: aboveValueCeiling,
+        netCents: aboveValueCeiling,
+      }).success,
+    ).toBe(true);
+    expect(
+      financeNetWorthPointSchema.safeParse({ month: '2026-11', balanceCents: aboveValueCeiling })
+        .success,
+    ).toBe(true);
+    expect(
+      financeMonthProjectionSchema.safeParse({
+        month: '2026-11',
+        today: '2026-11-18',
+        incomeCents: aboveValueCeiling,
+        expenseCents: aboveValueCeiling,
+        plannedIncomeCents: aboveValueCeiling,
+        plannedExpenseCents: aboveValueCeiling,
+        variableExpenseCents: aboveValueCeiling,
+        projectedExpenseCents: aboveValueCeiling,
+        projectedBalanceCents: aboveValueCeiling,
+      }).success,
+    ).toBe(true);
+    expect(
+      financeCashFlowReportSchema.safeParse({
+        from: '2026-11-01',
+        to: '2026-11-30',
+        initialBalanceCents: aboveValueCeiling,
+        items: [
+          {
+            day: '2026-11-01',
+            balanceCents: aboveValueCeiling,
+            inflowCents: aboveValueCeiling,
+            outflowCents: aboveValueCeiling,
+          },
+        ],
+      }).success,
+    ).toBe(true);
+    expect(
+      financeOverviewSchema.safeParse({
+        today: '2026-11-18',
+        month: '2026-11',
+        netWorthCents: aboveValueCeiling,
+        accounts: [{ ...account, balanceCents: aboveValueCeiling }],
+        incomeCents: aboveValueCeiling,
+        expenseCents: aboveValueCeiling,
+        budgets: [budgetItem],
+        upcomingBills: [],
+        statements: [],
+      }).success,
+    ).toBe(true);
   });
 });

@@ -1,6 +1,6 @@
 import { MONEY_MAX_CENTS } from '@cupula/contracts';
 import { describe, expect, it } from 'vitest';
-import { ValidationError } from '../errors.ts';
+import { ConflictError, ValidationError } from '../errors.ts';
 import {
   addCents,
   averageCents,
@@ -8,6 +8,7 @@ import {
   parseBrl,
   percentOf,
   splitInstallments,
+  SUM_OVERFLOW_MESSAGE,
   sumCents,
 } from './money.ts';
 
@@ -70,6 +71,13 @@ describe('dinheiro: parseBrl', () => {
     { name: 'espaço como separador de milhar', text: '1 500' },
     { name: 'letra no meio', text: '12a' },
     { name: 'valor fracionário de três casas no milhar', text: '1.2345,00' },
+    { name: 'sinal repetido', text: '++5' },
+    { name: 'sinais opostos', text: '+-5' },
+    { name: 'dois sinais negativos', text: '--5' },
+    { name: 'prefixo repetido', text: 'R$R$5' },
+    { name: 'prefixo repetido com espaço', text: 'R$ R$ 5' },
+    { name: 'zero à esquerda com milhar', text: '000.000.001' },
+    { name: 'zero à esquerda com milhar curto', text: '0.500' },
   ];
 
   it.each(rejected)('recusa $name: "$text"', ({ text }) => {
@@ -165,9 +173,12 @@ describe('dinheiro: sumCents', () => {
     expect(sumCents([100, 250, -40])).toBe(310);
   });
 
-  it('recusa soma que passa do inteiro seguro', () => {
-    expect(() => sumCents([Number.MAX_SAFE_INTEGER, 1])).toThrow(ValidationError);
-    expect(() => sumCents([-Number.MAX_SAFE_INTEGER, -2])).toThrow(ValidationError);
+  it('recusa soma que passa do inteiro seguro (409, teto da fase)', () => {
+    // SEG-5-09: a soma é agregado, e o teto da fase responde conflito (409), não validação
+    // (400), com mensagem fechada. O valor gravado continua válido; a soma é que não cabe.
+    expect(() => sumCents([Number.MAX_SAFE_INTEGER, 1])).toThrow(ConflictError);
+    expect(() => sumCents([-Number.MAX_SAFE_INTEGER, -2])).toThrow(ConflictError);
+    expect(() => sumCents([Number.MAX_SAFE_INTEGER, 1])).toThrow(SUM_OVERFLOW_MESSAGE);
   });
 
   it('recusa valor fracionário, NaN e infinito', () => {
@@ -179,7 +190,8 @@ describe('dinheiro: sumCents', () => {
   it('addCents confere os dois lados e o resultado', () => {
     expect(addCents(1, 2)).toBe(3);
     expect(() => addCents(1.5, 2)).toThrow(ValidationError);
-    expect(() => addCents(Number.MAX_SAFE_INTEGER, 1)).toThrow(ValidationError);
+    expect(() => addCents(Number.MAX_SAFE_INTEGER, 1)).toThrow(ConflictError);
+    expect(() => addCents(MONEY_MAX_CENTS, MONEY_MAX_CENTS)).not.toThrow();
   });
 });
 

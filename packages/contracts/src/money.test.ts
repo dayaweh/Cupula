@@ -66,6 +66,14 @@ describe('parseBrl: casos recusados', () => {
     '1 500',
     '12a',
     '1.2345,00',
+    '++5',
+    '+-5',
+    '--5',
+    'R$R$5',
+    'R$ R$ 5',
+    '000.000.001',
+    '00.500',
+    '0.500',
   ])('recusa %s', (text) => {
     expect(centsOf(text)).toBeNull();
   });

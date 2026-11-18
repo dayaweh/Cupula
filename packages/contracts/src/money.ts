@@ -52,25 +52,41 @@ function invalid(message: string): ParseBrlResult {
  *
  * Aceita `R$` antes ou depois do sinal, espaços nas pontas e espaço não separável (o
  * teclado do celular costuma enviá-lo). Recusa texto fora do alfabeto numérico, mais de
- * duas casas decimais, milhar malformado, zero (salvo `allowZero`), negativo (salvo
- * `allowNegative`) e valor acima do teto.
+ * duas casas decimais, milhar malformado (inclusive `000.000.001`), sinal ou prefixo
+ * repetidos, zero (salvo `allowZero`), negativo (salvo `allowNegative`) e valor acima do
+ * teto.
  */
 export function parseBrl(text: string, options: ParseBrlOptions = {}): ParseBrlResult {
   let body = text.replace(/\u00a0/g, ' ').trim();
   let negative = false;
+  let sawSign = false;
+  let sawPrefix = false;
 
-  // Sinal e prefixo podem vir em qualquer ordem: `-R$ 2,10` e `R$ -2,10` valem igual.
+  // Sinal e prefixo podem vir em qualquer ordem: `-R$ 2,10` e `R$ -2,10` valem igual. Mas
+  // cada um aparece no máximo uma vez: `++5`, `+-5`, `--5` e `R$R$5` são recusados (SEG-5-08).
   for (;;) {
     if (body.startsWith('-') || body.startsWith('\u2212')) {
+      if (sawSign) {
+        return invalid(PARSE_BRL_MESSAGES.invalid);
+      }
+      sawSign = true;
       negative = true;
       body = body.slice(1).trimStart();
       continue;
     }
     if (body.startsWith('+')) {
+      if (sawSign) {
+        return invalid(PARSE_BRL_MESSAGES.invalid);
+      }
+      sawSign = true;
       body = body.slice(1).trimStart();
       continue;
     }
     if (CURRENCY_PREFIX.test(body)) {
+      if (sawPrefix) {
+        return invalid(PARSE_BRL_MESSAGES.invalid);
+      }
+      sawPrefix = true;
       body = body.slice(2).trimStart();
       continue;
     }
@@ -103,6 +119,11 @@ export function parseBrl(text: string, options: ParseBrlOptions = {}): ParseBrlR
   if (groups.length > 1) {
     const first = groups[0];
     if (first === undefined || first.length === 0 || first.length > THOUSAND_GROUP_SIZE) {
+      return invalid(PARSE_BRL_MESSAGES.invalid);
+    }
+    // Zero à esquerda com milhar (`000.000.001`) não é valor: o grupo inicial não pode ser
+    // só zeros (SEG-5-08).
+    if (/^0+$/.test(first)) {
       return invalid(PARSE_BRL_MESSAGES.invalid);
     }
     for (let index = 1; index < groups.length; index += 1) {

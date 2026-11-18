@@ -123,6 +123,28 @@ export const adjustmentCentsSchema = centsSchema.refine(
   'O ajuste precisa ser diferente de zero.',
 );
 
+/**
+ * Teto de uma **soma** (2.1 e 6.6): `Number.MAX_SAFE_INTEGER`. Um valor isolado nunca passa
+ * de `MONEY_MAX_CENTS`, mas saldo, patrimônio, gasto e total de relatório são agregados
+ * (2.2, 2.4, 2.6 e 2.8) e podem somar várias parcelas do teto; a régua deles é o inteiro
+ * seguro, nunca o teto por valor — senão o cliente recusaria o corpo inteiro da resposta.
+ */
+export const AGGREGATE_MAX_CENTS = Number.MAX_SAFE_INTEGER;
+
+const AGGREGATE_MAX_MESSAGE = 'A soma passou do limite seguro de centavos.';
+
+/** Agregado com sinal (saldo, patrimônio, líquido): até o inteiro seguro. */
+export const aggregateCentsSchema = z
+  .int()
+  .min(-AGGREGATE_MAX_CENTS, AGGREGATE_MAX_MESSAGE)
+  .max(AGGREGATE_MAX_CENTS, AGGREGATE_MAX_MESSAGE);
+
+/** Agregado sem sinal (gasto, receita, dívida, total): zero até o inteiro seguro. */
+export const nonNegativeAggregateCentsSchema = z
+  .int()
+  .min(0, 'O valor não pode ser negativo.')
+  .max(AGGREGATE_MAX_CENTS, AGGREGATE_MAX_MESSAGE);
+
 // ---------------------------------------------------------------------------------------
 // Texto, ícone e colunas do CSV (2.3, 2.9 e 6.1)
 // ---------------------------------------------------------------------------------------
@@ -275,7 +297,7 @@ export const financeAccountSchema = z.object({
   openingBalanceCents: centsSchema,
   openingDay: daySchema,
   /** Saldo do dia: inicial + lançamentos efetivados. No cartão, é a dívida (negativa). */
-  balanceCents: centsSchema,
+  balanceCents: aggregateCentsSchema,
   color: colorSchema,
   icon: z.string().nullable(),
   /** Só no cartão: dia do fechamento, 1 a 28 (2.4). */
@@ -285,9 +307,9 @@ export const financeAccountSchema = z.object({
   /** Só no cartão: limite opcional; `null` = sem limite. */
   creditLimitCents: nonNegativeCentsSchema.nullable(),
   /** Só no cartão: dívida total, parcelas futuras incluídas (2.4). */
-  debtCents: nonNegativeCentsSchema.nullable(),
+  debtCents: nonNegativeAggregateCentsSchema.nullable(),
   /** Só no cartão: limite menos dívida; `null` quando não há limite. */
-  availableCents: centsSchema.nullable(),
+  availableCents: aggregateCentsSchema.nullable(),
   /** Mapeamento do último extrato importado, lembrado por conta (2.9). */
   csvMapping: financeCsvMappingSchema.nullable(),
   archivedAt: timestampSchema.nullable(),
@@ -557,9 +579,9 @@ export type FinanceTransaction = z.infer<typeof financeTransactionSchema>;
  * isolado, por isso a régua aqui é o inteiro seguro, e não `MONEY_MAX_CENTS` (2.1 e 6.6).
  */
 export const financeTransactionTotalsSchema = z.object({
-  incomeCents: z.int().min(0).max(Number.MAX_SAFE_INTEGER),
-  expenseCents: z.int().min(0).max(Number.MAX_SAFE_INTEGER),
-  netCents: z.int().min(-Number.MAX_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER),
+  incomeCents: nonNegativeAggregateCentsSchema,
+  expenseCents: nonNegativeAggregateCentsSchema,
+  netCents: aggregateCentsSchema,
 });
 export type FinanceTransactionTotals = z.infer<typeof financeTransactionTotalsSchema>;
 
@@ -761,8 +783,8 @@ export const financeStatementSummarySchema = z.object({
   closingDate: daySchema,
   /** Data do vencimento (`AAAA-MM-DD`), calculada pelo domínio. */
   dueDate: daySchema,
-  totalCents: nonNegativeCentsSchema,
-  paidCents: nonNegativeCentsSchema,
+  totalCents: nonNegativeAggregateCentsSchema,
+  paidCents: nonNegativeAggregateCentsSchema,
   state: financeStatementStateSchema,
 });
 export type FinanceStatementSummary = z.infer<typeof financeStatementSummarySchema>;
@@ -842,9 +864,10 @@ const FINANCE_REMIND_DAYS_MAX = 30;
 
 /**
  * Regra da recorrência financeira: a gramática da fase 2, restrita a `WEEKLY`, `MONTHLY` e
- * `YEARLY` (2.5). Nada de motor novo; o domínio expande com `expandSeries`.
+ * `YEARLY` (2.5). Nada de motor novo; o domínio expande com `expandSeries`. Exportada para a
+ * importação de backup validar o `rrule` com a **mesma** regra da API (SEG-5-04).
  */
-const financeRruleSchema = rruleInputSchema.refine(
+export const financeRruleSchema = rruleInputSchema.refine(
   (value) => /(?:^|;)FREQ=(?:WEEKLY|MONTHLY|YEARLY)(?:;|$)/.test(value),
   'A recorrência financeira só aceita FREQ WEEKLY, MONTHLY ou YEARLY.',
 );
@@ -986,16 +1009,16 @@ export const financeSubscriptionSchema = z.object({
   amountCents: positiveCentsSchema,
   nextChargeDay: daySchema,
   /** Custo mensal equivalente: semanal × 52 ÷ 12, mensal ÷ intervalo, anual ÷ 12. */
-  monthlyCents: nonNegativeCentsSchema,
+  monthlyCents: nonNegativeAggregateCentsSchema,
   /** Custo anual: semanal × 52, mensal × 12 ÷ intervalo, anual ÷ intervalo. */
-  annualCents: nonNegativeCentsSchema,
+  annualCents: nonNegativeAggregateCentsSchema,
 });
 export type FinanceSubscription = z.infer<typeof financeSubscriptionSchema>;
 
 export const financeSubscriptionsSchema = z.object({
   items: z.array(financeSubscriptionSchema).max(LIMITS.financeRecurrences),
   /** Soma do custo anual das assinaturas ativas (2.5). */
-  totalAnnualCents: nonNegativeCentsSchema,
+  totalAnnualCents: nonNegativeAggregateCentsSchema,
 });
 export type FinanceSubscriptions = z.infer<typeof financeSubscriptionsSchema>;
 
@@ -1016,7 +1039,7 @@ export const financeBudgetMonthItemSchema = z.object({
   defaultCents: nonNegativeCentsSchema.nullable(),
   /** Ajuste do mês; nulo quando o mês usa o padrão (2.6). */
   monthCents: nonNegativeCentsSchema.nullable(),
-  spentCents: nonNegativeCentsSchema,
+  spentCents: nonNegativeAggregateCentsSchema,
   /** Gasto ÷ orçado, em pontos percentuais; passa de 100 quando estoura (2.6). */
   percent: z.number().min(0),
   /** Maior limiar já atingido; `null` abaixo de 80 %. */
@@ -1028,8 +1051,8 @@ export type FinanceBudgetMonthItem = z.infer<typeof financeBudgetMonthItemSchema
 export const financeBudgetMonthSchema = z.object({
   month: monthSchema,
   items: z.array(financeBudgetMonthItemSchema).max(LIMITS.financeCategories),
-  totalBudgetCents: nonNegativeCentsSchema,
-  totalSpentCents: nonNegativeCentsSchema,
+  totalBudgetCents: nonNegativeAggregateCentsSchema,
+  totalSpentCents: nonNegativeAggregateCentsSchema,
 });
 export type FinanceBudgetMonth = z.infer<typeof financeBudgetMonthSchema>;
 
@@ -1070,7 +1093,7 @@ export type FinanceCategoriesReportQuery = z.infer<typeof financeCategoriesRepor
 export const financeCategorySpendingChildSchema = z.object({
   categoryId: idSchema,
   categoryName: z.string(),
-  totalCents: nonNegativeCentsSchema,
+  totalCents: nonNegativeAggregateCentsSchema,
 });
 export type FinanceCategorySpendingChild = z.infer<typeof financeCategorySpendingChildSchema>;
 
@@ -1083,24 +1106,29 @@ export type FinanceCategorySpending = z.infer<typeof financeCategorySpendingSche
 
 export const financeCategoriesReportSchema = z.object({
   month: monthSchema,
-  totalCents: nonNegativeCentsSchema,
+  totalCents: nonNegativeAggregateCentsSchema,
   /** Maior primeiro, com as subcategorias agrupadas na mãe (2.8). */
   items: z.array(financeCategorySpendingSchema).max(LIMITS.financeCategories),
 });
 export type FinanceCategoriesReport = z.infer<typeof financeCategoriesReportSchema>;
 
-/** `GET /finance/reports/income-expense`: receita × despesa, últimos 12 meses (2.8). */
+/**
+ * `GET /finance/reports/income-expense`: receita × despesa, últimos 12 meses (2.8).
+ *
+ * `months` chega como **texto** na query (`?months=6`); a coerção é do contrato, com os
+ * mesmos limites de antes, para a rota não duplicar a regra (REV-5-20).
+ */
 export const financeIncomeExpenseQuerySchema = z.strictObject({
-  months: z.int().min(1).max(12).default(12),
+  months: z.coerce.number().int().min(1).max(12).default(12),
 });
 export type FinanceIncomeExpenseQuery = z.infer<typeof financeIncomeExpenseQuerySchema>;
 
 export const financeIncomeExpensePointSchema = z.object({
   month: monthSchema,
-  incomeCents: nonNegativeCentsSchema,
-  expenseCents: nonNegativeCentsSchema,
+  incomeCents: nonNegativeAggregateCentsSchema,
+  expenseCents: nonNegativeAggregateCentsSchema,
   /** Receita menos despesa; transferência e ajuste não entram (2.8). */
-  netCents: centsSchema,
+  netCents: aggregateCentsSchema,
 });
 export type FinanceIncomeExpensePoint = z.infer<typeof financeIncomeExpensePointSchema>;
 
@@ -1135,7 +1163,7 @@ export type FinanceNetWorthQuery = z.infer<typeof financeNetWorthQuerySchema>;
 
 export const financeNetWorthPointSchema = z.object({
   month: monthSchema,
-  balanceCents: centsSchema,
+  balanceCents: aggregateCentsSchema,
 });
 export type FinanceNetWorthPoint = z.infer<typeof financeNetWorthPointSchema>;
 
@@ -1154,24 +1182,27 @@ export const financeMonthProjectionSchema = z.object({
   month: monthSchema,
   today: daySchema,
   /** Efetivado até hoje, no mês. */
-  incomeCents: nonNegativeCentsSchema,
-  expenseCents: nonNegativeCentsSchema,
+  incomeCents: nonNegativeAggregateCentsSchema,
+  expenseCents: nonNegativeAggregateCentsSchema,
   /** Previstos e ocorrências de recorrência até o fim do mês. */
-  plannedIncomeCents: nonNegativeCentsSchema,
-  plannedExpenseCents: nonNegativeCentsSchema,
+  plannedIncomeCents: nonNegativeAggregateCentsSchema,
+  plannedExpenseCents: nonNegativeAggregateCentsSchema,
   /** Despesa variável projetada pela média diária dos últimos 3 meses (pergunta 8). */
-  variableExpenseCents: nonNegativeCentsSchema,
-  projectedExpenseCents: nonNegativeCentsSchema,
-  projectedBalanceCents: centsSchema,
+  variableExpenseCents: nonNegativeAggregateCentsSchema,
+  projectedExpenseCents: nonNegativeAggregateCentsSchema,
+  projectedBalanceCents: aggregateCentsSchema,
 });
 export type FinanceMonthProjection = z.infer<typeof financeMonthProjectionSchema>;
 
-/** `GET /finance/reports/top-expenses?from=&to=&limit=`: até 10 maiores despesas (2.8). */
+/**
+ * `GET /finance/reports/top-expenses?from=&to=&limit=`: até 10 maiores despesas (2.8).
+ * `limit` chega como texto na query; a coerção e o teto são do contrato (REV-5-20).
+ */
 export const financeTopExpensesQuerySchema = z
   .strictObject({
     from: daySchema,
     to: daySchema,
-    limit: z.int().min(1).max(10).default(10),
+    limit: z.coerce.number().int().min(1).max(10).default(10),
   })
   .superRefine((value, ctx) => {
     for (const message of transactionWindowIssues(value.from, value.to)) {
@@ -1235,16 +1266,16 @@ export type FinanceCashFlowQuery = z.infer<typeof financeCashFlowQuerySchema>;
 
 export const financeCashFlowPointSchema = z.object({
   day: daySchema,
-  balanceCents: centsSchema,
-  inflowCents: nonNegativeCentsSchema,
-  outflowCents: nonNegativeCentsSchema,
+  balanceCents: aggregateCentsSchema,
+  inflowCents: nonNegativeAggregateCentsSchema,
+  outflowCents: nonNegativeAggregateCentsSchema,
 });
 export type FinanceCashFlowPoint = z.infer<typeof financeCashFlowPointSchema>;
 
 export const financeCashFlowReportSchema = z.object({
   from: daySchema,
   to: daySchema,
-  initialBalanceCents: centsSchema,
+  initialBalanceCents: aggregateCentsSchema,
   items: z.array(financeCashFlowPointSchema).max(LIMITS.financeCashFlowDays),
 });
 export type FinanceCashFlowReport = z.infer<typeof financeCashFlowReportSchema>;
@@ -1272,11 +1303,11 @@ const FINANCE_OVERVIEW_STATEMENTS = LIMITS.financeStatements;
 export const financeOverviewSchema = z.object({
   today: daySchema,
   month: monthSchema,
-  netWorthCents: centsSchema,
+  netWorthCents: aggregateCentsSchema,
   accounts: z.array(financeAccountSchema).max(LIMITS.financeAccounts),
   /** Receita e despesa efetivadas do mês, sem transferência nem ajuste (2.8). */
-  incomeCents: nonNegativeCentsSchema,
-  expenseCents: nonNegativeCentsSchema,
+  incomeCents: nonNegativeAggregateCentsSchema,
+  expenseCents: nonNegativeAggregateCentsSchema,
   budgets: z.array(financeBudgetMonthItemSchema).max(LIMITS.financeCategories),
   upcomingBills: z.array(financeOverviewBillSchema).max(FINANCE_OVERVIEW_BILLS),
   statements: z.array(financeOverviewStatementSchema).max(FINANCE_OVERVIEW_STATEMENTS),

@@ -10,6 +10,8 @@ import {
   FINANCE_PAYMENT_METHODS,
   FINANCE_STATUSES,
   FINANCE_TRANSACTION_KINDS,
+  financeCsvMappingSchema,
+  financeRruleSchema,
   GOAL_FINANCE_METRICS,
   GOAL_HABIT_METRICS,
   GOAL_KINDS,
@@ -595,7 +597,11 @@ function importColor(row: TableRow, table: string): void {
   }
 }
 
-/** `csv_mapping` guarda JSON validado; o objeto não pode vir de outro formato. */
+/**
+ * `csv_mapping` guarda JSON validado; o objeto precisa passar pelo schema **fechado** do
+ * contrato (2.9 e 6.1), o mesmo da API — um mapeamento fora dele faria o cliente recusar a
+ * conta inteira (SEG-5-04).
+ */
 function importCsvMapping(row: TableRow, table: string): void {
   const value = row['csv_mapping'];
   if (value === null || value === undefined) {
@@ -610,7 +616,7 @@ function importCsvMapping(row: TableRow, table: string): void {
   } catch {
     invalidImportRow(table);
   }
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+  if (!financeCsvMappingSchema.safeParse(parsed).success) {
     invalidImportRow(table);
   }
 }
@@ -805,7 +811,12 @@ function validateFinanceRecurrencesRow(row: TableRow, table: string): void {
   if (paymentMethod !== null && !inList(paymentMethod, FINANCE_PAYMENT_METHODS)) {
     invalidImportRow(table);
   }
-  importString(row, 'rrule', LIMITS.rrule, table);
+  const rrule = importString(row, 'rrule', LIMITS.rrule, table);
+  // A mesma regra da API: gramática da fase 2 restrita a WEEKLY, MONTHLY e YEARLY (2.5 e
+  // SEG-5-04). Regra fora dela seria importada e depois pulada com aviso na materialização.
+  if (!financeRruleSchema.safeParse(rrule).success) {
+    invalidImportRow(table);
+  }
   const startDay = importDay(row, 'start_day', table, true, MIN_START_DAY);
   const endDay = importDay(row, 'end_day', table, false);
   if (startDay !== null && endDay !== null && endDay < startDay) {

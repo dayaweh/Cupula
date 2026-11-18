@@ -803,7 +803,7 @@ describe('exportação e importação', () => {
     }
   });
 
-  it('recusa linha de Finanças fora do limite e referência de outro dono (I9)', async () => {
+  it('recusa linha de Finanças fora do contrato e referência de outro dono (I9 e SEG-5-04)', async () => {
     const env = await openVault();
     const today = formatDay(env.clock.now(), DEFAULT_TIME_ZONE);
     const { services } = env.vault;
@@ -824,6 +824,15 @@ describe('exportação e importação', () => {
       accountId: account.id,
       categoryId: category.id,
       description: 'Mercado',
+    });
+    services.financeRecurrences.create(env.ctx, {
+      kind: 'expense',
+      amountCents: 500,
+      accountId: account.id,
+      categoryId: category.id,
+      description: 'Assinatura',
+      rrule: 'FREQ=WEEKLY',
+      startDay: today,
     });
     const exported = await services.exporter.exportAll(env.ctx);
     env.vault.close();
@@ -886,6 +895,39 @@ describe('exportação e importação', () => {
           const row = tables.finance_transactions?.[0];
           if (row === undefined) throw new Error('faltou o lançamento');
           row['account_id'] = OTHER_ACCOUNT;
+        },
+      },
+      {
+        // SEG-5-04: `csv_mapping` é schema fechado (2.9 e 6.1); o objeto fora dele faria o
+        // cliente recusar a conta e a visão geral inteiras.
+        name: 'mapeamento de CSV fora do schema fechado',
+        mutate: (tables) => {
+          const row = tables.finance_accounts?.[0];
+          if (row === undefined) throw new Error('faltou a conta');
+          row['csv_mapping'] = JSON.stringify({
+            evil: true,
+            headerRows: 'muitas',
+            dateColumn: -1,
+          });
+        },
+      },
+      {
+        // SEG-5-04: a gramática da fase 2 continua válida para o calendário, mas a recorrência
+        // financeira é restrita (2.5). `FREQ=DAILY` é gramatical e fora da lista financeira.
+        name: 'recorrência com frequência fora da lista financeira',
+        mutate: (tables) => {
+          const row = tables.finance_recurrences?.[0];
+          if (row === undefined) throw new Error('faltou a recorrência');
+          row['rrule'] = 'FREQ=DAILY;INTERVAL=2';
+        },
+      },
+      {
+        // SEG-5-04: regra fora da gramática da fase 2.
+        name: 'recorrência fora da gramática RRULE',
+        mutate: (tables) => {
+          const row = tables.finance_recurrences?.[0];
+          if (row === undefined) throw new Error('faltou a recorrência');
+          row['rrule'] = 'FREQ=HOURLY;INTERVAL=1';
         },
       },
     ];

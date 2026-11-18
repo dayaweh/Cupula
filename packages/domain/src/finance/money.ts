@@ -1,5 +1,5 @@
 import { LIMITS, MONEY_MAX_CENTS, parseBrl as parseBrlResult } from '@cupula/contracts';
-import { ValidationError } from '../errors.ts';
+import { ConflictError, ValidationError } from '../errors.ts';
 
 /**
  * Dinheiro em centavos inteiros (contrato da fase 5, seções 2.1, 2.4, 2.6 e 4.1).
@@ -12,8 +12,8 @@ import { ValidationError } from '../errors.ts';
  *   receita, despesa, transferência e ajuste nunca valem zero (2.1 e 2.3). Orçamentos, que
  *   aceitam zero, chegam como inteiro pela API e não passam por `parseBrl`;
  * - parcelas: divisão em partes iguais e **resto em centavos na primeira** (2.1);
- * - somas: cada passo conferido em `Number.isSafeInteger`, com erro de validação quando
- *   estoura (6.6);
+ * - somas: cada passo conferido em `Number.isSafeInteger`; quando estoura, a resposta é o
+ *   **conflito** da fase (`409`, 6.4), com mensagem fechada — nunca `400` (SEG-5-09);
  * - médias e projeções: arredondamento **meio para cima no módulo** no último passo
  *   (`2,5 → 3` e `−2,5 → −3`), que é o arredondamento escolar de valores monetários.
  *
@@ -29,6 +29,13 @@ import { ValidationError } from '../errors.ts';
 function invalid(message = 'Valor inválido.'): ValidationError {
   return new ValidationError(message);
 }
+
+/**
+ * Mensagem fechada do teto de soma (2.1 e 6.4). Não ecoa valor, conta nem período: só diz o
+ * que aconteceu e o que fazer.
+ */
+export const SUM_OVERFLOW_MESSAGE =
+  'A soma dos valores passou do limite seguro de centavos. Reduza o valor ou o período.';
 
 function assertSafeInteger(value: number, message: string): void {
   if (!Number.isSafeInteger(value)) {
@@ -53,13 +60,16 @@ export function parseBrl(text: string): number {
   return result.cents;
 }
 
-/** Soma dois valores em centavos, conferindo o inteiro seguro do resultado (6.6). */
+/** Soma dois valores em centavos, conferindo o inteiro seguro do resultado (2.1 e 6.6). */
 export function addCents(left: number, right: number): number {
   assertSafeInteger(left, 'Valor em centavos inválido.');
   assertSafeInteger(right, 'Valor em centavos inválido.');
   const total = left + right;
   if (!Number.isSafeInteger(total)) {
-    throw new ValidationError('A soma passou do limite seguro de centavos.');
+    // Soma acima de `Number.MAX_SAFE_INTEGER` é teto da fase, e teto da fase responde `409`
+    // (6.4, como o total do filtro em `finance-transactions.ts`), não `400`: o dado é legal,
+    // o estado (a soma) é que não cabe. A mensagem é fechada e diz o que fazer.
+    throw new ConflictError(SUM_OVERFLOW_MESSAGE);
   }
   return total;
 }
