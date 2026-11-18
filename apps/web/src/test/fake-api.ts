@@ -1318,6 +1318,12 @@ export class FakeApi {
   financeRecurrences: FakeFinanceRecurrenceRecord[] = [];
   financeBudgets: FakeFinanceBudgetRecord[] = [];
   financeImportBatches: FakeFinanceImportBatchRecord[] = [];
+  /**
+   * Anexos de lançamento: o `POST /files` do fake só conhecia `pageId` (fase 1). O contrato
+   * das Finanças usa a tabela genérica `attachments` com `entity_type = 'finance_transaction'`
+   * (I7); o upload ligado ao lançamento entra nesta lista e conta no `attachmentCount`.
+   */
+  financeAttachments: { fileId: string; transactionId: string }[] = [];
   /** Prévia da importação viva em memória, por token (4.5). */
   #financePreviews = new Map<string, FakeFinancePreviewRecord>();
   #nextPreview = 1;
@@ -2162,7 +2168,8 @@ export class FakeApi {
       pageId: record.pageId,
       revision: record.revision,
       tagIds: [...record.tagIds],
-      attachmentCount: 0,
+      attachmentCount: this.financeAttachments.filter((item) => item.transactionId === record.id)
+        .length,
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,
     };
@@ -5433,6 +5440,19 @@ export class FakeApi {
       if (pageId !== null && !this.#alive(pageId)) {
         return fail(404, 'not_found', 'Página não encontrada.');
       }
+      const transactionIdValue = form.get('transactionId');
+      const transactionId = typeof transactionIdValue === 'string' ? transactionIdValue : null;
+      if (transactionId !== null) {
+        if (!this.#financeTransactionRecord(transactionId)) {
+          return fail(404, 'not_found', 'Lançamento não encontrado.');
+        }
+        const used = this.financeAttachments.filter(
+          (item) => item.transactionId === transactionId,
+        ).length;
+        if (used >= LIMITS.financeAttachmentsPerTransaction) {
+          return fail(409, 'conflict', 'Teto de anexos do lançamento atingido.');
+        }
+      }
       const inline =
         uploaded.type.startsWith('image/') ||
         uploaded.type === 'application/pdf' ||
@@ -5452,6 +5472,9 @@ export class FakeApi {
       };
       this.files.push(meta);
       this.attachments.push({ fileId: meta.id, pageId });
+      if (transactionId !== null) {
+        this.financeAttachments.push({ fileId: meta.id, transactionId });
+      }
       return ok(meta, 201);
     }
 
@@ -5701,6 +5724,24 @@ export class FakeApi {
             ...this.lifeWheelScores.filter((item) => item.month !== entry.entityId),
             ...before.map((item) => ({ ...item })),
           ];
+        }
+      }
+      if (entry.entityType === 'finance_transaction' && entry.action === 'delete') {
+        // Fase 5, I8: apagar é exclusão lógica; o desfazer devolve o lançamento e as parcelas
+        // apagadas junto com ele (o mesmo `deletedAt` da entrada).
+        const record = this.financeTransactions.find((item) => item.id === entry.entityId);
+        if (record !== undefined) {
+          record.deletedAt = null;
+          if (record.installmentGroupId !== null) {
+            for (const item of this.financeTransactions) {
+              if (
+                item.installmentGroupId === record.installmentGroupId &&
+                item.deletedAt === entry.createdAt
+              ) {
+                item.deletedAt = null;
+              }
+            }
+          }
         }
       }
       if (entry.entityType === 'event_occurrence') {
@@ -8126,7 +8167,7 @@ export class FakeApi {
 
     if (route === 'GET /finance/reports/income-expense') {
       const parsed = financeIncomeExpenseQuerySchema.safeParse({
-        ...(query.get('months') === null ? {} : { months: query.get('months') ?? '' }),
+        ...(query.get('months') === null ? {} : { months: Number(query.get('months')) }),
       });
       if (!parsed.success) return fail(400, 'validation_error', 'Janela do painel inválida.');
       const endMonth = dayOf(this.now).slice(0, 7);
@@ -8232,7 +8273,7 @@ export class FakeApi {
       const parsed = financeTopExpensesQuerySchema.safeParse({
         from: query.get('from') ?? '',
         to: query.get('to') ?? '',
-        ...(query.get('limit') === null ? {} : { limit: query.get('limit') ?? '' }),
+        ...(query.get('limit') === null ? {} : { limit: Number(query.get('limit')) }),
       });
       if (!parsed.success)
         return fail(400, 'validation_error', 'Intervalo dos maiores gastos inválido.');
