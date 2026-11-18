@@ -710,6 +710,175 @@ Abertas ou adiadas depois das três auditorias, no código do fechamento da fase
 - **O feed de um mês não foi remedido depois da FIX-H**; a fonte de hábitos não mudou e o número da seção 3.3 (5,82 / 5,50 ms) continua o de referência.
 - **Acessibilidade com leitor de tela real e larguras intermediárias (768–1024 px)** não foram medidas; o QA conferiu papéis, nomes, foco, ordem de Tab e `aria-live` no Chrome, em 1280 e 360 px.
 
+## Finanças (fase 5)
+
+Contrato em `docs/contratos/fase-5.md`; segurança em `docs/seguranca/fase-5.md`; revisão em `docs/revisao/fase-5.md`; QA em `docs/qa/fase-5.md`; números em `docs/medicoes/fase-5.md`; a decisão do dono é a 15 do `PROGRESSO.md`. As decisões estruturais estão em `docs/adr/0013-financas.md`. **Zero dependência nova**: leitores de CSV e OFX próprios, gráficos da fase 4 reutilizados e nenhuma rota ou tela falando com o banco (`package.json` e `package-lock.json` sem mudança em toda a fase). A CSP continua exatamente a da fase 4.
+
+### Contas, categorias e saldo por agregado
+
+`finance_accounts` guarda o tipo fechado (`checking`, `savings`, `cash`, `investment`, `credit_card`), saldo inicial e dia de abertura, cor, ícone, ordem, revisão e `archived_at`; o cartão acrescenta fechamento, vencimento e limite. `finance_categories` é uma árvore de **um nível** (categoria e subcategoria), cada uma de receita ou de despesa, com a mesma lista-padrão editável em `services/finance-categories.ts`.
+
+- **Saldo nunca é gravado.** Saldo de uma conta no dia = `opening_balance_cents` + Σ lançamentos **efetivados** até ali, com os sinais de `finance/balances.ts`: receita soma, despesa subtrai, transferência subtrai na origem e soma no destino, ajuste soma o próprio sinal. Lançamento previsto fica fora (o agregado filtra `status = 'cleared'`). Antes do `opening_day` a conta contribui com zero; conta arquivada sai do patrimônio a partir do dia seguinte ao arquivamento, mas o saldo do próprio dia continua válido.
+- **O banco entrega totais, não linhas.** `movementTotals` agrupa por conta, dia e tipo para as séries; `accountBalance` (detalhe da conta), `overview` e o saldo de partida do fluxo de caixa usam `finance/account-balance.ts`, um agregado `SUM(CASE kind …)` com **uma linha por conta** e `day <= hoje`. É o que tirou o saldo da conta corrente de 24–32 ms para 13–15 ms (medição 5.5/7.6).
+- **Patrimônio líquido** é Σ dos saldos das contas ativas, com o cartão entrando **negativo** (a dívida); a série é mensal, no máximo 60 meses, numa varredura só. **Investimento** não tem cotação: "Atualizar saldo" grava um `adjustment` com a diferença, que muda o saldo e o patrimônio mas não conta como receita nem despesa nos painéis.
+- **Categorias**: dois níveis, `kind` do filho igual ao da mãe, e apagar categoria com lançamentos exige `moveTo`. A exclusão também move os **orçamentos** e as **recorrências** que apontavam para ela (SEG-5-06); apagar conta usada por recorrência é recusado com a sugestão de arquivar.
+
+### Lançamentos: centavos inteiros, transferência numa linha, mês da fatura
+
+`finance_transactions` é a única tabela de movimento. Todo valor é `integer` em **centavos** (`amount_cents`), de 1 a `MONEY_MAX_CENTS` (R$ 999.999.999,99); só `adjustment` tem sinal e nunca é zero. O formulário lê reais com vírgula por `parseBrl` (texto, nunca `parseFloat`, uma implementação só para domínio e front), as parcelas dividem o total em partes iguais com o **resto na primeira** e as somas passam por `Number.isSafeInteger` a cada passo.
+
+- **Um lançamento, um tipo**: `income`, `expense`, `transfer` ou `adjustment`. Transferência é **uma linha** com `account_id` e `transfer_account_id`; categoria é obrigatória em receita/despesa, do mesmo `kind`, e proibida em transferência/ajuste. Outra conta de destino igual à origem é recusada.
+- **O status nasce no fuso do usuário**: `cleared` para hoje e passado, `planned` para o futuro; `auto_clear` é só o sinalizador do job. A data futura agendada é permitida e entra na projeção, não no saldo.
+- **Cartão**: cada compra grava o `statement_month` calculado por `finance/card.ts` (compra até o dia do fechamento, inclusive, cai na fatura que fecha no mês; depois, na seguinte). O mês é **calculado e gravado na escrita**, e mudar o fechamento vale para compras novas — as antigas ficam na fatura em que estavam, e a tela avisa (REV-5-14). Mover de fatura é edição explícita, uma parcela por vez.
+- **Parcelada**: despesa no cartão gera N linhas (até 48) com o mesmo `installment_group_id`, índices 1..N, todas no **mesmo dia** da compra e uma em cada fatura seguinte (`installmentMonths`). Editar "esta e as próximas" mantém o deslocamento de mês de cada parcela (REV-5-04), e o desfazer do grupo é um retrato só.
+- **Pagar a fatura** é uma transferência da conta pagadora para o cartão, com o `statement_month` da fatura, parcial permitida e **teto no que falta pagar** (SEG-5-05). O total da fatura desconta receita/estorno lançado no cartão, com piso zero (REV-5-22), e o mesmo número vale no serviço, na agenda e no horizonte.
+- Tags e anexos usam as tabelas genéricas das fases anteriores (até 5 anexos por lançamento); apagar o lançamento solta a referência do arquivo, e o desfazer devolve o blob.
+
+### Recorrências materializadas e assinaturas
+
+`finance_recurrences` guarda o **modelo do lançamento** (tipo, valor, conta, categoria, descrição, forma de pagamento) e a regra, reutilizando a gramática RRULE da fase 2 restrita a `WEEKLY`, `MONTHLY` (com `BYMONTHDAY`; dia 31 cai no último dia) e `YEARLY`, com `INTERVAL`, início e fim. Não há motor novo.
+
+- A ocorrência é **virtual** até o dia dela: aparece no calendário, no fluxo de caixa futuro e no painel de Assinaturas, mas não é linha. No dia, o job `finance.materialize` a transforma em lançamento `planned` (ou `cleared` quando a recorrência pede "efetivar automaticamente"), ligado por `recurrence_id` e `occurrence_day`. O índice único parcial `(recurrence_id, occurrence_day)` é a idempotência; o job roda também na abertura do cofre.
+- **A materialização usa o lote** de `FinanceTransactionsService.createMany`: conta e categoria são lidas uma vez por recorrência, o teto da soma é conferido no fim e o gancho de orçamento é chamado **uma vez por categoria × mês da rodada**, não linha a linha (REV-5-06). Cada linha criada grava a própria atividade, e é isso que ainda custa 13,5 consultas por ocorrência (medição 7.8). O orçamento de 500 candidatos por rodada e o cursor no `payload_json` são os mesmos do horizonte de lembretes (SEG-2-01).
+- **Pausar, retomar e pular**: pausar não materializa nada; a ocorrência do próprio dia continua visível e as seguintes somem. Retomar grava o período pausado como **exceções**, então o atraso não vira lançamento. Pular valida que o dia é ocorrência, apaga o previsto daquele dia se ainda não foi efetivado e é idempotente.
+- **Aviso** antes do vencimento: `remind_days_before` (0–30, padrão 2) entra no horizonte de lembretes com `source = 'finance'`; efetivar antes cancela o aviso do dia. **Assinatura** é recorrência de despesa com `is_subscription`; o painel calcula a próxima cobrança e o custo mensal e anual equivalentes (semanal × 52, mensal × 12 ÷ intervalo, anual × 1 ÷ intervalo), com o total anual conferido em inteiro seguro.
+
+### Orçamento versionado, alertas e painéis
+
+`finance_budgets` guarda o orçamento por **categoria de despesa**: um padrão que vale de `start_month` em diante e um ajuste opcional de um mês (`month` nulo é o padrão). O padrão é **versionado**: definir um valor novo cria/atualiza a linha viva e recolhe a versão que valia antes como uma linha com `deleted_at` preenchido, então os meses anteriores mantêm o orçado que tinham (REV-5-05). O histórico é lido junto (`or(deleted_at is null, month is null)`), e o desfazer genérico devolve `startMonth`/valor sem apagar o histórico.
+
+- A regra do orçado efetivo, do progresso e dos limiares mora em `finance/budgets.ts`: o ajuste do mês vence; entre padrões, vale o `start_month` mais recente que já começou. O serviço só publica o que o módulo calculou (REV-5-21).
+- Gasto da categoria no mês = despesas efetivadas **e previstas** da categoria e das subcategorias, contadas no **mês da fatura** (`statement_month`, senão o mês do dia). A parcela de cartão conta no mês em que é cobrada, não no da compra.
+- **Alertas** em 80 % e 100 %, no máximo um por categoria, mês e limiar (`finance_budget_alerts`, único), gerados na escrita: o serviço de lançamentos, o lote da recorrência e o lote da importação chamam o mesmo gancho `onExpenseChanged`, ligado em `createServices` a `financeBudgets.checkBudgetAlerts` (REV-5-06/07). Limiares são comparação inteira (`spent * 100 >= budget * threshold`), sem percentual fracionário.
+- **Os seis painéis** vivem em `finance/reports.ts`, puros: gastos por categoria (subcategoria agrupada na mãe, com detalhe), receita × despesa (12 meses, sem transferência nem ajuste), evolução do patrimônio (até 60 meses), projeção do mês (efetivado + previstos + ocorrências até o fim, com a despesa variável projetada pela média diária dos últimos 3 meses), maiores gastos (10) e fluxo de caixa futuro (90 ou 365 dias: previstos, recorrências e vencimentos de fatura). `GET /finance/overview` compõe a visão geral numa chamada, lendo movimentos e mês **uma vez** e as faturas de todos os cartões em duas consultas (REV-5-13).
+
+### Meta financeira (fonte `finance`)
+
+A fase 4 deixou o registro de fontes de meta aberto (I10 do ADR 0012); a fase 5 acrescenta a fonte `finance` sem mudar rota, cálculo ou tela de meta. `goals.finance_metric` é `balance` ou `saved`, e as contas ligadas ficam em `goal_finance_accounts` (único por par). Meta financeira só pode ser `numeric`, com unidade "R$" fixa; a fonte converte centavos para reais, então percentual, ritmo, projeção e status continuam os de `goals/progress.ts`.
+
+- **`balance`**: saldo somado das contas escolhidas **hoje** (ou no dia do arquivamento, quando a conta já foi arquivada); a série é o saldo no fim de cada dia com movimento, desde `start_day`.
+- **`saved`**: quanto entrou líquido nessas contas desde `start_day` — útil quando a conta já tinha dinheiro antes da meta.
+- **Leitura em lote**: `readMany` resolve todas as metas de uma vez (contas + os dois lados das transferências), sem N+1; conta apagada fica fora do cálculo e a saída marca `financeAccountWarning`, que a tela mostra como o "hábito removido" da fase 4. A conta arquivada congela o valor no dia do arquivamento.
+
+### Limites e custo
+
+| Limite                                 | Valor                          | Resposta      |
+| -------------------------------------- | ------------------------------ | ------------- |
+| Contas / categorias / recorrências     | 50 / 200 / 300                 | `409`         |
+| Lançamentos por usuário                | 200 000                        | `409`         |
+| Parcelas por compra                    | 48                             | `400`         |
+| Anexos por lançamento                  | 5                              | `409`         |
+| Linhas por importação                  | 10 000 (e 5 MB)                | `409` / `413` |
+| Faturas por consulta                   | 24                             | `400`         |
+| Patrimônio / fluxo / receita × despesa | 60 meses / 365 dias / 12 meses | `400`         |
+| Maiores gastos                         | 10                             | `400`         |
+
+O teto de um **valor** é R$ 999.999.999,99 em centavos inteiros; o de uma **soma** é `Number.MAX_SAFE_INTEGER`, conferido na escrita (`assertSumsSafe`, `409`) e na leitura (`addCents`, erro fechado). Estourar um teto de quantidade responde `409`, como na fase 4; janela fora da faixa responde `400` de validação. Saldos e painéis não carregam lançamento por lançamento: são `SUM ... GROUP BY` nos índices da 0011/0012, e a lista pagina por cursor. A exportação CSV é a exceção: lê o filtro inteiro numa consulta, limitada ao teto de 200 000 lançamentos, e monta o arquivo em memória.
+
+### Importação CSV/OFX com prévia por token e exportação
+
+Fluxo em três passos, sem biblioteca nova:
+
+1. **Envio** do arquivo para uma conta escolhida (≤ 5 MB, ≤ 10 000 linhas). O servidor decodifica UTF-8 com fallback para Windows-1252, lê o CSV (RFC 4180, separador e decimal detectados, data `DD/MM/AAAA` ou `AAAA-MM-DD`) ou o OFX 1.x/2.x por leitor próprio que ignora DTD, entidade externa e instrução de processamento. O arquivo **não é gravado**, em claro nem cifrado; o nome saneado é o único texto que vai para o lote.
+2. **Prévia em memória, ligada à sessão.** O resultado vive 15 minutos num `Map` do processo, preso ao `userId` **e** ao `sessionId`, com token aleatório de 256 bits; há no máximo 3 prévias por sessão e 20 no processo. Token desconhecido/expirado responde `409 invalid_state`; de outra sessão ou dono, `404`. Conta arquivada é recusada já na prévia (REV-5-23). A prévia devolve o mapeamento aplicado, para a tela não reenviar outro.
+3. **Confirmação** grava lote e lançamentos numa transação, com `import_batch_id`; duplicado **certo** (FITID repetido na conta, inclusive dentro do arquivo) nunca entra, e o **provável** (mesmo dia, valor e descrição normalizada) entra só quando marcado. A categoria é sugerida pela última usada para a mesma descrição normalizada e do mesmo tipo, numa varredura de no máximo 5 000 linhas. **Desfazer a importação** apaga o lote inteiro com retrato próprio.
+
+**Exportar CSV** gera no servidor, com BOM, `;`, decimal vírgula e CRLF (abre no Excel em português); toda célula de texto do usuário que comece com `=`, `+`, `-`, `@`, tab ou CR recebe `'` na frente, e a coluna de valor é gerada a partir dos centavos (documentadamente não neutralizada, para o Excel somar). A resposta é download com `Content-Disposition: attachment`, `nosniff` e `no-store`.
+
+### Serviços, ganchos e jobs
+
+| Peça                                                  | O que faz                                                                                                                                                                                          |
+| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `FinanceAccountsService` / `FinanceCategoriesService` | contas com saldo, arquivar/desarquivar, ajuste; árvore de categorias, `moveTo` e semeadura padrão                                                                                                  |
+| `FinanceTransactionsService`                          | lista por cursor `(day, created_at, id)`, criação com parcelas e fatura, edição `one`/`following`, `clear`, `payStatement`, `statement`/`statements`, exportação CSV e o lote interno `createMany` |
+| `FinanceRecurrencesService`                           | CRUD, pausa/retomada, pular, `materializeDue` (job e abertura do cofre) e `subscriptions`                                                                                                          |
+| `FinanceBudgetsService` / `FinanceReportsService`     | painel do mês, padrão versionado, ajuste do mês, alertas; um método por painel e a visão geral                                                                                                     |
+| `FinanceImportService`                                | `preview`, `commit`, `undoBatch` e a prévia em memória                                                                                                                                             |
+| `finance-jobs.ts`                                     | job diário `finance.materialize`, com orçamento de candidatos e cursor                                                                                                                             |
+
+Toda escrita de usuário passa por `Core.mutate`, com atividade e desfazer; a atividade de lançamento tem tipo próprio (`finance_transaction_edit`) e retrato de lançamentos, anexos e tags. A materialização e a importação usam `Core.transaction` (ADR 0008), e a semeadura preguiçosa de categorias também. O fuso do usuário entra por parâmetro em todo cálculo de dia e de mês; nenhum serviço lê o relógio por conta própria.
+
+### Migração 0011 e o índice da 0012
+
+`packages/db/drizzle/0011_finance.sql` cria as oito tabelas (`finance_accounts`, `finance_categories`, `finance_transactions`, `finance_recurrences`, `finance_budgets`, `finance_import_batches`, `finance_budget_alerts`, `goal_finance_accounts`) com os `CHECK` das listas fechadas e os índices parciais do contrato — `(user_id, account_id, day)`, `(user_id, transfer_account_id, day)`, `(user_id, day)`, `(user_id, category_id, day)`, `(user_id, account_id, statement_month)`, `(user_id, installment_group_id)`, além dos únicos de recorrência, FITID e orçamento. A mesma migração **reconstrói `goals`** para acrescentar `finance_metric` ao `CHECK` de `source`, copiando a tabela e recriando `goal_checkins`/`goal_milestones` sem perder ids nem revisões, com o backup `pre_migration` de sempre.
+
+`0012_finance_transactions_indexes.sql` acrescenta **um** índice, sem tocar em tabela nem em dado: `finance_transactions_list_idx (user_id, day, created_at, id, kind, status, amount_cents, account_id, transfer_account_id) WHERE deleted_at is null`. Ele cobre os totais do filtro e serve a ordem `day desc, created_at desc, id desc` ao contrário, e é o que levou a lista de 5 anos de 58–118 ms para 18–26 ms (medição 7.3). `migrate.test.ts` aplica 0011 e 0012 sobre um banco 0010 com metas das três fontes, check-ins e marcos, e confere contagens, ids, revisões e chaves estrangeiras.
+
+### API e fiação do servidor
+
+`apps/server/src/routes/{finance,finance-transactions,finance-planning,finance-import}.ts`, registrados em `app.ts` depois dos middlewares de segurança. Nenhuma rota fala com banco: todas chamam o serviço, que filtra por `user_id`, confere `baseRevision` (409 com `details.currentRevision`) e responde `404` para referência de outro dono.
+
+| Área         | Rotas                                                                                                                                                                          |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Contas       | `GET/POST /finance/accounts`, `PUT /finance/accounts/order`, `GET/PATCH/DELETE /finance/accounts/:id`, `POST …/:id/{archive,unarchive,adjust}`                                 |
+| Categorias   | `GET/POST /finance/categories`, `PUT /finance/categories/order`, `PATCH/DELETE /finance/categories/:id?moveTo=`                                                                |
+| Lançamentos  | `GET/POST /finance/transactions`, `GET /finance/transactions/export.csv`, `GET /finance/transactions/:id`, `PATCH/DELETE /finance/transactions/:id?scope=`, `POST …/:id/clear` |
+| Cartão       | `GET /finance/cards/:id/statements?from=&to=`, `GET /finance/cards/:id/statements/:month`, `POST /finance/cards/:id/statements/:month/pay`                                     |
+| Recorrências | `GET/POST /finance/recurrences`, `GET/PATCH/DELETE /finance/recurrences/:id`, `POST …/:id/{pause,resume,skip}`, `GET /finance/subscriptions`                                   |
+| Orçamento    | `GET /finance/budgets/:month`, `PUT /finance/budgets/default/:categoryId`, `PUT /finance/budgets/:month/:categoryId`                                                           |
+| Painéis      | `GET /finance/reports/{categories,income-expense,net-worth,month-projection,top-expenses,cash-flow}`, `GET /finance/overview`                                                  |
+| Importação   | `POST /finance/imports/preview` (multipart), `POST /finance/imports/commit`, `DELETE /finance/imports/:id`                                                                     |
+
+Os contratos são `packages/contracts/src/{finance,finance-import}.ts`, com listas fechadas (`FINANCE_ACCOUNT_KINDS`, `FINANCE_TRANSACTION_KINDS`, `FINANCE_PAYMENT_METHODS`, `FINANCE_STATUSES`, `FINANCE_STATEMENT_STATES`, `GOAL_FINANCE_METRICS`) e tetos em `LIMITS`. Nenhum campo calculado (saldo, estado de fatura, progresso, `revision` de saída) é aceito na entrada: os schemas são `strictObject` e o teste de rota manda os calculados para esperar `400`. No front, `apps/web/src/api/finance*.ts` e os hooks usam as chaves `['finance']`, `['agenda']` e `['goals']`; a área `/financas` é um bloco lazy próprio com as oito rotas da 7.1.
+
+**A tela nunca recalcula.** Saldo de conta, patrimônio, total e estado de fatura, gasto e progresso do orçamento, percentual e projeção da meta, totais do filtro e cada ponto dos painéis chegam prontos do servidor; a tela formata e, no máximo, faz uma subtração de exibição ("falta pagar" = total − pago). A regra vale para o saldo de partida do fluxo de caixa e para o patrimônio da tela de contas, que consome `overview.netWorthCents` em vez de somar saldos (REV-5-12). Os valores em reais passam por um leitor único (`parseBrl` do contrato) e o fuso do usuário é o mesmo em todas as telas (REV-5-10/11).
+
+### Integração (I1–I10)
+
+| Id  | Como está no código                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| I1  | Provedor `agenda/providers/finance.ts`: três origens de dia inteiro com `kind = 'bill'` — ocorrência virtual de recorrência, lançamento previsto e vencimento de fatura (o que **falta pagar**, com estorno abatendo). Ocorrência já materializada não duplica a virtual; efetivada sai do feed. A barra lateral tem a fonte "Finanças", que nasce **ligada** (`hiddenSources` vazio por padrão); quem desliga grava a escolha, e o clique no chip abre o mesmo destino da Agenda. |
+| I2  | Horizonte de lembretes com `source = 'finance'`: ocorrência e fatura com `remind_days_before` (2 por padrão), aviso no sino; efetivar antes suprime o aviso do dia.                                                                                                                                                                                                                                                                                                                |
+| I3  | Fonte `finance` no registro de metas (ADR 0012): `balance` (saldo somado das contas escolhidas, conta arquivada congelada no dia) e `saved` (entrada líquida desde `start_day`), com `readMany` em lote e aviso `financeAccountWarning`. A tela de meta ganhou a fonte, a métrica e o seletor de contas (REV-5-02).                                                                                                                                                                |
+| I4  | `page_id` em conta, lançamento e recorrência, conferido como do mesmo dono em criação e edição; o painel da nota lista os três; purgar a nota desliga o vínculo.                                                                                                                                                                                                                                                                                                                   |
+| I5  | Busca e paleta: documento do lançamento é descrição + nota, o da conta e o da recorrência, a descrição; "Novo lançamento" abre o diálogo rápido.                                                                                                                                                                                                                                                                                                                                   |
+| I6  | Tags genéricas nos lançamentos, com filtro por tag na lista e leitura em lote.                                                                                                                                                                                                                                                                                                                                                                                                     |
+| I7  | Anexo de comprovante pelos arquivos cifrados da fase 1; `file-refs.ts` conta o anexo vivo e apagar o lançamento solta a referência.                                                                                                                                                                                                                                                                                                                                                |
+| I8  | Atividade e desfazer em toda escrita (lançamento, grupo de parcelas, lote importado, recorrência, orçamento, conta e categoria), com tipos e rótulos próprios em `ACTIVITY_ENTITY_TYPES` (REV-5-15).                                                                                                                                                                                                                                                                               |
+| I9  | Exportação/backup genéricos levam as oito tabelas; a importação confere dono e limites de cada linha, inclusive `csv_mapping` e `rrule` no schema fechado (SEG-5-04).                                                                                                                                                                                                                                                                                                              |
+| I10 | Alertas de orçamento no sino, avaliados na escrita pelos três caminhos que criam despesa (rota, recorrência, importação).                                                                                                                                                                                                                                                                                                                                                          |
+
+**Jobs e abertura.** `finance.materialize` roda no agendador e na abertura do cofre, porque o app pode ter ficado fechado em dias de vencimento. A rodada tem orçamento de 500 candidatos e retoma pelo cursor gravado no `payload_json`. Erro de recorrência (conta ou categoria apagada, regra corrompida) não derruba a rodada: o `warn` leva só o id.
+
+### Desempenho (números finais)
+
+Medição em `docs/medicoes/fase-5.md` (seção 7, depois das correções `9eb3880`, `0dd1339`, `aa9f705` e `ae7d40d`), cofre temporário com 50 000 lançamentos em 5 anos e as rotas por `app.request` (pilha real), 200 leituras por variante:
+
+| Cenário                                               | Meta do contrato | Resultado final                                         |
+| ----------------------------------------------------- | ---------------- | ------------------------------------------------------- |
+| `GET /finance/transactions`, mês, 1ª página e meio    | p95 < 50 ms      | **3,3–4,4 ms**                                          |
+| `GET /finance/transactions`, 5 anos, 1ª página e meio | p95 < 50 ms      | **18,0–25,8 ms** (era 58–118 ms)                        |
+| `GET /finance/overview`                               | p95 < 150 ms     | **63,5–86,7 ms** (era 608–699 ms)                       |
+| `GET /finance/reports/net-worth`, 60 meses            | p95 < 150 ms     | **80,4–82,5 ms**                                        |
+| `GET /finance/reports/month-projection`               | p95 < 150 ms     | **15,3–20,2 ms** (era 364–495 ms)                       |
+| `GET /finance/reports/cash-flow`, 90 e 365 dias       | p95 < 150 ms     | **59,9–73,3** e **84,1–89,7 ms**                        |
+| `GET /finance/accounts/:id`                           | p95 < 20 ms      | **13,2–15,0 ms** na corrente e **2,9–3,8 ms** no cartão |
+| Prévia de importação, 10 000 linhas                   | < 2 s            | **112–141 ms** (máximo)                                 |
+
+`materializeDue` com 20 recorrências e um ano de atraso caiu de 83–95 s para **2,9–3,3 s** com o lote (`9eb3880`); ainda custa 13,5 consultas por ocorrência por causa da atividade de cada linha. `top-expenses` é o único painel sem folga (111–138 ms, p99 de 150,36 ms na rodada 2) porque ordena por `amount_cents` sem índice. A busca textual `q` na lista de 5 anos ficou em **~212 ms**, o item mais caro, porque `LIKE '%texto%'` não usa índice.
+
+### Divergências entre o contrato e o código
+
+Onde os dois divergem, vale o código (e o registro):
+
+- **A migração de índice é a `0012`, não a `0011`.** O contrato 3.1 previa só a `0011`; as tabelas e a reconstrução de `goals` ficaram nela, e o índice de cobertura da lista entrou na `0012`, na mesma série de migrações, com backup `pre_migration`.
+- **A semeadura das categorias padrão é preguiçosa, não dentro da migração.** A 3.3 pedia o `INSERT` na `0011`; o código semeia na criação do cofre e na primeira leitura de um usuário que nunca teve categoria (REV-5-19, aceito — ver limitações).
+- **O histórico do padrão de orçamento é linha recolhida, não tabela de versões.** A 2.6 não fixava o desenho; o código usa `deleted_at` na própria `finance_budgets` (REV-5-05).
+- **Os tetos respondem `409`**, como na fase 4, inclusive o estouro da soma (`SUM_OVERFLOW_MESSAGE`); a soma acima do inteiro seguro é recusada na escrita e, se um dado antigo já a produzir, a leitura responde erro fechado em vez de um número errado (SEG-5-03/09).
+- **O multipart existe só na prévia do extrato.** `contentTypeGuard` e `bodyLimit` abrem uma exceção estreita para `POST /api/v1/finance/imports/preview`, com teto próprio (`FINANCE_IMPORT_MAX_BYTES + 1 MiB`); as outras rotas continuam só JSON e o upload de anexos continua com 50 MiB (SEG-5-01).
+- **A fonte "Finanças" do calendário nasce ligada** (`hiddenSources` vazio no cofre novo), ao contrário de "Hábitos", que tem preferência própria fora da grade (`habitsInGrid`). Quem desliga grava a escolha e continua desligado; o teste de regressão prende o padrão (QA-5-06).
+
+### Limitações conhecidas da fase 5
+
+- **Categorias padrão semeadas sob demanda** (REV-5-19, aceito). A migração `0011` não semeia; um cofre migrado e aberto por um cliente que só chame `POST /finance/transactions`, o backup ou a exportação vê a área sem o conjunto padrão até a primeira leitura de `GET /finance/categories`. O efeito é de estado de partida (a tela semeia antes de mostrar), e o teste de migração confere a tabela, não a semeadura.
+- **O histórico do padrão de orçamento é guardado em linhas com `deleted_at`.** Cada mudança de valor deixa uma linha recolhida na própria `finance_budgets`; o histórico não tem tela, cresce uma linha por versão e entra na exportação/backup como qualquer linha. O desfazer devolve o `startMonth`/valor da linha viva sem apagar o histórico.
+- **Busca textual na lista de 5 anos em ~212 ms, sem meta de contrato.** O `LIKE '%texto%'` em `description`/`note` não usa índice; com o índice da `0012`, o resto do caminho ficou barato e o `LIKE` passou a dominar. A sugestão é usar o documento de busca (`syncTransactionSearch`) ou FTS5/trigram, não aplicada nesta fase.
+- **`top-expenses` passa sem folga** (111–138 ms contra 150): ordena ~49 mil despesas por `amount_cents` sem índice nessa coluna. Uma janela padrão menor ou um índice parcial fechariam; ficou registrado.
+- **`materializeDue` ainda grava uma atividade por linha.** O lote derrubou o custo por ocorrência de 344–393 ms para 12–14 ms e as consultas de 23 para 13,5; uma entrada por rodada levaria a ~2, mas a atividade por linha é o que o desfazer genérico usa.
+- **O QA no Chrome não refez os roteiros depois das correções.** Os achados QA-5-01 a QA-5-09 estão corrigidos no código (`7ce0997`, `444b3f3`) e cobertos por teste de tela/rota; a rodada de QA vale para os commits anteriores.
+- **Leitor de tela real, larguras intermediárias (768–1024 px), Firefox/Edge/Safari** não foram medidos; o QA cobriu 1280 e 360 px no Chrome, claro e escuro.
+- **A automação e2e de Finanças e as baselines visuais** não fazem parte desta documentação; o critério de pronto foi percorrido no QA manual.
+
 ## Desenvolvimento
 
 - `npm run dev` sobe o servidor e o Vite; abra `http://cupula.localhost:5173`. O proxy reescreve `Host` para `cupula.localhost:<porta da API>` e só troca o `Origin` do próprio front.

@@ -77,9 +77,13 @@ import { userTimeZone } from './settings.ts';
  * retomada. É a regra que o contrato pede para documentar em 2.5.
  *
  * Toda escrita de recorrência passa por `Core.mutate` com atividade e desfazer (I8). A
- * materialização em si é efeito de sistema: usa `Core.transaction`, sem entrada de atividade
- * própria — os lançamentos criados têm a deles, dados pelo serviço de lançamentos. Nenhum
- * valor, descrição ou nome de conta vai para log.
+ * materialização é efeito de sistema: o lote de uma recorrência chama `createMany` do serviço
+ * de lançamentos, que abre **uma** `Core.transaction` para o lote inteiro. Ali dentro, conta e
+ * categoria são lidas uma vez, cada lançamento criado grava a **própria** atividade e o
+ * documento de busca, o teto da soma é conferido no fim e o gancho de orçamento é chamado uma
+ * vez por categoria × mês da rodada. O único parcial `(recurrence_id, occurrence_day)` segue
+ * sendo a idempotência: uma corrida com outra execução volta e tenta dia a dia, contando como
+ * conflito só o par que a outra gravou. Nenhum valor, descrição ou nome de conta vai para log.
  */
 
 const MISSING_MESSAGE = 'Recorrência não encontrada.';
