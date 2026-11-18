@@ -35,6 +35,8 @@ const HOUR = 60 * 60 * 1_000;
 const EVENT_ID = '0199c0de-0000-7000-8000-000000000001';
 const TASK_ID = '0199c0de-0000-7000-8000-000000000002';
 const CALENDAR_ID = '0199c0de-0000-7000-8000-0000000000aa';
+/** Fuso do usuário nos testes; o mesmo dos fixtures, e explícito porque o adaptador exige. */
+const TZ = 'America/Sao_Paulo';
 
 const timed: AgendaOccurrence = {
   kind: 'event',
@@ -146,7 +148,13 @@ describe('adaptador AgendaOccurrence ⇄ EventInput (7.3)', () => {
     expect(firstDayOf(1.5)).toBe(0);
 
     const week = render(
-      <CalendarSurface items={items} view="week" date="2026-11-15" weekStartsOn={0} />,
+      <CalendarSurface
+        items={items}
+        timeZone={TZ}
+        view="week"
+        date="2026-11-15"
+        weekStartsOn={0}
+      />,
     );
     const headers = [...week.container.querySelectorAll('.fc-col-header-cell')].map(
       (cell) => cell.textContent,
@@ -166,7 +174,13 @@ describe('adaptador AgendaOccurrence ⇄ EventInput (7.3)', () => {
 
     // `weekStartsOn = 1`: a mesma semana começa na segunda (9/11), não no domingo.
     const mondayFirst = render(
-      <CalendarSurface items={items} view="week" date="2026-11-15" weekStartsOn={1} />,
+      <CalendarSurface
+        items={items}
+        timeZone={TZ}
+        view="week"
+        date="2026-11-15"
+        weekStartsOn={1}
+      />,
     );
     const firstHeader = mondayFirst.container.querySelector('.fc-col-header-cell')?.textContent;
     expect(firstHeader).toContain('seg');
@@ -178,7 +192,9 @@ describe('adaptador AgendaOccurrence ⇄ EventInput (7.3)', () => {
     // Com `height: '100%'` o FullCalendar media o pai (sem altura) e desenhava `.fc` com 0 px.
     expect(CALENDAR_GRID_HEIGHT).toBe('auto');
 
-    const view = render(<CalendarSurface items={items} view="month" date="2026-11-15" />);
+    const view = render(
+      <CalendarSurface items={items} timeZone={TZ} view="month" date="2026-11-15" />,
+    );
     const grid = view.container.querySelector<HTMLElement>('.fc');
     expect(grid).not.toBeNull();
     // A grade não pede 100% de um pai que não define altura.
@@ -291,7 +307,13 @@ describe('adaptador AgendaOccurrence ⇄ EventInput (7.3)', () => {
     vi.stubGlobal('fetch', fetchSpy);
 
     const view = render(
-      <CalendarSurface items={items} view="month" date="2026-11-15" onEventClick={() => {}} />,
+      <CalendarSurface
+        items={items}
+        timeZone={TZ}
+        view="month"
+        date="2026-11-15"
+        onEventClick={() => {}}
+      />,
     );
     expect(view.container.querySelectorAll('.fc-event').length).toBeGreaterThanOrEqual(3);
     expect(toEventInputs(items)).toHaveLength(3);
@@ -301,7 +323,7 @@ describe('adaptador AgendaOccurrence ⇄ EventInput (7.3)', () => {
 
 describe('spike P1: o <style> que o FullCalendar injeta', () => {
   it('é um único elemento, vazio: o CSS entra por CSSOM, não por texto', () => {
-    render(<CalendarSurface items={items} view="month" date="2026-11-15" />);
+    render(<CalendarSurface items={items} timeZone={TZ} view="month" date="2026-11-15" />);
     const styles = document.querySelectorAll('style[data-fullcalendar]');
     expect(styles).toHaveLength(1);
     const element = styles[0] as HTMLStyleElement;
@@ -317,7 +339,9 @@ describe('spike P1: o <style> que o FullCalendar injeta', () => {
 
   it('nenhum elemento usa a fonte de ícones e o @font-face sai da folha (QA-2-13)', () => {
     for (const view of ['month', 'week', 'day', 'agenda'] as const) {
-      const rendered = render(<CalendarSurface items={items} view={view} date="2026-11-15" />);
+      const rendered = render(
+        <CalendarSurface items={items} timeZone={TZ} view={view} date="2026-11-15" />,
+      );
       // A CSP do app é `font-src 'self'`: o `@font-face` com `data:` não pode existir, que
       // é o que fazia o Chrome pedir a fonte e acusar violação no console.
       expect(rules().filter((rule) => rule.startsWith('@font-face'))).toEqual([]);
@@ -330,7 +354,7 @@ describe('spike P1: o <style> que o FullCalendar injeta', () => {
   });
 
   it('o hash do texto do elemento é o que a CSP publica (S14)', () => {
-    render(<CalendarSurface items={items} view="month" date="2026-11-15" />);
+    render(<CalendarSurface items={items} timeZone={TZ} view="month" date="2026-11-15" />);
     const text = styleElement()?.textContent ?? '';
     const hash = `sha256-${createHash('sha256').update(text, 'utf8').digest('base64')}`;
     expect(hash).toBe('sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=');
@@ -341,22 +365,24 @@ describe('spike P1: o <style> que o FullCalendar injeta', () => {
   });
 
   it('o texto das regras é o mesmo entre montagens, visões e builds', () => {
-    const view = render(<CalendarSurface items={items} view="month" date="2026-11-15" />);
+    const view = render(
+      <CalendarSurface items={items} timeZone={TZ} view="month" date="2026-11-15" />,
+    );
     const first = rules();
-    view.rerender(<CalendarSurface items={items} view="week" date="2026-11-15" />);
+    view.rerender(<CalendarSurface items={items} timeZone={TZ} view="week" date="2026-11-15" />);
     expect(rules()).toEqual(first);
-    view.rerender(<CalendarSurface items={items} view="day" date="2026-11-15" />);
+    view.rerender(<CalendarSurface items={items} timeZone={TZ} view="day" date="2026-11-15" />);
     expect(rules()).toEqual(first);
     view.unmount();
 
-    render(<CalendarSurface items={items} view="agenda" date="2026-11-15" />);
+    render(<CalendarSurface items={items} timeZone={TZ} view="agenda" date="2026-11-15" />);
     // Sem duplicar regra na remontagem: o elemento é reaproveitado, não recriado.
     expect(document.querySelectorAll('style[data-fullcalendar]')).toHaveLength(1);
     expect(rules()).toEqual(first);
   });
 
   it('as cores vêm por variável CSS; o style="" só carrega geometria', () => {
-    render(<CalendarSurface items={items} view="month" date="2026-11-15" />);
+    render(<CalendarSurface items={items} timeZone={TZ} view="month" date="2026-11-15" />);
     const all = rules();
     // A paleta do design system sobrescreve --fc-* (D2); aqui o dado é a variável.
     expect(all.filter((rule) => rule.includes('var(--fc-'))).toHaveLength(50);
@@ -377,6 +403,7 @@ describe('spike P1: o <style> que o FullCalendar injeta', () => {
     render(
       <CalendarSurface
         items={items}
+        timeZone={TZ}
         view="month"
         date="2026-11-15"
         editable
@@ -416,7 +443,9 @@ describe('spike P1: o <style> que o FullCalendar injeta', () => {
 
   it('as contagens da grade são as colunas e linhas de verdade (QA-2-14)', () => {
     const counts = (view: 'month' | 'week' | 'day') => {
-      const rendered = render(<CalendarSurface items={items} view={view} date="2026-11-15" />);
+      const rendered = render(
+        <CalendarSurface items={items} timeZone={TZ} view={view} date="2026-11-15" />,
+      );
       const table = rendered.container.querySelector('table.fc-scrollgrid');
       const result = {
         columns: Number(table?.getAttribute('aria-colcount')),
@@ -442,6 +471,7 @@ describe('spike P1: o <style> que o FullCalendar injeta', () => {
     const rendered = render(
       <CalendarSurface
         items={items}
+        timeZone={TZ}
         view="week"
         date="2026-11-15"
         eventLabel={() => label('10:00–11:00')}
@@ -460,6 +490,7 @@ describe('spike P1: o <style> que o FullCalendar injeta', () => {
     rendered.rerender(
       <CalendarSurface
         items={moved}
+        timeZone={TZ}
         view="week"
         date="2026-11-15"
         eventLabel={() => label('11:00–12:00')}
@@ -507,7 +538,12 @@ describe('QA-3-04: marca de espelhado no chip da grade', () => {
     'visão %s: só o evento do Google ganha a nuvem',
     (view) => {
       const rendered = render(
-        <CalendarSurface items={[timed, googleEvent]} view={view} date="2026-11-15" />,
+        <CalendarSurface
+          items={[timed, googleEvent]}
+          timeZone={TZ}
+          view={view}
+          date="2026-11-15"
+        />,
       );
       const marks = rendered.container.querySelectorAll('.fc-event [data-google-mark]');
       expect(marks).toHaveLength(1);
@@ -520,7 +556,9 @@ describe('QA-3-04: marca de espelhado no chip da grade', () => {
   );
 
   it('evento local não ganha a marca no chip', () => {
-    const rendered = render(<CalendarSurface items={[timed]} view="month" date="2026-11-15" />);
+    const rendered = render(
+      <CalendarSurface items={[timed]} timeZone={TZ} view="month" date="2026-11-15" />,
+    );
     expect(rendered.container.querySelectorAll('[data-google-mark]')).toHaveLength(0);
   });
 });

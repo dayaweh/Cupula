@@ -82,9 +82,9 @@ const GRID_THEME_CLASSES = [
   '[&_.fc-col-header-cell-cushion]:font-medium [&_.fc-col-header-cell-cushion]:text-ink-3',
   '[&_.fc-event]:rounded-sm [&_.fc-event]:text-2xs',
   '[&_.fc-more-link]:text-2xs',
-  // O FullCalendar 6.1.22 não aceita `eventTimeFormat` pelo adaptador e formata a hora em
-  // inglês ("9:00 AM"). A hora de parede em pt-BR vai no título do evento (abaixo) e a
-  // hora do próprio FullCalendar fica oculta — nenhum texto em inglês vaza para a grade.
+  // A grade recebe o fuso do usuário (QA-2-09), então a hora que o FullCalendar desenha é a
+  // mesma do título; ela fica oculta porque o título já traz a hora em pt-BR com o fuso de
+  // origem — repetir aqui duplicaria o horário no chip.
   '[&_.fc-event-time]:hidden',
 ].join(' ');
 
@@ -192,11 +192,10 @@ export function MonthView({
   const groups = useMemo(() => groupByDay(items, timeZone), [items, timeZone]);
   const days = useMemo(() => monthDays(date), [date]);
   /*
-   * A grade do FullCalendar só recebe título e geometria. A hora entra no título em pt-BR
-   * (o adaptador não expõe `eventTimeFormat`) e é a **hora do fuso do usuário** — a mesma em
-   * que o bloco é posicionado. Item de outro fuso leva a marca curta da origem ("· Lisbon"),
-   * então o rótulo e a posição concordam e a hora não parece local (QA-2-09). Dia inteiro não
-   * recebe prefixo.
+   * A grade do FullCalendar recebe o mesmo fuso do usuário (QA-2-09) e por isso posiciona o
+   * bloco na hora do título em pt-BR. Item de outro fuso leva a marca curta da origem
+   * ("· Lisbon"), então o rótulo e a posição concordam e a hora não parece local.
+   * Dia inteiro não recebe prefixo.
    */
   const gridItems = useMemo(
     () =>
@@ -371,6 +370,7 @@ export function MonthView({
               items={gridItems}
               view="month"
               date={date}
+              timeZone={timeZone}
               weekStartsOn={weekStartsOn}
               selectable={onCreate !== undefined}
               eventLabel={eventLabel}

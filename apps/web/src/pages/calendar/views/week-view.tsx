@@ -41,10 +41,9 @@ import { dayInstant, groupByDay } from './agenda-view.tsx';
  * - **360 px**: abaixo de `sm` a grade dá lugar à lista de dias (um bloco por dia), que é
  *   também a via de teclado; a visão de agenda segue como visão acessível oficial (7.6).
  *
- * O `timeGrid` do FullCalendar não aceita `eventTimeFormat` pelo adaptador, então a hora de
- * parede em pt-BR entra no título do bloco e a hora do FullCalendar fica oculta — nenhum
- * texto em inglês vaza dentro do evento. O eixo de horas da biblioteca continua em inglês
- * (`9 AM`); trocá-lo exige `slotLabelFormat` no adaptador, fora do escopo desta tarefa.
+ * O adaptador entrega o fuso do usuário ao FullCalendar (QA-2-09), então a hora que a
+ * biblioteca desenha é a mesma do título; ela fica oculta pelo CSS porque o título traz o
+ * intervalo em pt-BR com a marca do fuso de origem.
  */
 
 /* ---------- Datas de calendário ---------- */
@@ -481,6 +480,7 @@ export function TimeGridView({
               items={gridInputs}
               view={mode}
               date={date}
+              timeZone={timeZone}
               weekStartsOn={weekStartsOn}
               editable={drag.editable}
               selectable={onCreate !== undefined}

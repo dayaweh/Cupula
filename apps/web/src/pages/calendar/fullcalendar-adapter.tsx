@@ -31,6 +31,7 @@ import { AGENDA_KINDS } from '@cupula/contracts';
 import { useT } from '@cupula/i18n/react';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { stripInjectedIconFont } from './fullcalendar-font-guard.tsx';
+import { CALENDAR_TIME_ZONE_PLUGIN } from './fullcalendar-time-zone.ts';
 
 export {
   installIconFontRuleFilter,
@@ -65,6 +66,8 @@ export const CALENDAR_PLUGINS = [
   timeGridPlugin,
   listPlugin,
   interactionPlugin,
+  // Fuso do usuário de verdade na grade (QA-2-09): o core só conhece `local` e `UTC`.
+  CALENDAR_TIME_ZONE_PLUGIN,
 ] as const;
 
 /**
@@ -362,6 +365,12 @@ export interface CalendarSurfaceProps {
   readonly view: CalendarViewId;
   /** Data de referência no formato `AAAA-MM-DD`. */
   readonly date: string;
+  /**
+   * Fuso do usuário (Configurações, 3.6). A grade posiciona, formata a hora e nomeia o dia
+   * neste fuso — nunca no do navegador (QA-2-09): com o computador em outro fuso, a hora do
+   * título e o lugar do bloco precisam concordar.
+   */
+  readonly timeZone: string;
   /** `weekStartsOn` de Configurações (3.6); domingo como padrão. */
   readonly weekStartsOn?: number;
   readonly editable?: boolean;
@@ -384,14 +393,23 @@ export interface CalendarSurfaceProps {
 }
 
 /**
- * `AAAA-MM-DD` de uma data do calendário do FullCalendar. As datas de célula são meia-noite no
- * fuso do navegador; os getters locais devolvem o dia que a grade está desenhando.
+ * `AAAA-MM-DD` de uma data de célula da grade. O `data-date` que o FullCalendar escreve na
+ * célula já é o dia do fuso configurado; os getters do `Date` seriam os do navegador e
+ * trocariam o dia quando o computador estivesse em outro fuso (QA-2-09). O fallback cobre
+ * célula desabilitada: ali a marca é relógio de parede do fuso (UTC quando nomeado, local
+ * quando `local`).
  */
-function dateKeyOf(date: Date): string {
-  const year = String(date.getFullYear()).padStart(4, '0');
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
+
+function dateKeyOf(arg: Pick<DayCellMountArg, 'date' | 'el'>, timeZone: string): string {
+  const attribute = arg.el.getAttribute('data-date');
+  if (attribute !== null && DAY_KEY.test(attribute)) return attribute;
+  const date = arg.date;
+  const local = timeZone === 'local';
+  const year = local ? date.getFullYear() : date.getUTCFullYear();
+  const month = local ? date.getMonth() + 1 : date.getUTCMonth() + 1;
+  const day = local ? date.getDate() : date.getUTCDate();
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
 /** Nome acessível do evento na grade; `null` remove o atributo. */
@@ -408,6 +426,7 @@ export function CalendarSurface({
   items,
   view,
   date,
+  timeZone,
   weekStartsOn = 0,
   editable = false,
   selectable = false,
@@ -464,7 +483,7 @@ export function CalendarSurface({
   };
 
   const handleDayCellMount = (arg: DayCellMountArg): void => {
-    const day = dateKeyOf(arg.date);
+    const day = dateKeyOf(arg, timeZone);
     arg.el.setAttribute('role', 'gridcell');
     const elements = cellElements.current.get(day) ?? [];
     elements.push(arg.el);
@@ -532,6 +551,10 @@ export function CalendarSurface({
   const options: CalendarOptions = {
     plugins: [...CALENDAR_PLUGINS],
     locale: CALENDAR_LOCALE,
+    // Fuso do usuário (Configurações, 3.6 e QA-2-09). O core do FullCalendar só entende
+    // `local` e `UTC`; o plugin deste adaptador ensina o nome IANA, então a grade posiciona,
+    // formata e nomeia o dia no fuso configurado, mesmo com o computador em outro.
+    timeZone,
     initialView: FULLCALENDAR_VIEW[view],
     initialDate: date,
     firstDay: firstDayOf(weekStartsOn),
