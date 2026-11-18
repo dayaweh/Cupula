@@ -1,6 +1,12 @@
 import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CALENDAR_STYLE_HASH, CALENDAR_STYLE_HASHES, CONTENT_SECURITY_POLICY } from './security.ts';
+import {
+  CALENDAR_STYLE_HASH,
+  CALENDAR_STYLE_HASHES,
+  CONTENT_SECURITY_POLICY,
+  MAX_FINANCE_IMPORT_BODY_BYTES,
+  MAX_UPLOAD_BODY_BYTES,
+} from './security.ts';
 import { PDF_CONTENT_CSP, USER_CONTENT_CSP } from './routes/files.ts';
 import type { App } from './env.ts';
 import {
@@ -1072,6 +1078,17 @@ describe('fase 5: sessão e CSRF em finanças', () => {
     '/finance/transactions?from=2026-01-01&to=2026-01-31',
     '/finance/transactions/export.csv?from=2026-01-01&to=2026-01-31',
     '/finance/cards/01234567-89ab-7def-8123-456789abcdef/statements?from=2026-01&to=2026-01',
+    // Fase 5 (2.5, 2.6 e 2.8): recorrências, assinaturas, orçamento, painéis e visão geral.
+    '/finance/recurrences',
+    '/finance/subscriptions',
+    '/finance/budgets/2026-01',
+    '/finance/reports/categories?month=2026-01',
+    '/finance/reports/income-expense',
+    '/finance/reports/net-worth?from=2026-01&to=2026-06',
+    '/finance/reports/month-projection',
+    '/finance/reports/top-expenses?from=2026-01-01&to=2026-01-31',
+    '/finance/reports/cash-flow',
+    '/finance/overview',
   ];
   const WRITES: readonly (readonly [string, string])[] = [
     ['POST', '/finance/accounts'],
@@ -1084,6 +1101,14 @@ describe('fase 5: sessão e CSRF em finanças', () => {
     ['POST', '/finance/transactions/01234567-89ab-7def-8123-456789abcdef/clear'],
     ['DELETE', '/finance/transactions/01234567-89ab-7def-8123-456789abcdef'],
     ['POST', '/finance/cards/01234567-89ab-7def-8123-456789abcdef/statements/2026-01/pay'],
+    ['POST', '/finance/recurrences'],
+    ['PATCH', '/finance/recurrences/01234567-89ab-7def-8123-456789abcdef'],
+    ['DELETE', '/finance/recurrences/01234567-89ab-7def-8123-456789abcdef'],
+    ['POST', '/finance/recurrences/01234567-89ab-7def-8123-456789abcdef/pause'],
+    ['POST', '/finance/recurrences/01234567-89ab-7def-8123-456789abcdef/resume'],
+    ['POST', '/finance/recurrences/01234567-89ab-7def-8123-456789abcdef/skip'],
+    ['PUT', '/finance/budgets/default/01234567-89ab-7def-8123-456789abcdef'],
+    ['PUT', '/finance/budgets/2026-01/01234567-89ab-7def-8123-456789abcdef'],
   ];
 
   it('sem sessão, toda leitura responde 401 e não revela se a rota existe', async () => {
@@ -1105,5 +1130,92 @@ describe('fase 5: sessão e CSRF em finanças', () => {
         expect((await readError(response)).message).toBe('Requisição recusada.');
       }
     }
+  });
+});
+
+/**
+ * SEG-5-01 (fase 5, 6.1 e 6.3): o multipart é exceção **estreita**, só na prévia do extrato.
+ * As demais rotas de finanças continuam só em JSON; a prévia tem teto próprio (5 MB + a
+ * moldura do multipart), bem menor que os 50 MiB do upload de anexos, e não herda o teto de
+ * `/files` — nem o contrário.
+ */
+describe('fase 5: multipart só na prévia do extrato', () => {
+  const PREVIEW = `${API}/finance/imports/preview`;
+  const ACCOUNT = '01234567-89ab-7def-8123-456789abcdef';
+
+  function extratoForm(): FormData {
+    const form = new FormData();
+    form.set('accountId', ACCOUNT);
+    form.set('format', 'csv');
+    form.set(
+      'file',
+      new File(['Data;Descrição;Valor\n05/11/2026;Padaria;-45,90\n'], 'extrato.csv'),
+    );
+    return form;
+  }
+
+  it.each([`${API}/finance/transactions`, `${API}/finance/imports/commit`])(
+    'multipart em %s responde 415',
+    async (target) => {
+      const { app, cookie } = await signedIn();
+      const response = await call(app, target, {
+        method: 'POST',
+        cookie,
+        body: extratoForm(),
+      });
+      expect(response.status).toBe(415);
+      expect((await readError(response)).code).toBe('validation_error');
+    },
+  );
+
+  it('text/plain na prévia responde 415', async () => {
+    const { app, cookie } = await signedIn();
+    const response = await call(app, PREVIEW, {
+      method: 'POST',
+      cookie,
+      body: 'accountId=x',
+      headers: { 'Content-Type': 'text/plain' },
+    });
+    expect(response.status).toBe(415);
+    expect((await readError(response)).code).toBe('validation_error');
+  });
+
+  it('corpo acima de 5 MB + moldura responde 413 antes de ler', async () => {
+    const { app, cookie } = await signedIn();
+    const form = extratoForm();
+    const response = await call(app, PREVIEW, {
+      method: 'POST',
+      cookie,
+      body: form,
+      // Declarado acima do teto da prévia: o limite recusa sem consumir o corpo.
+      headers: { 'Content-Length': String(MAX_FINANCE_IMPORT_BODY_BYTES + 1) },
+    });
+    expect(response.status).toBe(413);
+    expect((await readError(response)).code).toBe('payload_too_large');
+  });
+
+  it('o upload de /files continua com o teto dele, não com o da prévia', async () => {
+    const { app, cookie } = await signedIn();
+    const form = new FormData();
+    form.set('file', new File(['x'], 'pequeno.txt'));
+
+    // Acima do teto da prévia e abaixo do teto de anexos: o upload aceita.
+    const fitsUpload = await call(app, `${API}/files`, {
+      method: 'POST',
+      cookie,
+      body: form,
+      headers: { 'Content-Length': String(MAX_FINANCE_IMPORT_BODY_BYTES + 1024) },
+    });
+    expect(fitsUpload.status).toBe(201);
+
+    // Acima do teto de anexos: recusado pelo limite do upload, não pelo da prévia.
+    const aboveUpload = await call(app, `${API}/files`, {
+      method: 'POST',
+      cookie,
+      body: form,
+      headers: { 'Content-Length': String(MAX_UPLOAD_BODY_BYTES + 1) },
+    });
+    expect(aboveUpload.status).toBe(413);
+    expect((await readError(aboveUpload)).code).toBe('payload_too_large');
   });
 });

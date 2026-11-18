@@ -10,6 +10,8 @@ import { registerCalendarRoutes } from './routes/calendars.ts';
 import { registerCoreRoutes } from './routes/core.ts';
 import { registerEventRoutes } from './routes/events.ts';
 import { registerFileRoutes } from './routes/files.ts';
+import { registerFinanceImportRoutes } from './routes/finance-import.ts';
+import { registerFinancePlanningRoutes } from './routes/finance-planning.ts';
 import { registerFinanceRoutes } from './routes/finance.ts';
 import { registerFinanceTransactionRoutes } from './routes/finance-transactions.ts';
 import { registerGoalRoutes } from './routes/goals.ts';
@@ -123,6 +125,13 @@ export function createApp(options: AppOptions): App {
   // `/finance/transactions/export.csv`) vêm antes das que recebem parâmetro.
   registerFinanceRoutes(app, deps);
   registerFinanceTransactionRoutes(app, deps);
+  // Fase 5 (2.5, 2.6, 2.8 e 5): recorrências e assinaturas, orçamento, os seis painéis e a
+  // visão geral. `PUT /finance/budgets/default/{categoryId}` vem antes de
+  // `/finance/budgets/{month}/{categoryId}`: `default` não é um mês.
+  registerFinancePlanningRoutes(app, deps);
+  // Fase 5 (2.9 e 5): importação de extrato CSV/OFX. A prévia é multipart; o commit e o
+  // desfazer são JSON. Nenhuma rota fala com o banco direto.
+  registerFinanceImportRoutes(app, deps);
 
   app.get('*', staticFiles(options.webDist ?? defaultWebDist()));
   return app;

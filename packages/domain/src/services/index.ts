@@ -34,6 +34,8 @@ import { createFinanceRecurrencesService } from './finance-recurrences.ts';
 import type { FinanceRecurrencesService } from './finance-recurrences.ts';
 import { createFinanceReportsService } from './finance-reports.ts';
 import type { FinanceReportsService } from './finance-reports.ts';
+import { createFinanceImportService } from './finance-import.ts';
+import type { FinanceImportService } from './finance-import.ts';
 import { createFinanceTransactionsService } from './finance-transactions.ts';
 import type { FinanceTransactionsService } from './finance-transactions.ts';
 import {
@@ -147,6 +149,8 @@ export interface Services {
   readonly financeBudgets: FinanceBudgetsService;
   /** Fase 5 (2.8 e 4.5): os seis painéis e a visão geral, calculados na leitura. */
   readonly financeReports: FinanceReportsService;
+  /** Fase 5 (2.9 e 4.5): importação de extrato CSV/OFX (prévia, commit e desfazer do lote). */
+  readonly financeImport: FinanceImportService;
   /**
    * Fase 3 (4.2): conexão, calendários remotos e desconexão do Google, mais a superfície do
    * motor que as rotas e a tela usam (`syncNow` com a trava de 10 s e `conflicts`).
@@ -314,9 +318,16 @@ export function createServices(core: Core, google?: GoogleServiceOptions): Servi
     }),
     // B3 (4.4 e 4.7): recorrências e assinaturas. A materialização é chamada pelo job e na
     // abertura do cofre. A B4 registra `financeBudgets` e `financeReports` logo depois.
-    financeRecurrences: createFinanceRecurrencesService(core),
+    // Materializar despesa avalia os alertas de orçamento, como a escrita do dono (REV-5-06).
+    financeRecurrences: createFinanceRecurrencesService(core, {
+      onExpenseChanged: (ctx, change) => financeBudgets.checkBudgetAlerts(ctx, change),
+    }),
     financeBudgets,
     financeReports: createFinanceReportsService(core),
+    // A importação grava despesas: avalia os alertas de orçamento depois do lote (REV-5-07).
+    financeImport: createFinanceImportService(core, {
+      onExpenseChanged: (ctx, change) => financeBudgets.checkBudgetAlerts(ctx, change),
+    }),
     // B1, B2, B5 e B3 (seções 4.2, 4.3, 4.4 e 4.6): calendários, eventos e o feed da agenda,
     // que é a única porta para "o que tem neste intervalo" e já nasce com as seis fontes.
     calendars: createCalendarsService(core),
@@ -510,6 +521,7 @@ export type {
   FinanceAccountsService,
   FinanceBudgetsService,
   FinanceCategoriesService,
+  FinanceImportService,
   FinanceRecurrencesService,
   FinanceReportsService,
   FinanceTransactionsService,

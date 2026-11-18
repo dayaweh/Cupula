@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Context, MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { routePath } from 'hono/route';
-import { MAX_FILE_BYTES } from '@cupula/contracts';
+import { FINANCE_IMPORT_MAX_BYTES, MAX_FILE_BYTES } from '@cupula/contracts';
 import { PayloadTooLargeError } from '@cupula/domain';
 import type { Logger } from '@cupula/domain';
 import { canonicalHost, canonicalOrigin, LEGACY_HOSTNAMES, LOOPBACK_HOST } from './config.ts';
@@ -15,6 +15,11 @@ type Middleware = MiddlewareHandler<AppEnv>;
 export const MAX_JSON_BYTES = 1024 * 1024;
 /** Teto do corpo do upload: o arquivo mais a moldura do multipart (limites, cabeçalhos, nome). */
 export const MAX_UPLOAD_BODY_BYTES = MAX_FILE_BYTES + 1024 * 1024;
+/**
+ * Teto do corpo da prévia de extrato (fase 5, 2.9 e 6.3): o arquivo de até 5 MB mais a moldura.
+ * Não reusa o teto de 50 MiB do upload de arquivos.
+ */
+export const MAX_FINANCE_IMPORT_BODY_BYTES = FINANCE_IMPORT_MAX_BYTES + 1024 * 1024;
 
 /**
  * Hash de CSP do `<style>` que o FullCalendar 6.1.22 injeta (contrato da fase 2, 6.5,
@@ -74,6 +79,19 @@ const MULTIPART_CONTENT_TYPE = /^multipart\/form-data\s*;/i;
 
 export function isUploadRequest(method: string, pathname: string): boolean {
   return method === 'POST' && pathname === `${API_PREFIX}/files`;
+}
+
+/**
+ * Única rota de finanças que aceita multipart: a prévia do extrato. As demais continuam só
+ * em JSON (exceção estreita, SEG-5-01).
+ */
+export function isFinanceImportPreviewRequest(method: string, pathname: string): boolean {
+  return method === 'POST' && pathname === `${API_PREFIX}/finance/imports/preview`;
+}
+
+/** Rotas que recebem multipart, cada uma com o seu teto. */
+function isMultipartRequest(method: string, pathname: string): boolean {
+  return isUploadRequest(method, pathname) || isFinanceImportPreviewRequest(method, pathname);
 }
 
 /**
@@ -287,7 +305,22 @@ export function bodyLimits(): Middleware {
       throw new PayloadTooLargeError('O arquivo passa do limite de 50 MiB.');
     },
   });
-  return (c, next) => (isUploadRequest(c.req.method, c.req.path) ? upload(c, next) : json(c, next));
+  const importPreview = bodyLimit({
+    maxSize: MAX_FINANCE_IMPORT_BODY_BYTES,
+    onError: () => {
+      throw new PayloadTooLargeError('O arquivo passa do limite de 5 MB.');
+    },
+  });
+  return (c, next) => {
+    const { method, path } = c.req;
+    if (isUploadRequest(method, path)) {
+      return upload(c, next);
+    }
+    if (isFinanceImportPreviewRequest(method, path)) {
+      return importPreview(c, next);
+    }
+    return json(c, next);
+  };
 }
 
 function declaresBody(headers: Headers): boolean {
@@ -311,7 +344,7 @@ export function contentTypeGuard(): Middleware {
     const { method } = c.req;
     if (isApiPath(c.req.path) && !SAFE_METHODS.has(method)) {
       const contentType = c.req.header('content-type');
-      if (isUploadRequest(method, c.req.path)) {
+      if (isMultipartRequest(method, c.req.path)) {
         if (contentType === undefined || !MULTIPART_CONTENT_TYPE.test(contentType)) {
           throw unsupportedMediaType('multipart/form-data');
         }
