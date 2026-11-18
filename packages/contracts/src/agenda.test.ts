@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   AGENDA_ICONS,
+  AGENDA_KINDS,
   AGENDA_LIMITS,
   AGENDA_MAX_INSTANT,
   AGENDA_SOURCE_IDS,
@@ -15,14 +16,29 @@ import {
 } from './index.ts';
 
 const ID = '01938f3e-7b2a-7c41-9d3e-5a1b2c3d4e5f';
+const OTHER_ID = '01938f3e-7b2a-7c41-9d3e-5a1b2c3d4e60';
 const DAY_MS = 24 * 60 * 60 * 1_000;
 const FROM = Date.UTC(2026, 10, 1);
 const TO = FROM + 31 * DAY_MS;
 
 describe('feed da agenda — listas fechadas', () => {
   it('as fontes e os ícones são as listas do contrato', () => {
-    expect(AGENDA_SOURCE_IDS).toEqual(['events', 'tasks', 'routines', 'reminders', 'habits']);
-    expect(AGENDA_ICONS).toEqual(['calendar-days', 'square-check', 'list-checks', 'alarm-clock']);
+    expect(AGENDA_SOURCE_IDS).toEqual([
+      'events',
+      'tasks',
+      'routines',
+      'reminders',
+      'habits',
+      'finance',
+    ]);
+    expect(AGENDA_ICONS).toEqual([
+      'calendar-days',
+      'square-check',
+      'list-checks',
+      'alarm-clock',
+      'wallet',
+    ]);
+    expect(AGENDA_KINDS).toEqual(['event', 'task', 'routine', 'reminder', 'habit', 'bill']);
     expect(AGENDA_LIMITS).toMatchObject({
       windowDays: 62,
       items: 1_000,
@@ -152,6 +168,37 @@ describe('ocorrência do feed (5.1)', () => {
         meta: { habitId: ID, value: 1.5, target: 3, unit: 'a'.repeat(25) },
       }).success,
     ).toBe(false);
+    // Vencimento de finanças (fase 5, I1): `bill` com a origem da cobrança no `meta`.
+    expect(
+      agendaOccurrenceSchema.safeParse({
+        ...occurrence,
+        kind: 'bill',
+        icon: 'wallet',
+        meta: {
+          billOrigin: 'recurrence',
+          recurrenceId: ID,
+          accountId: OTHER_ID,
+          amountCents: 150_000,
+          kind: 'expense',
+        },
+      }).success,
+    ).toBe(true);
+    expect(
+      agendaOccurrenceSchema.safeParse({
+        ...occurrence,
+        kind: 'bill',
+        icon: 'wallet',
+        meta: { billOrigin: 'generated', accountId: OTHER_ID, amountCents: 1, kind: 'expense' },
+      }).success,
+    ).toBe(false);
+    expect(
+      agendaOccurrenceSchema.safeParse({
+        ...occurrence,
+        kind: 'bill',
+        icon: 'wallet',
+        meta: { billOrigin: 'statement', accountId: OTHER_ID, amountCents: 0, kind: 'expense' },
+      }).success,
+    ).toBe(false);
   });
 
   it('o feed tem teto de itens e marca truncamento', () => {
@@ -186,6 +233,15 @@ describe('fontes do feed (5.1)', () => {
     expect(
       agendaSourceListSchema.safeParse({
         items: [{ ...source, id: 'habits', label: 'Hábitos' }],
+      }).success,
+    ).toBe(true);
+    // Fase 5: "Finanças" entra no feed com o item `bill` (I1).
+    expect(
+      agendaSourceSchema.safeParse({
+        ...source,
+        id: 'finance',
+        label: 'Finanças',
+        icon: 'wallet',
       }).success,
     ).toBe(true);
   });

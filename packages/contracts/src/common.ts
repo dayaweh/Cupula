@@ -71,8 +71,8 @@ export const LIMITS = Object.freeze({
   agendaItems: 1_000,
   agendaItemsPerSource: 400,
   /** Fontes do feed (`AGENDA_SOURCE_IDS`) e ícones (`AGENDA_ICONS`). */
-  agendaSources: 5,
-  agendaIcons: 4,
+  agendaSources: 6,
+  agendaIcons: 5,
   taskTitle: 300,
   taskNotes: 10_000,
   /** Tarefas vivas por usuário (`assertBelowLimit`, 4.4). */
@@ -128,6 +128,36 @@ export const LIMITS = Object.freeze({
   habitStatsWindowDays: 1_095,
   /** Meses por leitura da Roda da Vida (6.3). */
   lifeWheelMonths: 24,
+
+  // Fase 5 — finanças (contrato da fase 5, seção 6.4).
+  /** Contas por usuário; inclui as arquivadas (2.2). */
+  financeAccounts: 50,
+  /** Categorias por usuário, mães e filhas somadas (2.3). */
+  financeCategories: 200,
+  /** Recorrências por usuário; lista curta, sem paginação (2.5). */
+  financeRecurrences: 300,
+  /** Lançamentos vivos por usuário (6.4). */
+  financeTransactions: 200_000,
+  /** Parcelas por compra (2.4). */
+  financeInstallments: 48,
+  /** Linhas por importação de extrato (2.9 e 6.4). */
+  financeImportRows: 10_000,
+  /** Anexos por lançamento (6.4). */
+  financeAttachmentsPerTransaction: 5,
+  /** Meses por leitura de painel financeiro (6.4). */
+  financeReportMonths: 60,
+  /** Dias do fluxo de caixa futuro; o padrão é 90 (2.8 e 6.4). */
+  financeCashFlowDays: 365,
+  /** Faturas por consulta da lista do cartão (2.4). */
+  financeStatements: 24,
+  /** Descrição de lançamento ou de recorrência (2.3). */
+  financeDescription: 200,
+  /** Nome de conta (3.1). */
+  financeAccountName: 80,
+  /** Nome de categoria (3.1). */
+  financeCategoryName: 60,
+  /** Nota do lançamento (2.3); maior que a nota de meta e de check-in. */
+  financeNote: 1_000,
 });
 
 /** Lista de um dia da semana: 0 = domingo, como `Date#getUTCDay`. */

@@ -18,7 +18,8 @@ export type ReminderStatus = z.infer<typeof reminderStatusSchema>;
 
 /**
  * Origem do lembrete na tela da fase 0 (5.5): avulso, de bloco de nota ou de item da
- * agenda. É um filtro derivado de `entityType`, não uma coluna.
+ * agenda. É um filtro derivado de `entityType`, não uma coluna. `finance` entrou na fase 5
+ * para o aviso antes do vencimento de conta, recorrência e fatura (I2).
  */
 export const REMINDER_SOURCES = [
   'standalone',
@@ -27,6 +28,7 @@ export const REMINDER_SOURCES = [
   'task',
   'routine',
   'habit',
+  'finance',
 ] as const;
 export const reminderSourceSchema = z.enum(REMINDER_SOURCES);
 export type ReminderSource = z.infer<typeof reminderSourceSchema>;

@@ -21,7 +21,7 @@ export const goalKindSchema = z.enum(GOAL_KINDS);
 export type GoalKind = z.infer<typeof goalKindSchema>;
 
 /** Fonte do progresso. As fases 5 e 6 acrescentam valores sem mudar o resto (I10). */
-export const GOAL_SOURCES = ['manual', 'habit'] as const;
+export const GOAL_SOURCES = ['manual', 'habit', 'finance'] as const;
 export const goalSourceSchema = z.enum(GOAL_SOURCES);
 export type GoalSource = z.infer<typeof goalSourceSchema>;
 
@@ -29,6 +29,18 @@ export type GoalSource = z.infer<typeof goalSourceSchema>;
 export const GOAL_HABIT_METRICS = ['sum', 'days'] as const;
 export const goalHabitMetricSchema = z.enum(GOAL_HABIT_METRICS);
 export type GoalHabitMetric = z.infer<typeof goalHabitMetricSchema>;
+
+/**
+ * Métrica lida das contas ligadas (contrato da fase 5, 2.7): saldo somado das contas hoje ou
+ * quanto entrou líquido nelas desde o início da meta. A unidade é "R$" fixa e os valores da
+ * fonte chegam em centavos; o resto do progresso é o da fase 4.
+ */
+export const GOAL_FINANCE_METRICS = ['balance', 'saved'] as const;
+export const goalFinanceMetricSchema = z.enum(GOAL_FINANCE_METRICS);
+export type GoalFinanceMetric = z.infer<typeof goalFinanceMetricSchema>;
+
+/** Contas ligadas a uma meta financeira, no máximo (2.7). */
+export const GOAL_FINANCE_ACCOUNTS_MAX = 10;
 
 /** Status calculado na leitura (2.6). */
 export const GOAL_STATUSES = ['on_track', 'behind', 'completed', 'no_due'] as const;
@@ -102,6 +114,13 @@ const goalDescriptionSchema = multilineText(LIMITS.goalDescription);
 
 const goalNoteSchema = multilineText(LIMITS.note);
 
+/** Contas ligadas à meta financeira: 1 a 10, sem repetir (2.7 da fase 5). */
+const goalFinanceAccountIdsSchema = z
+  .array(idSchema)
+  .min(1, 'Escolha ao menos uma conta.')
+  .max(GOAL_FINANCE_ACCOUNTS_MAX)
+  .refine((ids) => new Set(ids).size === ids.length, 'Conta repetida na meta.');
+
 // ---------------------------------------------------------------------------------------
 // Regras cruzadas (2.6, 3.1)
 // ---------------------------------------------------------------------------------------
@@ -114,6 +133,8 @@ interface GoalCrossFields {
   readonly source?: GoalSource | undefined;
   readonly habitId?: string | null | undefined;
   readonly habitMetric?: GoalHabitMetric | null | undefined;
+  readonly financeMetric?: GoalFinanceMetric | null | undefined;
+  readonly financeAccountIds?: readonly string[] | null | undefined;
   readonly startDay?: string | undefined;
   readonly dueDay?: string | null | undefined;
 }
@@ -160,6 +181,7 @@ function goalIssues(value: GoalCrossFields, creating: boolean): string[] {
   }
 
   // `habit_id` e `habit_metric` só existem com `source = habit`, que só aceita `numeric`.
+  // `finance_metric` e `finance_account_ids` só existem com `source = finance` (2.7 da fase 5).
   const source = value.source ?? (creating ? 'manual' : undefined);
   if (source === 'habit') {
     if (value.kind !== undefined && value.kind !== 'numeric') {
@@ -171,12 +193,44 @@ function goalIssues(value: GoalCrossFields, creating: boolean): string[] {
     if (creating && !isFilled(value.habitMetric)) {
       issues.push('Meta alimentada por hábito exige a métrica.');
     }
+    if (isFilled(value.financeMetric)) {
+      issues.push('Só meta financeira tem métrica de finanças.');
+    }
+    if (isFilled(value.financeAccountIds)) {
+      issues.push('Só meta financeira tem contas ligadas.');
+    }
+  } else if (source === 'finance') {
+    if (value.kind !== undefined && value.kind !== 'numeric') {
+      issues.push('Meta financeira só pode ser numérica.');
+    }
+    if (creating && !isFilled(value.financeMetric)) {
+      issues.push('Meta financeira exige a métrica.');
+    }
+    if (creating && !isFilled(value.financeAccountIds)) {
+      issues.push('Meta financeira exige ao menos uma conta.');
+    }
+    if (isFilled(value.habitId)) {
+      issues.push('Só meta alimentada por hábito tem hábito ligado.');
+    }
+    if (isFilled(value.habitMetric)) {
+      issues.push('Só meta alimentada por hábito tem métrica.');
+    }
+    // A unidade da meta financeira é "R$", fixa (2.7 da fase 5).
+    if (isFilled(value.unit) && value.unit !== 'R$') {
+      issues.push('A unidade da meta financeira é "R$".');
+    }
   } else if (source === 'manual') {
     if (isFilled(value.habitId)) {
       issues.push('Só meta alimentada por hábito tem hábito ligado.');
     }
     if (isFilled(value.habitMetric)) {
       issues.push('Só meta alimentada por hábito tem métrica.');
+    }
+    if (isFilled(value.financeMetric)) {
+      issues.push('Só meta financeira tem métrica de finanças.');
+    }
+    if (isFilled(value.financeAccountIds)) {
+      issues.push('Só meta financeira tem contas ligadas.');
     }
   }
 
@@ -242,6 +296,13 @@ export const goalSchema = z.object({
   source: goalSourceSchema,
   habitId: idSchema.nullable(),
   habitMetric: goalHabitMetricSchema.nullable(),
+  /**
+   * Métrica da fonte `finance`; nula nas outras fontes (2.7 da fase 5). O padrão deixa a
+   * leitura tolerante a resposta antiga, enquanto o serviço da fase 5 ainda não preenche.
+   */
+  financeMetric: goalFinanceMetricSchema.nullable().default(null),
+  /** Contas da fonte `finance`; lista vazia nas outras fontes (2.7 da fase 5). */
+  financeAccountIds: z.array(idSchema).max(GOAL_FINANCE_ACCOUNTS_MAX).default([]),
   startDay: daySchema,
   dueDay: daySchema.nullable(),
   completedAt: timestampSchema.nullable(),
@@ -254,6 +315,12 @@ export const goalSchema = z.object({
    * só com os registros até a exclusão e a tela oferece "converter para manual" (4.3).
    */
   habitRemoved: z.boolean(),
+  /**
+   * Verdadeiro quando alguma conta ligada à fonte `finance` foi removida ou arquivada: a tela
+   * mostra o aviso, como no "hábito removido" (2.7 da fase 5). Falso nas outras fontes. O
+   * padrão mantém a leitura de resposta antiga válida até o serviço da fase 5 preencher.
+   */
+  financeAccountWarning: z.boolean().default(false),
   createdAt: timestampSchema,
   updatedAt: timestampSchema,
   progress: goalProgressSummarySchema,
@@ -314,6 +381,9 @@ export const goalCreateInputSchema = z
     source: goalSourceSchema.optional(),
     habitId: idSchema.nullable().optional(),
     habitMetric: goalHabitMetricSchema.nullable().optional(),
+    /** Só com `source = finance`, que só aceita `numeric` (2.7 da fase 5). */
+    financeMetric: goalFinanceMetricSchema.nullable().optional(),
+    financeAccountIds: goalFinanceAccountIdsSchema.nullable().optional(),
     /** Primeiro dia da meta; o servidor usa hoje quando ausente (2.2). */
     startDay: goalStartDaySchema.optional(),
     dueDay: daySchema.nullable().optional(),
@@ -338,6 +408,8 @@ export const goalUpdateInputSchema = z
     source: goalSourceSchema.optional(),
     habitId: idSchema.nullable().optional(),
     habitMetric: goalHabitMetricSchema.nullable().optional(),
+    financeMetric: goalFinanceMetricSchema.nullable().optional(),
+    financeAccountIds: goalFinanceAccountIdsSchema.nullable().optional(),
     startDay: goalStartDaySchema.optional(),
     dueDay: daySchema.nullable().optional(),
     pageId: idSchema.nullable().optional(),

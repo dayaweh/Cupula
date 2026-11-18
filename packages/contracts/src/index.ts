@@ -21,6 +21,8 @@ export * from './tasks.ts';
 export * from './routines.ts';
 export * from './habits.ts';
 export * from './goals.ts';
+export * from './finance.ts';
+export * from './finance-import.ts';
 export * from './life-wheel.ts';
 export * from './agenda.ts';
 export * from './google.ts';

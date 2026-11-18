@@ -291,10 +291,11 @@ describe('lembretes', () => {
     expect(tagUpdateInputSchema.safeParse({}).success).toBe(false);
   });
 
-  it('a lista aceita o filtro source das fases 2 e 4', () => {
+  it('a lista aceita o filtro source das fases 2, 4 e 5', () => {
     expect(reminderListQuerySchema.safeParse({ source: 'event' }).success).toBe(true);
     expect(reminderListQuerySchema.parse({ source: 'standalone' }).source).toBe('standalone');
     expect(reminderListQuerySchema.safeParse({ source: 'habit' }).success).toBe(true);
+    expect(reminderListQuerySchema.parse({ source: 'finance' }).source).toBe('finance');
     expect(reminderListQuerySchema.safeParse({ source: 'habits' }).success).toBe(false);
   });
 

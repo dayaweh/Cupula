@@ -9,6 +9,7 @@ import {
   timestampQuerySchema,
   timestampSchema,
 } from './common.ts';
+import { financeCategoryKindSchema, positiveCentsSchema } from './finance.ts';
 import { taskPrioritySchema } from './tasks.ts';
 
 /**
@@ -21,7 +22,14 @@ import { taskPrioritySchema } from './tasks.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
 
-export const AGENDA_SOURCE_IDS = ['events', 'tasks', 'routines', 'reminders', 'habits'] as const;
+export const AGENDA_SOURCE_IDS = [
+  'events',
+  'tasks',
+  'routines',
+  'reminders',
+  'habits',
+  'finance',
+] as const;
 export const agendaSourceIdSchema = z.enum(AGENDA_SOURCE_IDS);
 export type AgendaSourceId = z.infer<typeof agendaSourceIdSchema>;
 
@@ -30,11 +38,12 @@ export const AGENDA_ICONS = [
   'square-check',
   'list-checks',
   'alarm-clock',
+  'wallet',
 ] as const;
 export const agendaIconSchema = z.enum(AGENDA_ICONS);
 export type AgendaIconName = z.infer<typeof agendaIconSchema>;
 
-export const AGENDA_KINDS = ['event', 'task', 'routine', 'reminder', 'habit'] as const;
+export const AGENDA_KINDS = ['event', 'task', 'routine', 'reminder', 'habit', 'bill'] as const;
 export const agendaKindSchema = z.enum(AGENDA_KINDS);
 export type AgendaKind = z.infer<typeof agendaKindSchema>;
 
@@ -123,6 +132,20 @@ export const agendaOccurrenceMetaSchema = z.object({
   /** Só `http`/`https`, já validado na escrita do evento (6.3). */
   link: z.string().nullable().optional(),
   /**
+   * Item de finanças (fase 5, I1): de onde vem o vencimento — ocorrência de recorrência,
+   * lançamento previsto ou vencimento de fatura. O nome é `billOrigin`, e não `origin`,
+   * porque `origin` já significa `local`/`google` desde a fase 3 (5.2) e não pode mudar de
+   * sentido. Só o provedor de finanças preenche estes campos.
+   */
+  billOrigin: z.enum(['recurrence', 'planned', 'statement']).optional(),
+  recurrenceId: idSchema.optional(),
+  transactionId: idSchema.optional(),
+  accountId: idSchema.optional(),
+  /** Valor do vencimento, positivo, em centavos (2.1). */
+  amountCents: positiveCentsSchema.optional(),
+  /** Receita ou despesa do lançamento previsto; não é o `kind` da ocorrência. */
+  kind: financeCategoryKindSchema.optional(),
+  /**
    * Quem manda no registro: `local` ou `google` (fase 3, 5.2). Só o provedor de eventos
    * preenche; o front trata ausente como `local`, então o feed da fase 2 não muda.
    */
@@ -130,7 +153,7 @@ export const agendaOccurrenceMetaSchema = z.object({
 });
 export type AgendaOccurrenceMeta = z.infer<typeof agendaOccurrenceMetaSchema>;
 
-/** Ocorrência do feed: o mesmo contrato para evento, tarefa, rotina, lembrete e hábito. */
+/** Ocorrência do feed: o mesmo contrato para evento, tarefa, rotina, lembrete, hábito e conta. */
 export const agendaOccurrenceSchema = z.object({
   kind: agendaKindSchema,
   /** Id da entidade (não é id de ocorrência: a chave é `occurrenceAt`). */

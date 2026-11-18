@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  GOAL_FINANCE_METRICS,
   GOAL_HABIT_METRICS,
   GOAL_KINDS,
   GOAL_SOURCES,
@@ -45,6 +46,8 @@ const goal = {
   source: 'habit',
   habitId: OTHER_ID,
   habitMetric: 'sum',
+  financeMetric: null,
+  financeAccountIds: [],
   startDay: '2026-01-01',
   dueDay: '2026-03-31',
   completedAt: null,
@@ -53,6 +56,7 @@ const goal = {
   position: 0,
   revision: 1,
   habitRemoved: false,
+  financeAccountWarning: false,
   createdAt: 1,
   updatedAt: 1,
   progress: { currentValue: 120, percent: 20, status: 'on_track' },
@@ -79,8 +83,9 @@ const checkin = {
 describe('metas — listas fechadas', () => {
   it('tipo, fonte, métrica e status são os do contrato', () => {
     expect(GOAL_KINDS).toEqual(['numeric', 'boolean', 'milestones']);
-    expect(GOAL_SOURCES).toEqual(['manual', 'habit']);
+    expect(GOAL_SOURCES).toEqual(['manual', 'habit', 'finance']);
     expect(GOAL_HABIT_METRICS).toEqual(['sum', 'days']);
+    expect(GOAL_FINANCE_METRICS).toEqual(['balance', 'saved']);
     expect(GOAL_STATUSES).toEqual(['on_track', 'behind', 'completed', 'no_due']);
   });
 });
@@ -424,5 +429,157 @@ describe('metas — respostas', () => {
       }).success,
     ).toBe(false);
     expect(goalSeriesPointSchema.safeParse({ day: '2026-02-30', value: 1 }).success).toBe(false);
+  });
+});
+
+describe('metas — fonte financeira (fase 5, 2.7)', () => {
+  const financeGoal = {
+    ...numeric,
+    unit: 'R$',
+    source: 'finance',
+    financeMetric: 'balance',
+    financeAccountIds: [ID],
+  };
+
+  it('só a meta numérica aceita a fonte financeira, com métrica e contas', () => {
+    expect(goalCreateInputSchema.safeParse(financeGoal).success).toBe(true);
+    expect(
+      goalCreateInputSchema.safeParse({
+        ...financeGoal,
+        financeMetric: 'saved',
+        financeAccountIds: [ID, OTHER_ID],
+      }).success,
+    ).toBe(true);
+    expect(goalCreateInputSchema.safeParse({ ...financeGoal, kind: 'boolean' }).success).toBe(
+      false,
+    );
+    expect(
+      goalCreateInputSchema.safeParse({ ...financeGoal, financeMetric: undefined }).success,
+    ).toBe(false);
+    expect(
+      goalCreateInputSchema.safeParse({ ...financeGoal, financeAccountIds: undefined }).success,
+    ).toBe(false);
+    expect(
+      goalCreateInputSchema.safeParse({ ...financeGoal, financeMetric: 'profit' }).success,
+    ).toBe(false);
+    // A unidade da meta financeira é "R$", fixa.
+    expect(goalCreateInputSchema.safeParse({ ...financeGoal, unit: 'reais' }).success).toBe(false);
+  });
+
+  it('as contas são de 1 a 10 e não repetem (2.7)', () => {
+    expect(goalCreateInputSchema.safeParse({ ...financeGoal, financeAccountIds: [] }).success).toBe(
+      false,
+    );
+    expect(
+      goalCreateInputSchema.safeParse({
+        ...financeGoal,
+        financeAccountIds: [ID, ID],
+      }).success,
+    ).toBe(false);
+    const eleven = Array.from(
+      { length: 11 },
+      (_, index) => `01938f3e-7b2a-7c41-9d3e-5a1b2c3d${String(index).padStart(4, '0')}`,
+    );
+    expect(
+      goalCreateInputSchema.safeParse({ ...financeGoal, financeAccountIds: eleven }).success,
+    ).toBe(false);
+  });
+
+  it('as outras fontes não aceitam campos de finanças', () => {
+    expect(
+      goalCreateInputSchema.safeParse({
+        ...numeric,
+        source: 'manual',
+        financeMetric: 'balance',
+      }).success,
+    ).toBe(false);
+    expect(
+      goalCreateInputSchema.safeParse({
+        ...numeric,
+        source: 'manual',
+        financeAccountIds: [ID],
+      }).success,
+    ).toBe(false);
+    const habitGoal = { ...numeric, source: 'habit', habitId: OTHER_ID, habitMetric: 'days' };
+    expect(goalCreateInputSchema.safeParse({ ...habitGoal, financeMetric: 'saved' }).success).toBe(
+      false,
+    );
+    expect(goalCreateInputSchema.safeParse({ ...habitGoal, financeAccountIds: [ID] }).success).toBe(
+      false,
+    );
+  });
+
+  it('a meta financeira não aceita hábito nem métrica de hábito', () => {
+    expect(goalCreateInputSchema.safeParse({ ...financeGoal, habitId: OTHER_ID }).success).toBe(
+      false,
+    );
+    expect(goalCreateInputSchema.safeParse({ ...financeGoal, habitMetric: 'sum' }).success).toBe(
+      false,
+    );
+  });
+
+  it('a edição segue as mesmas regras', () => {
+    expect(
+      goalUpdateInputSchema.safeParse({
+        baseRevision: 1,
+        source: 'finance',
+        financeMetric: 'saved',
+        financeAccountIds: [ID],
+      }).success,
+    ).toBe(true);
+    expect(
+      goalUpdateInputSchema.safeParse({ baseRevision: 1, financeMetric: 'balance' }).success,
+    ).toBe(true);
+    expect(
+      goalUpdateInputSchema.safeParse({
+        baseRevision: 1,
+        source: 'finance',
+        kind: 'boolean',
+      }).success,
+    ).toBe(false);
+    expect(
+      goalUpdateInputSchema.safeParse({
+        baseRevision: 1,
+        source: 'manual',
+        financeMetric: 'balance',
+      }).success,
+    ).toBe(false);
+    expect(
+      goalUpdateInputSchema.safeParse({
+        baseRevision: 1,
+        source: 'finance',
+        financeAccountIds: [ID, ID],
+      }).success,
+    ).toBe(false);
+  });
+
+  it('a saída tem métrica, contas e o aviso de conta removida ou arquivada', () => {
+    const output = {
+      ...goal,
+      source: 'finance',
+      habitId: null,
+      habitMetric: null,
+      unit: 'R$',
+      financeMetric: 'balance',
+      financeAccountIds: [OTHER_ID],
+    };
+    expect(goalSchema.safeParse(output).success).toBe(true);
+    expect(goalSchema.safeParse({ ...output, financeAccountWarning: true }).success).toBe(true);
+    expect(goalSchema.safeParse({ ...output, financeMetric: 'profit' }).success).toBe(false);
+    expect(
+      goalSchema.safeParse({
+        ...output,
+        financeAccountIds: Array.from({ length: 11 }, () => OTHER_ID),
+      }).success,
+    ).toBe(false);
+    const withoutWarning: Record<string, unknown> = { ...output };
+    delete withoutWarning['financeAccountWarning'];
+    delete withoutWarning['financeMetric'];
+    delete withoutWarning['financeAccountIds'];
+    const parsed = goalSchema.parse(withoutWarning);
+    // Resposta antiga (fase 4) continua legível; o serviço da fase 5 passa a preencher.
+    expect(parsed.financeAccountWarning).toBe(false);
+    expect(parsed.financeMetric).toBeNull();
+    expect(parsed.financeAccountIds).toEqual([]);
   });
 });
