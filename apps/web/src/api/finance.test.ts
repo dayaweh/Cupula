@@ -214,7 +214,7 @@ describe('cliente de Finanças: lançamentos', () => {
     expect(api.callsTo('GET', `/finance/cards/${card.id}/statements/2026-12`)).toHaveLength(1);
   });
 
-  it('pagar a fatura parcial deixa o estado parcial e muda o saldo (2.4)', async () => {
+  it('pagar parte da fatura vencida mantém o estado vencido e muda o saldo (2.4)', async () => {
     const api = new FakeApi().install();
     const checking = api.addFinanceAccount('Nubank', 'checking', { openingBalanceCents: 100_000 });
     const card = api.addFinanceAccount('Visa', 'credit_card', { closingDay: 3, dueDay: 10 });
@@ -232,7 +232,9 @@ describe('cliente de Finanças: lançamentos', () => {
     expect(paid.transaction.kind).toBe('transfer');
     expect(paid.transaction.statementMonth).toBe('2026-11');
     expect(paid.statement.paidCents).toBe(4_000);
-    expect(paid.statement.state).toBe('partial');
+    // Parcial e vencida é `overdue` no servidor — a ordem é paga → vencida → parcial →
+    // fechada → aberta (`finance/card.ts`, REV-5-16) —, e a fatura de 2026-11 venceu no dia 10.
+    expect(paid.statement.state).toBe('overdue');
 
     const accounts = await listFinanceAccounts();
     expect(accounts.items.find((item) => item.id === checking.id)?.balanceCents).toBe(96_000);

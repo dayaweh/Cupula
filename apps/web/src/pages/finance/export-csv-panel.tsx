@@ -9,7 +9,7 @@ import {
   isFinanceDay,
   lastDayOfMonth,
   monthOf,
-  todayDay,
+  useTodayKey,
 } from './finance-format.ts';
 
 /**
@@ -44,7 +44,8 @@ function categoryFilterOptions(
 
 export function ExportCsvPanel({ accounts, categories }: ExportCsvPanelProps) {
   const t = useT();
-  const month = monthOf(todayDay());
+  const today = useTodayKey();
+  const month = monthOf(today);
   const [from, setFrom] = useState(firstDayOfMonth(month));
   const [to, setTo] = useState(lastDayOfMonth(month));
   const [accountId, setAccountId] = useState('');

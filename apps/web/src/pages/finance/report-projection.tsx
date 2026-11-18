@@ -5,14 +5,8 @@ import { useState } from 'react';
 import { useMonthProjection } from '../../api/finance-hooks.ts';
 import { LoadError, LoadingRows } from '../query-state.tsx';
 import { ReportPanel } from './report-panel.tsx';
-import {
-  Amount,
-  chartCurrency,
-  dayText,
-  monthLabel,
-  shiftMonth,
-  useCurrentMonth,
-} from './overview-shared.tsx';
+import { dayText, monthLabel, shiftMonth, useCurrentMonth } from './finance-format.ts';
+import { Amount, chartCurrency } from './overview-shared.tsx';
 
 /*
  * Painel "Projeção do mês" (contrato da fase 5, 2.8 e pergunta 8): o que já foi gasto, o que

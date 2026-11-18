@@ -5,7 +5,8 @@ import { useState } from 'react';
 import { useTopExpensesReport } from '../../api/finance-hooks.ts';
 import { LoadError, LoadingRows } from '../query-state.tsx';
 import { ReportPanel } from './report-panel.tsx';
-import { chartCurrency, dayText, dayTick, shiftMonth, useTodayKey } from './overview-shared.tsx';
+import { dayText, dayTick, shiftMonth, useTodayKey } from './finance-format.ts';
+import { chartCurrency } from './overview-shared.tsx';
 
 /*
  * Painel "Maiores gastos" (contrato da fase 5, seção 2.8): as dez maiores despesas

@@ -454,6 +454,39 @@ describe('BarChart', () => {
     expect(screen.getByText('Sem dados.')).toBeInTheDocument();
     expect(screen.queryByRole('img')).not.toBeInTheDocument();
   });
+
+  /*
+   * SEG-5-07: o nome da categoria é texto do usuário e vai para dentro do SVG. Sem isolar a
+   * direção, um RLO/PDF no nome inverte o rótulo ao lado do valor, como as tabelas já evitam
+   * com `<bdi>` (SEG-4-04).
+   */
+  it('isola a direção do rótulo do usuário dentro do SVG (SEG-5-07)', () => {
+    const labelled = `\u202EAlim\u202C`;
+    for (const orientation of ['vertical', 'horizontal'] as const) {
+      const { container, unmount } = render(
+        <BarChart
+          bars={[{ id: 'alim', label: labelled, value: 1200 }]}
+          orientation={orientation}
+          formatValue={(value) => `${String(Math.round(value))} L`}
+          bucketHeader="Categoria"
+          valueHeader="Gasto"
+          summary="Gastos"
+          tableLabel={TABLE_LABEL}
+          chartLabel={CHART_LABEL}
+          tableCaption="Gastos"
+          emptyLabel="Sem dados."
+        />,
+      );
+      const label = Array.from(container.querySelectorAll('svg text')).find(
+        (node) => node.textContent === labelled,
+      );
+      if (label === undefined) {
+        throw new Error(`o rótulo não foi desenhado no SVG (${orientation})`);
+      }
+      expect(label.getAttribute('class')).toContain('[unicode-bidi:isolate]');
+      unmount();
+    }
+  });
 });
 
 describe('RadarChart', () => {

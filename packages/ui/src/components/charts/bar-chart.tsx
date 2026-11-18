@@ -249,7 +249,7 @@ export function BarChart({
                     y={y + barHeight / 2 + 3.5}
                     fontSize={FONT}
                     textAnchor="end"
-                    className="fill-ink-2"
+                    className="fill-ink-2 [unicode-bidi:isolate]"
                   >
                     {horizontalLabel(bar.label)}
                   </text>
@@ -336,7 +336,7 @@ export function BarChart({
                       y={top + plotHeight + 14}
                       fontSize={FONT}
                       textAnchor="middle"
-                      className="fill-ink-3"
+                      className="fill-ink-3 [unicode-bidi:isolate]"
                     >
                       {shortLabel(bar.label, bars.length > 8)}
                     </text>

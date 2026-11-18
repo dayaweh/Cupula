@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { AppProviders } from '../../app.tsx';
 import { FakeApi } from '../../test/fake-api.ts';
 import { FinanceBudgetPage } from './budget-page.tsx';
-import { monthLabel, monthOfInstant, shiftMonth } from './overview-shared.tsx';
+import { monthInZone, monthLabel, shiftMonth } from './finance-format.ts';
 
 /*
  * Orçamento mensal (contrato da fase 5, seção 2.6) contra a fake-api: uma linha por categoria
@@ -16,7 +16,7 @@ import { monthLabel, monthOfInstant, shiftMonth } from './overview-shared.tsx';
 
 /** Fim da tarde do dia 15 do mês corrente: o fake e a tela concordam no mês. */
 function setup(): { api: FakeApi; month: string } {
-  const month = monthOfInstant(Date.now(), TIME_ZONE);
+  const month = monthInZone(Date.now(), TIME_ZONE);
   const year = Number(month.slice(0, 4));
   const number = Number(month.slice(5, 7));
   const api = new FakeApi();
@@ -237,6 +237,32 @@ describe('orçamento mensal', () => {
     expect(within(restored).getByLabelText(`Ajuste só deste mês (${label})`)).toHaveValue('');
     expect(within(restored).getByText('Este mês está usando o valor padrão.')).toBeVisible();
     expect(within(restored).queryByRole('button', { name: 'Remover ajuste do mês' })).toBeNull();
+  });
+
+  /*
+   * REV-5-10: o orçamento lê reais pelo mesmo `parseBrl` do contrato que os outros
+   * formulários usam. O `+` inicial é gramática do leitor único; o duplicado que vivia em
+   * `overview-shared` recusava e deixava o botão desligado.
+   */
+  it('lê o valor pelo leitor único de reais do contrato (REV-5-10)', async () => {
+    const user = userEvent.setup();
+    const { api, month } = setup();
+    addBudget(api, month);
+    renderPage(api);
+
+    const label = monthLabel(month, t);
+    await user.click(
+      await screen.findByRole('button', { name: 'Editar orçamento de Alimentação' }),
+    );
+    const dialog = await screen.findByRole('dialog', { name: 'Orçamento de Alimentação' });
+    const input = within(dialog).getByLabelText(`Valor padrão (todo mês a partir de ${label})`);
+    await user.clear(input);
+    await user.type(input, '+900,00');
+    await user.click(within(dialog).getByRole('button', { name: 'Salvar padrão' }));
+
+    expect(await screen.findByText('Orçamento padrão salvo')).toBeVisible();
+    const call = api.callsTo('PUT', `/finance/budgets/default/${apiCategoryId(api)}`);
+    expect(call[0]?.body).toEqual({ amountCents: 90_000, startMonth: month });
   });
 
   it('navega para o mês anterior e mostra o orçamento daquele mês', async () => {

@@ -22,6 +22,7 @@ import {
   useArchiveFinanceAccount,
   useDeleteFinanceAccount,
   useFinanceAccounts,
+  useFinanceOverview,
   useReorderFinanceAccounts,
   useUnarchiveFinanceAccount,
 } from '../../api/finance-hooks.ts';
@@ -37,7 +38,9 @@ import { accountKindLabel } from './finance-labels.ts';
  * Contas e cartões (contrato da fase 5, seções 2.2, 2.4 e 7.1).
  *
  * Patrimônio líquido no topo, contas agrupadas por tipo e os cartões com dívida e disponível.
- * O saldo vem do servidor e é `SUM` indexado na leitura (6.4): a tela nunca recalcula. Arquivar
+ * O saldo vem do servidor e é `SUM` indexado na leitura (6.4): a tela nunca recalcula, e o
+ * patrimônio é o da visão geral — a tela não soma contas por conta própria (REV-5-12).
+ * Arquivar
  * pede confirmação e avisa quando a conta ainda tem saldo; apagar é recusado pelo domínio
  * quando há lançamentos, e a tela oferece arquivar em vez de insistir (2.2).
  *
@@ -60,6 +63,7 @@ export function FinanceAccountsPage() {
   const notifyError = useErrorToast();
 
   const accounts = useFinanceAccounts(true);
+  const overview = useFinanceOverview();
   const archive = useArchiveFinanceAccount();
   const unarchive = useUnarchiveFinanceAccount();
   const reorder = useReorderFinanceAccounts();
@@ -75,7 +79,10 @@ export function FinanceAccountsPage() {
   const all = [...(accounts.data?.items ?? [])].sort(byPosition);
   const active = all.filter((account) => account.archivedAt === null);
   const archived = all.filter((account) => account.archivedAt !== null);
-  const netWorthCents = active.reduce((sum, account) => sum + account.balanceCents, 0);
+  // Patrimônio é regra do servidor (2.2 e 2.8): a tela mostra o número da visão geral em vez
+  // de somar os saldos da lista (REV-5-12), que divergiria assim que a regra de arquivamento
+  // ou de cartão mudasse.
+  const netWorthCents = overview.data?.netWorthCents ?? null;
   const cards = active.filter((account) => account.kind === 'credit_card');
   const pending = reorder.isPending || archive.isPending || unarchive.isPending || remove.isPending;
 
@@ -259,7 +266,7 @@ export function FinanceAccountsPage() {
           <Card padding="md" className="grid gap-1 justify-items-start">
             <p className="text-sm text-ink-3">{t('finance.accounts.netWorth')}</p>
             <p className="font-display text-3xl font-normal text-ink tabular-nums">
-              {formatCurrency(netWorthCents)}
+              {netWorthCents === null ? '—' : formatCurrency(netWorthCents)}
             </p>
             <p className="max-w-[60ch] text-sm text-ink-3">{t('finance.accounts.netWorthHint')}</p>
           </Card>

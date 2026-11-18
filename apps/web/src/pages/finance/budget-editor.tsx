@@ -16,7 +16,8 @@ import {
 import { useState } from 'react';
 import { useErrorToast } from '../../api/feedback.ts';
 import { useSetFinanceBudgetDefault, useSetFinanceBudgetMonth } from '../../api/finance-hooks.ts';
-import { centsToInput, monthLabel, parseBrlInput } from './overview-shared.tsx';
+import { centsToInput, parseBrl } from './money-input.ts';
+import { monthLabel } from './finance-format.ts';
 
 /*
  * Editor do orçamento de uma categoria (contrato da fase 5, seção 2.6).
@@ -56,8 +57,8 @@ export function BudgetEditor({ category, month, item, onClose }: BudgetEditorPro
     item.monthCents === null ? '' : centsToInput(item.monthCents),
   );
 
-  const defaultCents = parseBrlInput(defaultText);
-  const monthCents = parseBrlInput(monthText);
+  const defaultCents = parseBrl(defaultText, { allowZero: true });
+  const monthCents = parseBrl(monthText, { allowZero: true });
   const defaultInvalid = defaultText.trim().length > 0 && defaultCents === null;
   const monthInvalid = monthText.trim().length > 0 && monthCents === null;
   const saving = setDefault.isPending || setMonth.isPending;

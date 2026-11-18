@@ -36,7 +36,7 @@ import { useTags } from '../../api/hooks.ts';
 import { useDocumentTitle } from '../../shell/document-title.ts';
 import { LoadError, LoadingRows } from '../query-state.tsx';
 import { categoryLabels, categoryOptions, type CategoryOption } from './finance-categories.ts';
-import { firstDayOfMonth, lastDayOfMonth, monthOf, todayDay } from './finance-format.ts';
+import { firstDayOfMonth, lastDayOfMonth, monthOf, useTodayKey } from './finance-format.ts';
 import { statusLabel, transactionKindLabel } from './finance-labels.ts';
 import { undoFinanceTransactionDeletion } from './finance-undo.ts';
 import { TransactionForm } from './transaction-form.tsx';
@@ -73,8 +73,8 @@ const SEARCH_DEBOUNCE_MS = 250;
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-function initialFilters(): FiltersState {
-  const month = monthOf(todayDay());
+function initialFilters(today: string): FiltersState {
+  const month = monthOf(today);
   return {
     from: firstDayOfMonth(month),
     to: lastDayOfMonth(month),
@@ -92,8 +92,8 @@ function initialFilters(): FiltersState {
  * (`?accountId=`) e o comando "Novo lançamento" (`?novo=1`) chegam por aqui. Só entra o que
  * é um valor válido; o resto é ignorado, para uma URL adulterada não quebrar a lista.
  */
-function filtersFromSearch(search: URLSearchParams): FiltersState {
-  const base = initialFilters();
+function filtersFromSearch(search: URLSearchParams, today: string): FiltersState {
+  const base = initialFilters(today);
   const day = (key: 'from' | 'to'): string => {
     const value = search.get(key);
     return value !== null && DAY_PATTERN.test(value) ? value : base[key];
@@ -148,12 +148,13 @@ function toQuery(filters: FiltersState): FinanceTransactionFilters {
  */
 export function FinanceTransactionsPage() {
   const [searchParams] = useSearchParams();
+  const today = useTodayKey();
   const paramsKey = searchParams.toString();
   const focusedId = searchParams.get('lancamento');
   return (
     <FinanceTransactionsView
       key={paramsKey}
-      initial={filtersFromSearch(searchParams)}
+      initial={filtersFromSearch(searchParams, today)}
       focusedId={focusedId !== null && ID_PATTERN.test(focusedId) ? focusedId : null}
       openNew={searchParams.get('novo') === '1' || searchParams.get('novo') === 'true'}
     />
@@ -174,6 +175,7 @@ function FinanceTransactionsView({ initial, focusedId, openNew }: FinanceTransac
   const { toast } = useToast();
   const notifyError = useErrorToast();
   const client = useQueryClient();
+  const today = useTodayKey();
 
   const [filters, setFilters] = useState<FiltersState>(initial);
   const [searchText, setSearchText] = useState(initial.q);
@@ -261,7 +263,7 @@ function FinanceTransactionsView({ initial, focusedId, openNew }: FinanceTransac
   const clearFilters = () => {
     setSearchText('');
     setFilters((current) => ({
-      ...initialFilters(),
+      ...initialFilters(today),
       from: current.from,
       to: current.to,
     }));

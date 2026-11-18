@@ -6,13 +6,13 @@ import { describe, expect, it } from 'vitest';
 import { AppProviders } from '../../app.tsx';
 import { FakeApi } from '../../test/fake-api.ts';
 import {
-  dayOfInstant,
+  dayInZone,
   dayTick,
   monthLabel,
   monthTick,
   shiftDay,
   shiftMonth,
-} from './overview-shared.tsx';
+} from './finance-format.ts';
 import { FinanceReportsPage } from './reports-page.tsx';
 
 /*
@@ -31,7 +31,7 @@ interface Fixture {
 }
 
 function setup(): Fixture {
-  const today = dayOfInstant(Date.now(), TIME_ZONE);
+  const today = dayInZone(Date.now(), TIME_ZONE);
   const month = today.slice(0, 7);
   const year = Number(month.slice(0, 4));
   const number = Number(month.slice(5, 7));

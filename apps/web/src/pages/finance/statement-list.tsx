@@ -7,7 +7,7 @@ import { ReceiptText } from 'lucide-react';
 import { useMemo } from 'react';
 import { useFinanceCategories, useFinanceTransactions } from '../../api/finance-hooks.ts';
 import { LoadError, LoadingRows } from '../query-state.tsx';
-import { dayInstant, lastDayOfMonth, monthOf, shiftMonth, todayDay } from './finance-format.ts';
+import { dayInstant, lastDayOfMonth, monthOf, shiftMonth, useTodayKey } from './finance-format.ts';
 
 /**
  * Extrato da conta (contrato da fase 5, seções 2.2 e 7.1).
@@ -65,7 +65,7 @@ export interface AccountStatementListProps {
 
 export function AccountStatementList({ account, accounts }: AccountStatementListProps) {
   const t = useT();
-  const today = todayDay();
+  const today = useTodayKey();
   const to = lastDayOfMonth(shiftMonth(monthOf(today), 6));
   const from = account.openingDay <= to ? account.openingDay : today;
 

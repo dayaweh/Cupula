@@ -4,14 +4,8 @@ import { useState } from 'react';
 import { useCashFlowReport } from '../../api/finance-hooks.ts';
 import { LoadError, LoadingRows } from '../query-state.tsx';
 import { ReportPanel } from './report-panel.tsx';
-import {
-  Amount,
-  chartCurrency,
-  dayText,
-  dayTick,
-  shiftDay,
-  useTodayKey,
-} from './overview-shared.tsx';
+import { dayText, dayTick, shiftDay, useTodayKey } from './finance-format.ts';
+import { Amount, chartCurrency } from './overview-shared.tsx';
 
 /*
  * Painel "Fluxo de caixa futuro" (contrato da fase 5, seção 2.8): o saldo das contas que não

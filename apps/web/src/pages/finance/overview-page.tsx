@@ -7,14 +7,13 @@ import { Link } from 'react-router';
 import { useFinanceOverview } from '../../api/finance-hooks.ts';
 import { useDocumentTitle } from '../../shell/document-title.ts';
 import { LoadError, LoadingRows } from '../query-state.tsx';
+import { dayText, monthLabel } from './finance-format.ts';
 import {
   Amount,
   budgetProgressTone,
   budgetStatus,
   budgetStatusLabel,
   budgetStatusTone,
-  dayText,
-  monthLabel,
   percentLabel,
   statementStateLabel,
   statementStateTone,

@@ -49,3 +49,13 @@ export function formatBrlInput(cents: number): string {
   const fraction = String(magnitude % 100).padStart(2, '0');
   return `${sign}${groupThousands(String(reais))},${fraction}`;
 }
+
+/**
+ * Centavos no formato curto do campo de orçamento, sem separador de milhar (`1200,00`):
+ * é o mesmo texto que os testes e o editor já usavam, agora num leitor só de dinheiro.
+ */
+export function centsToInput(cents: number): string {
+  const reais = Math.floor(cents / 100);
+  const rest = String(cents % 100).padStart(2, '0');
+  return `${String(reais)},${rest}`;
+}

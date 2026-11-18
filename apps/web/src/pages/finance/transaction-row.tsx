@@ -13,7 +13,7 @@ import {
   Scale,
   Trash2,
 } from 'lucide-react';
-import { dayInstant, monthLabel } from './finance-format.ts';
+import { dayInstant, monthShortLabel } from './finance-format.ts';
 import { paymentMethodLabel, signedAmountCents, transactionKindLabel } from './finance-labels.ts';
 
 /**
@@ -87,7 +87,7 @@ export function TransactionRow({
             {transaction.statementMonth === null ? null : (
               <Badge tone="info">
                 {t('finance.transactions.list.statementBadge', {
-                  month: monthLabel(transaction.statementMonth),
+                  month: monthShortLabel(transaction.statementMonth),
                 })}
               </Badge>
             )}

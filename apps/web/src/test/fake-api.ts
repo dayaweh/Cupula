@@ -1163,6 +1163,15 @@ function financeStatementDates(
   };
 }
 
+/**
+ * Meses das parcelas (2.4, REV-5-17): `count` faturas seguidas a partir da primeira, como
+ * `installmentMonths` do domínio. Todas as parcelas mantêm o dia da compra.
+ */
+function financeInstallmentMonths(firstMonth: string, count: number): string[] {
+  const start = monthIndex(firstMonth);
+  return Array.from({ length: count }, (_, index) => financeMonthFromIndex(start + index));
+}
+
 /** Centavos de um texto de extrato, sem `parseFloat` no valor final (`R$ 1.234,56`). */
 function financeCentsFromText(raw: string, decimal: 'comma' | 'dot'): number | null {
   let text = raw.trim().replace(/R\$/g, '').replace(/\s/g, '');
@@ -2072,6 +2081,16 @@ export class FakeApi {
     return account.openingBalanceCents + this.#financeMovement(account, '0000-01-01', untilDay);
   }
 
+  /**
+   * A conta entra no patrimônio do dia? Vale a regra do servidor (2.2, `isActiveAt`): só a
+   * partir do saldo inicial e até o dia do arquivamento, inclusive (REV-5-18). Arquivar hoje
+   * não reescreve o passado; só o dia seguinte em diante fica fora.
+   */
+  #financeActiveAt(account: FakeFinanceAccountRecord, day: string): boolean {
+    if (account.openingDay > day) return false;
+    return account.archivedAt === null || dayOf(account.archivedAt) >= day;
+  }
+
   #financeAccountOutput(record: FakeFinanceAccountRecord): FinanceAccount {
     const balanceCents = this.#financeBalance(record);
     const isCard = record.kind === 'credit_card';
@@ -2211,13 +2230,17 @@ export class FakeApi {
     const dueDay = card.dueDay ?? 1;
     const { closingDate, dueDate } = financeStatementDates(month, closingDay, dueDay);
     const today = dayOf(this.now);
+    /*
+     * Ordem de prioridade do servidor (`finance/card.ts`, REV-5-16): `paid` → `overdue` →
+     * `partial` → `closed` → `open`. O dia do fechamento e o do vencimento ainda pertencem ao
+     * estado anterior; só o dia seguinte vira `closed`/`overdue`.
+     */
     let state: FinanceStatementSummary['state'];
     if (totalCents > 0 && paidCents >= totalCents) state = 'paid';
-    else if (today < closingDate) state = 'open';
-    else if (totalCents === 0) state = 'closed';
-    else if (paidCents > 0) state = 'partial';
-    else if (today > dueDate) state = 'overdue';
-    else state = 'closed';
+    else if (today > dueDate && paidCents < totalCents) state = 'overdue';
+    else if (paidCents > 0 && paidCents < totalCents) state = 'partial';
+    else if (today > closingDate) state = 'closed';
+    else state = 'open';
     return {
       month,
       closingDate,
@@ -2373,20 +2396,6 @@ export class FakeApi {
       totalBudgetCents: items.reduce((sum, item) => sum + item.budgetCents, 0),
       totalSpentCents: items.reduce((sum, item) => sum + item.spentCents, 0),
     };
-  }
-
-  /** Dia da parcela: o mesmo dia do mês deslocado, com o fim do mês curto respeitado (2.4). */
-  #financeInstallmentDay(day: string, offset: number): string {
-    if (offset === 0) return day;
-    const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
-    if (parts === null) return day;
-    const year = Number(parts[1]);
-    const month = Number(parts[2]) - 1;
-    const date = Number(parts[3]);
-    const lastDay = new Date(Date.UTC(year, month + offset + 1, 0)).getUTCDate();
-    return new Date(Date.UTC(year, month + offset, Math.min(date, lastDay)))
-      .toISOString()
-      .slice(0, 10);
   }
 
   /** Ocorrências da recorrência num intervalo fechado de dias (2.5). */
@@ -7686,16 +7695,15 @@ export class FakeApi {
       const groupId = count > 1 ? this.id() : null;
       const base = Math.floor(data.amountCents / count);
       const remainder = data.amountCents - base * count;
+      // Uma fatura por parcela, seguida (2.4 e REV-5-17): o dia é o da compra em todas, e o
+      // mês inicial é o `statementMonth` explícito ou o que `statementFor` calcularia.
+      const installmentMonths =
+        count > 1 && statementMonth !== null
+          ? financeInstallmentMonths(statementMonth, count)
+          : null;
       for (let index = 1; index <= count; index += 1) {
         const amountCents = base + (index === 1 ? remainder : 0);
-        const day = count === 1 ? data.day : this.#financeInstallmentDay(data.day, index - 1);
-        const monthForItem =
-          account.kind === 'credit_card' &&
-          account.closingDay !== null &&
-          account.dueDay !== null &&
-          data.kind === 'expense'
-            ? financeStatementMonth(day, account.closingDay, account.dueDay)
-            : statementMonth;
+        const day = data.day;
         records.push({
           id: this.id(),
           kind: data.kind,
@@ -7708,7 +7716,8 @@ export class FakeApi {
           note: data.note ?? null,
           paymentMethod: data.paymentMethod ?? null,
           status: count > 1 ? 'cleared' : status,
-          statementMonth: count > 1 ? monthForItem : statementMonth,
+          statementMonth:
+            installmentMonths === null ? statementMonth : (installmentMonths[index - 1] ?? null),
           installmentGroupId: groupId,
           installmentIndex: count > 1 ? index : null,
           installmentCount: count > 1 ? count : null,
@@ -8343,7 +8352,7 @@ export class FakeApi {
         const day = last > dayOf(this.now) ? dayOf(this.now) : last;
         let balanceCents = 0;
         for (const account of this.financeAccounts) {
-          if (account.deletedAt !== null || account.archivedAt !== null) continue;
+          if (account.deletedAt !== null || !this.#financeActiveAt(account, day)) continue;
           balanceCents += this.#financeBalance(account, day);
         }
         items.push({ month, balanceCents });

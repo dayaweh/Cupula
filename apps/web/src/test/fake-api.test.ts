@@ -1728,3 +1728,140 @@ describe('fake-api: desfazer da recorrência (fase 5, I8)', () => {
     expect(list.items.map((item) => item.id)).toEqual([recurrence.id]);
   });
 });
+
+/*
+ * Fidelidade ao servidor nos três pontos em que o duplo divergia (REV-5-16 a 18):
+ * estado da fatura (ordem de prioridade), parcelas (mesmo dia e uma fatura por mês) e o
+ * patrimônio histórico da conta arquivada (só sai do dia seguinte ao arquivamento).
+ */
+describe('fake-api: fatura e patrimônio como o servidor (REV-5-16 a 18)', () => {
+  /** Muda o relógio do fake e lê o estado da fatura pedida. */
+  async function stateAt(
+    api: FakeApi,
+    cardId: string,
+    statementMonth: string,
+    day: string,
+  ): Promise<string> {
+    // 15:00 UTC é 12:00 em São Paulo: o dia local é o mesmo em qualquer fuso do produto.
+    api.now = Date.parse(`${day}T15:00:00Z`);
+    const response = await request('GET', `/finance/cards/${cardId}/statements/${statementMonth}`);
+    return ((await response.json()) as FinanceStatementBody).state;
+  }
+
+  it('o estado da fatura segue paid → overdue → partial → closed → open (2.4)', async () => {
+    const api = new FakeApi().install();
+    const checking = api.addFinanceAccount('Nubank', 'checking', { openingBalanceCents: 500_000 });
+    const card = api.addFinanceAccount('Visa', 'credit_card', { closingDay: 3, dueDay: 10 });
+    api.addFinanceTransaction('Mercado', {
+      accountId: card.id,
+      kind: 'expense',
+      amountCents: 10_000,
+      day: '2026-11-05',
+    });
+    const pay = (amountCents: number): void => {
+      api.addFinanceTransaction('Pagamento da fatura', {
+        accountId: checking.id,
+        transferAccountId: card.id,
+        kind: 'transfer',
+        amountCents,
+        day: '2026-12-02',
+        statementMonth: '2026-12',
+      });
+    };
+
+    // Fatura de dezembro: fecha 03/12, vence 10/12.
+    expect(await stateAt(api, card.id, '2026-12', '2026-12-01')).toBe('open');
+    // No dia do fechamento o servidor ainda diz `open` (só o dia seguinte fecha).
+    expect(await stateAt(api, card.id, '2026-12', '2026-12-03')).toBe('open');
+    expect(await stateAt(api, card.id, '2026-12', '2026-12-04')).toBe('closed');
+    expect(await stateAt(api, card.id, '2026-12', '2026-12-11')).toBe('overdue');
+
+    // Pagamento parcial antes do fechamento já é `partial`, não `open`.
+    pay(5_000);
+    expect(await stateAt(api, card.id, '2026-12', '2026-12-01')).toBe('partial');
+    // Parcial e vencida é `overdue` (o vencimento vence o parcial).
+    expect(await stateAt(api, card.id, '2026-12', '2026-12-11')).toBe('overdue');
+
+    // Completando o pagamento, a fatura fica paga em qualquer dia.
+    pay(5_000);
+    expect(await stateAt(api, card.id, '2026-12', '2026-12-11')).toBe('paid');
+
+    // Fatura sem compras: aberta até o fechamento e fechada depois dele.
+    expect(await stateAt(api, card.id, '2027-05', '2027-05-03')).toBe('open');
+    expect(await stateAt(api, card.id, '2027-05', '2027-05-04')).toBe('closed');
+  });
+
+  it('as parcelas mantêm o dia da compra e uma fatura por mês, com o mês explícito (2.4)', async () => {
+    const api = new FakeApi().install();
+    const card = api.addFinanceAccount('Visa', 'credit_card', { closingDay: 3, dueDay: 10 });
+    const category = api.addFinanceCategory('Compras', 'expense');
+    const notebook = await request('POST', '/finance/transactions', {
+      kind: 'expense',
+      day: '2026-11-05',
+      amountCents: 100_000,
+      accountId: card.id,
+      categoryId: category.id,
+      description: 'Notebook',
+      installmentCount: 3,
+    });
+    expect(notebook.status).toBe(201);
+    // Mover a compra de fatura é edição explícita: o mês pedido é o da primeira parcela.
+    const course = await request('POST', '/finance/transactions', {
+      kind: 'expense',
+      day: '2026-11-05',
+      amountCents: 50_000,
+      accountId: card.id,
+      categoryId: category.id,
+      description: 'Curso',
+      installmentCount: 2,
+      statementMonth: '2027-03',
+    });
+    expect(course.status).toBe(201);
+
+    const response = await request('GET', '/finance/transactions?from=2026-11-01&to=2027-12-31');
+    const list = (await response.json()) as {
+      items: {
+        description: string;
+        day: string;
+        statementMonth: string | null;
+        amountCents: number;
+        installmentIndex: number | null;
+      }[];
+    };
+    const notebookItems = list.items
+      .filter((item) => item.description === 'Notebook')
+      .sort((a, b) => (a.installmentIndex ?? 0) - (b.installmentIndex ?? 0));
+    expect(notebookItems.map((item) => [item.day, item.statementMonth, item.amountCents])).toEqual([
+      ['2026-11-05', '2026-12', 33_334],
+      ['2026-11-05', '2027-01', 33_333],
+      ['2026-11-05', '2027-02', 33_333],
+    ]);
+    const courseItems = list.items
+      .filter((item) => item.description === 'Curso')
+      .sort((a, b) => (a.installmentIndex ?? 0) - (b.installmentIndex ?? 0));
+    expect(courseItems.map((item) => item.statementMonth)).toEqual(['2027-03', '2027-04']);
+  });
+
+  it('a conta arquivada só sai do patrimônio a partir do dia seguinte ao arquivamento (2.2)', async () => {
+    const api = new FakeApi().install();
+    const account = api.addFinanceAccount('Reserva', 'savings', {
+      openingBalanceCents: 100_000,
+      openingDay: '2026-09-10',
+    });
+    api.now = Date.parse('2026-11-20T15:00:00Z');
+    const archived = await request('POST', `/finance/accounts/${account.id}/archive`);
+    expect(archived.status).toBe(200);
+
+    const response = await request('GET', '/finance/reports/net-worth?from=2026-08&to=2026-11');
+    const report = (await response.json()) as {
+      items: { month: string; balanceCents: number }[];
+    };
+    // Agosto é antes do saldo inicial; setembro, outubro e novembro preservam o histórico.
+    expect(report.items.map((item) => [item.month, item.balanceCents])).toEqual([
+      ['2026-08', 0],
+      ['2026-09', 100_000],
+      ['2026-10', 100_000],
+      ['2026-11', 100_000],
+    ]);
+  });
+});

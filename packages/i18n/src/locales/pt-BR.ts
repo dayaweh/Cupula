@@ -3204,6 +3204,8 @@ export const ptBR = {
         closingDay: 'Dia do fechamento',
         dueDay: 'Dia do vencimento',
         statementDayHint: 'De 1 a 28.',
+        statementDayChangeWarning:
+          'As compras já lançadas continuam na fatura em que estavam; o novo fechamento e o novo vencimento valem para as próximas. Para mover uma compra de fatura, edite o lançamento.',
         statementDayRequired: 'Informe o dia.',
         creditLimit: 'Limite do cartão',
         creditLimitHint: 'Opcional; deixe vazio para não controlar o limite.',
@@ -3326,10 +3328,11 @@ export const ptBR = {
           other: 'Somando {count} lançamentos carregados.',
         },
         loadedOnlyMore: 'Somando os lançamentos carregados; há mais páginas para carregar.',
-        // Fase 5 (B6): os totais agora vêm do filtro inteiro, agregados no servidor.
+        // Fase 5 (B6): os totais agora vêm do filtro inteiro, agregados no servidor. O número
+        // é o que já está carregado (REV-5-26): "nesta página" sugeria uma página só.
         wholeFilter: {
-          one: 'Sobre o filtro inteiro, com {count} lançamento nesta página.',
-          other: 'Sobre o filtro inteiro, com {count} lançamentos nesta página.',
+          one: 'Sobre o filtro inteiro; {count} lançamento carregado até aqui.',
+          other: 'Sobre o filtro inteiro; {count} lançamentos carregados até aqui.',
         },
       },
       list: {
@@ -3462,7 +3465,10 @@ export const ptBR = {
     },
     activity: {
       account: 'Conta',
+      accountOrder: 'Ordem das contas',
       category: 'Categoria de finanças',
+      categoryDelete: 'Exclusão de categoria',
+      categoryOrder: 'Ordem das categorias',
       transaction: 'Lançamento',
       recurrence: 'Recorrência',
       budget: 'Orçamento',

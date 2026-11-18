@@ -54,7 +54,7 @@ export function ImportStepIndicator({
                 onGo(step.key);
               }}
               className={cn(
-                'inline-flex min-h-9 items-center gap-2 rounded-md px-2 text-sm font-medium',
+                'inline-flex min-h-9 items-center gap-2 rounded-md px-2 text-sm font-medium max-sm:min-h-11',
                 isCurrent ? 'bg-area-soft text-area-deep' : 'text-ink-2',
                 canOpen && 'hover:bg-surface-3 hover:text-ink',
                 !canOpen && !isCurrent && 'cursor-default text-ink-3',

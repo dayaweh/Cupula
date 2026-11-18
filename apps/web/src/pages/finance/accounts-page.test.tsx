@@ -1,3 +1,4 @@
+import { TIME_ZONE } from '@cupula/i18n';
 import { I18nProvider } from '@cupula/i18n/react';
 import { ToastProvider } from '@cupula/ui';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -7,7 +8,7 @@ import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { FinanceAccountsPage } from './accounts-page.tsx';
-import { todayDay } from './finance-format.ts';
+import { monthOf, todayDay } from './finance-format.ts';
 
 /*
  * Contas e cartões (contrato da fase 5, seções 2.2, 2.4 e 7.1), contra a fake-api.
@@ -17,7 +18,7 @@ import { todayDay } from './finance-format.ts';
  * saldo e a recusa de apagar conta com lançamentos, que oferece arquivar em vez de insistir.
  */
 
-const TODAY = todayDay();
+const TODAY = todayDay(TIME_ZONE);
 
 function renderAccounts(api: FakeApi) {
   const client = new QueryClient({
@@ -208,5 +209,74 @@ describe('tela de contas', () => {
     renderAccounts(new FakeApi());
     expect(await screen.findByText('Nenhuma conta ainda')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Criar a primeira conta' })).toBeVisible();
+  });
+
+  /*
+   * REV-5-12: patrimônio é regra do servidor (2.2 e 2.8). A tela de contas mostra o número
+   * da visão geral; se somasse a lista por conta própria, este valor forçado não apareceria.
+   */
+  it('mostra o patrimônio que o servidor manda, sem somar as contas na tela', async () => {
+    const api = new FakeApi();
+    api.now = Date.now();
+    api.addFinanceAccount('Nubank', 'checking', { openingBalanceCents: 200_000 });
+    api.addFinanceAccount('Carteira', 'cash', { openingBalanceCents: 50_000, position: 1 });
+    api.forced.set('GET /finance/overview', {
+      status: 200,
+      body: {
+        today: TODAY,
+        month: monthOf(TODAY),
+        netWorthCents: 777_700,
+        accounts: [],
+        incomeCents: 0,
+        expenseCents: 0,
+        budgets: [],
+        upcomingBills: [],
+        statements: [],
+      },
+    });
+    renderAccounts(api);
+
+    expect(await screen.findByText('R$ 7.777,00')).toBeVisible();
+    expect(screen.queryByText('R$ 2.500,00')).toBeNull();
+    expect(api.callsTo('GET', '/finance/overview')).toHaveLength(1);
+  });
+
+  /*
+   * REV-5-14: mudar fechamento ou vencimento vale para compras novas (2.4); a tela avisa em
+   * vez de deixar o dono supor que as faturas antigas se reorganizam.
+   */
+  it('avisa que as compras antigas ficam na fatura ao mudar os dias do cartão', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    api.now = Date.now();
+    const card = api.addFinanceAccount('Visa', 'credit_card', { closingDay: 3, dueDay: 10 });
+    api.addFinanceTransaction('Mercado', {
+      accountId: card.id,
+      amountCents: 4_500,
+      day: TODAY,
+    });
+    renderAccounts(api);
+
+    await user.click(await screen.findByRole('button', { name: 'Editar Visa' }));
+    const dialog = screen.getByRole('dialog', { name: 'Editar conta' });
+    expect(within(dialog).queryByRole('note')).toBeNull();
+
+    await user.selectOptions(within(dialog).getByLabelText('Dia do fechamento'), '20');
+    const note = within(dialog).getByRole('note');
+    expect(note).toHaveTextContent('As compras já lançadas continuam na fatura em que estavam');
+  });
+
+  it('não avisa da mudança de dias ao criar um cartão novo', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    api.now = Date.now();
+    renderAccounts(api);
+
+    await user.click(await screen.findByRole('button', { name: 'Nova conta' }));
+    const dialog = screen.getByRole('dialog', { name: 'Nova conta' });
+    await user.selectOptions(within(dialog).getByLabelText('Tipo'), 'credit_card');
+    await user.selectOptions(within(dialog).getByLabelText('Dia do fechamento'), '20');
+
+    expect(within(dialog).queryByRole('note')).toBeNull();
   });
 });

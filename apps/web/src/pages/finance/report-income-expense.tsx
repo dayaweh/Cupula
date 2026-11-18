@@ -4,7 +4,8 @@ import { useState } from 'react';
 import { useIncomeExpenseReport } from '../../api/finance-hooks.ts';
 import { LoadError, LoadingRows } from '../query-state.tsx';
 import { ReportPanel } from './report-panel.tsx';
-import { chartCurrency, monthLabel, monthTick } from './overview-shared.tsx';
+import { monthLabel, monthTick } from './finance-format.ts';
+import { chartCurrency } from './overview-shared.tsx';
 
 /*
  * Painel "Receita × despesa" (contrato da fase 5, seção 2.8): os últimos meses, mês a mês,

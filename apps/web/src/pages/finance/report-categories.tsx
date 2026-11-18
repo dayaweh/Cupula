@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { useCategoriesReport } from '../../api/finance-hooks.ts';
 import { LoadError, LoadingRows } from '../query-state.tsx';
 import { ReportPanel } from './report-panel.tsx';
-import { monthLabel, shiftMonth, useCurrentMonth } from './overview-shared.tsx';
+import { monthLabel, shiftMonth, useCurrentMonth } from './finance-format.ts';
 
 /*
  * Painel "Gastos por categoria" (contrato da fase 5, seção 2.8).

@@ -1,3 +1,4 @@
+import { TIME_ZONE } from '@cupula/i18n';
 import { I18nProvider } from '@cupula/i18n/react';
 import { ToastProvider } from '@cupula/ui';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -107,7 +108,7 @@ describe('categorias de Finanças', () => {
     api.addFinanceTransaction('Mercado', {
       accountId: account.id,
       categoryId: market.id,
-      day: todayDay(),
+      day: todayDay(TIME_ZONE),
       amountCents: 4_590,
     });
     renderAccounts(api);

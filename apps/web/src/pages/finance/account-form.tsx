@@ -25,7 +25,7 @@ import { useState, type SyntheticEvent } from 'react';
 import { useErrorToast } from '../../api/feedback.ts';
 import { getFinanceAccount, isFinanceConflict } from '../../api/finance.ts';
 import { useCreateFinanceAccount, useUpdateFinanceAccount } from '../../api/finance-hooks.ts';
-import { isFinanceDay, todayDay } from './finance-format.ts';
+import { isFinanceDay, useTodayKey } from './finance-format.ts';
 import { ACCOUNT_KINDS, accountKindLabel } from './finance-labels.ts';
 import { formatBrlInput, parseBrl } from './money-input.ts';
 
@@ -75,13 +75,13 @@ interface DraftErrors {
   creditLimit?: string;
 }
 
-function draftOf(account: FinanceAccount | null): Draft {
+function draftOf(account: FinanceAccount | null, today: string): Draft {
   if (account === null) {
     return {
       name: '',
       kind: 'checking',
       openingBalanceText: '0,00',
-      openingDay: todayDay(),
+      openingDay: today,
       closingDay: '3',
       dueDay: '10',
       creditLimitText: '',
@@ -140,8 +140,9 @@ function AccountFormBody({ account, onOpenChange, onSaved, onReloaded }: Account
   const notifyError = useErrorToast();
   const create = useCreateFinanceAccount();
   const update = useUpdateFinanceAccount();
+  const today = useTodayKey();
 
-  const [draft, setDraft] = useState<Draft>(() => draftOf(account));
+  const [draft, setDraft] = useState<Draft>(() => draftOf(account, today));
   const [errors, setErrors] = useState<DraftErrors>({});
   const [submitting, setSubmitting] = useState(false);
   const [conflict, setConflict] = useState<ConflictState | null>(null);
@@ -149,6 +150,14 @@ function AccountFormBody({ account, onOpenChange, onSaved, onReloaded }: Account
 
   const card = draft.kind === 'credit_card';
   const busy = submitting || reloading;
+  // O serviço só recalcula o `statement_month` de compras novas; mudar fechamento ou
+  // vencimento não reorganiza as faturas antigas (2.4). A tela avisa antes de salvar
+  // (REV-5-14) em vez de deixar o dono supor que tudo se mexe.
+  const statementDaysChanged =
+    account !== null &&
+    account.kind === 'credit_card' &&
+    card &&
+    (Number(draft.closingDay) !== account.closingDay || Number(draft.dueDay) !== account.dueDay);
 
   const patch = (next: Partial<Draft>) => {
     setDraft((current) => ({ ...current, ...next }));
@@ -401,6 +410,17 @@ function AccountFormBody({ account, onOpenChange, onSaved, onReloaded }: Account
                 </Select>
               </Field>
             </div>
+            {statementDaysChanged ? (
+              <div
+                role="note"
+                className="flex flex-wrap items-start gap-2 rounded-md border border-warning-mid bg-warning-soft px-3 py-2.5 text-warning-ink"
+              >
+                <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                <p className="min-w-0 flex-1 text-sm text-pretty">
+                  {t('finance.accounts.form.statementDayChangeWarning')}
+                </p>
+              </div>
+            ) : null}
             <Field
               label={t('finance.accounts.form.creditLimit')}
               hint={t('finance.accounts.form.optional')}

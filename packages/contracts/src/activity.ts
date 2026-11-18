@@ -61,13 +61,21 @@ export const ACTIVITY_ENTITY_TYPES = [
   'life_wheel_month',
   'life_wheel_score',
   // Finanças (fase 5, seção 3.4): conta, categoria, lançamento, recorrência, orçamento e
-  // lote importado entram na atividade e no desfazer.
+  // lote importado entram na atividade e no desfazer. Os serviços gravam também tipos com
+  // sufixo (`finance_transaction_edit`, `finance_import_batch_edit`, `finance_category_delete`,
+  // `finance_account_order`, `finance_category_order`); eles estão aqui para a tela de
+  // Atividades nunca mostrar o identificador cru (REV-5-15).
   'finance_account',
+  'finance_account_order',
   'finance_category',
+  'finance_category_delete',
+  'finance_category_order',
   'finance_transaction',
+  'finance_transaction_edit',
   'finance_recurrence',
   'finance_budget',
   'finance_import_batch',
+  'finance_import_batch_edit',
 ] as const;
 export type ActivityEntityType = (typeof ACTIVITY_ENTITY_TYPES)[number];
 

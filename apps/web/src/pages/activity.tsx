@@ -94,11 +94,17 @@ const ENTITY_LABELS = {
   life_wheel_score: 'activity.entities.lifeWheelScore',
   // Fase 5: a escrita de finanças entra em Atividades (I8); os rótulos vivem no bloco da pista D.
   finance_account: 'finance.activity.account',
+  // Os serviços gravam tipos com sufixo; todos têm rótulo legível (REV-5-15).
+  finance_account_order: 'finance.activity.accountOrder',
   finance_category: 'finance.activity.category',
+  finance_category_delete: 'finance.activity.categoryDelete',
+  finance_category_order: 'finance.activity.categoryOrder',
   finance_transaction: 'finance.activity.transaction',
+  finance_transaction_edit: 'finance.activity.transaction',
   finance_recurrence: 'finance.activity.recurrence',
   finance_budget: 'finance.activity.budget',
   finance_import_batch: 'finance.activity.importBatch',
+  finance_import_batch_edit: 'finance.activity.importBatch',
 } as const satisfies Record<ActivityEntityType, MessageKey>;
 
 function ActivityRow({ entry, now }: { entry: ActivityEntry; now: number }) {

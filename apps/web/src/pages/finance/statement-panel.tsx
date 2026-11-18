@@ -11,7 +11,7 @@ import { ChevronLeft, ChevronRight, CreditCard, ReceiptText } from 'lucide-react
 import { useState } from 'react';
 import { useCardStatement, useCardStatements } from '../../api/finance-hooks.ts';
 import { LoadError, LoadingRows } from '../query-state.tsx';
-import { dayInstant, monthLabel, monthOf, shiftMonth, todayDay } from './finance-format.ts';
+import { dayInstant, monthShortLabel, monthOf, shiftMonth, useTodayKey } from './finance-format.ts';
 import { StatementPayDialog } from './statement-pay-dialog.tsx';
 
 /**
@@ -79,7 +79,7 @@ export function StatementPanel({ account, month, accounts, onMonthChange }: Stat
   const t = useT();
   const [paying, setPaying] = useState(false);
 
-  const today = todayDay();
+  const today = useTodayKey();
   const thisMonth = monthOf(today);
   const from = shiftMonth(thisMonth, -MONTHS_BACK);
   const to = shiftMonth(thisMonth, MONTHS_AHEAD);
@@ -173,7 +173,7 @@ export function StatementPanel({ account, month, accounts, onMonthChange }: Stat
           <ChevronLeft aria-hidden="true" />
         </IconButton>
         <p className="min-w-0 text-center text-md font-medium text-ink tabular-nums">
-          {monthLabel(selected)}
+          {monthShortLabel(selected)}
         </p>
         <IconButton
           label={t('finance.statements.next')}
@@ -202,7 +202,7 @@ export function StatementPanel({ account, month, accounts, onMonthChange }: Stat
                   type="button"
                   aria-pressed={isSelected}
                   aria-label={t('finance.statements.stateLabel', {
-                    month: monthLabel(item.month),
+                    month: monthShortLabel(item.month),
                     state: t(STATE_KEY[item.state]),
                   })}
                   onClick={() => {
@@ -210,7 +210,7 @@ export function StatementPanel({ account, month, accounts, onMonthChange }: Stat
                   }}
                   className="flex min-h-11 items-center gap-2 rounded-md border border-line bg-surface px-2.5 py-1.5 text-left text-sm text-ink transition-colors duration-(--dur-1) ease-soft hover:border-line-strong hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action aria-pressed:border-action aria-pressed:bg-surface-2"
                 >
-                  <bdi className="tabular-nums">{monthLabel(item.month)}</bdi>
+                  <bdi className="tabular-nums">{monthShortLabel(item.month)}</bdi>
                   <StatementStateBadge state={item.state} />
                 </button>
               </li>
@@ -234,7 +234,7 @@ export function StatementPanel({ account, month, accounts, onMonthChange }: Stat
         <>
           <p aria-live="polite" className="sr-only">
             {t('finance.statements.stateLabel', {
-              month: monthLabel(statementData.month),
+              month: monthShortLabel(statementData.month),
               state: t(STATE_KEY[statementData.state]),
             })}
           </p>
@@ -275,7 +275,7 @@ export function StatementPanel({ account, month, accounts, onMonthChange }: Stat
             ) : (
               <ul
                 aria-label={t('finance.statements.items.label', {
-                  month: monthLabel(statementData.month),
+                  month: monthShortLabel(statementData.month),
                 })}
                 className="grid min-w-0 divide-y divide-line rounded-md border border-line"
               >

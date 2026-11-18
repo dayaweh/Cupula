@@ -412,5 +412,11 @@ describe('importação de extrato', () => {
     expect(table.className).toContain('max-sm:block');
     const firstCell = within(table).getAllByRole('cell')[0];
     expect(firstCell).toHaveAttribute('data-label', 'Importar');
+    // Os botões das etapas têm alvo de 44 px no celular (REV-5-25).
+    for (const label of ['Envio', 'Prévia']) {
+      expect(within(stepper()).getByRole('button', { name: label }).className).toContain(
+        'max-sm:min-h-11',
+      );
+    }
   });
 });

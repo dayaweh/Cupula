@@ -16,7 +16,7 @@ import {
 import { useState, type SyntheticEvent } from 'react';
 import { useErrorToast } from '../../api/feedback.ts';
 import { useAdjustFinanceAccount } from '../../api/finance-hooks.ts';
-import { isFinanceDay, todayDay } from './finance-format.ts';
+import { isFinanceDay, useTodayKey } from './finance-format.ts';
 import { formatBrlInput, parseBrl } from './money-input.ts';
 
 /**
@@ -60,9 +60,10 @@ function AccountAdjustBody({ account, onOpenChange }: AccountAdjustBodyProps) {
   const { toast } = useToast();
   const notifyError = useErrorToast();
   const adjust = useAdjustFinanceAccount();
+  const today = useTodayKey();
 
   const [targetText, setTargetText] = useState(() => formatBrlInput(account.balanceCents));
-  const [day, setDay] = useState(() => todayDay());
+  const [day, setDay] = useState(() => today);
   const [error, setError] = useState<string | null>(null);
 
   const target = parseBrl(targetText, { allowZero: true, allowNegative: true });

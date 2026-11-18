@@ -1,4 +1,6 @@
+import { TIME_ZONE } from '@cupula/i18n';
 import { I18nProvider } from '@cupula/i18n/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
@@ -17,9 +19,15 @@ function renderPanel(api: FakeApi) {
   const account = api.addFinanceAccount('Nubank', 'checking');
   const parent = api.addFinanceCategory('Alimentação', 'expense');
   const child = api.addFinanceCategory('Mercado', 'expense', { parentId: parent.id });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: 0 } },
+  });
+  api.install();
   render(
     <I18nProvider>
-      <ExportCsvPanel accounts={[account]} categories={[parent, child]} />
+      <QueryClientProvider client={client}>
+        <ExportCsvPanel accounts={[account]} categories={[parent, child]} />
+      </QueryClientProvider>
     </I18nProvider>,
   );
   return { api, account, parent, child };
@@ -34,7 +42,7 @@ describe('exportação CSV', () => {
   it('baixa por link, sem blob, com o período, a conta e a categoria na URL', async () => {
     const user = userEvent.setup();
     const { account, child } = renderPanel(new FakeApi());
-    const month = monthOf(todayDay());
+    const month = monthOf(todayDay(TIME_ZONE));
 
     const link = screen.getByRole('link', { name: 'Exportar CSV' });
     expect(link).toHaveAttribute('download');
@@ -61,7 +69,7 @@ describe('exportação CSV', () => {
 
   it('tira o link quando o período está invertido', () => {
     renderPanel(new FakeApi());
-    const month = monthOf(todayDay());
+    const month = monthOf(todayDay(TIME_ZONE));
 
     fireEvent.change(screen.getByLabelText('De'), {
       target: { value: lastDayOfMonth(month) },

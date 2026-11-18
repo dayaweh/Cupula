@@ -48,7 +48,7 @@ import {
 import { usePage } from '../../api/notes-hooks.ts';
 import { NotePickerDialog, type NoteTarget } from '../calendar/note-picker.tsx';
 import { categoryLabels, categoryOptions, type CategoryOption } from './finance-categories.ts';
-import { isFinanceDay, todayDay } from './finance-format.ts';
+import { isFinanceDay, useTodayKey } from './finance-format.ts';
 import {
   QUICK_TRANSACTION_KINDS,
   paymentMethodLabel,
@@ -166,12 +166,12 @@ const kindIcon = (kind: FinanceTransactionKind) =>
     <ArrowDownRight aria-hidden="true" />
   );
 
-function draftOf(transaction: FinanceTransaction | null): Draft {
+function draftOf(transaction: FinanceTransaction | null, today: string): Draft {
   if (transaction === null) {
     return {
       kind: 'expense',
       amountText: '',
-      day: todayDay(),
+      day: today,
       accountId: '',
       transferAccountId: '',
       categoryId: '',
@@ -239,10 +239,11 @@ function TransactionFormBody({ transaction, onOpenChange }: TransactionFormBodyP
   const categories = useFinanceCategories();
   const create = useCreateFinanceTransaction();
   const update = useUpdateFinanceTransaction();
+  const today = useTodayKey();
 
   const editing = transaction !== null;
   const [draft, setDraft] = useState<Draft>(() => {
-    const base = draftOf(transaction);
+    const base = draftOf(transaction, today);
     if (transaction !== null) return base;
     // A categoria do último lançamento de despesa volta já escolhida (7.2).
     const remembered = readRemembered(rememberedCategoryKey('expense'));

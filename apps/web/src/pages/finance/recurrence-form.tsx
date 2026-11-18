@@ -28,7 +28,7 @@ import { useId, useState, type SyntheticEvent } from 'react';
 import { useErrorToast } from '../../api/feedback.ts';
 import { isFinanceConflict } from '../../api/finance.ts';
 import { useCreateFinanceRecurrence, useUpdateFinanceRecurrence } from '../../api/finance-hooks.ts';
-import { isFinanceDay, todayDay } from './finance-format.ts';
+import { isFinanceDay, useTodayKey } from './finance-format.ts';
 import { formatBrlInput, parseBrl } from './money-input.ts';
 import {
   FINANCE_RULE_INTERVAL_MAX,
@@ -220,7 +220,7 @@ function RecurrenceFormBody({
   const create = useCreateFinanceRecurrence();
   const update = useUpdateFinanceRecurrence();
   const ids = useId();
-  const today = todayDay();
+  const today = useTodayKey();
 
   const [form, setForm] = useState<FormState>(() =>
     initialState(recurrence, accounts, categories, today),

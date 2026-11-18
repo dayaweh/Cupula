@@ -31,6 +31,18 @@ const TYPES: readonly (readonly [string, string])[] = [
   ['task', 'Tarefa'],
   ['routine', 'Rotina'],
   ['calendar', 'Calendário'],
+  // Fase 5: a escrita de finanças aparece legível, inclusive os tipos com sufixo (REV-5-15).
+  ['finance_account', 'Conta'],
+  ['finance_account_order', 'Ordem das contas'],
+  ['finance_category', 'Categoria de finanças'],
+  ['finance_category_delete', 'Exclusão de categoria'],
+  ['finance_category_order', 'Ordem das categorias'],
+  ['finance_transaction', 'Lançamento'],
+  ['finance_transaction_edit', 'Lançamento'],
+  ['finance_recurrence', 'Recorrência'],
+  ['finance_budget', 'Orçamento'],
+  ['finance_import_batch', 'Importação de extrato'],
+  ['finance_import_batch_edit', 'Importação de extrato'],
 ];
 
 function renderActivity(api: FakeApi) {

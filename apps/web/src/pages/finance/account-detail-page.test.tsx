@@ -1,3 +1,4 @@
+import { TIME_ZONE } from '@cupula/i18n';
 import { I18nProvider } from '@cupula/i18n/react';
 import { ToastProvider } from '@cupula/ui';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -7,7 +8,7 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import type { FinanceStatementState } from '@cupula/contracts';
 import { FakeApi } from '../../test/fake-api.ts';
-import { monthLabel, monthOf, shiftMonth, todayDay } from './finance-format.ts';
+import { monthShortLabel, monthOf, shiftMonth, todayDay } from './finance-format.ts';
 import { FinanceAccountDetailPage } from './account-detail-page.tsx';
 import { StatementStateBadge } from './statement-panel.tsx';
 
@@ -19,7 +20,7 @@ import { StatementStateBadge } from './statement-panel.tsx';
  * contra a fake-api, com o estado da fatura calculado pelo servidor de mentira.
  */
 
-const TODAY = todayDay();
+const TODAY = todayDay(TIME_ZONE);
 const THIS_MONTH = monthOf(TODAY);
 const NEXT_MONTH = shiftMonth(THIS_MONTH, 1);
 const PREV_MONTH = shiftMonth(THIS_MONTH, -1);
@@ -155,21 +156,21 @@ describe('faturas do cartão', () => {
 
     // O mês seguinte é a fatura aberta com movimento: é ela que a tela mostra primeiro.
     expect(
-      await screen.findByText(`Fatura de ${monthLabel(NEXT_MONTH)}, Aberta`),
+      await screen.findByText(`Fatura de ${monthShortLabel(NEXT_MONTH)}, Aberta`),
     ).toBeInTheDocument();
     expect(screen.getAllByText('R$ 600,00').length).toBeGreaterThan(0);
     expect(screen.getByText('Falta pagar R$ 600,00')).toBeVisible();
     expect(
-      screen.getByRole('button', { name: `Fatura de ${monthLabel(PREV_MONTH)}, Vencida` }),
+      screen.getByRole('button', { name: `Fatura de ${monthShortLabel(PREV_MONTH)}, Vencida` }),
     ).toBeVisible();
 
     // Uma fatura vazia no meio do caminho continua navegável.
     await user.click(screen.getByRole('button', { name: 'Fatura anterior' }));
-    expect(await screen.findByText(monthLabel(THIS_MONTH))).toBeVisible();
+    expect(await screen.findByText(monthShortLabel(THIS_MONTH))).toBeVisible();
 
     await user.click(screen.getByRole('button', { name: 'Fatura anterior' }));
     expect(
-      await screen.findByText(`Fatura de ${monthLabel(PREV_MONTH)}, Vencida`),
+      await screen.findByText(`Fatura de ${monthShortLabel(PREV_MONTH)}, Vencida`),
     ).toBeInTheDocument();
     expect(screen.getAllByText('R$ 100,00').length).toBeGreaterThan(0);
     expect(screen.getByText('Farmácia')).toBeVisible();
@@ -177,7 +178,7 @@ describe('faturas do cartão', () => {
     await user.click(screen.getByRole('button', { name: 'Próxima fatura' }));
     await user.click(screen.getByRole('button', { name: 'Próxima fatura' }));
     expect(
-      await screen.findByText(`Fatura de ${monthLabel(NEXT_MONTH)}, Aberta`),
+      await screen.findByText(`Fatura de ${monthShortLabel(NEXT_MONTH)}, Aberta`),
     ).toBeInTheDocument();
     expect(screen.getByText('Mercado')).toBeVisible();
   });
@@ -196,7 +197,7 @@ describe('faturas do cartão', () => {
 
     expect(await screen.findByText('Fatura paga')).toBeInTheDocument();
     expect(
-      await screen.findByRole('button', { name: `Fatura de ${monthLabel(NEXT_MONTH)}, Paga` }),
+      await screen.findByRole('button', { name: `Fatura de ${monthShortLabel(NEXT_MONTH)}, Paga` }),
     ).toBeVisible();
     expect(await screen.findByRole('button', { name: 'Pagar fatura' })).toBeDisabled();
 
@@ -214,7 +215,7 @@ describe('faturas do cartão', () => {
     await user.click(await screen.findByRole('button', { name: 'Fatura anterior' }));
     await user.click(await screen.findByRole('button', { name: 'Fatura anterior' }));
     expect(
-      await screen.findByText(`Fatura de ${monthLabel(PREV_MONTH)}, Vencida`),
+      await screen.findByText(`Fatura de ${monthShortLabel(PREV_MONTH)}, Vencida`),
     ).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Pagar fatura' }));
@@ -225,8 +226,12 @@ describe('faturas do cartão', () => {
     await user.click(within(first).getByRole('button', { name: 'Pagar' }));
 
     expect(await screen.findByText('Pagamento registrado')).toBeInTheDocument();
+    // Parcial e vencida é `overdue` (o servidor ordena pago → vencida → parcial → fechada →
+    // aberta, REV-5-16); a tela mostra o que o servidor devolve.
     expect(
-      await screen.findByRole('button', { name: `Fatura de ${monthLabel(PREV_MONTH)}, Parcial` }),
+      await screen.findByRole('button', {
+        name: `Fatura de ${monthShortLabel(PREV_MONTH)}, Vencida`,
+      }),
     ).toBeVisible();
     expect(await screen.findByText('Falta pagar R$ 50,00')).toBeVisible();
 
@@ -237,7 +242,7 @@ describe('faturas do cartão', () => {
 
     expect(await screen.findByText('Fatura paga')).toBeInTheDocument();
     expect(
-      await screen.findByRole('button', { name: `Fatura de ${monthLabel(PREV_MONTH)}, Paga` }),
+      await screen.findByRole('button', { name: `Fatura de ${monthShortLabel(PREV_MONTH)}, Paga` }),
     ).toBeVisible();
 
     const payments = api.callsTo('POST', `/finance/cards/${card.id}/statements/${PREV_MONTH}/pay`);

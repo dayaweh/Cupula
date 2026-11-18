@@ -17,7 +17,7 @@ import {
 import { useState, type SyntheticEvent } from 'react';
 import { useErrorToast } from '../../api/feedback.ts';
 import { usePayFinanceStatement } from '../../api/finance-hooks.ts';
-import { isFinanceDay, monthLabel, todayDay } from './finance-format.ts';
+import { isFinanceDay, monthShortLabel, useTodayKey } from './finance-format.ts';
 import { formatBrlInput, parseBrl } from './money-input.ts';
 
 /**
@@ -78,12 +78,13 @@ function StatementPayBody({ card, statement, accounts, onOpenChange }: Statement
   const { toast } = useToast();
   const notifyError = useErrorToast();
   const pay = usePayFinanceStatement();
+  const today = useTodayKey();
 
   const payable = accounts.filter((account) => account.kind !== 'credit_card');
   const remaining = Math.max(0, statement.totalCents - statement.paidCents);
   const [amountText, setAmountText] = useState(() => formatBrlInput(remaining));
   const [accountId, setAccountId] = useState(() => payable[0]?.id ?? '');
-  const [day, setDay] = useState(() => todayDay());
+  const [day, setDay] = useState(() => today);
   const [error, setError] = useState<string | null>(null);
 
   const amountCents = parseBrl(amountText);
@@ -161,7 +162,7 @@ function StatementPayBody({ card, statement, accounts, onOpenChange }: Statement
         <DialogTitle>{t('finance.statements.payDialog.title')}</DialogTitle>
         <DialogDescription>
           {t('finance.statements.payDialog.description', {
-            month: monthLabel(statement.month),
+            month: monthShortLabel(statement.month),
             card: card.name,
           })}
         </DialogDescription>

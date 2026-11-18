@@ -10,7 +10,7 @@ import { useDocumentTitle } from '../../shell/document-title.ts';
 import { LoadError, LoadingRows } from '../query-state.tsx';
 import { BudgetEditor } from './budget-editor.tsx';
 import { BudgetRow } from './budget-row.tsx';
-import { monthLabel, shiftMonth, useCurrentMonth } from './overview-shared.tsx';
+import { monthLabel, shiftMonth, useCurrentMonth } from './finance-format.ts';
 
 /*
  * Orçamento mensal (contrato da fase 5, seções 2.6 e 7.1).
