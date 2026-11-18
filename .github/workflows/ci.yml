@@ -27,7 +27,17 @@ jobs:
       - name: Varredura de segredos (padrões próprios)
         run: node scripts/scan-secrets.mjs --all
       - run: npm run typecheck
+      # O ESLint com `projectService` monta o programa TypeScript do repositório inteiro e aqui
+      # chega a 4,2 GB (2 min 14 s): com o heap padrão de 2 GB morre com o mesmo "JavaScript
+      # heap out of memory" do CI. 6 GB deixam folga no runner de 16 GB. Fica só neste passo,
+      # e não no job, de propósito: `npm test` sobe um worker do Vitest por núcleo (4 no
+      # runner) e cada worker herdaria o teto de 6 GB — até 24 GB de heap permitido num runner
+      # de 16 GB, trocando um erro claro de heap por falta de memória na máquina (medido: um
+      # worker de teste fica em ~120 MB); e o build do front é um processo só, sem sinal de
+      # que precise de mais.
       - run: npm run lint
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
       - run: npm test
       - name: Build do front (falha se algum bloco passar do limite)
         run: npm run build -w @cupula/web

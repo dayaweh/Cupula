@@ -314,19 +314,25 @@ export function createServices(core: Core, google?: GoogleServiceOptions): Servi
     financeAccounts: createFinanceAccountsService(core),
     financeCategories: createFinanceCategoriesService(core),
     financeTransactions: createFinanceTransactionsService(core, {
-      onExpenseChanged: (ctx, change) => financeBudgets.checkBudgetAlerts(ctx, change),
+      onExpenseChanged: (ctx, change) => {
+        financeBudgets.checkBudgetAlerts(ctx, change);
+      },
     }),
     // B3 (4.4 e 4.7): recorrências e assinaturas. A materialização é chamada pelo job e na
     // abertura do cofre. A B4 registra `financeBudgets` e `financeReports` logo depois.
     // Materializar despesa avalia os alertas de orçamento, como a escrita do dono (REV-5-06).
     financeRecurrences: createFinanceRecurrencesService(core, {
-      onExpenseChanged: (ctx, change) => financeBudgets.checkBudgetAlerts(ctx, change),
+      onExpenseChanged: (ctx, change) => {
+        financeBudgets.checkBudgetAlerts(ctx, change);
+      },
     }),
     financeBudgets,
     financeReports: createFinanceReportsService(core),
     // A importação grava despesas: avalia os alertas de orçamento depois do lote (REV-5-07).
     financeImport: createFinanceImportService(core, {
-      onExpenseChanged: (ctx, change) => financeBudgets.checkBudgetAlerts(ctx, change),
+      onExpenseChanged: (ctx, change) => {
+        financeBudgets.checkBudgetAlerts(ctx, change);
+      },
     }),
     // B1, B2, B5 e B3 (seções 4.2, 4.3, 4.4 e 4.6): calendários, eventos e o feed da agenda,
     // que é a única porta para "o que tem neste intervalo" e já nasce com as seis fontes.
