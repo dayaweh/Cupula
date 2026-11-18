@@ -8,7 +8,7 @@ import type {
   ReminderUpdateInput,
 } from '@cupula/contracts';
 import { newId, notifications, reminders, scoped, softDelete, touch } from '@cupula/db';
-import { events, habits, routines, tasks } from '@cupula/db';
+import { events, financeAccounts, financeRecurrences, habits, routines, tasks } from '@cupula/db';
 import type { CupulaDatabase, Reminder as ReminderRow } from '@cupula/db';
 import { formatDay } from '../calendar-time.ts';
 import { afterKeyCursor, toKeyPage } from '../core.ts';
@@ -24,9 +24,11 @@ const MINUTE_MS = 60_000;
 
 /**
  * Tipos de item da agenda que geram lembrete por ocorrência (2.11 e fase 4, 2.9). `habit`
- * entrou na fase 4: o lembrete do hábito é o aviso do horário dele naquele dia.
+ * entrou na fase 4: o lembrete do hábito é o aviso do horário dele naquele dia. `finance`
+ * entrou na fase 5 (I2): o aviso do vencimento aponta para a recorrência ou para o cartão da
+ * fatura, e o `entity_id` diz qual dos dois é.
  */
-export type ReminderItemType = 'event' | 'task' | 'routine' | 'habit';
+export type ReminderItemType = 'event' | 'task' | 'routine' | 'habit' | 'finance';
 
 /**
  * Mapeador único de lembrete para o contrato (REV-2-19): a lista de lembretes e o painel
@@ -103,6 +105,36 @@ function itemIsLive(
         .get();
       return row !== undefined && row.archivedAt === null;
     }
+    case 'finance': {
+      // O id é de recorrência (aviso do vencimento) ou de cartão (aviso da fatura). Em
+      // qualquer um dos dois, apagado ou arquivado não avisa (fase 5, I2).
+      const recurrence = db
+        .select({ id: financeRecurrences.id })
+        .from(financeRecurrences)
+        .where(
+          and(
+            eq(financeRecurrences.userId, userId),
+            eq(financeRecurrences.id, entityId),
+            isNull(financeRecurrences.deletedAt),
+          ),
+        )
+        .get();
+      if (recurrence !== undefined) {
+        return true;
+      }
+      const account = db
+        .select({ archivedAt: financeAccounts.archivedAt })
+        .from(financeAccounts)
+        .where(
+          and(
+            eq(financeAccounts.userId, userId),
+            eq(financeAccounts.id, entityId),
+            isNull(financeAccounts.deletedAt),
+          ),
+        )
+        .get();
+      return account !== undefined && account.archivedAt === null;
+    }
     default:
       return true;
   }
@@ -124,7 +156,12 @@ export function standaloneReminderLink(reminderId: string): string {
  * abre a lista de lembretes; lembrete preso a outra entidade sem tela própria fica sem link,
  * como na fase 0.
  */
-function notificationLink(row: ReminderRow, timeZone: string): string | null {
+function notificationLink(
+  db: CupulaDatabase,
+  userId: string,
+  row: ReminderRow,
+  timeZone: string,
+): string | null {
   if (row.entityType === null) {
     return standaloneReminderLink(row.id);
   }
@@ -147,6 +184,19 @@ function notificationLink(row: ReminderRow, timeZone: string): string | null {
       return `/calendario/rotinas?rotina=${id}&dia=${occurrenceDay(row, timeZone)}`;
     case 'habit':
       return `/metas/habitos/${id}`;
+    case 'finance': {
+      // Recorrência abre a lista de recorrências; o cartão abre o extrato da fatura. O id é
+      // de um dos dois e o banco diz qual (fase 5, I1 e I2).
+      const recurrence = db
+        .select({ id: financeRecurrences.id })
+        .from(financeRecurrences)
+        .where(and(eq(financeRecurrences.userId, userId), eq(financeRecurrences.id, id)))
+        .get();
+      if (recurrence !== undefined) {
+        return `/financas/recorrencias?recorrencia=${id}`;
+      }
+      return `/financas/contas/${id}`;
+    }
     default:
       return null;
   }
@@ -448,7 +498,7 @@ export function createRemindersService(core: Core): RemindersService {
                 updatedAt: now,
                 reminderId: id,
                 title: row.title,
-                link: notificationLink(row, timeZone),
+                link: notificationLink(db, ctx.userId, row, timeZone),
               })
               .run();
             db.update(reminders)

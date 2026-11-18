@@ -228,6 +228,7 @@ describe('tarefas da fase 0', () => {
       'agenda.reminder_horizon',
       'backup.daily',
       'files.orphans',
+      'finance.materialize',
       'google.mirror_refresh',
       'google.outbox_prune',
       'google.sync_poll',
@@ -238,7 +239,7 @@ describe('tarefas da fase 0', () => {
     ]);
     scheduler.ensureJob(env.grant.userId, 'backup.daily', 0);
     scheduler.ensureJob(env.grant.userId, 'reminders.fire', 0);
-    expect(kinds()).toHaveLength(11);
+    expect(kinds()).toHaveLength(12);
   });
 
   it('reminders.fire transforma vencidos em notificações e se reagenda', async () => {

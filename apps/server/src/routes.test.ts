@@ -441,6 +441,7 @@ describe('system/jobs', () => {
       'agenda.reminder_horizon',
       'backup.daily',
       'files.orphans',
+      'finance.materialize',
       'google.mirror_refresh',
       'google.outbox_prune',
       'google.sync_poll',
@@ -645,6 +646,10 @@ const CONTRACT_ROUTES: readonly (readonly [string, string])[] = [
   ['get', '/finance/cards/{id}/statements'],
   ['get', '/finance/cards/{id}/statements/{month}'],
   ['post', '/finance/cards/{id}/statements/{month}/pay'],
+  // Fase 5 (2.9 e 5): importação de extrato. A prévia é multipart; o desfazer apaga o lote.
+  ['post', '/finance/imports/preview'],
+  ['post', '/finance/imports/commit'],
+  ['delete', '/finance/imports/{id}'],
 ];
 
 function record(value: unknown): Record<string, unknown> {

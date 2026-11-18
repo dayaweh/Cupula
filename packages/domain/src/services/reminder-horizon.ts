@@ -1,9 +1,26 @@
-import { and, asc, eq, gt, gte, inArray, isNotNull, lt, lte, ne, or } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  eq,
+  gt,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  lte,
+  ne,
+  or,
+  sql,
+} from 'drizzle-orm';
 import { LIMITS } from '@cupula/contracts';
 import type { Habit } from '@cupula/contracts';
 import {
   eventExceptions,
   events,
+  financeAccounts,
+  financeRecurrences,
+  financeTransactions,
   habitLogs,
   habits,
   jobs,
@@ -26,7 +43,10 @@ import {
 } from '../calendar-time.ts';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
-import { IntegrityError } from '../errors.ts';
+import { IntegrityError, ValidationError } from '../errors.ts';
+import { statementDates, statementState } from '../finance/card.ts';
+import { monthFromIndex, monthIndex, monthOfDay } from '../finance/months.ts';
+import { reminderDays } from '../finance/recurrences.ts';
 import { archivedDay, isScheduledOn, scheduledDays, weekOf } from '../habits/schedule.ts';
 import { isDone } from '../habits/stats.ts';
 import { createRecurrenceWork, defaultRecurrenceLimits, expandSeries } from '../recurrence.ts';
@@ -98,7 +118,13 @@ const HOUR_MS = 60 * 60_000;
 const MINUTE_MS = 60_000;
 
 /** Tipos de item que geram lembrete por ocorrência. */
-const ITEM_TYPES: readonly ReminderItemType[] = ['event', 'task', 'routine', 'habit'];
+const ITEM_TYPES: readonly ReminderItemType[] = ['event', 'task', 'routine', 'habit', 'finance'];
+
+/** Aviso do vencimento da fatura: 2 dias antes (contrato da fase 5, 2.5 e I2). */
+const FINANCE_STATEMENT_REMIND_DAYS = 2;
+
+/** Janela máxima do aviso de recorrência (0 a 30 dias antes). */
+const FINANCE_REMIND_DAYS_MAX = 30;
 
 /** `HH:MM` do banco; o serviço valida na escrita, mas leitura tolera dado antigo. */
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -594,8 +620,254 @@ function doneDaysOfWeek(
 }
 
 /**
+ * Vencimentos de Finanças na janela (fase 5, I2): o aviso de cada ocorrência de recorrência
+ * `remindDaysBefore` dias antes e o da fatura aberta 2 dias antes do vencimento.
+ *
+ * A ocorrência já **efetivada** não avisa: o aviso daquele dia é cancelado pela reconciliação
+ * normal, porque o par `(recurrence_id, occurrence_day)` com `status = 'cleared'` deixa de
+ * entrar no desejado (I2). Fatura paga (ou coberta por pagamentos) também sai. A regra é
+ * estado derivado, como o resto do horizonte: nada é desfazível e o job recria o que valer.
+ *
+ * Cada recorrência e cada cartão com fatura consomem **um** candidato do orçamento agregado
+ * (SEG-2-01); a janela de 30 dias limita a expansão de cada série. O log leva só o id.
+ */
+function collectFinanceReminders(
+  core: Core,
+  ctx: Ctx,
+  now: number,
+  horizonEnd: number,
+  timeZone: string,
+  desired: Map<string, DesiredReminder>,
+  scanned: Set<string>,
+  iterationBudget: number,
+): number {
+  const { db } = core;
+  const firstDay = formatDay(now, timeZone);
+  const lastDay = formatDay(horizonEnd, timeZone);
+  let iterations = 0;
+
+  const recurrences = db
+    .select()
+    .from(financeRecurrences)
+    .where(scoped(financeRecurrences, ctx.userId))
+    .orderBy(asc(financeRecurrences.createdAt), asc(financeRecurrences.id))
+    .limit(LIMITS.financeRecurrences)
+    .all();
+
+  if (recurrences.length > 0) {
+    // Qual ocorrência já foi efetivada: o aviso daquele dia não existe mais (I2).
+    const cleared = new Set<string>();
+    const clearedRows = db
+      .select({
+        recurrenceId: financeTransactions.recurrenceId,
+        occurrenceDay: financeTransactions.occurrenceDay,
+      })
+      .from(financeTransactions)
+      .where(
+        and(
+          scoped(financeTransactions, ctx.userId),
+          eq(financeTransactions.status, 'cleared'),
+          isNotNull(financeTransactions.recurrenceId),
+          isNotNull(financeTransactions.occurrenceDay),
+          gte(financeTransactions.occurrenceDay, firstDay),
+          lte(financeTransactions.occurrenceDay, addDays(lastDay, FINANCE_REMIND_DAYS_MAX)),
+        ),
+      )
+      .all();
+    for (const row of clearedRows) {
+      if (row.recurrenceId !== null && row.occurrenceDay !== null) {
+        cleared.add(`${row.recurrenceId}|${row.occurrenceDay}`);
+      }
+    }
+
+    for (const row of recurrences) {
+      if (iterations >= iterationBudget) {
+        break;
+      }
+      iterations += 1;
+      scanned.add(`finance:${row.id}`);
+      if (row.kind !== 'income' && row.kind !== 'expense') {
+        continue;
+      }
+      let pairs;
+      try {
+        pairs = reminderDays(
+          {
+            rrule: row.rrule,
+            startDay: row.startDay,
+            endDay: row.endDay,
+            exceptions: row.exceptions ?? [],
+            pausedFrom: row.pausedAt === null ? null : formatDay(row.pausedAt, timeZone),
+            timeZone,
+          },
+          firstDay,
+          lastDay,
+          row.remindDaysBefore,
+        );
+      } catch (error) {
+        if (!(error instanceof ValidationError)) {
+          throw error;
+        }
+        core.logger.warn('Recorrência com aviso inválido; lembretes não gerados.', {
+          requestId: ctx.requestId,
+          recurrenceId: row.id,
+        });
+        continue;
+      }
+      for (const pair of pairs) {
+        if (cleared.has(`${row.id}|${pair.occurrenceDay}`)) {
+          continue;
+        }
+        const occurrenceAt = dayStartMs(pair.occurrenceDay, timeZone);
+        if (occurrenceAt < now) {
+          continue;
+        }
+        const want: DesiredReminder = {
+          entityType: 'finance',
+          entityId: row.id,
+          occurrenceAt,
+          dueAt: dayStartMs(pair.remindDay, timeZone),
+          title: row.description,
+        };
+        desired.set(keyOf(want), want);
+      }
+    }
+  }
+
+  const cards = db
+    .select()
+    .from(financeAccounts)
+    .where(
+      and(
+        scoped(financeAccounts, ctx.userId),
+        eq(financeAccounts.kind, 'credit_card'),
+        isNull(financeAccounts.archivedAt),
+      ),
+    )
+    .orderBy(asc(financeAccounts.position), asc(financeAccounts.id))
+    .limit(LIMITS.financeAccounts)
+    .all();
+  if (cards.length === 0 || iterations >= iterationBudget) {
+    return iterations;
+  }
+
+  const months: string[] = [];
+  for (
+    let index = monthIndex(monthOfDay(firstDay));
+    index <= monthIndex(monthOfDay(lastDay));
+    index += 1
+  ) {
+    months.push(monthFromIndex(index));
+  }
+  const cardIds = cards.map((card) => card.id);
+  const totals = new Map<string, number>();
+  const paidTotals = new Map<string, number>();
+  if (months.length > 0) {
+    const purchases = db
+      .select({
+        accountId: financeTransactions.accountId,
+        month: financeTransactions.statementMonth,
+        total: sql<number>`coalesce(sum(${financeTransactions.amountCents}), 0)`,
+      })
+      .from(financeTransactions)
+      .where(
+        and(
+          scoped(financeTransactions, ctx.userId),
+          eq(financeTransactions.kind, 'expense'),
+          inArray(financeTransactions.accountId, cardIds),
+          inArray(financeTransactions.statementMonth, months),
+        ),
+      )
+      .groupBy(financeTransactions.accountId, financeTransactions.statementMonth)
+      .all();
+    for (const row of purchases) {
+      totals.set(`${row.accountId}|${row.month}`, row.total);
+    }
+    const payments = db
+      .select({
+        accountId: financeTransactions.transferAccountId,
+        month: financeTransactions.statementMonth,
+        total: sql<number>`coalesce(sum(${financeTransactions.amountCents}), 0)`,
+      })
+      .from(financeTransactions)
+      .where(
+        and(
+          scoped(financeTransactions, ctx.userId),
+          eq(financeTransactions.kind, 'transfer'),
+          eq(financeTransactions.status, 'cleared'),
+          inArray(financeTransactions.transferAccountId, cardIds),
+          inArray(financeTransactions.statementMonth, months),
+        ),
+      )
+      .groupBy(financeTransactions.transferAccountId, financeTransactions.statementMonth)
+      .all();
+    for (const row of payments) {
+      if (row.accountId !== null && row.month !== null) {
+        paidTotals.set(`${row.accountId}|${row.month}`, row.total);
+      }
+    }
+  }
+
+  const today = firstDay;
+  for (const card of cards) {
+    if (iterations >= iterationBudget) {
+      break;
+    }
+    iterations += 1;
+    scanned.add(`finance:${card.id}`);
+    if (card.closingDay === null || card.dueDay === null) {
+      continue;
+    }
+    for (const month of months) {
+      const key = `${card.id}|${month}`;
+      const total = totals.get(key) ?? 0;
+      if (total <= 0) {
+        continue;
+      }
+      const paid = paidTotals.get(key) ?? 0;
+      if (paid >= total) {
+        continue;
+      }
+      const dates = statementDates(month, card.closingDay, card.dueDay);
+      if (dates.dueDate < firstDay || dates.dueDate > lastDay) {
+        continue;
+      }
+      const state = statementState({
+        totalCents: total,
+        paidCents: paid,
+        closingDate: dates.closingDate,
+        dueDate: dates.dueDate,
+        today,
+      });
+      if (state === 'paid') {
+        continue;
+      }
+      const remindDay = addDays(dates.dueDate, -FINANCE_STATEMENT_REMIND_DAYS);
+      if (remindDay < firstDay) {
+        continue;
+      }
+      const occurrenceAt = dayStartMs(dates.dueDate, timeZone);
+      if (occurrenceAt < now) {
+        continue;
+      }
+      const want: DesiredReminder = {
+        entityType: 'finance',
+        entityId: card.id,
+        occurrenceAt,
+        dueAt: dayStartMs(remindDay, timeZone),
+        title: `Fatura · ${card.name}`,
+      };
+      desired.set(keyOf(want), want);
+    }
+  }
+  return iterations;
+}
+
+/**
  * Reconcilia as linhas de lembrete por ocorrência: 30 dias para eventos, tarefas e rotinas
- * (2.11) e 7 para hábitos (`HABIT_REMINDER_HORIZON_DAYS`, divergência registrada da 2.9).
+ * (2.11), 7 para hábitos (`HABIT_REMINDER_HORIZON_DAYS`, divergência registrada da 2.9) e o
+ * aviso de vencimento de Finanças (fase 5, I2).
+ *
  * Devolve quantas criou, quantas apagou, quantas pendentes sobraram, quantos candidatos
  * gastou e onde a rodada seguinte retoma; `capped` quando o teto barrou criação.
  */
@@ -628,8 +900,21 @@ export function refreshReminderHorizon(
     scanned,
     iterationBudget,
   );
+  // Finanças entra depois dos hábitos e antes dos eventos: o aviso de vencimento é curto
+  // (uma ocorrência por mês, em regra) e não pode ficar sem rodada por causa de um calendário
+  // grande; o evento continua com o que sobrou (SEG-2-01).
+  const financeIterations = collectFinanceReminders(
+    core,
+    ctx,
+    now,
+    horizonEnd,
+    timeZone,
+    desired,
+    scanned,
+    Math.max(0, iterationBudget - habitIterations),
+  );
   const eventScan = collectEventReminders(core, ctx, now, horizonEnd, desired, {
-    iterationBudget: Math.max(0, iterationBudget - habitIterations),
+    iterationBudget: Math.max(0, iterationBudget - habitIterations - financeIterations),
     after: options.after ?? null,
   });
   for (const id of eventScan.scanned) {
@@ -709,7 +994,7 @@ export function refreshReminderHorizon(
     removed,
     pending,
     capped,
-    iterations: habitIterations + eventScan.iterations,
+    iterations: habitIterations + financeIterations + eventScan.iterations,
     nextCursor: eventScan.nextCursor,
   };
 }

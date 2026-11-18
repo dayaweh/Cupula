@@ -29,6 +29,14 @@ import type { CalendarsService } from './calendars.ts';
 import { createEventsService } from './events.ts';
 import type { EventsService } from './events.ts';
 import { eventDeleteUndo, eventSeriesUndo } from './events-occurrences.ts';
+import { createFinanceAccountsService } from './finance-accounts.ts';
+import type { FinanceAccountsService } from './finance-accounts.ts';
+import { createFinanceCategoriesService } from './finance-categories.ts';
+import type { FinanceCategoriesService } from './finance-categories.ts';
+import { createFinanceRecurrencesService } from './finance-recurrences.ts';
+import type { FinanceRecurrencesService } from './finance-recurrences.ts';
+import { createFinanceTransactionsService } from './finance-transactions.ts';
+import type { FinanceTransactionsService } from './finance-transactions.ts';
 import { createHabitsService } from './habits.ts';
 import { createEventsProvider } from '../agenda/providers/events.ts';
 import { createPagesService } from './pages.ts';
@@ -103,6 +111,10 @@ let pages: PagesService;
 let reminders: RemindersService;
 let routines: RoutinesService;
 let tasks: TasksService;
+let financeAccounts: FinanceAccountsService;
+let financeCategories: FinanceCategoriesService;
+let financeRecurrences: FinanceRecurrencesService;
+let financeTransactions: FinanceTransactionsService;
 let agenda: AgendaService;
 let calendarId: string;
 
@@ -130,6 +142,10 @@ beforeEach(async () => {
   reminders = createRemindersService(core);
   routines = createRoutinesService(core);
   tasks = createTasksService(core);
+  financeAccounts = createFinanceAccountsService(core);
+  financeCategories = createFinanceCategoriesService(core);
+  financeTransactions = createFinanceTransactionsService(core);
+  financeRecurrences = createFinanceRecurrencesService(core);
   agenda = createAgendaService(core);
   calendarId = calendars.ensureDefault(ctx).id;
 });
@@ -225,7 +241,7 @@ describe('janela e fontes', () => {
     expect(() => resolveAgendaProviders(registry, ['habitos'])).toThrow(ValidationError);
   });
 
-  it('GET /agenda/sources devolve a identidade visual das cinco fontes (7.4)', () => {
+  it('GET /agenda/sources devolve a identidade visual das seis fontes (7.4 e decisão 15)', () => {
     const sources = agenda.sources(ctx).items;
     expect(sources.map((source) => source.id)).toEqual([
       'events',
@@ -233,7 +249,14 @@ describe('janela e fontes', () => {
       'routines',
       'reminders',
       'habits',
+      'finance',
     ]);
+    expect(sources.find((source) => source.id === 'finance')).toEqual({
+      id: 'finance',
+      label: 'Finanças',
+      icon: 'wallet',
+      palettes: ['green'],
+    });
     expect(sources.find((source) => source.id === 'events')).toMatchObject({
       label: 'Eventos',
       icon: 'calendar-days',
@@ -625,6 +648,168 @@ describe('rotinas no feed (decisão 11 do dono)', () => {
     expect(feed(rangeQuery('2026-11-11', '2026-11-12', { sources: ['routines'] })).items).toEqual(
       [],
     );
+  });
+});
+
+describe('finanças no feed (fase 5, I1)', () => {
+  function financeFixture() {
+    const account = financeAccounts.create(ctx, {
+      name: 'Nubank',
+      kind: 'checking',
+      openingBalanceCents: 500_000,
+      openingDay: '2027-01-01',
+      color: '#7f94a8',
+    });
+    const card = financeAccounts.create(ctx, {
+      name: 'Visa',
+      kind: 'credit_card',
+      openingBalanceCents: 0,
+      openingDay: '2027-01-01',
+      color: '#a88f9e',
+      closingDay: 3,
+      dueDay: 10,
+    });
+    const category = financeCategories
+      .list(ctx)
+      .items.flatMap((item) => [item, ...item.children])
+      .find((item) => item.kind === 'expense' && item.name === 'Mercado');
+    if (category === undefined) {
+      throw new Error('faltou a categoria Mercado');
+    }
+    return { account, card, categoryId: category.id };
+  }
+
+  it('mostra a ocorrência virtual e, depois de materializada, o previsto — nunca os dois', () => {
+    const { account, categoryId } = financeFixture();
+    const recurrence = financeRecurrences.create(ctx, {
+      kind: 'expense',
+      amountCents: 150_000,
+      accountId: account.id,
+      categoryId,
+      description: 'Aluguel',
+      rrule: 'FREQ=MONTHLY;BYMONTHDAY=5',
+      startDay: '2027-02-05',
+      remindDaysBefore: 2,
+    });
+    const range = rangeQuery('2027-02-01', '2027-03-01', { sources: ['finance'] });
+
+    const virtual = feed(range).items;
+    expect(virtual).toHaveLength(1);
+    expect(virtual[0]).toMatchObject({
+      kind: 'bill',
+      id: recurrence.id,
+      title: 'Aluguel',
+      allDay: true,
+      palette: 'green',
+      icon: 'wallet',
+      start: at('2027-02-05', '00:00'),
+      end: at('2027-02-06', '00:00'),
+      meta: {
+        billOrigin: 'recurrence',
+        recurrenceId: recurrence.id,
+        accountId: account.id,
+        amountCents: 150_000,
+        kind: 'expense',
+      },
+    });
+
+    financeRecurrences.materializeDue(ctx, '2027-02-05');
+    const materialized = feed(range).items;
+    expect(materialized).toHaveLength(1);
+    expect(materialized[0]?.meta).toMatchObject({
+      billOrigin: 'planned',
+      accountId: account.id,
+      amountCents: 150_000,
+      kind: 'expense',
+    });
+    expect(materialized[0]?.meta.transactionId).toEqual(expect.any(String));
+  });
+
+  it('traz o vencimento da fatura com valor a pagar e o tira quando está paga', () => {
+    const { account, card, categoryId } = financeFixture();
+    financeTransactions.create(ctx, {
+      kind: 'expense',
+      day: '2027-01-15',
+      amountCents: 4_500,
+      accountId: card.id,
+      categoryId,
+      description: 'Mercado',
+    });
+    const range = rangeQuery('2027-02-01', '2027-02-28', { sources: ['finance'] });
+    const bill = feed(range).items;
+    expect(bill).toHaveLength(1);
+    expect(bill[0]).toMatchObject({
+      kind: 'bill',
+      id: card.id,
+      title: 'Fatura · Visa',
+      allDay: true,
+      start: at('2027-02-10', '00:00'),
+      meta: {
+        billOrigin: 'statement',
+        accountId: card.id,
+        amountCents: 4_500,
+        kind: 'expense',
+      },
+    });
+
+    financeTransactions.payStatement(ctx, card.id, '2027-02', account.id, 4_500, '2027-01-15');
+    expect(feed(range).items).toEqual([]);
+  });
+
+  it('respeita a janela do feed: nada de vencimento fora dela', () => {
+    const { account, categoryId } = financeFixture();
+    financeRecurrences.create(ctx, {
+      kind: 'expense',
+      amountCents: 150_000,
+      accountId: account.id,
+      categoryId,
+      description: 'Aluguel',
+      rrule: 'FREQ=MONTHLY;BYMONTHDAY=5',
+      startDay: '2027-02-05',
+      remindDaysBefore: 2,
+    });
+    expect(feed(rangeQuery('2027-01-20', '2027-01-31', { sources: ['finance'] })).items).toEqual(
+      [],
+    );
+    expect(
+      feed(rangeQuery('2027-02-01', '2027-02-28', { sources: ['finance'] })).items,
+    ).toHaveLength(1);
+  });
+
+  it('o cursor do feed aceita um vencimento e a página seguinte continua', () => {
+    const { account, categoryId } = financeFixture();
+    const rent = financeRecurrences.create(ctx, {
+      kind: 'expense',
+      amountCents: 150_000,
+      accountId: account.id,
+      categoryId,
+      description: 'Aluguel',
+      rrule: 'FREQ=MONTHLY;BYMONTHDAY=5',
+      startDay: '2027-02-05',
+      remindDaysBefore: 2,
+    });
+    const internet = financeRecurrences.create(ctx, {
+      kind: 'expense',
+      amountCents: 9_900,
+      accountId: account.id,
+      categoryId,
+      description: 'Internet',
+      rrule: 'FREQ=MONTHLY;BYMONTHDAY=6',
+      startDay: '2027-02-06',
+      remindDaysBefore: 2,
+    });
+
+    const base = rangeQuery('2027-02-01', '2027-03-01', { sources: ['finance'], limit: 1 });
+    const first = feed(base);
+    expect(first.items.map((item) => item.id)).toEqual([rent.id]);
+    const cursor = first.nextCursor;
+    if (cursor === null) {
+      throw new Error('faltou o cursor da primeira página do vencimento');
+    }
+    // O cursor carrega `kind = 'bill'`; decodificar é o que prova o padrão da fase 5 (I1).
+    const second = feed({ ...base, cursor });
+    expect(second.items.map((item) => item.id)).toEqual([internet.id]);
+    expect(second.items[0]?.kind).toBe('bill');
   });
 });
 

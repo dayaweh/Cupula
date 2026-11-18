@@ -4,6 +4,13 @@ import { mkdir, readFile, rm, rmdir } from 'node:fs/promises';
 import path from 'node:path';
 import { and, asc, eq, ne } from 'drizzle-orm';
 import {
+  FINANCE_ACCOUNT_KINDS,
+  FINANCE_CATEGORY_KINDS,
+  FINANCE_IMPORT_FORMATS,
+  FINANCE_PAYMENT_METHODS,
+  FINANCE_STATUSES,
+  FINANCE_TRANSACTION_KINDS,
+  GOAL_FINANCE_METRICS,
   GOAL_HABIT_METRICS,
   GOAL_KINDS,
   GOAL_SOURCES,
@@ -11,6 +18,7 @@ import {
   HABIT_KINDS,
   LIMITS,
   MIN_START_DAY,
+  MONEY_MAX_CENTS,
 } from '@cupula/contracts';
 import type { ExportResult, ServerState, Settings, SettingsPatch } from '@cupula/contracts';
 import {
@@ -220,6 +228,15 @@ const IMPORT_VALIDATED_TABLES: ReadonlySet<string> = new Set([
   'goal_checkins',
   'goal_milestones',
   'life_wheel_scores',
+  // Fase 5 (I9): as oito tabelas de Finanças entram na mesma conferência de dono e limites.
+  'finance_accounts',
+  'finance_categories',
+  'finance_transactions',
+  'finance_recurrences',
+  'finance_budgets',
+  'finance_budget_alerts',
+  'finance_import_batches',
+  'goal_finance_accounts',
 ]);
 
 /** Referências das tabelas novas: o pai precisa existir **e** ser do mesmo dono. */
@@ -237,6 +254,24 @@ const IMPORT_OWNER_REFERENCES: readonly {
   { child: 'goal_checkins', column: 'goal_id', parent: 'goals' },
   { child: 'goal_milestones', column: 'goal_id', parent: 'goals' },
   { child: 'life_wheel_scores', column: 'life_area_id', parent: 'life_areas' },
+  // Fase 5 (I9): conta, nota, categoria, recorrência, lote e meta de cada linha.
+  { child: 'finance_accounts', column: 'page_id', parent: 'pages' },
+  { child: 'finance_categories', column: 'parent_id', parent: 'finance_categories' },
+  { child: 'finance_transactions', column: 'account_id', parent: 'finance_accounts' },
+  { child: 'finance_transactions', column: 'transfer_account_id', parent: 'finance_accounts' },
+  { child: 'finance_transactions', column: 'category_id', parent: 'finance_categories' },
+  { child: 'finance_transactions', column: 'recurrence_id', parent: 'finance_recurrences' },
+  { child: 'finance_transactions', column: 'import_batch_id', parent: 'finance_import_batches' },
+  { child: 'finance_transactions', column: 'page_id', parent: 'pages' },
+  { child: 'finance_recurrences', column: 'account_id', parent: 'finance_accounts' },
+  { child: 'finance_recurrences', column: 'transfer_account_id', parent: 'finance_accounts' },
+  { child: 'finance_recurrences', column: 'category_id', parent: 'finance_categories' },
+  { child: 'finance_recurrences', column: 'page_id', parent: 'pages' },
+  { child: 'finance_budgets', column: 'category_id', parent: 'finance_categories' },
+  { child: 'finance_budget_alerts', column: 'category_id', parent: 'finance_categories' },
+  { child: 'finance_import_batches', column: 'account_id', parent: 'finance_accounts' },
+  { child: 'goal_finance_accounts', column: 'goal_id', parent: 'goals' },
+  { child: 'goal_finance_accounts', column: 'account_id', parent: 'finance_accounts' },
 ];
 
 const IMPORT_DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
@@ -480,6 +515,7 @@ function validateGoalsRow(row: TableRow, table: string): void {
   const source = importEnum(row, 'source', GOAL_SOURCES, table);
   const habitId = importNullableId(row, 'habit_id', table);
   const habitMetric = importNullableString(row, 'habit_metric', 8, table);
+  const financeMetric = importNullableString(row, 'finance_metric', 8, table);
   const startDay = importDay(row, 'start_day', table, true, MIN_START_DAY);
   const dueDay = importDay(row, 'due_day', table, false);
   importNullableInt(row, 'completed_at', table, 0, IMPORT_TIMESTAMP_MAX);
@@ -503,7 +539,20 @@ function validateGoalsRow(row: TableRow, table: string): void {
     if (habitMetric === null || !inList(habitMetric, GOAL_HABIT_METRICS)) {
       invalidImportRow(table);
     }
-  } else if (habitId !== null || habitMetric !== null) {
+    if (financeMetric !== null) {
+      invalidImportRow(table);
+    }
+  } else if (source === 'finance') {
+    if (kind !== 'numeric' || financeMetric === null) {
+      invalidImportRow(table);
+    }
+    if (!inList(financeMetric, GOAL_FINANCE_METRICS)) {
+      invalidImportRow(table);
+    }
+    if (habitId !== null || habitMetric !== null) {
+      invalidImportRow(table);
+    }
+  } else if (habitId !== null || habitMetric !== null || financeMetric !== null) {
     invalidImportRow(table);
   }
 
@@ -537,6 +586,274 @@ function validateLifeWheelScoresRow(row: TableRow, table: string): void {
   importNullableString(row, 'note', LIMITS.note, table);
 }
 
+const IMPORT_COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/;
+
+function importColor(row: TableRow, table: string): void {
+  const value = row['color'];
+  if (typeof value !== 'string' || !IMPORT_COLOR_PATTERN.test(value)) {
+    invalidImportRow(table);
+  }
+}
+
+/** `csv_mapping` guarda JSON validado; o objeto não pode vir de outro formato. */
+function importCsvMapping(row: TableRow, table: string): void {
+  const value = row['csv_mapping'];
+  if (value === null || value === undefined) {
+    return;
+  }
+  if (typeof value !== 'string' || value.length > LIMITS.metaJsonBytes) {
+    invalidImportRow(table);
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    invalidImportRow(table);
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    invalidImportRow(table);
+  }
+}
+
+/** Exceções da recorrência: lista de dias `AAAA-MM-DD`, no teto do contrato (2.5). */
+function importRecurrenceExceptions(row: TableRow, table: string): void {
+  const value = row['exceptions'];
+  if (value === null || value === undefined) {
+    return;
+  }
+  if (typeof value !== 'string' || value.length > LIMITS.metaJsonBytes) {
+    invalidImportRow(table);
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    invalidImportRow(table);
+  }
+  if (!Array.isArray(parsed) || parsed.length > 500) {
+    invalidImportRow(table);
+  }
+  for (const entry of parsed) {
+    if (typeof entry !== 'string' || !IMPORT_DAY_PATTERN.test(entry)) {
+      invalidImportRow(table);
+    }
+    try {
+      parseDay(entry);
+    } catch {
+      invalidImportRow(table);
+    }
+  }
+}
+
+function importNullableMonth(row: TableRow, key: string, table: string): string | null {
+  const value = row[key];
+  if (value === null || value === undefined) {
+    return null;
+  }
+  if (typeof value !== 'string' || !IMPORT_MONTH_PATTERN.test(value)) {
+    invalidImportRow(table);
+  }
+  return value;
+}
+
+/** Valor de lançamento/recorrência com a regra de sinal do contrato (2.1 e 2.3). */
+function importTransactionAmount(row: TableRow, table: string): number {
+  const amount = importInt(row, 'amount_cents', table, -MONEY_MAX_CENTS, MONEY_MAX_CENTS);
+  const kind = importEnum(row, 'kind', FINANCE_TRANSACTION_KINDS, table);
+  if (kind === 'adjustment') {
+    if (amount === 0) {
+      invalidImportRow(table);
+    }
+  } else if (amount < 1) {
+    invalidImportRow(table);
+  }
+  return amount;
+}
+
+/** Categoria obrigatória em receita/despesa, proibida em transferência e ajuste (2.3). */
+function importTransactionCategory(row: TableRow, table: string): string | null {
+  const kind = importEnum(row, 'kind', FINANCE_TRANSACTION_KINDS, table);
+  const categoryId = importNullableId(row, 'category_id', table);
+  if (kind === 'income' || kind === 'expense') {
+    if (categoryId === null) {
+      invalidImportRow(table);
+    }
+  } else if (categoryId !== null) {
+    invalidImportRow(table);
+  }
+  return categoryId;
+}
+
+/** Transferência aponta para outra conta; os demais tipos não têm destino (2.3). */
+function importTransactionTransfer(row: TableRow, table: string): string | null {
+  const kind = importEnum(row, 'kind', FINANCE_TRANSACTION_KINDS, table);
+  const accountId = importId(row, 'account_id', table);
+  const transferAccountId = importNullableId(row, 'transfer_account_id', table);
+  if (kind === 'transfer') {
+    if (transferAccountId === null || transferAccountId === accountId) {
+      invalidImportRow(table);
+    }
+  } else if (transferAccountId !== null) {
+    invalidImportRow(table);
+  }
+  return transferAccountId;
+}
+
+function validateFinanceAccountsRow(row: TableRow, table: string): void {
+  importBaseColumns(row, table);
+  importString(row, 'name', LIMITS.financeAccountName, table);
+  const kind = importEnum(row, 'kind', FINANCE_ACCOUNT_KINDS, table);
+  const openingBalance = importInt(
+    row,
+    'opening_balance_cents',
+    table,
+    -MONEY_MAX_CENTS,
+    MONEY_MAX_CENTS,
+  );
+  importDay(row, 'opening_day', table, true);
+  importColor(row, table);
+  importNullableString(row, 'icon', LIMITS.iconName, table);
+  const closingDay = importNullableInt(row, 'closing_day', table, 1, 28);
+  const dueDay = importNullableInt(row, 'due_day', table, 1, 28);
+  importNullableInt(row, 'credit_limit_cents', table, 0, MONEY_MAX_CENTS);
+  importCsvMapping(row, table);
+  importNullableInt(row, 'archived_at', table, 0, IMPORT_TIMESTAMP_MAX);
+  importNullableId(row, 'page_id', table);
+  importInt(row, 'position', table, 0, 100_000);
+  importInt(row, 'revision', table, 1, Number.MAX_SAFE_INTEGER);
+
+  if (kind === 'credit_card') {
+    if (closingDay === null || dueDay === null || openingBalance > 0) {
+      invalidImportRow(table);
+    }
+  } else if (
+    closingDay !== null ||
+    dueDay !== null ||
+    (row['credit_limit_cents'] !== null && row['credit_limit_cents'] !== undefined)
+  ) {
+    invalidImportRow(table);
+  }
+}
+
+function validateFinanceCategoriesRow(row: TableRow, table: string): void {
+  importBaseColumns(row, table);
+  importString(row, 'name', LIMITS.financeCategoryName, table);
+  importEnum(row, 'kind', FINANCE_CATEGORY_KINDS, table);
+  importNullableId(row, 'parent_id', table);
+  importColor(row, table);
+  importNullableString(row, 'icon', LIMITS.iconName, table);
+  importInt(row, 'position', table, 0, 100_000);
+}
+
+function validateFinanceTransactionsRow(row: TableRow, table: string): void {
+  importBaseColumns(row, table);
+  importTransactionAmount(row, table);
+  importDay(row, 'day', table, true);
+  importTransactionTransfer(row, table);
+  importTransactionCategory(row, table);
+  importString(row, 'description', LIMITS.financeDescription, table);
+  importNullableString(row, 'note', LIMITS.financeNote, table);
+  importNullableString(row, 'payment_method', 16, table);
+  const paymentMethod = row['payment_method'];
+  if (
+    paymentMethod !== null &&
+    paymentMethod !== undefined &&
+    (typeof paymentMethod !== 'string' || !inList(paymentMethod, FINANCE_PAYMENT_METHODS))
+  ) {
+    invalidImportRow(table);
+  }
+  importEnum(row, 'status', FINANCE_STATUSES, table);
+  importNullableMonth(row, 'statement_month', table);
+  const installmentIndex = importNullableInt(
+    row,
+    'installment_index',
+    table,
+    1,
+    LIMITS.financeInstallments,
+  );
+  const installmentCount = importNullableInt(
+    row,
+    'installment_count',
+    table,
+    2,
+    LIMITS.financeInstallments,
+  );
+  if (
+    (installmentIndex === null) !== (installmentCount === null) ||
+    (installmentIndex !== null && installmentCount !== null && installmentIndex > installmentCount)
+  ) {
+    invalidImportRow(table);
+  }
+  importNullableId(row, 'installment_group_id', table);
+  importNullableId(row, 'recurrence_id', table);
+  importDay(row, 'occurrence_day', table, false);
+  importNullableId(row, 'import_batch_id', table);
+  importNullableString(row, 'external_id', 200, table);
+  importInt(row, 'auto_clear', table, 0, 1);
+  importNullableId(row, 'page_id', table);
+  importInt(row, 'revision', table, 1, Number.MAX_SAFE_INTEGER);
+}
+
+function validateFinanceRecurrencesRow(row: TableRow, table: string): void {
+  importBaseColumns(row, table);
+  importTransactionAmount(row, table);
+  importTransactionTransfer(row, table);
+  importTransactionCategory(row, table);
+  importString(row, 'description', LIMITS.financeDescription, table);
+  importNullableString(row, 'note', LIMITS.financeNote, table);
+  const paymentMethod = importNullableString(row, 'payment_method', 16, table);
+  if (paymentMethod !== null && !inList(paymentMethod, FINANCE_PAYMENT_METHODS)) {
+    invalidImportRow(table);
+  }
+  importString(row, 'rrule', LIMITS.rrule, table);
+  const startDay = importDay(row, 'start_day', table, true, MIN_START_DAY);
+  const endDay = importDay(row, 'end_day', table, false);
+  if (startDay !== null && endDay !== null && endDay < startDay) {
+    invalidImportRow(table);
+  }
+  importRecurrenceExceptions(row, table);
+  importInt(row, 'remind_days_before', table, 0, 30);
+  importInt(row, 'auto_clear', table, 0, 1);
+  importInt(row, 'is_subscription', table, 0, 1);
+  importNullableInt(row, 'paused_at', table, 0, IMPORT_TIMESTAMP_MAX);
+  importNullableId(row, 'page_id', table);
+  importInt(row, 'revision', table, 1, Number.MAX_SAFE_INTEGER);
+}
+
+function validateFinanceBudgetsRow(row: TableRow, table: string): void {
+  importBaseColumns(row, table);
+  importId(row, 'category_id', table);
+  importNullableMonth(row, 'month', table);
+  importMonth(row, 'start_month', table);
+  importInt(row, 'amount_cents', table, 0, MONEY_MAX_CENTS);
+}
+
+function validateFinanceBudgetAlertsRow(row: TableRow, table: string): void {
+  importBaseColumns(row, table);
+  importId(row, 'category_id', table);
+  importMonth(row, 'month', table);
+  const threshold = importInt(row, 'threshold', table, 80, 100);
+  if (threshold !== 80 && threshold !== 100) {
+    invalidImportRow(table);
+  }
+}
+
+function validateFinanceImportBatchesRow(row: TableRow, table: string): void {
+  importBaseColumns(row, table);
+  importId(row, 'account_id', table);
+  importEnum(row, 'format', FINANCE_IMPORT_FORMATS, table);
+  importString(row, 'file_name', 255, table);
+  importInt(row, 'row_count', table, 0, LIMITS.financeImportRows);
+  importInt(row, 'imported_count', table, 0, LIMITS.financeImportRows);
+  importInt(row, 'duplicate_count', table, 0, LIMITS.financeImportRows);
+}
+
+function validateGoalFinanceAccountsRow(row: TableRow, table: string): void {
+  importBaseColumns(row, table);
+  importId(row, 'goal_id', table);
+  importId(row, 'account_id', table);
+}
+
 const IMPORT_ROW_VALIDATORS: Readonly<Record<string, (row: TableRow, table: string) => void>> = {
   habits: validateHabitsRow,
   habit_logs: validateHabitLogsRow,
@@ -544,6 +861,14 @@ const IMPORT_ROW_VALIDATORS: Readonly<Record<string, (row: TableRow, table: stri
   goal_checkins: validateGoalCheckinsRow,
   goal_milestones: validateGoalMilestonesRow,
   life_wheel_scores: validateLifeWheelScoresRow,
+  finance_accounts: validateFinanceAccountsRow,
+  finance_categories: validateFinanceCategoriesRow,
+  finance_transactions: validateFinanceTransactionsRow,
+  finance_recurrences: validateFinanceRecurrencesRow,
+  finance_budgets: validateFinanceBudgetsRow,
+  finance_budget_alerts: validateFinanceBudgetAlertsRow,
+  finance_import_batches: validateFinanceImportBatchesRow,
+  goal_finance_accounts: validateGoalFinanceAccountsRow,
 };
 
 /** Confere formato e limites de cada linha antes de qualquer `INSERT`. */
@@ -805,6 +1130,13 @@ export class Vault {
 
   #activate(open: OpenState): void {
     ensureDefaultJobs(open.scheduler, open.core, open.userId);
+    // Fase 5 (4.7): cobrir os dias em que o app ficou fechado. Falhar aqui não impede abrir o
+    // cofre: o job diário tenta de novo, e o log não leva dado do usuário.
+    try {
+      open.services.financeRecurrences.materializeDue(userCtx(open.userId, 'startup', this.#now));
+    } catch {
+      this.#logger.warn('Materialização de recorrências falhou na abertura do cofre.');
+    }
     // Cofre novo e cofre antigo ganham o calendário "Pessoal" **aqui**, na abertura: o
     // primeiro uso da fase 2 precisa de destino para evento, e `GET /calendars` não escreve
     // (REV-2-02 e SEG-2-10). Idempotente: com calendário, não faz nada.

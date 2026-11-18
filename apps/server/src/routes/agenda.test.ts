@@ -78,7 +78,7 @@ function feedUrl(from: number, to: number, extra = ''): string {
 }
 
 describe('agenda: fontes', () => {
-  it('lista as cinco fontes com rótulo, ícone e paletas', async () => {
+  it('lista as seis fontes com rótulo, ícone e paletas', async () => {
     const signed = await signedIn();
     const sources = await readItems(
       await call(signed.app, `${API}/agenda/sources`, { cookie: signed.cookie }),
@@ -89,6 +89,7 @@ describe('agenda: fontes', () => {
       'routines',
       'reminders',
       'habits',
+      'finance',
     ]);
     expect(
       sources.every((source) => typeof source.label === 'string' && source.label.length > 0),
@@ -99,6 +100,7 @@ describe('agenda: fontes', () => {
       'list-checks',
       'alarm-clock',
       'list-checks',
+      'wallet',
     ]);
     for (const source of sources) {
       expect(Array.isArray(source.palettes) && source.palettes.length > 0).toBe(true);

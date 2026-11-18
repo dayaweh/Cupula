@@ -1,10 +1,11 @@
 import path from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { EventCreateInput } from '@cupula/contracts';
+import type { EventCreateInput, FinanceRecurrenceCreateInput } from '@cupula/contracts';
 import {
   eventExceptions,
   events,
+  financeRecurrences as financeRecurrenceTable,
   habits,
   jobs,
   newId,
@@ -25,6 +26,13 @@ import { createActivityService } from './activity.ts';
 import { createCalendarsService } from './calendars.ts';
 import { createEventsService } from './events.ts';
 import type { EventsService } from './events.ts';
+import { createFinanceAccountsService } from './finance-accounts.ts';
+import type { FinanceAccountsService } from './finance-accounts.ts';
+import { createFinanceCategoriesService } from './finance-categories.ts';
+import { createFinanceRecurrencesService } from './finance-recurrences.ts';
+import type { FinanceRecurrencesService } from './finance-recurrences.ts';
+import { createFinanceTransactionsService } from './finance-transactions.ts';
+import type { FinanceTransactionsService } from './finance-transactions.ts';
 import { createNotificationsService } from './notifications.ts';
 import { createHabitsService } from './habits.ts';
 import type { HabitsService } from './habits.ts';
@@ -62,6 +70,9 @@ let eventsService: EventsService;
 let tasksService: TasksService;
 let routinesService: RoutinesService;
 let habitsService: HabitsService;
+let financeAccounts: FinanceAccountsService;
+let financeRecurrences: FinanceRecurrencesService;
+let financeTransactions: FinanceTransactionsService;
 let reminders: RemindersService;
 let notifications: ReturnType<typeof createNotificationsService>;
 let calendarId: string;
@@ -96,6 +107,9 @@ beforeEach(async () => {
   tasksService = createTasksService(core);
   routinesService = createRoutinesService(core);
   habitsService = createHabitsService(core);
+  financeAccounts = createFinanceAccountsService(core);
+  financeRecurrences = createFinanceRecurrencesService(core);
+  financeTransactions = createFinanceTransactionsService(core);
   reminders = createRemindersService(core);
   notifications = createNotificationsService(core);
   calendarId = createCalendarsService(core).ensureDefault(ctx).id;
@@ -122,7 +136,6 @@ function timedEvent(startAt: number, minutes: number[], overrides: Partial<Event
 function pendingOf(entityType: ReminderItemType, entityId: string) {
   return reminders.list(ctx, {
     limit: 100,
-    entityType,
     entityId,
     status: 'pending',
     source: entityType,
@@ -600,6 +613,142 @@ describe('link da notificação (2.14 e S13)', () => {
       expect(link).not.toContain(' ');
       expect(link).not.toContain('Comprar');
     }
+  });
+});
+
+describe('avisos de finanças (fase 5, I2)', () => {
+  function financeFixture() {
+    const account = financeAccounts.create(ctx, {
+      name: 'Nubank',
+      kind: 'checking',
+      openingBalanceCents: 500_000,
+      openingDay: '2027-01-01',
+      color: '#7f94a8',
+    });
+    const card = financeAccounts.create(ctx, {
+      name: 'Visa',
+      kind: 'credit_card',
+      openingBalanceCents: 0,
+      openingDay: '2027-01-01',
+      color: '#a88f9e',
+      closingDay: 3,
+      dueDay: 10,
+    });
+    const category = createFinanceCategoriesService(core)
+      .list(ctx)
+      .items.flatMap((item) => [item, ...item.children])
+      .find((item) => item.kind === 'expense' && item.name === 'Mercado');
+    if (category === undefined) {
+      throw new Error('faltou a categoria Mercado');
+    }
+    return { account, card, categoryId: category.id };
+  }
+
+  function createBill(
+    accountId: string,
+    categoryId: string,
+    overrides: Partial<FinanceRecurrenceCreateInput> = {},
+  ) {
+    return financeRecurrences.create(ctx, {
+      kind: 'expense',
+      amountCents: 150_000,
+      accountId,
+      categoryId,
+      description: 'Aluguel',
+      rrule: 'FREQ=MONTHLY;BYMONTHDAY=20',
+      startDay: '2027-01-20',
+      remindDaysBefore: 2,
+      ...overrides,
+    });
+  }
+
+  it('gera o aviso 2 dias antes e a notificação aponta para a recorrência', () => {
+    const { account, categoryId } = financeFixture();
+    const bill = createBill(account.id, categoryId);
+    expect(refreshReminderHorizon(core, ctx)).toMatchObject({ created: 1, capped: false });
+    const pending = pendingOf('finance', bill.id);
+    expect(pending).toMatchObject([
+      {
+        title: 'Aluguel',
+        occurrenceAt: dayStartMs('2027-01-20', TZ),
+        dueAt: dayStartMs('2027-01-18', TZ),
+      },
+    ]);
+
+    env.clock.advance(3 * DAY_MS);
+    expect(reminders.fireDue(ctx)).toEqual({ fired: 1 });
+    expect(notifications.list(ctx, { limit: 10, unreadOnly: false }).items[0]).toMatchObject({
+      reminderId: pending[0]?.id,
+      link: `/financas/recorrencias?recorrencia=${bill.id}`,
+    });
+  });
+
+  it('efetivar antes cancela o aviso daquele dia (I2)', () => {
+    const { account, categoryId } = financeFixture();
+    const bill = createBill(account.id, categoryId);
+    refreshReminderHorizon(core, ctx);
+    expect(pendingOf('finance', bill.id)).toHaveLength(1);
+
+    // Materializado e ainda previsto: o aviso continua valendo.
+    financeRecurrences.materializeDue(ctx, '2027-01-20');
+    refreshReminderHorizon(core, ctx);
+    expect(pendingOf('finance', bill.id)).toHaveLength(1);
+
+    const transaction = financeTransactions.list(ctx, {
+      from: '2027-01-20',
+      to: '2027-01-20',
+      limit: 10,
+    }).items[0];
+    if (transaction === undefined) {
+      throw new Error('faltou o lançamento da ocorrência');
+    }
+    financeTransactions.clear(ctx, transaction.id, {});
+    refreshReminderHorizon(core, ctx);
+    expect(pendingOf('finance', bill.id)).toEqual([]);
+  });
+
+  it('avisa a fatura aberta 2 dias antes e some quando ela é paga', () => {
+    const { account, card, categoryId } = financeFixture();
+    financeTransactions.create(ctx, {
+      kind: 'expense',
+      day: '2027-01-15',
+      amountCents: 4_500,
+      accountId: card.id,
+      categoryId,
+      description: 'Mercado',
+    });
+    expect(refreshReminderHorizon(core, ctx)).toMatchObject({ created: 1 });
+    expect(pendingOf('finance', card.id)).toMatchObject([
+      {
+        title: 'Fatura · Visa',
+        occurrenceAt: dayStartMs('2027-02-10', TZ),
+        dueAt: dayStartMs('2027-02-08', TZ),
+      },
+    ]);
+
+    financeTransactions.payStatement(ctx, card.id, '2027-02', account.id, 4_500, '2027-01-15');
+    refreshReminderHorizon(core, ctx);
+    expect(pendingOf('finance', card.id)).toEqual([]);
+  });
+
+  it('não avisa recorrência apagada: a pendente é descartada no disparo', () => {
+    const { account, categoryId } = financeFixture();
+    const bill = createBill(account.id, categoryId, {
+      rrule: 'FREQ=MONTHLY;BYMONTHDAY=16',
+      startDay: '2027-01-16',
+      remindDaysBefore: 0,
+    });
+    refreshReminderHorizon(core, ctx);
+    expect(pendingOf('finance', bill.id)).toHaveLength(1);
+
+    handle.db
+      .update(financeRecurrenceTable)
+      .set({ deletedAt: env.clock.now() })
+      .where(eq(financeRecurrenceTable.id, bill.id))
+      .run();
+    env.clock.advance(DAY_MS);
+    expect(reminders.fireDue(ctx)).toEqual({ fired: 0 });
+    expect(pendingOf('finance', bill.id)).toEqual([]);
   });
 });
 

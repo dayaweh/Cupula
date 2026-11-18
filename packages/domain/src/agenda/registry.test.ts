@@ -93,4 +93,23 @@ describe('registro das fontes da agenda', () => {
       { id: 'habits', label: 'Hábitos', icon: 'list-checks', palettes: ['orange'] },
     ]);
   });
+
+  it('a fonte de finanças da fase 5 é uma fonte válida do registro e veste a área (I1)', () => {
+    const registry = new AgendaRegistry();
+    registry.register({
+      ...provider('finance', 'Finanças'),
+      palettes: ['green'],
+      icon: 'wallet',
+    });
+
+    expect(registry.has('finance')).toBe(true);
+    expect(registry.get('finance')).toMatchObject({
+      id: 'finance',
+      label: 'Finanças',
+      icon: 'wallet',
+    });
+    expect(registry.sources()).toEqual([
+      { id: 'finance', label: 'Finanças', icon: 'wallet', palettes: ['green'] },
+    ]);
+  });
 });

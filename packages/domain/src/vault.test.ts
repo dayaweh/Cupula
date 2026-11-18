@@ -67,6 +67,7 @@ describe('ciclo de vida', () => {
       'agenda.reminder_horizon',
       'backup.daily',
       'files.orphans',
+      'finance.materialize',
       'google.mirror_refresh',
       'google.outbox_prune',
       'google.sync_poll',

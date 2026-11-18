@@ -1234,4 +1234,50 @@ describe('serviços da fase 5 registrados em createServices', () => {
       status: 'cleared',
     });
   });
+
+  it('expõe recorrências, assinaturas, a fonte da agenda e o job de materialização (4.4 e 4.7)', () => {
+    const account = services.financeAccounts.create(ctx, {
+      name: 'Nubank',
+      kind: 'checking',
+      openingBalanceCents: 100_000,
+      openingDay: '2027-01-01',
+      color: '#7f94a8',
+    });
+    const category = services.financeCategories
+      .list(ctx)
+      .items.flatMap((item) => [item, ...item.children])
+      .find((item) => item.kind === 'expense' && item.name === 'Assinaturas');
+    if (category === undefined) {
+      throw new Error('faltou a categoria Assinaturas');
+    }
+    const today = formatDay(env.clock.now(), 'America/Sao_Paulo');
+    const subscription = services.financeRecurrences.create(ctx, {
+      kind: 'expense',
+      amountCents: 3_990,
+      accountId: account.id,
+      categoryId: category.id,
+      description: 'Netflix',
+      rrule: 'FREQ=MONTHLY;BYMONTHDAY=15',
+      startDay: today,
+      remindDaysBefore: 2,
+      isSubscription: true,
+    });
+
+    expect(services.financeRecurrences.list(ctx).items.map((item) => item.id)).toEqual([
+      subscription.id,
+    ]);
+    expect(services.financeRecurrences.subscriptions(ctx).items).toMatchObject([
+      { recurrenceId: subscription.id, amountCents: 3_990, annualCents: 47_880 },
+    ]);
+    expect(services.agenda.sources(ctx).items.map((source) => source.id)).toContain('finance');
+    expect(env.vault.scheduler.list(ctx, LIST).items.map((job) => job.kind)).toContain(
+      JOB_KINDS.financeMaterialize,
+    );
+
+    expect(services.financeRecurrences.materializeDue(ctx)).toMatchObject({ created: 1 });
+    expect(services.financeRecurrences.materializeDue(ctx)).toMatchObject({ created: 0 });
+    expect(
+      services.financeTransactions.list(ctx, { from: today, to: today, limit: 10 }).items,
+    ).toMatchObject([{ description: 'Netflix', status: 'planned', recurrenceId: subscription.id }]);
+  });
 });

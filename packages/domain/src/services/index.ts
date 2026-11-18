@@ -27,6 +27,9 @@ import { createFinanceAccountsService } from './finance-accounts.ts';
 import type { FinanceAccountsService } from './finance-accounts.ts';
 import { createFinanceCategoriesService } from './finance-categories.ts';
 import type { FinanceCategoriesService } from './finance-categories.ts';
+import { createFinanceMaterializeJob, FINANCE_MATERIALIZE_JOB_KIND } from '../finance-jobs.ts';
+import { createFinanceRecurrencesService } from './finance-recurrences.ts';
+import type { FinanceRecurrencesService } from './finance-recurrences.ts';
 import { createFinanceTransactionsService } from './finance-transactions.ts';
 import type { FinanceTransactionsService } from './finance-transactions.ts';
 import {
@@ -131,6 +134,11 @@ export interface Services {
   readonly financeAccounts: FinanceAccountsService;
   readonly financeCategories: FinanceCategoriesService;
   readonly financeTransactions: FinanceTransactionsService;
+  /**
+   * Fase 5 (4.4): recorrências e assinaturas, a materialização do job diário e o painel de
+   * Assinaturas. A criação do lançamento continua sendo do serviço de lançamentos.
+   */
+  readonly financeRecurrences: FinanceRecurrencesService;
   /**
    * Fase 3 (4.2): conexão, calendários remotos e desconexão do Google, mais a superfície do
    * motor que as rotas e a tela usam (`syncNow` com a trava de 10 s e `conflicts`).
@@ -292,8 +300,11 @@ export function createServices(core: Core, google?: GoogleServiceOptions): Servi
     financeAccounts: createFinanceAccountsService(core),
     financeCategories: createFinanceCategoriesService(core),
     financeTransactions: createFinanceTransactionsService(core),
-    // B1, B2 e B5 (seções 4.2, 4.3 e 4.6): calendários, eventos e o feed da agenda, que é a
-    // única porta para "o que tem neste intervalo" e já nasce com as cinco fontes.
+    // B3 (4.4 e 4.7): recorrências e assinaturas. A materialização é chamada pelo job e na
+    // abertura do cofre. A B4 registra `financeBudgets` e `financeReports` logo depois.
+    financeRecurrences: createFinanceRecurrencesService(core),
+    // B1, B2, B5 e B3 (seções 4.2, 4.3, 4.4 e 4.6): calendários, eventos e o feed da agenda,
+    // que é a única porta para "o que tem neste intervalo" e já nasce com as seis fontes.
     calendars: createCalendarsService(core),
     // B6 (seção 2.5): escrita num calendário-espelho entra na fila do Google na mesma
     // transação; o hash decide se há o que enviar.
@@ -338,6 +349,8 @@ export const JOB_KINDS = Object.freeze({
   notesPurgeDeleted: NOTES_PURGE_DELETED_JOB_KIND,
   agendaReminderHorizon: AGENDA_REMINDER_HORIZON_JOB_KIND,
   agendaPrune: AGENDA_PRUNE_JOB_KIND,
+  // Fase 5 (4.7): materialização diária das recorrências e efetivação automática.
+  financeMaterialize: FINANCE_MATERIALIZE_JOB_KIND,
   // Fase 3 (4.5): os quatro jobs do motor do Google.
   googleSyncPoll: GOOGLE_SYNC_POLL_JOB_KIND,
   googleTokenRefresh: GOOGLE_TOKEN_REFRESH_JOB_KIND,
@@ -428,6 +441,13 @@ export function registerDefaultJobs(
   scheduler.register(JOB_KINDS.agendaReminderHorizon, createReminderHorizonJob(core));
   scheduler.register(JOB_KINDS.agendaPrune, createAgendaPruneJob(core));
 
+  // Fase 5 (4.7): job diário que materializa as recorrências e efetiva o que tem
+  // "efetivar automaticamente"; roda também na abertura do cofre (`vault.ts`).
+  scheduler.register(
+    JOB_KINDS.financeMaterialize,
+    createFinanceMaterializeJob(core, services.financeRecurrences),
+  );
+
   // Fase 3 (4.5): polling de 5 min, renovação de token de 1 h, espelho diário e poda diária.
   scheduler.register(JOB_KINDS.googleSyncPoll, createGoogleSyncPollJob(core, services.googleSync));
   scheduler.register(
@@ -456,6 +476,8 @@ export function ensureDefaultJobs(scheduler: Scheduler, core: Core, userId: stri
   scheduler.ensureJob(userId, JOB_KINDS.notesPurgeDeleted, now);
   scheduler.ensureJob(userId, JOB_KINDS.agendaReminderHorizon, now);
   scheduler.ensureJob(userId, JOB_KINDS.agendaPrune, now);
+  // Fase 5 (4.7): materialização diária, criada junto com os jobs da agenda.
+  scheduler.ensureJob(userId, JOB_KINDS.financeMaterialize, now);
   // Fase 3 (4.5): criados na abertura do cofre, junto com os da fase 2 (4.4).
   scheduler.ensureJob(userId, JOB_KINDS.googleSyncPoll, now);
   scheduler.ensureJob(userId, JOB_KINDS.googleTokenRefresh, now);
@@ -473,6 +495,7 @@ export type {
   FilesService,
   FinanceAccountsService,
   FinanceCategoriesService,
+  FinanceRecurrencesService,
   FinanceTransactionsService,
   GoalsService,
   GoogleAccountsService,

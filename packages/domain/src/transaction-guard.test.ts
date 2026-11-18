@@ -15,6 +15,16 @@ const ALLOWED = [
   'scheduler.ts',
   'vault.ts',
   'services/activity.ts',
+  // Fase 5 (contrato 2.5, 4.4 e 4.7): a materialização das recorrências grava o lançamento e
+  // o vínculo `recurrence_id`/`occurrence_day` na mesma transação, sem entrada de atividade
+  // própria — é efeito de sistema, como o próprio job, e o lançamento criado tem a dele pelo
+  // serviço de lançamentos. O único parcial torna a operação idempotente (R4).
+  'services/finance-recurrences.ts',
+  // Fase 5 (contrato 2.9, 4.5 e 6.3): a importação de extrato grava o lote e os lançamentos
+  // importados na **mesma** transação da prévia confirmada, sem uma entrada de atividade por
+  // linha: a entrada é do lote, com o retrato de todas as linhas (I8), e nenhum conteúdo do
+  // extrato entra no histórico além da descrição, que é dado do lançamento.
+  'services/finance-import.ts',
   'services/exporter.ts',
   // Fase 5 (contrato 2.3 e 4.2): a semeadura preguiçosa das categorias padrão roda numa
   // transação curta na primeira leitura de um usuário sem nenhuma categoria. É estado de
