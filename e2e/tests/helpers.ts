@@ -11,6 +11,27 @@ export function unique(base: string, projectName: string): string {
   return `${base} ${projectName}`;
 }
 
+/**
+ * Cria o cofre de teste quando ele ainda não existe.
+ *
+ * Os specs de Finanças rodam sozinhos (`npx playwright test e2e/tests/financas.spec.ts
+ * e2e/tests/95-regressao-visual-financas.spec.ts`) e, sem a suíte inteira, ninguém passou pelo
+ * primeiro acesso: o servidor sobe com o cofre `uninitialized` e o `signIn` recusaria. É
+ * idempotente — com o cofre criado, não faz nada — e usa a mesma senha dos outros specs.
+ */
+export async function ensureTestVault(page: Page, password = PASSWORD): Promise<void> {
+  const response = await page.request.get('/api/v1/status');
+  expect(response.ok(), `GET /status falhou (${response.status()})`).toBe(true);
+  const status: unknown = await response.json();
+  if (!isRecord(status) || status['state'] !== 'uninitialized') return;
+
+  const setup = await page.request.post('/api/v1/auth/setup', {
+    headers: CHANGE_HEADERS,
+    data: { password },
+  });
+  expect(setup.ok(), `setup do cofre falhou (${setup.status()})`).toBe(true);
+}
+
 /** Entra pela API: mais rápido que a tela e é o mesmo caminho do app (cookie de sessão). */
 export async function signIn(page: Page, password = PASSWORD): Promise<void> {
   const response = await page.request.post('/api/v1/auth/login', {
