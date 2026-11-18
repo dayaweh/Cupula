@@ -68,6 +68,12 @@ export function BudgetRow({ item, onEdit }: BudgetRowProps) {
         </div>
       </dl>
 
+      {item.monthCents === null ? null : (
+        <p className="text-xs text-ink-3">
+          {t('finance.budget.monthAdjustment', { amount: formatCurrency(item.monthCents) })}
+        </p>
+      )}
+
       {defined ? (
         <div className="grid min-w-0 gap-1.5">
           <Progress

@@ -1,4 +1,5 @@
-import type { FinanceCategory } from '@cupula/contracts';
+import type { FinanceBudgetMonthItem, FinanceCategory } from '@cupula/contracts';
+import { formatCurrency } from '@cupula/i18n';
 import { useT } from '@cupula/i18n/react';
 import {
   Button,
@@ -25,21 +26,22 @@ import { centsToInput, monthLabel, parseBrlInput } from './overview-shared.tsx';
  * padrão só neste mês (`PUT /finance/budgets/:month/:categoryId`). Remover o ajuste manda
  * `null`. O valor é digitado em reais e vira centavos por texto, sem `parseFloat` (2.1).
  *
- * O `GET /finance/budgets/:month` devolve só o orçado efetivo — não diz se o mês tem ajuste
- * nem qual é o padrão. O campo do padrão abre com o valor efetivo e o do ajuste, vazio; o
- * "remover ajuste" fica sempre disponível (é idempotente).
+ * O `GET /finance/budgets/:month` agora publica `defaultCents` (padrão vigente) e
+ * `monthCents` (ajuste do mês), então o campo do padrão abre com o **padrão real** — nunca
+ * com o efetivo, que pode ser o ajuste — e o campo do ajuste abre com o valor que já está
+ * valendo neste mês. A ação de remover o ajuste só aparece quando existe ajuste.
  */
 
 export interface BudgetEditorProps {
   category: FinanceCategory;
   /** Mês aberto na tela, `AAAA-MM`. */
   month: string;
-  /** Orçado efetivo do mês; zero quando a categoria ainda não tem orçamento. */
-  effectiveCents: number;
+  /** Linha do servidor para a categoria no mês: efetivo, padrão e ajuste (2.6). */
+  item: FinanceBudgetMonthItem;
   onClose: () => void;
 }
 
-export function BudgetEditor({ category, month, effectiveCents, onClose }: BudgetEditorProps) {
+export function BudgetEditor({ category, month, item, onClose }: BudgetEditorProps) {
   const t = useT();
   const { toast } = useToast();
   const notifyError = useErrorToast();
@@ -48,9 +50,11 @@ export function BudgetEditor({ category, month, effectiveCents, onClose }: Budge
   const label = monthLabel(month, t);
 
   const [defaultText, setDefaultText] = useState(() =>
-    effectiveCents > 0 ? centsToInput(effectiveCents) : '',
+    item.defaultCents === null ? '' : centsToInput(item.defaultCents),
   );
-  const [monthText, setMonthText] = useState('');
+  const [monthText, setMonthText] = useState(() =>
+    item.monthCents === null ? '' : centsToInput(item.monthCents),
+  );
 
   const defaultCents = parseBrlInput(defaultText);
   const monthCents = parseBrlInput(monthText);
@@ -149,12 +153,21 @@ export function BudgetEditor({ category, month, effectiveCents, onClose }: Budge
                 value={monthText}
                 inputMode="decimal"
                 autoComplete="off"
-                placeholder={centsToInput(effectiveCents)}
+                placeholder={item.budgetCents > 0 ? centsToInput(item.budgetCents) : undefined}
                 onChange={(event) => {
                   setMonthText(event.target.value);
                 }}
               />
             </Field>
+            {item.monthCents === null ? (
+              <p className="text-sm text-ink-3">{t('finance.budget.editor.monthUsesDefault')}</p>
+            ) : (
+              <p role="status" className="text-sm text-ink-2">
+                {t('finance.budget.editor.monthActive', {
+                  amount: formatCurrency(item.monthCents),
+                })}
+              </p>
+            )}
             <div className="flex flex-wrap gap-2">
               <Button
                 variant="secondary"
@@ -166,15 +179,17 @@ export function BudgetEditor({ category, month, effectiveCents, onClose }: Budge
               >
                 {t('finance.budget.editor.saveMonth')}
               </Button>
-              <Button
-                variant="ghost"
-                disabled={saving}
-                onClick={() => {
-                  saveMonth(null);
-                }}
-              >
-                {t('finance.budget.editor.removeMonth')}
-              </Button>
+              {item.monthCents === null ? null : (
+                <Button
+                  variant="ghost"
+                  disabled={saving}
+                  onClick={() => {
+                    saveMonth(null);
+                  }}
+                >
+                  {t('finance.budget.editor.removeMonth')}
+                </Button>
+              )}
             </div>
           </div>
         </div>

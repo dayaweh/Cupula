@@ -1,4 +1,29 @@
-﻿import { describe, expect, it } from 'vitest';
+﻿import {
+  financeAccountListSchema,
+  financeAccountSchema,
+  financeBudgetMonthSchema,
+  financeCardStatementsSchema,
+  financeCashFlowReportSchema,
+  financeCategoriesReportSchema,
+  financeCategoryListSchema,
+  financeCategorySchema,
+  financeDeleteResultSchema,
+  financeImportBatchSchema,
+  financeImportPreviewSchema,
+  financeIncomeExpenseReportSchema,
+  financeMonthProjectionSchema,
+  financeNetWorthReportSchema,
+  financeOverviewSchema,
+  financeRecurrenceListSchema,
+  financeRecurrenceSchema,
+  financeStatementPaymentResultSchema,
+  financeStatementSchema,
+  financeSubscriptionsSchema,
+  financeTopExpensesReportSchema,
+  financeTransactionListSchema,
+  financeTransactionSchema,
+} from '@cupula/contracts';
+import { describe, expect, it } from 'vitest';
 import { FakeApi } from './fake-api.ts';
 
 /*
@@ -1113,5 +1138,593 @@ describe('fake-api: importação de extrato (fase 5, 2.9)', () => {
         (item) => item.importBatchId === batch.id && item.deletedAt === null,
       ),
     ).toHaveLength(0);
+  });
+});
+
+/*
+ * Fase 5, tarefa W: o contrato de saída mudou depois das telas (orçamento com `defaultCents`
+ * e `monthCents`, fatura da visão geral com o cartão dono). O duplo precisa continuar
+ * respondendo exatamente o que os schemas de `@cupula/contracts` aceitam em **toda** rota de
+ * Finanças — é o que permite as telas (que validam a resposta) serem testadas contra ele.
+ */
+
+interface SchemaLike {
+  parse: (value: unknown) => unknown;
+}
+
+/** Confere o corpo da resposta pelo schema de saída do contrato e devolve o corpo lido. */
+async function expectSchema(response: Response, schema: unknown): Promise<unknown> {
+  expect(response.status).toBeLessThan(300);
+  const body: unknown = await response.json();
+  (schema as SchemaLike).parse(body);
+  return body;
+}
+
+/** Cenário com todas as entidades de Finanças que as rotas de saída devolvem. */
+function financeScenario(): {
+  api: FakeApi;
+  checking: { id: string };
+  card: { id: string };
+  food: { id: string };
+  market: { id: string };
+} {
+  const api = new FakeApi().install();
+  const checking = api.addFinanceAccount('Nubank', 'checking', { openingBalanceCents: 200_000 });
+  const card = api.addFinanceAccount('Visa', 'credit_card', {
+    closingDay: 3,
+    dueDay: 10,
+    creditLimitCents: 100_000,
+    position: 1,
+  });
+  const food = api.addFinanceCategory('Alimentação', 'expense');
+  const market = api.addFinanceCategory('Mercado', 'expense', { parentId: food.id });
+  const salary = api.addFinanceCategory('Salário', 'income');
+  api.addFinanceBudget(food.id, 80_000, { startMonth: '2026-11' });
+  api.addFinanceBudget(food.id, 100_000, { month: '2026-11' });
+  api.addFinanceTransaction('Salário de novembro', {
+    accountId: checking.id,
+    categoryId: salary.id,
+    kind: 'income',
+    amountCents: 500_000,
+    day: '2026-11-01',
+    paymentMethod: 'pix',
+  });
+  api.addFinanceTransaction('Feira', {
+    accountId: checking.id,
+    categoryId: market.id,
+    kind: 'expense',
+    amountCents: 65_000,
+    day: '2026-11-05',
+  });
+  api.addFinanceTransaction('Mercado no cartão', {
+    accountId: card.id,
+    categoryId: market.id,
+    kind: 'expense',
+    amountCents: 10_000,
+    day: '2026-11-02',
+  });
+  api.addFinanceTransaction('Luz', {
+    accountId: checking.id,
+    categoryId: food.id,
+    kind: 'expense',
+    amountCents: 8_000,
+    day: '2026-11-20',
+    status: 'planned',
+  });
+  api.addFinanceRecurrence('Aluguel', {
+    accountId: checking.id,
+    categoryId: food.id,
+    amountCents: 150_000,
+    startDay: '2026-11-25',
+    rrule: 'FREQ=MONTHLY;BYMONTHDAY=25',
+  });
+  api.addFinanceRecurrence('Netflix', {
+    accountId: checking.id,
+    categoryId: food.id,
+    amountCents: 3_990,
+    startDay: '2026-11-20',
+    rrule: 'FREQ=MONTHLY;BYMONTHDAY=20',
+    isSubscription: true,
+  });
+  return { api, checking, card, food, market };
+}
+
+describe('fake-api: toda rota de finanças passa pelos schemas de saída (fase 5, 5)', () => {
+  it('contas, categorias, lançamentos, cartão, recorrências, orçamento, painéis e visão geral', async () => {
+    const { api, checking, card, food } = financeScenario();
+
+    await expectSchema(await request('GET', '/finance/accounts'), financeAccountListSchema);
+    await expectSchema(
+      await request('GET', '/finance/accounts?archived=true'),
+      financeAccountListSchema,
+    );
+    await expectSchema(
+      await request('GET', `/finance/accounts/${checking.id}`),
+      financeAccountSchema,
+    );
+    await expectSchema(await request('GET', '/finance/categories'), financeCategoryListSchema);
+
+    const createdAccount = await request('POST', '/finance/accounts', {
+      name: 'Poupança',
+      kind: 'savings',
+      openingBalanceCents: 10_000,
+      openingDay: '2026-11-01',
+    });
+    await expectSchema(createdAccount, financeAccountSchema);
+    await expectSchema(
+      await request('PATCH', `/finance/accounts/${checking.id}`, {
+        baseRevision: 1,
+        name: 'Nubank PJ',
+      }),
+      financeAccountSchema,
+    );
+    await expectSchema(
+      await request('POST', `/finance/accounts/${checking.id}/archive`),
+      financeAccountSchema,
+    );
+    await expectSchema(
+      await request('POST', `/finance/accounts/${checking.id}/unarchive`),
+      financeAccountSchema,
+    );
+    await expectSchema(
+      await request('POST', `/finance/accounts/${checking.id}/adjust`, {
+        day: '2026-11-13',
+        targetBalanceCents: 210_000,
+      }),
+      financeAccountSchema,
+    );
+    await expectSchema(
+      await request('PUT', '/finance/accounts/order', {
+        ids: api.financeAccounts
+          .filter((item) => item.deletedAt === null)
+          .sort((a, b) => a.position - b.position)
+          .map((item) => item.id),
+      }),
+      financeAccountListSchema,
+    );
+
+    const child = await request('POST', '/finance/categories', {
+      name: 'Restaurante',
+      kind: 'expense',
+      parentId: food.id,
+    });
+    await expectSchema(child, financeCategorySchema);
+    await expectSchema(
+      await request('PATCH', `/finance/categories/${food.id}`, { name: 'Alimentação em casa' }),
+      financeCategorySchema,
+    );
+    await expectSchema(
+      await request('PUT', '/finance/categories/order', {
+        ids: api.financeCategories
+          .filter((item) => item.deletedAt === null)
+          .sort((a, b) => a.position - b.position)
+          .map((item) => item.id),
+      }),
+      financeCategoryListSchema,
+    );
+
+    const list = await request('GET', '/finance/transactions?from=2026-11-01&to=2026-11-30');
+    await expectSchema(list, financeTransactionListSchema);
+    const created = await request('POST', '/finance/transactions', {
+      kind: 'expense',
+      day: '2026-11-10',
+      amountCents: 4_590,
+      accountId: checking.id,
+      categoryId: food.id,
+      description: 'Padaria',
+    });
+    const createdBody = (await expectSchema(created, financeTransactionSchema)) as { id: string };
+    await expectSchema(
+      await request('GET', `/finance/transactions/${createdBody.id}`),
+      financeTransactionSchema,
+    );
+    await expectSchema(
+      await request('PATCH', `/finance/transactions/${createdBody.id}`, {
+        baseRevision: 1,
+        description: 'Padaria da esquina',
+      }),
+      financeTransactionSchema,
+    );
+    const planned = await request('POST', '/finance/transactions', {
+      kind: 'expense',
+      day: '2026-11-28',
+      amountCents: 8_000,
+      accountId: checking.id,
+      categoryId: food.id,
+      description: 'Água',
+    });
+    const plannedBody = (await expectSchema(planned, financeTransactionSchema)) as { id: string };
+    await expectSchema(
+      await request('POST', `/finance/transactions/${plannedBody.id}/clear`, {
+        amountCents: 8_500,
+      }),
+      financeTransactionSchema,
+    );
+    await expectSchema(
+      await request('DELETE', `/finance/transactions/${createdBody.id}?scope=one`),
+      financeDeleteResultSchema,
+    );
+
+    await expectSchema(
+      await request('GET', `/finance/cards/${card.id}/statements?from=2026-11&to=2027-01`),
+      financeCardStatementsSchema,
+    );
+    await expectSchema(
+      await request('GET', `/finance/cards/${card.id}/statements/2026-11`),
+      financeStatementSchema,
+    );
+    await expectSchema(
+      await request('POST', `/finance/cards/${card.id}/statements/2026-11/pay`, {
+        fromAccountId: checking.id,
+        amountCents: 4_000,
+        day: '2026-11-10',
+      }),
+      financeStatementPaymentResultSchema,
+    );
+
+    await expectSchema(await request('GET', '/finance/recurrences'), financeRecurrenceListSchema);
+    const recurrence = await request('POST', '/finance/recurrences', {
+      kind: 'expense',
+      amountCents: 2_000,
+      accountId: checking.id,
+      categoryId: food.id,
+      description: 'Streaming',
+      rrule: 'FREQ=MONTHLY;BYMONTHDAY=8',
+      startDay: '2026-11-08',
+      isSubscription: true,
+    });
+    const recurrenceBody = (await expectSchema(recurrence, financeRecurrenceSchema)) as {
+      id: string;
+    };
+    await expectSchema(
+      await request('GET', `/finance/recurrences/${recurrenceBody.id}`),
+      financeRecurrenceSchema,
+    );
+    await expectSchema(
+      await request('PATCH', `/finance/recurrences/${recurrenceBody.id}`, {
+        baseRevision: 1,
+        amountCents: 2_500,
+      }),
+      financeRecurrenceSchema,
+    );
+    await expectSchema(
+      await request('POST', `/finance/recurrences/${recurrenceBody.id}/pause`),
+      financeRecurrenceSchema,
+    );
+    await expectSchema(
+      await request('POST', `/finance/recurrences/${recurrenceBody.id}/resume`),
+      financeRecurrenceSchema,
+    );
+    await expectSchema(
+      await request('POST', `/finance/recurrences/${recurrenceBody.id}/skip`, {
+        day: '2026-12-08',
+      }),
+      financeRecurrenceSchema,
+    );
+    await expectSchema(
+      await request('DELETE', `/finance/recurrences/${recurrenceBody.id}`),
+      financeDeleteResultSchema,
+    );
+    await expectSchema(await request('GET', '/finance/subscriptions'), financeSubscriptionsSchema);
+
+    await expectSchema(await request('GET', '/finance/budgets/2026-11'), financeBudgetMonthSchema);
+    await expectSchema(
+      await request('PUT', `/finance/budgets/default/${food.id}`, {
+        amountCents: 90_000,
+        startMonth: '2026-11',
+      }),
+      financeBudgetMonthSchema,
+    );
+    await expectSchema(
+      await request('PUT', `/finance/budgets/2026-12/${food.id}`, { amountCents: 120_000 }),
+      financeBudgetMonthSchema,
+    );
+    await expectSchema(
+      await request('PUT', `/finance/budgets/2026-12/${food.id}`, { amountCents: null }),
+      financeBudgetMonthSchema,
+    );
+
+    await expectSchema(
+      await request('GET', '/finance/reports/categories?month=2026-11'),
+      financeCategoriesReportSchema,
+    );
+    await expectSchema(
+      await request('GET', '/finance/reports/income-expense?months=6'),
+      financeIncomeExpenseReportSchema,
+    );
+    await expectSchema(
+      await request('GET', '/finance/reports/net-worth?from=2026-01&to=2026-11'),
+      financeNetWorthReportSchema,
+    );
+    await expectSchema(
+      await request('GET', '/finance/reports/month-projection?month=2026-11'),
+      financeMonthProjectionSchema,
+    );
+    await expectSchema(
+      await request('GET', '/finance/reports/top-expenses?from=2026-11-01&to=2026-11-30'),
+      financeTopExpensesReportSchema,
+    );
+    await expectSchema(
+      await request('GET', '/finance/reports/cash-flow?from=2026-11-14&to=2027-01-31'),
+      financeCashFlowReportSchema,
+    );
+    await expectSchema(
+      await request('GET', '/finance/overview?month=2026-11'),
+      financeOverviewSchema,
+    );
+  });
+
+  it('a importação devolve a prévia e o lote pelos schemas do contrato (2.9)', async () => {
+    const api = new FakeApi().install();
+    const account = api.addFinanceAccount('Nubank', 'checking');
+    const category = api.addFinanceCategory('Mercado', 'expense');
+
+    const csv = ['Data;Descrição;Valor', '05/11/2026;Mercado;-45,90'].join('\n');
+    const form = new FormData();
+    form.set('accountId', account.id);
+    form.set('format', 'csv');
+    form.set(
+      'mapping',
+      JSON.stringify({
+        separator: ';',
+        decimal: 'comma',
+        dateFormat: 'DD/MM/AAAA',
+        headerRows: 1,
+        dateColumn: 0,
+        descriptionColumn: 1,
+        amountColumn: 2,
+      }),
+    );
+    form.set('file', new File([csv], 'extrato.csv', { type: 'text/csv' }));
+    const previewResponse = await fetch('/api/v1/finance/imports/preview', {
+      method: 'POST',
+      headers: { 'X-Cupula-Request': '1' },
+      body: form,
+    });
+    const preview = (await expectSchema(previewResponse, financeImportPreviewSchema)) as {
+      previewToken: string;
+    };
+
+    const commit = await request('POST', '/finance/imports/commit', {
+      previewToken: preview.previewToken,
+      rows: [{ line: 2, include: true, categoryId: category.id }],
+    });
+    const batch = (await expectSchema(commit, financeImportBatchSchema)) as { id: string };
+    await expectSchema(
+      await request('DELETE', `/finance/imports/${batch.id}`),
+      financeDeleteResultSchema,
+    );
+  });
+});
+
+describe('fake-api: orçamento com padrão e ajuste do mês (fase 5, 2.6)', () => {
+  it('publica defaultCents e monthCents, e o ajuste vence o padrão', async () => {
+    const api = new FakeApi().install();
+    const food = api.addFinanceCategory('Alimentação', 'expense');
+    const market = api.addFinanceCategory('Mercado', 'expense', { parentId: food.id });
+    const account = api.addFinanceAccount('Nubank', 'checking');
+    api.addFinanceBudget(food.id, 80_000, { startMonth: '2026-11' });
+    api.addFinanceTransaction('Feira', {
+      accountId: account.id,
+      categoryId: market.id,
+      kind: 'expense',
+      amountCents: 65_000,
+      day: '2026-11-05',
+    });
+
+    const november = await request('GET', '/finance/budgets/2026-11');
+    const body = (await november.json()) as {
+      items: {
+        categoryId: string;
+        budgetCents: number;
+        defaultCents: number | null;
+        monthCents: number | null;
+        spentCents: number;
+        percent: number;
+        thresholdReached: 80 | 100 | null;
+      }[];
+    };
+    expect(body.items).toHaveLength(1);
+    expect(body.items[0]).toMatchObject({
+      categoryId: food.id,
+      budgetCents: 80_000,
+      defaultCents: 80_000,
+      monthCents: null,
+      spentCents: 65_000,
+      percent: 81.25,
+      thresholdReached: 80,
+    });
+
+    await request('PUT', `/finance/budgets/2026-11/${food.id}`, { amountCents: 100_000 });
+    const adjusted = (await (await request('GET', '/finance/budgets/2026-11')).json()) as {
+      items: { budgetCents: number; defaultCents: number | null; monthCents: number | null }[];
+    };
+    expect(adjusted.items[0]).toMatchObject({
+      budgetCents: 100_000,
+      defaultCents: 80_000,
+      monthCents: 100_000,
+    });
+
+    await request('PUT', `/finance/budgets/2026-11/${food.id}`, { amountCents: null });
+    const restored = (await (await request('GET', '/finance/budgets/2026-11')).json()) as {
+      items: { budgetCents: number; defaultCents: number | null; monthCents: number | null }[];
+    };
+    expect(restored.items[0]).toMatchObject({
+      budgetCents: 80_000,
+      defaultCents: 80_000,
+      monthCents: null,
+    });
+
+    // Categoria sem orçamento não entra na lista, mesmo com gasto (como o `budgetMonth`).
+    const other = api.addFinanceCategory('Transporte', 'expense');
+    api.addFinanceTransaction('Ônibus', {
+      accountId: account.id,
+      categoryId: other.id,
+      kind: 'expense',
+      amountCents: 5_000,
+      day: '2026-11-05',
+    });
+    const withSpendOnly = (await (await request('GET', '/finance/budgets/2026-11')).json()) as {
+      items: { categoryId: string }[];
+      totalSpentCents: number;
+    };
+    expect(withSpendOnly.items.map((item) => item.categoryId)).toEqual([food.id]);
+    expect(withSpendOnly.totalSpentCents).toBe(65_000);
+  });
+});
+
+describe('fake-api: fatura da visão geral com o cartão dono (fase 5, 7.1)', () => {
+  it('traz accountId e accountName e não põe fatura nos próximos vencimentos', async () => {
+    const api = new FakeApi().install();
+    api.addFinanceAccount('Nubank', 'checking', { openingBalanceCents: 200_000 });
+    const card = api.addFinanceAccount('Visa', 'credit_card', {
+      closingDay: 3,
+      dueDay: 10,
+      position: 1,
+    });
+    api.addFinanceTransaction('Mercado', {
+      accountId: card.id,
+      kind: 'expense',
+      amountCents: 10_000,
+      day: '2026-11-02',
+    });
+
+    const response = await request('GET', '/finance/overview?month=2026-11');
+    const body = (await response.json()) as {
+      today: string;
+      statements: {
+        month: string;
+        accountId: string;
+        accountName: string;
+        totalCents: number;
+      }[];
+      upcomingBills: { description: string }[];
+    };
+    expect(body.today).toBe('2026-11-13');
+    expect(body.statements).toHaveLength(1);
+    expect(body.statements[0]).toMatchObject({
+      month: '2026-11',
+      accountId: card.id,
+      accountName: 'Visa',
+      totalCents: 10_000,
+    });
+    // O vencimento de fatura não vira "próximo vencimento": a visão geral tem a seção dele.
+    expect(body.upcomingBills.map((bill) => bill.description)).not.toContain('Fatura Visa');
+  });
+
+  it('a fatura do mês atual aparece zerada; a seguinte, só se tiver movimento', async () => {
+    const api = new FakeApi().install();
+    const card = api.addFinanceAccount('Visa', 'credit_card', { closingDay: 3, dueDay: 10 });
+    // Compra que cai na fatura de dezembro (depois do fechamento de novembro).
+    api.addFinanceTransaction('Mercado', {
+      accountId: card.id,
+      kind: 'expense',
+      amountCents: 10_000,
+      day: '2026-11-05',
+    });
+
+    const body = (await (await request('GET', '/finance/overview')).json()) as {
+      statements: { month: string; totalCents: number }[];
+    };
+    expect(body.statements.map((item) => item.month)).toEqual(['2026-11', '2026-12']);
+    expect(body.statements[0]?.totalCents).toBe(0);
+    expect(body.statements[1]?.totalCents).toBe(10_000);
+  });
+});
+
+describe('fake-api: exportação CSV como o servidor (fase 5, 2.9)', () => {
+  it('traz BOM, o cabeçalho do servidor, decimal vírgula e neutraliza fórmula', async () => {
+    const api = new FakeApi().install();
+    const account = api.addFinanceAccount('Nubank', 'checking');
+    const market = api.addFinanceCategory('Mercado', 'expense');
+    const salary = api.addFinanceCategory('Salário', 'income');
+    api.addFinanceTransaction('Mercado', {
+      accountId: account.id,
+      categoryId: market.id,
+      kind: 'expense',
+      amountCents: 4_590,
+      day: '2026-11-05',
+    });
+    api.addFinanceTransaction('Bônus', {
+      accountId: account.id,
+      categoryId: salary.id,
+      kind: 'income',
+      amountCents: 1_234_567,
+      day: '2026-11-06',
+    });
+    api.addFinanceTransaction('=HYPERLINK("http://x")', {
+      accountId: account.id,
+      categoryId: market.id,
+      kind: 'expense',
+      amountCents: 1_000,
+      day: '2026-11-07',
+      note: '@import',
+    });
+
+    const filtered = await request(
+      'GET',
+      '/finance/transactions/export.csv?from=2026-11-01&to=2026-11-30&q=mercado',
+    );
+    expect(filtered.status).toBe(200);
+    expect(filtered.headers.get('Content-Disposition')).toContain('attachment');
+    // BOM UTF-8 nos primeiros bytes (o `text()` do `Response` descarta o BOM na decodificação).
+    const bytes = new Uint8Array(await filtered.clone().arrayBuffer());
+    expect([bytes[0], bytes[1], bytes[2]]).toEqual([0xef, 0xbb, 0xbf]);
+    const filteredText = await filtered.text();
+    const filteredLines = filteredText.split('\r\n');
+    expect(filteredLines[0]).toBe('Data;Descrição;Categoria;Conta;Tipo;Valor;Situação;Nota');
+    expect(filteredLines.filter((line) => line !== '')).toHaveLength(2);
+    expect(filteredLines[1]).toBe('2026-11-05;Mercado;Mercado;Nubank;Despesa;45,90;Efetivado;');
+
+    const all = await request(
+      'GET',
+      '/finance/transactions/export.csv?from=2026-11-01&to=2026-11-30',
+    );
+    const text = await all.text();
+    // Valor com milhar e vírgula, sem R$; célula que abre fórmula ganha o apóstrofo.
+    expect(text).toContain(';12.345,67;');
+    expect(text).toContain(`"'=HYPERLINK(""http://x"")"`);
+    expect(text).toContain("'@import");
+  });
+});
+
+describe('fake-api: desfazer da recorrência (fase 5, I8)', () => {
+  it('a recorrência excluída volta viva pelo log de atividades', async () => {
+    const api = new FakeApi().install();
+    const account = api.addFinanceAccount('Nubank', 'checking');
+    const recurrence = api.addFinanceRecurrence('Aluguel', {
+      accountId: account.id,
+      amountCents: 150_000,
+      startDay: '2026-11-05',
+      rrule: 'FREQ=MONTHLY;BYMONTHDAY=5',
+    });
+
+    const deleted = await request('DELETE', `/finance/recurrences/${recurrence.id}`);
+    expect(deleted.status).toBe(200);
+    expect(api.financeRecurrences[0]?.deletedAt).not.toBeNull();
+    const empty = (await (await request('GET', '/finance/recurrences')).json()) as {
+      items: unknown[];
+    };
+    expect(empty.items).toEqual([]);
+
+    const activity = await request('GET', '/activity?limit=10');
+    const page = (await activity.json()) as {
+      items: { id: string; action: string; entityType: string; entityId: string }[];
+    };
+    const entry = page.items.find(
+      (item) =>
+        item.action === 'delete' &&
+        item.entityType === 'finance_recurrence' &&
+        item.entityId === recurrence.id,
+    );
+    if (entry === undefined) throw new Error('O fake não registrou a exclusão da recorrência.');
+
+    const undone = await request('POST', `/activity/${entry.id}/undo`);
+    expect(undone.status).toBe(200);
+    expect(api.financeRecurrences[0]?.deletedAt).toBeNull();
+    const list = (await (await request('GET', '/finance/recurrences')).json()) as {
+      items: { id: string }[];
+    };
+    expect(list.items.map((item) => item.id)).toEqual([recurrence.id]);
   });
 });

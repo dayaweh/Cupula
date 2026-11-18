@@ -145,11 +145,15 @@ describe('visão geral de finanças', () => {
       '/calendario',
     );
 
-    // Faturas abertas: a compra do cartão e o estado escrito.
+    // Faturas abertas: a compra do cartão, o cartão dono e o estado escrito.
     const statements = screen.getByRole('region', { name: 'Faturas abertas' });
     expect(within(statements).getByText(/Fatura de/)).toBeVisible();
     expect(within(statements).getByText('R$ 100,00')).toBeVisible();
     expect(within(statements).getAllByText(/Aberta|Fechada|Vencida/)[0]).toBeVisible();
+    // A fatura traz o nome do cartão e liga para a conta dele (7.1).
+    expect(within(statements).getByText('Cartão')).toBeVisible();
+    const statementLink = within(statements).getByRole('link', { name: /Visa/ });
+    expect(statementLink).toHaveAttribute('href', `/financas/contas/${card.id}`);
     expect(within(statements).getByRole('link', { name: /Ver contas e cartões/ })).toHaveAttribute(
       'href',
       '/financas/contas',

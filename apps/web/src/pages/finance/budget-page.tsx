@@ -37,6 +37,8 @@ function mergeRows(
         categoryId: category.id,
         categoryName: category.name,
         budgetCents: 0,
+        defaultCents: null,
+        monthCents: null,
         spentCents: 0,
         percent: 0,
         thresholdReached: null,
@@ -59,10 +61,8 @@ export function FinanceBudgetPage() {
     (category) => category.kind === 'expense',
   );
   const rows = mergeRows(expenseCategories, budgetQuery.data?.items ?? []);
-  const editingEffective =
-    editing === null
-      ? 0
-      : (budgetQuery.data?.items.find((item) => item.categoryId === editing.id)?.budgetCents ?? 0);
+  const editingItem =
+    editing === null ? null : (rows.find((item) => item.categoryId === editing.id) ?? null);
 
   return (
     <div data-area="finance" className="grid min-w-0 gap-6">
@@ -208,12 +208,12 @@ export function FinanceBudgetPage() {
         </div>
       )}
 
-      {editing === null ? null : (
+      {editing === null || editingItem === null ? null : (
         <BudgetEditor
           key={`${editing.id}-${month}`}
           category={editing}
           month={month}
-          effectiveCents={editingEffective}
+          item={editingItem}
           onClose={() => {
             setEditing(null);
           }}

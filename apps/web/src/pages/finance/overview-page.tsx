@@ -361,38 +361,46 @@ export function FinanceOverviewPage() {
             </p>
           ) : (
             <ul className="grid min-w-0 gap-2">
-              {statements.slice(0, STATEMENTS_PREVIEW).map((statement, index) => (
-                <li
-                  key={`${String(index)}-${statement.month}-${statement.dueDate}`}
-                  className="grid min-w-0 gap-2 rounded-lg border border-line bg-surface-2 p-3"
-                >
-                  <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-2 text-sm font-medium text-ink">
-                      <CreditCard aria-hidden="true" className="size-4 text-ink-3" />
-                      {t('finance.overview.statements.month', {
-                        month: monthLabel(statement.month, t),
-                      })}
-                    </span>
-                    <Badge tone={statementStateTone(statement.state)} size="sm">
-                      {statementStateLabel(statement.state, t)}
-                    </Badge>
-                  </div>
-                  <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-sm">
-                    <span className="text-ink-3">
-                      {t('finance.overview.statements.due', {
-                        date: dayText(statement.dueDate),
-                      })}
-                    </span>
-                    <Amount cents={statement.totalCents} sign="expense" />
-                  </div>
-                  {statement.paidCents > 0 ? (
-                    <p className="text-xs text-ink-3">
-                      {t('finance.overview.statements.paidOf', {
-                        paid: formatCurrency(statement.paidCents),
-                        total: formatCurrency(statement.totalCents),
-                      })}
-                    </p>
-                  ) : null}
+              {statements.slice(0, STATEMENTS_PREVIEW).map((statement) => (
+                <li key={`${statement.accountId}-${statement.month}`} className="min-w-0">
+                  <Link
+                    to={`${ACCOUNTS_PATH}/${statement.accountId}`}
+                    className="grid min-w-0 gap-2 rounded-lg border border-line bg-surface-2 p-3 transition-colors duration-(--dur-1) ease-soft hover:bg-surface-3 focus-visible:bg-surface-3"
+                  >
+                    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                      <span className="grid min-w-0 gap-0.5">
+                        <span className="inline-flex items-center gap-2 text-sm font-medium text-ink">
+                          <CreditCard aria-hidden="true" className="size-4 text-ink-3" />
+                          {t('finance.overview.statements.month', {
+                            month: monthLabel(statement.month, t),
+                          })}
+                        </span>
+                        <span className="text-xs text-ink-3">
+                          {t('finance.overview.statements.cardLabel')}{' '}
+                          <bdi>{statement.accountName}</bdi>
+                        </span>
+                      </span>
+                      <Badge tone={statementStateTone(statement.state)} size="sm">
+                        {statementStateLabel(statement.state, t)}
+                      </Badge>
+                    </div>
+                    <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-sm">
+                      <span className="text-ink-3">
+                        {t('finance.overview.statements.due', {
+                          date: dayText(statement.dueDate),
+                        })}
+                      </span>
+                      <Amount cents={statement.totalCents} sign="expense" />
+                    </div>
+                    {statement.paidCents > 0 ? (
+                      <p className="text-xs text-ink-3">
+                        {t('finance.overview.statements.paidOf', {
+                          paid: formatCurrency(statement.paidCents),
+                          total: formatCurrency(statement.totalCents),
+                        })}
+                      </p>
+                    ) : null}
+                  </Link>
                 </li>
               ))}
             </ul>

@@ -102,10 +102,11 @@ describe('orçamento mensal', () => {
     expect(screen.getByText('Sem orçamento')).toBeVisible();
     expect(screen.queryByRole('progressbar', { name: /Transporte/ })).toBeNull();
 
-    // Total do mês, somado pelo servidor.
+    // Total do mês, somado pelo servidor: só as categorias com orçamento entram (2.6), por
+    // isso o gasto de Transporte (sem orçamento) fica fora da soma — 68.000 + 110.000.
     const total = screen.getByRole('region', { name: 'Total do mês' });
     expect(within(total).getByText('R$ 1.800,00')).toBeVisible();
-    expect(within(total).getByText('R$ 1.830,00')).toBeVisible();
+    expect(within(total).getByText('R$ 1.780,00')).toBeVisible();
     expect(within(total).getByText('3 categorias de despesa')).toBeVisible();
   });
 
@@ -198,6 +199,44 @@ describe('orçamento mensal', () => {
     expect(near).toHaveClass('bg-warning-soft');
     const over = screen.getByText('Acima de 100 %');
     expect(over).toHaveClass('bg-danger-soft');
+  });
+
+  it('abre o editor com o padrão real e o ajuste do mês, e só oferece removê-lo quando existe', async () => {
+    const user = userEvent.setup();
+    const { api, month } = setup();
+    const food = api.addFinanceCategory('Alimentação', 'expense');
+    api.addFinanceBudget(food.id, 80_000, { startMonth: month });
+    api.addFinanceBudget(food.id, 120_000, { month, startMonth: month });
+    renderPage(api);
+
+    const label = monthLabel(month, t);
+    // A lista já mostra que o mês tem ajuste, por texto além da cor (2.6).
+    expect(await screen.findByText('Ajuste do mês: R$ 1.200,00')).toBeVisible();
+
+    const edit = await screen.findByRole('button', { name: 'Editar orçamento de Alimentação' });
+    await user.click(edit);
+    const dialog = await screen.findByRole('dialog', { name: 'Orçamento de Alimentação' });
+    // O campo do padrão abre com o padrão **real** (800,00), não com o efetivo do mês.
+    expect(
+      within(dialog).getByLabelText(`Valor padrão (todo mês a partir de ${label})`),
+    ).toHaveValue('800,00');
+    expect(within(dialog).getByLabelText(`Ajuste só deste mês (${label})`)).toHaveValue('1200,00');
+    expect(within(dialog).getByText('Este mês tem ajuste de R$ 1.200,00.')).toBeVisible();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Remover ajuste do mês' }));
+    expect(await screen.findByText('Ajuste do mês removido')).toBeVisible();
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    expect(screen.queryByText('Ajuste do mês: R$ 1.200,00')).toBeNull();
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Editar orçamento de Alimentação' }),
+    );
+    const restored = await screen.findByRole('dialog', { name: 'Orçamento de Alimentação' });
+    expect(within(restored).getByLabelText(`Ajuste só deste mês (${label})`)).toHaveValue('');
+    expect(within(restored).getByText('Este mês está usando o valor padrão.')).toBeVisible();
+    expect(within(restored).queryByRole('button', { name: 'Remover ajuste do mês' })).toBeNull();
   });
 
   it('navega para o mês anterior e mostra o orçamento daquele mês', async () => {

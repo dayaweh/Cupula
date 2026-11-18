@@ -3500,6 +3500,8 @@ export const ptBR = {
         empty: 'Nenhuma fatura em aberto.',
         viewCards: 'Ver contas e cartões',
         month: 'Fatura de {month}',
+        /** Fase 5, tarefa W: a fatura da visão geral traz o cartão dono (`accountName`). */
+        cardLabel: 'Cartão',
         due: 'Vence em {date}',
         paidOf: 'Pago: {paid} de {total}',
         state: {
@@ -3543,6 +3545,8 @@ export const ptBR = {
       percentOf: '{percent} do orçamento',
       of: '{spent} de {budget}',
       noBudget: 'Sem orçamento definido',
+      /** Fase 5, tarefa W: mostra quando o mês tem ajuste próprio (`monthCents`). */
+      monthAdjustment: 'Ajuste do mês: {amount}',
       edit: 'Editar orçamento de {category}',
       editShort: 'Editar',
       viewAccounts: 'Ver contas e categorias',
@@ -3560,6 +3564,9 @@ export const ptBR = {
         defaultHelp: 'Muda este mês e os seguintes, até outro valor padrão.',
         monthLabel: 'Ajuste só deste mês ({month})',
         monthHelp: 'Sobrescreve o padrão apenas em {month}.',
+        /** Fase 5, tarefa W: o editor abre sabendo o padrão real e o ajuste do mês. */
+        monthActive: 'Este mês tem ajuste de {amount}.',
+        monthUsesDefault: 'Este mês está usando o valor padrão.',
         saveDefault: 'Salvar padrão',
         saveMonth: 'Salvar ajuste do mês',
         removeMonth: 'Remover ajuste do mês',

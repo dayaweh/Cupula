@@ -101,6 +101,7 @@ import {
   type FinanceImportPreview,
   type FinanceImportPreviewRow,
   type FinanceOverview,
+  type FinanceOverviewStatement,
   type FinancePaymentMethod,
   type FinanceRecurrence,
   type FinanceStatement,
@@ -2247,25 +2248,50 @@ export class FakeApi {
     };
   }
 
+  /**
+   * Fatura na visão geral (7.1): o resumo mais o cartão dono, para a tela mostrar o nome e
+   * ligar para a conta sem uma segunda chamada.
+   */
+  #financeOverviewStatement(
+    card: FakeFinanceAccountRecord,
+    month: string,
+  ): FinanceOverviewStatement {
+    return {
+      ...this.#financeStatementSummary(this.#financeStatement(card, month)),
+      accountId: card.id,
+      accountName: card.name,
+    };
+  }
+
   /** Mês em que a despesa conta no orçamento: o da fatura, quando há (2.6). */
   #financeBudgetMonthOf(record: FakeFinanceTransactionRecord): string {
     return record.statementMonth ?? record.day.slice(0, 7);
   }
 
-  /** Orçado efetivo da categoria no mês: ajuste do mês ou padrão iniciado (2.6). */
-  #financeBudgetCents(categoryId: string, month: string): number {
-    const specific = this.financeBudgets.find(
+  /**
+   * Valores da regra de orçamento da categoria no mês (2.6): o padrão vigente (o
+   * `startMonth` mais recente que já começou) e o ajuste exato do mês, cada um podendo ser
+   * nulo. É o que o serviço publica em `defaultCents` e `monthCents`.
+   */
+  #financeBudgetRule(
+    categoryId: string,
+    month: string,
+  ): { defaultCents: number | null; monthCents: number | null } {
+    const adjustment = this.financeBudgets.find(
       (item) => item.categoryId === categoryId && item.month === month,
     );
-    if (specific !== undefined) return specific.amountCents;
     const standard = this.financeBudgets
       .filter(
         (item) => item.categoryId === categoryId && item.month === null && item.startMonth <= month,
       )
       .sort((a, b) => b.startMonth.localeCompare(a.startMonth))[0];
-    return standard?.amountCents ?? 0;
+    return {
+      defaultCents: standard?.amountCents ?? null,
+      monthCents: adjustment?.amountCents ?? null,
+    };
   }
 
+  /** Orçado efetivo da categoria no mês: o ajuste vence o padrão (2.6). */
   /** Categoria e subcategorias, para o gasto do orçamento somar a árvore (2.6). */
   #financeCategoryTree(categoryId: string): string[] {
     return [
@@ -2277,7 +2303,13 @@ export class FakeApi {
   }
 
   #financeBudgetItem(record: FakeFinanceCategoryRecord, month: string): FinanceBudgetMonthItem {
-    const ids = new Set(this.#financeCategoryTree(record.id));
+    const rule = this.#financeBudgetRule(record.id, month);
+    const budgetCents = rule.monthCents ?? rule.defaultCents ?? 0;
+    // Subcategoria com orçamento próprio usa o gasto dela; a mãe soma a árvore (2.6).
+    const ids =
+      record.parentId === null
+        ? new Set(this.#financeCategoryTree(record.id))
+        : new Set([record.id]);
     const spentCents = this.financeTransactions
       .filter(
         (item) =>
@@ -2288,31 +2320,53 @@ export class FakeApi {
           this.#financeBudgetMonthOf(item) === month,
       )
       .reduce((sum, item) => sum + item.amountCents, 0);
-    const budgetCents = this.#financeBudgetCents(record.id, month);
-    const percent = budgetCents === 0 ? 0 : (spentCents / budgetCents) * 100;
+    // Progresso em pontos percentuais com duas casas; orçamento zerado com gasto é 100 %.
+    const percent =
+      budgetCents <= 0
+        ? spentCents > 0
+          ? 100
+          : 0
+        : Math.round((spentCents / budgetCents) * 10_000) / 100;
+    const thresholdReached: FinanceBudgetMonthItem['thresholdReached'] =
+      budgetCents <= 0
+        ? spentCents > 0
+          ? 100
+          : null
+        : spentCents * 100 >= budgetCents * 100
+          ? 100
+          : spentCents * 100 >= budgetCents * 80
+            ? 80
+            : null;
     return {
       categoryId: record.id,
       categoryName: record.name,
       budgetCents,
+      defaultCents: rule.defaultCents,
+      monthCents: rule.monthCents,
       spentCents,
       percent,
-      thresholdReached: percent >= 100 ? 100 : percent >= 80 ? 80 : null,
+      thresholdReached,
     };
   }
 
+  /**
+   * Painel do orçamento do mês (2.6): só as categorias com orçamento efetivo (padrão
+   * vigente ou ajuste do mês), inclusive subcategorias com orçamento próprio, em ordem de
+   * nome — como o `budgetMonth` do domínio. Os totais somam só essas linhas.
+   */
   #financeBudgetMonth(month: string): FinanceBudgetMonth {
     const items = this.financeCategories
-      .filter(
-        (item) => item.deletedAt === null && item.parentId === null && item.kind === 'expense',
-      )
+      .filter((item) => item.deletedAt === null && item.kind === 'expense')
+      .filter((item) => {
+        const rule = this.#financeBudgetRule(item.id, month);
+        return rule.defaultCents !== null || rule.monthCents !== null;
+      })
+      .map((item) => this.#financeBudgetItem(item, month))
       .sort(
         (a, b) =>
-          a.position - b.position ||
-          a.name.localeCompare(b.name, 'pt-BR') ||
-          a.id.localeCompare(b.id),
-      )
-      .map((item) => this.#financeBudgetItem(item, month))
-      .filter((item) => item.budgetCents > 0 || item.spentCents > 0);
+          a.categoryName.localeCompare(b.categoryName, 'pt-BR') ||
+          (a.categoryId < b.categoryId ? -1 : a.categoryId > b.categoryId ? 1 : 0),
+      );
     return {
       month,
       items,
@@ -2429,7 +2483,11 @@ export class FakeApi {
     };
   }
 
-  /** Vencimentos do mês para a visão geral (7.1): previstos, recorrências e faturas. */
+  /**
+   * Próximos vencimentos da visão geral (7.1): previstos e ocorrências ainda virtuais dentro
+   * da janela. O vencimento de fatura não entra aqui — a visão geral o mostra na lista de
+   * faturas, como o serviço.
+   */
   #financeUpcomingBills(fromDay: string, toDay: string): FinanceOverview['upcomingBills'] {
     const bills: FinanceOverview['upcomingBills'] = [];
     for (const item of this.financeTransactions) {
@@ -2446,8 +2504,8 @@ export class FakeApi {
     }
     for (const item of this.financeRecurrences) {
       if (item.deletedAt !== null || item.paused) continue;
+      if (item.kind !== 'income' && item.kind !== 'expense') continue;
       for (const day of this.#financeRecurrenceDays(item, fromDay, toDay)) {
-        if (item.kind !== 'income' && item.kind !== 'expense') continue;
         const materialized = this.financeTransactions.some(
           (entry) =>
             entry.deletedAt === null &&
@@ -2461,25 +2519,6 @@ export class FakeApi {
           amountCents: item.amountCents,
           accountId: item.accountId,
           kind: item.kind,
-        });
-      }
-    }
-    for (const card of this.financeAccounts) {
-      if (card.deletedAt !== null || card.kind !== 'credit_card') continue;
-      for (
-        let month = fromDay.slice(0, 7);
-        month <= toDay.slice(0, 7);
-        month = shiftMonth(month, 1)
-      ) {
-        const statement = this.#financeStatement(card, month);
-        if (statement.totalCents === 0 || statement.paidCents >= statement.totalCents) continue;
-        if (statement.dueDate < fromDay || statement.dueDate > toDay) continue;
-        bills.push({
-          day: statement.dueDate,
-          description: `Fatura ${card.name}`,
-          amountCents: statement.totalCents - statement.paidCents,
-          accountId: card.id,
-          kind: 'expense',
         });
       }
     }
@@ -5751,6 +5790,12 @@ export class FakeApi {
           }
         }
       }
+      if (entry.entityType === 'finance_recurrence' && entry.action === 'delete') {
+        // Fase 5, I8 e 2.5: a recorrência volta viva. Os vencimentos previstos que sumiram
+        // com ela são derivados e voltam pela próxima materialização, como no serviço.
+        const record = this.financeRecurrences.find((item) => item.id === entry.entityId);
+        if (record !== undefined) record.deletedAt = null;
+      }
       if (entry.entityType === 'event_occurrence') {
         // QA-2-15: o desfazer devolve a ocorrência ao estado anterior — sem exceção, quando
         // o gesto criou uma —, em vez de gravar uma segunda mudança idêntica à série.
@@ -7211,7 +7256,10 @@ export class FakeApi {
           (item) =>
             item.deletedAt === null && (parsed.data.archived ? true : item.archivedAt === null),
         )
-        .sort((a, b) => a.position - b.position || a.createdAt - b.createdAt)
+        .sort(
+          (a, b) =>
+            a.position - b.position || a.createdAt - b.createdAt || a.id.localeCompare(b.id),
+        )
         .map((item) => this.#financeAccountOutput(item));
       return ok({ items });
     }
@@ -7691,48 +7739,89 @@ export class FakeApi {
       });
       if (!parsed.success) return fail(400, 'validation_error', 'Filtro da exportação inválido.');
       const data = parsed.data;
+      // Os mesmos filtros da lista (contrato 2.9 e 5), inclusive busca e árvore da categoria.
+      const categoryIds =
+        data.categoryId === undefined ? null : new Set(this.#financeCategoryTree(data.categoryId));
+      const needle = data.q === undefined ? null : financeNormalizeDescription(data.q);
       const rows = this.financeTransactions
-        .filter(
-          (item) =>
-            item.deletedAt === null &&
-            item.day >= data.from &&
-            item.day <= data.to &&
-            (data.accountId === undefined || item.accountId === data.accountId) &&
-            (data.categoryId === undefined || item.categoryId === data.categoryId) &&
-            (data.tagId === undefined || item.tagIds.includes(data.tagId)) &&
-            (data.status === undefined || item.status === data.status) &&
-            (data.kind === undefined || item.kind === data.kind),
-        )
-        .sort((a, b) => a.day.localeCompare(b.day) || a.createdAt - b.createdAt);
-      const escape = (value: string): string => {
-        const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
-        return `"${safe.replaceAll('"', '""')}"`;
-      };
-      const formatCents = (cents: number): string => {
+        .filter((item) => {
+          if (item.deletedAt !== null) return false;
+          if (item.day < data.from || item.day > data.to) return false;
+          if (
+            data.accountId !== undefined &&
+            item.accountId !== data.accountId &&
+            item.transferAccountId !== data.accountId
+          ) {
+            return false;
+          }
+          if (
+            categoryIds !== null &&
+            (item.categoryId === null || !categoryIds.has(item.categoryId))
+          ) {
+            return false;
+          }
+          if (data.tagId !== undefined && !item.tagIds.includes(data.tagId)) return false;
+          if (data.status !== undefined && item.status !== data.status) return false;
+          if (data.kind !== undefined && item.kind !== data.kind) return false;
+          if (needle !== null) {
+            const haystack = financeNormalizeDescription(`${item.description} ${item.note ?? ''}`);
+            if (!haystack.includes(needle)) return false;
+          }
+          return true;
+        })
+        .sort(
+          (a, b) =>
+            a.day.localeCompare(b.day) || a.createdAt - b.createdAt || a.id.localeCompare(b.id),
+        );
+      // Formato do servidor (2.9): UTF-8 com BOM, `;`, decimal vírgula e texto do usuário
+      // neutralizado contra fórmula, com aspas só quando o RFC 4180 pede.
+      const dangerous = /^[=+\-@\t\r]/;
+      const quote = (value: string): string =>
+        /[";\r\n\t]/.test(value) || value !== value.trim()
+          ? `"${value.replaceAll('"', '""')}"`
+          : value;
+      const textCell = (value: string): string =>
+        quote(dangerous.test(value) ? `'${value}` : value);
+      const amountCell = (cents: number): string => {
         const sign = cents < 0 ? '-' : '';
         const magnitude = Math.abs(cents);
-        return `${sign}${String(Math.floor(magnitude / 100))},${String(magnitude % 100).padStart(2, '0')}`;
+        const reais = String(Math.floor(magnitude / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+        return `${sign}${reais},${String(magnitude % 100).padStart(2, '0')}`;
+      };
+      const kinds: Readonly<Record<FinanceTransactionKind, string>> = {
+        income: 'Receita',
+        expense: 'Despesa',
+        transfer: 'Transferência',
+        adjustment: 'Ajuste',
+      };
+      const statuses: Readonly<Record<FinanceStatus, string>> = {
+        cleared: 'Efetivado',
+        planned: 'Previsto',
       };
       const lines = [
-        'Data;Descrição;Valor;Tipo;Situação;Conta',
+        ['Data', 'Descrição', 'Categoria', 'Conta', 'Tipo', 'Valor', 'Situação', 'Nota'].join(';'),
         ...rows.map((item) =>
           [
-            escape(item.day),
-            escape(item.description),
-            escape(formatCents(item.amountCents)),
-            escape(item.kind),
-            escape(item.status),
-            escape(
+            textCell(item.day),
+            textCell(item.description),
+            textCell(
+              this.financeCategories.find((entry) => entry.id === item.categoryId)?.name ?? '',
+            ),
+            textCell(
               this.financeAccounts.find((account) => account.id === item.accountId)?.name ?? '',
             ),
+            textCell(kinds[item.kind]),
+            amountCell(item.amountCents),
+            textCell(statuses[item.status]),
+            textCell(item.note ?? ''),
           ].join(';'),
         ),
       ];
       return {
         status: 200,
         body: null,
-        headers: { 'Content-Disposition': 'attachment; filename="financas.csv"' },
-        raw: { text: `\uFEFF${lines.join('\r\n')}`, contentType: 'text/csv; charset=utf-8' },
+        headers: { 'Content-Disposition': 'attachment; filename="lancamentos.csv"' },
+        raw: { text: `\uFEFF${lines.join('\r\n')}\r\n`, contentType: 'text/csv; charset=utf-8' },
       };
     }
 
@@ -7790,7 +7879,7 @@ export class FakeApi {
           transaction: this.#financeTransactionOutput(record),
           statement: this.#financeStatement(card, month),
         },
-        201,
+        200,
       );
     }
 
@@ -7907,6 +7996,17 @@ export class FakeApi {
         const parsed = financeRecurrenceSkipInputSchema.safeParse(body);
         if (!parsed.success) return fail(400, 'validation_error', 'Dia para pular inválido.');
         if (!record.exceptions.includes(parsed.data.day)) record.exceptions.push(parsed.data.day);
+        // O previsto daquele dia é derivado: some com a exceção (4.4).
+        for (const item of this.financeTransactions) {
+          if (
+            item.deletedAt === null &&
+            item.recurrenceId === record.id &&
+            item.occurrenceDay === parsed.data.day &&
+            item.status === 'planned'
+          ) {
+            item.deletedAt = this.now;
+          }
+        }
       }
       record.revision += 1;
       record.updatedAt = this.now;
@@ -7958,6 +8058,17 @@ export class FakeApi {
 
       if (method === 'DELETE') {
         record.deletedAt = this.now;
+        // Os vencimentos previstos e ainda não efetivados somem com a recorrência; o que já
+        // foi efetivado fica como histórico (2.2), como o `discardPlannedDay` do serviço.
+        for (const item of this.financeTransactions) {
+          if (
+            item.deletedAt === null &&
+            item.recurrenceId === record.id &&
+            item.status === 'planned'
+          ) {
+            item.deletedAt = this.now;
+          }
+        }
         this.log('delete', 'finance_recurrence', record.id, 'Recorrência excluída');
         return ok({ ok: true });
       }
@@ -8194,7 +8305,7 @@ export class FakeApi {
         let expenseCents = 0;
         for (const item of this.financeTransactions) {
           if (item.deletedAt !== null || item.status !== 'cleared') continue;
-          if (item.day.slice(0, 7) !== month) continue;
+          if (this.#financeBudgetMonthOf(item) !== month) continue;
           if (item.kind === 'income') incomeCents += item.amountCents;
           else if (item.kind === 'expense') expenseCents += item.amountCents;
         }
@@ -8238,12 +8349,16 @@ export class FakeApi {
       if (!parsed.success) return fail(400, 'validation_error', 'Mês inválido.');
       const today = dayOf(this.now);
       const month = parsed.data.month ?? today.slice(0, 7);
+      const monthStart = `${month}-01`;
+      const monthEnd = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0))
+        .toISOString()
+        .slice(0, 10);
       let incomeCents = 0;
       let expenseCents = 0;
       let plannedIncomeCents = 0;
       let plannedExpenseCents = 0;
       for (const item of this.financeTransactions) {
-        if (item.deletedAt !== null || item.day.slice(0, 7) !== month) continue;
+        if (item.deletedAt !== null || this.#financeBudgetMonthOf(item) !== month) continue;
         if (item.kind !== 'income' && item.kind !== 'expense') continue;
         if (item.status === 'cleared') {
           if (item.kind === 'income') incomeCents += item.amountCents;
@@ -8251,26 +8366,51 @@ export class FakeApi {
         } else if (item.kind === 'income') plannedIncomeCents += item.amountCents;
         else plannedExpenseCents += item.amountCents;
       }
-      const daysInMonth = new Date(
-        Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0),
-      ).getUTCDate();
+      // Ocorrências ainda virtuais do mês entram nos previstos (2.5 e 2.8).
+      for (const record of this.financeRecurrences) {
+        if (record.deletedAt !== null || record.paused) continue;
+        if (record.kind !== 'income' && record.kind !== 'expense') continue;
+        for (const day of this.#financeRecurrenceDays(record, monthStart, monthEnd)) {
+          const materialized = this.financeTransactions.some(
+            (item) =>
+              item.deletedAt === null &&
+              item.recurrenceId === record.id &&
+              item.occurrenceDay === day,
+          );
+          if (materialized) continue;
+          if (record.kind === 'income') plannedIncomeCents += record.amountCents;
+          else plannedExpenseCents += record.amountCents;
+        }
+      }
+      const daysInMonth = Number(monthEnd.slice(8, 10));
+      // Dias que faltam: mês futuro, inteiro; mês passado, nenhum; senão, o resto do mês.
       const remaining =
-        month === today.slice(0, 7) ? Math.max(0, daysInMonth - Number(today.slice(8, 10))) : 0;
+        today < monthStart
+          ? daysInMonth
+          : today > monthEnd
+            ? 0
+            : daysInMonth - Number(today.slice(8, 10));
       let previousExpense = 0;
-      for (let offset = 1; offset <= 3; offset += 1) {
+      let historyDays = 0;
+      for (let offset = 3; offset >= 1; offset -= 1) {
         const previousMonth = shiftMonth(month, -offset);
+        const previousEnd = new Date(
+          Date.UTC(Number(previousMonth.slice(0, 4)), Number(previousMonth.slice(5, 7)), 0),
+        ).toISOString();
+        historyDays += Number(previousEnd.slice(8, 10));
         previousExpense += this.financeTransactions
           .filter(
             (item) =>
               item.deletedAt === null &&
               item.kind === 'expense' &&
               item.status === 'cleared' &&
-              item.day.slice(0, 7) === previousMonth,
+              this.#financeBudgetMonthOf(item) === previousMonth,
           )
           .reduce((sum, item) => sum + item.amountCents, 0);
       }
-      const variableExpenseCents =
-        remaining === 0 ? 0 : Math.round(((previousExpense / 3) * remaining) / daysInMonth);
+      // Média diária arredondada uma vez (meio para cima), como `divideCents` (2.1).
+      const perDay = historyDays === 0 ? 0 : Math.round(previousExpense / historyDays);
+      const variableExpenseCents = perDay * remaining;
       const projectedExpenseCents = expenseCents + plannedExpenseCents + variableExpenseCents;
       return ok({
         month,
@@ -8321,7 +8461,7 @@ export class FakeApi {
         ...(query.get('to') === null ? {} : { to: query.get('to') ?? '' }),
       });
       if (!parsed.success) return fail(400, 'validation_error', 'Janela do fluxo inválida.');
-      const from = parsed.data.from ?? shiftDay(dayOf(this.now), 1);
+      const from = parsed.data.from ?? dayOf(this.now);
       const to = parsed.data.to ?? shiftDay(from, 89);
       const cash = this.financeAccounts.filter(
         (account) =>
@@ -8393,7 +8533,7 @@ export class FakeApi {
         if (
           item.deletedAt !== null ||
           item.status !== 'cleared' ||
-          item.day.slice(0, 7) !== month
+          this.#financeBudgetMonthOf(item) !== month
         ) {
           continue;
         }
@@ -8402,23 +8542,29 @@ export class FakeApi {
       }
       const accounts = this.financeAccounts
         .filter((item) => item.deletedAt === null && item.archivedAt === null)
-        .sort((a, b) => a.position - b.position || a.createdAt - b.createdAt)
+        .sort(
+          (a, b) =>
+            a.position - b.position || a.createdAt - b.createdAt || a.id.localeCompare(b.id),
+        )
         .map((item) => this.#financeAccountOutput(item));
-      const statements: FinanceStatementSummary[] = [];
-      for (const card of this.financeAccounts) {
-        if (card.deletedAt !== null || card.kind !== 'credit_card') continue;
+      const currentMonth = today.slice(0, 7);
+      const statements: FinanceOverviewStatement[] = [];
+      const cards = [...this.financeAccounts].sort(
+        (a, b) => a.position - b.position || a.createdAt - b.createdAt || a.id.localeCompare(b.id),
+      );
+      for (const card of cards) {
+        if (card.deletedAt !== null || card.archivedAt !== null || card.kind !== 'credit_card') {
+          continue;
+        }
+        if (card.closingDay === null || card.dueDay === null) continue;
         for (let offset = 0; offset <= 1; offset += 1) {
-          const statementMonth = shiftMonth(month, offset);
-          statements.push(
-            this.#financeStatementSummary(this.#financeStatement(card, statementMonth)),
-          );
+          const statementMonth = shiftMonth(currentMonth, offset);
+          const statement = this.#financeStatement(card, statementMonth);
+          // A fatura do mês atual aparece mesmo zerada; a seguinte, só com movimento.
+          if (offset > 0 && statement.totalCents === 0 && statement.paidCents === 0) continue;
+          statements.push(this.#financeOverviewStatement(card, statementMonth));
         }
       }
-      const lastOfMonth = new Date(
-        Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0),
-      )
-        .toISOString()
-        .slice(0, 10);
       return ok({
         today,
         month,
@@ -8427,8 +8573,9 @@ export class FakeApi {
         incomeCents,
         expenseCents,
         budgets: this.#financeBudgetMonth(month).items,
-        upcomingBills: this.#financeUpcomingBills(today, lastOfMonth),
-        statements,
+        // Horizonte curto da visão geral: hoje até 30 dias à frente (7.1).
+        upcomingBills: this.#financeUpcomingBills(today, shiftDay(today, 30)),
+        statements: statements.slice(0, LIMITS.financeStatements),
       });
     }
 
