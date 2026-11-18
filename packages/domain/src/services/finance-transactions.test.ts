@@ -299,6 +299,74 @@ describe('parcelas no cartão', () => {
     expect(parcelsOf(group)).toHaveLength(3);
     expect(parcelsOf(group).map((item) => item.amountCents)).toEqual([10_000, 10_000, 10_000]);
   });
+
+  it('mudar o dia em "esta e as próximas" mantém uma fatura por parcela (REV-5-04)', () => {
+    const visa = card();
+    const expense = category('expense', 'Compras');
+    // Compra em 04/01 num cartão que fecha dia 3: faturas de fev, mar e abr.
+    const purchase = services.financeTransactions.create(ctx, {
+      kind: 'expense',
+      day: '2026-01-04',
+      amountCents: 30_000,
+      accountId: visa.id,
+      categoryId: expense.id,
+      description: 'Três vezes',
+      installmentCount: 3,
+    });
+    const group = purchase.installmentGroupId ?? '';
+    expect(parcelsOf(group).map((item) => item.statementMonth)).toEqual([
+      '2026-02',
+      '2026-03',
+      '2026-04',
+    ]);
+
+    const [, second] = parcelsOf(group);
+    if (second === undefined) {
+      throw new Error('faltou a segunda parcela');
+    }
+    services.financeTransactions.update(
+      ctx,
+      second.id,
+      { baseRevision: second.revision, day: '2026-03-04' },
+      'following',
+    );
+
+    // A parcela-alvo recebe o dia escolhido e as seguintes mantêm o deslocamento de mês:
+    // cada uma continua na sua fatura, em vez de todas caírem na mesma.
+    const after = parcelsOf(group);
+    expect(after.map((item) => item.day)).toEqual(['2026-01-04', '2026-03-04', '2026-04-04']);
+    expect(after.map((item) => item.statementMonth)).toEqual(['2026-02', '2026-04', '2026-05']);
+    expect(after.map((item) => item.amountCents)).toEqual([10_000, 10_000, 10_000]);
+  });
+
+  it('o dia deslocado das seguintes cai no último dia real do mês (REV-5-04)', () => {
+    const visa = card();
+    const expense = category('expense', 'Compras');
+    const purchase = services.financeTransactions.create(ctx, {
+      kind: 'expense',
+      day: '2026-01-31',
+      amountCents: 20_000,
+      accountId: visa.id,
+      categoryId: expense.id,
+      description: 'Fim do mês',
+      installmentCount: 2,
+    });
+    const group = purchase.installmentGroupId ?? '';
+    const [first] = parcelsOf(group);
+    if (first === undefined) {
+      throw new Error('faltou a primeira parcela');
+    }
+    services.financeTransactions.update(
+      ctx,
+      first.id,
+      { baseRevision: first.revision, day: '2026-03-31' },
+      'following',
+    );
+    const after = parcelsOf(group);
+    // 31/03 mais um mês é 30/04, nunca 31/04.
+    expect(after.map((item) => item.day)).toEqual(['2026-03-31', '2026-04-30']);
+    expect(after.map((item) => item.statementMonth)).toEqual(['2026-04', '2026-05']);
+  });
 });
 
 describe('fatura e pagamento', () => {
@@ -422,6 +490,142 @@ describe('fatura e pagamento', () => {
     expect(services.financeTransactions.statement(ctx, visa.id, nextMonth()).totalCents).toBe(
       5_000,
     );
+  });
+
+  it('estorno como receita no cartão abate o total da fatura (REV-5-22)', () => {
+    const visa = card();
+    const expense = category('expense', 'Compras');
+    const income = category('income', 'Renda extra');
+    services.financeTransactions.create(ctx, {
+      kind: 'expense',
+      day: `${currentMonth()}-04`,
+      amountCents: 10_000,
+      accountId: visa.id,
+      categoryId: expense.id,
+      description: 'Compra estornada em parte',
+    });
+    services.financeTransactions.create(ctx, {
+      kind: 'income',
+      day: `${currentMonth()}-04`,
+      amountCents: 3_000,
+      accountId: visa.id,
+      categoryId: income.id,
+      description: 'Estorno',
+    });
+
+    const statement = services.financeTransactions.statement(ctx, visa.id, nextMonth());
+    expect(statement).toMatchObject({ totalCents: 7_000, paidCents: 0, state: 'open' });
+    // O item é a compra bruta; o estorno entra no total líquido.
+    expect(statement.items.map((item) => item.amountCents)).toEqual([10_000]);
+
+    const paid = services.financeTransactions.payStatement(
+      ctx,
+      visa.id,
+      nextMonth(),
+      bank().id,
+      7_000,
+      today(),
+    );
+    expect(paid.statement).toMatchObject({ totalCents: 7_000, paidCents: 7_000, state: 'paid' });
+  });
+
+  it('estorno maior que as compras zera o total em vez de virar crédito negativo (REV-5-22)', () => {
+    const visa = card();
+    const expense = category('expense', 'Compras');
+    const income = category('income', 'Renda extra');
+    const month = addMonths(currentMonth(), 3);
+    services.financeTransactions.create(ctx, {
+      kind: 'expense',
+      day: `${month}-02`,
+      amountCents: 2_000,
+      accountId: visa.id,
+      categoryId: expense.id,
+      description: 'Compra pequena',
+    });
+    services.financeTransactions.create(ctx, {
+      kind: 'income',
+      day: `${month}-02`,
+      amountCents: 5_000,
+      accountId: visa.id,
+      categoryId: income.id,
+      description: 'Estorno maior',
+    });
+    const statement = services.financeTransactions.statement(ctx, visa.id, month);
+    expect(statement).toMatchObject({ totalCents: 0, paidCents: 0 });
+    expect(statement.totalCents).toBeGreaterThanOrEqual(0);
+  });
+
+  it('recusa pagar acima do que falta e não deixa dois cliques pagarem duas vezes (SEG-5-05)', () => {
+    const account = bank();
+    const visa = card();
+    const expense = category('expense', 'Compras');
+    services.financeTransactions.create(ctx, {
+      kind: 'expense',
+      day: `${currentMonth()}-04`,
+      amountCents: 10_000,
+      accountId: visa.id,
+      categoryId: expense.id,
+      description: 'Compra de dez mil',
+    });
+
+    // Pagamento parcial continua permitido, duas vezes.
+    services.financeTransactions.payStatement(
+      ctx,
+      visa.id,
+      nextMonth(),
+      account.id,
+      4_000,
+      today(),
+    );
+    services.financeTransactions.payStatement(
+      ctx,
+      visa.id,
+      nextMonth(),
+      account.id,
+      4_000,
+      today(),
+    );
+    // O terceiro clique passaria dos dez mil (8 000 + 3 000).
+    expect(() =>
+      services.financeTransactions.payStatement(
+        ctx,
+        visa.id,
+        nextMonth(),
+        account.id,
+        3_000,
+        today(),
+      ),
+    ).toThrow(ConflictError);
+    const current = services.financeTransactions.statement(ctx, visa.id, nextMonth());
+    expect(current).toMatchObject({ totalCents: 10_000, paidCents: 8_000, state: 'partial' });
+
+    // Pagar o que falta fecha a fatura; o clique seguinte é recusado e não cria transferência.
+    services.financeTransactions.payStatement(
+      ctx,
+      visa.id,
+      nextMonth(),
+      account.id,
+      2_000,
+      today(),
+    );
+    expect(() =>
+      services.financeTransactions.payStatement(
+        ctx,
+        visa.id,
+        nextMonth(),
+        account.id,
+        100,
+        today(),
+      ),
+    ).toThrow(ConflictError);
+    expect(services.financeTransactions.statement(ctx, visa.id, nextMonth())).toMatchObject({
+      totalCents: 10_000,
+      paidCents: 10_000,
+      state: 'paid',
+    });
+    expect(
+      listAll(account.id).filter((item) => item.description === 'Pagamento da fatura'),
+    ).toHaveLength(3);
   });
 });
 
@@ -740,6 +944,80 @@ describe('teto, referências e conflito', () => {
     expect(() => {
       services.financeTransactions.remove(ctx, newId(), 'one');
     }).toThrow(NotFoundError);
+  });
+
+  it('a edição do lançamento confere a nota: inexistente, na lixeira e de outro dono (6.2)', async () => {
+    const account = bank();
+    const expense = category('expense', 'Outros');
+    const target = services.financeTransactions.create(ctx, {
+      kind: 'expense',
+      day: today(),
+      amountCents: 1_000,
+      accountId: account.id,
+      categoryId: expense.id,
+      description: 'Com nota',
+    });
+
+    // Nota viva do dono é aceita, como na criação.
+    const note = services.pages.create(ctx, { title: 'Nota do lançamento' });
+    const linked = services.financeTransactions.update(
+      ctx,
+      target.id,
+      { baseRevision: target.revision, pageId: note.id },
+      'one',
+    );
+    expect(linked.pageId).toBe(note.id);
+
+    // Id inexistente é 404, nunca 500 da FK (SEG-5-02).
+    expect(() =>
+      services.financeTransactions.update(
+        ctx,
+        target.id,
+        { baseRevision: linked.revision, pageId: newId() },
+        'one',
+      ),
+    ).toThrow(NotFoundError);
+
+    // Nota de outro dono é 404: o vínculo cruzado trava a purga da nota alheia.
+    const otherUser = newId();
+    const foreignPage = newId();
+    const handle = await rawHandle(env.dataDir);
+    try {
+      handle.sqlite
+        .prepare(
+          `insert into users (id, display_name, created_at, updated_at)
+           values (?, 'Outra pessoa', ?, ?)`,
+        )
+        .run(otherUser, env.clock.now(), env.clock.now());
+      handle.sqlite
+        .prepare(
+          `insert into pages (id, user_id, created_at, updated_at, title, title_key, position, is_favorite, is_pinned)
+           values (?, ?, ?, ?, 'Nota alheia', 'nota alheia', 0, 0, 0)`,
+        )
+        .run(foreignPage, otherUser, env.clock.now(), env.clock.now());
+    } finally {
+      handle.close();
+    }
+    expect(() =>
+      services.financeTransactions.update(
+        ctx,
+        target.id,
+        { baseRevision: linked.revision, pageId: foreignPage },
+        'one',
+      ),
+    ).toThrow(NotFoundError);
+
+    // Nota na lixeira também é recusada.
+    services.pages.trash(ctx, note.id);
+    expect(() =>
+      services.financeTransactions.update(
+        ctx,
+        target.id,
+        { baseRevision: linked.revision, pageId: note.id },
+        'one',
+      ),
+    ).toThrow(NotFoundError);
+    expect(services.financeTransactions.get(ctx, target.id).pageId).toBe(note.id);
   });
 
   it('recusa o lançamento além do teto configurado (padrão 200 000 por usuário)', async () => {

@@ -52,7 +52,14 @@ import {
 import { exportTransactionsCsv } from '../finance/export-csv.ts';
 import type { CsvExportRow } from '../finance/export-csv.ts';
 import { splitInstallments } from '../finance/money.ts';
-import { monthIndex, monthOfDay, monthsBetween } from '../finance/months.ts';
+import {
+  addMonths,
+  dayOfMonth,
+  daysInMonth,
+  monthIndex,
+  monthOfDay,
+  monthsBetween,
+} from '../finance/months.ts';
 import { EntityRegistry, toJsonObject } from '../registry.ts';
 import type { UndoHandler } from '../registry.ts';
 import { createTagsService } from './tags.ts';
@@ -104,6 +111,8 @@ const CARD_MESSAGE = 'A conta não é cartão de crédito.';
 const SAME_ACCOUNT_MESSAGE = 'A conta de destino precisa ser diferente da conta de origem.';
 const CARD_DAYS_MESSAGE = 'O cartão está sem dia de fechamento ou de vencimento.';
 const PAYMENT_MESSAGE = 'Pagamento da fatura';
+const PAYMENT_CEILING_MESSAGE =
+  'O pagamento passa do que falta da fatura. Pague o restante ou um valor menor.';
 
 /** Tipo da escrita de lançamento, com retrato de mais de uma linha (I8). */
 export const FINANCE_TRANSACTION_EDIT_TYPE = 'finance_transaction_edit';
@@ -781,11 +790,29 @@ function statementMonthOf(
   return statementFor(day, card.closingDay, card.dueDay);
 }
 
+/**
+ * Dia da parcela `offset` meses depois do dia escolhido para a parcela-alvo (2.4, REV-5-04).
+ *
+ * "Esta e as próximas" com dia novo desloca o dia junto com as faturas: cada parcela seguinte
+ * mantém o deslocamento de um mês por índice, então a fatura de cada uma continua seguida em
+ * vez de todas caírem na mesma. O dia não estoura o fim do mês: 31/01 mais um mês é 28/02.
+ */
+function shiftDayByMonths(day: string, offset: number): string {
+  if (offset === 0) {
+    return day;
+  }
+  const month = addMonths(monthOfDay(day), offset);
+  const date = Math.min(dayOfMonth(day), daysInMonth(month));
+  return `${month}-${String(date).padStart(2, '0')}`;
+}
+
 /* ------------------------------------------------------------------------------------------------
  * Serviço
  * ---------------------------------------------------------------------------------------------- */
 
-/** Mudança de despesa que a B4 vai usar para avaliar os alertas de orçamento (2.6). */
+/**
+ * Mudança de despesa que os alertas de orçamento escutam, com o mês em que ela entra (2.6).
+ */
 export interface FinanceExpenseChange {
   readonly categoryId: string;
   readonly month: string;
@@ -793,9 +820,10 @@ export interface FinanceExpenseChange {
 
 export interface FinanceTransactionsServiceOptions {
   /**
-   * Gancho opcional chamado a cada criação ou edição de **despesa**, com o mês em que ela
-   * entra no orçamento (o da fatura, quando houver; senão o do dia). Nesta fase não faz nada;
-   * a B4 liga os alertas de 80 % e 100 % (2.6).
+   * Gancho chamado a cada criação ou edição de **despesa**, com o mês em que ela entra no
+   * orçamento (o da fatura, quando houver; senão o do dia). Está ligado em `createServices`
+   * (`services/index.ts`), que avalia os alertas de 80 % e 100 % (2.6); as instâncias internas
+   * (recorrências e contas) ainda não o recebem — REV-5-06/07.
    */
   readonly onExpenseChanged?: (ctx: Ctx, change: FinanceExpenseChange) => void;
   /**
@@ -1092,6 +1120,11 @@ export function createFinanceTransactionsService(
     });
   }
 
+  /**
+   * Total e pagamentos por fatura. O total é **líquido**: estorno lançado como receita no
+   * cartão abate a fatura do mês dele, com o mesmo sinal da dívida em `finance/balances.ts`
+   * (2.4, REV-5-22). Estorno maior que as compras zera a fatura, nunca vira crédito negativo.
+   */
   function statementTotals(
     ctx: Ctx,
     cardId: string,
@@ -1100,26 +1133,26 @@ export function createFinanceTransactionsService(
   ): { totalByMonth: Map<string, number>; paidByMonth: Map<string, number> } {
     const totalByMonth = new Map<string, number>();
     const paidByMonth = new Map<string, number>();
-    const purchases = db
+    const movements = db
       .select({
         month: financeTransactions.statementMonth,
-        total: sql<number>`coalesce(sum(${financeTransactions.amountCents}), 0)`,
+        total: sql<number>`coalesce(sum(case when ${financeTransactions.kind} = 'expense' then ${financeTransactions.amountCents} else -${financeTransactions.amountCents} end), 0)`,
       })
       .from(financeTransactions)
       .where(
         and(
           scoped(financeTransactions, ctx.userId),
           eq(financeTransactions.accountId, cardId),
-          eq(financeTransactions.kind, 'expense'),
+          inArray(financeTransactions.kind, ['expense', 'income']),
           gte(financeTransactions.statementMonth, fromMonth),
           lte(financeTransactions.statementMonth, toMonth),
         ),
       )
       .groupBy(financeTransactions.statementMonth)
       .all();
-    for (const row of purchases) {
+    for (const row of movements) {
       if (row.month !== null) {
-        totalByMonth.set(row.month, row.total);
+        totalByMonth.set(row.month, Math.max(0, row.total));
       }
     }
     const payments = db
@@ -1217,6 +1250,7 @@ export function createFinanceTransactionsService(
       installmentIndex: row.installmentIndex,
       installmentCount: row.installmentCount,
     }));
+    // Os itens são as compras; o estorno entra só no total líquido (REV-5-22).
     return { ...summary, items };
   }
 
@@ -1298,6 +1332,10 @@ export function createFinanceTransactionsService(
           ? anchor.installmentGroupId
           : id;
       return writeTransactions(ctx, 'update', entityId, 'Lançamento alterado', () => {
+        // A nota é conferida como na criação (6.2, REV-5-09/SEG-5-02): 404 para nota
+        // inexistente, na lixeira ou de outro dono; sem isso a FK barra com 500 e um vínculo
+        // alheio trava a purga da nota do dono.
+        assertPage(ctx, input.pageId ?? null);
         const row = findTransaction(db, ctx.userId, id);
         if (row.revision !== input.baseRevision) {
           throw new ConflictError(CONFLICT_MESSAGE, {
@@ -1309,10 +1347,15 @@ export function createFinanceTransactionsService(
         if (input.statementMonth !== undefined && targets.length > 1) {
           throw new ValidationError(STATEMENT_SCOPE_MESSAGE);
         }
+        const anchorIndex = row.installmentIndex ?? 1;
+        const anchorDay = input.day ?? row.day;
 
         for (const target of targets) {
+          // A parcela-alvo recebe o dia escolhido; as seguintes mantêm o deslocamento de mês
+          // do grupo, então cada uma continua na sua fatura (2.4, REV-5-04).
+          const offset = (target.installmentIndex ?? 1) - anchorIndex;
           const kind = input.kind ?? target.kind;
-          const day = input.day ?? target.day;
+          const day = input.day === undefined ? target.day : shiftDayByMonths(input.day, offset);
           const accountId = input.accountId ?? target.accountId;
           const amountCents = input.amountCents ?? target.amountCents;
           const account = findAccount(db, ctx.userId, accountId);
@@ -1338,10 +1381,11 @@ export function createFinanceTransactionsService(
           if (input.statementMonth !== undefined) {
             statementMonth = input.statementMonth;
           } else if (day !== target.day || accountId !== target.accountId || kind !== target.kind) {
-            statementMonth =
+            const firstStatement =
               account.kind === 'credit_card' && (kind === 'income' || kind === 'expense')
-                ? statementMonthOf(account, day, undefined)
+                ? statementMonthOf(account, anchorDay, undefined)
                 : null;
+            statementMonth = firstStatement === null ? null : addMonths(firstStatement, offset);
           } else {
             statementMonth = target.statementMonth;
           }
@@ -1479,13 +1523,29 @@ export function createFinanceTransactionsService(
     },
 
     payStatement(ctx, cardId, month, fromAccountId, amountCents, day) {
-      cardOf(ctx, cardId);
+      const card = cardOf(ctx, cardId);
       parseDay(day);
       monthIndex(month);
       if (fromAccountId === cardId) {
         throw new ValidationError(SAME_ACCOUNT_MESSAGE);
       }
       findAccount(db, ctx.userId, fromAccountId);
+      // Dois cliques (ou duas abas) não podem pagar duas vezes: o teto é o que falta da
+      // fatura, e o pagamento parcial continua permitido (2.4, SEG-5-05).
+      const current = summaryFor(
+        card,
+        month,
+        todayOf(ctx),
+        statementTotals(ctx, cardId, month, month),
+      );
+      const remainingCents = current.totalCents - current.paidCents;
+      if (amountCents > remainingCents) {
+        throw new ConflictError(PAYMENT_CEILING_MESSAGE, {
+          totalCents: current.totalCents,
+          paidCents: current.paidCents,
+          remainingCents: Math.max(remainingCents, 0),
+        });
+      }
       const transaction = createTransaction(ctx, {
         kind: 'transfer',
         day,

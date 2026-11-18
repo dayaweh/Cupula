@@ -22,8 +22,9 @@ import type { Signed } from '../test-helpers.ts';
  * Cobre o caminho feliz de cada rota e o que só a rota prova em 6.6: centavos fracionário,
  * zero, negativo e acima do teto recusados, dia inexistente, campo calculado na entrada,
  * transferência para a mesma conta, referência de outro usuário (conta, destino, categoria,
- * tag) respondendo 404 em toda rota com id, 409 de revisão e de teto, exportação CSV com a
- * fórmula neutralizada e os cabeçalhos certos, e nenhum valor ou descrição em log.
+ * tag e nota) respondendo 404 em toda rota com id, 409 de revisão, de teto e de pagamento
+ * acima do que falta na fatura, exportação CSV com a fórmula neutralizada e os cabeçalhos
+ * certos, e nenhum valor ou descrição em log.
  */
 
 afterEach(cleanup);
@@ -133,6 +134,7 @@ interface ForeignFinance {
   readonly categoryId: string;
   readonly tagId: string;
   readonly transactionId: string;
+  readonly pageId: string;
 }
 
 /**
@@ -174,6 +176,7 @@ async function foreignFinance(): Promise<ForeignFinance> {
     throw new Error('Esperava uma categoria no outro cofre.');
   }
   const tag = services.tags.create(ctx, { name: 'Etiqueta de outra pessoa' });
+  const page = services.pages.create(ctx, { title: 'Nota de outra pessoa' });
   const transaction = services.financeTransactions.create(ctx, {
     kind: 'expense',
     day: today(),
@@ -190,6 +193,7 @@ async function foreignFinance(): Promise<ForeignFinance> {
     categoryId: category.id,
     tagId: tag.id,
     transactionId: transaction.id,
+    pageId: page.id,
   };
 }
 
@@ -688,6 +692,19 @@ describe('cartão de crédito', () => {
       state: 'paid',
     });
 
+    // Dois cliques não pagam duas vezes: acima do que falta é 409 (SEG-5-05).
+    const paidTwice = await call(
+      signed.app,
+      `${API}/finance/cards/${cardId}/statements/${firstMonth}/pay`,
+      {
+        method: 'POST',
+        cookie: signed.cookie,
+        json: { fromAccountId: text(bank.id), amountCents: 20_000, day: today() },
+      },
+    );
+    expect(paidTwice.status).toBe(409);
+    expect((await readError(paidTwice)).code).toBe('conflict');
+
     const tooWide = await call(
       signed.app,
       `${API}/finance/cards/${cardId}/statements?from=2020-01&to=2022-01`,
@@ -922,6 +939,23 @@ describe('6.6: entrada, referências e conflito', () => {
       expect((await readError(response)).code).toBe('not_found');
     }
 
+    // A nota também é referência conferida na **edição** do lançamento (REV-5-09/SEG-5-02).
+    const own = await createTransaction(signed, {
+      kind: 'expense',
+      day: today(),
+      amountCents: 100,
+      accountId,
+      categoryId: market.id,
+      description: 'Com nota alheia',
+    });
+    const foreignPage = await call(signed.app, `${API}/finance/transactions/${text(own.id)}`, {
+      method: 'PATCH',
+      cookie: signed.cookie,
+      json: { baseRevision: 1, pageId: foreign.pageId },
+    });
+    expect(foreignPage.status).toBe(404);
+    expect((await readError(foreignPage)).code).toBe('not_found');
+
     // A ordem das contas também confere o dono da lista.
     const order = await call(signed.app, `${API}/finance/accounts/order`, {
       method: 'PUT',
@@ -942,6 +976,51 @@ describe('6.6: entrada, referências e conflito', () => {
       { method: 'DELETE', cookie: signed.cookie },
     );
     expect(moveToForeign.status).toBe(404);
+  });
+
+  it('a edição do lançamento confere a nota: 404 para inexistente e para a lixeira (SEG-5-02)', async () => {
+    const signed = await signedIn();
+    const grant = await signed.vault.login(PASSWORD);
+    const ctx = signed.vault.ctx(grant, 'teste-rota-nota');
+    const account = await createAccount(signed, { openingBalanceCents: 0 });
+    const market = await defaultCategory(signed, 'expense', 'Mercado');
+    const created = await createTransaction(signed, {
+      kind: 'expense',
+      day: today(),
+      amountCents: 100,
+      accountId: text(account.id),
+      categoryId: market.id,
+      description: 'Com nota',
+    });
+    const id = text(created.id);
+
+    const page = signed.vault.services.pages.create(ctx, { title: 'Nota do lançamento' });
+    const linked = await call(signed.app, `${API}/finance/transactions/${id}`, {
+      method: 'PATCH',
+      cookie: signed.cookie,
+      json: { baseRevision: 1, pageId: page.id },
+    });
+    expect(linked.status).toBe(200);
+    expect(await readJson(linked)).toMatchObject({ pageId: page.id, revision: 2 });
+
+    // Id inexistente responde 404, nunca o 500 da chave estrangeira.
+    const missing = await call(signed.app, `${API}/finance/transactions/${id}`, {
+      method: 'PATCH',
+      cookie: signed.cookie,
+      json: { baseRevision: 2, pageId: MISSING_ID },
+    });
+    expect(missing.status).toBe(404);
+    expect((await readError(missing)).code).toBe('not_found');
+
+    // Nota na lixeira também é recusada.
+    signed.vault.services.pages.trash(ctx, page.id);
+    const trashed = await call(signed.app, `${API}/finance/transactions/${id}`, {
+      method: 'PATCH',
+      cookie: signed.cookie,
+      json: { baseRevision: 2, pageId: page.id },
+    });
+    expect(trashed.status).toBe(404);
+    expect((await readError(trashed)).code).toBe('not_found');
   });
 
   it('não registra valor nem descrição no log', async () => {
