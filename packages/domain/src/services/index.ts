@@ -19,6 +19,10 @@ import type { BackupsService } from './backups.ts';
 import { createCalendarsService, calendarOrderUndo } from './calendars.ts';
 import type { CalendarsService } from './calendars.ts';
 import { createCupolasService } from './cupolas.ts';
+import { createProjectStatusesService } from './project-statuses.ts';
+import type { ProjectStatusesService } from './project-statuses.ts';
+import { createProjectsService } from './projects.ts';
+import type { ProjectsService } from './projects.ts';
 import type { CupolasService } from './cupolas.ts';
 import { createEventsService } from './events.ts';
 import type { EventsService } from './events.ts';
@@ -140,6 +144,8 @@ export interface Services {
    * mesma porta nas pistas B3 a B5.
    */
   readonly cupolas: CupolasService;
+  readonly projectStatuses: ProjectStatusesService;
+  readonly projects: ProjectsService;
   readonly financeAccounts: FinanceAccountsService;
   readonly financeCategories: FinanceCategoriesService;
   readonly financeTransactions: FinanceTransactionsService;
@@ -315,6 +321,8 @@ export function createServices(core: Core, google?: GoogleServiceOptions): Servi
     // relatórios e visão geral) e `financeImport` (B5: CSV/OFX). Cada fábrica registra o
     // próprio desfazer de estado, como as de cima.
     cupolas: createCupolasService(core),
+    projectStatuses: createProjectStatusesService(core),
+    projects: createProjectsService(core),
     financeAccounts: createFinanceAccountsService(core),
     financeCategories: createFinanceCategoriesService(core),
     financeTransactions: createFinanceTransactionsService(core, {
