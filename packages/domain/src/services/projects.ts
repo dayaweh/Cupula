@@ -87,6 +87,7 @@ import { assertRole } from '../projects/roles.ts';
 import { isArchiveKind, closedAtFor, defaultStatusFor } from '../projects/status.ts';
 import { isOverdue, projectProgress } from '../projects/progress.ts';
 import { assertBelowLimit, toJsonObject } from '../registry.ts';
+import { resolvePendingLinks } from './page-links.ts';
 import { createRemindersService } from './reminders.ts';
 import { toTaskSummary } from './tasks.ts';
 import { userTimeZone } from './settings.ts';
@@ -909,6 +910,13 @@ export function createProjectsService(core: Core): ProjectsService {
       })
       .where(eq(pages.id, page.id))
       .run();
+    // O `[[ ]]` pendente de outro membro resolve quando a nota entra na cúpula (4.5), não só
+    // no rename ou na próxima gravação da origem.
+    resolvePendingLinks({ db }, ctx, {
+      id: page.id,
+      title: page.title,
+      titleKey: page.titleKey,
+    });
   }
 
   /** Devolve a nota ao estado pessoal do dono dos dados, sem apagar nada (2.2). */

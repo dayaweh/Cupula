@@ -1,4 +1,4 @@
-import { and, asc, eq, or } from 'drizzle-orm';
+import { and, asc, eq, isNull, or } from 'drizzle-orm';
 import type { Link, LinkCreateInput, LinkList, LinkListQuery, LinkRead } from '@cupula/contracts';
 import { links, newId, scoped, softDelete, tagNameKey } from '@cupula/db';
 import type { Link as LinkRow } from '@cupula/db';
@@ -6,6 +6,7 @@ import { afterKeyCursor, toKeyPage } from '../core.ts';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
 import { ConflictError, isUniqueViolation, NotFoundError, ValidationError } from '../errors.ts';
+import { resolveLivePageAccess, type PageAccessMinimum } from './page-access.ts';
 
 const DUPLICATE_MESSAGE = 'Esse vínculo já existe.';
 
@@ -44,11 +45,64 @@ export interface LinksService {
 export function createLinksService(core: Core): LinksService {
   const { db, registry } = core;
 
-  function find(ctx: Ctx, id: string): LinkRow {
+  /**
+   * Autoriza uma ponta do vínculo e devolve o dono dos dados que a representa (4.5). Página
+   * passa pelo `resolveLivePageAccess` — `viewer` lê, `editor`/`owner` escrevem e não-membro
+   * recebe 404; as demais entidades continuam escopadas pelo ator.
+   */
+  function endOwner(ctx: Ctx, type: string, id: string, minimum: PageAccessMinimum): string {
+    if (type === 'page') {
+      return resolveLivePageAccess(db, ctx.userId, id, minimum).dataOwnerId;
+    }
+    registry.assertLinkable(db, ctx.userId, type, id);
+    return ctx.userId;
+  }
+
+  /** A linha pertence ao dono dos dados da ponta que é página; sem página, pertence ao ator. */
+  function linkOwner(ctx: Ctx, input: LinkCreateInput, minimum: PageAccessMinimum): string {
+    const source = endOwner(ctx, input.sourceType, input.sourceId, minimum);
+    const target = endOwner(ctx, input.targetType, input.targetId, minimum);
+    return input.sourceType === 'page' ? source : input.targetType === 'page' ? target : ctx.userId;
+  }
+
+  /** Vínculo vivo por id, de qualquer dono: a autorização vem das pontas (4.5). */
+  function liveRow(id: string): LinkRow | undefined {
+    return db
+      .select()
+      .from(links)
+      .where(and(isNull(links.deletedAt), eq(links.id, id)))
+      .get();
+  }
+
+  /** Autoriza a linha existente pela ponta de página, como o `create` faz. */
+  function authorizeRow(ctx: Ctx, row: LinkRow, minimum: PageAccessMinimum): void {
+    if (row.sourceType === 'page') {
+      resolveLivePageAccess(db, ctx.userId, row.sourceId, minimum);
+      return;
+    }
+    if (row.targetType === 'page' && row.targetId !== null) {
+      resolveLivePageAccess(db, ctx.userId, row.targetId, minimum);
+      return;
+    }
+    if (row.userId !== ctx.userId) {
+      throw new NotFoundError('Vínculo não encontrado.');
+    }
+  }
+
+  function requireRow(ctx: Ctx, id: string, minimum: PageAccessMinimum): LinkRow {
+    const row = liveRow(id);
+    if (row === undefined) {
+      throw new NotFoundError('Vínculo não encontrado.');
+    }
+    authorizeRow(ctx, row, minimum);
+    return row;
+  }
+
+  function ownedRow(ownerId: string, id: string): LinkRow {
     const row = db
       .select()
       .from(links)
-      .where(and(scoped(links, ctx.userId), eq(links.id, id)))
+      .where(and(eq(links.userId, ownerId), eq(links.id, id)))
       .get();
     if (row === undefined) {
       throw new NotFoundError('Vínculo não encontrado.');
@@ -60,12 +114,16 @@ export function createLinksService(core: Core): LinksService {
     list(ctx, query) {
       // Tipo desconhecido é erro de validação, não lista vazia.
       registry.get(query.entityType);
+      const ownerId =
+        query.entityType === 'page'
+          ? resolveLivePageAccess(db, ctx.userId, query.entityId, 'read').dataOwnerId
+          : ctx.userId;
       const rows = db
         .select()
         .from(links)
         .where(
           and(
-            scoped(links, ctx.userId),
+            scoped(links, ownerId),
             or(
               // Como origem, a entidade enxerga também as referências pendentes que escreveu.
               and(eq(links.sourceType, query.entityType), eq(links.sourceId, query.entityId)),
@@ -93,14 +151,13 @@ export function createLinksService(core: Core): LinksService {
           ctx,
           { action: 'create', entityType: 'link', entityId: id, summary: 'Vínculo criado' },
           () => {
-            registry.assertLinkable(db, ctx.userId, input.sourceType, input.sourceId);
-            registry.assertLinkable(db, ctx.userId, input.targetType, input.targetId);
+            const ownerId = linkOwner(ctx, input, 'write');
             const clash = db
               .select({ id: links.id })
               .from(links)
               .where(
                 and(
-                  scoped(links, ctx.userId),
+                  scoped(links, ownerId),
                   eq(links.sourceType, input.sourceType),
                   eq(links.sourceId, input.sourceId),
                   eq(links.targetType, input.targetType),
@@ -115,7 +172,7 @@ export function createLinksService(core: Core): LinksService {
             db.insert(links)
               .values({
                 id,
-                userId: ctx.userId,
+                userId: ownerId,
                 createdAt: now,
                 updatedAt: now,
                 sourceType: input.sourceType,
@@ -128,7 +185,7 @@ export function createLinksService(core: Core): LinksService {
                 metaJson: input.meta ?? null,
               })
               .run();
-            return toLink(find(ctx, id));
+            return toLink(ownedRow(ownerId, id));
           },
         );
       } catch (error) {
@@ -145,10 +202,10 @@ export function createLinksService(core: Core): LinksService {
         { action: 'delete', entityType: 'link', entityId: id, summary: 'Vínculo excluído' },
         () => {
           // Vale também para a pendência: apagar a nota que menciona leva o vínculo junto.
-          find(ctx, id);
+          const row = requireRow(ctx, id, 'write');
           db.update(links)
             .set(softDelete(ctx.now()))
-            .where(and(scoped(links, ctx.userId), eq(links.id, id)))
+            .where(and(eq(links.userId, row.userId), eq(links.id, id)))
             .run();
         },
       );

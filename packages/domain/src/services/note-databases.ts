@@ -28,7 +28,6 @@ import {
   noteDbFields,
   noteDbRows,
   pageContents,
-  pages,
   scoped,
   softDelete,
   touch,
@@ -43,6 +42,7 @@ import type {
 import type { Ctx } from '../ctx.ts';
 import { ConflictError, IntegrityError, NotFoundError, ValidationError } from '../errors.ts';
 import { afterKeyCursor, toKeyPage } from '../core.ts';
+import { resolveLivePageAccess, type PageAccessMinimum } from './page-access.ts';
 
 /**
  * `NoteDatabasesService` (contrato da fase 1, seções 2.3, 2.8, 4.5 e 9.2 B4): campos e linhas
@@ -67,7 +67,6 @@ export interface NoteDatabasesCore {
 const FIELDS_LIMIT = NOTE_DB_LIMITS.fieldsPerBlock;
 const ROWS_LIMIT = NOTE_DB_LIMITS.rowsPerBlock;
 
-const PAGE_MISSING_MESSAGE = 'Página não encontrada.';
 const CONTENT_MISSING_MESSAGE = 'O conteúdo da página não foi encontrado.';
 const BLOCK_MISSING_MESSAGE = 'Bloco de banco de dados não encontrado nesta página.';
 const BLOCK_NOT_DATABASE_MESSAGE = 'O bloco existe na página, mas não é um banco de dados.';
@@ -228,33 +227,29 @@ function lookupBlock(nodes: unknown, blockId: string, result: BlockLookup): void
 }
 
 /**
- * Confere que a página está viva e que o `blockId` aparece no documento atual como
- * `databaseBlock` (seções 4.5 e 5.3). Bloco inexistente no documento é 404 (`NotFoundError`);
- * bloco que existe com outro tipo é erro de validação. Configuração de exibição não é
- * validada aqui: é do documento.
+ * Confere que a página está viva, que o `blockId` aparece no documento atual como
+ * `databaseBlock` (seções 4.5 e 5.3) e devolve o dono dos dados do bloco. A página passa pelo
+ * `resolveLivePageAccess` (4.5): `viewer` lê, `editor`/`owner` escrevem, não-membro e membro
+ * removido recebem 404. Bloco inexistente no documento é 404 (`NotFoundError`); bloco que
+ * existe com outro tipo é erro de validação. Configuração de exibição não é validada aqui: é
+ * do documento.
  */
 function requireDatabaseBlock(
   db: CupulaDatabase,
   userId: string,
   pageId: string,
   blockId: string,
-): void {
+  minimum: PageAccessMinimum,
+): string {
   // `blockId` não é id de entidade: o editor gera UUID v4 e o banco, v7 (SEG-1-05).
   if (!blockIdSchema.safeParse(blockId).success) {
     throw new ValidationError('Identificador de bloco inválido.');
   }
-  const page = db
-    .select({ id: pages.id })
-    .from(pages)
-    .where(and(scoped(pages, userId), eq(pages.id, pageId)))
-    .get();
-  if (page === undefined) {
-    throw new NotFoundError(PAGE_MISSING_MESSAGE);
-  }
+  const dataOwnerId = resolveLivePageAccess(db, userId, pageId, minimum).dataOwnerId;
   const content = db
     .select({ contentJson: pageContents.contentJson })
     .from(pageContents)
-    .where(and(scoped(pageContents, userId), eq(pageContents.pageId, pageId)))
+    .where(and(scoped(pageContents, dataOwnerId), eq(pageContents.pageId, pageId)))
     .get();
   if (content === undefined) {
     throw new NotFoundError(CONTENT_MISSING_MESSAGE);
@@ -271,6 +266,7 @@ function requireDatabaseBlock(
     }
     throw new NotFoundError(BLOCK_MISSING_MESSAGE);
   }
+  return dataOwnerId;
 }
 
 /* ------------------------------------------------------------------------------------------------
@@ -663,25 +659,25 @@ export function softDeleteMissingBlocks(
 export function createNoteDatabasesService(core: NoteDatabasesCore): NoteDatabasesService {
   const { db } = core;
 
-  function listFieldsOf(ctx: Ctx, pageId: string, blockId: string): NoteDbFieldList {
+  function listFieldsOf(dataOwnerId: string, pageId: string, blockId: string): NoteDbFieldList {
     return {
-      items: liveFields(db, ctx.userId, pageId, blockId).map(toField),
+      items: liveFields(db, dataOwnerId, pageId, blockId).map(toField),
     };
   }
 
   function replaceFieldsOf(
     ctx: Ctx,
+    dataOwnerId: string,
     pageId: string,
     blockId: string,
     fields: readonly NoteDbFieldInput[],
   ): NoteDbFieldList {
-    requireDatabaseBlock(db, ctx.userId, pageId, blockId);
     if (fields.length > FIELDS_LIMIT) {
       throw new ConflictError(`Um bloco aceita no máximo ${FIELDS_LIMIT} campos.`);
     }
 
     const ordered = orderedFieldInputs(fields);
-    const existing = liveFields(db, ctx.userId, pageId, blockId);
+    const existing = liveFields(db, dataOwnerId, pageId, blockId);
 
     core.transaction(() => {
       const now = ctx.now();
@@ -698,7 +694,7 @@ export function createNoteDatabasesService(core: NoteDatabasesCore): NoteDatabas
           db.insert(noteDbFields)
             .values({
               id: newId(),
-              userId: ctx.userId,
+              userId: dataOwnerId,
               createdAt: now,
               updatedAt: now,
               pageId,
@@ -720,7 +716,7 @@ export function createNoteDatabasesService(core: NoteDatabasesCore): NoteDatabas
             position: index,
             ...touch(now),
           })
-          .where(and(eq(noteDbFields.userId, ctx.userId), eq(noteDbFields.id, current.id)))
+          .where(and(eq(noteDbFields.userId, dataOwnerId), eq(noteDbFields.id, current.id)))
           .run();
       });
 
@@ -731,23 +727,24 @@ export function createNoteDatabasesService(core: NoteDatabasesCore): NoteDatabas
         }
         db.update(noteDbFields)
           .set(softDelete(now))
-          .where(and(eq(noteDbFields.userId, ctx.userId), eq(noteDbFields.id, row.id)))
+          .where(and(eq(noteDbFields.userId, dataOwnerId), eq(noteDbFields.id, row.id)))
           .run();
       }
     });
 
-    return listFieldsOf(ctx, pageId, blockId);
+    return listFieldsOf(dataOwnerId, pageId, blockId);
   }
 
   function updateFieldOf(
     ctx: Ctx,
+    dataOwnerId: string,
     pageId: string,
     blockId: string,
     key: string,
     patch: NoteDbFieldPatch,
   ): NoteDbFieldList {
-    const fields = liveFields(db, ctx.userId, pageId, blockId);
-    const current = requireLiveField(db, ctx.userId, pageId, blockId, key);
+    const fields = liveFields(db, dataOwnerId, pageId, blockId);
+    const current = requireLiveField(db, dataOwnerId, pageId, blockId, key);
     const fieldType = patch.fieldType ?? current.fieldType;
     const options =
       fieldType === 'select'
@@ -764,27 +761,35 @@ export function createNoteDatabasesService(core: NoteDatabasesCore): NoteDatabas
     };
     return replaceFieldsOf(
       ctx,
+      dataOwnerId,
       pageId,
       blockId,
       fields.map((field) => (field.key === current.key ? next : fieldInputOf(field))),
     );
   }
 
-  function deleteFieldOf(ctx: Ctx, pageId: string, blockId: string, key: string): NoteDbFieldList {
-    requireLiveField(db, ctx.userId, pageId, blockId, key);
-    const remaining = liveFields(db, ctx.userId, pageId, blockId)
+  function deleteFieldOf(
+    ctx: Ctx,
+    dataOwnerId: string,
+    pageId: string,
+    blockId: string,
+    key: string,
+  ): NoteDbFieldList {
+    requireLiveField(db, dataOwnerId, pageId, blockId, key);
+    const remaining = liveFields(db, dataOwnerId, pageId, blockId)
       .filter((field) => field.key !== key)
       .map(fieldInputOf);
-    return replaceFieldsOf(ctx, pageId, blockId, remaining);
+    return replaceFieldsOf(ctx, dataOwnerId, pageId, blockId, remaining);
   }
 
   function reorderFieldsOf(
     ctx: Ctx,
+    dataOwnerId: string,
     pageId: string,
     blockId: string,
     keys: readonly string[],
   ): NoteDbFieldList {
-    const fields = liveFields(db, ctx.userId, pageId, blockId);
+    const fields = liveFields(db, dataOwnerId, pageId, blockId);
     const byKey = new Map(fields.map((field) => [field.key, field]));
     if (keys.length !== fields.length || new Set(keys).size !== keys.length) {
       throw new ValidationError('A nova ordem precisa listar todos os campos do bloco.');
@@ -798,57 +803,67 @@ export function createNoteDatabasesService(core: NoteDatabasesCore): NoteDatabas
       // a ordem antiga, que é justamente o que este método está mudando.
       return { ...fieldInputOf(field), position: index };
     });
-    return replaceFieldsOf(ctx, pageId, blockId, ordered);
+    return replaceFieldsOf(ctx, dataOwnerId, pageId, blockId, ordered);
+  }
+
+  function readBlock(ctx: Ctx, pageId: string, blockId: string): string {
+    return requireDatabaseBlock(db, ctx.userId, pageId, blockId, 'read');
+  }
+
+  function writeBlock(ctx: Ctx, pageId: string, blockId: string): string {
+    return requireDatabaseBlock(db, ctx.userId, pageId, blockId, 'write');
   }
 
   return {
     listFields(ctx, pageId, blockId) {
-      requireDatabaseBlock(db, ctx.userId, pageId, blockId);
-      return listFieldsOf(ctx, pageId, blockId);
+      return listFieldsOf(readBlock(ctx, pageId, blockId), pageId, blockId);
     },
 
     replaceFields(ctx, pageId, blockId, input) {
-      return replaceFieldsOf(ctx, pageId, blockId, input.fields);
+      return replaceFieldsOf(ctx, writeBlock(ctx, pageId, blockId), pageId, blockId, input.fields);
     },
 
     createField(ctx, pageId, blockId, input) {
-      const current = listFieldsOf(ctx, pageId, blockId).items.map((field) => ({
+      const dataOwnerId = writeBlock(ctx, pageId, blockId);
+      const current = listFieldsOf(dataOwnerId, pageId, blockId).items.map((field) => ({
         key: field.key,
         label: field.label,
         fieldType: field.fieldType,
         ...(field.options === null ? {} : { options: field.options }),
         position: field.position,
       }));
-      return replaceFieldsOf(ctx, pageId, blockId, [
+      return replaceFieldsOf(ctx, dataOwnerId, pageId, blockId, [
         ...current,
         { ...input, position: current.length },
       ]);
     },
 
     updateField(ctx, pageId, blockId, key, patch) {
-      return updateFieldOf(ctx, pageId, blockId, key, patch);
+      return updateFieldOf(ctx, writeBlock(ctx, pageId, blockId), pageId, blockId, key, patch);
     },
 
     renameField(ctx, pageId, blockId, key, label) {
-      return updateFieldOf(ctx, pageId, blockId, key, { label });
+      return updateFieldOf(ctx, writeBlock(ctx, pageId, blockId), pageId, blockId, key, {
+        label,
+      });
     },
 
     deleteField(ctx, pageId, blockId, key) {
-      return deleteFieldOf(ctx, pageId, blockId, key);
+      return deleteFieldOf(ctx, writeBlock(ctx, pageId, blockId), pageId, blockId, key);
     },
 
     reorderFields(ctx, pageId, blockId, keys) {
-      return reorderFieldsOf(ctx, pageId, blockId, keys);
+      return reorderFieldsOf(ctx, writeBlock(ctx, pageId, blockId), pageId, blockId, keys);
     },
 
     listRows(ctx, pageId, blockId, query) {
-      requireDatabaseBlock(db, ctx.userId, pageId, blockId);
+      const dataOwnerId = readBlock(ctx, pageId, blockId);
       const rows = db
         .select()
         .from(noteDbRows)
         .where(
           and(
-            scoped(noteDbRows, ctx.userId),
+            scoped(noteDbRows, dataOwnerId),
             eq(noteDbRows.pageId, pageId),
             eq(noteDbRows.blockId, blockId),
             afterKeyCursor(noteDbRows.position, noteDbRows.id, query.cursor, 'asc'),
@@ -861,8 +876,8 @@ export function createNoteDatabasesService(core: NoteDatabasesCore): NoteDatabas
     },
 
     createRow(ctx, pageId, blockId, input) {
-      requireDatabaseBlock(db, ctx.userId, pageId, blockId);
-      const fields = liveFields(db, ctx.userId, pageId, blockId);
+      const dataOwnerId = writeBlock(ctx, pageId, blockId);
+      const fields = liveFields(db, dataOwnerId, pageId, blockId);
       const values = validateValues(db, ctx, fields, input.values);
 
       let rowId = '';
@@ -872,7 +887,7 @@ export function createNoteDatabasesService(core: NoteDatabasesCore): NoteDatabas
           .from(noteDbRows)
           .where(
             and(
-              scoped(noteDbRows, ctx.userId),
+              scoped(noteDbRows, dataOwnerId),
               eq(noteDbRows.pageId, pageId),
               eq(noteDbRows.blockId, blockId),
             ),
@@ -882,7 +897,7 @@ export function createNoteDatabasesService(core: NoteDatabasesCore): NoteDatabas
           throw new ConflictError(`Um bloco aceita no máximo ${ROWS_LIMIT} linhas.`);
         }
 
-        const rows = liveRows(db, ctx.userId, pageId, blockId);
+        const rows = liveRows(db, dataOwnerId, pageId, blockId);
         const now = ctx.now();
         rowId = newId();
         const insertAt =
@@ -891,7 +906,7 @@ export function createNoteDatabasesService(core: NoteDatabasesCore): NoteDatabas
         db.insert(noteDbRows)
           .values({
             id: rowId,
-            userId: ctx.userId,
+            userId: dataOwnerId,
             createdAt: now,
             updatedAt: now,
             pageId,
@@ -908,19 +923,19 @@ export function createNoteDatabasesService(core: NoteDatabasesCore): NoteDatabas
           orderedIds.forEach((id, index) => {
             db.update(noteDbRows)
               .set({ position: index, ...touch(now) })
-              .where(and(eq(noteDbRows.userId, ctx.userId), eq(noteDbRows.id, id)))
+              .where(and(eq(noteDbRows.userId, dataOwnerId), eq(noteDbRows.id, id)))
               .run();
           });
         }
       });
 
-      return toRow(requireRow(db, ctx.userId, pageId, blockId, rowId));
+      return toRow(requireRow(db, dataOwnerId, pageId, blockId, rowId));
     },
 
     updateRow(ctx, pageId, blockId, rowId, input) {
-      requireDatabaseBlock(db, ctx.userId, pageId, blockId);
-      const row = requireRow(db, ctx.userId, pageId, blockId, rowId);
-      const fields = liveFields(db, ctx.userId, pageId, blockId);
+      const dataOwnerId = writeBlock(ctx, pageId, blockId);
+      const row = requireRow(db, dataOwnerId, pageId, blockId, rowId);
+      const fields = liveFields(db, dataOwnerId, pageId, blockId);
       const patch = validateValues(db, ctx, fields, input.values ?? {});
       const values: Record<string, NoteDbValue> = {
         ...readStoredValues(row.valuesJson),
@@ -931,13 +946,13 @@ export function createNoteDatabasesService(core: NoteDatabasesCore): NoteDatabas
         const now = ctx.now();
         db.update(noteDbRows)
           .set({ valuesJson: values, ...touch(now) })
-          .where(and(eq(noteDbRows.userId, ctx.userId), eq(noteDbRows.id, row.id)))
+          .where(and(eq(noteDbRows.userId, dataOwnerId), eq(noteDbRows.id, row.id)))
           .run();
 
         if (input.position === undefined) {
           return;
         }
-        const others = liveRows(db, ctx.userId, pageId, blockId).filter(
+        const others = liveRows(db, dataOwnerId, pageId, blockId).filter(
           (item) => item.id !== row.id,
         );
         const insertAt = clampPosition(input.position, others.length);
@@ -946,31 +961,31 @@ export function createNoteDatabasesService(core: NoteDatabasesCore): NoteDatabas
         orderedIds.forEach((id, index) => {
           db.update(noteDbRows)
             .set({ position: index, ...touch(now) })
-            .where(and(eq(noteDbRows.userId, ctx.userId), eq(noteDbRows.id, id)))
+            .where(and(eq(noteDbRows.userId, dataOwnerId), eq(noteDbRows.id, id)))
             .run();
         });
       });
 
-      return toRow(requireRow(db, ctx.userId, pageId, blockId, rowId));
+      return toRow(requireRow(db, dataOwnerId, pageId, blockId, rowId));
     },
 
     deleteRow(ctx, pageId, blockId, rowId) {
-      requireDatabaseBlock(db, ctx.userId, pageId, blockId);
-      const row = requireRow(db, ctx.userId, pageId, blockId, rowId);
+      const dataOwnerId = writeBlock(ctx, pageId, blockId);
+      const row = requireRow(db, dataOwnerId, pageId, blockId, rowId);
       core.transaction(() => {
         const now = ctx.now();
         db.update(noteDbRows)
           .set(softDelete(now))
-          .where(and(eq(noteDbRows.userId, ctx.userId), eq(noteDbRows.id, row.id)))
+          .where(and(eq(noteDbRows.userId, dataOwnerId), eq(noteDbRows.id, row.id)))
           .run();
         // A ordem visível fica sem buraco; a linha excluída guarda a posição antiga.
-        liveRows(db, ctx.userId, pageId, blockId).forEach((item, index) => {
+        liveRows(db, dataOwnerId, pageId, blockId).forEach((item, index) => {
           if (item.position === index) {
             return;
           }
           db.update(noteDbRows)
             .set({ position: index, ...touch(now) })
-            .where(and(eq(noteDbRows.userId, ctx.userId), eq(noteDbRows.id, item.id)))
+            .where(and(eq(noteDbRows.userId, dataOwnerId), eq(noteDbRows.id, item.id)))
             .run();
         });
       });

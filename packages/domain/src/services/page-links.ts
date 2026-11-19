@@ -246,7 +246,7 @@ export function resolvePendingLinks(
     const candidates = db
       .select({ id: pages.id })
       .from(pages)
-      .where(and(scoped(pages, userId), sameClassPages(access), eq(pages.titleKey, titleKey)))
+      .where(and(sameClassPages(access), isNull(pages.deletedAt), eq(pages.titleKey, titleKey)))
       .limit(2)
       .all();
     // Zero ou mais de uma página viva: continua pendente (título ambíguo não é adivinhado).
@@ -254,15 +254,14 @@ export function resolvePendingLinks(
     if (only === undefined) {
       continue;
     }
-    // Cada pendência é resolvida por id. Se a mesma origem já tem um vínculo vivo para este
-    // destino (caso de dois `[[ ]]` do mesmo título, um com `pageId` e outro pendente), a
-    // pendência duplicada sai: um vínculo por (origem, destino, relação), como no REV-1-04.
+    // A pendência pode ter sido escrita por outro membro da cúpula: a linha pertence ao dono
+    // dos dados da origem, então a busca é pelo título e a origem é conferida pela classe.
     const pendingRows = db
-      .select({ id: links.id, sourceId: links.sourceId })
+      .select({ id: links.id, sourceId: links.sourceId, userId: links.userId })
       .from(links)
       .where(
         and(
-          scoped(links, userId),
+          isNull(links.deletedAt),
           isNull(links.targetId),
           eq(links.sourceType, 'page'),
           eq(links.targetType, 'page'),
@@ -271,13 +270,32 @@ export function resolvePendingLinks(
         ),
       )
       .all();
+    if (pendingRows.length === 0) {
+      continue;
+    }
+    const sourceIds = new Set(pendingRows.map((pending) => pending.sourceId));
+    const inClass = new Set(
+      db
+        .select({ id: pages.id })
+        .from(pages)
+        .where(and(sameClassPages(access), inArray(pages.id, [...sourceIds])))
+        .all()
+        .map((row) => row.id),
+    );
     for (const pending of pendingRows) {
+      // Origem de outra classe (nota pessoal de outro dono ou de outra cúpula) não é tocada.
+      if (!inClass.has(pending.sourceId)) {
+        continue;
+      }
+      // Cada pendência é resolvida por id. Se a mesma origem já tem um vínculo vivo para este
+      // destino (caso de dois `[[ ]]` do mesmo título, um com `pageId` e outro pendente), a
+      // pendência duplicada sai: um vínculo por (origem, destino, relação), como no REV-1-04.
       const duplicate = db
         .select({ id: links.id })
         .from(links)
         .where(
           and(
-            scoped(links, userId),
+            eq(links.userId, pending.userId),
             isNull(links.deletedAt),
             eq(links.sourceType, 'page'),
             eq(links.sourceId, pending.sourceId),
@@ -290,13 +308,13 @@ export function resolvePendingLinks(
       if (duplicate !== undefined) {
         db.update(links)
           .set(softDelete(ctx.now()))
-          .where(and(eq(links.userId, userId), eq(links.id, pending.id)))
+          .where(and(eq(links.userId, pending.userId), eq(links.id, pending.id)))
           .run();
         continue;
       }
       db.update(links)
         .set({ targetId: only.id, ...touch(ctx.now()) })
-        .where(and(eq(links.userId, userId), eq(links.id, pending.id)))
+        .where(and(eq(links.userId, pending.userId), eq(links.id, pending.id)))
         .run();
       resolved += 1;
     }
@@ -594,7 +612,6 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
     backlinks(ctx, pageId, query) {
       const access = accessOf(ctx, pageId, 'read');
       const page = access.page;
-      const userId = access.dataOwnerId;
       const resolvedSide = eq(links.targetId, pageId);
       // Pendentes cujo título digitado é o desta página: quem escreveu antes de ela existir.
       const pendingSide =
@@ -603,12 +620,18 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
           : and(isNull(links.targetId), eq(links.targetTitleKey, page.titleKey));
       const relation = page.titleKey.length === 0 ? resolvedSide : or(resolvedSide, pendingSide);
 
+      // A linha do vínculo pertence ao dono dos dados da **origem**: ler só pelo dono do
+      // destino perderia o backlink de outro membro da cúpula (SEG-6-07). A classe da origem é
+      // conferida logo abaixo, então nada atravessa para a árvore pessoal de outro dono.
       const rows = db
         .select()
         .from(links)
         .where(
           and(
-            mentionLink(userId),
+            isNull(links.deletedAt),
+            eq(links.sourceType, 'page'),
+            eq(links.targetType, 'page'),
+            eq(links.relation, MENTION_RELATION),
             relation,
             afterKeyCursor(links.createdAt, links.id, query.cursor, 'asc'),
           ),

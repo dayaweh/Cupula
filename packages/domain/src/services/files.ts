@@ -159,16 +159,20 @@ export function createFilesService(core: Core): FilesService {
   }
 
   /**
-   * Arquivo do próprio usuário entra direto (fase 1). Arquivo de outro dono só entra quando
-   * alguma página que o cita concede o papel pedido: é o caminho do arquivo do dono dos dados
-   * na nota de cúpula e do arquivo pessoal do editor reutilizado na nota (4.5).
+   * O arquivo de uma página segue o papel da página (4.5 e 6.3), inclusive quando o ator é o
+   * dono da linha: o `viewer` dono dos dados não apaga o anexo e o removido não baixa. O
+   * atalho do próprio dono vale só para arquivo sem página citante, como na fase 1.
    */
   function authorizeFile(ctx: Ctx, row: FileRecord, minimum: PageAccessMinimum): void {
-    if (row.userId === ctx.userId) {
+    const citing = citingPageIds(row.id);
+    if (citing.length === 0) {
+      if (row.userId !== ctx.userId) {
+        throw new NotFoundError('Arquivo não encontrado.');
+      }
       return;
     }
     let forbidden = false;
-    for (const pageId of citingPageIds(row.id)) {
+    for (const pageId of citing) {
       try {
         resolvePageAccess(db, ctx.userId, pageId, minimum);
         return;

@@ -1,12 +1,14 @@
 import { and, eq } from 'drizzle-orm';
 import type { SearchQuery, SearchResult } from '@cupula/contracts';
-import { eventExceptions, events, routines, scoped, searchIndex } from '@cupula/db';
+import { eventExceptions, events, projects, routines, scoped, searchIndex } from '@cupula/db';
 import type { CupulaDatabase, EventException as EventExceptionRow } from '@cupula/db';
 import { addDays, formatDay, weekdayOfDay } from '../calendar-time.ts';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
+import { NotFoundError } from '../errors.ts';
 import { defaultRecurrenceLimits, nextAfter } from '../recurrence.ts';
 import type { SeriesException, SeriesInput } from '../recurrence.ts';
+import { cupolaRoleOf, resolveLivePageAccess } from './page-access.ts';
 import { userTimeZone } from './settings.ts';
 
 export interface SearchService {
@@ -115,16 +117,50 @@ function nextRoutineDay(
 
 export function createSearchService(core: Core): SearchService {
   const { db } = core;
+
+  /**
+   * O índice não é a única barreira (6.3). Nota de cúpula passa pelo `resolveLivePageAccess`
+   * e projeto pela cúpula viva de que a pessoa ainda é membro; o documento morto ou de quem
+   * saiu da cúpula não vira resultado.
+   */
+  function stillVisible(ctx: Ctx, entityType: string, entityId: string): boolean {
+    if (entityType === 'page') {
+      try {
+        resolveLivePageAccess(db, ctx.userId, entityId, 'read');
+        return true;
+      } catch (error) {
+        if (error instanceof NotFoundError) {
+          return false;
+        }
+        throw error;
+      }
+    }
+    if (entityType === 'project') {
+      const row = db
+        .select({ cupolaId: projects.cupolaId, deletedAt: projects.deletedAt })
+        .from(projects)
+        .where(eq(projects.id, entityId))
+        .get();
+      if (row === undefined || row.deletedAt !== null) {
+        return false;
+      }
+      return cupolaRoleOf(db, row.cupolaId, ctx.userId) !== null;
+    }
+    return true;
+  }
+
   return {
     query(ctx, input) {
       // Tipo desconhecido é erro de validação, e não um filtro que nunca casa.
       input.entityTypes?.forEach((type) => core.registry.get(type));
-      const hits = searchIndex.query(core.handle, {
-        userId: ctx.userId,
-        q: input.q,
-        limit: input.limit,
-        ...(input.entityTypes === undefined ? {} : { entityTypes: input.entityTypes }),
-      });
+      const hits = searchIndex
+        .query(core.handle, {
+          userId: ctx.userId,
+          q: input.q,
+          limit: input.limit,
+          ...(input.entityTypes === undefined ? {} : { entityTypes: input.entityTypes }),
+        })
+        .filter((hit) => stillVisible(ctx, hit.entityType, hit.entityId));
       const now = ctx.now();
       return {
         items: hits.map((hit) => ({

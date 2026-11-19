@@ -288,6 +288,18 @@ restauração do projeto exige cúpula e status vivos, com o mesmo 409. `cupolaM
 tem o mesmo problema de reatar tarefas por id e deve compartilhar a checagem. O teste de
 `transaction-guard` deve cobrir os três casos.
 
+**Estado: corrigido.** O desfazer revalida o papel atual e o destino num ponto só, antes de
+qualquer restauração: o caminho comum de `services/activity.ts` (`undo`) chama
+`assertUndoDestination` (`entities.ts`) tanto para os retratos próprios da fase 6 quanto para as
+linhas genéricas de projeto, status, marco, área e cúpula. Cada retrato resolve a cúpula de
+destino e exige o papel da operação original (`owner` em projeto, status, cúpula e remoção de
+membro; `editor` em marco e nota; `viewer` na área própria), recusa cúpula apagada e só reata a
+tarefa que continua em "Avulsas" ou no projeto do retrato; o marco só recebe de volta a tarefa
+que está em "Sem marco" (ou já no marco) do mesmo projeto. Qualquer divergência responde o 409
+do desfazer e a transação não restaura nada. Testes em `projects.test.ts`: "membro removido não
+desfaz o marco que apagou", "não reata a tarefa que foi para um projeto de outra cúpula" e "não
+devolve o projeto para uma cúpula já apagada".
+
 ### SEG-6-06 (Baixa): o sino não é limpo para os outros membros
 
 **Descrição.** `clearProjectReminders` usa `ctx` do ator (`projects.ts:470-479`), e
@@ -324,6 +336,17 @@ pendências de `entity_type/entity_id` direto na transação da exclusão), cham
 `projects.remove`, `removeMilestone` e `removeMember` (para as pendências do removido), e
 incluir itens apagados no `scanned` do horizonte para a reconciliação não deixar lixo. Teste com
 dois membros e com o removido.
+
+**Estado: corrigido.** `RemindersService` ganhou `clearPendingForItemEverywhere` e
+`clearPendingForUserItem` (`reminders.ts`), que apagam as pendentes do item para todos os
+usuários — inclusive as já vencidas, porque projeto apagado ou fechado não dispara — na mesma
+transação da escrita. `projects.remove`, o `update` que fecha, desliga o sino ou muda o prazo e
+`removeMilestone`/`updateMilestone` limpam prazo e marcos de todos os membros; e
+`cupolas.removeMember` limpa as pendências do removido nos projetos e marcos da cúpula. O
+horizonte segue sem ler item apagado, mas já não sobra pendência para reconciliar. Testes em
+`projects.test.ts`: "apagar o projeto limpa o aviso pendente dos outros membros (SEG-6-06)",
+"fechar o projeto e apagar o marco limpam o aviso dos outros membros (SEG-6-06)" e "remover o
+membro limpa o sino dele nos projetos da cúpula (SEG-6-06)".
 
 ### SEG-6-07 (Informativo): `[[ ]]` pendente e backlinks só atravessam o dono dos dados
 
@@ -650,7 +673,34 @@ Consultados por trechos, assinaturas ou busca: `packages/contracts/src/{tasks,ev
 
 ## 12. Status depois das correções
 
-Ainda **não houve** rodada de correção; este relatório é a linha de base. Os achados SEG-6-01 a
-SEG-6-07 continuam abertos. Quando a tarefa de correção fechar, a tabela de status deve ser
-acrescentada aqui com o commit e o teste que reproduzia cada defeito, no molde da seção 12 de
-`docs/seguranca/fase-5.md`.
+No fechamento da auditoria ainda **não havia** rodada de correção; este relatório é a linha de
+base. O estado de cada achado depois das correções fica nas subseções abaixo (12.1 é a pista
+FX1), no molde da seção 12 de `docs/seguranca/fase-5.md`, com o teste que reproduzia o defeito.
+
+### 12.1 Pista FX1: páginas da nota de cúpula (SEG-6-01 a SEG-6-04 e SEG-6-07)
+
+Data: 19/11/2026. Os quatro achados de nota foram corrigidos **pela causa**, usando o resolvedor
+único `services/page-access.ts`; nenhuma segunda checagem de página foi criada. A tabela de
+status da linha de base continua acima como registro; o estado de agora é o desta tabela.
+
+| Id       | Estado    | Correção / teste                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| -------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SEG-6-01 | Corrigido | `NoteDatabasesService` resolve a página por `resolveLivePageAccess` em `requireDatabaseBlock`: leitura em `listFields`/`listRows`, escrita em `replaceFields`/`createField`/`updateField`/`renameField`/`deleteField`/`reorderFields`/`createRow`/`updateRow`/`deleteRow`. Campos e linhas leem e gravam com o `dataOwnerId` de `pages.user_id`; as rotas não mudaram (já repassam o `ctx`). `viewer` dono dos dados recebe 403, removido 404 e `editor` não dono usa o bloco. Teste `note-databases-cupola.test.ts`.                                                                                                                 |
+| SEG-6-02 | Corrigido | `LinksService.list/create/delete` resolvem a ponta de página por `resolveLivePageAccess` (leitura na lista, escrita em criar/apagar) e gravam a linha no dono dos dados — da origem ou, sem origem página, do destino. Removido lista e apaga com 404 e `viewer` dono dos dados recebe 403. Teste `links-cupola.test.ts`.                                                                                                                                                                                                                                                                                                             |
+| SEG-6-03 | Corrigido | `authorizeFile` calcula primeiro as páginas que citam o arquivo; havendo citação, o papel da página manda e o atalho do próprio dono vale só para arquivo sem página citante. `viewer` dono dos dados não apaga e removido não baixa nem lê o metadado. Teste `files-cupola.test.ts`.                                                                                                                                                                                                                                                                                                                                                 |
+| SEG-6-04 | Corrigido | `SearchService.query` filtra o resultado pela mesma porta de acesso: nota por `resolveLivePageAccess`, projeto pela cúpula viva de `cupolaRoleOf`. Membro removido deixa de achar a nota (com trecho do corpo) e o projeto, e o projeto apagado sai do Ctrl+K do criador sem depender de `syncSearch` na exclusão. Teste `search-cupola.test.ts`.                                                                                                                                                                                                                                                                                     |
+| SEG-6-07 | Corrigido | `backlinks` lê os vínculos por `targetId` sem o filtro de `user_id` e filtra as origens pela classe da página; `resolvePendingLinks` procura candidatos só por `sameClassPages`, resolve a pendência pelo dono dos dados da origem e confere a classe da origem; `attachNote` chama `resolvePendingLinks` ao converter a página em nota de cúpula, então a nota ligada ao projeto já fecha as pendências do título, sem depender de rename ou de nova gravação da origem. Backlink entre membros (resolvido, pendente e nota criada depois) e pendência resolvida no vínculo do projeto funcionam. Teste `page-links-cupola.test.ts`. |
+
+**Verificação da pista.** `npx vitest run` nos testes novos e nos existentes da área:
+`note-databases-cupola`, `links-cupola`, `files-cupola`, `search-cupola`, `page-links-cupola`,
+`note-databases`, `files`, `search`, `page-links` — **9 arquivos, 111 testes, verdes**. Regressão
+de domínio (`pages`, `pages-content`, `pages-cupola`, `pages-attached`, `page-access`,
+`page-versions`, `tags`, `notes-integration`, `cupolas`, `projects`, `exporter`) — **10 arquivos,
+129 testes, verdes**. Rotas (`core`, `pages`, `page-links`, `note-databases`, `pages-attached`,
+`page-export`, `projects`, `projects-pages`, `projects-security`, `cupolas`) — **10 arquivos, 79
+testes, verdes**. `npx tsc -p tsconfig.json --noEmit` passou; `prettier` e `eslint` aplicados nos
+arquivos alterados. Nenhuma rota de servidor mudou: `/links` e `note-databases` já chamavam o
+serviço com o `ctx`, então a matriz de papéis fica nos testes de serviço, como em
+`projects-security.test.ts` (o usuário sintético não tem sessão de navegador). O único ponto em
+`services/projects.ts` (fora da posse inicial, liberado depois de a FX2 fechar) é a chamada de
+`resolvePendingLinks` no fim de `attachNote`.
