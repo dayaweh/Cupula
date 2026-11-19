@@ -21,6 +21,7 @@ export interface ProjectRowProps {
   readonly statuses?: readonly ProjectStatus[];
   readonly reopen?: ReactNode;
   readonly onEdit?: (project: ProjectCard) => void;
+  readonly canDelete?: boolean;
 }
 
 function RowIcon({ icon }: { readonly icon: string | null }) {
@@ -32,7 +33,14 @@ function RowIcon({ icon }: { readonly icon: string | null }) {
   );
 }
 
-export function ProjectRow({ project, areas, statuses, reopen, onEdit }: ProjectRowProps) {
+export function ProjectRow({
+  project,
+  areas,
+  statuses,
+  reopen,
+  onEdit,
+  canDelete = false,
+}: ProjectRowProps) {
   const t = useT();
   const area = areas.find((item) => item.id === project.lifeAreaId);
 
@@ -107,6 +115,7 @@ export function ProjectRow({ project, areas, statuses, reopen, onEdit }: Project
             <ProjectCardMenu
               project={project}
               statuses={statuses}
+              canDelete={canDelete}
               {...(onEdit === undefined ? {} : { onEdit })}
             />
           ))}

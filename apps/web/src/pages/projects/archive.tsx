@@ -89,13 +89,15 @@ export function ProjectsArchivePage() {
                       <Button
                         variant="secondary"
                         size="sm"
-                        className="max-sm:min-h-11"
+                        className="h-auto max-w-full min-w-0 whitespace-normal py-1.5 text-left max-sm:min-h-11"
                         iconStart={<RotateCcw aria-hidden="true" />}
                         onClick={() => {
                           setReopening(project);
                         }}
                       >
-                        {t('projetos.archive.reopen', { name: project.name })}
+                        <span className="min-w-0 whitespace-normal break-words">
+                          {t('projetos.archive.reopen', { name: project.name })}
+                        </span>
                       </Button>
                     }
                   />

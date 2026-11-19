@@ -39,6 +39,7 @@ export function ProjectsBoardPage() {
   const cupolas = useCupolas();
   const personal = cupolas.data?.items.find((item) => item.isPersonal);
   const cupolaId = selectedFromUrl ?? personal?.id;
+  const canDelete = cupolas.data?.items.find((item) => item.id === cupolaId)?.role === 'owner';
   const query = cupolaId === undefined ? {} : { cupolaId };
   const board = useProjectBoard(query);
   const statuses = useProjectStatuses(cupolaId);
@@ -235,6 +236,7 @@ export function ProjectsBoardPage() {
                                   <ProjectCardMenu
                                     project={item}
                                     statuses={allStatuses}
+                                    canDelete={canDelete}
                                     onEdit={(target) => {
                                       setEditingId(target.id);
                                     }}

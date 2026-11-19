@@ -31,14 +31,18 @@ import {
   useToast,
 } from '@cupula/ui';
 import { TriangleAlert } from 'lucide-react';
-import { useId, useState, type SyntheticEvent } from 'react';
+import { useId, useMemo, useState, type SyntheticEvent } from 'react';
 import { Link } from 'react-router';
+import { useQueries } from '@tanstack/react-query';
 import { useHabits } from '../../api/habits-hooks.ts';
 import { useLifeAreas } from '../../api/hooks.ts';
 import { useErrorToast } from '../../api/feedback.ts';
 import { getGoal, isGoalConflict } from '../../api/goals.ts';
 import { useCreateGoal, useUpdateGoal } from '../../api/goals-hooks.ts';
 import { usePage } from '../../api/notes-hooks.ts';
+import { useCupolas } from '../../api/cupolas-hooks.ts';
+import { getProjectList } from '../../api/projects.ts';
+import { projectsKeys } from '../../api/projects-hooks.ts';
 import { NotePickerDialog, type NoteTarget } from '../calendar/note-picker.tsx';
 import { accountKindLabel } from '../finance/finance-labels.ts';
 import { formatBrlInput, parseBrl } from '../finance/money-input.ts';
@@ -100,6 +104,8 @@ interface Draft {
   readonly financeMetric: GoalFinanceMetric;
   /** Contas ligadas à fonte `finance`, na ordem em que foram escolhidas. */
   readonly financeAccountIds: readonly string[];
+  /** Projeto da fonte `project` (2.8 da fase 6); vazio nas outras fontes. */
+  readonly projectId: string;
   readonly startDay: string;
   readonly dueDay: string;
   /** Nota ligada (`page_id`), vazia quando não há vínculo (I5). */
@@ -114,6 +120,7 @@ interface DraftErrors {
   habit?: string;
   metric?: string;
   financeAccounts?: string;
+  project?: string;
   startDay?: string;
   dueDay?: string;
 }
@@ -133,6 +140,7 @@ function draftOf(goal: Goal | null, today: string): Draft {
       habitMetric: 'sum',
       financeMetric: 'balance',
       financeAccountIds: [],
+      projectId: '',
       startDay: today,
       dueDay: '',
       pageId: '',
@@ -144,12 +152,13 @@ function draftOf(goal: Goal | null, today: string): Draft {
    * edição não trocar o número.
    */
   const finance = goal.source === 'finance';
+  const project = goal.source === 'project';
   return {
     title: goal.title,
     description: goal.description ?? '',
     lifeAreaId: goal.lifeAreaId ?? '',
     kind: goal.kind,
-    unit: finance ? FINANCE_UNIT : (goal.unit ?? ''),
+    unit: finance ? FINANCE_UNIT : project ? 'tarefas' : (goal.unit ?? ''),
     startValueText: goal.startValue === null ? '' : String(goal.startValue),
     targetValueText:
       goal.targetValue === null
@@ -162,6 +171,7 @@ function draftOf(goal: Goal | null, today: string): Draft {
     habitMetric: goal.habitMetric ?? 'sum',
     financeMetric: goal.financeMetric ?? 'balance',
     financeAccountIds: [...goal.financeAccountIds],
+    projectId: goal.projectId ?? '',
     startDay: goal.startDay,
     dueDay: goal.dueDay ?? '',
     pageId: goal.pageId ?? '',
@@ -217,7 +227,25 @@ function GoalFormBody({ goal, onOpenChange, onSaved, onReloaded }: GoalFormBodyP
   const areas = useLifeAreas();
   const habits = useHabits(true);
   const accounts = useGoalFinanceAccounts(true);
+  const cupolas = useCupolas();
   const timeZone = useUserTimeZone();
+
+  const projectQueries = useQueries({
+    queries: (cupolas.data?.items ?? []).map((cupola) => ({
+      queryKey: projectsKeys.list({ cupolaId: cupola.id }),
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        getProjectList({ cupolaId: cupola.id }, signal),
+    })),
+  });
+  const projectItems = useMemo(() => {
+    const byId = new Map<string, { readonly id: string; readonly name: string }>();
+    for (const query of projectQueries) {
+      for (const project of query.data?.items ?? []) {
+        byId.set(project.id, { id: project.id, name: project.name });
+      }
+    }
+    return [...byId.values()].sort((left, right) => left.name.localeCompare(right.name, 'pt-BR'));
+  }, [projectQueries]);
 
   const baseId = useId();
   const [draft, setDraft] = useState<Draft>(() => draftOf(goal, todayDay(timeZone)));
@@ -239,6 +267,7 @@ function GoalFormBody({ goal, onOpenChange, onSaved, onReloaded }: GoalFormBodyP
   const numeric = draft.kind === 'numeric';
   const habitSource = draft.source === 'habit';
   const financeSource = draft.source === 'finance';
+  const projectSource = draft.source === 'project';
 
   /*
    * Contas da meta financeira (2.7 da fase 5): só entram as abertas e que não são cartão. A
@@ -313,6 +342,18 @@ function GoalFormBody({ goal, onOpenChange, onSaved, onReloaded }: GoalFormBodyP
       });
       return;
     }
+    if (source === 'project') {
+      patch({
+        source,
+        kind: 'numeric',
+        unit: 'tarefas',
+        startValueText: '0',
+        targetValueText: financeSource
+          ? toNumberText(draft.targetValueText)
+          : draft.targetValueText,
+      });
+      return;
+    }
     patch({
       source,
       targetValueText: financeSource ? toNumberText(draft.targetValueText) : draft.targetValueText,
@@ -380,6 +421,10 @@ function GoalFormBody({ goal, onOpenChange, onSaved, onReloaded }: GoalFormBodyP
         });
       }
     }
+    if (projectSource) {
+      if (!numeric) found.source = t('metasAjustes.projectRequired');
+      if (draft.projectId.length === 0) found.project = t('metasAjustes.projectRequired');
+    }
     if (draft.dueDay.length > 0) {
       if (!isGoalDay(draft.dueDay)) {
         found.dueDay = t('goals.goals.form.dueInvalid');
@@ -421,13 +466,16 @@ function GoalFormBody({ goal, onOpenChange, onSaved, onReloaded }: GoalFormBodyP
       unit: numeric
         ? financeSource
           ? FINANCE_UNIT
-          : draft.unit.trim().length === 0
-            ? null
-            : draft.unit.trim()
+          : projectSource
+            ? 'tarefas'
+            : draft.unit.trim().length === 0
+              ? null
+              : draft.unit.trim()
         : null,
       startValue: numeric ? startValue : null,
       targetValue: numeric ? targetValue : null,
       source: draft.source,
+      projectId: projectSource ? draft.projectId : null,
       ...(keepRemovedHabit
         ? {}
         : {
@@ -620,7 +668,7 @@ function GoalFormBody({ goal, onOpenChange, onSaved, onReloaded }: GoalFormBodyP
             <RadioGroup
               orientation="vertical"
               value={draft.kind}
-              disabled={busy || financeSource}
+              disabled={busy || financeSource || projectSource}
               onValueChange={(value) => {
                 if (value === 'numeric' || value === 'boolean' || value === 'milestones') {
                   patch({ kind: value });
@@ -675,16 +723,20 @@ function GoalFormBody({ goal, onOpenChange, onSaved, onReloaded }: GoalFormBodyP
             <div className="grid gap-3">
               <div className="grid gap-3 sm:grid-cols-3">
                 <Field label={t('goals.goals.form.unit')} hint={t('goals.goals.form.optional')}>
-                  <Input
-                    value={draft.unit}
-                    maxLength={LIMITS.unit}
-                    dir="auto"
-                    placeholder={t('goals.goals.form.unitPlaceholder')}
-                    disabled={busy}
-                    onChange={(event) => {
-                      patch({ unit: event.target.value });
-                    }}
-                  />
+                  {projectSource ? (
+                    <Input value={t('metasAjustes.unitTasks')} readOnly disabled />
+                  ) : (
+                    <Input
+                      value={draft.unit}
+                      maxLength={LIMITS.unit}
+                      dir="auto"
+                      placeholder={t('goals.goals.form.unitPlaceholder')}
+                      disabled={busy}
+                      onChange={(event) => {
+                        patch({ unit: event.target.value });
+                      }}
+                    />
+                  )}
                 </Field>
                 <Field label={t('goals.goals.form.startValue')} error={errors.startValue} required>
                   <Input
@@ -733,7 +785,12 @@ function GoalFormBody({ goal, onOpenChange, onSaved, onReloaded }: GoalFormBodyP
               disabled={busy}
               onChange={(event) => {
                 const value = event.target.value;
-                if (value === 'manual' || value === 'habit' || value === 'finance') {
+                if (
+                  value === 'manual' ||
+                  value === 'habit' ||
+                  value === 'finance' ||
+                  value === 'project'
+                ) {
                   changeSource(value);
                 }
               }}
@@ -741,8 +798,28 @@ function GoalFormBody({ goal, onOpenChange, onSaved, onReloaded }: GoalFormBodyP
               <option value="manual">{t('goals.goals.source.manual')}</option>
               <option value="habit">{t('goals.goals.source.habit')}</option>
               <option value="finance">{goalSourceText('finance', t)}</option>
+              <option value="project">{goalSourceText('project', t)}</option>
             </Select>
           </Field>
+
+          {projectSource ? (
+            <Field label={t('metasAjustes.project')} error={errors.project} required>
+              <Select
+                value={draft.projectId}
+                disabled={busy}
+                onChange={(event) => {
+                  patch({ projectId: event.target.value });
+                }}
+              >
+                <option value="">{t('metasAjustes.projectPlaceholder')}</option>
+                {projectItems.map((project) => (
+                  <option key={project.id} value={project.id}>
+                    {project.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          ) : null}
 
           {habitSource && numeric ? (
             <Field label={t('goals.goals.form.metric')} error={errors.metric}>

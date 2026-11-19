@@ -42,6 +42,7 @@ export function ProjectsListPage() {
   const cupolas = useCupolas();
   const personal = cupolas.data?.items.find((item) => item.isPersonal);
   const cupolaId = selectedFromUrl ?? personal?.id;
+  const canDelete = cupolas.data?.items.find((item) => item.id === cupolaId)?.role === 'owner';
 
   const [statusKind, setStatusKind] = useState<KindFilter>('');
   const [areaId, setAreaId] = useState('');
@@ -257,6 +258,7 @@ export function ProjectsListPage() {
                             project={project}
                             areas={areas.data?.items ?? []}
                             statuses={statuses.data?.items ?? []}
+                            canDelete={canDelete}
                             onEdit={(target) => {
                               setEditingId(target.id);
                             }}

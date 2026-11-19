@@ -21,7 +21,7 @@ const THEMES = ['light', 'dark'] as const;
 const CUPOLA_NAME = 'Casa';
 const PROJECT_NAME = 'Reforma da cozinha';
 const PAINT_NAME = 'Pintura da sala';
-const ARCHIVED_NAME = 'Armários';
+const ARCHIVED_NAME = 'Mudança de armários';
 const NOTE_TITLE = 'Notas da reforma';
 const MILESTONE_TITLE = 'Orçamento';
 const TASKS = ['Comprar piso', 'Escolher a bancada', 'Falar com o pedreiro'] as const;
@@ -476,6 +476,20 @@ const screens: readonly Screen[] = [
       await expect(page.getByRole('heading', { level: 1, name: 'Projetos' })).toBeVisible();
       await expect(page.getByRole('region', { name: 'Arquivo de projetos' })).toBeVisible();
       await expect(page.getByText(ARCHIVED_NAME, { exact: true })).toBeVisible();
+      const reopen = page.getByRole('button', { name: `Reabrir ${ARCHIVED_NAME}` });
+      await expect(reopen).toBeVisible();
+      const fits = await reopen.evaluate((element) => {
+        const card = element.closest('[data-area]');
+        if (card === null) return false;
+        const buttonRect = element.getBoundingClientRect();
+        const cardRect = card.getBoundingClientRect();
+        return (
+          buttonRect.left >= cardRect.left - 1 &&
+          buttonRect.right <= cardRect.right + 1 &&
+          buttonRect.bottom <= cardRect.bottom + 1
+        );
+      });
+      expect(fits, 'o botão Reabrir precisa caber no cartão').toBe(true);
     },
   },
   {

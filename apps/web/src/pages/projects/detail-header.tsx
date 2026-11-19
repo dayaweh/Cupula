@@ -1,13 +1,14 @@
 import type { CupolaRole, LifeArea, ProjectDetail, ProjectStatus } from '@cupula/contracts';
 import { useT } from '@cupula/i18n/react';
-import { Badge, Progress, Select, useToast } from '@cupula/ui';
-import { ArrowLeft, FolderKanban, MapPin, TriangleAlert } from 'lucide-react';
+import { Badge, Button, Progress, Select, useToast } from '@cupula/ui';
+import { ArrowLeft, FolderKanban, MapPin, TriangleAlert, Trash2 } from 'lucide-react';
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { useErrorToast } from '../../api/feedback.ts';
 import { useSetProjectArea, useUpdateProject } from '../../api/projects-hooks.ts';
 import { DetailManualProgress } from './detail-manual-progress.tsx';
 import { DETAIL_AREA_BY_PALETTE, DETAIL_PRIORITY_KEY, formatDetailDay } from './detail-format.ts';
+import { ProjectDeleteDialog } from './project-delete.tsx';
 
 /**
  * Cabeçalho do detalhe do projeto (contrato da fase 6, seções 2.2, 2.3, 2.5 e 7.4).
@@ -39,6 +40,8 @@ export function DetailHeader({ project, cupolaName, role, statuses, areas }: Det
   const update = useUpdateProject();
   const setArea = useSetProjectArea();
   const [announcement, setAnnouncement] = useState('');
+  const [deleting, setDeleting] = useState(false);
+  const navigate = useNavigate();
 
   const canEdit = role !== 'viewer';
   const area = areas.find((item) => item.id === project.lifeAreaId);
@@ -230,6 +233,31 @@ export function DetailHeader({ project, cupolaName, role, statuses, areas }: Det
           {t('projetos.detail.readOnly')}
         </p>
       ) : null}
+
+      {role === 'owner' ? (
+        <div className="flex justify-end">
+          <Button
+            variant="ghost"
+            className="text-danger-ink max-sm:min-h-11"
+            iconStart={<Trash2 aria-hidden="true" />}
+            onClick={() => {
+              setDeleting(true);
+            }}
+          >
+            {t('projetosAjustes.delete')}
+          </Button>
+        </div>
+      ) : null}
+
+      <ProjectDeleteDialog
+        open={deleting}
+        projectId={project.id}
+        projectName={project.name}
+        onOpenChange={setDeleting}
+        onDeleted={() => {
+          void navigate('/projetos');
+        }}
+      />
 
       <DetailManualProgress project={project} canEdit={canEdit} />
     </header>

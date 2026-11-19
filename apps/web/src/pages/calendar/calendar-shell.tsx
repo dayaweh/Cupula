@@ -697,6 +697,7 @@ function MonthViewSlot({
   onOpen,
   onOpenDay,
   onCreateEvent,
+  onDropTask,
   onShowAgenda,
 }: CalendarViewProps) {
   return (
@@ -710,6 +711,7 @@ function MonthViewSlot({
       {...(sourceLabels === undefined ? {} : { sourceLabels })}
       {...(onOpen === undefined ? {} : { onOpen })}
       {...(onOpenDay === undefined ? {} : { onOpenDay })}
+      {...(onDropTask === undefined ? {} : { onDropTask })}
       {...(onShowAgenda === undefined ? {} : { onOpenAgenda: onShowAgenda })}
     />
   );
@@ -749,6 +751,7 @@ function WeekViewSlot({
   onOpenDay,
   onCreateEvent,
   onMove,
+  onDropTask,
   onShowAgenda,
 }: CalendarViewProps) {
   return (
@@ -763,6 +766,7 @@ function WeekViewSlot({
       {...(onOpen === undefined ? {} : { onOpen })}
       {...(onOpenDay === undefined ? {} : { onOpenDay })}
       {...(onMove === undefined ? {} : { onMove })}
+      {...(onDropTask === undefined ? {} : { onDropTask })}
       {...(onShowAgenda === undefined ? {} : { onOpenAgenda: onShowAgenda })}
     />
   );
@@ -777,6 +781,7 @@ function DayViewSlot({
   onOpen,
   onCreateEvent,
   onMove,
+  onDropTask,
   onShowAgenda,
 }: CalendarViewProps) {
   return (
@@ -789,6 +794,7 @@ function DayViewSlot({
       {...(sourceLabels === undefined ? {} : { sourceLabels })}
       {...(onOpen === undefined ? {} : { onOpen })}
       {...(onMove === undefined ? {} : { onMove })}
+      {...(onDropTask === undefined ? {} : { onDropTask })}
       {...(onShowAgenda === undefined ? {} : { onOpenAgenda: onShowAgenda })}
     />
   );

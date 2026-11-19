@@ -466,6 +466,17 @@ async function goalProgress(page: Page, goalId: string): Promise<number> {
   return numberField(body, 'currentValue', 'GET /goals/:id/progress');
 }
 
+async function goalIdByTitle(page: Page, title: string): Promise<string> {
+  const body = await apiGet(page, '/api/v1/goals?archived=true');
+  const items = body['items'];
+  if (!isList(items)) throw new Error('GET /goals sem lista de itens.');
+  for (const item of items) {
+    if (!isRecord(item)) continue;
+    if (item['title'] === title && typeof item['id'] === 'string') return item['id'];
+  }
+  throw new Error('A meta do teste não apareceu na lista.');
+}
+
 async function ensureProjectGoal(
   page: Page,
   title: string,
@@ -847,12 +858,9 @@ function defineFlows(viewport: Viewport): void {
     });
 
     test('arrasta a tarefa para a grade e cria o bloco de tempo', async ({ page }) => {
-      test.fixme(
-        true,
-        'achado F2: o arrasto de "Tarefas para agendar" mostra o espelho e o destaque da grade, mas o ' +
-          'diálogo "Agendar bloco" não abre (o callback drop do FullCalendar não chega ao dropTask); ' +
-          'corrigir em apps/web/src/pages/calendar/calendar-shell.tsx (dropTask) e no painel de ' +
-          'apps/web/src/pages/calendar/task-schedule.tsx antes de reativar este teste.',
+      test.skip(
+        viewport === 'mobile',
+        'o arrasto externo usa ponteiro fino e a grade de horários.',
       );
       const names = namesOf(viewport);
       const fixture = await ensureProject(page, viewport);
@@ -1000,32 +1008,73 @@ function defineFlows(viewport: Viewport): void {
     });
 
     test('apaga o projeto, devolve as tarefas para Avulsas e desfaz', async ({ page }) => {
-      test.fixme(
-        true,
-        'achado F2: não há ação de apagar projeto na tela. `useDeleteProject` ' +
-          '(apps/web/src/api/projects-hooks.ts:259) existe, mas nenhum componente o usa: o detalhe ' +
-          '(apps/web/src/pages/projects/detail-header.tsx) e o menu do card ' +
-          '(apps/web/src/pages/projects/project-card-menu.tsx) só oferecem editar e mover. Passos: ' +
-          'abrir /projetos/<id> como dono e procurar "Apagar projeto" — não existe.',
-      );
       const names = namesOf(viewport);
       const fixture = await ensureProject(page, viewport);
-      await page.goto(`/projetos/${fixture.projectId}`);
-      await expect(page.getByRole('heading', { level: 1, name: names.project })).toBeVisible();
-      await page.getByRole('button', { name: `Apagar ${names.project}` }).click();
+      await ensureTask(page, fixture.projectId, names.task, { milestoneId: fixture.milestoneId });
+
+      if (viewport === 'desktop') {
+        await page.goto(`/projetos/${fixture.projectId}`);
+        await expect(page.getByRole('heading', { level: 1, name: names.project })).toBeVisible();
+        await page.getByRole('button', { name: 'Apagar projeto', exact: true }).click();
+      } else {
+        await page.goto(boardUrl(fixture.cupolaId));
+        await page.getByRole('button', { name: `Ações de ${names.project}` }).click();
+        await page.getByRole('menuitem', { name: 'Apagar projeto' }).click();
+      }
+
+      const confirm = page.getByRole('alertdialog', { name: 'Apagar o projeto?' });
+      await expect(confirm).toBeVisible();
+      await expect(confirm).toContainText('voltam para Avulsas');
+      await expect(confirm).toContainText('nota');
+      await confirm.getByRole('button', { name: 'Apagar projeto' }).click();
+      await expect(page.getByText('Projeto apagado').first()).toBeVisible();
+
+      const afterDelete = await apiGet(page, '/api/v1/projects/tasks?limit=100');
+      const deletedItems = afterDelete['items'];
+      if (!isList(deletedItems)) throw new Error('GET /projects/tasks sem lista de itens.');
+      const avulsa = deletedItems.find((item) => isRecord(item) && item['title'] === names.task);
+      expect(isRecord(avulsa) ? avulsa['projectId'] : 'ausente').toBeNull();
+      expect(isRecord(avulsa) ? avulsa['projectName'] : 'ausente').toBeNull();
+
+      await page.getByRole('button', { name: 'Desfazer', exact: true }).first().click();
+      await expect(page.getByText('Projeto restaurado').first()).toBeVisible();
+      await expect
+        .poll(async () => {
+          const response = await page.request.get(`/api/v1/projects/${fixture.projectId}`);
+          return response.status();
+        })
+        .toBe(200);
+
+      const afterUndo = await apiGet(page, '/api/v1/projects/tasks?limit=100');
+      const restoredItems = afterUndo['items'];
+      if (!isList(restoredItems)) throw new Error('GET /projects/tasks sem lista de itens.');
+      const restored = restoredItems.find((item) => isRecord(item) && item['title'] === names.task);
+      expect(isRecord(restored) ? restored['projectId'] : null).toBe(fixture.projectId);
     });
 
     test('cria a meta de fonte Projeto pela tela', async ({ page }) => {
-      test.fixme(
-        true,
-        'achado F2: o formulário de meta (apps/web/src/pages/goals/goal-form.tsx:741-743) só ' +
-          'oferece manual, hábito e finanças; não há a fonte "Projeto" nem o seletor de projeto, ' +
-          'então a meta do critério só pode ser criada pela API.',
-      );
+      const names = namesOf(viewport);
+      const fixture = await ensureProject(page, viewport);
+
       await page.goto('/metas/metas');
+      await expect(page.getByRole('heading', { level: 1, name: 'Metas e Hábitos' })).toBeVisible();
       await page.getByRole('button', { name: 'Nova meta' }).click();
       const dialog = page.getByRole('dialog', { name: 'Nova meta' });
+      await expect(dialog).toBeVisible();
+      await dialog.getByLabel('Título', { exact: true }).fill(names.goal);
       await dialog.getByLabel('Fonte do progresso', { exact: true }).selectOption('project');
+      await dialog.getByLabel('Projeto', { exact: true }).selectOption({ label: names.project });
+      await dialog.getByLabel('Valor inicial', { exact: true }).fill('0');
+      await dialog.getByLabel('Valor alvo', { exact: true }).fill('10');
+      await dialog.getByRole('button', { name: 'Salvar' }).click();
+      await expect(page.getByText('Meta criada').first()).toBeVisible();
+      await expect(dialog).toBeHidden();
+
+      const goalId = await goalIdByTitle(page, names.goal);
+      const goal = await apiGet(page, `/api/v1/goals/${goalId}`);
+      expect(goal['source']).toBe('project');
+      expect(goal['unit']).toBe('tarefas');
+      expect(goal['projectId']).toBe(fixture.projectId);
     });
   });
 }

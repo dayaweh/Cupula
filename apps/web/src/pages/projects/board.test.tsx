@@ -216,4 +216,23 @@ describe('quadro de projetos', () => {
     expect(await within(dialog).findByRole('region', { name: 'Status da cúpula' })).toBeVisible();
     expect(within(dialog).getByText('Em andamento — ativo')).toBeVisible();
   });
+
+  it('só oferece apagar projeto ao dono da cúpula', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    api.now = Date.now();
+    const casa = api.addCupola('Casa');
+    const statuses = api.projectStatuses.filter((item) => item.cupolaId === casa.id);
+    const active = statuses.find((item) => item.kind === 'active');
+    if (active === undefined) throw new Error('Status ativo ausente no fake.');
+    api.addProject('Reforma da cozinha', { cupolaId: casa.id, statusId: active.id });
+    for (const member of api.cupolaMembers) {
+      if (member.cupolaId === casa.id && member.deletedAt === null) member.role = 'viewer';
+    }
+    renderBoard(api, `/projetos?cupula=${casa.id}`);
+
+    await user.click(await screen.findByRole('button', { name: 'Ações de Reforma da cozinha' }));
+    expect(screen.getByRole('menuitem', { name: 'Mover para…' })).toBeVisible();
+    expect(screen.queryByRole('menuitem', { name: 'Apagar projeto' })).toBeNull();
+  });
 });

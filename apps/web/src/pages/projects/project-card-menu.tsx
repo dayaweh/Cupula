@@ -4,12 +4,14 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
   IconButton,
 } from '@cupula/ui';
-import { ArrowRight, MoreHorizontal, Pencil } from 'lucide-react';
+import { ArrowRight, MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { MoveProjectDialog } from './move-dialog.tsx';
+import { ProjectDeleteDialog } from './project-delete.tsx';
 
 /**
  * Menu do card do projeto (contrato da fase 6, seções 7.2 e 7.10): o mesmo destino para
@@ -23,11 +25,20 @@ export interface ProjectCardMenuProps {
   readonly statuses: readonly ProjectStatus[];
   readonly allowedKinds?: readonly ProjectStatus['kind'][];
   readonly onEdit?: (project: ProjectCard) => void;
+  /** Só o dono da cúpula apaga projeto (2.1); o menu nem oferece para os outros papéis. */
+  readonly canDelete?: boolean;
 }
 
-export function ProjectCardMenu({ project, statuses, allowedKinds, onEdit }: ProjectCardMenuProps) {
+export function ProjectCardMenu({
+  project,
+  statuses,
+  allowedKinds,
+  onEdit,
+  canDelete = false,
+}: ProjectCardMenuProps) {
   const t = useT();
   const [moving, setMoving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   return (
     <>
@@ -60,6 +71,20 @@ export function ProjectCardMenu({ project, statuses, allowedKinds, onEdit }: Pro
             <ArrowRight aria-hidden="true" />
             {t('projetos.card.moveTo')}
           </DropdownMenuItem>
+          {canDelete ? (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                tone="danger"
+                onSelect={() => {
+                  setDeleting(true);
+                }}
+              >
+                <Trash2 aria-hidden="true" />
+                {t('projetosAjustes.delete')}
+              </DropdownMenuItem>
+            </>
+          ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
       <MoveProjectDialog
@@ -69,6 +94,12 @@ export function ProjectCardMenu({ project, statuses, allowedKinds, onEdit }: Pro
         onOpenChange={(open) => {
           if (!open) setMoving(false);
         }}
+      />
+      <ProjectDeleteDialog
+        open={deleting}
+        projectId={project.id}
+        projectName={project.name}
+        onOpenChange={setDeleting}
       />
     </>
   );

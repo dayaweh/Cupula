@@ -4774,4 +4774,22 @@ export const ptBR = {
     upcomingItem: '{project} · {title}',
     paletteType: 'Projeto',
   },
+  projetosAjustes: {
+    delete: 'Apagar projeto',
+    deleteTitle: 'Apagar o projeto?',
+    deleteDescription:
+      'As tarefas de "{name}" voltam para Avulsas e a nota deixa a cúpula, sem ser apagada.',
+    deleteConfirm: 'Apagar projeto',
+    deleted: 'Projeto apagado',
+    undone: 'Projeto restaurado',
+    deleteFailed: 'Não foi possível apagar o projeto',
+    undoFailed: 'Não foi possível desfazer',
+    reopen: 'Reabrir {name}',
+  },
+  metasAjustes: {
+    project: 'Projeto',
+    projectPlaceholder: 'Escolha o projeto',
+    projectRequired: 'Escolha o projeto da meta.',
+    unitTasks: 'tarefas',
+  },
 } as const;
