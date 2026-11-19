@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   eventCreateInputSchema,
+  eventDetailSchema,
   eventDuplicateInputSchema,
   eventGetQueryInputSchema,
   eventListQueryInputSchema,
@@ -19,6 +20,7 @@ import {
 } from './index.ts';
 
 const ID = '01938f3e-7b2a-7c41-9d3e-5a1b2c3d4e5f';
+const OTHER_ID = '01938f3e-7b2a-7c41-9d3e-5a1b2c3d4e60';
 const DAY_MS = 24 * 60 * 60 * 1_000;
 const START = Date.UTC(2026, 10, 15, 12, 0);
 const END = START + 60 * 60 * 1_000;
@@ -363,5 +365,53 @@ describe('eventos — escrita com escopo e revisão (2.8 e 2.10)', () => {
     };
     expect(eventSummarySchema.safeParse(summary).success).toBe(true);
     expect(eventSummarySchema.safeParse({ ...summary, status: 'done' }).success).toBe(false);
+  });
+
+  it('o detalhe do bloco de tarefa traz taskId e taskOccurrenceAt só na saída (5.4)', () => {
+    const detail = {
+      id: ID,
+      calendarId: ID,
+      title: 'Trabalhar na reforma',
+      allDay: false,
+      startAt: START,
+      endAt: END,
+      startDate: null,
+      endDate: null,
+      timeZone: ZONE,
+      rrule: null,
+      status: 'confirmed',
+      revision: 1,
+      origin: 'local',
+      pageId: null,
+      createdAt: 1,
+      updatedAt: 1,
+      description: null,
+      location: null,
+      linkUrl: null,
+      travelMinutes: null,
+      reminderMinutes: null,
+      exceptions: [],
+    };
+    // Resposta antiga continua válida: os dois campos são opcionais.
+    expect(eventDetailSchema.safeParse(detail).success).toBe(true);
+    expect(
+      eventDetailSchema.parse({ ...detail, taskId: OTHER_ID, taskOccurrenceAt: START }),
+    ).toMatchObject({ taskId: OTHER_ID, taskOccurrenceAt: START });
+    expect(
+      eventDetailSchema.safeParse({ ...detail, taskId: 'tarefa', taskOccurrenceAt: START }).success,
+    ).toBe(false);
+    // A entrada genérica não cria o vínculo: só a rota de bloco preenche (5.4).
+    const create = {
+      calendarId: ID,
+      title: 'Bloco',
+      startAt: START,
+      endAt: END,
+      timeZone: ZONE,
+    };
+    expect(eventCreateInputSchema.safeParse(create).success).toBe(true);
+    expect(eventCreateInputSchema.safeParse({ ...create, taskId: OTHER_ID }).success).toBe(false);
+    expect(eventUpdateInputSchema.safeParse({ baseRevision: 1, taskId: OTHER_ID }).success).toBe(
+      false,
+    );
   });
 });

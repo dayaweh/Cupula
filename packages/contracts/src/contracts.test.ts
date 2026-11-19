@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ACTIVITY_ENTITY_TYPES,
   activityListQuerySchema,
   calendarSettingsSchema,
   changePasswordInputSchema,
@@ -19,7 +20,9 @@ import {
   notificationListQuerySchema,
   reminderCreateInputSchema,
   reminderListQuerySchema,
+  REMINDER_SOURCES,
   reminderSchema,
+  reminderSourceSchema,
   reminderUpdateInputSchema,
   searchQuerySchema,
   setTaggingsInputSchema,
@@ -30,6 +33,7 @@ import {
   tagUpdateInputSchema,
   timeOfDaySchema,
   timestampSchema,
+  isActivityEntityType,
 } from './index.ts';
 
 const ID = '01938f3e-7b2a-7c41-9d3e-5a1b2c3d4e5f';
@@ -280,6 +284,22 @@ describe('settings', () => {
 });
 
 describe('lembretes', () => {
+  it('a fonte do lembrete ganha project, no fim (fase 6, I5)', () => {
+    expect(REMINDER_SOURCES).toEqual([
+      'standalone',
+      'page',
+      'event',
+      'task',
+      'routine',
+      'habit',
+      'finance',
+      'project',
+    ]);
+    expect(reminderSourceSchema.safeParse('project').success).toBe(true);
+    expect(reminderSourceSchema.safeParse('project_milestone').success).toBe(false);
+    expect(reminderListQuerySchema.safeParse({ source: 'project' }).success).toBe(true);
+  });
+
   it('exige entityType e entityId juntos', () => {
     const base = { title: 'x', dueAt: 1 };
     expect(reminderCreateInputSchema.safeParse({ ...base, entityType: 'tag' }).success).toBe(false);
@@ -350,5 +370,68 @@ describe('erros', () => {
     expect(
       errorEnvelopeSchema.safeParse({ error: { code: 'whatever', message: 'x' } }).success,
     ).toBe(false);
+  });
+});
+
+describe('tetos da fase 6 e fonte escondível (5.7 e 3.2)', () => {
+  it('LIMITS ganha os tetos de projeto e a agenda sobe para sete fontes e seis ícones', () => {
+    expect(LIMITS).toMatchObject({
+      cupolaName: 80,
+      projectName: 120,
+      projectDescription: 280,
+      projectStatusName: 40,
+      cupolas: 20,
+      cupolaMembers: 20,
+      projectStatuses: 50,
+      projects: 200,
+      projectsPerCupola: 100,
+      projectMilestones: 50,
+      projectTasks: 1_000,
+      projectBlockMinutesMin: 5,
+      projectBlockMinutesMax: 480,
+      agendaSources: 7,
+      agendaIcons: 6,
+    });
+  });
+
+  it('a barra lateral aceita esconder Projetos, e continua recusando Hábitos', () => {
+    expect(
+      settingsPatchSchema.safeParse({ calendar: { hiddenSources: ['projects'] } }).success,
+    ).toBe(true);
+    expect(
+      settingsPatchSchema.safeParse({ calendar: { hiddenSources: ['projects', 'finance'] } })
+        .success,
+    ).toBe(true);
+    expect(settingsPatchSchema.safeParse({ calendar: { hiddenSources: ['habits'] } }).success).toBe(
+      false,
+    );
+  });
+});
+
+describe('atividade — tipos da fase 6 (3.4)', () => {
+  const types = [
+    'cupola',
+    'cupola_member',
+    'project',
+    'project_status',
+    'project_milestone',
+    'project_member_area',
+    'project_delete',
+    'project_status_delete',
+    'project_milestone_delete',
+    'project_status_order',
+    'project_note',
+    'project_area',
+    'cupola_delete',
+    'cupola_member_remove',
+  ];
+
+  it('os tipos novos entram na lista e continuam sem repetição', () => {
+    for (const type of types) {
+      expect(ACTIVITY_ENTITY_TYPES).toContain(type);
+      expect(isActivityEntityType(type)).toBe(true);
+    }
+    expect(new Set(ACTIVITY_ENTITY_TYPES).size).toBe(ACTIVITY_ENTITY_TYPES.length);
+    expect(isActivityEntityType('projeto')).toBe(false);
   });
 });

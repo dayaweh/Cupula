@@ -76,6 +76,22 @@ export const ACTIVITY_ENTITY_TYPES = [
   'finance_budget',
   'finance_import_batch',
   'finance_import_batch_edit',
+  // Projetos e cúpulas (fase 6, seção 3.4): entidade, marcos, áreas por membro e os tipos
+  // próprios de atividade que acompanham desfazer (apagar, reordenar, nota e área).
+  'cupola',
+  'cupola_member',
+  'project',
+  'project_status',
+  'project_milestone',
+  'project_member_area',
+  'project_delete',
+  'project_status_delete',
+  'project_milestone_delete',
+  'project_status_order',
+  'project_note',
+  'project_area',
+  'cupola_delete',
+  'cupola_member_remove',
 ] as const;
 export type ActivityEntityType = (typeof ACTIVITY_ENTITY_TYPES)[number];
 

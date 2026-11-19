@@ -173,6 +173,18 @@ describe('páginas: schemas da seção 5.1', () => {
     expect(pageListSchema.safeParse({ items: [summary()], nextCursor: null }).success).toBe(true);
   });
 
+  it('a nota de cúpula devolve cupolaId e myRole, e não existe notePrivate (5.6)', () => {
+    const parsed = pageDetailSchema.parse({ ...details(), cupolaId: OTHER_ID, myRole: 'editor' });
+    expect(parsed.cupolaId).toBe(OTHER_ID);
+    expect(parsed.myRole).toBe('editor');
+    // Página pessoal: cúpula nula e papel nulo.
+    const personal = pageDetailSchema.parse(details());
+    expect(personal.cupolaId).toBeNull();
+    expect(personal.myRole).toBeNull();
+    expect(pageDetailSchema.safeParse({ ...details(), myRole: 'admin' }).success).toBe(false);
+    expect('notePrivate' in pageDetailSchema.shape).toBe(false);
+  });
+
   it('o detalhe exige doc, revisão e ancestrais', () => {
     const base = summary();
     expect(pageDetailSchema.safeParse(base).success).toBe(false);

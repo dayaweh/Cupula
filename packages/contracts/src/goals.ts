@@ -21,7 +21,7 @@ export const goalKindSchema = z.enum(GOAL_KINDS);
 export type GoalKind = z.infer<typeof goalKindSchema>;
 
 /** Fonte do progresso. As fases 5 e 6 acrescentam valores sem mudar o resto (I10). */
-export const GOAL_SOURCES = ['manual', 'habit', 'finance'] as const;
+export const GOAL_SOURCES = ['manual', 'habit', 'finance', 'project'] as const;
 export const goalSourceSchema = z.enum(GOAL_SOURCES);
 export type GoalSource = z.infer<typeof goalSourceSchema>;
 
@@ -135,6 +135,7 @@ interface GoalCrossFields {
   readonly habitMetric?: GoalHabitMetric | null | undefined;
   readonly financeMetric?: GoalFinanceMetric | null | undefined;
   readonly financeAccountIds?: readonly string[] | null | undefined;
+  readonly projectId?: string | null | undefined;
   readonly startDay?: string | undefined;
   readonly dueDay?: string | null | undefined;
 }
@@ -232,6 +233,34 @@ function goalIssues(value: GoalCrossFields, creating: boolean): string[] {
     if (isFilled(value.financeAccountIds)) {
       issues.push('Só meta financeira tem contas ligadas.');
     }
+  } else if (source === 'project') {
+    // Meta de projeto é numérica, com unidade fixa "tarefas" (2.8 da fase 6).
+    if (value.kind !== undefined && value.kind !== 'numeric') {
+      issues.push('Meta de projeto só pode ser numérica.');
+    }
+    if (creating && !isFilled(value.projectId)) {
+      issues.push('Meta de projeto exige o projeto.');
+    }
+    if (isFilled(value.unit) && value.unit !== 'tarefas') {
+      issues.push('A unidade da meta de projeto é "tarefas".');
+    }
+    if (isFilled(value.habitId)) {
+      issues.push('Só meta alimentada por hábito tem hábito ligado.');
+    }
+    if (isFilled(value.habitMetric)) {
+      issues.push('Só meta alimentada por hábito tem métrica.');
+    }
+    if (isFilled(value.financeMetric)) {
+      issues.push('Só meta financeira tem métrica de finanças.');
+    }
+    if (isFilled(value.financeAccountIds)) {
+      issues.push('Só meta financeira tem contas ligadas.');
+    }
+  }
+
+  // O projeto só existe na fonte de projeto (2.8).
+  if (source !== undefined && source !== 'project' && isFilled(value.projectId)) {
+    issues.push('Só meta de projeto tem projeto ligado.');
   }
 
   if (value.startDay !== undefined && typeof value.dueDay === 'string') {
@@ -303,6 +332,12 @@ export const goalSchema = z.object({
   financeMetric: goalFinanceMetricSchema.nullable().default(null),
   /** Contas da fonte `finance`; lista vazia nas outras fontes (2.7 da fase 5). */
   financeAccountIds: z.array(idSchema).max(GOAL_FINANCE_ACCOUNTS_MAX).default([]),
+  /** Projeto da fonte `project`; nulo nas outras fontes (2.8 da fase 6). */
+  projectId: idSchema.nullable().default(null),
+  /** Verdadeiro quando o projeto ligado foi removido ou saiu do acesso (2.8). */
+  projectRemoved: z.boolean().default(false),
+  /** Verdadeiro quando o projeto foi cancelado e a meta congelou no `closed_at` (2.8). */
+  projectCancelled: z.boolean().default(false),
   startDay: daySchema,
   dueDay: daySchema.nullable(),
   completedAt: timestampSchema.nullable(),
@@ -384,6 +419,8 @@ export const goalCreateInputSchema = z
     /** Só com `source = finance`, que só aceita `numeric` (2.7 da fase 5). */
     financeMetric: goalFinanceMetricSchema.nullable().optional(),
     financeAccountIds: goalFinanceAccountIdsSchema.nullable().optional(),
+    /** Só com `source = project`, obrigatório na criação (2.8 da fase 6). */
+    projectId: idSchema.nullable().optional(),
     /** Primeiro dia da meta; o servidor usa hoje quando ausente (2.2). */
     startDay: goalStartDaySchema.optional(),
     dueDay: daySchema.nullable().optional(),
@@ -410,6 +447,7 @@ export const goalUpdateInputSchema = z
     habitMetric: goalHabitMetricSchema.nullable().optional(),
     financeMetric: goalFinanceMetricSchema.nullable().optional(),
     financeAccountIds: goalFinanceAccountIdsSchema.nullable().optional(),
+    projectId: idSchema.nullable().optional(),
     startDay: goalStartDaySchema.optional(),
     dueDay: daySchema.nullable().optional(),
     pageId: idSchema.nullable().optional(),

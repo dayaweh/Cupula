@@ -266,6 +266,13 @@ export const eventDetailSchema = eventSummarySchema.extend({
   externalUpdatedAt: timestampSchema.nullable().optional(),
   /** Id da série-mãe quando a linha é instância espelhada (fase 3, 2.8). */
   googleRecurringEventId: z.string().max(320).nullable().optional(),
+  /**
+   * Bloco de tempo de tarefa (fase 6, 2.7 e 5.4): `taskId` só aparece na saída — a entrada
+   * genérica nunca cria o vínculo — e `taskOccurrenceAt` é a ocorrência da tarefa no momento
+   * da criação. Opcionais para a resposta da fase 2 continuar válida.
+   */
+  taskId: idSchema.nullable().optional(),
+  taskOccurrenceAt: timestampSchema.nullable().optional(),
 });
 export type EventDetail = z.infer<typeof eventDetailSchema>;
 

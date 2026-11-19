@@ -11,6 +11,7 @@ import {
   timestampSchema,
 } from './common.ts';
 import { editorDocSchema } from './notes-doc.ts';
+import { cupolaRoleSchema } from './cupolas.ts';
 
 /**
  * Contratos das rotas de Anotações (contrato da fase 1, seções 3, 5 e 6.4).
@@ -117,6 +118,13 @@ export const pageDetailSchema = pageSummarySchema.extend({
   doc: editorDocSchema,
   revision: z.int().min(1),
   ancestors: z.array(pageAncestorSchema).max(MAX_PAGE_DEPTH),
+  /**
+   * Cúpula da nota (fase 6, 4.5): nulo em página pessoal; preenchido em nota de projeto.
+   * O papel de quem pediu vem junto para o editor decidir o que mostrar. Padrão nulo para
+   * a resposta da fase 1 continuar válida.
+   */
+  cupolaId: idSchema.nullable().default(null),
+  myRole: cupolaRoleSchema.nullable().default(null),
 });
 export type PageDetail = z.infer<typeof pageDetailSchema>;
 

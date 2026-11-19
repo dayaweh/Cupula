@@ -13,6 +13,7 @@ import {
   taskMoveInputSchema,
   taskPrioritySchema,
   taskSummarySchema,
+  taskTimeBlockInputSchema,
   taskTodaySchema,
   taskUpdateInputSchema,
 } from './index.ts';
@@ -55,7 +56,7 @@ describe('tarefas — entrada', () => {
     expect(taskCreateInputSchema.safeParse({ title: '  Ligar  ' }).success).toBe(true);
     expect(taskCreateInputSchema.safeParse({ title: '   ' }).success).toBe(false);
     expect(taskCreateInputSchema.safeParse({ title: 'a'.repeat(301) }).success).toBe(false);
-    expect(taskCreateInputSchema.safeParse({ title: 'Ligar', projectId: ID }).success).toBe(false);
+    expect(taskCreateInputSchema.safeParse({ title: 'Ligar', cupolaId: ID }).success).toBe(false);
   });
 
   it('no máximo um entre dueAt e dueDate', () => {
@@ -151,6 +152,10 @@ describe('tarefas — entrada', () => {
     expect(taskCompleteInputSchema.safeParse({ baseRevision: 1 }).success).toBe(true);
     expect(taskCompleteInputSchema.safeParse({}).success).toBe(false);
     expect(taskMoveInputSchema.safeParse({ beforeId: null, baseRevision: 1 }).success).toBe(true);
+    expect(
+      taskMoveInputSchema.safeParse({ beforeId: null, baseRevision: 1, milestoneId: OTHER_ID })
+        .success,
+    ).toBe(true);
     expect(taskMoveInputSchema.safeParse({ baseRevision: 1 }).success).toBe(false);
     expect(
       taskFromChecklistInputSchema.safeParse({ pageId: ID, blockId: OTHER_ID, text: 'Comprar pão' })
@@ -169,11 +174,82 @@ describe('tarefas — entrada', () => {
       false,
     );
   });
+
+  it('a tarefa do projeto leva projectId e milestoneId; a subtarefa não entra em projeto', () => {
+    expect(taskCreateInputSchema.safeParse({ title: 'x', projectId: ID }).success).toBe(true);
+    expect(
+      taskCreateInputSchema.safeParse({ title: 'x', projectId: ID, milestoneId: OTHER_ID }).success,
+    ).toBe(true);
+    // Marco só existe com projeto (2.6).
+    expect(taskCreateInputSchema.safeParse({ title: 'x', milestoneId: OTHER_ID }).success).toBe(
+      false,
+    );
+    // Subtarefa herda a leitura pelo pai e não é tarefa de projeto (2.4).
+    expect(
+      taskCreateInputSchema.safeParse({ title: 'x', parentId: ID, projectId: OTHER_ID }).success,
+    ).toBe(false);
+    expect(
+      taskCreateInputSchema.safeParse({ title: 'x', parentId: ID, milestoneId: OTHER_ID }).success,
+    ).toBe(false);
+    expect(
+      taskUpdateInputSchema.safeParse({ baseRevision: 1, projectId: ID, milestoneId: OTHER_ID })
+        .success,
+    ).toBe(true);
+    expect(
+      taskUpdateInputSchema.safeParse({ baseRevision: 1, parentId: ID, projectId: OTHER_ID })
+        .success,
+    ).toBe(false);
+    // Limpar projeto e marco é permitido.
+    expect(
+      taskUpdateInputSchema.safeParse({ baseRevision: 1, projectId: null, milestoneId: null })
+        .success,
+    ).toBe(true);
+  });
+
+  it('bloco de tempo: fim depois do início, de 5 a 480 minutos (2.7)', () => {
+    const start = 1_765_000_000_000;
+    const minute = 60_000;
+    expect(
+      taskTimeBlockInputSchema.safeParse({ startAt: start, endAt: start + 5 * minute }).success,
+    ).toBe(true);
+    expect(
+      taskTimeBlockInputSchema.safeParse({ startAt: start, endAt: start + 480 * minute }).success,
+    ).toBe(true);
+    expect(
+      taskTimeBlockInputSchema.safeParse({
+        startAt: start,
+        endAt: start + 30 * minute,
+        calendarId: ID,
+      }).success,
+    ).toBe(true);
+    expect(
+      taskTimeBlockInputSchema.safeParse({ startAt: start, endAt: start + 4 * minute }).success,
+    ).toBe(false);
+    expect(
+      taskTimeBlockInputSchema.safeParse({ startAt: start, endAt: start + 481 * minute }).success,
+    ).toBe(false);
+    expect(taskTimeBlockInputSchema.safeParse({ startAt: start, endAt: start }).success).toBe(
+      false,
+    );
+    expect(
+      taskTimeBlockInputSchema.safeParse({ startAt: start, endAt: start - minute }).success,
+    ).toBe(false);
+    // A entrada genérica de evento não cria bloco: o vínculo só vem da rota (5.4).
+    expect(
+      taskTimeBlockInputSchema.safeParse({ startAt: start, endAt: start + minute, taskId: ID })
+        .success,
+    ).toBe(false);
+  });
 });
 
 describe('tarefas — respostas', () => {
   it('resumo, lista e detalhe com subtarefas', () => {
     expect(taskSummarySchema.safeParse(summary).success).toBe(true);
+    // O resumo carrega o marco do projeto, nulo quando a tarefa é avulsa (2.6).
+    expect(taskSummarySchema.parse({ ...summary, milestoneId: OTHER_ID }).milestoneId).toBe(
+      OTHER_ID,
+    );
+    expect(taskSummarySchema.parse(summary).milestoneId).toBeUndefined();
     expect(taskSummarySchema.safeParse({ ...summary, status: 'waiting' }).success).toBe(false);
     expect(taskListSchema.safeParse({ items: [summary], nextCursor: null }).success).toBe(true);
     const detail = {

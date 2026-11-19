@@ -68,6 +68,34 @@ function dueIssues(value: {
   return [];
 }
 
+/**
+ * Regras de projeto da tarefa (fase 6, 2.4 e 2.6): subtarefa não entra em projeto, e marco
+ * só existe com projeto. Na edição parcial a coerência com o que já está gravado fica com o
+ * serviço; aqui só se recusa o que o próprio corpo já contradiz.
+ */
+function projectIssues(
+  value: {
+    parentId?: string | null | undefined;
+    projectId?: string | null | undefined;
+    milestoneId?: string | null | undefined;
+  },
+  creating: boolean,
+): string[] {
+  const issues: string[] = [];
+  const inProject =
+    (value.projectId !== undefined && value.projectId !== null) ||
+    (value.milestoneId !== undefined && value.milestoneId !== null);
+  if (typeof value.parentId === 'string' && inProject) {
+    issues.push('Subtarefa não entra em projeto.');
+  }
+  const milestone = value.milestoneId !== undefined && value.milestoneId !== null;
+  const hasProject = value.projectId !== undefined && value.projectId !== null;
+  if (milestone && !hasProject && (creating || value.projectId === null)) {
+    issues.push('Marco só existe com projeto.');
+  }
+  return issues;
+}
+
 /** Tarefa como as listas devolvem. */
 export const taskSummarySchema = z.object({
   id: idSchema,
@@ -83,8 +111,13 @@ export const taskSummarySchema = z.object({
   position: z.int(),
   pageId: idSchema.nullable(),
   lifeAreaId: idSchema.nullable(),
-  /** Reservado para a fase 6 (projetos), sem FK nesta fase. */
-  projectId: z.string().nullable(),
+  /** Projeto da tarefa (fase 6); nulo em tarefa avulsa. */
+  projectId: idSchema.nullable(),
+  /**
+   * Marco do projeto (fase 6, 2.6); opcional para a resposta da fase 2 continuar válida.
+   * Só existe junto de `projectId`.
+   */
+  milestoneId: idSchema.nullable().optional(),
   revision: z.int(),
   createdAt: timestampSchema,
   updatedAt: timestampSchema,
@@ -135,10 +168,16 @@ export const taskCreateInputSchema = z
     parentId: idSchema.nullable().optional(),
     pageId: idSchema.nullable().optional(),
     lifeAreaId: idSchema.nullable().optional(),
+    /** Projeto e marco da fase 6 (2.4 e 2.6). */
+    projectId: idSchema.nullable().optional(),
+    milestoneId: idSchema.nullable().optional(),
     tagIds: z.array(idSchema).max(LIMITS.tagIdsPerEntity).optional(),
   })
   .superRefine((value, ctx) => {
     for (const message of dueIssues(value)) {
+      ctx.addIssue({ code: 'custom', message });
+    }
+    for (const message of projectIssues(value, true)) {
       ctx.addIssue({ code: 'custom', message });
     }
   });
@@ -159,6 +198,8 @@ export const taskUpdateInputSchema = z
     parentId: idSchema.nullable().optional(),
     pageId: idSchema.nullable().optional(),
     lifeAreaId: idSchema.nullable().optional(),
+    projectId: idSchema.nullable().optional(),
+    milestoneId: idSchema.nullable().optional(),
     tagIds: z.array(idSchema).max(LIMITS.tagIdsPerEntity).optional(),
   })
   .superRefine((value, ctx) => {
@@ -168,6 +209,9 @@ export const taskUpdateInputSchema = z
       ctx.addIssue({ code: 'custom', message: 'Informe ao menos um campo.' });
     }
     for (const message of dueIssues(value)) {
+      ctx.addIssue({ code: 'custom', message });
+    }
+    for (const message of projectIssues(value, false)) {
       ctx.addIssue({ code: 'custom', message });
     }
   });
@@ -182,8 +226,38 @@ export type TaskCompleteInput = z.infer<typeof taskCompleteInputSchema>;
 export const taskMoveInputSchema = z.strictObject({
   beforeId: idSchema.nullable(),
   baseRevision: revisionSchema,
+  /** Troca de marco junto com a posição, numa escrita só (fase 6, 2.6). */
+  milestoneId: idSchema.nullable().optional(),
 });
 export type TaskMoveInput = z.infer<typeof taskMoveInputSchema>;
+
+/**
+ * `POST /tasks/:id/time-blocks` (fase 6, 2.7 e 5.4): bloco de tempo local ligado à tarefa.
+ * A duração é de 5 a 480 minutos e o fim vem depois do início; o mesmo dia **local** é
+ * conferido no serviço, que é quem conhece o fuso do usuário. `taskId` não entra: o vínculo
+ * só nasce nesta rota, nunca no `POST /events` genérico.
+ */
+export const taskTimeBlockInputSchema = z
+  .strictObject({
+    startAt: timestampSchema,
+    endAt: timestampSchema,
+    /** Calendário de destino; precisa ser local (6.4). */
+    calendarId: idSchema.optional(),
+  })
+  .superRefine((value, ctx) => {
+    const minutes = (value.endAt - value.startAt) / 60_000;
+    if (value.endAt <= value.startAt) {
+      ctx.addIssue({ code: 'custom', message: 'O fim do bloco precisa ser depois do início.' });
+      return;
+    }
+    if (minutes < LIMITS.projectBlockMinutesMin || minutes > LIMITS.projectBlockMinutesMax) {
+      ctx.addIssue({
+        code: 'custom',
+        message: `O bloco precisa durar de ${String(LIMITS.projectBlockMinutesMin)} a ${String(LIMITS.projectBlockMinutesMax)} minutos.`,
+      });
+    }
+  });
+export type TaskTimeBlockInput = z.infer<typeof taskTimeBlockInputSchema>;
 
 /** `PUT /tasks/:id/page`: liga ou desliga a nota da tarefa (2.13). */
 export const taskLinkPageInputSchema = z.strictObject({

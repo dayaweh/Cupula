@@ -27,3 +27,5 @@ export * from './money.ts';
 export * from './life-wheel.ts';
 export * from './agenda.ts';
 export * from './google.ts';
+export * from './cupolas.ts';
+export * from './projects.ts';

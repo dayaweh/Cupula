@@ -30,6 +30,7 @@ describe('feed da agenda — listas fechadas', () => {
       'reminders',
       'habits',
       'finance',
+      'projects',
     ]);
     expect(AGENDA_ICONS).toEqual([
       'calendar-days',
@@ -37,8 +38,17 @@ describe('feed da agenda — listas fechadas', () => {
       'list-checks',
       'alarm-clock',
       'wallet',
+      'folder-kanban',
     ]);
-    expect(AGENDA_KINDS).toEqual(['event', 'task', 'routine', 'reminder', 'habit', 'bill']);
+    expect(AGENDA_KINDS).toEqual([
+      'event',
+      'task',
+      'routine',
+      'reminder',
+      'habit',
+      'bill',
+      'project',
+    ]);
     expect(AGENDA_LIMITS).toMatchObject({
       windowDays: 62,
       items: 1_000,
@@ -201,6 +211,58 @@ describe('ocorrência do feed (5.1)', () => {
     ).toBe(false);
   });
 
+  it('marcador de projeto (fase 6, I2): prazo ou marco com meta de projeto', () => {
+    const deadline = {
+      ...occurrence,
+      kind: 'project',
+      icon: 'folder-kanban',
+      title: 'Reforma da cozinha',
+      allDay: true,
+      meta: { projectId: ID, projectName: 'Reforma da cozinha', projectItem: 'deadline' },
+    };
+    expect(agendaOccurrenceSchema.safeParse(deadline).success).toBe(true);
+    expect(
+      agendaOccurrenceSchema.safeParse({
+        ...deadline,
+        meta: {
+          projectId: ID,
+          projectName: 'Reforma',
+          milestoneId: OTHER_ID,
+          projectItem: 'milestone',
+        },
+      }).success,
+    ).toBe(true);
+    expect(
+      agendaOccurrenceSchema.safeParse({
+        ...deadline,
+        meta: { projectId: ID, projectName: 'Reforma', projectItem: 'start' },
+      }).success,
+    ).toBe(false);
+    // Tarefa com projeto leva a paleta e o nome do projeto no `meta` (2.7).
+    expect(
+      agendaOccurrenceSchema.safeParse({
+        ...occurrence,
+        kind: 'task',
+        icon: 'square-check',
+        palette: 'teal',
+        meta: {
+          taskId: ID,
+          status: 'open',
+          projectId: OTHER_ID,
+          projectName: 'Reforma da cozinha',
+          projectPalette: 'teal',
+        },
+      }).success,
+    ).toBe(true);
+    expect(
+      agendaOccurrenceSchema.safeParse({
+        ...occurrence,
+        kind: 'task',
+        meta: { taskId: ID, projectId: OTHER_ID, projectPalette: '#1f6feb' },
+      }).success,
+    ).toBe(false);
+  });
+
   it('o feed tem teto de itens e marca truncamento', () => {
     expect(
       agendaFeedSchema.safeParse({ items: [occurrence], truncated: false, nextCursor: null })
@@ -243,6 +305,18 @@ describe('fontes do feed (5.1)', () => {
         label: 'Finanças',
         icon: 'wallet',
       }).success,
+    ).toBe(true);
+    // Fase 6: "Projetos" entra no feed com o item `project` (I2).
+    expect(
+      agendaSourceSchema.safeParse({
+        ...source,
+        id: 'projects',
+        label: 'Projetos',
+        icon: 'folder-kanban',
+      }).success,
+    ).toBe(true);
+    expect(
+      agendaFeedQuerySchema.safeParse({ from: FROM, to: TO, sources: 'projects' }).success,
     ).toBe(true);
   });
 });

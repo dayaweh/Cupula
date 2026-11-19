@@ -83,7 +83,7 @@ const checkin = {
 describe('metas — listas fechadas', () => {
   it('tipo, fonte, métrica e status são os do contrato', () => {
     expect(GOAL_KINDS).toEqual(['numeric', 'boolean', 'milestones']);
-    expect(GOAL_SOURCES).toEqual(['manual', 'habit', 'finance']);
+    expect(GOAL_SOURCES).toEqual(['manual', 'habit', 'finance', 'project']);
     expect(GOAL_HABIT_METRICS).toEqual(['sum', 'days']);
     expect(GOAL_FINANCE_METRICS).toEqual(['balance', 'saved']);
     expect(GOAL_STATUSES).toEqual(['on_track', 'behind', 'completed', 'no_due']);
@@ -581,5 +581,75 @@ describe('metas — fonte financeira (fase 5, 2.7)', () => {
     expect(parsed.financeAccountWarning).toBe(false);
     expect(parsed.financeMetric).toBeNull();
     expect(parsed.financeAccountIds).toEqual([]);
+  });
+});
+
+describe('metas — fonte de projeto (fase 6, 2.8)', () => {
+  const projectGoal = {
+    title: 'Concluir 10 tarefas da Reforma',
+    kind: 'numeric',
+    unit: 'tarefas',
+    startValue: 0,
+    targetValue: 10,
+    source: 'project',
+    projectId: ID,
+  };
+
+  it('a lista de fontes ganha project, no fim', () => {
+    expect(GOAL_SOURCES).toEqual(['manual', 'habit', 'finance', 'project']);
+    expect(goalCreateInputSchema.safeParse(projectGoal).success).toBe(true);
+  });
+
+  it('meta de projeto exige o projeto, é numérica e a unidade é "tarefas"', () => {
+    const withoutProject: Record<string, unknown> = { ...projectGoal };
+    delete withoutProject['projectId'];
+    expect(goalCreateInputSchema.safeParse(withoutProject).success).toBe(false);
+    expect(goalCreateInputSchema.safeParse({ ...projectGoal, kind: 'milestones' }).success).toBe(
+      false,
+    );
+    expect(goalCreateInputSchema.safeParse({ ...projectGoal, kind: 'boolean' }).success).toBe(
+      false,
+    );
+    expect(goalCreateInputSchema.safeParse({ ...projectGoal, unit: 'páginas' }).success).toBe(
+      false,
+    );
+    expect(goalCreateInputSchema.safeParse({ ...projectGoal, unit: null }).success).toBe(true);
+    // Projeto só existe na fonte de projeto.
+    expect(goalCreateInputSchema.safeParse({ ...numeric, projectId: ID }).success).toBe(false);
+    expect(
+      goalCreateInputSchema.safeParse({
+        title: 'Ler',
+        kind: 'numeric',
+        startValue: 0,
+        targetValue: 10,
+        source: 'habit',
+        habitId: OTHER_ID,
+        habitMetric: 'sum',
+        projectId: ID,
+      }).success,
+    ).toBe(false);
+  });
+
+  it('a edição aceita o projeto e não inventa as regras da criação', () => {
+    expect(goalUpdateInputSchema.safeParse({ baseRevision: 1, projectId: ID }).success).toBe(true);
+    expect(
+      goalUpdateInputSchema.safeParse({ baseRevision: 1, source: 'project', projectId: ID })
+        .success,
+    ).toBe(true);
+    // Sem a fonte no corpo, o serviço confere a coerência com o que já está gravado.
+    expect(goalUpdateInputSchema.safeParse({ baseRevision: 1, source: 'project' }).success).toBe(
+      true,
+    );
+  });
+
+  it('a saída traz projectId e as flags com padrão de resposta antiga', () => {
+    const parsed = goalSchema.parse(goal);
+    expect(parsed.projectId).toBeNull();
+    expect(parsed.projectRemoved).toBe(false);
+    expect(parsed.projectCancelled).toBe(false);
+    expect(goalSchema.parse({ ...goal, projectId: ID }).projectId).toBe(ID);
+    expect(goalSchema.safeParse({ ...goal, projectId: ID, projectCancelled: 'sim' }).success).toBe(
+      false,
+    );
   });
 });

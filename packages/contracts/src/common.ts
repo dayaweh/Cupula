@@ -71,8 +71,8 @@ export const LIMITS = Object.freeze({
   agendaItems: 1_000,
   agendaItemsPerSource: 400,
   /** Fontes do feed (`AGENDA_SOURCE_IDS`) e ícones (`AGENDA_ICONS`). */
-  agendaSources: 6,
-  agendaIcons: 5,
+  agendaSources: 7,
+  agendaIcons: 6,
   taskTitle: 300,
   taskNotes: 10_000,
   /** Tarefas vivas por usuário (`assertBelowLimit`, 4.4). */
@@ -158,6 +158,25 @@ export const LIMITS = Object.freeze({
   financeCategoryName: 60,
   /** Nota do lançamento (2.3); maior que a nota de meta e de check-in. */
   financeNote: 1_000,
+
+  // Fase 6 — projetos e cúpulas (contrato da fase 6, seção 5.7).
+  /** Nome da cúpula, do projeto, da descrição curta e do status. */
+  cupolaName: 80,
+  projectName: 120,
+  projectDescription: 280,
+  projectStatusName: 40,
+  /** Listas curtas, sem paginação: o serviço recusa criar além do teto. */
+  cupolas: 20,
+  cupolaMembers: 20,
+  projectStatuses: 50,
+  projects: 200,
+  projectsPerCupola: 100,
+  projectMilestones: 50,
+  /** Tarefas de primeiro nível por projeto. */
+  projectTasks: 1_000,
+  /** Duração de um bloco de tempo ligado a tarefa, em minutos (2.7). */
+  projectBlockMinutesMin: 5,
+  projectBlockMinutesMax: 480,
 });
 
 /** Lista de um dia da semana: 0 = domingo, como `Date#getUTCDay`. */

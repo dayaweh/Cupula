@@ -29,6 +29,7 @@ export const AGENDA_SOURCE_IDS = [
   'reminders',
   'habits',
   'finance',
+  'projects',
 ] as const;
 export const agendaSourceIdSchema = z.enum(AGENDA_SOURCE_IDS);
 export type AgendaSourceId = z.infer<typeof agendaSourceIdSchema>;
@@ -39,11 +40,20 @@ export const AGENDA_ICONS = [
   'list-checks',
   'alarm-clock',
   'wallet',
+  'folder-kanban',
 ] as const;
 export const agendaIconSchema = z.enum(AGENDA_ICONS);
 export type AgendaIconName = z.infer<typeof agendaIconSchema>;
 
-export const AGENDA_KINDS = ['event', 'task', 'routine', 'reminder', 'habit', 'bill'] as const;
+export const AGENDA_KINDS = [
+  'event',
+  'task',
+  'routine',
+  'reminder',
+  'habit',
+  'bill',
+  'project',
+] as const;
 export const agendaKindSchema = z.enum(AGENDA_KINDS);
 export type AgendaKind = z.infer<typeof agendaKindSchema>;
 
@@ -145,6 +155,16 @@ export const agendaOccurrenceMetaSchema = z.object({
   amountCents: positiveCentsSchema.optional(),
   /** Receita ou despesa do lançamento previsto; não é o `kind` da ocorrência. */
   kind: financeCategoryKindSchema.optional(),
+  /**
+   * Item de projeto (fase 6, I2): o marcador de prazo/marco leva o projeto, o nome, o marco
+   * quando houver e qual dos dois itens é. A tarefa com projeto leva o nome e a paleta do
+   * projeto para o chip mostrar a cor certa sem consultar outra fonte.
+   */
+  projectId: idSchema.optional(),
+  projectName: z.string().max(LIMITS.projectName).optional(),
+  milestoneId: idSchema.optional(),
+  projectItem: z.enum(['deadline', 'milestone']).optional(),
+  projectPalette: calendarPaletteSchema.optional(),
   /**
    * Quem manda no registro: `local` ou `google` (fase 3, 5.2). Só o provedor de eventos
    * preenche; o front trata ausente como `local`, então o feed da fase 2 não muda.
