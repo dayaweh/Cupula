@@ -4729,4 +4729,49 @@ export const ptBR = {
       createFailed: 'Não foi possível criar a tarefa',
     },
   },
+
+  // Fase 6, pista D5: painel "Tarefas para agendar" e diálogo do bloco de tempo do calendário
+  // (contrato 2.7 e 7.7). Bloco próprio, sem tocar nas chaves das outras pistas.
+  projetosCalendario: {
+    itemProject: 'projeto {name}',
+    panel: {
+      title: 'Tarefas para agendar',
+      hint: 'Arraste para a grade ou use "Agendar bloco…".',
+      empty: 'Nenhuma tarefa aberta para agendar.',
+      loading: 'Carregando tarefas para agendar',
+      error: 'As tarefas para agendar não carregaram',
+      retry: 'Tentar de novo',
+      schedule: 'Agendar bloco…',
+      scheduleLabel: 'Agendar bloco: {title}',
+      dragHint: 'Arraste a tarefa para um horário da grade.',
+    },
+    block: {
+      title: 'Agendar bloco',
+      description: 'O bloco fica num calendário local e não vai ao Google.',
+      task: 'Tarefa',
+      day: 'Dia',
+      start: 'Início',
+      duration: 'Duração (minutos)',
+      durationHint: 'De 5 a 480 minutos.',
+      calendar: 'Calendário',
+      localOnly: 'Só calendários locais.',
+      invalidDay: 'Informe um dia e um horário válidos.',
+      invalidDuration: 'A duração precisa ficar entre 5 e 480 minutos.',
+      invalidCalendar: 'Escolha um calendário local.',
+      created: 'Bloco criado',
+      failed: 'Não deu para criar o bloco',
+    },
+  },
+
+  projetosInicio: {
+    seeAll: 'Ver todos os projetos',
+    activeTitle: 'Em andamento',
+    upcomingTitle: 'Próximos prazos e marcos',
+    loading: 'Carregando os projetos',
+    errorTitle: 'Os projetos não carregaram',
+    deadline: 'Prazo',
+    milestone: 'Marco',
+    upcomingItem: '{project} · {title}',
+    paletteType: 'Projeto',
+  },
 } as const;

@@ -6,6 +6,7 @@ import {
   AlarmClock,
   CalendarDays,
   FileText,
+  FolderKanban,
   History,
   Landmark,
   ListChecks,
@@ -74,7 +75,7 @@ function hitDestination(hit: SearchHit): string | null {
       ? `/calendario?evento=${id}`
       : `/calendario?evento=${id}&data=${hit.day}`;
   }
-  if (hit.entityType === 'task') return `/calendario/tarefas?tarefa=${id}`;
+  if (hit.entityType === 'task') return `/projetos/tarefas?tarefa=${id}`;
   if (hit.entityType === 'routine') {
     return `/calendario/rotinas?rotina=${id}&dia=${hit.day ?? todayKeyNow()}`;
   }
@@ -89,6 +90,8 @@ function hitDestination(hit: SearchHit): string | null {
   if (hit.entityType === 'finance_account') return `/financas/contas/${id}`;
   if (hit.entityType === 'finance_transaction') return `/financas/lancamentos?lancamento=${id}`;
   if (hit.entityType === 'finance_recurrence') return '/financas/recorrencias';
+  // Fase 6 (I8): o projeto abre o detalhe; a tarefa entra pela visão Tarefas (2.10).
+  if (hit.entityType === 'project') return `/projetos/${id}`;
   // Arquivos (e qualquer tipo novo) não têm tela: melhor não navegar do que cair no Início.
   return null;
 }
@@ -104,6 +107,7 @@ function hitIcon(hit: SearchHit) {
   if (hit.entityType === 'finance_account') return <Landmark aria-hidden="true" />;
   if (hit.entityType === 'finance_transaction') return <ReceiptText aria-hidden="true" />;
   if (hit.entityType === 'finance_recurrence') return <Repeat aria-hidden="true" />;
+  if (hit.entityType === 'project') return <FolderKanban aria-hidden="true" />;
   return <FileText aria-hidden="true" />;
 }
 
@@ -128,6 +132,8 @@ function hitTypeLabel(hit: SearchHit, t: Translate): string {
       return t('palette.hitTypes.financeTransaction');
     case 'finance_recurrence':
       return t('palette.hitTypes.financeRecurrence');
+    case 'project':
+      return t('projetosInicio.paletteType');
     default:
       return t('palette.hitTypes.item');
   }

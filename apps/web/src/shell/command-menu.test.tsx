@@ -78,7 +78,7 @@ describe('paleta: destino por tipo da busca (I8)', () => {
     expect(router.state.location.search).toBe('?evento=00000000-0000-7000-8000-0000000000e5');
   });
 
-  it('tarefa abre a aba de tarefas com o id no endereço', async () => {
+  it('tarefa abre a visão Tarefas de Projetos com o id no endereço (2.10 e 7.6)', async () => {
     const { user, option, router } = await openPaletteWith({
       entityType: 'task',
       entityId: '00000000-0000-7000-8000-0000000000e2',
@@ -89,7 +89,7 @@ describe('paleta: destino por tipo da busca (I8)', () => {
 
     await waitFor(
       () => {
-        expect(router.state.location.pathname).toBe('/calendario/tarefas');
+        expect(router.state.location.pathname).toBe('/projetos/tarefas');
       },
       { timeout: 10_000 },
     );
@@ -246,6 +246,42 @@ describe('paleta: destino por tipo da busca (I8)', () => {
     await waitFor(
       () => {
         expect(router.state.location.pathname).toBe('/financas/recorrencias');
+      },
+      { timeout: 10_000 },
+    );
+  });
+
+  it('projeto abre o detalhe do projeto (I8 e 7.9)', async () => {
+    const { user, option, router } = await openPaletteWith({
+      entityType: 'project',
+      entityId: '00000000-0000-7000-8000-0000000000a6',
+      title: 'Reforma da cozinha',
+    });
+    expect(within(option).getByText('Projeto')).toBeInTheDocument();
+    await user.keyboard('{Enter}');
+
+    await waitFor(
+      () => {
+        expect(router.state.location.pathname).toBe(
+          '/projetos/00000000-0000-7000-8000-0000000000a6',
+        );
+      },
+      { timeout: 10_000 },
+    );
+  });
+
+  it('comando "Projetos" abre o quadro (7.9)', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const { router } = renderApp('/', { api });
+
+    await user.keyboard('{Control>}k{/Control}');
+    const option = await screen.findByRole('option', { name: /^Projetos$/ });
+    await user.click(option);
+
+    await waitFor(
+      () => {
+        expect(router.state.location.pathname).toBe('/projetos');
       },
       { timeout: 10_000 },
     );
