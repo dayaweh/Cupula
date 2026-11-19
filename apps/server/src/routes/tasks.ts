@@ -2,6 +2,7 @@ import { createRoute } from '@hono/zod-openapi';
 import { z } from 'zod';
 import {
   daySchema,
+  eventDetailSchema,
   idParamsSchema,
   taskCompleteInputSchema,
   taskCompleteResultSchema,
@@ -14,6 +15,7 @@ import {
   taskListSchema,
   taskMoveInputSchema,
   taskSummarySchema,
+  taskTimeBlockInputSchema,
   taskTodaySchema,
   taskUpdateInputSchema,
 } from '@cupula/contracts';
@@ -157,6 +159,23 @@ const taskDelete = createRoute({
   },
 });
 
+/**
+ * `POST /tasks/:id/time-blocks` (2.7 e 5.4): o único caminho que cria o vínculo
+ * `events.task_id`. O bloco é sempre de um calendário **local**; o serviço recusa calendário
+ * de origem Google, dia inteiro, `rrule` e duração fora de 5–480 minutos (6.4).
+ */
+const taskTimeBlock = createRoute({
+  method: 'post',
+  path: '/api/v1/tasks/{id}/time-blocks',
+  tags,
+  summary: 'Cria um bloco de tempo local ligado à tarefa (5 a 480 minutos, mesmo dia local)',
+  request: { params: idParamsSchema, body: jsonBody(taskTimeBlockInputSchema) },
+  responses: {
+    201: jsonContent(eventDetailSchema, 'Bloco de tempo criado.'),
+    default: errorResponse,
+  },
+});
+
 /** Registro das rotas de tarefas, na ordem do contrato (estáticas antes de `{id}`). */
 export function registerTaskRoutes(app: App, { vault }: RouteDeps): void {
   app.openapi(taskList, (c) =>
@@ -210,6 +229,17 @@ export function registerTaskRoutes(app: App, { vault }: RouteDeps): void {
     c.json(
       vault.services.tasks.linkPage(ctxOf(c, vault), c.req.valid('param').id, c.req.valid('json')),
       200,
+    ),
+  );
+  // O bloco de tempo nasce por aqui e nunca pelo `POST /events` genérico (5.4).
+  app.openapi(taskTimeBlock, (c) =>
+    c.json(
+      vault.services.tasks.createTimeBlock(
+        ctxOf(c, vault),
+        c.req.valid('param').id,
+        c.req.valid('json'),
+      ),
+      201,
     ),
   );
   app.openapi(taskDelete, (c) => {

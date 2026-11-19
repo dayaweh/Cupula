@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { formatDay } from '@cupula/domain';
+import { dayStartMs, formatDay } from '@cupula/domain';
 import {
   API,
   PASSWORD,
@@ -423,6 +423,101 @@ describe('S6: tarefa, nota e área de outro usuário dão 404', () => {
       (await call(signed.app, `${API}/tasks?pageId=${foreign.pageId}`, { cookie: signed.cookie }))
         .status,
     ).toBe(404);
+  });
+});
+
+describe('bloco de tempo da tarefa (2.7 e 5.4)', () => {
+  it('cria bloco local ligado à tarefa, aparece no detalhe do evento e some com a tarefa', async () => {
+    const signed = await signedIn();
+    const space = await call(signed.app, `${API}/cupolas`, {
+      cookie: signed.cookie,
+      json: { name: 'Casa' },
+    });
+    const cupolaId = text((await readJson(space)).id);
+    const project = await call(signed.app, `${API}/projects`, {
+      cookie: signed.cookie,
+      json: { cupolaId, name: 'Reforma' },
+    });
+    const projectId = text((await readJson(project)).id);
+    const task = await createTask(signed, {
+      title: 'Pintar parede',
+      projectId,
+      estimateMinutes: 60,
+    });
+    const taskId = text(task.id);
+
+    const startAt = dayStartMs(dayOffset(1), TIME_ZONE) + 14 * 3_600_000;
+    const endAt = startAt + 60 * 60_000;
+    const response = await call(signed.app, `${API}/tasks/${taskId}/time-blocks`, {
+      cookie: signed.cookie,
+      json: { startAt, endAt },
+    });
+    expect(response.status).toBe(201);
+    const block = await readJson(response);
+    const blockId = text(block.id);
+    // Bloco é evento local, sem dia inteiro e sem repetição (2.7); o título é o da tarefa.
+    expect(block).toMatchObject({
+      id: blockId,
+      taskId,
+      title: 'Pintar parede',
+      startAt,
+      endAt,
+      allDay: false,
+      rrule: null,
+      origin: 'local',
+    });
+
+    // `taskId` e a ocorrência só aparecem no detalhe do evento (5.4).
+    const eventDetail = await readJson(
+      await call(signed.app, `${API}/events/${blockId}`, { cookie: signed.cookie }),
+    );
+    expect(eventDetail).toMatchObject({ id: blockId, taskId, taskOccurrenceAt: null });
+
+    // Duração fora de 5–480 minutos é recusada com 400 (6.4).
+    const tooLong = await call(signed.app, `${API}/tasks/${taskId}/time-blocks`, {
+      cookie: signed.cookie,
+      json: { startAt, endAt: startAt + 600 * 60_000 },
+    });
+    expect(tooLong.status).toBe(400);
+    expect((await readError(tooLong)).code).toBe('validation_error');
+
+    // Apagar a tarefa apaga o bloco na mesma transação (2.7).
+    expect(
+      (
+        await call(signed.app, `${API}/tasks/${taskId}`, {
+          method: 'DELETE',
+          cookie: signed.cookie,
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (await call(signed.app, `${API}/events/${blockId}`, { cookie: signed.cookie })).status,
+    ).toBe(404);
+  });
+
+  it('o POST /events genérico não aceita `taskId`', async () => {
+    const signed = await signedIn();
+    const task = await createTask(signed, { title: 'Pintar parede' });
+    const calendarId = text(
+      (await readItems(await call(signed.app, `${API}/calendars`, { cookie: signed.cookie })))[0]
+        ?.id,
+    );
+    const startAt = dayStartMs(dayOffset(1), TIME_ZONE) + 14 * 3_600_000;
+    const response = await call(signed.app, `${API}/events`, {
+      cookie: signed.cookie,
+      json: {
+        calendarId,
+        title: 'Bloco forjado',
+        allDay: false,
+        startAt,
+        endAt: startAt + 60 * 60_000,
+        timeZone: TIME_ZONE,
+        taskId: text(task.id),
+      },
+    });
+    // O schema de entrada genérico é fechado: o vínculo só nasce na rota de bloco (5.4).
+    expect(response.status).toBe(400);
+    expect((await readError(response)).code).toBe('validation_error');
   });
 });
 

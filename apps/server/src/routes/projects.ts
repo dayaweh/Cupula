@@ -22,6 +22,8 @@ import {
   projectStatusOrderInputSchema,
   projectStatusSchema,
   projectStatusUpdateInputSchema,
+  projectTaskPageSchema,
+  projectTasksQuerySchema,
   projectTasksSchema,
   projectUpdateInputSchema,
 } from '@cupula/contracts';
@@ -181,6 +183,21 @@ const projectOverview = createRoute({
   },
 });
 
+const projectTaskList = createRoute({
+  method: 'get',
+  path: '/api/v1/projects/tasks',
+  tags,
+  summary: 'Visão "Tarefas": todas as tarefas visíveis, por projeto e com "Avulsas" no fim',
+  description:
+    'Sem `cupolaId`, vale todas as cúpulas acessíveis (o workspace). Paginada por cursor, com ' +
+    'a ordem do grupo (projeto) e a posição da tarefa; "Avulsas" fecha a lista (2.10 e 5.3).',
+  request: { query: projectTasksQuerySchema },
+  responses: {
+    200: jsonContent(projectTaskPageSchema, 'Página de tarefas da visão.'),
+    default: errorResponse,
+  },
+});
+
 const projectTasks = createRoute({
   method: 'get',
   path: '/api/v1/projects/{id}/tasks',
@@ -296,27 +313,20 @@ export function registerProjectRoutes(app: App, { vault }: RouteDeps): void {
   app.openapi(statusDelete, (c) => {
     const ctx = ctxOf(c, vault);
     const statusId = c.req.valid('param').id;
-    // A rota não recebe `cupolaId` (5.2) e o domínio não expõe status por id: descobrimos a
-    // cúpula dona pela lista pública, para devolver os status restantes da mesma cúpula.
-    const cupolaId = vault.services.cupolas
-      .list(ctx)
-      .items.find((cupola) =>
-        vault.services.projectStatuses
-          .list(ctx, cupola.id)
-          .items.some((status) => status.id === statusId),
-      )?.id;
+    // O status diz a própria cúpula (5.2); não há mais varredura de `cupolas.list` aqui.
+    const status = vault.services.projectStatuses.get(ctx, statusId);
     vault.services.projectStatuses.remove(ctx, statusId, c.req.valid('query').moveTo ?? null);
-    return c.json(
-      cupolaId === undefined
-        ? vault.services.projectStatuses.list(ctx)
-        : vault.services.projectStatuses.list(ctx, cupolaId),
-      200,
-    );
+    return c.json(vault.services.projectStatuses.list(ctx, status.cupolaId), 200);
   });
 
   // `/projects/overview` antes de `/projects/{id}`: `overview` não é um id.
   app.openapi(projectOverview, (c) =>
     c.json(vault.services.projects.overview(ctxOf(c, vault)), 200),
+  );
+
+  // `/projects/tasks` também é estática e vem antes de `/projects/{id}` (5.3).
+  app.openapi(projectTaskList, (c) =>
+    c.json(vault.services.projects.allTasks(ctxOf(c, vault), c.req.valid('query')), 200),
   );
 
   app.openapi(projectGet, (c) =>

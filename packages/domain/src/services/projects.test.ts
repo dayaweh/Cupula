@@ -1126,3 +1126,114 @@ describe('matriz de papéis do projeto (6.2)', () => {
     ).toThrow(NotFoundError);
   });
 });
+
+describe('visão "Tarefas" de /projetos (2.10 e 5.3)', () => {
+  it('agrupa por projeto com "Avulsas" no fim e pagina por cursor sem repetir', () => {
+    const space = casa();
+    const other = cupolas.create(ctx, { name: 'Família' });
+    const reforma = projects.create(ctx, { cupolaId: space.id, name: 'Reforma' });
+    const viagem = projects.create(ctx, { cupolaId: other.id, name: 'Viagem' });
+    const maria = syntheticUser('Maria');
+    cupolas.addMember(ctx, space.id, maria, 'viewer');
+
+    const own = seedTask({ title: 'Avulsa minha' });
+    const first = seedTask({ title: 'Comprar tinta', projectId: reforma.id, position: 0 });
+    const second = seedTask({
+      userId: maria,
+      title: 'Pintar parede',
+      projectId: reforma.id,
+      position: 1,
+    });
+    const travel = seedTask({ title: 'Reservar hotel', projectId: viagem.id });
+    // Tarefa avulsa de outra pessoa não entra na visão de quem pediu (2.4).
+    seedTask({ userId: maria, title: 'Avulsa da Maria' });
+
+    const all = projects.allTasks(ctx, { limit: 100 }).items;
+    expect(all.map((item) => item.id).sort()).toEqual([own, first, second, travel].sort());
+
+    // Cada grupo é contíguo e "Avulsas" fecha a lista (5.3).
+    const groups = all.map((item) => item.projectId);
+    const runs = groups.filter((value, index) => value !== groups[index - 1]);
+    expect(new Set(runs).size).toBe(runs.length);
+    expect(groups.at(-1)).toBeNull();
+    expect(all.at(-1)?.title).toBe('Avulsa minha');
+
+    // Nome e paleta do projeto acompanham a tarefa; Avulsas vem nulo.
+    const byId = new Map(all.map((item) => [item.id, item]));
+    expect(byId.get(first)).toMatchObject({
+      projectName: 'Reforma',
+      projectPalette: reforma.palette,
+      projectId: reforma.id,
+    });
+    expect(byId.get(travel)).toMatchObject({
+      projectName: 'Viagem',
+      projectPalette: viagem.palette,
+    });
+    expect(byId.get(own)).toMatchObject({
+      projectId: null,
+      projectName: null,
+      projectPalette: null,
+    });
+
+    // Cursor: duas páginas de dois itens dão a lista inteira, uma vez cada.
+    const firstPage = projects.allTasks(ctx, { limit: 2 });
+    expect(firstPage.items).toHaveLength(2);
+    const cursor = firstPage.nextCursor;
+    if (cursor === null) {
+      throw new Error('faltou o cursor da primeira página');
+    }
+    const secondPage = projects.allTasks(ctx, { limit: 2, cursor });
+    expect(secondPage.items).toHaveLength(2);
+    expect(secondPage.nextCursor).toBeNull();
+    expect([...firstPage.items, ...secondPage.items].map((item) => item.id)).toEqual(
+      all.map((item) => item.id),
+    );
+  });
+
+  it('filtra por cúpula, projeto, tipo do status, área e prazo', () => {
+    const space = casa();
+    const other = cupolas.create(ctx, { name: 'Família' });
+    const active = statusIdOf(space.id, 'Em andamento');
+    const today = formatDay(env.clock.now(), DEFAULT_TIME_ZONE);
+    const reforma = projects.create(ctx, {
+      cupolaId: space.id,
+      name: 'Reforma',
+      statusId: active,
+      dueDay: addDays(today, -1),
+    });
+    const viagem = projects.create(ctx, { cupolaId: other.id, name: 'Viagem' });
+    const reformaTask = seedTask({ title: 'Comprar tinta', projectId: reforma.id });
+    const travelTask = seedTask({ title: 'Reservar hotel', projectId: viagem.id });
+    const avulsa = seedTask({ title: 'Avulsa' });
+
+    const area = seedLifeArea(ctx.userId, 'Reforma');
+    projects.setArea(ctx, reforma.id, area);
+
+    expect(projects.allTasks(ctx, { limit: 100 }).items.map((i) => i.id)).toContain(avulsa);
+    expect(
+      projects.allTasks(ctx, { limit: 100, cupolaId: space.id }).items.map((i) => i.id),
+    ).toEqual([reformaTask]);
+    expect(
+      projects.allTasks(ctx, { limit: 100, projectId: reforma.id }).items.map((i) => i.id),
+    ).toEqual([reformaTask]);
+    expect(
+      projects.allTasks(ctx, { limit: 100, statusKind: 'active' }).items.map((i) => i.id),
+    ).toEqual([reformaTask]);
+    expect(projects.allTasks(ctx, { limit: 100, areaId: area }).items.map((i) => i.id)).toEqual([
+      reformaTask,
+    ]);
+    // O prazo é o do projeto: a avulsa não tem prazo, então `overdue` a deixa de fora.
+    // O prazo é o do projeto: a avulsa não tem projeto, então fica fora de qualquer filtro
+    // de projeto. `overdue` pega o projeto vencido; `none`, o projeto sem prazo.
+    expect(projects.allTasks(ctx, { limit: 100, due: 'overdue' }).items.map((i) => i.id)).toEqual([
+      reformaTask,
+    ]);
+    expect(projects.allTasks(ctx, { limit: 100, due: 'none' }).items.map((i) => i.id)).toEqual([
+      travelTask,
+    ]);
+    // Projeto de outra cúpula continua acessível: sou dono das duas.
+    expect(
+      projects.allTasks(ctx, { limit: 100, cupolaId: other.id }).items.map((i) => i.id),
+    ).toEqual([travelTask]);
+  });
+});

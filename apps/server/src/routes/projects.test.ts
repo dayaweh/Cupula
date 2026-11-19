@@ -632,6 +632,153 @@ describe('agenda do projeto (2.7)', () => {
   });
 });
 
+describe('tarefas de projeto e a visão "Tarefas" (5.3 e 5.4)', () => {
+  it('cria tarefa com projeto e marco, muda de grupo e vê o progresso do projeto', async () => {
+    const signed = await signedIn();
+    const space = await createCupola(signed);
+    const project = await createProject(signed, {
+      cupolaId: text(space.id),
+      name: 'Reforma',
+      palette: 'amber',
+    });
+    const projectId = text(project.id);
+    const withMilestone = await call(signed.app, `${API}/projects/${projectId}/milestones`, {
+      cookie: signed.cookie,
+      json: { title: 'Demolição', day: '2027-02-01' },
+    });
+    const milestoneId = text(listOf((await readJson(withMilestone)).milestones)[0]?.id);
+
+    const createdResponse = await call(signed.app, `${API}/tasks`, {
+      cookie: signed.cookie,
+      json: { title: 'Quebrar a parede', projectId, milestoneId },
+    });
+    expect(createdResponse.status).toBe(201);
+    const created = await readJson(createdResponse);
+    const taskId = text(created.id);
+    expect(created).toMatchObject({ projectId, milestoneId, status: 'open', revision: 1 });
+
+    const freeResponse = await call(signed.app, `${API}/tasks`, {
+      cookie: signed.cookie,
+      json: { title: 'Comprar tinta', projectId },
+    });
+    expect(freeResponse.status).toBe(201);
+    const freeId = text((await readJson(freeResponse)).id);
+
+    // A tarefa de projeto entra no progresso automático do projeto (2.5).
+    expect(
+      await readJson(
+        await call(signed.app, `${API}/projects/${projectId}`, { cookie: signed.cookie }),
+      ),
+    ).toMatchObject({
+      progress: { percent: 0, mode: 'tasks', done: 0, total: 2 },
+      tasksOpen: 2,
+      tasksDone: 0,
+    });
+
+    // `move` troca o grupo e a posição numa escrita só (2.6).
+    const moved = await call(signed.app, `${API}/tasks/${freeId}/move`, {
+      cookie: signed.cookie,
+      json: { beforeId: null, baseRevision: 1, milestoneId },
+    });
+    expect(moved.status).toBe(200);
+    expect(await readJson(moved)).toMatchObject({ id: freeId, projectId, milestoneId });
+
+    const grouped = listOf(
+      (
+        await readJson(
+          await call(signed.app, `${API}/projects/${projectId}/tasks`, { cookie: signed.cookie }),
+        )
+      ).groups,
+    );
+    expect(
+      grouped.map((group) =>
+        group.milestone === null ? null : text(record(group.milestone).title),
+      ),
+    ).toEqual(['Demolição', null]);
+    expect(listOf(grouped[0]?.tasks).map((task) => text(task.id))).toEqual([taskId, freeId]);
+    expect(listOf(grouped[1]?.tasks)).toEqual([]);
+
+    const completed = await call(signed.app, `${API}/tasks/${taskId}/complete`, {
+      method: 'POST',
+      cookie: signed.cookie,
+      json: { baseRevision: 1 },
+    });
+    expect(completed.status).toBe(200);
+    expect(
+      await readJson(
+        await call(signed.app, `${API}/projects/${projectId}`, { cookie: signed.cookie }),
+      ),
+    ).toMatchObject({
+      progress: { percent: 50, mode: 'tasks', done: 1, total: 2 },
+      tasksOpen: 1,
+      tasksDone: 1,
+    });
+  });
+
+  it('pagina a visão Tarefas por cursor, agrupa por projeto e fecha com Avulsas', async () => {
+    const signed = await signedIn();
+    const space = await createCupola(signed);
+    const cupolaId = text(space.id);
+    const reforma = await createProject(signed, { cupolaId, name: 'Reforma', palette: 'amber' });
+    const viagem = await createProject(signed, { cupolaId, name: 'Viagem', palette: 'teal' });
+    const taskOf = async (title: string, projectId?: string): Promise<string> => {
+      const response = await call(signed.app, `${API}/tasks`, {
+        cookie: signed.cookie,
+        json: projectId === undefined ? { title } : { title, projectId },
+      });
+      expect(response.status).toBe(201);
+      return text((await readJson(response)).id);
+    };
+    const first = await taskOf('Comprar tinta', text(reforma.id));
+    const second = await taskOf('Pintar parede', text(reforma.id));
+    const third = await taskOf('Reservar hotel', text(viagem.id));
+    const avulsa = await taskOf('Avulsa');
+
+    const seen: Record<string, unknown>[] = [];
+    let cursor: string | null = null;
+    for (;;) {
+      const query = cursor === null ? 'limit=2' : `limit=2&cursor=${cursor}`;
+      const response = await call(signed.app, `${API}/projects/tasks?${query}`, {
+        cookie: signed.cookie,
+      });
+      expect(response.status).toBe(200);
+      const page = await readJson(response);
+      seen.push(...listOf(page.items));
+      cursor = page.nextCursor === null ? null : text(page.nextCursor);
+      if (cursor === null) {
+        break;
+      }
+    }
+
+    // Duas páginas de dois, cada tarefa uma vez; Avulsas no fim (5.3).
+    expect(seen.map((item) => text(item.id)).sort()).toEqual([first, second, third, avulsa].sort());
+    expect(seen.at(-1)).toMatchObject({
+      id: avulsa,
+      projectId: null,
+      projectName: null,
+      projectPalette: null,
+    });
+    // Cada grupo é contíguo: o projeto não se repete depois de outro grupo.
+    const groups = seen.map((item) => item.projectId);
+    const runs = groups.filter((value, index) => value !== groups[index - 1]);
+    expect(new Set(runs).size).toBe(runs.length);
+
+    const reformaTasks = seen.filter((item) => item.projectId === text(reforma.id));
+    expect(reformaTasks).toHaveLength(2);
+    expect(reformaTasks[0]).toMatchObject({ projectName: 'Reforma', projectPalette: 'amber' });
+    const viagemTask = seen.find((item) => item.id === third);
+    expect(viagemTask).toMatchObject({ projectName: 'Viagem', projectPalette: 'teal' });
+
+    // O filtro por projeto devolve só o grupo dele.
+    const filtered = await readItems(
+      await call(signed.app, `${API}/projects/tasks?projectId=${text(viagem.id)}`, {
+        cookie: signed.cookie,
+      }),
+    );
+    expect(filtered.map((item) => text(item.id))).toEqual([third]);
+  });
+});
+
 describe('404 para id alheio ou inexistente (9.3 C1, item 7)', () => {
   it('responde 404 em toda rota com id de cúpula, status, projeto ou marco', async () => {
     const signed = await signedIn();

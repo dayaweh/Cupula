@@ -89,6 +89,25 @@ describe('status por tipo e por ordem (2.3)', () => {
     expect(statuses.list(ctx, personal.id).items).toEqual(list);
   });
 
+  it('devolve o status pelo id e responde 404 para id inexistente ou fora do acesso', () => {
+    const personal = cupolas.ensurePersonal(ctx);
+    const casa = cupolas.create(ctx, { name: 'Casa' });
+    const fromCasa = statuses.list(ctx, casa.id).items[2];
+    if (fromCasa === undefined) {
+      throw new Error('faltou o status da cúpula');
+    }
+
+    // O id basta: a cúpula vem da própria linha, sem varrer a lista de cúpulas (5.2).
+    expect(statuses.get(ctx, fromCasa.id)).toEqual(fromCasa);
+    expect(statuses.get(ctx, fromCasa.id).cupolaId).toBe(casa.id);
+    expect(() => statuses.get(ctx, personal.id)).toThrow(NotFoundError);
+
+    // Estranho (sem papel) recebe 404, nunca confirma a existência (6.2).
+    expect(() => statuses.get(ctxOf(syntheticUser('Estranho')), fromCasa.id)).toThrow(
+      NotFoundError,
+    );
+  });
+
   it('cria, renomeia e recolore sem mudar o tipo, com revisão otimista', () => {
     cupolas.create(ctx, { name: 'Casa' });
 

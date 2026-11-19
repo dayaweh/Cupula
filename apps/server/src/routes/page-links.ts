@@ -2,6 +2,7 @@ import { createRoute } from '@hono/zod-openapi';
 import {
   cursorQuerySchema,
   idParamsSchema,
+  idSchema,
   pageGraphQuerySchema,
   pageGraphSchema,
   pageLinkListSchema,
@@ -41,13 +42,24 @@ const graphRoute = createRoute({
   },
 });
 
+/**
+ * O contrato da fase 1 tipa só `q`; a fase 6 acrescenta `cupolaId` para o autocomplete da
+ * nota de cúpula (5.5). O campo é declarado aqui, ao lado da rota, para o schema fechado não
+ * recusar o parâmetro antes de `linkTargets` receber o terceiro argumento.
+ */
+const linkTargetsQuerySchema = pageLinkTargetQuerySchema.extend({
+  cupolaId: idSchema.optional(),
+});
+
 const linkTargetsRoute = createRoute({
   method: 'get',
   path: '/api/v1/pages/link-targets',
   tags,
   summary: 'Busca títulos para o autocomplete do `[[ ]]`',
-  description: 'Só páginas vivas do usuário, por título normalizado; até 10 itens.',
-  request: { query: pageLinkTargetQuerySchema },
+  description:
+    'Só páginas vivas, por título normalizado; até 10 itens. Sem `cupolaId`, só páginas ' +
+    'pessoais; com `cupolaId`, só notas daquela cúpula (fase 6, 4.5 e 5.5).',
+  request: { query: linkTargetsQuerySchema },
   responses: {
     200: jsonContent(pageLinkTargetListSchema, 'Títulos possíveis para o vínculo.'),
     default: errorResponse,
@@ -71,9 +83,11 @@ const backlinksRoute = createRoute({
 
 export function registerPageLinkRoutes(app: App, { vault }: RouteDeps): void {
   // Estática antes de `/pages/{id}` (ordem do contrato, seção 5).
-  app.openapi(linkTargetsRoute, (c) =>
-    c.json(vault.services.pageLinks.linkTargets(ctxOf(c, vault), c.req.valid('query').q), 200),
-  );
+  app.openapi(linkTargetsRoute, (c) => {
+    const { q, cupolaId } = c.req.valid('query');
+    // Sem `cupolaId` o autocomplete é pessoal; com ele, só a mesma cúpula (4.5).
+    return c.json(vault.services.pageLinks.linkTargets(ctxOf(c, vault), q, cupolaId ?? null), 200);
+  });
 
   app.openapi(graphRoute, (c) =>
     c.json(vault.services.pageLinks.graph(ctxOf(c, vault), c.req.valid('query')), 200),

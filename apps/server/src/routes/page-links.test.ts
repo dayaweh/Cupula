@@ -289,6 +289,42 @@ describe('GET /pages/link-targets (SEG-1-06)', () => {
     ]);
   });
 
+  it('com `cupolaId` resolve só as notas da cúpula; sem ele, o autocomplete é pessoal', async () => {
+    const { app, cookie, ctx, vault } = await seeded();
+    const personal = vault.services.pages.create(ctx, { title: 'Projeto Pessoal' });
+    const space = vault.services.cupolas.ensurePersonal(ctx);
+    const note = vault.services.pages.create(ctx, { title: 'Projeto Reforma' });
+    // A nota vira nota de cúpula ao ser ligada ao projeto (2.2).
+    vault.services.projects.create(ctx, {
+      cupolaId: space.id,
+      name: 'Reforma',
+      pageId: note.id,
+    });
+
+    // Sem o parâmetro, só páginas pessoais — a nota de cúpula não aparece (4.5).
+    const personalResponse = await call(app, `${API}/pages/link-targets?q=projeto`, { cookie });
+    expect(personalResponse.status).toBe(200);
+    expect((await readItems(personalResponse)).map((item) => text(item.id))).toEqual([personal.id]);
+
+    // Com a cúpula, só as notas dela; o terceiro argumento de `linkTargets` é o caminho.
+    const cupolaResponse = await call(
+      app,
+      `${API}/pages/link-targets?q=projeto&cupolaId=${space.id}`,
+      { cookie },
+    );
+    expect(cupolaResponse.status).toBe(200);
+    expect((await readItems(cupolaResponse)).map((item) => text(item.id))).toEqual([note.id]);
+
+    // Cúpula fora do acesso responde 404, nunca confirma a existência (6.2).
+    const missing = await call(
+      app,
+      `${API}/pages/link-targets?q=projeto&cupolaId=01234567-89ab-7def-8123-456789abcdef`,
+      { cookie },
+    );
+    expect(missing.status).toBe(404);
+    expect((await readError(missing)).code).toBe('not_found');
+  });
+
   it('termo inválido ou vazio dá 400', async () => {
     const { app, cookie } = await seeded();
     expect((await call(app, `${API}/pages/link-targets?q=`, { cookie })).status).toBe(400);

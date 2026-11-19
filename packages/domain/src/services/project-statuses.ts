@@ -152,6 +152,8 @@ export const projectStatusOrderUndo: UndoHandler = {
 export interface ProjectStatusesService {
   /** `GET /projects/statuses?cupolaId=`: na ordem das colunas; ausente = cúpula pessoal (5.3). */
   list(ctx: Ctx, cupolaId?: string): ProjectStatusList;
+  /** Status vivo pelo id, com a cúpula dele; id que o requester não enxerga é 404 (5.2 e 6.2). */
+  get(ctx: Ctx, id: string): ProjectStatus;
   create(ctx: Ctx, input: ProjectStatusCreateInput): ProjectStatus;
   /** `PATCH /projects/statuses/:id`: nome e paleta; o tipo **nunca** entra (2.3). */
   update(
@@ -257,6 +259,11 @@ export function createProjectStatusesService(core: Core): ProjectStatusesService
     list(ctx, cupolaId) {
       const { row } = requireCupola(ctx, cupolaId, 'viewer');
       return listOf(row.id);
+    },
+
+    get(ctx, id) {
+      const { row } = requireStatus(ctx, id, 'viewer');
+      return toProjectStatus(row);
     },
 
     create(ctx, input) {

@@ -1,4 +1,18 @@
-import { and, asc, eq, gte, inArray, isNull, lt, lte, ne, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  lte,
+  ne,
+  notInArray,
+  or,
+  sql,
+} from 'drizzle-orm';
 import {
   AGENDA_LIMITS,
   LIMITS,
@@ -24,7 +38,9 @@ import type {
   ProjectStatus,
   ProjectStatusKind,
   ProjectTaskGroup,
+  ProjectTaskPage,
   ProjectTasks,
+  ProjectTasksQuery,
   ProjectUpdateInput,
 } from '@cupula/contracts';
 import { addDays, dayStartMs, formatDay, parseDay } from '../calendar-time.ts';
@@ -342,6 +358,57 @@ function sortCards(left: ProjectCard, right: ProjectCard): number {
   return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
 }
 
+/* ------------------------------------------------------------------------------------------------
+ * Cursor da visão "Tarefas" (2.10 e 5.3)
+ * ---------------------------------------------------------------------------------------------- */
+
+/**
+ * Chave da página: grupo (projeto; `''` em Avulsas), posição e id. A ordem é
+ * `(Avulsas no fim, projeto, posição, id)`, então a chave tem quatro campos; o nome do projeto
+ * não entra, senão o cursor passaria do teto de 200 caracteres de `LIMITS.cursor`.
+ */
+interface TaskViewCursor {
+  readonly avulsas: number;
+  readonly projectId: string;
+  readonly position: number;
+  readonly id: string;
+}
+
+function encodeTaskViewCursor(cursor: TaskViewCursor): string {
+  return Buffer.from(
+    `${String(cursor.avulsas)}.${cursor.projectId}.${String(cursor.position)}.${cursor.id}`,
+    'utf8',
+  ).toString('base64url');
+}
+
+function decodeTaskViewCursor(raw: string): TaskViewCursor {
+  const text = Buffer.from(raw, 'base64url').toString('utf8');
+  const match = /^([01])\.([0-9a-f-]{36}|)\.(\d{1,16})\.([0-9a-f-]{36})$/.exec(text);
+  const avulsas = Number(match?.[1]);
+  const projectId = match?.[2];
+  const position = Number(match?.[3]);
+  const id = match?.[4];
+  if (
+    id === undefined ||
+    projectId === undefined ||
+    (avulsas !== 0 && avulsas !== 1) ||
+    !Number.isSafeInteger(position)
+  ) {
+    throw new ValidationError('Cursor de paginação inválido.');
+  }
+  return { avulsas, projectId, position, id };
+}
+
+/** `case when project_id is null then 1 else 0 end`: Avulsas no fim da visão (5.3). */
+function avulsasRank() {
+  return sql<number>`case when ${tasks.projectId} is null then 1 else 0 end`;
+}
+
+/** Chave de grupo: o id do projeto, vazio em Avulsas (o `coalesce` mantém o `ORDER BY` simples). */
+function projectGroupKey() {
+  return sql<string>`coalesce(${tasks.projectId}, '')`;
+}
+
 export interface ProjectsService {
   /** `GET /projects?view=board`: colunas sem `cancelled` e a contagem do arquivo (5.3). */
   board(ctx: Ctx, cupolaId: string | undefined, filters?: ProjectFilters): ProjectBoard;
@@ -365,6 +432,12 @@ export interface ProjectsService {
   overview(ctx: Ctx): ProjectOverview;
   /** `GET /projects/:id/tasks`: marcos por data e "Sem marco" no fim (2.6). */
   tasks(ctx: Ctx, id: string): ProjectTasks;
+  /**
+   * `GET /projects/tasks`: a visão "Tarefas" do workspace, com todas as tarefas que a pessoa
+   * vê (próprias e de projetos das cúpulas de que participa), agrupadas por projeto e com
+   * "Avulsas" no fim (2.10 e 5.3).
+   */
+  allTasks(ctx: Ctx, query: ProjectTasksQuery): ProjectTaskPage;
   /** `GET /projects/:id/agenda`: marcadores, tarefas e blocos da janela (2.7). */
   agenda(ctx: Ctx, id: string, range: ProjectAgendaRange): ProjectAgenda;
   addMilestone(
@@ -440,6 +513,17 @@ export function createProjectsService(core: Core): ProjectsService {
       throw new NotFoundError(MISSING_PROJECT_MESSAGE);
     }
     return row;
+  }
+
+  /** Cúpulas de que a pessoa participa: as do workspace quando `cupolaId` não vem (5.3). */
+  function accessibleCupolaIds(ctx: Ctx): string[] {
+    return db
+      .select({ id: cupolaMembers.cupolaId })
+      .from(cupolaMembers)
+      .innerJoin(cupolas, and(eq(cupolas.id, cupolaMembers.cupolaId), isNull(cupolas.deletedAt)))
+      .where(and(eq(cupolaMembers.userId, ctx.userId), isNull(cupolaMembers.deletedAt)))
+      .all()
+      .map((row) => row.id);
   }
 
   function findStatus(cupolaId: string, statusId: string): ProjectStatusRow {
@@ -1256,6 +1340,121 @@ export function createProjectsService(core: Core): ProjectsService {
         tasks: rows.filter((row) => row.milestoneId === null).map(summaryOf),
       });
       return { groups };
+    },
+
+    allTasks(ctx, query) {
+      const cupolaIds =
+        query.cupolaId === undefined
+          ? accessibleCupolaIds(ctx)
+          : [requireCupola(ctx, query.cupolaId, 'viewer').row.id];
+      if (query.projectId !== undefined) {
+        // Id de projeto fora do acesso responde 404 antes de qualquer consulta (6.2).
+        resolveAccess(ctx, query.projectId, 'viewer');
+      }
+      const today = todayOf(ctx);
+      const weekEnd = addDays(today, 7);
+      const monthEnd = addDays(today, PROJECT_OVERVIEW_DAYS);
+      const dueCondition =
+        query.due === undefined
+          ? undefined
+          : // Prazo, tipo e área são do projeto: Avulsas (sem projeto) ficam fora do filtro.
+            and(
+              isNotNull(tasks.projectId),
+              query.due === 'none' ? isNull(projects.dueDay) : undefined,
+              query.due === 'overdue'
+                ? and(
+                    isNotNull(projects.dueDay),
+                    lt(projects.dueDay, today),
+                    notInArray(projectStatuses.kind, ['done', 'cancelled']),
+                  )
+                : undefined,
+              query.due === 'week'
+                ? and(
+                    isNotNull(projects.dueDay),
+                    gte(projects.dueDay, today),
+                    lte(projects.dueDay, weekEnd),
+                  )
+                : undefined,
+              query.due === 'month'
+                ? and(
+                    isNotNull(projects.dueDay),
+                    gte(projects.dueDay, today),
+                    lte(projects.dueDay, monthEnd),
+                  )
+                : undefined,
+            );
+      const cursor = query.cursor === undefined ? undefined : decodeTaskViewCursor(query.cursor);
+      const rank = avulsasRank();
+      const groupKey = projectGroupKey();
+      const visible = cupolaIds.length === 0 ? sql`1 = 0` : inArray(projects.cupolaId, cupolaIds);
+
+      const rows = db
+        .select({ task: tasks, projectName: projects.name, projectPalette: projects.palette })
+        .from(tasks)
+        .leftJoin(projects, and(eq(projects.id, tasks.projectId), isNull(projects.deletedAt)))
+        .leftJoin(
+          projectStatuses,
+          and(eq(projectStatuses.id, projects.statusId), isNull(projectStatuses.deletedAt)),
+        )
+        .leftJoin(
+          projectMemberAreas,
+          and(
+            eq(projectMemberAreas.projectId, tasks.projectId),
+            eq(projectMemberAreas.userId, ctx.userId),
+            isNull(projectMemberAreas.deletedAt),
+          ),
+        )
+        .where(
+          and(
+            isNull(tasks.deletedAt),
+            isNull(tasks.parentId),
+            or(
+              // `cupolaId` restringe à cúpula; Avulsas não tem cúpula e fica fora (5.3).
+              query.cupolaId === undefined
+                ? and(isNull(tasks.projectId), eq(tasks.userId, ctx.userId))
+                : undefined,
+              and(isNotNull(tasks.projectId), visible),
+            ),
+            query.projectId === undefined ? undefined : eq(tasks.projectId, query.projectId),
+            query.statusKind === undefined ? undefined : eq(projectStatuses.kind, query.statusKind),
+            query.areaId === undefined
+              ? undefined
+              : eq(projectMemberAreas.lifeAreaId, query.areaId),
+            dueCondition,
+            cursor === undefined
+              ? undefined
+              : sql`(
+                  ${rank} > ${cursor.avulsas}
+                  or (${rank} = ${cursor.avulsas} and ${groupKey} > ${cursor.projectId})
+                  or (${rank} = ${cursor.avulsas} and ${groupKey} = ${cursor.projectId}
+                    and ${tasks.position} > ${cursor.position})
+                  or (${rank} = ${cursor.avulsas} and ${groupKey} = ${cursor.projectId}
+                    and ${tasks.position} = ${cursor.position} and ${tasks.id} > ${cursor.id})
+                )`,
+          ),
+        )
+        .orderBy(asc(rank), asc(groupKey), asc(tasks.position), asc(tasks.id))
+        .limit(query.limit + 1)
+        .all();
+
+      const pageRows = rows.slice(0, query.limit);
+      const last = pageRows.at(-1);
+      return {
+        items: pageRows.map((row) => ({
+          ...toTaskSummary(row.task),
+          projectName: row.projectName ?? null,
+          projectPalette: row.projectPalette ?? null,
+        })),
+        nextCursor:
+          rows.length > query.limit && last !== undefined
+            ? encodeTaskViewCursor({
+                avulsas: last.task.projectId === null ? 1 : 0,
+                projectId: last.task.projectId ?? '',
+                position: last.task.position,
+                id: last.task.id,
+              })
+            : null,
+      };
     },
 
     agenda(ctx, id, range) {
