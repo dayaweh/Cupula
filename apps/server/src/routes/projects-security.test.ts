@@ -1,6 +1,15 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { LIMITS } from '@cupula/contracts';
-import { API, call, cleanup, readError, readJson, signedIn, text } from '../test-helpers.ts';
+import {
+  API,
+  call,
+  cleanup,
+  PASSWORD,
+  readError,
+  readJson,
+  signedIn,
+  text,
+} from '../test-helpers.ts';
 import type { Signed } from '../test-helpers.ts';
 
 /**
@@ -146,6 +155,37 @@ describe('tetos e validação de entrada das rotas novas (6.1 e 6.5)', () => {
     });
     expect(beyond.status).toBe(409);
     expect((await readError(beyond)).code).toBe('conflict');
+  });
+
+  it('recusa a 1 001ª tarefa de primeiro nível do projeto com 409 (6.5)', async () => {
+    const signed = await signedIn();
+    const cupolaId = await createCupola(signed);
+    const projectId = await createProject(signed, cupolaId);
+    // A semeadura usa o serviço público; a rota prova o erro da milésima primeira.
+    const grant = await signed.vault.login(PASSWORD);
+    const ctx = signed.vault.ctx(grant, 'teste-teto-projeto');
+    for (let index = 0; index < LIMITS.projectTasks; index += 1) {
+      signed.vault.services.tasks.create(ctx, {
+        title: `Tarefa ${String(index)}`,
+        projectId,
+      });
+    }
+    const beyond = await call(signed.app, `${API}/tasks`, {
+      cookie: signed.cookie,
+      json: { title: 'Além do teto', projectId },
+    });
+    expect(beyond.status).toBe(409);
+    expect((await readError(beyond)).code).toBe('conflict');
+
+    // Uma avulsa continua entrando, mas levar para o projeto cheio responde 409.
+    const free = await createTask(signed, { title: 'Avulsa' });
+    const moved = await call(signed.app, `${API}/tasks/${free}`, {
+      method: 'PATCH',
+      cookie: signed.cookie,
+      json: { baseRevision: 1, projectId },
+    });
+    expect(moved.status).toBe(409);
+    expect((await readError(moved)).code).toBe('conflict');
   });
 
   it('valida a tarefa de projeto, o bloco e o marco com 400', async () => {

@@ -452,6 +452,14 @@ describe('vínculos, backlinks e grafo', () => {
     expect(pageLinkTargetQuerySchema.safeParse({ q: 'a'.repeat(121) }).success).toBe(false);
     expect(pageLinkTargetQuerySchema.safeParse({ q: '' }).success).toBe(false);
     expect(pageLinkTargetQuerySchema.safeParse({ q: 'x', limit: 5 }).success).toBe(false);
+    // Fase 6 (4.5 e 5.5): a nota de cúpula pede o autocomplete dentro da própria cúpula.
+    expect(pageLinkTargetQuerySchema.parse({ q: '  nota  ', cupolaId: OTHER_ID }).cupolaId).toBe(
+      OTHER_ID,
+    );
+    expect(pageLinkTargetQuerySchema.parse({ q: 'nota' }).cupolaId).toBeUndefined();
+    expect(pageLinkTargetQuerySchema.safeParse({ q: 'nota', cupolaId: 'nao-e-uuid' }).success).toBe(
+      false,
+    );
   });
 });
 

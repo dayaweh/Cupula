@@ -392,6 +392,11 @@ export const pageLinkTargetQuerySchema = z.strictObject({
     .trim()
     .min(1, 'Digite o que procurar.')
     .max(LINK_TARGET_QUERY_MAX, `Use no máximo ${LINK_TARGET_QUERY_MAX} caracteres.`),
+  /**
+   * Cúpula da nota (fase 6, 4.5 e 5.5): com o id, o autocomplete resolve só as notas daquela
+   * cúpula; sem ele, só páginas pessoais. Membro fora da cúpula recebe 404 na rota.
+   */
+  cupolaId: idSchema.optional(),
 });
 export type PageLinkTargetQuery = z.infer<typeof pageLinkTargetQuerySchema>;
 

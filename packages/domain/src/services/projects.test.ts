@@ -28,6 +28,9 @@ import { createCupolasService } from './cupolas.ts';
 import type { CupolasService } from './cupolas.ts';
 import { createProjectStatusesService } from './project-statuses.ts';
 import type { ProjectStatusesService } from './project-statuses.ts';
+import { refreshReminderHorizon } from './reminder-horizon.ts';
+import { createRemindersService } from './reminders.ts';
+import type { RemindersService } from './reminders.ts';
 import { createProjectsService } from './projects.ts';
 import type { ProjectsService } from './projects.ts';
 import { createTasksService } from './tasks.ts';
@@ -54,6 +57,7 @@ let statuses: ProjectStatusesService;
 let projects: ProjectsService;
 let activity: ActivityService;
 let tasksService: TasksService;
+let reminders: RemindersService;
 
 beforeEach(async () => {
   env = await openVault();
@@ -74,6 +78,7 @@ beforeEach(async () => {
   projects = createProjectsService(core);
   activity = createActivityService(core);
   tasksService = createTasksService(core);
+  reminders = createRemindersService(core);
   // A cúpula pessoal é semeada na abertura do cofre na produção; aqui o cofre novo nasce
   // sem ela, então a semente do banco é chamada como `ensurePersonal` faria (2.1).
   cupolas.ensurePersonal(ctx);
@@ -1235,5 +1240,98 @@ describe('visão "Tarefas" de /projetos (2.10 e 5.3)', () => {
     expect(
       projects.allTasks(ctx, { limit: 100, cupolaId: other.id }).items.map((i) => i.id),
     ).toEqual([travelTask]);
+  });
+});
+
+describe('sino do prazo e dos marcos (I5 e 4.7)', () => {
+  /** Chaves `entidade:id` das pendentes do sino, ordenadas. */
+  function pendingKeys(): string[] {
+    return reminders
+      .list(ctx, { status: 'pending', limit: 100 })
+      .items.map((item) => `${item.entityType ?? ''}:${item.entityId ?? ''}`)
+      .sort();
+  }
+
+  it('o horizonte cria as pendentes e fechar, desligar, editar e apagar limpam', () => {
+    const space = casa();
+    const today = formatDay(env.clock.now(), DEFAULT_TIME_ZONE);
+
+    const project = projects.create(ctx, {
+      cupolaId: space.id,
+      name: 'Reforma',
+      dueDay: addDays(today, 3),
+    });
+    const milestone = projects.addMilestone(ctx, project.id, {
+      title: 'Demolição',
+      day: addDays(today, 4),
+    });
+    refreshReminderHorizon(core, ctx);
+    expect(pendingKeys()).toEqual(
+      [`project:${project.id}`, `project_milestone:${milestone.id}`].sort(),
+    );
+
+    // Concluir o projeto tira o aviso do prazo **e** dos marcos: fechado não avisa (I5).
+    projects.update(ctx, project.id, project.revision, {
+      statusId: statusIdOf(space.id, 'Concluído'),
+    });
+    expect(pendingKeys()).toEqual([]);
+
+    // Apagar o marco tira só o aviso dele; o prazo do projeto continua.
+    const partial = projects.create(ctx, {
+      cupolaId: space.id,
+      name: 'Parcial',
+      dueDay: addDays(today, 3),
+    });
+    const partialMilestone = projects.addMilestone(ctx, partial.id, {
+      title: 'Telhado',
+      day: addDays(today, 4),
+    });
+    refreshReminderHorizon(core, ctx);
+    expect(pendingKeys()).toHaveLength(2);
+    projects.removeMilestone(ctx, partial.id, partialMilestone.id);
+    expect(pendingKeys()).toEqual([`project:${partial.id}`]);
+    projects.remove(ctx, partial.id);
+    expect(pendingKeys()).toEqual([]);
+
+    // Desligar `remindEnabled` limpa prazo e marcos, e o horizonte não recria.
+    const quiet = projects.create(ctx, {
+      cupolaId: space.id,
+      name: 'Obra',
+      dueDay: addDays(today, 3),
+    });
+    projects.addMilestone(ctx, quiet.id, { title: 'Pintura', day: addDays(today, 4) });
+    refreshReminderHorizon(core, ctx);
+    expect(pendingKeys()).toHaveLength(2);
+    projects.update(ctx, quiet.id, quiet.revision, { remindEnabled: false });
+    expect(pendingKeys()).toEqual([]);
+    refreshReminderHorizon(core, ctx);
+    expect(pendingKeys()).toEqual([]);
+
+    // Editar o dia do marco limpa a pendente; o horizonte recria na data nova.
+    const moving = projects.create(ctx, {
+      cupolaId: space.id,
+      name: 'Mudança',
+      dueDay: addDays(today, 3),
+    });
+    const movingMilestone = projects.addMilestone(ctx, moving.id, {
+      title: 'Caixas',
+      day: addDays(today, 4),
+    });
+    refreshReminderHorizon(core, ctx);
+    const before = reminders.list(ctx, { status: 'pending', limit: 100 }).items;
+    const oldDue = before.find((item) => item.entityId === movingMilestone.id)?.dueAt;
+    projects.updateMilestone(ctx, moving.id, movingMilestone.id, movingMilestone.revision, {
+      day: addDays(today, 6),
+    });
+    expect(pendingKeys()).not.toContain(`project_milestone:${movingMilestone.id}`);
+    refreshReminderHorizon(core, ctx);
+    const after = reminders.list(ctx, { status: 'pending', limit: 100 }).items;
+    const newDue = after.find((item) => item.entityId === movingMilestone.id)?.dueAt;
+    expect(newDue).toBeTypeOf('number');
+    expect(newDue).not.toBe(oldDue);
+
+    // Apagar o projeto limpa prazo e marcos de uma vez.
+    projects.remove(ctx, moving.id);
+    expect(pendingKeys()).toEqual([]);
   });
 });

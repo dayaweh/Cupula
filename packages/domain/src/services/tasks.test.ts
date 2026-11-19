@@ -864,6 +864,44 @@ describe('limites', () => {
 
     expect(() => service.create(ctx, { title: 'A mais' })).toThrow(ConflictError);
   });
+
+  it('recusa a tarefa 1 001ª de um projeto e a troca de projeto no teto (6.5)', async () => {
+    const cupolaId = cupolas.ensurePersonal(ctx).id;
+    const project = seedProject(cupolaId);
+    const other = seedProject(cupolaId, 'Outra obra');
+    await raw((handle) => {
+      const now = env.clock.now();
+      // 999 tarefas de primeiro nível, para a milésima ainda caber (o teto é 1 000).
+      handle.sqlite
+        .prepare(
+          `with recursive n(i) as (select 1 union all select i + 1 from n where i < ?)
+           insert into tasks (id, user_id, created_at, updated_at, title, priority, status, position, revision, project_id)
+           select 'seed-proj-' || i, ?, ?, ?, 'Semeada', 'none', 'open', i, 1, ? from n`,
+        )
+        .run(LIMITS.projectTasks - 1, ctx.userId, now, now, project);
+    });
+
+    const last = service.create(ctx, { title: 'A milésima', projectId: project });
+    expect(last.projectId).toBe(project);
+    expect(() => service.create(ctx, { title: 'A milésima primeira', projectId: project })).toThrow(
+      ConflictError,
+    );
+
+    // Avulsa e projeto com vaga continuam entrando.
+    const free = service.create(ctx, { title: 'Avulsa' });
+    expect(free.projectId).toBeNull();
+    expect(service.create(ctx, { title: 'Outra', projectId: other }).projectId).toBe(other);
+
+    // Levar uma tarefa para o projeto cheio também é recusado (troca de projeto).
+    expect(() =>
+      service.update(ctx, free.id, { baseRevision: free.revision, projectId: project }),
+    ).toThrow(ConflictError);
+    // A tarefa que já está no projeto pode ser editada sem passar pelo teto.
+    expect(
+      service.update(ctx, last.id, { baseRevision: last.revision, title: 'A milésima editada' })
+        .title,
+    ).toBe('A milésima editada');
+  });
 });
 
 /* ------------------------------------------------------------------------------------------------

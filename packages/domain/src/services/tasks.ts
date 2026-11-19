@@ -105,6 +105,10 @@ const MAX_TASKS_PER_USER = LIMITS.tasks;
 /** Teto de subtarefas por tarefa (seção 6.4). */
 const MAX_SUBTASKS = LIMITS.subtasksPerTask;
 
+/** Teto de tarefas de primeiro nível por projeto (fase 6, 6.5). */
+const MAX_PROJECT_TASKS = LIMITS.projectTasks;
+const PROJECT_LIMIT_MESSAGE = `Um projeto tem no máximo ${String(LIMITS.projectTasks)} tarefas.`;
+
 /** Chave de ordenação das tarefas sem data: ficam no fim de `all` e de `no_date`. */
 const UNDATED_DUE_KEY = TASK_UNDATED_DUE_KEY;
 
@@ -822,6 +826,21 @@ export function createTasksService(core: Core): TasksService {
   }
 
   /**
+   * Teto de 1 000 tarefas de primeiro nível por projeto (6.5): conta as vivas do projeto,
+   * sem contar subtarefa (que não entra em projeto) nem tarefa apagada. Estourar é 409.
+   */
+  function assertProjectTaskLimit(projectId: string): void {
+    const row = db
+      .select({ n: sql<number>`count(*)` })
+      .from(tasks)
+      .where(and(eq(tasks.projectId, projectId), isNull(tasks.deletedAt), isNull(tasks.parentId)))
+      .get();
+    if ((row?.n ?? 0) >= MAX_PROJECT_TASKS) {
+      throw new ConflictError(PROJECT_LIMIT_MESSAGE);
+    }
+  }
+
+  /**
    * Zera o progresso manual quando o projeto passa a ter tarefa contável (2.5). Só limpa
    * quando há o que contar; quando a última sai, o manual volta a valer sem escrita.
    */
@@ -976,6 +995,9 @@ export function createTasksService(core: Core): TasksService {
       milestoneId: input.milestoneId ?? null,
     };
     assertPlacement(ctx, placement);
+    if (placement.projectId !== null) {
+      assertProjectTaskLimit(placement.projectId);
+    }
     if (input.pageId !== undefined && input.pageId !== null) {
       assertPage(ctx, input.pageId);
     }
@@ -1225,6 +1247,10 @@ export function createTasksService(core: Core): TasksService {
           }
           const placement: TaskGroup = { parentId, projectId, milestoneId };
           assertPlacement(ctx, placement);
+          // Entrar num projeto cheio é recusado antes de qualquer escrita (6.5).
+          if (projectId !== null && projectId !== row.projectId) {
+            assertProjectTaskLimit(projectId);
+          }
 
           if (input.pageId !== undefined && input.pageId !== null) {
             assertPage(ctx, input.pageId);

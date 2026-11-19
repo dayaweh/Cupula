@@ -2,7 +2,6 @@ import { createRoute } from '@hono/zod-openapi';
 import {
   cursorQuerySchema,
   idParamsSchema,
-  idSchema,
   pageGraphQuerySchema,
   pageGraphSchema,
   pageLinkListSchema,
@@ -43,14 +42,9 @@ const graphRoute = createRoute({
 });
 
 /**
- * O contrato da fase 1 tipa só `q`; a fase 6 acrescenta `cupolaId` para o autocomplete da
- * nota de cúpula (5.5). O campo é declarado aqui, ao lado da rota, para o schema fechado não
- * recusar o parâmetro antes de `linkTargets` receber o terceiro argumento.
+ * `GET /pages/link-targets` (fase 1, SEG-1-06; fase 6, 4.5 e 5.5): o `cupolaId` vem do
+ * contrato e, sem ele, o autocomplete é pessoal.
  */
-const linkTargetsQuerySchema = pageLinkTargetQuerySchema.extend({
-  cupolaId: idSchema.optional(),
-});
-
 const linkTargetsRoute = createRoute({
   method: 'get',
   path: '/api/v1/pages/link-targets',
@@ -59,7 +53,7 @@ const linkTargetsRoute = createRoute({
   description:
     'Só páginas vivas, por título normalizado; até 10 itens. Sem `cupolaId`, só páginas ' +
     'pessoais; com `cupolaId`, só notas daquela cúpula (fase 6, 4.5 e 5.5).',
-  request: { query: linkTargetsQuerySchema },
+  request: { query: pageLinkTargetQuerySchema },
   responses: {
     200: jsonContent(pageLinkTargetListSchema, 'Títulos possíveis para o vínculo.'),
     default: errorResponse,
