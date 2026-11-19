@@ -82,25 +82,27 @@ export function ProjectsArchivePage() {
             <ul className="grid gap-2">
               {items.map((project) => (
                 <li key={project.id} className="min-w-0">
-                  <ProjectRow
-                    project={project}
-                    areas={areas.data?.items ?? []}
-                    reopen={
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        className="h-auto max-w-full min-w-0 whitespace-normal py-1.5 text-left max-sm:min-h-11"
-                        iconStart={<RotateCcw aria-hidden="true" />}
-                        onClick={() => {
-                          setReopening(project);
-                        }}
-                      >
-                        <span className="min-w-0 whitespace-normal break-words">
-                          {t('projetos.archive.reopen', { name: project.name })}
-                        </span>
-                      </Button>
-                    }
-                  />
+                  <article aria-label={project.name} className="min-w-0">
+                    <ProjectRow
+                      project={project}
+                      areas={areas.data?.items ?? []}
+                      reopen={
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          className="h-auto max-w-full min-w-0 whitespace-normal py-1.5 text-left max-sm:min-h-11"
+                          iconStart={<RotateCcw aria-hidden="true" />}
+                          onClick={() => {
+                            setReopening(project);
+                          }}
+                        >
+                          <span className="min-w-0 whitespace-normal break-words">
+                            {t('projetos.archive.reopen', { name: project.name })}
+                          </span>
+                        </Button>
+                      }
+                    />
+                  </article>
                 </li>
               ))}
             </ul>

@@ -49,6 +49,8 @@ export interface LineChartProps {
   /** Quantidade de marcas em cada eixo. */
   xTicks?: number;
   yTicks?: number;
+  /** Marcas do eixo vertical em números inteiros (contagens, não medidas fracionárias). */
+  integerY?: boolean;
   /** Cabeçalho da primeira coluna da tabela equivalente. */
   xHeader: string;
   summary: string;
@@ -74,6 +76,19 @@ const PLOT_HEIGHT = HEIGHT - TOP - BOTTOM;
 function ticks(min: number, max: number, count: number): number[] {
   if (count < 2) return [min];
   return Array.from({ length: count }, (_, index) => min + ((max - min) * index) / (count - 1));
+}
+
+/** Marcas inteiras de uma contagem: sem frações e sem repetir o topo. */
+function integerTicks(min: number, max: number, count: number): number[] {
+  const low = Math.floor(min);
+  const high = Math.ceil(max);
+  const span = high - low;
+  if (span <= 0) return [low, low + 1];
+  const step = Math.max(1, Math.ceil(span / Math.max(1, count - 1)));
+  const values: number[] = [];
+  for (let value = low; value <= high; value += step) values.push(value);
+  if (values.at(-1) !== high) values.push(high);
+  return values;
 }
 
 /** Domínio com pelo menos 1 de amplitude: dado constante não some do eixo. */
@@ -104,6 +119,7 @@ export function LineChart({
   yMax,
   xTicks = 5,
   yTicks = 4,
+  integerY = false,
   xHeader,
   summary,
   tableLabel,
@@ -120,12 +136,15 @@ export function LineChart({
     xMax,
     valid.map((point) => point.x),
   );
-  const y = domain(
+  const rawY = domain(
     yMin,
     yMax,
     valid.map((point) => point.y),
   );
-  const yTickValues = ticks(y.min, y.max, Math.max(2, yTicks));
+  const y = integerY ? { min: Math.floor(rawY.min), max: Math.ceil(rawY.max) } : rawY;
+  const yTickValues = integerY
+    ? integerTicks(y.min, y.max, Math.max(2, yTicks))
+    : ticks(y.min, y.max, Math.max(2, yTicks));
   // A folga do eixo sai do rótulo mais largo já formatado: nada é cortado na esquerda.
   const left = axisColumnWidth(yTickValues.map(formatY), FONT, AXIS_MIN, AXIS_MAX);
   const plotWidth = WIDTH - left - RIGHT;
@@ -133,6 +152,14 @@ export function LineChart({
   const xOf = (value: number): number => left + ((value - x.min) / (x.max - x.min)) * plotWidth;
   const yOf = (value: number): number =>
     TOP + PLOT_HEIGHT - ((value - y.min) / (y.max - y.min)) * PLOT_HEIGHT;
+
+  const seenX = new Set<string>();
+  const xTickValues = ticks(x.min, x.max, xTicks).filter((value) => {
+    const label = formatX(value);
+    if (seenX.has(label)) return false;
+    seenX.add(label);
+    return true;
+  });
 
   const xs = [...new Set(valid.map((point) => point.x))].sort((a, b) => a - b);
   const tableColumns: ChartTableColumn[] = [
@@ -224,7 +251,7 @@ export function LineChart({
           strokeWidth="1"
           className="stroke-line-strong"
         />
-        {ticks(x.min, x.max, xTicks).map((value) => (
+        {xTickValues.map((value) => (
           <text
             key={`x-${value}`}
             x={xOf(value)}

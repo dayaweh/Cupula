@@ -321,6 +321,73 @@ describe('LineChart', () => {
     expect(screen.getByText('Sem dados.')).toBeInTheDocument();
     expect(screen.queryByRole('img')).not.toBeInTheDocument();
   });
+
+  it('com valores de contagem, o eixo Y usa números inteiros', () => {
+    render(
+      <LineChart
+        series={[
+          {
+            id: 'real',
+            label: 'Real',
+            points: [
+              { x: 0, y: 3 },
+              { x: 1, y: 10 },
+            ],
+          },
+        ]}
+        formatX={(value) => `d${value}`}
+        formatY={(value) => `${value} tarefas`}
+        integerY
+        xHeader="Dia"
+        summary="Tarefas"
+        tableLabel={TABLE_LABEL}
+        chartLabel={CHART_LABEL}
+        tableCaption="Tarefas"
+        emptyLabel="Sem dados."
+      />,
+    );
+
+    const chart = screen.getByRole('img', { name: 'Tarefas' });
+    const labels = within(chart)
+      .getAllByText(/tarefas$/u)
+      .map((node) => node.textContent);
+    expect(labels.length).toBeGreaterThan(0);
+    for (const label of labels) {
+      expect(label).toMatch(/^\d+ tarefas$/u);
+    }
+  });
+
+  it('não repete o mesmo rótulo quando o eixo X tem poucos dias', () => {
+    render(
+      <LineChart
+        series={[
+          {
+            id: 'real',
+            label: 'Real',
+            points: [
+              { x: 0, y: 1 },
+              { x: 1, y: 2 },
+            ],
+          },
+        ]}
+        formatX={(value) => `${Math.round(value)}/11`}
+        formatY={(value) => `${value} tarefas`}
+        xHeader="Dia"
+        summary="Dias"
+        tableLabel={TABLE_LABEL}
+        chartLabel={CHART_LABEL}
+        tableCaption="Dias"
+        emptyLabel="Sem dados."
+      />,
+    );
+
+    const chart = screen.getByRole('img', { name: 'Dias' });
+    const labels = within(chart)
+      .getAllByText(/\/11$/u)
+      .map((node) => node.textContent);
+    expect(labels.length).toBeGreaterThanOrEqual(2);
+    expect(new Set(labels).size).toBe(labels.length);
+  });
 });
 
 describe('BarChart', () => {

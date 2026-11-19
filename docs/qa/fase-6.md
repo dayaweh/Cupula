@@ -404,3 +404,51 @@ são os da skill de verificação (`.mjs`) e o mapa/relatório (`.md`). Assim:
 5. **Cobertura que ficou:** apagar o bloco e a tarefa ficar, recorrente/subtarefa/cancelada no
    progresso, lixeira/restauração/purga da nota, renomear/apagar cúpula, membro pela tela,
    `[[ ]]` a partir da nota pessoal, 768–1024 px, leitor de tela real e o e2e de Projetos.
+
+## Status depois das correções
+
+Data: 19/11/2026. Base: `2e3c839` (o commit deste QA) com as alterações não commitadas do
+outro agente no domínio, que entraram no build. O estado foi conferido no código, nos testes de
+tela, no e2e e numa instância nova da `verify-cupula` (`20261119-204948-lakk8k`), com as
+capturas em `…/evidence/20261119-204948-lakk8k/qa6-fix/` e a leitura em `result.json`.
+
+| Achado  | Estado    | Correção / evidência                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| QA-6-01 | Corrigido | `status-dialog.tsx`: cada linha agora tem duas faixas — nome e ações na primeira, cor na segunda —, então o seletor não cobre mais os botões. O clique por ponteiro em "Apagar Em andamento" abriu o diálogo de confirmação na instância de verificação (`qa6-fix/02-status-corrigido.png`, `result.json` com `alertVisible: true`). Não há teste de layout no jsdom (não mede caixa); os testes de tela do editor (criar, renomear, reordenar, apagar com `moveTo`) seguem verdes.                                                                                                                                                                                              |
+| QA-6-02 | Corrigido | `board.tsx`: as colunas passam a `minmax(17rem,1fr)` — esticam quando cabem, param no mínimo e o quadro rola — e o quadro ganhou um indicador de rolagem horizontal próprio, visível quando `scrollWidth > clientWidth`, que acompanha a rolagem e aceita clique para pular. Em 1280 com os cinco status, o card fica inteiro na coluna e a barra mostra que há mais colunas (`qa6-fix/01-quadro-corrigido.png`; `scrollWidth` 1 408, `clientWidth` 944, 5 colunas no `result.json`). As 4 baselines do quadro (1280/360, claro/escuro) foram regravadas e conferidas; a 360 cresceu porque a coluna agora tem 272 px e o card quebra em mais linhas, com o indicador no rodapé. |
+| QA-6-03 | Corrigido | `archive.tsx`: cada linha do arquivo é um `<article aria-label={project.name}>`, como no quadro e na lista. `archive.test.tsx` ganhou a asserção do papel `article` e o teste falhava antes; no Chrome, `archiveArticles` devolveu `["Mudança de armários"]` (`qa6-fix/03-arquivo-article.png`).                                                                                                                                                                                                                                                                                                                                                                                 |
+| QA-6-04 | Corrigido | A causa estava no **front**, não no domínio: `LineChart` ganhou `integerY` (marcas inteiras) e passa a deduplicar rótulos do eixo X; a meta de projeto passa `integerY={goal.source === 'project'}`. Os testes novos de `charts.test.tsx` e `goal-detail-page.test.tsx` falhavam antes ("5.333333333333334 tarefas" e 5 marcas para 2 dias) e passam; no Chrome, o eixo Y mostra "1 tarefas"/"2 tarefas" e o X "19/11"/"20/11" (`qa6-fix/04-meta-corrigida.png`). `packages/domain` não foi tocado.                                                                                                                                                                              |
+
+**Verificações desta rodada:**
+
+- `npx vitest run apps/web/src/pages/projects apps/web/src/pages/goals packages/ui/src/components/charts`:
+  23 arquivos e **157 testes** verdes. Depois do último ajuste do quadro, os 5 arquivos
+  afetados (`board`, `status-dialog`, `archive`, `goal-detail-page` e `charts`) foram rodados de
+  novo: **39 testes** verdes.
+- `npx tsc -p tsconfig.web.json --noEmit`: limpo.
+- `npm run build`: usado pelo e2e e pela instância de verificação.
+- `npm run e2e -- tests/projetos.spec.ts tests/96-regressao-visual-projetos.spec.ts`:
+  **47 testes passaram** (23 de `projetos` + 24 baselines; os demais ficam pulados pelos
+  projetos do Playwright, como de costume). As 4 baselines do quadro foram as únicas
+  regravadas; as outras 20 não mudaram. O comando `npx playwright test e2e/tests/...` a partir
+  da raiz **não** carrega o `e2e/playwright.config.ts` (sem `baseURL`/`webServer`) e falha com
+  "Invalid URL"; o caminho certo é `npm run e2e -- tests/...` (ou rodar de `e2e/`).
+- `verify-cupula` `20261119-204948-lakk8k`: o quadro com 5 status mostra o indicador e o card
+  inteiro, o editor de status está sem sobreposição e aceita o clique em apagar, o arquivo
+  expõe o `article` e o gráfico da meta de projeto não tem frações nem dia repetido.
+
+**Arquivos alterados nesta correção:**
+
+- `apps/web/src/pages/projects/status-dialog.tsx`, `board.tsx`, `archive.tsx` e
+  `archive.test.tsx`.
+- `apps/web/src/pages/goals/goal-detail-page.tsx` e `goal-detail-page.test.tsx` (só o gráfico e
+  a formatação do eixo).
+- `packages/ui/src/components/charts/line-chart.tsx` e `charts.test.tsx` (o gráfico da meta
+  mora em `packages/ui`).
+- `e2e/tests/96-regressao-visual-projetos.spec.ts-snapshots/quadro-{1280,360}-{light,dark}-desktop-win32.png`
+  (4 baselines).
+- `docs/qa/fase-6.md` (este status).
+
+**Veredito:** os quatro achados estão corrigidos e cobertos por teste de tela, de componente,
+baseline visual ou clique real na instância de verificação. Nada no domínio foi alterado; a
+lista de cobertura que ficou fora da rodada de QA continua a mesma.

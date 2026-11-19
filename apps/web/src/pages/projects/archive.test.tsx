@@ -70,6 +70,7 @@ describe('arquivo de projetos', () => {
     renderArchive(api, `/projetos/arquivo?cupula=${casa.id}`);
 
     const archive = await screen.findByRole('region', { name: 'Arquivo de projetos' });
+    expect(within(archive).getByRole('article', { name: 'Projeto cancelado' })).toBeVisible();
     expect(within(archive).getByText('Projeto cancelado')).toBeVisible();
     expect(within(archive).queryByText('Reforma da cozinha')).toBeNull();
     expect(within(archive).getByText('1 projeto')).toBeVisible();

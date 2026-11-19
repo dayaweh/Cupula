@@ -1,9 +1,9 @@
 import type { ProjectBoard, ProjectCard } from '@cupula/contracts';
 import { useT } from '@cupula/i18n/react';
-import { Button, EmptyState, ScrollArea } from '@cupula/ui';
+import { Button, EmptyState } from '@cupula/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { Settings2, Plus } from 'lucide-react';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useLifeAreas } from '../../api/hooks.ts';
 import { projectsKeys, useProjectBoard, useProjectStatuses } from '../../api/projects-hooks.ts';
@@ -55,6 +55,34 @@ export function ProjectsBoardPage() {
     setCreateOpen(true);
   }, []);
   useNewProjectShortcut(openCreate, !createOpen && editingId === null && !statusesOpen);
+
+  const boardScroll = useRef<HTMLDivElement>(null);
+  const [scrollbar, setScrollbar] = useState({ visible: false, left: 0, width: 1 });
+  const boardData = board.data;
+  useEffect(() => {
+    const element = boardScroll.current;
+    if (element === null) return;
+    const update = () => {
+      const track = element.scrollWidth;
+      setScrollbar(
+        track > element.clientWidth + 1
+          ? {
+              visible: true,
+              left: element.scrollLeft / track,
+              width: element.clientWidth / track,
+            }
+          : { visible: false, left: 0, width: 1 },
+      );
+    };
+    update();
+    element.addEventListener('scroll', update, { passive: true });
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(update) : null;
+    observer?.observe(element);
+    return () => {
+      element.removeEventListener('scroll', update);
+      observer?.disconnect();
+    };
+  }, [boardData]);
 
   const total = board.data?.statuses.reduce((sum, group) => sum + group.projects.length, 0) ?? 0;
   const areaList = areas.data?.items ?? [];
@@ -175,84 +203,113 @@ export function ProjectsBoardPage() {
           }
         />
       ) : (
-        <ScrollArea axis="x" label={t('projetos.board.label')} className="pb-2">
-          <div className="grid min-w-max grid-flow-col auto-cols-[minmax(17rem,20rem)] items-start gap-3">
-            {board.data.statuses
-              .filter((group) => group.status.kind !== 'cancelled')
-              .map((group) => {
-                const headingId = `projetos-status-${group.status.id}`;
-                return (
-                  <section
-                    key={group.status.id}
-                    aria-labelledby={headingId}
-                    className="grid min-w-0 gap-2 rounded-xl border border-line bg-surface-2 p-2"
-                    onDragOver={(event) => {
-                      if (draggingId === null) return;
-                      event.preventDefault();
-                      event.dataTransfer.dropEffect = 'move';
-                    }}
-                    onDrop={(event) => {
-                      event.preventDefault();
-                      const id = event.dataTransfer.getData('text/plain');
-                      drop(group.status, id.length > 0 ? id : null);
-                    }}
-                  >
-                    <div className="grid gap-0.5 px-1 pt-1">
-                      <h2 id={headingId} className="font-display text-lg font-medium text-ink">
-                        <bdi>{group.status.name}</bdi>
-                        {' — '}
-                        {kindLabel(t, group.status.kind)}
-                      </h2>
-                      <p className="text-sm text-ink-3">
-                        {t('projetos.board.count', { count: group.projects.length })}
-                      </p>
-                    </div>
-                    {group.projects.length === 0 ? (
-                      <p className="rounded-lg border border-dashed border-line p-4 text-center text-sm text-ink-3">
-                        {t('projetos.board.emptyColumn')}
-                      </p>
-                    ) : (
-                      <ul className="grid gap-2">
-                        {group.projects.map((project) => (
-                          <li key={project.id} className="min-w-0">
-                            <article
-                              aria-label={project.name}
-                              className="min-w-0"
-                              draggable
-                              onDragStart={(event) => {
-                                event.dataTransfer.setData('text/plain', project.id);
-                                event.dataTransfer.effectAllowed = 'move';
-                                setDraggingId(project.id);
-                              }}
-                              onDragEnd={() => {
-                                setDraggingId(null);
-                              }}
-                            >
-                              <ProjectCardItem
-                                project={project}
-                                areas={areaList}
-                                dragging={draggingId === project.id}
-                                menu={(item) => (
-                                  <ProjectCardMenu
-                                    project={item}
-                                    statuses={allStatuses}
-                                    canDelete={canDelete}
-                                    onEdit={(target) => {
-                                      setEditingId(target.id);
-                                    }}
-                                  />
-                                )}
-                              />
-                            </article>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </section>
-                );
-              })}
+        <div className="grid gap-1">
+          <div
+            ref={boardScroll}
+            role="region"
+            aria-label={t('projetos.board.label')}
+            tabIndex={0}
+            className="scroll-area min-h-0 min-w-0 overflow-x-auto overflow-y-hidden rounded-md pb-2"
+          >
+            <div className="grid w-full grid-flow-col auto-cols-[minmax(17rem,1fr)] items-start gap-3">
+              {board.data.statuses
+                .filter((group) => group.status.kind !== 'cancelled')
+                .map((group) => {
+                  const headingId = `projetos-status-${group.status.id}`;
+                  return (
+                    <section
+                      key={group.status.id}
+                      aria-labelledby={headingId}
+                      className="grid min-w-0 gap-2 rounded-xl border border-line bg-surface-2 p-2"
+                      onDragOver={(event) => {
+                        if (draggingId === null) return;
+                        event.preventDefault();
+                        event.dataTransfer.dropEffect = 'move';
+                      }}
+                      onDrop={(event) => {
+                        event.preventDefault();
+                        const id = event.dataTransfer.getData('text/plain');
+                        drop(group.status, id.length > 0 ? id : null);
+                      }}
+                    >
+                      <div className="grid gap-0.5 px-1 pt-1">
+                        <h2 id={headingId} className="font-display text-lg font-medium text-ink">
+                          <bdi>{group.status.name}</bdi>
+                          {' — '}
+                          {kindLabel(t, group.status.kind)}
+                        </h2>
+                        <p className="text-sm text-ink-3">
+                          {t('projetos.board.count', { count: group.projects.length })}
+                        </p>
+                      </div>
+                      {group.projects.length === 0 ? (
+                        <p className="rounded-lg border border-dashed border-line p-4 text-center text-sm text-ink-3">
+                          {t('projetos.board.emptyColumn')}
+                        </p>
+                      ) : (
+                        <ul className="grid gap-2">
+                          {group.projects.map((project) => (
+                            <li key={project.id} className="min-w-0">
+                              <article
+                                aria-label={project.name}
+                                className="min-w-0"
+                                draggable
+                                onDragStart={(event) => {
+                                  event.dataTransfer.setData('text/plain', project.id);
+                                  event.dataTransfer.effectAllowed = 'move';
+                                  setDraggingId(project.id);
+                                }}
+                                onDragEnd={() => {
+                                  setDraggingId(null);
+                                }}
+                              >
+                                <ProjectCardItem
+                                  project={project}
+                                  areas={areaList}
+                                  dragging={draggingId === project.id}
+                                  menu={(item) => (
+                                    <ProjectCardMenu
+                                      project={item}
+                                      statuses={allStatuses}
+                                      canDelete={canDelete}
+                                      onEdit={(target) => {
+                                        setEditingId(target.id);
+                                      }}
+                                    />
+                                  )}
+                                />
+                              </article>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </section>
+                  );
+                })}
+            </div>
           </div>
-        </ScrollArea>
+          {scrollbar.visible ? (
+            <div
+              aria-hidden="true"
+              onClick={(event) => {
+                const element = boardScroll.current;
+                if (element === null) return;
+                const rect = event.currentTarget.getBoundingClientRect();
+                const ratio = (event.clientX - rect.left) / rect.width;
+                element.scrollLeft = ratio * (element.scrollWidth - element.clientWidth);
+              }}
+              className="relative h-1.5 cursor-pointer rounded-full bg-surface-3"
+            >
+              <span
+                className="absolute inset-y-0 rounded-full bg-line-strong"
+                style={{
+                  left: `${String(scrollbar.left * 100)}%`,
+                  width: `${String(scrollbar.width * 100)}%`,
+                }}
+              />
+            </div>
+          ) : null}
+        </div>
       )}
 
       <StatusEditorDialog open={statusesOpen} cupolaId={cupolaId} onOpenChange={setStatusesOpen} />

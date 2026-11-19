@@ -219,49 +219,51 @@ export function StatusEditorDialog({ open, onOpenChange, cupolaId }: StatusEdito
                 {items.map((status, index) => (
                   <li
                     key={status.id}
-                    className="grid gap-2 rounded-md border border-line bg-surface-2 p-2.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
+                    className="grid gap-2 rounded-md border border-line bg-surface-2 p-2.5"
                   >
-                    <div className="grid min-w-0 gap-1">
-                      {editing === status.id ? (
-                        <form
-                          className="flex flex-wrap items-end gap-2"
-                          onSubmit={(event) => {
-                            event.preventDefault();
-                            saveRename(status);
-                          }}
-                        >
-                          <Field label={t('projetos.statuses.renameLabel', { name: status.name })}>
-                            <Input
-                              value={draft}
-                              autoFocus
-                              maxLength={40}
-                              onChange={(event) => {
-                                setDraft(event.target.value);
-                              }}
-                            />
-                          </Field>
-                          <Button
-                            type="submit"
-                            size="sm"
-                            loading={update.isPending}
-                            className="max-sm:min-h-11"
-                          >
-                            {t('projetos.statuses.saveRename')}
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            className="max-sm:min-h-11"
-                            onClick={() => {
-                              setEditing(null);
+                    <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-2">
+                      <div className="grid min-w-0 flex-1 gap-1">
+                        {editing === status.id ? (
+                          <form
+                            className="flex flex-wrap items-end gap-2"
+                            onSubmit={(event) => {
+                              event.preventDefault();
+                              saveRename(status);
                             }}
                           >
-                            {t('projetos.statuses.cancel')}
-                          </Button>
-                        </form>
-                      ) : (
-                        <>
+                            <Field
+                              label={t('projetos.statuses.renameLabel', { name: status.name })}
+                            >
+                              <Input
+                                value={draft}
+                                autoFocus
+                                maxLength={40}
+                                onChange={(event) => {
+                                  setDraft(event.target.value);
+                                }}
+                              />
+                            </Field>
+                            <Button
+                              type="submit"
+                              size="sm"
+                              loading={update.isPending}
+                              className="max-sm:min-h-11"
+                            >
+                              {t('projetos.statuses.saveRename')}
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              className="max-sm:min-h-11"
+                              onClick={() => {
+                                setEditing(null);
+                              }}
+                            >
+                              {t('projetos.statuses.cancel')}
+                            </Button>
+                          </form>
+                        ) : (
                           <p className="min-w-0 text-md text-ink">
                             <bdi>
                               {t('projetos.statuses.fixedKind', {
@@ -270,80 +272,84 @@ export function StatusEditorDialog({ open, onOpenChange, cupolaId }: StatusEdito
                               })}
                             </bdi>
                           </p>
-                          <label className="flex max-w-xs items-center gap-2 text-sm text-ink-2">
-                            <span
-                              aria-hidden="true"
-                              data-area={AREA_BY_PALETTE[status.palette]}
-                              className={cn('size-3 shrink-0 rounded-full bg-area-mid')}
-                            />
-                            {t('projetos.statuses.colorOf', { name: status.name })}
-                            <Select
-                              size="sm"
-                              value={status.palette}
-                              onChange={(event) => {
-                                recolor(status, event.target.value as ProjectStatus['palette']);
-                              }}
-                            >
-                              {PROJECT_PALETTE_OPTIONS.map((palette) => (
-                                <option key={palette} value={palette}>
-                                  {paletteLabel(t, palette)}
-                                </option>
-                              ))}
-                            </Select>
-                          </label>
-                        </>
-                      )}
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap gap-1">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="max-sm:min-h-11"
+                          iconStart={<Pencil aria-hidden="true" />}
+                          onClick={() => {
+                            startRename(status);
+                          }}
+                        >
+                          {t('projetos.statuses.rename', { name: status.name })}
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="max-sm:min-h-11"
+                          disabled={index === 0 || reorder.isPending}
+                          iconStart={<ArrowUp aria-hidden="true" />}
+                          onClick={() => {
+                            move(status, -1);
+                          }}
+                        >
+                          {t('projetos.statuses.up', { name: status.name })}
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="max-sm:min-h-11"
+                          disabled={index === items.length - 1 || reorder.isPending}
+                          iconStart={<ArrowDown aria-hidden="true" />}
+                          onClick={() => {
+                            move(status, 1);
+                          }}
+                        >
+                          {t('projetos.statuses.down', { name: status.name })}
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="max-sm:min-h-11"
+                          disabled={items.length <= 1}
+                          iconStart={<Trash2 aria-hidden="true" />}
+                          onClick={() => {
+                            openDelete(status);
+                          }}
+                        >
+                          {t('projetos.statuses.remove', { name: status.name })}
+                        </Button>
+                      </div>
                     </div>
 
-                    <div className="flex flex-wrap gap-1">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="max-sm:min-h-11"
-                        iconStart={<Pencil aria-hidden="true" />}
-                        onClick={() => {
-                          startRename(status);
-                        }}
-                      >
-                        {t('projetos.statuses.rename', { name: status.name })}
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="max-sm:min-h-11"
-                        disabled={index === 0 || reorder.isPending}
-                        iconStart={<ArrowUp aria-hidden="true" />}
-                        onClick={() => {
-                          move(status, -1);
-                        }}
-                      >
-                        {t('projetos.statuses.up', { name: status.name })}
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="max-sm:min-h-11"
-                        disabled={index === items.length - 1 || reorder.isPending}
-                        iconStart={<ArrowDown aria-hidden="true" />}
-                        onClick={() => {
-                          move(status, 1);
-                        }}
-                      >
-                        {t('projetos.statuses.down', { name: status.name })}
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="max-sm:min-h-11"
-                        disabled={items.length <= 1}
-                        iconStart={<Trash2 aria-hidden="true" />}
-                        onClick={() => {
-                          openDelete(status);
-                        }}
-                      >
-                        {t('projetos.statuses.remove', { name: status.name })}
-                      </Button>
-                    </div>
+                    {editing === status.id ? null : (
+                      <label className="flex min-w-0 flex-wrap items-center gap-2 text-sm text-ink-2">
+                        <span
+                          aria-hidden="true"
+                          data-area={AREA_BY_PALETTE[status.palette]}
+                          className={cn('size-3 shrink-0 rounded-full bg-area-mid')}
+                        />
+                        {t('projetos.statuses.colorOf', { name: status.name })}
+                        <Select
+                          size="sm"
+                          className="w-40"
+                          value={status.palette}
+                          onChange={(event) => {
+                            recolor(status, event.target.value as ProjectStatus['palette']);
+                          }}
+                        >
+                          {PROJECT_PALETTE_OPTIONS.map((palette) => (
+                            <option key={palette} value={palette}>
+                              {paletteLabel(t, palette)}
+                            </option>
+                          ))}
+                        </Select>
+                      </label>
+                    )}
                   </li>
                 ))}
               </ul>

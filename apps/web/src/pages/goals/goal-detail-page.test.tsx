@@ -86,6 +86,47 @@ describe('detalhe da meta', () => {
     expect(screen.getByText('600 páginas de 600 páginas')).toBeVisible();
   });
 
+  it('meta de projeto mostra tarefas inteiras no eixo e não repete o dia', async () => {
+    const api = new FakeApi();
+    api.now = Date.now();
+    const casa = api.addCupola('Casa');
+    const active = api.projectStatuses.find(
+      (item) => item.cupolaId === casa.id && item.kind === 'active',
+    );
+    if (active === undefined) throw new Error('Status ausente.');
+    const project = api.addProject('Reforma da cozinha', {
+      cupolaId: casa.id,
+      statusId: active.id,
+    });
+    const goal = api.addGoal('Concluir 10 tarefas da reforma', {
+      source: 'project',
+      projectId: project.id,
+      unit: 'tarefas',
+      startValue: 0,
+      targetValue: 10,
+      startDay: shiftDay(TODAY, -2),
+    });
+    api.addGoalCheckin(goal.id, shiftDay(TODAY, -1), 3);
+    renderDetail(api, goal.id);
+
+    await screen.findByRole('heading', { level: 1, name: 'Concluir 10 tarefas da reforma' });
+    const chart = screen.getByRole('img', {
+      name: 'Progresso real e ritmo ideal de Concluir 10 tarefas da reforma',
+    });
+    const yLabels = within(chart)
+      .getAllByText(/tarefas$/u)
+      .map((node) => node.textContent);
+    expect(yLabels.length).toBeGreaterThan(0);
+    for (const label of yLabels) {
+      expect(label).toMatch(/^\d+ tarefas$/u);
+    }
+    const xLabels = within(chart)
+      .getAllByText(/^\d{2}\/\d{2}$/u)
+      .map((node) => node.textContent);
+    expect(xLabels.length).toBeGreaterThanOrEqual(2);
+    expect(new Set(xLabels).size).toBe(xLabels.length);
+  });
+
   it('marca marcos, muda o progresso e reordena por teclado', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();

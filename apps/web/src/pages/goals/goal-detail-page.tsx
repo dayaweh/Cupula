@@ -674,6 +674,7 @@ function ProgressChart({ goal, progress }: ProgressChartProps) {
       series={[real, ideal]}
       formatX={ordinalDayText}
       formatY={formatY}
+      integerY={goal.source === 'project'}
       xHeader={t('goals.goals.chart.xHeader')}
       summary={t('goals.goals.chart.summary', { title: goal.title })}
       tableLabel={t('goals.goals.chart.tableLabel')}
