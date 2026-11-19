@@ -149,6 +149,24 @@ export async function expectHome(page: Page): Promise<void> {
   await expect(page.getByText(/^Hoje é /)).toBeVisible();
 }
 
+/** `AAAA-MM-DD` mais `amount` dias (dias de calendário, sem fuso e sem horário de verão). */
+export function addDays(day: string, amount: number): string {
+  const parts = day.split('-');
+  const date = new Date(
+    Date.UTC(
+      Number(parts[0] ?? '0'),
+      Number(parts[1] ?? '1') - 1,
+      Number(parts[2] ?? '1') + amount,
+    ),
+  );
+  return date.toISOString().slice(0, 10);
+}
+
+/** Texto literal para `RegExp` (nomes de conta e de meta têm espaço, acento e parêntese). */
+export function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+}
+
 /** Valor de `<input type="datetime-local">` para daqui a `offsetMs`, no relógio de São Paulo. */
 export function localDateTimeInput(offsetMs: number): string {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -282,4 +300,60 @@ export async function defaultCalendarId(page: Page): Promise<string> {
   const first = items[0];
   if (first === undefined) throw new Error('O cofre não tem calendário nenhum.');
   return idFrom(expectRecord(first, 'GET /calendars (item)'), 'GET /calendars (item)');
+}
+
+/* ------------------------------------------------------------------------------------------------
+ * Contas de Finanças
+ *
+ * As duas suítes de Finanças (`financas` e `95`) precisam das mesmas contas: uma lê a lista para
+ * saber o que já existe e cria só o que falta, sem uma leitura por conta. A lista vem de fora
+ * porque quem semeia já a tem em mãos (uma chamada por teste, não quatro).
+ * ---------------------------------------------------------------------------------------------- */
+
+/** Uma linha de `GET /finance/accounts`, conferida em tempo de execução. */
+export interface AccountRow {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: string;
+}
+
+/** Itens `{ id, name, kind }` de `GET /finance/accounts`, sem `any` na leitura. */
+export function accountRows(body: Record<string, unknown>): AccountRow[] {
+  const items = body['items'];
+  if (!isList(items)) throw new Error('GET /finance/accounts sem lista de itens.');
+  const rows: AccountRow[] = [];
+  for (const item of items) {
+    if (!isRecord(item)) continue;
+    const id = item['id'];
+    const name = item['name'];
+    const kind = item['kind'];
+    if (typeof id === 'string' && typeof name === 'string' && typeof kind === 'string') {
+      rows.push({ id, name, kind });
+    }
+  }
+  return rows;
+}
+
+/**
+ * Conta pelo nome, criada pela API quando ainda não está na lista já lida.
+ *
+ * `rows` é a lista que o teste buscou uma vez: a busca é do chamador para que quatro contas
+ * custem uma leitura só. Nome e tipo do corpo criado são conferidos, para o retorno não mentir.
+ */
+export async function ensureAccount(
+  page: Page,
+  rows: readonly AccountRow[],
+  input: Record<string, unknown>,
+): Promise<AccountRow> {
+  const name = input['name'];
+  if (typeof name !== 'string') throw new Error('Conta semeada sem nome.');
+  const found = rows.find((row) => row.name === name);
+  if (found !== undefined) return found;
+  const created = await apiCreate(page, '/api/v1/finance/accounts', input);
+  const id = created['id'];
+  const kind = created['kind'];
+  if (typeof id !== 'string' || typeof kind !== 'string') {
+    throw new Error('POST /finance/accounts sem id ou tipo.');
+  }
+  return { id, name, kind };
 }

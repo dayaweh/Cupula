@@ -3,15 +3,19 @@ import path from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 import {
+  accountRows,
+  addDays,
   apiCreate,
   apiGet,
   apiPut,
-  ensureTestVault,
+  ensureAccount,
+  escapeRegExp,
   isList,
   isRecord,
   listNotifications,
   localDayInput,
   signIn,
+  type AccountRow,
   unique,
 } from './helpers.ts';
 
@@ -56,20 +60,8 @@ const CARD_DUE_DAY = 10;
 const CARD_LIMIT = '5.000,00';
 
 /* ------------------------------------------------------------------------------------------------
- * Datas, dinheiro e texto
+ * Datas e dinheiro
  * ---------------------------------------------------------------------------------------------- */
-
-function addDays(day: string, amount: number): string {
-  const parts = day.split('-');
-  const date = new Date(
-    Date.UTC(
-      Number(parts[0] ?? '0'),
-      Number(parts[1] ?? '1') - 1,
-      Number(parts[2] ?? '1') + amount,
-    ),
-  );
-  return date.toISOString().slice(0, 10);
-}
 
 /** Mês (`AAAA-MM`) de um dia. */
 function monthOf(day: string): string {
@@ -115,19 +107,9 @@ function brlInput(cents: number): string {
   return `${whole},${String(cents % 100).padStart(2, '0')}`;
 }
 
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
-}
-
 /* ------------------------------------------------------------------------------------------------
  * Leitura e semeadura pela API
  * ---------------------------------------------------------------------------------------------- */
-
-interface AccountRow {
-  readonly id: string;
-  readonly name: string;
-  readonly kind: string;
-}
 
 interface Accounts {
   readonly nubank: AccountRow;
@@ -147,22 +129,6 @@ interface TransactionRow {
   readonly installmentCount: number | null;
   readonly attachmentCount: number;
   readonly status: string;
-}
-
-function accountRows(body: Record<string, unknown>): AccountRow[] {
-  const items = body['items'];
-  if (!isList(items)) throw new Error('GET /finance/accounts sem lista de itens.');
-  const rows: AccountRow[] = [];
-  for (const item of items) {
-    if (!isRecord(item)) continue;
-    const id = item['id'];
-    const name = item['name'];
-    const kind = item['kind'];
-    if (typeof id === 'string' && typeof name === 'string' && typeof kind === 'string') {
-      rows.push({ id, name, kind });
-    }
-  }
-  return rows;
 }
 
 function transactionRows(body: Record<string, unknown>): TransactionRow[] {
@@ -206,24 +172,6 @@ async function accountBalance(page: Page, id: string): Promise<number> {
   return balance;
 }
 
-/** Cria a conta pela API quando ela ainda não existe (pré-requisito de outra prova). */
-async function ensureAccount(
-  page: Page,
-  name: string,
-  input: Record<string, unknown>,
-): Promise<AccountRow> {
-  const rows = accountRows(await apiGet(page, '/api/v1/finance/accounts?archived=true'));
-  const found = rows.find((row) => row.name === name);
-  if (found !== undefined) return found;
-  const created = await apiCreate(page, '/api/v1/finance/accounts', input);
-  const id = created['id'];
-  const kind = created['kind'];
-  if (typeof id !== 'string' || typeof kind !== 'string') {
-    throw new Error('POST /finance/accounts sem id ou tipo.');
-  }
-  return { id, name, kind };
-}
-
 /** As quatro contas do critério, criadas pela tela na primeira prova e encontradas depois. */
 async function ensureAccounts(page: Page, viewport: Viewport): Promise<Accounts> {
   const today = localDayInput();
@@ -231,24 +179,26 @@ async function ensureAccounts(page: Page, viewport: Viewport): Promise<Accounts>
     openingDay: today,
     openingBalanceCents: 0,
   };
+  // Uma leitura só: a lista com as quatro contas é o que decide quais faltam criar.
+  const rows = accountRows(await apiGet(page, '/api/v1/finance/accounts?archived=true'));
   return {
-    nubank: await ensureAccount(page, unique('Nubank', viewport), {
+    nubank: await ensureAccount(page, rows, {
       ...base,
       name: unique('Nubank', viewport),
       kind: 'checking',
       openingBalanceCents: 200_000,
     }),
-    carteira: await ensureAccount(page, unique('Carteira', viewport), {
+    carteira: await ensureAccount(page, rows, {
       ...base,
       name: unique('Carteira', viewport),
       kind: 'cash',
     }),
-    poupanca: await ensureAccount(page, unique('Poupança', viewport), {
+    poupanca: await ensureAccount(page, rows, {
       ...base,
       name: unique('Poupança', viewport),
       kind: 'savings',
     }),
-    visa: await ensureAccount(page, unique('Visa', viewport), {
+    visa: await ensureAccount(page, rows, {
       ...base,
       name: unique('Visa', viewport),
       kind: 'credit_card',
@@ -467,7 +417,7 @@ function transactionCard(page: Page, description: string): Locator {
 function defineFlows(viewport: Viewport): void {
   test.describe('Finanças', () => {
     test.beforeEach(async ({ page }) => {
-      await ensureTestVault(page);
+      // O cofre já existe: o fixture de `page` o cria antes desta navegação (fixtures.ts).
       await signIn(page);
     });
 
@@ -479,6 +429,9 @@ function defineFlows(viewport: Viewport): void {
       const carteira = unique('Carteira', viewport);
       const poupanca = unique('Poupança', viewport);
       const visa = unique('Visa', viewport);
+      // A descrição é única por projeto: a rodada do computador roda depois da do celular e a
+      // busca por texto acharia a linha da outra rodada (que já tem anexo).
+      const description = unique('Mercado', viewport);
 
       await page.goto('/financas/contas');
       await expect(page.getByRole('heading', { level: 1, name: 'Finanças' })).toBeVisible();
@@ -522,7 +475,7 @@ function defineFlows(viewport: Viewport): void {
         .getByLabel('Categoria', { exact: true })
         .selectOption({ label: 'Alimentação › Mercado' });
       await editor.getByLabel('Data', { exact: true }).fill(today);
-      await editor.getByLabel('Descrição', { exact: true }).fill('Mercado');
+      await editor.getByLabel('Descrição', { exact: true }).fill(description);
       await editor.getByRole('button', { name: 'Mais opções' }).click();
       const [chooser] = await Promise.all([
         page.waitForEvent('filechooser'),
@@ -532,14 +485,14 @@ function defineFlows(viewport: Viewport): void {
       await expect(editor.getByText('Serão enviados ao salvar.')).toBeVisible();
       await saveTransaction(page, editor);
 
-      const card = transactionCard(page, 'Mercado');
+      const card = transactionCard(page, description);
       await expect(card).toContainText(brl(4_590));
       await expect(card).toContainText('Alimentação › Mercado');
-      await expect(card.getByLabel('Anexos de Mercado')).toBeVisible();
+      await expect(card.getByLabel(`Anexos de ${description}`)).toBeVisible();
 
       // O anexo sobe depois de salvar (I7): o servidor conta a referência viva.
       await expect
-        .poll(async () => (await transactionByDescription(page, 'Mercado')).attachmentCount)
+        .poll(async () => (await transactionByDescription(page, description)).attachmentCount)
         .toBe(1);
       await expect.poll(async () => accountBalance(page, account.id)).toBe(195_410);
 
@@ -697,11 +650,16 @@ function defineFlows(viewport: Viewport): void {
       await expect(edit.getByLabel('Avisar antes', { exact: true })).toHaveValue('2');
 
       /*
-       * O aviso do sino nasce do horizonte de lembretes (I2), que roda de hora em hora; o app
-       * não tem rota para disparar o job e o e2e não pode esperar o dia 3 chegar. O spec cria o
-       * lembrete que o horizonte criaria — mesmo título e vínculo com a recorrência — com o
-       * `dueAt` já vencido, para o job de 60 s entregar a notificação dentro do teste. A data
-       * do aviso (2 dias antes) é do horizonte e tem teste próprio em `reminder-horizon.test.ts`.
+       * O aviso do sino nasce do horizonte de lembretes (I2), que roda de hora em hora e não
+       * tem rota: `GET /system/jobs` só lista o estado, nenhuma rota executa uma tarefa, e o
+       * e2e não pode esperar 1 h. O spec cria o lembrete que o horizonte criaria — mesmo título
+       * e vínculo com a recorrência — com o `dueAt` já vencido, e prova o caminho que ainda é
+       * real: o job `reminders.fire` (60 s) entrega a notificação no sino. O que fica de fora é
+       * o **cálculo** do horizonte (a data do aviso, 2 dias antes), que tem teste próprio em
+       * `reminder-horizon.test.ts`; a semeadura manual é a limitação registrada aqui. Para
+       * fechar essa lacuna no e2e seria preciso uma rota de teste no servidor (por exemplo
+       * `POST /api/v1/system/jobs/{kind}/run`, só com `CUPULA_E2E=1`, que roda
+       * `agenda.reminder_horizon` na hora) — o servidor não a tem, e esta tarefa não a cria.
        */
       const recurrenceId = await recurrenceIdByDescription(page, description);
       await apiCreate(page, '/api/v1/reminders', {
@@ -766,17 +724,17 @@ function defineFlows(viewport: Viewport): void {
       await expect(card).not.toContainText('Previsto');
       expect((await transactionByDescription(page, description)).status).toBe('cleared');
 
-      // Desfazer a exclusão pelo aviso (QA-5-01, I8).
+      // Desfazer a exclusão pelo aviso (QA-5-01, I8). O botão "Desfazer" é procurado dentro do
+      // aviso "Lançamento apagado": o toast de "Lançamento confirmado" de pouco antes ainda
+      // pode estar na tela, e o texto do botão é o mesmo nos dois.
       await card.getByRole('button', { name: `Apagar ${description}` }).click();
       const confirm = page.getByRole('alertdialog', { name: 'Apagar o lançamento?' });
       await confirm.getByRole('button', { name: 'Apagar lançamento' }).click();
-      await expect(page.getByText('Lançamento apagado').first()).toBeVisible();
+      const undone = page.getByRole('listitem').filter({ hasText: 'Lançamento apagado' });
+      await expect(undone).toBeVisible();
       await expect(card).toHaveCount(0);
 
-      await page
-        .getByRole('button', { name: /^Desfazer/ })
-        .first()
-        .click();
+      await undone.getByRole('button', { name: 'Desfazer', exact: true }).click();
       await expect(page.getByText('Lançamento restaurado').first()).toBeVisible();
       await expect(card).toBeVisible();
       expect((await transactionByDescription(page, description)).status).toBe('cleared');
@@ -900,7 +858,14 @@ function defineFlows(viewport: Viewport): void {
       await page.goto(`/metas/metas/${goalId}`);
       await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
       await expect(page.getByText('Contas da meta')).toBeVisible();
-      await expect(page.getByText('0%').first()).toBeVisible();
+      // A página tem dois progressos com o mesmo rótulo (o anel e a barra fina). O texto exato
+      // do percentual evita casar com "100%", "50%" ou "70%" de outros pontos da página — o
+      // mesmo vale para "5%" e "75%", "25%" —, e o `aria-valuetext` da barra confirma o valor.
+      const bar = page
+        .getByRole('progressbar', { name: `Progresso de ${title}` })
+        .and(page.locator('[aria-valuetext]'));
+      await expect(page.getByText('0%', { exact: true })).toBeVisible();
+      await expect(bar).toHaveAttribute('aria-valuetext', '0%');
       await expect(page.getByText(brl(0) + ' de ' + brl(1_000_000))).toBeVisible();
 
       // O depósito na poupança muda a meta sem tocar nela (I3).
@@ -917,7 +882,8 @@ function defineFlows(viewport: Viewport): void {
 
       await page.goto(`/metas/metas/${goalId}`);
       await expect(page.getByText(brl(50_000) + ' de ' + brl(1_000_000))).toBeVisible();
-      await expect(page.getByText('5%').first()).toBeVisible();
+      await expect(page.getByText('5%', { exact: true })).toBeVisible();
+      await expect(bar).toHaveAttribute('aria-valuetext', '5%');
       await expect(page.getByText(accounts.poupanca.name).first()).toBeVisible();
     });
 

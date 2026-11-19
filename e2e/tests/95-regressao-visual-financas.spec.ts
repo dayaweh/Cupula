@@ -2,10 +2,11 @@ import type { Locator, Page } from '@playwright/test';
 import { CHANGE_HEADERS } from '../support.ts';
 import { expect, test } from './fixtures.ts';
 import {
+  accountRows,
   apiCreate,
   apiGet,
   apiPut,
-  ensureTestVault,
+  ensureAccount,
   freezeClockAt,
   isList,
   isRecord,
@@ -73,39 +74,6 @@ async function postOk(page: Page, target: string, data: unknown): Promise<Record
   return body;
 }
 
-interface AccountRow {
-  readonly id: string;
-  readonly name: string;
-}
-
-function accountRows(body: Record<string, unknown>): AccountRow[] {
-  const items = body['items'];
-  if (!isList(items)) throw new Error('GET /finance/accounts sem lista de itens.');
-  const rows: AccountRow[] = [];
-  for (const item of items) {
-    if (!isRecord(item)) continue;
-    const id = item['id'];
-    const name = item['name'];
-    if (typeof id === 'string' && typeof name === 'string') rows.push({ id, name });
-  }
-  return rows;
-}
-
-/** Conta pelo nome, criada pela API quando ainda não existe. */
-async function ensureAccount(
-  page: Page,
-  name: string,
-  input: Record<string, unknown>,
-): Promise<string> {
-  const rows = accountRows(await apiGet(page, '/api/v1/finance/accounts?archived=true'));
-  const found = rows.find((row) => row.name === name);
-  if (found !== undefined) return found.id;
-  const created = await apiCreate(page, '/api/v1/finance/accounts', input);
-  const id = created['id'];
-  if (typeof id !== 'string') throw new Error('POST /finance/accounts sem id.');
-  return id;
-}
-
 interface CategoryIds {
   readonly mercado: string;
   readonly restaurante: string;
@@ -156,36 +124,48 @@ async function categoryIds(page: Page): Promise<CategoryIds> {
   };
 }
 
-/** O conjunto fixo das telas fotografadas; idempotente pelo nome das contas. */
+/**
+ * O conjunto fixo das telas fotografadas, idempotente pelo **último** dado gravado.
+ *
+ * A conta do cartão é criada antes dos lançamentos, do orçamento e do pagamento da fatura: se a
+ * semeadura parasse no meio, ela existiria e as 23 capturas seguintes aceitariam um conjunto
+ * incompleto. Por isso a resposta é o estado da fatura ("Paga", que só existe depois do
+ * pagamento) e não a presença da conta. Uma conta que já existe é reaproveitada (a criação é
+ * idempotente), mas o conjunto só é considerado pronto com o pagamento gravado. Se o pagamento
+ * falta, a semeadura roda de novo: o que ela refizer aparece duplicado e as capturas falham, que
+ * é melhor do que fotografar um conjunto incompleto e chamá-lo de baseline.
+ */
 async function seedVisualData(page: Page): Promise<Seeded> {
   const existing = accountRows(await apiGet(page, '/api/v1/finance/accounts?archived=true'));
-  const alreadySeeded = existing.some((row) => row.name === ACCOUNTS.visa);
-  if (alreadySeeded) {
-    const visa = existing.find((row) => row.name === ACCOUNTS.visa);
-    if (visa === undefined) throw new Error('A conta do cartão sumiu da lista.');
-    return { visaId: visa.id };
+  const found = existing.find((row) => row.name === ACCOUNTS.visa);
+  if (found !== undefined) {
+    const statement = await apiGet(
+      page,
+      `/api/v1/finance/cards/${found.id}/statements/${STATEMENT_MONTH}`,
+    );
+    if (statement['state'] === 'paid') return { visaId: found.id };
   }
 
   const openingDay = '2026-01-05';
-  const corrente = await ensureAccount(page, ACCOUNTS.corrente, {
+  const corrente = await ensureAccount(page, existing, {
     name: ACCOUNTS.corrente,
     kind: 'checking',
     openingBalanceCents: 325_000,
     openingDay,
   });
-  const carteira = await ensureAccount(page, ACCOUNTS.carteira, {
+  const carteira = await ensureAccount(page, existing, {
     name: ACCOUNTS.carteira,
     kind: 'cash',
     openingBalanceCents: 12_000,
     openingDay,
   });
-  await ensureAccount(page, ACCOUNTS.poupanca, {
+  await ensureAccount(page, existing, {
     name: ACCOUNTS.poupanca,
     kind: 'savings',
     openingBalanceCents: 840_000,
     openingDay,
   });
-  const visa = await ensureAccount(page, ACCOUNTS.visa, {
+  const visa = await ensureAccount(page, existing, {
     name: ACCOUNTS.visa,
     kind: 'credit_card',
     openingBalanceCents: 0,
@@ -202,7 +182,7 @@ async function seedVisualData(page: Page): Promise<Seeded> {
     day: string,
     amountCents: number,
     categoryId: string,
-    accountId = corrente,
+    accountId = corrente.id,
   ): Promise<Record<string, unknown>> =>
     apiCreate(page, '/api/v1/finance/transactions', {
       kind: 'expense',
@@ -217,7 +197,7 @@ async function seedVisualData(page: Page): Promise<Seeded> {
     kind: 'income',
     day: '2026-02-05',
     amountCents: 620_000,
-    accountId: corrente,
+    accountId: corrente.id,
     categoryId: categories.salario,
     description: 'Salário de fevereiro',
   });
@@ -230,8 +210,8 @@ async function seedVisualData(page: Page): Promise<Seeded> {
     kind: 'transfer',
     day: '2026-02-10',
     amountCents: 30_000,
-    accountId: corrente,
-    transferAccountId: carteira,
+    accountId: corrente.id,
+    transferAccountId: carteira.id,
     description: 'Para a carteira',
   });
   await expense('Feira da esquina', '2026-02-10', 4_590, categories.mercado);
@@ -247,17 +227,17 @@ async function seedVisualData(page: Page): Promise<Seeded> {
     kind: 'expense',
     day: '2026-02-05',
     amountCents: CARD_PURCHASE_CENTS,
-    accountId: visa,
+    accountId: visa.id,
     categoryId: categories.lazer,
     description: 'Presente de aniversário',
   });
-  await postOk(page, `/api/v1/finance/cards/${visa}/statements/${STATEMENT_MONTH}/pay`, {
-    fromAccountId: corrente,
+  await postOk(page, `/api/v1/finance/cards/${visa.id}/statements/${STATEMENT_MONTH}/pay`, {
+    fromAccountId: corrente.id,
     amountCents: CARD_PURCHASE_CENTS,
     day: '2026-02-06',
   });
 
-  return { visaId: visa };
+  return { visaId: visa.id };
 }
 
 /* ------------------------------------------------------------------------------------------------
@@ -278,6 +258,11 @@ interface Screen {
   readonly ready: (page: Page, seeded: Seeded) => Promise<void>;
   /** Elemento fotografado em vez da página inteira. */
   readonly target?: (page: Page, seeded: Seeded) => Locator;
+  /**
+   * Partes da casca que não são o que a captura mede, e sim o que os specs anteriores deixaram
+   * no cofre (o sino conta as não lidas): mascaradas como o `extraMask` do spec `94`.
+   */
+  readonly extraMask?: (page: Page) => Locator[];
 }
 
 const screens: readonly Screen[] = [
@@ -299,6 +284,11 @@ const screens: readonly Screen[] = [
     name: 'lancamentos',
     path: () => '/financas/lancamentos',
     fullPage: true,
+    // Página inteira: a foto pega também o cabeçalho e a barra lateral. O sino mostra a
+    // contagem de não lidas do cofre, que depende dos specs anteriores. Só a casca é mascarada
+    // (`banner` é o `<header>` da casca; o `<header>` da página, dentro do `<main>`, não tem
+    // esse papel e continua na foto).
+    extraMask: (page) => [page.getByRole('banner'), page.locator('#barra-lateral')],
     ready: async (page) => {
       await expect(page.getByRole('heading', { level: 1, name: 'Finanças' })).toBeVisible();
       await expect(page.getByText('Mercado da semana', { exact: true })).toBeVisible();
@@ -321,6 +311,8 @@ const screens: readonly Screen[] = [
     name: 'orcamento',
     path: () => '/financas/orcamento',
     fullPage: true,
+    // Mesmo motivo de `lancamentos`: página inteira com a casca variável mascarada.
+    extraMask: (page) => [page.getByRole('banner'), page.locator('#barra-lateral')],
     ready: async (page) => {
       await expect(page.getByRole('heading', { level: 1, name: 'Finanças' })).toBeVisible();
       await expect(page.getByText('fevereiro de 2026').first()).toBeVisible();
@@ -360,7 +352,7 @@ function defineShots(width: 1280 | 360): void {
     for (const screen of screens) {
       test(`${screen.name} no tema ${theme}`, async ({ page }) => {
         await freezeClockAt(page, FROZEN_NOW);
-        await ensureTestVault(page);
+        // O cofre já existe: o fixture de `page` o cria antes da primeira navegação.
         await signIn(page);
         await patchSettings(page, { theme, density: 'comfortable' });
         const seeded = await seedVisualData(page);
@@ -371,7 +363,7 @@ function defineShots(width: 1280 | 360): void {
 
         // O `<time>` não aparece nas telas de Finanças, mas a máscara é a mesma das outras
         // baselines: se um dia aparecer, o texto relativo não derruba a foto.
-        const mask = [page.locator('time')];
+        const mask = [page.locator('time'), ...(screen.extraMask?.(page) ?? [])];
         const name = `${screen.name}-${String(width)}-${theme}.png`;
         if (screen.target !== undefined) {
           await expect(screen.target(page, seeded)).toHaveScreenshot(name, { mask });
