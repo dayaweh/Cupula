@@ -391,6 +391,11 @@ function goalContract(row: GoalRow, links: FinanceLinks = NO_FINANCE_LINKS): Goa
     habitMetric: row.habitMetric,
     financeMetric: row.financeMetric,
     financeAccountIds: [...links.accountIds],
+    // Fase 6 (2.8): a fonte `project` resolve projeto e flags na pista B6; até lá, a saída
+    // mantém o contrato com projeto nulo e as duas flags falsas.
+    projectId: row.projectId,
+    projectRemoved: false,
+    projectCancelled: false,
     startDay: row.startDay,
     dueDay: row.dueDay,
     completedAt: row.completedAt,

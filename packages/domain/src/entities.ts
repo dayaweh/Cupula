@@ -1,4 +1,5 @@
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq, getTableColumns, isNull, sql } from 'drizzle-orm';
+import type { SQL } from 'drizzle-orm';
 import { LIMITS, NOTE_LIMITS } from '@cupula/contracts';
 import {
   calendarAccountCalendars,
@@ -6,6 +7,8 @@ import {
   calendarMirrorSeries,
   calendars,
   calendarSyncConflicts,
+  cupolaMembers,
+  cupolas,
   events,
   files,
   financeAccounts,
@@ -28,6 +31,10 @@ import {
   pageContents,
   pageVersions,
   pages,
+  projectMemberAreas,
+  projectMilestones,
+  projects,
+  projectStatuses,
   reminders,
   routineChecks,
   routines,
@@ -36,8 +43,9 @@ import {
   tasks,
 } from '@cupula/db';
 import type { CupulaDatabase, JsonObject } from '@cupula/db';
-import { EntityRegistry } from './registry.ts';
-import type { EntityDefinition, SearchDoc } from './registry.ts';
+import { ValidationError } from './errors.ts';
+import { EntityRegistry, toJsonObject } from './registry.ts';
+import type { EntityDefinition, EntityTable, SearchDoc, UndoHandler } from './registry.ts';
 import { lifeAreaOrderUndo } from './services/life-areas.ts';
 
 function text(value: unknown): string {
@@ -387,6 +395,472 @@ export const financeImportBatchEntity: EntityDefinition = {
   undoable: true,
 };
 
+/* ------------------------------------------------------------------------------------------------
+ * Fase 6 — projetos e cúpulas (contrato, seção 3.4)
+ * ---------------------------------------------------------------------------------------------- */
+
+/** Documento de busca do projeto (I8): nome e, no corpo, a descrição curta. */
+function projectSearchDoc(row: JsonObject): SearchDoc | null {
+  return {
+    title: text(row.name),
+    body: searchBody([text(row.description)]),
+  };
+}
+
+/**
+ * Entidades da fase 6 (3.4). Só o projeto aceita vínculo (nota, tag, arquivo e lembrete) e
+ * entra na busca; status, marco, membro e área por membro vivem dentro da cúpula e do projeto,
+ * mas toda escrita é desfazível (I9). A cúpula também não recebe vínculo.
+ */
+export const cupolaEntity: EntityDefinition = {
+  type: 'cupola',
+  table: cupolas,
+  linkable: false,
+  undoable: true,
+};
+
+export const cupolaMemberEntity: EntityDefinition = {
+  type: 'cupola_member',
+  table: cupolaMembers,
+  linkable: false,
+  undoable: true,
+};
+
+export const projectEntity: EntityDefinition = {
+  type: 'project',
+  table: projects,
+  linkable: true,
+  undoable: true,
+  searchDoc: projectSearchDoc,
+};
+
+export const projectStatusEntity: EntityDefinition = {
+  type: 'project_status',
+  table: projectStatuses,
+  linkable: false,
+  undoable: true,
+};
+
+export const projectMilestoneEntity: EntityDefinition = {
+  type: 'project_milestone',
+  table: projectMilestones,
+  linkable: false,
+  undoable: true,
+};
+
+/**
+ * Área da vida que cada membro associa ao projeto (2.2). `user_id` é o membro, então o
+ * desfazer genérico só alcança a própria linha — que é exatamente a regra: ninguém muda a
+ * área do outro.
+ */
+export const projectMemberAreaEntity: EntityDefinition = {
+  type: 'project_member_area',
+  table: projectMemberAreas,
+  linkable: false,
+  undoable: true,
+};
+
+/**
+ * Colunas que o desfazer nunca reescreve: identidade e dono do registro não mudam. O mesmo
+ * conjunto de `registry.applySnapshot`, repetido aqui porque estes retratos restauram linhas
+ * de **outro** membro da cúpula (a nota, as tarefas e as áreas), fora do escopo por dono.
+ */
+const UNDO_IMMUTABLE_COLUMNS = new Set(['id', 'userId', 'createdAt']);
+
+function readObject(value: unknown, message: string): JsonObject {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw new ValidationError(message);
+  }
+  return value as JsonObject;
+}
+
+function readObjectOrNull(value: unknown, message: string): JsonObject | null {
+  return value === null || value === undefined ? null : readObject(value, message);
+}
+
+function readObjects(value: unknown, message: string): JsonObject[] {
+  if (!Array.isArray(value)) {
+    throw new ValidationError(message);
+  }
+  return value.map((item) => readObject(item, message));
+}
+
+function readRowId(row: JsonObject, message: string): string {
+  if (typeof row.id !== 'string') {
+    throw new ValidationError(message);
+  }
+  return row.id;
+}
+
+/** Valor de uma coluna de vínculo: id em texto, ou nulo. */
+function readNullableString(value: unknown): string | null {
+  return typeof value === 'string' ? value : null;
+}
+
+/**
+ * Regrava a linha inteira do retrato, pelo id. Diferente de `registry.applySnapshot`, não
+ * filtra por `user_id`: a nota, as tarefas e as áreas podem pertencer a outro membro, e quem
+ * manda na cúpula é o papel (2.1 e 4.5). O `updated_at` acompanha o desfazer, como no genérico.
+ */
+function writeRow(db: CupulaDatabase, table: EntityTable, snapshot: JsonObject, now: number): void {
+  const id = readRowId(snapshot, 'Retrato sem id.');
+  const assignments: SQL[] = [];
+  for (const [key, column] of Object.entries(getTableColumns(table))) {
+    if (UNDO_IMMUTABLE_COLUMNS.has(key) || !Object.hasOwn(snapshot, key)) {
+      continue;
+    }
+    const value: unknown = key === 'updatedAt' ? now : snapshot[key];
+    const driverValue: unknown = value === null ? null : column.mapToDriverValue(value);
+    assignments.push(sql`${sql.identifier(column.name)} = ${driverValue}`);
+  }
+  if (assignments.length === 0) {
+    return;
+  }
+  db.run(sql`update ${table} set ${sql.join(assignments, sql`, `)} where ${eq(table.id, id)}`);
+}
+
+/* ------------------------------------------------------------------------------------------------
+ * Apagar projeto (2.2): tarefas para "Avulsas", marcos, áreas e a nota de volta a pessoal
+ * ---------------------------------------------------------------------------------------------- */
+
+/** Tipo de atividade da exclusão de projeto: o retrato leva tudo o que a escrita desligou. */
+export const PROJECT_DELETE_TYPE = 'project_delete';
+
+/**
+ * Linha do projeto, a nota ligada, os marcos, as áreas por membro e o vínculo de cada tarefa
+ * (projeto, marco e posição), exatamente o que a 3.4 manda guardar. As tarefas são lidas vivas
+ * do projeto; apagar o projeto não as apaga, então quem volta são só as que existiam.
+ */
+function projectDeleteSnapshot(
+  db: CupulaDatabase,
+  _userId: string,
+  projectId: string,
+): JsonObject | null {
+  const project = db.select().from(projects).where(eq(projects.id, projectId)).get();
+  if (project === undefined) {
+    return null;
+  }
+  const milestones = db
+    .select()
+    .from(projectMilestones)
+    .where(eq(projectMilestones.projectId, projectId))
+    .orderBy(asc(projectMilestones.id))
+    .all();
+  const areas = db
+    .select()
+    .from(projectMemberAreas)
+    .where(eq(projectMemberAreas.projectId, projectId))
+    .orderBy(asc(projectMemberAreas.id))
+    .all();
+  const links = db
+    .select({
+      id: tasks.id,
+      projectId: tasks.projectId,
+      milestoneId: tasks.milestoneId,
+      position: tasks.position,
+    })
+    .from(tasks)
+    .where(and(eq(tasks.projectId, projectId), isNull(tasks.deletedAt)))
+    .orderBy(asc(tasks.position), asc(tasks.id))
+    .all();
+  const note =
+    project.pageId === null
+      ? undefined
+      : db.select().from(pages).where(eq(pages.id, project.pageId)).get();
+  return {
+    project: toJsonObject(project),
+    note: note === undefined ? null : toJsonObject(note),
+    milestones: milestones.map(toJsonObject),
+    areas: areas.map(toJsonObject),
+    tasks: links.map(toJsonObject),
+  };
+}
+
+/**
+ * Desfazer da exclusão: devolve o projeto, os marcos, as áreas, a nota na cúpula e o vínculo
+ * original de cada tarefa (projeto, marco e posição). A busca do projeto é refeita no `resync`,
+ * porque a restauração mexe numa linha que o `mutate` não sincroniza.
+ */
+export const projectDeleteUndo: UndoHandler = {
+  type: PROJECT_DELETE_TYPE,
+  snapshot(db, userId, entityId) {
+    return projectDeleteSnapshot(db, userId, entityId);
+  },
+  restore(db, _userId, _entityId, snapshot, now) {
+    const message = 'Retrato da exclusão de projeto inválido.';
+    writeRow(db, projects, readObject(snapshot.project, message), now);
+    const note = readObjectOrNull(snapshot.note, message);
+    if (note !== null) {
+      writeRow(db, pages, note, now);
+    }
+    for (const milestone of readObjects(snapshot.milestones, message)) {
+      writeRow(db, projectMilestones, milestone, now);
+    }
+    for (const area of readObjects(snapshot.areas, message)) {
+      writeRow(db, projectMemberAreas, area, now);
+    }
+    for (const link of readObjects(snapshot.tasks, message)) {
+      db.update(tasks)
+        .set({
+          projectId: readNullableString(link.projectId),
+          milestoneId: readNullableString(link.milestoneId),
+          position: typeof link.position === 'number' ? link.position : 0,
+          updatedAt: now,
+        })
+        .where(eq(tasks.id, readRowId(link, message)))
+        .run();
+    }
+  },
+  resync(db, userId, entityId, _snapshot, core) {
+    const row = db.select().from(projects).where(eq(projects.id, entityId)).get();
+    core.syncSearch(
+      row?.userId ?? userId,
+      'project',
+      entityId,
+      row === undefined ? null : toJsonObject(row),
+    );
+  },
+};
+
+/* ------------------------------------------------------------------------------------------------
+ * Vincular e desvincular a nota (2.2 e 4.5)
+ * ---------------------------------------------------------------------------------------------- */
+
+/** Tipo de atividade de ligar/desligar a nota: muda `projects.page_id` e a linha de `pages`. */
+export const PROJECT_NOTE_TYPE = 'project_note';
+
+/**
+ * Retrato da nota: a linha do projeto (com `page_id`) e o estado de cada página envolvida
+ * (cúpula, pai e revisão, como a 3.4 pede). O `entity_id` da atividade é o projeto.
+ *
+ * `extraPageIds` existe para o vínculo: no instante anterior à escrita, a página que vai ser
+ * ligada ainda não é `project.page_id`, então o serviço diz qual é. Desvincular não precisa:
+ * a página envolvida é a que o projeto aponta agora. Trocar de nota passa as duas.
+ */
+export function projectNoteState(
+  db: CupulaDatabase,
+  _userId: string,
+  projectId: string,
+  extraPageIds: readonly string[] = [],
+): JsonObject | null {
+  const project = db.select().from(projects).where(eq(projects.id, projectId)).get();
+  if (project === undefined) {
+    return null;
+  }
+  const pageIds = new Set<string>(extraPageIds);
+  if (project.pageId !== null) {
+    pageIds.add(project.pageId);
+  }
+  const notes = [...pageIds]
+    .sort((a, b) => a.localeCompare(b))
+    .map((pageId) => db.select().from(pages).where(eq(pages.id, pageId)).get())
+    .filter((row): row is NonNullable<typeof row> => row !== undefined)
+    .map(toJsonObject);
+  return { project: toJsonObject(project), notes };
+}
+
+export const projectNoteUndo: UndoHandler = {
+  type: PROJECT_NOTE_TYPE,
+  snapshot(db, userId, projectId) {
+    return projectNoteState(db, userId, projectId);
+  },
+  restore(db, _userId, _entityId, snapshot, now) {
+    const message = 'Retrato da nota do projeto inválido.';
+    writeRow(db, projects, readObject(snapshot.project, message), now);
+    for (const note of readObjects(snapshot.notes, message)) {
+      writeRow(db, pages, note, now);
+    }
+  },
+};
+
+/* ------------------------------------------------------------------------------------------------
+ * Área da vida do membro que pediu (2.2)
+ * ---------------------------------------------------------------------------------------------- */
+
+/**
+ * Tipo de atividade de `PUT /projects/:id/area`: o retrato é a linha do **requester**, viva ou
+ * nula. Desfazer devolve a escolha anterior — inclusive apagando a linha que a escrita criou.
+ */
+export const PROJECT_AREA_TYPE = 'project_area';
+
+export const projectAreaUndo: UndoHandler = {
+  type: PROJECT_AREA_TYPE,
+  snapshot(db, userId, projectId) {
+    const area = db
+      .select()
+      .from(projectMemberAreas)
+      .where(
+        and(
+          eq(projectMemberAreas.projectId, projectId),
+          eq(projectMemberAreas.userId, userId),
+          isNull(projectMemberAreas.deletedAt),
+        ),
+      )
+      .get();
+    return {
+      projectId,
+      userId,
+      area: area === undefined ? null : toJsonObject(area),
+    };
+  },
+  restore(db, userId, projectId, snapshot, now) {
+    const area = readObjectOrNull(snapshot.area, 'Retrato da área do projeto inválido.');
+    if (area === null) {
+      db.update(projectMemberAreas)
+        .set({ deletedAt: now, updatedAt: now })
+        .where(
+          and(
+            eq(projectMemberAreas.projectId, projectId),
+            eq(projectMemberAreas.userId, userId),
+            isNull(projectMemberAreas.deletedAt),
+          ),
+        )
+        .run();
+      return;
+    }
+    writeRow(db, projectMemberAreas, area, now);
+  },
+};
+
+/* ------------------------------------------------------------------------------------------------
+ * Apagar status com `moveTo` (2.3)
+ * ---------------------------------------------------------------------------------------------- */
+
+/** Tipo de atividade de apagar status: o retrato leva o status e o destino de cada projeto. */
+export const PROJECT_STATUS_DELETE_TYPE = 'project_status_delete';
+
+/**
+ * Retrato do status e dos projetos que estavam nele (status e `closed_at`, que a escrita
+ * recalcula ao mover). Restaurar devolve o status e o estado anterior de cada projeto.
+ */
+export const projectStatusDeleteUndo: UndoHandler = {
+  type: PROJECT_STATUS_DELETE_TYPE,
+  snapshot(db, _userId, statusId) {
+    const status = db.select().from(projectStatuses).where(eq(projectStatuses.id, statusId)).get();
+    if (status === undefined) {
+      return null;
+    }
+    const moved = db
+      .select({ id: projects.id, statusId: projects.statusId, closedAt: projects.closedAt })
+      .from(projects)
+      .where(and(eq(projects.statusId, statusId), isNull(projects.deletedAt)))
+      .orderBy(asc(projects.id))
+      .all();
+    return { status: toJsonObject(status), projects: moved.map(toJsonObject) };
+  },
+  restore(db, _userId, _entityId, snapshot, now) {
+    const message = 'Retrato da exclusão de status inválido.';
+    writeRow(db, projectStatuses, readObject(snapshot.status, message), now);
+    for (const project of readObjects(snapshot.projects, message)) {
+      const statusId = readNullableString(project.statusId);
+      if (statusId === null) {
+        throw new ValidationError(message);
+      }
+      db.update(projects)
+        .set({
+          statusId,
+          closedAt: typeof project.closedAt === 'number' ? project.closedAt : null,
+          // O vínculo mudou de novo: a revisão sobe para a tela recarregar (REV-4-10).
+          revision: sql`${projects.revision} + 1`,
+          updatedAt: now,
+        })
+        .where(eq(projects.id, readRowId(project, message)))
+        .run();
+    }
+  },
+};
+
+/* ------------------------------------------------------------------------------------------------
+ * Apagar marco (2.6)
+ * ---------------------------------------------------------------------------------------------- */
+
+/** Tipo de atividade de apagar marco: o retrato leva o marco e a posição de cada tarefa. */
+export const PROJECT_MILESTONE_DELETE_TYPE = 'project_milestone_delete';
+
+/**
+ * Retrato do marco e das tarefas que estavam nele. A escrita devolve as tarefas para
+ * "Sem marco"; o desfazer religa cada uma e a posição antiga no grupo.
+ */
+export const projectMilestoneDeleteUndo: UndoHandler = {
+  type: PROJECT_MILESTONE_DELETE_TYPE,
+  snapshot(db, _userId, milestoneId) {
+    const milestone = db
+      .select()
+      .from(projectMilestones)
+      .where(eq(projectMilestones.id, milestoneId))
+      .get();
+    if (milestone === undefined) {
+      return null;
+    }
+    const links = db
+      .select({ id: tasks.id, milestoneId: tasks.milestoneId, position: tasks.position })
+      .from(tasks)
+      .where(and(eq(tasks.milestoneId, milestoneId), isNull(tasks.deletedAt)))
+      .orderBy(asc(tasks.position), asc(tasks.id))
+      .all();
+    return { milestone: toJsonObject(milestone), tasks: links.map(toJsonObject) };
+  },
+  restore(db, _userId, _entityId, snapshot, now) {
+    const message = 'Retrato da exclusão de marco inválido.';
+    writeRow(db, projectMilestones, readObject(snapshot.milestone, message), now);
+    for (const link of readObjects(snapshot.tasks, message)) {
+      db.update(tasks)
+        .set({
+          milestoneId: readNullableString(link.milestoneId),
+          position: typeof link.position === 'number' ? link.position : 0,
+          updatedAt: now,
+        })
+        .where(eq(tasks.id, readRowId(link, message)))
+        .run();
+    }
+  },
+};
+
+/* ------------------------------------------------------------------------------------------------
+ * Apagar cúpula (2.1)
+ * ---------------------------------------------------------------------------------------------- */
+
+/** Tipo de atividade de apagar cúpula: some a cúpula, os membros e os status na mesma transação. */
+export const CUPOLA_DELETE_TYPE = 'cupola_delete';
+
+/** Retrato da cúpula, dos membros e dos status; restaurar devolve as três listas ao vivo. */
+export const cupolaDeleteUndo: UndoHandler = {
+  type: CUPOLA_DELETE_TYPE,
+  snapshot(db, _userId, cupolaId) {
+    const cupola = db.select().from(cupolas).where(eq(cupolas.id, cupolaId)).get();
+    if (cupola === undefined) {
+      return null;
+    }
+    const members = db
+      .select()
+      .from(cupolaMembers)
+      .where(eq(cupolaMembers.cupolaId, cupolaId))
+      .orderBy(asc(cupolaMembers.id))
+      .all();
+    const statuses = db
+      .select()
+      .from(projectStatuses)
+      .where(eq(projectStatuses.cupolaId, cupolaId))
+      .orderBy(asc(projectStatuses.position), asc(projectStatuses.id))
+      .all();
+    return {
+      cupola: toJsonObject(cupola),
+      members: members.map(toJsonObject),
+      statuses: statuses.map(toJsonObject),
+    };
+  },
+  restore(db, _userId, _entityId, snapshot, now) {
+    const message = 'Retrato da exclusão de cúpula inválido.';
+    writeRow(db, cupolas, readObject(snapshot.cupola, message), now);
+    for (const member of readObjects(snapshot.members, message)) {
+      writeRow(db, cupolaMembers, member, now);
+    }
+    for (const status of readObjects(snapshot.statuses, message)) {
+      writeRow(db, projectStatuses, status, now);
+    }
+  },
+};
+
 /**
  * Entidades da fase 0 e os tipos da fase 1 que já nascem registrados. Módulos novos usam
  * `registry.get(type)` em vez de registrar de novo: o tipo repetido é erro na construção.
@@ -455,6 +929,22 @@ export function createRegistry(): EntityRegistry {
   registry.register(financeRecurrenceEntity);
   registry.register(financeBudgetEntity);
   registry.register(financeImportBatchEntity);
+  // Fase 6 (3.4): cúpulas, membros, projetos, status, marcos e a área por membro no mesmo
+  // registro. Só o projeto aceita vínculo e busca; todos entram no desfazer. Os manipuladores
+  // dos estados compostos nascem aqui porque os serviços de cúpula e projeto (B2 e B3) ainda
+  // não existem: quando chegarem, usam `findUndoHandler` e não registram de novo.
+  registry.register(cupolaEntity);
+  registry.register(cupolaMemberEntity);
+  registry.register(projectEntity);
+  registry.register(projectStatusEntity);
+  registry.register(projectMilestoneEntity);
+  registry.register(projectMemberAreaEntity);
+  registry.registerUndoHandler(projectDeleteUndo);
+  registry.registerUndoHandler(projectNoteUndo);
+  registry.registerUndoHandler(projectAreaUndo);
+  registry.registerUndoHandler(projectStatusDeleteUndo);
+  registry.registerUndoHandler(projectMilestoneDeleteUndo);
+  registry.registerUndoHandler(cupolaDeleteUndo);
   registry.registerUndoHandler(lifeAreaOrderUndo);
   return registry;
 }

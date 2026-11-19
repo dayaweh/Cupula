@@ -377,6 +377,11 @@ function detailOf(db: CupulaDatabase, userId: string, row: PageRow): PageDetail 
     doc: doc.data,
     revision: content.revision,
     ancestors: ancestorsOf(db, userId, row),
+    // Fase 6 (4.5): a página pessoal continua só do dono dos dados; a nota de cúpula
+    // devolve a cúpula e, adiante, o papel de quem pediu. O acesso real por papel na
+    // cúpula é da pista B4; até lá, o dono dos dados entra como `owner`.
+    cupolaId: row.cupolaId,
+    myRole: 'owner',
   };
 }
 
