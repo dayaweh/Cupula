@@ -16,6 +16,7 @@ import {
   CalendarSurface,
   localDay,
   type CalendarWindow,
+  type ExternalDrop,
   type OccurrenceRef,
   type SelectedRange,
 } from '../fullcalendar-adapter.tsx';
@@ -155,6 +156,8 @@ export interface MonthViewProps {
   readonly onWindowChange?: ((window: CalendarWindow) => void) | undefined;
   /** Nomes dos calendários, para o nome acessível do evento (7.6). */
   readonly sourceLabels?: ReadonlyMap<string, string> | undefined;
+  /** Tarefa solta no mês cai às 09:00: a casca abre o diálogo do bloco (fase 6, 7.7). */
+  readonly onDropTask?: ((drop: ExternalDrop) => void) | undefined;
 }
 
 function occurrenceFromRef(
@@ -187,6 +190,7 @@ export function MonthView({
   onOpen,
   onWindowChange,
   sourceLabels,
+  onDropTask,
 }: MonthViewProps) {
   const t = useT();
   const groups = useMemo(() => groupByDay(items, timeZone), [items, timeZone]);
@@ -378,6 +382,7 @@ export function MonthView({
               {...(onWindowChange === undefined ? {} : { onWindowChange })}
               {...(onOpen === undefined ? {} : { onEventClick: handleEventClick })}
               {...(onCreate === undefined ? {} : { onSelect: handleSelect })}
+              {...(onDropTask === undefined ? {} : { droppable: true, onDrop: onDropTask })}
             />
           </div>
 

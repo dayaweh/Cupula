@@ -49,7 +49,7 @@ import {
   Wallet,
   type LucideIcon,
 } from 'lucide-react';
-import { useId, useState, type SyntheticEvent } from 'react';
+import { useId, useState, type ReactNode, type SyntheticEvent } from 'react';
 import type { GoogleConflictView } from '../../api/google-hooks.ts';
 import { GoogleStatusLine } from '../settings/google-status-line.tsx';
 import { GoogleMirrorMark } from './google-mirror-mark.tsx';
@@ -141,6 +141,8 @@ const SOURCE_IDS: readonly AgendaSourceId[] = [
   'reminders',
   'habits',
   'finance',
+  // Fase 6, I2: prazo e marco de projeto na fonte "Projetos", ligada por padrão (2.7 e 7.7).
+  'projects',
 ];
 
 /**
@@ -182,6 +184,11 @@ export interface CalendarSidebarProps {
   readonly onToggleHabitsInGrid: () => void;
   /** Estado da conexão com o Google; ausente ou nulo, a seção não aparece (7.4). */
   readonly google?: CalendarGoogleSidebar | null | undefined;
+  /**
+   * Painel "Tarefas para agendar" (fase 6, 7.7), montado pela casca porque ele conhece as
+   * tarefas, o `Draggable` e o diálogo do bloco. A barra lateral só reserva o lugar.
+   */
+  readonly schedulePanel?: ReactNode | undefined;
 }
 
 const rowClass =
@@ -204,6 +211,7 @@ export function CalendarSidebar({
   habitsInGrid,
   onToggleHabitsInGrid,
   google = null,
+  schedulePanel,
 }: CalendarSidebarProps) {
   const t = useT();
   // Duas instâncias convivem (coluna fixa e gaveta do celular): os ids precisam ser únicos.
@@ -469,6 +477,14 @@ export function CalendarSidebar({
           })}
         </ul>
       </section>
+
+      {/* Fase 6, 7.7: painel "Tarefas para agendar" no fim da barra, depois das fontes. */}
+      {schedulePanel === undefined ? null : (
+        <>
+          <Separator />
+          {schedulePanel}
+        </>
+      )}
     </div>
   );
 }

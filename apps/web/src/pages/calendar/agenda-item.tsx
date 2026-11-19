@@ -121,10 +121,17 @@ export function timeInZone(instant: number, timeZone: string): string {
   return timeFormatter(timeZone).format(new Date(instant));
 }
 
-/** A tarefa concluída (e o hábito cumprido) continuam na agenda, mas marcados (2.6 e I1). */
+/**
+ * A tarefa concluída (e o hábito cumprido) continuam na agenda, mas marcados (2.6 e I1). O
+ * bloco de tempo de uma tarefa concluída também fica marcado: o bloco continua na grade como
+ * registro do tempo alocado e diz, em texto e ícone, que a tarefa já foi feita (fase 6, 2.7).
+ */
 export function isOccurrenceDone(occurrence: AgendaOccurrence): boolean {
   if (occurrence.kind === 'task') return occurrence.meta.status === 'done';
   if (occurrence.kind === 'habit') return occurrence.meta.done === true;
+  if (occurrence.kind === 'event') {
+    return occurrence.meta.taskId !== undefined && occurrence.meta.status === 'done';
+  }
   return false;
 }
 
@@ -239,6 +246,12 @@ export function agendaItemLabel({
   if (steps !== null) parts.push(steps);
   const habitValue = habitValueLabel(occurrence);
   if (habitValue !== null) parts.push(habitValue);
+  // Fase 6, I2: a tarefa (e o bloco) de projeto diz de qual projeto veio, não só a cor (2.7).
+  // O marcador de prazo/marco (`project`) já traz o nome do projeto no título, então não repete.
+  const projectName = occurrence.meta.projectName;
+  if (projectName !== undefined && (occurrence.kind === 'task' || occurrence.kind === 'event')) {
+    parts.push(t('projetosCalendario.itemProject', { name: projectName }));
+  }
   if (isOccurrenceDone(occurrence)) {
     parts.push(
       t(occurrence.kind === 'habit' ? 'goals.habits.agendaDone' : 'calendar.views.taskDone'),
@@ -400,6 +413,16 @@ function AgendaRow({
       >
         <bdi>{occurrence.title}</bdi>
       </span>
+      {/* Fase 6, I2: o nome do projeto em texto ao lado do título; a cor sozinha não basta (2.7).
+          O marcador de prazo/marco já tem o nome no título e não repete. */}
+      {occurrence.meta.projectName === undefined || occurrence.kind === 'project' ? null : (
+        <span
+          data-project-name={occurrence.meta.projectId ?? ''}
+          className={cn('shrink-0 text-xs text-ink-3', done && 'opacity-70')}
+        >
+          · <bdi>{occurrence.meta.projectName}</bdi>
+        </span>
+      )}
       {habitValue === null ? null : (
         <span
           className={cn(

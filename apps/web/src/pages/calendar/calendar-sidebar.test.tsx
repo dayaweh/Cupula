@@ -208,6 +208,24 @@ describe('barra lateral: fontes do feed (fase 5, decisão 15)', () => {
     // Hábitos é a exceção da fase 4: fora da grade por padrão, controlado por `habitsInGrid`.
     expect(screen.getByRole('checkbox', { name: /Hábitos/ })).not.toBeChecked();
   });
+
+  it('a fonte "Projetos" liga e desliga como as outras e nasce marcada (fase 6, 2.7)', async () => {
+    const user = userEvent.setup();
+    const onToggleSource = vi.fn();
+    renderSidebar({ onToggleSource });
+
+    const projects = screen.getByRole('checkbox', { name: /Projetos/ });
+    expect(projects).toBeChecked();
+
+    await user.click(projects);
+    expect(onToggleSource).toHaveBeenCalledWith('projects');
+  });
+
+  it('fonte "Projetos" escondida nas preferências aparece desmarcada', () => {
+    renderSidebar({ hiddenSources: ['projects'] });
+
+    expect(screen.getByRole('checkbox', { name: /Projetos/ })).not.toBeChecked();
+  });
 });
 
 describe('barra lateral: status do Google (fase 3, 7.1 e 7.5)', () => {

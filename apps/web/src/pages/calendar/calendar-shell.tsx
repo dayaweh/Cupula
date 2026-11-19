@@ -12,6 +12,8 @@ import {
   type EventScope,
   type EventUpdateInput,
   type EventWriteResult,
+  type TaskSummary,
+  type TaskTimeBlockInput,
 } from '@cupula/contracts';
 import { TIME_ZONE, type MessageKey } from '@cupula/i18n';
 import { useT } from '@cupula/i18n/react';
@@ -49,8 +51,10 @@ import {
 } from 'react';
 import { NavLink, Outlet, useNavigate, useSearchParams } from 'react-router';
 import {
+  AGENDA_PAGE_SIZE,
   agendaKeys,
   selectAgendaItems,
+  selectTaskItems,
   useAgendaFeed,
   useCalendars,
   useCreateCalendar,
@@ -62,6 +66,7 @@ import {
   useLinkEventPage,
   useMoveEvent,
   useSetEventReminders,
+  useTasks,
   useUpdateCalendar,
   useUpdateEvent,
   type AgendaWindow,
@@ -71,6 +76,7 @@ import { useErrorToast } from '../../api/feedback.ts';
 import { useGoogleConflictItems, useGoogleStatus, useSyncNow } from '../../api/google-hooks.ts';
 import { usePatchSettings, useSettings } from '../../api/hooks.ts';
 import { usePage } from '../../api/notes-hooks.ts';
+import { useCreateTimeBlock } from '../../api/projects-hooks.ts';
 import { undoActivity } from '../../api/resources.ts';
 import { useDocumentTitle } from '../../shell/document-title.ts';
 import { LoadError } from '../query-state.tsx';
@@ -89,9 +95,16 @@ import {
   type EventLinkedPage,
   type EventSaveInput,
 } from './event-dialog.tsx';
-import type { CalendarViewId } from './fullcalendar-adapter.tsx';
+import type { CalendarViewId, ExternalDrop } from './fullcalendar-adapter.tsx';
 import { googleMirrorOf } from './google-mirror-mark.tsx';
 import { NotePickerDialog } from './note-picker.tsx';
+import {
+  TaskSchedulePanel,
+  TimeBlockDialog,
+  blockWindowFromDrop,
+  blockWindowFromMenu,
+  type TaskBlockWindow,
+} from './task-schedule.tsx';
 import { parseZonedDateTimeInput } from './timezone-select.tsx';
 import type { MoveHandler, MoveRequest, MoveResult } from './use-calendar-drag.ts';
 
@@ -580,6 +593,11 @@ export interface CalendarViewProps {
    * gesto ao `useMoveEvent` e devolve o escopo aplicado para o toast.
    */
   readonly onMove?: MoveHandler | undefined;
+  /**
+   * Tarefa solta na grade vinda do painel "Tarefas para agendar" (fase 6, 2.7): a casca abre o
+   * diálogo do bloco com a duração padrão. As visões só repassam o gesto ao adaptador.
+   */
+  readonly onDropTask?: ((drop: ExternalDrop) => void) | undefined;
 }
 
 export type CalendarViewComponent = ComponentType<CalendarViewProps>;
@@ -1388,6 +1406,14 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
   const { toast } = useToast();
   const [params, setParams] = useSearchParams();
   const narrow = useNarrowLayout();
+  /*
+   * Fase 6, 2.7: pedido de bloco de tempo, vindo do painel (menu "Agendar bloco…") ou da
+   * tarefa solta na grade. Guarda a tarefa e a janela já presa à duração de 5–480 min.
+   */
+  const [blockRequest, setBlockRequest] = useState<{
+    readonly task: TaskSummary;
+    readonly window: TaskBlockWindow;
+  } | null>(null);
 
   const settings = useSettings();
   const calendarSettings = settings.data?.calendar ?? DEFAULT_SETTINGS.calendar;
@@ -1478,6 +1504,14 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
       new Set(calendars.filter((calendar) => !calendar.isVisible).map((calendar) => calendar.id)),
     [calendars],
   );
+
+  /*
+   * Fase 6, 7.7: as tarefas abertas do painel "Tarefas para agendar". A consulta é pessoal,
+   * como a fonte `tasks` do calendário (2.4); o painel filtra as abertas de primeiro nível.
+   */
+  const tasksQuery = useTasks({ view: 'all', limit: AGENDA_PAGE_SIZE });
+  const scheduleTasks = useMemo(() => selectTaskItems(tasksQuery.data), [tasksQuery.data]);
+  const createTimeBlock = useCreateTimeBlock();
 
   // Fontes escondidas saem na hora, mesmo antes de o feed da janela nova chegar.
   const items = useMemo(
@@ -1650,6 +1684,55 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
     );
   }, [habitsInGrid, notifyError, patchSettings, t]);
 
+  /*
+   * Fase 6, 2.7: o menu do painel abre o diálogo com o dia escolhido às 09:00; a tarefa solta
+   * na grade abre no horário do gesto. Os dois caminhos passam pela mesma janela de 5–480 min.
+   */
+  const openBlock = useCallback(
+    (task: TaskSummary) => {
+      setBlockRequest({ task, window: blockWindowFromMenu(task, date, timeZone) });
+    },
+    [date, timeZone],
+  );
+
+  const dropTask = useCallback(
+    (drop: ExternalDrop) => {
+      const task = scheduleTasks.find((item) => item.id === drop.taskId);
+      if (task === undefined) return;
+      setBlockRequest({ task, window: blockWindowFromDrop(drop, task, timeZone) });
+    },
+    [scheduleTasks, timeZone],
+  );
+
+  const submitBlock = useCallback(
+    (input: TaskTimeBlockInput) => {
+      if (blockRequest === null) return;
+      const { task } = blockRequest;
+      createTimeBlock.mutate(
+        {
+          taskId: task.id,
+          input,
+          ...(task.projectId === null ? {} : { projectId: task.projectId }),
+        },
+        {
+          onSuccess: () => {
+            setBlockRequest(null);
+            toast({
+              tone: 'success',
+              title: t('projetosCalendario.block.created'),
+              description: task.title,
+            });
+          },
+          onError: (error) => {
+            // O diálogo continua aberto com os valores preenchidos para tentar de novo.
+            notifyError(error, t('projetosCalendario.block.failed'));
+          },
+        },
+      );
+    },
+    [blockRequest, createTimeBlock, notifyError, t, toast],
+  );
+
   const updateSearch = useCallback(
     (next: { view?: CalendarViewId; data?: string }) => {
       setParams(
@@ -1773,7 +1856,9 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
           });
           return;
         case 'task':
-          void navigate(`/calendario/tarefas?tarefa=${encodeURIComponent(occurrence.id)}`);
+          // Fase 6, 2.10: a tarefa mora na visão "Tarefas" de Projetos; o router redireciona o
+          // endereço antigo, mas o link novo já nasce certo.
+          void navigate(`/projetos/tarefas?tarefa=${encodeURIComponent(occurrence.id)}`);
           return;
         case 'routine':
           void navigate(
@@ -1785,6 +1870,14 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
         case 'habit':
           void navigate(`/metas/habitos/${encodeURIComponent(occurrence.id)}`);
           return;
+        // Fase 6, I2: prazo e marco abrem o detalhe do projeto; o marco rola até ele (2.7).
+        case 'project': {
+          const projectId = occurrence.meta.projectId ?? occurrence.id;
+          const milestoneId = occurrence.meta.milestoneId;
+          const hash = milestoneId === undefined ? '' : `#marco-${encodeURIComponent(milestoneId)}`;
+          void navigate(`/projetos/${encodeURIComponent(projectId)}${hash}`);
+          return;
+        }
         // Fase 5 (I1, QA-5-03): o vencimento da grade abre o mesmo destino que a linha da
         // Agenda (`billDestination`): a fatura no cartão e no mês, a recorrência ou a conta.
         case 'bill': {
@@ -2071,6 +2164,17 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
       habitsInGrid={habitsInGrid}
       onToggleHabitsInGrid={toggleHabitsInGrid}
       google={googleSidebar}
+      schedulePanel={
+        <TaskSchedulePanel
+          tasks={scheduleTasks}
+          loading={tasksQuery.isPending}
+          error={tasksQuery.error}
+          onRetry={() => {
+            void tasksQuery.refetch();
+          }}
+          onSchedule={openBlock}
+        />
+      }
     />
   );
 
@@ -2123,6 +2227,7 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
                 onOpen={openOccurrence}
                 onOpenDay={openDay}
                 onMove={moveOccurrence}
+                onDropTask={dropTask}
                 loading={feedEnabled && feed.isPending}
                 refreshing={feedEnabled && feed.isFetching && !feed.isPending}
                 error={feedEnabled ? feed.error : null}
@@ -2171,6 +2276,22 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
           defaultCalendarId={calendarSettings.defaultCalendarId}
           systemTimeZone={systemTimeZone}
           onClose={closeEventDialog}
+        />
+      )}
+
+      {blockRequest === null ? null : (
+        <TimeBlockDialog
+          key={`${blockRequest.task.id}:${blockRequest.window.startAt}`}
+          task={blockRequest.task}
+          timeZone={timeZone}
+          calendars={calendars}
+          defaultCalendarId={calendarSettings.defaultCalendarId}
+          initial={blockRequest.window}
+          busy={createTimeBlock.isPending}
+          onOpenChange={(open) => {
+            if (!open) setBlockRequest(null);
+          }}
+          onSubmit={submitBlock}
         />
       )}
 
@@ -2230,7 +2351,9 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
 
 const AREA_TABS = [
   { to: '/calendario', labelKey: 'calendar.shell.tabCalendar', end: true },
-  { to: '/calendario/tarefas', labelKey: 'calendar.shell.tabTasks', end: false },
+  // Fase 6, 2.10: Tarefas saiu do calendário e mora em Projetos; a aba aponta para a rota nova
+  // (o endereço antigo só redireciona no router).
+  { to: '/projetos/tarefas', labelKey: 'calendar.shell.tabTasks', end: false },
   { to: '/calendario/rotinas', labelKey: 'calendar.shell.tabRoutines', end: false },
 ] as const satisfies readonly { to: string; labelKey: MessageKey; end: boolean }[];
 

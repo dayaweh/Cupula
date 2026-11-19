@@ -112,6 +112,11 @@ export const agendaKeys = {
   routineDays: ['routines', 'day'] as const,
   activity: ['activity'] as const,
   search: ['search'] as const,
+  /**
+   * Prefixo de Projetos (fase 6, 5.8): a escrita de tarefa muda o progresso e os contadores
+   * do projeto, então invalida o quadro, a lista, o detalhe e a Agenda do projeto de uma vez.
+   */
+  projects: ['projects'] as const,
 } as const;
 
 function invalidate(client: QueryClient, keys: readonly QueryKey[]): Promise<unknown> {
@@ -136,6 +141,8 @@ function taskWriteKeys(window: AgendaWindow | undefined, id?: string): QueryKey[
   return [
     ...taskViewKeys(),
     ...(id === undefined ? [] : [agendaKeys.task(id)]),
+    // O progresso e os contadores do projeto são derivados das tarefas (fase 6, 5.8).
+    agendaKeys.projects,
     ...feedKeys(window),
   ];
 }
@@ -535,7 +542,7 @@ export function useMoveTask() {
       if (cached !== undefined) {
         client.setQueryData(agendaKeys.task(task.id), { ...cached, ...task });
       }
-      return invalidate(client, taskViewKeys());
+      return invalidate(client, [...taskViewKeys(), agendaKeys.projects]);
     },
   });
 }
@@ -548,7 +555,7 @@ export function useLinkTaskPage() {
       tasksApi.linkTaskPage(id, { pageId }),
     onSuccess: (task) => {
       client.setQueryData(agendaKeys.task(task.id), task);
-      return invalidate(client, [agendaKeys.tasksAll, agendaKeys.activity]);
+      return invalidate(client, [agendaKeys.tasksAll, agendaKeys.projects, agendaKeys.activity]);
     },
   });
 }

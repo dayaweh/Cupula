@@ -15,6 +15,7 @@ import {
 import {
   CalendarSurface,
   localDay,
+  type ExternalDrop,
   type OccurrenceRef,
   type SelectedRange,
 } from '../fullcalendar-adapter.tsx';
@@ -231,6 +232,8 @@ export interface WeekViewProps {
   readonly sourceLabels?: ReadonlyMap<string, string> | undefined;
   /** Escrita do arrastar/redimensionar, ligada pela casca ao `useMoveEvent` (2.8, 2.10). */
   readonly onMove?: MoveHandler | undefined;
+  /** Tarefa solta no painel vira bloco: a casca abre o diálogo (fase 6, 2.7). */
+  readonly onDropTask?: ((drop: ExternalDrop) => void) | undefined;
 }
 
 export interface TimeGridViewProps extends WeekViewProps {
@@ -342,6 +345,7 @@ export function TimeGridView({
   onOpen,
   sourceLabels,
   onMove,
+  onDropTask,
 }: TimeGridViewProps) {
   const t = useT();
   const days = useMemo(
@@ -488,6 +492,7 @@ export function TimeGridView({
               {...(onOpen === undefined ? {} : { onEventClick: handleEventClick })}
               {...(drag.editable ? { onEventChange: drag.handleChange } : {})}
               {...(onCreate === undefined ? {} : { onSelect: handleSelect })}
+              {...(onDropTask === undefined ? {} : { droppable: true, onDrop: onDropTask })}
             />
           </div>
 

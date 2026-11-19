@@ -881,6 +881,8 @@ export interface FakeEventOptions {
   status?: EventStatus;
   /** Fase 3: evento importado do Google, para a marca de espelhado (7.4). */
   origin?: 'local' | 'google';
+  /** Fase 6, 2.7: bloco de tempo ligado a uma tarefa (fixture de agenda). */
+  taskId?: string | null;
 }
 
 /** Opções de `addTask`. */
@@ -1887,7 +1889,7 @@ export class FakeApi {
       rrule: options.rrule ?? null,
       reminderMinutes: options.reminderMinutes ?? null,
       pageId: options.pageId ?? null,
-      taskId: null,
+      taskId: options.taskId ?? null,
       taskOccurrenceAt: null,
       status: options.status ?? 'confirmed',
       revision: 1,
@@ -4774,6 +4776,13 @@ export class FakeApi {
       if (record.deletedAt !== null) continue;
       const calendar = this.#aliveCalendar(record.calendarId);
       if (calendar === undefined) continue;
+      // Fase 6, 2.7: o bloco de tarefa diz, no próprio feed, de qual tarefa e projeto veio e
+      // se a tarefa já foi concluída — é o que marca o chip sem outra consulta.
+      const task = record.taskId === null ? undefined : this.#aliveTask(record.taskId);
+      const project =
+        task?.projectId === null || task?.projectId === undefined
+          ? undefined
+          : this.#projectRecord(task.projectId);
       for (const occurrence of this.#occurrences(record, from, to)) {
         items.push({
           kind: 'event',
@@ -4794,6 +4803,19 @@ export class FakeApi {
             origin: record.origin,
             ...(record.travelMinutes === null ? {} : { travelMinutes: record.travelMinutes }),
             ...(record.linkUrl === null ? {} : { link: record.linkUrl }),
+            ...(task === undefined
+              ? {}
+              : {
+                  taskId: task.id,
+                  status: task.status === 'done' ? ('done' as const) : ('open' as const),
+                }),
+            ...(project === undefined
+              ? {}
+              : {
+                  projectId: project.id,
+                  projectName: project.name,
+                  projectPalette: project.palette,
+                }),
           },
         });
       }
@@ -8087,7 +8109,8 @@ export class FakeApi {
         endAt: data.endAt,
         startDate: null,
         endDate: null,
-        timeZone: 'UTC',
+        // O bloco nasce no fuso do usuário, como o serviço (2.7); o seed do fake é São Paulo.
+        timeZone: this.settings.calendar.timeZone ?? 'America/Sao_Paulo',
         travelMinutes: null,
         rrule: null,
         reminderMinutes: null,

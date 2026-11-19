@@ -166,6 +166,22 @@ describe('hooks da agenda: invalidação', () => {
     expect(invalidated(client, agendaKeys.routineDay('2026-11-13'))).toBe(false);
   });
 
+  it('escrita de tarefa invalida o progresso de Projetos (5.8)', async () => {
+    const { api, client, wrapper } = setup();
+    const task = api.addTask('Lavar louça', { dueDate: '2026-11-13' });
+
+    seed(client, ['projects']);
+    seed(client, agendaKeys.tasks({ view: 'today' }));
+
+    const complete = renderHook(() => useCompleteTask(), { wrapper });
+    await act(async () => {
+      await complete.result.current.mutateAsync({ id: task.id, input: { baseRevision: 1 } });
+    });
+
+    // O card e o detalhe do projeto leem progresso e contadores que mudam ao concluir (2.5).
+    expect(invalidated(client, ['projects'])).toBe(true);
+  });
+
   it('concluir invalida a lista: a tarefa sai de Hoje, como no servidor (2.4)', async () => {
     const { api, wrapper } = setup();
     const task = api.addTask('Lavar louça', { dueDate: '2026-11-13' });

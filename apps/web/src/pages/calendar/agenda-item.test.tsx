@@ -255,6 +255,87 @@ describe('item da agenda', () => {
   });
 });
 
+describe('tarefa e bloco de projeto na agenda (fase 6, 2.7)', () => {
+  const projectTask: AgendaOccurrence = {
+    ...task,
+    palette: 'violet',
+    meta: {
+      status: 'open',
+      taskId: task.id,
+      projectId: '0199c0de-0000-7000-8000-000000000099',
+      projectName: 'Reforma da cozinha',
+      projectPalette: 'violet',
+    },
+  };
+
+  const doneBlock: AgendaOccurrence = {
+    kind: 'event',
+    id: '0199c0de-0000-7000-8000-0000000000aa',
+    occurrenceAt: sp(17, 10),
+    title: 'Pintar a parede',
+    start: sp(17, 10),
+    end: sp(17, 11),
+    allDay: false,
+    timeZone: SP,
+    palette: 'violet',
+    icon: 'calendar-days',
+    sourceId: CALENDAR_ID,
+    navigable: true,
+    meta: {
+      eventId: '0199c0de-0000-7000-8000-0000000000aa',
+      calendarId: CALENDAR_ID,
+      taskId: '0199c0de-0000-7000-8000-0000000000ab',
+      status: 'done',
+      projectId: '0199c0de-0000-7000-8000-000000000099',
+      projectName: 'Reforma da cozinha',
+    },
+  };
+
+  it('mostra a cor e o nome do projeto em texto, não só a cor', () => {
+    render(<AgendaItem occurrence={projectTask} displayTimeZone={SP} />);
+
+    const item = screen.getByRole('button', {
+      name: '09:00–09:30, Pagar conta, tarefa, projeto Reforma da cozinha',
+    });
+    expect(item).toHaveAttribute('data-palette', 'violet');
+    expect(item).toHaveAttribute('data-area', 'projects');
+    expect(within(item).getByText('Reforma da cozinha')).toBeInTheDocument();
+  });
+
+  it('tarefa sem projeto continua sem o nome do projeto', () => {
+    render(<AgendaItem occurrence={task} displayTimeZone={SP} />);
+
+    expect(
+      screen.getByRole('button', { name: '09:00–09:30, Pagar conta, tarefa' }),
+    ).toBeInTheDocument();
+  });
+
+  it('bloco de tarefa concluída mostra o estado de concluído', () => {
+    render(<AgendaItem occurrence={doneBlock} displayTimeZone={SP} sourceLabel="Pessoal" />);
+
+    const item = screen.getByRole('button', {
+      name: '10:00–11:00, Pintar a parede, evento do calendário Pessoal, projeto Reforma da cozinha, concluída',
+    });
+    expect(item).toHaveAttribute('data-done', 'true');
+    // O estado de concluído não é só cor: o texto riscado acompanha o check.
+    expect(within(item).getByText('Pintar a parede').closest('span')).toHaveClass('line-through');
+    expect(item.querySelector('svg.lucide-check')).not.toBeNull();
+  });
+
+  it('bloco de tarefa aberta não é marcado como concluído', () => {
+    render(
+      <AgendaItem
+        occurrence={{ ...doneBlock, meta: { ...doneBlock.meta, status: 'open' } }}
+        displayTimeZone={SP}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: /Pintar a parede/ })).not.toHaveAttribute(
+      'data-done',
+    );
+  });
+});
+
 describe('evento espelhado do Google (fase 3, 7.4)', () => {
   it('mostra a nuvem com o texto antes do título da linha', () => {
     render(<AgendaItem occurrence={googleEvent} displayTimeZone={SP} sourceLabel="Pessoal" />);

@@ -17,6 +17,7 @@ import type {
 import ptBrLocale from '@fullcalendar/core/locales/pt-br';
 import dayGridPlugin from '@fullcalendar/daygrid';
 import interactionPlugin from '@fullcalendar/interaction';
+import type { DropArg } from '@fullcalendar/interaction';
 import listPlugin from '@fullcalendar/list';
 import FullCalendar from '@fullcalendar/react';
 import timeGridPlugin from '@fullcalendar/timegrid';
@@ -117,11 +118,18 @@ export interface AgendaEventProps {
   readonly icon: AgendaIconName;
   readonly navigable: boolean;
   readonly sourceId: string | null;
-  /**
-   * Quem manda no registro (`meta.origin`, 5.2 da fase 3). `google` ganha a nuvem no chip
+  /** Quem manda no registro (`meta.origin`, 5.2 da fase 3). `google` ganha a nuvem no chip
    * da grade (7.4); ausente continua sendo `local`, como na fase 2.
    */
   readonly origin: AgendaOrigin;
+  /**
+   * Fase 6, 2.7: bloco de tempo de tarefa (`meta.taskId`). O chip o marca como bloco e mostra
+   * o nome do projeto em texto quando existe.
+   */
+  readonly taskBlock: boolean;
+  /** Bloco cuja tarefa já foi concluída: fica na grade com check e texto (nunca só cor). */
+  readonly done: boolean;
+  readonly projectName?: string | undefined;
 }
 
 /**
@@ -191,10 +199,16 @@ const CLASS_PREFIX = 'fc-agenda';
 
 /** Classes por fonte e paleta; a cor vem de `--area-*` no CSS do tema (7.4). */
 export function occurrenceClassNames(occurrence: AgendaOccurrence): string[] {
+  const taskBlock = occurrence.kind === 'event' && occurrence.meta.taskId !== undefined;
+  const done = taskBlock && occurrence.meta.status === 'done';
   return [
     `${CLASS_PREFIX}-item`,
     `${CLASS_PREFIX}-${occurrence.kind}`,
     `${CLASS_PREFIX}-palette-${occurrence.palette}`,
+    // Fase 6, 2.7: bloco de tarefa e o estado de concluído ganham classe própria para o CSS
+    // e para o teste de tela; o texto e o ícone acompanham (nunca só a cor).
+    ...(taskBlock ? [`${CLASS_PREFIX}-task-block`, `${CLASS_PREFIX}-block`] : []),
+    ...(done ? [`${CLASS_PREFIX}-done`] : []),
     // Texto do usuário no chip: isola a direção para um título com marca bidi (RLO) não
     // inverter o resto do bloco (SEG-2-04). A classe vira CSS do Tailwind, sem `<style>`.
     '[unicode-bidi:isolate]',
@@ -206,6 +220,7 @@ export function occurrenceClassNames(occurrence: AgendaOccurrence): string[] {
  * do usuário nunca vira navegação automática (6.3).
  */
 export function toEventInput(occurrence: AgendaOccurrence): EventInput {
+  const taskBlock = occurrence.kind === 'event' && occurrence.meta.taskId !== undefined;
   const agenda: AgendaEventProps = {
     kind: occurrence.kind,
     occurrenceAt: occurrence.occurrenceAt,
@@ -215,6 +230,11 @@ export function toEventInput(occurrence: AgendaOccurrence): EventInput {
     sourceId: occurrence.sourceId,
     // Só o provedor de eventos preenche `meta.origin` (5.2 da fase 3); ausente = local.
     origin: occurrence.meta.origin ?? 'local',
+    taskBlock,
+    done: taskBlock && occurrence.meta.status === 'done',
+    ...(occurrence.meta.projectName === undefined
+      ? {}
+      : { projectName: occurrence.meta.projectName }),
   };
   const allDay = occurrence.allDay;
   return {
@@ -243,13 +263,27 @@ export function agendaPropsOf(input: EventInput): AgendaEventProps | null {
   if (!isRecord(extended)) return null;
   const agenda: unknown = extended.agenda;
   if (!isRecord(agenda)) return null;
-  const { kind, occurrenceAt, palette, icon, navigable, sourceId, origin } = agenda;
+  const {
+    kind,
+    occurrenceAt,
+    palette,
+    icon,
+    navigable,
+    sourceId,
+    origin,
+    taskBlock,
+    done,
+    projectName,
+  } = agenda;
   if (typeof kind !== 'string' || !KIND_SET.has(kind)) return null;
   if (typeof occurrenceAt !== 'number' || !Number.isSafeInteger(occurrenceAt)) return null;
   if (typeof palette !== 'string' || typeof icon !== 'string') return null;
   if (typeof navigable !== 'boolean') return null;
   if (sourceId !== null && typeof sourceId !== 'string') return null;
   if (origin !== undefined && origin !== 'local' && origin !== 'google') return null;
+  if (taskBlock !== undefined && typeof taskBlock !== 'boolean') return null;
+  if (done !== undefined && typeof done !== 'boolean') return null;
+  if (projectName !== undefined && typeof projectName !== 'string') return null;
   return {
     kind: kind as AgendaKind,
     occurrenceAt,
@@ -258,6 +292,9 @@ export function agendaPropsOf(input: EventInput): AgendaEventProps | null {
     navigable,
     sourceId,
     origin: origin ?? 'local',
+    taskBlock: taskBlock === true,
+    done: done === true,
+    ...(projectName === undefined ? {} : { projectName }),
   };
 }
 
@@ -288,6 +325,34 @@ function cloudIcon(): SVGSVGElement {
   return svg;
 }
 
+/**
+ * Check do bloco concluído (2.7), desenhado com DOM puro pela mesma razão da nuvem: o
+ * conteúdo do chip do FullCalendar não é React. `aria-label` fica no `<span>` que envolve o
+ * ícone, porque o nome acessível do botão é do adaptador e precisa trazer "concluída".
+ */
+function checkIcon(doneLabel: string): HTMLSpanElement {
+  const namespace = 'http://www.w3.org/2000/svg';
+  const mark = document.createElement('span');
+  mark.setAttribute('data-done-mark', '');
+  mark.setAttribute('role', 'img');
+  mark.setAttribute('aria-label', doneLabel);
+  mark.className = 'inline-flex shrink-0 items-center';
+  const svg = document.createElementNS(namespace, 'svg');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '2.5');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('class', 'size-3 shrink-0');
+  const path = document.createElementNS(namespace, 'path');
+  path.setAttribute('d', 'M20 6 9 17l-5-5');
+  svg.append(path);
+  mark.append(svg);
+  return mark;
+}
+
 /** Resultado do `eventContent`: conteúdo próprio ou `true` para o padrão do FullCalendar. */
 export type EventContentResult = true | { readonly domNodes: Node[] };
 
@@ -301,24 +366,40 @@ export type EventContentResult = true | { readonly domNodes: Node[] };
 export function eventContentOf(
   arg: Pick<EventContentArg, 'event'>,
   googleLabel: string,
+  doneLabel = 'concluída',
 ): EventContentResult {
   const props = agendaPropsOf({ id: arg.event.id, extendedProps: arg.event.extendedProps });
-  if (props?.origin !== 'google') return true;
+  const google = props?.origin === 'google';
+  const done = props?.done === true;
+  const projectName = props?.projectName;
+  // O padrão do FullCalendar serve o evento local comum; nuvem, check e nome do projeto
+  // precisam de conteúdo próprio (7.4 e fase 6, 2.7).
+  if (!google && !done && projectName === undefined) return true;
   const row = document.createElement('div');
   row.className = 'flex min-w-0 items-center gap-1';
-  const mark = document.createElement('span');
-  mark.setAttribute('data-google-mark', '');
-  mark.setAttribute('role', 'img');
-  mark.setAttribute('aria-label', googleLabel);
-  mark.className = 'inline-flex shrink-0 items-center text-ink-3';
-  mark.append(cloudIcon());
-  row.append(mark);
+  if (google) {
+    const mark = document.createElement('span');
+    mark.setAttribute('data-google-mark', '');
+    mark.setAttribute('role', 'img');
+    mark.setAttribute('aria-label', googleLabel);
+    mark.className = 'inline-flex shrink-0 items-center text-ink-3';
+    mark.append(cloudIcon());
+    row.append(mark);
+  }
+  if (done) row.append(checkIcon(doneLabel));
   const text = document.createElement('span');
   text.className = 'min-w-0 truncate';
   // Sem `timeText`: as visões já põem a hora pt-BR no título e escondem a hora do FullCalendar
   // (que sairia em inglês). Repetir aqui duplicaria o horário no chip.
   text.textContent = arg.event.title;
   row.append(text);
+  if (projectName !== undefined) {
+    const project = document.createElement('span');
+    project.setAttribute('data-project-name', '');
+    project.className = 'min-w-0 shrink-0 text-ink-3';
+    project.textContent = ` · ${projectName}`;
+    row.append(project);
+  }
   return { domNodes: [row] };
 }
 
@@ -360,6 +441,28 @@ export interface SelectedRange {
   readonly allDay: boolean;
 }
 
+/**
+ * Tarefa solta na grade vinda do painel "Tarefas para agendar" (fase 6, 2.7 e 7.7). O
+ * adaptador não cria nada: entrega o id da tarefa e o ponto do gesto; a casca abre o diálogo
+ * do bloco com a duração padrão. `allDay` é o mês (o dia inteiro cai às 09:00).
+ */
+export interface ExternalDrop {
+  readonly taskId: string | null;
+  /** Instante do ponto solto, no fuso do calendário. */
+  readonly date: number;
+  readonly allDay: boolean;
+}
+
+/** `DropArg` do FullCalendar → dados do bloco; o id vem do `data-task-drag` do painel. */
+export function externalDropOf(arg: Pick<DropArg, 'draggedEl' | 'date' | 'allDay'>): ExternalDrop {
+  const taskId = arg.draggedEl.dataset.taskDrag ?? null;
+  return {
+    taskId: taskId === '' ? null : taskId,
+    date: arg.date.getTime(),
+    allDay: arg.allDay,
+  };
+}
+
 export interface CalendarSurfaceProps {
   readonly items: readonly AgendaOccurrence[];
   readonly view: CalendarViewId;
@@ -390,6 +493,12 @@ export interface CalendarSurfaceProps {
   readonly onEventClick?: (ref: OccurrenceRef) => void;
   readonly onEventChange?: (change: OccurrenceChange) => void;
   readonly onSelect?: (range: SelectedRange) => void;
+  /**
+   * Tarefas do painel podem ser soltas aqui (fase 6, 2.7): `droppable` liga o destino e o
+   * `drop` entrega o gesto. O bloco é criado pela casca, nunca pelo adaptador.
+   */
+  readonly droppable?: boolean;
+  readonly onDrop?: (drop: ExternalDrop) => void;
 }
 
 /**
@@ -436,6 +545,8 @@ export function CalendarSurface({
   onEventClick,
   onEventChange,
   onSelect,
+  droppable = false,
+  onDrop,
 }: CalendarSurfaceProps) {
   const t = useT();
   const cellElements = useRef(new Map<string, HTMLElement[]>());
@@ -456,6 +567,10 @@ export function CalendarSurface({
 
   const handleSelect = (arg: DateSelectArg): void => {
     onSelect?.({ from: arg.start.getTime(), to: arg.end.getTime(), allDay: arg.allDay });
+  };
+
+  const handleDrop = (arg: DropArg): void => {
+    onDrop?.(externalDropOf(arg));
   };
 
   /*
@@ -569,7 +684,8 @@ export function CalendarSurface({
     events: toEventInputs(items),
     // Chip próprio só no evento do Google (7.4 e QA-3-04): a nuvem precisa aparecer no mês,
     // na semana e no dia, não só na agenda e no Início. Evento local mantém o padrão.
-    eventContent: (arg) => eventContentOf(arg, t('calendar.google.mark')),
+    eventContent: (arg) =>
+      eventContentOf(arg, t('calendar.google.mark'), t('calendar.views.taskDone')),
     datesSet: handleDatesSet,
     eventClick: handleEventClick,
     eventDidMount: handleEventMount,
@@ -577,6 +693,8 @@ export function CalendarSurface({
     viewDidMount: handleViewMount,
     ...(editable ? { editable: true, eventDrop: handleChange, eventResize: handleChange } : {}),
     ...(selectable ? { selectable: true, select: handleSelect } : {}),
+    // Fase 6, I3: o painel de tarefas solta na grade; o `drop` abre o diálogo do bloco.
+    ...(droppable ? { droppable: true, drop: handleDrop } : {}),
   };
 
   // Trocar de visão remonta o painel; a folha de estilo injetada é a mesma da página

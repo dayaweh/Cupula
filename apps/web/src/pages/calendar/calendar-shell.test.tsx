@@ -132,6 +132,11 @@ async function openArea(path: string, api: FakeApi) {
   return view;
 }
 
+/** Abre a visão Agenda, onde os itens de dia inteiro (prazo e marco) são botões próprios. */
+function openProjectCalendar(api: FakeApi) {
+  return openArea(`/calendario?view=agenda&data=${TODAY}`, api);
+}
+
 describe('casca do calendário', () => {
   it('abre no mês com cabeçalho, abas, calendários e fontes', async () => {
     const { api } = scenario();
@@ -212,10 +217,16 @@ describe('casca do calendário', () => {
     const { api } = scenario();
     renderApp(`/calendario?view=agenda&data=${TODAY}`, { api });
 
-    await screen.findByRole('region', { name: 'Agenda por dia' }, { timeout: LAZY_TIMEOUT });
-    expect(await screen.findByRole('button', { name: /Dentista/ })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Pagar conta/ })).toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: /Rotina da manhã/ }).length).toBeGreaterThan(0);
+    const agenda = await screen.findByRole(
+      'region',
+      { name: 'Agenda por dia' },
+      { timeout: LAZY_TIMEOUT },
+    );
+    expect(await within(agenda).findByRole('button', { name: /Dentista/ })).toBeInTheDocument();
+    expect(within(agenda).getByRole('button', { name: /Pagar conta/ })).toBeInTheDocument();
+    expect(
+      within(agenda).getAllByRole('button', { name: /Rotina da manhã/ }).length,
+    ).toBeGreaterThan(0);
   });
 
   it('esconde calendário e fonte pela barra lateral', async () => {
@@ -318,6 +329,160 @@ describe('casca do calendário', () => {
     });
   });
 
+  /*
+   * Fase 6, I2 (2.7 e 7.7): o prazo e cada marco de projeto são itens de dia inteiro na fonte
+   * "Projetos". A cor e o ícone vêm do projeto; clicar leva ao detalhe. Esconder a fonte
+   * esconde só os marcadores, nunca as tarefas (que são `tasks`).
+   */
+  it('prazo e marco de projeto aparecem na fonte Projetos e abrem o projeto', async () => {
+    const user = userEvent.setup();
+    const { api } = scenario();
+    const project = api.addProject('Reforma da cozinha', {
+      dueDay: '2026-11-15',
+      palette: 'violet',
+      icon: '🔨',
+    });
+    api.addProjectMilestone(project.id, 'Demolição', '2026-11-20');
+
+    const { router } = await openProjectCalendar(api);
+
+    const deadline = await screen.findByRole(
+      'button',
+      { name: 'dia inteiro, Reforma da cozinha, projeto' },
+      { timeout: LAZY_TIMEOUT },
+    );
+    expect(deadline).toHaveAttribute('data-palette', 'violet');
+    expect(deadline).toHaveAttribute('data-icon', 'folder-kanban');
+    expect(
+      screen.getByRole('button', {
+        name: 'dia inteiro, Reforma da cozinha · Demolição, projeto',
+      }),
+    ).toBeInTheDocument();
+
+    await user.click(deadline);
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(`/projetos/${project.id}`);
+    });
+  });
+
+  it('tarefa de projeto veste a cor e leva o nome do projeto na Agenda', async () => {
+    const { api } = scenario();
+    const project = api.addProject('Reforma da cozinha', { palette: 'violet' });
+    api.addTask('Comprar tinta', { projectId: project.id, dueDate: '2026-11-16' });
+
+    await openProjectCalendar(api);
+
+    const item = await screen.findByRole(
+      'button',
+      { name: 'dia inteiro, Comprar tinta, tarefa, projeto Reforma da cozinha' },
+      { timeout: LAZY_TIMEOUT },
+    );
+    expect(item).toHaveAttribute('data-palette', 'violet');
+    expect(item).toHaveAttribute('data-area', 'projects');
+    expect(within(item).getByText('Reforma da cozinha')).toBeInTheDocument();
+  });
+
+  it('esconder "Projetos" tira só os marcadores, não as tarefas (2.7)', async () => {
+    const { api } = scenario();
+    const project = api.addProject('Reforma da cozinha', { dueDay: '2026-11-15' });
+    api.addTask('Comprar tinta', { projectId: project.id, dueDate: '2026-11-16' });
+    api.settings = {
+      ...api.settings,
+      calendar: { ...api.settings.calendar, hiddenSources: ['projects'] },
+    };
+
+    await openProjectCalendar(api);
+
+    expect(
+      await screen.findByRole(
+        'button',
+        { name: /Comprar tinta, tarefa/ },
+        { timeout: LAZY_TIMEOUT },
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: /Projetos/ })).not.toBeChecked();
+    expect(
+      screen.queryByRole('button', { name: 'dia inteiro, Reforma da cozinha, projeto' }),
+    ).not.toBeInTheDocument();
+  });
+
+  /* Fase 6, 2.7 e 7.7: o painel lista as tarefas abertas, o menu abre o diálogo com dia, hora
+     e duração e o salvar cria o bloco pela rota de bloco — sempre em calendário local. */
+  it('o painel "Tarefas para agendar" cria o bloco pela rota de bloco (2.7 e 7.7)', async () => {
+    const user = userEvent.setup();
+    const { api } = scenario();
+    const task = api.addTask('Comprar tinta', {
+      dueDate: '2026-11-16',
+      estimateMinutes: 45,
+    });
+    renderApp(`/calendario?view=agenda&data=${TODAY}`, { api });
+
+    const panel = await screen.findByRole(
+      'region',
+      { name: 'Tarefas para agendar' },
+      { timeout: LAZY_TIMEOUT },
+    );
+    await user.click(
+      await within(panel).findByRole(
+        'button',
+        { name: 'Agendar bloco: Comprar tinta' },
+        { timeout: LAZY_TIMEOUT },
+      ),
+    );
+
+    const dialog = await screen.findByRole('dialog', { name: 'Agendar bloco' });
+    expect(within(dialog).getByLabelText('Dia')).toHaveValue(TODAY);
+    expect(within(dialog).getByLabelText('Início')).toHaveValue('09:00');
+    expect(within(dialog).getByLabelText('Duração (minutos)')).toHaveValue(45);
+    // O seletor só tem o calendário local do cenário.
+    expect(within(dialog).queryByRole('option', { name: /Google/ })).toBeNull();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+
+    await waitFor(() => {
+      expect(api.callsTo('POST', `/tasks/${task.id}/time-blocks`)).toHaveLength(1);
+    });
+    const body = api.callsTo('POST', `/tasks/${task.id}/time-blocks`)[0]?.body as
+      { startAt: number; endAt: number; calendarId?: string } | undefined;
+    expect(body?.startAt).toBe(Date.UTC(2026, 10, 13, 12));
+    expect((body?.endAt ?? 0) - (body?.startAt ?? 0)).toBe(45 * 60_000);
+    expect(body?.calendarId).toEqual(expect.any(String));
+
+    // O bloco entra no feed como evento; concluir a tarefa mantém o bloco (2.7).
+    expect(
+      await screen.findByRole(
+        'button',
+        { name: /09:00–09:45, Comprar tinta/ },
+        { timeout: LAZY_TIMEOUT },
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('bloco de tarefa concluída aparece marcado na Agenda (2.7)', async () => {
+    const { api, calendarId } = scenario();
+    const task = api.addTask('Comprar tinta', {
+      dueDate: '2026-11-14',
+      status: 'done',
+    });
+    api.addEvent({
+      title: 'Comprar tinta',
+      calendarId,
+      startAt: toMillis('2026-11-14', 9),
+      endAt: toMillis('2026-11-14', 10),
+      taskId: task.id,
+    });
+
+    await openProjectCalendar(api);
+
+    const block = await screen.findByRole(
+      'button',
+      { name: /09:00–10:00, Comprar tinta, evento do calendário Pessoal, concluída/ },
+      { timeout: LAZY_TIMEOUT },
+    );
+    expect(block).toHaveAttribute('data-done', 'true');
+    expect(block.querySelector('svg.lucide-check')).not.toBeNull();
+  });
+
   it('fonte desligada nas preferências não aparece na grade', async () => {
     const { api } = scenario();
     // O fake ainda não mescla o bloco `calendar` no PATCH (lacuna da E1); aqui o estado
@@ -330,7 +495,8 @@ describe('casca do calendário', () => {
 
     expect(await screen.findByRole('button', { name: /Dentista/ })).toBeInTheDocument();
     expect(screen.getByRole('checkbox', { name: 'Tarefas' })).not.toBeChecked();
-    expect(screen.queryByRole('button', { name: /Pagar conta/ })).not.toBeInTheDocument();
+    const agenda = screen.getByRole('region', { name: 'Agenda por dia' });
+    expect(within(agenda).queryByRole('button', { name: /Pagar conta/ })).not.toBeInTheDocument();
   });
 
   /*
@@ -475,31 +641,34 @@ describe('casca do calendário', () => {
     });
   });
 
-  it('Tarefas e Rotinas são abas da mesma área, com as telas reais', async () => {
+  it('a aba Tarefas leva à visão de Projetos e Rotinas continua no calendário (2.10)', async () => {
     const user = userEvent.setup();
     const { api } = scenario();
-    await openArea('/calendario/tarefas', api);
-
-    // A tela real de Tarefas (E3) entra no lugar do placeholder, com suas listas.
-    expect(await screen.findByRole('heading', { name: 'Tarefas' })).toBeInTheDocument();
-    expect(
-      await screen.findByRole('tab', { name: 'Hoje' }, { timeout: LAZY_TIMEOUT }),
-    ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Nova tarefa' })).toBeInTheDocument();
+    const { router } = renderApp(`/calendario?data=${TODAY}`, { api });
+    await screen.findByRole('heading', { name: 'Calendário' }, { timeout: LAZY_TIMEOUT });
 
     const tabs = screen.getByRole('navigation', { name: 'Seções do calendário' });
-    await user.click(within(tabs).getByRole('link', { name: 'Rotinas' }));
+    // A aba aponta para a rota nova de Projetos; `/calendario/tarefas` deixou de ser tela.
+    await user.click(within(tabs).getByRole('link', { name: 'Tarefas' }));
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/projetos/tarefas');
+    });
+    expect(await screen.findByRole('heading', { name: 'Tarefas' })).toBeInTheDocument();
+    // A visão de Tarefas de Projetos (D4) tem a criação inline no lugar das abas do calendário.
+    expect(
+      (await screen.findAllByLabelText('Nova tarefa', undefined, { timeout: LAZY_TIMEOUT })).length,
+    ).toBeGreaterThan(0);
+
+    await router.navigate('/calendario');
+    await screen.findByRole('heading', { name: 'Calendário' }, { timeout: LAZY_TIMEOUT });
+    const calendarTabs = screen.getByRole('navigation', { name: 'Seções do calendário' });
+    await user.click(within(calendarTabs).getByRole('link', { name: 'Rotinas' }));
     expect(await screen.findByRole('heading', { name: 'Rotinas' })).toBeInTheDocument();
     expect(
       await screen.findByRole('button', { name: 'Nova rotina' }, { timeout: LAZY_TIMEOUT }),
     ).toBeInTheDocument();
     // A rotina do cenário aparece no bloco do dia e na lista completa.
     expect((await screen.findAllByText('Rotina da manhã')).length).toBeGreaterThan(0);
-
-    await user.click(within(tabs).getByRole('link', { name: 'Calendário' }));
-    expect(
-      await screen.findByRole('heading', { name: 'Calendário' }, { timeout: LAZY_TIMEOUT }),
-    ).toBeInTheDocument();
   });
 });
 

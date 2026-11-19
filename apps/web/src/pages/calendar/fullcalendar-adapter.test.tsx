@@ -10,6 +10,7 @@ import {
   CALENDAR_HOUR_FORMAT,
   CALENDAR_LOCALE,
   CalendarSurface,
+  externalDropOf,
   feedWindow,
   firstDayOf,
   fromEventInput,
@@ -274,6 +275,8 @@ describe('adaptador AgendaOccurrence ⇄ EventInput (7.3)', () => {
       navigable: true,
       sourceId: null,
       origin: 'local',
+      taskBlock: false,
+      done: false,
     });
     // A origem do feed chega ao chip (fase 3, 7.4): só `google` ganha a nuvem.
     expect(agendaPropsOf(toEventInput(googleEvent))?.origin).toBe('google');
@@ -560,5 +563,101 @@ describe('QA-3-04: marca de espelhado no chip da grade', () => {
       <CalendarSurface items={[timed]} timeZone={TZ} view="month" date="2026-11-15" />,
     );
     expect(rendered.container.querySelectorAll('[data-google-mark]')).toHaveLength(0);
+  });
+});
+
+/**
+ * Fase 6, 2.7: a tarefa com projeto veste a paleta e mostra o nome do projeto em texto no chip;
+ * o bloco de tarefa concluída continua na grade, marcado com check e texto, nunca só com cor.
+ */
+describe('chips de projeto e bloco de tarefa (fase 6, 2.7)', () => {
+  const projectTask: AgendaOccurrence = {
+    ...task,
+    palette: 'violet',
+    meta: {
+      status: 'open',
+      taskId: TASK_ID,
+      projectId: '0199c0de-0000-7000-8000-000000000099',
+      projectName: 'Reforma da cozinha',
+      projectPalette: 'violet',
+    },
+  };
+
+  const doneBlock: AgendaOccurrence = {
+    kind: 'event',
+    id: '0199c0de-0000-7000-8000-0000000000b1',
+    occurrenceAt: Date.UTC(2026, 10, 17, 12, 0),
+    title: 'Pintar a parede',
+    start: Date.UTC(2026, 10, 17, 12, 0),
+    end: Date.UTC(2026, 10, 17, 13, 0),
+    allDay: false,
+    timeZone: TZ,
+    palette: 'violet',
+    icon: 'calendar-days',
+    sourceId: CALENDAR_ID,
+    navigable: true,
+    meta: {
+      eventId: '0199c0de-0000-7000-8000-0000000000b1',
+      calendarId: CALENDAR_ID,
+      taskId: '0199c0de-0000-7000-8000-0000000000b2',
+      status: 'done',
+    },
+  };
+
+  it('a tarefa de projeto leva o nome do projeto em texto no chip', () => {
+    const rendered = render(
+      <CalendarSurface items={[projectTask]} timeZone={TZ} view="month" date="2026-11-17" />,
+    );
+    const name = rendered.container.querySelector('[data-project-name]');
+    expect(name?.textContent).toContain('Reforma da cozinha');
+    expect(rendered.container.textContent).toContain('Pagar conta');
+    rendered.unmount();
+  });
+
+  it('o bloco de tarefa concluída é marcado por texto e ícone, não só por cor', () => {
+    const rendered = render(
+      <CalendarSurface items={[doneBlock]} timeZone={TZ} view="week" date="2026-11-17" />,
+    );
+    const chip = rendered.container.querySelector('.fc-agenda-task-block');
+    expect(chip).not.toBeNull();
+    expect(chip?.classList.contains('fc-agenda-done')).toBe(true);
+    const mark = rendered.container.querySelector('[data-done-mark]');
+    expect(mark).toHaveAttribute('aria-label', 'concluída');
+    expect(mark?.querySelector('svg')).not.toBeNull();
+    rendered.unmount();
+  });
+
+  it('o bloco de tarefa aberta não é marcado como concluído', () => {
+    const rendered = render(
+      <CalendarSurface
+        items={[{ ...doneBlock, meta: { ...doneBlock.meta, status: 'open' } }]}
+        timeZone={TZ}
+        view="week"
+        date="2026-11-17"
+      />,
+    );
+    const chip = rendered.container.querySelector('.fc-agenda-task-block');
+    expect(chip?.classList.contains('fc-agenda-done')).toBe(false);
+    expect(rendered.container.querySelector('[data-done-mark]')).toBeNull();
+    rendered.unmount();
+  });
+
+  it('o gesto solto entrega o id da tarefa, o instante e o dia inteiro para a casca', () => {
+    const element = document.createElement('li');
+    element.dataset.taskDrag = TASK_ID;
+    const date = new Date(Date.UTC(2026, 10, 17, 14, 0));
+
+    expect(externalDropOf({ draggedEl: element, date, allDay: false })).toEqual({
+      taskId: TASK_ID,
+      date: date.getTime(),
+      allDay: false,
+    });
+
+    const foreign = document.createElement('li');
+    expect(externalDropOf({ draggedEl: foreign, date, allDay: true })).toEqual({
+      taskId: null,
+      date: date.getTime(),
+      allDay: true,
+    });
   });
 });
