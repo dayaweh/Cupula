@@ -43,7 +43,7 @@ import type {
   ProjectTasksQuery,
   ProjectUpdateInput,
 } from '@cupula/contracts';
-import { addDays, dayStartMs, formatDay, parseDay } from '../calendar-time.ts';
+import { addDays, formatDay, parseDay } from '../calendar-time.ts';
 import {
   calendars,
   cupolaMembers,
@@ -87,6 +87,8 @@ import { assertRole } from '../projects/roles.ts';
 import { isArchiveKind, closedAtFor, defaultStatusFor } from '../projects/status.ts';
 import { isOverdue, projectProgress } from '../projects/progress.ts';
 import { assertBelowLimit, toJsonObject } from '../registry.ts';
+import { createDayBounds } from '../agenda/day-bounds.ts';
+import type { DayBounds } from '../agenda/day-bounds.ts';
 import { resolvePendingLinks } from './page-links.ts';
 import { createRemindersService } from './reminders.ts';
 import { toTaskSummary } from './tasks.ts';
@@ -1503,13 +1505,13 @@ export function createProjectsService(core: Core): ProjectsService {
         throw new ValidationError(agendaRangeErrorMessage(bounds.reason));
       }
       const timeZone = userTimeZone(db, ctx.userId);
+      const boundsOf = createDayBounds(timeZone);
       const { from, to } = bounds;
       const status = findStatus(project.cupolaId, project.statusId);
       const items: AgendaOccurrence[] = [];
 
       if (status.kind !== 'cancelled' && project.dueDay !== null) {
-        const start = dayStartMs(project.dueDay, timeZone);
-        const end = dayStartMs(addDays(project.dueDay, 1), timeZone);
+        const { start, end } = boundsOf(project.dueDay);
         if (start < to && end > from) {
           items.push({
             kind: 'project',
@@ -1543,8 +1545,7 @@ export function createProjectsService(core: Core): ProjectsService {
           .orderBy(asc(projectMilestones.day), asc(projectMilestones.id))
           .all();
         for (const milestone of milestones) {
-          const start = dayStartMs(milestone.day, timeZone);
-          const end = dayStartMs(addDays(milestone.day, 1), timeZone);
+          const { start, end } = boundsOf(milestone.day);
           if (start >= to || end <= from) {
             continue;
           }
@@ -1589,7 +1590,16 @@ export function createProjectsService(core: Core): ProjectsService {
       const taskIds: string[] = [];
       for (const row of taskRows) {
         taskIds.push(row.id);
-        const occurrence = taskOccurrence(row, project, timeZone, from, to, firstDay, lastDay);
+        const occurrence = taskOccurrence(
+          row,
+          project,
+          timeZone,
+          from,
+          to,
+          firstDay,
+          lastDay,
+          boundsOf,
+        );
         if (occurrence !== null) {
           items.push(occurrence);
         }
@@ -1800,6 +1810,7 @@ function taskOccurrence(
   to: number,
   firstDay: string,
   lastDay: string,
+  boundsOf: (day: string) => DayBounds,
 ): AgendaOccurrence | null {
   const minute = 60_000;
   let start: number;
@@ -1816,8 +1827,9 @@ function taskOccurrence(
     if (row.dueDate < firstDay || row.dueDate > lastDay) {
       return null;
     }
-    start = dayStartMs(row.dueDate, timeZone);
-    end = dayStartMs(addDays(row.dueDate, 1), timeZone);
+    const bounds = boundsOf(row.dueDate);
+    start = bounds.start;
+    end = bounds.end;
     allDay = true;
   } else {
     return null;

@@ -481,9 +481,9 @@ function seedProjectTask(projectId: string, overrides: Partial<NewTask> = {}): s
   return id;
 }
 
-/** Conclusão registrada no dia local pedido, às 10:00 (o dia é o que a série lê). */
-function seedCompletion(taskId: string, day: string): void {
-  const at = zonedDateTimeToInstant(day, '10:00', TIME_ZONE);
+/** Conclusão registrada no dia local pedido (o dia é o que a série lê); hora opcional. */
+function seedCompletion(taskId: string, day: string, time = '10:00'): void {
+  const at = zonedDateTimeToInstant(day, time, TIME_ZONE);
   handle.db
     .insert(taskCompletions)
     .values({
@@ -966,7 +966,7 @@ describe('leitura em lote (REV-4-07)', () => {
     expect(many.get('second')?.currentValue).toBe(1);
     expect(many.get('removed')).toMatchObject({ currentValue: 9, projectRemoved: true });
 
-    // Uma consulta de projetos com acesso, uma de tarefas e uma de conclusões, sem N+1.
+    // Uma consulta de projetos com acesso e uma de conclusões (com o projeto da tarefa), sem N+1.
     const batch = countAllPrepared(() =>
       projectGoalSource.readMany?.({
         db: core.db,
@@ -982,6 +982,49 @@ describe('leitura em lote (REV-4-07)', () => {
     expect(
       countPrepared('from "task_completions"', () => projectGoalSource.read(context(first))),
     ).toBe(1);
+  });
+
+  it('project usa o dia local de cada conclusão e não mistura os projetos no lote', () => {
+    const { cupolaId, activeStatusId } = projectFixture();
+    const firstProject = seedProjectRow(cupolaId, activeStatusId, { name: 'Primeiro' });
+    const secondProject = seedProjectRow(cupolaId, activeStatusId, { name: 'Segundo' });
+    const firstTask = seedProjectTask(firstProject);
+    const secondTask = seedProjectTask(secondProject);
+    // 23:30 local: em UTC já é o dia seguinte, e o dia local é o do contrato (2.8).
+    seedCompletion(firstTask, dayOffset(-1), '23:30');
+    seedCompletion(secondTask, dayOffset(-2));
+
+    const first = makeGoal({
+      id: 'first',
+      source: 'project',
+      projectId: firstProject,
+      startDay: dayOffset(-3),
+    });
+    const second = makeGoal({
+      id: 'second',
+      source: 'project',
+      projectId: secondProject,
+      startDay: dayOffset(-3),
+    });
+    const many = projectGoalSource.readMany?.({
+      db: core.db,
+      userId: ctx.userId,
+      goals: [second, first],
+      today: today(),
+      timeZone: TIME_ZONE,
+    });
+    if (many === undefined) throw new Error('a fonte project precisa de readMany');
+
+    expect(many.get(first.id)).toEqual(projectGoalSource.read(context(first)));
+    expect(many.get(second.id)).toEqual(projectGoalSource.read(context(second)));
+    expect(many.get(first.id)?.series).toEqual([
+      { day: dayOffset(-3), value: 0 },
+      { day: dayOffset(-1), value: 1 },
+    ]);
+    expect(many.get(second.id)?.series).toEqual([
+      { day: dayOffset(-3), value: 0 },
+      { day: dayOffset(-2), value: 1 },
+    ]);
   });
 });
 

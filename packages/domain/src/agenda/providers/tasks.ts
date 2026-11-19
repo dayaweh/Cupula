@@ -1,25 +1,14 @@
-import {
-  and,
-  asc,
-  eq,
-  getTableColumns,
-  gte,
-  isNotNull,
-  isNull,
-  lt,
-  lte,
-  ne,
-  or,
-  sql,
-} from 'drizzle-orm';
+import { and, asc, eq, getTableColumns, gte, isNotNull, isNull, lt, lte, ne } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { AgendaOccurrence, AgendaOccurrenceMeta, CalendarPalette } from '@cupula/contracts';
-import { projects, scoped, tasks } from '@cupula/db';
+import { projects, scoped, TASK_UNDATED_DUE_KEY, tasks } from '@cupula/db';
 import type { Task as TaskRow } from '@cupula/db';
-import { addDays, dayStartMs, formatDay } from '../../calendar-time.ts';
+import { formatDay } from '../../calendar-time.ts';
 import type { Core } from '../../core.ts';
 import { ValidationError } from '../../errors.ts';
 import { userTimeZone } from '../../services/settings.ts';
+import { createDayBounds } from '../day-bounds.ts';
+import type { DayBounds } from '../day-bounds.ts';
 import type { AgendaBudget, AgendaProvider, AgendaRange } from '../registry.ts';
 import { compareAgendaOccurrences } from '../registry.ts';
 
@@ -51,15 +40,15 @@ type TaskWithProject = TaskRow & {
   readonly projectPalette: CalendarPalette | null;
 };
 
-/**
- * Chave de ordenação no banco, a mesma de `tasks.ts`: `due_at`, a meia-noite UTC do
- * `due_date` (só para ordenar) ou o sentinela das tarefas sem data.
- */
-function dueKeyExpr(): SQL<number> {
-  return sql<number>`coalesce(${tasks.dueAt}, cast(strftime('%s', ${tasks.dueDate}) as integer) * 1000, 0)`;
-}
+/** Margem da consulta por `due_key` em volta da janela, em dias. */
+const DUE_KEY_MARGIN_DAYS = 2;
+const DAY_MS = 24 * 60 * 60 * 1_000;
 
-function toOccurrence(row: TaskWithProject, timeZone: string): AgendaOccurrence | null {
+function toOccurrence(
+  row: TaskWithProject,
+  timeZone: string,
+  boundsOf: (day: string) => DayBounds,
+): AgendaOccurrence | null {
   let start: number;
   let end: number;
   let allDay: boolean;
@@ -68,8 +57,9 @@ function toOccurrence(row: TaskWithProject, timeZone: string): AgendaOccurrence 
     end = start + (row.estimateMinutes ?? DEFAULT_TASK_DURATION_MINUTES) * MINUTE_MS;
     allDay = false;
   } else if (row.dueDate !== null) {
-    start = dayStartMs(row.dueDate, timeZone);
-    end = dayStartMs(addDays(row.dueDate, 1), timeZone);
+    const bounds = boundsOf(row.dueDate);
+    start = bounds.start;
+    end = bounds.end;
     allDay = true;
   } else {
     // A consulta já exige data; a guarda existe para o tipo e para dado inconsistente.
@@ -123,42 +113,71 @@ export function createTasksProvider(core: Core): AgendaProvider {
         return [];
       }
       const timeZone = userTimeZone(db, ctx.userId);
+      const boundsOf = createDayBounds(timeZone);
       // `range.to` é exclusivo: o último dia coberto é o dia anterior ao instante final.
       const firstDay = formatDay(range.from, timeZone);
       const lastDay = formatDay(range.to - 1, timeZone);
-      const rows = db
-        .select({
-          ...getTableColumns(tasks),
-          projectName: projects.name,
-          projectPalette: projects.palette,
-        })
-        .from(tasks)
-        .leftJoin(projects, eq(projects.id, tasks.projectId))
+      // `due_key` é o instante do prazo com hora ou a meia-noite UTC do dia inteiro, e o
+      // índice da ordem começa por ele. A margem absorve a diferença entre a meia-noite UTC
+      // e a local. Cada família busca só os itens da janela, já na ordem local (a de dia
+      // inteiro é monotônica na data) e com o teto da fonte; a linha restaurada com data
+      // impossível tem o sentinela e cai na terceira leitura, sendo pulada com `warn`
+      // (SEG-2-02) em vez de sumir em silêncio.
+      const margin = DUE_KEY_MARGIN_DAYS * DAY_MS;
+      const selectRows = () =>
+        db
+          .select({
+            ...getTableColumns(tasks),
+            projectName: projects.name,
+            projectPalette: projects.palette,
+          })
+          .from(tasks)
+          .leftJoin(projects, eq(projects.id, tasks.projectId));
+      const rowsOf = (condition: SQL | undefined) =>
+        selectRows()
+          .where(
+            and(
+              scoped(tasks, ctx.userId),
+              isNull(tasks.parentId),
+              ne(tasks.status, 'cancelled'),
+              gte(tasks.dueKey, range.from - margin),
+              lt(tasks.dueKey, range.to + margin),
+              condition,
+            ),
+          )
+          .orderBy(asc(tasks.dueKey), asc(tasks.id))
+          .limit(budget.limit + 1)
+          .all();
+      const timedRows = rowsOf(
+        and(isNotNull(tasks.dueAt), gte(tasks.dueAt, range.from), lt(tasks.dueAt, range.to)),
+      );
+      const allDayRows = rowsOf(
+        and(isNotNull(tasks.dueDate), gte(tasks.dueDate, firstDay), lte(tasks.dueDate, lastDay)),
+      );
+      // A linha restaurada com data impossível tem o sentinela e é lida à parte; o
+      // `parent_id` fica no filtro, e não na consulta, porque com ele o plano escolhe o
+      // índice de pai e varre as tarefas do usuário inteiro para não achar nada.
+      const corruptRows = selectRows()
         .where(
           and(
             scoped(tasks, ctx.userId),
-            isNull(tasks.parentId),
             ne(tasks.status, 'cancelled'),
-            or(
-              and(isNotNull(tasks.dueAt), gte(tasks.dueAt, range.from), lt(tasks.dueAt, range.to)),
-              and(
-                isNotNull(tasks.dueDate),
-                gte(tasks.dueDate, firstDay),
-                lte(tasks.dueDate, lastDay),
-              ),
-            ),
+            eq(tasks.dueKey, TASK_UNDATED_DUE_KEY),
+            isNotNull(tasks.dueDate),
+            gte(tasks.dueDate, firstDay),
+            lte(tasks.dueDate, lastDay),
           ),
         )
-        .orderBy(asc(dueKeyExpr()), asc(tasks.id))
-        .limit(budget.limit + 1)
-        .all();
+        .all()
+        .filter((row) => row.parentId === null);
+      const rows = [...timedRows, ...allDayRows, ...corruptRows];
 
       const result: AgendaOccurrence[] = [];
       let skipped = 0;
       let skippedId: string | null = null;
       for (const row of rows) {
         try {
-          const occurrence = toOccurrence(row, timeZone);
+          const occurrence = toOccurrence(row, timeZone, boundsOf);
           if (occurrence !== null) {
             result.push(occurrence);
           }

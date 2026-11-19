@@ -182,4 +182,30 @@ describe('provedor "Projetos" do feed (2.7 e I2)', () => {
     fixture();
     expect(expand(ctx, '2027-03-01', '2027-04-01')).toEqual([]);
   });
+
+  it('inclui o prazo e o marco nas bordas da janela', () => {
+    const cupola = createCupolasService(core).create(ctx, { name: 'Casa' });
+    const first = projects.create(ctx, {
+      cupolaId: cupola.id,
+      name: 'Primeiro dia',
+      palette: 'blue',
+      dueDay: '2027-02-01',
+    });
+    const last = projects.create(ctx, {
+      cupolaId: cupola.id,
+      name: 'Último dia',
+      palette: 'blue',
+      dueDay: '2027-03-01',
+    });
+    const milestone = projects.addMilestone(ctx, last.id, {
+      title: 'Fim',
+      day: '2027-02-28',
+    });
+
+    expect(expand().map((item) => [item.id, item.meta.projectItem])).toEqual([
+      [first.id, 'deadline'],
+      [milestone.id, 'milestone'],
+    ]);
+    expect(expand()).toHaveLength(2);
+  });
 });

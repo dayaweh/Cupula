@@ -13,7 +13,7 @@ import {
 import type { DatabaseHandle } from '@cupula/db';
 import { DiskFileStore } from '@cupula/storage';
 import type { TaskStatus } from '@cupula/contracts';
-import { addDays, DEFAULT_TIME_ZONE, formatDay } from '../calendar-time.ts';
+import { addDays, DEFAULT_TIME_ZONE, formatDay, zonedDateTimeToInstant } from '../calendar-time.ts';
 import { Core } from '../core.ts';
 import { silentLogger, userCtx } from '../ctx.ts';
 import type { Ctx } from '../ctx.ts';
@@ -1033,6 +1033,24 @@ describe('aba Agenda do projeto (2.7)', () => {
     expect(() =>
       projects.agenda(ctx, project.id, { from, to: from + 63 * 24 * 60 * 60_000 }),
     ).toThrow(ValidationError);
+  });
+
+  it('inclui tarefa no primeiro e no último dia da janela', () => {
+    const space = casa();
+    const project = projects.create(ctx, { cupolaId: space.id, name: 'Reforma' });
+    const firstDay = '2027-02-01';
+    const lastDay = '2027-02-28';
+    const first = seedTask({ projectId: project.id, title: 'Primeiro', dueDate: firstDay });
+    const last = seedTask({ projectId: project.id, title: 'Último', dueDate: lastDay });
+    seedTask({ projectId: project.id, title: 'Antes', dueDate: '2027-01-31' });
+    seedTask({ projectId: project.id, title: 'Depois', dueDate: '2027-03-01' });
+
+    const from = zonedDateTimeToInstant(firstDay, '00:00', DEFAULT_TIME_ZONE);
+    const to = zonedDateTimeToInstant('2027-03-01', '00:00', DEFAULT_TIME_ZONE);
+    const items = projects.agenda(ctx, project.id, { from, to }).items;
+    expect(items.map((item) => item.id)).toEqual([first, last]);
+    expect(items[0]?.start).toBe(from);
+    expect(items[1]?.start).toBe(zonedDateTimeToInstant(lastDay, '00:00', DEFAULT_TIME_ZONE));
   });
 });
 

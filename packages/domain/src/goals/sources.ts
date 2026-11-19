@@ -945,17 +945,12 @@ interface ProjectGoalRow {
   readonly deletedAt: number | null;
 }
 
-/** Dados das metas de projeto, carregados em três consultas independentes do número de metas. */
+/** Dados das metas de projeto, carregados em duas consultas independentes do número de metas. */
 interface ProjectGoalData {
   /** Projetos acessíveis ao dono da meta; o que não estiver aqui é `projectRemoved`. */
   readonly projects: ReadonlyMap<string, ProjectGoalRow>;
-  /** Tarefas de primeiro nível contáveis, por id (a chave do `task_completions`). */
-  readonly tasks: ReadonlyMap<string, string>;
-  /** Conclusões vivas das tarefas contáveis: id da tarefa e instante da conclusão. */
-  readonly completions: readonly {
-    readonly taskId: string;
-    readonly completedAt: number;
-  }[];
+  /** Dias locais das conclusões vivas das tarefas contáveis, por projeto. */
+  readonly completions: ReadonlyMap<string, readonly string[]>;
 }
 
 /**
@@ -963,18 +958,24 @@ interface ProjectGoalData {
  * da meta só vê o projeto de cúpula de que participa. Projeto apagado continua vindo (para
  * a meta avisar `projectRemoved` em vez de sumir), mas projeto de cúpula alheia não.
  *
- * Depois vêm as tarefas contáveis (primeiro nível, vivas, fora de `cancelled`) e as
- * conclusões dessas tarefas — a recorrente entra por ocorrência; a subtarefa e a cancelada
- * ficam de fora (2.8).
+ * Depois vêm as conclusões das tarefas contáveis — primeiro nível, vivas, fora de `cancelled`,
+ * que é a mesma régua da 2.8; a recorrente entra por ocorrência, a subtarefa e a cancelada
+ * ficam de fora. A conclusão já traz o projeto da tarefa, então não há uma leitura separada
+ * das tarefas do projeto: a junção só devolve o que conta e o agrupamento é por projeto.
+ *
+ * O dia local da conclusão é resolvido **uma vez** por linha: a lista resolve todas as metas
+ * de projeto com a mesma carga, e converter o fuso de cada conclusão de novo por meta faria
+ * o custo crescer com o produto metas × conclusões.
  */
 function projectGoalDataOf(
   db: CupulaDatabase,
   userId: string,
   projectIds: readonly string[],
+  timeZone: string,
 ): ProjectGoalData {
   const projectsById = new Map<string, ProjectGoalRow>();
   if (projectIds.length === 0) {
-    return { projects: projectsById, tasks: new Map(), completions: [] };
+    return { projects: projectsById, completions: new Map() };
   }
   const ids = [...new Set(projectIds)];
 
@@ -1002,27 +1003,8 @@ function projectGoalDataOf(
     projectsById.set(row.id, row);
   }
 
-  const taskRows = db
-    .select({ id: tasks.id, projectId: tasks.projectId })
-    .from(tasks)
-    .where(
-      and(
-        inArray(tasks.projectId, ids),
-        isNull(tasks.parentId),
-        isNull(tasks.deletedAt),
-        ne(tasks.status, 'cancelled'),
-      ),
-    )
-    .all();
-  const tasksById = new Map<string, string>();
-  for (const row of taskRows) {
-    if (row.projectId !== null) {
-      tasksById.set(row.id, row.projectId);
-    }
-  }
-
   const completionRows = db
-    .select({ taskId: taskCompletions.taskId, completedAt: taskCompletions.completedAt })
+    .select({ projectId: tasks.projectId, completedAt: taskCompletions.completedAt })
     .from(taskCompletions)
     .innerJoin(tasks, eq(tasks.id, taskCompletions.taskId))
     .where(
@@ -1036,7 +1018,21 @@ function projectGoalDataOf(
     )
     .all();
 
-  return { projects: projectsById, tasks: tasksById, completions: completionRows };
+  const completions = new Map<string, string[]>();
+  for (const row of completionRows) {
+    if (row.projectId === null) {
+      continue;
+    }
+    const day = formatDay(row.completedAt, timeZone);
+    const days = completions.get(row.projectId);
+    if (days === undefined) {
+      completions.set(row.projectId, [day]);
+    } else {
+      days.push(day);
+    }
+  }
+
+  return { projects: projectsById, completions };
 }
 
 /**
@@ -1066,13 +1062,7 @@ function projectResultOf(
     return { currentValue: startValue, series: points, habitRemoved: false, ...flags };
   }
 
-  const days: string[] = [];
-  for (const completion of data.completions) {
-    if (data.tasks.get(completion.taskId) !== project.id) {
-      continue;
-    }
-    days.push(formatDay(completion.completedAt, timeZone));
-  }
+  const days = data.completions.get(project.id) ?? [];
   const series = projectGoalSeries(days, goal.startDay, endDay, startValue);
   const last = series[series.length - 1];
   return {
@@ -1095,7 +1085,7 @@ export const projectGoalSource: GoalSource = {
     if (goal.projectId === null) {
       throw new ValidationError('Meta alimentada por projeto sem projeto ligado.');
     }
-    const data = projectGoalDataOf(context.db, context.userId, [goal.projectId]);
+    const data = projectGoalDataOf(context.db, context.userId, [goal.projectId], context.timeZone);
     return projectResultOf(goal, data, context.today, context.timeZone);
   },
 
@@ -1115,7 +1105,7 @@ export const projectGoalSource: GoalSource = {
       }
       projectIds.push(goal.projectId);
     }
-    const data = projectGoalDataOf(context.db, context.userId, projectIds);
+    const data = projectGoalDataOf(context.db, context.userId, projectIds, context.timeZone);
     for (const goal of context.goals) {
       results.set(goal.id, projectResultOf(goal, data, context.today, context.timeZone));
     }

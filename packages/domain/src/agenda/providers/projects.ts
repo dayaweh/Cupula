@@ -2,9 +2,10 @@ import { and, asc, eq, gte, isNull, lte, ne } from 'drizzle-orm';
 import { CALENDAR_PALETTES } from '@cupula/contracts';
 import type { AgendaOccurrence, AgendaOccurrenceMeta } from '@cupula/contracts';
 import { cupolaMembers, projectMilestones, projectStatuses, projects } from '@cupula/db';
-import { addDays, dayStartMs, formatDay } from '../../calendar-time.ts';
+import { formatDay } from '../../calendar-time.ts';
 import type { Core } from '../../core.ts';
 import { userTimeZone } from '../../services/settings.ts';
+import { createDayBounds } from '../day-bounds.ts';
 import type { AgendaBudget, AgendaProvider, AgendaRange } from '../registry.ts';
 import { compareAgendaOccurrences } from '../registry.ts';
 
@@ -31,19 +32,19 @@ function milestoneTitle(projectName: string, title: string): string {
 function occurrenceItem(input: {
   readonly id: string;
   readonly title: string;
-  readonly day: string;
+  readonly start: number;
+  readonly end: number;
   readonly timeZone: string;
   readonly palette: (typeof CALENDAR_PALETTES)[number];
   readonly meta: AgendaOccurrenceMeta;
 }): AgendaOccurrence {
-  const start = dayStartMs(input.day, input.timeZone);
   return {
     kind: 'project',
     id: input.id,
-    occurrenceAt: start,
+    occurrenceAt: input.start,
     title: input.title,
-    start,
-    end: dayStartMs(addDays(input.day, 1), input.timeZone),
+    start: input.start,
+    end: input.end,
     allDay: true,
     timeZone: input.timeZone,
     palette: input.palette,
@@ -69,6 +70,7 @@ export function createProjectsProvider(core: Core): AgendaProvider {
         return [];
       }
       const timeZone = userTimeZone(db, ctx.userId);
+      const boundsOf = createDayBounds(timeZone);
       // `range.to` é exclusivo: o último dia coberto é o dia anterior ao instante final.
       const firstDay = formatDay(range.from, timeZone);
       const lastDay = formatDay(range.to - 1, timeZone);
@@ -120,7 +122,7 @@ export function createProjectsProvider(core: Core): AgendaProvider {
           occurrenceItem({
             id: row.id,
             title: row.name,
-            day: row.dueDay,
+            ...boundsOf(row.dueDay),
             timeZone,
             palette: row.palette,
             meta: {
@@ -174,7 +176,7 @@ export function createProjectsProvider(core: Core): AgendaProvider {
             occurrenceItem({
               id: row.id,
               title: milestoneTitle(row.projectName, row.title),
-              day: row.day,
+              ...boundsOf(row.day),
               timeZone,
               palette: row.palette,
               meta: {
