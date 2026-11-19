@@ -45,6 +45,7 @@ import {
   migrate,
   notDeleted,
   openDatabase,
+  seedPersonalCupola,
   sessions,
   softDelete,
   touch,
@@ -1158,6 +1159,10 @@ export class Vault {
     // primeiro uso da fase 2 precisa de destino para evento, e `GET /calendars` não escreve
     // (REV-2-02 e SEG-2-10). Idempotente: com calendário, não faz nada.
     open.services.calendars.ensureDefault(userCtx(open.userId, 'startup', this.#now));
+    // Fase 6 (2.1 e 3.3): todo usuário tem a cúpula pessoal com os seis status. A migração
+    // `0013` roda antes de existir usuário no cofre novo, então a linha nasce aqui, na
+    // ativação (setup, login e restauração), idempotente pela leitura prévia do seed.
+    seedPersonalCupola(open.core.handle, { userId: open.userId, now: this.#now() });
     this.#open = open;
     if (this.#schedulerOptions.autoStart === true) {
       open.scheduler.start(this.#schedulerOptions.intervalMs);

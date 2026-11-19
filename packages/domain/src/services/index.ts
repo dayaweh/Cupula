@@ -18,6 +18,8 @@ import { createBackupsService } from './backups.ts';
 import type { BackupsService } from './backups.ts';
 import { createCalendarsService, calendarOrderUndo } from './calendars.ts';
 import type { CalendarsService } from './calendars.ts';
+import { createCupolasService } from './cupolas.ts';
+import type { CupolasService } from './cupolas.ts';
 import { createEventsService } from './events.ts';
 import type { EventsService } from './events.ts';
 import { eventDeleteUndo, eventOccurrenceUndo, eventSeriesUndo } from './events-occurrences.ts';
@@ -137,6 +139,7 @@ export interface Services {
    * `finance_*` e o cartão; recorrências, orçamento, relatórios e importação entram na
    * mesma porta nas pistas B3 a B5.
    */
+  readonly cupolas: CupolasService;
   readonly financeAccounts: FinanceAccountsService;
   readonly financeCategories: FinanceCategoriesService;
   readonly financeTransactions: FinanceTransactionsService;
@@ -311,6 +314,7 @@ export function createServices(core: Core, google?: GoogleServiceOptions): Servi
     // assinaturas), `financeBudgets` (B4: orçamento e alertas), `financeReports` (B4:
     // relatórios e visão geral) e `financeImport` (B5: CSV/OFX). Cada fábrica registra o
     // próprio desfazer de estado, como as de cima.
+    cupolas: createCupolasService(core),
     financeAccounts: createFinanceAccountsService(core),
     financeCategories: createFinanceCategoriesService(core),
     financeTransactions: createFinanceTransactionsService(core, {

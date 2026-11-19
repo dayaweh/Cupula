@@ -1,9 +1,9 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { eq } from 'drizzle-orm';
+import { asc, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { hashToken } from '@cupula/crypto';
-import { dumpTable, sessions } from '@cupula/db';
+import { cupolas, dumpTable, projectStatuses, sessions } from '@cupula/db';
 import {
   AUTH_FAILED_MESSAGE,
   InvalidStateError,
@@ -132,6 +132,31 @@ describe('ciclo de vida', () => {
     const another = await second.login(PASSWORD);
     expect(second.authenticate(fresh.token).locked).toBe(false);
     expect(second.authenticate(another.token).locked).toBe(false);
+  });
+
+  it('a cúpula pessoal nasce com o cofre, com os seis status, uma vez só', async () => {
+    const { vault, dataDir, clock } = await openVault();
+
+    const first = await personalCupola(dataDir);
+    expect(first.cupolas).toHaveLength(1);
+    expect(first.cupolas[0]).toMatchObject({ name: 'Pessoal', isPersonal: true });
+    expect(first.statuses).toEqual([
+      'Ideia',
+      'Planejado',
+      'Em andamento',
+      'Pausado',
+      'Concluído',
+      'Cancelado',
+    ]);
+    const cupolaId = first.cupolas[0]?.id;
+
+    // Reabrir o cofre não duplica cúpula nem status (2.1 e 3.3).
+    vault.close();
+    const second = newVault(dataDir, clock);
+    await second.login(PASSWORD);
+    const again = await personalCupola(dataDir);
+    expect(again.cupolas.map((row) => row.id)).toEqual([cupolaId]);
+    expect(again.statuses).toEqual(first.statuses);
   });
 
   it('login com o cofre já aberto só confere a senha e cria outra sessão', async () => {
@@ -452,3 +477,38 @@ describe('subchave tokens da integração (fase 3, 2.3)', () => {
     expect(tokensKey.every((byte) => byte === 0)).toBe(true);
   });
 });
+
+/**
+ * Cúpula pessoal lida direto do banco: `services.cupolas` ainda não está na fiação de
+ * `services/index.ts` (é do orquestrador), então o teste do cofre observa a linha semeada.
+ */
+async function personalCupola(
+  dataDir: string,
+): Promise<{ cupolas: { id: string; name: string; isPersonal: boolean }[]; statuses: string[] }> {
+  const handle = await rawHandle(dataDir);
+  try {
+    const rows = handle.db
+      .select({
+        id: cupolas.id,
+        name: cupolas.name,
+        isPersonal: cupolas.isPersonal,
+      })
+      .from(cupolas)
+      .orderBy(asc(cupolas.createdAt), asc(cupolas.id))
+      .all();
+    const first = rows[0];
+    const statuses =
+      first === undefined
+        ? []
+        : handle.db
+            .select({ name: projectStatuses.name })
+            .from(projectStatuses)
+            .where(eq(projectStatuses.cupolaId, first.id))
+            .orderBy(asc(projectStatuses.position), asc(projectStatuses.id))
+            .all()
+            .map((row) => row.name);
+    return { cupolas: rows, statuses };
+  } finally {
+    handle.close();
+  }
+}
