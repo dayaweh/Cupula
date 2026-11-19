@@ -727,6 +727,8 @@ O modelo de ameaça não muda; o que muda é a superfície: agora o app aceita *
 - Nunca `new Date(string)` com texto do usuário: instantes chegam como inteiro (schema `timestampSchema`) ou como `AAAA-MM-DD` válido (`daySchema` já recusa dia inexistente).
 - A conversão falha de forma segura: se `Intl` recusar o fuso na leitura (banco restaurado de outra máquina com base tz diferente), cai para o fuso do usuário e registra `warn` **sem** o nome do evento.
 
+> **Atualização (18/11/2026):** a lista de `Intl.supportedValuesOf('timeZone')` saiu da validação (`1b06bc1`). Vale o formato e a **resolução** pelo `Intl.DateTimeFormat` do processo — o mesmo motor que formata as datas, como `isSupportedTimeZone` no domínio —, e não a lista de canônicos do ICU do Node: nomes IANA válidos e atuais (`Asia/Kolkata`, `Europe/Kyiv`, `America/Argentina/Buenos_Aires`, `Etc/UTC`) passam a ser aceitos, e `UTC` deixa de ter caso especial. `400` fica para o que o `Intl` não resolve. Texto original mantido como histórico.
+
 ### 6.3 Link do evento: só `http` e `https`
 
 `safeEventLink` (contrato novo, em `events.ts`): aceita `http:` e `https:`; recusa `mailto:` (não é link de reunião), `javascript:`, `data:`, `vbscript:`, `file:`, `blob:`, protocolo relativo (`//`), usuário/senha na URL (`https://user:senha@…`), espaço, caractere de controle e esquema sem `//`. Tamanho ≤ 2 048. O front renderiza com `<a rel="noreferrer noopener" target="_blank">` e **nunca** transforma o link em `iframe` nem em imagem.

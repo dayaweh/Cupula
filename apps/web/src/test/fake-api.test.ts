@@ -1642,6 +1642,85 @@ describe('fake-api: orçamento com padrão e ajuste do mês (fase 5, 2.6)', () =
   });
 });
 
+describe('fake-api: total do orçamento com mãe e filha (fase 5, 2.6)', () => {
+  it('conta a filha orçada uma vez só, dentro da mãe orçada', async () => {
+    const api = new FakeApi().install();
+    const home = api.addFinanceCategory('Casa', 'expense');
+    const market = api.addFinanceCategory('Mercado', 'expense', { parentId: home.id });
+    const account = api.addFinanceAccount('Nubank', 'checking');
+    api.addFinanceBudget(home.id, 100_000, { startMonth: '2026-11' });
+    api.addFinanceBudget(market.id, 30_000, { startMonth: '2026-11' });
+    api.addFinanceTransaction('Feira', {
+      accountId: account.id,
+      categoryId: market.id,
+      kind: 'expense',
+      amountCents: 20_000,
+      day: '2026-11-05',
+    });
+
+    const response = await request('GET', '/finance/budgets/2026-11');
+    const body = (await response.json()) as {
+      items: { categoryId: string; budgetCents: number; spentCents: number }[];
+      totalBudgetCents: number;
+      totalSpentCents: number;
+    };
+    const byId = new Map(body.items.map((item) => [item.categoryId, item]));
+    expect(byId.get(home.id)).toMatchObject({ budgetCents: 100_000, spentCents: 20_000 });
+    expect(byId.get(market.id)).toMatchObject({ budgetCents: 30_000, spentCents: 20_000 });
+    // A mãe já leva o gasto da filha: somar as duas linhas contaria 200 de gasto e diria
+    // que o orçamento do mês é 1.300, quando a pessoa definiu 1.000 para a árvore.
+    expect(body.totalBudgetCents).toBe(100_000);
+    expect(body.totalSpentCents).toBe(20_000);
+  });
+});
+
+describe('fake-api: recorrência financeira no último dia do mês (fase 5, 2.5)', () => {
+  /** Próximas ocorrências que o fake publica na recorrência, com o relógio em `now`. */
+  async function nextOccurrences(api: FakeApi, recurrenceId: string): Promise<string[]> {
+    const response = await request('GET', `/finance/recurrences/${recurrenceId}`);
+    return ((await response.json()) as { nextOccurrences: string[] }).nextOccurrences;
+  }
+
+  it('a mensal do dia 30 cai em 28 de fevereiro, e a do dia 29 também', async () => {
+    const api = new FakeApi().install();
+    api.now = Date.UTC(2026, 0, 1, 12);
+    const account = api.addFinanceAccount('Nubank', 'checking');
+    const thirty = api.addFinanceRecurrence('Aluguel', {
+      accountId: account.id,
+      startDay: '2026-01-15',
+      rrule: 'FREQ=MONTHLY;BYMONTHDAY=30',
+    });
+    expect((await nextOccurrences(api, thirty.id)).slice(0, 3)).toEqual([
+      '2026-01-30',
+      '2026-02-28',
+      '2026-03-30',
+    ]);
+
+    const twentyNine = api.addFinanceRecurrence('Internet', {
+      accountId: account.id,
+      startDay: '2026-01-29',
+      rrule: 'FREQ=MONTHLY;BYMONTHDAY=29',
+    });
+    expect((await nextOccurrences(api, twentyNine.id)).slice(0, 3)).toEqual([
+      '2026-01-29',
+      '2026-02-28',
+      '2026-03-29',
+    ]);
+  });
+
+  it('a anual de 29 de fevereiro cai em 28 no ano comum', async () => {
+    const api = new FakeApi().install();
+    api.now = Date.UTC(2024, 0, 1, 12);
+    const account = api.addFinanceAccount('Nubank', 'checking');
+    const recurrence = api.addFinanceRecurrence('Seguro', {
+      accountId: account.id,
+      startDay: '2023-06-01',
+      rrule: 'FREQ=YEARLY;BYMONTHDAY=29;BYMONTH=2',
+    });
+    expect(await nextOccurrences(api, recurrence.id)).toEqual(['2024-02-29', '2025-02-28']);
+  });
+});
+
 describe('fake-api: fatura da visão geral com o cartão dono (fase 5, 7.1)', () => {
   it('traz accountId e accountName e não põe fatura nos próximos vencimentos', async () => {
     const api = new FakeApi().install();

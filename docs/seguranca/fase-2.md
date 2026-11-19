@@ -441,6 +441,11 @@ Fuso (sonda `probe1.ts`):
 - `time_zone` corrompido no banco (`Mars/Phobos`) não derruba o feed: `resolveTimeZone` cai para
   o padrão (`America/Sao_Paulo`) na leitura.
 
+> **Atualização (18/11/2026):** `Etc/GMT+12` e outros aliases IANA que o Node não lista passam a
+> ser **aceitos** (`1b06bc1`): a validação deixou a lista de `Intl.supportedValuesOf` e passou a
+> aceitar o que o `Intl.DateTimeFormat` do processo resolve, com o mesmo formato de antes
+> (`SECURITY.md`, "Fuso vindo do cliente"). A sonda desta seção vale como histórico.
+
 Link do evento (sonda `probe1.ts`):
 
 - Só `http://`/`https://` com host, sem usuário/senha, espaço ou controle; `javascript:`,
@@ -513,6 +518,13 @@ Desfazer, purga e poda (sondas `probe2.ts`/`probe3.ts`/`probe6.ts`/`probe11.ts`)
   código novo.
 - **Aliases de fuso** (`Etc/GMT+12`, `US/Eastern`, `GMT`) são recusados pela lista de
   `Intl.supportedValuesOf`; é o contrato e não abre caminho de leitura. `UTC` é aceito.
+
+> **Atualização (18/11/2026):** este risco deixou de existir (`1b06bc1`): a lista de
+> `supportedValuesOf` saiu e o fuso é aceito quando o `Intl.DateTimeFormat` do processo o
+> resolve, então esses aliases IANA passam a ser aceitos e `UTC` não é mais caso especial. Não é
+> caminho de leitura novo — o motor é o mesmo que formata as datas (`SECURITY.md`, "Fuso vindo
+> do cliente").
+
 - **CSP e CSSOM**: risco residual baixo, aceito com as ressalvas da seção 5.
 - **Fonte `fcicons` em `data:`** bloqueada por `font-src 'self'`; não usada na configuração atual.
 - **Limite do `Date` no feed** (SEG-2-09): `400` controlado; documentar o teto efetivo.

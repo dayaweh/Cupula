@@ -872,6 +872,10 @@ interface FakeRule {
   until: number | null;
   /** Dias da semana (0 = domingo), ou nulo quando a regra não limita. */
   byDay: number[] | null;
+  /** Dias do mês (`BYMONTHDAY`), vazio quando a regra não pede nenhum. */
+  byMonthDay: number[];
+  /** Meses de 1 a 12 (`BYMONTH`), em ordem, vazio quando a regra não limita. */
+  byMonth: number[];
 }
 
 const WEEKDAY_BY_NAME: Readonly<Record<string, number>> = {
@@ -952,7 +956,19 @@ function parseFakeRule(rule: string | null): FakeRule | null {
     count,
     until,
     byDay: byDay === null || byDay.length === 0 ? null : byDay,
+    byMonthDay: ruleNumberList(parts.get('BYMONTHDAY'), -31, 31),
+    byMonth: ruleNumberList(parts.get('BYMONTH'), 1, 12).sort((left, right) => left - right),
   };
+}
+
+/** Lista numérica de uma parte da regra (`BYMONTHDAY`, `BYMONTH`), sem zero nem repetição. */
+function ruleNumberList(raw: string | undefined, min: number, max: number): number[] {
+  if (raw === undefined) return [];
+  const values = raw
+    .split(',')
+    .map(Number)
+    .filter((value) => Number.isInteger(value) && value !== 0 && value >= min && value <= max);
+  return [...new Set(values)];
 }
 
 /** Mesmo dia do mês, no mês deslocado; dia 31 em mês curto cai no último dia do mês. */
@@ -974,6 +990,58 @@ function addMonthsUtc(instant: number, months: number): number {
   ).getUTCDate();
   target.setUTCDate(Math.min(date.getUTCDate(), lastDay));
   return target.getTime();
+}
+
+/** Último dia do mês do instante, em UTC. */
+function lastDayOfMonthUtc(instant: number): number {
+  const date = new Date(instant);
+  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
+}
+
+/**
+ * Instante do dia que a regra pede no mês de `monthBase` (que é o dia 1). O dia que o mês
+ * não tem cai no **último dia** — 29 e 30 em fevereiro, 29 de fevereiro no ano comum, 31 em
+ * abril —, como a regra do último dia do domínio (`finance/recurrences.ts`); o negativo conta
+ * do fim (`-1` é o último dia).
+ */
+function monthDayInstant(monthBase: number, day: number): number {
+  const date = new Date(monthBase);
+  const lastDay = lastDayOfMonthUtc(monthBase);
+  const target = day < 0 ? Math.max(1, lastDay + day + 1) : Math.min(day, lastDay);
+  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), target);
+}
+
+/**
+ * Dias das ocorrências de uma recorrência **financeira** (2.5), do início da série em diante.
+ * A regra manda o dia (`BYMONTHDAY`) e, no anual, o mês (`BYMONTH`); sem eles valem o dia e o
+ * mês do início. Como no domínio, o dia que o mês não tem cai no último dia, e o mesmo dia
+ * pedido por dois itens (`BYMONTHDAY=28,30` em fevereiro) sai uma vez só. Com `COUNT`, a conta
+ * aqui é dos dias reais, não dos candidatos com o token extra do último dia — a tela de
+ * Finanças não cria `COUNT` e o domínio documenta o desvio.
+ */
+function* fakeFinanceCandidates(rule: FakeRule, startDay: string): Generator<string> {
+  const start = instantOfDay(startDay);
+  if (start === null) return;
+  const date = new Date(start);
+  const year = date.getUTCFullYear();
+  const month = date.getUTCMonth() + 1;
+  const days = rule.byMonthDay.length > 0 ? rule.byMonthDay : [date.getUTCDate()];
+  const months = rule.byMonth.length > 0 ? rule.byMonth : [month];
+  const firstMonth = Date.UTC(year, month - 1, 1);
+  for (let step = 0; step < FAKE_RULE_ITERATIONS; step += 1) {
+    const bases =
+      rule.freq === 'MONTHLY'
+        ? [addMonthsUtc(firstMonth, step * rule.interval)]
+        : months.map((item) => Date.UTC(year + step * rule.interval, item - 1, 1));
+    for (const base of bases) {
+      if (rule.freq === 'MONTHLY' && rule.byMonth.length > 0) {
+        if (!rule.byMonth.includes(new Date(base).getUTCMonth() + 1)) continue;
+      }
+      for (const day of days) {
+        yield dayOf(monthDayInstant(base, day));
+      }
+    }
+  }
 }
 
 /** Candidatos da regra, em ordem, a partir do início da série. */
@@ -2377,27 +2445,34 @@ export class FakeApi {
   /**
    * Painel do orçamento do mês (2.6): só as categorias com orçamento efetivo (padrão
    * vigente ou ajuste do mês), inclusive subcategorias com orçamento próprio, em ordem de
-   * nome — como o `budgetMonth` do domínio. Os totais somam só essas linhas.
+   * nome — como o `budgetMonth` do domínio. Os totais somam cada linha **uma vez**: a filha
+   * orçada que já está dentro de uma mãe orçada não entra, porque o gasto dela já está no da
+   * mãe e o orçado dela é um recorte do mesmo dinheiro (`finance/budgets.ts`).
    */
   #financeBudgetMonth(month: string): FinanceBudgetMonth {
-    const items = this.financeCategories
+    const budgeted = this.financeCategories
       .filter((item) => item.deletedAt === null && item.kind === 'expense')
       .filter((item) => {
         const rule = this.#financeBudgetRule(item.id, month);
         return rule.defaultCents !== null || rule.monthCents !== null;
-      })
+      });
+    const items = budgeted
       .map((item) => this.#financeBudgetItem(item, month))
       .sort(
         (a, b) =>
           a.categoryName.localeCompare(b.categoryName, 'pt-BR') ||
           (a.categoryId < b.categoryId ? -1 : a.categoryId > b.categoryId ? 1 : 0),
       );
-    return {
-      month,
-      items,
-      totalBudgetCents: items.reduce((sum, item) => sum + item.budgetCents, 0),
-      totalSpentCents: items.reduce((sum, item) => sum + item.spentCents, 0),
-    };
+    const parentOf = new Map(budgeted.map((item) => [item.id, item.parentId]));
+    let totalBudgetCents = 0;
+    let totalSpentCents = 0;
+    for (const item of items) {
+      const parentId = parentOf.get(item.categoryId) ?? null;
+      if (parentId !== null && parentOf.has(parentId)) continue;
+      totalBudgetCents += item.budgetCents;
+      totalSpentCents += item.spentCents;
+    }
+    return { month, items, totalBudgetCents, totalSpentCents };
   }
 
   /** Ocorrências da recorrência num intervalo fechado de dias (2.5). */
@@ -2407,11 +2482,33 @@ export class FakeApi {
     toDay: string,
   ): string[] {
     const rule = parseFakeRule(record.rrule);
-    const startAt = instantOfDay(record.startDay);
     const from = instantOfDay(fromDay);
     const to = instantOfDay(toDay);
-    if (startAt === null || from === null || to === null) return [];
+    if (from === null || to === null) return [];
     const days: string[] = [];
+    if (rule !== null && (rule.freq === 'MONTHLY' || rule.freq === 'YEARLY')) {
+      // O dia vem da regra (`BYMONTHDAY`), não só do início, e o dia que o mês não tem cai
+      // no último: a mensal do dia 30 mostra 28 de fevereiro, e a anual de 29/02 mostra 28
+      // no ano comum, como `finance/recurrences.ts` (2.5).
+      const seen = new Set<string>();
+      let accepted = 0;
+      for (const day of fakeFinanceCandidates(rule, record.startDay)) {
+        accepted += 1;
+        if (rule.count !== null && accepted > rule.count) break;
+        if (rule.until !== null && (instantOfDay(day) ?? 0) > rule.until) break;
+        if (day < record.startDay) continue;
+        if (record.endDay !== null && day > record.endDay) break;
+        if (day < fromDay) continue;
+        if (day > toDay) break;
+        if (record.exceptions.includes(day) || seen.has(day)) continue;
+        seen.add(day);
+        days.push(day);
+        if (days.length >= FAKE_RULE_OCCURRENCES) break;
+      }
+      return days;
+    }
+    const startAt = instantOfDay(record.startDay);
+    if (startAt === null) return [];
     for (const instant of expandFakeSeries(rule, startAt, from, to + DAY_MS)) {
       const day = dayOf(instant);
       if (day < record.startDay) continue;
