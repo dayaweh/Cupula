@@ -9,6 +9,9 @@ import {
   calendarCreateInputSchema,
   calendarUpdateInputSchema,
   CALENDAR_PALETTES,
+  cupolaCreateInputSchema,
+  cupolaMemberRoleInputSchema,
+  cupolaRenameInputSchema,
   docToMarkdown,
   editorDocSchema,
   eventCreateInputSchema,
@@ -66,6 +69,17 @@ import {
   lifeWheelRangeQuerySchema,
   lifeWheelSaveInputSchema,
   monthSchema,
+  projectAgendaQuerySchema,
+  projectAreaInputSchema,
+  projectCreateInputSchema,
+  projectListQuerySchema,
+  projectMilestoneCreateInputSchema,
+  projectMilestoneUpdateInputSchema,
+  projectStatusCreateInputSchema,
+  projectStatusOrderInputSchema,
+  projectStatusUpdateInputSchema,
+  projectTasksQuerySchema,
+  projectUpdateInputSchema,
   routineCheckInputSchema,
   routineCreateInputSchema,
   routineStepsInputSchema,
@@ -75,6 +89,7 @@ import {
   taggingsQuerySchema,
   taskCreateInputSchema,
   taskFromChecklistInputSchema,
+  taskTimeBlockInputSchema,
   taskUpdateInputSchema,
   type ActivityEntry,
   type AgendaOccurrence,
@@ -82,6 +97,9 @@ import {
   type Backup,
   type Calendar,
   type CalendarPalette,
+  type CupolaMember,
+  type CupolaRole,
+  type CupolaSummary,
   type EditorDoc,
   type ErrorCode,
   type EventDetail,
@@ -158,6 +176,14 @@ import {
   type PageVersionDetail,
   type PageVersionKind,
   type PageVersionSummary,
+  type ProjectCard,
+  type ProjectDetail,
+  type ProjectMilestone,
+  type ProjectOverview,
+  type ProjectStatus,
+  type ProjectStatusKind,
+  type ProjectTaskGroup,
+  type ProjectTasks,
   type Reminder,
   type RoutineDayStatus,
   type RoutineDetail,
@@ -258,6 +284,8 @@ function collectWikilinkTargets(doc: EditorDoc): string[] {
 interface FakePageRecord {
   id: string;
   parentId: string | null;
+  /** Fase 6, 2.2: nulo em página pessoal; preenchido quando a página é nota de projeto. */
+  cupolaId: string | null;
   title: string;
   icon: string | null;
   coverFileId: string | null;
@@ -343,6 +371,9 @@ interface FakeEventRecord {
   rrule: string | null;
   reminderMinutes: number[] | null;
   pageId: string | null;
+  /** Fase 6, 2.7: bloco de tempo de tarefa; só a rota de bloco preenche (nulo nos eventos). */
+  taskId: string | null;
+  taskOccurrenceAt: number | null;
   status: EventStatus;
   revision: number;
   origin: 'local' | 'google';
@@ -353,6 +384,8 @@ interface FakeEventRecord {
 
 /** Tarefa: o detalhe da API sem as subtarefas, que são derivadas do `parentId`. */
 interface FakeTaskRecord extends Omit<TaskDetail, 'subtasks'> {
+  /** O grupo de ordem é `(parent_id, project_id, milestone_id)` (fase 6, 2.6). */
+  milestoneId: string | null;
   deletedAt: number | null;
 }
 
@@ -453,7 +486,10 @@ interface FakeHabitLogRecord {
 }
 
 /** Meta sem o progresso calculado, que sai da leitura (2.6). */
-interface FakeGoalRecord extends Omit<Goal, 'progress' | 'habitRemoved' | 'financeAccountWarning'> {
+interface FakeGoalRecord extends Omit<
+  Goal,
+  'progress' | 'habitRemoved' | 'financeAccountWarning' | 'projectRemoved' | 'projectCancelled'
+> {
   deletedAt: number | null;
 }
 
@@ -592,6 +628,107 @@ interface FakeFinancePreviewRecord {
   duplicateCount: number;
 }
 
+/* ---------- Fase 6: cúpulas, status, projetos, marcos e áreas ---------- */
+
+/** Cúpula do fake: o resumo da API sem os contadores, que saem da leitura (5.1). */
+interface FakeCupolaRecord {
+  id: string;
+  name: string;
+  isPersonal: boolean;
+  revision: number;
+  createdAt: number;
+  updatedAt: number;
+  deletedAt: number | null;
+}
+
+/** Membro da cúpula, com o papel que vale para a cúpula inteira (2.1). */
+interface FakeCupolaMemberRecord {
+  cupolaId: string;
+  userId: string;
+  displayName: string;
+  role: CupolaRole;
+  revision: number;
+  createdAt: number;
+  updatedAt: number;
+  deletedAt: number | null;
+}
+
+/** Status personalizável da cúpula; o tipo é fixo e a leitura sempre pergunta a ele (2.3). */
+interface FakeProjectStatusRecord {
+  id: string;
+  cupolaId: string;
+  name: string;
+  kind: ProjectStatusKind;
+  palette: CalendarPalette;
+  position: number;
+  revision: number;
+  createdAt: number;
+  updatedAt: number;
+  deletedAt: number | null;
+}
+
+/** Projeto do fake: a linha da tabela, sem progresso nem contadores (2.2). */
+interface FakeProjectRecord {
+  id: string;
+  cupolaId: string;
+  statusId: string;
+  name: string;
+  description: string | null;
+  icon: string | null;
+  palette: CalendarPalette;
+  priority: TaskPriority;
+  startDay: string | null;
+  dueDay: string | null;
+  pageId: string | null;
+  remindEnabled: boolean;
+  manualProgress: number | null;
+  closedAt: number | null;
+  revision: number;
+  createdAt: number;
+  updatedAt: number;
+  deletedAt: number | null;
+}
+
+interface FakeProjectMilestoneRecord {
+  id: string;
+  projectId: string;
+  title: string;
+  day: string;
+  revision: number;
+  createdAt: number;
+  updatedAt: number;
+  deletedAt: number | null;
+}
+
+/** Área que **cada membro** associa ao projeto (2.2): uma linha por pessoa. */
+interface FakeProjectAreaRecord {
+  projectId: string;
+  userId: string;
+  lifeAreaId: string | null;
+  revision: number;
+}
+
+/**
+ * O usuário do cofre de mentira. A fase 6 tem papéis na cúpula, mas o fake continua com um
+ * usuário só: ele é o owner da cúpula pessoal e de qualquer cúpula que criar.
+ */
+const FAKE_USER_ID = '00000000-0000-7000-8000-fffffffffff1';
+const FAKE_USER_NAME = 'Você';
+
+/** A lista inicial de status de toda cúpula (2.3). */
+const FAKE_DEFAULT_PROJECT_STATUSES: readonly {
+  readonly name: string;
+  readonly kind: ProjectStatusKind;
+  readonly palette: CalendarPalette;
+}[] = [
+  { name: 'Ideia', kind: 'not_started', palette: 'blue' },
+  { name: 'Planejado', kind: 'not_started', palette: 'violet' },
+  { name: 'Em andamento', kind: 'active', palette: 'amber' },
+  { name: 'Pausado', kind: 'paused', palette: 'orange' },
+  { name: 'Concluído', kind: 'done', palette: 'green' },
+  { name: 'Cancelado', kind: 'cancelled', palette: 'red' },
+];
+
 /** Opções de `addHabit`, só para preparar o estado dos testes. */
 export interface FakeHabitOptions {
   icon?: string | null;
@@ -629,6 +766,8 @@ export interface FakeGoalOptions {
   completedAt?: number | null;
   archivedAt?: number | null;
   pageId?: string | null;
+  /** Fase 6, I4: meta de fonte `project` aponta para o projeto. */
+  projectId?: string | null;
   position?: number;
 }
 
@@ -782,6 +921,42 @@ export interface FakePageOptions {
   position?: number;
   doc?: EditorDoc;
   contentUpdatedAt?: number | null;
+}
+
+/** Opções de `addTask`: a tarefa pode nascer dentro de um projeto (fase 6, 2.4). */
+export interface FakeProjectTaskOptions extends FakeTaskOptions {
+  projectId?: string | null;
+  milestoneId?: string | null;
+}
+
+/** Opções de `addCupola`: a pessoal nasce sozinha; as outras são criadas por aqui. */
+export interface FakeCupolaOptions {
+  name?: string;
+  isPersonal?: boolean;
+}
+
+/** Opções de `addProjectStatus`, para preparar o estado do quadro. */
+export interface FakeProjectStatusOptions {
+  cupolaId?: string;
+  kind?: ProjectStatusKind;
+  palette?: CalendarPalette;
+  position?: number;
+}
+
+/** Opções de `addProject`, só para preparar o estado dos testes. */
+export interface FakeProjectOptions {
+  cupolaId?: string;
+  statusId?: string;
+  description?: string | null;
+  icon?: string | null;
+  palette?: CalendarPalette;
+  priority?: TaskPriority;
+  startDay?: string | null;
+  dueDay?: string | null;
+  pageId?: string | null;
+  remindEnabled?: boolean;
+  manualProgress?: number | null;
+  lifeAreaId?: string | null;
 }
 
 /** Modelos embutidos de mentira: bastam dois para o fake exercitar a lista mista. */
@@ -1407,6 +1582,13 @@ export class FakeApi {
   /** Prévia da importação viva em memória, por token (4.5). */
   #financePreviews = new Map<string, FakeFinancePreviewRecord>();
   #nextPreview = 1;
+  /** Fase 6: cúpulas, membros, status por cúpula, projetos, marcos e áreas por membro (3.1). */
+  cupolas: FakeCupolaRecord[] = [];
+  cupolaMembers: FakeCupolaMemberRecord[] = [];
+  projectStatuses: FakeProjectStatusRecord[] = [];
+  projects: FakeProjectRecord[] = [];
+  projectMilestones: FakeProjectMilestoneRecord[] = [];
+  projectAreas: FakeProjectAreaRecord[] = [];
   /** Retrato do desfazer da fase 4 (I8): marco alterado e o mês anterior da Roda. */
   #milestoneUndo = new Map<
     string,
@@ -1586,6 +1768,7 @@ export class FakeApi {
     const record: FakePageRecord = {
       id: this.id(),
       parentId,
+      cupolaId: null,
       title,
       icon: options.icon ?? null,
       coverFileId: null,
@@ -1704,6 +1887,8 @@ export class FakeApi {
       rrule: options.rrule ?? null,
       reminderMinutes: options.reminderMinutes ?? null,
       pageId: options.pageId ?? null,
+      taskId: null,
+      taskOccurrenceAt: null,
       status: options.status ?? 'confirmed',
       revision: 1,
       origin: options.origin ?? 'local',
@@ -1716,7 +1901,7 @@ export class FakeApi {
   }
 
   /** Tarefa pronta; sem prazo, entra em "Sem data". */
-  addTask(title: string, options: FakeTaskOptions = {}): TaskDetail {
+  addTask(title: string, options: FakeProjectTaskOptions = {}): TaskDetail {
     const record: FakeTaskRecord = {
       id: this.id(),
       title,
@@ -1729,10 +1914,11 @@ export class FakeApi {
       reminderOffsetMinutes: options.reminderOffsetMinutes ?? null,
       estimateMinutes: options.estimateMinutes ?? null,
       parentId: options.parentId ?? null,
-      position: this.tasks.filter((item) => item.deletedAt === null).length,
+      position: this.#nextTaskPosition(options),
       pageId: options.pageId ?? null,
       lifeAreaId: null,
-      projectId: null,
+      projectId: options.projectId ?? null,
+      milestoneId: options.milestoneId ?? null,
       notes: options.notes ?? null,
       tagIds: options.tagIds ?? [],
       revision: 1,
@@ -1741,6 +1927,11 @@ export class FakeApi {
       deletedAt: null,
     };
     this.tasks.push(record);
+    // Como o serviço: a primeira tarefa contável limpa o manual do projeto (2.5).
+    if (record.projectId !== null && record.rrule === null) {
+      const project = this.#projectRecord(record.projectId);
+      if (project !== undefined) project.manualProgress = null;
+    }
     return this.#taskDetail(record);
   }
 
@@ -1847,6 +2038,7 @@ export class FakeApi {
       completedAt: options.completedAt ?? null,
       archivedAt: options.archivedAt ?? null,
       pageId: options.pageId ?? null,
+      projectId: options.projectId ?? null,
       position: options.position ?? this.goals.filter((item) => item.deletedAt === null).length,
       revision: 1,
       createdAt: this.now,
@@ -2101,6 +2293,400 @@ export class FakeApi {
       startMonth: options.startMonth ?? dayOf(this.now).slice(0, 7),
       amountCents,
     });
+  }
+
+  /* ---------- Fase 6: cúpulas, status, projetos e marcos ---------- */
+
+  /** Cúpula nova, criada pelo dono (o usuário do fake), com os seis status padrão. */
+  addCupola(name: string, options: FakeCupolaOptions = {}): CupolaSummary {
+    const record = this.#createCupolaRecord(name, options.isPersonal ?? false);
+    return this.#cupolaSummary(record);
+  }
+
+  /** Status personalizado na cúpula; sem `kind`, nasce `active` no fim da lista (2.3). */
+  addProjectStatus(
+    cupolaId: string,
+    name: string,
+    options: FakeProjectStatusOptions = {},
+  ): ProjectStatus {
+    const record: FakeProjectStatusRecord = {
+      id: this.id(),
+      cupolaId,
+      name,
+      kind: options.kind ?? 'active',
+      palette: options.palette ?? 'amber',
+      position:
+        options.position ??
+        this.#statusesOf(cupolaId).filter((item) => item.deletedAt === null).length,
+      revision: 1,
+      createdAt: this.now,
+      updatedAt: this.now,
+      deletedAt: null,
+    };
+    this.projectStatuses.push(record);
+    return this.#projectStatusOutput(record);
+  }
+
+  /** Projeto pronto; sem `statusId`, cai no primeiro `not_started` (ou no primeiro status). */
+  addProject(name: string, options: FakeProjectOptions = {}): ProjectCard {
+    const cupola =
+      options.cupolaId === undefined
+        ? this.#personalCupola()
+        : this.#cupolaRecord(options.cupolaId);
+    if (cupola === undefined) throw new Error('Cúpula inexistente no fake.');
+    const status =
+      options.statusId === undefined
+        ? this.#statusesOf(cupola.id)[0]
+        : this.#statusRecord(options.statusId);
+    if (status === undefined || status.cupolaId !== cupola.id) {
+      throw new Error('Status inexistente no fake.');
+    }
+    const record: FakeProjectRecord = {
+      id: this.id(),
+      cupolaId: cupola.id,
+      statusId: status.id,
+      name,
+      description: options.description ?? null,
+      icon: options.icon ?? null,
+      palette: options.palette ?? 'violet',
+      priority: options.priority ?? 'none',
+      startDay: options.startDay ?? null,
+      dueDay: options.dueDay ?? null,
+      pageId: options.pageId ?? null,
+      remindEnabled: options.remindEnabled ?? true,
+      manualProgress: options.manualProgress ?? null,
+      closedAt: options.statusId === undefined ? null : this.#closedAtFor(status.kind, null),
+      revision: 1,
+      createdAt: this.now,
+      updatedAt: this.now,
+      deletedAt: null,
+    };
+    this.projects.push(record);
+    if (options.lifeAreaId !== undefined) {
+      this.projectAreas.push({
+        projectId: record.id,
+        userId: FAKE_USER_ID,
+        lifeAreaId: options.lifeAreaId,
+        revision: 1,
+      });
+    }
+    return this.#projectCard(record);
+  }
+
+  /** Marco do projeto, sem estado próprio; a data é obrigatória (2.6). */
+  addProjectMilestone(projectId: string, title: string, day: string): ProjectMilestone {
+    const record: FakeProjectMilestoneRecord = {
+      id: this.id(),
+      projectId,
+      title,
+      day,
+      revision: 1,
+      createdAt: this.now,
+      updatedAt: this.now,
+      deletedAt: null,
+    };
+    this.projectMilestones.push(record);
+    return this.#milestoneOutput(record);
+  }
+
+  /* ---------- Fase 6: leitura de cúpulas e projetos ---------- */
+
+  #createCupolaRecord(name: string, isPersonal: boolean): FakeCupolaRecord {
+    const record: FakeCupolaRecord = {
+      id: this.id(),
+      name,
+      isPersonal,
+      revision: 1,
+      createdAt: this.now,
+      updatedAt: this.now,
+      deletedAt: null,
+    };
+    this.cupolas.push(record);
+    this.cupolaMembers.push({
+      cupolaId: record.id,
+      userId: FAKE_USER_ID,
+      displayName: FAKE_USER_NAME,
+      role: 'owner',
+      revision: 1,
+      createdAt: this.now,
+      updatedAt: this.now,
+      deletedAt: null,
+    });
+    for (const [position, status] of FAKE_DEFAULT_PROJECT_STATUSES.entries()) {
+      this.projectStatuses.push({
+        id: this.id(),
+        cupolaId: record.id,
+        name: status.name,
+        kind: status.kind,
+        palette: status.palette,
+        position,
+        revision: 1,
+        createdAt: this.now,
+        updatedAt: this.now,
+        deletedAt: null,
+      });
+    }
+    return record;
+  }
+
+  /** Cúpula pessoal: nasce na primeira leitura, uma vez só (2.1). */
+  #personalCupola(): FakeCupolaRecord {
+    const found = this.cupolas.find((item) => item.isPersonal && item.deletedAt === null);
+    return found ?? this.#createCupolaRecord('Pessoal', true);
+  }
+
+  /** Cúpula pedida ou a pessoal quando o parâmetro falta (5.3). */
+  #cupolaOrDefault(id: string | null | undefined): FakeCupolaRecord | undefined {
+    return id === null || id === undefined ? this.#personalCupola() : this.#cupolaRecord(id);
+  }
+
+  #cupolaRecord(id: string): FakeCupolaRecord | undefined {
+    return this.cupolas.find((item) => item.id === id && item.deletedAt === null);
+  }
+
+  #memberRecord(cupolaId: string, userId: string): FakeCupolaMemberRecord | undefined {
+    return this.cupolaMembers.find(
+      (item) => item.cupolaId === cupolaId && item.userId === userId && item.deletedAt === null,
+    );
+  }
+
+  #membersOf(cupolaId: string): FakeCupolaMemberRecord[] {
+    return this.cupolaMembers
+      .filter((item) => item.cupolaId === cupolaId && item.deletedAt === null)
+      .sort((a, b) => a.createdAt - b.createdAt || a.userId.localeCompare(b.userId));
+  }
+
+  #cupolaSummary(record: FakeCupolaRecord): CupolaSummary {
+    return {
+      id: record.id,
+      name: record.name,
+      isPersonal: record.isPersonal,
+      role: this.#memberRecord(record.id, FAKE_USER_ID)?.role ?? 'owner',
+      memberCount: this.#membersOf(record.id).length,
+      projectCount: this.projects.filter(
+        (item) => item.cupolaId === record.id && item.deletedAt === null,
+      ).length,
+      revision: record.revision,
+    };
+  }
+
+  #memberOutput(record: FakeCupolaMemberRecord): CupolaMember {
+    return {
+      userId: record.userId,
+      displayName: record.displayName,
+      role: record.role,
+      revision: record.revision,
+    };
+  }
+
+  #statusRecord(id: string): FakeProjectStatusRecord | undefined {
+    return this.projectStatuses.find((item) => item.id === id && item.deletedAt === null);
+  }
+
+  #statusesOf(cupolaId: string): FakeProjectStatusRecord[] {
+    return this.projectStatuses
+      .filter((item) => item.cupolaId === cupolaId && item.deletedAt === null)
+      .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
+  }
+
+  #projectStatusOutput(record: FakeProjectStatusRecord): ProjectStatus {
+    return {
+      id: record.id,
+      cupolaId: record.cupolaId,
+      name: record.name,
+      kind: record.kind,
+      palette: record.palette,
+      position: record.position,
+      revision: record.revision,
+    };
+  }
+
+  #projectRecord(id: string): FakeProjectRecord | undefined {
+    return this.projects.find((item) => item.id === id && item.deletedAt === null);
+  }
+
+  #projectsOf(cupolaId: string): FakeProjectRecord[] {
+    return this.projects.filter((item) => item.cupolaId === cupolaId && item.deletedAt === null);
+  }
+
+  #milestonesOf(projectId: string): FakeProjectMilestoneRecord[] {
+    return this.projectMilestones
+      .filter((item) => item.projectId === projectId && item.deletedAt === null)
+      .sort((a, b) => a.day.localeCompare(b.day) || a.createdAt - b.createdAt);
+  }
+
+  #milestoneOutput(record: FakeProjectMilestoneRecord): ProjectMilestone {
+    return {
+      id: record.id,
+      projectId: record.projectId,
+      title: record.title,
+      day: record.day,
+      revision: record.revision,
+    };
+  }
+
+  /** Tarefas de primeiro nível do projeto, na ordem do grupo (2.4 e 2.6). */
+  #projectTasksOf(projectId: string): FakeTaskRecord[] {
+    return this.tasks
+      .filter(
+        (item) => item.deletedAt === null && item.projectId === projectId && item.parentId === null,
+      )
+      .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
+  }
+
+  /**
+   * Contadores e progresso da 2.5. Cancelada não conta, subtarefa não entra e a recorrente
+   * fica fora do automático (nunca chega a "done" enquanto a regra rolar).
+   */
+  #projectProgress(record: FakeProjectRecord): {
+    progress: ProjectCard['progress'];
+    tasksOpen: number;
+    tasksDone: number;
+    tasksCancelled: number;
+    tasksRecurring: number;
+  } {
+    let countable = 0;
+    let countableDone = 0;
+    let tasksOpen = 0;
+    let tasksDone = 0;
+    let tasksCancelled = 0;
+    let tasksRecurring = 0;
+    for (const task of this.#projectTasksOf(record.id)) {
+      if (task.status === 'cancelled') {
+        tasksCancelled += 1;
+        continue;
+      }
+      if (task.rrule !== null) tasksRecurring += 1;
+      if (task.status === 'done') tasksDone += 1;
+      else tasksOpen += 1;
+      if (task.rrule === null) {
+        countable += 1;
+        if (task.status === 'done') countableDone += 1;
+      }
+    }
+    const progress: ProjectCard['progress'] =
+      countable > 0
+        ? {
+            percent: Math.round((countableDone / countable) * 100),
+            mode: 'tasks',
+            done: countableDone,
+            total: countable,
+          }
+        : {
+            percent: record.manualProgress ?? 0,
+            mode: record.manualProgress === null ? 'empty' : 'manual',
+            done: 0,
+            total: 0,
+          };
+    return { progress, tasksOpen, tasksDone, tasksCancelled, tasksRecurring };
+  }
+
+  #areaOf(projectId: string): FakeProjectAreaRecord | undefined {
+    return this.projectAreas.find(
+      (item) => item.projectId === projectId && item.userId === FAKE_USER_ID,
+    );
+  }
+
+  #isOverdue(record: FakeProjectRecord, kind: ProjectStatusKind, today: string): boolean {
+    return (
+      record.dueDay !== null && record.dueDay < today && kind !== 'done' && kind !== 'cancelled'
+    );
+  }
+
+  /** `closed_at`: entra em `done`/`cancelled` e limpa ao sair (2.3). */
+  #closedAtFor(kind: ProjectStatusKind, current: number | null): number | null {
+    if (kind === 'done' || kind === 'cancelled') return current ?? this.now;
+    return null;
+  }
+
+  #projectCard(record: FakeProjectRecord, today: string = dayOf(this.now)): ProjectCard {
+    const status = this.#statusRecord(record.statusId) ?? this.#statusesOf(record.cupolaId)[0];
+    if (status === undefined) throw new Error('Projeto sem status no fake.');
+    const counters = this.#projectProgress(record);
+    return {
+      id: record.id,
+      cupolaId: record.cupolaId,
+      name: record.name,
+      description: record.description,
+      icon: record.icon,
+      palette: record.palette,
+      priority: record.priority,
+      status: this.#projectStatusOutput(status),
+      startDay: record.startDay,
+      dueDay: record.dueDay,
+      isOverdue: this.#isOverdue(record, status.kind, today),
+      progress: counters.progress,
+      tasksOpen: counters.tasksOpen,
+      tasksDone: counters.tasksDone,
+      tasksCancelled: counters.tasksCancelled,
+      tasksRecurring: counters.tasksRecurring,
+      milestoneCount: this.#milestonesOf(record.id).length,
+      lifeAreaId: this.#areaOf(record.id)?.lifeAreaId ?? null,
+      revision: record.revision,
+    };
+  }
+
+  #projectNote(record: FakeProjectRecord): ProjectDetail['note'] {
+    if (record.pageId === null) return null;
+    // A página na lixeira continua aparecendo no projeto como "nota na lixeira" (2.2).
+    const page = this.pages.find((item) => item.id === record.pageId);
+    if (page === undefined) return null;
+    return {
+      pageId: page.id,
+      title: page.title,
+      deletedAt: page.deletedAt,
+      myRole: 'owner',
+    };
+  }
+
+  #projectDetail(record: FakeProjectRecord): ProjectDetail {
+    return {
+      ...this.#projectCard(record),
+      milestones: this.#milestonesOf(record.id).map((item) => this.#milestoneOutput(item)),
+      manualProgress: record.manualProgress,
+      closedAt: record.closedAt,
+      note: this.#projectNote(record),
+      pageId: record.pageId,
+      remindEnabled: record.remindEnabled,
+    };
+  }
+
+  /**
+   * Vincula a nota ao projeto (2.2): a página precisa ser pessoal, sem filhas e livre de
+   * outro projeto; vira nota de cúpula plana e a revisão sobe.
+   */
+  #linkProjectPage(project: FakeProjectRecord, pageId: string): string | null {
+    const page = this.pages.find((item) => item.id === pageId && item.deletedAt === null);
+    if (page === undefined) return 'Página não encontrada.';
+    if (page.cupolaId !== null) return 'A página já é nota de uma cúpula.';
+    if (this.pages.some((item) => item.deletedAt === null && item.parentId === pageId)) {
+      return 'A página tem subpáginas.';
+    }
+    if (
+      this.projects.some(
+        (item) => item.id !== project.id && item.pageId === pageId && item.deletedAt === null,
+      )
+    ) {
+      return 'A página já está ligada a outro projeto.';
+    }
+    page.cupolaId = project.cupolaId;
+    page.parentId = null;
+    page.revision += 1;
+    page.updatedAt = this.now;
+    return null;
+  }
+
+  /** Desvincular devolve a página ao estado pessoal, sem apagar conteúdo (2.2). */
+  #unlinkProjectPage(record: FakeProjectRecord): void {
+    if (record.pageId === null) return;
+    const page = this.pages.find((item) => item.id === record.pageId);
+    if (page !== undefined) {
+      page.cupolaId = null;
+      page.parentId = null;
+      page.revision += 1;
+      page.updatedAt = this.now;
+    }
+    record.pageId = null;
   }
 
   /* ---------- Fase 5: leitura de contas, faturas e orçamento ---------- */
@@ -2793,6 +3379,8 @@ export class FakeApi {
   #detail(record: FakePageRecord): PageDetail {
     return {
       ...this.#summary(record),
+      cupolaId: record.cupolaId,
+      myRole: record.cupolaId === null ? null : 'owner',
       doc: record.doc,
       revision: record.revision,
       ancestors: this.#ancestors(record),
@@ -2964,6 +3552,8 @@ export class FakeApi {
       linkUrl: record.linkUrl,
       travelMinutes: record.travelMinutes,
       reminderMinutes: record.reminderMinutes,
+      taskId: record.taskId,
+      taskOccurrenceAt: record.taskOccurrenceAt,
       exceptions: this.#exceptionsOf(record.id),
     };
   }
@@ -3360,10 +3950,31 @@ export class FakeApi {
       pageId: record.pageId,
       lifeAreaId: record.lifeAreaId,
       projectId: record.projectId,
+      milestoneId: record.milestoneId,
       revision: record.revision,
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,
     };
+  }
+
+  /** Próxima posição no grupo `(parent, projeto, marco)`, como `tasks.position` (2.6). */
+  #nextTaskPosition(
+    group: {
+      readonly parentId?: string | null;
+      readonly projectId?: string | null;
+      readonly milestoneId?: string | null;
+    } = {},
+  ): number {
+    const parentId = group.parentId ?? null;
+    const projectId = group.projectId ?? null;
+    const milestoneId = group.milestoneId ?? null;
+    return this.tasks.filter(
+      (item) =>
+        item.deletedAt === null &&
+        item.parentId === parentId &&
+        item.projectId === projectId &&
+        item.milestoneId === milestoneId,
+    ).length;
   }
 
   #subtasksOf(taskId: string): FakeTaskRecord[] {
@@ -4065,6 +4676,9 @@ export class FakeApi {
       completedAt: record.completedAt,
       archivedAt: record.archivedAt,
       pageId: record.pageId,
+      projectId: record.projectId,
+      projectRemoved: false,
+      projectCancelled: false,
       position: record.position,
       revision: record.revision,
       habitRemoved: this.#goalHabitRemoved(record),
@@ -4138,6 +4752,15 @@ export class FakeApi {
     ) {
       items.push({ id: 'finance', label: 'Finanças', icon: 'wallet', palettes: ['green'] });
     }
+    // Fase 6, I2: a fonte "Projetos" nasce ligada e some da lista quando não há projeto.
+    if (this.projects.some((item) => item.deletedAt === null)) {
+      items.push({
+        id: 'projects',
+        label: 'Projetos',
+        icon: 'folder-kanban',
+        palettes: ['violet'],
+      });
+    }
     return items;
   }
 
@@ -4188,6 +4811,8 @@ export class FakeApi {
         ? start + DAY_MS
         : due + Math.max(1, record.estimateMinutes ?? 30) * 60_000;
       if (start >= to || end <= from) continue;
+      // Fase 6, I2: a tarefa de projeto veste a paleta do projeto e leva o nome no chip.
+      const project = record.projectId === null ? undefined : this.#projectRecord(record.projectId);
       items.push({
         kind: 'task',
         id: record.id,
@@ -4197,7 +4822,7 @@ export class FakeApi {
         end,
         allDay,
         timeZone: 'UTC',
-        palette: 'green',
+        palette: project?.palette ?? 'green',
         icon: 'square-check',
         sourceId: null,
         navigable: true,
@@ -4206,10 +4831,208 @@ export class FakeApi {
           priority: record.priority,
           taskId: record.id,
           pageId: record.pageId,
+          ...(project === undefined
+            ? {}
+            : {
+                projectId: project.id,
+                projectName: project.name,
+                projectPalette: project.palette,
+              }),
         },
       });
     }
     return items;
+  }
+
+  /* ---------- Fase 6: feed e cartão da Início ---------- */
+
+  /** Prazo e marcos de um projeto como marcadores de dia inteiro da fonte `projects` (2.7). */
+  #projectMarkerItems(record: FakeProjectRecord, from: number, to: number): AgendaOccurrence[] {
+    const status = this.#statusRecord(record.statusId);
+    if (status?.kind === 'cancelled') return [];
+    const items: AgendaOccurrence[] = [];
+    const marker = (
+      id: string,
+      title: string,
+      day: string,
+      meta: { projectItem: 'deadline' | 'milestone'; milestoneId?: string },
+    ): void => {
+      const start = instantOfDay(day);
+      if (start === null || start >= to || start + DAY_MS <= from) return;
+      items.push({
+        kind: 'project',
+        id,
+        occurrenceAt: start,
+        title,
+        start,
+        end: start + DAY_MS,
+        allDay: true,
+        timeZone: 'UTC',
+        palette: record.palette,
+        icon: 'folder-kanban',
+        sourceId: 'projects',
+        navigable: true,
+        meta: {
+          projectId: record.id,
+          projectName: record.name,
+          ...meta,
+        },
+      });
+    };
+    if (record.dueDay !== null) {
+      marker(record.id, record.name, record.dueDay, { projectItem: 'deadline' });
+    }
+    for (const milestone of this.#milestonesOf(record.id)) {
+      marker(milestone.id, `${record.name} · ${milestone.title}`, milestone.day, {
+        projectItem: 'milestone',
+        milestoneId: milestone.id,
+      });
+    }
+    return items;
+  }
+
+  /** Ocorrências das tarefas do projeto, com a cor e o nome do projeto (2.7). */
+  #projectTaskFeedItems(record: FakeProjectRecord, from: number, to: number): AgendaOccurrence[] {
+    const items: AgendaOccurrence[] = [];
+    for (const task of this.#projectTasksOf(record.id)) {
+      if (task.status === 'cancelled') continue;
+      const due = dueOf(task);
+      if (due === null) continue;
+      const allDay = task.dueAt === null;
+      const start = allDay ? dayStartOf(due) : due;
+      const end = allDay ? start + DAY_MS : due + Math.max(1, task.estimateMinutes ?? 30) * 60_000;
+      if (start >= to || end <= from) continue;
+      items.push({
+        kind: 'task',
+        id: task.id,
+        occurrenceAt: due,
+        title: task.title,
+        start,
+        end,
+        allDay,
+        timeZone: 'UTC',
+        palette: record.palette,
+        icon: 'square-check',
+        sourceId: null,
+        navigable: true,
+        meta: {
+          status: task.status === 'done' ? 'done' : 'open',
+          priority: task.priority,
+          taskId: task.id,
+          pageId: task.pageId,
+          projectId: record.id,
+          projectName: record.name,
+          projectPalette: record.palette,
+        },
+      });
+    }
+    return items;
+  }
+
+  /** Blocos de tempo das tarefas do projeto, na fonte `events` (2.7). */
+  #blockFeedItems(
+    project: FakeProjectRecord,
+    taskIds: ReadonlySet<string>,
+    from: number,
+    to: number,
+  ): AgendaOccurrence[] {
+    const items: AgendaOccurrence[] = [];
+    for (const record of this.events) {
+      if (record.deletedAt !== null || record.taskId === null) continue;
+      if (!taskIds.has(record.taskId)) continue;
+      const calendar = this.#aliveCalendar(record.calendarId);
+      if (calendar === undefined) continue;
+      if (record.startAt >= to || record.endAt <= from) continue;
+      const task = this.#aliveTask(record.taskId);
+      items.push({
+        kind: 'event',
+        id: record.id,
+        occurrenceAt: record.startAt,
+        title: record.title,
+        start: record.startAt,
+        end: record.endAt,
+        allDay: false,
+        timeZone: record.timeZone,
+        palette: calendar.palette,
+        icon: 'calendar-days',
+        sourceId: calendar.id,
+        navigable: true,
+        meta: {
+          eventId: record.id,
+          calendarId: calendar.id,
+          origin: record.origin,
+          taskId: record.taskId,
+          status: task?.status === 'done' ? 'done' : 'open',
+          projectId: project.id,
+          projectName: project.name,
+          projectPalette: project.palette,
+        },
+      });
+    }
+    return items;
+  }
+
+  /** Aba Agenda do projeto: marcadores, tarefas e blocos na mesma janela do feed (2.7). */
+  #projectAgendaItems(record: FakeProjectRecord, from: number, to: number): AgendaOccurrence[] {
+    const tasks = this.#projectTasksOf(record.id);
+    const taskIds = new Set(tasks.map((item) => item.id));
+    return [
+      ...this.#projectMarkerItems(record, from, to),
+      ...this.#projectTaskFeedItems(record, from, to),
+      ...this.#blockFeedItems(record, taskIds, from, to),
+    ].sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
+  }
+
+  /** Próximo prazo/marco de 30 dias para o cartão da Início (4.4 e 7.9). */
+  #projectOverview(): ProjectOverview {
+    const today = dayOf(this.now);
+    const horizon = shiftDay(today, 30);
+    const live = this.projects
+      .filter((item) => item.deletedAt === null)
+      .filter((item) => this.#statusRecord(item.statusId)?.kind !== 'cancelled');
+    const active = live
+      .filter((item) => this.#statusRecord(item.statusId)?.kind === 'active')
+      .sort(
+        (a, b) =>
+          (a.dueDay ?? '9999-12-31').localeCompare(b.dueDay ?? '9999-12-31') ||
+          a.name.localeCompare(b.name, 'pt-BR') ||
+          a.id.localeCompare(b.id),
+      )
+      .slice(0, 3)
+      .map((item) => this.#projectCard(item));
+    const upcoming: ProjectOverview['upcoming'] = [];
+    for (const item of live) {
+      if (item.dueDay !== null && item.dueDay >= today && item.dueDay <= horizon) {
+        upcoming.push({
+          projectId: item.id,
+          projectName: item.name,
+          palette: item.palette,
+          kind: 'deadline',
+          title: item.name,
+          day: item.dueDay,
+          milestoneId: null,
+        });
+      }
+      for (const milestone of this.#milestonesOf(item.id)) {
+        if (milestone.day < today || milestone.day > horizon) continue;
+        upcoming.push({
+          projectId: item.id,
+          projectName: item.name,
+          palette: item.palette,
+          kind: 'milestone',
+          title: milestone.title,
+          day: milestone.day,
+          milestoneId: milestone.id,
+        });
+      }
+    }
+    upcoming.sort(
+      (a, b) =>
+        a.day.localeCompare(b.day) ||
+        a.projectName.localeCompare(b.projectName, 'pt-BR') ||
+        a.title.localeCompare(b.title, 'pt-BR'),
+    );
+    return { active, upcoming };
   }
 
   /** Itens de rotina: um bloco por dia em que a rotina é ativa (2.5). */
@@ -4722,6 +5545,7 @@ export class FakeApi {
       'reminders',
       'habits',
       'finance',
+      'projects',
     ];
     const wanted = new Set(sources);
     const items: AgendaOccurrence[] = [
@@ -4731,6 +5555,11 @@ export class FakeApi {
       ...(wanted.has('reminders') ? this.#reminderFeedItems(from, to) : []),
       ...(wanted.has('habits') ? this.#habitFeedItems(from, to) : []),
       ...(wanted.has('finance') ? this.#financeFeedItems(from, to) : []),
+      ...(wanted.has('projects')
+        ? this.projects
+            .filter((item) => item.deletedAt === null)
+            .flatMap((item) => this.#projectMarkerItems(item, from, to))
+        : []),
     ].sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
 
     const limit = Math.max(1, parsed.data.limit);
@@ -6113,6 +6942,8 @@ export class FakeApi {
         rrule: data.rrule ?? null,
         reminderMinutes: reminders === null ? null : [...new Set(reminders)].sort((a, b) => a - b),
         pageId: data.pageId ?? null,
+        taskId: null,
+        taskOccurrenceAt: null,
         status: data.status ?? 'confirmed',
         revision: 1,
         origin: 'local',
@@ -6278,6 +7109,788 @@ export class FakeApi {
       }
     }
 
+    /* ---------- Cúpulas e Projetos (fase 6, seções 5.1 a 5.3) ---------- */
+
+    if (route === 'GET /cupolas') {
+      // A pessoal nasce na primeira leitura, como o `ensurePersonal` da abertura do cofre.
+      this.#personalCupola();
+      const items = this.cupolas
+        .filter((item) => item.deletedAt === null)
+        .sort(
+          (a, b) =>
+            Number(b.isPersonal) - Number(a.isPersonal) ||
+            a.name.localeCompare(b.name, 'pt-BR') ||
+            a.id.localeCompare(b.id),
+        )
+        .map((item) => this.#cupolaSummary(item));
+      return ok({ items });
+    }
+
+    if (route === 'POST /cupolas') {
+      const parsed = cupolaCreateInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Cúpula inválida.');
+      this.#personalCupola();
+      if (this.cupolas.filter((item) => item.deletedAt === null).length >= LIMITS.cupolas) {
+        return fail(409, 'conflict', 'Teto de cúpulas atingido.');
+      }
+      const record = this.#createCupolaRecord(parsed.data.name, false);
+      this.log('create', 'cupola', record.id, 'Cúpula criada');
+      return ok(this.#cupolaSummary(record), 201);
+    }
+
+    const cupolaMemberMatch = /^\/cupolas\/([^/]+)\/members(?:\/([^/]+))?$/.exec(path);
+    if (cupolaMemberMatch !== null) {
+      const cupola =
+        cupolaMemberMatch[1] === undefined ? undefined : this.#cupolaRecord(cupolaMemberMatch[1]);
+      if (!cupola) return fail(404, 'not_found', 'Cúpula não encontrada.');
+
+      if (method === 'GET' && cupolaMemberMatch[2] === undefined) {
+        return ok({ items: this.#membersOf(cupola.id).map((item) => this.#memberOutput(item)) });
+      }
+
+      if (method === 'PATCH' && cupolaMemberMatch[2] !== undefined) {
+        const member = this.#memberRecord(cupola.id, cupolaMemberMatch[2]);
+        if (!member) return fail(404, 'not_found', 'Membro não encontrado.');
+        const parsed = cupolaMemberRoleInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Papel inválido.');
+        if (parsed.data.baseRevision !== member.revision) {
+          return failWithDetails(409, 'conflict', 'O membro mudou em outra aba.', {
+            currentRevision: member.revision,
+            updatedAt: member.updatedAt,
+          });
+        }
+        if (member.role === 'owner') {
+          return fail(403, 'forbidden', 'O dono da cúpula não muda de papel.');
+        }
+        member.role = parsed.data.role;
+        member.revision += 1;
+        member.updatedAt = this.now;
+        this.log('update', 'cupola_member', member.userId, 'Papel do membro alterado');
+        return ok(this.#memberOutput(member));
+      }
+
+      if (method === 'DELETE' && cupolaMemberMatch[2] !== undefined) {
+        const member = this.#memberRecord(cupola.id, cupolaMemberMatch[2]);
+        if (!member) return fail(404, 'not_found', 'Membro não encontrado.');
+        if (member.role === 'owner') {
+          return fail(403, 'forbidden', 'O dono da cúpula não pode ser removido.');
+        }
+        member.deletedAt = this.now;
+        // As tarefas do removido vão para "Avulsas" e as áreas dele somem (2.4).
+        for (const project of this.#projectsOf(cupola.id)) {
+          for (const task of this.tasks) {
+            if (task.projectId === project.id && task.deletedAt === null) {
+              task.projectId = null;
+              task.milestoneId = null;
+            }
+          }
+          for (let index = this.projectAreas.length - 1; index >= 0; index -= 1) {
+            const area = this.projectAreas[index];
+            if (area?.projectId === project.id && area.userId === member.userId) {
+              this.projectAreas.splice(index, 1);
+            }
+          }
+        }
+        this.log('custom', 'cupola_member_remove', member.userId, 'Membro removido');
+        return ok({ ok: true });
+      }
+
+      return fail(404, 'not_found', 'Rota não encontrada.');
+    }
+
+    const cupolaMatch = /^\/cupolas\/([^/]+)$/.exec(path);
+    if (cupolaMatch !== null) {
+      const record = cupolaMatch[1] === undefined ? undefined : this.#cupolaRecord(cupolaMatch[1]);
+      if (!record) return fail(404, 'not_found', 'Cúpula não encontrada.');
+
+      if (method === 'GET') return ok(this.#cupolaSummary(record));
+
+      if (method === 'PATCH') {
+        const parsed = cupolaRenameInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Cúpula inválida.');
+        if (parsed.data.baseRevision !== record.revision) {
+          return failWithDetails(409, 'conflict', 'A cúpula mudou em outra aba.', {
+            currentRevision: record.revision,
+            updatedAt: record.updatedAt,
+          });
+        }
+        record.name = parsed.data.name;
+        record.revision += 1;
+        record.updatedAt = this.now;
+        this.log('update', 'cupola', record.id, 'Cúpula renomeada');
+        return ok(this.#cupolaSummary(record));
+      }
+
+      if (method === 'DELETE') {
+        if (record.isPersonal) {
+          return fail(409, 'invalid_state', 'A cúpula pessoal não pode ser apagada.');
+        }
+        if (this.#projectsOf(record.id).length > 0) {
+          return fail(409, 'conflict', 'A cúpula ainda tem projetos.');
+        }
+        record.deletedAt = this.now;
+        for (const member of this.cupolaMembers) {
+          if (member.cupolaId === record.id) member.deletedAt = this.now;
+        }
+        for (const status of this.projectStatuses) {
+          if (status.cupolaId === record.id) status.deletedAt = this.now;
+        }
+        this.log('custom', 'cupola_delete', record.id, 'Cúpula excluída');
+        return ok({ ok: true });
+      }
+
+      return fail(404, 'not_found', 'Rota não encontrada.');
+    }
+
+    /* ---------- Status por cúpula (fase 6, seção 5.2) ---------- */
+
+    if (route === 'PUT /projects/statuses/order') {
+      const parsed = projectStatusOrderInputSchema.safeParse({
+        ids: isRecord(body) ? body.ids : undefined,
+        ...(body !== null && isRecord(body) && body.cupolaId !== undefined
+          ? { cupolaId: body.cupolaId }
+          : {}),
+      });
+      if (!parsed.success) return fail(400, 'validation_error', 'Ordem de status inválida.');
+      const cupola = this.#cupolaOrDefault(parsed.data.cupolaId);
+      if (!cupola) return fail(404, 'not_found', 'Cúpula não encontrada.');
+      const alive = this.#statusesOf(cupola.id);
+      const ids = parsed.data.ids;
+      if (ids.length !== alive.length || alive.some((item) => !ids.includes(item.id))) {
+        return fail(400, 'validation_error', 'A ordem precisa incluir todos os status.');
+      }
+      for (const [position, id] of ids.entries()) {
+        const status = alive.find((item) => item.id === id);
+        if (status !== undefined) {
+          status.position = position;
+          status.revision += 1;
+          status.updatedAt = this.now;
+        }
+      }
+      this.log('custom', 'project_status_order', cupola.id, 'Ordem dos status alterada', false);
+      return ok({
+        items: this.#statusesOf(cupola.id).map((item) => this.#projectStatusOutput(item)),
+      });
+    }
+
+    if (route === 'GET /projects/statuses') {
+      const cupola = this.#cupolaOrDefault(query.get('cupolaId'));
+      if (!cupola) return fail(404, 'not_found', 'Cúpula não encontrada.');
+      return ok({
+        items: this.#statusesOf(cupola.id).map((item) => this.#projectStatusOutput(item)),
+      });
+    }
+
+    if (route === 'POST /projects/statuses') {
+      const parsed = projectStatusCreateInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Status inválido.');
+      const cupola = this.#cupolaOrDefault(parsed.data.cupolaId);
+      if (!cupola) return fail(404, 'not_found', 'Cúpula não encontrada.');
+      const alive = this.#statusesOf(cupola.id);
+      if (alive.length >= LIMITS.projectStatuses) {
+        return fail(409, 'conflict', 'Teto de status atingido.');
+      }
+      const key = parsed.data.name.toLocaleLowerCase('pt-BR');
+      if (alive.some((item) => item.name.toLocaleLowerCase('pt-BR') === key)) {
+        return fail(400, 'validation_error', 'Já existe um status com esse nome.');
+      }
+      const record: FakeProjectStatusRecord = {
+        id: this.id(),
+        cupolaId: cupola.id,
+        name: parsed.data.name,
+        kind: parsed.data.kind,
+        palette: parsed.data.palette,
+        position: alive.length,
+        revision: 1,
+        createdAt: this.now,
+        updatedAt: this.now,
+        deletedAt: null,
+      };
+      this.projectStatuses.push(record);
+      this.log('create', 'project_status', record.id, 'Status criado');
+      return ok(this.#projectStatusOutput(record), 201);
+    }
+
+    const projectStatusMatch = /^\/projects\/statuses\/([^/]+)$/.exec(path);
+    if (projectStatusMatch !== null) {
+      const record =
+        projectStatusMatch[1] === undefined ? undefined : this.#statusRecord(projectStatusMatch[1]);
+      if (!record) return fail(404, 'not_found', 'Status não encontrado.');
+
+      if (method === 'PATCH') {
+        const parsed = projectStatusUpdateInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Status inválido.');
+        if (parsed.data.baseRevision !== record.revision) {
+          return failWithDetails(409, 'conflict', 'O status mudou em outra aba.', {
+            currentRevision: record.revision,
+            updatedAt: record.updatedAt,
+          });
+        }
+        if (parsed.data.name !== undefined) {
+          const key = parsed.data.name.toLocaleLowerCase('pt-BR');
+          const duplicate = this.#statusesOf(record.cupolaId).some(
+            (item) => item.id !== record.id && item.name.toLocaleLowerCase('pt-BR') === key,
+          );
+          if (duplicate) return fail(400, 'validation_error', 'Já existe um status com esse nome.');
+          record.name = parsed.data.name;
+        }
+        if (parsed.data.palette !== undefined) record.palette = parsed.data.palette;
+        record.revision += 1;
+        record.updatedAt = this.now;
+        this.log('update', 'project_status', record.id, 'Status alterado');
+        return ok(this.#projectStatusOutput(record));
+      }
+
+      if (method === 'DELETE') {
+        const alive = this.#statusesOf(record.cupolaId);
+        if (alive.length <= 1) {
+          return fail(409, 'invalid_state', 'A cúpula precisa de pelo menos um status.');
+        }
+        const affected = this.#projectsOf(record.cupolaId).filter(
+          (item) => item.statusId === record.id,
+        );
+        let moveTo: FakeProjectStatusRecord | undefined;
+        if (affected.length > 0) {
+          const moveToId = query.get('moveTo');
+          if (moveToId === null || moveToId === '') {
+            return fail(400, 'validation_error', 'Escolha para onde mover os projetos.');
+          }
+          moveTo = this.#statusRecord(moveToId);
+          if (
+            moveTo === undefined ||
+            moveTo.cupolaId !== record.cupolaId ||
+            moveTo.id === record.id
+          ) {
+            return fail(404, 'not_found', 'Status de destino não encontrado.');
+          }
+          for (const project of affected) {
+            project.statusId = moveTo.id;
+            project.closedAt = this.#closedAtFor(moveTo.kind, null);
+            project.revision += 1;
+            project.updatedAt = this.now;
+          }
+        }
+        record.deletedAt = this.now;
+        this.log('custom', 'project_status_delete', record.id, 'Status excluído');
+        return ok({
+          items: this.#statusesOf(record.cupolaId).map((item) => this.#projectStatusOutput(item)),
+        });
+      }
+
+      return fail(404, 'not_found', 'Rota não encontrada.');
+    }
+
+    /* ---------- Projetos: cartão, quadro, lista e arquivo (5.3) ---------- */
+
+    if (route === 'GET /projects/overview') return ok(this.#projectOverview());
+
+    if (route === 'GET /projects/tasks') {
+      const parsed = projectTasksQuerySchema.safeParse({
+        ...(query.get('limit') === null ? {} : { limit: query.get('limit') ?? '' }),
+        ...(query.get('cupolaId') === null ? {} : { cupolaId: query.get('cupolaId') ?? '' }),
+        ...(query.get('projectId') === null ? {} : { projectId: query.get('projectId') ?? '' }),
+        ...(query.get('statusKind') === null ? {} : { statusKind: query.get('statusKind') ?? '' }),
+        ...(query.get('areaId') === null ? {} : { areaId: query.get('areaId') ?? '' }),
+        ...(query.get('due') === null ? {} : { due: query.get('due') ?? '' }),
+        ...(query.get('cursor') === null ? {} : { cursor: query.get('cursor') ?? '' }),
+      });
+      if (!parsed.success) return fail(400, 'validation_error', 'Filtro de tarefas inválido.');
+      const filters = parsed.data;
+      const cupola =
+        filters.cupolaId === undefined ? undefined : this.#cupolaRecord(filters.cupolaId);
+      if (filters.cupolaId !== undefined && cupola === undefined) {
+        return fail(404, 'not_found', 'Cúpula não encontrada.');
+      }
+      const today = dayOf(this.now);
+      const matchesProject = (record: FakeProjectRecord): boolean => {
+        if (filters.projectId !== undefined && record.id !== filters.projectId) return false;
+        if (cupola !== undefined && record.cupolaId !== cupola.id) return false;
+        const status = this.#statusRecord(record.statusId);
+        if (filters.statusKind !== undefined && status?.kind !== filters.statusKind) return false;
+        if (
+          filters.areaId !== undefined &&
+          this.#areaOf(record.id)?.lifeAreaId !== filters.areaId
+        ) {
+          return false;
+        }
+        if (filters.due !== undefined) {
+          const card = this.#projectCard(record, today);
+          if (filters.due === 'overdue' && !card.isOverdue) return false;
+          if (filters.due === 'none' && record.dueDay !== null) return false;
+          if (filters.due === 'week') {
+            if (record.dueDay === null || record.dueDay < today) return false;
+            if (record.dueDay > shiftDay(today, 7)) return false;
+          }
+          if (filters.due === 'month') {
+            if (record.dueDay === null || record.dueDay < today) return false;
+            if (record.dueDay > shiftDay(today, 30)) return false;
+          }
+        }
+        return true;
+      };
+      const projectIds = new Set(
+        this.projects
+          .filter((item) => item.deletedAt === null && matchesProject(item))
+          .map((item) => item.id),
+      );
+      const rows: { task: FakeTaskRecord; project: FakeProjectRecord | null }[] = [];
+      for (const task of this.tasks) {
+        if (task.deletedAt !== null || task.parentId !== null) continue;
+        if (task.projectId === null) {
+          // "Avulsas" só no workspace inteiro (sem `cupolaId`) e quando os filtros deixam.
+          if (cupola !== undefined) continue;
+          if (
+            filters.projectId !== undefined ||
+            filters.statusKind !== undefined ||
+            filters.areaId !== undefined ||
+            filters.due !== undefined
+          ) {
+            continue;
+          }
+          rows.push({ task, project: null });
+          continue;
+        }
+        if (!projectIds.has(task.projectId)) continue;
+        const project = this.#projectRecord(task.projectId);
+        if (project === undefined) continue;
+        rows.push({ task, project });
+      }
+      rows.sort((a, b) => {
+        if (a.project === null && b.project !== null) return 1;
+        if (a.project !== null && b.project === null) return -1;
+        const nameA = a.project?.name ?? '';
+        const nameB = b.project?.name ?? '';
+        return (
+          nameA.localeCompare(nameB, 'pt-BR') ||
+          a.task.position - b.task.position ||
+          a.task.id.localeCompare(b.task.id)
+        );
+      });
+      const limit = Math.max(1, filters.limit);
+      const start = Math.max(0, Number(filters.cursor ?? '0'));
+      const page = rows.slice(start, start + limit);
+      const next = start + limit;
+      return ok({
+        items: page.map((row) => ({
+          ...this.#taskSummary(row.task),
+          projectName: row.project?.name ?? null,
+          projectPalette: row.project?.palette ?? null,
+        })),
+        nextCursor: next < rows.length ? String(next) : null,
+      });
+    }
+
+    if (route === 'GET /projects') {
+      const parsed = projectListQuerySchema.safeParse({
+        ...(query.get('cupolaId') === null ? {} : { cupolaId: query.get('cupolaId') ?? '' }),
+        ...(query.get('view') === null ? {} : { view: query.get('view') ?? '' }),
+        ...(query.get('statusKind') === null ? {} : { statusKind: query.get('statusKind') ?? '' }),
+        ...(query.get('areaId') === null ? {} : { areaId: query.get('areaId') ?? '' }),
+        ...(query.get('due') === null ? {} : { due: query.get('due') ?? '' }),
+        ...(query.get('q') === null ? {} : { q: query.get('q') ?? '' }),
+      });
+      if (!parsed.success) return fail(400, 'validation_error', 'Filtro de projetos inválido.');
+      const filters = parsed.data;
+      const cupola = this.#cupolaOrDefault(filters.cupolaId);
+      if (!cupola) return fail(404, 'not_found', 'Cúpula não encontrada.');
+      const today = dayOf(this.now);
+      const query_ = filters.q?.toLocaleLowerCase('pt-BR');
+      const matches = (record: FakeProjectRecord): boolean => {
+        const status = this.#statusRecord(record.statusId);
+        if (status === undefined) return false;
+        if (filters.statusKind !== undefined && status.kind !== filters.statusKind) return false;
+        if (
+          filters.areaId !== undefined &&
+          this.#areaOf(record.id)?.lifeAreaId !== filters.areaId
+        ) {
+          return false;
+        }
+        if (query_ !== undefined && query_ !== '') {
+          const haystack = `${record.name} ${record.description ?? ''}`.toLocaleLowerCase('pt-BR');
+          if (!haystack.includes(query_)) return false;
+        }
+        if (filters.due !== undefined) {
+          if (filters.due === 'none' && record.dueDay !== null) return false;
+          if (filters.due === 'overdue') {
+            if (!this.#isOverdue(record, status.kind, today)) return false;
+          }
+          if (filters.due === 'week' || filters.due === 'month') {
+            if (record.dueDay === null || record.dueDay < today) return false;
+            if (record.dueDay > shiftDay(today, filters.due === 'week' ? 7 : 30)) return false;
+          }
+        }
+        return true;
+      };
+      const projects = this.#projectsOf(cupola.id);
+
+      if (filters.view === 'board') {
+        const statuses = this.#statusesOf(cupola.id)
+          .filter((status) => status.kind !== 'cancelled')
+          .map((status) => ({
+            status: this.#projectStatusOutput(status),
+            projects: projects
+              .filter((project) => project.statusId === status.id && matches(project))
+              .sort(
+                (a, b) =>
+                  (a.dueDay ?? '9999-12-31').localeCompare(b.dueDay ?? '9999-12-31') ||
+                  a.name.localeCompare(b.name, 'pt-BR') ||
+                  a.id.localeCompare(b.id),
+              )
+              .map((project) => this.#projectCard(project, today)),
+          }));
+        const archiveCount = projects.filter(
+          (project) => this.#statusRecord(project.statusId)?.kind === 'cancelled',
+        ).length;
+        return ok({ cupola: this.#cupolaSummary(cupola), statuses, archiveCount });
+      }
+
+      const sortCards = (items: FakeProjectRecord[]): FakeProjectRecord[] =>
+        [...items].sort((a, b) => {
+          const positionA = this.#statusRecord(a.statusId)?.position ?? 0;
+          const positionB = this.#statusRecord(b.statusId)?.position ?? 0;
+          return (
+            positionA - positionB ||
+            a.name.localeCompare(b.name, 'pt-BR') ||
+            a.id.localeCompare(b.id)
+          );
+        });
+
+      if (filters.view === 'archive') {
+        const items = sortCards(
+          projects.filter(
+            (project) =>
+              this.#statusRecord(project.statusId)?.kind === 'cancelled' && matches(project),
+          ),
+        );
+        return ok({ items: items.map((project) => this.#projectCard(project, today)) });
+      }
+
+      const items = sortCards(
+        projects.filter(
+          (project) =>
+            this.#statusRecord(project.statusId)?.kind !== 'cancelled' && matches(project),
+        ),
+      );
+      return ok({ items: items.map((project) => this.#projectCard(project, today)) });
+    }
+
+    if (route === 'POST /projects') {
+      const parsed = projectCreateInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Projeto inválido.');
+      const data = parsed.data;
+      const cupola = this.#cupolaOrDefault(data.cupolaId);
+      if (!cupola) return fail(404, 'not_found', 'Cúpula não encontrada.');
+      if (this.#projectsOf(cupola.id).length >= LIMITS.projectsPerCupola) {
+        return fail(409, 'conflict', 'Teto de projetos da cúpula atingido.');
+      }
+      if (this.projects.filter((item) => item.deletedAt === null).length >= LIMITS.projects) {
+        return fail(409, 'conflict', 'Teto de projetos atingido.');
+      }
+      const statuses = this.#statusesOf(cupola.id);
+      const status =
+        data.statusId === undefined
+          ? (statuses.find((item) => item.kind === 'not_started') ?? statuses[0])
+          : this.#statusRecord(data.statusId);
+      if (status === undefined || status.cupolaId !== cupola.id) {
+        return fail(404, 'not_found', 'Status não encontrado.');
+      }
+      if (
+        data.lifeAreaId !== undefined &&
+        data.lifeAreaId !== null &&
+        !this.lifeAreas.some((item) => item.id === data.lifeAreaId)
+      ) {
+        return fail(404, 'not_found', 'Área da vida não encontrada.');
+      }
+      const record: FakeProjectRecord = {
+        id: this.id(),
+        cupolaId: cupola.id,
+        statusId: status.id,
+        name: data.name,
+        description: data.description ?? null,
+        icon: data.icon ?? null,
+        palette: data.palette ?? 'violet',
+        priority: data.priority ?? 'none',
+        startDay: data.startDay ?? null,
+        dueDay: data.dueDay ?? null,
+        pageId: null,
+        remindEnabled: data.remindEnabled ?? true,
+        manualProgress: data.manualProgress ?? null,
+        closedAt: this.#closedAtFor(status.kind, null),
+        revision: 1,
+        createdAt: this.now,
+        updatedAt: this.now,
+        deletedAt: null,
+      };
+      this.projects.push(record);
+      if (data.pageId !== undefined && data.pageId !== null) {
+        const error = this.#linkProjectPage(record, data.pageId);
+        if (error !== null) {
+          this.projects.pop();
+          return fail(404, error.startsWith('Página não') ? 'not_found' : 'conflict', error);
+        }
+        record.pageId = data.pageId;
+      }
+      if (data.lifeAreaId !== undefined && data.lifeAreaId !== null) {
+        this.projectAreas.push({
+          projectId: record.id,
+          userId: FAKE_USER_ID,
+          lifeAreaId: data.lifeAreaId,
+          revision: 1,
+        });
+      }
+      this.log('create', 'project', record.id, 'Projeto criado');
+      return ok(this.#projectDetail(record), 201);
+    }
+
+    const projectAreaMatch = /^\/projects\/([^/]+)\/area$/.exec(path);
+    if (projectAreaMatch !== null && method === 'PUT') {
+      const record =
+        projectAreaMatch[1] === undefined ? undefined : this.#projectRecord(projectAreaMatch[1]);
+      if (!record) return fail(404, 'not_found', 'Projeto não encontrado.');
+      const parsed = projectAreaInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Área inválida.');
+      if (
+        parsed.data.lifeAreaId !== null &&
+        !this.lifeAreas.some((item) => item.id === parsed.data.lifeAreaId)
+      ) {
+        return fail(404, 'not_found', 'Área da vida não encontrada.');
+      }
+      const existing = this.#areaOf(record.id);
+      if (existing === undefined) {
+        this.projectAreas.push({
+          projectId: record.id,
+          userId: FAKE_USER_ID,
+          lifeAreaId: parsed.data.lifeAreaId,
+          revision: 1,
+        });
+      } else {
+        existing.lifeAreaId = parsed.data.lifeAreaId;
+        existing.revision += 1;
+      }
+      this.log('custom', 'project_area', record.id, 'Área do projeto alterada');
+      return ok(this.#projectDetail(record));
+    }
+
+    const projectMilestoneMatch = /^\/projects\/([^/]+)\/milestones(?:\/([^/]+))?$/.exec(path);
+    if (projectMilestoneMatch !== null) {
+      const project =
+        projectMilestoneMatch[1] === undefined
+          ? undefined
+          : this.#projectRecord(projectMilestoneMatch[1]);
+      if (!project) return fail(404, 'not_found', 'Projeto não encontrado.');
+
+      if (method === 'POST' && projectMilestoneMatch[2] === undefined) {
+        const parsed = projectMilestoneCreateInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Marco inválido.');
+        if (this.#milestonesOf(project.id).length >= LIMITS.projectMilestones) {
+          return fail(409, 'conflict', 'Teto de marcos atingido.');
+        }
+        const record: FakeProjectMilestoneRecord = {
+          id: this.id(),
+          projectId: project.id,
+          title: parsed.data.title,
+          day: parsed.data.day,
+          revision: 1,
+          createdAt: this.now,
+          updatedAt: this.now,
+          deletedAt: null,
+        };
+        this.projectMilestones.push(record);
+        project.updatedAt = this.now;
+        this.log('create', 'project_milestone', record.id, 'Marco criado');
+        return ok(this.#projectDetail(project));
+      }
+
+      if (method === 'PATCH' && projectMilestoneMatch[2] !== undefined) {
+        const milestone = this.projectMilestones.find(
+          (item) =>
+            item.id === projectMilestoneMatch[2] &&
+            item.projectId === project.id &&
+            item.deletedAt === null,
+        );
+        if (!milestone) return fail(404, 'not_found', 'Marco não encontrado.');
+        const parsed = projectMilestoneUpdateInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Marco inválido.');
+        if (parsed.data.baseRevision !== milestone.revision) {
+          return failWithDetails(409, 'conflict', 'O marco mudou em outra aba.', {
+            currentRevision: milestone.revision,
+            updatedAt: milestone.updatedAt,
+          });
+        }
+        if (parsed.data.title !== undefined) milestone.title = parsed.data.title;
+        if (parsed.data.day !== undefined) milestone.day = parsed.data.day;
+        milestone.revision += 1;
+        milestone.updatedAt = this.now;
+        this.log('update', 'project_milestone', milestone.id, 'Marco alterado');
+        return ok(this.#projectDetail(project));
+      }
+
+      if (method === 'DELETE' && projectMilestoneMatch[2] !== undefined) {
+        const milestone = this.projectMilestones.find(
+          (item) =>
+            item.id === projectMilestoneMatch[2] &&
+            item.projectId === project.id &&
+            item.deletedAt === null,
+        );
+        if (!milestone) return fail(404, 'not_found', 'Marco não encontrado.');
+        // Apagar marco devolve as tarefas para "Sem marco" (2.6).
+        for (const task of this.tasks) {
+          if (task.milestoneId === milestone.id && task.deletedAt === null) {
+            task.milestoneId = null;
+            task.position = this.#nextTaskPosition({
+              parentId: task.parentId,
+              projectId: task.projectId,
+              milestoneId: null,
+            });
+          }
+        }
+        milestone.deletedAt = this.now;
+        this.log('custom', 'project_milestone_delete', milestone.id, 'Marco excluído');
+        return ok(this.#projectDetail(project));
+      }
+
+      return fail(404, 'not_found', 'Rota não encontrada.');
+    }
+
+    const projectTasksMatch = /^\/projects\/([^/]+)\/tasks$/.exec(path);
+    if (projectTasksMatch !== null && method === 'GET') {
+      const project =
+        projectTasksMatch[1] === undefined ? undefined : this.#projectRecord(projectTasksMatch[1]);
+      if (!project) return fail(404, 'not_found', 'Projeto não encontrado.');
+      const tasks = this.#projectTasksOf(project.id);
+      const groups: ProjectTaskGroup[] = this.#milestonesOf(project.id).map((milestone) => ({
+        milestone: this.#milestoneOutput(milestone),
+        tasks: tasks
+          .filter((task) => task.milestoneId === milestone.id)
+          .map((task) => this.#taskSummary(task)),
+      }));
+      groups.push({
+        milestone: null,
+        tasks: tasks
+          .filter((task) => task.milestoneId === null)
+          .map((task) => this.#taskSummary(task)),
+      });
+      const result: ProjectTasks = { groups };
+      return ok(result);
+    }
+
+    const projectAgendaMatch = /^\/projects\/([^/]+)\/agenda$/.exec(path);
+    if (projectAgendaMatch !== null && method === 'GET') {
+      const project =
+        projectAgendaMatch[1] === undefined
+          ? undefined
+          : this.#projectRecord(projectAgendaMatch[1]);
+      if (!project) return fail(404, 'not_found', 'Projeto não encontrado.');
+      const parsed = projectAgendaQuerySchema.safeParse({
+        from: Number(query.get('from') ?? ''),
+        to: Number(query.get('to') ?? ''),
+      });
+      if (!parsed.success) return fail(400, 'validation_error', 'Intervalo da agenda inválido.');
+      return ok({ items: this.#projectAgendaItems(project, parsed.data.from, parsed.data.to) });
+    }
+
+    const projectMatch = /^\/projects\/([^/]+)$/.exec(path);
+    if (projectMatch !== null) {
+      const record =
+        projectMatch[1] === undefined ? undefined : this.#projectRecord(projectMatch[1]);
+      if (!record) return fail(404, 'not_found', 'Projeto não encontrado.');
+
+      if (method === 'GET') return ok(this.#projectDetail(record));
+
+      if (method === 'PATCH') {
+        const parsed = projectUpdateInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Projeto inválido.');
+        if (parsed.data.baseRevision !== record.revision) {
+          return failWithDetails(409, 'conflict', 'O projeto mudou em outra aba.', {
+            currentRevision: record.revision,
+            updatedAt: record.updatedAt,
+          });
+        }
+        const data = parsed.data;
+        let status = this.#statusRecord(record.statusId);
+        if (data.statusId !== undefined) {
+          const next = this.#statusRecord(data.statusId);
+          if (next === undefined || next.cupolaId !== record.cupolaId) {
+            return fail(404, 'not_found', 'Status não encontrado.');
+          }
+          status = next;
+        }
+        if (data.manualProgress !== undefined && data.manualProgress !== null) {
+          if (this.#projectProgress(record).progress.total > 0) {
+            return fail(
+              400,
+              'validation_error',
+              'O progresso manual só vale quando não há tarefa contável.',
+            );
+          }
+        }
+        if (data.pageId !== undefined && data.pageId !== null) {
+          if (data.pageId !== record.pageId) {
+            const previousPageId = record.pageId;
+            const error = this.#linkProjectPage(record, data.pageId);
+            if (error !== null) {
+              return fail(404, error.startsWith('Página não') ? 'not_found' : 'conflict', error);
+            }
+            record.pageId = data.pageId;
+            // Trocar a nota devolve a antiga ao estado pessoal, sem apagar conteúdo (2.2).
+            if (previousPageId !== null) {
+              const previous = this.pages.find((item) => item.id === previousPageId);
+              if (previous !== undefined) {
+                previous.cupolaId = null;
+                previous.parentId = null;
+                previous.revision += 1;
+                previous.updatedAt = this.now;
+              }
+            }
+          }
+        } else if (data.pageId === null && record.pageId !== null) {
+          this.#unlinkProjectPage(record);
+        }
+        if (data.name !== undefined) record.name = data.name;
+        if (data.description !== undefined) record.description = data.description;
+        if (data.icon !== undefined) record.icon = data.icon;
+        if (data.palette !== undefined) record.palette = data.palette;
+        if (data.priority !== undefined) record.priority = data.priority;
+        if (data.startDay !== undefined) record.startDay = data.startDay;
+        if (data.dueDay !== undefined) record.dueDay = data.dueDay;
+        if (data.remindEnabled !== undefined) record.remindEnabled = data.remindEnabled;
+        if (data.manualProgress !== undefined) record.manualProgress = data.manualProgress;
+        if (data.statusId !== undefined && status !== undefined) record.statusId = status.id;
+        if (status !== undefined) {
+          record.closedAt = this.#closedAtFor(status.kind, record.closedAt);
+        }
+        record.revision += 1;
+        record.updatedAt = this.now;
+        this.log('update', 'project', record.id, 'Projeto atualizado');
+        return ok(this.#projectDetail(record));
+      }
+
+      if (method === 'DELETE') {
+        // As tarefas não são apagadas: voltam para "Avulsas" (2.2). Marcos e áreas somem,
+        // e a nota volta a ser pessoal do dono dos dados.
+        for (const task of this.tasks) {
+          if (task.projectId === record.id && task.deletedAt === null) {
+            task.projectId = null;
+            task.milestoneId = null;
+          }
+        }
+        for (const milestone of this.projectMilestones) {
+          if (milestone.projectId === record.id) milestone.deletedAt = this.now;
+        }
+        for (let index = this.projectAreas.length - 1; index >= 0; index -= 1) {
+          if (this.projectAreas[index]?.projectId === record.id) {
+            this.projectAreas.splice(index, 1);
+          }
+        }
+        this.#unlinkProjectPage(record);
+        record.deletedAt = this.now;
+        this.log('custom', 'project_delete', record.id, 'Projeto excluído');
+        return ok({ ok: true });
+      }
+
+      return fail(404, 'not_found', 'Rota não encontrada.');
+    }
+
     /* ---------- Tarefas (seção 5.3) ---------- */
 
     if (route === 'GET /tasks') {
@@ -6323,6 +7936,23 @@ export class FakeApi {
       ) {
         return fail(404, 'not_found', 'Tarefa mãe não encontrada.');
       }
+      const projectId = data.projectId ?? null;
+      const milestoneId = data.milestoneId ?? null;
+      if (projectId !== null) {
+        const project = this.#projectRecord(projectId);
+        if (!project) return fail(404, 'not_found', 'Projeto não encontrado.');
+        if (data.parentId !== undefined && data.parentId !== null) {
+          return fail(400, 'validation_error', 'Subtarefa não entra em projeto.');
+        }
+        if (
+          milestoneId !== null &&
+          !this.#milestonesOf(projectId).some((item) => item.id === milestoneId)
+        ) {
+          return fail(404, 'not_found', 'Marco não encontrado.');
+        }
+      } else if (milestoneId !== null) {
+        return fail(400, 'validation_error', 'Marco só existe com projeto.');
+      }
       const record: FakeTaskRecord = {
         id: this.id(),
         title: data.title,
@@ -6335,10 +7965,15 @@ export class FakeApi {
         reminderOffsetMinutes: data.reminderOffsetMinutes ?? null,
         estimateMinutes: data.estimateMinutes ?? null,
         parentId: data.parentId ?? null,
-        position: this.tasks.filter((item) => item.deletedAt === null).length,
+        position: this.#nextTaskPosition({
+          parentId: data.parentId ?? null,
+          projectId,
+          milestoneId,
+        }),
         pageId: data.pageId ?? null,
         lifeAreaId: data.lifeAreaId ?? null,
-        projectId: null,
+        projectId,
+        milestoneId,
         notes: data.notes ?? null,
         tagIds: data.tagIds === undefined ? [] : [...data.tagIds],
         revision: 1,
@@ -6347,6 +7982,11 @@ export class FakeApi {
         deletedAt: null,
       };
       this.tasks.push(record);
+      // A primeira tarefa contável limpa o manual na mesma transação (2.5).
+      if (projectId !== null && record.rrule === null) {
+        const project = this.#projectRecord(projectId);
+        if (project !== undefined) project.manualProgress = null;
+      }
       return ok(this.#taskDetail(record), 201);
     }
 
@@ -6370,6 +8010,7 @@ export class FakeApi {
         pageId: parsed.data.pageId,
         lifeAreaId: null,
         projectId: null,
+        milestoneId: null,
         notes: null,
         tagIds: [],
         revision: 1,
@@ -6379,6 +8020,70 @@ export class FakeApi {
       };
       this.tasks.push(record);
       return ok(this.#taskDetail(record), 201);
+    }
+
+    const timeBlockMatch = /^\/tasks\/([^/]+)\/time-blocks$/.exec(path);
+    if (timeBlockMatch !== null && method === 'POST') {
+      const task = timeBlockMatch[1] === undefined ? undefined : this.#aliveTask(timeBlockMatch[1]);
+      if (!task) return fail(404, 'not_found', 'Tarefa não encontrada.');
+      const parsed = taskTimeBlockInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Bloco de tempo inválido.');
+      const data = parsed.data;
+      // O bloco nasce sempre em calendário local (2.7 e 6.4).
+      let calendar: FakeCalendarRecord | undefined;
+      if (data.calendarId !== undefined) {
+        calendar = this.#aliveCalendar(data.calendarId);
+        if (calendar === undefined) return fail(404, 'not_found', 'Calendário não encontrado.');
+        if (calendar.origin !== 'local') {
+          return fail(400, 'validation_error', 'O bloco só entra em calendário local.');
+        }
+      } else {
+        const preferred = this.settings.calendar.defaultCalendarId;
+        const byDefault = preferred === null ? undefined : this.#aliveCalendar(preferred);
+        calendar =
+          byDefault?.origin === 'local'
+            ? byDefault
+            : this.calendars.find((item) => item.deletedAt === null && item.origin === 'local');
+        if (calendar === undefined) {
+          const created = this.addCalendar('Pessoal');
+          calendar = this.#aliveCalendar(created.id);
+        }
+      }
+      if (calendar === undefined) return fail(409, 'conflict', 'Nenhum calendário local.');
+      // Mesmo dia local e 5–480 minutos (2.7); o fake usa UTC, como o resto das datas.
+      if (dayOf(data.startAt) !== dayOf(data.endAt)) {
+        return fail(400, 'validation_error', 'O bloco precisa começar e terminar no mesmo dia.');
+      }
+      const occurrence = task.dueAt ?? (task.dueDate === null ? null : instantOfDay(task.dueDate));
+      const record: FakeEventRecord = {
+        id: this.id(),
+        calendarId: calendar.id,
+        title: task.title,
+        description: null,
+        location: null,
+        linkUrl: null,
+        allDay: false,
+        startAt: data.startAt,
+        endAt: data.endAt,
+        startDate: null,
+        endDate: null,
+        timeZone: 'UTC',
+        travelMinutes: null,
+        rrule: null,
+        reminderMinutes: null,
+        pageId: null,
+        taskId: task.id,
+        taskOccurrenceAt: occurrence,
+        status: 'confirmed',
+        revision: 1,
+        origin: 'local',
+        createdAt: this.now,
+        updatedAt: this.now,
+        deletedAt: null,
+      };
+      this.events.push(record);
+      this.log('create', 'event', record.id, 'Bloco de tempo criado');
+      return ok(this.#eventDetail(record), 201);
     }
 
     const taskActionMatch = /^\/tasks\/([^/]+)\/(complete|reopen|move|page)$/.exec(path);
@@ -6504,6 +8209,32 @@ export class FakeApi {
           }
           record.parentId = data.parentId;
         }
+        if (data.projectId !== undefined) {
+          if (data.projectId !== null && !this.#projectRecord(data.projectId)) {
+            return fail(404, 'not_found', 'Projeto não encontrado.');
+          }
+          record.projectId = data.projectId;
+          // Trocar de projeto limpa o marco incompatível (4.6).
+          if (
+            record.milestoneId !== null &&
+            !this.#milestonesOf(data.projectId ?? '').some((item) => item.id === record.milestoneId)
+          ) {
+            record.milestoneId = null;
+          }
+        }
+        if (data.milestoneId !== undefined) {
+          if (data.milestoneId !== null) {
+            if (record.projectId === null) {
+              return fail(400, 'validation_error', 'Marco só existe com projeto.');
+            }
+            if (
+              !this.#milestonesOf(record.projectId).some((item) => item.id === data.milestoneId)
+            ) {
+              return fail(404, 'not_found', 'Marco não encontrado.');
+            }
+          }
+          record.milestoneId = data.milestoneId;
+        }
         if (data.status !== undefined) {
           record.status = data.status;
           if (data.status === 'done') record.completedAt = this.now;
@@ -6515,6 +8246,10 @@ export class FakeApi {
       }
       if (method === 'DELETE') {
         record.deletedAt = this.now;
+        // Os blocos de tempo ligados são excluídos junto (2.7).
+        for (const event of this.events) {
+          if (event.taskId === record.id && event.deletedAt === null) event.deletedAt = this.now;
+        }
         return ok({ ok: true });
       }
     }
@@ -7012,6 +8747,7 @@ export class FakeApi {
         completedAt: null,
         archivedAt: null,
         pageId: data.pageId ?? null,
+        projectId: data.projectId ?? null,
         position: data.position ?? this.goals.filter((item) => item.deletedAt === null).length,
         revision: 1,
         createdAt: this.now,

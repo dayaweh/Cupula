@@ -12,6 +12,7 @@ import {
   AlarmClock,
   CalendarDays,
   Check,
+  FolderKanban,
   Globe,
   ListChecks,
   SquareCheck,
@@ -63,6 +64,8 @@ const ICON_BY_NAME = {
   'alarm-clock': AlarmClock,
   // Fase 5, I1: vencimento de conta ou de fatura na mesma carteira visual das Finanças.
   wallet: Wallet,
+  // Fase 6, I2: o marcador de prazo/marco de projeto usa o ícone da área de Projetos.
+  'folder-kanban': FolderKanban,
 } as const satisfies Record<AgendaIconName, LucideIcon>;
 
 const KIND_LABEL_KEY = {
@@ -73,6 +76,8 @@ const KIND_LABEL_KEY = {
   habit: 'calendar.views.kinds.habit',
   // O bloco `finance` é da pista D (fase 5, 9.6): a fonte nova nasce lá.
   bill: 'finance.calendar.kind',
+  // Fase 6, I2: prazo e marco de projeto são itens de dia inteiro da fonte "Projetos".
+  project: 'projetos.calendar.kindProject',
 } as const satisfies Record<AgendaKind, MessageKey>;
 
 const COUNT_KEY = {
@@ -82,6 +87,7 @@ const COUNT_KEY = {
   reminder: 'calendar.views.counts.reminder',
   habit: 'calendar.views.counts.habit',
   bill: 'finance.calendar.count',
+  project: 'projetos.calendar.countProject',
 } as const satisfies Record<AgendaKind, MessageKey>;
 
 const timeFormatters = new Map<string, Intl.DateTimeFormat>();

@@ -198,6 +198,12 @@ export function occurrenceDestination(occurrence: AgendaOccurrence, day: string)
     // conta prevista abre a conta. O item também leva a ação "Pagar"/"Receber" (agenda-item).
     case 'bill':
       return billDestination(occurrence);
+    // Fase 6, I2: prazo ou marco de projeto abre o detalhe do projeto (7.9).
+    case 'project': {
+      const projectId = occurrence.meta.projectId;
+      if (projectId === undefined) return null;
+      return `/projetos/${encodeURIComponent(projectId)}`;
+    }
   }
 }
 

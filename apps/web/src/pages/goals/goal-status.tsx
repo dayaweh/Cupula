@@ -56,6 +56,8 @@ const SOURCE_LABELS = {
   habit: 'goals.goals.source.habit',
   // Fase 5, I3: meta alimentada pelo saldo de uma ou mais contas.
   finance: 'finance.goals.source',
+  // Fase 6, I4: meta de fonte `project` conta conclusões de tarefas do projeto (2.8).
+  project: 'projetos.goals.sourceProject',
 } as const satisfies Record<GoalSource, MessageKey>;
 
 const METRIC_LABELS = {

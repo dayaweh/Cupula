@@ -138,6 +138,17 @@ describe('projeto — entrada (2.2 e 6.1)', () => {
     ).toBe(false);
   });
 
+  it('a criação aceita a área do criador, no formato de id das áreas da vida', () => {
+    // 4.4 e 5.3: `create` grava a área do criador junto com o projeto.
+    expect(projectCreateInputSchema.safeParse({ ...minimal, lifeAreaId: ID }).success).toBe(true);
+    expect(projectCreateInputSchema.safeParse({ ...minimal, lifeAreaId: null }).success).toBe(true);
+    expect(projectCreateInputSchema.safeParse({ ...minimal }).success).toBe(true);
+    expect(projectCreateInputSchema.safeParse({ ...minimal, lifeAreaId: 'casa' }).success).toBe(
+      false,
+    );
+    expect(projectCreateInputSchema.safeParse({ ...minimal, lifeAreaId: 42 }).success).toBe(false);
+  });
+
   it('a edição exige baseRevision, ao menos um campo e a mesma regra de datas', () => {
     expect(projectUpdateInputSchema.safeParse({ name: 'Outro' }).success).toBe(false);
     expect(projectUpdateInputSchema.safeParse({ baseRevision: 1 }).success).toBe(false);

@@ -105,6 +105,21 @@ const ENTITY_LABELS = {
   finance_budget: 'finance.activity.budget',
   finance_import_batch: 'finance.activity.importBatch',
   finance_import_batch_edit: 'finance.activity.importBatch',
+  // Fase 6: cúpulas e projetos entram na atividade; os rótulos ficam no bloco da pista D1.
+  cupola: 'projetos.activity.cupola',
+  cupola_member: 'projetos.activity.cupolaMember',
+  project: 'projetos.activity.project',
+  project_status: 'projetos.activity.projectStatus',
+  project_milestone: 'projetos.activity.projectMilestone',
+  project_member_area: 'projetos.activity.projectMemberArea',
+  project_delete: 'projetos.activity.projectDelete',
+  project_status_delete: 'projetos.activity.projectStatusDelete',
+  project_milestone_delete: 'projetos.activity.projectMilestoneDelete',
+  project_status_order: 'projetos.activity.projectStatusOrder',
+  project_note: 'projetos.activity.projectNote',
+  project_area: 'projetos.activity.projectArea',
+  cupola_delete: 'projetos.activity.cupolaDelete',
+  cupola_member_remove: 'projetos.activity.cupolaMemberRemove',
 } as const satisfies Record<ActivityEntityType, MessageKey>;
 
 function ActivityRow({ entry, now }: { entry: ActivityEntry; now: number }) {

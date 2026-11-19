@@ -4229,4 +4229,32 @@ export const ptBR = {
       },
     },
   },
+  // Fase 6, pista D1: rótulos dos contratos novos de Projetos e Cúpulas que o front já lê
+  // (Atividade, calendário e metas). Cada pista da fase 6 acrescenta o próprio bloco aqui.
+  projetos: {
+    activity: {
+      cupola: 'Cúpula',
+      cupolaMember: 'Membro da cúpula',
+      project: 'Projeto',
+      projectStatus: 'Status do projeto',
+      projectMilestone: 'Marco do projeto',
+      projectMemberArea: 'Área do projeto',
+      projectDelete: 'Projeto excluído',
+      projectStatusDelete: 'Status excluído',
+      projectMilestoneDelete: 'Marco excluído',
+      projectStatusOrder: 'Ordem dos status',
+      projectNote: 'Nota do projeto',
+      projectArea: 'Área do projeto',
+      cupolaDelete: 'Cúpula excluída',
+      cupolaMemberRemove: 'Membro removido',
+    },
+    calendar: {
+      kindProject: 'projeto',
+      countProject: { one: '{count} projeto', other: '{count} projetos' },
+      sourceProjects: 'Projetos',
+    },
+    goals: {
+      sourceProject: 'Projeto',
+    },
+  },
 } as const;

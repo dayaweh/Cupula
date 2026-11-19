@@ -38,6 +38,7 @@ import {
 import {
   AlarmClock,
   CalendarDays,
+  FolderKanban,
   ListChecks,
   Palette,
   Pencil,
@@ -106,6 +107,8 @@ export const SOURCE_ICON: Readonly<Record<AgendaSourceId, LucideIcon>> = {
   habits: Sprout,
   // Fase 5: vencimento de conta e de fatura usa a carteira das Finanças.
   finance: Wallet,
+  // Fase 6, I2: a fonte "Projetos" veste o ícone e a área de Projetos (7.7).
+  projects: FolderKanban,
 };
 
 export const SOURCE_AREA: Readonly<Record<AgendaSourceId, AreaId>> = {
@@ -117,6 +120,8 @@ export const SOURCE_AREA: Readonly<Record<AgendaSourceId, AreaId>> = {
   habits: 'goals',
   // Fase 5, decisão 15: a fonte `finance` veste a área das Finanças (sálvia).
   finance: 'finance',
+  // Fase 6, I2: prazo e marco de projeto vestem a área de Projetos (violeta).
+  projects: 'projects',
 };
 
 export const SOURCE_LABEL_KEY = {
@@ -126,6 +131,7 @@ export const SOURCE_LABEL_KEY = {
   reminders: 'calendar.shell.sourceReminders',
   habits: 'calendar.shell.sourceHabits',
   finance: 'finance.calendar.source',
+  projects: 'projetos.calendar.sourceProjects',
 } as const satisfies Record<AgendaSourceId, MessageKey>;
 
 const SOURCE_IDS: readonly AgendaSourceId[] = [

@@ -117,6 +117,11 @@ const createFields = {
   dueDay: daySchema.nullable().optional(),
   /** Nota ligada; a página precisa ser pessoal, sem subpáginas e da mesma cúpula (2.2). */
   pageId: idSchema.nullable().optional(),
+  /**
+   * Área da vida do criador (4.4 e 5.3): grava a linha de `project_member_areas` dele.
+   * A área de cada membro muda depois por `PUT /projects/:id/area`, nunca pela edição.
+   */
+  lifeAreaId: idSchema.nullable().optional(),
   remindEnabled: z.boolean().optional(),
   manualProgress: manualProgressSchema.nullable().optional(),
 } as const;
