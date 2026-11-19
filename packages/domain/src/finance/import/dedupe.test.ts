@@ -112,6 +112,20 @@ describe('importação: markDuplicates', () => {
     expect(markDuplicates(rows, existing)).toEqual(['certain', 'probable', 'none']);
   });
 
+  it('cada lançamento existente consome no máximo uma linha do arquivo', () => {
+    // Um `Uber 15,00` já na conta cobre uma das duas corridas do extrato; a segunda não é
+    // duplicada da primeira (multiconjunto, não conjunto).
+    const uber: DedupeCandidate = {
+      day: '2026-01-10',
+      description: 'Uber',
+      amountCents: -1_500,
+      externalId: null,
+    };
+    const rows: readonly DedupeCandidate[] = [{ ...uber }, { ...uber, description: 'UBER' }];
+    expect(markDuplicates(rows, [uber])).toEqual(['probable', 'none']);
+    expect(markDuplicates(rows, [uber, uber])).toEqual(['probable', 'probable']);
+  });
+
   it('detecta duplicado dentro do próprio arquivo', () => {
     const rows: readonly DedupeCandidate[] = [
       { day: '2026-01-17', description: 'Feira', amountCents: -2_000, externalId: null },

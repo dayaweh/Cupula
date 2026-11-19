@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { and, desc, eq, gte, inArray, isNotNull, lte, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNotNull, lte, or, sql } from 'drizzle-orm';
 import { FINANCE_IMPORT_MAX_ROWS, financeCsvMappingSchema, LIMITS } from '@cupula/contracts';
 import type {
   FinanceCsvMapping,
@@ -375,8 +375,11 @@ function findAccount(db: CupulaDatabase, userId: string, id: string): FinanceAcc
 }
 
 /**
- * Lançamentos da conta **no intervalo de dias do arquivo**, com só as colunas que a
- * comparação usa. Nada de carregar a conta inteira (6.4).
+ * Lançamentos da conta **no intervalo de dias do arquivo**, inclusive as transferências em
+ * que ela é o destino, com só as colunas que a comparação usa. Nada de carregar a conta
+ * inteira (6.4). O sinal segue a regra 2.2: saída da conta é negativa e entrada é positiva —
+ * a transferência enviada sai negativa e a recebida entra positiva, que é como o extrato da
+ * conta de destino a mostra (2.9).
  */
 function existingCandidates(
   db: CupulaDatabase,
@@ -392,12 +395,19 @@ function existingCandidates(
       amountCents: financeTransactions.amountCents,
       description: financeTransactions.description,
       kind: financeTransactions.kind,
+      accountId: financeTransactions.accountId,
     })
     .from(financeTransactions)
     .where(
       and(
         scoped(financeTransactions, userId),
-        eq(financeTransactions.accountId, accountId),
+        or(
+          eq(financeTransactions.accountId, accountId),
+          and(
+            eq(financeTransactions.kind, 'transfer'),
+            eq(financeTransactions.transferAccountId, accountId),
+          ),
+        ),
         gte(financeTransactions.day, fromDay),
         lte(financeTransactions.day, toDay),
       ),
@@ -407,7 +417,11 @@ function existingCandidates(
       externalId: row.externalId,
       day: row.day,
       amountCents:
-        row.kind === 'income' || row.kind === 'adjustment' ? row.amountCents : -row.amountCents,
+        row.accountId === accountId
+          ? row.kind === 'income' || row.kind === 'adjustment'
+            ? row.amountCents
+            : -row.amountCents
+          : row.amountCents,
       description: row.description,
     }));
 }

@@ -236,10 +236,89 @@ describe('importação CSV: applyMapping', () => {
     expect(rows.map((row) => row.amountCents)).toEqual([-4_590, 150_000]);
   });
 
+  it('conta zero na coluna do par débito/crédito como célula vazia', () => {
+    // Extrato bancário escreve `0,00` na coluna que não se aplica (2.9); zero não é valor.
+    const parsed = parseCsv(
+      lines(
+        'Data;Histórico;Débito;Crédito',
+        '15/01/2026;Mercado;45,90;0,00',
+        '16/01/2026;Salário;0,00;1.500,00',
+        '17/01/2026;Feira;0;0',
+        '18/01/2026;Farmácia;-0,00;-0,00',
+      ),
+    );
+    const rows = applyMapping(parsed.records, detectMapping(parsed));
+    expect(rows.map((row) => row.amountCents)).toEqual([-4_590, 150_000, null, null]);
+    expect(rows.map((row) => row.error)).toEqual([null, null, 'invalid_amount', 'invalid_amount']);
+
+    // No dialeto de ponto, `0.00` (com ou sem sinal) também é célula vazia.
+    const dot: FinanceCsvMapping = {
+      separator: ';',
+      decimal: 'dot',
+      dateFormat: 'DD/MM/AAAA',
+      headerRows: 1,
+      dateColumn: 0,
+      descriptionColumn: 1,
+      amountColumn: null,
+      debitColumn: 2,
+      creditColumn: 3,
+    };
+    const dotRows = applyMapping(
+      parseCsv(
+        lines(
+          'Data;Histórico;Débito;Crédito',
+          '15/01/2026;Mercado;45.90;0.00',
+          '16/01/2026;Salário;-0.00;1,500.00',
+        ),
+      ).records,
+      dot,
+    );
+    expect(dotRows.map((row) => row.amountCents)).toEqual([-4_590, 150_000]);
+    expect(dotRows.map((row) => row.error)).toEqual([null, null]);
+  });
+
   it('aceita ponto decimal quando o mapeamento diz ponto', () => {
     const parsed = parseCsv(lines('Data;Descrição;Valor', '15/01/2026;Mercado;-45.90'));
     const mapping: FinanceCsvMapping = { ...detectMapping(parsed), decimal: 'dot' };
     expect(applyMapping(parsed.records, mapping)[0]?.amountCents).toBe(-4_590);
+  });
+
+  it('no decimal ponto, a vírgula só vale como milhar com grupos de três dígitos', () => {
+    const mapping: FinanceCsvMapping = {
+      separator: ';',
+      decimal: 'dot',
+      dateFormat: 'DD/MM/AAAA',
+      headerRows: 1,
+      dateColumn: 0,
+      descriptionColumn: 1,
+      amountColumn: 2,
+    };
+    const valid = parseCsv(
+      lines(
+        'Data;Descrição;Valor',
+        '15/01/2026;Mercado;-1,234.56',
+        '16/01/2026;Salário;12,345',
+        '17/01/2026;Padaria;45.90',
+      ),
+    );
+    expect(applyMapping(valid.records, mapping).map((row) => row.amountCents)).toEqual([
+      -123_456, 1_234_500, 4_590,
+    ]);
+
+    // Vírgula fora de grupo de milhar é recusada (2.9), como no modo vírgula.
+    const invalid = parseCsv(
+      lines(
+        'Data;Descrição;Valor',
+        '15/01/2026;Mercado;12,5',
+        '16/01/2026;Padaria;1,50',
+        '17/01/2026;Feira;1,2345.00',
+      ),
+    );
+    expect(applyMapping(invalid.records, mapping).map((row) => row.error)).toEqual([
+      'invalid_amount',
+      'invalid_amount',
+      'invalid_amount',
+    ]);
   });
 
   it('junta a descrição quebrada em uma linha e corta no teto', () => {

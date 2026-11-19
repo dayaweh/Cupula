@@ -485,6 +485,48 @@ describe('duplicados', () => {
     expect(allTransactions()).toHaveLength(1);
   });
 
+  it('transferência recebida entra como candidata na conta de destino, com o sinal de entrada', () => {
+    const origin = checking();
+    const savings = accounts.create(env.ctx, {
+      name: 'Poupança',
+      kind: 'savings',
+      openingBalanceCents: 0,
+      openingDay: ACCOUNT_OPENING,
+      color: '#7f94a8',
+    });
+    transactions.create(env.ctx, {
+      kind: 'transfer',
+      day: '2026-11-10',
+      amountCents: 50_000,
+      accountId: origin.id,
+      transferAccountId: savings.id,
+      description: 'Transferência para poupança',
+      status: 'cleared',
+    });
+
+    // Extrato da conta de destino: a entrada de R$ 500 é a transferência já gravada (2.9).
+    const received = preview(
+      savings.id,
+      ['Data;Descrição;Valor', '10/11/2026;Transferência para poupança;500,00'].join('\n'),
+    );
+    expect(received.rows.map((row) => row.duplicate)).toEqual(['probable']);
+    expect(received.duplicateCount).toBe(1);
+
+    // Saída na conta de origem continua casando pelo valor negativo do extrato.
+    const sent = preview(
+      origin.id,
+      ['Data;Descrição;Valor', '10/11/2026;Transferência para poupança;-500,00'].join('\n'),
+    );
+    expect(sent.rows.map((row) => row.duplicate)).toEqual(['probable']);
+
+    // O sinal da entrada é positivo: um débito de mesmo dia e descrição não casa.
+    const wrongSign = preview(
+      savings.id,
+      ['Data;Descrição;Valor', '10/11/2026;Transferência para poupança;-500,00'].join('\n'),
+    );
+    expect(wrongSign.rows.map((row) => row.duplicate)).toEqual(['none']);
+  });
+
   it('duplicado provável só entra quando marcado', () => {
     const account = checking();
     const mercado = categoryOf('Mercado');

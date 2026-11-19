@@ -16,9 +16,10 @@ import type { FinanceDuplicateState, FinanceImportRowError } from '@cupula/contr
  *   dígitos (código de autenticação de PIX e de cartão). Duplicado provável vem desmarcado
  *   por padrão na prévia (2.9);
  * - `none`: sem correspondência, linha com erro ou linha sem os campos necessários;
- * - a versão em lote usa conjuntos e mapas (uma passada nas linhas existentes e uma nas
- *   novas), nunca comparação `O(n²)`, e marca duplicado **dentro do próprio arquivo**: a
- *   segunda ocorrência é duplicada, a primeira não.
+ * - a versão em lote usa uma contagem das existentes e um conjunto das novas (uma passada em
+ *   cada lado), nunca comparação `O(n²)`: cada lançamento existente cobre no máximo uma linha
+ *   do arquivo e as linhas que sobram são comparadas entre si, então a segunda ocorrência
+ *   idêntica **dentro do próprio arquivo** é duplicada e a primeira não.
  */
 
 /** Linha comparável: o suficiente de `MappedCsvRow` e de `OfxRow`, estruturalmente. */
@@ -104,15 +105,19 @@ export function duplicateKind(
 }
 
 /**
- * Versão em lote, com conjuntos: uma passada nas existentes e uma nas novas. As linhas novas
- * entram nos conjuntos depois de avaliadas, então a repetição dentro do arquivo também é
- * detectada — e um `externalId` repetido vira `certain`.
+ * Versão em lote, com uma contagem das existentes e um conjunto das novas: cada lançamento
+ * existente cobre no máximo uma linha do arquivo e as linhas que sobram são comparadas entre
+ * si. Assim a segunda ocorrência idêntica do arquivo vira `probable`, a primeira não, e um
+ * `externalId` repetido vira `certain`.
  */
 export function markDuplicates(
   candidates: readonly DedupeCandidate[],
   existing: Iterable<DedupeCandidate> = [],
 ): FinanceDuplicateState[] {
   const externalIds = new Set<string>();
+  /** Quantas linhas do arquivo cada lançamento existente ainda pode cobrir (multiconjunto). */
+  const remaining = new Map<string, number>();
+  /** Chaves das linhas do arquivo sem par existente, para a repetição interna aparecer. */
   const probableKeys = new Set<string>();
 
   for (const other of existing) {
@@ -125,7 +130,7 @@ export function markDuplicates(
     }
     const key = probableKey(other);
     if (key !== null) {
-      probableKeys.add(key);
+      remaining.set(key, (remaining.get(key) ?? 0) + 1);
     }
   }
 
@@ -141,16 +146,21 @@ export function markDuplicates(
     let state: FinanceDuplicateState = 'none';
     if (externalId !== null && externalIds.has(externalId)) {
       state = 'certain';
-    } else if (key !== null && probableKeys.has(key)) {
-      state = 'probable';
+    } else if (key !== null) {
+      const left = remaining.get(key) ?? 0;
+      if (left > 0) {
+        state = 'probable';
+        remaining.set(key, left - 1);
+      } else if (probableKeys.has(key)) {
+        state = 'probable';
+      } else {
+        probableKeys.add(key);
+      }
     }
     states.push(state);
 
     if (externalId !== null) {
       externalIds.add(externalId);
-    }
-    if (key !== null) {
-      probableKeys.add(key);
     }
   }
 

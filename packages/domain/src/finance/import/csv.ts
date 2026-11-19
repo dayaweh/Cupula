@@ -5,7 +5,7 @@ import type {
   FinanceCsvSeparator,
   FinanceImportRowError,
 } from '@cupula/contracts';
-import { LIMITS } from '@cupula/contracts';
+import { LIMITS, parseBrl as parseBrlResult } from '@cupula/contracts';
 import { parseDay } from '../../calendar-time.ts';
 import { parseBrl } from '../money.ts';
 import { ImportFileError } from './decode.ts';
@@ -89,6 +89,7 @@ const BR_DATE = /^(\d{2})\/(\d{2})\/(\d{4})$/;
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const COMMA_DECIMAL = /^[+-]?(?:\d{1,3}(?:\.\d{3})+|\d+),\d{1,2}$/;
 const DOT_DECIMAL = /^[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{1,2}$/;
+const DOT_INTEGER = /^[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)$/;
 
 const DATE_WORDS = ['data', 'dia', 'dt', 'date'] as const;
 const DESCRIPTION_WORDS = [
@@ -550,15 +551,16 @@ function parseImportDay(text: string, format: FinanceCsvDateFormat): string | nu
 
 /**
  * Texto de valor no dialeto do mapeamento, pronto para `parseBrl`. No decimal ponto, a
- * vírgula é milhar e o ponto é decimal; mais de um ponto é recusado em vez de reinterpretado.
+ * vírgula é milhar e o ponto é decimal. A vírgula só vale em grupos de três dígitos
+ * (`1,234.56`, `12,345`), como no modo vírgula: fora disso o texto é recusado em vez de
+ * reinterpretado (`12,5` não vira `125`).
  */
 function valueTextFor(text: string, decimal: FinanceCsvDecimal): string | null {
   if (decimal === 'comma') {
     return text;
   }
   const trimmed = text.trim();
-  const dots = trimmed.split('.').length - 1;
-  if (dots > 1) {
+  if (!DOT_DECIMAL.test(trimmed) && !DOT_INTEGER.test(trimmed)) {
     return null;
   }
   const withoutThousands = trimmed.replace(/,/g, '');
@@ -590,6 +592,28 @@ function readAmountCell(text: string, decimal: FinanceCsvDecimal): CellAmount {
   }
 }
 
+/**
+ * Célula de valor do par débito/crédito. Zero conta como célula vazia: extrato bancário
+ * escreve `0,00` na coluna que não se aplica (2.9). A coluna de valor único continua
+ * recusando zero, porque receita, despesa e ajuste nunca valem zero (2.1 e 2.3).
+ */
+function readPairAmountCell(text: string, decimal: FinanceCsvDecimal): CellAmount {
+  const trimmed = text.trim();
+  if (trimmed.length === 0) {
+    return EMPTY_AMOUNT;
+  }
+  const valueText = valueTextFor(trimmed, decimal);
+  if (valueText === null) {
+    return INVALID_AMOUNT;
+  }
+  // `parseBrl` do contrato aceita zero com `allowZero`; o do domínio não, por 2.1.
+  const parsed = parseBrlResult(valueText, { allowNegative: true, allowZero: true });
+  if (!parsed.ok) {
+    return INVALID_AMOUNT;
+  }
+  return parsed.cents === 0 ? EMPTY_AMOUNT : { kind: 'value', cents: parsed.cents };
+}
+
 function readMappingAmount(cells: readonly string[], mapping: FinanceCsvMapping): number | null {
   if (mapping.amountColumn !== null && mapping.amountColumn !== undefined) {
     const cell = readAmountCell(cells[mapping.amountColumn] ?? '', mapping.decimal);
@@ -601,8 +625,8 @@ function readMappingAmount(cells: readonly string[], mapping: FinanceCsvMapping)
     mapping.creditColumn !== null &&
     mapping.creditColumn !== undefined
   ) {
-    const debit = readAmountCell(cells[mapping.debitColumn] ?? '', mapping.decimal);
-    const credit = readAmountCell(cells[mapping.creditColumn] ?? '', mapping.decimal);
+    const debit = readPairAmountCell(cells[mapping.debitColumn] ?? '', mapping.decimal);
+    const credit = readPairAmountCell(cells[mapping.creditColumn] ?? '', mapping.decimal);
     if (debit.kind === 'invalid' || credit.kind === 'invalid') {
       return null;
     }
