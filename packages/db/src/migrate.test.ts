@@ -3,6 +3,7 @@ import { and, eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { hasPendingMigrations, migrate, MIGRATIONS_FOLDER, MIGRATIONS_TABLE } from './migrate.ts';
 import type { DatabaseHandle } from './open.ts';
+import { seedPersonalCupola } from './projects-seed.ts';
 import {
   calendarAccounts,
   calendarOutbox,
@@ -73,6 +74,12 @@ const CONTRACT_TABLES = [
   'finance_import_batches',
   'finance_budget_alerts',
   'goal_finance_accounts',
+  'cupolas',
+  'cupola_members',
+  'project_statuses',
+  'projects',
+  'project_milestones',
+  'project_member_areas',
 ];
 
 function columnNames(handle: DatabaseHandle, table: string): string[] {
@@ -101,6 +108,32 @@ function applyMigrationsUpTo(handle: DatabaseHandle, count: number): void {
     }
     recordMigration.run(migration.hash, migration.folderMillis);
   }
+}
+
+/**
+ * Aplica só as migrações pendentes até `count` (quantas existiriam naquele momento),
+ * pelo mesmo caminho do migrador. Cada teste de migração histórica para no ponto que
+ * investiga: assim uma migração posterior não muda o "antes e depois" dele.
+ */
+function migrateUpTo(handle: DatabaseHandle, count: number): { applied: number } {
+  const migrations = readMigrationFiles({ migrationsFolder: MIGRATIONS_FOLDER });
+  const last = handle.sqlite
+    .prepare(`SELECT created_at FROM "${MIGRATIONS_TABLE}" ORDER BY created_at DESC LIMIT 1`)
+    .pluck()
+    .get();
+  const recordMigration = handle.sqlite.prepare(
+    `INSERT INTO "${MIGRATIONS_TABLE}" (hash, created_at) VALUES (?, ?)`,
+  );
+  const pending = migrations
+    .slice(0, count)
+    .filter((migration) => typeof last !== 'number' || migration.folderMillis > last);
+  for (const migration of pending) {
+    for (const statement of migration.sql) {
+      handle.sqlite.exec(statement);
+    }
+    recordMigration.run(migration.hash, migration.folderMillis);
+  }
+  return { applied: pending.length };
 }
 
 function indexSql(handle: DatabaseHandle, name: string): string {
@@ -166,7 +199,7 @@ describe('migrate', () => {
 
   it('aplica do zero e não reaplica', () => {
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 13 });
+    expect(migrate(handle)).toEqual({ applied: 14 });
     expect(hasPendingMigrations(handle)).toBe(false);
     expect(migrate(handle)).toEqual({ applied: 0 });
   });
@@ -207,7 +240,7 @@ describe('migrate', () => {
     insertDoc.run('tag', tagId, userId, 'Viagem', 'passaporte');
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 11 });
+    expect(migrate(handle)).toEqual({ applied: 12 });
     expect(hasPendingMigrations(handle)).toBe(false);
 
     // Nada de dado existente foi perdido.
@@ -374,7 +407,7 @@ describe('migrate', () => {
     }
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 9 });
+    expect(migrate(handle)).toEqual({ applied: 10 });
     expect(hasPendingMigrations(handle)).toBe(false);
 
     // Nenhuma linha saiu de nenhuma tabela.
@@ -606,8 +639,7 @@ describe('migrate', () => {
       .get();
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 7 });
-    expect(hasPendingMigrations(handle)).toBe(false);
+    expect(migrateUpTo(handle, 7)).toEqual({ applied: 1 });
 
     // Nenhuma linha saiu de nenhuma tabela anterior.
     const expectedCounts: Record<string, number> = {
@@ -859,8 +891,7 @@ describe('migrate', () => {
       .get();
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 6 });
-    expect(hasPendingMigrations(handle)).toBe(false);
+    expect(migrateUpTo(handle, 10)).toEqual({ applied: 3 });
 
     // Nenhuma linha saiu de nenhuma tabela anterior.
     const expectedCounts: Record<string, number> = {
@@ -1005,8 +1036,7 @@ describe('migrate', () => {
       .get();
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 5 });
-    expect(hasPendingMigrations(handle)).toBe(false);
+    expect(migrateUpTo(handle, 10)).toEqual({ applied: 2 });
 
     // Nenhuma linha saiu e nenhuma tabela foi reconstruída. As colunas da 0009 em
     // `events`/`event_exceptions` também chegam nesta rodada e saem da conta aqui.
@@ -1208,8 +1238,7 @@ describe('migrate', () => {
       .get();
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 4 });
-    expect(hasPendingMigrations(handle)).toBe(false);
+    expect(migrateUpTo(handle, 10)).toEqual({ applied: 1 });
 
     // Nenhuma linha saiu de nenhuma tabela que já existia.
     const expectedCounts: Record<string, number> = {
@@ -1595,8 +1624,7 @@ describe('migrate', () => {
     const tablesBefore = tableSqlMap(handle);
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 3 });
-    expect(hasPendingMigrations(handle)).toBe(false);
+    expect(migrateUpTo(handle, 11)).toEqual({ applied: 1 });
 
     // Nenhuma linha saiu de nenhuma tabela que já existia.
     const expectedCounts: Record<string, number> = {
@@ -2105,8 +2133,7 @@ describe('migrate', () => {
     const tablesBefore = tableSqlMap(handle);
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 2 });
-    expect(hasPendingMigrations(handle)).toBe(false);
+    expect(migrateUpTo(handle, 13)).toEqual({ applied: 2 });
 
     // Nenhuma linha saiu, inclusive as das metas.
     for (const [table, expected] of countsBefore) {
@@ -2275,7 +2302,7 @@ describe('migrate', () => {
 
     // A 0012 só cria índice: nenhuma tabela muda de SQL e nenhuma linha se perde.
     const tablesBefore = tableSqlMap(handle);
-    expect(migrate(handle).applied).toBe(1);
+    expect(migrateUpTo(handle, 13).applied).toBe(1);
     expect(tableSqlMap(handle)).toEqual(tablesBefore);
     expect(countRows(handle, 'finance_transactions')).toBe(50_000);
 
@@ -2315,6 +2342,724 @@ describe('migrate', () => {
     );
     expect(pagePlan).toContain('finance_transactions_list_idx');
     expect(pagePlan).not.toContain('TEMP B-TREE');
+    expect(handle.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  });
+
+  it('aplica 0013 (Projetos) sobre banco 0012 com dados de todas as áreas sem perder linha', () => {
+    // Instalação em uso na fase 5: tarefas com subtarefa e recorrente, eventos locais e
+    // do Google, notas completas e metas das três fontes quando a 0013 reconstrói
+    // `tasks` e `goals` (R1 e R2).
+    applyMigrationsUpTo(handle, 13);
+
+    const now = 1_700_000_000_000;
+    const userId = '018f0000-0000-7000-8000-000000001000';
+    const lifeAreaId = '018f0000-0000-7000-8000-000000001001';
+    const fileId = '018f0000-0000-7000-8000-000000001002';
+    const pageId = '018f0000-0000-7000-8000-000000001003';
+    const tagId = '018f0000-0000-7000-8000-000000001004';
+    const calendarId = '018f0000-0000-7000-8000-000000001005';
+    const localEventId = '018f0000-0000-7000-8000-000000001006';
+    const googleEventId = '018f0000-0000-7000-8000-000000001007';
+    const parentTaskId = '018f0000-0000-7000-8000-000000001008';
+    const childTaskId = '018f0000-0000-7000-8000-000000001009';
+    const recurringTaskId = '018f0000-0000-7000-8000-00000000100a';
+    const routineId = '018f0000-0000-7000-8000-00000000100b';
+    const stepId = '018f0000-0000-7000-8000-00000000100c';
+    const habitId = '018f0000-0000-7000-8000-00000000100d';
+    const manualGoalId = '018f0000-0000-7000-8000-00000000100e';
+    const habitGoalId = '018f0000-0000-7000-8000-00000000100f';
+    const financeGoalId = '018f0000-0000-7000-8000-000000001010';
+    const accountId = '018f0000-0000-7000-8000-000000001011';
+    const categoryId = '018f0000-0000-7000-8000-000000001012';
+    const transactionId = '018f0000-0000-7000-8000-000000001013';
+
+    handle.sqlite
+      .prepare(
+        `INSERT INTO users (id, created_at, updated_at, display_name, locale, timezone)
+         VALUES (?, ?, ?, 'Pessoa', 'pt-BR', 'America/Sao_Paulo')`,
+      )
+      .run(userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO life_areas (id, user_id, created_at, updated_at, name, position)
+         VALUES (?, ?, ?, ?, 'Casa', 0)`,
+      )
+      .run(lifeAreaId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO files
+           (id, user_id, created_at, updated_at, storage_key, sha256, mime, size, original_name)
+         VALUES (?, ?, ?, ?, 'k1', 'h1', 'image/png', 120, 'capa.png')`,
+      )
+      .run(fileId, userId, now, now);
+    // Nota completa: documento, versão, anexo, capa, tag e link `[[ ]]`.
+    handle.sqlite
+      .prepare(
+        `INSERT INTO pages
+           (id, user_id, created_at, updated_at, title, title_key, cover_file_id, is_favorite)
+         VALUES (?, ?, ?, ?, 'Reforma', 'reforma', ?, 1)`,
+      )
+      .run(pageId, userId, now, now, fileId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO page_contents
+           (id, user_id, created_at, updated_at, page_id, content_json, content_text, content_bytes, content_hash, revision)
+         VALUES (?, ?, ?, ?, ?, '{"type":"doc"}', 'texto', 5, 'hash-1', 2)`,
+      )
+      .run('018f0000-0000-7000-8000-000000001014', userId, now, now, pageId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO page_versions
+           (id, user_id, created_at, updated_at, page_id, title, content_json, kind, actor_type, revision, size)
+         VALUES (?, ?, ?, ?, ?, 'Reforma', '{"type":"doc"}', 'auto', 'user', 1, 5)`,
+      )
+      .run('018f0000-0000-7000-8000-000000001015', userId, now, now, pageId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO attachments (id, user_id, created_at, updated_at, file_id, entity_type, entity_id)
+         VALUES (?, ?, ?, ?, ?, 'page', ?)`,
+      )
+      .run('018f0000-0000-7000-8000-000000001016', userId, now, now, fileId, pageId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO tags (id, user_id, created_at, updated_at, name, name_key)
+         VALUES (?, ?, ?, ?, 'Casa', 'casa')`,
+      )
+      .run(tagId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO taggings (id, user_id, created_at, updated_at, tag_id, entity_type, entity_id)
+         VALUES (?, ?, ?, ?, ?, 'page', ?)`,
+      )
+      .run('018f0000-0000-7000-8000-000000001017', userId, now, now, tagId, pageId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO links
+           (id, user_id, created_at, updated_at, source_type, source_id, target_type, target_id, relation)
+         VALUES (?, ?, ?, ?, 'page', ?, 'tag', ?, 'related')`,
+      )
+      .run('018f0000-0000-7000-8000-000000001018', userId, now, now, pageId, tagId);
+
+    // Evento local e evento espelhado do Google na mesma agenda.
+    handle.sqlite
+      .prepare(
+        `INSERT INTO calendars (id, user_id, created_at, updated_at, name, palette)
+         VALUES (?, ?, ?, ?, 'Pessoal', 'green')`,
+      )
+      .run(calendarId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO events
+           (id, user_id, created_at, updated_at, calendar_id, title, start_at, end_at, time_zone)
+         VALUES (?, ?, ?, ?, ?, 'Consulta', ?, ?, 'America/Sao_Paulo')`,
+      )
+      .run(localEventId, userId, now, now, calendarId, now + 3_600_000, now + 7_200_000);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO events
+           (id, user_id, created_at, updated_at, calendar_id, title, start_at, end_at, time_zone,
+            origin, google_event_id)
+         VALUES (?, ?, ?, ?, ?, 'Do Google', ?, ?, 'America/Sao_Paulo', 'google', 'g-1')`,
+      )
+      .run(googleEventId, userId, now, now, calendarId, now + 10, now + 20);
+
+    // Tarefas: pai com subtarefa, recorrente e conclusões de ambas.
+    handle.sqlite
+      .prepare(
+        `INSERT INTO tasks
+           (id, user_id, created_at, updated_at, title, due_date, status, priority, position, revision,
+            due_key, priority_rank)
+         VALUES (?, ?, ?, ?, 'Pintar', '2026-11-20', 'done', 'high', 0, 4, ?, 3)`,
+      )
+      .run(parentTaskId, userId, now, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO tasks
+           (id, user_id, created_at, updated_at, title, status, parent_id, position, revision,
+            due_key, priority_rank)
+         VALUES (?, ?, ?, ?, 'Comprar tinta', 'open', ?, 0, 2, 8000000000000000, 0)`,
+      )
+      .run(childTaskId, userId, now, now, parentTaskId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO tasks
+           (id, user_id, created_at, updated_at, title, status, rrule, position, revision,
+            due_key, priority_rank)
+         VALUES (?, ?, ?, ?, 'Revisar', 'open', 'FREQ=WEEKLY;BYDAY=MO', 1, 1, 8000000000000000, 0)`,
+      )
+      .run(recurringTaskId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO task_completions
+           (id, user_id, created_at, updated_at, task_id, occurrence_at, completed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run('018f0000-0000-7000-8000-000000001019', userId, now, now, parentTaskId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO task_completions
+           (id, user_id, created_at, updated_at, task_id, occurrence_at, completed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run('018f0000-0000-7000-8000-00000000101a', userId, now, now, recurringTaskId, now, now);
+
+    handle.sqlite
+      .prepare(
+        `INSERT INTO routines
+           (id, user_id, created_at, updated_at, title, start_time, duration_minutes, days_of_week, position)
+         VALUES (?, ?, ?, ?, 'Manhã', '07:00', 60, '1,2,3,4,5', 0)`,
+      )
+      .run(routineId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO routine_steps (id, user_id, created_at, updated_at, routine_id, title, position)
+         VALUES (?, ?, ?, ?, ?, 'Beber água', 0)`,
+      )
+      .run(stepId, userId, now, now, routineId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO routine_checks
+           (id, user_id, created_at, updated_at, routine_id, step_id, day, checked_at)
+         VALUES (?, ?, ?, ?, ?, ?, '2026-11-16', ?)`,
+      )
+      .run('018f0000-0000-7000-8000-00000000101b', userId, now, now, routineId, stepId, now);
+
+    // Metas das três fontes, com check-ins, marcos e conta ligada.
+    handle.sqlite
+      .prepare(
+        `INSERT INTO habits (id, user_id, created_at, updated_at, title, kind, frequency, start_day)
+         VALUES (?, ?, ?, ?, 'Água', 'quantity', 'daily', '2026-01-01')`,
+      )
+      .run(habitId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO habit_logs (id, user_id, created_at, updated_at, habit_id, day, value)
+         VALUES (?, ?, ?, ?, ?, '2026-11-16', 2.5)`,
+      )
+      .run('018f0000-0000-7000-8000-00000000101c', userId, now, now, habitId);
+    const insertGoal = handle.sqlite.prepare(
+      `INSERT INTO goals
+         (id, user_id, created_at, updated_at, title, life_area_id, kind, unit, start_value,
+          target_value, source, habit_id, habit_metric, finance_metric, start_day, due_day,
+          page_id, position, revision)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    insertGoal.run(
+      manualGoalId,
+      userId,
+      now,
+      now,
+      'Ler 600 páginas',
+      lifeAreaId,
+      'numeric',
+      'páginas',
+      0,
+      600,
+      'manual',
+      null,
+      null,
+      null,
+      '2026-01-01',
+      '2026-12-31',
+      pageId,
+      0,
+      3,
+    );
+    insertGoal.run(
+      habitGoalId,
+      userId,
+      now,
+      now,
+      'Beber 2 L por dia',
+      null,
+      'numeric',
+      'ml',
+      0,
+      2000,
+      'habit',
+      habitId,
+      'sum',
+      null,
+      '2026-01-01',
+      null,
+      null,
+      1,
+      2,
+    );
+    insertGoal.run(
+      financeGoalId,
+      userId,
+      now,
+      now,
+      'Reserva',
+      null,
+      'numeric',
+      'R$',
+      0,
+      5000,
+      'finance',
+      null,
+      null,
+      'balance',
+      '2026-01-01',
+      null,
+      null,
+      2,
+      1,
+    );
+    handle.sqlite
+      .prepare(
+        `INSERT INTO goal_checkins (id, user_id, created_at, updated_at, goal_id, day, value, note)
+         VALUES (?, ?, ?, ?, ?, '2026-11-10', 20, 'de manhã')`,
+      )
+      .run('018f0000-0000-7000-8000-00000000101d', userId, now, now, manualGoalId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO goal_milestones
+           (id, user_id, created_at, updated_at, goal_id, title, due_day, done_at, position)
+         VALUES (?, ?, ?, ?, ?, 'Primeiro capítulo', '2026-03-01', ?, 0)`,
+      )
+      .run('018f0000-0000-7000-8000-00000000101e', userId, now, now, manualGoalId, now);
+
+    handle.sqlite
+      .prepare(
+        `INSERT INTO finance_accounts
+           (id, user_id, created_at, updated_at, name, kind, opening_balance_cents, opening_day, color)
+         VALUES (?, ?, ?, ?, 'Corrente', 'checking', 0, '2026-01-01', '#5b7f6a')`,
+      )
+      .run(accountId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO finance_categories (id, user_id, created_at, updated_at, name, kind, color)
+         VALUES (?, ?, ?, ?, 'Mercado', 'expense', '#8f9eb0')`,
+      )
+      .run(categoryId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO finance_transactions
+           (id, user_id, created_at, updated_at, kind, day, amount_cents, account_id, category_id,
+            description, status, revision)
+         VALUES (?, ?, ?, ?, 'expense', '2026-11-15', 4200, ?, ?, 'Feira', 'cleared', 2)`,
+      )
+      .run(transactionId, userId, now, now, accountId, categoryId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO goal_finance_accounts (id, user_id, created_at, updated_at, goal_id, account_id)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run('018f0000-0000-7000-8000-00000000101f', userId, now, now, financeGoalId, accountId);
+
+    const populated = [
+      'users',
+      'life_areas',
+      'files',
+      'pages',
+      'page_contents',
+      'page_versions',
+      'attachments',
+      'tags',
+      'taggings',
+      'links',
+      'calendars',
+      'events',
+      'tasks',
+      'task_completions',
+      'routines',
+      'routine_steps',
+      'routine_checks',
+      'habits',
+      'habit_logs',
+      'goals',
+      'goal_checkins',
+      'goal_milestones',
+      'finance_accounts',
+      'finance_categories',
+      'finance_transactions',
+      'goal_finance_accounts',
+    ];
+    const countsBefore = new Map(populated.map((table) => [table, countRows(handle, table)]));
+    const tasksBefore = handle.sqlite
+      .prepare(
+        `SELECT id, title, status, parent_id, position, due_key, priority_rank, revision
+           FROM tasks ORDER BY id`,
+      )
+      .all();
+    const completionsBefore = handle.sqlite
+      .prepare('SELECT id, task_id, occurrence_at, completed_at FROM task_completions ORDER BY id')
+      .all();
+    const goalsBefore = handle.sqlite
+      .prepare(
+        `SELECT id, title, source, habit_id, habit_metric, finance_metric, start_day, due_day,
+                position, revision
+           FROM goals ORDER BY id`,
+      )
+      .all();
+    const tablesBefore = tableSqlMap(handle);
+
+    expect(hasPendingMigrations(handle)).toBe(true);
+    expect(migrateUpTo(handle, 14)).toEqual({ applied: 1 });
+
+    // Nada sumiu, nem as conclusões de tarefa devolvidas depois da troca de `tasks`.
+    for (const [table, expected] of countsBefore) {
+      expect(countRows(handle, table), table).toBe(expected);
+    }
+    expect(handle.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+
+    // `tasks` foi reconstruída: mesmas linhas, mesmos ids e revisões, FK nova e marco nulo.
+    expect(
+      handle.sqlite
+        .prepare(
+          `SELECT id, title, status, parent_id, position, due_key, priority_rank, revision
+             FROM tasks ORDER BY id`,
+        )
+        .all(),
+    ).toEqual(tasksBefore);
+    expect(handle.sqlite.prepare('SELECT milestone_id FROM tasks').pluck().all()).toEqual([
+      null,
+      null,
+      null,
+    ]);
+    expect(handle.sqlite.prepare('SELECT project_id FROM tasks').pluck().all()).toEqual([
+      null,
+      null,
+      null,
+    ]);
+    expect(
+      handle.sqlite
+        .prepare(
+          'SELECT id, task_id, occurrence_at, completed_at FROM task_completions ORDER BY id',
+        )
+        .all(),
+    ).toEqual(completionsBefore);
+
+    // `goals` foi reconstruída: as colunas antigas iguais e `project_id` nulo.
+    expect(
+      handle.sqlite
+        .prepare(
+          `SELECT id, title, source, habit_id, habit_metric, finance_metric, start_day, due_day,
+                  position, revision
+             FROM goals ORDER BY id`,
+        )
+        .all(),
+    ).toEqual(goalsBefore);
+    expect(handle.sqlite.prepare('SELECT project_id FROM goals').pluck().all()).toEqual([
+      null,
+      null,
+      null,
+    ]);
+    expect(countRows(handle, 'goal_finance_accounts')).toBe(1);
+    expect(handle.sqlite.prepare('SELECT goal_id FROM goal_finance_accounts').pluck().get()).toBe(
+      financeGoalId,
+    );
+
+    // As páginas antigas ficam pessoais e os eventos antigos sem bloco.
+    expect(handle.sqlite.prepare('SELECT cupola_id FROM pages').pluck().all()).toEqual([null]);
+    expect(
+      handle.sqlite.prepare('SELECT task_id, task_occurrence_at FROM events ORDER BY id').all(),
+    ).toEqual([
+      { task_id: null, task_occurrence_at: null },
+      { task_id: null, task_occurrence_at: null },
+    ]);
+
+    // A cúpula pessoal nasce uma vez, com dono e os seis status padrão na ordem do contrato.
+    const cupolaId = String(handle.sqlite.prepare('SELECT id FROM cupolas').pluck().get());
+    expect(
+      handle.sqlite.prepare('SELECT id, user_id, name, is_personal, revision FROM cupolas').all(),
+    ).toEqual([{ id: cupolaId, user_id: userId, name: 'Pessoal', is_personal: 1, revision: 1 }]);
+    expect(cupolaId).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
+    expect(
+      handle.sqlite.prepare('SELECT user_id, cupola_id, role, revision FROM cupola_members').all(),
+    ).toEqual([{ user_id: userId, cupola_id: cupolaId, role: 'owner', revision: 1 }]);
+    expect(
+      handle.sqlite
+        .prepare(
+          `SELECT cupola_id, name, kind, palette, position, revision FROM project_statuses
+            ORDER BY position`,
+        )
+        .all(),
+    ).toEqual([
+      {
+        cupola_id: cupolaId,
+        name: 'Ideia',
+        kind: 'not_started',
+        palette: 'blue',
+        position: 0,
+        revision: 1,
+      },
+      {
+        cupola_id: cupolaId,
+        name: 'Planejado',
+        kind: 'not_started',
+        palette: 'violet',
+        position: 1,
+        revision: 1,
+      },
+      {
+        cupola_id: cupolaId,
+        name: 'Em andamento',
+        kind: 'active',
+        palette: 'amber',
+        position: 2,
+        revision: 1,
+      },
+      {
+        cupola_id: cupolaId,
+        name: 'Pausado',
+        kind: 'paused',
+        palette: 'orange',
+        position: 3,
+        revision: 1,
+      },
+      {
+        cupola_id: cupolaId,
+        name: 'Concluído',
+        kind: 'done',
+        palette: 'green',
+        position: 4,
+        revision: 1,
+      },
+      {
+        cupola_id: cupolaId,
+        name: 'Cancelado',
+        kind: 'cancelled',
+        palette: 'red',
+        position: 5,
+        revision: 1,
+      },
+    ]);
+    for (const statusId of handle.sqlite.prepare('SELECT id FROM project_statuses').pluck().all()) {
+      expect(String(statusId)).toMatch(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+      );
+    }
+
+    // Só `tasks` e `goals` foram reconstruídas; `pages` e `events` só ganharam colunas.
+    const tablesAfter = tableSqlMap(handle);
+    for (const [name, sql] of tablesBefore) {
+      if (['tasks', 'goals', 'pages', 'events'].includes(name)) {
+        continue;
+      }
+      expect(tablesAfter.get(name), name).toBe(sql);
+    }
+    const rebuilt = ['tasks', 'goals'];
+    for (const table of rebuilt) {
+      expect(tablesAfter.get(table), table).toBeDefined();
+      expect(tablesAfter.get(table), table).not.toContain('__new_');
+    }
+    expect(tablesAfter.get('tasks')).toContain('`milestone_id` text');
+    expect(tablesAfter.get('tasks')).toContain('REFERENCES `projects`(`id`)');
+    expect(tablesAfter.get('tasks')).toContain('REFERENCES `project_milestones`(`id`)');
+    expect(tablesAfter.get('goals')).toContain('`project_id` text');
+    expect(tablesAfter.get('goals')).toContain(
+      "CHECK(\"source\" in ('manual', 'habit', 'finance', 'project'))",
+    );
+    expect(tablesAfter.get('pages')).toContain('`cupola_id` text');
+    expect(tablesAfter.get('events')).toContain('`task_id` text');
+    expect(tablesAfter.get('events')).toContain('`task_occurrence_at` integer');
+
+    // Índices novos e antigos com a condição do contrato.
+    expect(indexSql(handle, 'cupolas_personal_uq')).toMatch(/^CREATE UNIQUE INDEX/);
+    expect(indexSql(handle, 'cupolas_personal_uq')).toContain(
+      'WHERE "is_personal" = 1 and "deleted_at" is null',
+    );
+    expect(indexSql(handle, 'cupola_members_owner_uq')).toContain(
+      'WHERE "role" = \'owner\' and "deleted_at" is null',
+    );
+    expect(indexSql(handle, 'project_statuses_name_uq')).toContain('"name" collate nocase');
+    expect(indexSql(handle, 'projects_page_uq')).toContain(
+      'WHERE "page_id" is not null and "deleted_at" is null',
+    );
+    expect(indexSql(handle, 'tasks_project_order_idx')).toContain(
+      '(`project_id`,`milestone_id`,`position`,`id`) WHERE "project_id" is not null and "deleted_at" is null',
+    );
+    expect(indexSql(handle, 'events_task_idx')).toContain(
+      '(`user_id`,`task_id`) WHERE "task_id" is not null and "deleted_at" is null',
+    );
+    expect(indexSql(handle, 'pages_cupola_idx')).toContain(
+      '(`cupola_id`,`updated_at`) WHERE "cupola_id" is not null and "deleted_at" is null',
+    );
+    expect(indexSql(handle, 'goals_project_idx')).toContain(
+      '(`user_id`,`project_id`) WHERE "project_id" is not null and "deleted_at" is null',
+    );
+    expect(handle.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+
+    // O `CHECK` novo aceita a fonte `project` e recusa valor fora da lista.
+    const insertSourceGoal = handle.sqlite.prepare(
+      `INSERT INTO goals (id, user_id, created_at, updated_at, title, kind, source, start_day)
+       VALUES (?, ?, ?, ?, 'Tarefas', 'numeric', ?, '2026-11-19')`,
+    );
+    expect(() =>
+      insertSourceGoal.run('018f0000-0000-7000-8000-000000001020', userId, now, now, 'bogus'),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertSourceGoal.run('018f0000-0000-7000-8000-000000001021', userId, now, now, 'project'),
+    ).not.toThrow();
+  });
+
+  it('projetos: únicos parciais, semeadura idempotente e chaves estrangeiras', () => {
+    migrate(handle);
+
+    const now = 1_700_000_000_000;
+    const userId = insertUser(handle);
+
+    // `ensurePersonal` (aqui, a semeadura reutilizável do pacote) cria uma vez e devolve
+    // o mesmo id na segunda chamada, sem duplicar cúpula, membro nem status.
+    const cupolaId = seedPersonalCupola(handle, { userId, now });
+    expect(seedPersonalCupola(handle, { userId, now: now + 1 })).toBe(cupolaId);
+    expect(countRows(handle, 'cupolas')).toBe(1);
+    expect(countRows(handle, 'cupola_members')).toBe(1);
+    expect(countRows(handle, 'project_statuses')).toBe(6);
+
+    // Uma cúpula pessoal viva por dono.
+    expect(() =>
+      handle.sqlite
+        .prepare(
+          `INSERT INTO cupolas (id, user_id, created_at, updated_at, name, is_personal, revision)
+           VALUES (?, ?, ?, ?, 'Outra', 1, 1)`,
+        )
+        .run('018f0000-0000-7000-8000-000000002000', userId, now, now),
+    ).toThrow(/UNIQUE/);
+
+    // Um dono por cúpula e uma linha por (cúpula, membro).
+    const insertMember = handle.sqlite.prepare(
+      `INSERT INTO cupola_members (id, user_id, created_at, updated_at, cupola_id, role, revision)
+       VALUES (?, ?, ?, ?, ?, ?, 1)`,
+    );
+    expect(() =>
+      insertMember.run('018f0000-0000-7000-8000-000000002001', userId, now, now, cupolaId, 'owner'),
+    ).toThrow(/UNIQUE/);
+    expect(() =>
+      insertMember.run(
+        '018f0000-0000-7000-8000-000000002002',
+        userId,
+        now,
+        now,
+        cupolaId,
+        'viewer',
+      ),
+    ).toThrow(/UNIQUE/);
+
+    // Nome do status é único na cúpula sem diferenciar maiúsculas.
+    const statusId = String(
+      handle.sqlite.prepare('SELECT id FROM project_statuses WHERE position = 0').pluck().get(),
+    );
+    expect(() =>
+      handle.sqlite
+        .prepare(
+          `INSERT INTO project_statuses
+             (id, user_id, created_at, updated_at, cupola_id, name, kind, palette, position, revision)
+           VALUES (?, ?, ?, ?, ?, 'ideia', 'not_started', 'blue', 99, 1)`,
+        )
+        .run('018f0000-0000-7000-8000-000000002003', userId, now, now, cupolaId),
+    ).toThrow(/UNIQUE/);
+
+    // Um projeto por nota: `projects_page_uq`.
+    handle.sqlite
+      .prepare(
+        `INSERT INTO pages (id, user_id, created_at, updated_at, title, title_key)
+         VALUES (?, ?, ?, ?, 'Reforma', 'reforma')`,
+      )
+      .run('018f0000-0000-7000-8000-000000002004', userId, now, now);
+    const insertProject = handle.sqlite.prepare(
+      `INSERT INTO projects
+         (id, user_id, created_at, updated_at, cupola_id, status_id, name, palette, page_id, revision)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'amber', ?, 1)`,
+    );
+    insertProject.run(
+      '018f0000-0000-7000-8000-000000002005',
+      userId,
+      now,
+      now,
+      cupolaId,
+      statusId,
+      'Cozinha',
+      '018f0000-0000-7000-8000-000000002004',
+    );
+    expect(() =>
+      insertProject.run(
+        '018f0000-0000-7000-8000-000000002006',
+        userId,
+        now,
+        now,
+        cupolaId,
+        statusId,
+        'Banheiro',
+        '018f0000-0000-7000-8000-000000002004',
+      ),
+    ).toThrow(/UNIQUE/);
+
+    // Chaves estrangeiras novas recusam id inexistente.
+    handle.sqlite
+      .prepare(
+        `INSERT INTO calendars (id, user_id, created_at, updated_at, name, palette)
+         VALUES (?, ?, ?, ?, 'Pessoal', 'blue')`,
+      )
+      .run('018f0000-0000-7000-8000-000000002007', userId, now, now);
+    expect(() =>
+      handle.sqlite
+        .prepare(
+          `INSERT INTO tasks (id, user_id, created_at, updated_at, title, project_id)
+           VALUES (?, ?, ?, ?, 'Órfã', ?)`,
+        )
+        .run(
+          '018f0000-0000-7000-8000-000000002008',
+          userId,
+          now,
+          now,
+          '018f0000-0000-7000-8000-0000000020ff',
+        ),
+    ).toThrow(/FOREIGN KEY/);
+    expect(() =>
+      handle.sqlite
+        .prepare(
+          `INSERT INTO events
+             (id, user_id, created_at, updated_at, calendar_id, title, start_at, end_at, time_zone, task_id)
+           VALUES (?, ?, ?, ?, ?, 'Bloco', ?, ?, 'America/Sao_Paulo', ?)`,
+        )
+        .run(
+          '018f0000-0000-7000-8000-000000002009',
+          userId,
+          now,
+          now,
+          '018f0000-0000-7000-8000-000000002007',
+          now,
+          now + 1_800_000,
+          '018f0000-0000-7000-8000-0000000020ff',
+        ),
+    ).toThrow(/FOREIGN KEY/);
+    expect(() =>
+      handle.sqlite
+        .prepare(
+          `INSERT INTO pages (id, user_id, created_at, updated_at, title, title_key, cupola_id)
+           VALUES (?, ?, ?, ?, 'Nota', 'nota', ?)`,
+        )
+        .run(
+          '018f0000-0000-7000-8000-00000000200a',
+          userId,
+          now,
+          now,
+          '018f0000-0000-7000-8000-0000000020ff',
+        ),
+    ).toThrow(/FOREIGN KEY/);
+    expect(() =>
+      handle.sqlite
+        .prepare(
+          `INSERT INTO project_member_areas
+             (id, user_id, created_at, updated_at, project_id, life_area_id, revision)
+           VALUES (?, ?, ?, ?, ?, ?, 1)`,
+        )
+        .run(
+          '018f0000-0000-7000-8000-00000000200b',
+          userId,
+          now,
+          now,
+          '018f0000-0000-7000-8000-000000002005',
+          '018f0000-0000-7000-8000-0000000020ff',
+        ),
+    ).toThrow(/FOREIGN KEY/);
+
     expect(handle.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
   });
 

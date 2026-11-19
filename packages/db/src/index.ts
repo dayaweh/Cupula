@@ -14,6 +14,7 @@ export { hasPendingMigrations, migrate } from './migrate.ts';
 export { backupDatabase, BackupDestinationExistsError, verifyDatabaseFile } from './backup.ts';
 export type { VerifyResult } from './backup.ts';
 export { isId, newId } from './id.ts';
+export { PERSONAL_CUPOLA_NAME, seedPersonalCupola } from './projects-seed.ts';
 export { notDeleted, restore, scoped, softDelete, touch } from './scope.ts';
 export { searchIndex } from './search.ts';
 export { tagNameKey } from './tag-name.ts';

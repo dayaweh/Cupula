@@ -92,6 +92,13 @@
       "when": 1795029028039,
       "tag": "0012_finance_transactions_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1795107174747,
+      "tag": "0013_projects",
+      "breakpoints": true
     }
   ]
 }

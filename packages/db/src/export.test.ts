@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { dumpTable, listTables, loadTable, UnknownTableError } from './export.ts';
 import type { DatabaseHandle } from './open.ts';
+import { seedPersonalCupola } from './projects-seed.ts';
 import { settings, tags } from './schema/index.ts';
 import { searchIndex } from './search.ts';
 import { insertUser, openMemoryDatabase } from './test-helpers.ts';
@@ -38,6 +39,8 @@ describe('exportação genérica', () => {
       'calendar_outbox',
       'calendar_sync_conflicts',
       'calendars',
+      'cupola_members',
+      'cupolas',
       'custom_field_defs',
       'custom_field_values',
       'event_exceptions',
@@ -67,6 +70,10 @@ describe('exportação genérica', () => {
       'page_contents',
       'page_versions',
       'pages',
+      'project_member_areas',
+      'project_milestones',
+      'project_statuses',
+      'projects',
       'reminders',
       'routine_checks',
       'routine_steps',
@@ -103,11 +110,145 @@ describe('exportação genérica', () => {
       ])
       .run();
 
+    // Projetos (fase 6): cúpula pessoal com os seis status, nota de cúpula com os filhos,
+    // projeto, marco, área por membro, tarefa e bloco de tempo.
+    const cupolaId = seedPersonalCupola(source, { userId, now });
+    const statusId = String(
+      source.sqlite
+        .prepare('SELECT id FROM project_statuses WHERE cupola_id = ? ORDER BY position LIMIT 1')
+        .pluck()
+        .get(cupolaId),
+    );
+    const lifeAreaId = '018f0000-0000-7000-8000-0000000000a0';
+    const fileId = '018f0000-0000-7000-8000-0000000000a1';
+    const pageId = '018f0000-0000-7000-8000-0000000000a2';
+    const calendarId = '018f0000-0000-7000-8000-0000000000a3';
+    const projectId = '018f0000-0000-7000-8000-0000000000a5';
+    const milestoneId = '018f0000-0000-7000-8000-0000000000a6';
+    const taskId = '018f0000-0000-7000-8000-0000000000a7';
+    const eventId = '018f0000-0000-7000-8000-0000000000a8';
+    source.sqlite
+      .prepare(
+        `INSERT INTO life_areas (id, user_id, created_at, updated_at, name, position)
+         VALUES (?, ?, ?, ?, 'Casa', 0)`,
+      )
+      .run(lifeAreaId, userId, now, now);
+    source.sqlite
+      .prepare(
+        `INSERT INTO files
+           (id, user_id, created_at, updated_at, storage_key, sha256, mime, size, original_name)
+         VALUES (?, ?, ?, ?, 'k1', 'h1', 'image/png', 100, 'capa.png')`,
+      )
+      .run(fileId, userId, now, now);
+    source.sqlite
+      .prepare(
+        `INSERT INTO pages
+           (id, user_id, created_at, updated_at, title, title_key, cover_file_id, cupola_id)
+         VALUES (?, ?, ?, ?, 'Reforma', 'reforma', ?, ?)`,
+      )
+      .run(pageId, userId, now, now, fileId, cupolaId);
+    source.sqlite
+      .prepare(
+        `INSERT INTO page_contents
+           (id, user_id, created_at, updated_at, page_id, content_json, content_text,
+            content_bytes, content_hash, revision)
+         VALUES (?, ?, ?, ?, ?, '{"type":"doc"}', 'texto', 5, 'hash-1', 1)`,
+      )
+      .run('018f0000-0000-7000-8000-0000000000a9', userId, now, now, pageId);
+    source.sqlite
+      .prepare(
+        `INSERT INTO page_versions
+           (id, user_id, created_at, updated_at, page_id, title, content_json, kind, actor_type,
+            revision, size)
+         VALUES (?, ?, ?, ?, ?, 'Reforma', '{"type":"doc"}', 'auto', 'user', 1, 5)`,
+      )
+      .run('018f0000-0000-7000-8000-0000000000aa', userId, now, now, pageId);
+    source.sqlite
+      .prepare(
+        `INSERT INTO attachments (id, user_id, created_at, updated_at, file_id, entity_type, entity_id)
+         VALUES (?, ?, ?, ?, ?, 'page', ?)`,
+      )
+      .run('018f0000-0000-7000-8000-0000000000ab', userId, now, now, fileId, pageId);
+    source.sqlite
+      .prepare(
+        `INSERT INTO taggings (id, user_id, created_at, updated_at, tag_id, entity_type, entity_id)
+         VALUES (?, ?, ?, ?, (SELECT id FROM tags WHERE user_id = ? AND name_key = 'casa'),
+                 'page', ?)`,
+      )
+      .run('018f0000-0000-7000-8000-0000000000ac', userId, now, now, userId, pageId);
+    source.sqlite
+      .prepare(
+        `INSERT INTO links
+           (id, user_id, created_at, updated_at, source_type, source_id, target_type, target_id,
+            relation)
+         VALUES (?, ?, ?, ?, 'page', ?, 'tag', (SELECT id FROM tags WHERE user_id = ? AND name_key = 'casa'), 'related')`,
+      )
+      .run('018f0000-0000-7000-8000-0000000000ad', userId, now, now, pageId, userId);
+    source.sqlite
+      .prepare(
+        `INSERT INTO projects
+           (id, user_id, created_at, updated_at, cupola_id, status_id, name, palette, page_id,
+            remind_enabled, manual_progress, revision)
+         VALUES (?, ?, ?, ?, ?, ?, 'Reforma da cozinha', 'amber', ?, 1, 40, 2)`,
+      )
+      .run(projectId, userId, now, now, cupolaId, statusId, pageId);
+    source.sqlite
+      .prepare(
+        `INSERT INTO project_milestones
+           (id, user_id, created_at, updated_at, project_id, title, day, revision)
+         VALUES (?, ?, ?, ?, ?, 'Demolição', '2026-12-01', 3)`,
+      )
+      .run(milestoneId, userId, now, now, projectId);
+    source.sqlite
+      .prepare(
+        `INSERT INTO project_member_areas
+           (id, user_id, created_at, updated_at, project_id, life_area_id, revision)
+         VALUES (?, ?, ?, ?, ?, ?, 1)`,
+      )
+      .run('018f0000-0000-7000-8000-0000000000ae', userId, now, now, projectId, lifeAreaId);
+    source.sqlite
+      .prepare(
+        `INSERT INTO tasks
+           (id, user_id, created_at, updated_at, title, status, project_id, milestone_id, position,
+            revision, due_key, priority_rank)
+         VALUES (?, ?, ?, ?, 'Quebrar azulejo', 'open', ?, ?, 0, 1, 8000000000000000, 0)`,
+      )
+      .run(taskId, userId, now, now, projectId, milestoneId);
+    source.sqlite
+      .prepare(
+        `INSERT INTO calendars (id, user_id, created_at, updated_at, name, palette)
+         VALUES (?, ?, ?, ?, 'Pessoal', 'blue')`,
+      )
+      .run(calendarId, userId, now, now);
+    source.sqlite
+      .prepare(
+        `INSERT INTO events
+           (id, user_id, created_at, updated_at, calendar_id, title, start_at, end_at, time_zone,
+            task_id, task_occurrence_at)
+         VALUES (?, ?, ?, ?, ?, 'Bloco', ?, ?, 'America/Sao_Paulo', ?, NULL)`,
+      )
+      .run(eventId, userId, now, now, calendarId, now, now + 1_800_000, taskId);
+
     const tables = listTables(source);
     const dump = new Map(tables.map((table) => [table, dumpTable(source, table)]));
     expect(dump.get('users')).toHaveLength(1);
     expect(dump.get('tags')).toHaveLength(2);
     expect(dump.get('settings')?.[0]?.['value_json']).toBe('{"theme":"dark"}');
+    // Tabelas novas e os filhos da nota de cúpula saem no despejo.
+    expect(dump.get('cupolas')).toHaveLength(1);
+    expect(dump.get('cupola_members')).toHaveLength(1);
+    expect(dump.get('project_statuses')).toHaveLength(6);
+    expect(dump.get('projects')).toHaveLength(1);
+    expect(dump.get('project_milestones')).toHaveLength(1);
+    expect(dump.get('project_member_areas')).toHaveLength(1);
+    expect(dump.get('page_contents')).toHaveLength(1);
+    expect(dump.get('page_versions')).toHaveLength(1);
+    expect(dump.get('attachments')).toHaveLength(1);
+    expect(dump.get('links')).toHaveLength(1);
+    expect(dump.get('taggings')).toHaveLength(1);
+    expect(dump.get('files')).toHaveLength(1);
+    // Exportar/importar não cria sessão: quem restaura entra do mesmo jeito.
+    expect(dump.get('sessions')).toEqual([]);
     // O resultado precisa caber em JSON sem perda.
     expect(JSON.parse(JSON.stringify(Object.fromEntries(dump)))).toEqual(Object.fromEntries(dump));
 

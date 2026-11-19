@@ -5,6 +5,8 @@ import { baseColumns } from './base.ts';
 import { enumCheck, notDeletedSql } from './columns.ts';
 import { lifeAreas } from './relations.ts';
 import { pages } from './notes.ts';
+import { PALETTES } from './palettes.ts';
+import { projectMilestones, projects } from './projects.ts';
 
 /**
  * Sentinela de ordenação das tarefas sem data: ficam no fim de todas as listas. É o
@@ -13,16 +15,7 @@ import { pages } from './notes.ts';
 export const TASK_UNDATED_DUE_KEY = 8_000_000_000_000_000;
 
 /** Paletas do design system (fase 2, 2.3). O front aplica `data-area="<paleta>"`. */
-export const CALENDAR_PALETTES = [
-  'blue',
-  'amber',
-  'orange',
-  'green',
-  'violet',
-  'red',
-  'teal',
-  'magenta',
-] as const;
+export const CALENDAR_PALETTES = PALETTES;
 export type CalendarPalette = (typeof CALENDAR_PALETTES)[number];
 
 /** Quem manda no registro: o app (`local`) ou o Google (fase 3). */
@@ -104,6 +97,11 @@ export const events = sqliteTable(
     externalUpdatedAt: integer('external_updated_at'),
     // Fase 3 (2.5 e 2.7): hash do conteúdo enviável; decide "precisa enviar?" e corta o laço.
     googleSyncHash: text('google_sync_hash'),
+    // Fase 6 (3.2): bloco de tempo ligado à tarefa. Só a rota de bloco preenche; o
+    // `POST /events` genérico nunca aceita `taskId` (2.7).
+    taskId: text('task_id').references(() => tasks.id),
+    /** Ocorrência da tarefa no momento da criação do bloco (`due_at` ou meia-noite local). */
+    taskOccurrenceAt: integer('task_occurrence_at'),
   },
   (t) => [
     // Faixa e ordenação do feed: um único caminho de índice para `start_at`.
@@ -121,6 +119,10 @@ export const events = sqliteTable(
     uniqueIndex('events_google_uq')
       .on(t.userId, t.calendarId, t.googleEventId)
       .where(sql`"google_event_id" is not null and "deleted_at" is null`),
+    // Fase 6 (3.2): blocos de uma tarefa, por dono.
+    index('events_task_idx')
+      .on(t.userId, t.taskId)
+      .where(sql`"task_id" is not null and "deleted_at" is null`),
     enumCheck('events_status_ck', 'status', EVENT_STATUSES),
     enumCheck('events_origin_ck', 'origin', AGENDA_ORIGINS),
   ],
@@ -171,7 +173,9 @@ export const eventExceptions = sqliteTable(
 
 /**
  * Tarefa (2.4). No máximo um entre `due_at` e `due_date` é preenchido — invariante
- * do serviço, não do banco. `project_id` fica reservado para a fase 6, sem FK.
+ * do serviço, não do banco. Fase 6 (3.2): `project_id` deixa de ser texto sem FK e
+ * aponta para `projects`; `milestone_id` aponta para `project_milestones` e só existe
+ * com projeto. A `0013` reconstrói a tabela para ganhar as FKs.
  *
  * `due_key` e `priority_rank` são **chaves de ordenação materializadas** (REV-2-05): o
  * serviço as preenche na escrita e a lista ordena e pagina por colunas simples, que um
@@ -201,7 +205,9 @@ export const tasks = sqliteTable(
     position: integer('position').notNull().default(0),
     pageId: text('page_id').references(() => pages.id),
     lifeAreaId: text('life_area_id').references(() => lifeAreas.id),
-    projectId: text('project_id'),
+    projectId: text('project_id').references(() => projects.id),
+    // O marco é do mesmo projeto; a coerência fica no serviço (2.6).
+    milestoneId: text('milestone_id').references(() => projectMilestones.id),
     revision: integer('revision').notNull().default(1),
   },
   (t) => [
@@ -223,6 +229,10 @@ export const tasks = sqliteTable(
       .where(sql`"page_id" is not null and "deleted_at" is null`),
     index('tasks_project_idx')
       .on(t.userId, t.projectId)
+      .where(sql`"project_id" is not null and "deleted_at" is null`),
+    // Fase 6 (3.2): ordem dentro do grupo `(projeto, marco)`.
+    index('tasks_project_order_idx')
+      .on(t.projectId, t.milestoneId, t.position, t.id)
       .where(sql`"project_id" is not null and "deleted_at" is null`),
     enumCheck('tasks_priority_ck', 'priority', TASK_PRIORITIES),
     enumCheck('tasks_status_ck', 'status', TASK_STATUSES),

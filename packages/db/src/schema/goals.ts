@@ -12,6 +12,7 @@ import { baseColumns } from './base.ts';
 import { enumCheck, notDeletedSql } from './columns.ts';
 import { lifeAreas } from './relations.ts';
 import { pages } from './notes.ts';
+import { projects } from './projects.ts';
 
 /**
  * Metas e Hábitos (fase 4, seção 3.1 do contrato). Só tabelas novas: a `0010` não
@@ -33,11 +34,12 @@ export const GOAL_KINDS = ['numeric', 'boolean', 'milestones'] as const;
 export type GoalKind = (typeof GOAL_KINDS)[number];
 
 /**
- * De onde vem o progresso; a fase 6 acrescenta valores por migração (2.6). A fase 5
+ * De onde vem o progresso; a fase 6 acrescenta `project` por migração (2.8). A fase 5
  * acrescentou `finance` (2.7): o `CHECK` fechado da `0010` exigiu reconstruir `goals` na
- * `0011`, porque o SQLite não altera `CHECK` no lugar (3.2).
+ * `0011`, porque o SQLite não altera `CHECK` no lugar (3.2). A fase 6 reconstrói de novo
+ * para aceitar `project` e ganhar `project_id`.
  */
-export const GOAL_SOURCES = ['manual', 'habit', 'finance'] as const;
+export const GOAL_SOURCES = ['manual', 'habit', 'finance', 'project'] as const;
 export type GoalSource = (typeof GOAL_SOURCES)[number];
 
 /** Como uma meta por hábito lê o histórico: soma das quantidades ou dias cumpridos (2.6). */
@@ -136,6 +138,8 @@ export const goals = sqliteTable(
     habitMetric: text('habit_metric', { enum: GOAL_HABIT_METRICS }),
     // Só na fonte `finance` (fase 5, 2.7); a coerência com `source` é do serviço.
     financeMetric: text('finance_metric', { enum: GOAL_FINANCE_METRICS }),
+    // Só na fonte `project` (fase 6, 2.8); a coerência com `source` é do serviço.
+    projectId: text('project_id').references(() => projects.id),
     startDay: text('start_day').notNull(),
     dueDay: text('due_day'),
     completedAt: integer('completed_at'),
@@ -153,6 +157,9 @@ export const goals = sqliteTable(
     index('goals_page_idx')
       .on(t.userId, t.pageId)
       .where(sql`"page_id" is not null and "deleted_at" is null`),
+    index('goals_project_idx')
+      .on(t.userId, t.projectId)
+      .where(sql`"project_id" is not null and "deleted_at" is null`),
     enumCheck('goals_kind_ck', 'kind', GOAL_KINDS),
     enumCheck('goals_source_ck', 'source', GOAL_SOURCES),
   ],

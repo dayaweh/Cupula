@@ -4,6 +4,7 @@ import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 import { baseColumns } from './base.ts';
 import { enumCheck, notDeletedSql } from './columns.ts';
 import type { JsonObject } from './columns.ts';
+import { cupolas } from './cupolas.ts';
 import { files } from './relations.ts';
 
 export const PAGE_VERSION_KINDS = ['auto', 'manual', 'pre_restore'] as const;
@@ -49,6 +50,9 @@ export const pages = sqliteTable(
     inboxedAt: integer('inboxed_at'),
     // Última edição de conteúdo, independente dos metadados ("editado há").
     contentUpdatedAt: integer('content_updated_at'),
+    // Fase 6 (3.2): nulo = página pessoal; preenchido = nota de cúpula, plana e
+    // acessível pelo papel na cúpula. `user_id` continua o dono dos dados.
+    cupolaId: text('cupola_id').references(() => cupolas.id),
   },
   (t) => [
     index('pages_parent_idx').on(t.userId, t.parentId, t.position).where(notDeletedSql),
@@ -65,6 +69,9 @@ export const pages = sqliteTable(
     index('pages_content_updated_idx')
       .on(t.userId, t.contentUpdatedAt, t.id)
       .where(sql`"content_updated_at" is not null and "deleted_at" is null`),
+    index('pages_cupola_idx')
+      .on(t.cupolaId, t.updatedAt)
+      .where(sql`"cupola_id" is not null and "deleted_at" is null`),
   ],
 );
 
