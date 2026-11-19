@@ -2,9 +2,9 @@
 
 Atualizado em 18/11/2026. Este arquivo permite retomar o trabalho em qualquer sessão.
 
-## Estado: fase 5 (Finanças) em andamento
+## Estado: fase 5 (Finanças) concluída; próxima é a fase 6 (Projetos)
 
-Contrato em `docs/contratos/fase-5.md` (decisão 15). Construção pela pista A1 (contratos).
+Contrato em `docs/contratos/fase-5.md` (decisão 15). Fechamento no commit `779aa62`. A fase 6 ainda não tem contrato: o primeiro passo é escrever `docs/contratos/fase-6.md`.
 
 ### Fase 0 (fundação): concluída
 
@@ -79,10 +79,30 @@ Contrato: `docs/contratos/fase-4.md` (commit `815538a`, decisão 14). Arquitetur
 - e2e: `metas-habitos.spec.ts` (critério de pronto inteiro, celular e computador, console sem erro de CSP) e 16 baselines novas em `94-regressao-visual-metas`; 4 baselines da Início regravadas pelo cartão novo. Os servidores do e2e não leem mais as credenciais do Google do `.env` real (FIX-F) e o spec 08 espera o rótulo do sino com retry.
 - Testes no fechamento (17/11/2026): Vitest 219 arquivos / 3 283 testes verdes; e2e 202 passaram, 0 falharam, 114 pulados, em duas rodadas seguidas sem variável especial.
 
-## Próximos passos (fase 5: Finanças)
+### Fase 5 (Finanças): concluída
 
-1. Ler este arquivo, `docs/arquitetura.md` (seções das fases 1 a 4) e `docs/contratos/fase-4.md` como modelo de contrato.
-2. Escrever `docs/contratos/fase-5.md` no mesmo formato, com a seção de integração (decisão 10): a fonte de meta financeira no registro de fontes (I10 da fase 4), o que aparece no calendário (vencimentos) e na Início, áreas da vida, busca, exportação.
+Contrato: `docs/contratos/fase-5.md` (decisão 15). Arquitetura: seção "Finanças (fase 5)" de `docs/arquitetura.md` (divergências contrato × código e limitações), ADR 0013, seção da fase 5 em `SECURITY.md`.
+
+- Banco: migrações `0011_finance` (oito tabelas com os `CHECK` das listas fechadas e a reconstrução de `goals` para a fonte `finance`) e `0012_finance_transactions_indexes` (índice de cobertura da lista, sem tocar em tabela nem em dado), em `packages/db/drizzle/`; `migrate.test.ts` aplica as duas sobre um banco `0010` e confere contagens, ids, revisões e chaves estrangeiras.
+- Dinheiro em centavos inteiros numa moeda só (BRL), com leitor único de reais (`parseBrl`) e teto de valor e de soma; o **mês da fatura** é calculado e gravado na escrita, a parcela conta no mês em que é cobrada e pagar a fatura é uma transferência com teto no que falta pagar.
+- Recorrência materializada: a ocorrência é virtual até o dia, quando o job `finance.materialize` (agendador e abertura do cofre, lote de 500 candidatos com cursor) a transforma em lançamento previsto; pausa vira exceção, pular é idempotente e a assinatura calcula o custo mensal e anual.
+- Orçamento com padrão **versionado** (linha viva e linhas com `deleted_at`, então os meses anteriores mantêm o orçado que tinham), ajuste por mês e alertas de 80 % e 100 % no sino, avaliados na escrita pelos três caminhos que criam despesa (rota, recorrência e importação).
+- Meta financeira pela fonte `finance` do registro da fase 4 (ADR 0012), métricas `balance` e `saved`, contas escolhidas e leitura em lote, com aviso de conta arquivada ou apagada; a tela de meta ganhou a fonte, a métrica e o seletor de contas.
+- Importação CSV/OFX com leitor próprio (sem dependência nova), prévia em memória presa à sessão por 15 minutos, duplicado certo e provável, categoria sugerida e desfazer do lote; exportação com BOM, `;`, decimal vírgula e célula de texto neutralizada.
+- Seis painéis em `finance/reports.ts` (puros): gastos por categoria, receita × despesa, patrimônio, projeção do mês, maiores gastos e fluxo de caixa, cada um com tabela equivalente; a visão geral compõe tudo numa chamada.
+- Integração: vencimentos na agenda e na Agenda de hoje com a fonte "Finanças" ligada por padrão, aviso no sino, meta financeira, painel da nota, busca e paleta, atividade com desfazer e backup/exportação/importação das oito tabelas.
+- Desempenho (`docs/medicoes/fase-5.md`, seção 7, depois das correções): lista de 5 anos p95 18–26 ms (era 58–118; meta 50), visão geral 63–87 ms (era 608–699; meta 150), pior painel 111–138 ms (`top-expenses`, sem folga), saldo da conta 13–15 ms, prévia de 10 000 linhas até 141 ms (meta 2 s) e `materializeDue` de 84–95 s para ~3 s.
+- Segurança (`docs/seguranca/fase-5.md`): 1 alta (importação não ligada ao app), 1 média, 4 baixas, 3 informativos; todos corrigidos, nenhum aceito como risco.
+- Revisão (`docs/revisao/fase-5.md`): 26 achados (2 altas, 12 médias, 12 baixas); 25 corrigidos e REV-5-19 aceito (semeadura preguiçosa das categorias padrão).
+- QA no Chrome (`docs/qa/fase-5.md`): 9 achados (1 alta, 4 médias, 4 baixas), todos corrigidos nos commits `7ce0997` e `444b3f3` e cobertos por teste de tela ou rota; a rodada de QA não foi refeita depois das correções.
+- Bug de fuso achado pelo CI em UTC: a grade do calendário posicionava o evento pelo fuso do processo; corrigido em `eb0dd0a` (plugin de fuso nomeado no FullCalendar e dia da célula pela própria biblioteca) e registrado como QA-2-09 resolvido.
+- e2e: `financas.spec.ts` (critério de pronto inteiro, com anexo, parcelas e fatura, recorrência e sino, orçamento, assinatura, meta, importação e exportação, os seis painéis e console sem erro de CSP) e 24 baselines novas em `95-regressao-visual-financas` (visão geral, lançamentos, fatura, orçamento e relatórios; claro/escuro; 1280 e 360 px).
+- Testes no fechamento (18/11/2026): `npm run typecheck` limpo nos três projetos; `npm run lint` limpo (ESLint e Prettier); Vitest 268 arquivos / 4 303 testes verdes; e2e 246 passaram, 0 falharam, 158 pulados, em duas rodadas seguidas (15,8 min e 16,3 min), sem baseline regravada.
+
+## Próximos passos (fase 6: Projetos)
+
+1. Ler este arquivo, `docs/arquitetura.md` (seções das fases 1 a 5) e `docs/contratos/fase-5.md` como modelo de contrato.
+2. Escrever `docs/contratos/fase-6.md` no mesmo formato, com a seção de integração (decisão 10): as metas por tarefas (decisão 14), a agenda e a Início, as áreas da vida, a busca, a atividade, a exportação e o backup.
 3. Levar as perguntas ao dono, cada uma com recomendação, antes de construir.
 4. Construir em pistas paralelas, depois segurança, revisão, QA no Chrome, correções, e2e e baselines, documentação, resumo ao dono.
 
@@ -92,6 +112,8 @@ Contrato: `docs/contratos/fase-4.md` (commit `815538a`, decisão 14). Arquitetur
 - Modelo: `~\.config\opencode\opencode.json` com `"model": "opencode-go/deepseek-v4.1-flash"`. Não passar `--model` ao Orca (ele recusa).
 - O CLI do OpenCode é o do app Desktop, exposto como `opencode` por `~\.local\bin\opencode.cmd`.
 - Lançar: `"$env:LOCALAPPDATA\Programs\orca\resources\bin\orca.exe" orchestration worker-start --spec-file <arquivo.md> --task-title "<título>" --worktree current --agent opencode --keep-open --json`. Run atual: `run_6f65eff9a480` (ou criar outro com `orchestration run-create`).
+- Quando o coordenador não estiver ligado a um run, rodar `orchestration run-use --id <run>` **antes** do `worker-start`; sem isso o `worker-start` volta `ok:false`.
+- A especificação precisa dizer "não encerre o turno antes do `worker_done`": vários workers paravam sem reportar e deixavam o trabalho pela metade aos olhos do coordenador.
 - Acompanhar: `orchestration check --run <run>`, `orchestration reply --id <msg>`, `orchestration send --to dispatch:<ctx> ...`, `orchestration worker-read --dispatch <ctx> --json`.
 - O CLI do Orca sai com código 255 mesmo quando dá certo; confira o `"ok":true`. No PowerShell 5.1, aspas duplas dentro de `--body` quebram o argumento: aponte para um arquivo de especificação em vez disso.
 - Encerrar cada worker com `orchestration worker-release --dispatch <ctx>` assim que o trabalho dele for aprovado e commitado.
@@ -128,10 +150,10 @@ Contrato: `docs/contratos/fase-4.md` (commit `815538a`, decisão 14). Arquitetur
 13. (16/11/2026) O app do Google fica em "Testando", e não em "In production" como dizia a decisão 12: publicar exige logotipo, página inicial, política de privacidade e domínio, que um app local não tem. O dono é o único usuário de teste; a autorização expira a cada 7 dias e "Reconectar" resolve.
 14. (17/11/2026) Fase 4: aceitas as 6 recomendações da seção 11 de `docs/contratos/fase-4.md` (hábitos na visão Agenda e na Agenda de hoje, escondidos na grade por padrão com a fonte "Hábitos" na barra lateral; registro retroativo em qualquer dia passado desde o início, nunca futuro; sequência pela regra da seção 2.5; meta por hábito com soma das quantidades ou dias cumpridos, sem conversões; Roda da Vida com as áreas da vida do usuário, uma avaliação por mês, editável no mês atual e nos passados; meta por tarefas só na fase 6).
 15. (18/11/2026) Fase 5: aceitas as 9 recomendações da seção 11 de `docs/contratos/fase-5.md` (só BRL, em centavos; recorrência gera lançamento previsto até confirmar, com "efetivar automaticamente" e aviso 2 dias antes; cartão com fechamento/vencimento 1–28, todas as parcelas na compra, pagamento de fatura como transferência, parcial permitido; meta financeira pelo saldo de uma ou mais contas, com opção "só o que entrou desde o início"; investimento sem cotação, saldo atualizado por ajuste; importação CSV e OFX com prévia, duplicados, categoria sugerida e desfazer do lote; orçamento por categoria repetido todo mês com ajuste mensal e alertas em 80 % e 100 %, parcela no mês da fatura; projeção do mês com média dos últimos 3 meses; vencimentos na grade do calendário com a fonte "Finanças"; fase única com a importação como última pista).
+16. (18/11/2026) Repositório privado `dayaweh/Cupula` no GitHub, com o CI (`.github/workflows/ci.yml`) ativo.
 
 ## Depende do dono do produto
 
-- GitHub: o `gh` não está autenticado neste computador. Para criar o repositório privado e ativar o CI, rodar `gh auth login`.
 - Apagar as pastas `C:\localhost` e `C:\127.0.0.1`, criadas por engano durante a auditoria de segurança da fase 0 (cópias cifradas de um backup de teste, sem dados reais).
 - Autorizar (ou não) o `--standalone` no `opencode.cmd` (ver "Como relançar os subagentes").
 - Decidir se a varredura de segredos (`scripts/scan-secrets.mjs`) pode ignorar valores sem aspas que são identificadores em código (hoje cada falso positivo é marcado com `scan-secrets: allow`). O orquestrador não mexe no scanner sem autorização.
@@ -139,7 +161,7 @@ Contrato: `docs/contratos/fase-4.md` (commit `815538a`, decisão 14). Arquitetur
 ## Achados abertos e adiados
 
 - `npm audit`: avisos moderados só em dependências de desenvolvimento (`drizzle-kit`, `minimatch`). Não entram no app em execução.
-- QA-0-04: fuso horário e moeda nas Configurações.
+- QA-0-04 (fuso horário e moeda nas Configurações): o fuso foi resolvido na fase 2 em Configurações › Calendário (`users.timezone`, QA-2-05); a moeda continua fixa em BRL (decisão 15) e o idioma em pt-BR, e os formatadores gerais de `packages/i18n/src/format.ts` seguem no fuso do produto — calendário e Finanças usam o fuso do usuário.
 - Nota perto do teto de 512 KiB salva com p95 ~61 ms (volume de JSON, não validação).
 - Bloco de Anotações com ~790 kB (~242 kB gzip), acima do aviso de 500 kB do Vite; é lazy e não pesa a Tela Inicial.
 - Leitor de tela real (NVDA/VoiceOver) não foi testado; a acessibilidade foi conferida por papéis, nomes e teclado.
@@ -151,11 +173,12 @@ Contrato: `docs/contratos/fase-4.md` (commit `815538a`, decisão 14). Arquitetur
 - `e2e/tests/08-notificacoes` falhou 2 vezes de forma intermitente durante a fase 2 (lê o contador do sino antes da consulta resolver); passou nas rodadas finais. Corrigido na FIX-F da fase 4 (espera o rótulo com retry).
 - Fase 3, limitações aceitas (detalhes em `docs/arquitetura.md`): app do Google em "Testando" (reconectar a cada 7 dias); não dá para mover evento entre calendário local e do Google (o domínio não suporta); `409 duplicate` verificado só no servidor falso; LWW de ocorrência sem fila exigiria interface maior (REV-3-06, segunda metade); risco residual de página dominada por descrição gigante (SEG-3-02); com a conta desconectada, editar evento do espelho deixa envio pendente até reconectar (SEG-3-06).
 - Fase 4, limitações aceitas (detalhes em `docs/arquitetura.md`): tetos respondem `409`, não `400/422` (REV-4-05); `LifeWheelService.get` sem rota (REV-4-22); `completed_at` de meta por hábito gravado na leitura (REV-4-16); importação não confere o tipo do hábito em `habit_logs` (valor de caixa acima de 1 passa até a próxima escrita); detalhe do hábito ainda faz duas chamadas de `stats` e lê a lista de metas para filtrar as ligadas (REV-4-21); comentário de `HabitsService.archive` desatualizado; mudar a meta diária recalcula o passado; o QA no Chrome não refez os roteiros depois das correções (cobertas por teste e pelo e2e); leitor de tela real e larguras de 768–1024 px não medidos.
+- Fase 5, limitações aceitas (detalhes em `docs/arquitetura.md`, `docs/qa/fase-5.md` e `docs/medicoes/fase-5.md`, seção 7.12): categorias padrão semeadas sob demanda (REV-5-19); histórico do padrão de orçamento em linhas com `deleted_at`; busca textual em 5 anos sem índice (~150–212 ms, sem meta); painel de maiores despesas sem índice em `amount_cents`, no fio da meta; custo de atividade por linha no `materializeDue`; patrimônio e fluxo de 365 dias passam com ~1,7× de folga e são os próximos a olhar se o histórico passar de 5 anos; o aviso do sino da recorrência no e2e é semeado pela API (não há rota para disparar os jobs); a tela de resultado da importação só oferece "Importar outro extrato" depois de desfazer o lote (observação de UX); o QA no Chrome não refez os roteiros depois das correções; leitor de tela real, Firefox/Edge e larguras de 768–1024 px não medidos; a cadência real dos jobs não foi esperada por 24 h (rodados na hora pelo canal de QA); o QA não exercitou desfazer a importação, edição de parcela com escopo, ajuste mensal de orçamento, OFX 2.x, CSV com débito/crédito em colunas separadas, exportação filtrada, conta de investimento com ajuste e a métrica "só o que entrou" (parte disso tem teste de rota ou tela).
 - Métodos de serviço sem rota nem tela (REV-1-14): mapeados em `docs/revisao/fase-1.md`, ficam para as fases que os usarem.
 
 ## Próximas fases
 
-5 Finanças · 6 Projetos · 7 Pessoas (CRM) · 8 Viagens · 9 Quadro dos Sonhos · 10 Início, busca, diário, revisão semanal · 11 MCP e chat · 12 Automações e integrações · 13 Módulos extras e insights · 14 Auditoria final, Tauri e documentação.
+6 Projetos · 7 Pessoas (CRM) · 8 Viagens · 9 Quadro dos Sonhos · 10 Início, busca, diário, revisão semanal · 11 MCP e chat · 12 Automações e integrações · 13 Módulos extras e insights · 14 Auditoria final, Tauri e documentação.
 
 ## Ideias futuras
 
