@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { DetailMilestones } from './detail-milestones.tsx';
 import { renderDetailView } from './detail-harness.test-utils.tsx';
@@ -13,7 +13,7 @@ import { renderDetailView } from './detail-harness.test-utils.tsx';
  * não vê nenhum botão de escrita.
  */
 
-function harness(api: FakeApi, projectId: string, canEdit = true) {
+function harness(api: FakeApi, projectId: string, canEdit = true, entry?: string) {
   const milestones = api.projectMilestones
     .filter((item) => item.projectId === projectId && item.deletedAt === null)
     .sort((left, right) => left.day.localeCompare(right.day))
@@ -31,7 +31,7 @@ function harness(api: FakeApi, projectId: string, canEdit = true) {
   }
   return renderDetailView(
     api,
-    `/projetos/${projectId}`,
+    entry ?? `/projetos/${projectId}`,
     <DetailMilestones
       projectId={projectId}
       projectName={api.projects.find((item) => item.id === projectId)?.name ?? ''}
@@ -40,6 +40,21 @@ function harness(api: FakeApi, projectId: string, canEdit = true) {
       canEdit={canEdit}
     />,
   );
+}
+
+function stubScrollIntoView() {
+  const scroll = vi.fn();
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+    configurable: true,
+    writable: true,
+    value: scroll,
+  });
+  return {
+    scroll,
+    restore: () => {
+      Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+    },
+  };
 }
 
 describe('marcos do projeto', () => {
@@ -136,5 +151,40 @@ describe('marcos do projeto', () => {
     expect(screen.queryByRole('button', { name: 'Criar marco' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Editar Demolição' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Apagar Demolição' })).toBeNull();
+  });
+
+  it('dá id ao marco e rola até ele quando a URL tem #marco-<id>', async () => {
+    const { scroll, restore } = stubScrollIntoView();
+    try {
+      const api = new FakeApi();
+      api.now = Date.now();
+      const project = api.addProject('Reforma da cozinha');
+      const milestone = api.addProjectMilestone(project.id, 'Demolição', '2026-12-01');
+      harness(api, project.id, true, `/projetos/${project.id}#marco-${milestone.id}`);
+
+      expect(await screen.findByText('Demolição')).toBeVisible();
+      expect(document.getElementById(`marco-${milestone.id}`)).not.toBeNull();
+      await waitFor(() => {
+        expect(scroll).toHaveBeenCalledTimes(1);
+      });
+    } finally {
+      restore();
+    }
+  });
+
+  it('sem #marco-<id> não mexe na rolagem', async () => {
+    const { scroll, restore } = stubScrollIntoView();
+    try {
+      const api = new FakeApi();
+      api.now = Date.now();
+      const project = api.addProject('Reforma da cozinha');
+      api.addProjectMilestone(project.id, 'Demolição', '2026-12-01');
+      harness(api, project.id);
+
+      expect(await screen.findByText('Demolição')).toBeVisible();
+      expect(scroll).not.toHaveBeenCalled();
+    } finally {
+      restore();
+    }
   });
 });

@@ -122,7 +122,7 @@ export function ProjectDetailPage() {
         </TabsContent>
 
         <TabsContent value="note">
-          <DetailNote project={project} role={role} />
+          <DetailNote project={project} role={project.note?.myRole ?? role} />
         </TabsContent>
       </Tabs>
     </div>

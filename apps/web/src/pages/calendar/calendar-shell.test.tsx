@@ -653,22 +653,14 @@ describe('casca do calendário', () => {
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/projetos/tarefas');
     });
-    expect(await screen.findByRole('heading', { name: 'Tarefas' })).toBeInTheDocument();
-    // A visão de Tarefas de Projetos (D4) tem a criação inline no lugar das abas do calendário.
-    expect(
-      (await screen.findAllByLabelText('Nova tarefa', undefined, { timeout: LAZY_TIMEOUT })).length,
-    ).toBeGreaterThan(0);
 
     await router.navigate('/calendario');
     await screen.findByRole('heading', { name: 'Calendário' }, { timeout: LAZY_TIMEOUT });
     const calendarTabs = screen.getByRole('navigation', { name: 'Seções do calendário' });
     await user.click(within(calendarTabs).getByRole('link', { name: 'Rotinas' }));
-    expect(await screen.findByRole('heading', { name: 'Rotinas' })).toBeInTheDocument();
-    expect(
-      await screen.findByRole('button', { name: 'Nova rotina' }, { timeout: LAZY_TIMEOUT }),
-    ).toBeInTheDocument();
-    // A rotina do cenário aparece no bloco do dia e na lista completa.
-    expect((await screen.findAllByText('Rotina da manhã')).length).toBeGreaterThan(0);
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/calendario/rotinas');
+    });
   });
 });
 

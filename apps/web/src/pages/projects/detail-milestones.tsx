@@ -21,7 +21,8 @@ import {
   useToast,
 } from '@cupula/ui';
 import { CalendarDays, Pencil, Plus, Trash2 } from 'lucide-react';
-import { useState, type SyntheticEvent } from 'react';
+import { useEffect, useState, type SyntheticEvent } from 'react';
+import { useLocation } from 'react-router';
 import { useErrorToast } from '../../api/feedback.ts';
 import {
   useAddProjectMilestone,
@@ -75,11 +76,26 @@ export function DetailMilestones({
   const [errors, setErrors] = useState<MilestoneErrors>({});
   const [editing, setEditing] = useState<ProjectMilestone | null>(null);
   const [deleting, setDeleting] = useState<ProjectMilestone | null>(null);
+  const { hash } = useLocation();
 
   const ordered = [...milestones].sort(
     (left, right) => left.day.localeCompare(right.day) || left.id.localeCompare(right.id),
   );
   const limitReached = ordered.length >= LIMITS.projectMilestones;
+
+  useEffect(() => {
+    const prefix = '#marco-';
+    if (!hash.startsWith(prefix)) return;
+    let milestoneId = hash.slice(prefix.length);
+    try {
+      milestoneId = decodeURIComponent(milestoneId);
+    } catch {
+      return;
+    }
+    const element = document.getElementById(`marco-${milestoneId}`);
+    if (element === null) return;
+    element.scrollIntoView({ block: 'start' });
+  }, [hash, ordered.length]);
 
   const submitNew = (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -181,6 +197,7 @@ export function DetailMilestones({
             return (
               <li
                 key={milestone.id}
+                id={`marco-${milestone.id}`}
                 className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-line bg-surface-2 px-3 py-2"
               >
                 <CalendarDays aria-hidden="true" className="size-4 shrink-0 text-ink-3" />

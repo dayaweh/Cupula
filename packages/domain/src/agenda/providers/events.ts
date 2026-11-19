@@ -1,7 +1,7 @@
 import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, or } from 'drizzle-orm';
 import { AGENDA_LIMITS, CALENDAR_PALETTES } from '@cupula/contracts';
 import type { AgendaOccurrence, AgendaOccurrenceMeta, CalendarPalette } from '@cupula/contracts';
-import { calendars, eventExceptions, events, scoped } from '@cupula/db';
+import { calendars, eventExceptions, events, projects, scoped, tasks } from '@cupula/db';
 import type {
   CalendarEvent as EventRow,
   CupulaDatabase,
@@ -106,11 +106,47 @@ function seriesOf(row: EventRow, exceptions: readonly SeriesException[]): Series
   };
 }
 
+interface BlockMeta {
+  readonly status: 'open' | 'done';
+  readonly projectId: string | null;
+  readonly projectName: string | null;
+  readonly projectPalette: CalendarPalette | null;
+}
+
+function blocksByTask(db: CupulaDatabase, taskIds: readonly string[]): Map<string, BlockMeta> {
+  const result = new Map<string, BlockMeta>();
+  if (taskIds.length === 0) {
+    return result;
+  }
+  const rows = db
+    .select({
+      id: tasks.id,
+      status: tasks.status,
+      projectId: tasks.projectId,
+      projectName: projects.name,
+      projectPalette: projects.palette,
+    })
+    .from(tasks)
+    .leftJoin(projects, eq(projects.id, tasks.projectId))
+    .where(inArray(tasks.id, [...taskIds]))
+    .all();
+  for (const row of rows) {
+    result.set(row.id, {
+      status: row.status === 'done' ? 'done' : 'open',
+      projectId: row.projectId,
+      projectName: row.projectName,
+      projectPalette: row.projectPalette,
+    });
+  }
+  return result;
+}
+
 function occurrenceItem(
   row: EventRow,
   occurrence: Occurrence,
   exception: EventExceptionRow | undefined,
   palettes: ReadonlyMap<string, CalendarPalette>,
+  block: BlockMeta | undefined,
 ): AgendaOccurrence {
   const travelMinutes = exception?.travelMinutes ?? row.travelMinutes;
   const meta: AgendaOccurrenceMeta = {
@@ -125,6 +161,15 @@ function occurrenceItem(
   }
   if (travelMinutes !== null) {
     meta.travelMinutes = travelMinutes;
+  }
+  if (row.taskId !== null && block !== undefined) {
+    meta.taskId = row.taskId;
+    meta.status = block.status;
+    if (block.projectId !== null && block.projectName !== null && block.projectPalette !== null) {
+      meta.projectId = block.projectId;
+      meta.projectName = block.projectName;
+      meta.projectPalette = block.projectPalette;
+    }
   }
   return {
     kind: 'event',
@@ -186,6 +231,10 @@ export function createEventsProvider(core: Core): AgendaProvider {
         rows.map((row) => row.id),
       );
       const palettes = paletteByCalendar(db, ctx.userId);
+      const blocks = blocksByTask(
+        db,
+        rows.flatMap((row) => (row.taskId === null ? [] : [row.taskId])),
+      );
       const limits = defaultRecurrenceLimits(ctx.now());
       const items: AgendaOccurrence[] = [];
       let skipped = 0;
@@ -240,7 +289,15 @@ export function createEventsProvider(core: Core): AgendaProvider {
           if (exception !== undefined && exception.status === 'cancelled') {
             continue;
           }
-          items.push(occurrenceItem(row, occurrence, exception, palettes));
+          items.push(
+            occurrenceItem(
+              row,
+              occurrence,
+              exception,
+              palettes,
+              row.taskId === null ? undefined : blocks.get(row.taskId),
+            ),
+          );
         }
       }
       if (skipped > 0) {

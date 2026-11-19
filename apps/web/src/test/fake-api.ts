@@ -2637,7 +2637,7 @@ export class FakeApi {
       pageId: page.id,
       title: page.title,
       deletedAt: page.deletedAt,
-      myRole: 'owner',
+      myRole: this.#memberRecord(record.cupolaId, FAKE_USER_ID)?.role ?? 'viewer',
     };
   }
 
@@ -5815,14 +5815,16 @@ export class FakeApi {
         return fail(404, 'not_found', 'Página mãe não encontrada.');
       }
       const items = this.pages
-        .filter((page) => page.deletedAt === null && page.parentId === parentId)
+        .filter(
+          (page) => page.deletedAt === null && page.cupolaId === null && page.parentId === parentId,
+        )
         .sort((a, b) => a.position - b.position || a.createdAt - b.createdAt)
         .map((page) => this.#summary(page));
       return ok(paginate(items, query));
     }
     if (route === 'GET /pages/favorites') {
       const items = this.pages
-        .filter((page) => page.deletedAt === null && page.isFavorite)
+        .filter((page) => page.deletedAt === null && page.cupolaId === null && page.isFavorite)
         .sort((a, b) => b.updatedAt - a.updatedAt)
         .map((page) => this.#summary(page));
       return ok(paginate(items, query));
@@ -5830,7 +5832,10 @@ export class FakeApi {
     if (route === 'GET /pages/recent') {
       const limit = Math.max(1, Number(query.get('limit') ?? '20'));
       const items = this.pages
-        .filter((page) => page.deletedAt === null && page.contentUpdatedAt !== null)
+        .filter(
+          (page) =>
+            page.deletedAt === null && page.cupolaId === null && page.contentUpdatedAt !== null,
+        )
         .sort((a, b) => (b.contentUpdatedAt ?? 0) - (a.contentUpdatedAt ?? 0))
         .slice(0, limit)
         .map((page) => this.#summary(page));
@@ -5838,14 +5843,16 @@ export class FakeApi {
     }
     if (route === 'GET /pages/inbox') {
       const items = this.pages
-        .filter((page) => page.deletedAt === null && page.inboxedAt !== null)
+        .filter(
+          (page) => page.deletedAt === null && page.cupolaId === null && page.inboxedAt !== null,
+        )
         .sort((a, b) => (b.inboxedAt ?? 0) - (a.inboxedAt ?? 0))
         .map((page) => this.#summary(page));
       return ok(paginate(items, query));
     }
     if (route === 'GET /pages/trash') {
       const items = this.pages
-        .filter((page) => page.deletedAt !== null)
+        .filter((page) => page.deletedAt !== null && page.cupolaId === null)
         .sort((a, b) => (b.deletedAt ?? 0) - (a.deletedAt ?? 0))
         .map((page) => this.#summary(page));
       return ok(paginate(items, query));
@@ -5857,7 +5864,9 @@ export class FakeApi {
         return ok({ nodes: [], edges: [], truncated: false });
       }
       const aliveIds = new Set(
-        this.pages.filter((page) => page.deletedAt === null).map((page) => page.id),
+        this.pages
+          .filter((page) => page.deletedAt === null && page.cupolaId === null)
+          .map((page) => page.id),
       );
       const allEdges = this.noteLinks.filter(
         (link) =>
@@ -6009,13 +6018,15 @@ export class FakeApi {
     }
 
     if (route === 'DELETE /pages/trash') {
-      const trashed = this.pages.filter((page) => page.deletedAt !== null);
+      const trashed = this.pages.filter(
+        (page) => page.deletedAt !== null && page.cupolaId === null,
+      );
       const idsSet = new Set(trashed.map((page) => page.id));
       const links = this.noteLinks.filter(
         (link) =>
           idsSet.has(link.sourceId) || (link.targetId !== null && idsSet.has(link.targetId)),
       ).length;
-      this.pages = this.pages.filter((page) => page.deletedAt === null);
+      this.pages = this.pages.filter((page) => page.deletedAt === null || page.cupolaId !== null);
       this.pageVersions = this.pageVersions.filter((version) => !idsSet.has(version.pageId));
       this.noteLinks = this.noteLinks.filter(
         (link) =>
@@ -8194,18 +8205,65 @@ export class FakeApi {
       if (beforeId !== null && typeof beforeId !== 'string') {
         return fail(400, 'validation_error', 'Referência inválida.');
       }
+      const milestoneValue = body['milestoneId'];
+      if (
+        milestoneValue !== undefined &&
+        milestoneValue !== null &&
+        typeof milestoneValue !== 'string'
+      ) {
+        return fail(400, 'validation_error', 'Marco inválido.');
+      }
+      const milestoneId = milestoneValue === undefined ? record.milestoneId : milestoneValue;
+      if (milestoneId !== null && record.projectId === null) {
+        return fail(400, 'validation_error', 'Marco só existe com projeto.');
+      }
+      if (
+        milestoneId !== null &&
+        !this.#milestonesOf(record.projectId ?? '').some((item) => item.id === milestoneId)
+      ) {
+        return fail(404, 'not_found', 'Marco não encontrado.');
+      }
+      if (beforeId === record.id) {
+        return fail(400, 'validation_error', 'A tarefa não pode ir antes dela mesma.');
+      }
+      const inTargetGroup = (item: FakeTaskRecord): boolean =>
+        item.parentId === record.parentId &&
+        item.projectId === record.projectId &&
+        item.milestoneId === milestoneId;
       const siblings = this.tasks
+        .filter((item) => item.deletedAt === null && item.id !== record.id && inTargetGroup(item))
+        .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
+      let index = siblings.length;
+      if (beforeId !== null) {
+        const before = this.#aliveTask(beforeId);
+        if (before === undefined) {
+          return fail(404, 'not_found', 'Tarefa de referência não encontrada.');
+        }
+        if (!inTargetGroup(before)) {
+          return fail(400, 'validation_error', 'As duas tarefas precisam estar na mesma lista.');
+        }
+        index = siblings.findIndex((item) => item.id === beforeId);
+        if (index < 0) return fail(404, 'not_found', 'Tarefa de referência não encontrada.');
+      }
+      const groupChanged = record.milestoneId !== milestoneId;
+      const previousGroup = [...this.tasks]
         .filter(
           (item) =>
-            item.deletedAt === null && item.id !== record.id && item.parentId === record.parentId,
+            item.deletedAt === null &&
+            item.id !== record.id &&
+            item.parentId === record.parentId &&
+            item.projectId === record.projectId &&
+            item.milestoneId === record.milestoneId,
         )
         .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
-      const index =
-        beforeId === null ? siblings.length : siblings.findIndex((item) => item.id === beforeId);
-      if (index < 0) return fail(404, 'not_found', 'Tarefa de referência não encontrada.');
       siblings.splice(index, 0, record);
       for (const [position, item] of siblings.entries()) item.position = position;
+      record.milestoneId = milestoneId;
+      record.revision += 1;
       record.updatedAt = this.now;
+      if (groupChanged) {
+        for (const [position, item] of previousGroup.entries()) item.position = position;
+      }
       return ok(this.#taskSummary(record));
     }
 

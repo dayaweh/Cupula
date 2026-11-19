@@ -172,10 +172,10 @@ describe('cliente de Tarefas: escritas', () => {
     const dois = api.addTask('Dois', { dueDate: '2026-11-13' });
     const tres = api.addTask('Três', { dueDate: '2026-11-13' });
 
-    await moveTask(tres.id, { beforeId: um.id, baseRevision: 1 });
+    const moved = await moveTask(tres.id, { beforeId: um.id, baseRevision: 1 });
     expect(titles((await listTasks({ view: 'today' })).items)).toEqual(['Três', 'Um', 'Dois']);
 
-    await moveTask(tres.id, { beforeId: null, baseRevision: 1 });
+    await moveTask(tres.id, { beforeId: null, baseRevision: moved.revision });
     expect(titles((await listTasks({ view: 'today' })).items)).toEqual(['Um', 'Dois', 'Três']);
     expect(dois.position).toBe(1);
   });

@@ -2055,3 +2055,154 @@ describe('fake-api: fatura e patrimônio como o servidor (REV-5-16 a 18)', () =>
     ]);
   });
 });
+
+describe('fake-api: mover tarefa no grupo (parent, projeto, marco) (fase 6, 2.6)', () => {
+  it('troca de marco, insere antes da referência e fecha o buraco no grupo antigo', async () => {
+    const api = new FakeApi().install();
+    const project = api.addProject('Reforma da cozinha');
+    const demolicao = api.addProjectMilestone(project.id, 'Demolição', '2026-12-01');
+    const instalacao = api.addProjectMilestone(project.id, 'Instalação', '2026-12-20');
+    const first = api.addTask('Quebrar azulejo', {
+      projectId: project.id,
+      milestoneId: demolicao.id,
+    });
+    const second = api.addTask('Tirar armário', {
+      projectId: project.id,
+      milestoneId: demolicao.id,
+    });
+    const target = api.addTask('Ligar a tomada', {
+      projectId: project.id,
+      milestoneId: instalacao.id,
+    });
+
+    const response = await request('POST', `/tasks/${first.id}/move`, {
+      baseRevision: first.revision,
+      beforeId: target.id,
+      milestoneId: instalacao.id,
+    });
+    expect(response.status).toBe(200);
+    const moved = (await response.json()) as { milestoneId: string; revision: number };
+    expect(moved.milestoneId).toBe(instalacao.id);
+    expect(moved.revision).toBe(first.revision + 1);
+
+    const oldGroup = await request('GET', `/projects/${project.id}/tasks`);
+    const groups = (await oldGroup.json()) as {
+      groups: { milestone: { id: string } | null; tasks: { id: string; position: number }[] }[];
+    };
+    const demolicaoTasks =
+      groups.groups.find((group) => group.milestone?.id === demolicao.id)?.tasks ?? [];
+    const instalacaoTasks =
+      groups.groups.find((group) => group.milestone?.id === instalacao.id)?.tasks ?? [];
+    expect(demolicaoTasks.map((task) => [task.id, task.position])).toEqual([[second.id, 0]]);
+    expect(instalacaoTasks.map((task) => task.id)).toEqual([first.id, target.id]);
+    expect(instalacaoTasks.map((task) => task.position)).toEqual([0, 1]);
+  });
+
+  it('recusa referência que está em outro grupo e marco sem projeto', async () => {
+    const api = new FakeApi().install();
+    const project = api.addProject('Reforma da cozinha');
+    const demolicao = api.addProjectMilestone(project.id, 'Demolição', '2026-12-01');
+    const instalacao = api.addProjectMilestone(project.id, 'Instalação', '2026-12-20');
+    const first = api.addTask('Quebrar azulejo', {
+      projectId: project.id,
+      milestoneId: demolicao.id,
+    });
+    const sibling = api.addTask('Tirar armário', {
+      projectId: project.id,
+      milestoneId: demolicao.id,
+    });
+
+    const wrongGroup = await request('POST', `/tasks/${first.id}/move`, {
+      baseRevision: first.revision,
+      beforeId: sibling.id,
+      milestoneId: instalacao.id,
+    });
+    expect(wrongGroup.status).toBe(400);
+
+    const loose = api.addTask('Lavar roupa');
+    const noProject = await request('POST', `/tasks/${loose.id}/move`, {
+      baseRevision: loose.revision,
+      beforeId: null,
+      milestoneId: instalacao.id,
+    });
+    expect(noProject.status).toBe(400);
+  });
+});
+
+describe('fake-api: listas pessoais escondem nota de cúpula (fase 6, 4.5)', () => {
+  it('a árvore, favoritos, recentes, caixa de entrada e lixeira só trazem páginas pessoais', async () => {
+    const api = new FakeApi().install();
+    const cupola = api.addCupola('Casa');
+    const personal = api.addPage('Ideias');
+    api.addPage('Favorita', { favorite: true });
+    const favorite = api.pages.find((page) => page.title === 'Favorita');
+    if (favorite === undefined) throw new Error('Página favorita ausente.');
+    favorite.contentUpdatedAt = api.now;
+    api.addPage('Caixa', { inbox: true });
+    const trashed = api.addPage('Lixo');
+    const trashedRecord = api.pages.find((page) => page.id === trashed.id);
+    if (trashedRecord === undefined) throw new Error('Página da lixeira ausente.');
+    trashedRecord.deletedAt = api.now;
+
+    const note = api.addPage('Nota do projeto');
+    const noteRecord = api.pages.find((page) => page.id === note.id);
+    if (noteRecord === undefined) throw new Error('Nota do projeto ausente.');
+    noteRecord.cupolaId = cupola.id;
+    noteRecord.isFavorite = true;
+    noteRecord.inboxedAt = api.now;
+    noteRecord.contentUpdatedAt = api.now;
+
+    const tree = (await (await request('GET', '/pages')).json()) as {
+      items: { id: string }[];
+    };
+    expect(tree.items.map((item) => item.id)).not.toContain(note.id);
+    expect(tree.items.map((item) => item.id)).toContain(personal.id);
+
+    const favorites = (await (await request('GET', '/pages/favorites')).json()) as {
+      items: { id: string; title: string }[];
+    };
+    expect(favorites.items.map((item) => item.title)).toEqual(['Favorita']);
+
+    const recent = (await (await request('GET', '/pages/recent')).json()) as {
+      items: { id: string; title: string }[];
+    };
+    expect(recent.items.map((item) => item.title)).not.toContain('Nota do projeto');
+
+    const inbox = (await (await request('GET', '/pages/inbox')).json()) as {
+      items: { id: string; title: string }[];
+    };
+    expect(inbox.items.map((item) => item.title)).toEqual(['Caixa']);
+
+    const trash = (await (await request('GET', '/pages/trash')).json()) as {
+      items: { id: string }[];
+    };
+    expect(trash.items.map((item) => item.id)).toEqual([trashed.id]);
+  });
+
+  it('o detalhe do projeto devolve o papel real na cúpula, não owner fixo', async () => {
+    const api = new FakeApi().install();
+    const cupola = api.addCupola('Casa');
+    const page = api.addPage('Nota da reforma');
+    const noteRecord = api.pages.find((item) => item.id === page.id);
+    if (noteRecord === undefined) throw new Error('Nota ausente.');
+    noteRecord.cupolaId = cupola.id;
+    const project = api.addProject('Reforma da cozinha', {
+      cupolaId: cupola.id,
+      pageId: page.id,
+    });
+    const member = api.cupolaMembers.find((item) => item.cupolaId === cupola.id);
+    if (member === undefined) throw new Error('Membro ausente.');
+
+    member.role = 'editor';
+    const asEditor = (await (await request('GET', `/projects/${project.id}`)).json()) as {
+      note: { myRole: string } | null;
+    };
+    expect(asEditor.note?.myRole).toBe('editor');
+
+    member.role = 'viewer';
+    const asViewer = (await (await request('GET', `/projects/${project.id}`)).json()) as {
+      note: { myRole: string } | null;
+    };
+    expect(asViewer.note?.myRole).toBe('viewer');
+  });
+});
