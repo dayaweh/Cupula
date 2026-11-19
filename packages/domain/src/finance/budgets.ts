@@ -206,8 +206,10 @@ export function crossedThreshold(
  * Painel do orçamento do mês (2.6): uma linha por categoria com orçado efetivo, com o gasto
  * das subcategorias somado na mãe, progresso e limiar. Orçamento definido numa subcategoria
  * usa o gasto dela mesma (não herda o da mãe, e a mãe não conta a filha duas vezes). A ordem
- * é por nome (pt-BR), estável por identificador; os totais somam só as categorias com
- * orçamento.
+ * é por nome (pt-BR), estável por identificador. Os totais somam cada linha **uma vez**: a
+ * filha orçada que já está dentro de uma mãe orçada não entra no total, porque o gasto dela já
+ * está no da mãe (`spent`); o orçado dela também não, senão o painel diria que o orçamento do
+ * mês é maior do que o que a pessoa definiu para a árvore.
  */
 export function budgetMonth(input: {
   readonly month: string;
@@ -256,7 +258,15 @@ export function budgetMonth(input: {
 
   let totalBudgetCents = 0;
   let totalSpentCents = 0;
+  const budgeted = new Set(items.map((item) => item.categoryId));
   for (const item of items) {
+    // A filha orçada dentro de uma mãe orçada já está no total pela mãe: o gasto da mãe
+    // inclui o dela e o orçado da filha é um recorte do mesmo dinheiro. Somar as duas linhas
+    // contava o gasto duas vezes (200 + 200) e inflava o orçado (1.000 + 300).
+    const category = byId.get(item.categoryId);
+    if (category !== undefined && category.parentId !== null && budgeted.has(category.parentId)) {
+      continue;
+    }
     totalBudgetCents = addCents(totalBudgetCents, item.budgetCents);
     totalSpentCents = addCents(totalSpentCents, item.spentCents);
   }

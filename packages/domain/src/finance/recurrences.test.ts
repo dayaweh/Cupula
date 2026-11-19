@@ -75,6 +75,92 @@ describe('recorrências: occurrences', () => {
       expected: ['2026-01-31', '2026-03-31', '2026-05-31'],
     },
     {
+      name: 'mensal no dia 30 cai no último dia de fevereiro',
+      input: series({ rrule: 'FREQ=MONTHLY;BYMONTHDAY=30', startDay: '2026-01-30' }),
+      from: '2026-01-01',
+      to: '2026-04-30',
+      expected: ['2026-01-30', '2026-02-28', '2026-03-30', '2026-04-30'],
+    },
+    {
+      name: 'mensal sem BYMONTHDAY começando no dia 30 também cai no último dia',
+      input: series({ rrule: 'FREQ=MONTHLY', startDay: '2026-01-30' }),
+      from: '2026-01-01',
+      to: '2026-04-30',
+      expected: ['2026-01-30', '2026-02-28', '2026-03-30', '2026-04-30'],
+    },
+    {
+      name: 'mensal no dia 29 cai no dia 28 de fevereiro comum e no 29 de bissexto',
+      input: series({ rrule: 'FREQ=MONTHLY;BYMONTHDAY=29', startDay: '2027-01-29' }),
+      from: '2027-01-01',
+      to: '2028-03-31',
+      expected: [
+        '2027-01-29',
+        '2027-02-28',
+        '2027-03-29',
+        '2027-04-29',
+        '2027-05-29',
+        '2027-06-29',
+        '2027-07-29',
+        '2027-08-29',
+        '2027-09-29',
+        '2027-10-29',
+        '2027-11-29',
+        '2027-12-29',
+        '2028-01-29',
+        '2028-02-29',
+        '2028-03-29',
+      ],
+    },
+    {
+      name: 'mensal no dia 30 não duplica a ocorrência de fevereiro',
+      input: series({ rrule: 'FREQ=MONTHLY;BYMONTHDAY=30', startDay: '2026-01-30' }),
+      from: '2026-01-01',
+      to: '2027-12-31',
+      expected: [
+        '2026-01-30',
+        '2026-02-28',
+        '2026-03-30',
+        '2026-04-30',
+        '2026-05-30',
+        '2026-06-30',
+        '2026-07-30',
+        '2026-08-30',
+        '2026-09-30',
+        '2026-10-30',
+        '2026-11-30',
+        '2026-12-30',
+        '2027-01-30',
+        '2027-02-28',
+        '2027-03-30',
+        '2027-04-30',
+        '2027-05-30',
+        '2027-06-30',
+        '2027-07-30',
+        '2027-08-30',
+        '2027-09-30',
+        '2027-10-30',
+        '2027-11-30',
+        '2027-12-30',
+      ],
+    },
+    {
+      name: 'anual em 29 de fevereiro cai no dia 28 do ano comum',
+      input: series({ rrule: 'FREQ=YEARLY', startDay: '2024-02-29' }),
+      from: '2024-01-01',
+      to: '2028-12-31',
+      expected: ['2024-02-29', '2025-02-28', '2026-02-28', '2027-02-28', '2028-02-29'],
+    },
+    {
+      name: 'anual em 29 de fevereiro com BYMONTHDAY e BYMONTH explícitos',
+      input: series({
+        rrule: 'FREQ=YEARLY;BYMONTHDAY=29;BYMONTH=2',
+        startDay: '2024-02-29',
+      }),
+      from: '2024-01-01',
+      to: '2027-12-31',
+      expected: ['2024-02-29', '2025-02-28', '2026-02-28', '2027-02-28'],
+    },
+    {
       name: 'anual na virada do ano',
       input: series({ rrule: 'FREQ=YEARLY', startDay: '2026-12-31' }),
       from: '2026-01-01',
@@ -145,6 +231,14 @@ describe('recorrências: occurrences', () => {
   it('respeita o teto de ocorrências da janela', () => {
     const weekly = series({ rrule: 'FREQ=WEEKLY', startDay: '2026-01-05' });
     expect(occurrences(weekly, '2026-01-01', '2026-12-31', 3)).toHaveLength(3);
+  });
+
+  it('o candidato do fim do mês não consome o teto de ocorrências de uma série longa', () => {
+    const long = series({ rrule: 'FREQ=MONTHLY;BYMONTHDAY=30', startDay: '2000-01-30' });
+    // 27 anos × 12 meses; com 2 candidatos por mês de 31 dias, o teto de 400 candidatos
+    // do motor cortaria a série no meio se o expansor fosse chamado uma vez só.
+    expect(occurrences(long, '2000-01-01', '2026-12-31')).toHaveLength(27 * 12);
+    expect(occurrences(long, '2000-01-01', '2026-12-31', 100)).toHaveLength(100);
   });
 
   const invalid: readonly { readonly name: string; readonly input: FinanceRecurrenceSeries }[] = [
@@ -224,6 +318,24 @@ describe('recorrências: nextOccurrence', () => {
       input: series({ rrule: 'FREQ=MONTHLY;COUNT=2;BYMONTHDAY=5' }),
       after: '2026-02-05',
       expected: null,
+    },
+    {
+      name: 'mensal no dia 30 tem a próxima em fevereiro no último dia',
+      input: series({ rrule: 'FREQ=MONTHLY;BYMONTHDAY=30', startDay: '2026-01-30' }),
+      after: '2026-01-30',
+      expected: '2026-02-28',
+    },
+    {
+      name: 'mensal no dia 30 volta ao dia 30 depois de fevereiro',
+      input: series({ rrule: 'FREQ=MONTHLY;BYMONTHDAY=30', startDay: '2026-01-30' }),
+      after: '2026-02-28',
+      expected: '2026-03-30',
+    },
+    {
+      name: 'anual em 29 de fevereiro tem a próxima em 28 no ano comum',
+      input: series({ rrule: 'FREQ=YEARLY', startDay: '2024-02-29' }),
+      after: '2024-02-29',
+      expected: '2025-02-28',
     },
   ];
 
@@ -335,6 +447,14 @@ describe('recorrências: reminderDays', () => {
     ).toEqual([
       { remindDay: '2026-01-03', occurrenceDay: '2026-01-05' },
       { remindDay: '2026-03-03', occurrenceDay: '2026-03-05' },
+    ]);
+  });
+
+  it('aviso de fevereiro de uma recorrência do dia 30', () => {
+    const dayThirty = series({ rrule: 'FREQ=MONTHLY;BYMONTHDAY=30', startDay: '2026-01-30' });
+    expect(reminderDays(dayThirty, '2026-01-01', '2026-02-28', 2)).toEqual([
+      { remindDay: '2026-01-28', occurrenceDay: '2026-01-30' },
+      { remindDay: '2026-02-26', occurrenceDay: '2026-02-28' },
     ]);
   });
 

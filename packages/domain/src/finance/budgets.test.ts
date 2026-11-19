@@ -326,6 +326,47 @@ describe('orçamento: budgetMonth', () => {
     ]);
   });
 
+  it('o total não conta duas vezes a subcategoria que já está dentro da mãe orçada', () => {
+    // Alimentação R$ 1.000 e Restaurantes R$ 300; R$ 200 gastos em restaurantes.
+    const withChild: readonly BudgetRule[] = [
+      { categoryId: 'food', month: null, startMonth: '2026-01', amountCents: 100_000 },
+      { categoryId: 'market', month: null, startMonth: '2026-01', amountCents: 30_000 },
+    ];
+    const month = budgetMonth({
+      month: '2026-01',
+      categories,
+      rules: withChild,
+      totals: [{ categoryId: 'market', totalCents: 20_000 }],
+    });
+
+    // Cada linha continua mostrando o próprio gasto: o da mãe já inclui a filha.
+    expect(month.items).toMatchObject([
+      { categoryId: 'food', budgetCents: 100_000, spentCents: 20_000 },
+      { categoryId: 'market', budgetCents: 30_000, spentCents: 20_000 },
+    ]);
+    // Nos totais, a filha que já está dentro da mãe não soma de novo.
+    expect(month.totalBudgetCents).toBe(100_000);
+    expect(month.totalSpentCents).toBe(20_000);
+  });
+
+  it('a filha orçada conta no total quando a mãe não tem orçamento', () => {
+    const childOnly: readonly BudgetRule[] = [
+      { categoryId: 'market', month: null, startMonth: '2026-01', amountCents: 30_000 },
+      { categoryId: 'fuel', month: null, startMonth: '2026-01', amountCents: 10_000 },
+    ];
+    const month = budgetMonth({
+      month: '2026-01',
+      categories,
+      rules: childOnly,
+      totals: [
+        { categoryId: 'market', totalCents: 20_000 },
+        { categoryId: 'transport', totalCents: 5_000 },
+      ],
+    });
+    expect(month.totalBudgetCents).toBe(40_000);
+    expect(month.totalSpentCents).toBe(20_000);
+  });
+
   it('categoria sem regra no mês não entra', () => {
     const month = budgetMonth({ month: '2025-12', categories, rules, totals });
     expect(month.items).toEqual([]);

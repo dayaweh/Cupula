@@ -90,7 +90,22 @@ describe('S4 — fuso IANA de 6.2', () => {
     expect(timeZoneSchema.safeParse('UTC').success).toBe(true);
   });
 
-  it('recusa caminho, nome fora da lista, vazio, texto longo e deslocamento', () => {
+  it('aceita nomes IANA válidos que o Node não lista em supportedValuesOf', () => {
+    // A lista do Node só traz os canônicos do ICU; os nomes que Firefox, Safari e o
+    // Google mandam precisam passar, porque o `Intl.DateTimeFormat` do processo os resolve.
+    for (const zone of [
+      'Asia/Kolkata',
+      'Europe/Kyiv',
+      'America/Argentina/Buenos_Aires',
+      'Etc/UTC',
+      'Asia/Calcutta',
+      'Europe/Kiev',
+    ]) {
+      expect(timeZoneSchema.safeParse(zone).success).toBe(true);
+    }
+  });
+
+  it('recusa caminho, nome inventado, vazio, texto longo e deslocamento', () => {
     const invalid = [
       '../../etc/passwd',
       'Foo/Bar',

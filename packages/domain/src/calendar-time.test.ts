@@ -137,9 +137,25 @@ describe('calendário: horário de verão nos dois sentidos', () => {
   });
 });
 
-describe('fuso aceito: só a lista IANA do processo (6.2)', () => {
+describe('fuso aceito: formato e resolução do Intl (6.2)', () => {
   it('aceita fusos IANA conhecidos e UTC explícito', () => {
     for (const zone of [SAO_PAULO, NEW_YORK, 'Europe/Lisbon', UTC]) {
+      expect(isSupportedTimeZone(zone)).toBe(true);
+      expect(assertSupportedTimeZone(zone)).toBe(zone);
+    }
+  });
+
+  it('aceita nomes IANA válidos que o Node não lista em supportedValuesOf', () => {
+    // Firefox, Safari e o Google mandam estes nomes; `Intl.supportedValuesOf` do Node só
+    // devolve os canônicos do ICU e os recusava, e o evento caía no fuso padrão deslocado.
+    for (const zone of [
+      'Asia/Kolkata',
+      'Europe/Kyiv',
+      'America/Argentina/Buenos_Aires',
+      'Etc/UTC',
+      'Asia/Calcutta',
+      'Europe/Kiev',
+    ]) {
       expect(isSupportedTimeZone(zone)).toBe(true);
       expect(assertSupportedTimeZone(zone)).toBe(zone);
     }

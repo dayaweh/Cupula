@@ -229,6 +229,26 @@ describe('orçamento mensal (2.6)', () => {
     ]);
   });
 
+  it('o total não conta duas vezes a subcategoria que já está dentro da mãe', () => {
+    const bank = checking();
+    const food = categoryOf('Alimentação');
+    const market = categoryOf('Mercado');
+    const current = monthOf(today());
+    budgets.setDefault(ctx, food.id, 100_000, current);
+    budgets.setDefault(ctx, market.id, 30_000, current);
+    expense(bank.id, market.id, today(), 20_000);
+
+    const view = budgets.month(ctx, current);
+    // Cada linha continua mostrando o próprio gasto: o da mãe já inclui a filha (2.6).
+    expect(view.items.map((item) => [item.categoryId, item.spentCents])).toEqual([
+      [food.id, 20_000],
+      [market.id, 20_000],
+    ]);
+    // Nos totais, a filha que já está dentro da mãe orçada não soma de novo.
+    expect(view.totalBudgetCents).toBe(100_000);
+    expect(view.totalSpentCents).toBe(20_000);
+  });
+
   it('parcela de cartão conta no mês da fatura, não no mês da compra', () => {
     const card = accounts.create(ctx, {
       name: 'Visa',

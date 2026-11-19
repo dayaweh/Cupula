@@ -215,6 +215,21 @@ describe('ocorrências e materialização (2.5 e 4.7)', () => {
     expect(recurrences.get(ctx, created.id).nextOccurrences[0]).toBe('2027-03-31');
   });
 
+  it('mensal no dia 30 materializa fevereiro no dia 28, sem duplicar', () => {
+    const created = createRecurrence({
+      rrule: 'FREQ=MONTHLY;BYMONTHDAY=30',
+      startDay: '2027-01-30',
+    });
+    // 15/01 + 45 dias = 01/03: janeiro e fevereiro já venceram.
+    advanceDays(45);
+    const result = recurrences.materializeDue(ctx);
+    expect(result).toMatchObject({ created: 2, cleared: 0, more: false, nextCursor: null });
+    // O único `(recurrence_id, occurrence_day)` não é violado: fevereiro entra uma vez só.
+    expect(liveOccurrenceDays(created.id)).toEqual(['2027-01-30', '2027-02-28']);
+    expect(recurrences.materializeDue(ctx)).toMatchObject({ created: 0 });
+    expect(recurrences.get(ctx, created.id).nextOccurrences[0]).toBe('2027-03-30');
+  });
+
   it('materializa como previsto, é idempotente em duas rodadas e em duas chamadas', async () => {
     const created = createRecurrence({
       rrule: 'FREQ=MONTHLY;BYMONTHDAY=5',

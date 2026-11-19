@@ -226,40 +226,21 @@ export const timeOfDaySchema = z
   .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Hora inválida: use HH:MM.');
 
 /**
- * Fuso IANA (fase 2, 6.2). O formato é conferido antes da lista e a lista vem de
- * `Intl.supportedValuesOf('timeZone')`, montada uma única vez no processo. `UTC` é
- * aceito explicitamente porque não aparece na lista do Node.
+ * Fuso IANA (fase 2, 6.2). O formato é conferido antes e o nome precisa ser **resolvido**
+ * pelo `Intl.DateTimeFormat` do processo. A lista de `Intl.supportedValuesOf('timeZone')` é
+ * só a dos canônicos do ICU do Node e recusava nomes IANA válidos e atuais que Firefox,
+ * Safari e o Google mandam (`Asia/Kolkata`, `Europe/Kyiv`, `America/Argentina/Buenos_Aires`,
+ * `Etc/UTC`); o `Intl` é o mesmo que formata as datas, então é ele quem decide.
  *
  * O domínio valida o mesmo nome pelo seu próprio módulo de tempo; aqui a cópia existe
  * só para o contrato recusar cedo, sem que `packages/contracts` importe `packages/domain`.
  */
 const TIME_ZONE_PATTERN = /^[A-Za-z][A-Za-z0-9_+\-/]{1,63}$/;
 
-let supportedTimeZones: ReadonlySet<string> | null = null;
-
-function timeZoneList(): ReadonlySet<string> {
-  if (supportedTimeZones === null) {
-    try {
-      supportedTimeZones = new Set(Intl.supportedValuesOf('timeZone'));
-    } catch {
-      supportedTimeZones = new Set<string>();
-    }
-  }
-  return supportedTimeZones;
-}
-
 function isKnownTimeZone(name: string): boolean {
-  if (name === 'UTC') {
-    return true;
-  }
-  if (name.length > 64 || !TIME_ZONE_PATTERN.test(name)) {
+  if (!TIME_ZONE_PATTERN.test(name)) {
     return false;
   }
-  const known = timeZoneList();
-  if (known.size > 0) {
-    return known.has(name);
-  }
-  // Motor sem `supportedValuesOf`: a decisão fica com o próprio `Intl`.
   try {
     new Intl.DateTimeFormat('en-US', { timeZone: name });
     return true;

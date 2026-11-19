@@ -24,7 +24,7 @@ const TRANSITION_WINDOW_MS = 36 * HOUR_MS;
 /** Fuso padrão do produto (`users.timezone` da fase 0). */
 export const DEFAULT_TIME_ZONE = 'America/Sao_Paulo';
 
-/** Formato aceito antes de consultar a lista do processo (6.2). */
+/** Formato aceito antes de consultar o `Intl` do processo (6.2). */
 const TIME_ZONE_PATTERN = /^[A-Za-z][A-Za-z0-9_+\-/]{1,63}$/;
 
 const WEEKDAY_NAMES = [
@@ -47,18 +47,6 @@ export interface ZonedParts {
   readonly second: number;
   readonly weekday: number;
 }
-
-function buildSupportedTimeZones(): ReadonlySet<string> {
-  try {
-    return new Set(Intl.supportedValuesOf('timeZone'));
-  } catch {
-    // Motor sem `supportedValuesOf`: a validação cai no teste do próprio `Intl`.
-    return new Set<string>();
-  }
-}
-
-/** Lista IANA do processo; montada uma única vez (6.2). */
-const SUPPORTED_TIME_ZONES = buildSupportedTimeZones();
 
 const formatters = new Map<string, Intl.DateTimeFormat>();
 
@@ -88,16 +76,20 @@ function readPart(
   return parts.find((part) => part.type === type)?.value ?? '0';
 }
 
-/** Confere o formato e a lista IANA aceita pelo processo (6.2). */
+/**
+ * Confere o formato e se o `Intl.DateTimeFormat` do processo **resolve** o nome (6.2).
+ *
+ * A lista de `Intl.supportedValuesOf('timeZone')` é só a dos canônicos do ICU do Node:
+ * nomes IANA válidos e atuais que Firefox, Safari e o Google mandam (`Asia/Kolkata`,
+ * `Europe/Kyiv`, `America/Argentina/Buenos_Aires`, `Etc/UTC`) ficavam de fora, e outros
+ * (`Asia/Calcutta`, `Europe/Kiev`) passavam. A resolução do próprio `Intl` é a mesma que
+ * formata as datas, então aceitar o que ela resolve não amplia nada além do que o processo
+ * já sabe usar; o formato (regex) continua sendo a primeira barreira, e lixo, caminho e
+ * deslocamento numérico continuam recusados (`SECURITY.md`, "Fuso vindo do cliente").
+ */
 export function isSupportedTimeZone(name: string): boolean {
-  if (name === 'UTC') {
-    return true;
-  }
   if (!TIME_ZONE_PATTERN.test(name) || name.includes('..') || name.includes('%')) {
     return false;
-  }
-  if (SUPPORTED_TIME_ZONES.size > 0) {
-    return SUPPORTED_TIME_ZONES.has(name);
   }
   try {
     formatterFor(name);
