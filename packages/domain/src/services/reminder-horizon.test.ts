@@ -24,6 +24,7 @@ import { cleanup, openVault, rawHandle } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
 import { createActivityService } from './activity.ts';
 import { createCalendarsService } from './calendars.ts';
+import { createCupolasService } from './cupolas.ts';
 import { createEventsService } from './events.ts';
 import type { EventsService } from './events.ts';
 import { createFinanceAccountsService } from './finance-accounts.ts';
@@ -36,6 +37,9 @@ import type { FinanceTransactionsService } from './finance-transactions.ts';
 import { createNotificationsService } from './notifications.ts';
 import { createHabitsService } from './habits.ts';
 import type { HabitsService } from './habits.ts';
+import { createGoalsService } from './goals.ts';
+import { createProjectsService } from './projects.ts';
+import { createProjectStatusesService } from './project-statuses.ts';
 import { weekOf } from '../habits/schedule.ts';
 import {
   AGENDA_HISTORY_RETENTION_MS,
@@ -46,7 +50,7 @@ import {
 } from './reminder-horizon.ts';
 import type { HorizonCursor } from './reminder-horizon.ts';
 import { createRemindersService } from './reminders.ts';
-import type { RemindersService, ReminderItemType } from './reminders.ts';
+import type { RemindersService } from './reminders.ts';
 import { createRoutinesService } from './routines.ts';
 import type { RoutinesService } from './routines.ts';
 import { createTasksService } from './tasks.ts';
@@ -133,13 +137,10 @@ function timedEvent(startAt: number, minutes: number[], overrides: Partial<Event
   });
 }
 
-function pendingOf(entityType: ReminderItemType, entityId: string) {
-  return reminders.list(ctx, {
-    limit: 100,
-    entityId,
-    status: 'pending',
-    source: entityType,
-  }).items;
+function pendingOf(entityType: string, entityId: string) {
+  return reminders
+    .list(ctx, { limit: 100, entityId, status: 'pending' })
+    .items.filter((row) => row.entityType === entityType);
 }
 
 /**
@@ -816,6 +817,102 @@ describe('avisos de finanças (fase 5, I2)', () => {
   });
 });
 
+describe('avisos de projeto (fase 6, 2.9 e I5)', () => {
+  function dayOffset(days: number): string {
+    return addDays(formatDay(env.clock.now(), TZ), days);
+  }
+
+  function projectFixture(
+    options: { dueDay?: string | null; milestoneDay?: string; remindEnabled?: boolean } = {},
+  ): { readonly projectId: string; readonly milestoneId: string } {
+    const cupola = createCupolasService(core).create(ctx, { name: 'Casa' });
+    const project = createProjectsService(core).create(ctx, {
+      cupolaId: cupola.id,
+      name: 'Reforma da cozinha',
+      palette: 'amber',
+      dueDay: options.dueDay === undefined ? dayOffset(5) : options.dueDay,
+      remindEnabled: options.remindEnabled ?? true,
+    });
+    const milestone = createProjectsService(core).addMilestone(ctx, project.id, {
+      title: 'Demolição',
+      day: options.milestoneDay ?? dayOffset(3),
+    });
+    return { projectId: project.id, milestoneId: milestone.id };
+  }
+
+  it('avisa 1 dia antes do prazo e de cada marco, às 09:00 locais', () => {
+    const { projectId, milestoneId } = projectFixture();
+    const dueDay = dayOffset(5);
+    const milestoneDay = dayOffset(3);
+
+    expect(refreshReminderHorizon(core, ctx)).toMatchObject({ created: 2, capped: false });
+
+    expect(pendingOf('project', projectId)).toMatchObject([
+      {
+        title: 'Reforma da cozinha',
+        occurrenceAt: dayStartMs(dueDay, TZ),
+        dueAt: zonedDateTimeToInstant(addDays(dueDay, -1), '09:00', TZ),
+      },
+    ]);
+    expect(pendingOf('project_milestone', milestoneId)).toMatchObject([
+      {
+        title: 'Reforma da cozinha · Demolição',
+        occurrenceAt: dayStartMs(milestoneDay, TZ),
+        dueAt: zonedDateTimeToInstant(addDays(milestoneDay, -1), '09:00', TZ),
+      },
+    ]);
+  });
+
+  it('desliga por projeto e some ao concluir ou cancelar', () => {
+    const { projectId, milestoneId } = projectFixture();
+    const projects = createProjectsService(core);
+    expect(refreshReminderHorizon(core, ctx)).toMatchObject({ created: 2 });
+
+    // `remind_enabled = 0`: o horizonte apaga as pendentes e não recria (I5).
+    projects.update(ctx, projectId, projects.get(ctx, projectId).revision, {
+      remindEnabled: false,
+    });
+    expect(refreshReminderHorizon(core, ctx)).toMatchObject({ removed: 2 });
+    expect(pendingOf('project', projectId)).toEqual([]);
+    expect(pendingOf('project_milestone', milestoneId)).toEqual([]);
+
+    // Religar recria os dois avisos.
+    projects.update(ctx, projectId, projects.get(ctx, projectId).revision, {
+      remindEnabled: true,
+    });
+    expect(refreshReminderHorizon(core, ctx)).toMatchObject({ created: 2 });
+
+    // Concluído não avisa mais, e as pendentes saem.
+    const statuses = createProjectStatusesService(core);
+    const cupolaId = projects.get(ctx, projectId).cupolaId;
+    const done = statuses.list(ctx, cupolaId).items.find((status) => status.kind === 'done');
+    if (done === undefined) throw new Error('faltou o status concluído');
+    projects.update(ctx, projectId, projects.get(ctx, projectId).revision, {
+      statusId: done.id,
+    });
+    expect(refreshReminderHorizon(core, ctx)).toMatchObject({ removed: 2 });
+    expect(pendingOf('project', projectId)).toEqual([]);
+    expect(pendingOf('project_milestone', milestoneId)).toEqual([]);
+  });
+
+  it('projeto já cancelado não gera aviso', () => {
+    const { projectId, milestoneId } = projectFixture();
+    const projects = createProjectsService(core);
+    const cupolaId = projects.get(ctx, projectId).cupolaId;
+    const cancelled = createProjectStatusesService(core)
+      .list(ctx, cupolaId)
+      .items.find((status) => status.kind === 'cancelled');
+    if (cancelled === undefined) throw new Error('faltou o status cancelado');
+    projects.update(ctx, projectId, projects.get(ctx, projectId).revision, {
+      statusId: cancelled.id,
+    });
+
+    expect(refreshReminderHorizon(core, ctx)).toMatchObject({ created: 0 });
+    expect(pendingOf('project', projectId)).toEqual([]);
+    expect(pendingOf('project_milestone', milestoneId)).toEqual([]);
+  });
+});
+
 describe('poda do histórico (4.8 e 6.4)', () => {
   it('apaga conclusões e marcações com mais de 2 anos e mantém as recentes', () => {
     const now = env.clock.now();
@@ -868,6 +965,62 @@ describe('poda do histórico (4.8 e 6.4)', () => {
     });
     expect(handle.db.select().from(taskCompletions).all()).toHaveLength(1);
     expect(handle.db.select().from(routineChecks).all()).toHaveLength(1);
+  });
+
+  it('preserva conclusões enquanto há meta de projeto viva (2.8)', () => {
+    const now = env.clock.now();
+    const old = now - AGENDA_HISTORY_RETENTION_MS - DAY_MS;
+    const cupola = createCupolasService(core).create(ctx, { name: 'Casa' });
+    const project = createProjectsService(core).create(ctx, {
+      cupolaId: cupola.id,
+      name: 'Reforma da cozinha',
+      palette: 'amber',
+    });
+    const projectTask = tasksService.create(ctx, {
+      title: 'Comprar tinta',
+      projectId: project.id,
+    });
+    const looseTask = tasksService.create(ctx, { title: 'Avulsa' });
+    for (const taskId of [projectTask.id, looseTask.id]) {
+      handle.db
+        .insert(taskCompletions)
+        .values({
+          userId: ctx.userId,
+          createdAt: old,
+          updatedAt: old,
+          taskId,
+          occurrenceAt: old,
+          completedAt: old,
+        })
+        .run();
+    }
+
+    const goals = createGoalsService(core);
+    const goal = goals.create(ctx, {
+      title: 'Concluir 10 tarefas da Reforma',
+      kind: 'numeric',
+      source: 'project',
+      projectId: project.id,
+      unit: 'tarefas',
+      startValue: 0,
+      targetValue: 10,
+      startDay: formatDay(old, TZ),
+    });
+
+    // A meta de projeto segura o histórico da tarefa do projeto; a avulsa é podada.
+    expect(pruneAgendaHistory(core, ctx)).toMatchObject({ taskCompletions: 1 });
+    expect(
+      handle.db
+        .select()
+        .from(taskCompletions)
+        .all()
+        .map((row) => row.taskId),
+    ).toEqual([projectTask.id]);
+
+    // Sem a meta viva, o histórico volta à poda de 2 anos.
+    goals.remove(ctx, goal.id);
+    expect(pruneAgendaHistory(core, ctx)).toMatchObject({ taskCompletions: 1 });
+    expect(handle.db.select().from(taskCompletions).all()).toEqual([]);
   });
 
   it('apaga exceções de séries excluídas há mais de 30 dias', () => {

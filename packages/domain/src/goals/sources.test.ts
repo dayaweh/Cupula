@@ -11,6 +11,10 @@ import {
   habitLogs,
   habits,
   newId,
+  projectStatuses,
+  projects as projectsTable,
+  taskCompletions,
+  tasks as tasksTable,
 } from '@cupula/db';
 import type {
   DatabaseHandle,
@@ -19,9 +23,11 @@ import type {
   NewFinanceTransaction,
   NewGoal,
   NewHabit,
+  NewProject,
+  NewTask,
 } from '@cupula/db';
 import { DiskFileStore } from '@cupula/storage';
-import { addDays, formatDay } from '../calendar-time.ts';
+import { addDays, formatDay, zonedDateTimeToInstant } from '../calendar-time.ts';
 import { Core } from '../core.ts';
 import { silentLogger } from '../ctx.ts';
 import type { Ctx } from '../ctx.ts';
@@ -29,11 +35,13 @@ import { createRegistry } from '../entities.ts';
 import { ValidationError } from '../errors.ts';
 import { cleanup, openVault, rawHandle } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
+import { createCupolasService } from '../services/cupolas.ts';
 import {
   createGoalSourceRegistry,
   financeGoalSource,
   habitGoalSource,
   manualGoalSource,
+  projectGoalSource,
   GoalSourceRegistry,
 } from './sources.ts';
 import type { GoalSourceContext } from './sources.ts';
@@ -396,6 +404,236 @@ describe('fonte habit (2.6 e I4)', () => {
   });
 });
 
+/* ------------------------------------------------------------------------------------------------
+ * Fixtures de projeto (fase 6, 2.8)
+ * ---------------------------------------------------------------------------------------------- */
+
+/** Cúpula com os seis status padrão; os ids saem por nome, como a leitura do tipo exige. */
+function projectFixture(name = 'Casa'): {
+  readonly cupolaId: string;
+  readonly activeStatusId: string;
+  readonly doneStatusId: string;
+  readonly cancelledStatusId: string;
+} {
+  const cupola = createCupolasService(core).create(ctx, { name });
+  const statuses = handle.db
+    .select({ id: projectStatuses.id, name: projectStatuses.name })
+    .from(projectStatuses)
+    .where(eq(projectStatuses.cupolaId, cupola.id))
+    .all();
+  const statusId = (wanted: string): string => {
+    const found = statuses.find((status) => status.name === wanted);
+    if (found === undefined) {
+      throw new Error(`faltou o status ${wanted}`);
+    }
+    return found.id;
+  };
+  return {
+    cupolaId: cupola.id,
+    activeStatusId: statusId('Em andamento'),
+    doneStatusId: statusId('Concluído'),
+    cancelledStatusId: statusId('Cancelado'),
+  };
+}
+
+function seedProjectRow(
+  cupolaId: string,
+  statusId: string,
+  overrides: Partial<NewProject> = {},
+): string {
+  const id = newId();
+  const now = env.clock.now();
+  handle.db
+    .insert(projectsTable)
+    .values({
+      id,
+      userId: ctx.userId,
+      createdAt: now,
+      updatedAt: now,
+      cupolaId,
+      statusId,
+      name: 'Reforma da cozinha',
+      palette: 'amber',
+      priority: 'none',
+      remindEnabled: true,
+      ...overrides,
+    })
+    .run();
+  return id;
+}
+
+function seedProjectTask(projectId: string, overrides: Partial<NewTask> = {}): string {
+  const id = newId();
+  const now = env.clock.now();
+  handle.db
+    .insert(tasksTable)
+    .values({
+      id,
+      userId: ctx.userId,
+      createdAt: now,
+      updatedAt: now,
+      title: 'Comprar tinta',
+      projectId,
+      position: 0,
+      ...overrides,
+    })
+    .run();
+  return id;
+}
+
+/** Conclusão registrada no dia local pedido, às 10:00 (o dia é o que a série lê). */
+function seedCompletion(taskId: string, day: string): void {
+  const at = zonedDateTimeToInstant(day, '10:00', TIME_ZONE);
+  handle.db
+    .insert(taskCompletions)
+    .values({
+      userId: ctx.userId,
+      createdAt: at,
+      updatedAt: at,
+      taskId,
+      occurrenceAt: at,
+      completedAt: at,
+    })
+    .run();
+}
+
+describe('fonte project (contrato da fase 6, 2.8 e I4)', () => {
+  it('sobe com as conclusões das tarefas de primeiro nível do projeto', () => {
+    const { cupolaId, activeStatusId } = projectFixture();
+    const projectId = seedProjectRow(cupolaId, activeStatusId);
+    const first = seedProjectTask(projectId);
+    const second = seedProjectTask(projectId);
+    seedCompletion(first, dayOffset(-2));
+    // A mesma tarefa concluída duas vezes conta as duas ocorrências (recorrente, 2.8).
+    seedCompletion(first, dayOffset(-1));
+    seedCompletion(second, dayOffset(-1));
+
+    const goal = makeGoal({
+      source: 'project',
+      projectId,
+      startValue: 2,
+      startDay: dayOffset(-3),
+    });
+    const result = projectGoalSource.read(context(goal));
+
+    expect(result.currentValue).toBe(5);
+    expect(result.series).toEqual([
+      { day: dayOffset(-3), value: 2 },
+      { day: dayOffset(-2), value: 3 },
+      { day: dayOffset(-1), value: 5 },
+    ]);
+    expect(result.projectRemoved).toBe(false);
+    expect(result.projectCancelled).toBe(false);
+  });
+
+  it('deixa de fora subtarefa, tarefa cancelada, apagada e de outro projeto', () => {
+    const { cupolaId, activeStatusId } = projectFixture();
+    const projectId = seedProjectRow(cupolaId, activeStatusId);
+    const otherProjectId = seedProjectRow(cupolaId, activeStatusId, { name: 'Outro' });
+    const counted = seedProjectTask(projectId);
+    seedCompletion(counted, dayOffset(-1));
+
+    const cancelled = seedProjectTask(projectId, { status: 'cancelled' });
+    seedCompletion(cancelled, dayOffset(-1));
+    const parent = seedProjectTask(projectId);
+    const subtask = seedProjectTask(projectId, { parentId: parent, title: 'Subtarefa' });
+    seedCompletion(subtask, dayOffset(-1));
+    const deleted = seedProjectTask(projectId, { deletedAt: env.clock.now() });
+    seedCompletion(deleted, dayOffset(-1));
+    const other = seedProjectTask(otherProjectId);
+    seedCompletion(other, dayOffset(-1));
+    // Conclusão antes do início da meta fica fora da janela.
+    seedCompletion(counted, dayOffset(-5));
+
+    const goal = makeGoal({ source: 'project', projectId, startDay: dayOffset(-2) });
+    const result = projectGoalSource.read(context(goal));
+
+    expect(result.currentValue).toBe(1);
+    expect(result.series).toEqual([
+      { day: dayOffset(-2), value: 0 },
+      { day: dayOffset(-1), value: 1 },
+    ]);
+  });
+
+  it('congela no closed_at do projeto', () => {
+    const { cupolaId, activeStatusId, doneStatusId } = projectFixture();
+    const projectId = seedProjectRow(cupolaId, activeStatusId);
+    const task = seedProjectTask(projectId);
+    seedCompletion(task, dayOffset(-2));
+
+    // O projeto concluiu ontem; o `closed_at` é o corte da série (2.8).
+    handle.db
+      .update(projectsTable)
+      .set({
+        statusId: doneStatusId,
+        closedAt: zonedDateTimeToInstant(dayOffset(-1), '10:00', TIME_ZONE),
+      })
+      .where(eq(projectsTable.id, projectId))
+      .run();
+    // Conclusão registrada hoje, depois do fechamento: não entra.
+    seedCompletion(task, today());
+
+    const goal = makeGoal({ source: 'project', projectId, startDay: dayOffset(-4) });
+    const result = projectGoalSource.read(context(goal));
+
+    expect(result.currentValue).toBe(1);
+    expect(result.series).toEqual([
+      { day: dayOffset(-4), value: 0 },
+      { day: dayOffset(-2), value: 1 },
+    ]);
+    expect(result.projectCancelled).toBe(false);
+  });
+
+  it('avisa projeto removido ou cancelado', () => {
+    const { cupolaId, activeStatusId, cancelledStatusId } = projectFixture();
+    const projectId = seedProjectRow(cupolaId, activeStatusId);
+    const task = seedProjectTask(projectId);
+    seedCompletion(task, dayOffset(-1));
+    const startDay = dayOffset(-2);
+
+    const removedId = seedProjectRow(cupolaId, activeStatusId, {
+      name: 'Apagado',
+      deletedAt: env.clock.now(),
+    });
+    const removed = projectGoalSource.read(
+      context(makeGoal({ source: 'project', projectId: removedId, startValue: 4, startDay })),
+    );
+    expect(removed).toMatchObject({
+      currentValue: 4,
+      projectRemoved: true,
+      projectCancelled: false,
+    });
+    expect(removed.series).toEqual([{ day: startDay, value: 4 }]);
+
+    // Id de projeto que não existe (ou de cúpula alheia) é o mesmo aviso.
+    const missing = projectGoalSource.read(
+      context(
+        makeGoal({
+          source: 'project',
+          projectId: '01234567-89ab-7def-8123-456789abcdef',
+          startDay,
+        }),
+      ),
+    );
+    expect(missing.projectRemoved).toBe(true);
+
+    // Cancelado congela no `closed_at` e marca a flag; a conclusão anterior conta.
+    handle.db
+      .update(projectsTable)
+      .set({ statusId: cancelledStatusId, closedAt: env.clock.now() })
+      .where(eq(projectsTable.id, projectId))
+      .run();
+    const cancelled = projectGoalSource.read(
+      context(makeGoal({ source: 'project', projectId, startDay })),
+    );
+    expect(cancelled).toMatchObject({
+      currentValue: 1,
+      projectRemoved: false,
+      projectCancelled: true,
+    });
+  });
+});
+
 describe('fonte finance (contrato da fase 5, 2.7 e I3)', () => {
   it('balance soma o saldo das contas ligadas hoje e a série por dia com movimento', () => {
     const bank = seedFinanceAccount({ openingBalanceCents: 100_000, openingDay: dayOffset(-10) });
@@ -678,15 +916,83 @@ describe('leitura em lote (REV-4-07)', () => {
     expect(many.get('future')?.currentValue).toBe(0);
     expect(many.get('future')?.series).toEqual([{ day: dayOffset(2), value: 0 }]);
   });
+
+  it('project resolve todas as metas com as mesmas três consultas', () => {
+    const { cupolaId, activeStatusId } = projectFixture();
+    const firstProject = seedProjectRow(cupolaId, activeStatusId, { name: 'Primeiro' });
+    const secondProject = seedProjectRow(cupolaId, activeStatusId, { name: 'Segundo' });
+    const firstTask = seedProjectTask(firstProject);
+    const secondTask = seedProjectTask(secondProject);
+    seedCompletion(firstTask, dayOffset(-2));
+    seedCompletion(secondTask, dayOffset(-1));
+    const removedProject = seedProjectRow(cupolaId, activeStatusId, {
+      name: 'Removido',
+      deletedAt: env.clock.now(),
+    });
+
+    const first = makeGoal({
+      id: 'first',
+      source: 'project',
+      projectId: firstProject,
+      startValue: 1,
+      startDay: dayOffset(-3),
+    });
+    const second = makeGoal({
+      id: 'second',
+      source: 'project',
+      projectId: secondProject,
+      startDay: dayOffset(-3),
+    });
+    const removed = makeGoal({
+      id: 'removed',
+      source: 'project',
+      projectId: removedProject,
+      startValue: 9,
+      startDay: dayOffset(-3),
+    });
+
+    const many = projectGoalSource.readMany?.({
+      db: core.db,
+      userId: ctx.userId,
+      goals: [first, second, removed],
+      today: today(),
+      timeZone: TIME_ZONE,
+    });
+    if (many === undefined) throw new Error('a fonte project precisa de readMany');
+    for (const goal of [first, second, removed]) {
+      expect(many.get(goal.id)).toEqual(projectGoalSource.read(context(goal)));
+    }
+    expect(many.get('first')?.currentValue).toBe(2);
+    expect(many.get('second')?.currentValue).toBe(1);
+    expect(many.get('removed')).toMatchObject({ currentValue: 9, projectRemoved: true });
+
+    // Uma consulta de projetos com acesso, uma de tarefas e uma de conclusões, sem N+1.
+    const batch = countAllPrepared(() =>
+      projectGoalSource.readMany?.({
+        db: core.db,
+        userId: ctx.userId,
+        goals: [first, second, removed],
+        today: today(),
+        timeZone: TIME_ZONE,
+      }),
+    );
+    const single = countAllPrepared(() => projectGoalSource.read(context(first)));
+    expect(batch).toBe(single);
+    expect(countPrepared('from "projects"', () => projectGoalSource.read(context(first)))).toBe(1);
+    expect(
+      countPrepared('from "task_completions"', () => projectGoalSource.read(context(first))),
+    ).toBe(1);
+  });
 });
 
 describe('registro de fontes (I10)', () => {
-  it('nasce com manual, habit e finance', () => {
+  it('nasce com manual, habit, finance e project', () => {
     const registry = createGoalSourceRegistry();
-    expect(registry.ids()).toEqual(['manual', 'habit', 'finance']);
+    expect(registry.ids()).toEqual(['manual', 'habit', 'finance', 'project']);
     expect(registry.get('manual')).toBe(manualGoalSource);
     expect(registry.get('habit')).toBe(habitGoalSource);
     expect(registry.get('finance')).toBe(financeGoalSource);
+    expect(registry.get('project')).toBe(projectGoalSource);
   });
 
   it('a fonte finance devolve zero e o ponto de início sem conta ligada', () => {
@@ -701,7 +1007,7 @@ describe('registro de fontes (I10)', () => {
 
   it('recusa fonte desconhecida e registrada duas vezes', () => {
     const registry = createGoalSourceRegistry();
-    expect(() => registry.get('project')).toThrow(ValidationError);
+    expect(() => registry.get('desconhecida')).toThrow(ValidationError);
     expect(() => {
       registry.register(manualGoalSource);
     }).toThrow(/registrada duas vezes/u);

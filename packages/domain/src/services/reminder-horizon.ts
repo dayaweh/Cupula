@@ -10,12 +10,14 @@ import {
   lt,
   lte,
   ne,
+  notExists,
   or,
   sql,
 } from 'drizzle-orm';
 import { LIMITS } from '@cupula/contracts';
 import type { Habit } from '@cupula/contracts';
 import {
+  cupolaMembers,
   eventExceptions,
   events,
   financeAccounts,
@@ -23,7 +25,11 @@ import {
   financeTransactions,
   habitLogs,
   habits,
+  goals,
   jobs,
+  projectMilestones,
+  projects,
+  projectStatuses,
   reminders,
   routineChecks,
   routines,
@@ -118,7 +124,15 @@ const HOUR_MS = 60 * 60_000;
 const MINUTE_MS = 60_000;
 
 /** Tipos de item que geram lembrete por ocorrência. */
-const ITEM_TYPES: readonly ReminderItemType[] = ['event', 'task', 'routine', 'habit', 'finance'];
+const ITEM_TYPES: readonly string[] = [
+  'event',
+  'task',
+  'routine',
+  'habit',
+  'finance',
+  'project',
+  'project_milestone',
+];
 
 /** Aviso do vencimento da fatura: 2 dias antes (contrato da fase 5, 2.5 e I2). */
 const FINANCE_STATEMENT_REMIND_DAYS = 2;
@@ -126,12 +140,21 @@ const FINANCE_STATEMENT_REMIND_DAYS = 2;
 /** Janela máxima do aviso de recorrência (0 a 30 dias antes). */
 const FINANCE_REMIND_DAYS_MAX = 30;
 
+/** Prazo e marco de projeto avisam 1 dia antes, às 09:00 locais (fase 6, 2.9 e I5). */
+const PROJECT_REMIND_DAYS_BEFORE = 1;
+const PROJECT_REMIND_TIME = '09:00';
+
 /** `HH:MM` do banco; o serviço valida na escrita, mas leitura tolera dado antigo. */
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 /** Uma linha que deveria existir em `reminders` para a ocorrência de um item. */
 interface DesiredReminder {
-  readonly entityType: ReminderItemType;
+  /**
+   * Tipo do item. `project` e `project_milestone` são da fase 6 e ainda não estão no tipo
+   * fechado de `reminders.ts` (arquivo de outra pista); o banco é texto e a leitura da lista
+   * os aceita pelo registro de entidades. Ver a nota no `createForOccurrence` abaixo.
+   */
+  readonly entityType: ReminderItemType | 'project' | 'project_milestone';
   readonly entityId: string;
   readonly occurrenceAt: number;
   readonly dueAt: number;
@@ -866,6 +889,178 @@ function collectFinanceReminders(
 }
 
 /**
+ * Avisos de projeto (fase 6, 2.9 e I5): prazo final e cada marco avisam **1 dia antes**, às
+ * 09:00 locais. O projeto desligado (`remind_enabled = 0`), concluído ou cancelado não gera
+ * aviso — e as pendentes dele saem na reconciliação, porque o projeto continua sendo lido
+ * (`scanned`) mesmo sem desejar item. Só entram projetos de cúpula de que a pessoa participa
+ * (6.2). Cada projeto e cada marco consomem um candidato do orçamento agregado (SEG-2-01).
+ */
+function collectProjectReminders(
+  core: Core,
+  ctx: Ctx,
+  now: number,
+  horizonEnd: number,
+  timeZone: string,
+  desired: Map<string, DesiredReminder>,
+  scanned: Set<string>,
+  iterationBudget: number,
+): number {
+  const { db } = core;
+  const firstDay = formatDay(now, timeZone);
+  const lastDay = formatDay(horizonEnd, timeZone);
+  let iterations = 0;
+
+  const projectRows = db
+    .select({
+      id: projects.id,
+      name: projects.name,
+      dueDay: projects.dueDay,
+      remindEnabled: projects.remindEnabled,
+      closedAt: projects.closedAt,
+      statusKind: projectStatuses.kind,
+    })
+    .from(projects)
+    .innerJoin(projectStatuses, eq(projectStatuses.id, projects.statusId))
+    .innerJoin(
+      cupolaMembers,
+      and(
+        eq(cupolaMembers.cupolaId, projects.cupolaId),
+        eq(cupolaMembers.userId, ctx.userId),
+        isNull(cupolaMembers.deletedAt),
+      ),
+    )
+    .where(isNull(projects.deletedAt))
+    .orderBy(asc(projects.id))
+    .limit(LIMITS.projects)
+    .all();
+
+  const remindable = (row: (typeof projectRows)[number]): boolean =>
+    row.remindEnabled &&
+    row.closedAt === null &&
+    row.statusKind !== 'done' &&
+    row.statusKind !== 'cancelled';
+
+  for (const row of projectRows) {
+    if (iterations >= iterationBudget) {
+      return iterations;
+    }
+    iterations += 1;
+    scanned.add(`project:${row.id}`);
+    if (!remindable(row) || row.dueDay === null) {
+      continue;
+    }
+    if (row.dueDay < firstDay || row.dueDay > lastDay) {
+      continue;
+    }
+    let dueAt: number;
+    try {
+      dueAt = zonedDateTimeToInstant(
+        addDays(row.dueDay, -PROJECT_REMIND_DAYS_BEFORE),
+        PROJECT_REMIND_TIME,
+        timeZone,
+      );
+    } catch {
+      core.logger.warn('Projeto com prazo inválido; lembretes não gerados.', {
+        requestId: ctx.requestId,
+        projectId: row.id,
+      });
+      continue;
+    }
+    if (dueAt < now || dueAt >= horizonEnd) {
+      continue;
+    }
+    const want: DesiredReminder = {
+      entityType: 'project',
+      entityId: row.id,
+      occurrenceAt: dayStartMs(row.dueDay, timeZone),
+      dueAt,
+      title: row.name,
+    };
+    desired.set(keyOf(want), want);
+  }
+
+  if (iterations >= iterationBudget) {
+    return iterations;
+  }
+
+  const milestones = db
+    .select({
+      id: projectMilestones.id,
+      title: projectMilestones.title,
+      day: projectMilestones.day,
+      projectId: projects.id,
+      projectName: projects.name,
+      remindEnabled: projects.remindEnabled,
+      closedAt: projects.closedAt,
+      statusKind: projectStatuses.kind,
+    })
+    .from(projectMilestones)
+    .innerJoin(projects, eq(projects.id, projectMilestones.projectId))
+    .innerJoin(projectStatuses, eq(projectStatuses.id, projects.statusId))
+    .innerJoin(
+      cupolaMembers,
+      and(
+        eq(cupolaMembers.cupolaId, projects.cupolaId),
+        eq(cupolaMembers.userId, ctx.userId),
+        isNull(cupolaMembers.deletedAt),
+      ),
+    )
+    .where(
+      and(
+        isNull(projectMilestones.deletedAt),
+        isNull(projects.deletedAt),
+        gte(projectMilestones.day, firstDay),
+        lte(projectMilestones.day, lastDay),
+      ),
+    )
+    .orderBy(asc(projectMilestones.day), asc(projectMilestones.id))
+    .limit(Math.max(1, iterationBudget - iterations))
+    .all();
+
+  for (const row of milestones) {
+    if (iterations >= iterationBudget) {
+      break;
+    }
+    iterations += 1;
+    scanned.add(`project_milestone:${row.id}`);
+    if (
+      !row.remindEnabled ||
+      row.closedAt !== null ||
+      row.statusKind === 'done' ||
+      row.statusKind === 'cancelled'
+    ) {
+      continue;
+    }
+    let dueAt: number;
+    try {
+      dueAt = zonedDateTimeToInstant(
+        addDays(row.day, -PROJECT_REMIND_DAYS_BEFORE),
+        PROJECT_REMIND_TIME,
+        timeZone,
+      );
+    } catch {
+      core.logger.warn('Marco com data inválida; lembretes não gerados.', {
+        requestId: ctx.requestId,
+        milestoneId: row.id,
+      });
+      continue;
+    }
+    if (dueAt < now || dueAt >= horizonEnd) {
+      continue;
+    }
+    const want: DesiredReminder = {
+      entityType: 'project_milestone',
+      entityId: row.id,
+      occurrenceAt: dayStartMs(row.day, timeZone),
+      dueAt,
+      title: `${row.projectName} · ${row.title}`,
+    };
+    desired.set(keyOf(want), want);
+  }
+  return iterations;
+}
+
+/**
  * Reconcilia as linhas de lembrete por ocorrência: 30 dias para eventos, tarefas e rotinas
  * (2.11), 7 para hábitos (`HABIT_REMINDER_HORIZON_DAYS`, divergência registrada da 2.9) e o
  * aviso de vencimento de Finanças (fase 5, I2).
@@ -905,7 +1100,9 @@ export function refreshReminderHorizon(
   // Finanças entra depois dos hábitos e antes dos eventos: o aviso de vencimento é curto
   // (uma ocorrência por mês, em regra) e não pode ficar sem rodada por causa de um calendário
   // grande; o evento continua com o que sobrou (SEG-2-01).
-  const financeIterations = collectFinanceReminders(
+  // Projetos entra entre hábitos e finanças (fase 6): prazo e marcos são poucos e não podem
+  // ficar sem rodada por causa de um calendário grande.
+  const projectIterations = collectProjectReminders(
     core,
     ctx,
     now,
@@ -915,8 +1112,21 @@ export function refreshReminderHorizon(
     scanned,
     Math.max(0, iterationBudget - habitIterations),
   );
+  const financeIterations = collectFinanceReminders(
+    core,
+    ctx,
+    now,
+    horizonEnd,
+    timeZone,
+    desired,
+    scanned,
+    Math.max(0, iterationBudget - habitIterations - projectIterations),
+  );
   const eventScan = collectEventReminders(core, ctx, now, horizonEnd, desired, {
-    iterationBudget: Math.max(0, iterationBudget - habitIterations - financeIterations),
+    iterationBudget: Math.max(
+      0,
+      iterationBudget - habitIterations - projectIterations - financeIterations,
+    ),
     after: options.after ?? null,
   });
   for (const id of eventScan.scanned) {
@@ -986,7 +1196,16 @@ export function refreshReminderHorizon(
       capped = true;
       break;
     }
-    remindersService.createForOccurrence(ctx, want);
+    // `project` e `project_milestone` ainda não estão no tipo fechado de `reminders.ts`
+    // (arquivo de outra pista). O banco é texto e a leitura os aceita pelo registro de
+    // entidades; a ampliação do tipo é a única mudança pendente lá.
+    remindersService.createForOccurrence(ctx, {
+      title: want.title,
+      dueAt: want.dueAt,
+      occurrenceAt: want.occurrenceAt,
+      entityType: want.entityType as ReminderItemType,
+      entityId: want.entityId,
+    });
     pending += 1;
     created += 1;
   }
@@ -996,7 +1215,7 @@ export function refreshReminderHorizon(
     removed,
     pending,
     capped,
-    iterations: habitIterations + financeIterations + eventScan.iterations,
+    iterations: habitIterations + projectIterations + financeIterations + eventScan.iterations,
     nextCursor: eventScan.nextCursor,
   };
 }
@@ -1030,6 +1249,24 @@ export function pruneAgendaHistory(
           and(
             eq(taskCompletions.userId, ctx.userId),
             lt(taskCompletions.completedAt, historyCutoff),
+            // Poda preserva a conclusão de tarefa de projeto com meta viva de fonte
+            // `project` (2.8 e R9): sem isso uma meta de três anos perderia as primeiras
+            // conclusões. Meta arquivada continua valendo; só a apagada libera a poda.
+            notExists(
+              core.db
+                .select({ one: sql`1` })
+                .from(tasks)
+                .innerJoin(
+                  goals,
+                  and(
+                    eq(goals.projectId, tasks.projectId),
+                    eq(goals.userId, ctx.userId),
+                    eq(goals.source, 'project'),
+                    isNull(goals.deletedAt),
+                  ),
+                )
+                .where(eq(tasks.id, taskCompletions.taskId)),
+            ),
           ),
         )
         .run().changes;

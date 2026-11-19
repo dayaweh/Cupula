@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, max, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, max, sql } from 'drizzle-orm';
 import { LIMITS, MIN_START_DAY } from '@cupula/contracts';
 import type {
   Goal,
@@ -23,6 +23,7 @@ import type {
   GoalUpdateInput,
 } from '@cupula/contracts';
 import {
+  cupolaMembers,
   financeAccounts,
   goalCheckins,
   goalFinanceAccounts,
@@ -32,6 +33,7 @@ import {
   lifeAreas,
   newId,
   pages,
+  projects,
   scoped,
   softDelete,
   touch,
@@ -91,6 +93,7 @@ const LIFE_AREA_MESSAGE = 'Área da vida não encontrada.';
 const HABIT_MESSAGE = 'Hábito não encontrado.';
 const FINANCE_ACCOUNT_MESSAGE = 'Conta não encontrada.';
 const PAGE_MESSAGE = 'Nota não encontrada.';
+const PROJECT_MESSAGE = 'Projeto não encontrado.';
 const CONFLICT_MESSAGE = 'A meta mudou em outra aba. Recarregue antes de salvar.';
 const TOO_MANY_GOALS_MESSAGE = 'Limite de metas atingido.';
 const TOO_MANY_MILESTONES_MESSAGE = `Uma meta vai até ${String(LIMITS.goalMilestones)} marcos.`;
@@ -473,6 +476,7 @@ interface GoalConvertSnapshot {
   readonly source: GoalSource;
   readonly habitId: string | null;
   readonly habitMetric: GoalHabitMetric | null;
+  readonly projectId: string | null;
   readonly completedAt: number | null;
   readonly revision: number;
   readonly checkinIds: readonly string[];
@@ -505,6 +509,7 @@ function goalConvertSnapshot(
     source: row.source,
     habitId: row.habitId,
     habitMetric: row.habitMetric,
+    projectId: row.projectId,
     completedAt: row.completedAt,
     revision: row.revision,
     checkinIds: liveCheckinIds(db, userId, goalId),
@@ -512,11 +517,12 @@ function goalConvertSnapshot(
 }
 
 function readConvertSnapshot(snapshot: JsonObject): GoalConvertSnapshot {
-  const { source, habitId, habitMetric, completedAt, revision, checkinIds } = snapshot;
+  const { source, habitId, habitMetric, projectId, completedAt, revision, checkinIds } = snapshot;
   if (
-    (source !== 'manual' && source !== 'habit') ||
+    (source !== 'manual' && source !== 'habit' && source !== 'project') ||
     (habitId !== null && typeof habitId !== 'string') ||
     (habitMetric !== null && habitMetric !== 'sum' && habitMetric !== 'days') ||
+    (projectId !== null && typeof projectId !== 'string') ||
     (completedAt !== null && typeof completedAt !== 'number') ||
     typeof revision !== 'number' ||
     !Array.isArray(checkinIds) ||
@@ -528,6 +534,7 @@ function readConvertSnapshot(snapshot: JsonObject): GoalConvertSnapshot {
     source,
     habitId,
     habitMetric,
+    projectId,
     completedAt,
     revision,
     checkinIds: checkinIds.filter((id): id is string => typeof id === 'string'),
@@ -547,6 +554,7 @@ function applyGoalConvertState(
       source: snapshot.source,
       habitId: snapshot.habitId,
       habitMetric: snapshot.habitMetric,
+      projectId: snapshot.projectId,
       completedAt: snapshot.completedAt,
       revision: snapshot.revision,
       ...touch(now),
@@ -596,6 +604,7 @@ interface GoalFields {
   readonly habitMetric: GoalHabitMetric | null;
   readonly financeMetric: GoalFinanceMetric | null;
   readonly financeAccountCount: number;
+  readonly projectId: string | null;
   readonly startDay: string;
   readonly dueDay: string | null;
 }
@@ -666,6 +675,22 @@ function assertGoalFields(fields: GoalFields): void {
     }
   } else if (fields.financeMetric !== null || fields.financeAccountCount > 0) {
     throw new ValidationError('Só meta financeira tem métrica e contas de finanças.');
+  }
+
+  // Fonte `project` (contrato da fase 6, 2.8): só numérica, com a unidade fixa "tarefas" e
+  // um projeto acessível ao dono da meta (o 404 da referência é do serviço).
+  if (fields.source === 'project') {
+    if (fields.kind !== 'numeric') {
+      throw new ValidationError('Meta de projeto só pode ser numérica.');
+    }
+    if (fields.projectId === null) {
+      throw new ValidationError('Meta de projeto exige o projeto.');
+    }
+    if (fields.unit !== null && fields.unit !== 'tarefas') {
+      throw new ValidationError('A unidade da meta de projeto é "tarefas".');
+    }
+  } else if (fields.projectId !== null) {
+    throw new ValidationError('Só meta de projeto tem projeto ligado.');
   }
 
   if (fields.dueDay !== null && fields.dueDay < fields.startDay) {
@@ -804,6 +829,29 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
     }
   }
 
+  /**
+   * Projeto da meta (fase 6, 2.8): precisa existir, estar vivo e o dono da meta ser membro da
+   * cúpula dele. Id de cúpula alheia responde 404, como toda referência de outro dono (6.2).
+   */
+  function assertProject(ctx: Ctx, projectId: string): void {
+    const row = db
+      .select({ id: projects.id })
+      .from(projects)
+      .innerJoin(
+        cupolaMembers,
+        and(
+          eq(cupolaMembers.cupolaId, projects.cupolaId),
+          eq(cupolaMembers.userId, ctx.userId),
+          isNull(cupolaMembers.deletedAt),
+        ),
+      )
+      .where(and(eq(projects.id, projectId), isNull(projects.deletedAt)))
+      .get();
+    if (row === undefined) {
+      throw new NotFoundError(PROJECT_MESSAGE);
+    }
+  }
+
   /** Valor atual e série real entregues pela fonte registrada em `goals.source`. */
   function readSource(
     ctx: Ctx,
@@ -917,11 +965,15 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
     let current = 0;
     let real: readonly GoalSeriesPoint[] = [];
     let habitRemoved = false;
+    let projectRemoved = false;
+    let projectCancelled = false;
     if (row.kind === 'numeric') {
       const source = resolved ?? readSource(ctx, row, today, timeZone, links);
       current = source.currentValue;
       real = source.series;
       habitRemoved = source.habitRemoved;
+      projectRemoved = source.projectRemoved ?? false;
+      projectCancelled = source.projectCancelled ?? false;
     } else if (row.kind === 'boolean') {
       current = row.completedAt === null ? 0 : 1;
     } else {
@@ -941,7 +993,7 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
     };
     const completedAt = persistNumericCompletion(ctx, row, progress.percent);
     return {
-      goal: { ...base, completedAt, habitRemoved, progress },
+      goal: { ...base, completedAt, habitRemoved, projectRemoved, projectCancelled, progress },
       milestones,
       real,
       habitRemoved,
@@ -1088,6 +1140,7 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
           const habitMetric = source === 'habit' ? (input.habitMetric ?? null) : null;
           const financeMetric = source === 'finance' ? (input.financeMetric ?? null) : null;
           const financeAccountIds = source === 'finance' ? (input.financeAccountIds ?? []) : [];
+          const projectId = source === 'project' ? (input.projectId ?? null) : null;
 
           assertGoalFields({
             kind,
@@ -1099,6 +1152,7 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
             habitMetric,
             financeMetric,
             financeAccountCount: financeAccountIds.length,
+            projectId,
             startDay,
             dueDay,
           });
@@ -1111,6 +1165,9 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
           }
           for (const accountId of financeAccountIds) {
             assertFinanceAccount(ctx, accountId);
+          }
+          if (projectId !== null) {
+            assertProject(ctx, projectId);
           }
           if (input.pageId !== undefined && input.pageId !== null) {
             assertPage(ctx, input.pageId);
@@ -1139,6 +1196,7 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
               completedAt: null,
               archivedAt: null,
               pageId: input.pageId ?? null,
+              projectId,
               position: input.position ?? nextGoalPosition(ctx),
               revision: 1,
             })
@@ -1163,11 +1221,13 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
     },
 
     update(ctx, id, input) {
-      // A conversão de meta por hábito para manual cria um check-in na mesma escrita; ela
-      // ganha tipo e retrato próprios para o desfazer remover meta **e** registro (REV-4-06).
+      // A conversão de meta por hábito (ou por projeto removido) para manual cria um check-in
+      // na mesma escrita; ela ganha tipo e retrato próprios para o desfazer remover meta
+      // **e** registro (REV-4-06 e fase 6, 2.8).
       const current = findGoal(db, ctx.userId, id);
       const conversion =
-        current.source === 'habit' && (input.source ?? current.source) === 'manual';
+        (current.source === 'habit' || current.source === 'project') &&
+        (input.source ?? current.source) === 'manual';
       return core.mutate(
         ctx,
         {
@@ -1224,6 +1284,12 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
           const replaceFinanceLinks =
             source !== row.source || input.financeAccountIds !== undefined;
 
+          // Fonte `project` (contrato da fase 6, 2.8): sair limpa o projeto; entrar exige um
+          // projeto acessível. A lista vigente vale quando o patch não manda outro.
+          const requestedProjectId =
+            input.projectId === undefined ? row.projectId : input.projectId;
+          const projectId = source === 'project' ? requestedProjectId : null;
+
           assertGoalFields({
             kind,
             source,
@@ -1234,6 +1300,7 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
             habitMetric,
             financeMetric,
             financeAccountCount: financeAccountIds.length,
+            projectId,
             startDay,
             dueDay,
           });
@@ -1252,16 +1319,25 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
               assertFinanceAccount(ctx, accountId);
             }
           }
+          // Referência antiga a projeto removido continua válida (a meta só avisa); só a nova
+          // é conferida, com 404 para projeto de cúpula alheia (2.8 e 6.2).
+          if (projectId !== null && (input.projectId !== undefined || row.source !== 'project')) {
+            assertProject(ctx, projectId);
+          }
           if (input.pageId !== undefined && input.pageId !== null) {
             assertPage(ctx, input.pageId);
           }
 
           // "Converter para manual": o valor atual vira o primeiro check-in, para a meta não
-          // voltar ao valor inicial quando deixa de ler o hábito. O valor é lido da fonte
-          // dentro da transação e o registro entra pelo mesmo caminho de `addCheckin`:
-          // teto de 2 000 e dia nunca anterior ao início da meta. Só meta numérica tem
-          // registro de progresso; converter para `boolean`/`milestones` não cria linha.
-          const converting = row.source === 'habit' && source === 'manual' && kind === 'numeric';
+          // voltar ao valor inicial quando deixa de ler o hábito ou o projeto. O valor é lido
+          // da fonte dentro da transação e o registro entra pelo mesmo caminho de
+          // `addCheckin`: teto de 2 000 e dia nunca anterior ao início da meta. Só meta
+          // numérica tem registro de progresso; converter para `boolean`/`milestones` não cria
+          // linha.
+          const converting =
+            (row.source === 'habit' || row.source === 'project') &&
+            source === 'manual' &&
+            kind === 'numeric';
           let convertedValue = converting ? evaluatedOf(ctx, row).goal.progress.currentValue : null;
           const { today } = todayIn(ctx);
           if (converting && today < startDay) {
@@ -1292,6 +1368,7 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
               financeMetric,
               startDay,
               dueDay,
+              projectId,
               // Mudar de tipo zera a conclusão do tipo antigo; o cálculo da leitura decide.
               completedAt: kind === row.kind ? row.completedAt : null,
               pageId: input.pageId === undefined ? row.pageId : input.pageId,

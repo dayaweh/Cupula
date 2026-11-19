@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, max, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNotNull, isNull, max, sql } from 'drizzle-orm';
 import { LIMITS } from '@cupula/contracts';
 import type {
   LifeArea,
@@ -7,7 +7,16 @@ import type {
   LifeAreaOrderInput,
   LifeAreaUpdateInput,
 } from '@cupula/contracts';
-import { goals, habits, lifeAreas, newId, scoped, softDelete, touch } from '@cupula/db';
+import {
+  goals,
+  habits,
+  lifeAreas,
+  newId,
+  projectMemberAreas,
+  scoped,
+  softDelete,
+  touch,
+} from '@cupula/db';
 import type { CupulaDatabase, JsonObject, LifeArea as LifeAreaRow } from '@cupula/db';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
@@ -103,15 +112,40 @@ export const lifeAreaOrderUndo: UndoHandler = {
  */
 export const LIFE_AREA_DELETE_TYPE = 'life_area_delete';
 
+/** Par projeto/área que a exclusão desliga — só as linhas do **próprio** usuário (4.7). */
+type ProjectAreaPair = {
+  readonly projectId: string;
+  readonly lifeAreaId: string;
+};
+
 interface LifeAreaDeleteSnapshot {
   readonly areaId: string;
   readonly habitIds: readonly string[];
   readonly goalIds: readonly string[];
+  readonly projectAreas: readonly ProjectAreaPair[];
   readonly deleted: boolean;
 }
 
 function isStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((id) => typeof id === 'string');
+}
+
+function readProjectAreaPairs(value: unknown): ProjectAreaPair[] | null {
+  if (!Array.isArray(value)) {
+    return null;
+  }
+  const pairs: ProjectAreaPair[] = [];
+  for (const entry of value) {
+    if (typeof entry !== 'object' || entry === null) {
+      return null;
+    }
+    const { projectId, lifeAreaId } = entry as Record<string, unknown>;
+    if (typeof projectId !== 'string' || typeof lifeAreaId !== 'string') {
+      return null;
+    }
+    pairs.push({ projectId, lifeAreaId });
+  }
+  return pairs;
 }
 
 /**
@@ -146,20 +180,32 @@ function lifeAreaDeleteSnapshot(
     .orderBy(asc(goals.id))
     .all()
     .map((goal) => goal.id);
-  return { areaId, habitIds, goalIds, deleted: row.deletedAt !== null };
+  // A área do projeto é por membro (2.2): o retrato leva só os pares do **dono da área**.
+  const projectAreas = db
+    .select({
+      projectId: projectMemberAreas.projectId,
+      lifeAreaId: projectMemberAreas.lifeAreaId,
+    })
+    .from(projectMemberAreas)
+    .where(and(eq(projectMemberAreas.userId, userId), eq(projectMemberAreas.lifeAreaId, areaId)))
+    .orderBy(asc(projectMemberAreas.projectId))
+    .all();
+  return { areaId, habitIds, goalIds, projectAreas, deleted: row.deletedAt !== null };
 }
 
 function readLifeAreaDeleteSnapshot(snapshot: JsonObject): LifeAreaDeleteSnapshot {
   const { areaId, habitIds, goalIds, deleted } = snapshot;
+  const projectAreas = readProjectAreaPairs(snapshot['projectAreas'] ?? []);
   if (
     typeof areaId !== 'string' ||
     typeof deleted !== 'boolean' ||
     !isStringArray(habitIds) ||
-    !isStringArray(goalIds)
+    !isStringArray(goalIds) ||
+    projectAreas === null
   ) {
     throw new ValidationError('Retrato da área inválida.');
   }
-  return { areaId, habitIds, goalIds, deleted };
+  return { areaId, habitIds, goalIds, projectAreas, deleted };
 }
 
 /**
@@ -188,6 +234,17 @@ function applyLifeAreaDeleteState(
       .set({ lifeAreaId: null, revision: sql`${goals.revision} + 1`, ...touch(now) })
       .where(and(eq(goals.userId, userId), eq(goals.lifeAreaId, snapshot.areaId)))
       .run();
+    // O projeto conta na área de cada membro (2.2): a exclusão limpa só as linhas do dono
+    // da área. A linha some (lógica) e a área dos outros membros fica intacta (I7).
+    db.update(projectMemberAreas)
+      .set({ lifeAreaId: null, ...softDelete(now) })
+      .where(
+        and(
+          eq(projectMemberAreas.userId, userId),
+          eq(projectMemberAreas.lifeAreaId, snapshot.areaId),
+        ),
+      )
+      .run();
     return;
   }
   db.update(lifeAreas)
@@ -208,6 +265,72 @@ function applyLifeAreaDeleteState(
     db.update(goals)
       .set({ lifeAreaId: snapshot.areaId, revision: sql`${goals.revision} + 1`, ...touch(now) })
       .where(and(eq(goals.userId, userId), eq(goals.id, goalId), isNull(goals.lifeAreaId)))
+      .run();
+  }
+  for (const pair of snapshot.projectAreas) {
+    // Linha viva que ficou sem área volta a apontar para ela; uma escolha feita depois da
+    // exclusão não é sobrescrita (mesma regra de hábito e meta).
+    const live = db
+      .select({ id: projectMemberAreas.id, lifeAreaId: projectMemberAreas.lifeAreaId })
+      .from(projectMemberAreas)
+      .where(
+        and(
+          eq(projectMemberAreas.userId, userId),
+          eq(projectMemberAreas.projectId, pair.projectId),
+          isNull(projectMemberAreas.deletedAt),
+        ),
+      )
+      .get();
+    if (live !== undefined) {
+      if (live.lifeAreaId !== null) {
+        continue;
+      }
+      db.update(projectMemberAreas)
+        .set({
+          lifeAreaId: pair.lifeAreaId,
+          revision: sql`${projectMemberAreas.revision} + 1`,
+          ...touch(now),
+        })
+        .where(eq(projectMemberAreas.id, live.id))
+        .run();
+      continue;
+    }
+    // Sem linha viva, a que a exclusão apagou é ressuscitada; se ela não existir mais, o
+    // par nasce de novo.
+    const deletedRow = db
+      .select({ id: projectMemberAreas.id })
+      .from(projectMemberAreas)
+      .where(
+        and(
+          eq(projectMemberAreas.userId, userId),
+          eq(projectMemberAreas.projectId, pair.projectId),
+          isNotNull(projectMemberAreas.deletedAt),
+        ),
+      )
+      .orderBy(desc(projectMemberAreas.updatedAt), desc(projectMemberAreas.id))
+      .get();
+    if (deletedRow !== undefined) {
+      db.update(projectMemberAreas)
+        .set({
+          lifeAreaId: pair.lifeAreaId,
+          deletedAt: null,
+          revision: sql`${projectMemberAreas.revision} + 1`,
+          ...touch(now),
+        })
+        .where(eq(projectMemberAreas.id, deletedRow.id))
+        .run();
+      continue;
+    }
+    db.insert(projectMemberAreas)
+      .values({
+        id: newId(),
+        userId,
+        createdAt: now,
+        updatedAt: now,
+        projectId: pair.projectId,
+        lifeAreaId: pair.lifeAreaId,
+        revision: 1,
+      })
       .run();
   }
 }
@@ -364,7 +487,7 @@ export function createLifeAreasService(core: Core): LifeAreasService {
           applyLifeAreaDeleteState(
             db,
             ctx.userId,
-            { areaId: id, habitIds: [], goalIds: [], deleted: true },
+            { areaId: id, habitIds: [], goalIds: [], projectAreas: [], deleted: true },
             now,
           );
         },

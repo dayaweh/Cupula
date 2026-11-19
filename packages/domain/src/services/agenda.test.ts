@@ -241,7 +241,7 @@ describe('janela e fontes', () => {
     expect(() => resolveAgendaProviders(registry, ['habitos'])).toThrow(ValidationError);
   });
 
-  it('GET /agenda/sources devolve a identidade visual das seis fontes (7.4 e decisão 15)', () => {
+  it('GET /agenda/sources devolve a identidade visual das sete fontes (7.4 e decisão 15)', () => {
     const sources = agenda.sources(ctx).items;
     expect(sources.map((source) => source.id)).toEqual([
       'events',
@@ -250,6 +250,7 @@ describe('janela e fontes', () => {
       'reminders',
       'habits',
       'finance',
+      'projects',
     ]);
     expect(sources.find((source) => source.id === 'finance')).toEqual({
       id: 'finance',

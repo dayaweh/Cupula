@@ -327,3 +327,68 @@ describe('busca: finanças (I5)', () => {
     ).toHaveLength(1);
   });
 });
+
+describe('busca: projetos (fase 6, 2.9 e I8)', () => {
+  function hits(term: string) {
+    if (env === undefined) throw new Error('cofre ausente');
+    return env.vault.services.search.query(env.ctx, { q: term, limit: 10 }).items;
+  }
+
+  it('acha projeto por nome e por descrição e abre o detalhe', async () => {
+    env = await openVault();
+    const ctx = env.ctx;
+    const { cupolas, projects } = env.vault.services;
+    const cupola = cupolas.create(ctx, { name: 'Casa' });
+    const project = projects.create(ctx, {
+      cupolaId: cupola.id,
+      name: 'Reforma da cozinha',
+      description: 'Trocar o piso e a bancada',
+      palette: 'amber',
+    });
+
+    // O índice é por pessoa (2.4): o dono acha o projeto pelo nome e pela descrição.
+    expect(hits('reforma')).toEqual([
+      expect.objectContaining({
+        entityType: 'project',
+        entityId: project.id,
+        title: 'Reforma da cozinha',
+        // Projeto não tem dia de ocorrência: a paleta abre `/projetos/<id>`.
+        day: null,
+      }),
+    ]);
+    expect(hits('bancada')[0]).toMatchObject({
+      entityType: 'project',
+      entityId: project.id,
+    });
+  });
+
+  it('não acha o projeto de cúpula de outra pessoa', async () => {
+    env = await openVault();
+    const ctx = env.ctx;
+    const { cupolas, projects } = env.vault.services;
+    const handle = await rawHandle(env.dataDir);
+    const otherId = '01938f3e-7b2a-7c41-9d3e-5a1b2c3d4e6b';
+    try {
+      handle.sqlite
+        .prepare(
+          `insert into users (id, created_at, updated_at, deleted_at, display_name, locale, timezone)
+           values (?, 1, 1, null, 'Outra pessoa', 'pt-BR', 'UTC')`,
+        )
+        .run(otherId);
+    } finally {
+      handle.close();
+    }
+    const otherCtx = { ...ctx, userId: otherId, actor: { type: 'user' as const, id: otherId } };
+    const otherCupola = cupolas.create(otherCtx, { name: 'Casa da outra pessoa' });
+    projects.create(otherCtx, {
+      cupolaId: otherCupola.id,
+      name: 'Viagem dos sonhos',
+      palette: 'violet',
+    });
+
+    expect(hits('sonhos')).toEqual([]);
+    expect(
+      env.vault.services.search.query(otherCtx, { q: 'sonhos', limit: 10 }).items,
+    ).toHaveLength(1);
+  });
+});

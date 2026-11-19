@@ -13,6 +13,10 @@ import {
   habits,
   lifeAreas,
   newId,
+  projectStatuses,
+  projects as projectsTable,
+  taskCompletions,
+  tasks as tasksTable,
   users,
 } from '@cupula/db';
 import type {
@@ -23,12 +27,14 @@ import type {
   NewGoalCheckin,
   NewGoalMilestone,
   NewHabit,
+  NewProject,
+  NewTask,
   NewUser,
 } from '@cupula/db';
 import { DiskFileStore } from '@cupula/storage';
-import { addDays, formatDay } from '../calendar-time.ts';
+import { addDays, formatDay, zonedDateTimeToInstant } from '../calendar-time.ts';
 import { Core } from '../core.ts';
-import { silentLogger } from '../ctx.ts';
+import { silentLogger, userCtx } from '../ctx.ts';
 import type { Ctx } from '../ctx.ts';
 import { createRegistry } from '../entities.ts';
 import { ConflictError, NotFoundError, ValidationError } from '../errors.ts';
@@ -38,6 +44,7 @@ import { cleanup, openVault, rawHandle } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
 import { createActivityService } from './activity.ts';
 import type { ActivityService } from './activity.ts';
+import { createCupolasService } from './cupolas.ts';
 import { createFinanceAccountsService } from './finance-accounts.ts';
 import { createFinanceCategoriesService } from './finance-categories.ts';
 import { createFinanceTransactionsService } from './finance-transactions.ts';
@@ -1356,5 +1363,251 @@ describe('progresso da meta financeira muda com lançamento nas contas ligadas (
       description: 'Depósito',
     });
     expect(finance.get(ctx, goal.id).progress.percent).toBe(5);
+  });
+});
+
+/* ------------------------------------------------------------------------------------------------
+ * Meta de projeto (contrato da fase 6, 2.8 e I4)
+ * ---------------------------------------------------------------------------------------------- */
+
+interface ProjectGoalFixture {
+  readonly cupolaId: string;
+  readonly projectId: string;
+  readonly cancelledStatusId: string;
+}
+
+/** Projeto "Reforma da cozinha" com os status padrão, criado pelo serviço de cúpulas (B2). */
+function projectFixture(
+  overrides: Partial<NewProject> = {},
+  userId = ctx.userId,
+): ProjectGoalFixture {
+  const cupola = createCupolasService(core).create(userCtx(userId, 'req-teste', env.clock.now), {
+    name: 'Casa',
+  });
+  const statuses = handle.db
+    .select({ id: projectStatuses.id, name: projectStatuses.name })
+    .from(projectStatuses)
+    .where(eq(projectStatuses.cupolaId, cupola.id))
+    .all();
+  const statusId = (wanted: string): string => {
+    const found = statuses.find((status) => status.name === wanted);
+    if (found === undefined) throw new Error(`faltou o status ${wanted}`);
+    return found.id;
+  };
+  const id = newId();
+  const now = env.clock.now();
+  handle.db
+    .insert(projectsTable)
+    .values({
+      id,
+      userId,
+      createdAt: now,
+      updatedAt: now,
+      cupolaId: cupola.id,
+      statusId: statusId('Em andamento'),
+      name: 'Reforma da cozinha',
+      palette: 'amber',
+      priority: 'none',
+      remindEnabled: true,
+      ...overrides,
+    })
+    .run();
+  return { cupolaId: cupola.id, projectId: id, cancelledStatusId: statusId('Cancelado') };
+}
+
+function seedProjectTask(projectId: string, overrides: Partial<NewTask> = {}): string {
+  const id = newId();
+  const now = env.clock.now();
+  handle.db
+    .insert(tasksTable)
+    .values({
+      id,
+      userId: ctx.userId,
+      createdAt: now,
+      updatedAt: now,
+      title: 'Comprar tinta',
+      projectId,
+      position: 0,
+      ...overrides,
+    })
+    .run();
+  return id;
+}
+
+function seedCompletion(taskId: string, day: string): void {
+  const at = zonedDateTimeToInstant(day, '10:00', TIME_ZONE);
+  handle.db
+    .insert(taskCompletions)
+    .values({
+      userId: ctx.userId,
+      createdAt: at,
+      updatedAt: at,
+      taskId,
+      occurrenceAt: at,
+      completedAt: at,
+    })
+    .run();
+}
+
+describe('meta de projeto (contrato da fase 6, 2.8 e I4)', () => {
+  it('cria com fonte project, unidade "tarefas" e sobe com as conclusões', () => {
+    const { projectId } = projectFixture();
+    const task = seedProjectTask(projectId);
+    seedCompletion(task, dayOffset(-2));
+    seedCompletion(task, dayOffset(-1));
+
+    const goal = service.create(ctx, {
+      title: 'Concluir 10 tarefas da Reforma',
+      kind: 'numeric',
+      source: 'project',
+      projectId,
+      unit: 'tarefas',
+      startValue: 0,
+      targetValue: 10,
+      startDay: dayOffset(-5),
+    });
+
+    expect(goal).toMatchObject({
+      source: 'project',
+      projectId,
+      unit: 'tarefas',
+      projectRemoved: false,
+      projectCancelled: false,
+    });
+    expect(goal.progress.currentValue).toBe(2);
+    expect(goal.progress.percent).toBe(20);
+
+    const listed = service.list(ctx, { archived: false }).items.find((item) => item.id === goal.id);
+    expect(listed?.progress.currentValue).toBe(2);
+    expect(service.get(ctx, goal.id).progress.currentValue).toBe(2);
+  });
+
+  it('exige projeto acessível, só numérica e unidade "tarefas"', () => {
+    const { projectId } = projectFixture();
+    const base = {
+      title: 'Concluir tarefas',
+      kind: 'numeric' as const,
+      source: 'project' as const,
+      startValue: 0,
+      targetValue: 10,
+      startDay: dayOffset(-1),
+    };
+
+    // Sem projeto, com unidade livre ou fora de `numeric`, o serviço recusa (2.8).
+    expect(() => service.create(ctx, { ...base, unit: 'tarefas' })).toThrow(ValidationError);
+    expect(() => service.create(ctx, { ...base, projectId, unit: 'itens' })).toThrow(
+      ValidationError,
+    );
+    expect(() =>
+      service.create(ctx, {
+        title: 'Meta de projeto booleana',
+        kind: 'boolean',
+        source: 'project',
+        projectId,
+      }),
+    ).toThrow(ValidationError);
+
+    // Projeto de cúpula alheia responde 404, como toda referência de outro dono (6.2).
+    const stranger = seedUser('Outra pessoa');
+    const strangerProject = projectFixture({}, stranger);
+    expect(() =>
+      service.create(ctx, { ...base, projectId: strangerProject.projectId, unit: 'tarefas' }),
+    ).toThrow(NotFoundError);
+  });
+
+  it('avisa projeto cancelado e removido, e a edição limpa o projeto ao sair da fonte', () => {
+    const { projectId, cancelledStatusId } = projectFixture();
+    const task = seedProjectTask(projectId);
+    seedCompletion(task, dayOffset(-1));
+    const goal = service.create(ctx, {
+      title: 'Concluir tarefas',
+      kind: 'numeric',
+      source: 'project',
+      projectId,
+      unit: 'tarefas',
+      startValue: 3,
+      targetValue: 10,
+      startDay: dayOffset(-3),
+    });
+    expect(goal.progress.currentValue).toBe(4);
+
+    // Cancelado congela no `closed_at` e marca a flag (2.8).
+    handle.db
+      .update(projectsTable)
+      .set({ statusId: cancelledStatusId, closedAt: env.clock.now() })
+      .where(eq(projectsTable.id, projectId))
+      .run();
+    expect(service.get(ctx, goal.id)).toMatchObject({
+      projectRemoved: false,
+      projectCancelled: true,
+      progress: { currentValue: 4 },
+    });
+
+    // Apagado logicamente: o valor volta ao inicial e a meta avisa para converter (2.8).
+    handle.db
+      .update(projectsTable)
+      .set({ deletedAt: env.clock.now() })
+      .where(eq(projectsTable.id, projectId))
+      .run();
+    expect(service.get(ctx, goal.id)).toMatchObject({
+      projectRemoved: true,
+      projectCancelled: false,
+      progress: { currentValue: 3 },
+    });
+
+    // Sair da fonte `project` desliga o projeto na mesma escrita.
+    const current = service.get(ctx, goal.id);
+    const manual = service.update(ctx, goal.id, {
+      baseRevision: current.revision,
+      source: 'manual',
+    });
+    expect(manual.projectId).toBeNull();
+    expect(manual.projectRemoved).toBe(false);
+    expect(manual.projectCancelled).toBe(false);
+  });
+
+  it('converter para manual preserva o valor atual num check-in (2.8)', () => {
+    const { projectId } = projectFixture();
+    const task = seedProjectTask(projectId);
+    seedCompletion(task, dayOffset(-2));
+    seedCompletion(task, dayOffset(-1));
+    const goal = service.create(ctx, {
+      title: 'Concluir tarefas',
+      kind: 'numeric',
+      source: 'project',
+      projectId,
+      unit: 'tarefas',
+      startValue: 0,
+      targetValue: 10,
+      startDay: dayOffset(-5),
+    });
+    expect(goal.progress.currentValue).toBe(2);
+
+    // Projeto removido: a tela oferece converter para manual e o valor vira o registro.
+    handle.db
+      .update(projectsTable)
+      .set({ deletedAt: env.clock.now() })
+      .where(eq(projectsTable.id, projectId))
+      .run();
+    const before = service.get(ctx, goal.id);
+    const manual = service.update(ctx, goal.id, {
+      baseRevision: before.revision,
+      source: 'manual',
+    });
+
+    expect(manual).toMatchObject({ source: 'manual', projectId: null, unit: 'tarefas' });
+    expect(manual.progress.currentValue).toBe(0);
+    expect(manual.checkins).toEqual([expect.objectContaining({ day: today(), value: 0 })]);
+
+    // O desfazer devolve a fonte e o projeto, sem perder o check-in criado pela conversão.
+    const entry = activity
+      .list(ctx, { limit: 20, entityType: 'goal_convert', entityId: goal.id })
+      .items.at(0);
+    activity.undo(ctx, entry?.id ?? '');
+    expect(service.get(ctx, goal.id)).toMatchObject({
+      source: 'project',
+      projectId,
+      projectRemoved: true,
+    });
   });
 });

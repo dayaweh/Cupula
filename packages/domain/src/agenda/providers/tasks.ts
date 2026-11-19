@@ -1,7 +1,20 @@
-import { and, asc, gte, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  eq,
+  getTableColumns,
+  gte,
+  isNotNull,
+  isNull,
+  lt,
+  lte,
+  ne,
+  or,
+  sql,
+} from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
-import type { AgendaOccurrence, AgendaOccurrenceMeta } from '@cupula/contracts';
-import { scoped, tasks } from '@cupula/db';
+import type { AgendaOccurrence, AgendaOccurrenceMeta, CalendarPalette } from '@cupula/contracts';
+import { projects, scoped, tasks } from '@cupula/db';
 import type { Task as TaskRow } from '@cupula/db';
 import { addDays, dayStartMs, formatDay } from '../../calendar-time.ts';
 import type { Core } from '../../core.ts';
@@ -30,6 +43,15 @@ const DEFAULT_TASK_DURATION_MINUTES = 30;
 const TASK_PALETTE = 'orange' as const;
 
 /**
+ * Linha da tarefa com o projeto juntado (fase 6, 2.7): a ocorrência usa a paleta do projeto
+ * e leva nome e paleta no `meta`, sem consultar outra fonte.
+ */
+type TaskWithProject = TaskRow & {
+  readonly projectName: string | null;
+  readonly projectPalette: CalendarPalette | null;
+};
+
+/**
  * Chave de ordenação no banco, a mesma de `tasks.ts`: `due_at`, a meia-noite UTC do
  * `due_date` (só para ordenar) ou o sentinela das tarefas sem data.
  */
@@ -37,7 +59,7 @@ function dueKeyExpr(): SQL<number> {
   return sql<number>`coalesce(${tasks.dueAt}, cast(strftime('%s', ${tasks.dueDate}) as integer) * 1000, 0)`;
 }
 
-function toOccurrence(row: TaskRow, timeZone: string): AgendaOccurrence | null {
+function toOccurrence(row: TaskWithProject, timeZone: string): AgendaOccurrence | null {
   let start: number;
   let end: number;
   let allDay: boolean;
@@ -62,6 +84,14 @@ function toOccurrence(row: TaskRow, timeZone: string): AgendaOccurrence | null {
   if (row.pageId !== null) {
     meta.pageId = row.pageId;
   }
+  // Tarefa com projeto veste a cor dele e leva o nome para o chip mostrar em texto (2.7).
+  const projectPalette =
+    row.projectId !== null && row.projectPalette !== null ? row.projectPalette : null;
+  if (row.projectId !== null && row.projectName !== null && projectPalette !== null) {
+    meta.projectId = row.projectId;
+    meta.projectName = row.projectName;
+    meta.projectPalette = projectPalette;
+  }
   return {
     kind: 'task',
     id: row.id,
@@ -71,7 +101,7 @@ function toOccurrence(row: TaskRow, timeZone: string): AgendaOccurrence | null {
     end,
     allDay,
     timeZone,
-    palette: TASK_PALETTE,
+    palette: projectPalette ?? TASK_PALETTE,
     icon: 'square-check',
     sourceId: null,
     navigable: true,
@@ -97,8 +127,13 @@ export function createTasksProvider(core: Core): AgendaProvider {
       const firstDay = formatDay(range.from, timeZone);
       const lastDay = formatDay(range.to - 1, timeZone);
       const rows = db
-        .select()
+        .select({
+          ...getTableColumns(tasks),
+          projectName: projects.name,
+          projectPalette: projects.palette,
+        })
         .from(tasks)
+        .leftJoin(projects, eq(projects.id, tasks.projectId))
         .where(
           and(
             scoped(tasks, ctx.userId),

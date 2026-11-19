@@ -1,12 +1,23 @@
-import { and, asc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
-import type { Goal, GoalFinanceMetric, GoalSeriesPoint, Habit } from '@cupula/contracts';
+import { and, asc, eq, gte, inArray, isNull, lte, ne, sql } from 'drizzle-orm';
+import type {
+  Goal,
+  GoalFinanceMetric,
+  GoalSeriesPoint,
+  Habit,
+  ProjectStatusKind,
+} from '@cupula/contracts';
 import {
+  cupolaMembers,
   financeAccounts,
   financeTransactions,
   goalCheckins,
   habitLogs,
   habits,
+  projectStatuses,
+  projects,
   scoped,
+  taskCompletions,
+  tasks,
 } from '@cupula/db';
 import type { CupulaDatabase, Habit as HabitRow } from '@cupula/db';
 import { formatDay, parseDay } from '../calendar-time.ts';
@@ -14,6 +25,7 @@ import { ValidationError } from '../errors.ts';
 import { addCents } from '../finance/money.ts';
 import { isScheduledOn } from '../habits/schedule.ts';
 import { isDone } from '../habits/stats.ts';
+import { projectGoalFlags, projectGoalSeries } from '../projects/goal-source.ts';
 
 /**
  * Fontes de progresso da meta (contrato da fase 4, seções 2.6, 4.3 e I10).
@@ -76,6 +88,12 @@ export interface GoalSourceResult {
    * quem for exibir o aviso "hábito removido".
    */
   readonly habitRemoved: boolean;
+  /**
+   * Flags da fonte `project` (fase 6, 2.8): projeto apagado/fora do acesso e projeto
+   * cancelado. As outras fontes não preenchem (o serviço trata ausente como falso).
+   */
+  readonly projectRemoved?: boolean;
+  readonly projectCancelled?: boolean;
 }
 
 /** Uma fonte registrada. `id` é o valor gravado em `goals.source`. */
@@ -914,11 +932,203 @@ export const financeGoalSource: GoalSource = {
   },
 };
 
-/** Registro pronto para a fase 4 e a fonte `finance` da fase 5. */
+/* ------------------------------------------------------------------------------------------------
+ * Fonte `project` (contrato da fase 6, 2.8 e I4)
+ * ---------------------------------------------------------------------------------------------- */
+
+/** Projeto ligado à meta, no mínimo que a série e as flags precisam. */
+interface ProjectGoalRow {
+  readonly id: string;
+  readonly name: string;
+  readonly statusKind: ProjectStatusKind;
+  readonly closedAt: number | null;
+  readonly deletedAt: number | null;
+}
+
+/** Dados das metas de projeto, carregados em três consultas independentes do número de metas. */
+interface ProjectGoalData {
+  /** Projetos acessíveis ao dono da meta; o que não estiver aqui é `projectRemoved`. */
+  readonly projects: ReadonlyMap<string, ProjectGoalRow>;
+  /** Tarefas de primeiro nível contáveis, por id (a chave do `task_completions`). */
+  readonly tasks: ReadonlyMap<string, string>;
+  /** Conclusões vivas das tarefas contáveis: id da tarefa e instante da conclusão. */
+  readonly completions: readonly {
+    readonly taskId: string;
+    readonly completedAt: number;
+  }[];
+}
+
+/**
+ * Carrega os projetos das metas informadas com acesso conferido pela cúpula (6.2): o dono
+ * da meta só vê o projeto de cúpula de que participa. Projeto apagado continua vindo (para
+ * a meta avisar `projectRemoved` em vez de sumir), mas projeto de cúpula alheia não.
+ *
+ * Depois vêm as tarefas contáveis (primeiro nível, vivas, fora de `cancelled`) e as
+ * conclusões dessas tarefas — a recorrente entra por ocorrência; a subtarefa e a cancelada
+ * ficam de fora (2.8).
+ */
+function projectGoalDataOf(
+  db: CupulaDatabase,
+  userId: string,
+  projectIds: readonly string[],
+): ProjectGoalData {
+  const projectsById = new Map<string, ProjectGoalRow>();
+  if (projectIds.length === 0) {
+    return { projects: projectsById, tasks: new Map(), completions: [] };
+  }
+  const ids = [...new Set(projectIds)];
+
+  const projectRows = db
+    .select({
+      id: projects.id,
+      name: projects.name,
+      closedAt: projects.closedAt,
+      deletedAt: projects.deletedAt,
+      statusKind: projectStatuses.kind,
+    })
+    .from(projects)
+    .innerJoin(projectStatuses, eq(projectStatuses.id, projects.statusId))
+    .innerJoin(
+      cupolaMembers,
+      and(
+        eq(cupolaMembers.cupolaId, projects.cupolaId),
+        eq(cupolaMembers.userId, userId),
+        isNull(cupolaMembers.deletedAt),
+      ),
+    )
+    .where(inArray(projects.id, ids))
+    .all();
+  for (const row of projectRows) {
+    projectsById.set(row.id, row);
+  }
+
+  const taskRows = db
+    .select({ id: tasks.id, projectId: tasks.projectId })
+    .from(tasks)
+    .where(
+      and(
+        inArray(tasks.projectId, ids),
+        isNull(tasks.parentId),
+        isNull(tasks.deletedAt),
+        ne(tasks.status, 'cancelled'),
+      ),
+    )
+    .all();
+  const tasksById = new Map<string, string>();
+  for (const row of taskRows) {
+    if (row.projectId !== null) {
+      tasksById.set(row.id, row.projectId);
+    }
+  }
+
+  const completionRows = db
+    .select({ taskId: taskCompletions.taskId, completedAt: taskCompletions.completedAt })
+    .from(taskCompletions)
+    .innerJoin(tasks, eq(tasks.id, taskCompletions.taskId))
+    .where(
+      and(
+        inArray(tasks.projectId, ids),
+        isNull(tasks.parentId),
+        isNull(tasks.deletedAt),
+        ne(tasks.status, 'cancelled'),
+        isNull(taskCompletions.deletedAt),
+      ),
+    )
+    .all();
+
+  return { projects: projectsById, tasks: tasksById, completions: completionRows };
+}
+
+/**
+ * Resultado de uma meta `project` (2.8): `start_value` mais as conclusões registradas das
+ * tarefas do projeto, acumuladas por dia local de `start_day` até hoje — ou até o dia do
+ * `closed_at`, quando o projeto está fechado (concluído continua contando; cancelado
+ * congela). Projeto apagado, fora do acesso ou inexistente devolve o valor inicial e a
+ * flag `projectRemoved`.
+ */
+function projectResultOf(
+  goal: Goal,
+  data: ProjectGoalData,
+  today: string,
+  timeZone: string,
+): GoalSourceResult {
+  const startValue = startValueOf(goal);
+  const project = goal.projectId === null ? undefined : data.projects.get(goal.projectId);
+  const flags = projectGoalFlags(project ?? null);
+  const points: GoalSeriesPoint[] = [startPoint(goal, startValue)];
+  if (flags.projectRemoved || project === undefined) {
+    return { currentValue: startValue, series: points, habitRemoved: false, ...flags };
+  }
+
+  const closedDay = project.closedAt === null ? null : formatDay(project.closedAt, timeZone);
+  const endDay = closedDay !== null && closedDay < today ? closedDay : today;
+  if (endDay < goal.startDay) {
+    return { currentValue: startValue, series: points, habitRemoved: false, ...flags };
+  }
+
+  const days: string[] = [];
+  for (const completion of data.completions) {
+    if (data.tasks.get(completion.taskId) !== project.id) {
+      continue;
+    }
+    days.push(formatDay(completion.completedAt, timeZone));
+  }
+  const series = projectGoalSeries(days, goal.startDay, endDay, startValue);
+  const last = series[series.length - 1];
+  return {
+    currentValue: last === undefined ? startValue : assertFinite(last.value),
+    series,
+    habitRemoved: false,
+    ...flags,
+  };
+}
+
+/**
+ * Fonte `project` (2.8 e I4): a série sobe com as conclusões das tarefas do projeto, que é
+ * pessoal mesmo quando o projeto mora numa cúpula compartilhada. A leitura em lote é feita
+ * pela mesma carga de dados, com três consultas para todas as metas da lista.
+ */
+export const projectGoalSource: GoalSource = {
+  id: 'project',
+  read(context) {
+    const { goal } = context;
+    if (goal.projectId === null) {
+      throw new ValidationError('Meta alimentada por projeto sem projeto ligado.');
+    }
+    const data = projectGoalDataOf(context.db, context.userId, [goal.projectId]);
+    return projectResultOf(goal, data, context.today, context.timeZone);
+  },
+
+  /**
+   * Todas as metas de projeto da lista com as mesmas três consultas (projetos com acesso,
+   * tarefas contáveis e conclusões), sem N+1 (2.8 e 6.5).
+   */
+  readMany(context) {
+    const results = new Map<string, GoalSourceResult>();
+    if (context.goals.length === 0) {
+      return results;
+    }
+    const projectIds: string[] = [];
+    for (const goal of context.goals) {
+      if (goal.projectId === null) {
+        throw new ValidationError('Meta alimentada por projeto sem projeto ligado.');
+      }
+      projectIds.push(goal.projectId);
+    }
+    const data = projectGoalDataOf(context.db, context.userId, projectIds);
+    for (const goal of context.goals) {
+      results.set(goal.id, projectResultOf(goal, data, context.today, context.timeZone));
+    }
+    return results;
+  },
+};
+
+/** Registro pronto para a fase 4 e as fontes `finance` e `project` das fases 5 e 6. */
 export function createGoalSourceRegistry(): GoalSourceRegistry {
   const registry = new GoalSourceRegistry();
   registry.register(manualGoalSource);
   registry.register(habitGoalSource);
   registry.register(financeGoalSource);
+  registry.register(projectGoalSource);
   return registry;
 }

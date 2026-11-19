@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { newId, users } from '@cupula/db';
 import { DEFAULT_TIME_ZONE, formatDay } from '../calendar-time.ts';
-import { cleanup, openVault } from '../test-helpers.ts';
+import { userCtx } from '../ctx.ts';
+import { cleanup, openVault, rawHandle } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
 
 /**
@@ -186,5 +188,63 @@ describe('área da vida: excluir desliga hábito e meta (I7)', () => {
       .items.at(0);
     activity.undo(ctx, entry?.id ?? '');
     expect(lifeAreas.list(ctx).items.map((item) => item.id)).toContain(area.id);
+  });
+});
+
+describe('área da vida do projeto é de cada membro (fase 6, 2.2 e I7)', () => {
+  it('apagar a área limpa só as associações daquela pessoa e o desfazer devolve', async () => {
+    env = await openVault();
+    const ctx = env.ctx;
+    const { activity, cupolas, lifeAreas, projects } = env.vault.services;
+
+    // Membro sintético no mesmo banco, sem sessão (2.1 e 6.7).
+    const handle = await rawHandle(env.dataDir);
+    try {
+      const memberId = newId();
+      const now = env.clock.now();
+      handle.db
+        .insert(users)
+        .values({ id: memberId, displayName: 'Membro', createdAt: now, updatedAt: now })
+        .run();
+      const memberCtx = userCtx(memberId, 'req-teste', env.clock.now);
+
+      const area = lifeAreas.create(ctx, { name: 'Casa' });
+      const space = cupolas.create(ctx, { name: 'Família' });
+      cupolas.addMember(ctx, space.id, memberId, 'editor');
+      const project = projects.create(ctx, {
+        cupolaId: space.id,
+        name: 'Reforma da cozinha',
+        palette: 'amber',
+      });
+      projects.setArea(ctx, project.id, area.id);
+      const memberArea = lifeAreas.create(memberCtx, { name: 'Minha casa' });
+      projects.setArea(memberCtx, project.id, memberArea.id);
+
+      // Cada um vê a própria área, nunca a do outro (2.2).
+      expect(projects.get(ctx, project.id).lifeAreaId).toBe(area.id);
+      expect(projects.get(memberCtx, project.id).lifeAreaId).toBe(memberArea.id);
+
+      lifeAreas.delete(ctx, area.id);
+
+      // A linha do dono sumiu; a do membro continua apontando para a área dele.
+      expect(projects.get(ctx, project.id).lifeAreaId).toBeNull();
+      expect(projects.get(memberCtx, project.id).lifeAreaId).toBe(memberArea.id);
+
+      const entry = activity
+        .list(ctx, { limit: 20, entityType: 'life_area_delete', entityId: area.id })
+        .items.at(0);
+      expect(entry?.before).toMatchObject({
+        areaId: area.id,
+        projectAreas: [{ projectId: project.id, lifeAreaId: area.id }],
+      });
+      expect(entry?.after).toMatchObject({ areaId: area.id, projectAreas: [] });
+
+      activity.undo(ctx, entry?.id ?? '');
+
+      expect(projects.get(ctx, project.id).lifeAreaId).toBe(area.id);
+      expect(projects.get(memberCtx, project.id).lifeAreaId).toBe(memberArea.id);
+    } finally {
+      handle.close();
+    }
   });
 });
