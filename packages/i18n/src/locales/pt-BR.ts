@@ -4672,6 +4672,7 @@ export const ptBR = {
       followsProject:
         'Esta nota acompanha o projeto; sair do projeto devolve a nota ao dono dos dados.',
       viewerHint: 'Você lê a nota; editar é do editor ou do dono da cúpula.',
+      flat: 'A nota de projeto é plana: não aparece na árvore pessoal e não pode ser movida.',
       trash: 'Mover para a lixeira',
       trashTitle: 'Mover a nota para a lixeira?',
       trashDescription:

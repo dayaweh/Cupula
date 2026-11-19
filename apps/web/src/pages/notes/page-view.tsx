@@ -2,10 +2,12 @@ import {
   PAGE_ATTACHED_LIMIT,
   fileMetaSchema,
   pageAttachedSchema,
+  type CupolaRole,
   type EditorBlock,
   type EditorDoc,
   type EditorInlineNode,
   type PageAttached,
+  type PageAttachedProject,
   type PageDetail,
 } from '@cupula/contracts';
 import { NoteEditor, SaveStatus, fileContentUrl, type NoteFileInfo } from '@cupula/editor';
@@ -13,6 +15,12 @@ import type { NoteDatabaseApi } from '@cupula/editor';
 import type { MessageKey } from '@cupula/i18n';
 import { useT } from '@cupula/i18n/react';
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogTitle,
   Badge,
   Button,
   Card,
@@ -44,6 +52,7 @@ import {
   PinOff,
   Smile,
   Star,
+  Trash2,
   TriangleAlert,
   X,
 } from 'lucide-react';
@@ -67,6 +76,7 @@ import {
   useCreatePage,
   useCreateNoteTemplate,
   usePage,
+  useTrashPage,
   useUpdatePage,
 } from '../../api/notes-hooks.ts';
 import {
@@ -116,6 +126,13 @@ const PANEL_TITLE_KEY = {
   backlinks: 'notes.backlinks.title',
   attached: 'notes.attached.title',
 } as const satisfies Record<MobilePanel, MessageKey>;
+
+/** Rótulo do papel na cúpula, na nota de projeto (7.5). */
+const CUPOLA_ROLE_KEY = {
+  owner: 'projetos.nota.roles.owner',
+  editor: 'projetos.nota.roles.editor',
+  viewer: 'projetos.nota.roles.viewer',
+} as const satisfies Record<CupolaRole, MessageKey>;
 
 /** Localiza o bloco pelo `blockId` (UniqueID usa `data-blockid`; o banco repete em `-id`). */
 function findReminderBlock(blockId: string): HTMLElement | null {
@@ -382,9 +399,10 @@ function attachedKey(pageId: string) {
   return ['page-attached', pageId] as const;
 }
 
-function useAttachedItems(pageId: string) {
+function useAttachedItems(pageId: string, enabled = true) {
   return useQuery({
     queryKey: attachedKey(pageId),
+    enabled,
     queryFn: ({ signal }): Promise<PageAttached> =>
       apiRequest({
         path: `/pages/${encodeURIComponent(pageId)}/attached`,
@@ -398,7 +416,15 @@ function useAttachedItems(pageId: string) {
  * Painel "Itens desta nota": o que está preso à nota e os itens de checklist que podem
  * virar tarefa. Fica na aba própria no desktop e na folha cheia no celular (7.7).
  */
-function AttachedPanel({ page, doc }: { page: PageDetail; doc: EditorDoc }) {
+function AttachedPanel({
+  page,
+  doc,
+  canWrite,
+}: {
+  page: PageDetail;
+  doc: EditorDoc;
+  canWrite: boolean;
+}) {
   const t = useT();
   const { toast } = useToast();
   const notifyError = useErrorToast();
@@ -499,7 +525,7 @@ function AttachedPanel({ page, doc }: { page: PageDetail; doc: EditorDoc }) {
                     <Badge tone="success" size="sm">
                       {t('notes.attached.alreadyTask')}
                     </Badge>
-                  ) : (
+                  ) : canWrite ? (
                     <Button
                       variant="secondary"
                       size="sm"
@@ -512,7 +538,7 @@ function AttachedPanel({ page, doc }: { page: PageDetail; doc: EditorDoc }) {
                     >
                       {t('notes.attached.toTask')}
                     </Button>
-                  )}
+                  ) : null}
                 </li>
               );
             })}
@@ -524,7 +550,15 @@ function AttachedPanel({ page, doc }: { page: PageDetail; doc: EditorDoc }) {
 }
 
 /** Título visível, com o `h1` só para leitores de tela (o `aria-labelledby` do editor). */
-function PageTitle({ page, titleId }: { page: PageDetail; titleId: string }) {
+function PageTitle({
+  page,
+  titleId,
+  readOnly = false,
+}: {
+  page: PageDetail;
+  titleId: string;
+  readOnly?: boolean | undefined;
+}) {
   const t = useT();
   const notifyError = useErrorToast();
   const update = useUpdatePage();
@@ -533,6 +567,7 @@ function PageTitle({ page, titleId }: { page: PageDetail; titleId: string }) {
   useDocumentTitle(title.trim() || t('notes.tree.untitled'));
 
   const commit = () => {
+    if (readOnly) return;
     const next = title.trim();
     if (next === page.title) return;
     update.mutate(
@@ -567,6 +602,7 @@ function PageTitle({ page, titleId }: { page: PageDetail; titleId: string }) {
         aria-label={t('notes.page.titleLabel')}
         placeholder={t('notes.tree.untitled')}
         maxLength={300}
+        readOnly={readOnly}
         onChange={(event) => {
           setTitle(event.target.value);
         }}
@@ -690,6 +726,59 @@ function TrashBanner() {
   );
 }
 
+/**
+ * Selo da nota de projeto (fase 6, 7.5): identifica a cúpula, o papel de quem lê e o atalho
+ * para o projeto. O aviso lembra que a nota acompanha o projeto — desvincular não apaga o
+ * conteúdo, só devolve a página ao dono dos dados (2.2).
+ */
+function CupolaNoteBanner({
+  page,
+  project,
+  readOnly,
+}: {
+  page: PageDetail;
+  project: PageAttachedProject | null;
+  readOnly: boolean;
+}) {
+  const t = useT();
+  const role = page.myRole;
+  if (role === null) return null;
+
+  return (
+    <section
+      aria-label={t('projetos.nota.label')}
+      className="grid gap-2 rounded-lg border border-line bg-surface-2 p-3 text-sm text-ink-2"
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge tone="area" size="sm">
+          {project
+            ? t('projetos.nota.badge', { name: project.name })
+            : t('projetos.nota.badgeNoProject')}
+        </Badge>
+        <Badge tone="neutral" size="sm">
+          {t('projetos.nota.role', { role: t(CUPOLA_ROLE_KEY[role]) })}
+        </Badge>
+      </div>
+      {project ? (
+        <p>
+          <Link
+            to={`/projetos/${project.id}`}
+            className="inline-flex min-h-9 items-center rounded-sm font-medium text-ink underline-offset-2 hover:underline"
+          >
+            {t('projetos.nota.openProject')}
+          </Link>
+        </p>
+      ) : null}
+      <p>{t('projetos.nota.followsProject')}</p>
+      {readOnly ? (
+        <p className="text-ink-3">{t('projetos.nota.viewerHint')}</p>
+      ) : (
+        <p className="text-ink-3">{t('projetos.nota.flat')}</p>
+      )}
+    </section>
+  );
+}
+
 /** A nota em si: cabeçalho editável, autosave, conflito e editor. */
 function NotePage({ page }: { page: PageDetail }) {
   const t = useT();
@@ -700,12 +789,30 @@ function NotePage({ page }: { page: PageDetail }) {
   const update = useUpdatePage();
   const create = useCreatePage();
   const createTemplate = useCreateNoteTemplate();
+  const trash = useTrashPage();
+  const [trashOpen, setTrashOpen] = useState(false);
+  /**
+   * Nota de cúpula (fase 6, 4.5 e 7.5): o papel vem no detalhe. `viewer` lê; `editor` e
+   * `owner` escrevem; só o `owner` manda para a lixeira. Página pessoal (`cupolaId` nulo)
+   * continua exatamente como na fase 1.
+   */
+  const cupolaNote = page.cupolaId !== null;
+  const canWrite = page.myRole === 'owner' || page.myRole === 'editor';
+  const isOwner = page.myRole === 'owner';
+  const readOnly = cupolaNote && !canWrite;
   const autosave = useNoteAutosave({
     pageId: page.id,
     doc: page.doc,
     revision: page.revision,
+    readOnly,
   });
   const files = useResolvedFiles(autosave.doc);
+  /**
+   * O projeto ligado vem do painel de itens (`GET /pages/:id/attached`, 4.5): é o que dá nome
+   * ao selo e o destino do atalho. A consulta é a mesma do painel, então não há leitura extra.
+   */
+  const attached = useAttachedItems(page.id, cupolaNote);
+  const project = attached.data?.project ?? null;
   const flushBeforeDatabase = autosave.flushForRestore;
   /**
    * Campos e linhas do bloco "Banco de dados" (contrato 2.3/5.3). As funções são ligadas à
@@ -872,10 +979,14 @@ function NotePage({ page }: { page: PageDetail }) {
   );
 
   // Autocomplete do `[[ ]]`: a função é estável e o editor a lê na hora da digitação.
-  const searchLinkTargets = useCallback(async (term: string, signal?: AbortSignal) => {
-    const result = await listLinkTargets(term, signal);
-    return result.items;
-  }, []);
+  // Na nota de cúpula, o `cupolaId` limita as sugestões à mesma cúpula (4.5).
+  const searchLinkTargets = useCallback(
+    async (term: string, signal?: AbortSignal) => {
+      const result = await listLinkTargets(term, signal, page.cupolaId);
+      return result.items;
+    },
+    [page.cupolaId],
+  );
 
   const toggleMetadata = (input: { isFavorite?: boolean; isPinned?: boolean }) => {
     update.mutate(
@@ -893,6 +1004,30 @@ function NotePage({ page }: { page: PageDetail }) {
       if (ok) toast({ tone: 'success', title: success });
       else toast({ tone: 'danger', title: t('notes.conflict.failed') });
     });
+  };
+
+  /**
+   * Dono da cúpula manda a nota para a lixeira (2.2): o autosave vai primeiro, porque o
+   * `DELETE` fecha a página; depois o projeto continua, mostrando "nota na lixeira".
+   */
+  const confirmTrash = () => {
+    void (async () => {
+      const flushed = await autosave.flushBeforeTrash();
+      if (!flushed) {
+        toast({ tone: 'danger', title: t('notes.conflict.failed') });
+        return;
+      }
+      trash.mutate(page.id, {
+        onSuccess: () => {
+          setTrashOpen(false);
+          toast({ tone: 'success', title: t('projetos.nota.trashDone') });
+          void navigate(project === null ? '/anotacoes' : `/projetos/${project.id}`);
+        },
+        onError: (error) => {
+          notifyError(error, t('projetos.nota.trashFailed'));
+        },
+      });
+    })();
   };
 
   const saveAsTemplate = () => {
@@ -944,9 +1079,11 @@ function NotePage({ page }: { page: PageDetail }) {
   };
 
   return (
-    <NotesShell>
+    <NotesShell showTree={!cupolaNote}>
       <article className="grid min-w-0 gap-5">
         <Breadcrumbs page={page} />
+
+        {cupolaNote ? <CupolaNoteBanner page={page} project={project} readOnly={readOnly} /> : null}
 
         {page.coverFileId ? (
           <div className="overflow-hidden rounded-xl border border-line bg-surface-2">
@@ -969,37 +1106,52 @@ function NotePage({ page }: { page: PageDetail }) {
 
         <header className="grid gap-3 max-lg:[&_button]:min-h-12 max-lg:[&_button]:min-w-12">
           <div className="flex items-start gap-3">
-            <IconPicker page={page} />
+            {readOnly ? (
+              <span
+                aria-hidden="true"
+                className="grid size-12 shrink-0 place-items-center rounded-lg border border-line bg-surface text-2xl"
+              >
+                {page.icon ? <bdi>{page.icon}</bdi> : <FileText className="size-5 text-ink-3" />}
+              </span>
+            ) : (
+              <IconPicker page={page} />
+            )}
             <div className="grid min-w-0 flex-1 gap-2">
-              <PageTitle key={page.title} page={page} titleId={titleId} />
+              <PageTitle key={page.title} page={page} titleId={titleId} readOnly={readOnly} />
               <div className="flex flex-wrap items-center gap-1.5">
-                <IconButton
-                  label={page.isFavorite ? t('notes.page.unfavorite') : t('notes.page.favorite')}
-                  aria-pressed={page.isFavorite}
-                  size="sm"
-                  disabled={update.isPending}
-                  onClick={() => {
-                    toggleMetadata({ isFavorite: !page.isFavorite });
-                  }}
-                >
-                  <Star
-                    aria-hidden="true"
-                    className={page.isFavorite ? 'fill-area-mid text-area-deep' : undefined}
-                  />
-                </IconButton>
-                <IconButton
-                  label={page.isPinned ? t('notes.page.unpin') : t('notes.page.pin')}
-                  aria-pressed={page.isPinned}
-                  size="sm"
-                  disabled={update.isPending}
-                  onClick={() => {
-                    toggleMetadata({ isPinned: !page.isPinned });
-                  }}
-                >
-                  {page.isPinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />}
-                </IconButton>
-                <CoverPicker page={page} />
-                <TagPicker pageId={page.id} />
+                {cupolaNote ? null : (
+                  <>
+                    <IconButton
+                      label={
+                        page.isFavorite ? t('notes.page.unfavorite') : t('notes.page.favorite')
+                      }
+                      aria-pressed={page.isFavorite}
+                      size="sm"
+                      disabled={update.isPending}
+                      onClick={() => {
+                        toggleMetadata({ isFavorite: !page.isFavorite });
+                      }}
+                    >
+                      <Star
+                        aria-hidden="true"
+                        className={page.isFavorite ? 'fill-area-mid text-area-deep' : undefined}
+                      />
+                    </IconButton>
+                    <IconButton
+                      label={page.isPinned ? t('notes.page.unpin') : t('notes.page.pin')}
+                      aria-pressed={page.isPinned}
+                      size="sm"
+                      disabled={update.isPending}
+                      onClick={() => {
+                        toggleMetadata({ isPinned: !page.isPinned });
+                      }}
+                    >
+                      {page.isPinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />}
+                    </IconButton>
+                  </>
+                )}
+                {readOnly ? null : <CoverPicker page={page} />}
+                {readOnly ? null : <TagPicker pageId={page.id} />}
                 <ReminderPicker pageId={page.id} pageTitle={page.title} doc={autosave.doc} />
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
@@ -1012,14 +1164,27 @@ function NotePage({ page }: { page: PageDetail }) {
                       <Download aria-hidden="true" />
                       {t('notes.page.exportMarkdown')}
                     </DropdownMenuItem>
-                    <DropdownMenuItem
-                      className="max-lg:min-h-12"
-                      onSelect={() => {
-                        saveAsTemplate();
-                      }}
-                    >
-                      {t('notes.page.saveAsTemplate')}
-                    </DropdownMenuItem>
+                    {readOnly ? null : (
+                      <DropdownMenuItem
+                        className="max-lg:min-h-12"
+                        onSelect={() => {
+                          saveAsTemplate();
+                        }}
+                      >
+                        {t('notes.page.saveAsTemplate')}
+                      </DropdownMenuItem>
+                    )}
+                    {cupolaNote && isOwner ? (
+                      <DropdownMenuItem
+                        className="max-lg:min-h-12"
+                        onSelect={() => {
+                          setTrashOpen(true);
+                        }}
+                      >
+                        <Trash2 aria-hidden="true" />
+                        {t('projetos.nota.trash')}
+                      </DropdownMenuItem>
+                    ) : null}
                   </DropdownMenuContent>
                 </DropdownMenu>
               </div>
@@ -1028,7 +1193,7 @@ function NotePage({ page }: { page: PageDetail }) {
         </header>
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2 max-lg:[&_button]:min-h-12">
-          {autosave.conflict ? (
+          {readOnly ? null : autosave.conflict ? (
             // A barra de conflito já anuncia o 409; um segundo aria-live com o mesmo teor duplicaria.
             <p id={statusId} className="sr-only">
               {t('editor.save.conflict')}
@@ -1083,8 +1248,9 @@ function NotePage({ page }: { page: PageDetail }) {
               <NoteEditor
                 doc={autosave.doc}
                 revision={autosave.revision}
+                readOnly={readOnly}
                 labelledBy={titleId}
-                describedBy={statusId}
+                describedBy={readOnly ? undefined : statusId}
                 onError={onEditorError}
                 onSave={(nextDoc) => {
                   autosave.onDocChange(nextDoc);
@@ -1096,19 +1262,23 @@ function NotePage({ page }: { page: PageDetail }) {
                 onOpenPage={(pageId) => {
                   void navigate(`/anotacoes/${pageId}`);
                 }}
-                onCreateFromWikilink={(title) => {
-                  create.mutate(
-                    { title },
-                    {
-                      onSuccess: (created) => {
-                        void navigate(`/anotacoes/${created.id}`);
-                      },
-                      onError: (error) => {
-                        notifyError(error, t('notes.page.metaFailed'));
-                      },
-                    },
-                  );
-                }}
+                onCreateFromWikilink={
+                  cupolaNote
+                    ? undefined
+                    : (title) => {
+                        create.mutate(
+                          { title },
+                          {
+                            onSuccess: (created) => {
+                              void navigate(`/anotacoes/${created.id}`);
+                            },
+                            onError: (error) => {
+                              notifyError(error, t('notes.page.metaFailed'));
+                            },
+                          },
+                        );
+                      }
+                }
               />
             </EditorBoundary>
           )}
@@ -1180,6 +1350,7 @@ function NotePage({ page }: { page: PageDetail }) {
             <TabsContent value="versions">
               <VersionPanel
                 pageId={page.id}
+                readOnly={readOnly}
                 onBeforeRestore={() => autosave.flushForRestore()}
                 onRestored={(restored) => {
                   autosave.adoptRestored(restored);
@@ -1190,7 +1361,7 @@ function NotePage({ page }: { page: PageDetail }) {
               <BacklinksPanel pageId={page.id} pageTitle={page.title} />
             </TabsContent>
             <TabsContent value="attached">
-              <AttachedPanel page={page} doc={autosave.doc} />
+              <AttachedPanel page={page} doc={autosave.doc} canWrite={canWrite || !cupolaNote} />
             </TabsContent>
           </Tabs>
         </section>
@@ -1218,6 +1389,7 @@ function NotePage({ page }: { page: PageDetail }) {
               {mobilePanel === 'versions' ? (
                 <VersionPanel
                   pageId={page.id}
+                  readOnly={readOnly}
                   onBeforeRestore={() => autosave.flushForRestore()}
                   onRestored={(restored) => {
                     autosave.adoptRestored(restored);
@@ -1226,11 +1398,32 @@ function NotePage({ page }: { page: PageDetail }) {
               ) : mobilePanel === 'backlinks' ? (
                 <BacklinksPanel pageId={page.id} pageTitle={page.title} />
               ) : mobilePanel === 'attached' ? (
-                <AttachedPanel page={page} doc={autosave.doc} />
+                <AttachedPanel page={page} doc={autosave.doc} canWrite={canWrite || !cupolaNote} />
               ) : null}
             </div>
           </div>
         </ScreenLayer>
+
+        <AlertDialog open={trashOpen} onOpenChange={setTrashOpen}>
+          <AlertDialogContent className="max-lg:[&_button]:min-h-12">
+            <AlertDialogTitle>{t('projetos.nota.trashTitle')}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t('projetos.nota.trashDescription', {
+                title: page.title || t('notes.tree.untitled'),
+              })}
+            </AlertDialogDescription>
+            <div className="mt-4 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <AlertDialogCancel asChild>
+                <Button variant="secondary">{t('common.cancel')}</Button>
+              </AlertDialogCancel>
+              <AlertDialogAction asChild>
+                <Button loading={trash.isPending} onClick={confirmTrash}>
+                  {t('projetos.nota.trashConfirm')}
+                </Button>
+              </AlertDialogAction>
+            </div>
+          </AlertDialogContent>
+        </AlertDialog>
       </article>
     </NotesShell>
   );

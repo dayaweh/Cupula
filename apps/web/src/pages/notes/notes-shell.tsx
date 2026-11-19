@@ -85,59 +85,74 @@ function NotesSidebar({ onNavigate }: { onNavigate?: (() => void) | undefined })
   );
 }
 
-/** Casca da área de Anotações: árvore fixa no desktop e gaveta no celular. */
-export function NotesShell({ children }: { children: ReactNode }) {
+/**
+ * Casca da área de Anotações: árvore fixa no desktop e gaveta no celular.
+ *
+ * `showTree={false}` é a nota de cúpula (fase 6, 7.5): a árvore pessoal não lista nota de
+ * projeto, então o editor abre sem a coluna nem a gaveta.
+ */
+export function NotesShell({
+  children,
+  showTree = true,
+}: {
+  children: ReactNode;
+  showTree?: boolean;
+}) {
   const t = useT();
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   return (
     <div className="relative isolate">
       <AreaAtmosphere area="notes" intensity="whisper" reach="short" />
-      <div className="grid grid-cols-1 gap-x-10 gap-y-5 lg:grid-cols-[15rem_minmax(0,1fr)] xl:grid-cols-[17rem_minmax(0,1fr)]">
-        <aside className="hidden min-w-0 lg:block">
-          <div className="scroll-area sticky top-[calc(var(--header-height)+1.5rem)] max-h-[calc(100dvh-var(--header-height)-3rem)] overflow-y-auto pr-1">
-            <NotesSidebar />
-          </div>
-        </aside>
+      {showTree ? (
+        <div className="grid grid-cols-1 gap-x-10 gap-y-5 lg:grid-cols-[15rem_minmax(0,1fr)] xl:grid-cols-[17rem_minmax(0,1fr)]">
+          <aside className="hidden min-w-0 lg:block">
+            <div className="scroll-area sticky top-[calc(var(--header-height)+1.5rem)] max-h-[calc(100dvh-var(--header-height)-3rem)] overflow-y-auto pr-1">
+              <NotesSidebar />
+            </div>
+          </aside>
 
-        <div className="min-w-0">
-          <div className="mb-4 lg:hidden">
-            <Dialog open={drawerOpen} onOpenChange={setDrawerOpen}>
-              <DialogTrigger asChild>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  className="max-lg:min-h-12"
-                  iconStart={<PanelLeft aria-hidden="true" />}
-                >
-                  {t('notes.shell.openTree')}
-                </Button>
-              </DialogTrigger>
-              <DrawerContent title={t('notes.shell.drawerTitle')} size="lg">
-                <div className="flex items-center justify-between gap-2 px-4 pt-4">
-                  <p className="font-display text-lg font-medium text-ink">
-                    {t('notes.shell.drawerTitle')}
-                  </p>
-                  <DialogClose asChild>
-                    <IconButton label={t('common.close')} size="sm" className="max-lg:size-12">
-                      <X aria-hidden="true" />
-                    </IconButton>
-                  </DialogClose>
-                </div>
-                <div className="scroll-area min-h-0 flex-1 overflow-y-auto p-4 pt-2">
-                  <NotesSidebar
-                    onNavigate={() => {
-                      setDrawerOpen(false);
-                    }}
-                  />
-                </div>
-              </DrawerContent>
-            </Dialog>
-          </div>
+          <div className="min-w-0">
+            <div className="mb-4 lg:hidden">
+              <Dialog open={drawerOpen} onOpenChange={setDrawerOpen}>
+                <DialogTrigger asChild>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    className="max-lg:min-h-12"
+                    iconStart={<PanelLeft aria-hidden="true" />}
+                  >
+                    {t('notes.shell.openTree')}
+                  </Button>
+                </DialogTrigger>
+                <DrawerContent title={t('notes.shell.drawerTitle')} size="lg">
+                  <div className="flex items-center justify-between gap-2 px-4 pt-4">
+                    <p className="font-display text-lg font-medium text-ink">
+                      {t('notes.shell.drawerTitle')}
+                    </p>
+                    <DialogClose asChild>
+                      <IconButton label={t('common.close')} size="sm" className="max-lg:size-12">
+                        <X aria-hidden="true" />
+                      </IconButton>
+                    </DialogClose>
+                  </div>
+                  <div className="scroll-area min-h-0 flex-1 overflow-y-auto p-4 pt-2">
+                    <NotesSidebar
+                      onNavigate={() => {
+                        setDrawerOpen(false);
+                      }}
+                    />
+                  </div>
+                </DrawerContent>
+              </Dialog>
+            </div>
 
-          {children}
+            {children}
+          </div>
         </div>
-      </div>
+      ) : (
+        <div className="min-w-0">{children}</div>
+      )}
     </div>
   );
 }

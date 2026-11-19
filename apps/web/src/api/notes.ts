@@ -167,10 +167,19 @@ export const getPageGraph = (query: PageGraphQuery, signal?: AbortSignal): Promi
     ...(signal ? { signal } : {}),
   });
 
-export const listLinkTargets = (q: string, signal?: AbortSignal): Promise<PageLinkTargetList> =>
+/**
+ * `GET /pages/link-targets`: autocomplete do `[[ ]]`. Com `cupolaId`, só sugere notas daquela
+ * cúpula (fase 6, 4.5); sem ele, o autocomplete é pessoal. O `signal` continua em segundo para
+ * não quebrar as telas pessoais que já chamavam `(termo, signal)`.
+ */
+export const listLinkTargets = (
+  q: string,
+  signal?: AbortSignal,
+  cupolaId?: string | null,
+): Promise<PageLinkTargetList> =>
   apiRequest({
     path: '/pages/link-targets',
-    query: { q },
+    query: { q, ...(cupolaId === null || cupolaId === undefined ? {} : { cupolaId }) },
     schema: pageLinkTargetListSchema,
     ...(signal ? { signal } : {}),
   });

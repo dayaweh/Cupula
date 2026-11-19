@@ -3380,7 +3380,10 @@ export class FakeApi {
     return {
       ...this.#summary(record),
       cupolaId: record.cupolaId,
-      myRole: record.cupolaId === null ? null : 'owner',
+      myRole:
+        record.cupolaId === null
+          ? null
+          : (this.#memberRecord(record.cupolaId, FAKE_USER_ID)?.role ?? null),
       doc: record.doc,
       revision: record.revision,
       ancestors: this.#ancestors(record),
@@ -5884,10 +5887,15 @@ export class FakeApi {
     }
     if (route === 'GET /pages/link-targets') {
       const term = noteTitleKey(query.get('q') ?? '');
+      // Fase 6 (4.5): com `cupolaId`, só notas daquela cúpula; sem ele, só páginas pessoais.
+      const cupolaId = query.get('cupolaId');
       const items: PageLinkTarget[] = this.pages
         .filter(
           (page) =>
-            page.deletedAt === null && term !== '' && noteTitleKey(page.title).includes(term),
+            page.deletedAt === null &&
+            term !== '' &&
+            noteTitleKey(page.title).includes(term) &&
+            (cupolaId === null ? page.cupolaId === null : page.cupolaId === cupolaId),
         )
         .slice(0, 10)
         .map((page) => ({ id: page.id, title: page.title, icon: page.icon }));
@@ -6477,6 +6485,9 @@ export class FakeApi {
       const id = pageAttachedMatch[1];
       const record = id === undefined ? undefined : this.#alive(id);
       if (!id || !record) return fail(404, 'not_found', 'Página não encontrada.');
+      const linkedProject = this.projects.find(
+        (item) => item.deletedAt === null && item.pageId === record.id,
+      );
       return ok({
         tasks: this.tasks
           .filter((item) => item.deletedAt === null && item.pageId === record.id)
@@ -6489,6 +6500,15 @@ export class FakeApi {
         reminders: this.reminders
           .filter((item) => item.entityType === 'page' && item.entityId === record.id)
           .slice(0, PAGE_ATTACHED_LIMIT),
+        project:
+          linkedProject === undefined
+            ? null
+            : {
+                id: linkedProject.id,
+                cupolaId: linkedProject.cupolaId,
+                name: linkedProject.name,
+                palette: linkedProject.palette,
+              },
       });
     }
 

@@ -46,12 +46,18 @@ export const NOTES_PAGE_SIZE = 50;
 export const RECENT_NOTES_LIMIT = 20;
 
 export const notesKeys = {
+  /**
+   * Prefixo compartilhado das notas (fase 6, 5.8). O D1 deixou `['notes']` reservado para a
+   * invalidação de quem edita a nota; a pista D7 o usa junto com `['projects']` e `['agenda']`.
+   */
+  all: ['notes'] as const,
   children: (parentId: string | null) => ['pages', 'children', parentId] as const,
   favorites: ['pages', 'favorites'] as const,
   recent: (limit: number) => ['pages', 'recent', limit] as const,
   inbox: ['pages', 'inbox'] as const,
   trash: ['pages', 'trash'] as const,
-  linkTargets: (q: string) => ['pages', 'link-targets', q] as const,
+  linkTargets: (q: string, cupolaId: string | null = null) =>
+    ['pages', 'link-targets', cupolaId, q] as const,
   /** Prefixo de todos os autocompletes de `[[ ]]`. */
   linkTargetsAll: ['pages', 'link-targets'] as const,
   page: (id: string) => ['page', id] as const,
@@ -86,6 +92,15 @@ const FIRST_PAGE: string | undefined = undefined;
 
 function invalidate(client: QueryClient, keys: readonly QueryKey[]): Promise<unknown> {
   return Promise.all(keys.map((queryKey) => client.invalidateQueries({ queryKey })));
+}
+
+/**
+ * Escrever numa nota mexe no projeto que a usa e no feed de agenda (5.8). As chaves de
+ * `projects`/`agenda` vão como prefixo literal para não criar ciclo de import: `projects-hooks`
+ * já importa este módulo.
+ */
+function noteWriteKeys(): QueryKey[] {
+  return [notesKeys.all, ['projects'], ['agenda']];
 }
 
 function cursorQuery(cursor: string | undefined): CursorQuery {
@@ -256,11 +271,11 @@ export function usePageGraph(query: PageGraphQuery) {
 }
 
 /** Autocomplete do `[[ ]]`; só consulta com termo não vazio (seção 5.1). */
-export function useLinkTargets(term: string) {
+export function useLinkTargets(term: string, cupolaId: string | null = null) {
   const q = term.trim();
   return useQuery({
-    queryKey: notesKeys.linkTargets(q),
-    queryFn: ({ signal }) => api.listLinkTargets(q, signal),
+    queryKey: notesKeys.linkTargets(q, cupolaId),
+    queryFn: ({ signal }) => api.listLinkTargets(q, signal, cupolaId),
     enabled: q.length > 0,
     placeholderData: keepPreviousData,
   });
@@ -353,6 +368,7 @@ export function useUpdatePage() {
         client.setQueryData(notesKeys.page(page.id), { ...cached.data, ...page });
       }
       return invalidate(client, [
+        ...noteWriteKeys(),
         notesKeys.children(page.parentId),
         notesKeys.favorites,
         notesKeys.recent(RECENT_NOTES_LIMIT),
@@ -435,6 +451,7 @@ export function useSavePageContent() {
       }
 
       const keys: QueryKey[] = [
+        ...noteWriteKeys(),
         notesKeys.recent(RECENT_NOTES_LIMIT),
         notesKeys.graphAll,
         notesKeys.backlinksAll,
@@ -487,6 +504,7 @@ export function useRestorePageVersion() {
       client.setQueryData(notesKeys.page(variables.pageId), page);
       client.setQueryData(notesKeys.pageContent(variables.pageId), contentStateOf(page));
       return invalidate(client, [
+        ...noteWriteKeys(),
         notesKeys.versions(variables.pageId),
         notesKeys.children(page.parentId),
         notesKeys.recent(RECENT_NOTES_LIMIT),
@@ -508,6 +526,7 @@ export function useTrashPage() {
       client.removeQueries({ queryKey: notesKeys.pageContent(id), exact: true });
 
       return invalidate(client, [
+        ...noteWriteKeys(),
         notesKeys.trash,
         notesKeys.children(parentId),
         notesKeys.favorites,
@@ -530,6 +549,7 @@ export function useRestorePage() {
       client.setQueryData(notesKeys.page(page.id), page);
       client.setQueryData(notesKeys.pageContent(page.id), contentStateOf(page));
       return invalidate(client, [
+        ...noteWriteKeys(),
         notesKeys.trash,
         notesKeys.children(page.parentId),
         notesKeys.recent(RECENT_NOTES_LIMIT),
@@ -555,6 +575,7 @@ export function usePurgePage() {
       client.removeQueries({ queryKey: notesKeys.backlinks(id) });
       client.removeQueries({ queryKey: notesKeys.dbAll(id) });
       return invalidate(client, [
+        ...noteWriteKeys(),
         notesKeys.trash,
         notesKeys.graphAll,
         notesKeys.linkTargetsAll,

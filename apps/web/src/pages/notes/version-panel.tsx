@@ -57,9 +57,19 @@ export interface VersionPanelProps {
   readonly onBeforeRestore: () => Promise<number | null>;
   /** Depois de restaurar, adota o documento devolvido (sem deixar o autosave sobrescrever). */
   readonly onRestored: (page: PageVersionRestoreResult) => void;
+  /**
+   * Nota de cúpula com `viewer` (fase 6, 7.5): o histórico abre em leitura, sem "salvar versão
+   * agora" nem "restaurar". A prévia da versão já é somente leitura.
+   */
+  readonly readOnly?: boolean | undefined;
 }
 
-export function VersionPanel({ pageId, onBeforeRestore, onRestored }: VersionPanelProps) {
+export function VersionPanel({
+  pageId,
+  onBeforeRestore,
+  onRestored,
+  readOnly = false,
+}: VersionPanelProps) {
   const t = useT();
   const { toast } = useToast();
   const notifyError = useErrorToast();
@@ -141,9 +151,11 @@ export function VersionPanel({ pageId, onBeforeRestore, onRestored }: VersionPan
           <History aria-hidden="true" className="size-4" />
         </span>
         <CardTitle>{t('notes.versions.title')}</CardTitle>
-        <Button size="sm" variant="secondary" loading={create.isPending} onClick={saveNow}>
-          {t('notes.versions.saveNow')}
-        </Button>
+        {readOnly ? null : (
+          <Button size="sm" variant="secondary" loading={create.isPending} onClick={saveNow}>
+            {t('notes.versions.saveNow')}
+          </Button>
+        )}
       </CardHeader>
       <p className="mb-4 text-sm text-ink-3">{t('notes.versions.description')}</p>
 
@@ -256,15 +268,17 @@ export function VersionPanel({ pageId, onBeforeRestore, onRestored }: VersionPan
                   date: formatDateTime(preview.data.createdAt),
                 })}
               </span>
-              <Button
-                size="sm"
-                iconStart={<RotateCcw aria-hidden="true" />}
-                onClick={() => {
-                  setRestoreTarget(preview.data);
-                }}
-              >
-                {t('notes.versions.restore')}
-              </Button>
+              {readOnly ? null : (
+                <Button
+                  size="sm"
+                  iconStart={<RotateCcw aria-hidden="true" />}
+                  onClick={() => {
+                    setRestoreTarget(preview.data);
+                  }}
+                >
+                  {t('notes.versions.restore')}
+                </Button>
+              )}
             </div>
             {preview.data.partial ? (
               <p className="rounded-md border border-warning-mid bg-warning-soft px-3 py-2 text-sm text-warning-ink">

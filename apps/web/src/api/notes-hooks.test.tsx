@@ -300,6 +300,25 @@ describe('hooks de Anotações: versões e modelos', () => {
   });
 });
 
+describe('hooks de Anotações: invalidação da nota de projeto', () => {
+  it('editar a nota refaz as notas, o projeto e a agenda (5.8)', async () => {
+    const { api, client, wrapper } = setup();
+    const page = api.addPage('Reforma');
+    client.setQueryData(notesKeys.all, { items: [] });
+    client.setQueryData(['projects', 'projeto-1'], {});
+    client.setQueryData(['agenda'], { items: [] });
+
+    const update = renderHook(() => useUpdatePage(), { wrapper });
+    await act(async () => {
+      await update.result.current.mutateAsync({ id: page.id, input: { title: 'Obra' } });
+    });
+
+    expect(client.getQueryState(notesKeys.all)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(['projects', 'projeto-1'])?.isInvalidated).toBe(true);
+    expect(client.getQueryState(['agenda'])?.isInvalidated).toBe(true);
+  });
+});
+
 describe('hooks de Anotações: banco de dados e anexos', () => {
   it('refaz as linhas depois de trocar campos e criar uma linha', async () => {
     const { api, wrapper } = setup();
