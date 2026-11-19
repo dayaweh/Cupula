@@ -5,6 +5,7 @@ import type { ActivityAction, ActivityLogEntry, JsonObject } from '@cupula/db';
 import { afterCursor, toPage } from '../core.ts';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
+import { assertUndoDestination, UNDO_STALE_MESSAGE } from '../entities.ts';
 import { ConflictError, isUniqueViolation, NotFoundError, ValidationError } from '../errors.ts';
 import { redactActivityRow, sameSnapshot } from '../registry.ts';
 import type { EntityRegistry } from '../registry.ts';
@@ -15,10 +16,6 @@ const UNDO_SUMMARY: Record<Exclude<ActivityAction, 'custom'>, string> = {
   delete: 'Exclusão desfeita',
   restore: 'Restauração desfeita',
 };
-
-/** Mensagem do conflito do desfazer (REV-0-01). */
-export const UNDO_STALE_MESSAGE =
-  'Este item foi alterado depois; desfaça primeiro a alteração mais recente.';
 
 function typeAcceptsUndo(registry: EntityRegistry, entityType: string): boolean {
   return (
@@ -150,6 +147,7 @@ export function createActivityService(core: Core): ActivityService {
             throw new ConflictError(UNDO_STALE_MESSAGE);
           }
           const before = entry.beforeJson;
+          assertUndoDestination(db, ctx.userId, entityType, entityId, before);
           core.mutate(
             ctx,
             {
@@ -183,6 +181,13 @@ export function createActivityService(core: Core): ActivityService {
         if (entry.afterJson === null || !sameSnapshot(current, entry.afterJson)) {
           throw new ConflictError(UNDO_STALE_MESSAGE);
         }
+        assertUndoDestination(
+          db,
+          ctx.userId,
+          entityType,
+          entityId,
+          entry.beforeJson ?? entry.afterJson,
+        );
         const isDeleted = current.deletedAt !== null;
 
         const undoAction: ActivityAction =

@@ -464,18 +464,19 @@ export function createProjectsService(core: Core): ProjectsService {
   const reminders = createRemindersService(core);
 
   /**
-   * Limpa as pendentes do sino do prazo do projeto e de todos os marcos vivos (4.7 e I5).
-   * O horizonte recria o que continuar valendo; apagar/fechar apenas tira o aviso velho.
+   * Limpa as pendentes do sino do prazo do projeto e de todos os marcos vivos, para **todos**
+   * os membros (4.7, I5 e SEG-6-06). O horizonte recria o que continuar valendo; apagar ou
+   * fechar apenas tira o aviso velho de quem o receberia.
    */
-  function clearProjectReminders(ctx: Ctx, projectId: string): void {
-    reminders.clearPendingForItem(ctx, 'project', projectId);
+  function clearProjectReminders(projectId: string): void {
+    reminders.clearPendingForItemEverywhere('project', projectId);
     const milestones = db
       .select({ id: projectMilestones.id })
       .from(projectMilestones)
       .where(and(eq(projectMilestones.projectId, projectId), isNull(projectMilestones.deletedAt)))
       .all();
     for (const milestone of milestones) {
-      reminders.clearPendingForItem(ctx, 'project_milestone', milestone.id);
+      reminders.clearPendingForItemEverywhere('project_milestone', milestone.id);
     }
   }
 
@@ -1168,7 +1169,7 @@ export function createProjectsService(core: Core): ProjectsService {
           };
       return core.mutate(ctx, spec, () => {
         if (closing || remindOff || dueChanged) {
-          clearProjectReminders(ctx, id);
+          clearProjectReminders(id);
         }
         if (noteChanging && newPage === undefined && row.pageId !== null) {
           detachNote(ctx, row.pageId);
@@ -1229,7 +1230,7 @@ export function createProjectsService(core: Core): ProjectsService {
         () => {
           const now = ctx.now();
           // Os avisos do prazo e de cada marco saem antes de os marcos sumirem (I5).
-          clearProjectReminders(ctx, id);
+          clearProjectReminders(id);
           // Tarefas não são apagadas: voltam para "Avulsas" (projeto e marco nulos), 2.2.
           const linked = db
             .select()
@@ -1716,7 +1717,7 @@ export function createProjectsService(core: Core): ProjectsService {
         },
         () => {
           // Editar nome/data do marco invalida o aviso antigo; o horizonte recria (4.7).
-          reminders.clearPendingForItem(ctx, 'project_milestone', milestoneId);
+          reminders.clearPendingForItemEverywhere('project_milestone', milestoneId);
           db.update(projectMilestones)
             .set({ title, day, revision: row.revision + 1, ...touch(ctx.now()) })
             .where(eq(projectMilestones.id, milestoneId))
@@ -1741,7 +1742,7 @@ export function createProjectsService(core: Core): ProjectsService {
         () => {
           const now = ctx.now();
           // O aviso do marco sai junto com ele; a tarefa só perde o vínculo (I5).
-          reminders.clearPendingForItem(ctx, 'project_milestone', milestoneId);
+          reminders.clearPendingForItemEverywhere('project_milestone', milestoneId);
           // Apagar o marco não apaga tarefa: elas voltam para "Sem marco" (2.6).
           const linked = db
             .select()

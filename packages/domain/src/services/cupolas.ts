@@ -14,6 +14,7 @@ import {
   DEFAULT_PROJECT_STATUSES,
   newId,
   projectMemberAreas,
+  projectMilestones,
   projectStatuses,
   projects,
   seedPersonalCupola,
@@ -26,11 +27,12 @@ import type { CupulaDatabase, Cupola as CupolaRow, JsonObject } from '@cupula/db
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
 import { ConflictError, NotFoundError, ValidationError } from '../errors.ts';
-import { CUPOLA_DELETE_TYPE, cupolaDeleteUndo } from '../entities.ts';
+import { CUPOLA_DELETE_TYPE, CUPOLA_MEMBER_REMOVE_TYPE, cupolaDeleteUndo } from '../entities.ts';
 import { assertRole } from '../projects/roles.ts';
 import { assertBelowLimit } from '../registry.ts';
 import { toJsonObject } from '../registry.ts';
 import type { UndoHandler } from '../registry.ts';
+import { createRemindersService } from './reminders.ts';
 
 /**
  * `CupolasService` (contrato da fase 6, seções 2.1, 2.4, 4.2 e 6.2).
@@ -69,9 +71,6 @@ const INVALID_SNAPSHOT_MESSAGE = 'Retrato da remoção de membro inválido.';
 /* ------------------------------------------------------------------------------------------------
  * Remover membro: retrato e desfazer (2.4 e 3.4)
  * ---------------------------------------------------------------------------------------------- */
-
-/** Tipo de atividade da remoção de membro; retrato próprio (2.4 e 3.4). */
-export const CUPOLA_MEMBER_REMOVE_TYPE = 'cupola_member_remove';
 
 interface MemberRemoveSnapshot {
   /** Linha de `cupola_members` inteira: o papel, a revisão e o `deleted_at` de cada estado. */
@@ -342,6 +341,7 @@ export interface CupolasService {
 
 export function createCupolasService(core: Core): CupolasService {
   const { db } = core;
+  const reminders = createRemindersService(core);
 
   if (core.registry.findUndoHandler(CUPOLA_MEMBER_REMOVE_TYPE) === undefined) {
     core.registry.registerUndoHandler(cupolaMemberRemoveUndo);
@@ -679,6 +679,21 @@ export function createCupolasService(core: Core): CupolasService {
         () => {
           const now = ctx.now();
           const projectIds = cupolaProjectIds(db, id);
+          // O sino do removido não continua com o nome de projeto ou marco de uma cúpula que
+          // ele deixou (I5 e SEG-6-06).
+          for (const projectId of projectIds) {
+            reminders.clearPendingForUserItem(userId, 'project', projectId);
+          }
+          if (projectIds.length > 0) {
+            const milestones = db
+              .select({ id: projectMilestones.id })
+              .from(projectMilestones)
+              .where(inArray(projectMilestones.projectId, projectIds))
+              .all();
+            for (const milestone of milestones) {
+              reminders.clearPendingForUserItem(userId, 'project_milestone', milestone.id);
+            }
+          }
           // Tarefas do removido nos projetos da cúpula voltam para "Avulsas": projeto e marco
           // nulos, sem apagar a tarefa nem mexer em subtarefas (2.4).
           if (projectIds.length > 0) {

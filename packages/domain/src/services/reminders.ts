@@ -306,6 +306,14 @@ export interface RemindersService {
    * ser editado ou apagado; o job do horizonte recria o que continuar valendo.
    */
   clearPendingForItem(ctx: Ctx, entityType: ReminderItemType, entityId: string): number;
+  /**
+   * Apaga logicamente as pendentes de um item para **todos** os usuários, na transação da
+   * escrita que o invalidou. O item lido só pelo ator deixaria o aviso dos outros membros
+   * para sempre (SEG-6-06).
+   */
+  clearPendingForItemEverywhere(entityType: ReminderItemType, entityId: string): number;
+  /** Como `clearPendingForItemEverywhere`, restrito às pendentes de um usuário. */
+  clearPendingForUserItem(userId: string, entityType: ReminderItemType, entityId: string): number;
   /** Apaga logicamente uma pendente pelo id, sem desfazer (uso do job do horizonte). */
   discardPending(ctx: Ctx, id: string): void;
 }
@@ -356,6 +364,31 @@ export function createRemindersService(core: Core): RemindersService {
           .run();
       },
     );
+  }
+
+  /**
+   * Exclusão lógica das pendentes de um item, de todos os usuários ou só de um. Não entra no
+   * histórico: é estado derivado do horizonte, e a limpeza alcança a linha de outro membro,
+   * que não tem `ctx` nesta transação (SEG-6-06). Item apagado ou fechado não dispara, então
+   * a pendência já vencida também sai.
+   */
+  function discardPendingOfItem(
+    entityType: ReminderItemType,
+    entityId: string,
+    userId?: string,
+  ): number {
+    const where = and(
+      eq(reminders.entityType, entityType),
+      eq(reminders.entityId, entityId),
+      eq(reminders.status, 'pending'),
+      userId === undefined ? undefined : eq(reminders.userId, userId),
+    );
+    const rows = db.select({ id: reminders.id }).from(reminders).where(where).all();
+    if (rows.length === 0) {
+      return 0;
+    }
+    db.update(reminders).set(softDelete(core.now())).where(where).run();
+    return rows.length;
   }
 
   return {
@@ -666,6 +699,14 @@ export function createRemindersService(core: Core): RemindersService {
         discard(ctx, row.id);
       }
       return rows.length;
+    },
+
+    clearPendingForItemEverywhere(entityType, entityId) {
+      return discardPendingOfItem(entityType, entityId);
+    },
+
+    clearPendingForUserItem(userId, entityType, entityId) {
+      return discardPendingOfItem(entityType, entityId, userId);
     },
 
     discardPending(ctx, id) {

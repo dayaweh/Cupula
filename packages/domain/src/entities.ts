@@ -1,6 +1,7 @@
 import { and, asc, eq, getTableColumns, isNull, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { LIMITS, NOTE_LIMITS } from '@cupula/contracts';
+import type { CupolaRole } from '@cupula/contracts';
 import {
   calendarAccountCalendars,
   calendarAccounts,
@@ -43,7 +44,8 @@ import {
   tasks,
 } from '@cupula/db';
 import type { CupulaDatabase, JsonObject } from '@cupula/db';
-import { ValidationError } from './errors.ts';
+import { ConflictError, ValidationError } from './errors.ts';
+import { ROLE_RANK } from './projects/roles.ts';
 import { EntityRegistry, toJsonObject } from './registry.ts';
 import type { EntityDefinition, EntityTable, SearchDoc, UndoHandler } from './registry.ts';
 import { lifeAreaOrderUndo } from './services/life-areas.ts';
@@ -860,6 +862,257 @@ export const cupolaDeleteUndo: UndoHandler = {
     }
   },
 };
+
+/* ------------------------------------------------------------------------------------------------
+ * Desfazer dos retratos da fase 6: papel atual e destino coerente (SEG-6-05)
+ * ---------------------------------------------------------------------------------------------- */
+
+/** Tipo da remoção de membro; o retrato é lido por `cupolas.ts`, a checagem fica aqui. */
+export const CUPOLA_MEMBER_REMOVE_TYPE = 'cupola_member_remove';
+
+/** Mensagem do conflito do desfazer (REV-0-01), usada pelo serviço e pela checagem de destino. */
+export const UNDO_STALE_MESSAGE =
+  'Este item foi alterado depois; desfaça primeiro a alteração mais recente.';
+
+function requiredString(value: unknown, message: string): string {
+  if (typeof value !== 'string') {
+    throw new ValidationError(message);
+  }
+  return value;
+}
+
+function conflict(): never {
+  throw new ConflictError(UNDO_STALE_MESSAGE);
+}
+
+/** Papel vivo do usuário na cúpula; a cúpula apagada não dá papel a ninguém (2.1 e 6.2). */
+function liveCupolaRole(
+  db: CupulaDatabase,
+  cupolaId: string,
+  userId: string,
+): CupolaRole | undefined {
+  const cupola = db.select().from(cupolas).where(eq(cupolas.id, cupolaId)).get();
+  if (cupola === undefined || cupola.deletedAt !== null) {
+    return undefined;
+  }
+  const membership = db
+    .select({ role: cupolaMembers.role })
+    .from(cupolaMembers)
+    .where(
+      and(
+        eq(cupolaMembers.cupolaId, cupolaId),
+        eq(cupolaMembers.userId, userId),
+        isNull(cupolaMembers.deletedAt),
+      ),
+    )
+    .get();
+  if (membership !== undefined) {
+    return membership.role;
+  }
+  return cupola.isPersonal && cupola.userId === userId ? 'owner' : undefined;
+}
+
+function assertLiveRole(
+  db: CupulaDatabase,
+  userId: string,
+  cupolaId: string,
+  minimum: CupolaRole,
+): void {
+  const role = liveCupolaRole(db, cupolaId, userId);
+  if (role === undefined || ROLE_RANK[role] < ROLE_RANK[minimum]) {
+    conflict();
+  }
+}
+
+/** Projeto vivo de uma cúpula viva; o desfazer nunca escreve em projeto apagado. */
+function liveProjectCupola(
+  db: CupulaDatabase,
+  projectId: string,
+  userId: string,
+  minimum: CupolaRole,
+): void {
+  const project = db
+    .select({ cupolaId: projects.cupolaId, deletedAt: projects.deletedAt })
+    .from(projects)
+    .where(eq(projects.id, projectId))
+    .get();
+  if (project === undefined || project.deletedAt !== null) {
+    conflict();
+  }
+  assertLiveRole(db, userId, project.cupolaId, minimum);
+}
+
+/** Tarefa viva e ainda no projeto do retrato, ou "Avulsas"; qualquer outro destino é conflito. */
+function assertTaskDestination(db: CupulaDatabase, link: JsonObject, projectId: string): void {
+  const message = 'Retrato da exclusão inválido.';
+  const row = db
+    .select({
+      projectId: tasks.projectId,
+      milestoneId: tasks.milestoneId,
+      deletedAt: tasks.deletedAt,
+    })
+    .from(tasks)
+    .where(eq(tasks.id, readRowId(link, message)))
+    .get();
+  if (row === undefined || row.deletedAt !== null) {
+    conflict();
+  }
+  if (row.projectId !== null && row.projectId !== projectId) {
+    conflict();
+  }
+}
+
+/**
+ * Confere, antes de qualquer restauração, que quem desfaz ainda manda na cúpula do retrato e
+ * que o destino continua coerente (2.1, 2.2, 2.3, 2.4, 2.6 e 6.2). Recusa com o conflito do
+ * desfazer (409) e não deixa a restauração pela metade (SEG-6-05).
+ */
+export function assertUndoDestination(
+  db: CupulaDatabase,
+  userId: string,
+  entityType: string,
+  entityId: string,
+  snapshot: JsonObject,
+): void {
+  const projectMessage = 'Retrato da exclusão de projeto inválido.';
+  const milestoneMessage = 'Retrato da exclusão de marco inválido.';
+  switch (entityType) {
+    case PROJECT_DELETE_TYPE: {
+      const project = readObject(snapshot.project, projectMessage);
+      const projectId = readRowId(project, projectMessage);
+      const cupolaId = requiredString(project.cupolaId, projectMessage);
+      assertLiveRole(db, userId, cupolaId, 'owner');
+      const note = readObjectOrNull(snapshot.note, projectMessage);
+      if (note !== null && readNullableString(note.cupolaId) !== cupolaId) {
+        conflict();
+      }
+      for (const milestone of readObjects(snapshot.milestones, projectMessage)) {
+        if (readNullableString(milestone.projectId) !== projectId) {
+          conflict();
+        }
+      }
+      for (const area of readObjects(snapshot.areas, projectMessage)) {
+        if (readNullableString(area.projectId) !== projectId) {
+          conflict();
+        }
+      }
+      for (const link of readObjects(snapshot.tasks, projectMessage)) {
+        if (readNullableString(link.projectId) !== projectId) {
+          conflict();
+        }
+        assertTaskDestination(db, link, projectId);
+      }
+      return;
+    }
+    case PROJECT_NOTE_TYPE: {
+      const project = readObject(snapshot.project, 'Retrato da nota do projeto inválido.');
+      const cupolaId = requiredString(project.cupolaId, 'Retrato da nota do projeto inválido.');
+      assertLiveRole(db, userId, cupolaId, 'editor');
+      const current = db
+        .select({ deletedAt: projects.deletedAt })
+        .from(projects)
+        .where(eq(projects.id, readRowId(project, 'Retrato da nota do projeto inválido.')))
+        .get();
+      if (current === undefined || current.deletedAt !== null) {
+        conflict();
+      }
+      for (const note of readObjects(snapshot.notes, 'Retrato da nota do projeto inválido.')) {
+        const noteCupola = readNullableString(note.cupolaId);
+        if (noteCupola !== null && noteCupola !== cupolaId) {
+          conflict();
+        }
+      }
+      return;
+    }
+    case PROJECT_AREA_TYPE:
+      liveProjectCupola(db, entityId, userId, 'viewer');
+      return;
+    case PROJECT_STATUS_DELETE_TYPE: {
+      const status = readObject(snapshot.status, 'Retrato da exclusão de status inválido.');
+      const cupolaId = requiredString(status.cupolaId, 'Retrato da exclusão de status inválido.');
+      assertLiveRole(db, userId, cupolaId, 'owner');
+      return;
+    }
+    case PROJECT_MILESTONE_DELETE_TYPE: {
+      const milestone = readObject(snapshot.milestone, milestoneMessage);
+      const milestoneId = readRowId(milestone, milestoneMessage);
+      const projectId = requiredString(milestone.projectId, milestoneMessage);
+      liveProjectCupola(db, projectId, userId, 'editor');
+      for (const link of readObjects(snapshot.tasks, milestoneMessage)) {
+        if (readNullableString(link.milestoneId) !== milestoneId) {
+          conflict();
+        }
+        const row = db
+          .select({
+            projectId: tasks.projectId,
+            milestoneId: tasks.milestoneId,
+            deletedAt: tasks.deletedAt,
+          })
+          .from(tasks)
+          .where(eq(tasks.id, readRowId(link, milestoneMessage)))
+          .get();
+        if (
+          row === undefined ||
+          row.deletedAt !== null ||
+          row.projectId !== projectId ||
+          (row.milestoneId !== null && row.milestoneId !== milestoneId)
+        ) {
+          conflict();
+        }
+      }
+      return;
+    }
+    case CUPOLA_DELETE_TYPE: {
+      const cupola = readObject(snapshot.cupola, 'Retrato da exclusão de cúpula inválido.');
+      if (requiredString(cupola.userId, 'Retrato da exclusão de cúpula inválido.') !== userId) {
+        conflict();
+      }
+      return;
+    }
+    case CUPOLA_MEMBER_REMOVE_TYPE: {
+      const membership = readObject(snapshot.membership, 'Retrato da remoção de membro inválido.');
+      const cupolaId = requiredString(
+        membership.cupolaId,
+        'Retrato da remoção de membro inválido.',
+      );
+      assertLiveRole(db, userId, cupolaId, 'owner');
+      return;
+    }
+    case 'project': {
+      const cupolaId = requiredString(snapshot.cupolaId, 'Retrato do projeto inválido.');
+      assertLiveRole(db, userId, cupolaId, 'editor');
+      return;
+    }
+    case 'project_status': {
+      const cupolaId = requiredString(snapshot.cupolaId, 'Retrato do status inválido.');
+      assertLiveRole(db, userId, cupolaId, 'editor');
+      return;
+    }
+    case 'project_milestone':
+      liveProjectCupola(
+        db,
+        requiredString(snapshot.projectId, 'Retrato do marco inválido.'),
+        userId,
+        'editor',
+      );
+      return;
+    case 'project_member_area':
+      liveProjectCupola(
+        db,
+        requiredString(snapshot.projectId, 'Retrato da área do projeto inválido.'),
+        userId,
+        'viewer',
+      );
+      return;
+    case 'cupola':
+      if (requiredString(snapshot.userId, 'Retrato da cúpula inválido.') !== userId) {
+        conflict();
+      }
+      return;
+    default:
+      return;
+  }
+}
 
 /**
  * Entidades da fase 0 e os tipos da fase 1 que já nascem registrados. Módulos novos usam

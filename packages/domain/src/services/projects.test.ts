@@ -1245,11 +1245,15 @@ describe('visão "Tarefas" de /projetos (2.10 e 5.3)', () => {
 
 describe('sino do prazo e dos marcos (I5 e 4.7)', () => {
   /** Chaves `entidade:id` das pendentes do sino, ordenadas. */
-  function pendingKeys(): string[] {
+  function pendingKeysOf(who: Ctx): string[] {
     return reminders
-      .list(ctx, { status: 'pending', limit: 100 })
+      .list(who, { status: 'pending', limit: 100 })
       .items.map((item) => `${item.entityType ?? ''}:${item.entityId ?? ''}`)
       .sort();
+  }
+
+  function pendingKeys(): string[] {
+    return pendingKeysOf(ctx);
   }
 
   it('o horizonte cria as pendentes e fechar, desligar, editar e apagar limpam', () => {
@@ -1333,5 +1337,145 @@ describe('sino do prazo e dos marcos (I5 e 4.7)', () => {
     // Apagar o projeto limpa prazo e marcos de uma vez.
     projects.remove(ctx, moving.id);
     expect(pendingKeys()).toEqual([]);
+  });
+
+  it('apagar o projeto limpa o aviso pendente dos outros membros (SEG-6-06)', () => {
+    const space = casa();
+    const maria = syntheticUser('Maria');
+    cupolas.addMember(ctx, space.id, maria, 'editor');
+    const mariaCtx = ctxOf(maria);
+    const today = formatDay(env.clock.now(), DEFAULT_TIME_ZONE);
+
+    const project = projects.create(ctx, {
+      cupolaId: space.id,
+      name: 'Reforma confidencial',
+      dueDay: addDays(today, 3),
+    });
+    const milestone = projects.addMilestone(ctx, project.id, {
+      title: 'Demolição',
+      day: addDays(today, 4),
+    });
+    refreshReminderHorizon(core, mariaCtx);
+    expect(pendingKeysOf(mariaCtx)).toEqual(
+      [`project:${project.id}`, `project_milestone:${milestone.id}`].sort(),
+    );
+
+    projects.remove(ctx, project.id);
+    expect(pendingKeysOf(mariaCtx)).toEqual([]);
+  });
+
+  it('fechar o projeto e apagar o marco limpam o aviso dos outros membros (SEG-6-06)', () => {
+    const space = casa();
+    const maria = syntheticUser('Maria');
+    cupolas.addMember(ctx, space.id, maria, 'editor');
+    const mariaCtx = ctxOf(maria);
+    const today = formatDay(env.clock.now(), DEFAULT_TIME_ZONE);
+
+    const project = projects.create(ctx, {
+      cupolaId: space.id,
+      name: 'Reforma',
+      dueDay: addDays(today, 3),
+    });
+    const milestone = projects.addMilestone(ctx, project.id, {
+      title: 'Telhado',
+      day: addDays(today, 4),
+    });
+    refreshReminderHorizon(core, mariaCtx);
+    expect(pendingKeysOf(mariaCtx)).toEqual(
+      [`project:${project.id}`, `project_milestone:${milestone.id}`].sort(),
+    );
+
+    projects.removeMilestone(ctx, project.id, milestone.id);
+    expect(pendingKeysOf(mariaCtx)).toEqual([`project:${project.id}`]);
+
+    projects.update(ctx, project.id, projects.get(ctx, project.id).revision, {
+      statusId: statusIdOf(space.id, 'Concluído'),
+    });
+    expect(pendingKeysOf(mariaCtx)).toEqual([]);
+  });
+
+  it('remover o membro limpa o sino dele nos projetos da cúpula (SEG-6-06)', () => {
+    const space = casa();
+    const maria = syntheticUser('Maria');
+    cupolas.addMember(ctx, space.id, maria, 'editor');
+    const mariaCtx = ctxOf(maria);
+    const today = formatDay(env.clock.now(), DEFAULT_TIME_ZONE);
+
+    const project = projects.create(ctx, {
+      cupolaId: space.id,
+      name: 'Reforma reservada',
+      dueDay: addDays(today, 3),
+    });
+    projects.addMilestone(ctx, project.id, { title: 'Demolição', day: addDays(today, 4) });
+    refreshReminderHorizon(core, mariaCtx);
+    expect(pendingKeysOf(mariaCtx)).toHaveLength(2);
+
+    cupolas.removeMember(ctx, space.id, maria);
+    expect(pendingKeysOf(mariaCtx)).toEqual([]);
+  });
+});
+
+describe('o desfazer revalida o papel do ator (SEG-6-05)', () => {
+  it('membro removido não desfaz o marco que apagou', () => {
+    const space = casa();
+    const maria = syntheticUser('Maria');
+    cupolas.addMember(ctx, space.id, maria, 'editor');
+    const mariaCtx = ctxOf(maria);
+    const project = projects.create(ctx, { cupolaId: space.id, name: 'Reforma' });
+    const milestoneId = seedMilestone(project.id, 'Demolição', '2027-02-10');
+    const task = seedTask({ projectId: project.id, milestoneId });
+
+    projects.removeMilestone(mariaCtx, project.id, milestoneId);
+    const entry = activity
+      .list(mariaCtx, {
+        limit: 20,
+        entityType: 'project_milestone_delete',
+        entityId: milestoneId,
+      })
+      .items.at(0);
+    cupolas.removeMember(ctx, space.id, maria);
+
+    expect(() => activity.undo(mariaCtx, entry?.id ?? '')).toThrow(ConflictError);
+    expect(projects.get(ctx, project.id).milestones).toEqual([]);
+    expect(taskLinks(task)).toMatchObject({ projectId: project.id, milestoneId: null });
+  });
+
+  it('não reata a tarefa que foi para um projeto de outra cúpula', () => {
+    const space = casa();
+    const other = cupolas.create(ctx, { name: 'Trabalho' });
+    const project = projects.create(ctx, { cupolaId: space.id, name: 'Reforma' });
+    const task = seedTask({ projectId: project.id });
+
+    projects.remove(ctx, project.id);
+    const entry = activity
+      .list(ctx, { limit: 20, entityType: 'project_delete', entityId: project.id })
+      .items.at(0);
+
+    const sibling = projects.create(ctx, { cupolaId: other.id, name: 'Pintura' });
+    tasksService.update(ctx, task, {
+      baseRevision: tasksService.get(ctx, task).revision,
+      projectId: sibling.id,
+    });
+
+    expect(() => activity.undo(ctx, entry?.id ?? '')).toThrow(ConflictError);
+    expect(tasksService.get(ctx, task).projectId).toBe(sibling.id);
+    expect(() => projects.get(ctx, project.id)).toThrow(NotFoundError);
+  });
+
+  it('não devolve o projeto para uma cúpula já apagada', () => {
+    const space = casa();
+    const project = projects.create(ctx, { cupolaId: space.id, name: 'Reforma' });
+    const pageId = seedPage(ctx.userId);
+    projects.update(ctx, project.id, project.revision, { pageId });
+
+    projects.remove(ctx, project.id);
+    const entry = activity
+      .list(ctx, { limit: 20, entityType: 'project_delete', entityId: project.id })
+      .items.at(0);
+    cupolas.remove(ctx, space.id);
+
+    expect(() => activity.undo(ctx, entry?.id ?? '')).toThrow(ConflictError);
+    expect(() => projects.get(ctx, project.id)).toThrow(NotFoundError);
+    expect(pageRow(pageId)).toEqual({ cupolaId: null, parentId: null });
   });
 });
