@@ -16,6 +16,9 @@ import {
 import type { SQL } from 'drizzle-orm';
 import { LIMITS } from '@cupula/contracts';
 import type {
+  CupolaRole,
+  EventDetail,
+  EventList,
   TaskCompleteInput,
   TaskCompleteResult,
   TaskCreateInput,
@@ -27,15 +30,18 @@ import type {
   TaskMoveInput,
   TaskPriority,
   TaskSummary,
+  TaskTimeBlockInput,
   TaskToday,
   TaskUpdateInput,
   TaskView,
 } from '@cupula/contracts';
 import {
+  events,
   lifeAreas,
   newId,
   pageContents,
   pages,
+  projects,
   scoped,
   softDelete,
   taggings,
@@ -53,8 +59,22 @@ import { assertBelowLimit, toJsonObject } from '../registry.ts';
 import type { UndoHandler } from '../registry.ts';
 import { defaultRecurrenceLimits, nextAfter, parseAndCanonicalize } from '../recurrence.ts';
 import type { Occurrence, SeriesInput } from '../recurrence.ts';
+import {
+  createValues as createEventValues,
+  findEventRow,
+  toEventDetail,
+  toEventSummary,
+} from './events-occurrences.ts';
 import { createRemindersService } from './reminders.ts';
 import { userTimeZone } from './settings.ts';
+import {
+  assertBlockWindowFor,
+  assertLocalCalendar,
+  assertMilestoneOfProject,
+  blockOccurrenceFor,
+  localCalendarForBlock,
+  resolveProjectAccess,
+} from './task-blocks.ts';
 import { createTagsService } from './tags.ts';
 
 /**
@@ -95,6 +115,8 @@ const MISSING_MESSAGE = 'Tarefa não encontrada.';
 const PAGE_MESSAGE = 'Nota não encontrada.';
 const LIFE_AREA_MESSAGE = 'Área da vida não encontrada.';
 const SUBTASK_DEPTH_MESSAGE = 'Uma subtarefa não pode ter subtarefas.';
+const SUBTASK_PROJECT_MESSAGE = 'Uma subtarefa não entra em projeto.';
+const MILESTONE_WITHOUT_PROJECT_MESSAGE = 'Marco só existe com projeto.';
 
 /** Tipo de atividade da reordenação, sem tabela própria (padrão de `page_move`, 2.9). */
 export const TASK_MOVE_TYPE = 'task_move';
@@ -106,19 +128,58 @@ const MINUTE_MS = 60_000;
  * Utilidades de leitura
  * ---------------------------------------------------------------------------------------------- */
 
-function taskRowById(db: CupulaDatabase, userId: string, id: string): TaskRow | undefined {
-  return db
-    .select()
-    .from(tasks)
-    .where(and(eq(tasks.userId, userId), eq(tasks.id, id)))
-    .get();
+/** Linha viva por id, sem filtrar dono: o acesso é resolvido pelo projeto (6.2). */
+function taskRowAnyOwner(db: CupulaDatabase, id: string): TaskRow | undefined {
+  return db.select().from(tasks).where(eq(tasks.id, id)).get();
+}
+
+/**
+ * Grupo de irmãos da ordem (2.6): `(parent_id, project_id, milestone_id)`. Tarefa avulsa e
+ * subtarefa continuam no grupo antigo, que é do dono; a tarefa de projeto ordena entre todos
+ * os membros do projeto, então o grupo não filtra `user_id`.
+ */
+export interface TaskGroup {
+  readonly parentId: string | null;
+  readonly projectId: string | null;
+  readonly milestoneId: string | null;
+}
+
+export function taskGroupOf(row: {
+  readonly parentId: string | null;
+  readonly projectId: string | null;
+  readonly milestoneId: string | null;
+}): TaskGroup {
+  return { parentId: row.parentId, projectId: row.projectId, milestoneId: row.milestoneId };
+}
+
+function sameGroup(left: TaskGroup, right: TaskGroup): boolean {
+  return (
+    left.parentId === right.parentId &&
+    left.projectId === right.projectId &&
+    left.milestoneId === right.milestoneId
+  );
+}
+
+/** Condição do grupo: avulsa/subtarefa é do dono; projeto é do projeto (2.6). */
+function groupCondition(group: TaskGroup, userId: string): readonly SQL[] {
+  const conditions: SQL[] = [
+    group.parentId === null ? isNull(tasks.parentId) : eq(tasks.parentId, group.parentId),
+    group.projectId === null ? isNull(tasks.projectId) : eq(tasks.projectId, group.projectId),
+    group.milestoneId === null
+      ? isNull(tasks.milestoneId)
+      : eq(tasks.milestoneId, group.milestoneId),
+  ];
+  if (group.projectId === null) {
+    conditions.push(eq(tasks.userId, userId));
+  }
+  return conditions;
 }
 
 /** Irmãos vivos em ordem de `position`; o id desempata posições repetidas. */
 function siblingRows(
   db: CupulaDatabase,
   userId: string,
-  parentId: string | null,
+  group: TaskGroup,
   excludeId?: string,
 ): TaskRow[] {
   return db
@@ -126,13 +187,31 @@ function siblingRows(
     .from(tasks)
     .where(
       and(
-        scoped(tasks, userId),
-        parentId === null ? isNull(tasks.parentId) : eq(tasks.parentId, parentId),
+        ...groupCondition(group, userId),
+        isNull(tasks.deletedAt),
         excludeId === undefined ? undefined : ne(tasks.id, excludeId),
       ),
     )
     .orderBy(asc(tasks.position), asc(tasks.id))
     .all();
+}
+
+/** Fecha o buraco da ordem depois que uma tarefa saiu do grupo (2.6). */
+function closeGap(
+  db: CupulaDatabase,
+  userId: string,
+  group: TaskGroup,
+  taskId: string,
+  now: number,
+): void {
+  siblingRows(db, userId, group, taskId).forEach((sibling, index) => {
+    if (sibling.position !== index) {
+      db.update(tasks)
+        .set({ position: index, ...touch(now) })
+        .where(eq(tasks.id, sibling.id))
+        .run();
+    }
+  });
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -160,6 +239,7 @@ export function toTaskSummary(row: TaskRow): TaskSummary {
     pageId: row.pageId,
     lifeAreaId: row.lifeAreaId,
     projectId: row.projectId,
+    milestoneId: row.milestoneId,
     revision: row.revision,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -342,6 +422,8 @@ function documentHasBlock(value: unknown, blockId: string): boolean {
 
 export interface TaskMoveSnapshot {
   readonly taskId: string;
+  /** Grupo da tarefa no momento do retrato; o `before` do histórico é o grupo de origem. */
+  readonly group: TaskGroup;
   readonly siblings: readonly { readonly id: string; readonly position: number }[];
 }
 
@@ -370,14 +452,41 @@ function readSiblings(
   });
 }
 
-function taskMoveSnapshot(db: CupulaDatabase, userId: string, taskId: string): JsonObject | null {
-  const row = taskRowById(db, userId, taskId);
+function readGroup(snapshot: JsonObject): TaskGroup {
+  const group = snapshot['group'];
+  if (!isRecord(group)) {
+    throw new ValidationError('Retrato da tarefa inválido.');
+  }
+  const stringOrNull = (value: unknown): string | null => {
+    if (value === null || value === undefined) {
+      return null;
+    }
+    if (typeof value !== 'string') {
+      throw new ValidationError('Retrato da tarefa inválido.');
+    }
+    return value;
+  };
+  return {
+    parentId: stringOrNull(group['parentId']),
+    projectId: stringOrNull(group['projectId']),
+    milestoneId: stringOrNull(group['milestoneId']),
+  };
+}
+
+function taskMoveSnapshot(db: CupulaDatabase, _userId: string, taskId: string): JsonObject | null {
+  const row = taskRowAnyOwner(db, taskId);
   if (row === undefined || row.deletedAt !== null) {
     return null;
   }
+  const group = taskGroupOf(row);
   return {
     taskId: row.id,
-    siblings: siblingRows(db, userId, row.parentId).map((sibling) => ({
+    group: {
+      parentId: group.parentId,
+      projectId: group.projectId,
+      milestoneId: group.milestoneId,
+    },
+    siblings: siblingRows(db, _userId, group).map((sibling) => ({
       id: sibling.id,
       position: sibling.position,
     })),
@@ -388,8 +497,8 @@ function taskMoveSnapshot(db: CupulaDatabase, userId: string, taskId: string): J
  * Desfazer de reordenar: devolve a posição de todos os irmãos. Registrar só a posição da
  * tarefa movida deixaria duas tarefas com a mesma posição (REV do padrão `page_move`).
  *
- * O serviço registra este manipulador na construção porque `services/index.ts` é arquivo de
- * encontro do orquestrador: quem ligar `createTasksService` **não** registra de novo.
+ * Quando o gesto trocou de marco/projeto, o retrato guarda o grupo de origem; o desfazer
+ * devolve a tarefa a ele e fecha o buraco no grupo de destino antes de sair (2.6).
  */
 export const taskMoveUndo: UndoHandler = {
   type: TASK_MOVE_TYPE,
@@ -397,10 +506,32 @@ export const taskMoveUndo: UndoHandler = {
     return taskMoveSnapshot(db, userId, entityId);
   },
   restore(db, userId, _entityId, snapshot, now) {
-    for (const sibling of readSiblings(snapshot)) {
+    const taskId = snapshot['taskId'];
+    if (typeof taskId !== 'string') {
+      throw new ValidationError('Retrato da tarefa inválido.');
+    }
+    const current = taskRowAnyOwner(db, taskId);
+    if (current !== undefined && current.deletedAt === null) {
+      // Antes de sair do grupo de destino, fecha o buraco que a tarefa deixaria nele.
+      closeGap(db, userId, taskGroupOf(current), taskId, now);
+    }
+    const siblings = readSiblings(snapshot);
+    const mine = siblings.find((sibling) => sibling.id === taskId);
+    const group = readGroup(snapshot);
+    db.update(tasks)
+      .set({
+        parentId: group.parentId,
+        projectId: group.projectId,
+        milestoneId: group.milestoneId,
+        position: mine?.position ?? 0,
+        ...touch(now),
+      })
+      .where(eq(tasks.id, taskId))
+      .run();
+    for (const sibling of siblings) {
       db.update(tasks)
         .set({ position: sibling.position, ...touch(now) })
-        .where(and(eq(tasks.userId, userId), eq(tasks.id, sibling.id)))
+        .where(eq(tasks.id, sibling.id))
         .run();
     }
   },
@@ -416,44 +547,65 @@ export const TASK_DELETE_TYPE = 'task_delete';
 interface TaskDeleteSnapshot {
   readonly taskId: string;
   readonly childIds: readonly string[];
+  /** Blocos de tempo ligados à tarefa e às subtarefas (2.7); voltam no desfazer. */
+  readonly blockIds: readonly string[];
 }
 
 /**
- * Retrato da exclusão: a tarefa e as subtarefas que caem junto. As filhas são lidas pelo
- * `parent_id`, inclusive já excluídas, para o retrato ser o **mesmo** antes e depois da
+ * Retrato da exclusão: a tarefa, as subtarefas e os blocos que caem junto. As filhas e os
+ * blocos são lidos inclusive já excluídos, para o retrato ser o **mesmo** antes e depois da
  * escrita (é o que o desfazer compara) e para o desfazer saber quem ressuscitar.
  */
-function taskDeleteSnapshot(db: CupulaDatabase, userId: string, taskId: string): JsonObject | null {
-  const row = taskRowById(db, userId, taskId);
+function taskDeleteSnapshot(
+  db: CupulaDatabase,
+  _userId: string,
+  taskId: string,
+): JsonObject | null {
+  const row = taskRowAnyOwner(db, taskId);
   if (row === undefined) {
     return null;
   }
   const childIds = db
     .select({ id: tasks.id })
     .from(tasks)
-    .where(and(eq(tasks.userId, userId), eq(tasks.parentId, taskId)))
+    .where(eq(tasks.parentId, taskId))
     .orderBy(asc(tasks.id))
     .all()
     .map((child) => child.id);
-  return { taskId, childIds };
+  const blockIds = db
+    .select({ id: events.id })
+    .from(events)
+    .where(inArray(events.taskId, [taskId, ...childIds]))
+    .orderBy(asc(events.id))
+    .all()
+    .map((block) => block.id);
+  return { taskId, childIds, blockIds };
 }
 
 function readDeleteSnapshot(snapshot: JsonObject): TaskDeleteSnapshot {
   const { taskId, childIds } = snapshot;
+  const blockValues = snapshot['blockIds'] ?? [];
   if (
     typeof taskId !== 'string' ||
     !Array.isArray(childIds) ||
-    !childIds.every((id) => typeof id === 'string')
+    !childIds.every((id) => typeof id === 'string') ||
+    !Array.isArray(blockValues) ||
+    !blockValues.every((id) => typeof id === 'string')
   ) {
     throw new ValidationError('Retrato da tarefa inválido.');
   }
-  return { taskId, childIds: childIds.filter((id): id is string => typeof id === 'string') };
+  return {
+    taskId,
+    childIds: childIds.filter((id): id is string => typeof id === 'string'),
+    blockIds: blockValues.filter((id): id is string => typeof id === 'string'),
+  };
 }
 
 /**
  * Desfazer da exclusão devolve a tarefa **e as subtarefas**: sem isso a filha continuaria
  * excluída e invisível (as listas só mostram primeiro nível), e a pessoa acharia que
- * restaurou tudo (REV-2-04). O `resync` repõe pai e filhas no índice de busca.
+ * restaurou tudo (REV-2-04). Os blocos ligados voltam junto (2.7). O `resync` repõe pai,
+ * filhas e blocos no índice de busca.
  */
 export const taskDeleteUndo: UndoHandler = {
   type: TASK_DELETE_TYPE,
@@ -461,19 +613,39 @@ export const taskDeleteUndo: UndoHandler = {
     return taskDeleteSnapshot(db, userId, entityId);
   },
   restore(db, userId, _entityId, snapshot, now) {
-    const { taskId, childIds } = readDeleteSnapshot(snapshot);
+    const { taskId, childIds, blockIds } = readDeleteSnapshot(snapshot);
     for (const id of [taskId, ...childIds]) {
       db.update(tasks)
         .set({ deletedAt: null, ...touch(now) })
-        .where(and(eq(tasks.userId, userId), eq(tasks.id, id)))
+        .where(eq(tasks.id, id))
+        .run();
+    }
+    for (const id of blockIds) {
+      db.update(events)
+        .set({ deletedAt: null, ...touch(now) })
+        .where(eq(events.id, id))
         .run();
     }
   },
   resync(db, userId, _entityId, snapshot, core) {
-    const { taskId, childIds } = readDeleteSnapshot(snapshot);
+    const { taskId, childIds, blockIds } = readDeleteSnapshot(snapshot);
     for (const id of [taskId, ...childIds]) {
-      const row = taskRowById(db, userId, id);
-      core.syncSearch(userId, 'task', id, row === undefined ? null : toJsonObject(row));
+      const row = taskRowAnyOwner(db, id);
+      core.syncSearch(
+        row?.userId ?? userId,
+        'task',
+        id,
+        row === undefined ? null : toJsonObject(row),
+      );
+    }
+    for (const id of blockIds) {
+      const row = db.select().from(events).where(eq(events.id, id)).get();
+      core.syncSearch(
+        row?.userId ?? userId,
+        'event',
+        id,
+        row === undefined ? null : toJsonObject(row),
+      );
     }
   },
 };
@@ -502,6 +674,14 @@ export interface TasksService {
   /** Exclusão lógica da tarefa e das subtarefas dela. */
   remove(ctx: Ctx, id: string): void;
   move(ctx: Ctx, id: string, input: TaskMoveInput): TaskSummary;
+  /** `POST /tasks/:id/time-blocks`: bloco local ligado à tarefa (2.7 e 5.4). */
+  createTimeBlock(ctx: Ctx, id: string, input: TaskTimeBlockInput): EventDetail;
+  /** Blocos da tarefa na janela, para a Agenda do projeto (2.7). */
+  listTimeBlocks(
+    ctx: Ctx,
+    id: string,
+    range: { readonly from: number; readonly to: number },
+  ): EventList;
   linkPage(ctx: Ctx, id: string, input: TaskLinkPageInput): TaskDetail;
   /** `POST /tasks/from-checklist`: o item continua na nota; a tarefa nasce com `page_id` (2.13). */
   createFromChecklist(ctx: Ctx, input: TaskFromChecklistInput): TaskDetail;
@@ -523,12 +703,33 @@ export function createTasksService(core: Core): TasksService {
     core.registry.registerUndoHandler(taskDeleteUndo);
   }
 
-  function findLive(ctx: Ctx, id: string): TaskRow {
-    const row = taskRowById(db, ctx.userId, id);
+  /** Contexto do dono dos dados da tarefa: subtarefas, tags, conclusões e lembretes. */
+  function dataCtxOf(ctx: Ctx, ownerId: string): Ctx {
+    return ownerId === ctx.userId ? ctx : { ...ctx, userId: ownerId };
+  }
+
+  /**
+   * Tarefa viva com o papel mínimo (4.6 e 6.2): avulsa é do dono; de projeto, qualquer
+   * membro lê (`viewer`) e só `editor` escreve. Não-membro e tarefa alheia avulsa recebem
+   * 404. Devolve também o `ctx` do dono dos dados.
+   */
+  function loadLive(ctx: Ctx, id: string, minimum: CupolaRole): { row: TaskRow; dataCtx: Ctx } {
+    const row = taskRowAnyOwner(db, id);
     if (row === undefined || row.deletedAt !== null) {
       throw new NotFoundError(MISSING_MESSAGE);
     }
-    return row;
+    // A subtarefa herda a leitura do pai (2.4): o projeto dela vem do pai quando não tem um.
+    let projectId = row.projectId;
+    if (projectId === null && row.parentId !== null) {
+      const parent = taskRowAnyOwner(db, row.parentId);
+      projectId = parent?.projectId ?? null;
+    }
+    if (projectId !== null) {
+      resolveProjectAccess(db, ctx.userId, projectId, minimum);
+    } else if (row.userId !== ctx.userId) {
+      throw new NotFoundError(MISSING_MESSAGE);
+    }
+    return { row, dataCtx: dataCtxOf(ctx, row.userId) };
   }
 
   function assertRevision(row: TaskRow, baseRevision: number): void {
@@ -571,9 +772,12 @@ export function createTasksService(core: Core): TasksService {
     return row?.n ?? 0;
   }
 
-  /** Pai válido de uma subtarefa: vivo, sem pai (profundidade 2) e abaixo do teto. */
+  /** Pai válido de uma subtarefa: do próprio usuário, vivo, sem pai e abaixo do teto. */
   function assertParent(ctx: Ctx, parentId: string): TaskRow {
-    const parent = findLive(ctx, parentId);
+    const { row: parent } = loadLive(ctx, parentId, 'viewer');
+    if (parent.userId !== ctx.userId) {
+      throw new NotFoundError(MISSING_MESSAGE);
+    }
     if (parent.parentId !== null) {
       throw new ValidationError(SUBTASK_DEPTH_MESSAGE);
     }
@@ -583,28 +787,78 @@ export function createTasksService(core: Core): TasksService {
     return parent;
   }
 
-  /** Próxima posição livre no fim da lista dos irmãos. */
-  function nextPosition(ctx: Ctx, parentId: string | null): number {
+  /** Próxima posição livre no fim do grupo de irmãos (2.6). */
+  function nextPosition(userId: string, group: TaskGroup): number {
     const row = db
       .select({ position: tasks.position })
       .from(tasks)
-      .where(
-        and(
-          scoped(tasks, ctx.userId),
-          parentId === null ? isNull(tasks.parentId) : eq(tasks.parentId, parentId),
-        ),
-      )
+      .where(and(...groupCondition(group, userId), isNull(tasks.deletedAt)))
       .orderBy(desc(tasks.position))
       .limit(1)
       .get();
     return (row?.position ?? -1) + 1;
   }
 
+  /**
+   * Valida o lugar da tarefa no projeto (2.4 e 2.6): subtarefa não entra em projeto, marco
+   * só existe com projeto, o marco tem de ser do mesmo projeto e escrever exige `editor`.
+   */
+  function assertPlacement(ctx: Ctx, placement: TaskGroup): void {
+    if (placement.parentId !== null && placement.projectId !== null) {
+      throw new ValidationError(SUBTASK_PROJECT_MESSAGE);
+    }
+    if (placement.parentId !== null && placement.milestoneId !== null) {
+      throw new ValidationError(SUBTASK_PROJECT_MESSAGE);
+    }
+    if (placement.milestoneId !== null && placement.projectId === null) {
+      throw new ValidationError(MILESTONE_WITHOUT_PROJECT_MESSAGE);
+    }
+    if (placement.projectId !== null) {
+      resolveProjectAccess(db, ctx.userId, placement.projectId, 'editor');
+      if (placement.milestoneId !== null) {
+        assertMilestoneOfProject(db, placement.projectId, placement.milestoneId);
+      }
+    }
+  }
+
+  /**
+   * Zera o progresso manual quando o projeto passa a ter tarefa contável (2.5). Só limpa
+   * quando há o que contar; quando a última sai, o manual volta a valer sem escrita.
+   */
+  function refreshManualProgress(now: number, projectIds: readonly string[]): void {
+    for (const projectId of new Set(projectIds)) {
+      if (projectId.length === 0) {
+        continue;
+      }
+      const row = db
+        .select({ n: sql<number>`count(*)` })
+        .from(tasks)
+        .where(
+          and(
+            eq(tasks.projectId, projectId),
+            isNull(tasks.deletedAt),
+            isNull(tasks.parentId),
+            ne(tasks.status, 'cancelled'),
+            isNull(tasks.rrule),
+          ),
+        )
+        .get();
+      if ((row?.n ?? 0) === 0) {
+        continue;
+      }
+      db.update(projects)
+        .set({ manualProgress: null, ...touch(now) })
+        .where(and(eq(projects.id, projectId), isNotNull(projects.manualProgress)))
+        .run();
+    }
+  }
+
   function detailOf(ctx: Ctx, row: TaskRow): TaskDetail {
+    const dataCtx = dataCtxOf(ctx, row.userId);
     const subtasks = db
       .select()
       .from(tasks)
-      .where(and(scoped(tasks, ctx.userId), eq(tasks.parentId, row.id)))
+      .where(and(scoped(tasks, dataCtx.userId), eq(tasks.parentId, row.id)))
       .orderBy(asc(tasks.position), asc(tasks.id))
       .limit(MAX_SUBTASKS)
       .all();
@@ -613,7 +867,7 @@ export function createTasksService(core: Core): TasksService {
       notes: row.notes,
       // O offset do lembrete é do detalhe (2.11): a lista não o usa.
       reminderOffsetMinutes: row.reminderOffsetMinutes,
-      tagIds: tags.listTaggings(ctx, { entityType: 'task', entityId: row.id }).tagIds,
+      tagIds: tags.listTaggings(dataCtx, { entityType: 'task', entityId: row.id }).tagIds,
       subtasks: subtasks.map(toTaskSummary),
     };
   }
@@ -716,6 +970,12 @@ export function createTasksService(core: Core): TasksService {
     if (parentId !== null) {
       assertParent(ctx, parentId);
     }
+    const placement: TaskGroup = {
+      parentId,
+      projectId: input.projectId ?? null,
+      milestoneId: input.milestoneId ?? null,
+    };
+    assertPlacement(ctx, placement);
     if (input.pageId !== undefined && input.pageId !== null) {
       assertPage(ctx, input.pageId);
     }
@@ -742,13 +1002,18 @@ export function createTasksService(core: Core): TasksService {
         reminderOffsetMinutes: assertReminderOffset(input.reminderOffsetMinutes ?? null),
         estimateMinutes: input.estimateMinutes ?? null,
         parentId,
-        position: nextPosition(ctx, parentId),
+        position: nextPosition(ctx.userId, placement),
         pageId: input.pageId ?? null,
         lifeAreaId: input.lifeAreaId ?? null,
+        projectId: placement.projectId,
+        milestoneId: placement.milestoneId,
         revision: 1,
       })
       .run();
 
+    if (placement.projectId !== null) {
+      refreshManualProgress(now, [placement.projectId]);
+    }
     if (input.tagIds !== undefined) {
       tags.setTaggings(ctx, { entityType: 'task', entityId: id, tagIds: input.tagIds });
     }
@@ -768,7 +1033,7 @@ export function createTasksService(core: Core): TasksService {
     const nextStart = dayStartMs(addDays(day, 1), timeZone);
 
     if (query.parentId !== undefined) {
-      findLive(ctx, query.parentId);
+      loadLive(ctx, query.parentId, 'viewer');
     }
     if (query.pageId !== undefined) {
       assertPage(ctx, query.pageId);
@@ -888,7 +1153,7 @@ export function createTasksService(core: Core): TasksService {
     },
 
     get(ctx, id) {
-      return detailOf(ctx, findLive(ctx, id));
+      return detailOf(ctx, loadLive(ctx, id, 'viewer').row);
     },
 
     create(ctx, input) {
@@ -898,7 +1163,7 @@ export function createTasksService(core: Core): TasksService {
         { action: 'create', entityType: 'task', entityId: id, summary: 'Tarefa criada' },
         () => {
           insertTask(ctx, id, input);
-          return detailOf(ctx, findLive(ctx, id));
+          return detailOf(ctx, loadLive(ctx, id, 'viewer').row);
         },
       );
     },
@@ -908,7 +1173,7 @@ export function createTasksService(core: Core): TasksService {
         ctx,
         { action: 'update', entityType: 'task', entityId: id, summary: 'Tarefa alterada' },
         () => {
-          const row = findLive(ctx, id);
+          const { row, dataCtx } = loadLive(ctx, id, 'editor');
           assertRevision(row, input.baseRevision);
 
           let dueAt = row.dueAt;
@@ -929,7 +1194,6 @@ export function createTasksService(core: Core): TasksService {
           assertDuePair(dueAt, dueDate);
 
           let parentId = row.parentId;
-          let position = row.position;
           if (input.parentId !== undefined && input.parentId !== row.parentId) {
             if (input.parentId === id) {
               throw new ValidationError('A tarefa não pode ser subtarefa dela mesma.');
@@ -941,8 +1205,27 @@ export function createTasksService(core: Core): TasksService {
               assertParent(ctx, input.parentId);
             }
             parentId = input.parentId;
-            position = nextPosition(ctx, parentId);
           }
+
+          // Projeto e marco (2.4 e 2.6): trocar de projeto limpa o marco incompatível.
+          let projectId = row.projectId;
+          let milestoneId = row.milestoneId;
+          if (input.projectId !== undefined) {
+            if (input.projectId !== row.projectId) {
+              projectId = input.projectId;
+              milestoneId = input.milestoneId ?? null;
+            } else if (input.milestoneId !== undefined) {
+              milestoneId = input.milestoneId;
+            }
+          } else if (input.milestoneId !== undefined) {
+            milestoneId = input.milestoneId;
+          }
+          if (projectId === null) {
+            milestoneId = null;
+          }
+          const placement: TaskGroup = { parentId, projectId, milestoneId };
+          assertPlacement(ctx, placement);
+
           if (input.pageId !== undefined && input.pageId !== null) {
             assertPage(ctx, input.pageId);
           }
@@ -951,7 +1234,9 @@ export function createTasksService(core: Core): TasksService {
           }
 
           const now = ctx.now();
-          const oldParentId = row.parentId;
+          const oldGroup = taskGroupOf(row);
+          const groupChanged = !sameGroup(oldGroup, placement);
+          const position = groupChanged ? nextPosition(dataCtx.userId, placement) : row.position;
           // `status` pelo PATCH mantém `completed_at` coerente, mas não grava histórico de
           // conclusão: o caminho com histórico é `complete` (2.4).
           const status = input.status ?? row.status;
@@ -983,33 +1268,29 @@ export function createTasksService(core: Core): TasksService {
                 input.estimateMinutes === undefined ? row.estimateMinutes : input.estimateMinutes,
               parentId,
               position,
+              projectId,
+              milestoneId,
               pageId: input.pageId === undefined ? row.pageId : input.pageId,
               lifeAreaId: input.lifeAreaId === undefined ? row.lifeAreaId : input.lifeAreaId,
               revision: row.revision + 1,
               ...touch(now),
             })
-            .where(and(eq(tasks.userId, ctx.userId), eq(tasks.id, id)))
+            .where(eq(tasks.id, id))
             .run();
 
           // Trocar de lista deixa um buraco na ordem antiga; fecha o buraco como `move`.
-          if (parentId !== oldParentId) {
-            siblingRows(db, ctx.userId, oldParentId).forEach((sibling, index) => {
-              if (sibling.position !== index) {
-                db.update(tasks)
-                  .set({ position: index, ...touch(now) })
-                  .where(and(eq(tasks.userId, ctx.userId), eq(tasks.id, sibling.id)))
-                  .run();
-              }
-            });
+          if (groupChanged) {
+            closeGap(db, dataCtx.userId, oldGroup, id, now);
           }
+          refreshManualProgress(now, [row.projectId ?? '', projectId ?? '']);
 
           if (input.tagIds !== undefined) {
-            tags.setTaggings(ctx, { entityType: 'task', entityId: id, tagIds: input.tagIds });
+            tags.setTaggings(dataCtx, { entityType: 'task', entityId: id, tagIds: input.tagIds });
           }
           // Editar a tarefa apaga as pendentes futuras na mesma transação (2.11); o job do
           // horizonte recria no próximo ciclo o que continuar valendo.
-          reminders.clearPendingForItem(ctx, 'task', id);
-          return detailOf(ctx, findLive(ctx, id));
+          reminders.clearPendingForItem(dataCtx, 'task', id);
+          return detailOf(ctx, loadLive(ctx, id, 'viewer').row);
         },
       );
     },
@@ -1019,7 +1300,7 @@ export function createTasksService(core: Core): TasksService {
         ctx,
         { action: 'update', entityType: 'task', entityId: id, summary: 'Tarefa concluída' },
         () => {
-          const row = findLive(ctx, id);
+          const { row, dataCtx } = loadLive(ctx, id, 'editor');
           assertRevision(row, input.baseRevision);
           if (row.status === 'done') {
             throw new ValidationError('A tarefa já está concluída.');
@@ -1029,10 +1310,10 @@ export function createTasksService(core: Core): TasksService {
           }
 
           const now = ctx.now();
-          const timeZone = userTimeZone(db, ctx.userId);
+          const timeZone = userTimeZone(db, dataCtx.userId);
           const occurrenceAt =
             row.dueAt ?? (row.dueDate === null ? now : dayStartMs(row.dueDate, timeZone));
-          recordCompletion(ctx, row.id, occurrenceAt, now);
+          recordCompletion(dataCtx, row.id, occurrenceAt, now);
 
           // Sem data não há o que rolar: a série não tem âncora, então a tarefa fecha.
           const hasAnchor = row.dueAt !== null || row.dueDate !== null;
@@ -1062,13 +1343,14 @@ export function createTasksService(core: Core): TasksService {
                     ...touch(now),
                   },
             )
-            .where(and(eq(tasks.userId, ctx.userId), eq(tasks.id, id)))
+            .where(eq(tasks.id, id))
             .run();
 
           // Concluir move o prazo: as pendentes futuras da ocorrência antiga saem (2.11).
-          reminders.clearPendingForItem(ctx, 'task', id);
+          reminders.clearPendingForItem(dataCtx, 'task', id);
+          refreshManualProgress(now, [row.projectId ?? '']);
 
-          const updated = findLive(ctx, id);
+          const updated = loadLive(ctx, id, 'viewer').row;
           return {
             task: detailOf(ctx, updated),
             next: next === null ? null : toTaskSummary(updated),
@@ -1078,17 +1360,17 @@ export function createTasksService(core: Core): TasksService {
     },
 
     reopen(ctx, id, input) {
-      const current = findLive(ctx, id);
-      assertRevision(current, input.baseRevision);
+      const current = loadLive(ctx, id, 'editor');
+      assertRevision(current.row, input.baseRevision);
       // Reabrir o que já está aberto é uma chamada idempotente: não suja o histórico.
-      if (current.status === 'open') {
-        return detailOf(ctx, current);
+      if (current.row.status === 'open') {
+        return detailOf(ctx, current.row);
       }
       return core.mutate(
         ctx,
         { action: 'update', entityType: 'task', entityId: id, summary: 'Tarefa reaberta' },
         () => {
-          const row = findLive(ctx, id);
+          const { row } = loadLive(ctx, id, 'editor');
           db.update(tasks)
             .set({
               status: 'open',
@@ -1096,9 +1378,10 @@ export function createTasksService(core: Core): TasksService {
               revision: row.revision + 1,
               ...touch(ctx.now()),
             })
-            .where(and(eq(tasks.userId, ctx.userId), eq(tasks.id, id)))
+            .where(eq(tasks.id, id))
             .run();
-          return detailOf(ctx, findLive(ctx, id));
+          refreshManualProgress(ctx.now(), [row.projectId ?? '']);
+          return detailOf(ctx, loadLive(ctx, id, 'viewer').row);
         },
       );
     },
@@ -1111,35 +1394,46 @@ export function createTasksService(core: Core): TasksService {
           entityType: TASK_DELETE_TYPE,
           entityId: id,
           summary: 'Tarefa excluída',
-          // O retrato leva pai e filhas: o desfazer devolve as duas (REV-2-04).
+          // O retrato leva filhas e blocos: o desfazer devolve tudo (REV-2-04 e 2.7).
           snapshot: () => taskDeleteUndo.snapshot(db, ctx.userId, id),
         },
         () => {
-          const row = findLive(ctx, id);
+          const { row, dataCtx } = loadLive(ctx, id, 'editor');
           const now = ctx.now();
-          db.update(tasks)
-            .set(softDelete(now))
-            .where(and(eq(tasks.userId, ctx.userId), eq(tasks.id, row.id)))
-            .run();
+          db.update(tasks).set(softDelete(now)).where(eq(tasks.id, row.id)).run();
           // Sem `deleted_at` na busca: o `mutate` não sincroniza quando há retrato explícito.
-          core.syncSearch(ctx.userId, 'task', row.id, null);
+          core.syncSearch(dataCtx.userId, 'task', row.id, null);
           // Apagar o item apaga as pendentes na mesma transação (2.11).
-          reminders.clearPendingForItem(ctx, 'task', row.id);
+          reminders.clearPendingForItem(dataCtx, 'task', row.id);
           // Apagar o pai leva as subtarefas junto: sem isso elas ficariam órfãs e invisíveis,
           // porque as listas só mostram tarefas de primeiro nível.
           const children = db
             .select({ id: tasks.id })
             .from(tasks)
-            .where(and(scoped(tasks, ctx.userId), eq(tasks.parentId, row.id)))
+            .where(and(scoped(tasks, dataCtx.userId), eq(tasks.parentId, row.id)))
             .all();
           for (const child of children) {
-            db.update(tasks)
-              .set(softDelete(now))
-              .where(and(eq(tasks.userId, ctx.userId), eq(tasks.id, child.id)))
-              .run();
-            reminders.clearPendingForItem(ctx, 'task', child.id);
-            core.syncSearch(ctx.userId, 'task', child.id, null);
+            db.update(tasks).set(softDelete(now)).where(eq(tasks.id, child.id)).run();
+            reminders.clearPendingForItem(dataCtx, 'task', child.id);
+            core.syncSearch(dataCtx.userId, 'task', child.id, null);
           }
+          // Apagar a tarefa apaga os blocos dela na mesma transação (2.7): sem isso sobraria
+          // evento órfão apontando para tarefa morta.
+          const blocks = db
+            .select({ id: events.id, userId: events.userId })
+            .from(events)
+            .where(
+              and(
+                inArray(events.taskId, [row.id, ...children.map((c) => c.id)]),
+                isNull(events.deletedAt),
+              ),
+            )
+            .all();
+          for (const block of blocks) {
+            db.update(events).set(softDelete(now)).where(eq(events.id, block.id)).run();
+            core.syncSearch(block.userId, 'event', block.id, null);
+          }
+          refreshManualProgress(now, [row.projectId ?? '']);
         },
       );
     },
@@ -1155,17 +1449,27 @@ export function createTasksService(core: Core): TasksService {
           snapshot: () => taskMoveSnapshot(db, ctx.userId, id),
         },
         () => {
-          const row = findLive(ctx, id);
+          const { row, dataCtx } = loadLive(ctx, id, 'editor');
           assertRevision(row, input.baseRevision);
           if (input.beforeId === id) {
             throw new ValidationError('A tarefa não pode ir antes dela mesma.');
           }
 
-          const siblings = siblingRows(db, ctx.userId, row.parentId, row.id);
+          // O move só troca de marco; projeto e pai continuam os mesmos (2.6).
+          const milestoneId = input.milestoneId === undefined ? row.milestoneId : input.milestoneId;
+          if (milestoneId !== null && row.projectId === null) {
+            throw new ValidationError(MILESTONE_WITHOUT_PROJECT_MESSAGE);
+          }
+          if (milestoneId !== null && row.projectId !== null) {
+            assertMilestoneOfProject(db, row.projectId, milestoneId);
+          }
+          const target: TaskGroup = { ...taskGroupOf(row), milestoneId };
+          const groupChanged = !sameGroup(taskGroupOf(row), target);
+          const siblings = siblingRows(db, dataCtx.userId, target, row.id);
           let insertAt = siblings.length;
           if (input.beforeId !== null) {
-            const target = findLive(ctx, input.beforeId);
-            if (target.parentId !== row.parentId) {
+            const before = loadLive(ctx, input.beforeId, 'viewer');
+            if (!sameGroup(taskGroupOf(before.row), target)) {
               throw new ValidationError('As duas tarefas precisam estar na mesma lista.');
             }
             const index = siblings.findIndex((sibling) => sibling.id === input.beforeId);
@@ -1181,20 +1485,94 @@ export function createTasksService(core: Core): TasksService {
           ordered.forEach((siblingId, index) => {
             if (siblingId === row.id) {
               db.update(tasks)
-                .set({ position: index, revision: row.revision + 1, ...touch(now) })
-                .where(and(eq(tasks.userId, ctx.userId), eq(tasks.id, siblingId)))
+                .set({
+                  position: index,
+                  milestoneId,
+                  revision: row.revision + 1,
+                  ...touch(now),
+                })
+                .where(eq(tasks.id, siblingId))
                 .run();
               return;
             }
             db.update(tasks)
               .set({ position: index, ...touch(now) })
-              .where(and(eq(tasks.userId, ctx.userId), eq(tasks.id, siblingId)))
+              .where(eq(tasks.id, siblingId))
               .run();
           });
+          // Trocar de marco fecha o buraco na ordem antiga (2.6).
+          if (groupChanged) {
+            closeGap(db, dataCtx.userId, taskGroupOf(row), row.id, now);
+          }
 
-          return toTaskSummary(findLive(ctx, id));
+          return toTaskSummary(loadLive(ctx, id, 'viewer').row);
         },
       );
+    },
+
+    createTimeBlock(ctx, id, input) {
+      const loaded = loadLive(ctx, id, 'editor');
+      const blockId = newId();
+      return core.mutate(
+        ctx,
+        {
+          action: 'create',
+          entityType: 'event',
+          entityId: blockId,
+          summary: 'Bloco de tempo criado',
+        },
+        () => {
+          const calendarId = input.calendarId ?? localCalendarForBlock(core, ctx);
+          assertLocalCalendar(db, ctx.userId, calendarId);
+          const timeZone = userTimeZone(db, ctx.userId);
+          assertBlockWindowFor(input.startAt, input.endAt, timeZone);
+          const now = ctx.now();
+          // O bloco é evento do calendário local de quem agenda; o vínculo é por id (2.7).
+          const values = createEventValues(db, ctx.userId, now, {
+            calendarId,
+            title: loaded.row.title,
+            allDay: false,
+            startAt: input.startAt,
+            endAt: input.endAt,
+            timeZone,
+          });
+          db.insert(events)
+            .values({
+              id: blockId,
+              userId: ctx.userId,
+              createdAt: now,
+              updatedAt: now,
+              revision: 1,
+              origin: 'local',
+              taskId: loaded.row.id,
+              taskOccurrenceAt: blockOccurrenceFor(loaded.row, timeZone),
+              ...values,
+            })
+            .run();
+          return toEventDetail(findEventRow(db, ctx.userId, blockId), []);
+        },
+      );
+    },
+
+    listTimeBlocks(ctx, id, range) {
+      loadLive(ctx, id, 'viewer');
+      if (!Number.isFinite(range.from) || !Number.isFinite(range.to) || range.to <= range.from) {
+        throw new ValidationError('Intervalo da consulta inválido.');
+      }
+      const rows = db
+        .select()
+        .from(events)
+        .where(
+          and(
+            eq(events.taskId, id),
+            isNull(events.deletedAt),
+            lt(events.startAt, range.to),
+            gt(events.endAt, range.from),
+          ),
+        )
+        .orderBy(asc(events.startAt), asc(events.id))
+        .all();
+      return { items: rows.map(toEventSummary), nextCursor: null };
     },
 
     linkPage(ctx, id, input) {
@@ -1202,7 +1580,11 @@ export function createTasksService(core: Core): TasksService {
         ctx,
         { action: 'update', entityType: 'task', entityId: id, summary: 'Nota da tarefa alterada' },
         () => {
-          const row = findLive(ctx, id);
+          const { row } = loadLive(ctx, id, 'editor');
+          // A nota da tarefa é pessoal de quem a criou (2.4); outro membro não a troca.
+          if (row.userId !== ctx.userId) {
+            throw new NotFoundError(MISSING_MESSAGE);
+          }
           if (input.pageId !== null) {
             assertPage(ctx, input.pageId);
           }
@@ -1212,9 +1594,9 @@ export function createTasksService(core: Core): TasksService {
               revision: row.revision + 1,
               ...touch(ctx.now()),
             })
-            .where(and(eq(tasks.userId, ctx.userId), eq(tasks.id, id)))
+            .where(eq(tasks.id, id))
             .run();
-          return detailOf(ctx, findLive(ctx, id));
+          return detailOf(ctx, loadLive(ctx, id, 'viewer').row);
         },
       );
     },
@@ -1243,7 +1625,7 @@ export function createTasksService(core: Core): TasksService {
           }
           // O item continua na nota (não removemos conteúdo do documento, decisão da 4.4).
           insertTask(ctx, id, { title: text, pageId: input.pageId });
-          return detailOf(ctx, findLive(ctx, id));
+          return detailOf(ctx, loadLive(ctx, id, 'viewer').row);
         },
       );
     },

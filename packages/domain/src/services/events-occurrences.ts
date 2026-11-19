@@ -257,6 +257,9 @@ export function toEventDetail(
     linkUrl: row.linkUrl,
     travelMinutes: row.travelMinutes,
     reminderMinutes: row.reminderMinutes === null ? null : [...row.reminderMinutes],
+    // Bloco de tempo de tarefa (fase 6, 2.7): só saída; a entrada genérica nunca os aceita.
+    taskId: row.taskId,
+    taskOccurrenceAt: row.taskOccurrenceAt,
     exceptions: exceptions.slice(0, LIMITS.eventExceptions).map(toEventException),
   };
 }

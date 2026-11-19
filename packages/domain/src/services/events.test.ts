@@ -1,8 +1,18 @@
 import path from 'node:path';
+import { and, eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { LIMITS } from '@cupula/contracts';
 import type { EventCreateInput, EventListQuery, EventUpdateInput } from '@cupula/contracts';
-import { calendars as calendarTableRef, events, newId, pages, tagNameKey, users } from '@cupula/db';
+import {
+  calendars as calendarTableRef,
+  events,
+  newId,
+  pages,
+  projectStatuses,
+  projects,
+  tagNameKey,
+  users,
+} from '@cupula/db';
 import type { DatabaseHandle } from '@cupula/db';
 import { DiskFileStore } from '@cupula/storage';
 import { dayStartMs, zonedDateTimeToInstant } from '../calendar-time.ts';
@@ -10,15 +20,19 @@ import { Core } from '../core.ts';
 import { silentLogger } from '../ctx.ts';
 import type { Ctx } from '../ctx.ts';
 import { createRegistry } from '../entities.ts';
-import { ConflictError, NotFoundError, ValidationError } from '../errors.ts';
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../errors.ts';
 import { defaultRecurrenceLimits, parseAndCanonicalize } from '../recurrence.ts';
 import { cleanup, openVault, rawHandle } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
 import { createCalendarsService } from './calendars.ts';
 import type { CalendarsService } from './calendars.ts';
+import { createCupolasService } from './cupolas.ts';
+import type { CupolasService } from './cupolas.ts';
 import { eventDeleteUndo, eventSeriesUndo } from './events-occurrences.ts';
 import { createEventsService } from './events.ts';
 import type { EventsService } from './events.ts';
+import { createTasksService } from './tasks.ts';
+import type { TasksService } from './tasks.ts';
 
 /**
  * `EventsService`, parte 1 (contrato da fase 2, tarefa B1 e seções 2.1, 2.2, 2.8, 4.3,
@@ -39,6 +53,8 @@ let core: Core;
 let ctx: Ctx;
 let calendars: CalendarsService;
 let service: EventsService;
+let tasks: TasksService;
+let cupolas: CupolasService;
 let calendarId: string;
 
 beforeEach(async () => {
@@ -59,6 +75,8 @@ beforeEach(async () => {
   core.registry.registerUndoHandler(eventDeleteUndo);
   calendars = createCalendarsService(core);
   service = createEventsService(core);
+  tasks = createTasksService(core);
+  cupolas = createCupolasService(core);
   calendarId = calendars.ensureDefault(ctx).id;
 });
 
@@ -607,5 +625,161 @@ describe('eventos: criação e leitura', () => {
     const tooFar = from + (LIMITS.agendaWindowDays + 1) * 24 * 60 * 60 * 1_000;
     expect(() => service.get(ctx, created.id, { from, to: tooFar })).toThrow(ValidationError);
     expect(() => service.get(ctx, created.id, { from })).toThrow(ValidationError);
+  });
+});
+
+/* ------------------------------------------------------------------------------------------------
+ * Fase 6 (B5, se��es 2.7, 4.6 e 6.4): bloco de tempo de tarefa
+ * ---------------------------------------------------------------------------------------------- */
+
+function seedGoogleCalendar(): string {
+  const id = newId();
+  const now = env.clock.now();
+  handle.db
+    .insert(calendarTableRef)
+    .values({
+      id,
+      userId: ctx.userId,
+      name: 'Conta do Google',
+      palette: 'blue',
+      position: 9,
+      isVisible: true,
+      origin: 'google',
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run();
+  return id;
+}
+
+function seedProject(cupolaId = cupolas.ensurePersonal(ctx).id): string {
+  const status = handle.db
+    .select({ id: projectStatuses.id })
+    .from(projectStatuses)
+    .where(and(eq(projectStatuses.cupolaId, cupolaId), eq(projectStatuses.kind, 'not_started')))
+    .get();
+  if (status === undefined) {
+    throw new Error('faltou o status padr�o da c�pula');
+  }
+  const id = newId();
+  const now = env.clock.now();
+  handle.db
+    .insert(projects)
+    .values({
+      id,
+      userId: ctx.userId,
+      cupolaId,
+      statusId: status.id,
+      name: 'Reforma',
+      palette: 'blue',
+      priority: 'none',
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run();
+  return id;
+}
+
+function syntheticUser(displayName: string): string {
+  const id = newId();
+  const now = env.clock.now();
+  handle.db.insert(users).values({ id, displayName, createdAt: now, updatedAt: now }).run();
+  return id;
+}
+
+function userCtxOf(userId: string): Ctx {
+  return {
+    userId,
+    actor: { type: 'user', id: userId },
+    requestId: 'req-teste',
+    now: env.clock.now,
+  };
+}
+
+describe('fase 6: o bloco de tempo continua local e na janela (6.4)', () => {
+  it('recusa calend�rio do Google, dia inteiro, repeti��o e dura��o fora da faixa', () => {
+    const task = tasks.create(ctx, { title: 'Bloco local', dueDate: '2026-11-20' });
+    const startAt = at('2026-11-20', '14:00');
+    const block = tasks.createTimeBlock(ctx, task.id, {
+      startAt,
+      endAt: startAt + 30 * 60_000,
+    });
+    expect(service.get(ctx, block.id)).toMatchObject({ taskId: task.id });
+
+    const mirror = seedGoogleCalendar();
+    expect(() =>
+      service.update(ctx, block.id, { baseRevision: block.revision, calendarId: mirror }),
+    ).toThrow(ValidationError);
+    expect(() =>
+      service.update(ctx, block.id, {
+        baseRevision: block.revision,
+        allDay: true,
+        startDate: '2026-11-20',
+        endDate: '2026-11-20',
+      }),
+    ).toThrow(ValidationError);
+    expect(() =>
+      service.update(ctx, block.id, { baseRevision: block.revision, rrule: 'FREQ=DAILY' }),
+    ).toThrow(ValidationError);
+    expect(() =>
+      service.update(ctx, block.id, {
+        baseRevision: block.revision,
+        startAt,
+        endAt: startAt + 10 * 60 * 60_000,
+      }),
+    ).toThrow(ValidationError);
+
+    const renamed = service.update(ctx, block.id, {
+      baseRevision: block.revision,
+      title: 'Bloco renomeado',
+    });
+    expect(renamed).toMatchObject({ eventId: block.id, revision: block.revision + 1 });
+    expect(service.get(ctx, block.id)).toMatchObject({
+      title: 'Bloco renomeado',
+      taskId: task.id,
+      calendarId: block.calendarId,
+    });
+  });
+
+  it('viewer n�o edita nem apaga o bloco; n�o-membro recebe 404; apagar o bloco mant�m a tarefa', () => {
+    const cupola = cupolas.create(ctx, { name: 'Casa' });
+    const memberId = syntheticUser('Edna');
+    cupolas.addMember(ctx, cupola.id, memberId, 'editor');
+    const project = seedProject(cupola.id);
+    const task = tasks.create(ctx, { title: 'Do projeto', projectId: project });
+    const memberCtx = userCtxOf(memberId);
+    const startAt = at('2026-11-20', '15:00');
+    const block = tasks.createTimeBlock(memberCtx, task.id, {
+      startAt,
+      endAt: startAt + 30 * 60_000,
+    });
+
+    const membership = cupolas
+      .members(ctx, cupola.id)
+      .items.find((item) => item.userId === memberId);
+    if (membership === undefined) {
+      throw new Error('faltou o v�nculo do membro');
+    }
+    cupolas.setRole(ctx, cupola.id, memberId, 'viewer', membership.revision);
+
+    expect(() =>
+      service.update(memberCtx, block.id, { baseRevision: block.revision, title: 'Outro' }),
+    ).toThrow(ForbiddenError);
+    expect(() => service.delete(memberCtx, block.id, { scope: 'all' })).toThrow(ForbiddenError);
+
+    const outsiderCtx = userCtxOf(syntheticUser('Fora'));
+    // Bloco do próprio dono da tarefa: apagar mantém a tarefa (2.7).
+    const own = tasks.createTimeBlock(ctx, task.id, {
+      startAt,
+      endAt: startAt + 30 * 60_000,
+    });
+    expect(() =>
+      service.update(outsiderCtx, own.id, { baseRevision: own.revision, title: 'Outro' }),
+    ).toThrow(NotFoundError);
+
+    service.delete(ctx, own.id, { scope: 'all' });
+    expect(() => service.get(ctx, own.id)).toThrow(NotFoundError);
+    expect(tasks.get(ctx, task.id).id).toBe(task.id);
+    expect(service.get(memberCtx, block.id).taskId).toBe(task.id);
   });
 });

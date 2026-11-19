@@ -13,15 +13,16 @@ import type {
   EventUpdateInput,
   EventWriteResult,
 } from '@cupula/contracts';
-import { events, newId, scoped, touch } from '@cupula/db';
+import { events, newId, scoped, tasks, touch } from '@cupula/db';
 import type { CalendarEvent as EventRow } from '@cupula/db';
 import { formatDay, resolveTimeZone } from '../calendar-time.ts';
 import { afterKeyCursor, encodeCursor, toKeyPage } from '../core.ts';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
-import { ValidationError } from '../errors.ts';
+import { ValidationError, NotFoundError } from '../errors.ts';
 import { defaultRecurrenceLimits, nextAfter } from '../recurrence.ts';
 import type { SeriesInput } from '../recurrence.ts';
+import { assertBlockShape, resolveProjectAccess } from './task-blocks.ts';
 import {
   assertBaseRevision,
   assertLivePage,
@@ -237,6 +238,11 @@ export function createEventsService(core: Core, google: EventsGoogleOptions = {}
     if (mirror === null) {
       return;
     }
+    // Bloco de tempo de tarefa nunca entra na fila do Google (2.7 e 6.4), mesmo que o
+    // calendário tenha virado espelho depois da criação.
+    if (row.taskId !== null) {
+      return;
+    }
     outbox.enqueue(ctx, {
       accountId: mirror.accountId,
       calendarId: mirror.calendarId,
@@ -255,6 +261,32 @@ export function createEventsService(core: Core, google: EventsGoogleOptions = {}
 
   function assertScope(ctx: Ctx, eventId: string, scope: EventScope): void {
     google.assertScopeEditable?.(ctx, eventId, scope);
+  }
+
+  /**
+   * Evento ligado a tarefa (bloco de tempo) é conteúdo do projeto (4.6 e 6.2): editar ou
+   * apagar exige `editor` na cúpula da tarefa. Bloco de tarefa avulsa é do dono e já foi
+   * resolvido pela leitura do evento.
+   */
+  function assertTaskEventEditable(ctx: Ctx, row: EventRow): void {
+    if (row.taskId === null) {
+      return;
+    }
+    const task = db
+      .select({ userId: tasks.userId, projectId: tasks.projectId, deletedAt: tasks.deletedAt })
+      .from(tasks)
+      .where(eq(tasks.id, row.taskId))
+      .get();
+    if (task === undefined || task.deletedAt !== null) {
+      throw new NotFoundError('Evento não encontrado.');
+    }
+    if (task.projectId !== null) {
+      resolveProjectAccess(db, ctx.userId, task.projectId, 'editor');
+      return;
+    }
+    if (task.userId !== ctx.userId) {
+      throw new NotFoundError('Evento não encontrado.');
+    }
   }
 
   function detailOf(ctx: Ctx, id: string, options?: EventGetOptions): EventDetail {
@@ -285,6 +317,7 @@ export function createEventsService(core: Core, google: EventsGoogleOptions = {}
     withActivity: boolean,
   ): EventWriteResult {
     const current = findEventRow(db, ctx.userId, id);
+    assertTaskEventEditable(ctx, current);
     // 2.8: numa ocorrência de série em modo espelho só `this` é editável; `following` e `all`
     // respondem `409` antes de qualquer escrita.
     assertScope(ctx, id, scopeInput ?? 'this');
@@ -355,6 +388,10 @@ export function createEventsService(core: Core, google: EventsGoogleOptions = {}
         assertBaseRevision(row, baseRevision);
         const now = ctx.now();
         const values = updateValues(db, ctx.userId, now, row, patch);
+        // Bloco de tarefa continua local, sem dia inteiro, sem `rrule` e na janela (6.4).
+        if (row.taskId !== null) {
+          assertBlockShape(db, ctx.userId, values);
+        }
         const revision = row.revision + 1;
         db.update(events)
           .set({ ...values, revision, ...touch(now) })
@@ -482,6 +519,7 @@ export function createEventsService(core: Core, google: EventsGoogleOptions = {}
 
     delete(ctx, id, query) {
       const current = findEventRow(db, ctx.userId, id);
+      assertTaskEventEditable(ctx, current);
       // 2.8: numa ocorrência de série em modo espelho só `this` é editável. Evento único
       // (`rrule` nulo) recebe `all` da tela para "apagar este" — antes de normalizar, o
       // escopo pedido é `this`, como manda o contrato.
@@ -608,6 +646,7 @@ export function createEventsService(core: Core, google: EventsGoogleOptions = {}
         { action: 'update', entityType: 'event', entityId: id, summary: 'Lembretes do evento' },
         () => {
           const row = findEventRow(db, ctx.userId, id);
+          assertTaskEventEditable(ctx, row);
           const minutes = normalizeReminderMinutes(input.minutes);
           const revision = row.revision + 1;
           db.update(events)
@@ -633,6 +672,7 @@ export function createEventsService(core: Core, google: EventsGoogleOptions = {}
         { action: 'update', entityType: 'event', entityId: id, summary: 'Nota do evento' },
         () => {
           const row = findEventRow(db, ctx.userId, id);
+          assertTaskEventEditable(ctx, row);
           if (input.pageId !== null) {
             assertLivePage(db, ctx.userId, input.pageId);
           }

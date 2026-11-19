@@ -6,6 +6,9 @@ import {
   newId,
   pageContents,
   pages,
+  projectMilestones,
+  projects,
+  projectStatuses,
   scoped,
   tagNameKey,
   tasks,
@@ -27,11 +30,15 @@ import { Core } from '../core.ts';
 import { silentLogger } from '../ctx.ts';
 import type { Ctx } from '../ctx.ts';
 import { createRegistry } from '../entities.ts';
-import { ConflictError, NotFoundError, ValidationError } from '../errors.ts';
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../errors.ts';
 import { cleanup, openVault, rawHandle } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
 import { createActivityService } from './activity.ts';
 import type { ActivityService } from './activity.ts';
+import { createCupolasService } from './cupolas.ts';
+import type { CupolasService } from './cupolas.ts';
+import { createEventsService } from './events.ts';
+import type { EventsService } from './events.ts';
 import { createTasksService, TASK_DELETE_TYPE, TASK_MOVE_TYPE } from './tasks.ts';
 import type { TasksService } from './tasks.ts';
 
@@ -52,6 +59,8 @@ let core: Core;
 let ctx: Ctx;
 let service: TasksService;
 let activity: ActivityService;
+let cupolas: CupolasService;
+let eventsService: EventsService;
 let today: string;
 
 beforeEach(async () => {
@@ -70,6 +79,8 @@ beforeEach(async () => {
   });
   service = createTasksService(core);
   activity = createActivityService(core);
+  cupolas = createCupolasService(core);
+  eventsService = createEventsService(core);
   today = formatDay(env.clock.now(), TIME_ZONE);
 });
 
@@ -852,5 +863,280 @@ describe('limites', () => {
     });
 
     expect(() => service.create(ctx, { title: 'A mais' })).toThrow(ConflictError);
+  });
+});
+
+/* ------------------------------------------------------------------------------------------------
+ * Fase 6 (B5, se��es 2.4, 2.6, 2.7 e 4.6): tarefas de projeto
+ * ---------------------------------------------------------------------------------------------- */
+
+/**
+ * Projeto e marco s�o semeados pelo banco porque `ProjectsService` � da pista B3. O status vem
+ * da c�pula pessoal criada na abertura do cofre (`ensurePersonal`), como a FK exige.
+ */
+function seedProject(cupolaId: string, name = 'Reforma'): string {
+  const status = handle.db
+    .select({ id: projectStatuses.id })
+    .from(projectStatuses)
+    .where(
+      and(
+        eq(projectStatuses.cupolaId, cupolaId),
+        eq(projectStatuses.kind, 'not_started'),
+        isNull(projectStatuses.deletedAt),
+      ),
+    )
+    .orderBy(asc(projectStatuses.position))
+    .get();
+  if (status === undefined) {
+    throw new Error('faltou o status padr�o da c�pula');
+  }
+  const id = newId();
+  const now = env.clock.now();
+  handle.db
+    .insert(projects)
+    .values({
+      id,
+      userId: ctx.userId,
+      cupolaId,
+      statusId: status.id,
+      name,
+      palette: 'blue',
+      priority: 'none',
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run();
+  return id;
+}
+
+function seedMilestone(projectId: string, title = 'Demoli��o', day = '2027-02-10'): string {
+  const id = newId();
+  const now = env.clock.now();
+  handle.db
+    .insert(projectMilestones)
+    .values({ id, userId: ctx.userId, projectId, title, day, createdAt: now, updatedAt: now })
+    .run();
+  return id;
+}
+
+function syntheticUser(displayName: string): string {
+  const id = newId();
+  const now = env.clock.now();
+  handle.db.insert(users).values({ id, displayName, createdAt: now, updatedAt: now }).run();
+  return id;
+}
+
+function ctxOf(userId: string): Ctx {
+  return {
+    userId,
+    actor: { type: 'user', id: userId },
+    requestId: 'req-teste',
+    now: env.clock.now,
+  };
+}
+
+describe('fase 6: projeto e marco da tarefa', () => {
+  it('atribui projeto e marco na cria��o e na edi��o, e trocar de projeto limpa o marco', () => {
+    const project = seedProject(cupolas.ensurePersonal(ctx).id);
+    const milestone = seedMilestone(project);
+    const task = service.create(ctx, {
+      title: 'Comprar tinta',
+      projectId: project,
+      milestoneId: milestone,
+    });
+    expect(task).toMatchObject({ projectId: project, milestoneId: milestone, position: 0 });
+
+    const other = seedProject(cupolas.ensurePersonal(ctx).id, 'Outra obra');
+    const updated = service.update(ctx, task.id, { baseRevision: task.revision, projectId: other });
+    expect(updated).toMatchObject({ projectId: other, milestoneId: null });
+
+    const back = service.update(ctx, task.id, {
+      baseRevision: updated.revision,
+      projectId: null,
+    });
+    expect(back).toMatchObject({ projectId: null, milestoneId: null });
+  });
+
+  it('recusa marco de outro projeto, marco sem projeto e subtarefa em projeto', () => {
+    const cupolaId = cupolas.ensurePersonal(ctx).id;
+    const project = seedProject(cupolaId);
+    const other = seedProject(cupolaId, 'Outra');
+    const foreign = seedMilestone(other);
+
+    expect(() =>
+      service.create(ctx, { title: 'X', projectId: project, milestoneId: foreign }),
+    ).toThrow(NotFoundError);
+    expect(() => service.create(ctx, { title: 'X', milestoneId: foreign })).toThrow(
+      ValidationError,
+    );
+
+    const parent = service.create(ctx, { title: 'Pai' });
+    expect(() =>
+      service.create(ctx, { title: 'Filha', parentId: parent.id, projectId: project }),
+    ).toThrow(ValidationError);
+    // A tarefa que j� � mar de um projeto tamb�m n�o pode virar subtarefa.
+    const inProject = service.create(ctx, { title: 'No projeto', projectId: project });
+    expect(() =>
+      service.update(ctx, inProject.id, { baseRevision: inProject.revision, parentId: parent.id }),
+    ).toThrow(ValidationError);
+  });
+
+  it('agrupa a ordem por (projeto, marco) e o move fecha o buraco do grupo antigo', () => {
+    const project = seedProject(cupolas.ensurePersonal(ctx).id);
+    const m1 = seedMilestone(project, 'M1');
+    const m2 = seedMilestone(project, 'M2');
+    const a = service.create(ctx, { title: 'A', projectId: project });
+    const b = service.create(ctx, { title: 'B', projectId: project });
+    expect(b.position).toBe(1);
+
+    const movedSame = service.move(ctx, b.id, { beforeId: a.id, baseRevision: b.revision });
+    expect(movedSame).toMatchObject({ position: 0, projectId: project });
+    expect(service.get(ctx, a.id).position).toBe(1);
+
+    const first = service.create(ctx, { title: 'M1-a', projectId: project, milestoneId: m1 });
+    const second = service.create(ctx, { title: 'M1-b', projectId: project, milestoneId: m1 });
+    expect(second.position).toBe(1);
+    service.move(ctx, second.id, { beforeId: first.id, baseRevision: second.revision });
+    expect(service.get(ctx, first.id).position).toBe(1);
+
+    // Trocar de marco p�e no fim do grupo novo e fecha o buraco no antigo (2.6).
+    const cross = service.move(ctx, a.id, {
+      beforeId: null,
+      baseRevision: service.get(ctx, a.id).revision,
+      milestoneId: m2,
+    });
+    expect(cross).toMatchObject({ milestoneId: m2, position: 0 });
+    expect(service.get(ctx, b.id).position).toBe(0);
+
+    // O beforeId precisa estar no grupo de destino.
+    expect(() =>
+      service.move(ctx, first.id, {
+        beforeId: a.id,
+        baseRevision: service.get(ctx, first.id).revision,
+      }),
+    ).toThrow(ValidationError);
+  });
+
+  it('o desfazer da troca de grupo devolve a ordem dos dois grupos', () => {
+    const project = seedProject(cupolas.ensurePersonal(ctx).id);
+    const m2 = seedMilestone(project, 'M2');
+    const a = service.create(ctx, { title: 'A', projectId: project });
+    const b = service.create(ctx, { title: 'B', projectId: project });
+    const c = service.create(ctx, { title: 'C', projectId: project });
+    service.move(ctx, c.id, { beforeId: a.id, baseRevision: c.revision });
+    // Ordem do grupo de origem: C, A, B; A sai para o marco M2.
+    service.move(ctx, a.id, {
+      beforeId: null,
+      baseRevision: service.get(ctx, a.id).revision,
+      milestoneId: m2,
+    });
+    expect(service.get(ctx, b.id).position).toBe(1);
+
+    const entry = entries().find(
+      (item) => item.entityType === TASK_MOVE_TYPE && item.entityId === a.id,
+    );
+    if (entry === undefined) {
+      throw new Error('a troca de grupo deveria estar no hist�rico');
+    }
+    activity.undo(ctx, entry.id);
+    expect(service.get(ctx, a.id)).toMatchObject({ milestoneId: null, position: 1 });
+    expect(service.get(ctx, c.id).position).toBe(0);
+    expect(service.get(ctx, b.id).position).toBe(2);
+  });
+});
+
+describe('fase 6: papel na c�pula do projeto', () => {
+  it('viewer n�o altera a tarefa do projeto, mas l�; n�o-membro recebe 404', () => {
+    const cupola = cupolas.create(ctx, { name: 'Casa' });
+    const viewerId = syntheticUser('Vera');
+    cupolas.addMember(ctx, cupola.id, viewerId, 'viewer');
+    const outsiderId = syntheticUser('Fora');
+    const project = seedProject(cupola.id);
+    const task = service.create(ctx, { title: 'Pintar a sala', projectId: project });
+    const subtask = service.create(ctx, { title: 'Comprar rolo', parentId: task.id });
+    const viewerCtx = ctxOf(viewerId);
+
+    expect(service.get(viewerCtx, task.id)).toMatchObject({ id: task.id, projectId: project });
+    // A subtarefa herda a leitura do pai (2.4).
+    expect(service.get(viewerCtx, subtask.id)).toMatchObject({ id: subtask.id, projectId: null });
+    expect(() =>
+      service.update(viewerCtx, task.id, { baseRevision: task.revision, title: 'Outra' }),
+    ).toThrow(ForbiddenError);
+    expect(() => service.complete(viewerCtx, task.id, { baseRevision: task.revision })).toThrow(
+      ForbiddenError,
+    );
+    expect(() => {
+      service.remove(viewerCtx, task.id);
+    }).toThrow(ForbiddenError);
+    expect(() => service.create(viewerCtx, { title: 'Nova', projectId: project })).toThrow(
+      ForbiddenError,
+    );
+
+    const outsiderCtx = ctxOf(outsiderId);
+    expect(() => service.get(outsiderCtx, task.id)).toThrow(NotFoundError);
+    expect(() =>
+      service.update(outsiderCtx, task.id, { baseRevision: task.revision, title: 'Outra' }),
+    ).toThrow(NotFoundError);
+    expect(() => {
+      service.remove(outsiderCtx, task.id);
+    }).toThrow(NotFoundError);
+  });
+
+  it('a primeira tarefa cont�vel do projeto limpa o progresso manual (2.5)', () => {
+    const project = seedProject(cupolas.ensurePersonal(ctx).id);
+    handle.db.update(projects).set({ manualProgress: 40 }).where(eq(projects.id, project)).run();
+    service.create(ctx, { title: 'Cont�vel', projectId: project });
+    expect(
+      handle.db
+        .select({ manualProgress: projects.manualProgress })
+        .from(projects)
+        .where(eq(projects.id, project))
+        .get(),
+    ).toEqual({ manualProgress: null });
+  });
+});
+
+describe('fase 6: blocos de tempo da tarefa', () => {
+  it('apagar a tarefa apaga os blocos e o desfazer devolve os dois (2.7)', () => {
+    const project = seedProject(cupolas.ensurePersonal(ctx).id);
+    const task = service.create(ctx, {
+      title: 'Lixar a parede',
+      projectId: project,
+      dueDate: today,
+    });
+    const startAt = dayStartMs(today, TIME_ZONE) + 14 * 60 * 60 * 1_000;
+    const block = service.createTimeBlock(ctx, task.id, {
+      startAt,
+      endAt: startAt + 60 * 60 * 1_000,
+    });
+    expect(block).toMatchObject({ taskId: task.id, allDay: false, rrule: null, origin: 'local' });
+
+    service.remove(ctx, task.id);
+    expect(() => service.get(ctx, task.id)).toThrow(NotFoundError);
+    expect(() => eventsService.get(ctx, block.id)).toThrow(NotFoundError);
+
+    const removeEntry = entries().find((entry) => entry.entityType === TASK_DELETE_TYPE);
+    if (removeEntry === undefined) {
+      throw new Error('a exclus�o deveria estar no hist�rico');
+    }
+    activity.undo(ctx, removeEntry.id);
+    expect(service.get(ctx, task.id).id).toBe(task.id);
+    expect(eventsService.get(ctx, block.id)).toMatchObject({ id: block.id, taskId: task.id });
+  });
+
+  it('concluir a tarefa mant�m o bloco (2.7)', () => {
+    const task = service.create(ctx, { title: 'Pintar', dueDate: today });
+    const startAt = dayStartMs(today, TIME_ZONE) + 9 * 60 * 60 * 1_000;
+    const block = service.createTimeBlock(ctx, task.id, {
+      startAt,
+      endAt: startAt + 30 * 60 * 1_000,
+    });
+
+    service.complete(ctx, task.id, { baseRevision: task.revision });
+    expect(eventsService.get(ctx, block.id)).toMatchObject({ id: block.id, taskId: task.id });
+    expect(service.listTimeBlocks(ctx, task.id, { from: startAt, to: startAt + 60_000 })).toEqual({
+      items: [expect.objectContaining({ id: block.id })],
+      nextCursor: null,
+    });
   });
 });
