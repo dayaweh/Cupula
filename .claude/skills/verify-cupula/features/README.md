@@ -70,3 +70,6 @@ estado necessário, comandos e prova observável.
   sequência; lista metas, Roda da Vida e registro retroativo como ainda sem fluxo.
 - [Finanças](./financas.md) cobre criar conta, lançar despesa, conferir lista, API e saldo; lista
   cartão/fatura, recorrência, orçamento, importação e relatórios como ainda sem fluxo.
+- [Projetos](./projetos.md) cobre cúpulas, status, projeto com nota, quadro, lista, detalhe,
+  tarefas por marco, calendário com bloco, meta, sino, Início, Ctrl+K, apagar/desfazer, papéis,
+  360 e tema; lista o que segue sem fluxo.

@@ -29,6 +29,13 @@ const FLOWS = {
   calendario: () => import('./flows/calendario.mjs'),
   metas: () => import('./flows/metas.mjs'),
   financas: () => import('./flows/financas.mjs'),
+  projetos: () => import('./flows/projetos.mjs'),
+  'projetos-detalhe': () => import('./flows/projetos-detalhe.mjs'),
+  'projetos-fim': () => import('./flows/projetos-fim.mjs'),
+  'projetos-bloco': () => import('./flows/projetos-bloco.mjs'),
+  'projetos-papeis': () => import('./flows/projetos-papeis.mjs'),
+  'projetos-360': () => import('./flows/projetos-360.mjs'),
+  'projetos-escuro': () => import('./flows/projetos-escuro.mjs'),
 };
 
 const flags = parseArgs(process.argv.slice(2));
