@@ -4792,4 +4792,7 @@ export const ptBR = {
     projectRequired: 'Escolha o projeto da meta.',
     unitTasks: 'tarefas',
   },
+  metasProjeto: {
+    removed: 'Projeto removido',
+  },
 } as const;

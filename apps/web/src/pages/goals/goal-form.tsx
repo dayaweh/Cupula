@@ -301,6 +301,11 @@ function GoalFormBody({ goal, onOpenChange, onSaved, onReloaded }: GoalFormBodyP
     draft.habitId.length > 0 && !habitItems.some((habit) => habit.id === draft.habitId);
   const habitChoices = habitItems.filter((habit) => habit.id !== draft.habitId);
 
+  const projectMissing = projectSource && goal?.projectRemoved === true;
+  const projectChoices = projectMissing
+    ? projectItems.filter((project) => project.id !== draft.projectId)
+    : projectItems;
+
   const patch = (next: Partial<Draft>) => {
     setDraft((current) => ({ ...current, ...next }));
   };
@@ -455,6 +460,11 @@ function GoalFormBody({ goal, onOpenChange, onSaved, onReloaded }: GoalFormBodyP
       financeSource &&
       goal.source === 'finance' &&
       sameIds(draft.financeAccountIds, goal.financeAccountIds);
+    const keepProject =
+      goal !== null &&
+      projectSource &&
+      goal.source === 'project' &&
+      draft.projectId === goal.projectId;
     const financeAccountIds = financeSource
       ? draft.financeAccountIds.filter((id) => accountIds.has(id))
       : null;
@@ -475,7 +485,7 @@ function GoalFormBody({ goal, onOpenChange, onSaved, onReloaded }: GoalFormBodyP
       startValue: numeric ? startValue : null,
       targetValue: numeric ? targetValue : null,
       source: draft.source,
-      projectId: projectSource ? draft.projectId : null,
+      ...(keepProject ? {} : { projectId: projectSource ? draft.projectId : null }),
       ...(keepRemovedHabit
         ? {}
         : {
@@ -812,7 +822,10 @@ function GoalFormBody({ goal, onOpenChange, onSaved, onReloaded }: GoalFormBodyP
                 }}
               >
                 <option value="">{t('metasAjustes.projectPlaceholder')}</option>
-                {projectItems.map((project) => (
+                {projectMissing ? (
+                  <option value={draft.projectId}>{t('metasProjeto.removed')}</option>
+                ) : null}
+                {projectChoices.map((project) => (
                   <option key={project.id} value={project.id}>
                     {project.name}
                   </option>

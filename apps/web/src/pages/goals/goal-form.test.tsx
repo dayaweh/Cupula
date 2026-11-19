@@ -264,6 +264,86 @@ describe('formulário de meta', () => {
     expect(body).not.toHaveProperty('financeAccountIds');
   });
 
+  it('salva a meta de projeto removido quando só o título muda (fase 6, 2.8)', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    api.now = Date.now();
+    const removedProjectId = api.id();
+    api.addGoal('Concluir a reforma', {
+      source: 'project',
+      projectId: removedProjectId,
+      unit: 'tarefas',
+      startValue: 0,
+      targetValue: 10,
+      startDay: todayKey(Date.now()),
+    });
+    renderList(api);
+
+    await user.click(await screen.findByRole('button', { name: 'Editar Concluir a reforma' }));
+    const dialog = await screen.findByRole('dialog');
+    const title = within(dialog).getByLabelText('Título');
+    await user.clear(title);
+    await user.type(title, 'Concluir a reforma depois');
+    await user.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+
+    expect(await screen.findByText('Meta salva')).toBeVisible();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(api.callsTo('PATCH', `/goals/${api.goals[0]?.id ?? ''}`)[0]?.body).toMatchObject({
+      title: 'Concluir a reforma depois',
+      source: 'project',
+    });
+  });
+
+  it('não envia o projectId quando ele não mudou', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    api.now = Date.now();
+    const project = api.addProject('Reforma da cozinha');
+    const goal = api.addGoal('Concluir 10 tarefas', {
+      source: 'project',
+      projectId: project.id,
+      unit: 'tarefas',
+      startValue: 0,
+      targetValue: 10,
+      startDay: todayKey(Date.now()),
+    });
+    renderList(api);
+
+    await user.click(await screen.findByRole('button', { name: 'Editar Concluir 10 tarefas' }));
+    const dialog = await screen.findByRole('dialog');
+    await within(dialog).findByRole('option', { name: 'Reforma da cozinha' });
+    expect(within(dialog).getByLabelText('Projeto')).toHaveDisplayValue('Reforma da cozinha');
+    const title = within(dialog).getByLabelText('Título');
+    await user.clear(title);
+    await user.type(title, 'Concluir 20 tarefas');
+    await user.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+
+    expect(await screen.findByText('Meta salva')).toBeVisible();
+    const body = api.callsTo('PATCH', `/goals/${goal.id}`)[0]?.body as Record<string, unknown>;
+    expect(body).toMatchObject({ source: 'project', title: 'Concluir 20 tarefas' });
+    expect(body).not.toHaveProperty('projectId');
+  });
+
+  it('mostra o projeto removido no seletor da meta', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    api.now = Date.now();
+    api.addGoal('Concluir a reforma', {
+      source: 'project',
+      projectId: api.id(),
+      unit: 'tarefas',
+      startValue: 0,
+      targetValue: 10,
+      startDay: todayKey(Date.now()),
+    });
+    renderList(api);
+
+    await user.click(await screen.findByRole('button', { name: 'Editar Concluir a reforma' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('option', { name: 'Projeto removido' })).toBeVisible();
+    expect(within(dialog).getByLabelText('Projeto')).toHaveDisplayValue('Projeto removido');
+  });
+
   it('aplica a regra cruzada ao editar uma meta existente', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();

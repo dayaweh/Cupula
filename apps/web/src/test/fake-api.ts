@@ -4533,6 +4533,21 @@ export class FakeApi {
     return habit !== undefined && habit.deletedAt !== null;
   }
 
+  #goalProjectFlags(record: FakeGoalRecord): {
+    projectRemoved: boolean;
+    projectCancelled: boolean;
+  } {
+    if (record.source !== 'project' || record.projectId === null) {
+      return { projectRemoved: false, projectCancelled: false };
+    }
+    const project = this.#projectRecord(record.projectId);
+    if (project === undefined) return { projectRemoved: true, projectCancelled: false };
+    return {
+      projectRemoved: false,
+      projectCancelled: this.#statusRecord(project.statusId)?.kind === 'cancelled',
+    };
+  }
+
   /** Meta financeira avisa quando alguma conta ligada foi removida ou arquivada (2.7 da fase 5). */
   #goalFinanceAccountWarning(record: FakeGoalRecord): boolean {
     if (record.source !== 'finance') return false;
@@ -4662,6 +4677,7 @@ export class FakeApi {
 
   #goalSummary(record: FakeGoalRecord): Goal {
     const progress = this.#goalProgressOf(record);
+    const projectFlags = this.#goalProjectFlags(record);
     return {
       id: record.id,
       title: record.title,
@@ -4682,8 +4698,8 @@ export class FakeApi {
       archivedAt: record.archivedAt,
       pageId: record.pageId,
       projectId: record.projectId,
-      projectRemoved: false,
-      projectCancelled: false,
+      projectRemoved: projectFlags.projectRemoved,
+      projectCancelled: projectFlags.projectCancelled,
       position: record.position,
       revision: record.revision,
       habitRemoved: this.#goalHabitRemoved(record),
@@ -8821,6 +8837,13 @@ export class FakeApi {
       if (data.habitId !== undefined && data.habitId !== null && !this.#habitRecord(data.habitId)) {
         return fail(404, 'not_found', 'Hábito não encontrado.');
       }
+      if (
+        data.projectId !== undefined &&
+        data.projectId !== null &&
+        !this.#projectRecord(data.projectId)
+      ) {
+        return fail(404, 'not_found', 'Projeto não encontrado.');
+      }
       const source = data.source ?? 'manual';
       if (source === 'finance') {
         for (const id of data.financeAccountIds ?? []) {
@@ -9086,6 +9109,13 @@ export class FakeApi {
         ) {
           return fail(404, 'not_found', 'Hábito não encontrado.');
         }
+        if (
+          data.projectId !== undefined &&
+          data.projectId !== null &&
+          !this.#projectRecord(data.projectId)
+        ) {
+          return fail(404, 'not_found', 'Projeto não encontrado.');
+        }
         if (data.pageId !== undefined && data.pageId !== null && !this.#alive(data.pageId)) {
           return fail(404, 'not_found', 'Página não encontrada.');
         }
@@ -9121,6 +9151,7 @@ export class FakeApi {
         if (data.financeAccountIds !== undefined && data.financeAccountIds !== null) {
           record.financeAccountIds = [...data.financeAccountIds];
         }
+        if (data.projectId !== undefined) record.projectId = data.projectId;
         if (data.startDay !== undefined) record.startDay = data.startDay;
         if (data.dueDay !== undefined) record.dueDay = data.dueDay;
         if (data.position !== undefined) record.position = data.position;
@@ -9138,6 +9169,9 @@ export class FakeApi {
         if (record.source !== 'finance') {
           record.financeMetric = null;
           record.financeAccountIds = [];
+        }
+        if (record.source !== 'project') {
+          record.projectId = null;
         }
         record.revision += 1;
         record.updatedAt = this.now;
