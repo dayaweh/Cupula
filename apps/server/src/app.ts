@@ -8,6 +8,7 @@ import { registerAgendaRoutes } from './routes/agenda.ts';
 import { registerAuthRoutes } from './routes/auth.ts';
 import { registerCalendarRoutes } from './routes/calendars.ts';
 import { registerCoreRoutes } from './routes/core.ts';
+import { registerCupolaRoutes } from './routes/cupolas.ts';
 import { registerEventRoutes } from './routes/events.ts';
 import { registerFileRoutes } from './routes/files.ts';
 import { registerFinanceImportRoutes } from './routes/finance-import.ts';
@@ -23,6 +24,7 @@ import { registerPageExportRoutes } from './routes/page-export.ts';
 import { registerPageLinkRoutes } from './routes/page-links.ts';
 import { registerPageVersionRoutes } from './routes/page-versions.ts';
 import { registerPageRoutes } from './routes/pages.ts';
+import { registerProjectRoutes } from './routes/projects.ts';
 import { registerRoutineRoutes } from './routes/routines.ts';
 import { registerSystemRoutes } from './routes/system.ts';
 import { registerTaskRoutes } from './routes/tasks.ts';
@@ -132,6 +134,11 @@ export function createApp(options: AppOptions): App {
   // Fase 5 (2.9 e 5): importação de extrato CSV/OFX. A prévia é multipart; o commit e o
   // desfazer são JSON. Nenhuma rota fala com o banco direto.
   registerFinanceImportRoutes(app, deps);
+  // Fase 6 (9.3 C1): cúpulas, status, projetos e marcos. Em `projects.ts`, as rotas
+  // estáticas (`/projects/statuses`, `/projects/statuses/order` e `/projects/overview`) vêm
+  // antes de `/projects/{id}`.
+  registerCupolaRoutes(app, deps);
+  registerProjectRoutes(app, deps);
 
   app.get('*', staticFiles(options.webDist ?? defaultWebDist()));
   return app;
