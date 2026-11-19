@@ -9,6 +9,7 @@ import type {
   TaskTimeBlockInput,
 } from '@cupula/contracts';
 import {
+  useInfiniteQuery,
   useMutation,
   useQuery,
   useQueryClient,
@@ -64,6 +65,22 @@ export const projectsKeys = {
       query.areaId ?? null,
       query.due ?? null,
       query.cursor ?? null,
+      query.limit ?? projectsApi.PROJECT_TASK_PAGE_SIZE,
+    ] as const,
+  /**
+   * Visão "Tarefas" em páginas encadeadas: a chave não leva o cursor, que vive no
+   * `pageParam`; "carregar mais" só anexa a página seguinte (2.10 e 5.3).
+   */
+  taskItemsInfinite: (query: ProjectTaskListRequest) =>
+    [
+      'projects',
+      'tasks',
+      'infinite',
+      query.cupolaId ?? null,
+      query.projectId ?? null,
+      query.statusKind ?? null,
+      query.areaId ?? null,
+      query.due ?? null,
       query.limit ?? projectsApi.PROJECT_TASK_PAGE_SIZE,
     ] as const,
   /** `['project-statuses', cupolaId]` (5.8). */
@@ -162,6 +179,23 @@ export function useProjectTaskItems(query: ProjectTaskListRequest = {}) {
   return useQuery({
     queryKey: projectsKeys.taskItems(query),
     queryFn: ({ signal }) => projectsApi.listProjectTaskItems(query, signal),
+  });
+}
+
+/**
+ * A mesma visão com "carregar mais" (2.10 e 7.6): cada página pede o `nextCursor` da
+ * anterior; trocar qualquer filtro começa da primeira página.
+ */
+export function useProjectTaskItemsInfinite(query: ProjectTaskListRequest = {}) {
+  return useInfiniteQuery({
+    queryKey: projectsKeys.taskItemsInfinite(query),
+    queryFn: ({ pageParam, signal }) =>
+      projectsApi.listProjectTaskItems(
+        pageParam === undefined ? query : { ...query, cursor: pageParam },
+        signal,
+      ),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
 }
 

@@ -1,0 +1,228 @@
+import { isValidElement, type ReactElement, type ReactNode } from 'react';
+import type { RouteObject } from 'react-router';
+import { screen, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { routes } from './router.tsx';
+import { FakeApi } from './test/fake-api.ts';
+import { renderApp } from './test/render-app.tsx';
+
+/*
+ * Roteador de Projetos (contrato da fase 6, seções 2.10 e 7.1).
+ *
+ * Cada rota fixa abre a página certa, `/projetos/:projectId` fica depois delas e
+ * `/calendario/tarefas` redireciona para a visão "Tarefas" preservando a query. As telas
+ * da área entram por `React.lazy`, então o primeiro desenho mostra o fallback de carga.
+ */
+
+const LAZY_TIMEOUT = 10_000;
+
+interface Seed {
+  readonly cupolaId: string;
+  readonly projectId: string;
+  readonly taskId: string;
+}
+
+function seed(api: FakeApi): Seed {
+  const cupola = api.addCupola('Casa');
+  const project = api.addProject('Reforma da cozinha', { cupolaId: cupola.id });
+  const task = api.addTask('Comprar piso', { projectId: project.id });
+  return { cupolaId: cupola.id, projectId: project.id, taskId: task.id };
+}
+
+function childOf(element: ReactElement): ReactNode {
+  return (element.props as { children?: ReactNode }).children;
+}
+
+function isLazyElement(node: ReactNode): boolean {
+  if (!isValidElement(node)) return false;
+  const type = node.type as { $$typeof?: symbol };
+  if (type.$$typeof === Symbol.for('react.lazy')) return true;
+  return containsLazy(node);
+}
+
+function containsLazy(node: ReactNode): boolean {
+  if (Array.isArray(node)) return node.some(containsLazy);
+  if (!isValidElement(node)) return false;
+  const type = node.type as { $$typeof?: symbol };
+  if (type.$$typeof === Symbol.for('react.lazy')) return true;
+  return containsLazy((node.props as { children?: ReactNode }).children);
+}
+
+function route(path: string): RouteObject {
+  function find(items: readonly RouteObject[]): RouteObject | undefined {
+    for (const item of items) {
+      if (item.path === path) return item;
+      const nested = item.children === undefined ? undefined : find(item.children);
+      if (nested !== undefined) return nested;
+    }
+    return undefined;
+  }
+  const found = find(routes);
+  if (found === undefined) throw new Error(`Rota ${path} ausente.`);
+  return found;
+}
+
+describe('rotas de projetos', () => {
+  it('/projetos abre o quadro', async () => {
+    const api = new FakeApi();
+    const data = seed(api);
+    renderApp(`/projetos?cupula=${data.cupolaId}`, { api });
+
+    expect(
+      await screen.findByRole('region', { name: 'Quadro de projetos' }, { timeout: LAZY_TIMEOUT }),
+    ).toBeVisible();
+    expect(await screen.findByText('Reforma da cozinha')).toBeVisible();
+  });
+
+  it('/projetos/lista abre a lista', async () => {
+    const api = new FakeApi();
+    seed(api);
+    renderApp('/projetos/lista', { api });
+
+    expect(
+      await screen.findByRole('region', { name: 'Lista de projetos' }, { timeout: LAZY_TIMEOUT }),
+    ).toBeVisible();
+  });
+
+  it('/projetos/arquivo abre o arquivo', async () => {
+    const api = new FakeApi();
+    seed(api);
+    renderApp('/projetos/arquivo', { api });
+
+    expect(
+      await screen.findByRole('region', { name: 'Arquivo de projetos' }, { timeout: LAZY_TIMEOUT }),
+    ).toBeVisible();
+  });
+
+  it('/projetos/cupulas abre as cúpulas', async () => {
+    const api = new FakeApi();
+    seed(api);
+    renderApp('/projetos/cupulas', { api });
+
+    expect(
+      await screen.findByRole('region', { name: 'Cúpulas' }, { timeout: LAZY_TIMEOUT }),
+    ).toBeVisible();
+  });
+
+  it('/projetos/tarefas abre a visão Tarefas', async () => {
+    const api = new FakeApi();
+    seed(api);
+    renderApp('/projetos/tarefas', { api });
+
+    expect(
+      await screen.findByRole('region', { name: 'Tarefas por projeto' }, { timeout: LAZY_TIMEOUT }),
+    ).toBeVisible();
+    expect(await screen.findByText('Comprar piso')).toBeVisible();
+  });
+
+  it('/projetos/:projectId abre o detalhe do projeto', async () => {
+    const api = new FakeApi();
+    const data = seed(api);
+    renderApp(`/projetos/${data.projectId}`, { api });
+
+    expect(
+      await screen.findByRole(
+        'heading',
+        { level: 1, name: 'Reforma da cozinha' },
+        { timeout: LAZY_TIMEOUT },
+      ),
+    ).toBeVisible();
+  });
+
+  it('aceita o endereço canônico ?vista= do contrato', async () => {
+    const api = new FakeApi();
+    const data = seed(api);
+    const view = renderApp(`/projetos?vista=tarefas&tarefa=${data.taskId}`, { api });
+
+    await waitFor(() => {
+      expect(view.router.state.location.pathname).toBe('/projetos/tarefas');
+    });
+    const search = new URLSearchParams(view.router.state.location.search);
+    expect(search.get('tarefa')).toBe(data.taskId);
+    expect(search.has('vista')).toBe(false);
+    expect(
+      await screen.findByRole('region', { name: 'Tarefas por projeto' }, { timeout: LAZY_TIMEOUT }),
+    ).toBeVisible();
+  });
+
+  it('/calendario/tarefas redireciona preservando a query', async () => {
+    const api = new FakeApi();
+    const data = seed(api);
+    const view = renderApp(`/calendario/tarefas?tarefa=${data.taskId}&dia=2026-11-19`, { api });
+
+    await waitFor(() => {
+      expect(view.router.state.location.pathname).toBe('/projetos/tarefas');
+    });
+    const search = new URLSearchParams(view.router.state.location.search);
+    expect(search.get('tarefa')).toBe(data.taskId);
+    expect(search.get('dia')).toBe('2026-11-19');
+    expect(
+      await screen.findByRole('region', { name: 'Tarefas por projeto' }, { timeout: LAZY_TIMEOUT }),
+    ).toBeVisible();
+  });
+
+  it('lembra a última visão escolhida por pessoa', async () => {
+    window.localStorage.setItem('cupula.projects.last-view', 'list');
+    const api = new FakeApi();
+    seed(api);
+    const view = renderApp('/projetos', { api });
+
+    await waitFor(() => {
+      expect(view.router.state.location.pathname).toBe('/projetos/lista');
+    });
+    expect(
+      await screen.findByRole('region', { name: 'Lista de projetos' }, { timeout: LAZY_TIMEOUT }),
+    ).toBeVisible();
+  });
+
+  it('o link do quadro com ?cupula= ignora a preferência', async () => {
+    window.localStorage.setItem('cupula.projects.last-view', 'list');
+    const api = new FakeApi();
+    const data = seed(api);
+    const view = renderApp(`/projetos?cupula=${data.cupolaId}`, { api });
+
+    await waitFor(() => {
+      expect(view.router.state.location.pathname).toBe('/projetos');
+    });
+    expect(
+      await screen.findByRole('region', { name: 'Quadro de projetos' }, { timeout: LAZY_TIMEOUT }),
+    ).toBeVisible();
+  });
+
+  it('em tela estreita abre a lista como padrão', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      media: query,
+      matches: query.includes('max-width: 639px'),
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    const api = new FakeApi();
+    seed(api);
+    const view = renderApp('/projetos', { api });
+
+    await waitFor(() => {
+      expect(view.router.state.location.pathname).toBe('/projetos/lista');
+    });
+    expect(
+      await screen.findByRole('region', { name: 'Lista de projetos' }, { timeout: LAZY_TIMEOUT }),
+    ).toBeVisible();
+  });
+
+  it('carrega cada tela de projetos num bloco lazy', () => {
+    for (const path of [
+      'projetos',
+      'projetos/lista',
+      'projetos/arquivo',
+      'projetos/cupulas',
+      'projetos/tarefas',
+      'projetos/:projectId',
+    ]) {
+      const element = route(path).element;
+      expect(isValidElement(element), path).toBe(true);
+      if (!isValidElement(element)) continue;
+      // A rota é um Suspense com um fallback de linhas carregando.
+      expect(element.type, path).toBe(Symbol.for('react.suspense'));
+      expect(isLazyElement(childOf(element)), path).toBe(true);
+    }
+  });
+});
