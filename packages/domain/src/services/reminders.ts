@@ -8,7 +8,17 @@ import type {
   ReminderUpdateInput,
 } from '@cupula/contracts';
 import { newId, notifications, reminders, scoped, softDelete, touch } from '@cupula/db';
-import { events, financeAccounts, financeRecurrences, habits, routines, tasks } from '@cupula/db';
+import {
+  cupolaMembers,
+  events,
+  financeAccounts,
+  financeRecurrences,
+  habits,
+  projectMilestones,
+  projects,
+  routines,
+  tasks,
+} from '@cupula/db';
 import type { CupulaDatabase, Reminder as ReminderRow } from '@cupula/db';
 import { formatDay } from '../calendar-time.ts';
 import { afterKeyCursor, toKeyPage } from '../core.ts';
@@ -26,9 +36,11 @@ const MINUTE_MS = 60_000;
  * Tipos de item da agenda que geram lembrete por ocorrência (2.11 e fase 4, 2.9). `habit`
  * entrou na fase 4: o lembrete do hábito é o aviso do horário dele naquele dia. `finance`
  * entrou na fase 5 (I2): o aviso do vencimento aponta para a recorrência ou para o cartão da
- * fatura, e o `entity_id` diz qual dos dois é.
+ * fatura, e o `entity_id` diz qual dos dois é. `project` e `project_milestone` entraram na
+ * fase 6 (I5): prazo final e marco apontam para o projeto (2.9).
  */
-export type ReminderItemType = 'event' | 'task' | 'routine' | 'habit' | 'finance';
+export type ReminderItemType =
+  'event' | 'task' | 'routine' | 'habit' | 'finance' | 'project' | 'project_milestone';
 
 /**
  * Mapeador único de lembrete para o contrato (REV-2-19): a lista de lembretes e o painel
@@ -135,6 +147,48 @@ function itemIsLive(
         .get();
       return account !== undefined && account.archivedAt === null;
     }
+    case 'project': {
+      // O aviso do prazo só vale enquanto o projeto está vivo, aberto e a pessoa continua
+      // membro da cúpula (fase 6, I5 e 6.2). O projeto é do criador, não do dono do lembrete.
+      const row = db
+        .select({ closedAt: projects.closedAt })
+        .from(projects)
+        .innerJoin(
+          cupolaMembers,
+          and(
+            eq(cupolaMembers.cupolaId, projects.cupolaId),
+            eq(cupolaMembers.userId, userId),
+            isNull(cupolaMembers.deletedAt),
+          ),
+        )
+        .where(and(eq(projects.id, entityId), isNull(projects.deletedAt)))
+        .get();
+      return row !== undefined && row.closedAt === null;
+    }
+    case 'project_milestone': {
+      // O aviso do marco morre com o marco ou com o projeto; concluído/cancelado não avisa.
+      const row = db
+        .select({ closedAt: projects.closedAt })
+        .from(projectMilestones)
+        .innerJoin(projects, eq(projects.id, projectMilestones.projectId))
+        .innerJoin(
+          cupolaMembers,
+          and(
+            eq(cupolaMembers.cupolaId, projects.cupolaId),
+            eq(cupolaMembers.userId, userId),
+            isNull(cupolaMembers.deletedAt),
+          ),
+        )
+        .where(
+          and(
+            eq(projectMilestones.id, entityId),
+            isNull(projectMilestones.deletedAt),
+            isNull(projects.deletedAt),
+          ),
+        )
+        .get();
+      return row !== undefined && row.closedAt === null;
+    }
     default:
       return true;
   }
@@ -196,6 +250,28 @@ function notificationLink(
         return `/financas/recorrencias?recorrencia=${id}`;
       }
       return `/financas/contas/${id}`;
+    }
+    case 'project':
+      // O prazo e o marco abrem o detalhe do projeto (fase 6, 2.7 e I5).
+      return `/projetos/${id}`;
+    case 'project_milestone': {
+      // O id do lembrete é o do marco; o destino é o projeto dele, com o membro conferido
+      // pela cúpula (6.2).
+      const row = db
+        .select({ projectId: projectMilestones.projectId })
+        .from(projectMilestones)
+        .innerJoin(projects, eq(projects.id, projectMilestones.projectId))
+        .innerJoin(
+          cupolaMembers,
+          and(
+            eq(cupolaMembers.cupolaId, projects.cupolaId),
+            eq(cupolaMembers.userId, userId),
+            isNull(cupolaMembers.deletedAt),
+          ),
+        )
+        .where(eq(projectMilestones.id, id))
+        .get();
+      return row === undefined ? null : `/projetos/${encodeURIComponent(row.projectId)}`;
     }
     default:
       return null;
@@ -288,13 +364,16 @@ export function createRemindersService(core: Core): RemindersService {
         registry.get(query.entityType);
       }
       const statuses = query.status?.split(',').filter(isReminderStatus);
-      // `source` (5.5) é um filtro derivado de `entity_type`: `standalone` é o avulso.
+      // `source` (5.5) é um filtro derivado de `entity_type`: `standalone` é o avulso. A
+      // fonte `project` cobre o prazo (`project`) e o marco (`project_milestone`) da fase 6.
       const sourceCondition =
         query.source === undefined
           ? undefined
           : query.source === 'standalone'
             ? isNull(reminders.entityType)
-            : eq(reminders.entityType, query.source);
+            : query.source === 'project'
+              ? inArray(reminders.entityType, ['project', 'project_milestone'])
+              : eq(reminders.entityType, query.source);
       const rows = db
         .select()
         .from(reminders)

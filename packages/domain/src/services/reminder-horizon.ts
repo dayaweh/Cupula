@@ -124,7 +124,7 @@ const HOUR_MS = 60 * 60_000;
 const MINUTE_MS = 60_000;
 
 /** Tipos de item que geram lembrete por ocorrência. */
-const ITEM_TYPES: readonly string[] = [
+const ITEM_TYPES: readonly ReminderItemType[] = [
   'event',
   'task',
   'routine',
@@ -149,12 +149,7 @@ const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 /** Uma linha que deveria existir em `reminders` para a ocorrência de um item. */
 interface DesiredReminder {
-  /**
-   * Tipo do item. `project` e `project_milestone` são da fase 6 e ainda não estão no tipo
-   * fechado de `reminders.ts` (arquivo de outra pista); o banco é texto e a leitura da lista
-   * os aceita pelo registro de entidades. Ver a nota no `createForOccurrence` abaixo.
-   */
-  readonly entityType: ReminderItemType | 'project' | 'project_milestone';
+  readonly entityType: ReminderItemType;
   readonly entityId: string;
   readonly occurrenceAt: number;
   readonly dueAt: number;
@@ -1196,16 +1191,7 @@ export function refreshReminderHorizon(
       capped = true;
       break;
     }
-    // `project` e `project_milestone` ainda não estão no tipo fechado de `reminders.ts`
-    // (arquivo de outra pista). O banco é texto e a leitura os aceita pelo registro de
-    // entidades; a ampliação do tipo é a única mudança pendente lá.
-    remindersService.createForOccurrence(ctx, {
-      title: want.title,
-      dueAt: want.dueAt,
-      occurrenceAt: want.occurrenceAt,
-      entityType: want.entityType as ReminderItemType,
-      entityId: want.entityId,
-    });
+    remindersService.createForOccurrence(ctx, want);
     pending += 1;
     created += 1;
   }
