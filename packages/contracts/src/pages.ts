@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { idSchema } from './common.ts';
 import { eventSummarySchema } from './events.ts';
+import { projectPaletteSchema } from './projects.ts';
 import { reminderSchema } from './reminders.ts';
 import { taskSummarySchema } from './tasks.ts';
 
@@ -24,6 +25,19 @@ export const pageAttachedLinkSchema = z.object({
 });
 export type PageAttachedLink = z.infer<typeof pageAttachedLinkSchema>;
 
+/**
+ * Projeto ligado à nota de cúpula (fase 6, 4.5): o painel mostra o atalho para o projeto que
+ * a acompanha. O membro já vê o projeto no detalhe dele; aqui vão só identificação, nome e
+ * paleta, sem contadores — a tela não recalcula nada do projeto.
+ */
+export const pageAttachedProjectSchema = z.object({
+  id: idSchema,
+  cupolaId: idSchema,
+  name: z.string().min(1),
+  palette: projectPaletteSchema,
+});
+export type PageAttachedProject = z.infer<typeof pageAttachedProjectSchema>;
+
 export const pageAttachedSchema = z.object({
   tasks: z.array(taskSummarySchema).max(PAGE_ATTACHED_LIMIT),
   events: z.array(eventSummarySchema).max(PAGE_ATTACHED_LIMIT),
@@ -39,5 +53,10 @@ export const pageAttachedSchema = z.object({
   financeAccounts: z.array(pageAttachedLinkSchema).max(PAGE_ATTACHED_LIMIT).default([]),
   financeTransactions: z.array(pageAttachedLinkSchema).max(PAGE_ATTACHED_LIMIT).default([]),
   financeRecurrences: z.array(pageAttachedLinkSchema).max(PAGE_ATTACHED_LIMIT).default([]),
+  /**
+   * Fase 6 (4.5): o projeto ligado à nota (`projects.page_id`), ou nulo na página pessoal e
+   * na nota sem projeto. Padrão nulo para a resposta da fase 1 continuar válida.
+   */
+  project: pageAttachedProjectSchema.nullable().default(null),
 });
 export type PageAttached = z.infer<typeof pageAttachedSchema>;

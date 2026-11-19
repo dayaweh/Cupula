@@ -24,6 +24,7 @@ import {
   noteDbRowInputSchema,
   noteDbRowListSchema,
   noteDbRowUpdateInputSchema,
+  pageAttachedSchema,
   pageContentConflictDetailsSchema,
   pageContentInputSchema,
   pageContentRequestSchema,
@@ -207,6 +208,22 @@ describe('páginas: schemas da seção 5.1', () => {
     expect(pageCreateInputSchema.safeParse({}).success).toBe(true);
     expect(pageCreateInputSchema.safeParse({ title: 'x', titleKey: 'x' }).success).toBe(false);
     expect(pageCreateInputSchema.safeParse({ title: 'x', blockId: ID }).success).toBe(false);
+  });
+
+  it('o painel attached devolve o projeto ligado, nulo fora da nota de projeto (4.5)', () => {
+    const base = { tasks: [], events: [], reminders: [] };
+    // Resposta antiga (fase 1 a 5) continua válida: o campo nasce nulo.
+    expect(pageAttachedSchema.parse(base).project).toBeNull();
+
+    const project = { id: ID, cupolaId: OTHER_ID, name: 'Reforma da cozinha', palette: 'blue' };
+    expect(pageAttachedSchema.parse({ ...base, project }).project).toEqual(project);
+    expect(
+      pageAttachedSchema.safeParse({ ...base, project: { ...project, palette: '#112233' } })
+        .success,
+    ).toBe(false);
+    expect(
+      pageAttachedSchema.safeParse({ ...base, project: { ...project, name: '' } }).success,
+    ).toBe(false);
   });
 
   it('captura rápida aceita inbox, modelo e documento', () => {

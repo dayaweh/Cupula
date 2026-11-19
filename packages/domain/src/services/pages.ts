@@ -1,11 +1,14 @@
 import { createHash } from 'node:crypto';
 import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
+import type { SQL } from 'drizzle-orm';
+import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 import { docToPlainText, editorDocSchema, MAX_PAGE_DEPTH, NOTE_LIMITS } from '@cupula/contracts';
 import type {
   EditorDoc,
   EventSummary,
   PageAncestor,
   PageAttachedLink,
+  PageAttachedProject,
   PageContentResult,
   PageCreateInput,
   PageDetail,
@@ -31,6 +34,7 @@ import {
   noteTemplates,
   pageContents,
   pages,
+  projects,
   reminders,
   routines,
   scoped,
@@ -43,6 +47,7 @@ import {
 import type {
   CalendarEvent,
   CupulaDatabase,
+  CupolaRole,
   JsonObject,
   JsonValue,
   Page as PageRow,
@@ -54,6 +59,7 @@ import { ConflictError, IntegrityError, NotFoundError, ValidationError } from '.
 import { assertBelowLimit, toJsonObject } from '../registry.ts';
 import type { UndoHandler } from '../registry.ts';
 import { toEventSummary } from './events-occurrences.ts';
+import { resolveLivePageAccess, resolvePageAccess } from './page-access.ts';
 import { createPageLinksService } from './page-links.ts';
 import { assertDocumentFileRefs, createPagesContentService } from './pages-content.ts';
 import type { AutoVersionFn, PageContentSaveInput, PageExport } from './pages-content.ts';
@@ -78,6 +84,11 @@ export const PAGE_MOVE_TYPE = 'page_move';
 export const PAGE_TRASH_TYPE = 'page_trash';
 
 const DEPTH_MESSAGE = `A árvore de páginas vai até ${MAX_PAGE_DEPTH} níveis.`;
+/** Fase 6 (4.5): nota de cúpula é plana e não entra na árvore pessoal de ninguém. */
+const CUPOLA_NOTE_PARENT_MESSAGE = 'Uma nota de projeto não recebe subpáginas e não é plana.';
+const CUPOLA_NOTE_MOVE_MESSAGE = 'A nota de projeto não se move: ela acompanha o projeto.';
+const CUPOLA_NOTE_PERSONAL_MESSAGE =
+  'Favorito, fixado e caixa de entrada são pessoais e não valem para nota de projeto.';
 const ALREADY_TRASHED_MESSAGE = 'Esta página já está na lixeira.';
 const ALREADY_ACTIVE_MESSAGE = 'Esta página já está ativa.';
 const PARENT_TRASHED_MESSAGE = 'A página-mãe continua na lixeira.';
@@ -358,11 +369,16 @@ function ancestorsOf(db: CupulaDatabase, userId: string, row: PageRow): PageAnce
   return ancestors.reverse();
 }
 
-function detailOf(db: CupulaDatabase, userId: string, row: PageRow): PageDetail {
+function detailOf(
+  db: CupulaDatabase,
+  dataOwnerId: string,
+  row: PageRow,
+  role: CupolaRole | null,
+): PageDetail {
   const content = db
     .select()
     .from(pageContents)
-    .where(and(scoped(pageContents, userId), eq(pageContents.pageId, row.id)))
+    .where(and(scoped(pageContents, dataOwnerId), eq(pageContents.pageId, row.id)))
     .get();
   if (content === undefined) {
     throw new NotFoundError('O conteúdo da página não foi encontrado.');
@@ -371,18 +387,22 @@ function detailOf(db: CupulaDatabase, userId: string, row: PageRow): PageDetail 
   if (!doc.success) {
     throw new IntegrityError('O conteúdo da página está corrompido.');
   }
-  const counts = childCounts(db, userId, [row.id]);
+  const counts = childCounts(db, dataOwnerId, [row.id]);
   return {
     ...toSummary(row, counts.get(row.id) ?? 0),
     doc: doc.data,
     revision: content.revision,
-    ancestors: ancestorsOf(db, userId, row),
-    // Fase 6 (4.5): a página pessoal continua só do dono dos dados; a nota de cúpula
-    // devolve a cúpula e, adiante, o papel de quem pediu. O acesso real por papel na
-    // cúpula é da pista B4; até lá, o dono dos dados entra como `owner`.
+    ancestors: ancestorsOf(db, dataOwnerId, row),
+    // Fase 6 (4.5): a página pessoal continua só do dono dos dados (`myRole` nulo); a nota de
+    // cúpula devolve a cúpula e o papel real de quem pediu, resolvido por `resolvePageAccess`.
     cupolaId: row.cupolaId,
-    myRole: 'owner',
+    myRole: role,
   };
+}
+
+/** Linha da página pelo id, de qualquer dono: o id é único e o desfazer chega só por ele. */
+function pageRowAnyOwner(db: CupulaDatabase, id: string): PageRow | undefined {
+  return db.select().from(pages).where(eq(pages.id, id)).get();
 }
 
 /* ------------------------------------------------------------------------------------------------
@@ -421,14 +441,14 @@ function pageMoveSnapshot(db: CupulaDatabase, userId: string, pageId: string): J
  * `trashed` continua ordenando o sentido para o formato antigo que o restaurador ainda aceita.
  */
 function pageTrashSnapshot(db: CupulaDatabase, userId: string, pageId: string): JsonObject | null {
-  const row = pageRowById(db, userId, pageId);
+  const row = pageRowAnyOwner(db, pageId) ?? pageRowById(db, userId, pageId);
   if (row === undefined) {
     return null;
   }
   return {
     pageId: row.id,
     trashed: row.deletedAt !== null,
-    ids: subtreeRows(db, userId, row.id).map((child) => ({
+    ids: subtreeRows(db, row.userId, row.id).map((child) => ({
       id: child.id,
       deletedAt: child.deletedAt,
     })),
@@ -579,16 +599,17 @@ export const pageTrashUndo: UndoHandler = {
   snapshot(db, userId, entityId) {
     return pageTrashSnapshot(db, userId, entityId);
   },
-  restore(db, userId, _entityId, snapshot, now) {
+  restore(db, _userId, _entityId, snapshot, now) {
     const trashed = readBoolean(snapshot, 'trashed');
     const { states, legacy } = readIdStates(snapshot);
     for (const state of states) {
+      // O desfazer age pelo id: a nota de cúpula é do dono dos dados, que pode não ser o ator.
       db.update(pages)
         .set({
           deletedAt: legacy ? (trashed ? now : null) : state.deletedAt,
           updatedAt: now,
         })
-        .where(and(eq(pages.userId, userId), eq(pages.id, state.id)))
+        .where(eq(pages.id, state.id))
         .run();
     }
   },
@@ -604,6 +625,7 @@ const ATTACHED_LIMIT = 50;
 /**
  * `GET /pages/:id/attached`: o que está ligado à nota, por `page_id` (2.13 e I5 da fase 4).
  * Hábito e meta aparecem com o título e o estado de arquivamento; apagados não aparecem.
+ * Fase 6 (4.5): a nota de projeto devolve também o projeto ligado (`projects.page_id`).
  */
 export interface PageAttached {
   readonly tasks: TaskSummary[];
@@ -614,6 +636,7 @@ export interface PageAttached {
   readonly financeAccounts: PageAttachedLink[];
   readonly financeTransactions: PageAttachedLink[];
   readonly financeRecurrences: PageAttachedLink[];
+  readonly project: PageAttachedProject | null;
 }
 
 /**
@@ -625,12 +648,20 @@ export interface PageAttached {
  * porque `page_id` apontaria para uma nota que não existe mais) e a função roda **dentro**
  * da transação da purga (REV-2-10): se a exclusão da nota falhar, o vínculo continua lá.
  */
-function unlinkPageItems(core: Core, ctx: Ctx, pageIds: readonly string[]): void {
+function unlinkPageItems(
+  core: Core,
+  ctx: Ctx,
+  pageIds: readonly string[],
+  crossOwner: boolean,
+): void {
   if (pageIds.length === 0) {
     return;
   }
   const ids = [...pageIds];
   const now = ctx.now();
+  /** Escopo do item: a página pessoal desliga só o que é do ator; a nota de cúpula, todos. */
+  const scope = (column: AnySQLiteColumn): SQL | undefined =>
+    crossOwner ? undefined : eq(column, ctx.userId);
   const detach = (
     entityType:
       | 'task'
@@ -640,7 +671,8 @@ function unlinkPageItems(core: Core, ctx: Ctx, pageIds: readonly string[]): void
       | 'goal'
       | 'finance_account'
       | 'finance_transaction'
-      | 'finance_recurrence',
+      | 'finance_recurrence'
+      | 'project',
     entityIds: readonly string[],
     update: (id: string) => void,
   ): void => {
@@ -661,45 +693,64 @@ function unlinkPageItems(core: Core, ctx: Ctx, pageIds: readonly string[]): void
     }
   };
 
+  // Fase 6 (4.5): a purga da nota desliga `projects.page_id` na mesma transação, inclusive nas
+  // linhas de projeto excluídas logicamente, para um desfazer antigo não apontar para página
+  // morta. É o único item que não é conteúdo pessoal: o projeto é da cúpula.
+  const projectIds = core.db
+    .select({ id: projects.id })
+    .from(projects)
+    .where(inArray(projects.pageId, ids))
+    .all()
+    .map((row) => row.id);
+  detach('project', projectIds, (id) => {
+    core.db
+      .update(projects)
+      .set({ pageId: null, revision: sql`${projects.revision} + 1`, ...touch(now) })
+      .where(eq(projects.id, id))
+      .run();
+  });
+
+  // Os itens presos à nota pertencem a quem os criou, que na nota de cúpula pode não ser o
+  // dono dos dados nem o ator da purga. A chave estrangeira exige que todos percam o vínculo.
   const taskIds = core.db
     .select({ id: tasks.id })
     .from(tasks)
-    .where(and(eq(tasks.userId, ctx.userId), inArray(tasks.pageId, ids)))
+    .where(and(scope(tasks.userId), inArray(tasks.pageId, ids)))
     .all()
     .map((row) => row.id);
   detach('task', taskIds, (id) => {
     core.db
       .update(tasks)
       .set({ pageId: null, revision: sql`${tasks.revision} + 1`, ...touch(now) })
-      .where(and(eq(tasks.userId, ctx.userId), eq(tasks.id, id)))
+      .where(and(scope(tasks.userId), eq(tasks.id, id)))
       .run();
   });
 
   const eventIds = core.db
     .select({ id: events.id })
     .from(events)
-    .where(and(eq(events.userId, ctx.userId), inArray(events.pageId, ids)))
+    .where(and(scope(events.userId), inArray(events.pageId, ids)))
     .all()
     .map((row) => row.id);
   detach('event', eventIds, (id) => {
     core.db
       .update(events)
       .set({ pageId: null, revision: sql`${events.revision} + 1`, ...touch(now) })
-      .where(and(eq(events.userId, ctx.userId), eq(events.id, id)))
+      .where(and(scope(events.userId), eq(events.id, id)))
       .run();
   });
 
   const routineIds = core.db
     .select({ id: routines.id })
     .from(routines)
-    .where(and(eq(routines.userId, ctx.userId), inArray(routines.pageId, ids)))
+    .where(and(scope(routines.userId), inArray(routines.pageId, ids)))
     .all()
     .map((row) => row.id);
   detach('routine', routineIds, (id) => {
     core.db
       .update(routines)
       .set({ pageId: null, revision: sql`${routines.revision} + 1`, ...touch(now) })
-      .where(and(eq(routines.userId, ctx.userId), eq(routines.id, id)))
+      .where(and(scope(routines.userId), eq(routines.id, id)))
       .run();
   });
 
@@ -708,28 +759,28 @@ function unlinkPageItems(core: Core, ctx: Ctx, pageIds: readonly string[]): void
   const habitIds = core.db
     .select({ id: habits.id })
     .from(habits)
-    .where(and(eq(habits.userId, ctx.userId), inArray(habits.pageId, ids)))
+    .where(and(scope(habits.userId), inArray(habits.pageId, ids)))
     .all()
     .map((row) => row.id);
   detach('habit', habitIds, (id) => {
     core.db
       .update(habits)
       .set({ pageId: null, revision: sql`${habits.revision} + 1`, ...touch(now) })
-      .where(and(eq(habits.userId, ctx.userId), eq(habits.id, id)))
+      .where(and(scope(habits.userId), eq(habits.id, id)))
       .run();
   });
 
   const goalIds = core.db
     .select({ id: goals.id })
     .from(goals)
-    .where(and(eq(goals.userId, ctx.userId), inArray(goals.pageId, ids)))
+    .where(and(scope(goals.userId), inArray(goals.pageId, ids)))
     .all()
     .map((row) => row.id);
   detach('goal', goalIds, (id) => {
     core.db
       .update(goals)
       .set({ pageId: null, revision: sql`${goals.revision} + 1`, ...touch(now) })
-      .where(and(eq(goals.userId, ctx.userId), eq(goals.id, id)))
+      .where(and(scope(goals.userId), eq(goals.id, id)))
       .run();
   });
 
@@ -738,44 +789,42 @@ function unlinkPageItems(core: Core, ctx: Ctx, pageIds: readonly string[]): void
   const accountIds = core.db
     .select({ id: financeAccounts.id })
     .from(financeAccounts)
-    .where(and(eq(financeAccounts.userId, ctx.userId), inArray(financeAccounts.pageId, ids)))
+    .where(and(scope(financeAccounts.userId), inArray(financeAccounts.pageId, ids)))
     .all()
     .map((row) => row.id);
   detach('finance_account', accountIds, (id) => {
     core.db
       .update(financeAccounts)
       .set({ pageId: null, revision: sql`${financeAccounts.revision} + 1`, ...touch(now) })
-      .where(and(eq(financeAccounts.userId, ctx.userId), eq(financeAccounts.id, id)))
+      .where(and(scope(financeAccounts.userId), eq(financeAccounts.id, id)))
       .run();
   });
 
   const transactionIds = core.db
     .select({ id: financeTransactions.id })
     .from(financeTransactions)
-    .where(
-      and(eq(financeTransactions.userId, ctx.userId), inArray(financeTransactions.pageId, ids)),
-    )
+    .where(and(scope(financeTransactions.userId), inArray(financeTransactions.pageId, ids)))
     .all()
     .map((row) => row.id);
   detach('finance_transaction', transactionIds, (id) => {
     core.db
       .update(financeTransactions)
       .set({ pageId: null, revision: sql`${financeTransactions.revision} + 1`, ...touch(now) })
-      .where(and(eq(financeTransactions.userId, ctx.userId), eq(financeTransactions.id, id)))
+      .where(and(scope(financeTransactions.userId), eq(financeTransactions.id, id)))
       .run();
   });
 
   const recurrenceIds = core.db
     .select({ id: financeRecurrences.id })
     .from(financeRecurrences)
-    .where(and(eq(financeRecurrences.userId, ctx.userId), inArray(financeRecurrences.pageId, ids)))
+    .where(and(scope(financeRecurrences.userId), inArray(financeRecurrences.pageId, ids)))
     .all()
     .map((row) => row.id);
   detach('finance_recurrence', recurrenceIds, (id) => {
     core.db
       .update(financeRecurrences)
       .set({ pageId: null, revision: sql`${financeRecurrences.revision} + 1`, ...touch(now) })
-      .where(and(eq(financeRecurrences.userId, ctx.userId), eq(financeRecurrences.id, id)))
+      .where(and(scope(financeRecurrences.userId), eq(financeRecurrences.id, id)))
       .run();
   });
 }
@@ -847,6 +896,18 @@ function attachedOf(db: CupulaDatabase, userId: string, pageId: string): PageAtt
     .orderBy(asc(financeRecurrences.createdAt), asc(financeRecurrences.id))
     .limit(ATTACHED_LIMIT)
     .all();
+  // Fase 6 (4.5): o projeto ligado à nota. Não é escopado pelo requerente: o projeto é da
+  // cúpula e todo membro que lê a nota já o vê no detalhe do projeto.
+  const projectRow = db
+    .select({
+      id: projects.id,
+      cupolaId: projects.cupolaId,
+      name: projects.name,
+      palette: projects.palette,
+    })
+    .from(projects)
+    .where(and(eq(projects.pageId, pageId), isNull(projects.deletedAt)))
+    .get();
   return {
     tasks: taskRows.map(toTaskSummary),
     events: eventRows.map(toEventSummary),
@@ -881,6 +942,7 @@ function attachedOf(db: CupulaDatabase, userId: string, pageId: string): PageAtt
       pageId: pageId,
       archived: false,
     })),
+    project: projectRow ?? null,
   };
 }
 
@@ -954,8 +1016,8 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
   // Os `[[ ]]` são da B5; criar e renomear resolvem as pendências daquele título (seção 4.4).
   const pageLinks = createPageLinksService(core);
 
-  function summaryOf(ctx: Ctx, row: PageRow): PageSummary {
-    const counts = childCounts(db, ctx.userId, [row.id]);
+  function summaryOf(row: PageRow): PageSummary {
+    const counts = childCounts(db, row.userId, [row.id]);
     return toSummary(row, counts.get(row.id) ?? 0);
   }
 
@@ -987,13 +1049,22 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
     return emptyPageDoc();
   }
 
-  function coverFileAllowed(ctx: Ctx, fileId: string): void {
+  /**
+   * Capa: só imagem raster (seção 6.3) e só arquivo do dono dos dados ou do próprio editor —
+   * o editor pode trazer um arquivo pessoal, que ganha acesso pela página (4.5).
+   */
+  function coverFileAllowed(
+    db: CupulaDatabase,
+    dataOwnerId: string,
+    actorId: string,
+    fileId: string,
+  ): void {
     const file = db
-      .select({ mime: files.mime })
+      .select({ mime: files.mime, userId: files.userId })
       .from(files)
-      .where(and(scoped(files, ctx.userId), eq(files.id, fileId)))
+      .where(and(eq(files.id, fileId), isNull(files.deletedAt)))
       .get();
-    if (file === undefined) {
+    if (file === undefined || (file.userId !== dataOwnerId && file.userId !== actorId)) {
       throw new NotFoundError('Arquivo da capa não encontrado.');
     }
     if (!COVER_MIME_TYPES.has(file.mime)) {
@@ -1014,6 +1085,8 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
         .where(
           and(
             scoped(pages, ctx.userId),
+            // Fase 6 (4.5): a árvore pessoal nunca mostra nota de cúpula.
+            isNull(pages.cupolaId),
             parentCondition,
             // Captura rápida aparece na Caixa de Entrada, não na árvore (seção 2.16).
             isNull(pages.inboxedAt),
@@ -1043,6 +1116,7 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
         .where(
           and(
             scoped(pages, ctx.userId),
+            isNull(pages.cupolaId),
             eq(pages.isFavorite, true),
             afterKeyCursor(pages.updatedAt, pages.id, query.cursor, 'desc'),
           ),
@@ -1070,6 +1144,7 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
         .where(
           and(
             scoped(pages, ctx.userId),
+            isNull(pages.cupolaId),
             isNotNull(pages.inboxedAt),
             afterKeyCursor(pages.inboxedAt, pages.id, query.cursor, 'desc'),
           ),
@@ -1094,7 +1169,9 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
       const rows = db
         .select()
         .from(pages)
-        .where(and(scoped(pages, ctx.userId), isNotNull(pages.contentUpdatedAt)))
+        .where(
+          and(scoped(pages, ctx.userId), isNull(pages.cupolaId), isNotNull(pages.contentUpdatedAt)),
+        )
         .orderBy(desc(pages.contentUpdatedAt), desc(pages.id))
         .limit(query.limit)
         .all();
@@ -1116,6 +1193,8 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
         .where(
           and(
             eq(pages.userId, ctx.userId),
+            // A lixeira pessoal não mostra nem esvazia nota de cúpula (4.5).
+            isNull(pages.cupolaId),
             isNotNull(pages.deletedAt),
             afterKeyCursor(pages.deletedAt, pages.id, query.cursor, 'desc'),
           ),
@@ -1137,7 +1216,8 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
     },
 
     get(ctx, id) {
-      return detailOf(db, ctx.userId, findLive(db, ctx.userId, id));
+      const access = resolveLivePageAccess(db, ctx.userId, id, 'read');
+      return detailOf(db, access.dataOwnerId, access.page, access.role);
     },
 
     create(ctx, input) {
@@ -1157,8 +1237,12 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
           const parentId = input.inbox === true ? null : (input.parentId ?? null);
           let parentDepth = 0;
           if (parentId !== null) {
-            findLive(db, ctx.userId, parentId);
-            parentDepth = depthOf(db, ctx.userId, parentId);
+            // Fase 6 (4.5): nota de cúpula é plana e não recebe filha; o pai é sempre pessoal.
+            const parent = resolveLivePageAccess(db, ctx.userId, parentId, 'read');
+            if (parent.cupolaId !== null) {
+              throw new ConflictError(CUPOLA_NOTE_PARENT_MESSAGE);
+            }
+            parentDepth = depthOf(db, parent.dataOwnerId, parentId);
           }
           if (parentDepth + 1 > MAX_PAGE_DEPTH) {
             throw new ConflictError(DEPTH_MESSAGE);
@@ -1223,19 +1307,43 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
           // (seções 2.5 e 4.4), na mesma transação da criação.
           pageLinks.resolvePendingLinks(ctx, { id, title, titleKey });
 
-          return detailOf(db, ctx.userId, findLive(db, ctx.userId, id));
+          return detailOf(db, ctx.userId, findLive(db, ctx.userId, id), null);
         },
       );
     },
 
     update(ctx, id, input) {
+      // O papel e o dono dos dados ficam resolvidos antes do retrato: o `activity_log` e o
+      // índice de busca precisam do dono dos dados, não do membro que editou (4.5).
+      const access = resolveLivePageAccess(db, ctx.userId, id, 'write');
+      const dataOwnerId = access.dataOwnerId;
       return core.mutate(
         ctx,
-        { action: 'update', entityType: 'page', entityId: id, summary: 'Página alterada' },
+        {
+          action: 'update',
+          entityType: 'page',
+          entityId: id,
+          summary: 'Página alterada',
+          snapshot: () => {
+            const row = pageRowById(db, dataOwnerId, id);
+            return row === undefined ? null : toJsonObject(row);
+          },
+          // O desfazer genérico filtra pelo ator; só o dono dos dados pode desfazer a própria
+          // edição. Para o editor da cúpula a entrada fica no histórico sem desfazer.
+          undoable: dataOwnerId === ctx.userId,
+        },
         () => {
-          const before = findLive(db, ctx.userId, id);
+          // Favorito, fixado e caixa de entrada são preferências pessoais; a nota acompanha a
+          // cúpula e não tem dono pessoal para guardá-las (4.5).
+          if (
+            access.cupolaId !== null &&
+            (input.isFavorite !== undefined || input.isPinned !== undefined)
+          ) {
+            throw new ConflictError(CUPOLA_NOTE_PERSONAL_MESSAGE);
+          }
+          const before = access.page;
           if (input.coverFileId !== undefined && input.coverFileId !== null) {
-            coverFileAllowed(ctx, input.coverFileId);
+            coverFileAllowed(db, dataOwnerId, ctx.userId, input.coverFileId);
           }
           db.update(pages)
             .set({
@@ -1249,7 +1357,7 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
               ...(input.isPinned === undefined ? {} : { isPinned: input.isPinned }),
               ...touch(ctx.now()),
             })
-            .where(and(eq(pages.userId, ctx.userId), eq(pages.id, id)))
+            .where(eq(pages.id, id))
             .run();
 
           // Título novo resolve as pendências dele; o anterior pode voltar a apontar para
@@ -1263,7 +1371,14 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
             });
           }
 
-          return summaryOf(ctx, findLive(db, ctx.userId, id));
+          const after = pageRowById(db, dataOwnerId, id);
+          if (after === undefined) {
+            throw new NotFoundError(MISSING_MESSAGE);
+          }
+          // O índice de busca é do dono dos dados (6.3); `core.mutate` pulou o próprio porque
+          // há retrato explícito.
+          core.syncSearch(dataOwnerId, 'page', id, toJsonObject(after));
+          return summaryOf(after);
         },
       );
     },
@@ -1281,28 +1396,37 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
         () => {
           // Todas as checagens rodam dentro da transação do mutate (risco R12): duas abas
           // movendo ao mesmo tempo não conseguem criar um ciclo.
-          const row = findLive(db, ctx.userId, id);
+          const access = resolveLivePageAccess(db, ctx.userId, id, 'write');
+          // A nota de cúpula é plana e sai da árvore pessoal: mover é recusado para todos (4.5).
+          if (access.cupolaId !== null) {
+            throw new ConflictError(CUPOLA_NOTE_MOVE_MESSAGE);
+          }
+          const dataOwnerId = access.dataOwnerId;
+          const row = access.page;
           const parentId = input.parentId;
           if (parentId === id) {
             throw new ConflictError('Não é possível mover a página para dentro dela mesma.');
           }
           let parentDepth = 0;
           if (parentId !== null) {
-            findLive(db, ctx.userId, parentId);
-            if (isDescendant(db, ctx.userId, id, parentId)) {
+            const parent = resolveLivePageAccess(db, ctx.userId, parentId, 'read');
+            if (parent.cupolaId !== null) {
+              throw new ConflictError(CUPOLA_NOTE_PARENT_MESSAGE);
+            }
+            if (isDescendant(db, dataOwnerId, id, parentId)) {
               throw new ConflictError(
                 'Não é possível mover a página para dentro de uma página sua descendente.',
               );
             }
-            parentDepth = depthOf(db, ctx.userId, parentId);
+            parentDepth = depthOf(db, parent.dataOwnerId, parentId);
           }
-          if (parentDepth + subtreeHeight(db, ctx.userId, id) > MAX_PAGE_DEPTH) {
+          if (parentDepth + subtreeHeight(db, dataOwnerId, id) > MAX_PAGE_DEPTH) {
             throw new ConflictError(DEPTH_MESSAGE);
           }
 
           const now = ctx.now();
           const oldParentId = row.parentId;
-          const target = siblingRows(db, ctx.userId, parentId, id);
+          const target = siblingRows(db, dataOwnerId, parentId, id);
           const insertAt = clampPosition(input.position, target.length);
           const orderedIds = target.map((sibling) => sibling.id);
           orderedIds.splice(insertAt, 0, id);
@@ -1323,11 +1447,11 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
             }
             db.update(pages)
               .set({ position: index, ...touch(now) })
-              .where(and(eq(pages.userId, ctx.userId), eq(pages.id, siblingId)))
+              .where(and(eq(pages.userId, dataOwnerId), eq(pages.id, siblingId)))
               .run();
           });
 
-          return summaryOf(ctx, findLive(db, ctx.userId, id));
+          return summaryOf(findLive(db, dataOwnerId, id));
         },
       );
     },
@@ -1343,25 +1467,28 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
           snapshot: () => pageTrashSnapshot(db, ctx.userId, id),
         },
         () => {
-          const row = findAny(db, ctx.userId, id);
+          // Fase 6 (4.5): só o `owner` da cúpula move a nota para a lixeira.
+          const access = resolvePageAccess(db, ctx.userId, id, 'own');
+          const dataOwnerId = access.dataOwnerId;
+          const row = access.page;
           if (row.deletedAt !== null) {
             throw new ConflictError(ALREADY_TRASHED_MESSAGE);
           }
           const now = ctx.now();
           let trashed = 0;
-          for (const child of subtreeRows(db, ctx.userId, id)) {
+          for (const child of subtreeRows(db, dataOwnerId, id)) {
             if (child.deletedAt !== null) {
               continue;
             }
             db.update(pages)
               .set(softDelete(now))
               .where(
-                and(eq(pages.userId, ctx.userId), eq(pages.id, child.id), isNull(pages.deletedAt)),
+                and(eq(pages.userId, dataOwnerId), eq(pages.id, child.id), isNull(pages.deletedAt)),
               )
               .run();
             // Página na lixeira sai do índice de busca (REV-1-03): o texto não continua
             // pesquisável durante os 30 dias de retenção e o resultado não leva a um 404.
-            core.syncSearch(ctx.userId, 'page', child.id, null);
+            core.syncSearch(dataOwnerId, 'page', child.id, null);
             trashed += 1;
           }
           return { trashed };
@@ -1370,6 +1497,8 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
     },
 
     restore(ctx, id) {
+      const access = resolvePageAccess(db, ctx.userId, id, 'own');
+      const dataOwnerId = access.dataOwnerId;
       core.mutate(
         ctx,
         {
@@ -1380,12 +1509,12 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
           snapshot: () => pageTrashSnapshot(db, ctx.userId, id),
         },
         () => {
-          const row = findAny(db, ctx.userId, id);
+          const row = access.page;
           if (row.deletedAt === null) {
             throw new ConflictError(ALREADY_ACTIVE_MESSAGE);
           }
           if (row.parentId !== null) {
-            const parent = findAny(db, ctx.userId, row.parentId);
+            const parent = findAny(db, dataOwnerId, row.parentId);
             if (parent.deletedAt !== null) {
               throw new ConflictError(PARENT_TRASHED_MESSAGE);
             }
@@ -1393,21 +1522,21 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
           const now = ctx.now();
           const restored = new Set<string>();
           // Pai antes dos filhos: uma página só volta se o pai dela já está vivo (seção 2.9).
-          for (const child of subtreeRows(db, ctx.userId, id)) {
+          for (const child of subtreeRows(db, dataOwnerId, id)) {
             const parentOk =
               child.parentId === null ||
               restored.has(child.parentId) ||
-              isAlive(db, ctx.userId, child.parentId);
+              isAlive(db, dataOwnerId, child.parentId);
             if (!parentOk) {
               continue;
             }
             db.update(pages)
               .set(restoreRow(now))
-              .where(and(eq(pages.userId, ctx.userId), eq(pages.id, child.id)))
+              .where(and(eq(pages.userId, dataOwnerId), eq(pages.id, child.id)))
               .run();
             // Restaurar devolve a página ao índice com o texto atual (REV-1-03).
             core.syncSearch(
-              ctx.userId,
+              dataOwnerId,
               'page',
               child.id,
               toJsonObject({ ...child, deletedAt: null, updatedAt: now }),
@@ -1416,28 +1545,37 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
           }
         },
       );
-      return detailOf(db, ctx.userId, findLive(db, ctx.userId, id));
+      return detailOf(db, dataOwnerId, findLive(db, dataOwnerId, id), access.role);
     },
 
     saveContent: (ctx, id, input) => content.saveContent(ctx, id, input),
     async purge(ctx, id) {
       // A purga lê a subárvore uma vez e desliga `page_id` dentro da própria transação
       // (REV-2-10): falha no meio não deixa a nota na lixeira com os itens soltos.
+      // O papel é conferido aqui: só o `owner` da cúpula apaga de vez (4.5).
+      const access = resolvePageAccess(db, ctx.userId, id, 'own');
+      const crossOwner = access.cupolaId !== null;
       return content.purge(ctx, id, {
+        dataOwnerId: access.dataOwnerId,
         unlinkItems: (pageIds) => {
-          unlinkPageItems(core, ctx, pageIds);
+          // A nota de cúpula desliga os itens de qualquer membro; a página pessoal, só os do
+          // próprio dono (comportamento da fase 1 preservado).
+          unlinkPageItems(core, ctx, pageIds, crossOwner);
         },
       });
     },
     async emptyTrash(ctx) {
+      // Esvaziar a lixeira pessoal nunca toca em nota de cúpula (4.5).
       return content.emptyTrash(ctx, {
         unlinkItems: (pageIds) => {
-          unlinkPageItems(core, ctx, pageIds);
+          unlinkPageItems(core, ctx, pageIds, false);
         },
       });
     },
     attached(ctx, id) {
-      findLive(db, ctx.userId, id);
+      // Painel de itens ligados: na nota de cúpula só aparecem os itens do próprio requerente
+      // (as tarefas/eventos/lembretes dele), nunca os de outro membro (4.5 e 6.7).
+      resolveLivePageAccess(db, ctx.userId, id, 'read');
       return attachedOf(db, ctx.userId, id);
     },
     exportMarkdown: (ctx, id) => content.exportMarkdown(ctx, id),

@@ -15,6 +15,7 @@ import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
 import { ConflictError, isUniqueViolation, NotFoundError } from '../errors.ts';
 import { assertBelowLimit } from '../registry.ts';
+import { resolvePageAccess } from './page-access.ts';
 
 const DUPLICATE_MESSAGE = 'Já existe uma tag com esse nome.';
 
@@ -65,14 +66,14 @@ export function createTagsService(core: Core): TagsService {
     }
   }
 
-  function currentTagIds(ctx: Ctx, entityType: string, entityId: string): string[] {
+  function currentTagIds(ownerId: string, entityType: string, entityId: string): string[] {
     return db
       .select({ tagId: taggings.tagId })
       .from(taggings)
-      .innerJoin(tags, and(eq(tags.id, taggings.tagId), scoped(tags, ctx.userId)))
+      .innerJoin(tags, and(eq(tags.id, taggings.tagId), scoped(tags, ownerId)))
       .where(
         and(
-          scoped(taggings, ctx.userId),
+          scoped(taggings, ownerId),
           eq(taggings.entityType, entityType),
           eq(taggings.entityId, entityId),
         ),
@@ -80,6 +81,24 @@ export function createTagsService(core: Core): TagsService {
       .orderBy(asc(taggings.tagId))
       .all()
       .map((row) => row.tagId);
+  }
+
+  /**
+   * Dono das linhas de marcação (fase 6, 4.5): na página é `pages.user_id`; na nota de cúpula
+   * a leitura exige qualquer papel e a escrita `editor`/`owner` (o `viewer` recebe 403). Nas
+   * demais entidades o vínculo continua na fase 1, escopado pelo próprio ator.
+   */
+  function taggingOwner(
+    ctx: Ctx,
+    entityType: string,
+    entityId: string,
+    minimum: 'read' | 'write',
+  ): string {
+    if (entityType === 'page') {
+      return resolvePageAccess(db, ctx.userId, entityId, minimum).dataOwnerId;
+    }
+    registry.assertLinkable(db, ctx.userId, entityType, entityId);
+    return ctx.userId;
   }
 
   /** O índice único é a garantia final; a conferência antes só dá a mensagem certa. */
@@ -175,37 +194,37 @@ export function createTagsService(core: Core): TagsService {
     },
 
     listTaggings(ctx, query) {
-      registry.assertLinkable(db, ctx.userId, query.entityType, query.entityId);
+      const ownerId = taggingOwner(ctx, query.entityType, query.entityId, 'read');
       return {
         entityType: query.entityType,
         entityId: query.entityId,
-        tagIds: currentTagIds(ctx, query.entityType, query.entityId),
+        tagIds: currentTagIds(ownerId, query.entityType, query.entityId),
       };
     },
 
     setTaggings(ctx, input) {
       const { entityType, entityId } = input;
       const wanted = [...new Set(input.tagIds)].sort();
-      const snapshot = () => ({
-        entityType,
-        entityId,
-        tagIds: currentTagIds(ctx, entityType, entityId),
-      });
 
       return core.transaction(() => {
-        registry.assertLinkable(db, ctx.userId, entityType, entityId);
+        const ownerId = taggingOwner(ctx, entityType, entityId, 'write');
+        const snapshot = () => ({
+          entityType,
+          entityId,
+          tagIds: currentTagIds(ownerId, entityType, entityId),
+        });
         if (wanted.length > 0) {
           const found = db
             .select({ id: tags.id })
             .from(tags)
-            .where(and(scoped(tags, ctx.userId), inArray(tags.id, wanted)))
+            .where(and(scoped(tags, ownerId), inArray(tags.id, wanted)))
             .all();
           if (found.length !== wanted.length) {
             throw new NotFoundError('Tag não encontrada.');
           }
         }
 
-        const current = currentTagIds(ctx, entityType, entityId);
+        const current = currentTagIds(ownerId, entityType, entityId);
         const toAdd = wanted.filter((id) => !current.includes(id));
         const toRemove = current.filter((id) => !wanted.includes(id));
         if (toAdd.length === 0 && toRemove.length === 0) {
@@ -229,7 +248,7 @@ export function createTagsService(core: Core): TagsService {
                 .set(softDelete(now))
                 .where(
                   and(
-                    scoped(taggings, ctx.userId),
+                    scoped(taggings, ownerId),
                     eq(taggings.entityType, entityType),
                     eq(taggings.entityId, entityId),
                     inArray(taggings.tagId, toRemove),
@@ -240,7 +259,7 @@ export function createTagsService(core: Core): TagsService {
             for (const tagId of toAdd) {
               db.insert(taggings)
                 .values({
-                  userId: ctx.userId,
+                  userId: ownerId,
                   createdAt: now,
                   updatedAt: now,
                   tagId,

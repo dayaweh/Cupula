@@ -19,6 +19,7 @@ import type { Ctx } from '../ctx.ts';
 import { NotFoundError } from '../errors.ts';
 import { toJsonObject } from '../registry.ts';
 import { linkTitleKey } from './links.ts';
+import { cupolaRoleOf, resolvePageAccess, type PageAccess } from './page-access.ts';
 
 /**
  * `PageLinksService` (contrato da fase 1, seções 2.5, 2.15, 4.2, 4.4, 5.2 e 9.2 B5):
@@ -36,14 +37,25 @@ import { linkTitleKey } from './links.ts';
 /** `mentions` é a relação de `[[ ]]` (seção 2.5). */
 const MENTION_RELATION = 'mentions';
 
-/** Vínculo de origem página para destino página, na relação de menção. */
-function mentionLink(ctx: Ctx): SQL | undefined {
+/** Vínculo de origem página para destino página, na relação de menção, do dono dos dados. */
+function mentionLink(userId: string): SQL | undefined {
   return and(
-    scoped(links, ctx.userId),
+    scoped(links, userId),
     eq(links.sourceType, 'page'),
     eq(links.targetType, 'page'),
     eq(links.relation, MENTION_RELATION),
   );
+}
+
+/**
+ * Página na mesma classe da origem (fase 6, 4.5): `[[ ]]` de nota pessoal só acha páginas
+ * pessoais do dono dos dados, e `[[ ]]` de nota de cúpula só acha notas da mesma cúpula.
+ * Não há vínculo entre as duas classes nesta fase.
+ */
+function sameClassPages(access: PageAccess): SQL | undefined {
+  return access.cupolaId === null
+    ? and(eq(pages.userId, access.dataOwnerId), isNull(pages.cupolaId))
+    : eq(pages.cupolaId, access.cupolaId);
 }
 
 export interface PageLinkQuery {
@@ -95,7 +107,7 @@ export interface PageLinksService {
   /** Nós e arestas de `mentions`, com teto de 500 nós / 2 000 arestas (seção 2.15). */
   graph(ctx: Ctx, query: PageGraphQuery): PageGraph;
   /** Autocomplete do `[[ ]]`: títulos normalizados, só páginas vivas, até 10 (seção 4.2). */
-  linkTargets(ctx: Ctx, term: string): PageLinkTargetList;
+  linkTargets(ctx: Ctx, term: string, cupolaId?: string | null): PageLinkTargetList;
 }
 
 /* ------------------------------------------------------------------------------------------------
@@ -209,6 +221,19 @@ export function resolvePendingLinks(
   page: PendingLinkPage,
 ): number {
   const { db } = core;
+  // A classe vem da linha gravada: a criação é sempre pessoal, mas o rename pode chegar numa
+  // nota de cúpula, e a pendência só resolve dentro da mesma classe (4.5).
+  const source = db.select().from(pages).where(eq(pages.id, page.id)).get();
+  if (source === undefined) {
+    return 0;
+  }
+  const userId = source.userId;
+  const access: PageAccess = {
+    page: source,
+    dataOwnerId: userId,
+    cupolaId: source.cupolaId,
+    role: null,
+  };
   const keys = new Set<string>();
   const current = page.titleKey ?? keyOf(page.title);
   if (current.length > 0) keys.add(current);
@@ -221,7 +246,7 @@ export function resolvePendingLinks(
     const candidates = db
       .select({ id: pages.id })
       .from(pages)
-      .where(and(scoped(pages, ctx.userId), eq(pages.titleKey, titleKey)))
+      .where(and(scoped(pages, userId), sameClassPages(access), eq(pages.titleKey, titleKey)))
       .limit(2)
       .all();
     // Zero ou mais de uma página viva: continua pendente (título ambíguo não é adivinhado).
@@ -237,7 +262,7 @@ export function resolvePendingLinks(
       .from(links)
       .where(
         and(
-          scoped(links, ctx.userId),
+          scoped(links, userId),
           isNull(links.targetId),
           eq(links.sourceType, 'page'),
           eq(links.targetType, 'page'),
@@ -252,7 +277,7 @@ export function resolvePendingLinks(
         .from(links)
         .where(
           and(
-            scoped(links, ctx.userId),
+            scoped(links, userId),
             isNull(links.deletedAt),
             eq(links.sourceType, 'page'),
             eq(links.sourceId, pending.sourceId),
@@ -265,13 +290,13 @@ export function resolvePendingLinks(
       if (duplicate !== undefined) {
         db.update(links)
           .set(softDelete(ctx.now()))
-          .where(and(eq(links.userId, ctx.userId), eq(links.id, pending.id)))
+          .where(and(eq(links.userId, userId), eq(links.id, pending.id)))
           .run();
         continue;
       }
       db.update(links)
         .set({ targetId: only.id, ...touch(ctx.now()) })
-        .where(and(eq(links.userId, ctx.userId), eq(links.id, pending.id)))
+        .where(and(eq(links.userId, userId), eq(links.id, pending.id)))
         .run();
       resolved += 1;
     }
@@ -282,28 +307,25 @@ export function resolvePendingLinks(
 export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService {
   const { db } = core;
 
-  function findLivePage(ctx: Ctx, id: string): PageRow {
-    const row = db
-      .select()
-      .from(pages)
-      .where(and(scoped(pages, ctx.userId), eq(pages.id, id)))
-      .get();
-    if (row === undefined) {
-      throw new NotFoundError('Página não encontrada.');
-    }
-    return row;
+  /** Acesso da página pela única porta (4.5); o grafo e o autocomplete pessoal usam `read`. */
+  function accessOf(ctx: Ctx, pageId: string, minimum: 'read' | 'write' = 'read'): PageAccess {
+    return resolvePageAccess(db, ctx.userId, pageId, minimum);
   }
 
-  /** Página do usuário, inclusive na lixeira; `undefined` se não existir. */
-  function anyPage(ctx: Ctx, id: string): PageRow | undefined {
+  /** Página na mesma classe da origem: pessoal do dono dos dados ou nota da mesma cúpula. */
+  function pageInClass(access: PageAccess, pageId: string): PageRow | undefined {
     return db
       .select()
       .from(pages)
-      .where(and(eq(pages.userId, ctx.userId), eq(pages.id, id)))
+      .where(and(eq(pages.id, pageId), sameClassPages(access)))
       .get();
   }
 
-  function uniqueLivePageByKey(ctx: Ctx, titleKey: string, excludeId?: string): PageRow | null {
+  function uniqueLivePageInClass(
+    access: PageAccess,
+    titleKey: string,
+    excludeId?: string,
+  ): PageRow | null {
     if (titleKey.length === 0) {
       return null;
     }
@@ -312,7 +334,8 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
       .from(pages)
       .where(
         and(
-          scoped(pages, ctx.userId),
+          sameClassPages(access),
+          isNull(pages.deletedAt),
           eq(pages.titleKey, titleKey),
           excludeId === undefined ? undefined : ne(pages.id, excludeId),
         ),
@@ -322,24 +345,33 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
     return rows.length === 1 ? (rows[0] ?? null) : null;
   }
 
-  /** Páginas por id, vivas ou não, indexadas para montar as respostas. */
-  function pagesByIds(ctx: Ctx, ids: readonly string[]): Map<string, PageRow> {
+  /** Páginas por id, vivas ou não, indexadas para montar as respostas, dentro da classe. */
+  function pagesByIds(access: PageAccess, ids: readonly string[]): Map<string, PageRow> {
     const result = new Map<string, PageRow>();
     for (const chunk of chunked(ids, SQL_CHUNK)) {
       if (chunk.length === 0) continue;
       const rows = db
         .select()
         .from(pages)
-        .where(and(eq(pages.userId, ctx.userId), inArray(pages.id, chunk)))
+        .where(and(sameClassPages(access), inArray(pages.id, chunk)))
         .all();
       for (const row of rows) result.set(row.id, row);
     }
     return result;
   }
 
-  /** Só páginas vivas, ordenadas de forma determinística (usado pelo grafo). */
-  function livePagesByIds(ctx: Ctx, ids: readonly string[]): PageRow[] {
-    const byId = pagesByIds(ctx, ids);
+  /** Só páginas vivas, ordenadas de forma determinística (usado pelo grafo pessoal). */
+  function livePagesByIds(userId: string, ids: readonly string[]): PageRow[] {
+    const byId = new Map<string, PageRow>();
+    for (const chunk of chunked(ids, SQL_CHUNK)) {
+      if (chunk.length === 0) continue;
+      const rows = db
+        .select()
+        .from(pages)
+        .where(and(scoped(pages, userId), isNull(pages.cupolaId), inArray(pages.id, chunk)))
+        .all();
+      for (const row of rows) byId.set(row.id, row);
+    }
     return [...byId.values()]
       .filter((row) => row.deletedAt === null)
       .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
@@ -361,19 +393,16 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
   }
 
   function resolveTargetId(
-    ctx: Ctx,
+    access: PageAccess,
     sourceId: string,
     ref: DesiredRef,
     existingResolvedByKey: ReadonlyMap<string, LinkRow>,
   ): string | null {
     // 1. O editor já sabe o id (link resolvido): é a pista mais forte e sobrevive a rename.
-    //    A página pode estar na lixeira — o backlink mostra "na lixeira" (seção 2.5).
+    //    A página pode estar na lixeira — o backlink mostra "na lixeira" (seção 2.5). Mas só
+    //    vale dentro da mesma classe: `[[ ]]` não atravessa pessoal ↔ cúpula (4.5).
     if (ref.pageIdHint !== null && ref.pageIdHint !== sourceId) {
-      const hinted = db
-        .select({ id: pages.id })
-        .from(pages)
-        .where(and(eq(pages.userId, ctx.userId), eq(pages.id, ref.pageIdHint)))
-        .get();
+      const hinted = pageInClass(access, ref.pageIdHint);
       if (hinted !== undefined) {
         return hinted.id;
       }
@@ -381,23 +410,25 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
     // 2. Já havia vínculo resolvido para este título: mantém o alvo por id (seção 2.5).
     const existing = existingResolvedByKey.get(ref.titleKey);
     if (existing !== undefined && existing.targetId !== null && existing.targetId !== sourceId) {
-      const target = anyPage(ctx, existing.targetId);
+      const target = pageInClass(access, existing.targetId);
       if (target !== undefined) {
         return existing.targetId;
       }
     }
     // 3. Exatamente uma página viva com o título: resolve; ambíguo fica pendente.
-    return uniqueLivePageByKey(ctx, ref.titleKey, sourceId)?.id ?? null;
+    return uniqueLivePageInClass(access, ref.titleKey, sourceId)?.id ?? null;
   }
 
   return {
     reconcile(ctx, pageId, doc) {
-      findLivePage(ctx, pageId);
+      // Escrita: `editor`/`owner`; as linhas de `links` ficam com o dono dos dados (4.5).
+      const access = accessOf(ctx, pageId, 'write');
+      const userId = access.dataOwnerId;
       const refs = desiredRefs(doc);
       const existing = db
         .select()
         .from(links)
-        .where(and(mentionLink(ctx), eq(links.sourceId, pageId)))
+        .where(and(mentionLink(userId), eq(links.sourceId, pageId)))
         .all();
 
       const existingResolvedByKey = new Map<string, LinkRow>();
@@ -423,7 +454,7 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
       const desiredPending = new Map<string, DesiredRef>();
       const resolvedTitleKeys = new Set<string>();
       for (const ref of refs) {
-        const targetId = resolveTargetId(ctx, pageId, ref, existingResolvedByKey);
+        const targetId = resolveTargetId(access, pageId, ref, existingResolvedByKey);
         if (targetId === null) {
           if (!desiredPending.has(ref.titleKey)) {
             desiredPending.set(ref.titleKey, ref);
@@ -456,7 +487,7 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
                 metaJson: linkMeta(ref.title),
                 ...touch(now),
               })
-              .where(and(eq(links.userId, ctx.userId), eq(links.id, current.id)))
+              .where(and(eq(links.userId, userId), eq(links.id, current.id)))
               .run();
           }
           resolved += 1;
@@ -470,7 +501,7 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
               metaJson: linkMeta(ref.title),
               ...touch(now),
             })
-            .where(and(eq(links.userId, ctx.userId), eq(links.id, pending.id)))
+            .where(and(eq(links.userId, userId), eq(links.id, pending.id)))
             .run();
           kept.add(pending.id);
           existingByTarget.set(targetId, pending);
@@ -481,7 +512,7 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
         db.insert(links)
           .values({
             id,
-            userId: ctx.userId,
+            userId,
             createdAt: now,
             updatedAt: now,
             sourceType: 'page',
@@ -509,7 +540,7 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
         db.insert(links)
           .values({
             id,
-            userId: ctx.userId,
+            userId,
             createdAt: now,
             updatedAt: now,
             sourceType: 'page',
@@ -529,7 +560,7 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
         if (!kept.has(row.id)) {
           db.update(links)
             .set(softDelete(now))
-            .where(and(eq(links.userId, ctx.userId), eq(links.id, row.id)))
+            .where(and(eq(links.userId, userId), eq(links.id, row.id)))
             .run();
         }
       }
@@ -538,7 +569,18 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
     },
 
     resolvePending(ctx, titleKey, pageId) {
-      const unique = uniqueLivePageByKey(ctx, titleKey);
+      // A classe vem da própria linha; id inexistente continua devolvendo zero, como antes.
+      const row = db.select().from(pages).where(eq(pages.id, pageId)).get();
+      if (row === undefined) {
+        return 0;
+      }
+      const access: PageAccess = {
+        page: row,
+        dataOwnerId: row.userId,
+        cupolaId: row.cupolaId,
+        role: null,
+      };
+      const unique = uniqueLivePageInClass(access, titleKey);
       if (unique === null || unique.id !== pageId) {
         return 0;
       }
@@ -550,7 +592,9 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
     },
 
     backlinks(ctx, pageId, query) {
-      const page = findLivePage(ctx, pageId);
+      const access = accessOf(ctx, pageId, 'read');
+      const page = access.page;
+      const userId = access.dataOwnerId;
       const resolvedSide = eq(links.targetId, pageId);
       // Pendentes cujo título digitado é o desta página: quem escreveu antes de ela existir.
       const pendingSide =
@@ -564,7 +608,7 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
         .from(links)
         .where(
           and(
-            mentionLink(ctx),
+            mentionLink(userId),
             relation,
             afterKeyCursor(links.createdAt, links.id, query.cursor, 'asc'),
           ),
@@ -573,8 +617,9 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
         .limit(query.limit + 1)
         .all();
 
+      // A origem só aparece se for da mesma classe: nada de backlink entre pessoal e cúpula.
       const sources = pagesByIds(
-        ctx,
+        access,
         rows.map((row) => row.sourceId),
       );
       const usable = rows.filter((row) => sources.has(row.sourceId));
@@ -593,13 +638,14 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
     },
 
     outgoing(ctx, pageId, query) {
-      findLivePage(ctx, pageId);
+      const access = accessOf(ctx, pageId, 'read');
+      const userId = access.dataOwnerId;
       const rows = db
         .select()
         .from(links)
         .where(
           and(
-            mentionLink(ctx),
+            mentionLink(userId),
             eq(links.sourceId, pageId),
             afterKeyCursor(links.createdAt, links.id, query.cursor, 'asc'),
           ),
@@ -609,7 +655,7 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
         .all();
 
       const targets = pagesByIds(
-        ctx,
+        access,
         rows.map((row) => row.targetId).filter((id): id is string => id !== null),
       );
       return toKeyPage(
@@ -634,6 +680,7 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
     },
 
     graph(ctx, query) {
+      // O grafo é pessoal (4.5): não inclui nota de cúpula nem vínculo dela.
       let truncated = false;
 
       // Filtro por tag: ids das páginas marcadas, em ordem estável.
@@ -661,7 +708,11 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
       let nodeRows: PageRow[];
 
       if (query.pageId !== undefined) {
-        const start = findLivePage(ctx, query.pageId);
+        const start = accessOf(ctx, query.pageId, 'read').page;
+        if (start.cupolaId !== null) {
+          // Nota de cúpula não entra no grafo pessoal (4.5).
+          throw new NotFoundError('Página não encontrada.');
+        }
         const found = new Map<string, PageRow>([[start.id, start]]);
         let frontier: string[] = [start.id];
         let incomplete = false;
@@ -675,7 +726,7 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
               .from(links)
               .where(
                 and(
-                  mentionLink(ctx),
+                  mentionLink(ctx.userId),
                   isNotNull(links.targetId),
                   or(inArray(links.sourceId, chunk), inArray(links.targetId, chunk)),
                 ),
@@ -696,7 +747,7 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
           }
 
           const fresh = livePagesByIds(
-            ctx,
+            ctx.userId,
             [...neighbours].filter((id) => !found.has(id)),
           );
           const next: string[] = [];
@@ -723,12 +774,12 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
           nodeRows = selected.filter((row) => allowed.has(row.id));
         }
       } else if (taggedIds !== null) {
-        nodeRows = livePagesByIds(ctx, taggedIds);
+        nodeRows = livePagesByIds(ctx.userId, taggedIds);
       } else {
         const rows = db
           .select()
           .from(pages)
-          .where(scoped(pages, ctx.userId))
+          .where(and(scoped(pages, ctx.userId), isNull(pages.cupolaId)))
           .orderBy(asc(pages.createdAt), asc(pages.id))
           .limit(LIMITS.graphNodes + 1)
           .all();
@@ -758,7 +809,9 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
         const rows = db
           .select({ sourceId: links.sourceId, targetId: links.targetId })
           .from(links)
-          .where(and(mentionLink(ctx), isNotNull(links.targetId), inArray(links.sourceId, chunk)))
+          .where(
+            and(mentionLink(ctx.userId), isNotNull(links.targetId), inArray(links.sourceId, chunk)),
+          )
           .orderBy(asc(links.createdAt), asc(links.id))
           .limit(LIMITS.graphEdges + 1)
           .all();
@@ -782,16 +835,33 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
       return { nodes, edges, truncated };
     },
 
-    linkTargets(ctx, term) {
+    linkTargets(ctx, term, cupolaId = null) {
       const titleKey = keyOf(term);
       if (titleKey.length === 0) {
         return { items: [] };
+      }
+      // Fase 6 (4.5): sem `cupolaId`, o autocomplete é pessoal e não devolve nota de cúpula;
+      // com `cupolaId`, só resolve para membro da cúpula e só sugere notas daquela cúpula.
+      let classCondition: SQL | undefined;
+      if (cupolaId === null) {
+        classCondition = and(eq(pages.userId, ctx.userId), isNull(pages.cupolaId));
+      } else {
+        if (cupolaRoleOf(db, cupolaId, ctx.userId) === null) {
+          throw new NotFoundError('Cúpula não encontrada.');
+        }
+        classCondition = eq(pages.cupolaId, cupolaId);
       }
       // `instr` compara o título normalizado sem curinga: `%` e `_` digitados são texto.
       const rows = db
         .select({ id: pages.id, title: pages.title, icon: pages.icon })
         .from(pages)
-        .where(and(scoped(pages, ctx.userId), sql`instr(${pages.titleKey}, ${titleKey}) > 0`))
+        .where(
+          and(
+            isNull(pages.deletedAt),
+            classCondition,
+            sql`instr(${pages.titleKey}, ${titleKey}) > 0`,
+          ),
+        )
         .orderBy(asc(pages.titleKey), asc(pages.id))
         .limit(LINK_TARGET_ITEMS)
         .all();

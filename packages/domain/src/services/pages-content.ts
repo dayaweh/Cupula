@@ -57,8 +57,9 @@ import { toJsonObject } from '../registry.ts';
 import { fileHasLiveReference } from './file-refs.ts';
 import { sanitizeFileName } from './file-type.ts';
 import { softDeleteMissingBlocks } from './note-databases.ts';
+import { resolveLivePageAccess, resolvePageAccess } from './page-access.ts';
 import { reconcilePageLinks } from './page-links.ts';
-import { findAny, findLive, subtreeRows } from './pages-tree.ts';
+import { subtreeRows } from './pages-tree.ts';
 
 /**
  * `PagesService`, parte 2 (contrato da fase 1, seções 2.1, 2.5, 2.6, 2.7, 2.8, 2.9, 2.13, 2.14
@@ -280,7 +281,7 @@ function contentRow(db: CupulaDatabase, userId: string, pageId: string): PageCon
 
 function allFileIdsOwned(
   db: CupulaDatabase,
-  userId: string,
+  ownerIds: readonly string[],
   fileIds: readonly string[],
 ): Set<string> {
   if (fileIds.length === 0) {
@@ -290,7 +291,13 @@ function allFileIdsOwned(
     db
       .select({ id: files.id })
       .from(files)
-      .where(and(scoped(files, userId), inArray(files.id, [...fileIds])))
+      .where(
+        and(
+          inArray(files.userId, [...new Set(ownerIds)]),
+          isNull(files.deletedAt),
+          inArray(files.id, [...fileIds]),
+        ),
+      )
       .all()
       .map((row) => row.id),
   );
@@ -301,10 +308,14 @@ function allFileIdsOwned(
  * É a mesma validação usada no `saveContent`, na criação de página e nos modelos — criar e
  * editar não podem aceitar um documento que o próximo salvamento recusaria (SEG-1-03).
  * Devolve os ids únicos na ordem do documento para quem vai reconciliar `attachments`.
+ *
+ * Fase 6 (4.5): na nota de cúpula o arquivo pode ser do dono dos dados **ou** do próprio
+ * editor, que trouxe um arquivo pessoal; a linha de `attachments` fica sempre com o dono dos
+ * dados. `ownerIds` é a lista desses dois na nota de cúpula e um id só na página pessoal.
  */
 export function assertDocumentFileRefs(
   db: CupulaDatabase,
-  userId: string,
+  ownerIds: string | readonly string[],
   doc: EditorDoc,
 ): string[] {
   const fileIds = collectFileIds(doc);
@@ -312,7 +323,8 @@ export function assertDocumentFileRefs(
     throw new ConflictError(TOO_MANY_ATTACHMENTS_MESSAGE);
   }
   // Arquivo de outro usuário ou inexistente é 404, não vínculo silencioso (S3).
-  const owned = allFileIdsOwned(db, userId, fileIds);
+  const owners = typeof ownerIds === 'string' ? [ownerIds] : ownerIds;
+  const owned = allFileIdsOwned(db, owners, fileIds);
   for (const fileId of fileIds) {
     if (!owned.has(fileId)) {
       throw new NotFoundError(FILE_MISSING_MESSAGE);
@@ -515,23 +527,28 @@ interface PurgePlan {
 }
 
 /** Lê tudo o que a purga precisa antes de apagar, na ordem que o contrato descreve (2.9). */
-function readPurgePlan(db: CupulaDatabase, userId: string, ids: readonly string[]): PurgePlan {
+function readPurgePlan(
+  db: CupulaDatabase,
+  dataOwnerId: string,
+  ids: readonly string[],
+  crossOwner: boolean,
+): PurgePlan {
   const pageRows = db
     .select()
     .from(pages)
-    .where(and(eq(pages.userId, userId), inArray(pages.id, [...ids])))
+    .where(and(eq(pages.userId, dataOwnerId), inArray(pages.id, [...ids])))
     .all();
 
   const contentRows = db
     .select()
     .from(pageContents)
-    .where(and(eq(pageContents.userId, userId), inArray(pageContents.pageId, [...ids])))
+    .where(and(eq(pageContents.userId, dataOwnerId), inArray(pageContents.pageId, [...ids])))
     .all();
 
   const versions = db
     .select()
     .from(pageVersions)
-    .where(and(eq(pageVersions.userId, userId), inArray(pageVersions.pageId, [...ids])))
+    .where(and(eq(pageVersions.userId, dataOwnerId), inArray(pageVersions.pageId, [...ids])))
     .all();
 
   const attachmentRows = db
@@ -539,23 +556,26 @@ function readPurgePlan(db: CupulaDatabase, userId: string, ids: readonly string[
     .from(attachments)
     .where(
       and(
-        eq(attachments.userId, userId),
+        eq(attachments.userId, dataOwnerId),
         eq(attachments.entityType, PAGE_ENTITY),
         inArray(attachments.entityId, [...ids]),
       ),
     )
     .all();
 
-  // Lembretes da página e dos blocos dela: `entity_type = 'page'` cobre os dois (2.11).
+  // Lembretes da página e dos blocos dela: `entity_type = 'page'` cobre os dois (2.11). Na nota
+  // de cúpula o lembrete pode ser de qualquer membro e a chave estrangeira exige que saia.
   const reminderIds = db
     .select({ id: reminders.id })
     .from(reminders)
     .where(
-      and(
-        eq(reminders.userId, userId),
-        eq(reminders.entityType, PAGE_ENTITY),
-        inArray(reminders.entityId, [...ids]),
-      ),
+      crossOwner
+        ? and(eq(reminders.entityType, PAGE_ENTITY), inArray(reminders.entityId, [...ids]))
+        : and(
+            eq(reminders.userId, dataOwnerId),
+            eq(reminders.entityType, PAGE_ENTITY),
+            inArray(reminders.entityId, [...ids]),
+          ),
     )
     .all()
     .map((row) => row.id);
@@ -565,7 +585,7 @@ function readPurgePlan(db: CupulaDatabase, userId: string, ids: readonly string[
     .from(links)
     .where(
       and(
-        eq(links.userId, userId),
+        eq(links.userId, dataOwnerId),
         or(
           and(eq(links.sourceType, PAGE_ENTITY), inArray(links.sourceId, [...ids])),
           and(eq(links.targetType, PAGE_ENTITY), inArray(links.targetId, [...ids])),
@@ -621,15 +641,17 @@ async function purgePages(
   ids: readonly string[],
   pageHistoryTypes: readonly string[],
   hooks: PagePurgeHooks = {},
+  crossOwner = false,
 ): Promise<PagePurgeResult> {
   const { db } = core;
-  const userId = ctx.userId;
+  // Dono dos dados: as linhas filhas e o índice de busca são dele, não do ator da purga.
+  const userId = hooks.dataOwnerId ?? ctx.userId;
   const uniqueIds = [...new Set(ids)];
   if (uniqueIds.length === 0) {
     return EMPTY_PURGE;
   }
 
-  const plan = readPurgePlan(db, userId, uniqueIds);
+  const plan = readPurgePlan(db, userId, uniqueIds, crossOwner);
 
   core.transaction(() => {
     // 0. itens da nota perdem o vínculo e continuam vivos (2.13), com entrada no histórico.
@@ -684,18 +706,26 @@ async function purgePages(
     if (plan.reminderIds.length > 0) {
       db.delete(notifications)
         .where(
-          and(
-            eq(notifications.userId, userId),
-            inArray(notifications.reminderId, [...plan.reminderIds]),
-          ),
+          crossOwner
+            ? inArray(notifications.reminderId, [...plan.reminderIds])
+            : and(
+                eq(notifications.userId, userId),
+                inArray(notifications.reminderId, [...plan.reminderIds]),
+              ),
         )
         .run();
       db.delete(reminders)
-        .where(and(eq(reminders.userId, userId), inArray(reminders.id, [...plan.reminderIds])))
+        .where(
+          crossOwner
+            ? inArray(reminders.id, [...plan.reminderIds])
+            : and(eq(reminders.userId, userId), inArray(reminders.id, [...plan.reminderIds])),
+        )
         .run();
     }
 
     // 4. histórico dessas entidades: sem isto o `before_json` guardaria o conteúdo apagado.
+    // Na nota de cúpula o histórico é por ator, então há linhas de mais de um `user_id`; o id
+    // da página/versão é único e decide sozinho o que sai.
     const historyTypes = [PAGE_ENTITY, 'tagging', ...pageHistoryTypes];
     const conditions = [
       and(inArray(activityLog.entityType, historyTypes), inArray(activityLog.entityId, uniqueIds)),
@@ -716,7 +746,9 @@ async function purgePages(
         : undefined,
     ];
     db.delete(activityLog)
-      .where(and(eq(activityLog.userId, userId), or(...conditions)))
+      .where(
+        crossOwner ? or(...conditions) : and(eq(activityLog.userId, userId), or(...conditions)),
+      )
       .run();
 
     // 5. as linhas de `pages` (uma instrução só: as chaves estrangeiras são conferidas ao fim
@@ -727,7 +759,8 @@ async function purgePages(
   });
 
   // 6. arquivo sem nenhuma referência perde a linha, o histórico e o blob. O conjunto é
-  // decidido depois das páginas saírem, para a trava enxergar o banco já sem elas.
+  // decidido depois das páginas saírem, para a trava enxergar o banco já sem elas. O arquivo
+  // pode ser do dono dos dados ou de um editor que o trouxe para a nota (4.5).
   const purgedFiles: FileRecord[] = [];
   for (const fileId of plan.fileIds) {
     if (fileHasLiveReference(db, fileId)) {
@@ -736,7 +769,9 @@ async function purgePages(
     const row = db
       .select()
       .from(files)
-      .where(and(eq(files.userId, userId), eq(files.id, fileId)))
+      .where(
+        crossOwner ? eq(files.id, fileId) : and(eq(files.userId, userId), eq(files.id, fileId)),
+      )
       .get();
     if (row !== undefined) {
       purgedFiles.push(row);
@@ -754,22 +789,26 @@ async function purgePages(
       // DELETE da linha de arquivo falharia (REV-1-06). A trava já garantiu que não há
       // nenhum anexo vivo para estes arquivos.
       db.delete(attachments)
-        .where(and(eq(attachments.userId, userId), inArray(attachments.fileId, fileIds)))
+        .where(
+          crossOwner
+            ? inArray(attachments.fileId, fileIds)
+            : and(eq(attachments.userId, userId), inArray(attachments.fileId, fileIds)),
+        )
         .run();
       db.delete(activityLog)
         .where(
-          and(
-            eq(activityLog.userId, userId),
-            eq(activityLog.entityType, 'file'),
-            inArray(activityLog.entityId, fileIds),
-          ),
+          crossOwner
+            ? and(eq(activityLog.entityType, 'file'), inArray(activityLog.entityId, fileIds))
+            : and(
+                eq(activityLog.userId, userId),
+                eq(activityLog.entityType, 'file'),
+                inArray(activityLog.entityId, fileIds),
+              ),
         )
         .run();
       for (const row of purgedFiles) {
-        core.syncSearch(userId, 'file', row.id, null);
-        db.delete(files)
-          .where(and(eq(files.userId, userId), eq(files.id, row.id)))
-          .run();
+        core.syncSearch(row.userId, 'file', row.id, null);
+        db.delete(files).where(eq(files.id, row.id)).run();
       }
     });
   }
@@ -990,6 +1029,11 @@ export interface PagesContentService {
  */
 export interface PagePurgeHooks {
   readonly unlinkItems?: (pageIds: readonly string[]) => void;
+  /**
+   * Dono dos dados da página purgada (4.5). Ausente vale `ctx.userId`: a página pessoal é do
+   * próprio ator. Na nota de cúpula, o `owner` que purga pode não ser o dono dos dados.
+   */
+  readonly dataOwnerId?: string;
 }
 
 export function createPagesContentService(core: Core, deps: PagesContentDeps): PagesContentService {
@@ -1006,11 +1050,14 @@ export function createPagesContentService(core: Core, deps: PagesContentDeps): P
       if (stored.bytes > NOTE_LIMITS.contentBytes) {
         throw new PayloadTooLargeError(`O documento passa de ${NOTE_LIMITS.contentBytes} bytes.`);
       }
-      const fileIds = assertDocumentFileRefs(db, ctx.userId, doc);
+      // Fase 6 (4.5): a escrita passa pelo papel da cúpula; as linhas filhas e o índice de
+      // busca continuam no dono dos dados, e o ator fica na atividade.
+      const access = resolveLivePageAccess(db, ctx.userId, id, 'write');
+      const dataOwnerId = access.dataOwnerId;
+      const fileIds = assertDocumentFileRefs(db, [dataOwnerId, ctx.userId], doc);
 
       return core.transaction(() => {
-        findLive(db, ctx.userId, id);
-        const current = contentRow(db, ctx.userId, id);
+        const current = contentRow(db, dataOwnerId, id);
         if (current === undefined) {
           throw new NotFoundError(CONTENT_MISSING_MESSAGE);
         }
@@ -1050,12 +1097,12 @@ export function createPagesContentService(core: Core, deps: PagesContentDeps): P
             revision,
             updatedAt: now,
           })
-          .where(and(eq(pageContents.userId, ctx.userId), eq(pageContents.id, current.id)))
+          .where(and(eq(pageContents.userId, dataOwnerId), eq(pageContents.id, current.id)))
           .run();
         // Metadados não são tocados: `updated_at` da página fica para as edições de metadado.
         db.update(pages)
           .set({ contentUpdatedAt: now })
-          .where(and(eq(pages.userId, ctx.userId), eq(pages.id, id)))
+          .where(and(eq(pages.userId, dataOwnerId), eq(pages.id, id)))
           .run();
 
         // Restauração de versão: `pre_restore` e dados do bloco antes da reconciliação, na
@@ -1064,11 +1111,21 @@ export function createPagesContentService(core: Core, deps: PagesContentDeps): P
 
         // Uma única regra de `[[ ]]` (B5, seção 4.4): reconcilia dentro desta transação.
         reconcilePageLinks(core, ctx, id, doc);
-        reconcileAttachments(db, ctx.userId, id, fileIds, now);
-        // Blocos de banco de dados que saíram do documento são aposentados pela B4 (2.3).
-        softDeleteMissingBlocks(ctx, id, collectDatabaseBlockIds(doc), db);
+        reconcileAttachments(db, dataOwnerId, id, fileIds, now);
+        // Blocos de banco de dados que saíram do documento são aposentados pela B4 (2.3). A
+        // linha do bloco é do dono dos dados, então a varredura roda com o `user_id` dele.
+        softDeleteMissingBlocks(
+          dataOwnerId === ctx.userId ? ctx : { ...ctx, userId: dataOwnerId },
+          id,
+          collectDatabaseBlockIds(doc),
+          db,
+        );
 
-        core.syncSearch(ctx.userId, PAGE_ENTITY, id, toJsonObject(findLive(db, ctx.userId, id)));
+        const currentPage = db.select().from(pages).where(eq(pages.id, id)).get();
+        if (currentPage === undefined) {
+          throw new NotFoundError(CONTENT_MISSING_MESSAGE);
+        }
+        core.syncSearch(dataOwnerId, PAGE_ENTITY, id, toJsonObject(currentPage));
         recordContentActivity(db, ctx, id, now);
 
         const versionId =
@@ -1079,50 +1136,61 @@ export function createPagesContentService(core: Core, deps: PagesContentDeps): P
     },
 
     async purge(ctx, id, hooks = {}) {
-      const row = findAny(db, ctx.userId, id);
+      // Fase 6 (4.5): só o `owner` da cúpula apaga de vez; a página pessoal continua do dono.
+      const access = resolvePageAccess(db, ctx.userId, id, 'own');
+      const dataOwnerId = hooks.dataOwnerId ?? access.dataOwnerId;
+      const row = access.page;
       if (row.deletedAt === null) {
         throw new ConflictError(NOT_TRASHED_MESSAGE);
       }
       return purgePages(
         core,
         ctx,
-        subtreeRows(db, ctx.userId, id).map((child) => child.id),
+        subtreeRows(db, dataOwnerId, id).map((child) => child.id),
         deps.pageHistoryTypes,
-        hooks,
+        { ...hooks, dataOwnerId },
+        access.cupolaId !== null,
       );
     },
 
     async emptyTrash(ctx, hooks = {}) {
+      // A lixeira pessoal não toca em nota de cúpula (4.5).
       const rows = db
         .select({ id: pages.id })
         .from(pages)
-        .where(and(eq(pages.userId, ctx.userId), isNotNull(pages.deletedAt)))
+        .where(
+          and(eq(pages.userId, ctx.userId), isNull(pages.cupolaId), isNotNull(pages.deletedAt)),
+        )
         .all();
       return purgePages(
         core,
         ctx,
         rows.map((row) => row.id),
         deps.pageHistoryTypes,
-        hooks,
+        { ...hooks, dataOwnerId: ctx.userId },
       );
     },
 
     exportMarkdown(ctx, id) {
-      const row = findLive(db, ctx.userId, id);
-      const content = contentRow(db, ctx.userId, id);
+      // Exportação seguem o acesso da página: qualquer papel lê, e o conteúdo é o do dono
+      // dos dados (4.5).
+      const access = resolveLivePageAccess(db, ctx.userId, id, 'read');
+      const userId = access.dataOwnerId;
+      const row = access.page;
+      const content = contentRow(db, userId, id);
       if (content === undefined) {
         throw new NotFoundError(CONTENT_MISSING_MESSAGE);
       }
       const doc = readStoredPageDoc(content.contentJson, CONTENT_CORRUPT_MESSAGE);
-      const fileNames = attachmentNames(db, ctx.userId, doc);
+      const fileNames = attachmentNames(db, userId, doc);
       const markdown = docToMarkdown(doc, {
         title: row.title,
         icon: row.icon,
-        tags: pageTagNames(db, ctx.userId, id),
+        tags: pageTagNames(db, userId, id),
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
         fileNames,
-        databases: collectDatabases(db, ctx.userId, id, doc, fileNames),
+        databases: collectDatabases(db, userId, id, doc, fileNames),
       });
       const base = sanitizeFileName(row.title.trim().length > 0 ? row.title : 'nota');
       return { fileName: `${base}.md`, markdown };

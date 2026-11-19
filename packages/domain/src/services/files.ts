@@ -27,6 +27,7 @@ import type { Core, MutationSpec } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
 import {
   ConflictError,
+  ForbiddenError,
   IntegrityError,
   NotFoundError,
   PayloadTooLargeError,
@@ -42,6 +43,7 @@ import {
   imageDimensions,
   sanitizeFileName,
 } from './file-type.ts';
+import { resolveLivePageAccess, resolvePageAccess, type PageAccessMinimum } from './page-access.ts';
 
 /** Carência do job `files.orphans`: 24 h, como no contrato (seção 2.9). */
 export const ORPHAN_GRACE_MS = 24 * 60 * 60_000;
@@ -131,34 +133,95 @@ function toMeta(row: FileRecord): FileMeta {
 export function createFilesService(core: Core): FilesService {
   const { db, fileStore, filesKey } = core;
 
-  function find(ctx: Ctx, id: string): FileRecord {
-    const row = db
-      .select()
-      .from(files)
-      .where(and(scoped(files, ctx.userId), eq(files.id, id)))
-      .get();
-    if (row === undefined) {
+  /** Linha do arquivo pelo id, de qualquer dono: a autorização vem da página que o cita. */
+  function fileRow(id: string): FileRecord | undefined {
+    return db.select().from(files).where(eq(files.id, id)).get();
+  }
+
+  /** Páginas que citam o arquivo: anexo (inclusive excluído) ou capa (4.5 e 6.3). */
+  function citingPageIds(fileId: string): string[] {
+    const ids = new Set<string>();
+    for (const row of db
+      .select({ id: attachments.entityId })
+      .from(attachments)
+      .where(and(eq(attachments.entityType, 'page'), eq(attachments.fileId, fileId)))
+      .all()) {
+      ids.add(row.id);
+    }
+    for (const row of db
+      .select({ id: pages.id })
+      .from(pages)
+      .where(eq(pages.coverFileId, fileId))
+      .all()) {
+      ids.add(row.id);
+    }
+    return [...ids];
+  }
+
+  /**
+   * Arquivo do próprio usuário entra direto (fase 1). Arquivo de outro dono só entra quando
+   * alguma página que o cita concede o papel pedido: é o caminho do arquivo do dono dos dados
+   * na nota de cúpula e do arquivo pessoal do editor reutilizado na nota (4.5).
+   */
+  function authorizeFile(ctx: Ctx, row: FileRecord, minimum: PageAccessMinimum): void {
+    if (row.userId === ctx.userId) {
+      return;
+    }
+    let forbidden = false;
+    for (const pageId of citingPageIds(row.id)) {
+      try {
+        resolvePageAccess(db, ctx.userId, pageId, minimum);
+        return;
+      } catch (error) {
+        if (error instanceof ForbiddenError) {
+          // Membro da cúpula sem papel para a escrita: 403, não 404 (6.2).
+          forbidden = true;
+          continue;
+        }
+        if (error instanceof NotFoundError) {
+          continue;
+        }
+        throw error;
+      }
+    }
+    if (forbidden) {
+      throw new ForbiddenError();
+    }
+    throw new NotFoundError('Arquivo não encontrado.');
+  }
+
+  function requireFile(ctx: Ctx, id: string, minimum: PageAccessMinimum): FileRecord {
+    const row = fileRow(id);
+    if (row === undefined || row.deletedAt !== null) {
       throw new NotFoundError('Arquivo não encontrado.');
     }
+    authorizeFile(ctx, row, minimum);
     return row;
   }
 
   /** Entidade que recebe o anexo: a nota ou o lançamento, nunca os dois (I7). */
   type AttachmentTarget =
-    | { readonly kind: 'page'; readonly id: string }
-    | { readonly kind: 'finance_transaction'; readonly id: string };
-
-  function assertAttachmentTarget(ctx: Ctx, target: AttachmentTarget): void {
-    if (target.kind === 'page') {
-      const row = db
-        .select({ id: pages.id })
-        .from(pages)
-        .where(and(scoped(pages, ctx.userId), eq(pages.id, target.id)))
-        .get();
-      if (row === undefined) {
-        throw new NotFoundError('A nota do anexo não existe.');
+    | {
+        readonly kind: 'page';
+        readonly id: string;
+        /** Dono dos dados da nota: as linhas de arquivo e anexo nascem com ele (4.5). */
+        readonly dataOwnerId: string;
       }
-      return;
+    | {
+        readonly kind: 'finance_transaction';
+        readonly id: string;
+        readonly dataOwnerId: string;
+      };
+
+  /**
+   * Confere a entidade que recebe o anexo e devolve quem é o dono dos dados. Nota de cúpula
+   * exige escrita no papel e grava o arquivo/anexo sob `pages.user_id`; o ator fica na
+   * atividade (4.5 e 6.3).
+   */
+  function attachmentTarget(ctx: Ctx, target: AttachmentTarget): AttachmentTarget {
+    if (target.kind === 'page') {
+      const access = resolveLivePageAccess(db, ctx.userId, target.id, 'write');
+      return { kind: 'page', id: target.id, dataOwnerId: access.dataOwnerId };
     }
     const row = db
       .select({ id: financeTransactions.id })
@@ -168,10 +231,11 @@ export function createFilesService(core: Core): FilesService {
     if (row === undefined) {
       throw new NotFoundError('O lançamento do anexo não existe.');
     }
+    return target;
   }
 
   /** Próxima posição livre e conferência do teto de anexos da nota ou do lançamento. */
-  function nextAttachmentPosition(ctx: Ctx, target: AttachmentTarget): number {
+  function nextAttachmentPosition(target: AttachmentTarget): number {
     const limit =
       target.kind === 'page' ? MAX_ATTACHMENTS_PER_PAGE : LIMITS.financeAttachmentsPerTransaction;
     const row = db
@@ -182,7 +246,7 @@ export function createFilesService(core: Core): FilesService {
       .from(attachments)
       .where(
         and(
-          scoped(attachments, ctx.userId),
+          eq(attachments.userId, target.dataOwnerId),
           eq(attachments.entityType, target.kind),
           eq(attachments.entityId, target.id),
         ),
@@ -220,15 +284,13 @@ export function createFilesService(core: Core): FilesService {
       if (pageId !== undefined && transactionId !== undefined) {
         throw new ValidationError('O arquivo entra em uma nota ou em um lançamento, não nos dois.');
       }
-      const target: AttachmentTarget | null =
+      const declared: AttachmentTarget | null =
         pageId !== undefined
-          ? { kind: 'page', id: pageId }
+          ? { kind: 'page', id: pageId, dataOwnerId: ctx.userId }
           : transactionId !== undefined
-            ? { kind: 'finance_transaction', id: transactionId }
+            ? { kind: 'finance_transaction', id: transactionId, dataOwnerId: ctx.userId }
             : null;
-      if (target !== null) {
-        assertAttachmentTarget(ctx, target);
-      }
+      const target = declared === null ? null : attachmentTarget(ctx, declared);
       const extractedText = extractIndexedText(mime, plain);
       const sha256 = createHash('sha256').update(plain).digest('hex');
       const id = newId();
@@ -247,11 +309,7 @@ export function createFilesService(core: Core): FilesService {
           summary: 'Arquivo enviado',
           undoable: extractedText === null,
           snapshot: () => {
-            const row = db
-              .select()
-              .from(files)
-              .where(and(scoped(files, ctx.userId), eq(files.id, id)))
-              .get();
+            const row = fileRow(id);
             // `undefined` sai do retrato: o registro já remove `extractedText` do histórico,
             // e aqui ele nem aparece (nem como nulo), para os dois lados da comparação serem
             // iguais no desfazer do upload.
@@ -260,11 +318,14 @@ export function createFilesService(core: Core): FilesService {
         };
         return core.mutate(ctx, spec, () => {
           // O teto é conferido dentro da transação: duas abas não passam juntas do limite.
-          const position = target === null ? null : nextAttachmentPosition(ctx, target);
+          const position = target === null ? null : nextAttachmentPosition(target);
+          // Nota de cúpula: arquivo e anexo nascem com o dono dos dados, nunca com o editor;
+          // o ator do upload fica no `activity_log` (4.5 e 6.3).
+          const dataOwnerId = target?.dataOwnerId ?? ctx.userId;
           db.insert(files)
             .values({
               id,
-              userId: ctx.userId,
+              userId: dataOwnerId,
               createdAt: now,
               updatedAt: now,
               storageKey: id,
@@ -281,7 +342,7 @@ export function createFilesService(core: Core): FilesService {
             db.insert(attachments)
               .values({
                 id: newId(),
-                userId: ctx.userId,
+                userId: dataOwnerId,
                 createdAt: now,
                 updatedAt: now,
                 fileId: id,
@@ -292,9 +353,13 @@ export function createFilesService(core: Core): FilesService {
               .run();
           }
           // `core.mutate` não sincroniza a busca quando há retrato próprio; fazemos aqui
-          // com a linha inteira (o retrato acima é só para o log).
-          core.syncSearch(ctx.userId, 'file', id, toJsonObject(find(ctx, id)));
-          return toMeta(find(ctx, id));
+          // com a linha inteira (o retrato acima é só para o log). O índice é do dono dos dados.
+          const created = fileRow(id);
+          if (created === undefined) {
+            throw new IntegrityError('O arquivo enviado não foi gravado.');
+          }
+          core.syncSearch(dataOwnerId, 'file', id, toJsonObject(created));
+          return toMeta(created);
         });
       } catch (error) {
         // Sem linha no banco o blob ficaria órfão.
@@ -304,11 +369,11 @@ export function createFilesService(core: Core): FilesService {
     },
 
     getMeta(ctx, id) {
-      return toMeta(find(ctx, id));
+      return toMeta(requireFile(ctx, id, 'read'));
     },
 
     async getContent(ctx, id) {
-      const row = find(ctx, id);
+      const row = requireFile(ctx, id, 'read');
       let blob: Buffer;
       try {
         blob = await fileStore.get(row.storageKey);
@@ -337,15 +402,27 @@ export function createFilesService(core: Core): FilesService {
     },
 
     delete(ctx, id) {
+      const row = requireFile(ctx, id, 'write');
       core.mutate(
         ctx,
-        { action: 'delete', entityType: 'file', entityId: id, summary: 'Arquivo excluído' },
+        {
+          action: 'delete',
+          entityType: 'file',
+          entityId: id,
+          summary: 'Arquivo excluído',
+          snapshot: () => {
+            const definition = core.registry.find('file');
+            return definition === undefined
+              ? null
+              : core.registry.snapshot(db, definition, row.userId, id);
+          },
+          // O desfazer genérico filtra pelo ator; o arquivo pertence ao dono dos dados.
+          undoable: row.userId === ctx.userId,
+        },
         () => {
-          find(ctx, id);
-          db.update(files)
-            .set(softDelete(ctx.now()))
-            .where(and(scoped(files, ctx.userId), eq(files.id, id)))
-            .run();
+          // A linha pertence ao dono dos dados; a autorização já veio da página que a cita.
+          db.update(files).set(softDelete(ctx.now())).where(eq(files.id, row.id)).run();
+          core.syncSearch(row.userId, 'file', row.id, null);
         },
       );
     },

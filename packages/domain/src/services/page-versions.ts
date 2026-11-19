@@ -21,7 +21,6 @@ import {
   noteDbRows,
   pageContents,
   pageVersions,
-  pages,
   scoped,
   softDelete,
   touch,
@@ -47,6 +46,7 @@ import {
   storedPageDocOrNull,
 } from './pages-content.ts';
 import type { PageContentSaveInput } from './pages-content.ts';
+import { resolvePageAccess } from './page-access.ts';
 import { pageContentHash } from './pages.ts';
 
 /**
@@ -77,7 +77,6 @@ export const MAX_TOTAL_VERSIONS = 150;
 /** Acima disto o retrato do banco de dados não cabe e a versão fica `partial` (seção 2.6). */
 export const MAX_VERSION_DATA_BYTES = 64 * 1024;
 
-const MISSING_MESSAGE = 'Página não encontrada.';
 const CONTENT_MISSING_MESSAGE = 'O conteúdo da nota não foi encontrado.';
 const VERSION_MISSING_MESSAGE = 'Versão da nota não encontrada.';
 const TRASHED_MESSAGE = 'Esta nota está na lixeira; restaure-a antes de voltar a uma versão.';
@@ -92,18 +91,6 @@ const CORRUPT_DATA_MESSAGE = 'Os dados de banco de dados desta versão estão co
  * ---------------------------------------------------------------------------------------------- */
 
 /** Inclui página na lixeira: listar e ler versões continua valendo; restaurar, não. */
-function findAny(db: CupulaDatabase, userId: string, id: string): PageRow {
-  const row = db
-    .select()
-    .from(pages)
-    .where(and(eq(pages.userId, userId), eq(pages.id, id)))
-    .get();
-  if (row === undefined) {
-    throw new NotFoundError(MISSING_MESSAGE);
-  }
-  return row;
-}
-
 function findContent(db: CupulaDatabase, userId: string, pageId: string): PageContent {
   let row: PageContent | undefined;
   try {
@@ -580,11 +567,14 @@ export function createPageVersionsService(core: Core, deps: PageVersionsDeps): P
   ): PageVersionSummary {
     // Confere a forma de topo da linha copiada: versão não nasce de conteúdo corrompido.
     parseStoredDoc(content.contentJson);
-    const data = collectPageData(db, ctx.userId, page.id);
+    // Fase 6 (4.5): a versão pertence ao dono dos dados, mesmo quando quem edita é outro
+    // membro da cúpula; o ator entra em `actor_type` pelo `ctx`.
+    const dataOwnerId = page.userId;
+    const data = collectPageData(db, dataOwnerId, page.id);
     const id = newId();
     const row: PageVersion = {
       id,
-      userId: ctx.userId,
+      userId: dataOwnerId,
       createdAt: now,
       updatedAt: now,
       deletedAt: null,
@@ -604,8 +594,8 @@ export function createPageVersionsService(core: Core, deps: PageVersionsDeps): P
   }
 
   /** Poda dentro da transação de quem já está gravando; a versão recém-criada é a mais nova. */
-  function pruneRows(ctx: Ctx, pageId: string): void {
-    const rows = liveVersions(db, ctx.userId, pageId);
+  function pruneRows(dataOwnerId: string, pageId: string): void {
+    const rows = liveVersions(db, dataOwnerId, pageId);
     const remove = new Set<string>();
     const autos = rows.filter((row) => row.kind === 'auto');
     const excessAuto = autos.length - MAX_AUTO_VERSIONS;
@@ -633,20 +623,22 @@ export function createPageVersionsService(core: Core, deps: PageVersionsDeps): P
       return;
     }
     db.delete(pageVersions)
-      .where(and(eq(pageVersions.userId, ctx.userId), inArray(pageVersions.id, [...remove])))
+      .where(and(eq(pageVersions.userId, dataOwnerId), inArray(pageVersions.id, [...remove])))
       .run();
   }
 
   return {
     list(ctx, pageId, query) {
-      findAny(db, ctx.userId, pageId);
+      // Listar e ler versões exige leitura; a nota na lixeira continua listável (2.6).
+      const access = resolvePageAccess(db, ctx.userId, pageId, 'read');
+      const dataOwnerId = access.dataOwnerId;
       const rows = readVersionRow(() =>
         db
           .select()
           .from(pageVersions)
           .where(
             and(
-              scoped(pageVersions, ctx.userId),
+              scoped(pageVersions, dataOwnerId),
               eq(pageVersions.pageId, pageId),
               afterKeyCursor(pageVersions.createdAt, pageVersions.id, query.cursor, 'desc'),
             ),
@@ -659,18 +651,20 @@ export function createPageVersionsService(core: Core, deps: PageVersionsDeps): P
     },
 
     get(ctx, pageId, versionId) {
-      findAny(db, ctx.userId, pageId);
-      return toDetail(findVersion(db, ctx.userId, pageId, versionId));
+      const access = resolvePageAccess(db, ctx.userId, pageId, 'read');
+      return toDetail(findVersion(db, access.dataOwnerId, pageId, versionId));
     },
 
     create(ctx, pageId, input) {
       return core.transaction(() => {
-        const page = findAny(db, ctx.userId, pageId);
+        const access = resolvePageAccess(db, ctx.userId, pageId, 'write');
+        const page = access.page;
         if (page.deletedAt !== null) {
           throw new ConflictError(TRASHED_MESSAGE);
         }
-        const content = findContent(db, ctx.userId, pageId);
-        if (manualCount(db, ctx.userId, pageId) >= MAX_MANUAL_VERSIONS) {
+        const dataOwnerId = access.dataOwnerId;
+        const content = findContent(db, dataOwnerId, pageId);
+        if (manualCount(db, dataOwnerId, pageId) >= MAX_MANUAL_VERSIONS) {
           throw new ConflictError(MANUAL_LIMIT_MESSAGE);
         }
         const summary = insertVersion(
@@ -682,25 +676,27 @@ export function createPageVersionsService(core: Core, deps: PageVersionsDeps): P
           normalizeLabel(input.label),
           ctx.now(),
         );
-        pruneRows(ctx, pageId);
+        pruneRows(dataOwnerId, pageId);
         return summary;
       });
     },
 
     restore(ctx, pageId, versionId, input) {
       // Página na lixeira: 409, não 404 (seção 4.3); restaurar versão não tira a nota da lixeira.
-      const page = findAny(db, ctx.userId, pageId);
+      const access = resolvePageAccess(db, ctx.userId, pageId, 'write');
+      const page = access.page;
       if (page.deletedAt !== null) {
         throw new ConflictError(TRASHED_MESSAGE);
       }
-      const content = findContent(db, ctx.userId, pageId);
+      const dataOwnerId = access.dataOwnerId;
+      const content = findContent(db, dataOwnerId, pageId);
       if (input.baseRevision !== content.revision) {
         throw new ConflictError(CONFLICT_MESSAGE, {
           currentRevision: content.revision,
           updatedAt: content.updatedAt,
         });
       }
-      const version = findVersion(db, ctx.userId, pageId, versionId);
+      const version = findVersion(db, dataOwnerId, pageId, versionId);
       const doc = parseVersionDoc(version.contentJson);
 
       // A `pre_restore` e a volta dos dados do bloco acontecem na MESMA transação do
@@ -714,11 +710,11 @@ export function createPageVersionsService(core: Core, deps: PageVersionsDeps): P
         withinTransaction: ({ current, now }) => {
           // `current` é a linha de conteúdo de antes da gravação: é ela que vira `pre_restore`.
           insertVersion(ctx, page, current.revision, current, 'pre_restore', null, now);
-          pruneRows(ctx, pageId);
+          pruneRows(dataOwnerId, pageId);
           if (version.dataJson !== null) {
             const data = parseVersionData(version.dataJson);
             for (const [blockId, block] of Object.entries(data.blocks)) {
-              restoreBlockData(db, ctx.userId, pageId, blockId, block, now);
+              restoreBlockData(db, dataOwnerId, pageId, blockId, block, now);
             }
             restoredData = true;
           }
@@ -733,12 +729,14 @@ export function createPageVersionsService(core: Core, deps: PageVersionsDeps): P
     },
 
     maybeSnapshot(ctx, pageId, options) {
-      const page = findAny(db, ctx.userId, pageId);
+      const access = resolvePageAccess(db, ctx.userId, pageId, 'write');
+      const page = access.page;
       if (page.deletedAt !== null) {
         return null;
       }
-      const content = findContent(db, ctx.userId, pageId);
-      const latest = latestVersion(db, ctx.userId, pageId);
+      const dataOwnerId = access.dataOwnerId;
+      const content = findContent(db, dataOwnerId, pageId);
+      const latest = latestVersion(db, dataOwnerId, pageId);
       const now = ctx.now();
       // `session_end` compara o documento; `interval` só precisa reler a última versão quando a
       // janela de 10 minutos já venceu (o caso comum do autosave sai antes, sem tocar nela).
@@ -762,14 +760,15 @@ export function createPageVersionsService(core: Core, deps: PageVersionsDeps): P
       }
       // O gancho roda dentro da transação do `saveContent`: nada de abrir outra aqui.
       const summary = insertVersion(ctx, page, content.revision, content, 'auto', null, now);
-      pruneRows(ctx, pageId);
+      pruneRows(dataOwnerId, pageId);
       return summary;
     },
 
     prune(ctx, pageId) {
-      findAny(db, ctx.userId, pageId);
+      const access = resolvePageAccess(db, ctx.userId, pageId, 'read');
+      const dataOwnerId = access.dataOwnerId;
       core.transaction(() => {
-        pruneRows(ctx, pageId);
+        pruneRows(dataOwnerId, pageId);
       });
     },
   };

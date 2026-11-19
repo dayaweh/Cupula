@@ -433,6 +433,7 @@ function AttachedPanel({ page, doc }: { page: PageDetail; doc: EditorDoc }) {
     financeAccounts: [],
     financeTransactions: [],
     financeRecurrences: [],
+    project: null,
   };
   const attachedCount =
     linked.tasks.length +

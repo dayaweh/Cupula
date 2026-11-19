@@ -227,6 +227,7 @@ describe('itens da nota (I5 e S11)', () => {
       financeAccounts: [],
       financeTransactions: [],
       financeRecurrences: [],
+      project: null,
     });
   });
 

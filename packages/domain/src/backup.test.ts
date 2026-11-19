@@ -219,6 +219,16 @@ describe('backup', () => {
       'page_contents',
       'note_templates',
       'pages',
+      // Projetos (0013): as filhas antes de `projects`, e `projects`/`project_statuses`
+      // antes de `cupolas`. `tasks.project_id`, `goals.project_id` e o `page_id` de
+      // `projects` já saíram nas linhas acima; as colunas novas em `events` (bloco de
+      // tempo) e `pages` (nota de cúpula) vão junto com as tabelas reconstruídas.
+      'project_member_areas',
+      'project_milestones',
+      'projects',
+      'project_statuses',
+      'cupola_members',
+      'cupolas',
     ]) {
       handle.sqlite.exec(`DROP TABLE "${table}"`);
     }

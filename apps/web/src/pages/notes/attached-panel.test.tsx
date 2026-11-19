@@ -119,6 +119,7 @@ function attachedFixture(pageId: string): PageAttached {
         archived: false,
       },
     ],
+    project: null,
   };
 }
 
