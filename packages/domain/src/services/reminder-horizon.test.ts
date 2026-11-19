@@ -868,11 +868,11 @@ describe('avisos de projeto (fase 6, 2.9 e I5)', () => {
     const projects = createProjectsService(core);
     expect(refreshReminderHorizon(core, ctx)).toMatchObject({ created: 2 });
 
-    // `remind_enabled = 0`: o horizonte apaga as pendentes e não recria (I5).
+    // Desligar já limpa as pendentes na hora; o horizonte não recria (I5).
     projects.update(ctx, projectId, projects.get(ctx, projectId).revision, {
       remindEnabled: false,
     });
-    expect(refreshReminderHorizon(core, ctx)).toMatchObject({ removed: 2 });
+    expect(refreshReminderHorizon(core, ctx)).toMatchObject({ created: 0, removed: 0 });
     expect(pendingOf('project', projectId)).toEqual([]);
     expect(pendingOf('project_milestone', milestoneId)).toEqual([]);
 
@@ -890,7 +890,7 @@ describe('avisos de projeto (fase 6, 2.9 e I5)', () => {
     projects.update(ctx, projectId, projects.get(ctx, projectId).revision, {
       statusId: done.id,
     });
-    expect(refreshReminderHorizon(core, ctx)).toMatchObject({ removed: 2 });
+    expect(refreshReminderHorizon(core, ctx)).toMatchObject({ created: 0, removed: 0 });
     expect(pendingOf('project', projectId)).toEqual([]);
     expect(pendingOf('project_milestone', milestoneId)).toEqual([]);
   });
