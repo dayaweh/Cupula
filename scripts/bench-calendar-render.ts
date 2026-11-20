@@ -18,7 +18,6 @@ const CALENDAR_CHUNKS = [
   'month-view-',
   'week-view-',
   'day-view-',
-  'tasks-page-',
   'routines-page-',
 ] as const;
 

@@ -292,24 +292,27 @@ function defineFlows(viewport: Viewport): void {
       await dialog.getByRole('button', { name: 'Salvar' }).click();
       await expect(page.getByText(`Tarefa criada: ${recurring}.`).first()).toBeVisible();
 
-      const quickAdd = page.getByRole('textbox', { name: 'Adicionar tarefa' });
+      const quickAdd = page.getByRole('textbox', { name: 'Nova tarefa' });
       await quickAdd.fill(quick);
       await quickAdd.press('Enter');
       await expect(page.getByText(`Tarefa criada: ${quick}.`).first()).toBeVisible();
 
-      const today = page.getByRole('region', { name: 'Hoje' });
-      await expect(today.getByRole('checkbox', { name: `Concluir ${recurring}` })).toBeVisible();
-      await expect(today.getByRole('checkbox', { name: `Concluir ${quick}` })).toBeVisible();
+      const avulsas = page.getByRole('region', { name: 'Avulsas' });
+      await expect(avulsas.getByRole('checkbox', { name: `Concluir ${recurring}` })).toBeVisible();
+      await expect(avulsas.getByRole('checkbox', { name: `Concluir ${quick}` })).toBeVisible();
 
-      await today.getByRole('checkbox', { name: `Concluir ${recurring}` }).click();
+      await avulsas.getByRole('checkbox', { name: `Concluir ${recurring}` }).click();
       await expect(
         page.getByText(new RegExp(`Tarefa concluída: ${escapeRegExp(recurring)}`)).first(),
       ).toBeAttached();
-      await expect(today.getByRole('checkbox', { name: `Concluir ${recurring}` })).toBeHidden();
 
-      await page.getByRole('tab', { name: 'Próximos' }).click();
-      const upcoming = page.getByRole('region', { name: 'Próximos' });
-      await expect(upcoming.getByRole('checkbox', { name: `Concluir ${recurring}` })).toBeVisible();
+      const next = addDays(day, 1);
+      const nextLabel = `${next.slice(8, 10)}/${next.slice(5, 7)}/${next.slice(0, 4)}`;
+      const recurringRow = avulsas.getByRole('listitem', { name: recurring });
+      await expect(
+        recurringRow.getByRole('checkbox', { name: `Concluir ${recurring}` }),
+      ).toBeVisible();
+      await expect(recurringRow.getByText(nextLabel, { exact: true })).toBeVisible();
     });
 
     test('monta rotina com três passos e marca dois hoje', async ({ page }) => {

@@ -1,6 +1,6 @@
 import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import type { RouteObject } from 'react-router';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { routes } from './router.tsx';
 import { FakeApi } from './test/fake-api.ts';
@@ -132,9 +132,14 @@ describe('rotas de projetos', () => {
     const search = new URLSearchParams(view.router.state.location.search);
     expect(search.get('tarefa')).toBe(data.taskId);
     expect(search.has('vista')).toBe(false);
-    expect(
-      await screen.findByRole('region', { name: 'Tarefas por projeto' }, { timeout: LAZY_TIMEOUT }),
-    ).toBeVisible();
+    const dialog = await screen.findByRole(
+      'dialog',
+      { name: 'Editar tarefa' },
+      { timeout: LAZY_TIMEOUT },
+    );
+    await waitFor(() => {
+      expect(within(dialog).getByLabelText('Título')).toHaveValue('Comprar piso');
+    });
   });
 
   it('/calendario/tarefas redireciona preservando a query', async () => {
@@ -148,9 +153,14 @@ describe('rotas de projetos', () => {
     const search = new URLSearchParams(view.router.state.location.search);
     expect(search.get('tarefa')).toBe(data.taskId);
     expect(search.get('dia')).toBe('2026-11-19');
-    expect(
-      await screen.findByRole('region', { name: 'Tarefas por projeto' }, { timeout: LAZY_TIMEOUT }),
-    ).toBeVisible();
+    const dialog = await screen.findByRole(
+      'dialog',
+      { name: 'Editar tarefa' },
+      { timeout: LAZY_TIMEOUT },
+    );
+    await waitFor(() => {
+      expect(within(dialog).getByLabelText('Título')).toHaveValue('Comprar piso');
+    });
   });
 
   it('lembra a última visão escolhida por pessoa', async () => {

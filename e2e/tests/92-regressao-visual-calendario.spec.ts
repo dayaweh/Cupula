@@ -190,7 +190,7 @@ const screens: readonly Screen[] = [
     ready: async (page) => {
       await expect(page.getByRole('heading', { level: 1, name: 'Tarefas' })).toBeVisible();
       await expect(
-        page.getByRole('region', { name: 'Hoje' }).getByText('Revisar o orçamento'),
+        page.getByRole('region', { name: 'Tarefas por projeto' }).getByText('Revisar o orçamento'),
       ).toBeVisible();
     },
   },

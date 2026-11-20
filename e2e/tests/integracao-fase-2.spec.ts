@@ -224,8 +224,7 @@ function defineFlows(viewport: Viewport): void {
       expect(isList(tasks) ? tasks.length : 0).toBe(1);
 
       await page.goto('/calendario/tarefas');
-      await page.getByRole('tab', { name: 'Sem data' }).click();
-      await expect(page.getByRole('region', { name: 'Sem data' }).getByText(item)).toBeVisible();
+      await expect(page.getByRole('region', { name: 'Avulsas' }).getByText(item)).toBeVisible();
     });
 
     test('I7: a captura rápida da Início cria tarefa para hoje', async ({ page }) => {
@@ -245,7 +244,7 @@ function defineFlows(viewport: Viewport): void {
       await page.goto('/calendario/tarefas');
       await expect(
         page
-          .getByRole('region', { name: 'Hoje' })
+          .getByRole('region', { name: 'Avulsas' })
           .getByRole('checkbox', { name: `Concluir ${title}` }),
       ).toBeVisible();
     });

@@ -2,7 +2,7 @@ import type { LifeArea } from '@cupula/contracts';
 import { I18nProvider } from '@cupula/i18n/react';
 import { ToastProvider } from '@cupula/ui';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
@@ -254,9 +254,11 @@ describe('visão de tarefas', () => {
     });
     expect(await screen.findByRole('region', { name: 'Reforma da cozinha' })).toBeVisible();
     expect(await screen.findByText('Comprar piso')).toBeVisible();
+    expect(await screen.findByText('Tarefa criada: Comprar piso.')).toBeVisible();
+    expect(within(quick).getByLabelText('Nova tarefa')).toHaveValue('');
   });
 
-  it('abre a tarefa destacada pelo link da busca', async () => {
+  it('destaca a tarefa do link ?tarefa=<id>', async () => {
     const api = new FakeApi();
     api.now = Date.now();
     const casa = api.addCupola('Casa');
@@ -265,7 +267,276 @@ describe('visão de tarefas', () => {
 
     renderTasks(api, `/projetos/tarefas?tarefa=${task.id}`);
 
-    const item = await screen.findByRole('listitem', { name: 'Comprar piso' });
+    const item = await screen.findByRole('listitem', { name: 'Comprar piso', hidden: true });
     expect(item).toHaveAttribute('data-highlight', 'true');
+  });
+
+  it('abre o diálogo da tarefa do link ?tarefa=<id>', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    api.now = Date.now();
+    const casa = api.addCupola('Casa');
+    const reforma = api.addProject('Reforma da cozinha', { cupolaId: casa.id });
+    const task = api.addTask('Comprar piso', { projectId: reforma.id });
+
+    renderTasks(api, `/projetos/tarefas?tarefa=${task.id}`);
+
+    const dialog = await screen.findByRole('dialog', { name: 'Editar tarefa' });
+    await waitFor(() => {
+      expect(within(dialog).getByLabelText('Título')).toHaveValue('Comprar piso');
+    });
+
+    await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Editar tarefa' })).not.toBeInTheDocument();
+    });
+  });
+
+  it('cria tarefa recorrente pelo diálogo "Nova tarefa"', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    api.now = Date.now();
+    const casa = api.addCupola('Casa');
+    api.addProject('Reforma da cozinha', { cupolaId: casa.id });
+
+    renderTasks(api);
+
+    await user.click(await screen.findByRole('button', { name: 'Nova tarefa' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Nova tarefa' });
+    await user.type(within(dialog).getByLabelText('Título'), 'Tomar o remédio');
+    await user.selectOptions(within(dialog).getByLabelText('Prazo'), 'day');
+    fireEvent.change(within(dialog).getByLabelText('Data'), {
+      target: { value: '2026-11-19' },
+    });
+    await user.selectOptions(within(dialog).getByLabelText('Repetição'), 'daily');
+    await user.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+
+    await waitFor(() => {
+      expect(api.callsTo('POST', '/tasks')[0]?.body).toMatchObject({
+        title: 'Tomar o remédio',
+        dueDate: '2026-11-19',
+        rrule: 'FREQ=DAILY',
+      });
+    });
+    expect(await screen.findByText('Tomar o remédio')).toBeVisible();
+  });
+
+  it('mostra o vazio quando não há tarefas', async () => {
+    const api = new FakeApi();
+    api.now = Date.now();
+    renderTasks(api);
+
+    expect(await screen.findByText('Nenhuma tarefa ainda')).toBeVisible();
+    expect(
+      screen.getByText('As tarefas dos seus projetos e as avulsas aparecem aqui.'),
+    ).toBeVisible();
+  });
+
+  it('conclui e reabre a tarefa pelo checkbox', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    api.now = Date.now();
+    const task = api.addTask('Regar plantas');
+    renderTasks(api);
+
+    await user.click(await screen.findByRole('checkbox', { name: 'Concluir Regar plantas' }));
+    expect(await screen.findByText('Tarefa concluída: Regar plantas')).toBeVisible();
+    const reopen = await screen.findByRole('checkbox', { name: 'Reabrir Regar plantas' });
+    expect(reopen).toBeChecked();
+
+    await user.click(reopen);
+    expect(await screen.findByText('Tarefa reaberta: Regar plantas')).toBeVisible();
+    expect(
+      await screen.findByRole('checkbox', { name: 'Concluir Regar plantas' }),
+    ).not.toBeChecked();
+    expect(api.callsTo('POST', `/tasks/${task.id}/complete`)).toHaveLength(1);
+    expect(api.callsTo('POST', `/tasks/${task.id}/reopen`)).toHaveLength(1);
+  });
+
+  it('isola o título da tarefa com bdi contra spoofing bidi', async () => {
+    const rlo = '\u202Egnp.exe';
+    const api = new FakeApi();
+    api.now = Date.now();
+    api.addTask(rlo);
+    renderTasks(api);
+
+    const item = await screen.findByRole('listitem', { name: rlo });
+    expect(item.querySelector('bdi')?.textContent).toBe(rlo);
+  });
+
+  it('tarefa recorrente continua na lista depois de concluir', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    api.now = Date.now();
+    const task = api.addTask('Revisar o caixa', {
+      dueDate: todayDay(api.now),
+      rrule: 'FREQ=DAILY',
+    });
+    renderTasks(api);
+
+    await user.click(await screen.findByRole('checkbox', { name: 'Concluir Revisar o caixa' }));
+    expect(await screen.findByText('Tarefa concluída: Revisar o caixa')).toBeVisible();
+    await waitFor(() => {
+      expect(api.tasks.find((item) => item.id === task.id)?.dueDate).not.toBe(todayDay(api.now));
+    });
+    expect(await screen.findByRole('checkbox', { name: 'Concluir Revisar o caixa' })).toBeVisible();
+    expect(screen.queryByRole('checkbox', { name: 'Reabrir Revisar o caixa' })).toBeNull();
+  });
+
+  it('edita a prioridade e mantém a nota ligada pelo diálogo', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    api.now = Date.now();
+    const page = api.addPage('Lista de compras');
+    const task = api.addTask('Comprar pão', { pageId: page.id, priority: 'low' });
+    renderTasks(api, `/projetos/tarefas?tarefa=${task.id}`);
+
+    const dialog = await screen.findByRole('dialog', { name: 'Editar tarefa' });
+    await waitFor(() => {
+      expect(within(dialog).getByLabelText('Título')).toHaveValue('Comprar pão');
+    });
+    expect(within(dialog).getByRole('button', { name: 'Abrir nota' })).toBeInTheDocument();
+
+    await user.selectOptions(within(dialog).getByLabelText('Prioridade'), 'high');
+    await user.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+
+    await waitFor(() => {
+      expect(api.callsTo('PATCH', `/tasks/${task.id}`)).toHaveLength(1);
+    });
+    expect(api.callsTo('PATCH', `/tasks/${task.id}`)[0]?.body).toMatchObject({
+      baseRevision: 1,
+      priority: 'high',
+    });
+    expect(await screen.findByText('Alta')).toBeVisible();
+  });
+
+  it('lista, cria e conclui subtarefas pelo diálogo', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    api.now = Date.now();
+    const parent = api.addTask('Preparar viagem');
+    api.addTask('Passagens', { parentId: parent.id });
+    renderTasks(api, `/projetos/tarefas?tarefa=${parent.id}`);
+
+    const dialog = await screen.findByRole('dialog', { name: 'Editar tarefa' });
+    expect(await within(dialog).findByText('Passagens')).toBeInTheDocument();
+
+    await user.type(within(dialog).getByLabelText('Nova subtarefa'), 'Hotel');
+    await user.click(within(dialog).getByRole('button', { name: 'Adicionar subtarefa' }));
+    expect(await within(dialog).findByText('Hotel')).toBeInTheDocument();
+    expect(api.callsTo('POST', '/tasks').at(-1)?.body).toMatchObject({
+      title: 'Hotel',
+      parentId: parent.id,
+    });
+    expect(api.callsTo('POST', '/tasks').at(-1)?.body).toMatchObject({
+      title: 'Hotel',
+      parentId: parent.id,
+    });
+
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Concluir Passagens' }));
+    expect(
+      await within(dialog).findByRole('checkbox', { name: 'Reabrir Passagens' }),
+    ).toBeInTheDocument();
+  });
+
+  it('exclui a tarefa com confirmação', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    api.now = Date.now();
+    const task = api.addTask('Descartar caixa');
+    renderTasks(api, `/projetos/tarefas?tarefa=${task.id}`);
+
+    const dialog = await screen.findByRole('dialog', { name: 'Editar tarefa' });
+    await waitFor(() => {
+      expect(within(dialog).getByLabelText('Título')).toHaveValue('Descartar caixa');
+    });
+    await user.click(within(dialog).getByRole('button', { name: 'Excluir tarefa' }));
+
+    const confirm = await screen.findByRole('alertdialog', { name: 'Excluir esta tarefa?' });
+    await user.click(within(confirm).getByRole('button', { name: 'Excluir' }));
+
+    await waitFor(() => {
+      expect(api.callsTo('DELETE', `/tasks/${task.id}`)).toHaveLength(1);
+    });
+    expect(screen.getByText('Tarefa excluída: Descartar caixa.')).toBeVisible();
+  });
+
+  it('resolve o 409 de revisão mantendo a minha versão', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    api.now = Date.now();
+    const task = api.addTask('Revisar contrato');
+    renderTasks(api, `/projetos/tarefas?tarefa=${task.id}`);
+
+    const dialog = await screen.findByRole('dialog', { name: 'Editar tarefa' });
+    await within(dialog).findByDisplayValue('Revisar contrato');
+
+    const record = api.tasks.find((item) => item.id === task.id);
+    if (record === undefined) throw new Error('Tarefa do teste não encontrada no fake.');
+    record.revision += 1;
+
+    await user.type(within(dialog).getByLabelText('Título'), ' 2');
+    await user.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+
+    const bar = await within(dialog).findByRole('alert', {
+      name: 'A tarefa mudou em outra aba',
+    });
+    expect(bar).toHaveAttribute('data-current-revision', '2');
+
+    await user.click(within(bar).getByRole('button', { name: 'Manter a minha' }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Editar tarefa' })).not.toBeInTheDocument();
+    });
+    expect(api.tasks.find((item) => item.id === task.id)?.title).toBe('Revisar contrato 2');
+    expect(await screen.findByText('Tarefa salva: Revisar contrato 2.')).toBeVisible();
+  });
+
+  it('resolve o 409 de revisão usando a versão do servidor', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    api.now = Date.now();
+    const task = api.addTask('Relatório');
+    renderTasks(api, `/projetos/tarefas?tarefa=${task.id}`);
+
+    const dialog = await screen.findByRole('dialog', { name: 'Editar tarefa' });
+    await within(dialog).findByDisplayValue('Relatório');
+
+    const record = api.tasks.find((item) => item.id === task.id);
+    if (record === undefined) throw new Error('Tarefa do teste não encontrada no fake.');
+    record.revision += 1;
+    record.title = 'Relatório do servidor';
+
+    await user.type(within(dialog).getByLabelText('Título'), ' meu');
+    await user.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+
+    const bar = await within(dialog).findByRole('alert', {
+      name: 'A tarefa mudou em outra aba',
+    });
+    await user.click(within(bar).getByRole('button', { name: 'Usar a do servidor' }));
+
+    await waitFor(() => {
+      expect(
+        within(screen.getByRole('dialog', { name: 'Editar tarefa' })).getByLabelText('Título'),
+      ).toHaveValue('Relatório do servidor');
+    });
+    expect(
+      screen.queryByRole('alert', { name: 'A tarefa mudou em outra aba' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('mostra o erro com "tentar de novo" e recarrega', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    api.now = Date.now();
+    api.addTask('Depois do erro');
+    api.force('GET /projects/tasks', 500, 'internal_error');
+    renderTasks(api);
+
+    expect(await screen.findByText('As tarefas não carregaram')).toBeVisible();
+
+    api.forced.clear();
+    await user.click(screen.getByRole('button', { name: 'Tentar de novo' }));
+    expect(await screen.findByText('Depois do erro')).toBeVisible();
   });
 });

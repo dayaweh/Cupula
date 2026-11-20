@@ -1,28 +1,70 @@
-import type { ProjectCard, ProjectTaskItem, TaskCreateInput } from '@cupula/contracts';
+import type {
+  ProjectCard,
+  ProjectTaskItem,
+  TaskCreateInput,
+  TaskDetail,
+  TaskSummary,
+} from '@cupula/contracts';
 import { useT } from '@cupula/i18n/react';
-import { Button, EmptyState, PageHeader } from '@cupula/ui';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogTitle,
+  Button,
+  EmptyState,
+  PageHeader,
+} from '@cupula/ui';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, SquareCheck } from 'lucide-react';
+import { ArrowLeft, Plus, SquareCheck } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
-import { useCompleteTask, useCreateTask, useReopenTask } from '../../api/agenda-hooks.ts';
+import { Link, useNavigate, useSearchParams } from 'react-router';
+import {
+  agendaKeys,
+  useCompleteTask,
+  useCreateTask,
+  useDeleteTask,
+  useLinkTaskPage,
+  useReopenTask,
+  useTask,
+  useUpdateTask,
+} from '../../api/agenda-hooks.ts';
 import { useCupolas } from '../../api/cupolas-hooks.ts';
 import { useErrorToast } from '../../api/feedback.ts';
-import { useLifeAreas } from '../../api/hooks.ts';
+import { useLifeAreas, useTags } from '../../api/hooks.ts';
 import { projectsKeys, useProjectTaskItemsInfinite } from '../../api/projects-hooks.ts';
 import { getProjectList } from '../../api/projects.ts';
+import { getTask, isTaskConflict } from '../../api/tasks.ts';
 import { useDocumentTitle } from '../../shell/document-title.ts';
 import { LoadError, LoadingRows } from '../query-state.tsx';
+import {
+  TaskDialog,
+  type TaskConflictState,
+  type TaskFormValues,
+} from '../calendar/task-dialog.tsx';
+import {
+  createInput,
+  createValues,
+  editValues,
+  updateInput,
+} from '../calendar/task-form-values.ts';
+import { todayKey } from '../calendar/task-item.tsx';
 import { TasksFilters, type DueFilter, type StatusKindFilter } from './tasks-filters.tsx';
 import { TasksGroups, groupProjectTasks } from './tasks-groups.tsx';
 import { TasksQuickAdd } from './tasks-quick-add.tsx';
+
+type EditingState =
+  { readonly mode: 'create' } | { readonly mode: 'edit'; readonly task: TaskSummary };
 
 export function ProjectsTasksPage() {
   const t = useT();
   useDocumentTitle(t('projetos.tasksPage.title'));
   const client = useQueryClient();
+  const navigate = useNavigate();
   const notifyError = useErrorToast();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const highlightedId = params.get('tarefa');
 
   const [statusKind, setStatusKind] = useState<StatusKindFilter>('');
@@ -32,6 +74,14 @@ export function ProjectsTasksPage() {
   const [announcement, setAnnouncement] = useState('');
 
   const [now] = useState(() => Date.now());
+  const today = todayKey(now);
+
+  const [manualEditing, setManualEditing] = useState<EditingState | null>(null);
+  const [deleting, setDeleting] = useState<TaskSummary | null>(null);
+  const [conflict, setConflict] = useState<TaskConflictState | null>(null);
+  const [conflictValues, setConflictValues] = useState<TaskFormValues | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [serverDetail, setServerDetail] = useState<TaskDetail | null>(null);
 
   const query = {
     ...(statusKind === '' ? {} : { statusKind }),
@@ -42,6 +92,7 @@ export function ProjectsTasksPage() {
   const items = useProjectTaskItemsInfinite(query);
   const areas = useLifeAreas();
   const cupolas = useCupolas();
+  const tagsQuery = useTags();
   const projectLists = useQueries({
     queries: (cupolas.data?.items ?? []).map((cupola) => ({
       queryKey: projectsKeys.list({ cupolaId: cupola.id }),
@@ -59,9 +110,26 @@ export function ProjectsTasksPage() {
     return [...byId.values()];
   }, [projectLists]);
 
+  const linkedTask = useTask(highlightedId ?? '');
+  const linkedEditing = useMemo<EditingState | null>(
+    () =>
+      highlightedId === null || linkedTask.data === undefined
+        ? null
+        : { mode: 'edit', task: linkedTask.data },
+    [highlightedId, linkedTask.data],
+  );
+  const editing = manualEditing ?? linkedEditing;
+  const editingId = editing?.mode === 'edit' ? editing.task.id : '';
+  const detailQuery = useTask(editingId);
+  const detailForForm =
+    serverDetail !== null && serverDetail.id === editingId ? serverDetail : detailQuery.data;
+
   const create = useCreateTask();
+  const update = useUpdateTask();
   const complete = useCompleteTask();
   const reopen = useReopenTask();
+  const remove = useDeleteTask();
+  const linkPage = useLinkTaskPage();
 
   const flat = items.data?.pages.flatMap((page) => page.items) ?? [];
   const groups = groupProjectTasks(flat);
@@ -86,25 +154,116 @@ export function ProjectsTasksPage() {
     setProjectId('');
   };
 
+  const announce = (message: string) => {
+    setAnnouncement(message);
+  };
+
+  const invalidateDetail = (id: string) =>
+    client.invalidateQueries({ queryKey: agendaKeys.task(id) });
+
+  const closeDialog = () => {
+    setManualEditing(null);
+    setConflict(null);
+    setConflictValues(null);
+    setServerDetail(null);
+    if (params.has('tarefa')) {
+      setParams(
+        (current) => {
+          const next = new URLSearchParams(current);
+          next.delete('tarefa');
+          return next;
+        },
+        { replace: true },
+      );
+    }
+  };
+
+  const openCreate = () => {
+    setConflict(null);
+    setConflictValues(null);
+    setServerDetail(null);
+    setManualEditing({ mode: 'create' });
+  };
+
+  const persist = (task: TaskSummary, values: TaskFormValues, baseRevision: number) => {
+    update.mutate(
+      { id: task.id, input: updateInput(values, baseRevision) },
+      {
+        onSuccess: (saved) => {
+          closeDialog();
+          announce(t('calendar.tasks.announce.saved', { title: saved.title }));
+          void client.invalidateQueries({ queryKey: projectsKeys.all });
+        },
+        onError: (error) => {
+          if (isTaskConflict(error)) {
+            setConflict({ currentRevision: error.currentRevision, updatedAt: error.updatedAt });
+            setConflictValues(values);
+            return;
+          }
+          notifyError(error, t('calendar.tasks.errors.update'));
+        },
+      },
+    );
+  };
+
+  const submit = (values: TaskFormValues) => {
+    if (editing === null) return;
+    if (editing.mode === 'create') {
+      create.mutate(
+        { input: createInput(values) },
+        {
+          onSuccess: (task) => {
+            closeDialog();
+            announce(t('calendar.tasks.announce.created', { title: task.title }));
+            void client.invalidateQueries({ queryKey: projectsKeys.all });
+          },
+          onError: (error) => {
+            notifyError(error, t('calendar.tasks.errors.create'));
+          },
+        },
+      );
+      return;
+    }
+    persist(editing.task, values, detailForForm?.revision ?? editing.task.revision);
+  };
+
+  const keepMine = () => {
+    if (editing === null || editing.mode !== 'edit') return;
+    if (conflict === null || conflictValues === null) return;
+    persist(editing.task, conflictValues, conflict.currentRevision);
+  };
+
+  const useServer = () => {
+    setConflict(null);
+    setConflictValues(null);
+    if (editing === null || editing.mode !== 'edit') return;
+    const id = editing.task.id;
+    void (async () => {
+      try {
+        const fresh = await getTask(id);
+        setServerDetail(fresh);
+        setReloadKey((key) => key + 1);
+      } catch (error) {
+        notifyError(error, t('calendar.tasks.errors.update'));
+      }
+    })();
+  };
+
   const toggle = (task: ProjectTaskItem) => {
     const done = task.status === 'done';
-    const announce = (title: string) => {
-      setAnnouncement(
-        t(done ? 'projetos.tasksPage.reopened' : 'projetos.tasksPage.completed', { title }),
-      );
-    };
     const onSuccess = () => {
-      announce(task.title);
+      announce(
+        t(done ? 'projetos.tasksPage.reopened' : 'projetos.tasksPage.completed', {
+          title: task.title,
+        }),
+      );
       void client.invalidateQueries({ queryKey: projectsKeys.all });
     };
     if (done) {
       reopen.mutate(
         { id: task.id, input: { baseRevision: task.revision } },
         {
-          onSuccess: () => {
-            announce(task.title);
-            void client.invalidateQueries({ queryKey: projectsKeys.all });
-          },
+          onSuccess,
           onError: (error) => {
             notifyError(error, t('projetos.tasksPage.reopenFailed'));
           },
@@ -123,10 +282,25 @@ export function ProjectsTasksPage() {
     );
   };
 
+  const confirmDelete = () => {
+    const task = deleting;
+    if (task === null) return;
+    remove.mutate(task.id, {
+      onSuccess: () => {
+        setDeleting(null);
+        announce(t('calendar.tasks.announce.removed', { title: task.title }));
+        void client.invalidateQueries({ queryKey: projectsKeys.all });
+      },
+      onError: (error) => {
+        notifyError(error, t('calendar.tasks.errors.remove'));
+      },
+    });
+  };
+
   const onCreate = async (input: TaskCreateInput) => {
     try {
       const task = await create.mutateAsync({ input });
-      setAnnouncement(t('projetos.tasksPage.created', { title: task.title }));
+      announce(t('calendar.tasks.announce.created', { title: task.title }));
       await client.invalidateQueries({ queryKey: projectsKeys.all });
       return task;
     } catch (error) {
@@ -135,6 +309,94 @@ export function ProjectsTasksPage() {
     }
   };
 
+  const addSubtask = async (title: string) => {
+    if (editing === null || editing.mode !== 'edit') return;
+    const parentId = editing.task.id;
+    try {
+      await create.mutateAsync({ input: { title, parentId } });
+      await invalidateDetail(parentId);
+      await client.invalidateQueries({ queryKey: projectsKeys.all });
+      announce(t('calendar.tasks.announce.subtaskAdded', { title }));
+    } catch (error) {
+      notifyError(error, t('calendar.tasks.errors.subtask'));
+      throw error;
+    }
+  };
+
+  const toggleSubtask = (subtask: TaskSummary) => {
+    const parentId = editing?.mode === 'edit' ? editing.task.id : null;
+    const done = subtask.status === 'done';
+    if (done) {
+      reopen.mutate(
+        { id: subtask.id, input: { baseRevision: subtask.revision } },
+        {
+          onSuccess: () => {
+            if (parentId !== null) void invalidateDetail(parentId);
+            void client.invalidateQueries({ queryKey: projectsKeys.all });
+            announce(t('calendar.tasks.announce.reopened', { title: subtask.title }));
+          },
+          onError: (error) => {
+            notifyError(error, t('calendar.tasks.errors.reopen'));
+          },
+        },
+      );
+      return;
+    }
+    complete.mutate(
+      { id: subtask.id, input: { baseRevision: subtask.revision } },
+      {
+        onSuccess: () => {
+          if (parentId !== null) void invalidateDetail(parentId);
+          void client.invalidateQueries({ queryKey: projectsKeys.all });
+          announce(t('calendar.tasks.announce.completed', { title: subtask.title }));
+        },
+        onError: (error) => {
+          notifyError(error, t('calendar.tasks.errors.complete'));
+        },
+      },
+    );
+  };
+
+  const deleteSubtask = (subtask: TaskSummary) => {
+    const parentId = editing?.mode === 'edit' ? editing.task.id : null;
+    remove.mutate(subtask.id, {
+      onSuccess: () => {
+        if (parentId !== null) void invalidateDetail(parentId);
+        void client.invalidateQueries({ queryKey: projectsKeys.all });
+        announce(t('calendar.tasks.announce.removed', { title: subtask.title }));
+      },
+      onError: (error) => {
+        notifyError(error, t('calendar.tasks.errors.remove'));
+      },
+    });
+  };
+
+  const openNote = (pageId: string) => {
+    closeDialog();
+    void navigate(`/anotacoes/${pageId}`);
+  };
+
+  const unlinkNote = () => {
+    if (editing === null || editing.mode !== 'edit') return;
+    linkPage.mutate(
+      { id: editing.task.id, pageId: null },
+      {
+        onError: (error) => {
+          notifyError(error, t('calendar.tasks.errors.update'));
+        },
+      },
+    );
+  };
+
+  const dialogInitial =
+    editing === null
+      ? null
+      : editing.mode === 'create'
+        ? createValues(today)
+        : detailForForm !== undefined && detailForForm.id === editing.task.id
+          ? editValues(detailForForm)
+          : null;
+
   return (
     <div data-area="projects" className="grid gap-5">
       <PageHeader
@@ -142,12 +404,21 @@ export function ProjectsTasksPage() {
         description={t('projetos.tasksPage.description')}
         icon={<SquareCheck aria-hidden="true" />}
         actions={
-          <Button asChild variant="secondary" className="max-sm:min-h-11">
-            <Link to="/projetos">
-              <ArrowLeft aria-hidden="true" />
-              {t('projetos.tasksPage.backToProjects')}
-            </Link>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              className="max-sm:min-h-11"
+              iconStart={<Plus aria-hidden="true" />}
+              onClick={openCreate}
+            >
+              {t('calendar.tasks.newTask')}
+            </Button>
+            <Button asChild variant="secondary" className="max-sm:min-h-11">
+              <Link to="/projetos">
+                <ArrowLeft aria-hidden="true" />
+                {t('projetos.tasksPage.backToProjects')}
+              </Link>
+            </Button>
+          </div>
         }
       />
 
@@ -225,6 +496,65 @@ export function ProjectsTasksPage() {
           ) : null}
         </div>
       )}
+
+      {editing === null ? null : (
+        <TaskDialog
+          key={`${editing.mode}:${editing.mode === 'edit' ? editing.task.id : 'new'}:${reloadKey}`}
+          open
+          mode={editing.mode}
+          initial={dialogInitial}
+          pageId={editing.mode === 'edit' ? (detailForForm?.pageId ?? null) : null}
+          tags={tagsQuery.data?.items ?? []}
+          subtasks={editing.mode === 'edit' ? (detailForForm?.subtasks ?? []) : []}
+          today={today}
+          pending={editing.mode === 'create' ? create.isPending : update.isPending}
+          subtaskPending={
+            create.isPending || remove.isPending || complete.isPending || reopen.isPending
+          }
+          conflict={conflict}
+          conflictBusy={update.isPending}
+          onOpenChange={(open) => {
+            if (!open) closeDialog();
+          }}
+          onSubmit={submit}
+          onDelete={() => {
+            if (editing.mode !== 'edit') return;
+            setDeleting(editing.task);
+            closeDialog();
+          }}
+          onKeepMine={keepMine}
+          onUseServer={useServer}
+          onAddSubtask={addSubtask}
+          onToggleSubtask={toggleSubtask}
+          onDeleteSubtask={deleteSubtask}
+          onOpenNote={openNote}
+          onUnlinkNote={unlinkNote}
+        />
+      )}
+
+      <AlertDialog
+        open={deleting !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeleting(null);
+        }}
+      >
+        <AlertDialogContent className="max-lg:[&_button]:min-h-11">
+          <AlertDialogTitle>{t('calendar.tasks.dialog.deleteTitle')}</AlertDialogTitle>
+          <AlertDialogDescription>
+            {t('calendar.tasks.dialog.deleteDescription')}
+          </AlertDialogDescription>
+          <div className="mt-4 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <AlertDialogCancel asChild>
+              <Button variant="secondary">{t('common.cancel')}</Button>
+            </AlertDialogCancel>
+            <AlertDialogAction asChild>
+              <Button variant="danger" loading={remove.isPending} onClick={confirmDelete}>
+                {t('common.delete')}
+              </Button>
+            </AlertDialogAction>
+          </div>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

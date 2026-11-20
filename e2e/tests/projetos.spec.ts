@@ -951,6 +951,10 @@ function defineFlows(viewport: Viewport): void {
       await expect(page).toHaveURL(
         new RegExp(`/projetos/tarefas\\?tarefa=${escapeRegExp(avulsaId)}$`, 'u'),
       );
+      const dialog = page.getByRole('dialog', { name: 'Editar tarefa' });
+      await expect(dialog).toBeVisible();
+      await dialog.getByRole('button', { name: 'Cancelar' }).click();
+      await expect(dialog).toBeHidden();
       await expect(page.getByRole('heading', { level: 1, name: 'Tarefas' })).toBeVisible();
       const region = page.getByRole('region', { name: 'Tarefas por projeto' });
       await expect(region).toBeVisible();
