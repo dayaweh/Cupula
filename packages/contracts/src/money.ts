@@ -7,7 +7,6 @@ const THOUSAND_GROUP_SIZE = 3;
 const MAX_FRACTION_DIGITS = 2;
 const MAX_REAIS_DIGITS = String(Math.floor(MONEY_MAX_CENTS / 100)).length;
 
-/** Mensagens fechadas do `parseBrl`; a tela pode trocar por tradução se precisar. */
 export const PARSE_BRL_MESSAGES = Object.freeze({
   invalid: 'Valor inválido.',
   fraction: 'Use no máximo duas casas decimais.',
@@ -17,9 +16,7 @@ export const PARSE_BRL_MESSAGES = Object.freeze({
 });
 
 export interface ParseBrlOptions {
-  /** Saldo inicial e orçamento aceitam zero; valor de lançamento não (2.1). */
   readonly allowZero?: boolean;
-  /** O formulário de lançamento recusa negativo; ajuste de saldo aceita (2.2 e 2.3). */
   readonly allowNegative?: boolean;
 }
 
@@ -30,15 +27,6 @@ function invalid(message: string): ParseBrlResult {
   return { ok: false, message };
 }
 
-/**
- * Converte o texto em reais para centavos inteiros, sem `parseFloat` (2.1).
- *
- * Aceita `R$` antes ou depois do sinal, espaços nas pontas e espaço não separável (o
- * teclado do celular costuma enviá-lo). Recusa texto fora do alfabeto numérico, mais de
- * duas casas decimais, milhar malformado (inclusive `000.000.001`), sinal ou prefixo
- * repetidos, zero (salvo `allowZero`), negativo (salvo `allowNegative`) e valor acima do
- * teto.
- */
 export function parseBrl(text: string, options: ParseBrlOptions = {}): ParseBrlResult {
   let body = text.replace(/\u00a0/g, ' ').trim();
   let negative = false;

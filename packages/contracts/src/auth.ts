@@ -1,10 +1,6 @@
 import { z } from 'zod';
 import { timestampSchema } from './common.ts';
 
-/**
- * Teto da senha como chega pela API. A política real (mínimo, normalização) é a de
- * `@cupula/crypto`; aqui o limite só impede que um corpo enorme chegue ao KDF.
- */
 export const MAX_PASSWORD_INPUT_LENGTH = 4_096;
 
 export const passwordInputSchema = z
@@ -27,7 +23,6 @@ export const changePasswordInputSchema = z.strictObject({
 });
 export type ChangePasswordInput = z.infer<typeof changePasswordInputSchema>;
 
-/** Resposta de setup, login e unlock. O token nunca vai no corpo: só no cookie. */
 export const sessionInfoSchema = z.object({
   expiresAt: timestampSchema,
   locked: z.boolean(),

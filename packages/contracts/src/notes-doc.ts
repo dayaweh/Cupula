@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import { blockIdSchema, idSchema, LIMITS } from './common.ts';
 
-/** Nós da lista fechada da seção 6.1, na ordem da tabela. */
 export const EDITOR_NODES = [
   'doc',
   'paragraph',
@@ -33,7 +32,6 @@ export const EDITOR_NODES = [
 ] as const;
 export type EditorNodeName = (typeof EDITOR_NODES)[number];
 
-/** Marcas da lista fechada da seção 6.1. O visual vem dos tokens, nunca do documento. */
 export const EDITOR_MARKS = [
   'bold',
   'italic',
@@ -45,7 +43,6 @@ export const EDITOR_MARKS = [
 ] as const;
 export type EditorMarkName = (typeof EDITOR_MARKS)[number];
 
-/** Linguagens aceitas no bloco de código (lista fechada da seção 6.1). */
 export const EDITOR_CODE_LANGUAGES = [
   'plaintext',
   'ts',
@@ -68,48 +65,26 @@ export type EditorCalloutTone = (typeof EDITOR_CALLOUT_TONES)[number];
 export const EDITOR_DATABASE_VIEWS = ['table', 'list', 'gallery', 'board'] as const;
 export type EditorDatabaseView = (typeof EDITOR_DATABASE_VIEWS)[number];
 
-/**
- * Limites da seção 6.4 aplicados no contrato. `storedTextLength` e `indexedTextLength` são
- * consumidos pelo serviço de páginas ao gravar `content_text` e ao indexar a busca (seção 2.1).
- */
 export const NOTE_LIMITS = Object.freeze({
-  /** Teto do JSON serializado do documento (512 KiB). */
   contentBytes: 512 * 1024,
-  /** Teto de nós (blocos, inline e texto) no documento. */
   nodes: 5_000,
-  /** Profundidade máxima de blocos aninhados (o bloco de topo conta como 1). */
   depth: 8,
-  /** Texto somado dos nós `text` (300 000 caracteres). */
   textLength: 300_000,
-  /** `content_text` é gravado truncado neste tamanho. */
   storedTextLength: 100_000,
-  /** Texto enviado ao índice FTS (o mesmo teto de `LIMITS.body`). */
   indexedTextLength: LIMITS.body,
-  /** Teto de `href` da marca de link. */
   href: 2_048,
-  /** Teto de `title` da marca de link. */
   linkTitle: 300,
-  /** Teto de `alt` de imagem. */
   alt: 300,
-  /** Teto de `caption` de imagem/arquivo. */
   caption: 300,
-  /** Teto de `emoji` de callout. */
   emoji: 8,
-  /** Teto de `title` do bloco de banco de dados. */
   databaseTitle: 120,
-  /** Teto de `target` do `wikilink`. */
   wikilinkTarget: 300,
-  /** Menor e maior largura relativa de `imageBlock`. */
   imageWidthMin: 10,
   imageWidthMax: 100,
-  /** Menor e maior altura relativa de `imageBlock`. */
   imageHeightMin: 10,
   imageHeightMax: 100,
-  /** Maior `start` de lista ordenada. */
   orderedListStartMax: 999,
-  /** Maior `colspan`/`rowspan` de célula. */
   tableSpanMax: 10,
-  /** Limites de `colwidth`. */
   colwidthMin: 20,
   colwidthMax: 2_000,
   colwidthCount: 12,
@@ -120,13 +95,6 @@ const databaseFieldKeySchema = z
   .max(40)
   .regex(/^[a-z][a-z0-9_]{0,39}$/, 'Chave de campo inválida: use letras minúsculas, números e _.');
 
-/**
- * `href` permitido em link (seção 6.1): `http:`, `https:`, `mailto:` ou caminho interno.
- * A checagem é por lista de permissão — o que não casa é recusado. Isso rejeita de uma vez
- * `javascript:`, `data:`, `vbscript:`, `file:`, `blob:`, protocolo relativo (`//`), caractere de
- * controle, espaço no esquema, maiúsculas misturadas e entidades HTML usadas para disfarçar o
- * esquema (S2).
- */
 export function safeHref(value: string): boolean {
   if (value.length === 0 || value.length > NOTE_LIMITS.href) return false;
   if (/\p{Cc}/u.test(value)) return false;
@@ -547,16 +515,7 @@ function utf8Bytes(value: string): number {
   return new TextEncoder().encode(value).byteLength;
 }
 
-/**
- * Documento validado do editor.
- *
- * O `.meta()` do Zod é lido pelo gerador do OpenAPI (`@hono/zod-openapi`) e diz "não desça":
- * o vocabulário é recursivo e tem `z.never()` e tuplas nas pontas, que o gerador não percorre
- * (a deduplicação das uniões quebra em `Object.entries(null)`). O documento aparece no
- * OpenAPI como objeto com esta descrição; quem valida de verdade é este schema, em runtime,
- * exatamente como antes — `.meta()` não altera a validação. Ver `docs/contratos/fase-1.md`
- * seção 6.1.
- */
+// O `.meta()` impede o gerador do OpenAPI de percorrer o schema recursivo.
 export const editorDocSchema: z.ZodType<EditorDoc> = z
   .strictObject({
     type: z.literal('doc'),
@@ -666,11 +625,6 @@ function blockToPlainText(node: EditorBlock): string {
   }
 }
 
-/**
- * Texto plano determinístico do documento: blocos viram linhas, `hardBreak` quebra linha,
- * `wikilink` contribui com o título digitado e imagens/arquivos/banco de dados não contribuem.
- * É a função usada pelo índice FTS, por contagens e por prévia (seção 2.1).
- */
 export function docToPlainText(doc: EditorDoc): string {
   return blocksToPlainText(doc.content)
     .split('\n')
@@ -680,24 +634,18 @@ export function docToPlainText(doc: EditorDoc): string {
     .trim();
 }
 
-/** Tabela pronta para exportar um bloco de banco de dados (linhas vêm do serviço). */
 export interface MarkdownDatabaseData {
-  /** Rótulos das colunas, na ordem de exibição. */
   readonly fields: readonly string[];
-  /** Valores já convertidos para texto; faltando vira célula vazia. */
   readonly rows: readonly (readonly string[])[];
 }
 
-/** Metadados que o serviço de páginas passa para o cabeçalho e para os anexos. */
 export interface MarkdownOptions {
   readonly title?: string | undefined;
   readonly icon?: string | null;
   readonly tags?: readonly string[];
   readonly createdAt?: number;
   readonly updatedAt?: number;
-  /** Nome seguro de cada anexo por `fileId`; sem ele, o `fileId` é usado no caminho. */
   readonly fileNames?: Readonly<Record<string, string>>;
-  /** Conteúdo dos blocos de banco de dados por `blockId`. */
   readonly databases?: Readonly<Record<string, MarkdownDatabaseData>>;
 }
 
@@ -720,7 +668,7 @@ function escapeMarkdownText(value: string): string {
 function yamlString(value: string): string {
   const quoted = JSON.stringify(value);
   const text = typeof quoted === 'string' ? quoted : '""';
-  // `\u003c` é escape válido em escalar YAML de aspas duplas e evita HTML cru no cabeçalho.
+  // `\u003c` é escape válido em escalar YAML de aspas duplas.
   return text.replaceAll('<', '\\u003c');
 }
 
@@ -778,7 +726,7 @@ function escapeCodeBlockHtml(content: string): string {
   return content.replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }
 
-/** `encodeURIComponent` deixa `!'()*` intactos; para caminho/URL de Markdown eles precisam sair. */
+// O `encodeURIComponent` deixa `!'()*` sem escapar.
 function percentEncodeChar(char: string): string {
   return encodeURIComponent(char)
     .replaceAll('!', '%21')
@@ -816,7 +764,7 @@ function renderTextNode(node: TextNode): string {
   if (has('strike')) value = `~~${value}~~`;
   if (has('italic')) value = `*${value}*`;
   if (has('bold')) value = `**${value}**`;
-  // `underline` não tem equivalente em Markdown: o texto é exportado sem marca.
+  // Markdown não tem sublinhado: o texto sai sem marca.
   if (link !== undefined && safeHref(link.attrs.href)) {
     const title = link.attrs.title;
     const suffix =
@@ -1019,12 +967,6 @@ function renderBlock(node: EditorBlock, indent: string, options: MarkdownOptions
   }
 }
 
-/**
- * Markdown determinístico e seguro do documento (seções 2.14 e S9). O front matter é YAML com
- * escalares entre aspas (título `---\n"x"` não quebra o cabeçalho), texto e título passam por
- * escape, link fora da lista de `safeHref` vira texto, nome de anexo é percent-encoded e não
- * existe HTML cru — nem `<br>`, nem `<u>`, nem `<iframe>`.
- */
 export function docToMarkdown(doc: EditorDoc, options: MarkdownOptions = {}): string {
   const parts = [renderFrontMatter(options)];
 
@@ -1161,7 +1103,6 @@ export interface DetailsContentNode {
 export interface ColumnsNode {
   readonly type: 'columns';
   readonly attrs: BlockIdAttrs;
-  /** Duas ou três colunas (o schema aplica o mínimo e o máximo). */
   readonly content: readonly ColumnNode[];
 }
 

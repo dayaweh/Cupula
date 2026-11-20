@@ -1,9 +1,9 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { asc, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { hashToken } from '@cupula/crypto';
-import { cupolas, dumpTable, projectStatuses, sessions } from '@cupula/db';
+import { dumpTable, sessions } from '@cupula/db';
 import {
   AUTH_FAILED_MESSAGE,
   InvalidStateError,
@@ -26,6 +26,8 @@ import {
 } from './test-helpers.ts';
 import { DEFAULT_LIFE_AREAS } from './services/life-areas.ts';
 import { createCupula, SESSION_TTL_MS } from './vault.ts';
+import type { Ctx } from './ctx.ts';
+import type { Vault } from './vault.ts';
 
 const MINUTE = 60_000;
 const WRONG = 'senha errada de teste';
@@ -132,9 +134,9 @@ describe('ciclo de vida', () => {
   });
 
   it('a cúpula pessoal nasce com o cofre, com os seis status, uma vez só', async () => {
-    const { vault, dataDir, clock } = await openVault();
+    const { vault, dataDir, clock, ctx } = await openVault();
 
-    const first = await personalCupola(dataDir);
+    const first = personalCupola(vault, ctx);
     expect(first.cupolas).toHaveLength(1);
     expect(first.cupolas[0]).toMatchObject({ name: 'Pessoal', isPersonal: true });
     expect(first.statuses).toEqual([
@@ -149,8 +151,8 @@ describe('ciclo de vida', () => {
 
     vault.close();
     const second = newVault(dataDir, clock);
-    await second.login(PASSWORD);
-    const again = await personalCupola(dataDir);
+    const grant = await second.login(PASSWORD);
+    const again = personalCupola(second, second.ctx(grant, 'req-teste'));
     expect(again.cupolas.map((row) => row.id)).toEqual([cupolaId]);
     expect(again.statuses).toEqual(first.statuses);
   });
@@ -463,33 +465,17 @@ describe('subchave tokens da integração (fase 3, 2.3)', () => {
   });
 });
 
-async function personalCupola(
-  dataDir: string,
-): Promise<{ cupolas: { id: string; name: string; isPersonal: boolean }[]; statuses: string[] }> {
-  const handle = await rawHandle(dataDir);
-  try {
-    const rows = handle.db
-      .select({
-        id: cupolas.id,
-        name: cupolas.name,
-        isPersonal: cupolas.isPersonal,
-      })
-      .from(cupolas)
-      .orderBy(asc(cupolas.createdAt), asc(cupolas.id))
-      .all();
-    const first = rows[0];
-    const statuses =
-      first === undefined
-        ? []
-        : handle.db
-            .select({ name: projectStatuses.name })
-            .from(projectStatuses)
-            .where(eq(projectStatuses.cupolaId, first.id))
-            .orderBy(asc(projectStatuses.position), asc(projectStatuses.id))
-            .all()
-            .map((row) => row.name);
-    return { cupolas: rows, statuses };
-  } finally {
-    handle.close();
-  }
+function personalCupola(
+  vault: Vault,
+  ctx: Ctx,
+): { cupolas: { id: string; name: string; isPersonal: boolean }[]; statuses: string[] } {
+  const cupolas = vault.services.cupolas
+    .list(ctx)
+    .items.map(({ id, name, isPersonal }) => ({ id, name, isPersonal }));
+  const first = cupolas[0];
+  const statuses =
+    first === undefined
+      ? []
+      : vault.services.projectStatuses.list(ctx, first.id).items.map((row) => row.name);
+  return { cupolas, statuses };
 }

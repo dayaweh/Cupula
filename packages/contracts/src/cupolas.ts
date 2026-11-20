@@ -9,12 +9,10 @@ const revisionSchema = z.int().min(1);
 
 const cupolaNameSchema = singleLineText(LIMITS.cupolaName);
 
-/** `GET /cupolas` e `GET /cupolas/:id` (5.1). */
 export const cupolaSummarySchema = z.object({
   id: idSchema,
   name: z.string(),
   isPersonal: z.boolean(),
-  /** Papel do requester na cúpula. */
   role: cupolaRoleSchema,
   memberCount: z.int().min(0),
   projectCount: z.int().min(0),
@@ -27,7 +25,6 @@ export const cupolaListSchema = z.object({
 });
 export type CupolaList = z.infer<typeof cupolaListSchema>;
 
-/** `GET /cupolas/:id/members`: membro com papel, inclusive o dono. */
 export const cupolaMemberSchema = z.object({
   userId: idSchema,
   displayName: z.string(),
@@ -50,7 +47,6 @@ export const cupolaRenameInputSchema = z.strictObject({
 });
 export type CupolaRenameInput = z.infer<typeof cupolaRenameInputSchema>;
 
-/** `PATCH /cupolas/:id/members/:userId`: só o papel muda (5.1). */
 export const cupolaMemberRoleInputSchema = z.strictObject({
   baseRevision: revisionSchema,
   role: cupolaRoleSchema,

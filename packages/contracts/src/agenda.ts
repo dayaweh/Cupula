@@ -49,12 +49,9 @@ export const AGENDA_KINDS = [
 export const agendaKindSchema = z.enum(AGENDA_KINDS);
 export type AgendaKind = z.infer<typeof agendaKindSchema>;
 
-/** Tetos do feed (6.4). */
 export const AGENDA_LIMITS = Object.freeze({
-  /** Janela máxima de uma consulta, em dias e em milissegundos. */
   windowDays: LIMITS.agendaWindowDays,
   windowMs: LIMITS.agendaWindowDays * DAY_MS,
-  /** Itens por consulta e por provedor. */
   items: LIMITS.agendaItems,
   itemsPerSource: LIMITS.agendaItemsPerSource,
 });
@@ -63,12 +60,10 @@ const MAX_AGENDA_SOURCE_IDS = LIMITS.agendaSources;
 
 export const AGENDA_MAX_INSTANT = 8_640_000_000_000_000 - 366 * DAY_MS;
 
-/** Resultado da conferência da janela pedida. */
 export type AgendaRangeBounds =
   | { readonly ok: true; readonly from: number; readonly to: number }
   | { readonly ok: false; readonly reason: 'invalid' | 'window' | 'horizon' };
 
-/** Mensagem única da janela recusada: schema da rota e serviço dizem a mesma coisa. */
 export function agendaRangeErrorMessage(reason: 'invalid' | 'window' | 'horizon'): string {
   switch (reason) {
     case 'window':
@@ -80,10 +75,6 @@ export function agendaRangeErrorMessage(reason: 'invalid' | 'window' | 'horizon'
   }
 }
 
-/**
- * Confere a janela do feed (2.7 e 4.6): inteiros UTC, `from < to`, no máximo 62 dias e fim
- * dentro do calendário aceito. Função pura, usada pelo schema e pelo serviço.
- */
 export function agendaRangeBounds(from: number, to: number): AgendaRangeBounds {
   if (
     !Number.isInteger(from) ||
@@ -104,7 +95,6 @@ export function agendaRangeBounds(from: number, to: number): AgendaRangeBounds {
   return { ok: true, from, to };
 }
 
-/** Metadados opcionais por tipo de item; nunca carregam texto do usuário além do link válido. */
 export const agendaOccurrenceMetaSchema = z.object({
   status: z.enum(['open', 'done']).optional(),
   priority: taskPrioritySchema.optional(),
@@ -117,49 +107,30 @@ export const agendaOccurrenceMetaSchema = z.object({
   travelMinutes: z.int().optional(),
   checkedSteps: z.int().optional(),
   totalSteps: z.int().optional(),
-  /**
-   * Item de hábito (fase 4, 2.8): `value` é a soma do dia, `target` a meta atual, `unit` a
-   * unidade e `done` o cumprido. Só o provedor de hábitos preenche.
-   */
   habitId: idSchema.optional(),
   value: z.number().optional(),
   target: z.number().nullable().optional(),
   unit: z.string().max(LIMITS.unit).nullable().optional(),
   done: z.boolean().optional(),
-  /** Só `http`/`https`, já validado na escrita do evento (6.3). */
   link: z.string().nullable().optional(),
   billOrigin: z.enum(['recurrence', 'planned', 'statement']).optional(),
   recurrenceId: idSchema.optional(),
   transactionId: idSchema.optional(),
   accountId: idSchema.optional(),
-  /** Valor do vencimento, positivo, em centavos (2.1). */
   amountCents: positiveCentsSchema.optional(),
-  /** Receita ou despesa do lançamento previsto; não é o `kind` da ocorrência. */
   kind: financeCategoryKindSchema.optional(),
-  /**
-   * Item de projeto (fase 6, I2): o marcador de prazo/marco leva o projeto, o nome, o marco
-   * quando houver e qual dos dois itens é. A tarefa com projeto leva o nome e a paleta do
-   * projeto para o chip mostrar a cor certa sem consultar outra fonte.
-   */
   projectId: idSchema.optional(),
   projectName: z.string().max(LIMITS.projectName).optional(),
   milestoneId: idSchema.optional(),
   projectItem: z.enum(['deadline', 'milestone']).optional(),
   projectPalette: calendarPaletteSchema.optional(),
-  /**
-   * Quem manda no registro: `local` ou `google` (fase 3, 5.2). Só o provedor de eventos
-   * preenche; o front trata ausente como `local`, então o feed da fase 2 não muda.
-   */
   origin: agendaOriginSchema.optional(),
 });
 export type AgendaOccurrenceMeta = z.infer<typeof agendaOccurrenceMetaSchema>;
 
-/** Ocorrência do feed: o mesmo contrato para evento, tarefa, rotina, lembrete, hábito e conta. */
 export const agendaOccurrenceSchema = z.object({
   kind: agendaKindSchema,
-  /** Id da entidade (não é id de ocorrência: a chave é `occurrenceAt`). */
   id: idSchema,
-  /** Chave estável da ocorrência (2.1). */
   occurrenceAt: timestampSchema,
   title: z.string(),
   start: timestampSchema,
@@ -168,9 +139,7 @@ export const agendaOccurrenceSchema = z.object({
   timeZone: z.string(),
   palette: calendarPaletteSchema,
   icon: agendaIconSchema,
-  /** Calendário, quando `kind = 'event'`. */
   sourceId: z.string().nullable(),
-  /** Falso quando a origem não tem tela de detalhe. */
   navigable: z.boolean(),
   meta: agendaOccurrenceMetaSchema,
 });
@@ -178,7 +147,6 @@ export type AgendaOccurrence = z.infer<typeof agendaOccurrenceSchema>;
 
 export const agendaFeedSchema = z.object({
   items: z.array(agendaOccurrenceSchema).max(AGENDA_LIMITS.items),
-  /** Verdadeiro quando o serviço cortou itens pelo orçamento ou pela janela cheia. */
   truncated: z.boolean(),
   nextCursor: cursorSchema.nullable(),
 });
@@ -213,11 +181,9 @@ function agendaFeedQuery(withTimestamp: z.ZodType<number>) {
 export const agendaFeedQuerySchema = agendaFeedQuery(timestampSchema);
 export type AgendaFeedQuery = z.infer<typeof agendaFeedQuerySchema>;
 
-/** Entrada de `GET /agenda/feed` na rota: os instantes chegam como texto na query. */
 export const agendaFeedQueryInputSchema = agendaFeedQuery(timestampQuerySchema);
 export type AgendaFeedQueryInput = z.infer<typeof agendaFeedQueryInputSchema>;
 
-/** `GET /agenda/sources`: identidade visual de cada fonte (7.4). */
 export const agendaSourceSchema = z.object({
   id: agendaSourceIdSchema,
   label: z.string(),

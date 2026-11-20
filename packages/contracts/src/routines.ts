@@ -61,25 +61,21 @@ export const routineDetailSchema = routineSummarySchema.extend({
 });
 export type RoutineDetail = z.infer<typeof routineDetailSchema>;
 
-/** `GET /routines`: lista curta, sem paginação, com os passos de cada rotina. */
 export const routineListSchema = z.object({
   items: z.array(routineDetailSchema).max(LIMITS.routines),
 });
 export type RoutineList = z.infer<typeof routineListSchema>;
 
-/** Estado de um passo em um dia. */
 export const routineDayStepSchema = z.object({
   stepId: idSchema,
   title: z.string(),
   durationMinutes: z.int().nullable(),
   position: z.int(),
   checked: z.boolean(),
-  /** Instante da marcação; nulo quando o passo está sem marcar. */
   checkedAt: timestampSchema.nullable(),
 });
 export type RoutineDayStep = z.infer<typeof routineDayStepSchema>;
 
-/** `GET /routines/today` e `POST /routines/:id/check`: a rotina com o estado do dia. */
 export const routineDayStatusSchema = z.object({
   routineId: idSchema,
   title: z.string(),
@@ -105,7 +101,6 @@ export const routineCreateInputSchema = z.strictObject({
   startTime: timeOfDaySchema,
   durationMinutes: routineDurationSchema.optional(),
   daysOfWeek: daysOfWeekSchema,
-  /** Nulo = sem lembrete (2.11). */
   reminderOffsetMinutes: reminderOffsetSchema.nullable().optional(),
   isActive: z.boolean().optional(),
   pageId: idSchema.nullable().optional(),
@@ -139,7 +134,6 @@ const routineStepInputSchema = z.strictObject({
   durationMinutes: stepDurationSchema.nullable().optional(),
 });
 
-/** `PUT /routines/:id/steps`: a lista completa, na ordem final (4.5). */
 export const routineStepsInputSchema = z
   .strictObject({
     baseRevision: revisionSchema,

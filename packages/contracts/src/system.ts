@@ -5,7 +5,6 @@ export const SERVER_STATES = ['uninitialized', 'sealed', 'open'] as const;
 export const serverStateSchema = z.enum(SERVER_STATES);
 export type ServerState = z.infer<typeof serverStateSchema>;
 
-/** `GET /status`. */
 export const statusSchema = z.object({
   state: serverStateSchema,
   authenticated: z.boolean(),
@@ -32,6 +31,5 @@ export const jobSchema = z.object({
 });
 export type Job = z.infer<typeof jobSchema>;
 
-/** `GET /system/jobs`. */
 export const jobListSchema = z.object({ items: z.array(jobSchema) });
 export type JobList = z.infer<typeof jobListSchema>;

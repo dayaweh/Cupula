@@ -110,7 +110,6 @@ export const activityEntrySchema = z.object({
   requestId: z.string().nullable(),
   undoneAt: timestampSchema.nullable(),
   undoOfId: idSchema.nullable(),
-  /** Se `POST /activity/:id/undo` pode ser chamado para esta entrada. */
   undoable: z.boolean(),
   createdAt: timestampSchema,
 });

@@ -13,18 +13,13 @@ import {
 import { editorDocSchema } from './notes-doc.ts';
 import { cupolaRoleSchema } from './cupolas.ts';
 
-/** Profundidade máxima da árvore de páginas (seção 2.4). */
 export const MAX_PAGE_DEPTH = 32;
-/** Teto de modelos próprios por usuário (seção 6.4). */
 export const MAX_OWN_TEMPLATES = 100;
-/** Modelos embutidos em código (seção 2.12); a lista devolvida é própria + estes. */
 export const BUILTIN_TEMPLATE_COUNT = 7;
-/** Teto de campos e de linhas por bloco de banco de dados (seção 6.4). */
 export const NOTE_DB_LIMITS = Object.freeze({
   fieldsPerBlock: 30,
   rowsPerBlock: 2_000,
 });
-/** `GET /pages/link-targets`: termo (1–120) e itens devolvidos (≤ 10). */
 export const LINK_TARGET_QUERY_MAX = 120;
 export const LINK_TARGET_ITEMS = 10;
 
@@ -75,7 +70,6 @@ export const pageSummarySchema = z.object({
   childCount: z.int().min(0),
   createdAt: timestampSchema,
   updatedAt: timestampSchema,
-  /** Só preenchido na lixeira (`GET /pages/trash`). */
   deletedAt: timestampSchema.nullable(),
 });
 export type PageSummary = z.infer<typeof pageSummarySchema>;
@@ -87,16 +81,10 @@ export const pageAncestorSchema = z.object({
 });
 export type PageAncestor = z.infer<typeof pageAncestorSchema>;
 
-/** `GET /pages/:id`: metadados + documento + revisão + trilha de ancestrais (até 32). */
 export const pageDetailSchema = pageSummarySchema.extend({
   doc: editorDocSchema,
   revision: z.int().min(1),
   ancestors: z.array(pageAncestorSchema).max(MAX_PAGE_DEPTH),
-  /**
-   * Cúpula da nota (fase 6, 4.5): nulo em página pessoal; preenchido em nota de projeto.
-   * O papel de quem pediu vem junto para o editor decidir o que mostrar. Padrão nulo para
-   * a resposta da fase 1 continuar válida.
-   */
   cupolaId: idSchema.nullable().default(null),
   myRole: cupolaRoleSchema.nullable().default(null),
 });
@@ -105,7 +93,6 @@ export type PageDetail = z.infer<typeof pageDetailSchema>;
 export const pageListSchema = pageSchema(pageSummarySchema);
 export type PageList = z.infer<typeof pageListSchema>;
 
-/** `GET /pages`: `parentId` ausente = raízes (seção 2.4). */
 export const pageListQuerySchema = z.strictObject({
   parentId: idSchema.optional(),
   cursor: cursorSchema.optional(),
@@ -113,7 +100,6 @@ export const pageListQuerySchema = z.strictObject({
 });
 export type PageListQuery = z.infer<typeof pageListQuerySchema>;
 
-/** `GET /pages/trash`: mesma paginação, sem filtro (a lixeira é uma lista só). */
 export const pageTrashQuerySchema = z.strictObject({
   cursor: cursorSchema.optional(),
   limit: pageLimitSchema,
@@ -141,7 +127,6 @@ export const pageCreateRequestSchema = z.strictObject({
 });
 export type PageCreateRequest = z.infer<typeof pageCreateRequestSchema>;
 
-/** `PATCH /pages/:id`: só metadados; conteúdo tem rota própria com revisão otimista. */
 export const pageUpdateInputSchema = z
   .strictObject({
     title: pageTitleSchema.optional(),
@@ -154,14 +139,12 @@ export const pageUpdateInputSchema = z
   .refine((value) => Object.keys(value).length > 0, 'Informe ao menos um campo.');
 export type PageUpdateInput = z.infer<typeof pageUpdateInputSchema>;
 
-/** `PUT /pages/:id/move`: mover para pasta e mover para dentro de página são a mesma operação. */
 export const pageMoveInputSchema = z.strictObject({
   parentId: idSchema.nullable(),
   position: positionSchema,
 });
 export type PageMoveInput = z.infer<typeof pageMoveInputSchema>;
 
-/** `PATCH /pages/:id/content`: revisão otimista (seção 2.7). */
 export const pageContentInputSchema = z.strictObject({
   baseRevision: z.int().min(1),
   doc: editorDocSchema,
@@ -177,26 +160,22 @@ export type PageContentRequest = z.infer<typeof pageContentRequestSchema>;
 export const pageContentResultSchema = z.object({
   revision: z.int().min(1),
   updatedAt: timestampSchema,
-  /** Versão manual/automática criada nesta gravação, quando houver. */
   versionId: idSchema.nullable(),
 });
 export type PageContentResult = z.infer<typeof pageContentResultSchema>;
 
-/** `details` do `409 conflict` de `PATCH /pages/:id/content` (seção 2.7). */
 export const pageContentConflictDetailsSchema = z.object({
   currentRevision: z.int().min(1),
   updatedAt: timestampSchema,
 });
 export type PageContentConflictDetails = z.infer<typeof pageContentConflictDetailsSchema>;
 
-/** `DELETE /pages/:id`: move a página e a subárvore para a lixeira. */
 export const pageTrashResultSchema = z.object({
   ok: z.literal(true),
   trashed: z.int().min(0),
 });
 export type PageTrashResult = z.infer<typeof pageTrashResultSchema>;
 
-/** `DELETE /pages/:id/purge` e `DELETE /pages/trash`: contagens do que foi apagado de vez. */
 export const pagePurgeResultSchema = z.object({
   pages: z.int().min(0),
   files: z.int().min(0),
@@ -209,7 +188,6 @@ export const PAGE_VERSION_KINDS = ['auto', 'manual', 'pre_restore'] as const;
 export const pageVersionKindSchema = z.enum(PAGE_VERSION_KINDS);
 export type PageVersionKind = z.infer<typeof pageVersionKindSchema>;
 
-/** `actor_type` da versão: o mesmo CHECK da tabela `page_versions` (seção 3.1). */
 export const PAGE_VERSION_ACTOR_TYPES = ['user', 'agent', 'mcp', 'system'] as const;
 export const pageVersionActorSchema = z.enum(PAGE_VERSION_ACTOR_TYPES);
 export type PageVersionActor = z.infer<typeof pageVersionActorSchema>;
@@ -221,11 +199,8 @@ export const pageVersionSummarySchema = z.object({
   kind: pageVersionKindSchema,
   label: z.string().nullable(),
   actorType: pageVersionActorSchema,
-  /** Revisão de origem; a versão não tem revisão própria. */
   revision: z.int().min(1),
-  /** Bytes do JSON guardado. */
   size: z.int().min(0),
-  /** `true` quando `data_json` não coube em 64 KiB (seção 2.6). */
   partial: z.boolean(),
   createdAt: timestampSchema,
   updatedAt: timestampSchema,
@@ -234,7 +209,6 @@ export type PageVersionSummary = z.infer<typeof pageVersionSummarySchema>;
 
 export const pageVersionDetailSchema = pageVersionSummarySchema.extend({
   doc: editorDocSchema,
-  /** Campos e linhas dos blocos de banco de dados, quando couberam; senão nulo. */
   data: z.record(z.string(), z.unknown()).nullable(),
 });
 export type PageVersionDetail = z.infer<typeof pageVersionDetailSchema>;
@@ -247,7 +221,6 @@ export const pageVersionCreateInputSchema = z.strictObject({
 });
 export type PageVersionCreateInput = z.infer<typeof pageVersionCreateInputSchema>;
 
-/** Restaurar por cima de digitação de outra aba também dá `409` (seção 4.3). */
 export const pageVersionRestoreInputSchema = z.strictObject({
   baseRevision: z.int().min(1),
 });
@@ -259,17 +232,11 @@ export const pageVersionRestoreResultSchema = pageDetailSchema.extend({
 });
 export type PageVersionRestoreResult = z.infer<typeof pageVersionRestoreResultSchema>;
 
-/**
- * `POST /pages/:id/versions/session-end`: o retrato automático de fim de sessão (seção 2.6).
- * `version` é nulo quando o documento não mudou desde a última versão — nada foi criado. O
- * front chama no `flush` de saída da nota e em `pagehide`/`visibilitychange` (REV-1-09).
- */
 export const pageVersionSessionEndResultSchema = z.object({
   version: pageVersionSummarySchema.nullable(),
 });
 export type PageVersionSessionEndResult = z.infer<typeof pageVersionSessionEndResultSchema>;
 
-/** Item de `GET /pages/:id/backlinks`: a página que menciona, com o estado do vínculo. */
 export const pageLinkSchema = z.object({
   linkId: idSchema,
   pageId: idSchema,
@@ -277,9 +244,7 @@ export const pageLinkSchema = z.object({
   icon: z.string().nullable(),
   targetId: idSchema.nullable(),
   targetTitleKey: z.string().nullable(),
-  /** `true` quando `[[ ]]` ainda não resolveu (título inexistente ou ambíguo). */
   pending: z.boolean(),
-  /** Preenchido quando a página que menciona está na lixeira; a lista mostra "na lixeira". */
   deletedAt: timestampSchema.nullable(),
   createdAt: timestampSchema,
   updatedAt: timestampSchema,
@@ -302,7 +267,6 @@ export const pageGraphEdgeSchema = z.object({
 });
 export type PageGraphEdge = z.infer<typeof pageGraphEdgeSchema>;
 
-/** `GET /pages/graph`: acima de 500 nós / 2 000 arestas a resposta vem truncada (seção 2.15). */
 export const pageGraphSchema = z.object({
   nodes: z.array(pageGraphNodeSchema).max(LIMITS.graphNodes),
   edges: z.array(pageGraphEdgeSchema).max(LIMITS.graphEdges),
@@ -313,12 +277,10 @@ export type PageGraph = z.infer<typeof pageGraphSchema>;
 export const pageGraphQuerySchema = z.strictObject({
   pageId: idSchema.optional(),
   tagId: idSchema.optional(),
-  /** Vizinhança em 1–2 saltos (seção 2.15). */
   depth: z.coerce.number().int().min(1).max(2).default(1),
 });
 export type PageGraphQuery = z.infer<typeof pageGraphQuerySchema>;
 
-/** Autocomplete do `[[ ]]`: só páginas vivas, até 10 itens. */
 export const pageLinkTargetSchema = z.object({
   id: idSchema,
   title: z.string(),
@@ -337,10 +299,6 @@ export const pageLinkTargetQuerySchema = z.strictObject({
     .trim()
     .min(1, 'Digite o que procurar.')
     .max(LINK_TARGET_QUERY_MAX, `Use no máximo ${LINK_TARGET_QUERY_MAX} caracteres.`),
-  /**
-   * Cúpula da nota (fase 6, 4.5 e 5.5): com o id, o autocomplete resolve só as notas daquela
-   * cúpula; sem ele, só páginas pessoais. Membro fora da cúpula recebe 404 na rota.
-   */
   cupolaId: idSchema.optional(),
 });
 export type PageLinkTargetQuery = z.infer<typeof pageLinkTargetQuerySchema>;
@@ -357,27 +315,23 @@ export const NOTE_DB_FIELD_TYPES = [
 export const noteDbFieldTypeSchema = z.enum(NOTE_DB_FIELD_TYPES);
 export type NoteDbFieldType = z.infer<typeof noteDbFieldTypeSchema>;
 
-/** Chave de campo: `^[a-z][a-z0-9_]{0,39}$` (seção 3.1). */
 export const noteDbFieldKeySchema = z
   .string()
   .max(LIMITS.dbFieldKey)
   .regex(/^[a-z][a-z0-9_]{0,39}$/, 'Chave de campo inválida: use letras minúsculas, números e _.');
 
 export const noteDbSelectOptionSchema = z.strictObject({
-  /** Identificador da opção, gerado pelo cliente; não é o id da linha. */
   id: z.string().min(1).max(64),
   label: singleLineText(LIMITS.dbFieldLabel),
   color: colorSchema.nullable().optional(),
 });
 export type NoteDbSelectOption = z.infer<typeof noteDbSelectOptionSchema>;
 
-/** `PUT /pages/:id/databases/:blockId/fields`: um campo do bloco. */
 export const noteDbFieldInputSchema = z
   .strictObject({
     key: noteDbFieldKeySchema,
     label: singleLineText(LIMITS.dbFieldLabel),
     fieldType: noteDbFieldTypeSchema,
-    /** Só `select` tem opções; até 50 (seção 3.1). */
     options: z.array(noteDbSelectOptionSchema).max(LIMITS.dbSelectOptions).nullable().optional(),
     position: positionSchema.optional(),
   })
@@ -419,7 +373,6 @@ export const noteDbFieldListSchema = z.object({
 });
 export type NoteDbFieldList = z.infer<typeof noteDbFieldListSchema>;
 
-/** `PUT /fields`: ordem + definição do bloco inteiro, um `mutate` (seção 4.5). */
 export const noteDbFieldReplaceInputSchema = z
   .strictObject({
     fields: z.array(noteDbFieldInputSchema).max(NOTE_DB_LIMITS.fieldsPerBlock),
@@ -430,7 +383,6 @@ export const noteDbFieldReplaceInputSchema = z
   );
 export type NoteDbFieldReplaceInput = z.infer<typeof noteDbFieldReplaceInputSchema>;
 
-/** Valor de célula: texto, número finito, booleano ou nulo (seção 4.5). */
 export const noteDbValueSchema = z.union([
   z.string().max(LIMITS.body),
   z.number().refine(Number.isFinite, 'Número inválido.'),
@@ -468,7 +420,6 @@ export const noteDbRowUpdateInputSchema = z
 export type NoteDbRowUpdateInput = z.infer<typeof noteDbRowUpdateInputSchema>;
 
 export const noteTemplateSummarySchema = z.object({
-  /** `b.<slug>` (embutido) ou UUID (próprio). */
   ref: z.string(),
   builtin: z.boolean(),
   name: z.string(),
@@ -482,7 +433,6 @@ export const noteTemplateDetailSchema = noteTemplateSummarySchema.extend({
 });
 export type NoteTemplateDetail = z.infer<typeof noteTemplateDetailSchema>;
 
-/** `GET /templates`: embutidos + próprios, devolvidos inteiros (teto de 100 próprios). */
 export const noteTemplateListSchema = z.object({
   items: z.array(noteTemplateSummarySchema).max(MAX_OWN_TEMPLATES + BUILTIN_TEMPLATE_COUNT),
 });
@@ -490,7 +440,6 @@ export type NoteTemplateList = z.infer<typeof noteTemplateListSchema>;
 
 export const noteTemplateInputSchema = z.strictObject({
   name: singleLineText(LIMITS.templateName),
-  /** Pode ser vazio (seção 3.1). */
   description: z
     .string()
     .trim()

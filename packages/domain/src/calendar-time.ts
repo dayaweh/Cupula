@@ -1,3 +1,4 @@
+import { isKnownTimeZone } from '@cupula/contracts';
 import { ValidationError } from './errors.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
@@ -5,8 +6,6 @@ const HOUR_MS = 60 * 60 * 1_000;
 const TRANSITION_WINDOW_MS = 36 * HOUR_MS;
 
 export const DEFAULT_TIME_ZONE = 'America/Sao_Paulo';
-
-const TIME_ZONE_PATTERN = /^[A-Za-z][A-Za-z0-9_+\-/]{1,63}$/;
 
 const WEEKDAY_NAMES = [
   'domingo',
@@ -68,15 +67,7 @@ function readPart(
  * deslocamento numérico continuam recusados (`SECURITY.md`, "Fuso vindo do cliente").
  */
 export function isSupportedTimeZone(name: string): boolean {
-  if (!TIME_ZONE_PATTERN.test(name) || name.includes('..') || name.includes('%')) {
-    return false;
-  }
-  try {
-    formatterFor(name);
-    return true;
-  } catch {
-    return false;
-  }
+  return isKnownTimeZone(name);
 }
 
 export function assertSupportedTimeZone(name: string): string {

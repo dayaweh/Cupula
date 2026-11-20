@@ -26,7 +26,6 @@ export const lifeAreaUpdateInputSchema = z
   .refine((value) => Object.keys(value).length > 0, 'Informe ao menos um campo.');
 export type LifeAreaUpdateInput = z.infer<typeof lifeAreaUpdateInputSchema>;
 
-/** `PUT /life-areas/order`: todas as áreas vivas, na nova ordem, cada uma uma vez. */
 export const lifeAreaOrderInputSchema = z.strictObject({
   ids: z
     .array(idSchema)
@@ -47,7 +46,6 @@ export const lifeAreaSchema = z.object({
 });
 export type LifeArea = z.infer<typeof lifeAreaSchema>;
 
-/** `GET /life-areas`: todas as áreas, sem paginação. Teto: `LIMITS.lifeAreas` por usuário. */
 export const lifeAreaListSchema = z.object({
   items: z.array(lifeAreaSchema).max(LIMITS.lifeAreas),
 });

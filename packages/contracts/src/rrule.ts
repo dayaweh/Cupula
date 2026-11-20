@@ -1,20 +1,16 @@
 import { LIMITS } from './common.ts';
 
-/** Frequências aceitas (6.1). */
 export const RRULE_FREQUENCIES = ['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'] as const;
 export type RruleFrequency = (typeof RRULE_FREQUENCIES)[number];
 
-/** Dias da semana do RFC 5545, na ordem em que o calendário os numera. */
 export const RRULE_WEEKDAYS = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'] as const;
 export type RruleWeekday = (typeof RRULE_WEEKDAYS)[number];
 
-/** Parte de `BYDAY`: o dia e, quando houver, o ordinal (`1MO`, `-1FR`). */
 export interface RruleByDay {
   readonly weekday: RruleWeekday;
   readonly ordinal: number | null;
 }
 
-/** Regra interpretada, normalizada e ordenada: a mesma forma para rota e serviço. */
 export interface RruleParts {
   readonly freq: RruleFrequency;
   readonly interval: number;
@@ -27,14 +23,6 @@ export interface RruleParts {
   readonly weekStart: RruleWeekday | null;
 }
 
-/**
- * Tetos da leitura. `now` é o instante de referência da janela de `UNTIL`; quem chama passa
- * o próprio relógio, e é por isso que a rota e o serviço não divergem mais.
- *
- * `enforceUntilWindow` separa escrita de leitura (SEG-2-02): na escrita a janela é regra de
- * entrada; na leitura, `UNTIL` antigo é série terminada, não regra inválida. Padrão:
- * verdadeiro (escrita).
- */
 export interface RruleGrammarLimits {
   readonly maxLength: number;
   readonly maxCount: number;
@@ -42,7 +30,6 @@ export interface RruleGrammarLimits {
   readonly enforceUntilWindow?: boolean;
 }
 
-/** Veredito único da gramática: ou a regra vale e vem interpretada, ou não vale. */
 export type RruleParseResult =
   { readonly ok: true; readonly parts: RruleParts } | { readonly ok: false };
 
@@ -192,10 +179,6 @@ function parseByDay(value: string): readonly RruleByDay[] | null {
   return parsed.sort((left, right) => order(left) - order(right));
 }
 
-/**
- * Interpreta e valida a regra pela lista fechada de 6.1. Nunca aceita texto fora do
- * alfabeto e nunca repassa o texto recebido na mensagem de erro.
- */
 export function parseRruleGrammar(input: string, limits: RruleGrammarLimits): RruleParseResult {
   if (input.length === 0 || input.length > limits.maxLength) {
     return FAILED;
@@ -326,7 +309,6 @@ export function parseRruleGrammar(input: string, limits: RruleGrammarLimits): Rr
   };
 }
 
-/** Tetos padrão da 6.4, para quem só quer saber se a regra vale. */
 export function defaultRruleGrammarLimits(now: number): RruleGrammarLimits {
   return { maxLength: LIMITS.rrule, maxCount: LIMITS.rruleCount, now };
 }

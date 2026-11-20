@@ -86,7 +86,6 @@ export const settingsPatchSchema = z.strictObject({
       habitsInGrid: z.boolean().optional(),
     })
     .optional(),
-  /** Senha mestra: obrigatória quando a alteração troca a pasta de backup. */
   password: passwordInputSchema.optional(),
 });
 export type SettingsPatch = z.infer<typeof settingsPatchSchema>;

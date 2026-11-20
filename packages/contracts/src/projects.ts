@@ -20,25 +20,18 @@ import {
 import { cupolaRoleSchema, cupolaSummarySchema } from './cupolas.ts';
 import { TASK_PRIORITIES, taskPrioritySchema, taskSummarySchema } from './tasks.ts';
 
-/** Prioridade do projeto: a mesma lista da tarefa (2.2). */
 export const PROJECT_PRIORITIES = TASK_PRIORITIES;
 export const projectPrioritySchema = taskPrioritySchema;
 export type ProjectPriority = z.infer<typeof projectPrioritySchema>;
 
-/** Visão da tela de projetos (5.3): quadro, lista e arquivo. */
 export const PROJECT_VIEWS = ['board', 'list', 'archive'] as const;
 export const projectViewSchema = z.enum(PROJECT_VIEWS);
 export type ProjectView = z.infer<typeof projectViewSchema>;
 
-/**
- * Filtro de prazo da lista (7.3): atrasado, próximos 7 dias, próximos 30 dias ou sem prazo.
- * O serviço calcula o corte no fuso do usuário; o schema só fecha a lista.
- */
 export const PROJECT_DUE_FILTERS = ['overdue', 'week', 'month', 'none'] as const;
 export const projectDueFilterSchema = z.enum(PROJECT_DUE_FILTERS);
 export type ProjectDueFilter = z.infer<typeof projectDueFilterSchema>;
 
-/** Paleta do projeto: a lista fechada de oito do design system (2.2). */
 export const PROJECT_PALETTES = CALENDAR_PALETTES;
 export const projectPaletteSchema = calendarPaletteSchema;
 export type ProjectPalette = z.infer<typeof projectPaletteSchema>;
@@ -140,7 +133,6 @@ export const projectUpdateInputSchema = z
   });
 export type ProjectUpdateInput = z.infer<typeof projectUpdateInputSchema>;
 
-/** Tipo fixo de status: a leitura pergunta ao tipo, nunca ao nome (2.3). */
 export const PROJECT_STATUS_KINDS = [
   'not_started',
   'active',
@@ -153,7 +145,6 @@ export type ProjectStatusKind = z.infer<typeof projectStatusKindSchema>;
 
 const projectStatusNameSchema = singleLineText(LIMITS.projectStatusName);
 
-/** Status como a API devolve (5.3). */
 export const projectStatusSchema = z.object({
   id: idSchema,
   cupolaId: idSchema,
@@ -165,19 +156,16 @@ export const projectStatusSchema = z.object({
 });
 export type ProjectStatus = z.infer<typeof projectStatusSchema>;
 
-/** `GET /projects/statuses?cupolaId=`: lista curta, na ordem de `position`. */
 export const projectStatusListSchema = z.object({
   items: z.array(projectStatusSchema).max(LIMITS.projectStatuses),
 });
 export type ProjectStatusList = z.infer<typeof projectStatusListSchema>;
 
 export const projectStatusListQuerySchema = z.strictObject({
-  /** Ausente vale a cúpula pessoal (5.3). */
   cupolaId: idSchema.optional(),
 });
 export type ProjectStatusListQuery = z.infer<typeof projectStatusListQuerySchema>;
 
-/** `POST /projects/statuses`: nome, tipo e paleta; a posição é o fim da lista. */
 export const projectStatusCreateInputSchema = z.strictObject({
   cupolaId: idSchema.optional(),
   name: projectStatusNameSchema,
@@ -186,7 +174,6 @@ export const projectStatusCreateInputSchema = z.strictObject({
 });
 export type ProjectStatusCreateInput = z.infer<typeof projectStatusCreateInputSchema>;
 
-/** `PATCH /projects/statuses/:id`: nome e paleta; o tipo nunca muda (2.3). */
 export const projectStatusUpdateInputSchema = z
   .strictObject({
     baseRevision: revisionSchema,
@@ -196,7 +183,6 @@ export const projectStatusUpdateInputSchema = z
   .refine((value) => Object.keys(value).length > 1, 'Informe ao menos um campo.');
 export type ProjectStatusUpdateInput = z.infer<typeof projectStatusUpdateInputSchema>;
 
-/** `PUT /projects/statuses/order`: a nova ordem inteira, numa escrita só (REV-0-06). */
 export const projectStatusOrderInputSchema = z.strictObject({
   cupolaId: idSchema.optional(),
   ids: z
@@ -207,16 +193,11 @@ export const projectStatusOrderInputSchema = z.strictObject({
 });
 export type ProjectStatusOrderInput = z.infer<typeof projectStatusOrderInputSchema>;
 
-/** `DELETE /projects/statuses/:id?moveTo=`: destino obrigatório quando há projeto (2.3). */
 export const projectStatusDeleteQuerySchema = z.strictObject({
   moveTo: idSchema.optional(),
 });
 export type ProjectStatusDeleteQuery = z.infer<typeof projectStatusDeleteQuerySchema>;
 
-/**
- * Nota ligada ao projeto, como o detalhe devolve: a página compartilhada com a cúpula.
- * `deletedAt` preenchido significa "nota na lixeira"; `myRole` é o papel de quem pediu.
- */
 export const projectNoteSchema = z.object({
   pageId: idSchema,
   title: z.string(),
@@ -225,10 +206,6 @@ export const projectNoteSchema = z.object({
 });
 export type ProjectNote = z.infer<typeof projectNoteSchema>;
 
-/**
- * Linha de `project_member_areas`: a área que **cada membro** associa ao projeto. `userId`
- * é o membro, não o dono dos dados do projeto; ninguém lê a linha do outro (2.2).
- */
 export const projectMemberAreaSchema = z.object({
   projectId: idSchema,
   userId: idSchema,
@@ -237,18 +214,15 @@ export const projectMemberAreaSchema = z.object({
 });
 export type ProjectMemberArea = z.infer<typeof projectMemberAreaSchema>;
 
-/** `PUT /projects/:id/area`: a área do **próprio** membro, qualquer papel (4.4). */
 export const projectAreaInputSchema = z.strictObject({
   lifeAreaId: idSchema.nullable(),
 });
 export type ProjectAreaInput = z.infer<typeof projectAreaInputSchema>;
 
-/** Como o percentual foi obtido (2.5): pelas tarefas, manual ou vazio. */
 export const PROJECT_PROGRESS_MODES = ['tasks', 'manual', 'empty'] as const;
 export const projectProgressModeSchema = z.enum(PROJECT_PROGRESS_MODES);
 export type ProjectProgressMode = z.infer<typeof projectProgressModeSchema>;
 
-/** `progress` do projeto: o módulo puro calcula, a tela só mostra (2.5). */
 export const projectProgressSchema = z.object({
   percent: z.int().min(0).max(100),
   mode: projectProgressModeSchema,
@@ -257,7 +231,6 @@ export const projectProgressSchema = z.object({
 });
 export type ProjectProgress = z.infer<typeof projectProgressSchema>;
 
-/** Marco do projeto: nome e data obrigatórios, sem estado próprio (2.6). */
 export const projectMilestoneSchema = z.object({
   id: idSchema,
   projectId: idSchema,
@@ -267,10 +240,6 @@ export const projectMilestoneSchema = z.object({
 });
 export type ProjectMilestone = z.infer<typeof projectMilestoneSchema>;
 
-/**
- * Card/resumo do projeto (5.3): o que o quadro, a lista, o arquivo e a Início leem. `status`
- * é o objeto inteiro; a área é a do requester, nula quando ele não associou.
- */
 export const projectCardSchema = z.object({
   id: idSchema,
   cupolaId: idSchema,
@@ -289,36 +258,29 @@ export const projectCardSchema = z.object({
   tasksCancelled: z.int().min(0),
   tasksRecurring: z.int().min(0),
   milestoneCount: z.int().min(0),
-  /** A área da vida do requester; nula se ele não associou o projeto (2.2). */
   lifeAreaId: idSchema.nullable(),
   revision: z.int(),
 });
 export type ProjectCard = z.infer<typeof projectCardSchema>;
-/** O contrato usa os dois nomes para a mesma forma. */
 export const projectSummarySchema = projectCardSchema;
 export type ProjectSummary = ProjectCard;
 
-/** `GET /projects/:id`: card + marcos, manual, fechamento, nota e avisos (5.3). */
 export const projectDetailSchema = projectCardSchema.extend({
   milestones: z.array(projectMilestoneSchema).max(LIMITS.projectMilestones),
   manualProgress: z.int().min(0).max(100).nullable(),
-  /** Derivado do tipo do status; nulo enquanto o projeto está aberto (2.3). */
   closedAt: timestampSchema.nullable(),
   note: projectNoteSchema.nullable(),
-  /** Só no detalhe: a nota ligada e o sino do prazo/marcos (2.2). */
   pageId: idSchema.nullable(),
   remindEnabled: z.boolean(),
 });
 export type ProjectDetail = z.infer<typeof projectDetailSchema>;
 
-/** Um grupo do quadro: o status e os cards na ordem do serviço (2.3). */
 export const projectBoardGroupSchema = z.object({
   status: projectStatusSchema,
   projects: z.array(projectCardSchema).max(LIMITS.projectsPerCupola),
 });
 export type ProjectBoardGroup = z.infer<typeof projectBoardGroupSchema>;
 
-/** `GET /projects?view=board`: colunas sem `cancelled` e a contagem do arquivo. */
 export const projectBoardSchema = z.object({
   cupola: cupolaSummarySchema,
   statuses: z.array(projectBoardGroupSchema).max(LIMITS.projectStatuses),
@@ -326,38 +288,31 @@ export const projectBoardSchema = z.object({
 });
 export type ProjectBoard = z.infer<typeof projectBoardSchema>;
 
-/** `GET /projects?view=list|archive`: a mesma informação achatada. */
 export const projectListSchema = z.object({
   items: z.array(projectCardSchema).max(LIMITS.projects),
 });
 export type ProjectList = z.infer<typeof projectListSchema>;
 
-/** Filtros do quadro, da lista e do arquivo (5.3). `cupolaId` ausente = pessoal. */
 export const projectListQuerySchema = z.strictObject({
   cupolaId: idSchema.optional(),
   view: projectViewSchema.default('board'),
-  /** Filtro pelo tipo do status, nunca pelo nome que a pessoa deu (2.3). */
   statusKind: projectStatusKindSchema.optional(),
-  /** A área do requester. */
   areaId: idSchema.optional(),
   due: projectDueFilterSchema.optional(),
   q: z.string().trim().max(LIMITS.searchQuery).optional(),
 });
 export type ProjectListQuery = z.infer<typeof projectListQuerySchema>;
 
-/** Item da visão "Tarefas": a tarefa e o projeto do grupo; nulos em "Avulsas" (5.3). */
 export const projectTaskItemSchema = taskSummarySchema.extend({
   projectName: z.string().nullable(),
   projectPalette: projectPaletteSchema.nullable(),
 });
 export type ProjectTaskItem = z.infer<typeof projectTaskItemSchema>;
 
-/** `GET /projects/tasks`: página por cursor, Avulsas no fim (5.3). */
 export const projectTaskPageSchema = pageSchema(projectTaskItemSchema);
 export type ProjectTaskPage = z.infer<typeof projectTaskPageSchema>;
 
 export const projectTasksQuerySchema = z.strictObject({
-  /** Ausente vale todas as cúpulas acessíveis (5.3). */
   cupolaId: idSchema.optional(),
   projectId: idSchema.optional(),
   statusKind: projectStatusKindSchema.optional(),
@@ -368,14 +323,12 @@ export const projectTasksQuerySchema = z.strictObject({
 });
 export type ProjectTasksQuery = z.infer<typeof projectTasksQuerySchema>;
 
-/** Grupo da lista do projeto: marco ou "Sem marco" (2.6). */
 export const projectTaskGroupSchema = z.object({
   milestone: projectMilestoneSchema.nullable(),
   tasks: z.array(taskSummarySchema).max(LIMITS.projectTasks),
 });
 export type ProjectTaskGroup = z.infer<typeof projectTaskGroupSchema>;
 
-/** `GET /projects/:id/tasks`: marcos por data e "Sem marco" no fim (2.6). */
 export const projectTasksSchema = z.object({
   groups: z.array(projectTaskGroupSchema).max(LIMITS.projectMilestones + 1),
 });
@@ -394,22 +347,18 @@ function projectAgendaQuery(withTimestamp: z.ZodType<number>) {
   });
 }
 
-/** `GET /projects/:id/agenda?from=&to=`: a mesma janela de 62 dias do feed (2.7). */
 export const projectAgendaQuerySchema = projectAgendaQuery(timestampSchema);
 export type ProjectAgendaQuery = z.infer<typeof projectAgendaQuerySchema>;
 
 export const projectAgendaQueryInputSchema = projectAgendaQuery(timestampQuerySchema);
 export type ProjectAgendaQueryInput = z.infer<typeof projectAgendaQueryInputSchema>;
 
-/** Marcadores, tarefas e blocos do projeto, no contrato fechado do feed (2.7). */
 export const projectAgendaSchema = z.object({
   items: z.array(agendaOccurrenceSchema).max(AGENDA_LIMITS.items),
 });
 export type ProjectAgenda = z.infer<typeof projectAgendaSchema>;
 
-/** Até três projetos ativos no cartão da Início (7.9). */
 export const PROJECT_OVERVIEW_ACTIVE = 3;
-/** Janela dos próximos prazos e marcos, em dias (4.4). */
 export const PROJECT_OVERVIEW_DAYS = 30;
 
 export const projectOverviewEntrySchema = z.object({
@@ -423,7 +372,6 @@ export const projectOverviewEntrySchema = z.object({
 });
 export type ProjectOverviewEntry = z.infer<typeof projectOverviewEntrySchema>;
 
-/** `GET /projects/overview`: o cartão da Início (5.3 e 7.9). */
 export const projectOverviewSchema = z.object({
   active: z.array(projectCardSchema).max(PROJECT_OVERVIEW_ACTIVE),
   upcoming: z.array(projectOverviewEntrySchema).max(LIMITS.projectMilestones + LIMITS.projects),

@@ -16,11 +16,6 @@ export const REMINDER_STATUSES = ['pending', 'fired', 'done', 'dismissed'] as co
 export const reminderStatusSchema = z.enum(REMINDER_STATUSES);
 export type ReminderStatus = z.infer<typeof reminderStatusSchema>;
 
-/**
- * Origem do lembrete na tela da fase 0 (5.5): avulso, de bloco de nota ou de item da
- * agenda. É um filtro derivado de `entityType`, não uma coluna. `finance` entrou na fase 5
- * para o aviso antes do vencimento de conta, recorrência e fatura (I2).
- */
 export const REMINDER_SOURCES = [
   'standalone',
   'page',
@@ -47,12 +42,6 @@ const STATUS_LIST_PATTERN = new RegExp(
   `^(${REMINDER_STATUSES.join('|')})(,(${REMINDER_STATUSES.join('|')}))*$`,
 );
 
-/**
- * `GET /reminders`: paginado por cursor na ordem do vencimento (`limit` padrão 50, teto 100).
- * `status` aceita um estado ou vários separados por vírgula (`pending,fired`). `blockId`
- * filtra os lembretes presos a um bloco de nota (seção 2.11); `source` é a conveniência
- * `standalone`/`page`/`event`/`task`/`routine` da fase 2 e `habit` da fase 4 (5.5).
- */
 export const reminderListQuerySchema = z.strictObject({
   status: z.string().max(64).regex(STATUS_LIST_PATTERN, 'Estado de lembrete inválido.').optional(),
   entityType: entityTypeSchema.optional(),
@@ -68,11 +57,9 @@ export const reminderCreateInputSchema = z
   .strictObject({
     title: titleSchema,
     dueAt: timestampSchema,
-    /** Regra de 6.1: lista fechada de partes, `COUNT` ≤ 500 e sem prefixo `RRULE:`. */
     rrule: rruleInputSchema.nullable().optional(),
     entityType: entityTypeSchema.nullable().optional(),
     entityId: idSchema.nullable().optional(),
-    /** Bloco da nota ao qual o lembrete está preso; só vale para `entityType: 'page'`. */
     blockId: blockIdSchema.nullable().optional(),
   })
   .refine(sameEntityPair, 'Informe entityType e entityId juntos.')
@@ -102,9 +89,7 @@ export const reminderSchema = z.object({
   snoozedUntil: timestampSchema.nullable(),
   entityType: z.string().nullable(),
   entityId: z.string().nullable(),
-  /** Opcional para que as respostas da fase 0 (sem a coluna preenchida) continuem válidas. */
   blockId: blockIdSchema.nullable().optional(),
-  /** Ocorrência do item que gerou o lembrete (2.11); nulo em lembrete avulso antigo. */
   occurrenceAt: timestampSchema.nullable().optional(),
   createdAt: timestampSchema,
   updatedAt: timestampSchema,

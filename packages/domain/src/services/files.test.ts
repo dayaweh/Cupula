@@ -514,9 +514,10 @@ describe('texto extraído para a busca', () => {
     expect(hits.items.map((hit) => hit.entityId)).toContain(meta.id);
   });
 
-  it('aceita os tipos textuais previstos e ignora binário', () => {
-    expect(extractIndexedText('text/markdown', Buffer.from('# título'))).toBe('# título');
-    expect(extractIndexedText('text/csv', Buffer.from('a,b\n1,2'))).toBe('a,b\n1,2');
+  it('aceita só os tipos textuais que o detector devolve e ignora binário', () => {
+    expect(extractIndexedText('text/plain', Buffer.from('texto puro'))).toBe('texto puro');
+    expect(extractIndexedText('text/markdown', Buffer.from('# título'))).toBeNull();
+    expect(extractIndexedText('text/csv', Buffer.from('a,b\n1,2'))).toBeNull();
     expect(extractIndexedText('image/png', PNG)).toBeNull();
     expect(extractIndexedText('application/pdf', PDF)).toBeNull();
   });

@@ -78,7 +78,6 @@ function projectIssues(
   return issues;
 }
 
-/** Tarefa como as listas devolvem. */
 export const taskSummarySchema = z.object({
   id: idSchema,
   title: z.string(),
@@ -93,12 +92,7 @@ export const taskSummarySchema = z.object({
   position: z.int(),
   pageId: idSchema.nullable(),
   lifeAreaId: idSchema.nullable(),
-  /** Projeto da tarefa (fase 6); nulo em tarefa avulsa. */
   projectId: idSchema.nullable(),
-  /**
-   * Marco do projeto (fase 6, 2.6); opcional para a resposta da fase 2 continuar válida.
-   * Só existe junto de `projectId`.
-   */
   milestoneId: idSchema.nullable().optional(),
   revision: z.int(),
   createdAt: timestampSchema,
@@ -106,14 +100,8 @@ export const taskSummarySchema = z.object({
 });
 export type TaskSummary = z.infer<typeof taskSummarySchema>;
 
-/** `GET /tasks/:id`: a tarefa com notas, tags e subtarefas (profundidade 2). */
 export const taskDetailSchema = taskSummarySchema.extend({
   notes: z.string().nullable(),
-  /**
-   * Minutos antes do prazo em que o lembrete avisa; nulo = sem lembrete (2.11). Vive no
-   * detalhe, e não no resumo: as listas não usam o offset, e o painel da nota monta os
-   * resumos sem passar por aqui.
-   */
   reminderOffsetMinutes: reminderOffsetSchema.nullable(),
   tagIds: z.array(idSchema).max(LIMITS.tagIdsPerEntity),
   subtasks: z.array(taskSummarySchema).max(LIMITS.subtasksPerTask),
@@ -123,14 +111,12 @@ export type TaskDetail = z.infer<typeof taskDetailSchema>;
 export const taskListSchema = pageSchema(taskSummarySchema);
 export type TaskList = z.infer<typeof taskListSchema>;
 
-/** `GET /tasks/today`: os dois blocos da tela, cada um com teto de 50. */
 export const taskTodaySchema = z.object({
   today: z.array(taskSummarySchema).max(TODAY_LIMIT),
   overdue: z.array(taskSummarySchema).max(TODAY_LIMIT),
 });
 export type TaskToday = z.infer<typeof taskTodaySchema>;
 
-/** `POST /tasks/:id/complete`: `next` é a próxima ocorrência de uma tarefa rolante. */
 export const taskCompleteResultSchema = z.object({
   task: taskDetailSchema,
   next: taskSummarySchema.nullable(),
@@ -150,7 +136,6 @@ export const taskCreateInputSchema = z
     parentId: idSchema.nullable().optional(),
     pageId: idSchema.nullable().optional(),
     lifeAreaId: idSchema.nullable().optional(),
-    /** Projeto e marco da fase 6 (2.4 e 2.6). */
     projectId: idSchema.nullable().optional(),
     milestoneId: idSchema.nullable().optional(),
     tagIds: z.array(idSchema).max(LIMITS.tagIdsPerEntity).optional(),
@@ -204,26 +189,17 @@ export const taskCompleteInputSchema = z.strictObject({
 });
 export type TaskCompleteInput = z.infer<typeof taskCompleteInputSchema>;
 
-/** `POST /tasks/:id/move`: põe a tarefa antes de `beforeId`; `null` vai para o fim. */
 export const taskMoveInputSchema = z.strictObject({
   beforeId: idSchema.nullable(),
   baseRevision: revisionSchema,
-  /** Troca de marco junto com a posição, numa escrita só (fase 6, 2.6). */
   milestoneId: idSchema.nullable().optional(),
 });
 export type TaskMoveInput = z.infer<typeof taskMoveInputSchema>;
 
-/**
- * `POST /tasks/:id/time-blocks` (fase 6, 2.7 e 5.4): bloco de tempo local ligado à tarefa.
- * A duração é de 5 a 480 minutos e o fim vem depois do início; o mesmo dia **local** é
- * conferido no serviço, que é quem conhece o fuso do usuário. `taskId` não entra: o vínculo
- * só nasce nesta rota, nunca no `POST /events` genérico.
- */
 export const taskTimeBlockInputSchema = z
   .strictObject({
     startAt: timestampSchema,
     endAt: timestampSchema,
-    /** Calendário de destino; precisa ser local (6.4). */
     calendarId: idSchema.optional(),
   })
   .superRefine((value, ctx) => {
@@ -241,13 +217,11 @@ export const taskTimeBlockInputSchema = z
   });
 export type TaskTimeBlockInput = z.infer<typeof taskTimeBlockInputSchema>;
 
-/** `PUT /tasks/:id/page`: liga ou desliga a nota da tarefa (2.13). */
 export const taskLinkPageInputSchema = z.strictObject({
   pageId: idSchema.nullable(),
 });
 export type TaskLinkPageInput = z.infer<typeof taskLinkPageInputSchema>;
 
-/** `POST /tasks/from-checklist`: item de checklist da nota vira tarefa ligada a ela. */
 export const taskFromChecklistInputSchema = z.strictObject({
   pageId: idSchema,
   blockId: blockIdSchema,
@@ -255,7 +229,6 @@ export const taskFromChecklistInputSchema = z.strictObject({
 });
 export type TaskFromChecklistInput = z.infer<typeof taskFromChecklistInputSchema>;
 
-/** `GET /tasks`: view, filtros e cursor (5.3). */
 export const taskListQuerySchema = z.strictObject({
   view: taskViewSchema.default('all'),
   date: daySchema.optional(),

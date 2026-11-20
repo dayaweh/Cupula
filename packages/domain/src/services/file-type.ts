@@ -84,7 +84,7 @@ const RASTER_IMAGE_MIME_TYPES: ReadonlySet<string> = new Set([
 export const MAX_TEXT_EXTRACTION_BYTES = 1024 * 1024;
 export const MAX_EXTRACTED_TEXT_CHARS = 100_000;
 
-const TEXT_MIME_TYPES: ReadonlySet<string> = new Set(['text/plain', 'text/markdown', 'text/csv']);
+const TEXT_MIME_TYPES: ReadonlySet<string> = new Set(['text/plain']);
 
 export interface ImageDimensions {
   readonly width: number;

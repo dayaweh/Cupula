@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { flattenHtml } from './html.ts';
+import { decodeEntitiesOnce, flattenHtml } from './html.ts';
 
 const HOSTILE_SAMPLES = [
   '<p>Oi</p>',
@@ -49,6 +49,12 @@ describe('S21 — flattenHtml achata HTML de fora', () => {
   it('decodifica até a forma estável: &amp;amp; vira &', () => {
     expect(flattenHtml('&amp;amp;')).toBe('&');
     expect(flattenHtml('&amp;lt;')).toBe('<');
+  });
+
+  it('decodifica uma vez: &amp;lt; vira &lt; e não <', () => {
+    expect(decodeEntitiesOnce('&amp;lt;')).toBe('&lt;');
+    expect(decodeEntitiesOnce('&amp;amp;')).toBe('&amp;');
+    expect(decodeEntitiesOnce('A &amp; B &lt; C')).toBe('A & B < C');
   });
 
   it('não deixa <script> nem <img onerror> voltarem como tag', () => {

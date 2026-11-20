@@ -25,6 +25,7 @@ import { ValidationError } from '../errors.ts';
 import { addCents } from '../finance/money.ts';
 import { isScheduledOn } from '../habits/schedule.ts';
 import { isDone } from '../habits/stats.ts';
+import { roundValue } from '../numbers.ts';
 import { projectGoalFlags, projectGoalSeries } from '../projects/goal-source.ts';
 
 export interface GoalSourceContext {
@@ -82,10 +83,6 @@ export class GoalSourceRegistry {
   ids(): string[] {
     return [...this.#sources.keys()];
   }
-}
-
-function roundValue(value: number): number {
-  return Math.round(value * 1_000) / 1_000;
 }
 
 function assertFinite(value: number): number {

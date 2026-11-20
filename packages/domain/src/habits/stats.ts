@@ -10,6 +10,7 @@ import type {
 import { LIMITS } from '@cupula/contracts';
 import { addDays, daysBetween, parseDay } from '../calendar-time.ts';
 import { ValidationError } from '../errors.ts';
+import { roundValue } from '../numbers.ts';
 import { archivedDay, isScheduledOn, weekOf } from './schedule.ts';
 
 export interface HabitLogLike {
@@ -44,10 +45,6 @@ function assertWindow(from: string, to: string): void {
 
 function pad(value: number, size = 2): string {
   return String(value).padStart(size, '0');
-}
-
-function roundValue(value: number): number {
-  return Math.round(value * 1_000) / 1_000;
 }
 
 function valuesByDay(logs: readonly HabitLogLike[]): HabitDayValues {

@@ -7,10 +7,6 @@ import { taskSummarySchema } from './tasks.ts';
 
 export const PAGE_ATTACHED_LIMIT = 50;
 
-/**
- * Item de hábito ou meta no painel: o suficiente para o título e o link para o detalhe. O
- * item arquivado continua preso à nota e vem marcado — mesmo tratamento da tarefa concluída.
- */
 export const pageAttachedLinkSchema = z.object({
   id: idSchema,
   title: z.string(),
@@ -19,11 +15,6 @@ export const pageAttachedLinkSchema = z.object({
 });
 export type PageAttachedLink = z.infer<typeof pageAttachedLinkSchema>;
 
-/**
- * Projeto ligado à nota de cúpula (fase 6, 4.5): o painel mostra o atalho para o projeto que
- * a acompanha. O membro já vê o projeto no detalhe dele; aqui vão só identificação, nome e
- * paleta, sem contadores — a tela não recalcula nada do projeto.
- */
 export const pageAttachedProjectSchema = z.object({
   id: idSchema,
   cupolaId: idSchema,
@@ -38,18 +29,9 @@ export const pageAttachedSchema = z.object({
   reminders: z.array(reminderSchema).max(PAGE_ATTACHED_LIMIT),
   habits: z.array(pageAttachedLinkSchema).max(PAGE_ATTACHED_LIMIT).default([]),
   goals: z.array(pageAttachedLinkSchema).max(PAGE_ATTACHED_LIMIT).default([]),
-  /**
-   * Fase 5 (I4): conta, lançamento e recorrência presos à nota pelo `page_id`. O título é o
-   * nome da conta ou a descrição do lançamento/recorrência; `archived` marca conta arquivada
-   * e é sempre falso nos outros dois. Resposta antiga vale como lista vazia.
-   */
   financeAccounts: z.array(pageAttachedLinkSchema).max(PAGE_ATTACHED_LIMIT).default([]),
   financeTransactions: z.array(pageAttachedLinkSchema).max(PAGE_ATTACHED_LIMIT).default([]),
   financeRecurrences: z.array(pageAttachedLinkSchema).max(PAGE_ATTACHED_LIMIT).default([]),
-  /**
-   * Fase 6 (4.5): o projeto ligado à nota (`projects.page_id`), ou nulo na página pessoal e
-   * na nota sem projeto. Padrão nulo para a resposta da fase 1 continuar válida.
-   */
   project: pageAttachedProjectSchema.nullable().default(null),
 });
 export type PageAttached = z.infer<typeof pageAttachedSchema>;

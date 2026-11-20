@@ -84,6 +84,15 @@ export interface SeriesInput {
   readonly exceptions?: readonly SeriesException[];
 }
 
+export interface NextSeriesInput {
+  readonly startAt: number;
+  readonly endAt?: number | null;
+  readonly allDay: boolean;
+  readonly timeZone: string;
+  readonly rrule: string | null;
+  readonly exceptions?: readonly SeriesException[];
+}
+
 export interface RecurrenceWork {
   remaining: number;
   exhausted: boolean;
@@ -322,7 +331,10 @@ function ruleCannotMatch(parts: RuleParts): boolean {
   return false;
 }
 
-function geometryOf(series: SeriesInput, timeZone: string): SeriesGeometry {
+function geometryOf(
+  series: { readonly startAt: number; readonly endAt: number; readonly allDay: boolean },
+  timeZone: string,
+): SeriesGeometry {
   const startDay = formatDay(series.startAt, timeZone);
   const endDay = formatDay(series.endAt, timeZone);
   const span = daysBetween(startDay, endDay);
@@ -390,6 +402,19 @@ function validateSeries(series: SeriesInput): void {
 
 function toWall(date: Date): number {
   return date.getTime();
+}
+
+function validateNextSeries(series: NextSeriesInput): number {
+  if (!Number.isFinite(series.startAt)) {
+    throw new ValidationError('Intervalo do evento inválido.');
+  }
+  if (series.endAt === undefined || series.endAt === null) {
+    return series.startAt;
+  }
+  if (!Number.isFinite(series.endAt) || series.endAt <= series.startAt) {
+    throw new ValidationError('Intervalo do evento inválido.');
+  }
+  return series.endAt;
 }
 
 export function expandSeries(
@@ -502,23 +527,23 @@ export function expandSeries(
 }
 
 export function nextAfter(
-  series: SeriesInput,
+  series: NextSeriesInput,
   instant: number,
   limits: RecurrenceLimits,
 ): Occurrence | null {
-  validateSeries(series);
+  const endAt = validateNextSeries(series);
   if (!Number.isFinite(instant)) {
     throw new ValidationError('Instante inválido.');
   }
   const timeZone = resolveTimeZone(series.timeZone);
-  const geometry = geometryOf(series, timeZone);
+  const geometry = geometryOf({ startAt: series.startAt, endAt, allDay: series.allDay }, timeZone);
 
   if (series.rrule === null) {
     const occurrence: Occurrence = series.allDay
       ? occurrenceFromWall(wallClockAt(series.startAt, timeZone), geometry)
       : {
           startAt: series.startAt,
-          endAt: series.endAt,
+          endAt,
           recurrenceAt: series.startAt,
           allDay: false,
         };

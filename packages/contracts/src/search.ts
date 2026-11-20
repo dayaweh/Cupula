@@ -21,11 +21,6 @@ export const searchHitSchema = z.object({
   entityId: z.string(),
   title: z.string(),
   snippet: z.string(),
-  /**
-   * Dia da próxima ocorrência do item (`AAAA-MM-DD` no fuso do usuário), quando o tipo tem
-   * uma — evento e rotina (2.14 e QA-2-12/QA-2-18). Nulo para os tipos sem agenda: o destino
-   * da paleta então não inventa data.
-   */
   day: daySchema.nullable().default(null),
 });
 export type SearchHit = z.infer<typeof searchHitSchema>;

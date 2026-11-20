@@ -35,11 +35,9 @@ export const tagSchema = z.object({
 });
 export type Tag = z.infer<typeof tagSchema>;
 
-/** `GET /tags`: todas as tags, sem paginação. Teto explícito: `LIMITS.tags` por usuário. */
 export const tagListSchema = z.object({ items: z.array(tagSchema).max(LIMITS.tags) });
 export type TagList = z.infer<typeof tagListSchema>;
 
-/** `PUT /taggings`: substitui o conjunto de tags de uma entidade. */
 export const setTaggingsInputSchema = z.strictObject({
   entityType: entityTypeSchema,
   entityId: idSchema,

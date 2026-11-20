@@ -9,22 +9,23 @@ const ANY_TAG = /<[^<>]*>/gu;
 const CONTROL = /\p{Cc}/gu;
 const EXCESS_NEWLINES = /\n{3,}/gu;
 
-const ENTITIES: readonly { readonly pattern: RegExp; readonly value: string }[] = [
-  { pattern: /&lt;/gu, value: '<' },
-  { pattern: /&gt;/gu, value: '>' },
-  { pattern: /&quot;/gu, value: '"' },
-  { pattern: /&apos;/gu, value: "'" },
-  { pattern: /&#39;/gu, value: "'" },
-  { pattern: /&#x27;/giu, value: "'" },
-  { pattern: /&amp;/gu, value: '&' },
-];
+const ENTITY_VALUES: ReadonlyMap<string, string> = new Map([
+  ['lt', '<'],
+  ['gt', '>'],
+  ['quot', '"'],
+  ['apos', "'"],
+  ['#39', "'"],
+  ['#x27', "'"],
+  ['amp', '&'],
+]);
 
-function decodeEntitiesOnce(text: string): string {
-  let output = text;
-  for (const { pattern, value } of ENTITIES) {
-    output = output.replace(pattern, value);
-  }
-  return output;
+const ENTITY_PATTERN = /&(lt|gt|quot|apos|#39|#[xX]27|amp);/gu;
+
+export function decodeEntitiesOnce(text: string): string {
+  return text.replace(
+    ENTITY_PATTERN,
+    (match: string, name: string) => ENTITY_VALUES.get(name.toLowerCase()) ?? match,
+  );
 }
 
 function stripTags(text: string): string {

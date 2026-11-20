@@ -6,16 +6,10 @@ export const FINANCE_IMPORT_FORMATS = ['csv', 'ofx'] as const;
 export const financeImportFormatSchema = z.enum(FINANCE_IMPORT_FORMATS);
 export type FinanceImportFormat = z.infer<typeof financeImportFormatSchema>;
 
-/** Teto do arquivo enviado, antes de qualquer leitura (2.9 e 6.3). */
 export const FINANCE_IMPORT_MAX_BYTES = 5 * 1024 * 1024;
 
-/** Teto de linhas da prévia e do lote confirmado (2.9 e 6.4). */
 export const FINANCE_IMPORT_MAX_ROWS = LIMITS.financeImportRows;
 
-/**
- * Códigos de erro por linha (6.3). Lista fechada de propósito: a mensagem não ecoa data,
- * descrição nem valor do extrato, e a tela traduz o código.
- */
 export const FINANCE_IMPORT_ROW_ERRORS = [
   'invalid_date',
   'invalid_amount',
@@ -26,10 +20,6 @@ export const FINANCE_IMPORT_ROW_ERRORS = [
 export const financeImportRowErrorSchema = z.enum(FINANCE_IMPORT_ROW_ERRORS);
 export type FinanceImportRowError = z.infer<typeof financeImportRowErrorSchema>;
 
-/**
- * `POST /finance/imports/preview` (multipart): conta, formato e, só no CSV, o mapeamento
- * detectado ou escolhido antes (2.9). No OFX não há mapeamento de colunas.
- */
 export const financeImportPreviewInputSchema = z
   .strictObject({
     accountId: idSchema,
@@ -47,39 +37,28 @@ export const financeImportPreviewInputSchema = z
   });
 export type FinanceImportPreviewInput = z.infer<typeof financeImportPreviewInputSchema>;
 
-/**
- * Uma linha lida do extrato. Quando `error` não é nulo, `day`, `description` e
- * `amountCents` vêm nulos: o conteúdo inválido não volta para a tela.
- */
 export const financeImportPreviewRowSchema = z.object({
-  /** Número da linha no arquivo, a partir de 1 (inclui as de cabeçalho). */
   line: z.int().min(1),
   day: daySchema.nullable(),
   description: z.string().max(LIMITS.financeDescription).nullable(),
-  /** Valor com o sinal do extrato; o sinal vira tipo na confirmação. */
   amountCents: centsSchema.nullable(),
-  /** `FITID` do OFX, quando existe; nulo no CSV e no OFX sem código (2.9). */
   externalId: z.string().max(200).nullable().optional(),
   duplicate: financeDuplicateStateSchema,
-  /** Última categoria usada para a mesma descrição normalizada (2.9). */
   suggestedCategoryId: idSchema.nullable().optional(),
   error: financeImportRowErrorSchema.nullable(),
 });
 export type FinanceImportPreviewRow = z.infer<typeof financeImportPreviewRowSchema>;
 
-/** Token opaco da prévia: a tela devolve no `commit`, o servidor não interpreta (4.5). */
 export const financeImportPreviewTokenSchema = z
   .string()
   .min(16)
   .max(200)
   .regex(/^[A-Za-z0-9_-]+$/, 'Token de prévia inválido.');
 
-/** Saída de `POST /finance/imports/preview` (2.9). */
 export const financeImportPreviewSchema = z.object({
   previewToken: financeImportPreviewTokenSchema,
   accountId: idSchema,
   format: financeImportFormatSchema,
-  /** Nome seguro, sem caminho; só para a tela identificar o arquivo (6.3). */
   fileName: z.string().max(255),
   mapping: financeCsvMappingSchema.nullable(),
   rows: z.array(financeImportPreviewRowSchema).max(FINANCE_IMPORT_MAX_ROWS),
@@ -89,7 +68,6 @@ export const financeImportPreviewSchema = z.object({
 });
 export type FinanceImportPreview = z.infer<typeof financeImportPreviewSchema>;
 
-/** Uma linha da confirmação: incluir ou não, categoria escolhida e descrição corrigida. */
 export const financeImportCommitRowSchema = z.strictObject({
   line: z.int().min(1),
   include: z.boolean(),
@@ -98,7 +76,6 @@ export const financeImportCommitRowSchema = z.strictObject({
 });
 export type FinanceImportCommitRow = z.infer<typeof financeImportCommitRowSchema>;
 
-/** `POST /finance/imports/commit`: até 10 000 linhas, cada uma uma vez (2.9 e 6.4). */
 export const financeImportCommitInputSchema = z.strictObject({
   previewToken: financeImportPreviewTokenSchema,
   rows: z
@@ -109,7 +86,6 @@ export const financeImportCommitInputSchema = z.strictObject({
 });
 export type FinanceImportCommitInput = z.infer<typeof financeImportCommitInputSchema>;
 
-/** Lote confirmado; é ele que o desfazer apaga inteiro (2.9). */
 export const financeImportBatchSchema = z.object({
   id: idSchema,
   accountId: idSchema,

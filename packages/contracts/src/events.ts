@@ -19,10 +19,6 @@ export function isValidRrule(input: string): boolean {
   return parseRruleGrammar(input, defaultRruleGrammarLimits(Date.now())).ok;
 }
 
-/**
- * Regra de repetição na escrita (`POST /events`, `POST /tasks` e `POST /reminders`).
- * A mensagem é genérica e não ecoa o texto recebido.
- */
 export const rruleInputSchema = z
   .string()
   .min(1)
@@ -32,11 +28,6 @@ export const rruleInputSchema = z
 const LINK_SCHEME = /^https?:\/\//i;
 const LINK_FORBIDDEN_CHARACTER = /\s|[\u0000-\u001f\u007f]/;
 
-/**
- * Normaliza e valida o link de um evento (6.3). Aceita só `http:` e `https:` com `//`
- * explícito, sem usuário/senha na URL, sem espaço e sem caractere de controle.
- * Devolve o link aparado ou `null` quando recusa — nunca lança e nunca ecoa o valor.
- */
 export function safeEventLink(value: string): string | null {
   if (value.length > LIMITS.eventLink) {
     return null;
@@ -166,7 +157,6 @@ function allDayIssues(value: {
   return issues;
 }
 
-/** Ocorrência alterada ou cancelada de uma série (2.1). */
 export const eventExceptionSchema = z.object({
   id: idSchema,
   eventId: idSchema,
@@ -187,7 +177,6 @@ export const eventExceptionSchema = z.object({
 });
 export type EventException = z.infer<typeof eventExceptionSchema>;
 
-/** Evento como a lista devolve: a série, sem descrição nem exceções. */
 export const eventSummarySchema = z.object({
   id: idSchema,
   calendarId: idSchema,
@@ -198,7 +187,6 @@ export const eventSummarySchema = z.object({
   startDate: daySchema.nullable(),
   endDate: daySchema.nullable(),
   timeZone: z.string(),
-  /** Nulo em evento único; a lista mostra que a série se repete. */
   rrule: z.string().nullable(),
   status: eventStatusSchema,
   revision: z.int(),
@@ -216,9 +204,7 @@ export const eventDetailSchema = eventSummarySchema.extend({
   travelMinutes: z.int().nullable(),
   reminderMinutes: z.array(z.int()).max(LIMITS.eventReminders).nullable(),
   exceptions: z.array(eventExceptionSchema).max(LIMITS.eventExceptions),
-  /** `updated` do Google em ms; nulo em evento local (fase 3, 7.4). */
   externalUpdatedAt: timestampSchema.nullable().optional(),
-  /** Id da série-mãe quando a linha é instância espelhada (fase 3, 2.8). */
   googleRecurringEventId: z.string().max(320).nullable().optional(),
   taskId: idSchema.nullable().optional(),
   taskOccurrenceAt: timestampSchema.nullable().optional(),
@@ -228,11 +214,9 @@ export type EventDetail = z.infer<typeof eventDetailSchema>;
 export const eventListSchema = pageSchema(eventSummarySchema);
 export type EventList = z.infer<typeof eventListSchema>;
 
-/** Resultado de toda escrita em evento (2.8 e 2.10). */
 export const eventWriteResultSchema = z.object({
   eventId: idSchema,
   revision: z.int().min(1),
-  /** Preenchido só em `scope=following`; o front recarrega as duas séries. */
   split: z
     .object({
       oldEventId: idSchema,
@@ -273,7 +257,6 @@ export const eventUpdateInputSchema = z
   .strictObject({
     baseRevision: revisionSchema,
     scope: eventScopeSchema.optional(),
-    /** Instante da ocorrência; obrigatório em `scope=this` e `scope=following`. */
     occurrence: timestampSchema.optional(),
     calendarId: idSchema.optional(),
     title: eventTitleSchema.optional(),
@@ -312,7 +295,6 @@ export const eventUpdateInputSchema = z
   });
 export type EventUpdateInput = z.infer<typeof eventUpdateInputSchema>;
 
-/** `POST /events/:id/move`: arrastar ou redimensionar na grade (4.3). */
 export const eventMoveInputSchema = z
   .strictObject({
     baseRevision: revisionSchema,
@@ -360,23 +342,19 @@ function eventScopeQuery(withTimestamp: z.ZodType<number>) {
 export const eventScopeQuerySchema = eventScopeQuery(timestampSchema);
 export type EventScopeQuery = z.infer<typeof eventScopeQuerySchema>;
 
-/** Entrada de `DELETE /events/:id` na rota: os instantes chegam como texto na query. */
 export const eventScopeQueryInputSchema = eventScopeQuery(timestampQuerySchema);
 export type EventScopeQueryInput = z.infer<typeof eventScopeQueryInputSchema>;
 
-/** `PUT /events/:id/reminders`: lista vazia remove todos os lembretes. */
 export const eventRemindersInputSchema = z.strictObject({
   minutes: reminderMinutesListSchema,
 });
 export type EventRemindersInput = z.infer<typeof eventRemindersInputSchema>;
 
-/** `PUT /events/:id/page`: liga ou desliga a nota do evento (2.13). */
 export const eventLinkPageInputSchema = z.strictObject({
   pageId: idSchema.nullable(),
 });
 export type EventLinkPageInput = z.infer<typeof eventLinkPageInputSchema>;
 
-/** `POST /events/:id/duplicate`: duplica a ocorrência como evento único (4.3). */
 export const eventDuplicateInputSchema = z.strictObject({
   occurrence: timestampSchema,
 });
@@ -395,7 +373,6 @@ function eventListQuery(withTimestamp: z.ZodType<number>) {
 export const eventListQuerySchema = eventListQuery(timestampSchema);
 export type EventListQuery = z.infer<typeof eventListQuerySchema>;
 
-/** Entrada de `GET /events` na rota: `from` e `to` chegam como texto na query. */
 export const eventListQueryInputSchema = eventListQuery(timestampQuerySchema);
 export type EventListQueryInput = z.infer<typeof eventListQueryInputSchema>;
 
@@ -410,6 +387,5 @@ function eventGetQuery(withTimestamp: z.ZodType<number>) {
 export const eventGetQuerySchema = eventGetQuery(timestampSchema);
 export type EventGetQuery = z.infer<typeof eventGetQuerySchema>;
 
-/** Entrada de `GET /events/:id` na rota: instantes como texto na query. */
 export const eventGetQueryInputSchema = eventGetQuery(timestampQuerySchema);
 export type EventGetQueryInput = z.infer<typeof eventGetQueryInputSchema>;

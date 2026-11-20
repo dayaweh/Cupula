@@ -58,9 +58,16 @@ export function readSettings(db: CupulaDatabase, userId: string): Settings {
   return result;
 }
 
-const settingsCache = new WeakMap<Core, Map<string, Settings>>();
+export type DeepReadonly<T> = T extends
+  string | number | boolean | bigint | symbol | null | undefined | ((...args: never[]) => unknown)
+  ? T
+  : T extends readonly (infer U)[]
+    ? readonly DeepReadonly<U>[]
+    : { readonly [K in keyof T]: DeepReadonly<T[K]> };
 
-export function cachedSettings(core: Core, userId: string): Settings {
+const settingsCache = new WeakMap<Core, Map<string, DeepReadonly<Settings>>>();
+
+export function cachedSettings(core: Core, userId: string): DeepReadonly<Settings> {
   let perUser = settingsCache.get(core);
   if (perUser === undefined) {
     perUser = new Map();
@@ -105,7 +112,7 @@ export interface SettingsPatchOptions {
 }
 
 export interface SettingsService {
-  get(ctx: Ctx): Settings;
+  get(ctx: Ctx): DeepReadonly<Settings>;
   prepare(ctx: Ctx, input: SettingsPatch): { patch: SettingsPatch; reauthenticate: boolean };
   patch(ctx: Ctx, input: SettingsPatch, options?: SettingsPatchOptions): Settings;
 }
@@ -143,7 +150,7 @@ export function createSettingsService(core: Core): SettingsService {
     }
   }
 
-  function applyPatch(ctx: Ctx, current: Settings, input: SettingsPatch): Settings {
+  function applyPatch(ctx: Ctx, current: DeepReadonly<Settings>, input: SettingsPatch): Settings {
     const { backup: backupPatch, calendar: calendarPatch, ...simple } = input;
     const next: Settings = { ...current };
     if (simple.theme !== undefined) next.theme = simple.theme;

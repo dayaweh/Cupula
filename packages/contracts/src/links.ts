@@ -26,7 +26,6 @@ const metaSchema = z
     'Metadados grandes demais.',
   );
 
-/** `GET /links`: paginado por cursor, do mais antigo ao mais novo (`limit` padrão 50, teto 100). */
 export const linkListQuerySchema = z.strictObject({
   entityType: entityTypeSchema,
   entityId: idSchema,
@@ -50,7 +49,6 @@ export const linkSchema = z.object({
   sourceType: z.string(),
   sourceId: z.string(),
   targetType: z.string(),
-  /** Nulo em referência `[[ ]]` ainda não resolvida (seção 2.5). */
   targetId: idSchema.nullable(),
   relation: z.string(),
   meta: z.record(z.string(), z.unknown()).nullable(),

@@ -15,7 +15,6 @@ export type CalendarPalette = (typeof CALENDAR_PALETTES)[number];
 
 export const calendarPaletteSchema = z.enum(CALENDAR_PALETTES);
 
-/** Quem manda no registro: o app (`local`) ou o Google (fase 3, 2.15). */
 export const AGENDA_ORIGINS = ['local', 'google'] as const;
 export type AgendaOrigin = (typeof AGENDA_ORIGINS)[number];
 export const agendaOriginSchema = z.enum(AGENDA_ORIGINS);
@@ -25,7 +24,6 @@ const calendarNameSchema = singleLineText(LIMITS.calendarName);
 export const calendarCreateInputSchema = z.strictObject({
   name: calendarNameSchema,
   palette: calendarPaletteSchema,
-  /** No máximo um calendário padrão por usuário; o serviço desmarca o anterior. */
   isDefault: z.boolean().optional(),
 });
 export type CalendarCreateInput = z.infer<typeof calendarCreateInputSchema>;
@@ -40,7 +38,6 @@ export const calendarUpdateInputSchema = z
   .refine((value) => Object.keys(value).length > 0, 'Informe ao menos um campo.');
 export type CalendarUpdateInput = z.infer<typeof calendarUpdateInputSchema>;
 
-/** `PUT /calendars/order`: todos os calendários vivos, na nova ordem, cada um uma vez. */
 export const calendarOrderInputSchema = z.strictObject({
   ids: z
     .array(idSchema)
@@ -50,7 +47,6 @@ export const calendarOrderInputSchema = z.strictObject({
 });
 export type CalendarOrderInput = z.infer<typeof calendarOrderInputSchema>;
 
-/** Calendário como a API devolve (`CalendarSummary`, 5.2). */
 export const calendarSchema = z.object({
   id: idSchema,
   name: z.string(),
@@ -59,7 +55,6 @@ export const calendarSchema = z.object({
   isVisible: z.boolean(),
   isDefault: z.boolean(),
   origin: agendaOriginSchema,
-  /** Preenchido só depois da fase 3. */
   googleCalendarId: z.string().nullable(),
   createdAt: timestampSchema,
   updatedAt: timestampSchema,
@@ -67,13 +62,11 @@ export const calendarSchema = z.object({
 export type Calendar = z.infer<typeof calendarSchema>;
 export type CalendarSummary = Calendar;
 
-/** `GET /calendars`: lista curta, sem paginação; o serviço recusa acima do teto. */
 export const calendarListSchema = z.object({
   items: z.array(calendarSchema).max(LIMITS.calendars),
 });
 export type CalendarList = z.infer<typeof calendarListSchema>;
 
-/** `DELETE /calendars/:id`: quantos eventos vivos há (o serviço recusa acima de zero). */
 export const calendarDeleteResultSchema = z.object({
   ok: z.literal(true),
   events: z.int().min(0),

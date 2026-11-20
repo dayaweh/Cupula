@@ -13,6 +13,7 @@ import {
   or,
   sql,
 } from 'drizzle-orm';
+import type { SQL } from 'drizzle-orm';
 import {
   AGENDA_LIMITS,
   LIMITS,
@@ -229,12 +230,12 @@ function readAggregates(
   const rows = db
     .select({
       projectId: tasks.projectId,
-      open: sqlCount(`"status" = 'open'`),
-      done: sqlCount(`"status" = 'done'`),
-      cancelled: sqlCount(`"status" = 'cancelled'`),
-      recurring: sqlCount(`"rrule" is not null`),
-      countable: sqlCount(`"status" <> 'cancelled' and "rrule" is null`),
-      countableDone: sqlCount(`"status" = 'done' and "rrule" is null`),
+      open: sqlCount(sql`${tasks.status} = 'open'`),
+      done: sqlCount(sql`${tasks.status} = 'done'`),
+      cancelled: sqlCount(sql`${tasks.status} = 'cancelled'`),
+      recurring: sqlCount(sql`${tasks.rrule} is not null`),
+      countable: sqlCount(sql`${tasks.status} <> 'cancelled' and ${tasks.rrule} is null`),
+      countableDone: sqlCount(sql`${tasks.status} = 'done' and ${tasks.rrule} is null`),
     })
     .from(tasks)
     .where(
@@ -262,8 +263,8 @@ function readAggregates(
   return result;
 }
 
-function sqlCount(condition: string) {
-  return sql<number>`sum(case when ${sql.raw(condition)} then 1 else 0 end)`;
+function sqlCount(condition: SQL): SQL<number> {
+  return sql<number>`sum(case when ${condition} then 1 else 0 end)`;
 }
 
 function readMilestoneCounts(

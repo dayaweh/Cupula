@@ -26,10 +26,8 @@ import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
 import { NotFoundError, ValidationError } from '../errors.ts';
 import { defaultRecurrenceLimits, nextAfter, parseAndCanonicalize } from '../recurrence.ts';
-import type { SeriesInput } from '../recurrence.ts';
+import type { NextSeriesInput } from '../recurrence.ts';
 import { userTimeZone } from './settings.ts';
-
-const MINUTE_MS = 60_000;
 
 export type ReminderItemType =
   'event' | 'task' | 'routine' | 'habit' | 'finance' | 'project' | 'project_milestone';
@@ -505,9 +503,8 @@ export function createRemindersService(core: Core): RemindersService {
             if (row.rrule !== null) {
               try {
                 const anchor = row.occurrenceAt ?? row.dueAt;
-                const series: SeriesInput = {
+                const series: NextSeriesInput = {
                   startAt: anchor,
-                  endAt: anchor + MINUTE_MS,
                   allDay: false,
                   timeZone,
                   rrule: row.rrule,

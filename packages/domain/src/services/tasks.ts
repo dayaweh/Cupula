@@ -58,7 +58,7 @@ import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '.
 import { assertBelowLimit, toJsonObject } from '../registry.ts';
 import type { UndoHandler } from '../registry.ts';
 import { defaultRecurrenceLimits, nextAfter, parseAndCanonicalize } from '../recurrence.ts';
-import type { Occurrence, SeriesInput } from '../recurrence.ts';
+import type { NextSeriesInput, Occurrence } from '../recurrence.ts';
 import {
   createValues as createEventValues,
   findEventRow,
@@ -98,8 +98,6 @@ const MILESTONE_WITHOUT_PROJECT_MESSAGE = 'Marco só existe com projeto.';
 const DESTINATION_OWNER_MESSAGE = 'O dono da tarefa não participa da cúpula de destino.';
 
 export const TASK_MOVE_TYPE = 'task_move';
-
-const MINUTE_MS = 60_000;
 
 function taskRowAnyOwner(db: CupulaDatabase, id: string): TaskRow | undefined {
   return db.select().from(tasks).where(eq(tasks.id, id)).get();
@@ -750,21 +748,17 @@ export function createTasksService(core: Core): TasksService {
     return parseAndCanonicalize(rule, defaultRecurrenceLimits(ctx.now()));
   }
 
-  function seriesOf(row: TaskRow, timeZone: string): SeriesInput {
+  function seriesOf(row: TaskRow, timeZone: string): NextSeriesInput {
     if (row.dueDate !== null) {
-      const startAt = dayStartMs(row.dueDate, timeZone);
       return {
-        startAt,
-        endAt: startAt + 24 * 60 * 60 * 1_000,
+        startAt: dayStartMs(row.dueDate, timeZone),
         allDay: true,
         timeZone,
         rrule: row.rrule,
       };
     }
-    const startAt = row.dueAt ?? 0;
     return {
-      startAt,
-      endAt: startAt + MINUTE_MS,
+      startAt: row.dueAt ?? 0,
       allDay: false,
       timeZone,
       rrule: row.rrule,

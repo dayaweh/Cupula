@@ -498,6 +498,24 @@ describe('próxima ocorrência (parte de S15)', () => {
     expect(nextAfter(series, series.startAt - 1, LIMITS)?.startAt).toBe(series.startAt);
     expect(nextAfter(series, series.startAt, LIMITS)).toBeNull();
   });
+
+  it('regra que repete não exige endAt', () => {
+    const series = timedSeries('FREQ=DAILY');
+    const withoutEnd = {
+      startAt: series.startAt,
+      allDay: series.allDay,
+      timeZone: series.timeZone,
+      rrule: series.rrule,
+    };
+    expect(nextAfter(withoutEnd, series.startAt, LIMITS)?.startAt).toBe(Date.UTC(2026, 10, 16, 12));
+  });
+
+  it('endAt informado continua conferido', () => {
+    const series = timedSeries('FREQ=DAILY');
+    expect(() => nextAfter({ ...series, endAt: series.startAt }, 0, LIMITS)).toThrow(
+      ValidationError,
+    );
+  });
 });
 
 describe('divisão de série: splitRule (2.10)', () => {
