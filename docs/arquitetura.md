@@ -879,6 +879,212 @@ Onde os dois divergem, vale o código (e o registro):
 - **Leitor de tela real, larguras intermediárias (768–1024 px), Firefox/Edge/Safari** não foram medidos; o QA cobriu 1280 e 360 px no Chrome, claro e escuro.
 - **A automação e2e de Finanças e as baselines visuais** não fazem parte desta documentação; o critério de pronto foi percorrido no QA manual.
 
+## Projetos (fase 6)
+
+Contrato em `docs/contratos/fase-6.md` (perguntas 1 a 7 decididas pelo dono em 19/11/2026); segurança em `docs/seguranca/fase-6.md`; QA em `docs/qa/fase-6.md`; números em `docs/medicoes/fase-6.md`; os achados de revisão de código registrados nos commits são `f210155` (R1) e `d6a15d3` (CR2). As decisões estruturais estão em `docs/adr/0014-cupulas-e-projetos.md`, que estende o caminho para multiusuário do ADR 0006. **Zero dependência nova**: o arrastar usa o `@fullcalendar/interaction` 6.1.22 já instalado desde a fase 2, os indicadores são os gráficos da fase 4 e nenhuma rota ou tela fala com o banco (`package.json` e `package-lock.json` sem mudança em toda a fase). A CSP continua exatamente a da fase 5.
+
+### Cúpula: espaço com dono, membros e papéis
+
+`cupolas` é o espaço onde projetos moram. Toda pessoa tem uma **cúpula pessoal** (`is_personal = 1`), privada, com o dono em `cupolas.user_id` e a linha `owner` em `cupola_members`; ela nasce na migração `0013` para o usuário existente, no `setup` para usuário novo e por `ensurePersonal` (o `seedPersonalCupola`, com `not exists`, é idempotente) quando a base restaurada vem sem ela. As outras cúpulas ("Casa", "Família") são criadas pelo dono. Nesta fase só projetos (com tarefas, marcos e a nota ligada) moram numa cúpula; finanças, diário, hábitos e metas continuam pessoais.
+
+`cupola_members` guarda o papel de cada pessoa, inclusive o do dono, com único parcial `(cupola_id, user_id)`, índice por `(user_id, cupola_id)` e **um** `owner` vivo por cúpula (`cupola_members_owner_uq`). O papel vale para a cúpula inteira, não por projeto:
+
+| Papel    | Lê cúpula, projetos, tarefas, marcos, status e agenda | Cria/edita projeto, status, tarefa e marco | Apaga projeto e status, renomeia/apaga cúpula e mexe em membros | Nota ligada e área da vida                               |
+| -------- | ----------------------------------------------------- | ------------------------------------------ | --------------------------------------------------------------- | -------------------------------------------------------- |
+| `viewer` | sim                                                   | 403                                        | 403                                                             | lê a nota; associa a própria área                        |
+| `editor` | sim                                                   | sim                                        | 403                                                             | lê e edita a nota; associa a própria área                |
+| `owner`  | sim                                                   | sim                                        | sim                                                             | lê, edita, apaga/restaura a nota; associa a própria área |
+
+- **Papel aplicado no domínio.** `projects/roles.ts` tem `ROLE_RANK`, `canRead`, `canEdit`, `canOwn` e `assertRole` (403 tipado); `ProjectsService.resolveAccess`/`requireCupola` são o caminho único de projeto, status, marco, tarefa, agenda e overview, e `task-blocks.ts` repete a conferência com `resolveProjectAccess` para tarefa e bloco. Não-membro recebe **404** (não confirma existência), membro abaixo do mínimo recebe **403**, e a cúpula pessoal do dono é sempre `owner`, mesmo que a linha de membro falte.
+- **Editor não apaga.** Apagar projeto desliga tarefas e marcos, e apagar status move projetos de todo mundo; as duas operações de consequência coletiva ficam com o `owner`, e o editor cuida do conteúdo do dia a dia. O `owner` não pode ser removido nem rebaixado, e a cúpula pessoal não aceita membro nem exclusão.
+- **Preparada para multiusuário, sem compartilhamento real.** Não há conta, e-mail, convite nem chave por usuário: a cúpula nasce como espaço no banco mesmo com um usuário só. `addMember`, `setRole` e `removeMember` existem no domínio e são testados com **usuário sintético no mesmo banco** (`users` + `cupola_members`, sem sessão de navegador); a tela mostra os membros em leitura e avisa que o compartilhamento real chega na fase de multiusuário. Remover membro move para "Avulsas" as tarefas que ele criou nos projetos da cúpula, apaga as linhas de área dele, tira o acesso à nota e aos projetos (404) e **mantém a nota na cúpula** para os demais.
+- **Sem mover projeto entre cúpulas** nesta fase: o status é da cúpula e mover exigiria remapear status por tipo. O projeto nasce na cúpula escolhida e fica nela; a mudança entra na fase de multiusuário, com desfazer.
+
+### Status por tipo, quadro, lista e arquivo
+
+`project_statuses` é por cúpula e nasce com seis linhas: Ideia e Planejado (`not_started`), Em andamento (`active`), Pausado (`paused`), Concluído (`done`) e Cancelado (`cancelled`), em `projects/status.ts`. O **tipo é fixo**: `PATCH` muda nome e paleta, nunca o tipo; `PUT /projects/statuses/order` grava as posições numa transação só.
+
+- **Quadro**: uma coluna por status na ordem de `position`, menos os de tipo `cancelled`. Projetos concluídos continuam na coluna "Concluído"; cancelados saem do quadro e vão para o **arquivo**, com "Reabrir" para um status aberto.
+- **Lista e filtros**: a lista é agrupada por tipo na ordem `not_started`, `active`, `paused`, `done`; o filtro de status é por **tipo** (cinco opções), nunca pelo nome que a pessoa deu, e combina com área, prazo e busca. A Início considera "projetos ativos" só os de tipo `active`; calendário e metas também perguntam ao tipo.
+- **`closed_at`**: derivado, não aceito na entrada. Entrar em `done`/`cancelled` grava o instante (sem reiniciar ao trocar entre fechados) e sair limpa; é o corte da meta e a ordem do arquivo (`closedAtFor`).
+- **Padrão e exclusão**: projeto sem `status_id` usa o primeiro `not_started` por posição (ou o primeiro status). Apagar status com projeto exige `moveTo` da mesma cúpula, recalcula `closed_at` dos projetos na mesma transação e recusa apagar o último; sem projeto, apaga direto. Nome é único na cúpula sem diferenciar maiúsculas.
+- **O quadro agrega no banco.** Os contadores e o progresso de cada card saem de um `GROUP BY` em `tasks` no `tasks_project_order_idx`, uma leitura por consulta, sem carregar tarefas; 100 projetos com 25 000 tarefas custam ~50–80 ms no p95.
+
+### Progresso: automático por tarefa, manual só sem contável
+
+`projects/progress.ts` é puro e é a única regra; a tela nunca soma tarefas:
+
+- **Contável** = tarefa de primeiro nível, viva, com status diferente de `cancelled` e sem `rrule`. Cancelada, subtarefa e recorrente ficam fora do numerador e do denominador; recorrente aparece com selo e alimenta só a meta (2.8).
+- **Percentual** = `round(feitas / total × 100)`, com `done` e `total` na saída; sem tarefa contável, vale o `manual_progress` (inteiro 0–100) e o modo é `manual`, ou `empty` quando também não há manual.
+- **Manual só sem contável**: com tarefa contável, a API recusa `manualProgress` com `400` em vez de ignorar; quando a primeira tarefa contável entra, o serviço limpa o manual na mesma transação, e quando a última sai o controle volta.
+- **Saída e atraso**: `progress: { percent, mode, done, total }` mais `tasksOpen`, `tasksDone`, `tasksCancelled`, `tasksRecurring` e `milestoneCount`; `isOverdue` é `due_day < hoje` no fuso do usuário e status fora de `done`/`cancelled`, sempre com ícone e texto, nunca só cor.
+- **Status não altera o percentual**: um projeto concluído com 60 % de tarefas mostra 60 % e o status; são informações diferentes.
+
+### Tarefas de projeto e blocos de tempo locais
+
+`tasks.project_id` deixa de ser texto sem FK e ganha `milestone_id`; a tarefa continua a mesma linha da fase 2, com prazo, prioridade, recorrência, subtarefas, tags, nota e histórico. Não nasce um segundo modelo.
+
+- **Grupo e ordem**: `position` continua sendo a ordem, e o grupo de irmãos passa a ser `(parent_id, project_id, milestone_id)`, servido por `tasks_project_order_idx`. `POST /tasks/:id/move` aceita `milestoneId` e `beforeId` do grupo de destino, faz a troca e a posição numa escrita só e guarda a ordem antiga e a nova no retrato do desfazer. Tarefa avulsa mantém o grupo antigo e nada muda para quem não usa projeto.
+- **Permissão e alcance**: `owner`/`editor` criam, editam, concluem, reordenam e apagam; `viewer` só lê. Subtarefa não recebe projeto nem marco (o pai é a unidade), e `milestoneId` de outro projeto responde 404. "Hoje" e o calendário continuam **pessoais** (`scoped(user_id)`): a tarefa de outro membro aparece no projeto e na visão Tarefas, mas não invade a agenda de quem não a criou.
+- **Visão Tarefas**: `/projetos/tarefas` (e `GET /projects/tasks`) mostra todas as tarefas que a pessoa pode ver, agrupadas por projeto e pela seção "Avulsas" no fim, paginada por cursor `(avulsas, projeto, posição, id)`. `/calendario/tarefas` deixou de ser tela e redireciona no cliente, preservando `tarefa` e `dia`.
+- **Marco**: `project_milestones` tem nome e data, não tem "concluído" próprio; é marcador de calendário e agrupador. Apagar marco devolve as tarefas para "Sem marco" na mesma transação, com o vínculo e a posição no retrato.
+
+**Bloco de tempo.** Arrastar uma tarefa do painel "Tarefas para agendar" (ou "Agendar bloco…") cria um **evento local** ligado à tarefa, por `task-blocks.ts`:
+
+- `events.task_id` (FK) e `events.task_occurrence_at` só são preenchidos pela rota de bloco; `POST /events` genérico não aceita `taskId`.
+- O calendário **precisa ser local**: usa o padrão da pessoa se for local, senão o primeiro local, senão cria "Pessoal". `assertBlockShape` recusa calendário do Google, dia inteiro, `rrule` e duração fora de 5–480 min no mesmo dia local, em toda edição.
+- **Nada vai ao Google**: o motor de envio retorna antes de enfileirar quando `events.task_id` existe (defesa em profundidade), e o teste roda a jornada inteira contra o servidor falso com zero requisição ao Calendar.
+- **Ciclo**: concluir a tarefa mantém o bloco (a agenda o marca como concluído); apagar a tarefa exclui os blocos na mesma transação e o desfazer devolve os dois; apagar o bloco deixa a tarefa; apagar o projeto manda as tarefas para "Avulsas" e os blocos seguem ligados a elas.
+
+### Calendário: fonte `projects` e tarefa com a cor do projeto
+
+`agenda/providers/projects.ts` é a fonte nova `projects` do feed: um item de dia inteiro por **prazo final** e por **marco** de projeto vivo, exceto status `cancelled`. O título do prazo é o nome do projeto e o do marco é `Projeto · Marco`; `kind = 'project'`, `icon = 'folder-kanban'`, `palette` = paleta do projeto e `meta = { projectId, projectName, milestoneId?, projectItem: 'deadline' | 'milestone' }`. O `id` distingue prazo e marco no mesmo dia, e o clique abre `/projetos/<id>` (o marco rola até ele).
+
+O provedor de tarefas passa a juntar o projeto: a ocorrência usa a **paleta do projeto** em vez do `orange` fixo e o `meta` ganha `projectId`, `projectName` e `projectPalette`; o chip mostra o nome do projeto em texto. A fonte "Projetos" entra em `hiddenSources`, ligada por padrão, e esconder a fonte esconde só os marcadores, não as tarefas. `AGENDA_SOURCE_IDS` sobe para 7, `AGENDA_KINDS` para 7 (`project`) e `AGENDA_ICONS` para 6 (`folder-kanban`).
+
+### Meta de projeto (fonte `project`, registro do ADR 0012)
+
+A fase 4 deixou o registro de fontes aberto; a fase 6 acrescenta a fonte **`project`** em `goals/sources.ts` sem mudar rota, tela nem cálculo de `goals/progress.ts`. `goals.project_id` é FK e a meta de projeto só pode ser `numeric`, com unidade fixa **"tarefas"**, e `projectId` obrigatório e acessível ao dono da meta; a meta é pessoal mesmo quando o projeto está numa cúpula compartilhada.
+
+- **Valor atual** = `start_value` + número de **conclusões registradas** em `task_completions` das tarefas de primeiro nível do projeto, vivas e não canceladas, com dia local entre `start_day` e hoje (ou `closed_at`, se o projeto fechou). Cada ocorrência de recorrente conta; subtarefa e tarefa cancelada não.
+- **Série** = acumulado por dia de conclusão, no fuso do usuário, começando em `start_value` (`projects/goal-source.ts`).
+- **Projeto concluído** continua contando até `closed_at`; **cancelado** congela no `closed_at` e marca `projectCancelled`; **apagado ou fora do acesso** devolve `projectRemoved` e a tela oferece converter para manual, como o "hábito removido" da fase 4.
+- **Leitura em lote**: `readMany` resolve todas as metas com uma consulta de conclusões que já traz o projeto e aplica a régua da 2.8, sem N+1 e sem ler as tarefas dos projetos (medição 5.4).
+- **Poda**: `agenda.prune` deixa de apagar conclusões de tarefas de projetos com meta viva de fonte `project`; sem isso uma meta de três anos perderia as primeiras conclusões. Reabrir a tarefa não apaga a conclusão histórica, então a meta não recua enquanto o progresso do projeto recua — são métricas diferentes de propósito.
+
+### Nota de cúpula: `page-access.ts` como resolvedor único
+
+`pages.cupola_id` (coluna nova, nula por padrão) separa as duas classes de página na mesma tabela. `page-access.ts` é a **única** porta de entrada de `pages`, `pages-content`, `page-versions`, `page-links`, `note-databases`, `links`, `files`, `tags` e busca:
+
+- **Página pessoal** (`cupola_id = null`): só `pages.user_id` entra; qualquer outro usuário recebe 404, como na fase 1.
+- **Nota de cúpula** (`cupola_id` preenchido): o papel vem de `cupola_members`. Qualquer membro lê (`viewer` inclusive); `editor`/`owner` escrevem conteúdo, metadados, versões, anexos, capa e tags; só o `owner` move para a lixeira, restaura e apaga de vez. Não-membro e membro removido recebem **404**; membro sem papel para a escrita, **403**. O criador da página não tem privilégio extra: quem manda é o papel na cúpula.
+- **Dono dos dados × ator**: `dataOwnerId` é sempre `pages.user_id`, e as linhas filhas (`page_contents`, `page_versions`, `note_db_fields`, `note_db_rows`, `attachments`, `taggings`, `links`) continuam gravadas e lidas com esse `user_id`, nunca com o do membro que editou. Arquivo enviado com `pageId` também nasce com `dataOwnerId`; o ator fica na atividade. É isso que mantém os índices e o isolamento da fase 1 intactos.
+- **Listas e vínculos**: árvore, favoritos, recentes, caixa de entrada, lixeira e grafo filtram `cupola_id is null`, então a nota de cúpula não aparece na árvore pessoal de ninguém. `[[ ]]` de nota de cúpula resolve só outras notas da mesma cúpula, e o autocomplete usa `GET /pages/link-targets?cupolaId=`; não há vínculo entre nota pessoal e nota de cúpula nesta fase. Mover a nota é recusado (ela é plana, `parent_id` nulo) e favorito/fixado/caixa de entrada são só pessoais.
+- **Ligação com o projeto**: vincular é ato de `editor`/`owner`, escolhe uma página pessoal **sem subpáginas** que ainda não seja nota de outro projeto, grava `cupola_id`, solta `parent_id` e sobe a revisão; `projects_page_uq` garante um projeto por nota. Desvincular ou apagar o projeto devolve a página ao estado pessoal sem apagar conteúdo, versões, anexos ou links; o desfazer do projeto religa, e se a nota já foi ligada a outro projeto nesse meio-tempo o desfazer responde 409.
+- **Lixeira e purga**: `trash`/`restore`/`purge` de nota de cúpula exigem `owner`; o projeto mostra "nota na lixeira". `purge` desliga `projects.page_id` na mesma transação, inclusive nos projetos excluídos logicamente, e apaga conteúdo, versões, anexos, tags, links e arquivos órfãos; esvaziar a lixeira pessoal não toca em nota de cúpula.
+- **O que a auditoria fechou**: blocos de banco de dados da nota, `/links` genérico, o atalho do próprio dono em `files`, o índice de busca e a pendência de `[[ ]]`/backlinks passaram todos pelo resolvedor com o papel da cúpula (SEG-6-01 a 04 e 07), e o teste com usuário sintético cobre `viewer`, removido e editor que não é dono dos dados.
+
+### Sino de prazo e marco
+
+O horizonte de lembretes ganhou os itens `project` (prazo final) e `project_milestone` (marco), às **09:00 locais um dia antes**, por projeto vivo e status fora de `done`/`cancelled`; `REMINDER_SOURCES` ganha `project`. `projects.remind_enabled` desliga o sino do prazo **e** dos marcos. Mudar prazo ou marco, fechar o projeto, desligar os avisos, apagar o projeto ou o marco limpa as pendências de **todos** os membros (`clearPendingForItemEverywhere`), inclusive as vencidas, porque item apagado ou fechado não dispara; remover membro limpa as pendências dele nos projetos e marcos da cúpula (`clearPendingForUserItem`). O horizonte continua sem ler item apagado — só não sobra pendência para reconciliar (SEG-6-06).
+
+### Desfazer com revalidação do destino
+
+Todo retrato novo entra por `assertUndoDestination` (`entities.ts`), chamado pelo caminho comum de `activity.ts` **antes** de qualquer restauração. Ele revalida o papel atual do ator e o destino do retrato, e qualquer divergência responde o **409** do desfazer sem restaurar nada:
+
+- cada retrato resolve a cúpula de destino e exige o papel da operação original (`owner` em projeto, status, cúpula e remoção de membro; `editor` em marco e nota; `viewer` na área própria);
+- cúpula apagada e status/projeto que sumiu são conflito — não se devolve projeto nem nota para uma cúpula morta;
+- `project_delete` só reata a tarefa que continua em "Avulsas" (ou no mesmo projeto) e com o vínculo do retrato; tarefa movida para um projeto de **outra** cúpula responde 409 e não é arrancada de lá;
+- o marco só recebe de volta a tarefa que está em "Sem marco" (ou já no marco) do mesmo projeto, e a nota religada a outra cúpula já era conflito desde a fase 6.
+
+Os três casos que a auditoria reproduziu (membro removido desfazendo marco, tarefa de outra cúpula, cúpula apagada) viraram teste em `projects.test.ts`.
+
+### Limites e custo
+
+| Limite                         | Valor                                 | Resposta |
+| ------------------------------ | ------------------------------------- | -------- |
+| Cúpulas (incluindo a pessoal)  | 20                                    | `409`    |
+| Membros por cúpula             | 20                                    | `409`    |
+| Status por cúpula              | 50                                    | `409`    |
+| Projetos / projetos por cúpula | 200 / 100                             | `409`    |
+| Marcos por projeto             | 50                                    | `409`    |
+| Tarefas de primeiro nível      | 1 000 por projeto (50 000 no cofre)   | `409`    |
+| Área da vida                   | uma por membro e projeto              | —        |
+| Nota                           | uma por projeto e um projeto por nota | `409`    |
+| Agenda do projeto              | 62 dias                               | `400`    |
+| Lista de tarefas por página    | 100 (cursor)                          | `400`    |
+
+Estourar teto responde `409`, como nas fases 4 e 5; janela fora da faixa responde `400` de validação. O quadro e a lista leem agregados por `GROUP BY` no índice de projeto, sem carregar tarefas; `overview` faz poucas consultas por cúpula, não por projeto; a visão Tarefas pagina por cursor estável e corta no teto; a agenda do projeto corta em 1 000 itens e 62 dias. `GET /projects/tasks` é a única lista grande que pagina; quadro, lista, arquivo, status e membros são curtos por teto (200/200/50/20) e vêm inteiros.
+
+### Migração 0013
+
+`packages/db/drizzle/0013_projects.sql` cria `cupolas`, `cupola_members`, `project_statuses`, `projects`, `project_milestones` e `project_member_areas` com os `CHECK` das listas fechadas e os índices parciais do contrato — `cupolas_personal_uq`, `cupola_members_owner_uq`, `project_statuses_name_uq (… COLLATE NOCASE)`, `projects_page_uq`, `project_member_areas_uq`, entre outros. Depois:
+
+1. **Backfill da cúpula pessoal**: para cada usuário vivo, uma cúpula "Pessoal", a linha `owner` e os seis status padrão, com ids UUIDv7 gerados no SQL e `not exists`, então rodar a migração de novo não duplica.
+2. **Reconstrução de `tasks`**: a tabela nova ganha as FKs de `project_id`/`milestone_id`; `task_completions` é guardada em tabela temporária, a cópia roda com `PRAGMA defer_foreign_keys = ON` (a auto-FK de `parent_id` permite subtarefa antes do pai) e as conclusões voltam intactas. Nenhuma tarefa, subtarefa, conclusão ou `revision` muda.
+3. **`events` e `pages`**: `ALTER TABLE` de `task_id`/`task_occurrence_at` e de `pages.cupola_id` (FK nula é aceita, sem reconstrução), com `events_task_idx` e `pages_cupola_idx`.
+4. **Reconstrução de `goals`**: o `CHECK` de `source` da `0011` fecha em `('manual','habit','finance')`, então a tabela é refeita no mesmo vaivém da `0011`, agora levando também `goal_checkins`, `goal_milestones` e **`goal_finance_accounts`** em tabelas temporárias, com ids, revisões e FKs intactos; as metas antigas ficam com `project_id` nulo.
+
+`migrate.test.ts` aplica `0013` sobre um banco `0012` com dados de todas as áreas (tarefa com subtarefa, recorrente e conclusões; evento local e do Google; rotinas; notas com documento, versões, anexos, capa, tags e `[[ ]]`; metas `manual`, `habit` e `finance` com check-ins, marcos e contas; finanças) e confere contagens, ids, revisões, FKs, `pages.cupola_id` nulo nas páginas antigas e `tasks.project_id` nulo. `export.test.ts` confere que as tabelas novas e os filhos das páginas saem no `data.json` e voltam na importação, e que `ensurePersonal` repetido não duplica cúpula nem status.
+
+### API e fiação do servidor
+
+`apps/server/src/routes/projects.ts` e `cupolas.ts`, registrados em `app.ts`; os acréscimos ficam em `tasks.ts`, `events.ts`, `agenda.ts`, `goals.ts`, `pages.ts`, `page-versions.ts`, `page-links.ts`, `page-export.ts`, `files.ts`, `note-databases.ts` e nas rotas genéricas de `links`/tags. Nenhuma rota fala com banco: todas chamam o serviço, que confere a cúpula, `baseRevision` (409 com `details.currentRevision`) e responde 404 para id de quem não é membro.
+
+| Área          | Rotas                                                                                                                                                                 |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cúpulas       | `GET/POST /cupolas`, `GET/PATCH/DELETE /cupolas/:id`, `GET /cupolas/:id/members`, `PATCH/DELETE /cupolas/:id/members/:userId`                                         |
+| Status        | `GET /projects/statuses?cupolaId=`, `POST /projects/statuses`, `PATCH/DELETE /projects/statuses/:id?moveTo=`, `PUT /projects/statuses/order`                          |
+| Projetos      | `GET/POST /projects`, `GET/PATCH/DELETE /projects/:id`, `PUT /projects/:id/area`, `GET /projects/overview`                                                            |
+| Tarefas       | `GET /projects/tasks?cupolaId=&projectId=&statusKind=&areaId=&due=&cursor=&limit=`, `GET /projects/:id/tasks`, `POST /tasks/:id/move` e `POST /tasks/:id/time-blocks` |
+| Marcos/agenda | `POST /projects/:id/milestones`, `PATCH/DELETE /projects/:id/milestones/:milestoneId`, `GET /projects/:id/agenda?from=&to=`                                           |
+
+As rotas estáticas (`/projects/statuses`, `/projects/statuses/order`, `/projects/overview` e `/projects/tasks`) entram antes de `/projects/:id`, como `/tasks/today` na fase 2. `cupolaId` ausente vale a **cúpula pessoal** em `/projects` e `/projects/statuses`; em `/projects/tasks` vale todas as cúpulas acessíveis; `/projects/overview` sempre varre todas, porque alimenta a Início. Sem `POST /cupolas/:id/members`: convite real não entra nesta fase; as rotas de papel existem para o dia em que houver membro e para a fase de multiusuário.
+
+Os contratos são `packages/contracts/src/{projects,cupolas}.ts`, com listas fechadas (`PROJECT_STATUS_KINDS`, `PROJECT_PRIORITIES`, `PROJECT_VIEWS`, `PROJECT_DUE_FILTERS`, `CUPOLA_ROLES`, `PROJECT_PALETTES`) e tetos em `LIMITS`; os acréscimos vão em `tasks.ts` (`projectId`, `milestoneId`), `events.ts` (`taskId`/`taskOccurrenceAt` só na saída), `goals.ts` (`projectId` e as flags), `agenda.ts` (fonte, `kind` e `meta` de projeto), `reminders.ts` (`project`), `settings.ts` (`projects` em `hiddenSources`), `notes.ts` (`cupolaId` e `myRole`; `notePrivate` sai) e `common.ts`. Nenhum campo calculado (progresso, contadores, `isOverdue`, `closedAt`, papel, `revision` de saída) é aceito na entrada: os schemas são `strictObject`, e o teste de rota manda os calculados esperar `400`. No front, `apps/web/src/api/{projects,cupolas}.ts` e os hooks usam `['projects']`, `['projects', cupolaId, view, filtros]`, `['projects', id]`, `['projects', id, 'tasks']`, `['projects', id, 'agenda', from, to]`, `['projects', 'overview']`, `['project-statuses', cupolaId]`, `['cupolas']` e `['cupolas', id, 'members']`, e escrita de tarefa invalida `['projects']`, `['agenda']`, `['goals']` e `['search']`.
+
+**A tela nunca recalcula.** Progresso, contadores de tarefas, atraso, tipo do status, próximo prazo, cartão da Início e cada ocorrência da agenda chegam prontos do servidor; a tela formata, escolhe ícone e desenha a barra. A regra vale para o card do quadro, para o detalhe e para a Agenda do projeto, que consome `AgendaOccurrence` como o calendário.
+
+### Integração (I1–I11)
+
+| Id  | Como está no código                                                                                                                                                                                                |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| I1  | Tarefas do projeto no quadro, na lista e no progresso, com cancelada fora e recorrente à parte; subtarefa recusada no contrato e no serviço.                                                                       |
+| I2  | Fonte `projects` no feed (prazo e marco), tarefa com cor e nome do projeto, fonte liga/desliga em `hiddenSources` e nasce ligada.                                                                                  |
+| I3  | Arrastar tarefa cria bloco local ligado (`task-blocks.ts`), com o ciclo concluir/apagar da 2.7 e zero requisição ao Google.                                                                                        |
+| I4  | Fonte `project` no registro de metas (ADR 0012), com conclusões, série, congelamento no cancelamento, aviso de projeto removido e `readMany` em lote.                                                              |
+| I5  | Sino 1 dia antes do prazo e de cada marco, 09:00 locais, desligável por projeto; concluído/cancelado não avisa e a exclusão limpa os pendentes de todos os membros.                                                |
+| I6  | `GET /projects/overview` alimenta o cartão "Projetos" da Início com até 3 projetos ativos e os próximos prazos/marcos de 30 dias; escondido quando não há nada.                                                    |
+| I7  | `project_member_areas` guarda a área de cada membro; card, detalhe e filtro mostram só a de quem pediu, `PUT /projects/:id/area` grava só a linha do requester e apagar a área limpa só a dele.                    |
+| I8  | Busca acha projeto por nome/descrição e a paleta abre `/projetos/:id`; tarefa abre `/projetos/tarefas?tarefa=`.                                                                                                    |
+| I9  | Atividade e desfazer em toda escrita (cúpula, membro, status, projeto, marco, tarefa, bloco, nota e área), com tipos próprios e `assertUndoDestination` revalidando papel e destino.                               |
+| I10 | Exportação/backup levam as seis tabelas novas, `pages.cupola_id` e os filhos das páginas; a importação restaura, reindexa e confere dono e limites.                                                                |
+| I11 | Nota de projeto: `viewer` lê página, conteúdo, versões, backlinks, anexos, capa e `export.md`; `editor`/`owner` escrevem; não-membro e removido recebem 404; o `dataOwnerId` das linhas filhas é o dono dos dados. |
+
+**Nota na busca e internet.** O índice da nota fica no dono dos dados e o do projeto no criador; nesta fase, com um usuário real, todo projeto é dele e o Ctrl+K acha. Um membro sintético de cúpula compartilhada ainda não acha o projeto alheio — indexar por cúpula entra com o compartilhamento real (2.4), e é a mesma limitação das tarefas de outro membro.
+
+### Desempenho (números finais)
+
+Medição em `docs/medicoes/fase-6.md` (seção 7, depois das correções `24901e5`), cofre temporário com 200 projetos e 50 000 tarefas em duas cúpulas de 100, rotas por `app.request` (pilha real) e 200 leituras por variante:
+
+| Cenário                                          | Meta do contrato | Antes             | Final (rodada de referência) |
+| ------------------------------------------------ | ---------------- | ----------------- | ---------------------------- |
+| Quadro, 100 projetos e 25 000 tarefas por cúpula | p95 < 120 ms     | 63,24 / 55,98 ms  | **48,08 / 51,70 ms**         |
+| Detalhe e tarefas, 1 000 tarefas                 | p95 < 100 ms     | 8,15 + 55,36 ms   | **8,20 + 41,76 ms**          |
+| Agenda de 62 dias, fonte Projetos e blocos       | p95 < 80 ms      | 123,96 / 74,93 ms | **49,76 / 38,22 ms**         |
+| `readMany` de 50 metas de projeto                | p95 < 50 ms      | 79,41 ms          | **24,22 ms**                 |
+| Criar bloco de tempo                             | p95 < 50 ms      | 22,81 ms          | **14,24 ms**                 |
+
+As duas rodadas finais repetiram o veredito; a rodada 1 ficou em 56,01/80,35 ms no quadro, 7,43 + 55,57 ms no detalhe, 73,55/45,84 ms na agenda, 41,80 ms nas metas e 20,55 ms no bloco. **Consultas por chamada**: quadro 11 no serviço e 12 na rota; detalhe 9/10; tarefas 5/6; agenda do projeto 9/10; feed `projects,events` 7/8 (o feed com as sete fontes passou de 19/20 para 21/22); metas 5/6 (eram 6/7); bloco 17/18.
+
+**As causas corrigidas** (commit `24901e5`, medição seção 4):
+
+- **A agenda pagava a conversão de fuso item a item.** Cada marcador, tarefa de dia inteiro e marco resolvia o início e o fim do dia duas vezes, e `dayStartMs` chamava o `Intl` a cada vez. `agenda/day-bounds.ts` passou a resolver os limites de cada dia **uma vez por consulta** e memorizar por data; são 62 dias distintos em vez de ~2 000 conversões. O serviço da agenda do projeto caiu de 77,06 para 31,66 ms no p50.
+- **A fonte de tarefas não usava o índice da ordem.** O filtro `due_at` na janela **ou** `due_date` na janela impedia o uso de `tasks_order_idx` e varria as 50 000 tarefas. O provedor passou a consultar por faixa de `due_key` (com 2 dias de margem entre a meia-noite UTC e a local), em duas famílias (com hora e dia inteiro) com `.limit(budget.limit + 1)`, mais uma consulta mínima pelo sentinela da data impossível; o SQL caiu de 34–49 ms para 5–8 ms.
+- **A meta lia 13 100 tarefas para filtrar 590 conclusões.** A junção das conclusões já traz o projeto e já aplica a régua da 2.8; a leitura intermediária saiu e o dia local de cada conclusão é resolvido uma vez por linha, não uma vez por meta. Ficou 2× mais barata e com uma consulta a menos.
+- **Quadro, detalhe e bloco já estavam dentro da meta** e não foram tocados; os números se mantiveram com a variação da máquina. O quadro continua dominado pelo agregado de tarefas, não pelos projetos.
+
+### Divergências entre o contrato e o código
+
+Onde os dois divergem, vale o código (e o registro):
+
+- **A visão de `/projetos` é um caminho, não só `?vista=`.** O contrato 7.1 escreve `/projetos?cupula=&vista=quadro|lista|tarefas|arquivo`; o código registra `/projetos`, `/projetos/lista`, `/projetos/arquivo`, `/projetos/cupulas`, `/projetos/tarefas` e `/projetos/:projectId`, e a entrada `/projetos?vista=…` redireciona com `replace` para o caminho equivalente, preservando a query. O link antigo de `/calendario/tarefas` idem.
+- **Os filhos da nota só passaram inteiros pelo resolvedor depois da auditoria.** A 4.5 já prometia o papel em página, versão, anexo, capa, link e exportação; `note-databases`, o `/links` genérico, o atalho do dono em `files` e o índice de busca ficaram como estavam até `824d204`, e a pendência de `[[ ]]`/backlinks até a mesma correção (SEG-6-01 a 04 e 07).
+- **O desfazer ganhou uma barreira que o contrato não nomeia.** `assertUndoDestination` não existia na 4.5/6.7; ele nasceu do SEG-6-05 e vale para todo retrato novo (projeto, status, marco, área, cúpula e remoção de membro), respondendo 409 quando o papel ou o destino mudou.
+- **O horizonte não lê item apagado; a escrita limpa as pendências.** A 4.7 diz que editar, fechar ou apagar "limpa os pendentes do item"; o código faz isso para todos os membros na mesma transação (`clearPendingForItemEverywhere`), em vez de ensinar o horizonte a reconciliar item apagado (SEG-6-06).
+- **Os tetos respondem `409`**, como nas fases 4 e 5, inclusive os de projeto, status, membro, marco e tarefa; a lista de tarefas por cursor responde `400` quando o cursor é inválido.
+
+### Limitações conhecidas da fase 6
+
+- **A visão Tarefas está fora das metas do 9.5**: 71–97 ms no p95 para a primeira página e 87–105 ms para a segunda, porque a ordenação `(Avulsas, projeto, posição, id)` não tem índice que a sirva inteira. Um índice `(user_id, project_id, position, id)` parcial resolveria; ficou registrado para a próxima rodada.
+- **O cartão da Início (`GET /projects/overview`) custa 226–232 ms no p50** com 200 projetos e 1 000 marcos, porque compõe os agregados de cada cúpula. O contrato só o cita como integração (I6), não como meta de tempo; a correção seria a mesma do quadro, com um teto menor de projetos no cartão.
+- **O feed com as sete fontes orbita o teto de 80 ms** (63,68 ms na rodada 2 e 82,08 ms na rodada 1). O cenário da meta é a fonte Projetos com os blocos (38–46 ms); as próximas economias seriam ler `userTimeZone` uma vez por fonte e a expansão de recorrência dos eventos, nenhuma feita.
+- **O quadro com 200 projetos são duas chamadas**, porque `projectsPerCupola` é 100: uma chamada nunca cruza a cúpula, e o volume inteiro só aparece em duas chamadas em sequência (~115 ms cada).
+- **Multiusuário é de domínio, não de produto.** Não há conta, convite, chave por usuário, servidor nem sincronização; o isolamento é provado com usuário sintético no mesmo banco. Enquanto isso, o Ctrl+K de um membro não acha o projeto ou a nota de outro, e "Hoje" e o calendário continuam pessoais — decisões da 2.4.
+- **O QA no Chrome não cobriu** apagar o bloco e a tarefa ficar, recorrente/subtarefa/cancelada no progresso, lixeira/restauração/purga da nota, renomear/apagar cúpula, editar/remover membro pela tela, `[[ ]]` a partir de nota pessoal, a cadência real do horizonte por 24 h e o "zero requisição" ao Google (só o teste de integração prova). Os quatro achados do QA (QA-6-01 a 04) foram corrigidos em `52ca332` e conferidos numa instância nova da `verify-cupula`.
+- **Leitor de tela real, larguras intermediárias (768–1024 px), Firefox/Edge/Safari** não foram medidos; o QA cobriu 1280 e 360 px no Chrome, claro e escuro, com árvore ARIA.
+- **O relatório de revisão de código da fase 6 não está na árvore** (`docs/revisao/fase-6.md` não existe); os achados registrados são `R1` (`f210155`) e `CR2` (`d6a15d3`).
+
 ## Desenvolvimento
 
 - `npm run dev` sobe o servidor e o Vite; abra `http://cupula.localhost:5173`. O proxy reescreve `Host` para `cupula.localhost:<porta da API>` e só troca o `Origin` do próprio front.
