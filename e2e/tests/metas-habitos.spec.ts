@@ -4,6 +4,7 @@ import {
   apiCreate,
   apiGet,
   apiPut,
+  freezeClockAt,
   idFrom,
   isList,
   isRecord,
@@ -16,6 +17,9 @@ import {
 type Viewport = 'desktop' | 'mobile';
 
 const TIME_ZONE = 'America/Sao_Paulo';
+
+const AGENDA_FIXED_NOW = '2025-06-01T15:00:00.000Z';
+const AGENDA_FIXED_DAY = '2025-06-01';
 
 function addDays(day: string, amount: number): string {
   const parts = day.split('-');
@@ -450,8 +454,9 @@ function defineFlows(viewport: Viewport): void {
     test('mostra os hábitos na agenda conforme a fonte e abre o detalhe pelo item', async ({
       page,
     }) => {
-      const today = localDayInput();
-      const title = unique('Beber água na agenda', viewport);
+      await freezeClockAt(page, AGENDA_FIXED_NOW);
+      const today = AGENDA_FIXED_DAY;
+      const title = unique(`Beber água na agenda ${AGENDA_FIXED_DAY}`, viewport);
       const habitId = await ensureHabit(page, {
         title,
         kind: 'quantity',
