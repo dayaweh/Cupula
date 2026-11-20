@@ -247,4 +247,42 @@ describe('área da vida do projeto é de cada membro (fase 6, 2.2 e I7)', () => 
       handle.close();
     }
   });
+
+  it('o retrato ignora a associação de projeto apagado e o desfazer não a ressuscita', async () => {
+    env = await openVault();
+    const ctx = env.ctx;
+    const { activity, cupolas, lifeAreas, projects } = env.vault.services;
+    const handle = await rawHandle(env.dataDir);
+    try {
+      const area = lifeAreas.create(ctx, { name: 'Casa' });
+      const space = cupolas.create(ctx, { name: 'Família' });
+      const alive = projects.create(ctx, {
+        cupolaId: space.id,
+        name: 'Reforma viva',
+        palette: 'amber',
+      });
+      const doomed = projects.create(ctx, {
+        cupolaId: space.id,
+        name: 'Reforma apagada',
+        palette: 'blue',
+      });
+      projects.setArea(ctx, alive.id, area.id);
+      projects.setArea(ctx, doomed.id, area.id);
+      projects.remove(ctx, doomed.id);
+
+      lifeAreas.delete(ctx, area.id);
+      const entry = activity
+        .list(ctx, { limit: 20, entityType: 'life_area_delete', entityId: area.id })
+        .items.at(0);
+      expect(entry?.before).toMatchObject({
+        areaId: area.id,
+        projectAreas: [{ projectId: alive.id, lifeAreaId: area.id }],
+      });
+
+      activity.undo(ctx, entry?.id ?? '');
+      expect(projects.get(ctx, alive.id).lifeAreaId).toBe(area.id);
+    } finally {
+      handle.close();
+    }
+  });
 });

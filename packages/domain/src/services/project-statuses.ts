@@ -11,6 +11,7 @@ import {
   cupolaMembers,
   cupolas,
   newId,
+  projectMilestones,
   projectStatuses,
   projects,
   seedPersonalCupola,
@@ -30,6 +31,7 @@ import { closedAtFor } from '../projects/status.ts';
 import { assertRole } from '../projects/roles.ts';
 import { toJsonObject } from '../registry.ts';
 import type { UndoHandler } from '../registry.ts';
+import { createRemindersService } from './reminders.ts';
 
 /**
  * `ProjectStatusesService` (contrato da fase 6, seções 2.3, 4.3 e 6.2).
@@ -170,6 +172,7 @@ export interface ProjectStatusesService {
 
 export function createProjectStatusesService(core: Core): ProjectStatusesService {
   const { db } = core;
+  const reminders = createRemindersService(core);
 
   // O desfazer da ordem nasce com o serviço; os cinco retratos de `entities.ts` já existem e
   // nunca são registrados de novo.
@@ -407,6 +410,20 @@ export function createProjectStatusesService(core: Core): ProjectStatusesService
                 })
                 .where(eq(projects.id, project.id))
                 .run();
+              reminders.clearPendingForItemEverywhere('project', project.id);
+              const milestones = db
+                .select({ id: projectMilestones.id })
+                .from(projectMilestones)
+                .where(
+                  and(
+                    eq(projectMilestones.projectId, project.id),
+                    isNull(projectMilestones.deletedAt),
+                  ),
+                )
+                .all();
+              for (const milestone of milestones) {
+                reminders.clearPendingForItemEverywhere('project_milestone', milestone.id);
+              }
             }
           }
           db.update(projectStatuses).set(softDelete(now)).where(eq(projectStatuses.id, id)).run();

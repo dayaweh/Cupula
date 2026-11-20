@@ -13,6 +13,7 @@ import {
   lifeAreas,
   newId,
   projectMemberAreas,
+  projects,
   scoped,
   softDelete,
   touch,
@@ -187,7 +188,15 @@ function lifeAreaDeleteSnapshot(
       lifeAreaId: projectMemberAreas.lifeAreaId,
     })
     .from(projectMemberAreas)
-    .where(and(eq(projectMemberAreas.userId, userId), eq(projectMemberAreas.lifeAreaId, areaId)))
+    .innerJoin(projects, eq(projects.id, projectMemberAreas.projectId))
+    .where(
+      and(
+        eq(projectMemberAreas.userId, userId),
+        eq(projectMemberAreas.lifeAreaId, areaId),
+        isNull(projectMemberAreas.deletedAt),
+        isNull(projects.deletedAt),
+      ),
+    )
     .orderBy(asc(projectMemberAreas.projectId))
     .all();
   return { areaId, habitIds, goalIds, projectAreas, deleted: row.deletedAt !== null };

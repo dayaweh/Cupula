@@ -1246,7 +1246,6 @@ export function pruneAgendaHistory(
                   goals,
                   and(
                     eq(goals.projectId, tasks.projectId),
-                    eq(goals.userId, ctx.userId),
                     eq(goals.source, 'project'),
                     isNull(goals.deletedAt),
                   ),

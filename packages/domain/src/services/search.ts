@@ -17,6 +17,9 @@ export interface SearchService {
   reindex(ctx: Ctx): { indexed: number };
 }
 
+const MAX_SEARCH_FETCH = 100;
+const MAX_SEARCH_ROUNDS = 8;
+
 /** Reindexa todas as entidades pesquisáveis de um usuário. Roda dentro de uma transação. */
 export function reindexUser(core: Core, userId: string): number {
   // Começa do zero: documento de entidade que não existe mais também sai.
@@ -153,17 +156,31 @@ export function createSearchService(core: Core): SearchService {
     query(ctx, input) {
       // Tipo desconhecido é erro de validação, e não um filtro que nunca casa.
       input.entityTypes?.forEach((type) => core.registry.get(type));
-      const hits = searchIndex
-        .query(core.handle, {
+      const wanted = Number.isFinite(input.limit) ? Math.max(1, Math.trunc(input.limit)) : 1;
+      let fetchLimit = Math.min(wanted, MAX_SEARCH_FETCH);
+      let hits: ReturnType<typeof searchIndex.query> = [];
+      let visible: ReturnType<typeof searchIndex.query> = [];
+      for (let round = 0; round < MAX_SEARCH_ROUNDS; round += 1) {
+        hits = searchIndex.query(core.handle, {
           userId: ctx.userId,
           q: input.q,
-          limit: input.limit,
+          limit: fetchLimit,
           ...(input.entityTypes === undefined ? {} : { entityTypes: input.entityTypes }),
-        })
-        .filter((hit) => stillVisible(ctx, hit.entityType, hit.entityId));
+        });
+        visible = hits.filter((hit) => stillVisible(ctx, hit.entityType, hit.entityId));
+        if (
+          visible.length >= wanted ||
+          hits.length < fetchLimit ||
+          fetchLimit >= MAX_SEARCH_FETCH
+        ) {
+          break;
+        }
+        fetchLimit = Math.min(fetchLimit * 2, MAX_SEARCH_FETCH);
+      }
+      visible = visible.slice(0, wanted);
       const now = ctx.now();
       return {
-        items: hits.map((hit) => ({
+        items: visible.map((hit) => ({
           entityType: hit.entityType,
           entityId: hit.entityId,
           title: hit.title,

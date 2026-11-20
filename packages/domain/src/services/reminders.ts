@@ -381,6 +381,7 @@ export function createRemindersService(core: Core): RemindersService {
       eq(reminders.entityType, entityType),
       eq(reminders.entityId, entityId),
       eq(reminders.status, 'pending'),
+      isNull(reminders.deletedAt),
       userId === undefined ? undefined : eq(reminders.userId, userId),
     );
     const rows = db.select({ id: reminders.id }).from(reminders).where(where).all();

@@ -1321,7 +1321,7 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
           }
           // Referência antiga a projeto removido continua válida (a meta só avisa); só a nova
           // é conferida, com 404 para projeto de cúpula alheia (2.8 e 6.2).
-          if (projectId !== null && (input.projectId !== undefined || row.source !== 'project')) {
+          if (projectId !== null && projectId !== row.projectId) {
             assertProject(ctx, projectId);
           }
           if (input.pageId !== undefined && input.pageId !== null) {

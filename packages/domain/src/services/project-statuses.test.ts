@@ -14,8 +14,10 @@ import { createActivityService } from './activity.ts';
 import type { ActivityService } from './activity.ts';
 import { createCupolasService } from './cupolas.ts';
 import type { CupolasService } from './cupolas.ts';
+import { createProjectsService } from './projects.ts';
 import { createProjectStatusesService } from './project-statuses.ts';
 import type { ProjectStatusesService } from './project-statuses.ts';
+import { createRemindersService } from './reminders.ts';
 
 /**
  * Status por cúpula (contrato da fase 6, seções 2.3, 4.3 e 6.2).
@@ -234,5 +236,42 @@ describe('papéis do status (6.2)', () => {
     expect(() => {
       statuses.remove(strangerCtx, created.id);
     }).toThrow(NotFoundError);
+  });
+});
+
+describe('apagar status limpa os avisos dos projetos movidos (I5)', () => {
+  it('move para concluído e descarta as pendentes do projeto e dos marcos', () => {
+    const cupola = cupolas.create(ctx, { name: 'Casa' });
+    const projects = createProjectsService(core);
+    const reminders = createRemindersService(core);
+    const project = projects.create(ctx, { cupolaId: cupola.id, name: 'Reforma' });
+    const milestone = projects.addMilestone(ctx, project.id, {
+      title: 'Demolição',
+      day: '2027-02-10',
+    });
+    const now = env.clock.now();
+    reminders.createForOccurrence(ctx, {
+      title: 'Reforma',
+      dueAt: now - 60_000,
+      occurrenceAt: now + 86_400_000,
+      entityType: 'project',
+      entityId: project.id,
+    });
+    reminders.createForOccurrence(ctx, {
+      title: 'Reforma · Demolição',
+      dueAt: now - 60_000,
+      occurrenceAt: now + 86_400_000,
+      entityType: 'project_milestone',
+      entityId: milestone.id,
+    });
+    const current = projects.get(ctx, project.id).status.id;
+    const done = statuses.list(ctx, cupola.id).items.find((status) => status.kind === 'done');
+    if (done === undefined) {
+      throw new Error('faltou o status concluído');
+    }
+
+    statuses.remove(ctx, current, done.id);
+
+    expect(reminders.list(ctx, { limit: 100, status: 'pending' }).items).toEqual([]);
   });
 });

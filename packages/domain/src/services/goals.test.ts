@@ -1566,6 +1566,64 @@ describe('meta de projeto (contrato da fase 6, 2.8 e I4)', () => {
     expect(manual.projectCancelled).toBe(false);
   });
 
+  it('editar mantendo o mesmo projeto não revalida projeto apagado nem sem acesso (2.8)', () => {
+    const { projectId } = projectFixture();
+    const goal = service.create(ctx, {
+      title: 'Concluir tarefas',
+      kind: 'numeric',
+      source: 'project',
+      projectId,
+      unit: 'tarefas',
+      startValue: 0,
+      targetValue: 10,
+      startDay: dayOffset(-3),
+    });
+    handle.db
+      .update(projectsTable)
+      .set({ deletedAt: env.clock.now() })
+      .where(eq(projectsTable.id, projectId))
+      .run();
+    const afterDelete = service.get(ctx, goal.id);
+    const edited = service.update(ctx, goal.id, {
+      baseRevision: afterDelete.revision,
+      title: 'Concluir 10 tarefas',
+      projectId,
+    });
+    expect(edited).toMatchObject({
+      title: 'Concluir 10 tarefas',
+      projectId,
+      projectRemoved: true,
+    });
+
+    const cupolas = createCupolasService(core);
+    const owner = seedUser('Dona');
+    const ownerCtx = userCtx(owner, 'req-dona', env.clock.now);
+    const other = projectFixture({}, owner);
+    cupolas.addMember(ownerCtx, other.cupolaId, ctx.userId, 'editor');
+    const shared = service.create(ctx, {
+      title: 'Concluir tarefas',
+      kind: 'numeric',
+      source: 'project',
+      projectId: other.projectId,
+      unit: 'tarefas',
+      startValue: 0,
+      targetValue: 10,
+      startDay: dayOffset(-3),
+    });
+    cupolas.removeMember(ownerCtx, other.cupolaId, ctx.userId);
+    const before = service.get(ctx, shared.id);
+    const kept = service.update(ctx, shared.id, {
+      baseRevision: before.revision,
+      title: 'Concluir 10 tarefas',
+      projectId: other.projectId,
+    });
+    expect(kept).toMatchObject({
+      title: 'Concluir 10 tarefas',
+      projectId: other.projectId,
+      projectRemoved: true,
+    });
+  });
+
   it('converter para manual preserva o valor atual num check-in (2.8)', () => {
     const { projectId } = projectFixture();
     const task = seedProjectTask(projectId);

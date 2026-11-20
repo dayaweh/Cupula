@@ -161,6 +161,17 @@ describe('item apagado ou fechado não avisa (I5)', () => {
     expect(pendingRows()).toEqual([]);
   });
 
+  describe('limpeza de pendentes não mexe em aviso já apagado (2.11)', () => {
+    it('a segunda limpeza não conta nem regrava a pendente apagada', () => {
+      const { projectId } = projectFixture();
+      pend('project', projectId);
+
+      expect(reminders.clearPendingForItemEverywhere('project', projectId)).toBe(1);
+      env.clock.advance(MINUTE_MS);
+      expect(reminders.clearPendingForItemEverywhere('project', projectId)).toBe(0);
+    });
+  });
+
   it('projeto concluído ou cancelado antes do disparo não avisa', () => {
     const { projectId, doneStatusId, cancelledStatusId } = projectFixture();
     const projects = createProjectsService(core);

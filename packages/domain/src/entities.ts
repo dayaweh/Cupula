@@ -46,6 +46,7 @@ import {
 import type { CupulaDatabase, JsonObject } from '@cupula/db';
 import { ConflictError, ValidationError } from './errors.ts';
 import { ROLE_RANK } from './projects/roles.ts';
+import { closedAtFor, defaultStatusFor } from './projects/status.ts';
 import { EntityRegistry, toJsonObject } from './registry.ts';
 import type { EntityDefinition, EntityTable, SearchDoc, UndoHandler } from './registry.ts';
 import { lifeAreaOrderUndo } from './services/life-areas.ts';
@@ -590,7 +591,31 @@ export const projectDeleteUndo: UndoHandler = {
   },
   restore(db, _userId, _entityId, snapshot, now) {
     const message = 'Retrato da exclusão de projeto inválido.';
-    writeRow(db, projects, readObject(snapshot.project, message), now);
+    const project = readObject(snapshot.project, message);
+    const cupolaId = requiredString(project.cupolaId, message);
+    const statusId = readNullableString(project.statusId);
+    const statuses = db
+      .select()
+      .from(projectStatuses)
+      .where(and(eq(projectStatuses.cupolaId, cupolaId), isNull(projectStatuses.deletedAt)))
+      .all();
+    const liveStatus = statuses.find((row) => row.id === statusId);
+    const status = liveStatus ?? defaultStatusFor(statuses);
+    if (status === null) {
+      throw new ValidationError(message);
+    }
+    writeRow(
+      db,
+      projects,
+      liveStatus === undefined
+        ? {
+            ...project,
+            statusId: status.id,
+            closedAt: closedAtFor(status.kind, now, null),
+          }
+        : project,
+      now,
+    );
     const note = readObjectOrNull(snapshot.note, message);
     if (note !== null) {
       writeRow(db, pages, note, now);
@@ -982,6 +1007,18 @@ export function assertUndoDestination(
       const projectId = readRowId(project, projectMessage);
       const cupolaId = requiredString(project.cupolaId, projectMessage);
       assertLiveRole(db, userId, cupolaId, 'owner');
+      const statuses = db
+        .select()
+        .from(projectStatuses)
+        .where(and(eq(projectStatuses.cupolaId, cupolaId), isNull(projectStatuses.deletedAt)))
+        .all();
+      const statusId = readNullableString(project.statusId);
+      if (
+        !statuses.some((status) => status.id === statusId) &&
+        defaultStatusFor(statuses) === null
+      ) {
+        conflict();
+      }
       const note = readObjectOrNull(snapshot.note, projectMessage);
       if (note !== null && readNullableString(note.cupolaId) !== cupolaId) {
         conflict();

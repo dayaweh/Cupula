@@ -490,6 +490,27 @@ describe('nota ligada: vincular e desvincular (9.2 item 5)', () => {
     expect(pageRow(pageId)).toEqual({ cupolaId: space.id, parentId: null });
   });
 
+  it('trocar a nota devolve a antiga a pessoal, fecha o acesso do membro e o dono religa', () => {
+    const space = casa();
+    const maria = syntheticUser('Maria');
+    cupolas.addMember(ctx, space.id, maria, 'viewer');
+    const project = projects.create(ctx, { cupolaId: space.id, name: 'Reforma' });
+    const first = seedPage(ctx.userId, { title: 'Nota A' });
+    const second = seedPage(ctx.userId, { title: 'Nota B' });
+
+    const linked = projects.update(ctx, project.id, project.revision, { pageId: first });
+    const swapped = projects.update(ctx, project.id, linked.revision, { pageId: second });
+
+    expect(swapped).toMatchObject({ pageId: second, note: { pageId: second } });
+    expect(pageRow(first)).toEqual({ cupolaId: null, parentId: null });
+    expect(pageRow(second)).toEqual({ cupolaId: space.id, parentId: null });
+    expect(() => env.vault.services.pages.get(ctxOf(maria), first)).toThrow(NotFoundError);
+
+    const relinked = projects.update(ctx, project.id, swapped.revision, { pageId: first });
+    expect(relinked).toMatchObject({ pageId: first, note: { pageId: first } });
+    expect(pageRow(first)).toEqual({ cupolaId: space.id, parentId: null });
+  });
+
   it('só aceita página pessoal sem filhos, um projeto por nota e da mesma cúpula', () => {
     const space = casa();
     const other = cupolas.create(ctx, { name: 'Família' });
@@ -1430,6 +1451,27 @@ describe('sino do prazo e dos marcos (I5 e 4.7)', () => {
 
     cupolas.removeMember(ctx, space.id, maria);
     expect(pendingKeysOf(mariaCtx)).toEqual([]);
+  });
+  it('devolve o projeto para o status padrão quando o status do retrato foi apagado', () => {
+    const space = casa();
+    const active = statusIdOf(space.id, 'Em andamento');
+    const project = projects.create(ctx, {
+      cupolaId: space.id,
+      name: 'Reforma',
+      statusId: active,
+    });
+    projects.remove(ctx, project.id);
+    const entry = activity
+      .list(ctx, { limit: 20, entityType: 'project_delete', entityId: project.id })
+      .items.at(0);
+    statuses.remove(ctx, active);
+
+    activity.undo(ctx, entry?.id ?? '');
+
+    expect(projects.get(ctx, project.id)).toMatchObject({
+      status: { name: 'Ideia', kind: 'not_started' },
+      closedAt: null,
+    });
   });
 });
 

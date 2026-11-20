@@ -1132,6 +1132,55 @@ describe('fase 6: papel na c�pula do projeto', () => {
         .get(),
     ).toEqual({ manualProgress: null });
   });
+  it('quem edita não troca a nota pessoal nem a área da vida da tarefa de outro membro', () => {
+    const cupola = cupolas.create(ctx, { name: 'Casa' });
+    const maria = syntheticUser('Maria');
+    cupolas.addMember(ctx, cupola.id, maria, 'editor');
+    const project = seedProject(cupola.id);
+    const task = service.create(ctx, { title: 'Pintar a sala', projectId: project });
+    const mariaCtx = ctxOf(maria);
+    const now = env.clock.now();
+    const pageId = newId();
+    handle.db
+      .insert(pages)
+      .values({
+        id: pageId,
+        userId: maria,
+        title: 'Nota da Maria',
+        titleKey: tagNameKey('Nota da Maria'),
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    const areaId = newId();
+    handle.db
+      .insert(lifeAreas)
+      .values({ id: areaId, userId: maria, name: 'Casa da Maria', createdAt: now, updatedAt: now })
+      .run();
+
+    expect(() =>
+      service.update(mariaCtx, task.id, { baseRevision: task.revision, pageId }),
+    ).toThrow(NotFoundError);
+    expect(() =>
+      service.update(mariaCtx, task.id, { baseRevision: task.revision, lifeAreaId: areaId }),
+    ).toThrow(NotFoundError);
+    expect(service.get(ctx, task.id)).toMatchObject({ pageId: null, lifeAreaId: null });
+  });
+  it('quem edita não move a tarefa de outro membro para cúpula sem o dono dela', () => {
+    const casa = cupolas.create(ctx, { name: 'Casa' });
+    const maria = syntheticUser('Maria');
+    cupolas.addMember(ctx, casa.id, maria, 'editor');
+    const origin = seedProject(casa.id);
+    const task = service.create(ctx, { title: 'Pintar a sala', projectId: origin });
+    const mariaCtx = ctxOf(maria);
+    const trabalho = cupolas.create(mariaCtx, { name: 'Trabalho' });
+    const destination = seedProject(trabalho.id, 'Obra da Maria');
+
+    expect(() =>
+      service.update(mariaCtx, task.id, { baseRevision: task.revision, projectId: destination }),
+    ).toThrow(ForbiddenError);
+    expect(service.get(ctx, task.id).projectId).toBe(origin);
+  });
 });
 
 describe('fase 6: blocos de tempo da tarefa', () => {

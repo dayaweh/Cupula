@@ -12,11 +12,13 @@ import {
   reminders as reminderTable,
   routineChecks,
   taskCompletions,
+  users,
 } from '@cupula/db';
 import type { DatabaseHandle } from '@cupula/db';
 import { DiskFileStore } from '@cupula/storage';
 import { dayStartMs, addDays, formatDay, zonedDateTimeToInstant } from '../calendar-time.ts';
 import { Core } from '../core.ts';
+import { userCtx } from '../ctx.ts';
 import type { Ctx, Logger } from '../ctx.ts';
 import { createRegistry } from '../entities.ts';
 import { IntegrityError } from '../errors.ts';
@@ -1021,6 +1023,59 @@ describe('poda do histórico (4.8 e 6.4)', () => {
     goals.remove(ctx, goal.id);
     expect(pruneAgendaHistory(core, ctx)).toMatchObject({ taskCompletions: 1 });
     expect(handle.db.select().from(taskCompletions).all()).toEqual([]);
+  });
+
+  it('a meta de projeto de outro membro também preserva as conclusões (2.8)', () => {
+    const now = env.clock.now();
+    const old = now - AGENDA_HISTORY_RETENTION_MS - DAY_MS;
+    const cupolas = createCupolasService(core);
+    const cupola = cupolas.create(ctx, { name: 'Casa' });
+    const goalOwner = newId();
+    handle.db
+      .insert(users)
+      .values({ id: goalOwner, displayName: 'Marta', createdAt: now, updatedAt: now })
+      .run();
+    const goalOwnerCtx = userCtx(goalOwner, 'req-marta', env.clock.now);
+    cupolas.addMember(ctx, cupola.id, goalOwner, 'viewer');
+    const project = createProjectsService(core).create(ctx, {
+      cupolaId: cupola.id,
+      name: 'Reforma da cozinha',
+      palette: 'amber',
+    });
+    const projectTask = tasksService.create(ctx, {
+      title: 'Comprar tinta',
+      projectId: project.id,
+    });
+    handle.db
+      .insert(taskCompletions)
+      .values({
+        userId: ctx.userId,
+        createdAt: old,
+        updatedAt: old,
+        taskId: projectTask.id,
+        occurrenceAt: old,
+        completedAt: old,
+      })
+      .run();
+    createGoalsService(core).create(goalOwnerCtx, {
+      title: 'Concluir 10 tarefas da Reforma',
+      kind: 'numeric',
+      source: 'project',
+      projectId: project.id,
+      unit: 'tarefas',
+      startValue: 0,
+      targetValue: 10,
+      startDay: formatDay(old, TZ),
+    });
+
+    expect(pruneAgendaHistory(core, ctx)).toMatchObject({ taskCompletions: 0 });
+    expect(
+      handle.db
+        .select()
+        .from(taskCompletions)
+        .all()
+        .map((row) => row.taskId),
+    ).toEqual([projectTask.id]);
   });
 
   it('apaga exceções de séries excluídas há mais de 30 dias', () => {

@@ -1181,7 +1181,7 @@ export function createProjectsService(core: Core): ProjectsService {
         if (closing || remindOff || dueChanged) {
           clearProjectReminders(id);
         }
-        if (noteChanging && newPage === undefined && row.pageId !== null) {
+        if (noteChanging && row.pageId !== null) {
           detachNote(ctx, row.pageId);
         }
         try {

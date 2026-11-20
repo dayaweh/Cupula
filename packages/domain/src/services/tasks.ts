@@ -54,7 +54,7 @@ import type { CupulaDatabase, JsonObject, Task as TaskRow } from '@cupula/db';
 import { addDays, dayStartMs, formatDay, parseDay } from '../calendar-time.ts';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
-import { ConflictError, NotFoundError, ValidationError } from '../errors.ts';
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../errors.ts';
 import { assertBelowLimit, toJsonObject } from '../registry.ts';
 import type { UndoHandler } from '../registry.ts';
 import { defaultRecurrenceLimits, nextAfter, parseAndCanonicalize } from '../recurrence.ts';
@@ -72,6 +72,7 @@ import {
   assertLocalCalendar,
   assertMilestoneOfProject,
   blockOccurrenceFor,
+  cupolaRoleOf,
   localCalendarForBlock,
   resolveProjectAccess,
 } from './task-blocks.ts';
@@ -121,6 +122,7 @@ const LIFE_AREA_MESSAGE = 'Área da vida não encontrada.';
 const SUBTASK_DEPTH_MESSAGE = 'Uma subtarefa não pode ter subtarefas.';
 const SUBTASK_PROJECT_MESSAGE = 'Uma subtarefa não entra em projeto.';
 const MILESTONE_WITHOUT_PROJECT_MESSAGE = 'Marco só existe com projeto.';
+const DESTINATION_OWNER_MESSAGE = 'O dono da tarefa não participa da cúpula de destino.';
 
 /** Tipo de atividade da reordenação, sem tabela própria (padrão de `page_move`, 2.9). */
 export const TASK_MOVE_TYPE = 'task_move';
@@ -1197,6 +1199,13 @@ export function createTasksService(core: Core): TasksService {
         () => {
           const { row, dataCtx } = loadLive(ctx, id, 'editor');
           assertRevision(row, input.baseRevision);
+          if (
+            row.userId !== ctx.userId &&
+            ((input.pageId !== undefined && input.pageId !== row.pageId) ||
+              (input.lifeAreaId !== undefined && input.lifeAreaId !== row.lifeAreaId))
+          ) {
+            throw new NotFoundError(MISSING_MESSAGE);
+          }
 
           let dueAt = row.dueAt;
           let dueDate = row.dueDate;
@@ -1247,6 +1256,19 @@ export function createTasksService(core: Core): TasksService {
           }
           const placement: TaskGroup = { parentId, projectId, milestoneId };
           assertPlacement(ctx, placement);
+          if (projectId !== null && projectId !== row.projectId && row.userId !== ctx.userId) {
+            const destination = db
+              .select({ cupolaId: projects.cupolaId })
+              .from(projects)
+              .where(eq(projects.id, projectId))
+              .get();
+            if (
+              destination === undefined ||
+              cupolaRoleOf(db, row.userId, destination.cupolaId) === null
+            ) {
+              throw new ForbiddenError(DESTINATION_OWNER_MESSAGE);
+            }
+          }
           // Entrar num projeto cheio é recusado antes de qualquer escrita (6.5).
           if (projectId !== null && projectId !== row.projectId) {
             assertProjectTaskLimit(projectId);

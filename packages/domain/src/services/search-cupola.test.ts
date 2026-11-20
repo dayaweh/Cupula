@@ -8,6 +8,7 @@ import {
   newId,
   pages,
   projectStatuses,
+  projects,
   users,
 } from '@cupula/db';
 import type { DatabaseHandle } from '@cupula/db';
@@ -126,6 +127,22 @@ afterEach(() => {
 });
 
 describe('busca revalida o acesso (SEG-6-04)', () => {
+  it('devolve `limit` resultados visíveis mesmo com itens invisíveis à frente', () => {
+    const now = env.clock.now();
+    for (const name of ['Relatório antigo 1', 'Relatório antigo 2', 'Relatório antigo 3']) {
+      const hidden = services.projects.create(ctx, { cupolaId, name });
+      handle.db.update(projects).set({ deletedAt: now }).where(eq(projects.id, hidden.id)).run();
+    }
+    const visible = services.projects.create(ctx, {
+      cupolaId,
+      name: 'Reforma da cozinha',
+      description: 'Relatório da obra',
+    });
+
+    const hits = services.search.query(ctx, { q: 'relatório', limit: 1 }).items;
+    expect(hits.map((hit) => hit.entityId)).toEqual([visible.id]);
+  });
+
   it('projeto apagado sai do índice do criador e membro removido deixa de achar nota e projeto', () => {
     const member = syntheticUser('Marta');
     addMember(member, 'editor');
