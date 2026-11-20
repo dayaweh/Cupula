@@ -1,39 +1,3 @@
-// Medições de desempenho de Finanças — contrato da fase 5, seções 9.5 (F3) e 6.4.
-// Uso: node scripts/bench-finance.ts [lista|visao|diagnostico|paineis|contas|importacao|extras|todos]
-//
-// Cada execução abre um cofre novo em `os.tmpdir()` (nunca a pasta `data/`) e mede as rotas
-// reais por `app.request` (sem abrir porta): Host, Origin, CSRF, sessão, validação Zod, serviço
-// de domínio e SQLite. Nenhuma rede é usada e a pasta temporária é apagada no fim.
-//
-// Conjunto semeado (9.5 F3): 50 000 lançamentos em 5 anos, 5 contas (uma delas cartão com
-// compras parceladas), 30 categorias de despesa com subcategorias, 20 recorrências mensais com
-// um ano de atraso e orçamento em 10 categorias. A semeadura usa os serviços reais:
-//
-// - contas, categorias, recorrências, orçamentos, metas financeiras, compras parceladas e
-//   transferências pelo `vault.services`;
-// - o volume dos lançamentos entra pelo caminho real de importação (`preview` + `commit` em
-//   lotes de 9 500 linhas, o teto do contrato é 10 000), que é um serviço de domínio com
-//   gravação em lote. Na árvore medida o `financeImport` ainda não estava registrado em
-//   `vault.services` (a rota `finance-import.ts` existe, a fiação da pista B5 não), então o
-//   serviço é montado sobre um segundo `Core` na mesma base, como fazem os testes de
-//   `services/finance-import.test.ts` (`rawHandle`). Semear 50 000 linhas uma a uma pelo
-//   `transactions.create` custaria dezenas de minutos: cada criação conta a tabela inteira
-//   para o teto de 200 000 (`assertBelowTransactionLimit`) e grava atividade e busca.
-//
-// Cenários (metas de 9.5 F3, números em `docs/medicoes/fase-5.md`):
-// 1. `GET /finance/transactions` — 1ª página e página do meio por cursor, com e sem filtro de
-//    conta (meta p95 < 50 ms); a busca `q` entra como extra, fora do contrato;
-// 2. `GET /finance/overview` (meta p95 < 150 ms);
-// 3. cada painel — `categories`, `income-expense`, `net-worth` de 60 meses, `month-projection`,
-//    `top-expenses`, `cash-flow` de 90 e de 365 dias (meta p95 < 150 ms);
-// 4. `GET /finance/accounts/{id}` da conta corrente e do cartão (meta p95 < 20 ms);
-// 5. prévia de importação de um CSV de 10 000 linhas pelo `FinanceImportService` (meta < 2 s);
-// 6. extras — `GET /finance/budgets/{month}`, `GET /goals` com 20 metas financeiras e
-//    `materializeDue` com 20 recorrências e um ano de atraso.
-//
-// A contagem de consultas instrumenta o `prepare` do driver (`better-sqlite3`): o drizzle
-// prepara uma instrução por `.get()`/`.all()`/`.run()`, então uma preparação é uma consulta.
-// A instrumentação fica neste processo de medição, nunca no código do app.
 import { mkdtempSync, rmSync } from 'node:fs';
 import { arch, cpus, platform, release, tmpdir, totalmem } from 'node:os';
 import path from 'node:path';
@@ -71,45 +35,27 @@ import { API, call, readJson, sessionCookie } from '../apps/server/src/test-help
 
 const PORT = 4317;
 const PASSWORD = 'senha mestra de medição de finanças';
-/** Fuso padrão do produto (2.2): é nele que o servidor calcula o dia do usuário. */
 const TIME_ZONE = DEFAULT_TIME_ZONE;
 
-/** Anos de histórico do conjunto (9.5 F3). */
 const HISTORY_YEARS = 5;
-/** Lançamentos que entram em lote pela importação (5 lotes de 9 500). */
 const IMPORT_BATCHES = 5;
 const IMPORT_BATCH_ROWS = 9_500;
-/** Compras parceladas no cartão: 200 compras de 10× = 2 000 linhas. */
 const INSTALLMENT_PURCHASES = 200;
 const INSTALLMENT_COUNT = 10;
-/** Transferências entre contas, criadas pelo serviço de lançamentos. */
 const TRANSFERS = 500;
-/** Total do contrato: 47 500 + 2 000 + 500. */
 const TOTAL_TRANSACTIONS =
   IMPORT_BATCHES * IMPORT_BATCH_ROWS + INSTALLMENT_PURCHASES * INSTALLMENT_COUNT + TRANSFERS;
-/** Recorrências do cenário extra (9.5 F3): 20, um ano de atraso. */
 const RECURRENCES = 20;
-/** Metas financeiras do cenário extra (9.5 F3). */
 const FINANCE_GOALS = 20;
-/** Categorias de despesa com orçamento (9.5 F3). */
 const BUDGET_CATEGORIES = 10;
-/** Filhas por categoria de despesa: 10 mães × 2 = 20 subcategorias. */
 const CHILDREN_PER_PARENT = 2;
-/** Leituras cronometradas por cenário e aquecimento fora dos percentis. */
 const REPS = 200;
 const WARMUP = 10;
-/** Prévia de importação: 10 repetições bastam (9.5 F3) e ela é bem mais cara que uma leitura. */
 const IMPORT_REPS = 10;
 const IMPORT_WARMUP = 2;
-/** Página da lista: o padrão da tela (`DEFAULT_PAGE_SIZE`). */
 const PAGE_SIZE = 50;
 
-/** KDF mínimo só para o setup/login não pesarem nas medições (o servidor nunca usa isto). */
 const TEST_KDF = { memoryKiB: 8, iterations: 1, parallelism: 1 } as const;
-
-/* ------------------------------------------------------------------------------------------------
- * Saída
- * ---------------------------------------------------------------------------------------------- */
 
 function say(line = ''): void {
   process.stdout.write(`${line}\n`);
@@ -133,7 +79,6 @@ interface TimingStats {
   readonly mean: number;
 }
 
-/** Percentil por posto mais próximo: `ceil(p/100 * n) - 1`. */
 function percentiles(samples: readonly number[]): TimingStats {
   const sorted = [...samples].sort((left, right) => left - right);
   const n = sorted.length;
@@ -160,23 +105,16 @@ function printStats(label: string, stats: TimingStats): void {
 
 const metaResults: string[] = [];
 
-/** Registra e imprime o veredito de uma checagem do contrato. */
 function printCheck(label: string, passed: boolean, detail: string): void {
   const verdict = passed ? 'passou' : 'NÃO passou';
   say(`  contrato "${label}": ${detail} — ${verdict}`);
   metaResults.push(`${label}: ${detail} — ${verdict}`);
 }
 
-/** Veredito de uma meta de tempo do contrato (9.5 F3). */
 function printMeta(label: string, p95: number, meta: number): void {
   printCheck(label, p95 < meta, `p95 ${fixed(p95)} ms, meta < ${String(meta)} ms`);
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Contador de consultas SQL
- * ---------------------------------------------------------------------------------------------- */
-
-/** Uma instrução que chega ao SQLite (o `prepare` do driver nunca recebe outro tipo de texto). */
 const STATEMENT_PATTERN = /^\s*(?:select|insert|update|delete|with)\b/iu;
 
 interface QueryCounter {
@@ -212,26 +150,18 @@ function installQueryCounter(): QueryCounter {
   };
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Datas
- * ---------------------------------------------------------------------------------------------- */
-
-/** Dia local de hoje no fuso do usuário, calculado pela função do domínio. */
 function todayKey(): string {
   return formatDay(Date.now(), TIME_ZONE);
 }
 
-/** Primeiro dia do mês de `day` (`AAAA-MM-01`). */
 function monthStartOf(day: string): string {
   return `${day.slice(0, 7)}-01`;
 }
 
-/** Mês (`AAAA-MM`) do dia. */
 function monthOf(day: string): string {
   return day.slice(0, 7);
 }
 
-/** Primeiro dia de `months` meses depois (ou antes, com negativo) do mês de `day`. */
 function addMonths(day: string, months: number): string {
   const year = Number(day.slice(0, 4));
   const month = Number(day.slice(5, 7));
@@ -241,16 +171,11 @@ function addMonths(day: string, months: number): string {
   return `${String(targetYear).padStart(4, '0')}-${String(targetMonth).padStart(2, '0')}-01`;
 }
 
-/** Diferença em dias entre dois dias `AAAA-MM-DD` (positiva quando `to` é depois). */
 function daysBetween(from: string, to: string): number {
   const start = Date.parse(`${from}T00:00:00.000Z`);
   const end = Date.parse(`${to}T00:00:00.000Z`);
   return Math.round((end - start) / 86_400_000);
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Cofre + aplicação
- * ---------------------------------------------------------------------------------------------- */
 
 interface Bench {
   readonly vault: Vault;
@@ -261,7 +186,6 @@ interface Bench {
   close(): void;
 }
 
-/** Log de avisos: só para diagnóstico de medição (nunca sai no fluxo normal). */
 const warnings: string[] = [];
 
 const captureLogger: Logger = {
@@ -272,7 +196,6 @@ const captureLogger: Logger = {
   error: () => undefined,
 };
 
-/** Cofre novo em pasta temporária, aplicação por cima e sessão aberta (sem porta). */
 async function openBench(): Promise<Bench> {
   const dataDir = mkdtempSync(path.join(tmpdir(), 'cupula-bench-finance-'));
   const vault = createCupula({ dataDir, logger: captureLogger, testKdf: TEST_KDF });
@@ -303,22 +226,12 @@ async function openBench(): Promise<Bench> {
   };
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Serviço de importação (segundo Core na mesma base, como os testes)
- * ---------------------------------------------------------------------------------------------- */
-
 interface SeedAccess {
   readonly imports: FinanceImportService;
-  /** Lançamentos vivos no banco, lidos direto para conferir a semeadura. */
   countTransactions(): number;
   close(): void;
 }
 
-/**
- * `FinanceImportService` montado sobre um segundo `Core` na mesma base: é a montagem dos testes
- * de importação (B5), usada porque o serviço ainda não está em `vault.services`. Também serve
- * para conferir a contagem final de lançamentos sem passar pelas rotas.
- */
 async function openSeedAccess(dataDir: string): Promise<SeedAccess> {
   const handle = await rawHandle(dataDir, PASSWORD);
   const core = new Core({
@@ -346,10 +259,6 @@ async function openSeedAccess(dataDir: string): Promise<SeedAccess> {
   };
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Semeadura pelos serviços de verdade
- * ---------------------------------------------------------------------------------------------- */
-
 interface Seed {
   readonly today: string;
   readonly startDay: string;
@@ -365,7 +274,6 @@ interface Seed {
   readonly transactions: number;
 }
 
-/** CSV do extrato: BOM não é necessário; o leitor aceita UTF-8 sem BOM. */
 function csvAmount(cents: number): string {
   const sign = cents < 0 ? '-' : '';
   const abs = Math.abs(cents);
@@ -382,7 +290,6 @@ const CSV_MAPPING: FinanceCsvMapping = {
   amountColumn: 2,
 };
 
-/** Mercadores determinísticos: nenhum dado de usuário, só texto sintético de medição. */
 const MERCHANTS = [
   'MERCADO CENTRAL',
   'PADARIA DO BAIRRO',
@@ -396,11 +303,6 @@ const MERCHANTS = [
   'LOJA DE ROUPAS',
 ] as const;
 
-/**
- * CSV com `rows` linhas entre `from` e `to`: despesas na maior parte e uma receita sintética
- * nos dias 5 (salário). A descrição leva a sequência da linha para não colidir com a detecção
- * de duplicado provável do próprio arquivo.
- */
 function csvOf(from: string, to: string, rows: number, batchIndex: number): string {
   const span = Math.max(1, daysBetween(from, to) + 1);
   const lines: string[] = ['Data;Descrição;Valor'];
@@ -420,7 +322,6 @@ function csvOf(from: string, to: string, rows: number, batchIndex: number): stri
   return lines.join('\n');
 }
 
-/** Importa um CSV pelo serviço real e devolve quantas linhas entraram. */
 function importCsv(
   access: SeedAccess,
   ctx: FinanceImportCtx,
@@ -456,7 +357,6 @@ function importCsv(
   return batch.importedCount;
 }
 
-/** Semeia o conjunto da 9.5 F3 e devolve os ids usados nas medições. */
 function seed(bench: Bench, access: SeedAccess): Seed {
   const services = bench.vault.services;
   const ctx = bench.ctx;
@@ -465,7 +365,6 @@ function seed(bench: Bench, access: SeedAccess): Seed {
   const currentMonth = monthOf(today);
   const seedStart = performance.now();
 
-  // 5 contas: corrente, poupança, dinheiro, investimento e cartão com fechamento e vencimento.
   const checking = services.financeAccounts.create(ctx, {
     name: 'Conta corrente',
     kind: 'checking',
@@ -500,8 +399,6 @@ function seed(bench: Bench, access: SeedAccess): Seed {
     creditLimitCents: 5_000_000,
   });
 
-  // Categorias: o conjunto padrão (10 de despesa, 4 de receita) ganha subcategorias até 20
-  // filhas de despesa — 30 categorias de despesa no total (10 mães + 20 filhas).
   const seeded = services.financeCategories.list(ctx);
   const expenseParents = seeded.items.filter((item) => item.kind === 'expense');
   for (const parent of expenseParents) {
@@ -524,7 +421,6 @@ function seed(bench: Bench, access: SeedAccess): Seed {
   ];
   const incomeCategoryIds = incomeCategories.map((item) => item.id);
 
-  // 20 recorrências mensais com um ano de atraso (cenário 6, `materializeDue`).
   const recurrenceStart = addDays(today, -365);
   for (let index = 0; index < RECURRENCES; index += 1) {
     const input: FinanceRecurrenceCreateInput = {
@@ -543,13 +439,11 @@ function seed(bench: Bench, access: SeedAccess): Seed {
     services.financeRecurrences.create(ctx, input);
   }
 
-  // Orçamento padrão em 10 categorias de despesa.
   const budgetStartMonth = monthOf(addMonths(monthStartOf(today), -12));
   for (const [index, categoryId] of expenseParentIds.slice(0, BUDGET_CATEGORIES).entries()) {
     services.financeBudgets.setDefault(ctx, categoryId, 100_000 + index * 20_000, budgetStartMonth);
   }
 
-  // 20 metas financeiras, metade pelo saldo e metade pelo que entrou desde o início.
   for (let index = 0; index < FINANCE_GOALS; index += 1) {
     const accounts = index % 2 === 0 ? [savings.id] : [savings.id, investment.id];
     const goal: GoalCreateInput = {
@@ -567,8 +461,6 @@ function seed(bench: Bench, access: SeedAccess): Seed {
     services.goals.create(ctx, goal);
   }
 
-  // Compras parceladas no cartão: 10 parcelas cada, cada uma na fatura do seu mês (2.4). As
-  // compras ficam nos 200 dias mais recentes, para o mês corrente ter extrato de cartão.
   for (let index = 0; index < INSTALLMENT_PURCHASES; index += 1) {
     const day = addDays(today, -(index % 200));
     const purchase: FinanceTransactionCreateInput = {
@@ -584,7 +476,6 @@ function seed(bench: Bench, access: SeedAccess): Seed {
     services.financeTransactions.create(ctx, purchase);
   }
 
-  // Transferências entre as contas que não são cartão.
   const transferTargets = [savings.id, cash.id, investment.id];
   for (let index = 0; index < TRANSFERS; index += 1) {
     const transfer: FinanceTransactionCreateInput = {
@@ -600,7 +491,6 @@ function seed(bench: Bench, access: SeedAccess): Seed {
     services.financeTransactions.create(ctx, transfer);
   }
 
-  // Volume: importação real em 5 lotes de 9 500 linhas (o teto do contrato é 10 000).
   const importCtx: FinanceImportCtx = { ...ctx, sessionId: 'bench-finance-import' };
   const bulkAccounts = [checking.id, checking.id, savings.id, cash.id, investment.id];
   const historyDays = daysBetween(startDay, today);
@@ -649,16 +539,11 @@ function seed(bench: Bench, access: SeedAccess): Seed {
   };
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Amostras
- * ---------------------------------------------------------------------------------------------- */
-
 interface RouteSample {
   readonly elapsed: number;
   readonly body: Record<string, unknown>;
 }
 
-/** Uma leitura pela rota real, cronometrada da requisição até o corpo ser lido. */
 async function routeSample(bench: Bench, url: string): Promise<RouteSample> {
   const start = performance.now();
   const response = await call(bench.app, url, { cookie: bench.cookie });
@@ -672,7 +557,6 @@ function itemCount(body: Record<string, unknown>): number {
   return Array.isArray(items) ? items.length : 0;
 }
 
-/** `n` amostras cronometradas depois do aquecimento (que não entra nos percentis). */
 async function collectSamples(
   run: () => Promise<RouteSample>,
   reps = REPS,
@@ -697,11 +581,6 @@ interface Measurement {
   readonly routeQueries: number;
 }
 
-/**
- * Mede uma leitura: a rota inteira é o número da meta; a chamada só-serviço aparece como
- * comparação e é a que tem as consultas contadas (6.4). A rota também é contada, para separar
- * sessão e cabeçalhos.
- */
 async function measure(
   bench: Bench,
   counter: QueryCounter,
@@ -730,7 +609,6 @@ async function measure(
   return { label, stats, items: itemCount(last.body), serviceQueries, routeQueries };
 }
 
-/** URL da lista com os filtros comuns. */
 function listUrl(query: FinanceTransactionListQuery): string {
   const parts = [
     `from=${encodeURIComponent(query.from)}`,
@@ -747,13 +625,6 @@ function listUrl(query: FinanceTransactionListQuery): string {
   return `${API}/finance/transactions?${parts.join('&')}`;
 }
 
-/**
- * Cursor de uma página do meio: pede uma janela curta em volta do meio do intervalo e usa o
- * cursor que a resposta devolve. O cursor é uma posição (`day`, `created_at`, `id`), então vale
- * em qualquer janela — é assim que a tela chega na metade da lista. Conta filtrada por cartão
- * tem lançamentos só na parte do histórico em que recebeu compras, então a fração é tentada em
- * alguns pontos até a janela ter uma página cheia.
- */
 async function middleCursor(
   bench: Bench,
   from: string,
@@ -777,10 +648,6 @@ async function middleCursor(
   throw new Error('A janela do meio não devolveu cursor; ajuste a janela da medição.');
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Cenário 1: lista paginada
- * ---------------------------------------------------------------------------------------------- */
-
 async function benchList(bench: Bench, counter: QueryCounter, seed: Seed): Promise<Measurement[]> {
   say('Cenário 1 — GET /finance/transactions (meta p95 < 50 ms)');
   const month: FinanceTransactionListQuery = {
@@ -793,8 +660,6 @@ async function benchList(bench: Bench, counter: QueryCounter, seed: Seed): Promi
     to: seed.today,
     limit: PAGE_SIZE,
   };
-  // O filtro do caso normal é o extrato do cartão (o painel da conta e a fatura usam a mesma
-  // lista); no pior caso, a conta corrente, que tem dois lotes de importação.
   const monthFiltered: FinanceTransactionListQuery = { ...month, accountId: seed.cardId };
   const fullFiltered: FinanceTransactionListQuery = { ...full, accountId: seed.checkingId };
   const monthMiddle = await middleCursor(bench, month.from, month.to);
@@ -908,7 +773,6 @@ async function benchList(bench: Bench, counter: QueryCounter, seed: Seed): Promi
       50,
     ),
   );
-  // Extra, fora do contrato: a busca por texto vira `LIKE` sem índice sobre 50 mil linhas.
   const searched: FinanceTransactionListQuery = { ...full, q: 'MERCADO' };
   const search = await measure(
     bench,
@@ -921,16 +785,11 @@ async function benchList(bench: Bench, counter: QueryCounter, seed: Seed): Promi
   return results;
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Diagnóstico do custo da lista (fora das metas)
- * ---------------------------------------------------------------------------------------------- */
-
 interface DiagCase {
   readonly label: string;
   readonly query: FinanceTransactionListQuery;
 }
 
-/** Amostras cronometradas de uma chamada síncrona ao serviço (aquecimento fora). */
 function collectServiceSamples(run: () => void, reps = 50): number[] {
   for (let index = 0; index < WARMUP; index += 1) run();
   const samples: number[] = [];
@@ -942,11 +801,6 @@ function collectServiceSamples(run: () => void, reps = 50): number[] {
   return samples;
 }
 
-/**
- * Separa o custo da janela do custo da página: a mesma rota com janela de um mês e com cinco
- * anos, a página de 50 e a de 1 linha, e a busca sem resultado (o `LIKE` não acha nada, mas os
- * totais varrem a janela inteira). Serve para a causa provável do documento de medições.
- */
 async function benchDiagnostics(bench: Bench, counter: QueryCounter, seed: Seed): Promise<void> {
   say('Diagnóstico — de onde vem o custo da lista (50 repetições, fora das metas)');
   const full: FinanceTransactionListQuery = {
@@ -971,14 +825,11 @@ async function benchDiagnostics(bench: Bench, counter: QueryCounter, seed: Seed)
     const { samples } = await collectSamples(() => routeSample(bench, listUrl(entry.query)), 50);
     printStats(entry.label, percentiles(samples));
   }
-  // Só o serviço, sem HTTP: quanto sobra para o domínio e o SQL.
   const service = collectServiceSamples(() => {
     bench.vault.services.financeTransactions.list(bench.ctx, full);
   });
   printStats('serviço list, janela de 5 anos, sem a rota', percentiles(service));
 
-  // A visão geral e o fluxo de caixa fazem várias leituras pesadas por chamada; separar o custo
-  // fixo do custo por ponto mostra o que domina.
   printStats(
     'serviço net-worth (60 meses)',
     percentiles(
@@ -1032,10 +883,6 @@ async function benchDiagnostics(bench: Bench, counter: QueryCounter, seed: Seed)
   );
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Cenário 2: visão geral
- * ---------------------------------------------------------------------------------------------- */
-
 async function benchOverview(bench: Bench, counter: QueryCounter, seed: Seed): Promise<void> {
   say('Cenário 2 — GET /finance/overview (meta p95 < 150 ms)');
   const url = `${API}/finance/overview?month=${seed.currentMonth}`;
@@ -1048,10 +895,6 @@ async function benchOverview(bench: Bench, counter: QueryCounter, seed: Seed): P
     150,
   );
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Cenário 3: os seis painéis
- * ---------------------------------------------------------------------------------------------- */
 
 async function benchPanels(bench: Bench, counter: QueryCounter, seed: Seed): Promise<void> {
   say('Cenário 3 — painéis (meta p95 < 150 ms cada)');
@@ -1129,10 +972,6 @@ async function benchPanels(bench: Bench, counter: QueryCounter, seed: Seed): Pro
   );
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Cenário 4: saldo de conta
- * ---------------------------------------------------------------------------------------------- */
-
 async function benchAccounts(bench: Bench, counter: QueryCounter, seed: Seed): Promise<void> {
   say('Cenário 4 — GET /finance/accounts/{id} (meta p95 < 20 ms)');
   await measure(
@@ -1152,10 +991,6 @@ async function benchAccounts(bench: Bench, counter: QueryCounter, seed: Seed): P
     20,
   );
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Cenário 5: prévia de importação de 10 000 linhas
- * ---------------------------------------------------------------------------------------------- */
 
 function benchImport(bench: Bench, counter: QueryCounter, seed: Seed, access: SeedAccess): void {
   say('Cenário 5 — prévia de importação de um CSV de 10 000 linhas (meta < 2 s)');
@@ -1205,10 +1040,6 @@ function benchImport(bench: Bench, counter: QueryCounter, seed: Seed, access: Se
   );
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Cenário 6: extras — orçamento, metas e materialização
- * ---------------------------------------------------------------------------------------------- */
-
 async function benchExtras(bench: Bench, counter: QueryCounter, seed: Seed): Promise<void> {
   say('Cenário 6 — extras: orçamento do mês, metas financeiras e materialização');
   const services = bench.vault.services;
@@ -1228,9 +1059,6 @@ async function benchExtras(bench: Bench, counter: QueryCounter, seed: Seed): Pro
     () => services.goals.list(bench.ctx, { archived: false }),
   );
 
-  // `materializeDue` com um ano de atraso: 20 recorrências mensais dão ~240 ocorrências, dentro
-  // do orçamento de 500 candidatos por rodada (4.7 e 9.5 F3). A rodada 2 confirma o estado
-  // estável: nada novo para criar, só a expansão e a conferência do que já foi materializado.
   for (let round = 1; round <= 2; round += 1) {
     counter.reset();
     const start = performance.now();
@@ -1250,10 +1078,6 @@ async function benchExtras(bench: Bench, counter: QueryCounter, seed: Seed): Pro
   );
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Execução
- * ---------------------------------------------------------------------------------------------- */
-
 async function main(): Promise<void> {
   say('Cúpula — medições de Finanças (fase 5, 9.5 F3)');
   say('');
@@ -1263,7 +1087,6 @@ async function main(): Promise<void> {
   say(`Node: ${process.version}`);
   say('');
 
-  // Antes de qualquer cofre: o contador é do processo de medição, nunca do app.
   const counter = installQueryCounter();
 
   const only = process.argv[2] ?? 'todos';

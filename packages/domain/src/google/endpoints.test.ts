@@ -1,14 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GOOGLE_ENDPOINTS, googleEndpointsFromEnv, isLoopbackHost } from './endpoints.ts';
 
-/**
- * Endpoints e SSRF (contrato da fase 3, 6.5 e S20).
- *
- * Em produção os três hosts são constantes. A alternativa do servidor falso só existe com
- * `CUPULA_E2E=1` **e** endereço loopback; qualquer outra combinação é recusada antes de
- * qualquer requisição.
- */
-
 describe('endpoints do Google (6.5)', () => {
   it('produção usa exatamente os hosts do contrato', () => {
     expect(GOOGLE_ENDPOINTS.auth).toBe('https://accounts.google.com/o/oauth2/v2/auth');

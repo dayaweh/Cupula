@@ -1,7 +1,6 @@
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-// O matchMedia controlável mora no setup compartilhado dos testes do front.
 import { systemDark } from '../test/setup.ts';
 import { DENSITY_STORAGE_KEY, DensityProvider, useDensity } from './density-provider.tsx';
 import { THEME_STORAGE_KEY, ThemeProvider, useTheme } from './theme-provider.tsx';
@@ -51,7 +50,6 @@ describe('ThemeProvider', () => {
     await user.click(screen.getByRole('radio', { name: 'Escuro' }));
     expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe('dark');
     expect(root).toHaveAttribute('data-theme', 'dark');
-    // Com escolha explícita, a mudança do sistema não altera o tema.
     act(() => {
       systemDark.set(false);
     });

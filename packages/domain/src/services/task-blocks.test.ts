@@ -31,15 +31,6 @@ import { createSettingsService } from './settings.ts';
 import { createTasksService } from './tasks.ts';
 import type { TasksService } from './tasks.ts';
 
-/**
- * Blocos de tempo da tarefa (contrato da fase 6, seções 2.7, 4.6 e 6.4).
- *
- * O bloco nasce como evento **local** ligado à tarefa, com a duração da janela e a ocorrência
- * dela no momento da criação. A prova de "zero Google" roda o motor de verdade contra o
- * servidor falso, como o I20 da fase 3: uma jornada de projeto, incluindo o bloco, não pode
- * gerar escrita nenhuma no Calendar.
- */
-
 const TZ = 'America/Sao_Paulo';
 const HOUR = 3_600_000;
 const DAY = '2027-02-10';
@@ -81,7 +72,6 @@ afterEach(() => {
   cleanup();
 });
 
-/** Calendário-espelho semeado direto: o serviço sempre cria local (`calendars.create`). */
 function seedGoogleCalendar(): string {
   const id = newId();
   const now = env.clock.now();
@@ -224,10 +214,6 @@ describe('bloco de tempo: sempre local, janela e ocorrência (2.7)', () => {
   });
 });
 
-/* ------------------------------------------------------------------------------------------------
- * Zero Google (6.4 e I3): a jornada de projeto com bloco não gera escrita no Calendar
- * ---------------------------------------------------------------------------------------------- */
-
 describe('bloco de tempo: zero Google (6.4)', () => {
   let fake: GoogleFakeServer;
   let services: Services;
@@ -318,7 +304,6 @@ describe('bloco de tempo: zero Google (6.4)', () => {
     const result = await services.googleSync.runOnce(ctx, { trigger: 'manual' });
     expect(result.pushed).toBe(0);
     expect(pendingOutbox()).toBe(0);
-    // Só leitura no Calendar: nenhum POST/PATCH/DELETE no caminho de eventos.
     const writes = fake.requests.filter(
       (request) => request.path.includes('/calendar/v3/') && request.method !== 'GET',
     );

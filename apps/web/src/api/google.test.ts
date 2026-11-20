@@ -12,7 +12,6 @@ import {
   syncGoogleNow,
 } from './google.ts';
 
-/** Erro de uma chamada que deveria falhar, sem `as` para calar o tipo. */
 async function failureOf(promise: Promise<unknown>): Promise<unknown> {
   return promise.then(
     () => null,
@@ -51,7 +50,6 @@ describe('cliente do Google: status e conexão', () => {
     expect(result.expiresAt).toBe(api.now + GOOGLE_LIMITS.oauthStateTtlMs);
 
     const call = api.callsTo('POST', '/integrations/google/connect')[0];
-    // Nenhum token na URL de autorização (2.2 e 2.3).
     expect(call?.rawBody).toBe('{}');
   });
 
@@ -90,7 +88,6 @@ describe('cliente do Google: status e conexão', () => {
       });
     };
 
-    // O servidor falso do contrato (6.9) é loopback e serve http; o botão precisa navegar.
     approved('http://127.0.0.1:4599/o/oauth2/v2/auth?client_id=fake&state=s');
     await expect(startGoogleConnect()).resolves.toMatchObject({ expiresAt });
     approved('http://localhost:4599/o/oauth2/v2/auth?client_id=fake&state=s');
@@ -98,7 +95,6 @@ describe('cliente do Google: status e conexão', () => {
     approved('https://accounts.google.com/o/oauth2/v2/auth?client_id=fake&state=s');
     await expect(startGoogleConnect()).resolves.toMatchObject({ expiresAt });
 
-    // `http` fora do loopback (ou host que só parece loopback) continua recusado no schema.
     for (const authorizationUrl of [
       'http://accounts.google.com/o/oauth2/v2/auth?client_id=fake',
       'http://127.0.0.1.evil.com/o/oauth2/v2/auth?client_id=fake',
@@ -133,7 +129,6 @@ describe('cliente do Google: status e conexão', () => {
     expect(reconnect.status).toBe('reconnect_required');
     expect(reconnect.error?.code).toBe('unauthorized');
 
-    // Precisa reconectar = rotas de conta recusam até o novo consentimento.
     const calendarsError = await failureOf(getGoogleCalendars());
     expect(isApiError(calendarsError) && calendarsError.status === 409).toBe(true);
   });
@@ -183,7 +178,6 @@ describe('cliente do Google: calendários remotos', () => {
     expect(first.items[1]?.isSelected).toBe(false);
     expect((await getGoogleStatus()).calendars.selected).toBe(1);
 
-    // Reenviar a mesma escolha não troca o id do espelho (2.9).
     const mirrorId = first.items[0]?.localCalendarId;
     const again = await putGoogleCalendars({
       items: [
@@ -225,7 +219,6 @@ describe('cliente do Google: calendários remotos', () => {
       }),
     );
     expect(isApiError(shared) && shared.status === 400).toBe(true);
-    // Nada foi gravado pela tentativa recusada.
     expect((await getGoogleStatus()).calendars.selected).toBe(0);
   });
 });
@@ -281,7 +274,6 @@ describe('cliente do Google: sincronização', () => {
     expect(error.retryAfterMs).toBe(GOOGLE_LIMITS.manualSyncGapMs);
     expect(error.details?.['retryAfterMs']).toBe(GOOGLE_LIMITS.manualSyncGapMs);
 
-    // Passada a janela, a rodada roda de novo (2.5).
     api.now += GOOGLE_LIMITS.manualSyncGapMs;
     await expect(syncGoogleNow()).resolves.toMatchObject({ pulled: 0 });
   });

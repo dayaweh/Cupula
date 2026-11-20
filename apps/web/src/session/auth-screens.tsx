@@ -27,19 +27,14 @@ import { BrandMark } from '../shell/brand-mark.tsx';
 import { useDocumentTitle } from '../shell/document-title.ts';
 import { useSession } from './session.tsx';
 
-/** Mínimo da senha mestra (o servidor confere de novo). */
 export const MIN_PASSWORD_LENGTH = 10;
 const GREAT_PASSWORD_LENGTH = 16;
 
-/* ---------- Moldura das telas de fora da casca ---------- */
-
 interface AuthFrameProps {
   children: ReactNode;
-  /** Dentro de um diálogo (tela de bloqueio) o conteúdo não é o `<main>` da página. */
   as?: 'main' | 'div';
 }
 
-/** Uma coluna calma, centrada, com a marca em cima: a porta de entrada da Cúpula. */
 export function AuthFrame({ children, as: Wrapper = 'main' }: AuthFrameProps) {
   const t = useT();
   return (
@@ -73,9 +68,6 @@ function AuthHeading({ title, intro }: { title: string; intro: string }) {
   );
 }
 
-/* ---------- Carregando e servidor fora do ar ---------- */
-
-/** Aparece só se a consulta demorar: a entrada atrasada evita o pisca-pisca. */
 export function LoadingScreen() {
   const t = useT();
   return (
@@ -109,14 +101,11 @@ export function UnreachableScreen() {
   );
 }
 
-/* ---------- Campo de senha ---------- */
-
 interface PasswordInputProps extends Omit<ComponentProps<typeof Input>, 'type'> {
   visible: boolean;
   onVisibleChange: (visible: boolean) => void;
 }
 
-/** Campo de senha com mostrar/ocultar. Usa as props de acessibilidade do <Field> em volta. */
 export function PasswordInput({
   visible,
   onVisibleChange,
@@ -151,10 +140,7 @@ export function PasswordInput({
   );
 }
 
-/* ---------- Contagem regressiva do 429 ---------- */
-
 interface Countdown {
-  /** Milissegundos que faltam; zero quando não há espera. */
   remainingMs: number;
   start: (ms: number) => void;
 }
@@ -183,22 +169,17 @@ export function useCountdown(): Countdown {
   };
 }
 
-/** `1:05` */
 export function formatCountdown(ms: number): string {
   const seconds = Math.ceil(ms / 1000);
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
-/* ---------- Entrar e Desbloquear ---------- */
-
 interface PasswordFormProps {
   submitLabel: string;
   onSubmit: (password: string) => Promise<void>;
-  /** Ação secundária ao lado do botão (ex.: "Sair" na tela de bloqueio). */
   secondary?: ReactNode;
 }
 
-/** Um campo de senha, erro genérico e espera com contagem quando o servidor pede (429). */
 function PasswordForm({ submitLabel, onSubmit, secondary }: PasswordFormProps) {
   const t = useT();
   const [password, setPassword] = useState('');
@@ -221,7 +202,6 @@ function PasswordForm({ submitLabel, onSubmit, secondary }: PasswordFormProps) {
       input.current?.focus();
       return;
     }
-    // A senha sai do campo assim que é enviada: não fica na tela nem no estado.
     const secret = password;
     setPassword('');
     setVisible(false);
@@ -288,7 +268,6 @@ export function LoginScreen() {
   );
 }
 
-/** Conteúdo da tela de bloqueio; quem a põe por cima do app é o portão de sessão. */
 export function UnlockScreen() {
   const t = useT();
   const { unlock, logout } = useSession();
@@ -335,8 +314,6 @@ export function UnlockScreen() {
   );
 }
 
-/* ---------- Primeiro acesso: criar a senha mestra ---------- */
-
 interface SetupErrors {
   password?: string | undefined;
   confirm?: string | undefined;
@@ -363,10 +340,8 @@ export function SetupScreen() {
     passwordInput.current?.focus();
   }, []);
 
-  // Comprimento em caracteres de verdade (um emoji conta um), como a pessoa enxerga.
   const length = Array.from(password).length;
   const missing = MIN_PASSWORD_LENGTH - length;
-  // Vazio, o texto de ajuda do campo já diz o mínimo: o medidor fica calado.
   const meterText =
     length === 0
       ? null

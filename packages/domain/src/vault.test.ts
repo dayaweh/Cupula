@@ -45,7 +45,6 @@ describe('ciclo de vida', () => {
     expect(vault.state).toBe('open');
     expect(grant.expiresAt).toBe(clock.now() + SESSION_TTL_MS);
     expect(existsSync(path.join(dataDir, 'keystore.json'))).toBe(true);
-    // A escrita atômica não deixa temporário para trás.
     expect(readdirSync(dataDir).filter((name) => name.endsWith('.tmp'))).toEqual([]);
 
     const session = vault.authenticate(grant.token);
@@ -103,7 +102,6 @@ describe('ciclo de vida', () => {
     const second = newVault(dataDir, clock);
     expect(second.state).toBe('sealed');
     expect(() => second.services).toThrow(SealedError);
-    // Cookie válido não abre nada com o cofre selado.
     expect(() => second.authenticate(grant.token)).toThrow(UnauthorizedError);
 
     const failure = await second.login(WRONG).catch((error: unknown) => error);
@@ -128,7 +126,6 @@ describe('ciclo de vida', () => {
     expect(() => second.authenticate(other.token)).toThrow(UnauthorizedError);
     expect(second.authenticate(fresh.token).sessionId).toBe(fresh.sessionId);
 
-    // Com o cofre já aberto, um novo login não derruba a sessão que está valendo.
     const another = await second.login(PASSWORD);
     expect(second.authenticate(fresh.token).locked).toBe(false);
     expect(second.authenticate(another.token).locked).toBe(false);
@@ -150,7 +147,6 @@ describe('ciclo de vida', () => {
     ]);
     const cupolaId = first.cupolas[0]?.id;
 
-    // Reabrir o cofre não duplica cúpula nem status (2.1 e 3.3).
     vault.close();
     const second = newVault(dataDir, clock);
     await second.login(PASSWORD);
@@ -194,18 +190,15 @@ describe('limite de tentativas', () => {
     expect(blocked).toBeInstanceOf(RateLimitedError);
     expect(blocked).toHaveProperty('retryAfterMs', 30_000);
 
-    // Durante o bloqueio, a senha certa também é recusada (nem deriva a chave).
     await expect(sealed.login(PASSWORD)).rejects.toBeInstanceOf(RateLimitedError);
     expect(sealed.state).toBe('sealed');
 
-    // Vale para outra instância: o estado está em `auth-state.json`.
     clock.advance(10_000);
     const restarted = newVault(dataDir, clock);
     const stillBlocked = await restarted.login(PASSWORD).catch((error: unknown) => error);
     expect(stillBlocked).toBeInstanceOf(RateLimitedError);
     expect(stillBlocked).toHaveProperty('retryAfterMs', 20_000);
 
-    // Depois do prazo, mais uma errada dobra a espera.
     clock.advance(20_000);
     await expect(restarted.login(WRONG)).rejects.toBeInstanceOf(UnauthorizedError);
     await expect(restarted.login(PASSWORD)).rejects.toHaveProperty('retryAfterMs', 60_000);
@@ -214,7 +207,6 @@ describe('limite de tentativas', () => {
     const grant = await restarted.login(PASSWORD);
     expect(restarted.state).toBe('open');
 
-    // Zerou: uma errada agora não bloqueia.
     await expect(restarted.unlock(grant.sessionId, WRONG)).rejects.toBeInstanceOf(
       UnauthorizedError,
     );
@@ -274,7 +266,6 @@ describe('sessão', () => {
     expect(() => vault.authenticate('nao-existe')).toThrow(UnauthorizedError);
     expect(() => vault.authenticate(`${grant.token}x`)).toThrow(UnauthorizedError);
     expect(() => vault.authenticate('a'.repeat(10_000))).toThrow(UnauthorizedError);
-    // O hash guardado no banco não serve como token.
     expect(() => vault.authenticate(hashToken(grant.token))).toThrow(UnauthorizedError);
   });
 
@@ -302,7 +293,6 @@ describe('sessão', () => {
     expect(vault.authenticate(grant.token).locked).toBe(false);
     clock.advance(1);
     expect(() => vault.authenticate(grant.token)).toThrow(UnauthorizedError);
-    // Continua recusado: a sessão foi encerrada, não só bloqueada.
     await expect(vault.unlock(grant.sessionId, PASSWORD)).rejects.toBeInstanceOf(UnauthorizedError);
   });
 
@@ -310,13 +300,11 @@ describe('sessão', () => {
     const { vault, clock, grant } = await openVault();
     clock.advance(10 * MINUTE);
     expect(vault.authenticate(grant.token).locked).toBe(false);
-    // O uso renova o prazo.
     clock.advance(10 * MINUTE);
     expect(vault.authenticate(grant.token).locked).toBe(false);
 
     clock.advance(15 * MINUTE);
     expect(vault.authenticate(grant.token).locked).toBe(true);
-    // Fica bloqueada até o unlock, mesmo com novas requisições.
     expect(vault.authenticate(grant.token).locked).toBe(true);
 
     await expect(vault.unlock(grant.sessionId, WRONG)).rejects.toThrow(AUTH_FAILED_MESSAGE);
@@ -329,7 +317,6 @@ describe('sessão', () => {
   it('o prazo de inatividade vem das preferências', async () => {
     const { vault, clock, grant, ctx } = await openVault();
     vault.services.settings.patch(ctx, { autoLockMinutes: 1 });
-    // Uso frequente não bloqueia, mesmo com a escrita de `last_seen_at` economizada.
     for (let step = 0; step < 12; step += 1) {
       clock.advance(10_000);
       expect(vault.authenticate(grant.token).locked).toBe(false);
@@ -408,7 +395,6 @@ describe('sessão', () => {
     const reopened = newVault(dataDir, clock);
     await expect(reopened.login(PASSWORD)).rejects.toThrow(AUTH_FAILED_MESSAGE);
     const grantAfter = await reopened.login(next);
-    // Os dados são os mesmos: a chave mestra não mudou.
     expect(reopened.services.lifeAreas.list(reopened.ctx(grantAfter, 'r')).items).toHaveLength(6);
     expect(readdirSync(dataDir).filter((name) => name.endsWith('.tmp'))).toEqual([]);
   });
@@ -466,7 +452,6 @@ describe('subchave tokens da integração (fase 3, 2.3)', () => {
     });
     try {
       const grant = await vault.setup(PASSWORD);
-      // O serviço da B2 é montado com a subchave do cofre (4.4) e enxerga o banco.
       expect(vault.services.googleAccounts.status(vault.ctx(grant, 'req'))).toMatchObject({
         connected: false,
         status: 'disconnected',
@@ -478,10 +463,6 @@ describe('subchave tokens da integração (fase 3, 2.3)', () => {
   });
 });
 
-/**
- * Cúpula pessoal lida direto do banco: `services.cupolas` ainda não está na fiação de
- * `services/index.ts` (é do orquestrador), então o teste do cofre observa a linha semeada.
- */
 async function personalCupola(
   dataDir: string,
 ): Promise<{ cupolas: { id: string; name: string; isPersonal: boolean }[]; statuses: string[] }> {

@@ -34,13 +34,6 @@ import {
 } from '../test-helpers.ts';
 import type { Harness } from '../test-helpers.ts';
 
-/**
- * Rotas HTTP de modelos (contrato da fase 1, seções 2.12, 4.6, 5.4 e 9.3 C2).
- *
- * O `app.ts` ganha `registerTemplateRoutes` no fechamento da pista C; até lá o teste monta a
- * mesma pilha de `createApp` e registra as rotas ao final.
- */
-
 const MISSING_ID = '01234567-89ab-7def-8123-456789abcdef';
 
 let counter = 0;

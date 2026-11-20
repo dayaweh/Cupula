@@ -34,12 +34,6 @@ import type { EventsService } from './events.ts';
 import { createTasksService } from './tasks.ts';
 import type { TasksService } from './tasks.ts';
 
-/**
- * `EventsService`, parte 1 (contrato da fase 2, tarefa B1 e seções 2.1, 2.2, 2.8, 4.3,
- * 6.1, 6.2, 6.3 e 6.6): CRUD da série, dia inteiro derivado da data local, regra canônica,
- * faixa na lista, revisão otimista (S7) e isolamento por usuário (S6).
- */
-
 const TZ = 'America/Sao_Paulo';
 const RANGE: EventListQuery = {
   from: zonedDateTimeToInstant('2026-11-01', '00:00', TZ),
@@ -147,7 +141,6 @@ describe('eventos: criação e leitura', () => {
     expect(list.items.map((item) => item.id)).toEqual([created.id]);
     expect(list.nextCursor).toBeNull();
 
-    // Faixa que começa depois do fim não traz o evento.
     expect(
       service.list(ctx, {
         from: at('2026-11-20', '10:01'),
@@ -155,7 +148,6 @@ describe('eventos: criação e leitura', () => {
         limit: 50,
       }).items,
     ).toEqual([]);
-    // Faixa que termina antes do início também não.
     expect(
       service.list(ctx, {
         from: at('2026-11-01', '00:00'),
@@ -163,7 +155,6 @@ describe('eventos: criação e leitura', () => {
         limit: 50,
       }).items,
     ).toEqual([]);
-    // Faixa invertida é erro de validação, não lista vazia.
     expect(() => service.list(ctx, { from: 10, to: 5, limit: 10 })).toThrow(ValidationError);
     expect(() => service.get(ctx, newId())).toThrow(NotFoundError);
   });
@@ -198,12 +189,10 @@ describe('eventos: criação e leitura', () => {
   });
 
   it('não devolve série que terminou antes da janela, e a página não encolhe (REV-2-12)', () => {
-    // Série que aconteceu em janeiro, com COUNT já consumido: não passa por novembro.
     const ended = service.create(ctx, {
       ...timed(at('2026-01-05', '09:00'), at('2026-01-05', '10:00'), 'Série de janeiro'),
       rrule: 'FREQ=WEEKLY;COUNT=2',
     });
-    // Série sem fim também não basta: com UNTIL antes da janela, some da lista.
     const endedUntil = service.create(ctx, {
       ...timed(at('2026-02-02', '09:00'), at('2026-02-02', '10:00'), 'Série com UNTIL'),
       rrule: 'FREQ=WEEKLY;UNTIL=20260216T120000Z',
@@ -218,7 +207,6 @@ describe('eventos: criação e leitura', () => {
     expect(list.items.map((item) => item.id)).not.toContain(ended.id);
     expect(list.items.map((item) => item.id)).not.toContain(endedUntil.id);
 
-    // Série terminada não faz a página encolher: a viva ainda aparece com `limit` pequeno.
     const tiny = service.list(ctx, { ...RANGE, limit: 1 });
     expect(tiny.items.map((item) => item.id)).toEqual([live.id]);
     expect(tiny.nextCursor).toBeNull();
@@ -237,9 +225,7 @@ describe('eventos: criação e leitura', () => {
     expect(created.startDate).toBe('2026-11-15');
     expect(created.endDate).toBe('2026-11-17');
     expect(created.startAt).toBe(dayStartMs('2026-11-15', TZ));
-    // `end_at` é a meia-noite local do dia seguinte ao `end_date` inclusivo.
     expect(created.endAt).toBe(dayStartMs('2026-11-18', TZ));
-    // O evento não "anda" um dia no fuso local.
     expect(created.startAt).toBeGreaterThan(dayStartMs('2026-11-14', TZ));
   });
 
@@ -289,13 +275,11 @@ describe('eventos: criação e leitura', () => {
     const expected = parseAndCanonicalize(input, defaultRecurrenceLimits(env.clock.now()));
     expect(created.rrule).toBe(expected);
     expect(created.rrule).not.toContain('RRULE:');
-    // Ordem das partes não muda a regra gravada.
     const shuffled = service.create(ctx, {
       ...timed(at('2026-11-16', '11:00'), at('2026-11-16', '12:00')),
       rrule: 'FREQ=WEEKLY;INTERVAL=1;BYDAY=MO,WE',
     });
     expect(shuffled.rrule).toBe(expected);
-    // Offsets ficam ordenados (2.11).
     expect(created.reminderMinutes).toEqual([10, 60]);
 
     for (const rrule of [
@@ -355,7 +339,6 @@ describe('eventos: criação e leitura', () => {
       revision: 2,
     });
 
-    // Vira dia inteiro com datas explícitas.
     service.update(ctx, created.id, {
       baseRevision: 2,
       allDay: true,
@@ -370,7 +353,6 @@ describe('eventos: criação e leitura', () => {
       endAt: dayStartMs('2026-11-22', TZ),
     });
 
-    // Volta a ter horário.
     const startAt = at('2026-11-20', '14:00');
     const endAt = at('2026-11-20', '15:30');
     service.update(ctx, created.id, {
@@ -387,7 +369,6 @@ describe('eventos: criação e leitura', () => {
       endDate: null,
     });
 
-    // Data em evento com horário é recusada mesmo vindo direto do serviço.
     expect(() =>
       service.update(ctx, created.id, { baseRevision: 4, startDate: '2026-11-21' }),
     ).toThrow(ValidationError);
@@ -541,7 +522,6 @@ describe('eventos: criação e leitura', () => {
     const mine = service.create(ctx, timed(at('2026-11-20', '09:00'), at('2026-11-20', '10:00')));
     expect(() => service.linkPage(ctx, mine.id, { pageId: otherPageId })).toThrow(NotFoundError);
 
-    // O dono continua enxergando o que é dele.
     expect(service.list(otherUserCtx(otherUserId), RANGE).items.map((item) => item.id)).toEqual([
       otherEventId,
     ]);
@@ -627,10 +607,6 @@ describe('eventos: criação e leitura', () => {
     expect(() => service.get(ctx, created.id, { from })).toThrow(ValidationError);
   });
 });
-
-/* ------------------------------------------------------------------------------------------------
- * Fase 6 (B5, se��es 2.7, 4.6 e 6.4): bloco de tempo de tarefa
- * ---------------------------------------------------------------------------------------------- */
 
 function seedGoogleCalendar(): string {
   const id = newId();
@@ -768,7 +744,6 @@ describe('fase 6: o bloco de tempo continua local e na janela (6.4)', () => {
     expect(() => service.delete(memberCtx, block.id, { scope: 'all' })).toThrow(ForbiddenError);
 
     const outsiderCtx = userCtxOf(syntheticUser('Fora'));
-    // Bloco do próprio dono da tarefa: apagar mantém a tarefa (2.7).
     const own = tasks.createTimeBlock(ctx, task.id, {
       startAt,
       endAt: startAt + 30 * 60_000,

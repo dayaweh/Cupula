@@ -17,14 +17,11 @@ function UiProviders({ children }: { children: ReactNode }) {
   );
 }
 
-/** Tudo o que as telas precisam em volta: idioma, tema, densidade, dados e avisos. */
 export interface AppProvidersProps {
-  /** Estado de sessão já conhecido (testes): pula a consulta inicial ao servidor. */
   initialStatus?: Status | undefined;
   children: ReactNode;
 }
 
-/** Só falha de rede merece nova tentativa; resposta de erro do servidor é definitiva. */
 function shouldRetry(failureCount: number, error: unknown): boolean {
   return failureCount < 1 && isApiError(error) && error.code === 'network_error';
 }
@@ -34,7 +31,6 @@ export function AppProviders({ initialStatus, children }: AppProvidersProps) {
     () =>
       new QueryClient({
         defaultOptions: {
-          // App local: o servidor está na mesma máquina, não há por que insistir muito.
           queries: {
             staleTime: 30_000,
             retry: shouldRetry,

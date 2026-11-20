@@ -62,39 +62,15 @@ import {
 import { t } from '@cupula/i18n';
 import { ApiError, API_PREFIX, REQUEST_HEADER, apiRequest, isApiError } from './client.ts';
 
-/**
- * Cliente das rotas de Anotações (contrato da fase 1, seções 5.1 a 5.4).
- *
- * Uma função por rota, no mesmo padrão de `resources.ts`: entradas e saídas vêm de
- * `@cupula/contracts`, e toda resposta passa pelo schema antes de chegar às telas. Chamadas de
- * GET aceitam `AbortSignal` para o React Query cancelar a consulta ao desmontar.
- *
- * Este arquivo não conhece React: as chaves de cache e o React Query ficam em `notes-hooks.ts`.
- */
-
 const encode = encodeURIComponent;
-
-/* ------------------------------------------------------------------------------------------------
- * Conflito de revisão do conteúdo (seção 2.7)
- * ---------------------------------------------------------------------------------------------- */
 
 export interface PageContentConflictOptions {
   readonly pageId: string;
-  /** Revisão atual no servidor; é a `baseRevision` de um novo envio "manter a minha". */
   readonly currentRevision: number;
-  /** Instante da última gravação de conteúdo no servidor. */
   readonly updatedAt: number;
   readonly cause: ApiError;
 }
 
-/**
- * `409` de `PATCH /pages/:id/content`.
- *
- * O envelope de erro traz `details: { currentRevision, updatedAt }` (contrato 2.7); quando
- * vier, a barra de conflito usa esses números direto, sem nova leitura. O `GET /pages/:id`
- * fica só como recurso para um `409` antigo/sem `details`. O documento local **não** é
- * tocado: quem chamou mantém o texto na tela até a pessoa escolher uma das três saídas.
- */
 export class PageContentConflictError extends Error {
   readonly pageId: string;
   readonly currentRevision: number;
@@ -114,10 +90,6 @@ export class PageContentConflictError extends Error {
 export function isPageContentConflict(error: unknown): error is PageContentConflictError {
   return error instanceof PageContentConflictError;
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Páginas (seção 5.1)
- * ---------------------------------------------------------------------------------------------- */
 
 export const listPages = (query: PageListQuery, signal?: AbortSignal): Promise<PageList> =>
   apiRequest({
@@ -167,11 +139,6 @@ export const getPageGraph = (query: PageGraphQuery, signal?: AbortSignal): Promi
     ...(signal ? { signal } : {}),
   });
 
-/**
- * `GET /pages/link-targets`: autocomplete do `[[ ]]`. Com `cupolaId`, só sugere notas daquela
- * cúpula (fase 6, 4.5); sem ele, o autocomplete é pessoal. O `signal` continua em segundo para
- * não quebrar as telas pessoais que já chamavam `(termo, signal)`.
- */
 export const listLinkTargets = (
   q: string,
   signal?: AbortSignal,
@@ -210,10 +177,6 @@ export const movePage = (id: string, input: PageMoveInput): Promise<PageSummary>
     schema: pageSummarySchema,
   });
 
-/**
- * Salva o documento com revisão otimista. `409` vira `PageContentConflictError` com
- * `currentRevision`; qualquer outro erro sobe como `ApiError`.
- */
 export async function savePageContent(
   id: string,
   input: PageContentInput,
@@ -228,7 +191,6 @@ export async function savePageContent(
   } catch (error) {
     if (!isApiError(error) || error.status !== 409) throw error;
 
-    // Caminho normal: o próprio 409 diz a revisão e o instante do conflito.
     const details = pageContentConflictDetailsSchema.safeParse(error.details);
     if (details.success) {
       throw new PageContentConflictError({
@@ -239,8 +201,6 @@ export async function savePageContent(
       });
     }
 
-    // Compatibilidade com um 409 sem `details`: relê a página. Se a leitura falhar, o erro
-    // original é o que sobe (a pessoa tenta de novo) — nunca um conflito inventado.
     let page: PageDetail;
     try {
       page = await getPage(id);
@@ -276,10 +236,6 @@ export const purgePage = (id: string): Promise<PagePurgeResult> =>
 export const emptyTrash = (): Promise<PagePurgeResult> =>
   apiRequest({ method: 'DELETE', path: '/pages/trash', schema: pagePurgeResultSchema });
 
-/* ------------------------------------------------------------------------------------------------
- * Versões e vínculos (seção 5.2)
- * ---------------------------------------------------------------------------------------------- */
-
 export const listPageVersions = (
   pageId: string,
   query: CursorQuery,
@@ -314,10 +270,6 @@ export const getPageVersion = (
     ...(signal ? { signal } : {}),
   });
 
-/**
- * `POST /pages/:id/versions/:versionId/restore` devolve `PageDetail` mais as duas marcas do que
- * foi restaurado; o schema mora em `@cupula/contracts` desde C2.
- */
 export type { PageVersionRestoreResult };
 
 export const restorePageVersion = (
@@ -332,10 +284,6 @@ export const restorePageVersion = (
     schema: pageVersionRestoreResultSchema,
   });
 
-/**
- * Retrato automático de "sair da tela" (seção 2.6, REV-1-09). O servidor decide se o documento
- * mudou desde a última versão; `version: null` quer dizer que nada foi criado.
- */
 export const createSessionEndVersion = (pageId: string): Promise<PageVersionSessionEndResult> =>
   apiRequest({
     method: 'POST',
@@ -354,10 +302,6 @@ export const listPageBacklinks = (
     schema: pageLinkListSchema,
     ...(signal ? { signal } : {}),
   });
-
-/* ------------------------------------------------------------------------------------------------
- * Banco de dados do bloco (seção 5.3)
- * ---------------------------------------------------------------------------------------------- */
 
 function databasePath(pageId: string, blockId: string): string {
   return `/pages/${encode(pageId)}/databases/${encode(blockId)}`;
@@ -435,10 +379,6 @@ export const deleteNoteDbRow = (
     schema: okSchema,
   });
 
-/* ------------------------------------------------------------------------------------------------
- * Modelos (seção 5.4)
- * ---------------------------------------------------------------------------------------------- */
-
 export const listNoteTemplates = (signal?: AbortSignal): Promise<NoteTemplateList> =>
   apiRequest({
     path: '/templates',
@@ -475,22 +415,10 @@ export const updateNoteTemplate = (
 export const deleteNoteTemplate = (ref: string): Promise<{ ok: true }> =>
   apiRequest({ method: 'DELETE', path: `/templates/${encode(ref)}`, schema: okSchema });
 
-/* ------------------------------------------------------------------------------------------------
- * Anexos e exportação (seções 2.10 e 2.14)
- * ---------------------------------------------------------------------------------------------- */
-
 export interface UploadAttachmentOptions {
   readonly signal?: AbortSignal | undefined;
 }
 
-/**
- * Sobe um anexo por `POST /files` (o mesmo caminho da fase 0) já vinculado à nota. O campo
- * `pageId` é o que faz o serviço de arquivos gravar a linha em `attachments`; sem ele o arquivo
- * sobe solto. O tipo real é decidido pelo servidor pelos magic bytes, nunca pelo `file.type`.
- *
- * Multipart não passa por `apiRequest` (que sempre envia JSON), então esta função repete a
- * conversão de erro do cliente: cabeçalho de alteração, `ApiError` e validação por schema.
- */
 export async function uploadPageAttachment(
   pageId: string,
   file: File,
@@ -519,15 +447,10 @@ export async function uploadPageAttachment(
 }
 
 export interface PageMarkdownExport {
-  /** Nome sugerido pelo `Content-Disposition` do servidor. */
   readonly fileName: string;
   readonly markdown: string;
 }
 
-/**
- * `GET /pages/:id/export.md`: download de uma nota em Markdown (seção 2.14). A resposta não é
- * JSON, então o tipo é conferido pelo cabeçalho e o corpo lido como texto.
- */
 export async function exportPageMarkdown(
   id: string,
   signal?: AbortSignal,
@@ -552,10 +475,6 @@ export async function exportPageMarkdown(
   };
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Apoio das rotas que não respondem JSON
- * ---------------------------------------------------------------------------------------------- */
-
 async function readJson(response: Response): Promise<unknown> {
   try {
     return await response.json();
@@ -564,7 +483,6 @@ async function readJson(response: Response): Promise<unknown> {
   }
 }
 
-/** Erro do envelope padrão; resposta sem envelope vira `invalid_response`, como no cliente. */
 async function responseError(response: Response): Promise<ApiError> {
   const parsed = errorEnvelopeSchema.safeParse(await readJson(response));
   if (!parsed.success) {
@@ -581,7 +499,6 @@ async function responseError(response: Response): Promise<ApiError> {
   });
 }
 
-/** `fetch` de mesma origem para multipart e download, com os mesmos erros de `apiRequest`. */
 async function rawRequest(path: string, init: RequestInit): Promise<Response> {
   let response: Response;
   try {

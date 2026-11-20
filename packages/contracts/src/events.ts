@@ -13,29 +13,8 @@ import {
 } from './common.ts';
 import { defaultRruleGrammarLimits, parseRruleGrammar } from './rrule.ts';
 
-/**
- * Eventos e séries (contrato da fase 2, seções 2.1, 2.2, 2.10, 5.2, 6.1 e 6.3).
- *
- * A entrada nunca leva a forma canônica: o schema confere a forma e a lista fechada de
- * partes de 6.1 e o serviço grava `rrule.toString()` canônico. A comparação de regras
- * fica trivial e o caminho de leitura nunca interpreta texto do usuário (6.1).
- */
-
 const DAY_MS = 24 * 60 * 60 * 1_000;
 
-// ---------------------------------------------------------------------------------------
-// Regra de repetição (6.1)
-// ---------------------------------------------------------------------------------------
-
-/**
- * Forma da regra, sem interpretar contra o relógio do serviço. É só o atalho booleano da
- * gramática compartilhada de `rrule.ts` — a mesma que o domínio usa na escrita, para a rota
- * e o serviço nunca discordarem (REV-2-11).
- *
- * A janela de `UNTIL` (hoje − 5 anos a hoje + 50 anos) é medida aqui contra `Date.now()`;
- * o serviço mede contra o relógio do `ctx`. A gramática é uma só; o instante de referência
- * continua sendo o de cada lado, como manda o contrato.
- */
 export function isValidRrule(input: string): boolean {
   return parseRruleGrammar(input, defaultRruleGrammarLimits(Date.now())).ok;
 }
@@ -49,10 +28,6 @@ export const rruleInputSchema = z
   .min(1)
   .max(LIMITS.rrule)
   .refine(isValidRrule, 'Regra de recorrência inválida.');
-
-// ---------------------------------------------------------------------------------------
-// Link do evento (6.3)
-// ---------------------------------------------------------------------------------------
 
 const LINK_SCHEME = /^https?:\/\//i;
 const LINK_FORBIDDEN_CHARACTER = /\s|[\u0000-\u001f\u007f]/;
@@ -97,10 +72,6 @@ const linkUrlSchema = z
   .max(LIMITS.eventLink)
   .refine((value) => safeEventLink(value) !== null, 'Link inválido: use http ou https.');
 
-// ---------------------------------------------------------------------------------------
-// Campos comuns de evento
-// ---------------------------------------------------------------------------------------
-
 export const EVENT_STATUSES = ['confirmed', 'tentative', 'cancelled'] as const;
 export const eventStatusSchema = z.enum(EVENT_STATUSES);
 export type EventStatus = z.infer<typeof eventStatusSchema>;
@@ -117,7 +88,6 @@ const eventTitleSchema = z
   .max(LIMITS.eventTitle)
   .refine((value) => !/\p{Cc}/u.test(value), 'Caracteres de controle não são aceitos.');
 
-/** Descrição aceita quebras de linha e tabulação; recusa o resto dos controles. */
 const eventDescriptionSchema = z
   .string()
   .max(LIMITS.eventDescription)
@@ -132,10 +102,6 @@ const eventLocationSchema = z
   .max(LIMITS.eventLocation)
   .refine((value) => !/\p{Cc}/u.test(value), 'Caracteres de controle não são aceitos.');
 
-/**
- * Offsets de lembrete do evento (2.11): até três inteiros de 0 a 10 080. O serviço
- * ordena e remove repetição; por isso o schema recusa repetido, mas não exige ordem.
- */
 const reminderMinutesListSchema = z
   .array(z.int().min(0).max(LIMITS.eventReminderMinutes))
   .max(LIMITS.eventReminders)
@@ -152,7 +118,6 @@ function daysBetweenDays(startDate: string, endDate: string): number {
   return Math.round((end - start) / DAY_MS);
 }
 
-/** Mensagens de coerência de dia inteiro × com horário (2.2), usadas na escrita. */
 function allDayIssues(value: {
   allDay?: boolean | undefined;
   startAt?: number | undefined;
@@ -201,10 +166,6 @@ function allDayIssues(value: {
   return issues;
 }
 
-// ---------------------------------------------------------------------------------------
-// Respostas
-// ---------------------------------------------------------------------------------------
-
 /** Ocorrência alterada ou cancelada de uma série (2.1). */
 export const eventExceptionSchema = z.object({
   id: idSchema,
@@ -248,13 +209,6 @@ export const eventSummarySchema = z.object({
 });
 export type EventSummary = z.infer<typeof eventSummarySchema>;
 
-/**
- * `GET /events/:id`: a série mais as exceções da janela pedida.
- *
- * Os dois campos do Google são opcionais para a fase 2 não mudar: `externalUpdatedAt` é a
- * data da última alteração remota (7.4, "Espelhado do Google") e `googleRecurringEventId`
- * marca a ocorrência materializada de série espelho (2.8).
- */
 export const eventDetailSchema = eventSummarySchema.extend({
   description: z.string().nullable(),
   location: z.string().nullable(),
@@ -266,11 +220,6 @@ export const eventDetailSchema = eventSummarySchema.extend({
   externalUpdatedAt: timestampSchema.nullable().optional(),
   /** Id da série-mãe quando a linha é instância espelhada (fase 3, 2.8). */
   googleRecurringEventId: z.string().max(320).nullable().optional(),
-  /**
-   * Bloco de tempo de tarefa (fase 6, 2.7 e 5.4): `taskId` só aparece na saída — a entrada
-   * genérica nunca cria o vínculo — e `taskOccurrenceAt` é a ocorrência da tarefa no momento
-   * da criação. Opcionais para a resposta da fase 2 continuar válida.
-   */
   taskId: idSchema.nullable().optional(),
   taskOccurrenceAt: timestampSchema.nullable().optional(),
 });
@@ -290,18 +239,9 @@ export const eventWriteResultSchema = z.object({
       newEventId: idSchema,
     })
     .nullable(),
-  /**
-   * Entrada do histórico que desfaz esta escrita (2.9 e QA-2-15). A tela usa
-   * `POST /activity/:id/undo`, e não uma segunda escrita, para o desfazer de um arrasto
-   * remover a exceção criada em vez de gravar outra idêntica à série.
-   */
   activityId: idSchema.optional(),
 });
 export type EventWriteResult = z.infer<typeof eventWriteResultSchema>;
-
-// ---------------------------------------------------------------------------------------
-// Entradas
-// ---------------------------------------------------------------------------------------
 
 export const eventCreateInputSchema = z
   .strictObject({
@@ -405,12 +345,6 @@ export const eventMoveInputSchema = z
   });
 export type EventMoveInput = z.infer<typeof eventMoveInputSchema>;
 
-/**
- * `DELETE /events/:id`: escopo explícito; `occurrence` obrigatório fora de `all`.
- *
- * As consultas são montadas por uma fábrica que só troca o schema do instante (inteiro no
- * contrato, com coerção na entrada da rota), para a rota não redefinir a query (REV-2-13).
- */
 function eventScopeQuery(withTimestamp: z.ZodType<number>) {
   return z
     .strictObject({
@@ -448,7 +382,6 @@ export const eventDuplicateInputSchema = z.strictObject({
 });
 export type EventDuplicateInput = z.infer<typeof eventDuplicateInputSchema>;
 
-/** `GET /events`: faixa por calendário, com cursor. */
 function eventListQuery(withTimestamp: z.ZodType<number>) {
   return z.strictObject({
     from: withTimestamp,
@@ -466,7 +399,6 @@ export type EventListQuery = z.infer<typeof eventListQuerySchema>;
 export const eventListQueryInputSchema = eventListQuery(timestampQuerySchema);
 export type EventListQueryInput = z.infer<typeof eventListQueryInputSchema>;
 
-/** `GET /events/:id`: janela opcional e uma ocorrência específica (5.2). */
 function eventGetQuery(withTimestamp: z.ZodType<number>) {
   return z.strictObject({
     occurrence: withTimestamp.optional(),

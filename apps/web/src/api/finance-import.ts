@@ -12,23 +12,6 @@ import {
 import { t } from '@cupula/i18n';
 import { API_PREFIX, REQUEST_HEADER, ApiError } from './client.ts';
 
-/**
- * Importação de extrato (contrato da fase 5, seções 2.9, 4.5, 5 e 6.3).
- *
- * A prévia é **multipart**: vai o arquivo, a conta, o formato e, só no CSV, o mapeamento de
- * colunas. O arquivo nunca é lido no cliente — o servidor devolve as linhas já interpretadas,
- * com duplicados e categoria sugerida —, e o `commit` manda só as linhas escolhidas, com o
- * `previewToken` opaco da prévia. Desfazer apaga o lote inteiro.
- *
- * Estas três chamadas não usam `apiRequest` porque ele sempre serializa JSON e não tem
- * `FormData`; o tratamento de erro é o mesmo: envelope do servidor, `ApiError` e resposta
- * validada pelo schema de saída.
- */
-
-/**
- * Requisição da prévia: o arquivo é o do `<input type="file">`, e o mapeamento é o que a tela
- * detectou ou a pessoa escolheu (2.9).
- */
 export interface FinanceImportPreviewRequest {
   readonly accountId: string;
   readonly format: FinanceImportFormat;
@@ -39,9 +22,7 @@ export interface FinanceImportPreviewRequest {
 interface FinanceRequestOptions<T> {
   readonly method: 'POST' | 'DELETE';
   readonly path: string;
-  /** Corpo JSON (commit e desfazer); ausente na prévia. */
   readonly body?: unknown;
-  /** Corpo multipart (prévia); ausente no commit. */
   readonly form?: FormData;
   readonly schema: {
     safeParse: (data: unknown) => { success: true; data: T } | { success: false };
@@ -74,7 +55,6 @@ async function toApiError(response: Response): Promise<ApiError> {
   });
 }
 
-/** Chamada da importação com a mesma validação de resposta dos outros clientes. */
 async function financeRequest<T>(options: FinanceRequestOptions<T>): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json', [REQUEST_HEADER]: '1' };
   const init: RequestInit = {
@@ -85,7 +65,6 @@ async function financeRequest<T>(options: FinanceRequestOptions<T>): Promise<T> 
     ...(options.signal ? { signal: options.signal } : {}),
   };
   if (options.form !== undefined) {
-    // `FormData` define o `boundary`; um `Content-Type` manual quebraria o envio.
     init.body = options.form;
   } else if (options.method !== 'DELETE') {
     headers['Content-Type'] = 'application/json';
@@ -113,7 +92,6 @@ async function financeRequest<T>(options: FinanceRequestOptions<T>): Promise<T> 
   return parsed.data;
 }
 
-/** `POST /finance/imports/preview`: conta, formato, arquivo e mapeamento opcional (2.9). */
 export const previewFinanceImport = (
   input: FinanceImportPreviewRequest,
   signal?: AbortSignal,
@@ -132,7 +110,6 @@ export const previewFinanceImport = (
   });
 };
 
-/** `POST /finance/imports/commit`: grava as linhas escolhidas numa transação (2.9). */
 export const commitFinanceImport = (input: FinanceImportCommitInput): Promise<FinanceImportBatch> =>
   financeRequest({
     method: 'POST',
@@ -141,7 +118,6 @@ export const commitFinanceImport = (input: FinanceImportCommitInput): Promise<Fi
     schema: financeImportBatchSchema,
   });
 
-/** `DELETE /finance/imports/:id`: apaga o lote inteiro (2.9). */
 export const undoFinanceImport = (id: string): Promise<{ ok: true }> =>
   financeRequest({
     method: 'DELETE',

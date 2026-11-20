@@ -22,7 +22,6 @@ test.describe('backup e exportação', () => {
       page.getByRole('heading', { level: 2, name: 'Backup', exact: true }),
     ).toBeVisible();
 
-    // Backup manual: conclui, entra na lista e existe no disco.
     const backups = page.getByRole('list', { name: 'Backups feitos' });
     const existing = await countBackups(page);
     await page.getByRole('button', { name: 'Fazer backup agora' }).click();
@@ -37,7 +36,6 @@ test.describe('backup e exportação', () => {
       expect(existsSync(path.join(backupFolder, 'keystore.json'))).toBe(true);
     }
 
-    // Verificação de integridade.
     await page
       .getByRole('button', { name: /^Verificar o backup de / })
       .first()
@@ -45,7 +43,6 @@ test.describe('backup e exportação', () => {
     await expect(page.getByText('Backup íntegro').first()).toBeVisible();
     await expect(backups.getByText('Íntegro').first()).toBeVisible();
 
-    // Exportação: pede a senha mestra e avisa que sai sem criptografia.
     await page.goto('/configuracoes/exportar');
     await expect(page.getByRole('heading', { level: 2, name: 'Exportar dados' })).toBeVisible();
     await page.getByRole('button', { name: 'Exportar dados' }).click();
@@ -54,7 +51,6 @@ test.describe('backup e exportação', () => {
     await expect(dialog).toBeVisible();
     await expect(dialog.getByText('A exportação sai em claro, sem criptografia')).toBeVisible();
 
-    // Senha errada não exporta.
     await dialog.getByLabel('Senha mestra').fill('senha errada');
     await dialog.getByRole('button', { name: 'Exportar em claro' }).click();
     await expect(dialog.getByText('A senha não confere.')).toBeVisible();

@@ -39,19 +39,6 @@ import {
   type FinanceRuleFrequency,
 } from './recurrence-rule.tsx';
 
-/**
- * Formulário de recorrência (contrato da fase 5, seções 2.5 e 7.1).
- *
- * O modelo do lançamento é o da fase 5 sem a data (tipo, valor, conta, categoria, descrição e
- * forma de pagamento) e a regra é a da fase 2 restrita a semanal, mensal e anual com intervalo,
- * início e fim. "Efetivar automaticamente" grava `autoClear`; o aviso N dias antes usa o
- * horizonte de lembretes (padrão 2, até 30); "é assinatura" só existe em despesa, como o
- * contrato pede — trocar o tipo para receita ou transferência desmarca a caixa.
- *
- * Nenhum valor calculado entra: o servidor materializa as ocorrências e devolve a recorrência
- * pronta. `baseRevision` só vai na edição, e o `409` vira aviso de conflito sem perder a tela.
- */
-
 type RecurrenceKind = Extract<FinanceTransactionKind, 'expense' | 'income' | 'transfer'>;
 
 const RECURRENCE_KINDS: readonly RecurrenceKind[] = ['expense', 'income', 'transfer'];
@@ -151,7 +138,6 @@ function initialState(
 
 export interface RecurrenceFormProps {
   readonly open: boolean;
-  /** `null` cria; preenchida edita com `baseRevision`. */
   readonly recurrence: FinanceRecurrence | null;
   readonly accounts: readonly FinanceAccount[];
   readonly categories: readonly FinanceCategory[];

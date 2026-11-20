@@ -43,7 +43,6 @@ describe('registro de entidades da fase 1', () => {
 
     const page = registry.get('page');
     expect(page).toMatchObject({ linkable: true, undoable: true });
-    // Só a página é indexada, e o corpo do texto vem de `page_contents` pelo banco.
     expect(page.searchDoc).toBeTypeOf('function');
     expect(registry.searchableTypes()).toContain('page');
 
@@ -71,8 +70,6 @@ describe('registro de entidades da fase 2 (contrato, seção 3.4)', () => {
   });
 
   it('deixa `event_exception` fora do registro de topo', () => {
-    // A exceção só existe dentro da série; registrar daria a ela id, vínculo e desfazer
-    // isolado, que deixaria a série incoerente (3.4).
     expect(() => createRegistry().get('event_exception')).toThrow(ValidationError);
   });
 
@@ -97,9 +94,7 @@ describe('registro de entidades da fase 2 (contrato, seção 3.4)', () => {
       registry.registerUndoHandler({
         type: 'task',
         snapshot: () => null,
-        restore: () => {
-          // Nada a restaurar: o registro recusa o tipo repetido antes de chamar isto.
-        },
+        restore: () => {},
       });
     }).toThrow(/registrado duas vezes/);
   });
@@ -246,7 +241,6 @@ describe('registro de entidades da fase 3 (contrato, seção 3.4)', () => {
   });
 
   it('deixa o estado interno do motor fora do registro', () => {
-    // Fila de saída e `state`/PKCE são como `jobs` e `sessions`: não são entidade do usuário.
     const registry = createRegistry();
     expect(() => registry.get('calendar_outbox')).toThrow(ValidationError);
     expect(() => registry.get('calendar_oauth_state')).toThrow(ValidationError);
@@ -275,7 +269,6 @@ describe('registro de entidades da fase 4 (contrato, seção 3.4)', () => {
       const definition = registry.get(type);
       expect(definition.table).toBe(table);
       expect(definition.linkable).toBe(linkable);
-      // Toda escrita de hábito, meta, registro, marco e Roda entra no desfazer (I8).
       expect(definition.undoable).toBe(true);
     }
   });
@@ -296,14 +289,11 @@ describe('registro de entidades da fase 4 (contrato, seção 3.4)', () => {
     const handle = await rawHandle(env.dataDir);
     const registry = createRegistry();
 
-    // Tag e vínculo passam pela mesma porta (`assertLinkable`): não ser linkable recusa as
-    // duas coisas. O registro do dia e o check-in vivem dentro do pai (3.4).
     for (const type of ['habit_log', 'goal_checkin']) {
       expect(() => {
         registry.assertLinkable(handle.db, env.grant.userId, type, newId());
       }).toThrow(ValidationError);
     }
-    // Hábito e meta passam pela porta e caem só na checagem de existência.
     for (const type of ['habit', 'goal']) {
       expect(() => {
         registry.assertLinkable(handle.db, env.grant.userId, type, newId());
@@ -345,7 +335,6 @@ describe('documento de busca das entidades da fase 4 (seção 3.4)', () => {
         handle.db,
       ),
     ).toEqual({ title: 'Ler 600 páginas', body: 'Até março' });
-    // Meta sem descrição também é indexada — só pelo título.
     expect(
       goalDoc(
         { id: newId(), userId: env.grant.userId, title: 'Correr 5 km', description: null },
@@ -373,7 +362,6 @@ describe('registro de entidades da fase 5 (contrato, seção 3.4)', () => {
       const definition = registry.get(type);
       expect(definition.table).toBe(table);
       expect(definition.linkable).toBe(linkable);
-      // Toda escrita de finanças entra no desfazer (I8).
       expect(definition.undoable).toBe(true);
     }
   });
@@ -440,7 +428,6 @@ describe('documento de busca das entidades da fase 5 (seção 3.4)', () => {
         handle.db,
       ),
     ).toEqual({ title: 'Mercado', body: 'Cupom fiscal na nota' });
-    // Lançamento sem nota também é indexado — só pela descrição.
     expect(
       transactionDoc(
         { id: newId(), userId: env.grant.userId, description: 'Farmácia', note: null },
@@ -454,10 +441,6 @@ describe('documento de busca das entidades da fase 5 (seção 3.4)', () => {
     handle.close();
   });
 });
-
-/* ------------------------------------------------------------------------------------------------
- * Fase 6 — registro de entidades, busca e desfazer (contrato, seções 3.4 e 9.1 item 3)
- * ---------------------------------------------------------------------------------------------- */
 
 interface ProjectGraph {
   readonly cupolaId: string;
@@ -473,7 +456,6 @@ interface ProjectGraph {
   readonly looseTaskId: string;
 }
 
-/** Semeia cúpula, status, projeto, nota, marco, área, tarefas e uma página-mãe. */
 function seedProjectGraph(db: CupulaDatabase, userId: string, now: number): ProjectGraph {
   const graph = {
     cupolaId: newId(),
@@ -589,7 +571,6 @@ function seedProjectGraph(db: CupulaDatabase, userId: string, now: number): Proj
   return graph;
 }
 
-/** Entrada de atividade semeada, como o serviço da pista B3 vai gravar. */
 function recordEntry(
   db: CupulaDatabase,
   options: {
@@ -653,7 +634,6 @@ describe('registro de entidades da fase 6 (contrato, seção 3.4)', () => {
       const definition = registry.get(type);
       expect(definition.table).toBe(table);
       expect(definition.linkable).toBe(linkable);
-      // Toda escrita de projeto e cúpula entra no desfazer (I9).
       expect(definition.undoable).toBe(true);
     }
   });
@@ -680,7 +660,6 @@ describe('registro de entidades da fase 6 (contrato, seção 3.4)', () => {
         handle.db,
       ),
     ).toEqual({ title: 'Reforma da cozinha', body: 'Até o Natal' });
-    // Projeto sem descrição também é indexado — só pelo nome.
     expect(
       doc(
         { id: newId(), userId: env.grant.userId, name: 'Reforma da cozinha', description: null },
@@ -718,7 +697,6 @@ describe('registro de entidades da fase 6 (contrato, seção 3.4)', () => {
     const before = handler.snapshot(db, userId, graph.projectId);
     expect(before).not.toBeNull();
 
-    // A escrita da 2.2: projeto e marcos excluídos, tarefas em "Avulsas", áreas e nota soltas.
     db.update(projects)
       .set({ deletedAt: now, updatedAt: now })
       .where(eq(projects.id, graph.projectId))
@@ -790,20 +768,16 @@ describe('registro de entidades da fase 6 (contrato, seção 3.4)', () => {
     const userId = env.grant.userId;
     const graph = seedProjectGraph(db, userId, now);
 
-    // Estado pessoal: página na árvore, com pai, e projeto sem nota.
     db.update(pages)
       .set({ cupolaId: null, parentId: graph.parentPageId })
       .where(eq(pages.id, graph.pageId))
       .run();
     db.update(projects).set({ pageId: null }).where(eq(projects.id, graph.projectId)).run();
-    // O serviço do vínculo informa a página que vai ser ligada: antes da escrita ela ainda
-    // não é `project.page_id`.
     const before = projectNoteState(db, userId, graph.projectId, [graph.pageId]);
     expect(before).toMatchObject({
       notes: [{ id: graph.pageId, parentId: graph.parentPageId, cupolaId: null }],
     });
 
-    // Vincular (2.2): solta o pai, entra na cúpula e o projeto aponta para a nota.
     db.update(pages)
       .set({ cupolaId: graph.cupolaId, parentId: null })
       .where(eq(pages.id, graph.pageId))
@@ -841,7 +815,6 @@ describe('registro de entidades da fase 6 (contrato, seção 3.4)', () => {
     const graph = seedProjectGraph(db, userId, now);
     const handler = handlerFor('project_area');
 
-    // Sem área antes (linha da semente excluída): o retrato é nulo.
     db.update(projectMemberAreas)
       .set({ deletedAt: now })
       .where(eq(projectMemberAreas.id, graph.areaId))
@@ -849,7 +822,6 @@ describe('registro de entidades da fase 6 (contrato, seção 3.4)', () => {
     const before = handler.snapshot(db, userId, graph.projectId);
     expect(before).toMatchObject({ projectId: graph.projectId, userId, area: null });
 
-    // A escrita grava a linha do requester.
     const newAreaId = newId();
     db.insert(projectMemberAreas)
       .values({
@@ -896,7 +868,6 @@ describe('registro de entidades da fase 6 (contrato, seção 3.4)', () => {
     const now = env.clock.now();
     const userId = env.grant.userId;
     const graph = seedProjectGraph(db, userId, now);
-    // Projeto fechado antes: o retrato precisa devolver o `closed_at` que a escrita limpa.
     db.update(projects)
       .set({ closedAt: now - 1_000 })
       .where(eq(projects.id, graph.projectId))
@@ -909,7 +880,6 @@ describe('registro de entidades da fase 6 (contrato, seção 3.4)', () => {
       projects: [{ id: graph.projectId, statusId: graph.statusId, closedAt: now - 1_000 }],
     });
 
-    // Mover os projetos para o destino e apagar o status.
     db.update(projects)
       .set({ statusId: graph.otherStatusId, closedAt: null, revision: 2 })
       .where(eq(projects.statusId, graph.statusId))
@@ -956,7 +926,6 @@ describe('registro de entidades da fase 6 (contrato, seção 3.4)', () => {
       tasks: [{ id: graph.taskId, milestoneId: graph.milestoneId, position: 0 }],
     });
 
-    // Tarefas voltam para "Sem marco" e o marco é excluído.
     db.update(tasks)
       .set({ milestoneId: null, position: 0 })
       .where(eq(tasks.milestoneId, graph.milestoneId))
@@ -1003,7 +972,6 @@ describe('registro de entidades da fase 6 (contrato, seção 3.4)', () => {
       members: [{ role: 'owner' }],
     });
 
-    // A exclusão lógica alcança a cúpula, os membros e os status na mesma transação.
     db.update(cupolas)
       .set({ deletedAt: now, updatedAt: now })
       .where(eq(cupolas.id, graph.cupolaId))

@@ -2,11 +2,6 @@ import { FINANCE_IMPORT_MAX_BYTES } from '@cupula/contracts';
 import { describe, expect, it } from 'vitest';
 import { decodeImportText, ImportFileError } from './decode.ts';
 
-/**
- * Tabela de casos do decodificador (contrato da fase 5, 2.9 e 6.3): UTF-8 com e sem BOM,
- * queda para Windows-1252, teto de 5 MB antes de decodificar e recusa de binário.
- */
-
 const utf8 = new TextEncoder();
 
 const WINDOWS_1252_CODES: Readonly<Record<string, number>> = {

@@ -1,17 +1,7 @@
-// Gera (e confere) o hash de CSP do `<style>` que o FullCalendar 6.1.22 injeta.
-//
-// Spike P1 da fase 2 (`docs/seguranca/fase-2-spike-csp.md`). O FullCalendar 6 não publica
+// O FullCalendar 6 não publica
 // CSS: ele cria **um** elemento `<style data-fullcalendar>` (sem texto) e insere as regras
 // por `sheet.insertRule`. O navegador confere a CSP no texto do elemento — que é vazio —,
 // então o hash que autoriza o calendário é o SHA-256 da string vazia, e não o do CSS.
-// Este script mede exatamente isso a partir dos pacotes instalados:
-//
-//   node scripts/calendar-csp-hashes.mjs            # mede e mostra o texto final da CSP
-//   node scripts/calendar-csp-hashes.mjs --per-package
-//   node scripts/calendar-csp-hashes.mjs --check    # falha se `security.ts` divergir
-//
-// Ao subir a versão do FullCalendar, rode de novo e atualize `CALENDAR_STYLE_HASH` em
-// `apps/server/src/security.ts` (o teste S14 também quebra quando o hash não bate).
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -23,7 +13,6 @@ const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..');
 const SECURITY_FILE = join(ROOT, 'apps', 'server', 'src', 'security.ts');
 const SELF = fileURLToPath(import.meta.url);
 
-/** Pacotes usados pelo app (`apps/web/src/pages/calendar/fullcalendar-adapter.tsx`). */
 const PACKAGES = {
   daygrid: '@fullcalendar/daygrid',
   timegrid: '@fullcalendar/timegrid',
@@ -44,7 +33,6 @@ function sha256Base64(text) {
   return `sha256-${createHash('sha256').update(text, 'utf8').digest('base64')}`;
 }
 
-/** Monta um calendário de verdade no jsdom e lê a folha de estilo que o FullCalendar criou. */
 async function measure(names) {
   const dom = new JSDOM('<!doctype html><html><head></head><body></body></html>', {
     pretendToBeVisual: true,
@@ -105,7 +93,6 @@ async function measure(names) {
   };
 
   calendar.destroy();
-  // Segunda montagem no mesmo documento: o elemento é reaproveitado, sem duplicar regras.
   const again = new Calendar(container, {
     plugins,
     initialView: VIEW[names[0]],
@@ -139,7 +126,6 @@ async function main() {
   const args = process.argv.slice(2);
   const onlyIndex = args.indexOf('--only');
   if (onlyIndex >= 0) {
-    // Modo interno: uma medição só, em JSON, para o processo pai.
     const names = (args[onlyIndex + 1] ?? '').split(',').filter(Boolean);
     process.stdout.write(`${JSON.stringify(await measure(names))}\n`);
     return;

@@ -2,14 +2,6 @@ import { isValidRrule } from '@cupula/contracts';
 import { describe, expect, it } from 'vitest';
 import { financeRrule, parseFinanceRule } from './recurrence-rule.tsx';
 
-/*
- * Regra da recorrência financeira (contrato da fase 5, seção 2.5).
- *
- * A gramática é a da fase 2, restrita a `WEEKLY`, `MONTHLY` e `YEARLY`: o texto sai na ordem
- * canônica do contrato, o dia vem do início e o intervalo maior que 1 entra como `INTERVAL`.
- * Nada de motor novo, e o que a tela lê de volta é a mesma frequência e o mesmo intervalo.
- */
-
 describe('RRULE da recorrência', () => {
   it('usa os presets da fase 2 para intervalo 1', () => {
     expect(financeRrule('WEEKLY', 1, '2026-01-31')).toBe('FREQ=WEEKLY;BYDAY=SA');
@@ -42,7 +34,6 @@ describe('RRULE da recorrência', () => {
       frequency: 'YEARLY',
       interval: 1,
     });
-    // `DAILY` não é recorrência financeira (2.5): a tela abre como mensal.
     expect(parseFinanceRule('FREQ=DAILY')).toEqual({ frequency: 'MONTHLY', interval: 1 });
     expect(parseFinanceRule('FREQ=MONTHLY;INTERVAL=0')).toEqual({
       frequency: 'MONTHLY',

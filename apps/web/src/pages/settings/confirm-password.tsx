@@ -20,10 +20,6 @@ export interface ConfirmPasswordDialogProps {
   description: ReactNode;
   confirmLabel: string;
   help?: string;
-  /**
-   * Faz a ação com a senha. Senha errada (401) e espera do limite (429) ficam no diálogo;
-   * qualquer outro erro fecha o diálogo e vai para `onError`.
-   */
   onConfirm: (password: string) => Promise<unknown>;
   onError: (error: unknown) => void;
 }
@@ -34,10 +30,6 @@ interface FormProps extends Omit<ConfirmPasswordDialogProps, 'open' | 'onOpenCha
   close: () => void;
 }
 
-/**
- * O formulário só existe com o diálogo aberto (o conteúdo é desmontado ao fechar): a senha,
- * a visibilidade e o erro nascem vazios a cada abertura e somem junto com ele.
- */
 function ConfirmPasswordForm({
   title,
   description,
@@ -63,7 +55,6 @@ function ConfirmPasswordForm({
       input.current?.focus();
       return;
     }
-    // A senha sai do campo assim que é enviada.
     const typed = password;
     setPassword('');
     setVisible(false);
@@ -132,17 +123,11 @@ function ConfirmPasswordForm({
   );
 }
 
-/**
- * Pede a senha mestra de novo antes de uma ação sensível (trocar a pasta de backup,
- * exportar em claro). A senha vive só no estado do formulário aberto, nunca em cache,
- * armazenamento ou URL.
- */
 export function ConfirmPasswordDialog({ open, onOpenChange, ...form }: ConfirmPasswordDialogProps) {
   const t = useT();
   const [pending, setPending] = useState(false);
 
   const change = (next: boolean) => {
-    // Com o pedido em andamento, o diálogo não fecha: o resultado ainda vai aparecer nele.
     if (pending && !next) return;
     onOpenChange(next);
   };

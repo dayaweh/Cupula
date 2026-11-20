@@ -2,10 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { syncHash } from './hash.ts';
 import type { SyncHashProjection } from './hash.ts';
 
-/**
- * Hash do conteúdo enviável (contrato da fase 3, 2.5, 2.7 e R4).
- */
-
 function projection(overrides: Partial<SyncHashProjection> = {}): SyncHashProjection {
   return {
     summary: 'Reunião',
@@ -80,7 +76,6 @@ describe('syncHash (2.5 e 2.7)', () => {
   });
 
   it('descrição já achatada: diferença só de HTML não entra no hash', () => {
-    // Quem chama passa a descrição achatada; o hash em si só vê texto.
     const flat = syncHash(projection({ description: 'Oi\nTudo bem?' }));
     expect(flat).toBe(syncHash(projection({ description: 'Oi\nTudo bem?' })));
     expect(flat).not.toBe(syncHash(projection({ description: '<p>Oi</p><p>Tudo bem?</p>' })));

@@ -21,12 +21,6 @@ import type { FinanceRecurrencesService } from './finance-recurrences.ts';
 import { createFinanceTransactionsService } from './finance-transactions.ts';
 import type { FinanceTransactionsService } from './finance-transactions.ts';
 
-/**
- * `FinanceRecurrencesService` (contrato da fase 5, seções 2.5, 2.10, 4.4 e 4.7): CRUD,
- * dia 31 em fevereiro, materialização idempotente (duas rodadas e duas chamadas), corrida do
- * índice único, `autoClear`, pular, pausar/retomar, orçamento por rodada e assinaturas.
- */
-
 const TZ = 'America/Sao_Paulo';
 const DAY_MS = 24 * 60 * 60_000;
 
@@ -207,7 +201,6 @@ describe('ocorrências e materialização (2.5 e 4.7)', () => {
       rrule: 'FREQ=MONTHLY;BYMONTHDAY=31',
       startDay: '2027-01-31',
     });
-    // 15/01 + 45 dias = 01/03: janeiro e fevereiro já venceram.
     advanceDays(45);
     const result = recurrences.materializeDue(ctx);
     expect(result).toMatchObject({ created: 2, cleared: 0, more: false, nextCursor: null });
@@ -220,11 +213,9 @@ describe('ocorrências e materialização (2.5 e 4.7)', () => {
       rrule: 'FREQ=MONTHLY;BYMONTHDAY=30',
       startDay: '2027-01-30',
     });
-    // 15/01 + 45 dias = 01/03: janeiro e fevereiro já venceram.
     advanceDays(45);
     const result = recurrences.materializeDue(ctx);
     expect(result).toMatchObject({ created: 2, cleared: 0, more: false, nextCursor: null });
-    // O único `(recurrence_id, occurrence_day)` não é violado: fevereiro entra uma vez só.
     expect(liveOccurrenceDays(created.id)).toEqual(['2027-01-30', '2027-02-28']);
     expect(recurrences.materializeDue(ctx)).toMatchObject({ created: 0 });
     expect(recurrences.get(ctx, created.id).nextOccurrences[0]).toBe('2027-03-30');
@@ -248,7 +239,6 @@ describe('ocorrências e materialização (2.5 e 4.7)', () => {
     expect(all.items.every((item) => item.status === 'planned')).toBe(true);
     expect(all.items.map((item) => item.recurrenceId)).toEqual([created.id, created.id]);
 
-    // Duas chamadas "ao mesmo tempo": o driver é síncrono, então a segunda encontra tudo.
     const [first, second] = await Promise.all([
       Promise.resolve().then(() => recurrences.materializeDue(ctx)),
       Promise.resolve().then(() => recurrences.materializeDue(ctx)),
@@ -279,7 +269,6 @@ describe('ocorrências e materialização (2.5 e 4.7)', () => {
     });
 
     expect(hooked.materializeDue(ctx)).toMatchObject({ created: 1, cleared: 0 });
-    // A despesa materializada é a mesma escrita que a rota faria: o gancho recebe categoria e mês.
     expect(calls).toEqual([{ categoryId: subscriptions, month: '2027-01' }]);
   });
 
@@ -303,15 +292,12 @@ describe('ocorrências e materialização (2.5 e 4.7)', () => {
         startDay,
         remindDaysBefore: 2,
       });
-    // Duas séries, mesma categoria e mesmo mês: antes da rodada em lote o gancho era chamado
-    // duas vezes; agora é uma vez por par categoria × mês.
     const first = create('2027-01-05');
     const second = create('2027-01-01');
 
     expect(hooked.materializeDue(ctx)).toMatchObject({ created: 2, cleared: 0 });
     expect(calls).toEqual([{ categoryId: market, month: '2027-01' }]);
 
-    // Cada ocorrência continua com a própria atividade e o desfazer devolve o estado vazio.
     const planned = transactions.list(ctx, { from: '2027-01-01', to: '2027-01-31', limit: 10 });
     expect(planned.items).toHaveLength(2);
     for (const item of planned.items) {
@@ -340,7 +326,6 @@ describe('ocorrências e materialização (2.5 e 4.7)', () => {
           return;
         }
         injected = true;
-        // A "outra execução" grava o par primeiro; o nosso UPDATE esbarra no único.
         const now = env.clock.now();
         handle.db
           .insert(financeTransactions)
@@ -367,7 +352,6 @@ describe('ocorrências e materialização (2.5 e 4.7)', () => {
     expect(result).toMatchObject({ conflicts: 1, created: 1 });
     expect(liveOccurrenceDays(created.id)).toEqual(['2026-12-05', '2027-01-05']);
 
-    // Na rodada seguinte o par já está lá: nada é recriado.
     expect(recurrences.materializeDue(ctx)).toMatchObject({ created: 0, conflicts: 0 });
     expect(liveOccurrenceDays(created.id)).toHaveLength(2);
   });
@@ -410,7 +394,6 @@ describe('ocorrências e materialização (2.5 e 4.7)', () => {
     });
     recurrences.materializeDue(ctx);
     const row = transactions.get(ctx, liveTransactionId(created.id));
-    // Compra no dia 5 com fechamento no 3 cai na fatura do mês seguinte.
     expect(row.statementMonth).toBe('2027-02');
   });
 
@@ -436,7 +419,6 @@ describe('ocorrências e materialização (2.5 e 4.7)', () => {
       rrule: 'FREQ=WEEKLY;BYDAY=MO',
       startDay: '2027-01-04',
     });
-    // Segundas de 04/01 e 11/01 já venceram; materializa e deixa o resto em dia.
     recurrences.materializeDue(ctx);
     expect(liveOccurrenceDays(created.id)).toEqual(['2027-01-04', '2027-01-11']);
 
@@ -448,12 +430,10 @@ describe('ocorrências e materialização (2.5 e 4.7)', () => {
 
     const resumed = recurrences.resume(ctx, created.id);
     expect(resumed.paused).toBe(false);
-    // 18/01 e 25/01 ficaram no período pausado: viram exceção, não lançamento.
     expect(liveOccurrenceDays(created.id)).toEqual(['2027-01-04', '2027-01-11']);
     expect(recurrences.materializeDue(ctx)).toMatchObject({ created: 0 });
     expect(liveOccurrenceDays(created.id)).toEqual(['2027-01-04', '2027-01-11']);
 
-    // A retomada segue na primeira ocorrência depois dela (segunda, 01/02).
     advanceDays(4);
     expect(recurrences.materializeDue(ctx)).toMatchObject({ created: 1 });
     expect(liveOccurrenceDays(created.id)).toEqual(['2027-01-04', '2027-01-11', '2027-02-01']);
@@ -476,7 +456,6 @@ describe('ocorrências e materialização (2.5 e 4.7)', () => {
     const second = weekly('Padaria');
     const limited = createFinanceRecurrencesService(core, { iterationBudget: 2 });
 
-    // A ordem das recorrências é a do id; o teste não supõe qual vem primeiro.
     const round1 = limited.materializeDue(ctx);
     expect(round1).toMatchObject({ created: 2, more: true, iterations: 2 });
     expect(round1.nextCursor).not.toBeNull();
@@ -522,7 +501,6 @@ describe('assinaturas (2.5)', () => {
     subscription('FREQ=YEARLY;BYMONTH=3;BYMONTHDAY=5', 12_000, 'Seguro');
     const paused = subscription('FREQ=MONTHLY;BYMONTHDAY=8', 5_000, 'Pausada');
     recurrences.pause(ctx, paused.id);
-    // Recorrência comum não é assinatura.
     createRecurrence({ accountId: account.id, isSubscription: false });
 
     const panel = recurrences.subscriptions(ctx);
@@ -537,7 +515,6 @@ describe('assinaturas (2.5)', () => {
   });
 });
 
-/** Id do lançamento vivo da ocorrência mais antiga da recorrência (auxiliar dos testes). */
 function liveTransactionId(recurrenceId: string): string {
   const row = handle.db
     .select({ id: financeTransactions.id, day: financeTransactions.day })

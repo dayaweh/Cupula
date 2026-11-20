@@ -23,9 +23,7 @@ export interface EmptyStateProps
   extends Omit<ComponentProps<'div'>, 'title'>, VariantProps<typeof stateVariants> {
   title: string;
   description?: ReactNode;
-  /** Ilustração SVG própria. Padrão: a do vazio genérico. `null` tira. */
   illustration?: ReactNode;
-  /** Ação principal: um estado vazio é um convite a agir. */
   action?: ReactNode;
 }
 
@@ -54,7 +52,6 @@ export interface ErrorStateProps
   extends Omit<ComponentProps<'div'>, 'title'>, VariantProps<typeof stateVariants> {
   title: string;
   description?: ReactNode;
-  /** Detalhe técnico (mensagem do erro), mostrado em bloco discreto. */
   details?: string | undefined;
   action?: ReactNode;
 }

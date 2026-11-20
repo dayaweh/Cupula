@@ -5,15 +5,6 @@ import { AppProviders } from '../app.tsx';
 import { FakeApi } from '../test/fake-api.ts';
 import { ActivityPage } from './activity.tsx';
 
-/*
- * Tela de Atividades (REV-4-18).
- *
- * Todo tipo de entidade que o log grava aparece com rótulo traduzido; o identificador cru é só
- * o fallback para um tipo desconhecido. A fase 4 estreou hábito, meta, Roda, `goal_convert` (a
- * conversão da meta para manual) e `life_area_delete`, e a fase 2/3 já gravava evento, tarefa,
- * rotina e calendário.
- */
-
 const TYPES: readonly (readonly [string, string])[] = [
   ['habit', 'Hábito'],
   ['habit_log', 'Registro de hábito'],
@@ -31,7 +22,6 @@ const TYPES: readonly (readonly [string, string])[] = [
   ['task', 'Tarefa'],
   ['routine', 'Rotina'],
   ['calendar', 'Calendário'],
-  // Fase 5: a escrita de finanças aparece legível, inclusive os tipos com sufixo (REV-5-15).
   ['finance_account', 'Conta'],
   ['finance_account_order', 'Ordem das contas'],
   ['finance_category', 'Categoria de finanças'],

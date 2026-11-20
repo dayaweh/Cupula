@@ -1,18 +1,9 @@
 import { z } from 'zod';
 import { idSchema, LIMITS, monthSchema } from './common.ts';
 
-/**
- * Roda da Vida (contrato da fase 4, seções 2.7, 3.1, 4.4 e 5.3).
- *
- * Usa as áreas da vida do usuário, na ordem delas, com uma avaliação por mês (`AAAA-MM`):
- * nota inteira de 0 a 10 e uma nota de texto opcional por área. O histórico guarda o
- * `life_area_id`, então a área apagada continua aparecendo com o nome que tinha (2.7).
- */
-
 const SCORE_MIN = 0;
 const SCORE_MAX = 10;
 
-/** Nota de texto por área: até 500 caracteres, sem os controles que não são quebra de linha. */
 const lifeWheelNoteSchema = z
   .string()
   .max(LIMITS.note, `Use no máximo ${String(LIMITS.note)} caracteres.`)
@@ -70,7 +61,6 @@ export const lifeWheelListSchema = z.object({
 });
 export type LifeWheelList = z.infer<typeof lifeWheelListSchema>;
 
-/** Índice absoluto do mês, para medir a distância entre dois `AAAA-MM` sem `Date`. */
 function monthIndex(month: string): number {
   return Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1;
 }

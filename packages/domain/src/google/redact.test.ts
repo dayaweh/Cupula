@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createRedactingLogger, redactErrorText, redactToken } from './redact.ts';
 
-/**
- * Redação de token em erro/log (contrato da fase 3, 2.3 e 6.4).
- */
-
 describe('redactToken (6.4)', () => {
   it('redige o cabeçalho Bearer', () => {
     expect(redactToken('Authorization: Bearer ya29.abcdefghijklmnop')).toBe(

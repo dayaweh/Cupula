@@ -13,15 +13,6 @@ import {
 } from 'react';
 import { fileNameOf } from './import-model.tsx';
 
-/**
- * Passo 1 — envio do extrato (contrato da fase 5, seções 2.9, 6.3 e 7.3).
- *
- * A conta é escolhida entre as não arquivadas; o formato sai da extensão do arquivo e pode ser
- * trocado à mão; o arquivo entra pelo seletor ou por arrastar-e-soltar. O teto de 5 MB é
- * conferido **aqui**, antes de qualquer envio, e a mensagem diz o tamanho que chegou. O
- * arquivo não é lido no navegador: quem lê é o servidor, na prévia multipart.
- */
-
 export interface ImportUploadStepProps {
   accounts: readonly FinanceAccount[];
   accountId: string;

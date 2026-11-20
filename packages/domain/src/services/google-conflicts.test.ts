@@ -34,14 +34,6 @@ import {
 } from './google-conflicts.ts';
 import type { GoogleConflictsService } from './google-conflicts.ts';
 
-/**
- * Conflitos da sincronização (contrato da fase 3, seções 2.6, 2.10 e 3.1; S22 e S24).
- *
- * Os testes usam `RemoteEvent` fabricado, sem servidor: a regra do "mais recente", a gravação
- * em `calendar_sync_conflicts` (só nomes de campo) e as duas camadas de log são determinísticas
- * e independem de rede (6.9).
- */
-
 const START = 1_800_000_000_000;
 const TZ = 'America/Sao_Paulo';
 
@@ -260,7 +252,6 @@ describe('resolver conflito', () => {
     expect(conflict?.reason).toBe('tie');
     expect(conflict?.eventId).toBe(id);
     expect(conflict?.googleEventId).toBe('evt_remoto_1');
-    // `fields` guarda nomes, nunca valores (3.1).
     expect(conflict?.fields).toContain('title');
     expect(JSON.stringify(conflict?.fields)).not.toContain('Do Google');
     const pending = handle.db

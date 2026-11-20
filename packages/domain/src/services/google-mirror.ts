@@ -38,62 +38,15 @@ import type {
 } from './google-sync-pull.ts';
 import { userTimeZone } from './settings.ts';
 
-/**
- * Espelho das séries do Google com regra fora da gramática fechada (contrato da fase 3, 2.8,
- * 2.10, 3.1, 3.4, 4.3, 4.5 e tarefa B5).
- *
- * A regra que não cabe em `packages/contracts/src/rrule.ts` **não** abre a gramática nem é
- * aproximada (2.8). Ela vira uma linha em `calendar_mirror_series` com o motivo fechado e as
- * ocorrências são materializadas como **eventos locais independentes** (`origin='google'`,
- * `rrule = NULL`, `google_recurring_event_id` = id da série-mãe), numa janela curta:
- * de 7 dias atrás a 120 dias à frente, no máximo 50 ocorrências por série e 20 séries por
- * conta. Esses tetos são o orçamento do SEG-2-01: nada aqui expande uma regra ou varre uma
- * série infinita; o trabalho é proporcional a 20 requisições de `instances` por rodada.
- *
- * O que a ocorrência permite e o que não permite:
- *
- * - **Editar e apagar a ocorrência**: sim. Ela tem id próprio no Google (`<série>_<início>`)
- *   e a alteração local vai pela fila de saída do B4 (`enqueueOccurrence`). O espelho nunca
- *   sobrescreve alteração local com linha pendente na fila, e nunca apaga cópia local com
- *   envio pendente.
- * - **Editar a regra**: não. `assertScopeEditable` recusa `following` e `all` com `409`; numa
- *   série espelho o único escopo válido é `this` (a ocorrência). A tela mostra o aviso de 2.8
- *   e manda editar a série no Google.
- *
- * Divisão de responsabilidades com o resto da pista B:
- *
- * - A puxada (B3) entrega a série pela interface `UnsupportedSeriesSink`. Como o contrato dessa
- *   interface é **síncrono** (a puxada não espera rede), `onUnsupportedSeries` só registra ou
- *   atualiza a linha; quem busca `instances` é `refreshSeries`/`refreshMirrors`, chamado pelo
- *   job diário da B6 (4.5) — e por uma rodada que acabou de descobrir espelho novo.
- * - O envio (B4) é injetado como `GoogleMirrorOutbox`; este serviço não monta corpo de evento
- *   nem fala com a fila diretamente.
- * - A janela é recalculada a cada rodada a partir de `ctx.now()`, então o job que roda todo dia
- *   **renova** a janela sozinho: as datas andam e as ocorrências que saíram da faixa são
- *   removidas localmente (sem tocar em cópia com envio pendente).
- *
- * Escritas: dado do usuário (identidade da série e ocorrências) sempre por `Core.mutate`, com
- * ator `sync` e `undoable: false` (2.10). O estado interno do motor aqui é a própria linha de
- * `calendar_mirror_series`, registrada em 3.4, e vai pelo mesmo caminho com retrato nulo — o
- * texto cru da regra nunca entra em `activity_log`, em log nem em resposta de API.
- */
-
-// ---------------------------------------------------------------------------------------
-// Tipos públicos
-// ---------------------------------------------------------------------------------------
-
-/** Janela materializada do espelho (2.8), em milissegundos. */
 export interface MirrorWindow {
   readonly from: number;
   readonly to: number;
 }
 
-/** Fonte do access token da conta; o cache e a renovação são do motor (4.3). */
 export interface GoogleMirrorTokenSource {
   accessToken(ctx: Ctx, accountId: string, forceRefresh?: boolean): Promise<string>;
 }
 
-/** O que o espelho precisa do envio (B4); `GooglePushService` já satisfaz a forma. */
 export interface GoogleMirrorOutbox {
   enqueue(ctx: Ctx, input: OutboxEnqueueInput): boolean;
 }
@@ -102,98 +55,62 @@ export interface GoogleMirrorOptions {
   readonly client?: GoogleCalendarClient | undefined;
   readonly endpoints?: GoogleEndpoints | undefined;
   readonly fetch?: typeof fetch | undefined;
-  /** Log do app; recebe só id e motivo, nunca o texto da regra nem token (6.4). */
   readonly logger?: Logger | undefined;
   readonly tokens: GoogleMirrorTokenSource;
-  /** Fila de saída do B4; sem ela, `enqueueOccurrence` falha alto em vez de perder escrita. */
   readonly outbox?: GoogleMirrorOutbox | undefined;
 }
 
 export interface MirrorRefreshOptions {
-  /** Prazo absoluto compartilhado pela rodada; protege o orçamento do job (SEG-2-01). */
   readonly deadline?: number | undefined;
-  /** Séries visitadas por rodada; teto duro de `GOOGLE_LIMITS.unsupportedSeries` (20). */
   readonly maxSeries?: number | undefined;
-  /** Ocorrências por série; teto duro de `GOOGLE_LIMITS.mirrorOccurrences` (50). */
   readonly maxOccurrences?: number | undefined;
 }
 
-/** Resultado da renovação de uma série. */
 export interface MirrorRefreshOutcome {
   readonly seriesId: string;
-  /** Ocorrências presentes na janela depois da rodada (criadas, atualizadas ou iguais). */
   readonly occurrences: number;
-  /** Cópias locais removidas por terem saído da janela ou do Google. */
   readonly removed: number;
-  /** Itens ignorados: ocorrência pendente de envio, fora da janela ou recusada pelo adaptador. */
   readonly skipped: number;
-  /** Código fechado da falha da série; nulo no sucesso. */
   readonly error: GoogleErrorCode | null;
   readonly window: MirrorWindow;
 }
 
-/** Resultado da renovação de todas as séries de uma conta (job diário, 4.5). */
 export interface MirrorRefreshResult {
   readonly series: number;
   readonly occurrences: number;
   readonly removed: number;
   readonly skipped: number;
   readonly errors: number;
-  /** A rodada parou no prazo com séries ainda por visitar. */
   readonly exhausted: boolean;
 }
 
 export interface GoogleMirrorService extends UnsupportedSeriesSink {
-  /** Série que voltou a caber na gramática: o espelho sai de cena (REV-3-07). */
   onSupportedSeries(ctx: Ctx, input: SupportedSeriesInput): void;
-  /**
-   * Registra ou atualiza a série que a puxada (B3) encaminhou. Síncrono por contrato da
-   * interface; a materialização é de `refreshSeries`/`refreshMirrors`.
-   */
   onUnsupportedSeries(ctx: Ctx, input: UnsupportedSeriesInput): void;
-  /** Renova a janela de uma série e materializa/atualiza/remove as ocorrências. */
   refreshSeries(
     ctx: Ctx,
     seriesId: string,
     options?: MirrorRefreshOptions,
   ): Promise<MirrorRefreshOutcome>;
-  /** Renova as séries de uma conta, respeitando 20 séries, 50 ocorrências e o prazo. */
   refreshMirrors(
     ctx: Ctx,
     accountId: string,
     options?: MirrorRefreshOptions,
   ): Promise<MirrorRefreshResult>;
-  /** Linha da série espelho a que a ocorrência pertence; nulo se não for espelho. */
   seriesOfEvent(ctx: Ctx, eventId: string): CalendarMirrorSeries | null;
-  /**
-   * `409` quando o escopo pedido numa ocorrência espelho é de série (`following` ou `all`);
-   * `this` é o único escopo que edita/apaga a ocorrência independente (2.8).
-   *
-   * B6 chama com o escopo **pedido pela tela** — `input.scope ?? 'this'` — antes de normalizar
-   * evento único para `all`.
-   */
   assertScopeEditable(ctx: Ctx, eventId: string, scope: EventScope): void;
 }
 
-// ---------------------------------------------------------------------------------------
-// Constantes locais
-// ---------------------------------------------------------------------------------------
-
 const DAY_MS = 86_400_000;
-/** Ator das escritas vindas do Google (2.10): aparece em Atividades como `sync`. */
 const SYNC_ACTOR_ID = 'google';
-/** Teto do nome da série em texto puro (3.1). */
 const MAX_SUMMARY = 200;
-/** Teto do texto cru da regra (3.1); só diagnóstico, nunca em log. */
 const MAX_RULE_TEXT = 2_000;
 const BIDI = /[\u202a-\u202e\u2066-\u2069]/gu;
 const SINGLE_LINE_SEPARATORS = /[\s\p{Cc}]+/gu;
-// Mantém a quebra de linha do `rule_text`; remove o resto dos caracteres de controle.
 const RULE_CONTROL = /[\u0000-\u0009\u000b-\u001f\u007f]/gu;
 
 type MappedOccurrence = Extract<MappedRemote, { type: 'event' }>;
 
-/** Valores de `events` que a materialização grava (2.7). */
 interface OccurrenceValues {
   title: string;
   description: string | null;
@@ -210,11 +127,6 @@ interface OccurrenceValues {
   status: EventRow['status'];
 }
 
-// ---------------------------------------------------------------------------------------
-// Funções puras
-// ---------------------------------------------------------------------------------------
-
-/** Janela curta do espelho (2.8): 7 dias atrás e 120 à frente. */
 export function mirrorWindow(now: number): MirrorWindow {
   if (!Number.isFinite(now) || now < 0) {
     throw new ValidationError('Relógio inválido.');
@@ -225,14 +137,12 @@ export function mirrorWindow(now: number): MirrorWindow {
   };
 }
 
-/** Texto de uma linha só, sem marcas de direção e com teto (SEG-2-04). */
 function cleanSummary(value: string): string {
   const withoutBidi = value.replace(BIDI, '');
   const collapsed = withoutBidi.replace(SINGLE_LINE_SEPARATORS, ' ').trim();
   return collapsed.slice(0, MAX_SUMMARY);
 }
 
-/** Texto cru da regra, com teto e sem caracteres de controle; nunca vai para log (2.8). */
 function cleanRuleText(value: string): string {
   return value.replace(BIDI, '').replace(RULE_CONTROL, '').slice(0, MAX_RULE_TEXT);
 }
@@ -272,14 +182,12 @@ function occurrenceValues(fields: LocalEventFields): OccurrenceValues {
     startDate: fields.startDate,
     endDate: fields.endDate,
     timeZone: fields.timeZone,
-    // Ocorrência espelho é sempre evento independente: a regra fica só na série-mãe do Google.
     rrule: null,
     reminderMinutes: fields.reminderMinutes === null ? null : [...fields.reminderMinutes],
     status: fields.status,
   };
 }
 
-/** Conteúdo enviável da ocorrência, igual ao que o envio montaria (2.5 e 2.7). */
 function occurrenceHash(values: OccurrenceValues): string | null {
   try {
     return contentSyncHash({
@@ -297,7 +205,6 @@ function occurrenceHash(values: OccurrenceValues): string | null {
       reminderMinutes: values.reminderMinutes === null ? null : [...values.reminderMinutes],
     });
   } catch {
-    // Conteúdo incoerente não derruba a rodada; a próxima atualização recalcula.
     return null;
   }
 }
@@ -323,14 +230,8 @@ function sameOccurrence(row: EventRow, values: OccurrenceValues, hash: string | 
 }
 
 function insideWindow(fields: LocalEventFields, window: MirrorWindow): boolean {
-  // A ocorrência é materializada se **toca** a janela; `timeMin`/`timeMax` do Google filtram
-  // pelo início, então a conferência local fecha o caso de evento que começou antes do corte.
   return fields.startAt < window.to && fields.endAt > window.from;
 }
-
-// ---------------------------------------------------------------------------------------
-// Fábrica
-// ---------------------------------------------------------------------------------------
 
 export function createGoogleMirrorService(
   core: Core,
@@ -357,10 +258,6 @@ export function createGoogleMirrorService(
             },
           }),
     });
-
-  // -------------------------------------------------------------------------------------
-  // Leituras escopadas (6.6)
-  // -------------------------------------------------------------------------------------
 
   function findAccount(userId: string, accountId: string): CalendarAccount | undefined {
     return db
@@ -441,7 +338,6 @@ export function createGoogleMirrorService(
       .all().length;
   }
 
-  /** Evento pelo id remoto, inclusive lápide: o espelho pode ressuscitar cópia sem envio. */
   function findEventByGoogleId(
     userId: string,
     calendarId: string,
@@ -486,7 +382,6 @@ export function createGoogleMirrorService(
       .all();
   }
 
-  /** Existe linha pendente na fila de saída para este evento? (2.5 e S23) */
   function hasPendingOutbox(userId: string, accountId: string, eventId: string): boolean {
     const row = db
       .select({ id: calendarOutbox.id })
@@ -519,10 +414,6 @@ export function createGoogleMirrorService(
     assertScopeEditable,
   };
 
-  // -------------------------------------------------------------------------------------
-  // Registro da série (chamado pela puxada, B3)
-  // -------------------------------------------------------------------------------------
-
   function registerSeries(ctx: Ctx, input: UnsupportedSeriesInput): void {
     const account = requireAccount(ctx.userId, input.accountId);
     const calendar = findCalendar(ctx.userId, input.localCalendarId);
@@ -531,7 +422,6 @@ export function createGoogleMirrorService(
       calendar.origin !== 'google' ||
       calendar.googleCalendarId !== input.googleCalendarId
     ) {
-      // Calendário desmarcado/apagado entre a puxada e o registro: não inventa espelho.
       logger?.warn('Série espelho ignorada: calendário local não é espelho desta conta.', {
         event: input.googleEventId,
       });
@@ -546,7 +436,6 @@ export function createGoogleMirrorService(
 
     if (existing === undefined) {
       if (countSeries(ctx.userId, account.id) >= GOOGLE_LIMITS.unsupportedSeries) {
-        // Teto de 20 séries por conta (2.8): a série fica fora, sem derrubar a sincronização.
         logger?.warn('Teto de séries em modo espelho atingido; série ignorada.', {
           reason: input.reason,
         });
@@ -560,7 +449,6 @@ export function createGoogleMirrorService(
           entityType: 'calendar_mirror_series',
           entityId: id,
           summary: 'Série do Google em modo espelho',
-          // O texto cru da regra fica fora do histórico e de qualquer log (2.8 e 6.4).
           snapshot: () => null,
           undoable: false,
         },
@@ -581,7 +469,6 @@ export function createGoogleMirrorService(
             .run();
         },
       );
-      // Uma vez por série (2.8); sem título, sem regra e sem token.
       logger?.info('Série do Google fora da gramática entrou em modo espelho.', {
         event: input.googleEventId,
         reason: input.reason,
@@ -617,10 +504,6 @@ export function createGoogleMirrorService(
       },
     );
   }
-
-  // -------------------------------------------------------------------------------------
-  // Renovação da janela e materialização
-  // -------------------------------------------------------------------------------------
 
   async function refreshSeries(
     ctx: Ctx,
@@ -679,7 +562,6 @@ export function createGoogleMirrorService(
     let exhausted = false;
     for (const row of rows) {
       if (ctx.now() >= deadline) {
-        // Orçamento da rodada (SEG-2-01): o job diário retoma o resto na próxima.
         exhausted = true;
         break;
       }
@@ -710,7 +592,6 @@ export function createGoogleMirrorService(
       accountCalendar === undefined ||
       !accountCalendar.isSelected
     ) {
-      // Calendário desmarcado para de sincronizar (2.9); os eventos já materializados ficam.
       return { seriesId: series.id, occurrences: 0, removed: 0, skipped: 0, error: null, window };
     }
 
@@ -734,8 +615,6 @@ export function createGoogleMirrorService(
         throw error;
       }
       if (error.status === 404 || error.status === 410 || error.code === 'not_found') {
-        // A série sumiu no Google (REV-3-07): tombstone da linha e das cópias sem envio
-        // pendente, com registro em `activity_log`. A rodada segue.
         const removed = retireSeries(ctx, series, 'Série do Google apagada no Google');
         return {
           seriesId: series.id,
@@ -746,7 +625,6 @@ export function createGoogleMirrorService(
           window,
         };
       }
-      // Por série em `last_error_code`; as outras continuam (4.5). Nada de texto do Google.
       recordSeriesError(ctx, series, error.code);
       logger?.warn('Não foi possível atualizar a série espelho.', {
         event: series.googleEventId,
@@ -774,7 +652,6 @@ export function createGoogleMirrorService(
     for (const remote of remoteEvents.slice(0, maxOccurrences)) {
       const mapped = mapRemoteOccurrence(remote, context);
       if (!mapped.ok) {
-        // Item inválido não apaga cópia boa: marca como visto e conta (6.3).
         if (mapped.reason !== 'invalid_id') {
           seen.add(remote.id);
         }
@@ -793,7 +670,6 @@ export function createGoogleMirrorService(
         continue;
       }
       if (!insideWindow(occurrence.fields, window)) {
-        // Fora da janela renovada: não entra em `seen`, então a cópia local sai abaixo.
         skipped += 1;
         continue;
       }
@@ -801,7 +677,6 @@ export function createGoogleMirrorService(
 
       const existing = findEventByGoogleId(ctx.userId, series.calendarId, occurrence.googleEventId);
       if (existing !== undefined && hasPendingOutbox(ctx.userId, series.accountId, existing.id)) {
-        // Alteração local ainda não enviada manda; o espelho não sobrescreve nem apaga (S23).
         skipped += 1;
         continue;
       }
@@ -850,15 +725,10 @@ export function createGoogleMirrorService(
       if (!(error instanceof GoogleApiError) || error.code !== 'unauthorized') {
         throw error;
       }
-      // Token em cache recusado: descarta e tenta uma vez, como a puxada (4.3).
       const refreshed = await options.tokens.accessToken(ctx, series.accountId, true);
       return await request(refreshed);
     }
   }
-
-  // -------------------------------------------------------------------------------------
-  // Escrita das ocorrências (mutate, ator sync, sem desfazer — 2.10)
-  // -------------------------------------------------------------------------------------
 
   function createOccurrence(
     ctx: Ctx,
@@ -930,7 +800,6 @@ export function createGoogleMirrorService(
             externalUpdatedAt: occurrence.updatedAt,
             googleSyncHash: hash,
             revision: row.revision + 1,
-            // O remoto voltou a existir: cópia apagada sem envio pendente pode voltar.
             deletedAt: null,
             ...touch(now),
           })
@@ -940,7 +809,6 @@ export function createGoogleMirrorService(
     );
   }
 
-  /** Cópias locais que saíram da janela/do Google, sem envio pendente (2.5 e S23). */
   function removeMissingOccurrences(
     ctx: Ctx,
     series: CalendarMirrorSeries,
@@ -962,12 +830,6 @@ export function createGoogleMirrorService(
     return removed;
   }
 
-  /**
-   * Sai do modo espelho (REV-3-07): apaga logicamente a linha e as cópias materializadas sem
-   * envio pendente. Dois gatilhos: a regra voltou a caber na gramática (o dono consertou no
-   * Google) ou a série sumiu do Google (`404`/`410` de `instances`). Sem isso a tabela só
-   * cresce: regra consertada duplica a grade e série apagada deixa fantasmas.
-   */
   function retireSeries(ctx: Ctx, series: CalendarMirrorSeries, summary: string): number {
     const now = ctx.now();
     const removed = removeMissingOccurrences(ctx, series, new Set<string>(), now);
@@ -1019,10 +881,6 @@ export function createGoogleMirrorService(
       },
     );
   }
-
-  // -------------------------------------------------------------------------------------
-  // Estado da linha de espelho (registro 3.4, retrato nulo)
-  // -------------------------------------------------------------------------------------
 
   function writeSeriesState(
     ctx: Ctx,
@@ -1086,10 +944,6 @@ export function createGoogleMirrorService(
     );
   }
 
-  // -------------------------------------------------------------------------------------
-  // Escopo e fila de saída (2.8, I16 e B4)
-  // -------------------------------------------------------------------------------------
-
   function seriesOfEvent(ctx: Ctx, eventId: string): CalendarMirrorSeries | null {
     const row = findEventAnyState(ctx.userId, eventId);
     if (
@@ -1108,7 +962,6 @@ export function createGoogleMirrorService(
     if (series === null || scope === 'this') {
       return;
     }
-    // 2.8: não existe "este e os próximos" nem edição de regra numa série espelho.
     throw new ConflictError(
       'Série do Google com regra fora do formato da Cúpula — edite a série no Google.',
     );

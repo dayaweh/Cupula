@@ -40,16 +40,6 @@ import type { GoogleConflictsService } from './google-conflicts.ts';
 import { createGooglePushService } from './google-sync-push.ts';
 import type { GooglePushService, PushOutcome } from './google-sync-push.ts';
 
-/**
- * Envio para o Google e fila de saída (contrato da fase 3, seções 2.5, 2.6, 2.7, 2.8, 3.1,
- * 4.3, 6.7 e 6.9; aceite S24, S25 (parte), S31).
- *
- * O servidor falso do Google (`test-support/google-fake-server.ts`) é o único interlocutor:
- * nenhum teste abre socket para fora de `127.0.0.1` (6.9). O access token é o primeiro que o
- * falso emite (`test-access-1`), porque o cache de token é do `GoogleSyncService` (4.3) e não
- * deste serviço.
- */
-
 const START = 1_800_000_000_000;
 const TOKENS_KEY = Buffer.alloc(32, 7);
 const PRIMARY = 'ana@example.com';
@@ -69,7 +59,6 @@ let accountId: string;
 let googleLocalCalendarId: string;
 
 beforeEach(async () => {
-  // Relógio do falso alinhado ao do cofre: o "mais recente" (2.6) fica determinístico.
   fake = await startGoogleFakeServer({ startAt: START });
   fake.addCalendar({ id: PRIMARY, summary: 'Ana', primary: true });
 
@@ -101,10 +90,6 @@ afterEach(async () => {
   cleanup();
   await fake.close();
 });
-
-// ---------------------------------------------------------------------------------------
-// Auxiliares
-// ---------------------------------------------------------------------------------------
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -148,7 +133,6 @@ function fakeTime(instant: number): { dateTime: string; timeZone: string } {
   return { dateTime: new Date(instant).toISOString(), timeZone: TZ };
 }
 
-/** Cria a conta conectada, o calendário-espelho e a escolha, sem passar pelo navegador. */
 async function seedAccount(): Promise<void> {
   const verifier = 'v'.repeat(43);
   const code = fake.authorize({ codeVerifier: verifier, redirectUri: FAKE_GOOGLE_REDIRECT_URI });
@@ -231,7 +215,6 @@ async function seedAccount(): Promise<void> {
       googleCalendarId: PRIMARY,
     })
     .run();
-  // O log de requisições começa vazio em cada cenário (o token de fixture não conta).
   fake.clearRequests();
 }
 
@@ -309,7 +292,6 @@ function pendingRows() {
     .all();
 }
 
-/** Linha de fila criada direto, como faria a rede de segurança da varredura (2.5). */
 function insertPendingRow(eventId: string): void {
   const event = eventRow(eventId);
   handle.db
@@ -337,10 +319,6 @@ async function runPush(): Promise<PushOutcome> {
   return push.pushOutbox(ctx, accountId);
 }
 
-// ---------------------------------------------------------------------------------------
-// Inserção, idempotência e hash (2.5, S31)
-// ---------------------------------------------------------------------------------------
-
 describe('inserir e repetir sem duplicar (2.5 e S31)', () => {
   it('cria com iCalUID determinístico e a segunda volta não faz requisição', async () => {
     const id = insertLocalEvent({ title: 'Reunião de equipe' });
@@ -357,7 +335,6 @@ describe('inserir e repetir sem duplicar (2.5 e S31)', () => {
     expect(eventRow(id)?.googleSyncHash).not.toBeNull();
     expect(pendingRows()).toHaveLength(0);
 
-    // Estado igual: nada a enfileirar e nada a enviar (hash do conteúdo, 2.7).
     expect(enqueue(id)).toBe(false);
     fake.clearRequests();
     const second = await runPush();
@@ -372,7 +349,6 @@ describe('inserir e repetir sem duplicar (2.5 e S31)', () => {
     await runPush();
     expect(pendingRows()).toHaveLength(0);
 
-    // A varredura de estado pode enfileirar de novo; o hash igual impede o envio.
     insertPendingRow(id);
     fake.clearRequests();
     const outcome = await runPush();
@@ -397,7 +373,6 @@ describe('inserir e repetir sem duplicar (2.5 e S31)', () => {
     expect(outcome.pushed).toBe(1);
     expect(fake.listEvents(PRIMARY)).toHaveLength(1);
     expect(eventRow(id)?.googleEventId).toBe('existing_1');
-    // Convergiu para o estado local em vez de deixar duas verdades.
     expect(fake.getEvent(PRIMARY, 'existing_1')?.summary).toBe('Reunião');
     expect(fake.countRequests({ method: 'POST', pathIncludes: '/events' })).toBe(1);
     expect(fake.countRequests({ method: 'GET', pathIncludes: '/events' })).toBe(1);
@@ -440,10 +415,6 @@ describe('inserir e repetir sem duplicar (2.5 e S31)', () => {
     expect(body).not.toHaveProperty('attachments');
   });
 });
-
-// ---------------------------------------------------------------------------------------
-// Conflito pelo etag (2.6 e S24)
-// ---------------------------------------------------------------------------------------
 
 describe('If-Match e 412 (2.6 e S24)', () => {
   it('412 com empate: o local vence, o etag é atualizado e o reenvio passa', async () => {
@@ -515,10 +486,6 @@ describe('If-Match e 412 (2.6 e S24)', () => {
   });
 });
 
-// ---------------------------------------------------------------------------------------
-// Recuo, disjuntor e erro permanente (2.5, 6.7 e S25)
-// ---------------------------------------------------------------------------------------
-
 describe('recuo e disjuntor (2.5, 6.7 e S25)', () => {
   it('dois limites de taxa na rodada abrem o disjuntor e a rodada tem no máximo 5 requisições', async () => {
     const ids = Array.from({ length: 5 }, (_, index) =>
@@ -567,7 +534,6 @@ describe('recuo e disjuntor (2.5, 6.7 e S25)', () => {
     expect(secondRetry.deferred).toBe(1);
     const afterSecond = outboxRows()[0];
     expect(afterSecond?.attempts).toBe(2);
-    // 5 s × 2^(2−1) com jitter de 0,5 = 10 s.
     expect(afterSecond?.nextAttemptAt).toBe(START + 5_001 + 10_000);
 
     env.clock.advance(10_001);
@@ -594,10 +560,6 @@ describe('recuo e disjuntor (2.5, 6.7 e S25)', () => {
     expect(fake.countRequests()).toBe(0);
   });
 });
-
-// ---------------------------------------------------------------------------------------
-// Remoção e calendário local (2.5, 2.9, 2.12)
-// ---------------------------------------------------------------------------------------
 
 describe('apagar e não enviar (2.5 e 2.12)', () => {
   it('evento que sumiu no Google: exclusão lógica local e conflito registrado', async () => {
@@ -672,10 +634,6 @@ describe('apagar e não enviar (2.5 e 2.12)', () => {
     expect(pendingRows()).toHaveLength(0);
   });
 });
-
-// ---------------------------------------------------------------------------------------
-// Série e exceções (2.7 e 2.8)
-// ---------------------------------------------------------------------------------------
 
 describe('série e exceções (2.7 e 2.8)', () => {
   function seedSeries(seriesId: string, withInstance: boolean): string {
@@ -777,8 +735,6 @@ describe('série e exceções (2.7 e 2.8)', () => {
   });
 
   it('"só este" sem horário mantém a data da ocorrência no Google (achado do spike P0)', async () => {
-    // Na conta real, editar só o título da 2ª ocorrência mandava o início da série (a 1ª
-    // ocorrência) e o Google movia a instância para lá.
     const id = seedSeries('series_1', true);
     const exceptionId = newId();
     handle.db
@@ -830,10 +786,6 @@ describe('série e exceções (2.7 e 2.8)', () => {
   });
 });
 
-// ---------------------------------------------------------------------------------------
-// Coalescência e isolamento (2.5, 3.1 e 6.6)
-// ---------------------------------------------------------------------------------------
-
 describe('fila como estado (2.5) e isolamento (6.6)', () => {
   it('duas edições seguidas viram uma linha pendente, e a exclusão muda a operação', () => {
     const id = insertLocalEvent({ title: 'Primeira versão' });
@@ -878,10 +830,6 @@ describe('fila como estado (2.5) e isolamento (6.6)', () => {
 async function runPushWith(otherAccountId: string): Promise<PushOutcome> {
   return push.pushOutbox(ctx, otherAccountId);
 }
-
-// ---------------------------------------------------------------------------------------
-// Correções da revisão e da segurança no envio
-// ---------------------------------------------------------------------------------------
 
 describe('correções do envio (REV-3-01, 04, 05, 11 e 13)', () => {
   function seedSeries(seriesId: string): string {
@@ -943,7 +891,6 @@ describe('correções do envio (REV-3-01, 04, 05, 11 e 13)', () => {
   it('REV-3-01: série editada para não repetir limpa a recurrence no Google', async () => {
     const id = seedSeries('series_1');
     const exceptionId = insertOverride(id, EVENT_START + DAY);
-    // O dono desmarca a repetição na Cúpula (`events.update` com `rrule: null`).
     handle.db.update(events).set({ rrule: null }).where(eq(events.id, id)).run();
     expect(enqueue(id)).toBe(true);
 
@@ -955,13 +902,10 @@ describe('correções do envio (REV-3-01, 04, 05, 11 e 13)', () => {
       request.path.endsWith('/events/series_1'),
     );
     expect(masterPatch).toBeDefined();
-    // `recurrence: []` é o que limpa a regra: `PATCH` sem o campo preservaria a antiga.
     const masterBody = masterPatch === undefined ? {} : requestJson(masterPatch);
     expect(masterBody).toMatchObject({ recurrence: [] });
     expect(fake.getEvent(PRIMARY, 'series_1')?.recurrence ?? []).toEqual([]);
-    // As exceções da série deixaram de existir junto com a regra.
     expect(exceptionRow(exceptionId)?.deletedAt).not.toBeNull();
-    // A puxada seguinte não encontra regra nenhuma e nada volta para a fila.
     expect(enqueue(id)).toBe(false);
     expect(pendingRows()).toHaveLength(0);
   });
@@ -972,7 +916,6 @@ describe('correções do envio (REV-3-01, 04, 05, 11 e 13)', () => {
     const exceptionId = insertOverride(id, instant);
     const instanceId = `series_1_${compactUtc(instant)}`;
     expect(enqueue(id)).toBe(true);
-    // Só o `PATCH` da instância recebe 410; o da série passa.
     fake.failNext({ status: 410, reason: 'deleted', method: 'PATCH', pathIncludes: instanceId });
 
     const outcome = await runPush();
@@ -990,7 +933,6 @@ describe('correções do envio (REV-3-01, 04, 05, 11 e 13)', () => {
     const instant = EVENT_START + DAY;
     const exceptionId = insertOverride(id, instant);
     const instanceId = `series_1_${compactUtc(instant)}`;
-    // A exceção local já conhece a instância, com `etag` velho: o `PATCH` vai bater em 412.
     handle.db
       .update(eventExceptions)
       .set({ googleEventId: instanceId, googleEtag: '"r0"' })
@@ -1003,7 +945,6 @@ describe('correções do envio (REV-3-01, 04, 05, 11 e 13)', () => {
       start: fakeTime(instant),
       end: fakeTime(instant + 3_600_000),
     });
-    // O Google edita a ocorrência depois da última sincronização.
     fake.advance(60_000);
     const token = fake.getTokens().access.at(-1) ?? '';
     const patched = await fetch(

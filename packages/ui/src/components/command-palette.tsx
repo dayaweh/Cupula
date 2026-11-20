@@ -9,13 +9,10 @@ import { Kbd } from './display.tsx';
 import { Spinner } from './feedback.tsx';
 
 export interface CommandPaletteItem {
-  /** Identificador estável e único na paleta. */
   id: string;
   label: string;
   icon?: ReactNode;
-  /** Termos extras que também encontram o item. */
   keywords?: readonly string[];
-  /** Dica à direita (ex.: estado atual). */
   hint?: string;
   onSelect: () => void;
 }
@@ -39,32 +36,22 @@ export interface CommandPaletteProps extends VariantProps<typeof paletteVariants
   open: boolean;
   onOpenChange: (open: boolean) => void;
   groups: readonly CommandPaletteGroup[];
-  /** Título para leitores de tela. */
   label: string;
   placeholder: string;
   emptyText: string;
-  /** Rótulo da tecla que fecha, mostrado ao lado da busca (ex.: "Esc"). */
   closeKeyLabel: string;
-  /** Texto digitado, quando quem usa precisa dele (ex.: busca no servidor). */
   query?: string | undefined;
   onQueryChange?: ((query: string) => void) | undefined;
-  /** Mostra um indicador de atividade no lugar da lupa. */
   busy?: boolean | undefined;
   className?: string;
 }
 
 const MIN_FUZZY_SCORE = 0.05;
 
-/** Minúsculas e sem acentos: "configuracoes" encontra "Configurações". */
 function normalize(text: string): string {
   return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
 }
 
-/**
- * Nota de um item para o texto digitado (0 = fica de fora). Rótulo ou palavra-chave igual ao
- * texto vem primeiro, depois o que começa com ele, depois palavra que começa com ele, e só
- * então a busca aproximada do cmdk.
- */
 function scoreItem(item: CommandPaletteItem, search: string): number {
   const wanted = normalize(search);
   if (wanted.length === 0) return 1;
@@ -75,7 +62,6 @@ function scoreItem(item: CommandPaletteItem, search: string): number {
     return 0.9;
   }
   const fuzzy = defaultFilter(normalize(item.id), wanted, terms);
-  // Abaixo disso a semelhança é acaso ("seguro" achava "Sair"): melhor ficar de fora.
   return fuzzy < MIN_FUZZY_SCORE ? 0 : fuzzy * 0.8;
 }
 
@@ -135,7 +121,6 @@ export function CommandPalette({
   // foco: guardamos quem tinha o foco ao abrir e devolvemos ao fechar.
   const returnFocus = useRef<Element | null>(null);
 
-  // O texto pode ser controlado por quem usa (busca no servidor) ou ficar aqui dentro.
   const [ownQuery, setOwnQuery] = useState('');
   const search = query ?? ownQuery;
   const changeQuery = (next: string) => {
@@ -148,9 +133,6 @@ export function CommandPalette({
   };
   const visible = useMemo(() => rankGroups(groups, search), [groups, search]);
 
-  // O item em destaque é sempre o primeiro da lista quando ela muda de cara (inclusive
-  // quando os resultados do servidor chegam depois da digitação), para Enter escolher o
-  // que aparece no topo.
   const firstId = visible[0]?.items[0]?.id ?? '';
   const [selected, setSelected] = useState(firstId);
   const [lastFirstId, setLastFirstId] = useState(firstId);

@@ -12,13 +12,6 @@ import {
 } from './finance-import-hooks.ts';
 import { goalsKeys } from './goals-hooks.ts';
 
-/*
- * Hooks da importação (contrato da fase 5, seções 2.9 e I8).
- *
- * A prévia é leitura: não invalida cache. A confirmação e o desfazer são escritas de
- * lançamento em lote e refazem `['finance']`, `['agenda']` e `['goals']`, como o contrato pede.
- */
-
 const CSV_TEXT = ['Data;Descrição;Valor', '05/11/2026;Mercado;-45,90'].join('\n');
 const MAPPING = {
   separator: ';',

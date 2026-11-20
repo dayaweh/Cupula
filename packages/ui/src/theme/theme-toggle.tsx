@@ -12,7 +12,6 @@ const groupVariants = cva(
   },
 );
 
-// O cursor desliza com mola até a opção ativa.
 const thumbVariants = cva(
   'pointer-events-none absolute top-[3px] left-[3px] h-[calc(100%-6px)] w-(--seg) rounded-full border border-line-strong bg-surface shadow-1 ' +
     'transition-[translate] duration-(--dur-spring) ease-spring',
@@ -32,7 +31,6 @@ const order = ['light', 'system', 'dark'] as const;
 
 export interface ThemeToggleProps extends VariantProps<typeof groupVariants> {
   labels: { group: string; light: string; system: string; dark: string };
-  /** Avisado quando a pessoa escolhe um tema (além da troca local, que já acontece). */
   onChoiceChange?: ((choice: ThemeChoice) => void) | undefined;
   className?: string;
 }
@@ -41,7 +39,6 @@ function isThemeChoice(value: string): value is ThemeChoice {
   return THEME_CHOICES.some((choice) => choice === value);
 }
 
-/** Alternador de tema: claro, seguir o sistema, escuro. */
 export function ThemeToggle({ labels, size, className, onChoiceChange }: ThemeToggleProps) {
   const { choice, setChoice } = useTheme();
   return (
@@ -50,7 +47,6 @@ export function ThemeToggle({ labels, size, className, onChoiceChange }: ThemeTo
       value={choice}
       aria-label={labels.group}
       onValueChange={(value) => {
-        // Clicar na opção ativa devolve '': o tema nunca fica sem escolha.
         if (!isThemeChoice(value)) return;
         setChoice(value);
         onChoiceChange?.(value);

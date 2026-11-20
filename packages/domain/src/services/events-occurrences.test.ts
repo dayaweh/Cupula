@@ -29,13 +29,6 @@ import {
 import { createEventsService } from './events.ts';
 import type { EventsService } from './events.ts';
 
-/**
- * `EventsService`, parte 2 (contrato da fase 2, tarefa B2 e seções 2.1, 2.9, 2.10, 4.3 e
- * 6.7): escopos "só este", "este e os próximos" e "todos", ocorrência validada contra a
- * regra (S9), divisão de série com `splitRule` (S8) e os desfazeres `event_series` e
- * `event_delete`.
- */
-
 const TZ = 'America/Sao_Paulo';
 const NOVEMBER = {
   from: zonedDateTimeToInstant('2026-11-01', '00:00', TZ),
@@ -149,8 +142,6 @@ describe('escopo "só este"', () => {
       endAt: null,
     });
 
-    // Segunda edição na mesma ocorrência não cria outra exceção: o título fica e o
-    // horário novo entra.
     const newStart = at('2026-11-18', '10:00');
     const newEnd = at('2026-11-18', '11:00');
     service.update(ctx, event.id, {
@@ -192,7 +183,6 @@ describe('escopo "só este"', () => {
       endAt: moved + 60 * 60 * 1_000,
     });
 
-    // A chave da ocorrência continua sendo o início da regra, não o horário novo.
     expect(() => service.delete(ctx, event.id, { scope: 'this', occurrence: moved })).toThrow(
       ValidationError,
     );
@@ -282,7 +272,7 @@ describe('escopo "só este"', () => {
 describe('S9: ocorrência fora da regra', () => {
   it('recusa "só este" e "este e os próximos" sem criar exceção nem série órfã', () => {
     const event = service.create(ctx, baseInput('Série', 'FREQ=WEEKLY;BYDAY=MO'));
-    const notAnOccurrence = at('2026-11-18', '09:00'); // quarta-feira
+    const notAnOccurrence = at('2026-11-18', '09:00');
     const before = handle.db.select().from(events).all().length;
 
     expect(() =>
@@ -361,7 +351,6 @@ describe('S8: "este e os próximos" divide a série', () => {
     expect(oldSeries.exceptions.map((exception) => exception.title)).toEqual(['Antes do corte']);
     expect(newSeries.exceptions.map((exception) => exception.title)).toEqual(['Depois do corte']);
 
-    // Nenhuma ocorrência do corte em diante fica na série velha.
     expect(startsAt(expand(event.id))).toEqual([at('2026-11-16', '09:00'), before]);
     expect(startsAt(expand(result.split.newEventId))).toEqual([
       cutoff,
@@ -371,7 +360,6 @@ describe('S8: "este e os próximos" divide a série', () => {
       at('2026-12-28', '09:00'),
     ]);
 
-    // Desfazer: o `UNTIL` antigo volta, a série nova desaparece e a exceção volta.
     const entry = activity.list(ctx, { limit: 50, entityType: EVENT_SERIES_TYPE }).items.at(0);
     if (entry === undefined) {
       throw new Error('a divisão deveria estar no histórico');
@@ -419,10 +407,8 @@ describe('S8: "este e os próximos" divide a série', () => {
 
     const oldSeries = service.get(ctx, event.id);
     const newSeries = service.get(ctx, result.split.newEventId);
-    // A série velha perde COUNT e ganha UNTIL no instante anterior ao corte.
     expect(oldSeries.rrule).toMatch(/^FREQ=DAILY;UNTIL=\d{8}T\d{6}Z$/);
     expect(oldSeries.rrule).not.toContain('COUNT');
-    // A nova mantém 4 ocorrências: 6 no total menos as 2 anteriores ao corte.
     expect(newSeries.rrule).toBe('FREQ=DAILY;COUNT=4');
 
     expect(startsAt(expand(event.id))).toEqual([
@@ -436,7 +422,6 @@ describe('S8: "este e os próximos" divide a série', () => {
       at('2026-11-21', '09:00'),
     ]);
 
-    // Corte depois do fim da série é `400`, sem série nova.
     const beyond = at('2026-11-30', '09:00');
     const count = handle.db.select().from(events).all().length;
     const oldRevision = service.get(ctx, event.id).revision;
@@ -589,14 +574,12 @@ describe('exclusão por escopo', () => {
     expect(service.get(ctx, event.id).title).toBe('Consulta médica');
     expect(handle.db.select().from(events).all()).toHaveLength(1);
 
-    // Em evento único, apagar "só este" apaga o evento: não existe outra ocorrência.
     service.delete(ctx, event.id, { scope: 'this', occurrence: at('2026-11-20', '09:00') });
     expect(() => service.get(ctx, event.id)).toThrow(NotFoundError);
   });
 });
 
 describe('desfazer e busca (REV-2-03 e REV-2-14)', () => {
-  /** Ids que a busca global devolve para o texto (o índice vive no mesmo banco). */
   function searchIds(query: string): string[] {
     return env.vault.services.search
       .query(ctx, { q: query, limit: 20 })
@@ -658,7 +641,6 @@ describe('desfazer e busca (REV-2-03 e REV-2-14)', () => {
       throw new Error('a divisão deveria devolver as duas séries');
     }
     const entry = lastEntry(EVENT_SERIES_TYPE);
-    // O retrato tirado **antes** da divisão já conhece a exceção que vai mudar de série.
     expect(entry.before?.movedExceptionIds).toEqual([movedRow.id]);
     expect(entry.after?.movedExceptionIds).toEqual([movedRow.id]);
     expect(searchIds('Série nova')).toContain(result.split.newEventId);
@@ -693,7 +675,6 @@ describe('desfazer e busca (REV-2-03 e REV-2-14)', () => {
     const entry = lastEntry(EVENT_SERIES_TYPE);
     expect(entry.before?.oldRevision).toBe(1);
     expect(entry.after?.newRevision).toBe(1);
-    // A revisão da série nova mudou: o retrato atual não é mais o que a ação deixou.
     expect(() => activity.undo(ctx, entry.id)).toThrow(ConflictError);
 
     const kept = service.get(ctx, newEventId);
@@ -729,7 +710,6 @@ describe('desfazer e busca (REV-2-03 e REV-2-14)', () => {
     if (goneRow === undefined) {
       throw new Error('a exceção deveria existir');
     }
-    // Exceção cancelada antes da divisão: a divisão não a leva e o desfazer não a ressuscita.
     handle.db
       .update(eventExceptions)
       .set({ deletedAt: env.clock.now() })

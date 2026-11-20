@@ -95,21 +95,6 @@ import { toTaskSummary } from './tasks.ts';
 import { userTimeZone } from './settings.ts';
 import { compareAgendaOccurrences } from '../agenda/registry.ts';
 
-/**
- * `ProjectsService` (contrato da fase 6, seções 2.2 a 2.6 e 4.4).
- *
- * Toda leitura e escrita de projeto, status e marco passa por `resolveAccess`, que confere a
- * **cúpula** (não só o dono da linha): não-membro recebe 404, membro sem papel para a escrita
- * recebe 403. `viewer` lê e escolhe a própria área; `editor` cria e edita projeto e marco;
- * `owner` apaga projeto e status.
- *
- * O quadro e a lista leem os contadores de tarefa com `GROUP BY` no índice de projeto, sem
- * carregar tarefas em memória (6.5); o percentual segue a regra única da 2.5, que
- * `progress(ctx, id)` chama direto do módulo puro. A área da vida é a linha do **requester**:
- * ninguém lê a área do outro. A nota ligada compartilha a página com a cúpula e volta a ser
- * pessoal ao desvincular ou apagar o projeto, sem perder conteúdo.
- */
-
 const MISSING_PROJECT_MESSAGE = 'Projeto não encontrado.';
 const MISSING_CUPOLA_MESSAGE = 'Cúpula não encontrada.';
 const MISSING_STATUS_MESSAGE = 'Status não encontrado.';
@@ -133,7 +118,6 @@ const PAGE_CUPOLA_MESSAGE = 'Esta nota pertence a outra cúpula.';
 const PAGE_LINKED_MESSAGE = 'Esta nota já está ligada a outro projeto.';
 const PAGE_CHILDREN_MESSAGE = 'A nota escolhida tem subpáginas e não pode ser ligada ao projeto.';
 
-/** Ordem dos tipos na lista (2.3): cancelados só no arquivo. */
 const KIND_ORDER: Readonly<Record<ProjectStatusKind, number>> = {
   not_started: 0,
   active: 1,
@@ -142,7 +126,6 @@ const KIND_ORDER: Readonly<Record<ProjectStatusKind, number>> = {
   cancelled: 4,
 };
 
-/** Filtros do quadro, da lista e do arquivo (5.3). */
 export interface ProjectFilters {
   readonly statusKind?: ProjectStatusKind;
   readonly areaId?: string;
@@ -150,15 +133,10 @@ export interface ProjectFilters {
   readonly q?: string;
 }
 
-/** Janela da aba Agenda do projeto (2.7): a mesma do feed, de 62 dias. */
 export interface ProjectAgendaRange {
   readonly from: number;
   readonly to: number;
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Leitura: cúpula, papel e projeto (6.2)
- * ---------------------------------------------------------------------------------------------- */
 
 function roleIn(db: CupulaDatabase, ctx: Ctx, cupola: CupolaRow): CupolaRole | undefined {
   const membership = db
@@ -199,7 +177,6 @@ function toProjectStatus(row: ProjectStatusRow): ProjectStatus {
   };
 }
 
-/** Contadores agregados de uma tarefa de primeiro nível viva (2.5). */
 interface TaskAggregate {
   open: number;
   done: number;
@@ -218,11 +195,6 @@ const EMPTY_AGGREGATE: TaskAggregate = {
   countableDone: 0,
 };
 
-/**
- * Progresso a partir do agregado do `GROUP BY`. É a mesma regra de `projects/progress.ts`:
- * contáveis são as de primeiro nível vivas, não canceladas e sem recorrência; sem contável,
- * vale o manual (ou vazio). A agregação evita carregar tarefas em memória no quadro (6.5).
- */
 function progressOf(aggregate: TaskAggregate, manualProgress: number | null): ProjectProgress {
   if (aggregate.countable === 0) {
     if (manualProgress === null) {
@@ -238,7 +210,6 @@ function progressOf(aggregate: TaskAggregate, manualProgress: number | null): Pr
   };
 }
 
-/** Linha bruta + agregados, antes de virar card. */
 interface LoadedProject {
   readonly row: ProjectRow;
   readonly status: ProjectStatusRow;
@@ -291,9 +262,7 @@ function readAggregates(
   return result;
 }
 
-/** `sum(case when <condição> then 1 else 0 end)`, com as colunas citadas entre aspas. */
 function sqlCount(condition: string) {
-  // A condição é fixa no código (nunca vem do usuário); o helper só evita repetir o SQL.
   return sql<number>`sum(case when ${sql.raw(condition)} then 1 else 0 end)`;
 }
 
@@ -348,7 +317,6 @@ function readMemberAreas(
   return result;
 }
 
-/** Excluído logicamente que continua apontando para um projeto vivo é impossível. */
 function sortCards(left: ProjectCard, right: ProjectCard): number {
   const leftDue = left.dueDay ?? '9999-12-31';
   const rightDue = right.dueDay ?? '9999-12-31';
@@ -362,15 +330,6 @@ function sortCards(left: ProjectCard, right: ProjectCard): number {
   return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Cursor da visão "Tarefas" (2.10 e 5.3)
- * ---------------------------------------------------------------------------------------------- */
-
-/**
- * Chave da página: grupo (projeto; `''` em Avulsas), posição e id. A ordem é
- * `(Avulsas no fim, projeto, posição, id)`, então a chave tem quatro campos; o nome do projeto
- * não entra, senão o cursor passaria do teto de 200 caracteres de `LIMITS.cursor`.
- */
 interface TaskViewCursor {
   readonly avulsas: number;
   readonly projectId: string;
@@ -403,22 +362,17 @@ function decodeTaskViewCursor(raw: string): TaskViewCursor {
   return { avulsas, projectId, position, id };
 }
 
-/** `case when project_id is null then 1 else 0 end`: Avulsas no fim da visão (5.3). */
 function avulsasRank() {
   return sql<number>`case when ${tasks.projectId} is null then 1 else 0 end`;
 }
 
-/** Chave de grupo: o id do projeto, vazio em Avulsas (o `coalesce` mantém o `ORDER BY` simples). */
 function projectGroupKey() {
   return sql<string>`coalesce(${tasks.projectId}, '')`;
 }
 
 export interface ProjectsService {
-  /** `GET /projects?view=board`: colunas sem `cancelled` e a contagem do arquivo (5.3). */
   board(ctx: Ctx, cupolaId: string | undefined, filters?: ProjectFilters): ProjectBoard;
-  /** `GET /projects?view=list`: a mesma informação achatada, sem cancelados (2.3). */
   list(ctx: Ctx, cupolaId: string | undefined, filters?: ProjectFilters): ProjectList;
-  /** `GET /projects?view=archive`: só cancelados, do fechamento mais recente (2.3). */
   archive(ctx: Ctx, cupolaId: string | undefined, filters?: ProjectFilters): ProjectList;
   get(ctx: Ctx, id: string): ProjectDetail;
   create(ctx: Ctx, input: ProjectCreateInput): ProjectDetail;
@@ -428,21 +382,11 @@ export interface ProjectsService {
     baseRevision: number,
     patch: Omit<ProjectUpdateInput, 'baseRevision'>,
   ): ProjectDetail;
-  /** `PUT /projects/:id/area`: grava só a linha do requester, qualquer papel (4.4). */
   setArea(ctx: Ctx, id: string, lifeAreaId: string | null): ProjectDetail;
-  /** `DELETE /projects/:id`: dono; tarefas para Avulsas, marcos e áreas somem, nota volta (2.2). */
   remove(ctx: Ctx, id: string): void;
-  /** `GET /projects/overview`: projetos ativos e próximos prazos/marcos de 30 dias (4.4). */
   overview(ctx: Ctx): ProjectOverview;
-  /** `GET /projects/:id/tasks`: marcos por data e "Sem marco" no fim (2.6). */
   tasks(ctx: Ctx, id: string): ProjectTasks;
-  /**
-   * `GET /projects/tasks`: a visão "Tarefas" do workspace, com todas as tarefas que a pessoa
-   * vê (próprias e de projetos das cúpulas de que participa), agrupadas por projeto e com
-   * "Avulsas" no fim (2.10 e 5.3).
-   */
   allTasks(ctx: Ctx, query: ProjectTasksQuery): ProjectTaskPage;
-  /** `GET /projects/:id/agenda`: marcadores, tarefas e blocos da janela (2.7). */
   agenda(ctx: Ctx, id: string, range: ProjectAgendaRange): ProjectAgenda;
   addMilestone(
     ctx: Ctx,
@@ -457,20 +401,13 @@ export interface ProjectsService {
     patch: { readonly title?: string; readonly day?: string },
   ): ProjectMilestone;
   removeMilestone(ctx: Ctx, projectId: string, milestoneId: string): void;
-  /** `progress` chama `projects/progress.ts`; não grava percentual (4.4). */
   progress(ctx: Ctx, id: string): ProjectProgress;
 }
 
 export function createProjectsService(core: Core): ProjectsService {
   const { db } = core;
-  // Um serviço só para o sino: prazo e marco limpam as pendentes ao mudar ou sumir (I5).
   const reminders = createRemindersService(core);
 
-  /**
-   * Limpa as pendentes do sino do prazo do projeto e de todos os marcos vivos, para **todos**
-   * os membros (4.7, I5 e SEG-6-06). O horizonte recria o que continuar valendo; apagar ou
-   * fechar apenas tira o aviso velho de quem o receberia.
-   */
   function clearProjectReminders(projectId: string): void {
     reminders.clearPendingForItemEverywhere('project', projectId);
     const milestones = db
@@ -505,10 +442,6 @@ export function createProjectsService(core: Core): ProjectsService {
     return { row, role };
   }
 
-  /**
-   * `resolveAccess` (4.4): o único caminho de leitura/escrita do projeto. Acha o projeto
-   * vivo, a cúpula e o papel; 404 para não-membro, 403 para membro abaixo do mínimo (6.2).
-   */
   function resolveAccess(
     ctx: Ctx,
     projectId: string,
@@ -538,7 +471,6 @@ export function createProjectsService(core: Core): ProjectsService {
     return row;
   }
 
-  /** Cúpulas de que a pessoa participa: as do workspace quando `cupolaId` não vem (5.3). */
   function accessibleCupolaIds(ctx: Ctx): string[] {
     return db
       .select({ id: cupolaMembers.cupolaId })
@@ -622,7 +554,6 @@ export function createProjectsService(core: Core): ProjectsService {
     for (const row of rows) {
       const status = statusById.get(row.statusId);
       if (status === undefined) {
-        // Banco restaurado com status apagado: a escrita nunca deixa isso acontecer.
         continue;
       }
       loaded.push({
@@ -758,7 +689,6 @@ export function createProjectsService(core: Core): ProjectsService {
     };
   }
 
-  /** Nota do detalhe (5.3): a página compartilhada, mesmo na lixeira. */
   function noteOf(project: ProjectRow, role: CupolaRole) {
     if (project.pageId === null) {
       return null;
@@ -775,7 +705,6 @@ export function createProjectsService(core: Core): ProjectsService {
     };
   }
 
-  /** O projeto com o status, os agregados, os marcos e a área do requester. */
   function loadProject(ctx: Ctx, project: ProjectRow): LoadedProject {
     const status = db
       .select()
@@ -863,11 +792,6 @@ export function createProjectsService(core: Core): ProjectsService {
     return rows.length;
   }
 
-  /**
-   * Confere a página que vai virar nota do projeto (2.2): pessoal **do requester**, sem
-   * subpáginas, viva e sem outro projeto; a nota de cúpula é plana. Devolve a linha para a
-   * escrita que solta `parent_id`.
-   */
   function assertLinkablePage(ctx: Ctx, project: ProjectRow, pageId: string): PageRow {
     const page = db.select().from(pages).where(eq(pages.id, pageId)).get();
     if (page === undefined || page.userId !== ctx.userId) {
@@ -900,10 +824,7 @@ export function createProjectsService(core: Core): ProjectsService {
     return page;
   }
 
-  /** Converte a página em nota da cúpula e solta a árvore pessoal (2.2). */
   function attachNote(ctx: Ctx, project: ProjectRow, page: PageRow): void {
-    // `pages` não tem coluna `revision` (a revisão otimista da fase 1 é do conteúdo): o
-    // vínculo mexe em `cupola_id` e `parent_id`, e o retrato guarda a linha inteira.
     db.update(pages)
       .set({
         cupolaId: project.cupolaId,
@@ -912,8 +833,6 @@ export function createProjectsService(core: Core): ProjectsService {
       })
       .where(eq(pages.id, page.id))
       .run();
-    // O `[[ ]]` pendente de outro membro resolve quando a nota entra na cúpula (4.5), não só
-    // no rename ou na próxima gravação da origem.
     resolvePendingLinks({ db }, ctx, {
       id: page.id,
       title: page.title,
@@ -921,7 +840,6 @@ export function createProjectsService(core: Core): ProjectsService {
     });
   }
 
-  /** Devolve a nota ao estado pessoal do dono dos dados, sem apagar nada (2.2). */
   function detachNote(ctx: Ctx, pageId: string): void {
     const page = db.select().from(pages).where(eq(pages.id, pageId)).get();
     if (page === undefined) {
@@ -1008,8 +926,6 @@ export function createProjectsService(core: Core): ProjectsService {
       return {
         cupola: cupolaSummary(cupola, role),
         statuses: groups,
-        // A contagem do arquivo não depende dos filtros do quadro: o front sempre mostra
-        // "arquivo (n)" na mesma tela.
         archiveCount: loaded.filter((item) => isArchiveKind(item.status.kind)).length,
       };
     },
@@ -1098,8 +1014,6 @@ export function createProjectsService(core: Core): ProjectsService {
               .set({ pageId: page.id, ...touch(now) })
               .where(eq(projects.id, id))
               .run();
-            // A ligação da nota entra na mesma transação e sob a atividade de criação do
-            // projeto: não há entrada própria de `project_note` no instante do create.
             attachNote(ctx, created, page);
           }
           if (input.lifeAreaId !== undefined && input.lifeAreaId !== null) {
@@ -1137,8 +1051,6 @@ export function createProjectsService(core: Core): ProjectsService {
         newPage = assertLinkablePage(ctx, row, patch.pageId);
       }
       const now = ctx.now();
-      // Entrar em `done`/`cancelled`, desligar o sino ou mudar o prazo tira o aviso velho;
-      // o horizonte recria o que ainda vale (4.7 e I5).
       const closing =
         nextStatus !== null && (nextStatus.kind === 'done' || nextStatus.kind === 'cancelled');
       const remindOff = patch.remindEnabled === false && row.remindEnabled;
@@ -1199,7 +1111,6 @@ export function createProjectsService(core: Core): ProjectsService {
           attachNote(ctx, requireProjectRow(id), newPage);
         }
         const updated = requireProjectRow(id);
-        // O retrato explícito pula a sincronização automática; o índice é do dono dos dados.
         core.syncSearch(updated.userId, 'project', id, toJsonObject(updated));
         return detailOf(ctx, updated, role);
       });
@@ -1239,9 +1150,7 @@ export function createProjectsService(core: Core): ProjectsService {
         },
         () => {
           const now = ctx.now();
-          // Os avisos do prazo e de cada marco saem antes de os marcos sumirem (I5).
           clearProjectReminders(id);
-          // Tarefas não são apagadas: voltam para "Avulsas" (projeto e marco nulos), 2.2.
           const linked = db
             .select()
             .from(tasks)
@@ -1389,7 +1298,6 @@ export function createProjectsService(core: Core): ProjectsService {
           ? accessibleCupolaIds(ctx)
           : [requireCupola(ctx, query.cupolaId, 'viewer').row.id];
       if (query.projectId !== undefined) {
-        // Id de projeto fora do acesso responde 404 antes de qualquer consulta (6.2).
         resolveAccess(ctx, query.projectId, 'viewer');
       }
       const today = todayOf(ctx);
@@ -1398,8 +1306,7 @@ export function createProjectsService(core: Core): ProjectsService {
       const dueCondition =
         query.due === undefined
           ? undefined
-          : // Prazo, tipo e área são do projeto: Avulsas (sem projeto) ficam fora do filtro.
-            and(
+          : and(
               isNotNull(tasks.projectId),
               query.due === 'none' ? isNull(projects.dueDay) : undefined,
               query.due === 'overdue'
@@ -1450,7 +1357,6 @@ export function createProjectsService(core: Core): ProjectsService {
             isNull(tasks.deletedAt),
             isNull(tasks.parentId),
             or(
-              // `cupolaId` restringe à cúpula; Avulsas não tem cúpula e fica fora (5.3).
               query.cupolaId === undefined
                 ? and(isNull(tasks.projectId), eq(tasks.userId, ctx.userId))
                 : undefined,
@@ -1734,7 +1640,6 @@ export function createProjectsService(core: Core): ProjectsService {
           },
         },
         () => {
-          // Editar nome/data do marco invalida o aviso antigo; o horizonte recria (4.7).
           reminders.clearPendingForItemEverywhere('project_milestone', milestoneId);
           db.update(projectMilestones)
             .set({ title, day, revision: row.revision + 1, ...touch(ctx.now()) })
@@ -1759,9 +1664,7 @@ export function createProjectsService(core: Core): ProjectsService {
         },
         () => {
           const now = ctx.now();
-          // O aviso do marco sai junto com ele; a tarefa só perde o vínculo (I5).
           reminders.clearPendingForItemEverywhere('project_milestone', milestoneId);
-          // Apagar o marco não apaga tarefa: elas voltam para "Sem marco" (2.6).
           const linked = db
             .select()
             .from(tasks)
@@ -1801,7 +1704,6 @@ export function createProjectsService(core: Core): ProjectsService {
   }
 }
 
-/** Ocorrência da tarefa com a cor e o nome do projeto (2.7), ou nulo fora da janela. */
 function taskOccurrence(
   row: TaskRow,
   project: ProjectRow,

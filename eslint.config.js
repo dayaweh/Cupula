@@ -29,7 +29,6 @@ export default tseslint.config(
     },
   },
   {
-    // Regras de hooks do React (e do compilador) nos componentes.
     files: ['**/*.tsx'],
     plugins: { 'react-hooks': reactHooks },
     rules: reactHooks.configs.flat.recommended.rules,

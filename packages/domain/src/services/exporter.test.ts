@@ -5,12 +5,6 @@ import { EXPORT_DATA_FILE, exportDataSchema } from './exporter.ts';
 import { cleanup, openVault } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
 
-/**
- * Exportação do cofre (contrato da fase 6, 3.3 e I10): as tabelas novas de projeto saem no
- * `data.json` sem lista extra, porque a exportação despeja todas as tabelas e exclui só as
- * operacionais.
- */
-
 let env: OpenVault | undefined;
 
 afterEach(() => {
@@ -47,7 +41,6 @@ describe('exportação das tabelas de projeto (fase 6, I10)', () => {
     const ids = (table: string): (string | number | null)[] =>
       (data.tables[table] ?? []).map((row) => row['id'] ?? null);
     expect(ids('cupolas')).toContain(cupola.id);
-    // A cúpula pessoal nasce no `setup`; a exportação leva as duas, cada uma com o seu dono.
     expect(
       data.tables['cupola_members']?.some(
         (row) => row['cupola_id'] === cupola.id && row['role'] === 'owner',
@@ -61,7 +54,6 @@ describe('exportação das tabelas de projeto (fase 6, I10)', () => {
     expect(data.tables['project_member_areas']).toEqual([
       expect.objectContaining({ project_id: project.id, life_area_id: area.id }),
     ]);
-    // O projeto sai com a nota nula e o sino no padrão: nada derivado vira coluna nova.
     expect(data.tables['projects']?.[0]).toMatchObject({
       name: 'Reforma da cozinha',
       remind_enabled: 1,

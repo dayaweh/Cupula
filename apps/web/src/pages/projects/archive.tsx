@@ -13,14 +13,6 @@ import { MoveProjectDialog } from './move-dialog.tsx';
 import { CupolasLink, ProjectsChrome } from './page-chrome.tsx';
 import { ProjectRow } from './project-row.tsx';
 
-/**
- * Arquivo de Projetos (contrato da fase 6, seções 2.3 e 7.3).
- *
- * Só os de status tipo `cancelled`; "Reabrir" escolhe um status não cancelado e devolve o
- * projeto ao quadro. O `closed_at` que ordena o arquivo é derivado do tipo no servidor; a
- * lista de cards não o carrega, então a linha mostra o status de cancelamento e o prazo.
- */
-
 const OPEN_KINDS = ['not_started', 'active', 'paused', 'done'] as const;
 
 export function ProjectsArchivePage() {

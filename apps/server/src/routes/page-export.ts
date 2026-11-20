@@ -5,19 +5,6 @@ import type { App, RouteDeps } from '../env.ts';
 import { errorResponse } from '../http.ts';
 import { contentDisposition, USER_CONTENT_CSP } from './files.ts';
 
-/**
- * Exportação Markdown de uma nota (contrato da fase 1, seções 2.14 e 9.3 C2).
- *
- * O Markdown é gerado no servidor por `docToMarkdown` (sem HTML cru, sem `dangerouslySet`), e o
- * nome do arquivo já chega saneado do domínio (`sanitizeFileName`). A resposta é um download:
- * `text/markdown; charset=utf-8`, `Content-Disposition: attachment` com `filename*` (RFC 5987),
- * `X-Content-Type-Options: nosniff` e CSP `sandbox; default-src 'none'` — a mesma das respostas
- * com conteúdo do usuário (S9).
- *
- * O `Content-Disposition` reusa o montador da rota de arquivos: um só jeito de escrever
- * `filename*` no projeto, sem duas implementações que possam divergir.
- */
-
 const tags = ['pages'];
 
 const exportRoute = createRoute({

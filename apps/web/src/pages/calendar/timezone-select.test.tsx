@@ -14,12 +14,6 @@ import {
   zonedDateTimeInputValue,
 } from './timezone-select.tsx';
 
-/*
- * Fuso do evento (seções 2.2, 6.2 e 7.2): o seletor, as conversões de hora de parede
- * para instante UTC e o dia local dos presets de recorrência. Os casos de DST usam
- * Nova York porque o deslocamento muda em março e novembro.
- */
-
 describe('conversões de fuso', () => {
   it('lê e escreve a hora de parede de São Paulo', () => {
     const instant = parseZonedDateTimeInput('2026-11-15T09:00', 'America/Sao_Paulo');
@@ -30,7 +24,6 @@ describe('conversões de fuso', () => {
   });
 
   it('trata o horário de verão de Nova York nos dois lados', () => {
-    // 15/01 está em EST (UTC−5); 08/03 já está em EDT (UTC−4).
     expect(parseZonedDateTimeInput('2026-01-15T09:00', 'America/New_York')).toBe(
       Date.UTC(2026, 0, 15, 14, 0),
     );

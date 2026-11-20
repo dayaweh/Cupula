@@ -13,15 +13,6 @@ import {
 } from '../test-helpers.ts';
 import type { Signed } from '../test-helpers.ts';
 
-/**
- * Testes HTTP das rotas de núcleo que mudaram de contrato na fase 2 (seções 3.5, 3.6, 5.5 e
- * 6.7): configurações com o bloco `calendar` e o fuso gravado em `users.timezone` (S4 pela
- * API), lembretes com o filtro `source` e `occurrenceAt`, busca dos tipos novos e o `link`
- * das notificações montado pelo servidor (S13).
- *
- * O que já é testado no domínio e nos contratos não se repete aqui; o foco é o caminho HTTP.
- */
-
 afterEach(cleanup);
 
 const MISSING_ID = '01234567-89ab-7def-8123-456789abcdef';
@@ -32,7 +23,6 @@ interface Seeded extends Signed {
   readonly ctx: Ctx;
 }
 
-/** Cofre com sessão e o `Ctx` do mesmo usuário, para semear pelo domínio. */
 async function seeded(): Promise<Seeded> {
   const harness = await signedIn();
   const token = harness.cookie.slice(harness.cookie.indexOf('=') + 1);
@@ -64,16 +54,11 @@ describe('configurações: bloco calendar e fuso (3.6)', () => {
       calendar: { weekStartsOn: 2, timeZone: 'Europe/Lisbon' },
     });
 
-    // A leitura reflete a coluna `users.timezone`, não uma cópia em `settings.value_json`.
     expect(vault.services.settings.get(ctx).calendar.timeZone).toBe('Europe/Lisbon');
     expect(await readJson(await call(app, `${API}/settings`, { cookie }))).toMatchObject({
       calendar: { weekStartsOn: 2, timeZone: 'Europe/Lisbon', hiddenSources: [] },
     });
 
-    // O padrão do produto de volta: a coluna recebe `America/Sao_Paulo` e o fuso igual ao
-    // padrão é relatado como nulo, que é a forma de dizer "não trocou do padrão" (3.6). O
-    // PATCH devolve **o mesmo** retrato do GET seguinte — a resposta é a leitura, não o texto
-    // que o cliente mandou.
     const back = await call(app, `${API}/settings`, {
       method: 'PATCH',
       cookie,
@@ -102,7 +87,6 @@ describe('configurações: bloco calendar e fuso (3.6)', () => {
       calendar: { hiddenSources: ['events', 'tasks'], defaultCalendarId: calendarId },
     });
 
-    // Fonte desconhecida e calendário de outro dono são recusados sem gravar nada.
     const unknownSource = await call(app, `${API}/settings`, {
       method: 'PATCH',
       cookie,
@@ -123,8 +107,6 @@ describe('configurações: bloco calendar e fuso (3.6)', () => {
   it('REV-4-12: hábitos só por habitsInGrid; hiddenSources recusa a fonte', async () => {
     const { app, cookie } = await seeded();
 
-    // A fonte de hábitos tem controle próprio: esconder por `hiddenSources` daria dois
-    // caminhos contraditórios, e a visão Agenda sempre mostra o hábito.
     const hidden = await call(app, `${API}/settings`, {
       method: 'PATCH',
       cookie,
@@ -156,7 +138,6 @@ describe('configurações: bloco calendar e fuso (3.6)', () => {
       expect([timeZone, response.status]).toEqual([timeZone, 400]);
       const error = await readError(response);
       expect(error.code).toBe('validation_error');
-      // A mensagem é genérica e não ecoa o valor recebido (6.2).
       expect(error.message).not.toContain('etc');
     }
     expect(await readJson(await call(app, `${API}/settings`, { cookie }))).toMatchObject({
@@ -188,7 +169,6 @@ describe('lembretes: source e occurrenceAt (5.5)', () => {
       await call(app, `${API}/reminders?source=standalone`, { cookie }),
     );
     expect(standaloneItems.map((item) => item.title)).toEqual(['Avulso']);
-    // `occurrenceAt` acompanha a linha; avulso sem regra não tem ocorrência.
     expect(standaloneItems[0]).toMatchObject({ occurrenceAt: null, entityType: null });
 
     expect(
@@ -203,7 +183,6 @@ describe('lembretes: source e occurrenceAt (5.5)', () => {
       [],
     );
 
-    // Avulso com regra guarda o início da série em `occurrenceAt` (2.12).
     const recurring = await call(app, `${API}/reminders`, {
       cookie,
       json: { title: 'Toda semana', dueAt, rrule: 'FREQ=WEEKLY;BYDAY=MO' },
@@ -311,7 +290,6 @@ describe('notificações: link montado pelo servidor (S13)', () => {
     expect(linkOf('Aviso do evento')).toBe(`/calendario?evento=${event.id}&data=${day}`);
     expect(linkOf('Aviso da tarefa')).toBe(`/calendario/tarefas?tarefa=${task.id}`);
     expect(linkOf('Aviso da rotina')).toBe(`/calendario/rotinas?rotina=${routine.id}&dia=${day}`);
-    // Nenhum texto do usuário entra no caminho: só ids e a data calculada no servidor.
     for (const link of [linkOf('Aviso do evento'), linkOf('Aviso da tarefa')]) {
       expect(link).not.toContain('Reunião');
       expect(link).not.toContain('aspas');

@@ -4,13 +4,6 @@ import { ValidationError } from '../errors.ts';
 import { AgendaRegistry } from './registry.ts';
 import type { AgendaProvider } from './registry.ts';
 
-/**
- * `AgendaRegistry` (contrato da fase 2, seções 2.7 e 4.6): o mesmo padrão do
- * `EntityRegistry` — fonte repetida é erro de construção, fonte desconhecida é `400` e a
- * ordem de registro é a ordem apresentada. É o que garante que uma fase futura entre com um
- * provedor novo sem tocar no serviço (I11).
- */
-
 function provider(id: AgendaSourceId, label = 'Fonte'): AgendaProvider {
   return {
     id,

@@ -1,14 +1,3 @@
-/**
- * Módulos puros de Finanças (contrato da fase 5, seção 4.1).
- *
- * Tudo aqui calcula centavos inteiros, dias e meses a partir de dados já agregados: sem
- * banco, sem relógio e sem ambiente. `today`, fuso e `weekStartsOn` entram por parâmetro nos
- * serviços (B2–B4); a importação (B5) fica em `finance/import/` e a exportação CSV em
- * `finance/export-csv.ts`, ambos puros e reexportados por esta porta. O saldo de hoje a partir
- * do agregado por conta (`finance/account-balance.ts`) e as variantes `*FromTotals` de
- * `finance/balances.ts` também saem daqui, no padrão do arquivo.
- */
-
 export {
   addMonths,
   dayOfMonth,

@@ -3,18 +3,12 @@ import { Avatar as AvatarPrimitive, Separator as SeparatorPrimitive } from 'radi
 import type { ComponentProps } from 'react';
 import { cn } from '../lib/cn.ts';
 
-/* ---------- Card ---------- */
-
 const cardVariants = cva('min-w-0 rounded-xl border', {
   variants: {
     variant: {
-      /* Cerâmica: o cartão padrão. */
       surface: 'border-line bg-surface shadow-card',
-      /* Elevado: no máximo um por tela. */
       raised: 'border-line-strong bg-surface shadow-raised',
-      /* Embutido: agrupa sem peso, dentro de outro cartão. */
       inset: 'border-line bg-surface-2',
-      /* Só contorno, direto sobre o papel. */
       outline: 'border-line-strong bg-transparent',
     },
     padding: { none: '', md: 'p-card', lg: 'p-[calc(var(--pad-card)*1.4)]' },
@@ -54,8 +48,6 @@ export function CardDescription({ className, ...props }: ComponentProps<'p'>) {
   return <p className={cn('text-sm text-ink-3', className)} {...props} />;
 }
 
-/* ---------- Badge / Tag ---------- */
-
 const badgeVariants = cva(
   'inline-flex max-w-full items-center gap-1.5 font-medium whitespace-nowrap [&_svg]:size-3.5 [&_svg]:shrink-0',
   {
@@ -83,8 +75,6 @@ export function Badge({ tone, size, shape, className, ...props }: BadgeProps) {
   return <span className={cn(badgeVariants({ tone, size, shape }), className)} {...props} />;
 }
 
-/* ---------- Avatar ---------- */
-
 const avatarVariants = cva(
   'relative inline-flex shrink-0 overflow-hidden rounded-full bg-area-soft font-semibold text-area-deep select-none',
   {
@@ -104,7 +94,6 @@ export interface AvatarProps
   extends
     Omit<ComponentProps<typeof AvatarPrimitive.Root>, 'children'>,
     VariantProps<typeof avatarVariants> {
-  /** Nome da pessoa: vira texto alternativo e origem das iniciais. */
   name: string;
   src?: string | undefined;
 }
@@ -133,8 +122,6 @@ export function Avatar({ name, src, size, className, ...props }: AvatarProps) {
   );
 }
 
-/* ---------- Separator ---------- */
-
 const separatorVariants = cva('shrink-0', {
   variants: {
     orientation: { horizontal: 'h-px w-full', vertical: 'h-full w-px self-stretch' },
@@ -158,8 +145,6 @@ export function Separator({ orientation, tone, className, ...props }: SeparatorP
   );
 }
 
-/* ---------- Kbd ---------- */
-
 const kbdVariants = cva(
   'inline-flex items-center justify-center rounded-sm border border-b-2 border-line-strong bg-surface-3 font-sans font-medium whitespace-nowrap text-ink-2',
   {
@@ -174,8 +159,6 @@ export function Kbd({ size, className, ...props }: KbdProps) {
   return <kbd className={cn(kbdVariants({ size }), className)} {...props} />;
 }
 
-/* ---------- ScrollArea ---------- */
-
 const scrollAreaVariants = cva('scroll-area min-h-0 min-w-0 rounded-md', {
   variants: {
     axis: {
@@ -189,7 +172,6 @@ const scrollAreaVariants = cva('scroll-area min-h-0 min-w-0 rounded-md', {
 
 export interface ScrollAreaProps
   extends ComponentProps<'div'>, VariantProps<typeof scrollAreaVariants> {
-  /** Nome da região: quem navega por teclado precisa focá-la para rolar. */
   label: string;
 }
 

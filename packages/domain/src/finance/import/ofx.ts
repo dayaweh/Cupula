@@ -5,28 +5,7 @@ import { parseBrl } from '../money.ts';
 import { CSV_MAX_DATA_ROWS } from './csv.ts';
 import { ImportFileError } from './decode.ts';
 
-/**
- * Leitor de extrato OFX 1.x (SGML) e 2.x (XML) (contrato da fase 5, seções 2.9, 4.1 e 6.3).
- *
- * Módulo **puro** e **fechado**: reconhece só `<STMTTRN>` e, dentro dele, `TRNTYPE`,
- * `DTPOSTED`, `TRNAMT`, `FITID`, `NAME` e `MEMO`. Cabeçalho, DTD, `<!DOCTYPE`, `<!ENTITY`,
- * instrução de processamento e comentário são descartados antes da leitura; nenhuma entidade
- * é expandida além das cinco do XML (`&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;`) e nenhuma
- * é expandida mais de uma vez. Não há leitor de XML genérico, nem resolução de entidade
- * externa, nem acesso a arquivo ou rede (6.3).
- *
- * O leitor aceita as duas formas: SGML, com tags sem fechamento (o valor termina na próxima
- * tag), e XML, com `</TAG>`. Um `<STMTTRN>` sem `</STMTTRN>` é encerrado pelo próximo.
- *
- * `DTPOSTED` segue `AAAAMMDD[HHMMSS[.XXX]][TZ]`: só os oito dígitos do dia entram, com
- * validação de calendário. `TRNAMT` usa ponto decimal e aceita frações extras apenas quando
- * são zeros (`-45.9000`); fração significativa além de centavos é recusada em vez de
- * arredondada. O teto é o mesmo de linhas do CSV.
- */
-
-/** Uma linha lida do OFX, no mesmo formato da prévia de importação (2.9). */
 export interface OfxRow {
-  /** Linha física em que o `<STMTTRN>` começa, a partir de 1. */
   readonly line: number;
   readonly day: string | null;
   readonly description: string | null;
@@ -45,11 +24,9 @@ const OFX_FIELDS: ReadonlySet<string> = new Set([
 ]);
 
 const TAG_NAME = /^[A-Za-z][A-Za-z0-9._-]*$/;
-/** Teto de texto guardado por campo; descrição e `FITID` são cortados bem antes. */
 const FIELD_CHAR_LIMIT = 4_096;
 const EXTERNAL_ID_MAX = 200;
 
-/** Entidades permitidas, as cinco do XML. Qualquer outra fica literal, sem expansão. */
 const XML_ENTITIES: Readonly<Record<string, string>> = {
   amp: '&',
   lt: '<',
@@ -66,12 +43,6 @@ function blankMarkup(value: string): string {
   return value.replace(/[^\r\n]/g, ' ');
 }
 
-/**
- * Descarta comentário, instrução de processamento e declaração (`<!DOCTYPE`, inclusive com
- * subconjunto interno, e `<!ENTITY`) trocando o trecho por espaços. As quebras de linha são
- * mantidas para a numeração física continuar correta. Nada dentro de declaração é lido como
- * transação.
- */
 function sanitizeOfx(text: string): string {
   const parts: string[] = [];
   let index = 0;
@@ -159,7 +130,6 @@ function countNewlines(value: string): number {
   return count;
 }
 
-/** Percorre tags e texto; `visit` devolve `false` para parar. */
 function walkOfx(text: string, visit: (token: OfxToken) => boolean): void {
   let index = 0;
   let line = 1;
@@ -202,7 +172,6 @@ function walkOfx(text: string, visit: (token: OfxToken) => boolean): void {
   }
 }
 
-/** Só as cinco entidades do XML, numa passada: `&amp;lt;` vira `&lt;`, nunca `<`. */
 function decodeXmlEntities(value: string): string {
   return value.replace(/&(amp|lt|gt|quot|apos);/g, (match: string, name: string) => {
     return XML_ENTITIES[name] ?? match;
@@ -283,10 +252,6 @@ function buildRow(values: ReadonlyMap<string, string>, line: number): OfxRow {
   return { line, day, description, amountCents, externalId, error: null };
 }
 
-/**
- * Lê as transações do OFX. Recusa acima de 10 000 `STMTTRN` sem varrer o restante do texto
- * (2.9 e 6.4). `TRNTYPE` é reconhecido e guardado, mas o sinal vem sempre de `TRNAMT`.
- */
 export function parseOfx(text: string): OfxRow[] {
   const rows: OfxRow[] = [];
   let current: Map<string, string> | null = null;

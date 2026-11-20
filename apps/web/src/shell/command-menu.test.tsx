@@ -5,15 +5,6 @@ import { describe, expect, it } from 'vitest';
 import { FakeApi } from '../test/fake-api.ts';
 import { renderApp } from '../test/render-app.tsx';
 
-/*
- * Destinos da busca global na paleta de comandos (contrato da fase 2, seções 2.14, 5.7 e
- * teste de integração I8).
- *
- * A paleta não é dona das telas: ela entrega o id no endereço que cada uma espera — evento em
- * `/calendario?evento=`, tarefa em `/calendario/tarefas?tarefa=` e rotina em
- * `/calendario/rotinas?rotina=`. O rótulo do tipo usa o mesmo vocabulário do feed (7.4).
- */
-
 async function openPaletteWith(hit: {
   entityType: string;
   entityId: string;
@@ -55,7 +46,6 @@ describe('paleta: destino por tipo da busca (I8)', () => {
       },
       { timeout: 10_000 },
     );
-    // 2.14: o par `evento` + `data` é o destino do evento, e não o período de hoje.
     expect(router.state.location.search).toBe(
       '?evento=00000000-0000-7000-8000-0000000000e1&data=2026-11-20',
     );
@@ -112,7 +102,6 @@ describe('paleta: destino por tipo da busca (I8)', () => {
       },
       { timeout: 10_000 },
     );
-    // 2.14: o dia vem do resultado da busca (a próxima ocorrência), não do relógio.
     expect(router.state.location.search).toBe(
       '?rotina=00000000-0000-7000-8000-0000000000e3&dia=2026-11-18',
     );

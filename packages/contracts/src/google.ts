@@ -3,23 +3,6 @@ import { calendarPaletteSchema } from './calendar.ts';
 import { idSchema, timestampSchema } from './common.ts';
 
 /**
- * Integração com o Google Calendar (contrato da fase 3, seções 2.1, 5.1, 5.2 e 6.8).
- *
- * Este arquivo é o contrato da API da integração. Nenhum schema daqui tem campo de token:
- * nem o nome, nem o valor (2.3). O `access_token` vive só na memória do processo e o
- * `refresh_token` só existe cifrado no banco; a resposta de `GET …/status` não os enxerga.
- *
- * `GOOGLE_LIMITS` reúne os tetos usados pelo domínio, pelas rotas e pelo front, para os
- * três lados lerem o mesmo número. A lista de escopos (2.1) vive em
- * `packages/domain/src/google/scopes.ts`: o front importa este módulo, e nenhum endereço
- * do Google pode entrar no bundle (S28).
- */
-
-// ---------------------------------------------------------------------------------------
-// Escopos, códigos e listas fechadas
-// ---------------------------------------------------------------------------------------
-
-/**
  * Códigos fechados de erro da integração (2.5, 4.3 e 5.2). A tela traduz; a mensagem do
  * Google nunca chega ao usuário e nenhum código carrega texto de resposta.
  */
@@ -83,10 +66,6 @@ export const GOOGLE_CONFLICT_REASONS = [
 export const googleConflictReasonSchema = z.enum(GOOGLE_CONFLICT_REASONS);
 export type GoogleConflictReason = z.infer<typeof googleConflictReasonSchema>;
 
-// ---------------------------------------------------------------------------------------
-// Tetos (5.2)
-// ---------------------------------------------------------------------------------------
-
 /**
  * Tetos da integração, iguais aos do contrato. Nada aqui é preferência de tela: são os
  * números que o motor, as rotas e o front conferem.
@@ -131,30 +110,15 @@ export const GOOGLE_LIMITS = Object.freeze({
   scanBatch: 300,
 } as const);
 
-// ---------------------------------------------------------------------------------------
-// Textos e identificadores de fora (6.3)
-// ---------------------------------------------------------------------------------------
-
-/** Teto de qualquer URL devolvida ou recebida nesta integração. */
 const MAX_URL_LENGTH = 2_048;
-/** Teto do e-mail da conta no `calendarList` (3.1). */
 const MAX_ACCOUNT_EMAIL = 320;
-/** Teto do nome do calendário remoto, já em texto puro (3.1 e 4.2). */
 const MAX_REMOTE_SUMMARY = 200;
-/** Tetos da lista de escopos concedidos: dois pedidos, margem para o Google. */
 const MAX_SCOPES = 5;
 const MAX_SCOPE_LENGTH = 200;
-/** Teto de campos divergentes em um conflito, e de cada nome (3.1). */
 const MAX_CONFLICT_FIELDS = 24;
 const MAX_CONFLICT_FIELD_LENGTH = 40;
-/** `GET …/conflicts` devolve no máximo 50 linhas, com ou sem `limit` maior (5.1). */
 const MAX_CONFLICTS = 50;
 
-/**
- * Id remoto de calendário ou de evento (6.3): só ASCII imprimível do conjunto que o Google
- * usa. `/`, `..`, `?` e `#` nunca passam, então o id só entra no caminho da URL depois
- * desta conferência (e ainda com `encodeURIComponent`).
- */
 const GOOGLE_ID_PATTERN = /^[A-Za-z0-9_@.+-]{1,320}$/;
 
 export const googleCalendarIdSchema = z
@@ -164,19 +128,8 @@ export const googleCalendarIdSchema = z
 /** O mesmo formato de id vale para evento, série e instância remota. */
 export const googleEventIdSchema = googleCalendarIdSchema;
 
-/**
- * Hosts de loopback aceitos em `http` na URL de autorização. O Google real é sempre `https`;
- * o servidor falso do contrato (6.9) é `http://127.0.0.1:<porta>` e precisa passar pelo mesmo
- * schema do front, senão nenhum e2e do fluxo de conexão funciona pelo botão (QA-3-01).
- */
 const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(['127.0.0.1', 'localhost']);
 
-/**
- * URL de autorização do OAuth: `https` em qualquer host, `http` **só** em loopback (6.9).
- * Sem usuário/senha e sem esquema exótico. O `http` de loopback não abre a porta para a
- * internet: `accounts.google.com` continua exigindo `https`, e um host como
- * `127.0.0.1.evil.com` é recusado.
- */
 function isAuthorizationUrl(value: string): boolean {
   let parsed: URL;
   try {
@@ -188,10 +141,6 @@ function isAuthorizationUrl(value: string): boolean {
   if (parsed.protocol === 'https:') return parsed.hostname !== '';
   return parsed.protocol === 'http:' && LOOPBACK_HOSTS.has(parsed.hostname);
 }
-
-// ---------------------------------------------------------------------------------------
-// Respostas
-// ---------------------------------------------------------------------------------------
 
 /**
  * `GET /integrations/google/status` (5.2).
@@ -309,10 +258,6 @@ export const googleConflictListSchema = z.object({
   items: z.array(googleConflictSchema).max(MAX_CONFLICTS),
 });
 export type GoogleConflictList = z.infer<typeof googleConflictListSchema>;
-
-// ---------------------------------------------------------------------------------------
-// Entradas
-// ---------------------------------------------------------------------------------------
 
 /** Um item do `PUT /integrations/google/calendars`: escolha e cor opcional (2.9). */
 export const googleCalendarChoiceSchema = z.strictObject({

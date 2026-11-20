@@ -5,16 +5,6 @@ import { useState, type SyntheticEvent } from 'react';
 import { useErrorToast } from '../../api/feedback.ts';
 import { useUpdateProject } from '../../api/projects-hooks.ts';
 
-/**
- * Progresso manual do projeto (contrato da fase 6, seções 2.5 e 7.4).
- *
- * O controle só aparece quando o servidor diz `mode = 'manual'` ou `'empty'`: com tarefa
- * contável, o percentual é automático e o manual é recusado (400). O valor é inteiro de
- * 0 a 100 e a tela nunca recalcula o percentual — só envia `manualProgress`.
- *
- * O leitor vê o percentual como texto, sem o formulário: a escrita é de `editor`/`owner`.
- */
-
 export interface DetailManualProgressProps {
   readonly project: ProjectDetail;
   readonly canEdit: boolean;

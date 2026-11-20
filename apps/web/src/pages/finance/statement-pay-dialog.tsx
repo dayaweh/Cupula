@@ -20,21 +20,10 @@ import { usePayFinanceStatement } from '../../api/finance-hooks.ts';
 import { isFinanceDay, monthShortLabel, useTodayKey } from './finance-format.ts';
 import { formatBrlInput, parseBrl } from './money-input.ts';
 
-/**
- * Pagar a fatura (contrato da fase 5, seção 2.4).
- *
- * O pagamento é uma transferência da conta pagadora para o cartão, com o `statement_month` da
- * fatura paga: o servidor grava o lançamento e devolve a fatura com o novo estado. O valor
- * padrão é o **restante** e o pagamento parcial é permitido; a conta pagadora nunca é outro
- * cartão de crédito, e a data padrão é hoje. Nada é recalculado aqui — total, pago e estado
- * vêm do servidor.
- */
-
 export interface StatementPayDialogProps {
   readonly open: boolean;
   readonly card: FinanceAccount;
   readonly statement: FinanceStatement;
-  /** Contas vivas da tela; as de cartão ficam de fora da conta pagadora. */
   readonly accounts: readonly FinanceAccount[];
   readonly onOpenChange: (open: boolean) => void;
 }
@@ -146,8 +135,6 @@ function StatementPayBody({ card, statement, accounts, onOpenChange }: Statement
                 ? t('finance.statements.payDialog.paid')
                 : t('finance.statements.payDialog.partialPaid'),
           });
-          // Fecha primeiro (QA-5-02): a fatura exibida é a congelada pelo painel, então a
-          // atualização da seleção depois do sucesso nunca reaponta o diálogo para a seguinte.
           onOpenChange(false);
         },
         onError: (failure) => {

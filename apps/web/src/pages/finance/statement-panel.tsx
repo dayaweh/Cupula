@@ -15,19 +15,6 @@ import { LoadError, LoadingRows } from '../query-state.tsx';
 import { dayInstant, monthShortLabel, monthOf, shiftMonth, useTodayKey } from './finance-format.ts';
 import { StatementPayDialog } from './statement-pay-dialog.tsx';
 
-/**
- * Faturas do cartão (contrato da fase 5, seções 2.4 e 7.1).
- *
- * A fatura é identificada pelo mês do vencimento (`AAAA-MM`). A lista de resumos vem de
- * `GET /cards/:id/statements?from&to`; o detalhe (itens) vem da fatura escolhida. O **estado**
- * (aberta, fechada, paga, parcial, vencida) é calculado pelo servidor e mostrado por texto e
- * cor de token, nunca só por cor (7.3). A navegação de mês fica entre o intervalo consultado;
- * os meses com movimento ganham atalho, e a fatura aberta é marcada como atual.
- *
- * Pagar é transferência da conta pagadora para o cartão, com pagamento parcial permitido
- * (2.4); o diálogo de `statement-pay-dialog.tsx` cuida disso.
- */
-
 const STATEMENT_BADGE_TONE = {
   open: 'info',
   closed: 'neutral',
@@ -47,7 +34,6 @@ const STATE_KEY = {
   overdue: 'finance.statements.state.overdue',
 } as const satisfies Record<FinanceStatementState, MessageKey>;
 
-/** Meses para trás e para frente consultados de uma vez (o teto do servidor é 24). */
 const MONTHS_BACK = 12;
 const MONTHS_AHEAD = 6;
 
@@ -70,7 +56,6 @@ export function StatementStateBadge({ state }: StatementStateBadgeProps) {
 
 export interface StatementPanelProps {
   readonly account: FinanceAccount;
-  /** Mês pedido no endereço (`?mes=AAAA-MM`); nulo usa a fatura atual. */
   readonly month: string | null;
   readonly accounts: readonly FinanceAccount[];
   readonly onMonthChange: (month: string) => void;
@@ -78,11 +63,6 @@ export interface StatementPanelProps {
 
 export function StatementPanel({ account, month, accounts, onMonthChange }: StatementPanelProps) {
   const t = useT();
-  /*
-   * A fatura em pagamento fica **congelada** no estado (QA-5-02). Depois do sucesso, a lista
-   * atualiza e a fatura "atual" passa para a seguinte; se o diálogo lesse a seleção nova, ele
-   * continuaria aberto já apontando para outra fatura e um segundo clique pagaria a errada.
-   */
   const [paying, setPaying] = useState<FinanceStatement | null>(null);
 
   const today = useTodayKey();
@@ -93,8 +73,6 @@ export function StatementPanel({ account, month, accounts, onMonthChange }: Stat
   const list = useCardStatements(account.id, from, to);
   const items = list.data?.items ?? [];
 
-  // A "fatura atual" é a primeira ainda aberta com movimento; sem ela, o mês corrente; sem
-  // ele, a última. Assim uma fatura vazia de um mês futuro não esconde a que está formando.
   const currentMonth =
     items.find((item) => item.state === 'open' && item.totalCents > 0)?.month ??
     (items.some((item) => item.month === thisMonth)

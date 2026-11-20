@@ -1,11 +1,3 @@
-/**
- * Projetos — parte 2: detalhe, tarefas por marco, nota, calendário, metas, sino, Início,
- * Ctrl+K, apagar e desfazer, tema escuro e acessibilidade.
- *
- * Continua a jornada de `projetos.mjs` no mesmo cofre e no mesmo run: os nomes carregam o
- * sufixo do run, então a parte 2 acha a cúpula e o projeto pela API em vez de receber estado
- * entre processos. Os pré-requisitos que não são o alvo da prova entram pela API.
- */
 import { expect } from '@playwright/test';
 import { instantOf, localDayInput } from '../lib.mjs';
 import { apiExpect, capture, ensureVault, saveApi } from './common.mjs';
@@ -167,7 +159,6 @@ export async function run({ page, state, runId, flowDir }) {
   const noteTitle = detailResponse.body.note?.title ?? `Notas da reforma ${suffix}`;
   const noteId = detailResponse.body.pageId;
 
-  // 8. Detalhe: marcos, tarefas por marco, progresso e manual.
   await page.goto(`${state.url}/projetos/${projectId}`, { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { level: 1, name: projectName })).toBeVisible();
   artifacts.push(...(await capture(page, flowDir, '18-detalhe-cabecalho')));
@@ -231,7 +222,6 @@ export async function run({ page, state, runId, flowDir }) {
       await apiExpect(page, 'GET', `/api/v1/projects/${projectId}/tasks`, 200),
     ),
   );
-  // Reordenar pelo menu (o caminho de teclado) e depois arrastar para o fim do grupo.
   await page.getByRole('button', { name: 'Ações de Lavar a louça', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Mover Lavar a louça para cima' }).click();
   await expect(page.getByText('Tarefa reordenada.').first()).toBeVisible();
@@ -247,8 +237,6 @@ export async function run({ page, state, runId, flowDir }) {
   await expect(agendaRegion.getByRole('region', { name: 'Próximos prazos' })).toBeVisible();
   artifacts.push(...(await capture(page, flowDir, '23-agenda-do-projeto')));
 
-  // Projeto sem tarefas contáveis: o progresso manual. Ele nasce num status criado agora, que
-  // será apagado com `moveTo` para "Pausado" logo depois.
   const reviewStatus = await apiExpect(page, 'POST', '/api/v1/projects/statuses', 201, {
     cupolaId,
     name: 'Para revisar',
@@ -286,7 +274,6 @@ export async function run({ page, state, runId, flowDir }) {
     saveApi(flowDir, '24-api-manual', `GET /api/v1/projects/${manualId}`, manualDetail),
   );
 
-  // 3b. Apagar um status que tem projeto, escolhendo o destino (`moveTo`).
   await page.goto(`${state.url}/projetos?vista=quadro&cupula=${encodeURIComponent(cupolaId)}`, {
     waitUntil: 'domcontentloaded',
   });
@@ -317,7 +304,6 @@ export async function run({ page, state, runId, flowDir }) {
   await finalStatuses.getByRole('button', { name: 'Cancelar' }).first().click();
   await expect(finalStatuses).toBeHidden();
 
-  // 9. Nota: abrir pelo projeto, selo e `[[ ]]` só da cúpula.
   await page.goto(`${state.url}/projetos/${projectId}`, { waitUntil: 'domcontentloaded' });
   await page.getByRole('tab', { name: 'Nota' }).click();
   const notePanel = page.getByRole('region', { name: 'Nota do projeto' });
@@ -361,7 +347,6 @@ export async function run({ page, state, runId, flowDir }) {
     ),
   );
 
-  // 10. Calendário: fonte Projetos, prazo, marco, tarefa e bloco.
   const calendarTask = await createTask(page, projectId, 'Escolher a bancada para o calendário', {
     dueDate: addDays(today, 3),
   });

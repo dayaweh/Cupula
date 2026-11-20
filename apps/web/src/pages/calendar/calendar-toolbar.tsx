@@ -25,28 +25,12 @@ import {
 } from 'lucide-react';
 import type { CalendarViewId } from './fullcalendar-adapter.tsx';
 
-/*
- * Ordem das visões no seletor. A mesma do adaptador (D1); repetida aqui como
- * valor para a casca e a barra não arrastarem o FullCalendar só para ler a lista.
- */
 export const CALENDAR_VIEW_ORDER = [
   'month',
   'week',
   'day',
   'agenda',
 ] as const satisfies readonly CalendarViewId[];
-
-/*
- * Barra do calendário (contrato da fase 2, seções 7.1, 7.2, 7.6 e 7.7).
- *
- * Duas linhas no computador e no celular: a primeira navega no período (anterior,
- * hoje, próximo) e a segunda troca a visão e abre a barra lateral. O `TabsList`
- * mora aqui, mas o `Tabs` que o controla fica na casca — é ele que envolve a
- * grade e o `TabsContent`, como manda o Radix.
- *
- * Os atalhos são anunciados em `aria-keyshortcuts` e num menu próprio; quem os
- * escuta é a casca (`calendar-shell.tsx`), porque é ela que conhece a data.
- */
 
 const VIEW_ICON: Readonly<Record<CalendarViewId, LucideIcon>> = {
   month: CalendarDays,
@@ -86,17 +70,14 @@ const SHORTCUTS: readonly ShortcutRow[] = [
 ];
 
 export interface CalendarToolbarProps {
-  /** Rótulo do período visível, já formatado no fuso do evento. */
   readonly periodLabel: string;
   readonly onPrevious: () => void;
   readonly onToday: () => void;
   readonly onNext: () => void;
   readonly onCreateEvent: () => void;
-  /** Abre a gaveta de calendários e fontes no celular. */
   readonly onOpenSidebar: () => void;
 }
 
-/** Alvo de 44 px no celular sem mudar o tamanho no computador (7.7). */
 const mobileTarget = 'max-sm:size-11';
 
 export function CalendarToolbar({
@@ -141,7 +122,6 @@ export function CalendarToolbar({
         </div>
 
         <p
-          // O texto pode ser cortado no celular, mas o nome acessível fica inteiro.
           title={periodLabel}
           className="min-w-0 flex-1 truncate px-1 text-md font-medium text-ink first-letter:uppercase"
         >
@@ -153,7 +133,6 @@ export function CalendarToolbar({
           aria-label={t('calendar.shell.newEvent')}
           aria-keyshortcuts="N"
           iconStart={<Plus aria-hidden="true" />}
-          // No celular, o botão principal acompanha a rolagem no canto (7.7).
           className="max-sm:fixed max-sm:right-4 max-sm:bottom-4 max-sm:z-40 max-sm:h-12 max-sm:rounded-full max-sm:px-5 max-sm:shadow-3"
         >
           <span aria-hidden="true" className="max-sm:hidden">

@@ -16,14 +16,6 @@ import {
 } from './finance-hooks.ts';
 import { goalsKeys } from './goals-hooks.ts';
 
-/*
- * Hooks de Finanças (contrato da fase 5, seções 5, 2.10 e I1/I3).
- *
- * O que está em teste: as chaves de cache, a paginação por cursor da lista, as invalidações
- * mínimas de toda escrita (`['finance']`, `['agenda']`, `['goals']`) e o `409` que sobe como
- * conflito sem tocar no cache.
- */
-
 const DAY = '2026-11-13';
 const FROM = Date.UTC(2026, 10, 13);
 const TO = Date.UTC(2026, 10, 14);

@@ -33,22 +33,6 @@ import { toJsonObject } from '../registry.ts';
 import type { UndoHandler } from '../registry.ts';
 import { createRemindersService } from './reminders.ts';
 
-/**
- * `ProjectStatusesService` (contrato da fase 6, seções 2.3, 4.3 e 6.2).
- *
- * Os status são da **cúpula** e o tipo é fixo: renomear e recolorir nunca mudam `kind`, e
- * toda leitura que pergunta "está concluído?", "está ativo?" ou "sai do quadro?" pergunta ao
- * tipo. Criar, editar e reordenar exigem `editor`; apagar exige `owner` porque move projetos
- * de todo mundo. Não-membro recebe **404** (não confirma existência) e membro sem papel para
- * a escrita recebe **403**.
- *
- * Apagar um status com projeto exige `moveTo` da mesma cúpula; os projetos mudam de status e
- * o `closed_at` é recalculado na mesma transação. O retrato do desfazer
- * (`project_status_delete`, registrado em `entities.ts`) devolve o status e o estado de cada
- * projeto; a reordenação tem manipulador próprio neste arquivo, no padrão de
- * `life_area_order` (REV-0-06).
- */
-
 const MISSING_STATUS_MESSAGE = 'Status não encontrado.';
 const MISSING_CUPOLA_MESSAGE = 'Cúpula não encontrada.';
 const CONFLICT_MESSAGE = 'O status mudou em outra aba. Recarregue antes de salvar.';
@@ -59,12 +43,7 @@ const SAME_STATUS_MESSAGE = 'O status de destino precisa ser diferente do status
 const TOO_MANY_MESSAGE = `Uma cúpula tem no máximo ${String(LIMITS.projectStatuses)} status.`;
 const NAME_MESSAGE = 'Nome do status inválido.';
 
-/** Tipo de atividade da reordenação: a ordem inteira da cúpula, não um status (2.3 e 3.4). */
 export const PROJECT_STATUS_ORDER_TYPE = 'project_status_order';
-
-/* ------------------------------------------------------------------------------------------------
- * Leitura (2.3 e 6.2)
- * ---------------------------------------------------------------------------------------------- */
 
 function liveStatuses(db: CupulaDatabase, cupolaId: string): ProjectStatusRow[] {
   return db
@@ -87,7 +66,6 @@ function toProjectStatus(row: ProjectStatusRow): ProjectStatus {
   };
 }
 
-/** Papel do membro, com a cúpula pessoal do dono sempre em `owner` (6.2). */
 function roleIn(db: CupulaDatabase, ctx: Ctx, cupola: CupolaRow): CupolaRole | undefined {
   const membership = db
     .select({ role: cupolaMembers.role })
@@ -106,7 +84,6 @@ function roleIn(db: CupulaDatabase, ctx: Ctx, cupola: CupolaRow): CupolaRole | u
   return cupola.isPersonal && cupola.userId === ctx.userId ? 'owner' : undefined;
 }
 
-/** Ordem inteira gravada numa escrita só; posições que não mudaram ficam como estão. */
 function applyOrder(
   db: CupulaDatabase,
   cupolaId: string,
@@ -132,11 +109,6 @@ function readIds(snapshot: { readonly ids?: unknown }): string[] {
   return ids;
 }
 
-/**
- * Desfazer da reordenação: o retrato é a lista de ids na ordem da tela. Como no desfazer de
- * `life_area_order`, status criado ou apagado depois faz o desfazer recusar em vez de
- * embaralhar a ordem; o `entity_id` é a cúpula, dona da lista.
- */
 export const projectStatusOrderUndo: UndoHandler = {
   type: PROJECT_STATUS_ORDER_TYPE,
   snapshot(db, _userId, cupolaId) {
@@ -147,26 +119,17 @@ export const projectStatusOrderUndo: UndoHandler = {
   },
 };
 
-/* ------------------------------------------------------------------------------------------------
- * Serviço
- * ---------------------------------------------------------------------------------------------- */
-
 export interface ProjectStatusesService {
-  /** `GET /projects/statuses?cupolaId=`: na ordem das colunas; ausente = cúpula pessoal (5.3). */
   list(ctx: Ctx, cupolaId?: string): ProjectStatusList;
-  /** Status vivo pelo id, com a cúpula dele; id que o requester não enxerga é 404 (5.2 e 6.2). */
   get(ctx: Ctx, id: string): ProjectStatus;
   create(ctx: Ctx, input: ProjectStatusCreateInput): ProjectStatus;
-  /** `PATCH /projects/statuses/:id`: nome e paleta; o tipo **nunca** entra (2.3). */
   update(
     ctx: Ctx,
     id: string,
     baseRevision: number,
     input: { readonly name?: string; readonly palette?: ProjectPalette },
   ): ProjectStatus;
-  /** `DELETE /projects/statuses/:id?moveTo=`: `moveTo` é obrigatório com projeto (2.3). */
   remove(ctx: Ctx, id: string, moveTo?: string | null): void;
-  /** `PUT /projects/statuses/order`: a ordem inteira numa escrita só (REV-0-06). */
   reorder(ctx: Ctx, cupolaId: string | undefined, ids: readonly string[]): ProjectStatusList;
 }
 
@@ -174,20 +137,15 @@ export function createProjectStatusesService(core: Core): ProjectStatusesService
   const { db } = core;
   const reminders = createRemindersService(core);
 
-  // O desfazer da ordem nasce com o serviço; os cinco retratos de `entities.ts` já existem e
-  // nunca são registrados de novo.
   if (core.registry.findUndoHandler(PROJECT_STATUS_ORDER_TYPE) === undefined) {
     core.registry.registerUndoHandler(projectStatusOrderUndo);
   }
 
-  /** Cúpula viva e papel do requester; 404 para não-membro, 403 abaixo do mínimo (6.2). */
   function requireCupola(
     ctx: Ctx,
     cupolaId: string | undefined,
     minimum: CupolaRole,
   ): { row: CupolaRow; role: CupolaRole } {
-    // Ausente vale a cúpula pessoal; `seedPersonalCupola` é idempotente e cobre base
-    // restaurada sem a linha (2.1).
     const id = cupolaId ?? seedPersonalCupola(core.handle, { userId: ctx.userId, now: ctx.now() });
     const row = db
       .select()
@@ -205,10 +163,6 @@ export function createProjectStatusesService(core: Core): ProjectStatusesService
     return { row, role };
   }
 
-  /**
-   * Status vivo pelo id e a cúpula dele. O id de outra cúpula é 404, como qualquer id de
-   * status que o requester não enxerga (6.2).
-   */
   function requireStatus(
     ctx: Ctx,
     id: string,
@@ -238,7 +192,6 @@ export function createProjectStatusesService(core: Core): ProjectStatusesService
     return trimmed;
   }
 
-  /** Nome único na cúpula sem diferenciar maiúsculas (2.3), com o índice único como rede. */
   function assertUniqueName(cupolaId: string, name: string, selfId?: string): void {
     const duplicate = liveStatuses(db, cupolaId).some(
       (row) =>
@@ -403,7 +356,6 @@ export function createProjectStatusesService(core: Core): ProjectStatusesService
               db.update(projects)
                 .set({
                   statusId: target.id,
-                  // Entrar em `done`/`cancelled` grava o fechamento; sair, limpa (2.3).
                   closedAt: closedAtFor(target.kind, now, project.closedAt),
                   revision: project.revision + 1,
                   ...touch(now),
@@ -461,7 +413,6 @@ export function createProjectStatusesService(core: Core): ProjectStatusesService
     },
   };
 
-  /** Linha viva pelo id, para devolver o estado recém-gravado. */
   function requireRow(id: string): ProjectStatusRow {
     const row = db
       .select()

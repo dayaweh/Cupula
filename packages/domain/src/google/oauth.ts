@@ -6,23 +6,6 @@ import type { GoogleEndpoints } from './endpoints.ts';
 import { GoogleApiError } from './errors.ts';
 import { GOOGLE_SCOPES } from './scopes.ts';
 
-/**
- * OAuth 2.0 com PKCE para app local (contrato da fase 3, 2.2, 4.1 e 6.2).
- *
- * O módulo é **puro**: recebe `fetch` e endpoints, não conhece banco, sessão, Hono nem
- * `process.env`. Quem grava o `state`, cifra o verifier e guarda os tokens é o serviço de
- * contas (B2); aqui ficam só a URL de autorização e as três chamadas do Google:
- *
- * - `exchangeCode`: `grant_type=authorization_code` com `code_verifier` e o **mesmo**
- *   `redirect_uri` da autorização;
- * - `refreshAccessToken`: `grant_type=refresh_token`;
- * - `revokeToken`: revogação best effort da desconexão (2.11), que devolve `false` em vez de
- *   derrubar o fluxo.
- *
- * A URL pede exatamente os dois escopos de `GOOGLE_SCOPES`, com `access_type=offline` e
- * `prompt=consent` (2.1 e 6.1). Nenhuma resposta do Google é repassada ao front.
- */
-
 const MAX_TOKEN = 2_048;
 const MAX_SCOPE_LENGTH = 200;
 const MAX_SCOPES = 5;
@@ -157,10 +140,6 @@ function chosenScopes(scopes: readonly string[] | undefined): readonly string[] 
   return GOOGLE_SCOPES;
 }
 
-/**
- * URL de autorização (2.2, passo 2). A ordem dos parâmetros é fixa e o escopo é a lista
- * fechada — pedir um terceiro escopo falha aqui, antes de qualquer navegação.
- */
 export function buildAuthorizationUrl(input: AuthorizationUrlInput): string {
   assertClientId(input.clientId);
   assertRedirectUri(input.redirectUri);
@@ -204,14 +183,8 @@ function requiredString(source: Record<string, unknown>, key: string): string {
   return value;
 }
 
-/** Valor de token da resposta do Google: ASCII imprimível, sem espaço, com teto (REV-3-22). */
 const RESPONSE_TOKEN_PATTERN = /^[\x21-\x7e]{1,2048}$/u;
 
-/**
- * Token vindo do `/token` é entrada não confiável (6.3): ele vai para o cabeçalho
- * `Authorization` de todas as chamadas seguintes. Formato fora do teto/do padrão é
- * `server_error` e a conexão **não** grava token inválido (REV-3-22).
- */
 function responseToken(source: Record<string, unknown>, key: string): string {
   const value = requiredString(source, key);
   if (!RESPONSE_TOKEN_PATTERN.test(value) || value.length > MAX_TOKEN) {
@@ -279,7 +252,6 @@ async function postForm(
   return json;
 }
 
-/** Troca `code` + `code_verifier` por tokens (2.2, passo 4). */
 export async function exchangeCode(input: ExchangeInput): Promise<TokenSet> {
   const clientId = assertClientId(input.clientId);
   const code = assertCode(input.code);
@@ -306,7 +278,6 @@ export async function exchangeCode(input: ExchangeInput): Promise<TokenSet> {
   return parseTokenSet(json, now());
 }
 
-/** Renova o `access_token` a partir do refresh guardado (4.3 e 2.3). */
 export async function refreshAccessToken(input: RefreshInput): Promise<AccessToken> {
   const clientId = assertClientId(input.clientId);
   const refreshToken = assertToken(input.refreshToken);
@@ -334,11 +305,6 @@ export async function refreshAccessToken(input: RefreshInput): Promise<AccessTok
   };
 }
 
-/**
- * Revoga o token no Google (2.11). É **best effort**: sucesso ⇒ `true`; qualquer falha
- * (rede, `400 invalid_token`, timeout de 5 s) ⇒ `false`, e a desconexão segue apagando o
- * token local e avisando na tela.
- */
 export async function revokeToken(input: RevokeInput): Promise<boolean> {
   const endpoints = input.endpoints ?? GOOGLE_ENDPOINTS;
   const token = assertToken(input.token);

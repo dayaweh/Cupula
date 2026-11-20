@@ -19,11 +19,6 @@ import type { ProjectsService } from '../../services/projects.ts';
 import type { AgendaBudget, AgendaRange } from '../registry.ts';
 import { createProjectsProvider } from './projects.ts';
 
-/**
- * Provedor "Projetos" do feed (contrato da fase 6, 2.7 e I2): prazo final e marcos como
- * marcadores de dia inteiro na paleta do projeto, com o tipo `cancelled` fora do calendário.
- */
-
 const TZ = 'America/Sao_Paulo';
 
 let env: OpenVault;
@@ -66,7 +61,6 @@ function expand(who: Ctx = ctx, from = '2027-02-01', to = '2027-03-01') {
   return createProjectsProvider(core).expand(who, range(from, to), budget);
 }
 
-/** Cúpula "Casa" e projeto "Reforma da cozinha" com o marco "Demolição". */
 function fixture(): {
   readonly cupolaId: string;
   readonly project: ProjectDetail;
@@ -165,7 +159,6 @@ describe('provedor "Projetos" do feed (2.7 e I2)', () => {
   it('não mostra projeto de cúpula de que a pessoa não é membro', () => {
     fixture();
 
-    // Usuário sintético no mesmo banco, sem sessão (6.7): não vê a cúpula alheia.
     const strangerId = newId();
     const now = env.clock.now();
     handle.db

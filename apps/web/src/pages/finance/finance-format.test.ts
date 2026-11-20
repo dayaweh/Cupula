@@ -12,15 +12,6 @@ import {
   todayDay,
 } from './finance-format.ts';
 
-/*
- * Um conjunto só de data/mês em Finanças (REV-5-11).
- *
- * O "hoje" sai do fuso do produto, o mesmo em que o servidor decide o dia e o status; antes
- * havia um módulo com São Paulo fixo e outro com o fuso do usuário, e a visão geral e a lista
- * de lançamentos abriam em meses diferentes na virada. O instante escolhido é 00:30 em São
- * Paulo e 23:30 do dia anterior em Manaus: os dois fusos do produto divergem ali.
- */
-
 const TURN_OF_MONTH = Date.parse('2026-12-01T03:30:00Z');
 
 describe('finance-format: um leitor de dia e mês, no fuso pedido', () => {

@@ -3,8 +3,6 @@ import { ValidationError } from '../errors.ts';
 import type { CategoryNode, CategoryTotal } from './categories.ts';
 import { parentTotals, rollUpCategories } from './categories.ts';
 
-/** Tabela de casos da árvore de categorias (contrato da fase 5, 2.3, 2.6 e 2.8). */
-
 const categories: readonly CategoryNode[] = [
   { categoryId: 'food', name: 'Alimentação', parentId: null },
   { categoryId: 'market', name: 'Mercado', parentId: 'food' },

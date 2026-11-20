@@ -2,29 +2,19 @@ import { errorEnvelopeSchema, type ErrorCode } from '@cupula/contracts';
 import { t } from '@cupula/i18n';
 
 export const API_PREFIX = '/api/v1';
-/** Cabeçalho que o servidor exige em toda alteração (defesa contra CSRF). */
 export const REQUEST_HEADER = 'X-Cupula-Request';
-/**
- * Marca a requisição automática (consulta periódica): o servidor não a conta como atividade,
- * e o bloqueio por inatividade vale mesmo com a aba aberta.
- */
 export const BACKGROUND_HEADER = 'X-Cupula-Background';
 
-/** Códigos do servidor, mais os dois que só existem no cliente. */
 export type ApiErrorCode = ErrorCode | 'network_error' | 'invalid_response';
 
 export interface ApiErrorOptions {
   code: ApiErrorCode;
   message: string;
-  /** Status HTTP; `0` quando a resposta nem chegou. */
   status: number;
-  /** Espera pedida pelo servidor em `Retry-After`, em milissegundos. */
   retryAfterMs?: number | undefined;
-  /** `details` do envelope de erro (ex.: `currentRevision` no `409` de conteúdo). */
   details?: Record<string, unknown> | undefined;
 }
 
-/** Todo erro de chamada à API chega às telas nesta forma. */
 export class ApiError extends Error {
   readonly code: ApiErrorCode;
   readonly status: number;
@@ -45,19 +35,15 @@ export function isApiError(error: unknown): error is ApiError {
   return error instanceof ApiError;
 }
 
-/** Erro de rede: o servidor não respondeu. */
 export function isNetworkError(error: unknown): boolean {
   return isApiError(error) && error.code === 'network_error';
 }
-
-/* ---------- Sinais globais de sessão ---------- */
 
 export type SessionSignal = 'unauthorized' | 'locked';
 type SignalListener = (signal: SessionSignal) => void;
 
 const listeners = new Set<SignalListener>();
 
-/** O portão de sessão escuta aqui: `401` leva à entrada, `423` ao desbloqueio. */
 export function onSessionSignal(listener: SignalListener): () => void {
   listeners.add(listener);
   return () => {
@@ -69,9 +55,6 @@ function emit(signal: SessionSignal): void {
   for (const listener of listeners) listener(signal);
 }
 
-/* ---------- Requisição ---------- */
-
-/** O que precisamos de um schema: os de `@cupula/contracts` (Zod) servem. */
 export interface ResponseSchema<T> {
   safeParse: (data: unknown) => { success: true; data: T } | { success: false };
 }
@@ -80,18 +63,11 @@ export type QueryValue = string | number | boolean | undefined;
 
 export interface RequestOptions<T> {
   method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
-  /** Caminho depois de `/api/v1`, começando com barra. */
   path: string;
   query?: Readonly<Record<string, QueryValue>>;
-  /** Corpo JSON. Nunca é guardado nem registrado em log pelo cliente. */
   body?: unknown;
   schema: ResponseSchema<T>;
-  /**
-   * Chamadas de autenticação tratam o próprio `401`/`423` (senha errada, por exemplo)
-   * e não disparam o redirecionamento global.
-   */
   silent?: boolean;
-  /** Requisição feita sem ação da pessoa (atualização automática). */
   background?: boolean;
   signal?: AbortSignal;
 }
@@ -143,10 +119,6 @@ async function toApiError(response: Response): Promise<ApiError> {
   });
 }
 
-/**
- * Chamada à API da Cúpula. Mesma origem, cookie de sessão junto, cabeçalho próprio nas
- * alterações, resposta validada pelo schema. Qualquer falha vira `ApiError`.
- */
 export async function apiRequest<T>(options: RequestOptions<T>): Promise<T> {
   const method = options.method ?? 'GET';
   const headers: Record<string, string> = { Accept: 'application/json' };
@@ -154,7 +126,6 @@ export async function apiRequest<T>(options: RequestOptions<T>): Promise<T> {
   if (method !== 'GET') {
     headers[REQUEST_HEADER] = '1';
     headers['Content-Type'] = 'application/json';
-    // POST, PATCH e PUT levam corpo JSON, mesmo vazio; DELETE não leva corpo.
     if (method !== 'DELETE') init.body = JSON.stringify(options.body ?? {});
   }
   if (options.background === true) headers[BACKGROUND_HEADER] = '1';

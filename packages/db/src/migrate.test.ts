@@ -90,10 +90,6 @@ function columnNames(handle: DatabaseHandle, table: string): string[] {
     .map(String);
 }
 
-/**
- * Deixa o banco no estado de uma instalação anterior: aplica só as `count` primeiras
- * migrações e registra cada uma na tabela de controle, como o migrador faria.
- */
 function applyMigrationsUpTo(handle: DatabaseHandle, count: number): void {
   const migrations = readMigrationFiles({ migrationsFolder: MIGRATIONS_FOLDER });
   handle.sqlite.exec(
@@ -110,11 +106,6 @@ function applyMigrationsUpTo(handle: DatabaseHandle, count: number): void {
   }
 }
 
-/**
- * Aplica só as migrações pendentes até `count` (quantas existiriam naquele momento),
- * pelo mesmo caminho do migrador. Cada teste de migração histórica para no ponto que
- * investiga: assim uma migração posterior não muda o "antes e depois" dele.
- */
 function migrateUpTo(handle: DatabaseHandle, count: number): { applied: number } {
   const migrations = readMigrationFiles({ migrationsFolder: MIGRATIONS_FOLDER });
   const last = handle.sqlite
@@ -151,11 +142,6 @@ function countRows(handle: DatabaseHandle, table: string): number {
   return Number(handle.sqlite.prepare(`SELECT count(*) FROM "${table}"`).pluck().get() ?? 0);
 }
 
-/**
- * SQL de `events`/`event_exceptions` sem as colunas que a `0009` acrescenta. Deixa os
- * testes das migrações anteriores compararem o antes e o depois da tabela mesmo quando
- * rodam depois da `0009`: a única diferença permitida é a coluna nova no fim.
- */
 function withoutGoogleColumns(table: string, sql: string): string {
   if (table === 'events') {
     return sql.replace(', `google_sync_hash` text', '');
@@ -169,7 +155,6 @@ function withoutGoogleColumns(table: string, sql: string): string {
   return sql;
 }
 
-/** Mapa `nome → SQL` das tabelas que existem no banco, para comparar antes e depois. */
 function tableSqlMap(handle: DatabaseHandle): Map<string, string> {
   const rows = handle.sqlite
     .prepare("SELECT name, sql FROM sqlite_master WHERE type = 'table' ORDER BY name")
@@ -205,7 +190,6 @@ describe('migrate', () => {
   });
 
   it('aplica 0002/0003 sobre banco já usado e mantém os dados', () => {
-    // Banco como o de uma instalação anterior: só as migrações 0000 e 0001 aplicadas.
     applyMigrationsUpTo(handle, 2);
 
     const now = 1_700_000_000_000;
@@ -232,7 +216,6 @@ describe('migrate', () => {
       )
       .run(entryId, userId, now, now, '018f0000-0000-7000-8000-000000000013');
 
-    // Índice antigo: dois documentos para a mesma tag (o FTS5 não tem chave única).
     const insertDoc = handle.sqlite.prepare(
       'INSERT INTO search_fts (entity_type, entity_id, user_id, title, body) VALUES (?, ?, ?, ?, ?)',
     );
@@ -243,19 +226,16 @@ describe('migrate', () => {
     expect(migrate(handle)).toEqual({ applied: 12 });
     expect(hasPendingMigrations(handle)).toBe(false);
 
-    // Nada de dado existente foi perdido.
     expect(handle.sqlite.prepare('SELECT name FROM tags WHERE id = ?').pluck().get(tagId)).toBe(
       'Viagem',
     );
     expect(
       handle.sqlite.prepare('SELECT summary FROM activity_log WHERE id = ?').pluck().get(entryId),
     ).toBe('Lembrete disparado');
-    // O disparo do agendador no histórico antigo deixou de ser desfazível.
     expect(
       handle.sqlite.prepare('SELECT undoable FROM activity_log WHERE id = ?').pluck().get(entryId),
     ).toBe(0);
 
-    // O duplicado saiu e o mapa aponta para o rowid que ficou no índice.
     expect(
       handle.sqlite
         .prepare('SELECT count(*) FROM search_fts WHERE entity_type = ? AND entity_id = ?')
@@ -277,7 +257,6 @@ describe('migrate', () => {
   });
 
   it('aplica 0004 (Anotações) sobre banco 0003 populado sem perder linha nem índice', () => {
-    // Banco de instalação em uso: tudo o que a migração toca já tem dado.
     applyMigrationsUpTo(handle, 4);
 
     const now = 1_700_000_000_000;
@@ -329,7 +308,6 @@ describe('migrate', () => {
          VALUES (?, ?, ?, ?, ?, 'reminder', ?, 2)`,
       )
       .run('018f0000-0000-7000-8000-00000000010a', userId, now, now, otherFileId, reminderId);
-    // Dois vínculos resolvidos: um vivo e um excluído logicamente.
     handle.sqlite
       .prepare(
         `INSERT INTO links
@@ -376,7 +354,6 @@ describe('migrate', () => {
          VALUES (?, ?, ?, ?, 'tema', '"escuro"')`,
       )
       .run('018f0000-0000-7000-8000-00000000010c', userId, now, now);
-    // Índice de busca e mapa entidade → rowid já populados.
     const insertDoc = handle.sqlite.prepare(
       'INSERT INTO search_fts (entity_type, entity_id, user_id, title, body) VALUES (?, ?, ?, ?, ?)',
     );
@@ -410,7 +387,6 @@ describe('migrate', () => {
     expect(migrate(handle)).toEqual({ applied: 10 });
     expect(hasPendingMigrations(handle)).toBe(false);
 
-    // Nenhuma linha saiu de nenhuma tabela.
     const expectedCounts: Record<string, number> = {
       users: 1,
       files: 2,
@@ -429,7 +405,6 @@ describe('migrate', () => {
       expect(countRows(handle, table), table).toBe(expected);
     }
 
-    // `links` foi reconstruída: todas as colunas antigas continuam iguais e a nova nasce nula.
     expect(
       handle.sqlite
         .prepare(
@@ -469,7 +444,6 @@ describe('migrate', () => {
       },
     ]);
 
-    // A nulidade mudou, a FK e o conteúdo das outras tabelas não.
     const linkColumns = handle.sqlite
       .prepare(`SELECT name, "notnull" AS nullable FROM pragma_table_info('links')`)
       .all();
@@ -509,7 +483,6 @@ describe('migrate', () => {
         .get(activityId),
     ).toBe('Tag renomeada');
 
-    // Mapa da busca continua apontando para o mesmo rowid do FTS.
     expect(
       handle.sqlite
         .prepare(
@@ -521,7 +494,6 @@ describe('migrate', () => {
         .get(userId),
     ).toBe(2);
 
-    // Índices de `links`: os dois antigos e o parcial novo.
     expect(indexSql(handle, 'links_source_target_relation_uq')).toContain(
       'WHERE "deleted_at" is null',
     );
@@ -533,7 +505,6 @@ describe('migrate', () => {
       '(`user_id`,`entity_type`,`entity_id`,`block_id`)',
     );
 
-    // O índice parcial de pendentes funciona depois da reconstrução.
     const insertPending = handle.sqlite.prepare(
       `INSERT INTO links
          (id, user_id, created_at, updated_at, source_type, source_id, target_type, target_title_key, relation)
@@ -546,7 +517,6 @@ describe('migrate', () => {
       insertPending.run('018f0000-0000-7000-8000-000000000111', userId, now, now, reminderId),
     ).toThrow(/UNIQUE/);
 
-    // Tabelas novas nascem vazias e com as chaves estrangeiras coerentes.
     for (const table of [
       'pages',
       'page_contents',
@@ -561,7 +531,6 @@ describe('migrate', () => {
   });
 
   it('aplica 0006 (Agenda) sobre banco 0005 populado sem perder linha nem reconstruir tabela', () => {
-    // Banco de instalação em uso: tudo o que já existia tem dado.
     applyMigrationsUpTo(handle, 6);
 
     const now = 1_700_000_000_000;
@@ -604,7 +573,6 @@ describe('migrate', () => {
          VALUES (?, ?, ?, ?, 'page', ?, 'tag', ?, 'related')`,
       )
       .run('018f0000-0000-7000-8000-000000000207', userId, now, now, pageId, tagId);
-    // Lembrete de bloco e lembrete avulso recorrente, ambos da fase 0.
     handle.sqlite
       .prepare(
         `INSERT INTO reminders
@@ -641,7 +609,6 @@ describe('migrate', () => {
     expect(hasPendingMigrations(handle)).toBe(true);
     expect(migrateUpTo(handle, 7)).toEqual({ applied: 1 });
 
-    // Nenhuma linha saiu de nenhuma tabela anterior.
     const expectedCounts: Record<string, number> = {
       users: 1,
       pages: 2,
@@ -656,9 +623,6 @@ describe('migrate', () => {
       expect(countRows(handle, table), table).toBe(expected);
     }
 
-    // Nenhuma tabela antiga foi reconstruída: o SQL guardado só ganhou a coluna nova em
-    // `reminders`, e o `rootpage` dela continuou o mesmo. (`tasks` nasce nesta migração;
-    // a coluna dela chega na 0007, coberta no teste seguinte.)
     const tablesAfter = tableSqlMap(handle);
     for (const [name, sql] of tablesBefore) {
       if (name === 'reminders') {
@@ -677,7 +641,6 @@ describe('migrate', () => {
         .get(),
     ).toBe(remindersRootPageBefore);
 
-    // `reminders` continua com as linhas e `occurrence_at` nasce nulo.
     expect(
       handle.sqlite
         .prepare(
@@ -719,7 +682,6 @@ describe('migrate', () => {
       handle.sqlite.prepare('SELECT title_key FROM pages WHERE id = ?').pluck().get(childPageId),
     ).toBe('segunda');
 
-    // Tabelas novas nascem vazias e com as chaves estrangeiras coerentes.
     for (const table of [
       'calendars',
       'events',
@@ -734,7 +696,6 @@ describe('migrate', () => {
     }
     expect(handle.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
 
-    // Índices parciais da fase 2.
     expect(indexSql(handle, 'reminders_occurrence_uq')).toContain(
       '(`user_id`,`entity_type`,`entity_id`,`occurrence_at`,`due_at`)',
     );
@@ -758,7 +719,6 @@ describe('migrate', () => {
     expect(indexSql(handle, 'routine_checks_uq')).toContain('(`user_id`,`step_id`,`day`)');
     expect(indexSql(handle, 'calendars_pos_idx')).toContain('(`user_id`,`position`)');
 
-    // Uma linha por ocorrência de item; avulso (nulo) e excluído ficam fora do índice.
     const insertOccurrence = handle.sqlite.prepare(
       `INSERT INTO reminders
          (id, user_id, created_at, updated_at, entity_type, entity_id, occurrence_at, title, due_at, status)
@@ -800,7 +760,6 @@ describe('migrate', () => {
   });
 
   it('aplica 0007 (lembrete de tarefa) sobre banco 0006 com dados, sem reconstruir `tasks`', () => {
-    // Banco de instalação em uso: as tabelas da fase 2 já têm dado quando a 0007 chega.
     applyMigrationsUpTo(handle, 7);
 
     const now = 1_700_000_000_000;
@@ -893,7 +852,6 @@ describe('migrate', () => {
     expect(hasPendingMigrations(handle)).toBe(true);
     expect(migrateUpTo(handle, 10)).toEqual({ applied: 3 });
 
-    // Nenhuma linha saiu de nenhuma tabela anterior.
     const expectedCounts: Record<string, number> = {
       users: 1,
       calendars: 1,
@@ -908,10 +866,6 @@ describe('migrate', () => {
       expect(countRows(handle, table), table).toBe(expected);
     }
 
-    // Só `tasks` mudou, e só ganhou colunas: nada de reconstrução de tabela. A rodada aplica
-    // 0007, 0008 e 0009 juntas (o migrador vai até a última), então as colunas de `tasks`
-    // saem da conta aqui, e as de `events`/`event_exceptions` (0009) saem por
-    // `withoutGoogleColumns` — a 0009 tem teste próprio logo abaixo.
     const tablesAfter = tableSqlMap(handle);
     for (const [name, sql] of tablesBefore) {
       if (name === 'tasks') {
@@ -936,7 +890,6 @@ describe('migrate', () => {
         .get(),
     ).toBe(tasksRootPageBefore);
 
-    // As linhas continuam iguais e a coluna nasce nula; o offset de rotina não foi tocado.
     expect(
       handle.sqlite
         .prepare(
@@ -977,7 +930,6 @@ describe('migrate', () => {
         .get(routineId),
     ).toBe(15);
 
-    // A coluna nova aceita gravação e não interfere nos índices existentes.
     handle.sqlite.prepare('UPDATE tasks SET reminder_offset_minutes = 30 WHERE id = ?').run(taskId);
     expect(
       handle.sqlite
@@ -992,7 +944,6 @@ describe('migrate', () => {
   });
 
   it('aplica 0008 (ordem da lista) sobre banco 0007 com dados e preenche a chave', () => {
-    // Instalação em uso: as tarefas da fase 2 já existem quando a 0008 chega (REV-2-05).
     applyMigrationsUpTo(handle, 8);
 
     const now = 1_700_000_000_000;
@@ -1038,8 +989,6 @@ describe('migrate', () => {
     expect(hasPendingMigrations(handle)).toBe(true);
     expect(migrateUpTo(handle, 10)).toEqual({ applied: 2 });
 
-    // Nenhuma linha saiu e nenhuma tabela foi reconstruída. As colunas da 0009 em
-    // `events`/`event_exceptions` também chegam nesta rodada e saem da conta aqui.
     expect(countRows(handle, 'tasks')).toBe(4);
     const tablesAfter = tableSqlMap(handle);
     for (const [name, sql] of tablesBefore) {
@@ -1056,7 +1005,6 @@ describe('migrate', () => {
         .get(),
     ).toBe(tasksRootPageBefore);
 
-    // Backfill: `due_key` é a chave de ordenação e `priority_rank`, o peso da prioridade.
     expect(
       handle.sqlite.prepare(`SELECT id, due_key, priority_rank FROM tasks ORDER BY position`).all(),
     ).toEqual([
@@ -1066,7 +1014,6 @@ describe('migrate', () => {
       { id: done, due_key: now + 7_200_000, priority_rank: 2 },
     ]);
 
-    // O índice cobre ordem e cursor da lista (5.3) e o banco sabe usá-lo.
     expect(indexSql(handle, 'tasks_order_idx')).toContain('"priority_rank" desc');
     expect(
       handle.sqlite
@@ -1086,7 +1033,6 @@ describe('migrate', () => {
   });
 
   it('aplica 0009 (Google Calendar) sobre banco 0008 com dados sem perder linha nem reconstruir tabela', () => {
-    // Instalação em uso na fase 2: todas as áreas já têm dado quando a 0009 chega.
     applyMigrationsUpTo(handle, 9);
 
     const now = 1_700_000_000_000;
@@ -1240,7 +1186,6 @@ describe('migrate', () => {
     expect(hasPendingMigrations(handle)).toBe(true);
     expect(migrateUpTo(handle, 10)).toEqual({ applied: 1 });
 
-    // Nenhuma linha saiu de nenhuma tabela que já existia.
     const expectedCounts: Record<string, number> = {
       users: 1,
       pages: 1,
@@ -1261,8 +1206,6 @@ describe('migrate', () => {
       expect(countRows(handle, table), table).toBe(expected);
     }
 
-    // Nenhuma tabela existente foi reconstruída: o SQL guardado só ganhou as colunas novas
-    // de `events` e `event_exceptions`, e o `rootpage` das duas continua o mesmo.
     const tablesAfter = tableSqlMap(handle);
     for (const [name, sql] of tablesBefore) {
       expect(withoutGoogleColumns(name, tablesAfter.get(name) ?? ''), name).toBe(sql);
@@ -1287,8 +1230,6 @@ describe('migrate', () => {
         .get(),
     ).toBe(exceptionsRootPageBefore);
 
-    // As exceções antigas continuam com o conteúdo e ganham `origin = 'local'` com os três
-    // campos remotos nulos; `google_sync_hash` dos eventos nasce nulo (sem backfill).
     expect(
       handle.sqlite
         .prepare(
@@ -1325,7 +1266,6 @@ describe('migrate', () => {
       handle.sqlite.prepare('SELECT google_sync_hash FROM events ORDER BY id').pluck().all(),
     ).toEqual([null, null]);
 
-    // Tabelas novas nascem vazias e com as chaves estrangeiras coerentes.
     for (const table of [
       'calendar_accounts',
       'calendar_account_calendars',
@@ -1338,7 +1278,6 @@ describe('migrate', () => {
     }
     expect(handle.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
 
-    // Índices parciais da fase 3, com a condição que os torna parciais.
     expect(indexSql(handle, 'calendar_accounts_provider_uq')).toMatch(/^CREATE UNIQUE INDEX/);
     expect(indexSql(handle, 'calendar_accounts_provider_uq')).toContain(
       '(`user_id`,`provider`) WHERE "deleted_at" is null',
@@ -1376,7 +1315,6 @@ describe('migrate', () => {
       '(`user_id`,`calendar_id`,`google_event_id`) WHERE "deleted_at" is null',
     );
 
-    // O índice único de pendência coalesce a fila: uma linha por evento enquanto não resolvida.
     const [account] = handle.db
       .insert(calendarAccounts)
       .values({ userId, provider: 'google', createdAt: now, updatedAt: now })
@@ -1414,7 +1352,6 @@ describe('migrate', () => {
   });
 
   it('aplica 0010 (Metas e Hábitos) sobre banco 0009 com dados sem perder linha nem tocar tabela existente', () => {
-    // Instalação em uso na fase 3: todas as áreas já têm dado quando a 0010 chega.
     applyMigrationsUpTo(handle, 10);
 
     const now = 1_700_000_000_000;
@@ -1626,7 +1563,6 @@ describe('migrate', () => {
     expect(hasPendingMigrations(handle)).toBe(true);
     expect(migrateUpTo(handle, 11)).toEqual({ applied: 1 });
 
-    // Nenhuma linha saiu de nenhuma tabela que já existia.
     const expectedCounts: Record<string, number> = {
       users: 1,
       life_areas: 1,
@@ -1659,7 +1595,6 @@ describe('migrate', () => {
       expect(countRows(handle, table), table).toBe(expected);
     }
 
-    // A 0010 só cria: nenhuma tabela existente muda de SQL nem é reconstruída.
     const tablesAfter = tableSqlMap(handle);
     for (const [name, sql] of tablesBefore) {
       expect(tablesAfter.get(name), name).toBe(sql);
@@ -1667,7 +1602,6 @@ describe('migrate', () => {
     }
     expect(handle.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
 
-    // Tabelas novas nascem vazias.
     for (const table of [
       'goals',
       'goal_checkins',
@@ -1679,7 +1613,6 @@ describe('migrate', () => {
       expect(countRows(handle, table), table).toBe(0);
     }
 
-    // Índices e únicos parciais da fase 4.
     expect(indexSql(handle, 'habits_pos_idx')).toContain(
       '(`user_id`,`position`) WHERE "deleted_at" is null',
     );
@@ -1701,7 +1634,6 @@ describe('migrate', () => {
       '(`user_id`,`month`,`life_area_id`) WHERE "deleted_at" is null',
     );
 
-    // A lista fechada do contrato é conferida pelo banco.
     const insertHabit = handle.sqlite.prepare(
       `INSERT INTO habits (id, user_id, created_at, updated_at, title, kind, frequency, start_day)
        VALUES (?, ?, ?, ?, 'Água', ?, ?, '2026-11-17')`,
@@ -1736,7 +1668,6 @@ describe('migrate', () => {
       insertGoal.run('018f0000-0000-7000-8000-000000000625', userId, now, now, 'numeric', 'habit'),
     ).not.toThrow();
 
-    // Valor do dia nunca é negativo e a linha é única por hábito e dia.
     const insertLog = handle.sqlite.prepare(
       `INSERT INTO habit_logs (id, user_id, created_at, updated_at, habit_id, day, value)
        VALUES (?, ?, ?, ?, ?, '2026-11-17', ?)`,
@@ -1754,7 +1685,6 @@ describe('migrate', () => {
       insertLog.run('018f0000-0000-7000-8000-000000000629', userId, now, now, habitId, 1),
     ).not.toThrow();
 
-    // Roda da Vida: nota inteira de 0 a 10, uma por área e mês.
     const insertScore = handle.sqlite.prepare(
       `INSERT INTO life_wheel_scores (id, user_id, created_at, updated_at, month, life_area_id, score)
        VALUES (?, ?, ?, ?, '2026-11', ?, ?)`,
@@ -1769,7 +1699,6 @@ describe('migrate', () => {
       insertScore.run('018f0000-0000-7000-8000-00000000062c', userId, now, now, lifeAreaId, 9),
     ).toThrow(/UNIQUE/);
 
-    // Referência de área da vida é conferida pelo banco, como no resto do schema.
     expect(() =>
       insertScore.run(
         '018f0000-0000-7000-8000-00000000062d',
@@ -1784,8 +1713,6 @@ describe('migrate', () => {
   });
 
   it('aplica 0011 (Finanças) sobre banco 0010 com metas e dados de todas as áreas sem perder linha', () => {
-    // Instalação em uso na fase 4: metas `manual` e `habit` com check-ins e marcos já
-    // existem quando a 0011 reconstrói `goals` (R3).
     applyMigrationsUpTo(handle, 11);
 
     const now = 1_700_000_000_000;
@@ -1947,7 +1874,6 @@ describe('migrate', () => {
       )
       .run('018f0000-0000-7000-8000-000000000719', userId, now, now, calendarAccountId, calendarId);
 
-    // Fase 4: hábito, metas das duas fontes e o histórico das metas.
     handle.sqlite
       .prepare(
         `INSERT INTO habits (id, user_id, created_at, updated_at, title, kind, frequency, start_day)
@@ -2135,14 +2061,11 @@ describe('migrate', () => {
     expect(hasPendingMigrations(handle)).toBe(true);
     expect(migrateUpTo(handle, 13)).toEqual({ applied: 2 });
 
-    // Nenhuma linha saiu, inclusive as das metas.
     for (const [table, expected] of countsBefore) {
       expect(countRows(handle, table), table).toBe(expected);
     }
     expect(handle.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
 
-    // `goals` foi reconstruída: as colunas antigas continuam iguais (id, `revision` e a
-    // ligação com o hábito), e a nova nasce nula.
     const goalsAfter = handle.sqlite
       .prepare(
         `SELECT id, title, source, habit_id, habit_metric, start_day, due_day, position, revision
@@ -2179,7 +2102,6 @@ describe('migrate', () => {
       },
     ]);
 
-    // Só `goals` mudou, e mudou de propósito: a coluna nova e o `CHECK` com `finance`.
     const tablesAfter = tableSqlMap(handle);
     for (const [name, sql] of tablesBefore) {
       if (name === 'goals') {
@@ -2197,7 +2119,6 @@ describe('migrate', () => {
       expect(indexSql(handle, index), index).toContain('WHERE');
     }
 
-    // Tabelas novas nascem vazias e com as chaves estrangeiras coerentes.
     for (const table of [
       'finance_accounts',
       'finance_categories',
@@ -2212,7 +2133,6 @@ describe('migrate', () => {
     }
     expect(handle.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
 
-    // A meta aceita a fonte nova e recusa valor fora da lista.
     const insertSourceGoal = handle.sqlite.prepare(
       `INSERT INTO goals (id, user_id, created_at, updated_at, title, kind, source, finance_metric, start_day)
        VALUES (?, ?, ?, ?, 'Reserva', 'numeric', ?, 'balance', '2026-11-18')`,
@@ -2224,7 +2144,6 @@ describe('migrate', () => {
       insertSourceGoal.run('018f0000-0000-7000-8000-000000000722', userId, now, now, 'finance'),
     ).not.toThrow();
 
-    // Índices parciais e únicos da seção 3.1 existem com a condição certa.
     expect(indexSql(handle, 'finance_transactions_account_idx')).toContain(
       '(`user_id`,`account_id`,`day`) WHERE "deleted_at" is null',
     );
@@ -2300,7 +2219,6 @@ describe('migrate', () => {
     );
     insertTransaction.run(userId, now, now, accountId, categoryId);
 
-    // A 0012 só cria índice: nenhuma tabela muda de SQL e nenhuma linha se perde.
     const tablesBefore = tableSqlMap(handle);
     expect(migrateUpTo(handle, 13).applied).toBe(1);
     expect(tableSqlMap(handle)).toEqual(tablesBefore);
@@ -2319,7 +2237,6 @@ describe('migrate', () => {
         )
         .join(' | ');
 
-    // Os totais do filtro saem do índice de cobertura (5.1 das medições).
     const totalsPlan = plan(
       `SELECT coalesce(sum(case when kind = 'income' then amount_cents else 0 end), 0),
               coalesce(sum(case when kind = 'expense' then amount_cents else 0 end), 0)
@@ -2330,7 +2247,6 @@ describe('migrate', () => {
       '2026-12-31',
     );
     expect(totalsPlan).toContain('finance_transactions_list_idx');
-    // A página sai na ordem pedida sem B-tree temporário.
     const pagePlan = plan(
       `SELECT * FROM finance_transactions
         WHERE user_id = ? AND deleted_at IS NULL AND day >= ? AND day <= ?
@@ -2346,9 +2262,6 @@ describe('migrate', () => {
   });
 
   it('aplica 0013 (Projetos) sobre banco 0012 com dados de todas as áreas sem perder linha', () => {
-    // Instalação em uso na fase 5: tarefas com subtarefa e recorrente, eventos locais e
-    // do Google, notas completas e metas das três fontes quando a 0013 reconstrói
-    // `tasks` e `goals` (R1 e R2).
     applyMigrationsUpTo(handle, 13);
 
     const now = 1_700_000_000_000;
@@ -2392,7 +2305,6 @@ describe('migrate', () => {
          VALUES (?, ?, ?, ?, 'k1', 'h1', 'image/png', 120, 'capa.png')`,
       )
       .run(fileId, userId, now, now);
-    // Nota completa: documento, versão, anexo, capa, tag e link `[[ ]]`.
     handle.sqlite
       .prepare(
         `INSERT INTO pages
@@ -2440,7 +2352,6 @@ describe('migrate', () => {
       )
       .run('018f0000-0000-7000-8000-000000001018', userId, now, now, pageId, tagId);
 
-    // Evento local e evento espelhado do Google na mesma agenda.
     handle.sqlite
       .prepare(
         `INSERT INTO calendars (id, user_id, created_at, updated_at, name, palette)
@@ -2463,7 +2374,6 @@ describe('migrate', () => {
       )
       .run(googleEventId, userId, now, now, calendarId, now + 10, now + 20);
 
-    // Tarefas: pai com subtarefa, recorrente e conclusões de ambas.
     handle.sqlite
       .prepare(
         `INSERT INTO tasks
@@ -2524,7 +2434,6 @@ describe('migrate', () => {
       )
       .run('018f0000-0000-7000-8000-00000000101b', userId, now, now, routineId, stepId, now);
 
-    // Metas das três fontes, com check-ins, marcos e conta ligada.
     handle.sqlite
       .prepare(
         `INSERT INTO habits (id, user_id, created_at, updated_at, title, kind, frequency, start_day)
@@ -2699,13 +2608,11 @@ describe('migrate', () => {
     expect(hasPendingMigrations(handle)).toBe(true);
     expect(migrateUpTo(handle, 14)).toEqual({ applied: 1 });
 
-    // Nada sumiu, nem as conclusões de tarefa devolvidas depois da troca de `tasks`.
     for (const [table, expected] of countsBefore) {
       expect(countRows(handle, table), table).toBe(expected);
     }
     expect(handle.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
 
-    // `tasks` foi reconstruída: mesmas linhas, mesmos ids e revisões, FK nova e marco nulo.
     expect(
       handle.sqlite
         .prepare(
@@ -2732,7 +2639,6 @@ describe('migrate', () => {
         .all(),
     ).toEqual(completionsBefore);
 
-    // `goals` foi reconstruída: as colunas antigas iguais e `project_id` nulo.
     expect(
       handle.sqlite
         .prepare(
@@ -2752,7 +2658,6 @@ describe('migrate', () => {
       financeGoalId,
     );
 
-    // As páginas antigas ficam pessoais e os eventos antigos sem bloco.
     expect(handle.sqlite.prepare('SELECT cupola_id FROM pages').pluck().all()).toEqual([null]);
     expect(
       handle.sqlite.prepare('SELECT task_id, task_occurrence_at FROM events ORDER BY id').all(),
@@ -2761,7 +2666,6 @@ describe('migrate', () => {
       { task_id: null, task_occurrence_at: null },
     ]);
 
-    // A cúpula pessoal nasce uma vez, com dono e os seis status padrão na ordem do contrato.
     const cupolaId = String(handle.sqlite.prepare('SELECT id FROM cupolas').pluck().get());
     expect(
       handle.sqlite.prepare('SELECT id, user_id, name, is_personal, revision FROM cupolas').all(),
@@ -2835,7 +2739,6 @@ describe('migrate', () => {
       );
     }
 
-    // Só `tasks` e `goals` foram reconstruídas; `pages` e `events` só ganharam colunas.
     const tablesAfter = tableSqlMap(handle);
     for (const [name, sql] of tablesBefore) {
       if (['tasks', 'goals', 'pages', 'events'].includes(name)) {
@@ -2859,7 +2762,6 @@ describe('migrate', () => {
     expect(tablesAfter.get('events')).toContain('`task_id` text');
     expect(tablesAfter.get('events')).toContain('`task_occurrence_at` integer');
 
-    // Índices novos e antigos com a condição do contrato.
     expect(indexSql(handle, 'cupolas_personal_uq')).toMatch(/^CREATE UNIQUE INDEX/);
     expect(indexSql(handle, 'cupolas_personal_uq')).toContain(
       'WHERE "is_personal" = 1 and "deleted_at" is null',
@@ -2885,7 +2787,6 @@ describe('migrate', () => {
     );
     expect(handle.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
 
-    // O `CHECK` novo aceita a fonte `project` e recusa valor fora da lista.
     const insertSourceGoal = handle.sqlite.prepare(
       `INSERT INTO goals (id, user_id, created_at, updated_at, title, kind, source, start_day)
        VALUES (?, ?, ?, ?, 'Tarefas', 'numeric', ?, '2026-11-19')`,
@@ -2904,15 +2805,12 @@ describe('migrate', () => {
     const now = 1_700_000_000_000;
     const userId = insertUser(handle);
 
-    // `ensurePersonal` (aqui, a semeadura reutilizável do pacote) cria uma vez e devolve
-    // o mesmo id na segunda chamada, sem duplicar cúpula, membro nem status.
     const cupolaId = seedPersonalCupola(handle, { userId, now });
     expect(seedPersonalCupola(handle, { userId, now: now + 1 })).toBe(cupolaId);
     expect(countRows(handle, 'cupolas')).toBe(1);
     expect(countRows(handle, 'cupola_members')).toBe(1);
     expect(countRows(handle, 'project_statuses')).toBe(6);
 
-    // Uma cúpula pessoal viva por dono.
     expect(() =>
       handle.sqlite
         .prepare(
@@ -2922,7 +2820,6 @@ describe('migrate', () => {
         .run('018f0000-0000-7000-8000-000000002000', userId, now, now),
     ).toThrow(/UNIQUE/);
 
-    // Um dono por cúpula e uma linha por (cúpula, membro).
     const insertMember = handle.sqlite.prepare(
       `INSERT INTO cupola_members (id, user_id, created_at, updated_at, cupola_id, role, revision)
        VALUES (?, ?, ?, ?, ?, ?, 1)`,
@@ -2941,7 +2838,6 @@ describe('migrate', () => {
       ),
     ).toThrow(/UNIQUE/);
 
-    // Nome do status é único na cúpula sem diferenciar maiúsculas.
     const statusId = String(
       handle.sqlite.prepare('SELECT id FROM project_statuses WHERE position = 0').pluck().get(),
     );
@@ -2955,7 +2851,6 @@ describe('migrate', () => {
         .run('018f0000-0000-7000-8000-000000002003', userId, now, now, cupolaId),
     ).toThrow(/UNIQUE/);
 
-    // Um projeto por nota: `projects_page_uq`.
     handle.sqlite
       .prepare(
         `INSERT INTO pages (id, user_id, created_at, updated_at, title, title_key)
@@ -2990,7 +2885,6 @@ describe('migrate', () => {
       ),
     ).toThrow(/UNIQUE/);
 
-    // Chaves estrangeiras novas recusam id inexistente.
     handle.sqlite
       .prepare(
         `INSERT INTO calendars (id, user_id, created_at, updated_at, name, palette)
@@ -3192,7 +3086,6 @@ describe('migrate', () => {
           recurrence_id, occurrence_day, external_id, auto_clear)
        VALUES (?, ?, ?, ?, ?, '2026-11-18', ?, ?, ?, ?, 'Teste', ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
-    // Caso válido: despesa efetivada no mercado.
     expect(() =>
       insertTransaction.run(
         '018f0000-0000-7000-8000-00000000080b',
@@ -3214,7 +3107,6 @@ describe('migrate', () => {
         0,
       ),
     ).not.toThrow();
-    // Listas fechadas de tipo, status e forma de pagamento.
     expect(() =>
       insertTransaction.run(
         '018f0000-0000-7000-8000-00000000080c',
@@ -3278,7 +3170,6 @@ describe('migrate', () => {
         0,
       ),
     ).toThrow(/CHECK/);
-    // Valor: positivo fora do ajuste, com sinal e diferente de zero no ajuste, teto em módulo.
     for (const [id, kind, cents] of [
       ['018f0000-0000-7000-8000-00000000080f', 'expense', 0],
       ['018f0000-0000-7000-8000-000000000810', 'income', -100],
@@ -3328,7 +3219,6 @@ describe('migrate', () => {
         0,
       ),
     ).not.toThrow();
-    // Transferência: destino diferente da origem e sem categoria.
     expect(() =>
       insertTransaction.run(
         '018f0000-0000-7000-8000-000000000814',
@@ -3371,7 +3261,6 @@ describe('migrate', () => {
         0,
       ),
     ).toThrow(/CHECK/);
-    // Receita e despesa exigem categoria.
     expect(() =>
       insertTransaction.run(
         '018f0000-0000-7000-8000-000000000816',
@@ -3393,7 +3282,6 @@ describe('migrate', () => {
         0,
       ),
     ).toThrow(/CHECK/);
-    // Parcelas: 1 a 48, contagem 2 a 48, índice dentro da contagem.
     for (const [id, index, count] of [
       ['018f0000-0000-7000-8000-000000000817', 1, 1],
       ['018f0000-0000-7000-8000-000000000818', 49, 49],
@@ -3421,7 +3309,6 @@ describe('migrate', () => {
         ),
       ).toThrow(/CHECK/);
     }
-    // `auto_clear` é 0 ou 1.
     expect(() =>
       insertTransaction.run(
         '018f0000-0000-7000-8000-00000000081a',
@@ -3444,7 +3331,6 @@ describe('migrate', () => {
       ),
     ).toThrow(/CHECK/);
 
-    // Recorrência: tipo, valor, destino, categoria e aviso dentro da faixa.
     const insertRecurrence = handle.sqlite.prepare(
       `INSERT INTO finance_recurrences
          (id, user_id, created_at, updated_at, kind, amount_cents, account_id, transfer_account_id,
@@ -3523,7 +3409,6 @@ describe('migrate', () => {
       ),
     ).toThrow(/CHECK/);
 
-    // Lote importado: formato fechado.
     const insertBatch = handle.sqlite.prepare(
       `INSERT INTO finance_import_batches
          (id, user_id, created_at, updated_at, account_id, format, file_name, row_count, imported_count, duplicate_count)
@@ -3534,7 +3419,6 @@ describe('migrate', () => {
     ).toThrow(/CHECK/);
     const batchId = '018f0000-0000-7000-8000-000000000821';
     expect(() => insertBatch.run(batchId, userId, now, now, checkingId, 'csv')).not.toThrow();
-    // Orçamento: valor não negativo, um padrão por categoria e um ajuste por mês.
     const insertBudget = handle.sqlite.prepare(
       `INSERT INTO finance_budgets
          (id, user_id, created_at, updated_at, category_id, month, start_month, amount_cents)
@@ -3580,7 +3464,6 @@ describe('migrate', () => {
       ),
     ).toThrow(/UNIQUE/);
 
-    // Alerta de orçamento: limiar 80 ou 100, sem repetir.
     const insertAlert = handle.sqlite.prepare(
       `INSERT INTO finance_budget_alerts (id, user_id, created_at, updated_at, category_id, month, threshold)
        VALUES (?, ?, ?, ?, ?, '2026-11', ?)`,
@@ -3598,7 +3481,6 @@ describe('migrate', () => {
       insertAlert.run('018f0000-0000-7000-8000-00000000082a', userId, now, now, foodId, 100),
     ).not.toThrow();
 
-    // R4: uma materialização por recorrência e dia; excluída logicamente libera a chave.
     const insertOccurrence = handle.sqlite.prepare(
       `INSERT INTO finance_transactions
          (id, user_id, created_at, updated_at, kind, day, amount_cents, account_id, category_id,
@@ -3635,7 +3517,6 @@ describe('migrate', () => {
       ),
     ).not.toThrow();
 
-    // 2.9: o mesmo `FITID` não entra duas vezes na mesma conta.
     const insertExternal = handle.sqlite.prepare(
       `INSERT INTO finance_transactions
          (id, user_id, created_at, updated_at, kind, day, amount_cents, account_id, category_id,
@@ -3666,7 +3547,6 @@ describe('migrate', () => {
       insertExternal.run('018f0000-0000-7000-8000-000000000830', userId, now, now, cardId, foodId),
     ).not.toThrow();
 
-    // Meta financeira: o par meta e conta é único.
     const financeGoalId = '018f0000-0000-7000-8000-000000000831';
     handle.sqlite
       .prepare(
@@ -3709,7 +3589,6 @@ describe('migrate', () => {
       ),
     ).not.toThrow();
 
-    // Referência de outro dono não existe: a FK do banco confere, como no resto do schema.
     expect(() =>
       insertGoalAccount.run(
         '018f0000-0000-7000-8000-000000000835',
@@ -3778,7 +3657,6 @@ describe('restrições do schema', () => {
   });
 
   it('recusa valor fora da enumeração pelo CHECK do banco', () => {
-    // SQL direto de propósito: o tipo do Drizzle já impediria o valor inválido.
     const insert = handle.sqlite.prepare(
       'INSERT INTO reminders (id, user_id, created_at, updated_at, title, due_at, status) VALUES (?, ?, ?, ?, ?, ?, ?)',
     );
@@ -3883,7 +3761,6 @@ describe('restrições do schema', () => {
     expect(event?.googleRecurringEventId).toBeNull();
     expect(event?.externalUpdatedAt).toBeNull();
 
-    // Mesmo evento do Google no mesmo calendário só entra uma vez.
     const googleEvent = { ...eventValues, googleEventId: 'g-1' };
     const [first] = handle.db.insert(events).values(googleEvent).returning().all();
     expect(first?.origin).toBe('local');
@@ -3895,7 +3772,6 @@ describe('restrições do schema', () => {
         .run(),
     ).not.toThrow();
 
-    // Exclusão lógica libera a linha para o mesmo id do Google.
     handle.db
       .update(events)
       .set(softDelete(now + 1))
@@ -3903,7 +3779,6 @@ describe('restrições do schema', () => {
       .run();
     expect(() => handle.db.insert(events).values(googleEvent).run()).not.toThrow();
 
-    // A paleta é enumeração fechada conferida pelo banco.
     expect(() =>
       handle.sqlite
         .prepare(
@@ -3990,7 +3865,6 @@ describe('restrições do schema', () => {
   });
 
   it('tags: name_key é obrigatória', () => {
-    // SQL direto de propósito: o tipo do Drizzle já exigiria a coluna.
     expect(() =>
       handle.sqlite
         .prepare(
@@ -4018,7 +3892,6 @@ describe('restrições do schema', () => {
     const [first] = handle.db.insert(taggings).values(values).returning().all();
     expect(() => handle.db.insert(taggings).values(values).run()).toThrow(/UNIQUE/);
 
-    // Outra entidade, outro tipo ou outra tag não colidem.
     expect(() =>
       handle.db
         .insert(taggings)

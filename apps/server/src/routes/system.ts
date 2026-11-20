@@ -63,11 +63,6 @@ const jobsRoute = createRoute({
   responses: { 200: jsonContent(jobListSchema, 'Tarefas.'), default: errorResponse },
 });
 
-/**
- * Corpo de rota que não recebe campos: ausente, vazio (mesmo com `Content-Type:
- * application/json`) ou `{}`. Qualquer outra coisa é erro de validação (REV-0-33). O limite
- * de tamanho do corpo já foi aplicado pelo middleware.
- */
 async function readOptionalEmptyBody(request: Request): Promise<void> {
   const text = (await request.text()).trim();
   if (text === '') {
@@ -90,13 +85,11 @@ export function registerSystemRoutes(app: App, { vault, version }: RouteDeps): v
   );
   app.openapi(backupCreate, async (c) => {
     await readOptionalEmptyBody(c.req.raw);
-    // Backup pedido pela API é sempre manual; o tipo não vem do cliente.
     return c.json(await vault.services.backups.create(ctxOf(c, vault), 'manual'), 201);
   });
   app.openapi(backupVerify, async (c) =>
     c.json(await vault.services.backups.verify(ctxOf(c, vault), c.req.valid('param').id), 200),
   );
-  // A exportação grava tudo em claro: a senha vem no corpo e o cofre confere.
   app.openapi(exportRoute, async (c) =>
     c.json(
       await vault.exportPlain(
@@ -111,8 +104,6 @@ export function registerSystemRoutes(app: App, { vault, version }: RouteDeps): v
     c.json(vault.scheduler.list(ctxOf(c, vault), c.req.valid('query')), 200),
   );
 
-  // Registrada por último e fora do registro: o documento descreve as rotas acima e a de
-  // autenticação. O middleware de sessão cobre este caminho como qualquer outro da API.
   let cached: string | undefined;
   app.get(`${API_PREFIX}/openapi.json`, (c) => {
     cached ??= JSON.stringify(

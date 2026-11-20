@@ -29,7 +29,6 @@ describe('lembretes na Tela Inicial', () => {
       title: 'Ligar para a dentista',
       dueAt: parseLocalDateTime('2026-12-01T09:30'),
     });
-    // 09:30 em São Paulo são 12:30 UTC.
     expect(parseLocalDateTime('2026-12-01T09:30')).toBe(Date.UTC(2026, 11, 1, 12, 30));
     expect(await screen.findByText('Lembrete criado')).toBeInTheDocument();
     expect(within(card).getByLabelText('O que lembrar')).toHaveValue('');
@@ -70,8 +69,6 @@ describe('lembretes na Tela Inicial', () => {
     api.addReminder('Outro lembrete', api.now + 7_200_000);
     renderApp(`/?lembrete=${target.id}`, { api });
 
-    // O cartão realça a linha e leva o foco ao botão de concluir: é ali que o lembrete é
-    // concluído ou excluído (não existe tela de detalhe de lembrete).
     const action = await screen.findByRole('button', { name: 'Concluir: Tomar remédio' });
     await waitFor(() => {
       expect(action).toHaveFocus();
@@ -120,7 +117,6 @@ describe('lembretes na Tela Inicial', () => {
     renderApp('/', { api });
     const card = await screen.findByRole('region', { name: 'Lembretes' });
 
-    // A primeira página traz 20, mas existem 23: o cartão não pode afirmar 20.
     expect(await within(card).findByText('20+ pendentes')).toBeInTheDocument();
     expect(within(card).queryByText('20 pendentes')).not.toBeInTheDocument();
 
@@ -210,7 +206,6 @@ describe('atividades', () => {
     expect(within(row).getByText('Criação')).toBeInTheDocument();
     expect(within(row).getByText('Lembrete')).toBeInTheDocument();
     expect(row.querySelector('time')).toHaveAttribute('title');
-    // Entrada que não dá para desfazer não tem o botão.
     expect(
       screen.queryByRole('button', { name: 'Desfazer: Sessão desbloqueada' }),
     ).not.toBeInTheDocument();
@@ -219,7 +214,6 @@ describe('atividades', () => {
     expect(await screen.findByText('Ação desfeita')).toBeInTheDocument();
     expect(api.callsTo('POST', `/activity/${entry.id}/undo`)).toHaveLength(1);
     expect(api.reminders).toHaveLength(0);
-    // A lista é refeita: a entrada aparece como desfeita e surge a do desfazer.
     expect(await screen.findByText('Desfeita')).toBeInTheDocument();
     expect(await screen.findByText('Criação desfeita')).toBeInTheDocument();
   });
@@ -229,7 +223,6 @@ describe('atividades', () => {
     const api = new FakeApi();
     const reminder = api.addReminder('Regar as plantas', api.now + 3_600_000);
     const entry = api.log('create', 'reminder', reminder.id, 'Lembrete criado');
-    // Alguém alterou o item depois desta entrada: o servidor recusa o desfazer (REV-0-01).
     api.force(`POST /activity/${entry.id}/undo`, 409, 'conflict', 'alterado depois');
     renderApp('/atividades', { api });
 
@@ -330,7 +323,6 @@ describe('configurações', () => {
     renderApp('/configuracoes');
     const nav = await screen.findByRole('navigation', { name: 'Seções das configurações' });
     const strip = within(nav).getByRole('list');
-    // A máscara das bordas é uma classe com tokens (nada de <style> em tempo de execução).
     expect(strip).toHaveClass('scroll-fade-x');
 
     // jsdom não tem layout nem scrollIntoView: simula a faixa estreita com transbordo
@@ -355,7 +347,6 @@ describe('configurações', () => {
   it('aparência: troca o tema na hora e salva no servidor', async () => {
     const user = userEvent.setup();
     const { api } = renderApp('/configuracoes/aparencia');
-    // O cabeçalho também tem um alternador de tema; aqui vale o da página.
     const main = screen.getByRole('main');
     await user.click(await within(main).findByRole('radio', { name: 'Escuro' }));
 
@@ -477,12 +468,10 @@ describe('configurações', () => {
 
     await user.click(screen.getByRole('button', { name: 'Exportar dados' }));
     dialog = screen.getByRole('dialog', { name: 'Exportar sem criptografia?' });
-    // Sem senha nem chega ao servidor.
     await user.click(within(dialog).getByRole('button', { name: 'Exportar em claro' }));
     expect(within(dialog).getByRole('alert')).toHaveTextContent('Digite a senha mestra.');
     expect(api.callsTo('POST', '/export')).toHaveLength(0);
 
-    // Senha errada: fica no diálogo, com o erro, e a sessão continua.
     await user.type(within(dialog).getByLabelText(/Senha mestra/), 'senha errada qualquer');
     await user.click(within(dialog).getByRole('button', { name: 'Exportar em claro' }));
     expect(await within(dialog).findByText('A senha não confere.')).toBeInTheDocument();
@@ -500,7 +489,6 @@ describe('configurações', () => {
       { password: FAKE_PASSWORD },
     ]);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    // A senha não fica guardada em lugar nenhum do navegador.
     for (const storage of [localStorage, sessionStorage]) {
       for (let index = 0; index < storage.length; index += 1) {
         const key = storage.key(index) ?? '';
@@ -566,10 +554,8 @@ describe('configurações', () => {
       'Já existe uma tag com esse nome. Escolha outro.',
     );
     expect(name).toHaveAttribute('aria-invalid', 'true');
-    // Com o diálogo aberto, o fundo fica oculto para leitores de tela (aria-hidden).
     expect(within(list).getAllByRole('listitem', { hidden: true })).toHaveLength(1);
 
-    // Corrigir o nome tira o erro, e a tag é criada.
     await user.type(name, ' mental{Enter}');
     expect(await within(list).findByText('saúde mental')).toBeInTheDocument();
   });

@@ -3,33 +3,19 @@ import { Button, Field, Input, Kbd, Select } from '@cupula/ui';
 import { Plus } from 'lucide-react';
 import { useRef, useState, type SyntheticEvent } from 'react';
 
-/**
- * Captura rápida de tarefa (contrato da fase 2, seções 2.14 e 7.2).
- *
- * Um campo e Enter: o título vira tarefa com prazo de hoje ou sem data, conforme o
- * seletor ao lado. Nada de linguagem natural nesta fase — quem quer hora, prioridade,
- * tags ou subtarefas abre o formulário pelo botão da tela ou pelo item.
- *
- * Em caso de falha o texto fica no campo, e o aviso sai em toast na tela; por isso
- * `onCreate` devolve uma promessa: o campo só limpa quando a tarefa foi criada de fato.
- */
-
 export type QuickAddWhen = 'today' | 'no_date';
 
 export interface QuickAddInput {
   readonly title: string;
-  /** `AAAA-MM-DD` de hoje ou `null` para "Sem data". */
   readonly dueDate: string | null;
 }
 
 export interface QuickAddProps {
-  /** O dia de hoje (`AAAA-MM-DD`) no fuso do app. */
   readonly today: string;
   readonly pending: boolean;
   readonly onCreate: (input: QuickAddInput) => Promise<void>;
 }
 
-/** Teto do título no contrato (`LIMITS.taskTitle`); a cópia aqui evita importar o pacote todo. */
 const TITLE_LIMIT = 300;
 
 export function QuickAdd({ today, pending, onCreate }: QuickAddProps) {
@@ -51,7 +37,6 @@ export function QuickAdd({ today, pending, onCreate }: QuickAddProps) {
         setText('');
         field.current?.focus();
       } catch {
-        // O aviso já saiu em toast na tela; manter o texto deixa a pessoa tentar de novo.
         field.current?.focus();
       }
     })();

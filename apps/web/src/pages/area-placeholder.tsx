@@ -17,7 +17,6 @@ const areaCopy = {
   dreams: { description: 'areas.dreams.description', future: 'areas.dreams.future' },
 } as const satisfies Record<FutureAreaId, { description: MessageKey; future: MessageKey }>;
 
-/** Página de uma área que ainda não foi construída: diz isso, sem inventar funcionalidade. */
 export function AreaPlaceholderPage({ area }: { area: FutureAreaId }) {
   const t = useT();
   const definition = AREAS.find((item) => item.id === area);

@@ -40,22 +40,10 @@ import {
   paletteLabel,
 } from './project-format.ts';
 
-/**
- * Diálogo de projeto (contrato da fase 6, seções 2.2, 7.2 e 7.3).
- *
- * O mesmo formulário cria e edita. A cúpula é escolhida só na criação: o contrato não permite
- * mover projeto de cúpula nesta fase (2.1). O status inicial cai no primeiro `not_started` por
- * posição; a área é a do próprio membro, e na edição ela sai por `PUT /projects/:id/area`, não
- * pelo `PATCH` (4.4). A nota ligada é opcional e só aceita página pessoal sem subpáginas (2.2);
- * o servidor continua sendo a última palavra sobre vínculo e conflito.
- */
-
 export interface ProjectDialogProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
-  /** Cúpula do filtro `?cupula=` ou a pessoal, quando a criação abre. */
   readonly cupolaId?: string | undefined;
-  /** Projeto em edição; `null`/ausente abre a criação. */
   readonly projectId?: string | null;
 }
 

@@ -8,19 +8,9 @@ import { FakeApi } from '../../test/fake-api.ts';
 import { renderApp } from '../../test/render-app.tsx';
 import { AttachedLists } from './attached-panel.tsx';
 
-/*
- * Painel "Itens desta nota" da nota aberta (contrato da fase 2, seções 2.13, 7.2 e 9.5/E5,
- * testes de integração I5 e I6).
- *
- * O painel lê `GET /pages/:id/attached` (tarefas, eventos e lembretes presos à nota) e oferece
- * "virar tarefa" para cada item de checklist do documento, criando a tarefa com `page_id` por
- * `POST /tasks/from-checklist`. O item continua na nota.
- */
-
 const LAZY_TIMEOUT = 10_000;
 const BLOCK_ID = '00000000-0000-7000-8000-0000000000c1';
 
-/** Documento com uma lista de tarefas de um item só: o caso do checklist da nota. */
 function docWithChecklist(api: FakeApi, itemBlockId: string, text: string): EditorDoc {
   return {
     type: 'doc',
@@ -67,7 +57,6 @@ async function openAttachedPanel(api: FakeApi, pageId: string): Promise<HTMLElem
   return screen.findByRole('region', { name: 'Itens desta nota' });
 }
 
-/** Resultado de `GET /pages/:id/attached` para montar as listas sem passar pelo servidor. */
 function attachedFixture(pageId: string): PageAttached {
   return {
     tasks: [],
@@ -146,7 +135,6 @@ describe('painel de itens da nota', () => {
       'href',
       `/metas/habitos/00000000-0000-7000-8000-0000000000b1`,
     );
-    // O arquivado aparece como a tarefa concluída: na lista, com a marca do estado.
     const archived = within(panel).getByRole('link', { name: 'Abrir o hábito Alongar' });
     expect(within(archived).getByText('Arquivado')).toBeInTheDocument();
 
@@ -224,7 +212,6 @@ describe('painel de itens da nota', () => {
       text: 'Comprar café',
     });
 
-    // A lista de itens presos é refeita: a tarefa criada aparece e o item deixa de oferecer o botão.
     expect(
       await within(panel).findByRole('link', { name: 'Abrir a tarefa Comprar café' }),
     ).toBeInTheDocument();

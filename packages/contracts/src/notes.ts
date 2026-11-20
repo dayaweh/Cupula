@@ -13,21 +13,6 @@ import {
 import { editorDocSchema } from './notes-doc.ts';
 import { cupolaRoleSchema } from './cupolas.ts';
 
-/**
- * Contratos das rotas de Anotações (contrato da fase 1, seções 3, 5 e 6.4).
- *
- * Os schemas de entrada e de query são `strictObject`: campo que não está no contrato é
- * recusado no servidor. Os de resposta seguem o padrão da fase 0 (`z.object`) porque quem
- * valida é o cliente, e o servidor pode acrescentar campo sem quebrar o app antigo.
- *
- * O vocabulário do documento (nós, marcas e limites) mora em `notes-doc.ts`; este arquivo só
- * o usa. Nada aqui interpreta HTML.
- */
-
-/* ------------------------------------------------------------------------------------------------
- * Limites da fase 1 que não cabem em `LIMITS` por serem só desta área.
- * ---------------------------------------------------------------------------------------------- */
-
 /** Profundidade máxima da árvore de páginas (seção 2.4). */
 export const MAX_PAGE_DEPTH = 32;
 /** Teto de modelos próprios por usuário (seção 6.4). */
@@ -46,7 +31,6 @@ export const LINK_TARGET_ITEMS = 10;
 const TITLE_MESSAGE = `Use no máximo ${LIMITS.pageTitle} caracteres.`;
 const CONTROL_CHARS = /\p{Cc}/u;
 
-/** Título de página: até 300, vazio permitido ("Sem título"), sem quebra de linha nem controle. */
 const pageTitleSchema = z
   .string()
   .trim()
@@ -54,7 +38,6 @@ const pageTitleSchema = z
   .refine((value) => !CONTROL_CHARS.test(value), 'O título não pode ter quebra de linha.');
 const pageTitleReadSchema = z.string().max(LIMITS.pageTitle);
 
-/** Ícone de página: emoji ou nome curto (até 64), sem caractere de controle. */
 const pageIconSchema = z
   .string()
   .trim()
@@ -62,15 +45,10 @@ const pageIconSchema = z
   .max(LIMITS.pageIcon, `Use no máximo ${LIMITS.pageIcon} caracteres.`)
   .refine((value) => !CONTROL_CHARS.test(value), 'Ícone inválido.');
 
-/** Ordem entre irmãos; o serviço reordena o resto da lista. */
 const positionSchema = z.int().min(0).max(100_000);
 
 const versionLabelSchema = singleLineText(LIMITS.versionLabel);
 
-/**
- * `ref` de modelo (seção 2.12): `b.<slug>` para embutido ou UUID para modelo próprio.
- * Qualquer outra coisa é `400 validation_error`.
- */
 const BUILTIN_TEMPLATE_REF = /^b\.[a-z][a-z0-9_]{0,63}$/;
 export const noteTemplateRefSchema = z
   .string()
@@ -80,10 +58,6 @@ export const noteTemplateRefSchema = z
     (value) => BUILTIN_TEMPLATE_REF.test(value) || idSchema.safeParse(value).success,
     'Referência de modelo inválida: use b.<nome> ou o id do modelo.',
   );
-
-/* ------------------------------------------------------------------------------------------------
- * Páginas (seção 5.1)
- * ---------------------------------------------------------------------------------------------- */
 
 export const pageSummarySchema = z.object({
   id: idSchema,
@@ -146,10 +120,6 @@ export const pageTrashQuerySchema = z.strictObject({
 });
 export type PageTrashQuery = z.infer<typeof pageTrashQuerySchema>;
 
-/**
- * `POST /pages`. `templateRef` aplica o documento do modelo; `inbox: true` cria sem pai e marca
- * a Caixa de Entrada (seção 2.16). `doc`, quando vem, passa pela mesma validação de conteúdo.
- */
 const pageCreateFields = {
   title: pageTitleSchema.optional(),
   parentId: idSchema.nullable().optional(),
@@ -165,11 +135,6 @@ export const pageCreateInputSchema = z.strictObject({
 });
 export type PageCreateInput = z.infer<typeof pageCreateInputSchema>;
 
-/**
- * Corpo aceito pela rota `POST /pages`: só os campos escalares são validados na rota; `doc`
- * segue cru para o serviço, que é a fronteira de confiança e valida o vocabulário uma vez só
- * (REV-1-10). O schema de entrada continua sendo `pageCreateInputSchema`, usado pelo cliente.
- */
 export const pageCreateRequestSchema = z.strictObject({
   ...pageCreateFields,
   doc: z.unknown().optional(),
@@ -203,11 +168,6 @@ export const pageContentInputSchema = z.strictObject({
 });
 export type PageContentInput = z.infer<typeof pageContentInputSchema>;
 
-/**
- * Corpo aceito pela rota `PATCH /pages/:id/content`: `baseRevision` é validada aqui e `doc`
- * chega cru para o serviço validar uma vez só (REV-1-10). O `413` de tamanho continua sendo
- * medido antes, no middleware da rota.
- */
 export const pageContentRequestSchema = z.strictObject({
   baseRevision: z.int().min(1),
   doc: z.unknown(),
@@ -244,10 +204,6 @@ export const pagePurgeResultSchema = z.object({
   links: z.int().min(0),
 });
 export type PagePurgeResult = z.infer<typeof pagePurgeResultSchema>;
-
-/* ------------------------------------------------------------------------------------------------
- * Versões (seção 5.2)
- * ---------------------------------------------------------------------------------------------- */
 
 export const PAGE_VERSION_KINDS = ['auto', 'manual', 'pre_restore'] as const;
 export const pageVersionKindSchema = z.enum(PAGE_VERSION_KINDS);
@@ -297,13 +253,6 @@ export const pageVersionRestoreInputSchema = z.strictObject({
 });
 export type PageVersionRestoreInput = z.infer<typeof pageVersionRestoreInputSchema>;
 
-/**
- * `POST /pages/:id/versions/:versionId/restore`: o `PageDetail` mais os dois avisos da
- * seção 4.3 — `restoredData` (os dados do bloco de banco de dados foram aplicados) e
- * `partial` (a versão não coube em `data_json` e só o documento foi restaurado).
- *
- * O front compunha este schema localmente; agora ele vem de `contracts`.
- */
 export const pageVersionRestoreResultSchema = pageDetailSchema.extend({
   restoredData: z.boolean(),
   partial: z.boolean(),
@@ -319,10 +268,6 @@ export const pageVersionSessionEndResultSchema = z.object({
   version: pageVersionSummarySchema.nullable(),
 });
 export type PageVersionSessionEndResult = z.infer<typeof pageVersionSessionEndResultSchema>;
-
-/* ------------------------------------------------------------------------------------------------
- * Vínculos, backlinks e grafo (seções 2.5, 2.15 e 5.2)
- * ---------------------------------------------------------------------------------------------- */
 
 /** Item de `GET /pages/:id/backlinks`: a página que menciona, com o estado do vínculo. */
 export const pageLinkSchema = z.object({
@@ -399,10 +344,6 @@ export const pageLinkTargetQuerySchema = z.strictObject({
   cupolaId: idSchema.optional(),
 });
 export type PageLinkTargetQuery = z.infer<typeof pageLinkTargetQuerySchema>;
-
-/* ------------------------------------------------------------------------------------------------
- * Banco de dados do bloco (seção 5.3)
- * ---------------------------------------------------------------------------------------------- */
 
 export const NOTE_DB_FIELD_TYPES = [
   'text',
@@ -526,10 +467,6 @@ export const noteDbRowUpdateInputSchema = z
   .refine((value) => Object.keys(value).length > 0, 'Informe ao menos um campo.');
 export type NoteDbRowUpdateInput = z.infer<typeof noteDbRowUpdateInputSchema>;
 
-/* ------------------------------------------------------------------------------------------------
- * Modelos (seção 5.4)
- * ---------------------------------------------------------------------------------------------- */
-
 export const noteTemplateSummarySchema = z.object({
   /** `b.<slug>` (embutido) ou UUID (próprio). */
   ref: z.string(),
@@ -577,10 +514,6 @@ export const noteTemplateUpdateInputSchema = z
   })
   .refine((value) => Object.keys(value).length > 0, 'Informe ao menos um campo.');
 export type NoteTemplateUpdateInput = z.infer<typeof noteTemplateUpdateInputSchema>;
-
-/* ------------------------------------------------------------------------------------------------
- * Parâmetros de rota com mais de um identificador (usados por C1/C2 ao registrar as rotas).
- * ---------------------------------------------------------------------------------------------- */
 
 export const pageVersionParamsSchema = z.strictObject({
   id: idSchema,

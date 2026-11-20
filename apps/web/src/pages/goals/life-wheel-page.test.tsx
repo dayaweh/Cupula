@@ -9,17 +9,8 @@ import { FakeApi } from '../../test/fake-api.ts';
 import { LifeWheelPage } from './life-wheel-page.tsx';
 import { currentMonth, monthLabel, shiftMonth } from './life-wheel-months.ts';
 
-/*
- * Tela da Roda da Vida (contrato da fase 4, 2.7, 4.4, 5.3 e 7.1): avaliar e salvar, mês
- * futuro desligado, mês passado editável, radar com tabela equivalente, comparação com o
- * mês anterior, área apagada no histórico, estado sem áreas e desfazer. Tudo contra a
- * fake-api, pelo mesmo caminho que o app usa.
- */
-
 function setup(): FakeApi {
   const api = new FakeApi();
-  // O fake nasce em novembro de 2026; os testes acompanham o relógio real para o mês
-  // corrente da tela nunca ser futuro para o servidor de mentira.
   api.now = Date.now();
   api.install();
   return api;
@@ -50,7 +41,6 @@ function addArea(api: FakeApi, name: string, position: number): LifeArea {
   return area;
 }
 
-/** Dá a nota pelo teclado: Home zera e cada seta sobe um ponto (o controle é um slider). */
 async function rate(user: ReturnType<typeof userEvent.setup>, area: string, score: number) {
   const slider = await screen.findByRole('slider', { name: `Nota de ${area}` });
   slider.focus();
@@ -108,7 +98,6 @@ describe('Roda da Vida: avaliação do mês', () => {
     const nextButton = screen.getByRole('button', { name: 'Mês seguinte' });
 
     expect(nextButton).toBeDisabled();
-    // Mês futuro nem entra na lista.
     expect(
       within(select).queryByRole('option', { name: monthLabel(shiftMonth(month, 1), t) }),
     ).toBeNull();
@@ -273,13 +262,11 @@ describe('Roda da Vida: áreas e estados', () => {
     api.addLifeWheelScore(before, saude.id, 7);
     api.addLifeWheelScore(before, carreira.id, 4);
     api.addLifeWheelScore(before, estudos.id, 9);
-    // A área sai do cadastro depois de avaliada: o histórico guarda a nota dela.
     api.lifeAreas = api.lifeAreas.filter((area) => area.id !== carreira.id);
     renderPage(api);
 
     await user.click(await screen.findByRole('button', { name: 'Mês anterior' }));
 
-    // A avaliação do mês passado não oferece mais a área apagada.
     expect(await screen.findByRole('slider', { name: 'Nota de Saúde' })).toBeInTheDocument();
     expect(screen.queryByRole('slider', { name: 'Nota de Carreira' })).toBeNull();
 
@@ -297,7 +284,6 @@ describe('Roda da Vida: áreas e estados', () => {
         .map((cell) => cell.textContent),
     ).toEqual(['7', '9', '4']);
 
-    // O mês novo recomeça só com as áreas vivas.
     await user.click(screen.getByRole('button', { name: 'Mês seguinte' }));
     expect(await screen.findByText('Ainda sem avaliação neste mês')).toBeInTheDocument();
     expect(screen.queryByRole('slider', { name: 'Nota de Carreira' })).toBeNull();
@@ -353,7 +339,6 @@ describe('Roda da Vida: apagar a avaliação do mês (REV-4-11)', () => {
 
     expect(await screen.findByText('Avaliação do mês apagada')).toBeInTheDocument();
     expect(api.callsTo('PUT', `/life-wheel/${month}`)[0]?.body).toEqual({ scores: [] });
-    // O mês volta ao estado vazio: avaliação sem nota e radar sem camada.
     expect(await screen.findByText('Ainda sem avaliação neste mês')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Limpar avaliação do mês' })).toBeNull();
 

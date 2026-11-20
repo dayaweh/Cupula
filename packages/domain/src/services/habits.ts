@@ -53,25 +53,6 @@ import { findLive } from './pages-tree.ts';
 import { createRemindersService } from './reminders.ts';
 import { cachedSettings, userTimeZone } from './settings.ts';
 
-/**
- * `HabitsService` (contrato da fase 4, seções 2.1 a 2.5, 2.8 a 2.10, 4.2, 6.2 a 6.4 e I1, I3,
- * I8).
- *
- * Hábito é modelo próprio (ADR 0010): definição em `habits`, valor de cada dia em
- * `habit_logs`, **uma linha por hábito por dia** com a soma do dia. O dia é texto local
- * `AAAA-MM-DD` no fuso do usuário (2.2): mudar de fuso não reescreve histórico.
- *
- * Toda escrita passa por `Core.mutate` (I8): hábito, registro e reordenação entram no
- * `activity_log`, e o desfazer genérico devolve cada um ao estado anterior. O incremento é
- * uma **soma no banco** (`value = value + delta`, 2.3), nunca lê-e-grava no cliente: dois
- * toques em duas abas somam os dois. O valor 0 apaga a linha logicamente, para "sem linha" e
- * "zero" significarem a mesma coisa.
- *
- * As regras puras de agenda e de estatística vivem em `habits/schedule.ts` e
- * `habits/stats.ts`, com o fuso, o dia de hoje e a semana do usuário entrando por parâmetro.
- * O serviço não recalcula sequência, taxa ou calor por conta própria (2.5).
- */
-
 const MISSING_MESSAGE = 'Hábito não encontrado.';
 const CONFLICT_MESSAGE = 'O hábito mudou em outra aba. Recarregue antes de salvar.';
 const TOO_MANY_HABITS_MESSAGE = `Você já tem ${String(LIMITS.habits)} hábitos.`;
@@ -87,17 +68,8 @@ const TOO_LONG_UNIT_MESSAGE = `A unidade vai até ${String(LIMITS.unit)} caracte
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 const LIFE_AREA_MISSING_MESSAGE = 'Área da vida não encontrada.';
 
-/** Tipos de entidade da reordenação: a ordem inteira, não um hábito (como em `life_areas`). */
 export const HABIT_ORDER_TYPE = 'habit_order';
 
-/* ------------------------------------------------------------------------------------------------
- * Helpers de coluna e de contrato
- * ---------------------------------------------------------------------------------------------- */
-
-/**
- * `days_of_week` (`1,2,3`) como lista de inteiros. Valor corrompido é ignorado em vez de
- * derrubar a leitura: o hábito continua abrindo, só perde o dia estranho.
- */
 function parseDaysOfWeek(value: string): number[] {
   const days = new Set<number>();
   for (const token of value.split(',')) {
@@ -113,11 +85,9 @@ function storedDaysOfWeek(row: HabitRow): number[] | null {
     return null;
   }
   const days = parseDaysOfWeek(row.daysOfWeek);
-  // Lista vazia não é um estado válido do contrato; vale nulo, como "não se aplica".
   return days.length === 0 ? null : days;
 }
 
-/** Linha do banco como o contrato devolve. O provedor da agenda usa o mesmo mapeador. */
 export function toHabit(row: HabitRow): Habit {
   return {
     id: row.id,
@@ -141,10 +111,6 @@ export function toHabit(row: HabitRow): Habit {
     updatedAt: row.updatedAt,
   };
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Leitura de linhas
- * ---------------------------------------------------------------------------------------------- */
 
 function findHabit(db: CupulaDatabase, userId: string, id: string): HabitRow {
   const row = db
@@ -177,7 +143,6 @@ function countLive(db: CupulaDatabase, userId: string, onlyActive: boolean): num
   return row?.n ?? 0;
 }
 
-/** Linha de log do dia, viva **ou** excluída logicamente: a exclusão é restaurada, não duplicada. */
 function logRowsOfDay(
   db: CupulaDatabase,
   userId: string,
@@ -194,7 +159,6 @@ function logRowsOfDay(
     .all();
 }
 
-/** A linha viva do dia, se houver; a exclusão lógica fica para o caminho de restauração. */
 function liveLogOfDay(rows: readonly HabitLogRow[]): HabitLogRow | undefined {
   return rows.find((row) => row.deletedAt === null);
 }
@@ -203,7 +167,6 @@ function deletedLogOfDay(rows: readonly HabitLogRow[]): HabitLogRow | undefined 
   return rows.filter((row) => row.deletedAt !== null).at(-1);
 }
 
-/** Valores de `habit_logs` por `(hábito, dia)`, em **uma** consulta (6.4). */
 function logValues(
   db: CupulaDatabase,
   userId: string,
@@ -237,10 +200,6 @@ function valueOn(values: ReadonlyMap<string, number>, habitId: string, day: stri
   return values.get(`${habitId}|${day}`) ?? 0;
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Hoje, semana e validações de dia
- * ---------------------------------------------------------------------------------------------- */
-
 function todayOf(db: CupulaDatabase, userId: string, now: number): string {
   return formatDay(now, userTimeZone(db, userId));
 }
@@ -249,11 +208,6 @@ function weekStartsOnOf(core: Core, userId: string): number {
   return cachedSettings(core, userId).calendar.weekStartsOn;
 }
 
-/**
- * Fuso e semana do usuário numa leitura só (SEG-4-07): o cache de preferências já guarda os
- * dois, e `readSettings` preenche o fuso a partir de `users.timezone` (3.6). Assim a
- * consulta do dia não paga uma ida ao banco só para saber o fuso.
- */
 interface UserCalendar {
   readonly timeZone: string;
   readonly weekStartsOn: number;
@@ -267,14 +221,6 @@ function calendarOf(core: Core, userId: string): UserCalendar {
   };
 }
 
-/**
- * Progresso da semana corrente (2.5 e 5.1): dias cumpridos e a meta da semana.
- *
- * `daily`/`weekdays` contam dias **agendados** dentro da semana (fora de `start_day` e
- * depois do arquivamento não entram); `weekly` usa `times_per_week` como meta. A semana é a
- * do dia pedido, mesmo que ele seja passado. Semana sem dia agendado (hábito arquivado antes
- * dela) devolve meta 1, o piso do contrato.
- */
 function weekProgressOf(
   habit: Habit,
   day: string,
@@ -308,11 +254,6 @@ function weekProgressOf(
   return { target: Math.max(1, target), done };
 }
 
-/**
- * Dia de início aceitável (SEG-4-01): existe no calendário e não antecede `MIN_START_DAY`.
- * Sem o piso, `0100-01-01` faria a sequência, o recorde e a métrica `days` das metas
- * varrerem ~700 mil dias por chamada — quase um segundo no thread único.
- */
 function assertStartDay(startDay: string): void {
   parseDay(startDay);
   if (startDay < MIN_START_DAY) {
@@ -320,10 +261,6 @@ function assertStartDay(startDay: string): void {
   }
 }
 
-/**
- * Dia aceitável para registrar (4.2): existe no calendário, não é futuro no fuso do usuário,
- * não antecede `start_day` e, em hábito arquivado, não passa do dia do arquivamento (2.4).
- */
 function assertLoggableDay(habit: Habit, day: string, today: string, timeZone: string): void {
   parseDay(day);
   if (day > today) {
@@ -338,10 +275,6 @@ function assertLoggableDay(habit: Habit, day: string, today: string, timeZone: s
   }
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Revisão otimista e referências (2.8 e 6.2)
- * ---------------------------------------------------------------------------------------------- */
-
 function assertRevision(row: HabitRow, baseRevision: number): void {
   if (row.revision !== baseRevision) {
     throw new ConflictError(CONFLICT_MESSAGE, {
@@ -351,7 +284,6 @@ function assertRevision(row: HabitRow, baseRevision: number): void {
   }
 }
 
-/** Área da vida do **mesmo** usuário; de outro usuário ou apagada é 404 (6.2). */
 function assertLifeArea(db: CupulaDatabase, userId: string, id: string | null): void {
   if (id === null) {
     return;
@@ -375,11 +307,6 @@ function assertBelowHabitLimits(db: CupulaDatabase, userId: string): void {
   }
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Estado normalizado e regras cruzadas (2.3, 2.4, 3.1 e 6.1)
- * ---------------------------------------------------------------------------------------------- */
-
-/** Estado final do hábito: o que a criação monta e o que a edição mescla com o gravado. */
 interface HabitState {
   readonly kind: HabitKind;
   readonly target: number | null;
@@ -410,11 +337,6 @@ function normalizeDaysOfWeek(days: readonly number[]): number[] {
   return [...unique].sort((left, right) => left - right);
 }
 
-/**
- * Confere o estado inteiro e devolve o que vai para as colunas. A coerência entre `kind`,
- * `target`, `step` e `frequency` é do serviço porque ele é o único que vê o hábito gravado
- * junto do patch (o contrato só confere o que veio, 2.4).
- */
 function normalizeState(state: HabitState): HabitState {
   if (state.kind === 'check') {
     if (state.target !== null || state.unit !== null || state.step !== null) {
@@ -445,7 +367,6 @@ function normalizeState(state: HabitState): HabitState {
   return { ...state, target, step };
 }
 
-/** Aplica as regras da frequência: só o campo dela fica preenchido, os outros dois ficam nulos. */
 function stateOf(params: {
   readonly kind: HabitKind;
   readonly target: number | null;
@@ -503,10 +424,6 @@ function assertReminderTime(time: string | null): void {
   }
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Reordenação (desfazer da ordem inteira, como em `life_areas`)
- * ---------------------------------------------------------------------------------------------- */
-
 function liveHabitIdsInOrder(db: CupulaDatabase, userId: string): string[] {
   return liveHabitsInOrder(db, userId).map((row) => row.id);
 }
@@ -519,7 +436,6 @@ function readIds(snapshot: JsonObject): string[] {
   return ids.filter((id) => typeof id === 'string');
 }
 
-/** Grava `position = índice` nos hábitos cuja posição mudou. */
 function applyOrder(db: CupulaDatabase, userId: string, ids: readonly string[], now: number): void {
   const positions = new Map(liveHabitsInOrder(db, userId).map((row) => [row.id, row.position]));
   ids.forEach((id, position) => {
@@ -532,11 +448,6 @@ function applyOrder(db: CupulaDatabase, userId: string, ids: readonly string[], 
   });
 }
 
-/**
- * Desfazer da reordenação: o retrato é a lista de ids dos hábitos vivos na ordem da tela.
- * Como no desfazer das áreas da vida, hábito criado, excluído ou movido depois faz o
- * desfazer recusar em vez de embaralhar a ordem.
- */
 export const habitOrderUndo: UndoHandler = {
   type: HABIT_ORDER_TYPE,
   snapshot(db, userId) {
@@ -547,41 +458,22 @@ export const habitOrderUndo: UndoHandler = {
   },
 };
 
-/* ------------------------------------------------------------------------------------------------
- * Serviço
- * ---------------------------------------------------------------------------------------------- */
-
 export interface HabitsService {
-  /** `GET /habits`: lista curta na ordem da tela; arquivados só quando pedidos (5.1). */
   list(ctx: Ctx, query?: HabitListQuery): HabitList;
   get(ctx: Ctx, id: string): HabitDetail;
   create(ctx: Ctx, input: HabitCreateInput): HabitDetail;
-  /** Edição com revisão otimista: `baseRevision` divergente responde 409 (2.8). */
   update(ctx: Ctx, id: string, input: HabitUpdateInput): HabitDetail;
   archive(ctx: Ctx, id: string): HabitDetail;
   unarchive(ctx: Ctx, id: string): HabitDetail;
-  /** Exclusão lógica. O histórico fica para o desfazer; os lembretes pendentes saem. */
   remove(ctx: Ctx, id: string): void;
-  /** `PUT /habits/order`: a ordem final dos hábitos vivos, numa transação só. */
   reorder(ctx: Ctx, ids: readonly string[]): HabitList;
-  /** `GET /habits/today`: hábitos agendados no dia com valor, meta, cumprido e a semana. */
   today(ctx: Ctx, day?: string): HabitToday;
-  /** `PUT /habits/:id/logs/:day`: valor absoluto do dia; 0 apaga a linha (2.3). */
   setLog(ctx: Ctx, id: string, day: string, value: number): HabitLogResult;
-  /** `POST /habits/:id/logs/:day/increment`: soma no banco, resultado nunca abaixo de 0. */
   incrementLog(ctx: Ctx, id: string, day: string, delta: number): HabitLogResult;
-  /** `DELETE /habits/:id/logs/:day`: zera o dia, como `setLog` com 0. */
   clearLog(ctx: Ctx, id: string, day: string): HabitLogResult;
-  /** `GET /habits/:id/stats`: calor, sequências, taxas de semana/mês/ano, série e comparação. */
   stats(ctx: Ctx, id: string, query: HabitStatsQuery): HabitStats;
 }
 
-/**
- * Serviço de hábitos. A leitura da estatística é limitada à janela pedida mais o calor de 12
- * meses (que sempre acompanha a resposta) e, quando existe, o período anterior de comparação
- * — nunca mais que isso (6.3, 6.4 e SEG-4-08). O recorde completo pode custar uma segunda
- * consulta curta, só com os dias cumpridos (2.5 e REV-4-19).
- */
 export function createHabitsService(core: Core): HabitsService {
   const { db } = core;
   const reminders = createRemindersService(core);
@@ -590,12 +482,6 @@ export function createHabitsService(core: Core): HabitsService {
     return toHabit(findHabit(db, userId, id));
   }
 
-  /**
-   * Cancela o lembrete **daquele dia** quando o hábito fica cumprido antes do horário (I3 e
-   * 2.9). Lembrete já vencido (ou disparado) fica como está; o horizonte não recria o que
-   * deixou de caber. Desfazer o registro não o traz de volta na hora: a rodada seguinte do
-   * horizonte recria, se o horário ainda estiver no futuro.
-   */
   function cancelDayReminder(ctx: Ctx, habitId: string, day: string, timeZone: string): void {
     const now = ctx.now();
     const pending = reminders.list(ctx, {
@@ -607,7 +493,6 @@ export function createHabitsService(core: Core): HabitsService {
     }).items;
     for (const item of pending) {
       const at = item.occurrenceAt;
-      // Já vencido (ou já disparado) fica como está: o aviso não foi perdido, foi entregue.
       if (at === null || at === undefined || at <= now) {
         continue;
       }
@@ -618,7 +503,6 @@ export function createHabitsService(core: Core): HabitsService {
     }
   }
 
-  /** Estado do dia depois da escrita, com a semana recalculada na leitura (sem denormalizar). */
   function logResult(ctx: Ctx, habitRow: HabitRow, day: string, value: number): HabitLogResult {
     const timeZone = userTimeZone(db, ctx.userId);
     const weekStartsOn = weekStartsOnOf(core, ctx.userId);
@@ -641,7 +525,6 @@ export function createHabitsService(core: Core): HabitsService {
     };
   }
 
-  /** Define o valor absoluto do dia: 0 apaga a linha; 0 < valor restaura ou atualiza. */
   function writeAbsolute(ctx: Ctx, habit: HabitRow, day: string, value: number): void {
     const rows = logRowsOfDay(db, ctx.userId, habit.id, day);
     const live = liveLogOfDay(rows);
@@ -689,7 +572,6 @@ export function createHabitsService(core: Core): HabitsService {
       return;
     }
 
-    // Linha apagada volta em vez de duplicar: o índice único é parcial (só as vivas).
     const deleted = deletedLogOfDay(rows);
     if (deleted !== undefined) {
       core.mutate(
@@ -736,15 +618,6 @@ export function createHabitsService(core: Core): HabitsService {
     );
   }
 
-  /**
-   * Soma `delta` no valor do dia **no banco** (2.3): a linha é atualizada com
-   * `value = value + delta`, então dois toques simultâneos somam os dois. O resultado abaixo
-   * de zero vira 0 e o teto de valor do contrato é respeitado.
-   *
-   * Em hábito de caixa a soma não faz sentido (2.3 diz 0 ou 1, REV-4-09): o incremento é um
-   * interruptor — passo positivo marca o dia (1), negativo desmarca (0) e zero não escreve.
-   * É a regra mais simples que mantém o dia sempre em [0, 1].
-   */
   function addToDay(ctx: Ctx, habit: HabitRow, day: string, delta: number): number {
     const rows = logRowsOfDay(db, ctx.userId, habit.id, day);
     const live = liveLogOfDay(rows);
@@ -800,12 +673,10 @@ export function createHabitsService(core: Core): HabitsService {
       return value;
     }
 
-    // Incremento zero num caixa vivo não muda o dia nem grava atividade.
     if (switchValue === null && habit.kind === 'check') {
       return live.value;
     }
 
-    // A conta é do SQLite: o serviço nunca lê o valor para depois gravar (2.3).
     let result = 0;
     core.mutate(
       ctx,
@@ -830,7 +701,6 @@ export function createHabitsService(core: Core): HabitsService {
           .where(and(eq(habitLogs.userId, ctx.userId), eq(habitLogs.id, live.id)))
           .get();
         result = after?.value ?? 0;
-        // Chegar em zero é "sem linha": a linha viva sai, como no `setLog` com 0 (2.3).
         if (result === 0) {
           db.update(habitLogs)
             .set(softDelete(ctx.now()))
@@ -861,7 +731,6 @@ export function createHabitsService(core: Core): HabitsService {
         ctx,
         { action: 'create', entityType: 'habit', entityId: id, summary: 'Hábito criado' },
         () => {
-          // Tetos de 6.3 conferidos dentro da transação: dois cliques não passam do limite.
           assertBelowHabitLimits(db, ctx.userId);
           assertTitle(input.title);
           assertIcon(input.icon ?? null);
@@ -930,7 +799,6 @@ export function createHabitsService(core: Core): HabitsService {
         { action: 'update', entityType: 'habit', entityId: id, summary: 'Hábito alterado' },
         () => {
           const row = findHabit(db, ctx.userId, id);
-          // A revisão é conferida antes de qualquer `set`: divergência não grava nada (2.8).
           assertRevision(row, input.baseRevision);
           if (input.title !== undefined) {
             assertTitle(input.title);
@@ -957,7 +825,6 @@ export function createHabitsService(core: Core): HabitsService {
 
           const kind = input.kind ?? row.kind;
           const frequency = input.frequency ?? row.frequency;
-          // Trocar a frequência zera o campo da anterior; sem troca, o patch decide.
           const daysSource =
             input.daysOfWeek !== undefined
               ? input.daysOfWeek
@@ -972,7 +839,6 @@ export function createHabitsService(core: Core): HabitsService {
                 : row.timesPerWeek;
           const state = stateOf({
             kind,
-            // `null` explícito em quantidade é recusado, não silenciosamente ignorado.
             target:
               kind === 'check' ? null : input.target === undefined ? row.target : input.target,
             unit: kind === 'check' ? null : input.unit !== undefined ? input.unit : row.unit,
@@ -1022,8 +888,6 @@ export function createHabitsService(core: Core): HabitsService {
             .set({ archivedAt: now, revision: row.revision + 1, ...touch(now) })
             .where(and(eq(habits.userId, ctx.userId), eq(habits.id, id)))
             .run();
-          // Só os dias **depois** do arquivamento deixam de ser agendados; o lembrete de hoje
-          // continua valendo. O horizonte recolhe o resto na próxima rodada (2.9).
           return detailOf(ctx.userId, id);
         },
       );
@@ -1066,7 +930,6 @@ export function createHabitsService(core: Core): HabitsService {
             .set(softDelete(ctx.now()))
             .where(and(eq(habits.userId, ctx.userId), eq(habits.id, id)))
             .run();
-          // Item apagado não avisa mais: as pendentes futuras saem na mesma transação.
           reminders.clearPendingForItem(ctx, 'habit', id);
         },
       );
@@ -1089,14 +952,11 @@ export function createHabitsService(core: Core): HabitsService {
           if (given.size !== input.length) {
             throw new ValidationError('A lista tem hábitos repetidos.');
           }
-          // Id que não é hábito vivo do usuário: 404, como toda referência alheia (6.2).
           for (const id of input) {
             if (!liveSet.has(id)) {
               throw new NotFoundError(MISSING_MESSAGE);
             }
           }
-          // A ordem pedida vai para a frente; o que não veio (arquivados, por exemplo) fica
-          // depois, na ordem relativa que já tinha.
           const ordered = [...input, ...live.filter((id) => !given.has(id))];
           applyOrder(db, ctx.userId, ordered, ctx.now());
           return { items: liveHabitsInOrder(db, ctx.userId).map(toHabit) };
@@ -1105,19 +965,16 @@ export function createHabitsService(core: Core): HabitsService {
     },
 
     today(ctx, day) {
-      // Fuso e semana saem do cache de preferências, sem consulta extra (SEG-4-07).
       const calendar = calendarOf(core, ctx.userId);
       const timeZone = calendar.timeZone;
       const today = formatDay(ctx.now(), timeZone);
       const target = day ?? today;
       parseDay(target);
-      // Leitura também recusa dia futuro, como a escrita (SEG-4-05 e 4.2).
       if (target > today) {
         throw new ValidationError(FUTURE_READ_DAY_MESSAGE);
       }
       const weekStartsOn = calendar.weekStartsOn;
 
-      // 6.4: no máximo três consultas — hábitos, logs do dia e logs da semana.
       const rows = liveHabitsInOrder(db, ctx.userId);
       const scheduled = rows.filter((row) => isScheduled(toHabit(row), target, timeZone));
       if (scheduled.length === 0) {
@@ -1167,8 +1024,6 @@ export function createHabitsService(core: Core): HabitsService {
       if (value < 0 || value > LIMITS.habitValue) {
         throw new ValidationError('O valor do dia vai de 0 a 1 000 000.');
       }
-      // Caixa é 0 ou 1 (2.3 e REV-4-09). O contrato genérico não conhece o tipo do hábito,
-      // então o serviço é a defesa que vale para rota, importação e cliente.
       if (row.kind === 'check' && value !== 0 && value !== 1) {
         throw new ValidationError(CHECK_VALUE_MESSAGE);
       }
@@ -1211,7 +1066,6 @@ export function createHabitsService(core: Core): HabitsService {
     stats(ctx, id, query) {
       const row = findHabit(db, ctx.userId, id);
       const habit = toHabit(row);
-      // Fuso e semana pelo cache de preferências (SEG-4-07), sem consulta de fuso extra.
       const calendar = calendarOf(core, ctx.userId);
       const timeZone = calendar.timeZone;
       const weekStartsOn = calendar.weekStartsOn;
@@ -1227,20 +1081,12 @@ export function createHabitsService(core: Core): HabitsService {
         );
       }
 
-      // O calor é sempre 12 meses, terminando no fim da janela (ou em hoje, se ele é futuro).
       const windowTo = query.to < today ? query.to : today;
       const heatFrom = addDays(windowTo, -(HABIT_HEATMAP_DAYS - 1));
-      // As taxas de 2.5 acompanham o **fim da janela pedida** — a tela pede `to = hoje`, então
-      // são a semana, o mês e o ano correntes —, no fuso e no `weekStartsOn` do usuário.
-      // Ancorar no fim da janela deixa a resposta determinística para um recorte passado, e o
-      // calor de 12 meses garante que a leitura principal já cobre o ano dessas taxas.
       const rateTo = windowTo;
       const rateWeekStart = weekOf(rateTo, weekStartsOn).from;
       const rateMonthStart = `${rateTo.slice(0, 7)}-01`;
       const rateYearStart = `${rateTo.slice(0, 4)}-01-01`;
-      // A comparação é o período anterior de mesmo tamanho; ela só existe quando cabe
-      // inteiro depois de `start_day`. Decidir antes da consulta evita ler ~1 100 dias que
-      // seriam descartados (SEG-4-08 e REV-4-08).
       const previousTo = addDays(query.from, -1);
       const previousFrom = addDays(previousTo, -span);
       const comparable = previousFrom >= habit.startDay;
@@ -1252,8 +1098,6 @@ export function createHabitsService(core: Core): HabitsService {
       }
       const queryFrom = first > habit.startDay ? first : habit.startDay;
 
-      // Uma consulta indexada por hábito para a janela pedida, o calor e a comparação (6.4):
-      // o índice único (usuário, hábito, dia) cobre o intervalo.
       const logs: HabitLogLike[] = db
         .select({ day: habitLogs.day, value: habitLogs.value })
         .from(habitLogs)
@@ -1267,14 +1111,8 @@ export function createHabitsService(core: Core): HabitsService {
         )
         .orderBy(asc(habitLogs.day))
         .all();
-      // O mapa é montado **uma** vez e reutilizado por série, taxa, calor e sequência: o
-      // custo é O(dias + registros), não O(baldes × registros) (medição de F3, 4.1).
       const values: HabitDayValues = dayValues(logs);
 
-      // O recorde olha **todo o histórico** (2.5 e REV-4-19). Quando a janela lida já vai de
-      // `start_day` até hoje, o mapa acima cobre o histórico; senão uma segunda consulta —
-      // só os dias **cumpridos**, de `start_day` (com piso, SEG-4-01) a hoje — completa. Dias
-      // abaixo da meta nunca entram na sequência, então não precisam ser lidos.
       const coversHistory = queryFrom <= habit.startDay && windowTo >= today;
       const doneFrom = habit.kind === 'check' ? 1 : habit.target;
       let streakValues: HabitDayValues;
@@ -1341,9 +1179,6 @@ export function createHabitsService(core: Core): HabitsService {
         ? completionRate(habit, values, previousFrom, previousTo, today, weekStartsOn, timeZone)
         : null;
 
-      // Taxas de semana, mês e ano do fim da janela pedida pela regra única (2.5); para a tela,
-      // que consulta até hoje, são as janelas correntes. `completionRate` já exclui dia futuro
-      // e dia anterior a `start_day`.
       const rates = {
         week: completionRate(habit, values, rateWeekStart, rateTo, today, weekStartsOn, timeZone),
         month: completionRate(habit, values, rateMonthStart, rateTo, today, weekStartsOn, timeZone),
@@ -1366,7 +1201,6 @@ export function createHabitsService(core: Core): HabitsService {
   };
 }
 
-/** Valor do dia dentro do contrato: de 0 a 1 000 000, com três casas no máximo. */
 function clampValue(value: number): number {
   if (!Number.isFinite(value) || value <= 0) {
     return 0;

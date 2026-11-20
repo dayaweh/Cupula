@@ -19,14 +19,6 @@ import {
   updateGoalMilestone,
 } from './goals.ts';
 
-/*
- * Cliente de Metas (contrato da fase 4, seções 5.2 e 5.5).
- *
- * Progresso, percentual, ritmo e projeção são do domínio (B1); o que está em teste aqui é o
- * formato de cada chamada, a validação das respostas e o `409` de revisão. O fake devolve
- * valores determinísticos coerentes com o schema, para as telas da D4.
- */
-
 const DAY = '2026-11-13';
 
 function setup(): FakeApi {
@@ -102,7 +94,6 @@ describe('cliente de Metas: consultas', () => {
       { day: '2026-11-01', value: 100 },
       { day: '2026-12-01', value: 90 },
     ]);
-    // Meta de redução anda para baixo: sem velocidade positiva, não há projeção (2.6).
     expect(progress.projection).toBeNull();
     expect(api.callsTo('GET', `/goals/${goal.id}/progress`)).toHaveLength(1);
   });
@@ -172,11 +163,9 @@ describe('cliente de Metas: marcos e registros', () => {
     expect(detail.progress.currentValue).toBe(40);
     expect((await getGoalProgress(goal.id)).currentValue).toBe(40);
 
-    // Um registro de dia anterior não volta a ser o atual (vale o dia mais recente, 2.6).
     const older = await addGoalCheckin(goal.id, { day: '2026-11-10', value: 70 });
     expect((await getGoalProgress(goal.id)).currentValue).toBe(40);
 
-    // No mesmo dia, o último criado manda.
     const sameDay = await addGoalCheckin(goal.id, { day: DAY, value: 55 });
     expect((await getGoalProgress(goal.id)).currentValue).toBe(55);
 

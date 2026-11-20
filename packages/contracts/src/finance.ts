@@ -14,24 +14,6 @@ import {
 } from './common.ts';
 import { rruleInputSchema } from './events.ts';
 
-/**
- * Finanças (contrato da fase 5, seções 2.1 a 2.9, 3.1, 5 e 6).
- *
- * Dinheiro é **inteiro em centavos** (2.1): nenhum schema aceita fração, e o teto de módulo é
- * `MONEY_MAX_CENTS`. Divisão de parcelas, médias e projeções é do domínio, com a regra de
- * arredondamento escrita. Nenhum campo calculado — saldo, dívida, disponível, estado de fatura,
- * progresso de orçamento, `revision` de saída — entra pela porta da frente: a entrada é
- * estrita e o cálculo vive só na saída.
- *
- * Uma conta `credit_card` tem `closingDay` e `dueDay` (1–28, pergunta 3) e limite opcional; o
- * saldo dela é a dívida (negativa). A fatura é identificada pelo mês do vencimento
- * (`AAAA-MM`) e o extrato traz as datas de fechamento e vencimento já calculadas pelo domínio.
- */
-
-// ---------------------------------------------------------------------------------------
-// Listas fechadas (2.2 a 2.5)
-// ---------------------------------------------------------------------------------------
-
 export const FINANCE_ACCOUNT_KINDS = [
   'checking',
   'savings',
@@ -83,10 +65,6 @@ export const FINANCE_DUPLICATE_STATES = ['none', 'certain', 'probable'] as const
 export const financeDuplicateStateSchema = z.enum(FINANCE_DUPLICATE_STATES);
 export type FinanceDuplicateState = z.infer<typeof financeDuplicateStateSchema>;
 
-// ---------------------------------------------------------------------------------------
-// Dinheiro (2.1 e 6.1)
-// ---------------------------------------------------------------------------------------
-
 /**
  * Teto por valor: R$ 999.999.999,99. Somas ficam em `Number.isSafeInteger` e são conferidas
  * pelo domínio; aqui só se recusa o valor isolado fora do teto.
@@ -123,12 +101,6 @@ export const adjustmentCentsSchema = centsSchema.refine(
   'O ajuste precisa ser diferente de zero.',
 );
 
-/**
- * Teto de uma **soma** (2.1 e 6.6): `Number.MAX_SAFE_INTEGER`. Um valor isolado nunca passa
- * de `MONEY_MAX_CENTS`, mas saldo, patrimônio, gasto e total de relatório são agregados
- * (2.2, 2.4, 2.6 e 2.8) e podem somar várias parcelas do teto; a régua deles é o inteiro
- * seguro, nunca o teto por valor — senão o cliente recusaria o corpo inteiro da resposta.
- */
 export const AGGREGATE_MAX_CENTS = Number.MAX_SAFE_INTEGER;
 
 const AGGREGATE_MAX_MESSAGE = 'A soma passou do limite seguro de centavos.';
@@ -145,10 +117,6 @@ export const nonNegativeAggregateCentsSchema = z
   .min(0, 'O valor não pode ser negativo.')
   .max(AGGREGATE_MAX_CENTS, AGGREGATE_MAX_MESSAGE);
 
-// ---------------------------------------------------------------------------------------
-// Texto, ícone e colunas do CSV (2.3, 2.9 e 6.1)
-// ---------------------------------------------------------------------------------------
-
 const revisionSchema = z.int().min(1);
 const positionSchema = z.int().min(0).max(100_000);
 
@@ -156,7 +124,6 @@ const financeAccountNameSchema = singleLineText(LIMITS.financeAccountName);
 const financeCategoryNameSchema = singleLineText(LIMITS.financeCategoryName);
 const financeDescriptionSchema = singleLineText(LIMITS.financeDescription);
 
-/** Nota do lançamento aceita quebras de linha; o resto dos controles é recusado (6.1). */
 function multilineText(max: number) {
   return z
     .string()
@@ -179,16 +146,8 @@ function isEmoji(value: string): boolean {
   return /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(value);
 }
 
-/**
- * Cor inicial de conta e categoria quando a entrada não traz uma (`#RRGGBB`).
- *
- * A cor é **dado** do item, não estilo de tela: o formulário não oferece paleta nesta fase e
- * o servidor grava este tom da área de Finanças. Ficar no contrato evita que o front carregue
- * um literal de cor e permite ao serviço aplicar o mesmo padrão em conta e categoria.
- */
 export const DEFAULT_FINANCE_COLOR = '#7f9c84';
 
-/** Ícone de conta ou categoria: emoji ou nome do design system, nunca URL (6.1). */
 function isFinanceIcon(value: string): boolean {
   if (value.length === 0 || value.length > LIMITS.iconName) {
     return false;
@@ -200,10 +159,8 @@ const financeIconSchema = z
   .string()
   .refine(isFinanceIcon, 'Ícone inválido: use um emoji ou um nome de ícone.');
 
-/** Dia de fechamento e de vencimento do cartão: 1 a 28 (pergunta 3). */
 const statementDaySchema = z.int().min(1).max(28);
 
-/** Índice de coluna do extrato: generoso para planilhas com colunas vazias à esquerda. */
 const csvColumnSchema = z.int().min(0).max(200);
 
 export const FINANCE_CSV_SEPARATORS = [',', ';', '\t'] as const;
@@ -285,10 +242,6 @@ export const financeCsvMappingSchema = z
   });
 export type FinanceCsvMapping = z.infer<typeof financeCsvMappingSchema>;
 
-// ---------------------------------------------------------------------------------------
-// Contas (2.2)
-// ---------------------------------------------------------------------------------------
-
 /** Conta como a API devolve, com o saldo calculado na leitura. */
 export const financeAccountSchema = z.object({
   id: idSchema,
@@ -347,10 +300,6 @@ function isFilled(value: unknown): boolean {
   return value !== undefined && value !== null;
 }
 
-/**
- * Regras cruzadas da conta (2.2 e 2.4). Na criação o tipo inteiro é conhecido; na edição só o
- * que veio no patch é conferido, e a coerência com o que já está gravado fica com o serviço.
- */
 function accountIssues(value: AccountCrossFields, creating: boolean): string[] {
   const issues: string[] = [];
 
@@ -460,10 +409,6 @@ export const financeAccountOrderInputSchema = z.strictObject({
 });
 export type FinanceAccountOrderInput = z.infer<typeof financeAccountOrderInputSchema>;
 
-// ---------------------------------------------------------------------------------------
-// Categorias (2.3)
-// ---------------------------------------------------------------------------------------
-
 /** Categoria filha, sem netos: a árvore tem só um nível (2.3). */
 export const financeCategoryChildSchema = z.strictObject({
   id: idSchema,
@@ -534,10 +479,6 @@ export const financeCategoryOrderInputSchema = z.strictObject({
 });
 export type FinanceCategoryOrderInput = z.infer<typeof financeCategoryOrderInputSchema>;
 
-// ---------------------------------------------------------------------------------------
-// Lançamentos (2.3)
-// ---------------------------------------------------------------------------------------
-
 /** Lançamento como a API devolve. */
 export const financeTransactionSchema = z.object({
   id: idSchema,
@@ -591,7 +532,6 @@ export const financeTransactionListSchema = pageSchema(financeTransactionSchema)
 });
 export type FinanceTransactionList = z.infer<typeof financeTransactionListSchema>;
 
-/** Campos de filtro comuns à lista e à exportação CSV (5 e 2.9). */
 const transactionFilterFields = {
   from: daySchema,
   to: daySchema,
@@ -639,11 +579,6 @@ interface TransactionCrossFields {
   readonly installmentCount?: number | null | undefined;
 }
 
-/**
- * Regras cruzadas do lançamento (2.3 e 2.4). Na edição só o que veio no patch é conferido; a
- * coerência com o que está gravado — inclusive se a conta é cartão para aceitar parcelas — é
- * do serviço, que lê a linha inteira.
- */
 function transactionIssues(value: TransactionCrossFields, creating: boolean): string[] {
   const issues: string[] = [];
 
@@ -760,10 +695,6 @@ export const financeTransactionClearInputSchema = z.strictObject({
 });
 export type FinanceTransactionClearInput = z.infer<typeof financeTransactionClearInputSchema>;
 
-// ---------------------------------------------------------------------------------------
-// Cartão de crédito (2.4)
-// ---------------------------------------------------------------------------------------
-
 /** Item da fatura: a compra, a parcela e a categoria agrupada. */
 export const financeStatementItemSchema = z.object({
   transactionId: idSchema,
@@ -851,10 +782,6 @@ export const financeStatementPaymentResultSchema = z.object({
 });
 export type FinanceStatementPaymentResult = z.infer<typeof financeStatementPaymentResultSchema>;
 
-// ---------------------------------------------------------------------------------------
-// Recorrências e assinaturas (2.5)
-// ---------------------------------------------------------------------------------------
-
 /** Quantas próximas ocorrências o detalhe da recorrência traz (2.5). */
 export const FINANCE_NEXT_OCCURRENCES = 12;
 
@@ -862,17 +789,11 @@ export const FINANCE_NEXT_OCCURRENCES = 12;
 export const FINANCE_REMIND_DAYS_DEFAULT = 2;
 const FINANCE_REMIND_DAYS_MAX = 30;
 
-/**
- * Regra da recorrência financeira: a gramática da fase 2, restrita a `WEEKLY`, `MONTHLY` e
- * `YEARLY` (2.5). Nada de motor novo; o domínio expande com `expandSeries`. Exportada para a
- * importação de backup validar o `rrule` com a **mesma** regra da API (SEG-5-04).
- */
 export const financeRruleSchema = rruleInputSchema.refine(
   (value) => /(?:^|;)FREQ=(?:WEEKLY|MONTHLY|YEARLY)(?:;|$)/.test(value),
   'A recorrência financeira só aceita FREQ WEEKLY, MONTHLY ou YEARLY.',
 );
 
-/** Primeiro dia da série, com o mesmo piso dos hábitos e metas (SEG-4-01). */
 const recurrenceStartDaySchema = daySchema.refine(
   (day) => day >= MIN_START_DAY,
   `O início da recorrência não pode ser anterior a ${MIN_START_DAY}.`,
@@ -949,7 +870,6 @@ export const financeRecurrenceCreateInputSchema = z
     note: financeNoteSchema.nullable().optional(),
     paymentMethod: financePaymentMethodSchema.nullable().optional(),
     rrule: financeRruleSchema,
-    /** Primeiro dia da série; tem o mesmo piso dos hábitos e metas (SEG-4-01). */
     startDay: recurrenceStartDaySchema,
     endDay: daySchema.nullable().optional(),
     remindDaysBefore: z
@@ -1022,10 +942,6 @@ export const financeSubscriptionsSchema = z.object({
 });
 export type FinanceSubscriptions = z.infer<typeof financeSubscriptionsSchema>;
 
-// ---------------------------------------------------------------------------------------
-// Orçamento mensal (2.6)
-// ---------------------------------------------------------------------------------------
-
 /** Limiar de alerta cruzado no mês; nulo abaixo de 80 % (2.6). */
 export const FINANCE_BUDGET_THRESHOLDS = [80, 100] as const;
 export const financeBudgetThresholdSchema = z.union([z.literal(80), z.literal(100)]);
@@ -1069,10 +985,6 @@ export const financeBudgetMonthInputSchema = z.strictObject({
 });
 export type FinanceBudgetMonthInput = z.infer<typeof financeBudgetMonthInputSchema>;
 
-// ---------------------------------------------------------------------------------------
-// Painéis (2.8)
-// ---------------------------------------------------------------------------------------
-
 function monthIndex(month: string): number {
   return Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1;
 }
@@ -1112,12 +1024,6 @@ export const financeCategoriesReportSchema = z.object({
 });
 export type FinanceCategoriesReport = z.infer<typeof financeCategoriesReportSchema>;
 
-/**
- * `GET /finance/reports/income-expense`: receita × despesa, últimos 12 meses (2.8).
- *
- * `months` chega como **texto** na query (`?months=6`); a coerção é do contrato, com os
- * mesmos limites de antes, para a rota não duplicar a regra (REV-5-20).
- */
 export const financeIncomeExpenseQuerySchema = z.strictObject({
   months: z.coerce.number().int().min(1).max(12).default(12),
 });
@@ -1194,10 +1100,6 @@ export const financeMonthProjectionSchema = z.object({
 });
 export type FinanceMonthProjection = z.infer<typeof financeMonthProjectionSchema>;
 
-/**
- * `GET /finance/reports/top-expenses?from=&to=&limit=`: até 10 maiores despesas (2.8).
- * `limit` chega como texto na query; a coerção e o teto são do contrato (REV-5-20).
- */
 export const financeTopExpensesQuerySchema = z
   .strictObject({
     from: daySchema,
@@ -1313,10 +1215,6 @@ export const financeOverviewSchema = z.object({
   statements: z.array(financeOverviewStatementSchema).max(FINANCE_OVERVIEW_STATEMENTS),
 });
 export type FinanceOverview = z.infer<typeof financeOverviewSchema>;
-
-// ---------------------------------------------------------------------------------------
-// Respostas de exclusão (5)
-// ---------------------------------------------------------------------------------------
 
 /** Resposta das rotas de exclusão de conta, categoria, lançamento e recorrência. */
 export const financeDeleteResultSchema = z.object({ ok: z.literal(true) });

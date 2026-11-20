@@ -13,16 +13,6 @@ import {
 } from '../test-helpers.ts';
 import type { Signed } from '../test-helpers.ts';
 
-/**
- * Testes HTTP de eventos (contrato da fase 2, seções 2.1, 2.2, 2.8, 2.10, 4.3, 5.2, 6.6 e
- * 9.3 C1).
- *
- * O foco é o que só a rota prova: criação de série, faixa da lista, janela do detalhe,
- * `409` com `details.currentRevision`, os três escopos (`this`, `following`, `all`), o
- * "duplicar este", os lembretes e a nota, `S9` (ocorrência fora da regra é `400` e não cria
- * exceção órfã) e `S6` (calendário, evento e página de outra conta são `404`).
- */
-
 afterEach(cleanup);
 
 const MISSING_ID = '01234567-89ab-7def-8123-456789abcdef';
@@ -113,7 +103,6 @@ describe('eventos: criação, lista e detalhe', () => {
     );
     expect(list.map((item) => item.id)).toEqual([created.id]);
 
-    // Fora da faixa, a lista não traz nada.
     expect(
       await readItems(
         await call(
@@ -141,7 +130,6 @@ describe('eventos: criação, lista e detalhe', () => {
       startDate: '2026-11-20',
       endDate: '2026-11-21',
     });
-    // 2026-11-20 00:00 em São Paulo (UTC−3).
     expect(created).toMatchObject({
       allDay: true,
       startDate: '2026-11-20',
@@ -149,7 +137,6 @@ describe('eventos: criação, lista e detalhe', () => {
       startAt: Date.UTC(2026, 10, 20, 3),
       endAt: Date.UTC(2026, 10, 22, 3),
     });
-    // Dia inteiro com instantes é recusado (2.2).
     const invalid = await call(signed.app, `${API}/events`, {
       cookie: signed.cookie,
       json: {
@@ -187,7 +174,6 @@ describe('eventos: criação, lista e detalhe', () => {
       });
       expect(response.status).toBe(400);
     }
-    // Calendário que não existe nesta conta é 404 (6.6).
     const missingCalendar = await call(signed.app, `${API}/events`, {
       cookie: signed.cookie,
       json: { ...base, calendarId: MISSING_ID },
@@ -230,7 +216,6 @@ describe('eventos: criação, lista e detalhe', () => {
     );
     expect(ofWork.map((item) => item.title)).toEqual(['Trabalho']);
 
-    // Cursor: a segunda página continua de onde a primeira parou.
     const page1 = await readJson(
       await call(signed.app, `${API}/events?${range}&calendarId=${pessoal}&limit=1`, {
         cookie: signed.cookie,
@@ -250,7 +235,6 @@ describe('eventos: criação, lista e detalhe', () => {
     expect(page2Items.map((item) => item.id)).toEqual([second.id]);
     expect(page2.nextCursor).toBeNull();
 
-    // Faixa invertida ou ausente é 400 (o serviço confere a janela).
     expect(
       (await call(signed.app, `${API}/events?from=${base}&to=${base}`, { cookie: signed.cookie }))
         .status,
@@ -357,7 +341,6 @@ describe('eventos: revisão e escopos', () => {
       rrule: 'FREQ=WEEKLY;BYDAY=FR',
     });
     const id = text(created.id);
-    // Uma segunda-feira não pertence à regra (sextas).
     const orphan = startAt + 3 * 24 * HOUR;
 
     for (const body of [
@@ -375,7 +358,6 @@ describe('eventos: revisão e escopos', () => {
       await call(signed.app, `${API}/events/${id}`, { cookie: signed.cookie }),
     );
     expect(detail.exceptions).toEqual([]);
-    // A revisão não subiu: nada foi gravado.
     expect(detail.revision).toBe(1);
   });
 
@@ -390,8 +372,6 @@ describe('eventos: revisão e escopos', () => {
       rrule: 'FREQ=DAILY',
     });
     const id = text(created.id);
-    // O maior instante aceito por `timestampSchema`: o horizonte de 50 anos do expansor
-    // estouraria o `Date`. A rota responde 400, com o código do contrato.
     const response = await call(
       signed.app,
       `${API}/events/${id}?scope=this&occurrence=8640000000000000`,
@@ -400,7 +380,6 @@ describe('eventos: revisão e escopos', () => {
     expect(response.status).toBe(400);
     expect((await readError(response)).code).toBe('validation_error');
 
-    // E a série continua intacta.
     const detail = await readJson(
       await call(signed.app, `${API}/events/${id}`, { cookie: signed.cookie }),
     );
@@ -427,7 +406,6 @@ describe('eventos: revisão e escopos', () => {
     });
     expect(onlyThis.status).toBe(200);
 
-    // "Todos" altera a série e mantém a ocorrência alterada (2.10).
     const all = await call(signed.app, `${API}/events/${id}`, {
       method: 'PATCH',
       cookie: signed.cookie,
@@ -440,7 +418,6 @@ describe('eventos: revisão e escopos', () => {
     expect(detail).toMatchObject({ title: 'Todas as ocorrências', revision: 3 });
     expect(detail.exceptions).toMatchObject([{ recurrenceAt: occurrence, title: 'Só esta' }]);
 
-    // A janela do detalhe é a mesma de 62 dias; uma ponta só também é recusada.
     expect(
       (
         await call(signed.app, `${API}/events/${id}?from=${startAt}&to=${startAt + 63 * DAY}`, {
@@ -476,7 +453,6 @@ describe('eventos: revisão e escopos', () => {
     const firstOccurrence = startAt + DAY;
     const cut = startAt + 2 * DAY;
 
-    // "Só este": exceção cancelada, série intacta.
     const onlyThis = await call(
       signed.app,
       `${API}/events/${id}?scope=this&occurrence=${firstOccurrence}`,
@@ -489,7 +465,6 @@ describe('eventos: revisão e escopos', () => {
     );
     expect(detail.exceptions).toMatchObject([{ recurrenceAt: firstOccurrence, kind: 'cancelled' }]);
 
-    // "Este e os próximos": divide a série e a parte nova nasce excluída (2.10).
     const following = await call(
       signed.app,
       `${API}/events/${id}?scope=following&occurrence=${cut}`,
@@ -512,7 +487,6 @@ describe('eventos: revisão e escopos', () => {
     expect(text(detail.rrule)).toContain('UNTIL');
     expect(detail.exceptions).toMatchObject([{ recurrenceAt: firstOccurrence }]);
 
-    // "Todos": a série inteira sai, e a lista da faixa fica vazia.
     const all = await call(signed.app, `${API}/events/${id}?scope=all`, {
       method: 'DELETE',
       cookie: signed.cookie,
@@ -575,7 +549,6 @@ describe('eventos: revisão e escopos', () => {
     });
     expect(reminders.status).toBe(200);
     expect(await readJson(reminders)).toMatchObject({ reminderMinutes: [10, 60] });
-    // Mais de três offsets é recusado.
     expect(
       (
         await call(signed.app, `${API}/events/${id}/reminders`, {
@@ -600,7 +573,6 @@ describe('eventos: revisão e escopos', () => {
     expect(linked.status).toBe(200);
     expect(await readJson(linked)).toMatchObject({ pageId });
 
-    // Apagar "só este" sem a ocorrência é recusado pelo schema.
     const missingOccurrence = await call(signed.app, `${API}/events/${id}?scope=this`, {
       method: 'DELETE',
       cookie: signed.cookie,

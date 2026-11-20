@@ -59,10 +59,6 @@ import {
   reminderSchema,
 } from './index.ts';
 
-/* ------------------------------------------------------------------------------------------------
- * Construtores determinísticos. Os `blockId`s saem de um contador, como em `notes-doc.test.ts`.
- * ---------------------------------------------------------------------------------------------- */
-
 const ID = '01938f3e-7b2a-7c41-9d3e-5a1b2c3d4e5f';
 const OTHER_ID = '01938f3e-7b2a-7c41-9d3e-5a1b2c3d4e60';
 const NOW = 1_760_000_000_000;
@@ -163,10 +159,6 @@ function graphNode(index: number): JsonObject {
   return { id: ID, title: `Nota ${index}`, icon: null };
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Existência e forma dos schemas da seção 5.6
- * ---------------------------------------------------------------------------------------------- */
-
 describe('páginas: schemas da seção 5.1', () => {
   it('aceita um resumo e um detalhe válidos', () => {
     expect(pageSummarySchema.safeParse(summary()).success).toBe(true);
@@ -178,7 +170,6 @@ describe('páginas: schemas da seção 5.1', () => {
     const parsed = pageDetailSchema.parse({ ...details(), cupolaId: OTHER_ID, myRole: 'editor' });
     expect(parsed.cupolaId).toBe(OTHER_ID);
     expect(parsed.myRole).toBe('editor');
-    // Página pessoal: cúpula nula e papel nulo.
     const personal = pageDetailSchema.parse(details());
     expect(personal.cupolaId).toBeNull();
     expect(personal.myRole).toBeNull();
@@ -212,7 +203,6 @@ describe('páginas: schemas da seção 5.1', () => {
 
   it('o painel attached devolve o projeto ligado, nulo fora da nota de projeto (4.5)', () => {
     const base = { tasks: [], events: [], reminders: [] };
-    // Resposta antiga (fase 1 a 5) continua válida: o campo nasce nulo.
     expect(pageAttachedSchema.parse(base).project).toBeNull();
 
     const project = { id: ID, cupolaId: OTHER_ID, name: 'Reforma da cozinha', palette: 'blue' };
@@ -286,7 +276,6 @@ describe('conteúdo e revisão otimista', () => {
       attrs: { version: 1 },
       content: [{ type: 'script', attrs: { blockId: ID } }],
     };
-    // O schema de entrada (cliente) continua fechado; o da rota só confere a forma externa.
     expect(pageContentInputSchema.safeParse({ baseRevision: 1, doc: invalidDoc }).success).toBe(
       false,
     );
@@ -370,7 +359,6 @@ describe('versões: schemas da seção 5.2', () => {
         partial: true,
       }).success,
     ).toBe(true);
-    // Os dois avisos são obrigatórios e booleanos.
     expect(pageVersionRestoreResultSchema.safeParse(details()).success).toBe(false);
     expect(
       pageVersionRestoreResultSchema.safeParse({
@@ -452,7 +440,6 @@ describe('vínculos, backlinks e grafo', () => {
     expect(pageLinkTargetQuerySchema.safeParse({ q: 'a'.repeat(121) }).success).toBe(false);
     expect(pageLinkTargetQuerySchema.safeParse({ q: '' }).success).toBe(false);
     expect(pageLinkTargetQuerySchema.safeParse({ q: 'x', limit: 5 }).success).toBe(false);
-    // Fase 6 (4.5 e 5.5): a nota de cúpula pede o autocomplete dentro da própria cúpula.
     expect(pageLinkTargetQuerySchema.parse({ q: '  nota  ', cupolaId: OTHER_ID }).cupolaId).toBe(
       OTHER_ID,
     );
@@ -477,10 +464,8 @@ describe('links e lembretes: mudanças compatíveis da seção 5.5', () => {
       updatedAt: NOW,
     };
     expect(linkReadSchema.safeParse({ ...base, targetTitleKey: 'nota futura' }).success).toBe(true);
-    // Resposta antiga, sem a coluna preenchida, continua válida.
     expect(linkReadSchema.safeParse(base).success).toBe(true);
     expect(linkListSchema.safeParse({ items: [base], nextCursor: null }).success).toBe(true);
-    // A leitura aceita o alvo pendente; a criação continua exigindo alvo resolvido.
     expect(linkSchema.safeParse(base).success).toBe(true);
     expect(
       linkCreateInputSchema.safeParse({
@@ -715,11 +700,6 @@ describe('modelos: schemas da seção 5.4', () => {
     );
   });
 });
-
-/* ------------------------------------------------------------------------------------------------
- * Testes de contrato pedidos pela A3: extras, fileId, blockId, templateRef, baseRevision,
- * paginação e limites da 6.4.
- * ---------------------------------------------------------------------------------------------- */
 
 describe('documento dentro do contrato de páginas', () => {
   it('recusa fileId malformado no bloco de imagem', () => {

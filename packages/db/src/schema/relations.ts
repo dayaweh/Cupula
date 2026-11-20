@@ -11,10 +11,7 @@ export const links = sqliteTable(
     sourceType: text('source_type').notNull(),
     sourceId: text('source_id').notNull(),
     targetType: text('target_type').notNull(),
-    // Nulo = referência `[[ ]]` pendente: o alvo ainda não existe ou o título é ambíguo.
     targetId: text('target_id'),
-    // Título normalizado guardado enquanto o alvo está pendente; resolver depois é um
-    // `UPDATE` indexado pelo título, sem varrer as notas.
     targetTitleKey: text('target_title_key'),
     relation: text('relation').notNull(),
     metaJson: text('meta_json', { mode: 'json' }).$type<JsonObject>(),
@@ -26,7 +23,6 @@ export const links = sqliteTable(
       .on(t.userId, t.sourceType, t.sourceId, t.targetType, t.targetId, t.relation)
       .where(notDeletedSql),
     index('links_target_idx').on(t.userId, t.targetType, t.targetId),
-    // Pendentes: o mesmo título normalizado só aparece uma vez por origem e relação.
     uniqueIndex('links_pending_uq')
       .on(t.userId, t.sourceType, t.sourceId, t.relation, t.targetTitleKey)
       .where(sql`"target_id" is null and "deleted_at" is null`),
@@ -58,7 +54,6 @@ export const taggings = sqliteTable(
     entityId: text('entity_id').notNull(),
   },
   (t) => [
-    // A mesma tag só entra uma vez em cada entidade.
     uniqueIndex('taggings_tag_entity_uq')
       .on(t.userId, t.tagId, t.entityType, t.entityId)
       .where(notDeletedSql),

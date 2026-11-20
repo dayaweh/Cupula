@@ -9,13 +9,6 @@ import { describe, expect, it } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { ProjectsBoardPage } from './board.tsx';
 
-/*
- * Diálogo de projeto (contrato da fase 6, seções 2.2, 7.2 e 7.3), contra a fake-api.
- *
- * Cria pelo botão do quadro e pelo atalho N, valida nome e ordem das datas, edita pelo menu do
- * card e liga uma nota pessoal sem subpáginas. O card aparece na coluna do status escolhido.
- */
-
 function renderBoard(api: FakeApi, entry = '/projetos') {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: 0 }, mutations: { retry: false } },

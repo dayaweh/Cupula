@@ -25,19 +25,6 @@ import { useId, useState, type RefObject } from 'react';
 import { describeError } from '../../api/feedback.ts';
 import { LoadError, LoadingRows } from '../query-state.tsx';
 
-/*
- * Escolha dos calendários do Google (contrato da fase 3, seções 2.9, 7.2, 7.3 e 7.5).
- *
- * A lista é a viva da conta, com `Checkbox` por calendário e a paleta da Cúpula em cada um —
- * nunca `#RRGGBB` do Google. Calendário compartilhado aparece desabilitado, com o motivo
- * escrito (o escopo mínimo só alcança calendário em que você é dono, 2.1).
- *
- * O envio é a lista **inteira**, como `PUT /calendars/order`: os calendários não marcados
- * também vão, para o servidor saber o que parar de sincronizar. O diálogo vira folha inferior
- * no celular (`max-sm:self-end`) e a lista rola dentro de si, com o foco preso pelo Radix.
- */
-
-/** Paleta do contrato → área do design system cujos tokens carregam a cor (2.3 da fase 2). */
 export const PALETTE_AREA: Readonly<Record<CalendarPalette, AreaId>> = {
   blue: 'calendar',
   amber: 'notes',
@@ -49,7 +36,6 @@ export const PALETTE_AREA: Readonly<Record<CalendarPalette, AreaId>> = {
   magenta: 'dreams',
 };
 
-/** Nome de cada paleta, os mesmos rótulos da barra lateral do calendário. */
 export const PALETTE_LABEL_KEY = {
   blue: 'calendar.shell.palettes.blue',
   amber: 'calendar.shell.palettes.amber',
@@ -77,9 +63,7 @@ export interface GoogleCalendarPickerProps {
   readonly loading: boolean;
   readonly error: unknown;
   readonly onRetry: () => void;
-  /** Recebe a lista completa; rejeita quando o servidor recusa (o diálogo continua aberto). */
   readonly onSave: (items: GoogleCalendarChoice[]) => Promise<void>;
-  /** Botão que abriu o diálogo: recebe o foco de volta ao fechar (7.5). */
   readonly returnFocusTo?: RefObject<HTMLElement | null>;
 }
 
@@ -116,7 +100,6 @@ export function GoogleCalendarPicker({
 
   const selectedCount = calendars.filter((calendar) => choiceOf(calendar).isSelected).length;
 
-  /** Lista inteira, com `palette` só nos escolhidos (nos outros ela fica como está). */
   const choices = (): GoogleCalendarChoice[] =>
     calendars.map((calendar): GoogleCalendarChoice => {
       const choice = choiceOf(calendar);

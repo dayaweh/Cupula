@@ -78,42 +78,15 @@ import {
 } from './task-blocks.ts';
 import { createTagsService } from './tags.ts';
 
-/**
- * `TasksService` (contrato da fase 2, seções 2.4, 2.8, 2.9, 2.13, 4.4 e 6.4).
- *
- * Decisões que valem para o arquivo inteiro:
- *
- * - Tarefa é tabela própria, com recorrência **rolante**: concluir grava uma linha em
- *   `task_completions` e, se houver `rrule`, a data anda para a próxima ocorrência a partir
- *   de agora, mantendo o status aberto. Sem `rrule`, concluir fecha a tarefa (2.4).
- * - Toda escrita confere `baseRevision` e incrementa `revision` (2.8). `PUT /tasks/:id/page`
- *   é a única sem revisão na entrada, porque o contrato da 5.3 não a pede; ela ainda assim
- *   incrementa, e o detalhe devolvido traz a revisão nova.
- * - Toda escrita passa por `Core.mutate`, com o retrato genérico da linha (2.9). A exceção é
- *   `move`: reordenar mexe na posição dos irmãos, então usa o manipulador `task_move`, com o
- *   mesmo desenho de `page_move` (retrato da ordem inteira, não só da tarefa movida).
- * - As quatro listas de pendência (Hoje, Próximos, Atrasadas, Sem data) excluem subtarefas e
- *   tarefas que não estão abertas. `all` mostra todas as tarefas vivas, com qualquer status, e
- *   também deixa as subtarefas fora porque elas se leem pelo `parentId` (o detalhe do pai já as
- *   devolve). Assim nenhuma tarefa aparece duas vezes na mesma lista.
- * - "Hoje", "atrasada" e "próxima" são calculados no fuso do usuário (`users.timezone`), com
- *   `calendar-time.ts`; `due_date` é o dia inteiro e `due_at` é o instante com hora.
- */
-
-/** Teto de tarefas vivas por usuário (seção 6.4). */
 const MAX_TASKS_PER_USER = LIMITS.tasks;
 
-/** Teto de subtarefas por tarefa (seção 6.4). */
 const MAX_SUBTASKS = LIMITS.subtasksPerTask;
 
-/** Teto de tarefas de primeiro nível por projeto (fase 6, 6.5). */
 const MAX_PROJECT_TASKS = LIMITS.projectTasks;
 const PROJECT_LIMIT_MESSAGE = `Um projeto tem no máximo ${String(LIMITS.projectTasks)} tarefas.`;
 
-/** Chave de ordenação das tarefas sem data: ficam no fim de `all` e de `no_date`. */
 const UNDATED_DUE_KEY = TASK_UNDATED_DUE_KEY;
 
-/** Teto de cada bloco de `GET /tasks/today` (5.3). */
 const TODAY_BLOCK_LIMIT = 50;
 
 const MISSING_MESSAGE = 'Tarefa não encontrada.';
@@ -124,26 +97,14 @@ const SUBTASK_PROJECT_MESSAGE = 'Uma subtarefa não entra em projeto.';
 const MILESTONE_WITHOUT_PROJECT_MESSAGE = 'Marco só existe com projeto.';
 const DESTINATION_OWNER_MESSAGE = 'O dono da tarefa não participa da cúpula de destino.';
 
-/** Tipo de atividade da reordenação, sem tabela própria (padrão de `page_move`, 2.9). */
 export const TASK_MOVE_TYPE = 'task_move';
 
-/** Duração fictícia de uma ocorrência com hora: `nextAfter` só usa o início. */
 const MINUTE_MS = 60_000;
 
-/* ------------------------------------------------------------------------------------------------
- * Utilidades de leitura
- * ---------------------------------------------------------------------------------------------- */
-
-/** Linha viva por id, sem filtrar dono: o acesso é resolvido pelo projeto (6.2). */
 function taskRowAnyOwner(db: CupulaDatabase, id: string): TaskRow | undefined {
   return db.select().from(tasks).where(eq(tasks.id, id)).get();
 }
 
-/**
- * Grupo de irmãos da ordem (2.6): `(parent_id, project_id, milestone_id)`. Tarefa avulsa e
- * subtarefa continuam no grupo antigo, que é do dono; a tarefa de projeto ordena entre todos
- * os membros do projeto, então o grupo não filtra `user_id`.
- */
 export interface TaskGroup {
   readonly parentId: string | null;
   readonly projectId: string | null;
@@ -166,7 +127,6 @@ function sameGroup(left: TaskGroup, right: TaskGroup): boolean {
   );
 }
 
-/** Condição do grupo: avulsa/subtarefa é do dono; projeto é do projeto (2.6). */
 function groupCondition(group: TaskGroup, userId: string): readonly SQL[] {
   const conditions: SQL[] = [
     group.parentId === null ? isNull(tasks.parentId) : eq(tasks.parentId, group.parentId),
@@ -181,7 +141,6 @@ function groupCondition(group: TaskGroup, userId: string): readonly SQL[] {
   return conditions;
 }
 
-/** Irmãos vivos em ordem de `position`; o id desempata posições repetidas. */
 function siblingRows(
   db: CupulaDatabase,
   userId: string,
@@ -202,7 +161,6 @@ function siblingRows(
     .all();
 }
 
-/** Fecha o buraco da ordem depois que uma tarefa saiu do grupo (2.6). */
 function closeGap(
   db: CupulaDatabase,
   userId: string,
@@ -224,11 +182,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/**
- * Mapeador único de tarefa para o resumo do contrato (REV-2-19): a lista de tarefas e o
- * painel "itens desta nota" (`pages.ts`) usam este, então um campo novo no `TaskSummary`
- * não exige duas edições.
- */
 export function toTaskSummary(row: TaskRow): TaskSummary {
   return {
     id: row.id,
@@ -265,14 +218,6 @@ function priorityWeight(priority: TaskPriority): number {
   }
 }
 
-/**
- * Chave de ordenação: `due_at`, ou a meia-noite UTC do `due_date` (que é só ordem, não
- * conversão de fuso — a comparação com o dia local é feita em coluna separada), ou o
- * sentinela das tarefas sem data.
- *
- * O valor vai para a coluna `due_key` na escrita (REV-2-05): a lista ordena e pagina por
- * coluna simples, coberta pelo índice `tasks_order_idx`, sem B-tree temporária.
- */
 function dueKeyOf(dueAt: number | null, dueDate: string | null): number {
   if (dueAt !== null) {
     return dueAt;
@@ -284,15 +229,6 @@ function dueKeyOf(dueAt: number | null, dueDate: string | null): number {
   return UNDATED_DUE_KEY;
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Cursor próprio (due, prioridade, position, id)
- * ---------------------------------------------------------------------------------------------- */
-
-/**
- * Cursor da lista. A ordem é `(due, prioridade desc, position, id)`, então a chave tem quatro
- * campos. `core.encodeCursor` só carrega um número e um id; aqui a paginação é da tarefa, e
- * compor a chave inteira evita página repetida ou saltada quando duas tarefas têm o mesmo dia.
- */
 interface TaskCursor {
   readonly due: number;
   readonly priority: number;
@@ -332,12 +268,10 @@ function afterTaskCursor(cursor: TaskCursor): SQL {
     or (${tasks.dueKey} = ${cursor.due} and ${tasks.priorityRank} = ${cursor.priority} and ${tasks.position} = ${cursor.position} and ${tasks.id} > ${cursor.id}))`;
 }
 
-/** Ordem da lista (5.3) numa chave só — a mesma do índice `tasks_order_idx`. */
 function taskOrder(): SQL[] {
   return [asc(tasks.dueKey), desc(tasks.priorityRank), asc(tasks.position), asc(tasks.id)];
 }
 
-/** Condição de cada visão da lista (5.3), com o dia local do usuário já resolvido. */
 function viewConditionFor(
   view: TaskView,
   day: string,
@@ -367,10 +301,6 @@ function viewConditionFor(
   }
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Validações de entrada
- * ---------------------------------------------------------------------------------------------- */
-
 function assertDuePair(dueAt: number | null, dueDate: string | null): void {
   if (dueAt !== null && dueDate !== null) {
     throw new ValidationError('Informe o prazo com hora ou o dia, não os dois.');
@@ -379,20 +309,14 @@ function assertDuePair(dueAt: number | null, dueDate: string | null): void {
     throw new ValidationError('Prazo inválido.');
   }
   if (dueDate !== null) {
-    // `parseDay` recusa dia inexistente, como o schema do contrato.
     parseDay(dueDate);
   }
 }
 
-/** `AAAA-MM-DD` no fuso do usuário; o padrão é hoje. */
 function dayInUse(now: number, timeZone: string, date: string | undefined): string {
   return date ?? formatDay(now, timeZone);
 }
 
-/**
- * Deslocamento do lembrete da tarefa (2.11): inteiro de 0 a 10 080 minutos, ou nulo.
- * O contrato já valida; o serviço é a última linha antes do banco.
- */
 function assertReminderOffset(value: number | null): number | null {
   if (value === null) {
     return null;
@@ -403,11 +327,6 @@ function assertReminderOffset(value: number | null): number | null {
   return value;
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Documento da nota (item de checklist)
- * ---------------------------------------------------------------------------------------------- */
-
-/** O bloco existe no documento? O documento já foi validado na escrita da nota (fase 1). */
 function documentHasBlock(value: unknown, blockId: string): boolean {
   if (Array.isArray(value)) {
     return value.some((item) => documentHasBlock(item, blockId));
@@ -422,13 +341,8 @@ function documentHasBlock(value: unknown, blockId: string): boolean {
   return Object.values(value).some((item) => documentHasBlock(item, blockId));
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Retrato de reordenação e desfazer (padrão de `page_move`, 2.9)
- * ---------------------------------------------------------------------------------------------- */
-
 export interface TaskMoveSnapshot {
   readonly taskId: string;
-  /** Grupo da tarefa no momento do retrato; o `before` do histórico é o grupo de origem. */
   readonly group: TaskGroup;
   readonly siblings: readonly { readonly id: string; readonly position: number }[];
 }
@@ -499,13 +413,6 @@ function taskMoveSnapshot(db: CupulaDatabase, _userId: string, taskId: string): 
   };
 }
 
-/**
- * Desfazer de reordenar: devolve a posição de todos os irmãos. Registrar só a posição da
- * tarefa movida deixaria duas tarefas com a mesma posição (REV do padrão `page_move`).
- *
- * Quando o gesto trocou de marco/projeto, o retrato guarda o grupo de origem; o desfazer
- * devolve a tarefa a ele e fecha o buraco no grupo de destino antes de sair (2.6).
- */
 export const taskMoveUndo: UndoHandler = {
   type: TASK_MOVE_TYPE,
   snapshot(db, userId, entityId) {
@@ -518,7 +425,6 @@ export const taskMoveUndo: UndoHandler = {
     }
     const current = taskRowAnyOwner(db, taskId);
     if (current !== undefined && current.deletedAt === null) {
-      // Antes de sair do grupo de destino, fecha o buraco que a tarefa deixaria nele.
       closeGap(db, userId, taskGroupOf(current), taskId, now);
     }
     const siblings = readSiblings(snapshot);
@@ -543,25 +449,14 @@ export const taskMoveUndo: UndoHandler = {
   },
 };
 
-/* ------------------------------------------------------------------------------------------------
- * Exclusão com subtarefas e desfazer (REV-2-04)
- * ---------------------------------------------------------------------------------------------- */
-
-/** Tipo de atividade da exclusão de tarefa: o retrato leva pai **e** filhas. */
 export const TASK_DELETE_TYPE = 'task_delete';
 
 interface TaskDeleteSnapshot {
   readonly taskId: string;
   readonly childIds: readonly string[];
-  /** Blocos de tempo ligados à tarefa e às subtarefas (2.7); voltam no desfazer. */
   readonly blockIds: readonly string[];
 }
 
-/**
- * Retrato da exclusão: a tarefa, as subtarefas e os blocos que caem junto. As filhas e os
- * blocos são lidos inclusive já excluídos, para o retrato ser o **mesmo** antes e depois da
- * escrita (é o que o desfazer compara) e para o desfazer saber quem ressuscitar.
- */
 function taskDeleteSnapshot(
   db: CupulaDatabase,
   _userId: string,
@@ -607,12 +502,6 @@ function readDeleteSnapshot(snapshot: JsonObject): TaskDeleteSnapshot {
   };
 }
 
-/**
- * Desfazer da exclusão devolve a tarefa **e as subtarefas**: sem isso a filha continuaria
- * excluída e invisível (as listas só mostram primeiro nível), e a pessoa acharia que
- * restaurou tudo (REV-2-04). Os blocos ligados voltam junto (2.7). O `resync` repõe pai,
- * filhas e blocos no índice de busca.
- */
 export const taskDeleteUndo: UndoHandler = {
   type: TASK_DELETE_TYPE,
   snapshot(db, userId, entityId) {
@@ -656,52 +545,35 @@ export const taskDeleteUndo: UndoHandler = {
   },
 };
 
-/* ------------------------------------------------------------------------------------------------
- * Serviço
- * ---------------------------------------------------------------------------------------------- */
-
-/** `GET /tasks/today`: o dia pedido (padrão hoje) no fuso do usuário. */
 export interface TaskTodayQuery {
   readonly date?: string;
 }
 
 export interface TasksService {
-  /** `GET /tasks`: view, filtros e cursor (5.3). */
   list(ctx: Ctx, query: TaskListQuery): TaskList;
-  /** `GET /tasks/today`: duas listas, cada uma com teto de 50 (5.3). */
   today(ctx: Ctx, query?: TaskTodayQuery): TaskToday;
-  /** `GET /tasks/:id`: a tarefa com notas, tags e subtarefas. */
   get(ctx: Ctx, id: string): TaskDetail;
   create(ctx: Ctx, input: TaskCreateInput): TaskDetail;
   update(ctx: Ctx, id: string, input: TaskUpdateInput): TaskDetail;
-  /** Conclui; com `rrule`, a tarefa volta aberta na próxima ocorrência (2.4 e S15). */
   complete(ctx: Ctx, id: string, input: TaskCompleteInput): TaskCompleteResult;
   reopen(ctx: Ctx, id: string, input: TaskCompleteInput): TaskDetail;
-  /** Exclusão lógica da tarefa e das subtarefas dela. */
   remove(ctx: Ctx, id: string): void;
   move(ctx: Ctx, id: string, input: TaskMoveInput): TaskSummary;
-  /** `POST /tasks/:id/time-blocks`: bloco local ligado à tarefa (2.7 e 5.4). */
   createTimeBlock(ctx: Ctx, id: string, input: TaskTimeBlockInput): EventDetail;
-  /** Blocos da tarefa na janela, para a Agenda do projeto (2.7). */
   listTimeBlocks(
     ctx: Ctx,
     id: string,
     range: { readonly from: number; readonly to: number },
   ): EventList;
   linkPage(ctx: Ctx, id: string, input: TaskLinkPageInput): TaskDetail;
-  /** `POST /tasks/from-checklist`: o item continua na nota; a tarefa nasce com `page_id` (2.13). */
   createFromChecklist(ctx: Ctx, input: TaskFromChecklistInput): TaskDetail;
 }
 
 export function createTasksService(core: Core): TasksService {
   const { db } = core;
   const tags = createTagsService(core);
-  // Limpeza das pendentes de lembrete (2.11): a tarefa avisa quantas ocorrências futuras
-  // perderam o aviso, para o job do horizonte recriar as que ainda valem.
   const reminders = createRemindersService(core);
 
-  // `services/index.ts` é do orquestrador; o manipulador de desfazer nasce aqui, uma vez por
-  // cofre. O guarda evita o erro de tipo repetido se a ligação for refeita.
   if (core.registry.findUndoHandler(TASK_MOVE_TYPE) === undefined) {
     core.registry.registerUndoHandler(taskMoveUndo);
   }
@@ -709,22 +581,15 @@ export function createTasksService(core: Core): TasksService {
     core.registry.registerUndoHandler(taskDeleteUndo);
   }
 
-  /** Contexto do dono dos dados da tarefa: subtarefas, tags, conclusões e lembretes. */
   function dataCtxOf(ctx: Ctx, ownerId: string): Ctx {
     return ownerId === ctx.userId ? ctx : { ...ctx, userId: ownerId };
   }
 
-  /**
-   * Tarefa viva com o papel mínimo (4.6 e 6.2): avulsa é do dono; de projeto, qualquer
-   * membro lê (`viewer`) e só `editor` escreve. Não-membro e tarefa alheia avulsa recebem
-   * 404. Devolve também o `ctx` do dono dos dados.
-   */
   function loadLive(ctx: Ctx, id: string, minimum: CupolaRole): { row: TaskRow; dataCtx: Ctx } {
     const row = taskRowAnyOwner(db, id);
     if (row === undefined || row.deletedAt !== null) {
       throw new NotFoundError(MISSING_MESSAGE);
     }
-    // A subtarefa herda a leitura do pai (2.4): o projeto dela vem do pai quando não tem um.
     let projectId = row.projectId;
     if (projectId === null && row.parentId !== null) {
       const parent = taskRowAnyOwner(db, row.parentId);
@@ -778,7 +643,6 @@ export function createTasksService(core: Core): TasksService {
     return row?.n ?? 0;
   }
 
-  /** Pai válido de uma subtarefa: do próprio usuário, vivo, sem pai e abaixo do teto. */
   function assertParent(ctx: Ctx, parentId: string): TaskRow {
     const { row: parent } = loadLive(ctx, parentId, 'viewer');
     if (parent.userId !== ctx.userId) {
@@ -793,7 +657,6 @@ export function createTasksService(core: Core): TasksService {
     return parent;
   }
 
-  /** Próxima posição livre no fim do grupo de irmãos (2.6). */
   function nextPosition(userId: string, group: TaskGroup): number {
     const row = db
       .select({ position: tasks.position })
@@ -805,10 +668,6 @@ export function createTasksService(core: Core): TasksService {
     return (row?.position ?? -1) + 1;
   }
 
-  /**
-   * Valida o lugar da tarefa no projeto (2.4 e 2.6): subtarefa não entra em projeto, marco
-   * só existe com projeto, o marco tem de ser do mesmo projeto e escrever exige `editor`.
-   */
   function assertPlacement(ctx: Ctx, placement: TaskGroup): void {
     if (placement.parentId !== null && placement.projectId !== null) {
       throw new ValidationError(SUBTASK_PROJECT_MESSAGE);
@@ -827,10 +686,6 @@ export function createTasksService(core: Core): TasksService {
     }
   }
 
-  /**
-   * Teto de 1 000 tarefas de primeiro nível por projeto (6.5): conta as vivas do projeto,
-   * sem contar subtarefa (que não entra em projeto) nem tarefa apagada. Estourar é 409.
-   */
   function assertProjectTaskLimit(projectId: string): void {
     const row = db
       .select({ n: sql<number>`count(*)` })
@@ -842,10 +697,6 @@ export function createTasksService(core: Core): TasksService {
     }
   }
 
-  /**
-   * Zera o progresso manual quando o projeto passa a ter tarefa contável (2.5). Só limpa
-   * quando há o que contar; quando a última sai, o manual volta a valer sem escrita.
-   */
   function refreshManualProgress(now: number, projectIds: readonly string[]): void {
     for (const projectId of new Set(projectIds)) {
       if (projectId.length === 0) {
@@ -886,7 +737,6 @@ export function createTasksService(core: Core): TasksService {
     return {
       ...toTaskSummary(row),
       notes: row.notes,
-      // O offset do lembrete é do detalhe (2.11): a lista não o usa.
       reminderOffsetMinutes: row.reminderOffsetMinutes,
       tagIds: tags.listTaggings(dataCtx, { entityType: 'task', entityId: row.id }).tagIds,
       subtasks: subtasks.map(toTaskSummary),
@@ -900,7 +750,6 @@ export function createTasksService(core: Core): TasksService {
     return parseAndCanonicalize(rule, defaultRecurrenceLimits(ctx.now()));
   }
 
-  /** Série da recorrência rolante: o prazo atual é o início da primeira ocorrência. */
   function seriesOf(row: TaskRow, timeZone: string): SeriesInput {
     if (row.dueDate !== null) {
       const startAt = dayStartMs(row.dueDate, timeZone);
@@ -922,7 +771,6 @@ export function createTasksService(core: Core): TasksService {
     };
   }
 
-  /** Histórico de conclusão idempotente por ocorrência (índice único da 3.1). */
   function recordCompletion(
     ctx: Ctx,
     taskId: string,
@@ -953,14 +801,12 @@ export function createTasksService(core: Core): TasksService {
         .run();
       return;
     }
-    // Concluir de novo a mesma ocorrência não cria uma segunda linha.
     db.update(taskCompletions)
       .set({ completedAt, ...touch(completedAt) })
       .where(and(eq(taskCompletions.userId, ctx.userId), eq(taskCompletions.id, existing.id)))
       .run();
   }
 
-  /** A próxima ocorrência depois de agora, ou nulo quando a regra acabou (COUNT/UNTIL). */
   function nextOccurrence(ctx: Ctx, row: TaskRow, timeZone: string): Occurrence | null {
     if (row.rrule === null) {
       return null;
@@ -968,7 +814,6 @@ export function createTasksService(core: Core): TasksService {
     return nextAfter(seriesOf(row, timeZone), ctx.now(), defaultRecurrenceLimits(ctx.now()));
   }
 
-  /** Campos de prazo da próxima ocorrência, preservando o tipo (dia inteiro × com hora). */
   function duePatchOf(
     next: Occurrence,
     allDay: boolean,
@@ -1043,7 +888,6 @@ export function createTasksService(core: Core): TasksService {
     }
   }
 
-  /** Uma página da lista, com o cursor próprio. `date` sobrepõe o dia de hoje. */
   function pageOf(
     ctx: Ctx,
     query: TaskListQuery,
@@ -1063,7 +907,6 @@ export function createTasksService(core: Core): TasksService {
       assertPage(ctx, query.pageId);
     }
 
-    // As listas de pendência mostram só o que está aberto; `all` mostra qualquer status.
     const viewCondition = viewConditionFor(view, day, dayStart, nextStart);
 
     const tagCondition =
@@ -1134,9 +977,6 @@ export function createTasksService(core: Core): TasksService {
       const dayStart = dayStartMs(day, timeZone);
       const nextStart = dayStartMs(addDays(day, 1), timeZone);
 
-      // Uma consulta só (9.3/C2 e REV-2-20): cada bloco é um `SELECT` com o próprio teto de
-      // 50, unidos por `UNION ALL`. Um `LIMIT` único faria "Hoje" sumir atrás de centenas de
-      // atrasadas, que vêm antes na ordem `(prazo, prioridade, posição, id)`.
       const blockOf = (view: TaskView) =>
         db
           .select()
@@ -1209,7 +1049,6 @@ export function createTasksService(core: Core): TasksService {
 
           let dueAt = row.dueAt;
           let dueDate = row.dueDate;
-          // Trocar o tipo de prazo limpa o outro lado: a invariante é ter no máximo um.
           if (input.dueAt !== undefined) {
             dueAt = input.dueAt;
             if (dueAt !== null) {
@@ -1238,7 +1077,6 @@ export function createTasksService(core: Core): TasksService {
             parentId = input.parentId;
           }
 
-          // Projeto e marco (2.4 e 2.6): trocar de projeto limpa o marco incompatível.
           let projectId = row.projectId;
           let milestoneId = row.milestoneId;
           if (input.projectId !== undefined) {
@@ -1269,7 +1107,6 @@ export function createTasksService(core: Core): TasksService {
               throw new ForbiddenError(DESTINATION_OWNER_MESSAGE);
             }
           }
-          // Entrar num projeto cheio é recusado antes de qualquer escrita (6.5).
           if (projectId !== null && projectId !== row.projectId) {
             assertProjectTaskLimit(projectId);
           }
@@ -1285,8 +1122,6 @@ export function createTasksService(core: Core): TasksService {
           const oldGroup = taskGroupOf(row);
           const groupChanged = !sameGroup(oldGroup, placement);
           const position = groupChanged ? nextPosition(dataCtx.userId, placement) : row.position;
-          // `status` pelo PATCH mantém `completed_at` coerente, mas não grava histórico de
-          // conclusão: o caminho com histórico é `complete` (2.4).
           const status = input.status ?? row.status;
           const completedAt =
             input.status === undefined
@@ -1326,7 +1161,6 @@ export function createTasksService(core: Core): TasksService {
             .where(eq(tasks.id, id))
             .run();
 
-          // Trocar de lista deixa um buraco na ordem antiga; fecha o buraco como `move`.
           if (groupChanged) {
             closeGap(db, dataCtx.userId, oldGroup, id, now);
           }
@@ -1335,8 +1169,6 @@ export function createTasksService(core: Core): TasksService {
           if (input.tagIds !== undefined) {
             tags.setTaggings(dataCtx, { entityType: 'task', entityId: id, tagIds: input.tagIds });
           }
-          // Editar a tarefa apaga as pendentes futuras na mesma transação (2.11); o job do
-          // horizonte recria no próximo ciclo o que continuar valendo.
           reminders.clearPendingForItem(dataCtx, 'task', id);
           return detailOf(ctx, loadLive(ctx, id, 'viewer').row);
         },
@@ -1363,7 +1195,6 @@ export function createTasksService(core: Core): TasksService {
             row.dueAt ?? (row.dueDate === null ? now : dayStartMs(row.dueDate, timeZone));
           recordCompletion(dataCtx, row.id, occurrenceAt, now);
 
-          // Sem data não há o que rolar: a série não tem âncora, então a tarefa fecha.
           const hasAnchor = row.dueAt !== null || row.dueDate !== null;
           const next = hasAnchor ? nextOccurrence(ctx, row, timeZone) : null;
           const allDay = row.dueDate !== null;
@@ -1394,7 +1225,6 @@ export function createTasksService(core: Core): TasksService {
             .where(eq(tasks.id, id))
             .run();
 
-          // Concluir move o prazo: as pendentes futuras da ocorrência antiga saem (2.11).
           reminders.clearPendingForItem(dataCtx, 'task', id);
           refreshManualProgress(now, [row.projectId ?? '']);
 
@@ -1410,7 +1240,6 @@ export function createTasksService(core: Core): TasksService {
     reopen(ctx, id, input) {
       const current = loadLive(ctx, id, 'editor');
       assertRevision(current.row, input.baseRevision);
-      // Reabrir o que já está aberto é uma chamada idempotente: não suja o histórico.
       if (current.row.status === 'open') {
         return detailOf(ctx, current.row);
       }
@@ -1442,19 +1271,14 @@ export function createTasksService(core: Core): TasksService {
           entityType: TASK_DELETE_TYPE,
           entityId: id,
           summary: 'Tarefa excluída',
-          // O retrato leva filhas e blocos: o desfazer devolve tudo (REV-2-04 e 2.7).
           snapshot: () => taskDeleteUndo.snapshot(db, ctx.userId, id),
         },
         () => {
           const { row, dataCtx } = loadLive(ctx, id, 'editor');
           const now = ctx.now();
           db.update(tasks).set(softDelete(now)).where(eq(tasks.id, row.id)).run();
-          // Sem `deleted_at` na busca: o `mutate` não sincroniza quando há retrato explícito.
           core.syncSearch(dataCtx.userId, 'task', row.id, null);
-          // Apagar o item apaga as pendentes na mesma transação (2.11).
           reminders.clearPendingForItem(dataCtx, 'task', row.id);
-          // Apagar o pai leva as subtarefas junto: sem isso elas ficariam órfãs e invisíveis,
-          // porque as listas só mostram tarefas de primeiro nível.
           const children = db
             .select({ id: tasks.id })
             .from(tasks)
@@ -1465,8 +1289,6 @@ export function createTasksService(core: Core): TasksService {
             reminders.clearPendingForItem(dataCtx, 'task', child.id);
             core.syncSearch(dataCtx.userId, 'task', child.id, null);
           }
-          // Apagar a tarefa apaga os blocos dela na mesma transação (2.7): sem isso sobraria
-          // evento órfão apontando para tarefa morta.
           const blocks = db
             .select({ id: events.id, userId: events.userId })
             .from(events)
@@ -1503,7 +1325,6 @@ export function createTasksService(core: Core): TasksService {
             throw new ValidationError('A tarefa não pode ir antes dela mesma.');
           }
 
-          // O move só troca de marco; projeto e pai continuam os mesmos (2.6).
           const milestoneId = input.milestoneId === undefined ? row.milestoneId : input.milestoneId;
           if (milestoneId !== null && row.projectId === null) {
             throw new ValidationError(MILESTONE_WITHOUT_PROJECT_MESSAGE);
@@ -1548,7 +1369,6 @@ export function createTasksService(core: Core): TasksService {
               .where(eq(tasks.id, siblingId))
               .run();
           });
-          // Trocar de marco fecha o buraco na ordem antiga (2.6).
           if (groupChanged) {
             closeGap(db, dataCtx.userId, taskGroupOf(row), row.id, now);
           }
@@ -1575,7 +1395,6 @@ export function createTasksService(core: Core): TasksService {
           const timeZone = userTimeZone(db, ctx.userId);
           assertBlockWindowFor(input.startAt, input.endAt, timeZone);
           const now = ctx.now();
-          // O bloco é evento do calendário local de quem agenda; o vínculo é por id (2.7).
           const values = createEventValues(db, ctx.userId, now, {
             calendarId,
             title: loaded.row.title,
@@ -1629,7 +1448,6 @@ export function createTasksService(core: Core): TasksService {
         { action: 'update', entityType: 'task', entityId: id, summary: 'Nota da tarefa alterada' },
         () => {
           const { row } = loadLive(ctx, id, 'editor');
-          // A nota da tarefa é pessoal de quem a criou (2.4); outro membro não a troca.
           if (row.userId !== ctx.userId) {
             throw new NotFoundError(MISSING_MESSAGE);
           }
@@ -1671,7 +1489,6 @@ export function createTasksService(core: Core): TasksService {
           if (!documentHasBlock(content.json, input.blockId)) {
             throw new NotFoundError('Item da nota não encontrado.');
           }
-          // O item continua na nota (não removemos conteúdo do documento, decisão da 4.4).
           insertTask(ctx, id, { title: text, pageId: input.pageId });
           return detailOf(ctx, loadLive(ctx, id, 'viewer').row);
         },

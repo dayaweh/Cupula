@@ -3,16 +3,6 @@ import { formatDay } from '@cupula/domain';
 import { API, call, cleanup, readItems, readJson, signedIn, text } from '../test-helpers.ts';
 import type { Signed } from '../test-helpers.ts';
 
-/**
- * Testes HTTP das integrações de Projetos (contrato da fase 6, seções 2.7 a 2.9, 4.7, 5.3,
- * 5.6 e 9.3 C3): a meta com fonte `project` sobe ao concluir tarefa e congela ao fechar o
- * projeto; a agenda lê a fonte `projects` com cor e nome do projeto na tarefa; o sino do prazo
- * e do marco sai do horizonte de verdade; a busca acha o projeto e a Início o mostra.
- *
- * A sessão é a do cofre (um usuário só): as rotas provam a jornada do dono. O horizonte roda
- * pelo `Scheduler` do cofre, como o laço de produção — nenhum mock de job.
- */
-
 afterEach(cleanup);
 
 const TIME_ZONE = 'America/Sao_Paulo';
@@ -88,7 +78,6 @@ describe('meta com fonte projeto (2.8 e I4)', () => {
     });
     const projectId = text(project.id);
 
-    // Meta numérica com unidade fixa "tarefas" e projeto obrigatório (2.8).
     const created = await call(signed.app, `${API}/goals`, {
       cookie: signed.cookie,
       json: {
@@ -122,14 +111,12 @@ describe('meta com fonte projeto (2.8 e I4)', () => {
     });
     expect(completed.status).toBe(200);
 
-    // Um check-in de tarefa concluída vale 1 na meta (2.8).
     expect(await goalDetail(signed, goalId)).toMatchObject({
       progress: { currentValue: 1, percent: 10 },
       projectRemoved: false,
       projectCancelled: false,
     });
 
-    // Cancelar o projeto marca a meta e congela o valor no `closed_at` (2.8).
     const cancelled = await call(signed.app, `${API}/projects/${projectId}`, {
       method: 'PATCH',
       cookie: signed.cookie,
@@ -141,7 +128,6 @@ describe('meta com fonte projeto (2.8 e I4)', () => {
       projectCancelled: true,
     });
 
-    // A lista também resolve a meta de projeto (mesma leitura em lote, sem N+1).
     const listed = listOf(
       (await readJson(await call(signed.app, `${API}/goals`, { cookie: signed.cookie }))).items,
     );
@@ -186,7 +172,6 @@ describe('agenda com a fonte projects e a tarefa do projeto (2.7 e I2)', () => {
     expect(feed.status).toBe(200);
     const items = listOf((await readJson(feed)).items);
 
-    // Prazo (título = projeto) e marco (título = "Projeto · Marco") na fonte `projects`.
     const deadline = items.find(
       (item) =>
         record(item.meta).projectItem === 'deadline' && record(item.meta).projectId === projectId,
@@ -216,7 +201,6 @@ describe('agenda com a fonte projects e a tarefa do projeto (2.7 e I2)', () => {
       meta: { projectId, projectName: 'Reforma', projectItem: 'milestone' },
     });
 
-    // A tarefa do projeto leva a paleta e o nome do projeto no chip (2.7).
     const taskItem = items.find((item) => record(item.meta).taskId === taskId);
     expect(taskItem).toMatchObject({
       kind: 'task',
@@ -243,7 +227,6 @@ describe('sino do prazo e do marco pelo horizonte (2.9 e I5)', () => {
     });
     const milestoneId = text(listOf((await readJson(added)).milestones)[0]?.id);
 
-    // O job já existe desde a abertura do cofre; uma rodada do agendador é a do laço real.
     const tick = await signed.vault.scheduler.tick();
     expect(tick.failed).toBe(0);
 
@@ -261,7 +244,6 @@ describe('sino do prazo e do marco pelo horizonte (2.9 e I5)', () => {
       ['project_milestone', milestoneId],
     ]);
 
-    // Apagar o projeto limpa o prazo e os marcos na mesma transação (4.7).
     const removed = await call(signed.app, `${API}/projects/${projectId}`, {
       method: 'DELETE',
       cookie: signed.cookie,
@@ -301,7 +283,6 @@ describe('busca e Início com projeto (2.9, I6 e I8)', () => {
       { entityType: 'project', entityId: projectId, title: 'Reforma da cozinha' },
     ]);
 
-    // A overview da Início traz o ativo e o prazo de 30 dias (4.4 e 5.3).
     const overview = await readJson(
       await call(signed.app, `${API}/projects/overview`, { cookie: signed.cookie }),
     );

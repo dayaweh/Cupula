@@ -90,7 +90,6 @@ describe('searchIndex', () => {
     expect(searchIndex.query(handle, { userId: alice, q: 'cha', limit: 10 })).toHaveLength(1);
     expect(handle.sqlite.prepare('SELECT count(*) FROM search_fts').pluck().get()).toBe(3);
 
-    // Remover com o usuário errado não pode apagar o documento de outra pessoa.
     searchIndex.remove(handle, { userId: bob, entityType: 'note', entityId: 'n1' });
     expect(searchIndex.query(handle, { userId: alice, q: 'cha', limit: 10 })).toHaveLength(1);
     searchIndex.remove(handle, { userId: alice, entityType: 'note', entityId: 'n1' });
@@ -98,7 +97,6 @@ describe('searchIndex', () => {
   });
 
   it('o mapa guarda o rowid e a troca reaproveita o mesmo documento', () => {
-    // O mapa existe para remover pelo rowid, sem varrer o índice (REV-0-04).
     const rowid = () =>
       handle.sqlite
         .prepare(
@@ -121,7 +119,6 @@ describe('searchIndex', () => {
       handle.sqlite.prepare('SELECT count(*) FROM search_fts WHERE rowid = ?').pluck().get(before),
     ).toBe(1);
 
-    // A busca do mapa usa o índice único, não uma varredura da tabela.
     const plan = handle.sqlite
       .prepare(
         'EXPLAIN QUERY PLAN SELECT fts_rowid FROM search_docs WHERE user_id = ? AND entity_type = ? AND entity_id = ?',
@@ -156,7 +153,6 @@ describe('searchIndex', () => {
         .pluck()
         .get(alice, 'task', 't1'),
     ).toBe(0);
-    // Os documentos das outras entidades continuam lá.
     expect(searchIndex.query(handle, { userId: alice, q: 'cafe', limit: 10 })).toHaveLength(1);
   });
 
@@ -198,7 +194,6 @@ describe('searchIndex', () => {
       ).toBe(true);
     }
     expect(searchIndex.query(handle, { userId: alice, q: '', limit: 10 })).toEqual([]);
-    // Operadores viram termos comuns: "OR" não amplia a busca para o documento do Bob.
     expect(searchIndex.query(handle, { userId: alice, q: 'cafe OR secreto', limit: 10 })).toEqual(
       [],
     );

@@ -11,29 +11,10 @@ import { userTimeZone } from '../../services/settings.ts';
 import type { AgendaBudget, AgendaProvider, AgendaRange } from '../registry.ts';
 import { compareAgendaOccurrences } from '../registry.ts';
 
-/**
- * Provedor de hábitos do feed (contrato da fase 4, seções 2.4, 2.8, 2.10 e 4.5; I1).
- *
- * Um item por hábito **agendado** no dia, de dia inteiro, com o valor do dia, a meta, a
- * unidade e o cumprido em `meta` — a Agenda de hoje e o chip da grade leem o progresso sem
- * outra consulta. `daily` e `weekly` agendam todo dia; `weekdays` só os dias marcados;
- * hábito arquivado não aparece depois do dia do arquivamento (2.4).
- *
- * Onde aparece na tela é a pergunta 1 da decisão 14: na visão Agenda e na Agenda de hoje
- * sempre, na grade de mês/semana/dia escondido por padrão (a fonte liga na barra lateral).
- *
- * Orçamento (SEG-2-01): cada dia emitido consome um candidato da fatia da fonte e a
- * varredura para no item `limit + 1`, que é a sonda de truncamento do serviço. A varredura é
- * por dia e depois por hábito, então o corte tira dias do fim da janela, nunca hábitos
- * intercalados.
- */
-
-/** Identidade visual da fonte: área de metas e hábitos (pêssego), na paleta `orange` (7.1). */
 const HABIT_PALETTE = 'orange' as const;
 
 interface PreparedHabit {
   readonly habit: Habit;
-  /** Dia do arquivamento já resolvido no fuso do usuário: uma vez por hábito, não por dia. */
   readonly archived: string | null;
 }
 
@@ -61,7 +42,6 @@ export function createHabitsProvider(core: Core): AgendaProvider {
         return [];
       }
       const timeZone = userTimeZone(db, ctx.userId);
-      // `range.to` é exclusivo: o último dia coberto é o dia anterior ao instante final.
       const firstDay = formatDay(range.from, timeZone);
       const lastDay = formatDay(range.to - 1, timeZone);
 
@@ -81,7 +61,6 @@ export function createHabitsProvider(core: Core): AgendaProvider {
         return { habit, archived: archivedDay(habit, timeZone) };
       });
 
-      // Valor do dia de todos os hábitos da janela em uma consulta só.
       const values = new Map<string, number>();
       const logs = db
         .select({ habitId: habitLogs.habitId, day: habitLogs.day, value: habitLogs.value })
@@ -110,7 +89,6 @@ export function createHabitsProvider(core: Core): AgendaProvider {
           if (!isScheduledOn(item.habit, day, item.archived)) {
             continue;
           }
-          // Fatia de candidatos da fonte esgotada: a sonda de truncamento já foi marcada.
           if (budget.work.remaining <= 0) {
             budget.work.exhausted = true;
             exhausted = true;
@@ -139,7 +117,6 @@ export function createHabitsProvider(core: Core): AgendaProvider {
         }
       }
 
-      // A varredura é por dia; a grade é por início. Ordena antes de cortar (2.7).
       result.sort(compareAgendaOccurrences);
       return result.slice(0, budget.limit + 1);
     },

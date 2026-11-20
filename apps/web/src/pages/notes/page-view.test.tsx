@@ -20,13 +20,6 @@ Element.prototype.getClientRects = emptyRectList;
 Element.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 0, 0);
 document.elementFromPoint = () => null;
 
-/*
- * E3: nota aberta, autosave, conflito, pickers e estados de leitura.
- *
- * Tudo contra a fake-api. O editor é o de verdade (TipTap em jsdom), então a digitação passa
- * pelo mesmo caminho do app: `onSave` → debounce → `PATCH /pages/:id/content`.
- */
-
 const LAZY_TIMEOUT = 10_000;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -61,7 +54,6 @@ function editorOf(name: string): HTMLElement {
   return screen.getByRole('textbox', { name });
 }
 
-/** Simula outra aba gravando por cima e devolve o documento que ficou no servidor. */
 function otherTabWrote(api: FakeApi, text: string): EditorDoc {
   const serverDoc = docWith(text, api);
   const record = api.pages[0];
@@ -72,7 +64,6 @@ function otherTabWrote(api: FakeApi, text: string): EditorDoc {
   return serverDoc;
 }
 
-/** Abre uma nota, digita e provoca o 409 de outra aba; devolve a barra de conflito. */
 async function conflictOf(api: FakeApi): Promise<HTMLElement> {
   const user = userEvent.setup();
   const page = api.addPage('Nota disputada');
@@ -208,7 +199,6 @@ describe('autosave', () => {
     await user.click(editorOf('Minha nota'));
     await user.keyboard('primeira ideia');
 
-    // Antes dos 800 ms, nada foi enviado.
     expect(api.callsTo('PATCH', path)).toHaveLength(0);
 
     await waitFor(
@@ -506,12 +496,10 @@ describe('restaurar versão com autosave pendente (REV-1-07)', () => {
     await waitFor(() => {
       expect(api.callsTo('POST', restorePath)).toHaveLength(1);
     });
-    // O flush gravou a edição pendente (revisão 3) antes; restaurar usa essa revisão.
     expect(api.callsTo('PATCH', contentPath)).toHaveLength(1);
     expect(JSON.stringify(api.callsTo('PATCH', contentPath)[0]?.body)).toContain('edição pendente');
     expect(api.callsTo('POST', restorePath)[0]?.body).toEqual({ baseRevision: 3 });
 
-    // Nenhum 409 contra a própria restauração, e o editor mostra o documento restaurado.
     expect(
       screen.queryByRole('alert', { name: 'A nota mudou em outra aba' }),
     ).not.toBeInTheDocument();
@@ -558,7 +546,6 @@ describe('lembrete de bloco (REV-1-08)', () => {
     expect(highlighted).not.toBeNull();
     if (highlighted === null) throw new Error('O realce do lembrete não apareceu.');
     expect(highlighted).toHaveAttribute('data-reminder-block', blockId);
-    // QA-1-06: o realce é portal para o `body`, fora de qualquer bloco de contenção.
     expect(highlighted.parentElement).toBe(document.body);
   });
 });
@@ -656,7 +643,6 @@ describe('salvar cópia e usar a do servidor (REV-1-23)', () => {
     const page = api.pages[0];
     if (!page) throw new Error('Página do teste não encontrada no fake.');
 
-    // A troca final (o PATCH que devolve o documento "outra aba") falha.
     api.forceWhen(
       `PATCH /pages/${page.id}/content`,
       (call) => JSON.stringify(call.body).includes('outra aba'),
@@ -681,7 +667,6 @@ describe('salvar cópia e usar a do servidor (REV-1-23)', () => {
     expect(JSON.stringify(serverCopy?.doc)).toContain('outra aba');
     expect(JSON.stringify(mineCopy?.doc)).toContain('meu texto');
 
-    // A troca falhou: o editor continua com o texto local e a barra segue aberta.
     expect(editorOf('Nota disputada').textContent).toContain('meu texto');
     expect(screen.getByRole('alert', { name: 'A nota mudou em outra aba' })).toBeInTheDocument();
     expect(JSON.stringify(api.pages[0]?.doc)).toContain('meu texto');
@@ -766,7 +751,6 @@ describe('banco de dados do bloco (QA-1-05)', () => {
     await waitFor(() => {
       expect(api.noteDbRows.at(-1)?.values['titulo']).toBe('Nova tarefa');
     });
-    // Editar célula não toca no documento da nota (2.3).
     expect(api.callsTo('PATCH', `/pages/${page.id}/content`)).toHaveLength(0);
 
     await user.click(within(group).getByRole('button', { name: 'Lista' }));
@@ -777,7 +761,6 @@ describe('banco de dados do bloco (QA-1-05)', () => {
       );
     });
 
-    // A configuração de visão vai no documento e o autosave grava.
     await waitFor(
       () => {
         const saved = api.pages.find((item) => item.id === page.id);
@@ -824,7 +807,6 @@ describe('banco de dados do bloco (QA-1-05)', () => {
     expect(api.noteDbFields[0]).toMatchObject({ key: 'titulo', label: 'Título' });
     expect(within(group).getByRole('columnheader', { name: 'Título' })).toBeInTheDocument();
 
-    // O serviço exige o bloco no documento salvo: o PATCH do conteúdo vem antes do GET de campos.
     const order = api.calls.map((call) => `${call.method} ${call.path}`);
     const contentIndex = order.indexOf(`PATCH /pages/${page.id}/content`);
     const fieldsIndex = order.findIndex((call) =>

@@ -3,11 +3,6 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ConflictBar } from './conflict-bar.tsx';
 
-/*
- * Conflito de revisão do evento (2.8): duas saídas, nenhuma perda silenciosa. A barra
- * é `role="alert"` e carrega a revisão do servidor para o diálogo reenviar.
- */
-
 const UPDATED_AT = Date.UTC(2026, 10, 15, 12, 0);
 
 describe('barra de conflito', () => {

@@ -15,13 +15,11 @@ import {
 
 export interface AreaDefinition {
   id: AreaId;
-  /** Caminho da rota, em português como o resto da interface. */
   path: string;
   icon: LucideIcon;
   labelKey: MessageKey;
 }
 
-/** As nove áreas, na ordem da barra lateral. */
 export const AREAS = [
   { id: 'home', path: '/', icon: House, labelKey: 'nav.areas.home' },
   { id: 'calendar', path: '/calendario', icon: CalendarDays, labelKey: 'nav.areas.calendar' },
@@ -38,7 +36,6 @@ export const SETTINGS_PATH = '/configuracoes';
 export const ACTIVITY_PATH = '/atividades';
 export const STYLEGUIDE_PATH = '/styleguide';
 
-/** Área dona do caminho atual. Telas fora das áreas ficam com a atmosfera do Início. */
 export function areaForPath(pathname: string): AreaId {
   const match = AREAS.find(
     (area) => area.path !== '/' && (pathname === area.path || pathname.startsWith(`${area.path}/`)),

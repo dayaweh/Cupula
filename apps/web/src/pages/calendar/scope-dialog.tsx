@@ -14,21 +14,9 @@ import {
 } from '@cupula/ui';
 import { useId, useState } from 'react';
 
-/**
- * Escopo de uma escrita em série (contrato da fase 2, seções 2.10, 7.2, 7.6 e 9.4/D4).
- *
- * Aparece quando o diálogo de evento salva ou apaga uma ocorrência que pertence a uma
- * série. As três respostas são as do contrato: `this` (exceção da ocorrência),
- * `following` (divide a série) e `all` (a série inteira). O padrão é "só este": é o
- * menor estrago e o que o arrasto já assume (decisão 8 do dono).
- *
- * O componente não chama API: devolve o escopo escolhido por `onConfirm`.
- */
-
 export interface ScopeDialogProps {
   readonly open: boolean;
   readonly intent: 'edit' | 'delete';
-  /** Ocorrência em foco, já formatada ("terça-feira, 18 de novembro, 10:00"). */
   readonly occurrenceLabel: string;
   readonly busy?: boolean | undefined;
   readonly onConfirm: (scope: EventScope) => void;

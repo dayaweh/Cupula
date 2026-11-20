@@ -279,10 +279,8 @@ const searchRoute = createRoute({
   responses: { 200: jsonContent(searchResultSchema, 'Resultados.'), default: errorResponse },
 });
 
-/** Rotas que só repassam a entrada validada ao serviço correspondente. */
 export function registerCoreRoutes(app: App, { vault }: RouteDeps): void {
   app.openapi(settingsGet, (c) => c.json(vault.services.settings.get(ctxOf(c, vault)), 200));
-  // Trocar a pasta de backup exige a senha no corpo; o cofre confere (SEG-0-02/10).
   app.openapi(settingsPatch, async (c) =>
     c.json(
       await vault.updateSettings(ctxOf(c, vault), sessionOf(c).sessionId, c.req.valid('json')),

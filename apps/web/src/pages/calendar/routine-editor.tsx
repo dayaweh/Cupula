@@ -29,28 +29,10 @@ import { useErrorToast } from '../../api/feedback.ts';
 import { getRoutine, isRoutineConflict } from '../../api/routines.ts';
 import { reminderLabel } from './routine-card.tsx';
 
-/**
- * Editor de rotina (contrato da fase 2, seções 2.5, 2.8, 7.2, 7.5–7.7 e 9.5/E4).
- *
- * Rotina não é evento: não tem recorrência com exceções, não tem local, não vai ao
- * Google. O formulário edita o bloco do dia — nome, ícone, horário, duração, dias da
- * semana, lembrete, ativa/pausada e a lista ordenada de passos (2.5).
- *
- * Duas escritas, na ordem: `PATCH /routines/:id` (metadados) e `PUT /routines/:id/steps`
- * (a lista completa, na ordem final). Na criação com passos, o `POST` vem primeiro e os
- * passos usam a revisão devolvida por ele. O `409` de revisão vira a barra de duas
- * saídas de 2.8, dentro do diálogo — nunca `ErrorState`.
- *
- * Celular (7.7): a folha encosta embaixo, os alvos têm 44 px e a rolagem fica dentro do
- * diálogo; nada empurra a página para o lado em 360 px.
- */
-
 export interface RoutineEditorProps {
   readonly open: boolean;
-  /** Rotina em edição; `null` cria uma nova. */
   readonly routine: RoutineDetail | null;
   readonly onOpenChange: (open: boolean) => void;
-  /** Chamado depois de uma gravação bem-sucedida, com a rotina do servidor. */
   readonly onSaved?: ((routine: RoutineDetail) => void) | undefined;
 }
 
@@ -61,7 +43,6 @@ interface ConflictState {
 
 type ConflictAction = 'keep' | 'server';
 
-/** Passo em edição: `id` nulo é passo novo; `key` só existe para a lista do React. */
 interface DraftStep {
   readonly key: string;
   readonly id: string | null;
@@ -88,7 +69,6 @@ interface DraftErrors {
   steps: Record<string, string>;
 }
 
-/** Ordem de exibição dos dias no editor: domingo primeiro, como a semana do app (3.6). */
 const WEEK_DAYS: readonly {
   readonly day: number;
   readonly label:
@@ -109,7 +89,6 @@ const WEEK_DAYS: readonly {
   { day: 6, label: 'calendar.routines.days.sat' },
 ];
 
-/** Lembretes oferecidos no seletor, em minutos antes do bloco; `null` = sem lembrete. */
 const REMINDER_OPTIONS: readonly (number | null)[] = [null, 0, 5, 10, 15, 30, 60, 120];
 
 const NO_STEPS: readonly DraftStep[] = [];
@@ -144,7 +123,6 @@ function draftFrom(routine: RoutineDetail | null): Draft {
   };
 }
 
-/** Assinatura da lista de passos: o `PUT` só acontece quando ela muda de verdade. */
 function stepsSignature(steps: readonly DraftStep[]): string {
   return steps.map((step) => `${step.id ?? `novo:${step.key}`}:${step.title.trim()}`).join('|');
 }
@@ -170,13 +148,8 @@ function durationOf(text: string): number | null {
   return minutes;
 }
 
-/** Diálogo controlado: quem abre decide o que fazer com a rotina salva. */
 export function RoutineEditor({ open, routine, onOpenChange, onSaved }: RoutineEditorProps) {
   const t = useT();
-  /*
-   * "Usar a do servidor" recarrega o retrato e remonta o formulário: o rascunho local dá
-   * lugar ao que está no servidor sem fechar o diálogo (2.8).
-   */
   const [snapshot, setSnapshot] = useState<RoutineDetail | null>(routine);
   const [version, setVersion] = useState(0);
 
@@ -227,10 +200,6 @@ function RoutineForm({ routine, onOpenChange, onSaved, onReloaded }: RoutineForm
 
   const busy = submitting || conflictBusy !== null;
 
-  /*
-   * Um valor de lembrete que não está na lista curta (dado de outra tela ou de versão
-   * anterior) continua escolhível em vez de sumir silenciosamente do seletor.
-   */
   const reminderChoices: (number | null)[] = [...REMINDER_OPTIONS];
   if (draft.reminderOffset !== null && !REMINDER_OPTIONS.includes(draft.reminderOffset)) {
     reminderChoices.push(draft.reminderOffset);
@@ -347,7 +316,6 @@ function RoutineForm({ routine, onOpenChange, onSaved, onReloaded }: RoutineForm
               input: { baseRevision: saved.revision, steps },
             });
           } catch (error) {
-            // A rotina existe; o que faltou foram os passos, e isso é dito sem mentir.
             onSaved?.(saved);
             onOpenChange(false);
             notifyError(error, t('calendar.routines.editor.stepsFailed'));

@@ -12,11 +12,6 @@ import type { GoogleClientLog, RemoteEventBody } from './client.ts';
 import { GoogleApiError } from './errors.ts';
 import { exchangeCode } from './oauth.ts';
 
-/**
- * Cliente HTTP contra o servidor falso do Google (contrato da fase 3, 2.4, 2.5, 6.5,
- * S20, S21 e S31). Nenhuma requisição sai de 127.0.0.1.
- */
-
 const VERIFIER = 'v'.repeat(43);
 const CALENDAR = 'cal-1';
 const ZONE = 'America/Sao_Paulo';
@@ -150,8 +145,6 @@ describe('client: leitura (2.4 e 2.5)', () => {
     expect(fields).not.toContain('attendees');
     expect(fields).not.toContain('conferenceData');
 
-    // Um corpo "rico" sem projeção passa do teto de 1 MiB e vira `network`; com `fields` a
-    // resposta é a projetada. O teste prova que o pedido é projetado (antes não era).
     let projected = false;
     const richFetch: typeof fetch = (input) => {
       const url = input instanceof Request ? input.url : input.toString();

@@ -1,10 +1,3 @@
-/**
- * Dirige a instância já subida e conferida pelo doctor, executa UM fluxo mapeado e grava a
- * evidência em `.claude/skills/verify-cupula/evidence/<run>/<fluxo>/`.
- *
- * O navegador é o Chrome do Playwright que o repositório já instala (`@playwright/test` +
- * `playwright`); nenhuma dependência nova. O fechamento de processos é do `cleanup.mjs`.
- */
 import { chromium } from 'playwright';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -157,9 +150,7 @@ async function main() {
       await page.screenshot({ path: failedPng, fullPage: true });
       const aria = await page.locator('body').ariaSnapshot();
       writeFileSync(path.join(flowDir, 'falha.aria.txt'), `${aria}\n`, 'utf8');
-    } catch {
-      // A página pode ter morrido; o erro original é o que importa.
-    }
+    } catch {}
   } finally {
     await context.close();
     await browser.close();

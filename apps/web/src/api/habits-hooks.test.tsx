@@ -18,13 +18,6 @@ import {
 } from './habits-hooks.ts';
 import { goalsKeys } from './goals-hooks.ts';
 
-/*
- * Hooks de Hábitos (contrato da fase 4, seções 5.5, 7.3 e I2/I4).
- *
- * O que está em teste: as chaves de cache, o registro **otimista** com reversão no erro e as
- * invalidações mínimas — o dia, as estatísticas do hábito, a agenda (I1/I2) e as metas (I4).
- */
-
 const DAY = '2026-11-13';
 const FROM = Date.UTC(2026, 10, 13);
 const TO = Date.UTC(2026, 10, 14);
@@ -78,7 +71,6 @@ function failureOf(promise: Promise<unknown>): Promise<unknown> {
   );
 }
 
-/** Segura as respostas de rede até o teste liberar, para observar o retrato otimista. */
 function holdFetch(): () => void {
   const inner = globalThis.fetch;
   let release: () => void = () => undefined;
@@ -193,7 +185,6 @@ describe('hooks de hábitos: registro otimista', () => {
       increment.result.current.mutateAsync({ habitId: agua.id, day: DAY, delta: 250 }),
     );
 
-    // Antes da resposta, o dia já mostra o toque (resposta otimista, 7.3).
     await waitFor(() => {
       expect(client.getQueryData<HabitToday>(habitsKeys.today(DAY))?.items[0]?.value).toBe(250);
     });

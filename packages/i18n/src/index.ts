@@ -1,6 +1,3 @@
-// i18n da Cúpula: mínimo, tipado e sem dependência.
-// O provider e o hook de React ficam em `@cupula/i18n/react`.
-
 export {
   DEFAULT_LOCALE,
   createTranslator,

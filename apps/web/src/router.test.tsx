@@ -6,14 +6,6 @@ import { routes } from './router.tsx';
 import { FakeApi } from './test/fake-api.ts';
 import { renderApp } from './test/render-app.tsx';
 
-/*
- * Roteador de Projetos (contrato da fase 6, seções 2.10 e 7.1).
- *
- * Cada rota fixa abre a página certa, `/projetos/:projectId` fica depois delas e
- * `/calendario/tarefas` redireciona para a visão "Tarefas" preservando a query. As telas
- * da área entram por `React.lazy`, então o primeiro desenho mostra o fallback de carga.
- */
-
 const LAZY_TIMEOUT = 10_000;
 
 interface Seed {
@@ -220,7 +212,6 @@ describe('rotas de projetos', () => {
       const element = route(path).element;
       expect(isValidElement(element), path).toBe(true);
       if (!isValidElement(element)) continue;
-      // A rota é um Suspense com um fallback de linhas carregando.
       expect(element.type, path).toBe(Symbol.for('react.suspense'));
       expect(isLazyElement(childOf(element)), path).toBe(true);
     }

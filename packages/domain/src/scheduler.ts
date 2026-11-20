@@ -8,7 +8,6 @@ import type { Ctx } from './ctx.ts';
 import { sanitizeError } from './errors.ts';
 
 export const DEFAULT_TICK_INTERVAL_MS = 30_000;
-/** Tarefa em `running` há mais que isso é considerada presa (processo caiu no meio). */
 export const STALE_JOB_MS = 15 * 60_000;
 const BACKOFF_BASE_MS = 60_000;
 const BACKOFF_MAX_MS = 60 * 60_000;
@@ -22,7 +21,6 @@ export interface JobRun {
   readonly attempts: number;
 }
 
-/** Devolver `nextRunAt` torna a tarefa recorrente; sem ele, ela termina como `done`. */
 export interface JobOutcome {
   readonly nextRunAt?: number;
 }
@@ -57,7 +55,6 @@ function backoffMs(attempts: number): number {
   return Math.min(BACKOFF_MAX_MS, BACKOFF_BASE_MS * 2 ** Math.max(0, attempts - 1));
 }
 
-/** Fila de tarefas na tabela `jobs`. O relógio vem de fora para os testes controlarem. */
 export class Scheduler {
   readonly #core: Core;
   readonly #handlers = new Map<string, JobHandler>();
@@ -77,7 +74,6 @@ export class Scheduler {
     this.#handlers.set(kind, handler);
   }
 
-  /** Cria a tarefa se o usuário ainda não tiver uma viva desse tipo. */
   ensureJob(userId: string, kind: string, runAt: number): void {
     const { db } = this.#core;
     this.#core.transaction(() => {
@@ -93,7 +89,6 @@ export class Scheduler {
     });
   }
 
-  /** Agenda uma tarefa avulsa. */
   enqueue(userId: string, kind: string, runAt: number, payload?: JsonObject): string {
     const now = this.#core.now();
     const [row] = this.#core.db
@@ -107,7 +102,6 @@ export class Scheduler {
     return row.id;
   }
 
-  /** Estado das tarefas do usuário (`GET /system/jobs`). */
   list(ctx: Ctx, query: LimitQuery): JobList {
     const rows = this.#core.db
       .select()
@@ -119,7 +113,6 @@ export class Scheduler {
     return { items: rows.map(toJob) };
   }
 
-  /** Executa as tarefas vencidas. Chamadas sobrepostas são ignoradas. */
   tick(): Promise<TickResult> {
     if (this.#ticking) {
       return Promise.resolve({ ran: 0, failed: 0, recovered: 0 });
@@ -246,14 +239,9 @@ export class Scheduler {
         this.#core.logger.error('Falha no laço do agendador.', { error: sanitizeError(error) });
       });
     }, intervalMs);
-    // O laço não deve segurar o processo aberto na hora de encerrar.
     this.#timer.unref();
   }
 
-  /**
-   * Desliga o laço. A tarefa em execução termina; as que faltavam na mesma rodada ficam
-   * para depois. Use `idle()` para esperar essa tarefa antes de fechar o banco.
-   */
   stop(): void {
     if (this.#timer !== undefined) {
       clearInterval(this.#timer);
@@ -264,7 +252,6 @@ export class Scheduler {
     }
   }
 
-  /** Resolve quando não há rodada em andamento (nunca rejeita). */
   idle(): Promise<void> {
     return this.#currentTick.then(
       () => undefined,

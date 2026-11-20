@@ -2,12 +2,6 @@ import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-/*
- * Zero cor fixa fora dos tokens. Varre o código do design system e do app e
- * falha se achar hex, função de cor, nome de cor ou classe da paleta padrão do
- * Tailwind. O único arquivo que pode ter cor é `tokens.css`.
- */
-
 const ROOT = path.resolve(import.meta.dirname, '../../..');
 const SCAN_DIRS = ['packages/ui/src', 'apps/web/src'];
 const TOKENS_FILE = 'packages/ui/src/styles/tokens.css';
@@ -28,7 +22,6 @@ const TAILWIND_PREFIXES =
   'inset-shadow|drop-shadow|decoration|divide|accent|caret|placeholder';
 
 const RULES: readonly { name: string; pattern: RegExp }[] = [
-  // #rgb, #rgba, #rrggbb, #rrggbbaa (âncoras e ids nunca são só dígitos hex nesses tamanhos aqui).
   { name: 'cor em hexadecimal', pattern: /#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})\b/i },
   {
     name: 'função de cor',
@@ -78,7 +71,6 @@ function findViolations(source: string): string[] {
 
 const files = SCAN_DIRS.flatMap((dir) => listFiles(path.join(ROOT, dir)))
   .map((file) => ({ file, relative: toPosix(file) }))
-  // Este arquivo descreve as cores proibidas, então as contém por definição.
   .filter(
     ({ relative }) => relative !== TOKENS_FILE && !relative.endsWith('no-fixed-colors.test.ts'),
   );

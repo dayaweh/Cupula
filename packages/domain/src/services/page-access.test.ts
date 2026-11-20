@@ -8,12 +8,6 @@ import { cleanup, openVault, rawHandle } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
 import { resolveLivePageAccess, resolvePageAccess } from './page-access.ts';
 
-/**
- * Resolvedor único de acesso à página (contrato da fase 6, seções 4.5, 6.2, 6.3 e 6.7):
- * página pessoal só do dono, nota de cúpula pelo papel (`viewer` lê, `editor` escreve,
- * `owner` apaga), não-membro e removido em 404, e o dono dos dados sempre em `dataOwnerId`.
- */
-
 let env: OpenVault;
 let handle: DatabaseHandle;
 let ctx: Ctx;
@@ -22,7 +16,6 @@ let pageId: string;
 let viewer: string;
 let editor: string;
 
-/** Usuário sintético no mesmo banco, sem sessão de navegador (2.1 e 6.7). */
 function syntheticUser(displayName: string): string {
   const id = newId();
   const now = env.clock.now();
@@ -130,7 +123,6 @@ describe('resolvePageAccess', () => {
       cupolaId,
     });
 
-    // A nota é da cúpula: o criador, sem linha de membro, recebe 404 como qualquer um.
     expect(() => resolvePageAccess(handle.db, otherOwner, note, 'read')).toThrow(NotFoundError);
     expect(resolvePageAccess(handle.db, viewer, note, 'read')).toMatchObject({
       dataOwnerId: otherOwner,

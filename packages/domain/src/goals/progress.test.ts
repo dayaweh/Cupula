@@ -225,8 +225,6 @@ describe('progresso da meta: projeção', () => {
       expected: null,
     },
     {
-      // SEG-4: 1e9 de alvo com 1 por dia projetaria uma data fora do calendário
-      // (`0NaN-NaN-NaN`). Acima de 100 anos a resposta é "sem projeção".
       name: 'projeção além de 100 anos vira sem projeção',
       overrides: { startValue: 0, targetValue: 1_000_000_000, startDay: '2026-01-05' },
       current: 1,

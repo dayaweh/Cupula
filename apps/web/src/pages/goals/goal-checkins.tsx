@@ -8,17 +8,6 @@ import { useAddGoalCheckin, useRemoveGoalCheckin } from '../../api/goals-hooks.t
 import { useUserTimeZone } from './habit-time-zone.ts';
 import { dayText, isGoalDay, parseGoalNumber, todayDay, valueText } from './goal-status.tsx';
 
-/**
- * Registros de progresso da meta manual (contrato da fase 4, seções 2.6, 4.3 e 7.1).
- *
- * Cada registro tem dia, valor e nota opcional; o **último** vale como valor atual (2.6).
- * A ordem da lista é a da leitura: dia mais recente primeiro. Meta de hábito não chega
- * aqui: o valor vem do hábito ligado e a tela diz isso em vez de oferecer o formulário.
- *
- * O dia padrão e o máximo do campo são **do fuso do usuário** (2.2 e REV-4-20): perto da
- * meia-noite, o "hoje" da tela é o mesmo que o servidor aceita.
- */
-
 export interface GoalCheckinsProps {
   readonly goal: Goal;
   readonly checkins: readonly GoalCheckin[];
@@ -38,7 +27,6 @@ export function GoalCheckins({ goal, checkins }: GoalCheckinsProps) {
   const timeZone = useUserTimeZone();
 
   const today = todayDay(timeZone);
-  // O campo nasce sem valor: enquanto as configurações carregam, "hoje" acompanha o fuso.
   const [pickedDay, setPickedDay] = useState<string | null>(null);
   const day = pickedDay ?? today;
   const [value, setValue] = useState('');

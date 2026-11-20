@@ -19,29 +19,10 @@ import { ctxOf } from '../env.ts';
 import type { App, RouteDeps } from '../env.ts';
 import { errorResponse, jsonBody, jsonContent, OK } from '../http.ts';
 
-/**
- * Rotas HTTP de rotinas (contrato da fase 2, seções 4.5, 5.4, 6.4 e 9.3 C2).
- *
- * A ordem de registro é a do contrato: `/routines/today` vem antes de `/routines/{id}`, senão
- * `today` seria lida como identificador de rotina.
- *
- * Nenhuma rota fala com o banco: leitura e escrita passam pelo `RoutinesService`, que filtra
- * por usuário, confere `baseRevision` (409 com `details.currentRevision`) e aceita só dias de
- * marcação a até um ano de hoje (400). `GET /routines` é lista curta (teto de 50, 5.4), por
- * isso não pagina; o estado de um dia vem por `GET /routines/today`.
- */
-
 const tags = ['routines'];
 
-/** `GET /routines/today` aceita o dia; ausente, vale hoje no fuso do usuário. */
 const routineTodayQuerySchema = z.strictObject({ date: daySchema.optional() });
 
-/**
- * Dia de hoje quando a rota não recebe `date`. O fuso vem do bloco `calendar` das
- * preferências (3.6) — que é a forma de editar `users.timezone` — e, enquanto a pessoa não
- * trocar o padrão do produto, é o fuso padrão da casa. A rota não lê o banco: quem responde é
- * o `SettingsService`, e `formatDay` é puro.
- */
 function dayOrDefault(
   now: number,
   calendar: CalendarSettings,
@@ -137,13 +118,11 @@ const routineDelete = createRoute({
   },
 });
 
-/** Registro das rotas de rotinas, na ordem do contrato (`/today` antes de `{id}`). */
 export function registerRoutineRoutes(app: App, { vault }: RouteDeps): void {
   app.openapi(routineList, (c) => c.json(vault.services.routines.list(ctxOf(c, vault)), 200));
   app.openapi(routineCreate, (c) =>
     c.json(vault.services.routines.create(ctxOf(c, vault), c.req.valid('json')), 201),
   );
-  // `/routines/today` antes de `/routines/{id}`.
   app.openapi(routineToday, (c) => {
     const ctx = ctxOf(c, vault);
     const day = dayOrDefault(

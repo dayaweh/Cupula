@@ -192,7 +192,6 @@ describe('life-areas', () => {
     expect(ordered.status).toBe(200);
     expect((await readItems(ordered)).map((area) => text(area.id))).toEqual(reversed);
 
-    // A lista precisa ser a completa: faltando uma área, nada é gravado.
     const incomplete = await call(app, `${API}/life-areas/order`, {
       method: 'PUT',
       cookie,
@@ -308,7 +307,6 @@ describe('reminders e notifications', () => {
     });
     expect(await readJson(updated)).toMatchObject({ title: 'Pagar o aluguel e o condomínio' });
 
-    // O agendador é quem dispara; aqui uma volta dele, sem esperar o intervalo.
     await vault.scheduler.tick();
     const notifications = await readItems(
       await call(app, `${API}/notifications?unreadOnly=true`, { cookie }),
@@ -426,7 +424,6 @@ describe('backups e export', () => {
       (await call(app, `${API}/export`, { cookie, json: { password: PASSWORD, dir: 'C:/' } }))
         .status,
     ).toBe(400);
-    // Sem a senha não exporta (SEG-0-10).
     expect((await call(app, `${API}/export`, { method: 'POST', cookie })).status).toBe(400);
     expect((await call(app, `${API}/export`, { method: 'POST' })).status).toBe(401);
   });
@@ -460,7 +457,6 @@ describe('system/jobs', () => {
   });
 });
 
-/** Tabela "API da fase 0" de `docs/arquitetura.md`, mais as duas rotas de apoio. */
 const CONTRACT_ROUTES: readonly (readonly [string, string])[] = [
   ['get', '/status'],
   ['post', '/auth/setup'],
@@ -504,7 +500,6 @@ const CONTRACT_ROUTES: readonly (readonly [string, string])[] = [
   ['post', '/backups/{id}/verify'],
   ['post', '/export'],
   ['get', '/system/jobs'],
-  // Fase 1: Anotações.
   ['get', '/pages'],
   ['post', '/pages'],
   ['get', '/pages/favorites'],
@@ -540,7 +535,6 @@ const CONTRACT_ROUTES: readonly (readonly [string, string])[] = [
   ['get', '/templates/{ref}'],
   ['patch', '/templates/{ref}'],
   ['delete', '/templates/{ref}'],
-  // Fase 2: tarefas e rotinas (9.3 C2).
   ['get', '/tasks'],
   ['get', '/tasks/today'],
   ['post', '/tasks'],
@@ -561,7 +555,6 @@ const CONTRACT_ROUTES: readonly (readonly [string, string])[] = [
   ['put', '/routines/{id}/steps'],
   ['post', '/routines/{id}/check'],
   ['delete', '/routines/{id}'],
-  // Fase 2: calendários, eventos e feed da agenda (9.3 C1).
   ['get', '/calendars'],
   ['post', '/calendars'],
   ['put', '/calendars/order'],
@@ -578,8 +571,6 @@ const CONTRACT_ROUTES: readonly (readonly [string, string])[] = [
   ['put', '/events/{id}/page'],
   ['get', '/agenda/feed'],
   ['get', '/agenda/sources'],
-  // Fase 3: integração com o Google (9.3 C1/C2). O callback é público; `sync` e `conflicts`
-  // entram com o motor (B6).
   ['get', '/integrations/google/callback'],
   ['get', '/integrations/google/status'],
   ['post', '/integrations/google/connect'],
@@ -588,7 +579,6 @@ const CONTRACT_ROUTES: readonly (readonly [string, string])[] = [
   ['post', '/integrations/google/disconnect'],
   ['post', '/integrations/google/sync'],
   ['get', '/integrations/google/conflicts'],
-  // Fase 4: hábitos, metas e Roda da Vida (9.3 C1).
   ['get', '/habits'],
   ['post', '/habits'],
   ['get', '/habits/today'],
@@ -621,8 +611,6 @@ const CONTRACT_ROUTES: readonly (readonly [string, string])[] = [
   ['delete', '/goals/{id}/milestones/{milestoneId}'],
   ['get', '/life-wheel'],
   ['put', '/life-wheel/{month}'],
-  // Fase 5: contas, categorias, lançamentos e cartão (9.3 C1). Recorrências, orçamento,
-  // painéis e importação entram na C1b.
   ['get', '/finance/accounts'],
   ['post', '/finance/accounts'],
   ['put', '/finance/accounts/order'],
@@ -647,8 +635,6 @@ const CONTRACT_ROUTES: readonly (readonly [string, string])[] = [
   ['get', '/finance/cards/{id}/statements'],
   ['get', '/finance/cards/{id}/statements/{month}'],
   ['post', '/finance/cards/{id}/statements/{month}/pay'],
-  // Fase 5 (2.5, 2.6, 2.8 e 5): recorrências, assinaturas, orçamento, painéis e visão geral
-  // (C1b). A rota `default` do orçamento vem antes da do mês ajustado.
   ['get', '/finance/recurrences'],
   ['post', '/finance/recurrences'],
   ['get', '/finance/recurrences/{id}'],
@@ -668,12 +654,9 @@ const CONTRACT_ROUTES: readonly (readonly [string, string])[] = [
   ['get', '/finance/reports/top-expenses'],
   ['get', '/finance/reports/cash-flow'],
   ['get', '/finance/overview'],
-  // Fase 5 (2.9 e 5): importação de extrato. A prévia é multipart; o desfazer apaga o lote.
   ['post', '/finance/imports/preview'],
   ['post', '/finance/imports/commit'],
   ['delete', '/finance/imports/{id}'],
-  // Fase 6 (9.3 C1): cúpulas, status, projetos e marcos. As rotas com `members`, `statuses`,
-  // `order` e `overview` entram antes das que recebem `{id}` no registro.
   ['get', '/cupolas'],
   ['post', '/cupolas'],
   ['get', '/cupolas/{id}'],
@@ -729,7 +712,6 @@ describe('OpenAPI', () => {
       const operation = record(record(paths[`${API}${route}`])[method]);
       expect(Object.keys(record(operation.responses)).length).toBeGreaterThan(1);
     }
-    // Nada além do que foi declarado: uma rota nova precisa entrar na lista acima.
     const documented = Object.entries(paths).flatMap(([route, operations]) =>
       Object.keys(record(operations)).map((method) => `${method} ${route}`),
     );
@@ -737,7 +719,6 @@ describe('OpenAPI', () => {
       CONTRACT_ROUTES.map(([method, route]) => `${method} ${API}${route}`).sort(),
     );
 
-    // Os schemas vêm dos contratos: objeto estrito e limites aparecem no documento.
     const tagBody = record(
       record(
         record(record(record(record(paths[`${API}/tags`]).post).requestBody).content)[
@@ -777,7 +758,6 @@ describe('OpenAPI', () => {
     const { app, cookie } = await signedIn();
     for (const [method, route] of CONTRACT_ROUTES) {
       const target = `${API}${route.replace('{id}', MISSING_ID)}`;
-      // O tipo de conteúdo errado para a requisição antes do serviço: serve só para ver que a rota existe.
       const response =
         method === 'get'
           ? await call(app, target, { cookie })
@@ -787,7 +767,6 @@ describe('OpenAPI', () => {
               body: 'x',
               headers: { 'Content-Type': 'application/xml' },
             });
-      // Um 404 aqui só pode ser do registro que não existe, nunca da rota.
       const raw = await response.text();
       expect([route, raw.includes('Rota não encontrada.')]).toEqual([route, false]);
       if (method !== 'get' && method !== 'delete') {

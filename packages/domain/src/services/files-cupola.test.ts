@@ -10,12 +10,6 @@ import { cleanup, openVault, rawHandle } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
 import type { Services } from './index.ts';
 
-/**
- * SEG-6-03 (fase 6, seções 4.5, 6.3 e 6.7): arquivo citado por nota de cúpula não usa o
- * atalho do próprio dono. `viewer` dono dos dados não apaga o anexo e membro removido não
- * baixa nem lê o metadado.
- */
-
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
   'base64',
@@ -122,7 +116,6 @@ describe('arquivo citado por nota de cúpula (SEG-6-03)', () => {
       pageId: note,
     });
 
-    // Rebaixado a viewer, o dono dos dados do arquivo ainda lê pelo papel da página.
     handle.db
       .update(cupolaMembers)
       .set({ role: 'viewer' })
@@ -133,7 +126,6 @@ describe('arquivo citado por nota de cúpula (SEG-6-03)', () => {
       services.files.delete(dataOwnerCtx, meta.id);
     }).toThrow(ForbiddenError);
 
-    // Removido, perde o metadado e o conteúdo, mesmo sendo o dono da linha.
     removeMember(dataOwner);
     expect(() => services.files.getMeta(dataOwnerCtx, meta.id)).toThrow(NotFoundError);
     await expect(services.files.getContent(dataOwnerCtx, meta.id)).rejects.toThrow(NotFoundError);

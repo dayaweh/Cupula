@@ -11,18 +11,6 @@ import { LoadError, LoadingRows } from '../query-state.tsx';
 import { AccountStatementList } from './statement-list.tsx';
 import { StatementPanel } from './statement-panel.tsx';
 
-/**
- * Detalhe da conta (contrato da fase 5, seções 2.2, 2.4 e 7.1).
- *
- * Conta comum mostra o saldo do servidor e o **extrato** paginado da conta. Cartão mostra as
- * faturas: a atual, a navegação de mês, o total, o pago, o estado (aberta, fechada, paga,
- * parcial, vencida) por texto e cor, as datas de fechamento e vencimento, os itens com selo de
- * parcela, o limite usado e o disponível, e "Pagar fatura".
- *
- * O saldo nunca é somado aqui (2.2): `balanceCents`, `debtCents` e `availableCents` chegam
- * prontos. Conta arquivada mostra o aviso e continua legível, como o histórico manda.
- */
-
 const ACCOUNT_KIND_KEY = {
   checking: 'finance.accountDetail.accountKinds.checking',
   savings: 'finance.accountDetail.accountKinds.savings',
@@ -31,7 +19,6 @@ const ACCOUNT_KIND_KEY = {
   credit_card: 'finance.accountDetail.accountKinds.credit_card',
 } as const satisfies Record<FinanceAccountKind, MessageKey>;
 
-/** Rota da lista de contas (a tela de contas é da pista D2). */
 const ACCOUNTS_PATH = '/financas/contas';
 
 export function FinanceAccountDetailPage() {

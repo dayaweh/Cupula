@@ -1,12 +1,6 @@
 import type { ComponentProps } from 'react';
 import { cn } from '../lib/cn.ts';
 
-/*
- * Ilustrações dos estados vazios. Mesmo traço dos ícones (1,6, pontas
- * redondas), uma aguada na cor da área atual por trás e papel na frente.
- * São decorativas: o texto do estado vazio é que carrega o significado.
- */
-
 type IllustrationProps = Omit<ComponentProps<'svg'>, 'children' | 'viewBox'>;
 
 function Frame({ className, children, ...props }: ComponentProps<'svg'>) {
@@ -27,7 +21,6 @@ function Frame({ className, children, ...props }: ComponentProps<'svg'>) {
   );
 }
 
-/** Vazio genérico: uma folha em branco e um ramo que começa a brotar. */
 export function EmptyIllustration(props: IllustrationProps) {
   return (
     <Frame {...props}>
@@ -52,7 +45,6 @@ export function EmptyIllustration(props: IllustrationProps) {
   );
 }
 
-/** Caixa de entrada vazia: a bandeja limpa, com um papel já arquivado. */
 export function InboxIllustration(props: IllustrationProps) {
   return (
     <Frame {...props}>
@@ -75,7 +67,6 @@ export function InboxIllustration(props: IllustrationProps) {
   );
 }
 
-/** Erro: a folha amassou e o fio se soltou. */
 export function ErrorIllustration(props: IllustrationProps) {
   return (
     <Frame {...props}>

@@ -14,15 +14,6 @@ import {
 } from '../test-helpers.ts';
 import type { Signed } from '../test-helpers.ts';
 
-/**
- * Testes HTTP de `GET /pages/:id/attached` (contrato da fase 2, seções 2.13, 4.7, 5.5 e 6.6).
- *
- * O serviço de domínio já é testado em `packages/domain` (I5 e S11); o que a rota prova é o
- * caminho HTTP: o painel devolve as listas (tarefas, eventos, lembretes e, na fase 4, hábitos
- * e metas), respeita o teto de 50 de cada, responde `404` para nota de outro usuário e não
- * existe fora de `/pages/{id}`.
- */
-
 afterEach(cleanup);
 
 const MISSING_ID = '01234567-89ab-7def-8123-456789abcdef';
@@ -33,7 +24,6 @@ interface Seeded extends Signed {
   readonly ctx: Ctx;
 }
 
-/** Cofre com sessão e o `Ctx` do mesmo usuário, para semear os itens pelo domínio. */
 async function seeded(): Promise<Seeded> {
   const harness = await signedIn();
   const token = harness.cookie.slice(harness.cookie.indexOf('=') + 1);
@@ -43,7 +33,6 @@ async function seeded(): Promise<Seeded> {
   };
 }
 
-/** Ids de outro usuário: um cofre separado, fechado em seguida (mesmo padrão de S6). */
 async function foreignPageId(): Promise<string> {
   const other = createHarness();
   const grant = await other.vault.setup(PASSWORD);
@@ -144,7 +133,6 @@ describe('GET /pages/:id/attached', () => {
     const page = vault.services.pages.create(ctx, { title: 'Nota comum' });
     const body = await readJson(await call(app, `${API}/pages/${page.id}`, { cookie }));
     expect(body).toMatchObject({ id: page.id, title: 'Nota comum' });
-    // O painel é uma lista vazia, não um `404`: a nota existe e não tem item preso.
     const attached = await readJson(
       await call(app, `${API}/pages/${page.id}/attached`, { cookie }),
     );

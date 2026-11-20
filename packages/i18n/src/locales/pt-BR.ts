@@ -1,10 +1,3 @@
-/**
- * Dicionário em português do Brasil. É a fonte da verdade dos tipos:
- * as chaves aceitas por `t()` saem deste objeto.
- *
- * Mensagem com plural é um objeto `{ one, other }` (e `zero` opcional),
- * escolhido pela variável `count`. Variáveis vão entre chaves: `{nome}`.
- */
 export const ptBR = {
   app: {
     name: 'Cúpula',
@@ -92,10 +85,8 @@ export const ptBR = {
       densityCompact: 'Usar densidade compacta',
       densityComfortable: 'Usar densidade confortável',
       current: 'atual',
-      // Fase 5 (I5): o lançamento rápido também abre pela paleta.
       newTransaction: 'Novo lançamento',
     },
-    // Palavras que ajudam a achar o comando sem digitar o rótulo (REV-0-24).
     keywords: {
       activityLog: 'log',
       activityUndo: 'desfazer',
@@ -116,8 +107,6 @@ export const ptBR = {
       evening: 'Boa noite.',
     },
     today: 'Hoje é {date}.',
-    // Início da fase 2 (7.8 e 9.5/E5): captura rápida com destino, agenda de hoje pelo feed
-    // único, tarefas e rotinas do dia. Os rótulos de tipo do feed vêm de `calendar.views.*`.
     agenda: {
       title: 'Agenda de hoje',
       loading: 'Carregando a agenda de hoje',
@@ -162,7 +151,6 @@ export const ptBR = {
         failed: 'Não deu para guardar a captura',
       },
     },
-    // Fase 4, D3: o cartão "Hábitos de hoje" com o registro rápido (7.3 e 7.4).
     habits: {
       title: 'Hábitos de hoje',
       count: { one: '{count} hábito', other: '{count} hábitos' },
@@ -198,7 +186,6 @@ export const ptBR = {
     removeFailed: 'Não deu para excluir o lembrete',
     loadMore: 'Ver mais',
     count: { zero: 'Nada pendente', one: '{count} pendente', other: '{count} pendentes' },
-    /** Ainda há páginas por carregar: o total é pelo menos o que já veio. */
     countMore: { one: '{count}+ pendente', other: '{count}+ pendentes' },
   },
   auth: {
@@ -494,7 +481,6 @@ export const ptBR = {
         one: '{count} série com regra fora do formato da Cúpula',
         other: '{count} séries com regra fora do formato da Cúpula',
       },
-      // 2.6 e REV-3-10: o desfecho dos conflitos na tela, sem resolver nada à mão.
       conflicts: {
         count: {
           one: '{count} conflito resolvido nas últimas 24 h',
@@ -1144,8 +1130,6 @@ export const ptBR = {
       items: { zero: 'Nenhum item', one: '{count} item', other: '{count} itens' },
     },
   },
-  // Anotações (fase 1, seção 7.1): casca, árvore, captura rápida e a tela inicial da área.
-  // As telas secundárias (lixeira, modelos e grafo) entram em E4 e usam `notes.nav.*` também.
   notes: {
     shell: {
       nav: 'Navegação das Anotações',
@@ -1198,8 +1182,6 @@ export const ptBR = {
       templateCreated: 'Nota criada a partir do modelo',
       templateFailed: 'Não deu para usar o modelo',
     },
-    // Painel "Itens desta nota" da nota aberta (fase 2, 2.13 e 9.5/E5): o que está preso à
-    // nota por `page_id`, mais os itens de checklist que podem virar tarefa.
     attached: {
       tab: 'Itens da nota',
       title: 'Itens desta nota',
@@ -1221,13 +1203,11 @@ export const ptBR = {
       openEvent: 'Abrir o evento {title}',
       done: 'Concluída',
       attachedCount: { one: '{count} item ligado', other: '{count} itens ligados' },
-      // Fase 4 (I5): hábito e meta presos à nota; o arquivado aparece marcado (2.10).
       habits: 'Hábitos',
       goals: 'Metas',
       openHabit: 'Abrir o hábito {title}',
       openGoal: 'Abrir a meta {title}',
       archived: 'Arquivado',
-      // Fase 5 (I4): conta, lançamento e recorrência presos à nota (page_id).
       financeAccounts: 'Contas',
       financeTransactions: 'Lançamentos',
       financeRecurrences: 'Recorrências',
@@ -1279,7 +1259,6 @@ export const ptBR = {
       done: 'Página movida',
       failed: 'Não deu para mover a página',
     },
-    // Nota aberta (E3): cabeçalho, editor, conflito e os três seletores.
     page: {
       loading: 'Carregando a nota',
       errorTitle: 'Não deu para carregar a nota',
@@ -1552,8 +1531,6 @@ export const ptBR = {
       expand: 'Expandir bloco',
       collapse: 'Recolher bloco',
     },
-    // Falha ao abrir a nota (QA-1-01): a tela de erro aparece no lugar do editor e nada é
-    // gravado. O detalhe técnico vai para o console, não para a pessoa.
     loadError: {
       title: 'Não foi possível abrir esta nota',
       description: 'O conteúdo salvo não pôde ser carregado. Nada foi gravado; tente recarregar.',
@@ -1665,7 +1642,6 @@ export const ptBR = {
     wikilink: {
       open: 'Abrir a nota "{title}"',
       create: 'Criar a nota "{title}"',
-      // Autocomplete do `[[ ]]` (seção 2.5): a lista abre ao digitar `[[` e o foco fica no editor.
       suggestionsLabel: 'Sugestões de notas',
       suggestionsAnnounce: {
         one: 'Sugestões de notas, {count} opção',
@@ -1679,8 +1655,6 @@ export const ptBR = {
       createOptionHint: 'O vínculo fica pendente até a nota existir',
     },
     placeholder: 'Digite / para comandos',
-    // Barra de formatação do editor (seção 7.5). Os rótulos são o nome acessível de cada
-    // botão; as teclas ficam em `TOOLBAR_SHORTCUTS` (`editor-toolbar.tsx`).
     toolbar: {
       label: 'Formatação',
       bold: 'Negrito',
@@ -1697,7 +1671,6 @@ export const ptBR = {
       heading2: 'Título 2',
       heading3: 'Título 3',
     },
-    // Diálogo de link (seção 7.5): Mod+K abre, `safeHref` valida e `javascript:` nunca entra.
     link: {
       title: 'Link',
       urlLabel: 'Endereço',
@@ -1708,7 +1681,6 @@ export const ptBR = {
       cancel: 'Cancelar',
       remove: 'Remover link',
     },
-    // Estado do salvamento (seção 7.4), anunciado em `aria-live="polite"`.
     save: {
       saved: 'Salvo',
       saving: 'Salvando…',
@@ -1717,7 +1689,6 @@ export const ptBR = {
       error: 'Não consegui salvar',
       retry: 'Tentar de novo',
     },
-    // Leitura da nota para listas e resumos (`preview.ts`).
     preview: {
       words: { zero: 'Nenhuma palavra', one: '{count} palavra', other: '{count} palavras' },
       empty: 'Sem texto ainda',
@@ -1792,9 +1763,6 @@ export const ptBR = {
       redo: 'Refazer',
     },
   },
-  // Calendário (fase 2, seções 7.2 e 9.4): diálogo de evento, recorrência, escopo,
-  // conflito de revisão e fuso. As telas da pista D e a casca (E2) usam estas chaves;
-  // nada aqui depende de API. Bloco novo: os blocos existentes ficam intocados.
   calendar: {
     event: {
       createTitle: 'Novo evento',
@@ -1848,8 +1816,6 @@ export const ptBR = {
       deleteTitle: 'Excluir este evento?',
       deleteDescription: 'O evento sai da agenda. Dá para desfazer em Atividades.',
     },
-    // Google Calendar (fase 3, D3, seções 7.2, 7.4 e 7.5): a marca de espelhado, a linha do
-    // diálogo e o status curto da barra lateral. Texto fechado: nada do Google vem para cá.
     google: {
       mark: 'do Google',
       mirrored: 'Espelhado do Google',
@@ -1972,8 +1938,6 @@ export const ptBR = {
         others: 'Outros',
       },
     },
-    // Rotinas (fase 2, E4, seções 2.5, 7.2 e 7.5–7.7): a lista do dia, a lista de todas as
-    // rotinas e o editor de passos, dias, horário e lembrete. Histórico não é tela nesta fase.
     routines: {
       page: {
         title: 'Rotinas',
@@ -2082,8 +2046,6 @@ export const ptBR = {
         useServer: 'Usar a do servidor',
       },
     },
-    // Grade de mês e visão de agenda (fase 2, D2, seções 7.2 a 7.7). A visão de agenda é
-    // a visão acessível oficial; a grade do mês acrescenta o anúncio e a lista de 360 px.
     views: {
       loading: 'Carregando a agenda…',
       errorTitle: 'A agenda não carregou',
@@ -2099,8 +2061,6 @@ export const ptBR = {
       foreignZone: 'Fuso do evento: {zone}',
       taskDone: 'concluída',
       steps: { one: '{checked} de {count} passo', other: '{checked} de {count} passos' },
-      // Fase 4, A1: o hábito entra no feed como fonte e tipo novos (contrato 2.8). Os rótulos
-      // moram aqui porque o chip da grade e o nome acessível são os mesmos para as fontes.
       kinds: {
         event: 'evento',
         task: 'tarefa',
@@ -2130,9 +2090,6 @@ export const ptBR = {
         gridHint: 'Tab percorre os itens; A abre a visão de agenda acessível.',
       },
     },
-    // Semana e dia (fase 2, D3, seções 2.8, 2.10, 7.2, 7.3, 7.5, 7.6 e 7.7): a grade de
-    // horários, o deslocamento desenhado antes do evento, o arrastar/redimensionar e a
-    // lista de 360 px. A visão de agenda continua sendo a via acessível oficial.
     timeGrid: {
       week: {
         label: 'Semana',
@@ -2174,9 +2131,6 @@ export const ptBR = {
         undoAnnounce: '{title} de volta para {when}.',
       },
     },
-    // Tarefas (fase 2, E3, seções 2.4, 2.8, 2.13 e 7.2–7.7): as quatro listas, a captura
-    // rápida, o formulário com prazo, prioridade, repetição, estimativa, tags, nota e
-    // subtarefas, e o anúncio lido ao concluir. A recorrência rola depois de concluir.
     tasks: {
       title: 'Tarefas',
       description: 'O que precisa ser feito, com prazo ou sem, no mesmo dia dos compromissos.',
@@ -2354,9 +2308,6 @@ export const ptBR = {
         subtask: 'Não deu para salvar a subtarefa',
       },
     },
-    // Casca e barra do calendário (fase 2, E2, seções 7.1, 7.2, 7.4–7.7): abas da área,
-    // navegação de período, seletor de visão, calendários e fontes com visibilidade,
-    // atalhos de teclado e os estados de vazio, carregando e erro da 7.5.
     shell: {
       tabsLabel: 'Seções do calendário',
       tabCalendar: 'Calendário',
@@ -2456,8 +2407,6 @@ export const ptBR = {
       createTitle: 'Novo evento',
       createDescription:
         'O formulário do evento de {date} entra aqui, com dia, hora, local e repetição.',
-      // Diálogo de evento ligado à API (E2, seções 2.8, 2.10, 2.13 e 7.5): carregamento,
-      // avisos de gravação e o seletor de nota do evento.
       loadingEvent: 'Carregando o evento…',
       eventErrorTitle: 'Não deu para carregar o evento',
       eventCreated: 'Evento criado',
@@ -2477,17 +2426,11 @@ export const ptBR = {
       pagePickerLoading: 'Buscando notas…',
       pagePickerEmpty: 'Nenhuma nota encontrada.',
       pagePickerError: 'Não deu para buscar as notas.',
-      // Destino `?rotina=<id>&dia=` (2.14): o bloco do dia pedido, no lugar de "Hoje".
       routineDayLabel: 'Rotinas de {date}',
       routineDayEmpty: 'Nada nesse dia',
     },
   },
   goals: {
-    /*
-     * Telas de hábitos, aba Hoje e barra lateral (fase 4, pista D3). Os blocos são meus:
-     * `area` (casca), `today` (aba Hoje), `habits` (lista, detalhe, formulário, registro
-     * rápido). Metas ficam em `goals.goals` (D4) e a Roda em `goals.wheel` (D5).
-     */
     area: {
       tabsLabel: 'Seções de Metas e Hábitos',
       today: 'Hoje',
@@ -2515,7 +2458,6 @@ export const ptBR = {
       goalsEmptyDescription: 'Crie uma meta para ver o ritmo e o progresso aqui.',
       goalsEmptyAction: 'Criar meta',
       goalProgress: 'Progresso de {title}',
-      // Os mesmos quatro status calculados na leitura (contrato 2.6).
       statusOnTrack: 'No ritmo',
       statusBehind: 'Atrasada',
       statusCompleted: 'Concluída',
@@ -2564,7 +2506,6 @@ export const ptBR = {
       undo: 'Desfazer',
       undoAlt: 'Desfazer a exclusão de {title}',
       undoFailed: 'Não deu para desfazer a exclusão',
-      // Rótulo curto ao lado da fonte "Hábitos" na barra lateral do calendário (decisão 14).
       gridHint: 'na grade',
       agendaDone: 'cumprido',
       months: {
@@ -2581,7 +2522,6 @@ export const ptBR = {
         nov: 'nov',
         dec: 'dez',
       },
-      // Registro rápido (7.3): o botão grande, o − discreto, a caixa e o desfazer de 5 s.
       quick: {
         doneBadge: 'Cumprido',
         checkField: 'Feito hoje',
@@ -2768,7 +2708,6 @@ export const ptBR = {
         notePlaceholder: 'O que marcou esta área neste mês?',
         save: 'Salvar avaliação',
         nothingRated: 'Dê uma nota a pelo menos uma área para salvar.',
-        // Apagar o mês inteiro: o `PUT` com lista vazia (REV-4-11).
         clearMonth: 'Limpar avaliação do mês',
         clearMonthTitle: 'Limpar a avaliação de {month}?',
         clearMonthDescription:
@@ -2821,10 +2760,6 @@ export const ptBR = {
         empty: 'Ainda não há dados para desenhar.',
       },
     },
-    /*
-     * Telas de metas (fase 4, pista D4). As pistas D3 (hábitos e Hoje) e D5 (Roda)
-     * acrescentam os blocos delas neste mesmo objeto `goals`, sem mexer neste.
-     */
     goals: {
       page: {
         title: 'Metas',
@@ -2927,7 +2862,6 @@ export const ptBR = {
         dueHint: 'Opcional. Sem prazo, o status fica “sem prazo”.',
         dueInvalid: 'Escolha um dia de prazo válido.',
         dueBeforeStart: 'O prazo precisa ser no mesmo dia do início ou depois.',
-        // Ligação com nota (I5): o mesmo caminho do editor de hábito (REV-4-15).
         note: 'Nota ligada',
         noteHint: 'Opcional: ligue a meta a uma nota para guardar o plano junto.',
         noteLinked: 'Nota ligada',
@@ -3065,10 +2999,6 @@ export const ptBR = {
         description: '"{title}" sai da lista; dá para desfazer pelo aviso.',
         confirm: 'Apagar meta',
       },
-      /*
-       * Meta financeira (contrato da fase 5, seções 2.7 e I3). Bloco próprio, só acréscimos:
-       * a fonte lê o saldo de uma ou mais contas e o resto do progresso é o da fase 4.
-       */
       finance: {
         metric: {
           balance: 'Saldo das contas',
@@ -3113,17 +3043,7 @@ export const ptBR = {
       },
     },
   },
-  /*
-   * Finanças (fase 5, D1). Bloco próprio da pista D: a D1 usa a fonte, o tipo `bill` da
-   * agenda, a atividade e a fonte `finance` de meta; as telas D2–D5 crescem aqui. Só
-   * acréscimos, como o contrato 9.6 pede.
-   */
   finance: {
-    /*
-     * Casca, contas, categorias e lançamentos (fase 5, pista D2; contrato 7.1 a 7.3). Bloco
-     * próprio da D2, só acréscimos: visão geral, orçamento, relatórios e importação ficam nos
-     * blocos das pistas D4 e D5.
-     */
     area: {
       tabsLabel: 'Seções de Finanças',
       overview: 'Visão geral',
@@ -3135,10 +3055,6 @@ export const ptBR = {
       import: 'Importar',
       loading: 'Carregando a área de Finanças',
     },
-    /*
-     * Campo de nota compartilhado por conta e recorrência (QA-5-08, contrato I4). O lançamento
-     * mantém os rótulos do próprio formulário, que já existiam.
-     */
     linkedNote: {
       title: 'Nota ligada',
       hint: 'Ligue este item a uma nota do caderno.',
@@ -3340,8 +3256,6 @@ export const ptBR = {
           other: 'Somando {count} lançamentos carregados.',
         },
         loadedOnlyMore: 'Somando os lançamentos carregados; há mais páginas para carregar.',
-        // Fase 5 (B6): os totais agora vêm do filtro inteiro, agregados no servidor. O número
-        // é o que já está carregado (REV-5-26): "nesta página" sugeria uma página só.
         wholeFilter: {
           one: 'Sobre o filtro inteiro; {count} lançamento carregado até aqui.',
           other: 'Sobre o filtro inteiro; {count} lançamentos carregados até aqui.',
@@ -3469,10 +3383,8 @@ export const ptBR = {
       },
     },
     calendar: {
-      /** Tipo de ocorrência do feed: vencimento de conta ou de fatura (I1). */
       kind: 'conta',
       count: { one: '{count} conta', other: '{count} contas' },
-      /** Nome da fonte na barra lateral do calendário (decisão 15). */
       source: 'Finanças',
     },
     activity: {
@@ -3487,13 +3399,8 @@ export const ptBR = {
       importBatch: 'Importação de extrato',
     },
     goals: {
-      /** Fonte `finance` do registro de metas (I3). */
       source: 'Por finanças',
     },
-    /*
-     * Telas da pista D4 (contrato 7.1 e 2.8). Nomes de mês ficam aqui porque as três telas
-     * rotulam períodos; os blocos `budget` e `reports` leem os mesmos nomes.
-     */
     overview: {
       title: 'Visão geral',
       description: 'Seus saldos, o mês corrente e o que está por vencer.',
@@ -3565,7 +3472,6 @@ export const ptBR = {
         empty: 'Nenhuma fatura em aberto.',
         viewCards: 'Ver contas e cartões',
         month: 'Fatura de {month}',
-        /** Fase 5, tarefa W: a fatura da visão geral traz o cartão dono (`accountName`). */
         cardLabel: 'Cartão',
         due: 'Vence em {date}',
         paidOf: 'Pago: {paid} de {total}',
@@ -3610,7 +3516,6 @@ export const ptBR = {
       percentOf: '{percent} do orçamento',
       of: '{spent} de {budget}',
       noBudget: 'Sem orçamento definido',
-      /** Fase 5, tarefa W: mostra quando o mês tem ajuste próprio (`monthCents`). */
       monthAdjustment: 'Ajuste do mês: {amount}',
       edit: 'Editar orçamento de {category}',
       editShort: 'Editar',
@@ -3629,7 +3534,6 @@ export const ptBR = {
         defaultHelp: 'Muda este mês e os seguintes, até outro valor padrão.',
         monthLabel: 'Ajuste só deste mês ({month})',
         monthHelp: 'Sobrescreve o padrão apenas em {month}.',
-        /** Fase 5, tarefa W: o editor abre sabendo o padrão real e o ajuste do mês. */
         monthActive: 'Este mês tem ajuste de {amount}.',
         monthUsesDefault: 'Este mês está usando o valor padrão.',
         saveDefault: 'Salvar padrão',
@@ -3739,11 +3643,6 @@ export const ptBR = {
         end: 'Saldo no fim do período',
       },
     },
-    /*
-     * Detalhe da conta e extrato (contrato 2.2, 2.4, 7.1 e 7.3). Bloco próprio da pista D3:
-     * saldo do servidor, extrato paginado, faturas do cartão e a ação de pagar do vencimento
-     * na Agenda. Só acréscimos.
-     */
     accountDetail: {
       title: 'Conta',
       loading: 'Carregando a conta',
@@ -3803,11 +3702,6 @@ export const ptBR = {
         clearFailed: 'Não deu para confirmar a conta',
       },
     },
-    /*
-     * Faturas do cartão (contrato 2.4, 7.1 e 7.3). Estado sempre com texto e cor de token,
-     * datas de fechamento e vencimento, itens com selo de parcela e pagamento total ou
-     * parcial pela conta pagadora.
-     */
     statements: {
       title: 'Faturas',
       loading: 'Carregando as faturas',
@@ -3862,10 +3756,6 @@ export const ptBR = {
         failed: 'Não deu para pagar a fatura',
       },
     },
-    /*
-     * Recorrências e Assinaturas (contrato 2.5 e 7.1). A regra é a da fase 2 restrita a
-     * semanal, mensal e anual com intervalo; o custo anual das assinaturas vem do servidor.
-     */
     recurrences: {
       title: 'Recorrências',
       description:
@@ -4036,10 +3926,6 @@ export const ptBR = {
         },
       },
     },
-    /*
-     * Importação de extrato e exportação CSV (contrato 2.9, 6.3, 7.1 e 7.3). Bloco próprio
-     * da pista D5, só acréscimos: as outras telas de Finanças crescem nos blocos delas.
-     */
     import: {
       title: 'Importar extrato',
       loading: 'Carregando contas e categorias',
@@ -4145,7 +4031,6 @@ export const ptBR = {
         descriptionLabel: 'Descrição da linha {line}',
         categoryLabel: 'Categoria da linha {line}',
         noCategory: 'Sem categoria',
-        /** Validação local antes do envio (QA-5-09): a linha marcada precisa de categoria. */
         categoryMissing: 'Escolha a categoria da linha {line}.',
         fixCategories: {
           one: 'Escolha a categoria de {count} linha marcada.',
@@ -4229,8 +4114,6 @@ export const ptBR = {
       },
     },
   },
-  // Fase 6, pista D1: rótulos dos contratos novos de Projetos e Cúpulas que o front já lê
-  // (Atividade, calendário e metas). Cada pista da fase 6 acrescenta o próprio bloco aqui.
   projetos: {
     activity: {
       cupola: 'Cúpula',
@@ -4256,7 +4139,6 @@ export const ptBR = {
     goals: {
       sourceProject: 'Projeto',
     },
-    // Fase 6, pista D2: quadro, lista, arquivo, cúpulas e editor de status (7.2, 7.3, 7.8).
     pages: {
       title: 'Projetos',
       description: 'O que você está construindo, por cúpula, com progresso e prazos.',
@@ -4492,7 +4374,6 @@ export const ptBR = {
       saveFailed: 'Não foi possível salvar o projeto',
       areaFailed: 'Não foi possível mudar a sua área',
     },
-    // Fase 6, pista D3: página de detalhe do projeto (2.2, 2.4, 2.5, 2.6, 2.7 e 7.4).
     detail: {
       loading: 'Carregando o projeto',
       errorTitle: 'O projeto não carregou',
@@ -4661,7 +4542,6 @@ export const ptBR = {
       manualFailed: 'Não foi possível salvar o progresso',
       manualRange: 'De 0 a 100.',
     },
-    // Fase 6, pista D7: editor da nota de projeto (2.2, 4.5 e 7.5).
     nota: {
       label: 'Nota de projeto',
       badge: 'Nota do projeto · {name}',
@@ -4681,7 +4561,6 @@ export const ptBR = {
       trashDone: 'Nota movida para a lixeira',
       trashFailed: 'Não deu para mover a nota para a lixeira',
     },
-    // Fase 6, pista D4: visão "Tarefas" e redirecionamento do calendário (2.10 e 7.6).
     tasksPage: {
       title: 'Tarefas',
       description: 'Todas as tarefas que você pode ver, agrupadas por projeto e por Avulsas.',
@@ -4730,8 +4609,6 @@ export const ptBR = {
     },
   },
 
-  // Fase 6, pista D5: painel "Tarefas para agendar" e diálogo do bloco de tempo do calendário
-  // (contrato 2.7 e 7.7). Bloco próprio, sem tocar nas chaves das outras pistas.
   projetosCalendario: {
     itemProject: 'projeto {name}',
     panel: {

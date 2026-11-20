@@ -8,18 +8,10 @@ import { ReportPanel } from './report-panel.tsx';
 import { dayText, dayTick, shiftMonth, useTodayKey } from './finance-format.ts';
 import { chartCurrency } from './overview-shared.tsx';
 
-/*
- * Painel "Maiores gastos" (contrato da fase 5, seção 2.8): as dez maiores despesas
- * efetivadas do período, com o dia no rótulo da barra. O período é escolhido entre mês
- * corrente, 3 e 12 meses — todos dentro do teto de janela do contrato (6.4) e terminando
- * hoje, para não incluir um futuro que ainda não aconteceu.
- */
-
 type TopPeriod = 'month' | 'quarter' | 'year';
 
 const PERIODS = ['month', 'quarter', 'year'] as const satisfies readonly TopPeriod[];
 
-/** Quantos meses para trás o período começa (0 = mês corrente). */
 const PERIOD_MONTHS: Record<TopPeriod, number> = { month: 0, quarter: 2, year: 11 };
 
 const PERIOD_LABELS = {

@@ -96,9 +96,7 @@ describe('desfazer o arrasto na casca do calendário (QA-2-15)', () => {
       expect(api.callsTo('POST', `/activity/${activity?.id ?? ''}/undo`)).toHaveLength(1);
     });
 
-    // Uma escrita só: o desfazer não mandou um segundo `move`.
     expect(api.callsTo('POST', `/events/${event.id}/move`)).toHaveLength(1);
-    // Nenhum `override` vivo sobra e a revisão da série volta a 1.
     expect(api.eventExceptions.filter((item) => item.deletedAt === null)).toHaveLength(0);
     expect(api.events.find((item) => item.id === event.id)?.revision).toBe(1);
     await waitFor(() => {

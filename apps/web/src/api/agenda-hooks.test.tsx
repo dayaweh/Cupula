@@ -32,7 +32,6 @@ function setup() {
   return { api, client, wrapper };
 }
 
-/** Semeia uma consulta já resolvida, para observar só o efeito da invalidação. */
 function seed(client: QueryClient, key: Parameters<QueryClient['setQueryData']>[0]): void {
   client.setQueryData(key, { pages: [], pageParams: [] });
 }
@@ -86,7 +85,6 @@ describe('hooks da agenda: feed', () => {
     await waitFor(() => {
       expect(sources.result.current.isSuccess).toBe(true);
     });
-    // Fase 4: cinco fontes, com o hábito no fim (contrato 2.8).
     expect(sources.result.current.data?.items.map((item) => item.id)).toEqual([
       'events',
       'tasks',
@@ -178,7 +176,6 @@ describe('hooks da agenda: invalidação', () => {
       await complete.result.current.mutateAsync({ id: task.id, input: { baseRevision: 1 } });
     });
 
-    // O card e o detalhe do projeto leem progresso e contadores que mudam ao concluir (2.5).
     expect(invalidated(client, ['projects'])).toBe(true);
   });
 
@@ -197,7 +194,6 @@ describe('hooks da agenda: invalidação', () => {
       await complete.result.current.mutateAsync({ id: task.id, input: { baseRevision: 1 } });
     });
 
-    // A lista do dia é refeita e o servidor só devolve abertas: a concluída sai (2.4).
     await waitFor(() => {
       expect(today.result.current.data?.pages[0]?.items).toHaveLength(0);
     });

@@ -20,12 +20,6 @@ import type { PagesService } from './pages.ts';
 import { createTagsService } from './tags.ts';
 import type { TagsService } from './tags.ts';
 
-/**
- * `PageLinksService` (contrato da fase 1, tarefas B5 e seções 2.5, 2.15 e 4.4):
- * `[[ ]]` resolvido em uma gravação, título ambíguo pendente, resolução ao criar/renomear,
- * backlinks, vínculos de saída, grafo com teto de 500 nós e isolamento por usuário.
- */
-
 let env: OpenVault;
 let handle: DatabaseHandle;
 let core: Core;
@@ -80,7 +74,6 @@ function outgoing(pageId: string) {
   return pageLinks.outgoing(ctx, pageId, { limit: 50 });
 }
 
-/** Semeia páginas direto na tabela, para os testes de teto do grafo não pagarem 500 mutações. */
 function seedPages(count: number, prefix = 'Nó'): string[] {
   const now = env.clock.now();
   const ids: string[] = [];
@@ -152,13 +145,11 @@ describe('reconciliação de [[ ]]', () => {
       targetTitle: 'Nota nova',
     });
 
-    // Idempotente: reconciliar de novo não duplica nem apaga nada.
     expect(
       reconcilePageLinks(core, ctx, source.id, docWithLinks('Projeto X', 'Nota nova')),
     ).toEqual({ resolved: 1, pending: 1 });
     expect(outgoing(source.id).items).toHaveLength(2);
 
-    // Sumiu do documento: o vínculo é excluído logicamente.
     expect(pageLinks.reconcile(ctx, source.id, docWithLinks('Projeto X'))).toEqual({
       resolved: 1,
       pending: 0,
@@ -195,7 +186,6 @@ describe('reconciliação de [[ ]]', () => {
     expect(backlinks(first.id).items).toHaveLength(1);
     expect(backlinks(second.id).items).toHaveLength(1);
 
-    // Idempotente: gravar de novo não duplica nem apaga nenhum dos dois.
     expect(pageLinks.reconcile(ctx, source.id, doc)).toEqual({ resolved: 2, pending: 0 });
     expect(outgoing(source.id).items).toHaveLength(2);
   });
@@ -220,7 +210,6 @@ describe('reconciliação de [[ ]]', () => {
       });
     }
 
-    // Nem chamar a resolução "na mão" escolhe uma das duas.
     expect(
       resolvePendingLinks(core, ctx, {
         id: first.id,
@@ -236,14 +225,12 @@ describe('reconciliação de [[ ]]', () => {
     pageLinks.reconcile(ctx, source.id, docWithLinks('Futura', 'Outra futura'));
     expect(outgoing(source.id).items.filter((item) => item.pending)).toHaveLength(2);
 
-    // O `create` do `PagesService` já avisa a B5 (integração, seção 4.4).
     const future = pagesService.create(ctx, { title: 'Futura' });
     expect(backlinks(future.id).items[0]).toMatchObject({
       pageId: source.id,
       targetId: future.id,
       pending: false,
     });
-    // Chamar a resolução de novo é idempotente: nada pendente sobrou com essa chave.
     expect(
       resolvePendingLinks(core, ctx, {
         id: future.id,
@@ -284,7 +271,6 @@ describe('reconciliação de [[ ]]', () => {
       pending: 1,
     });
 
-    // O rename do `update` avisa as duas chaves: a nova ("outra") e a antiga ("ambigua").
     pagesService.update(ctx, second.id, { title: 'Outra' });
     expect(backlinks(first.id).items[0]).toMatchObject({
       pageId: citing.id,
@@ -293,7 +279,6 @@ describe('reconciliação de [[ ]]', () => {
     });
     expect(backlinks(second.id).items).toHaveLength(0);
 
-    // Repetir a resolução depois do rename não encontra mais nada pendente com a chave.
     expect(
       resolvePendingLinks(core, ctx, {
         id: second.id,
@@ -307,8 +292,6 @@ describe('reconciliação de [[ ]]', () => {
   it('resolvePending só age quando o título aponta para uma página só', () => {
     const source = pagesService.create(ctx, { title: 'Fonte' });
     pageLinks.reconcile(ctx, source.id, docWithLinks('Depois'));
-    // A página é semeada direto na tabela: fora do `create` não há resolução automática, e o
-    // teste exercita o `UPDATE` de `resolvePending` sozinho (seção 4.4).
     const targetId = newId();
     const now = env.clock.now();
     handle.db
@@ -417,7 +400,6 @@ describe('grafo', () => {
 
   it('respeita 500 nós e 2 000 arestas, devolvendo truncated', () => {
     const ids = seedPages(501);
-    // 2 100 arestas distintas entre os 500 primeiros nós (anel com 5 vizinhos cada).
     let inserted = 0;
     outer: for (let source = 0; source < 500; source += 1) {
       for (let offset = 1; offset <= 5; offset += 1) {
@@ -441,9 +423,6 @@ describe('grafo', () => {
 
   it('limita a consulta de vizinhos e marca truncated quando o teto de arestas é atingido (SEG-1-07)', () => {
     const hub = pagesService.create(ctx, { title: 'Hub' });
-    // 2 000 alvos apagados vêm antes (ids crescentes) e 100 vivos depois: sem o `LIMIT` da
-    // consulta de vizinhos, tudo seria lido e os 100 vivos apareceriam; com o teto de
-    // 2 000 arestas, a leitura para no limite e a resposta avisa que truncou.
     const dead = seedPages(2_000, 'Alvo apagado');
     const live = seedPages(100, 'Alvo vivo');
     const now = env.clock.now();
@@ -476,7 +455,6 @@ describe('autocomplete de títulos (SEG-1-06)', () => {
         { id: beta.id, title: 'Projeto Beta', icon: null },
       ],
     });
-    // Termo vazio (só espaços) não devolve a lista inteira.
     expect(pageLinks.linkTargets(ctx, '   ')).toEqual({ items: [] });
   });
 
@@ -576,7 +554,6 @@ describe('isolamento por usuário', () => {
     expect(() => backlinks(otherTarget)).toThrow(NotFoundError);
     expect(() => outgoing(otherSource)).toThrow(NotFoundError);
 
-    // A criação da minha página "Projeto" não pode resolver a pendência do outro usuário.
     resolvePendingLinks(core, ctx, {
       id: target.id,
       title: 'Projeto',

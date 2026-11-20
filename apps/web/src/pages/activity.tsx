@@ -52,8 +52,6 @@ const ENTITY_LABELS = {
   tagging: 'activity.entities.tagging',
   life_area: 'activity.entities.lifeArea',
   life_area_order: 'activity.entities.lifeAreaOrder',
-  // A exclusão de área passou a gravar `life_area_delete` na fase 4; o rótulo é o mesmo da
-  // área, para a linha continuar dizendo "Área da vida" (REV-4-18).
   life_area_delete: 'activity.entities.lifeAreaDelete',
   reminder: 'activity.entities.reminder',
   link: 'activity.entities.link',
@@ -88,13 +86,10 @@ const ENTITY_LABELS = {
   goal_checkin: 'activity.entities.goalCheckin',
   goal_milestone: 'activity.entities.goalMilestone',
   goal_order: 'activity.entities.goalOrder',
-  // Conversão para manual tem retrato próprio na atividade, com este tipo (4.3, FIX-G).
   goal_convert: 'activity.entities.goalConvert',
   life_wheel_month: 'activity.entities.lifeWheelMonth',
   life_wheel_score: 'activity.entities.lifeWheelScore',
-  // Fase 5: a escrita de finanças entra em Atividades (I8); os rótulos vivem no bloco da pista D.
   finance_account: 'finance.activity.account',
-  // Os serviços gravam tipos com sufixo; todos têm rótulo legível (REV-5-15).
   finance_account_order: 'finance.activity.accountOrder',
   finance_category: 'finance.activity.category',
   finance_category_delete: 'finance.activity.categoryDelete',
@@ -105,7 +100,6 @@ const ENTITY_LABELS = {
   finance_budget: 'finance.activity.budget',
   finance_import_batch: 'finance.activity.importBatch',
   finance_import_batch_edit: 'finance.activity.importBatch',
-  // Fase 6: cúpulas e projetos entram na atividade; os rótulos ficam no bloco da pista D1.
   cupola: 'projetos.activity.cupola',
   cupola_member: 'projetos.activity.cupolaMember',
   project: 'projetos.activity.project',
@@ -196,7 +190,6 @@ function ActivityRow({ entry, now }: { entry: ActivityEntry; now: number }) {
   );
 }
 
-/** Linha do tempo do que aconteceu na Cúpula, com desfazer. */
 export function ActivityPage() {
   const t = useT();
   useDocumentTitle(t('nav.activity'));

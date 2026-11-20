@@ -7,7 +7,6 @@ type Theme = 'light' | 'dark';
 interface Screen {
   name: string;
   path: string;
-  /** Só as telas de dentro da casca precisam de sessão e das preferências salvas. */
   signedIn: boolean;
   ready: (page: Page) => Promise<void>;
   fullPage: boolean;
@@ -31,7 +30,6 @@ const screens: Screen[] = [
     ready: async (page) => {
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
       await expect(page.getByRole('region', { name: 'Lembretes' })).toBeVisible();
-      // "20+ pendentes" enquanto houver mais páginas; o total exato depois.
       await expect(page.getByText(/^\d+\+? pendentes?$/)).toBeVisible();
     },
   },
@@ -70,18 +68,13 @@ const screens: Screen[] = [
   },
 ];
 
-/** A fonte precisa ter carregado antes da foto, senão o texto muda de largura. */
 async function settle(page: Page): Promise<void> {
   await page.evaluate(() => document.fonts.ready);
-  // As horas relativas mudam de largura a cada execução (ex.: "hoje, 9:05" × "hoje, 19:45") e a
-  // máscara acompanha a caixa do `<time>`, então a própria máscara mudava de tamanho. Um texto
-  // fixo deixa a caixa (e a máscara) igual em toda execução; o conteúdo continua mascarado.
   await page.evaluate(() => {
     for (const el of document.querySelectorAll('time')) {
       el.textContent = '00:00';
     }
   });
-  // Sai de cima de qualquer controle: hover não entra na captura.
   await page.mouse.move(2, 2);
 }
 
@@ -93,7 +86,6 @@ for (const theme of ['light', 'dark'] as const satisfies readonly Theme[]) {
         await signIn(page);
         await patchSettings(page, { theme, density: 'comfortable' });
       } else {
-        // A tela de login lê o tema do armazenamento local antes do React montar.
         await page.addInitScript((chosen: string) => {
           window.localStorage.setItem('cupula.theme', chosen);
         }, theme);

@@ -1,12 +1,3 @@
-/**
- * Projetos — parte 1: cúpulas e status, criação do projeto com todos os campos e a nota
- * ligada, quadro (arrastar, desfazer, "Mover para…"), lista com filtros em 1280 e 360,
- * arquivo e reabrir. A parte 2 (`projetos-detalhe`) continua no mesmo cofre.
- *
- * A prova de tela é a principal; a API confirma cada mutação numa segunda leitura. O que é
- * pré-requisito (as notas pessoais) entra pela API para a falha acontecer no que a prova quer
- * provar, e não em dez cliques de preparação.
- */
 import { expect } from '@playwright/test';
 import { localDayInput } from '../lib.mjs';
 import { apiExpect, capture, ensureVault, saveApi } from './common.mjs';
@@ -51,7 +42,6 @@ function docOf(...paragraphs) {
   };
 }
 
-/** Cria uma nota pessoal pela API (a tela de Anotações tem fluxo próprio). */
 async function createNote(page, title, text) {
   const created = await apiExpect(page, 'POST', '/api/v1/pages', 201, {
     title,
@@ -61,7 +51,6 @@ async function createNote(page, title, text) {
   return pageIdFrom(created.body);
 }
 
-/** A nota pessoal da prova, criada só se ainda não existir (a retomada reusa a mesma). */
 async function ensureNote(page, title, text) {
   const body = await apiExpect(
     page,
@@ -104,7 +93,6 @@ function column(page, name) {
   return page.getByRole('region', { name, exact: true });
 }
 
-/** Arrasto com pausa entre os passos: o React precisa ver o `dragstart` antes do `dragover`. */
 async function dragOnto(page, source, target) {
   await target.evaluate((element) => {
     element.scrollIntoView({ inline: 'center', block: 'nearest' });
@@ -146,7 +134,6 @@ export async function run({ page, state, runId, flowDir }) {
   await ensureVault(page, state);
   artifacts.push(...(await capture(page, flowDir, '01-inicio')));
 
-  // 1. Cúpula pessoal e os seis status que nascem com ela.
   await page.goto(`${state.url}/projetos/cupulas`, { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { level: 1, name: 'Cúpulas' })).toBeVisible();
   const personalCard = page.getByRole('article', { name: 'Pessoal' });
@@ -175,7 +162,6 @@ export async function run({ page, state, runId, flowDir }) {
   await personalStatuses.getByRole('button', { name: 'Cancelar' }).first().click();
   await expect(personalStatuses).toBeHidden();
 
-  // 2. Criar a cúpula "Casa" (numa execução nova; numa retomada, ela já existe).
   const cupolasBefore = await apiExpect(page, 'GET', '/api/v1/cupolas', 200);
   let cupola = (cupolasBefore.body.items ?? []).find((item) => item.name === cupolaName);
   if (cupola === undefined) {
@@ -203,7 +189,6 @@ export async function run({ page, state, runId, flowDir }) {
   const cupolaId = cupola.id;
   artifacts.push(saveApi(flowDir, '04-api-cupolas', 'GET /api/v1/cupolas', cupolasBefore));
 
-  // 3. Status: renomear "Em andamento", recolorir, criar, reordenar e apagar sem projeto.
   await page.goto(`${state.url}/projetos?vista=quadro&cupula=${encodeURIComponent(cupolaId)}`, {
     waitUntil: 'domcontentloaded',
   });
@@ -284,11 +269,9 @@ export async function run({ page, state, runId, flowDir }) {
   await statuses.getByRole('button', { name: 'Cancelar' }).first().click();
   await expect(statuses).toBeHidden();
 
-  // Pré-requisitos da nota: uma pessoal (para o vínculo) e outra para o limite do `[[ ]]`.
   let noteId = await ensureNote(page, noteTitle, 'O que já está decidido para a reforma.');
   await ensureNote(page, personalNoteTitle, 'Rascunho pessoal.');
 
-  // 4. Criar o projeto com todos os campos, inclusive a nota ligada pelo seletor.
   await page.goto(`${state.url}/projetos?vista=quadro&cupula=${encodeURIComponent(cupolaId)}`, {
     waitUntil: 'domcontentloaded',
   });
@@ -386,7 +369,6 @@ export async function run({ page, state, runId, flowDir }) {
   await expect(card).toContainText('Saúde');
   artifacts.push(...(await capture(page, flowDir, '09-projeto-no-quadro')));
 
-  // 5. Quadro: arrastar e desfazer; "Mover para…" pelo teclado.
   const pausedColumn = column(page, 'Pausado — pausado');
   await dragOnto(page, card, pausedColumn);
   await expect(page.getByText('Projeto movido para Pausado.').first()).toBeVisible();
@@ -410,7 +392,6 @@ export async function run({ page, state, runId, flowDir }) {
   await expect(doneColumn.getByRole('article', { name: projectName })).toBeVisible();
   artifacts.push(...(await capture(page, flowDir, '12-mover-pelo-teclado')));
 
-  // Volta ao ativo pelo mesmo menu, agora com o ponteiro, para as próximas etapas.
   await page.getByRole('button', { name: `Ações de ${projectName}`, exact: true }).click();
   await page.getByRole('menuitem', { name: 'Mover para…' }).click();
   await expect(moveDialog).toBeVisible();
@@ -418,7 +399,6 @@ export async function run({ page, state, runId, flowDir }) {
   await expect(page.getByText('Projeto movido para Mãos à obra').first()).toBeVisible();
   await expect(createdColumn.getByRole('article', { name: projectName })).toBeVisible();
 
-  // 6. Lista com filtros, em 1280 e em 360.
   await page.goto(`${state.url}/projetos/lista?cupula=${encodeURIComponent(cupolaId)}`, {
     waitUntil: 'domcontentloaded',
   });
@@ -460,7 +440,6 @@ export async function run({ page, state, runId, flowDir }) {
   artifacts.push(...(await capture(page, flowDir, '15-lista-360')));
   await page.setViewportSize({ width: 1280, height: 800 });
 
-  // 7. Arquivo e reabrir: manda o projeto para o cancelado e volta pelo arquivo.
   await page.goto(`${state.url}/projetos?vista=quadro&cupula=${encodeURIComponent(cupolaId)}`, {
     waitUntil: 'domcontentloaded',
   });
@@ -487,7 +466,6 @@ export async function run({ page, state, runId, flowDir }) {
   await expect(archiveRegion.getByText(projectName, { exact: true })).toHaveCount(0);
   artifacts.push(...(await capture(page, flowDir, '17-projeto-reaberto')));
 
-  // Volta ao ativo pelo seletor do detalhe (o cartão da Início lê só os ativos).
   await page.goto(`${state.url}/projetos/${projectId}`, { waitUntil: 'domcontentloaded' });
   await page.getByLabel('Mover para…').selectOption({ label: 'Mãos à obra' });
   await expect(page.getByText('Status alterado para Mãos à obra').first()).toBeAttached();

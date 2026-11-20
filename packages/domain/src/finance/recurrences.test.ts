@@ -3,8 +3,6 @@ import { ValidationError } from '../errors.ts';
 import type { FinanceRecurrenceSeries } from './recurrences.ts';
 import { nextOccurrence, occurrences, recurrenceCost, reminderDays } from './recurrences.ts';
 
-/** Tabela de casos das recorrências financeiras (contrato da fase 5, 2.5). */
-
 function series(overrides: Partial<FinanceRecurrenceSeries> = {}): FinanceRecurrenceSeries {
   return {
     rrule: 'FREQ=MONTHLY;BYMONTHDAY=5',
@@ -235,8 +233,6 @@ describe('recorrências: occurrences', () => {
 
   it('o candidato do fim do mês não consome o teto de ocorrências de uma série longa', () => {
     const long = series({ rrule: 'FREQ=MONTHLY;BYMONTHDAY=30', startDay: '2000-01-30' });
-    // 27 anos × 12 meses; com 2 candidatos por mês de 31 dias, o teto de 400 candidatos
-    // do motor cortaria a série no meio se o expansor fosse chamado uma vez só.
     expect(occurrences(long, '2000-01-01', '2026-12-31')).toHaveLength(27 * 12);
     expect(occurrences(long, '2000-01-01', '2026-12-31', 100)).toHaveLength(100);
   });

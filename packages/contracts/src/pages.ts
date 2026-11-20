@@ -5,12 +5,6 @@ import { projectPaletteSchema } from './projects.ts';
 import { reminderSchema } from './reminders.ts';
 import { taskSummarySchema } from './tasks.ts';
 
-/**
- * `GET /pages/:id/attached` (contrato da fase 2, seções 2.13, 4.7 e 5.5; fase 4, I5): o que
- * está preso à nota pelo `page_id` — tarefas, eventos, hábitos e metas — e os lembretes
- * presos a ela por `entity_type` `page`, até 50 de cada. A rotina também guarda `page_id`
- * (3.1), mas o painel da nota lista só as fontes que o contrato fixa.
- */
 export const PAGE_ATTACHED_LIMIT = 50;
 
 /**
@@ -42,7 +36,6 @@ export const pageAttachedSchema = z.object({
   tasks: z.array(taskSummarySchema).max(PAGE_ATTACHED_LIMIT),
   events: z.array(eventSummarySchema).max(PAGE_ATTACHED_LIMIT),
   reminders: z.array(reminderSchema).max(PAGE_ATTACHED_LIMIT),
-  /** Fase 4 (I5): hábito e meta ligados à nota. Resposta antiga vale como lista vazia. */
   habits: z.array(pageAttachedLinkSchema).max(PAGE_ATTACHED_LIMIT).default([]),
   goals: z.array(pageAttachedLinkSchema).max(PAGE_ATTACHED_LIMIT).default([]),
   /**

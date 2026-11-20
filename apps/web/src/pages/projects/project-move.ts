@@ -7,22 +7,12 @@ import { useErrorToast } from '../../api/feedback.ts';
 import { useUpdateProject } from '../../api/projects-hooks.ts';
 import { undoProjectUpdate } from './project-undo.ts';
 
-/**
- * Mover um projeto de status (contrato da fase 6, seções 2.3 e 7.2).
- *
- * O `PATCH` leva `baseRevision` e o `statusId`; o servidor recalcula `closed_at` quando o tipo
- * muda (2.3). A tela oferece "Desfazer" por 5 s, e o desfazer chama a atividade — nunca uma
- * segunda gravação que perderia o retrato. O `onOptimistic` deixa o quadro responder na hora;
- * `onError` devolve o retrato anterior quando o servidor recusa.
- */
-
 export interface MoveProjectOptions {
   readonly project: ProjectCard;
   readonly status: ProjectStatus;
   readonly onMoved?: (status: ProjectStatus) => void;
   readonly onOptimistic?: () => void;
   readonly onError?: () => void;
-  /** Título do aviso; o arquivo usa "Projeto reaberto" em vez de "movido". */
   readonly successTitle?: string;
 }
 

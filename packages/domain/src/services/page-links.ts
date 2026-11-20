@@ -21,23 +21,8 @@ import { toJsonObject } from '../registry.ts';
 import { linkTitleKey } from './links.ts';
 import { cupolaRoleOf, resolvePageAccess, type PageAccess } from './page-access.ts';
 
-/**
- * `PageLinksService` (contrato da fase 1, seções 2.5, 2.15, 4.2, 4.4, 5.2 e 9.2 B5):
- * vínculos `[[ ]]`, backlinks, vínculos de saída e grafo.
- *
- * A regra que vale para tudo: um vínculo resolvido é por **id** e não se desfaz quando a página
- * é renomeada; só a referência ainda pendente depende do título normalizado
- * (`target_title_key`). Título ambíguo (duas páginas vivas com a mesma chave) fica pendente de
- * propósito — escolher "a primeira" seria adivinhação silenciosa.
- *
- * `reconcile` roda dentro da transação do `saveContent` (B2) e `resolvePendingLinks` dentro do
- * `create`/`update` do `PagesService` (B1); nenhuma das duas abre transação própria.
- */
-
-/** `mentions` é a relação de `[[ ]]` (seção 2.5). */
 const MENTION_RELATION = 'mentions';
 
-/** Vínculo de origem página para destino página, na relação de menção, do dono dos dados. */
 function mentionLink(userId: string): SQL | undefined {
   return and(
     scoped(links, userId),
@@ -47,11 +32,6 @@ function mentionLink(userId: string): SQL | undefined {
   );
 }
 
-/**
- * Página na mesma classe da origem (fase 6, 4.5): `[[ ]]` de nota pessoal só acha páginas
- * pessoais do dono dos dados, e `[[ ]]` de nota de cúpula só acha notas da mesma cúpula.
- * Não há vínculo entre as duas classes nesta fase.
- */
 function sameClassPages(access: PageAccess): SQL | undefined {
   return access.cupolaId === null
     ? and(eq(pages.userId, access.dataOwnerId), isNull(pages.cupolaId))
@@ -63,26 +43,20 @@ export interface PageLinkQuery {
   readonly limit: number;
 }
 
-/** O que `resolvePendingLinks` precisa da página criada ou renomeada. */
 export interface PendingLinkPage {
   readonly id: string;
   readonly title: string;
-  /** `pages.title_key` já calculado; ausente, é derivado do título. */
   readonly titleKey?: string | undefined;
-  /** Título anterior, no rename: pendentes que ficaram órfãos voltam a resolver. */
   readonly previousTitleKey?: string | undefined;
 }
 
-/** Vínculo de saída: o destino, resolvido ou ainda pendente. */
 export interface PageOutgoingLink {
   readonly linkId: string;
   readonly targetId: string | null;
   readonly targetTitleKey: string | null;
-  /** Título do destino (o da página, quando resolvido) ou o texto pendente digitado. */
   readonly targetTitle: string | null;
   readonly targetIcon: string | null;
   readonly pending: boolean;
-  /** Preenchido quando o destino resolvido está na lixeira. */
   readonly targetDeletedAt: number | null;
   readonly createdAt: number;
   readonly updatedAt: number;
@@ -94,25 +68,14 @@ export interface PageOutgoingLinkList {
 }
 
 export interface PageLinksService {
-  /** Reconcilia os `[[ ]]` do documento com `links`; idempotente (seção 4.4). */
   reconcile(ctx: Ctx, pageId: string, doc: EditorDoc): { resolved: number; pending: number };
-  /** Resolve as pendências de um título quando ele passa a apontar para uma página só. */
   resolvePending(ctx: Ctx, titleKey: string, pageId: string): number;
-  /** Atalho de `create`/`rename`: resolve o título novo e o anterior, se mudou. */
   resolvePendingLinks(ctx: Ctx, page: PendingLinkPage): number;
-  /** Páginas que mencionam esta, resolvidas e pendentes pelo título (seção 4.2). */
   backlinks(ctx: Ctx, pageId: string, query: PageLinkQuery): PageLinkList;
-  /** Vínculos que esta página escreve, inclusive os pendentes. */
   outgoing(ctx: Ctx, pageId: string, query: PageLinkQuery): PageOutgoingLinkList;
-  /** Nós e arestas de `mentions`, com teto de 500 nós / 2 000 arestas (seção 2.15). */
   graph(ctx: Ctx, query: PageGraphQuery): PageGraph;
-  /** Autocomplete do `[[ ]]`: títulos normalizados, só páginas vivas, até 10 (seção 4.2). */
   linkTargets(ctx: Ctx, term: string, cupolaId?: string | null): PageLinkTargetList;
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Utilidades de consulta
- * ---------------------------------------------------------------------------------------------- */
 
 const SQL_CHUNK = 400;
 
@@ -124,12 +87,10 @@ function chunked<T>(items: readonly T[], size: number): T[][] {
   return chunks;
 }
 
-/** Normaliza um alvo de `[[ ]]` do mesmo jeito que `pages.title_key`. */
 function keyOf(title: string): string {
   return linkTitleKey(title);
 }
 
-/** Meta de exibição do vínculo: guarda o texto digitado do `[[ ]]`, nunca HTML. */
 function linkMeta(title: string): JsonObject {
   return { title };
 }
@@ -148,24 +109,10 @@ interface DesiredRef {
   readonly pageIdHint: string | null;
 }
 
-/** Identidade da referência no documento: título normalizado **e** dica de `pageId`. */
 function desiredRefKey(titleKey: string, pageIdHint: string | null): string {
   return `${titleKey}\u0000${pageIdHint ?? ''}`;
 }
 
-/**
- * Percorre o JSON já validado e devolve uma referência por par `(titleKey, pageIdHint)`.
- *
- * O par é a unidade da reconciliação (REV-1-04): dois `[[Projeto]]` com `pageId` de páginas
- * homônimas diferentes são dois vínculos, um por destino. A regra é determinística:
- *
- * - cada par gera no máximo uma referência (o primeiro texto digitado manda no `meta`);
- * - a reconciliação agrupa pelo destino resolvido, então o mesmo destino não ganha dois
- *   vínculos (o índice único permite um por `(source, target, relation)`);
- * - título ambíguo **sem** `pageId` continua pendente, como antes; se alguma ocorrência do
- *   mesmo título resolveu, o pendente daquele título não é criado ao lado (seria a mesma
- *   referência em dois estados e colidiria com o índice único de pendências).
- */
 function desiredRefs(doc: EditorDoc): DesiredRef[] {
   const refs = new Map<string, DesiredRef>();
 
@@ -202,27 +149,16 @@ function desiredRefs(doc: EditorDoc): DesiredRef[] {
     }
   };
 
-  // O documento já passou pelo schema fechado; a travessia só lê `type`/`attrs`/`content`.
   visit(toJsonObject(doc));
   return [...refs.values()];
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Serviço
- * ---------------------------------------------------------------------------------------------- */
-
-/**
- * Resolve as pendências de um título quando existe exatamente uma página viva com ele.
- * É um `UPDATE` indexado por `target_title_key`, sem varrer notas (seção 2.5).
- */
 export function resolvePendingLinks(
   core: Pick<Core, 'db'>,
   ctx: Ctx,
   page: PendingLinkPage,
 ): number {
   const { db } = core;
-  // A classe vem da linha gravada: a criação é sempre pessoal, mas o rename pode chegar numa
-  // nota de cúpula, e a pendência só resolve dentro da mesma classe (4.5).
   const source = db.select().from(pages).where(eq(pages.id, page.id)).get();
   if (source === undefined) {
     return 0;
@@ -249,13 +185,10 @@ export function resolvePendingLinks(
       .where(and(sameClassPages(access), isNull(pages.deletedAt), eq(pages.titleKey, titleKey)))
       .limit(2)
       .all();
-    // Zero ou mais de uma página viva: continua pendente (título ambíguo não é adivinhado).
     const only = candidates.length === 1 ? candidates[0] : undefined;
     if (only === undefined) {
       continue;
     }
-    // A pendência pode ter sido escrita por outro membro da cúpula: a linha pertence ao dono
-    // dos dados da origem, então a busca é pelo título e a origem é conferida pela classe.
     const pendingRows = db
       .select({ id: links.id, sourceId: links.sourceId, userId: links.userId })
       .from(links)
@@ -283,13 +216,9 @@ export function resolvePendingLinks(
         .map((row) => row.id),
     );
     for (const pending of pendingRows) {
-      // Origem de outra classe (nota pessoal de outro dono ou de outra cúpula) não é tocada.
       if (!inClass.has(pending.sourceId)) {
         continue;
       }
-      // Cada pendência é resolvida por id. Se a mesma origem já tem um vínculo vivo para este
-      // destino (caso de dois `[[ ]]` do mesmo título, um com `pageId` e outro pendente), a
-      // pendência duplicada sai: um vínculo por (origem, destino, relação), como no REV-1-04.
       const duplicate = db
         .select({ id: links.id })
         .from(links)
@@ -325,12 +254,10 @@ export function resolvePendingLinks(
 export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService {
   const { db } = core;
 
-  /** Acesso da página pela única porta (4.5); o grafo e o autocomplete pessoal usam `read`. */
   function accessOf(ctx: Ctx, pageId: string, minimum: 'read' | 'write' = 'read'): PageAccess {
     return resolvePageAccess(db, ctx.userId, pageId, minimum);
   }
 
-  /** Página na mesma classe da origem: pessoal do dono dos dados ou nota da mesma cúpula. */
   function pageInClass(access: PageAccess, pageId: string): PageRow | undefined {
     return db
       .select()
@@ -363,7 +290,6 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
     return rows.length === 1 ? (rows[0] ?? null) : null;
   }
 
-  /** Páginas por id, vivas ou não, indexadas para montar as respostas, dentro da classe. */
   function pagesByIds(access: PageAccess, ids: readonly string[]): Map<string, PageRow> {
     const result = new Map<string, PageRow>();
     for (const chunk of chunked(ids, SQL_CHUNK)) {
@@ -378,7 +304,6 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
     return result;
   }
 
-  /** Só páginas vivas, ordenadas de forma determinística (usado pelo grafo pessoal). */
   function livePagesByIds(userId: string, ids: readonly string[]): PageRow[] {
     const byId = new Map<string, PageRow>();
     for (const chunk of chunked(ids, SQL_CHUNK)) {
@@ -416,16 +341,12 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
     ref: DesiredRef,
     existingResolvedByKey: ReadonlyMap<string, LinkRow>,
   ): string | null {
-    // 1. O editor já sabe o id (link resolvido): é a pista mais forte e sobrevive a rename.
-    //    A página pode estar na lixeira — o backlink mostra "na lixeira" (seção 2.5). Mas só
-    //    vale dentro da mesma classe: `[[ ]]` não atravessa pessoal ↔ cúpula (4.5).
     if (ref.pageIdHint !== null && ref.pageIdHint !== sourceId) {
       const hinted = pageInClass(access, ref.pageIdHint);
       if (hinted !== undefined) {
         return hinted.id;
       }
     }
-    // 2. Já havia vínculo resolvido para este título: mantém o alvo por id (seção 2.5).
     const existing = existingResolvedByKey.get(ref.titleKey);
     if (existing !== undefined && existing.targetId !== null && existing.targetId !== sourceId) {
       const target = pageInClass(access, existing.targetId);
@@ -433,13 +354,11 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
         return existing.targetId;
       }
     }
-    // 3. Exatamente uma página viva com o título: resolve; ambíguo fica pendente.
     return uniqueLivePageInClass(access, ref.titleKey, sourceId)?.id ?? null;
   }
 
   return {
     reconcile(ctx, pageId, doc) {
-      // Escrita: `editor`/`owner`; as linhas de `links` ficam com o dono dos dados (4.5).
       const access = accessOf(ctx, pageId, 'write');
       const userId = access.dataOwnerId;
       const refs = desiredRefs(doc);
@@ -465,9 +384,6 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
         }
       }
 
-      // Resolve cada referência (par título + dica) e agrupa pelo destino: o índice único
-      // permite um vínculo por destino, então dois `[[Título]]` para a mesma página continuam
-      // sendo um vínculo; para páginas homônimas diferentes são dois (REV-1-04).
       const desiredByTarget = new Map<string, DesiredRef>();
       const desiredPending = new Map<string, DesiredRef>();
       const resolvedTitleKeys = new Set<string>();
@@ -484,8 +400,6 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
           }
         }
       }
-      // Regra determinística: um título com ocorrência resolvida não ganha pendência ao lado
-      // (o índice único guarda uma pendência por título de origem).
       for (const titleKey of resolvedTitleKeys) {
         desiredPending.delete(titleKey);
       }
@@ -587,7 +501,6 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
     },
 
     resolvePending(ctx, titleKey, pageId) {
-      // A classe vem da própria linha; id inexistente continua devolvendo zero, como antes.
       const row = db.select().from(pages).where(eq(pages.id, pageId)).get();
       if (row === undefined) {
         return 0;
@@ -613,16 +526,12 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
       const access = accessOf(ctx, pageId, 'read');
       const page = access.page;
       const resolvedSide = eq(links.targetId, pageId);
-      // Pendentes cujo título digitado é o desta página: quem escreveu antes de ela existir.
       const pendingSide =
         page.titleKey.length === 0
           ? undefined
           : and(isNull(links.targetId), eq(links.targetTitleKey, page.titleKey));
       const relation = page.titleKey.length === 0 ? resolvedSide : or(resolvedSide, pendingSide);
 
-      // A linha do vínculo pertence ao dono dos dados da **origem**: ler só pelo dono do
-      // destino perderia o backlink de outro membro da cúpula (SEG-6-07). A classe da origem é
-      // conferida logo abaixo, então nada atravessa para a árvore pessoal de outro dono.
       const rows = db
         .select()
         .from(links)
@@ -640,7 +549,6 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
         .limit(query.limit + 1)
         .all();
 
-      // A origem só aparece se for da mesma classe: nada de backlink entre pessoal e cúpula.
       const sources = pagesByIds(
         access,
         rows.map((row) => row.sourceId),
@@ -703,10 +611,8 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
     },
 
     graph(ctx, query) {
-      // O grafo é pessoal (4.5): não inclui nota de cúpula nem vínculo dela.
       let truncated = false;
 
-      // Filtro por tag: ids das páginas marcadas, em ordem estável.
       let taggedIds: string[] | null = null;
       if (query.tagId !== undefined) {
         const tagged = db
@@ -733,7 +639,6 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
       if (query.pageId !== undefined) {
         const start = accessOf(ctx, query.pageId, 'read').page;
         if (start.cupolaId !== null) {
-          // Nota de cúpula não entra no grafo pessoal (4.5).
           throw new NotFoundError('Página não encontrada.');
         }
         const found = new Map<string, PageRow>([[start.id, start]]);
@@ -755,8 +660,6 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
                 ),
               )
               .orderBy(asc(links.createdAt), asc(links.id))
-              // Teto proporcional ao contrato: sem ele, um hub com dezenas de milhares de
-              // vínculos carregava tudo antes de cortar em 500 nós (SEG-1-07).
               .limit(LIMITS.graphEdges + 1)
               .all();
             if (rows.length > LIMITS.graphEdges) {
@@ -823,7 +726,6 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
         icon: row.icon,
       }));
 
-      // Arestas: só entre os nós escolhidos, resolvidas e sem laço da página consigo mesma.
       const selected = new Set(nodeRows.map((row) => row.id));
       const edges: PageGraphEdge[] = [];
       const seen = new Set<string>();
@@ -863,8 +765,6 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
       if (titleKey.length === 0) {
         return { items: [] };
       }
-      // Fase 6 (4.5): sem `cupolaId`, o autocomplete é pessoal e não devolve nota de cúpula;
-      // com `cupolaId`, só resolve para membro da cúpula e só sugere notas daquela cúpula.
       let classCondition: SQL | undefined;
       if (cupolaId === null) {
         classCondition = and(eq(pages.userId, ctx.userId), isNull(pages.cupolaId));
@@ -893,10 +793,6 @@ export function createPageLinksService(core: Pick<Core, 'db'>): PageLinksService
   };
 }
 
-/**
- * Atalho para o `saveContent` (B2): reconcilia os `[[ ]]` de uma gravação sem manter uma
- * instância do serviço. Roda dentro da transação de quem chama, como `reconcile`.
- */
 export function reconcilePageLinks(
   core: Pick<Core, 'db'>,
   ctx: Ctx,

@@ -7,14 +7,8 @@ import { AppShell } from '../shell/app-shell.tsx';
 import { renderApp } from '../test/render-app.tsx';
 import { RouteErrorPage } from './pages.tsx';
 
-/** A tela do guia entra por `React.lazy`; 10 s cobrem a carga sob a suíte inteira. */
 const LAZY_TIMEOUT = 10_000;
 
-/**
- * Resolve o bloco lazy antes de montar: assim a montagem não depende de o
- * transformador/carregador estar livre no momento (o teste ficava instável sob
- * carga paralela, embora passasse sozinho).
- */
 async function renderStyleguide() {
   await import('./styleguide/styleguide.tsx');
   renderApp('/styleguide');
@@ -26,7 +20,6 @@ describe('/styleguide', () => {
     const warn = vi.spyOn(console, 'warn');
     await renderStyleguide();
 
-    // A rota é carregada num bloco à parte (`React.lazy`), então espera o conteúdo chegar.
     expect(
       await screen.findByRole(
         'heading',
@@ -63,7 +56,6 @@ describe('/styleguide', () => {
     for (const name of sections) {
       expect(screen.getByRole('heading', { level: 2, name })).toBeInTheDocument();
     }
-    // Cada item do índice aponta para uma seção que existe.
     const index = screen.getByRole('navigation', { name: 'Seções do guia' });
     for (const link of within(index).getAllByRole('link')) {
       const id = link.getAttribute('href')?.slice(1) ?? '';
@@ -114,7 +106,6 @@ describe('/styleguide', () => {
     await user.click(screen.getByRole('button', { name: 'Sucesso' }));
     expect(screen.getByText('Backup concluído')).toBeInTheDocument();
 
-    // Nenhuma biblioteca injetou <style> (a CSP do app proíbe).
     expect(document.querySelectorAll('style')).toHaveLength(0);
   });
 
@@ -161,7 +152,6 @@ describe('limite de erro', () => {
 
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent('Algo saiu do lugar');
-    // QA-1-13: a mensagem crua não aparece na tela; o detalhe fica no console.
     expect(alert).not.toHaveTextContent('falha de teste');
     expect(alert).not.toHaveTextContent('Error');
     expect(

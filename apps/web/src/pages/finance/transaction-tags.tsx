@@ -16,15 +16,6 @@ import { useState, type SyntheticEvent } from 'react';
 import { useErrorToast } from '../../api/feedback.ts';
 import { useCreateTag, useTags } from '../../api/hooks.ts';
 
-/**
- * Seletor de tags do lançamento (contrato da fase 5, I6 e 7.2).
- *
- * Tags são transversais desde a fase 0 e o lançamento as carrega em `tagIds` (2.3), então o
- * seletor trabalha com o conjunto local e a escrita manda tudo junto. O desenho é o mesmo do
- * seletor da nota — lista com caixas e criação rápida —, sem o vínculo por página, que só
- * existe para Anotações.
- */
-
 export interface TransactionTagsProps {
   readonly value: readonly string[];
   readonly onChange: (next: string[]) => void;

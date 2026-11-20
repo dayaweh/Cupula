@@ -13,14 +13,6 @@ import {
   localCalendars,
 } from './task-schedule.tsx';
 
-/*
- * Painel "Tarefas para agendar" e diálogo do bloco de tempo (contrato da fase 6, 2.7 e 7.7).
- *
- * O gesto de arrastar é do `Draggable` do FullCalendar; o que este teste protege é a política:
- * só tarefa aberta entra na lista, a duração cai sempre na janela de 5 a 480 minutos, o bloco
- * no mês cai às 09:00, e o diálogo só oferece calendário local — nunca o espelho do Google.
- */
-
 const SP = 'America/Sao_Paulo';
 
 function sp(day: number, hour: number, minute = 0): number {
@@ -155,7 +147,6 @@ describe('painel "Tarefas para agendar" (7.7)', () => {
     const row = screen.getByText('Comprar tinta').closest('li');
     expect(row).toHaveAttribute('data-task-drag', open.id);
 
-    // O caminho de teclado e do celular: o botão abre o diálogo com dia, hora e duração.
     await user.click(screen.getByRole('button', { name: 'Agendar bloco: Comprar tinta' }));
     expect(onSchedule).toHaveBeenCalledWith(open);
   });

@@ -55,18 +55,6 @@ import {
   percentText,
 } from './goal-status.tsx';
 
-/**
- * Lista de metas (contrato da fase 4, seções 2.6, 7.1 e 7.5).
- *
- * Uma lista de ativas com percentual e status, o filtro por status, e as **arquivadas à
- * parte**: arquivar tira da lista ativa sem apagar histórico (2.6). Status é texto + ícone
- * além do tom (7.5), e a ordem tem botões de subir e descer, então o teclado reordena sem
- * arrastar. Criar e editar abrem o mesmo diálogo (`goal-form.tsx`).
- *
- * Apagar usa o histórico de atividades para desfazer, como o resto do app: a meta volta com
- * marcos e registros, porque o desfazer é do servidor, não uma segunda gravação.
- */
-
 type StatusFilter = GoalStatus | 'all';
 
 type EditorState = { readonly mode: 'create' } | { readonly mode: 'edit'; readonly goal: Goal };
@@ -145,7 +133,6 @@ export function GoalsListPage() {
     });
   };
 
-  /** Desfazer a exclusão pelo histórico: a entrada mais recente de exclusão desta meta. */
   const undoDelete = (goalId: string) => {
     void (async () => {
       try {
@@ -185,10 +172,6 @@ export function GoalsListPage() {
     });
   };
 
-  /**
-   * Move dentro da lista visível trocando a posição das duas metas na lista completa.
-   * O `PUT /goals/order` exige todas as metas vivas, inclusive as arquivadas.
-   */
   const move = (goal: Goal, offset: -1 | 1, list: readonly Goal[]) => {
     const index = list.findIndex((item) => item.id === goal.id);
     const neighbour = index === -1 ? undefined : list[index + offset];

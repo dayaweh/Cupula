@@ -3,14 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { ValidationError } from '../errors.ts';
 import { projectGoalFlags, projectGoalSeries, type ProjectGoalProject } from './goal-source.ts';
 
-/**
- * Meta com fonte `project` (contrato da fase 6, seção 2.8).
- *
- * O valor é `start_value` + as conclusões registradas das tarefas do projeto, acumuladas
- * por dia local. Cada ocorrência de tarefa recorrente conta; subtarefa e tarefa cancelada
- * não chegam aqui (o serviço filtra).
- */
-
 function project(overrides: Partial<ProjectGoalProject> = {}): ProjectGoalProject {
   return {
     deletedAt: overrides.deletedAt === undefined ? null : overrides.deletedAt,

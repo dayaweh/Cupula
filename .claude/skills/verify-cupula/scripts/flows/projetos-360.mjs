@@ -1,8 +1,3 @@
-/**
- * Projetos a 360 px: detalhe, calendário e visão Tarefas em coluna, sem rolagem lateral, no
- * claro e no escuro. O quadro em 360 é a lista (o roteador manda `/projetos` para
- * `/projetos/lista`), já provado em `projetos`.
- */
 import { expect } from '@playwright/test';
 import { localDayInput } from '../lib.mjs';
 import { apiExpect, capture, ensureVault } from './common.mjs';

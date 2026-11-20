@@ -9,20 +9,9 @@ import { FakeApi } from '../../test/fake-api.ts';
 import { renderApp } from '../../test/render-app.tsx';
 import { TodayAgenda, dayStartOf, occurrenceDestination, todayClock } from './today-agenda.tsx';
 
-/*
- * "Agenda de hoje" da Início (contrato da fase 2, seções 2.7, 7.8, 9.5/E5 e os testes de
- * integração I2 e I10).
- *
- * O cartão lê o **feed único** (`GET /agenda/feed`), então evento, tarefa com hora, rotina
- * e lembrete de hoje — inclusive o lembrete de bloco de nota — aparecem juntos, cada um com o
- * ícone da fonte. A tarefa de dia inteiro fica no cartão de tarefas (7.8) e o lembrete de
- * bloco abre a nota no bloco (I2).
- */
-
 const TIME_ZONE = 'America/Sao_Paulo';
 const HOUR = 3_600_000;
 
-/** O dia de hoje no fuso do produto: o mesmo que a tela usa. */
 const CLOCK = todayClock(Date.now(), TIME_ZONE);
 
 function renderAgenda(api: FakeApi) {
@@ -46,7 +35,6 @@ function agendaRegion(): Promise<HTMLElement> {
   return screen.findByRole('region', { name: 'Agenda de hoje' });
 }
 
-/** Lembrete como o feed o entrega, para conferir os destinos sem montar a tela. */
 const REMINDER: AgendaOccurrence = {
   kind: 'reminder',
   id: '0199c0de-0000-7000-8000-0000000000c1',
@@ -94,11 +82,9 @@ describe('destino do item do feed', () => {
       icon: 'calendar-days',
       meta: { link: 'https://meet.example.com/sala' },
     };
-    // O link do evento é para o diálogo (6.3), não para navegar fora da agenda.
     expect(occurrenceDestination(event, '2026-11-15')).toBe(
       '/calendario?view=day&evento=0199c0de-0000-7000-8000-0000000000c1&data=2026-11-15',
     );
-    // `//host` é protocolo relativo: não é caminho do app e é ignorado.
     expect(
       occurrenceDestination({ ...REMINDER, meta: { link: '//evil.test/x' } }, '2026-11-15'),
     ).toBeNull();
@@ -112,14 +98,12 @@ describe('destino do item do feed', () => {
       icon: 'wallet',
       meta: { billOrigin: 'planned', amountCents: 4_590, kind: 'expense' },
     };
-    // Conta prevista sem cartão: abre a conta dela.
     expect(
       occurrenceDestination(
         { ...base, meta: { ...base.meta, accountId: '0199c0de-0000-7000-8000-0000000000a1' } },
         '2026-11-15',
       ),
     ).toBe('/financas/contas/0199c0de-0000-7000-8000-0000000000a1');
-    // Ocorrência ainda virtual: abre a recorrência para confirmar.
     expect(
       occurrenceDestination(
         {
@@ -134,7 +118,6 @@ describe('destino do item do feed', () => {
         '2026-11-15',
       ),
     ).toBe('/financas/recorrencias?recorrencia=0199c0de-0000-7000-8000-0000000000a2');
-    // Vencimento de fatura: abre o cartão no mês do vencimento.
     expect(
       occurrenceDestination(
         {
@@ -155,7 +138,6 @@ describe('destino do item do feed', () => {
 
 describe('janela do dia local', () => {
   it('vai da meia-noite local à meia-noite seguinte, nos dois fusos com horário de verão', () => {
-    // Brasil (UTC−3) e o dia em que Nova York entra no horário de verão (UTC−4).
     expect(dayStartOf('2026-11-15', 'America/Sao_Paulo')).toBe(Date.UTC(2026, 10, 15, 3));
     expect(dayStartOf('2026-03-08', 'America/New_York')).toBe(Date.UTC(2026, 2, 8, 5));
     expect(todayClock(Date.UTC(2026, 10, 15, 15), 'America/Sao_Paulo')).toEqual({
@@ -166,7 +148,6 @@ describe('janela do dia local', () => {
   });
 
   it('um instante depois da meia-noite local já é o dia seguinte', () => {
-    // 02:00 UTC do dia 16 é 23:00 do dia 15 em São Paulo.
     expect(todayClock(Date.UTC(2026, 10, 16, 2), 'America/Sao_Paulo').day).toBe('2026-11-15');
     expect(todayClock(Date.UTC(2026, 10, 16, 4), 'America/Sao_Paulo').day).toBe('2026-11-16');
   });
@@ -192,7 +173,6 @@ describe('agenda de hoje na Início', () => {
     expect(within(agenda).getByRole('button', { name: /Revisar metas/ })).toBeInTheDocument();
     expect(within(agenda).getByRole('button', { name: /Rotina da manhã/ })).toBeInTheDocument();
     expect(within(agenda).getByRole('button', { name: /Pagar a luz/ })).toBeInTheDocument();
-    // O resumo conta as quatro fontes, como o `aria-live` do calendário (7.6).
     expect(within(agenda).getByText(/1 evento/)).toBeInTheDocument();
     expect(within(agenda).getByText(/1 lembrete/)).toBeInTheDocument();
   });
@@ -287,7 +267,6 @@ describe('agenda de hoje na Início', () => {
         within(agenda).queryByRole('button', { name: 'dia inteiro, Conta de luz, conta' }),
       ).toBeNull();
     });
-    // A ação não tira a pessoa da Início.
     expect(router.state.location.pathname).toBe('/');
   });
 

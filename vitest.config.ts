@@ -6,7 +6,6 @@ export default defineConfig({
     testTimeout: 20_000,
     projects: [
       {
-        // Servidor, banco, domínio e o núcleo do i18n: Node puro.
         test: {
           name: 'node',
           include: [
@@ -22,7 +21,6 @@ export default defineConfig({
         },
       },
       {
-        // Front: componentes e telas em jsdom.
         plugins: [react()],
         test: {
           name: 'web',

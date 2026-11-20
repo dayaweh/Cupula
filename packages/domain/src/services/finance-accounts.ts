@@ -40,32 +40,10 @@ import { findLive } from './pages-tree.ts';
 import { createFinanceTransactionsService } from './finance-transactions.ts';
 import { userTimeZone } from './settings.ts';
 
-/**
- * `FinanceAccountsService` (contrato da fase 5, seções 2.1, 2.2, 2.4, 4.2, 6.2 e 6.4).
- *
- * O saldo **nunca é gravado**: a leitura agrega os lançamentos efetivados **por conta** (uma
- * linha por conta, `SUM(CASE kind ...)` no índice `finance_transactions_account_idx`) e
- * entrega o total ao módulo puro `finance/account-balance.ts`, que soma o saldo inicial e
- * aplica a regra de sinais. O detalhe e a lista precisam de um número, não da série diária
- * que o patrimônio e o fluxo de caixa percorrem (5.5 das medições). O cartão tem saldo
- * negativo (dívida) e, com limite, o disponível. Lançamento previsto não entra no saldo.
- *
- * Conta arquivada sai das listas normais, mas continua viva para o histórico: o saldo
- * mostrado é o do **dia do arquivamento**, e não zero, porque a janela da leitura termina
- * nesse dia. A reordenação é um estado sem tabela própria, com desfazer
- * `finance_account_order`, no mesmo desenho das áreas da vida.
- *
- * `adjustBalance` não reimplementa a criação de lançamento: delega ao serviço de
- * lançamentos, que grava o `adjustment` com a diferença (e não grava nada quando a
- * diferença é zero). Toda escrita entra em `Core.mutate`, com atividade e desfazer (I8), e
- * nenhum nome, valor ou descrição vai para log.
- */
-
 const MISSING_MESSAGE = 'Conta não encontrada.';
 const CONFLICT_MESSAGE = 'A conta mudou em outra aba. Recarregue antes de salvar.';
 const USED_MESSAGE =
   'Esta conta tem lançamentos e não pode ser excluída. Arquive a conta para tirá-la das listas.';
-/** Recorrência viva (origem ou destino) também impede a exclusão (SEG-5-06). */
 const USED_BY_RECURRENCE_MESSAGE =
   'Esta conta é usada por uma recorrência e não pode ser excluída. Exclua ou mude a recorrência antes, ou arquive a conta.';
 const TOO_MANY_MESSAGE = `Você já tem ${String(LIMITS.financeAccounts)} contas.`;
@@ -75,14 +53,8 @@ const CARD_POSITIVE_OPENING_MESSAGE = 'O saldo inicial do cartão precisa ser ne
 const KIND_CHANGE_MESSAGE =
   'Não dá para trocar o tipo de uma conta que já tem lançamentos. Crie outra conta.';
 
-/** Tipo da reordenação inteira, sem tabela própria (mesmo padrão de `life_area_order`). */
 export const FINANCE_ACCOUNT_ORDER_TYPE = 'finance_account_order';
 
-/**
- * Mapeamento do CSV como a coluna JSON o guarda. O contrato marca as colunas de valor como
- * opcionais (com `undefined`), e `exactOptionalPropertyTypes` não aceita `undefined` no tipo
- * da coluna: aqui a chave só existe quando há valor.
- */
 function csvMappingJson(value: FinanceCsvMapping | null | undefined): FinanceCsvMappingJson | null {
   if (value === null || value === undefined) {
     return null;
@@ -99,10 +71,6 @@ function csvMappingJson(value: FinanceCsvMapping | null | undefined): FinanceCsv
     ...(value.creditColumn === undefined ? {} : { creditColumn: value.creditColumn }),
   };
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Leitura e saldo (2.2, 2.4 e 6.4)
- * ---------------------------------------------------------------------------------------------- */
 
 function liveAccountsInOrder(db: CupulaDatabase, userId: string): FinanceAccountRow[] {
   return db
@@ -137,7 +105,6 @@ function balanceInput(row: FinanceAccountRow, timeZone: string): AccountBalanceI
   };
 }
 
-/** Janela de movimento de uma conta: do dia de abertura ao dia do saldo mostrado. */
 interface BalanceWindow {
   readonly accountId: string;
   readonly fromDay: string;
@@ -152,18 +119,6 @@ function balanceWindow(row: FinanceAccountRow, today: string, timeZone: string):
   };
 }
 
-/**
- * Saldo de hoje por conta em **uma linha por conta** (5.5): o detalhe e a lista precisam de
- * um número, não da série diária que o patrimônio e o fluxo de caixa percorrem. O `SUM(CASE
- * kind ...)` aplica a regra de sinais da 2.2 no próprio SQL — receita soma, despesa e
- * transferência de saída subtraem, ajuste soma o próprio sinal — e a janela de cada conta
- * (abertura até hoje, ou até o arquivamento) usa o índice `(user_id, account_id, day)`, um
- * ramo por conta. A transferência de entrada vem da segunda consulta, pelo índice do
- * `transfer_account_id`, como a origem vem da primeira.
- *
- * `status = 'cleared'` deixa o previsto de fora, e o dia posterior a hoje também: os dois
- * entram só na projeção (2.2 e 2.5). O saldo continua sem ser gravado (2.2).
- */
 function signedTotalsByAccount(
   db: CupulaDatabase,
   userId: string,
@@ -231,7 +186,6 @@ function signedTotalsByAccount(
   return totals;
 }
 
-/** Dia do saldo mostrado: hoje, ou o dia do arquivamento quando ele já passou. */
 function effectiveDay(row: FinanceAccountRow, today: string, timeZone: string): string {
   const archived = row.archivedAt === null ? null : formatDay(row.archivedAt, timeZone);
   return archived !== null && archived < today ? archived : today;
@@ -271,10 +225,6 @@ function toAccount(
   };
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Reordenação (desfazer da ordem inteira)
- * ---------------------------------------------------------------------------------------------- */
-
 function readIds(snapshot: JsonObject): string[] {
   const { ids } = snapshot;
   if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string')) {
@@ -305,39 +255,25 @@ export const financeAccountOrderUndo: UndoHandler = {
   },
 };
 
-/* ------------------------------------------------------------------------------------------------
- * Serviço
- * ---------------------------------------------------------------------------------------------- */
-
 export interface FinanceAccountsService {
-  /** `GET /finance/accounts`: ordem da tela, com arquivadas quando pedidas (4.2). */
   list(ctx: Ctx, query?: FinanceAccountListQuery): FinanceAccountList;
-  /** `GET /finance/accounts/:id`: a conta com saldo, dívida e disponível calculados. */
   get(ctx: Ctx, id: string): FinanceAccount;
   create(ctx: Ctx, input: FinanceAccountCreateInput): FinanceAccount;
-  /** Edição com revisão otimista: `baseRevision` divergente responde 409. */
   update(ctx: Ctx, id: string, input: FinanceAccountUpdateInput): FinanceAccount;
   archive(ctx: Ctx, id: string): FinanceAccount;
   unarchive(ctx: Ctx, id: string): FinanceAccount;
-  /** Exclusão lógica. Conta com lançamento é recusada; a mensagem sugere arquivar. */
   remove(ctx: Ctx, id: string): void;
-  /** `PUT /finance/accounts/order`: a ordem final das contas vivas, numa transação só. */
   reorder(ctx: Ctx, input: FinanceAccountOrderInput): FinanceAccountList;
-  /** `POST /finance/accounts/:id/adjust`: a diferença vira lançamento `adjustment` (2.2). */
   adjustBalance(ctx: Ctx, id: string, input: FinanceAccountAdjustInput): FinanceAccount;
 }
 
 export function createFinanceAccountsService(core: Core): FinanceAccountsService {
   const { db } = core;
 
-  // O desfazer da ordem nasce com o serviço, como nas áreas da vida. O guarda evita o erro
-  // de tipo repetido quando o mesmo serviço é montado mais de uma vez (teste e cofre).
   if (core.registry.findUndoHandler(FINANCE_ACCOUNT_ORDER_TYPE) === undefined) {
     core.registry.registerUndoHandler(financeAccountOrderUndo);
   }
 
-  // O ajuste de saldo é um lançamento como outro qualquer: a regra de status, de sinal e de
-  // atividade fica num lugar só (4.2 e 2.2).
   const transactions = createFinanceTransactionsService(core);
 
   function todayOf(ctx: Ctx): { today: string; timeZone: string } {
@@ -351,7 +287,6 @@ export function createFinanceAccountsService(core: Core): FinanceAccountsService
     return toAccount(row, totals.get(row.id) ?? 0, today, timeZone);
   }
 
-  /** Contas com saldo numa leitura de agregados só: a lista e a reordenação inteira. */
   function accountsOf(ctx: Ctx, rows: readonly FinanceAccountRow[]): FinanceAccount[] {
     if (rows.length === 0) {
       return [];
@@ -372,11 +307,6 @@ export function createFinanceAccountsService(core: Core): FinanceAccountsService
     findLive(db, ctx.userId, pageId);
   }
 
-  /**
-   * Coerência do tipo com os campos do cartão no estado **final** da linha: o contrato só
-   * confere o que veio no patch, e um `kind` que vira cartão sem fechamento deixaria a
-   * fatura impossível de calcular.
-   */
   function cardFields(state: {
     readonly kind: FinanceAccountCreateInput['kind'];
     readonly openingBalanceCents: number;
@@ -398,7 +328,6 @@ export function createFinanceAccountsService(core: Core): FinanceAccountsService
     }
   }
 
-  /** Lançamentos (origem **ou** destino) que impedem a exclusão da conta (4.2). */
   function countLiveTransactions(ctx: Ctx, accountId: string): number {
     const row = db
       .select({ n: sql<number>`count(*)` })
@@ -416,11 +345,6 @@ export function createFinanceAccountsService(core: Core): FinanceAccountsService
     return row?.n ?? 0;
   }
 
-  /**
-   * Recorrências vivas que usam a conta como origem **ou** destino (SEG-5-06). A série não
-   * pode ficar apontando para uma conta que sumiu: a próxima materialização falharia em
-   * silêncio e o vencimento continuaria na agenda sem virar lançamento.
-   */
   function countLiveRecurrences(ctx: Ctx, accountId: string): number {
     const row = db
       .select({ n: sql<number>`count(*)` })
@@ -689,8 +613,6 @@ export function createFinanceAccountsService(core: Core): FinanceAccountsService
         throw new ValidationError('O ajuste não pode ser anterior ao saldo inicial da conta.');
       }
       const { timeZone } = todayOf(ctx);
-      // A diferença é calculada **no dia pedido**: o alvo vale para aquele dia, e os
-      // movimentos posteriores continuam valendo (2.2).
       const totals = signedTotalsByAccount(db, ctx.userId, [
         { accountId: row.id, fromDay: row.openingDay, toDay: input.day },
       ]);
@@ -704,7 +626,6 @@ export function createFinanceAccountsService(core: Core): FinanceAccountsService
         throw new ValidationError('Diferença de saldo inválida.');
       }
       if (difference === 0) {
-        // Nada a ajustar: não grava lançamento nem suja o histórico (2.2).
         return detailOf(ctx, row);
       }
       transactions.create(ctx, {

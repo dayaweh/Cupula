@@ -6,14 +6,6 @@ import { useFinanceSubscriptions } from '../../api/finance-hooks.ts';
 import { LoadError, LoadingRows } from '../query-state.tsx';
 import { dayInstant } from './finance-format.ts';
 
-/**
- * Aba Assinaturas (contrato da fase 5, seção 2.5).
- *
- * O painel vem pronto de `GET /finance/subscriptions`: próxima cobrança, valor, custo mensal
- * equivalente, custo anual e o total anual das assinaturas ativas. A tela **não recalcula**
- * nada — semanal × 52, mensal × 12 ÷ intervalo e anual × 1 ÷ intervalo são regra do domínio.
- */
-
 export function SubscriptionPanel() {
   const t = useT();
   const query = useFinanceSubscriptions();

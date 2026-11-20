@@ -51,12 +51,6 @@ import { createFinanceTransactionsService } from './finance-transactions.ts';
 import { createGoalsService } from './goals.ts';
 import type { GoalsService } from './goals.ts';
 
-/**
- * `GoalsService` (contrato da fase 4, seções 2.6, 3.4, 4.3, 5.2, 6.2 e 6.3): CRUD, estados,
- * check-ins, marcos, fonte por hábito (I4), conversão de hábito removido, status e
- * projeção, tetos, referências de outro usuário e desfazer (I8).
- */
-
 const TIME_ZONE = 'America/Sao_Paulo';
 
 let env: OpenVault;
@@ -249,11 +243,6 @@ function seedAccount(overrides: Partial<NewFinanceAccount> = {}, userId = ctx.us
   return id;
 }
 
-/**
- * Serviço com uma fonte `finance` de teste: a A3 só grava e lê a métrica e as contas; a
- * leitura do saldo chega na B4. Sem isso, toda leitura de meta `finance` cairia no
- * esqueleto que lança "ainda não implementada".
- */
 function createFinanceService(): GoalsService {
   const sources = new GoalSourceRegistry();
   sources.register(manualGoalSource);
@@ -269,7 +258,6 @@ function createFinanceService(): GoalsService {
   return createGoalsService(core, { sources });
 }
 
-/** Contas vivas ligadas a uma meta, para conferir a troca de lista (2.7). */
 function linkedAccounts(goalId: string): string[] {
   return handle.db
     .select({ accountId: goalFinanceAccounts.accountId })
@@ -305,10 +293,8 @@ function milestoneAt(detail: GoalDetail, index: number): GoalMilestone {
   return found;
 }
 
-/** Id válido que não existe em nenhuma tabela. */
 const MISSING_ID = '01234567-89ab-7def-8123-456789abcdef';
 
-/** Conta as instruções SQL preparadas durante `run` (padrão de `habits.test.ts`). */
 function countPrepared(needle: string, run: () => void): number {
   const spy = vi.spyOn(handle.sqlite, 'prepare');
   try {
@@ -319,7 +305,6 @@ function countPrepared(needle: string, run: () => void): number {
   }
 }
 
-/** Todas as instruções preparadas durante `run`. */
 function countAllPrepared(run: () => void): number {
   const spy = vi.spyOn(handle.sqlite, 'prepare');
   try {
@@ -594,7 +579,6 @@ describe('fonte por hábito (I4)', () => {
       .set({ deletedAt: env.clock.now(), updatedAt: env.clock.now() })
       .where(and(eq(habits.userId, ctx.userId), eq(habits.id, habitId)))
       .run();
-    // Registro depois da exclusão não conta mais.
     seedLog(habitId, dayOffset(1), 50);
 
     let detail = service.get(ctx, goal.id);
@@ -616,7 +600,6 @@ describe('fonte por hábito (I4)', () => {
     expect(source.habitRemoved).toBe(true);
     expect(source.currentValue).toBe(9);
 
-    // Editar a meta com a referência antiga ao hábito excluído continua permitido.
     detail = service.update(ctx, goal.id, { baseRevision: detail.revision, title: 'Meta antiga' });
     expect(detail.title).toBe('Meta antiga');
 
@@ -666,8 +649,6 @@ describe('conversão para manual (REV-4-06 e I8)', () => {
     expect(converted.checkins).toHaveLength(1);
     expect(converted.checkins[0]).toMatchObject({ day: today(), value: 9, note: null });
 
-    // Uma entrada só, com tipo próprio: o desfazer devolve a meta ao hábito **e** apaga o
-    // registro que a conversão criou (I8).
     const entry = entryOf('goal_convert');
     expect(entry.action).toBe('update');
     activity.undo(ctx, entry.id);
@@ -692,7 +673,6 @@ describe('conversão para manual (REV-4-06 e I8)', () => {
       startDay: dayOffset(-10),
     });
     seedLog(habitId, today(), 3);
-    // A meta já foi manual um dia: os registros continuam guardados (2.6).
     const now = env.clock.now();
     const total = LIMITS.goalCheckins;
     for (let start = 0; start < total; start += 500) {
@@ -774,7 +754,6 @@ describe('lista sem N+1 (REV-4-07)', () => {
 
     const large = countAllPrepared(() => service.list(ctx, { archived: false }));
     expect(large).toBe(small);
-    // Uma consulta por família: metas, fuso, marcos, check-ins, hábitos e logs.
     expect(small).toBeLessThanOrEqual(6);
     expect(countPrepared('from "goals"', () => service.list(ctx, { archived: false }))).toBe(1);
     expect(
@@ -808,8 +787,6 @@ describe('completed_at da meta por hábito (REV-4-16)', () => {
     expect(open?.progress.percent).toBe(35);
     expect(open?.completedAt).toBeNull();
 
-    // O registro do hábito fecha a meta sem nenhuma escrita da meta: a leitura da lista grava
-    // a data (2.6).
     seedLog(habitId, today(), 13);
     const finished = service
       .list(ctx, { archived: false })
@@ -820,7 +797,6 @@ describe('completed_at da meta por hábito (REV-4-16)', () => {
     const row = handle.db.select().from(goals).where(eq(goals.id, goal.id)).get();
     expect(row?.completedAt).not.toBeNull();
 
-    // Corrigir o registro para baixo reabre e limpa a data.
     handle.db
       .update(habitLogs)
       .set({ value: 3 })
@@ -925,7 +901,6 @@ describe('status e projeção (2.6 e 4.1)', () => {
       startDay: dayOffset(-1),
     });
     service.addCheckin(ctx, goal.id, { day: today(), value: 1 });
-    // Antes a data projetada saía do calendário e virava `0NaN-NaN-NaN`.
     expect(service.progress(ctx, goal.id).projection).toBeNull();
   });
 });
@@ -1038,10 +1013,8 @@ describe('isolamento e referências de outro usuário (6.2)', () => {
     const otherGoal = seedGoalRow(other, { title: 'Meta alheia' });
     const otherMilestone = seedMilestoneRow(otherGoal, other, 'Marco alheio', 0);
 
-    // Meta alheia e id inexistente: 404, não 400 — não há oráculo de existência (6.2).
     expect(() => service.reorder(ctx, { ids: [otherGoal] })).toThrow(NotFoundError);
     expect(() => service.reorder(ctx, { ids: [MISSING_ID] })).toThrow(NotFoundError);
-    // Lista incompleta de metas próprias continua sendo erro de validação (400).
     const second = createNumeric({ title: 'Segunda' });
     expect(() => service.reorder(ctx, { ids: [own.id, second.id, MISSING_ID] })).toThrow(
       NotFoundError,
@@ -1144,7 +1117,6 @@ describe('meta financeira (contrato da fase 5, 2.7)', () => {
     expect([...detail.financeAccountIds].sort()).toEqual([checking, savings].sort());
     expect(detail.financeAccountWarning).toBe(false);
 
-    // A linha da meta guarda a métrica (2.7) e as contas ficam em `goal_finance_accounts`.
     const row = handle.db.select().from(goals).where(eq(goals.id, detail.id)).get();
     expect(row?.financeMetric).toBe('balance');
     expect(linkedAccounts(detail.id).sort()).toEqual([checking, savings].sort());
@@ -1174,10 +1146,8 @@ describe('meta financeira (contrato da fase 5, 2.7)', () => {
     });
     expect(updated.financeMetric).toBe('saved');
     expect(updated.financeAccountIds).toEqual([second]);
-    // A ligação antiga sai de cena na mesma transação: nenhuma conta órfã.
     expect(linkedAccounts(detail.id)).toEqual([second]);
 
-    // Editar só o título não mexe na lista de contas.
     const renamed = finance.update(ctx, detail.id, {
       baseRevision: updated.revision,
       title: 'Reserva',
@@ -1218,7 +1188,6 @@ describe('meta financeira (contrato da fase 5, 2.7)', () => {
         financeAccountIds: [otherAccount],
       }),
     ).toThrow(NotFoundError);
-    // A meta continua com a conta dela: a troca recusada não gravou nada.
     expect(linkedAccounts(detail.id)).toEqual([own]);
     expect(handle.db.select().from(goals).where(eq(goals.id, detail.id)).get()?.revision).toBe(1);
   });
@@ -1246,7 +1215,6 @@ describe('meta financeira (contrato da fase 5, 2.7)', () => {
       .run();
     const removed = finance.get(ctx, detail.id);
     expect(removed.financeAccountWarning).toBe(true);
-    // Editar o título com a conta removida continua permitido, como o hábito removido (2.7).
     const renamed = finance.update(ctx, detail.id, {
       baseRevision: removed.revision,
       title: 'Reserva antiga',
@@ -1307,7 +1275,6 @@ describe('progresso da meta financeira muda com lançamento nas contas ligadas (
       startDay: dayOffset(-10),
     });
 
-    // R$ 1.000,00 de saldo inicial em R$ 10.000,00 de alvo.
     expect(goal.progress.currentValue).toBe(1000);
     expect(goal.progress.percent).toBe(10);
 
@@ -1366,17 +1333,12 @@ describe('progresso da meta financeira muda com lançamento nas contas ligadas (
   });
 });
 
-/* ------------------------------------------------------------------------------------------------
- * Meta de projeto (contrato da fase 6, 2.8 e I4)
- * ---------------------------------------------------------------------------------------------- */
-
 interface ProjectGoalFixture {
   readonly cupolaId: string;
   readonly projectId: string;
   readonly cancelledStatusId: string;
 }
 
-/** Projeto "Reforma da cozinha" com os status padrão, criado pelo serviço de cúpulas (B2). */
 function projectFixture(
   overrides: Partial<NewProject> = {},
   userId = ctx.userId,
@@ -1493,7 +1455,6 @@ describe('meta de projeto (contrato da fase 6, 2.8 e I4)', () => {
       startDay: dayOffset(-1),
     };
 
-    // Sem projeto, com unidade livre ou fora de `numeric`, o serviço recusa (2.8).
     expect(() => service.create(ctx, { ...base, unit: 'tarefas' })).toThrow(ValidationError);
     expect(() => service.create(ctx, { ...base, projectId, unit: 'itens' })).toThrow(
       ValidationError,
@@ -1507,7 +1468,6 @@ describe('meta de projeto (contrato da fase 6, 2.8 e I4)', () => {
       }),
     ).toThrow(ValidationError);
 
-    // Projeto de cúpula alheia responde 404, como toda referência de outro dono (6.2).
     const stranger = seedUser('Outra pessoa');
     const strangerProject = projectFixture({}, stranger);
     expect(() =>
@@ -1531,7 +1491,6 @@ describe('meta de projeto (contrato da fase 6, 2.8 e I4)', () => {
     });
     expect(goal.progress.currentValue).toBe(4);
 
-    // Cancelado congela no `closed_at` e marca a flag (2.8).
     handle.db
       .update(projectsTable)
       .set({ statusId: cancelledStatusId, closedAt: env.clock.now() })
@@ -1543,7 +1502,6 @@ describe('meta de projeto (contrato da fase 6, 2.8 e I4)', () => {
       progress: { currentValue: 4 },
     });
 
-    // Apagado logicamente: o valor volta ao inicial e a meta avisa para converter (2.8).
     handle.db
       .update(projectsTable)
       .set({ deletedAt: env.clock.now() })
@@ -1555,7 +1513,6 @@ describe('meta de projeto (contrato da fase 6, 2.8 e I4)', () => {
       progress: { currentValue: 3 },
     });
 
-    // Sair da fonte `project` desliga o projeto na mesma escrita.
     const current = service.get(ctx, goal.id);
     const manual = service.update(ctx, goal.id, {
       baseRevision: current.revision,
@@ -1641,7 +1598,6 @@ describe('meta de projeto (contrato da fase 6, 2.8 e I4)', () => {
     });
     expect(goal.progress.currentValue).toBe(2);
 
-    // Projeto removido: a tela oferece converter para manual e o valor vira o registro.
     handle.db
       .update(projectsTable)
       .set({ deletedAt: env.clock.now() })
@@ -1657,7 +1613,6 @@ describe('meta de projeto (contrato da fase 6, 2.8 e I4)', () => {
     expect(manual.progress.currentValue).toBe(0);
     expect(manual.checkins).toEqual([expect.objectContaining({ day: today(), value: 0 })]);
 
-    // O desfazer devolve a fonte e o projeto, sem perder o check-in criado pela conversão.
     const entry = activity
       .list(ctx, { limit: 20, entityType: 'goal_convert', entityId: goal.id })
       .items.at(0);

@@ -20,26 +20,8 @@ import { ctxOf } from '../env.ts';
 import type { App, RouteDeps } from '../env.ts';
 import { errorResponse, jsonBody, jsonContent, OK } from '../http.ts';
 
-/**
- * Rotas HTTP de metas (contrato da fase 4, seções 4.3, 5.2 e 6).
- *
- * A ordem de registro é a do contrato: `/goals/order` vem antes de `/goals/{id}`, e
- * `/goals/{id}/milestones/order` antes de `/goals/{id}/milestones/{milestoneId}`, senão
- * `order` seria lida como identificador.
- *
- * Nenhuma rota fala com o banco: leitura e escrita passam pelo `GoalsService`, que filtra
- * por usuário, confere `baseRevision` (409 com `details.currentRevision`) e devolve `404`
- * para meta, marco, check-in, hábito, nota ou área de outro usuário (6.2). O progresso
- * (percentual, status, projeção) é calculado no serviço, nunca aceito na entrada: os
- * schemas de entrada do contrato são estritos e não têm esses campos (6.1 e 6.6).
- *
- * O teto de metas, marcos e check-ins responde `409` pelo serviço, com mensagem fechada
- * (6.3); referência a meta de outro tipo responde `400`.
- */
-
 const tags = ['goals'];
 
-/** Rotas com o id do marco ou do registro no caminho. */
 const goalMilestoneParamsSchema = z.strictObject({ id: idSchema, milestoneId: idSchema });
 const goalCheckinParamsSchema = z.strictObject({ id: idSchema, checkinId: idSchema });
 
@@ -217,7 +199,6 @@ const goalDelete = createRoute({
   },
 });
 
-/** Registro das rotas de metas, na ordem do contrato (`/order` antes de `{id}`). */
 export function registerGoalRoutes(app: App, { vault }: RouteDeps): void {
   app.openapi(goalList, (c) =>
     c.json(vault.services.goals.list(ctxOf(c, vault), c.req.valid('query')), 200),
@@ -225,7 +206,6 @@ export function registerGoalRoutes(app: App, { vault }: RouteDeps): void {
   app.openapi(goalCreate, (c) =>
     c.json(vault.services.goals.create(ctxOf(c, vault), c.req.valid('json')), 201),
   );
-  // `/goals/order` antes de `/goals/{id}`: `order` não é um id.
   app.openapi(goalOrder, (c) =>
     c.json(vault.services.goals.reorder(ctxOf(c, vault), c.req.valid('json')), 200),
   );
@@ -286,7 +266,6 @@ export function registerGoalRoutes(app: App, { vault }: RouteDeps): void {
       200,
     ),
   );
-  // `/milestones/order` antes de `/milestones/{milestoneId}`: `order` não é um id.
   app.openapi(goalMilestoneOrder, (c) =>
     c.json(
       vault.services.goals.reorderMilestones(

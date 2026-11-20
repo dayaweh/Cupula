@@ -41,17 +41,6 @@ import { listActivity } from '../../api/resources.ts';
 import { LoadError, LoadingRows } from '../query-state.tsx';
 import { HabitEditor } from './habit-editor.tsx';
 
-/*
- * Lista e gerenciamento de hábitos (contrato da fase 4, seções 2.4, 3.1, 5.1, 7.1 e 7.5).
- *
- * Duas listas, uma verdade: **ativos** (na ordem manual, que se muda pelo teclado) e
- * **arquivados** (com "desarquivar"). Editar abre o diálogo com o formulário inteiro; apagar
- * pede confirmação e oferece "Desfazer" por 5 s, que desfaz a exclusão lógica pelo log de
- * atividades (I8) — o histórico do hábito volta junto.
- *
- * O atalho `?novo=1` abre o formulário de criação: é por onde o estado vazio da Início chega.
- */
-
 type EditorState = { readonly mode: 'create' } | { readonly mode: 'edit'; readonly habit: Habit };
 
 function editorKey(editor: EditorState | null): string {
@@ -66,7 +55,6 @@ const FREQUENCY_KEY = {
   weekly: 'goals.habits.frequencyWeekly',
 } as const satisfies Record<Habit['frequency'], MessageKey>;
 
-/** Resumo da frequência: "Todo dia", "Dias da semana" ou "5 vezes por semana". */
 export function habitFrequencyText(habit: Habit, t: Translate): string {
   if (habit.frequency === 'weekly') {
     return t('goals.habits.frequencyWeeklyTimes', { count: habit.timesPerWeek ?? 1 });
@@ -74,7 +62,6 @@ export function habitFrequencyText(habit: Habit, t: Translate): string {
   return t(FREQUENCY_KEY[habit.frequency]);
 }
 
-/** Resumo da meta: "3 L por dia" ou "Caixa". */
 export function habitTargetText(habit: Habit, t: Translate): string {
   if (habit.kind === 'check' || habit.target === null) return t('goals.habits.targetCheck');
   const target = formatNumber(habit.target, { maximumFractionDigits: 3 });
@@ -101,10 +88,6 @@ export function HabitsPage() {
   const active = items.filter((habit) => habit.archivedAt === null);
   const archived = items.filter((habit) => habit.archivedAt !== null);
 
-  /*
-   * `?novo=1` (atalho do estado vazio da Início) abre a criação uma vez. Fechar limpa o
-   * parâmetro, então recarregar não reabre o diálogo.
-   */
   const createRequested = params.get('novo') === '1';
   const editorView: EditorState | null =
     editor ?? (createRequested && habits.isSuccess ? { mode: 'create' } : null);
@@ -141,8 +124,6 @@ export function HabitsPage() {
     remove.mutate(target.id, {
       onSuccess: () => {
         setDeleteTarget(null);
-        // O log de atividades guarda o desfazer; buscar o id depois da escrita mantém a tela
-        // sem depender de um campo extra na resposta da exclusão (5.1).
         void listActivity(undefined, 10)
           .then((page) => {
             const entry = page.items.find(
@@ -339,7 +320,6 @@ export function HabitsPage() {
         </>
       )}
 
-      {/* Remonta por destino: reabrir para outro hábito nunca herda o rascunho anterior. */}
       <HabitEditor
         key={editorKey(editorView)}
         open={editorView !== null}

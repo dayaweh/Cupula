@@ -13,25 +13,13 @@ import {
   type FinanceImportPreviewRow,
 } from '@cupula/contracts';
 
-/**
- * Regras puras da importação de extrato (contrato da fase 5, seções 2.9, 6.3 e 7.3).
- *
- * Nada aqui toca banco, rede ou relógio: o formato sai da extensão do arquivo escolhido, o
- * mapeamento do formulário vira o objeto do contrato (ou nulo quando as colunas se repetem),
- * e as escolhas da prévia começam com o que é seguro — linha nova marcada, provável duplicado
- * desmarcado, duplicado certo e erro travados. A tela só desenha o que sai daqui.
- */
-
-/** Passos do fluxo; o mapeamento só existe no CSV (2.9). */
 export type ImportStep = 'upload' | 'mapping' | 'preview';
 
-/** Estado do formulário de mapeamento: sempre completo, com as duas formas de valor guardadas. */
 export interface MappingForm {
   readonly separator: FinanceCsvSeparator;
   readonly decimal: FinanceCsvDecimal;
   readonly dateFormat: FinanceCsvDateFormat;
   readonly headerRows: number;
-  /** Colunas em índice 0, como o contrato; a tela mostra 1. */
   readonly dateColumn: number;
   readonly descriptionColumn: number;
   readonly valueMode: 'single' | 'pair';
@@ -40,18 +28,12 @@ export interface MappingForm {
   readonly creditColumn: number;
 }
 
-/** Escolha da prévia por linha do arquivo (2.9). */
 export interface RowChoice {
   readonly include: boolean;
   readonly categoryId: string;
   readonly description: string;
 }
 
-/**
- * Mapeamento usado quando a conta ainda não tem um salvo e o servidor não devolveu a detecção:
- * o layout mais comum de extrato brasileiro (data, descrição e valor, separados por `;`).
- * Assim que o servidor guardar o mapeamento da conta, é ele que manda.
- */
 export const FALLBACK_CSV_MAPPING: FinanceCsvMapping = {
   separator: ';',
   decimal: 'comma',
@@ -62,10 +44,8 @@ export const FALLBACK_CSV_MAPPING: FinanceCsvMapping = {
   amountColumn: 2,
 };
 
-/** Teto do arquivo, o mesmo do servidor (2.9 e 6.3). */
 export const IMPORT_MAX_BYTES = FINANCE_IMPORT_MAX_BYTES;
 
-/** Formulário a partir de um mapeamento do contrato. */
 export function mappingFormFrom(mapping: FinanceCsvMapping): MappingForm {
   const pair = mapping.amountColumn === null || mapping.amountColumn === undefined;
   return {
@@ -82,10 +62,6 @@ export function mappingFormFrom(mapping: FinanceCsvMapping): MappingForm {
   };
 }
 
-/**
- * Mapeamento do contrato a partir do formulário, ou `null` quando ele é inválido (colunas
- * repetidas, por exemplo). A validação é a do contrato, não uma cópia que pode divergir.
- */
 export function mappingFromForm(form: MappingForm): FinanceCsvMapping | null {
   const candidate =
     form.valueMode === 'single'
@@ -113,12 +89,10 @@ export function mappingFromForm(form: MappingForm): FinanceCsvMapping | null {
   return parsed.success ? parsed.data : null;
 }
 
-/** Identidade do mapeamento para saber se a prévia precisa ser refeita. */
 export function mappingSignature(mapping: FinanceCsvMapping): string {
   return JSON.stringify(mapping);
 }
 
-/** Formato pela extensão; `null` quando a extensão não é de extrato (troca manual). */
 export function formatFromFileName(name: string): FinanceImportFormat | null {
   const lower = name.toLowerCase();
   if (lower.endsWith('.csv')) return 'csv';
@@ -126,17 +100,14 @@ export function formatFromFileName(name: string): FinanceImportFormat | null {
   return null;
 }
 
-/** Nome seguro para a tela: sem diretório, como o servidor devolve (6.3). */
 export function fileNameOf(file: File): string {
   return file.name.split(/[\\/]/).pop() ?? file.name;
 }
 
-/** Teto de 5 MB conferido na tela antes de enviar (2.9). */
 export function isFileTooLarge(file: File): boolean {
   return file.size > IMPORT_MAX_BYTES;
 }
 
-/** Estado de uma linha na prévia: erro manda mais que duplicado (2.9 e 6.3). */
 export type RowState = 'none' | 'probable' | 'certain' | 'error';
 
 export function rowState(row: FinanceImportPreviewRow): RowState {
@@ -146,17 +117,14 @@ export function rowState(row: FinanceImportPreviewRow): RowState {
   return 'none';
 }
 
-/** Linha que pode entrar: nem erro, nem duplicado certo (2.9). */
 export function isRowSelectable(row: FinanceImportPreviewRow): boolean {
   return rowState(row) === 'none' || rowState(row) === 'probable';
 }
 
-/** Receita ou despesa pelo sinal do extrato. */
 export function rowCategoryKind(row: FinanceImportPreviewRow): FinanceCategoryKind {
   return (row.amountCents ?? 0) < 0 ? 'expense' : 'income';
 }
 
-/** Escolhas iniciais: nova marcada, provável duplicado desmarcado, o resto travado (2.9). */
 export function initialChoices(preview: FinanceImportPreview): Record<number, RowChoice> {
   const choices: Record<number, RowChoice> = {};
   for (const row of preview.rows) {
@@ -169,7 +137,6 @@ export function initialChoices(preview: FinanceImportPreview): Record<number, Ro
   return choices;
 }
 
-/** Opções de categoria do tipo da linha, com a mãe na frente e a subcategoria depois (2.3). */
 export function categoryOptions(
   categories: readonly FinanceCategory[],
   kind: FinanceCategoryKind,
@@ -186,10 +153,6 @@ export function categoryOptions(
   return options;
 }
 
-/**
- * Linhas da confirmação: **todas** as linhas da prévia, cada uma uma vez, com `include` falso
- * no que está travado. A descrição só vai quando foi editada e continua válida (1 a 200).
- */
 export function commitRows(
   preview: FinanceImportPreview,
   choices: Readonly<Record<number, RowChoice>>,

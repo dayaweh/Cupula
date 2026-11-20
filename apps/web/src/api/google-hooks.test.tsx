@@ -34,7 +34,6 @@ function setup() {
   return { api, client, wrapper };
 }
 
-/** Semeia uma consulta já resolvida, para observar só o efeito da invalidação. */
 function seed(client: QueryClient, key: Parameters<QueryClient['setQueryData']>[0]): void {
   client.setQueryData(key, { pages: [], pageParams: [] });
 }
@@ -93,7 +92,6 @@ describe('hooks do Google: conectar', () => {
     });
 
     expect(url).toMatch(/^https:\/\/accounts\.google\.com\//);
-    // A navegação é da tela; o jsdom continua na página de teste.
     expect(window.location.href).not.toContain('accounts.google.com');
     expect(api.callsTo('POST', '/integrations/google/connect')).toHaveLength(1);
   });
@@ -132,15 +130,12 @@ describe('hooks do Google: invalidação', () => {
       expect(result.pulled).toBe(1);
     });
 
-    // I18: `['agenda']`, `['events']` e `['google']` são invalidados.
     expect(invalidated(client, agendaKeys.feed(window))).toBe(true);
     expect(invalidated(client, ['events', event.id])).toBe(true);
     expect(invalidated(client, googleKeys.conflicts)).toBe(true);
     expect(invalidated(client, agendaKeys.tasks({ view: 'today' }))).toBe(false);
-    // QA-3-08: a rodada pode criar aviso no sino; o contador acompanha sem recarregar.
     expect(invalidated(client, queryKeys.unreadNotifications)).toBe(true);
 
-    // O status é refeito na mesma tela, sem recarregar.
     await waitFor(() => {
       expect(status.result.current.data?.lastSyncAt).toBe(api.now);
     });
@@ -157,7 +152,6 @@ describe('hooks do Google: invalidação', () => {
     await act(async () => {
       await sync.result.current.mutateAsync();
     });
-    // A consulta semeada foi refeita na primeira rodada; recria a chave limpa para a segunda.
     client.removeQueries({ queryKey: agendaKeys.feed(window), exact: true });
     seed(client, agendaKeys.feed(window));
 
@@ -204,7 +198,6 @@ describe('hooks do Google: invalidação', () => {
 
     expect(invalidated(client, googleKeys.status)).toBe(true);
     expect(invalidated(client, agendaKeys.feed(window))).toBe(true);
-    // A lista remota não é consultada de novo: a conta já está desconectada e a rota daria 409.
     expect(invalidated(client, googleKeys.calendars)).toBe(false);
     expect(api.callsTo('GET', '/integrations/google/calendars')).toHaveLength(0);
   });
@@ -242,7 +235,6 @@ describe('hooks do Google: invalidação', () => {
     expect(invalidated(client, agendaKeys.feed(window))).toBe(true);
     expect(invalidated(client, agendaKeys.tasks({ view: 'today' }))).toBe(false);
 
-    // A lista remota foi refeita: a escolha e a cor novas chegam sem recarregar.
     await waitFor(() => {
       const items = calendars.result.current.data?.items ?? [];
       expect(items.filter((item) => item.isSelected)).toHaveLength(1);

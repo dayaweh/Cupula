@@ -7,14 +7,6 @@ import { Link } from 'react-router';
 import { usePageBacklinks } from '../../api/notes-hooks.ts';
 import { LoadError } from '../query-state.tsx';
 
-/**
- * Painel de backlinks (contrato da fase 1, seções 2.5, 5.2, 7.2 e 9.5/E4).
- *
- * Lista as notas que mencionam esta com `[[título]]`, paginando por cursor. Vínculo ainda
- * não resolvido aparece como "pendente"; nota que menciona e está na lixeira ganha o selo.
- * Cada linha leva à nota de origem, que é onde a pessoa pode editar a menção.
- */
-
 export interface BacklinksPanelProps {
   readonly pageId: string;
   readonly pageTitle: string;

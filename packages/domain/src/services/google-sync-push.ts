@@ -42,137 +42,52 @@ import {
 } from './google-conflicts.ts';
 import type { GoogleConflictsService } from './google-conflicts.ts';
 
-/**
- * Empurrar a Cúpula para o Google (contrato da fase 3, seções 2.5, 2.6, 2.7, 2.8, 2.10,
- * 3.1, 3.4, 4.3, 6.7 e 6.8 — S24, S25 (parte) e S31).
- *
- * A fila `calendar_outbox` guarda **estado, não operação**: a linha diz "este evento, no seu
- * estado atual, precisa ir". Duas edições seguidas viram uma linha (índice único parcial por
- * `event_id` enquanto `done_at is null`) e a operação (`upsert`/`delete`) é derivada do estado
- * da linha local na hora do envio. O corpo é montado na hora; o hash do conteúdo enviável
- * (`events.google_sync_hash`) decide "precisa enviar?" e é o que impede o laço push ↔ pull.
- *
- * Regras que este arquivo sustenta:
- *
- * - **Idempotência (S31)**: o `insert` manda `iCalUID = "<id local>@cupula.local"` e
- *   `extendedProperties.private.cupula_event_id`. Se o processo caiu entre o `POST` e o
- *   commit, a repetição recebe `409 duplicate`; a fila lista por `iCalUID` e **adota** o id
- *   existente em vez de duplicar.
- * - **`PATCH`, nunca `PUT`** (2.5): só os campos que modelamos vão no corpo; `attendees`,
- *   `conferenceData` e `attachments` nunca aparecem e o Google os preserva.
- * - **`If-Match` com o `etag` guardado**; `412` vira conflito resolvido pelo mais recente
- *   (`google-conflicts.ts`), no máximo uma vez por item por rodada.
- * - **`404`/`410` no envio**: o evento sumiu no Google; o remoto vence e a linha local é
- *   excluída logicamente, com registro (2.5 e 2.6).
- * - **Recuo e disjuntor (2.5 e 6.7)**: transitórios (`429`, `403 rateLimitExceeded`,
- *   `5xx`, rede, timeout) recuam `5 s × 2^(tentativas−1)` com teto de 15 min e jitter;
- *   dois `429` na mesma rodada abrem o disjuntor e a rodada termina. `400` e
- *   `403 insufficientPermissions` de item são permanentes: a linha fica `failed` (com
- *   `done_at` e `last_error_code`) e não é retentada.
- * - **Série e exceções (2.8)**: cancelar ocorrência reescreve a `recurrence` da série com um
- *   `EXDATE` a mais; editar ocorrência faz `PATCH` na instância
- *   (`"<masterId>_<originalStart em UTC>"`) e, se ela não existir (`404`), cai no **modo
- *   autônomo**: `EXDATE` na série **mais** um `POST` de evento próprio com
- *   `cupula_exception_of`.
- * - **Orçamento**: 25 operações (requisições) e 20 s de relógio por rodada; nunca duas
- *   rodadas sobrepostas na mesma conta (trava em memória, 4.3).
- * - **Nenhum token em log**: o cliente loga só `{status, code, attempt}` (6.4).
- */
-
-// ---------------------------------------------------------------------------------------
-// Tipos públicos
-// ---------------------------------------------------------------------------------------
-
-/** Orçamento de uma rodada de envio (2.5 e 6.7). */
 export interface PushBudget {
-  /** Requisições por rodada; padrão `GOOGLE_LIMITS.outboxBatch` (25). */
   readonly maxOperations?: number | undefined;
-  /** Relógio da rodada em ms; padrão 20 000 (2.5 e 6.7). */
   readonly maxMs?: number | undefined;
 }
 
-/** Contadores de uma rodada de envio; a sincronização mapeia para `GoogleSyncResult`. */
 export interface PushOutcome {
-  /** Linhas de fila visitadas. */
   readonly attempted: number;
-  /** Linhas resolvidas depois de pelo menos uma escrita bem-sucedida. */
   readonly pushed: number;
-  /** Linhas resolvidas sem precisar de requisição (hash igual, calendário desmarcado…). */
   readonly skipped: number;
-  /** Conflitos resolvidos na rodada (local ou remoto venceu). */
   readonly conflicts: number;
-  /** Itens com erro permanente (`400`, permissão de item): linha `failed`, sem retentativa. */
   readonly errors: number;
-  /** Itens que ficaram para a próxima rodada (recuo, orçamento, conflito local vencendo). */
   readonly deferred: number;
-  /** Requisições HTTP feitas nesta rodada. */
   readonly requests: number;
-  /** Dois `429` na rodada: a rodada terminou (2.5 e 6.7). */
   readonly breakerOpen: boolean;
-  /** Outra rodada da mesma conta estava em andamento (4.3). */
   readonly busy: boolean;
-  /** Código de conta que interrompeu a rodada (`unauthorized`, `insufficient_permissions`…). */
   readonly accountError: GoogleErrorCode | null;
-  /** A rodada parou por orçamento de tempo/requisições antes de esvaziar a fila. */
   readonly exhausted: boolean;
 }
 
-/** O que o serviço de eventos enfileira (2.5, caminho rápido). */
 export interface OutboxEnqueueInput {
   readonly accountId: string;
-  /** Calendário local (o espelho); o id do Google vem de `calendars`. */
   readonly calendarId: string;
   readonly eventId: string;
-  /** Intenção no momento da escrita; o envio deriva do estado atual da linha. */
   readonly operation: CalendarOutboxOperation;
 }
 
 export interface GooglePushOptions {
-  /**
-   * Access token da conta, fornecido pelo dono do cache (4.3, `GoogleSyncService`). O envio
-   * nunca guarda token no disco (2.3).
-   */
   readonly accessToken: (ctx: Ctx, accountId: string) => Promise<string>;
-  /** Serviço de conflitos; o padrão cria um para o mesmo `Core`. */
   readonly conflicts?: GoogleConflictsService | undefined;
   readonly endpoints?: GoogleEndpoints | undefined;
   readonly fetch?: typeof fetch | undefined;
   readonly client?: GoogleCalendarClient | undefined;
   readonly logger?: Logger | undefined;
-  /** Jitter determinístico no teste do recuo (6.7). */
   readonly random?: (() => number) | undefined;
-  /**
-   * `instance` (padrão): `PATCH` na instância da série, como manda a 2.8. `autonomous`: já
-   * nasce no modo autônomo (`EXDATE` + evento próprio) quando o spike P0 reprovar o formato
-   * do id de instância.
-   */
   readonly exceptionMode?: 'instance' | 'autonomous' | undefined;
-  /** Chamado uma vez quando a conta precisa reconectar (B6 liga em `markAccountError`). */
   readonly onAccountError?:
     ((ctx: Ctx, accountId: string, code: GoogleErrorCode) => void) | undefined;
-  /**
-   * Chamado para cada código distinto que virou erro permanente de item nesta rodada
-   * (REV-3-11). O motor liga no aviso único do sino; a linha já fica `failed`.
-   */
   readonly onItemError?: ((ctx: Ctx, code: GoogleErrorCode) => void) | undefined;
 }
 
 export interface GooglePushService {
-  /**
-   * Enfileira o estado atual do evento, com coalescência (uma linha pendente por evento).
-   * Devolve `false` quando não há nada a enviar (hash igual e nenhuma exceção pendente).
-   */
   enqueue(ctx: Ctx, input: OutboxEnqueueInput): boolean;
-  /** Uma rodada de envio da conta, respeitando orçamento e disjuntor. */
   pushOutbox(ctx: Ctx, accountId: string, budget?: PushBudget): Promise<PushOutcome>;
 }
 
-// ---------------------------------------------------------------------------------------
-// Constantes locais
-// ---------------------------------------------------------------------------------------
-
 const DEFAULT_RUN_MS = 20_000;
-/** Códigos que são da **conta** e interrompem a rodada (6.7). */
 const ACCOUNT_ERROR_CODES: ReadonlySet<GoogleErrorCode> = new Set([
   'unauthorized',
   'insufficient_permissions',
@@ -202,7 +117,6 @@ function padded(value: number, size = 2): string {
   return String(value).padStart(size, '0');
 }
 
-/** `AAAAMMDDTHHMMSSZ` em UTC — o sufixo do id de instância de evento com hora (2.8). */
 function compactUtc(instant: number): string {
   const date = new Date(instant);
   return `${String(date.getUTCFullYear()).padStart(4, '0')}${padded(date.getUTCMonth() + 1)}${padded(
@@ -210,12 +124,11 @@ function compactUtc(instant: number): string {
   )}T${padded(date.getUTCHours())}${padded(date.getUTCMinutes())}${padded(date.getUTCSeconds())}Z`;
 }
 
-/** Sufixo do id de instância: compacto em UTC (com hora) ou `AAAAMMDD` (dia inteiro). */
 function instanceSuffix(instant: number, allDay: boolean, timeZone: string): string {
   return allDay ? formatDay(instant, timeZone).replaceAll('-', '') : compactUtc(instant);
 }
 
-/** O Google nomeia a instância como `"<masterId>_<originalStart>"` (2.8). */
+/** O Google nomeia a instância como `"<masterId>_<originalStart>"`. */
 function instanceIdOf(seriesId: string, instant: number, allDay: boolean, zone: string): string {
   return `${seriesId}_${instanceSuffix(instant, allDay, zone)}`;
 }
@@ -231,14 +144,6 @@ function uniqueSorted(values: readonly number[]): number[] {
   return [...new Set(values)].sort((left, right) => left - right);
 }
 
-/**
- * Hash do conteúdo enviável de uma série, incluindo as exceções que viram `EXDATE`: as
- * canceladas e as autônomas (ocorrência publicada como evento próprio, 2.8).
- *
- * Exportada porque a **puxada** (B3) precisa gravar exatamente este número em
- * `events.google_sync_hash`: era só o `EXDATE` das canceladas, e o envio inclui também o das
- * autônomas — a diferença faria o motor reenviar sem mudança. Uma convenção, um lugar.
- */
 export function seriesSyncHash(
   row: CalendarEvent,
   exceptions: readonly EventException[],
@@ -257,18 +162,10 @@ export function seriesSyncHash(
   try {
     return contentSyncHash(contentOfEvent(row), uniqueSorted([...cancelled, ...autonomous]));
   } catch {
-    // Linha inconsistente (data de dia inteiro ausente, por exemplo): o envio vai tentar e
-    // marcar o item como erro permanente com código fechado.
     return null;
   }
 }
 
-/**
- * Início e fim da ocorrência como a regra a gera, antes de qualquer exceção. É a base que a
- * exceção herda quando não sobrescreve o horário: a linha da série guarda só a **primeira**
- * ocorrência, e herdar dela mandava ao Google uma edição "só este" de título com a data da
- * primeira ocorrência, o que movia a instância (achado do spike P0 na conta real).
- */
 function occurrenceBase(
   series: CalendarEvent,
   recurrenceAt: number,
@@ -287,7 +184,6 @@ function occurrenceBase(
   };
 }
 
-/** Conteúdo de uma exceção para o Google, herdando da ocorrência o que ela não sobrescreve (2.1). */
 function exceptionContent(series: CalendarEvent, exception: EventException): LocalEventInput {
   const allDay = exception.allDay ?? series.allDay;
   const timeZone = exception.timeZone ?? series.timeZone;
@@ -304,13 +200,10 @@ function exceptionContent(series: CalendarEvent, exception: EventException): Loc
     timeZone,
     rrule: null,
     status: exception.status ?? 'confirmed',
-    // Lembrete do evento vale para todas as ocorrências; a exceção não envia o campo e o
-    // Google herda o que já está lá (2.7).
     reminderMinutes: null,
   };
 }
 
-/** Conteúdo de uma instância remota aplicada sobre a exceção local (2.6, REV-3-05). */
 function instanceContent(series: CalendarEvent, mapped: MappedException): LocalEventInput {
   const allDay = mapped.allDay ?? series.allDay;
   const base = occurrenceBase(series, mapped.recurrenceAt);
@@ -330,7 +223,6 @@ function instanceContent(series: CalendarEvent, mapped: MappedException): LocalE
   };
 }
 
-/** Nomes dos campos da ocorrência que divergiram — nunca o valor (3.1). */
 function instanceDivergentFields(
   series: CalendarEvent,
   exception: EventException,
@@ -355,19 +247,8 @@ function instanceDivergentFields(
   return names;
 }
 
-// ---------------------------------------------------------------------------------------
-// Estado da rodada
-// ---------------------------------------------------------------------------------------
-
 type RowStatus =
-  | 'done'
-  | 'skipped'
-  | 'deferred'
-  | 'failed'
-  | 'conflict'
-  /** Conflito resolvido com vitória local: conta como conflito e a linha fica para a próxima. */
-  | 'conflict_deferred'
-  | 'account';
+  'done' | 'skipped' | 'deferred' | 'failed' | 'conflict' | 'conflict_deferred' | 'account';
 
 interface RoundState {
   readonly accountId: string;
@@ -378,9 +259,7 @@ interface RoundState {
   breakerOpen: boolean;
   token: string | null;
   accountError: GoogleErrorCode | null;
-  /** Conflitos de **ocorrência** resolvidos na rodada (a linha da série não muda de estado). */
   conflicts: number;
-  /** Códigos de erro permanente de item, para o aviso único do fim da rodada (REV-3-11). */
   readonly itemErrors: Set<GoogleErrorCode>;
 }
 
@@ -390,15 +269,10 @@ function hasBudget(state: RoundState, ctx: Ctx): boolean {
 
 function noteRateLimit(state: RoundState): void {
   state.rateLimited += 1;
-  // Dois `429` (ou `403 rateLimitExceeded`) na mesma rodada abrem o disjuntor (2.5 e 6.7).
   if (state.rateLimited >= 2) {
     state.breakerOpen = true;
   }
 }
-
-// ---------------------------------------------------------------------------------------
-// Fábrica
-// ---------------------------------------------------------------------------------------
 
 export function createGooglePushService(core: Core, options: GooglePushOptions): GooglePushService {
   const { db } = core;
@@ -413,12 +287,7 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
       endpoints,
       ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
     });
-  /** Trava por conta: nunca duas rodadas sobrepostas (4.3). */
   const inFlight = new Set<string>();
-
-  // -------------------------------------------------------------------------------------
-  // Leituras escopadas
-  // -------------------------------------------------------------------------------------
 
   function findAccount(ctx: Ctx, accountId: string): CalendarAccount {
     const account = db
@@ -432,7 +301,6 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
     return account;
   }
 
-  /** Linha do evento em qualquer estado: a fila aponta para o tombstone também (3.1). */
   function findEventAnyState(userId: string, eventId: string): CalendarEvent | undefined {
     return db
       .select()
@@ -472,10 +340,6 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
       .all();
   }
 
-  // -------------------------------------------------------------------------------------
-  // Escrita de estado interno (Core.transaction, contrato 3.4)
-  // -------------------------------------------------------------------------------------
-
   function markDone(row: CalendarOutboxRow, now: number, code: GoogleErrorCode | null): void {
     core.transaction(() => {
       db.update(calendarOutbox)
@@ -506,7 +370,6 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
     });
   }
 
-  /** Conflito com vitória local: o `etag` já é novo; tenta de novo na próxima rodada. */
   function retryNextRound(row: CalendarOutboxRow, now: number): void {
     core.transaction(() => {
       db.update(calendarOutbox)
@@ -550,7 +413,6 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
     });
   }
 
-  /** Só o `etag` mudou (o remoto mexeu na ocorrência): adota e tenta de novo na próxima. */
   function saveExceptionEtag(userId: string, exceptionId: string, etag: string | null): void {
     core.transaction(() => {
       db.update(eventExceptions)
@@ -574,7 +436,6 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
     });
   }
 
-  /** Remoto venceu o conflito da ocorrência: grava a instância remota sobre a exceção (2.6). */
   function applyRemoteInstance(
     userId: string,
     exceptionId: string,
@@ -608,15 +469,8 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
     });
   }
 
-  // -------------------------------------------------------------------------------------
-  // Enfileirar (coalescência, 2.5)
-  // -------------------------------------------------------------------------------------
-
-  /** Exceção que ainda precisa ir ao Google (identidade ausente ou hash diferente). */
   function exceptionNeedsPush(series: CalendarEvent, exception: EventException): boolean {
     if (exception.kind === 'cancelled') {
-      // Cancelamento é uma linha de `recurrence` da série; só há trabalho próprio se um envio
-      // anterior criou um evento no Google que agora precisa sumir.
       return exception.googleEventId !== null;
     }
     if (exception.googleEventId === null) {
@@ -625,11 +479,6 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
     return exception.googleSyncHash !== contentSyncHash(exceptionContent(series, exception));
   }
 
-  /**
-   * Hash do conteúdo enviável de uma linha com as exceções vivas — **a mesma convenção** da
-   * puxada (B3) e da resolução de conflito (B4). É a função que fecha o R4: importar não faz a
-   * fila enxergar mudança, porque o número que o pull grava é o que o push calcula.
-   */
   function eventNeedsPush(row: CalendarEvent, exceptions: readonly EventException[]): boolean {
     if (row.deletedAt !== null) {
       return row.googleEventId !== null;
@@ -683,8 +532,6 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
           })
           .run();
       } else {
-        // Coalescência: a linha diz "este evento, no estado atual, precisa ir". O conteúdo
-        // mudou, então o histórico de tentativas da versão anterior não vale mais.
         db.update(calendarOutbox)
           .set({
             accountId: input.accountId,
@@ -703,10 +550,6 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
     return true;
   }
 
-  // -------------------------------------------------------------------------------------
-  // Erros da requisição
-  // -------------------------------------------------------------------------------------
-
   function handleGoogleError(
     state: RoundState,
     row: CalendarOutboxRow,
@@ -724,8 +567,6 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
       defer(row, now, error.code);
       return 'deferred';
     }
-    // Erro de item, permanente: a linha vira `failed` (done_at + last_error_code), sem
-    // retentativa; o código entra na lista do aviso único do fim da rodada (REV-3-11).
     logger?.warn('Envio de evento ao Google falhou de forma permanente.', {
       code: error.code,
       status: error.status ?? 0,
@@ -743,10 +584,6 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
     state.token = token;
     return token;
   }
-
-  // -------------------------------------------------------------------------------------
-  // Envio: uma linha da fila
-  // -------------------------------------------------------------------------------------
 
   type AdoptedEvent =
     | { readonly ok: true; readonly remote: RemoteEvent }
@@ -768,14 +605,10 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
       iCalUid,
       maxResults: 10,
     });
-    // REV-3-13: adota **só** o evento com o mesmo `iCalUID`. Cair no primeiro item da página
-    // ligaria o id local ao evento errado e o `PATCH` de convergência sobrescreveria um evento
-    // de terceiro. Sem a correspondência, o chamador trata como item inválido (sem `PATCH`).
     const remote = page.items.find((item) => item.iCalUID === iCalUid) ?? null;
     return remote === null ? { ok: false, reason: 'missing' } : { ok: true, remote };
   }
 
-  /** Resolve conflito de `412`: refaz o `GET`, decide e registra (2.6). */
   async function resolvePrecondition(
     ctx: Ctx,
     state: RoundState,
@@ -808,13 +641,10 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
       markDone(row, now, null);
       return 'conflict';
     }
-    // Local venceu: o serviço de conflitos já adotou o `etag` do remoto; o envio seguinte
-    // passa sem novo `412` (S24).
     retryNextRound(row, now);
     return 'conflict_deferred';
   }
 
-  /** Cria a série (ou adota o id existente no `409 duplicate`, S31). */
   async function insertSeries(
     ctx: Ctx,
     state: RoundState,
@@ -839,8 +669,7 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
         throw error;
       }
       if (error.status === 409) {
-        // Queda entre o `POST` e o commit: o evento já está no Google com o mesmo `iCalUID`.
-        // Adota o id existente e converge o conteúdo local num `PATCH` (sem duplicar, S31).
+        // O Google responde `409` quando o evento com o mesmo `iCalUID` já existe.
         const iCalUid = `${event.id}@cupula.local`;
         const adopted = await adoptByICalUid(ctx, state, remoteCalendarId, iCalUid);
         if (!adopted.ok) {
@@ -850,8 +679,6 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
           markDone(row, now, 'invalid_request');
           return 'failed';
         }
-        // Grava a identidade antes de convergir: se o `PATCH` falhar, a próxima rodada usa
-        // o caminho de `PATCH`/conflito em vez de tentar inserir de novo.
         saveEventMeta(ctx.userId, event.id, adopted.remote, '');
         if (!hasBudget(state, ctx)) {
           return 'deferred';
@@ -888,7 +715,6 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
     }
   }
 
-  /** `PATCH` da série com `If-Match` (2.5). */
   async function patchSeries(
     ctx: Ctx,
     state: RoundState,
@@ -916,8 +742,6 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
         etag: event.googleEtag,
       });
       if (clearExceptions) {
-        // Série que virou evento único (REV-3-01): as exceções locais deixam de existir junto
-        // com a `recurrence` limpa, na mesma transação da escrita.
         core.transaction(() => {
           db.update(events)
             .set({
@@ -947,7 +771,6 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
         return resolvePrecondition(ctx, state, row, event, remoteCalendarId, 'precondition_failed');
       }
       if (error.status === 404 || error.status === 410) {
-        // Sumiu no Google: o remoto vence e a linha local é excluída logicamente (2.5).
         const winner = conflicts.resolve(ctx, {
           accountId: state.accountId,
           calendarId: event.calendarId,
@@ -969,7 +792,6 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
     }
   }
 
-  /** Apaga no Google um evento que era a identidade remota de uma exceção (2.8). */
   async function deleteExceptionRemote(
     ctx: Ctx,
     state: RoundState,
@@ -1003,7 +825,6 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
         return null;
       }
       if (error.status === 412) {
-        // Ocorrência mudou no Google: adota o `etag` novo e tenta de novo na próxima rodada.
         if (hasBudget(state, ctx)) {
           state.requests += 1;
           const remote = await client.getEvent(
@@ -1025,7 +846,6 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
     }
   }
 
-  /** `EXDATE` na série para uma ocorrência que vira evento autônomo (2.8). */
   async function writeAutonomousExdate(
     ctx: Ctx,
     state: RoundState,
@@ -1058,7 +878,6 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
     return patchSeries(ctx, state, row, series, remoteCalendarId, body, hash);
   }
 
-  /** Envia uma ocorrência alterada: instância (padrão) ou modo autônomo (`404`, 2.8). */
   async function pushOverride(
     ctx: Ctx,
     state: RoundState,
@@ -1172,9 +991,7 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
         throw error;
       }
       if (error.status === 404 || error.status === 410 || (synthesized && error.status === 400)) {
-        // A instância nunca existiu, o Google apagou a ocorrência (`404`/`410`) ou o formato do
-        // id reprovou no spike P0: modo autônomo (2.8). O `410` de item é "não existe mais",
-        // não "syncToken expirou" (REV-3-04).
+        // O `410` de item no Google é "não existe mais", não "syncToken expirou".
         return autonomous();
       }
       if (error.status === 412) {
@@ -1191,9 +1008,6 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
         if (remote === null) {
           return autonomous();
         }
-        // 2.6 e REV-3-05: a ocorrência segue a mesma regra de "vence o mais recente" do evento,
-        // com registro em `calendar_sync_conflicts` e `activity_log` — nada de "local sempre
-        // vence" em silêncio.
         const mapped = mapRemoteEvent(remote, { now, fallbackTimeZone: series.timeZone });
         const mappedFields =
           mapped.ok && mapped.mapped.type === 'instance' ? mapped.mapped.exception : null;
@@ -1211,7 +1025,6 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
         state.conflicts += 1;
         if (winner === 'remote') {
           if (mappedFields === null) {
-            // Instância sem forma aplicável: adota só o `etag`; a puxada traz o conteúdo.
             saveExceptionEtag(ctx.userId, exception.id, remote.etag);
             return null;
           }
@@ -1224,8 +1037,6 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
           applyRemoteInstance(ctx.userId, exception.id, mappedFields, remoteHash, now);
           return null;
         }
-        // Local venceu: adota o `etag` novo e reenvia nesta mesma operação (um `412` por item
-        // por rodada, S24).
         if (!hasBudget(state, ctx)) {
           defer(row, now, null);
           return 'deferred';
@@ -1264,7 +1075,6 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
     }
     const exceptions = liveExceptions(ctx.userId, series.id);
     for (const exception of exceptions) {
-      // Uma exceção anterior pode ter mudado `etag`/hash da série (modo autônomo); relê.
       const current = findEventAnyState(ctx.userId, series.id) ?? series;
       if (exception.kind === 'cancelled') {
         const status = await deleteExceptionRemote(ctx, state, row, exception, remoteCalendarId);
@@ -1293,8 +1103,6 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
     const cancelled = exceptions
       .filter((exception) => exception.kind === 'cancelled')
       .map((exception) => exception.recurrenceAt);
-    // Ocorrência autônoma já publicada: a série precisa do `EXDATE` dela, senão o próximo
-    // envio o retiraria e o Google voltaria a mostrar a ocorrência original (2.8).
     const autonomous = exceptions
       .filter(
         (exception) =>
@@ -1304,8 +1112,7 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
       )
       .map((exception) => exception.recurrenceAt);
     const seriesCancelled = uniqueSorted([...cancelled, ...autonomous]);
-    // Série importada que o dono editou para "não repetir" (REV-3-01): o `PATCH` sem
-    // `recurrence` mescla e o Google preserva a regra, e a puxada seguinte a traria de volta.
+    // `PATCH` sem `recurrence` mescla e o Google preserva a regra antiga.
     const becameSingle = event.googleEventId !== null && event.rrule === null;
     let body: RemoteEventBody;
     let hash: string;
@@ -1373,7 +1180,6 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
   ): Promise<RowStatus> {
     const now = ctx.now();
     if (event.googleEventId === null) {
-      // Nunca existiu no Google: apagar aqui é só apagar localmente.
       markDone(row, now, null);
       return 'skipped';
     }
@@ -1395,7 +1201,6 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
         throw error;
       }
       if (error.status === 404 || error.status === 410) {
-        // Já não existe no Google: o objetivo da linha foi alcançado.
         markDone(row, now, null);
         return 'skipped';
       }
@@ -1419,7 +1224,6 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
     }
     const calendar = findCalendar(ctx.userId, row.calendarId);
     if (calendar === undefined || calendar.googleCalendarId === null) {
-      // Calendário local: nada sai da máquina (2.12 e decisão 12).
       markDone(row, ctx.now(), null);
       return 'skipped';
     }
@@ -1429,7 +1233,6 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
       calendar.googleCalendarId,
     );
     if (accountCalendar === undefined || !accountCalendar.isSelected) {
-      // Calendário desmarcado para de sincronizar (2.9). A varredura reenfileira ao remarcar.
       markDone(row, ctx.now(), null);
       return 'skipped';
     }
@@ -1443,10 +1246,6 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
     }
     return status;
   }
-
-  // -------------------------------------------------------------------------------------
-  // Rodada
-  // -------------------------------------------------------------------------------------
 
   async function pushOutbox(
     ctx: Ctx,
@@ -1541,7 +1340,6 @@ export function createGooglePushService(core: Core, options: GooglePushOptions):
     if (state.accountError !== null) {
       options.onAccountError?.(ctx, accountId, state.accountError);
     }
-    // REV-3-11: um aviso por código distinto de erro permanente de item, uma vez por rodada.
     for (const code of state.itemErrors) {
       options.onItemError?.(ctx, code);
     }

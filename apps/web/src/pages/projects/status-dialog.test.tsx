@@ -8,13 +8,6 @@ import { describe, expect, it } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { StatusEditorDialog } from './status-dialog.tsx';
 
-/*
- * Editor de status da cúpula (contrato da fase 6, seções 2.3 e 7.8), contra a fake-api.
- *
- * O tipo é fixo e aparece como rótulo ("Em andamento — ativo"); criar, renomear, recolorir,
- * reordenar e apagar com `moveTo` funcionam pelo teclado, sem arrastar.
- */
-
 function renderEditor(api: FakeApi, cupolaId: string) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: 0 }, mutations: { retry: false } },

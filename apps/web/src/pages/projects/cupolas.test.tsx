@@ -8,13 +8,6 @@ import { describe, expect, it } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { CupolasPage } from './cupolas.tsx';
 
-/*
- * Cúpulas (contrato da fase 6, seções 2.1 e 7.8), contra a fake-api.
- *
- * Lista com papel, membros e projetos; criar, renomear e apagar; a pessoal não se apaga e a
- * cúpula com projeto vivo é recusada pelo servidor; membros em leitura com o aviso da fase.
- */
-
 function renderCupolas(api: FakeApi, entry = '/projetos/cupulas') {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: 0 }, mutations: { retry: false } },

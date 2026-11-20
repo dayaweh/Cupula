@@ -26,25 +26,14 @@ import { BUILTIN_NOTE_TEMPLATES, findBuiltinNoteTemplate } from '../note-templat
 import { assertBelowLimit, toJsonObject } from '../registry.ts';
 import { assertDocumentFileRefs } from './pages-content.ts';
 
-/**
- * `NoteTemplatesService` (contrato da fase 1, seções 2.12, 4.6, 5.4 e 9.2 B5).
- *
- * Embutidos não estão no banco: vêm de `note-templates.ts` e não podem ser editados nem
- * apagados (para mudar, a pessoa duplica). Próprios vivem em `note_templates` e seguem o CRUD
- * normal: nome normalizado único por usuário, teto de 100 e conteúdo validado pelo
- * `editorDocSchema` — a mesma fronteira de confiança do conteúdo de página.
- */
-
 const DUPLICATE_MESSAGE = 'Já existe um modelo com esse nome.';
 const MISSING_MESSAGE = 'Modelo não encontrado.';
 const BUILTIN_MESSAGE = 'Modelos embutidos não podem ser alterados. Duplique para editar.';
 
-/** O que o serviço precisa do `PagesService`: "usar modelo" é criar página (seção 2.12). */
 export interface PageCreator {
   create(ctx: Ctx, input: PageCreateInput): PageDetail;
 }
 
-/** Campos de "usar modelo"; o resto vai para o `POST /pages` como está. */
 export interface PageFromTemplateInput {
   readonly title?: string | undefined;
   readonly parentId?: string | null | undefined;
@@ -54,14 +43,11 @@ export interface PageFromTemplateInput {
 }
 
 export interface NoteTemplatesService {
-  /** Embutidos (na ordem fixa do contrato) + próprios vivos. */
   list(ctx: Ctx): NoteTemplateList;
-  /** `b.<slug>` ou id de modelo próprio. */
   get(ctx: Ctx, ref: string): NoteTemplateDetail;
   create(ctx: Ctx, input: NoteTemplateInput): NoteTemplateSummary;
   update(ctx: Ctx, ref: string, input: NoteTemplateUpdateInput): NoteTemplateSummary;
   delete(ctx: Ctx, ref: string): void;
-  /** "Usar modelo": cria a página com o documento do modelo, via `PagesService`. */
   createPage(ctx: Ctx, ref: string, input?: PageFromTemplateInput): PageDetail;
 }
 
@@ -118,7 +104,6 @@ export function createNoteTemplatesService(core: Core, pages: PageCreator): Note
         name: builtin.name,
         description: builtin.description,
         icon: builtin.icon,
-        // Cópia validada: o catálogo é constante e não pode ser mutado por quem consome.
         doc: parseDoc(builtin.doc),
       };
     }
@@ -133,7 +118,6 @@ export function createNoteTemplatesService(core: Core, pages: PageCreator): Note
     return { ...toSummary(row), doc: parsed.data };
   }
 
-  /** A mensagem de duplicidade vem do índice único quando a corrida vence a checagem. */
   function guardDuplicate<T>(run: () => T): T {
     try {
       return run();
@@ -177,7 +161,6 @@ export function createNoteTemplatesService(core: Core, pages: PageCreator): Note
     create(ctx, input) {
       const id = newId();
       const doc = parseDoc(input.doc);
-      // Mesmo caminho do `saveContent` (SEG-1-03): dono dos anexos e teto de 200.
       assertDocumentFileRefs(db, ctx.userId, doc);
       const nameKey = tagNameKey(input.name);
       return guardDuplicate(() =>
@@ -233,9 +216,6 @@ export function createNoteTemplatesService(core: Core, pages: PageCreator): Note
             entityType: 'note_template',
             entityId: ref,
             summary: 'Modelo alterado',
-            // O documento não entra no retrato (SEG-1-01), então trocar só o conteúdo não
-            // pode ser desfeito: sem o retrato, o desfazer devolveria metadados e deixaria
-            // o documento novo no lugar.
             ...(doc === undefined ? {} : { undoable: false }),
           },
           () => {

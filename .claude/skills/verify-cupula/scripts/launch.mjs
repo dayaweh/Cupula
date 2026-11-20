@@ -1,15 +1,3 @@
-/**
- * Sobe uma instância da Cúpula só para verificação.
- *
- * Isolamento obrigatório:
- * - pasta de dados nova em `os.tmpdir()` (nunca `data/` do repositório);
- * - porta própria entre 4460 e 4479 (nunca 4317 nem as do e2e: 4450–4455);
- * - processo próprio, com PID guardado para o encerramento matar só ele;
- * - credenciais do Google neutralizadas, para nenhuma prova falar com a conta real.
- *
- * O front é servido de `apps/web/dist`, que já precisa existir. Esta skill nunca roda build
- * no repositório compartilhado.
- */
 import { execFileSync, spawn } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
@@ -82,8 +70,6 @@ async function main() {
     ...process.env,
     CUPULA_PORT: String(port),
     CUPULA_DATA_DIR: dataDir,
-    // O `.env` real do dono não pode ligar o Google nesta instância (o servidor lê o arquivo
-    // sozinho e variável já definida no ambiente tem prioridade; um espaço é "não configurado").
     GOOGLE_CLIENT_ID: ' ',
     GOOGLE_CLIENT_SECRET: ' ', // scan-secrets: allow (espaço, nenhum valor)
     CUPULA_E2E: '',
@@ -188,9 +174,7 @@ async function main() {
     if (pidAlive(pid)) {
       try {
         process.kill(pid, 'SIGTERM');
-      } catch {
-        // Já saiu.
-      }
+      } catch {}
     }
     await new Promise((resolve) => {
       setTimeout(resolve, 1_000);
@@ -205,9 +189,7 @@ async function main() {
     } else {
       try {
         if (existsSync(stateFile)) unlinkSync(stateFile);
-      } catch {
-        // Fica para o cleanup.
-      }
+      } catch {}
       try {
         removeDirSafe(dataDir);
       } catch {

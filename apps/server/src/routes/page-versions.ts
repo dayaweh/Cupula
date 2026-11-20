@@ -15,15 +15,6 @@ import { ctxOf } from '../env.ts';
 import type { App, RouteDeps } from '../env.ts';
 import { errorResponse, jsonBody, jsonContent } from '../http.ts';
 
-/**
- * Rotas HTTP de versões de página (contrato da fase 1, seções 5.2 e 9.3 C1).
- *
- * Os vínculos (`/pages/{id}/backlinks`) são da C2; aqui só o histórico: lista de resumos,
- * criação manual, detalhe e restauração. A restauração devolve o `PageDetail` mais os dois
- * avisos da seção 4.3 (`restoredData` e `partial`), no schema
- * `pageVersionRestoreResultSchema` de `@cupula/contracts`.
- */
-
 const tags = ['page-versions'];
 
 const versionList = createRoute({
@@ -74,11 +65,6 @@ const versionRestore = createRoute({
   },
 });
 
-/**
- * `POST /pages/{id}/versions/session-end`: o retrato automático de "sair da tela" (seção 2.6,
- * REV-1-09). O servidor não sabe quando a pessoa fecha a nota; o cliente pede no `flush` de
- * saída e em `pagehide`/`visibilitychange`. Responde `version: null` quando nada mudou.
- */
 const versionSessionEnd = createRoute({
   method: 'post',
   path: '/api/v1/pages/{id}/versions/session-end',
@@ -91,7 +77,6 @@ const versionSessionEnd = createRoute({
   },
 });
 
-/** Registro das rotas de versões. */
 export function registerPageVersionRoutes(app: App, { vault }: RouteDeps): void {
   app.openapi(versionList, (c) => {
     const { cursor, limit } = c.req.valid('query');

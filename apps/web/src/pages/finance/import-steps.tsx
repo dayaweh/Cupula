@@ -2,25 +2,15 @@ import { Check, TriangleAlert } from 'lucide-react';
 import { cn } from '@cupula/ui';
 import type { ImportStep } from './import-model.tsx';
 
-/**
- * Indicador de etapa e aviso da importação (contrato da fase 5, seções 2.9 e 7.3).
- *
- * O passo atual leva `aria-current="step"` e os passos anteriores podem ser abertos por
- * clique ou teclado; os seguintes ficam desabilitados até o fluxo chegar neles. O aviso é o
- * mesmo bloco para erro do servidor, prévia expirada e mapeamento inválido.
- */
-
 export interface ImportStepItem {
   readonly key: ImportStep;
   readonly label: string;
 }
 
 export interface ImportStepIndicatorProps {
-  /** Nome acessível da lista de etapas. */
   label: string;
   steps: readonly ImportStepItem[];
   current: ImportStep;
-  /** Passos anteriores, que podem ser reabertos sem perder o que já foi preenchido. */
   reachable: readonly ImportStep[];
   onGo: (step: ImportStep) => void;
 }
@@ -91,7 +81,6 @@ const ALERT_TONES = {
   warning: 'border-warning-ink bg-warning-soft text-warning-ink',
 } as const;
 
-/** Aviso em bloco, anunciado na hora (`role="alert"`). */
 export function ImportAlert({ tone = 'danger', title, description }: ImportAlertProps) {
   return (
     <div

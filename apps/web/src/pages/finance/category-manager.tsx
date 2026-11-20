@@ -31,15 +31,6 @@ import {
 import { categoryOptions, categoriesOf } from './finance-categories.ts';
 import { LoadError, LoadingRows } from '../query-state.tsx';
 
-/**
- * Gerenciador de categorias em diálogo (contrato da fase 5, seções 2.3 e 7.1).
- *
- * A árvore tem **dois níveis**: categoria e subcategoria, cada uma de receita ou de despesa.
- * Criar, renomear e apagar cabem aqui, sem sair da lista de contas. Apagar com lançamentos
- * exige escolher quem os recebe (sem lançamento órfão, 2.3) — a tela oferece o destino antes
- * de tentar; se o servidor recusar por uso, a mensagem pede a escolha em vez de sumir.
- */
-
 type Node = FinanceCategoryChild | FinanceCategory;
 
 type EditorState =

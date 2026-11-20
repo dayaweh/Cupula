@@ -10,19 +10,6 @@ import { calendarChoices } from '../calendar/event-dialog.tsx';
 import { TimezoneSelect } from '../calendar/timezone-select.tsx';
 import { SettingsCard } from './parts.tsx';
 
-/*
- * Seção Calendário das Configurações (contrato da fase 2, seções 2.2, 3.6 e QA-2-05; fase 3,
- * QA-3-05).
- *
- * O bloco `calendar` já existia na API — `weekStartsOn`, `hiddenSources`, `defaultCalendarId` e
- * `timeZone` —, mas nenhuma tela o editava. Aqui ficam as três preferências que mudam o desenho
- * da grade e o destino do evento novo: o dia em que a semana começa, o fuso do usuário (que é
- * gravado em `users.timezone` pelo serviço de settings, uma verdade só) e o **calendário
- * padrão** do diálogo de evento. `hiddenSources` continua na barra lateral do calendário, onde
- * as fontes são listadas.
- */
-
-/** Índices de `Date#getDay()` na ordem em que aparecem no seletor (0 = domingo). */
 const WEEK_START_CODES = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'] as const;
 
 const WEEKDAY_LABEL_KEY = {
@@ -35,7 +22,6 @@ const WEEKDAY_LABEL_KEY = {
   SA: 'calendar.recurrence.weekdays.SA',
 } as const satisfies Record<(typeof WEEK_START_CODES)[number], MessageKey>;
 
-/** Fuso do navegador; sem `Intl` quebrado, cai no fuso do produto (6.2). */
 function systemTimeZone(): string {
   try {
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -56,8 +42,6 @@ export function CalendarSettingsSection({ settings }: { settings: Settings }) {
   const defaultCalendarId = settings.calendar.defaultCalendarId;
   const calendarsQuery = useCalendars();
   const calendars = calendarsQuery.data?.items ?? [];
-  // Mesmo filtro do diálogo: espelho desmarcado (escondido) não recebe evento, e o calendário
-  // que já é o padrão aparece mesmo que esteja escondido, para a escolha não sumir da tela.
   const calendarOptions = calendarChoices(calendars, defaultCalendarId, 'any');
 
   const saved = () => {
@@ -93,7 +77,6 @@ export function CalendarSettingsSection({ settings }: { settings: Settings }) {
           </Select>
         </Field>
 
-        {/* QA-3-05: o calendário do "novo evento" agora tem tela; nulo = primeiro da lista. */}
         <Field
           label={t('settings.calendar.defaultCalendar')}
           help={t('settings.calendar.defaultCalendarHelp')}
@@ -134,7 +117,6 @@ export function CalendarSettingsSection({ settings }: { settings: Settings }) {
           </Select>
         </Field>
 
-        {/* O mesmo seletor do evento: lista IANA curta, com o fuso do sistema no topo (7.2). */}
         <TimezoneSelect
           label={t('settings.calendar.timeZone')}
           help={t('settings.calendar.timeZoneHelp')}

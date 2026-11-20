@@ -32,14 +32,6 @@ import { createFinanceRecurrencesService } from './finance-recurrences.ts';
 import { createFinanceTransactionsService } from './finance-transactions.ts';
 import type { FinanceTransactionsService } from './finance-transactions.ts';
 
-/**
- * Painéis e visão geral (contrato da fase 5, seções 2.8, 7.1 e 6.4): receita × despesa sem
- * transferência nem ajuste, projeção com média de três meses, patrimônio com o cartão
- * negativo, fluxo de caixa com previstos, recorrências e fatura, e a visão geral numa
- * chamada. A contagem de consultas por chamada garante que nada carrega lançamento a
- * lançamento.
- */
-
 const TIME_ZONE = 'America/Sao_Paulo';
 
 let env: OpenVault;
@@ -165,7 +157,6 @@ interface SeedRecurrence {
   readonly startDay: string;
 }
 
-/** Recorrência gravada direto na tabela: o serviço de recorrências é da B3 (2.5). */
 function seedRecurrence(input: SeedRecurrence): void {
   const now = env.clock.now();
   handle.db
@@ -273,17 +264,14 @@ describe('painéis (2.8)', () => {
     const current = monthOf(today());
     const currentIndex = monthIndex(current);
 
-    // Histórico dos três meses completos anteriores: R$ 300,00 em cada um.
     for (const offset of [3, 2, 1]) {
       const month = monthFromIndex(currentIndex - offset);
       expense(bank.id, food.id, `${month}-10`, 30_000);
     }
     income(bank.id, categoryOf('Salário', 'income').id, today(), 100_000);
     expense(bank.id, food.id, today(), 10_000);
-    // Previsto até o fim do mês (quando o dia +4 ainda cai neste mês).
     const plannedDay = addDays(today(), 4);
     expense(bank.id, food.id, plannedDay, 5_000);
-    // Recorrência mensal ainda virtual no dia 25.
     seedRecurrence({
       kind: 'expense',
       amountCents: 1_000,
@@ -349,7 +337,6 @@ describe('painéis (2.8)', () => {
 
     income(bank.id, categoryOf('Salário', 'income').id, dayOffset(3), 50_000);
     expense(bank.id, food.id, dayOffset(5), 20_000);
-    // Recorrência semanal: duas ocorrências na janela (dias +2 e +9).
     seedRecurrence({
       kind: 'expense',
       amountCents: 2_000,
@@ -358,25 +345,17 @@ describe('painéis (2.8)', () => {
       rrule: 'FREQ=WEEKLY',
       startDay: dayOffset(2),
     });
-    // Compra no cartão antes do fechamento: a fatura vence dentro da janela.
     expense(visa.id, categoryOf('Outros').id, today(), 30_000);
 
     const report = reports.cashFlow(ctx, { from, to });
     expect(report.items).toHaveLength(11);
     expect(report.initialBalanceCents).toBe(100_000);
     expect(report.items.at(-1)?.balanceCents).toBe(100_000 + 50_000 - 20_000 - 4_000 - 30_000);
-    // O vencimento da fatura aparece no dia do cartão.
     const due = report.items.find((item) => item.outflowCents === 30_000);
     expect(due?.day).toBe(`${monthOfDay(to)}-${String(currentDay + 3).padStart(2, '0')}`);
-    // O saldo nunca vem de lançamento no cartão: a compra entra só na fatura.
     expect(report.items.some((item) => item.outflowCents === 20_000)).toBe(true);
   });
 
-  /*
-   * QA-5-05: a janela padrão começa hoje. A conta que já existia antes entra no saldo de
-   * partida; a aberta hoje entra com o saldo inicial no próprio dia, senão o fluxo some com
-   * o dinheiro que a pessoa acabou de cadastrar.
-   */
   it('conta aberta hoje entra com o saldo inicial no primeiro dia do fluxo padrão (QA-5-05)', () => {
     checking(50_000);
     accounts.create(ctx, {
@@ -389,9 +368,7 @@ describe('painéis (2.8)', () => {
 
     const report = reports.cashFlow(ctx, {});
     expect(report.from).toBe(today());
-    // O saldo de partida (ontem) só tem a conta que já existia.
     expect(report.initialBalanceCents).toBe(50_000);
-    // O saldo inicial da conta aberta hoje entra no dia de abertura.
     expect(report.items[0]).toEqual({
       day: today(),
       balanceCents: 169_910,
@@ -412,7 +389,6 @@ describe('painéis (2.8)', () => {
 describe('visão geral (7.1)', () => {
   it('traz saldos, patrimônio, mês, orçamento, vencimentos e faturas numa chamada', () => {
     const bank = checking(100_000);
-    // Fechamento depois de hoje: a compra de hoje cai na fatura deste mês.
     const visa = card(dayOfMonth(today()) + 1, dayOfMonth(today()) + 3);
     const current = monthOf(today());
     const food = categoryOf('Alimentação');
@@ -426,10 +402,8 @@ describe('visão geral (7.1)', () => {
     expect(overview.today).toBe(today());
     expect(overview.month).toBe(current);
     expect(overview.accounts.map((item) => item.name)).toEqual(['Nubank', 'Visa']);
-    // Caixa 100 000 + 50 000 − 20 000; cartão −30 000.
     expect(overview.netWorthCents).toBe(100_000);
     expect(overview.incomeCents).toBe(50_000);
-    // Despesa efetivada do mês: R$ 200,00 na conta + R$ 300,00 na fatura do cartão.
     expect(overview.expenseCents).toBe(50_000);
     expect(overview.budgets).toEqual([
       expect.objectContaining({ categoryId: food.id, spentCents: 55_000, budgetCents: 100_000 }),
@@ -470,12 +444,8 @@ describe('custo dos painéis (6.4)', () => {
       expense(bank.id, food.id, dayOffset(-index), 500 + index);
     }
     expect(measure()).toEqual(small);
-    // Agregação no SQL: cada painel é um punhado de consultas indexadas. As categorias somam
-    // a própria lista, as contas (para o índice do mês) e as duas partes do mês efetivo.
     expect(small.categories).toBeLessThanOrEqual(4);
-    // Uma de fuso, as contas e as duas partes do mês efetivo, cada uma com o seu índice (5.3).
     expect(small.incomeExpense).toBeLessThanOrEqual(4);
-    // Uma de fuso, uma de contas e as duas partes do agregado de movimentos por mês.
     expect(small.netWorth).toBeLessThanOrEqual(4);
   });
 
@@ -488,8 +458,6 @@ describe('custo dos painéis (6.4)', () => {
     const first = card(3, 10);
     expense(first.id, food.id, today(), 1_000);
 
-    // As faturas de todos os cartões saem das mesmas duas consultas, então o custo não muda
-    // quando o dono acrescenta cartões.
     const withOneCard = countAllPrepared(() => reports.overview(ctx, { month: current }));
     for (const [closingDay, dueDay] of [
       [5, 12],
@@ -501,8 +469,6 @@ describe('custo dos painéis (6.4)', () => {
       expense(extra.id, food.id, today(), 2_000);
     }
     expect(countAllPrepared(() => reports.overview(ctx, { month: current }))).toBe(withOneCard);
-    // Movimentos (2), mês (2), categorias, orçamento, vencimentos, recorrências, o que já foi
-    // materializado e faturas (2) — mais a leitura do fuso e a das contas.
     expect(withOneCard).toBeLessThanOrEqual(14);
   });
 });
@@ -515,8 +481,6 @@ describe('projeção no mês da fatura (REV-5-08)', () => {
     const next = monthFromIndex(monthIndex(current) + 1);
     const occurrenceDay = `${current}-20`;
 
-    // Recorrência virtual no cartão, no dia 20: com fechamento no 3, a fatura vence no mês
-    // seguinte (2.4).
     seedRecurrence({
       kind: 'expense',
       amountCents: 12_000,
@@ -533,8 +497,6 @@ describe('projeção no mês da fatura (REV-5-08)', () => {
       next: 12_000,
     });
 
-    // O job materializa a ocorrência: o lançamento nasce com o mês da fatura e a projeção dos
-    // dois meses não pode mudar (antes da correção o valor saltava de maio para junho).
     const recurrences = createFinanceRecurrencesService(core);
     expect(recurrences.materializeDue(ctx, occurrenceDay).created).toBe(1);
 

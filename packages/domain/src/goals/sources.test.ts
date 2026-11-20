@@ -46,12 +46,6 @@ import {
 } from './sources.ts';
 import type { GoalSourceContext } from './sources.ts';
 
-/**
- * Fontes de progresso da meta (contrato da fase 4, seções 2.6 e 4.3; I4 e I10):
- * `manual` vale o último check-in por dia, `habit` soma quantidades ou conta dias
- * cumpridos, o hábito removido limita a janela e o registro aceita fonte nova.
- */
-
 const TIME_ZONE = 'America/Sao_Paulo';
 
 let env: OpenVault;
@@ -234,7 +228,6 @@ function seedFinanceTransaction(
   return id;
 }
 
-/** Todas as instruções SQL preparadas durante `run` (padrão de `goals.test.ts`). */
 function countPrepared(needle: string, run: () => void): number {
   const spy = vi.spyOn(handle.sqlite, 'prepare');
   try {
@@ -322,7 +315,6 @@ describe('fonte habit (2.6 e I4)', () => {
     const habitId = seedHabit();
     seedLog(habitId, dayOffset(-2), 3);
     seedLog(habitId, dayOffset(-1), 4);
-    // Registro futuro, feito direto na tabela: fica fora da janela até hoje.
     seedLog(habitId, dayOffset(1), 9);
 
     const goal = makeGoal({
@@ -355,7 +347,6 @@ describe('fonte habit (2.6 e I4)', () => {
     });
     expect(habitGoalSource.read(context(goal)).currentValue).toBe(1);
 
-    // O mesmo dia passa a cumprir a meta: a leitura seguinte já conta dois dias.
     handle.db
       .update(habitLogs)
       .set({ value: 10 })
@@ -404,11 +395,6 @@ describe('fonte habit (2.6 e I4)', () => {
   });
 });
 
-/* ------------------------------------------------------------------------------------------------
- * Fixtures de projeto (fase 6, 2.8)
- * ---------------------------------------------------------------------------------------------- */
-
-/** Cúpula com os seis status padrão; os ids saem por nome, como a leitura do tipo exige. */
 function projectFixture(name = 'Casa'): {
   readonly cupolaId: string;
   readonly activeStatusId: string;
@@ -481,7 +467,6 @@ function seedProjectTask(projectId: string, overrides: Partial<NewTask> = {}): s
   return id;
 }
 
-/** Conclusão registrada no dia local pedido (o dia é o que a série lê); hora opcional. */
 function seedCompletion(taskId: string, day: string, time = '10:00'): void {
   const at = zonedDateTimeToInstant(day, time, TIME_ZONE);
   handle.db
@@ -504,7 +489,6 @@ describe('fonte project (contrato da fase 6, 2.8 e I4)', () => {
     const first = seedProjectTask(projectId);
     const second = seedProjectTask(projectId);
     seedCompletion(first, dayOffset(-2));
-    // A mesma tarefa concluída duas vezes conta as duas ocorrências (recorrente, 2.8).
     seedCompletion(first, dayOffset(-1));
     seedCompletion(second, dayOffset(-1));
 
@@ -542,7 +526,6 @@ describe('fonte project (contrato da fase 6, 2.8 e I4)', () => {
     seedCompletion(deleted, dayOffset(-1));
     const other = seedProjectTask(otherProjectId);
     seedCompletion(other, dayOffset(-1));
-    // Conclusão antes do início da meta fica fora da janela.
     seedCompletion(counted, dayOffset(-5));
 
     const goal = makeGoal({ source: 'project', projectId, startDay: dayOffset(-2) });
@@ -561,7 +544,6 @@ describe('fonte project (contrato da fase 6, 2.8 e I4)', () => {
     const task = seedProjectTask(projectId);
     seedCompletion(task, dayOffset(-2));
 
-    // O projeto concluiu ontem; o `closed_at` é o corte da série (2.8).
     handle.db
       .update(projectsTable)
       .set({
@@ -570,7 +552,6 @@ describe('fonte project (contrato da fase 6, 2.8 e I4)', () => {
       })
       .where(eq(projectsTable.id, projectId))
       .run();
-    // Conclusão registrada hoje, depois do fechamento: não entra.
     seedCompletion(task, today());
 
     const goal = makeGoal({ source: 'project', projectId, startDay: dayOffset(-4) });
@@ -605,7 +586,6 @@ describe('fonte project (contrato da fase 6, 2.8 e I4)', () => {
     });
     expect(removed.series).toEqual([{ day: startDay, value: 4 }]);
 
-    // Id de projeto que não existe (ou de cúpula alheia) é o mesmo aviso.
     const missing = projectGoalSource.read(
       context(
         makeGoal({
@@ -617,7 +597,6 @@ describe('fonte project (contrato da fase 6, 2.8 e I4)', () => {
     );
     expect(missing.projectRemoved).toBe(true);
 
-    // Cancelado congela no `closed_at` e marca a flag; a conclusão anterior conta.
     handle.db
       .update(projectsTable)
       .set({ statusId: cancelledStatusId, closedAt: env.clock.now() })
@@ -671,7 +650,6 @@ describe('fonte finance (contrato da fase 5, 2.7 e I3)', () => {
     });
     const result = financeGoalSource.read(context(goal));
 
-    // R$ 1.050,00 na corrente + R$ 600,00 na carteira.
     expect(result.currentValue).toBe(1650);
     expect(result.series).toEqual([
       { day: dayOffset(-5), value: 1500 },
@@ -685,7 +663,6 @@ describe('fonte finance (contrato da fase 5, 2.7 e I3)', () => {
     const bank = seedFinanceAccount({ openingBalanceCents: 100_000, openingDay: dayOffset(-20) });
     const income = seedFinanceCategory({ kind: 'income' });
     const expense = seedFinanceCategory({ kind: 'expense' });
-    // Entrada anterior ao início da meta: fica de fora do `saved`.
     seedFinanceTransaction(bank, {
       kind: 'income',
       day: dayOffset(-8),
@@ -713,7 +690,6 @@ describe('fonte finance (contrato da fase 5, 2.7 e I3)', () => {
     });
     const result = financeGoalSource.read(context(goal));
 
-    // R$ 200,00 entraram e R$ 50,00 saíram: R$ 150,00 líquidos.
     expect(result.currentValue).toBe(150);
     expect(result.series).toEqual([
       { day: dayOffset(-5), value: 0 },
@@ -737,7 +713,6 @@ describe('fonte finance (contrato da fase 5, 2.7 e I3)', () => {
       amountCents: 99_900,
       categoryId: income,
     });
-    // Arquivada ontem: o saldo é o do dia do arquivamento, sem o lançamento de hoje.
     handle.db
       .update(financeAccounts)
       .set({ archivedAt: env.clock.now() - 24 * 60 * 60_000 })
@@ -754,7 +729,6 @@ describe('fonte finance (contrato da fase 5, 2.7 e I3)', () => {
     expect(archived.currentValue).toBe(150);
     expect(archived.series.at(-1)).toEqual({ day: dayOffset(-2), value: 150 });
 
-    // Apagada logicamente: sai do cálculo sem derrubar a leitura (o aviso é da meta).
     handle.db
       .update(financeAccounts)
       .set({ deletedAt: env.clock.now() })
@@ -806,7 +780,6 @@ describe('fonte finance (contrato da fase 5, 2.7 e I3)', () => {
     expect(many.get('early')?.currentValue).toBe(215);
     expect(many.get('late')?.currentValue).toBe(15);
 
-    // Uma consulta de contas e uma por lado da transferência, sem N+1.
     const single = countAllPrepared(() => financeGoalSource.read(context(early)));
     const batch = countAllPrepared(() =>
       financeGoalSource.readMany?.({
@@ -878,7 +851,6 @@ describe('leitura em lote (REV-4-07)', () => {
       timeZone: TIME_ZONE,
     });
     if (many === undefined) throw new Error('a fonte de hábito precisa de readMany');
-    // A meta que começou depois não conta o dia anterior ao início dela.
     expect(many.get('early')?.currentValue).toBe(2);
     expect(many.get('late')?.currentValue).toBe(1);
     expect(many.get('early')).toEqual(habitGoalSource.read(context(early)));
@@ -966,7 +938,6 @@ describe('leitura em lote (REV-4-07)', () => {
     expect(many.get('second')?.currentValue).toBe(1);
     expect(many.get('removed')).toMatchObject({ currentValue: 9, projectRemoved: true });
 
-    // Uma consulta de projetos com acesso e uma de conclusões (com o projeto da tarefa), sem N+1.
     const batch = countAllPrepared(() =>
       projectGoalSource.readMany?.({
         db: core.db,
@@ -990,7 +961,6 @@ describe('leitura em lote (REV-4-07)', () => {
     const secondProject = seedProjectRow(cupolaId, activeStatusId, { name: 'Segundo' });
     const firstTask = seedProjectTask(firstProject);
     const secondTask = seedProjectTask(secondProject);
-    // 23:30 local: em UTC já é o dia seguinte, e o dia local é o do contrato (2.8).
     seedCompletion(firstTask, dayOffset(-1), '23:30');
     seedCompletion(secondTask, dayOffset(-2));
 

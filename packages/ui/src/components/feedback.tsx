@@ -13,7 +13,6 @@ const spinnerVariants = cva('inline-flex shrink-0 items-center justify-center', 
 
 export interface SpinnerProps
   extends Omit<ComponentProps<'span'>, 'children'>, VariantProps<typeof spinnerVariants> {
-  /** Texto para leitores de tela. Sem ele o spinner é decorativo. */
   label?: string;
 }
 
@@ -40,7 +39,6 @@ const skeletonVariants = cva('block animate-shimmer bg-surface-3', {
 export interface SkeletonProps
   extends ComponentProps<'span'>, VariantProps<typeof skeletonVariants> {}
 
-/** Marcador de conteúdo carregando. Decorativo: anuncie o carregamento no contêiner. */
 export function Skeleton({ shape, className, ...props }: SkeletonProps) {
   return (
     <span aria-hidden="true" className={cn(skeletonVariants({ shape }), className)} {...props} />

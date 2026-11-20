@@ -35,7 +35,6 @@ export function TagsSection() {
   };
 
   const onError = (error: unknown) => {
-    // Nome repetido é o erro esperado aqui: aparece no próprio campo, sem toast.
     if (isApiError(error) && error.code === 'conflict') setConflict(true);
     else notifyError(error, t('settings.tags.saveFailed'));
   };
@@ -113,7 +112,6 @@ export function TagsSection() {
       </SettingsCard>
 
       <EntityDialog
-        // A chave refaz o formulário a cada abertura, já com os valores do item.
         key={editing?.mode === 'edit' ? editing.tag.id : 'new'}
         open={editing !== null}
         onOpenChange={(open) => {
@@ -135,7 +133,6 @@ export function TagsSection() {
       />
 
       <ConfirmDelete
-        // Ao fechar, a chave muda e o diálogo some já, sem mostrar o título sem nome.
         key={deleting?.id ?? 'none'}
         open={deleting !== null}
         onOpenChange={(open) => {

@@ -40,16 +40,6 @@ import { dayInstant } from './finance-format.ts';
 import { RecurrenceForm } from './recurrence-form.tsx';
 import { SubscriptionPanel } from './subscription-panel.tsx';
 
-/**
- * Recorrências e Assinaturas (contrato da fase 5, seções 2.5 e 7.1).
- *
- * A lista mostra o modelo do lançamento e a próxima ocorrência que o servidor já expandiu; a
- * tela não recalcula a série. Pausar, retomar, pular a próxima e apagar são escritas do
- * contrato (2.5), e apagar oferece desfazer pela atividade, como metas e hábitos (I8).
- *
- * A aba Assinaturas lê `GET /finance/subscriptions`; o custo mensal e o anual vêm prontos.
- */
-
 function useAccountNames(accounts: readonly FinanceAccount[]): (id: string) => string {
   return useMemo(() => {
     const names = new Map(accounts.map((account) => [account.id, account.name]));
@@ -77,7 +67,6 @@ const KIND_KEY = {
   adjustment: 'finance.recurrences.form.kinds.adjustment',
 } as const;
 
-/** Desfazer a exclusão pela atividade, como metas e hábitos (I8). */
 async function undoRecurrenceDeletion(id: string): Promise<boolean> {
   const page = await listActivity(undefined, 30);
   const entry = page.items.find(

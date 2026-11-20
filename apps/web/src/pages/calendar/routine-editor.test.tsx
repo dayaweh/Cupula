@@ -7,13 +7,6 @@ import { AppProviders } from '../../app.tsx';
 import { FakeApi } from '../../test/fake-api.ts';
 import { RoutineEditor } from './routine-editor.tsx';
 
-/*
- * Editor de rotina (2.5, 2.8, 7.2 e 7.5–7.7): criar e editar com passos, dias, horário,
- * lembrete e ativa/pausada; validação sem escrever; e o `409` de revisão com as duas
- * saídas de 2.8. Os testes vão contra a fake-api, então o que se confere é o mesmo
- * caminho que a tela usa.
- */
-
 let api: FakeApi;
 
 beforeEach(() => {
@@ -185,7 +178,6 @@ describe('editor de rotina: conflito de revisão (2.8)', () => {
     const user = userEvent.setup();
     const routine = api.addRoutine('Manhã', { steps: ['Água'] });
     renderEditor(routine);
-    // Outra aba salva primeiro: a revisão do formulário fica velha.
     await updateRoutine(routine.id, { baseRevision: 1, title: 'Manhã da outra aba' });
 
     const title = screen.getByLabelText('Nome');

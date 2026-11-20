@@ -6,13 +6,6 @@ import { Heatmap, type HeatmapCell } from './heatmap.tsx';
 import { LineChart } from './line-chart.tsx';
 import { RadarChart } from './radar-chart.tsx';
 
-/*
- * Os gráficos não conhecem domínio: dado entra por props, texto sai por props.
- * O que se testa aqui é o contrato do componente: resumo acessível, tabela
- * equivalente com os mesmos dados, teclado no calor, limites numéricos e o
- * estado vazio.
- */
-
 const TABLE_LABEL = 'Ver como tabela';
 const CHART_LABEL = 'Ver como gráfico';
 
@@ -26,7 +19,6 @@ function heatmapWeeks(count: number, levelOf: (week: number, day: number) => num
   );
 }
 
-/** Semanas com `id` de dia (`AAAA-MM-DD`), como o app monta o calor (REV-4-14). */
 function datedWeeks(count: number, first: string): HeatmapCell[][] {
   const start = Date.parse(`${first}T00:00:00Z`);
   const dayKey = (offset: number): string =>
@@ -41,7 +33,6 @@ function datedWeeks(count: number, first: string): HeatmapCell[][] {
 
 const DAY_LABELS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
 
-/** Linha da tabela por índice, sem deixar `undefined` escapar para a asserção. */
 function rowAt(rows: readonly HTMLElement[], index: number): HTMLElement {
   const row = rows[index];
   if (row === undefined) throw new Error(`a linha ${index} da tabela não existe`);
@@ -69,7 +60,6 @@ describe('Heatmap', () => {
     expect(screen.getByRole('img', { name: 'Calor de leitura, 3 semanas' })).toBeInTheDocument();
     expect(screen.getByText('jan')).toBeInTheDocument();
     expect(screen.getByText('dom')).toBeInTheDocument();
-    // Roving tabindex: só a célula ativa entra na ordem de tabulação.
     expect(screen.getByLabelText('Dia 0-0')).toHaveAttribute('tabindex', '0');
     expect(screen.getByLabelText('Dia 1-0')).toHaveAttribute('tabindex', '-1');
   });
@@ -149,7 +139,6 @@ describe('Heatmap', () => {
         .getAllByRole('rowheader')
         .map((node) => node.textContent),
     ).toEqual(['nov · 01/11', 'nov · 08/11', 'nov · 15/11']);
-    // O cabeçalho da coluna continua "Semana": agora o conteúdo é uma semana de verdade.
     expect(
       within(table)
         .getAllByRole('columnheader')
@@ -262,14 +251,9 @@ describe('LineChart', () => {
     const rows = within(table).getAllByRole('row');
     expect(rowAt(rows, 1)).toHaveTextContent('m0');
     expect(rowAt(rows, 1)).toHaveTextContent('10 p');
-    // A reta ideal só tem os extremos: o meio aparece sem valor.
     expect(rowAt(rows, 2)).toHaveTextContent('—');
   });
 
-  /*
-   * QA-4-04: o rótulo do eixo Y com unidade ("200 páginas") era desenhado em `x` negativo e
-   * o `viewBox` cortava o começo do número. A folga tem de caber o texto inteiro.
-   */
   it('dá folga ao eixo Y para o rótulo formatado não ser cortado', () => {
     render(
       <LineChart
@@ -299,7 +283,6 @@ describe('LineChart', () => {
     for (const text of ['0 páginas', '200 páginas', '400 páginas', '600 páginas']) {
       const node = screen.getByText(text);
       const x = Number(node.getAttribute('x'));
-      // 5,5 px por caractere é piso folgado para 10 px: o texto inteiro precisa começar em x ≥ 0.
       expect(x - text.length * 5.5).toBeGreaterThanOrEqual(0);
     }
   });
@@ -427,10 +410,6 @@ describe('BarChart', () => {
     expect(rowAt(rows, 4)).toHaveTextContent('10 L');
   });
 
-  /*
-   * QA-4-05: 53 semanas viravam 53 rótulos no rodapé, todos sobrepostos. O eixo mostra um
-   * subconjunto legível, ancorado no período mais recente.
-   */
   it('mostra só um subconjunto de rótulos quando há muitas barras', () => {
     const many = Array.from({ length: 53 }, (_, index) => ({
       id: `s${index}`,
@@ -456,9 +435,7 @@ describe('BarChart', () => {
     );
     expect(labels.length).toBeGreaterThan(1);
     expect(labels.length).toBeLessThan(many.length);
-    // O último período continua rotulado.
     expect(labels.at(-1)?.textContent).toBe(many.at(-1)?.label);
-    // E dois rótulos vizinhos não se tocam: a distância cobre o texto (5 × 5,5 px) e a folga.
     for (let index = 1; index < labels.length; index += 1) {
       const before = Number(labels[index - 1]?.getAttribute('x'));
       const after = Number(labels[index]?.getAttribute('x'));
@@ -488,11 +465,9 @@ describe('BarChart', () => {
 
     const bars = container.querySelectorAll('svg rect');
     expect(bars).toHaveLength(2);
-    // A barra é larga e baixa no horizontal: o contrário da vertical.
     expect(Number(bars[0]?.getAttribute('width'))).toBeGreaterThan(
       Number(bars[0]?.getAttribute('height')),
     );
-    // O valor de cada barra fica na coluna da direita, alinhado.
     expect(container.querySelector('svg')?.textContent).toContain('1200 L');
 
     await user.click(screen.getByRole('button', { name: TABLE_LABEL }));
@@ -522,11 +497,6 @@ describe('BarChart', () => {
     expect(screen.queryByRole('img')).not.toBeInTheDocument();
   });
 
-  /*
-   * SEG-5-07: o nome da categoria é texto do usuário e vai para dentro do SVG. Sem isolar a
-   * direção, um RLO/PDF no nome inverte o rótulo ao lado do valor, como as tabelas já evitam
-   * com `<bdi>` (SEG-4-04).
-   */
   it('isola a direção do rótulo do usuário dentro do SVG (SEG-5-07)', () => {
     const labelled = `\u202EAlim\u202C`;
     for (const orientation of ['vertical', 'horizontal'] as const) {
@@ -583,7 +553,6 @@ describe('RadarChart', () => {
       />,
     );
     expect(screen.getByRole('img', { name: 'Roda da Vida de novembro' })).toBeInTheDocument();
-    // No SVG o rótulo do eixo isola a direção (SEG-4-04): marca de dado não inverte o resto.
     expect(screen.getByText('Saúde').getAttribute('class')).toContain('[unicode-bidi:isolate]');
 
     await user.click(screen.getByRole('button', { name: TABLE_LABEL }));
@@ -595,7 +564,6 @@ describe('RadarChart', () => {
     expect(rowAt(rows, 1)).toHaveTextContent('8');
     expect(rowAt(rows, 2)).toHaveTextContent('10');
     expect(rowAt(rows, 3)).toHaveTextContent('0');
-    // A área sai isolada na tabela também.
     expect(rowAt(rows, 1).querySelector('bdi')?.textContent).toBe('Saúde');
   });
 

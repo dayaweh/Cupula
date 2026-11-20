@@ -17,15 +17,6 @@ import { useId, useState } from 'react';
 import { LoadError, LoadingRows } from '../query-state.tsx';
 import { monthIndex, monthLabel, monthTick, shiftMonth } from './life-wheel-months.ts';
 
-/*
- * Gráficos da Roda da Vida (contrato da fase 4, 2.7, 6.5 e 7.2).
- *
- * O radar usa as áreas avaliadas no mês — inclusive a área apagada, com o nome que veio
- * do histórico — e aceita o mês anterior como segunda camada. A evolução mostra uma série
- * por vez, escolhida no seletor de área, nos últimos 12 meses. Os dois gráficos vêm do
- * `@cupula/ui`, com resumo para leitor de tela e tabela equivalente.
- */
-
 const SCORE_MAX = 10;
 
 interface RadarRow {
@@ -35,7 +26,6 @@ interface RadarRow {
   readonly previous: number;
 }
 
-/** Áreas avaliadas no mês: primeiro as vivas, na ordem do usuário; depois as apagadas do histórico. */
 function radarRows(
   areas: readonly LifeArea[],
   current: readonly LifeWheelScore[],
@@ -68,9 +58,7 @@ function radarRows(
 }
 
 export interface LifeWheelRadarProps {
-  /** Mês do radar, `AAAA-MM`. */
   month: string;
-  /** Mês da comparação, `AAAA-MM`. */
   previousMonth: string;
   areas: readonly LifeArea[];
   current: LifeWheelMonth | undefined;
@@ -201,9 +189,7 @@ export function LifeWheelRadar({
 
 export interface LifeWheelEvolutionProps {
   areas: readonly LifeArea[];
-  /** Primeiro mês da janela, `AAAA-MM`. */
   from: string;
-  /** Último mês da janela, `AAAA-MM`. */
   to: string;
   months: readonly LifeWheelMonth[];
   pending: boolean;

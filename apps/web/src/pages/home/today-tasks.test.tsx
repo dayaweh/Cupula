@@ -9,19 +9,10 @@ import { FakeApi } from '../../test/fake-api.ts';
 import { todayClock } from './today-agenda.tsx';
 import { TodayTasks } from './today-tasks.tsx';
 
-/*
- * "Tarefas e rotinas do dia" da Início (contrato da fase 2, seções 2.4, 2.5, 7.2, 7.5 e 7.8).
- *
- * Hoje e atrasadas dividem o cartão, cada uma com o seu bloco; a caixa de marcar conclui a
- * tarefa (`POST /tasks/:id/complete`) e a rotina traz os passos marcáveis no dia
- * (`POST /routines/:id/check`) — sem abrir a área de Calendário.
- */
-
 const TIME_ZONE = 'America/Sao_Paulo';
 const CLOCK = todayClock(Date.now(), TIME_ZONE);
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
 
-/** Dia anterior ao de hoje, sem depender do fuso do processo. */
 function previousDay(day: string): string {
   const date = new Date(`${day}T12:00:00.000Z`);
   date.setUTCDate(date.getUTCDate() - 1);
@@ -60,7 +51,6 @@ describe('tarefas e rotinas do dia na Início', () => {
     const overdue = screen.getByRole('region', { name: 'Atrasadas' });
     expect(within(overdue).getByRole('button', { name: 'Pagar a conta' })).toBeInTheDocument();
     expect(within(overdue).getByText('Atrasada')).toBeInTheDocument();
-    // A atrasada não é duplicada em Hoje.
     expect(within(today).queryByRole('button', { name: 'Pagar a conta' })).not.toBeInTheDocument();
   });
 
@@ -82,7 +72,6 @@ describe('tarefas e rotinas do dia na Início', () => {
     api.addTask('Comprar café', { dueDate: CLOCK.day, status: 'done' });
     renderTasks(api);
 
-    // `/tasks/today` só devolve abertas (2.4), como o servidor: o bloco não mostra a concluída.
     expect(await screen.findByText('Nada para hoje', { selector: 'span' })).toBeInTheDocument();
     expect(screen.queryByText('Comprar café')).not.toBeInTheDocument();
   });

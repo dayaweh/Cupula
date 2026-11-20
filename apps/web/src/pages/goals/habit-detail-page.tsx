@@ -47,22 +47,6 @@ import { HabitHeatmap } from './habit-heatmap.tsx';
 import { HabitQuickLog } from './habit-quick-log.tsx';
 import { useUserTimeZone } from './habit-time-zone.ts';
 
-/*
- * Detalhe do hábito (contrato da fase 4, seções 4.1, 5.1, 7.1, 7.2 e 7.5).
- *
- * A tela não recalcula estatística: calor, sequência, recorde, taxas e série vêm de
- * `GET /habits/:id/stats` (4.1), que é a única regra (2.5). São **duas** chamadas, não quatro
- * (REV-4-21): a principal traz o calor, a sequência e as taxas correntes de semana, mês e ano
- * (calculadas no servidor por `completionRate`, com o fuso e a semana do usuário); a do gráfico
- * muda com o balde escolhido e traz a série agrupada e a comparação da janela. Trocar o balde
- * refaz só a segunda.
- *
- * O registro retroativo usa o mesmo serviço do registro rápido, com as regras de 4.2: nunca
- * dia futuro, nunca antes de `start_day`, nada depois do arquivamento. A tela recusa antes de
- * chamar a API e o servidor recusa de novo. O "hoje" é o do fuso do usuário (REV-4-20) e é a
- * chave canônica de `['habits','today',dia]` (REV-4-03).
- */
-
 const BUCKETS: readonly HabitStatsBucket[] = ['day', 'week', 'month'];
 
 const MONTH_KEYS: readonly MessageKey[] = [
@@ -80,7 +64,6 @@ const MONTH_KEYS: readonly MessageKey[] = [
   'goals.habits.months.dec',
 ];
 
-/** Chave do mês curto; índice fora da faixa cai em janeiro (nunca acontece com `monthOf`). */
 function monthKey(index: number): MessageKey {
   return MONTH_KEYS[index] ?? 'goals.habits.months.jan';
 }
@@ -108,16 +91,11 @@ export function HabitDetailPage() {
   const [bucket, setBucket] = useState<HabitStatsBucket>('week');
 
   const weekFrom = startOfWeek(today, weekStartsOn);
-  // A janela do gráfico muda com o balde; o calor é sempre de 12 meses (4.1).
   const chartFrom = bucket === 'day' ? addDays(today, -29) : addDays(today, -364);
   const enabled = habit.data !== undefined;
-  // A chamada principal só precisa da semana: o calor é sempre de 12 meses e a sequência olha
-  // o histórico inteiro no servidor, e as taxas correntes já vêm calculadas na resposta.
   const main = useHabitStats(habitId, { from: weekFrom, to: today, bucket: 'day' }, enabled);
-  // A segunda chamada só acompanha o balde: a série agrupada e a comparação da janela.
   const chart = useHabitStats(habitId, { from: chartFrom, to: today, bucket }, enabled);
 
-  // Taxas de semana, mês e ano correntes calculadas no servidor (2.5): a tela só exibe.
   const rates = main.data?.rates;
 
   const goals = useGoals();
@@ -520,15 +498,12 @@ function RetroactiveCard({
   const [announcement, setAnnouncement] = useState('');
 
   const busy = set.isPending || clear.isPending;
-  // O padrão é ontem no dia do servidor; só vira estado quando a pessoa escolhe outro dia.
   const chosenDay = day ?? addDays(today, -1);
 
   const submit = (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError(null);
 
-    // As regras de 4.2, ditas antes de chamar a API: retroativo, nunca futuro, nunca antes do
-    // início e nunca depois do arquivamento.
     if (!isDayKey(chosenDay)) {
       setError(t('goals.habits.detail.retroInvalid'));
       return;
@@ -541,7 +516,6 @@ function RetroactiveCard({
       setError(t('goals.habits.detail.retroBeforeStart'));
       return;
     }
-    // Arquivado: o histórico depois do dia do arquivamento não aceita registro (2.4 e 4.2).
     if (archivedAt !== null && chosenDay > dayKeyOf(archivedAt, timeZone)) {
       setError(t('goals.habits.detail.retroArchived'));
       return;

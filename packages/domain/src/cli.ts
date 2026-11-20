@@ -22,24 +22,14 @@ import type { ImportResult } from './vault.ts';
 
 export interface RestoreBackupOptions {
   readonly dataDir: string;
-  /** Pasta de um backup (a que contém `manifest.json`). */
   readonly backupDir: string;
-  /**
-   * Senha mestra que valia quando o backup foi feito. É o que abre o `keystore.json` do
-   * backup e permite rodar `PRAGMA integrity_check` na cópia restaurada. Sem ela, o banco
-   * é cifrado e não há como conferir a integridade interna: o comando `npm run restore`
-   * sempre pede a senha.
-   */
   readonly password?: string;
   readonly now?: Clock;
-  /** SOMENTE PARA TESTES. Libera parâmetros de KDF fracos do cofre do backup. */
   readonly testKdf?: KdfParams;
 }
 
 export interface RestoreBackupResult {
-  /** Para onde foram os dados que estavam na pasta; nulo se ela estava vazia. */
   readonly preservedDir: string | null;
-  /** Quantos itens do manifesto foram restaurados. */
   readonly items: number;
 }
 
@@ -56,12 +46,6 @@ function freeDir(base: string): string {
   return candidate;
 }
 
-/**
- * Confere a integridade do banco já copiado para a pasta temporária. A chave sai do
- * `keystore.json` do próprio backup, aberto pela senha da época: é a única forma de rodar
- * `PRAGMA integrity_check` num banco SQLCipher. Qualquer falha vira `IntegrityError`, e a
- * restauração para antes de os dados atuais saírem do lugar.
- */
 async function checkStagedDatabase(
   stageDir: string,
   password: string,
@@ -109,13 +93,6 @@ async function checkStagedDatabase(
   }
 }
 
-/**
- * Restaura um backup, com o servidor parado. O manifesto é conferido antes de qualquer
- * mudança; com a senha do backup, a cópia do banco é aberta e passa por
- * `PRAGMA integrity_check` antes de tocar nos dados. Os dados atuais nunca são apagados,
- * só movidos para `<dataDir>/_antes-da-restauracao-<carimbo>/`. O `auth-state.json` fica
- * onde está, para a restauração não zerar o limite de tentativas de senha.
- */
 export async function restoreBackup(options: RestoreBackupOptions): Promise<RestoreBackupResult> {
   const dataDir = path.resolve(options.dataDir);
   const backupDir = path.resolve(options.backupDir);
@@ -133,7 +110,6 @@ export async function restoreBackup(options: RestoreBackupOptions): Promise<Rest
   const { items } = check.manifest;
 
   await mkdir(dataDir, { recursive: true });
-  // Primeiro uma cópia conferida ao lado do destino; só depois os dados atuais saem do lugar.
   const stage = path.join(dataDir, `.restauracao-${randomBytes(6).toString('hex')}`);
   const moved: { from: string; to: string }[] = [];
   let preservedDir: string | null = null;
@@ -150,7 +126,6 @@ export async function restoreBackup(options: RestoreBackupOptions): Promise<Rest
       }
     }
 
-    // A cópia só entra no lugar depois de abrir com a senha do backup e conferir o banco.
     if (options.password !== undefined) {
       await checkStagedDatabase(stage, options.password, options.testKdf !== undefined);
     }
@@ -177,7 +152,6 @@ export async function restoreBackup(options: RestoreBackupOptions): Promise<Rest
       moved.push(step);
     }
   } catch (error) {
-    // Desfaz na ordem inversa: a pasta volta a ser o que era antes da tentativa.
     for (const step of moved.reverse()) {
       await rename(step.to, step.from).catch(() => undefined);
     }
@@ -189,19 +163,14 @@ export async function restoreBackup(options: RestoreBackupOptions): Promise<Rest
 }
 
 export interface ImportExportOptions {
-  /** Pasta de dados vazia (estado `uninitialized`). */
   readonly dataDir: string;
-  /** Pasta de uma exportação (a que contém `data.json`). */
   readonly exportDir: string;
-  /** Senha mestra do cofre novo. */
   readonly password: string;
   readonly now?: Clock;
   readonly logger?: Logger;
-  /** SOMENTE PARA TESTES. Ver `CupulaOptions.testKdf`. */
   readonly testKdf?: KdfParams;
 }
 
-/** Importa uma exportação em uma pasta de dados vazia e fecha o cofre no fim. */
 export async function importExport(options: ImportExportOptions): Promise<ImportResult> {
   const vault = createCupula({
     dataDir: options.dataDir,

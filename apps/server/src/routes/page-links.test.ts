@@ -38,15 +38,6 @@ import {
 } from '../test-helpers.ts';
 import type { Harness, Signed } from '../test-helpers.ts';
 
-/**
- * Rotas HTTP de vínculos e grafo (contrato da fase 1, seções 2.5, 2.15, 5.2 e 9.3 C2).
- *
- * O `app.ts` ainda não registra as rotas desta tarefa (a linha entra no fechamento da pista
- * C), então o teste monta a mesma pilha de `createApp` e acrescenta `registerPageLinkRoutes`
- * ao final; as proteções da fase 0 (sessão, Host, Origin, CSRF e cabeçalhos) são as de
- * produção, vindas dos mesmos middlewares.
- */
-
 function createNotesApp(harness: Harness): App {
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result) => {
@@ -92,7 +83,6 @@ interface Seeded extends Signed {
   readonly ctx: Ctx;
 }
 
-/** Cofre aberto com sessão e o `Ctx` do mesmo usuário, para semear pelo domínio. */
 async function seeded(): Promise<Seeded> {
   const harness = await signedIn();
   const token = harness.cookie.slice(harness.cookie.indexOf('=') + 1);
@@ -115,7 +105,6 @@ function docWithLinks(...targets: string[]): EditorDoc {
   return { type: 'doc', attrs: { version: 1 }, content: [paragraph(...targets)] };
 }
 
-/** Ids dos nós do grafo, sem confiar no formato da resposta. */
 function idsOf(value: unknown): string[] {
   if (!Array.isArray(value)) {
     throw new Error('Esperava uma lista de nós.');
@@ -294,19 +283,16 @@ describe('GET /pages/link-targets (SEG-1-06)', () => {
     const personal = vault.services.pages.create(ctx, { title: 'Projeto Pessoal' });
     const space = vault.services.cupolas.ensurePersonal(ctx);
     const note = vault.services.pages.create(ctx, { title: 'Projeto Reforma' });
-    // A nota vira nota de cúpula ao ser ligada ao projeto (2.2).
     vault.services.projects.create(ctx, {
       cupolaId: space.id,
       name: 'Reforma',
       pageId: note.id,
     });
 
-    // Sem o parâmetro, só páginas pessoais — a nota de cúpula não aparece (4.5).
     const personalResponse = await call(app, `${API}/pages/link-targets?q=projeto`, { cookie });
     expect(personalResponse.status).toBe(200);
     expect((await readItems(personalResponse)).map((item) => text(item.id))).toEqual([personal.id]);
 
-    // Com a cúpula, só as notas dela; o terceiro argumento de `linkTargets` é o caminho.
     const cupolaResponse = await call(
       app,
       `${API}/pages/link-targets?q=projeto&cupolaId=${space.id}`,
@@ -315,7 +301,6 @@ describe('GET /pages/link-targets (SEG-1-06)', () => {
     expect(cupolaResponse.status).toBe(200);
     expect((await readItems(cupolaResponse)).map((item) => text(item.id))).toEqual([note.id]);
 
-    // Cúpula fora do acesso responde 404, nunca confirma a existência (6.2).
     const missing = await call(
       app,
       `${API}/pages/link-targets?q=projeto&cupolaId=01234567-89ab-7def-8123-456789abcdef`,

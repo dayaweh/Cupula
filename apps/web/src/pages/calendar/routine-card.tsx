@@ -7,25 +7,8 @@ import { useState } from 'react';
 import { useCheckRoutineStep } from '../../api/agenda-hooks.ts';
 import { useErrorToast } from '../../api/feedback.ts';
 
-/**
- * Cartões de rotina (contrato da fase 2, seções 2.5, 7.2 e 7.5–7.7, pista E4).
- *
- * Rotina é ritual do dia: um bloco com horário e passos que se marcam **no dia**. Aqui
- * moram duas peças:
- *
- * - `RoutineCard`, a rotina de hoje com os passos marcáveis: a marcação passa por
- *   `useCheckRoutineStep` e o resultado é anunciado em uma região `aria-live="polite"`
- *   (7.6), com a contagem do dia sempre visível;
- * - `RoutineListRow`, a linha de "Todas as rotinas", com horário, dias, lembrete e as
- *   ações de editar e excluir.
- *
- * Não há histórico de execução nesta fase: o cartão mostra só hoje. A cor nunca é o
- * único indicador — o ícone e o texto acompanham.
- */
-
 const MINUTES_IN_DAY = 24 * 60;
 
-/** Nomes curtos dos dias da semana, na ordem de `days_of_week` (0 = domingo). */
 const WEEKDAY_KEYS = [
   'calendar.routines.days.sun',
   'calendar.routines.days.mon',
@@ -38,21 +21,18 @@ const WEEKDAY_KEYS = [
 
 const MINUTES_OF_DAY = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
-/** Minutos desde a meia-noite de um `HH:MM`; `null` quando o texto não é uma hora. */
 function minutesOfDay(value: string): number | null {
   const match = MINUTES_OF_DAY.exec(value);
   if (match === null) return null;
   return Number(match[1]) * 60 + Number(match[2]);
 }
 
-/** `HH:MM` de minutos desde a meia-noite, dando a volta quando passa de 24 h. */
 function timeText(minutes: number): string {
   const wrapped = ((minutes % MINUTES_IN_DAY) + MINUTES_IN_DAY) % MINUTES_IN_DAY;
   const hour = Math.floor(wrapped / 60);
   return `${String(hour).padStart(2, '0')}:${String(wrapped % 60).padStart(2, '0')}`;
 }
 
-/** Faixa de horário do bloco: `07:00–08:00`. */
 export function routineTimeRange(startTime: string, durationMinutes: number, t: Translate): string {
   const start = minutesOfDay(startTime);
   if (start === null) return startTime;
@@ -62,7 +42,6 @@ export function routineTimeRange(startTime: string, durationMinutes: number, t: 
   });
 }
 
-/** Dias da semana em texto curto: "Todos os dias", "Dias úteis" ou "seg, qua, sex". */
 export function weekdaysText(days: readonly number[], t: Translate): string {
   const unique = [...new Set(days)]
     .filter((day) => day >= 0 && day <= 6)
@@ -80,7 +59,6 @@ export function weekdaysText(days: readonly number[], t: Translate): string {
     .join(', ');
 }
 
-/** "Na hora", "10 minutos antes", "1 hora antes", "1 dia antes". */
 export function reminderLabel(minutes: number, t: Translate): string {
   if (minutes === 0) return t('calendar.routines.editor.reminderOnTime');
   if (minutes % 1_440 === 0) {
@@ -92,13 +70,8 @@ export function reminderLabel(minutes: number, t: Translate): string {
   return t('calendar.routines.editor.reminderMinutes', { count: minutes });
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Rotina de hoje, com os passos marcáveis
- * ---------------------------------------------------------------------------------------------- */
-
 export interface RoutineCardProps {
   readonly status: RoutineDayStatus;
-  /** Abre o editor; sem ele, o cartão não mostra a ação de editar. */
   readonly onEdit?: (() => void) | undefined;
 }
 
@@ -235,17 +208,12 @@ export function RoutineCard({ status, onEdit }: RoutineCardProps) {
         </>
       )}
 
-      {/* Anúncio para leitores de tela (7.6): a contagem pós-marcação, sem roubar o foco. */}
       <p aria-live="polite" className="sr-only">
         {announcement}
       </p>
     </Card>
   );
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Linha de "Todas as rotinas"
- * ---------------------------------------------------------------------------------------------- */
 
 export interface RoutineListRowProps {
   readonly routine: RoutineDetail;

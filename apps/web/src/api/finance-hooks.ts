@@ -29,33 +29,13 @@ import * as financeApi from './finance.ts';
 import type { FinanceTransactionFilters } from './finance.ts';
 import { goalsKeys } from './goals-hooks.ts';
 
-/**
- * Hooks de Finanças (contrato da fase 5, seções 2.2 a 2.9, 5 e I1–I3).
- *
- * Regra de cache: nada de invalidação global, mas toda escrita de **lançamento, conta,
- * recorrência ou importação** mexe em três famílias de uma vez (2.10 e 5):
- * - `['finance']` — saldos, lista, fatura, orçamento, painéis e visão geral;
- * - `['agenda']` — o vencimento entra no feed (I1);
- * - `['goals']` — a meta financeira lê o saldo das contas (I3).
- * A atividade e a busca também entram, porque a escrita fica registrada e é achável (I5 e I8).
- *
- * A edição com `baseRevision` deixa o `FinanceConflictError` subir, como nos hábitos: o cache
- * só é tocado no sucesso, e a tela recarrega do servidor para oferecer "manter a minha" ou
- * "usar a do servidor".
- *
- * Este arquivo é o único lugar de finanças com React: `finance.ts` e `finance-import.ts` são
- * clientes puros.
- */
-
 export const financeKeys = {
-  /** Prefixo de tudo que é finanças. */
   all: ['finance'] as const,
   accountsAll: ['finance', 'accounts'] as const,
   accounts: (includeArchived: boolean) => ['finance', 'accounts', includeArchived] as const,
   account: (id: string) => ['finance', 'accounts', 'item', id] as const,
   categories: ['finance', 'categories'] as const,
   transactionsAll: ['finance', 'transactions'] as const,
-  /** Uma chave por filtro: virar página não muda a chave (cursor fica de fora). */
   transactions: (filters: FinanceTransactionFilters) =>
     [
       'finance',
@@ -90,20 +70,10 @@ function invalidate(client: QueryClient, keys: readonly QueryKey[]): Promise<unk
   return Promise.all(keys.map((queryKey) => client.invalidateQueries({ queryKey })));
 }
 
-/**
- * Escritas de lançamento, conta, recorrência ou importação: as três famílias do contrato mais
- * a atividade e a busca (I5 e I8). Categoria e orçamento usam a mesma lista: também aparecem
- * na atividade e mudam o painel.
- */
 function financeWriteKeys(): QueryKey[] {
   return [financeKeys.all, agendaKeys.feeds, goalsKeys.all, agendaKeys.activity, agendaKeys.search];
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Consultas (seção 5)
- * ---------------------------------------------------------------------------------------------- */
-
-/** `GET /finance/accounts`: saldos calculados; arquivadas só quando pedidas (2.2). */
 export function useFinanceAccounts(includeArchived = false) {
   return useQuery({
     queryKey: financeKeys.accounts(includeArchived),
@@ -119,7 +89,6 @@ export function useFinanceAccount(id: string, enabled = true) {
   });
 }
 
-/** `GET /finance/categories`: a árvore de um nível (2.3). */
 export function useFinanceCategories() {
   return useQuery({
     queryKey: financeKeys.categories,
@@ -127,7 +96,6 @@ export function useFinanceCategories() {
   });
 }
 
-/** `GET /finance/transactions`: paginado por cursor, como a lista de tarefas (5). */
 export function useFinanceTransactions(filters: FinanceTransactionFilters, enabled = true) {
   return useInfiniteQuery({
     queryKey: financeKeys.transactions(filters),
@@ -151,7 +119,6 @@ export function useFinanceTransaction(id: string, enabled = true) {
   });
 }
 
-/** `GET /finance/cards/:id/statements?from=&to=`: as faturas do intervalo (2.4). */
 export function useCardStatements(cardId: string, from: string, to: string, enabled = true) {
   return useQuery({
     queryKey: [...financeKeys.statements(cardId), 'range', from, to] as const,
@@ -160,7 +127,6 @@ export function useCardStatements(cardId: string, from: string, to: string, enab
   });
 }
 
-/** `GET /finance/cards/:id/statements/:month`: a fatura aberta (2.4). */
 export function useCardStatement(cardId: string, month: string, enabled = true) {
   return useQuery({
     queryKey: financeKeys.statement(cardId, month),
@@ -184,7 +150,6 @@ export function useFinanceRecurrence(id: string, enabled = true) {
   });
 }
 
-/** `GET /finance/subscriptions`: próxima cobrança e custo anual (2.5). */
 export function useFinanceSubscriptions() {
   return useQuery({
     queryKey: financeKeys.subscriptions,
@@ -192,7 +157,6 @@ export function useFinanceSubscriptions() {
   });
 }
 
-/** `GET /finance/budgets/:month`: orçado, gasto e progresso (2.6). */
 export function useFinanceBudget(month: string, enabled = true) {
   return useQuery({
     queryKey: financeKeys.budget(month),
@@ -200,10 +164,6 @@ export function useFinanceBudget(month: string, enabled = true) {
     enabled: enabled && month.length === 7,
   });
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Painéis (seção 2.8)
- * ---------------------------------------------------------------------------------------------- */
 
 export function useCategoriesReport(month: string, enabled = true) {
   return useQuery({
@@ -250,17 +210,12 @@ export function useCashFlowReport(from?: string, to?: string) {
   });
 }
 
-/** `GET /finance/overview`: a visão geral em uma chamada (7.1). */
 export function useFinanceOverview(month?: string) {
   return useQuery({
     queryKey: financeKeys.overview(month),
     queryFn: ({ signal }) => financeApi.getFinanceOverview(month, signal),
   });
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Contas e categorias (2.2 e 2.3)
- * ---------------------------------------------------------------------------------------------- */
 
 export function useCreateFinanceAccount() {
   const client = useQueryClient();
@@ -278,7 +233,6 @@ export interface UpdateFinanceAccountVariables {
   readonly input: FinanceAccountUpdateInput;
 }
 
-/** Conflito de revisão sobe como `FinanceConflictError`; o cache só muda no sucesso. */
 export function useUpdateFinanceAccount() {
   const client = useQueryClient();
   return useMutation({
@@ -373,7 +327,6 @@ export function useUpdateFinanceCategory() {
 
 export interface DeleteFinanceCategoryVariables {
   readonly id: string;
-  /** Categoria que recebe os lançamentos, obrigatória quando há lançamentos (2.3). */
   readonly moveTo?: string;
 }
 
@@ -394,10 +347,6 @@ export function useReorderFinanceCategories() {
   });
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Lançamentos, cartão e recorrências (2.3 a 2.5)
- * ---------------------------------------------------------------------------------------------- */
-
 export function useCreateFinanceTransaction() {
   const client = useQueryClient();
   return useMutation({
@@ -410,7 +359,6 @@ export function useCreateFinanceTransaction() {
 export interface UpdateFinanceTransactionVariables {
   readonly id: string;
   readonly input: FinanceTransactionUpdateInput;
-  /** `one` ou `following`, só para parcela (2.4). */
   readonly scope?: FinanceEditScope | undefined;
 }
 
@@ -448,7 +396,6 @@ export interface ClearFinanceTransactionVariables {
   readonly input?: FinanceTransactionClearInput | undefined;
 }
 
-/** Efetivar tira o previsto do fluxo e o põe no saldo (2.3). */
 export function useClearFinanceTransaction() {
   const client = useQueryClient();
   return useMutation({
@@ -467,7 +414,6 @@ export interface PayFinanceStatementVariables {
   readonly input: FinanceStatementPayInput;
 }
 
-/** Pagar a fatura é a transferência da conta pagadora para o cartão (2.4). */
 export function usePayFinanceStatement() {
   const client = useQueryClient();
   return useMutation({
@@ -500,7 +446,6 @@ export interface UpdateFinanceRecurrenceVariables {
   readonly input: FinanceRecurrenceUpdateInput;
 }
 
-/** Conflito de revisão sobe como `FinanceConflictError`, como nos hábitos. */
 export function useUpdateFinanceRecurrence() {
   const client = useQueryClient();
   return useMutation({
@@ -562,10 +507,6 @@ export function useDeleteFinanceRecurrence() {
     },
   });
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Orçamento (2.6)
- * ---------------------------------------------------------------------------------------------- */
 
 export interface SetBudgetDefaultVariables {
   readonly categoryId: string;

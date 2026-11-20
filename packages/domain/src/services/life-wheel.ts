@@ -20,31 +20,12 @@ import { NotFoundError, ValidationError } from '../errors.ts';
 import type { UndoHandler } from '../registry.ts';
 import { userTimeZone } from './settings.ts';
 
-/**
- * `LifeWheelService` (contrato da fase 4, seções 2.7, 4.4 e 5.3).
- *
- * A Roda usa as áreas da vida do usuário, na ordem delas, com **uma avaliação por mês**
- * (`AAAA-MM`): nota inteira de 0 a 10 e nota de texto opcional por área. Pode avaliar o mês
- * atual e os passados; mês futuro é recusado no fuso do usuário. Área apagada depois
- * continua no histórico com o nome que tinha, porque `life_wheel_scores` guarda o id e o
- * nome é lido da própria área, mesmo excluída logicamente (2.7).
- *
- * `save` substitui o mês inteiro dentro de uma transação (a do `Core.mutate`), com uma
- * entrada de atividade só e um retrato do mês inteiro: o desfazer devolve exatamente a
- * avaliação anterior (I8).
- */
-
 const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 const SCORE_MIN = 0;
 const SCORE_MAX = 10;
 const FUTURE_MONTH_MESSAGE = 'Não dá para avaliar um mês futuro.';
 
-/** Tipo sem tabela própria para o retrato do mês; o id da entidade é o próprio `AAAA-MM`. */
 export const LIFE_WHEEL_MONTH_TYPE = 'life_wheel_month';
-
-/* ------------------------------------------------------------------------------------------------
- * Meses
- * ---------------------------------------------------------------------------------------------- */
 
 function assertMonth(month: string): string {
   if (!MONTH_PATTERN.test(month)) {
@@ -53,7 +34,6 @@ function assertMonth(month: string): string {
   return month;
 }
 
-/** Índice absoluto do mês, para medir a distância sem `Date` (mesma conta do contrato). */
 function monthIndex(month: string): number {
   return Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1;
 }
@@ -72,19 +52,11 @@ function nextMonth(month: string): string {
   return monthOfIndex(monthIndex(month) + 1);
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Áreas e notas
- * ---------------------------------------------------------------------------------------------- */
-
 interface AreaInfo {
   readonly name: string;
   readonly order: number;
 }
 
-/**
- * Todas as áreas do usuário, inclusive excluídas logicamente: o histórico precisa do nome
- * que a área tinha e da posição que ocupava (2.7).
- */
 function areasOfUser(db: CupulaDatabase, userId: string): Map<string, AreaInfo> {
   const rows = db
     .select()
@@ -99,11 +71,6 @@ function areasOfUser(db: CupulaDatabase, userId: string): Map<string, AreaInfo> 
   return areas;
 }
 
-/**
- * Áreas **vivas** do usuário. Uma área apagada logicamente continua no histórico da Roda
- * com o nome que tinha, mas não entra numa avaliação nova nem é removida de um mês antigo
- * por um salvamento posterior (2.7 e REV-4-02).
- */
 function liveAreaIds(db: CupulaDatabase, userId: string): Set<string> {
   const rows = db
     .select({ id: lifeAreas.id })
@@ -152,11 +119,6 @@ function readMonth(
   return { month, scores: scoresOfRows(rows, areas) };
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Retrato do mês e desfazer
- * ---------------------------------------------------------------------------------------------- */
-
-/** Uma nota no retrato do mês: só o que a avaliação guarda. */
 interface SnapshotScore {
   readonly lifeAreaId: string;
   readonly score: number;
@@ -189,7 +151,6 @@ function readSnapshot(snapshot: JsonObject): SnapshotScore[] {
   });
 }
 
-/** O mês inteiro, em ordem estável de área, como o desfazer precisa comparar. */
 function monthSnapshot(db: CupulaDatabase, userId: string, month: string): JsonObject {
   const rows = db
     .select()
@@ -207,14 +168,6 @@ function monthSnapshot(db: CupulaDatabase, userId: string, month: string): JsonO
   };
 }
 
-/**
- * Substitui as notas do mês pelo conjunto pedido. Linha viva é atualizada; linha excluída
- * da mesma área é restaurada (o índice único vale só para as vivas); área que saiu é
- * excluída logicamente **quando a área ainda existe** (REV-4-02). A nota de uma área
- * apagada é histórico: sai do radar dos meses novos e continua no mês em que foi avaliada
- * (2.7), então nenhum salvamento posterior a remove. Roda dentro da transação do
- * `Core.mutate`.
- */
 function replaceMonth(
   db: CupulaDatabase,
   userId: string,
@@ -281,7 +234,6 @@ function replaceMonth(
     if (desired.has(lifeAreaId)) {
       continue;
     }
-    // Área apagada logicamente: a linha dela no mês é histórico e fica como está (2.7).
     if (!liveAreas.has(lifeAreaId)) {
       continue;
     }
@@ -292,7 +244,6 @@ function replaceMonth(
   }
 }
 
-/** Desfazer de `save`: restaura o mês anterior inteiro (ou apaga o que não existia). */
 export const lifeWheelMonthUndo: UndoHandler = {
   type: LIFE_WHEEL_MONTH_TYPE,
   snapshot(db, userId, entityId) {
@@ -303,16 +254,9 @@ export const lifeWheelMonthUndo: UndoHandler = {
   },
 };
 
-/* ------------------------------------------------------------------------------------------------
- * Serviço
- * ---------------------------------------------------------------------------------------------- */
-
 export interface LifeWheelService {
-  /** `GET /life-wheel/:month`: a avaliação do mês, vazia quando ainda não existe. */
   get(ctx: Ctx, month: string): LifeWheelMonth;
-  /** `GET /life-wheel?from=&to=`: até 24 meses, incluindo os meses sem avaliação. */
   range(ctx: Ctx, from: string, to: string): LifeWheelList;
-  /** `PUT /life-wheel/:month`: substitui o mês inteiro numa transação (4.4). */
   save(ctx: Ctx, month: string, input: LifeWheelSaveInput): LifeWheelMonth;
 }
 
@@ -414,7 +358,6 @@ export function createLifeWheelService(core: Core): LifeWheelService {
           snapshot: () => monthSnapshot(db, ctx.userId, month),
         },
         () => {
-          // Área apagada não recebe avaliação nova: some do radar, fica no histórico (2.7).
           for (const score of scores) {
             const row = db
               .select({ id: lifeAreas.id })
@@ -429,7 +372,6 @@ export function createLifeWheelService(core: Core): LifeWheelService {
         },
       );
 
-      // Lido de novo, já com as notas na ordem das áreas vivas e apagadas que têm histórico.
       return readMonth(db, ctx.userId, month, areasOfUser(db, ctx.userId));
     },
   };

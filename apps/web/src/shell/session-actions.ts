@@ -3,7 +3,6 @@ import { useCallback } from 'react';
 import { useErrorToast } from '../api/feedback.ts';
 import { useSession } from '../session/session.tsx';
 
-/** "Bloquear agora" e "Sair", iguais no menu do cabeçalho e na paleta de comandos. */
 export function useSessionActions() {
   const t = useT();
   const { lock, logout } = useSession();

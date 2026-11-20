@@ -27,23 +27,15 @@ export interface SearchHit {
   entityId: string;
   title: string;
   snippet: string;
-  /** bm25 do FTS5: quanto menor, mais relevante. */
   rank: number;
 }
 
 const MAX_TERMS = 16;
 const MAX_LIMIT = 100;
 const SNIPPET_TOKENS = 16;
-// Peso por coluna, na ordem da tabela; as três não indexadas são ignoradas pelo bm25.
 const TITLE_WEIGHT = 5;
 const BODY_WEIGHT = 1;
 
-/**
- * Converte o texto digitado em uma expressão FTS5 segura: cada termo vira uma frase
- * entre aspas com prefixo (`"termo"*`), e aspas internas são duplicadas. Dentro de aspas,
- * operadores (`AND`, `NEAR(`, `:`, `*`, parênteses) viram texto comum, então a entrada
- * não consegue mudar a estrutura da consulta. Devolve `null` quando não sobra termo.
- */
 export function buildMatchExpression(input: string): string | null {
   const terms = input
     .replaceAll('\u0000', ' ')
@@ -81,7 +73,6 @@ function toHit(row: unknown): SearchHit {
   };
 }
 
-/** `rowid` do documento da entidade em `search_fts`, pelo mapa indexado `search_docs`. */
 function findRowid(handle: DatabaseHandle, ref: SearchRef): number | undefined {
   const value: unknown = handle.sqlite
     .prepare(
@@ -92,7 +83,6 @@ function findRowid(handle: DatabaseHandle, ref: SearchRef): number | undefined {
   return typeof value === 'number' ? value : undefined;
 }
 
-// Toda remoção e troca vai pelo `rowid`, que é a chave do FTS5: nunca varre o índice.
 function remove(handle: DatabaseHandle, ref: SearchRef): void {
   const run = handle.sqlite.transaction(() => {
     const rowid = findRowid(handle, ref);
@@ -149,10 +139,6 @@ function upsert(handle: DatabaseHandle, doc: SearchDocument, now: number = Date.
   replace();
 }
 
-/**
- * Apaga o índice inteiro de um usuário (antes de reconstruí-lo). Varre `search_fts` de
- * propósito: também leva documentos sem linha no mapa. É operação rara (importação, reparo).
- */
 function clearUser(handle: DatabaseHandle, userId: string): void {
   const run = handle.sqlite.transaction(() => {
     handle.sqlite.prepare('DELETE FROM search_fts WHERE user_id = ?').run(userId);
@@ -168,7 +154,6 @@ function query(handle: DatabaseHandle, input: SearchQuery): SearchHit[] {
   }
 
   const entityTypes = input.entityTypes ?? [];
-  // Só a quantidade de marcadores `?` depende da entrada; os valores vão como parâmetros.
   const typeFilter =
     entityTypes.length > 0 ? `AND entity_type IN (${entityTypes.map(() => '?').join(', ')})` : '';
 

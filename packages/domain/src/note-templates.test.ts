@@ -8,12 +8,6 @@ import {
 } from './note-templates.ts';
 import { toJsonObject } from './registry.ts';
 
-/**
- * Os sete modelos embutidos (contrato da fase 1, seções 2.12 e 9.2 B5). O teste é o aceite da
- * tarefa: cada documento precisa passar no `editorDocSchema` fechado, com `ref` estável e texto
- * em português do Brasil.
- */
-
 const EXPECTED_REFS = [
   'b.meeting',
   'b.project',

@@ -4,14 +4,6 @@ import { Button, Field, Input, Select } from '@cupula/ui';
 import { Plus } from 'lucide-react';
 import { useState } from 'react';
 
-/**
- * Criação inline da visão "Tarefas" (contrato da fase 6, seções 2.10 e 7.6).
- *
- * O título entra sem sair da tela; o projeto escolhido decide o grupo (vazio = "Avulsas").
- * A criação passa por `POST /tasks` com `projectId`, então a tarefa nasce na mesma lista
- * que "Hoje" e o calendário já conhecem (2.4).
- */
-
 export interface TasksQuickAddProps {
   readonly projects: readonly ProjectCard[];
   readonly pending: boolean;

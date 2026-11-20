@@ -7,17 +7,6 @@ import { FakeApi } from '../../test/fake-api.ts';
 import { renderApp } from '../../test/render-app.tsx';
 import { TodayHabits } from './today-habits.tsx';
 
-/*
- * Cartão "Hábitos de hoje" da Início (contrato da fase 4, seções 7.3, 7.4 e I2).
- *
- * O que este teste protege: o estado vazio com o atalho de criação, o registro rápido no
- * cartão, o toque no título abrindo o detalhe e a invalidação cruzada — registrar na Início
- * atualiza a agenda e a aba Hoje do mesmo jeito que registrar lá (I2).
- *
- * O relógio do navegador fica no instante do fake: a tela pede o dia no fuso do usuário
- * (REV-4-03 e REV-4-20), então o "hoje" do teste precisa coincidir com o do servidor falso.
- */
-
 const FAKE_NOW = Date.UTC(2026, 10, 13, 15, 0);
 
 beforeEach(() => {
@@ -44,7 +33,6 @@ function renderCard(api: FakeApi) {
   return { api, router, ...view };
 }
 
-/** Segura as respostas de rede até o teste liberar, para observar o retrato otimista. */
 function holdFetch(): () => void {
   const inner = globalThis.fetch;
   let release: () => void = () => undefined;
@@ -97,7 +85,6 @@ describe('cartão de hábitos da Início', () => {
     const card = await screen.findByRole('region', { name: 'Hábitos de hoje' });
     expect(await within(card).findByText('0/1.000 ml')).toBeInTheDocument();
 
-    // A chave do dia é a mesma do registro: o valor aparece antes de a API responder.
     const release = holdFetch();
     try {
       await user.click(within(card).getByRole('button', { name: 'Registrar 250 ml em Água' }));
@@ -128,8 +115,6 @@ describe('cartão de hábitos da Início', () => {
 
   it('registrar na Início atualiza a agenda e a aba Hoje (I2)', async () => {
     const user = userEvent.setup();
-    // O fake nasce em 13/11/2026; fixar o relógio do navegador no mesmo instante faz o dia do
-    // cartão (servidor), o da agenda (Início) e o do feed coincidirem, como no app real.
     const now = vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 10, 13, 15));
     try {
       const api = new FakeApi();
@@ -142,13 +127,11 @@ describe('cartão de hábitos da Início', () => {
       );
       expect(await within(card).findByText('250/1.000 ml')).toBeInTheDocument();
 
-      // A agenda da Início lê o mesmo feed e refaz depois do registro (I1/I2).
       const agenda = screen.getByRole('region', { name: 'Agenda de hoje' });
       expect(
         await within(agenda).findByRole('button', { name: /Água.*250\/1\.000 ml/ }),
       ).toBeInTheDocument();
 
-      // E a aba Hoje lê a mesma chave `['habits','today']`: o valor já chega lá.
       const metas = await screen.findAllByRole('link', { name: 'Metas e Hábitos' });
       const first = metas[0];
       if (first === undefined) return;

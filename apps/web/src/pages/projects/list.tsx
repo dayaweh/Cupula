@@ -15,15 +15,6 @@ import { ProjectRow } from './project-row.tsx';
 import { KIND_OPTIONS, LIST_KIND_ORDER, kindPluralLabel } from './project-format.ts';
 import { NEW_PROJECT_SHORTCUT, useNewProjectShortcut } from './project-shortcut.ts';
 
-/**
- * Lista de Projetos (contrato da fase 6, seções 2.3, 7.3 e 7.10).
- *
- * Agrupada pelo **tipo** do status na ordem `not_started`, `active`, `paused`, `done` — o
- * cancelado só mora no arquivo. Os filtros são os da 7.3: tipo, área de quem vê, prazo e
- * busca por nome/descrição. Cada linha é um cartão que empilha em 360 px; o menu do card
- * leva o "Mover para…" para o teclado.
- */
-
 type KindFilter = ProjectStatusKind | '';
 type DueFilter = ProjectDueFilter | '';
 

@@ -13,16 +13,13 @@ import { userTimeZone } from './settings.ts';
 
 export interface SearchService {
   query(ctx: Ctx, input: SearchQuery): SearchResult;
-  /** Reconstrói o índice do usuário a partir das tabelas (depois de importar, por exemplo). */
   reindex(ctx: Ctx): { indexed: number };
 }
 
 const MAX_SEARCH_FETCH = 100;
 const MAX_SEARCH_ROUNDS = 8;
 
-/** Reindexa todas as entidades pesquisáveis de um usuário. Roda dentro de uma transação. */
 export function reindexUser(core: Core, userId: string): number {
-  // Começa do zero: documento de entidade que não existe mais também sai.
   searchIndex.clearUser(core.handle, userId);
   let indexed = 0;
   for (const type of core.registry.searchableTypes()) {
@@ -47,12 +44,6 @@ function toSeriesException(row: EventExceptionRow): SeriesException {
   };
 }
 
-/**
- * Dia da próxima ocorrência do evento, no fuso do usuário (2.14 e QA-2-18). Usa a mesma
- * expansão da agenda, com as exceções vivas da série, para uma ocorrência movida ou
- * cancelada não mandar a paleta para o dia errado. Regra inválida no banco não derruba a
- * busca: o resultado continua, só sem data.
- */
 function nextEventDay(
   db: CupulaDatabase,
   userId: string,
@@ -88,10 +79,6 @@ function nextEventDay(
   return formatDay(occurrence.startAt, userTimeZone(db, userId));
 }
 
-/**
- * Próximo dia da rotina, no fuso do usuário (2.14 e QA-2-12): o primeiro dos próximos sete
- * dias que está em `days_of_week`. Rotina inativa não tem próxima ocorrência.
- */
 function nextRoutineDay(
   db: CupulaDatabase,
   userId: string,
@@ -121,11 +108,6 @@ function nextRoutineDay(
 export function createSearchService(core: Core): SearchService {
   const { db } = core;
 
-  /**
-   * O índice não é a única barreira (6.3). Nota de cúpula passa pelo `resolveLivePageAccess`
-   * e projeto pela cúpula viva de que a pessoa ainda é membro; o documento morto ou de quem
-   * saiu da cúpula não vira resultado.
-   */
   function stillVisible(ctx: Ctx, entityType: string, entityId: string): boolean {
     if (entityType === 'page') {
       try {
@@ -154,7 +136,6 @@ export function createSearchService(core: Core): SearchService {
 
   return {
     query(ctx, input) {
-      // Tipo desconhecido é erro de validação, e não um filtro que nunca casa.
       input.entityTypes?.forEach((type) => core.registry.get(type));
       const wanted = Number.isFinite(input.limit) ? Math.max(1, Math.trunc(input.limit)) : 1;
       let fetchLimit = Math.min(wanted, MAX_SEARCH_FETCH);
@@ -185,7 +166,6 @@ export function createSearchService(core: Core): SearchService {
           entityId: hit.entityId,
           title: hit.title,
           snippet: hit.snippet,
-          // A paleta abre o item no dia da ocorrência, não no dia de hoje (2.14).
           day:
             hit.entityType === 'event'
               ? nextEventDay(db, ctx.userId, now, hit.entityId)

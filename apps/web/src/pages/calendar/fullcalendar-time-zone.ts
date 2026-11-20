@@ -36,8 +36,6 @@ function wallClockFormatter(timeZone: string): Intl.DateTimeFormat {
   try {
     formatter = new Intl.DateTimeFormat('en-US', { ...WALL_CLOCK_PARTS, timeZone });
   } catch {
-    // Fuso ausente na base tz desta máquina (6.2): cai para UTC, como `localDay` e
-    // `timeInZone` fazem, em vez de derrubar a grade.
     formatter = new Intl.DateTimeFormat('en-US', { ...WALL_CLOCK_PARTS, timeZone: 'UTC' });
   }
   formatters.set(timeZone, formatter);
@@ -78,7 +76,6 @@ export class IntlTimeZone {
     this.formatter = wallClockFormatter(timeZoneName);
   }
 
-  /** Relógio de parede do fuso no instante `ms`, no formato de array do FullCalendar. */
   timestampToArray(ms: number): number[] {
     const parts = this.formatter.formatToParts(new Date(ms));
     return [
@@ -93,11 +90,6 @@ export class IntlTimeZone {
     ];
   }
 
-  /**
-   * Deslocamento do fuso em minutos para um relógio de parede (positivo a leste de UTC).
-   * A conta compara o relógio pedido com o que o `Intl` devolve para o mesmo instante, então
-   * o horário de verão de cada data sai certo.
-   */
   offsetForArray(array: readonly number[]): number {
     const guess = asUtcMs(array);
     const wall = this.timestampToArray(guess);
@@ -105,7 +97,6 @@ export class IntlTimeZone {
   }
 }
 
-/** Plugin que ensina o fuso nomeado ao `DateEnv` do FullCalendar (QA-2-09). */
 export const CALENDAR_TIME_ZONE_PLUGIN: PluginDef = createPlugin({
   name: 'cupula-intl-time-zone',
   namedTimeZonedImpl: IntlTimeZone,

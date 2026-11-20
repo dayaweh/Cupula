@@ -30,23 +30,10 @@ import { ACCOUNT_KINDS, accountKindLabel } from './finance-labels.ts';
 import { LinkedNoteField } from './linked-note-field.tsx';
 import { formatBrlInput, parseBrl } from './money-input.ts';
 
-/**
- * Formulário de conta em diálogo (contrato da fase 5, seções 2.2, 2.4 e 7.1).
- *
- * O tipo é escolhido na criação e a edição também o envia, porque a coerência é do serviço
- * (2.2): fechamento, vencimento e limite só aparecem no cartão, e o saldo inicial do cartão
- * não pode ser positivo. Saldo inicial é digitado em reais e vira centavos pelo `parseBrl`
- * único do front (2.1), nunca por `parseFloat`.
- *
- * O `409` de revisão vira a barra de duas saídas: recarregar a conta do servidor ou tentar de
- * novo depois, sem perder o que estava digitado.
- */
-
 const QUICK_DAYS = Array.from({ length: 28 }, (_, index) => index + 1);
 
 export interface AccountFormProps {
   readonly open: boolean;
-  /** Conta em edição; `null` cria uma nova. */
   readonly account: FinanceAccount | null;
   readonly onOpenChange: (open: boolean) => void;
   readonly onSaved?: ((account: FinanceAccount) => void) | undefined;
@@ -103,7 +90,6 @@ function draftOf(account: FinanceAccount | null, today: string): Draft {
   };
 }
 
-/** Diálogo controlado: quem abriu decide o que fazer com a conta salva. */
 export function AccountForm({ open, account, onOpenChange, onSaved }: AccountFormProps) {
   const t = useT();
   const [snapshot, setSnapshot] = useState<FinanceAccount | null>(account);
@@ -154,9 +140,6 @@ function AccountFormBody({ account, onOpenChange, onSaved, onReloaded }: Account
 
   const card = draft.kind === 'credit_card';
   const busy = submitting || reloading;
-  // O serviço só recalcula o `statement_month` de compras novas; mudar fechamento ou
-  // vencimento não reorganiza as faturas antigas (2.4). A tela avisa antes de salvar
-  // (REV-5-14) em vez de deixar o dono supor que tudo se mexe.
   const statementDaysChanged =
     account !== null &&
     account.kind === 'credit_card' &&

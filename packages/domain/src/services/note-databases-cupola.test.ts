@@ -10,12 +10,6 @@ import { cleanup, openVault, rawHandle } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
 import type { Services } from './index.ts';
 
-/**
- * SEG-6-01 (fase 6, seções 4.5, 6.3 e 6.7): o bloco de banco de dados da nota de cúpula
- * passa pelo mesmo `resolvePageAccess` da página. `viewer` dono dos dados não escreve, membro
- * removido recebe 404 e o `editor` que não é dono dos dados usa o bloco.
- */
-
 let env: OpenVault;
 let handle: DatabaseHandle;
 let services: Services;
@@ -77,7 +71,6 @@ function docWithBlock(blockId: string): EditorDoc {
   };
 }
 
-/** Cria a página como pessoal e a converte em nota de cúpula pelo vínculo do projeto (2.2). */
 function createCupolaNote(author: Ctx, blockId: string): string {
   const page = services.pages.create(author, {
     title: 'Base da reforma',
@@ -123,7 +116,6 @@ describe('bloco de banco de dados da nota de cúpula (SEG-6-01)', () => {
       fields: [{ key: 'nome', label: 'Nome', fieldType: 'text' as const }],
     };
 
-    // O editor que não é dono dos dados escreve no bloco; a linha fica no dono dos dados.
     expect(
       services.noteDatabases.replaceFields(peerCtx, noteId, blockId, fields).items,
     ).toHaveLength(1);
@@ -143,7 +135,6 @@ describe('bloco de banco de dados da nota de cúpula (SEG-6-01)', () => {
       handle.db.select().from(noteDbRows).where(eq(noteDbRows.id, created.id)).get(),
     ).toMatchObject({ userId: dataOwner });
 
-    // O dono dos dados rebaixado a viewer lê, mas não substitui campos nem cria linha.
     handle.db
       .update(cupolaMembers)
       .set({ role: 'viewer' })
@@ -159,7 +150,6 @@ describe('bloco de banco de dados da nota de cúpula (SEG-6-01)', () => {
       }),
     ).toThrow(ForbiddenError);
 
-    // Membro removido perde a leitura e a escrita: 404, e não lista vazia.
     handle.db
       .update(cupolaMembers)
       .set({ deletedAt: env.clock.now() })

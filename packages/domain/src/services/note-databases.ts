@@ -44,21 +44,6 @@ import { ConflictError, IntegrityError, NotFoundError, ValidationError } from '.
 import { afterKeyCursor, toKeyPage } from '../core.ts';
 import { resolveLivePageAccess, type PageAccessMinimum } from './page-access.ts';
 
-/**
- * `NoteDatabasesService` (contrato da fase 1, seções 2.3, 2.8, 4.5 e 9.2 B4): campos e linhas
- * do bloco `databaseBlock`.
- *
- * O documento da página guarda só a configuração de exibição do bloco; os dados vivem em
- * `note_db_fields` e `note_db_rows`, ligados por `(page_id, block_id)`. Editar célula não
- * regrava o documento (2.3), e nenhuma operação daqui entra no `activity_log` — é dado de
- * alta frequência e a exceção de 2.8 é explícita. Por isso o caminho é `core.transaction`,
- * nunca `core.mutate`.
- *
- * O escopo travado é o da resposta 7 do dono: 7 tipos de campo e 4 visões (as visões são
- * atributo do documento), sem fórmula nem relação entre bases (risco R8).
- */
-
-/** O mínimo que o serviço precisa do `Core`: banco e transação sem log (seção 2.8). */
 export interface NoteDatabasesCore {
   readonly db: CupulaDatabase;
   transaction<T>(run: () => T): T;
@@ -78,19 +63,10 @@ const CORRUPT_VALUES_MESSAGE = 'Os valores de uma linha do bloco estão corrompi
 const FIELD_KEY_PATTERN = /^[a-z][a-z0-9_]{0,39}$/;
 const SELECT_OPTION_LIMIT = LIMITS.dbSelectOptions;
 
-/* ------------------------------------------------------------------------------------------------
- * Leitura defensiva de JSON (o banco é a fronteira de confiança)
- * ---------------------------------------------------------------------------------------------- */
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/**
- * Opções de seleção ficam em `note_db_fields.options_json` no formato do contrato 3.1:
- * `{ options: [{ id, label, color }] }` (REV-1-21). A leitura aceita também um vetor cru
- * (formato anterior à correção do contrato), para não perder dado já gravado.
- */
 function readOptions(optionsJson: JsonObject | null): NoteDbSelectOption[] | null {
   if (optionsJson === null) {
     return null;
@@ -145,7 +121,6 @@ function storeOptions(options: readonly NoteDbSelectOption[] | null): JsonObject
   return { options: list };
 }
 
-/** Converte `values_json` para o contrato, recusando JSON fora do formato de célula. */
 function readStoredValues(valuesJson: JsonObject): Record<string, NoteDbValue> {
   const values: Record<string, NoteDbValue> = {};
   for (const [key, cell] of Object.entries(valuesJson)) {
@@ -162,10 +137,6 @@ function readStoredValues(valuesJson: JsonObject): Record<string, NoteDbValue> {
   }
   return values;
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Tradução de linhas para o contrato
- * ---------------------------------------------------------------------------------------------- */
 
 function toField(row: NoteDbFieldRow): NoteDbField {
   return {
@@ -194,18 +165,11 @@ function toRow(row: NoteDbRowRow): NoteDbRow {
   };
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Documento: o bloco precisa existir e ser `databaseBlock`
- * ---------------------------------------------------------------------------------------------- */
-
 interface BlockLookup {
-  /** Existe um nó `databaseBlock` com este `blockId`. */
   database: boolean;
-  /** Existe um nó de outro tipo com este `blockId`. */
   other: boolean;
 }
 
-/** Percorre o documento sem confiar no formato e classifica o `blockId` encontrado. */
 function lookupBlock(nodes: unknown, blockId: string, result: BlockLookup): void {
   if (!Array.isArray(nodes)) {
     return;
@@ -226,14 +190,6 @@ function lookupBlock(nodes: unknown, blockId: string, result: BlockLookup): void
   }
 }
 
-/**
- * Confere que a página está viva, que o `blockId` aparece no documento atual como
- * `databaseBlock` (seções 4.5 e 5.3) e devolve o dono dos dados do bloco. A página passa pelo
- * `resolveLivePageAccess` (4.5): `viewer` lê, `editor`/`owner` escrevem, não-membro e membro
- * removido recebem 404. Bloco inexistente no documento é 404 (`NotFoundError`); bloco que
- * existe com outro tipo é erro de validação. Configuração de exibição não é validada aqui: é
- * do documento.
- */
 function requireDatabaseBlock(
   db: CupulaDatabase,
   userId: string,
@@ -241,7 +197,6 @@ function requireDatabaseBlock(
   blockId: string,
   minimum: PageAccessMinimum,
 ): string {
-  // `blockId` não é id de entidade: o editor gera UUID v4 e o banco, v7 (SEG-1-05).
   if (!blockIdSchema.safeParse(blockId).success) {
     throw new ValidationError('Identificador de bloco inválido.');
   }
@@ -268,10 +223,6 @@ function requireDatabaseBlock(
   }
   return dataOwnerId;
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Leituras auxiliares
- * ---------------------------------------------------------------------------------------------- */
 
 function liveFields(
   db: CupulaDatabase,
@@ -348,20 +299,14 @@ function requireRow(
   return row;
 }
 
-/** `position` fica entre 0 e o fim da lista; valores maiores viram "no fim". */
 function clampPosition(position: number, length: number): number {
   return position > length ? length : position;
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Validação de campos
- * ---------------------------------------------------------------------------------------------- */
 
 interface StoredOptions {
   readonly optionsJson: JsonObject | null;
 }
 
-/** Valida a definição de um campo e prepara o JSON de opções para gravar. */
 function validateFieldInput(input: NoteDbFieldInput): StoredOptions {
   if (!FIELD_KEY_PATTERN.test(input.key)) {
     throw new ValidationError('Chave de campo inválida: use letras minúsculas, números e _.');
@@ -402,11 +347,6 @@ function validateFieldInput(input: NoteDbFieldInput): StoredOptions {
   return { optionsJson: storeOptions(options) };
 }
 
-/**
- * Ordem final dos campos. Quando todos trazem `position`, ela manda (empate desempata pelo
- * índice do vetor); quando algum não traz, o vetor inteiro é a ordem, que é como o `PUT`
- * substitui a definição do bloco.
- */
 function orderedFieldInputs(fields: readonly NoteDbFieldInput[]): readonly NoteDbFieldInput[] {
   if (fields.length === 0 || fields.some((field) => field.position === undefined)) {
     return fields;
@@ -445,10 +385,6 @@ function requireLiveField(
   return row;
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Validação de valores por tipo (seção 4.5)
- * ---------------------------------------------------------------------------------------------- */
-
 function assertFileOwned(db: CupulaDatabase, ctx: Ctx, fileId: string): void {
   if (!isId(fileId)) {
     throw new ValidationError('Arquivo inválido.');
@@ -463,11 +399,6 @@ function assertFileOwned(db: CupulaDatabase, ctx: Ctx, fileId: string): void {
   }
 }
 
-/**
- * Um valor só entra se casar com o tipo do campo: número finito, data real no formato
- * `AAAA-MM-DD`, caixa booleana, opção existente, link `http/https/mailto` e arquivo do
- * próprio usuário. `null` limpa qualquer campo.
- */
 function assertValue(
   db: CupulaDatabase,
   ctx: Ctx,
@@ -523,14 +454,12 @@ function assertValue(
       assertFileOwned(db, ctx, value);
       return;
     default: {
-      // `field_type` é uma lista fechada no banco; tipo novo exige decisão de contrato (R8).
       const exhaustive: never = field.fieldType;
       throw new IntegrityError(`Tipo de campo desconhecido: ${String(exhaustive)}.`);
     }
   }
 }
 
-/** Valida um mapa parcial de células; chave fora dos campos do bloco é erro de validação. */
 function validateValues(
   db: CupulaDatabase,
   ctx: Ctx,
@@ -550,27 +479,19 @@ function validateValues(
   return validated;
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Serviço
- * ---------------------------------------------------------------------------------------------- */
-
-/** Ajuste parcial de um campo existente (renomear, trocar o tipo ou as opções). */
 export interface NoteDbFieldPatch {
   readonly label?: string;
   readonly fieldType?: NoteDbFieldType;
   readonly options?: NoteDbSelectOption[] | null;
 }
 
-/** O que volta de `softDeleteMissingBlocks`: linhas de campo e de dado marcadas. */
 export interface SoftDeleteMissingBlocksResult {
   readonly fields: number;
   readonly rows: number;
 }
 
 export interface NoteDatabasesService {
-  /** `GET /pages/:id/databases/:blockId/fields`; a lista é curta (≤ 30) e vem inteira. */
   listFields(ctx: Ctx, pageId: string, blockId: string): NoteDbFieldList;
-  /** `PUT .../fields`: definição e ordem do bloco inteiro, numa transação só. */
   replaceFields(
     ctx: Ctx,
     pageId: string,
@@ -578,7 +499,6 @@ export interface NoteDatabasesService {
     input: NoteDbFieldReplaceInput,
   ): NoteDbFieldList;
   createField(ctx: Ctx, pageId: string, blockId: string, input: NoteDbFieldInput): NoteDbFieldList;
-  /** Renomear/trocar tipo de um campo sem tocar nos outros. */
   updateField(
     ctx: Ctx,
     pageId: string,
@@ -600,7 +520,6 @@ export interface NoteDatabasesService {
     blockId: string,
     keys: readonly string[],
   ): NoteDbFieldList;
-  /** `GET .../rows`: cursor por `position`, ordem estável por `(position, id)`. */
   listRows(ctx: Ctx, pageId: string, blockId: string, query: CursorQuery): NoteDbRowList;
   createRow(ctx: Ctx, pageId: string, blockId: string, input: NoteDbRowInput): NoteDbRow;
   updateRow(
@@ -611,7 +530,6 @@ export interface NoteDatabasesService {
     input: NoteDbRowUpdateInput,
   ): NoteDbRow;
   deleteRow(ctx: Ctx, pageId: string, blockId: string, rowId: string): void;
-  /** Chamada pela B2 dentro do `saveContent`; também disponível solta (ver abaixo). */
   softDeleteMissingBlocks(
     ctx: Ctx,
     pageId: string,
@@ -619,14 +537,6 @@ export interface NoteDatabasesService {
   ): SoftDeleteMissingBlocksResult;
 }
 
-/**
- * Marca como excluídos campos e linhas dos blocos que sumiram do documento (seções 2.3 e
- * 2.9). Chamar dentro da transação de `saveContent` (B2), com a lista de `blockId`s que o
- * documento novo contém; lista vazia significa que a página não tem mais banco de dados.
- *
- * O 4º parâmetro é o banco porque a função é livre — quem chama já tem `core.db` na
- * transação. Nada aqui passa pelo `activity_log` (2.8).
- */
 export function softDeleteMissingBlocks(
   ctx: Ctx,
   pageId: string,
@@ -720,7 +630,6 @@ export function createNoteDatabasesService(core: NoteDatabasesCore): NoteDatabas
           .run();
       });
 
-      // Campo que saiu do `PUT` some da lista, mas continua no banco para o job de 30 dias.
       for (const row of existing) {
         if (kept.has(row.key)) {
           continue;
@@ -799,8 +708,6 @@ export function createNoteDatabasesService(core: NoteDatabasesCore): NoteDatabas
       if (field === undefined) {
         throw new ValidationError('A nova ordem precisa listar todos os campos do bloco.');
       }
-      // A posição explícita acompanha o índice pedido; senão `orderedFieldInputs` manteria
-      // a ordem antiga, que é justamente o que este método está mudando.
       return { ...fieldInputOf(field), position: index };
     });
     return replaceFieldsOf(ctx, dataOwnerId, pageId, blockId, ordered);
@@ -916,7 +823,6 @@ export function createNoteDatabasesService(core: NoteDatabasesCore): NoteDatabas
           })
           .run();
 
-        // Inserir no meio desloca os demais; no fim, a ordem já está certa.
         if (insertAt < rows.length) {
           const orderedIds = rows.map((row) => row.id);
           orderedIds.splice(insertAt, 0, rowId);
@@ -978,7 +884,6 @@ export function createNoteDatabasesService(core: NoteDatabasesCore): NoteDatabas
           .set(softDelete(now))
           .where(and(eq(noteDbRows.userId, dataOwnerId), eq(noteDbRows.id, row.id)))
           .run();
-        // A ordem visível fica sem buraco; a linha excluída guarda a posição antiga.
         liveRows(db, dataOwnerId, pageId, blockId).forEach((item, index) => {
           if (item.position === index) {
             return;

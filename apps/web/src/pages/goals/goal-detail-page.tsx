@@ -65,18 +65,6 @@ import {
 } from './goal-status.tsx';
 import { undoGoalDeletion } from './goal-undo.ts';
 
-/**
- * Detalhe da meta (contrato da fase 4, seções 2.6, 4.1, 4.3, 7.1 e 7.5).
- *
- * A tela mostra o gráfico **real × ritmo ideal** (`LineChart`, reta tracejada), o percentual,
- * a projeção da data de chegada ("sem projeção" quando não há velocidade positiva), o status
- * e o corpo que depende do tipo: registros de progresso (`manual`), marcos (`milestones`) ou
- * concluir/reabrir (`boolean`). Meta de hábito aponta para o hábito e não aceita registro
- * manual; com o hábito removido, oferece "converter para manual" (4.3).
- *
- * Todos os números de progresso vêm prontos do servidor; a tela só formata (2.6).
- */
-
 const STATUS_HINTS = {
   on_track: 'goals.goals.detail.statusHint.on_track',
   behind: 'goals.goals.detail.statusHint.behind',
@@ -97,7 +85,6 @@ export function GoalDetailPage() {
   const progressQuery = useGoalProgress(goalId);
   const areas = useLifeAreas();
   const habits = useHabits(true);
-  // Contas só quando a meta lê a fonte `finance` (I3); nas outras, nada é buscado.
   const financeAccounts = useGoalFinanceAccounts(goalQuery.data?.source === 'finance');
   const archive = useArchiveGoal();
   const unarchive = useUnarchiveGoal();
@@ -176,7 +163,6 @@ export function GoalDetailPage() {
     });
   };
 
-  /** Converter para manual: o servidor grava o valor atual como primeiro registro (4.3). */
   const convertToManual = (item: Goal) => {
     update.mutate(
       {
@@ -252,10 +238,6 @@ export function GoalDetailPage() {
     goal.habitId === null
       ? null
       : ((habits.data?.items ?? []).find((item) => item.id === goal.habitId) ?? null);
-  /*
-   * Contas da meta financeira: a que foi apagada não vem na lista, mas continua no vínculo e
-   * aparece como "conta removida" — o aviso explica por que o valor pode ter mudado (2.7).
-   */
   const accountItems = financeAccounts.data?.items ?? [];
   const goalAccounts = goal.financeAccountIds.map((id) => ({
     id,
@@ -642,7 +624,6 @@ interface ProgressChartProps {
   readonly progress: GoalProgress;
 }
 
-/** Gráfico real × ritmo ideal com a tabela equivalente do próprio `LineChart` (7.2). */
 function ProgressChart({ goal, progress }: ProgressChartProps) {
   const t = useT();
   const unit = goal.unit;

@@ -1,15 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { formatBrlInput, parseBrl } from './money-input.ts';
 
-/*
- * Conversão de texto em reais para centavos (contrato da fase 5, seção 2.1).
- *
- * O front tem um `parseBrl` só, porque o do domínio não entra no pacote do navegador. A
- * tabela cobre o que os formulários usam: vírgula decimal, milhar com ponto, `R$`, sinal para
- * saldo e ajuste, zero recusado no lançamento e aceito no saldo, e o teto de R$ 999.999.999,99.
- * Ponto como decimal é recusado de propósito: `45.90` não vira `45,90`.
- */
-
 describe('parseBrl', () => {
   it.each([
     ['45,90', 4_590],

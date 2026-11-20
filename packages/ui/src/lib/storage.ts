@@ -12,7 +12,5 @@ export function readStored(key: string): string | null {
 export function writeStored(key: string, value: string): void {
   try {
     window.localStorage.setItem(key, value);
-  } catch {
-    // Sem armazenamento: a preferência vale só para esta sessão.
-  }
+  } catch {}
 }

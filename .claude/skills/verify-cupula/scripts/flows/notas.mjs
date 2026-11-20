@@ -1,7 +1,3 @@
-/**
- * Anotações: cria uma nota pela tela, digita no editor, espera o autosave de verdade (lendo o
- * documento pela API) e prova a persistência recarregando a página e voltando pela lista.
- */
 import { expect } from '@playwright/test';
 import path from 'node:path';
 import { apiExpect, capture, ensureVault, findItemBy, saveApi } from './common.mjs';
@@ -33,7 +29,6 @@ export async function run({ page, state, runId }) {
   await expect(editor).toContainText(marker);
   artifacts.push(...(await capture(page, flowDir, '02-nota-preenchida')));
 
-  // Persistência medida no documento salvo (o mesmo que a tela lê), não por tempo fixo.
   let pageId = null;
   let detail = null;
   await expect
@@ -60,13 +55,11 @@ export async function run({ page, state, runId }) {
     saveApi(flowDir, '02-api-page-detail', `GET /api/v1/pages/${String(pageId)}`, saved),
   );
 
-  // Prova de persistência: recarregar não pode depender de estado em memória.
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.getByLabel('Título da nota')).toHaveValue(title);
   await expect(page.getByRole('textbox', { name: title })).toContainText(marker);
   artifacts.push(...(await capture(page, flowDir, '03-depois-de-recarregar')));
 
-  // Segunda visão do mesmo dado: a nota aparece em Recentes na área.
   await page.goto(`${state.url}/anotacoes`, { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('region', { name: 'Recentes' })).toContainText(title);
   artifacts.push(...(await capture(page, flowDir, '04-recentes')));

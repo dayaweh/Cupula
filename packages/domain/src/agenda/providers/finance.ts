@@ -13,32 +13,6 @@ import { userTimeZone } from '../../services/settings.ts';
 import type { AgendaBudget, AgendaProvider, AgendaRange } from '../registry.ts';
 import { compareAgendaOccurrences } from '../registry.ts';
 
-/**
- * Provedor de vencimentos do feed (contrato da fase 5, seção 2.5 e I1).
- *
- * Três origens, todas de dia inteiro e com `kind: 'bill'`:
- *
- * 1. **Ocorrência virtual** de recorrência ativa dentro da janela: aparece no calendário
- *    antes de existir como linha, para o dono ver o aluguel ou o salário antes do dia;
- * 2. **Lançamento previsto** (`planned`), materializado pelo job ou agendado à mão;
- * 3. **Vencimento de fatura** de cartão com saldo a pagar (total maior que zero e ainda não
- *    coberto pelos pagamentos).
- *
- * A ocorrência já materializada **não** aparece duas vezes: o par
- * `(recurrence_id, occurrence_day)` existente exclui a virtual, e o lançamento previsto entra
- * pela origem 2. Ocorrência efetivada não é conta a pagar e some do feed. A janela e o
- * orçamento são os do serviço: no máximo 400 itens da fonte, 1 500 candidatos agregados
- * (SEG-2-01), e a varredura de recorrências consome a fatia de trabalho da fonte.
- *
- * O valor da fatura é o que **falta pagar**: o total líquido do mês (compras menos estornos
- * lançados como receita no cartão, com piso zero — 2.4 e REV-5-22) menos os pagamentos já
- * efetivados. Fatura coberta por inteiro não vira item.
- *
- * Transferência e ajuste não viram conta a pagar: o contrato do `meta` só conhece receita e
- * despesa (`kind`). Nenhum texto do usuário vai para log — só o id da recorrência.
- */
-
-/** A fonte veste a área das Finanças (sálvia): `green` na paleta do calendário. */
 const FINANCE_PALETTE = 'green' as const;
 const FINANCE_ICON = 'wallet' as const;
 
@@ -77,7 +51,6 @@ function occurrenceItem(input: {
   };
 }
 
-/** Título da fatura: nome do cartão, sem repetir dado que não está na linha. */
 function statementTitle(card: FinanceAccountRow): string {
   return `Fatura · ${card.name}`;
 }
@@ -96,7 +69,6 @@ export function createFinanceProvider(core: Core): AgendaProvider {
         return [];
       }
       const timeZone = userTimeZone(db, ctx.userId);
-      // `range.to` é exclusivo: o último dia coberto é o dia anterior ao instante final.
       const firstDay = formatDay(range.from, timeZone);
       const lastDay = formatDay(range.to - 1, timeZone);
       const today = formatDay(ctx.now(), timeZone);
@@ -109,9 +81,6 @@ export function createFinanceProvider(core: Core): AgendaProvider {
         result.push(item);
       };
 
-      /* -------------------------------------------------------------------------------------
-       * 1. Ocorrências virtuais das recorrências na janela
-       * ----------------------------------------------------------------------------------- */
       const recurrences = db
         .select()
         .from(financeRecurrences)
@@ -120,8 +89,6 @@ export function createFinanceProvider(core: Core): AgendaProvider {
         .limit(LIMITS.financeRecurrences)
         .all();
 
-      // Ocorrências já materializadas na janela, numa consulta só, para a virtual não
-      // duplicar o lançamento que já existe.
       const materialized = new Set<string>();
       if (recurrences.length > 0) {
         const linked = db
@@ -190,7 +157,6 @@ export function createFinanceProvider(core: Core): AgendaProvider {
           if (!(error instanceof ValidationError)) {
             throw error;
           }
-          // Regra antiga fora da gramática não derruba o feed; o log leva só o id.
           core.logger.warn('Recorrência com regra inválida; vencimentos não gerados.', {
             provider: 'finance',
             recurrenceId: row.id,
@@ -222,9 +188,6 @@ export function createFinanceProvider(core: Core): AgendaProvider {
         }
       }
 
-      /* -------------------------------------------------------------------------------------
-       * 2. Lançamentos previstos na janela
-       * ----------------------------------------------------------------------------------- */
       if (result.length <= budget.limit) {
         const planned = db
           .select()
@@ -267,9 +230,6 @@ export function createFinanceProvider(core: Core): AgendaProvider {
         }
       }
 
-      /* -------------------------------------------------------------------------------------
-       * 3. Vencimento de fatura de cartão com valor a pagar
-       * ----------------------------------------------------------------------------------- */
       if (result.length <= budget.limit) {
         const cards = db
           .select()
@@ -329,9 +289,6 @@ export function createFinanceProvider(core: Core): AgendaProvider {
             .all();
           const totals = new Map<string, number>();
           for (const row of movements) {
-            // Total **líquido** da fatura: o estorno (receita no cartão) abate as compras do
-            // mês dele, com o mesmo sinal da dívida, e nunca deixa a fatura negativa
-            // (2.4, REV-5-22). É a regra do total da fatura em `finance-transactions.ts`.
             totals.set(`${row.accountId}|${row.month}`, Math.max(0, row.total));
           }
           const paidTotals = new Map<string, number>();
@@ -354,7 +311,6 @@ export function createFinanceProvider(core: Core): AgendaProvider {
               if (dates.dueDate < firstDay || dates.dueDate > lastDay) {
                 continue;
               }
-              // Estado coerente com a leitura da fatura: paga não vira conta a pagar.
               const state = statementState({
                 totalCents: total,
                 paidCents: paid,
@@ -390,7 +346,6 @@ export function createFinanceProvider(core: Core): AgendaProvider {
         }
       }
 
-      // A varredura é por origem; a grade é por início. Ordena antes de cortar (2.7).
       result.sort(compareAgendaOccurrences);
       return result.slice(0, budget.limit + 1);
     },

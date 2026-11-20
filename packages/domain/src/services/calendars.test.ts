@@ -17,12 +17,6 @@ import type { ActivityService } from './activity.ts';
 import { CALENDAR_ORDER_TYPE, calendarOrderUndo, createCalendarsService } from './calendars.ts';
 import type { CalendarsService } from './calendars.ts';
 
-/**
- * `CalendarsService` (contrato da fase 2, tarefa B1 e seções 2.3, 2.8, 4.2 e 6.6): CRUD
- * com teto de 20, padrão único, exclusão só de calendário vazio, reordenação com desfazer
- * e isolamento por usuário.
- */
-
 const LIST = { limit: 100 } as const;
 const TIME_ZONE = 'America/Sao_Paulo';
 
@@ -83,8 +77,6 @@ describe('calendários', () => {
       .items.filter((entry) => entry.action === 'create');
     expect(created.map((entry) => entry.entityId)).toEqual([items[0]?.id]);
 
-    // Sem calendário, a leitura devolve lista vazia e **não** grava nada: garantir o padrão
-    // é trabalho da abertura do cofre (SEG-2-10), não de um GET.
     handle.db
       .update(calendars)
       .set({ deletedAt: env.clock.now() })
@@ -108,7 +100,6 @@ describe('calendários', () => {
       origin: 'local',
       googleCalendarId: null,
     });
-    // Idempotente: o segundo uso devolve o mesmo calendário, sem criar outro.
     expect(service.ensureDefault(ctx).id).toBe(personal.id);
     expect(service.list(ctx).items).toHaveLength(1);
 
@@ -119,14 +110,12 @@ describe('calendários', () => {
       ['Trabalho', 1, true],
     ]);
 
-    // Desmarcar o padrão não promove outro automaticamente.
     service.update(ctx, work.id, { isDefault: false });
     expect(service.list(ctx).items.every((item) => !item.isDefault)).toBe(true);
 
     const visible = service.update(ctx, work.id, { isVisible: false, name: 'Trabalho 2027' });
     expect(visible).toMatchObject({ name: 'Trabalho 2027', isVisible: false });
 
-    // Nome vazio ou com caractere de controle é recusado mesmo vindo direto do serviço.
     expect(() => service.create(ctx, { name: '   ', palette: 'blue' })).toThrow(ValidationError);
     expect(() => service.update(ctx, work.id, { name: 'linha\nquebrada' })).toThrow(
       ValidationError,
@@ -134,7 +123,6 @@ describe('calendários', () => {
   });
 
   it('recusa o 21º calendário (teto de 20, seção 6.4)', () => {
-    // O cofre já nasce com "Pessoal" (REV-2-02); cabem mais 19.
     for (let index = 0; index < LIMITS.calendars - 1; index += 1) {
       service.create(ctx, { name: `Agenda ${String(index)}`, palette: 'teal' });
     }
@@ -170,7 +158,6 @@ describe('calendários', () => {
   });
 
   it('reordena só com o conjunto completo, cada calendário uma vez, e desfaz', () => {
-    // O "Pessoal" da abertura do cofre entra na ordem como qualquer outro (REV-2-02).
     const personal = service.ensureDefault(ctx);
     const first = service.create(ctx, { name: 'A', palette: 'blue' });
     const second = service.create(ctx, { name: 'B', palette: 'amber' });
@@ -186,7 +173,6 @@ describe('calendários', () => {
       [second.id, 3],
     ]);
 
-    // Conjunto diferente é `400`, não uma reordenação parcial.
     expect(() => service.reorder(ctx, { ids: [third.id, first.id] })).toThrow(ValidationError);
     expect(() => service.reorder(ctx, { ids: [third.id, first.id, first.id] })).toThrow(
       ValidationError,
@@ -238,7 +224,6 @@ describe('calendários', () => {
       ValidationError,
     );
 
-    // O dono continua vendo o que é dele.
     expect(service.list(otherUserCtx(otherUserId)).items.map((item) => item.id)).toEqual([
       otherCalendarId,
     ]);

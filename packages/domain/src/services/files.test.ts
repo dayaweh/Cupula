@@ -63,7 +63,6 @@ const SVG = Buffer.from(
 );
 const GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
 
-/** JPEG 3×2 montado só com os marcadores que `image-size` lê (SOI, APP0, SOF0, EOI). */
 const JPEG = Buffer.from([
   0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01,
   0x00, 0x01, 0x00, 0x00, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x00, 0x02, 0x00, 0x03, 0x03, 0x01, 0x22,
@@ -84,7 +83,6 @@ function box(type: string, payload: Buffer): Buffer {
   return buffer;
 }
 
-/** WebP VP8X 7×5, com só o cabeçalho. */
 const WEBP = Buffer.alloc(30);
 WEBP.write('RIFF', 0, 'latin1');
 WEBP.writeUInt32LE(22, 4);
@@ -95,7 +93,6 @@ WEBP[20] = 0;
 WEBP.writeUIntLE(7 - 1, 24, 3);
 WEBP.writeUIntLE(5 - 1, 27, 3);
 
-/** AVIF 320×200: ftyp + meta/iprp/ipco/ispe, que é o caminho lido pelo `image-size`. */
 const AVIF = Buffer.concat([
   box(
     'ftyp',
@@ -115,7 +112,6 @@ const AVIF = Buffer.concat([
   ),
 ]);
 
-/** PNG de 10 000×5 000 = 50 MP: só a assinatura e o IHDR, o bastante para a recusa. */
 const BIG_PNG = Buffer.alloc(24);
 Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(BIG_PNG, 0);
 BIG_PNG.writeUInt32BE(13, 8);
@@ -182,7 +178,6 @@ function insertPage(db: DatabaseHandle['db'], id: string, options: PageInsertOpt
     .run();
 }
 
-/** Blob no disco sem linha em `files`, como o de um upload interrompido. */
 function writeOrphanBlob(): string {
   const key = newId();
   const target = blobPath(key);
@@ -293,7 +288,6 @@ describe('nomes hostis', () => {
       expect(meta.originalName.length).toBeLessThanOrEqual(512);
       expect(meta.originalName).not.toMatch(/\p{Cc}/u);
     }
-    // O nome nunca chega ao disco: lá só existem ids.
     const onDisk = readdirSync(path.join(env.dataDir, 'files'), { recursive: true }).map(String);
     expect(onDisk.every((entry) => /^[0-9a-f]{2}([/\\][0-9a-f-]{36})?$/.test(entry))).toBe(true);
   });
@@ -331,7 +325,6 @@ describe('armazenamento', () => {
     const blob = readFileSync(blobPath(meta.id));
     expect(blob.includes(marker)).toBe(false);
     expect(blob.includes('segredo.txt')).toBe(false);
-    // versão(1) + iv(12) + tag(16) + conteúdo cifrado.
     expect(blob.length).toBe(bytes.length + 29);
   });
 
@@ -389,7 +382,6 @@ describe('armazenamento', () => {
     const text = await files.upload(ctx, { bytes: Buffer.from(marker), originalName: 'a.txt' });
     const textEntry = activity.list(ctx, { limit: 10, entityId: text.id }).items[0];
     expect(JSON.stringify(textEntry)).not.toContain(marker);
-    // Sem o texto no retrato, o desfazer do upload não é oferecido (o binário continua).
     expect(textEntry?.undoable).toBe(false);
     expect(() => activity.undo(ctx, textEntry?.id ?? '')).toThrow(ValidationError);
   });
@@ -410,7 +402,6 @@ describe('armazenamento', () => {
     expect(entry?.before?.['extractedTextSha256']).toMatch(/^[0-9a-f]{64}$/);
     expect(entry?.before?.['extractedTextBytes']).toBeGreaterThan(0);
 
-    // O desfazer da exclusão não precisa do texto: só de `deletedAt`.
     activity.undo(ctx, entry?.id ?? '');
     await expect(files.getContent(ctx, meta.id)).resolves.toBeDefined();
     expect((await files.getContent(ctx, meta.id)).bytes.toString()).toContain(marker);
@@ -625,7 +616,6 @@ describe('limite de anexos por nota', () => {
   });
 });
 
-/** Cria uma conta e um lançamento do dono do cofre; devolve o id do lançamento. */
 function insertFinanceTransaction(): string {
   const { financeAccounts, financeCategories, financeTransactions } = env.vault.services;
   const account = financeAccounts.create(ctx, {
@@ -738,13 +728,10 @@ describe('job files.orphans', () => {
     expect(result.removed).toBe(1);
     expect(existsSync(blobPath(oldOrphan))).toBe(false);
     expect(existsSync(blobPath(freshOrphan))).toBe(true);
-    // Linha em `files` recém-criada ainda está dentro da carência e protege o blob; a
-    // varredura de linhas órfãs só recolhe depois de 24 h (REV-1-16).
     expect(existsSync(blobPath(uploaded.id))).toBe(true);
   });
 
   it('recolhe linha de `files` sem referência viva depois da carência (REV-1-16)', async () => {
-    // Upload colado/arrastado que não terminou em bloco: linha e blob, nenhuma referência.
     const loose = await files.upload(ctx, { bytes: PNG, originalName: 'solto.png' });
     env.clock.advance(25 * HOUR);
 
@@ -767,14 +754,12 @@ describe('job files.orphans', () => {
       pageId,
     });
 
-    // Dentro da carência: nada acontece, mesmo sem referência.
     const fresh = await files.upload(ctx, { bytes: PNG, originalName: 'nova.png' });
     expect((await files.purgeOrphans(ctx)).rows).toBe(0);
     expect(await fileRow(fresh.id)).toBeDefined();
 
     env.clock.advance(25 * HOUR);
     const result = await files.purgeOrphans(ctx);
-    // A nova também venceu, mas o arquivo com anexo vivo fica.
     expect(result.rows).toBe(1);
     expect(await fileRow(fresh.id)).toBeUndefined();
     expect(await fileRow(attached.id)).toBeDefined();
@@ -904,7 +889,6 @@ describe('job notes.purge_deleted', () => {
     const oldChild = newId();
     const recent = newId();
     const alive = newId();
-    // O pai vencido aparece antes do filho para a chave estrangeira valer.
     await withDb((db) => {
       insertPage(db, oldRoot, { deletedAt: now - NOTES_TRASH_RETENTION_MS - DAY });
       insertPage(db, oldChild, {

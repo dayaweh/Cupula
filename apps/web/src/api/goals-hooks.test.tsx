@@ -17,17 +17,6 @@ import {
 } from './goals-hooks.ts';
 import { habitsKeys } from './habits-hooks.ts';
 
-/*
- * Hooks de Metas (contrato da fase 4, seções 5.5 e I4).
- *
- * O que está em teste: as chaves de cache, a lista com progresso resumido, as invalidações
- * de lista/detalhe/progresso em toda escrita e o `409` de revisão como nas rotinas. A leitura
- * do hábito registrado invalidando `['goals']` está em `habits-hooks.test.tsx` (I4).
- *
- * QA-4-01: marco e check-in devolvem a **meta inteira**, e o detalhe do cache recebe a
- * resposta — antes o parse falhava depois do `200` e a tela ficava com o estado antigo.
- */
-
 const DAY = '2026-11-13';
 
 function setup() {

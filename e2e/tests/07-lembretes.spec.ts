@@ -22,13 +22,10 @@ test.describe('lembretes', () => {
     const title = page.getByLabel('O que lembrar');
     const when = page.getByLabel('Quando');
 
-    // O formulário recusa sem título e sem data.
     await page.getByRole('button', { name: 'Criar lembrete' }).click();
     await expect(page.getByText('Escreva o que você quer lembrar.')).toBeVisible();
     await expect(page.getByText('Escolha a data e a hora.')).toBeVisible();
 
-    // Datas próximas (10 e 20 minutos), antes de tudo o que está na lista: aparecem no topo
-    // mesmo com outros lembretes, e são concluídas antes de o agendador disparar.
     await title.fill(first);
     await when.fill(localDateTimeInput(10 * 60_000));
     await page.getByRole('button', { name: 'Criar lembrete' }).click();
@@ -40,14 +37,12 @@ test.describe('lembretes', () => {
     await page.getByRole('button', { name: 'Criar lembrete' }).click();
     await expect(card.getByText(second)).toBeVisible();
 
-    // Concluir tira o lembrete do cartão.
     await page.getByRole('button', { name: `Concluir: ${first}` }).click();
     await expect(card.getByText(first)).toBeHidden();
     await expect(card.getByText(second)).toBeVisible();
     await page.getByRole('button', { name: `Concluir: ${second}` }).click();
     await expect(card.getByText(second)).toBeHidden();
 
-    // Paginação: garante mais de uma página, sem depender do que outra execução deixou.
     const total = await countOpenReminders(page);
     const missing = Math.max(0, 21 - total);
     if (missing > 0) {
@@ -64,7 +59,6 @@ test.describe('lembretes', () => {
     const more = card.getByRole('button', { name: 'Ver mais' });
     await expect(more).toBeVisible();
 
-    // Cada clique carrega a próxima página até a lista terminar.
     for (let guard = 0; guard < 10 && (await more.isVisible()); guard += 1) {
       const before = await rows.count();
       await more.click();

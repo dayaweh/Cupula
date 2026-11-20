@@ -6,23 +6,6 @@ import { enumCheck, notDeletedSql } from './columns.ts';
 import { goals } from './goals.ts';
 import { pages } from './notes.ts';
 
-/**
- * Finanças (contrato da fase 5, seções 2.1 a 2.9 e 3.1). Só tabelas novas: a `0011` cria
- * estas tabelas e reconstrói `goals` para aceitar a fonte `finance` (3.2).
- *
- * Dinheiro é **inteiro em centavos** (2.1): nenhuma coluna monetária é `real`, e o teto de
- * módulo é conferido pelo banco. Os valores calculados (saldo, dívida, progresso, estado da
- * fatura) não têm coluna: são `SUM` na leitura (2.2, 2.4 e 2.6).
- *
- * O teto abaixo espelha `MONEY_MAX_CENTS` de `@cupula/contracts` (2.1); ele entra literal nos
- * `CHECK` porque DDL não aceita parâmetro. O pacote `db` não depende de `contracts`.
- */
-
-// ---------------------------------------------------------------------------------------
-// Listas fechadas (2.2 a 2.6)
-// ---------------------------------------------------------------------------------------
-
-/** Tipo da conta (2.2). */
 export const FINANCE_ACCOUNT_KINDS = [
   'checking',
   'savings',
@@ -32,15 +15,12 @@ export const FINANCE_ACCOUNT_KINDS = [
 ] as const;
 export type FinanceAccountKind = (typeof FINANCE_ACCOUNT_KINDS)[number];
 
-/** Categoria é de receita ou de despesa; não existe categoria neutra (2.3). */
 export const FINANCE_CATEGORY_KINDS = ['income', 'expense'] as const;
 export type FinanceCategoryKind = (typeof FINANCE_CATEGORY_KINDS)[number];
 
-/** Tipo do lançamento (2.3): transferência é uma linha só, com origem e destino. */
 export const FINANCE_TRANSACTION_KINDS = ['income', 'expense', 'transfer', 'adjustment'] as const;
 export type FinanceTransactionKind = (typeof FINANCE_TRANSACTION_KINDS)[number];
 
-/** Forma de pagamento, opcional (2.3). */
 export const FINANCE_PAYMENT_METHODS = [
   'pix',
   'debit',
@@ -52,28 +32,19 @@ export const FINANCE_PAYMENT_METHODS = [
 ] as const;
 export type FinancePaymentMethod = (typeof FINANCE_PAYMENT_METHODS)[number];
 
-/** Efetivado entra no saldo; previsto só na projeção (2.3 e 2.5). */
 export const FINANCE_STATUSES = ['cleared', 'planned'] as const;
 export type FinanceStatus = (typeof FINANCE_STATUSES)[number];
 
-/** Formato do extrato importado; o arquivo em si não é guardado (2.9). */
 export const FINANCE_IMPORT_FORMATS = ['csv', 'ofx'] as const;
 export type FinanceImportFormat = (typeof FINANCE_IMPORT_FORMATS)[number];
 
-/** Limiares de aviso do orçamento, no máximo um por categoria, mês e limiar (2.6). */
 export const FINANCE_BUDGET_THRESHOLDS = [80, 100] as const;
 export type FinanceBudgetThreshold = (typeof FINANCE_BUDGET_THRESHOLDS)[number];
 
-/** Parcelas: até 48, e o índice nunca passa da contagem (2.4). */
 export const FINANCE_INSTALLMENTS_MAX = 48;
 
-/** Aviso antes do vencimento da recorrência: 0 a 30 dias (2.5). */
 export const FINANCE_REMIND_DAYS_MAX = 30;
 
-/**
- * Mapeamento do extrato CSV lembrado por conta (2.9). O schema fechado e as regras cruzadas
- * vivem em `@cupula/contracts`; aqui só o formato do JSON gravado.
- */
 export interface FinanceCsvMappingJson {
   readonly separator: ',' | ';' | '\t';
   readonly decimal: 'comma' | 'dot';
@@ -86,12 +57,6 @@ export interface FinanceCsvMappingJson {
   readonly creditColumn?: number | null;
 }
 
-/**
- * Conta ou carteira (2.2). `opening_balance_cents` pode ser negativo (e é, no cartão);
- * `closing_day`/`due_day`/`credit_limit_cents` só existem em `credit_card` — a coerência
- * entre `kind` e essas colunas fica no serviço, como nas demais tabelas com invariantes
- * entre colunas. Arquivar (`archived_at`) some das listas sem perder histórico.
- */
 export const financeAccounts = sqliteTable(
   'finance_accounts',
   {
@@ -102,12 +67,9 @@ export const financeAccounts = sqliteTable(
     openingDay: text('opening_day').notNull(),
     color: text('color').notNull(),
     icon: text('icon'),
-    // Só cartão: dia do fechamento e do vencimento, 1 a 28 (2.4).
     closingDay: integer('closing_day'),
     dueDay: integer('due_day'),
-    // Só cartão: limite opcional; nulo = sem limite (2.4).
     creditLimitCents: integer('credit_limit_cents'),
-    // Mapeamento do último extrato CSV, validado pelo contrato (2.9).
     csvMapping: text('csv_mapping', { mode: 'json' }).$type<FinanceCsvMappingJson>(),
     archivedAt: integer('archived_at'),
     pageId: text('page_id').references(() => pages.id),
@@ -135,10 +97,6 @@ export const financeAccounts = sqliteTable(
   ],
 );
 
-/**
- * Categoria de receita ou de despesa, com um nível de subcategoria (2.3). A profundidade de
- * um nível é conferida no serviço: o banco não distingue pai de avô numa auto-referência.
- */
 export const financeCategories = sqliteTable(
   'finance_categories',
   {
@@ -156,12 +114,6 @@ export const financeCategories = sqliteTable(
   ],
 );
 
-/**
- * Recorrência (2.5): o modelo do lançamento sem `day`, a regra RRULE da fase 2 e o aviso
- * antes do vencimento. `exceptions` guarda os dias pulados (JSON validado, até 500) e
- * `paused_at` pausa sem apagar. A ocorrência é virtual até o dia dela; materializar grava o
- * lançamento com `recurrence_id` e `occurrence_day`, e o único parcial torna isso idempotente.
- */
 export const financeRecurrences = sqliteTable(
   'finance_recurrences',
   {
@@ -217,10 +169,6 @@ export const financeRecurrences = sqliteTable(
   ],
 );
 
-/**
- * Lote de importação confirmado (2.9). É ele que o desfazer apaga inteiro; o arquivo não é
- * guardado em lugar nenhum, só o nome seguro (sem caminho) e as contagens.
- */
 export const financeImportBatches = sqliteTable(
   'finance_import_batches',
   {
@@ -246,13 +194,6 @@ export const financeImportBatches = sqliteTable(
   ],
 );
 
-/**
- * Lançamento (2.3): receita, despesa, transferência ou ajuste. O valor é positivo em tudo
- * menos `adjustment`, que tem sinal e nunca é zero (2.1). `statement_month` (`AAAA-MM`) é a
- * fatura da compra no cartão e o mês pago na transferência da fatura, gravado na escrita (2.4).
- * Os únicos parciais garantem a materialização idempotente da recorrência (R4) e a importação
- * sem duplicar o `FITID` do OFX (2.9).
- */
 export const financeTransactions = sqliteTable(
   'finance_transactions',
   {
@@ -263,38 +204,30 @@ export const financeTransactions = sqliteTable(
     accountId: text('account_id')
       .notNull()
       .references(() => financeAccounts.id),
-    // Destino da transferência: sempre diferente da origem.
     transferAccountId: text('transfer_account_id').references(() => financeAccounts.id),
     categoryId: text('category_id').references(() => financeCategories.id),
     description: text('description').notNull(),
     note: text('note'),
     paymentMethod: text('payment_method', { enum: FINANCE_PAYMENT_METHODS }),
     status: text('status', { enum: FINANCE_STATUSES }).notNull(),
-    // Fatura (`AAAA-MM`), calculada pelo domínio na escrita (2.4).
     statementMonth: text('statement_month'),
     installmentGroupId: text('installment_group_id'),
     installmentIndex: integer('installment_index'),
     installmentCount: integer('installment_count'),
-    // Ocorrência de recorrência materializada: o par é único (2.5).
     recurrenceId: text('recurrence_id').references(() => financeRecurrences.id),
     occurrenceDay: text('occurrence_day'),
     importBatchId: text('import_batch_id').references(() => financeImportBatches.id),
-    // `FITID` do OFX; no CSV fica nulo (2.9).
     externalId: text('external_id'),
     autoClear: integer('auto_clear', { mode: 'boolean' }).notNull().default(false),
     pageId: text('page_id').references(() => pages.id),
     revision: integer('revision').notNull().default(1),
   },
   (t) => [
-    // Leituras de saldo e extrato por conta, dia (2.2 e 6.4).
     index('finance_transactions_account_idx').on(t.userId, t.accountId, t.day).where(notDeletedSql),
     index('finance_transactions_transfer_idx')
       .on(t.userId, t.transferAccountId, t.day)
       .where(notDeletedSql),
     index('finance_transactions_day_idx').on(t.userId, t.day).where(notDeletedSql),
-    // Lista em janela grande (5.1 das medições): um índice só, que cobre os totais do filtro
-    // (receita e despesa saem do próprio índice) e serve a ordem da página (`day desc,
-    // created_at desc, id desc`), que o SQLite percorre ao contrário sem B-tree temporário.
     index('finance_transactions_list_idx')
       .on(
         t.userId,
@@ -317,13 +250,11 @@ export const financeTransactions = sqliteTable(
     index('finance_transactions_installment_idx')
       .on(t.userId, t.installmentGroupId)
       .where(notDeletedSql),
-    // R4: uma linha por ocorrência de recorrência, mesmo com o job rodando duas vezes.
     uniqueIndex('finance_transactions_recurrence_uq')
       .on(t.recurrenceId, t.occurrenceDay)
       .where(
         sql`"recurrence_id" is not null and "occurrence_day" is not null and "deleted_at" is null`,
       ),
-    // 2.9: o mesmo `FITID` não entra duas vezes na mesma conta.
     uniqueIndex('finance_transactions_external_uq')
       .on(t.accountId, t.externalId)
       .where(sql`"external_id" is not null and "deleted_at" is null`),
@@ -355,11 +286,6 @@ export const financeTransactions = sqliteTable(
   ],
 );
 
-/**
- * Orçamento por categoria de despesa (2.6): `month` nulo é o valor padrão que vale de
- * `start_month` em diante e `month` preenchido é o ajuste daquele mês. São dois únicos
- * parciais: um para o padrão (uma linha por categoria) e outro para o mês (uma por mês).
- */
 export const financeBudgets = sqliteTable(
   'finance_budgets',
   {
@@ -384,7 +310,6 @@ export const financeBudgets = sqliteTable(
   ],
 );
 
-/** Aviso de orçamento já enviado (2.6): um por categoria, mês e limiar, para não repetir. */
 export const financeBudgetAlerts = sqliteTable(
   'finance_budget_alerts',
   {
@@ -403,10 +328,6 @@ export const financeBudgetAlerts = sqliteTable(
   ],
 );
 
-/**
- * Contas ligadas a uma meta financeira (2.7): uma meta pode somar várias contas, e apagar ou
- * arquivar uma conta ligada é avisado na meta, como "hábito removido" na fase 4.
- */
 export const goalFinanceAccounts = sqliteTable(
   'goal_finance_accounts',
   {
@@ -422,7 +343,6 @@ export const goalFinanceAccounts = sqliteTable(
     uniqueIndex('goal_finance_accounts_uq')
       .on(t.userId, t.goalId, t.accountId)
       .where(notDeletedSql),
-    // I3: achar as metas afetadas por um lançamento numa conta.
     index('goal_finance_accounts_account_idx').on(t.userId, t.accountId).where(notDeletedSql),
   ],
 );

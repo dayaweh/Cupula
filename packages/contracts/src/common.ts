@@ -1,9 +1,5 @@
 import { z } from 'zod';
 
-/**
- * Limites de tamanho compartilhados pelos schemas. Os valores da fase 2 são os da
- * seção 6.4 do contrato; os da fase 0/1 continuam iguais.
- */
 export const LIMITS = Object.freeze({
   name: 120,
   title: 300,
@@ -39,7 +35,6 @@ export const LIMITS = Object.freeze({
   graphNodes: 500,
   graphEdges: 2_000,
 
-  // Fase 2 — calendário, tarefas e rotinas (seção 6.4).
   /** Nome de calendário local. */
   calendarName: 60,
   /** Calendários por usuário; lista curta, sem paginação. */
@@ -99,7 +94,6 @@ export const LIMITS = Object.freeze({
   /** Corpo JSON aceito pelo middleware (fase 0). */
   jsonBodyBytes: 1_048_576,
 
-  // Fase 4 — metas, hábitos e Roda da Vida (contrato da fase 4, seção 6.3).
   /** Título de hábito, de meta e de marco. */
   habitTitle: 120,
   goalTitle: 120,
@@ -129,7 +123,6 @@ export const LIMITS = Object.freeze({
   /** Meses por leitura da Roda da Vida (6.3). */
   lifeWheelMonths: 24,
 
-  // Fase 5 — finanças (contrato da fase 5, seção 6.4).
   /** Contas por usuário; inclui as arquivadas (2.2). */
   financeAccounts: 50,
   /** Categorias por usuário, mães e filhas somadas (2.3). */
@@ -159,7 +152,6 @@ export const LIMITS = Object.freeze({
   /** Nota do lançamento (2.3); maior que a nota de meta e de check-in. */
   financeNote: 1_000,
 
-  // Fase 6 — projetos e cúpulas (contrato da fase 6, seção 5.7).
   /** Nome da cúpula, do projeto, da descrição curta e do status. */
   cupolaName: 80,
   projectName: 120,
@@ -186,18 +178,11 @@ export const WEEKDAY_MAX = 6;
 /** Tamanho padrão de página quando o cliente não informa `limit`. */
 export const DEFAULT_PAGE_SIZE = 50;
 
-// UUID em minúsculas: é a forma que o banco gera e a única que o armazenamento aceita.
 const ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export const idSchema = z.string().regex(ID_PATTERN, 'Identificador inválido.');
 export type Id = z.infer<typeof idSchema>;
 
-/**
- * `blockId` de um nó do documento não é id de entidade: o editor gera UUID v4
- * (`crypto.randomUUID`) e o banco, v7 (`newId`). A única regra comum é o UUID canônico em
- * minúsculas, de qualquer versão (SEG-1-05). Usar `idSchema` aqui recusaria todo bloco criado
- * pelo editor.
- */
 export const blockIdSchema = z.string().regex(ID_PATTERN, 'Identificador de bloco inválido.');
 export type BlockId = z.infer<typeof blockIdSchema>;
 
@@ -207,11 +192,6 @@ export type IdParams = z.infer<typeof idParamsSchema>;
 /** Instante em milissegundos UTC. O teto é o maior valor aceito por `Date`. */
 export const timestampSchema = z.int().min(0).max(8_640_000_000_000_000);
 
-/**
- * O mesmo instante vindo da query string (`URLSearchParams` entrega texto) ou de chamada
- * direta. É a variante de **entrada das rotas** de um schema de contrato: quem monta a rota
- * usa esta, e não um schema próprio, para a query nunca divergir do contrato (REV-2-13).
- */
 export const timestampQuerySchema = z.coerce.number().int().min(0).max(8_640_000_000_000_000);
 
 function isRealDay(value: string): boolean {
@@ -225,10 +205,6 @@ export const daySchema = z
   .regex(/^\d{4}-\d{2}-\d{2}$/, 'Data inválida: use AAAA-MM-DD.')
   .refine(isRealDay, 'Data inválida: esse dia não existe.');
 
-/**
- * Piso do dia de início de hábito e de meta (fase 4, SEG-4-01): sem ele, `0100-01-01` faria
- * sequência, recorde e a métrica `days` varrerem ~700 mil dias por chamada.
- */
 export const MIN_START_DAY = '2000-01-01';
 
 /**
@@ -250,9 +226,6 @@ export const timeOfDaySchema = z
  * só a dos canônicos do ICU do Node e recusava nomes IANA válidos e atuais que Firefox,
  * Safari e o Google mandam (`Asia/Kolkata`, `Europe/Kyiv`, `America/Argentina/Buenos_Aires`,
  * `Etc/UTC`); o `Intl` é o mesmo que formata as datas, então é ele quem decide.
- *
- * O domínio valida o mesmo nome pelo seu próprio módulo de tempo; aqui a cópia existe
- * só para o contrato recusar cedo, sem que `packages/contracts` importe `packages/domain`.
  */
 const TIME_ZONE_PATTERN = /^[A-Za-z][A-Za-z0-9_+\-/]{1,63}$/;
 
@@ -318,14 +291,6 @@ export interface Page<T> {
   nextCursor: string | null;
 }
 
-/**
- * Códigos fechados da integração com o Google que o envelope de erro também aceita (fase 3,
- * 5.1 e 6.7): a falha do Google responde `502` com o código da própria integração, e a tela
- * já traduz os treze. `GOOGLE_ERROR_CODES` nasce em `google.ts` (5.2); esta lista é o mínimo
- * para o envelope não depender dele (import cruzado entre `common.ts` e `google.ts`). O teste
- * de `apps/server/src/routes/google.test.ts` confere que todos os códigos do Google passam
- * por `errorEnvelopeSchema` — acrescentar um lá sem acrescentar aqui falha.
- */
 const GOOGLE_ENVELOPE_ERROR_CODES = [
   'not_configured',
   'insufficient_permissions',
@@ -376,7 +341,6 @@ export const ERROR_HTTP_STATUS: Readonly<Record<ErrorCode, number>> = Object.fre
   payload_too_large: 413,
   integrity_error: 500,
   internal_error: 500,
-  // Falha do Google: o contrato 5.1 fixa `502` para a integração fora do ar.
   not_configured: 502,
   insufficient_permissions: 502,
   quota: 502,

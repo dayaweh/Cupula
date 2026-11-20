@@ -19,14 +19,6 @@ import { useAdjustFinanceAccount } from '../../api/finance-hooks.ts';
 import { isFinanceDay, useTodayKey } from './finance-format.ts';
 import { formatBrlInput, parseBrl } from './money-input.ts';
 
-/**
- * "Atualizar saldo" de uma conta (contrato da fase 5, seção 2.2).
- *
- * Não é edição do saldo inicial: o servidor grava um lançamento de `adjustment` com a
- * diferença, que muda o saldo e o patrimônio mas não conta como receita nem despesa nos
- * painéis. O valor é digitado em reais e convertido pelo `parseBrl` único (2.1).
- */
-
 export interface AccountAdjustProps {
   readonly open: boolean;
   readonly account: FinanceAccount | null;

@@ -6,13 +6,6 @@ import { AppProviders } from '../../app.tsx';
 import { FakeApi } from '../../test/fake-api.ts';
 import RoutinesPage from './routines-page.tsx';
 
-/*
- * Tela de rotinas (2.5, 7.1, 7.2 e 7.5–7.7, E4): a lista do dia com os passos marcáveis,
- * a contagem do dia em `aria-live`, a lista completa com editar e excluir, os estados de
- * vazio, carregando e erro, o diálogo aberto por `?rotina=` e o teclado. Tudo contra a
- * fake-api, pelo mesmo caminho que o app usa.
- */
-
 function renderPage(api: FakeApi, path = '/calendario/rotinas') {
   const router = createMemoryRouter([{ path: '/calendario/rotinas', element: <RoutinesPage /> }], {
     initialEntries: [path],
@@ -37,7 +30,6 @@ describe('tela de rotinas: lista', () => {
     expect(await screen.findByRole('heading', { name: 'Hoje' })).toBeInTheDocument();
     expect(screen.getByText('0 de 2 passos hoje')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Todas as rotinas' })).toBeInTheDocument();
-    // Manhã aparece no cartão do dia e na lista completa; a pausada, só na lista.
     expect(await screen.findAllByRole('heading', { name: 'Manhã' })).toHaveLength(2);
     expect(screen.getAllByRole('heading', { name: 'Só domingo' })).toHaveLength(1);
     expect(screen.getAllByRole('heading', { name: 'Pausada' })).toHaveLength(1);
@@ -184,20 +176,17 @@ describe('tela de rotinas: chegada por link', () => {
 
   it('mostra o bloco do dia pedido em ?rotina=<id>&dia= e destaca a rotina', async () => {
     const api = new FakeApi().install();
-    // O fake nasce em 13/11/2026 (sexta); o link pede esse dia explicitamente.
     const routine = api.addRoutine('Manhã', { daysOfWeek: [5], steps: ['Água'] });
     api.addRoutine('Outra', { daysOfWeek: [5], steps: ['Nada'] });
 
     renderPage(api, `/calendario/rotinas?rotina=${routine.id}&dia=2026-11-13`);
 
-    // O editor abre a rotina do link (2.14) e o bloco do dia é o do dia pedido.
     const dialog = await screen.findByRole('dialog', { name: 'Editar rotina' });
     expect(within(dialog).getByLabelText('Nome')).toHaveValue('Manhã');
 
     expect(screen.getByText('Rotinas de sexta-feira, 13 de novembro de 2026')).toBeInTheDocument();
     expect(api.callsTo('GET', '/routines/today')[0]?.query.get('date')).toBe('2026-11-13');
 
-    // A rotina do link fica destacada no bloco do dia.
     const [linkedCard] = document.querySelectorAll<HTMLLIElement>('li[data-linked="true"]');
     expect(linkedCard).toBeDefined();
     if (linkedCard === undefined) return;

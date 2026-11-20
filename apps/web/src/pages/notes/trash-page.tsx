@@ -28,14 +28,6 @@ import { useDocumentTitle } from '../../shell/document-title.ts';
 import { LoadError, LoadingRows } from '../query-state.tsx';
 import { NotesShell } from './notes-shell.tsx';
 
-/**
- * Lixeira (contrato da fase 1, seções 2.9, 7.2, 7.3 e 9.5/E4).
- *
- * Lista o que está apagado, restaura, esvazia a lixeira e exclui uma nota de vez. Toda
- * exclusão definitiva pede confirmação e avisa que backups antigos ainda guardam cópia até
- * saírem da rotação de 14 dias (R10).
- */
-
 function TrashRow({
   page,
   busy,

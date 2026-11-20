@@ -15,14 +15,6 @@ import {
 } from './cupolas-hooks.ts';
 import { projectsKeys } from './projects-hooks.ts';
 
-/*
- * Hooks de Cúpulas (contrato da fase 6, seções 5.1 e 5.8).
- *
- * O que está em teste: as chaves, a cúpula pessoal na lista, os membros em leitura e a
- * invalidação. Criar/apagar cúpula mexe em `['projects']` e `['project-statuses']`; renomear
- * não mexe nos status.
- */
-
 function setup() {
   const api = new FakeApi().install();
   const client = new QueryClient({

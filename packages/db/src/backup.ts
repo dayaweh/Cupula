@@ -3,7 +3,6 @@ import { existsSync, renameSync, rmSync } from 'node:fs';
 import { DatabaseKeyError, openRawDatabase } from './open.ts';
 import type { DatabaseHandle } from './open.ts';
 
-/** O caminho de destino do backup já está ocupado. Nada é sobrescrito. */
 export class BackupDestinationExistsError extends Error {
   constructor() {
     super('O arquivo de destino do backup já existe; nenhum arquivo foi sobrescrito.');
@@ -32,8 +31,6 @@ export function backupDatabase(handle: DatabaseHandle, destPath: string): Promis
         throw new BackupDestinationExistsError();
       }
       handle.sqlite.prepare('VACUUM INTO ?').run(tempPath);
-      // Conferência repetida logo antes de renomear: `renameSync` substituiria um
-      // arquivo criado enquanto a cópia era gravada.
       if (existsSync(destPath)) {
         throw new BackupDestinationExistsError();
       }
@@ -61,7 +58,6 @@ function firstColumn(row: unknown): string {
   return '';
 }
 
-/** Abre a cópia somente para leitura e roda `PRAGMA integrity_check`. Não lança por arquivo ruim. */
 export function verifyDatabaseFile(path: string, key: Buffer): VerifyResult {
   let sqlite;
   try {

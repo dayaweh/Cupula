@@ -37,10 +37,8 @@ export interface ProgressProps
     Omit<ComponentProps<typeof ProgressPrimitive.Root>, 'value' | 'max'>,
     VariantProps<typeof trackVariants>,
     Pick<VariantProps<typeof indicatorVariants>, 'tone'> {
-  /** `null` = duração desconhecida (barra indeterminada). */
   value: number | null;
   max?: number;
-  /** Nome acessível: o que está progredindo. */
   label: string;
 }
 
@@ -94,7 +92,6 @@ export interface ProgressRingProps
   value: number;
   max?: number;
   label: string;
-  /** Conteúdo do centro (ex.: o percentual já formatado). */
   children?: ReactNode;
 }
 

@@ -4,7 +4,6 @@ import { daySchema, entityTypeSchema, LIMITS } from './common.ts';
 export const MAX_SEARCH_LIMIT = 50;
 const MAX_ENTITY_TYPES = 20;
 
-// Na query string os tipos chegam como `a,b`; em chamada direta, como lista.
 const entityTypesSchema = z
   .union([z.string().max(LIMITS.entityType * MAX_ENTITY_TYPES), z.array(z.string())])
   .transform((value) => (typeof value === 'string' ? value.split(',') : value))

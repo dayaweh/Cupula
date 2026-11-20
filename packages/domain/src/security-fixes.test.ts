@@ -1,4 +1,3 @@
-// Correções da auditoria da fase 0 (docs/seguranca/fase-0.md, "Correções aplicadas").
 import { existsSync, mkdirSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -99,9 +98,7 @@ describe('SEG-0-02 e SEG-0-10: trocar a pasta de backup exige a senha', () => {
       ForbiddenError,
     );
     expect(env.vault.services.settings.get(env.ctx).backup.dir).toBeNull();
-    // O resto das preferências não pede senha.
     env.vault.services.settings.patch(env.ctx, { theme: 'dark', backup: { keep: 3 } });
-    // Voltar ao padrão também é troca de destino.
     expect(() =>
       env.vault.services.settings.patch(env.ctx, { backup: { dir: null } }),
     ).not.toThrow();
@@ -124,7 +121,6 @@ describe('SEG-0-02 e SEG-0-10: trocar a pasta de backup exige a senha', () => {
       password: PASSWORD,
     });
     expect(saved.backup.dir).toBe(path.resolve(dir));
-    // Mesma pasta de novo: nada a confirmar.
     await env.vault.updateSettings(env.ctx, sessionId, { backup: { dir: saved.backup.dir } });
   });
 
@@ -138,7 +134,6 @@ describe('SEG-0-02 e SEG-0-10: trocar a pasta de backup exige a senha', () => {
         }),
       ).rejects.toThrow(ValidationError);
     }
-    // Sem nenhuma falha contada, a senha certa passa direto (sem espera do limite).
     await env.vault.confirmPassword(env.grant.sessionId, PASSWORD, 'r');
   });
 
@@ -271,7 +266,6 @@ describe('SEG-0-03: a limpeza só apaga pasta de backup de verdade', () => {
         handle.close();
       }
 
-      // Mantém 0: as três linhas passam do limite.
       const { removed } = await vault.services.backups.prune(ctx, 0);
       expect(removed).toBe(3);
       expect(existsSync(real.path)).toBe(false);
@@ -302,7 +296,6 @@ describe('SEG-0-05: requisição de fundo não renova a sessão', () => {
       env.clock.advance(step);
     }
     expect(env.vault.authenticate(env.grant.token, { activity: false }).locked).toBe(true);
-    // E continua bloqueada para uma requisição comum.
     expect(env.vault.authenticate(env.grant.token).locked).toBe(true);
   });
 
@@ -339,7 +332,6 @@ describe('SEG-0-09: falhas de autenticação vão para o log', () => {
         vault.changePassword(grant.sessionId, WRONG, 'outra senha comprida', 'r-change'),
       ).rejects.toThrow();
       await expect(vault.confirmPassword(grant.sessionId, WRONG, 'r-reauth')).rejects.toThrow();
-      // Quinta falha: abre a espera; a sexta é recusada pelo limite.
       await expect(vault.login(WRONG, { requestId: 'r-5' })).rejects.toThrow();
       await expect(vault.login(PASSWORD, { requestId: 'r-6' })).rejects.toMatchObject({
         code: 'rate_limited',

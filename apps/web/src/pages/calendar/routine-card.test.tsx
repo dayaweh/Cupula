@@ -7,20 +7,12 @@ import { AppProviders } from '../../app.tsx';
 import { FakeApi } from '../../test/fake-api.ts';
 import { RoutineCard, RoutineListRow } from './routine-card.tsx';
 
-/*
- * Cartões de rotina (2.5, 7.2, 7.5–7.7 e 9.5/E4): o dia com os passos marcáveis, a
- * contagem, o anúncio em `aria-live` e a linha de "Todas as rotinas". Tudo contra a
- * fake-api, porque a marcação é uma escrita de verdade (`POST /routines/:id/check`).
- */
-
-/** Sexta-feira, 13/11/2026: o "hoje" fixo da fake-api. */
 const DAY = '2026-11-13';
 
 function renderWithProviders(node: ReactNode, api: FakeApi) {
   return render(<AppProviders initialStatus={api.status()}>{node}</AppProviders>);
 }
 
-/** Estado do dia que o cartão recebe, vindo da rota que a tela usa. */
 async function dayStatusAt(index: number) {
   const day = await listRoutineDay(DAY);
   const status = day.items[index];
@@ -161,7 +153,6 @@ describe('linha de todas as rotinas', () => {
 
     render(<RoutineListRow routine={routine} onEdit={vi.fn()} onDelete={vi.fn()} />);
 
-    // O nome aparece no título e no selo "Pausada": os dois dizem a mesma coisa.
     expect(screen.getByRole('heading', { name: 'Pausada' })).toBeInTheDocument();
     expect(screen.getAllByText('Pausada')).toHaveLength(2);
     expect(screen.getByText('Sem lembrete')).toBeInTheDocument();

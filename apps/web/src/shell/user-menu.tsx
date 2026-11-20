@@ -9,7 +9,6 @@ import {
 import { CircleUserRound, Lock, LogOut } from 'lucide-react';
 import { useSessionActions } from './session-actions.ts';
 
-/** Menu da sessão no cabeçalho: bloquear agora e sair. */
 export function UserMenu() {
   const t = useT();
   const { lockNow, signOut } = useSessionActions();

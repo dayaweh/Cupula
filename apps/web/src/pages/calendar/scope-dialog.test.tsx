@@ -3,11 +3,6 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ScopeDialog } from './scope-dialog.tsx';
 
-/*
- * Três escopos de 2.10: a ocorrência, "este e os próximos" e a série inteira.
- * O padrão é "só este" — o menor estrago e o que o arrasto já assume.
- */
-
 const LABEL = 'quarta-feira, 18 de novembro de 2026, 10:00';
 
 describe('diálogo de escopo', () => {

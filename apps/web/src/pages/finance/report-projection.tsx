@@ -8,13 +8,6 @@ import { ReportPanel } from './report-panel.tsx';
 import { dayText, monthLabel, shiftMonth, useCurrentMonth } from './finance-format.ts';
 import { Amount, chartCurrency } from './overview-shared.tsx';
 
-/*
- * Painel "Projeção do mês" (contrato da fase 5, 2.8 e pergunta 8): o que já foi gasto, o que
- * está previsto (recorrências, parcelas e agendados) e a estimativa dos dias que faltam,
- * pela média dos últimos 3 meses. As três partes e o total vêm prontos do servidor; a tela
- * só as apresenta, com o saldo projetado do mês.
- */
-
 export function ReportProjection() {
   const t = useT();
   const thisMonth = useCurrentMonth();
@@ -23,8 +16,6 @@ export function ReportProjection() {
   const query = useMonthProjection(month);
   const projection = query.data;
   const label = monthLabel(month, t);
-  // Sem despesa (real, prevista ou estimada) não há barra para desenhar: o gráfico usa o
-  // vazio do cartão em vez de eixos "R$ 0,00 … R$ 0,01" (QA-5-07).
   const projectionHasData =
     projection !== undefined &&
     (projection.expenseCents !== 0 ||

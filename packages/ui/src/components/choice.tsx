@@ -139,7 +139,6 @@ const sliderVariants = cva(
 
 export interface SliderProps
   extends ComponentProps<typeof SliderPrimitive.Root>, VariantProps<typeof sliderVariants> {
-  /** Nome acessível de cada alça, na ordem dos valores. */
   thumbLabels: readonly string[];
 }
 

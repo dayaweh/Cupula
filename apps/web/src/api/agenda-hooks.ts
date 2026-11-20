@@ -42,25 +42,8 @@ import * as tasksApi from './tasks.ts';
 import type { EventListRequest } from './calendar.ts';
 import type { TaskListRequest } from './tasks.ts';
 
-/**
- * Hooks da agenda: feed, calendários, eventos, tarefas e rotinas (contrato da fase 2, 5.7).
- *
- * Regra de cache: não existe invalidação global. Cada mutação invalida só o que mudou:
- * - **mover um evento** invalida a janela visível (`['agenda', from, to]`) e o detalhe do evento
- *   (`['events', id]`), nada mais (5.7);
- * - **concluir uma tarefa** invalida as views de tarefa **e** a agenda do dia, porque a tarefa
- *   aparece nas duas (5.7);
- * - o feed é uma consulta infinita por janela: trocar de período mantém os itens anteriores na
- *   tela (`keepPreviousData`) enquanto o intervalo novo chega (7.5).
- *
- * Este arquivo é o único lugar com React: `calendar.ts`, `tasks.ts`, `routines.ts` e `agenda.ts`
- * são clientes puros.
- */
-
-/** Tamanho de página do feed e das listas por cursor; o teto do servidor é 100. */
 export const AGENDA_PAGE_SIZE = 100;
 
-/** Intervalo visível na grade, em milissegundos UTC. */
 export interface AgendaWindow {
   readonly from: number;
   readonly to: number;
@@ -68,30 +51,20 @@ export interface AgendaWindow {
 
 const FIRST_PAGE: string | undefined = undefined;
 
-/** Fontes na chave de cache: fora de ordem seria uma chave por permutação, então ordena. */
 function sourcesKey(sources: readonly AgendaSourceId[] | undefined): string | null {
   return sources === undefined || sources.length === 0 ? null : [...sources].sort().join(',');
 }
 
 export const agendaKeys = {
-  /** `['agenda', from, to, sources]`: uma chave por janela visível (5.7). */
   feed: (window: AgendaWindow, sources?: readonly AgendaSourceId[]) =>
     ['agenda', window.from, window.to, sourcesKey(sources)] as const,
-  /** Prefixo de todas as janelas carregadas. */
   feeds: ['agenda'] as const,
-  /** Fora do prefixo de feeds de propósito: a identidade das fontes quase nunca muda. */
   sources: ['agenda-sources'] as const,
   calendars: ['calendars'] as const,
-  /**
-   * `['events', id]`: detalhe da série, separado das listas. A regra de cache da 5.7 escreve
-   * `['event', id]`; vale a lista de chaves da mesma seção, que usa o plural como as listas.
-   */
   event: (id: string) => ['events', id] as const,
   eventList: (query: EventListRequest) =>
     ['events', 'list', query.from, query.to, query.calendarId ?? null] as const,
-  /** Prefixo de todas as listas de evento. */
   eventLists: ['events', 'list'] as const,
-  /** `['tasks', view, ...]`: uma chave por view e filtros (5.7). */
   tasks: (query: TaskListRequest) =>
     [
       'tasks',
@@ -103,19 +76,13 @@ export const agendaKeys = {
     ] as const,
   tasksToday: (date: string | null) => ['tasks', 'today-block', date] as const,
   task: (id: string) => ['tasks', 'item', id] as const,
-  /** Prefixo de tudo que é tarefa. */
   tasksAll: ['tasks'] as const,
-  /** `['routines']`: a lista curta com passos; o dia e o detalhe ficam abaixo dela (5.7). */
   routines: ['routines'] as const,
   routine: (id: string) => ['routines', id] as const,
   routineDay: (date: string | null) => ['routines', 'day', date] as const,
   routineDays: ['routines', 'day'] as const,
   activity: ['activity'] as const,
   search: ['search'] as const,
-  /**
-   * Prefixo de Projetos (fase 6, 5.8): a escrita de tarefa muda o progresso e os contadores
-   * do projeto, então invalida o quadro, a lista, o detalhe e a Agenda do projeto de uma vez.
-   */
   projects: ['projects'] as const,
 } as const;
 
@@ -123,35 +90,23 @@ function invalidate(client: QueryClient, keys: readonly QueryKey[]): Promise<unk
   return Promise.all(keys.map((queryKey) => client.invalidateQueries({ queryKey })));
 }
 
-/**
- * Janelas do feed afetadas por uma escrita: só a informada, ou todas as carregadas quando quem
- * chamou não sabe qual é (criar um evento pode cair fora da janela aberta).
- */
 function feedKeys(window: AgendaWindow | undefined): QueryKey[] {
   return window === undefined ? [agendaKeys.feeds] : [['agenda', window.from, window.to]];
 }
 
-/** As cinco views de tarefa e o bloco de Hoje, sem tocar no resto do cache. */
 function taskViewKeys(): QueryKey[] {
   return [...TASK_VIEWS.map((view): QueryKey => ['tasks', view]), ['tasks', 'today-block']];
 }
 
-/** Escritas de tarefa mexem nas listas e na agenda do dia (a tarefa aparece nas duas). */
 function taskWriteKeys(window: AgendaWindow | undefined, id?: string): QueryKey[] {
   return [
     ...taskViewKeys(),
     ...(id === undefined ? [] : [agendaKeys.task(id)]),
-    // O progresso e os contadores do projeto são derivados das tarefas (fase 6, 5.8).
     agendaKeys.projects,
     ...feedKeys(window),
   ];
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Feed e fontes (seção 5.1)
- * ---------------------------------------------------------------------------------------------- */
-
-/** Feed da janela visível: um item por ocorrência de evento, tarefa, rotina e lembrete. */
 export function useAgendaFeed(
   window: AgendaWindow,
   sources?: readonly AgendaSourceId[],
@@ -172,13 +127,11 @@ export function useAgendaFeed(
       ),
     initialPageParam: FIRST_PAGE,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
-    // A grade anterior fica na tela enquanto o período novo carrega (7.5).
     placeholderData: keepPreviousData,
     enabled: enabled && window.to > window.from,
   });
 }
 
-/** Identidade visual das fontes, para a legenda da grade e a barra lateral. */
 export function useAgendaSources() {
   return useQuery({
     queryKey: agendaKeys.sources,
@@ -187,24 +140,17 @@ export function useAgendaSources() {
   });
 }
 
-/** Todos os itens do feed de uma vez: atalho para a Início e a visão de agenda. */
 export function selectAgendaItems(data: { pages: readonly AgendaFeed[] } | undefined) {
   return data?.pages.flatMap((page) => page.items) ?? [];
 }
 
-/** Itens das listas de evento já carregadas, na ordem das páginas. */
 export function selectEventItems(data: { pages: readonly EventList[] } | undefined) {
   return data?.pages.flatMap((page) => page.items) ?? [];
 }
 
-/** Itens das listas de tarefa já carregadas, na ordem das páginas. */
 export function selectTaskItems(data: { pages: readonly TaskList[] } | undefined) {
   return data?.pages.flatMap((page) => page.items) ?? [];
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Calendários (seção 5.2)
- * ---------------------------------------------------------------------------------------------- */
 
 export function useCalendars() {
   return useQuery({
@@ -226,7 +172,6 @@ export interface UpdateCalendarVariables {
   readonly input: CalendarUpdateInput;
 }
 
-/** Cor e visibilidade mudam os chips da grade: as janelas do feed também são refeitas. */
 export function useUpdateCalendar() {
   const client = useQueryClient();
   return useMutation({
@@ -252,11 +197,6 @@ export function useReorderCalendars() {
   });
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Eventos (seção 5.2)
- * ---------------------------------------------------------------------------------------------- */
-
-/** `GET /events`: resumos da série por faixa, para a lista lateral e a busca de conflito. */
 export function useEvents(query: EventListRequest, enabled = true) {
   return useInfiniteQuery({
     queryKey: agendaKeys.eventList(query),
@@ -272,7 +212,6 @@ export function useEvents(query: EventListRequest, enabled = true) {
   });
 }
 
-/** Detalhe da série com as exceções da janela (ou de uma ocorrência só). */
 export function useEvent(id: string, options: calendarApi.GetEventOptions = {}) {
   return useQuery({
     queryKey: agendaKeys.event(id),
@@ -283,7 +222,6 @@ export function useEvent(id: string, options: calendarApi.GetEventOptions = {}) 
 
 export interface CreateEventVariables {
   readonly input: EventCreateInput;
-  /** Janela aberta na grade; sem ela, todas as janelas carregadas são refeitas. */
   readonly window?: AgendaWindow;
 }
 
@@ -307,10 +245,6 @@ export interface UpdateEventVariables {
   readonly window?: AgendaWindow;
 }
 
-/**
- * Editar a série. Em `scope=following` o servidor divide a série e devolve `split`: as duas
- * séries são refeitas, mais a janela visível.
- */
 export function useUpdateEvent() {
   const client = useQueryClient();
   return useMutation({
@@ -338,14 +272,9 @@ export function useUpdateEvent() {
 export interface MoveEventVariables {
   readonly id: string;
   readonly input: EventMoveInput;
-  /** Janela visível na grade: é a **única** janela refeita (5.7). */
   readonly window?: AgendaWindow;
 }
 
-/**
- * Arrastar ou redimensionar (2.8 e 5.7). Não há texto digitado a perder: o `409` sobe como
- * `EventConflictError` e o cache não é tocado, para a grade recarregar do servidor.
- */
 export function useMoveEvent() {
   const client = useQueryClient();
   return useMutation({
@@ -357,7 +286,6 @@ export function useMoveEvent() {
 
 export interface DuplicateEventVariables {
   readonly id: string;
-  /** Instante da ocorrência que vira evento único. */
   readonly occurrence: number;
   readonly window?: AgendaWindow;
 }
@@ -382,7 +310,6 @@ export interface DeleteEventVariables {
   readonly window?: AgendaWindow;
 }
 
-/** Apagar "só este", "este e os próximos" ou "todos" (2.10), com a janela refeita. */
 export function useDeleteEvent() {
   const client = useQueryClient();
   return useMutation({
@@ -401,7 +328,6 @@ export function useDeleteEvent() {
   });
 }
 
-/** Lembretes do evento (2.11): só o detalhe muda; a grade não mostra o aviso. */
 export function useSetEventReminders() {
   const client = useQueryClient();
   return useMutation({
@@ -411,7 +337,6 @@ export function useSetEventReminders() {
   });
 }
 
-/** Liga ou desliga a nota do evento (2.13). */
 export function useLinkEventPage() {
   const client = useQueryClient();
   return useMutation({
@@ -423,10 +348,6 @@ export function useLinkEventPage() {
     },
   });
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Tarefas (seção 5.3)
- * ---------------------------------------------------------------------------------------------- */
 
 export function useTasks(query: TaskListRequest, enabled = true) {
   return useInfiniteQuery({
@@ -440,7 +361,6 @@ export function useTasks(query: TaskListRequest, enabled = true) {
   });
 }
 
-/** Bloco "Hoje" da tela de tarefas e da Início: hoje e atrasadas em uma consulta. */
 export function useTodayTasks(date?: string) {
   return useQuery({
     queryKey: agendaKeys.tasksToday(date ?? null),
@@ -494,14 +414,9 @@ export function useUpdateTask() {
 export interface CompleteTaskVariables {
   readonly id: string;
   readonly input: TaskCompleteInput;
-  /** Agenda do dia aberta; a tarefa aparece nela **e** nas listas (5.7). */
   readonly window?: AgendaWindow;
 }
 
-/**
- * Concluir grava o histórico e, em tarefa recorrente, rola a data: a tarefa aparece na lista e
- * na agenda do dia, então as duas são refeitas.
- */
 export function useCompleteTask() {
   const client = useQueryClient();
   return useMutation({
@@ -532,7 +447,6 @@ export interface MoveTaskVariables {
   readonly window?: AgendaWindow;
 }
 
-/** Reordenar muda a posição dentro da lista: as views são refeitas, a agenda não. */
 export function useMoveTask() {
   const client = useQueryClient();
   return useMutation({
@@ -547,7 +461,6 @@ export function useMoveTask() {
   });
 }
 
-/** Liga ou desliga a nota da tarefa (2.13). */
 export function useLinkTaskPage() {
   const client = useQueryClient();
   return useMutation({
@@ -560,7 +473,6 @@ export function useLinkTaskPage() {
   });
 }
 
-/** Item de checklist da nota vira tarefa ligada a ela (2.13). */
 export function useCreateTaskFromChecklist() {
   const client = useQueryClient();
   return useMutation({
@@ -591,10 +503,6 @@ export function useDeleteTask() {
   });
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Rotinas (seção 5.4)
- * ---------------------------------------------------------------------------------------------- */
-
 export function useRoutines() {
   return useQuery({
     queryKey: agendaKeys.routines,
@@ -602,7 +510,6 @@ export function useRoutines() {
   });
 }
 
-/** As rotinas ativas de um dia com o estado dos passos (`total`, `checked`, `done`). */
 export function useRoutineDay(date?: string) {
   return useQuery({
     queryKey: agendaKeys.routineDay(date ?? null),
@@ -665,7 +572,6 @@ export interface ReplaceRoutineStepsVariables {
   readonly window?: AgendaWindow;
 }
 
-/** A lista completa de passos, na ordem final; o dia e a grade contam passos. */
 export function useReplaceRoutineSteps() {
   const client = useQueryClient();
   return useMutation({
@@ -689,10 +595,6 @@ export interface CheckRoutineStepVariables {
   readonly window?: AgendaWindow;
 }
 
-/**
- * Marcar um passo num dia: o dia é refeito e a grade do dia também, porque o item da rotina
- * mostra `checkedSteps`/`totalSteps`.
- */
 export function useCheckRoutineStep() {
   const client = useQueryClient();
   return useMutation({

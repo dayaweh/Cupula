@@ -4,15 +4,6 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { MonthView, monthDays } from './views/month-view.tsx';
 
-/*
- * Grade de mês (contrato da fase 2, seções 7.3, 7.5, 7.6 e 7.7).
- *
- * A grade vem do FullCalendar pelo adaptador; o que este teste protege é o que é nosso:
- * dia inteiro e item com hora aparecem juntos, a hora sai em pt-BR, o período é
- * anunciado no `aria-live`, os estados vazio/carregando/erro ficam dentro da grade e a
- * lista de 360 px (um dia por linha) é navegável por setas, Home e End.
- */
-
 const SP = 'America/Sao_Paulo';
 const CALENDAR_ID = '0199c0de-0000-7000-8000-0000000000aa';
 
@@ -68,8 +59,6 @@ const task: AgendaOccurrence = {
   meta: { status: 'open' },
 };
 
-// A rotina é bloco de horário (decisão 4 do dono, 2.5): entra na grade com hora, e não
-// como item solto do dia.
 const routine: AgendaOccurrence = {
   kind: 'routine',
   id: '0199c0de-0000-7000-8000-000000000014',
@@ -94,8 +83,6 @@ function dayButtons(container: HTMLElement): HTMLButtonElement[] {
 
 describe('grade de mês', () => {
   it('a hora do chip é a do fuso do usuário, com a marca do fuso de origem (QA-2-09)', () => {
-    // 09:00 em Lisboa (UTC+0 em novembro) são 06:00 em São Paulo: a hora mostrada é a mesma
-    // em que o bloco é posicionado, e o chip diz de onde ela vem.
     const lisbon: AgendaOccurrence = {
       ...event,
       id: '0199c0de-0000-7000-8000-000000000015',
@@ -112,8 +99,6 @@ describe('grade de mês', () => {
     );
     expect(chip?.textContent).toContain('06:00 Consulta · Lisbon');
     expect(chip?.textContent).not.toContain('09:00');
-    // QA-2-09: o nome lido acompanha o texto e a posição — hora do usuário com a marca do
-    // fuso do evento, sem a hora de parede de Lisboa solta.
     expect(chip?.getAttribute('aria-label')).toBe('06:00–07:00 (Europe/Lisbon), Consulta, evento');
   });
 
@@ -125,7 +110,6 @@ describe('grade de mês', () => {
     const texts = events.map((element) => element.textContent);
     expect(texts.some((text) => text.includes('09:00 Dentista'))).toBe(true);
     expect(texts.some((text) => text.includes('Viagem'))).toBe(true);
-    // As classes do adaptador são o gancho da identidade por fonte (7.4).
     expect(view.container.querySelector('.fc-agenda-item')).not.toBeNull();
     expect(view.container.querySelector('.fc-agenda-palette-blue')).not.toBeNull();
     expect(view.container.querySelector('.fc-agenda-palette-orange')).not.toBeNull();
@@ -138,7 +122,6 @@ describe('grade de mês', () => {
     expect(chip).not.toBeNull();
     expect(chip?.className).toContain('fc-agenda-palette-green');
     expect(chip?.textContent).toContain('07:00 Rotina da manhã');
-    // A fonte entra no resumo lido pelo leitor de tela (7.4/7.6).
     expect(view.container.querySelector('[aria-live="polite"]')?.textContent).toBe(
       'novembro de 2026: 1 rotina.',
     );
@@ -225,7 +208,6 @@ describe('grade de mês', () => {
     expect(Number(table?.getAttribute('aria-rowcount'))).toBeGreaterThan(0);
     expect(Number(table?.getAttribute('aria-colcount'))).toBeGreaterThanOrEqual(7);
 
-    // As células não têm setas no FullCalendar: o atalho para a agenda é o caminho declarado.
     expect(
       screen.getByRole('button', { name: 'Abrir a visão de agenda acessível' }),
     ).toBeInTheDocument();
@@ -245,7 +227,6 @@ describe('grade de mês', () => {
       />,
     );
 
-    // A grade do FullCalendar desenha o título; a marca chega pelo nome acessível do chip.
     const chip = [...view.container.querySelectorAll<HTMLElement>('.fc-event')].find((element) =>
       element.textContent.includes('09:00 Dentista'),
     );

@@ -236,9 +236,7 @@ describe('hooks de Anotações: conteúdo', () => {
           pageId: page.id,
           input: { baseRevision: 1, doc: second },
         });
-      } catch {
-        // O erro fica no estado da mutação; é o que a barra de conflito lê.
-      }
+      } catch {}
     });
 
     const error = save.result.current.error;
@@ -246,8 +244,6 @@ describe('hooks de Anotações: conteúdo', () => {
     if (!isPageContentConflict(error)) throw new Error('Era para ser conflito de revisão.');
     expect(error.currentRevision).toBe(2);
 
-    // O cache continua com o que o servidor aceitou: nada do texto local é descartado nem
-    // sobrescrito por uma leitura silenciosa.
     const cached = client.getQueryData<PageContentState>(notesKeys.pageContent(page.id));
     expect(cached?.revision).toBe(2);
     expect(cached?.doc).toEqual(first);

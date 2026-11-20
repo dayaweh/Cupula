@@ -3,8 +3,6 @@ import { ValidationError } from '../errors.ts';
 import { describe, expect, it } from 'vitest';
 import { installmentMonths, statementDates, statementFor, statementState } from './card.ts';
 
-/** Tabela de casos da fatura do cartão (contrato da fase 5, 2.4). */
-
 describe('cartão: statementFor', () => {
   const cases: readonly {
     readonly name: string;
@@ -216,14 +214,10 @@ describe('cartão: statementDates', () => {
         while (day <= '2026-12-31') {
           const statementMonth = statementFor(day, closingDay, dueDay);
           const dates = statementDates(statementMonth, closingDay, dueDay);
-          // O fechamento é sempre depois do dia da compra (inclusive no mesmo dia).
           expect(dates.closingDate >= day).toBe(true);
-          // O vencimento é sempre depois do fechamento, e no mês da fatura.
           expect(dates.dueDate > dates.closingDate).toBe(true);
           expect(dates.dueDate.slice(0, 7)).toBe(statementMonth);
-          // Comprar no dia do fechamento pertence à mesma fatura.
           expect(statementFor(dates.closingDate, closingDay, dueDay)).toBe(statementMonth);
-          // Comprar no dia seguinte ao fechamento pertence à fatura seguinte.
           expect(statementFor(addDays(dates.closingDate, 1), closingDay, dueDay)).not.toBe(
             statementMonth,
           );

@@ -34,15 +34,6 @@ import { useDocumentTitle } from '../../shell/document-title.ts';
 import { LoadError, LoadingRows } from '../query-state.tsx';
 import { ProjectsChrome } from './page-chrome.tsx';
 
-/**
- * Cúpulas (contrato da fase 6, seções 2.1 e 7.8).
- *
- * Lista com papel, nº de membros e de projetos. Qualquer pessoa cria uma cúpula; renomear e
- * apagar são do dono, a pessoal não se apaga e uma cúpula com projeto vivo é recusada pelo
- * servidor, com o aviso dentro do diálogo. Os membros aparecem em leitura: o compartilhamento
- * real não existe nesta fase.
- */
-
 const ROLE_LABEL_KEY = {
   owner: 'projetos.cupolas.role.owner',
   editor: 'projetos.cupolas.role.editor',

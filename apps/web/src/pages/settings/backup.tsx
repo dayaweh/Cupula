@@ -25,8 +25,6 @@ import { LoadError, LoadingRows } from '../query-state.tsx';
 import { ConfirmPasswordDialog } from './confirm-password.tsx';
 import { SettingsCard } from './parts.tsx';
 
-/* ---------- Agenda do backup automático ---------- */
-
 function BackupSchedule({ settings }: { settings: Settings }) {
   const t = useT();
   const { toast } = useToast();
@@ -39,7 +37,6 @@ function BackupSchedule({ settings }: { settings: Settings }) {
   const [errors, setErrors] = useState<{ time?: string; keep?: string; dir?: string | undefined }>(
     {},
   );
-  // Alteração que troca a pasta: espera a senha no diálogo. Não guarda a senha.
   const [pendingPatch, setPendingPatch] = useState<SettingsPatch | null>(null);
   const timeInput = useRef<HTMLInputElement>(null);
   const keepInput = useRef<HTMLInputElement>(null);
@@ -66,7 +63,6 @@ function BackupSchedule({ settings }: { settings: Settings }) {
     const next: SettingsPatch = {
       backup: { enabled, time, keep: keepNumber, dir: folder === '' ? null : folder },
     };
-    // Trocar o destino dos backups pede a senha mestra (o servidor confere).
     if ((folder === '' ? null : folder) !== settings.backup.dir) {
       setPendingPatch(next);
       return;
@@ -169,8 +165,6 @@ function BackupSchedule({ settings }: { settings: Settings }) {
     </SettingsCard>
   );
 }
-
-/* ---------- Lista de backups ---------- */
 
 const KIND_LABELS = {
   auto: 'settings.backup.kinds.auto',
@@ -320,14 +314,11 @@ function BackupList() {
 export function BackupSection({ settings }: { settings: Settings }) {
   return (
     <>
-      {/* A chave refaz o formulário quando as preferências salvas mudam. */}
       <BackupSchedule key={JSON.stringify(settings.backup)} settings={settings} />
       <BackupList />
     </>
   );
 }
-
-/* ---------- Exportar dados ---------- */
 
 function ExportOutcome({ result }: { result: ExportResult }) {
   const t = useT();
@@ -375,7 +366,6 @@ export function ExportSection() {
       >
         {t('settings.export.action')}
       </Button>
-      {/* A exportação sai em claro: o aviso e a senha mestra vêm juntos. */}
       <ConfirmPasswordDialog
         open={confirming}
         onOpenChange={setConfirming}

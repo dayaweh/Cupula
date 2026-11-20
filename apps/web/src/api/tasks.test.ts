@@ -38,7 +38,6 @@ describe('cliente de Tarefas: listas', () => {
     api.addTask('Hoje às 18h', { dueAt: Date.UTC(2026, 10, 13, 18, 0) });
 
     const today = await listTasks({ view: 'today' });
-    // As listas por data trazem só abertas, como o servidor (2.4): a concluída fica em "all".
     expect(titles(today.items)).toEqual(['Hoje', 'Hoje às 18h']);
 
     expect(titles((await listTasks({ view: 'upcoming' })).items)).toEqual(['Amanhã']);
@@ -161,7 +160,6 @@ describe('cliente de Tarefas: escritas', () => {
 
     const completed = await completeTask(task.id, { baseRevision: 1 });
     expect(completed.task.status).toBe('open');
-    // A próxima ocorrência é o primeiro dia depois de agora (13/11 às 15h).
     expect(completed.task.dueDate).toBe('2026-11-14');
     expect(completed.next?.dueDate).toBe('2026-11-14');
   });

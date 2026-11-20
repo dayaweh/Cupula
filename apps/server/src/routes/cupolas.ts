@@ -16,22 +16,8 @@ import { ctxOf } from '../env.ts';
 import type { App, RouteDeps } from '../env.ts';
 import { errorResponse, jsonBody, jsonContent, OK } from '../http.ts';
 
-/**
- * Rotas HTTP de cúpulas (contrato da fase 6, seções 2.1, 5.1 e 6.7).
- *
- * A ordem é a do contrato: `/cupolas/{id}/members` vem antes de `/cupolas/{id}`, senão
- * `members` seria lida como identificador. Nenhuma rota fala com o banco: leitura e escrita
- * passam pelo `CupolasService`, que resolve o papel em `cupola_members` e devolve `404` para
- * cúpula de quem não é membro (nunca `403`, para não confirmar a existência).
- *
- * Sem `POST /cupolas/{id}/members`: convite real não entra nesta fase (5.1). As rotas de
- * papel existem para o dia em que houver membro (importação/teste) e para a fase de
- * multiusuário; o dono nunca é rebaixado nem removido.
- */
-
 const tags = ['cupolas'];
 
-/** Rotas com o id do membro no caminho: `userId` é o membro, não o dono dos dados. */
 const cupolaMemberParamsSchema = z.strictObject({ id: idSchema, userId: idSchema });
 
 const cupolaList = createRoute({
@@ -123,7 +109,6 @@ const cupolaMemberRemove = createRoute({
   },
 });
 
-/** Registro das rotas de cúpulas, na ordem do contrato (`members` antes de `{id}`). */
 export function registerCupolaRoutes(app: App, { vault }: RouteDeps): void {
   app.openapi(cupolaList, (c) => c.json(vault.services.cupolas.list(ctxOf(c, vault)), 200));
   app.openapi(cupolaCreate, (c) =>

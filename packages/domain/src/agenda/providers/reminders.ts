@@ -10,34 +10,12 @@ import { userTimeZone } from '../../services/settings.ts';
 import type { AgendaBudget, AgendaProvider, AgendaRange } from '../registry.ts';
 import { compareAgendaOccurrences } from '../registry.ts';
 
-/**
- * Provedor de lembretes do feed (contrato da fase 2, seções 2.6, 2.7, 2.12 e 5.1; I1–I4).
- *
- * Regra do 2.6: lembrete é **canal**, não item. Só vira linha na grade o lembrete avulso
- * (sem `entity_type`) e o preso a uma nota (`entity_type='page'`). Lembrete de evento,
- * tarefa ou rotina é o aviso daquele item e ficaria duplicado — quem o exibe é o próprio
- * item, na fonte dele.
- *
- * Lembrete avulso com `rrule` é expandido como qualquer série (2.12): o `due_at` é o
- * início da série, e cada ocorrência aparece no dia dela. Regra antiga e inválida, gravada
- * antes da validação da fase 2, é ignorada com `warn` — sem o texto da regra e sem dado do
- * usuário — em vez de derrubar o feed.
- */
-
 const MINUTE_MS = 60_000;
 
-/** Duração desenhada de um lembrete: é um aviso, não um bloco de compromisso. */
 const REMINDER_DURATION_MS = MINUTE_MS;
 
-/** Identidade visual da fonte: área de notas (7.4), na cor `amber` (2.3). */
 const REMINDER_PALETTE = 'amber' as const;
 
-/**
- * Link do lembrete no feed (2.6 e 2.14), montado no servidor a partir dos ids. Com bloco,
- * abre a nota no bloco (`/anotacoes/<pageId>#b-<blockId>`, I2); sem bloco, abre a nota; e o
- * lembrete **avulso** abre o cartão de lembretes da Início, que é a tela onde ele pode ser
- * concluído ou excluído (QA-2-08).
- */
 function reminderLink(row: ReminderRow): string | null {
   if (row.entityType === null) {
     return standaloneReminderLink(row.id);
@@ -83,7 +61,6 @@ function toOccurrence(
     palette: REMINDER_PALETTE,
     icon: 'alarm-clock',
     sourceId: null,
-    // Nota abre no bloco; lembrete avulso abre o cartão de lembretes da Início (QA-2-08).
     navigable: row.entityType === null || pageId !== null,
     meta,
   };
@@ -109,12 +86,9 @@ export function createRemindersProvider(core: Core): AgendaProvider {
         .where(
           and(
             scoped(reminders, ctx.userId),
-            // S12 (2.6): lembrete de item não vira item; avulso e de nota viram.
             or(isNull(reminders.entityType), eq(reminders.entityType, 'page')),
             ne(reminders.status, 'dismissed'),
             lt(reminders.dueAt, range.to),
-            // Avulso precisa vencer dentro da janela; com `rrule`, o `due_at` é o início
-            // da série e o expansor decide as ocorrências.
             or(isNotNull(reminders.rrule), gte(reminders.dueAt, range.from)),
           ),
         )
@@ -127,7 +101,6 @@ export function createRemindersProvider(core: Core): AgendaProvider {
       let skipped = 0;
 
       for (const row of rows) {
-        // Orçamento agregado de candidatos da consulta (SEG-2-01): a fatia desta fonte acabou.
         if (budget.work.exhausted) {
           break;
         }
@@ -165,7 +138,6 @@ export function createRemindersProvider(core: Core): AgendaProvider {
             if (!(error instanceof ValidationError)) {
               throw error;
             }
-            // Dado da fase 0 gravado sem validação. Log sem o texto da regra (6.2).
             skipped += 1;
           }
         }
@@ -177,7 +149,6 @@ export function createRemindersProvider(core: Core): AgendaProvider {
           skipped,
         });
       }
-      // Série recorrente pode intercalar com o próximo lembrete: ordena antes da sonda.
       result.sort(compareAgendaOccurrences);
       return result.slice(0, budget.limit + 1);
     },

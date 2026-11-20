@@ -12,44 +12,15 @@ import { addDays, daysBetween, parseDay } from '../calendar-time.ts';
 import { ValidationError } from '../errors.ts';
 import { archivedDay, isScheduledOn, weekOf } from './schedule.ts';
 
-/**
- * Estatísticas do hábito (contrato da fase 4, seções 2.3, 2.5, 4.1 e R5).
- *
- * Módulo **puro**: nada de banco nem relógio global. `today`, `weekStartsOn` e o fuso
- * do usuário entram por parâmetro; o fuso só resolve o dia do arquivamento (2.2), já
- * que todos os dias circulam como texto local `AAAA-MM-DD`. As fórmulas são as da seção
- * 2.5, a regra única: servidor e telas não recalculam por conta própria.
- *
- * - `daily`/`weekdays`: a sequência conta dias agendados cumpridos seguidos; dia fora
- *   da agenda não conta nem quebra; hoje não quebra enquanto não terminar.
- * - `weekly`: a sequência conta semanas com pelo menos `times_per_week` dias cumpridos;
- *   a semana corrente não quebra enquanto não terminar.
- * - "Cumprido" é sempre avaliado com a meta **atual** (R5): mudar a meta recalcula o
- *   passado, de propósito.
- *
- * A janela de qualquer cálculo é limitada a `LIMITS.habitStatsWindowDays` (três anos,
- * 6.3); estourar lança `ValidationError`.
- *
- * Custo (6.4, REV-4-08 e SEG-4-08): todas as funções aceitam os registros **ou** o mapa
- * `dia → valor` já montado por `dayValues`. Quem chama uma função por balde — a série
- * diária de três anos, por exemplo — monta o mapa **uma vez** e passa o mesmo: o custo vira
- * O(dias + registros), não O(baldes × registros). O recorde olha o mapa inteiro, ou seja,
- * todo o histórico que quem chama entregou (2.5).
- */
-
-/** Linha de `habit_logs` como o módulo precisa vê-la: o dia local e o valor somado. */
 export interface HabitLogLike {
   readonly day: string;
   readonly value: number;
 }
 
-/** Valores por dia já somados: a forma reutilizável entre as contas de uma chamada. */
 export type HabitDayValues = ReadonlyMap<string, number>;
 
-/** O que as funções puras aceitam: as linhas cruas ou o mapa montado uma vez. */
 export type HabitValueSource = readonly HabitLogLike[] | HabitDayValues;
 
-/** Um balde da série de quantidade (4.1), com a chave estável da tela. */
 export interface HabitSeriesBucket {
   readonly key: string;
   readonly from: string;
@@ -75,13 +46,11 @@ function pad(value: number, size = 2): string {
   return String(value).padStart(size, '0');
 }
 
-/** Soma de valores do dia com até três casas: evita `0.30000000000000004` na saída. */
 function roundValue(value: number): number {
   return Math.round(value * 1_000) / 1_000;
 }
 
 function valuesByDay(logs: readonly HabitLogLike[]): HabitDayValues {
-  // O banco garante uma linha por hábito por dia; se vier repetido, vale a última.
   const values = new Map<string, number>();
   for (const log of logs) {
     values.set(log.day, log.value);
@@ -89,10 +58,6 @@ function valuesByDay(logs: readonly HabitLogLike[]): HabitDayValues {
   return values;
 }
 
-/**
- * Mapa `dia → valor` montado uma vez (4.1 e 6.4). A série, a taxa, o calor e a sequência
- * da mesma chamada compartilham este mapa; cada balde só percorre os próprios dias.
- */
 export function dayValues(logs: readonly HabitLogLike[]): HabitDayValues {
   return valuesByDay(logs);
 }
@@ -117,7 +82,6 @@ function sumRange(values: ReadonlyMap<string, number>, from: string, to: string)
   return roundValue(total);
 }
 
-/** Um dia conta como cumprido? Caixa = valor ≥ 1; quantidade = valor ≥ meta (2.3). */
 export function isDone(habit: Habit, value: number): boolean {
   if (!Number.isFinite(value) || value <= 0) {
     return false;
@@ -128,11 +92,6 @@ export function isDone(habit: Habit, value: number): boolean {
   return habit.target !== null && value >= habit.target;
 }
 
-/**
- * Nível do calendário de calor (4.1): 0 sem registro, 4 cumprido e 1–3 frações da
- * meta. A fração é dividida em três faixas iguais: `ceil(fração × 3)` limitado a 3,
- * então qualquer valor positivo abaixo da meta já acende o nível 1. Caixa é 0 ou 4.
- */
 function heatLevel(habit: Habit, value: number): number {
   if (!Number.isFinite(value) || value <= 0) {
     return 0;
@@ -150,7 +109,6 @@ function heatLevel(habit: Habit, value: number): number {
   return Math.min(3, Math.max(1, level));
 }
 
-/** Um registro de calor por dia da janela, do mais antigo ao mais recente (4.1). */
 export function heatmap(
   habit: Habit,
   logs: HabitValueSource,
@@ -172,7 +130,6 @@ interface EffectiveWindow {
   readonly to: string;
 }
 
-/** Recorte da janela pedida: nada antes de `start_day`, nada depois de hoje nem do arquivamento. */
 function effectiveWindow(
   habit: Habit,
   from: string,
@@ -195,17 +152,6 @@ interface RateTally {
   readonly rate: number;
 }
 
-/**
- * Taxa de cumprimento de um período (2.5):
- *
- * - `daily`/`weekdays`: dias agendados cumpridos ÷ dias agendados no período;
- * - `weekly`: Σ min(cumpridos da semana, meta proporcional) ÷ Σ meta proporcional, em
- *   que a meta de uma semana parcial é `times_per_week × dias cobertos ÷ 7`.
- *
- * Dias futuros e dias anteriores a `start_day` ficam fora dos dois lados; o dia do
- * arquivamento ainda conta. Para `weekly`, `scheduled` e `done` são as somas
- * proporcionais arredondadas (o contrato pede inteiros) e `rate` é exato.
- */
 export function completionRate(
   habit: Habit,
   logs: HabitValueSource,
@@ -216,7 +162,6 @@ export function completionRate(
   timeZone: string,
 ): HabitPeriod {
   assertWindow(from, to);
-  // `weekOf` valida `weekStartsOn` também no caso `daily`, mantendo o erro uniforme.
   weekOf(from, weekStartsOn);
   const archived = archivedDay(habit, timeZone);
   const values = asDayValues(logs);
@@ -310,7 +255,6 @@ function dailyStreak(
       current += 1;
       continue;
     }
-    // Hoje (e só hoje) não quebra: a sequência é a que termina ontem (2.5).
     if (day === today) {
       continue;
     }
@@ -377,7 +321,6 @@ function weeklyStreak(
       current += 1;
       continue;
     }
-    // Semana corrente incompleta não quebra (2.5); as anteriores quebram.
     if (week === currentWeek) {
       continue;
     }
@@ -411,13 +354,6 @@ function weeklyBest(
   return best;
 }
 
-/**
- * Sequência atual e recorde (2.5). Dia para `daily`/`weekdays`, semana para `weekly`
- * (`HABIT_STREAK_UNITS`). Hoje e a semana corrente não quebram enquanto não terminarem.
- *
- * O **recorde** olha todo o mapa recebido: quem quer o histórico inteiro (2.5) passa os
- * registros desde `start_day`, não só os três anos da janela pedida (REV-4-19).
- */
 export function streaks(
   habit: Habit,
   logs: HabitValueSource,
@@ -426,7 +362,6 @@ export function streaks(
   timeZone: string,
 ): HabitStreak {
   const unit: HabitStreakUnit = habit.frequency === 'weekly' ? 'week' : 'day';
-  // Valida o dia de hoje e a semana antes de devolver qualquer número.
   weekOf(today, weekStartsOn);
   const archived = archivedDay(habit, timeZone);
   const values = asDayValues(logs);
@@ -459,7 +394,6 @@ function nextMonth(year: number, month: number): { readonly year: number; readon
   return month === 12 ? { year: year + 1, month: 1 } : { year, month: month + 1 };
 }
 
-/** Chave `AAAA-Www` da semana (numeração ISO, calculada pelo miolo da semana). */
 function isoWeekKey(weekStart: string): string {
   const anchor = addDays(weekStart, 3);
   const parsed = parseDay(anchor);
@@ -474,12 +408,6 @@ function isoWeekKey(weekStart: string): string {
   return `${pad(isoYear, 4)}-W${pad(week)}`;
 }
 
-/**
- * Série de quantidade (4.1): soma dos registros por `day`, `week` ou `month`. O balde
- * existe mesmo sem registro (valor 0), para o gráfico não ter buracos. A chave é
- * `AAAA-MM-DD` no dia, `AAAA-Www` na semana e `AAAA-MM` no mês; a semana segue
- * `weekStartsOn`. Só os valores entram aqui: taxa e contagens são de `completionRate`.
- */
 export function series(
   logs: HabitValueSource,
   from: string,
@@ -537,10 +465,6 @@ export function series(
   return buckets;
 }
 
-/**
- * Comparação entre dois períodos já calculados (4.1): devolve os dois períodos e as
- * diferenças de taxa e de soma. A escolha do período anterior é de quem chama.
- */
 export function compare(current: HabitPeriod, previous: HabitPeriod): HabitComparison {
   return {
     current,

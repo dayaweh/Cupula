@@ -35,19 +35,8 @@ import {
 } from '../test-helpers.ts';
 import type { Harness, Signed } from '../test-helpers.ts';
 
-/**
- * Rotas HTTP do banco de dados do bloco (contrato da fase 1, seÃ§Ãµes 2.3, 4.5, 5.3 e 9.3 C2).
- *
- * O `app.ts` ganha `registerNoteDatabaseRoutes` no fechamento da pista C; atÃ© lÃ¡ o teste monta
- * a mesma pilha de `createApp` e registra as rotas ao final, com as proteÃ§Ãµes reais.
- */
-
 const MISSING_ID = '01234567-89ab-7def-8123-456789abcdef';
 
-/**
- * `blockId` é o id que o editor gera: `crypto.randomUUID()` (v4), não o v7 de `newId` do
- * banco. Todos os testes desta rota usam v4 de propósito (SEG-1-05).
- */
 function newBlockId(): string {
   return randomUUID();
 }
@@ -115,7 +104,6 @@ function docWithDatabase(blockId: string, paragraphId: string): EditorDoc {
   };
 }
 
-/** PÃ¡gina viva com um `databaseBlock` no documento, criada pelo serviÃ§o de pÃ¡ginas. */
 function pageWithBlock(
   ctx: Ctx,
   vault: Seeded['vault'],

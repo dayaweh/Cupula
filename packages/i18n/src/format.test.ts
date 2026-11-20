@@ -11,7 +11,6 @@ import {
   formatTime,
 } from './format.ts';
 
-// 12/11/2026 às 14:05 em São Paulo (UTC-3).
 const NOW = Date.UTC(2026, 10, 12, 17, 5);
 const DAY = 86_400_000;
 
@@ -22,7 +21,6 @@ describe('datas', () => {
   });
 
   it('usa o fuso de São Paulo, não o da máquina', () => {
-    // 01:00 UTC de 1º de janeiro ainda é 31 de dezembro, 22:00, em São Paulo.
     const instant = Date.UTC(2026, 0, 1, 1, 0);
     expect(formatDate(instant)).toBe('31/12/2025');
     expect(formatTime(instant)).toBe('22:00');
@@ -60,7 +58,6 @@ describe('data relativa', () => {
   });
 
   it('conta dias de calendário, não blocos de 24 horas', () => {
-    // 23:30 de ontem e 00:30 de hoje (São Paulo): uma hora de distância, dias diferentes.
     const lateYesterday = Date.UTC(2026, 10, 12, 2, 30);
     const earlyToday = Date.UTC(2026, 10, 12, 3, 30);
     expect(formatRelativeDate(lateYesterday, earlyToday)).toBe('ontem');
@@ -94,11 +91,11 @@ describe('números', () => {
 
 describe('período do dia', () => {
   it('segue a hora de São Paulo', () => {
-    expect(dayPeriod(Date.UTC(2026, 10, 12, 8, 0))).toBe('morning'); // 05:00
-    expect(dayPeriod(Date.UTC(2026, 10, 12, 14, 59))).toBe('morning'); // 11:59
-    expect(dayPeriod(Date.UTC(2026, 10, 12, 15, 0))).toBe('afternoon'); // 12:00
-    expect(dayPeriod(Date.UTC(2026, 10, 12, 21, 0))).toBe('evening'); // 18:00
-    expect(dayPeriod(Date.UTC(2026, 10, 12, 7, 59))).toBe('evening'); // 04:59
+    expect(dayPeriod(Date.UTC(2026, 10, 12, 8, 0))).toBe('morning');
+    expect(dayPeriod(Date.UTC(2026, 10, 12, 14, 59))).toBe('morning');
+    expect(dayPeriod(Date.UTC(2026, 10, 12, 15, 0))).toBe('afternoon');
+    expect(dayPeriod(Date.UTC(2026, 10, 12, 21, 0))).toBe('evening');
+    expect(dayPeriod(Date.UTC(2026, 10, 12, 7, 59))).toBe('evening');
   });
 });
 
@@ -110,7 +107,6 @@ describe('formatDayLabel', () => {
   });
 
   it('nos próximos dias, o dia da semana', () => {
-    // 12/11/2026 é quinta-feira.
     expect(formatDayLabel(NOW + 2 * DAY, NOW)).toBe('sábado');
     expect(formatDayLabel(NOW + 6 * DAY, NOW)).toBe('quarta-feira');
   });

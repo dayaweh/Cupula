@@ -23,25 +23,8 @@ import { ctxOf } from '../env.ts';
 import type { App, RouteDeps } from '../env.ts';
 import { errorResponse, jsonBody, jsonContent, OK } from '../http.ts';
 
-/**
- * Rotas HTTP de tarefas (contrato da fase 2, seções 4.4, 5.3, 6.4 e 9.3 C2).
- *
- * A ordem de registro é a do contrato: as rotas estáticas (`/tasks/today` e
- * `/tasks/from-checklist`) vêm antes de `/tasks/{id}`, senão `today` seria lida como
- * identificador de tarefa.
- *
- * Nenhuma rota fala com o banco: leitura e escrita passam pelo `TasksService`, que já filtra
- * por usuário e confere `baseRevision`. Os erros tipados (`NotFoundError`, `ConflictError`,
- * `ValidationError`) viram o envelope HTTP no tratador único de `errors.ts` — inclusive o
- * `409` com `details.currentRevision` (2.8) e o `404` de item de outro usuário (6.6).
- *
- * `GET /tasks/today` resolve os dois blocos da tela em uma chamada (`TasksService.today`), e
- * `GET /tasks` pagina por cursor na chave `(prazo, prioridade, position, id)` (5.3).
- */
-
 const tags = ['tasks'];
 
-/** `GET /tasks/today` só aceita o dia; ausente, o serviço usa hoje no fuso do usuário. */
 const taskTodayQuerySchema = z.strictObject({ date: daySchema.optional() });
 
 const taskList = createRoute({
@@ -159,11 +142,6 @@ const taskDelete = createRoute({
   },
 });
 
-/**
- * `POST /tasks/:id/time-blocks` (2.7 e 5.4): o único caminho que cria o vínculo
- * `events.task_id`. O bloco é sempre de um calendário **local**; o serviço recusa calendário
- * de origem Google, dia inteiro, `rrule` e duração fora de 5–480 minutos (6.4).
- */
 const taskTimeBlock = createRoute({
   method: 'post',
   path: '/api/v1/tasks/{id}/time-blocks',
@@ -176,15 +154,12 @@ const taskTimeBlock = createRoute({
   },
 });
 
-/** Registro das rotas de tarefas, na ordem do contrato (estáticas antes de `{id}`). */
 export function registerTaskRoutes(app: App, { vault }: RouteDeps): void {
   app.openapi(taskList, (c) =>
     c.json(vault.services.tasks.list(ctxOf(c, vault), c.req.valid('query')), 200),
   );
-  // `/tasks/today` antes de `/tasks/{id}`: uma chamada resolve os dois blocos da tela.
   app.openapi(taskToday, (c) => {
     const { date } = c.req.valid('query');
-    // `exactOptionalPropertyTypes`: dia ausente é "sem campo", não campo indefinido.
     return c.json(
       vault.services.tasks.today(ctxOf(c, vault), date === undefined ? {} : { date }),
       200,
@@ -193,7 +168,6 @@ export function registerTaskRoutes(app: App, { vault }: RouteDeps): void {
   app.openapi(taskCreate, (c) =>
     c.json(vault.services.tasks.create(ctxOf(c, vault), c.req.valid('json')), 201),
   );
-  // `/tasks/from-checklist` antes de `/tasks/{id}` pelo mesmo motivo.
   app.openapi(taskFromChecklist, (c) =>
     c.json(vault.services.tasks.createFromChecklist(ctxOf(c, vault), c.req.valid('json')), 201),
   );
@@ -231,7 +205,6 @@ export function registerTaskRoutes(app: App, { vault }: RouteDeps): void {
       200,
     ),
   );
-  // O bloco de tempo nasce por aqui e nunca pelo `POST /events` genérico (5.4).
   app.openapi(taskTimeBlock, (c) =>
     c.json(
       vault.services.tasks.createTimeBlock(

@@ -8,23 +8,15 @@ export type JsonValue =
 
 export type JsonObject = { [key: string]: JsonValue };
 
-/** Colunas comuns a todas as tabelas, sem `user_id` (a tabela `users` usa só estas). */
 export function coreColumns() {
   return {
     id: text('id').primaryKey().$defaultFn(newId),
-    // Sem valor padrão de propósito: quem grava passa o relógio do contexto (`ctx.now()`),
-    // o que mantém os testes de domínio determinísticos.
     createdAt: integer('created_at').notNull(),
     updatedAt: integer('updated_at').notNull(),
     deletedAt: integer('deleted_at'),
   };
 }
 
-/**
- * Condição dos índices únicos parciais: linhas excluídas logicamente saem do índice,
- * o que permite recriar algo que foi excluído. Fica sem o nome da tabela para valer
- * em qualquer tabela.
- */
 export const notDeletedSql: SQL = sql`"deleted_at" is null`;
 
 /**

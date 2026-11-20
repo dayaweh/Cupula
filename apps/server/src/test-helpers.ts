@@ -14,7 +14,6 @@ export const PASSWORD = 'senha mestra de teste';
 export const WRONG_PASSWORD = 'senha errada de teste';
 export const API = '/api/v1';
 
-/** SOMENTE PARA TESTES: o mínimo que o Argon2 aceita, para cada senha não levar meio segundo. */
 const TEST_KDF: NonNullable<CupulaOptions['testKdf']> = {
   memoryKiB: 8,
   iterations: 1,
@@ -52,7 +51,6 @@ export function cleanup(): void {
   }
 }
 
-/** Cofre real em pasta temporária e a aplicação por cima, sem abrir porta. */
 export function createHarness(options: { dataDir?: string; webDist?: string } = {}): Harness {
   const dataDir = options.dataDir ?? tempDir();
   const logs: LogLine[] = [];
@@ -73,7 +71,6 @@ export function createHarness(options: { dataDir?: string; webDist?: string } = 
     port: PORT,
     logger,
     version: '9.9.9',
-    // Pasta que não existe: os testes de estáticos passam a sua.
     webDist: options.webDist ?? path.join(dataDir, 'sem-front'),
   });
   return { dataDir, vault, app, logs };
@@ -83,19 +80,12 @@ export type RequestBody = string | Blob | FormData;
 
 export interface CallOptions {
   readonly method?: string;
-  /** Vira corpo JSON, com `Content-Type: application/json`. */
   readonly json?: unknown;
-  /** Corpo cru; o chamador cuida do `Content-Type`. */
   readonly body?: RequestBody;
   readonly cookie?: string;
-  /** `null` remove um cabeçalho padrão. */
   readonly headers?: Readonly<Record<string, string | null>>;
 }
 
-/**
- * Chamada como a do navegador na própria origem: `Host` certo e, em método que altera
- * estado, `Origin` e `X-Cupula-Request`. Os testes de segurança tiram ou trocam cada um.
- */
 export function call(app: App, target: string, options: CallOptions = {}): Promise<Response> {
   const method = options.method ?? (options.json === undefined ? 'GET' : 'POST');
   const headers = new Headers({ Host: HOST });
@@ -126,7 +116,6 @@ export function call(app: App, target: string, options: CallOptions = {}): Promi
   );
 }
 
-/** `nome=valor` do cookie de sessão que a resposta definiu. */
 export function sessionCookie(response: Response): string {
   const header = response.headers
     .getSetCookie()
@@ -141,7 +130,6 @@ export interface Signed extends Harness {
   readonly cookie: string;
 }
 
-/** Aplicação já configurada, com uma sessão aberta. */
 export async function signedIn(options: { webDist?: string } = {}): Promise<Signed> {
   const harness = createHarness(options);
   const response = await call(harness.app, `${API}/auth/setup`, { json: { password: PASSWORD } });
@@ -184,7 +172,6 @@ export async function readError(response: Response): Promise<ErrorBody['error']>
   };
 }
 
-/** Lista `items` de uma resposta, com cada item como objeto. */
 export async function readItems(response: Response): Promise<Record<string, unknown>[]> {
   const { items } = await readJson(response);
   if (!Array.isArray(items)) {

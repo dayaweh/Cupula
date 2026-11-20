@@ -201,28 +201,23 @@ import {
 } from '@cupula/contracts';
 import { vi } from 'vitest';
 
-/** Os dois escopos concedidos (contrato 2.1); literal para não puxar o domínio no front. */
 export const FAKE_GRANTED_SCOPES = [
   'https://www.googleapis.com/auth/calendar.events.owned',
   'https://www.googleapis.com/auth/calendar.calendarlist.readonly',
 ] as const;
 
-/** Senha mestra do servidor de mentira. */
 export const FAKE_PASSWORD = 'uma frase bem comprida';
 const ORIGIN = 'http://cupula.localhost:4317';
 const PREFIX = '/api/v1';
 
 export interface FakeCall {
   method: string;
-  /** Caminho depois de `/api/v1`. */
   path: string;
   query: URLSearchParams;
   headers: Headers;
   credentials: RequestCredentials | undefined;
-  /** Corpo como foi enviado (texto), e já interpretado. */
   rawBody: string | undefined;
   body: unknown;
-  /** Corpo multipart, quando houve (prévia da importação e arquivos). */
   form?: FormData | null;
 }
 
@@ -230,7 +225,6 @@ interface Reply {
   status: number;
   body: unknown;
   headers?: Record<string, string>;
-  /** Corpo fora do JSON (exportação em Markdown), com o tipo que o servidor devolveria. */
   raw?: { text: string; contentType: string };
 }
 
@@ -247,7 +241,6 @@ function fail(
   return { status, body: { error: { code, message } }, ...(headers ? { headers } : {}) };
 }
 
-/** Erro com `details`, como o `409` de revisão do conteúdo (seção 2.7). */
 function failWithDetails(
   status: number,
   code: ErrorCode,
@@ -257,12 +250,10 @@ function failWithDetails(
   return { status, body: { error: { code, message, details } } };
 }
 
-/** Título normalizado, a mesma ideia de `tagNameKey` (sem caixa e sem acento). */
 function noteTitleKey(value: string): string {
   return value.normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase();
 }
 
-/** Alvos `[[ ]]` de um documento, na ordem em que aparecem, sem repetir. */
 function collectWikilinkTargets(doc: EditorDoc): string[] {
   const targets = new Set<string>();
   const visit = (node: unknown): void => {
@@ -280,11 +271,9 @@ function collectWikilinkTargets(doc: EditorDoc): string[] {
   return [...targets];
 }
 
-/** Registro interno da página: metadados + conteúdo, como `pages` + `page_contents`. */
 interface FakePageRecord {
   id: string;
   parentId: string | null;
-  /** Fase 6, 2.2: nulo em página pessoal; preenchido quando a página é nota de projeto. */
   cupolaId: string | null;
   title: string;
   icon: string | null;
@@ -302,13 +291,11 @@ interface FakePageRecord {
   revision: number;
 }
 
-/** Versão guardada: resumo + documento, como `page_versions`. */
 interface FakeVersionRecord extends PageVersionSummary {
   doc: EditorDoc;
   data: Record<string, unknown> | null;
 }
 
-/** Vínculo `[[ ]]`, resolvido ou pendente (seção 2.5). */
 interface FakePageLink {
   id: string;
   sourceId: string;
@@ -325,14 +312,10 @@ interface FakeOwnTemplate {
   doc: EditorDoc;
 }
 
-/* ---------- Fase 2: calendário, tarefas e rotinas ---------- */
-
-/** Calendário local: o resumo da API mais a exclusão lógica. */
 interface FakeCalendarRecord extends Calendar {
   deletedAt: number | null;
 }
 
-/** Ocorrência alterada ou cancelada de uma série (2.1). */
 interface FakeEventExceptionRecord {
   id: string;
   eventId: string;
@@ -353,7 +336,6 @@ interface FakeEventExceptionRecord {
   deletedAt: number | null;
 }
 
-/** A série (ou o evento único), como `events`. */
 interface FakeEventRecord {
   id: string;
   calendarId: string;
@@ -371,7 +353,6 @@ interface FakeEventRecord {
   rrule: string | null;
   reminderMinutes: number[] | null;
   pageId: string | null;
-  /** Fase 6, 2.7: bloco de tempo de tarefa; só a rota de bloco preenche (nulo nos eventos). */
   taskId: string | null;
   taskOccurrenceAt: number | null;
   status: EventStatus;
@@ -382,24 +363,19 @@ interface FakeEventRecord {
   deletedAt: number | null;
 }
 
-/** Tarefa: o detalhe da API sem as subtarefas, que são derivadas do `parentId`. */
 interface FakeTaskRecord extends Omit<TaskDetail, 'subtasks'> {
-  /** O grupo de ordem é `(parent_id, project_id, milestone_id)` (fase 6, 2.6). */
   milestoneId: string | null;
   deletedAt: number | null;
 }
 
-/** Passo da rotina, com a exclusão lógica que o `replaceSteps` usa. */
 interface FakeRoutineStepRecord extends RoutineStep {
   deletedAt: number | null;
 }
 
-/** Rotina: o detalhe da API sem os passos, que ficam na lista à parte. */
 interface FakeRoutineRecord extends Omit<RoutineDetail, 'steps'> {
   deletedAt: number | null;
 }
 
-/** Marcação de passo num dia (`routine_checks`). */
 interface FakeRoutineCheckRecord {
   id: string;
   routineId: string;
@@ -408,15 +384,7 @@ interface FakeRoutineCheckRecord {
   checkedAt: number;
 }
 
-/* ---------- Fase 3: Google Calendar ---------- */
-
-/**
- * Estado da integração com o Google no fake, com os seis estados que a tela precisa
- * distinguir: não configurado (`configured = false`), desconectado, conectado, sincronizando
- * (`holdGoogleSync`), erro (`error`/`lastSyncResult`) e `reconnect_required`.
- */
 export interface FakeGoogleState {
-  /** `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` no `.env` (2.2). */
   configured: boolean;
   status: GoogleAccountStatus;
   accountEmail: string | null;
@@ -428,19 +396,13 @@ export interface FakeGoogleState {
   pendingPushes: number;
   unsupportedSeries: number;
   nextPollAt: number | null;
-  /** Última sincronização manual, para a trava de 10 s (2.5). */
   lastManualSyncAt: number | null;
-  /** `false` simula o `revoke` que falhou na desconexão (2.11). */
   revokeAllowed: boolean;
-  /** Calendários remotos conhecidos, com escolha e espelho local (2.9). */
   calendars: GoogleCalendar[];
-  /** Conflitos resolvidos, do mais recente para o mais antigo (2.6). */
   conflicts: GoogleConflict[];
-  /** Contadores da próxima rodada; nulo = derivados da fila. */
   nextSync: GoogleSyncResult | null;
 }
 
-/** Opções de `addGoogleCalendar`, só para preparar o estado dos testes. */
 export interface FakeGoogleCalendarOptions {
   googleCalendarId?: string;
   accessRole?: GoogleAccessRole;
@@ -450,7 +412,6 @@ export interface FakeGoogleCalendarOptions {
   localCalendarId?: string | null;
 }
 
-/** Opções de `addGoogleConflict`; calendário e evento saem do estado quando omitidos. */
 export interface FakeGoogleConflictOptions {
   calendarId?: string;
   eventId?: string;
@@ -462,22 +423,14 @@ export interface FakeGoogleConflictOptions {
   remoteUpdatedAt?: number;
 }
 
-/**
- * Resultado de `GET /search` no fake. O servidor calcula `day` a partir da entidade; o fake
- * deixa a data opcional porque a maioria dos testes só exercita o destino da paleta.
- */
 export interface FakeSearchHit extends Omit<SearchHit, 'day'> {
   day?: string | null;
 }
 
-/* ---------- Fase 4: hábitos, metas e Roda da Vida ---------- */
-
-/** Hábito do fake: o detalhe da API mais a exclusão lógica. */
 interface FakeHabitRecord extends Habit {
   deletedAt: number | null;
 }
 
-/** Valor de um dia (`habit_logs`): uma linha por hábito por dia (2.1). */
 interface FakeHabitLogRecord {
   id: string;
   habitId: string;
@@ -485,7 +438,6 @@ interface FakeHabitLogRecord {
   value: number;
 }
 
-/** Meta sem o progresso calculado, que sai da leitura (2.6). */
 interface FakeGoalRecord extends Omit<
   Goal,
   'progress' | 'habitRemoved' | 'financeAccountWarning' | 'projectRemoved' | 'projectCancelled'
@@ -501,7 +453,6 @@ interface FakeGoalCheckinRecord extends GoalCheckin {
   deletedAt: number | null;
 }
 
-/** Nota de uma área num mês (`life_wheel_scores`). */
 interface FakeLifeWheelScoreRecord {
   id: string;
   month: string;
@@ -510,9 +461,6 @@ interface FakeLifeWheelScoreRecord {
   note: string | null;
 }
 
-/* ---------- Fase 5: finanças ---------- */
-
-/** Conta como a tabela guarda: o saldo, a dívida e o disponível saem da leitura (2.2). */
 interface FakeFinanceAccountRecord {
   id: string;
   name: string;
@@ -534,7 +482,6 @@ interface FakeFinanceAccountRecord {
   deletedAt: number | null;
 }
 
-/** Categoria em dois níveis (2.3); a árvore é montada na leitura. */
 interface FakeFinanceCategoryRecord {
   id: string;
   name: string;
@@ -546,7 +493,6 @@ interface FakeFinanceCategoryRecord {
   deletedAt: number | null;
 }
 
-/** Lançamento como a tabela guarda (3.1); `externalId` só existe no importado do OFX. */
 interface FakeFinanceTransactionRecord {
   id: string;
   kind: FinanceTransactionKind;
@@ -576,7 +522,6 @@ interface FakeFinanceTransactionRecord {
   deletedAt: number | null;
 }
 
-/** Recorrência (2.5): modelo do lançamento, regra e exceções. */
 interface FakeFinanceRecurrenceRecord {
   id: string;
   kind: FinanceTransactionKind;
@@ -603,7 +548,6 @@ interface FakeFinanceRecurrenceRecord {
   deletedAt: number | null;
 }
 
-/** Orçamento por categoria (2.6): `month` nulo é o padrão que vale de `startMonth`. */
 interface FakeFinanceBudgetRecord {
   id: string;
   categoryId: string;
@@ -612,25 +556,19 @@ interface FakeFinanceBudgetRecord {
   amountCents: number;
 }
 
-/** Lote importado; o desfazer apaga os lançamentos dele (2.9). */
 interface FakeFinanceImportBatchRecord extends FinanceImportBatch {
   deletedAt: number | null;
 }
 
-/** Prévia viva na memória do servidor por 15 minutos (4.5). */
 interface FakeFinancePreviewRecord {
   accountId: string;
   format: FinanceImportFormat;
   fileName: string;
-  /** Mapeamento aplicado no CSV; nulo no OFX (item 1 da rodada 2). */
   mapping: FinanceCsvMapping | null;
   rows: FinanceImportPreviewRow[];
   duplicateCount: number;
 }
 
-/* ---------- Fase 6: cúpulas, status, projetos, marcos e áreas ---------- */
-
-/** Cúpula do fake: o resumo da API sem os contadores, que saem da leitura (5.1). */
 interface FakeCupolaRecord {
   id: string;
   name: string;
@@ -641,7 +579,6 @@ interface FakeCupolaRecord {
   deletedAt: number | null;
 }
 
-/** Membro da cúpula, com o papel que vale para a cúpula inteira (2.1). */
 interface FakeCupolaMemberRecord {
   cupolaId: string;
   userId: string;
@@ -653,7 +590,6 @@ interface FakeCupolaMemberRecord {
   deletedAt: number | null;
 }
 
-/** Status personalizável da cúpula; o tipo é fixo e a leitura sempre pergunta a ele (2.3). */
 interface FakeProjectStatusRecord {
   id: string;
   cupolaId: string;
@@ -667,7 +603,6 @@ interface FakeProjectStatusRecord {
   deletedAt: number | null;
 }
 
-/** Projeto do fake: a linha da tabela, sem progresso nem contadores (2.2). */
 interface FakeProjectRecord {
   id: string;
   cupolaId: string;
@@ -700,7 +635,6 @@ interface FakeProjectMilestoneRecord {
   deletedAt: number | null;
 }
 
-/** Área que **cada membro** associa ao projeto (2.2): uma linha por pessoa. */
 interface FakeProjectAreaRecord {
   projectId: string;
   userId: string;
@@ -708,14 +642,9 @@ interface FakeProjectAreaRecord {
   revision: number;
 }
 
-/**
- * O usuário do cofre de mentira. A fase 6 tem papéis na cúpula, mas o fake continua com um
- * usuário só: ele é o owner da cúpula pessoal e de qualquer cúpula que criar.
- */
 const FAKE_USER_ID = '00000000-0000-7000-8000-fffffffffff1';
 const FAKE_USER_NAME = 'Você';
 
-/** A lista inicial de status de toda cúpula (2.3). */
 const FAKE_DEFAULT_PROJECT_STATUSES: readonly {
   readonly name: string;
   readonly kind: ProjectStatusKind;
@@ -729,7 +658,6 @@ const FAKE_DEFAULT_PROJECT_STATUSES: readonly {
   { name: 'Cancelado', kind: 'cancelled', palette: 'red' },
 ];
 
-/** Opções de `addHabit`, só para preparar o estado dos testes. */
 export interface FakeHabitOptions {
   icon?: string | null;
   lifeAreaId?: string | null;
@@ -747,7 +675,6 @@ export interface FakeHabitOptions {
   position?: number;
 }
 
-/** Opções de `addGoal`. */
 export interface FakeGoalOptions {
   description?: string | null;
   lifeAreaId?: string | null;
@@ -758,7 +685,6 @@ export interface FakeGoalOptions {
   source?: GoalSource;
   habitId?: string | null;
   habitMetric?: GoalHabitMetric | null;
-  /** Fase 5, I3: métrica e contas da fonte `finance`. */
   financeMetric?: GoalFinanceMetric | null;
   financeAccountIds?: string[];
   startDay?: string;
@@ -766,18 +692,15 @@ export interface FakeGoalOptions {
   completedAt?: number | null;
   archivedAt?: number | null;
   pageId?: string | null;
-  /** Fase 6, I4: meta de fonte `project` aponta para o projeto. */
   projectId?: string | null;
   position?: number;
 }
 
-/** Opções de `addGoalMilestone`. */
 export interface FakeGoalMilestoneOptions {
   dueDay?: string | null;
   done?: boolean;
 }
 
-/** Opções de `addFinanceAccount`, só para preparar o estado dos testes. */
 export interface FakeFinanceAccountOptions {
   openingBalanceCents?: number;
   openingDay?: string;
@@ -791,7 +714,6 @@ export interface FakeFinanceAccountOptions {
   position?: number;
 }
 
-/** Opções de `addFinanceCategory`. */
 export interface FakeFinanceCategoryOptions {
   parentId?: string | null;
   color?: string;
@@ -799,7 +721,6 @@ export interface FakeFinanceCategoryOptions {
   position?: number;
 }
 
-/** Opções de `addFinanceTransaction`. */
 export interface FakeFinanceTransactionOptions {
   kind?: FinanceTransactionKind;
   day?: string;
@@ -823,7 +744,6 @@ export interface FakeFinanceTransactionOptions {
   tagIds?: string[];
 }
 
-/** Opções de `addFinanceRecurrence`. */
 export interface FakeFinanceRecurrenceOptions {
   kind?: FinanceTransactionKind;
   amountCents?: number;
@@ -844,24 +764,19 @@ export interface FakeFinanceRecurrenceOptions {
   tagIds?: string[];
 }
 
-/** Opções de `addFinanceBudget`. */
 export interface FakeFinanceBudgetOptions {
-  /** Ausente ou nulo: orçamento padrão que vale de `startMonth` em diante. */
   month?: string | null;
   startMonth?: string;
 }
 
-/** Opções de `addCalendar`, só para preparar o estado dos testes. */
 export interface FakeCalendarOptions {
   palette?: CalendarPalette;
   isDefault?: boolean;
   isVisible?: boolean;
-  /** Fase 3: calendário-espelho do Google na barra lateral (2.9 e 7.4). */
   origin?: 'local' | 'google';
   googleCalendarId?: string | null;
 }
 
-/** Opções de `addEvent`: datas, recorrência e o resto dos campos do evento. */
 export interface FakeEventOptions {
   title?: string;
   calendarId?: string;
@@ -879,13 +794,10 @@ export interface FakeEventOptions {
   reminderMinutes?: number[] | null;
   pageId?: string | null;
   status?: EventStatus;
-  /** Fase 3: evento importado do Google, para a marca de espelhado (7.4). */
   origin?: 'local' | 'google';
-  /** Fase 6, 2.7: bloco de tempo ligado a uma tarefa (fixture de agenda). */
   taskId?: string | null;
 }
 
-/** Opções de `addTask`. */
 export interface FakeTaskOptions {
   dueAt?: number | null;
   dueDate?: string | null;
@@ -900,7 +812,6 @@ export interface FakeTaskOptions {
   tagIds?: string[];
 }
 
-/** Opções de `addRoutine`; `steps` é a lista de títulos, na ordem. */
 export interface FakeRoutineOptions {
   icon?: string | null;
   startTime?: string;
@@ -913,7 +824,6 @@ export interface FakeRoutineOptions {
   steps?: readonly string[];
 }
 
-/** Opções de `addPage`, só para preparar o estado dos testes. */
 export interface FakePageOptions {
   parentId?: string | null;
   icon?: string | null;
@@ -925,19 +835,16 @@ export interface FakePageOptions {
   contentUpdatedAt?: number | null;
 }
 
-/** Opções de `addTask`: a tarefa pode nascer dentro de um projeto (fase 6, 2.4). */
 export interface FakeProjectTaskOptions extends FakeTaskOptions {
   projectId?: string | null;
   milestoneId?: string | null;
 }
 
-/** Opções de `addCupola`: a pessoal nasce sozinha; as outras são criadas por aqui. */
 export interface FakeCupolaOptions {
   name?: string;
   isPersonal?: boolean;
 }
 
-/** Opções de `addProjectStatus`, para preparar o estado do quadro. */
 export interface FakeProjectStatusOptions {
   cupolaId?: string;
   kind?: ProjectStatusKind;
@@ -945,7 +852,6 @@ export interface FakeProjectStatusOptions {
   position?: number;
 }
 
-/** Opções de `addProject`, só para preparar o estado dos testes. */
 export interface FakeProjectOptions {
   cupolaId?: string;
   statusId?: string;
@@ -961,7 +867,6 @@ export interface FakeProjectOptions {
   lifeAreaId?: string | null;
 }
 
-/** Modelos embutidos de mentira: bastam dois para o fake exercitar a lista mista. */
 const FAKE_BUILTIN_TEMPLATES = [
   {
     ref: 'b.meeting',
@@ -986,7 +891,6 @@ function textOf(body: unknown, key: string): string {
   return typeof value === 'string' ? value : '';
 }
 
-/** Página de lista por cursor numérico, como as rotas da fase 0 do fake. */
 function paginate<T>(
   items: readonly T[],
   query: URLSearchParams,
@@ -1020,24 +924,9 @@ function isDbValue(value: unknown): value is string | number | boolean | null {
   );
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Calendário, tarefas e rotinas (fase 2): apoio do servidor de mentira
- *
- * O fake **não** importa `packages/domain` nem `packages/db`: a regra de repetição aqui é uma
- * expansão simplificada, em UTC, com as partes que as telas usam (`FREQ`, `INTERVAL`, `COUNT`,
- * `UNTIL`, `BYDAY`). O servidor de verdade expande em hora de parede do fuso do evento; o fake
- * trata todo dia como UTC, porque o que está em teste é o cliente e a tela, não a recorrência.
- * ---------------------------------------------------------------------------------------------- */
-
 const DAY_MS = 24 * 60 * 60 * 1_000;
-/**
- * Cor padrão das contas no fake, montada por partes: o código é varrido pela regra de "zero
- * cor fixa", e o valor continua sendo o `#RRGGBB` que o contrato exige.
- */
 const FAKE_FINANCE_COLOR = '#' + '7f9c84';
-/** Teto de iterações da expansão de mentira, como no domínio. */
 const FAKE_RULE_ITERATIONS = 1_000;
-/** Ocorrências por série numa consulta (6.4). */
 const FAKE_RULE_OCCURRENCES = 400;
 
 type FakeFrequency = 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY';
@@ -1047,11 +936,8 @@ interface FakeRule {
   interval: number;
   count: number | null;
   until: number | null;
-  /** Dias da semana (0 = domingo), ou nulo quando a regra não limita. */
   byDay: number[] | null;
-  /** Dias do mês (`BYMONTHDAY`), vazio quando a regra não pede nenhum. */
   byMonthDay: number[];
-  /** Meses de 1 a 12 (`BYMONTH`), em ordem, vazio quando a regra não limita. */
   byMonth: number[];
 }
 
@@ -1068,18 +954,15 @@ const WEEKDAY_BY_NAME: Readonly<Record<string, number>> = {
 const DAY_FORMAT = /^(\d{4})-(\d{2})-(\d{2})$/;
 const RULE_UNTIL = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/;
 
-/** Início do dia UTC de um instante. */
 function dayStartOf(instant: number): number {
   const date = new Date(instant);
   return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
 }
 
-/** `AAAA-MM-DD` de um instante, em UTC. */
 function dayOf(instant: number): string {
   return new Date(dayStartOf(instant)).toISOString().slice(0, 10);
 }
 
-/** Instante da meia-noite UTC de um dia `AAAA-MM-DD`; nulo quando o dia não existe. */
 function instantOfDay(day: string): number | null {
   const match = DAY_FORMAT.exec(day);
   if (match === null) return null;
@@ -1087,7 +970,6 @@ function instantOfDay(day: string): number | null {
   return dayOf(instant) === day ? instant : null;
 }
 
-/** Dia da semana de um `AAAA-MM-DD` (0 = domingo). */
 function weekdayOf(day: string): number {
   const instant = instantOfDay(day);
   return instant === null ? 0 : new Date(instant).getUTCDay();
@@ -1138,7 +1020,6 @@ function parseFakeRule(rule: string | null): FakeRule | null {
   };
 }
 
-/** Lista numérica de uma parte da regra (`BYMONTHDAY`, `BYMONTH`), sem zero nem repetição. */
 function ruleNumberList(raw: string | undefined, min: number, max: number): number[] {
   if (raw === undefined) return [];
   const values = raw
@@ -1148,7 +1029,6 @@ function ruleNumberList(raw: string | undefined, min: number, max: number): numb
   return [...new Set(values)];
 }
 
-/** Mesmo dia do mês, no mês deslocado; dia 31 em mês curto cai no último dia do mês. */
 function addMonthsUtc(instant: number, months: number): number {
   const date = new Date(instant);
   const target = new Date(
@@ -1169,18 +1049,11 @@ function addMonthsUtc(instant: number, months: number): number {
   return target.getTime();
 }
 
-/** Último dia do mês do instante, em UTC. */
 function lastDayOfMonthUtc(instant: number): number {
   const date = new Date(instant);
   return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
 }
 
-/**
- * Instante do dia que a regra pede no mês de `monthBase` (que é o dia 1). O dia que o mês
- * não tem cai no **último dia** — 29 e 30 em fevereiro, 29 de fevereiro no ano comum, 31 em
- * abril —, como a regra do último dia do domínio (`finance/recurrences.ts`); o negativo conta
- * do fim (`-1` é o último dia).
- */
 function monthDayInstant(monthBase: number, day: number): number {
   const date = new Date(monthBase);
   const lastDay = lastDayOfMonthUtc(monthBase);
@@ -1188,14 +1061,6 @@ function monthDayInstant(monthBase: number, day: number): number {
   return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), target);
 }
 
-/**
- * Dias das ocorrências de uma recorrência **financeira** (2.5), do início da série em diante.
- * A regra manda o dia (`BYMONTHDAY`) e, no anual, o mês (`BYMONTH`); sem eles valem o dia e o
- * mês do início. Como no domínio, o dia que o mês não tem cai no último dia, e o mesmo dia
- * pedido por dois itens (`BYMONTHDAY=28,30` em fevereiro) sai uma vez só. Com `COUNT`, a conta
- * aqui é dos dias reais, não dos candidatos com o token extra do último dia — a tela de
- * Finanças não cria `COUNT` e o domínio documenta o desvio.
- */
 function* fakeFinanceCandidates(rule: FakeRule, startDay: string): Generator<string> {
   const start = instantOfDay(startDay);
   if (start === null) return;
@@ -1221,7 +1086,6 @@ function* fakeFinanceCandidates(rule: FakeRule, startDay: string): Generator<str
   }
 }
 
-/** Candidatos da regra, em ordem, a partir do início da série. */
 function* fakeCandidates(rule: FakeRule, startAt: number): Generator<number> {
   const startDay = new Date(startAt).getUTCDay();
   if (rule.freq === 'DAILY') {
@@ -1234,7 +1098,6 @@ function* fakeCandidates(rule: FakeRule, startAt: number): Generator<number> {
     return;
   }
   if (rule.freq === 'WEEKLY') {
-    // Semana começando no dia do evento, como a regra canônica do domínio.
     const days = [...new Set(rule.byDay ?? [startDay])].sort(
       (a, b) => ((a - startDay + 7) % 7) - ((b - startDay + 7) % 7),
     );
@@ -1252,10 +1115,6 @@ function* fakeCandidates(rule: FakeRule, startAt: number): Generator<number> {
   }
 }
 
-/**
- * Instantes em que a série começa dentro de `[from, to)`. Aplica `COUNT` e `UNTIL` e para no
- * teto de ocorrências; janela e teto são os mesmos do servidor (6.4).
- */
 function expandFakeSeries(
   rule: FakeRule | null,
   startAt: number,
@@ -1276,7 +1135,6 @@ function expandFakeSeries(
   return instants;
 }
 
-/** Regra com `UNTIL` novo e sem `COUNT` (divisão de série, 2.10). */
 function ruleUntil(rule: string, until: number): string {
   const date = new Date(Math.max(0, until));
   const stamp = [
@@ -1303,37 +1161,31 @@ function priorityRank(priority: TaskPriority): number {
   return 0;
 }
 
-/** Vencimento de uma tarefa: o instante do prazo com hora, ou a meia-noite UTC do dia. */
 function dueOf(task: { dueAt: number | null; dueDate: string | null }): number | null {
   if (task.dueAt !== null) return task.dueAt;
   if (task.dueDate !== null) return instantOfDay(task.dueDate);
   return null;
 }
 
-/** Regra sem `COUNT` (a série nova da divisão ganha a contagem recalculada, 2.10). */
 function ruleWithoutCount(rule: string): string {
   const parts = rule.split(';').filter((segment) => !segment.startsWith('COUNT='));
   return parts.join(';');
 }
 
-/** `AAAA-MM-DD` deslocado por dias, recontando o mês e o ano. */
 function shiftDay(day: string, days: number): string {
   const instant = instantOfDay(day);
   return instant === null ? day : dayOf(instant + days * DAY_MS);
 }
 
-/** Índice absoluto do mês (`AAAA-MM`), como no contrato da Roda (2.7). */
 function monthIndex(month: string): number {
   return Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1;
 }
 
-/** Mês deslocado por `delta`, formatado de volta em `AAAA-MM`. */
 function shiftMonth(month: string, delta: number): string {
   const index = monthIndex(month) + delta;
   return `${String(Math.floor(index / 12)).padStart(4, '0')}-${String((index % 12) + 1).padStart(2, '0')}`;
 }
 
-/** Chave do balde semanal no formato do contrato (`2026-W47`). */
 function isoWeekKey(day: string): string {
   const instant = instantOfDay(day) ?? 0;
   const target = new Date(instant);
@@ -1346,7 +1198,6 @@ function isoWeekKey(day: string): string {
   return `${target.getUTCFullYear()}-W${String(week).padStart(2, '0')}`;
 }
 
-/** Distância em dias entre dois `AAAA-MM-DD`, contando o início e sem contar o fim. */
 function daysBetweenDays(from: string, to: string): number {
   const start = instantOfDay(from);
   const end = instantOfDay(to);
@@ -1354,7 +1205,6 @@ function daysBetweenDays(from: string, to: string): number {
   return Math.round((end - start) / DAY_MS);
 }
 
-/** Calor do dia: 0 sem registro, 4 cumprido, 1–3 frações da meta (4.1). */
 function heatLevel(kind: HabitKind, target: number | null, value: number): number {
   if (value <= 0) return 0;
   if (kind === 'check') return 4;
@@ -1363,40 +1213,29 @@ function heatLevel(kind: HabitKind, target: number | null, value: number): numbe
   return Math.min(3, Math.max(1, Math.ceil((value / goal) * 3)));
 }
 
-/** Percentual limitado a [0, 100] entre o valor inicial e o alvo (2.6). */
 function percentBetween(current: number, start: number, target: number): number {
   if (target === start) return current >= target ? 100 : 0;
   return Math.min(100, Math.max(0, ((current - start) / (target - start)) * 100));
 }
 
-/* ---------- Fase 5: dinheiro, fatura e extrato (regras puras do fake) ---------- */
-
-/** Dia do calendário válido, no formato gravado (2.3). */
 function financeValidDay(day: string): boolean {
   const instant = instantOfDay(day);
   if (instant === null) return false;
   return new Date(instant).toISOString().slice(0, 10) === day;
 }
 
-/** Mês (`AAAA-MM`) a partir do índice absoluto usado na aritmética de meses. */
 function financeMonthFromIndex(index: number): string {
   const year = Math.floor(index / 12);
   const month = (index % 12) + 1;
   return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}`;
 }
 
-/**
- * Mês da fatura (o do vencimento) de uma compra, pela regra 2.4: fechamento no mês da compra
- * quando o dia é até o fechamento; senão no seguinte. O vencimento é o `dueDay` depois do
- * fechamento — quando ele vem antes do fechamento, cai no mês seguinte.
- */
 function financeStatementMonth(day: string, closingDay: number, dueDay: number): string {
   const closingIndex =
     monthIndex(day.slice(0, 7)) + (Number(day.slice(8, 10)) > closingDay ? 1 : 0);
   return financeMonthFromIndex(closingIndex + (dueDay > closingDay ? 0 : 1));
 }
 
-/** Datas de fechamento e vencimento de uma fatura identificada pelo mês do vencimento. */
 function financeStatementDates(
   month: string,
   closingDay: number,
@@ -1410,16 +1249,11 @@ function financeStatementDates(
   };
 }
 
-/**
- * Meses das parcelas (2.4, REV-5-17): `count` faturas seguidas a partir da primeira, como
- * `installmentMonths` do domínio. Todas as parcelas mantêm o dia da compra.
- */
 function financeInstallmentMonths(firstMonth: string, count: number): string[] {
   const start = monthIndex(firstMonth);
   return Array.from({ length: count }, (_, index) => financeMonthFromIndex(start + index));
 }
 
-/** Centavos de um texto de extrato, sem `parseFloat` no valor final (`R$ 1.234,56`). */
 function financeCentsFromText(raw: string, decimal: 'comma' | 'dot'): number | null {
   let text = raw.trim().replace(/R\$/g, '').replace(/\s/g, '');
   if (text === '') return null;
@@ -1438,12 +1272,10 @@ function financeCentsFromText(raw: string, decimal: 'comma' | 'dot'): number | n
   return isNegative ? -cents : cents;
 }
 
-/** Descrição normalizada, a mesma ideia do duplicado provável (2.9). */
 function financeNormalizeDescription(value: string): string {
   return value.normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
-/** Células de uma linha CSV, com aspas duplas, separador simples (2.9). */
 function financeCsvCells(line: string, separator: string): string[] {
   const cells: string[] = [];
   let current = '';
@@ -1470,7 +1302,6 @@ function financeCsvCells(line: string, separator: string): string[] {
   return cells;
 }
 
-/** Mapeamento padrão do fake: CSV brasileiro com data, descrição e valor (2.9). */
 const FAKE_CSV_MAPPING: FinanceCsvMapping = {
   separator: ';',
   decimal: 'comma',
@@ -1481,14 +1312,8 @@ const FAKE_CSV_MAPPING: FinanceCsvMapping = {
   amountColumn: 2,
 };
 
-/**
- * Campos que o servidor recusa em `scope=this` (2.10): a exceção guarda a ocorrência, não a
- * série, então `page_id`, lembretes, calendário e regra só mudam pelo escopo dos "todos"
- * (`THIS_FORBIDDEN_FIELDS` em `packages/domain/src/services/events-occurrences.ts`).
- */
 const THIS_FORBIDDEN_FIELDS = ['calendarId', 'pageId', 'reminderMinutes', 'rrule'] as const;
 
-/** Campos de uma escrita em evento, já normalizados do corpo da requisição. */
 interface FakeEventPatch {
   calendarId?: string;
   title?: string;
@@ -1508,22 +1333,15 @@ interface FakeEventPatch {
   status?: EventStatus;
 }
 
-/**
- * Servidor da Cúpula de mentira, em memória, para os testes do front. Guarda o estado,
- * responde às rotas da fase 0 no formato dos contratos e anota cada chamada recebida.
- */
 export class FakeApi {
   state: ServerState = 'open';
   authenticated = true;
   locked = false;
   version = '0.0.0-teste';
-  /** Quando há valor, as rotas de senha respondem `429` com esse `Retry-After`. */
   retryAfterSeconds: number | null = null;
-  /** Simula o servidor fora do ar: toda chamada falha na rede. */
   offline = false;
   settings: Settings = structuredClone(DEFAULT_SETTINGS);
   tags: Tag[] = [];
-  /** Tags por entidade (`GET/PUT /taggings`), como a tabela `taggings` da fase 0. */
   taggings: { entityType: string; entityId: string; tagIds: string[] }[] = [];
   lifeAreas: LifeArea[] = [];
   reminders: Reminder[] = [];
@@ -1532,7 +1350,6 @@ export class FakeApi {
   backups: Backup[] = [];
   jobs: Job[] = [];
   searchHits: FakeSearchHit[] = [];
-  /** Páginas de Anotações: metadados + documento + revisão. */
   pages: FakePageRecord[] = [];
   pageVersions: FakeVersionRecord[] = [];
   noteLinks: FakePageLink[] = [];
@@ -1540,13 +1357,10 @@ export class FakeApi {
   noteDbRows: NoteDbRow[] = [];
   noteTemplates: FakeOwnTemplate[] = [];
   files: FileMeta[] = [];
-  /** Anexos: qual arquivo entrou em qual página no upload multipart. */
   attachments: { fileId: string; pageId: string | null }[] = [];
-  /** Fase 2: calendários locais, séries de evento e exceções (2.1 e 2.3). */
   calendars: FakeCalendarRecord[] = [];
   events: FakeEventRecord[] = [];
   eventExceptions: FakeEventExceptionRecord[] = [];
-  /** Retrato de cada "só este" do fake, para `POST /activity/:id/undo` (QA-2-15). */
   #occurrenceUndo = new Map<
     string,
     {
@@ -1556,48 +1370,36 @@ export class FakeApi {
       revision: number;
     }
   >();
-  /** Fase 2: tarefas, rotinas, passos e marcações por dia (2.4 e 2.5). */
   tasks: FakeTaskRecord[] = [];
   routines: FakeRoutineRecord[] = [];
   routineSteps: FakeRoutineStepRecord[] = [];
   routineChecks: FakeRoutineCheckRecord[] = [];
-  /** Fase 4: hábitos, valores do dia, metas, marcos, check-ins e a Roda (3.1). */
   habits: FakeHabitRecord[] = [];
   habitLogs: FakeHabitLogRecord[] = [];
   goals: FakeGoalRecord[] = [];
   goalMilestones: FakeGoalMilestoneRecord[] = [];
   goalCheckins: FakeGoalCheckinRecord[] = [];
   lifeWheelScores: FakeLifeWheelScoreRecord[] = [];
-  /** Fase 5: contas, categorias, lançamentos, recorrências, orçamentos e lotes (3.1). */
   financeAccounts: FakeFinanceAccountRecord[] = [];
   financeCategories: FakeFinanceCategoryRecord[] = [];
   financeTransactions: FakeFinanceTransactionRecord[] = [];
   financeRecurrences: FakeFinanceRecurrenceRecord[] = [];
   financeBudgets: FakeFinanceBudgetRecord[] = [];
   financeImportBatches: FakeFinanceImportBatchRecord[] = [];
-  /**
-   * Anexos de lançamento: o `POST /files` do fake só conhecia `pageId` (fase 1). O contrato
-   * das Finanças usa a tabela genérica `attachments` com `entity_type = 'finance_transaction'`
-   * (I7); o upload ligado ao lançamento entra nesta lista e conta no `attachmentCount`.
-   */
   financeAttachments: { fileId: string; transactionId: string }[] = [];
-  /** Prévia da importação viva em memória, por token (4.5). */
   #financePreviews = new Map<string, FakeFinancePreviewRecord>();
   #nextPreview = 1;
-  /** Fase 6: cúpulas, membros, status por cúpula, projetos, marcos e áreas por membro (3.1). */
   cupolas: FakeCupolaRecord[] = [];
   cupolaMembers: FakeCupolaMemberRecord[] = [];
   projectStatuses: FakeProjectStatusRecord[] = [];
   projects: FakeProjectRecord[] = [];
   projectMilestones: FakeProjectMilestoneRecord[] = [];
   projectAreas: FakeProjectAreaRecord[] = [];
-  /** Retrato do desfazer da fase 4 (I8): marco alterado e o mês anterior da Roda. */
   #milestoneUndo = new Map<
     string,
     { title: string; dueDay: string | null; doneAt: number | null; deletedAt: number | null }
   >();
   #lifeWheelUndo = new Map<string, FakeLifeWheelScoreRecord[]>();
-  /** Fase 3: conexão, calendários remotos, conflitos e contadores do Google (5.1). */
   google: FakeGoogleState = {
     configured: true,
     status: 'disconnected',
@@ -1616,16 +1418,12 @@ export class FakeApi {
     conflicts: [],
     nextSync: null,
   };
-  /** Respostas forçadas por rota (`"POST /tags"`), no lugar do comportamento normal. */
   readonly forced = new Map<string, Reply>();
-  /** Respostas forçadas só quando a chamada satisfaz o predicado (ex.: documento enviado). */
   readonly forcedWhen = new Map<string, { when: (call: FakeCall) => boolean; reply: Reply }[]>();
   readonly calls: FakeCall[] = [];
   now = Date.UTC(2026, 10, 13, 15, 0);
   #nextId = 1;
-  /** Sequência do `state` do OAuth falso; nunca reutiliza (2.2). */
   #nextGoogleState = 1;
-  /** Portão de `POST /sync`: enquanto existir, a rota fica pendente (estado "sincronizando"). */
   #googleSyncGate: { promise: Promise<void>; release: () => void } | null = null;
 
   id(): string {
@@ -1643,7 +1441,6 @@ export class FakeApi {
     };
   }
 
-  /** Chamadas feitas a uma rota, ex.: `callsTo('POST', '/tags')`. */
   callsTo(method: string, path: string): FakeCall[] {
     return this.calls.filter((call) => call.method === method && call.path === path);
   }
@@ -1652,10 +1449,6 @@ export class FakeApi {
     this.forced.set(route, fail(status, code, message));
   }
 
-  /**
-   * Falha só na chamada que satisfizer `when` (ex.: o segundo `PATCH` que devolve o documento
-   * do servidor). As demais chamadas à mesma rota seguem o comportamento normal.
-   */
   forceWhen(
     route: string,
     when: (call: FakeCall) => boolean,
@@ -1668,7 +1461,6 @@ export class FakeApi {
     this.forcedWhen.set(route, entries);
   }
 
-  /** Remove as falhas condicionais de uma rota (as incondicionais ficam). */
   clearForcedWhen(route: string): void {
     this.forcedWhen.delete(route);
   }
@@ -1751,9 +1543,6 @@ export class FakeApi {
     return entry;
   }
 
-  /* ---------- Estado inicial de Anotações, para os testes ---------- */
-
-  /** Documento vazio válido: um parágrafo com `blockId`. */
   emptyDoc(): EditorDoc {
     return {
       type: 'doc',
@@ -1805,7 +1594,6 @@ export class FakeApi {
     return link;
   }
 
-  /** Referência `[[título]]` ainda não resolvida (seção 2.5). */
   addPendingLink(sourceId: string, title: string): FakePageLink {
     const link: FakePageLink = {
       id: this.id(),
@@ -1830,7 +1618,6 @@ export class FakeApi {
     return { ...this.#templateSummary(template), doc: template.doc };
   }
 
-  /** Versão manual pronta, para o painel de histórico começar com dados. */
   addVersion(
     pageId: string,
     kind: PageVersionKind = 'manual',
@@ -1841,9 +1628,6 @@ export class FakeApi {
     return this.#versionSummary(this.#createVersion(record, kind, label));
   }
 
-  /* ---------- Estado inicial de Calendário, Tarefas e Rotinas, para os testes ---------- */
-
-  /** Calendário local pronto. Sem nenhum, o primeiro criado é o padrão. */
   addCalendar(name: string, options: FakeCalendarOptions = {}): Calendar {
     const record: FakeCalendarRecord = {
       id: this.id(),
@@ -1862,7 +1646,6 @@ export class FakeApi {
     return this.#calendarSummary(record);
   }
 
-  /** Série de evento; sem `startAt`/`startDate`, hoje às 9h (UTC), com uma hora. */
   addEvent(options: FakeEventOptions = {}): EventDetail {
     const calendar = this.calendars.find((item) => item.deletedAt === null);
     const calendarId = options.calendarId ?? calendar?.id;
@@ -1902,7 +1685,6 @@ export class FakeApi {
     return this.#eventDetail(record);
   }
 
-  /** Tarefa pronta; sem prazo, entra em "Sem data". */
   addTask(title: string, options: FakeProjectTaskOptions = {}): TaskDetail {
     const record: FakeTaskRecord = {
       id: this.id(),
@@ -1929,7 +1711,6 @@ export class FakeApi {
       deletedAt: null,
     };
     this.tasks.push(record);
-    // Como o serviço: a primeira tarefa contável limpa o manual do projeto (2.5).
     if (record.projectId !== null && record.rrule === null) {
       const project = this.#projectRecord(record.projectId);
       if (project !== undefined) project.manualProgress = null;
@@ -1937,7 +1718,6 @@ export class FakeApi {
     return this.#taskDetail(record);
   }
 
-  /** Rotina pronta, com os passos na ordem dada. */
   addRoutine(title: string, options: FakeRoutineOptions = {}): RoutineDetail {
     const record: FakeRoutineRecord = {
       id: this.id(),
@@ -1969,16 +1749,12 @@ export class FakeApi {
     return this.#routineDetail(record);
   }
 
-  /** Marca um passo num dia, como o `POST /routines/:id/check` faria. */
   checkStep(stepId: string, day: string): void {
     const step = this.routineSteps.find((item) => item.id === stepId && item.deletedAt === null);
     if (!step) throw new Error('Passo inexistente no fake.');
     this.#writeCheck(step.routineId, stepId, day, true);
   }
 
-  /* ---------- Estado inicial de Hábitos, Metas e Roda da Vida, para os testes ---------- */
-
-  /** Hábito pronto; sem `kind`, é uma caixa diária que começa hoje no fake. */
   addHabit(title: string, options: FakeHabitOptions = {}): Habit {
     const kind = options.kind ?? 'check';
     const record: FakeHabitRecord = {
@@ -2007,7 +1783,6 @@ export class FakeApi {
     return this.#habitSummary(record);
   }
 
-  /** Valor de um dia, como o `PUT …/logs/:day` gravaria (valor 0 remove a linha, 2.3). */
   addHabitLog(habitId: string, day: string, value: number): void {
     const habit = this.#habitRecord(habitId);
     if (!habit) throw new Error('Hábito inexistente no fake.');
@@ -2017,7 +1792,6 @@ export class FakeApi {
     if (value > 0) this.habitLogs.push({ id: this.id(), habitId, day, value });
   }
 
-  /** Meta pronta; sem `kind`, é numérica de 0 a 100, manual, começando hoje. */
   addGoal(title: string, options: FakeGoalOptions = {}): Goal {
     const kind = options.kind ?? 'numeric';
     const source = options.source ?? 'manual';
@@ -2051,7 +1825,6 @@ export class FakeApi {
     return this.#goalSummary(record);
   }
 
-  /** Registro manual de progresso (2.6); vale o último por `day` e depois por `createdAt`. */
   addGoalCheckin(
     goalId: string,
     day: string,
@@ -2066,8 +1839,6 @@ export class FakeApi {
       day,
       value,
       note,
-      // Um milissegundo por registro: o fake tem relógio fixo, mas "o último" precisa ser
-      // distinguível, como o `created_at` do servidor (3.1).
       createdAt: this.now + this.goalCheckins.length,
       deletedAt: null,
     };
@@ -2082,7 +1853,6 @@ export class FakeApi {
     };
   }
 
-  /** Marco pronto; `done` grava a conclusão no instante do fake. */
   addGoalMilestone(
     goalId: string,
     title: string,
@@ -2112,7 +1882,6 @@ export class FakeApi {
     };
   }
 
-  /** Avaliação de uma área num mês; substitui a anterior da mesma área e mês (4.4). */
   addLifeWheelScore(
     month: string,
     lifeAreaId: string,
@@ -2132,9 +1901,6 @@ export class FakeApi {
     };
   }
 
-  /* ---------- Fase 5: estado inicial de finanças, para os testes ---------- */
-
-  /** Conta pronta; o cartão exige fechamento e vencimento (1–28), como o contrato (2.4). */
   addFinanceAccount(
     name: string,
     kind: FinanceAccountKind,
@@ -2166,7 +1932,6 @@ export class FakeApi {
     return this.#financeAccountOutput(record);
   }
 
-  /** Categoria pronta; `parentId` monta a árvore de um nível (2.3). */
   addFinanceCategory(
     name: string,
     kind: FinanceCategoryKind,
@@ -2190,7 +1955,6 @@ export class FakeApi {
     return this.#financeCategoryOutput(record);
   }
 
-  /** Lançamento pronto; sem conta, usa a primeira viva (a ordem das contas é a da tela). */
   addFinanceTransaction(
     description: string,
     options: FakeFinanceTransactionOptions = {},
@@ -2243,7 +2007,6 @@ export class FakeApi {
     return this.#financeTransactionOutput(record);
   }
 
-  /** Recorrência pronta; o padrão é o aluguel mensal no dia 5 (2.5). */
   addFinanceRecurrence(
     description: string,
     options: FakeFinanceRecurrenceOptions = {},
@@ -2282,7 +2045,6 @@ export class FakeApi {
     return this.#financeRecurrenceOutput(record);
   }
 
-  /** Orçamento pronto; sem `month`, vale de `startMonth` em diante (2.6). */
   addFinanceBudget(
     categoryId: string,
     amountCents: number,
@@ -2297,15 +2059,11 @@ export class FakeApi {
     });
   }
 
-  /* ---------- Fase 6: cúpulas, status, projetos e marcos ---------- */
-
-  /** Cúpula nova, criada pelo dono (o usuário do fake), com os seis status padrão. */
   addCupola(name: string, options: FakeCupolaOptions = {}): CupolaSummary {
     const record = this.#createCupolaRecord(name, options.isPersonal ?? false);
     return this.#cupolaSummary(record);
   }
 
-  /** Status personalizado na cúpula; sem `kind`, nasce `active` no fim da lista (2.3). */
   addProjectStatus(
     cupolaId: string,
     name: string,
@@ -2329,7 +2087,6 @@ export class FakeApi {
     return this.#projectStatusOutput(record);
   }
 
-  /** Projeto pronto; sem `statusId`, cai no primeiro `not_started` (ou no primeiro status). */
   addProject(name: string, options: FakeProjectOptions = {}): ProjectCard {
     const cupola =
       options.cupolaId === undefined
@@ -2375,7 +2132,6 @@ export class FakeApi {
     return this.#projectCard(record);
   }
 
-  /** Marco do projeto, sem estado próprio; a data é obrigatória (2.6). */
   addProjectMilestone(projectId: string, title: string, day: string): ProjectMilestone {
     const record: FakeProjectMilestoneRecord = {
       id: this.id(),
@@ -2390,8 +2146,6 @@ export class FakeApi {
     this.projectMilestones.push(record);
     return this.#milestoneOutput(record);
   }
-
-  /* ---------- Fase 6: leitura de cúpulas e projetos ---------- */
 
   #createCupolaRecord(name: string, isPersonal: boolean): FakeCupolaRecord {
     const record: FakeCupolaRecord = {
@@ -2431,13 +2185,11 @@ export class FakeApi {
     return record;
   }
 
-  /** Cúpula pessoal: nasce na primeira leitura, uma vez só (2.1). */
   #personalCupola(): FakeCupolaRecord {
     const found = this.cupolas.find((item) => item.isPersonal && item.deletedAt === null);
     return found ?? this.#createCupolaRecord('Pessoal', true);
   }
 
-  /** Cúpula pedida ou a pessoal quando o parâmetro falta (5.3). */
   #cupolaOrDefault(id: string | null | undefined): FakeCupolaRecord | undefined {
     return id === null || id === undefined ? this.#personalCupola() : this.#cupolaRecord(id);
   }
@@ -2527,7 +2279,6 @@ export class FakeApi {
     };
   }
 
-  /** Tarefas de primeiro nível do projeto, na ordem do grupo (2.4 e 2.6). */
   #projectTasksOf(projectId: string): FakeTaskRecord[] {
     return this.tasks
       .filter(
@@ -2536,10 +2287,6 @@ export class FakeApi {
       .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
   }
 
-  /**
-   * Contadores e progresso da 2.5. Cancelada não conta, subtarefa não entra e a recorrente
-   * fica fora do automático (nunca chega a "done" enquanto a regra rolar).
-   */
   #projectProgress(record: FakeProjectRecord): {
     progress: ProjectCard['progress'];
     tasksOpen: number;
@@ -2595,7 +2342,6 @@ export class FakeApi {
     );
   }
 
-  /** `closed_at`: entra em `done`/`cancelled` e limpa ao sair (2.3). */
   #closedAtFor(kind: ProjectStatusKind, current: number | null): number | null {
     if (kind === 'done' || kind === 'cancelled') return current ?? this.now;
     return null;
@@ -2630,7 +2376,6 @@ export class FakeApi {
 
   #projectNote(record: FakeProjectRecord): ProjectDetail['note'] {
     if (record.pageId === null) return null;
-    // A página na lixeira continua aparecendo no projeto como "nota na lixeira" (2.2).
     const page = this.pages.find((item) => item.id === record.pageId);
     if (page === undefined) return null;
     return {
@@ -2653,10 +2398,6 @@ export class FakeApi {
     };
   }
 
-  /**
-   * Vincula a nota ao projeto (2.2): a página precisa ser pessoal, sem filhas e livre de
-   * outro projeto; vira nota de cúpula plana e a revisão sobe.
-   */
   #linkProjectPage(project: FakeProjectRecord, pageId: string): string | null {
     const page = this.pages.find((item) => item.id === pageId && item.deletedAt === null);
     if (page === undefined) return 'Página não encontrada.';
@@ -2678,7 +2419,6 @@ export class FakeApi {
     return null;
   }
 
-  /** Desvincular devolve a página ao estado pessoal, sem apagar conteúdo (2.2). */
   #unlinkProjectPage(record: FakeProjectRecord): void {
     if (record.pageId === null) return;
     const page = this.pages.find((item) => item.id === record.pageId);
@@ -2690,8 +2430,6 @@ export class FakeApi {
     }
     record.pageId = null;
   }
-
-  /* ---------- Fase 5: leitura de contas, faturas e orçamento ---------- */
 
   #financeAccountRecord(id: string): FakeFinanceAccountRecord | undefined {
     return this.financeAccounts.find((item) => item.id === id && item.deletedAt === null);
@@ -2709,10 +2447,6 @@ export class FakeApi {
     return this.financeRecurrences.find((item) => item.id === id && item.deletedAt === null);
   }
 
-  /**
-   * Movimento líquido de uma conta entre dois dias: receita soma, despesa subtrai,
-   * transferência subtrai na origem e soma no destino, ajuste soma o próprio sinal (2.2).
-   */
   #financeMovement(
     account: FakeFinanceAccountRecord,
     fromDay: string,
@@ -2734,16 +2468,10 @@ export class FakeApi {
     return cents;
   }
 
-  /** Saldo do dia: inicial mais o movimento efetivado até o dia (2.2). */
   #financeBalance(account: FakeFinanceAccountRecord, untilDay: string = '9999-12-31'): number {
     return account.openingBalanceCents + this.#financeMovement(account, '0000-01-01', untilDay);
   }
 
-  /**
-   * A conta entra no patrimônio do dia? Vale a regra do servidor (2.2, `isActiveAt`): só a
-   * partir do saldo inicial e até o dia do arquivamento, inclusive (REV-5-18). Arquivar hoje
-   * não reescreve o passado; só o dia seguinte em diante fica fora.
-   */
   #financeActiveAt(account: FakeFinanceAccountRecord, day: string): boolean {
     if (account.openingDay > day) return false;
     return account.archivedAt === null || dayOf(account.archivedAt) >= day;
@@ -2809,7 +2537,6 @@ export class FakeApi {
     };
   }
 
-  /** Lista de categorias-mãe na ordem manual; o filho não aparece solto (2.3). */
   #financeCategoryRoots(): FinanceCategory[] {
     return this.financeCategories
       .filter((item) => item.deletedAt === null && item.parentId === null)
@@ -2853,7 +2580,6 @@ export class FakeApi {
     };
   }
 
-  /** Linhas da fatura: despesas do cartão no mês, efetivadas ou previstas (2.4). */
   #financeStatementItems(cardId: string, month: string): FakeFinanceTransactionRecord[] {
     return this.financeTransactions
       .filter(
@@ -2866,7 +2592,6 @@ export class FakeApi {
       .sort((a, b) => a.day.localeCompare(b.day) || a.createdAt - b.createdAt);
   }
 
-  /** Pagamentos da fatura: a transferência para o cartão com o mês dela (2.4). */
   #financeStatementPaid(cardId: string, month: string): number {
     return this.financeTransactions
       .filter(
@@ -2879,7 +2604,6 @@ export class FakeApi {
       .reduce((sum, item) => sum + item.amountCents, 0);
   }
 
-  /** Fatura completa com estado calculado na leitura (2.4). */
   #financeStatement(card: FakeFinanceAccountRecord, month: string): FinanceStatement {
     const items = this.#financeStatementItems(card.id, month);
     const totalCents = items.reduce((sum, item) => sum + item.amountCents, 0);
@@ -2888,11 +2612,6 @@ export class FakeApi {
     const dueDay = card.dueDay ?? 1;
     const { closingDate, dueDate } = financeStatementDates(month, closingDay, dueDay);
     const today = dayOf(this.now);
-    /*
-     * Ordem de prioridade do servidor (`finance/card.ts`, REV-5-16): `paid` → `overdue` →
-     * `partial` → `closed` → `open`. O dia do fechamento e o do vencimento ainda pertencem ao
-     * estado anterior; só o dia seguinte vira `closed`/`overdue`.
-     */
     let state: FinanceStatementSummary['state'];
     if (totalCents > 0 && paidCents >= totalCents) state = 'paid';
     else if (today > dueDate && paidCents < totalCents) state = 'overdue';
@@ -2929,10 +2648,6 @@ export class FakeApi {
     };
   }
 
-  /**
-   * Fatura na visão geral (7.1): o resumo mais o cartão dono, para a tela mostrar o nome e
-   * ligar para a conta sem uma segunda chamada.
-   */
   #financeOverviewStatement(
     card: FakeFinanceAccountRecord,
     month: string,
@@ -2944,16 +2659,10 @@ export class FakeApi {
     };
   }
 
-  /** Mês em que a despesa conta no orçamento: o da fatura, quando há (2.6). */
   #financeBudgetMonthOf(record: FakeFinanceTransactionRecord): string {
     return record.statementMonth ?? record.day.slice(0, 7);
   }
 
-  /**
-   * Valores da regra de orçamento da categoria no mês (2.6): o padrão vigente (o
-   * `startMonth` mais recente que já começou) e o ajuste exato do mês, cada um podendo ser
-   * nulo. É o que o serviço publica em `defaultCents` e `monthCents`.
-   */
   #financeBudgetRule(
     categoryId: string,
     month: string,
@@ -2972,8 +2681,6 @@ export class FakeApi {
     };
   }
 
-  /** Orçado efetivo da categoria no mês: o ajuste vence o padrão (2.6). */
-  /** Categoria e subcategorias, para o gasto do orçamento somar a árvore (2.6). */
   #financeCategoryTree(categoryId: string): string[] {
     return [
       categoryId,
@@ -2986,7 +2693,6 @@ export class FakeApi {
   #financeBudgetItem(record: FakeFinanceCategoryRecord, month: string): FinanceBudgetMonthItem {
     const rule = this.#financeBudgetRule(record.id, month);
     const budgetCents = rule.monthCents ?? rule.defaultCents ?? 0;
-    // Subcategoria com orçamento próprio usa o gasto dela; a mãe soma a árvore (2.6).
     const ids =
       record.parentId === null
         ? new Set(this.#financeCategoryTree(record.id))
@@ -3001,7 +2707,6 @@ export class FakeApi {
           this.#financeBudgetMonthOf(item) === month,
       )
       .reduce((sum, item) => sum + item.amountCents, 0);
-    // Progresso em pontos percentuais com duas casas; orçamento zerado com gasto é 100 %.
     const percent =
       budgetCents <= 0
         ? spentCents > 0
@@ -3030,13 +2735,6 @@ export class FakeApi {
     };
   }
 
-  /**
-   * Painel do orçamento do mês (2.6): só as categorias com orçamento efetivo (padrão
-   * vigente ou ajuste do mês), inclusive subcategorias com orçamento próprio, em ordem de
-   * nome — como o `budgetMonth` do domínio. Os totais somam cada linha **uma vez**: a filha
-   * orçada que já está dentro de uma mãe orçada não entra, porque o gasto dela já está no da
-   * mãe e o orçado dela é um recorte do mesmo dinheiro (`finance/budgets.ts`).
-   */
   #financeBudgetMonth(month: string): FinanceBudgetMonth {
     const budgeted = this.financeCategories
       .filter((item) => item.deletedAt === null && item.kind === 'expense')
@@ -3063,7 +2761,6 @@ export class FakeApi {
     return { month, items, totalBudgetCents, totalSpentCents };
   }
 
-  /** Ocorrências da recorrência num intervalo fechado de dias (2.5). */
   #financeRecurrenceDays(
     record: FakeFinanceRecurrenceRecord,
     fromDay: string,
@@ -3075,9 +2772,6 @@ export class FakeApi {
     if (from === null || to === null) return [];
     const days: string[] = [];
     if (rule !== null && (rule.freq === 'MONTHLY' || rule.freq === 'YEARLY')) {
-      // O dia vem da regra (`BYMONTHDAY`), não só do início, e o dia que o mês não tem cai
-      // no último: a mensal do dia 30 mostra 28 de fevereiro, e a anual de 29/02 mostra 28
-      // no ano comum, como `finance/recurrences.ts` (2.5).
       const seen = new Set<string>();
       let accepted = 0;
       for (const day of fakeFinanceCandidates(rule, record.startDay)) {
@@ -3140,7 +2834,6 @@ export class FakeApi {
     };
   }
 
-  /** Painel de Assinaturas: custo mensal e anual pela regra 2.5 (semanal × 52 etc.). */
   #financeSubscriptions(): FinanceSubscriptions {
     const items = this.financeRecurrences
       .filter(
@@ -3179,11 +2872,6 @@ export class FakeApi {
     };
   }
 
-  /**
-   * Próximos vencimentos da visão geral (7.1): previstos e ocorrências ainda virtuais dentro
-   * da janela. O vencimento de fatura não entra aqui — a visão geral o mostra na lista de
-   * faturas, como o serviço.
-   */
   #financeUpcomingBills(fromDay: string, toDay: string): FinanceOverview['upcomingBills'] {
     const bills: FinanceOverview['upcomingBills'] = [];
     for (const item of this.financeTransactions) {
@@ -3223,9 +2911,6 @@ export class FakeApi {
       .slice(0, 50);
   }
 
-  /* ---------- Estado inicial do Google Calendar, para os testes ---------- */
-
-  /** Calendário remoto pronto; `selectable` segue o papel de acesso (2.1). */
   addGoogleCalendar(summary: string, options: FakeGoogleCalendarOptions = {}): GoogleCalendar {
     const accessRole = options.accessRole ?? 'owner';
     const calendar: GoogleCalendar = {
@@ -3245,7 +2930,6 @@ export class FakeApi {
     return calendar;
   }
 
-  /** Conta conectada, com os dois escopos concedidos e o poll agendado (2.2). */
   connectGoogle(accountEmail = 'dono@exemplo.com'): void {
     this.google.status = 'connected';
     this.google.accountEmail = accountEmail;
@@ -3255,7 +2939,6 @@ export class FakeApi {
     this.google.nextPollAt = this.now + GOOGLE_LIMITS.pollIntervalMs;
   }
 
-  /** Conta que precisa reconectar: acesso revogado ou token inválido (4.3). */
   requireGoogleReconnect(code: GoogleErrorCode = 'unauthorized'): void {
     this.google.status = 'reconnect_required';
     this.google.error = { code, at: this.now };
@@ -3263,13 +2946,11 @@ export class FakeApi {
     this.google.nextPollAt = null;
   }
 
-  /** Última rodada terminou em erro, com a conta ainda conectada (7.3). */
   setGoogleError(code: GoogleErrorCode): void {
     this.google.error = { code, at: this.now };
     this.google.lastSyncResult = 'error';
   }
 
-  /** Conflito resolvido pronto, para a tela de status (2.6). */
   addGoogleConflict(options: FakeGoogleConflictOptions = {}): GoogleConflict {
     const calendar = this.calendars.find((item) => item.deletedAt === null);
     const event = this.events.find((item) => item.deletedAt === null);
@@ -3289,10 +2970,6 @@ export class FakeApi {
     return conflict;
   }
 
-  /**
-   * Segura o próximo `POST /sync` (estado "sincronizando" na tela). Devolve a função que
-   * libera a resposta; sem chamá-la, a chamada fica pendente de propósito.
-   */
   holdGoogleSync(): () => void {
     let release: () => void = () => undefined;
     const promise = new Promise<void>((resolve) => {
@@ -3305,7 +2982,6 @@ export class FakeApi {
     };
   }
 
-  /** `GET /integrations/google/status`, derivado do estado acima (5.2). */
   googleStatus(): GoogleStatus {
     return {
       configured: this.google.configured,
@@ -3320,8 +2996,6 @@ export class FakeApi {
       calendars: {
         total: this.google.calendars.length,
         selected: this.google.calendars.filter((item) => item.isSelected).length,
-        // O servidor conta `accessRole !== 'owner'` (services/google-accounts.ts): `writer` e
-        // `writerWithoutPrivateAccess` também não podem ser escolhidos (REV-3-17).
         readOnly: this.google.calendars.filter((item) => item.accessRole !== 'owner').length,
       },
       pendingPushes: this.google.pendingPushes,
@@ -3329,8 +3003,6 @@ export class FakeApi {
       nextPollAt: this.google.nextPollAt,
     };
   }
-
-  /* ---------- Apoio de Anotações ---------- */
 
   #record(id: string): FakePageRecord | undefined {
     return this.pages.find((page) => page.id === id);
@@ -3436,7 +3108,6 @@ export class FakeApi {
     return version;
   }
 
-  /** `[[ ]]` do documento vira linha em `noteLinks`, resolvida só com título único (2.5). */
   #reconcileLinks(pageId: string, doc: EditorDoc): void {
     this.noteLinks = this.noteLinks.filter((link) => link.sourceId !== pageId);
     const alive = this.pages.filter((page) => page.deletedAt === null);
@@ -3478,7 +3149,6 @@ export class FakeApi {
     return own ? { ...this.#templateSummary(own), doc: own.doc } : undefined;
   }
 
-  /** Ids da subárvore, incluindo as páginas já na lixeira (para restaurar e purgar). */
   #subtreeIds(rootId: string): string[] {
     const ids: string[] = [];
     const queue = [rootId];
@@ -3494,8 +3164,6 @@ export class FakeApi {
     }
     return ids;
   }
-
-  /* ---------- Apoio de Calendário, Tarefas e Rotinas (fase 2) ---------- */
 
   #calendarSummary(record: FakeCalendarRecord): Calendar {
     return {
@@ -3516,7 +3184,6 @@ export class FakeApi {
     return this.calendars.find((item) => item.id === id && item.deletedAt === null);
   }
 
-  /** Calendários vivos na ordem da barra lateral (5.2). */
   #calendarList(): Calendar[] {
     return this.calendars
       .filter((item) => item.deletedAt === null)
@@ -3594,7 +3261,6 @@ export class FakeApi {
     );
   }
 
-  /** Cria ou reaproveita a exceção de uma ocorrência (2.1). */
   #upsertException(
     eventId: string,
     recurrenceAt: number,
@@ -3627,7 +3293,6 @@ export class FakeApi {
         return created;
       })();
     record.kind = kind;
-    // `cancelled` não guarda nenhum campo de override (3.1).
     if (kind === 'cancelled') {
       record.startAt = null;
       record.endAt = null;
@@ -3645,10 +3310,6 @@ export class FakeApi {
     return record;
   }
 
-  /**
-   * Ocorrências da série dentro de `[from, to)`, já com as exceções aplicadas: cancelada fica
-   * de fora, `override` sobrescreve só os campos preenchidos (2.1).
-   */
   #occurrences(
     record: FakeEventRecord,
     from: number,
@@ -3658,8 +3319,6 @@ export class FakeApi {
     const instants = new Set(
       expandFakeSeries(parseFakeRule(record.rrule), record.startAt, from - span, to),
     );
-    // Uma ocorrência movida para dentro da janela pode ter começado fora dela: a exceção
-    // entra na conta pelo novo início, como o serviço faz ao carregar as exceções da faixa.
     for (const exception of this.eventExceptions) {
       if (exception.eventId !== record.id || exception.deletedAt !== null) continue;
       if (exception.kind !== 'override') continue;
@@ -3690,7 +3349,6 @@ export class FakeApi {
     return occurrences;
   }
 
-  /** A ocorrência existe na regra? "Só este" e "este e os próximos" exigem isso (2.10). */
   #isOccurrence(record: FakeEventRecord, occurrence: number): boolean {
     if (record.rrule === null) return occurrence === record.startAt;
     return (
@@ -3699,7 +3357,6 @@ export class FakeApi {
     );
   }
 
-  /** Aplica o retângulo de campos à série: instantes ou datas, mais o resto dos campos. */
   #applyEventPatch(record: FakeEventRecord, patch: FakeEventPatch): string | null {
     if (patch.calendarId !== undefined) {
       if (!this.#aliveCalendar(patch.calendarId)) return 'Calendário não encontrado.';
@@ -3747,7 +3404,6 @@ export class FakeApi {
     return null;
   }
 
-  /** Campos de evento vindos do corpo de `PATCH`/`move`, sem `baseRevision`/`scope`. */
   #eventPatch(body: unknown, instants: boolean): FakeEventPatch | null {
     if (!isRecord(body)) return null;
     const patch: FakeEventPatch = {};
@@ -3796,7 +3452,6 @@ export class FakeApi {
       patch.reminderMinutes = reminderMinutes;
     }
 
-    // `move` manda `start`/`end`; `PATCH` manda `startAt`/`endAt` ou as datas.
     const startAt = number(instants ? 'start' : 'startAt');
     const endAt = number(instants ? 'end' : 'endAt');
     if (typeof startAt === 'number' && typeof endAt === 'number') {
@@ -3814,7 +3469,6 @@ export class FakeApi {
     return patch;
   }
 
-  /** Escrita em evento com escopo (2.10): `this` vira exceção, `following` divide a série. */
   #writeEvent(
     record: FakeEventRecord,
     scope: unknown,
@@ -3834,7 +3488,6 @@ export class FakeApi {
     if (scope === 'this') {
       for (const field of THIS_FORBIDDEN_FIELDS) {
         if (patch[field] !== undefined) {
-          // Mesma recusa do serviço: o duplo não pode aceitar o que o servidor recusa (REV-2-06).
           return fail(
             400,
             'validation_error',
@@ -3848,7 +3501,6 @@ export class FakeApi {
       const exception = this.#upsertException(record.id, occurrence ?? record.startAt, 'override');
       const issue = this.#applyExceptionPatch(exception, patch);
       if (issue !== null) return fail(404, 'not_found', issue);
-      // A revisão da série sobe mesmo com a escrita na exceção (`bumpRevision` no serviço).
       record.revision += 1;
       record.updatedAt = this.now;
       if (!withActivity) {
@@ -3877,7 +3529,6 @@ export class FakeApi {
     if (scope === 'following' && occurrence !== null) {
       const span = Math.max(1, record.endAt - record.startAt);
       const dayShift = Math.round((occurrence - record.startAt) / DAY_MS);
-      // A série velha termina na véspera da ocorrência de corte; a nova começa nela.
       if (record.rrule !== null) record.rrule = ruleUntil(record.rrule, occurrence - 1);
       record.updatedAt = this.now;
       record.revision += 1;
@@ -3914,7 +3565,6 @@ export class FakeApi {
     return ok({ eventId: record.id, revision: record.revision, split: null });
   }
 
-  /** Campos de uma exceção `override`: nulo herda da série (2.1). */
   #applyExceptionPatch(exception: FakeEventExceptionRecord, patch: FakeEventPatch): string | null {
     if (patch.title !== undefined) exception.title = patch.title;
     if (patch.description !== undefined) exception.description = patch.description;
@@ -3962,7 +3612,6 @@ export class FakeApi {
     };
   }
 
-  /** Próxima posição no grupo `(parent, projeto, marco)`, como `tasks.position` (2.6). */
   #nextTaskPosition(
     group: {
       readonly parentId?: string | null;
@@ -4002,10 +3651,6 @@ export class FakeApi {
     return this.tasks.find((item) => item.id === id && item.deletedAt === null);
   }
 
-  /**
-   * Lista de uma view (5.3). Ordena por vencimento, prioridade, posição e id; tarefa atrasada
-   * só aparece em "Atrasadas" quando está aberta (2.4).
-   */
   #tasksInView(
     view: 'today' | 'upcoming' | 'overdue' | 'no_date' | 'all',
     day: string,
@@ -4015,7 +3660,6 @@ export class FakeApi {
     const end = start + DAY_MS;
     const candidates = this.tasks.filter((item) => {
       if (item.deletedAt !== null || item.status === 'cancelled') return false;
-      // Como o servidor: as listas por data trazem só tarefas abertas; `all` traz todas (2.4).
       if (view !== 'all' && item.status !== 'open') return false;
       if (filters.tagId !== undefined && !item.tagIds.includes(filters.tagId)) return false;
       if (filters.pageId !== undefined && item.pageId !== filters.pageId) return false;
@@ -4088,10 +3732,6 @@ export class FakeApi {
     return this.routines.find((item) => item.id === id && item.deletedAt === null);
   }
 
-  /**
-   * Próxima ocorrência de uma tarefa recorrente a partir de agora (2.4). O servidor recalcula
-   * com `nextAfter`; aqui basta o mesmo passo da regra, com `COUNT`/`UNTIL` respeitados.
-   */
   #nextDue(record: FakeTaskRecord): number | null {
     const rule = parseFakeRule(record.rrule);
     if (rule === null) return null;
@@ -4107,7 +3747,6 @@ export class FakeApi {
     return null;
   }
 
-  /** Estado da rotina num dia: cada passo e as contagens (4.5). */
   #dayStatus(record: FakeRoutineRecord, day: string): RoutineDayStatus {
     const steps = this.#stepsOf(record.id).map((item) => {
       const check = this.routineChecks.find(
@@ -4148,8 +3787,6 @@ export class FakeApi {
     }
     return this.#dayStatus(record, day);
   }
-
-  /* ---------- Apoio de Hábitos, Metas e Roda da Vida (fase 4) ---------- */
 
   #habitRecord(id: string): FakeHabitRecord | undefined {
     return this.habits.find((item) => item.id === id && item.deletedAt === null);
@@ -4202,7 +3839,6 @@ export class FakeApi {
     return record.target !== null && value >= record.target;
   }
 
-  /** Agendado no dia: `daily` sempre, `weekdays` nos dias marcados, `weekly` todo dia (2.4). */
   #habitScheduled(record: FakeHabitRecord, day: string): boolean {
     if (instantOfDay(day) === null) return false;
     if (day < record.startDay) return false;
@@ -4211,7 +3847,6 @@ export class FakeApi {
     return true;
   }
 
-  /** Progresso da semana corrente, na unidade da frequência (2.5). */
   #habitWeek(record: FakeHabitRecord, day: string): HabitWeekProgress {
     const start = shiftDay(day, -weekdayOf(day));
     let done = 0;
@@ -4262,12 +3897,6 @@ export class FakeApi {
     };
   }
 
-  /**
-   * Período fechado (`from`..`to`) como no serviço: recorte em `start_day`, hoje e o dia do
-   * arquivamento; soma de valores e taxa. Em `weekly`, a taxa é proporcional por semana
-   * (`times_per_week × dias cobertos ÷ 7`), como em `completionRate` (2.5); a semana do fake
-   * começa no domingo, que é o padrão de `weekStartsOn`.
-   */
   #habitPeriod(record: FakeHabitRecord, from: string, to: string): HabitPeriod {
     const today = dayOf(this.now);
     const archived = record.archivedAt === null ? null : dayOf(record.archivedAt);
@@ -4330,11 +3959,6 @@ export class FakeApi {
     };
   }
 
-  /**
-   * Sequência atual e recorde na unidade da frequência (2.5 e REV-4-19). O fake percorre todo o
-   * histórico (`start_day` até o dia pedido), como o servidor, que lê o histórico inteiro só
-   * para a sequência e o recorde.
-   */
   #habitStreak(record: FakeHabitRecord, to: string): HabitStats['streak'] {
     const first = record.startDay;
 
@@ -4365,7 +3989,6 @@ export class FakeApi {
       let cursor = lastWeek;
       while (cursor >= firstWeek) {
         if (doneInWeek(cursor) >= target) current += 1;
-        // A semana corrente ainda pode fechar: não quebra enquanto não terminar (2.5).
         else if (cursor !== lastWeek) break;
         cursor = shiftDay(cursor, -7);
       }
@@ -4385,7 +4008,6 @@ export class FakeApi {
     }
     let current = 0;
     let cursor = to;
-    // Hoje que ainda não foi cumprido não quebra: a sequência é a que termina ontem (2.5).
     if (
       this.#habitScheduled(record, to) &&
       !this.#habitDone(record, this.#habitValue(record.id, to))
@@ -4402,7 +4024,6 @@ export class FakeApi {
     return { unit: 'day', current, best };
   }
 
-  /** Série por balde (`day`, `week` ou `month`), somando valor e contando agendados (4.1). */
   #habitSeries(
     record: FakeHabitRecord,
     from: string,
@@ -4438,7 +4059,6 @@ export class FakeApi {
     }));
   }
 
-  /** `GET /habits/:id/stats` no fake: calor determinístico e contas simples, sem domínio. */
   #habitStats(
     record: FakeHabitRecord,
     query: { from: string; to: string; bucket: HabitStatsBucket },
@@ -4452,8 +4072,6 @@ export class FakeApi {
     }
 
     const period = this.#habitPeriod(record, query.from, query.to);
-    // Taxas das janelas do fim da janela pedida (2.5 e 5.1), como o servidor devolve: a tela
-    // não agrega e, como ela pede `to = hoje`, as janelas são as correntes.
     const today = dayOf(this.now);
     const anchor = query.to < today ? query.to : today;
     const weekStart = shiftDay(anchor, -weekdayOf(anchor));
@@ -4501,7 +4119,6 @@ export class FakeApi {
       .sort((a, b) => a.day.localeCompare(b.day) || a.createdAt - b.createdAt);
   }
 
-  /** Valor atual de uma meta numérica (2.6): último check-in ou `start_value` + métrica. */
   #goalCurrentValue(record: FakeGoalRecord, checkins: readonly FakeGoalCheckinRecord[]): number {
     const start = record.startValue ?? 0;
     if (record.source === 'habit' && record.habitId !== null) {
@@ -4516,17 +4133,13 @@ export class FakeApi {
           : logs.reduce((sum, item) => sum + item.value, 0);
       return start + metric;
     }
-    // Fonte `finance`: saldo das contas ligadas (ou o que entrou nelas desde o início).
     if (record.source === 'finance') return this.#goalFinanceValue(record, dayOf(this.now));
-    // Fonte `manual` (2.6 e REV-4-13): vale o último por `day` e, no mesmo dia, por
-    // `created_at` — não o último criado em qualquer dia.
     const last = [...checkins]
       .sort((a, b) => a.day.localeCompare(b.day) || a.createdAt - b.createdAt)
       .at(-1);
     return last?.value ?? start;
   }
 
-  /** Meta lê um hábito removido logicamente? A meta continua com os registros até a exclusão. */
   #goalHabitRemoved(record: FakeGoalRecord): boolean {
     if (record.source !== 'habit' || record.habitId === null) return false;
     const habit = this.habits.find((item) => item.id === record.habitId);
@@ -4548,7 +4161,6 @@ export class FakeApi {
     };
   }
 
-  /** Meta financeira avisa quando alguma conta ligada foi removida ou arquivada (2.7 da fase 5). */
   #goalFinanceAccountWarning(record: FakeGoalRecord): boolean {
     if (record.source !== 'finance') return false;
     return record.financeAccountIds.some((id) => {
@@ -4557,7 +4169,6 @@ export class FakeApi {
     });
   }
 
-  /** Valor da meta financeira no dia, em reais (a fonte lê centavos e converte, 2.7). */
   #goalFinanceValue(record: FakeGoalRecord, day: string): number {
     let cents = 0;
     for (const id of record.financeAccountIds) {
@@ -4571,7 +4182,6 @@ export class FakeApi {
     return cents / 100;
   }
 
-  /** Série mensal da meta financeira: saldo das contas no fim de cada mês, em reais. */
   #goalFinanceSeries(record: FakeGoalRecord): GoalProgress['real'] {
     const today = dayOf(this.now);
     const endMonth = today.slice(0, 7);
@@ -4596,13 +4206,11 @@ export class FakeApi {
       const span = daysBetweenDays(record.startDay, record.dueDay);
       const elapsed = Math.max(0, daysBetweenDays(record.startDay, today));
       const ideal = span <= 0 ? 100 : Math.min(100, (elapsed / span) * 100);
-      // Mais de cinco pontos abaixo do ritmo ideal é "atrasada" (2.6).
       if (percent < ideal - 5) return 'behind';
     }
     return 'on_track';
   }
 
-  /** `GET /goals/:id/progress` no fake: série real, reta ideal, projeção e status (2.6). */
   #goalProgressOf(record: FakeGoalRecord): GoalProgress {
     const today = dayOf(this.now);
     const checkins = this.#goalCheckinsOf(record.id);
@@ -4736,7 +4344,6 @@ export class FakeApi {
     };
   }
 
-  /** `GET /life-wheel` e `PUT /life-wheel/:month`: notas do mês na ordem das áreas (2.7). */
   #lifeWheelMonth(month: string): LifeWheelMonth {
     const scores = this.lifeWheelScores
       .filter((item) => item.month === month)
@@ -4754,18 +4361,14 @@ export class FakeApi {
     return { month, scores };
   }
 
-  /** Identidade visual das fontes do feed (7.4). */
   #agendaSources(): AgendaSource[] {
     const items: AgendaSource[] = [
       { id: 'events', label: 'Eventos', icon: 'calendar-days', palettes: [...CALENDAR_PALETTES] },
       { id: 'tasks', label: 'Tarefas', icon: 'square-check', palettes: ['green'] },
       { id: 'routines', label: 'Rotinas', icon: 'list-checks', palettes: ['orange'] },
       { id: 'reminders', label: 'Lembretes', icon: 'alarm-clock', palettes: ['violet'] },
-      // Fase 4, I1: hábito é fonte própria, sempre na cor da área de Metas e Hábitos.
       { id: 'habits', label: 'Hábitos', icon: 'list-checks', palettes: ['orange'] },
     ];
-    // Fase 5, I1 e decisão 15: a fonte `finance` entra quando o cofre de mentira tem finanças.
-    // As fixtures anteriores à fase 5 continuam vendo as cinco fontes que conheciam.
     if (
       this.financeAccounts.some((item) => item.deletedAt === null) ||
       this.financeTransactions.some((item) => item.deletedAt === null) ||
@@ -4773,7 +4376,6 @@ export class FakeApi {
     ) {
       items.push({ id: 'finance', label: 'Finanças', icon: 'wallet', palettes: ['green'] });
     }
-    // Fase 6, I2: a fonte "Projetos" nasce ligada e some da lista quando não há projeto.
     if (this.projects.some((item) => item.deletedAt === null)) {
       items.push({
         id: 'projects',
@@ -4785,15 +4387,12 @@ export class FakeApi {
     return items;
   }
 
-  /** Itens de evento da janela, com a paleta do calendário. */
   #eventFeedItems(from: number, to: number): AgendaOccurrence[] {
     const items: AgendaOccurrence[] = [];
     for (const record of this.events) {
       if (record.deletedAt !== null) continue;
       const calendar = this.#aliveCalendar(record.calendarId);
       if (calendar === undefined) continue;
-      // Fase 6, 2.7: o bloco de tarefa diz, no próprio feed, de qual tarefa e projeto veio e
-      // se a tarefa já foi concluída — é o que marca o chip sem outra consulta.
       const task = record.taskId === null ? undefined : this.#aliveTask(record.taskId);
       const project =
         task?.projectId === null || task?.projectId === undefined
@@ -4839,7 +4438,6 @@ export class FakeApi {
     return items;
   }
 
-  /** Itens de tarefa com prazo: dia inteiro para `dueDate`, bloco curto para `dueAt`. */
   #taskFeedItems(from: number, to: number): AgendaOccurrence[] {
     const items: AgendaOccurrence[] = [];
     for (const record of this.tasks) {
@@ -4852,7 +4450,6 @@ export class FakeApi {
         ? start + DAY_MS
         : due + Math.max(1, record.estimateMinutes ?? 30) * 60_000;
       if (start >= to || end <= from) continue;
-      // Fase 6, I2: a tarefa de projeto veste a paleta do projeto e leva o nome no chip.
       const project = record.projectId === null ? undefined : this.#projectRecord(record.projectId);
       items.push({
         kind: 'task',
@@ -4885,9 +4482,6 @@ export class FakeApi {
     return items;
   }
 
-  /* ---------- Fase 6: feed e cartão da Início ---------- */
-
-  /** Prazo e marcos de um projeto como marcadores de dia inteiro da fonte `projects` (2.7). */
   #projectMarkerItems(record: FakeProjectRecord, from: number, to: number): AgendaOccurrence[] {
     const status = this.#statusRecord(record.statusId);
     if (status?.kind === 'cancelled') return [];
@@ -4932,7 +4526,6 @@ export class FakeApi {
     return items;
   }
 
-  /** Ocorrências das tarefas do projeto, com a cor e o nome do projeto (2.7). */
   #projectTaskFeedItems(record: FakeProjectRecord, from: number, to: number): AgendaOccurrence[] {
     const items: AgendaOccurrence[] = [];
     for (const task of this.#projectTasksOf(record.id)) {
@@ -4970,7 +4563,6 @@ export class FakeApi {
     return items;
   }
 
-  /** Blocos de tempo das tarefas do projeto, na fonte `events` (2.7). */
   #blockFeedItems(
     project: FakeProjectRecord,
     taskIds: ReadonlySet<string>,
@@ -5013,7 +4605,6 @@ export class FakeApi {
     return items;
   }
 
-  /** Aba Agenda do projeto: marcadores, tarefas e blocos na mesma janela do feed (2.7). */
   #projectAgendaItems(record: FakeProjectRecord, from: number, to: number): AgendaOccurrence[] {
     const tasks = this.#projectTasksOf(record.id);
     const taskIds = new Set(tasks.map((item) => item.id));
@@ -5024,7 +4615,6 @@ export class FakeApi {
     ].sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
   }
 
-  /** Próximo prazo/marco de 30 dias para o cartão da Início (4.4 e 7.9). */
   #projectOverview(): ProjectOverview {
     const today = dayOf(this.now);
     const horizon = shiftDay(today, 30);
@@ -5076,7 +4666,6 @@ export class FakeApi {
     return { active, upcoming };
   }
 
-  /** Itens de rotina: um bloco por dia em que a rotina é ativa (2.5). */
   #routineFeedItems(from: number, to: number): AgendaOccurrence[] {
     const items: AgendaOccurrence[] = [];
     for (const record of this.routines) {
@@ -5113,15 +4702,12 @@ export class FakeApi {
     return items;
   }
 
-  /** Lembretes avulsos e de bloco de nota; os presos a item não viram item (2.6). */
   #reminderFeedItems(from: number, to: number): AgendaOccurrence[] {
     const items: AgendaOccurrence[] = [];
     for (const reminder of this.reminders) {
       const standalone = reminder.entityType === null;
       if (!standalone && reminder.entityType !== 'page') continue;
       if (reminder.dueAt < from || reminder.dueAt >= to) continue;
-      // Mesmo `link` que o servidor monta (2.14/QA-2-08): avulso abre o cartão da Início;
-      // de nota abre a nota, no bloco quando tem.
       const blockId = standalone ? null : (reminder.blockId ?? null);
       const link = standalone
         ? `/?lembrete=${encodeURIComponent(reminder.id)}`
@@ -5153,11 +4739,6 @@ export class FakeApi {
     return items;
   }
 
-  /**
-   * Itens de hábito (fase 4, 2.8 e I1): um por hábito **agendado** no dia, de dia inteiro, com
-   * o valor do dia, a meta, a unidade e o cumprido em `meta` — o mesmo que o provedor do
-   * domínio monta. A varredura é por dia, como a do provedor.
-   */
   #habitFeedItems(from: number, to: number): AgendaOccurrence[] {
     const items: AgendaOccurrence[] = [];
     for (let dayStart = dayStartOf(from); dayStart < to; dayStart += DAY_MS) {
@@ -5176,7 +4757,6 @@ export class FakeApi {
           start,
           end,
           allDay: true,
-          // O dia inteiro anda com o próprio dia (UTC no fake, como tarefa e rotina).
           timeZone: 'UTC',
           palette: 'orange',
           icon: 'list-checks',
@@ -5195,10 +4775,6 @@ export class FakeApi {
     return items;
   }
 
-  /**
-   * Vencimentos de finanças na janela (I1): recorriências virtuais, lançamentos previstos e
-   * vencimento de fatura. É o que a Agenda de hoje e a grade mostram com a fonte `finance`.
-   */
   #financeFeedItems(from: number, to: number): AgendaOccurrence[] {
     const items: AgendaOccurrence[] = [];
     const fromDay = dayOf(from);
@@ -5240,7 +4816,6 @@ export class FakeApi {
         if (record.deletedAt !== null || record.paused) continue;
         if (record.kind !== 'income' && record.kind !== 'expense') continue;
         if (!this.#financeRecurrenceDays(record, day, day).includes(day)) continue;
-        // A ocorrência materializada vira o lançamento previsto e não se repete (2.5).
         const materialized = this.financeTransactions.some(
           (item) =>
             item.deletedAt === null &&
@@ -5309,7 +4884,6 @@ export class FakeApi {
     return items;
   }
 
-  /** Duplicados da prévia (2.9): `certain` só com o mesmo `FITID`; senão dia, valor e descrição. */
   #financeDuplicateState(
     accountId: string,
     day: string,
@@ -5336,7 +4910,6 @@ export class FakeApi {
     return probable ? 'probable' : 'none';
   }
 
-  /** Última categoria usada para a mesma descrição normalizada (2.9). */
   #financeSuggestedCategory(description: string): string | null {
     const key = financeNormalizeDescription(description);
     const match = [...this.financeTransactions]
@@ -5350,7 +4923,6 @@ export class FakeApi {
     return match?.categoryId ?? null;
   }
 
-  /** Linhas de um CSV a partir do mapeamento escolhido, com erro por linha (2.9 e 6.3). */
   #financeCsvRows(
     text: string,
     mapping: FinanceCsvMapping,
@@ -5404,7 +4976,6 @@ export class FakeApi {
     return rows;
   }
 
-  /** Linhas de um OFX, só com `STMTTRN` (2.9 e 6.3): nada de XML genérico no fake. */
   #financeOfxRows(
     text: string,
   ): Omit<FinanceImportPreviewRow, 'duplicate' | 'suggestedCategoryId'>[] {
@@ -5440,7 +5011,6 @@ export class FakeApi {
     return rows;
   }
 
-  /** Fecha a prévia: duplicados, categoria sugerida, contadores e o token de 15 minutos. */
   #financePreviewReply(
     account: FakeFinanceAccountRecord,
     format: FinanceImportFormat,
@@ -5488,7 +5058,6 @@ export class FakeApi {
     return ok(preview);
   }
 
-  /** Multipart da prévia: o único caminho assíncrono do fake, porque o arquivo é um `File`. */
   #financePreview(form: FormData, call: FakeCall): Promise<Response> {
     const route = 'POST /finance/imports/preview';
     const forced = this.forced.get(route);
@@ -5547,7 +5116,6 @@ export class FakeApi {
           ),
         );
     }
-    // Como o servidor real: o enviado vence, depois o salvo na conta, depois o padrão.
     const mapping = parsed.data.mapping ?? account.csvMapping ?? FAKE_CSV_MAPPING;
     return file
       .text()
@@ -5564,10 +5132,6 @@ export class FakeApi {
       );
   }
 
-  /**
-   * Feed da janela (5.1): junta as fontes, ordena por `(start, id)` e pagina por cursor.
-   * A validação de janela e de fontes repete o serviço, para a tela receber os mesmos erros.
-   */
   #agendaFeed(query: URLSearchParams): Reply {
     const from = Number(query.get('from') ?? '');
     const to = Number(query.get('to') ?? '');
@@ -5614,7 +5178,6 @@ export class FakeApi {
     });
   }
 
-  /** Troca o `fetch` global por este servidor. O `vi.unstubAllGlobals()` do setup desfaz. */
   install(): this {
     vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
       this.#fetch(input, init),
@@ -5647,14 +5210,12 @@ export class FakeApi {
     this.calls.push(call);
     if (this.offline) return Promise.reject(new TypeError('Failed to fetch'));
 
-    // "Sincronizando": a resposta de `POST /sync` só sai quando o teste liberar o portão.
     const gate = this.#googleSyncGate;
     if (method === 'POST' && path === '/integrations/google/sync' && gate !== null) {
       return gate.promise.then(() =>
         this.#reply(method, path, url, body, headers, init.body, call),
       );
     }
-    // A prévia lê um `File` multipart, e só o `text()` dele é assíncrono (2.9).
     if (method === 'POST' && path === '/finance/imports/preview' && init.body instanceof FormData) {
       return this.#financePreview(init.body, call);
     }
@@ -5763,14 +5324,11 @@ export class FakeApi {
 
     if (route === 'GET /settings') return ok(this.settings);
     if (route === 'PATCH /settings') {
-      // A senha não faz parte das preferências: sai antes de montar o resultado.
       const patch = isRecord(body)
         ? Object.fromEntries(Object.entries(body).filter(([key]) => key !== 'password'))
         : {};
       const backup = isRecord(patch.backup) ? patch.backup : {};
-      // O bloco `calendar` é parcial no PATCH e volta completo no GET: mescla como o servidor.
       const calendar = isRecord(patch.calendar) ? patch.calendar : {};
-      // Como o servidor: caminho de rede é recusado, e trocar a pasta exige a senha.
       if (typeof backup.dir === 'string' && backup.dir.startsWith('\\\\')) {
         return fail(400, 'validation_error', 'A pasta de backup precisa ser um caminho absoluto.');
       }
@@ -5823,8 +5381,6 @@ export class FakeApi {
       }
     }
 
-    /* ---------- Anotações: páginas (seção 5.1) ---------- */
-
     if (route === 'GET /pages') {
       const parentId = query.get('parentId');
       if (parentId !== null && !this.#alive(parentId)) {
@@ -5876,7 +5432,6 @@ export class FakeApi {
     if (route === 'GET /pages/graph') {
       const taggedId = query.get('tagId');
       if (taggedId !== null) {
-        // O fake não liga tags a páginas: com filtro por tag, o grafo vem vazio.
         return ok({ nodes: [], edges: [], truncated: false });
       }
       const aliveIds = new Set(
@@ -5934,7 +5489,6 @@ export class FakeApi {
     }
     if (route === 'GET /pages/link-targets') {
       const term = noteTitleKey(query.get('q') ?? '');
-      // Fase 6 (4.5): com `cupolaId`, só notas daquela cúpula; sem ele, só páginas pessoais.
       const cupolaId = query.get('cupolaId');
       const items: PageLinkTarget[] = this.pages
         .filter(
@@ -6164,14 +5718,11 @@ export class FakeApi {
       return ok(paginate(items, query));
     }
 
-    /* ---------- Anotações: versões (seção 5.2) ---------- */
-
     const versionSessionEndMatch = /^\/pages\/([^/]+)\/versions\/session-end$/.exec(path);
     if (versionSessionEndMatch && method === 'POST') {
       const pageId = versionSessionEndMatch[1];
       const record = pageId === undefined ? undefined : this.#alive(pageId);
       if (!pageId || !record) return fail(404, 'not_found', 'Página não encontrada.');
-      // Como o serviço: só cria se o documento mudou desde a última versão (2.6).
       const last = this.pageVersions.find((version) => version.pageId === pageId);
       const changed = last === undefined || JSON.stringify(last.doc) !== JSON.stringify(record.doc);
       const version = changed ? this.#createVersion(record, 'auto', null) : null;
@@ -6244,8 +5795,6 @@ export class FakeApi {
         return ok(this.#versionSummary(this.#createVersion(record, 'manual', label)), 201);
       }
     }
-
-    /* ---------- Anotações: banco de dados do bloco (seção 5.3) ---------- */
 
     const noteDbRowMatch = /^\/pages\/([^/]+)\/databases\/([^/]+)\/rows\/([^/]+)$/.exec(path);
     if (noteDbRowMatch) {
@@ -6390,8 +5939,6 @@ export class FakeApi {
       }
     }
 
-    /* ---------- Anotações: modelos (seção 5.4) ---------- */
-
     if (route === 'GET /templates') {
       const items = [
         ...FAKE_BUILTIN_TEMPLATES.map((template) => ({ ...template, builtin: true })),
@@ -6460,8 +6007,6 @@ export class FakeApi {
       }
     }
 
-    /* ---------- Anotações: upload de anexo (seção 2.10) ---------- */
-
     const fileMetaMatch = /^\/files\/([^/]+)\/meta$/.exec(path);
     if (fileMetaMatch && method === 'GET') {
       const id = fileMetaMatch[1];
@@ -6527,8 +6072,6 @@ export class FakeApi {
       return ok(meta, 201);
     }
 
-    /* ---------- Anotações: itens presos à nota (fase 2, 2.13) ---------- */
-
     const pageAttachedMatch = /^\/pages\/([^/]+)\/attached$/.exec(path);
     if (pageAttachedMatch && method === 'GET') {
       const id = pageAttachedMatch[1];
@@ -6561,8 +6104,6 @@ export class FakeApi {
       });
     }
 
-    /* ---------- Anotações: página por id (por último, para não capturar as estáticas) ---------- */
-
     const pageByIdMatch = /^\/pages\/([^/]+)$/.exec(path);
     if (pageByIdMatch) {
       const id = pageByIdMatch[1];
@@ -6585,7 +6126,6 @@ export class FakeApi {
         }
         return ok({ ok: true, trashed: ids.length });
       }
-      // Conteúdo e metadados de página na lixeira não são lidos nem alterados por aqui.
       if (stored.deletedAt !== null) return fail(404, 'not_found', 'Página não encontrada.');
       const record = stored;
       if (method === 'GET') return ok(this.#detail(record));
@@ -6747,20 +6287,16 @@ export class FakeApi {
         this.tags = this.tags.filter((item) => item.id !== entry.entityId);
       }
       if (entry.action === 'delete' && entry.entityType === 'habit') {
-        // Fase 4, I8: apagar hábito é exclusão lógica com desfazer; o desfazer o traz de volta
-        // com o histórico e a posição originais (contrato 3.4 e 4.2).
         const record = this.habits.find((item) => item.id === entry.entityId);
         if (record !== undefined) record.deletedAt = null;
       }
       if (entry.entityType === 'goal') {
-        // Meta excluída volta com marcos e check-ins intactos (2.6 e I8).
         const record = this.goals.find((item) => item.id === entry.entityId);
         if (record !== undefined) {
           record.deletedAt = entry.action === 'create' ? this.now : null;
         }
       }
       if (entry.entityType === 'goal_checkin') {
-        // Criar registro desfaz apagando-o; apagar desfaz restaurando-o (I8).
         const checkin = this.goalCheckins.find((item) => item.id === entry.entityId);
         if (checkin !== undefined) {
           checkin.deletedAt = entry.action === 'create' ? this.now : null;
@@ -6778,7 +6314,6 @@ export class FakeApi {
         }
       }
       if (entry.entityType === 'life_wheel_month') {
-        // O desfazer devolve o mês inteiro, como o `PUT` substitui o mês inteiro (4.4).
         const before = this.#lifeWheelUndo.get(entry.id);
         if (before !== undefined) {
           this.lifeWheelScores = [
@@ -6788,9 +6323,6 @@ export class FakeApi {
         }
       }
       if (entry.entityType === 'finance_transaction_edit' && entry.action === 'delete') {
-        // Fase 5, I8: apagar é exclusão lógica; o desfazer devolve o lançamento e as parcelas
-        // apagadas junto com ele (o mesmo `deletedAt` da entrada). O serviço grava a escrita
-        // com o tipo do retrato (`finance_transaction_edit`), como o `core.mutate` real.
         const record = this.financeTransactions.find((item) => item.id === entry.entityId);
         if (record !== undefined) {
           record.deletedAt = null;
@@ -6807,14 +6339,10 @@ export class FakeApi {
         }
       }
       if (entry.entityType === 'finance_recurrence' && entry.action === 'delete') {
-        // Fase 5, I8 e 2.5: a recorrência volta viva. Os vencimentos previstos que sumiram
-        // com ela são derivados e voltam pela próxima materialização, como no serviço.
         const record = this.financeRecurrences.find((item) => item.id === entry.entityId);
         if (record !== undefined) record.deletedAt = null;
       }
       if (entry.entityType === 'event_occurrence') {
-        // QA-2-15: o desfazer devolve a ocorrência ao estado anterior — sem exceção, quando
-        // o gesto criou uma —, em vez de gravar uma segunda mudança idêntica à série.
         const saved = this.#occurrenceUndo.get(entry.id);
         if (saved !== undefined) {
           const live = this.#exceptionAt(saved.eventId, saved.occurrence);
@@ -6863,11 +6391,7 @@ export class FakeApi {
     }
     if (route === 'GET /system/jobs') return ok({ items: this.jobs });
 
-    /* ---------- Calendário: calendários (seção 5.2) ---------- */
-
     if (route === 'GET /calendars') {
-      // Primeiro uso (4.2): o servidor cria "Pessoal" na primeira leitura, e o duplo faz igual
-      // para nenhum teste exercitar um estado que o app real não produz (REV-2-02/REV-2-06).
       if (this.#calendarList().length === 0) this.addCalendar('Pessoal', { isDefault: true });
       return ok({ items: this.#calendarList() });
     }
@@ -6939,8 +6463,6 @@ export class FakeApi {
       }
     }
 
-    /* ---------- Calendário: eventos (seção 5.2) ---------- */
-
     if (route === 'GET /events') {
       const from = Number(query.get('from') ?? '');
       const to = Number(query.get('to') ?? '');
@@ -6954,7 +6476,6 @@ export class FakeApi {
       const items = this.events
         .filter((item) => item.deletedAt === null)
         .filter((item) => wantedCalendar === null || item.calendarId === wantedCalendar)
-        // A série que começou antes da janela continua aparecendo depois dela (2.1).
         .filter((item) => item.startAt < to && (item.rrule !== null || item.endAt > from))
         .sort((a, b) => a.startAt - b.startAt || a.id.localeCompare(b.id))
         .map((item) => this.#eventSummary(item));
@@ -7082,7 +6603,6 @@ export class FakeApi {
         return ok(this.#eventDetail(record));
       }
 
-      // action === 'page'
       const pageId = body['pageId'];
       if (pageId !== null && typeof pageId !== 'string') {
         return fail(400, 'validation_error', 'Página inválida.');
@@ -7156,7 +6676,6 @@ export class FakeApi {
         }
         if (parsed.data.scope === 'this') {
           this.#upsertException(record.id, occurrence ?? record.startAt, 'cancelled');
-          // "Apagar só este" também sobe a revisão da série (`cancelOccurrenceThis`, REV-2-06).
           record.revision += 1;
           record.updatedAt = this.now;
           return ok({ eventId: record.id, revision: record.revision, split: null });
@@ -7178,10 +6697,7 @@ export class FakeApi {
       }
     }
 
-    /* ---------- Cúpulas e Projetos (fase 6, seções 5.1 a 5.3) ---------- */
-
     if (route === 'GET /cupolas') {
-      // A pessoal nasce na primeira leitura, como o `ensurePersonal` da abertura do cofre.
       this.#personalCupola();
       const items = this.cupolas
         .filter((item) => item.deletedAt === null)
@@ -7245,7 +6761,6 @@ export class FakeApi {
           return fail(403, 'forbidden', 'O dono da cúpula não pode ser removido.');
         }
         member.deletedAt = this.now;
-        // As tarefas do removido vão para "Avulsas" e as áreas dele somem (2.4).
         for (const project of this.#projectsOf(cupola.id)) {
           for (const task of this.tasks) {
             if (task.projectId === project.id && task.deletedAt === null) {
@@ -7310,8 +6825,6 @@ export class FakeApi {
 
       return fail(404, 'not_found', 'Rota não encontrada.');
     }
-
-    /* ---------- Status por cúpula (fase 6, seção 5.2) ---------- */
 
     if (route === 'PUT /projects/statuses/order') {
       const parsed = projectStatusOrderInputSchema.safeParse({
@@ -7449,8 +6962,6 @@ export class FakeApi {
       return fail(404, 'not_found', 'Rota não encontrada.');
     }
 
-    /* ---------- Projetos: cartão, quadro, lista e arquivo (5.3) ---------- */
-
     if (route === 'GET /projects/overview') return ok(this.#projectOverview());
 
     if (route === 'GET /projects/tasks') {
@@ -7506,7 +7017,6 @@ export class FakeApi {
       for (const task of this.tasks) {
         if (task.deletedAt !== null || task.parentId !== null) continue;
         if (task.projectId === null) {
-          // "Avulsas" só no workspace inteiro (sem `cupolaId`) e quando os filtros deixam.
           if (cupola !== undefined) continue;
           if (
             filters.projectId !== undefined ||
@@ -7802,7 +7312,6 @@ export class FakeApi {
             item.deletedAt === null,
         );
         if (!milestone) return fail(404, 'not_found', 'Marco não encontrado.');
-        // Apagar marco devolve as tarefas para "Sem marco" (2.6).
         for (const task of this.tasks) {
           if (task.milestoneId === milestone.id && task.deletedAt === null) {
             task.milestoneId = null;
@@ -7901,7 +7410,6 @@ export class FakeApi {
               return fail(404, error.startsWith('Página não') ? 'not_found' : 'conflict', error);
             }
             record.pageId = data.pageId;
-            // Trocar a nota devolve a antiga ao estado pessoal, sem apagar conteúdo (2.2).
             if (previousPageId !== null) {
               const previous = this.pages.find((item) => item.id === previousPageId);
               if (previous !== undefined) {
@@ -7935,8 +7443,6 @@ export class FakeApi {
       }
 
       if (method === 'DELETE') {
-        // As tarefas não são apagadas: voltam para "Avulsas" (2.2). Marcos e áreas somem,
-        // e a nota volta a ser pessoal do dono dos dados.
         for (const task of this.tasks) {
           if (task.projectId === record.id && task.deletedAt === null) {
             task.projectId = null;
@@ -7959,8 +7465,6 @@ export class FakeApi {
 
       return fail(404, 'not_found', 'Rota não encontrada.');
     }
-
-    /* ---------- Tarefas (seção 5.3) ---------- */
 
     if (route === 'GET /tasks') {
       const view = TASK_VIEWS.find((item) => item === (query.get('view') ?? 'all'));
@@ -8051,7 +7555,6 @@ export class FakeApi {
         deletedAt: null,
       };
       this.tasks.push(record);
-      // A primeira tarefa contável limpa o manual na mesma transação (2.5).
       if (projectId !== null && record.rrule === null) {
         const project = this.#projectRecord(projectId);
         if (project !== undefined) project.manualProgress = null;
@@ -8098,7 +7601,6 @@ export class FakeApi {
       const parsed = taskTimeBlockInputSchema.safeParse(body);
       if (!parsed.success) return fail(400, 'validation_error', 'Bloco de tempo inválido.');
       const data = parsed.data;
-      // O bloco nasce sempre em calendário local (2.7 e 6.4).
       let calendar: FakeCalendarRecord | undefined;
       if (data.calendarId !== undefined) {
         calendar = this.#aliveCalendar(data.calendarId);
@@ -8119,7 +7621,6 @@ export class FakeApi {
         }
       }
       if (calendar === undefined) return fail(409, 'conflict', 'Nenhum calendário local.');
-      // Mesmo dia local e 5–480 minutos (2.7); o fake usa UTC, como o resto das datas.
       if (dayOf(data.startAt) !== dayOf(data.endAt)) {
         return fail(400, 'validation_error', 'O bloco precisa começar e terminar no mesmo dia.');
       }
@@ -8136,7 +7637,6 @@ export class FakeApi {
         endAt: data.endAt,
         startDate: null,
         endDate: null,
-        // O bloco nasce no fuso do usuário, como o serviço (2.7); o seed do fake é São Paulo.
         timeZone: this.settings.calendar.timeZone ?? 'America/Sao_Paulo',
         travelMinutes: null,
         rrule: null,
@@ -8191,7 +7691,6 @@ export class FakeApi {
         }
         const next = record.rrule === null ? null : this.#nextDue(record);
         if (next !== null) {
-          // Tarefa recorrente rola depois de concluir e continua aberta (2.4).
           if (record.dueAt !== null) record.dueAt = next;
           else record.dueDate = dayOf(next);
           record.revision += 1;
@@ -8216,7 +7715,6 @@ export class FakeApi {
         return ok(this.#taskDetail(record));
       }
 
-      // action === 'move'
       const beforeId = body['beforeId'];
       if (beforeId !== null && typeof beforeId !== 'string') {
         return fail(400, 'validation_error', 'Referência inválida.');
@@ -8331,7 +7829,6 @@ export class FakeApi {
             return fail(404, 'not_found', 'Projeto não encontrado.');
           }
           record.projectId = data.projectId;
-          // Trocar de projeto limpa o marco incompatível (4.6).
           if (
             record.milestoneId !== null &&
             !this.#milestonesOf(data.projectId ?? '').some((item) => item.id === record.milestoneId)
@@ -8363,15 +7860,12 @@ export class FakeApi {
       }
       if (method === 'DELETE') {
         record.deletedAt = this.now;
-        // Os blocos de tempo ligados são excluídos junto (2.7).
         for (const event of this.events) {
           if (event.taskId === record.id && event.deletedAt === null) event.deletedAt = this.now;
         }
         return ok({ ok: true });
       }
     }
-
-    /* ---------- Rotinas (seção 5.4) ---------- */
 
     if (route === 'GET /routines') {
       const items = this.routines
@@ -8471,7 +7965,6 @@ export class FakeApi {
           this.routineSteps.push(created);
           kept.push(created);
         }
-        // O passo que saiu da lista é excluído; a marcação antiga continua no histórico (4.5).
         for (const item of this.routineSteps) {
           if (item.routineId === record.id && item.deletedAt === null && !kept.includes(item)) {
             item.deletedAt = this.now;
@@ -8482,7 +7975,6 @@ export class FakeApi {
         return ok(this.#routineDetail(record));
       }
 
-      // action === 'check'
       const parsed = routineCheckInputSchema.safeParse(body);
       if (!parsed.success) return fail(400, 'validation_error', 'Marcação inválida.');
       const step = this.routineSteps.find(
@@ -8544,8 +8036,6 @@ export class FakeApi {
         return ok({ ok: true });
       }
     }
-
-    /* ---------- Hábitos (fase 4, seção 5.1) ---------- */
 
     if (route === 'GET /habits') {
       const parsed = habitListQuerySchema.safeParse(
@@ -8620,8 +8110,6 @@ export class FakeApi {
       const day = parsed.data.day ?? dayOf(this.now);
       if (instantOfDay(day) === null) return fail(400, 'validation_error', 'Dia inválido.');
       const items = this.habits
-        // O dia do arquivamento ainda conta (2.4): `#habitScheduled` já exclui só os dias
-        // seguintes. Filtrar `archivedAt === null` tirava o hábito no próprio dia (REV-4-13).
         .filter((item) => item.deletedAt === null && this.#habitScheduled(item, day))
         .sort((a, b) => a.position - b.position || a.createdAt - b.createdAt)
         .map((item) => this.#habitTodayItem(item, day));
@@ -8635,8 +8123,6 @@ export class FakeApi {
         .filter((item) => item.deletedAt === null)
         .sort((a, b) => a.position - b.position || a.createdAt - b.createdAt);
       const ids = parsed.data.ids;
-      // Como o serviço: a ordem pedida vai para a frente; o que não veio (arquivados) fica
-      // depois, na ordem relativa que já tinha (4.2).
       if (ids.some((id) => !alive.some((item) => item.id === id))) {
         return fail(404, 'not_found', 'Hábito não encontrado.');
       }
@@ -8678,7 +8164,6 @@ export class FakeApi {
         this.habitLogs = this.habitLogs.filter(
           (item) => !(item.habitId === record.id && item.day === day),
         );
-        // Valor 0 apaga a linha: "sem linha" e "zero" significam a mesma coisa (2.3).
         if (parsed.data.value > 0) {
           this.habitLogs.push({ id: this.id(), habitId: record.id, day, value: parsed.data.value });
         }
@@ -8779,7 +8264,6 @@ export class FakeApi {
         if (data.startDay !== undefined) record.startDay = data.startDay;
         if (data.position !== undefined) record.position = data.position;
         if (data.pageId !== undefined) record.pageId = data.pageId;
-        // O serviço vê o hábito inteiro (4.2): caixa não guarda meta, unidade nem incremento.
         if (record.kind === 'check') {
           record.target = null;
           record.unit = null;
@@ -8796,8 +8280,6 @@ export class FakeApi {
         return ok({ ok: true });
       }
     }
-
-    /* ---------- Metas (fase 4, seção 5.2) ---------- */
 
     if (route === 'GET /goals') {
       const parsed = goalListQuerySchema.safeParse({
@@ -8964,8 +8446,6 @@ export class FakeApi {
         };
         this.goalCheckins.push(checkin);
         this.log('create', 'goal_checkin', checkin.id, 'Progresso registrado');
-        // O servidor devolve o detalhe da meta (5.2), não o check-in: o cliente aplica o
-        // progresso novo no cache (REV-4-13 e FIX-W1).
         return ok(this.#goalDetail(record));
       }
 
@@ -9029,7 +8509,6 @@ export class FakeApi {
         };
         this.goalMilestones.push(milestone);
         this.log('create', 'goal_milestone', milestone.id, 'Marco criado');
-        // O servidor devolve o detalhe da meta (5.2), com o marco novo na lista.
         return ok(this.#goalDetail(record));
       }
 
@@ -9043,7 +8522,6 @@ export class FakeApi {
         if (!milestone) return fail(404, 'not_found', 'Marco não encontrado.');
         const parsed = goalMilestoneUpdateInputSchema.safeParse(body);
         if (!parsed.success) return fail(400, 'validation_error', 'Marco inválido.');
-        // Retrato para o desfazer (I8): o servidor restaura o marco anterior.
         const before = {
           title: milestone.title,
           dueDay: milestone.dueDay,
@@ -9119,8 +8597,6 @@ export class FakeApi {
         if (data.pageId !== undefined && data.pageId !== null && !this.#alive(data.pageId)) {
           return fail(404, 'not_found', 'Página não encontrada.');
         }
-        // Conta da fonte `finance`: apagada ou de outro dono responde 404, como no servidor
-        // (2.7 e 6.2); a arquivada continua válida, só dispara o aviso na meta.
         if (data.financeAccountIds !== undefined && data.financeAccountIds !== null) {
           for (const accountId of data.financeAccountIds) {
             if (this.#financeAccountRecord(accountId) === undefined) {
@@ -9156,7 +8632,6 @@ export class FakeApi {
         if (data.dueDay !== undefined) record.dueDay = data.dueDay;
         if (data.position !== undefined) record.position = data.position;
         if (data.pageId !== undefined) record.pageId = data.pageId;
-        // Coerência do hábito inteiro (4.3): só numérica tem valores; só a fonte `habit` liga.
         if (record.kind !== 'numeric') {
           record.startValue = null;
           record.targetValue = null;
@@ -9185,8 +8660,6 @@ export class FakeApi {
       }
     }
 
-    /* ---------- Roda da Vida (fase 4, seção 5.3) ---------- */
-
     if (route === 'GET /life-wheel') {
       const parsed = lifeWheelRangeQuerySchema.safeParse({
         from: query.get('from') ?? '',
@@ -9194,8 +8667,6 @@ export class FakeApi {
       });
       if (!parsed.success) return fail(400, 'validation_error', 'Intervalo da Roda inválido.');
       const items: LifeWheelMonth[] = [];
-      // O serviço devolve **todos** os meses do intervalo, inclusive os sem nota: o mês vazio
-      // é a resposta de "ainda não avaliado" (REV-4-13).
       for (let month = parsed.data.from; month <= parsed.data.to; month = shiftMonth(month, 1)) {
         items.push(this.#lifeWheelMonth(month));
       }
@@ -9237,12 +8708,8 @@ export class FakeApi {
       return ok(this.#lifeWheelMonth(month));
     }
 
-    /* ---------- Agenda (seção 5.1) ---------- */
-
     if (route === 'GET /agenda/sources') return ok({ items: this.#agendaSources() });
     if (route === 'GET /agenda/feed') return this.#agendaFeed(query);
-
-    /* ---------- Finanças (fase 5, seção 5) ---------- */
 
     if (route === 'GET /finance/accounts') {
       const parsed = financeAccountListQuerySchema.safeParse({
@@ -9607,8 +9074,6 @@ export class FakeApi {
       const start = Math.max(0, Number(data.cursor ?? '0') || 0);
       const page = candidates.slice(start, start + data.limit);
       const next = start + data.limit;
-      // Totais do filtro inteiro (7.1), como o serviço soma no SQL; transferência e ajuste
-      // não entram, e a tela não soma as páginas carregadas.
       const incomeCents = candidates
         .filter((item) => item.kind === 'income')
         .reduce((sum, item) => sum + item.amountCents, 0);
@@ -9675,8 +9140,6 @@ export class FakeApi {
       const groupId = count > 1 ? this.id() : null;
       const base = Math.floor(data.amountCents / count);
       const remainder = data.amountCents - base * count;
-      // Uma fatura por parcela, seguida (2.4 e REV-5-17): o dia é o da compra em todas, e o
-      // mês inicial é o `statementMonth` explícito ou o que `statementFor` calcularia.
       const installmentMonths =
         count > 1 && statementMonth !== null
           ? financeInstallmentMonths(statementMonth, count)
@@ -9737,7 +9200,6 @@ export class FakeApi {
       });
       if (!parsed.success) return fail(400, 'validation_error', 'Filtro da exportação inválido.');
       const data = parsed.data;
-      // Os mesmos filtros da lista (contrato 2.9 e 5), inclusive busca e árvore da categoria.
       const categoryIds =
         data.categoryId === undefined ? null : new Set(this.#financeCategoryTree(data.categoryId));
       const needle = data.q === undefined ? null : financeNormalizeDescription(data.q);
@@ -9771,8 +9233,6 @@ export class FakeApi {
           (a, b) =>
             a.day.localeCompare(b.day) || a.createdAt - b.createdAt || a.id.localeCompare(b.id),
         );
-      // Formato do servidor (2.9): UTF-8 com BOM, `;`, decimal vírgula e texto do usuário
-      // neutralizado contra fórmula, com aspas só quando o RFC 4180 pede.
       const dangerous = /^[=+\-@\t\r]/;
       const quote = (value: string): string =>
         /[";\r\n\t]/.test(value) || value !== value.trim()
@@ -9994,7 +9454,6 @@ export class FakeApi {
         const parsed = financeRecurrenceSkipInputSchema.safeParse(body);
         if (!parsed.success) return fail(400, 'validation_error', 'Dia para pular inválido.');
         if (!record.exceptions.includes(parsed.data.day)) record.exceptions.push(parsed.data.day);
-        // O previsto daquele dia é derivado: some com a exceção (4.4).
         for (const item of this.financeTransactions) {
           if (
             item.deletedAt === null &&
@@ -10056,8 +9515,6 @@ export class FakeApi {
 
       if (method === 'DELETE') {
         record.deletedAt = this.now;
-        // Os vencimentos previstos e ainda não efetivados somem com a recorrência; o que já
-        // foi efetivado fica como histórico (2.2), como o `discardPlannedDay` do serviço.
         for (const item of this.financeTransactions) {
           if (
             item.deletedAt === null &&
@@ -10364,7 +9821,6 @@ export class FakeApi {
         } else if (item.kind === 'income') plannedIncomeCents += item.amountCents;
         else plannedExpenseCents += item.amountCents;
       }
-      // Ocorrências ainda virtuais do mês entram nos previstos (2.5 e 2.8).
       for (const record of this.financeRecurrences) {
         if (record.deletedAt !== null || record.paused) continue;
         if (record.kind !== 'income' && record.kind !== 'expense') continue;
@@ -10381,7 +9837,6 @@ export class FakeApi {
         }
       }
       const daysInMonth = Number(monthEnd.slice(8, 10));
-      // Dias que faltam: mês futuro, inteiro; mês passado, nenhum; senão, o resto do mês.
       const remaining =
         today < monthStart
           ? daysInMonth
@@ -10406,7 +9861,6 @@ export class FakeApi {
           )
           .reduce((sum, item) => sum + item.amountCents, 0);
       }
-      // Média diária arredondada uma vez (meio para cima), como `divideCents` (2.1).
       const perDay = historyDays === 0 ? 0 : Math.round(previousExpense / historyDays);
       const variableExpenseCents = perDay * remaining;
       const projectedExpenseCents = expenseCents + plannedExpenseCents + variableExpenseCents;
@@ -10558,7 +10012,6 @@ export class FakeApi {
         for (let offset = 0; offset <= 1; offset += 1) {
           const statementMonth = shiftMonth(currentMonth, offset);
           const statement = this.#financeStatement(card, statementMonth);
-          // A fatura do mês atual aparece mesmo zerada; a seguinte, só com movimento.
           if (offset > 0 && statement.totalCents === 0 && statement.paidCents === 0) continue;
           statements.push(this.#financeOverviewStatement(card, statementMonth));
         }
@@ -10571,7 +10024,6 @@ export class FakeApi {
         incomeCents,
         expenseCents,
         budgets: this.#financeBudgetMonth(month).items,
-        // Horizonte curto da visão geral: hoje até 30 dias à frente (7.1).
         upcomingBills: this.#financeUpcomingBills(today, shiftDay(today, 30)),
         statements: statements.slice(0, LIMITS.financeStatements),
       });
@@ -10664,7 +10116,6 @@ export class FakeApi {
       batch.importedCount = created.length;
       this.financeTransactions.push(...created);
       this.financeImportBatches.push(batch);
-      // O mapeamento aplicado fica na conta para o próximo extrato (2.9), como no servidor.
       if (preview.format === 'csv' && preview.mapping !== null) {
         account.csvMapping = preview.mapping;
       }
@@ -10699,8 +10150,6 @@ export class FakeApi {
       this.log('delete', 'finance_import_batch', batch.id, 'Importação desfeita');
       return ok({ ok: true });
     }
-
-    /* ---------- Google Calendar (fase 3, seção 5.1) ---------- */
 
     if (route === 'GET /integrations/google/status') return ok(this.googleStatus());
 
@@ -10754,7 +10203,6 @@ export class FakeApi {
         }
         calendar.isSelected = choice.isSelected;
         if (choice.palette !== undefined) calendar.palette = choice.palette;
-        // Escolher liga o calendário-espelho local; desmarcar não apaga (2.9 e 2.11).
         if (choice.isSelected && calendar.localCalendarId === null) {
           calendar.localCalendarId = this.id();
         }
@@ -10807,10 +10255,6 @@ export class FakeApi {
       }
       const parsed = googleDisconnectInputSchema.safeParse(body);
       if (!parsed.success) return fail(400, 'validation_error', 'Pedido de desconexão inválido.');
-      // O servidor conta os eventos importados **vivos** dos calendários-espelho e, com
-      // `keepEvents = false`, apaga só eles (2.11 e REV-3-17). O espelho local existe para os
-      // dois lados: a linha em `calendars` (`origin: 'google'`) e o `localCalendarId` da lista
-      // remota; os dois entram.
       const mirrorIds = new Set(
         this.calendars
           .filter((item) => item.deletedAt === null && item.origin === 'google')

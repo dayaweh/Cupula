@@ -10,14 +10,6 @@ import {
   todayDay,
 } from './detail-harness.test-utils.tsx';
 
-/*
- * Página de detalhe do projeto (contrato da fase 6, seções 7.4 e 7.10).
- *
- * Prova o cabeçalho (ícone/cor, nome, cúpula, status, prazo, progresso e "a minha" área), as
- * quatro abas e o que cada papel vê. As regras de tarefa, marco e nota ficam nos testes dos
- * componentes; aqui o que importa é a composição e a permissão vinda da cúpula.
- */
-
 function dayText(day: string): string {
   const [year, month, date] = day.split('-');
   return `${date}/${month}/${year}`;

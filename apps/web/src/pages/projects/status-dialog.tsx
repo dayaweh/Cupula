@@ -37,16 +37,6 @@ import {
   paletteLabel,
 } from './project-format.ts';
 
-/**
- * Editor de status da cúpula (contrato da fase 6, seções 2.3 e 7.8).
- *
- * O **tipo é fixo** e nunca entra no `PATCH`: nome, cor e ordem são editáveis; para outro
- * tipo, cria-se um status e movem-se os projetos. Apagar sempre pergunta para onde vão os
- * projetos (`moveTo`), porque o status é da cúpula inteira; o último status é recusado.
- * Reordenar usa subir/descer para o teclado não depender de arrastar, e a ordem inteira vai
- * numa escrita só (REV-0-06).
- */
-
 export interface StatusEditorDialogProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;

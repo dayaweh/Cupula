@@ -56,12 +56,6 @@ import type { AgendaService } from './agenda.ts';
 import { AgendaRegistry, AGENDA_ITERATION_BUDGET } from '../agenda/registry.ts';
 import type { AgendaProvider } from '../agenda/registry.ts';
 
-/**
- * `AgendaService` e os quatro provedores (contrato da fase 2, tarefa B5 e seções 2.6, 2.7,
- * 4.6, 5.1, 6.4 e 6.7): janela de 62 dias, orçamento por fonte, ordenação `(start, id)`,
- * cursor, `truncated`, S12, I1–I4 e I11 (provedor novo sem tocar no serviço).
- */
-
 const TZ = 'America/Sao_Paulo';
 const DAY_MS = 24 * 60 * 60 * 1_000;
 const MINUTE_MS = 60_000;
@@ -74,7 +68,6 @@ interface LogEntry {
 
 const logEntries: LogEntry[] = [];
 
-/** Logger que guarda as entradas para o teste do provedor que falha (4.6). */
 function recordingLogger(): Logger {
   function push(
     level: LogEntry['level'],
@@ -183,7 +176,6 @@ function createEvent(overrides: Partial<EventCreateInput> = {}) {
   });
 }
 
-/** Fonte de mentira com `count` itens, para orçamento e para I11. */
 function fakeProvider(id: AgendaSourceId, count: number, start = 0): AgendaProvider {
   return {
     id,
@@ -277,7 +269,6 @@ describe('janela e fontes', () => {
       icon: 'alarm-clock',
       palettes: ['amber'],
     });
-    // Fase 4 (2.8): a fonte nova nasce registrada, no pêssego da área de metas e hábitos.
     expect(sources.find((source) => source.id === 'habits')).toMatchObject({
       label: 'Hábitos',
       icon: 'list-checks',
@@ -370,7 +361,6 @@ describe('ordenação, cursor e orçamento', () => {
       throw new Error('faltou o cursor da primeira página do hábito');
     }
 
-    // O cursor carrega `kind = 'habit'`; decodificar é o que prova o padrão da fase 4 (2.8).
     const second = feed({ ...base, cursor });
     expect(second.items).toHaveLength(1);
     expect(second.items[0]?.kind).toBe('habit');
@@ -438,7 +428,6 @@ describe('ordenação, cursor e orçamento', () => {
 });
 
 describe('orçamento agregado de iterações (SEG-2-01)', () => {
-  /** Série crua com `start_at` de 1970, como uma importação/restauração antiga teria. */
   function ancientSeries(index: number, rrule: string, reminderMinutes?: number[]): string {
     const id = newId();
     const now = env.clock.now();
@@ -475,9 +464,6 @@ describe('orçamento agregado de iterações (SEG-2-01)', () => {
       limit: series,
     };
 
-    // Prova de **trabalho**, não de relógio (SEG-2-01): o observador conta os candidatos que o
-    // `rrule` percorreu em cada série. Cronometrar media a máquina — o mesmo trabalho já
-    // apareceu como 306 ms na suíte inteira contra ~120 ms isolado, e o teste falhava por isso.
     const candidates: number[] = [];
     const counting = createAgendaService(core, createDefaultAgendaRegistry(core), {
       onSeriesWork: (count) => {
@@ -488,28 +474,18 @@ describe('orçamento agregado de iterações (SEG-2-01)', () => {
     const startedAt = performance.now();
     const full = counting.feed(ctx, base);
     const elapsed = performance.now() - startedAt;
-    // Teto folgado: pega regressão de ordem de grandeza (100x), não a variação de 1,5x de uma
-    // máquina sob carga. A prova do orçamento são os contadores abaixo, não este número.
     expect(elapsed).toBeLessThan(5_000);
 
     expect(full.truncated).toBe(true);
     expect(full.items.length).toBeGreaterThan(0);
 
-    // O avanço de `dtstart` faz a série de 1970 custar só a janela: 62 dias dão no máximo 63
-    // candidatos, nunca os ~20 000 dias desde 1970 (SEG-2-01).
     expect(candidates.length).toBeGreaterThan(0);
     const biggestSeries = Math.max(...candidates);
     expect(biggestSeries).toBeLessThanOrEqual(63);
-    // O corte de trabalho chega antes do teto de 400 séries: o feed para de expandir.
     expect(candidates.length).toBeLessThan(series);
-    // Soma dos candidatos de todas as séries: sem orçamento nem avanço de `dtstart` seriam
-    // ~400 x 63 = 25 200; aqui nunca passa do orçamento agregado, e o único candidato acima
-    // da fatia é a sonda que prova o corte, como o `limit + 1` dos itens.
     const expanded = candidates.reduce((total, count) => total + count, 0);
     expect(expanded).toBeLessThanOrEqual(AGENDA_ITERATION_BUDGET + 1);
 
-    // A paginação não repete nem perde ocorrência anterior ao corte: o cursor percorre
-    // exatamente o mesmo conjunto truncado, em ordem.
     const paged: AgendaOccurrence[] = [];
     let cursor: string | undefined;
     for (let page = 0; ; page += 1) {
@@ -645,7 +621,6 @@ describe('rotinas no feed (decisão 11 do dono)', () => {
       meta: { routineId: routine.id, checkedSteps: 1, totalSteps: 2 },
     });
 
-    // No dia seguinte, a rotina não é do dia e não aparece.
     expect(feed(rangeQuery('2026-11-11', '2026-11-12', { sources: ['routines'] })).items).toEqual(
       [],
     );
@@ -807,7 +782,6 @@ describe('finanças no feed (fase 5, I1)', () => {
     if (cursor === null) {
       throw new Error('faltou o cursor da primeira página do vencimento');
     }
-    // O cursor carrega `kind = 'bill'`; decodificar é o que prova o padrão da fase 5 (I1).
     const second = feed({ ...base, cursor });
     expect(second.items.map((item) => item.id)).toEqual([internet.id]);
     expect(second.items[0]?.kind).toBe('bill');
@@ -815,7 +789,6 @@ describe('finanças no feed (fase 5, I1)', () => {
 });
 
 describe('linha corrompida não derruba o feed (SEG-2-02)', () => {
-  /** Insere uma linha crua na tabela, como um banco restaurado ou importado teria. */
   function rawEvent(title: string, rrule: string): string {
     const id = newId();
     const now = env.clock.now();
@@ -841,7 +814,6 @@ describe('linha corrompida não derruba o feed (SEG-2-02)', () => {
   it('pula regra inválida e série com UNTIL envelhecido, avisa sem o texto e serve o resto', () => {
     const good = createEvent({ rrule: 'FREQ=WEEKLY' });
     const corrupt = rawEvent('Corrompida', 'FREQ=HOURLY;BYSECOND=0');
-    // Válida na escrita de 2015, fora da janela de `UNTIL` do relógio de hoje: terminada.
     const expired = rawEvent('Antiga', 'FREQ=DAILY;UNTIL=20150101T000000Z');
 
     const items = feed(rangeQuery('2026-11-10', '2026-11-11')).items.filter(
@@ -855,7 +827,6 @@ describe('linha corrompida não derruba o feed (SEG-2-02)', () => {
       (entry) => entry.level === 'warn' && entry.provider === 'events',
     );
     expect(warns).toHaveLength(1);
-    // O log leva a contagem e o id, nunca a regra (6.2).
     const serialized = JSON.stringify(logEntries);
     expect(serialized).not.toContain('HOURLY');
     expect(serialized).not.toContain('Antiga');
@@ -897,7 +868,6 @@ describe('linha corrompida não derruba o feed (SEG-2-02)', () => {
       remaining: 1_000,
       work: createRecurrenceWork(AGENDA_ITERATION_BUDGET),
     });
-    // O corte por orçamento devolve exatamente o começo da grade completa.
     expect(small).toHaveLength(6);
     expect(small).toEqual(full.slice(0, small.length));
   });
@@ -905,8 +875,6 @@ describe('linha corrompida não derruba o feed (SEG-2-02)', () => {
   it('pula tarefa com due_date inexistente e serve as válidas', () => {
     const good = tasks.create(ctx, { title: 'Boa', dueDate: '2026-02-10' });
     const now = env.clock.now();
-    // Data impossível que **passa** pelo filtro de faixa do SQL (a comparação é de texto):
-    // é o caso de banco restaurado com `2026-02-30` na janela de fevereiro a março.
     handle.db
       .insert(tasksTable)
       .values({
@@ -945,7 +913,6 @@ describe('lembretes no feed (2.6, 2.12, I1–I4 e S12)', () => {
       allDay: false,
       palette: 'amber',
       icon: 'alarm-clock',
-      // O avulso tem destino: o cartão de lembretes da Início, onde ele é concluído (QA-2-08).
       navigable: true,
       meta: { link: `/?lembrete=${reminder.id}` },
     });
@@ -1047,7 +1014,6 @@ describe('lembretes no feed (2.6, 2.12, I1–I4 e S12)', () => {
       dueAt: at('2026-11-10', '15:00'),
       rrule: 'FREQ=WEEKLY',
     });
-    // Simula dado gravado sem validação na fase 0.
     core.db
       .update(remindersTable)
       .set({ rrule: 'FREQ=SECONDLY' })

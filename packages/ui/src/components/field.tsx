@@ -31,10 +31,6 @@ export interface FieldControlProps {
   'aria-required'?: true;
 }
 
-/**
- * Props de acessibilidade que o controle herda do <Field> em volta.
- * Fora de um Field devolve um objeto vazio.
- */
 export function useFieldControl(): FieldControlProps {
   const field = useContext(FieldContext);
   if (!field) return {};
@@ -54,17 +50,13 @@ const fieldVariants = cva('grid min-w-0', {
 export interface FieldProps
   extends Omit<ComponentProps<'div'>, 'children'>, VariantProps<typeof fieldVariants> {
   label: string;
-  /** Texto de ajuda, ligado ao controle por aria-describedby. */
   help?: string | undefined;
-  /** Mensagem de erro: marca o controle como inválido e é anunciada. */
   error?: string | undefined;
   required?: boolean;
-  /** Complemento do rótulo (ex.: "opcional"). */
   hint?: string | undefined;
   children: ReactNode;
 }
 
-/** Rótulo + controle + ajuda + erro, com as ligações de aria feitas. */
 export function Field({
   label,
   help,

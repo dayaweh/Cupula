@@ -7,14 +7,6 @@ import { ReportPanel } from './report-panel.tsx';
 import { dayText, dayTick, shiftDay, useTodayKey } from './finance-format.ts';
 import { Amount, chartCurrency } from './overview-shared.tsx';
 
-/*
- * Painel "Fluxo de caixa futuro" (contrato da fase 5, seção 2.8): o saldo das contas que não
- * são cartão, dia a dia, com previstos, ocorrências de recorrência e vencimentos de fatura.
- * O horizonte padrão é 90 dias; o teto do contrato é 365 (6.4). O gráfico parte do saldo
- * inicial e a tabela equivale ao desenho inteiro.
- */
-
-/** Horizontes oferecidos, até o teto de `LIMITS.financeCashFlowDays` (6.4). */
 const HORIZONS = [30, 90, 180, 365] as const;
 
 export function ReportCashFlow() {
@@ -28,8 +20,6 @@ export function ReportCashFlow() {
   const report = query.data;
   const items = report?.items ?? [];
   const endBalance = items.at(-1)?.balanceCents ?? report?.initialBalanceCents ?? 0;
-  // Sem conta com saldo e sem movimento, a série é uma reta no zero: o cartão mostra o vazio
-  // do período em vez do eixo "R$ 0,00 … R$ 0,01" (QA-5-07).
   const hasData =
     report !== undefined &&
     (report.initialBalanceCents !== 0 || items.some((item) => item.balanceCents !== 0));

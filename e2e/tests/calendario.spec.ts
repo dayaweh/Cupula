@@ -11,37 +11,18 @@ import {
   unique,
 } from './helpers.ts';
 
-/**
- * Fluxo do critério de pronto do calendário (contrato da fase 2, seção 1 e 9.6/F2, achado
- * REV-2-08): criar evento recorrente semanal, arrastar na semana (assume "só este", com aviso e
- * desfazer), editar "só este", apagar "este e os próximos", criar tarefa, concluir a recorrente
- * e vê-la voltar, montar rotina com três passos e marcar dois.
- *
- * O que é pré-requisito (uma série com `COUNT`, um calendário) entra pela API; o que o teste
- * precisa provar — o diálogo, o arrasto, o diálogo de escopo, a caixa do passo — é feito na
- * tela, com os mesmos controles que a pessoa usa. As leituras de conferência usam a API porque
- * "só esta ocorrência mudou" é uma afirmação sobre a série, não sobre um pixel.
- *
- * Os dois tamanhos de tela rodam no projeto `mobile` (o último da configuração), como em
- * `notes.spec.ts`: os fluxos criam dezenas de entradas em Atividades e no feed, e as capturas
- * visuais de `90`/`92` não podem vê-las.
- */
-
 type Viewport = 'desktop' | 'mobile';
 
 const TIME_ZONE = 'America/Sao_Paulo';
 
-/** Códigos do `RRULE` por dia da semana (domingo = 0), como o editor grava. */
 const RRULE_DAYS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'] as const;
 
-/** Rótulos curtos dos dias no editor de rotina (`calendar.routines.days.*`). */
 const WEEKDAY_LABELS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'] as const;
 
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 }
 
-/** Hora de parede de um instante no fuso do app. */
 function wallClockAsUtc(instant: number): number {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone: TIME_ZONE,
@@ -66,7 +47,6 @@ function wallClockAsUtc(instant: number): number {
   );
 }
 
-/** Instante UTC de um dia (`AAAA-MM-DD`) e hora (`HH:MM`) de parede em São Paulo. */
 function instantOf(day: string, time: string): number {
   const dayParts = day.split('-');
   const timeParts = time.split(':');
@@ -85,12 +65,10 @@ function instantOf(day: string, time: string): number {
   return guess;
 }
 
-/** Valor de `<input type="datetime-local">` para um dia e hora de parede. */
 function dateTimeInput(day: string, time: string): string {
   return `${day}T${time}`;
 }
 
-/** Dia da semana (0 = domingo) de um dia de calendário, sem passar pelo fuso. */
 function weekdayOf(day: string): number {
   const parts = day.split('-');
   return new Date(
@@ -98,7 +76,6 @@ function weekdayOf(day: string): number {
   ).getUTCDay();
 }
 
-/** Soma dias a um dia de calendário. */
 function addDays(day: string, amount: number): string {
   const parts = day.split('-');
   const date = new Date(
@@ -108,19 +85,16 @@ function addDays(day: string, amount: number): string {
   return date.toISOString().slice(0, 10);
 }
 
-/** Item do feed na tela (chip da grade, linha da agenda ou cartão da Início). */
 function feedItem(page: Page, title: string): Locator {
   return page.getByRole('button', { name: new RegExp(escapeRegExp(title)) });
 }
 
-/** Abre o calendário numa visão e num dia, como os links da busca e da notificação fazem. */
 async function openCalendar(page: Page, view: 'month' | 'week' | 'day' | 'agenda', day: string) {
   await page.goto(`/calendario?view=${view}&data=${day}`);
   await expect(page.getByRole('heading', { level: 1, name: 'Calendário' })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Agenda' })).toBeVisible();
 }
 
-/** Cria uma série semanal pelo diálogo "Novo evento" e devolve o título usado. */
 async function createWeeklyEvent(
   page: Page,
   title: string,
@@ -144,7 +118,6 @@ async function createWeeklyEvent(
   await expect(dialog).toBeHidden();
 }
 
-/** Série semanal criada pela API: base do "só este" e do "este e os próximos". */
 async function seedWeeklySeries(
   page: Page,
   title: string,
@@ -163,7 +136,6 @@ async function seedWeeklySeries(
   return idFrom(created, 'POST /events');
 }
 
-/** Ocorrências no feed de eventos, por intervalo (a mesma rota que as telas leem). */
 async function feedTitles(page: Page, from: number, to: number): Promise<string[]> {
   const response = await page.request.get(
     `/api/v1/agenda/feed?from=${String(from)}&to=${String(to)}&sources=events&limit=100`,
@@ -182,7 +154,6 @@ async function feedTitles(page: Page, from: number, to: number): Promise<string[
   return titles;
 }
 
-/** Diálogo de escopo (2.10): escolhe a resposta e confirma. */
 async function chooseScope(
   page: Page,
   intent: 'Alterar a repetição' | 'Apagar da repetição',
@@ -208,21 +179,16 @@ function defineFlows(viewport: Viewport): void {
       const title = unique('Reunião de equipe', viewport);
       await createWeeklyEvent(page, title, day, '09:00');
 
-      // A série aparece no dia criado e nas semanas seguintes (agenda = 31 dias por página).
       await expect(feedItem(page, title).first()).toBeVisible();
       const from = instantOf(day, '00:00');
       const titles = await feedTitles(page, from, from + 25 * 24 * 60 * 60_000);
       expect(titles.filter((item) => item === title).length).toBeGreaterThanOrEqual(3);
     });
 
-    // O gesto de arrastar é do ponteiro fino e a grade de horários só existe a partir de
-    // 640 px (7.7): no celular o caminho é abrir o item e mudar por lá.
     if (viewport === 'desktop') {
       test('arrasta na semana, assume "só este" com aviso e desfaz', async ({ page }) => {
         const day = localDayInput();
         const title = unique('Compromisso do arrasto', viewport);
-        // 13:00 é um horário sem outro item da suíte: o chip fica sozinho na coluna e o
-        // ponteiro acerta o evento do teste, não um vizinho empilhado.
         await createWeeklyEvent(page, title, day, '13:00');
 
         await page.goto(`/calendario?view=week&data=${day}`);
@@ -234,8 +200,6 @@ function defineFlows(viewport: Viewport): void {
         expect(source, 'o evento precisa estar desenhado na grade').not.toBeNull();
         if (source === null) return;
 
-        // O evento tem uma hora de altura: descer duas alturas e meia o coloca no horário
-        // seguinte, na mesma coluna do dia. Não depende de classe interna do FullCalendar.
         await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
         await page.mouse.down();
         await page.mouse.move(source.x + source.width / 2, source.y + source.height * 2.5, {
@@ -243,7 +207,6 @@ function defineFlows(viewport: Viewport): void {
         });
         await page.mouse.up();
 
-        // Série: o gesto vale para a ocorrência e o aviso explica como mudar a série inteira.
         await expect(page.getByText('Mudei só esta ocorrência').first()).toBeVisible();
         await expect(page.getByText(/Para alterar a série toda/).first()).toBeVisible();
         await expect(page.locator('[data-drag-announcement]')).toContainText('movido para');
@@ -262,8 +225,6 @@ function defineFlows(viewport: Viewport): void {
       const seriesId = await seedWeeklySeries(page, title, day);
       const edited = `${title} (só este)`;
 
-      // A visão de agenda é a via acessível oficial (7.6): linhas simples, sem a camada de
-      // eventos da grade interceptando o clique.
       await openCalendar(page, 'agenda', day);
       await feedItem(page, title).first().click();
 
@@ -276,7 +237,6 @@ function defineFlows(viewport: Viewport): void {
       await chooseScope(page, 'Alterar a repetição', 'Só este', 'Alterar');
       await expect(page.getByText('Evento salvo').first()).toBeVisible();
 
-      // A ocorrência de hoje mudou e as outras continuam com o título da série.
       await expect(feedItem(page, edited).first()).toBeVisible();
       const detail = await page.request.get(
         `/api/v1/events/${seriesId}?from=${String(instantOf(day, '00:00'))}&to=${String(
@@ -309,7 +269,6 @@ function defineFlows(viewport: Viewport): void {
       await expect(page.getByText('Evento excluído').first()).toBeVisible();
       await expect(dialog).toBeHidden();
 
-      // Sobram só as ocorrências anteriores ao corte (hoje e a da semana que vem).
       const from = instantOf(day, '00:00');
       const titles = await feedTitles(page, from, from + 55 * 24 * 60 * 60_000);
       expect(titles.filter((item) => item === title)).toHaveLength(2);
@@ -323,7 +282,6 @@ function defineFlows(viewport: Viewport): void {
       await page.goto('/calendario/tarefas');
       await expect(page.getByRole('heading', { level: 1, name: 'Tarefas' })).toBeVisible();
 
-      // Recorrente pelo formulário (a captura rápida não tem repetição).
       await page.getByRole('button', { name: 'Nova tarefa' }).click();
       const dialog = page.getByRole('dialog', { name: 'Nova tarefa' });
       await expect(dialog).toBeVisible();
@@ -334,7 +292,6 @@ function defineFlows(viewport: Viewport): void {
       await dialog.getByRole('button', { name: 'Salvar' }).click();
       await expect(page.getByText(`Tarefa criada: ${recurring}.`).first()).toBeVisible();
 
-      // A captura rápida cria a tarefa de hoje.
       const quickAdd = page.getByRole('textbox', { name: 'Adicionar tarefa' });
       await quickAdd.fill(quick);
       await quickAdd.press('Enter');
@@ -344,7 +301,6 @@ function defineFlows(viewport: Viewport): void {
       await expect(today.getByRole('checkbox', { name: `Concluir ${recurring}` })).toBeVisible();
       await expect(today.getByRole('checkbox', { name: `Concluir ${quick}` })).toBeVisible();
 
-      // Concluir a recorrente rola o prazo: ela sai de Hoje e aparece em Próximos.
       await today.getByRole('checkbox', { name: `Concluir ${recurring}` }).click();
       await expect(
         page.getByText(new RegExp(`Tarefa concluída: ${escapeRegExp(recurring)}`)).first(),
@@ -369,7 +325,6 @@ function defineFlows(viewport: Viewport): void {
       await dialog.getByLabel('Nome').fill(title);
       await dialog.getByLabel('Horário de início').fill('07:00');
 
-      // O dia de hoje precisa estar entre os dias da rotina para ela aparecer no "Hoje".
       const dayLabel = WEEKDAY_LABELS[weekdayOf(localDayInput())] ?? 'seg';
       const weekdayBox = dialog.getByRole('checkbox', { name: dayLabel, exact: true });
       await expect(weekdayBox).toBeVisible();
@@ -416,8 +371,6 @@ function defineFlows(viewport: Viewport): void {
   });
 }
 
-// O projeto `mobile` é o último da configuração: os fluxos rodam nele para não mexer no feed e
-// no histórico de Atividades que as capturas visuais veriam.
 test.beforeEach(({}, testInfo) => {
   test.skip(
     testInfo.project.name !== 'mobile',

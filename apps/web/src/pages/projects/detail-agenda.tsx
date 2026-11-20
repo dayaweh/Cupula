@@ -17,17 +17,6 @@ import {
   upcomingDeadlines,
 } from './detail-format.ts';
 
-/**
- * Aba Agenda do projeto (contrato da fase 6, seções 2.7 e 7.4).
- *
- * Uma consulta só — `GET /projects/:id/agenda` — devolve os marcadores de prazo/marco, as
- * ocorrências das tarefas e os blocos de tempo do projeto, no contrato fechado do feed. A
- * tela reusa o `AgendaItem`, então ícone, cor e texto do bloco são os mesmos do calendário.
- *
- * A janela é a máxima do feed (62 dias), de hoje até o fim dela. Os "próximos prazos" saem do
- * detalhe (prazo final e marcos), que a tela já tem em mãos.
- */
-
 export interface DetailAgendaProps {
   readonly project: ProjectDetail;
 }
@@ -36,7 +25,6 @@ export function DetailAgenda({ project }: DetailAgendaProps) {
   const t = useT();
   const settings = useSettings();
   const timeZone = settings.data?.calendar.timeZone ?? TIME_ZONE;
-  // Fixado na montagem: a janela não anda enquanto a pessoa lê a aba.
   const [now] = useState(() => Date.now());
   const clock = useMemo(() => {
     const today = detailDayKeyOf(now, timeZone);

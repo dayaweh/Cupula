@@ -1,14 +1,9 @@
-// `npm run dev`: sobe o servidor da Cúpula (com --watch) e o Vite juntos,
-// repassa a saída de cada um com prefixo e encerra os dois quando um cair
-// ou com Ctrl+C.
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 
 const root = path.resolve(import.meta.dirname, '..');
 
-// O Node roda os dois direto (sem npm nem shell no meio): menos processos
-// para encerrar e nenhum problema com espaços no caminho.
 const targets = [
   {
     name: 'servidor',
@@ -71,12 +66,10 @@ for (const target of targets) {
         `[${target.name}] saiu (${signal ?? `código ${String(code)}`}). Encerrando o outro.\n`,
       );
     }
-    // Se um cai, o outro não tem por que continuar.
     stopAll(code ?? 1);
   });
 }
 
-// O app só atende pelo nome canônico (ver ADR 0003); 127.0.0.1 e localhost redirecionam.
 const apiPort = process.env.CUPULA_PORT?.trim() || '4317';
 process.stdout.write(
   `

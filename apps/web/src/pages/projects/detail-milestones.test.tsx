@@ -5,14 +5,6 @@ import { FakeApi } from '../../test/fake-api.ts';
 import { DetailMilestones } from './detail-milestones.tsx';
 import { renderDetailView } from './detail-harness.test-utils.tsx';
 
-/*
- * Marcos no detalhe do projeto (contrato da fase 6, seções 2.6 e 7.4).
- *
- * A lista sai por data crescente, sem estado próprio de conclusão. Criar e editar são do
- * editor; apagar pede confirmação e diz quantas tarefas voltam para "Sem marco". O leitor
- * não vê nenhum botão de escrita.
- */
-
 function harness(api: FakeApi, projectId: string, canEdit = true, entry?: string) {
   const milestones = api.projectMilestones
     .filter((item) => item.projectId === projectId && item.deletedAt === null)

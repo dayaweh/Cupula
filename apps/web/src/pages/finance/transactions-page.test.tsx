@@ -10,14 +10,6 @@ import { FakeApi } from '../../test/fake-api.ts';
 import { monthOf, todayDay } from './finance-format.ts';
 import { FinanceTransactionsPage } from './transactions-page.tsx';
 
-/*
- * Lista de lançamentos (contrato da fase 5, seções 2.3, 2.4, 7.1 e 7.2), contra a fake-api.
- *
- * Cobre filtros e totais do que está carregado, paginação por cursor, previsto com
- * "Confirmar", selos de parcela e de fatura, busca, texto do usuário sempre literal, atalho
- * `N`, escopo de edição/exclusão de parcela e desfazer da exclusão pelo aviso.
- */
-
 const TODAY = todayDay(TIME_ZONE);
 const MONTH = monthOf(TODAY);
 const dayInMonth = (day: number): string => `${MONTH}-${String(day).padStart(2, '0')}`;
@@ -87,14 +79,12 @@ describe('lista de lançamentos', () => {
     expect(within(list).getByText('Pagamento')).toBeVisible();
     expect(within(list).getByText('Mercado')).toBeVisible();
     expect(within(list).getByText('Saque')).toBeVisible();
-    // "Limpar filtros" é ação de página e mede 44 px no celular (QA-5-04).
     expect(screen.getByRole('button', { name: 'Limpar filtros' })).toHaveClass('max-sm:min-h-11');
 
     const totals = screen.getByRole('region', { name: 'Totais do filtro' });
     expect(within(totals).getByText('R$ 5.000,00')).toBeVisible();
     expect(within(totals).getByText('R$ 45,90')).toBeVisible();
     expect(within(totals).getByText('R$ 4.954,10')).toBeVisible();
-    // Transferência não entra nos totais (2.8).
     expect(within(totals).queryByText('R$ 100,00')).toBeNull();
 
     await user.selectOptions(screen.getByLabelText('Tipo'), 'expense');
@@ -437,14 +427,12 @@ describe('lista de lançamentos', () => {
     const totals = await screen.findByRole('region', { name: 'Totais do filtro' });
     expect(within(totals).getByText('R$ 55,00')).toBeVisible();
     expect(within(totals).getByText(/filtro inteiro/)).toBeVisible();
-    // A frase fala do que já foi carregado, não de "uma página" (REV-5-26).
     expect(within(totals).getByText(/50 lançamentos carregados até aqui/)).toBeVisible();
 
     await user.click(screen.getByRole('button', { name: 'Carregar mais' }));
     await waitFor(() => {
       expect(api.callsTo('GET', '/finance/transactions')).toHaveLength(2);
     });
-    // A segunda página não muda o total do filtro, mas a contagem de carregados sobe.
     expect(within(totals).getByText('R$ 55,00')).toBeVisible();
     expect(within(totals).getByText(/55 lançamentos carregados até aqui/)).toBeVisible();
   });

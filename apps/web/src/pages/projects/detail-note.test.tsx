@@ -6,13 +6,6 @@ import { FakeApi } from '../../test/fake-api.ts';
 import { DetailNote } from './detail-note.tsx';
 import { loadProject, renderDetailView } from './detail-harness.test-utils.tsx';
 
-/*
- * Nota compartilhada no detalhe do projeto (contrato da fase 6, seções 2.2, 4.5 e 7.4).
- *
- * O editor da nota é da pista D7; aqui fica o bloco: prévia com link, vincular e desvincular
- * para `editor`/`owner`, e o `owner` também move para a lixeira e restaura. O `viewer` só lê.
- */
-
 describe('nota do projeto', () => {
   it('mostra a prévia e o link da nota para o leitor, sem ações de escrita', async () => {
     const api = new FakeApi();

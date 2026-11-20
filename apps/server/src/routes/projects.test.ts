@@ -13,16 +13,6 @@ import {
 } from '../test-helpers.ts';
 import type { Signed } from '../test-helpers.ts';
 
-/**
- * Testes HTTP de Projetos (contrato da fase 6, seções 5.2, 5.3, 6.5 e 9.3 C1).
- *
- * Cobre o caminho do dono na fronteira da rota: cúpula e projeto no quadro, status por tipo
- * com `moveTo` e revisão, nota ligada e área do requester, apagar o projeto (tarefas para
- * "Avulsas" e nota de volta a pessoal), marcos, overview, 404 de id alheio/inexistente,
- * tetos e validação de entrada. A matriz de 404/403 com usuário sintético é provada nos
- * serviços (B2/B3); a sessão do cofre é de um usuário só (9.3).
- */
-
 afterEach(cleanup);
 
 const MISSING_ID = '01234567-89ab-7def-8123-456789abcdef';
@@ -99,7 +89,6 @@ describe('cúpula, projeto e quadro (9.3 C1, item 1)', () => {
       revision: 1,
       milestones: [],
     });
-    // Sem status escolhido, cai no primeiro `not_started` por posição (2.3).
     expect(record(created.status)).toMatchObject({
       cupolaId,
       name: 'Ideia',
@@ -121,7 +110,6 @@ describe('cúpula, projeto e quadro (9.3 C1, item 1)', () => {
       projectCount: 1,
     });
     const columns = listOf(body.statuses);
-    // Uma coluna por status na ordem, menos o cancelado (2.3).
     expect(columns.map((column) => record(column.status).name)).toEqual([
       'Ideia',
       'Planejado',
@@ -175,7 +163,6 @@ describe('status por cúpula (9.3 C1, itens 2 e 3)', () => {
       revision: 1,
     });
 
-    // O tipo é fixo: `PATCH` muda nome e paleta, nunca `kind` (2.3).
     const renamed = await call(signed.app, `${API}/projects/statuses/${statusId}`, {
       method: 'PATCH',
       cookie: signed.cookie,
@@ -212,7 +199,6 @@ describe('status por cúpula (9.3 C1, itens 2 e 3)', () => {
     ]);
     expect(afterOrder.map((item) => item.position)).toEqual([0, 1, 2, 3, 4, 5, 6]);
 
-    // Com projeto, apagar sem destino é 409; destino de outra cúpula é 404.
     const blocked = await call(signed.app, `${API}/projects/statuses/${statusId}`, {
       method: 'DELETE',
       cookie: signed.cookie,
@@ -300,7 +286,6 @@ describe('nota ligada e área por membro (9.3 C1, item 4)', () => {
       note: { pageId: page.id, title: 'Nota da reforma', deletedAt: null, myRole: 'owner' },
       revision: 2,
     });
-    // A nota é plana e passa a pertencer à cúpula do projeto (2.2).
     expect(signed.vault.services.pages.get(ctx, page.id)).toMatchObject({
       cupolaId: text(space.id),
       parentId: null,
@@ -381,13 +366,11 @@ describe('apagar o projeto (9.3 C1, item 5)', () => {
     const gone = await call(signed.app, `${API}/projects/${projectId}`, { cookie: signed.cookie });
     expect(gone.status).toBe(404);
 
-    // As tarefas não são apagadas: voltam para "Avulsas" (2.2).
     expect(signed.vault.services.tasks.get(ctx, inMilestone.id)).toMatchObject({
       projectId: null,
       milestoneId: null,
     });
     expect(signed.vault.services.tasks.get(ctx, loose.id)).toMatchObject({ projectId: null });
-    // A nota volta a ser pessoal do dono dos dados.
     expect(signed.vault.services.pages.get(ctx, page.id)).toMatchObject({
       cupolaId: null,
       parentId: null,
@@ -664,7 +647,6 @@ describe('tarefas de projeto e a visão "Tarefas" (5.3 e 5.4)', () => {
     expect(freeResponse.status).toBe(201);
     const freeId = text((await readJson(freeResponse)).id);
 
-    // A tarefa de projeto entra no progresso automático do projeto (2.5).
     expect(
       await readJson(
         await call(signed.app, `${API}/projects/${projectId}`, { cookie: signed.cookie }),
@@ -675,7 +657,6 @@ describe('tarefas de projeto e a visão "Tarefas" (5.3 e 5.4)', () => {
       tasksDone: 0,
     });
 
-    // `move` troca o grupo e a posição numa escrita só (2.6).
     const moved = await call(signed.app, `${API}/tasks/${freeId}/move`, {
       cookie: signed.cookie,
       json: { beforeId: null, baseRevision: 1, milestoneId },
@@ -750,7 +731,6 @@ describe('tarefas de projeto e a visão "Tarefas" (5.3 e 5.4)', () => {
       }
     }
 
-    // Duas páginas de dois, cada tarefa uma vez; Avulsas no fim (5.3).
     expect(seen.map((item) => text(item.id)).sort()).toEqual([first, second, third, avulsa].sort());
     expect(seen.at(-1)).toMatchObject({
       id: avulsa,
@@ -758,7 +738,6 @@ describe('tarefas de projeto e a visão "Tarefas" (5.3 e 5.4)', () => {
       projectName: null,
       projectPalette: null,
     });
-    // Cada grupo é contíguo: o projeto não se repete depois de outro grupo.
     const groups = seen.map((item) => item.projectId);
     const runs = groups.filter((value, index) => value !== groups[index - 1]);
     expect(new Set(runs).size).toBe(runs.length);
@@ -769,7 +748,6 @@ describe('tarefas de projeto e a visão "Tarefas" (5.3 e 5.4)', () => {
     const viagemTask = seen.find((item) => item.id === third);
     expect(viagemTask).toMatchObject({ projectName: 'Viagem', projectPalette: 'teal' });
 
-    // O filtro por projeto devolve só o grupo dele.
     const filtered = await readItems(
       await call(signed.app, `${API}/projects/tasks?projectId=${text(viagem.id)}`, {
         cookie: signed.cookie,
@@ -942,7 +920,6 @@ describe('tetos e validação de entrada (9.3 C1, item 8)', () => {
       json: { baseRevision: 1, manualProgress: 30 },
     });
     expect(manual.status).toBe(200);
-    // Com tarefa contável, o manual é recusado em vez de ignorado (2.5).
     const grant = await signed.vault.login(PASSWORD);
     const ctx = signed.vault.ctx(grant, 'teste-projetos');
     signed.vault.services.tasks.create(ctx, {
@@ -979,7 +956,6 @@ describe('tetos e validação de entrada (9.3 C1, item 8)', () => {
       expect([JSON.stringify(body), response.status]).toEqual([JSON.stringify(body), 400]);
     }
 
-    // Janela da agenda além dos 62 dias é 400, como no feed (2.7).
     const wide = await call(
       signed.app,
       `${API}/projects/${text(project.id)}/agenda?from=0&to=${String(63 * 86_400_000)}`,

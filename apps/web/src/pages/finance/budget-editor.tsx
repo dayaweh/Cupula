@@ -19,25 +19,9 @@ import { useSetFinanceBudgetDefault, useSetFinanceBudgetMonth } from '../../api/
 import { centsToInput, parseBrl } from './money-input.ts';
 import { monthLabel } from './finance-format.ts';
 
-/*
- * Editor do orçamento de uma categoria (contrato da fase 5, seção 2.6).
- *
- * Duas escritas diferentes, com o mesmo formulário: o **padrão**, que vale do mês aberto em
- * diante (`PUT /finance/budgets/default/:categoryId`), e o **ajuste do mês**, que sobrepõe o
- * padrão só neste mês (`PUT /finance/budgets/:month/:categoryId`). Remover o ajuste manda
- * `null`. O valor é digitado em reais e vira centavos por texto, sem `parseFloat` (2.1).
- *
- * O `GET /finance/budgets/:month` agora publica `defaultCents` (padrão vigente) e
- * `monthCents` (ajuste do mês), então o campo do padrão abre com o **padrão real** — nunca
- * com o efetivo, que pode ser o ajuste — e o campo do ajuste abre com o valor que já está
- * valendo neste mês. A ação de remover o ajuste só aparece quando existe ajuste.
- */
-
 export interface BudgetEditorProps {
   category: FinanceCategory;
-  /** Mês aberto na tela, `AAAA-MM`. */
   month: string;
-  /** Linha do servidor para a categoria no mês: efetivo, padrão e ajuste (2.6). */
   item: FinanceBudgetMonthItem;
   onClose: () => void;
 }

@@ -18,14 +18,6 @@ import { apiRequest } from '../../api/client.ts';
 import { useErrorToast } from '../../api/feedback.ts';
 import { useCreateTag, useTags } from '../../api/hooks.ts';
 
-/**
- * Seletor de tags da nota (contrato da fase 1, seções 2.4, 7.2 e 9.5/E3).
- *
- * Tags são transversais e já existiam na fase 0: a lista vem de `GET /tags` e o conjunto da
- * página de `GET/PUT /taggings` com `entityType: 'page'`. Cada marcação substitui o conjunto
- * inteiro (é o contrato da rota), então o estado local é sempre o que o servidor devolveu.
- */
-
 const pageTaggingsKey = (pageId: string) => ['taggings', 'page', pageId] as const;
 
 export interface TagPickerProps {

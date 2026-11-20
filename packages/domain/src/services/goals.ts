@@ -63,29 +63,6 @@ import { assertBelowLimit } from '../registry.ts';
 import type { UndoHandler } from '../registry.ts';
 import { userTimeZone } from './settings.ts';
 
-/**
- * `GoalsService` (contrato da fase 4, seções 2.6, 3.4, 4.3, 5.2, 6.2 e 6.3).
- *
- * Decisões que valem para o arquivo inteiro:
- *
- * - **Progresso é cálculo de leitura.** Nenhum valor, percentual ou status é denormalizado
- *   na linha da meta: `get`, `list` e `progress` resolvem a fonte (`goals/sources.ts`) e
- *   aplicam `goals/progress.ts` na hora. A meta alimentada por hábito muda sozinha quando o
- *   hábito registra, sem o serviço de hábitos conhecer metas (I4). A lista lê as fontes e os
- *   marcos em lote, sem N+1 (REV-4-07).
- * - **`completed_at` é a única marca gravada.** Ao atingir o alvo (ou todos os marcos) ele é
- *   gravado; corrigir um registro para baixo do alvo reabre e limpa a data. Na meta numérica
- *   a data é derivada do valor, então a sincronização acontece em toda avaliação — inclusive
- *   na leitura, porque o registro do hábito muda a meta sem uma escrita dela (REV-4-16). Em
- *   `boolean` e `milestones` o dono também conclui e reabre pelos métodos próprios.
- * - **Toda escrita passa por `Core.mutate`** (I8), com atividade e desfazer. O `goal_order`
- *   tem retrato próprio (ordem inteira) e manipulador registrado na construção, como
- *   `task_move`; `services/index.ts` não registra de novo.
- * - **Referências do mesmo dono** (`life_area_id`, `habit_id`, `page_id`, marco e check-in)
- *   são conferidas antes da escrita; id de outro usuário responde não encontrado (6.2).
- * - **Tetos**: 200 metas vivas, 50 marcos por meta e 2 000 check-ins por meta (6.3).
- */
-
 const MISSING_MESSAGE = 'Meta não encontrada.';
 const MILESTONE_MISSING_MESSAGE = 'Marco da meta não encontrado.';
 const CHECKIN_MISSING_MESSAGE = 'Registro de progresso não encontrado.';
@@ -99,12 +76,7 @@ const TOO_MANY_GOALS_MESSAGE = 'Limite de metas atingido.';
 const TOO_MANY_MILESTONES_MESSAGE = `Uma meta vai até ${String(LIMITS.goalMilestones)} marcos.`;
 const TOO_MANY_CHECKINS_MESSAGE = `Uma meta vai até ${String(LIMITS.goalCheckins)} registros de progresso.`;
 
-/** Tipo de atividade da reordenação de metas, sem tabela própria (padrão de `task_move`). */
 export const GOAL_ORDER_TYPE = 'goal_order';
-
-/* ------------------------------------------------------------------------------------------------
- * Leitura de linhas
- * ---------------------------------------------------------------------------------------------- */
 
 function goalRow(db: CupulaDatabase, userId: string, id: string): GoalRow | undefined {
   return db
@@ -122,7 +94,6 @@ function findGoal(db: CupulaDatabase, userId: string, id: string): GoalRow {
   return row;
 }
 
-/** Metas vivas (arquivadas incluídas) na ordem da lista, com o teto do contrato. */
 function liveGoalsInOrder(db: CupulaDatabase, userId: string): GoalRow[] {
   return db
     .select()
@@ -153,10 +124,6 @@ function checkinsOf(db: CupulaDatabase, userId: string, goalId: string): GoalChe
     .all();
 }
 
-/**
- * Marcos de várias metas numa consulta só (REV-4-07): a lista não paga um `select` por meta.
- * O teto por meta continua valendo, e a ordem é a mesma de `milestonesOf`.
- */
 function milestonesOfMany(
   db: CupulaDatabase,
   userId: string,
@@ -247,11 +214,6 @@ function countCheckins(db: CupulaDatabase, userId: string, goalId: string): numb
   return row?.n ?? 0;
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Contas ligadas à meta financeira (contrato da fase 5, 2.7)
- * ---------------------------------------------------------------------------------------------- */
-
-/** Contas de uma meta `finance` no contrato de saída e o aviso de conta removida ou arquivada. */
 interface FinanceLinks {
   readonly accountIds: readonly string[];
   readonly warning: boolean;
@@ -272,7 +234,6 @@ function linksFromRows(rows: readonly FinanceLinkRow[]): FinanceLinks {
   };
 }
 
-/** Contas ligadas a uma meta, com o estado de cada conta numa consulta só (índice do par). */
 function financeLinksOf(db: CupulaDatabase, userId: string, goalId: string): FinanceLinks {
   const rows = db
     .select({
@@ -294,7 +255,6 @@ function financeLinksOf(db: CupulaDatabase, userId: string, goalId: string): Fin
   return linksFromRows(rows);
 }
 
-/** Contas de várias metas numa consulta só, para a lista não pagar N+1 (REV-4-07). */
 function financeLinksOfMany(
   db: CupulaDatabase,
   userId: string,
@@ -348,10 +308,6 @@ function financeLinksOfMany(
   return result;
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Conversão para o contrato
- * ---------------------------------------------------------------------------------------------- */
-
 function toMilestone(row: GoalMilestoneRow): GoalMilestone {
   return {
     id: row.id,
@@ -374,11 +330,6 @@ function toCheckin(row: GoalCheckinRow): GoalCheckin {
   };
 }
 
-/**
- * A linha no formato do contrato, com um progresso provisório. As funções puras de
- * `progress.ts` só leem os campos da meta; o progresso de verdade é calculado logo depois
- * e substitui o provisório.
- */
 function goalContract(row: GoalRow, links: FinanceLinks = NO_FINANCE_LINKS): Goal {
   return {
     id: row.id,
@@ -394,8 +345,6 @@ function goalContract(row: GoalRow, links: FinanceLinks = NO_FINANCE_LINKS): Goa
     habitMetric: row.habitMetric,
     financeMetric: row.financeMetric,
     financeAccountIds: [...links.accountIds],
-    // Fase 6 (2.8): a fonte `project` resolve projeto e flags na pista B6; até lá, a saída
-    // mantém o contrato com projeto nulo e as duas flags falsas.
     projectId: row.projectId,
     projectRemoved: false,
     projectCancelled: false,
@@ -413,10 +362,6 @@ function goalContract(row: GoalRow, links: FinanceLinks = NO_FINANCE_LINKS): Goa
     progress: { currentValue: 0, percent: 0, status: 'on_track' },
   };
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Reordenação de metas e desfazer
- * ---------------------------------------------------------------------------------------------- */
 
 function applyGoalOrder(
   db: CupulaDatabase,
@@ -444,11 +389,6 @@ function readIds(snapshot: Record<string, unknown>): string[] {
   return ids.filter((id): id is string => typeof id === 'string');
 }
 
-/**
- * Desfazer da reordenação: o retrato é a ordem inteira das metas vivas. Criar, excluir ou
- * mover uma meta depois faz o desfazer recusar em vez de embaralhar a lista (mesmo padrão
- * de `life_area_order`).
- */
 export const goalOrderUndo: UndoHandler = {
   type: GOAL_ORDER_TYPE,
   snapshot(db, userId) {
@@ -459,17 +399,6 @@ export const goalOrderUndo: UndoHandler = {
   },
 };
 
-/* ------------------------------------------------------------------------------------------------
- * Conversão para manual: meta, check-in e desfazer numa entrada só (REV-4-06)
- * ---------------------------------------------------------------------------------------------- */
-
-/**
- * Tipo da conversão de meta por hábito para manual. Não tem tabela própria: o retrato leva os
- * campos da meta que a conversão altera **e** os ids dos check-ins vivos, para o desfazer
- * devolver a meta a `source = habit` e remover o registro que a conversão criou — tudo na
- * mesma entrada de atividade (I8). Um tipo próprio evita trocar o retrato da meta inteira
- * (com até 2 000 check-ins) em toda alteração comum.
- */
 export const GOAL_CONVERT_TYPE = 'goal_convert';
 
 interface GoalConvertSnapshot {
@@ -492,10 +421,6 @@ function liveCheckinIds(db: CupulaDatabase, userId: string, goalId: string): str
     .map((row) => row.id);
 }
 
-/**
- * Retrato determinístico da conversão: os campos da meta que mudam e o conjunto de check-ins
- * vivos. Antes da escrita o conjunto tem os registros anteriores; depois, mais o criado.
- */
 function goalConvertSnapshot(
   db: CupulaDatabase,
   userId: string,
@@ -541,7 +466,6 @@ function readConvertSnapshot(snapshot: JsonObject): GoalConvertSnapshot {
   };
 }
 
-/** Volta a meta ao estado do retrato e apaga o check-in que a conversão criou. */
 function applyGoalConvertState(
   db: CupulaDatabase,
   userId: string,
@@ -579,7 +503,6 @@ function applyGoalConvertState(
   }
 }
 
-/** Desfazer da conversão: meta de volta a `habit` e check-in da conversão apagado (I8). */
 export const goalConvertUndo: UndoHandler = {
   type: GOAL_CONVERT_TYPE,
   snapshot(db, userId, entityId) {
@@ -589,10 +512,6 @@ export const goalConvertUndo: UndoHandler = {
     applyGoalConvertState(db, userId, entityId, readConvertSnapshot(snapshot), now);
   },
 };
-
-/* ------------------------------------------------------------------------------------------------
- * Validação dos campos da meta
- * ---------------------------------------------------------------------------------------------- */
 
 interface GoalFields {
   readonly kind: GoalKind;
@@ -616,13 +535,7 @@ function assertFiniteValue(value: number): number {
   return value;
 }
 
-/**
- * Coerência entre campos depois de aplicar o patch (o contrato confere o que veio; aqui o
- * estado inteiro é conferido, porque a linha gravada precisa continuar válida).
- */
 function assertGoalFields(fields: GoalFields): void {
-  // Piso do dia de início (6.1 e SEG-4-01): o contrato recusa cedo, e o serviço repete para
-  // a chamada direta e para a importação. Sem ele a métrica `days` varreria séculos.
   if (fields.startDay < MIN_START_DAY) {
     throw new ValidationError(`O início da meta não pode ser anterior a ${MIN_START_DAY}.`);
   }
@@ -658,8 +571,6 @@ function assertGoalFields(fields: GoalFields): void {
     throw new ValidationError('Só meta alimentada por hábito tem hábito e métrica.');
   }
 
-  // Fonte `finance` (contrato da fase 5, 2.7): só numérica, com métrica e ao menos uma conta.
-  // A conta em si é conferida no serviço, que responde 404 para id de outro dono (6.2).
   if (fields.source === 'finance') {
     if (fields.kind !== 'numeric') {
       throw new ValidationError('Meta financeira só pode ser numérica.');
@@ -677,8 +588,6 @@ function assertGoalFields(fields: GoalFields): void {
     throw new ValidationError('Só meta financeira tem métrica e contas de finanças.');
   }
 
-  // Fonte `project` (contrato da fase 6, 2.8): só numérica, com a unidade fixa "tarefas" e
-  // um projeto acessível ao dono da meta (o 404 da referência é do serviço).
   if (fields.source === 'project') {
     if (fields.kind !== 'numeric') {
       throw new ValidationError('Meta de projeto só pode ser numérica.');
@@ -709,30 +618,21 @@ function assertTitle(title: string, max: number): string {
   return trimmed;
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Serviço
- * ---------------------------------------------------------------------------------------------- */
-
-/** Fontes injetáveis; sem elas o serviço monta o registro da fase 4 (I10). */
 export interface GoalsServiceOptions {
   readonly sources?: GoalSourceRegistry;
 }
 
 export interface GoalsService {
-  /** `GET /goals`: lista com progresso resumido, filtrada por status e arquivamento. */
   list(ctx: Ctx, query: GoalListQuery): GoalList;
   get(ctx: Ctx, id: string): GoalDetail;
   create(ctx: Ctx, input: GoalCreateInput): GoalDetail;
   update(ctx: Ctx, id: string, input: GoalUpdateInput): GoalDetail;
   archive(ctx: Ctx, id: string): GoalDetail;
   unarchive(ctx: Ctx, id: string): GoalDetail;
-  /** Exclusão lógica da meta; marcos e check-ins ficam para o desfazer e o histórico. */
   remove(ctx: Ctx, id: string): void;
   reorder(ctx: Ctx, input: GoalOrderInput): GoalList;
-  /** Conclui `boolean` e `milestones`; a numérica conclui ao atingir o alvo. */
   complete(ctx: Ctx, id: string): GoalDetail;
   reopen(ctx: Ctx, id: string): GoalDetail;
-  /** Registro manual de progresso; meta de hábito recusa (2.6). */
   addCheckin(ctx: Ctx, id: string, input: GoalCheckinInput): GoalDetail;
   removeCheckin(ctx: Ctx, id: string, checkinId: string): GoalDetail;
   addMilestone(ctx: Ctx, id: string, input: GoalMilestoneCreateInput): GoalDetail;
@@ -744,7 +644,6 @@ export interface GoalsService {
   ): GoalDetail;
   removeMilestone(ctx: Ctx, id: string, milestoneId: string): GoalDetail;
   reorderMilestones(ctx: Ctx, id: string, input: GoalMilestoneOrderInput): GoalDetail;
-  /** `GET /goals/:id/progress`: série real, reta ideal, projeção e status (4.1 e 5.2). */
   progress(ctx: Ctx, id: string): GoalProgress;
 }
 
@@ -760,12 +659,9 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
   const { db } = core;
   const sources = options.sources ?? createGoalSourceRegistry();
 
-  // `services/index.ts` é do orquestrador (B2 nesta onda): o manipulador da ordem nasce
-  // aqui, uma vez por cofre, como em `createTasksService`.
   if (core.registry.findUndoHandler(GOAL_ORDER_TYPE) === undefined) {
     core.registry.registerUndoHandler(goalOrderUndo);
   }
-  // A conversão para manual tem retrato próprio (meta + check-in), então também nasce aqui.
   if (core.registry.findUndoHandler(GOAL_CONVERT_TYPE) === undefined) {
     core.registry.registerUndoHandler(goalConvertUndo);
   }
@@ -806,7 +702,6 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
     }
   }
 
-  /** Conta da meta financeira: id de outro dono ou inexistente responde 404 (6.2). */
   function assertFinanceAccount(ctx: Ctx, accountId: string): void {
     const row = db
       .select({ id: financeAccounts.id })
@@ -829,10 +724,6 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
     }
   }
 
-  /**
-   * Projeto da meta (fase 6, 2.8): precisa existir, estar vivo e o dono da meta ser membro da
-   * cúpula dele. Id de cúpula alheia responde 404, como toda referência de outro dono (6.2).
-   */
   function assertProject(ctx: Ctx, projectId: string): void {
     const row = db
       .select({ id: projects.id })
@@ -852,7 +743,6 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
     }
   }
 
-  /** Valor atual e série real entregues pela fonte registrada em `goals.source`. */
   function readSource(
     ctx: Ctx,
     row: GoalRow,
@@ -869,11 +759,6 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
     });
   }
 
-  /**
-   * Resolve as fontes de todas as metas numéricas da lista: uma leitura em lote por fonte
-   * (REV-4-07), com uma consulta por família, em vez de uma por meta. Fonte sem `readMany`
-   * cai no `read` meta a meta, como uma fonte nova das fases 5 e 6 pode fazer.
-   */
   function readSources(
     ctx: Ctx,
     rows: readonly GoalRow[],
@@ -917,18 +802,6 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
     return results;
   }
 
-  /**
-   * Grava `completed_at` quando o cálculo cruza o alvo e limpa quando volta abaixo (2.6).
-   *
-   * Nas metas numéricas a marca é **derivada do valor**: a meta alimentada por hábito muda
-   * quando o registro do hábito entra, sem que nenhuma escrita da meta aconteça (REV-4-16).
-   * Por isso a sincronização roda em toda avaliação — lista, detalhe e progresso —, sempre
-   * idempotente: só grava na transição. Não cria entrada de atividade: a data é consequência
-   * do valor, não uma ação do dono (o registro do hábito já tem a sua).
-   *
-   * `boolean` e `milestones` ficam de fora: neles a conclusão é uma ação do dono
-   * (`complete`/`reopen`) e é sincronizada nas escritas da meta por `syncCompletion`.
-   */
   function persistNumericCompletion(ctx: Ctx, row: GoalRow, percent: number): number | null {
     if (row.kind !== 'numeric') {
       return row.completedAt;
@@ -945,11 +818,6 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
     return reached ? now : null;
   }
 
-  /**
-   * Avalia a meta na leitura: resolve o valor atual pelo tipo (reaproveitando a fonte já
-   * resolvida em lote, quando houver), aplica as fórmulas puras e devolve a meta do
-   * contrato já com o progresso resumido e `completed_at` sincronizado.
-   */
   function evaluateGoal(
     ctx: Ctx,
     row: GoalRow,
@@ -1001,7 +869,6 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
     };
   }
 
-  /** Marcos da meta em uma consulta só, usada por `get`, `list` e `progress`. */
   function evaluatedOf(ctx: Ctx, row: GoalRow): EvaluatedGoal {
     const { today, timeZone } = todayIn(ctx);
     const links = row.source === 'finance' ? financeLinksOf(db, ctx.userId, row.id) : undefined;
@@ -1024,10 +891,6 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
     };
   }
 
-  /**
-   * Lista com o progresso resumido sem N+1 (REV-4-07): fuso uma vez, marcos de todas as
-   * metas numa consulta, fontes em lote e a mesma avaliação pura para cada linha.
-   */
   function listOf(
     ctx: Ctx,
     includeArchived: boolean,
@@ -1073,13 +936,6 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
     return { items };
   }
 
-  /**
-   * Sincroniza `completed_at` de `milestones` nas escritas da meta. Não sobe `revision`: a
-   * data é derivada e o formulário aberto em outra aba não precisa recarregar por causa
-   * dela. `boolean` fica de fora porque a conclusão é sempre uma ação do dono; a numérica
-   * é sincronizada pela própria avaliação (`persistNumericCompletion`), inclusive na
-   * leitura de uma meta por hábito (REV-4-16).
-   */
   function syncCompletion(ctx: Ctx, id: string): void {
     const row = findGoal(db, ctx.userId, id);
     if (row.kind !== 'milestones') {
@@ -1201,7 +1057,6 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
               revision: 1,
             })
             .run();
-          // As contas ligadas entram na mesma transação da meta (2.7).
           for (const accountId of financeAccountIds) {
             db.insert(goalFinanceAccounts)
               .values({
@@ -1221,9 +1076,6 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
     },
 
     update(ctx, id, input) {
-      // A conversão de meta por hábito (ou por projeto removido) para manual cria um check-in
-      // na mesma escrita; ela ganha tipo e retrato próprios para o desfazer remover meta
-      // **e** registro (REV-4-06 e fase 6, 2.8).
       const current = findGoal(db, ctx.userId, id);
       const conversion =
         (current.source === 'habit' || current.source === 'project') &&
@@ -1250,8 +1102,6 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
             parseDay(dueDay);
           }
 
-          // Trocar de tipo limpa os campos do tipo antigo; voltar para numérica exige os
-          // dois valores no patch, porque o contrato proíbe carregá-los nos outros tipos.
           let unit = input.unit === undefined ? row.unit : input.unit;
           let startValue = input.startValue === undefined ? row.startValue : input.startValue;
           let targetValue = input.targetValue === undefined ? row.targetValue : input.targetValue;
@@ -1261,8 +1111,6 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
             targetValue = null;
           }
 
-          // Sair de `habit` limpa hábito e métrica; entrar exige os dois (o contrato só os
-          // cobra na criação, então a coerência final é conferida aqui).
           let habitId = input.habitId === undefined ? row.habitId : input.habitId;
           let habitMetric = input.habitMetric === undefined ? row.habitMetric : input.habitMetric;
           if (source === 'manual') {
@@ -1272,8 +1120,6 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
             habitId = null;
           }
 
-          // Fonte `finance` (contrato da fase 5, 2.7): sair limpa a métrica e as contas;
-          // entrar exige as duas coisas. A lista vigente vale quando o patch não manda outra.
           const previousLinks =
             row.source === 'finance' ? financeLinksOf(db, ctx.userId, id) : NO_FINANCE_LINKS;
           const requestedFinanceMetric =
@@ -1284,8 +1130,6 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
           const replaceFinanceLinks =
             source !== row.source || input.financeAccountIds !== undefined;
 
-          // Fonte `project` (contrato da fase 6, 2.8): sair limpa o projeto; entrar exige um
-          // projeto acessível. A lista vigente vale quando o patch não manda outro.
           const requestedProjectId =
             input.projectId === undefined ? row.projectId : input.projectId;
           const projectId = source === 'project' ? requestedProjectId : null;
@@ -1308,19 +1152,14 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
           if (input.lifeAreaId !== undefined && input.lifeAreaId !== null) {
             assertLifeArea(ctx, input.lifeAreaId);
           }
-          // Referência antiga a hábito excluído continua válida; só a nova é conferida.
           if (habitId !== null && (input.habitId !== undefined || row.source !== 'habit')) {
             assertHabit(ctx, habitId);
           }
-          // Conta antiga removida ou arquivada continua válida (a meta só avisa); a lista
-          // nova é conferida e responde 404 para id de outro dono (6.2).
           if (replaceFinanceLinks) {
             for (const accountId of financeAccountIds) {
               assertFinanceAccount(ctx, accountId);
             }
           }
-          // Referência antiga a projeto removido continua válida (a meta só avisa); só a nova
-          // é conferida, com 404 para projeto de cúpula alheia (2.8 e 6.2).
           if (projectId !== null && projectId !== row.projectId) {
             assertProject(ctx, projectId);
           }
@@ -1328,12 +1167,6 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
             assertPage(ctx, input.pageId);
           }
 
-          // "Converter para manual": o valor atual vira o primeiro check-in, para a meta não
-          // voltar ao valor inicial quando deixa de ler o hábito ou o projeto. O valor é lido
-          // da fonte dentro da transação e o registro entra pelo mesmo caminho de
-          // `addCheckin`: teto de 2 000 e dia nunca anterior ao início da meta. Só meta
-          // numérica tem registro de progresso; converter para `boolean`/`milestones` não cria
-          // linha.
           const converting =
             (row.source === 'habit' || row.source === 'project') &&
             source === 'manual' &&
@@ -1341,8 +1174,6 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
           let convertedValue = converting ? evaluatedOf(ctx, row).goal.progress.currentValue : null;
           const { today } = todayIn(ctx);
           if (converting && today < startDay) {
-            // Meta com início futuro não tem progresso a preservar: o valor atual é o
-            // inicial e o check-in nasceria antes do início, que o serviço recusaria.
             convertedValue = null;
           }
           if (converting && convertedValue !== null) {
@@ -1369,7 +1200,6 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
               startDay,
               dueDay,
               projectId,
-              // Mudar de tipo zera a conclusão do tipo antigo; o cálculo da leitura decide.
               completedAt: kind === row.kind ? row.completedAt : null,
               pageId: input.pageId === undefined ? row.pageId : input.pageId,
               position: input.position === undefined ? row.position : input.position,
@@ -1379,8 +1209,6 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
             .where(and(eq(goals.userId, ctx.userId), eq(goals.id, id)))
             .run();
 
-          // Contas ligadas: a lista nova substitui a antiga na mesma transação (2.7). Sair da
-          // fonte apaga as ligações; a conta que some fica só no aviso da meta, nunca órfã.
           if (replaceFinanceLinks) {
             db.update(goalFinanceAccounts)
               .set(softDelete(now))
@@ -1467,8 +1295,6 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
         { action: 'delete', entityType: 'goal', entityId: id, summary: 'Meta excluída' },
         () => {
           const row = findGoal(db, ctx.userId, id);
-          // Marcos e check-ins ficam vivos: o desfazer devolve a meta com o histórico
-          // intacto, como em rotina e passo.
           db.update(goals)
             .set(softDelete(ctx.now()))
             .where(and(eq(goals.userId, ctx.userId), eq(goals.id, row.id)))
@@ -1494,8 +1320,6 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
           if (given.size !== input.ids.length) {
             throw new ValidationError('A lista tem metas repetidas.');
           }
-          // Id que não é meta viva do usuário (alheio ou inexistente) responde 404, como toda
-          // referência de outro dono (6.2 e SEG-4-03).
           for (const id of input.ids) {
             if (!liveSet.has(id)) {
               throw new NotFoundError(MISSING_MESSAGE);
@@ -1728,7 +1552,6 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
     },
 
     reorderMilestones(ctx, id, input) {
-      // Meta alheia ou inexistente responde 404 antes de olhar os marcos (SEG-4-03).
       findGoal(db, ctx.userId, id);
       const rows = milestonesOf(db, ctx.userId, id);
       const live = new Set(rows.map((row) => row.id));
@@ -1736,7 +1559,6 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
       if (given.size !== input.ids.length) {
         throw new ValidationError('A lista tem marcos repetidos.');
       }
-      // Marco de outra meta, de outro dono ou inexistente: 404, como toda referência (6.2).
       for (const milestoneId of input.ids) {
         if (!live.has(milestoneId)) {
           throw new NotFoundError(MILESTONE_MISSING_MESSAGE);

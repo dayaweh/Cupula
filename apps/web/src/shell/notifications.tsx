@@ -69,8 +69,6 @@ function NotificationRow({ notification, onNavigate }: NotificationRowProps) {
         )}
       />
       {notification.link ? (
-        // O lembrete de bloco traz `/anotacoes/<id>#b-<blockId>` (seção 2.11): o link leva
-        // direto à nota, e a nota rola até o bloco e o realça.
         <Link
           to={notification.link}
           onClick={onNavigate}
@@ -158,7 +156,6 @@ function NotificationList({ onNavigate }: { onNavigate?: (() => void) | undefine
   );
 }
 
-/** Sino do cabeçalho: contador de não lidas e a lista em um popover. */
 export function NotificationsBell() {
   const t = useT();
   const [open, setOpen] = useState(false);

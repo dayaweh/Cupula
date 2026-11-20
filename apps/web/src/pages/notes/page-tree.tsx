@@ -60,26 +60,8 @@ import {
 import { pinnedFirst } from './pin-order.ts';
 import { flushPendingSave } from './use-note-autosave.ts';
 
-/*
- * Árvore de páginas (contrato da fase 1, seções 2.4, 7.2 e 7.5).
- *
- * A hierarquia é a pasta: cada página com filhas se comporta como pasta, e as filhas só
- * são buscadas quando a pessoa expande o nó (`usePageChildren` por pai). Arrastar move,
- * mas nunca é o único caminho: o menu do nó e a tecla F2/Delete fazem o mesmo pelo teclado,
- * e "Mover para…" abre um diálogo com busca para quem não usa mouse.
- *
- * O estado de expansão, foco e renomeação vive aqui e desce por contexto; cada nível é um
- * componente próprio para poder chamar o hook daquele pai.
- */
-
-/** Uma linha de página, do jeito que a árvore precisa dela. */
 type TreePage = PageSummary;
 
-/**
- * `position` para "soltar na raiz" no fim. A árvore só carrega a primeira página de raízes
- * (`NOTES_PAGE_SIZE`), então `pages.length` não é o total; o servidor faz o clamp ao fim
- * real (`positionSchema` aceita até 100 000).
- */
 const ROOT_END_POSITION = 100_000;
 
 interface TreeController {
@@ -119,13 +101,11 @@ function useTree(): TreeController {
   return context;
 }
 
-/** Título exibido; vazio vira "Sem título", como no contrato. */
 function usePageTitle(): (page: TreePage) => string {
   const t = useT();
   return (page) => page.title.trim() || t('notes.tree.untitled');
 }
 
-/** Todas as linhas focáveis da árvore, na ordem em que aparecem na tela. */
 function treeRowsOf(row: HTMLElement): HTMLElement[] {
   const tree = row.closest('[role="tree"]');
   if (!tree) return [];
@@ -134,7 +114,6 @@ function treeRowsOf(row: HTMLElement): HTMLElement[] {
   );
 }
 
-/** Move o foco para uma linha e lembra qual é a tabulável dali em diante. */
 function focusRowElement(element: HTMLElement | undefined): void {
   if (!element) return;
   element.focus();
@@ -146,11 +125,9 @@ function levelOf(element: HTMLElement): number {
 }
 
 export interface PageTreeProps {
-  /** Chamado ao abrir uma página ou trocar de tela (a gaveta do celular se fecha). */
   onNavigate?: (() => void) | undefined;
 }
 
-/** Árvore de páginas: expandir, abrir, renomear, mover e mandar para a lixeira. */
 export function PageTree({ onNavigate }: PageTreeProps) {
   const t = useT();
   const titleOf = usePageTitle();
@@ -169,10 +146,6 @@ export function PageTree({ onNavigate }: PageTreeProps) {
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [draggingId, setDraggingId] = useState<string | null>(null);
-  /**
-   * A página que está sendo arrastada, não só o id. A filha não mora na lista de raízes, e o
-   * `dropOn` antigo procurava o id só em `pages`: arrastar uma subpágina não achava a origem.
-   */
   const draggingPage = useRef<TreePage | null>(null);
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
   const [trashTarget, setTrashTarget] = useState<TreePage | null>(null);
@@ -334,8 +307,6 @@ export function PageTree({ onNavigate }: PageTreeProps) {
     const page = trashTarget;
     if (!page) return;
     void (async () => {
-      // Se a nota alvo é a que está aberta, a última digitação pode estar no debounce.
-      // O DELETE chegaria antes do PATCH e o texto se perderia; salva antes.
       const saved = await flushPendingSave(page.id);
       if (!saved) {
         toast({ tone: 'danger', title: t('notes.trash.saveBeforeFailed') });
@@ -580,7 +551,6 @@ interface TreeItemProps {
   readonly level: number;
 }
 
-/** Uma página da árvore, com as filhas carregadas só quando expandida. */
 function TreeItem({ page, level }: TreeItemProps) {
   const t = useT();
   const titleOf = usePageTitle();
@@ -597,7 +567,6 @@ function TreeItem({ page, level }: TreeItemProps) {
     (tree.focusedId === null && level === 1 && page.id === tree.firstRootId);
 
   const onKeyDown = (event: KeyboardEvent<HTMLLIElement>) => {
-    // Só quando a própria linha está focada: o link e o menu têm o teclado deles.
     if (event.target !== event.currentTarget) return;
     const rows = treeRowsOf(event.currentTarget);
     const index = rows.indexOf(event.currentTarget);
@@ -663,8 +632,6 @@ function TreeItem({ page, level }: TreeItemProps) {
         tree.askTrash(page);
         break;
       }
-      // Shift+F10 (e a tecla Menu) abrem o mesmo destino do menu: o caminho de teclado
-      // para "Mover para…" sem depender de arrastar.
       case 'F10':
       case 'ContextMenu': {
         if (event.key === 'F10' && !event.shiftKey) return;
@@ -679,9 +646,6 @@ function TreeItem({ page, level }: TreeItemProps) {
   };
 
   const onDragStart = (event: DragEvent<HTMLLIElement>) => {
-    // A filha fica dentro do `li` da mãe, e o `dragstart` sobe a árvore. Sem as duas
-    // proteções, o `onDragStart` da mãe rodava depois e trocava `draggingId` por ela
-    // (QA-1-02): o alvo é o `treeitem` mais próximo, não o ancestral que também escuta.
     const source =
       event.target instanceof Element
         ? event.target.closest('[role="treeitem"]')
@@ -713,7 +677,6 @@ function TreeItem({ page, level }: TreeItemProps) {
       }}
       onDragOver={(event) => {
         if (tree.draggingId === null || tree.draggingId === page.id) return;
-        // Sem isto, soltar numa filha também acionaria o nó pai (a filha fica dentro dele).
         event.preventDefault();
         event.stopPropagation();
         tree.dragOver(page);
@@ -868,7 +831,6 @@ interface TreeChildrenProps {
   readonly level: number;
 }
 
-/** Filhas de uma página expandida; cada nível tem sua própria consulta. */
 function TreeChildren({ page, level }: TreeChildrenProps) {
   const t = useT();
   const tree = useTree();
@@ -948,7 +910,6 @@ interface CommandRowProps {
   readonly children: ReactNode;
 }
 
-/** Linha não navegável dentro da árvore (carregando, erro, convite a criar). */
 function CommandRow({ level, label, children }: CommandRowProps) {
   return (
     <li

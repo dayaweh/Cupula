@@ -1,13 +1,6 @@
 import { z } from 'zod';
 import { idSchema, LIMITS, singleLineText } from './common.ts';
 
-/**
- * Cúpulas (contrato da fase 6, seções 2.1 e 5.1): o espaço com dono, membros e papéis.
- *
- * O papel vale para a cúpula inteira, não por projeto. A lista é fechada e a ordem do maior
- * para o menor privilégio; o serviço compara por `ROLE_RANK`.
- */
-
 export const CUPOLA_ROLES = ['owner', 'editor', 'viewer'] as const;
 export const cupolaRoleSchema = z.enum(CUPOLA_ROLES);
 export type CupolaRole = z.infer<typeof cupolaRoleSchema>;

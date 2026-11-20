@@ -1,7 +1,3 @@
-/**
- * Metas e Hábitos: cria um hábito de caixa pela lista, marca o dia pela Início e confere a
- * sequência no detalhe e nas estatísticas da API.
- */
 import { expect } from '@playwright/test';
 import path from 'node:path';
 import { assert, localDayInput } from '../lib.mjs';
@@ -41,7 +37,6 @@ export async function run({ page, state, runId }) {
   );
   artifacts.push(saveApi(flowDir, '02-api-habits', 'GET /api/v1/habits?archived=true', list));
 
-  // Marcar pela Início é o caminho da pessoa; o cartão usa `data-habit` como handle estável.
   await page.goto(`${state.url}/`, { waitUntil: 'domcontentloaded' });
   const card = page.getByRole('region', { name: 'Hábitos de hoje' });
   const item = card.locator(`[data-habit="${String(habit.id)}"]`);

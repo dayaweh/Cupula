@@ -1,4 +1,3 @@
-// Correções da auditoria da fase 0 na camada HTTP (docs/seguranca/fase-0.md).
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -22,7 +21,6 @@ import type { LogLine } from './test-helpers.ts';
 
 afterEach(cleanup);
 
-/** Aplicação com relógio controlado, para o bloqueio por inatividade. */
 function clocked() {
   let current = 1_800_000_000_000;
   const now = () => current;
@@ -58,14 +56,12 @@ describe('SEG-0-05: X-Cupula-Background não conta como atividade', () => {
       const setup = await call(app, `${API}/auth/setup`, { json: { password: PASSWORD } });
       const cookie = sessionCookie(setup);
       const background = { 'X-Cupula-Background': '1' };
-      // Padrão: 15 minutos. Consulta a cada 40 s, como o sino, por 16 minutos.
       for (let elapsed = 0; elapsed < 16 * 60_000; elapsed += 40_000) {
         advance(40_000);
         const response = await call(app, `${API}/notifications`, { cookie, headers: background });
         if (elapsed + 40_000 < 15 * 60_000) {
           expect(response.status).toBe(200);
         }
-        // O estado também não renova.
         await call(app, `${API}/status`, { cookie });
       }
       expect((await call(app, `${API}/notifications`, { cookie })).status).toBe(423);
@@ -128,7 +124,6 @@ describe('SEG-0-02 e SEG-0-10 pela API', () => {
     const wrong = await patch({ backup: { dir }, password: WRONG_PASSWORD });
     expect(wrong.status).toBe(401);
     expect((await readError(wrong)).code).toBe('unauthorized');
-    // A sessão continua valendo depois da senha errada.
     expect((await call(app, `${API}/settings`, { cookie })).status).toBe(200);
     expect(await readJson(await call(app, `${API}/settings`, { cookie }))).toMatchObject({
       backup: { dir: null },
@@ -137,7 +132,6 @@ describe('SEG-0-02 e SEG-0-10 pela API', () => {
     const ok = await patch({ backup: { dir }, password: PASSWORD });
     expect(ok.status).toBe(200);
     expect(await readJson(ok)).toMatchObject({ backup: { dir: path.resolve(dir) } });
-    // Mudar outra coisa não pede senha.
     expect((await patch({ theme: 'dark' })).status).toBe(200);
   });
 

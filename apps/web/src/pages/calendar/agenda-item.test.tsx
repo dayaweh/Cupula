@@ -17,21 +17,10 @@ import {
   isOccurrenceDone,
 } from './agenda-item.tsx';
 
-/*
- * Chip unificado do feed (contrato da fase 2, seções 7.4, 7.6 e 7.7; fase 3, seção 7.4).
- *
- * O que este teste protege: o nome acessível do contrato ("10:00–11:00, Dentista,
- * evento do calendário Pessoal"), a identidade por fonte (cor por token + ícone), as
- * três teclas da visão de agenda (`Enter` abre, `Espaço` marca, `Delete` pede para
- * apagar), o alvo de 44 px do celular e a marca de espelhado do evento que veio do Google
- * (`meta.origin`), que aparece com o texto e também no nome acessível.
- */
-
 const SP = 'America/Sao_Paulo';
 const LISBOA = 'Europe/Lisbon';
 const CALENDAR_ID = '0199c0de-0000-7000-8000-0000000000aa';
 
-/** Instante UTC de uma hora de parede em São Paulo (UTC−3). */
 function sp(day: number, hour: number, minute = 0): number {
   return Date.UTC(2026, 10, day, hour + 3, minute);
 }
@@ -52,7 +41,6 @@ const event: AgendaOccurrence = {
   meta: { calendarId: CALENDAR_ID },
 };
 
-/** O mesmo evento, agora espelhado do Google (fase 3, 5.2 e 7.4). */
 const googleEvent: AgendaOccurrence = {
   ...event,
   id: '0199c0de-0000-7000-8000-000000000007',
@@ -163,7 +151,6 @@ describe('item da agenda', () => {
     expect(item).toHaveAttribute('data-kind', 'event');
     expect(item).toHaveAttribute('data-icon', 'calendar-days');
     expect(item).toHaveAttribute('data-palette', 'blue');
-    // A cor sai de token: `data-area` aponta para a paleta de área do design system.
     expect(item).toHaveAttribute('data-area', 'calendar');
   });
 
@@ -179,8 +166,6 @@ describe('item da agenda', () => {
   it('evento em outro fuso mostra a hora no fuso do usuário e a marca do evento (7.5, QA-2-09)', () => {
     render(<AgendaItem occurrence={lisbon} displayTimeZone={SP} sourceLabel="Pessoal" />);
 
-    // A hora é a mesma em que o bloco é posicionado (06:00 em São Paulo); o nome e o texto
-    // visível dizem de qual fuso ela veio.
     const item = screen.getByRole('button', {
       name: '06:00–07:00 (Europe/Lisbon), Reunião, evento do calendário Pessoal',
     });
@@ -210,7 +195,6 @@ describe('item da agenda', () => {
     await user.keyboard('{Enter}');
     expect(onOpen).toHaveBeenCalledTimes(1);
 
-    // Espaço marca sem abrir o item (o `preventDefault` corta o clique do botão).
     await user.keyboard(' ');
     expect(onToggle).toHaveBeenCalledTimes(1);
     expect(onOpen).toHaveBeenCalledTimes(1);
@@ -243,7 +227,6 @@ describe('item da agenda', () => {
       name: '07:00–08:00, Rotina da manhã, rotina, 1 de 3 passos',
     });
     expect(item).toHaveAttribute('data-area', 'finance');
-    // Alvo do celular: 44 px na linha da agenda (7.7).
     expect(item.className).toContain('bg-area-soft');
   });
 
@@ -317,7 +300,6 @@ describe('tarefa e bloco de projeto na agenda (fase 6, 2.7)', () => {
       name: '10:00–11:00, Pintar a parede, evento do calendário Pessoal, projeto Reforma da cozinha, concluída',
     });
     expect(item).toHaveAttribute('data-done', 'true');
-    // O estado de concluído não é só cor: o texto riscado acompanha o check.
     expect(within(item).getByText('Pintar a parede').closest('span')).toHaveClass('line-through');
     expect(item.querySelector('svg.lucide-check')).not.toBeNull();
   });
@@ -345,7 +327,6 @@ describe('evento espelhado do Google (fase 3, 7.4)', () => {
     });
     const mark = within(item).getByRole('img', { name: 'do Google' });
     expect(mark).toHaveTextContent('do Google');
-    // O título vem depois da marca, como o contrato pede.
     const text = item.textContent;
     expect(text.indexOf('do Google')).toBeLessThan(text.indexOf('Reunião'));
   });
@@ -424,10 +405,6 @@ describe('identidade das fontes e resumo', () => {
   });
 });
 
-/* ------------------------------------------------------------------------------------------------
- * Fase 4, I1: o hábito no chip — dia inteiro, com o valor do dia e a marca de cumprido
- * ---------------------------------------------------------------------------------------------- */
-
 const habit: AgendaOccurrence = {
   kind: 'habit',
   id: '0199c0de-0000-7000-8000-0000000000c4',
@@ -454,7 +431,6 @@ describe('chip do hábito (I1)', () => {
   it('mostra o valor do dia no formato "1,5/3 L" e conta como hábito no resumo', () => {
     expect(habitValueLabel(habit)).toBe('1,5/3 L');
     expect(habitValueLabel(event)).toBeNull();
-    // Hábito de caixa não tem meta: o chip fica só com o título e a marca.
     expect(habitValueLabel({ ...habit, meta: { value: 1, target: null, done: true } })).toBeNull();
     expect(agendaSummary([habit], t)).toBe('1 hábito');
   });
@@ -475,10 +451,6 @@ describe('chip do hábito (I1)', () => {
     expect(within(item).getByText('1,5/3 L')).toBeInTheDocument();
   });
 });
-
-/* ------------------------------------------------------------------------------------------------
- * Fase 5, I1: vencimento de finanças no mesmo chip, com a carteira e a área sálvia
- * ---------------------------------------------------------------------------------------------- */
 
 const bill: AgendaOccurrence = {
   kind: 'bill',
@@ -501,13 +473,11 @@ const bill: AgendaOccurrence = {
   },
 };
 
-/** Sonda de navegação: mostra a rota em que o clique/ação levou. */
 function LocationProbe() {
   const location = useLocation();
   return <p>{`rota:${location.pathname}${location.search}`}</p>;
 }
 
-/** Vencimento precisa de roteador, avisos e dados: a linha tem ação de escrita (fase 5, I1). */
 function renderBillItem(api: FakeApi, occurrence: AgendaOccurrence) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: 0 }, mutations: { retry: false } },
@@ -647,7 +617,6 @@ describe('ação do vencimento (fase 5, I1)', () => {
       },
     });
 
-    // Fatura não tem "Pagar" aqui: o pagamento mora na tela do cartão.
     expect(screen.queryByRole('button', { name: 'Pagar Fatura Visa' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'dia inteiro, Fatura Visa, conta' }));
     expect(await screen.findByText(`rota:/financas/contas/${card.id}?mes=2026-12`)).toBeVisible();

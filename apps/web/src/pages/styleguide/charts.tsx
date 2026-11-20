@@ -15,12 +15,6 @@ import {
 } from '@cupula/ui';
 import { Section } from './kit.tsx';
 
-/*
- * Seção "Gráficos" do guia de estilo: os quatro componentes com dados
- * fictícios, nos tons da área de Metas. Tudo o que é texto vem de i18n;
- * os componentes só recebem rótulos já traduzidos.
- */
-
 const DAY_KEYS = [
   'styleguide.charts.days.sun',
   'styleguide.charts.days.mon',
@@ -59,7 +53,6 @@ const WEEKS = 53;
 const MONTH_COLUMNS = [0, 4, 9, 13, 17, 22, 26, 31, 35, 39, 43, 48];
 const GOAL_PAGES = 600;
 
-/** Nível determinístico de 0 a 4: o guia é sempre o mesmo, sem sorteio. */
 function levelOf(week: number, day: number): number {
   const seed = (week * 7 + day * 13 + 3) % 17;
   if (seed < 5) return 0;
@@ -96,7 +89,6 @@ export function ChartsSection() {
     }),
   );
 
-  // Meses do eixo: a marca cai num ponto fracionário, arredondado para o mês mais próximo.
   const monthAt = (value: number): string => monthShort[Math.round(value) % 12] ?? '';
 
   const lineSeries: LineSeries[] = [

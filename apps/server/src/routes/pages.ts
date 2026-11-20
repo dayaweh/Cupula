@@ -25,20 +25,6 @@ import { ctxOf } from '../env.ts';
 import type { App, AppEnv, RouteDeps } from '../env.ts';
 import { errorResponse, jsonBody, jsonContent } from '../http.ts';
 
-/**
- * Rotas HTTP de páginas (contrato da fase 1, seções 5.1 e 9.3 C1).
- *
- * A ordem de registro é a do contrato: as rotas estáticas (`/pages/favorites`,
- * `/pages/recent`, `/pages/inbox`, `/pages/trash` e o `DELETE /pages/trash`) vêm antes de
- * `/pages/{id}`, senão `favorites` seria lida como identificador de página. `/pages/graph`,
- * `/pages/link-targets`, `/pages/{id}/export.md` e os vínculos são da C2; o painel
- * `GET /pages/{id}/attached` (fase 2, 2.13) fica aqui, antes de `/pages/{id}`.
- *
- * Nenhuma rota fala com o banco: toda leitura e escrita passa pelos serviços de domínio, e
- * os erros tipados (`NotFoundError`, `ConflictError`, `PayloadTooLargeError`) viram o
- * envelope HTTP no tratador único de `errors.ts`.
- */
-
 const tags = ['pages'];
 
 const pageList = createRoute({
@@ -195,7 +181,6 @@ const pageAttached = createRoute({
   },
 });
 
-/** O `doc` do corpo lido no middleware, sem confiar no formato do JSON. */
 function documentOf(value: unknown): unknown {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     return undefined;
@@ -203,12 +188,6 @@ function documentOf(value: unknown): unknown {
   return Object.entries(value).find(([key]) => key === 'doc')?.[1];
 }
 
-/**
- * Mede o documento antes do Zod (SEG-1-10). O schema da rota recusaria um documento acima de
- * 512 KiB com `400`; aqui o corpo já lido é medido e o excesso vira o `413` da tabela 5.1.
- * Só vale a pena interpretar o JSON quando o corpo inteiro passa do teto; abaixo dele o
- * documento também não pode passar.
- */
 function documentSizeGuard() {
   return async (c: Context<AppEnv>, next: Next) => {
     if (c.req.method === 'PATCH') {
@@ -218,7 +197,6 @@ function documentSizeGuard() {
         try {
           body = JSON.parse(bodyText);
         } catch {
-          // JSON malformado segue para o tratador único, que responde 400 sem repetir o corpo.
           await next();
           return;
         }
@@ -232,7 +210,6 @@ function documentSizeGuard() {
   };
 }
 
-/** Registro das rotas de páginas, na ordem do contrato (estáticas antes de `{id}`). */
 export function registerPageRoutes(app: App, { vault }: RouteDeps): void {
   app.use('/api/v1/pages/:id/content', documentSizeGuard());
 
@@ -254,12 +231,9 @@ export function registerPageRoutes(app: App, { vault }: RouteDeps): void {
   app.openapi(pageCreate, (c) =>
     c.json(vault.services.pages.create(ctxOf(c, vault), c.req.valid('json')), 201),
   );
-  // `DELETE /pages/trash` antes de `DELETE /pages/{id}`: a lixeira cheia é uma rota própria.
   app.openapi(pageEmptyTrash, async (c) =>
     c.json(await vault.services.pages.emptyTrash(ctxOf(c, vault)), 200),
   );
-  // `GET /pages/{id}/attached` vem antes de `{id}`: o painel da nota é leitura do que está
-  // preso a ela (2.13), e o id desconhecido responde 404 pelo serviço.
   app.openapi(pageAttached, (c) =>
     c.json(vault.services.pages.attached(ctxOf(c, vault), c.req.valid('param').id), 200),
   );
@@ -297,7 +271,6 @@ export function registerPageRoutes(app: App, { vault }: RouteDeps): void {
   app.openapi(pageRestore, (c) =>
     c.json(vault.services.pages.restore(ctxOf(c, vault), c.req.valid('param').id), 200),
   );
-  // A purga apaga blobs do disco: a rota espera a Promise do domínio antes de responder.
   app.openapi(pagePurge, async (c) =>
     c.json(await vault.services.pages.purge(ctxOf(c, vault), c.req.valid('param').id), 200),
   );

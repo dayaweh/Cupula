@@ -30,7 +30,6 @@ describe('Field', () => {
     expect(error).toHaveTextContent('Digite um e-mail válido.');
     expect(input).toHaveAttribute('aria-invalid', 'true');
     expect(input).toHaveAttribute('aria-required', 'true');
-    // O erro vem antes da ajuda na descrição: é o que a pessoa precisa ouvir primeiro.
     expect(input).toHaveAttribute('aria-describedby', `${error.id} ${help.id}`);
     expect(input).toHaveAccessibleDescription('Digite um e-mail válido. Usado só para o backup.');
   });
@@ -135,7 +134,6 @@ describe('Dialog', () => {
     expect(dialog).toContainElement(
       document.activeElement instanceof HTMLElement ? document.activeElement : null,
     );
-    // Nada de <style> injetado em tempo de execução (a CSP do app proíbe).
     expect(document.querySelectorAll('style')).toHaveLength(0);
 
     await user.keyboard('{Escape}');
@@ -166,14 +164,11 @@ describe('Toast', () => {
         <Trigger />
       </ToastProvider>,
     );
-    // O rótulo chega com `{hotkey}` e sai interpolado, sem chave crua.
     const region = screen.getByRole('region', { name: `Avisos (${TOAST_HOTKEY_LABEL})` });
     await user.click(screen.getByRole('button', { name: 'Avisar' }));
 
     const toast = within(region).getByRole('listitem');
     expect(toast).toHaveTextContent('Backup concluído');
-    // O anúncio para leitores de tela sai por um elemento aria-live próprio,
-    // com o mesmo nome de região (antes ele vazava o `{hotkey}` cru).
     const announcement = await screen.findByRole('status');
     expect(announcement).toHaveAttribute('aria-live', 'polite');
     await waitFor(() => {
@@ -199,7 +194,6 @@ describe('Toast', () => {
 
     fireEvent.keyDown(document, { key: 'F8', code: 'F8' });
 
-    // A região é focável: o F8 leva o foco para dentro dela.
     await waitFor(() => {
       expect(region.contains(document.activeElement)).toBe(true);
     });
@@ -266,7 +260,6 @@ describe('CommandPalette', () => {
     const onPick = vi.fn();
     render(<Harness onPick={onPick} />);
     await user.keyboard('{Control>}k{/Control}');
-    // "escuro" está no último grupo; "calendario" (sem acento) acha "Calendário".
     await user.keyboard('escuro');
     expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
       'Usar tema escuro',

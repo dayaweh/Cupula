@@ -14,20 +14,6 @@ import type { App, RouteDeps } from '../env.ts';
 import { RequestValidationError } from '../errors.ts';
 import { errorResponse, jsonBody, jsonContent, OK } from '../http.ts';
 
-/**
- * Rotas HTTP da importação de extrato (contrato da fase 5, seções 2.9, 4.5, 5 e 6.3).
- *
- * A prévia é **multipart** — arquivo, conta, formato e, só no CSV, o mapeamento —, como o
- * upload de arquivos (`routes/files.ts`): o corpo tem teto antes de qualquer leitura e o
- * arquivo é lido inteiro na memória, nunca no disco. O commit e o desfazer são JSON.
- *
- * Nenhuma rota fala com o banco: a leitura, a gravação do lote, o mapeamento salvo e o
- * desfazer passam pelo `FinanceImportService`, que filtra por usuário e sessão (404 para
- * prévia de outro dono — 6.2) e confere os tetos (10 000 linhas e 5 MB — 6.3 e 6.4).
- * Nenhum conteúdo do extrato vai para log; erro de linha chega à tela por código, nunca
- * pelo texto do arquivo.
- */
-
 const tags = ['finance'];
 const FILE_FIELD = 'file';
 
@@ -40,7 +26,6 @@ const previewRoute = createRoute({
     body: {
       required: true,
       content: {
-        // Schema só para a documentação: o multipart é lido e conferido na própria rota.
         'multipart/form-data': {
           schema: {
             type: 'object',
@@ -49,7 +34,6 @@ const previewRoute = createRoute({
               [FILE_FIELD]: { type: 'string', format: 'binary' },
               accountId: { type: 'string', format: 'uuid' },
               format: { type: 'string', enum: ['csv', 'ofx'] },
-              /** JSON do mapeamento de colunas, só no CSV (2.9). */
               mapping: { type: 'string' },
             },
           },
@@ -111,8 +95,6 @@ export function registerFinanceImportRoutes(app: App, { vault }: RouteDeps): voi
     if (uploads.length !== 1 || !(file instanceof File)) {
       throw new ValidationError('Envie exatamente um arquivo no campo "file".');
     }
-    // Defesa em profundidade: o teto do corpo já recusou antes de ler; o tamanho exato do
-    // arquivo é conferido de novo, porque a moldura do multipart não conta como extrato.
     if (file.size > FINANCE_IMPORT_MAX_BYTES) {
       throw new PayloadTooLargeError('O arquivo passa do limite de 5 MB.');
     }

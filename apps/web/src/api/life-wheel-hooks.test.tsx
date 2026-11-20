@@ -12,13 +12,6 @@ import {
   useSaveLifeWheel,
 } from './life-wheel-hooks.ts';
 
-/*
- * Hooks da Roda da Vida (contrato da fase 4, seções 5.5 e 4.4).
- *
- * A leitura é por intervalo; a escrita substitui o mês inteiro e invalida o prefixo
- * `['life-wheel']`, mais a atividade. A chave do mês só é semeada pela resposta do `PUT`.
- */
-
 const MONTH = '2026-11';
 
 function setup() {
@@ -76,7 +69,6 @@ describe('hooks da Roda: consultas', () => {
     await waitFor(() => {
       expect(wheel.result.current.isSuccess).toBe(true);
     });
-    // O serviço devolve todos os meses do intervalo; só novembro tem nota (REV-4-13).
     const items = wheel.result.current.data?.items ?? [];
     expect(items).toHaveLength(11);
     expect(items.find((item) => item.month === MONTH)?.scores[0]?.score).toBe(8);

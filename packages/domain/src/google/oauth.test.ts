@@ -12,11 +12,6 @@ import { buildAuthorizationUrl, exchangeCode, refreshAccessToken, revokeToken } 
 import type { TokenSet } from './oauth.ts';
 import { GOOGLE_SCOPES } from './scopes.ts';
 
-/**
- * OAuth com PKCE contra o servidor falso (contrato da fase 3, 2.2, 6.1, 6.2 e S20).
- * O servidor falso confere o PKCE de verdade, então estes testes provam o fluxo.
- */
-
 const VERIFIER = 'v'.repeat(43);
 const OTHER_VERIFIER = 'w'.repeat(43);
 const CLIENT_ID = 'cliente-de-teste-123';

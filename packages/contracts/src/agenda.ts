@@ -12,14 +12,6 @@ import {
 import { financeCategoryKindSchema, positiveCentsSchema } from './finance.ts';
 import { taskPrioritySchema } from './tasks.ts';
 
-/**
- * Feed da agenda (contrato da fase 2, seções 2.6, 2.7, 5.1 e 6.4).
- *
- * `AgendaOccurrence` é o contrato fechado e estável de toda fonte: o front e todas as
- * visões leem só ele. A janela máxima é de 62 dias por consulta (6.4), conferida tanto
- * pelo schema quanto pelo serviço.
- */
-
 const DAY_MS = 24 * 60 * 60 * 1_000;
 
 export const AGENDA_SOURCE_IDS = [
@@ -69,11 +61,6 @@ export const AGENDA_LIMITS = Object.freeze({
 
 const MAX_AGENDA_SOURCE_IDS = LIMITS.agendaSources;
 
-/**
- * Maior instante aceito como fim de janela do feed (SEG-2-09). Fica um ano abaixo do teto de
- * `Date` para qualquer provedor poder somar dias e semanas ao redor do fim da janela sem
- * estourar o calendário (o `rrule` e `dayStartMs` recusariam com "Data inválida.").
- */
 export const AGENDA_MAX_INSTANT = 8_640_000_000_000_000 - 366 * DAY_MS;
 
 /** Resultado da conferência da janela pedida. */
@@ -141,12 +128,6 @@ export const agendaOccurrenceMetaSchema = z.object({
   done: z.boolean().optional(),
   /** Só `http`/`https`, já validado na escrita do evento (6.3). */
   link: z.string().nullable().optional(),
-  /**
-   * Item de finanças (fase 5, I1): de onde vem o vencimento — ocorrência de recorrência,
-   * lançamento previsto ou vencimento de fatura. O nome é `billOrigin`, e não `origin`,
-   * porque `origin` já significa `local`/`google` desde a fase 3 (5.2) e não pode mudar de
-   * sentido. Só o provedor de finanças preenche estes campos.
-   */
   billOrigin: z.enum(['recurrence', 'planned', 'statement']).optional(),
   recurrenceId: idSchema.optional(),
   transactionId: idSchema.optional(),
@@ -203,13 +184,11 @@ export const agendaFeedSchema = z.object({
 });
 export type AgendaFeed = z.infer<typeof agendaFeedSchema>;
 
-// Na query string as fontes chegam como `a,b`; em chamada direta, como lista.
 const agendaSourcesInputSchema = z
   .union([z.string().max(LIMITS.entityType * MAX_AGENDA_SOURCE_IDS), z.array(z.string())])
   .transform((value) => (typeof value === 'string' ? value.split(',') : value))
   .pipe(z.array(agendaSourceIdSchema).min(1).max(MAX_AGENDA_SOURCE_IDS));
 
-/** `GET /agenda/feed`: intervalo obrigatório, fontes opcionais, cursor. */
 function agendaFeedQuery(withTimestamp: z.ZodType<number>) {
   return z
     .strictObject({

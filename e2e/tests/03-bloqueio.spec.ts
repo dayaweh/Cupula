@@ -18,7 +18,6 @@ test.describe('bloqueio da sessão', () => {
       lockScreen.getByText('Digite a senha mestra para continuar de onde parou.'),
     ).toBeVisible();
 
-    // Senha errada: a tela continua bloqueada e a mensagem é a genérica.
     await lockScreen.getByLabel('Senha mestra').fill('não é essa');
     await lockScreen.getByRole('button', { name: 'Desbloquear' }).click();
     await expect(lockScreen.getByRole('alert')).toHaveText(
@@ -26,7 +25,6 @@ test.describe('bloqueio da sessão', () => {
     );
     await expect(lockScreen).toBeVisible();
 
-    // A senha certa devolve o app exatamente onde estava.
     await lockScreen.getByLabel('Senha mestra').fill(PASSWORD);
     await lockScreen.getByRole('button', { name: 'Desbloquear' }).click();
     await expect(lockScreen).toBeHidden();

@@ -6,16 +6,8 @@ import type { AuthenticatedSession, Clock, Ctx, Vault } from '@cupula/domain';
 import { UnauthorizedError } from '@cupula/domain';
 import { LOOPBACK_HOST, REPO_ROOT } from './config.ts';
 
-/** Arquivo `.env` da raiz do projeto. */
 export const PROJECT_ENV_FILE = path.join(REPO_ROOT, '.env');
 
-/**
- * Lê o `.env` da raiz, se existir, antes de a configuração ser lida. Usa o
- * `process.loadEnvFile` do Node (sem dependência nova). Variável já definida no ambiente
- * do terminal tem prioridade e não é sobrescrita. Nenhum valor é registrado em log.
- *
- * Devolve `true` quando o arquivo foi lido e `false` quando ele não existe.
- */
 export function loadProjectEnv(file: string = PROJECT_ENV_FILE): boolean {
   if (!existsSync(file)) {
     return false;
@@ -27,7 +19,6 @@ export function loadProjectEnv(file: string = PROJECT_ENV_FILE): boolean {
 export interface AppEnv {
   Variables: {
     requestId: string;
-    /** Preenchida pelo middleware de sessão nas rotas protegidas. */
     session: AuthenticatedSession | undefined;
   };
 }
@@ -54,23 +45,14 @@ export function sessionOf(c: Context<AppEnv>): AuthenticatedSession {
   return session;
 }
 
-/** Contexto de domínio da requisição: usuário da sessão e id da requisição. */
 export function ctxOf(c: Context<AppEnv>, vault: Vault): Ctx {
   return vault.ctx(sessionOf(c), c.get('requestId'));
 }
 
-// ---------------------------------------------------------------------------------------
-// Google Calendar (contrato da fase 3, seções 2.2, 4.4 e 6.4)
-// ---------------------------------------------------------------------------------------
-
-/** Nome da variável do cliente OAuth; o valor nunca é registrado em log. */
 export const GOOGLE_CLIENT_ID_VAR = 'GOOGLE_CLIENT_ID';
-/** Nome da variável do segredo do cliente; o valor nunca é registrado em log. */
 export const GOOGLE_CLIENT_SECRET_VAR = 'GOOGLE_CLIENT_SECRET'; // scan-secrets: allow (nome da variável, não é valor)
-/** Caminho do callback do loopback (2.2, passo 3); a rota em si é da tarefa C2. */
 export const GOOGLE_CALLBACK_PATH = '/api/v1/integrations/google/callback';
 
-/** Credenciais do cliente Desktop lidas do `.env`; `null` quando o app não está configurado. */
 export interface GoogleClientCredentials {
   readonly clientId: string | null;
   readonly clientSecret: string | null;
@@ -83,11 +65,6 @@ function readSecretVar(env: Env, name: string): string | null {
   return raw.length === 0 ? null : raw;
 }
 
-/**
- * Lê `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` do ambiente (2.2 e 4.4). O servidor **sobe sem
- * elas**: o resultado vira `configured: false` no status e o botão "Conectar" explica o que
- * falta. Nenhum valor daqui vai para log, resposta ou histórico (6.4).
- */
 export function googleCredentialsFromEnv(env: Env = process.env): GoogleClientCredentials {
   return {
     clientId: readSecretVar(env, GOOGLE_CLIENT_ID_VAR),

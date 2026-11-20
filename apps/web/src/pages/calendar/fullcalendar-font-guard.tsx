@@ -13,14 +13,12 @@
  * afrouxada: `font-src 'self'` continua valendo.
  */
 
-/** Regra `@font-face` dos ícones (`fcicons`, `data:`): a que a CSP `font-src 'self'` bloqueia. */
 export function isIconFontRule(rule: string): boolean {
   return /^@font-face\b[\s\S]*\b(?:fcicons|data:)/iu.test(rule);
 }
 
 let restoreIconFontRuleFilter: (() => void) | null = null;
 
-/** Assinatura de `CSSStyleSheet.insertRule`, para recuperar o original sem `any`. */
 type InsertRule = (this: CSSStyleSheet, rule: string, index?: number) => number;
 
 function isInsertRule(value: unknown): value is InsertRule {
@@ -60,18 +58,12 @@ export function installIconFontRuleFilter(): () => void {
   return restore;
 }
 
-/**
- * Rede de segurança do QA-2-13: remove um `@font-face` que já esteja na folha. Com o filtro
- * de inserção, a regra não chega a entrar e isto devolve zero — fica para folha antiga, HMR
- * ou navegador sem o filtro. Devolve quantas regras saíram.
- */
 export function stripInjectedIconFont(root: ParentNode = document): number {
   const styles = root.querySelectorAll<HTMLStyleElement>('style[data-fullcalendar]');
   let removed = 0;
   for (const style of styles) {
     const sheet = style.sheet;
     if (sheet === null) continue;
-    // De trás para a frente: `deleteRule` desloca os índices seguintes.
     for (let index = sheet.cssRules.length - 1; index >= 0; index -= 1) {
       const rule = sheet.cssRules[index];
       if (rule !== undefined && rule.cssText.startsWith('@font-face')) {

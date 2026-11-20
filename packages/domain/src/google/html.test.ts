@@ -1,13 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { flattenHtml } from './html.ts';
 
-/**
- * Achatamento de HTML de fora (contrato da fase 3, 2.7, 6.3 e S21).
- *
- * O teste cobre as duas promessas: o texto que entra nunca vira HTML para a tela e
- * `flattenHtml` é idempotente.
- */
-
 const HOSTILE_SAMPLES = [
   '<p>Oi</p>',
   '<div>um</div><div>dois</div>',
@@ -84,8 +77,6 @@ describe('S21 — flattenHtml achata HTML de fora', () => {
 
   it('não deixa passar banner de direção', () => {
     expect(flattenHtml('a\u202eb')).toBe('a\u202eb');
-    // O achatador não é o limpador de direção (isso é do adaptador); aqui só garantimos que
-    // a tag não sobrevive.
     expect(flattenHtml('<b>a</b>')).toBe('a');
   });
 
@@ -107,9 +98,6 @@ describe('S21 — flattenHtml achata HTML de fora', () => {
   });
 
   it('SEG-3-01: 1 MiB de `<` sem `>` é cortado e achatado em tempo limitado', () => {
-    // Antes da correção o casamento de tag retrocedia até o fim da string (quadrático): 64 KiB
-    // já custavam ~2,7 s e 1 MiB passaria de dez minutos. O teto de 64 KiB e o `/<[^<>]*>/`
-    // deixam o trabalho linear; o limite de 1 s é folgado até em máquina carregada.
     const hostile = '<'.repeat(1_024 * 1_024);
     const startedAt = Date.now();
     const flat = flattenHtml(hostile, 10_000);
@@ -117,7 +105,6 @@ describe('S21 — flattenHtml achata HTML de fora', () => {
     expect(elapsed).toBeLessThan(1_000);
     expect(flat).toHaveLength(10_000);
     expect(flat).not.toContain('>');
-    // Entrada cortada continua idempotente.
     expect(flattenHtml(flat)).toBe(flat);
   });
 

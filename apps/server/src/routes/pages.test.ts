@@ -38,15 +38,6 @@ import { registerPageVersionRoutes } from './page-versions.ts';
 import { registerSystemRoutes } from './system.ts';
 import { registerTemplateRoutes } from './templates.ts';
 
-/**
- * Testes HTTP das rotas de páginas e versões (contrato da fase 1, tarefas C1 e seção 5).
- *
- * `createApp` não aceita rotas extras e `app.ts` ainda não registra estas duas (o coordenador
- * acrescenta depois), então o teste monta a mesma pilha de middleware de `createApp` — Host,
- * Origin, CSRF, limite de corpo, tipo de conteúdo e sessão — e registra só as rotas que
- * existem antes do acréscimo. Assim as proteções da fase 0 são exercitadas de verdade.
- */
-
 afterEach(cleanup);
 
 const MISSING_ID = '01234567-89ab-7def-8123-456789abcdef';
@@ -71,11 +62,6 @@ function captureLogger(): { logger: Logger; logs: LogLine[] } {
 }
 
 interface BuildOptions {
-  /**
-   * Registra também as rotas da C2, que já estão no disco: a prova de que `/openapi.json`
-   * gera com TODAS as rotas da fase 1 registradas. A ordem replicada é a de `app.ts`: as
-   * estáticas de `page-links` (`/pages/graph`) vêm antes de `/pages/{id}`.
-   */
   readonly includeOtherRoutes?: boolean;
 }
 
@@ -119,12 +105,10 @@ function buildNotesApp(vault: Harness['vault'], logger: Logger, options: BuildOp
     registerNoteDatabaseRoutes(app, deps);
     registerTemplateRoutes(app, deps);
   }
-  // Registra `/openapi.json` por último, como em `createApp`.
   registerSystemRoutes(app, deps);
   return app;
 }
 
-/** Cofre temporário real, sessão aberta e app com as rotas desta tarefa. */
 async function signedInNotes(options: BuildOptions = {}): Promise<TestSession> {
   const harness = createHarness();
   const { logger, logs } = captureLogger();
@@ -135,10 +119,6 @@ async function signedInNotes(options: BuildOptions = {}): Promise<TestSession> {
   }
   return { app, cookie: sessionCookie(response), logs };
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Construtores de documento
- * ---------------------------------------------------------------------------------------------- */
 
 function paragraph(value: string): Record<string, unknown> {
   return {
@@ -152,7 +132,6 @@ function docWithText(value: string): Record<string, unknown> {
   return { type: 'doc', attrs: { version: 1 }, content: [paragraph(value)] };
 }
 
-/** Blocos aninhados em `blockquote`: cada nível conta na profundidade (seção 6.1). */
 function nestedDoc(levels: number): Record<string, unknown> {
   let node: Record<string, unknown> = paragraph('fundo');
   for (let index = 0; index < levels; index += 1) {
@@ -160,10 +139,6 @@ function nestedDoc(levels: number): Record<string, unknown> {
   }
   return { type: 'doc', attrs: { version: 1 }, content: [node] };
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Apoio das chamadas
- * ---------------------------------------------------------------------------------------------- */
 
 async function createPage(
   app: App,
@@ -254,7 +229,6 @@ describe('páginas: criação, leitura e listas', () => {
     });
     expect(tooMany.status).toBe(409);
     expect((await readError(tooMany)).code).toBe('conflict');
-    // Nada foi criado.
     expect(await readItems(await call(app, `${API}/pages`, { cookie }))).toHaveLength(0);
   });
 
@@ -299,12 +273,10 @@ describe('páginas: criação, leitura e listas', () => {
       (await readItems(await call(app, `${API}/pages/favorites`, { cookie }))).map(idOf),
     ).toEqual([pageId]);
 
-    // Recém-criada já tem `content_updated_at`; recentes não pagina por cursor.
     const recent = await readJson(await call(app, `${API}/pages/recent?limit=5`, { cookie }));
     expect(recent.items).toHaveLength(1);
     expect(recent.nextCursor).toBeNull();
 
-    // `inbox: true` ignora `parentId`, marca a captura e tira a página da árvore.
     const quick = await createPage(app, cookie, { title: 'Ideia', inbox: true, parentId: pageId });
     const quickId = idOf(quick);
     expect(quick).toMatchObject({ parentId: null });
@@ -323,7 +295,6 @@ describe('páginas: criação, leitura e listas', () => {
     expect(trash.map(idOf)).toEqual([pageId]);
     expect(trash[0]).toMatchObject({ parentId: null });
     expect(trash[0]?.deletedAt).toBeTypeOf('number');
-    // Página na lixeira não é lida pela rota de detalhe.
     expect((await call(app, `${API}/pages/${pageId}`, { cookie })).status).toBe(404);
   });
 
@@ -346,7 +317,6 @@ describe('páginas: criação, leitura e listas', () => {
       isPinned: true,
     });
 
-    // Patch vazio, campo fora do contrato e id inexistente.
     expect(
       (await call(app, `${API}/pages/${childId}`, { method: 'PATCH', cookie, json: {} })).status,
     ).toBe(400);
@@ -369,7 +339,6 @@ describe('páginas: criação, leitura e listas', () => {
       ).status,
     ).toBe(404);
 
-    // Mover a raiz para dentro da própria filha é ciclo (409).
     const cycle = await call(app, `${API}/pages/${rootId}/move`, {
       method: 'PUT',
       cookie,
@@ -386,7 +355,6 @@ describe('páginas: criação, leitura e listas', () => {
     expect(moved.status).toBe(200);
     expect(await readJson(moved)).toMatchObject({ parentId: null });
 
-    // Pai inexistente no movimento é 404.
     expect(
       (
         await call(app, `${API}/pages/${childId}/move`, {
@@ -411,7 +379,6 @@ describe('lixeira: restauração, purga e esvaziamento', () => {
     expect(await readJson(trashed)).toEqual({ ok: true, trashed: 2 });
     expect(await readItems(await call(app, `${API}/pages/trash`, { cookie }))).toHaveLength(2);
 
-    // A filha não volta sozinha enquanto a mãe está na lixeira.
     const orphan = await call(app, `${API}/pages/${childId}/restore`, { method: 'POST', cookie });
     expect(orphan.status).toBe(409);
     expect((await readError(orphan)).code).toBe('conflict');
@@ -419,10 +386,8 @@ describe('lixeira: restauração, purga e esvaziamento', () => {
     const restored = await call(app, `${API}/pages/${rootId}/restore`, { method: 'POST', cookie });
     expect(restored.status).toBe(200);
     expect(await readJson(restored)).toMatchObject({ id: rootId });
-    // A restauração traz a subárvore inteira.
     expect((await call(app, `${API}/pages/${childId}`, { cookie })).status).toBe(200);
 
-    // Apagar de novo e apagar duas vezes: o segundo DELETE é 409.
     await call(app, `${API}/pages/${rootId}`, { method: 'DELETE', cookie });
     const twice = await call(app, `${API}/pages/${rootId}`, { method: 'DELETE', cookie });
     expect(twice.status).toBe(409);
@@ -435,7 +400,6 @@ describe('lixeira: restauração, purga e esvaziamento', () => {
     const rootId = idOf(root);
     await createPage(app, cookie, { title: 'Filha', parentId: rootId });
 
-    // Purga só vale para página na lixeira.
     const notTrashed = await call(app, `${API}/pages/${rootId}/purge`, {
       method: 'DELETE',
       cookie,
@@ -453,7 +417,6 @@ describe('lixeira: restauração, purga e esvaziamento', () => {
     expect((await call(app, `${API}/pages/${rootId}`, { cookie })).status).toBe(404);
     expect(await readItems(await call(app, `${API}/pages/trash`, { cookie }))).toHaveLength(0);
 
-    // Esvaziar: duas páginas na lixeira saem de vez, e a segunda chamada devolve zero.
     const second = await createPage(app, cookie, { title: 'Outra' });
     const secondId = idOf(second);
     await call(app, `${API}/pages/${secondId}`, { method: 'DELETE', cookie });
@@ -481,7 +444,6 @@ describe('conteúdo: revisão otimista, S3 e S4', () => {
 
     const second = await saveContent(app, cookie, pageId, 2, docWithText('segunda versão'));
     expect(second.status).toBe(200);
-    // Janela de 10 minutos: nada de versão automática a cada gravação.
     expect(await readJson(second)).toMatchObject({ revision: 3, versionId: null });
 
     const detail = await readJson(await call(app, `${API}/pages/${pageId}`, { cookie }));
@@ -496,7 +458,6 @@ describe('conteúdo: revisão otimista, S3 e S4', () => {
     const pageId = idOf(page);
     expect((await saveContent(app, cookie, pageId, 1, docWithText('da aba A'))).status).toBe(200);
 
-    // Duas abas com a mesma `baseRevision`: a segunda recebe 409 (seção 2.7).
     const stale = await saveContent(app, cookie, pageId, 1, docWithText('da aba B'));
     expect(stale.status).toBe(409);
     const error = await readError(stale);
@@ -547,8 +508,6 @@ describe('conteúdo: revisão otimista, S3 e S4', () => {
     };
     expect((await saveContent(app, cookie, pageId, 1, withHostileLink)).status).toBe(400);
 
-    // Arquivo de outro usuário é indistinguível de arquivo inexistente nesta API de um
-    // usuário: o serviço responde 404 para os dois (S3; a cobertura do dono está no domínio).
     const foreignFile = {
       type: 'doc',
       attrs: { version: 1 },
@@ -557,7 +516,6 @@ describe('conteúdo: revisão otimista, S3 e S4', () => {
     const missingFile = await saveContent(app, cookie, pageId, 1, foreignFile);
     expect(missingFile.status).toBe(404);
     expect((await readError(missingFile)).code).toBe('not_found');
-    // Nada foi gravado: a revisão continua 1.
     const detail = await readJson(await call(app, `${API}/pages/${pageId}`, { cookie }));
     expect(detail.revision).toBe(1);
   });
@@ -567,14 +525,11 @@ describe('conteúdo: revisão otimista, S3 e S4', () => {
     const page = await createPage(app, cookie, { title: 'Limites' });
     const pageId = idOf(page);
 
-    // Profundidade 8 é o teto: sete aninhamentos mais o bloco de dentro passam.
     expect((await saveContent(app, cookie, pageId, 1, nestedDoc(7))).status).toBe(200);
-    // Um nível a mais falha na estrutura do contrato, antes de qualquer percurso.
     const tooDeep = await saveContent(app, cookie, pageId, 2, nestedDoc(8));
     expect(tooDeep.status).toBe(400);
     expect((await readError(tooDeep)).code).toBe('validation_error');
 
-    // Só o bloco, sem texto, para o corpo ficar abaixo de 512 KiB: aqui o limite é o de nós.
     const tooManyNodes = {
       type: 'doc',
       attrs: { version: 1 },
@@ -585,7 +540,6 @@ describe('conteúdo: revisão otimista, S3 e S4', () => {
     };
     expect((await saveContent(app, cookie, pageId, 2, tooManyNodes)).status).toBe(400);
 
-    // Acima de 512 KiB (e abaixo do corpo de 1 MiB): o contrato recusa por tamanho.
     const huge = {
       type: 'doc',
       attrs: { version: 1 },
@@ -600,10 +554,8 @@ describe('conteúdo: revisão otimista, S3 e S4', () => {
       })),
     };
     const tooBig = await saveContent(app, cookie, pageId, 2, huge);
-    // A rota mede o documento antes do Zod e responde o `413` da tabela 5.1 (SEG-1-10).
     expect(tooBig.status).toBe(413);
     expect((await readError(tooBig)).code).toBe('payload_too_large');
-    // Nada foi gravado pelas recusas: a revisão segue a da gravação válida.
     const detail = await readJson(await call(app, `${API}/pages/${pageId}`, { cookie }));
     expect(detail.revision).toBe(2);
   });
@@ -642,7 +594,6 @@ describe('proteções de alteração da fase 0', () => {
     expect((await call(app, `${API}/pages/${pageId}`, { method: 'DELETE' })).status).toBe(401);
     expect((await call(app, `${API}/pages`, { cookie })).status).toBe(200);
 
-    // Sessão bloqueada responde 423 antes de chegar ao serviço.
     await call(app, `${API}/auth/lock`, { method: 'POST', cookie });
     expect((await call(app, `${API}/pages`, { cookie })).status).toBe(423);
   });
@@ -667,7 +618,6 @@ describe('versões', () => {
 
     const listed = await readItems(await call(app, `${API}/pages/${pageId}/versions`, { cookie }));
     expect(listed.map((item) => item.kind).sort()).toEqual(['auto', 'manual']);
-    // Resumos não carregam o documento.
     expect(listed[0]?.doc).toBeUndefined();
 
     const detail = await readJson(
@@ -676,7 +626,6 @@ describe('versões', () => {
     expect(detail).toMatchObject({ id: versionId, kind: 'manual' });
     expect(JSON.stringify(detail.doc)).toContain('segunda');
 
-    // Revisão velha na restauração: 409 com a revisão atual e nada é gravado.
     const stale = await call(app, `${API}/pages/${pageId}/versions/${versionId}/restore`, {
       method: 'POST',
       cookie,
@@ -704,7 +653,6 @@ describe('versões', () => {
     });
     expect(JSON.stringify(restoredBody.doc)).toContain('segunda');
 
-    // O estado anterior vira `pre_restore`: restaurar é reversível.
     const afterRestore = await readItems(
       await call(app, `${API}/pages/${pageId}/versions`, { cookie }),
     );
@@ -724,7 +672,6 @@ describe('versões', () => {
     expect(unchanged.status).toBe(200);
     expect(await readJson(unchanged)).toMatchObject({ version: null });
 
-    // Gravação dentro da janela de 10 min não cria automática; o fim de sessão cria.
     expect((await saveContent(app, cookie, pageId, 2, docWithText('segunda'))).status).toBe(200);
     const created = await call(app, `${API}/pages/${pageId}/versions/session-end`, {
       method: 'POST',
@@ -779,7 +726,6 @@ describe('versões', () => {
     const [newest] = itemsOf(first.items);
     const firstId = text(record(newest).id);
     await call(app, `${API}/pages/${pageId}`, { method: 'DELETE', cookie });
-    // Listar a versão de uma página na lixeira ainda funciona (é o histórico dela).
     expect((await call(app, `${API}/pages/${pageId}/versions`, { cookie })).status).toBe(200);
     const blockedCreate = await call(app, `${API}/pages/${pageId}/versions`, {
       cookie,
@@ -820,7 +766,6 @@ describe('versões', () => {
         })
       ).status,
     ).toBe(404);
-    // Versão de outra página não é encontrada por este caminho.
     expect(
       (
         await call(app, `${API}/pages/${MISSING_ID}/versions/${MISSING_ID}/restore`, {
@@ -859,8 +804,6 @@ describe('OpenAPI e erros', () => {
   it('documenta todas as rotas de páginas e versões, com os parâmetros certos', async () => {
     const { app, cookie } = await signedInNotes({ includeOtherRoutes: true });
     const response = await call(app, `${API}/openapi.json`, { cookie });
-    // Com as rotas da C2 também registradas: o documento inteiro gera (o `editorDocSchema`
-    // não é percorrido pelo gerador; ver o comentário em `notes-doc.ts`).
     expect(response.status).toBe(200);
     const document = await readJson(response);
     const paths = record(document.paths);
@@ -870,11 +813,9 @@ describe('OpenAPI e erros', () => {
       .flatMap(([route, operations]) =>
         Object.keys(record(operations)).map((method) => `${method} ${route}`),
       );
-    // Todas as rotas desta tarefa estão no documento (as da C2 entram por cima).
     for (const [method, route] of PAGE_ROUTES) {
       expect(documented).toContain(`${method} ${API}${route}`);
     }
-    // As estáticas de `page-links` vêm antes de `/pages/{id}` em `app.ts`.
     expect(documented).toContain(`get ${API}/pages/graph`);
 
     for (const [method, route] of PAGE_ROUTES) {
@@ -889,7 +830,6 @@ describe('OpenAPI e erros', () => {
       { name: 'versionId', in: 'path', required: true },
     ]);
 
-    // Corpo estrito do salvamento e resposta da restauração com os dois avisos.
     const contentPath = record(paths[`${API}/pages/{id}/content`]);
     const contentMedia = record(record(record(contentPath.patch).requestBody).content);
     const contentSchema = record(record(contentMedia['application/json']).schema);
@@ -913,14 +853,12 @@ describe('OpenAPI e erros', () => {
     expect(raw).not.toMatch(/at .+\.ts:\d+/);
     expect(raw).not.toContain(process.cwd());
 
-    // Nenhuma linha de log carrega pilha: o tratador só registra nome e código do erro.
     for (const line of logs) {
       expect(Object.keys(line.fields)).not.toContain('stack');
     }
   });
 });
 
-/** Objeto JSON para leitura dos testes, sem `as` (o mesmo padrão de `routes.test.ts`). */
 function record(value: unknown): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new Error('Esperava um objeto.');

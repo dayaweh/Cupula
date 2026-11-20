@@ -1,16 +1,3 @@
-﻿// Medições de desempenho da agenda — contrato da fase 2, seção 9.6 F3.
-// Uso: node scripts/bench-agenda.ts
-//
-// Cofre real em pasta temporária (`os.tmpdir()`), aplicação montada com `createApp` e chamada por
-// `app.request` (sem abrir porta): passa por toda a pilha real (sessão, validação Zod da rota,
-// serviço de domínio, SQLite e expansão de RRULE). Nada aqui toca a pasta `data/` do repositório.
-//
-// Cenários (os números vão para `docs/medicoes/fase-2.md`):
-// 1. `GET /agenda/feed` num mês cheio: 42 dias, ~770 ocorrências das quatro fontes;
-// 2. `POST /tasks/:id/complete` numa tarefa recorrente (a recorrência rola depois de concluir);
-// 3. job `agenda.reminder_horizon` com ~1.000 pendências: primeira rodada, reconciliação e
-//    estado estável — pelo caminho público (`scheduler.enqueue` + `scheduler.tick`), num cofre
-//    próprio para não contaminar as medições do feed.
 import { mkdtempSync, rmSync } from 'node:fs';
 import { arch, cpus, platform, release, tmpdir, totalmem } from 'node:os';
 import path from 'node:path';
@@ -22,34 +9,18 @@ const DAY_MS = 24 * 60 * 60_000;
 const MINUTE_MS = 60_000;
 const TIME_ZONE = 'America/Sao_Paulo';
 
-/** Janela do "mês cheio": 42 dias, o teto de uma visão de mês no contrato (6.4). */
 const WINDOW_DAYS = 42;
-/** Eventos com hora espalhados pela janela. */
 const TIMED_EVENTS = 120;
-/** Séries diárias (cada uma gera uma ocorrência por dia na janela). */
 const DAILY_SERIES = 5;
-/** Tarefas com prazo dentro da janela. */
 const TASKS = 120;
-/** Rotinas ativas todos os dias. */
 const ROUTINES = 5;
-/** Lembretes avulsos dentro da janela. */
 const STANDALONE_REMINDERS = 120;
-/** Repetições cronometradas da primeira página do feed. */
 const FEED_READS = 60;
-/** Caminhadas completas do feed (todas as páginas). */
 const FEED_WALKS = 10;
-/** Aquecimento, fora dos percentis. */
 const WARMUP = 10;
-/** Conclusões cronometradas de uma tarefa recorrente. */
 const COMPLETIONS = 300;
-/** Séries diárias com lembrete do cenário do horizonte (~1.020 ocorrências em 30 dias). */
 const HORIZON_SERIES = 34;
-/** Horizonte do job `agenda.reminder_horizon` (2.11 e 6.4). */
 const REMINDER_HORIZON_DAYS = 30;
-
-/* ------------------------------------------------------------------------------------------------
- * Saída (sem `console`: o lint proíbe log em script de produção)
- * ---------------------------------------------------------------------------------------------- */
 
 function say(line = ''): void {
   process.stdout.write(`${line}\n`);
@@ -73,7 +44,6 @@ interface TimingStats {
   readonly mean: number;
 }
 
-/** Percentil por posto mais próximo: `ceil(p/100 * n) - 1`. */
 function percentiles(samples: readonly number[]): TimingStats {
   const sorted = [...samples].sort((left, right) => left - right);
   const n = sorted.length;
@@ -105,10 +75,6 @@ function printStats(label: string, stats: TimingStats): void {
       `máx ${fixed(stats.max).padStart(7)} ms`,
   );
 }
-
-/* ------------------------------------------------------------------------------------------------
- * HTTP
- * ---------------------------------------------------------------------------------------------- */
 
 interface Api {
   readonly app: App;
@@ -158,7 +124,6 @@ async function post(api: Api, target: string, body: unknown): Promise<Record<str
   return readJson(response);
 }
 
-/** Cronometra uma chamada da rota até o corpo da resposta ser lido. */
 async function timed(target: string, request: () => Promise<Response>): Promise<number> {
   const start = performance.now();
   const response = await request();
@@ -166,10 +131,6 @@ async function timed(target: string, request: () => Promise<Response>): Promise<
   await response.text();
   return performance.now() - start;
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Datas
- * ---------------------------------------------------------------------------------------------- */
 
 function dayKeyOf(instant: number): string {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -182,7 +143,6 @@ function dayKeyOf(instant: number): string {
   return `${value('year')}-${value('month')}-${value('day')}`;
 }
 
-/** Instante UTC de um dia de calendário mais uma hora de parede em São Paulo (UTC−3). */
 function instantOf(day: string, hour: number, minute = 0): number {
   const parts = day.split('-');
   const wallClock = Date.UTC(
@@ -203,10 +163,6 @@ function addDays(day: string, amount: number): string {
   date.setUTCDate(date.getUTCDate() + amount);
   return date.toISOString().slice(0, 10);
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Semeadura do mês cheio
- * ---------------------------------------------------------------------------------------------- */
 
 async function calendarId(api: Api): Promise<string> {
   const body = await get(api, '/calendars');
@@ -279,10 +235,6 @@ async function seedMonth(api: Api, today: string): Promise<void> {
   }
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Cenário 1: feed do mês cheio
- * ---------------------------------------------------------------------------------------------- */
-
 interface FeedWalk {
   readonly items: number;
   readonly pages: number;
@@ -349,10 +301,6 @@ async function benchFeed(api: Api): Promise<void> {
   );
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Cenário 2: concluir tarefa recorrente
- * ---------------------------------------------------------------------------------------------- */
-
 async function benchComplete(api: Api, today: string): Promise<void> {
   const created = await post(api, '/tasks', {
     title: 'Tarefa recorrente medida',
@@ -385,10 +333,6 @@ async function benchComplete(api: Api, today: string): Promise<void> {
       `revision=${String(detail['revision'])} status=${String(detail['status'])}`,
   );
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Cenário 3: horizonte de lembretes com ~1.000 pendências
- * ---------------------------------------------------------------------------------------------- */
 
 async function benchHorizon(): Promise<void> {
   const dataDir = mkdtempSync(path.join(tmpdir(), 'cupula-bench-horizonte-'));
@@ -443,10 +387,6 @@ async function benchHorizon(): Promise<void> {
     rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Execução
- * ---------------------------------------------------------------------------------------------- */
 
 async function main(): Promise<void> {
   say('Cúpula — medições da agenda (fase 2, 9.6 F3)');

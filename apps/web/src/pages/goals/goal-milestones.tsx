@@ -26,14 +26,6 @@ import {
 } from '../../api/goals-hooks.ts';
 import { dayText, isGoalDay } from './goal-status.tsx';
 
-/**
- * Marcos da meta (contrato da fase 4, seções 2.6, 4.3 e 7.1).
- *
- * O progresso de uma meta por marcos é a fração de marcos concluídos; por isso toda
- * escrita aqui refaz o detalhe e a série no cache. A ordem é manual e tem caminho de
- * teclado: os botões de subir e descer nunca dependem de arrastar (7.5).
- */
-
 export interface GoalMilestonesProps {
   readonly goal: Goal;
   readonly milestones: readonly GoalMilestone[];

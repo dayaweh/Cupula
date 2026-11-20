@@ -102,7 +102,6 @@ describe('metas — entrada', () => {
     expect(
       goalCreateInputSchema.safeParse({ ...numeric, startValue: 10, targetValue: 10 }).success,
     ).toBe(false);
-    // Alvo menor que o inicial é meta de redução (peso).
     expect(
       goalCreateInputSchema.safeParse({ ...numeric, startValue: 80, targetValue: 70 }).success,
     ).toBe(true);
@@ -462,7 +461,6 @@ describe('metas — fonte financeira (fase 5, 2.7)', () => {
     expect(
       goalCreateInputSchema.safeParse({ ...financeGoal, financeMetric: 'profit' }).success,
     ).toBe(false);
-    // A unidade da meta financeira é "R$", fixa.
     expect(goalCreateInputSchema.safeParse({ ...financeGoal, unit: 'reais' }).success).toBe(false);
   });
 
@@ -577,7 +575,6 @@ describe('metas — fonte financeira (fase 5, 2.7)', () => {
     delete withoutWarning['financeMetric'];
     delete withoutWarning['financeAccountIds'];
     const parsed = goalSchema.parse(withoutWarning);
-    // Resposta antiga (fase 4) continua legível; o serviço da fase 5 passa a preencher.
     expect(parsed.financeAccountWarning).toBe(false);
     expect(parsed.financeMetric).toBeNull();
     expect(parsed.financeAccountIds).toEqual([]);
@@ -614,7 +611,6 @@ describe('metas — fonte de projeto (fase 6, 2.8)', () => {
       false,
     );
     expect(goalCreateInputSchema.safeParse({ ...projectGoal, unit: null }).success).toBe(true);
-    // Projeto só existe na fonte de projeto.
     expect(goalCreateInputSchema.safeParse({ ...numeric, projectId: ID }).success).toBe(false);
     expect(
       goalCreateInputSchema.safeParse({
@@ -636,7 +632,6 @@ describe('metas — fonte de projeto (fase 6, 2.8)', () => {
       goalUpdateInputSchema.safeParse({ baseRevision: 1, source: 'project', projectId: ID })
         .success,
     ).toBe(true);
-    // Sem a fonte no corpo, o serviço confere a coerência com o que já está gravado.
     expect(goalUpdateInputSchema.safeParse({ baseRevision: 1, source: 'project' }).success).toBe(
       true,
     );

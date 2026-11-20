@@ -12,17 +12,6 @@ import {
 } from '../test-helpers.ts';
 import type { Signed } from '../test-helpers.ts';
 
-/**
- * Testes de segurança das rotas novas da pista C2 (contrato da fase 6, seções 6.1, 6.2, 6.5 e
- * 6.7): 404 de id alheio ou inexistente em toda rota com id, tetos em `409`, validação de
- * entrada em `400` e CSRF/`Origin` nas rotas que escrevem.
- *
- * A matriz de papéis com usuário sintético (viewer escrevendo, editor apagando, não-membro
- * recebendo 404) é exercitada nos serviços (9.3); aqui a sessão é a do cofre, de um usuário só,
- * e as rotas provam o caminho do dono e o 404. Os ids "alheios" são ids válidos de outro cofre
- * ou simplesmente inexistentes neste — a resposta é a mesma, sem confirmar existência.
- */
-
 afterEach(cleanup);
 
 const MISSING_ID = '01234567-89ab-7def-8123-456789abcdef';
@@ -55,15 +44,12 @@ async function createTask(
   return text((await readJson(response)).id);
 }
 
-/** Instante de 14h locais de amanhã, para a janela do bloco. */
 function tomorrowAt14(): number {
   const noon = new Date();
   noon.setHours(12, 0, 0, 0);
-  // Meio-dia local de amanhã, mais duas horas: 14h no mesmo dia local.
   return noon.getTime() + 24 * HOUR + 2 * HOUR;
 }
 
-/** Id de um item de resposta, sem confiar no formato do objeto. */
 function idOf(value: unknown): string | null {
   if (typeof value !== 'object' || value === null) {
     return null;
@@ -161,7 +147,6 @@ describe('tetos e validação de entrada das rotas novas (6.1 e 6.5)', () => {
     const signed = await signedIn();
     const cupolaId = await createCupola(signed);
     const projectId = await createProject(signed, cupolaId);
-    // A semeadura usa o serviço público; a rota prova o erro da milésima primeira.
     const grant = await signed.vault.login(PASSWORD);
     const ctx = signed.vault.ctx(grant, 'teste-teto-projeto');
     for (let index = 0; index < LIMITS.projectTasks; index += 1) {
@@ -177,7 +162,6 @@ describe('tetos e validação de entrada das rotas novas (6.1 e 6.5)', () => {
     expect(beyond.status).toBe(409);
     expect((await readError(beyond)).code).toBe('conflict');
 
-    // Uma avulsa continua entrando, mas levar para o projeto cheio responde 409.
     const free = await createTask(signed, { title: 'Avulsa' });
     const moved = await call(signed.app, `${API}/tasks/${free}`, {
       method: 'PATCH',
@@ -197,11 +181,8 @@ describe('tetos e validação de entrada das rotas novas (6.1 e 6.5)', () => {
     const startAt = tomorrowAt14();
 
     const invalidTasks: readonly Record<string, unknown>[] = [
-      // Subtarefa não entra em projeto (2.4).
       { title: 'Subtarefa', parentId: parent, projectId },
-      // Marco só existe com projeto (2.6).
       { title: 'Só marco', milestoneId: MISSING_ID },
-      // Campo calculado não entra na escrita (5.7).
       { title: 'Com progresso', projectId, progress: { percent: 50 } },
     ];
     for (const body of invalidTasks) {
@@ -213,7 +194,6 @@ describe('tetos e validação de entrada das rotas novas (6.1 e 6.5)', () => {
       expect((await readError(response)).code).toBe('validation_error');
     }
 
-    // Bloco: fim antes do início, duração fora de 5–480 e dia atravessado (6.1 e 6.4).
     const nineHundred = startAt + (LIMITS.projectBlockMinutesMax + 1) * 60_000;
     for (const body of [
       { startAt, endAt: startAt - HOUR },
@@ -230,7 +210,6 @@ describe('tetos e validação de entrada das rotas novas (6.1 e 6.5)', () => {
       expect((await readError(response)).code).toBe('validation_error');
     }
 
-    // Fuso inválido no bloco também é entrada inválida (contrato do evento).
     const badCalendar = await call(signed.app, `${API}/tasks/${task}/time-blocks`, {
       cookie: signed.cookie,
       json: { startAt, endAt: startAt + HOUR, calendarId: 'nao-e-uuid' },
@@ -278,14 +257,12 @@ describe('CSRF, `Origin` e sessão nas rotas novas (6.1)', () => {
       ).status,
     ).toBe(403);
 
-    // Leitura nova: sem sessão é 401, com sessão é 200.
     expect((await call(signed.app, `${API}/projects/tasks`)).status).toBe(401);
     expect(
       (await call(signed.app, `${API}/projects/tasks`, { cookie: signed.cookie })).status,
     ).toBe(200);
     expect((await call(signed.app, `${API}/pages/link-targets?q=reforma`)).status).toBe(401);
 
-    // A escrita de status continua protegida pelo guarda comum (amostra da fase 6).
     const statuses = await readJson(
       await call(signed.app, `${API}/projects/statuses?cupolaId=${cupolaId}`, {
         cookie: signed.cookie,

@@ -1,4 +1,3 @@
-// Restaura um backup na pasta de dados. Uso: npm run restore -- <pasta-do-backup>
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { restoreBackup } from '@cupula/domain';
@@ -42,8 +41,6 @@ async function main(): Promise<number> {
     return 1;
   }
 
-  // A senha não entra como argumento: ficaria no histórico do shell. Ela abre o
-  // `keystore.json` do backup e só serve para conferir a integridade da cópia.
   const password = await askHidden('Senha mestra que valia quando o backup foi feito: ');
   say('Conferindo o banco do backup. A derivação da chave leva alguns instantes.');
 

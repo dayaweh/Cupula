@@ -6,13 +6,6 @@ import { useProjectOverview } from '../../api/projects-hooks.ts';
 import { LoadError, LoadingRows } from '../query-state.tsx';
 import { AREA_BY_PALETTE, formatProjectDay } from '../projects/project-format.ts';
 
-/*
- * Cartão "Projetos" da Início (contrato da fase 6, seções 2.9/I6 e 7.9).
- *
- * O overview do servidor já traz os três projetos ativos e os prazos/marcos dos próximos 30
- * dias; a tela só mostra. Cada item leva ao detalhe do projeto.
- */
-
 export function TodayProjects() {
   const t = useT();
   const overview = useProjectOverview();

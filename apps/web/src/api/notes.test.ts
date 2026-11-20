@@ -140,7 +140,6 @@ describe('cliente de Anotações: páginas', () => {
     expect(error.currentRevision).toBe(2);
     expect(error.updatedAt).toBe(api.now);
 
-    // O `409` traz `details`; nenhuma leitura extra da página é necessária (REV-1-17).
     expect(api.callsTo('GET', `/pages/${page.id}`)).toHaveLength(0);
 
     const server = await getPage(page.id);

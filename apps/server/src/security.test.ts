@@ -31,11 +31,6 @@ afterEach(() => {
   cleanup();
 });
 
-/**
- * Texto final da CSP (contrato da fase 2, 6.5; decisão 11 do dono; spike P1 em
- * `docs/seguranca/fase-2-spike-csp.md`). O único acréscimo é o hash do `<style>` vazio
- * que o FullCalendar injeta — `style-src` continua sem `'unsafe-inline'`.
- */
 const FINAL_CSP =
   "default-src 'self'; script-src 'self'; style-src 'self' 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='; style-src-attr 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
@@ -87,7 +82,6 @@ describe('fluxo de autenticação', () => {
       version: '9.9.9',
     });
     expect((await call(app, `${API}/tags`)).status).toBe(401);
-    // Login antes de existir cofre é erro de estado, não de senha.
     expect((await call(app, `${API}/auth/login`, { json: { password: PASSWORD } })).status).toBe(
       409,
     );
@@ -95,7 +89,6 @@ describe('fluxo de autenticação', () => {
     const setup = await call(app, `${API}/auth/setup`, { json: { password: PASSWORD } });
     expect(setup.status).toBe(200);
     const [setCookie] = setup.headers.getSetCookie();
-    // `__Host-` obriga `Secure`, `Path=/` e nenhum `Domain` (SEG-0-01).
     expect(setCookie).toMatch(/^__Host-cupula_session=[A-Za-z0-9_-]{20,};/);
     expect(setCookie).toContain('HttpOnly');
     expect(setCookie).toContain('SameSite=Strict');
@@ -117,7 +110,6 @@ describe('fluxo de autenticação', () => {
     expect((await call(app, `${API}/tags`, { cookie })).status).toBe(200);
     expect((await call(app, `${API}/auth/session`, { cookie })).status).toBe(200);
 
-    // Setup de novo, com o cofre criado, é recusado.
     const again = await call(app, `${API}/auth/setup`, { json: { password: PASSWORD } });
     expect(again.status).toBe(409);
     expect(again.headers.getSetCookie()).toEqual([]);
@@ -239,7 +231,6 @@ describe('Host, Origin e CSRF', () => {
         expect(response.headers.getSetCookie()).toEqual([]);
         expectSecurityHeaders(response);
       }
-      // Alterar estado fora da API também não é redirecionado.
       expect((await call(app, '/', { method: 'POST', headers: { Host: host } })).status).toBe(403);
     }
     expect(await readJson(await call(app, `${API}/status`))).toMatchObject({
@@ -289,14 +280,12 @@ describe('Host, Origin e CSRF', () => {
         const response = await call(app, target, { headers: { 'Sec-Fetch-Site': site } });
         expect(response.status).toBe(403);
       }
-      // Navegação de documento (link, redirecionamento de 127.0.0.1): recebe só o front.
       const navigation = {
         'Sec-Fetch-Site': site,
         'Sec-Fetch-Mode': 'navigate',
         'Sec-Fetch-Dest': 'document',
       };
       expect((await call(app, '/', { headers: navigation })).status).toBe(200);
-      // Na API, em moldura ou alterando estado, continua recusado.
       expect((await call(app, `${API}/status`, { headers: navigation })).status).toBe(403);
       expect(
         (await call(app, '/', { headers: { ...navigation, 'Sec-Fetch-Dest': 'iframe' } })).status,
@@ -394,8 +383,6 @@ describe('Host, Origin e CSRF', () => {
 
   it('DELETE com corpo text/plain também é recusado (SEG-2-08)', async () => {
     const { app, cookie } = await signedIn();
-    // Sem corpo, o DELETE continua passando pelo filtro (e falha depois por rota/409);
-    // com corpo e `text/plain`, nem chega à rota.
     const response = await call(app, `${API}/events/01234567-89ab-7def-8123-456789abcdef`, {
       method: 'DELETE',
       cookie,
@@ -481,7 +468,6 @@ describe('sessão bloqueada', () => {
       ).status,
     ).toBe(423);
 
-    // Estas atendem mesmo com a sessão bloqueada.
     expect(await readJson(await call(app, `${API}/status`, { cookie }))).toMatchObject({
       authenticated: true,
       locked: true,
@@ -523,7 +509,6 @@ describe('limite de tentativas', () => {
       expect(response.headers.getSetCookie()).toEqual([]);
       failures.push(await response.text());
     }
-    // Senha errada, curta demais ou enorme: a resposta não distingue o motivo.
     expect(new Set(failures).size).toBe(1);
     expect(failures[0]).toBe(
       JSON.stringify({
@@ -534,7 +519,6 @@ describe('limite de tentativas', () => {
       }),
     );
 
-    // Com a espera ativa, nem a senha certa passa.
     for (const password of [WRONG_PASSWORD, PASSWORD]) {
       const limited = await call(app, `${API}/auth/login`, { json: { password } });
       expect(limited.status).toBe(429);
@@ -627,7 +611,6 @@ describe('validação', () => {
     const { app, cookie } = await signedIn();
     const big = JSON.stringify({ name: 'a'.repeat(1024 * 1024) });
 
-    // Sem Content-Length: a leitura é interrompida ao passar do limite.
     const streamed = await call(app, `${API}/tags`, {
       method: 'POST',
       cookie,
@@ -637,7 +620,6 @@ describe('validação', () => {
     expect(streamed.status).toBe(413);
     expect((await readError(streamed)).code).toBe('payload_too_large');
 
-    // Com Content-Length: recusado pelo tamanho declarado, antes de ler.
     const declared = await call(app, `${API}/tags`, {
       method: 'POST',
       cookie,
@@ -759,14 +741,12 @@ describe('S14: CSP final do documento e das respostas de arquivo', () => {
   });
 
   it('o hash é o do <style> vazio do FullCalendar, e só ele vai em style-src', () => {
-    // O elemento injetado não tem texto (o CSS entra por CSSOM): o hash é o da string vazia.
     const emptyTextHash = `sha256-${createHash('sha256').update('', 'utf8').digest('base64')}`;
     expect(CALENDAR_STYLE_HASH).toBe(emptyTextHash);
     expect(CALENDAR_STYLE_HASHES).toEqual([emptyTextHash]);
 
     const styleSrc = /style-src ([^;]+);/.exec(CONTENT_SECURITY_POLICY)?.[1];
     expect(styleSrc).toBe(`'self' '${emptyTextHash}'`);
-    // Nenhum outro hash e nenhuma palavra-chave frouxa em style-src.
     expect(styleSrc?.match(/sha256-/g)).toHaveLength(1);
     expect(styleSrc).not.toContain('unsafe-inline');
     expect(styleSrc).not.toContain('*');
@@ -809,13 +789,11 @@ describe('S14: CSP final do documento e das respostas de arquivo', () => {
       call(app, `${API}/files/${png}/meta`, { cookie }),
     ]);
 
-    // Conteúdo do usuário que não é PDF: nenhuma moldura, nem por CSP (SEG-1-09).
     for (const response of [pngResponse, htmlResponse]) {
       expect(response.headers.get('content-security-policy')).toBe(USER_CONTENT_CSP);
       expect(USER_CONTENT_CSP).toContain("frame-ancestors 'none'");
       expect(response.headers.get('x-frame-options')).toBe('DENY');
     }
-    // Metadados nunca são moldura, nem os do PDF.
     for (const response of [pdfMeta, pngMeta]) {
       expect(response.headers.get('content-security-policy')).toBe(CONTENT_SECURITY_POLICY);
       expect(response.headers.get('x-frame-options')).toBe('DENY');
@@ -829,7 +807,6 @@ describe('S14: CSP final do documento e das respostas de arquivo', () => {
     expect(PDF_CONTENT_CSP).not.toContain('allow-scripts');
     expect(PDF_CONTENT_CSP).not.toBe(CONTENT_SECURITY_POLICY);
 
-    // Em toda a varredura, um único SAMEORIGIN: a resposta de conteúdo do PDF.
     const sameOrigin = [pngResponse, htmlResponse, pdfResponse, pdfMeta, pngMeta].filter(
       (response) => response.headers.get('x-frame-options') === 'SAMEORIGIN',
     );
@@ -837,27 +814,17 @@ describe('S14: CSP final do documento e das respostas de arquivo', () => {
   });
 });
 
-/**
- * Fase 3, 5.1 itens 1–3 e 9.3 C2 (teste de segurança S18). O callback do Google chega do
- * navegador em `127.0.0.1:<porta>` — loopback do app Desktop —, sem o cookie `__Host-` de
- * `cupula.localhost` e sem `Origin`. A exceção de `Host`/`Origin` é **estreita**: só `GET`, só o
- * caminho exato e só esse `Host`. Nenhuma outra rota, método ou host a herda.
- *
- * Estes casos não falam com o Google: sem `state`, o serviço já responde `expirado`.
- */
 describe('S18: callback do Google — exceção estreita de Host, método, caminho e Origin', () => {
   const CALLBACK = `${API}/integrations/google/callback`;
   const LOOPBACK = `127.0.0.1:${PORT}`;
 
   it('GET no caminho exato com Host de loopback responde 303, sem sessão e com a resposta vazia', async () => {
     const { app } = await signedIn();
-    // Sem cookie de sessão: a rota é pública e resolve o usuário pelo `state` (2.2, passo 4).
     const response = await call(app, CALLBACK, { headers: { Host: LOOPBACK } });
     expect(response.status).toBe(303);
     expect(response.headers.get('location')).toBe(
       `${ORIGIN}/configuracoes/integracoes?google=expirado`,
     );
-    // Nunca JSON, nunca HTML e nunca corpo: só `Location`.
     expect(response.headers.get('content-type')).toBeNull();
     expect(response.headers.getSetCookie()).toEqual([]);
     expect(await response.text()).toBe('');
@@ -989,13 +956,6 @@ describe('S18: callback do Google — exceção estreita de Host, método, camin
   });
 });
 
-/*
- * SEG-3-05 (S28): a integração fala com o Google **só pelo servidor** (contrato da fase 3,
- * 2.4). O navegador continua com `connect-src 'self'`: nenhuma diretiva de CSP pode citar
- * `accounts.google.com`, `googleapis.com` ou `google.com`, porque isso abriria a porta que a
- * 2.4 fechou e exporia token/URL de autorização ao front. A varredura do `apps/web/dist` é do
- * e2e (não roda build aqui); este teste cobre a CSP que o servidor emite em todas as respostas.
- */
 describe('SEG-3-05 (S28): a CSP não abre a porta para o Google', () => {
   const FORBIDDEN_HOSTS = ['accounts.google.com', 'googleapis.com', 'google.com'] as const;
 
@@ -1029,11 +989,6 @@ describe('SEG-3-05 (S28): a CSP não abre a porta para o Google', () => {
   });
 });
 
-/**
- * Hábitos, metas e Roda da Vida (fase 4, 6.6): as três famílias de rota passam pela mesma
- * exigência de sessão e de CSRF das fases anteriores. As regras de negócio de cada uma
- * ficam nos testes de rota (`habits.test.ts`, `goals.test.ts` e `life-wheel.test.ts`).
- */
 describe('fase 4: sessão e CSRF em hábitos, metas e Roda da Vida', () => {
   const READS = ['/habits', '/habits/today', '/goals', '/life-wheel?from=2026-01&to=2026-01'];
   const WRITES: readonly (readonly [string, string])[] = [
@@ -1066,11 +1021,6 @@ describe('fase 4: sessão e CSRF em hábitos, metas e Roda da Vida', () => {
   });
 });
 
-/**
- * Finanças (fase 5, 5 e 6): contas, categorias, lançamentos e cartão passam pela mesma
- * exigência de sessão, CSRF e `Origin` das fases anteriores. As regras de negócio de cada
- * família ficam em `finance.test.ts`.
- */
 describe('fase 5: sessão e CSRF em finanças', () => {
   const READS = [
     '/finance/accounts',
@@ -1078,7 +1028,6 @@ describe('fase 5: sessão e CSRF em finanças', () => {
     '/finance/transactions?from=2026-01-01&to=2026-01-31',
     '/finance/transactions/export.csv?from=2026-01-01&to=2026-01-31',
     '/finance/cards/01234567-89ab-7def-8123-456789abcdef/statements?from=2026-01&to=2026-01',
-    // Fase 5 (2.5, 2.6 e 2.8): recorrências, assinaturas, orçamento, painéis e visão geral.
     '/finance/recurrences',
     '/finance/subscriptions',
     '/finance/budgets/2026-01',
@@ -1133,12 +1082,6 @@ describe('fase 5: sessão e CSRF em finanças', () => {
   });
 });
 
-/**
- * SEG-5-01 (fase 5, 6.1 e 6.3): o multipart é exceção **estreita**, só na prévia do extrato.
- * As demais rotas de finanças continuam só em JSON; a prévia tem teto próprio (5 MB + a
- * moldura do multipart), bem menor que os 50 MiB do upload de anexos, e não herda o teto de
- * `/files` — nem o contrário.
- */
 describe('fase 5: multipart só na prévia do extrato', () => {
   const PREVIEW = `${API}/finance/imports/preview`;
   const ACCOUNT = '01234567-89ab-7def-8123-456789abcdef';
@@ -1187,7 +1130,6 @@ describe('fase 5: multipart só na prévia do extrato', () => {
       method: 'POST',
       cookie,
       body: form,
-      // Declarado acima do teto da prévia: o limite recusa sem consumir o corpo.
       headers: { 'Content-Length': String(MAX_FINANCE_IMPORT_BODY_BYTES + 1) },
     });
     expect(response.status).toBe(413);
@@ -1199,7 +1141,6 @@ describe('fase 5: multipart só na prévia do extrato', () => {
     const form = new FormData();
     form.set('file', new File(['x'], 'pequeno.txt'));
 
-    // Acima do teto da prévia e abaixo do teto de anexos: o upload aceita.
     const fitsUpload = await call(app, `${API}/files`, {
       method: 'POST',
       cookie,
@@ -1208,7 +1149,6 @@ describe('fase 5: multipart só na prévia do extrato', () => {
     });
     expect(fitsUpload.status).toBe(201);
 
-    // Acima do teto de anexos: recusado pelo limite do upload, não pelo da prévia.
     const aboveUpload = await call(app, `${API}/files`, {
       method: 'POST',
       cookie,

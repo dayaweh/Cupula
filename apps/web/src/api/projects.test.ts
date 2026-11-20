@@ -24,15 +24,6 @@ import {
   removeProjectMilestone,
 } from './projects.ts';
 
-/*
- * Cliente de Projetos (contrato da fase 6, seções 5.2, 5.3, 5.4 e 5.8).
- *
- * Progresso, contadores, atraso e papel são calculados pelo servidor (2.5); o fake segue a
- * regra da 2.5 e o que está em teste aqui é o formato de cada chamada, a validação das
- * respostas e as regras de escrita (status com `moveTo`, projeto que devolve tarefas para
- * "Avulsas", 404 para id inexistente).
- */
-
 function setup(): FakeApi {
   return new FakeApi().install();
 }
@@ -57,7 +48,6 @@ describe('cliente de Projetos: quadro e lista', () => {
       'Pausado',
       'Concluído',
     ]);
-    // O cancelado sai do quadro e vai para o arquivo (2.3).
     expect(board.statuses.map((group) => group.status.kind)).not.toContain('cancelled');
     expect(board.archiveCount).toBe(0);
 
@@ -111,7 +101,6 @@ describe('cliente de Projetos: quadro e lista', () => {
 
     const detail = await getProject(created.id);
     expect(detail.progress).toEqual({ percent: 50, mode: 'tasks', done: 1, total: 2 });
-    // A primeira tarefa contável limpa o manual (2.5).
     expect(detail.manualProgress).toBeNull();
     expect(detail.tasksOpen).toBe(2);
     expect(detail.tasksDone).toBe(1);
@@ -163,7 +152,6 @@ describe('cliente de Projetos: quadro e lista', () => {
     expect(afterDelete.items.map((item) => item.name)).not.toContain('Em andamento');
     expect((await getProject(project.id)).status.name).toBe('Pausado');
 
-    // Cancelado fecha o projeto; sair do cancelado limpa o `closed_at` (2.3).
     const archived = await updateProject(project.id, {
       baseRevision: 2,
       statusId: cancelled.id,

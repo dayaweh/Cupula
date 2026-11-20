@@ -9,13 +9,6 @@ import { describe, expect, it } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { ProjectsListPage } from './list.tsx';
 
-/*
- * Lista de Projetos (contrato da fase 6, seções 2.3, 7.3 e 7.10), contra a fake-api.
- *
- * Cobre o agrupamento por tipo (cancelado fora), os filtros de área, prazo e busca, o vazio
- * com filtros e a linha que vira cartão em 360 px (sem tabela).
- */
-
 function todayDay(now: number): string {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'America/Sao_Paulo',
@@ -126,7 +119,6 @@ describe('lista de projetos', () => {
     expect(within(list).queryByRole('region', { name: 'Cancelados' })).toBeNull();
     expect(within(list).queryByText('Projeto cancelado')).toBeNull();
     expect(within(list).getByText('4 projetos')).toBeVisible();
-    // Cada linha é artigo, não linha de tabela: em 360 px ela empilha.
     expect(within(list).queryByRole('table')).toBeNull();
   });
 

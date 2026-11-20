@@ -6,17 +6,6 @@ import { AlarmClock, CalendarDays, Landmark, ReceiptText, Repeat, Target } from 
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 
-/**
- * Listas de itens presos à nota do painel "Itens desta nota" (contrato da fase 2, 2.13, da
- * fase 4, I5, e da fase 5, I4): tarefas, eventos, lembretes, hábitos, metas, contas,
- * lançamentos e recorrências.
- *
- * O componente é só de apresentação — recebe o resultado de `GET /pages/:id/attached` e não
- * busca nada. O painel completo (com os itens de checklist) fica em `page-view.tsx`, e é daqui
- * que o teste do painel monta os dados de exemplo sem passar pelo servidor de mentira.
- */
-
-/** Grupo com título, como as seções do painel. */
 export function AttachedGroup({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="grid gap-1.5">
@@ -26,7 +15,6 @@ export function AttachedGroup({ title, children }: { title: string; children: Re
   );
 }
 
-/** Classe da linha clicável: alvo de toque de 44 px e foco visível, como nas outras listas. */
 const LINK_CLASS =
   'flex min-h-11 min-w-0 items-center gap-2 rounded-md border border-line bg-surface px-2.5 py-2 text-md text-ink hover:border-line-strong hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action';
 

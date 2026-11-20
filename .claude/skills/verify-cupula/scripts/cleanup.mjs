@@ -1,9 +1,3 @@
-/**
- * Encerra somente a instância que `launch.mjs` subiu.
- *
- * Nunca mata por nome de processo: usa o PID guardado no estado e confere a porta antes e
- * depois. Remove a pasta de dados temporária e o estado efêmero; as evidências ficam.
- */
 import { execFileSync } from 'node:child_process';
 import { existsSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
@@ -45,9 +39,7 @@ async function stopProcess(pid) {
       } else {
         process.kill(pid, 'SIGKILL');
       }
-    } catch {
-      // Sem permissão ou já saiu.
-    }
+    } catch {}
     await waitFor(() => !pidAlive(pid), {
       timeoutMs: 4_000,
       intervalMs: 150,
@@ -127,9 +119,7 @@ async function main() {
   if (!pidAlive(state.pid) && portReleased) {
     try {
       unlinkSync(statePathOf(runId));
-    } catch {
-      // Já saiu.
-    }
+    } catch {}
     say('Pronto. A prova continua em ' + path.relative(REPO_ROOT, state.evidenceRoot) + '.');
   } else {
     warn('A instância não foi encerrada por inteiro; o estado ficou para uma nova tentativa.');

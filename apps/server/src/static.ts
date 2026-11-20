@@ -43,11 +43,6 @@ function text(body: string, status: number): Response {
   });
 }
 
-/**
- * Caminho do arquivo pedido dentro de `root`, ou nulo. O caminho é decodificado, resolvido
- * e conferido duas vezes (antes e depois de seguir ligações simbólicas): nada fora da pasta
- * do front compilado é lido, venha o `..` cru, codificado ou com barra invertida.
- */
 async function resolveAsset(root: string, pathname: string): Promise<string | null> {
   let decoded: string;
   try {
@@ -59,7 +54,6 @@ async function resolveAsset(root: string, pathname: string): Promise<string | nu
     return null;
   }
   const segments = decoded.split('/').filter((segment) => segment !== '');
-  // Arquivo ou pasta oculta, `.` e `..` não fazem parte de um front compilado.
   if (segments.length === 0 || segments.some((segment) => segment.startsWith('.'))) {
     return null;
   }
@@ -78,14 +72,8 @@ async function resolveAsset(root: string, pathname: string): Promise<string | nu
   }
 }
 
-/**
- * Serve o front compilado. Caminho que não é da API nem arquivo recebe o `index.html`
- * (aplicativo de página única); pedido de arquivo que não existe recebe `404`.
- */
 export function staticFiles(webDist: string): Handler<AppEnv> {
   const configuredRoot = path.resolve(webDist);
-  // O front compilado não muda com o servidor em execução: resolve a raiz e lê o
-  // `index.html` uma vez só, em vez de tocar o disco a cada navegação.
   let cached: { root: string; index: Buffer } | null = null;
 
   const load = async (): Promise<{ root: string; index: Buffer }> => {
@@ -96,8 +84,6 @@ export function staticFiles(webDist: string): Handler<AppEnv> {
     return cached;
   };
 
-  // Já começa a leitura na subida do servidor. Se o front ainda não foi compilado, a
-  // primeira navegação tenta de novo e mostra o aviso (útil em desenvolvimento).
   void load().catch(() => undefined);
 
   return async (c) => {
@@ -117,7 +103,6 @@ export function staticFiles(webDist: string): Handler<AppEnv> {
     const asset = await resolveAsset(root, pathname);
     if (asset !== null) {
       const type = MIME_TYPES[path.extname(asset).toLowerCase()] ?? 'application/octet-stream';
-      // Só os arquivos com hash no nome (pasta `assets` do Vite) podem ficar em cache.
       const immutable = isInside(asset, path.join(root, 'assets'));
       return new Response(new Uint8Array(await readFile(asset)), {
         status: 200,
@@ -128,7 +113,6 @@ export function staticFiles(webDist: string): Handler<AppEnv> {
       });
     }
 
-    // Com extensão é pedido de arquivo: devolver HTML no lugar de um script só confunde.
     if (/\.[A-Za-z0-9]{1,8}$/.test(pathname)) {
       return text('Não encontrado.\n', 404);
     }

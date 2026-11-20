@@ -39,15 +39,6 @@ import { createGoogleAccountsService } from './google-accounts.ts';
 import type { GoogleAccountsService } from './google-accounts.ts';
 import { GOOGLE_SCOPES } from '../google/scopes.ts';
 
-/**
- * `GoogleAccountsService` (contrato da fase 3, tarefa B2 e seções 2.1–2.4, 2.9, 2.11, 4.2,
- * 6.1–6.4). Os testes usam o servidor falso do Google (B0): nenhum socket sai para a
- * internet, e o `code_verifier` é conferido de verdade pelo falso.
- *
- * Cobertura de aceite: S16 (`state`), S17 (parte de domínio), S19 (token fora do claro) e
- * S27 (desconectar), além da escolha de calendários e da religação do espelho local.
- */
-
 const TOKENS_KEY = Buffer.alloc(32, 7);
 const PRIMARY = 'ana@example.com';
 const WORK = 'trabalho';
@@ -124,10 +115,6 @@ afterEach(async () => {
   cleanup();
   await fake.close();
 });
-
-// ---------------------------------------------------------------------------------------
-// Auxiliares
-// ---------------------------------------------------------------------------------------
 
 function hashState(state: string): string {
   return createHash('sha256').update(state, 'utf8').digest('hex');
@@ -264,10 +251,6 @@ function addOutboxRow(accountId: string, calendarId: string, eventId: string): s
   return id;
 }
 
-// ---------------------------------------------------------------------------------------
-// Conexão
-// ---------------------------------------------------------------------------------------
-
 describe('conectar o Google (2.2, 2.3 e 6.2)', () => {
   it('beginConnect grava state com hash, verifier cifrado e URL com os dois escopos', () => {
     const now = env.clock.now();
@@ -299,7 +282,6 @@ describe('conectar o Google (2.2, 2.3 e 6.2)', () => {
     }
     expect(row.stateHash).toBe(hashState(state));
     expect(row.stateHash).not.toBe(state);
-    // O verifier cru não está no banco; o cipher abre só com a subchave e o AAD da linha.
     expect(row.codeVerifierCipher).not.toContain(state);
     const verifier = openSecret(
       TOKENS_KEY,
@@ -371,15 +353,12 @@ describe('conectar o Google (2.2, 2.3 e 6.2)', () => {
     });
     expect(account.refreshTokenCipher).not.toBeNull();
     expect(account.refreshTokenCipher).not.toContain(FAKE_GOOGLE_REFRESH_TOKEN);
-    // Só o refresh: o access token não vai para o disco (2.3).
     expect(JSON.stringify(account)).not.toContain('test-access');
 
-    // O state foi consumido e os demais pendentes saíram.
     const states = handle.db.select().from(calendarOauthStates).all();
     expect(states.every((row) => row.consumedAt !== null)).toBe(true);
     expect(states.every((row) => row.deletedAt !== null)).toBe(true);
 
-    // O `calendarList` foi lido e persistido, sem selecionar nada.
     const rows = handle.db.select().from(calendarAccountCalendars).all();
     expect(rows).toHaveLength(4);
     expect(rows.every((row) => !row.isSelected)).toBe(true);
@@ -421,7 +400,6 @@ describe('conectar o Google (2.2, 2.3 e 6.2)', () => {
     expect(fake.countRequests()).toBe(0);
     expect(accountRow()?.refreshTokenCipher).not.toBeNull();
 
-    // Consumido sem ter sido apagado (a outra chamada chegou primeiro): também expira.
     const raced = beginConnect();
     handle.db
       .update(calendarOauthStates)
@@ -529,10 +507,6 @@ describe('conectar o Google (2.2, 2.3 e 6.2)', () => {
   });
 });
 
-// ---------------------------------------------------------------------------------------
-// Lista de calendários
-// ---------------------------------------------------------------------------------------
-
 describe('listar calendários (2.9 e 4.2)', () => {
   it('chama o Google, persiste texto puro, papel de acesso e paleta derivada', async () => {
     fake.addCalendar({
@@ -566,7 +540,6 @@ describe('listar calendários (2.9 e 4.2)', () => {
       selectable: false,
       palette: 'amber',
     });
-    // Texto de fora em texto puro, sem marcas de direção nem controle (SEG-2-04).
     expect(list.items.find((item) => item.googleCalendarId === 'bidi')?.summary).toBe(
       'Plano anual',
     );
@@ -589,10 +562,6 @@ describe('listar calendários (2.9 e 4.2)', () => {
   });
 });
 
-// ---------------------------------------------------------------------------------------
-// Escolha e espelho local
-// ---------------------------------------------------------------------------------------
-
 describe('escolher calendários e o espelho local (2.9, 2.11 e 2.10)', () => {
   it('cria o calendário-espelho, usa a paleta recebida e devolve a lista completa', async () => {
     await connect();
@@ -612,7 +581,6 @@ describe('escolher calendários e o espelho local (2.9, 2.11 e 2.10)', () => {
       throw new Error('esperava os dois espelhos ligados');
     }
     expect(primary).toMatchObject({ isSelected: true, palette: 'teal' });
-    // Sem paleta explícita, a derivada do último `calendarList` manda (verde).
     expect(work).toMatchObject({ isSelected: true, palette: 'green' });
 
     const ana = mirror(PRIMARY);
@@ -742,7 +710,6 @@ describe('escolher calendários e o espelho local (2.9, 2.11 e 2.10)', () => {
     if (localId === undefined) {
       throw new Error('esperava o espelho');
     }
-    // Simula backup importado noutra máquina: o vínculo some, o calendário local fica (2.11).
     handle.db
       .update(calendarAccountCalendars)
       .set({ localCalendarId: null, isSelected: false })
@@ -762,10 +729,6 @@ describe('escolher calendários e o espelho local (2.9, 2.11 e 2.10)', () => {
     ).toHaveLength(1);
   });
 });
-
-// ---------------------------------------------------------------------------------------
-// Desconectar
-// ---------------------------------------------------------------------------------------
 
 describe('desconectar (2.11 e S27)', () => {
   async function connectedWithMirrors(): Promise<{
@@ -894,17 +857,12 @@ describe('desconectar (2.11 e S27)', () => {
 
     const result = await service.disconnect(ctx, { keepEvents: false });
 
-    // O importado já excluído não entra em "apagar N eventos importados".
     expect(result.events).toBe(1);
     expect(
       handle.db.select().from(events).where(eq(events.id, alive)).get()?.deletedAt,
     ).not.toBeNull();
   });
 });
-
-// ---------------------------------------------------------------------------------------
-// Token fora do claro (S19)
-// ---------------------------------------------------------------------------------------
 
 describe('S19: o token não aparece em claro', () => {
   it('banco, exportação, activity_log, log e status só têm ciphertext', async () => {
@@ -929,7 +887,6 @@ describe('S19: o token não aparece em claro', () => {
     const states = JSON.stringify(handle.db.select().from(calendarOauthStates).all());
     expect(states).not.toContain(FAKE_GOOGLE_REFRESH_TOKEN);
 
-    // Uma falha real passa pelo log: só código e status, nunca token.
     fake.failNext({ status: 500, pathIncludes: '/calendarList' });
     await expect(service.listCalendars(ctx)).rejects.toMatchObject({ code: 'server_error' });
     expect(logs.length).toBeGreaterThan(0);

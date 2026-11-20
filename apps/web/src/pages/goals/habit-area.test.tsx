@@ -6,14 +6,6 @@ import { AppProviders } from '../../app.tsx';
 import { FakeApi } from '../../test/fake-api.ts';
 import { GoalsArea } from './goals-area.tsx';
 
-/*
- * Casca da área de Metas e Hábitos (contrato da fase 4, seção 7.1).
- *
- * O que este teste protege: o cabeçalho da área com o pêssego (`data-area="goals"`), as quatro
- * abas na ordem do contrato, o `aria-current` da aba aberta e o título do documento. As telas
- * filhas são marcadores: cada pista testa a sua.
- */
-
 function renderArea(path = '/metas') {
   const router = createMemoryRouter(
     [
@@ -54,7 +46,6 @@ describe('casca de Metas e Hábitos', () => {
       expect(within(tabs).getByRole('link', { name })).toBeInTheDocument();
     }
     expect(await screen.findByText('tela de hoje')).toBeInTheDocument();
-    // Título da aba do documento (fase 2, `useDocumentTitle`).
     expect(document.title).toContain('Metas e Hábitos');
   });
 
@@ -62,7 +53,6 @@ describe('casca de Metas e Hábitos', () => {
     const user = userEvent.setup();
     const { router } = renderArea();
 
-    // A atmosfera e o selo usam o token da área (contrato 7.1).
     expect(document.querySelector('.area-atmosphere[data-area="goals"]')).not.toBeNull();
 
     const tabs = await screen.findByRole('navigation', { name: 'Seções de Metas e Hábitos' });

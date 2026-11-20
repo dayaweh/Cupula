@@ -12,14 +12,6 @@ import { monthShortLabel, monthOf, shiftMonth, todayDay } from './finance-format
 import { FinanceAccountDetailPage } from './account-detail-page.tsx';
 import { StatementStateBadge } from './statement-panel.tsx';
 
-/*
- * Detalhe da conta e faturas do cartão (contrato da fase 5, seções 2.2, 2.4 e 7.1).
- *
- * Conta comum: saldo do servidor e extrato paginado. Cartão: fatura atual, navegação de mês,
- * estado por texto, itens com parcela, pagamento total e parcial pela conta pagadora — sempre
- * contra a fake-api, com o estado da fatura calculado pelo servidor de mentira.
- */
-
 const TODAY = todayDay(TIME_ZONE);
 const THIS_MONTH = monthOf(TODAY);
 const NEXT_MONTH = shiftMonth(THIS_MONTH, 1);
@@ -51,7 +43,6 @@ function renderDetail(api: FakeApi, accountId: string) {
   return { api, client };
 }
 
-/** Fatura montada em torno de hoje: aberta no mês seguinte, vencida no anterior. */
 function cardScenario(api: FakeApi) {
   const card = api.addFinanceAccount('Visa', 'credit_card', {
     closingDay: 10,
@@ -104,7 +95,6 @@ describe('detalhe da conta comum', () => {
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Nubank' })).toBeVisible();
     expect(screen.getByText('Saldo atual')).toBeVisible();
-    // 2.000,00 − 45,90 + 1.000,00 = 2.954,10, calculado no servidor (2.2).
     expect(screen.getByText('R$ 2.954,10')).toBeVisible();
     expect(await screen.findByText('Extrato')).toBeVisible();
     expect(screen.getByText('Compra do mês')).toBeVisible();
@@ -116,7 +106,6 @@ describe('detalhe da conta comum', () => {
     const calls = api.callsTo('GET', '/finance/transactions');
     expect(calls).toHaveLength(1);
     expect(calls[0]?.query.get('accountId')).toBe(account.id);
-    // A lista não soma nem recalcula: a tela só formata o que veio.
     expect(screen.queryByText('Carregar mais')).toBeNull();
   });
 
@@ -155,7 +144,6 @@ describe('faturas do cartão', () => {
     const { card } = cardScenario(api);
     renderDetail(api, card.id);
 
-    // O mês seguinte é a fatura aberta com movimento: é ela que a tela mostra primeiro.
     expect(
       await screen.findByText(`Fatura de ${monthShortLabel(NEXT_MONTH)}, Aberta`),
     ).toBeInTheDocument();
@@ -165,7 +153,6 @@ describe('faturas do cartão', () => {
       screen.getByRole('button', { name: `Fatura de ${monthShortLabel(PREV_MONTH)}, Vencida` }),
     ).toBeVisible();
 
-    // Uma fatura vazia no meio do caminho continua navegável.
     await user.click(screen.getByRole('button', { name: 'Fatura anterior' }));
     expect(await screen.findByText(monthShortLabel(THIS_MONTH))).toBeVisible();
 
@@ -211,8 +198,6 @@ describe('faturas do cartão', () => {
     const user = userEvent.setup();
     const api = new FakeApi();
     const { card } = cardScenario(api);
-    // Uma segunda fatura aberta com movimento: depois do pagamento ela vira a "atual" e é o
-    // que antes reapontava o diálogo ainda aberto.
     api.addFinanceTransaction('Notebook', {
       accountId: card.id,
       amountCents: 30_000,
@@ -231,8 +216,6 @@ describe('faturas do cartão', () => {
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
-    // A lista já mostra a próxima fatura e o botão volta a ficar disponível para ela, mas o
-    // diálogo foi fechado antes: nada de pagar em sequência sem pedir.
     expect(
       await screen.findByText(`Fatura de ${monthShortLabel(FOLLOWING_MONTH)}, Aberta`),
     ).toBeVisible();
@@ -265,8 +248,6 @@ describe('faturas do cartão', () => {
     await user.click(within(first).getByRole('button', { name: 'Pagar' }));
 
     expect(await screen.findByText('Pagamento registrado')).toBeInTheDocument();
-    // Parcial e vencida é `overdue` (o servidor ordena pago → vencida → parcial → fechada →
-    // aberta, REV-5-16); a tela mostra o que o servidor devolve.
     expect(
       await screen.findByRole('button', {
         name: `Fatura de ${monthShortLabel(PREV_MONTH)}, Vencida`,

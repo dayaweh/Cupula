@@ -8,15 +8,6 @@ import { LoadError, LoadingRows } from '../query-state.tsx';
 import { ReportPanel } from './report-panel.tsx';
 import { monthLabel, shiftMonth, useCurrentMonth } from './finance-format.ts';
 
-/*
- * Painel "Gastos por categoria" (contrato da fase 5, seção 2.8).
- *
- * O servidor agrupa as subcategorias na mãe e manda a maior primeiro. O gráfico é de barras
- * horizontais — nome de categoria não cabe no rodapé — e o detalhe por subcategoria fica
- * numa tabela logo abaixo, com o nome inteiro que a barra encurta. O mês é escolhível e o
- * futuro fica desligado: relatório olha para trás.
- */
-
 export function ReportCategories() {
   const t = useT();
   const thisMonth = useCurrentMonth();

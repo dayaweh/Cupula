@@ -108,35 +108,6 @@ import {
 import { parseZonedDateTimeInput } from './timezone-select.tsx';
 import type { MoveHandler, MoveRequest, MoveResult } from './use-calendar-drag.ts';
 
-/*
- * Casca da área de Calendário (contrato da fase 2, seções 7.1, 7.2, 7.4, 7.5, 7.6 e 7.7).
- *
- * Três camadas, de fora para dentro:
- * 1. `CalendarArea` — a área azul (`AreaAtmosphere area="calendar"`), o cabeçalho e as abas
- *    Calendário / Tarefas / Rotinas (decisão 11 do dono). As telas filhas entram por `Outlet`.
- * 2. `CalendarPage` — a tela do calendário: período e visão no endereço (`?view=` e `?data=`),
- *    feed da janela visível pelos hooks da agenda, barra lateral com calendários e fontes,
- *    atalhos de teclado e os estados da 7.5.
- * 3. `CalendarViewFrame` — o ponto de encaixe das visões da pista D. As quatro visões chegam
- *    por import lazy: mês e agenda da D2, semana e dia da D3. O `router.tsx` pode substituir
- *    qualquer uma por `views`, sem tocar aqui.
- *
- * Nenhuma chamada de API mora nas visões: elas recebem `AgendaOccurrence[]`, o período já
- * resolvido e o callback de escrita (`onMove`) ligado aqui aos hooks da agenda.
- *
- * Fase 3 (7.4 e 7.5): a casca também é dona do status do Google e do `POST …/sync` — o botão
- * da barra lateral e o foco da janela (com o intervalo mínimo de 30 s do 2.5). O diálogo recebe
- * a marca de espelhado do `origin` do evento, nunca de uma consulta extra.
- */
-
-/* ------------------------------------------------------------------------------------------------
- * Datas de calendário em milissegundos UTC
- *
- * O dia do calendário (`AAAA-MM-DD`) é local no fuso do usuário; o feed fala em instantes UTC.
- * A conversão usa `Intl` (o mesmo caminho de `packages/domain/src/calendar-time.ts`) e NUNCA
- * `new Date(texto)`: texto do usuário só entra depois de validado como dia de verdade.
- * ---------------------------------------------------------------------------------------------- */
-
 const DAY_MS = 86_400_000;
 const DAY_KEY = /^(\d{4})-(\d{2})-(\d{2})$/;
 
@@ -148,7 +119,6 @@ interface DayParts {
 
 const formatterCache = new Map<string, Intl.DateTimeFormat>();
 
-/** `Intl.DateTimeFormat` com cache por fuso; fuso inválido cai para UTC (6.2). */
 function cachedFormatter(
   locale: string,
   key: string,
@@ -162,7 +132,6 @@ function cachedFormatter(
   try {
     formatter = new Intl.DateTimeFormat(locale, { ...options, timeZone });
   } catch {
-    // Base tz restaurada de outra máquina: o app continua desenhando o dia em UTC.
     formatter = new Intl.DateTimeFormat(locale, { ...options, timeZone: 'UTC' });
   }
   formatterCache.set(cacheKey, formatter);
@@ -187,7 +156,6 @@ function parseDayKey(value: string): DayParts | null {
   return { year, month, day };
 }
 
-/** Verdadeiro só para `AAAA-MM-DD` que existe no calendário. */
 export function isDayKey(value: string | null): value is string {
   return value !== null && parseDayKey(value) !== null;
 }
@@ -206,7 +174,6 @@ function dayKeyToUtc(day: string): number {
   return Date.UTC(parts.year, parts.month - 1, parts.day);
 }
 
-/** Soma dias de calendário sem passar por fuso: a conta é feita em UTC sobre a data. */
 export function addDays(day: string, amount: number): string {
   const date = new Date(dayKeyToUtc(day) + amount * DAY_MS);
   return dayKeyOf({
@@ -216,7 +183,6 @@ export function addDays(day: string, amount: number): string {
   });
 }
 
-/** Soma meses preservando o dia quando ele existe no mês de destino (31/01 + 1 = 28/02). */
 export function addMonths(day: string, amount: number): string {
   const parts = parseDayKey(day);
   if (parts === null) return day;
@@ -227,12 +193,10 @@ export function addMonths(day: string, amount: number): string {
   return dayKeyOf({ year, month, day: Math.min(parts.day, lastDay) });
 }
 
-/** Índice do dia da semana (0 = domingo) de uma data de calendário. */
 function weekdayOf(day: string): number {
   return new Date(dayKeyToUtc(day)).getUTCDay();
 }
 
-/** Primeiro dia da semana que contém `day`, conforme `weekStartsOn` (3.6). */
 export function startOfWeek(day: string, weekStartsOn: number): string {
   const difference = (weekdayOf(day) - weekStartsOn + 7) % 7;
   return addDays(day, -difference);
@@ -264,10 +228,6 @@ function wallClockAsUtc(instant: number, timeZone: string): number {
   return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second);
 }
 
-/**
- * Início do dia local em UTC. Duas passadas acertam o deslocamento e o horário de verão;
- * hora que não existe (adiantamento) cai no primeiro instante válido depois do buraco.
- */
 export function dayStartInZone(day: string, timeZone: string): number {
   const parts = parseDayKey(day);
   if (parts === null) return Number.NaN;
@@ -281,7 +241,6 @@ export function dayStartInZone(day: string, timeZone: string): number {
   return guess;
 }
 
-/** Dia local (`AAAA-MM-DD`) de um instante no fuso pedido. */
 export function localDayKey(instant: number, timeZone: string): string {
   const formatter = cachedFormatter('en-CA', 'day-key', timeZone, {
     year: 'numeric',
@@ -291,12 +250,10 @@ export function localDayKey(instant: number, timeZone: string): string {
   return formatter.format(new Date(instant));
 }
 
-/** Hoje no fuso do usuário. */
 export function todayInZone(timeZone: string): string {
   return localDayKey(Date.now(), timeZone);
 }
 
-/** Janela do feed para a visão, em UTC ms (mês = no máximo 42 dias, como na 6.4). */
 export function periodWindow(
   view: CalendarViewId,
   day: string,
@@ -322,8 +279,6 @@ export function periodWindow(
         to: dayStartInZone(addDays(day, 31), timeZone),
       };
     case 'month': {
-      // A grade do mês tem seis semanas fixas (42 dias), mesmo no mês de 28 dias: a
-      // janela cobre as células vizinhas e nunca passa do teto de 62 dias (6.4).
       const firstOfMonth = `${day.slice(0, 7)}-01`;
       const start = startOfWeek(firstOfMonth, weekStartsOn);
       return {
@@ -334,7 +289,6 @@ export function periodWindow(
   }
 }
 
-/** Data de referência do período seguinte/anterior, na unidade da visão. */
 export function shiftPeriod(view: CalendarViewId, day: string, direction: 1 | -1): string {
   switch (view) {
     case 'day':
@@ -356,7 +310,6 @@ function shortDate(day: string, timeZone: string): string {
   }).format(new Date(dayStartInZone(day, timeZone)));
 }
 
-/** Data por extenso com o dia da semana, no fuso do usuário. */
 export function formatDayLong(day: string, timeZone: string): string {
   return cachedFormatter('pt-BR', 'long-day', timeZone, {
     weekday: 'long',
@@ -366,7 +319,6 @@ export function formatDayLong(day: string, timeZone: string): string {
   }).format(new Date(dayStartInZone(day, timeZone)));
 }
 
-/** Rótulo do período visível: mês por extenso, semana, dia ou página da agenda. */
 export function periodLabel(
   view: CalendarViewId,
   day: string,
@@ -392,14 +344,6 @@ export function periodLabel(
   }
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Evento: do formulário para o cliente, e do detalhe para o formulário
- *
- * O `EventDialog` fala `EventFormValues` e não conhece HTTP; a casca traduz para as entradas
- * do contrato (5.2). Dia inteiro manda datas inclusivas; com horário manda instantes UTC (2.2).
- * ---------------------------------------------------------------------------------------------- */
-
-/** Um novo evento começa às 9h e termina às 10h do dia clicado, no fuso do usuário. */
 export function createEventValues(
   date: string,
   timeZone: string,
@@ -424,10 +368,6 @@ export function createEventValues(
   };
 }
 
-/**
- * Valores do formulário para a ocorrência de `occurrence` (2.1). Campo nulo da exceção herda
- * da série; a exceção só sobrescreve o que ela realmente guardou.
- */
 export function eventValuesFromDetail(
   detail: EventDetail,
   occurrence: number | null,
@@ -464,11 +404,6 @@ export function eventValuesFromDetail(
   };
 }
 
-/**
- * Calendário que o "novo evento" abre escolhido (QA-3-05): o padrão das Configurações quando
- * ele ainda existe na lista; senão o primeiro gravável. Um `defaultCalendarId` de calendário
- * apagado não pode virar `404` no `POST /events`.
- */
 function preferredCalendarId(
   calendars: readonly CalendarSummary[],
   preferred: string | null,
@@ -479,7 +414,6 @@ function preferredCalendarId(
   return calendars.find((calendar) => calendar.isVisible)?.id ?? calendars[0]?.id ?? null;
 }
 
-/** `POST /events` (5.2): o calendário escolhido pela casca, o resto vem do formulário. */
 export function eventCreateInputFrom(
   values: EventFormValues,
   calendarId: string,
@@ -505,16 +439,6 @@ export function eventCreateInputFrom(
   };
 }
 
-/**
- * `PATCH /events/:id` (2.8 e 2.10). `scope` só vai em evento de série; `occurrence` só em
- * `this`/`following`. `page` indefinido significa "não mexe na nota" (a nota do servidor não
- * pôde ser lida), e nesse caso `pageId` fica de fora.
- *
- * Em `scope=this` a escrita é uma **exceção** (2.1), que não guarda calendário, nota,
- * lembretes nem regra: `calendarId`, `pageId`, `reminderMinutes` e `rrule` são campos da
- * série e o serviço responde `400` se aparecerem (`buildThisValues`). Note e lembretes
- * seguem pelas rotas dedicadas depois do `PATCH` (REV-2-01 e REV-2-17).
- */
 export function eventUpdateInputFrom(
   values: EventFormValues,
   baseRevision: number,
@@ -533,8 +457,6 @@ export function eventUpdateInputFrom(
     baseRevision,
     ...(scope === null ? {} : { scope }),
     ...(scope === null || scope === 'all' || occurrence === null ? {} : { occurrence }),
-    // Calendário (QA-3-05): campo da série, como `rrule`/`pageId` — a exceção de "só este"
-    // não guarda calendário e o serviço recusaria o envio (buildThisValues).
     ...(seriesFields && values.calendarId !== null ? { calendarId: values.calendarId } : {}),
     title: values.title,
     description: values.description,
@@ -543,7 +465,6 @@ export function eventUpdateInputFrom(
     ...when,
     timeZone: values.timeZone,
     travelMinutes: values.travelMinutes,
-    // Regra só muda na série inteira; em "só este" e "este e os próximos" o servidor manda.
     ...(scope === 'this' || scope === 'following' ? {} : { rrule: values.rrule }),
     ...(seriesFields
       ? {
@@ -554,18 +475,12 @@ export function eventUpdateInputFrom(
   };
 }
 
-/** Mesma lista de minutos (a ordem já vem da tela e do servidor, ambos ordenados). */
 function sameMinutes(left: readonly number[], right: readonly number[]): boolean {
   return left.length === right.length && left.every((minutes, index) => minutes === right[index]);
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Tipos das visões (ponto de encaixe da pista D)
- * ---------------------------------------------------------------------------------------------- */
-
 export interface CalendarViewProps {
   readonly view: CalendarViewId;
-  /** Data de referência, `AAAA-MM-DD` no fuso do usuário. */
   readonly date: string;
   readonly window: AgendaWindow;
   readonly weekStartsOn: number;
@@ -575,28 +490,12 @@ export interface CalendarViewProps {
   readonly hasMore: boolean;
   readonly onLoadMore: () => void;
   readonly onCreateEvent: (date: string) => void;
-  /** Rótulo do período, para o anúncio próprio das visões que já o fazem (7.6). */
   readonly periodLabel?: string | undefined;
-  /** Nomes dos calendários, para o nome acessível do evento (7.6). */
   readonly sourceLabels?: ReadonlyMap<string, string> | undefined;
-  /** Abrir a ocorrência (evento, tarefa, rotina ou lembrete). */
   readonly onOpen?: ((occurrence: AgendaOccurrence) => void) | undefined;
-  /** Abrir um dia na visão de dia (7.7: o toque no dia no celular). */
   readonly onOpenDay?: ((day: string) => void) | undefined;
-  /**
-   * Atalho para a visão de agenda acessível (7.6). A grade do FullCalendar não tem setas por
-   * célula nem `tabindex` nas células (spike P1); o atalho é o caminho de teclado declarado.
-   */
   readonly onShowAgenda?: (() => void) | undefined;
-  /**
-   * Arrastar e redimensionar (2.8 e 2.10). Só as visões de horário usam; a casca liga o
-   * gesto ao `useMoveEvent` e devolve o escopo aplicado para o toast.
-   */
   readonly onMove?: MoveHandler | undefined;
-  /**
-   * Tarefa solta na grade vinda do painel "Tarefas para agendar" (fase 6, 2.7): a casca abre o
-   * diálogo do bloco com a duração padrão. As visões só repassam o gesto ao adaptador.
-   */
   readonly onDropTask?: ((drop: ExternalDrop) => void) | undefined;
 }
 
@@ -608,10 +507,6 @@ export interface CalendarCreateRequest {
   readonly timeZone: string;
 }
 
-/**
- * Pedido de diálogo de evento: criação a partir de um dia da grade ou edição de uma ocorrência.
- * `day` é o dia do endereço (`?data=`), usado para achar a ocorrência de um link `?evento=`.
- */
 export type EventDialogRequest =
   | ({ readonly mode: 'create' } & CalendarCreateRequest)
   | {
@@ -627,23 +522,10 @@ const KIND_SOURCE: Readonly<Record<AgendaKind, AgendaSourceId>> = {
   routine: 'routines',
   reminder: 'reminders',
   habit: 'habits',
-  // Fase 5, I1: vencimento (recorrência, previsto ou fatura) é da fonte `finance`.
   bill: 'finance',
-  // Fase 6, I2: prazo e marco de projeto moram na fonte `projects` (2.7).
   project: 'projects',
 };
 
-/*
- * O anúncio do período é **de cada visão** (7.6): mês, semana, dia e agenda montam o próprio
- * `aria-live` com `calendar.views.announce`. A casca não anuncia de novo — o bloco que existia
- * aqui era inalcançável, porque o conjunto de visões que anunciam cobria todas (REV-2-16).
- */
-
-/* ------------------------------------------------------------------------------------------------
- * Estados da 7.5
- * ---------------------------------------------------------------------------------------------- */
-
-/** Esqueleto da grade: o resto da tela continua utilizável (7.5). */
 export function CalendarGridSkeleton({ label }: { label: string }) {
   return (
     <div
@@ -665,11 +547,6 @@ export function CalendarGridSkeleton({ label }: { label: string }) {
   );
 }
 
-/*
- * Encaixe das visões da pista D (7.3). O import é lazy para a casca não arrastar o
- * FullCalendar para o primeiro desenho. Semana e dia (D3) reaproveitam a mesma política de
- * gesto da casca (`onMove`) e só desenham: nenhuma chamada de API mora na visão.
- */
 const LazyMonthView = lazy(async () => {
   const module = await import('./views/month-view.tsx');
   return { default: module.MonthView };
@@ -818,11 +695,6 @@ export interface CalendarViewFrameProps extends Omit<CalendarViewProps, 'view'> 
   readonly onShowAgenda: () => void;
 }
 
-/**
- * Moldura da visão ativa: decide carregando, erro e truncado e delega o desenho do
- * período à visão (o vazio é de cada visão, 7.5). Exportada para o teste conferir os
- * estados sem montar o app todo.
- */
 export function CalendarViewFrame({
   view,
   views,
@@ -886,21 +758,11 @@ export function CalendarViewFrame({
   );
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Página do calendário
- * ---------------------------------------------------------------------------------------------- */
-
 const NO_CALENDARS: readonly CalendarSummary[] = [];
 const MOBILE_QUERY = '(max-width: 639px)';
 
-/**
- * Intervalo mínimo entre a sincronização automática do foco e a última rodada (contrato da
- * fase 3, 2.5): voltar para a janela várias vezes não pode virar rajada no Google. É diferente
- * da trava de 10 s do botão (`GOOGLE_LIMITS.manualSyncGapMs`), que é do servidor.
- */
 const FOCUS_SYNC_MIN_GAP_MS = 30_000;
 
-/** O que a decisão do foco precisa saber (contrato da fase 3, 2.5). */
 export interface FocusSyncInput {
   readonly connected: boolean;
   readonly syncing: boolean;
@@ -908,11 +770,6 @@ export interface FocusSyncInput {
   readonly now: number;
 }
 
-/**
- * Regra do foco da janela (2.5): só sincroniza conectado, sem rodada em andamento e com a
- * última sincronização mais velha que o intervalo mínimo. Função pura para o teste não
- * depender de relógio.
- */
 export function shouldSyncOnFocus({
   connected,
   syncing,
@@ -928,7 +785,6 @@ function isCalendarView(value: string | null): value is CalendarViewId {
   return value !== null && CALENDAR_VIEW_ORDER.some((id) => id === value);
 }
 
-/** Abaixo de 640 px a visão padrão é a agenda, não o mês (7.7). */
 function useNarrowLayout(): boolean {
   const [narrow, setNarrow] = useState(() => matchesMobile());
   useEffect(() => {
@@ -955,7 +811,6 @@ function matchesMobile(): boolean {
   );
 }
 
-/** Fuso do sistema (o navegador); sem `Intl` quebrado, cai no fuso do produto. */
 function systemTimeZoneOf(): string {
   try {
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -964,14 +819,6 @@ function systemTimeZoneOf(): string {
     return TIME_ZONE;
   }
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Diálogo de evento ligado à API (2.2, 2.8, 2.10, 2.13 e 5.2)
- *
- * O `EventDialog` é só formulário; aqui ficam as três portas de entrada (clique na grade,
- * clique no item, link `?evento=`) e as três saídas (criar, editar com escopo, apagar),
- * sempre pelos hooks de `apps/web/src/api`. Nenhum `fetch` solto nesta tela.
- * ---------------------------------------------------------------------------------------------- */
 
 function EventDialogLoading({ onClose }: { readonly onClose: () => void }) {
   const t = useT();
@@ -1021,7 +868,6 @@ function EventDialogError({ error, onRetry, onClose }: EventDialogErrorProps) {
 export interface EventDialogHostProps {
   readonly request: EventDialogRequest;
   readonly agendaWindow: AgendaWindow;
-  /** Itens do feed do período: resolvem a ocorrência de um link `?evento=` (2.14). */
   readonly items: readonly AgendaOccurrence[];
   readonly calendars: readonly CalendarSummary[];
   readonly defaultCalendarId: string | null;
@@ -1029,11 +875,6 @@ export interface EventDialogHostProps {
   readonly onClose: () => void;
 }
 
-/**
- * Diálogo de evento com a API real. Em edição ele carrega a série (e a exceção da ocorrência
- * em foco, quando há), salva com o escopo escolhido e, no `409`, oferece as duas saídas da 2.8.
- * Também é o dono do seletor de nota, que devolve a escolha ao formulário sem fechá-lo.
- */
 export function EventDialogHost({
   request,
   agendaWindow,
@@ -1060,7 +901,6 @@ export function EventDialogHost({
   const detailQuery = useEvent(eventId, { from: agendaWindow.from, to: agendaWindow.to });
   const [serverDetail, setServerDetail] = useState<EventDetail | null>(null);
   const [conflict, setConflict] = useState<EventDialogConflict | null>(null);
-  // Só remonta o formulário depois de "usar a do servidor" (2.8); não é revisão de escrita.
   const [formVersion, setFormVersion] = useState(0);
   const [pickerOpen, setPickerOpen] = useState(false);
   const lastSave = useRef<EventSaveInput | null>(null);
@@ -1073,13 +913,8 @@ export function EventDialogHost({
         ? detailQuery.data
         : undefined;
 
-  /* 7.4: a marca de espelhado sai do `origin` do evento; evento local não tem marca. */
   const mirror = detail === undefined ? null : googleMirrorOf(detail);
 
-  /**
-   * Ocorrência em foco: a do item clicado ou, num link `?evento=<id>&data=`, a que começa
-   * naquele dia — pelo feed, pela exceção movida ou pela primeira ocorrência da série.
-   */
   const occurrence = useMemo(() => {
     if (!editing || detail === undefined || detail.rrule === null) return null;
     if (request.occurrence !== null) return request.occurrence;
@@ -1099,10 +934,8 @@ export function EventDialogHost({
     return localDayKey(detail.startAt, detail.timeZone) === day ? detail.startAt : null;
   }, [detail, editing, items, request]);
 
-  // A nota do evento vem do servidor com id e sem título: o título é lido da página (2.13).
   const pageId = detail?.pageId ?? null;
   const pageQuery = usePage(pageId ?? '');
-  // Erro ao ler a página não pode desvincular a nota: monta o formulário, mas omite `pageId`.
   const pageResolved = pageId === null || pageQuery.data !== undefined;
   const pageReady = pageResolved || pageQuery.isError;
   const page: EventLinkedPage | null =
@@ -1129,11 +962,6 @@ export function EventDialogHost({
     onClose();
   };
 
-  /**
-   * Nota e lembretes de "só este" (2.11, 2.13 e REV-2-17). A exceção não guarda esses
-   * campos, então eles vão pelas rotas dedicadas, depois do `PATCH`: só o que mudou, para
-   * não escrever duas vezes o que já está no servidor. `undefined` = nada a fazer.
-   */
   const saveOccurrenceExtras = useCallback(
     (
       values: EventFormValues,
@@ -1181,8 +1009,6 @@ export function EventDialogHost({
             finishSaved(values.title, 'calendar.shell.eventSaved');
             return;
           }
-          // O evento já foi gravado: se a nota ou o lembrete falharem, a pessoa é avisada e o
-          // diálogo fecha — o que ficou para trás aparece ao reabrir o evento.
           void extras.then(
             () => {
               finishSaved(values.title, 'calendar.shell.eventSaved');
@@ -1211,8 +1037,6 @@ export function EventDialogHost({
   const submit = (input: EventSaveInput) => {
     lastSave.current = input;
     if (request.mode === 'create') {
-      // QA-3-05: o calendário vem do campo do diálogo; sem ele, o padrão das Configurações e,
-      // por último, o primeiro gravável — a ordem da fase 2 continua valendo como reserva.
       const calendarId =
         input.values.calendarId ?? preferredCalendarId(calendars, defaultCalendarId);
       if (calendarId === null) {
@@ -1241,7 +1065,6 @@ export function EventDialogHost({
     );
   };
 
-  /** "Manter a minha": reenvia o mesmo texto com a revisão que o servidor informou (2.8). */
   const keepMine = () => {
     const pending = lastSave.current;
     if (pending === null || conflict === null) return;
@@ -1254,7 +1077,6 @@ export function EventDialogHost({
     );
   };
 
-  /** "Usar a do servidor": descarta o texto local e relê a série (2.8). */
   const useServer = () => {
     if (detail === undefined || conflict === null) return;
     setConflict({ ...conflict, busy: 'server' });
@@ -1296,7 +1118,6 @@ export function EventDialogHost({
     );
   };
 
-  /** "Duplicar este" (4.3 e 5.2): a ocorrência em foco vira um evento único no mesmo horário. */
   const duplicateOnce = () => {
     if (detail === undefined) return;
     duplicateEvent.mutate(
@@ -1399,10 +1220,6 @@ export function EventDialogHost({
 }
 
 export interface CalendarPageProps {
-  /**
-   * Visões da pista D. O padrão já encaixa mês e agenda por import lazy; quem quiser
-   * trocar (D3 publicando semana e dia) passa a visão aqui, sem mudar a casca.
-   */
   readonly views?: Partial<CalendarViews>;
 }
 
@@ -1412,10 +1229,6 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
   const { toast } = useToast();
   const [params, setParams] = useSearchParams();
   const narrow = useNarrowLayout();
-  /*
-   * Fase 6, 2.7: pedido de bloco de tempo, vindo do painel (menu "Agendar bloco…") ou da
-   * tarefa solta na grade. Guarda a tarefa e a janela já presa à duração de 5–480 min.
-   */
   const [blockRequest, setBlockRequest] = useState<{
     readonly task: TaskSummary;
     readonly window: TaskBlockWindow;
@@ -1439,12 +1252,6 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
   const requestedDate = params.get('data');
   const requestedDay = isDayKey(requestedDate) ? requestedDate : null;
 
-  /*
-   * Hábitos na grade (fase 4, decisão 14, pergunta 1): fora da grade de mês/semana/dia por
-   * padrão, sempre na visão Agenda (lista) e na Agenda de hoje da Início. É preferência
-   * própria (`calendar.habitsInGrid`), não `hiddenSources`: esconder a fonte apagaria o
-   * hábito de todas as visões.
-   */
   const habitsInGrid = calendarSettings.habitsInGrid;
   const showHabits = view === 'agenda' || habitsInGrid;
 
@@ -1455,17 +1262,9 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
       ),
     [hiddenSources, showHabits],
   );
-  // Lista vazia de `sources` é "nenhuma", que o servidor recusa: sem fontes, o feed nem sai.
-  // Sem fonte escondida e com hábitos à vista, o padrão do servidor (todas) serve.
   const feedSources = hiddenSources.length === 0 && showHabits ? undefined : visibleSources;
   const feedEnabled = visibleSources.length > 0;
 
-  /*
-   * `?evento=<id>` sem `data` (2.14 e REV-2-15): o `SearchHit` não carrega data, então a casca
-   * resolve a **próxima ocorrência a partir de hoje** — a janela de 31 dias da agenda, dentro
-   * do teto de 62 dias (6.4). É o que faz a paleta abrir o dia certo (e a grade atrás do
-   * diálogo) em vez da série com a janela de hoje. Só sai quando o link pede.
-   */
   const linkedWithoutDay = linkedEventId !== null && requestedDay === null;
   const nextOccurrenceWindow = useMemo<AgendaWindow>(
     () => ({
@@ -1511,15 +1310,10 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
     [calendars],
   );
 
-  /*
-   * Fase 6, 7.7: as tarefas abertas do painel "Tarefas para agendar". A consulta é pessoal,
-   * como a fonte `tasks` do calendário (2.4); o painel filtra as abertas de primeiro nível.
-   */
   const tasksQuery = useTasks({ view: 'all', limit: AGENDA_PAGE_SIZE });
   const scheduleTasks = useMemo(() => selectTaskItems(tasksQuery.data), [tasksQuery.data]);
   const createTimeBlock = useCreateTimeBlock();
 
-  // Fontes escondidas saem na hora, mesmo antes de o feed da janela nova chegar.
   const items = useMemo(
     () =>
       selectAgendaItems(feed.data).filter((occurrence) => {
@@ -1530,12 +1324,6 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
     [feed.data, visibleSources, hiddenCalendarIds],
   );
 
-  /*
-   * `?evento=<id>&data=<dia>` (2.14): o link da notificação e da busca abre o diálogo no dia
-   * certo. O pedido é derivado do endereço e do feed — sem efeito e sem estado paralelo;
-   * quando o feed chega, a ocorrência daquele dia é resolvida. Sem `data`, `date` já é o dia
-   * da próxima ocorrência resolvida acima (REV-2-15).
-   */
   const linkedRequest = useMemo<EventDialogRequest | null>(() => {
     if (linkedEventId === null) return null;
     if (feedEnabled && feed.isPending) return null;
@@ -1571,17 +1359,11 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
   const patchSettings = usePatchSettings();
   const busyCalendarId = updateCalendar.isPending ? updateCalendar.variables.id : null;
 
-  /*
-   * Google Calendar (fase 3, 7.4 e 7.5). O status vem do servidor e não tem token; o botão
-   * "sincronizar agora" e o foco da janela chamam `POST …/sync`, e o hook invalida
-   * `['google']`, `['agenda']` e `['events']` — a grade e o status mudam sem recarregar (I18).
-   */
   const googleStatus = useGoogleStatus();
   const syncGoogle = useSyncNow();
   const googleData = googleStatus.data;
   const googleConnected = googleData?.status === 'connected';
   const lastSyncAt = googleData?.lastSyncAt ?? null;
-  // REV-3-10 e 2.6: a barra lateral conta os conflitos resolvidos com o título do evento.
   const googleConflicts = useGoogleConflictItems(20, googleConnected);
 
   const syncNow = useCallback(() => {
@@ -1593,11 +1375,6 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
     });
   }, [notifyError, syncGoogle, t]);
 
-  /*
-   * Ao voltar o foco (ou a aba), o app sincroniza sozinho — mas só quando o contrato deixa
-   * (2.5): a conta precisa estar conectada e a última rodada precisa ter mais de 30 s. A
-   * checagem é feita na hora do evento, não no render, para o `Date.now()` valer de verdade.
-   */
   useEffect(() => {
     if (!googleConnected) return;
     const maybeSync = () => {
@@ -1622,7 +1399,6 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
     };
   }, [googleConnected, lastSyncAt, syncGoogle.isPending, syncNow]);
 
-  // Sem conta (ou desconectada) a barra lateral fica só local, como na fase 2 (7.4).
   const googleSidebar: CalendarGoogleSidebar | null =
     googleData === undefined || googleData.status === 'disconnected'
       ? null
@@ -1678,7 +1454,6 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
     [hiddenSources, notifyError, patchSettings, t],
   );
 
-  /** "Hábitos" na barra lateral liga a fonte **na grade**, sem mexer em `hiddenSources`. */
   const toggleHabitsInGrid = useCallback(() => {
     patchSettings.mutate(
       { calendar: { habitsInGrid: !habitsInGrid } },
@@ -1690,10 +1465,6 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
     );
   }, [habitsInGrid, notifyError, patchSettings, t]);
 
-  /*
-   * Fase 6, 2.7: o menu do painel abre o diálogo com o dia escolhido às 09:00; a tarefa solta
-   * na grade abre no horário do gesto. Os dois caminhos passam pela mesma janela de 5–480 min.
-   */
   const openBlock = useCallback(
     (task: TaskSummary) => {
       setBlockRequest({ task, window: blockWindowFromMenu(task, date, timeZone) });
@@ -1730,7 +1501,6 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
             });
           },
           onError: (error) => {
-            // O diálogo continua aberto com os valores preenchidos para tentar de novo.
             notifyError(error, t('projetosCalendario.block.failed'));
           },
         },
@@ -1779,11 +1549,6 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
 
   const navigate = useNavigate();
 
-  /*
-   * Diálogo de evento: criação a partir de um dia da grade, edição de uma ocorrência ou o
-   * link `?evento=<id>&data=` das notificações e da busca (2.14). Um estado só para as três
-   * portas de entrada; o host do diálogo cuida da API.
-   */
   const [eventDialog, setEventDialog] = useState<EventDialogRequest | null>(null);
   /*
    * Foco de volta ao item que abriu o diálogo (7.6 e QA-2-11). O Radix restaura o foco sozinho
@@ -1799,7 +1564,6 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
 
   const closeEventDialog = useCallback(() => {
     setEventDialog(null);
-    // Fechar o diálogo tira o `?evento=` para o link não reabrir no próximo render.
     setParams(
       (current) => {
         if (!current.has('evento')) return current;
@@ -1819,10 +1583,8 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
     [rememberOpener, timeZone],
   );
 
-  // O diálogo manual (clique/atalho) manda; sem ele, o do link `?evento=` responde.
   const activeDialog = eventDialog ?? linkedRequest;
 
-  // Fechado o diálogo (Escape, botão, salvar), o foco volta a quem o abriu.
   useEffect(() => {
     if (activeDialog !== null) return;
     const target = openerRef.current;
@@ -1831,18 +1593,11 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
     if (target.isConnected) target.focus();
   }, [activeDialog]);
 
-  /** Nomes dos calendários para o nome acessível do evento (7.6). */
   const sourceLabels = useMemo(
     () => new Map(calendars.map((calendar) => [calendar.id, calendar.name])),
     [calendars],
   );
 
-  /**
-   * Destinos da 2.14: o destino interno que o servidor montou em `meta.link` manda — lembrete
-   * avulso abre o cartão de lembretes da Início (`/?lembrete=<id>`) e o de nota abre a nota no
-   * bloco (QA-2-08). Sem ele: evento abre o diálogo de edição (7.3); tarefa e rotina abrem na
-   * aba delas com o id no endereço.
-   */
   const openOccurrence = useCallback(
     (occurrence: AgendaOccurrence) => {
       const fromServer = internalOccurrenceLink(occurrence);
@@ -1862,8 +1617,6 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
           });
           return;
         case 'task':
-          // Fase 6, 2.10: a tarefa mora na visão "Tarefas" de Projetos; o router redireciona o
-          // endereço antigo, mas o link novo já nasce certo.
           void navigate(`/projetos/tarefas?tarefa=${encodeURIComponent(occurrence.id)}`);
           return;
         case 'routine':
@@ -1871,12 +1624,9 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
             `/calendario/rotinas?rotina=${encodeURIComponent(occurrence.id)}&dia=${day}`,
           );
           return;
-        // Fase 4 (I1, QA-4-02): o hábito da agenda abre o detalhe, como na Início. O provedor
-        // não monta `meta.link`, então o destino é o id do próprio hábito.
         case 'habit':
           void navigate(`/metas/habitos/${encodeURIComponent(occurrence.id)}`);
           return;
-        // Fase 6, I2: prazo e marco abrem o detalhe do projeto; o marco rola até ele (2.7).
         case 'project': {
           const projectId = occurrence.meta.projectId ?? occurrence.id;
           const milestoneId = occurrence.meta.milestoneId;
@@ -1884,8 +1634,6 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
           void navigate(`/projetos/${encodeURIComponent(projectId)}${hash}`);
           return;
         }
-        // Fase 5 (I1, QA-5-03): o vencimento da grade abre o mesmo destino que a linha da
-        // Agenda (`billDestination`): a fatura no cartão e no mês, a recorrência ou a conta.
         case 'bill': {
           const destination = billDestination(occurrence);
           if (destination !== null) void navigate(destination);
@@ -1911,12 +1659,6 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
     [updateSearch],
   );
 
-  /*
-   * Arrastar e redimensionar (2.8 e 2.10). O feed não carrega `revision`, então cada gesto
-   * relê a série antes de escrever: é essa leitura que também diz se a ocorrência é de uma
-   * série e, portanto, se o escopo é **"só este"** (decisão 11 do dono, pergunta 8). O
-   * retorno conta ao hook o escopo aplicado e como desfazer.
-   */
   const queryClient = useQueryClient();
   const moveEvent = useMoveEvent();
   const refetchFeed = feed.refetch;
@@ -1940,7 +1682,6 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
 
       const series = detail.rrule !== null;
       const scope = series ? 'this' : 'all';
-      // Dia inteiro anda por datas (`AAAA-MM-DD` inclusivas); com hora, por instantes (2.2).
       const inputFor = (baseRevision: number, start: number, end: number): EventMoveInput =>
         request.allDay
           ? {
@@ -1967,7 +1708,6 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
           window: agendaWindow,
         });
       } catch (error) {
-        // 2.8: o gesto é descartado e a janela volta ao que o servidor tem.
         if (isEventConflict(error)) {
           void refetchFeed();
           return { status: 'conflict' };
@@ -1975,9 +1715,6 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
         return { status: 'failed', error };
       }
 
-      // QA-2-15: desfazer pelo histórico. O retrato da ocorrência devolve o estado anterior
-      // exato — sem a exceção criada pelo gesto — em vez de gravar uma segunda mudança que
-      // deixaria um `override` idêntico à série prendendo aquela data no "todos".
       const activityId = written.activityId ?? null;
       return {
         status: 'moved',
@@ -1989,7 +1726,6 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
             await refetchFeed();
             return;
           }
-          // Servidor antigo, sem `activityId` na escrita: a segunda escrita é o caminho.
           const fresh = await readEvent();
           await moveEvent.mutateAsync({
             id: occurrence.id,
@@ -2004,8 +1740,6 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
 
   const [drawerOpen, setDrawerOpen] = useState(false);
 
-  // Atalhos da 7.6 fora de campos de texto: PageUp/PageDown andam o período, M/S/D/A
-  // trocam a visão, T volta para hoje e N abre o novo evento.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.repeat) return;
@@ -2017,7 +1751,6 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
           return;
         }
       }
-      // Com um diálogo aberto (evento ou gaveta da barra lateral), as teclas são dele.
       if (activeDialog !== null || drawerOpen) return;
       if (event.key === 'PageUp') {
         event.preventDefault();
@@ -2136,8 +1869,6 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
         setCalendarToDelete(null);
       },
       onError: (error) => {
-        // `409` quando o calendário ainda tem evento (4.2): a mensagem do servidor já diz a
-        // contagem, e nada é apagado.
         notifyError(error, t('calendar.shell.calendarDeleteFailed'));
         setCalendarToDelete(null);
       },
@@ -2351,14 +2082,8 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
   );
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Área: cabeçalho, abas e telas filhas
- * ---------------------------------------------------------------------------------------------- */
-
 const AREA_TABS = [
   { to: '/calendario', labelKey: 'calendar.shell.tabCalendar', end: true },
-  // Fase 6, 2.10: Tarefas saiu do calendário e mora em Projetos; a aba aponta para a rota nova
-  // (o endereço antigo só redireciona no router).
   { to: '/projetos/tarefas', labelKey: 'calendar.shell.tabTasks', end: false },
   { to: '/calendario/rotinas', labelKey: 'calendar.shell.tabRoutines', end: false },
 ] as const satisfies readonly { to: string; labelKey: MessageKey; end: boolean }[];
@@ -2368,7 +2093,6 @@ const tabClass =
   'transition-[color,border-color] duration-(--dur-1) ease-soft hover:text-ink ' +
   'aria-[current=page]:border-action aria-[current=page]:text-ink max-sm:h-11';
 
-/** Casca da área de Calendário: atmosfera azul, cabeçalho e abas (7.1 e 7.4). */
 export function CalendarArea() {
   const t = useT();
   useDocumentTitle(t('nav.areas.calendar'));
@@ -2394,7 +2118,6 @@ export function CalendarArea() {
         </ul>
       </nav>
 
-      {/* O bloco lazy de `/calendario/*` cobre as três abas; a tela filha pode ser lazy. */}
       <Suspense fallback={<LoadingArea />}>{<Outlet />}</Suspense>
     </div>
   );

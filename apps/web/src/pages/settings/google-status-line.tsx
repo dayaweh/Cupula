@@ -5,26 +5,10 @@ import { Badge, Spinner } from '@cupula/ui';
 import { useState, type ReactNode } from 'react';
 import type { GoogleConflictView } from '../../api/google-hooks.ts';
 
-/*
- * Linha de status da sincronização com o Google (contrato da fase 3, seções 7.2, 7.3 e 7.5).
- *
- * Tudo o que muda sozinho depois de "sincronizar agora" aparece aqui, dentro de um
- * `aria-live="polite"`: quem usa leitor de tela ouve "Última sincronização há 2 minutos" ou
- * "Falha ao sincronizar: o Google pediu para esperar um pouco" sem recarregar a página (I18).
- *
- * O código de erro é fechado (`GOOGLE_ERROR_CODES`, 5.2) e vira texto daqui; a mensagem crua
- * do Google nunca chega a esta tela. O texto relativo tem `title` com a data absoluta, como o
- * calendário já faz com os itens do feed.
- */
-
 const MINUTE_MS = 60 * 1_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
 
-/**
- * Código fechado → chave de tradução. Um `switch` explícito (em vez de `Record`) mantém o
- * compilador conferindo os treze códigos e evita afirmar o tipo de um texto que veio da API.
- */
 export function googleErrorLabelKey(code: string): MessageKey {
   switch (code) {
     case 'not_configured':
@@ -58,7 +42,6 @@ export function googleErrorLabelKey(code: string): MessageKey {
   }
 }
 
-/** Idade em texto curto: "agora mesmo", "há 2 minutos", "há 3 horas", "há 2 dias". */
 function ageLabel(at: number, now: number, t: Translate): string {
   const elapsed = Math.max(0, now - at);
   if (elapsed < MINUTE_MS) return t('settings.integrations.status.justNow');
@@ -79,40 +62,23 @@ function ageLabel(at: number, now: number, t: Translate): string {
 
 export interface GoogleStatusLineProps {
   readonly status: GoogleStatus;
-  /** Uma rodada manual ou do polling está em andamento. */
   readonly syncing: boolean;
-  /** Relógio dos testes; em produção, o do navegador. */
   readonly now?: number;
-  /**
-   * Conflitos resolvidos (2.6 e REV-3-10), já com o título do evento. Ausente ou vazia, a
-   * linha fica exatamente como era na fase 2.
-   */
   readonly conflicts?: readonly GoogleConflictView[] | undefined;
 }
 
-/** Quantos itens da lista curta aparecem sem abrir uma tela de histórico (2.6). */
 const CONFLICT_LIST_LIMIT = 10;
 
 export interface GoogleConflictsProps {
   readonly items: readonly GoogleConflictView[];
-  /** Relógio dos testes; em produção, o do navegador. */
   readonly now?: number | undefined;
 }
 
-/**
- * Resultado dos conflitos de sincronização (2.6 e REV-3-10): a contagem das últimas 24 h ao
- * lado do status e, num `<details>` nativo (teclado de graça), a lista curta com **título do
- * evento, quem venceu e quando**. Nada de resolver à mão: o motor já decidiu; aqui só se conta.
- *
- * Sem conflito nas últimas 24 h, não aparece nada — a tela não ganha um "0" permanente.
- */
 export function GoogleConflicts({ items, now }: GoogleConflictsProps) {
   const t = useT();
   const [renderedAt] = useState(() => Date.now());
   const clock = now ?? renderedAt;
   const recent = items.filter((item) => {
-    // Relógio do navegador × relógio do servidor: um `resolvedAt` no futuro por alguns
-    // segundos continua sendo "das últimas 24 h"; o que fica de fora é o mais antigo.
     const age = clock - item.resolvedAt;
     return age < DAY_MS;
   });
@@ -161,7 +127,6 @@ export function GoogleConflicts({ items, now }: GoogleConflictsProps) {
 
 export function GoogleStatusLine({ status, syncing, now, conflicts }: GoogleStatusLineProps) {
   const t = useT();
-  // O relógio é lido uma vez por montagem: o `aria-live` não recalcula a cada tecla digitada.
   const [renderedAt] = useState(() => Date.now());
   const clock = now ?? renderedAt;
 

@@ -3,15 +3,6 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { GoogleMirrorMark, googleMirrorOf } from './google-mirror-mark.tsx';
 
-/*
- * Marca de evento espelhado do Google (contrato da fase 3, seções 7.2, 7.4 e 7.5).
- *
- * Três coisas estão em teste: a nuvem nunca aparece sozinha (o texto é o indício, como a fase
- * 2 exigia para a cor), o nome acessível é um só, e a entrada é a origem — o `meta.origin` do
- * feed e o `origin` do evento. Item local não desenha marca nenhuma.
- */
-
-/** Item do feed como o provedor de eventos devolve (5.2): só ele preenche `meta.origin`. */
 function feedItem(origin: 'local' | 'google' | undefined): AgendaOccurrence {
   return {
     kind: 'event',
@@ -70,7 +61,6 @@ describe('marca de espelhado', () => {
   it('não repete o texto no leitor de tela', () => {
     render(<GoogleMirrorMark origin="google" />);
 
-    // O `bdi` é o indício visível; o nome acessível vem do `aria-label` do conjunto.
     expect(screen.getByRole('img', { name: 'do Google' }).querySelector('bdi')).toHaveAttribute(
       'aria-hidden',
       'true',
@@ -105,7 +95,6 @@ describe('marca de espelhado', () => {
         externalUpdatedAt: 30,
       }),
     ).toEqual({ kind: 'event', updatedAt: 30 });
-    // `googleRecurringEventId: null` é evento único; `externalUpdatedAt` nulo cai no local.
     expect(
       googleMirrorOf({
         origin: 'google',

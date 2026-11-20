@@ -31,21 +31,10 @@ import {
 } from '../../api/projects-hooks.ts';
 import { formatDetailDay, isValidDetailDay } from './detail-format.ts';
 
-/**
- * Marcos do projeto (contrato da fase 6, seções 2.6 e 7.4).
- *
- * O marco é nome + data, sem "concluído" próprio: quem diz se o trabalho acabou são as
- * tarefas. A lista sai por data crescente. Apagar não apaga tarefa — elas voltam para "Sem
- * marco" —, então o diálogo diz quantas serão movidas antes de confirmar.
- *
- * Toda escrita é de `editor`/`owner`; o leitor vê só a lista.
- */
-
 export interface DetailMilestonesProps {
   readonly projectId: string;
   readonly projectName: string;
   readonly milestones: readonly ProjectMilestone[];
-  /** Tarefas de primeiro nível por marco, para a contagem do diálogo de exclusão. */
   readonly taskCounts: ReadonlyMap<string, number>;
   readonly canEdit: boolean;
 }

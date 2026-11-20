@@ -2,15 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ValidationError } from '../errors.ts';
 import { assertBlockWindow, blockEnd, blockOccurrenceOf, type ProjectBlockTask } from './blocks.ts';
 
-/**
- * Bloco de tempo de tarefa (contrato da fase 6, seção 2.7).
- *
- * O bloco é evento **local** ligado à tarefa: horário no mesmo dia local, duração de 5 a
- * 480 minutos e nada de recorrência, dia inteiro ou calendário-espelho.
- */
-
 const TZ = 'America/Sao_Paulo';
-/** 19/11/2026 14:00 em São Paulo (UTC−3) = 17:00 UTC. */
 const START_14 = Date.UTC(2026, 10, 19, 17, 0);
 
 describe('fim do bloco a partir da duração', () => {
@@ -20,7 +12,7 @@ describe('fim do bloco a partir da duração', () => {
   });
 
   it('atravessa a meia-noite quando a duração passa do fim do dia', () => {
-    const late = Date.UTC(2026, 10, 20, 2, 30); // 23:30 de 19/11 em São Paulo
+    const late = Date.UTC(2026, 10, 20, 2, 30);
     expect(blockEnd(late, 60)).toBe(Date.UTC(2026, 10, 20, 3, 30));
   });
 });
@@ -54,7 +46,7 @@ describe('janela do bloco', () => {
   });
 
   it('recusa bloco que termina em outro dia local', () => {
-    const late = Date.UTC(2026, 10, 20, 2, 30); // 23:30 de 19/11
+    const late = Date.UTC(2026, 10, 20, 2, 30);
     expect(() => {
       assertBlockWindow(late, blockEnd(late, 60), TZ);
     }).toThrow(ValidationError);

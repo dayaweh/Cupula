@@ -27,15 +27,6 @@ import { cleanup, openVault, rawHandle } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
 import type { Services } from './index.ts';
 
-/**
- * Nota de projeto (contrato da fase 6, seções 2.2, 2.4, 4.5, 6.2, 6.3 e 9.2 B4): o acesso por
- * papel da cúpula atravessa página, conteúdo, versões, links, anexos, capa, tags, exportação,
- * lixeira e purga. O usuário sintético vive no mesmo banco, sem sessão de navegador (2.1).
- *
- * A nota é criada como página pessoal e ligada por `UPDATE pages SET cupola_id`, o mesmo efeito
- * do vínculo do projeto (B3, 2.2): `pages.user_id` continua o dono dos dados.
- */
-
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
   'base64',
@@ -83,7 +74,6 @@ function docWithLinks(...targets: readonly string[]): EditorDoc {
   });
 }
 
-/** Usuário sintético no mesmo banco, sem sessão de navegador (2.1 e 6.7). */
 function syntheticUser(displayName: string): string {
   const id = newId();
   const now = env.clock.now();
@@ -123,7 +113,6 @@ function seedCupola(name: string): string {
     })
     .run();
   addMember(ctx.userId, 'owner', id);
-  // Os seis status padrão, como a criação da cúpula faz (2.3): o projeto semeado precisa de um.
   DEFAULT_PROJECT_STATUSES.forEach((status, position) => {
     handle.db
       .insert(projectStatuses)
@@ -144,7 +133,6 @@ function seedCupola(name: string): string {
   return id;
 }
 
-/** Cria a página pessoal com o serviço e a converte em nota de cúpula pelo banco. */
 function createNote(title: string, cupola = cupolaId, userId = ctx.userId): string {
   const ownerCtx = userId === ctx.userId ? ctx : userCtx(userId, 'req-nota', env.clock.now);
   const page = services.pages.create(ownerCtx, { title, doc: docWithText('versão inicial') });
@@ -303,7 +291,6 @@ describe('não-membro e membro removido recebem 404 (item 3)', () => {
     );
     expect(() => services.pages.attached(outsiderCtx, note.id)).toThrow(NotFoundError);
 
-    // Membro removido perde o acesso, mas a nota continua na cúpula para os demais.
     const removed = syntheticUser('Removido');
     addMember(removed, 'editor');
     const removedCtx = userCtx(removed, 'req-removido', env.clock.now);
@@ -322,7 +309,6 @@ describe('lixeira, restauração e purga são do owner (item 4)', () => {
   it('editor não apaga nem restaura; owner apaga, restaura e purga', async () => {
     expect(() => services.pages.trash(editorCtx, note.id)).toThrow(ForbiddenError);
     expect(services.pages.trash(ctx, note.id)).toEqual({ trashed: 1 });
-    // Na lixeira a leitura viva responde 404 para todo mundo, inclusive para o viewer.
     expect(() => services.pages.get(viewerCtx, note.id)).toThrow(NotFoundError);
     expect(() => services.pages.restore(editorCtx, note.id)).toThrow(ForbiddenError);
     expect(services.pages.restore(ctx, note.id).id).toBe(note.id);
@@ -334,7 +320,6 @@ describe('lixeira, restauração e purga são do owner (item 4)', () => {
   });
 
   it('o dono da cúpula apaga a nota mesmo quando o dono dos dados é outro membro', async () => {
-    // A nota nasce do editor (dono dos dados), mas quem manda na lixeira é o `owner` (2.2).
     const editorNote = services.pages.create(editorCtx, {
       title: 'Nota do editor',
       doc: docWithText('conteúdo do editor'),
@@ -381,7 +366,6 @@ describe('linhas filhas ficam no dono dos dados (item 5)', () => {
     const activity = services.activity.list(editorCtx, { ...LIST, entityType: 'page' }).items;
     expect(activity.some((entry) => entry.summary === 'Nota editada')).toBe(true);
 
-    // O índice de busca fica com o dono dos dados (6.3): o editor não acha a nota alheia.
     services.pages.update(editorCtx, note.id, { title: 'Reforma confidencial' });
     const ownerHits = services.search
       .query(ctx, { q: 'reforma confidencial', limit: 10 })
@@ -418,7 +402,6 @@ describe('arquivo enviado com pageId fica no dono dos dados (item 6)', () => {
 
 describe('listas pessoais não mostram nota de cúpula (item 7)', () => {
   it('árvore, favoritos, recentes, caixa, lixeira e grafo filtram a nota', () => {
-    // Metadados pessoais semeados direto: a própria API os recusa em nota de cúpula (item 8).
     handle.db
       .update(pages)
       .set({ isFavorite: true, inboxedAt: env.clock.now() })
@@ -465,7 +448,6 @@ describe('link-targets e backlinks só dentro da mesma cúpula (item 9)', () => 
   it('o [[ ]] de nota de cúpula não atravessa para a árvore pessoal nem para outra cúpula', () => {
     const cupolaB = seedCupola('Família');
     const targetA = createNote('Reforma etapa um');
-    // Nota da outra cúpula com o mesmo título da nota da cúpula A.
     createNote('Reforma etapa um', cupolaB);
     const personal = services.pages.create(ctx, { title: 'Pessoal' });
 
@@ -476,7 +458,6 @@ describe('link-targets e backlinks só dentro da mesma cúpula (item 9)', () => 
     const backlinks = services.pageLinks.backlinks(viewerCtx, targetA, { limit: 20 });
     expect(backlinks.items.map((item) => item.pageId)).toEqual([note.id]);
 
-    // O autocomplete da cúpula acha a nota da cúpula; o pessoal acha só a página pessoal.
     const inCupola = services.pageLinks.linkTargets(editorCtx, 'reforma etapa', cupolaId);
     expect(inCupola.items.map((item) => item.id)).toContain(targetA);
     expect(inCupola.items).toHaveLength(1);
@@ -486,7 +467,6 @@ describe('link-targets e backlinks só dentro da mesma cúpula (item 9)', () => 
       NotFoundError,
     );
 
-    // A página pessoal não é alvo do [[ ]] da nota de cúpula: fica pendente e sem backlink.
     services.pages.saveContent(editorCtx, note.id, {
       baseRevision: 2,
       doc: docWithLinks('Pessoal'),
@@ -495,7 +475,6 @@ describe('link-targets e backlinks só dentro da mesma cúpula (item 9)', () => 
     expect(outgoing.items).toMatchObject([{ pending: true, targetId: null }]);
     expect(services.pageLinks.backlinks(ctx, personal.id, { limit: 20 }).items).toEqual([]);
 
-    // Vínculo entre notas da mesma cúpula funciona nos dois sentidos.
     const outgoingA = services.pageLinks.outgoing(editorCtx, note.id, { limit: 20 });
     expect(outgoingA.items).toHaveLength(1);
   });
@@ -660,7 +639,6 @@ describe('tag de página de cúpula segue o papel (item 14)', () => {
       services.tags.listTaggings(outsiderCtx, { entityType: 'page', entityId: note.id }),
     ).toThrow(NotFoundError);
 
-    // A tag usada é a do dono dos dados: a tag pessoal do editor não entra na nota.
     const editorTag = services.tags.create(editorCtx, { name: 'Do editor' });
     expect(() =>
       services.tags.setTaggings(editorCtx, {

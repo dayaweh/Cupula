@@ -60,17 +60,6 @@ import { useErrorToast } from '../../api/feedback.ts';
 import { projectsKeys } from '../../api/projects-hooks.ts';
 import { DETAIL_PRIORITY_KEY, DETAIL_PRIORITY_ORDER, formatDetailDay } from './detail-format.ts';
 
-/**
- * Tarefas do detalhe do projeto (contrato da fase 6, seções 2.4, 2.6 e 7.4).
- *
- * A lista vem do servidor já agrupada por marco, na ordem de `position`, com "Sem marco" no
- * fim. Aqui só se desenha: criar, concluir, editar e apagar usam as rotas de tarefa; arrastar
- * e o menu "Mover para marco…" usam `POST /tasks/:id/move`, com `milestoneId` quando o grupo
- * muda. O menu é o caminho de teclado e de leitor de tela; o arrastar é um atalho.
- *
- * Toda escrita é de `editor`/`owner`; o `viewer` vê a lista sem controles (2.4).
- */
-
 export interface DetailTasksProps {
   readonly projectId: string;
   readonly projectName: string;
@@ -154,7 +143,6 @@ export function DetailTasks({
     if (task === undefined) return;
     const target = index + offset;
     if (target < 0 || target >= group.tasks.length) return;
-    // Subir: antes do anterior; descer: antes do próximo do próximo (ou no fim).
     const beforeId =
       offset < 0 ? (group.tasks[target]?.id ?? null) : (group.tasks[index + 2]?.id ?? null);
     moveTask({
@@ -809,7 +797,6 @@ interface TaskMoveDialogProps {
   readonly onChoose: (task: TaskSummary, milestone: ProjectMilestone | null) => void;
 }
 
-/** "Mover para marco…": o caminho de teclado e de leitor de tela para trocar de grupo (2.6). */
 function TaskMoveDialog({ open, task, milestones, onOpenChange, onChoose }: TaskMoveDialogProps) {
   const t = useT();
   return (

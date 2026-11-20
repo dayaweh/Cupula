@@ -27,7 +27,6 @@ import {
 } from '../api/hooks.ts';
 import { LoadError, LoadingRows } from './query-state.tsx';
 
-/** Linha de um lembrete pendente; `highlighted` marca o que o `link` do servidor pediu. */
 function ReminderRow({
   reminder,
   now,
@@ -185,7 +184,6 @@ function ReminderForm() {
           }}
         />
       </Field>
-      {/* O espaçador alinha o botão com os campos, que têm rótulo em cima. */}
       <div className="grid gap-1.5">
         <span aria-hidden="true" className="text-md max-sm:hidden">
           &nbsp;
@@ -198,25 +196,18 @@ function ReminderForm() {
   );
 }
 
-/** Lembretes pendentes na Tela Inicial: listar, criar, concluir e excluir. */
 export function RemindersCard() {
   const t = useT();
   const [params] = useSearchParams();
   const reminders = useReminders();
-  // `/?lembrete=<id>` é o destino que o servidor monta no feed e na notificação (2.14/QA-2-08).
   const linkedReminderId = params.get('lembrete');
   const actions = useRef(new Map<string, HTMLButtonElement>());
   const focusedLinkedId = useRef<string | null>(null);
-  // O "agora" é fixado na montagem: a tela não muda sozinha enquanto a pessoa lê.
   const [now] = useState(() => Date.now());
   const open = (reminders.data?.pages.flatMap((page) => page.items) ?? [])
     .filter((reminder) => reminder.status === 'pending' || reminder.status === 'fired')
     .sort((a, b) => a.dueAt - b.dueAt);
 
-  /*
-   * O lembrete pedido pode estar numa página seguinte (a lista vem em páginas de 20): carrega
-   * enquanto não achar e houver mais. Depois de achado, o efeito de foco abaixo cuida do resto.
-   */
   useEffect(() => {
     if (linkedReminderId === null) return;
     if (open.some((reminder) => reminder.id === linkedReminderId)) return;
@@ -224,7 +215,6 @@ export function RemindersCard() {
     void reminders.fetchNextPage();
   }, [linkedReminderId, open, reminders]);
 
-  // Abre o lembrete: rola até a linha, realça e leva o foco ao botão de concluir.
   useEffect(() => {
     if (linkedReminderId === null || focusedLinkedId.current === linkedReminderId) return;
     const action = actions.current.get(linkedReminderId);
@@ -234,11 +224,6 @@ export function RemindersCard() {
     action.focus();
   }, [linkedReminderId, open]);
 
-  /*
-   * A lista vem em páginas de 20. Enquanto houver página seguinte, o total do
-   * cartão é um piso ("20+ pendentes"), nunca um número menor que o real; ao
-   * carregar tudo pelo "Ver mais", o total exato aparece.
-   */
   const countLabel = reminders.hasNextPage
     ? t('reminders.countMore', { count: open.length })
     : t('reminders.count', { count: open.length });

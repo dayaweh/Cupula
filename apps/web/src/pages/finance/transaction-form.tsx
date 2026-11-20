@@ -64,22 +64,8 @@ import { formatBrlInput, parseBrl } from './money-input.ts';
 import { TransactionScopeDialog } from './transaction-scope-dialog.tsx';
 import { TransactionTags } from './transaction-tags.tsx';
 
-/**
- * Lançamento rápido e edição de lançamento (contrato da fase 5, seções 2.3, 2.4 e 7.2).
- *
- * O formulário abre pelo valor: teclado numérico no celular (`inputMode="decimal"`), tipo em
- * três botões, conta e categoria lembradas do último uso, data de hoje. Em **mais opções**
- * ficam forma de pagamento, nota, tags, anexos, parcelas (só no cartão) e a nota ligada (I4).
- *
- * Salvar **mantém o formulário aberto** para o próximo lançamento — é o fluxo de lançar a
- * fatura inteira. O valor é digitado em reais e convertido pelo `parseBrl` único (2.1); texto
- * inválido é recusado na tela, sem chamada à API. Na edição, parcela pergunta o escopo (só
- * esta ou esta e as próximas, 2.4) antes de gravar.
- */
-
 export interface TransactionFormProps {
   readonly open: boolean;
-  /** Lançamento em edição; `null` cria um novo. */
   readonly transaction: FinanceTransaction | null;
   readonly onOpenChange: (open: boolean) => void;
 }
@@ -109,14 +95,6 @@ interface DraftErrors {
   installments?: string;
 }
 
-/**
- * Sobe um comprovante já ligado ao lançamento (anexos cifrados da fase 1, I7).
- *
- * O `POST /files` da fase 1 só conhecia `pageId`; o contrato das Finanças usa a tabela genérica
- * `attachments` com `entity_type = 'finance_transaction'` e o campo `transactionId` sai junto
- * no multipart. Multipart não passa pelo `apiRequest` (que sempre envia JSON), então a
- * conversão de erro é repetida aqui, como no anexo da nota.
- */
 async function uploadTransactionAttachment(transactionId: string, file: File): Promise<void> {
   const form = new FormData();
   form.append('file', file, file.name);
@@ -245,7 +223,6 @@ function TransactionFormBody({ transaction, onOpenChange }: TransactionFormBodyP
   const [draft, setDraft] = useState<Draft>(() => {
     const base = draftOf(transaction, today);
     if (transaction !== null) return base;
-    // A categoria do último lançamento de despesa volta já escolhida (7.2).
     const remembered = readRemembered(rememberedCategoryKey('expense'));
     return remembered === null ? base : { ...base, categoryId: remembered };
   });
@@ -266,9 +243,6 @@ function TransactionFormBody({ transaction, onOpenChange }: TransactionFormBodyP
   const selectableAccounts = accountItems.filter(
     (account) => account.archivedAt === null || account.id === transaction?.accountId,
   );
-  // Conta padrão: a lembrada do último uso, senão a primeira que não seja cartão (7.2). É
-  // derivada, não estado: quando as contas chegam, o seletor já mostra a escolha certa sem
-  // um efeito que reescreve o rascunho.
   const defaultAccountId = useMemo(() => {
     const remembered = readRemembered(REMEMBERED_ACCOUNT_KEY);
     const candidate =
@@ -402,7 +376,6 @@ function TransactionFormBody({ transaction, onOpenChange }: TransactionFormBodyP
       }
     }
     toast({ tone: 'success', title: t('finance.transactions.form.created') });
-    // O formulário fica aberto para o próximo: limpa o que muda e mantém conta, categoria e dia.
     setDraft((current) => ({
       ...current,
       amountText: '',

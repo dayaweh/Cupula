@@ -1,4 +1,3 @@
-// Importa uma exportação em uma pasta de dados vazia. Uso: npm run import -- <pasta-da-exportacao>
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { importExport } from '@cupula/domain';
@@ -15,7 +14,6 @@ import {
 async function main(): Promise<number> {
   const [exportArg, ...rest] = process.argv.slice(2);
   if (exportArg === undefined || rest.length > 0) {
-    // A senha não entra aqui de propósito: argumento fica no histórico do shell.
     fail('Uso: npm run import -- <pasta-da-exportacao>');
     return 2;
   }

@@ -70,14 +70,12 @@ describe('backup', () => {
       ['cupula.db', blob, 'keystore.json'].sort(),
     );
     expect(backup.size).toBe(manifest.items.reduce((total, item) => total + item.size, 0));
-    // O backup continua cifrado.
     for (const name of ['cupula.db', blob]) {
       const bytes = readFileSync(path.join(backup.path, name));
       expect(bytes.includes(SECRET_TEXT)).toBe(false);
       expect(bytes.includes('Renovar passaporte')).toBe(false);
       expect(bytes.includes('SQLite format 3')).toBe(false);
     }
-    // Não sobra pasta provisória.
     expect(readdirSync(path.join(env.dataDir, 'backups'))).toEqual([path.basename(backup.path)]);
 
     const check = await backups.verify(env.ctx, backup.id);
@@ -86,7 +84,6 @@ describe('backup', () => {
       { id: backup.id, verifiedAt: env.clock.now() },
     ]);
 
-    // Dois backups no mesmo segundo não se sobrescrevem.
     const second = await backups.create(env.ctx, 'manual');
     expect(second.path).toBe(`${backup.path}-2`);
   });
@@ -107,7 +104,6 @@ describe('backup', () => {
       expect(check.ok).toBe(false);
       expect(check.problems).toHaveLength(1);
       expect(check.verifiedAt).toBeNull();
-      // Desfaz a adulteração: o blob é uma ligação física para o arquivo original.
       bytes[bytes.length - 1] = (bytes[bytes.length - 1] ?? 0) ^ 0x01;
       writeFileSync(target, bytes);
       expect((await backups.verify(env.ctx, backup.id)).ok).toBe(true);
@@ -148,7 +144,6 @@ describe('backup', () => {
     expect(existsSync(manual.path)).toBe(true);
     expect(await backups.prune(env.ctx, 2)).toEqual({ removed: 0 });
 
-    // Sem argumento, vale o número das preferências.
     env.vault.services.settings.patch(env.ctx, { backup: { keep: 1 } });
     expect(await backups.prune(env.ctx)).toEqual({ removed: 1 });
   });
@@ -171,17 +166,10 @@ describe('backup', () => {
     await populate(env);
     env.vault.close();
 
-    // Simula um banco da versão anterior: desfaz as migrações 0002 a 0004 (o mapa de busca,
-    // o preenchimento e as tabelas de Anotações), a 0006 (Agenda), a 0009 (Google
-    // Calendar), a 0010 (Metas e Hábitos) e a 0011 (Finanças), mantendo o índice FTS antigo,
-    // que a 0003 deve reaproveitar. O rebuild de `links` da 0004 recria a própria tabela e os
-    // índices, então não precisa ser desfeito aqui.
     const handle = await rawHandle(env.dataDir);
     handle.sqlite.exec('DROP TABLE search_docs');
     handle.sqlite.exec('ALTER TABLE activity_log DROP COLUMN undoable');
     for (const table of [
-      // Finanças (0011): as filhas antes das contas e categorias, e `goal_finance_accounts`
-      // antes de `goals`.
       'goal_finance_accounts',
       'finance_budget_alerts',
       'finance_budgets',
@@ -190,21 +178,18 @@ describe('backup', () => {
       'finance_recurrences',
       'finance_categories',
       'finance_accounts',
-      // Metas e Hábitos (0010): as filhas antes de `goals` e `habits`, que apontam para `pages`.
       'goal_checkins',
       'goal_milestones',
       'goals',
       'habit_logs',
       'habits',
       'life_wheel_scores',
-      // Google Calendar (0009): as filhas antes da conta e de `calendars`/`events`.
       'calendar_account_calendars',
       'calendar_outbox',
       'calendar_sync_conflicts',
       'calendar_mirror_series',
       'calendar_oauth_states',
       'calendar_accounts',
-      // Agenda (0006) antes de `pages`, que é referenciada por eventos, tarefas e rotinas.
       'event_exceptions',
       'events',
       'calendars',
@@ -219,10 +204,6 @@ describe('backup', () => {
       'page_contents',
       'note_templates',
       'pages',
-      // Projetos (0013): as filhas antes de `projects`, e `projects`/`project_statuses`
-      // antes de `cupolas`. `tasks.project_id`, `goals.project_id` e o `page_id` de
-      // `projects` já saíram nas linhas acima; as colunas novas em `events` (bloco de
-      // tempo) e `pages` (nota de cúpula) vão junto com as tabelas reconstruídas.
       'project_member_areas',
       'project_milestones',
       'projects',
@@ -251,12 +232,10 @@ describe('backup', () => {
     const list = reopened.services.backups.list(ctx, LIST).items;
     expect(list).toMatchObject([{ kind: 'pre_migration' }]);
     expect((await reopened.services.backups.verify(ctx, list[0]?.id ?? '')).ok).toBe(true);
-    // A migração foi aplicada: o índice antigo foi reaproveitado pela busca.
     expect(reopened.services.search.query(ctx, { q: 'passaporte', limit: 5 }).items).toHaveLength(
       1,
     );
 
-    // Login seguinte, sem migração pendente, não cria outro.
     reopened.close();
     const third = newVault(env.dataDir, env.clock);
     const thirdGrant = await third.login(PASSWORD);
@@ -269,11 +248,9 @@ describe('restoreBackup', () => {
     const env = await openVault();
     const { tag, reminder, file } = await populate(env);
     const backup = await env.vault.services.backups.create(env.ctx, 'manual');
-    // Alteração feita depois do backup não deve aparecer na restauração.
     env.vault.services.tags.create(env.ctx, { name: 'Depois do backup' });
     env.vault.close();
 
-    // A pasta de destino já tem outro cofre, com outra senha e outros dados.
     const targetDir = tempDir();
     const otherPassword = 'outra senha, de outro cofre';
     const previous = newVault(targetDir, env.clock);
@@ -318,7 +295,6 @@ describe('restoreBackup', () => {
     );
     restored.close();
 
-    // Os dados anteriores continuam abrindo com a senha deles, a partir da pasta preservada.
     const old = newVault(preserved, env.clock);
     const oldGrant = await old.login(otherPassword);
     expect(old.services.tags.list(old.ctx(oldGrant, 'r')).items).toMatchObject([
@@ -335,7 +311,6 @@ describe('restoreBackup', () => {
 
     const result = await restoreBackup({ dataDir: env.dataDir, backupDir: backup.path });
     expect(result.preservedDir).not.toBeNull();
-    // O backup usado continua no lugar e íntegro.
     expect(existsSync(path.join(backup.path, 'manifest.json'))).toBe(true);
     const again = newVault(env.dataDir, env.clock);
     const grant = await again.login(PASSWORD);
@@ -423,7 +398,6 @@ describe('exportação e importação', () => {
     });
     env.vault.services.noteTemplates.delete(env.ctx, template.ref);
 
-    // Linha gravada antes da correção: o sanitizador da exportação também precisa limpá-la.
     const legacyMarker = 'RETRATO-ANTIGO-QUE-NAO-SAI-NA-EXPORTACAO';
     const handle = await rawHandle(env.dataDir);
     const now = env.clock.now();
@@ -480,7 +454,6 @@ describe('exportação e importação', () => {
       now: env.clock.now,
       testKdf: TEST_KDF,
     });
-    // `backups` e `jobs` são estado desta máquina: a importação os ignora (SEG-0-03).
     const data: unknown = JSON.parse(readFileSync(path.join(exported.path, 'data.json'), 'utf8'));
     const tables = z
       .object({ tables: z.record(z.string(), z.array(z.unknown())) })
@@ -513,14 +486,12 @@ describe('exportação e importação', () => {
     const content = await services.files.getContent(ctx, file.id);
     expect(content.bytes.toString()).toBe(SECRET_TEXT);
     expect(services.files.getMeta(ctx, file.id).sha256).toBe(file.sha256);
-    // O arquivo foi cifrado de novo, com a chave do cofre novo.
     const blob = readFileSync(path.join(targetDir, 'files', file.id.slice(0, 2), file.id));
     expect(blob.includes(SECRET_TEXT)).toBe(false);
     expect(
       blob.equals(readFileSync(path.join(env.dataDir, 'files', file.id.slice(0, 2), file.id))),
     ).toBe(false);
 
-    // O índice de busca é refeito, o histórico vem junto e o desfazer continua valendo.
     expect(services.search.query(ctx, { q: 'passaporte', limit: 5 }).items).toHaveLength(1);
     const removal = services.activity
       .list(ctx, { limit: 10, entityId: deleted.id })
@@ -528,7 +499,6 @@ describe('exportação e importação', () => {
     services.activity.undo(ctx, removal?.id ?? '');
     expect(services.tags.list(ctx).items).toHaveLength(2);
 
-    // Só existe a sessão criada pelo login de agora.
     imported.close();
     const handle = await rawHandle(targetDir, newPassword);
     try {
@@ -662,7 +632,6 @@ describe('exportação e importação', () => {
       ]),
     );
 
-    // O índice de busca é refeito na importação e acha o hábito pelo título.
     expect(restored.search.query(ctx, { q: 'hidratar', limit: 5 }).items[0]).toMatchObject({
       entityType: 'habit',
       entityId: habit.id,
@@ -908,8 +877,6 @@ describe('exportação e importação', () => {
         },
       },
       {
-        // SEG-5-04: `csv_mapping` é schema fechado (2.9 e 6.1); o objeto fora dele faria o
-        // cliente recusar a conta e a visão geral inteiras.
         name: 'mapeamento de CSV fora do schema fechado',
         mutate: (tables) => {
           const row = tables.finance_accounts?.[0];
@@ -922,8 +889,6 @@ describe('exportação e importação', () => {
         },
       },
       {
-        // SEG-5-04: a gramática da fase 2 continua válida para o calendário, mas a recorrência
-        // financeira é restrita (2.5). `FREQ=DAILY` é gramatical e fora da lista financeira.
         name: 'recorrência com frequência fora da lista financeira',
         mutate: (tables) => {
           const row = tables.finance_recurrences?.[0];
@@ -932,7 +897,6 @@ describe('exportação e importação', () => {
         },
       },
       {
-        // SEG-5-04: regra fora da gramática da fase 2.
         name: 'recorrência fora da gramática RRULE',
         mutate: (tables) => {
           const row = tables.finance_recurrences?.[0];
@@ -959,7 +923,6 @@ describe('exportação e importação', () => {
       expect(outcome, testCase.name).toBeInstanceOf(ValidationError);
     }
 
-    // A exportação honesta continua entrando.
     writeFileSync(dataPath, original);
     const goodTarget = path.join(tempDir(), 'financas-honesta');
     await expect(
@@ -975,7 +938,6 @@ describe('exportação e importação', () => {
   it('falha no meio da exportação não deixa cópia em claro', async () => {
     const env = await openVault();
     const { file } = await populate(env);
-    // Blob adulterado: a decifragem falha depois que a pasta provisória já existe.
     writeFileSync(
       path.join(env.dataDir, 'files', file.id.slice(0, 2), file.id),
       Buffer.from('não é um blob'),
@@ -1020,7 +982,6 @@ describe('exportação e importação', () => {
       importExport({ ...options, dataDir: target, password: 'curta' }),
     ).rejects.toBeInstanceOf(ValidationError);
 
-    // Arquivo exportado adulterado: o SHA-256 não bate.
     writeFileSync(path.join(exported.path, 'files', file.id), 'outro conteúdo');
     await expect(importExport({ ...options, dataDir: target })).rejects.toBeInstanceOf(
       IntegrityError,
@@ -1028,7 +989,6 @@ describe('exportação e importação', () => {
     expect(existsSync(target) ? readdirSync(target) : []).toEqual([]);
     expect(newVault(target, createClock()).state).toBe('uninitialized');
 
-    // Tabela desconhecida no JSON.
     writeFileSync(path.join(exported.path, 'files', file.id), SECRET_TEXT);
     const dataPath = path.join(exported.path, 'data.json');
     const data = JSON.parse(readFileSync(dataPath, 'utf8')) as { tables: Record<string, unknown> };
@@ -1097,7 +1057,6 @@ describe('exportação e importação', () => {
       return row;
     }
 
-    /** Um segundo dono com área, hábito e meta válidos, para as referências cruzadas. */
     function addOtherUser(tables: Tables): void {
       tables.users = [
         ...(tables.users ?? []),
@@ -1267,12 +1226,10 @@ describe('exportação e importação', () => {
         throw new Error(`a importação aceitou a linha hostil: ${testCase.name}`);
       }
       expect(outcome, testCase.name).toBeInstanceOf(ValidationError);
-      // Nada restou: nem banco, nem cofre, nem blob.
       expect(existsSync(target) ? readdirSync(target) : [], testCase.name).toEqual([]);
       expect(newVault(target, createClock()).state).toBe('uninitialized');
     }
 
-    // A exportação honesta continua entrando depois de todas as recusas.
     writeFileSync(dataPath, original);
     const goodTarget = path.join(tempDir(), 'hostil-honesta');
     await expect(

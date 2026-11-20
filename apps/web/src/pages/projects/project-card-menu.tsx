@@ -13,19 +13,11 @@ import { useState } from 'react';
 import { MoveProjectDialog } from './move-dialog.tsx';
 import { ProjectDeleteDialog } from './project-delete.tsx';
 
-/**
- * Menu do card do projeto (contrato da fase 6, seções 7.2 e 7.10): o mesmo destino para
- * ponteiro, teclado e leitor de tela. O quadro e a lista compartilham este menu, e o diálogo
- * "Mover para…" é o caminho sem arrastar.
- */
-
 export interface ProjectCardMenuProps {
   readonly project: ProjectCard;
-  /** Todos os status da cúpula, inclusive o cancelado (mover para o arquivo). */
   readonly statuses: readonly ProjectStatus[];
   readonly allowedKinds?: readonly ProjectStatus['kind'][];
   readonly onEdit?: (project: ProjectCard) => void;
-  /** Só o dono da cúpula apaga projeto (2.1); o menu nem oferece para os outros papéis. */
   readonly canDelete?: boolean;
 }
 

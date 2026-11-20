@@ -1,6 +1,5 @@
 import type { ComponentProps } from 'react';
 
-/** A marca: uma cúpula. Decorativa; o nome vem em texto ao lado. */
 export function BrandMark(props: Omit<ComponentProps<'svg'>, 'children' | 'viewBox'>) {
   return (
     <svg

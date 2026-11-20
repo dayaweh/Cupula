@@ -1,30 +1,12 @@
 import type { FinanceStatus, FinanceTransactionKind } from '@cupula/contracts';
 import { ValidationError } from '../errors.ts';
 
-/**
- * Exportação de lançamentos para CSV (contrato da fase 5, seções 2.9, 4.1 e 6.6).
- *
- * Módulo **puro**: recebe as linhas e devolve o texto pronto. Formato escolhido para abrir
- * no Excel em português: UTF-8 **com BOM**, separador `;`, decimal vírgula e fim de linha
- * CRLF.
- *
- * Proteção contra injeção de fórmula (2.9 e 6.6): toda célula de **texto do usuário**
- * (descrição, categoria, conta, nota) que começa com `=`, `+`, `-`, `@`, tab ou CR recebe um
- * apóstrofo na frente, e o Excel mostra a célula como texto. A coluna **Valor** é gerada por
- * este módulo a partir de centavos inteiros, não é texto do usuário e **não** é neutralizada:
- * `-45,90` continua `-45,90`, para a planilha somar a coluna em vez de tratar cada célula
- * como texto. Data, tipo e situação também são rótulos gerados aqui.
- */
-
-/** Uma linha de lançamento pronta para exportar. */
 export interface CsvExportRow {
-  /** Dia local `AAAA-MM-DD` (2.3). */
   readonly day: string;
   readonly description: string;
   readonly category: string | null;
   readonly account: string;
   readonly kind: FinanceTransactionKind;
-  /** Valor com sinal em centavos; despesa negativa, receita positiva. */
   readonly amountCents: number;
   readonly status: FinanceStatus;
   readonly note: string | null;
@@ -87,7 +69,6 @@ function textCell(value: string): string {
   return quoteCell(guarded);
 }
 
-/** Coluna de valor: gerada aqui, legível como número, sem o apóstrofo de texto. */
 function amountCell(cents: number): string {
   return formatExportCents(cents);
 }
@@ -105,10 +86,6 @@ function rowCells(row: CsvExportRow): string[] {
   ];
 }
 
-/**
- * Gera o CSV completo: BOM, cabeçalho e uma linha por lançamento, com CRLF no fim de cada
- * linha (inclusive a última).
- */
 export function exportTransactionsCsv(rows: readonly CsvExportRow[]): string {
   const lines = [HEADER.join(SEPARATOR)];
   for (const row of rows) {

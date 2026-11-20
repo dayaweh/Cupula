@@ -25,24 +25,14 @@ import { TodayHabits } from './home/today-habits.tsx';
 import { TodayProjects } from './home/today-projects.tsx';
 import { TodayTasks } from './home/today-tasks.tsx';
 
-/** Título da aba: "Página – Cúpula". */
 export const usePageTitle = useDocumentTitle;
 
-/** Os dois destinos da captura rápida da Início (2.14). */
 type CaptureDestination = 'note' | 'task';
 
 function isCaptureDestination(value: string): value is CaptureDestination {
   return value === 'note' || value === 'task';
 }
 
-/**
- * Captura rápida da Início (contrato da fase 2, seção 2.14).
- *
- * Um campo e um seletor de destino: "Nota" guarda na Caixa de Entrada das Anotações (o
- * padrão da fase 1) e "Tarefa" cria a tarefa pela rota própria (`POST /tasks`). O prazo de
- * hoje é escolha explícita — nada de linguagem natural ("amanhã 15h") nesta fase. Enter
- * guarda e mantém o foco, como na captura das Anotações.
- */
 function HomeQuickCapture() {
   const t = useT();
   const { toast } = useToast();
@@ -64,7 +54,6 @@ function HomeQuickCapture() {
 
   const submit = (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
-    // O título é uma linha só (contrato): espaço em branco vira espaço, e o teto é 300.
     const title = text.replace(/\s+/gu, ' ').trim().slice(0, 300);
     if (title.length === 0) {
       field.current?.focus();
@@ -167,18 +156,9 @@ function HomeQuickCapture() {
   );
 }
 
-/**
- * Tela Inicial (contrato da fase 2, seções 7.8 e 9.5/E5).
- *
- * Abaixo da saudação: a captura rápida com destino, a **agenda de hoje** pelo feed único
- * (eventos, tarefas com hora, rotinas e lembretes, inclusive os de nota) e o cartão de
- * **tarefas e rotinas do dia**, com marcação de passo ali mesmo. O cartão de lembretes da
- * fase 0 continua no fim. Hábitos, finanças e metas ficam para a fase 10.
- */
 export function HomePage() {
   const t = useT();
   usePageTitle(null);
-  // Fixado na montagem: ler o relógio a cada renderização faria a saudação "pular".
   const [now] = useState(() => Date.now());
   const greetings = {
     morning: 'home.greeting.morning',
@@ -224,12 +204,6 @@ export function NotFoundPage() {
   );
 }
 
-/**
- * Limite de erro das rotas: a casca continua de pé e a tela quebrada vira um ErrorState.
- *
- * A mensagem crua do erro é detalhe interno (QA-1-13): fica só no console, e a tela diz o que
- * aconteceu e o que a pessoa pode fazer.
- */
 export function RouteErrorPage() {
   const t = useT();
   const error = useRouteError();

@@ -30,15 +30,6 @@ import {
 } from '../../api/notes-hooks.ts';
 import { LoadError } from '../query-state.tsx';
 
-/**
- * Painel de versões (contrato da fase 1, seções 2.6, 5.2, 7.2 e 9.5/E4).
- *
- * Lista os retratos da nota com paginação, mostra a prévia do documento selecionado e
- * "Salvar versão agora" cria uma manual. Restaurar sempre pede confirmação; a gravação da
- * versão `pre_restore` é do servidor, então a operação é reversível. Versão `partial` avisa
- * que os dados do banco de dados não vieram no retrato.
- */
-
 const KIND_LABELS = {
   auto: 'notes.versions.kinds.auto',
   manual: 'notes.versions.kinds.manual',
@@ -50,17 +41,8 @@ const NOOP_UPLOAD = () => undefined;
 
 export interface VersionPanelProps {
   readonly pageId: string;
-  /**
-   * Faz o flush do autosave antes de restaurar e devolve a `baseRevision` que o servidor
-   * aceita. `null` quer dizer que a edição pendente não foi salva: a restauração não roda.
-   */
   readonly onBeforeRestore: () => Promise<number | null>;
-  /** Depois de restaurar, adota o documento devolvido (sem deixar o autosave sobrescrever). */
   readonly onRestored: (page: PageVersionRestoreResult) => void;
-  /**
-   * Nota de cúpula com `viewer` (fase 6, 7.5): o histórico abre em leitura, sem "salvar versão
-   * agora" nem "restaurar". A prévia da versão já é somente leitura.
-   */
   readonly readOnly?: boolean | undefined;
 }
 
@@ -104,8 +86,6 @@ export function VersionPanel({
 
     void (async () => {
       setPreparing(true);
-      // O autosave pode ter uma edição no debounce; restaurar por cima dela daria 409
-      // contra a própria restauração. Flush primeiro e usa a revisão que o servidor aceita.
       let baseRevision: number | null = null;
       try {
         baseRevision = await onBeforeRestore();

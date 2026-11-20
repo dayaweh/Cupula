@@ -12,16 +12,6 @@ import {
 } from '../test-helpers.ts';
 import type { Signed } from '../test-helpers.ts';
 
-/**
- * Testes HTTP da nota de projeto compartilhada (contrato da fase 6, seções 4.5, 5.5 e 9.3 C2).
- *
- * A sessão do cofre é de um usuário só, então as rotas provam o caminho do **dono** da cúpula:
- * a nota ligada ao projeto é lida e escrita pelas rotas de página, versões, anexo, capa e
- * `export.md`, e volta a ser pessoal quando o projeto é apagado. A matriz de papéis com
- * usuário sintético (viewer/editor e o 404 do não-membro) é provada em `pages-cupola.test.ts`
- * e em `projects.test.ts` (9.3).
- */
-
 afterEach(cleanup);
 
 const MISSING_ID = '01234567-89ab-7def-8123-456789abcdef';
@@ -67,13 +57,11 @@ function emptyDoc(): Record<string, unknown> {
   };
 }
 
-/** PNG de 1×1 para a capa: só imagem é aceita em `coverFileId` (fase 1, 4.5). */
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
   'base64',
 );
 
-/** Envia um texto como anexo da nota, pelo multipart da rota de arquivos. */
 async function uploadAttachment(
   signed: Signed,
   pageId: string,
@@ -91,7 +79,6 @@ async function uploadAttachment(
   return readJson(response);
 }
 
-/** Envia a capa da nota (imagem) pelo mesmo multipart, com `pageId`. */
 async function uploadCover(signed: Signed, pageId: string): Promise<Record<string, unknown>> {
   const form = new FormData();
   form.set('file', new Blob([PNG], { type: 'image/png' }), 'capa.png');
@@ -119,23 +106,19 @@ describe('nota de projeto compartilhada pelas rotas (4.5 e 5.5)', () => {
     });
     const projectId = text(project.id);
 
-    // O projeto aponta para a nota e o detalhe já devolve o papel de quem pediu.
     expect(project).toMatchObject({
       pageId: noteId,
       note: { pageId: noteId, title: 'Reforma da cozinha', deletedAt: null, myRole: 'owner' },
     });
 
-    // `GET /pages/:id` abre a nota de cúpula e devolve a cúpula e o papel (5.5).
     const detail = await readJson(
       await call(signed.app, `${API}/pages/${noteId}`, { cookie: signed.cookie }),
     );
     expect(detail).toMatchObject({ id: noteId, cupolaId, myRole: 'owner' });
 
-    // A lista pessoal continua só pessoal: a nota não aparece na árvore (4.5).
     const tree = await readItems(await call(signed.app, `${API}/pages`, { cookie: signed.cookie }));
     expect(tree.map((page) => page.id)).not.toContain(noteId);
 
-    // Metadados e conteúdo são escrita de página (o dono da cúpula escreve).
     const renamed = await call(signed.app, `${API}/pages/${noteId}`, {
       method: 'PATCH',
       cookie: signed.cookie,
@@ -152,7 +135,6 @@ describe('nota de projeto compartilhada pelas rotas (4.5 e 5.5)', () => {
     expect(saved.status).toBe(200);
     expect(await readJson(saved)).toMatchObject({ revision: Number(detail.revision) + 1 });
 
-    // Versões: criar e listar pela nota de cúpula (5.5).
     const version = await call(signed.app, `${API}/pages/${noteId}/versions`, {
       cookie: signed.cookie,
       json: { label: 'Antes da obra' },
@@ -163,7 +145,6 @@ describe('nota de projeto compartilhada pelas rotas (4.5 e 5.5)', () => {
     );
     expect(versions.map((item) => item.label)).toContain('Antes da obra');
 
-    // Anexo: o upload com `pageId` grava sob o dono dos dados e a nota o cita (4.5).
     const file = await uploadAttachment(signed, noteId);
     const fileId = text(file.id);
     expect(file).toMatchObject({ originalName: 'cronograma.txt' });
@@ -174,7 +155,6 @@ describe('nota de projeto compartilhada pelas rotas (4.5 e 5.5)', () => {
       (await call(signed.app, `${API}/files/${fileId}/meta`, { cookie: signed.cookie })).status,
     ).toBe(200);
 
-    // Capa: mesma escrita da página; o detalhe devolve o arquivo escolhido.
     const coverFile = await uploadCover(signed, noteId);
     const cover = await call(signed.app, `${API}/pages/${noteId}`, {
       method: 'PATCH',
@@ -184,7 +164,6 @@ describe('nota de projeto compartilhada pelas rotas (4.5 e 5.5)', () => {
     expect(cover.status).toBe(200);
     expect(await readJson(cover)).toMatchObject({ coverFileId: text(coverFile.id) });
 
-    // Exportação em Markdown segue a leitura da página (4.5).
     const exported = await call(signed.app, `${API}/pages/${noteId}/export.md`, {
       cookie: signed.cookie,
     });
@@ -192,7 +171,6 @@ describe('nota de projeto compartilhada pelas rotas (4.5 e 5.5)', () => {
     expect(exported.headers.get('content-type')).toContain('text/markdown');
     expect(await exported.text()).toContain('Reforma — nota do projeto');
 
-    // O autocomplete da nota de cúpula resolve dentro da cúpula (5.5).
     const targets = await readItems(
       await call(signed.app, `${API}/pages/link-targets?q=reforma&cupolaId=${cupolaId}`, {
         cookie: signed.cookie,
@@ -200,13 +178,11 @@ describe('nota de projeto compartilhada pelas rotas (4.5 e 5.5)', () => {
     );
     expect(targets.map((item) => item.id)).toEqual([noteId]);
 
-    // O `[[ ]]` da nota não atravessa para a árvore pessoal: sem `cupolaId` ela não aparece.
     const personalTargets = await readItems(
       await call(signed.app, `${API}/pages/link-targets?q=reforma`, { cookie: signed.cookie }),
     );
     expect(personalTargets.map((item) => item.id)).not.toContain(noteId);
 
-    // Favorito e "mover" são pessoais: a nota de cúpula é plana e recusa os dois (4.5).
     const favorite = await call(signed.app, `${API}/pages/${noteId}`, {
       method: 'PATCH',
       cookie: signed.cookie,
@@ -220,7 +196,6 @@ describe('nota de projeto compartilhada pelas rotas (4.5 e 5.5)', () => {
     });
     expect(moved.status).toBe(409);
 
-    // Apagar o projeto devolve a nota ao estado pessoal, sem apagar conteúdo (2.2 e 5.3).
     expect(
       (
         await call(signed.app, `${API}/projects/${projectId}`, {
@@ -236,7 +211,6 @@ describe('nota de projeto compartilhada pelas rotas (4.5 e 5.5)', () => {
       await call(signed.app, `${API}/pages/${noteId}`, { cookie: signed.cookie }),
     );
     expect(returned).toMatchObject({ id: noteId, cupolaId: null, myRole: null });
-    // A versão e o anexo continuam lá depois de a nota voltar a ser pessoal.
     expect(
       (
         await readItems(

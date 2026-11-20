@@ -23,26 +23,14 @@ import { placeGraphLabels } from './graph-labels.ts';
 import { NotesShell } from './notes-shell.tsx';
 import { isolateDirection } from './text-isolation.ts';
 
-/**
- * Grafo de links (contrato da fase 1, seções 2.15, 7.2 e 9.5/E4).
- *
- * O desenho é um SVG próprio, com layout de força simples calculado uma vez por consulta;
- * as cores vêm só dos tokens da área. O desenho é decorativo: a lista de páginas abaixo é o
- * caminho acessível por teclado (e para leitor de tela), além de mostrar o que o filtro pegou.
- * O servidor limita em 500 nós e a tela avisa quando a resposta veio truncada.
- */
-
 const WIDTH = 800;
 const HEIGHT = 520;
 const MARGIN = 36;
 const MAX_NODES = 500;
-/** Piso do recorte do desenho: com poucos nós, o conteúdo vira o tamanho do SVG. */
 const MIN_VIEW_WIDTH = 320;
 const MIN_VIEW_HEIGHT = 220;
-/** Folga entre o nó (com o rótulo) e a borda do `viewBox`. */
 const VIEW_PADDING = 12;
 
-/** Raio mínimo por quantidade: dois nós não podem virar dois pontos no meio do painel. */
 function nodeRadius(count: number): number {
   if (count <= 4) return 22;
   if (count <= 12) return 18;
@@ -69,11 +57,6 @@ interface DiagramBox {
   readonly height: number;
 }
 
-/**
- * `viewBox` justo ao conteúdo (QA-1-12): antes o desenho tinha 800×520 fixos e, com dois nós,
- * os círculos ficavam minúsculos no meio do painel. O retângulo acompanha os nós e os rótulos,
- * com um piso para o desenho não colapsar num nó só.
- */
 function diagramBox(
   nodes: readonly PlacedNode[],
   radius: number,
@@ -129,10 +112,6 @@ function normalized(value: string): string {
   return value.normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase();
 }
 
-/**
- * Fruchterman–Reingold simples: repulsão entre todos os pares e atração pelas arestas.
- * Roda uma vez por grafo (nada de animação contínua) e esfria até parar.
- */
 function layoutGraph(
   nodes: readonly PageGraphNode[],
   edges: readonly PageGraphEdge[],
@@ -148,7 +127,6 @@ function layoutGraph(
 
   const positions = nodes.map((_, index) => {
     const angle = (2 * Math.PI * index) / count;
-    // Com poucos nós o anel precisa ser largo o bastante para o desenho não nascer colado.
     const radius = Math.min(WIDTH, HEIGHT) * (count <= 4 ? 0.28 : 0.36);
     return {
       x: WIDTH / 2 + Math.cos(angle) * radius,
@@ -280,8 +258,6 @@ export function NotesGraphPage() {
   const fontSize = labelFontSize(placed.length);
   const maxLabel = labelMaxChars(placed.length);
   const box = diagramBox(placed, radius, fontSize, maxLabel);
-  // QA-1-16: com o `viewBox` justo ao conteúdo, os rótulos passaram a se sobrepor. A posição de
-  // cada um é decidida sem sobreposição; quem não cabe fica só no `<title>` e na lista abaixo.
   const labels = useMemo(
     () => placeGraphLabels(placed, { radius, fontSize, maxChars: maxLabel }),
     [placed, radius, fontSize, maxLabel],

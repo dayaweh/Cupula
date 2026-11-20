@@ -1,7 +1,6 @@
 import { useDensity, useTheme, cn } from '@cupula/ui';
 import { useLayoutEffect, useState, type ReactNode } from 'react';
 
-/** Seção do guia, com âncora para o índice. */
 export function Section({
   id,
   title,
@@ -30,7 +29,6 @@ export function Section({
   );
 }
 
-/** Grupo de exemplos dentro de uma seção. */
 export function Demo({
   title,
   children,
@@ -48,10 +46,6 @@ export function Demo({
   );
 }
 
-/**
- * Lê o valor atual de tokens CSS direto do <html>. Relê quando o tema ou a
- * densidade mudam, que é quando os valores mudam.
- */
 export function useTokenValues(names: readonly string[]): (name: string) => string {
   const { resolved } = useTheme();
   const { density } = useDensity();
@@ -59,8 +53,6 @@ export function useTokenValues(names: readonly string[]): (name: string) => stri
   const key = names.join(' ');
 
   useLayoutEffect(() => {
-    // No quadro seguinte: os atributos de tema e densidade do <html> já foram aplicados
-    // pelos providers, que rodam depois deste efeito.
     const frame = window.requestAnimationFrame(() => {
       const style = window.getComputedStyle(document.documentElement);
       setValues(
@@ -75,7 +67,6 @@ export function useTokenValues(names: readonly string[]): (name: string) => stri
   return (name) => values.get(name) ?? '';
 }
 
-/** Nome e valor de um token, em fonte mono. */
 export function TokenLabel({
   name,
   value,

@@ -17,18 +17,6 @@ import { TasksFilters, type DueFilter, type StatusKindFilter } from './tasks-fil
 import { TasksGroups, groupProjectTasks } from './tasks-groups.tsx';
 import { TasksQuickAdd } from './tasks-quick-add.tsx';
 
-/**
- * Visão "Tarefas" de Projetos (contrato da fase 6, seções 2.4, 2.10, 5.3 e 7.6).
- *
- * É o workspace: `GET /projects/tasks` devolve todas as tarefas que a pessoa pode ver —
- * as próprias avulsas e as dos projetos das cúpulas de que participa —, agrupadas por
- * projeto e pela seção "Avulsas". A lista é paginada por cursor; "Carregar mais" anexa a
- * página seguinte sem perder os grupos já abertos. Concluir e reabrir acontecem no item.
- *
- * `/calendario/tarefas` redireciona para cá preservando a query (2.10); `?tarefa=` continua
- * valendo e o item correspondente é destacado. Em 360 px cada tarefa é um cartão, sem tabela.
- */
-
 export function ProjectsTasksPage() {
   const t = useT();
   useDocumentTitle(t('projetos.tasksPage.title'));
@@ -43,7 +31,6 @@ export function ProjectsTasksPage() {
   const [projectId, setProjectId] = useState('');
   const [announcement, setAnnouncement] = useState('');
 
-  // "Atrasada" é comparada com o relógio da montagem: a lista não pisca a cada render.
   const [now] = useState(() => Date.now());
 
   const query = {
@@ -55,11 +42,6 @@ export function ProjectsTasksPage() {
   const items = useProjectTaskItemsInfinite(query);
   const areas = useLifeAreas();
   const cupolas = useCupolas();
-  /*
-   * O filtro de projeto precisa de id e nome de todos os projetos acessíveis. A API da
-   * visão "Tarefas" não devolve o id do projeto no item, então a lista de cada cúpula é
-   * lida em paralelo com a mesma chave do quadro — a invalidação de `['projects']` cobre.
-   */
   const projectLists = useQueries({
     queries: (cupolas.data?.items ?? []).map((cupola) => ({
       queryKey: projectsKeys.list({ cupolaId: cupola.id }),
@@ -91,7 +73,6 @@ export function ProjectsTasksPage() {
       ? reopen.variables.id
       : null;
 
-  // O link da busca chega com `?tarefa=`: rola até o item e o destaca.
   useEffect(() => {
     if (highlightedId === null) return;
     const element = document.getElementById(`projetos-tarefa-${highlightedId}`);

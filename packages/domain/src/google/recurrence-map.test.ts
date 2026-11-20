@@ -4,12 +4,6 @@ import { ValidationError } from '../errors.ts';
 import { buildGoogleRecurrence, importRecurrence, mirrorReasonForRule } from './recurrence-map.ts';
 import type { RecurrenceImport } from './recurrence-map.ts';
 
-/**
- * `RRULE`/`EXDATE`/`RDATE` de ida e volta (contrato da fase 3, 2.7, 2.8 e S30).
- *
- * A gramática fechada da fase 2 não abre: o que não couber vira espelho com motivo fechado.
- */
-
 const NOW = Date.UTC(2026, 10, 16, 12, 0, 0);
 const ZONE = 'America/Sao_Paulo';
 const EXDATE_17 = Date.UTC(2026, 10, 17, 12, 0, 0);
@@ -126,7 +120,6 @@ describe('S30 — ida e volta da regra', () => {
     for (let index = 0; index < 501; index += 1) {
       lines.push(`EXDATE;VALUE=DATE:2027${String((index % 12) + 1).padStart(2, '0')}15`);
     }
-    // Datas repetidas não importam para a contagem: o teto é o da lista.
     const imported = requireMirror(importRule(lines, true));
     expect(imported.reason).toBe('too_many_exceptions');
   });

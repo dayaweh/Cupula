@@ -21,7 +21,6 @@ function toNotification(row: NotificationRow): Notification {
 
 export interface NotificationsService {
   list(ctx: Ctx, query: NotificationListQuery): NotificationPage;
-  /** Idempotente: marcar de novo mantém a data da primeira leitura. */
   markRead(ctx: Ctx, id: string): Notification;
 }
 

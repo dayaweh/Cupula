@@ -2,12 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import { placeGraphLabels, type LabelNode, type LabelPlacement } from './graph-labels.ts';
 
-/*
- * Rótulos do grafo (QA-1-16). A função é pura e não depende de layout do DOM; os testes travam
- * o que o desenho precisa: texto truncado, nenhum rótulo visível por cima de outro nó/rótulo e
- * resultado determinístico (a mesma consulta desenha o mesmo grafo).
- */
-
 const OPCOES = { radius: 18, fontSize: 14, maxChars: 28 };
 
 function node(id: string, title: string, x: number, y: number): LabelNode {
@@ -44,7 +38,6 @@ describe('placeGraphLabels', () => {
   });
 
   it('não deixa rótulo visível em cima de outro nó nem de outro rótulo', () => {
-    // Dois nós próximos na vertical e um terceiro logo abaixo: os rótulos precisam se afastar.
     const nodes = [
       node('a', 'Rotina da manhã', 100, 100),
       node('b', 'Projetos', 100, 138),
@@ -76,7 +69,6 @@ describe('placeGraphLabels', () => {
   });
 
   it('esconde o rótulo quando nem acima nem abaixo há espaço', () => {
-    // Nós empilhados a cada 20 px, todos com rótulos largos: só os que couberem aparecem.
     const nodes = Array.from({ length: 8 }, (_, index) =>
       node(`n${String(index)}`, 'Título comprido do nó', 100, 100 + index * 20),
     );

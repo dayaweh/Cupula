@@ -19,13 +19,6 @@ import { cleanup, openVault, rawHandle } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
 import type { Services } from './index.ts';
 
-/**
- * SEG-6-07 (fase 6, seções 2.2, 4.5 e 6.3): `[[ ]]` pendente e backlinks atravessam a cúpula,
- * não só o dono dos dados. Duas notas da mesma cúpula, com donos de dados diferentes: o
- * backlink aparece para os dois membros e a pendência escrita por um resolve quando o outro
- * membro dá o título.
- */
-
 let env: OpenVault;
 let handle: DatabaseHandle;
 let services: Services;
@@ -149,7 +142,6 @@ describe('[[ ]] e backlinks entre membros da mesma cúpula (SEG-6-07)', () => {
       { pending: false, targetId: noteB },
     ]);
 
-    // O backlink é lido pelos dois membros, inclusive pelo dono dos dados do destino.
     expect(
       services.pageLinks.backlinks(ctxB, noteB, { limit: 20 }).items.map((item) => item.pageId),
     ).toEqual([noteA]);
@@ -188,7 +180,6 @@ describe('[[ ]] e backlinks entre membros da mesma cúpula (SEG-6-07)', () => {
       { pending: true, targetId: null },
     ]);
 
-    // A nota da Bia nasce pessoal e vira nota de cúpula pelo vínculo do projeto (2.2).
     const noteB = services.pages.create(ctxB, {
       title: 'Nota da Bia',
       doc: docWithLinks(),

@@ -1,13 +1,5 @@
 import { useEffect } from 'react';
 
-/**
- * Atalho `N` para criar projeto (contrato da fase 6, seções 7.2 e 7.10).
- *
- * O calendário já usa `N` para o novo evento, então Projetos fala a mesma língua. O atalho
- * não dispara enquanto a pessoa digita (input, textarea, select ou conteúdo editável) nem com
- * modificadores; o botão equivalente anuncia `aria-keyshortcuts="N"`.
- */
-
 export const NEW_PROJECT_SHORTCUT = 'N';
 
 function isTypingTarget(target: EventTarget | null): boolean {

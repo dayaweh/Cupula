@@ -16,27 +16,10 @@ import { PRIORITY_LABEL_KEY, PRIORITY_TONE, taskDueLabel } from '../calendar/tas
 import { LoadError, LoadingRows } from '../query-state.tsx';
 import { todayClock, useUserTimeZone } from './today-agenda.tsx';
 
-/*
- * "Tarefas e rotinas do dia" da Tela Inicial (contrato da fase 2, seções 2.4, 2.5, 7.2 e 7.8).
- *
- * O bloco mostra as tarefas de hoje **e** as atrasadas juntas, como a 7.8 pede: o que ficou
- * para trás não desaparece da Início. A consulta é `GET /tasks/today`, que já devolve os dois
- * blocos numa chamada; a tarefa atrasada não é duplicada em "Hoje" (2.4).
- *
- * As rotinas vêm de `GET /routines/today`, que traz o estado de cada passo no dia, então a
- * marcação acontece aqui mesmo — sem abrir a tela de rotinas. Cada escrita invalida o dia, a
- * grade e a agenda da Início pelos hooks (`agenda-hooks.ts`), sem invalidação global (5.7).
- *
- * `aria-live` anuncia a conclusão e a marcação: quem usa leitor de tela ouve o resultado da
- * ação, que a lista recarregada não conta sozinha (7.6).
- */
-
-/** Destino da tarefa na aba de tarefas (2.14): a tela de lá lê `?tarefa=`. */
 export function taskDestination(task: TaskSummary): string {
   return `/calendario/tarefas?tarefa=${encodeURIComponent(task.id)}`;
 }
 
-/** Destino da rotina com o dia aberto (2.14). */
 export function routineDestination(routineId: string, day: string): string {
   return `/calendario/rotinas?rotina=${encodeURIComponent(routineId)}&dia=${day}`;
 }
@@ -180,7 +163,6 @@ function RoutineRow({
   );
 }
 
-/** "Tarefas e rotinas do dia": marcar de dentro da Início, sem abrir outra área. */
 export function TodayTasks() {
   const t = useT();
   const navigate = useNavigate();
@@ -201,7 +183,6 @@ export function TodayTasks() {
   const routineItems = routines.data?.items ?? [];
   const busy = complete.isPending || reopen.isPending || checkStep.isPending;
 
-  /** A mesma caixa conclui e reabre: a tarefa já feita não pode ser "concluída" de novo (4.4). */
   const toggleTask = (task: TaskSummary) => {
     const input = { baseRevision: task.revision };
     if (task.status === 'done') {

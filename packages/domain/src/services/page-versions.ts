@@ -49,32 +49,9 @@ import type { PageContentSaveInput } from './pages-content.ts';
 import { resolvePageAccess } from './page-access.ts';
 import { pageContentHash } from './pages.ts';
 
-/**
- * `PageVersionsService` (contrato da fase 1, seções 2.6, 4.3, 5.2 e 9.2 B3).
- *
- * Três tipos de retrato: a automática (no máximo uma a cada 10 minutos de edição e só com
- * 200 caracteres de diferença no texto), a manual (com rótulo opcional) e a `pre_restore`,
- * gravada antes de cada restauração para que restaurar seja reversível. A poda mantém 50
- * automáticas e 100 manuais por página, com teto de 150 linhas: as automáticas mais antigas
- * saem primeiro e versão manual nunca é apagada para abrir espaço.
- *
- * `data_json` guarda os campos e linhas dos blocos de banco de dados quando cabem em 64 KiB;
- * acima disso grava nulo e a versão nasce `partial`, o que a tela avisa antes de restaurar.
- * A restauração do documento passa pelo `saveContent` (revisão otimista, vínculos, anexos,
- * busca e atividade continuam vindo de um caminho só); a dos dados do bloco é feita aqui.
- *
- * O gancho de versão automática é injetado por instância em `createServices`: o
- * `createPagesService` recebe uma função que chama `maybeSnapshot` desta instância. Não há
- * estado global, então dois cofres abertos no mesmo processo não se atrapalham.
- */
-
-/** Teto de versões automáticas por página (resposta 3 do dono). */
 export const MAX_AUTO_VERSIONS = 50;
-/** Teto de versões manuais por página (resposta 3 do dono). */
 export const MAX_MANUAL_VERSIONS = 100;
-/** Teto de linhas de `page_versions` por página (seção 2.6). */
 export const MAX_TOTAL_VERSIONS = 150;
-/** Acima disto o retrato do banco de dados não cabe e a versão fica `partial` (seção 2.6). */
 export const MAX_VERSION_DATA_BYTES = 64 * 1024;
 
 const CONTENT_MISSING_MESSAGE = 'O conteúdo da nota não foi encontrado.';
@@ -86,11 +63,6 @@ const CORRUPT_DOC_MESSAGE = 'O conteúdo da nota está corrompido.';
 const CORRUPT_VERSION_MESSAGE = 'O documento desta versão está corrompido.';
 const CORRUPT_DATA_MESSAGE = 'Os dados de banco de dados desta versão estão corrompidos.';
 
-/* ------------------------------------------------------------------------------------------------
- * Leitura de linhas
- * ---------------------------------------------------------------------------------------------- */
-
-/** Inclui página na lixeira: listar e ler versões continua valendo; restaurar, não. */
 function findContent(db: CupulaDatabase, userId: string, pageId: string): PageContent {
   let row: PageContent | undefined;
   try {
@@ -152,12 +124,6 @@ function readVersionRow<T>(read: () => T): T {
   }
 }
 
-/**
- * Leitura do documento gravado: forma de topo tipada, sem revalidar o vocabulário (R5). O banco
- * só recebe documento que passou por `editorDocSchema` na fronteira do `saveContent`; o que
- * esta leitura recusa é corrupção (`null`, array, `type` errado, documento sem bloco), que
- * vira `IntegrityError` controlado em vez de exceção com pilha.
- */
 function parseStoredDoc(value: unknown): EditorDoc {
   return readStoredPageDoc(value, CORRUPT_DOC_MESSAGE);
 }
@@ -166,7 +132,6 @@ function parseVersionDoc(value: unknown): EditorDoc {
   return readStoredPageDoc(value, CORRUPT_VERSION_MESSAGE);
 }
 
-/** Última versão viva da página, de qualquer tipo: é a referência da janela de 10 minutos. */
 function latestVersion(
   db: CupulaDatabase,
   userId: string,
@@ -231,14 +196,6 @@ function toDetail(row: PageVersion): PageVersionDetail {
   };
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Retrato do banco de dados do bloco (seção 2.6)
- * ---------------------------------------------------------------------------------------------- */
-
-/**
- * Campos e linhas dos blocos `databaseBlock` da página, agrupados por `blockId`. A estrutura é
- * a mesma que a restauração consome; o que não couber em 64 KiB vira `null` + `partial`.
- */
 function collectPageData(
   db: CupulaDatabase,
   userId: string,
@@ -333,7 +290,6 @@ const versionDataSchema = z.strictObject({
 
 type VersionData = z.infer<typeof versionDataSchema>;
 
-/** Lê `data_json` sem confiar no formato: é JSON gravado por nós, mas o banco é a fronteira. */
 function parseVersionData(value: unknown): VersionData {
   const parsed = versionDataSchema.safeParse(value);
   if (!parsed.success) {
@@ -342,11 +298,6 @@ function parseVersionData(value: unknown): VersionData {
   return parsed.data;
 }
 
-/**
- * Substitui os campos e as linhas dos blocos pelo retrato da versão. Campos são casados por
- * `key` (mantendo o id quando o campo ainda existe); as linhas não têm chave natural, então o
- * conjunto atual é marcado como excluído e o retrato é inserido de novo, na ordem gravada.
- */
 function restoreBlockData(
   db: CupulaDatabase,
   userId: string,
@@ -440,22 +391,15 @@ function restoreBlockData(
   });
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Serviço
- * ---------------------------------------------------------------------------------------------- */
-
-/** `GET /pages/:id/versions` (seção 5.2). */
 export interface PageVersionListQuery {
   readonly cursor?: string;
   readonly limit: number;
 }
 
-/** `POST /pages/:id/versions/:versionId/restore` (seções 4.3 e 5.2). */
 export interface PageVersionRestoreInput {
   readonly baseRevision: number;
 }
 
-/** `PageDetail` + os dois avisos da restauração: dados aplicados e versão parcial. */
 export type PageVersionRestoreResult = PageDetail & {
   readonly restoredData: boolean;
   readonly partial: boolean;
@@ -469,10 +413,6 @@ export interface PageVersionSnapshotOptions {
   readonly trigger: 'interval' | 'session_end';
 }
 
-/**
- * O que a B3 empresta da parte 1/2 de `PagesService`: aplicar documento pelo caminho único do
- * salvamento (revisão, vínculos, anexos, busca e atividade) e devolver o detalhe atualizado.
- */
 export interface PageVersionsDeps {
   readonly saveContent: (
     ctx: Ctx,
@@ -483,46 +423,32 @@ export interface PageVersionsDeps {
 }
 
 export interface PageVersionsService {
-  /** Resumos, sem `content_json`, paginados por cursor de `created_at` (seção 5.2). */
   list(ctx: Ctx, pageId: string, query: PageVersionListQuery): PageVersionList;
   get(ctx: Ctx, pageId: string, versionId: string): PageVersionDetail;
-  /** Versão manual com rótulo opcional; recusa ao chegar em 100 manuais. */
   create(ctx: Ctx, pageId: string, input: PageVersionCreateOptions): PageVersionSummary;
-  /** Cria a `pre_restore` e aplica o documento (e os dados, quando a versão não é parcial). */
   restore(
     ctx: Ctx,
     pageId: string,
     versionId: string,
     input: PageVersionRestoreInput,
   ): PageVersionRestoreResult;
-  /**
-   * Versão automática quando a política deixa: `interval` respeita a janela de 10 minutos e
-   * os 200 caracteres; `session_end` grava se o documento mudou desde a última versão.
-   */
   maybeSnapshot(
     ctx: Ctx,
     pageId: string,
     options: PageVersionSnapshotOptions,
   ): PageVersionSummary | null;
-  /** Poda 50 automáticas, 100 manuais e 150 no total, sem apagar manual (seção 2.6). */
   prune(ctx: Ctx, pageId: string): void;
 }
 
-/**
- * Texto da última versão para a regra dos 200 caracteres; versão corrompida conta como vazia.
- * Só deriva o texto (na mesma truncagem de `content_text`), sem serializar nem recalcular hash.
- */
 function versionTextLength(row: PageVersion): number {
   const doc = storedPageDocOrNull(row.contentJson);
   return doc === null ? 0 : plainTextLength(doc);
 }
 
-/** Comprimento do texto que iria para `content_text` (mesma truncagem da seção 2.1). */
 function plainTextLength(doc: EditorDoc): number {
   return docToPlainText(doc).slice(0, NOTE_LIMITS.storedTextLength).length;
 }
 
-/** Compara o documento atual ao da última versão sem regravar nada (gatilho de fim de sessão). */
 function sameDocAsLatest(latest: PageVersion | undefined, currentDoc: EditorDoc): boolean {
   if (latest === undefined) {
     return false;
@@ -542,7 +468,6 @@ function normalizeLabel(label: string | undefined): string | null {
   return trimmed.length === 0 ? null : trimmed;
 }
 
-/** O ator `sync` do histórico geral não versiona página nesta fase: vira `system` (3.1). */
 function versionActorType(actor: ActorType): PageVersionActorType {
   return actor === 'sync' ? 'system' : actor;
 }
@@ -550,12 +475,6 @@ function versionActorType(actor: ActorType): PageVersionActorType {
 export function createPageVersionsService(core: Core, deps: PageVersionsDeps): PageVersionsService {
   const { db } = core;
 
-  /**
-   * Grava o retrato da versão com o JSON e o tamanho que já estão em `page_contents`: o
-   * documento que vira versão é sempre o conteúdo atual (já validado e serializado pelo
-   * `saveContent`), então não há motivo para serializar, derivar texto e recalcular hash de novo
-   * (R5).
-   */
   function insertVersion(
     ctx: Ctx,
     page: PageRow,
@@ -565,10 +484,7 @@ export function createPageVersionsService(core: Core, deps: PageVersionsDeps): P
     label: string | null,
     now: number,
   ): PageVersionSummary {
-    // Confere a forma de topo da linha copiada: versão não nasce de conteúdo corrompido.
     parseStoredDoc(content.contentJson);
-    // Fase 6 (4.5): a versão pertence ao dono dos dados, mesmo quando quem edita é outro
-    // membro da cúpula; o ator entra em `actor_type` pelo `ctx`.
     const dataOwnerId = page.userId;
     const data = collectPageData(db, dataOwnerId, page.id);
     const id = newId();
@@ -593,7 +509,6 @@ export function createPageVersionsService(core: Core, deps: PageVersionsDeps): P
     return toSummary(row);
   }
 
-  /** Poda dentro da transação de quem já está gravando; a versão recém-criada é a mais nova. */
   function pruneRows(dataOwnerId: string, pageId: string): void {
     const rows = liveVersions(db, dataOwnerId, pageId);
     const remove = new Set<string>();
@@ -608,7 +523,6 @@ export function createPageVersionsService(core: Core, deps: PageVersionsDeps): P
 
     let remaining = rows.filter((row) => !remove.has(row.id));
     while (remaining.length > MAX_TOTAL_VERSIONS) {
-      // Automáticas antigas primeiro; depois `pre_restore`. Manual nunca é apagada.
       const victim =
         remaining.find((row) => row.kind === 'auto') ??
         remaining.find((row) => row.kind === 'pre_restore');
@@ -629,7 +543,6 @@ export function createPageVersionsService(core: Core, deps: PageVersionsDeps): P
 
   return {
     list(ctx, pageId, query) {
-      // Listar e ler versões exige leitura; a nota na lixeira continua listável (2.6).
       const access = resolvePageAccess(db, ctx.userId, pageId, 'read');
       const dataOwnerId = access.dataOwnerId;
       const rows = readVersionRow(() =>
@@ -682,7 +595,6 @@ export function createPageVersionsService(core: Core, deps: PageVersionsDeps): P
     },
 
     restore(ctx, pageId, versionId, input) {
-      // Página na lixeira: 409, não 404 (seção 4.3); restaurar versão não tira a nota da lixeira.
       const access = resolvePageAccess(db, ctx.userId, pageId, 'write');
       const page = access.page;
       if (page.deletedAt !== null) {
@@ -699,16 +611,11 @@ export function createPageVersionsService(core: Core, deps: PageVersionsDeps): P
       const version = findVersion(db, dataOwnerId, pageId, versionId);
       const doc = parseVersionDoc(version.contentJson);
 
-      // A `pre_restore` e a volta dos dados do bloco acontecem na MESMA transação do
-      // `saveContent` (REV-1-19): revisão velha, falha no meio dos dados ou erro na
-      // reconciliação desfazem tudo junto, sem deixar retrato órfão nem documento restaurado
-      // pela metade.
       let restoredData = false;
       deps.saveContent(ctx, pageId, {
         baseRevision: content.revision,
         doc,
         withinTransaction: ({ current, now }) => {
-          // `current` é a linha de conteúdo de antes da gravação: é ela que vira `pre_restore`.
           insertVersion(ctx, page, current.revision, current, 'pre_restore', null, now);
           pruneRows(dataOwnerId, pageId);
           if (version.dataJson !== null) {
@@ -738,8 +645,6 @@ export function createPageVersionsService(core: Core, deps: PageVersionsDeps): P
       const content = findContent(db, dataOwnerId, pageId);
       const latest = latestVersion(db, dataOwnerId, pageId);
       const now = ctx.now();
-      // `session_end` compara o documento; `interval` só precisa reler a última versão quando a
-      // janela de 10 minutos já venceu (o caso comum do autosave sai antes, sem tocar nela).
       let due: boolean;
       if (options.trigger === 'session_end') {
         const doc = parseStoredDoc(content.contentJson);
@@ -751,14 +656,12 @@ export function createPageVersionsService(core: Core, deps: PageVersionsDeps): P
           now,
           lastVersionAt: latest?.createdAt ?? null,
           lastVersionTextLength: latest === undefined ? null : versionTextLength(latest),
-          // A linha de `page_contents` já traz o texto truncado que a regra compara.
           textLength: content.contentText.length,
         });
       }
       if (!due) {
         return null;
       }
-      // O gancho roda dentro da transação do `saveContent`: nada de abrir outra aqui.
       const summary = insertVersion(ctx, page, content.revision, content, 'auto', null, now);
       pruneRows(dataOwnerId, pageId);
       return summary;

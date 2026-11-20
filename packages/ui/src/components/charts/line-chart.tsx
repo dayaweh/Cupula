@@ -7,15 +7,6 @@ import {
   type ChartTone,
 } from './chart-support.tsx';
 
-/*
- * Gráfico de linhas: uma ou mais séries de pontos e, opcionalmente, uma série
- * tracejada (a reta ideal). Os eixos são simples, com marcas formatadas por
- * funções recebidas do chamador — o componente não sabe o que está medindo.
- *
- * A coluna do eixo Y é calculada pelo rótulo mais largo: "600 páginas" não cabe
- * nos 48 px de um eixo de números e era cortada pelo `viewBox` (QA-4-04).
- */
-
 export interface LinePoint {
   x: number;
   y: number;
@@ -23,35 +14,24 @@ export interface LinePoint {
 
 export interface LineSeries {
   id: string;
-  /** Nome da série: aparece na legenda e no cabeçalho da tabela. */
   label: string;
   points: readonly LinePoint[];
-  /** Reta ideal: desenha tracejada e sem marcadores. */
   dashed?: boolean;
-  /** Tom por token; o padrão é o da área, ou `ink` na série tracejada. */
   tone?: ChartTone;
-  /** Marcadores nos pontos (útil com poucos pontos). */
   markers?: boolean;
 }
 
 export interface LineChartProps {
   series: readonly LineSeries[];
-  /** Formata um valor do eixo horizontal. */
   formatX: (value: number) => string;
-  /** Formata um valor do eixo vertical. */
   formatY: (value: number) => string;
-  /** Domínio horizontal; calculado dos dados quando omitido. */
   xMin?: number;
   xMax?: number;
-  /** Domínio vertical; calculado dos dados quando omitido. */
   yMin?: number;
   yMax?: number;
-  /** Quantidade de marcas em cada eixo. */
   xTicks?: number;
   yTicks?: number;
-  /** Marcas do eixo vertical em números inteiros (contagens, não medidas fracionárias). */
   integerY?: boolean;
-  /** Cabeçalho da primeira coluna da tabela equivalente. */
   xHeader: string;
   summary: string;
   tableLabel: string;
@@ -63,7 +43,6 @@ export interface LineChartProps {
 
 const WIDTH = 640;
 const HEIGHT = 240;
-/** Coluna mínima do eixo Y (números curtos) e teto para não engolir a área do gráfico. */
 const AXIS_MIN = 48;
 const AXIS_MAX = 200;
 const RIGHT = 16;
@@ -72,13 +51,11 @@ const BOTTOM = 30;
 const FONT = 10;
 const PLOT_HEIGHT = HEIGHT - TOP - BOTTOM;
 
-/** Marcas distribuídas do mínimo ao máximo. */
 function ticks(min: number, max: number, count: number): number[] {
   if (count < 2) return [min];
   return Array.from({ length: count }, (_, index) => min + ((max - min) * index) / (count - 1));
 }
 
-/** Marcas inteiras de uma contagem: sem frações e sem repetir o topo. */
 function integerTicks(min: number, max: number, count: number): number[] {
   const low = Math.floor(min);
   const high = Math.ceil(max);
@@ -91,7 +68,6 @@ function integerTicks(min: number, max: number, count: number): number[] {
   return values;
 }
 
-/** Domínio com pelo menos 1 de amplitude: dado constante não some do eixo. */
 function domain(
   min: number | undefined,
   max: number | undefined,
@@ -145,7 +121,6 @@ export function LineChart({
   const yTickValues = integerY
     ? integerTicks(y.min, y.max, Math.max(2, yTicks))
     : ticks(y.min, y.max, Math.max(2, yTicks));
-  // A folga do eixo sai do rótulo mais largo já formatado: nada é cortado na esquerda.
   const left = axisColumnWidth(yTickValues.map(formatY), FONT, AXIS_MIN, AXIS_MAX);
   const plotWidth = WIDTH - left - RIGHT;
 
@@ -180,7 +155,6 @@ export function LineChart({
     ],
   }));
 
-  // A reta ideal fica atrás das séries reais.
   const ordered = [...series].sort((a, b) => Number(b.dashed === true) - Number(a.dashed === true));
   const legend = (
     <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-2">

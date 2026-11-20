@@ -9,12 +9,6 @@ import { FakeApi } from '../../test/fake-api.ts';
 import { todayKey } from '../calendar/task-item.tsx';
 import { GoalsListPage } from './goals-list-page.tsx';
 
-/*
- * Formulário de meta (contrato da fase 4, seções 2.6, 4.3 e 7.2), no diálogo da lista.
- * As regras cruzadas com mensagem clara: alvo igual ao inicial, prazo antes do início e
- * fonte por hábito só em meta numérica. O caminho feliz escolhe hábito e métrica.
- */
-
 function renderList(api: FakeApi) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: 0 }, mutations: { retry: false } },
@@ -44,7 +38,6 @@ describe('formulário de meta', () => {
       target: 20,
       unit: 'páginas',
     });
-    // Uma meta existente tira a tela do estado vazio, mas o botão do cabeçalho é o mesmo.
     api.addGoal('Rascunho existente', { startDay: todayKey(Date.now()) });
     renderList(api);
 
@@ -63,7 +56,6 @@ describe('formulário de meta', () => {
       await within(dialog).findByText('O alvo precisa ser diferente do valor inicial.'),
     ).toBeVisible();
 
-    // Alvo diferente, mas prazo antes do início.
     await user.clear(target);
     await user.type(target, '20');
     fireEvent.change(within(dialog).getByLabelText('Início'), {
@@ -77,7 +69,6 @@ describe('formulário de meta', () => {
       await within(dialog).findByText('O prazo precisa ser no mesmo dia do início ou depois.'),
     ).toBeVisible();
 
-    // Fonte por hábito só com meta numérica.
     await user.click(within(dialog).getByRole('radio', { name: 'Sim ou não' }));
     await user.selectOptions(within(dialog).getByLabelText('Fonte do progresso'), 'habit');
     await user.click(within(dialog).getByRole('button', { name: 'Salvar' }));
@@ -88,7 +79,6 @@ describe('formulário de meta', () => {
     ).toBeVisible();
     expect(api.callsTo('POST', '/goals')).toHaveLength(0);
 
-    // Volta para numérica, conserta o prazo e escolhe o hábito e a métrica.
     await user.click(within(dialog).getByRole('radio', { name: 'Numérica' }));
     fireEvent.change(within(dialog).getByLabelText('Prazo'), {
       target: { value: '2026-06-10' },
@@ -136,7 +126,6 @@ describe('formulário de meta', () => {
     await user.type(within(picker).getByLabelText('Buscar nota'), 'Plano');
     await user.click(await within(picker).findByRole('button', { name: 'Plano de leitura' }));
 
-    // O título da nota aparece no formulário depois da escolha.
     expect(await within(dialog).findByText('Plano de leitura')).toBeVisible();
     await user.click(within(dialog).getByRole('button', { name: 'Salvar' }));
 
@@ -152,7 +141,6 @@ describe('formulário de meta', () => {
       openingBalanceCents: 250_000,
     });
     const investment = api.addFinanceAccount('Reserva CDB', 'investment');
-    // Cartão e conta arquivada existem, mas não são oferecidos como escolha (2.7).
     api.addFinanceAccount('Visa', 'credit_card');
     api.addFinanceAccount('Conta antiga', 'checking', { archivedAt: api.now });
     api.addGoal('Rascunho existente', { startDay: todayKey(Date.now()) });
@@ -163,7 +151,6 @@ describe('formulário de meta', () => {
     await user.type(within(dialog).getByLabelText('Título'), 'Reserva de emergência');
     await user.selectOptions(within(dialog).getByLabelText('Fonte do progresso'), 'finance');
 
-    // Tipo fixo em numérica e unidade fixa em reais.
     expect(within(dialog).getByRole('radio', { name: 'Numérica' })).toBeChecked();
     expect(within(dialog).getByLabelText('Unidade')).toHaveValue('R$');
 
@@ -187,7 +174,6 @@ describe('formulário de meta', () => {
       targetValue: 10_000,
     });
     expect(await screen.findByRole('link', { name: 'Reserva de emergência' })).toBeVisible();
-    // A conta Poupança já tinha R$ 2.500,00: o saldo da fonte é o valor atual (2.7).
     expect(screen.getByText('R$ 2.500,00 de R$ 10.000,00')).toBeVisible();
   });
 
@@ -212,7 +198,6 @@ describe('formulário de meta', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Editar Reserva de emergência' }));
     const dialog = await screen.findByRole('dialog');
-    // O alvo volta para o campo no formato de moeda de Finanças, sem trocar o número.
     expect(within(dialog).getByLabelText('Valor alvo em reais')).toHaveValue('10.000,00');
 
     await user.selectOptions(within(dialog).getByLabelText('O que contar'), 'saved');
@@ -248,7 +233,6 @@ describe('formulário de meta', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Editar Reserva de emergência' }));
     const dialog = await screen.findByRole('dialog');
-    // A conta arquivada continua marcada, mas não pode ser trocada por aqui (2.7).
     const archivedBox = await within(dialog).findByRole('checkbox', { name: /Conta antiga/ });
     expect(archivedBox).toBeChecked();
     expect(archivedBox).toBeDisabled();
@@ -260,7 +244,6 @@ describe('formulário de meta', () => {
 
     expect(await screen.findByText('Meta salva')).toBeVisible();
     const body = api.callsTo('PATCH', `/goals/${goal.id}`)[0]?.body as Record<string, unknown>;
-    // Seleção intacta: o campo fica de fora e o servidor preserva o vínculo e o aviso (2.7).
     expect(body).not.toHaveProperty('financeAccountIds');
   });
 

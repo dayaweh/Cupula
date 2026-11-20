@@ -1,18 +1,5 @@
 import { LIMITS } from './common.ts';
 
-/**
- * Gramática da regra de repetição (contrato da fase 2, seção 6.1), em **um lugar só**.
- *
- * O contrato e o domínio precisam recusar exatamente as mesmas regras: o schema da rota
- * recusa cedo (antes do serviço) e o serviço valida de novo antes de gravar. Duas
- * implementações da mesma gramática já divergiram (`BYDAY=1MO,01MO` passava na rota e era
- * recusado pelo serviço, e o `UNTIL` era medido contra dois relógios diferentes — REV-2-11).
- *
- * Por isso a gramática vive aqui, num módulo **puro**: sem `zod`, sem a biblioteca `rrule`
- * e sem importar o domínio. `packages/domain/src/recurrence.ts` usa este interpretador para
- * obter as partes já validadas e normalizadas e só acrescenta a forma canônica e a expansão.
- */
-
 /** Frequências aceitas (6.1). */
 export const RRULE_FREQUENCIES = ['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'] as const;
 export type RruleFrequency = (typeof RRULE_FREQUENCIES)[number];
@@ -115,7 +102,6 @@ function shiftYears(instant: number, years: number): number {
   return date.getTime();
 }
 
-/** `UNTIL` no formato `AAAAMMDDTHHMMSSZ`; nulo quando o texto não é uma data real. */
 function parseUntil(value: string): number | null {
   const match = UNTIL_VALUE.exec(value);
   if (match === null) {
@@ -145,10 +131,6 @@ function parseUntil(value: string): number | null {
   return real ? instant : null;
 }
 
-/**
- * Lista de números inteiros separados por vírgula. Repetição é recusada **depois** de
- * normalizar o texto (`1` e `01` são o mesmo número), como faz o domínio desde a 6.1.
- */
 function parseNumberList(
   value: string,
   maxItems: number,
@@ -174,7 +156,6 @@ function parseNumberList(
   return numbers.sort((left, right) => left - right);
 }
 
-/** `BYDAY` normalizado: ordinal e dia sem o zero à esquerda, ordenado por dia e ordinal. */
 function parseByDay(value: string): readonly RruleByDay[] | null {
   const items = value.split(',');
   if (items.length === 0 || items.length > BYDAY_MAX_ITEMS) {
@@ -199,7 +180,6 @@ function parseByDay(value: string): readonly RruleByDay[] | null {
         return null;
       }
     }
-    // A chave é o par normalizado: `1MO` e `01MO` são a mesma parte repetida.
     const key = `${String(ordinal ?? '')}${day}`;
     if (seen.has(key)) {
       return null;
@@ -276,9 +256,6 @@ export function parseRruleGrammar(input: string, limits: RruleGrammarLimits): Rr
         if (parsed === null) {
           return FAILED;
         }
-        // Janela de `UNTIL`: hoje − 5 anos a hoje + 50 anos, medida no relógio de quem chama.
-        // Na leitura a janela é ignorada: regra que terminou há mais de 5 anos é série
-        // terminada, não regra inválida (SEG-2-02).
         const enforce = limits.enforceUntilWindow !== false;
         if (
           enforce &&
@@ -340,7 +317,6 @@ export function parseRruleGrammar(input: string, limits: RruleGrammarLimits): Rr
     }
   }
 
-  // `COUNT` e `UNTIL` juntos são ambíguos e recusados (6.1); a frequência é obrigatória.
   if (freq === null || (count !== null && until !== null)) {
     return FAILED;
   }

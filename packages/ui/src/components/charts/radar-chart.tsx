@@ -5,23 +5,15 @@ import {
   type ChartTone,
 } from './chart-support.tsx';
 
-/*
- * Gráfico radar (Roda da Vida): N eixos de 3 a 12, uma ou duas camadas.
- * A primeira camada é o retrato atual; a segunda, a comparação, entra
- * tracejada e em tom neutro para não competir com ela.
- */
-
 export interface RadarAxis {
   id: string;
   label: string;
-  /** Teto desta dimensão; sem ele vale `max`. */
   max?: number;
 }
 
 export interface RadarLayer {
   id: string;
   label: string;
-  /** Um valor por eixo, na ordem de `axes`; fora da faixa é limitado. */
   values: readonly number[];
   tone?: ChartTone;
 }
@@ -29,13 +21,9 @@ export interface RadarLayer {
 export interface RadarChartProps {
   axes: readonly RadarAxis[];
   layers: readonly RadarLayer[];
-  /** Teto padrão das dimensões. Cada eixo pode ter o seu. */
   max: number;
-  /** Anéis da grade; padrão 4. */
   levels?: number;
-  /** Formata um valor (tabela). */
   formatValue: (value: number) => string;
-  /** Cabeçalho da primeira coluna da tabela equivalente. */
   axisHeader: string;
   summary: string;
   tableLabel: string;
@@ -60,7 +48,6 @@ const LAYER_STYLE: Record<ChartTone, { stroke: string; fill: string }> = {
   danger: { stroke: 'stroke-danger-mid', fill: 'fill-danger-mid/25' },
 };
 
-/** Valor válido: de 0 ao teto do eixo, sem `NaN`. */
 function valueOf(value: number | undefined, ceiling: number): number {
   if (value === undefined || !Number.isFinite(value)) return 0;
   return Math.min(ceiling, Math.max(0, value));
@@ -72,7 +59,6 @@ function ceilingOf(axis: RadarAxis, fallback: number): number {
   return fallback;
 }
 
-/** Ponto no raio do eixo `index`, começando no topo e seguindo horário. */
 function pointAt(index: number, count: number, radius: number): { x: number; y: number } {
   const angle = -Math.PI / 2 + (index * 2 * Math.PI) / count;
   return { x: CENTER + Math.cos(angle) * radius, y: CENTER + Math.sin(angle) * radius };

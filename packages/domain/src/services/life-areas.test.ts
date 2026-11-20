@@ -5,14 +5,6 @@ import { userCtx } from '../ctx.ts';
 import { cleanup, openVault, rawHandle } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
 
-/**
- * Área da vida ligando hábito, meta e Roda (contrato da fase 4, seções 2.7 e 4.5, teste I7).
- *
- * Apagar uma área **não** apaga hábito nem meta: os dois ficam "sem área", na mesma transação.
- * A Roda da Vida continua com o histórico e o nome da área excluída logicamente. O desfazer
- * devolve a área e os vínculos.
- */
-
 let env: OpenVault | undefined;
 
 afterEach(() => {
@@ -34,7 +26,6 @@ describe('área da vida: excluir desliga hábito e meta (I7)', () => {
     const { today, month } = at();
 
     const area = lifeAreas.create(ctx, { name: 'Casa' });
-    // Um hábito e uma meta em outra área: a exclusão de "Casa" não pode alcançá-los.
     const otherArea = lifeAreas.list(ctx).items[0];
     if (otherArea === undefined) throw new Error('faltaram as áreas padrão');
     const untouchedHabit = habits.create(ctx, {
@@ -73,25 +64,20 @@ describe('área da vida: excluir desliga hábito e meta (I7)', () => {
 
     lifeAreas.delete(ctx, area.id);
 
-    // Hábito e meta continuam existindo, agora sem área.
     expect(habits.get(ctx, habit.id)).toMatchObject({ id: habit.id, lifeAreaId: null });
     expect(goals.get(ctx, goal.id)).toMatchObject({ id: goal.id, lifeAreaId: null });
-    // A revisão sobe na mesma escrita (REV-4-10): o formulário aberto vê 409 em vez de
-    // reenviar a área morta e receber 404.
     expect(habits.get(ctx, habit.id).revision).toBe(habit.revision + 1);
     expect(goals.get(ctx, goal.id).revision).toBe(goal.revision + 1);
     expect(habits.get(ctx, untouchedHabit.id).lifeAreaId).toBe(otherArea.id);
     expect(goals.get(ctx, untouchedGoal.id).lifeAreaId).toBe(otherArea.id);
     expect(lifeAreas.list(ctx).items.map((item) => item.id)).not.toContain(area.id);
 
-    // A Roda não perde a nota nem o nome da área excluída logicamente (2.7).
     expect(lifeWheel.get(ctx, month).scores).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ lifeAreaId: area.id, lifeAreaName: 'Casa', score: 7 }),
       ]),
     );
 
-    // Uma entrada só, com o retrato do antes (os dois ids que apontavam para a área).
     const entry = activity
       .list(ctx, { limit: 20, entityType: 'life_area_delete', entityId: area.id })
       .items.at(0);
@@ -114,11 +100,9 @@ describe('área da vida: excluir desliga hábito e meta (I7)', () => {
     expect(lifeAreas.list(ctx).items.map((item) => item.id)).toContain(area.id);
     expect(habits.get(ctx, habit.id).lifeAreaId).toBe(area.id);
     expect(goals.get(ctx, goal.id).lifeAreaId).toBe(area.id);
-    // Religar também é mudança de vínculo: a revisão sobe de novo.
     expect(habits.get(ctx, habit.id).revision).toBe(habit.revision + 2);
     expect(goals.get(ctx, goal.id).revision).toBe(goal.revision + 2);
     expect(habits.get(ctx, untouchedHabit.id).lifeAreaId).toBe(otherArea.id);
-    // O histórico da Roda segue o mesmo, em qualquer ordem de restauração.
     expect(lifeWheel.get(ctx, month).scores).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ lifeAreaId: area.id, lifeAreaName: 'Casa', score: 7 }),
@@ -150,8 +134,6 @@ describe('área da vida: excluir desliga hábito e meta (I7)', () => {
     });
 
     lifeAreas.delete(ctx, area.id);
-    // Depois da exclusão, o hábito e a meta ganham outra área (com a revisão que a exclusão
-    // subiu, REV-4-10).
     const habitAfterDelete = habits.get(ctx, habit.id);
     const goalAfterDelete = goals.get(ctx, goal.id);
     habits.update(ctx, habit.id, {
@@ -168,7 +150,6 @@ describe('área da vida: excluir desliga hábito e meta (I7)', () => {
       .items.at(0);
     activity.undo(ctx, entry?.id ?? '');
 
-    // A área volta, mas a escolha nova continua valendo.
     expect(lifeAreas.list(ctx).items.map((item) => item.id)).toContain(area.id);
     expect(habits.get(ctx, habit.id).lifeAreaId).toBe(otherArea.id);
     expect(goals.get(ctx, goal.id).lifeAreaId).toBe(otherArea.id);
@@ -197,7 +178,6 @@ describe('área da vida do projeto é de cada membro (fase 6, 2.2 e I7)', () => 
     const ctx = env.ctx;
     const { activity, cupolas, lifeAreas, projects } = env.vault.services;
 
-    // Membro sintético no mesmo banco, sem sessão (2.1 e 6.7).
     const handle = await rawHandle(env.dataDir);
     try {
       const memberId = newId();
@@ -220,13 +200,11 @@ describe('área da vida do projeto é de cada membro (fase 6, 2.2 e I7)', () => 
       const memberArea = lifeAreas.create(memberCtx, { name: 'Minha casa' });
       projects.setArea(memberCtx, project.id, memberArea.id);
 
-      // Cada um vê a própria área, nunca a do outro (2.2).
       expect(projects.get(ctx, project.id).lifeAreaId).toBe(area.id);
       expect(projects.get(memberCtx, project.id).lifeAreaId).toBe(memberArea.id);
 
       lifeAreas.delete(ctx, area.id);
 
-      // A linha do dono sumiu; a do membro continua apontando para a área dele.
       expect(projects.get(ctx, project.id).lifeAreaId).toBeNull();
       expect(projects.get(memberCtx, project.id).lifeAreaId).toBe(memberArea.id);
 

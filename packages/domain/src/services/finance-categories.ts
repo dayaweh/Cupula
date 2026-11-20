@@ -25,21 +25,6 @@ import { ConflictError, NotFoundError, ValidationError } from '../errors.ts';
 import { EntityRegistry, assertBelowLimit, toJsonObject } from '../registry.ts';
 import type { UndoHandler } from '../registry.ts';
 
-/**
- * `FinanceCategoriesService` (contrato da fase 5, seções 2.3, 3.1, 4.2, 6.2 e 6.4).
- *
- * A árvore tem **um** nível: categoria mãe e subcategoria. O banco permite qualquer
- * profundidade numa auto-referência, então a profundidade e o `kind` igual ao do pai são
- * conferidos aqui. Apagar categoria com lançamento ou recorrência exige `moveTo` do mesmo
- * tipo: os lançamentos, as recorrências e os orçamentos mudam de categoria na mesma
- * transação, e o desfazer devolve o conjunto (`finance_category_delete`).
- *
- * A semeadura padrão (2.3) roda em dois caminhos: na criação do cofre, junto de
- * `seedLifeAreas`, e de forma preguiçosa na primeira leitura de um usuário que **nunca** teve
- * categoria — inclusive cofres abertos antes da migração `0011`. Categoria apagada conta
- * como histórico: quem apagou tudo não recebe a lista de volta.
- */
-
 const MISSING_MESSAGE = 'Categoria não encontrada.';
 const TOO_MANY_MESSAGE = `Você já tem ${String(LIMITS.financeCategories)} categorias.`;
 const PARENT_KIND_MESSAGE = 'A subcategoria precisa ser do mesmo tipo da categoria mãe.';
@@ -47,21 +32,14 @@ const DEPTH_MESSAGE = 'A árvore de categorias tem só um nível: a categoria m�
 const HAS_CHILDREN_MESSAGE =
   'Esta categoria tem subcategorias. Apague ou mova as subcategorias antes.';
 const NEEDS_MOVE_MESSAGE = 'Escolha uma categoria do mesmo tipo para receber os lançamentos desta.';
-/** Recorrência viva também impede a exclusão sem destino (SEG-5-06). */
 const NEEDS_MOVE_RECURRENCE_MESSAGE =
   'Esta categoria é usada por uma recorrência. Escolha uma categoria do mesmo tipo para receber a recorrência e os lançamentos desta.';
 const MOVE_KIND_MESSAGE = 'A categoria de destino precisa ser do mesmo tipo desta.';
 const KIND_CHANGE_MESSAGE =
   'Não dá para trocar o tipo de uma categoria que tem lançamentos ou subcategorias.';
 
-/** Tipo da reordenação inteira, sem tabela própria (mesmo padrão de `life_area_order`). */
 export const FINANCE_CATEGORY_ORDER_TYPE = 'finance_category_order';
-/** Exclusão com movimentação de lançamentos e orçamentos (I8). */
 export const FINANCE_CATEGORY_DELETE_TYPE = 'finance_category_delete';
-
-/* ------------------------------------------------------------------------------------------------
- * Semeadura padrão (2.3)
- * ---------------------------------------------------------------------------------------------- */
 
 interface SeedCategory {
   readonly name: string;
@@ -70,10 +48,6 @@ interface SeedCategory {
   readonly children?: readonly string[];
 }
 
-/**
- * Conjunto editável da 2.3, na ordem em que aparece na tela. Cores em hex porque o contrato
- * de cor é fechado em `#RRGGBB`; os tons são os da área de finanças no design system.
- */
 const DEFAULT_FINANCE_CATEGORIES: readonly SeedCategory[] = [
   { name: 'Moradia', kind: 'expense', color: '#8f9a86' },
   {
@@ -96,7 +70,6 @@ const DEFAULT_FINANCE_CATEGORIES: readonly SeedCategory[] = [
   { name: 'Outros', kind: 'income', color: '#a0a0a0' },
 ];
 
-/** O usuário já teve alguma categoria, viva ou apagada? */
 function everHadCategories(db: CupulaDatabase, userId: string): boolean {
   const row = db
     .select({ n: sql<number>`count(*)` })
@@ -106,10 +79,6 @@ function everHadCategories(db: CupulaDatabase, userId: string): boolean {
   return (row?.n ?? 0) > 0;
 }
 
-/**
- * Grava o conjunto padrão e é **idempotente**: com qualquer categoria no histórico, não
- * faz nada. Chamada na criação do cofre (`vault.ts`) e na primeira leitura preguiçosa.
- */
 export function seedFinanceCategories(db: CupulaDatabase, userId: string, now: number): void {
   if (everHadCategories(db, userId)) {
     return;
@@ -151,10 +120,6 @@ export function seedFinanceCategories(db: CupulaDatabase, userId: string, now: n
     }
   }
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Leitura da árvore
- * ---------------------------------------------------------------------------------------------- */
 
 function liveCategories(db: CupulaDatabase, userId: string): FinanceCategoryRow[] {
   return db
@@ -227,7 +192,6 @@ function transactionCountOf(db: CupulaDatabase, userId: string, id: string): num
   return row?.n ?? 0;
 }
 
-/** Recorrências vivas que apontam para a categoria (SEG-5-06). */
 function recurrenceCountOf(db: CupulaDatabase, userId: string, id: string): number {
   const row = db
     .select({ n: sql<number>`count(*)` })
@@ -236,10 +200,6 @@ function recurrenceCountOf(db: CupulaDatabase, userId: string, id: string): numb
     .get();
   return row?.n ?? 0;
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Reordenação (desfazer da ordem inteira)
- * ---------------------------------------------------------------------------------------------- */
 
 function readIds(snapshot: JsonObject): string[] {
   const { ids } = snapshot;
@@ -271,10 +231,6 @@ export const financeCategoryOrderUndo: UndoHandler = {
   },
 };
 
-/* ------------------------------------------------------------------------------------------------
- * Exclusão com movimentação de lançamentos e orçamentos
- * ---------------------------------------------------------------------------------------------- */
-
 const deleteRegistry = new EntityRegistry();
 deleteRegistry.register({
   type: 'finance_category_delete',
@@ -301,11 +257,6 @@ deleteRegistry.register({
   undoable: true,
 });
 
-/**
- * O `entity_id` da atividade carrega a categoria apagada e o destino da movimentação, porque
- * o desfazer precisa reencontrar as linhas que saíram da categoria. É um estado interno,
- * como a ordem inteira nas áreas da vida.
- */
 function deleteEntityId(categoryId: string, moveTo: string | null): string {
   return `${categoryId}|${moveTo ?? ''}`;
 }
@@ -368,7 +319,6 @@ function categoryDeleteSnapshot(
     )
     .orderBy(asc(financeBudgets.id))
     .all();
-  // Recorrências também mudam de categoria na exclusão (SEG-5-06); o desfazer devolve.
   const recurrences = db
     .select()
     .from(financeRecurrences)
@@ -422,7 +372,6 @@ function readDeleteState(snapshot: JsonObject): CategoryDeleteState {
     category: category === null ? null : toJsonObject(category),
     transactions: readRows(snapshot.transactions, 'lançamentos'),
     budgets: readRows(snapshot.budgets, 'orçamentos'),
-    // Retratos gravados antes do SEG-5-06 não têm a lista: o desfazer antigo segue valendo.
     recurrences:
       snapshot.recurrences === undefined ? [] : readRows(snapshot.recurrences, 'recorrências'),
   };
@@ -477,11 +426,6 @@ function restoreDeleteState(
   }
 }
 
-/**
- * Desfazer da exclusão: devolve a categoria, os lançamentos à categoria antiga e os
- * orçamentos ao lugar (inclusive os que foram recolhidos por já existir um ajuste igual no
- * destino).
- */
 export const financeCategoryDeleteUndo: UndoHandler = {
   type: FINANCE_CATEGORY_DELETE_TYPE,
   snapshot(db, userId, entityId) {
@@ -508,18 +452,11 @@ export const financeCategoryDeleteUndo: UndoHandler = {
   },
 };
 
-/* ------------------------------------------------------------------------------------------------
- * Serviço
- * ---------------------------------------------------------------------------------------------- */
-
 export interface FinanceCategoriesService {
-  /** `GET /finance/categories`: árvore de um nível, na ordem da tela (4.2). */
   list(ctx: Ctx): FinanceCategoryList;
   create(ctx: Ctx, input: FinanceCategoryCreateInput): FinanceCategory;
   update(ctx: Ctx, id: string, input: FinanceCategoryUpdateInput): FinanceCategory;
-  /** Exclusão lógica; com lançamentos ou recorrência, `moveTo` recebe ambos e os orçamentos. */
   remove(ctx: Ctx, id: string, moveTo: string | null): void;
-  /** `PUT /finance/categories/order`: a ordem final das categorias vivas. */
   reorder(ctx: Ctx, input: FinanceCategoryOrderInput): FinanceCategoryList;
 }
 
@@ -574,8 +511,6 @@ export function createFinanceCategoriesService(core: Core): FinanceCategoriesSer
 
   return {
     list(ctx) {
-      // Cofre anterior à 0011: primeira leitura de um usuário sem nenhuma categoria (nem
-      // apagada) recebe a lista padrão. A semeadura é idempotente.
       if (!everHadCategories(db, ctx.userId)) {
         core.transaction(() => {
           seedFinanceCategories(db, ctx.userId, ctx.now());
@@ -652,7 +587,6 @@ export function createFinanceCategoriesService(core: Core): FinanceCategoriesSer
             if (transactionCountOf(db, ctx.userId, id) > 0) {
               throw new ConflictError(KIND_CHANGE_MESSAGE);
             }
-            // Subir para mãe é seguro; virar filha de uma mãe de outro tipo não é.
             if (parentId !== null) {
               assertParent(ctx, parentId, kind, id);
             }
@@ -709,7 +643,6 @@ export function createFinanceCategoriesService(core: Core): FinanceCategoriesSer
 
           const now = ctx.now();
           if (target !== null) {
-            // Lançamentos: uma atualização só, coberta pelo índice de categoria (2.3).
             db.update(financeTransactions)
               .set({ categoryId: target.id, ...touch(now) })
               .where(
@@ -720,8 +653,6 @@ export function createFinanceCategoriesService(core: Core): FinanceCategoriesSer
               )
               .run();
 
-            // Recorrências: sem isso, a materialização passaria a falhar em silêncio, porque a
-            // conta/categoria da série deixaria de existir (SEG-5-06).
             db.update(financeRecurrences)
               .set({ categoryId: target.id, ...touch(now) })
               .where(
@@ -729,8 +660,6 @@ export function createFinanceCategoriesService(core: Core): FinanceCategoriesSer
               )
               .run();
 
-            // Orçamentos: mover o padrão e os ajustes; quando o destino já tem um valor para
-            // o mesmo mês, o antigo é recolhido (o do destino é o que fica).
             const budgets = db
               .select()
               .from(financeBudgets)
@@ -763,7 +692,6 @@ export function createFinanceCategoriesService(core: Core): FinanceCategoriesSer
               }
             }
           } else {
-            // Sem lançamento e sem destino: os orçamentos da categoria não servem mais.
             db.update(financeBudgets)
               .set(softDelete(now))
               .where(and(scoped(financeBudgets, ctx.userId), eq(financeBudgets.categoryId, id)))

@@ -23,18 +23,6 @@ import { GoogleCard, GoogleDisconnectNotice } from './google-card.tsx';
 import { googleErrorLabelKey } from './google-status-line.tsx';
 import { SettingsCard } from './parts.tsx';
 
-/*
- * Seção Integrações das Configurações (contrato da fase 3, seções 7.1, 7.3 e 7.5).
- *
- * É a dona das consultas e mutações do Google; o cartão é só apresentação. A tela inteira é
- * o interruptor da integração: sem `.env`, não há botão; desconectada, nada sai da máquina;
- * `reconnect_required`, o acesso parou e a tela pede a conexão de novo.
- *
- * O retorno do OAuth chega aqui como `?google=<resultado>`, um código fechado. A mensagem é
- * traduzida a partir dele; o estado da conta vem sempre de `GET …/status`, nunca do
- * parâmetro (7.3).
- */
-
 const CALLBACK_RESULT = {
   conectado: 'settings.integrations.callback.conectado',
   recusado: 'settings.integrations.callback.recusado',
@@ -63,7 +51,6 @@ const NOTICE_CLASSES = {
 
 const EMPTY_CALENDARS: readonly GoogleCalendar[] = [];
 
-/** Só os cinco resultados que o callback pode devolver entram; o resto é ignorado. */
 function readCallbackResult(value: string | null): CallbackResult | null {
   switch (value) {
     case 'conectado':
@@ -77,10 +64,6 @@ function readCallbackResult(value: string | null): CallbackResult | null {
   }
 }
 
-/**
- * Falha de "sincronizar agora" em texto fechado. O `429` da trava de 10 s traz o
- * `retryAfterMs` em `details`; a mensagem do servidor não ecoa nada do Google.
- */
 function syncErrorMessage(error: unknown, t: Translate): string {
   if (!isApiError(error)) return t('settings.integrations.errors.generic');
   if (error.code === 'network_error') return t('errors.network');
@@ -120,7 +103,6 @@ export function IntegrationsSection() {
     setSyncError(null);
     connect.mutate(undefined, {
       onSuccess: (result) => {
-        // Navegação de documento, nunca `fetch`: nenhum token chega ao front (2.4).
         window.location.assign(result.authorizationUrl);
       },
       onError: (error) => {

@@ -1,10 +1,3 @@
-/**
- * Projetos — parte 3: visão Tarefas e redirecionamento, meta de fonte Projeto, sino, cartão da
- * Início, Ctrl+K, apagar o projeto e desfazer, tema escuro, rótulos/foco e membros em leitura.
- *
- * Continua a jornada no mesmo cofre e no mesmo run. Os nomes carregam o sufixo do run, então a
- * parte 3 acha a cúpula, o projeto e o projeto manual pela API.
- */
 import { expect } from '@playwright/test';
 import { apiExpect, capture, ensureVault, saveApi } from './common.mjs';
 
@@ -63,7 +56,6 @@ export async function run({ page, state, runId, flowDir }) {
     });
   }
 
-  // 11. Visão Tarefas e o redirecionamento de /calendario/tarefas.
   const avulsa = await apiExpect(page, 'POST', '/api/v1/tasks', 201, { title: avulsaTitle });
   await page.goto(`${state.url}/calendario/tarefas?tarefa=${avulsa.body.id}`, {
     waitUntil: 'domcontentloaded',
@@ -77,7 +69,6 @@ export async function run({ page, state, runId, flowDir }) {
   await expect(page.getByRole('region', { name: projectName, exact: true })).toBeVisible();
   artifacts.push(...(await capture(page, flowDir, '34-visao-tarefas-avulsas')));
 
-  // 12. Meta de fonte Projeto (criada pela tela na primeira passada; retomadas reusam).
   const goalsBefore = await apiExpect(page, 'GET', '/api/v1/goals?archived=true', 200);
   let goal = (goalsBefore.body.items ?? []).find((item) => item.title === goalTitle);
   if (goal === undefined) {
@@ -137,7 +128,6 @@ export async function run({ page, state, runId, flowDir }) {
   await expect(page.getByRole('heading', { level: 1, name: goalTitle })).toBeVisible();
   artifacts.push(...(await capture(page, flowDir, '35-meta-de-projeto')));
 
-  // 13. Sino: um lembrete de projeto é entregue pelo job de produção.
   await apiExpect(page, 'POST', '/api/v1/reminders', 201, {
     title: projectName,
     dueAt: Date.now() - 60_000,
@@ -165,7 +155,6 @@ export async function run({ page, state, runId, flowDir }) {
   artifacts.push(...(await capture(page, flowDir, '36-sino')));
   await page.keyboard.press('Escape');
 
-  // 14. Cartão na Início.
   const homeCard = page.getByRole('region', { name: 'Projetos', exact: true });
   await expect(homeCard).toBeVisible();
   await expect(homeCard.getByText('Em andamento')).toBeVisible();
@@ -173,7 +162,6 @@ export async function run({ page, state, runId, flowDir }) {
   await expect(homeCard.getByText('Próximos prazos e marcos')).toBeVisible();
   artifacts.push(...(await capture(page, flowDir, '37-cartao-da-inicio')));
 
-  // 15. Ctrl+K acha o projeto.
   await page.getByRole('heading', { level: 1 }).click();
   await page.keyboard.press('Control+k');
   const palette = page.getByRole('dialog', { name: 'Paleta de comandos' });
@@ -190,7 +178,6 @@ export async function run({ page, state, runId, flowDir }) {
   await expect(page).toHaveURL(new RegExp(`/projetos/${projectId}$`, 'u'));
   await expect(page.getByRole('heading', { level: 1, name: projectName })).toBeVisible();
 
-  // 16. Apagar o projeto (pelo menu do card) e desfazer.
   await page.goto(`${state.url}/projetos?vista=quadro&cupula=${encodeURIComponent(cupolaId)}`, {
     waitUntil: 'domcontentloaded',
   });
@@ -227,7 +214,6 @@ export async function run({ page, state, runId, flowDir }) {
     saveApi(flowDir, '39-api-project-restored', `GET /api/v1/projects/${projectId}`, restored),
   );
 
-  // 17. Tema escuro na lista e no detalhe.
   await page.goto(`${state.url}/`, { waitUntil: 'domcontentloaded' });
   await page.getByRole('heading', { level: 1 }).click();
   await page.keyboard.press('Control+k');
@@ -243,7 +229,6 @@ export async function run({ page, state, runId, flowDir }) {
   await page.goto(`${state.url}/projetos/${projectId}`, { waitUntil: 'domcontentloaded' });
   artifacts.push(...(await capture(page, flowDir, '41-detalhe-escuro')));
 
-  // 18. Rótulos e foco: ordem de Tab no quadro, nomes dos botões e o anúncio do status.
   await page.goto(`${state.url}/projetos?vista=quadro&cupula=${encodeURIComponent(cupolaId)}`, {
     waitUntil: 'domcontentloaded',
   });
@@ -301,7 +286,6 @@ export async function run({ page, state, runId, flowDir }) {
     ),
   );
 
-  // 18b. Membros com papel viewer/editor no mesmo banco (a tela do dono em leitura).
   await page.goto(`${state.url}/projetos/cupulas`, { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: `Membros de ${cupolaName}` }).click();
   const members = page.getByRole('dialog', { name: `Membros de ${cupolaName}` });

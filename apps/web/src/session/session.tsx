@@ -12,14 +12,6 @@ import {
 import { isApiError, onSessionSignal } from '../api/client.ts';
 import * as api from '../api/resources.ts';
 
-/**
- * Em que pé está o acesso:
- * - `loading`: consultando `GET /status`;
- * - `unreachable`: o servidor não respondeu;
- * - `setup`: primeiro acesso, ainda não existe senha mestra;
- * - `login`: cofre fechado ou sem sessão;
- * - `ready`: sessão válida (pode estar `locked`).
- */
 export type SessionPhase = 'loading' | 'unreachable' | 'setup' | 'login' | 'ready';
 
 interface SessionState {
@@ -29,9 +21,7 @@ interface SessionState {
 }
 
 export interface SessionContextValue extends SessionState {
-  /** Refaz a consulta ao servidor (botão "tentar de novo"). */
   retry: () => void;
-  // A senha passa por aqui só como argumento: nunca fica em estado, armazenamento ou log.
   setup: (password: string) => Promise<void>;
   login: (password: string) => Promise<void>;
   unlock: (password: string) => Promise<void>;
@@ -54,12 +44,10 @@ function fromStatus(status: Status): SessionState {
 const LOADING: SessionState = { phase: 'loading', locked: false, version: '' };
 
 export interface SessionProviderProps {
-  /** Estado já conhecido: os testes usam para montar a casca sem esperar o servidor. */
   initialStatus?: Status | undefined;
   children: ReactNode;
 }
 
-/** Dono do estado da sessão. O servidor é a autoridade; aqui só se acompanha o que ele diz. */
 export function SessionProvider({ initialStatus, children }: SessionProviderProps) {
   const queryClient = useQueryClient();
   const [state, setState] = useState<SessionState>(() =>
@@ -86,7 +74,6 @@ export function SessionProvider({ initialStatus, children }: SessionProviderProp
     };
   }, [attempt, skipFirstCheck]);
 
-  // 401 em qualquer chamada: a sessão acabou. 423: bloqueou; a tela atual fica montada por baixo.
   useEffect(
     () =>
       onSessionSignal((signal) => {
@@ -105,7 +92,6 @@ export function SessionProvider({ initialStatus, children }: SessionProviderProp
   );
 
   const enter = useCallback(() => {
-    // Nada de uma sessão anterior sobrevive no cache.
     queryClient.clear();
     setState((current) => ({ ...current, phase: 'ready', locked: false }));
   }, [queryClient]);
@@ -134,8 +120,6 @@ export function SessionProvider({ initialStatus, children }: SessionProviderProp
         try {
           await api.unlock(password);
         } catch (error) {
-          // Sessão expirou enquanto estava bloqueada: só resta entrar de novo. Senha errada
-          // também é 401, mas vem com a mensagem de autenticação e mantém a tela.
           if (isApiError(error) && error.status === 401) {
             const status = await api.getStatus().catch(() => null);
             if (status && !status.authenticated) leave();
@@ -143,7 +127,6 @@ export function SessionProvider({ initialStatus, children }: SessionProviderProp
           throw error;
         }
         setState((current) => ({ ...current, locked: false }));
-        // O que falhou com 423 enquanto estava bloqueado é buscado de novo.
         void queryClient.invalidateQueries();
       },
       changePassword: async (input) => {

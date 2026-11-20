@@ -6,16 +6,8 @@ import { AppProviders } from '../../app.tsx';
 import { FakeApi } from '../../test/fake-api.ts';
 import { FinanceOverviewPage } from './overview-page.tsx';
 
-/*
- * Visão geral de Finanças (contrato da fase 5, seções 7.1 e 2.8) contra a fake-api: saldos e
- * patrimônio, receita × despesa do mês, orçamento resumido pelas categorias mais perto do
- * limite, próximos vencimentos (recorrência, previsto e fatura) e faturas abertas. O vazio
- * convida a criar a primeira conta e o teclado chega a todos os caminhos.
- */
-
 function setup(): FakeApi {
   const api = new FakeApi();
-  // O fake nasce em novembro de 2026; a visão geral usa o mês que o servidor manda.
   api.now = Date.UTC(2026, 10, 13, 15, 0);
   api.install();
   return api;
@@ -105,7 +97,6 @@ describe('visão geral de finanças', () => {
 
     renderPage(api);
 
-    // Patrimônio: corrente (200.000 + 500.000 − 68.000) + carteira (5.000) − cartão (10.000).
     expect(await screen.findByText('R$ 6.270,00')).toBeVisible();
     const accounts = screen.getByRole('region', { name: 'Saldos e patrimônio' });
     expect(within(accounts).getByText('R$ 6.320,00')).toBeVisible();
@@ -118,19 +109,15 @@ describe('visão geral de finanças', () => {
       `/financas/contas/${checking.id}`,
     );
 
-    // Receita × despesa do mês: 5.000,00 de receita e 780,00 de despesa (68.000 + 10.000).
     const month = screen.getByRole('region', { name: 'Receita e despesa do mês' });
     expect(within(month).getByText('R$ 5.000,00')).toBeVisible();
     expect(within(month).getByText('R$ 780,00')).toBeVisible();
 
-    // Orçamento: 680,00 efetivados + 80,00 previstos = 760,00 de 800,00 — 95%, com a
-    // situação escrita além da cor (2.6 conta o previsto).
     const budgets = screen.getByRole('region', { name: 'Receita e despesa do mês' });
     expect(within(budgets).getByText(/R\$ 760,00 de R\$ 800,00/)).toBeVisible();
     expect(within(budgets).getByText('Entre 80 % e 100 %')).toBeVisible();
     expect(within(budgets).getByText(/95% do orçamento/)).toBeVisible();
 
-    // Vencimentos: previsto e recorrência, com o caminho para a conta e para a Agenda.
     const bills = screen.getByRole('region', { name: 'Próximos vencimentos' });
     expect(within(bills).getByText('Luz')).toBeVisible();
     expect(within(bills).getByText('Aluguel')).toBeVisible();
@@ -145,12 +132,10 @@ describe('visão geral de finanças', () => {
       '/calendario',
     );
 
-    // Faturas abertas: a compra do cartão, o cartão dono e o estado escrito.
     const statements = screen.getByRole('region', { name: 'Faturas abertas' });
     expect(within(statements).getByText(/Fatura de/)).toBeVisible();
     expect(within(statements).getByText('R$ 100,00')).toBeVisible();
     expect(within(statements).getAllByText(/Aberta|Fechada|Vencida/)[0]).toBeVisible();
-    // A fatura traz o nome do cartão e liga para a conta dele (7.1).
     expect(within(statements).getByText('Cartão')).toBeVisible();
     const statementLink = within(statements).getByRole('link', { name: /Visa/ });
     expect(statementLink).toHaveAttribute('href', `/financas/contas/${card.id}`);

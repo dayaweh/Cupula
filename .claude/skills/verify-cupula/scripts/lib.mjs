@@ -1,10 +1,3 @@
-/**
- * Utilidades compartilhadas pelos scripts da skill `verify-cupula`.
- *
- * Nada aqui sobe o app: são leitura de estado, HTTP contra a instância isolada, portas,
- * processos e formatação. As regras de isolamento vivem em `launch.mjs` (pasta temporária e
- * porta própria) e são conferidas por `doctor.mjs`.
- */
 import { execFileSync } from 'node:child_process';
 import {
   existsSync,
@@ -21,25 +14,15 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
-/** Raiz da skill (`.../.claude/skills/verify-cupula`), independente da pasta de onde rodou. */
 export const SKILL_DIR = path.resolve(import.meta.dirname, '..');
-/** Raiz do repositório da Cúpula. */
 export const REPO_ROOT = path.resolve(SKILL_DIR, '..', '..', '..');
-/** Estado efêmero de cada execução (gitignored). */
 export const STATE_DIR = path.join(SKILL_DIR, '.state');
-/** Evidências das provas (gitignored, mas preservadas pelo encerramento). */
 export const EVIDENCE_DIR = path.join(SKILL_DIR, 'evidence');
 
-/** Senha mestra descartável do cofre de verificação. O cofre morre com a pasta temporária. */
 export const PASSWORD = 'cupula verificacao 2026';
 
-/** Nome canônico exigido pelo servidor (ver `apps/server/src/config.ts`). */
 export const CANONICAL_HOST = 'cupula.localhost';
 
-/**
- * Portas que nunca podem ser usadas pela verificação:
- * 4317 é o app de verdade do dono; 4450–4455 são dos servidores do e2e e do falso do Google.
- */
 export const FORBIDDEN_PORTS = Object.freeze([4317, 4450, 4451, 4452, 4453, 4454, 4455]);
 export const PORT_RANGE_START = 4460;
 export const PORT_RANGE_END = 4479;
@@ -60,7 +43,6 @@ export function escapeRegExp(text) {
   return text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 }
 
-/** `R$ 1.954,10`, como `formatCurrency` do app (espaço comum, sem espaço fino). */
 export function brl(cents) {
   const negative = cents < 0;
   const abs = Math.abs(cents);
@@ -68,7 +50,6 @@ export function brl(cents) {
   return `${negative ? '-' : ''}R$ ${whole},${String(abs % 100).padStart(2, '0')}`;
 }
 
-/** `AAAA-MM-DD` no fuso de São Paulo, com deslocamento em milissegundos. */
 export function localDayInput(offsetMs = 0) {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'America/Sao_Paulo',
@@ -80,7 +61,6 @@ export function localDayInput(offsetMs = 0) {
   return `${get('year')}-${get('month')}-${get('day')}`;
 }
 
-/** Valor de `<input type="datetime-local">` para um dia e hora de parede. */
 export function dateTimeInput(day, time) {
   return `${day}T${time}`;
 }
@@ -107,7 +87,6 @@ function wallClockAsUtc(instant) {
   );
 }
 
-/** Instante UTC de um dia (`AAAA-MM-DD`) e hora (`HH:MM`) de parede em São Paulo. */
 export function instantOf(day, time) {
   const dayParts = day.split('-');
   const timeParts = time.split(':');
@@ -127,7 +106,6 @@ export function instantOf(day, time) {
   return guess;
 }
 
-/** `20261118-143005-a1b2c3`: ordena por tempo e evita colisão entre execuções. */
 export function newRunId() {
   const now = new Date();
   const pad = (value) => String(value).padStart(2, '0');
@@ -138,7 +116,6 @@ export function newRunId() {
   return `${stamp}-${random}`;
 }
 
-/** `--run latest` resolve a execução mais recente com estado em disco. */
 export function resolveRunId(input = 'latest') {
   if (typeof input === 'string' && input !== '' && input !== 'latest') return input;
   if (!existsSync(STATE_DIR)) {
@@ -192,7 +169,6 @@ export function loadRun(input = 'latest') {
   return { runId, state: readJson(file), statePath: file };
 }
 
-/** Interpreta flags simples (`--run x`, `--flow=y`, `--lista`). */
 export function parseArgs(argv) {
   const parsed = { rest: [] };
   for (let index = 0; index < argv.length; index += 1) {
@@ -218,7 +194,6 @@ export function parseArgs(argv) {
   return parsed;
 }
 
-/** Pedido HTTP para o loopback com o `Host` canônico (o servidor recusa outros nomes na API). */
 export function httpRequest(port, method, requestPath, options = {}) {
   const headers = {
     Host: `${CANONICAL_HOST}:${port}`,
@@ -294,7 +269,6 @@ export function portIsFree(port) {
   });
 }
 
-/** Primeira porta livre da faixa da skill, sempre fora da faixa do e2e e da 4317. */
 export async function findFreePort() {
   for (let port = PORT_RANGE_START; port <= PORT_RANGE_END; port += 1) {
     if (FORBIDDEN_PORTS.includes(port)) continue;
@@ -316,10 +290,6 @@ export function pidAlive(pid) {
   }
 }
 
-/**
- * PIDs que escutam na porta, segundo o sistema operacional.
- * `null` quando não há ferramenta para conferir; lista vazia quando ninguém escuta.
- */
 export function portOwners(port) {
   try {
     if (process.platform === 'win32') {
@@ -370,7 +340,6 @@ export function removeDirSafe(directory) {
   rmSync(resolved, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }
 
-/** Nova pasta temporária de dados, uma por execução. Nunca a `data/` do repositório. */
 export function makeTempDataDir(runId) {
   return mkdtempSync(path.join(os.tmpdir(), `cupula-verify-${runId}-`));
 }

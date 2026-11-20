@@ -2,14 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { MONEY_MAX_CENTS } from './finance.ts';
 import { parseBrl } from './money.ts';
 
-/*
- * Tabela de casos do `parseBrl` único (contrato da fase 5, seções 2.1 e 6.1).
- *
- * É a mesma tabela usada pelos dois consumidores — o domínio (`finance/money.ts`) e o
- * formulário do front (`money-input.ts`) —, para a regra não divergir entre servidor e tela.
- * Vírgula decimal, milhar com ponto, `R$`, sinal, teto e as recusas de texto malformado.
- */
-
 function centsOf(text: string, allowZero = false, allowNegative = true): number | null {
   const result = parseBrl(text, { allowZero, allowNegative });
   return result.ok ? result.cents : null;

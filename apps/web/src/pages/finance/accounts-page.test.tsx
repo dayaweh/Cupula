@@ -10,14 +10,6 @@ import { FakeApi } from '../../test/fake-api.ts';
 import { FinanceAccountsPage } from './accounts-page.tsx';
 import { monthOf, todayDay } from './finance-format.ts';
 
-/*
- * Contas e cartões (contrato da fase 5, seções 2.2, 2.4 e 7.1), contra a fake-api.
- *
- * Cobre patrimônio, agrupamento por tipo, cartão com dívida e disponível, formulário com os
- * campos de cartão só no cartão, "Atualizar saldo" virando ajuste, arquivar avisando sobre o
- * saldo e a recusa de apagar conta com lançamentos, que oferece arquivar em vez de insistir.
- */
-
 const TODAY = todayDay(TIME_ZONE);
 
 function renderAccounts(api: FakeApi) {
@@ -63,7 +55,6 @@ describe('tela de contas', () => {
     renderAccounts(api);
 
     expect(await screen.findByText('Patrimônio líquido')).toBeVisible();
-    // 2.000,00 + 0,00 − 45,00 = 1.955,00; o cartão entra negativo (2.2).
     expect(screen.getByText('R$ 1.955,00')).toBeVisible();
 
     const checking = await screen.findByRole('region', { name: 'Corrente' });
@@ -234,10 +225,6 @@ describe('tela de contas', () => {
     expect(screen.getByRole('button', { name: 'Criar a primeira conta' })).toBeVisible();
   });
 
-  /*
-   * REV-5-12: patrimônio é regra do servidor (2.2 e 2.8). A tela de contas mostra o número
-   * da visão geral; se somasse a lista por conta própria, este valor forçado não apareceria.
-   */
   it('mostra o patrimônio que o servidor manda, sem somar as contas na tela', async () => {
     const api = new FakeApi();
     api.now = Date.now();
@@ -264,10 +251,6 @@ describe('tela de contas', () => {
     expect(api.callsTo('GET', '/finance/overview')).toHaveLength(1);
   });
 
-  /*
-   * REV-5-14: mudar fechamento ou vencimento vale para compras novas (2.4); a tela avisa em
-   * vez de deixar o dono supor que as faturas antigas se reorganizam.
-   */
   it('avisa que as compras antigas ficam na fatura ao mudar os dias do cartão', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();

@@ -1,14 +1,3 @@
-// Primeira renderização do bloco `/calendario/*` — contrato da fase 2, seção 9.6 F3.
-// Uso: npm run build && node scripts/bench-calendar-render.ts
-//
-// Sobe a aplicação de verdade (`apps/server/src/main.ts`, com o front de `apps/web/dist`) num
-// cofre temporário (`os.tmpdir()`) e abre a rota no Chrome do sistema. Mede, em cinco navegações
-// frias (contexto novo, sem cache):
-//   - o instante da primeira renderização do bloco, em `performance.now()` da página (0 = início
-//     da navegação) quando o título "Calendário" já está na tela;
-//   - os kilobytes de JavaScript que o navegador baixa para a rota;
-//   - o tamanho de cada chunk do bloco (por prefixo de arquivo em `apps/web/dist/assets`).
-// Nada aqui toca a pasta `data/` do repositório.
 import { spawn } from 'node:child_process';
 import { readdirSync, statSync } from 'node:fs';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -23,7 +12,6 @@ const BASE_URL = `http://cupula.localhost:${PORT}`;
 const PASSWORD = 'senha de medição da renderização';
 const RUNS = 5;
 
-/** Chunks do bloco `/calendario/*` que a rota carrega (prefixo do arquivo no `dist`). */
 const CALENDAR_CHUNKS = [
   'calendar-shell-',
   'agenda-view-',
@@ -52,9 +40,7 @@ async function waitForServer(): Promise<void> {
     try {
       const response = await fetch(`${BASE_URL}/api/v1/status`);
       if (response.ok) return;
-    } catch {
-      // Servidor ainda subindo.
-    }
+    } catch {}
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
   throw new Error('O servidor não respondeu em 60 s.');
@@ -98,7 +84,6 @@ async function measure(): Promise<Sample[]> {
   const browser = await chromium.launch({ channel: 'chrome' });
   try {
     const samples: Sample[] = [];
-    // Primeira navegação cria o cofre e semeia o que a grade mostra (não entra na amostra).
     const setup = await browser.newContext({
       baseURL: BASE_URL,
       locale: 'pt-BR',
@@ -155,7 +140,6 @@ async function measure(): Promise<Sample[]> {
 
       await page.goto(`${BASE_URL}/`);
       await page.getByRole('heading', { level: 1 }).waitFor();
-      // Navegação fria para a rota medida, com o cache do contexto ainda vazio para ela.
       await page.goto(`${BASE_URL}/calendario?view=month`);
       await page.getByRole('heading', { level: 1, name: 'Calendário' }).waitFor();
       await page

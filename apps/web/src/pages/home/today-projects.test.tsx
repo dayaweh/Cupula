@@ -6,14 +6,6 @@ import { FakeApi } from '../../test/fake-api.ts';
 import { renderApp } from '../../test/render-app.tsx';
 import { TodayProjects } from './today-projects.tsx';
 
-/*
- * Cartão "Projetos" da Início (contrato da fase 6, seções 2.9/I6, 7.9 e 9.4/D6).
- *
- * O servidor manda o overview pronto: até três projetos ativos com progresso e prazo, e os
- * prazos/marcos dos próximos 30 dias. A tela não soma tarefas nem recalcula percentual; cada
- * item leva ao detalhe do projeto.
- */
-
 function addActiveProject(api: FakeApi, name: string, dueDay: string | null) {
   const cupola = api.addCupola(`${name} — cúpula`);
   const status = api.addProjectStatus(cupola.id, `${name} em andamento`, { kind: 'active' });

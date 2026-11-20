@@ -16,11 +16,6 @@ import { createNoteDatabasesService, softDeleteMissingBlocks } from './note-data
 import type { NoteDatabasesService } from './note-databases.ts';
 import type { Services } from './index.ts';
 
-/**
- * Testes de `NoteDatabasesService` (contrato da fase 1, tarefas B4 e 9.2): bloco
- * `databaseBlock`, campos, linhas, limites, exclusão lógica e isolamento por usuário.
- */
-
 let env: OpenVault;
 let handle: DatabaseHandle;
 let ctx: Ctx;
@@ -31,7 +26,6 @@ beforeEach(async () => {
   env = await openVault();
   ctx = env.ctx;
   services = env.vault.services;
-  // Conexão própria para o serviço e para conferir as linhas gravadas por fora.
   handle = await rawHandle(env.dataDir);
   databases = createNoteDatabasesService({
     db: handle.db,
@@ -43,10 +37,6 @@ afterEach(() => {
   handle.close();
   cleanup();
 });
-
-/* ------------------------------------------------------------------------------------------------
- * Apoio
- * ---------------------------------------------------------------------------------------------- */
 
 function databaseNode(blockId: string, title = 'Base'): DatabaseBlockNode {
   return {
@@ -145,17 +135,12 @@ function positionsOf(pageId: string, blockId: string): number[] {
   return databases.listRows(ctx, pageId, blockId, { limit: 100 }).items.map((row) => row.position);
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Bloco no documento
- * ---------------------------------------------------------------------------------------------- */
-
 describe('bloco de banco de dados', () => {
   it('exige que o blockId exista no documento atual como databaseBlock', () => {
     const blockId = newId();
     const page = createPage([blockId]);
     expect(databases.listFields(ctx, page.id, blockId).items).toEqual([]);
 
-    // Bloco que não está no documento é 404 (tabela 5.3).
     const otherBlock = newId();
     expect(() => databases.listFields(ctx, page.id, otherBlock)).toThrow(NotFoundError);
     expect(() => databases.createRow(ctx, page.id, otherBlock, { values: {} })).toThrow(
@@ -165,7 +150,6 @@ describe('bloco de banco de dados', () => {
       NotFoundError,
     );
 
-    // Nó que existe, mas é um parágrafo, não um `databaseBlock`: erro de validação.
     const paragraph = page.doc.content[0];
     if (paragraph?.type !== 'paragraph') {
       throw new Error('o documento deveria começar com um parágrafo');
@@ -174,19 +158,13 @@ describe('bloco de banco de dados', () => {
       ValidationError,
     );
 
-    // Bloco de outra página também não existe no documento desta: 404.
     const another = createPage([newId()]);
     expect(() => databases.listFields(ctx, another.id, blockId)).toThrow(NotFoundError);
 
-    // Página inexistente e id de bloco malformado.
     expect(() => databases.listFields(ctx, newId(), blockId)).toThrow(NotFoundError);
     expect(() => databases.listFields(ctx, page.id, 'bloco-1')).toThrow(ValidationError);
   });
 });
-
-/* ------------------------------------------------------------------------------------------------
- * Campos
- * ---------------------------------------------------------------------------------------------- */
 
 describe('campos do bloco', () => {
   it('cria, renomeia, reordena e apaga campos, mantendo a ordem', () => {
@@ -202,7 +180,6 @@ describe('campos do bloco', () => {
     expect(created.items.map((field) => field.position)).toEqual([0, 1, 2]);
     expect(created.items.map((field) => field.options)).toEqual([null, null, null]);
 
-    // Renomear não muda a chave nem a ordem.
     const renamed = databases.renameField(ctx, pageId, blockId, 'horas', 'Horas trabalhadas');
     expect(renamed.items.map((field) => [field.key, field.label])).toEqual([
       ['titulo', 'titulo'],
@@ -210,7 +187,6 @@ describe('campos do bloco', () => {
       ['feito', 'feito'],
     ]);
 
-    // Reordenar lista todos os campos, na ordem desejada.
     const reordered = databases.reorderFields(ctx, pageId, blockId, ['feito', 'titulo', 'horas']);
     expect(reordered.items.map((field) => field.key)).toEqual(['feito', 'titulo', 'horas']);
     expect(reordered.items.map((field) => field.position)).toEqual([0, 1, 2]);
@@ -218,12 +194,10 @@ describe('campos do bloco', () => {
       ValidationError,
     );
 
-    // Apagar um campo não toca nos outros.
     const remaining = databases.deleteField(ctx, pageId, blockId, 'titulo');
     expect(remaining.items.map((field) => field.key)).toEqual(['feito', 'horas']);
     expect(remaining.items.map((field) => field.position)).toEqual([0, 1]);
     expect(() => databases.deleteField(ctx, pageId, blockId, 'titulo')).toThrow(NotFoundError);
-    // A linha apagada continua no banco para o job de 30 dias (exclusão lógica).
     const deleted = fieldRowCount(pageId, blockId).find((row) => row.key === 'titulo');
     expect(deleted?.deletedAt).toBe(env.clock.now());
   });
@@ -272,7 +246,6 @@ describe('campos do bloco', () => {
         { id: 'done', label: 'Feito', color: '#00aa00' },
       ],
     });
-    // Ida e volta pelo serviço devolve o vetor do contrato, sem o invólucro.
     expect(
       databases.listFields(ctx, pageId, blockId).items.find((field) => field.key === 'status')
         ?.options,
@@ -330,14 +303,9 @@ describe('campos do bloco', () => {
         fields: [...thirty, fieldInput('campo_30', 'text')],
       }),
     ).toThrow(ConflictError);
-    // A tentativa recusada não mexe no bloco.
     expect(databases.listFields(ctx, pageId, blockId).items).toHaveLength(30);
   });
 });
-
-/* ------------------------------------------------------------------------------------------------
- * Linhas
- * ---------------------------------------------------------------------------------------------- */
 
 describe('linhas do bloco', () => {
   it('cria com os sete tipos, lista e edita em partes', () => {
@@ -450,7 +418,6 @@ describe('linhas do bloco', () => {
       databases.deleteRow(ctx, pageId, blockId, d.id);
     }).toThrow(NotFoundError);
 
-    // A lista continua paginando só as vivas.
     expect(
       databases.listRows(ctx, pageId, blockId, { limit: 50 }).items.map((row) => row.id),
     ).toEqual([c.id, a.id, b.id]);
@@ -497,7 +464,6 @@ describe('linhas do bloco', () => {
       databases.createRow(ctx, pageId, blockId, { values: { anexo: foreignFile } }),
     ).toThrow(NotFoundError);
 
-    // Nulo limpa e é aceito em qualquer campo; os valores válidos continuam valendo.
     const valid = databases.createRow(ctx, pageId, blockId, {
       values: {
         titulo: null,
@@ -512,7 +478,6 @@ describe('linhas do bloco', () => {
     expect(valid.values['titulo']).toBeNull();
     expect(valid.values['horas']).toBe(0);
 
-    // A mesma checagem vale na edição.
     expect(() =>
       databases.updateRow(ctx, pageId, blockId, valid.id, { values: { horas: 'x' } }),
     ).toThrow(ValidationError);
@@ -539,10 +504,6 @@ describe('linhas do bloco', () => {
   });
 });
 
-/* ------------------------------------------------------------------------------------------------
- * Exclusão lógica quando o bloco some do documento (B2)
- * ---------------------------------------------------------------------------------------------- */
-
 describe('blocos que somem do documento', () => {
   it('marca campos e linhas dos blocos ausentes e preserva os presentes', () => {
     const keptBlock = newId();
@@ -558,23 +519,19 @@ describe('blocos que somem do documento', () => {
     const first = softDeleteMissingBlocks(ctx, page.id, [keptBlock], handle.db);
     expect(first).toEqual({ fields: 1, rows: 1 });
 
-    // O bloco que ficou no documento continua com seus dados.
     expect(databases.listFields(ctx, page.id, keptBlock).items).toHaveLength(1);
     expect(databases.listRows(ctx, page.id, keptBlock, { limit: 10 }).items).toHaveLength(1);
 
-    // O bloco que sumiu perde campos e linhas (exclusão lógica, recuperável por 30 dias).
     expect(databases.listFields(ctx, page.id, goneBlock).items).toEqual([]);
     expect(databases.listRows(ctx, page.id, goneBlock, { limit: 10 }).items).toEqual([]);
     expect(fieldRowCount(page.id, goneBlock).every((row) => row.deletedAt !== null)).toBe(true);
     expect(rowRowCount(page.id, goneBlock).every((row) => row.deletedAt !== null)).toBe(true);
 
-    // Idempotente.
     expect(softDeleteMissingBlocks(ctx, page.id, [keptBlock], handle.db)).toEqual({
       fields: 0,
       rows: 0,
     });
 
-    // Documento sem nenhum bloco: a página inteira é limpa.
     expect(softDeleteMissingBlocks(ctx, page.id, [], handle.db)).toEqual({
       fields: 1,
       rows: 1,
@@ -588,10 +545,6 @@ describe('blocos que somem do documento', () => {
     expect(databases.softDeleteMissingBlocks(ctx, pageId, [])).toEqual({ fields: 0, rows: 1 });
   });
 });
-
-/* ------------------------------------------------------------------------------------------------
- * activity_log e isolamento
- * ---------------------------------------------------------------------------------------------- */
 
 describe('atividade e isolamento', () => {
   it('nenhuma operação de banco de dados passa pelo activity_log', () => {
@@ -668,7 +621,6 @@ describe('atividade e isolamento', () => {
       .run();
     const foreignFile = seedFile(otherUser);
 
-    // O usuário do contexto não enxerga nem toca na página alheia.
     expect(() => databases.listFields(ctx, otherPage, otherBlock)).toThrow(NotFoundError);
     expect(() => databases.createRow(ctx, otherPage, otherBlock, { values: {} })).toThrow(
       NotFoundError,
@@ -677,7 +629,6 @@ describe('atividade e isolamento', () => {
       databases.deleteRow(ctx, otherPage, otherBlock, newId());
     }).toThrow(NotFoundError);
 
-    // O dono enxerga os próprios dados, pelo mesmo serviço e outro contexto.
     const otherCtx: Ctx = {
       userId: otherUser,
       actor: { type: 'user', id: otherUser },
@@ -691,7 +642,6 @@ describe('atividade e isolamento', () => {
       1,
     );
 
-    // Uma célula de arquivo só aceita arquivo do próprio usuário.
     const mine = createPageWithBlock();
     databases.replaceFields(ctx, mine.pageId, mine.blockId, {
       fields: [fieldInput('anexo', 'file')],
@@ -700,7 +650,6 @@ describe('atividade e isolamento', () => {
       databases.createRow(ctx, mine.pageId, mine.blockId, { values: { anexo: foreignFile } }),
     ).toThrow(NotFoundError);
 
-    // E os dados de um usuário não aparecem para o outro.
     expect(() => databases.listRows(otherCtx, mine.pageId, mine.blockId, { limit: 10 })).toThrow(
       NotFoundError,
     );

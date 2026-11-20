@@ -74,9 +74,7 @@ describe('tags', () => {
     }
     const other = services.tags.create(ctx, { name: 'Outra' });
     expect(() => services.tags.update(ctx, other.id, { name: 'ACAO' })).toThrow(ConflictError);
-    // Mudar só a grafia da própria tag não é conflito.
     expect(services.tags.update(ctx, tag.id, { name: 'ACAO' }).name).toBe('ACAO');
-    // A tentativa recusada não deixa rastro no histórico.
     expect(activity(other.id).map((entry) => entry.action)).toEqual(['create']);
   });
 
@@ -107,11 +105,9 @@ describe('tags', () => {
     expect(services.tags.setTaggings(ctx, { ...target, tagIds: [b.id, c.id] }).tagIds).toEqual(
       sorted([b.id, c.id]),
     );
-    // Voltar uma tag que já tinha sido tirada não esbarra no índice único.
     expect(services.tags.setTaggings(ctx, { ...target, tagIds: [a.id] }).tagIds).toEqual([a.id]);
     expect(services.tags.listTaggings(ctx, target).tagIds).toEqual([a.id]);
 
-    // Tag excluída some das marcações.
     services.tags.delete(ctx, a.id);
     expect(services.tags.listTaggings(ctx, target).tagIds).toEqual([]);
   });
@@ -172,20 +168,17 @@ describe('log de atividades e desfazer', () => {
       throw new Error('faltou entrada no histórico');
     }
 
-    // Exclusão → restaura.
     const undoDelete = services.activity.undo(ctx, removed.id);
     expect(undoDelete).toMatchObject({ action: 'restore', undoOfId: removed.id });
     expect(services.tags.list(ctx).items).toMatchObject([{ id: tag.id, name: 'Lar' }]);
     expect(() => services.activity.undo(ctx, removed.id)).toThrow(ConflictError);
 
-    // Alteração → volta ao que era.
     const undoUpdate = services.activity.undo(ctx, updated.id);
     expect(undoUpdate).toMatchObject({ action: 'update', undoOfId: updated.id });
     expect(undoUpdate.after).toMatchObject({ name: 'Casa', nameKey: 'casa', color: '#000000' });
     expect(services.tags.list(ctx).items).toMatchObject([{ name: 'Casa', color: '#000000' }]);
     expect(() => services.activity.undo(ctx, updated.id)).toThrow(ConflictError);
 
-    // Criação → exclusão lógica.
     const undoCreate = services.activity.undo(ctx, created.id);
     expect(undoCreate).toMatchObject({ action: 'delete', undoOfId: created.id });
     expect(services.tags.list(ctx).items).toEqual([]);
@@ -198,7 +191,6 @@ describe('log de atividades e desfazer', () => {
         .map((entry) => entry.id)
         .sort(),
     ).toEqual([removed.id, updated.id, created.id].sort());
-    // O próprio desfazer pode ser desfeito (refazer).
     services.activity.undo(ctx, undoCreate.id);
     expect(services.tags.list(ctx).items).toHaveLength(1);
   });
@@ -214,12 +206,10 @@ describe('log de atividades e desfazer', () => {
       throw new Error('faltou entrada no histórico');
     }
 
-    // Desfazer B→C por cima de A→B apagaria a alteração mais nova sem aviso.
     expect(() => services.activity.undo(ctx, toB.id)).toThrow(ConflictError);
     expect(services.tags.list(ctx).items).toMatchObject([{ name: 'C' }]);
     expect(activity(tag.id).find((entry) => entry.id === toB.id)?.undoneAt).toBeNull();
 
-    // Na ordem inversa, cada passo confere e o nome volta até A.
     expect(services.activity.undo(ctx, toC.id).after).toMatchObject({ name: 'B' });
     expect(services.tags.list(ctx).items).toMatchObject([{ name: 'B' }]);
     expect(services.activity.undo(ctx, toB.id).after).toMatchObject({ name: 'A' });
@@ -395,7 +385,6 @@ describe('vínculos', () => {
     expect(() => services.links.create(ctx, { ...base, sourceType: 'nave' })).toThrow(
       ValidationError,
     );
-    // Tipo registrado, mas que não aceita vínculo.
     expect(() => services.links.create(ctx, { ...base, targetType: 'link' })).toThrow(
       ValidationError,
     );
@@ -407,10 +396,8 @@ describe('vínculos', () => {
 
     services.links.create(ctx, base);
     expect(() => services.links.create(ctx, base)).toThrow(ConflictError);
-    // Outra relação entre os mesmos registros é outro vínculo.
     expect(services.links.create(ctx, { ...base, relation: 'blocks' }).relation).toBe('blocks');
 
-    // Destino excluído não aceita vínculo novo.
     services.tags.delete(ctx, b.id);
     expect(() => services.links.create(ctx, { ...base, relation: 'other' })).toThrow(NotFoundError);
   });
@@ -432,7 +419,6 @@ describe('vínculos', () => {
           .values({ ...stamp(id), title, titleKey: tagNameKey(title) })
           .run();
       }
-      // Como o serviço de páginas grava uma referência `[[ ]]` sem alvo (seção 2.5).
       handle.db
         .insert(links)
         .values({
@@ -450,11 +436,9 @@ describe('vínculos', () => {
     }
     expect(linkTitleKey('Nota Futura')).toBe('nota futura');
 
-    // A origem enxerga a pendência, com a chave normalizada que o `[[ ]]` gravou.
     expect(
       services.links.list(ctx, { ...LIST, entityType: 'page', entityId: pageId }).items,
     ).toMatchObject([{ id: pendingId, targetId: null, targetTitleKey: 'nota futura' }]);
-    // A página cujo título casaria com a pendência não a recebe como destino: só o id resolve.
     expect(
       services.links.list(ctx, { ...LIST, entityType: 'page', entityId: titleMatchId }).items,
     ).toEqual([]);
@@ -517,7 +501,6 @@ describe('lembretes e notificações', () => {
 
   it('pagina por vencimento e desempata pelo id, sem repetir nem perder', () => {
     const dueAt = env.clock.now() + 1000;
-    // Todos com o mesmo `dueAt`: só o id desempata as páginas (REV-0-35).
     const created = Array.from({ length: 5 }, (_, index) =>
       services.reminders.create(ctx, { title: `r${index}`, dueAt }),
     );
@@ -562,7 +545,6 @@ describe('lembretes e notificações', () => {
     expect(page.items.map((item) => item.title)).toEqual(['Futuro', 'Adiado', 'Vencido']);
     expect(future.status).toBe('pending');
 
-    // Adiar um lembrete já disparado o arma de novo.
     services.reminders.update(ctx, due.id, { snoozedUntil: env.clock.now() + 5_000 });
     expect(services.reminders.fireDue(ctx)).toEqual({ fired: 0 });
     env.clock.advance(5_000);
@@ -609,14 +591,11 @@ describe('lembretes e notificações', () => {
       { reminderId: reminder.id, link: `/anotacoes/${pageId}#b-${blockId}` },
     ]);
 
-    // Sem bloco, o lembrete avulso também tem destino: o cartão de lembretes da Início
-    // (QA-2-08), que é onde ele pode ser concluído ou excluído.
     const plain = services.reminders.create(ctx, { title: 'Sem bloco', dueAt: now - 1 });
     expect(services.reminders.fireDue(ctx)).toEqual({ fired: 1 });
     const all = services.notifications.list(ctx, { limit: 50, unreadOnly: false }).items;
     expect(all.find((item) => item.reminderId === plain.id)?.link).toBe(`/?lembrete=${plain.id}`);
 
-    // `blockId` só vale junto de uma página.
     expect(() => services.reminders.create(ctx, { title: 'x', dueAt: 1, blockId })).toThrow(
       ValidationError,
     );
@@ -644,7 +623,6 @@ describe('lembretes e notificações', () => {
     }
     expect(fired).toMatchObject({ action: 'update', undoable: false });
     expect(() => services.activity.undo(ctx, fired.id)).toThrow(ValidationError);
-    // A notificação continua lá: o disparo não volta atrás.
     expect(services.notifications.list(ctx, { limit: 50, unreadOnly: false }).items).toMatchObject([
       { reminderId: reminder.id },
     ]);
@@ -726,7 +704,6 @@ describe('preferências', () => {
     expect(after).not.toBe(before);
     expect(after).toBeGreaterThan(env.clock.now());
     expect(after - env.clock.now()).toBeLessThanOrEqual(24 * 60 * 60_000);
-    // 04:30 no fuso do usuário (America/Sao_Paulo, UTC-3).
     expect(new Date(after).toISOString().slice(11, 16)).toBe('07:30');
   });
 
@@ -776,7 +753,6 @@ describe('busca', () => {
     services.reminders.delete(ctx, reminder.id);
     expect(find('vistoria')).toEqual([]);
 
-    // Desfazer a exclusão devolve ao índice.
     const removed = activity(reminder.id)[0];
     services.activity.undo(ctx, removed?.id ?? '');
     expect(find('vistoria')).toHaveLength(1);
@@ -807,7 +783,6 @@ describe('busca', () => {
     const now = env.clock.now();
     const pageId = newId();
     try {
-      // O texto da página mora em `page_contents`: é por isso que `searchDoc` recebe o banco.
       handle.db
         .insert(pages)
         .values({
@@ -870,7 +845,6 @@ describe('busca', () => {
         .insert(users)
         .values({ id: otherUser, displayName: 'Outra pessoa', createdAt: now, updatedAt: now })
         .run();
-      // Linha de conteúdo com o mesmo `page_id`, mas de outro dono (banco mesclado).
       handle.db
         .insert(pageContents)
         .values({
@@ -1093,7 +1067,6 @@ describe('isolamento entre usuários', () => {
     await expect(services.files.getContent(ctx, other.file)).rejects.toBeInstanceOf(NotFoundError);
     await expect(services.backups.verify(ctx, otherBackup)).rejects.toBeInstanceOf(NotFoundError);
 
-    // O nome usado pelo outro usuário continua livre para mim.
     expect(services.tags.create(ctx, { name: 'Segredo' }).name).toBe('Segredo');
 
     const after = JSON.stringify(
@@ -1104,10 +1077,6 @@ describe('isolamento entre usuários', () => {
     expect(after).toBe(before);
   });
 });
-
-/* ------------------------------------------------------------------------------------------------
- * Integra��o dos servi�os da fase 1 (contrato, se��es 2.12, 4 e 4.8)
- * ---------------------------------------------------------------------------------------------- */
 
 describe('servi�os da fase 1 registrados em createServices', () => {
   it('exp�e p�ginas, modelos, v�nculos e banco de dados do bloco', () => {
@@ -1121,7 +1090,6 @@ describe('servi�os da fase 1 registrados em createServices', () => {
     expect(templates.filter((template) => template.builtin)).toHaveLength(7);
     expect(templates.map((template) => template.ref)).toContain('b.meeting');
 
-    // Os v�nculos e o banco do bloco enxergam a mesma p�gina criada por `pages`.
     expect(services.pageLinks.backlinks(ctx, fromBuiltin.id, { limit: 10 }).items).toEqual([]);
     expect(() => services.noteDatabases.listFields(ctx, fromBuiltin.id, newId())).toThrow(
       NotFoundError,
@@ -1140,10 +1108,6 @@ describe('servi�os da fase 1 registrados em createServices', () => {
     ]);
   });
 });
-
-/* ------------------------------------------------------------------------------------------------
- * Serviços da fase 4 registrados em createServices (contrato, seções 4.2 e 4.5)
- * ---------------------------------------------------------------------------------------------- */
 
 describe('serviços da fase 4 registrados em createServices', () => {
   it('expõe hábitos e a fonte nova no feed da agenda (I1)', () => {
@@ -1190,15 +1154,8 @@ describe('serviços da fase 4 registrados em createServices', () => {
       [second.name, 5],
     ]);
     expect(services.lifeWheel.get(ctx, month).scores).toHaveLength(2);
-    // Os desfazers `goal_order` e `life_wheel_month` nascem dentro do próprio serviço: se
-    // fossem registrados de novo em `createServices`, o `openVault()` do `beforeEach` já
-    // teria estourado com "tipo de entidade registrado duas vezes".
   });
 });
-
-/* ------------------------------------------------------------------------------------------------
- * Serviços da fase 5 registrados em createServices (contrato, seções 4.2 e 4.3)
- * ---------------------------------------------------------------------------------------------- */
 
 describe('serviços da fase 5 registrados em createServices', () => {
   it('expõe contas, categorias e lançamentos com a semeadura padrão', () => {

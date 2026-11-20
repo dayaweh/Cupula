@@ -13,16 +13,6 @@ import { DetailMilestones } from './detail-milestones.tsx';
 import { DetailNote } from './detail-note.tsx';
 import { DetailTasks } from './detail-tasks.tsx';
 
-/**
- * Detalhe do projeto (contrato da fase 6, seções 2.2, 2.4, 2.5, 2.6, 2.7 e 7.4).
- *
- * Cabeçalho com ícone, status, datas, área de quem vê e progresso; abas Tarefas (grupos por
- * marco e "Sem marco"), Marcos, Agenda e Nota. A página lê o papel na cúpula, porque é ele que
- * decide leitura e escrita no projeto inteiro (2.1 e 2.4).
- *
- * O roteador é da pista D4: exporte `ProjectDetailPage` em `/projetos/:projectId`.
- */
-
 export function ProjectDetailPage() {
   const t = useT();
   const params = useParams();
@@ -34,7 +24,6 @@ export function ProjectDetailPage() {
 
   const project = projectQuery.data ?? null;
   const cupola = cupolas.data?.items.find((item) => item.id === project?.cupolaId) ?? null;
-  // Sem papel conhecido, a tela nasce em leitura: nunca oferece escrita por engano (2.1).
   const role: CupolaRole = cupola?.role ?? 'viewer';
   const statuses = useProjectStatuses(project?.cupolaId);
   useDocumentTitle(project?.name ?? t('projetos.pages.title'));

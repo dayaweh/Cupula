@@ -18,12 +18,6 @@ import { cleanup, openVault, rawHandle } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
 import type { Services } from './index.ts';
 
-/**
- * SEG-6-04 (fase 6, seções 2.4, 4.5 e 6.3): a busca revalida o acesso na leitura. Membro
- * removido deixa de achar a nota (com trecho do corpo) e o projeto, e o projeto apagado sai do
- * índice do criador.
- */
-
 let env: OpenVault;
 let handle: DatabaseHandle;
 let services: Services;
@@ -154,7 +148,6 @@ describe('busca revalida o acesso (SEG-6-04)', () => {
     });
     expect(hitsOf(memberCtx, 'reforma secreta')).toContain(project.id);
 
-    // O dono apaga o projeto: ele sai do índice do criador, não fica como resultado morto.
     services.projects.remove(ctx, project.id);
     expect(hitsOf(memberCtx, 'reforma secreta')).not.toContain(project.id);
 
@@ -163,7 +156,6 @@ describe('busca revalida o acesso (SEG-6-04)', () => {
     expect(hitsOf(memberCtx, 'confidencial')).toContain(note);
     expect(hitsOf(memberCtx, 'escondido')).toContain(kept.id);
 
-    // Removido da cúpula, deixa de achar a nota (o corpo) e o projeto, embora o índice seja dele.
     services.cupolas.removeMember(ctx, cupolaId, member);
     expect(hitsOf(memberCtx, 'confidencial')).not.toContain(note);
     expect(hitsOf(memberCtx, 'escondido')).not.toContain(kept.id);

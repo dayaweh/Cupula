@@ -15,18 +15,6 @@ import {
 } from '../test-helpers.ts';
 import type { Signed } from '../test-helpers.ts';
 
-/**
- * Testes HTTP de Finanças — contas, categorias, lançamentos e cartão (contrato da fase 5,
- * seções 2.3, 2.4, 4.2, 4.3, 5 e 6).
- *
- * Cobre o caminho feliz de cada rota e o que só a rota prova em 6.6: centavos fracionário,
- * zero, negativo e acima do teto recusados, dia inexistente, campo calculado na entrada,
- * transferência para a mesma conta, referência de outro usuário (conta, destino, categoria,
- * tag e nota) respondendo 404 em toda rota com id, 409 de revisão, de teto e de pagamento
- * acima do que falta na fatura, exportação CSV com a fórmula neutralizada e os cabeçalhos
- * certos, e nenhum valor ou descrição em log.
- */
-
 afterEach(cleanup);
 
 const MISSING_ID = '01234567-89ab-7def-8123-456789abcdef';
@@ -71,7 +59,6 @@ interface Category {
   readonly name: string;
 }
 
-/** Categoria do conjunto padrão, pelo nome e tipo (o cofre já vem semeado). */
 async function defaultCategory(
   signed: Signed,
   kind: 'income' | 'expense',
@@ -137,10 +124,6 @@ interface ForeignFinance {
   readonly pageId: string;
 }
 
-/**
- * Contas, categoria, tag e lançamento de outro usuário, no padrão de `goals.test.ts`: outro
- * cofre cria os registros e é fechado; o id alheio precisa responder 404, nunca 403.
- */
 async function foreignFinance(): Promise<ForeignFinance> {
   const other = createHarness();
   const grant = await other.vault.setup(PASSWORD);
@@ -364,7 +347,6 @@ describe('categorias', () => {
     });
     expect(await readJson(renamed)).toMatchObject({ name: 'Panificadora' });
 
-    // Um nível só: subcategoria de subcategoria é recusada.
     const deep = await call(signed.app, `${API}/finance/categories`, {
       cookie: signed.cookie,
       json: { name: 'Fundo demais', kind: 'expense', parentId: childId, color: '#b8a172' },
@@ -386,7 +368,6 @@ describe('categorias', () => {
       'Restaurante',
     ]);
 
-    // Categoria com subcategorias só sai depois delas.
     const parentBlocked = await call(signed.app, `${API}/finance/categories/${foodId}`, {
       method: 'DELETE',
       cookie: signed.cookie,
@@ -471,7 +452,6 @@ describe('lançamentos', () => {
     });
     const listBody = await readJson(list);
     expect(Array.isArray(listBody.items) ? listBody.items.length : 0).toBe(2);
-    // Totais do filtro inteiro, calculados no SQL (7.1).
     expect(listBody).toMatchObject({
       totals: { incomeCents: 500_000, expenseCents: 4_590, netCents: 495_410 },
     });
@@ -509,7 +489,6 @@ describe('lançamentos', () => {
     });
     expect(stale.status).toBe(409);
 
-    // Previsto no futuro e depois efetivado com valor novo.
     const planned = await createTransaction(signed, {
       kind: 'expense',
       day: daysFromToday(5),
@@ -531,7 +510,6 @@ describe('lançamentos', () => {
     expect(cleared.status).toBe(200);
     expect(await readJson(cleared)).toMatchObject({ status: 'cleared', amountCents: 9_870 });
 
-    // Transferência é uma linha só e aparece nas duas pontas do filtro de conta.
     const transfer = await createTransaction(signed, {
       kind: 'transfer',
       day: today(),
@@ -599,7 +577,6 @@ describe('lançamentos', () => {
     expect(body.startsWith('Data;Descrição;Categoria;Conta;Tipo;Valor;Situação;Nota\r\n')).toBe(
       true,
     );
-    // A célula do usuário sai com o apóstrofo e as aspas do RFC 4180.
     expect(body).toContain(`"'=HYPERLINK(""x"")"`);
     expect(body).not.toContain(';=HYPERLINK');
     expect(body).not.toContain('\r\n=HYPERLINK');
@@ -692,7 +669,6 @@ describe('cartão de crédito', () => {
       state: 'paid',
     });
 
-    // Dois cliques não pagam duas vezes: acima do que falta é 409 (SEG-5-05).
     const paidTwice = await call(
       signed.app,
       `${API}/finance/cards/${cardId}/statements/${firstMonth}/pay`,
@@ -815,7 +791,6 @@ describe('6.6: entrada, referências e conflito', () => {
     );
     expect(withState.status).toBe(400);
 
-    // Ajuste com valor zero e transferência exterior sem categoria também são recusados.
     const zeroAdjust = await call(signed.app, `${API}/finance/transactions`, {
       cookie: signed.cookie,
       json: {
@@ -855,7 +830,6 @@ describe('6.6: entrada, referências e conflito', () => {
     });
     const market = await defaultCategory(signed, 'expense', 'Mercado');
 
-    // Referências de outro usuário na criação: conta, conta de destino, categoria e tag.
     for (const body of [
       {
         kind: 'expense',
@@ -899,7 +873,6 @@ describe('6.6: entrada, referências e conflito', () => {
       expect((await readError(response)).code).toBe('not_found');
     }
 
-    // Rotas com id de outro usuário: sempre 404, nunca 403.
     const cases: readonly (readonly [string, string, AccountBody | undefined])[] = [
       ['GET', `/finance/accounts/${foreign.accountId}`, undefined],
       ['PATCH', `/finance/accounts/${foreign.accountId}`, { baseRevision: 1, name: 'x' }],
@@ -939,7 +912,6 @@ describe('6.6: entrada, referências e conflito', () => {
       expect((await readError(response)).code).toBe('not_found');
     }
 
-    // A nota também é referência conferida na **edição** do lançamento (REV-5-09/SEG-5-02).
     const own = await createTransaction(signed, {
       kind: 'expense',
       day: today(),
@@ -956,7 +928,6 @@ describe('6.6: entrada, referências e conflito', () => {
     expect(foreignPage.status).toBe(404);
     expect((await readError(foreignPage)).code).toBe('not_found');
 
-    // A ordem das contas também confere o dono da lista.
     const order = await call(signed.app, `${API}/finance/accounts/order`, {
       method: 'PUT',
       cookie: signed.cookie,
@@ -964,7 +935,6 @@ describe('6.6: entrada, referências e conflito', () => {
     });
     expect(order.status).toBe(404);
 
-    // E a categoria de destino do `moveTo` da exclusão.
     const created = await call(signed.app, `${API}/finance/categories`, {
       cookie: signed.cookie,
       json: { name: 'Temporária', kind: 'expense', color: '#b8a172' },
@@ -1003,7 +973,6 @@ describe('6.6: entrada, referências e conflito', () => {
     expect(linked.status).toBe(200);
     expect(await readJson(linked)).toMatchObject({ pageId: page.id, revision: 2 });
 
-    // Id inexistente responde 404, nunca o 500 da chave estrangeira.
     const missing = await call(signed.app, `${API}/finance/transactions/${id}`, {
       method: 'PATCH',
       cookie: signed.cookie,
@@ -1012,7 +981,6 @@ describe('6.6: entrada, referências e conflito', () => {
     expect(missing.status).toBe(404);
     expect((await readError(missing)).code).toBe('not_found');
 
-    // Nota na lixeira também é recusada.
     signed.vault.services.pages.trash(ctx, page.id);
     const trashed = await call(signed.app, `${API}/finance/transactions/${id}`, {
       method: 'PATCH',

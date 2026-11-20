@@ -16,12 +16,6 @@ import { SUM_OVERFLOW_MESSAGE } from '../finance/money.ts';
 import { createFinanceTransactionsService } from './finance-transactions.ts';
 import type { Services } from './index.ts';
 
-/**
- * Lançamentos (contrato da fase 5, seções 2.1, 2.3, 2.4, 4.3, 6.2 e 6.4): status padrão,
- * fatura calculada, parcelas, pagamento de fatura, cursor estável, filtros, tags, anexos,
- * tetos, 404/409 e desfazer do conjunto.
- */
-
 let env: OpenVault;
 let ctx: Ctx;
 let services: Services;
@@ -185,7 +179,6 @@ describe('parcelas no cartão', () => {
       nextMonth(),
       addMonths(currentMonth(), 2),
     ]);
-    // A dívida do cartão conta todas as parcelas desde a compra (2.4).
     expect(services.financeAccounts.get(ctx, visa.id).debtCents).toBe(60_000);
 
     const odd = services.financeTransactions.create(ctx, {
@@ -304,7 +297,6 @@ describe('parcelas no cartão', () => {
   it('mudar o dia em "esta e as próximas" mantém uma fatura por parcela (REV-5-04)', () => {
     const visa = card();
     const expense = category('expense', 'Compras');
-    // Compra em 04/01 num cartão que fecha dia 3: faturas de fev, mar e abr.
     const purchase = services.financeTransactions.create(ctx, {
       kind: 'expense',
       day: '2026-01-04',
@@ -332,8 +324,6 @@ describe('parcelas no cartão', () => {
       'following',
     );
 
-    // A parcela-alvo recebe o dia escolhido e as seguintes mantêm o deslocamento de mês:
-    // cada uma continua na sua fatura, em vez de todas caírem na mesma.
     const after = parcelsOf(group);
     expect(after.map((item) => item.day)).toEqual(['2026-01-04', '2026-03-04', '2026-04-04']);
     expect(after.map((item) => item.statementMonth)).toEqual(['2026-02', '2026-04', '2026-05']);
@@ -364,7 +354,6 @@ describe('parcelas no cartão', () => {
       'following',
     );
     const after = parcelsOf(group);
-    // 31/03 mais um mês é 30/04, nunca 31/04.
     expect(after.map((item) => item.day)).toEqual(['2026-03-31', '2026-04-30']);
     expect(after.map((item) => item.statementMonth)).toEqual(['2026-04', '2026-05']);
   });
@@ -376,7 +365,6 @@ describe('fatura e pagamento', () => {
     const visa = card();
     const expense = category('expense', 'Compras');
 
-    // Compra depois do fechamento cai na fatura do mês seguinte (aberta hoje).
     const first = services.financeTransactions.create(ctx, {
       kind: 'expense',
       day: `${currentMonth()}-04`,
@@ -425,7 +413,6 @@ describe('fatura e pagamento', () => {
     );
     expect(full.statement).toMatchObject({ paidCents: 60_000, state: 'paid' });
 
-    // Fatura atrasada: vencimento no dia 10 do mês corrente já passou.
     services.financeTransactions.create(ctx, {
       kind: 'expense',
       day: `${currentMonth()}-02`,
@@ -516,7 +503,6 @@ describe('fatura e pagamento', () => {
 
     const statement = services.financeTransactions.statement(ctx, visa.id, nextMonth());
     expect(statement).toMatchObject({ totalCents: 7_000, paidCents: 0, state: 'open' });
-    // O item é a compra bruta; o estorno entra no total líquido.
     expect(statement.items.map((item) => item.amountCents)).toEqual([10_000]);
 
     const paid = services.financeTransactions.payStatement(
@@ -569,7 +555,6 @@ describe('fatura e pagamento', () => {
       description: 'Compra de dez mil',
     });
 
-    // Pagamento parcial continua permitido, duas vezes.
     services.financeTransactions.payStatement(
       ctx,
       visa.id,
@@ -586,7 +571,6 @@ describe('fatura e pagamento', () => {
       4_000,
       today(),
     );
-    // O terceiro clique passaria dos dez mil (8 000 + 3 000).
     expect(() =>
       services.financeTransactions.payStatement(
         ctx,
@@ -600,7 +584,6 @@ describe('fatura e pagamento', () => {
     const current = services.financeTransactions.statement(ctx, visa.id, nextMonth());
     expect(current).toMatchObject({ totalCents: 10_000, paidCents: 8_000, state: 'partial' });
 
-    // Pagar o que falta fecha a fatura; o clique seguinte é recusado e não cria transferência.
     services.financeTransactions.payStatement(
       ctx,
       visa.id,
@@ -734,7 +717,6 @@ describe('lista, filtros e cursor', () => {
     expect(query({ categoryId: expense.id })).toHaveLength(3);
     expect(query({ kind: 'income' }).map((item) => item.description)).toEqual(['Salário']);
     expect(query({ status: 'planned' }).map((item) => item.description)).toEqual(['Futuro']);
-    // `%` e `_` são texto, não curinga.
     expect(query({ q: '100%' }).map((item) => item.id)).toEqual([lunch.id]);
     expect(query({ q: 'equipe' }).map((item) => item.id)).toEqual([lunch.id]);
     expect(query({ tagId: tag.id }).map((item) => item.id)).toEqual([lunch.id]);
@@ -789,7 +771,6 @@ describe('tags, anexos e desfazer', () => {
       afterDelete.close();
     }
 
-    // Desfazer a exclusão devolve o lançamento, a tag e o anexo.
     const entry = services.activity
       .list(ctx, { limit: 100, entityType: 'finance_transaction_edit' })
       .items.find((item) => item.action === 'delete');
@@ -831,7 +812,6 @@ describe('tags, anexos e desfazer', () => {
     services.activity.undo(ctx, entry.id);
     expect(() => services.financeTransactions.get(ctx, transaction.id)).toThrow(NotFoundError);
     expect(listAll()).toEqual([]);
-    // O índice de busca também esquece o lançamento que o desfazer apagou.
     expect(services.search.query(ctx, { q: 'errado', limit: 10 }).items).toEqual([]);
   });
 
@@ -858,7 +838,6 @@ describe('tags, anexos e desfazer', () => {
     expect(
       services.activity.list(ctx, { limit: 100, entityType: 'finance_transaction_edit' }).items,
     ).toHaveLength(count);
-    // O dia continua no futuro: o saldo só muda quando o dia chega; o dono pode editar a data.
     expect(services.financeAccounts.get(ctx, account.id).balanceCents).toBe(100_000);
   });
 });
@@ -898,7 +877,6 @@ describe('teto, referências e conflito', () => {
     ).toThrow(ValidationError);
     expect(() => services.financeTransactions.get(ctx, newId())).toThrow(NotFoundError);
 
-    // Referência de outro usuário é 404 (conta, categoria, tag e nota).
     const otherUser = newId();
     const handle = await rawHandle(env.dataDir);
     try {
@@ -959,7 +937,6 @@ describe('teto, referências e conflito', () => {
       description: 'Com nota',
     });
 
-    // Nota viva do dono é aceita, como na criação.
     const note = services.pages.create(ctx, { title: 'Nota do lançamento' });
     const linked = services.financeTransactions.update(
       ctx,
@@ -969,7 +946,6 @@ describe('teto, referências e conflito', () => {
     );
     expect(linked.pageId).toBe(note.id);
 
-    // Id inexistente é 404, nunca 500 da FK (SEG-5-02).
     expect(() =>
       services.financeTransactions.update(
         ctx,
@@ -979,7 +955,6 @@ describe('teto, referências e conflito', () => {
       ),
     ).toThrow(NotFoundError);
 
-    // Nota de outro dono é 404: o vínculo cruzado trava a purga da nota alheia.
     const otherUser = newId();
     const foreignPage = newId();
     const handle = await rawHandle(env.dataDir);
@@ -1008,7 +983,6 @@ describe('teto, referências e conflito', () => {
       ),
     ).toThrow(NotFoundError);
 
-    // Nota na lixeira também é recusada.
     services.pages.trash(ctx, note.id);
     expect(() =>
       services.financeTransactions.update(
@@ -1022,13 +996,10 @@ describe('teto, referências e conflito', () => {
   });
 
   it('recusa o lançamento além do teto configurado (padrão 200 000 por usuário)', async () => {
-    // O padrão de produção continua sendo o teto do contrato (6.4).
     expect(LIMITS.financeTransactions).toBe(200_000);
     const account = bank();
     const expense = category('expense', 'Outros');
 
-    // A fábrica aceita um teto menor para o teste rodar em milissegundos: a regra conferida é
-    // exatamente a mesma (`count + parcelas > teto`), sem semear 200 000 linhas sob carga.
     const limit = 3;
     const handle = await rawHandle(env.dataDir);
     const core = new Core({
@@ -1062,7 +1033,6 @@ describe('teto, referências e conflito', () => {
           description: 'Mais um',
         }),
       ).toThrow(ConflictError);
-      // Parcelas contam no teto: 3 já é o limite, então 2 parcelas também estouram.
       expect(() =>
         limited.create(ctx, {
           kind: 'expense',
@@ -1118,17 +1088,14 @@ describe('exportação CSV (2.9)', () => {
 
     expect(exported.fileName).toBe(`lancamentos-${today()}.csv`);
     expect(exported.csv.startsWith('\uFEFFData;Descrição;Categoria;Conta;Tipo;Valor')).toBe(true);
-    // Célula de texto do usuário: apóstrofo e aspas do RFC 4180.
     expect(exported.csv).toContain(`"'=HYPERLINK(""x"")"`);
     expect(exported.csv).not.toContain(';=HYPERLINK');
     expect(exported.csv).toContain('Receita comum');
     expect(exported.csv).toContain('Nubank → Carteira');
-    // Sinal do extrato: despesa e transferência negativas, receita positiva.
     expect(exported.csv).toContain('-1.234,56');
     expect(exported.csv).toContain(';10,00;');
     expect(exported.csv).toContain('-5,00');
 
-    // O filtro do período vale para a exportação como vale para a lista.
     const onlyAugust = services.financeTransactions.exportCsv(ctx, {
       from: '2019-08-01',
       to: '2019-08-31',
@@ -1160,7 +1127,6 @@ describe('totais do filtro (7.1)', () => {
       categoryId: income.id,
       description: 'Salário',
     });
-    // Transferência e ajuste não entram no total, como nos painéis (2.8).
     services.financeTransactions.create(ctx, {
       kind: 'transfer',
       day: today(),
@@ -1190,7 +1156,6 @@ describe('totais do filtro (7.1)', () => {
       netCents: 47_000,
     });
 
-    // A última página devolve os mesmos totais: eles são do filtro, não do cursor.
     const last = services.financeTransactions.list(ctx, {
       from: '2020-01-01',
       to: '2099-12-31',
@@ -1201,14 +1166,6 @@ describe('totais do filtro (7.1)', () => {
   });
 });
 
-/**
- * SEG-5-09: o teto da soma é do **saldo** da conta, não do número de linhas. Encher a conta até
- * o inteiro seguro com lançamentos no valor máximo legal custava ~90 mil linhas e segundos de
- * escrita — o bastante para estourar o tempo da suíte inteira. O teste semeia o mesmo estado
- * pelo lado que a conferência soma, o saldo inicial da conta, num `UPDATE` só, e deixa o único
- * movimento real (o de um centavo) vir do serviço. `assertAccountSumsSafe` continua lendo
- * exatamente o que leria em produção: o saldo inicial da conta mais o movimento efetivado.
- */
 async function setAccountOpeningBalanceCents(
   accountId: string,
   openingBalanceCents: number,
@@ -1236,11 +1193,8 @@ describe('teto da soma na escrita (SEG-5-09)', () => {
       categoryId: income.id,
       description: 'Antes da carga',
     });
-    // A conta fica a um centavo do inteiro seguro: saldo inicial mais o lançamento de um
-    // centavo somam exatamente `Number.MAX_SAFE_INTEGER`.
     await setAccountOpeningBalanceCents(account.id, Number.MAX_SAFE_INTEGER - 1);
 
-    // `code = 'conflict'` é o `409` do contrato (6.4), com a mensagem fechada de soma.
     const expectOverflow = (run: () => unknown): void => {
       let raised: unknown = null;
       try {
@@ -1269,7 +1223,6 @@ describe('teto da soma na escrita (SEG-5-09)', () => {
         description: 'Estouro',
       }),
     );
-    // A escrita recusada não deixou linha: a transação voltou inteira.
     expect(written()).toHaveLength(0);
 
     expectOverflow(() =>
@@ -1282,7 +1235,6 @@ describe('teto da soma na escrita (SEG-5-09)', () => {
     );
     expect(services.financeTransactions.get(ctx, small.id).amountCents).toBe(1);
 
-    // Outra conta continua aceitando: o teto é do saldo de cada conta, não do cofre.
     expect(() =>
       services.financeTransactions.create(ctx, {
         kind: 'expense',

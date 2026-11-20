@@ -45,29 +45,9 @@ import { TaskDialog, type TaskConflictState, type TaskFormValues } from './task-
 import { TaskList } from './task-list.tsx';
 import { taskDueLabel, todayKey } from './task-item.tsx';
 
-/**
- * Tela de Tarefas (contrato da fase 2, seções 2.4, 2.8, 2.13, 7.1, 7.2, 7.5 e 7.6).
- *
- * Quatro listas — Hoje, Próximos, Atrasadas e Sem data — cada uma lendo uma view da
- * `GET /tasks` por cursor. A tela é dona das escritas: criar, editar, concluir, reabrir,
- * mover, excluir e mexer nas subtarefas passam pelos hooks de `apps/web/src/api`, então
- * cada mutação invalida só as views de tarefa e a agenda do dia (5.7).
- *
- * Acessibilidade: o anúncio de concluir/reabrir/mover sai num `aria-live` polido, o
- * `409` de revisão aparece como barra dentro do diálogo (2.8) e todo comando tem caminho
- * de teclado — o menu do item cobre mover, editar e excluir, sem depender de arrastar.
- * Em 360 px a barra quebra em duas linhas e os alvos crescem para 44 px (7.7).
- *
- * Exportada como `default` para o encaixe `lazy` da casca (`calendar-shell`/`router`).
- */
-
 const TASK_LIST_IDS = ['today', 'upcoming', 'overdue', 'no_date', 'done'] as const;
 type TaskListId = (typeof TASK_LIST_IDS)[number];
 
-/**
- * View da API por aba. "Concluídas" é uma lista nossa: o contrato não tem `view=done`, então a
- * tela lê `all` e filtra o que está `done` (QA-2-06). O caminho de volta é o `reopen`.
- */
 const LIST_VIEW: Readonly<
   Record<TaskListId, 'today' | 'upcoming' | 'overdue' | 'no_date' | 'all'>
 > = {
@@ -112,7 +92,6 @@ const LIST_TEXT = {
   },
 } as const satisfies Record<TaskListId, ListText>;
 
-/** Valores iniciais do diálogo de edição, a partir do detalhe da tarefa. */
 function editValues(detail: TaskDetail): TaskFormValues {
   return {
     title: detail.title,
@@ -141,7 +120,6 @@ function createValues(dueDate: string | null): TaskFormValues {
   };
 }
 
-/** O corpo do `PATCH` com a revisão conferida (2.8). */
 function updateInput(values: TaskFormValues, baseRevision: number): TaskUpdateInput {
   return {
     baseRevision,
@@ -157,7 +135,6 @@ function updateInput(values: TaskFormValues, baseRevision: number): TaskUpdateIn
   };
 }
 
-/** Corpo do `POST /tasks`. */
 function createInput(values: TaskFormValues): TaskCreateInput {
   return {
     title: values.title,
@@ -214,7 +191,6 @@ function TaskListView({
   });
   const text = LIST_TEXT[id];
   const page = selectTaskItems(query.data);
-  // "Concluídas" filtra o `view=all` do servidor; as demais listas já vêm como são (2.4).
   const tasks =
     id === 'done'
       ? page
@@ -272,8 +248,6 @@ export function TasksPage() {
   const [serverDetail, setServerDetail] = useState<TaskDetail | null>(null);
   const [announcement, setAnnouncement] = useState('');
 
-  // O relógio é lido uma vez, na montagem: a lista não pisca a cada render, e "atrasada"
-  // continua valendo enquanto a tela estiver aberta.
   const [now] = useState(() => Date.now());
   const today = todayKey(now);
 
@@ -283,17 +257,11 @@ export function TasksPage() {
     () => new Map((tagsQuery.data?.items ?? []).map((tag) => [tag.id, tag.name])),
     [tagsQuery.data],
   );
-  // A tag filtrada pode ter sido apagada: o seletor mantém o valor para o filtro não sumir.
   const tagFallback = tagId !== null && !tags.some((tag) => tag.id === tagId);
   const filtersActive = tagId !== null || pageFilter !== null;
 
   const linkedTaskId = params.get('tarefa');
   const linkedTask = useTask(linkedTaskId ?? '');
-  /*
-   * `?tarefa=<id>` (2.14): a busca global e a notificação abrem a tarefa no diálogo, mesmo
-   * que ela não esteja na lista do dia. O pedido é derivado do endereço e da consulta — sem
-   * efeito; o diálogo manual (clique/atalho) manda mais que o link.
-   */
   const linkedEditing = useMemo<EditingState | null>(
     () =>
       linkedTaskId === null || linkedTask.data === undefined
@@ -305,7 +273,6 @@ export function TasksPage() {
 
   const editingId = editing?.mode === 'edit' ? editing.task.id : '';
   const detailQuery = useTask(editingId);
-  /** Depois de "usar a do servidor", este é o detalhe que vale para o formulário. */
   const detailForForm =
     serverDetail !== null && serverDetail.id === editingId ? serverDetail : detailQuery.data;
 
@@ -328,7 +295,6 @@ export function TasksPage() {
     setConflict(null);
     setConflictValues(null);
     setServerDetail(null);
-    // `?tarefa=` é de uma chegada só (2.14): fechado o diálogo, o link não reabre.
     if (params.has('tarefa')) {
       setParams(
         (current) => {
@@ -408,7 +374,6 @@ export function TasksPage() {
     persist(editing.task, conflictValues, conflict.currentRevision);
   };
 
-  /** "Usar a do servidor": descarta o texto local e relê a tarefa (2.8). */
   const useServer = () => {
     setConflict(null);
     setConflictValues(null);
@@ -427,7 +392,6 @@ export function TasksPage() {
     })();
   };
 
-  /** `409` fora do diálogo (concluir, mover): descarta o gesto e recarrega (2.8). */
   const handleInlineError = (error: unknown, title: string) => {
     if (isTaskConflict(error)) {
       toast({
@@ -620,14 +584,12 @@ export function TasksPage() {
         }
       />
 
-      {/* Depois de concluir, reabrir, mover ou excluir, o leitor de tela ouve o resultado. */}
       <p aria-live="polite" aria-atomic="true" className="sr-only">
         {announcement}
       </p>
 
       <QuickAdd today={today} pending={create.isPending} onCreate={quickCreate} />
 
-      {/* Filtros por tag e por nota (contrato 5.3, QA-2-10): valem para todas as listas. */}
       <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
         <Field label={t('calendar.tasks.filters.tag')} className="w-full max-w-56">
           <Select

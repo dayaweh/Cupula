@@ -102,7 +102,6 @@ function sessionMeta(c: Context<AppEnv>): SessionMeta {
 
 export function registerAuthRoutes(app: App, { vault, now, version }: RouteDeps): void {
   app.openapi(statusRoute, (c) => {
-    // Consultar o estado não é atividade: não renova a sessão.
     const session = readSession(c, vault, { background: true });
     return c.json(
       {

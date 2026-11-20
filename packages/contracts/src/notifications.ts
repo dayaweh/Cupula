@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import { cursorSchema, idSchema, pageLimitSchema, pageSchema, timestampSchema } from './common.ts';
 
-// Query string chega como texto; chamada direta pode mandar booleano.
 const booleanQuerySchema = z
   .union([z.boolean(), z.enum(['true', 'false', '1', '0'])])
   .transform((value) => value === true || value === 'true' || value === '1');

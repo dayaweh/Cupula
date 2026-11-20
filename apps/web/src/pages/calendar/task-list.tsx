@@ -5,16 +5,7 @@ import { useId } from 'react';
 import { LoadError, LoadingRows } from '../query-state.tsx';
 import { TaskItem } from './task-item.tsx';
 
-/**
- * Uma das quatro listas de tarefas (contrato da fase 2, seções 2.4 e 7.5).
- *
- * Lista pura: quem busca e pagina é a tela (`tasks-page.tsx`); aqui só entram os três
- * estados da 7.5 — esqueleto enquanto carrega, `ErrorState` com "tentar de novo" e um
- * vazio curto e próprio ("Nada para hoje", "Nenhuma atrasada") — mais a lista em si.
- */
-
 export interface TaskListProps {
-  /** Nome da lista para leitores de tela; também é o título da região. */
   readonly title: string;
   readonly tasks: readonly TaskSummary[];
   readonly loading: boolean;
@@ -35,13 +26,11 @@ export interface TaskListProps {
   readonly onMove: (task: TaskSummary, beforeId: string | null) => void;
 }
 
-/** Antes de quem a tarefa entra ao subir uma casa: a anterior. */
 function beforeIdForUp(tasks: readonly TaskSummary[], index: number): string | null {
   const previous = index > 0 ? tasks[index - 1] : undefined;
   return previous?.id ?? null;
 }
 
-/** Ao descer uma casa, entra antes da seguinte da seguinte; `null` vai para o fim. */
 function beforeIdForDown(tasks: readonly TaskSummary[], index: number): string | null {
   const afterNext = index + 2 < tasks.length ? tasks[index + 2] : undefined;
   return afterNext?.id ?? null;

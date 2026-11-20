@@ -48,44 +48,6 @@ import { createRemindersService } from './reminders.ts';
 import { createTagsService } from './tags.ts';
 import { userTimeZone } from './settings.ts';
 
-/**
- * `FinanceRecurrencesService` (contrato da fase 5, seções 2.1, 2.5, 4.4, 4.7 e 6.2).
- *
- * A recorrência guarda o **modelo do lançamento** (tipo, valor, conta, categoria, descrição e
- * forma de pagamento) e a regra da fase 2, restrita a `WEEKLY`, `MONTHLY` e `YEARLY`. Nada de
- * motor novo: a expansão é a de `finance/recurrences.ts`, que fala com `expandSeries`.
- *
- * A ocorrência é **virtual** até o dia dela. O job diário (`finance.materialize`, 4.7) cria o
- * lançamento ligado por `recurrence_id`/`occurrence_day`: `planned`, ou já `cleared` quando a
- * recorrência pede "efetivar automaticamente". A criação não reimplementa validação nenhuma:
- * delega ao `FinanceTransactionsService`, que é quem conhece conta, categoria, fatura e
- * limites. A rodada cria em **lote** (`createMany`): conta e categoria são lidas uma vez,
- * cada linha grava a própria atividade e o gancho de orçamento é chamado uma vez por
- * categoria × mês da rodada (5.6 das medições). O único parcial `(recurrence_id,
- * occurrence_day)` torna a materialização idempotente: se outra execução ganhar a corrida
- * entre a conferência e a gravação, o lote volta e cada dia é tentado sozinho, contando como
- * já materializado só o par que a outra execução gravou.
- *
- * O orçamento de candidatos por rodada é o mesmo desenho do horizonte de lembretes
- * (SEG-2-01): a rodada para no teto e o ponto de retomada é gravado no `payload_json` da
- * tarefa, pela camada do job (`finance-jobs.ts`).
- *
- * **Pausa e retomada.** Pausar não apaga nem materializa nada: a ocorrência do próprio dia da
- * pausa continua visível (pode já ter sido materializada) e as seguintes somem da série. Ao
- * retomar, as ocorrências do período pausado são gravadas como **exceções** (o mesmo registro
- * de "pular"): o atraso não vira lançamento e a próxima ocorrência é a primeira depois da
- * retomada. É a regra que o contrato pede para documentar em 2.5.
- *
- * Toda escrita de recorrência passa por `Core.mutate` com atividade e desfazer (I8). A
- * materialização é efeito de sistema: o lote de uma recorrência chama `createMany` do serviço
- * de lançamentos, que abre **uma** `Core.transaction` para o lote inteiro. Ali dentro, conta e
- * categoria são lidas uma vez, cada lançamento criado grava a **própria** atividade e o
- * documento de busca, o teto da soma é conferido no fim e o gancho de orçamento é chamado uma
- * vez por categoria × mês da rodada. O único parcial `(recurrence_id, occurrence_day)` segue
- * sendo a idempotência: uma corrida com outra execução volta e tenta dia a dia, contando como
- * conflito só o par que a outra gravou. Nenhum valor, descrição ou nome de conta vai para log.
- */
-
 const MISSING_MESSAGE = 'Recorrência não encontrada.';
 const CONFLICT_MESSAGE = 'A recorrência mudou em outra aba. Recarregue antes de salvar.';
 const TOO_MANY_MESSAGE = `Você já tem ${String(LIMITS.financeRecurrences)} recorrências.`;
@@ -106,108 +68,56 @@ const SUBSCRIPTION_MESSAGE = 'Assinatura é uma recorrência de despesa.';
 const NEXT_OCCURRENCES = 12;
 const MAX_EXCEPTIONS = 500;
 const MAX_REMIND_DAYS = 30;
-/** Candidatos de expansão por rodada da materialização (mesmo desenho do horizonte). */
 export const FINANCE_MATERIALIZE_BUDGET = 500;
-/** Efetivações automáticas por rodada: consulta indexada e barata, independente da expansão. */
 const AUTO_CLEAR_BATCH = 100;
 
-/** Tipo da recorrência: mesma lista fechada do lançamento (2.3). */
 export type FinanceRecurrenceKind = FinanceTransactionKind;
 
-/**
- * Entrada de criação vista pelo serviço: o contrato traz `remindDaysBefore` já com o padrão
- * aplicado pela rota (`FINANCE_REMIND_DAYS_DEFAULT`), e chamadas diretas de domínio (testes,
- * importação) podem omiti-lo — o serviço aplica o mesmo padrão.
- */
 export type FinanceRecurrenceCreate = Omit<FinanceRecurrenceCreateInput, 'remindDaysBefore'> & {
   readonly remindDaysBefore?: number;
 };
 
-/** Ponto de retomada da materialização entre rodadas (SEG-2-01). */
 export interface FinanceMaterializeCursor {
   readonly recurrenceId: string;
   readonly occurrenceDay: string;
 }
 
 export interface FinanceMaterializeOptions {
-  /** Retomada da rodada anterior; ausente começa do início da lista. */
   readonly after?: FinanceMaterializeCursor | null;
-  /**
-   * Só para teste: chamado logo **depois** da conferência de ocorrência já materializada e
-   * antes da transação que cria o lançamento. É o que permite simular a outra execução
-   * ganhando a corrida do índice único.
-   */
   readonly beforeCreate?: (recurrenceId: string, occurrenceDay: string) => void;
 }
 
 export interface FinanceMaterializeResult {
-  /** Lançamentos criados nesta rodada. */
   readonly created: number;
-  /** Previstos com `auto_clear` efetivados nesta rodada. */
   readonly cleared: number;
-  /** Ocorrências já materializadas encontradas na corrida (tratadas como sucesso). */
   readonly conflicts: number;
-  /** Candidatos de expansão consumidos nesta rodada. */
   readonly iterations: number;
-  /** Onde a rodada seguinte retoma; `null` quando o ciclo foi percorrido inteiro. */
   readonly nextCursor: FinanceMaterializeCursor | null;
-  /** `true` quando o orçamento deixou ocorrências para a rodada seguinte. */
   readonly more: boolean;
 }
 
 export interface FinanceRecurrencesOptions {
-  /** Só para teste: baixa o orçamento de candidatos por rodada. */
   readonly iterationBudget?: number;
-  /**
-   * Só para teste: gancho chamado antes de criar o lançamento da ocorrência, para simular a
-   * outra execução ganhando a corrida do índice único.
-   */
   readonly beforeCreate?: (recurrenceId: string, occurrenceDay: string) => void;
-  /**
-   * Gancho de orçamento (2.6/I10) repassado ao serviço de lançamentos: a materialização é uma
-   * escrita de despesa como outra qualquer e precisa avaliar os alertas de 80 % e 100 %
-   * (REV-5-06). A fiação liga em `services/index.ts`, como na instância das rotas.
-   */
   readonly onExpenseChanged?: (ctx: Ctx, change: FinanceExpenseChange) => void;
 }
 
 export interface FinanceRecurrencesService {
-  /** `GET /finance/recurrences`: todas as recorrências vivas, com as próximas ocorrências. */
   list(ctx: Ctx): FinanceRecurrenceList;
   get(ctx: Ctx, id: string): FinanceRecurrence;
   create(ctx: Ctx, input: FinanceRecurrenceCreate): FinanceRecurrence;
   update(ctx: Ctx, id: string, input: FinanceRecurrenceUpdateInput): FinanceRecurrence;
-  /** Pausa sem apagar: a série some da agenda e do job até retomar. */
   pause(ctx: Ctx, id: string): FinanceRecurrence;
-  /**
-   * Retoma sem materializar o atraso: as ocorrências do período pausado viram exceções
-   * (documentado no cabeçalho). Não faz nada quando a recorrência já está ativa.
-   */
   resume(ctx: Ctx, id: string): FinanceRecurrence;
   remove(ctx: Ctx, id: string): void;
-  /**
-   * `POST /finance/recurrences/:id/skip`: grava a exceção e apaga o previsto do dia. Pular de
-   * novo o mesmo dia é idempotente. O desfazer devolve a exceção; o lançamento previsto
-   * daquele dia é recriado pela próxima rodada do job, porque a materialização é derivada.
-   */
   skip(ctx: Ctx, id: string, day: string): FinanceRecurrence;
-  /**
-   * Job diário (4.7): materializa as ocorrências vencidas até `today` (padrão: hoje no fuso
-   * do usuário) e efetiva os previstos com `auto_clear` cujo dia chegou. Idempotente e seguro
-   * contra duas execuções pelo índice único; com orçamento, retoma na rodada seguinte.
-   */
   materializeDue(
     ctx: Ctx,
     today?: string,
     options?: FinanceMaterializeOptions,
   ): FinanceMaterializeResult;
-  /** Painel de Assinaturas (2.5): próxima cobrança e custo mensal e anual. */
   subscriptions(ctx: Ctx): FinanceSubscriptions;
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Leitura de linhas e mapeamento do contrato
- * ---------------------------------------------------------------------------------------------- */
 
 function findRow(db: CupulaDatabase, userId: string, id: string): FinanceRecurrenceRow | undefined {
   return db
@@ -249,10 +159,6 @@ function findCategory(db: CupulaDatabase, userId: string, id: string): FinanceCa
   return row;
 }
 
-/**
- * Série vista pelo módulo puro: a pausa é resolvida aqui, no fuso do usuário, porque o banco
- * guarda o instante e a regra é de dia inteiro (2.5).
- */
 function seriesOf(row: FinanceRecurrenceRow, timeZone: string): FinanceRecurrenceSeries {
   return {
     rrule: row.rrule,
@@ -264,7 +170,6 @@ function seriesOf(row: FinanceRecurrenceRow, timeZone: string): FinanceRecurrenc
   };
 }
 
-/** Tags vivas de várias recorrências numa consulta só (I6). */
 function tagIdsOf(
   db: CupulaDatabase,
   userId: string,
@@ -299,10 +204,6 @@ function tagIdsFor(db: CupulaDatabase, userId: string, id: string): string[] {
   return tagIdsOf(db, userId, [id]).get(id) ?? [];
 }
 
-/**
- * Próximas ocorrências a partir de hoje, até 12 (2.5). Inclui a de hoje: `nextOccurrence`
- * recebe o dia anterior como âncora.
- */
 function nextOccurrencesOf(row: FinanceRecurrenceRow, timeZone: string, today: string): string[] {
   const series = seriesOf(row, timeZone);
   const days: string[] = [];
@@ -349,10 +250,6 @@ function toRecurrence(
   };
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Validação do modelo (2.3 e 2.5), sem duplicar a do lançamento na materialização
- * ---------------------------------------------------------------------------------------------- */
-
 interface RecurrenceModel {
   readonly kind: FinanceTransactionKind;
   readonly amountCents: number;
@@ -394,7 +291,6 @@ function assertText(description: string, note: string | null): void {
   }
 }
 
-/** Regra e datas da série, pela mesma validação que a expansão usa (2.5). */
 function assertRule(model: RecurrenceModel, timeZone: string): void {
   parseDay(model.startDay);
   if (model.startDay < MIN_START_DAY) {
@@ -416,8 +312,6 @@ function assertRule(model: RecurrenceModel, timeZone: string): void {
   if (model.isSubscription && model.kind !== 'expense') {
     throw new ValidationError(SUBSCRIPTION_MESSAGE);
   }
-  // `occurrences` confere a gramática, o fim, as exceções e a pausa; um dia basta para ler a
-  // regra, e nenhuma ocorrência no dia inicial (BYDAY que não casa) também é regra válida.
   occurrences(
     {
       rrule: model.rrule,
@@ -432,7 +326,6 @@ function assertRule(model: RecurrenceModel, timeZone: string): void {
   );
 }
 
-/** Conta, destino e categoria do mesmo usuário, e coerência de tipo (2.3 e 6.2). */
 function assertReferences(db: CupulaDatabase, userId: string, model: RecurrenceModel): void {
   assertAmount(model.kind, model.amountCents);
   assertText(model.description, model.note);
@@ -466,8 +359,6 @@ function assertReferences(db: CupulaDatabase, userId: string, model: RecurrenceM
       throw new ValidationError('A categoria precisa ser do mesmo tipo do lançamento.');
     }
   }
-  // A conta do cartão precisa de fechamento e vencimento só na materialização, quando a
-  // fatura é calculada; aqui a simples existência dela basta (2.4).
 }
 
 function modelFromInput(input: FinanceRecurrenceCreate): RecurrenceModel {
@@ -489,17 +380,11 @@ function modelFromInput(input: FinanceRecurrenceCreate): RecurrenceModel {
   };
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Serviço
- * ---------------------------------------------------------------------------------------------- */
-
 export function createFinanceRecurrencesService(
   core: Core,
   options: FinanceRecurrencesOptions = {},
 ): FinanceRecurrencesService {
   const { db } = core;
-  // A materialização cria despesa pelo serviço de lançamentos, com o mesmo gancho de orçamento
-  // da instância das rotas (REV-5-06): sem ele, a assinatura de débito automático nunca avisa.
   const transactions: FinanceTransactionsService = createFinanceTransactionsService(core, {
     ...(options.onExpenseChanged === undefined
       ? {}
@@ -531,7 +416,6 @@ export function createFinanceRecurrencesService(
     findLive(db, ctx.userId, pageId);
   }
 
-  /** Apaga o previsto de um dia da recorrência, sem tocar no que já foi efetivado. */
   function discardPlannedDay(ctx: Ctx, recurrenceId: string, day: string | null): void {
     db.update(financeTransactions)
       .set(softDelete(ctx.now()))
@@ -546,7 +430,6 @@ export function createFinanceRecurrencesService(
       .run();
   }
 
-  /** Efetiva os previstos com `auto_clear` cujo dia chegou (4.7). */
   function autoClearDue(ctx: Ctx, today: string): number {
     const rows = db
       .select({ id: financeTransactions.id })
@@ -570,19 +453,6 @@ export function createFinanceRecurrencesService(
     return cleared;
   }
 
-  /**
-   * Materializa as ocorrências de **uma** recorrência num lote só (5.6 das medições).
-   *
-   * A criação em lote do serviço de lançamentos lê conta e categoria uma vez, grava uma
-   * atividade por linha e confere o teto da soma no fim; o par `(recurrence_id,
-   * occurrence_day)` entra no próprio `INSERT`, então o índice único continua sendo a
-   * idempotência. O gancho de orçamento não é chamado linha a linha: os pares categoria × mês
-   * voltam para a rodada avaliar uma vez (REV-5-06).
-   *
-   * A corrida com outra execução é tratada em duas etapas: se o lote inteiro voltar com o
-   * único violado, cada dia é tentado sozinho, para contar como conflito só o par que a outra
-   * execução gravou sem perder os demais.
-   */
   function materializeDays(
     ctx: Ctx,
     row: FinanceRecurrenceRow,
@@ -605,7 +475,6 @@ export function createFinanceRecurrencesService(
       ...(row.categoryId === null ? {} : { categoryId: row.categoryId }),
       ...(row.pageId === null ? {} : { pageId: row.pageId }),
     }));
-    // A simulação de corrida entra antes do lote: quem inserir o par aqui vence o índice único.
     for (const day of days) {
       beforeCreate?.(row.id, day);
     }
@@ -841,8 +710,6 @@ export function createFinanceRecurrencesService(
           }
           const { today, timeZone } = todayOf(ctx);
           const pausedDay = formatDay(row.pausedAt, timeZone);
-          // A regra documentada em 2.5: o período pausado não gera atraso. As ocorrências
-          // dele viram exceções, então o job não materializa e a série segue do dia seguinte.
           const missed =
             pausedDay < today
               ? occurrences(
@@ -880,10 +747,7 @@ export function createFinanceRecurrencesService(
         },
         () => {
           findRecurrence(db, ctx.userId, id);
-          // Os vencimentos previstos e ainda não efetivados somem com a recorrência; o que
-          // já foi efetivado fica como histórico (2.2).
           discardPlannedDay(ctx, id, null);
-          // O aviso do vencimento não pode sobrar para uma recorrência que não existe mais.
           remindersService.clearPendingForItem(ctx, 'finance', id);
           db.update(financeRecurrences)
             .set(softDelete(ctx.now()))
@@ -924,7 +788,6 @@ export function createFinanceRecurrencesService(
               .where(and(scoped(financeRecurrences, ctx.userId), eq(financeRecurrences.id, id)))
               .run();
           }
-          // Pular apaga o previsto daquele dia, se ainda não foi efetivado (2.5).
           discardPlannedDay(ctx, id, day);
           return detailOf(ctx, id);
         },
@@ -953,7 +816,6 @@ export function createFinanceRecurrencesService(
       let iterations = 0;
       let more = false;
       let cursor: FinanceMaterializeCursor | null = null;
-      /** Pares categoria × mês da rodada inteira: uma chamada do gancho por par (2.6). */
       const expenses = new Map<string, FinanceExpenseChange>();
 
       for (const row of rows) {
@@ -978,8 +840,6 @@ export function createFinanceRecurrencesService(
           if (!(error instanceof ValidationError)) {
             throw error;
           }
-          // Regra gravada fora da validação (banco restaurado): a rodada segue, e o log leva
-          // só o id da recorrência, nunca a descrição ou a regra.
           core.logger.warn('Recorrência com regra inválida; materialização ignorada.', {
             requestId: ctx.requestId,
             recurrenceId: row.id,
@@ -1010,8 +870,6 @@ export function createFinanceRecurrencesService(
         let cut = false;
         const pending: string[] = [];
         for (const day of days) {
-          // O expansor recomeça no dia do cursor (ele conta candidatos desde um pouco antes
-          // da janela); o dia já processado é pulado sem gastar orçamento.
           if (resumeDay !== null && day <= resumeDay) {
             continue;
           }
@@ -1035,8 +893,6 @@ export function createFinanceRecurrencesService(
               expenses.set(`${change.categoryId}\u0000${change.month}`, change);
             }
           } catch (error) {
-            // Conta ou categoria apagada depois da recorrência, ou modelo antigo fora da
-            // regra: a rodada segue com as outras séries. O log leva só o id.
             if (!(error instanceof NotFoundError) && !(error instanceof ValidationError)) {
               throw error;
             }
@@ -1048,16 +904,12 @@ export function createFinanceRecurrencesService(
         }
         budget -= handled;
         iterations += handled;
-        // A sonda era `budget + 2`: ou o orçamento cortou, ou a expansão veio cheia e pode
-        // haver mais dia depois dela. Nos dois casos a próxima rodada retoma no cursor.
         if (cut || days.length === probe) {
           more = true;
           break;
         }
       }
 
-      // REV-5-06 (2.6 e I10): o alerta de orçamento é avaliado **uma vez por categoria × mês
-      // da rodada**, depois de todas as inserções, e não a cada ocorrência.
       if (options.onExpenseChanged !== undefined) {
         for (const change of expenses.values()) {
           options.onExpenseChanged(ctx, change);

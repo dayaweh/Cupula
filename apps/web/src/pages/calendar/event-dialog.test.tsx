@@ -9,16 +9,8 @@ import {
   type EventSaveInput,
 } from './event-dialog.tsx';
 
-/*
- * Diálogo de evento (seções 2.2, 2.8, 2.10, 6.3 e 7.2–7.7): dia inteiro e com horário,
- * local, descrição, link, fuso, deslocamento, lembretes, nota ligada, recorrência,
- * escopo de série e barra de conflito. O componente não chama API: o teste confere o
- * que ele entrega em `onSubmit`/`onDelete`.
- */
-
 const TIME_ZONE = 'America/Sao_Paulo';
 
-/** Quarta-feira, 18/11/2026, 09:00–10:00 em São Paulo. */
 const BASE_VALUES: EventFormValues = {
   calendarId: null,
   title: '',
@@ -73,7 +65,6 @@ describe('diálogo de evento', () => {
     renderDialog();
 
     const link = screen.getByLabelText('Link');
-    // `javascript:` não vira âncora: só http/https (safeEventLink).
     await user.type(link, 'javascript:alert(1)');
     expect(screen.queryByRole('link', { name: 'Abrir link' })).not.toBeInTheDocument();
     expect(document.querySelector('a[href^="javascript:"]')).toBeNull();
@@ -278,7 +269,6 @@ describe('diálogo de evento', () => {
     await user.type(screen.getByLabelText('Título'), 'Alongamento');
     await user.click(screen.getByRole('button', { name: 'Ligar a uma nota' }));
 
-    // A nota chega pela promessa do seletor; o título digitado continua no campo.
     expect(await screen.findByText('Ligada à nota “Rotina da manhã”.')).toBeInTheDocument();
     expect(screen.getByLabelText('Título')).toHaveValue('Alongamento');
 
@@ -502,9 +492,7 @@ describe('diálogo de evento: calendário de destino (fase 3, QA-3-05)', () => {
     });
 
     expect(screen.getByRole('radio', { name: 'Pessoal' })).toBeChecked();
-    // Calendário escondido (espelho desmarcado) não é oferecido.
     expect(screen.queryByRole('radio', { name: 'Escondido' })).toBeNull();
-    // A marca do Google vem com o espelho.
     expect(screen.getAllByRole('img', { name: 'do Google' }).length).toBeGreaterThan(0);
 
     await user.click(screen.getByRole('radio', { name: 'Trabalho' }));
@@ -523,7 +511,6 @@ describe('diálogo de evento: calendário de destino (fase 3, QA-3-05)', () => {
     const personal = screen.getByRole('radio', { name: 'Pessoal' });
     personal.focus();
     await user.keyboard('{ArrowDown}');
-    // A seta move o foco pelo grupo (Radix) e o espaço escolhe, como num rádio nativo.
     expect(screen.getByRole('radio', { name: 'Trabalho' })).toHaveFocus();
     await user.keyboard(' ');
     expect(screen.getByRole('radio', { name: 'Trabalho' })).toBeChecked();

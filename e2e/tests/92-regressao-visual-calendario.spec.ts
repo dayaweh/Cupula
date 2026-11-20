@@ -11,20 +11,6 @@ import {
   signIn,
 } from './helpers.ts';
 
-/**
- * Baselines visuais da fase 2 (contrato, seções 1 e 9.6/F2): calendário nas quatro visões,
- * tarefas, rotinas e Início, nos temas claro e escuro, a 1280 px e a 360 px.
- *
- * Data e relógio fixos: `2027-03-10T13:00:00Z` é quarta-feira, 10:00 em São Paulo. O mês de
- * março de 2027 é **só desta captura** — nenhum outro teste cria item nessa data, então o que
- * aparece na grade é exatamente o conjunto semeado abaixo. Semear é idempotente: a primeira
- * captura cria o conjunto, as outras o encontram pronto.
- *
- * A captura da Início mascara o cartão de Lembretes (fase 0, já coberto pelas baselines de
- * `90-regressao-visual.spec.ts`): ele lista os lembretes pendentes que os testes anteriores
- * deixaram, e isso não é o que esta baseline mede.
- */
-
 const FROZEN_NOW = '2027-03-10T13:00:00.000Z';
 const DAY = '2027-03-10';
 const TIME_ZONE = 'America/Sao_Paulo';
@@ -38,12 +24,7 @@ interface Screen {
   readonly name: string;
   readonly path: string;
   readonly fullPage: boolean;
-  /** Espera o conteúdo da tela estar desenhado; a lista de 360 px não tem os mesmos papéis. */
   readonly ready: (page: Page, width: 1280 | 360) => Promise<void>;
-  /**
-   * Elemento fotografado em vez da página inteira. A Início é medida pelo cartão (a página
-   * inteira é dominada pelo cartão de Lembretes da fase 0, que é baseline de `90`).
-   */
   readonly target?: (page: Page) => Locator;
 }
 
@@ -51,7 +32,6 @@ function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 }
 
-/** Instante UTC de um dia (`AAAA-MM-DD`) e hora (`HH:MM`) de parede em São Paulo. */
 function instantOf(day: string, time: string): number {
   const dayParts = day.split('-');
   const timeParts = time.split(':');
@@ -62,11 +42,9 @@ function instantOf(day: string, time: string): number {
     Number(timeParts[0] ?? '0'),
     Number(timeParts[1] ?? '0'),
   );
-  // Março de 2027 no Brasil não tem horário de verão: o deslocamento é fixo em −03:00.
   return wallClock + 3 * 60 * 60_000;
 }
 
-/** Nomes dos calendários que já existem no cofre. */
 async function calendarNames(page: Page): Promise<string[]> {
   const response = await page.request.get('/api/v1/calendars');
   expect(response.ok(), 'GET /calendars falhou').toBe(true);
@@ -83,10 +61,6 @@ async function calendarNames(page: Page): Promise<string[]> {
   return names;
 }
 
-/**
- * Conjunto fixo da captura: dois calendários, uma série semanal, um evento com hora, um de dia
- * inteiro, três tarefas, uma rotina com três passos e um lembrete avulso.
- */
 async function seedVisualData(page: Page): Promise<void> {
   const names = await calendarNames(page);
   if (names.includes('Trabalho')) return;
@@ -139,9 +113,6 @@ async function seedVisualData(page: Page): Promise<void> {
     title: 'Rotina da manhã',
     startTime: '07:00',
     durationMinutes: 45,
-    // Todos os dias: a tela de Rotinas consulta o dia no servidor (sem `date`), então a
-    // rotina precisa existir em qualquer dia da semana para a captura não depender da data
-    // em que a suíte roda.
     daysOfWeek: [0, 1, 2, 3, 4, 5, 6],
     reminderOffsetMinutes: 10,
   });
@@ -158,7 +129,6 @@ async function seedVisualData(page: Page): Promise<void> {
   });
 }
 
-/** A fonte precisa ter carregado antes da foto, senão o texto muda de largura. */
 async function settle(page: Page): Promise<void> {
   await page.evaluate(() => document.fonts.ready);
   await page.mouse.move(2, 2);
@@ -174,8 +144,6 @@ const screens: readonly Screen[] = [
       if (width === 1280) {
         await expect(page.getByRole('button', { name: /Reunião de equipe/ }).first()).toBeVisible();
       } else {
-        // Em 360 px o mês é uma lista de dias com pontos de cor (7.7): o nome do dia traz o
-        // resumo do que há nele.
         await expect(page.getByRole('button', { name: /10 de março.*evento/ })).toBeVisible();
       }
     },
@@ -232,7 +200,6 @@ const screens: readonly Screen[] = [
     fullPage: true,
     ready: async (page) => {
       await expect(page.getByRole('heading', { level: 1, name: 'Rotinas' })).toBeVisible();
-      // O cartão leva o emoji do ícone junto do nome no cabeçalho.
       await expect(page.getByRole('region', { name: /Rotina da manhã/ })).toBeVisible();
     },
   },
@@ -300,9 +267,6 @@ function defineCaptures(width: 1280 | 360): void {
   defineShots(width);
 }
 
-// As duas larguras rodam no projeto `desktop`, antes dos fluxos de `calendario.spec.ts` e
-// `integracao-fase-2.spec.ts` (que só rodam no projeto `mobile`): o cofre das capturas tem
-// apenas o que os testes de telas da fase 0/1 deixaram — nada de evento, tarefa ou rotina.
 test.describe('baselines do calendário em 1280 px', () => {
   test.use({ viewport: { width: 1280, height: 800 } });
   defineCaptures(1280);

@@ -7,13 +7,6 @@ import { cupolas } from './cupolas.ts';
 import { pages } from './notes.ts';
 import { lifeAreas } from './relations.ts';
 
-/**
- * Projetos (fase 6, seção 3.1): status por cúpula, o projeto, seus marcos e a área da
- * vida que **cada membro** associa ao projeto. As tarefas do projeto são as tarefas da
- * fase 2 ligadas por `tasks.project_id`/`tasks.milestone_id` (3.2), não um modelo novo.
- */
-
-/** Tipo fixo do status (2.3): o nome pode mudar, o tipo nunca. */
 export const PROJECT_STATUS_KINDS = [
   'not_started',
   'active',
@@ -23,15 +16,9 @@ export const PROJECT_STATUS_KINDS = [
 ] as const;
 export type ProjectStatusKind = (typeof PROJECT_STATUS_KINDS)[number];
 
-/** A mesma lista e o mesmo sentido da prioridade da tarefa (2.2). */
 export const PROJECT_PRIORITIES = ['none', 'low', 'medium', 'high'] as const;
 export type ProjectPriority = (typeof PROJECT_PRIORITIES)[number];
 
-/**
- * Lista inicial de status de toda cúpula (2.3), na ordem exata do contrato. É a mesma
- * lista que a migração `0013` semeia para o usuário existente e que `ensurePersonal`
- * usa para o usuário novo.
- */
 export const DEFAULT_PROJECT_STATUSES: readonly {
   readonly name: string;
   readonly kind: ProjectStatusKind;
@@ -45,10 +32,6 @@ export const DEFAULT_PROJECT_STATUSES: readonly {
   { name: 'Cancelado', kind: 'cancelled', palette: 'red' },
 ];
 
-/**
- * Status da cúpula (2.3). `position` é a ordem das colunas e o nome é único na cúpula
- * sem diferenciar maiúsculas (3.1); o tipo é fixo depois de criado, conferido no serviço.
- */
 export const projectStatuses = sqliteTable(
   'project_statuses',
   {
@@ -64,7 +47,6 @@ export const projectStatuses = sqliteTable(
   },
   (t) => [
     index('project_statuses_pos_idx').on(t.cupolaId, t.position).where(notDeletedSql),
-    // `COLLATE NOCASE` como o contrato pede: "Em andamento" e "em andamento" colidem.
     uniqueIndex('project_statuses_name_uq')
       .on(t.cupolaId, sql`"name" collate nocase`)
       .where(notDeletedSql),
@@ -73,11 +55,6 @@ export const projectStatuses = sqliteTable(
   ],
 );
 
-/**
- * Projeto (2.2): a casca que reúne tarefas, marcos e a nota ligada. `status_id` é da
- * mesma cúpula (conferido no serviço); `closed_at` é derivado do tipo do status e não
- * entra na escrita; `manual_progress` só vale quando não há tarefa contável.
- */
 export const projects = sqliteTable(
   'projects',
   {
@@ -95,7 +72,6 @@ export const projects = sqliteTable(
     priority: text('priority', { enum: PROJECT_PRIORITIES }).notNull().default('none'),
     startDay: text('start_day'),
     dueDay: text('due_day'),
-    // Nota do projeto: `pages.cupola_id` igual à da cúpula; um projeto por nota.
     pageId: text('page_id').references(() => pages.id),
     remindEnabled: integer('remind_enabled', { mode: 'boolean' }).notNull().default(true),
     manualProgress: integer('manual_progress'),
@@ -115,7 +91,6 @@ export const projects = sqliteTable(
       .where(sql`"page_id" is not null and "deleted_at" is null`),
     enumCheck('projects_palette_ck', 'palette', PALETTES),
     enumCheck('projects_priority_ck', 'priority', PROJECT_PRIORITIES),
-    // `due_day` nunca antes do início, quando os dois existem (2.2).
     check(
       'projects_due_ck',
       sql`"start_day" is null or "due_day" is null or "due_day" >= "start_day"`,
@@ -128,7 +103,6 @@ export const projects = sqliteTable(
   ],
 );
 
-/** Marco do projeto (2.6): nome e data obrigatórios; não tem "concluído" próprio. */
 export const projectMilestones = sqliteTable(
   'project_milestones',
   {
@@ -143,10 +117,6 @@ export const projectMilestones = sqliteTable(
   (t) => [index('project_milestones_day_idx').on(t.projectId, t.day, t.id).where(notDeletedSql)],
 );
 
-/**
- * Área da vida que **cada membro** associa ao projeto (2.2). `user_id` é o membro que
- * escolheu a área, não o dono dos dados do projeto; ninguém lê a área do outro.
- */
 export const projectMemberAreas = sqliteTable(
   'project_member_areas',
   {

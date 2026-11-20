@@ -22,12 +22,6 @@ import type { FinanceCategoriesService } from './finance-categories.ts';
 import { createFinanceTransactionsService } from './finance-transactions.ts';
 import type { FinanceTransactionsService } from './finance-transactions.ts';
 
-/**
- * Orçamento mensal e alertas (contrato da fase 5, seções 2.6, 4.5 e I10): padrão × ajuste,
- * subcategoria somando na mãe, parcela de cartão no mês da fatura, previsto no gasto,
- * limiares de 80 % e 100 % uma vez só — inclusive ao editar — e mês seguinte zerado.
- */
-
 const TIME_ZONE = 'America/Sao_Paulo';
 
 let env: OpenVault;
@@ -56,14 +50,11 @@ beforeEach(async () => {
   accounts = createFinanceAccountsService(core);
   categories = createFinanceCategoriesService(core);
   budgets = createFinanceBudgetsService(core);
-  // A fiação que a B3 aplica em `services/index.ts`: despesa criada ou editada avalia o
-  // orçamento dentro da mesma transação (I10).
   transactions = createFinanceTransactionsService(core, {
     onExpenseChanged: (hookCtx, change) => {
       budgets.checkBudgetAlerts(hookCtx, change);
     },
   });
-  // Semeia a árvore padrão antes dos testes usarem os nomes dela.
   categories.list(ctx);
 });
 
@@ -141,7 +132,6 @@ function notificationCount(): number {
     .length;
 }
 
-/** SQL preparado durante `run`, em ordem (padrão de `goals/sources.test.ts`). */
 function preparedSql(run: () => void): string[] {
   const spy = vi.spyOn(handle.sqlite, 'prepare');
   try {
@@ -185,7 +175,6 @@ describe('orçamento mensal (2.6)', () => {
       defaultCents: 80_000,
       monthCents: 40_000,
     });
-    // O padrão continua valendo no mês seguinte.
     expect(budgets.month(ctx, nextMonth(current)).items[0]?.budgetCents).toBe(80_000);
 
     budgets.setMonth(ctx, food.id, current, null);
@@ -239,12 +228,10 @@ describe('orçamento mensal (2.6)', () => {
     expense(bank.id, market.id, today(), 20_000);
 
     const view = budgets.month(ctx, current);
-    // Cada linha continua mostrando o próprio gasto: o da mãe já inclui a filha (2.6).
     expect(view.items.map((item) => [item.categoryId, item.spentCents])).toEqual([
       [food.id, 20_000],
       [market.id, 20_000],
     ]);
-    // Nos totais, a filha que já está dentro da mãe orçada não soma de novo.
     expect(view.totalBudgetCents).toBe(100_000);
     expect(view.totalSpentCents).toBe(20_000);
   });
@@ -264,7 +251,6 @@ describe('orçamento mensal (2.6)', () => {
     const afterClosing = `${current}-05`;
     budgets.setDefault(ctx, food.id, 100_000, current);
 
-    // Compra de R$ 600,00 em 3× depois do fechamento: cada parcela na fatura seguinte.
     expense(card.id, food.id, afterClosing, 60_000, { installmentCount: 3 });
 
     expect(budgets.month(ctx, current).items[0]?.spentCents).toBe(0);
@@ -288,7 +274,6 @@ describe('orçamento mensal (2.6)', () => {
     const current = monthOf(today());
     budgets.setDefault(ctx, food.id, 100_000, current);
     expense(bank.id, food.id, today(), 45_000);
-    // Uma despesa de cartão garante as duas leituras: a da fatura e a do dia.
     expense(card.id, food.id, today(), 30_000, { statementMonth: current });
 
     const statements = preparedSql(() => budgets.month(ctx, current));
@@ -297,12 +282,10 @@ describe('orçamento mensal (2.6)', () => {
         text.includes('from "finance_transactions"') || text.includes('from finance_transactions'),
     );
 
-    // Uma leitura pela fatura e outra pelo dia: nenhuma usa `coalesce(...substr(day...))`.
     expect(transactionReads).toHaveLength(2);
     for (const text of transactionReads) {
       expect(text).not.toMatch(/substr/i);
     }
-    // A leitura da fatura usa o índice próprio; a do dia usa `statement_month is null`.
     expect(
       transactionReads.some((text) =>
         text.includes('indexed by finance_transactions_statement_idx'),
@@ -310,7 +293,6 @@ describe('orçamento mensal (2.6)', () => {
     ).toBe(true);
     expect(transactionReads.some((text) => text.includes('statement_month ='))).toBe(true);
     expect(transactionReads.some((text) => text.includes('"statement_month" is null'))).toBe(true);
-    // O painel continua com o gasto certo, somando a conta e o cartão.
     expect(
       budgets.month(ctx, current).items.find((item) => item.categoryId === food.id),
     ).toMatchObject({ spentCents: 75_000 });
@@ -330,7 +312,6 @@ describe('orçamento mensal (2.6)', () => {
     const food = categoryOf('Alimentação');
 
     budgets.setDefault(ctx, food.id, 80_000, '2026-01');
-    // Reajuste aberto no editor de março: o padrão novo vale de março em diante.
     budgets.setDefault(ctx, food.id, 90_000, '2026-03');
 
     expect(budgets.month(ctx, '2025-12').items).toEqual([]);
@@ -353,7 +334,6 @@ describe('orçamento mensal (2.6)', () => {
     });
     expect(budgets.month(ctx, '2026-04').items[0]?.budgetCents).toBe(90_000);
 
-    // Reajuste de novo em maio: as três versões convivem, uma por `startMonth`.
     budgets.setDefault(ctx, food.id, 95_000, '2026-05');
     expect(
       ['2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06'].map(
@@ -388,28 +368,23 @@ describe('alertas de orçamento (I10)', () => {
     const current = monthOf(today());
     budgets.setDefault(ctx, food.id, 100_000, current);
 
-    // 79 %: nenhum aviso ainda.
     expense(bank.id, food.id, today(), 79_000);
     expect(alertRows()).toHaveLength(0);
     expect(notificationCount()).toBe(0);
 
-    // 80 %: um aviso e uma linha de alerta.
     expense(bank.id, food.id, today(), 1_000);
     expect(alertRows()).toHaveLength(1);
     expect(alertRows()[0]).toMatchObject({ categoryId: food.id, month: current, threshold: 80 });
     expect(notificationCount()).toBe(1);
 
-    // Mais gasto no mesmo mês: não repete o aviso de 80 %.
     expense(bank.id, food.id, today(), 1_000);
     expect(alertRows()).toHaveLength(1);
     expect(notificationCount()).toBe(1);
 
-    // Passou de 100 %: entra o aviso de 100 % uma vez só.
     const big = expense(bank.id, food.id, today(), 20_000);
     expect(alertRows().map((row) => row.threshold)).toEqual([80, 100]);
     expect(notificationCount()).toBe(2);
 
-    // Editar a despesa para cima e para baixo não repete nem apaga o aviso já dado.
     transactions.update(ctx, big.id, { baseRevision: big.revision, amountCents: 5_000 }, 'one');
     expect(alertRows()).toHaveLength(2);
     transactions.update(
@@ -421,7 +396,6 @@ describe('alertas de orçamento (I10)', () => {
     expect(alertRows().map((row) => row.threshold)).toEqual([80, 100]);
     expect(notificationCount()).toBe(2);
 
-    // Mês seguinte começa zerado e ganha o próprio aviso.
     const following = nextMonth(current);
     expense(bank.id, food.id, `${following}-10`, 85_000);
     expect(alertRows()).toHaveLength(3);
@@ -472,7 +446,6 @@ describe('alertas de orçamento (I10)', () => {
     expect(notificationCount()).toBe(0);
 
     budgets.setDefault(ctx, food.id, 1_000_000, monthOf(today()));
-    // O alerta é gerado na escrita do lançamento, não ao definir o orçamento.
     expect(alertRows()).toHaveLength(0);
   });
 
@@ -481,7 +454,6 @@ describe('alertas de orçamento (I10)', () => {
     const food = categoryOf('Alimentação');
     const market = categoryOf('Mercado');
     const current = monthOf(today());
-    // O gasto entra antes dos orçamentos, então o gancho da escrita não gera aviso ainda.
     expense(bank.id, market.id, today(), 100_000);
     budgets.setDefault(ctx, food.id, 100_000, current);
     budgets.setDefault(ctx, market.id, 100_000, current);
@@ -490,9 +462,7 @@ describe('alertas de orçamento (I10)', () => {
       budgets.checkBudgetAlerts(ctx, { categoryId: market.id, month: current });
     }).filter((text) => text.trimStart().toLowerCase().startsWith('select'));
 
-    // Antes: categoria + árvore + regras + gasto + 4 `alertExists` = 8 leituras.
     expect(reads.length).toBeLessThanOrEqual(6);
-    // A regra continua: a mãe e a filha avisam uma vez em 80 % e em 100 %.
     expect(
       alertRows()
         .map((row) => `${row.categoryId}:${String(row.threshold)}`)

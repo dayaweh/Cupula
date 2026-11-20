@@ -46,7 +46,6 @@ describe('barra lateral', () => {
     expect(window.localStorage.getItem(SIDEBAR_STORAGE_KEY)).toBe('collapsed');
     const expand = sidebar().getByRole('button', { name: 'Expandir barra lateral' });
     expect(expand).toHaveAttribute('aria-expanded', 'false');
-    // Recolhida, os nomes continuam disponíveis para leitores de tela.
     expect(sidebar().getByRole('link', { name: 'Calendário' })).toBeInTheDocument();
 
     await user.click(expand);
@@ -177,15 +176,12 @@ describe('rotas', () => {
     expect(
       screen.getByRole('heading', { level: 1, name: /^(Bom dia|Boa tarde|Boa noite)\.$/ }),
     ).toBeInTheDocument();
-    // O estado vazio genérico da fase 0 deu lugar ao cartão "Lembretes".
     const card = screen.getByRole('region', { name: 'Lembretes' });
     expect(
       await within(card).findByRole('heading', { name: 'Nenhum lembrete pendente' }),
     ).toBeInTheDocument();
   });
 
-  // Anotações (fase 1), Calendário (fase 2), Metas (fase 4), Finanças (fase 5) e Projetos (fase 6) já têm tela
-  // própria; aqui ficam só as áreas que ainda são placeholder.
   it.each(
     AREAS.filter(
       (area) =>
@@ -237,7 +233,6 @@ describe('consultas de fundo (SEG-0-05)', () => {
     for (const call of api.callsTo('GET', '/notifications')) {
       expect(call.headers.get('X-Cupula-Background')).toBe('1');
     }
-    // As ações da pessoa continuam contando como atividade.
     for (const call of api.callsTo('GET', '/settings')) {
       expect(call.headers.has('X-Cupula-Background')).toBe(false);
     }

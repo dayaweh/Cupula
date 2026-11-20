@@ -59,12 +59,6 @@ export const linkSchema = z.object({
 });
 export type Link = z.infer<typeof linkSchema>;
 
-/**
- * Linha de vínculo como sai do `GET /links` depois da fase 1 (seção 5.5): além do alvo que pode
- * estar pendente, traz o título normalizado que permitiu a pendência. `targetTitleKey` é
- * opcional para que as respostas da fase 0 (que não a trazem) continuem válidas até a A4
- * preencher a coluna.
- */
 export const linkReadSchema = linkSchema.extend({
   targetTitleKey: z.string().max(LIMITS.pageTitle).nullable().optional(),
 });

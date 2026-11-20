@@ -43,11 +43,6 @@ import type {
   WikilinkNode,
 } from './notes-doc.ts';
 
-/* ------------------------------------------------------------------------------------------------
- * Construtores. Os `blockId`s saem de um contador para serem únicos dentro de cada documento sem
- * depender de aleatoriedade (o teste precisa ser determinístico).
- * ---------------------------------------------------------------------------------------------- */
-
 let blockCounter = 0;
 
 function uid(): string {
@@ -211,10 +206,6 @@ function link(href: string, title?: string): LinkMark {
   return { type: 'link', attrs: title === undefined ? { href } : { href, title } };
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Documento que usa todos os nós da lista fechada (tabela de nós válidos).
- * ---------------------------------------------------------------------------------------------- */
-
 const fullDoc: EditorDoc = doc([
   paragraph([text('Olá '), text('mundo', [BOLD]), text('!', [ITALIC])]),
   heading(1, [text('Título')]),
@@ -306,10 +297,6 @@ function docWithWikilink(target: string): unknown {
   };
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Listas fechadas e nós válidos
- * ---------------------------------------------------------------------------------------------- */
-
 describe('vocabulário do documento', () => {
   it('tem exatamente os nós da seção 6.1', () => {
     expect(EDITOR_NODES).toEqual([
@@ -377,10 +364,6 @@ describe('vocabulário do documento', () => {
   });
 });
 
-/* ------------------------------------------------------------------------------------------------
- * Limites estruturais
- * ---------------------------------------------------------------------------------------------- */
-
 describe('limites do documento', () => {
   it('aceita profundidade 8 e recusa profundidade 9', () => {
     expect(editorDocSchema.safeParse(nestedQuotes(7)).success).toBe(true);
@@ -433,10 +416,6 @@ describe('limites do documento', () => {
     expect(editorDocSchema.safeParse(repeated).success).toBe(false);
   });
 });
-
-/* ------------------------------------------------------------------------------------------------
- * Recusas de vocabulário e de atributos
- * ---------------------------------------------------------------------------------------------- */
 
 describe('recusas do schema', () => {
   it('recusa nó fora da lista', () => {
@@ -542,10 +521,6 @@ describe('recusas do schema', () => {
   });
 });
 
-/* ------------------------------------------------------------------------------------------------
- * S2 — link hostil
- * ---------------------------------------------------------------------------------------------- */
-
 describe('S2 — link javascript: é recusado pelo schema e por safeHref', () => {
   it.each([
     'javascript:alert(1)',
@@ -591,10 +566,6 @@ describe('S2 — link javascript: é recusado pelo schema e por safeHref', () =>
   });
 });
 
-/* ------------------------------------------------------------------------------------------------
- * Texto plano
- * ---------------------------------------------------------------------------------------------- */
-
 describe('docToPlainText', () => {
   it('extrai blocos, listas, wikilink, quebra de linha e tabela', () => {
     const value = doc([
@@ -621,10 +592,6 @@ describe('docToPlainText', () => {
     expect(first).not.toContain('Tarefas');
   });
 });
-
-/* ------------------------------------------------------------------------------------------------
- * Markdown
- * ---------------------------------------------------------------------------------------------- */
 
 describe('docToMarkdown', () => {
   it('gera front matter, título e blocos', () => {
@@ -758,7 +725,6 @@ describe('docToMarkdown', () => {
     expect(markdown).not.toContain('</script>');
     expect(markdown).not.toContain('<script>');
     expect(markdown).toContain('&lt;/script&gt;&lt;script&gt;alert(1)&lt;/script&gt;');
-    // A cerca continua envolvendo tudo: o conteúdo escapado não sai do bloco.
     expect(markdown).toContain('```ts');
   });
 
@@ -772,10 +738,6 @@ describe('docToMarkdown', () => {
     expect(docToMarkdown(fullDoc, options)).toBe(docToMarkdown(fullDoc, options));
   });
 });
-
-/* ------------------------------------------------------------------------------------------------
- * S9 — exportação Markdown hostil
- * ---------------------------------------------------------------------------------------------- */
 
 describe('S9 — front matter, nome de anexo e link hostil na exportação', () => {
   it('título com --- e quebra de linha não quebra o front matter', () => {
@@ -829,10 +791,6 @@ describe('S9 — front matter, nome de anexo e link hostil na exportação', () 
   });
 });
 
-/* ------------------------------------------------------------------------------------------------
- * S11 — wikilink hostil
- * ---------------------------------------------------------------------------------------------- */
-
 describe('S11 — [[ ]] com título hostil não vira link nem HTML', () => {
   it('o schema recusa título com esquema, < ou quebra de linha', () => {
     for (const target of [
@@ -866,14 +824,6 @@ describe('S11 — [[ ]] com título hostil não vira link nem HTML', () => {
     expect(markdown).toContain('&lt;b&gt;');
   });
 });
-
-/* ------------------------------------------------------------------------------------------------
- * Modelos embutidos (seção 2.12)
- *
- * O contrato coloca o conteúdo dos sete modelos em `packages/domain/src/note-templates.ts`
- * (tarefa B5). A1 não é dono daquele arquivo, então aqui ficam documentos de referência com os
- * mesmos `ref` da seção 2.12: o que A1 promete é que o schema aceita os sete.
- * ---------------------------------------------------------------------------------------------- */
 
 const builtInTemplates: readonly (readonly [string, EditorDoc])[] = [
   [

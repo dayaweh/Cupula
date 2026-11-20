@@ -3,13 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { ForbiddenError } from '../errors.ts';
 import { assertRole, canEdit, canOwn, canRead, ROLE_RANK } from './roles.ts';
 
-/**
- * Papéis da cúpula (contrato da fase 6, seções 2.1 e 6.2).
- *
- * O papel vale para a cúpula inteira. `viewer` lê; `editor` cria e edita conteúdo;
- * `owner` apaga projeto/status e mexe em membros. A matriz vem da tabela da 6.2.
- */
-
 describe('matriz de papéis da cúpula', () => {
   it('ordena do menor para o maior privilégio', () => {
     expect(ROLE_RANK.viewer).toBeLessThan(ROLE_RANK.editor);

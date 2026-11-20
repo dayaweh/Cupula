@@ -18,25 +18,6 @@ import { ctxOf } from '../env.ts';
 import type { App, RouteDeps } from '../env.ts';
 import { errorResponse, jsonBody, jsonContent } from '../http.ts';
 
-/**
- * Rotas HTTP de eventos (contrato da fase 2, seções 2.1, 2.2, 2.8, 2.10, 5.2 e 9.3 C1).
- *
- * A ordem de registro é a do contrato (`/events`, `/events/{id}`, `/move`, `/duplicate`,
- * `/reminders`, `/page`); os subcaminhos de `{id}` não colidem com o detalhe, e a rota de
- * duplicação é `POST` com `:id` justamente para não precisar de rota estática antes dele.
- *
- * Nenhuma rota fala com o banco: leitura e escrita passam pelo `EventsService`, que filtra
- * por usuário, confere `baseRevision` (`409` com `details.currentRevision`), valida a
- * ocorrência contra a regra (`400`, nunca exceção órfã — S9) e devolve `404` para evento,
- * calendário ou nota de outra conta (6.6). Toda escrita em série aceita `scope`
- * (`this`/`following`/`all`) mais `occurrence`; `following` devolve `split` com as duas
- * séries para o front recarregar as duas.
- *
- * As queries vêm do contrato, nas variantes de entrada (`...QueryInputSchema`) que aceitam
- * instante como texto da query string. A rota não redefine a query: uma mudança no contrato
- * chega ao servidor (REV-2-13).
- */
-
 const tags = ['events'];
 
 const eventList = createRoute({
@@ -138,7 +119,6 @@ const eventLinkPage = createRoute({
   },
 });
 
-/** Registro das rotas de eventos, na ordem do contrato (5.2). */
 export function registerEventRoutes(app: App, { vault }: RouteDeps): void {
   app.openapi(eventList, (c) =>
     c.json(vault.services.events.list(ctxOf(c, vault), c.req.valid('query')), 200),
@@ -149,7 +129,6 @@ export function registerEventRoutes(app: App, { vault }: RouteDeps): void {
 
   app.openapi(eventGet, (c) => {
     const { occurrence, from, to } = c.req.valid('query');
-    // `exactOptionalPropertyTypes`: campo ausente é "sem chave", não chave indefinida.
     return c.json(
       vault.services.events.get(ctxOf(c, vault), c.req.valid('param').id, {
         ...(occurrence === undefined ? {} : { occurrence }),

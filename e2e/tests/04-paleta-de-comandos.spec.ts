@@ -18,7 +18,6 @@ test.describe('paleta de comandos', () => {
     const settings = palette.getByRole('option', { name: 'Configurações' });
     await expect(settings).toBeVisible();
 
-    // Enter escolhe o item em destaque: teclado funciona sem tocar no mouse.
     await search.press('Enter');
     await expect(page).toHaveURL(/\/configuracoes$/);
     await expect(page.getByRole('heading', { level: 1, name: 'Configurações' })).toBeVisible();

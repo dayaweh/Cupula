@@ -3,12 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { ValidationError } from '../errors.ts';
 import { isOverdue, projectCounts, projectProgress, type ProjectProgressTask } from './progress.ts';
 
-/**
- * Progresso de projeto (contrato da fase 6, seção 2.5).
- *
- * Os valores esperados são calculados à mão a partir da regra do contrato, nunca
- * recalculados do jeito que o módulo calcula.
- */
 function task(overrides: Partial<ProjectProgressTask> = {}): ProjectProgressTask {
   const status: TaskStatus = overrides.status ?? 'open';
   return {

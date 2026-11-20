@@ -6,14 +6,6 @@ import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { DayView } from './views/day-view.tsx';
 
-/*
- * Visão de dia (contrato da fase 2, seções 7.3, 7.5, 7.6 e 7.7).
- *
- * A grade é a mesma da semana (`TimeGridView`); aqui se confere o que é do dia: uma coluna,
- * a lista de horários no celular (7.7), o deslocamento antes do evento, o anúncio do dia e
- * os estados vazio e carregando.
- */
-
 const SP = 'America/Sao_Paulo';
 const CALENDAR_ID = '0199c0de-0000-7000-8000-0000000000aa';
 

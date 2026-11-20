@@ -22,10 +22,8 @@ import { blobRelativePath, DB_FILE, KEYSTORE_FILE } from './paths.ts';
 import { folderStamp } from './time.ts';
 
 export const MANIFEST_FILE = 'manifest.json';
-/** Nome de pasta que o servidor dá a um backup: `AAAAMMDD-HHMMSS`, com `-N` se repetir. */
 export const BACKUP_FOLDER_NAME = /^\d{8}-\d{6}(-\d{1,3})?$/;
 
-// Lista fechada do que pode aparecer em um manifesto: nada de caminho livre.
 const ITEM_PATH_PATTERN =
   /^(cupula\.db|keystore\.json|files\/[0-9a-f]{2}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 
@@ -63,7 +61,6 @@ export interface WriteBackupOptions {
   readonly handle: DatabaseHandle;
   readonly dataDir: string;
   readonly fileStore: FileStore;
-  /** Pasta raiz dos backups; a subpasta com o carimbo é sempre montada aqui dentro. */
   readonly root: string;
   readonly kind: BackupKind;
   readonly now: number;
@@ -71,13 +68,10 @@ export interface WriteBackupOptions {
 
 export interface WrittenBackup {
   readonly dir: string;
-  /** Soma dos tamanhos dos itens. */
   readonly size: number;
-  /** SHA-256 do manifesto. */
   readonly sha256: string;
 }
 
-/** Ligação física quando o destino está no mesmo disco; cópia quando não der. */
 async function linkOrCopy(source: string, target: string): Promise<void> {
   try {
     await link(source, target);
@@ -96,7 +90,6 @@ function freeFinalDir(root: string, stamp: string): string {
   throw new Error('Não foi possível escolher um nome de pasta para o backup.');
 }
 
-/** O nome já foi tomado entre a conferência e o `rename` (REV-0-31). */
 function isNameTaken(error: unknown): boolean {
   if (typeof error !== 'object' || error === null) {
     return false;
@@ -105,10 +98,6 @@ function isNameTaken(error: unknown): boolean {
   return code === 'EEXIST' || code === 'ENOTEMPTY' || code === 'EPERM';
 }
 
-/**
- * Renomeia a pasta provisória para o primeiro nome de carimbo livre. Se outro backup
- * tomar o nome entre a conferência e o `rename`, tenta o próximo sufixo em vez de falhar.
- */
 async function renameIntoFreeDir(partial: string, root: string, stamp: string): Promise<string> {
   for (let attempt = 0; attempt < 999; attempt += 1) {
     const dir = freeFinalDir(root, stamp);
@@ -124,11 +113,6 @@ async function renameIntoFreeDir(partial: string, root: string, stamp: string): 
   throw new Error('Não foi possível escolher um nome de pasta para o backup.');
 }
 
-/**
- * Monta `<root>/<carimbo>/` com a cópia do banco, o cofre de chaves, os blobs e o
- * manifesto. Tudo é escrito em uma pasta provisória e renomeado no fim: uma pasta com
- * carimbo no nome é sempre um backup completo.
- */
 export async function writeBackupFolder(options: WriteBackupOptions): Promise<WrittenBackup> {
   const { handle, dataDir, fileStore, root, kind, now } = options;
   await mkdir(root, { recursive: true });
@@ -174,16 +158,9 @@ export async function writeBackupFolder(options: WriteBackupOptions): Promise<Wr
   }
 }
 
-/** Por que uma pasta não pode ser apagada como backup antigo. Sem caminho: vai para o log. */
 export type BackupRemovalRefusal =
   'unexpected_name' | 'outside_root' | 'link' | 'not_a_directory' | 'missing' | 'no_manifest';
 
-/**
- * Decide se `dir` pode ser apagado como backup antigo. Só passa a pasta cujo nome é um
- * carimbo do servidor, que não é ligação simbólica nem junção, e cujo caminho real fica
- * direto dentro do caminho real de uma das raízes de backup. O caminho gravado no banco
- * pode ter vindo de uma importação adulterada e nunca vira `rm` sem essa conferência.
- */
 export async function backupRemovalRefusal(
   dir: string,
   roots: readonly string[],
@@ -216,7 +193,6 @@ export async function backupRemovalRefusal(
     } catch {
       continue;
     }
-    // Filha direta da raiz: nem a própria raiz nem algo mais fundo.
     if (path.relative(realRoot, path.dirname(real)) === '') {
       inside = true;
       break;
@@ -233,11 +209,9 @@ export async function backupRemovalRefusal(
 
 export interface BackupFolderCheck {
   readonly manifest: BackupManifest | null;
-  /** Vazio quando tudo confere. Os textos citam só nomes de itens do manifesto. */
   readonly problems: string[];
 }
 
-/** Confere o manifesto e o SHA-256 e tamanho de cada item. Não abre o banco. */
 export async function checkBackupFolder(dir: string): Promise<BackupFolderCheck> {
   let parsed: unknown;
   try {

@@ -1,5 +1,3 @@
-// Testes de segurança que reproduziam achados da auditoria da fase 0 (docs/seguranca/fase-0.md).
-// Nasceram marcados como falha esperada (o ataque funcionava); com as correções viraram testes normais.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -38,19 +36,16 @@ describe('SEG-0-02: pasta de backup aceita destinos perigosos', () => {
 
 describe('SEG-0-03: exportação hostil faz a limpeza de backups apagar pasta arbitrária', () => {
   it('a limpeza (prune) não apaga pasta fora da raiz de backups vinda de um data.json importado', async () => {
-    // Pasta da vítima: qualquer pasta do usuário que tenha um manifest.json (comum em projetos web).
     const victim = tempDir();
     writeFileSync(path.join(victim, 'manifest.json'), '{}');
     writeFileSync(path.join(victim, 'importante.txt'), 'trabalho de anos');
 
-    // 1) Uma exportação legítima...
     const env = await openVault();
     const exported = await env.vault.services.exporter.exportAll(env.ctx);
     const dataFile = path.join(exported.path, 'data.json');
     const data = exportDataSchema.parse(JSON.parse(readFileSync(dataFile, 'utf8')));
     const userId = String(data.tables.users?.[0]?.id);
 
-    // 2) ...adulterada: 15 linhas "auto" em `backups`; a mais antiga aponta para a vítima.
     data.tables.backups = Array.from({ length: 15 }, (_, i) => ({
       id: newId(),
       user_id: userId,
@@ -65,7 +60,6 @@ describe('SEG-0-03: exportação hostil faz a limpeza de backups apagar pasta ar
     }));
     writeFileSync(dataFile, JSON.stringify(data));
 
-    // 3) Importação em pasta nova e uso normal: o backup diário chama `prune` (mantém 14).
     const target = tempDir();
     mkdirSync(target, { recursive: true });
     await importExport({

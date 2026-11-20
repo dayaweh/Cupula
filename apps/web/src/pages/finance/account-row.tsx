@@ -13,17 +13,6 @@ import {
 } from 'lucide-react';
 import { accountKindLabel } from './finance-labels.ts';
 
-/**
- * Linha de conta na lista (contrato da fase 5, seções 2.2 e 7.3).
- *
- * O saldo vem calculado do servidor e é mostrado com `formatCurrency`. No cartão, a linha
- * troca o saldo pela **dívida** (positiva para quem lê), pelo **disponível** e pelo limite;
- * sem limite, o disponível não é inventado. Nome sempre em `<bdi>`, como na fase 4 (SEG-4-04).
- *
- * Reordenar, editar, ajustar, arquivar e apagar são botões com nome acessível, no celular com
- * 44 px — o teclado reordena sem arrastar.
- */
-
 export interface AccountRowProps {
   readonly account: FinanceAccount;
   readonly canMoveUp: boolean;

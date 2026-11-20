@@ -16,19 +16,10 @@ import { useState, type ReactNode } from 'react';
 import { Link, NavLink } from 'react-router';
 import { PageTree } from './page-tree.tsx';
 
-/*
- * Casca de Anotações (contrato da fase 1, seções 7.1, 7.2 e 7.6).
- *
- * No computador a árvore fica numa coluna fixa à esquerda; no celular ela vira gaveta, aberta
- * por um botão acima do conteúdo. A lavagem creme-âmbar da área entra por `AreaAtmosphere`, com
- * os tokens `--area-notes-*` que já existem — nenhuma cor nova.
- */
-
 interface NotesNavItem {
   readonly to: string;
   readonly labelKey: MessageKey;
   readonly icon: typeof House;
-  /** Visão geral só fica "atual" no endereço exato; as demais, também nas subrotas. */
   readonly end: boolean;
 }
 
@@ -85,12 +76,6 @@ function NotesSidebar({ onNavigate }: { onNavigate?: (() => void) | undefined })
   );
 }
 
-/**
- * Casca da área de Anotações: árvore fixa no desktop e gaveta no celular.
- *
- * `showTree={false}` é a nota de cúpula (fase 6, 7.5): a árvore pessoal não lista nota de
- * projeto, então o editor abre sem a coluna nem a gaveta.
- */
 export function NotesShell({
   children,
   showTree = true,

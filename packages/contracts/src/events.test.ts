@@ -236,7 +236,6 @@ describe('eventos — dia inteiro × com horário (2.2)', () => {
       eventCreateInputSchema.safeParse({ ...createInput, reminderMinutes: [10, 60, 10_081] })
         .success,
     ).toBe(false);
-    // Fora de ordem é aceito; o serviço normaliza (4.3).
     expect(
       eventCreateInputSchema.safeParse({ ...createInput, reminderMinutes: [60, 10] }).success,
     ).toBe(true);
@@ -322,7 +321,6 @@ describe('eventos — escrita com escopo e revisão (2.8 e 2.10)', () => {
   });
 
   it('a variante de entrada aceita instante em texto, e é a que a rota usa (REV-2-13)', () => {
-    // A query string entrega texto; a variante de entrada converte e devolve o mesmo contrato.
     expect(
       eventListQueryInputSchema.parse({
         from: String(START),
@@ -392,7 +390,6 @@ describe('eventos — escrita com escopo e revisão (2.8 e 2.10)', () => {
       reminderMinutes: null,
       exceptions: [],
     };
-    // Resposta antiga continua válida: os dois campos são opcionais.
     expect(eventDetailSchema.safeParse(detail).success).toBe(true);
     expect(
       eventDetailSchema.parse({ ...detail, taskId: OTHER_ID, taskOccurrenceAt: START }),
@@ -400,7 +397,6 @@ describe('eventos — escrita com escopo e revisão (2.8 e 2.10)', () => {
     expect(
       eventDetailSchema.safeParse({ ...detail, taskId: 'tarefa', taskOccurrenceAt: START }).success,
     ).toBe(false);
-    // A entrada genérica não cria o vínculo: só a rota de bloco preenche (5.4).
     const create = {
       calendarId: ID,
       title: 'Bloco',

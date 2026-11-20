@@ -46,7 +46,6 @@ test.describe('tags e áreas da vida', () => {
     await createTag(page, tag);
     await renameTag(page, tag, renamed);
 
-    // Áreas da vida: criar duas e subir a segunda.
     await page.goto('/configuracoes/areas');
     await expect(page.getByRole('heading', { level: 2, name: 'Áreas da vida' })).toBeVisible();
     await createArea(page, firstArea);
@@ -59,7 +58,6 @@ test.describe('tags e áreas da vida', () => {
       .poll(async () => (await areas.getByRole('listitem').allInnerTexts()).slice(-2))
       .toEqual([secondArea, firstArea]);
 
-    // A ordem continua depois de recarregar (um único PUT com a lista inteira).
     await page.reload();
     await expect(page.getByRole('heading', { level: 2, name: 'Áreas da vida' })).toBeVisible();
     await expect
@@ -73,7 +71,6 @@ test.describe('tags e áreas da vida', () => {
       )
       .toEqual([secondArea, firstArea]);
 
-    // Atividades: as entradas aparecem, com o resumo de cada ação.
     await page.goto('/atividades');
     await expect(page.getByRole('heading', { level: 1, name: 'Atividades' })).toBeVisible();
     await expect(page.getByText('Tag criada', { exact: true })).toBeVisible();
@@ -81,7 +78,6 @@ test.describe('tags e áreas da vida', () => {
     await expect(page.getByText('Área criada', { exact: true }).first()).toBeVisible();
     await expect(page.getByText('Áreas reordenadas', { exact: true })).toBeVisible();
 
-    // Desfazer a renomeação mais recente volta o nome antigo.
     const undoneRows = page.getByText('Alteração desfeita', { exact: true });
     const undoneBefore = await undoneRows.count();
     await page.getByRole('button', { name: 'Desfazer: Tag alterada' }).first().click();
@@ -113,7 +109,6 @@ test.describe('tags e áreas da vida', () => {
     await expect(undos.first()).toBeVisible();
     expect(await undos.count()).toBeGreaterThanOrEqual(2);
 
-    // A segunda mais recente é a renomeação do meio; o registro já está em "publicado".
     await undos.nth(1).click();
     await expect(
       page
@@ -121,11 +116,9 @@ test.describe('tags e áreas da vida', () => {
         .first(),
     ).toBeVisible();
 
-    // Nada foi perdido: o nome continua o mais novo.
     await page.goto('/configuracoes/tags');
     await expect(page.getByRole('list', { name: 'Tags' })).toContainText(latest);
 
-    // Desfazendo na ordem certa, cada passo funciona.
     await page.goto('/atividades');
     await expect(page.getByRole('heading', { level: 1, name: 'Atividades' })).toBeVisible();
     await expect(page.getByRole('listitem').first()).toBeVisible();

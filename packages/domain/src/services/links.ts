@@ -10,11 +10,6 @@ import { resolveLivePageAccess, type PageAccessMinimum } from './page-access.ts'
 
 const DUPLICATE_MESSAGE = 'Esse vínculo já existe.';
 
-/**
- * Chave normalizada do título de uma página em `[[ ]]`, a mesma de `tags.name_key`
- * (contrato da fase 1, seção 2.5): sem acento, sem diferença de caixa. Quem grava vínculo
- * pendente usa esta função para que `target_title_key` case com `pages.title_key`.
- */
 export function linkTitleKey(title: string): string {
   return tagNameKey(title);
 }
@@ -25,7 +20,6 @@ function toLink(row: LinkRow): LinkRead {
     sourceType: row.sourceType,
     sourceId: row.sourceId,
     targetType: row.targetType,
-    // Nulo em referência `[[ ]]` ainda não resolvida.
     targetId: row.targetId,
     targetTitleKey: row.targetTitleKey,
     relation: row.relation,
@@ -36,7 +30,6 @@ function toLink(row: LinkRow): LinkRead {
 }
 
 export interface LinksService {
-  /** Vínculos em que a entidade é origem ou destino. */
   list(ctx: Ctx, query: LinkListQuery): LinkList;
   create(ctx: Ctx, input: LinkCreateInput): Link;
   delete(ctx: Ctx, id: string): void;
@@ -45,11 +38,6 @@ export interface LinksService {
 export function createLinksService(core: Core): LinksService {
   const { db, registry } = core;
 
-  /**
-   * Autoriza uma ponta do vínculo e devolve o dono dos dados que a representa (4.5). Página
-   * passa pelo `resolveLivePageAccess` — `viewer` lê, `editor`/`owner` escrevem e não-membro
-   * recebe 404; as demais entidades continuam escopadas pelo ator.
-   */
   function endOwner(ctx: Ctx, type: string, id: string, minimum: PageAccessMinimum): string {
     if (type === 'page') {
       return resolveLivePageAccess(db, ctx.userId, id, minimum).dataOwnerId;
@@ -58,14 +46,12 @@ export function createLinksService(core: Core): LinksService {
     return ctx.userId;
   }
 
-  /** A linha pertence ao dono dos dados da ponta que é página; sem página, pertence ao ator. */
   function linkOwner(ctx: Ctx, input: LinkCreateInput, minimum: PageAccessMinimum): string {
     const source = endOwner(ctx, input.sourceType, input.sourceId, minimum);
     const target = endOwner(ctx, input.targetType, input.targetId, minimum);
     return input.sourceType === 'page' ? source : input.targetType === 'page' ? target : ctx.userId;
   }
 
-  /** Vínculo vivo por id, de qualquer dono: a autorização vem das pontas (4.5). */
   function liveRow(id: string): LinkRow | undefined {
     return db
       .select()
@@ -74,7 +60,6 @@ export function createLinksService(core: Core): LinksService {
       .get();
   }
 
-  /** Autoriza a linha existente pela ponta de página, como o `create` faz. */
   function authorizeRow(ctx: Ctx, row: LinkRow, minimum: PageAccessMinimum): void {
     if (row.sourceType === 'page') {
       resolveLivePageAccess(db, ctx.userId, row.sourceId, minimum);
@@ -112,7 +97,6 @@ export function createLinksService(core: Core): LinksService {
 
   return {
     list(ctx, query) {
-      // Tipo desconhecido é erro de validação, não lista vazia.
       registry.get(query.entityType);
       const ownerId =
         query.entityType === 'page'
@@ -125,10 +109,7 @@ export function createLinksService(core: Core): LinksService {
           and(
             scoped(links, ownerId),
             or(
-              // Como origem, a entidade enxerga também as referências pendentes que escreveu.
               and(eq(links.sourceType, query.entityType), eq(links.sourceId, query.entityId)),
-              // Como destino, só vínculos resolvidos: `NULL` nunca casa com um id, então a
-              // pendência fica de fora (seção 4.7).
               and(eq(links.targetType, query.entityType), eq(links.targetId, query.entityId)),
             ),
             afterKeyCursor(links.createdAt, links.id, query.cursor, 'asc'),
@@ -178,8 +159,6 @@ export function createLinksService(core: Core): LinksService {
                 sourceType: input.sourceType,
                 sourceId: input.sourceId,
                 targetType: input.targetType,
-                // O vínculo criado por aqui sempre tem alvo resolvido: a pendência só nasce
-                // da reconciliação de `[[ ]]` no serviço de páginas (seção 2.5).
                 targetId: input.targetId,
                 relation: input.relation,
                 metaJson: input.meta ?? null,
@@ -201,7 +180,6 @@ export function createLinksService(core: Core): LinksService {
         ctx,
         { action: 'delete', entityType: 'link', entityId: id, summary: 'Vínculo excluído' },
         () => {
-          // Vale também para a pendência: apagar a nota que menciona leva o vínculo junto.
           const row = requireRow(ctx, id, 'write');
           db.update(links)
             .set(softDelete(ctx.now()))

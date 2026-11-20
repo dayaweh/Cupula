@@ -6,25 +6,15 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { AREA_BY_PALETTE, formatProjectDay, priorityLabel } from './project-format.ts';
 
-/**
- * Card do projeto (contrato da fase 6, seções 2.5 e 7.2).
- *
- * O servidor manda `progress`, `tasksOpen`, `tasksRecurring` e `isOverdue`; a tela não soma
- * tarefas nem recalcula percentual. Cor sempre com texto: o atraso leva ícone e a palavra
- * "Atrasado", a recorrente leva o selo "recorrente" e a área aparece pelo nome.
- */
-
 export interface ProjectCardItemProps {
   readonly project: ProjectCard;
   readonly areas: readonly LifeArea[];
-  /** Rótulo do menu do card; o "Mover para…" entra quando a tela oferece os status. */
   readonly menu?: (project: ProjectCard) => ReactNode;
   readonly dragging?: boolean;
 }
 
 function ProjectIcon({ icon }: { readonly icon: string | null }) {
   if (icon === null) return <FolderKanban aria-hidden="true" className="size-5" />;
-  // O contrato aceita emoji ou nome curto de ícone (2.2); a tela mostra o texto recebido.
   return (
     <span aria-hidden="true" className="truncate text-lg leading-none">
       {icon}

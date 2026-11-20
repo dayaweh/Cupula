@@ -12,20 +12,8 @@ import { BudgetEditor } from './budget-editor.tsx';
 import { BudgetRow } from './budget-row.tsx';
 import { monthLabel, shiftMonth, useCurrentMonth } from './finance-format.ts';
 
-/*
- * Orçamento mensal (contrato da fase 5, seções 2.6 e 7.1).
- *
- * Uma linha por categoria de despesa: orçado, gasto, barra e situação. O mês é navegável
- * (anterior/próximo) e o editor grava duas coisas diferentes — o padrão, que vale do mês
- * aberto em diante, e o ajuste só deste mês. O total fecha o mês com os valores que o
- * servidor somou (`totalBudgetCents` e `totalSpentCents`), sem soma na tela.
- *
- * O progresso e o limiar vêm do servidor (2.6): a tela não recalcula o percentual.
- */
-
 const ACCOUNTS_PATH = '/financas/contas';
 
-/** Categorias de despesa com o orçamento do mês; sem orçamento, tudo zerado. */
 function mergeRows(
   categories: readonly FinanceCategory[],
   items: readonly FinanceBudgetMonthItem[],

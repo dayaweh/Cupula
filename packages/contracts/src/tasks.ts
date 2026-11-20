@@ -12,14 +12,6 @@ import {
 } from './common.ts';
 import { rruleInputSchema } from './events.ts';
 
-/**
- * Tarefas (contrato da fase 2, seções 2.4, 3.1, 4.4 e 5.3).
- *
- * Tarefa é modelo próprio, com recorrência **rolante**: concluir grava histórico e
- * recalcula a próxima ocorrência, sem instâncias materializadas. No máximo um entre
- * `dueAt` e `dueDate` é preenchido — invariante do serviço, conferida também aqui.
- */
-
 export const TASK_PRIORITIES = ['none', 'low', 'medium', 'high'] as const;
 export const taskPrioritySchema = z.enum(TASK_PRIORITIES);
 export type TaskPriority = z.infer<typeof taskPrioritySchema>;
@@ -32,7 +24,6 @@ export const TASK_VIEWS = ['today', 'upcoming', 'overdue', 'no_date', 'all'] as 
 export const taskViewSchema = z.enum(TASK_VIEWS);
 export type TaskView = z.infer<typeof taskViewSchema>;
 
-/** Teto de cada bloco de `GET /tasks/today` (5.3). */
 const TODAY_LIMIT = 50;
 
 const revisionSchema = z.int().min(1);
@@ -47,10 +38,6 @@ const estimateMinutesSchema = z
   .int()
   .min(LIMITS.taskEstimateMinutesMin)
   .max(LIMITS.taskEstimateMinutesMax);
-/**
- * Deslocamento do lembrete da tarefa, em minutos antes do prazo (2.11). O teto é o mesmo
- * dos lembretes de evento (6.4): nulo = sem aviso.
- */
 const reminderOffsetSchema = z.int().min(0).max(LIMITS.eventReminderMinutes);
 
 function dueIssues(value: {
@@ -68,11 +55,6 @@ function dueIssues(value: {
   return [];
 }
 
-/**
- * Regras de projeto da tarefa (fase 6, 2.4 e 2.6): subtarefa não entra em projeto, e marco
- * só existe com projeto. Na edição parcial a coerência com o que já está gravado fica com o
- * serviço; aqui só se recusa o que o próprio corpo já contradiz.
- */
 function projectIssues(
   value: {
     parentId?: string | null | undefined;

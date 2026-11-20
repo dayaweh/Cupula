@@ -33,8 +33,6 @@ const panelVariants = cva(
   },
 );
 
-/* ---------- Dialog ---------- */
-
 export const Dialog = DialogPrimitive.Root;
 export const DialogTrigger = DialogPrimitive.Trigger;
 export const DialogClose = DialogPrimitive.Close;
@@ -43,7 +41,6 @@ export interface DialogContentProps
   extends
     Omit<ComponentProps<typeof DialogPrimitive.Content>, 'title'>,
     VariantProps<typeof panelVariants> {
-  /** Nome acessível do botão de fechar. */
   closeLabel: string;
 }
 
@@ -104,8 +101,6 @@ export function DialogDescription({
   return <DialogPrimitive.Description className={cn(descriptionClass, className)} {...props} />;
 }
 
-/* ---------- Drawer (gaveta lateral, usada pela navegação no celular) ---------- */
-
 const drawerVariants = cva(
   'fixed inset-y-0 flex max-w-[86vw] flex-col bg-paper-deep text-ink shadow-3 outline-none',
   {
@@ -125,7 +120,6 @@ export interface DrawerContentProps
   extends
     Omit<ComponentProps<typeof DialogPrimitive.Content>, 'title'>,
     VariantProps<typeof drawerVariants> {
-  /** Título só para leitores de tela. */
   title: string;
 }
 
@@ -153,21 +147,13 @@ export function DrawerContent({
   );
 }
 
-/* ---------- ScreenLayer (tela inteira por cima do app, sem como dispensar) ---------- */
-
 export interface ScreenLayerProps {
   open: boolean;
-  /** Nome do diálogo para leitores de tela. */
   title: string;
   className?: string;
   children: ReactNode;
 }
 
-/**
- * Cobre o app inteiro com uma tela opaca e prende o foco nela: o que está por
- * baixo continua montado, mas fora da vista e do alcance do teclado. Não fecha
- * com Esc nem com clique; quem decide é o `open`.
- */
 export function ScreenLayer({ open, title, className, children }: ScreenLayerProps) {
   return (
     <DialogPrimitive.Root open={open}>
@@ -196,8 +182,6 @@ export function ScreenLayer({ open, title, className, children }: ScreenLayerPro
     </DialogPrimitive.Root>
   );
 }
-
-/* ---------- AlertDialog ---------- */
 
 export const AlertDialog = AlertDialogPrimitive.Root;
 export const AlertDialogTrigger = AlertDialogPrimitive.Trigger;
@@ -243,13 +227,9 @@ export function AlertDialogDescription({
   );
 }
 
-/* ---------- Superfície flutuante compartilhada ---------- */
-
 const floating =
   'z-50 rounded-lg border border-line-strong bg-surface text-ink shadow-3 outline-none ' +
   'data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in';
-
-/* ---------- Popover ---------- */
 
 export const Popover = PopoverPrimitive.Root;
 export const PopoverTrigger = PopoverPrimitive.Trigger;
@@ -275,8 +255,6 @@ export function PopoverContent({ size, className, sideOffset, ...props }: Popove
     </PopoverPrimitive.Portal>
   );
 }
-
-/* ---------- DropdownMenu ---------- */
 
 /** Não modal de propósito: o modo modal do Radix monta o react-remove-scroll. */
 export function DropdownMenu(props: ComponentProps<typeof MenuPrimitive.Root>) {
@@ -391,8 +369,6 @@ export function DropdownMenuSeparator({
   return <MenuPrimitive.Separator className={cn('mx-1 my-1 h-px bg-line', className)} {...props} />;
 }
 
-/* ---------- Tooltip ---------- */
-
 export const TooltipProvider = TooltipPrimitive.Provider;
 
 const tooltipVariants = cva(
@@ -409,7 +385,6 @@ export interface TooltipProps
     Omit<ComponentProps<typeof TooltipPrimitive.Content>, 'content'>,
     VariantProps<typeof tooltipVariants> {
   content: ReactNode;
-  /** O gatilho: um único elemento focável. */
   children: ReactNode;
 }
 

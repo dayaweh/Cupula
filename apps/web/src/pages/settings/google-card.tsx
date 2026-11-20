@@ -32,26 +32,10 @@ import {
 import { googleErrorLabelKey, GoogleStatusLine } from './google-status-line.tsx';
 import { SettingsCard } from './parts.tsx';
 
-/*
- * Cartão do Google Calendar nas Configurações (contrato da fase 3, seções 7.2, 7.3 e 7.5).
- *
- * Todos os estados da 7.3 moram aqui: sem `.env`, desconectado, conectando, conectado,
- * sincronizando, erro e `reconnect_required`; mais o caso de nenhum calendário escolhido.
- * As consultas e mutações de conexão ficam na seção (`integrations.tsx`), que é quem conhece
- * os hooks do Google; a única consulta daqui é a dos conflitos resolvidos (2.6 e REV-3-10),
- * porque a linha de status é deste cartão e a seção não a monta.
- *
- * Regras que valem teste: nenhum texto vindo do Google vira HTML (tudo é texto React, com
- * `<bdi>` no nome do calendário); nenhum token aparece na tela; a cor é sempre a paleta da
- * Cúpula (`data-area` sobre `--area-*`), nunca `#RRGGBB` do Google.
- */
-
-/** Link de revogação manual, o mesmo da seção 10 do README (7.3 e 2.11). */
 const GOOGLE_PERMISSIONS_URL = 'https://myaccount.google.com/permissions';
 
 const codeClass = 'rounded-sm bg-surface-3 px-1 py-0.5 font-mono text-sm text-ink';
 
-/** Os dois escopos concedidos viram texto claro; qualquer outro fica genérico. */
 function scopeLabelKey(scope: string): MessageKey {
   if (scope.endsWith('calendar.events.owned')) {
     return 'settings.integrations.scopes.eventsOwned';
@@ -77,7 +61,6 @@ function PermissionsLink() {
   );
 }
 
-/** Aviso depois de desconectar, com a contagem real que o servidor devolveu (2.11). */
 export function GoogleDisconnectNotice({ result }: { result: GoogleDisconnectResult }) {
   const t = useT();
   return (
@@ -112,7 +95,6 @@ export interface GoogleCardProps {
   readonly calendarsError: unknown;
   readonly connecting: boolean;
   readonly syncing: boolean;
-  /** Falha da última tentativa manual, já em texto fechado (nunca a mensagem do Google). */
   readonly syncError: string | null;
   readonly disconnectPending: boolean;
   readonly onConnect: () => void;
@@ -224,8 +206,6 @@ function ConnectedCard({
   const [deleteEvents, setDeleteEvents] = useState(false);
 
   const connected = status.status === 'connected';
-  // REV-3-10 e 2.6: o resultado dos conflitos mora na linha de status; o cartão é quem tem o
-  // status e os hooks. A lista é curta e só existe quando há conflito resolvido.
   const conflicts = useGoogleConflictItems(20, connected);
   const selected = calendars.filter((calendar) => calendar.isSelected);
   const syncHelp = !connected
@@ -330,7 +310,6 @@ function ConnectedCard({
               disabled={!connected}
               className="max-sm:h-11"
               onClick={() => {
-                // Remonta o seletor com o estado atual do servidor; aberto, o foco fica preso.
                 setPickerRevision((current) => current + 1);
                 setPickerOpen(true);
               }}

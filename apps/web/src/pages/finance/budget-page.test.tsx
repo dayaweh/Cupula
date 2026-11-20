@@ -8,13 +8,6 @@ import { FakeApi } from '../../test/fake-api.ts';
 import { FinanceBudgetPage } from './budget-page.tsx';
 import { monthInZone, monthLabel, shiftMonth } from './finance-format.ts';
 
-/*
- * Orçamento mensal (contrato da fase 5, seção 2.6) contra a fake-api: uma linha por categoria
- * de despesa, estados de 80 % e 100 % por texto (não só cor), total do mês, padrão × ajuste
- * do mês, remoção do ajuste, mês navegável e teclado no editor.
- */
-
-/** Fim da tarde do dia 15 do mês corrente: o fake e a tela concordam no mês. */
 function setup(): { api: FakeApi; month: string } {
   const month = monthInZone(Date.now(), TIME_ZONE);
   const year = Number(month.slice(0, 4));
@@ -83,7 +76,6 @@ describe('orçamento mensal', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Orçamento' })).toBeVisible();
     expect(screen.getByText(monthLabel(month, t))).toBeVisible();
 
-    // Alimentação: 68.000 de 80.000 = 85% (entre 80 e 100).
     expect(
       await screen.findByRole('progressbar', {
         name: 'Orçamento de Alimentação: 85% usado',
@@ -92,18 +84,14 @@ describe('orçamento mensal', () => {
     expect(screen.getByText('Entre 80 % e 100 %')).toBeVisible();
     expect(screen.getByText(/85% do orçamento/)).toBeVisible();
 
-    // Moradia: 110.000 de 100.000 passa de 100%.
     expect(
       screen.getByRole('progressbar', { name: 'Orçamento de Moradia: 110% usado' }),
     ).toBeVisible();
     expect(screen.getByText('Acima de 100 %')).toBeVisible();
 
-    // Transporte: gasto sem orçamento definido.
     expect(screen.getByText('Sem orçamento')).toBeVisible();
     expect(screen.queryByRole('progressbar', { name: /Transporte/ })).toBeNull();
 
-    // Total do mês, somado pelo servidor: só as categorias com orçamento entram (2.6), por
-    // isso o gasto de Transporte (sem orçamento) fica fora da soma — 68.000 + 110.000.
     const total = screen.getByRole('region', { name: 'Total do mês' });
     expect(within(total).getByText('R$ 1.800,00')).toBeVisible();
     expect(within(total).getByText('R$ 1.780,00')).toBeVisible();
@@ -137,10 +125,8 @@ describe('orçamento mensal', () => {
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
-    // O refetch do orçamento já traz o padrão novo.
     expect(await screen.findByText('R$ 900,00')).toBeVisible();
 
-    // Ajuste do mês: 300,00 só neste mês.
     await user.click(screen.getByRole('button', { name: 'Editar orçamento de Alimentação' }));
     const monthDialog = await screen.findByRole('dialog', { name: 'Orçamento de Alimentação' });
     const monthInput = within(monthDialog).getByLabelText(`Ajuste só deste mês (${label})`);
@@ -152,7 +138,6 @@ describe('orçamento mensal', () => {
     expect(monthCall).toHaveLength(1);
     expect(monthCall[0]?.body).toEqual({ amountCents: 30_000 });
 
-    // Remover o ajuste manda `null`.
     await user.click(screen.getByRole('button', { name: 'Editar orçamento de Alimentação' }));
     const removeDialog = await screen.findByRole('dialog', { name: 'Orçamento de Alimentação' });
     await user.click(within(removeDialog).getByRole('button', { name: 'Remover ajuste do mês' }));
@@ -194,7 +179,6 @@ describe('orçamento mensal', () => {
       screen.getByRole('progressbar', { name: 'Orçamento de Saúde: 100% usado' }),
     ).toBeVisible();
 
-    // 80 % ainda é "entre 80 e 100"; 100 % já é "acima de 100" — e o tom acompanha.
     const near = screen.getByText('Entre 80 % e 100 %');
     expect(near).toHaveClass('bg-warning-soft');
     const over = screen.getByText('Acima de 100 %');
@@ -210,13 +194,11 @@ describe('orçamento mensal', () => {
     renderPage(api);
 
     const label = monthLabel(month, t);
-    // A lista já mostra que o mês tem ajuste, por texto além da cor (2.6).
     expect(await screen.findByText('Ajuste do mês: R$ 1.200,00')).toBeVisible();
 
     const edit = await screen.findByRole('button', { name: 'Editar orçamento de Alimentação' });
     await user.click(edit);
     const dialog = await screen.findByRole('dialog', { name: 'Orçamento de Alimentação' });
-    // O campo do padrão abre com o padrão **real** (800,00), não com o efetivo do mês.
     expect(
       within(dialog).getByLabelText(`Valor padrão (todo mês a partir de ${label})`),
     ).toHaveValue('800,00');
@@ -239,11 +221,6 @@ describe('orçamento mensal', () => {
     expect(within(restored).queryByRole('button', { name: 'Remover ajuste do mês' })).toBeNull();
   });
 
-  /*
-   * REV-5-10: o orçamento lê reais pelo mesmo `parseBrl` do contrato que os outros
-   * formulários usam. O `+` inicial é gramática do leitor único; o duplicado que vivia em
-   * `overview-shared` recusava e deixava o botão desligado.
-   */
   it('lê o valor pelo leitor único de reais do contrato (REV-5-10)', async () => {
     const user = userEvent.setup();
     const { api, month } = setup();
@@ -273,7 +250,6 @@ describe('orçamento mensal', () => {
 
     const previous = shiftMonth(month, -1);
     await screen.findByRole('heading', { level: 1, name: 'Orçamento' });
-    // As ações de página medem 44 px no celular (QA-5-04).
     expect(screen.getByRole('button', { name: 'Mês anterior' })).toHaveClass('max-sm:min-h-11');
     expect(screen.getByRole('button', { name: 'Mês seguinte' })).toHaveClass('max-sm:min-h-11');
     expect(
@@ -285,12 +261,10 @@ describe('orçamento mensal', () => {
     await waitFor(() => {
       expect(api.callsTo('GET', `/finance/budgets/${previous}`)).toHaveLength(1);
     });
-    // O padrão começa no mês corrente, então o mês anterior não tem orçamento.
     expect(await screen.findAllByText('Sem orçamento')).toHaveLength(3);
   });
 });
 
-/** Id da categoria de Alimentação criada no teste, lido da fake-api. */
 function apiCategoryId(api: FakeApi): string {
   const category = api.financeCategories.find((item) => item.name === 'Alimentação');
   if (category === undefined) throw new Error('Categoria de Alimentação ausente no fake.');

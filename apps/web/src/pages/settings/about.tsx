@@ -16,8 +16,6 @@ import { useSession } from '../../session/session.tsx';
 import { LoadError, LoadingRows } from '../query-state.tsx';
 import { SettingsCard } from './parts.tsx';
 
-/* ---------- Privacidade e conexões (somente leitura) ---------- */
-
 const CONNECTIONS: readonly { icon: LucideIcon; label: MessageKey; value: MessageKey }[] = [
   { icon: Server, label: 'settings.privacy.server', value: 'settings.privacy.serverValue' },
   { icon: BrainCircuit, label: 'settings.privacy.ai', value: 'settings.privacy.aiValue' },
@@ -55,8 +53,6 @@ export function PrivacySection() {
     </SettingsCard>
   );
 }
-
-/* ---------- Sistema ---------- */
 
 const JOB_KIND_LABELS: Readonly<Record<string, MessageKey>> = {
   'backup.daily': 'settings.system.kinds.backupDaily',

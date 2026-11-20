@@ -9,21 +9,6 @@ import {
 import { ValidationError } from '../errors.ts';
 import { defaultRecurrenceLimits, parseAndCanonicalize } from '../recurrence.ts';
 
-/**
- * `recurrence[]` do Google ⇄ nosso modelo de série (contrato da fase 3, 2.7 e 2.8).
- *
- * A gramática fechada da fase 2 **não abre**: a regra que vem do Google passa pelo mesmo
- * `parseRruleGrammar`/`parseAndCanonicalize` da escrita local e o que é gravado é a forma
- * canônica. O que não couber vira **modo espelho**, com o motivo fechado que a tabela
- * `calendar_mirror_series` guarda (`reason`), e as ocorrências são materializadas depois.
- *
- * `EXDATE`/`RDATE` são traduzidos na importação: cancelamento vira exceção `cancelled` e
- * `RDATE` vira exceção `override` com `recurrence_at = start_at` = o instante listado. Na
- * exportação, só as exceções `cancelled` viram `EXDATE` — UTC para evento com hora,
- * `VALUE=DATE` para dia inteiro; `RDATE` nunca é emitido (override vai como instância).
- */
-
-/** Motivos de espelho, iguais ao `CHECK` de `calendar_mirror_series` (3.1). */
 export const MIRROR_REASONS = [
   'unsupported_freq',
   'unsupported_parts',
@@ -40,19 +25,14 @@ const MAX_RRULE_PART_LENGTH = 500;
 const MAX_COMPACT_DATE_TIME = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(Z)?$/u;
 const COMPACT_DATE = /^(\d{4})(\d{2})(\d{2})$/u;
 
-/** Exceção derivada de `EXDATE`/`RDATE`; a linha remota não tem identidade própria. */
 export interface ImportedRecurrenceException {
-  /** Início original da ocorrência (chave `event_exceptions.recurrence_at`). */
   readonly recurrenceAt: number;
   readonly kind: 'cancelled' | 'override';
-  /** Só em `RDATE`: o instante listado, que também é o início da ocorrência. */
   readonly startAt: number | null;
 }
 
-/** Regra que não cabe na gramática: a série entra em modo espelho (2.8). */
 export interface MirrorRecurrence {
   readonly reason: MirrorReason;
-  /** Texto cru, ≤ 2 000, para diagnóstico; nunca vai para log nem para a tela. */
   readonly ruleText: string;
 }
 
@@ -66,14 +46,10 @@ export type RecurrenceImport =
   | ({ readonly kind: 'mirror' } & MirrorRecurrence);
 
 export interface RecurrenceImportInput {
-  /** `recurrence[]` do Google, como veio (cada linha já limitada a 500 no cliente). */
   readonly recurrence: readonly string[];
   readonly allDay: boolean;
-  /** Fuso resolvido do evento, usado nas datas sem `TZID` e no dia inteiro. */
   readonly timeZone: string;
-  /** Relógio de quem chama: a janela de `UNTIL` é medida contra ele (6.1). */
   readonly now: number;
-  /** Teto de exceções da série (padrão: `LIMITS.eventExceptions`). */
   readonly maxExceptions?: number | undefined;
 }
 
@@ -121,11 +97,6 @@ function mirror(reason: MirrorReason, lines: readonly string[]): RecurrenceImpor
   return { kind: 'mirror', reason, ruleText: lines.join('\n').slice(0, MAX_RULE_TEXT) };
 }
 
-/**
- * Motivo do espelho para uma regra que a gramática recusou. A ordem importa: uma regra
- * horária com `BYHOUR` é `unsupported_freq` (a frequência é o que impede o modelo), não
- * `unsupported_parts`.
- */
 export function mirrorReasonForRule(rule: string): MirrorReason {
   const upper = rule.toUpperCase();
   if (/(?:^|;)FREQ=(?:HOURLY|MINUTELY|SECONDLY)(?:;|$)/u.test(upper)) {
@@ -163,7 +134,6 @@ function compactToDay(value: string): string | null {
 }
 
 interface CompactDateTime {
-  /** Relógio de parede expresso como se fosse UTC. */
   readonly wall: number;
   readonly utc: boolean;
 }
@@ -253,17 +223,11 @@ function parseExceptionLine(
   return exceptions;
 }
 
-/**
- * Interpreta `recurrence[]` do Google. Nunca lança: regra fora da gramática vira
- * `{ kind: 'mirror' }` com o motivo fechado, e `EXDATE`/`RDATE` inválidos também (o item
- * remoto é hostil por definição, 6.3).
- */
 export function importRecurrence(input: RecurrenceImportInput): RecurrenceImport {
   const maxExceptions = input.maxExceptions ?? LIMITS.eventExceptions;
   if (input.recurrence.length === 0) {
     return { kind: 'none' };
   }
-  // `RRULE` + `EXRULE` + exceções: acima disso nem vale parsear (o corpo já é hostil, 6.3).
   if (input.recurrence.length > maxExceptions + 2) {
     return mirror('too_many_exceptions', input.recurrence);
   }
@@ -284,7 +248,6 @@ export function importRecurrence(input: RecurrenceImportInput): RecurrenceImport
   }
   const rule = rules[0];
   if (rule === undefined) {
-    // Só `RDATE`/`EXDATE` não formam série: o modelo não tem onde pendurar a ocorrência.
     return parsed.some((line) => line.name === 'RDATE' || line.name === 'EXDATE')
       ? mirror('unsupported_parts', input.recurrence)
       : { kind: 'none' };
@@ -323,11 +286,9 @@ export function importRecurrence(input: RecurrenceImportInput): RecurrenceImport
 }
 
 export interface RecurrenceExportInput {
-  /** Regra canônica (sem `RRULE:`), ou nulo para evento único. */
   readonly rrule: string | null;
   readonly allDay: boolean;
   readonly timeZone: string;
-  /** `recurrence_at` das exceções `cancelled` da série. */
   readonly cancelled: readonly number[];
 }
 
@@ -343,13 +304,6 @@ function utcCompact(instant: number): string {
   )}T${padded(date.getUTCHours())}${padded(date.getUTCMinutes())}${padded(date.getUTCSeconds())}Z`;
 }
 
-/**
- * Monta o `recurrence[]` de envio a partir da regra canônica e das exceções canceladas.
- *
- * Devolve `null` para evento único sem exceções. `EXDATE` de evento com hora vai em UTC;
- * de dia inteiro vai como `VALUE=DATE` no fuso do evento. `RDATE` não é emitido — ocorrência
- * alterada é um evento próprio no Google (2.8).
- */
 export function buildGoogleRecurrence(input: RecurrenceExportInput): string[] | null {
   const cancelled = [...new Set(input.cancelled)].sort((left, right) => left - right);
   if (cancelled.length > LIMITS.eventExceptions) {

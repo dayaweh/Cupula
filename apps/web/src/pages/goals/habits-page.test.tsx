@@ -6,15 +6,6 @@ import { AppProviders } from '../../app.tsx';
 import { FakeApi } from '../../test/fake-api.ts';
 import { HabitsPage } from './habits-page.tsx';
 
-/*
- * Lista e gerenciamento de hábitos (contrato da fase 4, seções 2.4, 3.1, 7.1 e 7.5).
- *
- * O que este teste protege: ativos e arquivados, o formulário com todos os campos e as regras
- * cruzadas (dias da semana obrigatórios em `weekdays`, vezes por semana em `weekly`, meta e
- * incremento em `quantity`), o aviso de R5 ao mudar a meta, arquivar/desarquivar, apagar com
- * desfazer e a reordenação por teclado.
- */
-
 function renderHabits(api: FakeApi, path = '/metas/habitos') {
   const router = createMemoryRouter(
     [
@@ -218,7 +209,6 @@ describe('arquivar, apagar e reordenar', () => {
       'Mover Manhã para baixo',
     ]) {
       const button = await screen.findByRole('button', { name });
-      // O `IconButton` padrão é `size-control-md` (38 px); no toque o mínimo é 44 × 44.
       expect(button).toHaveClass('max-sm:min-h-11');
       expect(button).toHaveClass('max-sm:min-w-11');
     }

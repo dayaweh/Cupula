@@ -1,4 +1,3 @@
-// Primeiro de tudo: deixa o Zod compatível com a CSP (sem `eval`).
 import './zod-csp.ts';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -11,8 +10,6 @@ import './styles.css';
 const container = document.getElementById('root');
 if (!container) throw new Error('Elemento #root não encontrado no index.html.');
 
-// Sem service worker de propósito nesta fase: os dados são sensíveis e não devem ir para
-// o cache do navegador. O manifesto só torna o app instalável.
 const router = createBrowserRouter(routes);
 
 createRoot(container).render(

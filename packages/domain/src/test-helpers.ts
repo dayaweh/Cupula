@@ -13,7 +13,6 @@ import type { SessionGrant, Vault } from './vault.ts';
 export const TEST_KDF: KdfParams = { memoryKiB: 8, iterations: 1, parallelism: 1 };
 export const PASSWORD = 'senha mestra de teste';
 export const START = 1_800_000_000_000;
-/** Página grande o bastante para os testes verem a lista inteira. */
 export const LIST = { limit: 100 } as const;
 
 export interface TestClock {
@@ -46,7 +45,6 @@ export function newVault(dataDir: string, clock: TestClock): Vault {
   return vault;
 }
 
-/** Fecha os cofres e apaga as pastas temporárias. Chamar em `afterEach`. */
 export function cleanup(): void {
   for (const vault of vaults.splice(0)) {
     vault.close();
@@ -72,7 +70,6 @@ export async function openVault(): Promise<OpenVault> {
   return { dataDir, clock, vault, grant, ctx: vault.ctx(grant, 'req-teste') };
 }
 
-/** Segunda conexão ao mesmo banco, para o teste olhar e mexer por fora dos serviços. */
 export async function rawHandle(dataDir: string, password = PASSWORD): Promise<DatabaseHandle> {
   const keystore = parseKeystore(
     JSON.parse(readFileSync(path.join(dataDir, 'keystore.json'), 'utf8')),

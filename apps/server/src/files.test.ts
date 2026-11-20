@@ -24,7 +24,6 @@ const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
   'base64',
 );
-/** PDF mínimo válido: assinatura `%PDF-`, catálogo e `%%EOF`. Sem marcação ativa dentro. */
 const PDF = Buffer.from(
   '%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n',
   'latin1',
@@ -51,7 +50,6 @@ async function uploadedId(response: Response): Promise<string> {
 describe('arquivos', () => {
   it('upload de PNG e download com os cabeçalhos certos', async () => {
     const signed = await signedIn();
-    // O tipo declarado mente; quem decide é o conteúdo.
     const response = await upload(signed, PNG, 'foto de férias.png', 'text/html');
     expect(response.status).toBe(201);
     const meta = await readJson(response);
@@ -87,11 +85,9 @@ describe('arquivos', () => {
     expect(download.status).toBe(200);
     expect(download.headers.get('content-type')).toBe('application/pdf');
     expect(download.headers.get('content-disposition')).toMatch(/^inline;/);
-    // Única rota com moldura liberada, e só para a própria origem.
     expect(download.headers.get('x-frame-options')).toBe('SAMEORIGIN');
     expect(download.headers.get('content-security-policy')).toBe(PDF_CONTENT_CSP);
     expect(download.headers.get('content-security-policy')).toContain("frame-ancestors 'self'");
-    // O sandbox continua, e nunca com `allow-scripts` (contrato 6.3).
     expect(download.headers.get('content-security-policy')).toContain('sandbox');
     expect(download.headers.get('content-security-policy')).not.toContain('allow-scripts');
     expect(download.headers.get('x-content-type-options')).toBe('nosniff');
@@ -118,7 +114,6 @@ describe('arquivos', () => {
     ],
   ])('%s volta como attachment, com CSP sandbox', async (_label, content, name, mime) => {
     const signed = await signedIn();
-    // Extensão e tipo declarado dizem "imagem"; o conteúdo é documento ativo.
     const id = await uploadedId(await upload(signed, content, name, 'image/png'));
     const download = await call(signed.app, `${API}/files/${id}`, { cookie: signed.cookie });
     expect(download.status).toBe(200);
@@ -141,7 +136,6 @@ describe('arquivos', () => {
     ],
   ])('S6: poliglota %s continua attachment, nunca inline', async (_label, content) => {
     const signed = await signedIn();
-    // Extensão e tipo declarado dizem "imagem"; o conteúdo é binário com HTML dentro.
     const id = await uploadedId(await upload(signed, content, 'anexo.png', 'image/png'));
     const meta = await readJson(
       await call(signed.app, `${API}/files/${id}/meta`, { cookie: signed.cookie }),
@@ -153,7 +147,6 @@ describe('arquivos', () => {
     expect(download.headers.get('content-disposition')).toMatch(/^attachment;/);
     expect(download.headers.get('content-security-policy')).toBe(USER_CONTENT_CSP);
     expect(download.headers.get('x-content-type-options')).toBe('nosniff');
-    // Nem o poliglota nem nada fora do PDF ganha moldura.
     expect(download.headers.get('x-frame-options')).toBe('DENY');
   });
 
@@ -165,7 +158,6 @@ describe('arquivos', () => {
     const meta = await readJson(
       await call(signed.app, `${API}/files/${id}/meta`, { cookie: signed.cookie }),
     );
-    // Tipo pela assinatura; sem dimensões (não é raster, o editor não pode exibir como <img>).
     expect(meta).toMatchObject({
       mime: 'image/svg+xml',
       disposition: 'attachment',
@@ -197,7 +189,6 @@ describe('arquivos', () => {
     );
     const download = await call(signed.app, `${API}/files/${id}`, { cookie: signed.cookie });
     const header = download.headers.get('content-disposition') ?? '';
-    // Exatamente a forma `tipo; filename="..."; filename*=UTF-8''...`, sem nada injetado.
     expect(header).toMatch(
       /^inline; filename="[^"\\\r\n/]*"; filename\*=UTF-8''[A-Za-z0-9._~%-]+$/,
     );
@@ -237,12 +228,10 @@ describe('arquivos', () => {
 
   it('S5: nome com </script>, CRLF, RTL e .. sai escapado e com filename* correto', async () => {
     const signed = await signedIn();
-    // O nome "de exibição" traz todas as armadilhas; o cabeçalho não pode herdá-las.
     const hostil = '..\\..\\</script>\r\n\u202Egnp.exe.pdf';
     const id = await uploadedId(await upload(signed, 'conteúdo', hostil));
     const download = await call(signed.app, `${API}/files/${id}`, { cookie: signed.cookie });
     const header = download.headers.get('content-disposition') ?? '';
-    // Forma exata: só ASCII imprimível no `filename=` e RFC 5987 no `filename*`.
     expect(header).toBe(
       'inline; filename="script_gnp.exe.pdf"; filename*=UTF-8\'\'script_gnp.exe.pdf',
     );
@@ -252,14 +241,12 @@ describe('arquivos', () => {
     const star = /filename\*=UTF-8''([^;]+)$/.exec(header)?.[1] ?? '';
     expect(decodeURIComponent(star)).toBe('script_gnp.exe.pdf');
     expect(download.headers.get('set-cookie')).toBeNull();
-    // O nome completo só volta no metadado para exibição (o front usa `<bdi>`/`safeName`).
     const meta = await readJson(
       await call(signed.app, `${API}/files/${id}/meta`, { cookie: signed.cookie }),
     );
     expect(text(meta.safeName)).toBe('script_gnp.exe.pdf');
     expect(text(meta.safeName)).not.toContain('</script>');
 
-    // `..` com separadores nunca atravessa: o nome vira o último segmento.
     const traversal = await uploadedId(await upload(signed, 'conteúdo', '..\\..\\segredo.txt'));
     const traversalDownload = await call(signed.app, `${API}/files/${traversal}`, {
       cookie: signed.cookie,
@@ -282,7 +269,6 @@ describe('arquivos', () => {
   it('arquivo acima do limite dá 413', async () => {
     const signed = await signedIn();
 
-    // Tamanho declarado acima do teto: recusado antes de ler o corpo.
     const form = new FormData();
     form.set('file', new File(['x'], 'pequeno.txt'));
     const declared = await call(signed.app, `${API}/files`, {
@@ -294,7 +280,6 @@ describe('arquivos', () => {
     expect(declared.status).toBe(413);
     expect((await readError(declared)).code).toBe('payload_too_large');
 
-    // Um byte acima de 50 MiB cabe na margem do multipart, e o domínio recusa.
     const tooBig = await upload(
       signed,
       new Uint8Array(MAX_FILE_BYTES + 1).fill(0x61),
@@ -303,7 +288,6 @@ describe('arquivos', () => {
     expect(tooBig.status).toBe(413);
     expect((await readError(tooBig)).code).toBe('payload_too_large');
 
-    // Corpo sem Content-Length acima do teto: a leitura é interrompida.
     const huge = await upload(
       signed,
       new Uint8Array(MAX_UPLOAD_BODY_BYTES + 1024).fill(0x61),
@@ -343,7 +327,6 @@ describe('arquivos', () => {
 
   it('S8: ../, %2e%2e, NUL e UUID maiúsculo em fileId dão 400/404 sem tocar no disco', async () => {
     const signed = await signedIn();
-    // Um arquivo legítimo garante que a pasta `files/` existe e dá a linha de base.
     const legit = await uploadedId(await upload(signed, PNG, 'a.png'));
     const filesDir = path.join(signed.dataDir, 'files');
     const listing = (): string[] =>
@@ -375,24 +358,20 @@ describe('arquivos', () => {
       }
     }
 
-    // A validação barra antes de qualquer leitura de blob.
     expect(getContent).not.toHaveBeenCalled();
     expect(listing()).toEqual(before);
-    // E o caminho normal continua inteiro.
     expect(
       (await call(signed.app, `${API}/files/${legit}`, { cookie: signed.cookie })).status,
     ).toBe(200);
   });
 
   it('upload com pageId: prende à nota, recusa nota de outro usuário e aceita sem nota', async () => {
-    // Vault próprio para ter o `userId` do dono (o setup devolve a concessão).
     const harness = createHarness();
     const grant = await harness.vault.setup(PASSWORD);
     const cookie = `${SESSION_COOKIE}=${grant.token}`;
     const ctx = harness.vault.ctx({ userId: grant.userId }, 'teste-anexo');
     const page = harness.vault.services.pages.create(ctx, { title: 'Com anexo' });
 
-    // "Outro usuário": outro cofre, com uma nota de id válido que não é desta conta.
     const other = createHarness();
     const otherGrant = await other.vault.setup(PASSWORD);
     const otherCtx = other.vault.ctx({ userId: otherGrant.userId }, 'teste-outro');
@@ -417,15 +396,12 @@ describe('arquivos', () => {
         .sort();
     const before = listing();
 
-    // Nota de outro usuário é 404 (e não revela que existe), sem gravar blob nem linha.
     const foreign = await post(foreignPage.id);
     expect(foreign.status).toBe(404);
     expect((await readError(foreign)).code).toBe('not_found');
     expect(listing()).toEqual(before);
 
-    // UUID válido que não é nota desta conta: mesma resposta.
     expect((await post('01234567-89ab-7def-8123-456789abcdef')).status).toBe(404);
-    // Sem `pageId`, o arquivo é avulso.
     expect((await post()).status).toBe(201);
   });
 

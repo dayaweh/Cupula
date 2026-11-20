@@ -11,14 +11,6 @@ import {
   WEEKDAY_MIN,
 } from './common.ts';
 
-/**
- * Hábitos (contrato da fase 4, seções 2.1 a 2.5, 2.9, 3.1, 4.2, 5.1 e 6.1).
- *
- * Hábito é modelo próprio (ADR 0010), com uma linha por dia em `habit_logs` e o valor do
- * dia já somado. O dia é texto local `AAAA-MM-DD` (2.2), não instante. A entrada nunca traz
- * campo calculado: sequência, calor, taxa, percentual e `revision` existem só na saída.
- */
-
 export const HABIT_KINDS = ['check', 'quantity'] as const;
 export const habitKindSchema = z.enum(HABIT_KINDS);
 export type HabitKind = z.infer<typeof habitKindSchema>;
@@ -40,24 +32,14 @@ export type HabitStatsBucket = z.infer<typeof habitStatsBucketSchema>;
 /** Calor de 12 meses: 53 semanas cheias (4.1). */
 export const HABIT_HEATMAP_DAYS = 371;
 
-/** Um ponto por dia da janela, no máximo (6.3). */
 const MAX_SERIES_POINTS = LIMITS.habitStatsWindowDays + 1;
 
-/** Incremento acima de dez vezes a meta é recusado (3.1); o teto absoluto segue a meta. */
 const MAX_STEP = LIMITS.habitValue * 10;
 
 const revisionSchema = z.int().min(1);
 
 const positionSchema = z.int().min(0).max(100_000);
 
-// ---------------------------------------------------------------------------------------
-// Números (6.1)
-// ---------------------------------------------------------------------------------------
-
-/**
- * Casas decimais de um valor, pela forma mais curta que o motor imprime. Notação
- * exponencial (`1e-7`) devolve `null` e é recusada: o contrato só aceita decimal escrito.
- */
 function decimalPlaces(value: number): number | null {
   const text = String(value);
   if (!/^-?\d+(\.\d+)?$/.test(text)) {
@@ -67,11 +49,6 @@ function decimalPlaces(value: number): number | null {
   return dot === -1 ? 0 : text.length - dot - 1;
 }
 
-/**
- * Número finito com teto de casas decimais (6.1). O intervalo fica para quem usa, porque o
- * mínimo muda de campo para campo. O `refine` é redundante no zod 4 — `z.number()` já
- * recusa `NaN` e `Infinity` —, mas deixa a regra escrita onde o revisor procura por ela.
- */
 function decimalsSchema(decimals: number, max: number) {
   return z
     .number()
@@ -86,67 +63,41 @@ function decimalsSchema(decimals: number, max: number) {
     );
 }
 
-/** Valor do dia: até 3 casas, de 0 a 1 000 000 (2.3 e 6.1). */
 const habitValueSchema = decimalsSchema(3, LIMITS.habitValue).min(
   0,
   'O valor não pode ser negativo.',
 );
 
-/** Meta diária de um hábito de quantidade: > 0, até 1 000 000 (3.1). */
 const habitTargetSchema = decimalsSchema(3, LIMITS.habitValue).gt(
   0,
   'A meta precisa ser maior que zero.',
 );
 
-/** Incremento do toque: > 0 e, no máximo, dez vezes a meta (3.1). */
 const habitStepSchema = decimalsSchema(3, MAX_STEP).gt(
   0,
   'O incremento precisa ser maior que zero.',
 );
 
-/** Incremento de um registro: pode ser negativo (botão −, 4.2), em módulo até 1 000 000. */
 const habitDeltaSchema = decimalsSchema(3, LIMITS.habitValue).min(
   -LIMITS.habitValue,
   `Use no mínimo ${String(-LIMITS.habitValue)}.`,
 );
 
-/**
- * Valor de um hábito de caixa: só 0 (não feito) ou 1 (feito), 2.3 e REV-4-09. O corpo do
- * `PUT /habits/:id/logs/:day` é genérico porque a rota não conhece o tipo antes de ler o
- * hábito, então o serviço aplica esta regra sempre; o schema fechado fica aqui para cliente
- * gerado, importação e teste de contrato.
- */
 export const habitCheckValueSchema = z.union([z.literal(0), z.literal(1)]);
 
-// ---------------------------------------------------------------------------------------
-// Dia de início (SEG-4-01)
-// ---------------------------------------------------------------------------------------
-
-/**
- * Piso do dia de início do hábito (`MIN_START_DAY`): sem ele, um `start_day` como
- * `0100-01-01` faria a sequência, o recorde e a métrica `days` das metas varrerem ~700 mil
- * dias por chamada. O piso vale para todo histórico real do produto, e a leitura continua
- * aceitando qualquer dia (dado antigo não deixa de abrir).
- */
 const habitStartDaySchema = daySchema.refine(
   (day) => day >= MIN_START_DAY,
   `O início do hábito não pode ser anterior a ${MIN_START_DAY}.`,
 );
 
-// ---------------------------------------------------------------------------------------
-// Texto e ícone (6.1)
-// ---------------------------------------------------------------------------------------
-
 const habitTitleSchema = singleLineText(LIMITS.habitTitle);
 
 const habitUnitSchema = singleLineText(LIMITS.unit);
 
-/** Nome de ícone do design system: minúsculas, dígitos e hífen. */
 const ICON_NAME_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
 
 const GRAPHEME_SEGMENTER = new Intl.Segmenter('pt-BR', { granularity: 'grapheme' });
 
-/** Emoji é um grafema pictográfico; qualquer coisa com vários grafemas não é ícone. */
 function isEmoji(value: string): boolean {
   if ([...GRAPHEME_SEGMENTER.segment(value)].length !== 1) {
     return false;
@@ -154,10 +105,6 @@ function isEmoji(value: string): boolean {
   return /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(value);
 }
 
-/**
- * Ícone do hábito: um emoji (um grafema) ou um nome de ícone do design system, nunca URL
- * nem marcação (6.1). O teto conta unidades de texto, e o grafema composto tem até onze.
- */
 function isHabitIcon(value: string): boolean {
   if (value.length === 0 || value.length > LIMITS.iconName) {
     return false;
@@ -169,10 +116,6 @@ const habitIconSchema = z
   .string()
   .refine(isHabitIcon, 'Ícone inválido: use um emoji ou um nome de ícone.');
 
-// ---------------------------------------------------------------------------------------
-// Agenda semanal do hábito (2.4)
-// ---------------------------------------------------------------------------------------
-
 const daysOfWeekSchema = z
   .array(z.int().min(WEEKDAY_MIN).max(WEEKDAY_MAX))
   .min(1, 'Escolha ao menos um dia.')
@@ -180,10 +123,6 @@ const daysOfWeekSchema = z
   .refine((days) => new Set(days).size === days.length, 'Dia da semana repetido.');
 
 const timesPerWeekSchema = z.int().min(1).max(7);
-
-// ---------------------------------------------------------------------------------------
-// Regras cruzadas (2.4, 2.6 e 3.1)
-// ---------------------------------------------------------------------------------------
 
 interface HabitCrossFields {
   readonly kind?: HabitKind | undefined;
@@ -199,15 +138,9 @@ function isFilled(value: unknown): boolean {
   return value !== undefined && value !== null;
 }
 
-/**
- * Regras que dependem de mais de um campo. Na criação o estado inteiro é conhecido; na
- * edição só o que veio no patch é conferido — a coerência com o que já está gravado é do
- * serviço, que vê o hábito inteiro (4.2).
- */
 function habitIssues(value: HabitCrossFields, creating: boolean): string[] {
   const issues: string[] = [];
 
-  // Caixa não tem meta, unidade nem incremento; quantidade exige a meta (2.3 e 3.1).
   if (value.kind === 'check') {
     if (isFilled(value.target)) {
       issues.push('Hábito de caixa não tem meta.');
@@ -230,7 +163,6 @@ function habitIssues(value: HabitCrossFields, creating: boolean): string[] {
     }
   }
 
-  // `days_of_week` só vale em `weekdays` e `times_per_week` só em `weekly` (2.4).
   if (creating || value.frequency !== undefined) {
     if (value.frequency === 'weekdays') {
       if (creating && !isFilled(value.daysOfWeek)) {
@@ -257,10 +189,6 @@ function addIssues(ctx: z.RefinementCtx, issues: readonly string[]): void {
     ctx.addIssue({ code: 'custom', message });
   }
 }
-
-// ---------------------------------------------------------------------------------------
-// Saída
-// ---------------------------------------------------------------------------------------
 
 /** Hábito como a API devolve. */
 export const habitSchema = z.object({
@@ -437,10 +365,6 @@ export const habitStatsSchema = z.object({
 });
 export type HabitStats = z.infer<typeof habitStatsSchema>;
 
-// ---------------------------------------------------------------------------------------
-// Entrada
-// ---------------------------------------------------------------------------------------
-
 export const habitCreateInputSchema = z
   .strictObject({
     title: habitTitleSchema,
@@ -500,11 +424,6 @@ export const habitLogInputSchema = z.strictObject({
 });
 export type HabitLogInput = z.infer<typeof habitLogInputSchema>;
 
-/**
- * Corpo de `PUT /habits/:id/logs/:day` de um hábito de **caixa** (REV-4-09): só 0 ou 1.
- * A rota usa o schema genérico porque o tipo só é conhecido depois de ler o hábito; o
- * serviço aplica este limite em toda escrita. Vale para cliente gerado e importação.
- */
 export const habitCheckLogInputSchema = z.strictObject({
   value: habitCheckValueSchema,
 });

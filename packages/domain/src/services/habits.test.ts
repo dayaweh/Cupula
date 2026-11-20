@@ -28,13 +28,6 @@ import type { ActivityService } from './activity.ts';
 import { createHabitsService, habitOrderUndo } from './habits.ts';
 import type { HabitsService } from './habits.ts';
 
-/**
- * `HabitsService` e o provedor da agenda (contrato da fase 4, tarefas B2 e seções 2.1 a 2.5,
- * 2.8 a 2.10, 4.2, 6.2 a 6.4; I1, I3 e I8): CRUD com revisão otimista, arquivamento, ordem,
- * registro retroativo, incremento somado no banco, tetos, isolamento por usuário, dia com no
- * máximo três consultas, estatística e o item de dia inteiro no feed.
- */
-
 const TZ = 'America/Sao_Paulo';
 const DAY_MS = 24 * 60 * 60_000;
 
@@ -77,7 +70,6 @@ function yesterday(): string {
   return addDays(today(), -1);
 }
 
-/** Semeia um hábito pelo serviço, com os padrões de um hábito de quantidade. */
 function createHabit(overrides: Partial<Parameters<HabitsService['create']>[1]> = {}) {
   const kind = overrides.kind ?? 'quantity';
   const base: Parameters<HabitsService['create']>[1] =
@@ -120,7 +112,6 @@ function conflictOf(run: () => unknown): ConflictError {
   throw new Error('esperava ConflictError');
 }
 
-/** Semeia um usuário sem sessão, para o isolamento por dono (6.2). */
 function seedUser(name: string): string {
   const id = newId();
   const now = env.clock.now();
@@ -138,7 +129,6 @@ function seedPage(userId: string, title: string): string {
   return id;
 }
 
-/** Semeia hábitos direto na tabela, para teto, isolamento e ordem sem passar pelo serviço. */
 function seedHabits(
   userId: string,
   count: number,
@@ -168,7 +158,6 @@ function seedHabits(
   return rows.map((row) => row.id);
 }
 
-/** Contagem usada pelo teste de teto, com a mesma regra do serviço. */
 function countLive(userId: string, onlyActive: boolean): number {
   return handle.db
     .select()
@@ -178,7 +167,6 @@ function countLive(userId: string, onlyActive: boolean): number {
     .filter((row) => row.deletedAt === null && (!onlyActive || row.archivedAt === null)).length;
 }
 
-/** Linhas de `habit_logs` do hábito, vivas e apagadas, para provar exclusão lógica. */
 function logRows(habitId: string) {
   return handle.db.select().from(habitLogs).where(eq(habitLogs.habitId, habitId)).all();
 }
@@ -187,7 +175,6 @@ function liveLogRows(habitId: string) {
   return logRows(habitId).filter((row) => row.deletedAt === null);
 }
 
-/** Conta as instruções SQL preparadas durante `run` que contêm `needle` (6.4). */
 function countPrepared(needle: string, run: () => void): number {
   const spy = vi.spyOn(handle.sqlite, 'prepare');
   try {
@@ -214,10 +201,6 @@ function startOf(day: string): number {
   return zonedDateTimeToInstant(day, '00:00', TZ);
 }
 
-/* ------------------------------------------------------------------------------------------------
- * CRUD, revisão e validação
- * ---------------------------------------------------------------------------------------------- */
-
 describe('hábito: criação, edição e lista', () => {
   it('cria com os padrões do contrato e entra no fim da lista', () => {
     const first = service.create(ctx, {
@@ -229,7 +212,6 @@ describe('hábito: criação, edição e lista', () => {
     });
     const second = createHabit({ title: 'Ler', kind: 'check' });
 
-    // Padrão do contrato: o incremento do toque é a própria meta (3.1).
     expect(first).toMatchObject({
       title: 'Beber água',
       kind: 'quantity',
@@ -266,7 +248,6 @@ describe('hábito: criação, edição e lista', () => {
     expect(conflict.code).toBe('conflict');
     expect(conflict.details?.['currentRevision']).toBe(2);
     expect(typeof conflict.details?.['updatedAt']).toBe('number');
-    // Divergência não grava nada.
     expect(service.get(ctx, habit.id).title).toBe('Água com limão');
 
     activity.undo(ctx, entryOf('habit', 'update').id);
@@ -284,7 +265,6 @@ describe('hábito: criação, edição e lista', () => {
     expect(() => createHabit({ target: 1, step: 11 })).toThrow(ValidationError);
     expect(() => createHabit({ startDay: addDays(today(), 1) })).toThrow(ValidationError);
 
-    // Trocar caixa por quantidade exige a meta nova, não herda a antiga.
     const check = createHabit({ kind: 'check' });
     expect(() => service.update(ctx, check.id, { baseRevision: 1, kind: 'quantity' })).toThrow(
       ValidationError,
@@ -296,7 +276,6 @@ describe('hábito: criação, edição e lista', () => {
       unit: 'L',
     });
     expect(quantity).toMatchObject({ kind: 'quantity', target: 2, step: 2 });
-    // Voltar para caixa limpa meta, unidade e incremento.
     expect(service.update(ctx, check.id, { baseRevision: 2, kind: 'check' })).toMatchObject({
       kind: 'check',
       target: null,
@@ -317,7 +296,6 @@ describe('hábito: criação, edição e lista', () => {
     const back = service.unarchive(ctx, habit.id);
     expect(back.archivedAt).toBeNull();
     expect(service.list(ctx).items.map((item) => item.id)).toEqual([habit.id]);
-    // O registro continua onde estava.
     expect(service.today(ctx).items[0]?.value).toBe(3);
 
     service.remove(ctx, habit.id);
@@ -338,15 +316,10 @@ describe('hábito: criação, edição e lista', () => {
     activity.undo(ctx, entryOf('habit_order', 'update').id);
     expect(service.list(ctx).items.map((item) => item.title)).toEqual(['A', 'B', 'C']);
 
-    // Id que não é hábito vivo do usuário não entra na ordem.
     expect(() => service.reorder(ctx, [a.id, newId()])).toThrow(NotFoundError);
     expect(() => service.reorder(ctx, [a.id, a.id])).toThrow(ValidationError);
   });
 });
-
-/* ------------------------------------------------------------------------------------------------
- * Registro do dia (2.3 e 4.2)
- * ---------------------------------------------------------------------------------------------- */
 
 describe('hábito: registro do dia', () => {
   it('define o valor absoluto, zera apagando a linha e desfaz para o valor anterior', () => {
@@ -363,21 +336,17 @@ describe('hábito: registro do dia', () => {
 
     expect(service.setLog(ctx, habit.id, today(), 3)).toMatchObject({ value: 3, done: true });
 
-    // Valor 0 é "sem linha": a linha viva sai (2.3).
     expect(service.setLog(ctx, habit.id, today(), 0)).toMatchObject({ value: 0, done: false });
     expect(liveLogRows(habit.id)).toEqual([]);
     expect(logRows(habit.id)).toHaveLength(1);
 
-    // Desfazer o zero devolve o 3 anterior.
     activity.undo(ctx, entryOf('habit_log', 'delete').id);
     expect(liveLogRows(habit.id).map((row) => row.value)).toEqual([3]);
 
-    // Definir de novo a mesma coisa não é escrita.
     const before = entries().length;
     service.setLog(ctx, habit.id, today(), 3);
     expect(entries()).toHaveLength(before);
 
-    // Zero sem linha nenhuma também não escreve.
     service.clearLog(ctx, habit.id, yesterday());
     expect(logRows(habit.id)).toHaveLength(1);
   });
@@ -385,7 +354,6 @@ describe('hábito: registro do dia', () => {
   it('incrementa somando no banco, inclusive duas chamadas seguidas (2.3)', () => {
     const habit = createHabit({ startDay: addDays(today(), -5) });
 
-    // Duas chamadas sem esperar por nada entre elas: o valor é o dobro do passo.
     service.incrementLog(ctx, habit.id, today(), 0.25);
     const second = service.incrementLog(ctx, habit.id, today(), 0.25);
     expect(second.value).toBe(0.5);
@@ -395,19 +363,15 @@ describe('hábito: registro do dia', () => {
       done: true,
     });
 
-    // Desfazer o último incremento devolve 3, não 0.
     activity.undo(ctx, entryOf('habit_log', 'update').id);
     expect(liveLogRows(habit.id).map((row) => row.value)).toEqual([3]);
 
-    // O botão − nunca passa de zero e a linha some quando chega lá.
     expect(service.incrementLog(ctx, habit.id, today(), -10)).toMatchObject({ value: 0 });
     expect(liveLogRows(habit.id)).toEqual([]);
 
-    // Incremento negativo sem linha também não cria linha.
     service.incrementLog(ctx, habit.id, yesterday(), -1);
     expect(liveLogRows(habit.id)).toEqual([]);
 
-    // Depois de apagada, a linha volta com o valor somado (não duplica).
     service.incrementLog(ctx, habit.id, today(), 0.5);
     expect(liveLogRows(habit.id).map((row) => row.value)).toEqual([0.5]);
   });
@@ -417,7 +381,6 @@ describe('hábito: registro do dia', () => {
     service.incrementLog(ctx, habit.id, today(), 1);
     service.incrementLog(ctx, habit.id, today(), 0.5);
 
-    // O passo que zera apaga a linha viva dentro de uma entrada `update`.
     expect(service.incrementLog(ctx, habit.id, today(), -1.5)).toMatchObject({
       value: 0,
       done: false,
@@ -436,7 +399,6 @@ describe('hábito: registro do dia', () => {
     }
     activity.undo(ctx, zeroing.id);
 
-    // A linha volta viva com o valor de antes (1,5), não com zero.
     expect(liveLogRows(habit.id).map((row) => row.value)).toEqual([1.5]);
     expect(service.today(ctx).items[0]).toMatchObject({ value: 1.5, done: false });
   });
@@ -444,13 +406,11 @@ describe('hábito: registro do dia', () => {
   it('hábito de caixa só aceita 0 ou 1 e o incremento é interruptor (REV-4-09)', () => {
     const habit = createHabit({ kind: 'check', title: 'Alongar' });
 
-    // 2 e 0,5 não são estados de caixa (2.3).
     expect(() => service.setLog(ctx, habit.id, today(), 2)).toThrow(ValidationError);
     expect(() => service.setLog(ctx, habit.id, today(), 0.5)).toThrow(ValidationError);
     expect(() => service.setLog(ctx, habit.id, today(), -1)).toThrow(ValidationError);
     expect(liveLogRows(habit.id)).toEqual([]);
 
-    // Incremento é interruptor: positivo marca 1 (não acumula), negativo desmarca 0.
     expect(service.incrementLog(ctx, habit.id, today(), 0.25)).toMatchObject({
       value: 1,
       done: true,
@@ -465,10 +425,8 @@ describe('hábito: registro do dia', () => {
     });
     expect(liveLogRows(habit.id)).toEqual([]);
 
-    // Um passo positivo depois do zero volta a marcar o dia com 1.
     expect(service.incrementLog(ctx, habit.id, today(), 0.5)).toMatchObject({ value: 1 });
 
-    // Desmarcar pelo `setLog(0)` continua desfazível como antes.
     service.setLog(ctx, habit.id, today(), 0);
     const removed = entries().find(
       (item) => item.entityType === 'habit_log' && item.action === 'delete',
@@ -491,10 +449,8 @@ describe('hábito: registro do dia', () => {
       ValidationError,
     );
 
-    // Retroativo de qualquer dia desde o início, e a sequência enxerga o passado.
     const back = service.setLog(ctx, habit.id, addDays(today(), -3), 3);
     expect(back.done).toBe(true);
-    // Hoje ainda não está cumprido (e hoje não quebra): a sequência é 0, o recorde é 1.
     expect(
       service.stats(ctx, habit.id, { from: addDays(today(), -5), to: today(), bucket: 'day' }),
     ).toMatchObject({ streak: { unit: 'day', current: 0, best: 1 } });
@@ -505,10 +461,8 @@ describe('hábito: registro do dia', () => {
     service.archive(ctx, habit.id);
     const archivedDay = today();
 
-    // O dia do arquivamento ainda vale.
     expect(service.setLog(ctx, habit.id, archivedDay, 1).value).toBe(1);
 
-    // Dois dias depois, o dia seguinte ao arquivamento já é recusado.
     env.clock.advance(2 * DAY_MS);
     expect(() => service.setLog(ctx, habit.id, addDays(archivedDay, 1), 1)).toThrow(
       ValidationError,
@@ -537,10 +491,6 @@ describe('hábito: registro do dia', () => {
   });
 });
 
-/* ------------------------------------------------------------------------------------------------
- * Tetos e isolamento (6.2 e 6.3)
- * ---------------------------------------------------------------------------------------------- */
-
 describe('hábito: tetos e isolamento', () => {
   it(`recusa o ${String(LIMITS.activeHabits)}º hábito ativo e o ${String(LIMITS.habits)}º no total`, () => {
     seedHabits(ctx.userId, LIMITS.activeHabits - 1);
@@ -551,7 +501,6 @@ describe('hábito: tetos e isolamento', () => {
     expect(active.code).toBe('conflict');
     expect(active.message).toContain(String(LIMITS.activeHabits));
 
-    // Arquivar libera a vaga de ativo; o teto total continua valendo.
     const habitsList = service.list(ctx).items;
     const first = habitsList[0];
     if (first === undefined) {
@@ -592,13 +541,11 @@ describe('hábito: tetos e isolamento', () => {
     expect(() => {
       service.stats(ctx, theirHabit, { from: today(), to: today(), bucket: 'day' });
     }).toThrow(NotFoundError);
-    // Referência alheia na escrita é 404, nunca 403.
     expect(() => createHabit({ pageId: theirPage })).toThrow(NotFoundError);
     expect(() => service.update(ctx, mine.id, { baseRevision: 1, pageId: theirPage })).toThrow(
       NotFoundError,
     );
 
-    // Nada do outro usuário mudou.
     expect(handle.db.select().from(habitLogs).where(eq(habitLogs.userId, otherUser)).all()).toEqual(
       [],
     );
@@ -607,10 +554,6 @@ describe('hábito: tetos e isolamento', () => {
     );
   });
 });
-
-/* ------------------------------------------------------------------------------------------------
- * Hoje e estatística (5.1, 6.3 e 6.4)
- * ---------------------------------------------------------------------------------------------- */
 
 describe('hábito: hoje', () => {
   it('lista só os agendados do dia, com valor, meta e semana, em três consultas (6.4)', () => {
@@ -640,7 +583,6 @@ describe('hábito: hoje', () => {
     expect(result.items[1]).toMatchObject({ value: 1, target: null, done: true });
     expect(result.items[1]?.week).toEqual({ target: 2, done: 1 });
 
-    // 6.4: hábitos, logs do dia e logs da semana — nem uma consulta por hábito.
     expect(countPrepared('from "habits"', () => service.today(ctx))).toBe(1);
     expect(countPrepared('from "habit_logs"', () => service.today(ctx))).toBe(2);
   });
@@ -656,16 +598,13 @@ describe('hábito: hoje', () => {
     });
     expect(service.today(ctx, today()).items[0]).toMatchObject({ value: 0, done: false });
     expect(() => service.today(ctx, '2026-02-30')).toThrow(ValidationError);
-    // Leitura também recusa dia futuro (SEG-4-05), como a escrita.
     expect(() => service.today(ctx, addDays(today(), 1))).toThrow(ValidationError);
   });
 
   it('lê o fuso pelo cache de preferências, sem consulta extra (SEG-4-07)', () => {
     createHabit({ startDay: addDays(today(), -1) });
-    // A primeira chamada aquece o cache; depois dele, `today` não volta a `users`.
     expect(service.today(ctx).items).toHaveLength(1);
     expect(countPrepared('from "users"', () => service.today(ctx))).toBe(0);
-    // As três consultas do contrato continuam as mesmas.
     expect(countPrepared('from "habits"', () => service.today(ctx))).toBe(1);
     expect(countPrepared('from "habit_logs"', () => service.today(ctx))).toBe(2);
   });
@@ -697,7 +636,6 @@ describe('hábito: piso do dia de início (SEG-4-01)', () => {
       service.stats(ctx, habit.id, query);
       return performance.now() - started;
     });
-    // O melhor de três: o clique que travava ~900 ms com `0100-01-01` fica na casa de 1 ms.
     expect(Math.min(...timings)).toBeLessThan(300);
   });
 });
@@ -726,7 +664,6 @@ describe('hábito: estatística', () => {
       done: 1,
       rate: 1,
     });
-    // 6.4: calor, sequência, taxa, série e comparação saem de uma consulta indexada só.
     expect(
       countPrepared('from "habit_logs"', () => {
         service.stats(ctx, habit.id, {
@@ -736,11 +673,8 @@ describe('hábito: estatística', () => {
         });
       }),
     ).toBe(1);
-    // O período anterior começa antes do início do hábito: não há comparação.
     expect(stats.comparison).toBeNull();
 
-    // Janela menor depois do início: agora existe período anterior completo, com a mesma
-    // taxa (a pessoa cumpriu os dois períodos).
     const compared = service.stats(ctx, habit.id, {
       from: addDays(today(), -4),
       to: today(),
@@ -750,7 +684,6 @@ describe('hábito: estatística', () => {
     expect(compared.comparison?.previous).toMatchObject({ rate: 1 });
     expect(compared.comparison?.rateDelta).toBe(0);
 
-    // Janela de três anos é o teto (6.3).
     expect(() =>
       service.stats(ctx, habit.id, {
         from: addDays(today(), -LIMITS.habitStatsWindowDays - 1),
@@ -765,7 +698,6 @@ describe('hábito: estatística', () => {
 
   it('o recorde olha todo o histórico, não só os três anos (REV-4-19)', () => {
     const habit = createHabit({ startDay: addDays(today(), -5 * 365) });
-    // Uma sequência de quatro dias há ~4 anos: fora da janela de três anos da estatística.
     const oldRun = addDays(today(), -4 * 365);
     for (let offset = 0; offset < 4; offset += 1) {
       service.setLog(ctx, habit.id, addDays(oldRun, offset), 3);
@@ -776,16 +708,11 @@ describe('hábito: estatística', () => {
       to: today(),
       bucket: 'day',
     });
-    // A sequência atual é 0 (nada recente), mas o recorde continua sendo 4.
     expect(stats.streak).toEqual({ unit: 'day', current: 0, best: 4 });
-    // A janela pedida continua pequena: 30 dias de janela dão 31 pontos, não o histórico.
     expect(stats.series).toHaveLength(31);
   });
 
   it('traz as taxas de semana, mês e ano correntes pela regra única (2.5 e 5.1)', () => {
-    // Semana do usuário começando no domingo, meta de 3 dias por semana. Dois dias cumpridos
-    // até hoje: em `weekly` a taxa é Σ min(cumpridos, meta proporcional) ÷ Σ meta proporcional
-    // — a soma dos pontos diários da série daria outro número, porque a regra é por semana.
     const weekStart = addDays(today(), -weekdayOfDay(today()));
     const habit = createHabit({
       kind: 'check',
@@ -808,7 +735,6 @@ describe('hábito: estatística', () => {
     expect(stats.rates.week.done).toBe(2);
     expect(stats.rates.week.scheduled).toBe(Math.round(proportionalTarget));
     expect(stats.rates.week.rate).toBeCloseTo(2 / proportionalTarget, 10);
-    // Mês e ano correntes: o hábito começou nesta semana, então cobrem os mesmos dias.
     expect(stats.rates.month.from).toBe(`${today().slice(0, 7)}-01`);
     expect(stats.rates.month.to).toBe(today());
     expect(stats.rates.month.rate).toBeCloseTo(stats.rates.week.rate, 10);
@@ -823,8 +749,6 @@ describe('hábito: estatística', () => {
       service.setLog(ctx, habit.id, addDays(today(), -offset), 1);
     }
 
-    // Janela no passado: as taxas são as da semana, do mês e do ano daquele fim, sem olhar os
-    // dias posteriores (a tela pede `to = hoje`, onde elas são as correntes).
     const pastTo = addDays(today(), -2);
     const stats = service.stats(ctx, habit.id, {
       from: addDays(today(), -6),
@@ -846,7 +770,6 @@ describe('hábito: estatística', () => {
   it('balde diário de três anos monta o mapa uma vez (REV-4-08)', () => {
     const startDay = addDays(today(), -LIMITS.habitStatsWindowDays);
     const habit = createHabit({ startDay });
-    // Semeia direto na tabela: 1 096 registros são dados, não o caminho sob teste.
     const now = env.clock.now();
     const rows = Array.from({ length: LIMITS.habitStatsWindowDays + 1 }, (_, offset) => ({
       id: newId(),
@@ -867,9 +790,6 @@ describe('hábito: estatística', () => {
     const query = { from: startDay, to: today(), bucket: 'day' as const };
     expect(service.stats(ctx, habit.id, query).series).toHaveLength(1_096);
 
-    // Antes da correção, `completionRate` remontava o mapa em cada um dos 1 096 baldes:
-    // ~1,2 milhão de `set`. Agora o mapa é montado uma vez (~1 096). Contar as inserções é
-    // determinístico — cronometrar media a máquina, não o algoritmo (medido no bench de F3).
     const counter = vi.spyOn(Map.prototype, 'set');
     try {
       service.stats(ctx, habit.id, query);
@@ -879,10 +799,6 @@ describe('hábito: estatística', () => {
     }
   });
 });
-
-/* ------------------------------------------------------------------------------------------------
- * Provedor da agenda (I1 e 2.8)
- * ---------------------------------------------------------------------------------------------- */
 
 describe('hábitos no feed da agenda (I1)', () => {
   it('um item por hábito agendado, de dia inteiro, com valor, meta, unidade e cumprido', () => {
@@ -947,8 +863,6 @@ describe('hábitos no feed da agenda (I1)', () => {
     const from = startOf(today());
     const to = startOf(addDays(today(), 1));
     const titles = expandHabits(from, to).map((item) => item.title);
-    // Hoje: o weekly aparece todo dia, o de dias marcados só no dia dele, o arquivado some no
-    // dia seguinte ao arquivamento (o dia do arquivamento ainda é agendado, 2.4).
     expect(titles).toContain('Correr');
     expect(titles).toContain('Arquivado');
     expect(titles).not.toContain('Só quarta');
@@ -970,7 +884,6 @@ describe('hábitos no feed da agenda (I1)', () => {
       });
     }
     const items = expandHabits(startOf(today()), startOf(addDays(today(), 1)), 2);
-    // `limit + 1` é a sonda: o serviço corta e marca `truncated`.
     expect(items).toHaveLength(3);
   });
 });

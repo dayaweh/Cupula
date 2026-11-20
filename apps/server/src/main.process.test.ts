@@ -17,7 +17,6 @@ import { afterEach, describe, expect, it } from 'vitest';
  */
 
 const MAIN = path.join(import.meta.dirname, 'main.ts');
-/** O `main.ts` sobe sem stdin (`ignore`) e com as duas saídas em pipe. */
 type ServerProcess = ChildProcessByStdio<null, Readable, Readable>;
 const READY_LINE = 'Servidor no ar.';
 const BOOT_TIMEOUT_MS = 15_000;
@@ -43,7 +42,6 @@ function tempDataDir(): string {
   return dir;
 }
 
-/** Porta livre: o SO escolhe, o teste lê e fecha antes de entregar ao servidor. */
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const server = createServer();
@@ -69,7 +67,6 @@ interface Booted {
   readonly stderr: string;
 }
 
-/** Sobe `node apps/server/src/main.ts` e espera o anúncio de "no ar" ou o processo morrer. */
 async function boot(dataDir: string, port: number): Promise<Booted> {
   const child = spawn(process.execPath, [MAIN], {
     env: { ...process.env, CUPULA_PORT: String(port), CUPULA_DATA_DIR: dataDir },
@@ -108,7 +105,6 @@ async function boot(dataDir: string, port: number): Promise<Booted> {
   return { child, ready, stdout, stderr };
 }
 
-/** Encerra como o operador encerraria (SIGTERM) e espera o processo sair. */
 function stop(child: ServerProcess): Promise<void> {
   if (child.exitCode !== null || child.signalCode !== null) {
     return Promise.resolve();
@@ -134,14 +130,10 @@ describe('processo do servidor (QA-2-01)', () => {
     const port = await freePort();
     const server = await boot(dataDir, port);
 
-    // O `SyntaxError` do `rrule` morria no import, antes de qualquer linha de log: a saída
-    // padrão e a de erro entram na mensagem para o defeito nunca mais ficar invisível.
     expect(server.stderr).not.toContain('SyntaxError');
     expect(server.ready, `saída do servidor:\n${server.stdout}\n${server.stderr}`).toBe(true);
     expect(server.stdout).toContain('http://cupula.localhost:');
 
-    // O servidor está de fato atendendo: qualquer resposta HTTP abaixo de 500 prova que a
-    // porta está aberta (a recusa de host/CSRF também é resposta do app).
     const response = await fetch(`http://127.0.0.1:${String(port)}/api/v1/status`, {
       redirect: 'manual',
       signal: AbortSignal.timeout(5_000),

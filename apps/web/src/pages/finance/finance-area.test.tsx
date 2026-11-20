@@ -6,14 +6,6 @@ import { AppProviders } from '../../app.tsx';
 import { FakeApi } from '../../test/fake-api.ts';
 import { FinanceArea } from './finance-area.tsx';
 
-/*
- * Casca de Finanças (contrato da fase 5, seção 7.1).
- *
- * O que este teste protege: o cabeçalho da área com o sálvia (`data-area="finance"`), as sete
- * abas na ordem do contrato, o `aria-current` da aba aberta e o título do documento. As telas
- * filhas são marcadores; cada pista testa a sua.
- */
-
 function renderArea(path = '/financas') {
   const router = createMemoryRouter(
     [

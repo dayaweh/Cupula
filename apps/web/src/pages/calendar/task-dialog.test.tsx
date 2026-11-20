@@ -5,12 +5,6 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { TaskDialog, type TaskDialogProps, type TaskFormValues } from './task-dialog.tsx';
 
-/*
- * Diálogo de tarefa (seções 2.4, 2.8, 2.13 e 7.2–7.7): prazo com e sem hora, prioridade,
- * repetição, estimativa, tags, nota ligada, subtarefas e a barra do `409`. O componente
- * não chama API: o teste confere o que ele entrega em `onSubmit` e nos demais callbacks.
- */
-
 const TODAY = '2026-11-18';
 
 const TAG: Tag = {

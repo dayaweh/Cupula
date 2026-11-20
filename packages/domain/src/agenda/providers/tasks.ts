@@ -12,35 +12,17 @@ import type { DayBounds } from '../day-bounds.ts';
 import type { AgendaBudget, AgendaProvider, AgendaRange } from '../registry.ts';
 import { compareAgendaOccurrences } from '../registry.ts';
 
-/**
- * Provedor de tarefas do feed (contrato da fase 2, seções 2.4, 2.6, 2.7, 5.1 e 7.4).
- *
- * Só entra tarefa com data, aberta ou concluída: cancelada não é compromisso e subtarefa
- * se lê dentro do pai, então nenhuma das duas vira linha na grade. Tarefa com hora ocupa
- * um bloco curto (`estimate_minutes` ou 30 min); tarefa de dia inteiro ocupa o dia local.
- *
- * Tarefa com `due_date` corrompido (`2026-02-30` vindo de banco restaurado) é pulada com
- * `warn` e id, nunca derrubando o feed (SEG-2-02).
- */
-
 const MINUTE_MS = 60_000;
 
-/** Duração desenhada de uma tarefa com hora quando ela não tem estimativa. */
 const DEFAULT_TASK_DURATION_MINUTES = 30;
 
-/** Identidade visual da fonte: área de metas (7.4), na cor `orange` (2.3). */
 const TASK_PALETTE = 'orange' as const;
 
-/**
- * Linha da tarefa com o projeto juntado (fase 6, 2.7): a ocorrência usa a paleta do projeto
- * e leva nome e paleta no `meta`, sem consultar outra fonte.
- */
 type TaskWithProject = TaskRow & {
   readonly projectName: string | null;
   readonly projectPalette: CalendarPalette | null;
 };
 
-/** Margem da consulta por `due_key` em volta da janela, em dias. */
 const DUE_KEY_MARGIN_DAYS = 2;
 const DAY_MS = 24 * 60 * 60 * 1_000;
 
@@ -62,7 +44,6 @@ function toOccurrence(
     end = bounds.end;
     allDay = true;
   } else {
-    // A consulta já exige data; a guarda existe para o tipo e para dado inconsistente.
     return null;
   }
 
@@ -74,7 +55,6 @@ function toOccurrence(
   if (row.pageId !== null) {
     meta.pageId = row.pageId;
   }
-  // Tarefa com projeto veste a cor dele e leva o nome para o chip mostrar em texto (2.7).
   const projectPalette =
     row.projectId !== null && row.projectPalette !== null ? row.projectPalette : null;
   if (row.projectId !== null && row.projectName !== null && projectPalette !== null) {
@@ -114,15 +94,8 @@ export function createTasksProvider(core: Core): AgendaProvider {
       }
       const timeZone = userTimeZone(db, ctx.userId);
       const boundsOf = createDayBounds(timeZone);
-      // `range.to` é exclusivo: o último dia coberto é o dia anterior ao instante final.
       const firstDay = formatDay(range.from, timeZone);
       const lastDay = formatDay(range.to - 1, timeZone);
-      // `due_key` é o instante do prazo com hora ou a meia-noite UTC do dia inteiro, e o
-      // índice da ordem começa por ele. A margem absorve a diferença entre a meia-noite UTC
-      // e a local. Cada família busca só os itens da janela, já na ordem local (a de dia
-      // inteiro é monotônica na data) e com o teto da fonte; a linha restaurada com data
-      // impossível tem o sentinela e cai na terceira leitura, sendo pulada com `warn`
-      // (SEG-2-02) em vez de sumir em silêncio.
       const margin = DUE_KEY_MARGIN_DAYS * DAY_MS;
       const selectRows = () =>
         db
@@ -154,9 +127,6 @@ export function createTasksProvider(core: Core): AgendaProvider {
       const allDayRows = rowsOf(
         and(isNotNull(tasks.dueDate), gte(tasks.dueDate, firstDay), lte(tasks.dueDate, lastDay)),
       );
-      // A linha restaurada com data impossível tem o sentinela e é lida à parte; o
-      // `parent_id` fica no filtro, e não na consulta, porque com ele o plano escolhe o
-      // índice de pai e varre as tarefas do usuário inteiro para não achar nada.
       const corruptRows = selectRows()
         .where(
           and(
@@ -182,8 +152,6 @@ export function createTasksProvider(core: Core): AgendaProvider {
             result.push(occurrence);
           }
         } catch (error) {
-          // `due_date` inexistente (dado de banco restaurado) não derruba o feed: pula a
-          // linha e registra só o id (SEG-2-02).
           if (!(error instanceof ValidationError)) {
             throw error;
           }
@@ -198,7 +166,6 @@ export function createTasksProvider(core: Core): AgendaProvider {
           ...(skippedId === null ? {} : { taskId: skippedId }),
         });
       }
-      // A chave do banco não é o início local do dia inteiro: ordena de novo antes de cortar.
       result.sort(compareAgendaOccurrences);
       return result.slice(0, budget.limit + 1);
     },

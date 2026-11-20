@@ -23,26 +23,8 @@ import { ctxOf } from '../env.ts';
 import type { App, RouteDeps } from '../env.ts';
 import { errorResponse, jsonBody, jsonContent, OK } from '../http.ts';
 
-/**
- * Rotas HTTP de hábitos (contrato da fase 4, seções 4.2, 5.1 e 6).
- *
- * A ordem de registro é a do contrato: as rotas fixas (`/habits/today` e `/habits/order`)
- * vêm antes de `/habits/{id}`, senão `today` e `order` seriam lidas como identificador de
- * hábito.
- *
- * Nenhuma rota fala com o banco: leitura e escrita passam pelo `HabitsService`, que filtra
- * por usuário, confere `baseRevision` (409 com `details.currentRevision`), recusa dia
- * futuro e estado incoerente (400) e devolve `404` para id de outro usuário (6.2). O teto
- * de hábitos (100 ativos e 300 no total) responde `409` pelo serviço, com mensagem fechada
- * (6.3).
- *
- * O registro rápido é incremento no banco (`incrementLog`), nunca leitura seguida de
- * escrita na rota: dois toques em duas abas somam os dois (2.3).
- */
-
 const tags = ['habits'];
 
-/** `PUT` e `DELETE` de registro do dia: o dia vem no caminho, não em campo calculado. */
 const habitLogParamsSchema = z.strictObject({ id: idSchema, day: daySchema });
 
 const habitList = createRoute({
@@ -180,7 +162,6 @@ const habitDelete = createRoute({
   },
 });
 
-/** Registro das rotas de hábitos, na ordem do contrato (`/today` e `/order` antes de `{id}`). */
 export function registerHabitRoutes(app: App, { vault }: RouteDeps): void {
   app.openapi(habitList, (c) =>
     c.json(vault.services.habits.list(ctxOf(c, vault), c.req.valid('query')), 200),
@@ -188,11 +169,9 @@ export function registerHabitRoutes(app: App, { vault }: RouteDeps): void {
   app.openapi(habitCreate, (c) =>
     c.json(vault.services.habits.create(ctxOf(c, vault), c.req.valid('json')), 201),
   );
-  // `/habits/today` antes de `/habits/{id}`: `today` não é um id.
   app.openapi(habitToday, (c) =>
     c.json(vault.services.habits.today(ctxOf(c, vault), c.req.valid('query').day), 200),
   );
-  // `/habits/order` antes de `/habits/{id}` pelo mesmo motivo.
   app.openapi(habitOrder, (c) =>
     c.json(vault.services.habits.reorder(ctxOf(c, vault), c.req.valid('json').ids), 200),
   );

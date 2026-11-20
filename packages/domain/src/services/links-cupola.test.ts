@@ -10,12 +10,6 @@ import { cleanup, openVault, rawHandle } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
 import type { Services } from './index.ts';
 
-/**
- * SEG-6-02 (fase 6, seções 4.5, 6.3 e 6.7): `/links` genérico passa pelo papel da página.
- * `viewer` dono dos dados não cria nem apaga vínculo de nota, membro removido recebe 404 na
- * listagem e na exclusão, e o `editor` que não é dono dos dados vincula a nota.
- */
-
 let env: OpenVault;
 let handle: DatabaseHandle;
 let services: Services;
@@ -109,7 +103,6 @@ describe('/links de nota de cúpula segue o papel (SEG-6-02)', () => {
     const note = createCupolaNote(dataOwnerCtx, 'Nota da reforma');
     const other = createCupolaNote(peerCtx, 'Nota do jardim');
 
-    // O editor que não é dono dos dados cria o vínculo; a linha fica no dono dos dados da origem.
     const created = services.links.create(peerCtx, {
       sourceType: 'page',
       sourceId: note,
@@ -126,7 +119,6 @@ describe('/links de nota de cúpula segue o papel (SEG-6-02)', () => {
       services.links.list(peerCtx, { entityType: 'page', entityId: note, limit: 20 }).items,
     ).toHaveLength(1);
 
-    // O dono dos dados rebaixado a viewer lê, mas não cria nem apaga vínculo.
     handle.db
       .update(cupolaMembers)
       .set({ role: 'viewer' })
@@ -148,7 +140,6 @@ describe('/links de nota de cúpula segue o papel (SEG-6-02)', () => {
       services.links.delete(dataOwnerCtx, created.id);
     }).toThrow(ForbiddenError);
 
-    // Membro removido perde a listagem e a exclusão do vínculo: 404.
     handle.db
       .update(cupolaMembers)
       .set({ deletedAt: env.clock.now() })

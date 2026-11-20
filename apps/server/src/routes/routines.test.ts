@@ -14,20 +14,10 @@ import {
 } from '../test-helpers.ts';
 import type { Signed } from '../test-helpers.ts';
 
-/**
- * Testes HTTP das rotas de rotinas (contrato da fase 2, seções 4.5, 5.4, 6.4 e 9.3 C2).
- *
- * Cobre o que só a rota prova: `/routines/today` (com e sem `date`), a lista curta com passos,
- * `PUT .../steps` na ordem final, a marcação idempotente por passo e dia, o `409` com
- * `details.currentRevision` e os erros específicos — passo de outra rotina e dia fora do
- * intervalo de ±1 ano (4.5).
- */
-
 afterEach(cleanup);
 
 const MISSING_ID = '01234567-89ab-7def-8123-456789abcdef';
 const TIME_ZONE = 'America/Sao_Paulo';
-/** Rotina de todos os dias: aparece em qualquer dia que o teste pedir. */
 const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
 
 function today(): string {
@@ -67,10 +57,6 @@ interface ForeignRoutine {
   readonly pageId: string;
 }
 
-/**
- * Rotina de outro usuário (S6), no padrão de `files.test.ts`: outro cofre cria a rotina com
- * um passo e uma nota, e é fechado. Daqui são ids válidos que não existem nesta conta.
- */
 async function foreignRoutine(): Promise<ForeignRoutine> {
   const other = createHarness();
   const grant = await other.vault.setup(PASSWORD);
@@ -138,7 +124,6 @@ describe('rotinas: CRUD, passos e revisão', () => {
       ['Alongar', 1],
     ]);
 
-    // Revisão velha não grava nada (2.8).
     const stale = await call(signed.app, `${API}/routines/${id}`, {
       method: 'PATCH',
       cookie: signed.cookie,
@@ -193,7 +178,6 @@ describe('rotinas: CRUD, passos e revisão', () => {
 
     const routine = await createRoutine(signed);
     const id = text(routine.id);
-    // Lista de passos com id repetido é recusada pelo contrato.
     expect(
       (
         await call(signed.app, `${API}/routines/${id}/steps`, {
@@ -209,7 +193,6 @@ describe('rotinas: CRUD, passos e revisão', () => {
         })
       ).status,
     ).toBe(400);
-    // Revisão é obrigatória em toda escrita (2.8).
     expect(
       (
         await call(signed.app, `${API}/routines/${id}`, {
@@ -261,7 +244,6 @@ describe('rotinas: o dia e as marcações', () => {
     });
     expect(listOf(items[0]?.steps).map((step) => step.checked)).toEqual([false, false]);
 
-    // Sem `date`, a rota usa hoje no fuso do usuário e encontra a mesma rotina.
     const implicit = await readJson(
       await call(signed.app, `${API}/routines/today`, { cookie: signed.cookie }),
     );
@@ -277,7 +259,6 @@ describe('rotinas: o dia e as marcações', () => {
     expect(status).toMatchObject({ routineId: id, day, total: 2, checked: 1, done: false });
     expect(listOf(status.steps)[0]?.checkedAt).toBeTypeOf('number');
 
-    // Marcar de novo o mesmo passo no mesmo dia não cria outra marcação.
     const again = await readJson(
       await call(signed.app, `${API}/routines/${id}/check`, {
         method: 'POST',
@@ -338,7 +319,6 @@ describe('rotinas: o dia e as marcações', () => {
         .status,
     ).toBe(400);
 
-    // Passo de outra rotina do mesmo usuário é 404 (6.6).
     const other = await routineWithSteps(signed);
     const [foreign] = other.stepIds.map(text);
     if (foreign === undefined) {
@@ -403,13 +383,11 @@ describe('S6: rotina e nota de outro usuário dão 404', () => {
       ).status,
     ).toBe(404);
 
-    // A lista é do usuário da sessão: a rotina alheia não aparece.
     expect(
       (await readItems(await call(signed.app, `${API}/routines`, { cookie: signed.cookie })))
         .length,
     ).toBe(0);
 
-    // Passo alheio numa rotina própria também é 404 (6.6).
     const created = await createRoutine(signed, { title: 'Minha rotina' });
     const ownId = text(created.id);
     const steps = await call(signed.app, `${API}/routines/${ownId}/steps`, {
@@ -428,7 +406,6 @@ describe('S6: rotina e nota de outro usuário dão 404', () => {
       ).status,
     ).toBe(404);
 
-    // `pageId` alheio é conferido como "do usuário e vivo" na criação e na alteração.
     expect(
       (
         await call(signed.app, `${API}/routines`, {

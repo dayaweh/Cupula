@@ -10,15 +10,6 @@ import { dateKeyOf } from '../calendar/task-dialog.tsx';
 import { todayKey } from '../calendar/task-item.tsx';
 import { GoalDetailPage } from './goal-detail-page.tsx';
 
-/*
- * Detalhe da meta (contrato da fase 4, seções 2.6, 4.1, 4.3, 7.1 e 7.5) contra a fake-api:
- * gráfico real × ideal com a tabela equivalente, check-in mudando o percentual, marcos
- * mudando o progresso, concluir/reabrir e o aviso de hábito removido com a conversão.
- *
- * QA-4-01: marco e check-in devolvem a **meta inteira**; é ela que atualiza a tela, sem
- * aviso de erro e sem recarregar a página.
- */
-
 const DAY = 86_400_000;
 const TODAY = todayKey(Date.now());
 
@@ -152,7 +143,6 @@ describe('detalhe da meta', () => {
     await user.click(screen.getByRole('button', { name: 'Adicionar' }));
     expect((await screen.findAllByText('1 de 3 marcos')).length).toBeGreaterThan(0);
     expect(api.callsTo('POST', `/goals/${goal.id}/milestones`)).toHaveLength(1);
-    // QA-4-01: a escrita devolve a meta inteira; nada de aviso de falha depois do 200.
     expect(screen.queryByText('Não deu para salvar o marco')).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'Mover Imprimir para cima' }));
@@ -206,12 +196,10 @@ describe('detalhe da meta', () => {
       await screen.findByRole('heading', { level: 1, name: 'Reserva de emergência' }),
     ).toBeVisible();
     expect(screen.getByText('25%')).toBeVisible();
-    // Valores em moeda pelo `formatCurrency`, não "2500 R$".
     expect(screen.getByText('R$ 2.500,00 de R$ 10.000,00')).toBeVisible();
     expect(screen.getByRole('heading', { name: 'Contas da meta' })).toBeVisible();
     expect(await screen.findByText('Poupança · R$ 2.500,00')).toBeVisible();
 
-    // O depósito entra pelas Finanças, que invalida `['goals']` (I3); a meta relê o saldo.
     api.addFinanceTransaction('Depósito', {
       kind: 'income',
       amountCents: 350_000,
@@ -246,9 +234,7 @@ describe('detalhe da meta', () => {
 
     expect(await screen.findByRole('alert', { name: 'Conta removida ou arquivada' })).toBeVisible();
     expect(await screen.findByText('· Arquivada')).toBeVisible();
-    // Dois caminhos para Contas: o do aviso e o do cartão das contas ligadas.
     expect(screen.getAllByRole('link', { name: 'Abrir Contas' }).length).toBeGreaterThan(0);
-    // A conta arquivada continua listada: o vínculo e o aviso não somem (2.7).
     expect(screen.getByText('Conta antiga')).toBeVisible();
   });
 
@@ -268,7 +254,6 @@ describe('detalhe da meta', () => {
       targetValue: 10_000,
       startDay: TODAY,
     });
-    // A conta some do servidor; a meta continua com o vínculo e mostra o aviso (2.7).
     api.install();
     await fetch(`/api/v1/finance/accounts/${temporary.id}`, {
       method: 'DELETE',
@@ -279,7 +264,6 @@ describe('detalhe da meta', () => {
     expect(await screen.findByRole('alert', { name: 'Conta removida ou arquivada' })).toBeVisible();
     expect(await screen.findByText('Conta removida')).toBeVisible();
     expect(screen.queryByText('Conta temporária')).toBeNull();
-    // O saldo das contas vivas continua somando (a apagada fica fora, 2.7).
     expect(screen.getByText('R$ 1.000,00 de R$ 10.000,00')).toBeVisible();
   });
 
@@ -302,7 +286,6 @@ describe('detalhe da meta', () => {
       startDay: TODAY,
       dueDay: shiftDay(TODAY, 30),
     });
-    // O hábito some do servidor; a meta continua e a tela oferece a conversão (4.3).
     api.install();
     await fetch(`/api/v1/habits/${habit.id}`, {
       method: 'DELETE',

@@ -2,7 +2,6 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 import { expectHome, signIn } from './helpers.ts';
 
-/** Contorno de foco do elemento ativo (o CSS global usa 2px sólido em `:focus-visible`). */
 async function activeOutline(page: Page): Promise<{
   width: string;
   style: string;
@@ -20,7 +19,6 @@ test.describe('acessibilidade básica', () => {
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Que bom ver você' })).toBeVisible();
 
-    // O campo de senha recebe o foco ao abrir.
     await expect(page.getByLabel('Senha mestra')).toBeFocused();
 
     await page.keyboard.press('Tab');
@@ -39,7 +37,6 @@ test.describe('acessibilidade básica', () => {
     await page.goto('/');
     await expectHome(page);
 
-    // Nada focado: o primeiro Tab é o "Pular para o conteúdo", que aparece ao receber foco.
     await page.evaluate(() => {
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     });
@@ -60,12 +57,10 @@ test.describe('acessibilidade básica', () => {
       focusVisible: true,
       outlineWidth: '2px',
     });
-    // O link sai de cima da tela e desliza para dentro ao receber foco.
     await expect
       .poll(async () => (await skip.boundingBox())?.y ?? -1, { timeout: 5_000 })
       .toBeGreaterThanOrEqual(0);
 
-    // Próximos controles também mostram contorno de foco.
     await page.keyboard.press('Tab');
     const next = await page.evaluate(() => {
       const element = document.activeElement;
@@ -78,7 +73,6 @@ test.describe('acessibilidade básica', () => {
     expect(next.label).not.toBe('');
     expect(next.outlineWidth).not.toBe('0px');
 
-    // Trocar de tela pela paleta leva o foco para o conteúdo novo.
     await page.keyboard.press('Control+k');
     const palette = page.getByRole('dialog', { name: 'Paleta de comandos' });
     await expect(palette).toBeVisible();

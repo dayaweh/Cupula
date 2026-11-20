@@ -27,22 +27,6 @@ import {
 import { Link } from 'react-router';
 import { useTask } from '../../api/agenda-hooks.ts';
 
-/**
- * Linha de uma tarefa nas quatro listas (contrato da fase 2, seções 2.4, 2.8, 2.13 e
- * 7.2–7.7).
- *
- * A prioridade nunca é só cor: cada badge leva o nome da prioridade ao lado do token de
- * cor, então quem não distingue os matizes continua lendo "Alta", "Média" ou "Baixa"
- * (7.4). O título é o próprio botão que abre o formulário, a caixa de marcar conclui ou
- * reabre, e o menu dá o caminho de teclado para mover e excluir — arrastar nunca é o
- * único caminho (7.6).
- *
- * Tags e subtarefas só existem no detalhe da tarefa (o resumo das listas não as traz).
- * O detalhe chega por item, uma consulta curta que o React Query compartilha e mantém em
- * cache; o contrato não tem rota de detalhe em lote e inventar uma seria contrato novo.
- */
-
-/** Rótulo de cada prioridade — sempre visível junto da cor. */
 export const PRIORITY_LABEL_KEY = {
   none: 'calendar.tasks.priority.none',
   low: 'calendar.tasks.priority.low',
@@ -50,7 +34,6 @@ export const PRIORITY_LABEL_KEY = {
   high: 'calendar.tasks.priority.high',
 } as const;
 
-/** Cor da prioridade nos tokens do design system (nunca `#RRGGBB`, 2.3). */
 export const PRIORITY_TONE = {
   none: 'neutral',
   low: 'info',
@@ -60,7 +43,6 @@ export const PRIORITY_TONE = {
 
 const DAY_KEY = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-/** Meio-dia UTC do dia `AAAA-MM-DD`: formatar em São Paulo nunca cai no dia anterior. */
 export function dayNoon(day: string): number {
   const match = DAY_KEY.exec(day);
   if (match === null) return Date.now();
@@ -68,7 +50,6 @@ export function dayNoon(day: string): number {
   return Date.UTC(Number(year), Number(month) - 1, Number(date), 12);
 }
 
-/** O dia de hoje (`AAAA-MM-DD`) no fuso do app, para comparar prazos sem hora. */
 export function todayKey(now: number): string {
   const { year, month, day } = zonedParts(now);
   const yearText = String(year).padStart(4, '0');
@@ -77,7 +58,6 @@ export function todayKey(now: number): string {
   return `${yearText}-${monthText}-${dayText}`;
 }
 
-/** Prazo escrito para a pessoa: `hoje, 18:00` ou `sexta-feira`. */
 export function taskDueLabel(task: TaskSummary, t: Translate): string | null {
   if (task.dueAt !== null) {
     return t('calendar.tasks.item.dueAt', {
@@ -89,7 +69,6 @@ export function taskDueLabel(task: TaskSummary, t: Translate): string | null {
   return null;
 }
 
-/** Atrasada é prazo anterior a agora — a lista do servidor já filtra, o item só pinta. */
 export function isTaskOverdue(task: TaskSummary, now: number): boolean {
   if (task.status === 'done') return false;
   if (task.dueAt !== null) return task.dueAt < now;
@@ -99,7 +78,6 @@ export function isTaskOverdue(task: TaskSummary, now: number): boolean {
 
 export interface TaskItemProps {
   readonly task: TaskSummary;
-  /** Nomes das tags por id (`GET /tags`), para o badge não mostrar id. */
   readonly tagNames: ReadonlyMap<string, string>;
   readonly now: number;
   readonly busy: boolean;
@@ -112,7 +90,6 @@ export interface TaskItemProps {
   readonly onMoveDown: (task: TaskSummary) => void;
 }
 
-/** Até três tags no item; o resto vira "+N" para a linha não estourar em 360 px (7.7). */
 const VISIBLE_TAGS = 3;
 
 export function TaskItem({
@@ -319,5 +296,4 @@ export function TaskItem({
   );
 }
 
-/** Tipos de prioridade na ordem em que aparecem nos seletores. */
 export const PRIORITIES: readonly TaskPriority[] = ['none', 'low', 'medium', 'high'];

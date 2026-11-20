@@ -7,57 +7,20 @@ import { daysInMonth, dayOfMonth, endOfMonth, monthOfDay } from './months.ts';
 import { defaultRecurrenceLimits, expandSeries, nextAfter } from '../recurrence.ts';
 import type { RecurrenceLimits, SeriesException, SeriesInput } from '../recurrence.ts';
 
-/**
- * Recorrências financeiras e assinaturas (contrato da fase 5, seção 2.5).
- *
- * Módulo **puro**: nada de banco nem relógio. A regra é a gramática da fase 2, restrita a
- * `WEEKLY`, `MONTHLY` e `YEARLY`, e a expansão é a de `recurrence.ts` (`expandSeries` e
- * `nextAfter`), usada sem alteração. Aqui ficam só a tradução do modelo de Finanças para a
- * série de dia inteiro e as regras que o contrato acrescenta:
- *
- * - a ocorrência é um **dia local**, não um instante: a série nasce de meia-noite local do
- *   `startDay` (dia inteiro, como os hábitos);
- * - `BYMONTHDAY` cai no **último dia do mês** quando o dia pedido não existe. O `rrule` puro
- *   pula os meses sem o dia 31 (e fevereiro sem o 29 ou o 30); por isso a regra recebe o token
- *   `-1` (último dia) e o expansor descarta esse token nos meses que têm o dia pedido, por
- *   `keepsMonthDay`. Sem `BYMONTHDAY`, o dia vem do início — `MONTHLY` começando no dia 30
- *   também cai no dia 28 de fevereiro, e `YEARLY` em 29 de fevereiro no dia 28 do ano comum.
- *   Nada além desses dias muda de comportamento, e a série semanal sai intacta;
- * - exceções são os **dias pulados** (2.5): viram ocorrências canceladas para o expansor;
- * - pausa: `pausedFrom` é o dia local em que a recorrência foi pausada (o serviço resolve o
- *   instante de `paused_at` no fuso). Ocorrência **depois** desse dia não aparece; a do
- *   próprio dia fica, porque pode já ter sido materializada;
- * - fim: `endDay` recorta a série além do que a regra diz.
- *
- * Custos de assinatura (2.5): anual = semanal × 52 ÷ intervalo, mensal × 12 ÷ intervalo,
- * anual ÷ intervalo; mensal equivalente = semanal × 52 ÷ (12 × intervalo), mensal ÷
- * intervalo, anual ÷ (12 × intervalo). Cada um é arredondado meio para cima uma vez só, no
- * último passo, por `divideCents`.
- */
-
-/** Modelo da recorrência como o módulo puro precisa vê-la (2.5). */
 export interface FinanceRecurrenceSeries {
-  /** Regra da fase 2, restrita a `WEEKLY`, `MONTHLY` e `YEARLY`. */
   readonly rrule: string;
-  /** Primeiro dia da série (`AAAA-MM-DD`). */
   readonly startDay: string;
-  /** Último dia da série, ou nulo enquanto não tiver fim. */
   readonly endDay: string | null;
-  /** Dias pulados (exceções), no máximo 500 (3.1). */
   readonly exceptions?: readonly string[];
-  /** Dia local da pausa, ou nulo quando ativa. */
   readonly pausedFrom?: string | null;
-  /** Fuso do usuário; a série é de dia inteiro e não muda de dia com o fuso. */
   readonly timeZone: string;
 }
 
-/** Custo equivalente de uma assinatura, em centavos (2.5). */
 export interface RecurrenceCost {
   readonly monthlyCents: number;
   readonly annualCents: number;
 }
 
-/** Aviso de vencimento: o dia do aviso e o dia da ocorrência (2.5). */
 export interface ReminderDay {
   readonly remindDay: string;
   readonly occurrenceDay: string;
@@ -66,23 +29,16 @@ export interface ReminderDay {
 const BYMONTHDAY_PREFIX = 'BYMONTHDAY=';
 const BYMONTH_PREFIX = 'BYMONTH=';
 const LAST_DAY_TOKEN = -1;
-/** Teto de itens de `BYMONTHDAY` da gramática da fase 2 (`parseRruleGrammar`). */
 const MAX_BYMONTHDAY_ITEMS = 31;
 const MAX_EXCEPTIONS = 500;
 const MAX_REMIND_DAYS = 30;
 const NEXT_ATTEMPTS = 64;
 
-/**
- * Dias de vencimento que a regra pede no mês, para a regra do último dia (2.5). `days` são
- * os positivos (`1`..`31`) e `fromEnd` os que já contam do fim (`-1` = último dia); um dia de
- * `days` que o mês não tem cai no último dia dele — fevereiro para 29, 30 e 31, abril para 31.
- */
 interface MonthDayRule {
   readonly days: readonly number[];
   readonly fromEnd: readonly number[];
 }
 
-/** Regra pronta para o expansor, com o filtro do fim do mês quando ele faz diferença. */
 interface NormalizedRule {
   readonly rrule: string;
   readonly monthDays: MonthDayRule | null;
@@ -92,7 +48,6 @@ function invalidSeries(): ValidationError {
   return new ValidationError('Recorrência inválida.');
 }
 
-/** Regra interpretada pela gramática compartilhada; só as três frequências de Finanças. */
 function ruleParts(rrule: string): RruleParts {
   const parsed = parseRruleGrammar(rrule, {
     maxLength: LIMITS.rrule,
@@ -142,7 +97,6 @@ function normalizeRule(parts: RruleParts, rrule: string, startDay: string): Norm
   const days = requested.filter((day) => day > 0);
   const fromEnd = requested.filter((day) => day < 0);
   if (!days.some((day) => day > 28) || requested.length >= MAX_BYMONTHDAY_ITEMS) {
-    // Todo dia pedido existe em todo mês (ou o dia já é relativo ao fim): nada a filtrar.
     return { rrule, monthDays: null };
   }
 
@@ -159,7 +113,6 @@ function normalizeRule(parts: RruleParts, rrule: string, startDay: string): Norm
   return { rrule: normalized.join(';'), monthDays: { days, fromEnd } };
 }
 
-/** O dia pertence ao mês pedido pela regra? (o do fim do mês só quando o pedido não existe) */
 function keepsMonthDay(day: string, rule: MonthDayRule | null): boolean {
   if (rule === null) {
     return true;
@@ -234,12 +187,10 @@ function isVisible(day: string, series: FinanceRecurrenceSeries): boolean {
   return pausedFrom === null || day <= pausedFrom;
 }
 
-/** Menor dos dias, para recortar a janela pelo `endDay` e pela pausa. */
 function earliest(left: string, right: string): string {
   return left <= right ? left : right;
 }
 
-/** Último dia que a série pode mostrar até `to` (fim declarado e pausa recortam a busca). */
 function lastVisibleDay(series: FinanceRecurrenceSeries, to: string): string {
   let last = to;
   if (series.endDay !== null) {
@@ -252,17 +203,6 @@ function lastVisibleDay(series: FinanceRecurrenceSeries, to: string): string {
   return last;
 }
 
-/**
- * Ocorrências da recorrência no intervalo fechado `[from, to]`, em ordem crescente e já sem
- * exceções, pausa nem dias depois de `endDay` (2.5). O teto de 400 ocorrências por série é o
- * do motor da fase 2; quem precisa de mais divide a janela.
- *
- * Quando a regra do último dia está ativa (2.5), o expansor gera um candidato extra por mês e
- * o teto dele conta **candidatos**, não ocorrências: uma série mensal de 20 anos devolveria
- * menos que o teto e o serviço perderia os dias do fim da janela (a materialização usa
- * `days.length === probe` para saber se há mais). Por isso a janela anda **mês a mês** nesse
- * caminho; cada mês tem poucos candidatos, o teto é respeitado e nenhuma ocorrência se perde.
- */
 export function occurrences(
   series: FinanceRecurrenceSeries,
   from: string,
@@ -303,7 +243,6 @@ export function occurrences(
       if (day < chunkFrom || day > chunkTo || seen.has(day) || !isVisible(day, series)) {
         continue;
       }
-      // O token de último dia só vale para o mês que não tem o dia pedido (2.5).
       if (!keepsMonthDay(day, normalized.monthDays)) {
         continue;
       }
@@ -322,15 +261,9 @@ export function occurrences(
     expand(cursor, chunkEnd);
     cursor = addDays(chunkEnd, 1);
   }
-  // O mês pode trazer mais de uma ocorrência (vários `BYMONTHDAY`): o teto vale na saída.
   return days.slice(0, cap);
 }
 
-/**
- * Próxima ocorrência **depois** de `afterDay`, ou nula quando a série terminou, está pausada
- * ou não há próxima dentro do horizonte do motor (2.5). As exceções já são aplicadas por
- * `nextAfter`; a pausa e o fim são recortados aqui.
- */
 export function nextOccurrence(series: FinanceRecurrenceSeries, afterDay: string): string | null {
   assertSeries(series);
   parseDay(afterDay);
@@ -351,9 +284,6 @@ export function nextOccurrence(series: FinanceRecurrenceSeries, afterDay: string
     if (!isVisible(day, series)) {
       return null;
     }
-    // `nextAfter` já aplica as exceções; a conferência fica como defesa para o dia vir de
-    // uma sobreposição de série, que Finanças não usa. O último dia de um mês que tem o dia
-    // pedido é o token sintético da regra (2.5) e também é pulado.
     if (!(series.exceptions ?? []).includes(day) && keepsMonthDay(day, normalized.monthDays)) {
       return day;
     }
@@ -362,10 +292,6 @@ export function nextOccurrence(series: FinanceRecurrenceSeries, afterDay: string
   return null;
 }
 
-/**
- * Custo mensal equivalente e anual da recorrência (2.5), com uma única divisão arredondada
- * por valor. A regra precisa ser semanal, mensal ou anual; o intervalo multiplica o divisor.
- */
 export function recurrenceCost(amountCents: number, rrule: string): RecurrenceCost {
   if (!Number.isSafeInteger(amountCents) || amountCents <= 0 || amountCents > MONEY_MAX_CENTS) {
     throw new ValidationError('Valor da recorrência inválido.');
@@ -389,11 +315,6 @@ export function recurrenceCost(amountCents: number, rrule: string): RecurrenceCo
   };
 }
 
-/**
- * Dias de aviso da janela `[from, to]` (2.5): para cada ocorrência cujo aviso
- * (`occurrenceDay − remindDaysBefore`) cai na janela, devolve o par. `remindDaysBefore` vai
- * de 0 a 30, o mesmo limite do contrato.
- */
 export function reminderDays(
   series: FinanceRecurrenceSeries,
   from: string,
@@ -414,8 +335,6 @@ export function reminderDays(
   if (to < from) {
     throw new ValidationError('O fim da janela precisa ser no mesmo dia do início ou depois.');
   }
-  // O aviso de uma ocorrência em `day` cai em `day − N`; para caber em `[from, to]`, a
-  // ocorrência precisa estar em `[from + N, to + N]`.
   const occurrenceFrom = addDays(from, remindDaysBefore);
   const occurrenceTo = addDays(to, remindDaysBefore);
   const reminders: ReminderDay[] = [];

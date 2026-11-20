@@ -43,18 +43,6 @@ import { TransactionForm } from './transaction-form.tsx';
 import { TransactionRow } from './transaction-row.tsx';
 import { TransactionScopeDialog } from './transaction-scope-dialog.tsx';
 
-/**
- * Lista de lançamentos (contrato da fase 5, seções 2.3, 2.4, 7.1 e 7.2).
- *
- * Filtros por período, conta, categoria, tag, situação, tipo e busca; página por cursor com
- * "carregar mais"; totais de receita, despesa e saldo do que está carregado (a rota não devolve
- * agregado, e a tela avisa quando ainda há páginas). Cada linha tem valor com sinal **e** ícone
- * e o tipo escrito, previsto com "Confirmar", parcela `3/10` e fatura do cartão.
- *
- * O lançamento rápido abre pela tecla `N` ou pelo botão; parcela edita e apaga com escopo
- * "só esta" ou "esta e as próximas", e toda exclusão oferece desfazer no aviso padrão (I8).
- */
-
 type EditorState =
   { readonly mode: 'create' } | { readonly mode: 'edit'; readonly transaction: FinanceTransaction };
 
@@ -87,11 +75,6 @@ function initialFilters(today: string): FiltersState {
   };
 }
 
-/**
- * Filtros vindos da URL (fase 5, 7.1): o resultado da busca, o link da importação
- * (`?accountId=`) e o comando "Novo lançamento" (`?novo=1`) chegam por aqui. Só entra o que
- * é um valor válido; o resto é ignorado, para uma URL adulterada não quebrar a lista.
- */
 function filtersFromSearch(search: URLSearchParams, today: string): FiltersState {
   const base = initialFilters(today);
   const day = (key: 'from' | 'to'): string => {
@@ -141,11 +124,6 @@ function toQuery(filters: FiltersState): FinanceTransactionFilters {
   };
 }
 
-/**
- * A tela lê a URL uma vez por endereço: mudar a query remonta a visão com os filtros novos,
- * sem efeito de sincronização. É o que faz o link da busca, o da importação e o comando
- * "Novo lançamento" funcionarem como navegação comum.
- */
 export function FinanceTransactionsPage() {
   const [searchParams] = useSearchParams();
   const today = useTodayKey();
@@ -163,9 +141,7 @@ export function FinanceTransactionsPage() {
 
 interface FinanceTransactionsViewProps {
   readonly initial: FiltersState;
-  /** Lançamento que o link da busca quer ver em foco; `null` sem foco. */
   readonly focusedId: string | null;
-  /** `?novo=1`: abre o formulário rápido ao entrar. */
   readonly openNew: boolean;
 }
 
@@ -192,13 +168,10 @@ function FinanceTransactionsView({ initial, focusedId, openNew }: FinanceTransac
   const clear = useClearFinanceTransaction();
   const remove = useDeleteFinanceTransaction();
 
-  // O detalhe do lançamento em foco é derivado da consulta: nada de efeito para abrir o
-  // formulário, e fechá-lo só marca que o dono já viu.
   const focusTarget = focusedId !== null && !focusDismissed ? (focus.data ?? null) : null;
   const shownEditor =
     editor ?? (focusTarget === null ? null : { mode: 'edit' as const, transaction: focusTarget });
 
-  // A busca espera a digitação parar; os outros filtros aplicam na hora.
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setFilters((current) => (current.q === searchText ? current : { ...current, q: searchText }));
@@ -210,7 +183,6 @@ function FinanceTransactionsView({ initial, focusedId, openNew }: FinanceTransac
 
   const anyDialogOpen = shownEditor !== null || deleting !== null || scopeTarget !== null;
 
-  // Atalho `N`: "Novo lançamento" na tela, sem atrapalhar quem digita num campo (7.2).
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key.toLowerCase() !== 'n') return;
@@ -233,7 +205,6 @@ function FinanceTransactionsView({ initial, focusedId, openNew }: FinanceTransac
   }, [anyDialogOpen]);
 
   const items = (transactions.data?.pages ?? []).flatMap((page) => page.items);
-  // Totais do filtro inteiro, agregados no servidor (7.1); a tela não soma páginas.
   const totals = transactions.data?.pages[0]?.totals ?? {
     incomeCents: 0,
     expenseCents: 0,

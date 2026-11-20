@@ -3,32 +3,21 @@ import { drizzle } from 'drizzle-orm/better-sqlite3';
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import * as schema from './schema/index.ts';
 
-// `better-sqlite3` aqui é um alias de `better-sqlite3-multiple-ciphers` (ver `package.json`):
-// mesma API, com suporte a cifra. Os tipos vêm de `@types/better-sqlite3`.
 export type SqliteDatabase = Database.Database;
 export type CupulaDatabase = BetterSQLite3Database<typeof schema>;
 
 export interface DatabaseHandle {
-  /** Acesso tipado pelo Drizzle. */
   db: CupulaDatabase;
-  /** Conexão bruta, para FTS5, pragmas e backup. */
   sqlite: SqliteDatabase;
   close(): void;
 }
 
 export interface OpenDatabaseOptions {
-  /** Caminho do arquivo. `':memory:'` só com `allowUnencryptedMemory: true`. */
   path: string;
-  /** Chave bruta de 32 bytes (subchave `cupula/db/v1`). */
   key: Buffer;
-  /**
-   * Banco em memória não é cifrado. Só é aceito com esta opção explícita, para que
-   * `':memory:'` não vire caminho de produção por engano. Uso previsto: testes.
-   */
   allowUnencryptedMemory?: boolean;
 }
 
-/** `':memory:'` pedido sem a opção explícita `allowUnencryptedMemory: true`. */
 export class UnencryptedMemoryDatabaseError extends Error {
   constructor() {
     super(
@@ -40,7 +29,6 @@ export class UnencryptedMemoryDatabaseError extends Error {
 
 export type DatabaseKeyErrorReason = 'format' | 'mismatch';
 
-/** Chave recusada. A mensagem nunca contém a chave. */
 export class DatabaseKeyError extends Error {
   readonly reason: DatabaseKeyErrorReason;
 
@@ -65,8 +53,6 @@ function keyToHex(key: Buffer): string {
     throw new DatabaseKeyError('format');
   }
   const hex = key.toString('hex');
-  // Segunda barreira: o hexadecimal é interpolado no pragma logo abaixo, então só
-  // seguem adiante exatamente 64 dígitos hexadecimais.
   if (!KEY_HEX_PATTERN.test(hex)) {
     throw new DatabaseKeyError('format');
   }
@@ -77,10 +63,6 @@ function hasErrorCode(error: unknown, code: string): boolean {
   return error instanceof Error && 'code' in error && error.code === code;
 }
 
-/**
- * Abre a conexão bruta, aplica a chave e confere com uma leitura.
- * Usada tanto pela abertura normal quanto pela verificação de cópias.
- */
 export function openRawDatabase(
   path: string,
   key: Buffer,
@@ -111,7 +93,6 @@ export function openRawDatabase(
   } catch (error) {
     sqlite.close();
     if (hasErrorCode(error, 'SQLITE_NOTADB')) {
-      // Erro novo, sem `cause`, para não carregar nada da tentativa adiante.
       throw new DatabaseKeyError('mismatch');
     }
     throw error;

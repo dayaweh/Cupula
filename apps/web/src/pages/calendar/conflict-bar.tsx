@@ -3,23 +3,10 @@ import { useT } from '@cupula/i18n/react';
 import { Button } from '@cupula/ui';
 import { TriangleAlert } from 'lucide-react';
 
-/**
- * Barra do conflito de revisão do evento (contrato da fase 2, seções 2.8, 7.2 e 7.5).
- *
- * Aparece quando o `PATCH` do evento responde `409`: outra aba salvou primeiro. Aqui
- * existem só duas saídas — "manter a minha" (reenvia com a revisão nova) e "usar a do
- * servidor" —, sem a terceira opção da fase 1, porque o evento não tem versão manual a
- * guardar (2.8). Nada é descartado sem a escolha explícita.
- *
- * A barra fica dentro do diálogo de evento (7.5): nunca vira `ErrorState`.
- */
-
 export type ConflictAction = 'keep' | 'server';
 
 export interface ConflictBarProps {
-  /** Revisão que está no servidor agora (`details.currentRevision` do `409`). */
   readonly currentRevision: number;
-  /** Instante da última gravação que venceu a corrida. */
   readonly updatedAt: number;
   readonly busy: ConflictAction | null;
   readonly onKeepMine: () => void;

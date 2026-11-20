@@ -5,97 +5,43 @@ import { ValidationError } from '../errors.ts';
 import { addCents } from './money.ts';
 import { endOfMonth, monthIndex, monthsBetween } from './months.ts';
 
-/**
- * Saldos, dívida do cartão e patrimônio líquido (contrato da fase 5, seções 2.2, 2.4 e 4.1).
- *
- * Módulo **puro**: o banco entrega **totais agregados** (`SUM ... GROUP BY`, 6.4) e este
- * módulo aplica a regra de sinais e monta as séries. Nada de ler lançamento por
- * lançamento, nada de relógio: o dia entra por parâmetro.
- *
- * Regra de sinais (2.2):
- *
- * - receita soma; despesa subtrai;
- * - transferência **subtrai na origem e soma no destino** — por isso o agregado diz de que
- *   lado do lançamento a conta está (`side`), e o serviço emite uma linha por conta;
- * - ajuste soma o próprio sinal (pode ser negativo);
- * - lançamento **previsto** não entra no saldo: o serviço agrega somente `status = 'cleared'`,
- *   e é por isso que `MovementTotal` não carrega status.
- *
- * O saldo nunca é gravado: `accountBalance` recebe o saldo inicial e os agregados até o dia.
- * Antes de `openingDay` a conta ainda não existia e contribui com zero; movimento anterior
- * ao `openingDay` é ignorado (ele já está embutido no saldo inicial). Conta arquivada sai do
- * patrimônio a partir do dia seguinte ao arquivamento, mas o saldo do próprio dia continua
- * valendo — o histórico não muda.
- *
- * `netWorthSeries` percorre os agregados uma vez, em ordem de dia, e fotografa o fim de cada
- * mês (até 60, 6.4); é o mesmo desenho de custo de `habits/stats.ts`. Quem só precisa do saldo
- * de **um** dia (a visão geral e o saldo de partida do fluxo de caixa) usa as variantes
- * `*FromTotals`, que recebem uma linha por conta e tipo em vez da série diária (6.4 e 5.4).
- */
-
-/**
- * De que lado do lançamento o agregado foi somado (2.2): `single` para receita, despesa e
- * ajuste; `origin`/`destination` para as duas pontas de uma transferência.
- */
 export type MovementSide = 'single' | 'origin' | 'destination';
 
-/** Conta como o módulo de saldo a vê: sem cor, ícone ou nome (2.2). */
 export interface AccountBalanceInput {
   readonly accountId: string;
   readonly kind: FinanceAccountKind;
   readonly openingBalanceCents: number;
-  /** Dia local `AAAA-MM-DD` em que o saldo inicial passa a valer. */
   readonly openingDay: string;
-  /** Dia local do arquivamento, ou nulo enquanto a conta estiver ativa. */
   readonly archivedDay: string | null;
-  /** Só no cartão: limite opcional (2.4). */
   readonly creditLimitCents: number | null;
 }
 
-/** O mínimo da regra de sinais 2.2, com ou sem o dia do grupo agregado. */
 export interface MovementSignInput {
   readonly kind: FinanceTransactionKind;
   readonly side: MovementSide;
-  /** Soma dos valores do grupo: sempre ≥ 0, menos em `adjustment`, que tem sinal (2.3). */
   readonly totalCents: number;
 }
 
-/**
- * Soma de lançamentos de **um tipo** numa conta, num dia (ou num grupo que o serviço
- * escolher). Para transferência o serviço emite duas linhas — origem e destino —, cada uma
- * com o próprio `accountId` e `side`.
- */
 export interface MovementTotal extends MovementSignInput {
   readonly accountId: string;
-  /** Dia local `AAAA-MM-DD` do grupo agregado. */
   readonly day: string;
 }
 
-/**
- * Soma de lançamentos de **um tipo** numa conta **até um dia**, sem o dia no grupo (6.4): é o
- * agregado de quem só precisa do saldo de um dia — a visão geral e o saldo de partida do
- * fluxo de caixa —, e não da série diária. O serviço corta no SQL os lançamentos anteriores
- * ao `openingDay` e posteriores ao arquivamento; por isso a linha não carrega o dia (a conta
- * não teria como conferir os dois juntos).
- */
 export interface AccountMovementTotal extends MovementSignInput {
   readonly accountId: string;
 }
 
-/** Saldo de uma conta num dia. */
 export interface AccountBalance {
   readonly accountId: string;
   readonly balanceCents: number;
 }
 
-/** Dívida, limite e disponível do cartão num dia (2.4). */
 export interface CardDebt {
   readonly debtCents: number;
   readonly limitCents: number | null;
   readonly availableCents: number | null;
 }
 
-/** Ponto da série mensal de patrimônio líquido (2.2). */
 export interface NetWorthPoint {
   readonly month: string;
   readonly balanceCents: number;
@@ -104,9 +50,7 @@ export interface NetWorthPoint {
 export interface NetWorthSeriesInput {
   readonly accounts: readonly AccountBalanceInput[];
   readonly movements: readonly MovementTotal[];
-  /** Primeiro mês da série (`AAAA-MM`). */
   readonly fromMonth: string;
-  /** Último mês da série; a janela para em `LIMITS.financeReportMonths` (6.4). */
   readonly toMonth: string;
 }
 
@@ -134,7 +78,6 @@ function assertAccount(account: AccountBalanceInput): void {
   }
 }
 
-/** Sinal do agregado pela regra 2.2; combinação inválida de tipo e lado é erro de serviço. */
 export function signedMovementCents(movement: MovementSignInput): number {
   assertCents(movement.totalCents, 'Total do movimento inválido.');
   if (movement.kind === 'adjustment') {
@@ -158,7 +101,6 @@ export function signedMovementCents(movement: MovementSignInput): number {
     }
     return -movement.totalCents;
   }
-  // Transferência: cada ponta é uma linha agregada do serviço.
   if (movement.side === 'origin') {
     return -movement.totalCents;
   }
@@ -181,7 +123,6 @@ function movementApplies(
   );
 }
 
-/** A conta existe e ainda não foi arquivada no dia? */
 function isActiveAt(account: AccountBalanceInput, day: string): boolean {
   return account.openingDay <= day && (account.archivedDay === null || account.archivedDay >= day);
 }
@@ -214,7 +155,6 @@ function indexAccounts(
   return byId;
 }
 
-/** Saldo de uma conta no dia: saldo inicial + agregados efetivados até ali (2.2). */
 export function accountBalance(
   account: AccountBalanceInput,
   movements: readonly MovementTotal[],
@@ -228,7 +168,6 @@ export function accountBalance(
   return sumAccount(account, movements, day);
 }
 
-/** Saldos de todas as contas no dia, na ordem recebida. Custo linear nos agregados. */
 export function accountBalances(
   accounts: readonly AccountBalanceInput[],
   movements: readonly MovementTotal[],
@@ -256,11 +195,6 @@ export function accountBalances(
   }));
 }
 
-/**
- * Dívida do cartão no dia (`−saldo`), limite e disponível (2.4). A dívida inclui as
- * parcelas futuras, porque todas nascem `cleared` na compra. Sem limite, `availableCents`
- * é nulo; acima do limite o disponível fica negativo, e a tela avisa.
- */
 export function cardDebt(
   account: AccountBalanceInput,
   movements: readonly MovementTotal[],
@@ -272,10 +206,6 @@ export function cardDebt(
   return cardDebtFromBalance(account, accountBalance(account, movements, day));
 }
 
-/**
- * A mesma dívida de `cardDebt` a partir do saldo já calculado (2.4): é o que a visão geral
- * usa quando o saldo vem do agregado por conta.
- */
 export function cardDebtFromBalance(account: AccountBalanceInput, balanceCents: number): CardDebt {
   if (account.kind !== 'credit_card') {
     throw new ValidationError('Só cartão de crédito tem dívida de fatura.');
@@ -290,7 +220,6 @@ export function cardDebtFromBalance(account: AccountBalanceInput, balanceCents: 
   };
 }
 
-/** Saldo somado das contas que não são cartão (fluxo de caixa futuro, 2.8). */
 export function nonCardBalance(
   accounts: readonly AccountBalanceInput[],
   movements: readonly MovementTotal[],
@@ -322,10 +251,6 @@ export function nonCardBalance(
   return total;
 }
 
-/**
- * Patrimônio líquido no dia: soma dos saldos das contas não arquivadas (2.2). O cartão
- * entra com o saldo negativo, que é a dívida (2.4).
- */
 export function netWorth(
   accounts: readonly AccountBalanceInput[],
   movements: readonly MovementTotal[],
@@ -356,10 +281,6 @@ export function netWorth(
   return total;
 }
 
-/**
- * Soma por conta dos agregados sem dia (6.4), só para as contas ativas no dia. O corte do
- * `openingDay` e do arquivamento é do SQL; aqui fica só a regra de sinais.
- */
 function totalsByAccount(
   accounts: readonly AccountBalanceInput[],
   totals: readonly AccountMovementTotal[],
@@ -378,7 +299,6 @@ function totalsByAccount(
   return sums;
 }
 
-/** Saldo de uma conta ativa no dia, a partir dos agregados sem dia (2.2 e 6.4). */
 function balanceFromTotals(
   account: AccountBalanceInput,
   sums: ReadonlyMap<string, number>,
@@ -390,10 +310,6 @@ function balanceFromTotals(
   return addCents(account.openingBalanceCents, sums.get(account.accountId) ?? 0);
 }
 
-/**
- * Saldos de todas as contas no dia, na ordem recebida, a partir do agregado por conta
- * (2.2 e 6.4). É a versão de `accountBalances` para quem não precisa da série diária.
- */
 export function accountBalancesFromTotals(
   accounts: readonly AccountBalanceInput[],
   totals: readonly AccountMovementTotal[],
@@ -407,10 +323,6 @@ export function accountBalancesFromTotals(
   }));
 }
 
-/**
- * Patrimônio líquido no dia a partir do agregado por conta (2.2 e 6.4): mesma regra de
- * `netWorth`, sem a série diária. O cartão entra com o saldo negativo, que é a dívida.
- */
 export function netWorthFromTotals(
   accounts: readonly AccountBalanceInput[],
   totals: readonly AccountMovementTotal[],
@@ -427,10 +339,6 @@ export function netWorthFromTotals(
   return total;
 }
 
-/**
- * Saldo somado das contas que não são cartão a partir do agregado por conta (2.8 e 5.4):
- * é o saldo de partida do fluxo de caixa, que não precisa da série diária.
- */
 export function nonCardBalanceFromTotals(
   accounts: readonly AccountBalanceInput[],
   totals: readonly AccountMovementTotal[],
@@ -448,15 +356,7 @@ export function nonCardBalanceFromTotals(
   return total;
 }
 
-/**
- * Patrimônio líquido no fim de cada mês da janela (2.2 e 2.8), com no máximo 60 meses
- * (6.4). A varredura é única: os agregados são ordenados por dia e cada mês só recebe o que
- * ainda não entrou. Conta arquivada antes do fim do mês sai do patrimônio; aberta depois,
- * ainda não soma.
- */
 export function netWorthSeries(input: NetWorthSeriesInput): NetWorthPoint[] {
-  // O intervalo é conferido antes de materializar a lista: um pedido absurdo não chega a
-  // montar dezenas de milhares de meses.
   const span = monthIndex(input.toMonth) - monthIndex(input.fromMonth);
   if (span < 0) {
     throw new ValidationError('O mês final precisa ser o inicial ou depois.');

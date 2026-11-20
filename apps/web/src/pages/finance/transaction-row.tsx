@@ -16,16 +16,6 @@ import {
 import { dayInstant, monthShortLabel } from './finance-format.ts';
 import { paymentMethodLabel, signedAmountCents, transactionKindLabel } from './finance-labels.ts';
 
-/**
- * Linha da lista de lançamentos (contrato da fase 5, seções 2.3, 2.4 e 7.3).
- *
- * O valor tem **sinal e ícone** além do tom: receita sobe, despesa desce, transferência troca
- * de conta, ajuste acerta o saldo. O tipo também aparece escrito, então a leitura não depende
- * de cor. Selos contam o que importa: previsto (com "Confirmar", 4.3), parcela `3/10`, fatura
- * do cartão (2.4), nota ligada (I4) e anexos (I7). Descrição, nota e tags sempre como texto,
- * com `<bdi>` no que é do usuário.
- */
-
 export interface TransactionRowProps {
   readonly transaction: FinanceTransaction;
   readonly accountName: string | null;

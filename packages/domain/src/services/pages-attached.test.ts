@@ -33,11 +33,6 @@ import type { RoutinesService } from './routines.ts';
 import { createTasksService } from './tasks.ts';
 import type { TasksService } from './tasks.ts';
 
-/**
- * Nota ↔ item: painel `attached` (I5) e purga que desliga `page_id` sem apagar item
- * (S11), contrato da fase 2, seções 2.13, 4.7 e 6.6.
- */
-
 const TZ = 'America/Sao_Paulo';
 const MINUTE_MS = 60_000;
 
@@ -142,7 +137,6 @@ describe('itens da nota (I5 e S11)', () => {
       pageId: page.id,
     });
     goals.archive(ctx, archivedGoal.id);
-    // Meta excluída não aparece no painel: só a linha viva conta.
     const removedGoal = goals.create(ctx, {
       title: 'Meta removida',
       kind: 'boolean',
@@ -150,7 +144,6 @@ describe('itens da nota (I5 e S11)', () => {
     });
     goals.remove(ctx, removedGoal.id);
 
-    // Fase 5 (I4): conta, lançamento e recorrência presos pelo page_id.
     const financeAccount = financeAccounts.create(ctx, {
       name: 'Nubank',
       kind: 'checking',
@@ -188,7 +181,6 @@ describe('itens da nota (I5 e S11)', () => {
     expect(attached.events.map((item) => item.id)).toEqual([event.id]);
     expect(attached.events[0]?.pageId).toBe(page.id);
     expect(attached.reminders.map((item) => item.id)).toEqual([reminder.id]);
-    // I5: hábito e meta presos à nota, com título, destino e a marca de arquivado.
     expect(attached.habits).toEqual([
       { id: habit.id, title: 'Beber água', pageId: page.id, archived: false },
       { id: archivedHabit.id, title: 'Alongar', pageId: page.id, archived: true },
@@ -207,8 +199,6 @@ describe('itens da nota (I5 e S11)', () => {
       { id: financeRecurrence.id, title: 'Aluguel', pageId: page.id, archived: false },
     ]);
 
-    // O painel usa o mesmo mapeador da lista (REV-2-19): o resumo é idêntico ao de `/tasks`
-    // e ao de `/reminders`, então um campo novo não diverge entre as duas respostas.
     expect(attached.tasks[0]).toEqual(
       tasks.list(ctx, { view: 'all', limit: 50 }).items.find((item) => item.id === task.id),
     );
@@ -216,7 +206,6 @@ describe('itens da nota (I5 e S11)', () => {
       reminders.list(ctx, { limit: 50 }).items.find((item) => item.id === reminder.id),
     );
 
-    // Nota de outro usuário não existe para este dono.
     const other = pages.create(ctx, { title: 'Outra nota' });
     expect(pages.attached(ctx, other.id)).toEqual({
       tasks: [],
@@ -293,7 +282,6 @@ describe('itens da nota (I5 e S11)', () => {
     const result = await pages.purge(ctx, page.id);
     expect(result.pages).toBe(1);
 
-    // Os itens continuam existindo, agora sem nota.
     expect(tasks.get(ctx, task.id)).toMatchObject({ id: task.id, pageId: null });
     expect(events.get(ctx, event.id)).toMatchObject({ id: event.id, pageId: null });
     expect(routines.get(ctx, routine.id)).toMatchObject({ id: routine.id, pageId: null });
@@ -302,7 +290,6 @@ describe('itens da nota (I5 e S11)', () => {
     expect(financeAccounts.get(ctx, financeAccount.id)).toMatchObject({ pageId: null });
     expect(financeTransactions.get(ctx, financeTransaction.id)).toMatchObject({ pageId: null });
     expect(financeRecurrences.get(ctx, financeRecurrence.id)).toMatchObject({ pageId: null });
-    // A revisão sobe: a alteração é real e um cliente com a revisão antiga recebe 409.
     expect(tasks.get(ctx, task.id).revision).toBe(task.revision + 1);
     expect(events.get(ctx, event.id).revision).toBe(event.revision + 1);
     expect(routines.get(ctx, routine.id).revision).toBe(routine.revision + 1);
@@ -323,8 +310,6 @@ describe('itens da nota (I5 e S11)', () => {
     const task = tasks.create(ctx, { title: 'Tarefa viva', pageId: page.id });
     pages.trash(ctx, page.id);
 
-    // Uma linha de outra conta apontando para a mesma nota: o desligamento deste usuário não
-    // a alcança e a chave estrangeira recusa apagar `pages` no fim da purga.
     const otherUserId = newId();
     const now = env.clock.now();
     handle.db
@@ -344,10 +329,8 @@ describe('itens da nota (I5 e S11)', () => {
       .run();
 
     await expect(pages.purge(ctx, page.id)).rejects.toThrow();
-    // A transação inteira voltou: a nota continua na lixeira e a tarefa continua ligada a ela.
     expect(tasks.get(ctx, task.id)).toMatchObject({ pageId: page.id, revision: task.revision });
 
-    // Sem a linha alheia, a purga passa e o desligamento fica no histórico, não desfazível.
     handle.sqlite.prepare('DELETE FROM tasks WHERE user_id = ?').run(otherUserId);
     await pages.purge(ctx, page.id);
     expect(tasks.get(ctx, task.id)).toMatchObject({ pageId: null });

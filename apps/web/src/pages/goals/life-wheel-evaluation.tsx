@@ -27,20 +27,6 @@ import { useErrorToast } from '../../api/feedback.ts';
 import { useSaveLifeWheel } from '../../api/life-wheel-hooks.ts';
 import { monthLabel } from './life-wheel-months.ts';
 
-/*
- * Avaliação da Roda da Vida do mês (contrato da fase 4, 2.7, 4.4 e 7.1).
- *
- * Uma linha por área da vida, na ordem delas: nota inteira de 0 a 10 no controle de
- * teclado e uma nota de texto opcional. O `PUT` substitui o mês inteiro, então a tela
- * guarda o rascunho e envia tudo de uma vez; o desfazer devolve o retrato anterior do mês.
- *
- * A avaliação inteira também pode ser apagada: "Limpar avaliação do mês" manda a lista
- * vazia que o contrato aceita (4.4), com confirmação e desfazer pelo aviso (REV-4-11).
- *
- * Área apagada não recebe avaliação nova (2.7): as notas que já estavam no mês continuam
- * no histórico do radar, mas ficam fora do envio — o serviço recusa área apagada.
- */
-
 interface DraftRow {
   readonly score: number;
   readonly rated: boolean;
@@ -67,7 +53,6 @@ function initialDraft(areas: readonly LifeArea[], scores: readonly LifeWheelScor
   return draft;
 }
 
-/** Só as áreas avaliadas entram no `PUT`: área sem nota fica fora do mês (4.4). */
 function inputOf(areas: readonly LifeArea[], draft: Draft): LifeWheelSaveInput {
   const scores: LifeWheelScoreInput[] = [];
   for (const area of areas) {
@@ -84,11 +69,8 @@ function inputOf(areas: readonly LifeArea[], draft: Draft): LifeWheelSaveInput {
 }
 
 export interface LifeWheelEvaluationProps {
-  /** Mês avaliado, `AAAA-MM`. */
   month: string;
-  /** Áreas vivas, já na ordem do usuário. */
   areas: readonly LifeArea[];
-  /** Notas salvas do mês (podem incluir áreas apagadas, que ficam só no histórico). */
   scores: readonly LifeWheelScore[];
 }
 
@@ -109,7 +91,6 @@ export function LifeWheelEvaluation({ month, areas, scores }: LifeWheelEvaluatio
   const activeIds = new Set(areas.map((area) => area.id));
   const historical = scores.filter((score) => !activeIds.has(score.lifeAreaId));
   const input = inputOf(areas, draft);
-  // Só há o que apagar quando o mês tem avaliação gravada (inclusive de área apagada).
   const hasSaved = scores.length > 0;
 
   const patch = (areaId: string, change: Partial<DraftRow>) => {
@@ -163,7 +144,6 @@ export function LifeWheelEvaluation({ month, areas, scores }: LifeWheelEvaluatio
     );
   };
 
-  /** Limpar o mês: lista vazia no `PUT`, com o retrato anterior no desfazer (REV-4-11). */
   const clearMonth = () => {
     const snapshot = baseline;
     save.mutate(

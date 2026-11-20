@@ -11,12 +11,10 @@ export function randomKey(): Buffer {
   return randomBytes(32);
 }
 
-/** Banco em memória, sem cifra e ainda sem migrações. Só para testes. */
 export function openEmptyMemoryDatabase(): DatabaseHandle {
   return openDatabase({ path: ':memory:', key: randomKey(), allowUnencryptedMemory: true });
 }
 
-/** Banco em memória já migrado. */
 export function openMemoryDatabase(): DatabaseHandle {
   const handle = openEmptyMemoryDatabase();
   migrate(handle);

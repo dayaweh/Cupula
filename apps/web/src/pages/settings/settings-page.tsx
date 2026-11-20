@@ -34,7 +34,6 @@ import { SettingsCard } from './parts.tsx';
 import { TagsSection } from './tags.tsx';
 
 interface SectionDefinition {
-  /** Trecho do endereço: `/configuracoes/<slug>`. */
   slug: string;
   icon: LucideIcon;
   labelKey: MessageKey;
@@ -61,7 +60,6 @@ const linkClass =
   'aria-[current=page]:border-line aria-[current=page]:bg-surface aria-[current=page]:text-ink aria-[current=page]:shadow-card ' +
   '[&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-ink-3';
 
-/** Seções que dependem das preferências salvas: esperam `GET /settings`. */
 function WithSettings({ children }: { children: (settings: SettingsData) => ReactNode }) {
   const t = useT();
   const settings = useSettings();
@@ -113,7 +111,6 @@ function SectionBody({ slug }: { slug: SectionSlug }) {
   }
 }
 
-/** Configurações: navegação por seções à esquerda (no celular, em uma faixa rolável). */
 export function SettingsPage() {
   const t = useT();
   const params = useParams();
@@ -124,11 +121,6 @@ export function SettingsPage() {
   useDocumentTitle(sectionTitle ? `${sectionTitle} · ${t('nav.settings')}` : t('nav.settings'));
   const strip = useRef<HTMLUListElement>(null);
 
-  /*
-   * No celular a faixa rola na horizontal. Quando há mesmo o que rolar, a seção
-   * atual é trazida para a vista; sem transbordo (no computador, ou com tudo
-   * cabendo) nada se move. `block: 'nearest'` evita mexer na rolagem vertical.
-   */
   useEffect(() => {
     const list = strip.current;
     if (list === null || list.scrollWidth <= list.clientWidth) return;
@@ -165,7 +157,6 @@ export function SettingsPage() {
                     to={`${SETTINGS_PATH}/${section.slug}`}
                     aria-current={section.slug === current.slug ? 'page' : undefined}
                     className={linkClass}
-                    // Trocar de seção não é trocar de tela: a rolagem fica onde está.
                     preventScrollReset
                   >
                     <Icon aria-hidden="true" />

@@ -31,23 +31,8 @@ import { ctxOf } from '../env.ts';
 import type { App, RouteDeps } from '../env.ts';
 import { errorResponse, jsonBody, jsonContent, OK } from '../http.ts';
 
-/**
- * Rotas HTTP de projetos, status e marcos (contrato da fase 6, seções 2.2 a 2.6, 5.2 e 5.3).
- *
- * A ordem de registro é a do contrato: as rotas estáticas (`/projects/statuses`,
- * `/projects/statuses/order` e `/projects/overview`) vêm antes de `/projects/{id}`, como
- * `/tasks/today` na fase 2 (5.3).
- *
- * Nenhuma rota fala com o banco: leitura e escrita passam pelo `ProjectsService`, pelo
- * `ProjectStatusesService` e pelo `CupolasService`, que conferem a **cúpula** em
- * `resolveAccess` e devolvem `404` para id de quem não é membro (nunca `403`). Progresso,
- * contadores, atraso, `closedAt` e o objeto de status são calculados no serviço: nenhum
- * deles entra pela escrita (5.7).
- */
-
 const tags = ['projects'];
 
-/** `GET /projects` devolve o quadro (`view=board`) ou a lista achatada (5.3). */
 const projectViewSchema = z.union([projectBoardSchema, projectListSchema]);
 
 const projectList = createRoute({
@@ -261,7 +246,6 @@ const projectMilestoneRemove = createRoute({
   },
 });
 
-/** Registro das rotas de projetos, na ordem do contrato (estáticas antes de `{id}`). */
 export function registerProjectRoutes(app: App, { vault }: RouteDeps): void {
   app.openapi(projectList, (c) => {
     const query = c.req.valid('query');
@@ -294,7 +278,6 @@ export function registerProjectRoutes(app: App, { vault }: RouteDeps): void {
   app.openapi(statusCreate, (c) =>
     c.json(vault.services.projectStatuses.create(ctxOf(c, vault), c.req.valid('json')), 201),
   );
-  // `/projects/statuses/order` antes de `/projects/statuses/{id}`: `order` não é um id.
   app.openapi(statusOrder, (c) => {
     const { cupolaId, ids } = c.req.valid('json');
     return c.json(vault.services.projectStatuses.reorder(ctxOf(c, vault), cupolaId, ids), 200);
@@ -313,18 +296,15 @@ export function registerProjectRoutes(app: App, { vault }: RouteDeps): void {
   app.openapi(statusDelete, (c) => {
     const ctx = ctxOf(c, vault);
     const statusId = c.req.valid('param').id;
-    // O status diz a própria cúpula (5.2); não há mais varredura de `cupolas.list` aqui.
     const status = vault.services.projectStatuses.get(ctx, statusId);
     vault.services.projectStatuses.remove(ctx, statusId, c.req.valid('query').moveTo ?? null);
     return c.json(vault.services.projectStatuses.list(ctx, status.cupolaId), 200);
   });
 
-  // `/projects/overview` antes de `/projects/{id}`: `overview` não é um id.
   app.openapi(projectOverview, (c) =>
     c.json(vault.services.projects.overview(ctxOf(c, vault)), 200),
   );
 
-  // `/projects/tasks` também é estática e vem antes de `/projects/{id}` (5.3).
   app.openapi(projectTaskList, (c) =>
     c.json(vault.services.projects.allTasks(ctxOf(c, vault), c.req.valid('query')), 200),
   );

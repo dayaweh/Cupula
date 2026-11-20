@@ -1,7 +1,3 @@
-/**
- * Calendário: cria um evento de uma hora pelo diálogo da visão de agenda, vê o item no feed,
- * confere a mesma ocorrência pela API da agenda e recarrega para provar que ficou gravada.
- */
 import { expect } from '@playwright/test';
 import path from 'node:path';
 import { dateTimeInput, escapeRegExp, instantOf, localDayInput } from '../lib.mjs';
@@ -24,7 +20,6 @@ export async function run({ page, state, runId }) {
   await expect(page.getByRole('tab', { name: 'Agenda' })).toBeVisible();
   const artifacts = await capture(page, flowDir, '01-agenda-antes');
 
-  // A tela tem o botão do cabeçalho e o da agenda; qualquer um abre o mesmo diálogo.
   await page.getByRole('button', { name: 'Novo evento' }).first().click();
   const dialog = page.getByRole('dialog', { name: 'Novo evento' });
   await expect(dialog).toBeVisible();
@@ -39,7 +34,6 @@ export async function run({ page, state, runId }) {
   await expect(item).toBeVisible();
   artifacts.push(...(await capture(page, flowDir, '02-evento-na-agenda')));
 
-  // A mesma ocorrência pela rota que a tela lê, não por um atalho de teste.
   const from = instantOf(today, '00:00');
   const to = from + 24 * 60 * 60_000;
   const feed = await apiExpect(

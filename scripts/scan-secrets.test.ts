@@ -1,6 +1,3 @@
-// SEG-0-07: a varredura de segredos do pre-commit, rodada de verdade num repositório
-// temporário. Os segredos falsos são montados em tempo de execução, para este arquivo não
-// disparar o próprio verificador.
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -36,7 +33,6 @@ function stage(dir: string, files: Readonly<Record<string, string>>): void {
 }
 
 function scan(dir: string) {
-  // PATH sem gitleaks não importa: os padrões próprios bastam para o teste.
   return spawnSync(process.execPath, [SCRIPT], { cwd: dir, encoding: 'utf8' });
 }
 
@@ -91,7 +87,6 @@ describe('scan-secrets.mjs', () => {
   it('lê o que está em stage, não a pasta; a marca de permissão vale por linha', () => {
     const dir = repo();
     stage(dir, { 'a.ts': `const key = '${fake.anthropic}'; // scan-secrets: allow\n` });
-    // Depois do `git add`, o arquivo na pasta ganha um segredo que não foi para o stage.
     writeFileSync(path.join(dir, 'a.ts'), `const key = '${fake.anthropic}';\n`);
     expect(scan(dir).status).toBe(0);
   });

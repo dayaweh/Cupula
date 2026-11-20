@@ -68,7 +68,6 @@ describe('loadProjectEnv', () => {
 describe('credenciais do Google (fase 3, 2.2)', () => {
   it('sem as variáveis, o app sobe com as duas nulas', () => {
     expect(googleCredentialsFromEnv({})).toEqual({ clientId: null, clientSecret: null });
-    // Variável vazia ou só com espaços não é credencial.
     expect(
       googleCredentialsFromEnv({ GOOGLE_CLIENT_ID: '   ', GOOGLE_CLIENT_SECRET: '' }), // scan-secrets: allow (identificador, não é valor)
     ).toEqual({ clientId: null, clientSecret: null });

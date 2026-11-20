@@ -18,29 +18,6 @@ import {
   unique,
 } from './helpers.ts';
 
-/**
- * Fluxo do critério de pronto de Projetos (contrato da fase 6, seções 1, 7 e 9.5/F2).
- *
- * A jornada cria a cúpula "Casa", um status novo e o projeto "Reforma da cozinha" com ícone,
- * cor, prazo e o marco "Orçamento"; vincula e abre a nota pelo projeto; arrasta o card de
- * coluna e desfaz; move pelo teclado com "Mover para…"; conclui uma tarefa do marco e vê o
- * progresso; confere prazo e marco no calendário com a fonte "Projetos" ligando e desligando;
- * arrasta a tarefa para a grade e cria o bloco de tempo; vê a meta de fonte Projeto subir;
- * recebe o aviso do sino semeado pela API; vê o cartão na Início; acha o projeto no Ctrl+K;
- * e confere `/calendario/tarefas` redirecionando para a visão "Tarefas" com "Avulsas".
- *
- * O que é pré-requisito de outra prova entra pela API (`ensureProject`); o que o teste precisa
- * provar — os diálogos, o arrasto, o teclado, a nota pelo projeto e o redirecionamento — é
- * feito na tela, com os mesmos controles que a pessoa usa. Datas relativas ao dia de hoje
- * (`localDayInput`), como em `financas.spec.ts`: o servidor decide atraso e agenda pelo dia
- * local, então um dia fixo no passado mudaria o resultado.
- *
- * Os fluxos rodam no projeto `mobile` (o último da configuração), como `financas.spec.ts`: eles
- * criam cúpulas e projetos, e as baselines visuais de `90` a `96` não podem vê-los. As duas
- * larguras (360 e 1280) rodam aqui, com `test.use`; o arrasto de card e de tarefa usa ponteiro
- * fino e roda só na largura de computador.
- */
-
 type Viewport = 'desktop' | 'mobile';
 
 const TIME_ZONE = 'America/Sao_Paulo';
@@ -74,10 +51,6 @@ function namesOf(viewport: Viewport): Names {
   };
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Datas, rótulos e documentos
- * ---------------------------------------------------------------------------------------------- */
-
 function dayText(day: string): string {
   return `${day.slice(8, 10)}/${day.slice(5, 7)}/${day.slice(0, 4)}`;
 }
@@ -89,12 +62,10 @@ function weekdayOf(day: string): number {
   ).getUTCDay();
 }
 
-/** Próxima quarta-feira (a do critério), inclusive hoje quando hoje é quarta. */
 function nextWednesday(day: string): string {
   return addDays(day, (3 - weekdayOf(day) + 7) % 7);
 }
 
-/** Hora de parede de um instante no fuso do app. */
 function wallClockAsUtc(instant: number): number {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone: TIME_ZONE,
@@ -118,7 +89,6 @@ function wallClockAsUtc(instant: number): number {
   );
 }
 
-/** Instante UTC de um dia e hora de parede em São Paulo. */
 function instantOf(day: string, time: string): number {
   const dayParts = day.split('-');
   const timeParts = time.split(':');
@@ -157,7 +127,6 @@ function doc(...content: readonly JsonObject[]): JsonObject {
   return { type: 'doc', attrs: { version: 1 }, content };
 }
 
-/** `POST` que responde `200` com o recurso alterado (marco devolve o projeto inteiro). */
 async function postOk(page: Page, target: string, data: unknown): Promise<Record<string, unknown>> {
   const response = await page.request.post(target, { headers: CHANGE_HEADERS, data });
   const body: unknown = await response.json();
@@ -165,10 +134,6 @@ async function postOk(page: Page, target: string, data: unknown): Promise<Record
   if (!isRecord(body)) throw new Error(`Resposta de ${target} não é um objeto JSON.`);
   return body;
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Leitura e semeadura pela API
- * ---------------------------------------------------------------------------------------------- */
 
 function stringField(body: Record<string, unknown>, key: string, what: string): string {
   const value = body[key];
@@ -359,11 +324,6 @@ interface Fixture {
   readonly startDay: string;
 }
 
-/**
- * O conjunto do critério, encontrado ou criado pela API. Roda no começo de cada prova que não
- * é a jornada de criação pela tela; também devolve o projeto ao status ativo, para um teste
- * não depender da ordem do outro.
- */
 async function ensureProject(page: Page, viewport: Viewport): Promise<Fixture> {
   const names = namesOf(viewport);
   const today = localDayInput();
@@ -504,10 +464,6 @@ async function ensureProjectGoal(
   return idFrom(created, 'POST /goals');
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Telas e diálogos (o que o teste precisa provar)
- * ---------------------------------------------------------------------------------------------- */
-
 function boardUrl(cupolaId: string): string {
   return `/projetos?vista=quadro&cupula=${encodeURIComponent(cupolaId)}`;
 }
@@ -606,10 +562,6 @@ async function openTaskSchedule(page: Page, viewport: Viewport, taskTitle: strin
   await expect(drawer).toBeVisible();
   await drawer.getByRole('button', { name: `Agendar bloco: ${taskTitle}` }).click();
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Fluxos
- * ---------------------------------------------------------------------------------------------- */
 
 function defineFlows(viewport: Viewport): void {
   test.describe('Projetos', () => {
@@ -1079,8 +1031,6 @@ function defineFlows(viewport: Viewport): void {
   });
 }
 
-// O projeto `mobile` é o último da configuração: os fluxos rodam nele para não mexer no cofre
-// que as capturas visuais veem (as baselines de `90` a `96` são do projeto `desktop`).
 test.beforeEach(({}, testInfo) => {
   test.skip(
     testInfo.project.name !== 'mobile',

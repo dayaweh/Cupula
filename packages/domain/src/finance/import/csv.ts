@@ -10,67 +10,26 @@ import { parseDay } from '../../calendar-time.ts';
 import { parseBrl } from '../money.ts';
 import { ImportFileError } from './decode.ts';
 
-/**
- * Leitor de extrato CSV e mapeamento de colunas (contrato da fase 5, seções 2.9, 4.1 e 6.3).
- *
- * Módulo **puro**: recebe texto (já decodificado por `decode.ts`) e devolve registros e
- * linhas mapeadas. Sem banco, sem rede, sem arquivo e sem relógio. O leitor é RFC 4180 —
- * aspas, aspas duplicadas, quebra de linha dentro de aspas e CRLF ou LF —, com separador
- * detectado entre `,`, `;` e tab.
- *
- * Regras escritas:
- *
- * - **teto de linhas**: no máximo 10 000 linhas de dados (2.9 e 6.4). O leitor para de
- *   guardar registros ao passar do teto de segurança e recusa o arquivo na hora, sem varrer
- *   o resto (`ImportFileError` com motivo `too_many_rows`); `applyMapping` confere o teto
- *   exato de dados depois de descontar as linhas de cabeçalho;
- * - **erro por linha**: cada linha problemática vira `{ line, error }` com motivo da lista
- *   fechada de `FINANCE_IMPORT_ROW_ERRORS`. A mensagem nunca ecoa data, descrição ou valor
- *   do extrato (6.3);
- * - **valor**: a coluna de valor tem sinal (`parseBrl`); o par débito/crédito vira negativo
- *   no débito e positivo no crédito. Zero conta como célula vazia: extrato bancário escreve
- *   `0,00` na coluna que não se aplica;
- * - **data**: `DD/MM/AAAA` ou `AAAA-MM-DD`, com validação de calendário (`31/02` recusa);
- * - **descrição**: quebras de linha e espaços repetidos viram um espaço só, e o texto é
- *   cortado no teto de 200 caracteres da descrição de lançamento (2.3).
- */
-
-/** Teto de linhas de dados por importação (2.9 e 6.4). */
 export const CSV_MAX_DATA_ROWS = LIMITS.financeImportRows;
-/** Maior quantidade de linhas de cabeçalho aceita pelo mapeamento (2.9). */
 export const CSV_MAX_HEADER_ROWS = 20;
-/**
- * Teto interno de registros lidos: o teto de dados mais o de cabeçalho. Um arquivo com mais
- * registros que isto é recusado durante a leitura, sem varrer o restante.
- */
 export const CSV_MAX_RECORDS = CSV_MAX_DATA_ROWS + CSV_MAX_HEADER_ROWS;
 
-/**
- * Teto de colunas de um registro. Acima disto a linha é marcada com `too_many_columns`; a
- * coluna mapeada nunca passa de 200 (contrato `csvColumnSchema`), então nada se perde.
- */
 const MAX_COLUMNS = 256;
-/** Amostra de linhas para detectar o separador, sem varrer o arquivo inteiro. */
 const SEPARATOR_SAMPLE_LINES = 50;
-/** Amostra de registros para detectar o formato da data. */
 const DATE_SAMPLE_RECORDS = 50;
 
-/** Um registro físico do CSV; `line` é a linha de 1-based em que ele começa. */
 export interface CsvRecord {
   readonly line: number;
   readonly cells: readonly string[];
-  /** Registro com mais de `MAX_COLUMNS` células; `applyMapping` devolve `too_many_columns`. */
   readonly tooManyColumns: boolean;
 }
 
-/** Saída do leitor: os registros e o que foi detectado do arquivo. */
 export interface ParsedCsv {
   readonly separator: FinanceCsvSeparator;
   readonly decimal: FinanceCsvDecimal;
   readonly records: readonly CsvRecord[];
 }
 
-/** Uma linha pronta para a prévia; em erro, dia, descrição e valor vêm nulos (2.9). */
 export interface MappedCsvRow {
   readonly line: number;
   readonly day: string | null;
@@ -79,7 +38,6 @@ export interface MappedCsvRow {
   readonly error: FinanceImportRowError | null;
 }
 
-/** Opções do leitor; o separador normalmente é detectado e pode ser forçado pelo teste. */
 export interface ParseCsvOptions {
   readonly separator?: FinanceCsvSeparator;
   readonly maxRecords?: number;
@@ -115,15 +73,6 @@ function stripBom(text: string): string {
   return text.startsWith('\uFEFF') ? text.slice(1) : text;
 }
 
-// ---------------------------------------------------------------------------------------
-// Leitura (RFC 4180)
-// ---------------------------------------------------------------------------------------
-
-/**
- * Detecta o separador contando ocorrências fora de aspas nas primeiras 50 linhas. Empate
- * fica com `;` (extrato brasileiro), depois tab, depois vírgula; arquivo sem separador
- * nenhum fica com vírgula.
- */
 export function detectSeparator(text: string): FinanceCsvSeparator {
   let semicolon = 0;
   let comma = 0;
@@ -175,12 +124,6 @@ export function detectSeparator(text: string): FinanceCsvSeparator {
   return ',';
 }
 
-/**
- * Detecta o decimal pelas células numéricas: vírgula quando `1.500,00` ou `45,90` aparece,
- * ponto quando `1,500.00` ou `45.90` aparece. Sem evidência, vírgula (padrão brasileiro).
- * A detecção vale também com vírgula como separador: o campo entre aspas ainda pode trazer
- * `"1.500,00"`.
- */
 export function detectDecimal(records: readonly CsvRecord[]): FinanceCsvDecimal {
   let comma = 0;
   let dot = 0;
@@ -343,10 +286,6 @@ export function parseCsv(text: string, options: ParseCsvOptions = {}): ParsedCsv
   };
 }
 
-// ---------------------------------------------------------------------------------------
-// Mapeamento de colunas (2.9)
-// ---------------------------------------------------------------------------------------
-
 function normalizeWord(value: string): string {
   return value
     .normalize('NFD')
@@ -453,12 +392,6 @@ function looksLikeHeader(record: CsvRecord): boolean {
   return hasDate && hasValue;
 }
 
-/**
- * Propõe o mapeamento a partir do resultado do leitor: separador e decimal detectados,
- * cabeçalho (até 20 linhas puladas) e colunas de data, descrição e valor — ou o par débito
- * e crédito. Sem cabeçalho reconhecível, cai nas três primeiras colunas (data, descrição,
- * valor), caminho previsível em vez de adivinhação.
- */
 export function detectMapping(parsed: ParsedCsv): FinanceCsvMapping {
   const { records } = parsed;
   let headerRows = 0;
@@ -486,8 +419,6 @@ export function detectMapping(parsed: ParsedCsv): FinanceCsvMapping {
     used.add(foundDebit);
     used.add(foundCredit);
   } else {
-    // Uma coluna só de débito ou de crédito não vira coluna de valor (mudaria o sinal de
-    // todo o extrato em silêncio); ela fica reservada e o mapeamento cai no caminho padrão.
     if (foundDebit !== null) {
       used.add(foundDebit);
     }
@@ -528,10 +459,6 @@ export function detectMapping(parsed: ParsedCsv): FinanceCsvMapping {
   };
 }
 
-// ---------------------------------------------------------------------------------------
-// Aplicação do mapeamento (2.9 e 6.3)
-// ---------------------------------------------------------------------------------------
-
 function parseImportDay(text: string, format: FinanceCsvDateFormat): string | null {
   const match = (format === 'DD/MM/AAAA' ? BR_DATE : ISO_DATE).exec(text.trim());
   if (match === null) {
@@ -549,12 +476,6 @@ function parseImportDay(text: string, format: FinanceCsvDateFormat): string | nu
   }
 }
 
-/**
- * Texto de valor no dialeto do mapeamento, pronto para `parseBrl`. No decimal ponto, a
- * vírgula é milhar e o ponto é decimal. A vírgula só vale em grupos de três dígitos
- * (`1,234.56`, `12,345`), como no modo vírgula: fora disso o texto é recusado em vez de
- * reinterpretado (`12,5` não vira `125`).
- */
 function valueTextFor(text: string, decimal: FinanceCsvDecimal): string | null {
   if (decimal === 'comma') {
     return text;
@@ -606,7 +527,6 @@ function readPairAmountCell(text: string, decimal: FinanceCsvDecimal): CellAmoun
   if (valueText === null) {
     return INVALID_AMOUNT;
   }
-  // `parseBrl` do contrato aceita zero com `allowZero`; o do domínio não, por 2.1.
   const parsed = parseBrlResult(valueText, { allowNegative: true, allowZero: true });
   if (!parsed.ok) {
     return INVALID_AMOUNT;
@@ -684,10 +604,6 @@ function mapRecord(record: CsvRecord, mapping: FinanceCsvMapping): MappedCsvRow 
   return { line: record.line, day, description, amountCents, error: null };
 }
 
-/**
- * Aplica o mapeamento e devolve uma linha por registro de dados. Recusa acima de 10 000
- * linhas de dados **antes** de mapear qualquer uma (2.9 e 6.4).
- */
 export function applyMapping(
   records: readonly CsvRecord[],
   mapping: FinanceCsvMapping,

@@ -67,34 +67,6 @@ import { createTagsService } from './tags.ts';
 import { userTimeZone } from './settings.ts';
 import { findLive } from './pages-tree.ts';
 
-/**
- * `FinanceTransactionsService` (contrato da fase 5, seções 2.1, 2.3, 2.4, 4.3, 6.2, 6.4 e I6–I8).
- *
- * Regras que valem para o arquivo inteiro:
- *
- * - dinheiro é centavo inteiro (2.1): valor positivo em receita, despesa e transferência;
- *   `adjustment` tem sinal e nunca é zero;
- * - `status` nasce `cleared` para o dia de hoje ou passado e `planned` para o futuro, no fuso
- *   do usuário; `autoClear` é só um sinalizador do job diário (4.7);
- * - transferência é **uma linha** (2.3), com origem e destino;
- * - categoria é obrigatória em receita/despesa e precisa ser do mesmo `kind`; proibida em
- *   transferência e ajuste;
- * - compra no cartão grava `statement_month` calculado em `finance/card.ts`; o valor enviado
- *   pelo dono é a edição explícita que move a compra de fatura (2.4);
- * - parcelada só existe em despesa no cartão: N linhas na mesma transação, com
- *   `installment_group_id`, `splitInstallments` e `installmentMonths` (resto na primeira);
- * - `scope = following` atinge a parcela e as seguintes do grupo, com desfazer do conjunto;
- * - lista por cursor estável `(day desc, created_at desc, id)`, com os filtros da 4.3;
- * - tags pela tabela `taggings`; anexos pela tabela `attachments` (até 5 por lançamento) e o
- *   anexo vivo conta como referência de arquivo (`file-refs.ts`);
- * - toda escrita passa por `Core.mutate` com o desfazer do conjunto (`finance_transaction_edit`),
- *   que devolve lançamentos, anexos e tags ao estado anterior (I8). Nenhum valor, descrição ou
- *   nome de conta vai para log;
- * - a soma que passaria do inteiro seguro é recusada **na escrita** (SEG-5-09): criar, editar,
- *   efetivar e importar conferem o saldo das contas tocadas e respondem o `409` fechado de
- *   `SUM_OVERFLOW_MESSAGE`, em vez de deixar a leitura de saldo presa num `400` depois.
- */
-
 const MISSING_MESSAGE = 'Lançamento não encontrado.';
 const ACCOUNT_MESSAGE = 'Conta não encontrada.';
 const CATEGORY_MESSAGE = 'Categoria não encontrada.';
@@ -118,10 +90,8 @@ const PAYMENT_MESSAGE = 'Pagamento da fatura';
 const PAYMENT_CEILING_MESSAGE =
   'O pagamento passa do que falta da fatura. Pague o restante ou um valor menor.';
 
-/** Tipo da escrita de lançamento, com retrato de mais de uma linha (I8). */
 export const FINANCE_TRANSACTION_EDIT_TYPE = 'finance_transaction_edit';
 
-/** Entidade das linhas tocadas pelo retrato: mesma tabela, registros só para o retrato. */
 const undoRegistry = new EntityRegistry();
 undoRegistry.register({
   type: 'finance_transaction_edit',
@@ -141,10 +111,6 @@ undoRegistry.register({
   linkable: false,
   undoable: true,
 });
-
-/* ------------------------------------------------------------------------------------------------
- * Leitura de linhas e mapeamento do contrato
- * ---------------------------------------------------------------------------------------------- */
 
 function findRow(
   db: CupulaDatabase,
@@ -224,7 +190,6 @@ function toTransaction(
   };
 }
 
-/** Tags vivas de vários lançamentos numa consulta só (I6), sem N+1. */
 function tagIdsOf(
   db: CupulaDatabase,
   userId: string,
@@ -295,11 +260,6 @@ function toTransactions(
   );
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Exportação CSV (2.9)
- * ---------------------------------------------------------------------------------------------- */
-
-/** Nomes de conta e categoria do usuário, em mapas: a exportação não faz N+1 nem `join`. */
 function financeNames(
   db: CupulaDatabase,
   userId: string,
@@ -323,11 +283,6 @@ function financeNames(
   return { accounts, categories };
 }
 
-/**
- * Uma linha do extrato para o CSV. O valor sai com o sinal do extrato — despesa e transferência
- * negativas, receita positiva, ajuste com o próprio sinal —, e a transferência mostra as duas
- * pontas no nome da conta (2.9).
- */
 function exportRow(
   row: FinanceTransactionRow,
   names: {
@@ -353,10 +308,6 @@ function exportRow(
   };
 }
 
-/**
- * Condições dos filtros da lista e da exportação (4.3 e 2.9). O filtro de tag usa a tabela
- * `taggings` do próprio usuário, e a busca escapa `%` e `_` (6.1).
- */
 function transactionFilterConditions(
   db: CupulaDatabase,
   userId: string,
@@ -399,10 +350,6 @@ function transactionFilterConditions(
   ];
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Cursor próprio: `(day desc, created_at desc, id)`
- * ---------------------------------------------------------------------------------------------- */
-
 interface TransactionCursor {
   readonly day: string;
   readonly createdAt: number;
@@ -434,11 +381,6 @@ function afterTransactionCursor(cursor: TransactionCursor) {
     or (${financeTransactions.day} = ${cursor.day} and ${financeTransactions.createdAt} = ${cursor.createdAt} and ${financeTransactions.id} < ${cursor.id}))`;
 }
 
-/**
- * Totais do filtro inteiro (7.1), somados no índice `(user_id, day)`: receita menos despesa,
- * sem transferência nem ajuste, como nos painéis (2.8). A soma pode passar do teto de um
- * valor isolado, então o resultado é conferido em `Number.isSafeInteger` (2.1 e 6.6).
- */
 function transactionTotals(
   db: CupulaDatabase,
   userId: string,
@@ -465,10 +407,6 @@ function transactionTotals(
   return { incomeCents, expenseCents, netCents };
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Desfazer do conjunto (lançamento, grupo de parcelas, anexos e tags)
- * ---------------------------------------------------------------------------------------------- */
-
 interface EditRow {
   readonly [key: string]: string | JsonObject;
   readonly id: string;
@@ -485,11 +423,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/**
- * Linhas **vivas** do alvo: o próprio lançamento (id) ou o grupo de parcelas
- * (`installment_group_id`). Anexos e marcações vêm junto porque apagar um lançamento
- * também solta o anexo, e o desfazer precisa devolvê-lo.
- */
 function liveEditState(
   db: CupulaDatabase,
   userId: string,
@@ -578,11 +511,6 @@ function readEditState(snapshot: JsonObject): EditState {
   };
 }
 
-/**
- * Aplica o estado anterior: as linhas que voltam recebem o retrato inteiro (inclusive
- * `deleted_at` nulo); as que nasceram depois dele são recolhidas. Anexos e marcações seguem
- * a mesma regra, então desfazer a exclusão de um lançamento devolve o comprovante e as tags.
- */
 function restoreEditState(
   db: CupulaDatabase,
   userId: string,
@@ -644,7 +572,6 @@ function syncTransactionSearch(core: Core, userId: string, ids: Iterable<string>
   }
 }
 
-/** Ids do alvo, vivos **ou** apagados: o desfazer precisa recolher do índice o que sumiu. */
 function transactionIdsMatching(db: CupulaDatabase, userId: string, entityId: string): string[] {
   return db
     .select({ id: financeTransactions.id })
@@ -679,10 +606,6 @@ export const financeTransactionEditUndo: UndoHandler = {
     syncTransactionSearch(core, userId, ids);
   },
 };
-
-/* ------------------------------------------------------------------------------------------------
- * Validação do estado final (2.3, 2.4 e 6.2)
- * ---------------------------------------------------------------------------------------------- */
 
 interface TransactionState {
   readonly kind: FinanceTransactionKind;
@@ -723,12 +646,10 @@ function assertText(description: string, note: string | null): void {
 
 function assertStatementMonth(month: string | null): void {
   if (month !== null) {
-    // Valida o formato e o calendário no mesmo caminho do módulo de meses.
     monthIndex(month);
   }
 }
 
-/** Conta e categoria já resolvidas do dono: o caminho em lote lê cada uma **uma vez**. */
 interface ReferenceLookups {
   readonly account: (id: string) => FinanceAccountRow;
   readonly category: (id: string) => FinanceCategoryRow;
@@ -759,17 +680,11 @@ function databaseLookups(db: CupulaDatabase, userId: string): ReferenceLookups {
   };
 }
 
-/** Contas que o estado final toca: o saldo delas é quem não pode passar do inteiro seguro. */
 interface ValidatedReferences {
   readonly account: FinanceAccountRow;
   readonly transferAccount: FinanceAccountRow | null;
 }
 
-/**
- * Conta, destino e categoria do mesmo usuário (404), e coerência entre tipo, valor,
- * categoria e fatura (2.3 e 2.4). Recebe as consultas já resolvidas para o lote da
- * materialização não repetir a leitura da mesma conta ou categoria a cada ocorrência.
- */
 function assertState(state: TransactionState, lookups: ReferenceLookups): ValidatedReferences {
   parseDay(state.day);
   assertAmount(state.kind, state.amountCents);
@@ -807,7 +722,6 @@ function assertState(state: TransactionState, lookups: ReferenceLookups): Valida
     }
   }
 
-  // `statement_month` só existe em compra/venda no cartão ou no pagamento da fatura.
   if (state.statementMonth !== null) {
     const onCard = account.kind === 'credit_card' && state.kind !== 'adjustment';
     const paysCard = transferAccount?.kind === 'credit_card';
@@ -818,7 +732,6 @@ function assertState(state: TransactionState, lookups: ReferenceLookups): Valida
   return { account, transferAccount };
 }
 
-/** Mês da fatura da compra, ou nulo fora do cartão (2.4). */
 function statementMonthOf(
   card: FinanceAccountRow,
   day: string,
@@ -833,13 +746,6 @@ function statementMonthOf(
   return statementFor(day, card.closingDay, card.dueDay);
 }
 
-/**
- * Dia da parcela `offset` meses depois do dia escolhido para a parcela-alvo (2.4, REV-5-04).
- *
- * "Esta e as próximas" com dia novo desloca o dia junto com as faturas: cada parcela seguinte
- * mantém o deslocamento de um mês por índice, então a fatura de cada uma continua seguida em
- * vez de todas caírem na mesma. O dia não estoura o fim do mês: 31/01 mais um mês é 28/02.
- */
 function shiftDayByMonths(day: string, offset: number): string {
   if (offset === 0) {
     return day;
@@ -849,29 +755,12 @@ function shiftDayByMonths(day: string, offset: number): string {
   return `${month}-${String(date).padStart(2, '0')}`;
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Teto da soma por conta (SEG-5-09)
- * ---------------------------------------------------------------------------------------------- */
-
-/** Conta como a conferência de soma segura a vê: o saldo inicial e a janela do movimento. */
 export interface FinanceAccountCeiling {
   readonly id: string;
   readonly openingDay: string;
   readonly openingBalanceCents: number;
 }
 
-/**
- * Recusa a escrita que levaria o saldo de alguma das contas além do inteiro seguro (SEG-5-09).
- *
- * Roda **dentro** da transação do lançamento ou do lote: a exceção desfaz tudo o que ainda
- * não foi confirmado, então a soma que a leitura de saldo não saberia fazer nunca é gravada.
- * É o mesmo `409` fechado das somas da leitura (`addCents` e os totais do filtro): o dado é
- * legal, o estado (a soma) é que não cabe.
- *
- * Duas consultas por chamada, como `signedTotalsByAccount` de `finance-accounts.ts`: a saída
- * (lançamentos da conta, com o sinal da regra 2.2) e a entrada das transferências. O corte de
- * `opening_day` espelha a leitura — o que veio antes já está no saldo inicial.
- */
 export function assertAccountSumsSafe(
   db: CupulaDatabase,
   userId: string,
@@ -937,88 +826,48 @@ export function assertAccountSumsSafe(
   }
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Serviço
- * ---------------------------------------------------------------------------------------------- */
-
-/**
- * Mudança de despesa que os alertas de orçamento escutam, com o mês em que ela entra (2.6).
- */
 export interface FinanceExpenseChange {
   readonly categoryId: string;
   readonly month: string;
 }
 
-/**
- * Item do caminho interno de criação em lote, usado **só** pela materialização das
- * recorrências (4.4 e 4.7): uma linha por ocorrência, opcionalmente já ligada ao par
- * `(recurrence_id, occurrence_day)` que o índice único protege.
- */
 export interface FinanceTransactionBatchItem extends FinanceTransactionCreateInput {
   readonly recurrenceId?: string;
   readonly occurrenceDay?: string;
 }
 
-/** Resultado do lote: as linhas criadas e os pares categoria × mês que o orçamento escuta. */
 export interface FinanceTransactionBatchResult {
   readonly items: readonly FinanceTransaction[];
-  /** Sem repetição: o gancho de orçamento é uma chamada por categoria × mês da rodada. */
   readonly expenses: readonly FinanceExpenseChange[];
 }
 
 export interface FinanceTransactionsServiceOptions {
-  /**
-   * Gancho chamado a cada criação ou edição de **despesa**, com o mês em que ela entra no
-   * orçamento (o da fatura, quando houver; senão o do dia). Está ligado em `createServices`
-   * (`services/index.ts`), que avalia os alertas de 80 % e 100 % (2.6). A materialização das
-   * recorrências não o chama linha a linha: o lote devolve os pares categoria × mês e a rodada
-   * chama uma vez por par (5.6 das medições).
-   */
   readonly onExpenseChanged?: (ctx: Ctx, change: FinanceExpenseChange) => void;
-  /**
-   * Teto de lançamentos vivos por usuário. O padrão é `LIMITS.financeTransactions` (200 000,
-   * 6.4); a fábrica aceita outro valor para o teste do teto rodar em milissegundos, com a
-   * mesma regra e sem semear o banco inteiro.
-   */
   readonly transactionLimit?: number;
 }
 
-/** CSV pronto e o nome do arquivo, com o dia local da exportação (2.9). */
 export interface FinanceCsvExport {
   readonly csv: string;
-  /** `lancamentos-AAAA-MM-DD.csv`, no fuso do usuário. */
   readonly fileName: string;
 }
 
 export interface FinanceTransactionsService {
-  /** `GET /finance/transactions`: página por cursor com os filtros da 4.3. */
   list(ctx: Ctx, query: FinanceTransactionListQuery): FinanceTransactionList;
-  /** `GET /finance/transactions/export.csv`: o CSV do filtro atual (2.9). */
   exportCsv(ctx: Ctx, query: FinanceTransactionExportQuery): FinanceCsvExport;
   get(ctx: Ctx, id: string): FinanceTransaction;
-  /** Cria uma linha ou o grupo inteiro de parcelas, na mesma transação (2.4). */
   create(ctx: Ctx, input: FinanceTransactionCreateInput): FinanceTransaction;
-  /**
-   * Caminho interno da materialização (4.4 e 4.7): cria várias linhas numa transação, com
-   * conta e categoria lidas uma vez, uma atividade por linha e a conferência da soma segura
-   * feita uma vez por lote. Não é rota nem aceita parcelamento nem tags.
-   */
   createMany(
     ctx: Ctx,
     items: readonly FinanceTransactionBatchItem[],
   ): FinanceTransactionBatchResult;
-  /** Edição de uma parcela ou da parcela e as seguintes (`scope = following`). */
   update(
     ctx: Ctx,
     id: string,
     input: FinanceTransactionUpdateInput,
     scope: FinanceEditScope,
   ): FinanceTransaction;
-  /** Exclusão lógica, com o mesmo escopo; anexos saem junto e o desfazer devolve tudo. */
   remove(ctx: Ctx, id: string, scope: FinanceEditScope): void;
-  /** `POST /finance/transactions/:id/clear`: previsto vira efetivado, com valor opcional. */
   clear(ctx: Ctx, id: string, input: FinanceTransactionClearInput): FinanceTransaction;
-  /** `POST /finance/cards/:id/statements/:month/pay`: transferência para o cartão (2.4). */
   payStatement(
     ctx: Ctx,
     cardId: string,
@@ -1073,7 +922,6 @@ export function createFinanceTransactionsService(
     findLive(db, ctx.userId, pageId);
   }
 
-  /** Notifica o gancho de orçamento com o mês em que a despesa entra (fatura ou dia). */
   function notifyExpense(ctx: Ctx, categoryId: string | null, day: string, month: string | null) {
     if (onExpenseChanged === undefined || categoryId === null) {
       return;
@@ -1086,11 +934,6 @@ export function createFinanceTransactionsService(
     return toTransactions(db, ctx.userId, [row])[0] as FinanceTransaction;
   }
 
-  /**
-   * Escrita de lançamento com o retrato do conjunto. O `before` é lido pela mesma função que
-   * o desfazer usa, então a comparação de estado do `activity.undo` enxerga exatamente as
-   * linhas que esta operação tocou.
-   */
   function writeTransactions<T>(
     ctx: Ctx,
     action: 'create' | 'update' | 'delete',
@@ -1117,7 +960,6 @@ export function createFinanceTransactionsService(
     );
   }
 
-  /** Alvo da edição/exclusão: só a linha, ou ela e as seguintes do grupo (2.4). */
   function targetsOf(
     ctx: Ctx,
     row: FinanceTransactionRow,
@@ -1140,7 +982,6 @@ export function createFinanceTransactionsService(
       .all();
   }
 
-  /** Linha completa como o banco a guarda: serve de `INSERT` e de retrato da atividade. */
   function rowOf(
     ctx: Ctx,
     id: string,
@@ -1191,7 +1032,6 @@ export function createFinanceTransactionsService(
     db.insert(financeTransactions).values(row).run();
   }
 
-  /** Uma linha no banco a partir do estado validado. */
   function insertOne(
     ctx: Ctx,
     id: string,
@@ -1201,11 +1041,8 @@ export function createFinanceTransactionsService(
     insertRow(rowOf(ctx, id, state, extra));
   }
 
-  /** Atividade e índice de busca de uma linha recém-criada, sem reler o banco. */
   function recordCreatedRow(ctx: Ctx, row: FinanceTransactionRow): void {
     const snapshot = toJsonObject(row);
-    // O `mutate` chama o retrato duas vezes: antes (a linha não existia — o id é novo) e
-    // depois (o próprio objeto inserido). Nenhuma leitura extra por ocorrência.
     let taken = 0;
     core.mutate(
       ctx,
@@ -1221,7 +1058,6 @@ export function createFinanceTransactionsService(
     core.syncSearch(ctx.userId, 'finance_transaction', row.id, snapshot);
   }
 
-  /** Contas que a escrita toca, sem repetir: a conferência de soma roda uma vez por lote. */
   function collectAccount(target: Map<string, FinanceAccountRow>, refs: ValidatedReferences): void {
     target.set(refs.account.id, refs.account);
     if (refs.transferAccount !== null) {
@@ -1229,14 +1065,10 @@ export function createFinanceTransactionsService(
     }
   }
 
-  /** Teto da soma por conta (SEG-5-09), dentro da transação: a exceção desfaz a escrita. */
   function assertSumsSafe(ctx: Ctx, accounts: ReadonlyMap<string, FinanceAccountRow>): void {
     assertAccountSumsSafe(db, ctx.userId, [...accounts.values()]);
   }
 
-  /**
-   * Mês da fatura de um item do lote (2.4): mesma regra do `create`, sem parcelamento.
-   */
   function statementMonthForInput(
     account: FinanceAccountRow,
     input: FinanceTransactionCreateInput,
@@ -1259,12 +1091,6 @@ export function createFinanceTransactionsService(
     return null;
   }
 
-  /**
-   * Caminho interno da materialização (4.4 e 4.7): várias linhas numa transação, com conta e
-   * categoria lidas **uma vez** por lote, uma atividade por linha e o teto da soma conferido
-   * uma vez no fim. Cada linha carrega o par `(recurrence_id, occurrence_day)` quando vier do
-   * job, e é o índice único que mantém a idempotência.
-   */
   function createBatch(
     ctx: Ctx,
     items: readonly FinanceTransactionBatchItem[],
@@ -1384,10 +1210,6 @@ export function createFinanceTransactionsService(
     });
   }
 
-  /**
-   * Cria um lançamento ou o grupo de parcelas. Parcelada: só despesa no cartão; cada parcela
-   * nasce `cleared` na fatura seguinte, com a divisão de `splitInstallments` (2.4).
-   */
   function createTransaction(ctx: Ctx, input: FinanceTransactionCreateInput): FinanceTransaction {
     const count = input.installmentCount ?? null;
     const firstId = newId();
@@ -1462,7 +1284,6 @@ export function createFinanceTransactionsService(
           pageId: input.pageId ?? null,
         });
       }
-      // SEG-5-09: a soma que passaria do inteiro seguro é recusada antes de confirmar.
       assertSumsSafe(ctx, touched);
 
       if (input.tagIds !== undefined) {
@@ -1484,11 +1305,6 @@ export function createFinanceTransactionsService(
     });
   }
 
-  /**
-   * Total e pagamentos por fatura. O total é **líquido**: estorno lançado como receita no
-   * cartão abate a fatura do mês dele, com o mesmo sinal da dívida em `finance/balances.ts`
-   * (2.4, REV-5-22). Estorno maior que as compras zera a fatura, nunca vira crédito negativo.
-   */
   function statementTotals(
     ctx: Ctx,
     cardId: string,
@@ -1614,14 +1430,12 @@ export function createFinanceTransactionsService(
       installmentIndex: row.installmentIndex,
       installmentCount: row.installmentCount,
     }));
-    // Os itens são as compras; o estorno entra só no total líquido (REV-5-22).
     return { ...summary, items };
   }
 
   return {
     list(ctx, query) {
       const conditions = transactionFilterConditions(db, ctx.userId, query);
-      // Os totais são do filtro **inteiro**, então a consulta deles roda antes do cursor.
       const totals = transactionTotals(db, ctx.userId, conditions);
       if (query.cursor !== undefined) {
         conditions.push(afterTransactionCursor(decodeTransactionCursor(query.cursor)));
@@ -1700,9 +1514,6 @@ export function createFinanceTransactionsService(
           ? anchor.installmentGroupId
           : id;
       return writeTransactions(ctx, 'update', entityId, 'Lançamento alterado', () => {
-        // A nota é conferida como na criação (6.2, REV-5-09/SEG-5-02): 404 para nota
-        // inexistente, na lixeira ou de outro dono; sem isso a FK barra com 500 e um vínculo
-        // alheio trava a purga da nota do dono.
         assertPage(ctx, input.pageId ?? null);
         const row = findTransaction(db, ctx.userId, id);
         if (row.revision !== input.baseRevision) {
@@ -1721,8 +1532,6 @@ export function createFinanceTransactionsService(
         const lookups = databaseLookups(db, ctx.userId);
 
         for (const target of targets) {
-          // A parcela-alvo recebe o dia escolhido; as seguintes mantêm o deslocamento de mês
-          // do grupo, então cada uma continua na sua fatura (2.4, REV-5-04).
           const offset = (target.installmentIndex ?? 1) - anchorIndex;
           const kind = input.kind ?? target.kind;
           const day = input.day === undefined ? target.day : shiftDayByMonths(input.day, offset);
@@ -1745,8 +1554,6 @@ export function createFinanceTransactionsService(
           const note = input.note === undefined ? target.note : input.note;
           const status = input.status ?? target.status;
 
-          // A fatura é recalculada só quando o dia, a conta ou o tipo mudam: mudar o
-          // fechamento do cartão não reescreve compra antiga (2.4).
           let statementMonth: string | null;
           if (input.statementMonth !== undefined) {
             statementMonth = input.statementMonth;
@@ -1809,8 +1616,6 @@ export function createFinanceTransactionsService(
             notifyExpense(ctx, state.categoryId, state.day, state.statementMonth);
           }
         }
-        // SEG-5-09: só as contas do estado **novo** precisam da conferência — tirar valor de
-        // uma conta ou excluir linha nunca estoura a soma.
         assertSumsSafe(ctx, touched);
         return detailOf(ctx, id);
       });
@@ -1832,8 +1637,6 @@ export function createFinanceTransactionsService(
               and(scoped(financeTransactions, ctx.userId), eq(financeTransactions.id, target.id)),
             )
             .run();
-          // O anexo deixa de ser referência viva: sem esta exclusão o blob ficaria preso
-          // para sempre no job de órfãos (I7).
           db.update(attachments)
             .set(softDelete(now))
             .where(
@@ -1888,7 +1691,6 @@ export function createFinanceTransactionsService(
           })
           .where(and(scoped(financeTransactions, ctx.userId), eq(financeTransactions.id, id)))
           .run();
-        // SEG-5-09: efetivar muda o saldo (o previsto não entra nele), então também confere.
         const touched = new Map<string, FinanceAccountRow>();
         collectAccount(touched, refs);
         assertSumsSafe(ctx, touched);
@@ -1907,8 +1709,6 @@ export function createFinanceTransactionsService(
         throw new ValidationError(SAME_ACCOUNT_MESSAGE);
       }
       findAccount(db, ctx.userId, fromAccountId);
-      // Dois cliques (ou duas abas) não podem pagar duas vezes: o teto é o que falta da
-      // fatura, e o pagamento parcial continua permitido (2.4, SEG-5-05).
       const current = summaryFor(
         card,
         month,
@@ -1954,10 +1754,6 @@ export function createFinanceTransactionsService(
   };
 }
 
-/**
- * Padrão de `LIKE` com `%` e `_` escapados: busca por texto do dono nunca vira curinga
- * (6.1). O escape usado na consulta é a barra invertida.
- */
 function likePattern(text: string): string {
   return `%${text.replace(/[\\%_]/g, (character) => `\\${character}`)}%`;
 }

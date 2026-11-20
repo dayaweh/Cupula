@@ -8,12 +8,6 @@ import { describe, expect, it } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { ProjectsArchivePage } from './archive.tsx';
 
-/*
- * Arquivo de Projetos (contrato da fase 6, seções 2.3 e 7.3), contra a fake-api.
- *
- * Só cancelados; "Reabrir" escolhe um status não cancelado e devolve o projeto ao quadro.
- */
-
 function todayDay(now: number): string {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'America/Sao_Paulo',

@@ -19,30 +19,14 @@ import {
   statementStateTone,
 } from './overview-shared.tsx';
 
-/*
- * Visão geral de Finanças (contrato da fase 5, seções 7.1 e 2.8).
- *
- * Uma chamada (`GET /finance/overview?month=`) traz tudo o que a tela mostra: saldo de cada
- * conta, patrimônio, receita e despesa efetivadas do mês, orçamento por categoria, próximos
- * vencimentos e faturas. A tela não calcula nem soma nada; só ordena o que já veio pronto e
- * formata (7.3). Sem conta nenhuma, o vazio convida a criar a primeira — o caminho para as
- * contas é da pista D2.
- *
- * Cor nunca é o único sinal (7.3): cada valor tem seta ou sinal de menos e um rótulo, e cada
- * progresso de orçamento tem a situação escrita.
- */
-
 const ACCOUNTS_PATH = '/financas/contas';
 const BUDGET_PATH = '/financas/orcamento';
 const AGENDA_PATH = '/calendario';
 
-/** Categorias mais perto do limite que a visão geral resume (2.6). */
 const BUDGET_PREVIEW = 3;
-/** Vencimentos e faturas que cabem na visão geral antes do "ver tudo". */
 const BILLS_PREVIEW = 6;
 const STATEMENTS_PREVIEW = 4;
 
-/** Cabeçalho de seção: título e a explicação curta do que a seção mostra. */
 function SectionHeader({
   id,
   title,
@@ -62,7 +46,6 @@ function SectionHeader({
   );
 }
 
-/** Categorias com orçamento definido, da mais apertada para a mais folgada. */
 function nearLimit(overview: FinanceOverview): FinanceOverview['budgets'] {
   return [...overview.budgets]
     .filter((item) => item.budgetCents > 0)
@@ -70,7 +53,6 @@ function nearLimit(overview: FinanceOverview): FinanceOverview['budgets'] {
     .slice(0, BUDGET_PREVIEW);
 }
 
-/** Faturas que ainda pedem dinheiro, por vencimento. */
 function openStatements(overview: FinanceOverview): FinanceOverview['statements'] {
   return [...overview.statements]
     .filter((item) => item.totalCents > 0 && item.state !== 'paid')

@@ -18,13 +18,6 @@ import type { NoteTemplatesService } from './note-templates.ts';
 import { createPagesService } from './pages.ts';
 import type { PagesService } from './pages.ts';
 
-/**
- * `NoteTemplatesService` (contrato da fase 1, tarefas B5 e seções 2.12, 4.6 e 5.4).
- *
- * O teste monta um `Core` sobre a mesma base do cofre para exercitar o serviço sem depender do
- * registro em `services/index.ts`, que outro agente fecha.
- */
-
 let env: OpenVault;
 let handle: DatabaseHandle;
 let ctx: Ctx;
@@ -55,7 +48,6 @@ function docWithText(value: string): EditorDoc {
   };
 }
 
-/** Documento com `count` imagens citando arquivos (ids controlados por quem chama). */
 function docWithImages(fileIds: readonly string[]): EditorDoc {
   const content: EditorBlock[] = fileIds.map((fileId) => ({
     type: 'imageBlock',
@@ -198,7 +190,6 @@ describe('modelos próprios', () => {
     expect(() => templates.get(ctx, created.ref)).toThrow(NotFoundError);
     expect(templates.list(ctx).items).toHaveLength(7);
 
-    // Excluído sai do índice único: o mesmo nome pode voltar.
     const again = templates.create(ctx, {
       name: 'Meu processo',
       doc: docWithText('De novo'),
@@ -228,7 +219,6 @@ describe('modelos próprios', () => {
     expect(createEntry?.afterJson?.['contentJsonSha256']).toMatch(/^[0-9a-f]{64}$/);
     expect(createEntry?.afterJson?.['contentJsonBytes']).toBeGreaterThan(0);
 
-    // Trocar só o documento não é desfazível: o retrato não guarda o conteúdo antigo.
     const updateEntry = entries.find(
       (entry) => entry.entityId === created.ref && entry.action === 'update',
     );

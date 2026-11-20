@@ -4,14 +4,6 @@ import { Button, Field, Select } from '@cupula/ui';
 import { Search, X } from 'lucide-react';
 import { KIND_OPTIONS, kindPluralLabel } from './project-format.ts';
 
-/**
- * Filtros da visão "Tarefas" (contrato da fase 6, seção 2.10).
- *
- * Tipo do status do projeto (nunca o nome que a pessoa deu), a área de quem vê, o prazo e
- * o projeto. Os filtros são aplicados na consulta ao servidor — a tela não filtra em
- * memória, porque a lista é paginada por cursor.
- */
-
 export type StatusKindFilter = ProjectStatusKind | '';
 export type DueFilter = ProjectDueFilter | '';
 

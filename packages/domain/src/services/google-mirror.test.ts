@@ -40,16 +40,6 @@ import { createMirrorLookup } from './google-jobs.ts';
 import { createGoogleMirrorService, mirrorWindow } from './google-mirror.ts';
 import type { GoogleMirrorService } from './google-mirror.ts';
 
-/**
- * Espelho de série do Google fora da gramática fechada (contrato da fase 3, 2.8, 2.10, 3.4,
- * 4.5 e tarefa B5; aceite: motivo por família, janela e tetos, ocorrência editável/apagável
- * pela fila do B4 e `409` nos escopos de série).
- *
- * O servidor falso do Google (B0) é o único interlocutor: nenhum teste abre socket para fora
- * de `127.0.0.1`. O falso **não expande RRULE**; as ocorrências materializadas vêm das
- * exceções/instâncias criadas por fixture (6.9), que é exatamente o que o espelho lê.
- */
-
 const PRIMARY = 'ana@example.com';
 const TZ = 'America/Sao_Paulo';
 const DAY = 86_400_000;
@@ -72,7 +62,6 @@ beforeEach(async () => {
   env = await openVault();
   ctx = env.ctx;
   fake.setNow(env.clock.now());
-  // O relógio dos testes anda em dias; o token de fixture precisa durar a rodada inteira.
   fake.setAccessTokenTtl(365 * DAY);
   await issueAccessToken();
 
@@ -103,7 +92,6 @@ beforeEach(async () => {
       provider: 'google',
       accountEmail: PRIMARY,
       status: 'connected',
-      // O envio do B4 exige cipher presente; o token do teste é injetado no serviço.
       refreshTokenCipher: 'fixture-cipher', // scan-secrets: allow (cifra fictícia)
       connectedAt: START,
       consecutiveFailures: 0,
@@ -162,11 +150,6 @@ afterEach(async () => {
   await fake.close();
 });
 
-// ---------------------------------------------------------------------------------------
-// Auxiliares
-// ---------------------------------------------------------------------------------------
-
-/** Emite o access token de fixture pelo fluxo real do falso (`authorization_code` + PKCE). */
 async function issueAccessToken(): Promise<void> {
   const codeVerifier = 'm'.repeat(43);
   const code = fake.authorize({ codeVerifier, redirectUri: FAKE_GOOGLE_REDIRECT_URI });
@@ -243,7 +226,6 @@ function seriesRow(googleEventId: string) {
   return row;
 }
 
-/** Quantas linhas de `calendar_mirror_series` o histórico registrou (não desfazível). */
 function mirrorActivityCount(): number {
   return handle.db
     .select()
@@ -301,10 +283,6 @@ function tooManyExceptionLines(): string[] {
   ];
 }
 
-// ---------------------------------------------------------------------------------------
-// Motivo por família de regra
-// ---------------------------------------------------------------------------------------
-
 describe('motivo do espelho por família de regra (2.8)', () => {
   it('guarda o reason fechado que a gramática recusou, para cada família', () => {
     const families: Array<{ id: string; recurrence: string[]; reason: MirrorReason }> = [
@@ -347,7 +325,6 @@ describe('motivo do espelho por família de regra (2.8)', () => {
       expect(seriesRow(family.id).reason).toBe(family.reason);
     }
 
-    // O texto cru fica na linha para diagnóstico, mas não no histórico (2.8 e 6.4).
     const entries = handle.db
       .select()
       .from(activityLog)
@@ -380,7 +357,6 @@ describe('motivo do espelho por família de regra (2.8)', () => {
     for (let index = 1; index < GOOGLE_LIMITS.unsupportedSeries; index += 1) {
       register(`evt_cap_${index}`, 'unsupported_freq');
     }
-    // 21ª série: fica fora, sem derrubar nada.
     register('evt_cap_overflow', 'unsupported_freq');
 
     const rows = handle.db
@@ -396,15 +372,10 @@ describe('motivo do espelho por família de regra (2.8)', () => {
     expect(rows).toHaveLength(GOOGLE_LIMITS.unsupportedSeries);
     expect(rows.some((row) => row.googleEventId === 'evt_cap_overflow')).toBe(false);
 
-    // Reencontrar a mesma série atualiza o diagnóstico e continua em 20.
     register('evt_cap_first', 'unsupported_freq', { summary: 'Nome novo' });
     expect(seriesRow('evt_cap_first').summary).toBe('Nome novo');
   });
 });
-
-// ---------------------------------------------------------------------------------------
-// Janela e tetos
-// ---------------------------------------------------------------------------------------
 
 describe('janela materializada e tetos (2.8 e SEG-2-01)', () => {
   it('materializa no máximo 50 ocorrências da janela de 7 atrás a 120 à frente', async () => {
@@ -416,7 +387,6 @@ describe('janela materializada e tetos (2.8 e SEG-2-01)', () => {
     fake.clearRequests();
 
     const outcome = await mirror.refreshSeries(ctx, seriesRow(series.id).id, {
-      // Pedir acima do contrato não aumenta o teto.
       maxOccurrences: 500,
     });
 
@@ -556,8 +526,6 @@ describe('janela materializada e tetos (2.8 e SEG-2-01)', () => {
     expect(result.exhausted).toBe(false);
     expect(seriesRow(good.id).lastErrorCode).toBeNull();
     expect(seriesRow(good.id).lastExpandedAt).toBe(START);
-    // REV-3-07: série que sumiu no Google (404 de `instances`) sai de cena — tombstone da
-    // linha e das cópias — em vez de repetir o erro para sempre.
     expect(result.errors).toBe(0);
     const retired = seriesRow('evt_that_does_not_exist');
     expect(retired.deletedAt).not.toBeNull();
@@ -584,7 +552,6 @@ describe('janela materializada e tetos (2.8 e SEG-2-01)', () => {
     expect(occurrenceRow(first).deletedAt).toBeNull();
     expect(occurrenceRow(second).deletedAt).toBeNull();
 
-    // A ocorrência `second` tem edição local pendente: o tombstone do espelho não a apaga.
     handle.db
       .update(events)
       .set({ title: 'Editada na Cúpula', deletedAt: null })
@@ -605,21 +572,14 @@ describe('janela materializada e tetos (2.8 e SEG-2-01)', () => {
       googleEventId: series.id,
     });
 
-    // A série virou evento normal na puxada: a linha de espelho e as cópias saem de cena.
     expect(seriesRow(series.id).deletedAt).not.toBeNull();
     expect(occurrenceRow(first).deletedAt).not.toBeNull();
     expect(occurrenceRow(second).deletedAt).toBeNull();
   });
 });
 
-// ---------------------------------------------------------------------------------------
-// Ocorrência editável e apagável pela fila do B4
-// ---------------------------------------------------------------------------------------
-
 describe('ocorrência espelho na fila de saída (I16 e B4)', () => {
   it('edita e apaga a instância no Google pelo outbox', async () => {
-    // Caminho de produção (2.5): `EventsService` resolve o espelho pelo lookup e enfileira no
-    // envio. É o mesmo par que a fiação da B6 usa — sem método só de teste (REV-3-16).
     const lookup = createMirrorLookup(core);
     function enqueueThroughHook(eventId: string, operation: 'upsert' | 'delete'): boolean {
       const mirrorRef = lookup.findMirror(ctx.userId, localCalendarId);
@@ -683,7 +643,6 @@ describe('ocorrência espelho na fila de saída (I16 e B4)', () => {
     await push.pushOutbox(ctx, accountId);
     expect(fake.getEvent(PRIMARY, remoteId)).toBeNull();
 
-    // Evento em calendário local não tem espelho: o lookup devolve nulo e nada é enfileirado.
     const localCalendar = newId();
     handle.db
       .insert(calendars)
@@ -753,10 +712,6 @@ describe('ocorrência espelho na fila de saída (I16 e B4)', () => {
     expect(mirror.seriesOfEvent(ctx, localOnly)).toBeNull();
   });
 });
-
-// ---------------------------------------------------------------------------------------
-// Escopos de série
-// ---------------------------------------------------------------------------------------
 
 describe('escopos de série numa série espelho (2.8)', () => {
   it('aceita "só este" e recusa "este e os próximos" e "toda a série" com 409', async () => {

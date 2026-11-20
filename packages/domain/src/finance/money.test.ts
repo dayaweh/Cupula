@@ -12,11 +12,6 @@ import {
   sumCents,
 } from './money.ts';
 
-/**
- * Tabela de casos de `money.ts` (contrato da fase 5, 2.1 e 6.6): texto para centavos sem
- * ponto flutuante, resto de centavos nas parcelas, soma segura e arredondamento de média.
- */
-
 interface ParseCase {
   readonly name: string;
   readonly text: string;
@@ -139,7 +134,6 @@ describe('dinheiro: splitInstallments', () => {
   });
 
   it('propriedade: 1 000 totais determinísticos dividem sem perder centavo', () => {
-    // Gerador congruente linear determinístico: nada de relógio, o teste é reprodutível.
     let state = 20_260_505;
     const next = (): number => {
       state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0;
@@ -152,8 +146,6 @@ describe('dinheiro: splitInstallments', () => {
       expect(parts).toHaveLength(count);
       expect(sumCents(parts)).toBe(totalCents);
       const first = parts[0] ?? 0;
-      // Todas as parcelas depois da primeira são iguais; o resto (menos de um centavo por
-      // parcela) fica na primeira, que por isso é a maior.
       for (let index = 1; index < parts.length; index += 1) {
         expect(parts[index]).toBe(parts[1]);
       }
@@ -174,8 +166,6 @@ describe('dinheiro: sumCents', () => {
   });
 
   it('recusa soma que passa do inteiro seguro (409, teto da fase)', () => {
-    // SEG-5-09: a soma é agregado, e o teto da fase responde conflito (409), não validação
-    // (400), com mensagem fechada. O valor gravado continua válido; a soma é que não cabe.
     expect(() => sumCents([Number.MAX_SAFE_INTEGER, 1])).toThrow(ConflictError);
     expect(() => sumCents([-Number.MAX_SAFE_INTEGER, -2])).toThrow(ConflictError);
     expect(() => sumCents([Number.MAX_SAFE_INTEGER, 1])).toThrow(SUM_OVERFLOW_MESSAGE);

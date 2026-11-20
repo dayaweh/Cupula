@@ -13,19 +13,6 @@ import { LifeWheelEvaluation } from './life-wheel-evaluation.tsx';
 import { currentMonth, monthLabel, monthOptions, shiftMonth } from './life-wheel-months.ts';
 import { useUserTimeZone } from './habit-time-zone.ts';
 
-/*
- * Roda da Vida (contrato da fase 4, seções 2.7, 4.4, 5.3 e 7.1).
- *
- * Uma avaliação por mês: nota de 0 a 10 e nota de texto por área da vida, salvas de uma
- * vez. O mês atual vem por padrão; os anteriores são navegáveis e o futuro fica desligado.
- * A tela combina as áreas (`['life-areas']`) com a avaliação do mês e a janela de 12 meses
- * da evolução (`['life-wheel']`).
- *
- * O mês corrente é o **do fuso do usuário** (REV-4-20): enquanto as configurações carregam,
- * ele acompanha o fuso, e a tela só o troca quando a pessoa navega (mês escolhido).
- */
-
-/** Meses de história que a evolução desenha (7.1). */
 const EVOLUTION_MONTHS = 12;
 
 export function LifeWheelPage() {

@@ -21,27 +21,6 @@ import { flattenHtml, truncateText } from './html.ts';
 import { buildGoogleRecurrence, importRecurrence } from './recurrence-map.ts';
 import type { MirrorReason } from './recurrence-map.ts';
 
-/**
- * Adaptador do evento: Google ⇄ Cúpula (contrato da fase 3, 2.7, 6.3, R10 e S29).
- *
- * É o **único** lugar do domínio que conhece o vocabulário do Google. O que entra é tratado
- * como hostil (6.3): texto sem marcas de direção e sem controle, descrição achatada, link só
- * `https`, id validado, data real, duração com teto, lembretes com teto. O que não couber é
- * pulado com motivo fechado — nunca derruba a página nem ecoa o valor recebido.
- *
- * Regras finas que o teste cobra:
- *
- * - `end.date` do Google é **exclusivo**; nosso `end_date` é inclusivo. Zero dias no Google
- *   (`end.date == start.date`) vira um dia e é contado.
- * - O instante de evento com hora vem do **offset da string**, nunca de `new Date(texto)`
- *   reinterpretado no fuso local; `time_zone` desconhecido cai no fuso do usuário.
- * - `status=cancelled` sem `recurringEventId` é exclusão lógica; com `recurringEventId` é
- *   exceção `cancelled` da série.
- * - `EXDATE`/`RDATE` viram exceções (`recurrence-map.ts`); regra fora da gramática vira
- *   `mirror`.
- * - `hangoutLink` só vira `link_url` se for `https` válido (S29).
- */
-
 const GOOGLE_ID = /^[A-Za-z0-9_@.+-]{1,320}$/u;
 const LOCAL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const ETAG = /^[\x20-\x7e]{1,128}$/u;
@@ -58,25 +37,17 @@ function isEventStatus(value: string): value is EventStatus {
   return value === 'confirmed' || value === 'tentative' || value === 'cancelled';
 }
 
-/** O que o adaptador precisa saber do contexto local. */
 export interface MapContext {
-  /** Relógio de quem chama: a janela de `UNTIL` da gramática é medida contra ele. */
   readonly now: number;
-  /** `users.timezone`: fallback quando o Google não manda fuso ou manda um que o Node não conhece. */
   readonly fallbackTimeZone: string;
 }
 
-/** Contadores que o status mostra sem dizer qual item (2.7). */
 export interface MapNotes {
-  /** Algum texto passou do teto e foi cortado. */
   readonly truncated: boolean;
-  /** Lembretes descartados (método diferente de `popup`, fora de 0–10 080, quarto em diante). */
   readonly remindersDropped: number;
-  /** `end.date == start.date` no Google: tratado como um dia. */
   readonly zeroDayAllDay: boolean;
 }
 
-/** Campos locais de um evento, já normalizados. */
 export interface LocalEventFields {
   readonly title: string;
   readonly description: string | null;
@@ -93,9 +64,7 @@ export interface LocalEventFields {
   readonly status: EventStatus;
 }
 
-/** Exceção de série como o adaptador a devolve. */
 export interface MappedException {
-  /** Id do evento próprio no Google (instância ou evento autônomo); nulo em `EXDATE`/`RDATE`. */
   readonly googleEventId: string | null;
   readonly etag: string | null;
   readonly updatedAt: number | null;
@@ -114,7 +83,6 @@ export interface MappedException {
   readonly status: EventStatus | null;
 }
 
-/** Resultado do mapeamento de um item remoto. */
 export type MappedRemote =
   | { readonly type: 'deleted'; readonly googleEventId: string }
   | {
@@ -127,14 +95,12 @@ export type MappedRemote =
   | {
       readonly type: 'instance';
       readonly googleEventId: string;
-      /** Id da série-mãe (a `recurringEventId` do Google ou o `cupula_exception_of`). */
       readonly recurringEventId: string;
       readonly exception: MappedException;
     }
   | {
       readonly type: 'event';
       readonly googleEventId: string;
-      /** Preenchido só na ocorrência materializada de série espelho (2.8). */
       readonly googleRecurringEventId: string | null;
       readonly etag: string | null;
       readonly updatedAt: number | null;
@@ -143,7 +109,6 @@ export type MappedRemote =
       readonly cupulaEventId: string | null;
     };
 
-/** Motivos de pulo do item remoto; nunca inclui o valor recebido. */
 export type MapRejectionReason =
   'invalid_id' | 'invalid_time' | 'invalid_duration' | 'invalid_status' | 'unsupported_event_type';
 
@@ -151,7 +116,6 @@ export type MapRemoteResult =
   | { readonly ok: false; readonly reason: MapRejectionReason }
   | { readonly ok: true; readonly mapped: MappedRemote; readonly notes: MapNotes };
 
-/** Entrada da exportação: o que está gravado na linha de `events`. */
 export interface LocalEventInput {
   readonly title: string;
   readonly description: string | null;
@@ -168,9 +132,7 @@ export interface LocalEventInput {
 }
 
 export interface RemoteBodyOptions {
-  /** `iCalUID` determinístico da criação (2.5); não vai em `PATCH` repetido. */
   readonly iCalUID?: string | undefined;
-  /** `recurrence_at` das exceções `cancelled`, para virar `EXDATE` na série inteira. */
   readonly cancelledExceptions?: readonly number[] | undefined;
   /** Série que virou evento único: envia `recurrence: []` para limpar no Google. */
   readonly clearRecurrence?: boolean | undefined;
@@ -780,21 +742,12 @@ function mapAsEvent(
   );
 }
 
-/**
- * Mapeia um item remoto para o modelo local. `recurringEventId` vira `instance` (exceção da
- * série); regra fora da gramática vira `mirror` com o motivo fechado.
- */
 export function fromRemoteEvent(remote: RemoteEvent, context: MapContext): MapRemoteResult {
   return mapAsEvent(remote, context, false);
 }
 
-/** Nome alternativo usado na descrição do contrato ("RemoteEvent → campos locais"). */
 export const mapRemoteEvent = fromRemoteEvent;
 
-/**
- * Mapeia uma ocorrência de série espelho como **evento local independente** (`rrule` nulo e
- * `google_recurring_event_id` preenchido), que é o que a materialização do 2.8 grava.
- */
 export function mapRemoteOccurrence(remote: RemoteEvent, context: MapContext): MapRemoteResult {
   return mapAsEvent(remote, context, true);
 }

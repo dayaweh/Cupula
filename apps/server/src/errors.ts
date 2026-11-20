@@ -6,7 +6,6 @@ import type { ErrorCode, ErrorEnvelope } from '@cupula/contracts';
 import { DomainError, RateLimitedError, sanitizeError } from '@cupula/domain';
 import type { Logger } from '@cupula/domain';
 
-/** Erro da própria camada HTTP, para status que o domínio não conhece (ex.: 415). */
 export class HttpError extends Error {
   readonly status: number;
   readonly code: ErrorCode;
@@ -19,7 +18,6 @@ export class HttpError extends Error {
   }
 }
 
-/** Uma só mensagem para toda recusa de Host, Origin e CSRF: não ensina o que faltou. */
 export function refused(): HttpError {
   return new HttpError(403, 'forbidden', 'Requisição recusada.');
 }
@@ -28,7 +26,6 @@ export function unsupportedMediaType(expected: string): HttpError {
   return new HttpError(415, 'validation_error', `Envie o corpo como ${expected}.`);
 }
 
-/** Falha de validação de params, query ou corpo contra o schema da rota. */
 export class RequestValidationError extends Error {
   readonly target: string;
   readonly issues: readonly z.core.$ZodIssue[];
@@ -67,7 +64,6 @@ function fieldPath(issuePath: readonly PropertyKey[]): string {
       if (typeof part === 'number') {
         return String(part);
       }
-      // Chave livre (de um registro, por exemplo) veio do cliente: não é repetida.
       return typeof part === 'string' && SAFE_KEY.test(part) ? part : '?';
     })
     .join('.');
@@ -80,7 +76,6 @@ function fieldMessage(issue: z.core.$ZodIssue): string {
   return GENERIC_MESSAGES[issue.code] ?? 'Valor inválido.';
 }
 
-/** Detalhes dos campos com problema. Nunca inclui o valor enviado. */
 function validationDetails(error: RequestValidationError): Record<string, unknown> {
   return {
     target: error.target,
@@ -110,10 +105,6 @@ export function notFoundResponse(): Response {
 
 const INTERNAL_MESSAGE = 'Erro interno. Tente de novo.';
 
-/**
- * Tratador único de erros. O que não for erro conhecido vira `500` genérico; o motivo vai
- * só para o log, já saneado (nome e código do erro, nunca a mensagem nem a pilha).
- */
 export function createErrorHandler(logger: Logger) {
   return (error: unknown, c: Context): Response => {
     if (error instanceof RequestValidationError) {

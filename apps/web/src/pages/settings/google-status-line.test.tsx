@@ -4,14 +4,6 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { GoogleStatusLine } from './google-status-line.tsx';
 
-/*
- * Linha de status da integração (contrato da fase 3, seções 7.3 e 7.5).
- *
- * O que está em teste: o texto relativo da última sincronização com `title` absoluto, o
- * anúncio em `aria-live="polite"`, o código de erro fechado traduzido (nunca a mensagem do
- * Google) e os contadores do status.
- */
-
 const NOW = Date.UTC(2026, 10, 16, 12, 0);
 
 function status(overrides: Partial<GoogleStatus> = {}): GoogleStatus {

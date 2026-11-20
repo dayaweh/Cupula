@@ -19,17 +19,6 @@ import { useMoveProject } from './project-move.ts';
 import { NEW_PROJECT_SHORTCUT, useNewProjectShortcut } from './project-shortcut.ts';
 import { StatusEditorDialog } from './status-dialog.tsx';
 
-/**
- * Quadro de Projetos (contrato da fase 6, seções 2.3, 2.5, 7.2 e 7.10).
- *
- * Uma coluna por status na ordem de `position`, sem os de tipo `cancelled` (esses vão para o
- * arquivo). O card lê `progress`, `isOverdue`, `tasksOpen` e `lifeAreaId` do servidor: a tela
- * não soma tarefas. Em 360 px o quadro rola na horizontal; a lista é o modo recomendado.
- *
- * O seletor de cúpula fica na URL (`?cupula=`) e a visão é a rota (`/projetos`,
- * `/projetos/lista`, `/projetos/arquivo`).
- */
-
 export function ProjectsBoardPage() {
   const t = useT();
   useDocumentTitle(t('projetos.pages.title'));
@@ -97,8 +86,6 @@ export function ProjectsBoardPage() {
 
   const moveProject = (project: ProjectCard, status: ProjectCard['status']) => {
     if (project.status.id === status.id) return;
-    // Atualização otimista (7.2): o card muda de coluna antes da resposta. O retrato
-    // anterior volta se o servidor recusar; no sucesso, a invalidação do hook confirma.
     const key = projectsKeys.board(query);
     const before = client.getQueryData<ProjectBoard>(key);
     if (before !== undefined) {

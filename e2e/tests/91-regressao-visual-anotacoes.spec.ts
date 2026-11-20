@@ -3,21 +3,6 @@ import { expect, test } from './fixtures.ts';
 import { freezeClockAt } from './helpers.ts';
 import { NOTES_VISUAL_BASE_URL, PASSWORD } from '../support.ts';
 
-/**
- * Baselines visuais de Anotações (fase 1, F4/regressão visual).
- *
- * Cada tela é fotografada em claro e escuro, nas duas larguras dos projetos `notas-*`
- * (`notas-desktop` em 1280 px e `notas-360` em 360 px). O cofre é próprio (segundo servidor,
- * `notesVisualDataDir`) e o conteúdo é montado pela API num `beforeAll` idempotente: assim as
- * telas não dependem do que os testes de fluxo criaram nem do histórico de Atividades, e a
- * segunda execução encontra exatamente os mesmos títulos, ordem e contagens.
- *
- * O que ainda varia por natureza — datas e horas (relativas nos cartões e `time`, absolutas no
- * painel de versões) — é congelado com o relógio fixo e mascarado na captura, como já acontece
- * na regressão visual da fundação. Nada de dados aleatórios: os `blockId`s são fixos e cada
- * criação espera alguns milissegundos da anterior para que a ordenação no servidor seja estável.
- */
-
 const THEMES = ['light', 'dark'] as const;
 type Theme = (typeof THEMES)[number];
 
@@ -31,13 +16,8 @@ const FAVORITE_TITLE = 'Leituras';
 const PROJECTS_TITLE = 'Projetos';
 const CHILD_TITLE = 'Cúpula';
 
-/** Nomes de modelos embutidos que aparecem na tela de Modelos e na tela inicial. */
 const BUILTIN_TEMPLATE = 'Reunião';
 const OWN_TEMPLATE = 'Revisão do dia';
-
-/* ------------------------------------------------------------------------------------------------
- * Utilidades de API e de tipos
- * ---------------------------------------------------------------------------------------------- */
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -63,35 +43,19 @@ function titlesOf(body: unknown): readonly string[] {
   );
 }
 
-/** Espera curta entre escritas: dá ordem estável às listas por `created_at`/`updated_at`. */
 function pause(): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, 25);
   });
 }
 
-/**
- * Relógio congelado da captura: **quatro horas depois da semeadura**, e não uma data absoluta.
- *
- * O cofre das baselines é semeado pela API, com o relógio real do servidor; a lixeira e as
- * versões mostram rótulos relativos ("há 4 horas") calculados entre esse instante e o relógio da
- * página. Com uma data fixa (14/11/2026) o rótulo mudava a cada dia — e a 360 px ele quebrava em
- * duas linhas, mudando a altura da linha. Ancorado na semeadura, o texto sai igual em qualquer
- * dia, sem afrouxar a tolerância nem mascarar a linha inteira.
- */
 const FROZEN_OFFSET_MS = 4 * 60 * 60_000;
 
-/** Instante da semeadura deste projeto (`beforeAll`); a captura acontece 4 h depois dele. */
 let seedInstant = Date.now();
 
-/** Relógio da página, relativo à semeadura (ver `FROZEN_OFFSET_MS`). */
 function frozenNow(): string {
   return new Date(seedInstant + FROZEN_OFFSET_MS).toISOString();
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Construtores do documento de exemplo (blockIds fixos = versão de tamanho fixo)
- * ---------------------------------------------------------------------------------------------- */
 
 let blockCounter = 0;
 
@@ -180,10 +144,6 @@ function wikilink(target: string, pageId: string): JsonObject {
 function doc(...content: readonly JsonObject[]): JsonObject {
   return { type: 'doc', attrs: { version: 1 }, content };
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Montagem do cofre das baselines
- * ---------------------------------------------------------------------------------------------- */
 
 interface CreatedPage {
   readonly id: string;
@@ -284,14 +244,12 @@ async function createTemplate(request: APIRequestContext, input: JsonObject): Pr
   }
 }
 
-/** `true` quando o cofre já tem o conjunto de exemplo (segundo projeto não recria nada). */
 async function seedExists(request: APIRequestContext): Promise<boolean> {
   const response = await request.get('/api/v1/pages/recent?limit=50');
   return titlesOf(await response.json()).includes(NOTE_TITLE);
 }
 
 async function seedVisualVault(request: APIRequestContext): Promise<void> {
-  // 1. Páginas de apoio, criadas em ordem fixa (a árvore segue `position`, o grafo `created_at`).
   const readings = await createPage(request, {
     title: FAVORITE_TITLE,
     icon: '📚',
@@ -331,7 +289,6 @@ async function seedVisualVault(request: APIRequestContext): Promise<void> {
   });
   await pause();
 
-  // Vínculo Projetos → Cúpula, com `created_at` próprio para o grafo.
   await saveContent(
     request,
     projects,
@@ -382,7 +339,6 @@ async function seedVisualVault(request: APIRequestContext): Promise<void> {
   await trashPage(request, trashedTwo.id);
   await pause();
 
-  // 2. Modelo próprio: a tela de Modelos mostra embutidos e um modelo da pessoa.
   await createTemplate(request, {
     name: OWN_TEMPLATE,
     description: 'Três perguntas para fechar o dia.',
@@ -396,8 +352,6 @@ async function seedVisualVault(request: APIRequestContext): Promise<void> {
   });
   await pause();
 
-  // 3. A nota aberta: criação + duas revisões manuais. A primeira gravação também gera a
-  //    versão automática do conteúdo inicial (comportamento do serviço, não do teste).
   const note = await createPage(request, {
     title: NOTE_TITLE,
     icon: '☕',
@@ -465,15 +419,9 @@ test.beforeAll(async ({ request }) => {
   if (!(await seedExists(request))) {
     await seedVisualVault(request);
   }
-  // Ancora o relógio da captura na semeadura (ver `FROZEN_OFFSET_MS`).
   seedInstant = Date.now();
 });
 
-/* ------------------------------------------------------------------------------------------------
- * Apoio da captura
- * ---------------------------------------------------------------------------------------------- */
-
-/** O app troca de layout no ponto `lg` (1024 px), o mesmo do Tailwind. */
 function isWide(page: Page): boolean {
   return (page.viewportSize()?.width ?? 0) >= 1024;
 }
@@ -508,7 +456,6 @@ async function pageIdByTitle(page: Page, title: string): Promise<string> {
   throw new Error(`Não achei a página "${title}" para a baseline.`);
 }
 
-/** Datas relativas e absolutas que mudam por natureza; o retângulo da máscara cobre o texto. */
 function dateMasks(page: Page): Locator[] {
   return [
     page.locator('time'),
@@ -517,7 +464,6 @@ function dateMasks(page: Page): Locator[] {
   ];
 }
 
-/** Fonte carregada e ponteiro fora de qualquer controle antes da foto. */
 async function settle(page: Page): Promise<void> {
   await page.evaluate(() => document.fonts.ready);
   await page.mouse.move(2, 2);
@@ -543,10 +489,6 @@ async function shot(
     mask: dateMasks(page),
   });
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Telas
- * ---------------------------------------------------------------------------------------------- */
 
 for (const theme of THEMES) {
   test.describe(`Anotações, tema ${theme}`, () => {
@@ -600,8 +542,6 @@ for (const theme of THEMES) {
       await openNote(page);
 
       if (isWide(page)) {
-        // O painel de versões entra na página inteira: esperar a lista carregar evita capturar
-        // um esqueleto de carregamento.
         const versions = page.getByRole('region', { name: 'Versões da nota' });
         await expect(versions.getByRole('button', { name: /Rascunho/ })).toBeVisible();
       }

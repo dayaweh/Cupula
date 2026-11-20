@@ -22,36 +22,6 @@ import {
 } from '../fullcalendar-adapter.tsx';
 import { dayInstant, groupByDay } from './agenda-view.tsx';
 
-/**
- * Grade de mês (contrato da fase 2, seções 7.2, 7.3, 7.4, 7.5, 7.6 e 7.7).
- *
- * A grade em si é o FullCalendar, montado pelo adaptador da D1 (`fullcalendar-adapter.tsx`):
- * nenhuma chamada de API aqui, só tradução de `AgendaOccurrence` e repasse de gestos. O
- * spike P1 mostrou que o FullCalendar **não** entrega teclado nem `aria-live` próprios
- * (`docs/seguranca/fase-2-spike-csp.md`, seção 7), então esta tela acrescenta:
- *
- * - anúncio `aria-live` do período (`Novembro de 2026, 12 eventos, 4 tarefas`);
- * - a lista de dias do mês em 360 px (7.7) com navegação por setas/Home/End e foco
- *   roving — é a via de teclado do mês enquanto a grade do FullCalendar não aceita
- *   `tabindex` nas células (a visão de agenda continua sendo a visão acessível oficial);
- * - identidade por fonte (7.4) sobre as classes que o adaptador põe em cada evento:
- *   paleta vira `data-area` e as cores saem de `--area-*` (nunca `#RRGGBB`). A grade
- *   do FullCalendar não aceita conteúdo próprio pelo adaptador, então o ícone da fonte
- *   viaja no chip da visão de agenda (`AgendaItem`), que é a visão acessível oficial;
- *   na grade, a cor nunca aparece sozinha porque cada chip leva o tipo no nome lido e a
- *   hora de parede em pt-BR no título.
- *
- * O dia inteiro chega como data local (nunca como instante cru, 2.2) e a rotina, que é
- * bloco de horário (decisão do dono, pergunta 4), cai no chip com hora igual a um evento.
- */
-
-/* ---------- CSS de token para os eventos do FullCalendar (7.4) ---------- */
-/*
- * O adaptador marca cada evento com `fc-agenda-item`, `fc-agenda-<tipo>` e
- * `fc-agenda-palette-<paleta>`, e pede fundo transparente de propósito. Aqui as classes
- * do adaptador viram as variáveis `--area-*` do design system (2.3): nada de cor fixa e
- * nada de `<style>` inline — o CSS sai do Tailwind, que lê estes literais.
- */
 const GRID_THEME_CLASSES = [
   '[--fc-border-color:var(--line)]',
   '[--fc-page-bg-color:var(--surface)]',
@@ -83,13 +53,8 @@ const GRID_THEME_CLASSES = [
   '[&_.fc-col-header-cell-cushion]:font-medium [&_.fc-col-header-cell-cushion]:text-ink-3',
   '[&_.fc-event]:rounded-sm [&_.fc-event]:text-2xs',
   '[&_.fc-more-link]:text-2xs',
-  // A grade recebe o fuso do usuário (QA-2-09), então a hora que o FullCalendar desenha é a
-  // mesma do título; ela fica oculta porque o título já traz a hora em pt-BR com o fuso de
-  // origem — repetir aqui duplicaria o horário no chip.
   '[&_.fc-event-time]:hidden',
 ].join(' ');
-
-/* ---------- Datas do mês ---------- */
 
 const MONTH_YEAR_FORMAT = new Intl.DateTimeFormat(FORMAT_LOCALE, {
   month: 'long',
@@ -120,7 +85,6 @@ function pad(value: number): string {
   return String(value).padStart(2, '0');
 }
 
-/** Todos os dias do mês de `date`, de `AAAA-MM-01` ao último dia (7.7). */
 export function monthDays(date: string): string[] {
   const { year, month } = monthParts(date);
   const total = new Date(Date.UTC(year, month, 0)).getUTCDate();
@@ -131,32 +95,22 @@ function monthLabel(day: string): string {
   return MONTH_YEAR_FORMAT.format(new Date(dayInstant(day)));
 }
 
-/* ---------- Props ---------- */
-
 export interface MonthViewProps {
   readonly items: readonly AgendaOccurrence[];
-  /** Dia de referência (`AAAA-MM-DD`): define o mês que a grade mostra. */
   readonly date: string;
-  /** Fuso do usuário, para agrupar e para a marca de fuso (7.5). */
   readonly timeZone: string;
-  /** `weekStartsOn` de Configurações (3.6); domingo como padrão. */
   readonly weekStartsOn?: number | undefined;
-  /** Rótulo do período no anúncio; sem ele, "novembro de 2026" é montado daqui. */
   readonly periodLabel?: string | undefined;
   readonly loading?: boolean | undefined;
   readonly error?: unknown;
   readonly onRetry?: (() => void) | undefined;
   readonly truncated?: boolean | undefined;
   readonly onOpenAgenda?: (() => void) | undefined;
-  /** Abre o diálogo de novo evento no dia pedido (clique na célula ou no estado vazio). */
   readonly onCreate?: ((day: string) => void) | undefined;
-  /** Abre um dia na visão de dia (7.7: o toque no dia no celular). */
   readonly onOpenDay?: ((day: string) => void) | undefined;
   readonly onOpen?: ((occurrence: AgendaOccurrence) => void) | undefined;
   readonly onWindowChange?: ((window: CalendarWindow) => void) | undefined;
-  /** Nomes dos calendários, para o nome acessível do evento (7.6). */
   readonly sourceLabels?: ReadonlyMap<string, string> | undefined;
-  /** Tarefa solta no mês cai às 09:00: a casca abre o diálogo do bloco (fase 6, 7.7). */
   readonly onDropTask?: ((drop: ExternalDrop) => void) | undefined;
 }
 
@@ -195,12 +149,6 @@ export function MonthView({
   const t = useT();
   const groups = useMemo(() => groupByDay(items, timeZone), [items, timeZone]);
   const days = useMemo(() => monthDays(date), [date]);
-  /*
-   * A grade do FullCalendar recebe o mesmo fuso do usuário (QA-2-09) e por isso posiciona o
-   * bloco na hora do título em pt-BR. Item de outro fuso leva a marca curta da origem
-   * ("· Lisbon"), então o rótulo e a posição concordam e a hora não parece local.
-   * Dia inteiro não recebe prefixo.
-   */
   const gridItems = useMemo(
     () =>
       items.map((occurrence) => {
@@ -218,8 +166,6 @@ export function MonthView({
     return map;
   }, [groups]);
 
-  // "Agora" fixado na montagem, como no cartão de lembretes: o dia de hoje não muda
-  // sozinho enquanto a pessoa olha o mês.
   const [today] = useState(() => localDay(Date.now(), timeZone));
 
   const [focusDay, setFocusDay] = useState<string>(() =>
@@ -229,11 +175,6 @@ export function MonthView({
   const rovingDay = days.includes(focusDay) ? focusDay : (days[0] ?? date);
   const gridHintId = useId();
 
-  /*
-   * Nomes acessíveis da grade do FullCalendar (7.6, REV-2-07): o evento leva o rótulo do
-   * contrato ("10:00–11:00, Dentista, evento do calendário Pessoal") e a célula do dia leva o
-   * resumo do dia. O `calendar.views.month.dayLabel` é o mesmo da lista de 360 px.
-   */
   const eventLabels = useMemo(() => {
     const map = new Map<string, string>();
     for (const occurrence of items) {
@@ -313,7 +254,6 @@ export function MonthView({
       aria-describedby={gridHintId}
       className="grid min-w-0 gap-3"
     >
-      {/* Período e contagem no aria-live, como o contrato pede (7.6). */}
       <p aria-live="polite" aria-atomic="true" className="sr-only">
         {announcement}
       </p>
@@ -362,8 +302,6 @@ export function MonthView({
             </span>
           ) : null}
 
-          {/* Grade do FullCalendar: de sm para cima (7.7). A altura vem da opção `height`
-              (`auto`, QA-2-02); o `min-h` garante painel visível mesmo com o mês vazio. */}
           <div
             className={cn(
               'hidden min-w-0 rounded-lg border border-line bg-surface p-2 sm:block sm:min-h-96',
@@ -386,7 +324,6 @@ export function MonthView({
             />
           </div>
 
-          {/* Atalho explícito para a visão acessível: a grade não tem setas por célula (7.6). */}
           <div className="hidden flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-ink-3 sm:flex">
             <p id={gridHintId} className="min-w-0 flex-1">
               {t('calendar.views.month.gridHint')}
@@ -398,7 +335,6 @@ export function MonthView({
             )}
           </div>
 
-          {/* Mês em 360 px: um dia por linha, com pontos de cor (7.7). */}
           <div className="grid min-w-0 gap-1 sm:hidden">
             {days.map((day, index) => {
               const dayItems = byDay.get(day) ?? [];
@@ -478,7 +414,6 @@ export function MonthView({
             </p>
           ) : null}
 
-          {/* Dica de teclado: a grade aceita Tab nos eventos, mas o dia é aberto pela lista. */}
           <p className="text-2xs text-ink-3 sm:hidden">{t('calendar.views.month.compactHint')}</p>
         </>
       )}

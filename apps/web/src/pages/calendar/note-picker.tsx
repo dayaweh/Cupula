@@ -16,15 +16,6 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { listLinkTargets } from '../../api/notes.ts';
 
-/**
- * Seletor de nota por busca (contrato da fase 2, seção 2.13 e QA-2-10).
- *
- * A mesma janela serve para ligar a nota de um evento e para filtrar tarefas por nota: quem
- * lista é `GET /pages/link-targets`, a rota de autocomplete que as Anotações já usam. O
- * componente não conhece entidade nenhuma — devolve `{ id, title }` e quem chamou decide.
- */
-
-/** Nota escolhida: o suficiente para o rótulo e para o `pageId` da escrita. */
 export interface NoteTarget {
   readonly id: string;
   readonly title: string;

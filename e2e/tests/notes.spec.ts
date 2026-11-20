@@ -4,16 +4,6 @@ import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 import { signIn, unique } from './helpers.ts';
 
-/**
- * Fluxos de Anotações (fase 1, F2): captura, árvore, editor, anexos, vínculos, versões,
- * lixeira, modelos, conflito e CSP. Sem capturas de tela: as baselines visuais são da tarefa de
- * regressão visual, não desta.
- *
- * Os dois tamanhos de tela rodam no último projeto do Playwright (celular), porque os fluxos
- * criam dezenas de entradas em Atividades e a captura de `atividades` do projeto seguinte
- * mudaria. A visão de computador é aberta aqui com `viewport` próprio, depois das capturas.
- */
-
 const FIXTURES = path.join(import.meta.dirname, 'fixtures');
 const IMAGE_FIXTURE = path.join(FIXTURES, 'imagem-e2e.png');
 const IMAGE_NAME = 'imagem-e2e.png';
@@ -23,13 +13,11 @@ const PDF_BASE64 = readFileSync(PDF_FIXTURE).toString('base64');
 
 type Viewport = 'desktop' | 'mobile';
 
-/** A árvore mora na coluna fixa no computador e numa gaveta no celular. */
 async function openTree(page: Page, viewport: Viewport): Promise<void> {
   if (viewport === 'mobile') {
     await page.getByRole('button', { name: 'Abrir a lista de páginas' }).click();
     await expect(page.getByRole('dialog', { name: 'Páginas' })).toBeVisible();
   }
-  // Com a árvore vazia não existe `role="tree"`: o cabeçalho ainda tem "Nova página".
   await expect(page.getByRole('button', { name: 'Nova página' }).first()).toBeVisible();
 }
 
@@ -37,7 +25,6 @@ async function expectNotesHome(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { level: 1, name: 'Anotações' })).toBeVisible();
 }
 
-/** Cria uma nota pelo botão do cabeçalho e devolve o editor já batizado com o título. */
 async function createNoteFromHome(page: Page, title: string): Promise<Locator> {
   await page.goto('/anotacoes');
   await expectNotesHome(page);
@@ -51,24 +38,15 @@ async function createNoteFromHome(page: Page, title: string): Promise<Locator> {
   return editor;
 }
 
-/** Indicador de salvamento da nota aberta (o único `status` com estes textos na tela). */
 function saveStatus(page: Page): Locator {
   return page.getByRole('status').filter({ hasText: /^(Salvo|Salvando…|Não salvo)$/ });
 }
 
-/**
- * Espera o ciclo do autosave: a edição fica "Não salvo" no debounce de 800 ms e depois
- * "Salvo". Conferir os dois estados evita passar reto pelo "Salvo" da abertura da nota.
- */
 async function waitSaved(page: Page): Promise<void> {
   await expect(saveStatus(page)).toHaveText('Não salvo');
   await expect(saveStatus(page)).toHaveText('Salvo', { timeout: 20_000 });
 }
 
-/**
- * Abre a folha de versões no celular (no computador o painel já está na aba padrão) e devolve
- * a região com o histórico. A tela de versões virou folha no ajuste de celular.
- */
 async function openVersions(page: Page, viewport: Viewport): Promise<Locator> {
   if (viewport === 'mobile') {
     await page.getByRole('button', { name: 'Versões', exact: true }).click();
@@ -78,7 +56,6 @@ async function openVersions(page: Page, viewport: Viewport): Promise<Locator> {
   return versions;
 }
 
-/** Abre os backlinks (aba no computador, folha no celular) e devolve a região do painel. */
 async function openBacklinks(page: Page, viewport: Viewport): Promise<Locator> {
   if (viewport === 'mobile') {
     await page.getByRole('button', { name: 'Backlinks', exact: true }).click();
@@ -127,10 +104,6 @@ interface DropPayload {
   readonly base64: string;
 }
 
-/**
- * Solta um arquivo no editor como o navegador faria: um `drop` com `DataTransfer` e um
- * `File`. Esse é o mesmo caminho que `apps/web` usa para arrastar anexos (sem menu).
- */
 async function dropAttachment(
   editor: Locator,
   name: string,
@@ -158,7 +131,6 @@ async function dropAttachment(
   );
 }
 
-/** Marca o documento com o texto antigo que a versão restaurada deve trazer de volta. */
 const VERSAO_TEXTO_ANTIGO = 'Texto original da versão.';
 const VERSAO_TEXTO_NOVO = 'Texto novo depois da versão.';
 
@@ -178,7 +150,6 @@ function defineFlows(viewport: Viewport): void {
       await page.goto('/anotacoes');
       await expectNotesHome(page);
 
-      // Captura rápida: Enter guarda e a nota aparece na Caixa de Entrada e em Recentes.
       const captureField = page.getByRole('textbox', { name: 'Captura rápida' });
       await captureField.fill(capture);
       await captureField.press('Enter');
@@ -189,7 +160,6 @@ function defineFlows(viewport: Viewport): void {
       await expect(inbox.getByRole('link', { name: capture })).toBeVisible();
       await expect(recent.getByRole('link', { name: capture })).toBeVisible();
 
-      // Renomear pelo título da nota aberta.
       await inbox.getByRole('link', { name: capture }).click();
       const titleField = page.getByLabel('Título da nota');
       await expect(titleField).toHaveValue(capture);
@@ -201,7 +171,6 @@ function defineFlows(viewport: Viewport): void {
       await expect(inbox.getByRole('link', { name: captureRenamed })).toBeVisible();
       await expect(recent.getByRole('link', { name: captureRenamed })).toBeVisible();
 
-      // Criar pela árvore: a nota nasce "Sem título" e é renomeada pelo menu do nó.
       await openTree(page, viewport);
       await page.getByRole('button', { name: 'Nova página' }).first().click();
       await expect(page.getByLabel('Título da nota')).toBeVisible();
@@ -209,7 +178,6 @@ function defineFlows(viewport: Viewport): void {
 
       await page.goto('/anotacoes');
       await expectNotesHome(page);
-      // "Recentes" fica atrás da gaveta no celular: conferir antes de abrir a árvore.
       await expect(page.getByRole('region', { name: 'Recentes' })).toContainText(treeNote);
       await openTree(page, viewport);
       await expect(page.getByRole('treeitem', { name: treeNote })).toBeVisible();
@@ -221,7 +189,6 @@ function defineFlows(viewport: Viewport): void {
       const title = unique('Editor com markdown', viewport);
       const editor = await createNoteFromHome(page, title);
 
-      // `# `, `- ` e `[] ` viram, ao digitar, título, lista e checklist.
       await editor.click();
       await page.keyboard.type('# ');
       await page.keyboard.type('Título da seção');
@@ -240,7 +207,6 @@ function defineFlows(viewport: Viewport): void {
       const checklist = page.getByRole('checkbox', { name: /Tarefa da checklist/ });
       await expect(checklist).not.toBeChecked();
 
-      // Autosave com debounce: só recarrega depois do "Salvo".
       await waitSaved(page);
       await page.reload();
 
@@ -255,7 +221,6 @@ function defineFlows(viewport: Viewport): void {
       const title = unique('Nota com anexos', viewport);
       const editor = await createNoteFromHome(page, title);
 
-      // Comando "Imagem" do menu `/`: abre o seletor de arquivo do próprio editor.
       await editor.click();
       await page.keyboard.type('/');
       await page.keyboard.type('imagem');
@@ -269,11 +234,9 @@ function defineFlows(viewport: Viewport): void {
       await expect(page.getByRole('img', { name: IMAGE_NAME })).toBeVisible();
       await waitSaved(page);
 
-      // Recarregar confirma que o bloco ficou no documento, não só na tela.
       await page.reload();
       await expect(page.getByRole('img', { name: IMAGE_NAME })).toBeVisible();
 
-      // PDF pelo arrasto: o bloco abre a prévia em moldura, sem `sandbox`, na rota de anexos.
       const reloadedEditor = page.getByRole('textbox', { name: title });
       await expect(reloadedEditor).toBeVisible();
       await dropAttachment(reloadedEditor, PDF_NAME, 'application/pdf', PDF_BASE64);
@@ -291,11 +254,9 @@ function defineFlows(viewport: Viewport): void {
       const source = unique('Nota que menciona', viewport);
       const missing = unique('Nota que ainda não existe', viewport);
 
-      // A nota de destino existe antes do vínculo, então o `[[ ]]` resolve por título.
       await createNoteFromHome(page, target);
       const editor = await createNoteFromHome(page, source);
 
-      // `[[` abre as sugestões; a consulta filtra e `Enter` escolhe a nota existente.
       await editor.click();
       await page.keyboard.type(`Veja [[${target}`);
       const suggestions = page.getByRole('listbox', { name: 'Sugestões de notas' });
@@ -309,7 +270,6 @@ function defineFlows(viewport: Viewport): void {
       await page.keyboard.type(' e continue.');
       await waitSaved(page);
 
-      // A nota de destino mostra o backlink para a que menciona.
       await resolved.click();
       await expect(page.getByLabel('Título da nota')).toHaveValue(target);
       const backlinks = await openBacklinks(page, viewport);
@@ -317,8 +277,6 @@ function defineFlows(viewport: Viewport): void {
         backlinks.getByRole('link', { name: `Abrir a nota que menciona: ${source}` }),
       ).toBeVisible();
 
-      // Título inexistente: a sugestão sem resultado oferece criar, e o vínculo fica pendente.
-      // Substituir o parágrafo inteiro evita depender da posição do cursor depois do nó inline.
       await page.goBack();
       const sourceEditor = page.getByRole('textbox', { name: source });
       await expect(sourceEditor).toBeVisible();
@@ -349,7 +307,6 @@ function defineFlows(viewport: Viewport): void {
       await versions.getByRole('button', { name: 'Salvar versão agora' }).click();
       await expect(page.getByText('Versão salva').first()).toBeVisible();
 
-      // A versão manual guarda o texto antigo e a prévia mostra o documento do retrato.
       const savedVersion = versions.getByRole('button', { name: /Manual/ }).first();
       await expect(savedVersion).toBeVisible();
       await savedVersion.click();
@@ -357,8 +314,6 @@ function defineFlows(viewport: Viewport): void {
         VERSAO_TEXTO_ANTIGO,
       );
 
-      // Editar depois: o texto novo fica no presente até a restauração. No celular, fechar a
-      // folha de versões primeiro (o editor fica inerte atrás dela).
       if (viewport === 'mobile') {
         await page
           .getByRole('dialog', { name: 'Histórico de versões' })
@@ -371,7 +326,6 @@ function defineFlows(viewport: Viewport): void {
       await waitSaved(page);
       await expect(editor).toContainText(VERSAO_TEXTO_NOVO);
 
-      // Reabrir o histórico (no celular, a folha desmonta e perde a seleção) e restaurar.
       const versionsAgain = await openVersions(page, viewport);
       const savedVersionAgain = versionsAgain.getByRole('button', { name: /Manual/ }).first();
       await savedVersionAgain.click();
@@ -390,7 +344,6 @@ function defineFlows(viewport: Viewport): void {
       await expect(editor).toContainText(VERSAO_TEXTO_ANTIGO);
       await expect(editor).not.toContainText(VERSAO_TEXTO_NOVO);
 
-      // Recarregar confirma que a restauração foi gravada no servidor.
       await page.reload();
       await expect(page.getByRole('textbox', { name: title })).toContainText(VERSAO_TEXTO_ANTIGO);
     });
@@ -412,7 +365,6 @@ function defineFlows(viewport: Viewport): void {
       await expect(page.getByText('Nota restaurada').first()).toBeVisible();
       await expect(trashedRow).toHaveCount(0);
 
-      // De novo na lixeira, agora para excluir de vez com confirmação.
       await page.goto('/anotacoes');
       await expectNotesHome(page);
       await trashFromTree(page, viewport, title);
@@ -449,20 +401,17 @@ function defineFlows(viewport: Viewport): void {
       await page.keyboard.type('Versão inicial.');
       await waitSaved(page);
 
-      // A segunda aba abre depois do primeiro salvamento e fica com a mesma revisão base.
       const second = await page.context().newPage();
       try {
         await second.goto(page.url());
         const secondEditor = second.getByRole('textbox', { name: title });
         await expect(secondEditor).toBeVisible();
 
-        // A primeira aba grava uma revisão nova.
         await editor.click();
         await page.keyboard.press('Control+A');
         await page.keyboard.type('Texto da primeira aba.');
         await waitSaved(page);
 
-        // A segunda grava em cima da revisão velha: o servidor responde 409 e vem a barra.
         await secondEditor.click();
         await second.keyboard.press('Control+A');
         await second.keyboard.type('Texto da segunda aba.');
@@ -472,7 +421,6 @@ function defineFlows(viewport: Viewport): void {
         await expect(
           conflict.getByRole('button', { name: 'Usar a do servidor', exact: true }),
         ).toBeVisible();
-        // O texto local continua na tela até a escolha.
         await expect(secondEditor).toContainText('Texto da segunda aba.');
       } finally {
         await second.close();
@@ -501,7 +449,6 @@ function defineFlows(viewport: Viewport): void {
         expect(pageHealth.cspViolations, `violações de CSP em ${screen.path}`).toEqual([]);
       }
 
-      // A nota aberta carrega o editor, que é onde o `<style>` do TipTap já apareceu no passado.
       await createNoteFromHome(page, title);
       expect(
         await page.evaluate(() => document.querySelectorAll('style').length),
@@ -513,8 +460,6 @@ function defineFlows(viewport: Viewport): void {
   });
 }
 
-// O projeto `mobile` é o último da configuração: os fluxos rodam nele para não mexer no
-// histórico de Atividades que a captura visual do projeto seguinte veria.
 test.beforeEach(({}, testInfo) => {
   test.skip(
     testInfo.project.name !== 'mobile',

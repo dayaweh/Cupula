@@ -16,7 +16,6 @@ test.describe('segurança no navegador', () => {
     expect(headers['referrer-policy']).toBe('no-referrer');
     await expectHome(page);
 
-    // O cookie de sessão é o combinado na ADR 0003.
     const cookies = await page.context().cookies();
     const session = cookies.find((cookie) => cookie.name === '__Host-cupula_session');
     expect(session, 'cookie de sessão').toBeDefined();
@@ -51,7 +50,6 @@ test.describe('segurança no navegador', () => {
 });
 
 test.describe('redirecionamento para o nome canônico', () => {
-  // A requisição inicial vai para o apelido; é a única que sai de cupula.localhost.
   test.use({ externalHosts: ['127.0.0.1', 'localhost'] });
 
   test('127.0.0.1 e localhost recebem 308 para cupula.localhost', async ({ page }) => {

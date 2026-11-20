@@ -34,7 +34,6 @@ function NavItem({ to, label, collapsed, onNavigate, children }: NavItemProps) {
       <span className={cn('min-w-0 flex-1 truncate', collapsed && 'sr-only')}>{label}</span>
     </NavLink>
   );
-  // Recolhida, o nome some da vista: a dica devolve o nome a quem usa mouse ou teclado.
   return collapsed ? (
     <Tooltip content={label} side="right">
       {link}
@@ -46,15 +45,11 @@ function NavItem({ to, label, collapsed, onNavigate, children }: NavItemProps) {
 
 export interface SidebarProps {
   collapsed?: boolean;
-  /** Recolher/expandir (barra fixa do computador). */
   onToggleCollapsed?: () => void;
-  /** Fechar (gaveta do celular). */
   onClose?: () => void;
-  /** Chamado ao escolher um destino: a gaveta usa para se fechar. */
   onNavigate?: () => void;
 }
 
-/** Conteúdo da navegação, igual na barra fixa e na gaveta do celular. */
 export function Sidebar({
   collapsed = false,
   onToggleCollapsed,

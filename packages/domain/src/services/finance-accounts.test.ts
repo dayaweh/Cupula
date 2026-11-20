@@ -15,11 +15,6 @@ import { cleanup, openVault, rawHandle } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
 import type { Services } from './index.ts';
 
-/**
- * Contas (contrato da fase 5, seções 2.2, 2.4, 4.2 e 6.2): saldo calculado por agregado,
- * cartão com dívida e limite, arquivamento, exclusão recusada e ajuste de saldo.
- */
-
 let env: OpenVault;
 let ctx: Ctx;
 let services: Services;
@@ -96,7 +91,6 @@ describe('saldo calculado da conta', () => {
       transferAccountId: wallet.id,
       description: 'Saque',
     });
-    // Previsto não entra no saldo, só na projeção (2.2).
     services.financeTransactions.create(ctx, {
       kind: 'expense',
       day: '2099-01-10',
@@ -109,7 +103,6 @@ describe('saldo calculado da conta', () => {
     expect(services.financeAccounts.get(ctx, bank.id).balanceCents).toBe(235_410);
     expect(services.financeAccounts.get(ctx, wallet.id).balanceCents).toBe(10_000);
 
-    // Ajuste de saldo: diferença de 5 000 vira lançamento `adjustment` e muda o saldo.
     const adjusted = services.financeAccounts.adjustBalance(ctx, wallet.id, {
       day: today(),
       targetBalanceCents: 15_000,
@@ -125,7 +118,6 @@ describe('saldo calculado da conta', () => {
       { kind: 'adjustment', amountCents: 5_000, accountId: wallet.id },
     ]);
 
-    // Ajuste com a mesma diferença zero não grava nada.
     const before = services.financeTransactions.list(ctx, {
       from: '2027-01-01',
       to: '2099-12-31',
@@ -165,7 +157,6 @@ describe('saldo calculado da conta', () => {
     ).toEqual([bank.id]);
 
     env.clock.advance(24 * 60 * 60_000);
-    // O saldo mostrado continua o do dia do arquivamento, não zero.
     expect(services.financeAccounts.get(ctx, bank.id).balanceCents).toBe(201_000);
     expect(() => {
       services.financeAccounts.adjustBalance(ctx, bank.id, {
@@ -211,7 +202,6 @@ describe('saldo calculado da conta', () => {
       startDay: '2027-01-05',
       remindDaysBefore: 2,
     });
-    // Transferência recorrente: a conta de destino também não pode sumir.
     const transfer = services.financeRecurrences.create(ctx, {
       kind: 'transfer',
       amountCents: 10_000,
@@ -233,7 +223,6 @@ describe('saldo calculado da conta', () => {
     expect(() => {
       services.financeAccounts.remove(ctx, wallet.id);
     }).toThrow(ConflictError);
-    // A conta continua viva: a série não fica órfã.
     expect(services.financeAccounts.get(ctx, bank.id).id).toBe(bank.id);
     expect(services.financeAccounts.get(ctx, wallet.id).id).toBe(wallet.id);
 
@@ -248,11 +237,6 @@ describe('saldo calculado da conta', () => {
   });
 });
 
-/**
- * Equivalência com o caminho antigo (5.5 das medições): o saldo de hoje vem de um agregado
- * por conta, e precisa dar o mesmo número que a série diária dava — receita, despesa,
- * transferência nos dois sentidos, ajuste, previsto (fora) e lançamento futuro (fora).
- */
 describe('saldo por agregado × série diária (5.5)', () => {
   it('bate com o caminho antigo em todas as contas, no detalhe e na lista', async () => {
     const bank = checking();
@@ -303,12 +287,10 @@ describe('saldo por agregado × série diária (5.5)', () => {
       transferAccountId: wallet.id,
       description: 'Saque',
     });
-    // Ajuste: 5 000 a mais na carteira, gravado como lançamento `adjustment`.
     services.financeAccounts.adjustBalance(ctx, wallet.id, {
       day,
       targetBalanceCents: 15_000,
     });
-    // Previsto fica fora do saldo (2.2), mesmo no dia de hoje.
     create({
       kind: 'expense',
       day,
@@ -318,7 +300,6 @@ describe('saldo por agregado × série diária (5.5)', () => {
       description: 'Conta prevista',
       status: 'planned',
     });
-    // Lançamento efetivado no futuro também fica fora: o saldo é o de hoje.
     create({
       kind: 'expense',
       day: addDays(day, 5),
@@ -328,7 +309,6 @@ describe('saldo por agregado × série diária (5.5)', () => {
       description: 'Conta futura',
       status: 'cleared',
     });
-    // Cartão: compra e estorno (receita) reduzem a dívida do mesmo jeito.
     create({
       kind: 'expense',
       day,
@@ -360,12 +340,6 @@ describe('saldo por agregado × série diária (5.5)', () => {
     }
   });
 });
-/**
- * Saldo pela série diária, como o serviço lia antes da correção da 5.5: agrupa os
- * lançamentos efetivados por (conta, dia, tipo) e por (conta de destino, dia) e deixa o
- * módulo puro aplicar os sinais. É a régua da equivalência — não uma segunda regra escrita
- * à mão no teste.
- */
 async function seriesBalances(accounts: readonly FinanceAccount[]): Promise<Map<string, number>> {
   const handle = await rawHandle(env.dataDir);
   try {

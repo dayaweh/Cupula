@@ -11,8 +11,6 @@ import {
 } from './budgets.ts';
 import type { CategoryNode, CategoryTotal } from './categories.ts';
 
-/** Tabela de casos do orçamento mensal (contrato da fase 5, 2.6). */
-
 const categories: readonly CategoryNode[] = [
   { categoryId: 'food', name: 'Alimentação', parentId: null },
   { categoryId: 'market', name: 'Mercado', parentId: 'food' },
@@ -327,7 +325,6 @@ describe('orçamento: budgetMonth', () => {
   });
 
   it('o total não conta duas vezes a subcategoria que já está dentro da mãe orçada', () => {
-    // Alimentação R$ 1.000 e Restaurantes R$ 300; R$ 200 gastos em restaurantes.
     const withChild: readonly BudgetRule[] = [
       { categoryId: 'food', month: null, startMonth: '2026-01', amountCents: 100_000 },
       { categoryId: 'market', month: null, startMonth: '2026-01', amountCents: 30_000 },
@@ -339,12 +336,10 @@ describe('orçamento: budgetMonth', () => {
       totals: [{ categoryId: 'market', totalCents: 20_000 }],
     });
 
-    // Cada linha continua mostrando o próprio gasto: o da mãe já inclui a filha.
     expect(month.items).toMatchObject([
       { categoryId: 'food', budgetCents: 100_000, spentCents: 20_000 },
       { categoryId: 'market', budgetCents: 30_000, spentCents: 20_000 },
     ]);
-    // Nos totais, a filha que já está dentro da mãe não soma de novo.
     expect(month.totalBudgetCents).toBe(100_000);
     expect(month.totalSpentCents).toBe(20_000);
   });

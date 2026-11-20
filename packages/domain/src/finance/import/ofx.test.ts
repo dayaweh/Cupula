@@ -2,11 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { ImportFileError } from './decode.ts';
 import { parseOfx } from './ofx.ts';
 
-/**
- * Tabela de casos do leitor OFX (contrato da fase 5, 2.9 e 6.3): SGML 1.x, XML 2.x,
- * `DTPOSTED` com hora e fuso, entidades, DTD ignorada e teto de linhas.
- */
-
 const SGML = [
   'OFXHEADER:100',
   'DATA:OFXSGML',

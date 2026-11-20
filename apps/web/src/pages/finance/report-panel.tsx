@@ -1,18 +1,9 @@
 import { Card } from '@cupula/ui';
 import { useId, type ReactNode } from 'react';
 
-/*
- * Moldura de um painel de relatório (contrato da fase 5, seções 2.8 e 7.3).
- *
- * Cada painel é uma região nomeada pelo próprio título — é o que permite ao leitor de tela
- * (e aos testes) distinguir os seis gráficos —, com o período escolhível em cima e o
- * conteúdo (gráfico + tabela equivalente) embaixo. O controla a tela que usa o painel.
- */
-
 export interface ReportPanelProps {
   title: string;
   description: string;
-  /** Controle de período do painel, alinhado ao título. */
   controls?: ReactNode;
   children: ReactNode;
 }

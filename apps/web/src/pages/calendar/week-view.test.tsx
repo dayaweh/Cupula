@@ -8,15 +8,6 @@ import { describe, expect, it, vi } from 'vitest';
 import type { MoveHandler } from './use-calendar-drag.ts';
 import { WeekView, timeGridItems, weekDays, weekStart } from './views/week-view.tsx';
 
-/*
- * Grade de semana (contrato da fase 2, seções 2.2, 2.5, 7.3, 7.5, 7.6 e 7.7).
- *
- * A grade vem do FullCalendar pelo adaptador; o que este teste protege é o que é nosso: a
- * hora de parede em pt-BR dentro do bloco, o **deslocamento desenhado antes do evento**,
- * rotina como bloco de horário, o anúncio do período, a lista de 360 px (um dia por bloco),
- * os estados da 7.5 e o gesto ligado ao callback da casca (7.6 e 7.7).
- */
-
 const SP = 'America/Sao_Paulo';
 const CALENDAR_ID = '0199c0de-0000-7000-8000-0000000000aa';
 
@@ -72,7 +63,6 @@ const task: AgendaOccurrence = {
   meta: { status: 'open' },
 };
 
-// A rotina é bloco de horário (decisão 4 do dono, 2.5): entra na grade com hora.
 const routine: AgendaOccurrence = {
   kind: 'routine',
   id: '0199c0de-0000-7000-8000-000000000014',
@@ -91,7 +81,6 @@ const routine: AgendaOccurrence = {
 
 const items: readonly AgendaOccurrence[] = [event, allDay, task, routine];
 
-/** Sem `ToastProvider` o hook de arrastar não tem onde avisar. */
 function renderWeek(ui: ReactElement) {
   return render(
     <ToastProvider regionLabel="Avisos ({hotkey})" closeLabel="Fechar">
@@ -123,7 +112,6 @@ describe('grade de semana', () => {
     );
     expect(chip?.textContent).toContain('06:00–07:00 Consulta · Lisbon');
     expect(chip?.textContent).not.toContain('09:00');
-    // O nome acessível usa a mesma hora e a marca completa do fuso (QA-2-09).
     expect(chip?.getAttribute('aria-label')).toBe('06:00–07:00 (Europe/Lisbon), Consulta, evento');
   });
 
@@ -133,7 +121,6 @@ describe('grade de semana', () => {
     const texts = eventsIn(view.container).map((element) => element.textContent);
     expect(texts.some((text) => text.includes('09:00–10:00 Dentista'))).toBe(true);
     expect(texts.some((text) => text.includes('07:00–08:00 Rotina da manhã'))).toBe(true);
-    // A hora do FullCalendar fica oculta: nenhum "9 AM" dentro do bloco.
     expect(texts.some((text) => /AM|PM/.test(text))).toBe(false);
     expect(view.container.querySelector('.fc-agenda-routine')).not.toBeNull();
   });
@@ -147,7 +134,6 @@ describe('grade de semana', () => {
     expect(travel).toHaveLength(1);
     expect(travel[0]?.className).toContain('fc-agenda-palette-teal');
 
-    // O bloco do deslocamento vem antes do evento na mesma coluna do dia.
     const order = eventsIn(view.container).map((element) => element.textContent);
     expect(order.findIndex((text) => text.includes('Deslocamento'))).toBeLessThan(
       order.findIndex((text) => text.includes('Dentista')),
@@ -210,9 +196,7 @@ describe('grade de semana', () => {
       />,
     );
 
-    // A linha do dia (lista de 360 px) é o `AgendaItem`, com a nuvem e o texto.
     const marks = [...view.container.querySelectorAll('[data-google-mark]')];
-    // Duas marcas: a linha do dia e o chip da grade (QA-3-04 trouxe a marca para o chip).
     expect(marks).toHaveLength(2);
     const listMark = marks.find((mark) => mark.closest('.fc-event') === null);
     const chipMark = marks.find((mark) => mark.closest('.fc-event') !== null);
@@ -222,14 +206,12 @@ describe('grade de semana', () => {
     expect(chipMark?.getAttribute('aria-label')).toBe('do Google');
     expect(chipMark?.querySelector('svg')).not.toBeNull();
 
-    // A grade do FullCalendar desenha o título; a marca chega pelo nome acessível do bloco.
     const chip = eventsIn(view.container).find((element) =>
       element.textContent.includes('09:00–10:00 Dentista'),
     );
     expect(chip?.getAttribute('aria-label')).toBe(
       '09:00–10:00, Dentista, evento do calendário Pessoal, do Google',
     );
-    // A hora vem uma vez só: o título da visão já a carrega e o chip não a repete (QA-3-04).
     expect(chip?.textContent).toBe('09:00–10:00 Dentista');
   });
 

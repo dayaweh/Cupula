@@ -39,15 +39,6 @@ import {
 import { createServices } from './index.ts';
 import type { Services } from './index.ts';
 
-/**
- * Integração da fase 3 de ponta a ponta (contrato, seções 2.14, 4.3, 4.5 e 6.8; tarefa B6):
- * I12–I21 do lado do domínio e S26.
- *
- * O fluxo é o de produção, sem atalho: `beginConnect`/`completeConnect` pelo servidor falso
- * (PKCE de verdade), escolha de calendário criando o espelho local, e o motor rodando pelo
- * `syncNow`/`runOnce` com o cache de access token. Nenhum socket sai de `127.0.0.1` (6.9).
- */
-
 const TOKENS_KEY = Buffer.alloc(32, 7);
 const PRIMARY = 'ana@example.com';
 const WORK = 'trabalho';
@@ -97,15 +88,10 @@ afterEach(async () => {
   await fake.close();
 });
 
-// ---------------------------------------------------------------------------------------
-// Auxiliares
-// ---------------------------------------------------------------------------------------
-
 function fakeTime(instant: number): { dateTime: string; timeZone: string } {
   return { dateTime: new Date(instant).toISOString(), timeZone: TZ };
 }
 
-/** Conecta pelo fluxo real (PKCE conferido pelo falso) e conclui pelo `state`. */
 async function connect(): Promise<void> {
   const started = services.googleAccounts.beginConnect(ctx);
   const authorization = await fetch(started.authorizationUrl, { redirect: 'manual' });
@@ -122,7 +108,6 @@ async function connect(): Promise<void> {
   await expect(services.googleAccounts.completeConnect({ code, state })).resolves.toBe('conectado');
 }
 
-/** Escolhe os calendários informados; a lista precisa conter todos os da conta (2.9). */
 async function select(selected: readonly string[]): Promise<void> {
   const list = await services.googleAccounts.listCalendars(ctx);
   services.googleAccounts.setSelection(ctx, {
@@ -133,7 +118,6 @@ async function select(selected: readonly string[]): Promise<void> {
   });
 }
 
-/** Uma rodada, sem passar pela trava de 10 s do botão. */
 async function runRound(): Promise<Awaited<ReturnType<Services['googleSync']['runOnce']>>> {
   return await services.googleSync.runOnce(ctx, { trigger: 'manual' });
 }
@@ -158,7 +142,6 @@ function pendingOutbox(): number {
     .all().length;
 }
 
-/** `PATCH` no servidor falso, como se o dono tivesse editado o evento no Google. */
 async function patchRemote(calendarId: string, eventId: string, body: unknown): Promise<void> {
   const token = fake.getTokens().access.at(-1);
   if (token === undefined) {
@@ -199,10 +182,6 @@ async function prepareMirrors(): Promise<void> {
   await select([PRIMARY, WORK]);
 }
 
-// ---------------------------------------------------------------------------------------
-// I12 — feed, Início (mesma porta do feed) e busca
-// ---------------------------------------------------------------------------------------
-
 describe('I12: evento importado no feed e na busca', () => {
   it('aparece na agenda com meta.origin=google e é achado pelo título', async () => {
     await prepareMirrors();
@@ -222,19 +201,13 @@ describe('I12: evento importado no feed e na busca', () => {
     expect(hits).toMatchObject([
       { entityType: 'event', entityId: localEventByTitle('Reunião de planejamento').id },
     ]);
-    // O id remoto chegou junto: o mesmo item do feed, sem consulta extra.
     const imported = localEventByTitle('Reunião de planejamento');
     expect(imported.googleEventId).toBe(remote.id);
-    // 7.4: o detalhe expõe a data da última alteração remota e o vínculo de série espelho.
     const detail = services.events.get(ctx, imported.id);
     expect(detail.externalUpdatedAt).toBeTypeOf('number');
     expect(detail.googleRecurringEventId).toBeNull();
   });
 });
-
-// ---------------------------------------------------------------------------------------
-// I13 — lembrete de evento importado
-// ---------------------------------------------------------------------------------------
 
 describe('I13: lembrete do evento importado dispara com link para o dia', () => {
   it('agenda.reminder_horizon cria a linha e reminders.fire notifica', async () => {
@@ -255,7 +228,6 @@ describe('I13: lembrete do evento importado dispara com link para o dia', () => 
       },
       ctx,
     );
-    // Passa do horário do evento: o lembrete vence e o disparo é o mesmo do evento local.
     env.clock.advance(3 * HOUR);
     expect(services.reminders.fireDue(ctx)).toEqual({ fired: 1 });
 
@@ -266,10 +238,6 @@ describe('I13: lembrete do evento importado dispara com link para o dia', () => 
     expect(fired?.link).toContain('data=');
   });
 });
-
-// ---------------------------------------------------------------------------------------
-// I14 — erro de sincronização no sino
-// ---------------------------------------------------------------------------------------
 
 describe('I14: erro de sincronização aparece no sino', () => {
   it('notifica uma vez por código, com link para Configurações › Integrações', async () => {
@@ -297,10 +265,6 @@ describe('I14: erro de sincronização aparece no sino', () => {
   });
 });
 
-// ---------------------------------------------------------------------------------------
-// I15 — nota ligada ao evento sobrevive à atualização remota
-// ---------------------------------------------------------------------------------------
-
 describe('I15: nota do evento importado continua ligada', () => {
   it('atualização vinda do Google não toca em pageId', async () => {
     await prepareMirrors();
@@ -321,10 +285,6 @@ describe('I15: nota do evento importado continua ligada', () => {
     );
   });
 });
-
-// ---------------------------------------------------------------------------------------
-// I16 — edição local de evento importado chega ao Google
-// ---------------------------------------------------------------------------------------
 
 describe('I16: editar evento importado enfileira e chega ao Google', () => {
   it('a alteração local entra na fila, o ciclo seguinte envia e o origin continua google', async () => {
@@ -365,10 +325,6 @@ describe('I16: editar evento importado enfileira e chega ao Google', () => {
   });
 });
 
-// ---------------------------------------------------------------------------------------
-// I17 — apagar no Google apaga na Cúpula, sem tocar no local
-// ---------------------------------------------------------------------------------------
-
 describe('I17: exclusão no Google', () => {
   it('evento espelhado some e evento local continua', async () => {
     await prepareMirrors();
@@ -397,10 +353,6 @@ describe('I17: exclusão no Google', () => {
   });
 });
 
-// ---------------------------------------------------------------------------------------
-// I19 — desconectar mantém o calendário e os eventos
-// ---------------------------------------------------------------------------------------
-
 describe('I19: desconectar mantém os eventos e o app segue local', () => {
   it('feed continua com o evento importado e a sincronização recusa', async () => {
     await prepareMirrors();
@@ -427,10 +379,6 @@ describe('I19: desconectar mantém os eventos e o app segue local', () => {
   });
 });
 
-// ---------------------------------------------------------------------------------------
-// I20 — tarefa, rotina e lembrete nunca vão ao Google
-// ---------------------------------------------------------------------------------------
-
 describe('I20: uso local não gera requisição de escrita', () => {
   it('criar tarefa, rotina e lembrete e concluir a tarefa não envia nada', async () => {
     await prepareMirrors();
@@ -449,17 +397,12 @@ describe('I20: uso local não gera requisição de escrita', () => {
     const result = await runRound();
     expect(result.pushed).toBe(0);
     expect(pendingOutbox()).toBe(0);
-    // Só leitura no Calendar: nenhum POST/PATCH/DELETE no caminho de eventos.
     const writes = fake.requests.filter(
       (request) => request.path.includes('/calendar/v3/') && request.method !== 'GET',
     );
     expect(writes).toEqual([]);
   });
 });
-
-// ---------------------------------------------------------------------------------------
-// I21 — calendário do Google não se apaga; desmarcar para de sincronizar
-// ---------------------------------------------------------------------------------------
 
 describe('I21: calendário espelho não é apagado pela Cúpula', () => {
   it('DELETE responde 409 e o calendário continua', async () => {
@@ -495,14 +438,9 @@ describe('I21: calendário espelho não é apagado pela Cúpula', () => {
 
     fake.clearRequests();
     await runRound();
-    // Nenhum calendário escolhido: a rodada não puxa evento nenhum.
     expect(fake.requests.filter((request) => request.path.includes('/events'))).toEqual([]);
   });
 });
-
-// ---------------------------------------------------------------------------------------
-// S26 — lembretes do Google: 4 viram 3, 20 000 min é descartado, o evento entra
-// ---------------------------------------------------------------------------------------
 
 describe('S26: lembretes de fora respeitam os tetos da fase 2', () => {
   it('quatro offsets viram três, o excessivo é descartado e o status conta', async () => {
@@ -515,12 +453,10 @@ describe('S26: lembretes de fora respeitam os tetos da fase 2', () => {
 
     const imported = localEventByTitle('Reunião com lembretes demais');
     expect(imported.reminderMinutes).toEqual([0, 10, 20]);
-    // O adaptador conta os dois descartes (o quarto offset e o acima de 10 080 min).
     expect(result.skipped).toBeGreaterThanOrEqual(2);
     expect(result.errors).toBe(0);
     expect(imported.deletedAt).toBeNull();
 
-    // O status mostra o aviso sem citar o evento nem o valor descartado.
     const status = services.googleAccounts.status(ctx);
     expect(status.connected).toBe(true);
     const raw = JSON.stringify(status);
@@ -528,10 +464,6 @@ describe('S26: lembretes de fora respeitam os tetos da fase 2', () => {
     expect(raw).not.toContain('Reunião com lembretes demais');
   });
 });
-
-// ---------------------------------------------------------------------------------------
-// Item 5 — a convenção do hash é a mesma dos dois lados
-// ---------------------------------------------------------------------------------------
 
 describe('hash do conteúdo enviável', () => {
   it('evento puxado e não alterado não gera envio', async () => {
@@ -541,7 +473,6 @@ describe('hash do conteúdo enviável', () => {
     expect(first.pulled).toBe(1);
     expect(pendingOutbox()).toBe(0);
 
-    // Duas voltas sem mudança: zero envio, e nenhum `PATCH`/`POST` de evento no falso.
     fake.clearRequests();
     await runRound();
     await runRound();
@@ -552,10 +483,6 @@ describe('hash do conteúdo enviável', () => {
     expect(pendingOutbox()).toBe(0);
   });
 });
-
-// ---------------------------------------------------------------------------------------
-// Jobs e idempotência (4.5)
-// ---------------------------------------------------------------------------------------
 
 describe('jobs do motor', () => {
   it('google.sync_poll roda a conta vencida e se reagenda em 5 min', async () => {
@@ -576,7 +503,6 @@ describe('jobs do motor', () => {
     );
     expect(outcome?.nextRunAt).toBe(ctx.now() + GOOGLE_LIMITS.pollIntervalMs);
     expect(localEventByTitle('Evento do poll').googleEventId).not.toBeNull();
-    // A conta saiu vencida para a próxima rodada.
     expect(core.db.select().from(calendarAccounts).get()?.nextAttemptAt).toBeGreaterThan(ctx.now());
   });
 
@@ -701,10 +627,6 @@ describe('jobs do motor', () => {
   });
 });
 
-// ---------------------------------------------------------------------------------------
-// Correções da revisão, da segurança e do QA (ponta a ponta)
-// ---------------------------------------------------------------------------------------
-
 describe('correções da fase 3 (REV-3-02, 03, 12, 14; SEG-3-06; QA-3-03 e 06)', () => {
   function mirrorCalendarId(): string {
     const mirror = core.db
@@ -724,12 +646,9 @@ describe('correções da fase 3 (REV-3-02, 03, 12, 14; SEG-3-06; QA-3-03 e 06)',
     await runRound();
     const imported = localEventByTitle('Evento que volta');
 
-    // Desconectar revoga os tokens no Google; reconectar emite outros. O motor já tinha um
-    // access token em cache desta primeira rodada.
     await services.googleAccounts.disconnect(ctx, { keepEvents: true });
     await connect();
 
-    // A edição é feita depois de reconectar (o desconectar fecha a fila, 2.11).
     services.events.update(ctx, imported.id, {
       baseRevision: imported.revision,
       title: 'Evento que volta (editado)',
@@ -762,13 +681,11 @@ describe('correções da fase 3 (REV-3-02, 03, 12, 14; SEG-3-06; QA-3-03 e 06)',
     expect(account).toMatchObject({ status: 'reconnect_required', lastErrorCode: 'unauthorized' });
     const items = services.notifications.list(ctx, { limit: 20, unreadOnly: true }).items;
     expect(items.some((item) => item.link === '/configuracoes/integracoes')).toBe(true);
-    // A fila não se perde: a linha continua pendente para depois de reconectar.
     expect(pendingOutbox()).toBe(1);
   });
 
   it('REV-3-12: rodada parcial reencadeia conta e job em 30 s', async () => {
     await prepareMirrors();
-    // 30 eventos novos: o envio gasta os 25 de orçamento e para antes da fila vazia.
     const calendarId = mirrorCalendarId();
     for (let index = 0; index < 30; index += 1) {
       services.events.create(ctx, {

@@ -2,15 +2,6 @@ import { z } from 'zod';
 import { daySchema, idSchema, LIMITS, singleLineText, timestampSchema } from './common.ts';
 import { centsSchema, financeCsvMappingSchema, financeDuplicateStateSchema } from './finance.ts';
 
-/**
- * Importação de extrato (contrato da fase 5, seções 2.9, 5 e 6.3).
- *
- * O arquivo nunca é guardado: o `preview` lê, devolve as linhas e um `previewToken` opaco que
- * vale por 15 minutos na memória do servidor; o `commit` recebe só as linhas escolhidas. O
- * teto de 5 MB é conferido antes de ler tudo, e erro de linha é relatado por código — nunca
- * pelo conteúdo do arquivo (6.3).
- */
-
 export const FINANCE_IMPORT_FORMATS = ['csv', 'ofx'] as const;
 export const financeImportFormatSchema = z.enum(FINANCE_IMPORT_FORMATS);
 export type FinanceImportFormat = z.infer<typeof financeImportFormatSchema>;
@@ -90,11 +81,6 @@ export const financeImportPreviewSchema = z.object({
   format: financeImportFormatSchema,
   /** Nome seguro, sem caminho; só para a tela identificar o arquivo (6.3). */
   fileName: z.string().max(255),
-  /**
-   * Mapeamento de colunas aplicado na prévia (item 3 da rodada 2): o enviado, o salvo na
-   * conta ou o detectado. Nulo no OFX, que não tem colunas — nunca ausente: a tela começa o
-   * formulário daqui, sem ler o `csvMapping` salvo da conta (item 1 da rodada 2).
-   */
   mapping: financeCsvMappingSchema.nullable(),
   rows: z.array(financeImportPreviewRowSchema).max(FINANCE_IMPORT_MAX_ROWS),
   totalRows: z.int().min(0).max(FINANCE_IMPORT_MAX_ROWS),

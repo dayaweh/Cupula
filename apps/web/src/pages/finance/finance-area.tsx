@@ -7,16 +7,6 @@ import { NavLink, Outlet } from 'react-router';
 import { useDocumentTitle } from '../../shell/document-title.ts';
 import { LoadingRows } from '../query-state.tsx';
 
-/*
- * Casca da área de Finanças (contrato da fase 5, seção 7.1).
- *
- * Uma área, sete abas: **Visão geral** (saldos, patrimônio, mês e vencimentos), **Lançamentos**
- * (lista, filtros e lançamento rápido), **Contas** (contas, cartões e categorias), **Orçamento**,
- * **Recorrências** (com Assinaturas), **Relatórios** e **Importar**. O `data-area="finance"`
- * veste a página com o sálvia da área (tokens do design system) e o `Outlet` é lazy pelo
- * `router.tsx` — a Tela Inicial não baixa nada daqui até alguém abrir `/financas`.
- */
-
 const AREA_TABS = [
   { to: '/financas', labelKey: 'finance.area.overview', end: true },
   { to: '/financas/lancamentos', labelKey: 'finance.area.transactions', end: false },

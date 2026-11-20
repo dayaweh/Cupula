@@ -18,12 +18,6 @@ import type { ActivityService } from './activity.ts';
 import { createLifeWheelService } from './life-wheel.ts';
 import type { LifeWheelService } from './life-wheel.ts';
 
-/**
- * `LifeWheelService` (contrato da fase 4, seções 2.7 e 4.4): salvar e substituir o mês,
- * desfazer devolvendo a avaliação anterior, mês futuro recusado, limite de 24 meses,
- * isolamento por usuário e área apagada que continua no histórico com o nome que tinha.
- */
-
 const TIME_ZONE = 'America/Sao_Paulo';
 
 let env: OpenVault;
@@ -64,7 +58,6 @@ function currentMonth(): string {
   return today().slice(0, 7);
 }
 
-/** Mês deslocado em relação ao atual, sem `Date` (mesma conta do serviço). */
 function monthOffset(offset: number): string {
   const year = Number(currentMonth().slice(0, 4));
   const month = Number(currentMonth().slice(5, 7));
@@ -259,7 +252,6 @@ describe('isolamento e área apagada (2.7 e 6.2)', () => {
       note: null,
     });
 
-    // Mês novo não aceita mais a área apagada; o passado continua legível.
     expect(() =>
       service.save(ctx, currentMonth(), { scores: [{ lifeAreaId: first.id, score: 9 }] }),
     ).toThrow(NotFoundError);
@@ -283,7 +275,6 @@ describe('isolamento e área apagada (2.7 e 6.2)', () => {
       .where(and(eq(lifeAreas.userId, ctx.userId), eq(lifeAreas.id, first.id)))
       .run();
 
-    // Salvar o mês de novo manda só as áreas vivas: a nota histórica continua no mês (2.7).
     const saved = service.save(ctx, month, { scores: [{ lifeAreaId: second.id, score: 9 }] });
     expect(saved.scores).toEqual([
       { lifeAreaId: first.id, lifeAreaName: first.name, score: 8, note: 'Saúde em dia' },
@@ -291,12 +282,9 @@ describe('isolamento e área apagada (2.7 e 6.2)', () => {
     ]);
     expect(service.get(ctx, month).scores).toHaveLength(2);
 
-    // A leitura por intervalo (radar e evolução) continua com as duas linhas.
     const range = service.range(ctx, month, month);
     expect(range.items[0]?.scores).toHaveLength(2);
 
-    // Apagar a avaliação do mês limpa as áreas vivas e preserva o histórico da apagada: a
-    // lista vazia é a operação inversa do salvamento para quem ainda existe (4.4/REV-4-11).
     expect(service.save(ctx, month, { scores: [] }).scores).toEqual([
       { lifeAreaId: first.id, lifeAreaName: first.name, score: 8, note: 'Saúde em dia' },
     ]);

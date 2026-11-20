@@ -6,14 +6,6 @@ import { Heatmap, type HeatmapCell, type HeatmapMonthLabel } from '@cupula/ui';
 import { useMemo } from 'react';
 import { addDays, formatDayLong, monthOf, startOfWeek, weekdayOf } from './habit-date.ts';
 
-/*
- * Calendário de calor de 12 meses do hábito (contrato da fase 4, seções 4.1 e 7.2/7.5).
- *
- * O `Heatmap` do design system é só desenho: recebe uma coluna por semana e devolve a
- * navegação por setas (roving tabindex), com o `aria-label` de cada célula anunciando o dia e
- * o valor. Aqui ficam o agrupamento semana × dia e os textos em pt-BR.
- */
-
 const DAY_LABEL_KEYS = [
   'calendar.routines.days.sun',
   'calendar.routines.days.mon',
@@ -39,7 +31,6 @@ const MONTH_KEYS: readonly MessageKey[] = [
   'goals.habits.months.dec',
 ];
 
-/** Chave do mês curto; índice fora da faixa cai em janeiro (nunca acontece com `monthOf`). */
 function monthKey(index: number): MessageKey {
   return MONTH_KEYS[index] ?? 'goals.habits.months.jan';
 }
@@ -68,12 +59,6 @@ export function HabitHeatmap({
       return { weeks: [] as (HeatmapCell | null)[][], monthLabels: [] as HeatmapMonthLabel[] };
     }
 
-    /*
-     * 53 semanas (12 meses) terminando em hoje. A primeira coluna começa no início da semana
-     * de `hoje − 364` — assim a célula ativa inicial do `Heatmap` (semana 0, primeiro dia da
-     * semana) é sempre um dia real, e as setas nunca caem num buraco. As células depois de
-     * hoje ficam nulas (o futuro não tem registro).
-     */
     const alignedStart = startOfWeek(addDays(last, -364), weekStartsOn);
     const columns = 53;
 

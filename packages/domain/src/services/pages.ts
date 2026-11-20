@@ -67,24 +67,12 @@ import { findAny, findLive, pageRowById, subtreeRows } from './pages-tree.ts';
 import { toReminder } from './reminders.ts';
 import { toTaskSummary } from './tasks.ts';
 
-/**
- * `PagesService`, parte 1 (contrato da fase 1, seções 2.4, 2.7, 2.8, 2.9, 2.16 e 4.2): árvore
- * de páginas, metadados, movimentação e lixeira.
- *
- * A hierarquia é a "pasta" (2.4): não existe tabela de pastas, e mover para uma pasta é mover
- * para dentro de uma página. Conteúdo (`page_contents`) é assunto de `pages-content.ts` (B2);
- * aqui a página nasce com um documento válido e ganha a linha de conteúdo na mesma transação.
- */
-
-/** Teto de páginas vivas por usuário (seção 6.4). */
 const MAX_PAGES_PER_USER = 20_000;
 
-/** Tipos de atividade sem tabela própria (seção 3.4). */
 export const PAGE_MOVE_TYPE = 'page_move';
 export const PAGE_TRASH_TYPE = 'page_trash';
 
 const DEPTH_MESSAGE = `A árvore de páginas vai até ${MAX_PAGE_DEPTH} níveis.`;
-/** Fase 6 (4.5): nota de cúpula é plana e não entra na árvore pessoal de ninguém. */
 const CUPOLA_NOTE_PARENT_MESSAGE = 'Uma nota de projeto não recebe subpáginas e não é plana.';
 const CUPOLA_NOTE_MOVE_MESSAGE = 'A nota de projeto não se move: ela acompanha o projeto.';
 const CUPOLA_NOTE_PERSONAL_MESSAGE =
@@ -94,14 +82,8 @@ const ALREADY_ACTIVE_MESSAGE = 'Esta página já está ativa.';
 const PARENT_TRASHED_MESSAGE = 'A página-mãe continua na lixeira.';
 const MISSING_MESSAGE = 'Página não encontrada.';
 
-/** Capa de página: só imagem raster (seção 6.3). SVG fica de fora mesmo com `fileId` válido. */
 const COVER_MIME_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/avif']);
 
-/* ------------------------------------------------------------------------------------------------
- * Documento inicial e conteúdo derivado
- * ---------------------------------------------------------------------------------------------- */
-
-/** Documento vazio válido: um parágrafo sem texto (o schema exige ao menos um bloco). */
 export function emptyPageDoc(): EditorDoc {
   return {
     type: 'doc',
@@ -110,7 +92,6 @@ export function emptyPageDoc(): EditorDoc {
   };
 }
 
-/** JSON canônico (chaves ordenadas) para o `content_hash` ser estável (seção 2.1). */
 function canonicalJson(value: JsonValue): string {
   if (Array.isArray(value)) {
     return `[${value.map((item) => canonicalJson(item)).join(',')}]`;
@@ -124,7 +105,6 @@ function canonicalJson(value: JsonValue): string {
   return JSON.stringify(value);
 }
 
-/** SHA-256 do JSON canônico do documento (seção 2.1). */
 export function pageContentHash(doc: EditorDoc): string {
   return createHash('sha256')
     .update(canonicalJson(toJsonObject(doc)), 'utf8')
@@ -138,11 +118,6 @@ export interface StoredPageContent {
   readonly hash: string;
 }
 
-/**
- * O que vai para `page_contents` a partir do documento: JSON, texto derivado truncado em
- * 100 000 caracteres, tamanho em bytes e hash (seção 2.1). Exportado para a parte 2 do
- * serviço reusar a mesma conversão.
- */
 export function storedPageContent(doc: EditorDoc): StoredPageContent {
   const json = toJsonObject(doc);
   const text = docToPlainText(doc).slice(0, NOTE_LIMITS.storedTextLength);
@@ -158,29 +133,13 @@ function parseDoc(value: unknown): EditorDoc {
   return parsed.data;
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Modelos (o catálogo embutido é instalado pela tarefa de modelos, B5)
- * ---------------------------------------------------------------------------------------------- */
-
 export type BuiltinNoteTemplateDoc = (ref: string) => EditorDoc | null;
 
 let builtinNoteTemplates: BuiltinNoteTemplateDoc | null = null;
 
-/**
- * Instala o catálogo de modelos embutidos (seção 2.12). A tarefa de modelos (B5) chama esta
- * função ao carregar o catálogo; até lá, `b.<slug>` não resolve e a criação recusa com 404.
- * Modelos próprios já funcionam sem catálogo, porque vivem em `note_templates`.
- */
 export function registerBuiltinNoteTemplates(source: BuiltinNoteTemplateDoc): void {
   builtinNoteTemplates = source;
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Leitura de linhas
- * ---------------------------------------------------------------------------------------------- */
-
-// `pageRowById`, `findLive`, `findAny` e `subtreeRows` vivem em `pages-tree.ts` (REV-1-15): a
-// mesma travessia vale para a parte 1 e para a parte 2 do serviço.
 
 function isAlive(db: CupulaDatabase, userId: string, id: string): boolean {
   const row = db
@@ -191,7 +150,6 @@ function isAlive(db: CupulaDatabase, userId: string, id: string): boolean {
   return row !== undefined && row.deletedAt === null;
 }
 
-/** Irmãos vivos em ordem de `position` (o id desempata posições repetidas). */
 function siblingRows(
   db: CupulaDatabase,
   userId: string,
@@ -212,7 +170,6 @@ function siblingRows(
     .all();
 }
 
-/** Reordena os irmãos vivos de um pai para `position = índice`. */
 function reindexSiblings(
   db: CupulaDatabase,
   userId: string,
@@ -229,9 +186,6 @@ function reindexSiblings(
   });
 }
 
-/**
- * Profundidade da página (raiz = 1), com guarda contra ciclo em dado corrompido.
- */
 function depthOf(db: CupulaDatabase, userId: string, pageId: string): number {
   let depth = 0;
   let current: string | null = pageId;
@@ -258,7 +212,6 @@ function depthOf(db: CupulaDatabase, userId: string, pageId: string): number {
   return depth;
 }
 
-/** Número de níveis abaixo da página, contando ela (folha = 1). Inclui a lixeira. */
 function subtreeHeight(db: CupulaDatabase, userId: string, pageId: string): number {
   let height = 0;
   let level: string[] = [pageId];
@@ -290,12 +243,10 @@ function subtreeHeight(db: CupulaDatabase, userId: string, pageId: string): numb
   return height;
 }
 
-/** `position` fica entre 0 e o fim da lista; a interface manda o índice de destino. */
 function clampPosition(position: number, length: number): number {
   return position > length ? length : position;
 }
 
-/** Contagem de filhas vivas por página-mãe, para `hasChildren`/`childCount`. */
 function childCounts(
   db: CupulaDatabase,
   userId: string,
@@ -340,7 +291,6 @@ function toSummary(row: PageRow, childCount: number): PageSummary {
   };
 }
 
-/** Trilha da interface: raiz primeiro, pai imediato por último (até 32). */
 function ancestorsOf(db: CupulaDatabase, userId: string, row: PageRow): PageAncestor[] {
   const ancestors: PageAncestor[] = [];
   const seen = new Set<string>([row.id]);
@@ -393,21 +343,14 @@ function detailOf(
     doc: doc.data,
     revision: content.revision,
     ancestors: ancestorsOf(db, dataOwnerId, row),
-    // Fase 6 (4.5): a página pessoal continua só do dono dos dados (`myRole` nulo); a nota de
-    // cúpula devolve a cúpula e o papel real de quem pediu, resolvido por `resolvePageAccess`.
     cupolaId: row.cupolaId,
     myRole: role,
   };
 }
 
-/** Linha da página pelo id, de qualquer dono: o id é único e o desfazer chega só por ele. */
 function pageRowAnyOwner(db: CupulaDatabase, id: string): PageRow | undefined {
   return db.select().from(pages).where(eq(pages.id, id)).get();
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Retratos e desfazer (seção 3.4)
- * ---------------------------------------------------------------------------------------------- */
 
 export interface PageMoveSnapshot {
   readonly pageId: string;
@@ -418,7 +361,6 @@ export interface PageMoveSnapshot {
 
 function pageMoveSnapshot(db: CupulaDatabase, userId: string, pageId: string): JsonObject | null {
   const row = pageRowById(db, userId, pageId);
-  // Página na lixeira não se move: o retrato nulo transforma o desfazer em conflito.
   if (row === undefined || row.deletedAt !== null) {
     return null;
   }
@@ -433,13 +375,6 @@ function pageMoveSnapshot(db: CupulaDatabase, userId: string, pageId: string): J
   };
 }
 
-/**
- * Retrato da lixeira: guarda o `deletedAt` de cada página da subárvore, não só a lista.
- *
- * O retrato antigo (só ids) fazia o desfazer ressuscitar filhas que já estavam na lixeira
- * antes da operação (REV-1-02). Campo a campo, desfazer devolve exatamente o estado anterior;
- * `trashed` continua ordenando o sentido para o formato antigo que o restaurador ainda aceita.
- */
 function pageTrashSnapshot(db: CupulaDatabase, userId: string, pageId: string): JsonObject | null {
   const row = pageRowAnyOwner(db, pageId) ?? pageRowById(db, userId, pageId);
   if (row === undefined) {
@@ -512,11 +447,6 @@ interface IdSnapshotState {
   readonly deletedAt: number | null;
 }
 
-/**
- * Lê o retrato da lixeira. O restaurador aceita o formato antigo (`ids: string[]`) com a regra
- * anterior (`trashed` decide o sentido), mas o desfazer genérico só compara entradas novas:
- * o `after_json` antigo não tem o `deletedAt` por página. Não há dado de produção nesta fase.
- */
 function readIdStates(snapshot: JsonObject): {
   states: IdSnapshotState[];
   legacy: boolean;
@@ -554,10 +484,6 @@ function readIdStates(snapshot: JsonObject): {
   return { states, legacy };
 }
 
-/**
- * Desfazer de mover: volta o nó ao pai anterior e devolve a posição dos irmãos antigos. O
- * pai que o nó deixa agora é compactado para não ficar com buraco na ordem.
- */
 export const pageMoveUndo: UndoHandler = {
   type: PAGE_MOVE_TYPE,
   snapshot(db, userId, entityId) {
@@ -588,12 +514,6 @@ export const pageMoveUndo: UndoHandler = {
   },
 };
 
-/**
- * Desfazer de mover para a lixeira — e também de restaurar, já que os dois são o mesmo tipo
- * de estado. `snapshot.trashed` ordena o alvo para retratos antigos; os retratos novos trazem
- * o `deletedAt` de cada página e restauram campo a campo, sem ressuscitar quem já estava na
- * lixeira antes da operação desfeita (REV-1-02).
- */
 export const pageTrashUndo: UndoHandler = {
   type: PAGE_TRASH_TYPE,
   snapshot(db, userId, entityId) {
@@ -603,7 +523,6 @@ export const pageTrashUndo: UndoHandler = {
     const trashed = readBoolean(snapshot, 'trashed');
     const { states, legacy } = readIdStates(snapshot);
     for (const state of states) {
-      // O desfazer age pelo id: a nota de cúpula é do dono dos dados, que pode não ser o ator.
       db.update(pages)
         .set({
           deletedAt: legacy ? (trashed ? now : null) : state.deletedAt,
@@ -615,18 +534,8 @@ export const pageTrashUndo: UndoHandler = {
   },
 };
 
-/* ------------------------------------------------------------------------------------------------
- * Itens da nota: painel "itens desta nota" e purga (contrato da fase 2, 2.13, 4.7, I5 e S11)
- * ---------------------------------------------------------------------------------------------- */
-
-/** Teto de cada lista do painel da nota (2.13). */
 const ATTACHED_LIMIT = 50;
 
-/**
- * `GET /pages/:id/attached`: o que está ligado à nota, por `page_id` (2.13 e I5 da fase 4).
- * Hábito e meta aparecem com o título e o estado de arquivamento; apagados não aparecem.
- * Fase 6 (4.5): a nota de projeto devolve também o projeto ligado (`projects.page_id`).
- */
 export interface PageAttached {
   readonly tasks: TaskSummary[];
   readonly events: EventSummary[];
@@ -639,15 +548,6 @@ export interface PageAttached {
   readonly project: PageAttachedProject | null;
 }
 
-/**
- * Purga de nota **desliga** a ligação e mantém o item (2.13): apagar uma nota não pode
- * apagar compromisso de agenda nem tarefa. A revisão sobe: é alteração real e o cliente com
- * a revisão antiga recebe `409` em vez de sobrescrever.
- *
- * Cada item desligado passa por `Core.mutate` (entrada própria no histórico, não desfazível
- * porque `page_id` apontaria para uma nota que não existe mais) e a função roda **dentro**
- * da transação da purga (REV-2-10): se a exclusão da nota falhar, o vínculo continua lá.
- */
 function unlinkPageItems(
   core: Core,
   ctx: Ctx,
@@ -659,7 +559,6 @@ function unlinkPageItems(
   }
   const ids = [...pageIds];
   const now = ctx.now();
-  /** Escopo do item: a página pessoal desliga só o que é do ator; a nota de cúpula, todos. */
   const scope = (column: AnySQLiteColumn): SQL | undefined =>
     crossOwner ? undefined : eq(column, ctx.userId);
   const detach = (
@@ -693,9 +592,6 @@ function unlinkPageItems(
     }
   };
 
-  // Fase 6 (4.5): a purga da nota desliga `projects.page_id` na mesma transação, inclusive nas
-  // linhas de projeto excluídas logicamente, para um desfazer antigo não apontar para página
-  // morta. É o único item que não é conteúdo pessoal: o projeto é da cúpula.
   const projectIds = core.db
     .select({ id: projects.id })
     .from(projects)
@@ -710,8 +606,6 @@ function unlinkPageItems(
       .run();
   });
 
-  // Os itens presos à nota pertencem a quem os criou, que na nota de cúpula pode não ser o
-  // dono dos dados nem o ator da purga. A chave estrangeira exige que todos percam o vínculo.
   const taskIds = core.db
     .select({ id: tasks.id })
     .from(tasks)
@@ -754,8 +648,6 @@ function unlinkPageItems(
       .run();
   });
 
-  // Fase 4 (I5): hábito e meta também apontam para a nota e precisam ser desligados antes da
-  // exclusão definitiva — a chave estrangeira recusaria apagar `pages` com vínculo vivo.
   const habitIds = core.db
     .select({ id: habits.id })
     .from(habits)
@@ -784,8 +676,6 @@ function unlinkPageItems(
       .run();
   });
 
-  // Fase 5 (I4): conta, lançamento e recorrência também apontam para a nota; desligar antes
-  // da exclusão evita que a chave estrangeira recuse apagar `pages` com vínculo vivo.
   const accountIds = core.db
     .select({ id: financeAccounts.id })
     .from(financeAccounts)
@@ -857,8 +747,6 @@ function attachedOf(db: CupulaDatabase, userId: string, pageId: string): PageAtt
     .orderBy(asc(reminders.dueAt), asc(reminders.id))
     .limit(ATTACHED_LIMIT)
     .all();
-  // Fase 4 (I5): hábito e meta presos pelo `page_id`. O arquivado continua na lista, marcado;
-  // o excluído logicamente já sai pelo `scoped`.
   const habitRows = db
     .select()
     .from(habits)
@@ -873,8 +761,6 @@ function attachedOf(db: CupulaDatabase, userId: string, pageId: string): PageAtt
     .orderBy(asc(goals.position), asc(goals.id))
     .limit(ATTACHED_LIMIT)
     .all();
-  // Fase 5 (I4): conta, lançamento e recorrência presos pelo `page_id`. Conta arquivada
-  // continua na lista, marcada; os outros dois não têm estado de arquivamento.
   const accountRows = db
     .select()
     .from(financeAccounts)
@@ -896,8 +782,6 @@ function attachedOf(db: CupulaDatabase, userId: string, pageId: string): PageAtt
     .orderBy(asc(financeRecurrences.createdAt), asc(financeRecurrences.id))
     .limit(ATTACHED_LIMIT)
     .all();
-  // Fase 6 (4.5): o projeto ligado à nota. Não é escopado pelo requerente: o projeto é da
-  // cúpula e todo membro que lê a nota já o vê no detalhe do projeto.
   const projectRow = db
     .select({
       id: projects.id,
@@ -946,74 +830,46 @@ function attachedOf(db: CupulaDatabase, userId: string, pageId: string): PageAtt
   };
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Serviço
- * ---------------------------------------------------------------------------------------------- */
-
-/** `GET /pages/recent`: só o teto, sem cursor (seção 5.1). */
 export interface PageRecentQuery {
   readonly limit: number;
 }
 
-/** Cursor das listas curtas de páginas (`favoritos`, `Caixa de Entrada`, `lixeira`). */
 export type PageCursorQuery = Pick<PageTrashQuery, 'cursor' | 'limit'>;
 
-/**
- * Entrada do `create`. `doc` chega cru do corpo e é validado uma única vez aqui (REV-1-10):
- * a rota entrega o tipo de entrada sem revalidar o vocabulário do documento.
- */
 export type PageCreateServiceInput = Omit<PageCreateInput, 'doc'> & {
   readonly doc?: unknown;
 };
 
 export interface PagesService {
-  /** Filhas de um pai; `parentId` ausente = raízes (seção 2.4). */
   list(ctx: Ctx, query: PageListQuery): PageList;
-  /** `GET /pages/favorites`. */
   listFavorites(ctx: Ctx, query: PageCursorQuery): PageList;
-  /** `GET /pages/inbox`: captura rápida ainda não organizada (seção 2.16). */
   listInbox(ctx: Ctx, query: PageCursorQuery): PageList;
-  /** `GET /pages/recent`: por `content_updated_at` (seção 5.1). */
   listRecent(ctx: Ctx, query: PageRecentQuery): PageList;
-  /** `GET /pages/trash`: inclui `deletedAt` e `parentId` (seção 5.1). */
   listTrash(ctx: Ctx, query: PageCursorQuery): PageList;
-  /** Metadados + documento + revisão + ancestrais. */
   get(ctx: Ctx, id: string): PageDetail;
   create(ctx: Ctx, input: PageCreateServiceInput): PageDetail;
   update(ctx: Ctx, id: string, input: PageUpdateInput): PageSummary;
   move(ctx: Ctx, id: string, input: PageMoveInput): PageSummary;
-  /** Move a página e a subárvore para a lixeira; devolve quantas foram movidas. */
   trash(ctx: Ctx, id: string): { trashed: number };
-  /** Restaura a subárvore; recusa quando a página-mãe continua na lixeira. */
   restore(ctx: Ctx, id: string): PageDetail;
-  /** Salva o documento com revisão otimista (seções 2.7 e 4.2; implementação em B2). */
   saveContent(ctx: Ctx, id: string, input: PageContentSaveInput): PageContentResult;
-  /** Exclusão definitiva de uma página da lixeira e da subárvore (seção 2.9). */
   purge(ctx: Ctx, id: string): Promise<PagePurgeResult>;
-  /** Esvazia a lixeira; a confirmação é da tela (seção 2.9). */
   emptyTrash(ctx: Ctx): Promise<PagePurgeResult>;
-  /** Tarefas, eventos e lembretes presos à nota (fase 2, 2.13 e I5). */
   attached(ctx: Ctx, id: string): PageAttached;
-  /** Markdown de uma nota (`GET /pages/:id/export.md`, seção 2.14). */
   exportMarkdown(ctx: Ctx, id: string): PageExport;
 }
 
-/** Dependências injetadas na instância (nunca estado global: dois cofres no mesmo processo). */
 export interface PagesServiceDeps {
-  /** Versão automática (B3, seção 2.6); roda dentro da transação do `saveContent`. */
   readonly autoVersion?: AutoVersionFn | undefined;
 }
 
 export function createPagesService(core: Core, deps: PagesServiceDeps = {}): PagesService {
   const { db } = core;
-  // Conteúdo, purga e exportação vivem em `pages-content.ts` (B2); a parte 1 empresta a
-  // conversão do documento e os tipos de atividade sem tabela do histórico da página.
   const content = createPagesContentService(core, {
     storedContent: storedPageContent,
     pageHistoryTypes: [PAGE_MOVE_TYPE, PAGE_TRASH_TYPE],
     autoVersion: deps.autoVersion,
   });
-  // Os `[[ ]]` são da B5; criar e renomear resolvem as pendências daquele título (seção 4.4).
   const pageLinks = createPageLinksService(core);
 
   function summaryOf(row: PageRow): PageSummary {
@@ -1049,10 +905,6 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
     return emptyPageDoc();
   }
 
-  /**
-   * Capa: só imagem raster (seção 6.3) e só arquivo do dono dos dados ou do próprio editor —
-   * o editor pode trazer um arquivo pessoal, que ganha acesso pela página (4.5).
-   */
   function coverFileAllowed(
     db: CupulaDatabase,
     dataOwnerId: string,
@@ -1085,10 +937,8 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
         .where(
           and(
             scoped(pages, ctx.userId),
-            // Fase 6 (4.5): a árvore pessoal nunca mostra nota de cúpula.
             isNull(pages.cupolaId),
             parentCondition,
-            // Captura rápida aparece na Caixa de Entrada, não na árvore (seção 2.16).
             isNull(pages.inboxedAt),
             afterKeyCursor(pages.position, pages.id, query.cursor, 'asc'),
           ),
@@ -1193,7 +1043,6 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
         .where(
           and(
             eq(pages.userId, ctx.userId),
-            // A lixeira pessoal não mostra nem esvazia nota de cúpula (4.5).
             isNull(pages.cupolaId),
             isNotNull(pages.deletedAt),
             afterKeyCursor(pages.deletedAt, pages.id, query.cursor, 'desc'),
@@ -1233,11 +1082,9 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
             MAX_PAGES_PER_USER,
             'Limite de páginas atingido.',
           );
-          // `inbox: true` grava `inboxed_at` e ignora `parentId` (seção 2.16).
           const parentId = input.inbox === true ? null : (input.parentId ?? null);
           let parentDepth = 0;
           if (parentId !== null) {
-            // Fase 6 (4.5): nota de cúpula é plana e não recebe filha; o pai é sempre pessoal.
             const parent = resolveLivePageAccess(db, ctx.userId, parentId, 'read');
             if (parent.cupolaId !== null) {
               throw new ConflictError(CUPOLA_NOTE_PARENT_MESSAGE);
@@ -1250,8 +1097,6 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
 
           const now = ctx.now();
           const doc = initialDoc(ctx, input);
-          // Criação com documento ou modelo passa pela mesma checagem do salvamento:
-          // `fileId` existe e é do usuário, e o teto de 200 anexos vale (SEG-1-03).
           assertDocumentFileRefs(db, ctx.userId, doc);
           const stored = storedPageContent(doc);
           const title = input.title ?? '';
@@ -1274,7 +1119,6 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
               icon: input.icon ?? null,
               position: insertAt,
               inboxedAt: input.inbox === true ? now : null,
-              // A criação já grava conteúdo: é a primeira edição da nota (seção 3.1).
               contentUpdatedAt: now,
             })
             .run();
@@ -1292,7 +1136,6 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
             })
             .run();
 
-          // Abrir espaço na posição pedida: os irmãos a partir dela andam um passo.
           siblings.forEach((sibling, index) => {
             const target = index < insertAt ? index : index + 1;
             if (sibling.position !== target) {
@@ -1303,8 +1146,6 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
             }
           });
 
-          // Quem já escreveu `[[este título]]` esperando a página ganha o vínculo agora
-          // (seções 2.5 e 4.4), na mesma transação da criação.
           pageLinks.resolvePendingLinks(ctx, { id, title, titleKey });
 
           return detailOf(db, ctx.userId, findLive(db, ctx.userId, id), null);
@@ -1313,8 +1154,6 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
     },
 
     update(ctx, id, input) {
-      // O papel e o dono dos dados ficam resolvidos antes do retrato: o `activity_log` e o
-      // índice de busca precisam do dono dos dados, não do membro que editou (4.5).
       const access = resolveLivePageAccess(db, ctx.userId, id, 'write');
       const dataOwnerId = access.dataOwnerId;
       return core.mutate(
@@ -1328,13 +1167,9 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
             const row = pageRowById(db, dataOwnerId, id);
             return row === undefined ? null : toJsonObject(row);
           },
-          // O desfazer genérico filtra pelo ator; só o dono dos dados pode desfazer a própria
-          // edição. Para o editor da cúpula a entrada fica no histórico sem desfazer.
           undoable: dataOwnerId === ctx.userId,
         },
         () => {
-          // Favorito, fixado e caixa de entrada são preferências pessoais; a nota acompanha a
-          // cúpula e não tem dono pessoal para guardá-las (4.5).
           if (
             access.cupolaId !== null &&
             (input.isFavorite !== undefined || input.isPinned !== undefined)
@@ -1360,8 +1195,6 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
             .where(eq(pages.id, id))
             .run();
 
-          // Título novo resolve as pendências dele; o anterior pode voltar a apontar para
-          // outra página (título que deixou de ser ambíguo). Seção 4.4.
           if (input.title !== undefined) {
             pageLinks.resolvePendingLinks(ctx, {
               id,
@@ -1375,8 +1208,6 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
           if (after === undefined) {
             throw new NotFoundError(MISSING_MESSAGE);
           }
-          // O índice de busca é do dono dos dados (6.3); `core.mutate` pulou o próprio porque
-          // há retrato explícito.
           core.syncSearch(dataOwnerId, 'page', id, toJsonObject(after));
           return summaryOf(after);
         },
@@ -1394,10 +1225,7 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
           snapshot: () => pageMoveSnapshot(db, ctx.userId, id),
         },
         () => {
-          // Todas as checagens rodam dentro da transação do mutate (risco R12): duas abas
-          // movendo ao mesmo tempo não conseguem criar um ciclo.
           const access = resolveLivePageAccess(db, ctx.userId, id, 'write');
-          // A nota de cúpula é plana e sai da árvore pessoal: mover é recusado para todos (4.5).
           if (access.cupolaId !== null) {
             throw new ConflictError(CUPOLA_NOTE_MOVE_MESSAGE);
           }
@@ -1431,7 +1259,6 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
           const orderedIds = target.map((sibling) => sibling.id);
           orderedIds.splice(insertAt, 0, id);
 
-          // Organizar a captura rápida tira a página da Caixa de Entrada (seção 2.16).
           db.update(pages)
             .set({ parentId, position: insertAt, inboxedAt: null, ...touch(now) })
             .where(and(eq(pages.userId, ctx.userId), eq(pages.id, id)))
@@ -1467,7 +1294,6 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
           snapshot: () => pageTrashSnapshot(db, ctx.userId, id),
         },
         () => {
-          // Fase 6 (4.5): só o `owner` da cúpula move a nota para a lixeira.
           const access = resolvePageAccess(db, ctx.userId, id, 'own');
           const dataOwnerId = access.dataOwnerId;
           const row = access.page;
@@ -1486,8 +1312,6 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
                 and(eq(pages.userId, dataOwnerId), eq(pages.id, child.id), isNull(pages.deletedAt)),
               )
               .run();
-            // Página na lixeira sai do índice de busca (REV-1-03): o texto não continua
-            // pesquisável durante os 30 dias de retenção e o resultado não leva a um 404.
             core.syncSearch(dataOwnerId, 'page', child.id, null);
             trashed += 1;
           }
@@ -1521,7 +1345,6 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
           }
           const now = ctx.now();
           const restored = new Set<string>();
-          // Pai antes dos filhos: uma página só volta se o pai dela já está vivo (seção 2.9).
           for (const child of subtreeRows(db, dataOwnerId, id)) {
             const parentOk =
               child.parentId === null ||
@@ -1534,7 +1357,6 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
               .set(restoreRow(now))
               .where(and(eq(pages.userId, dataOwnerId), eq(pages.id, child.id)))
               .run();
-            // Restaurar devolve a página ao índice com o texto atual (REV-1-03).
             core.syncSearch(
               dataOwnerId,
               'page',
@@ -1550,22 +1372,16 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
 
     saveContent: (ctx, id, input) => content.saveContent(ctx, id, input),
     async purge(ctx, id) {
-      // A purga lê a subárvore uma vez e desliga `page_id` dentro da própria transação
-      // (REV-2-10): falha no meio não deixa a nota na lixeira com os itens soltos.
-      // O papel é conferido aqui: só o `owner` da cúpula apaga de vez (4.5).
       const access = resolvePageAccess(db, ctx.userId, id, 'own');
       const crossOwner = access.cupolaId !== null;
       return content.purge(ctx, id, {
         dataOwnerId: access.dataOwnerId,
         unlinkItems: (pageIds) => {
-          // A nota de cúpula desliga os itens de qualquer membro; a página pessoal, só os do
-          // próprio dono (comportamento da fase 1 preservado).
           unlinkPageItems(core, ctx, pageIds, crossOwner);
         },
       });
     },
     async emptyTrash(ctx) {
-      // Esvaziar a lixeira pessoal nunca toca em nota de cúpula (4.5).
       return content.emptyTrash(ctx, {
         unlinkItems: (pageIds) => {
           unlinkPageItems(core, ctx, pageIds, false);
@@ -1573,8 +1389,6 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
       });
     },
     attached(ctx, id) {
-      // Painel de itens ligados: na nota de cúpula só aparecem os itens do próprio requerente
-      // (as tarefas/eventos/lembretes dele), nunca os de outro membro (4.5 e 6.7).
       resolveLivePageAccess(db, ctx.userId, id, 'read');
       return attachedOf(db, ctx.userId, id);
     },
@@ -1582,10 +1396,6 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
   };
 }
 
-/**
- * `newParentId` está dentro da subárvore de `pageId`? A checagem sobe do pai proposto até a
- * raiz e é chamada dentro da transação do `move` (risco R12).
- */
 function isDescendant(
   db: CupulaDatabase,
   userId: string,

@@ -6,10 +6,6 @@ import {
   paletteFromGoogleColor,
 } from './palette.ts';
 
-/**
- * Cor do calendário do Google → paleta da fase 2 (contrato da fase 3, 2.9).
- */
-
 describe('paletteFromGoogleColor (2.9)', () => {
   it('mapeia as 24 cores do Google para uma das oito paletas', () => {
     expect(GOOGLE_CALENDAR_COLORS).toHaveLength(24);

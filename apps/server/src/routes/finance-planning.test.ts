@@ -21,19 +21,6 @@ import {
 } from '../test-helpers.ts';
 import type { Signed } from '../test-helpers.ts';
 
-/**
- * Testes HTTP de recorrências, assinaturas, orçamento, painéis e visão geral (contrato da fase
- * 5, seções 2.5, 2.6, 2.8, 5, 6.4 e 6.6).
- *
- * Cobre o caminho feliz de cada rota, a ordem das rotas fixas do orçamento, a gramática da
- * `rrule` (diária e com `BYHOUR` recusadas), assinatura em receita recusada, mês inválido,
- * janela de painel acima de 60 meses e fluxo acima de 365 dias recusados pela validação,
- * categoria de receita no orçamento recusada, campo calculado na entrada, referência de outro
- * usuário respondendo 404 (recorrência, categoria e conta) e as duas integrações obrigatórias:
- * o aviso de orçamento no sino uma vez (I10) e a meta financeira mudando com um lançamento na
- * conta ligada (I3). Sessão e CSRF de todas as rotas ficam em `security.test.ts`.
- */
-
 afterEach(cleanup);
 
 const MISSING_ID = '01234567-89ab-7def-8123-456789abcdef';
@@ -71,7 +58,6 @@ interface Category {
   readonly name: string;
 }
 
-/** Categoria do conjunto padrão, pelo nome e tipo (o cofre já vem semeado). */
 async function defaultCategory(
   signed: Signed,
   kind: 'income' | 'expense',
@@ -121,7 +107,6 @@ async function createTransaction(signed: Signed, body: Body): Promise<Record<str
   return readJson(response);
 }
 
-/** Recorrência de despesa semanal começando hoje, com a categoria informada. */
 function recurrenceBody(accountId: string, categoryId: string, extra: Body = {}): Body {
   return {
     kind: 'expense',
@@ -142,10 +127,6 @@ interface ForeignFinance {
   readonly recurrenceId: string;
 }
 
-/**
- * Conta, categorias e recorrência de outro usuário, no padrão de `finance.test.ts`: outro
- * cofre cria os registros e é fechado; o id alheio precisa responder 404, nunca 403.
- */
 async function foreignFinance(): Promise<ForeignFinance> {
   const other = createHarness();
   const grant = await other.vault.setup(PASSWORD);
@@ -298,7 +279,6 @@ describe('recorrências e assinaturas', () => {
     });
     expect(created.status).toBe(201);
 
-    // Receita não pode ser assinatura (2.5).
     const salary = await defaultCategory(signed, 'income', 'Salário');
     const rejected = await call(signed.app, `${API}/finance/recurrences`, {
       cookie: signed.cookie,
@@ -336,7 +316,6 @@ describe('recorrências e assinaturas', () => {
     const accountId = text(account.id);
     const market = await defaultCategory(signed, 'expense', 'Mercado');
 
-    // Diária: válida na gramática da fase 2, fora da lista fechada da recorrência financeira.
     for (const rrule of [
       'FREQ=DAILY',
       'FREQ=WEEKLY;BYHOUR=9',
@@ -350,7 +329,6 @@ describe('recorrências e assinaturas', () => {
       expect((await readError(response)).code).toBe('validation_error');
     }
 
-    // `nextOccurrences` e `paused` são calculados na leitura (6.1 e 6.6).
     for (const extra of [{ nextOccurrences: [] }, { paused: false }, { revision: 1 }]) {
       const response = await call(signed.app, `${API}/finance/recurrences`, {
         cookie: signed.cookie,
@@ -359,7 +337,6 @@ describe('recorrências e assinaturas', () => {
       expect([Object.keys(extra)[0], response.status]).toEqual([Object.keys(extra)[0], 400]);
     }
 
-    // Conta e categoria de outro usuário respondem 404, nunca 403 (6.2).
     const foreign = await foreignFinance();
     for (const body of [
       recurrenceBody(foreign.accountId, market.id),
@@ -409,7 +386,6 @@ describe('recorrências e assinaturas', () => {
       expect((await readError(response)).code).toBe('not_found');
     }
 
-    // A própria recorrência continua respondendo: a conferência é por dono, não por id.
     expect(
       (await call(signed.app, `${API}/finance/recurrences/${own}`, { cookie: signed.cookie }))
         .status,
@@ -438,8 +414,6 @@ describe('orçamento mensal', () => {
     expect(empty.status).toBe(200);
     expect(await readJson(empty)).toMatchObject({ month, totalBudgetCents: 0 });
 
-    // `/finance/budgets/default/{categoryId}` antes de `/{month}/{categoryId}`: `default`
-    // não pode ser lido como mês.
     const defined = await call(signed.app, `${API}/finance/budgets/default/${market.id}`, {
       method: 'PUT',
       cookie: signed.cookie,
@@ -584,7 +558,6 @@ describe('orçamento mensal', () => {
 
     expect(await notifications()).toHaveLength(0);
 
-    // 85 % do orçamento: um aviso de 80 %.
     await createTransaction(signed, {
       kind: 'expense',
       day: today(),
@@ -598,7 +571,6 @@ describe('orçamento mensal', () => {
     expect(first).toHaveLength(1);
     expect(first[0]).toMatchObject({ title: 'Orçamento de Mercado: 80%' });
 
-    // 90 %: o mesmo limiar não repete o aviso.
     await createTransaction(signed, {
       kind: 'expense',
       day: today(),
@@ -610,7 +582,6 @@ describe('orçamento mensal', () => {
     });
     expect(await notifications()).toHaveLength(1);
 
-    // 105 %: agora entra o aviso de 100 %.
     await createTransaction(signed, {
       kind: 'expense',
       day: today(),
@@ -664,7 +635,6 @@ describe('painéis e visão geral', () => {
       description: 'Mercado do mês',
       status: 'cleared',
     });
-    // Previsto, sem mexer no saldo: entra na projeção e no fluxo de caixa (2.8).
     await createTransaction(signed, {
       kind: 'expense',
       day: today(),
@@ -683,8 +653,6 @@ describe('painéis e visão geral', () => {
       description: 'Para a carteira',
       status: 'cleared',
     });
-    // A compra do cartão cai na fatura do mês seguinte (explícito): o mês do painel é o da
-    // fatura, nunca o do dia da compra (2.4 e 2.6).
     await createTransaction(signed, {
       kind: 'expense',
       day: today(),
@@ -764,11 +732,9 @@ describe('painéis e visão geral', () => {
     expect(flow).toMatchObject({ from: today(), to: daysFromToday(30) });
     const flowItems = Array.isArray(flow.items) ? flow.items.map(record) : [];
     expect(flowItems).toHaveLength(31);
-    // O previsto entra no dia dele.
     const billDay = flowItems.find((item) => item.day === today());
     expect(billDay).toMatchObject({ outflowCents: 10_000 });
 
-    // Sem janela, o padrão é hoje + 89 dias (90 dias no total).
     const defaultFlow = await call(signed.app, `${API}/finance/reports/cash-flow`, {
       cookie: signed.cookie,
     });
@@ -787,7 +753,6 @@ describe('painéis e visão geral', () => {
       incomeCents: 400_000,
       expenseCents: 45_900,
     });
-    // Caixa: 500 000 + 400 000 - 45 900 - 20 000 + 20 000 (carteira) = 854 100; cartão -30 000.
     expect(overview.netWorthCents).toBe(824_100);
     expect(Array.isArray(overview.accounts) ? overview.accounts.length : 0).toBe(3);
     const bills = Array.isArray(overview.upcomingBills) ? overview.upcomingBills.map(record) : [];
@@ -809,9 +774,6 @@ describe('painéis e visão geral', () => {
     const salary = await defaultCategory(signed, 'income', 'Salário');
     const month = currentMonth();
 
-    // Duas parcelas do teto por valor em cada lado: a soma passa de R$ 999.999.999,99 e
-    // continua sendo um inteiro seguro (2.1). Antes da correção, o servidor respondia 200 e o
-    // schema do cliente recusava o corpo inteiro da lista, da visão geral e dos painéis.
     for (let index = 0; index < 2; index += 1) {
       await createTransaction(signed, {
         kind: 'income',
@@ -889,7 +851,6 @@ describe('painéis e visão geral', () => {
     const signed = await signedIn();
     const month = currentMonth();
 
-    // Patrimônio: no máximo 60 meses (6.4).
     const wideNetWorth = await call(
       signed.app,
       `${API}/finance/reports/net-worth?from=${monthOffset(month, -60)}&to=${month}`,
@@ -898,7 +859,6 @@ describe('painéis e visão geral', () => {
     expect(wideNetWorth.status).toBe(400);
     expect((await readError(wideNetWorth)).code).toBe('validation_error');
 
-    // Fluxo de caixa: no máximo 365 dias, contando as duas pontas.
     const wideFlow = await call(
       signed.app,
       `${API}/finance/reports/cash-flow?from=${today()}&to=${daysFromToday(365)}`,
@@ -956,7 +916,6 @@ describe('I3: meta financeira acompanha o lançamento na conta ligada', () => {
     expect(goal).toMatchObject({ source: 'finance', financeMetric: 'balance' });
     expect(record(goal.progress)).toMatchObject({ currentValue: 1_000, percent: 50 });
 
-    // Lançamento pela rota de lançamentos, na conta ligada: o saldo sobe e a meta também.
     await createTransaction(signed, {
       kind: 'income',
       day: today(),

@@ -4,7 +4,6 @@ import type { Clock } from './ctx.ts';
 import { RateLimitedError } from './errors.ts';
 import { writeFileAtomic } from './paths.ts';
 
-/** A partir desta falha seguida começa a espera. */
 export const THROTTLE_THRESHOLD = 5;
 export const THROTTLE_BASE_MS = 30_000;
 export const THROTTLE_MAX_MS = 15 * 60_000;
@@ -22,15 +21,10 @@ function delayFor(failures: number): number {
   if (failures < THROTTLE_THRESHOLD) {
     return 0;
   }
-  // O expoente é limitado antes da conta para o resultado nunca estourar.
   const doublings = Math.min(failures - THROTTLE_THRESHOLD, 10);
   return Math.min(THROTTLE_MAX_MS, THROTTLE_BASE_MS * 2 ** doublings);
 }
 
-/**
- * Limite de tentativas de senha, guardado em `auth-state.json` (fora do banco) para valer
- * com o cofre selado e sobreviver a reinício. Vale para login, unlock e troca de senha.
- */
 export class PasswordThrottle {
   readonly #file: string;
   readonly #now: Clock;
@@ -55,17 +49,14 @@ export class PasswordThrottle {
     }
   }
 
-  /** Lança `RateLimitedError` enquanto a espera não terminar. Chamar antes de derivar a chave. */
   async assertAllowed(): Promise<void> {
     const state = await this.#read();
-    // O teto protege contra relógio que voltou no tempo: a espera nunca passa do máximo.
     const remaining = Math.min(state.lockedUntil - this.#now(), THROTTLE_MAX_MS);
     if (remaining > 0) {
       throw new RateLimitedError(remaining);
     }
   }
 
-  /** Conta uma falha. Devolve o total seguido e a espera que ela abriu (0 se nenhuma). */
   async registerFailure(): Promise<{ failures: number; delayMs: number }> {
     const state = await this.#read();
     const failures = state.failures + 1;

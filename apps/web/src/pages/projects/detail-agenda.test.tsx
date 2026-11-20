@@ -5,13 +5,6 @@ import { FakeApi } from '../../test/fake-api.ts';
 import { DetailAgenda } from './detail-agenda.tsx';
 import { loadProject, renderDetailView, shiftDay, todayDay } from './detail-harness.test-utils.tsx';
 
-/*
- * Aba Agenda do projeto (contrato da fase 6, seções 2.7 e 7.4).
- *
- * Lê `GET /projects/:id/agenda` na mesma janela de 62 dias do feed e desenha os itens com o
- * `AgendaItem`; ao lado, os próximos prazos do projeto (prazo final e marcos futuros).
- */
-
 describe('agenda do projeto', () => {
   it('mostra os marcadores e as tarefas ligadas e lista os próximos prazos', async () => {
     const api = new FakeApi();

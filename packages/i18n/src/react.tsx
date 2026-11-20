@@ -6,7 +6,6 @@ interface I18nContextValue {
   t: Translate;
 }
 
-// Sem provider vale o idioma padrão: componente isolado (teste, styleguide) não quebra.
 const I18nContext = createContext<I18nContextValue>({ locale: DEFAULT_LOCALE, t });
 
 export function I18nProvider({
@@ -20,7 +19,6 @@ export function I18nProvider({
   return <I18nContext value={value}>{children}</I18nContext>;
 }
 
-/** Função de tradução do idioma atual. */
 export function useT(): Translate {
   return useContext(I18nContext).t;
 }

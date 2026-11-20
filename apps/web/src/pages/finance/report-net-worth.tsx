@@ -7,14 +7,6 @@ import { ReportPanel } from './report-panel.tsx';
 import { monthLabel, monthTick, shiftMonth, useCurrentMonth } from './finance-format.ts';
 import { chartCurrency } from './overview-shared.tsx';
 
-/*
- * Painel "Evolução do patrimônio" (contrato da fase 5, seção 2.8): patrimônio líquido no fim
- * de cada mês, até 60 meses (o teto de 6.4). A janela termina no mês corrente; o padrão tem
- * 12 meses. O domínio vertical não começa em zero de propósito: patrimônio negativo é um
- * dado legítimo e precisa aparecer no gráfico.
- */
-
-/** Janelas oferecidas, do menor ao teto de `LIMITS.financeReportMonths` (6.4). */
 const WINDOWS = [6, 12, 24, 60] as const;
 
 export function ReportNetWorth() {
@@ -26,7 +18,6 @@ export function ReportNetWorth() {
   const query = useNetWorthReport(from, to);
 
   const items = query.data?.items ?? [];
-  // Patrimônio todo zerado é cofre sem dado no período (QA-5-07); a série vazia usa o vazio.
   const hasData = items.some((item) => item.balanceCents !== 0);
   const series: LineSeries[] = [
     {

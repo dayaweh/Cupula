@@ -9,14 +9,6 @@ import { goalsKeys } from './goals-hooks.ts';
 import { queryKeys, useDeleteLifeArea } from './hooks.ts';
 import { lifeWheelKeys } from './life-wheel-hooks.ts';
 
-/*
- * Invalidação do front ao apagar uma área da vida (REV-4-10).
- *
- * Apagar área não apaga hábito nem meta (I7): eles ficam "sem área". O cache de hábitos, de
- * metas e da Roda precisa acompanhar na hora; sem isso o formulário reenvia o `lifeAreaId`
- * antigo e recebe 404 (REV-4-10).
- */
-
 function setup() {
   const api = new FakeApi().install();
   const client = new QueryClient({

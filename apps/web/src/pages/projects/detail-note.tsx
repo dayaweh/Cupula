@@ -22,16 +22,6 @@ import { useErrorToast } from '../../api/feedback.ts';
 import { usePageChildren, useRestorePage, useTrashPage } from '../../api/notes-hooks.ts';
 import { projectsKeys, useUpdateProject } from '../../api/projects-hooks.ts';
 
-/**
- * Nota compartilhada no detalhe do projeto (contrato da fase 6, seções 2.2, 4.5 e 7.4).
- *
- * O bloco mostra a prévia e o link da nota; o editor da nota em si é da pista D7. Vincular e
- * desvincular é ato de `editor`/`owner` e passa por `PATCH /projects/:id { pageId }`; o
- * `owner` também move a nota para a lixeira e restaura. O `viewer` só lê.
- *
- * A nota na lixeira continua aparecendo no projeto como aviso, sem sumir da tela.
- */
-
 export interface DetailNoteProps {
   readonly project: Pick<ProjectDetail, 'id' | 'name' | 'revision' | 'note' | 'pageId'>;
   readonly role: CupolaRole;
@@ -282,7 +272,6 @@ interface NoteLinkFormProps {
   readonly onLink: (pageId: string) => void;
 }
 
-/** Escolhe uma nota pessoal sem subpáginas (2.2); só monta quando o papel pode escrever. */
 function NoteLinkForm({ linking, onLink }: NoteLinkFormProps) {
   const t = useT();
   const pages = usePageChildren(null);

@@ -10,7 +10,6 @@ const INDEX = '<!doctype html><title>Cúpula de teste</title><div id="root"></di
 const SECRET = 'SEGREDO-FORA-DO-DIST';
 const CSP_START = "default-src 'self'; script-src 'self';";
 
-/** `dist` de teste dentro de uma pasta que também tem um arquivo que não pode vazar. */
 function withDist(): Harness & { outside: string } {
   const outside = tempDir('cupula-web-');
   const dist = path.join(outside, 'dist');

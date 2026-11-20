@@ -7,11 +7,6 @@ import {
   REMINDER_STATUSES as DB_REMINDER_STATUSES,
 } from '@cupula/db';
 
-/**
- * As listas existem nos dois pacotes (contrato para a API e schema para o `CHECK`).
- * Se uma mudar sem a outra, o banco recusa um valor que o contrato aceita (ou o
- * contrário); este teste trava a divergência (REV-0-26).
- */
 describe('paridade das listas de enum', () => {
   it.each([
     ['actor_type', ACTOR_TYPES, DB_ACTOR_TYPES],

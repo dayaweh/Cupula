@@ -11,15 +11,6 @@ import {
   percentLabel,
 } from './overview-shared.tsx';
 
-/*
- * Uma linha do orçamento (contrato da fase 5, seções 2.6 e 7.3): orçado, gasto, barra e a
- * situação por **texto e cor**. O limiar vem pronto do servidor (`thresholdReached`), então
- * a tela não recalcula o progresso; só formata.
- *
- * Sem orçamento definido (categoria ainda sem valor), não há razão para desenhar barra: o
- * gasto aparece e o convite é definir o valor.
- */
-
 export interface BudgetRowProps {
   item: FinanceBudgetMonthItem;
   onEdit: () => void;

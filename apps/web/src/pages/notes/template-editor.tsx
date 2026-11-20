@@ -23,20 +23,10 @@ import {
 import { listLinkTargets } from '../../api/notes.ts';
 import { LoadError, LoadingRows } from '../query-state.tsx';
 
-/**
- * Editor de modelo (contrato da fase 1, seções 2.12, 5.4, 7.1 e 9.5/E4).
- *
- * O modelo próprio é um documento de verdade: o `NoteEditor` abre o JSON do modelo e o
- * formulário envia nome, descrição, ícone e `doc` no `PATCH /templates/:ref`. Criar um modelo
- * abre o mesmo editor com documento vazio. Embutido nunca chega aqui: a galeria só oferece
- * "Duplicar" para ele.
- */
-
 const NOOP_UPLOAD = () => undefined;
 
 export interface TemplateEditorDialogProps {
   readonly open: boolean;
-  /** `null` cria um modelo novo; um resumo abre o modelo próprio para editar. */
   readonly template: NoteTemplateSummary | null;
   readonly onOpenChange: (open: boolean) => void;
 }

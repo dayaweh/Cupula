@@ -34,9 +34,7 @@ export interface TagsService {
   create(ctx: Ctx, input: TagCreateInput): Tag;
   update(ctx: Ctx, id: string, input: TagUpdateInput): Tag;
   delete(ctx: Ctx, id: string): void;
-  /** Ids das tags (vivas) de uma entidade. */
   listTaggings(ctx: Ctx, query: TaggingsQuery): Taggings;
-  /** Substitui o conjunto de tags da entidade. Idempotente. */
   setTaggings(ctx: Ctx, input: SetTaggingsInput): Taggings;
 }
 
@@ -83,11 +81,6 @@ export function createTagsService(core: Core): TagsService {
       .map((row) => row.tagId);
   }
 
-  /**
-   * Dono das linhas de marcação (fase 6, 4.5): na página é `pages.user_id`; na nota de cúpula
-   * a leitura exige qualquer papel e a escrita `editor`/`owner` (o `viewer` recebe 403). Nas
-   * demais entidades o vínculo continua na fase 1, escopado pelo próprio ator.
-   */
   function taggingOwner(
     ctx: Ctx,
     entityType: string,
@@ -101,7 +94,6 @@ export function createTagsService(core: Core): TagsService {
     return ctx.userId;
   }
 
-  /** O índice único é a garantia final; a conferência antes só dá a mensagem certa. */
   function guardDuplicate<T>(run: () => T): T {
     try {
       return run();
@@ -184,7 +176,6 @@ export function createTagsService(core: Core): TagsService {
         { action: 'delete', entityType: 'tag', entityId: id, summary: 'Tag excluída' },
         () => {
           find(ctx, id);
-          // As marcações ficam: somem das listas porque a tag sumiu e voltam se ela for restaurada.
           db.update(tags)
             .set(softDelete(ctx.now()))
             .where(and(scoped(tags, ctx.userId), eq(tags.id, id)))
@@ -228,7 +219,6 @@ export function createTagsService(core: Core): TagsService {
         const toAdd = wanted.filter((id) => !current.includes(id));
         const toRemove = current.filter((id) => !wanted.includes(id));
         if (toAdd.length === 0 && toRemove.length === 0) {
-          // Nada mudou: repetir a chamada não suja o histórico.
           return snapshot();
         }
 

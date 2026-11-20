@@ -5,13 +5,6 @@ import { useRef, useState, type KeyboardEvent, type SyntheticEvent } from 'react
 import { useErrorToast } from '../../api/feedback.ts';
 import { useCreatePage } from '../../api/notes-hooks.ts';
 
-/**
- * Captura rápida (contrato da fase 1, seções 2.16 e 7.3).
- *
- * Um campo, Enter guarda e mantém o foco — a pessoa pode emendar ideia atrás de ideia. A
- * nota nasce sem pai e com `inboxedAt`, então aparece na Caixa de Entrada até ser organizada
- * por "Mover para…". Shift+Enter quebra a linha; o texto todo vira o título (sem quebras).
- */
 export function CaptureBox() {
   const t = useT();
   const { toast } = useToast();
@@ -21,7 +14,6 @@ export function CaptureBox() {
   const field = useRef<HTMLTextAreaElement>(null);
 
   const submit = () => {
-    // Título é uma linha só (contrato): espaço em branco vira espaço, e o teto é 300.
     const title = text.replace(/\s+/gu, ' ').trim().slice(0, 300);
     if (title.length === 0) {
       field.current?.focus();

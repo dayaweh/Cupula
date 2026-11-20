@@ -22,15 +22,6 @@ import type { PageVersionsService } from './page-versions.ts';
 import { createPagesService, storedPageContent } from './pages.ts';
 import type { PagesService } from './pages.ts';
 
-/**
- * Testes de `PageVersionsService` (contrato da fase 1, seções 2.6, 4.3, 5.2 e tarefa B3):
- * janela de 10 minutos com 200 caracteres de diferença, poda 50/100/150 sem apagar manual,
- * versão manual com rótulo, `pre_restore` antes de restaurar, `partial` acima de 64 KiB,
- * `baseRevision` velho como 409, paginação por cursor e isolamento por usuário.
- *
- * O relógio é injetado (`env.clock`): nenhum teste espera de verdade.
- */
-
 let env: OpenVault;
 let handle: DatabaseHandle;
 let core: Core;
@@ -64,10 +55,6 @@ afterEach(() => {
   cleanup();
 });
 
-/**
- * O par `pages` + `pageVersions` ligado como em `createServices` (sem estado global): o
- * `saveContent` desta instância chama `maybeSnapshot` desta instância.
- */
 function createWiredPages(): PagesService {
   let service: PageVersionsService | null = null;
   const wired = createPagesService(core, {
@@ -80,10 +67,6 @@ function createWiredPages(): PagesService {
   });
   return wired;
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Construtores de documento e utilidades de teste
- * ---------------------------------------------------------------------------------------------- */
 
 function paragraph(text?: string): EditorBlock {
   return {
@@ -127,7 +110,6 @@ function listAll(pageId: string) {
 
 type VersionKind = 'auto' | 'manual' | 'pre_restore';
 
-/** Semeia uma versão direto na tabela, para os testes de poda não pagarem 150 gravações. */
 function seedVersion(
   pageId: string,
   kind: VersionKind,
@@ -163,7 +145,6 @@ function seedVersion(
   return id;
 }
 
-/** Um campo de texto e as linhas indicadas em `note_db_rows`. */
 function seedDatabase(pageId: string, blockId: string, values: readonly string[]): void {
   const now = env.clock.now();
   handle.db
@@ -206,7 +187,6 @@ function liveDbRows(pageId: string) {
     .all();
 }
 
-/** Contexto de outro usuário, para os testes de isolamento. */
 function otherCtx(): Ctx {
   const id = newId();
   const now = env.clock.now();
@@ -216,10 +196,6 @@ function otherCtx(): Ctx {
     .run();
   return { userId: id, actor: { type: 'user', id }, requestId: 'req-outra', now: env.clock.now };
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Versão automática (seção 2.6)
- * ---------------------------------------------------------------------------------------------- */
 
 describe('versão automática', () => {
   it('cria no máximo uma a cada 10 minutos e exige 200 caracteres de diferença', () => {
@@ -232,21 +208,18 @@ describe('versão automática', () => {
         .versionId,
     ).not.toBeNull();
 
-    // Dentro da janela, mesmo com muita diferença: nada.
     env.clock.advance(60_000);
     expect(
       pages.saveContent(ctx, page.id, { baseRevision: 2, doc: docWithText('a'.repeat(900)) })
         .versionId,
     ).toBeNull();
 
-    // Passada a janela, mas só 100 caracteres de diferença em relação à última versão: nada.
     env.clock.advance(10 * 60_000);
     expect(
       pages.saveContent(ctx, page.id, { baseRevision: 3, doc: docWithText('a'.repeat(600)) })
         .versionId,
     ).toBeNull();
 
-    // Janela vencida e 400 caracteres de diferença: cria a segunda automática.
     env.clock.advance(10 * 60_000);
     expect(
       pages.saveContent(ctx, page.id, { baseRevision: 4, doc: docWithText('a'.repeat(900)) })
@@ -262,7 +235,6 @@ describe('versão automática', () => {
 
     const first = versions.maybeSnapshot(ctx, page.id, { trigger: 'session_end' });
     expect(first?.kind).toBe('auto');
-    // Nada mudou desde a primeira: o fim de sessão não duplica.
     env.clock.advance(1_000);
     expect(versions.maybeSnapshot(ctx, page.id, { trigger: 'session_end' })).toBeNull();
 
@@ -287,10 +259,6 @@ describe('versão automática', () => {
   });
 });
 
-/* ------------------------------------------------------------------------------------------------
- * Poda (seção 2.6)
- * ---------------------------------------------------------------------------------------------- */
-
 describe('poda', () => {
   it('mantém 50 automáticas e 100 manuais, com 150 no total, sem apagar manual', () => {
     const page = pagesService.create(ctx, { title: 'Poda' });
@@ -311,7 +279,6 @@ describe('poda', () => {
     expect(items).toHaveLength(MAX_TOTAL_VERSIONS);
     const ids = new Set(items.map((version) => version.id));
     expect(manuals.every((id) => ids.has(id))).toBe(true);
-    // Saíram as 10 automáticas mais antigas, não as mais novas.
     expect(ids.has(autos[9] ?? '')).toBe(false);
     expect(ids.has(autos[10] ?? '')).toBe(true);
   });
@@ -322,7 +289,6 @@ describe('poda', () => {
     for (let index = 0; index < MAX_MANUAL_VERSIONS; index += 1) {
       manuals.push(seedVersion(page.id, 'manual', START - 3_600_000 + index));
     }
-    // A última versão é uma automática de uma hora atrás, com texto curto.
     for (let index = 0; index < MAX_AUTO_VERSIONS; index += 1) {
       seedVersion(page.id, 'auto', START - 1_800_000 + index, { textLength: 20 });
     }
@@ -350,10 +316,6 @@ describe('poda', () => {
   });
 });
 
-/* ------------------------------------------------------------------------------------------------
- * Versão manual (seção 2.6)
- * ---------------------------------------------------------------------------------------------- */
-
 describe('versão manual', () => {
   it('guarda o rótulo, o ator e a revisão de origem', () => {
     const page = pagesService.create(ctx, { title: 'Manual' });
@@ -369,16 +331,11 @@ describe('versão manual', () => {
       partial: false,
     });
 
-    // Rótulo em branco vira nulo: a coluna só aceita rótulo de verdade.
     const semRotulo = versions.create(ctx, page.id, { label: '   ' });
     expect(semRotulo.label).toBeNull();
     expect(listAll(page.id)).toHaveLength(2);
   });
 });
-
-/* ------------------------------------------------------------------------------------------------
- * Restauração (seções 2.6, 4.3 e 5.2)
- * ---------------------------------------------------------------------------------------------- */
 
 describe('restore', () => {
   it('grava pre_restore antes de aplicar e devolve o detalhe atualizado', () => {
@@ -410,7 +367,6 @@ describe('restore', () => {
     const blockId = newId();
     save(page.id, 1, docWithDatabase(blockId));
     const before = pagesService.get(ctx, page.id);
-    // `data_json` fora do formato: `parseVersionData` estoura no meio da restauração.
     const bad = seedVersion(page.id, 'manual', env.clock.now(), {
       dataJson: { blocks: { [blockId]: { fields: 'nao-e-vetor' } } },
     });
@@ -420,7 +376,6 @@ describe('restore', () => {
     );
     expect(error).toBeInstanceOf(IntegrityError);
 
-    // A transação inteira voltou: documento, revisão e a `pre_restore` que seria órfã.
     const after = pagesService.get(ctx, page.id);
     expect(after.revision).toBe(before.revision);
     expect(after.doc).toEqual(before.doc);
@@ -449,10 +404,6 @@ describe('restore', () => {
   });
 });
 
-/* ------------------------------------------------------------------------------------------------
- * data_json e partial (seção 2.6)
- * ---------------------------------------------------------------------------------------------- */
-
 describe('dados do banco de dados na versão', () => {
   it('guarda campos e linhas quando cabem e restaura junto com o documento', () => {
     const page = pagesService.create(ctx, { title: 'Com banco' });
@@ -466,7 +417,6 @@ describe('dados do banco de dados na versão', () => {
     const detail = versions.get(ctx, page.id, manual.id);
     expect(detail.data).not.toBeNull();
 
-    // A gravação que tira o bloco do documento aposenta os dados.
     save(page.id, 2, docWithText('sem banco'));
     expect(liveDbRows(page.id)).toHaveLength(0);
 
@@ -513,10 +463,6 @@ describe('dados do banco de dados na versão', () => {
   });
 });
 
-/* ------------------------------------------------------------------------------------------------
- * Listagem (seção 5.2) e isolamento
- * ---------------------------------------------------------------------------------------------- */
-
 describe('list', () => {
   it('pagina por cursor e não devolve o documento nos resumos', () => {
     const page = pagesService.create(ctx, { title: 'Paginada' });
@@ -557,7 +503,6 @@ describe('list', () => {
       expectError(() => versions.restore(outro, page.id, manual.id, { baseRevision: 1 })),
     ).toBeInstanceOf(NotFoundError);
 
-    // Versão de uma página não aparece na outra, mesmo sendo do mesmo usuário.
     const outraPagina = pagesService.create(ctx, { title: 'Outra nota' });
     expect(expectError(() => versions.get(ctx, outraPagina.id, manual.id))).toBeInstanceOf(
       NotFoundError,
@@ -565,11 +510,6 @@ describe('list', () => {
   });
 });
 
-/* ------------------------------------------------------------------------------------------------
- * Documento de vers�o corrompido: erro controlado, sem exce��o bruta (R5)
- * ---------------------------------------------------------------------------------------------- */
-
-/** Troca o `content_json` cru de uma vers�o, simulando corrup��o no banco. */
 function corruptVersionDoc(versionId: string, value: string): void {
   handle.sqlite
     .prepare('UPDATE page_versions SET content_json = ? WHERE id = ?')

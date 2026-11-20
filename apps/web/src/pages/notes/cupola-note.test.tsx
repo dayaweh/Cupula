@@ -5,14 +5,6 @@ import { describe, expect, it } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { renderApp } from '../../test/render-app.tsx';
 
-/*
- * Nota de projeto (contrato da fase 6, seções 2.2, 4.5 e 7.5 — pista D7).
- *
- * A nota de cúpula é a mesma página da fase 1, mas compartilhada: o papel na cúpula decide
- * leitura e escrita, a árvore pessoal fica de fora e o `[[ ]]` só sugere notas da mesma
- * cúpula. Tudo contra a fake-api, pelo caminho do app.
- */
-
 function emptyRectList(): DOMRectList {
   return { length: 0, item: () => null, [Symbol.iterator]: () => [][Symbol.iterator]() };
 }
@@ -32,7 +24,6 @@ interface CupolaNote {
   readonly cupolaId: string;
 }
 
-/** Página ligada a um projeto da cúpula "Casa", com o papel de quem vê. */
 function addCupolaNote(role: CupolaRole = 'owner'): CupolaNote {
   const api = new FakeApi();
   const cupola = api.addCupola('Casa');
@@ -55,7 +46,6 @@ async function openNote(api: FakeApi, pageId: string): Promise<void> {
   await screen.findByRole('textbox', { name: 'Título da nota' }, { timeout: LAZY_TIMEOUT });
 }
 
-/** Documento com uma lista de tarefas de um item só, como o checklist da nota. */
 function docWithChecklist(api: FakeApi, text: string): EditorDoc {
   return {
     type: 'doc',

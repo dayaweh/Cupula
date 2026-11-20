@@ -5,14 +5,6 @@ import { FakeApi } from '../../test/fake-api.ts';
 import { DetailTasks } from './detail-tasks.tsx';
 import { loadProject, loadTaskGroups, renderDetailView } from './detail-harness.test-utils.tsx';
 
-/*
- * Tarefas no detalhe do projeto (contrato da fase 6, seções 2.4, 2.6, 2.7 e 7.4).
- *
- * A lista é agrupada por marco, na ordem da data, e "Sem marco" fecha a lista. Criar,
- * concluir, editar, apagar, arrastar e o menu de teclado são do editor; o leitor só lê.
- * A tela manda o movimento para `POST /tasks/:id/move`, com `milestoneId` quando troca de grupo.
- */
-
 async function setup(api: FakeApi, projectId: string, canEdit = true) {
   const detail = await loadProject(api, projectId);
   const tasks = await loadTaskGroups(api, projectId);

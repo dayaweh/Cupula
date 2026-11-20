@@ -44,20 +44,6 @@ import type {
   UnsupportedSeriesInput,
 } from './google-sync-pull.ts';
 
-/**
- * Puxada do Google (contrato da fase 3, tarefa B3 e seções 2.5–2.10, 4.3, 6.3 e 6.8).
- *
- * Os cenários usam o servidor falso do Google (B0) para o caminho real do cliente HTTP e um
- * cliente de mentira, local ao teste, só para paginação/retomada e para a instância que
- * chega antes do mestre (o falso não pagina abaixo de 2 500 itens). Nenhum socket sai do
- * loopback: a guarda global de rede cobre todos os testes.
- *
- * Cobertura de aceite da B3: completa retomável, incremental com parâmetros congelados,
- * `410` → completa na mesma rodada, reconciliação de ausentes só sem fila (S23), série
- * fora da gramática encaminhada ao espelho (sem implementá-lo), conflito pela interface do
- * contrato e escrita de eventos por `mutate` com ator `sync`.
- */
-
 const PRIMARY = 'ana@example.com';
 const GOOGLE_ID = /^[A-Za-z0-9_@.+-]{1,320}$/u;
 const SHA256_HEX = /^[0-9a-f]{64}$/u;
@@ -81,7 +67,6 @@ beforeEach(async () => {
   fake.addCalendar({ id: PRIMARY, summary: 'Ana', primary: true });
   env = await openVault();
   ctx = env.ctx;
-  // Relógios alinhados: o "mais recente" do conflito é determinístico (2.6).
   fake.setNow(env.clock.now());
   await issueAccessToken();
   handle = await rawHandle(env.dataDir);
@@ -160,14 +145,6 @@ afterEach(async () => {
   await fake.close();
 });
 
-// ---------------------------------------------------------------------------------------
-// Auxiliares
-// ---------------------------------------------------------------------------------------
-
-/**
- * Emite o access token de fixture pelo fluxo real do falso (`authorization_code` + PKCE):
- * o falso só aceita `Bearer` que ele mesmo emitiu (6.9).
- */
 async function issueAccessToken(): Promise<void> {
   const codeVerifier = 'p'.repeat(43);
   const code = fake.authorize({ codeVerifier, redirectUri: FAKE_GOOGLE_REDIRECT_URI });
@@ -352,7 +329,6 @@ function remoteEvent(id: string, extra: Partial<RemoteEvent> = {}): RemoteEvent 
   };
 }
 
-/** Cliente de mentira para paginação/retomada; nada aqui toca a rede. */
 interface StubClient {
   readonly client: GoogleCalendarClient;
   readonly listCalls: { pageToken: string | null; syncToken: string | null }[];
@@ -405,10 +381,6 @@ function page(
 ): RemoteEventPage {
   return { items, nextPageToken, nextSyncToken };
 }
-
-// ---------------------------------------------------------------------------------------
-// Completa
-// ---------------------------------------------------------------------------------------
 
 describe('puxada completa (2.5 e 2.7)', () => {
   it('importa eventos, dia inteiro, série e exceções, e grava o token só no fim', async () => {
@@ -470,7 +442,6 @@ describe('puxada completa (2.5 e 2.7)', () => {
       stopped: null,
     });
 
-    // Evento com hora: texto achatado, link só https e lembretes dentro do teto da fase 2.
     const meetingRow = eventRow(meeting.id);
     expect(meetingRow).toMatchObject({
       calendarId: localCalendarId,
@@ -493,7 +464,6 @@ describe('puxada completa (2.5 e 2.7)', () => {
     expect(meetingRow.externalUpdatedAt).toBe(Date.parse(meeting.updated));
     expect(meetingRow.googleSyncHash).toMatch(SHA256_HEX);
 
-    // Dia inteiro: `end.date` do Google é exclusivo; o nosso fim é inclusivo (2.7).
     const allDayRow = eventRow(allDay.id);
     expect(allDayRow).toMatchObject({
       allDay: true,
@@ -503,11 +473,9 @@ describe('puxada completa (2.5 e 2.7)', () => {
       endAt: Date.parse('2026-11-18T00:00:00-03:00'),
     });
 
-    // Série: regra canônica (nunca o texto cru do Google).
     const seriesRow = eventRow(series.id);
     expect(seriesRow.rrule).toBe('FREQ=DAILY;COUNT=4');
 
-    // Exceções: EXDATE derivado, instância alterada e instância cancelada.
     const exceptions = exceptionRows(seriesRow.id);
     expect(exceptions).toHaveLength(3);
     const exdate = exceptions.find(
@@ -539,7 +507,6 @@ describe('puxada completa (2.5 e 2.7)', () => {
       origin: 'google',
     });
 
-    // Estado de sincronização: token e timestamps só depois da última página (2.5).
     const state = accountCalendarRow();
     expect(state.syncToken).toMatch(/^sync\./u);
     expect(state.syncTokenAt).toBe(ctx.now());
@@ -549,7 +516,6 @@ describe('puxada completa (2.5 e 2.7)', () => {
     expect(state.fullSyncStartedAt).toBeNull();
     expect(state.lastErrorCode).toBeNull();
 
-    // Parâmetros congelados na primeira chamada (2.5): sem filtro de data.
     const request = fake.requests.find((item) => item.path.includes('/events'));
     expect(request?.query).toMatchObject({
       showDeleted: 'true',
@@ -585,10 +551,6 @@ describe('puxada completa (2.5 e 2.7)', () => {
   });
 });
 
-// ---------------------------------------------------------------------------------------
-// Incremental e 410
-// ---------------------------------------------------------------------------------------
-
 describe('incremental e 410 (2.5 e S23)', () => {
   it('401 renova o token uma vez e, se continuar, sobe o erro de conta (4.3)', async () => {
     const calls: boolean[] = [];
@@ -601,7 +563,6 @@ describe('incremental e 410 (2.5 e S23)', () => {
         },
       },
     });
-    // Token que o Google não reconhece mais: 401 na primeira e na segunda tentativa.
     fake.expireAccessToken();
 
     await expect(pullNow()).rejects.toMatchObject({ code: 'unauthorized' });
@@ -678,9 +639,7 @@ describe('incremental e 410 (2.5 e S23)', () => {
     expect(outcome.stopped).toBeNull();
     expect(eventRow(novo.id).title).toBe('Criado no Google');
     expect(eventRow(kept.id).deletedAt).toBeNull();
-    // A fila pendente do evento local continua intacta (R5): o `410` não é limpeza local.
     expect(outboxRow(outboxId)?.doneAt).toBeNull();
-    // A rodada fez o caminho da completa: sem `syncToken` e com os parâmetros congelados.
     const requests = fake.requests.filter((item) => item.path.includes('/events'));
     expect(requests.some((item) => item.query['syncToken'] !== undefined)).toBe(true);
     expect(requests.some((item) => item.query['syncToken'] === undefined)).toBe(true);
@@ -719,14 +678,9 @@ describe('incremental e 410 (2.5 e S23)', () => {
     expect(exceptions).toHaveLength(1);
     expect(exceptions[0]?.deletedAt).not.toBeNull();
     expect(outboxRow(outboxId)?.doneAt).toBe(ctx.now());
-    // Nenhum evento local criado pelo Google é apagado (I17).
     expect(liveEvents()).toHaveLength(0);
   });
 });
-
-// ---------------------------------------------------------------------------------------
-// Reconciliação (S23)
-// ---------------------------------------------------------------------------------------
 
 describe('reconciliação da completa (2.5 e S23)', () => {
   it('apaga ausente sem fila e preserva ausente com fila pendente', async () => {
@@ -738,7 +692,6 @@ describe('reconciliação da completa (2.5 e S23)', () => {
     await pullNow();
     expect(eventRow(real.id).deletedAt).toBeNull();
 
-    // Dois eventos locais que o Google não conhece mais: um com fila pendente, outro sem.
     const semFila = insertGhostEvent('fantasma_sem_fila');
     const comFila = insertGhostEvent('fantasma_com_fila');
     const outboxId = addPendingOutbox(comFila);
@@ -754,7 +707,6 @@ describe('reconciliação da completa (2.5 e S23)', () => {
     expect(comFilaRow?.deletedAt).toBeNull();
     expect(outboxRow(outboxId)?.doneAt).toBeNull();
     expect(eventRow(real.id).deletedAt).toBeNull();
-    // A exclusão da reconciliação não é desfazível e sai com ator `sync` (2.10).
     const log = handle.db
       .select()
       .from(activityLog)
@@ -763,10 +715,6 @@ describe('reconciliação da completa (2.5 e S23)', () => {
     expect(log).toMatchObject({ actorType: 'sync', action: 'delete', undoable: false });
   });
 });
-
-// ---------------------------------------------------------------------------------------
-// Série fora da gramática (2.8)
-// ---------------------------------------------------------------------------------------
 
 describe('série fora da gramática (2.8)', () => {
   it('encaminha ao espelho com o motivo, sem criar evento local', async () => {
@@ -801,10 +749,6 @@ describe('série fora da gramática (2.8)', () => {
   });
 });
 
-// ---------------------------------------------------------------------------------------
-// Conflito pela interface do contrato (2.6)
-// ---------------------------------------------------------------------------------------
-
 describe('conflito (2.6)', () => {
   async function importedEvent(): Promise<{ row: EventRow; remote: RemoteEvent }> {
     const fixture = fake.addEvent(PRIMARY, {
@@ -814,7 +758,6 @@ describe('conflito (2.6)', () => {
     });
     await pullNow();
     const row = eventRow(fixture.id);
-    // A "edição no Google" acontece depois: relógio do falso anda 1 min (2.6).
     fake.advance(60_000);
     const edit = createGoogleCalendarClient({ endpoints: fake.endpoints });
     const remote = await edit.patchEvent({
@@ -903,10 +846,6 @@ describe('conflito (2.6)', () => {
   });
 });
 
-// ---------------------------------------------------------------------------------------
-// Paginação, retomada e ordem das instâncias
-// ---------------------------------------------------------------------------------------
-
 describe('paginação e retomada (2.5)', () => {
   it('suspende no orçamento, guarda a página e a próxima rodada continua dela', async () => {
     const one = remoteEvent('evt_1', {
@@ -938,7 +877,6 @@ describe('paginação e retomada (2.5)', () => {
       ],
       onPage: (pageNumber) => {
         if (pageNumber === 1) {
-          // Simula o tempo gasto: a rodada estoura o prazo antes da página seguinte.
           env.clock.advance(GOOGLE_LIMITS.calendarBudgetMs + 1_000);
         }
       },
@@ -1012,10 +950,6 @@ describe('paginação e retomada (2.5)', () => {
     });
   });
 });
-
-// ---------------------------------------------------------------------------------------
-// Isolamento e API isolada
-// ---------------------------------------------------------------------------------------
 
 describe('isolamento e aplicação isolada (6.6 e 4.3)', () => {
   it('calendário de outro usuário não existe para a sessão (S22)', async () => {
@@ -1118,10 +1052,6 @@ describe('isolamento e aplicação isolada (6.6 e 4.3)', () => {
   });
 });
 
-// ---------------------------------------------------------------------------------------
-// Correções da revisão e da segurança na puxada
-// ---------------------------------------------------------------------------------------
-
 describe('correções da puxada (REV-3-06, REV-3-15, SEG-3-03 e SEG-3-04)', () => {
   function masterAndInstance(instanceTitle: string): {
     master: RemoteEvent;
@@ -1193,8 +1123,6 @@ describe('correções da puxada (REV-3-06, REV-3-15, SEG-3-03 e SEG-3-04)', () =
     expect(row.linkUrl).toBe('https://meet.google.com/abc-defg-hij');
     const activityBefore = activityCount();
 
-    // `link_url` não entra no corpo do `PATCH` nem na assinatura de conteúdo: editar localmente
-    // não pode criar conflito, revisão nova ou escrita (quem manda no campo é o Google).
     handle.db
       .update(events)
       .set({ linkUrl: 'https://exemplo.test/outro' })
@@ -1207,7 +1135,6 @@ describe('correções da puxada (REV-3-06, REV-3-15, SEG-3-03 e SEG-3-04)', () =
     expect(activityCount()).toBe(activityBefore);
     expect(conflictInputs).toHaveLength(0);
 
-    // Mudança real do Google repõe o link remoto (o campo é da leitura).
     const edit = createGoogleCalendarClient({ endpoints: fake.endpoints });
     await edit.patchEvent({
       calendarId: PRIMARY,
@@ -1309,7 +1236,6 @@ describe('correções da puxada (REV-3-06, REV-3-15, SEG-3-03 e SEG-3-04)', () =
 
     expect(mirrors.map((item) => item.googleEventId)).toEqual([series.id]);
     const raw = JSON.stringify(lines);
-    // O id do calendário `primary` é o e-mail da conta: não pode aparecer no log.
     expect(raw).not.toContain(PRIMARY);
     expect(raw).not.toContain('@');
   });

@@ -9,12 +9,6 @@ import {
   type ProjectStatusOrder,
 } from './status.ts';
 
-/**
- * Status do projeto (contrato da fase 6, seção 2.3).
- *
- * O tipo é fixo e toda leitura pergunta ao tipo, nunca ao nome que a pessoa deu.
- */
-
 function status(id: string, kind: ProjectStatusKind, position: number): ProjectStatusOrder {
   return { id, kind, position };
 }

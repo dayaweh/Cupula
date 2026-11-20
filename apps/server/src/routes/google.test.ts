@@ -29,15 +29,6 @@ import {
 import type { Signed } from '../test-helpers.ts';
 import { GOOGLE_CONFLICTS_ROUTE, GOOGLE_SYNC_ROUTE } from './google.ts';
 
-/**
- * Testes HTTP da integração com o Google (contrato da fase 3, seções 5.1, 6.4 e 9.3 C1).
- *
- * A aplicação é a de `createApp`, com as proteções da fase 0 e o serviço real da B2. O Google
- * é o servidor falso (B0) apontado pelas variáveis de ambiente do cofre: nenhum socket sai
- * para a internet. O callback é da C2, então o fluxo é concluído chamando `completeConnect`
- * do serviço com o `code`/`state` que o falso devolveu — a rota em si fica fora deste teste.
- */
-
 const PRIMARY = 'ana@example.com';
 const WORK = 'trabalho';
 const SHARED = 'equipe';
@@ -61,7 +52,6 @@ function deleteEnv(name: string): void {
   Reflect.deleteProperty(process.env, name);
 }
 
-/** Credenciais e endpoints do falso, como o `main.ts` faria com um `.env` de teste (2.2/6.9). */
 function useFakeGoogle(): void {
   setEnv('CUPULA_E2E', '1');
   setEnv('CUPULA_GOOGLE_TEST_ENDPOINTS', fake.url);
@@ -69,7 +59,6 @@ function useFakeGoogle(): void {
   setEnv('GOOGLE_CLIENT_SECRET', FAKE_GOOGLE_CLIENT_SECRET); // scan-secrets: allow (valor fictício do servidor falso)
 }
 
-/** Servidor sem credencial no ambiente: sobe e responde `configured: false` (2.2). */
 function useNoCredentials(): void {
   useFakeGoogle();
   deleteEnv('GOOGLE_CLIENT_ID');
@@ -108,11 +97,6 @@ function choices(selected: readonly string[]): {
   };
 }
 
-/**
- * Conecta de verdade: o `POST /connect` gera `state`/PKCE no servidor, o falso valida o
- * `code_challenge` e devolve o `code` no `Location`, e o serviço troca o código (o callback
- * HTTP é da C2). Nenhuma chamada sai de 127.0.0.1.
- */
 async function connect(signed: Signed): Promise<void> {
   const started = await call(signed.app, `${API}/integrations/google/connect`, {
     method: 'POST',
@@ -186,7 +170,6 @@ describe('status e conexão (2.2)', () => {
       `http://127.0.0.1:4317${GOOGLE_CALLBACK_PATH}`,
     );
 
-    // O `state` vale 10 min; o serviço conclui pelo `code` que o falso emitiu.
     const authorization = await fetch(url, { redirect: 'manual' });
     const location = authorization.headers.get('location');
     if (location === null) {
@@ -213,7 +196,6 @@ describe('status e conexão (2.2)', () => {
     expect(body.scopes).toHaveLength(2);
     expect(body.connectedAt).toBeTypeOf('number');
 
-    // Nenhum token do falso aparece na resposta (2.3 e S19).
     const tokens = fake.getTokens();
     for (const token of [...tokens.access, ...tokens.refresh]) {
       expect(raw).not.toContain(token);
@@ -266,7 +248,6 @@ describe('calendários do Google (2.9)', () => {
       .sort();
     expect(selected).toEqual([PRIMARY, WORK].sort());
 
-    // Os dois espelhos aparecem na lista de calendários local, com `origin: google` (2.9).
     const calendars = await readItems(
       await call(signed.app, `${API}/calendars`, { cookie: signed.cookie }),
     );
@@ -274,7 +255,6 @@ describe('calendários do Google (2.9)', () => {
     expect(mirrors.map((calendar) => calendar.googleCalendarId).sort()).toEqual(
       [PRIMARY, WORK].sort(),
     );
-    // O "Pessoal" da fase 2 continua na lista.
     expect(calendars).toHaveLength(3);
 
     const status = googleStatusSchema.parse(
@@ -323,7 +303,6 @@ describe('calendários do Google (2.9)', () => {
     expect(failed.status).toBe(502);
     const raw = await failed.clone().text();
     const error = await readError(failed);
-    // O `code` é o da integração (`GOOGLE_ERROR_CODES`, 5.2), não o genérico `invalid_state`.
     expect(error.code).toBe('server_error');
     expect(error.message).toBe('O Google respondeu com erro.');
     expect(raw).not.toContain('detalhe-interno-do-google');
@@ -350,8 +329,6 @@ describe('calendários do Google (2.9)', () => {
   });
 
   it('o envelope de erro aceita os treze códigos do Google (REV-3-09)', () => {
-    // Garante que `ERROR_CODES` (contrato) e `GOOGLE_ERROR_CODES` continuam em sincronia:
-    // acrescentar um código novo em `google.ts` sem o envelope aceitar quebraria aqui.
     for (const code of GOOGLE_ERROR_CODES) {
       expect(errorEnvelopeSchema.safeParse({ error: { code, message: 'x' } }).success).toBe(true);
     }
@@ -456,7 +433,6 @@ describe('segurança das rotas (6.4 e 6.6)', () => {
       json: { items: [{ googleCalendarId: '../../etc', isSelected: true }] },
     });
     expect(badId.status).toBe(400);
-    // `setSelection` não chama o Google: nada novo saiu da máquina.
     expect(fake.countRequests() - before).toBe(0);
   });
 });
@@ -483,7 +459,6 @@ describe('sincronização e calendário espelho (I14 e I21)', () => {
     });
     expect(removed.status).toBe(409);
     expect((await readError(removed)).message).toMatch(/Desmarque/u);
-    // O calendário continua lá: nada foi apagado.
     expect(
       (await readItems(await call(signed.app, `${API}/calendars`, { cookie: signed.cookie }))).map(
         (calendar) => calendar.id,
@@ -519,7 +494,6 @@ describe('sincronização e calendário espelho (I14 e I21)', () => {
     const warning = notifications.find((item) => item.link === '/configuracoes/integracoes');
     expect(warning).toMatchObject({ link: '/configuracoes/integracoes', reminderId: null });
     const raw = JSON.stringify(warning);
-    // Nem a mensagem do Google nem token aparecem no aviso (6.4).
     expect(raw).not.toContain('texto-interno-do-google');
     expect(raw).not.toMatch(/refresh_token|access_token/u);
     for (const token of fake.getTokens().refresh) {
@@ -578,7 +552,6 @@ describe('OpenAPI (9.3 C1/B6)', () => {
     const setup = await call(harness.app, `${API}/auth/setup`, { json: { password: PASSWORD } });
     const cookie = sessionCookie(setup);
 
-    // Dublê do motor: a rota já está registrada por `registerGoogleRoutes` no `createApp`.
     const stub = {
       ...harness.vault.services.googleAccounts,
       syncNow() {

@@ -30,14 +30,6 @@ import { LoadError, LoadingRows } from '../query-state.tsx';
 import { NotesShell } from './notes-shell.tsx';
 import { TemplateEditorDialog } from './template-editor.tsx';
 
-/**
- * Galeria de modelos (contrato da fase 1, seções 2.12, 5.4, 7.1, 7.2 e 9.5/E4).
- *
- * Embutidos vêm em código e são somente leitura: a ação em destaque é "Duplicar", que cria um
- * modelo próprio com o mesmo documento. Modelos próprios usam e editam o documento no editor
- * de blocos (`TemplateEditorDialog`). "Usar modelo" cria a nota com `templateRef`.
- */
-
 interface TemplateCardProps {
   readonly template: NoteTemplateSummary;
   readonly busy: boolean;
@@ -187,7 +179,6 @@ export function NotesTemplatesPage() {
     );
   };
 
-  /** Duplicar busca o documento do modelo e cria um próprio com o mesmo conteúdo. */
   const duplicate = (template: NoteTemplateSummary) => {
     if (duplicatingRef !== null) return;
     setDuplicatingRef(template.ref);

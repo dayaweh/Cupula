@@ -13,15 +13,6 @@ import {
 } from '../test-helpers.ts';
 import type { Signed } from '../test-helpers.ts';
 
-/**
- * Testes HTTP de calendários (contrato da fase 2, seções 2.3, 4.2, 5.2 e 9.3 C1).
- *
- * A aplicação é a de `createApp`, com todas as proteções da fase 0 e as rotas da fase 2
- * registradas. O foco é o que só a rota prova: a lista curta, o padrão único, a recusa de
- * apagar calendário com evento (`409` com a contagem), a reordenação que exige o conjunto
- * exato e o isolamento por usuário.
- */
-
 afterEach(cleanup);
 
 const MISSING_ID = '01234567-89ab-7def-8123-456789abcdef';
@@ -69,7 +60,6 @@ describe('calendários: CRUD e padrão', () => {
 
   it('cria, lista em ordem, altera e exclui um calendário vazio', async () => {
     const signed = await signedIn();
-    // O cofre já nasce com "Pessoal" padrão (REV-2-02); o teste acrescenta outro.
     const [pessoal] = await readItems(
       await call(signed.app, `${API}/calendars`, { cookie: signed.cookie }),
     );
@@ -109,7 +99,6 @@ describe('calendários: CRUD e padrão', () => {
       isDefault: false,
     });
 
-    // Nome vazio e paleta fora da lista são recusados antes do serviço.
     expect(
       (
         await call(signed.app, `${API}/calendars/${id}`, {
@@ -174,7 +163,6 @@ describe('calendários: CRUD e padrão', () => {
       ['Pessoal', 1],
     ]);
 
-    // Faltando um calendário, repetido ou com id alheio, a ordem é recusada e nada muda.
     for (const ids of [
       [text(second.id)],
       [text(second.id), text(second.id)],
@@ -221,7 +209,6 @@ describe('calendários: CRUD e padrão', () => {
     expect(error.code).toBe('conflict');
     expect(error.details).toMatchObject({ events: 1 });
 
-    // O calendário continua lá (junto do "Pessoal" da abertura do cofre).
     expect(
       (await readItems(await call(signed.app, `${API}/calendars`, { cookie: signed.cookie }))).map(
         (item) => item.id,
@@ -249,7 +236,6 @@ describe('calendários: CRUD e padrão', () => {
 describe('calendários: teto e isolamento por usuário (S6)', () => {
   it('recusa o 21º calendário com 409 e mantém os 20 primeiros', async () => {
     const signed = await signedIn();
-    // O cofre já nasce com "Pessoal" (REV-2-02); cabem mais 19.
     for (let index = 0; index < 19; index += 1) {
       await createCalendar(signed, { name: `Calendário ${index}`, palette: 'blue' });
     }
@@ -296,7 +282,6 @@ describe('calendários: teto e isolamento por usuário (S6)', () => {
       expect((await readError(response)).code).toBe('not_found');
     }
 
-    // A ordem é exatamente o conjunto do usuário: id alheio é 400 e nada muda.
     const order = await call(signed.app, `${API}/calendars/order`, {
       method: 'PUT',
       cookie: signed.cookie,

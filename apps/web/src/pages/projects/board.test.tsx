@@ -9,13 +9,6 @@ import { describe, expect, it } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { ProjectsBoardPage } from './board.tsx';
 
-/*
- * Quadro de Projetos (contrato da fase 6, seções 2.3, 2.5, 7.2 e 7.10), contra a fake-api.
- *
- * Cobre o card (progresso, atraso, área de quem vê, tarefas abertas e recorrentes), as colunas
- * por tipo de status sem o cancelado, o arrastar com desfazer e o "Mover para…" do teclado.
- */
-
 function todayDay(now: number): string {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'America/Sao_Paulo',
@@ -97,11 +90,9 @@ describe('quadro de projetos', () => {
     expect(within(column).getByText('Reforma da cozinha')).toBeVisible();
     expect(within(board).queryByRole('region', { name: /Cancelado/ })).toBeNull();
 
-    // 1 concluída ÷ 2 contáveis (a cancelada e a recorrente ficam fora) = 50%.
     expect(
       within(column).getByRole('progressbar', { name: 'Progresso de Reforma da cozinha' }),
     ).toHaveAttribute('aria-valuenow', '50');
-    // Abertas contam a recorrente (2.5): "Comprar piso" e "Revisar".
     expect(within(column).getByText('2 tarefas abertas')).toBeVisible();
     expect(within(column).getByText('1 recorrente')).toBeVisible();
     expect(within(column).getByText('Atrasado')).toBeVisible();

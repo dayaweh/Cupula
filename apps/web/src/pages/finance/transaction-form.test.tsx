@@ -8,14 +8,6 @@ import { FakeApi } from '../../test/fake-api.ts';
 import { REMEMBERED_ACCOUNT_KEY, remember, rememberedCategoryKey } from './finance-remember.ts';
 import { TransactionForm } from './transaction-form.tsx';
 
-/*
- * Lançamento rápido (contrato da fase 5, seção 7.2), contra a fake-api.
- *
- * O valor vem primeiro, o tipo são três botões e salvar mantém o formulário aberto. "Mais
- * opções" esconde o que é menos usado; parcelas só existem em despesa no cartão. Texto
- * inválido é recusado na tela sem chamar a API, e a conta e a categoria voltam do último uso.
- */
-
 function setup() {
   const api = new FakeApi();
   api.now = Date.now();

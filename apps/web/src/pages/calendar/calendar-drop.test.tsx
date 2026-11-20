@@ -15,11 +15,6 @@ vi.mock('@fullcalendar/react', () => ({
 const LAZY_TIMEOUT = 10_000;
 const TODAY = '2026-11-13';
 
-/*
- * A grade do FullCalendar fica no limite do adaptador: aqui ela é substituída por um dublê que
- * guarda as opções recebidas. O teste prova que a casca entrega `onDropTask` à visão ativa, que
- * a visão repassa ao adaptador e que o `drop` do painel abre o diálogo do bloco no horário.
- */
 describe('arrastar tarefa para a grade', () => {
   it('o drop do painel abre o bloco no dia e no horário soltos (2.7 e 7.7)', async () => {
     const api = new FakeApi();

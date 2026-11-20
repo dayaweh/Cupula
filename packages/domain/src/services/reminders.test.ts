@@ -14,12 +14,6 @@ import { createProjectsService } from './projects.ts';
 import { createRemindersService } from './reminders.ts';
 import type { RemindersService } from './reminders.ts';
 
-/**
- * Lembretes de projeto (contrato da fase 6, 2.9 e I5): a fonte `project` do filtro cobre o
- * prazo e o marco, o sino do prazo/marco abre `/projetos/<id>` e item apagado, concluído ou
- * cancelado não avisa — mesmo quando a pendente foi criada antes do fechamento.
- */
-
 const MINUTE_MS = 60_000;
 
 let env: OpenVault;
@@ -86,7 +80,6 @@ function projectFixture(): ProjectFixture {
   };
 }
 
-/** Lembrete de ocorrência, como o horizonte cria: vencido agora, ocorrência no futuro. */
 function pend(
   entityType: 'project' | 'project_milestone',
   entityId: string,
@@ -177,14 +170,12 @@ describe('item apagado ou fechado não avisa (I5)', () => {
     const projects = createProjectsService(core);
     pend('project', projectId);
 
-    // Concluído depois de a pendente nascer: o disparo confere o estado atual (I5).
     projects.update(ctx, projectId, projects.get(ctx, projectId).revision, {
       statusId: doneStatusId,
     });
     expect(reminders.fireDue(ctx)).toEqual({ fired: 0 });
     expect(pendingRows()).toEqual([]);
 
-    // O mesmo vale para cancelado, com a pendente recriada.
     projects.update(ctx, projectId, projects.get(ctx, projectId).revision, {
       statusId: cancelledStatusId,
     });

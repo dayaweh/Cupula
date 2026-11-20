@@ -7,15 +7,6 @@ import { NavLink, Outlet } from 'react-router';
 import { useDocumentTitle } from '../../shell/document-title.ts';
 import { LoadingRows } from '../query-state.tsx';
 
-/*
- * Casca da área de Metas e Hábitos (contrato da fase 4, seção 7.1).
- *
- * Uma área, quatro abas: **Hoje** (hábitos do dia e metas ativas), **Hábitos** (lista e
- * detalhe), **Metas** (lista e detalhe) e **Roda da Vida**. O `data-area="goals"` veste a
- * página com o pêssego da área (tokens do design system), e o `Outlet` é lazy pelo
- * `router.tsx` — a Tela Inicial não baixa nada daqui até alguém abrir `/metas`.
- */
-
 const AREA_TABS = [
   { to: '/metas', labelKey: 'goals.area.today', end: true },
   { to: '/metas/habitos', labelKey: 'goals.area.habits', end: false },

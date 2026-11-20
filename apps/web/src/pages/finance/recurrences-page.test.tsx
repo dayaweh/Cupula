@@ -8,15 +8,6 @@ import { describe, expect, it } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { FinanceRecurrencesPage } from './recurrences-page.tsx';
 
-/*
- * Recorrências e Assinaturas (contrato da fase 5, seção 2.5).
- *
- * A regra é restrita a semanal, mensal e anual com intervalo; o dia vem do início (mensal dia
- * 31 vira o último dia dos meses curtos na expansão do servidor). Pausar, retomar e pular são
- * escritas do contrato; "é assinatura" só aparece em despesa; e o custo anual do painel vem
- * pronto de `GET /finance/subscriptions`, sem a tela recalcular.
- */
-
 function renderPage(api: FakeApi) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: 0 }, mutations: { retry: false } },
@@ -205,7 +196,6 @@ describe('recorrências', () => {
     renderPage(api);
 
     await user.click(await screen.findByRole('tab', { name: 'Assinaturas' }));
-    // Mensal R$ 20,00 → anual R$ 240,00; semanal R$ 10,00 → anual R$ 520,00. Total R$ 760,00.
     expect(await screen.findByText('R$ 760,00')).toBeVisible();
     expect(screen.getByText('R$ 240,00')).toBeVisible();
     expect(screen.getByText('R$ 520,00')).toBeVisible();
@@ -273,7 +263,6 @@ describe('recorrências', () => {
     expect(await screen.findByText('Nenhuma recorrência ainda')).toBeVisible();
     const create = screen.getByRole('button', { name: 'Nova recorrência' });
     expect(create).toHaveClass('max-sm:min-h-11');
-    // As abas também são ação de página e medem 44 px no celular (QA-5-04).
     for (const name of ['Recorrências', 'Assinaturas']) {
       expect(screen.getByRole('tab', { name })).toHaveClass('max-sm:min-h-11');
     }

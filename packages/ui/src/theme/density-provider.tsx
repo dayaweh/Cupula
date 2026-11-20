@@ -11,7 +11,6 @@ import { useStoredState } from '../lib/use-stored-state.ts';
 export const DENSITIES = ['comfortable', 'compact'] as const;
 export type Density = (typeof DENSITIES)[number];
 
-/** Mesma chave lida pelo script anti-flash (`apps/web/public/theme-init.js`). */
 export const DENSITY_STORAGE_KEY = 'cupula.density';
 
 interface DensityContextValue {

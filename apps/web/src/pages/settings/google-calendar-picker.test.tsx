@@ -5,14 +5,6 @@ import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { GoogleCalendarPicker } from './google-calendar-picker.tsx';
 
-/*
- * Escolha de calendários do Google (contrato da fase 3, seções 2.1, 2.9, 7.2 e 7.5).
- *
- * A lista aparece inteira; calendário compartilhado fica desabilitado com o motivo escrito;
- * a paleta é a da Cúpula (nunca `#RRGGBB`); salvar manda a lista completa e mantém o diálogo
- * aberto quando o servidor recusa. O diálogo vira folha inferior no celular e fecha com Esc.
- */
-
 function calendar(overrides: Partial<GoogleCalendar> = {}): GoogleCalendar {
   return {
     googleCalendarId: 'cal-1',
@@ -55,7 +47,6 @@ function Props() {
   };
 }
 
-/** Diálogo controlado de verdade: Esc e o botão de salvar fecham de fato. */
 function Harness({
   onSave,
   calendars = CALENDARS,
@@ -88,9 +79,7 @@ describe('escolha de calendários do Google (2.9 e 7.5)', () => {
     ).toBeInTheDocument();
     expect(within(dialog).getByRole('checkbox', { name: 'Trabalho' })).toBeDisabled();
     expect(within(dialog).getByLabelText('Cor de Trabalho')).toBeDisabled();
-    // A paleta é a da Cúpula: a lista tem nome, não hexadecimal do Google.
     expect(within(dialog).getByLabelText('Cor de Pessoal')).toHaveValue('blue');
-    // 360 px: o painel encosta embaixo e ocupa a largura toda.
     expect(document.querySelector('[class*="max-sm:self-end"]')).not.toBeNull();
   });
 
@@ -100,7 +89,6 @@ describe('escolha de calendários do Google (2.9 e 7.5)', () => {
     const onOpenChange = vi.fn();
     render(<GoogleCalendarPicker {...Props()} open onOpenChange={onOpenChange} onSave={onSave} />);
 
-    // Troca a cor do Pessoal, desmarca e marca a Família.
     await user.selectOptions(screen.getByLabelText('Cor de Pessoal'), 'teal');
     await user.click(screen.getByRole('checkbox', { name: 'Pessoal' }));
     await user.click(screen.getByRole('checkbox', { name: 'Família' }));

@@ -27,7 +27,6 @@ export const settings = sqliteTable(
     key: text('key').notNull(),
     valueJson: text('value_json', { mode: 'json' }).$type<JsonValue>().notNull(),
   },
-  // O índice único começa por `user_id` e também atende às consultas por usuário.
   (t) => [uniqueIndex('settings_user_key_uq').on(t.userId, t.key).where(notDeletedSql)],
 );
 

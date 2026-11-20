@@ -1,9 +1,3 @@
-// Medições de desempenho de Anotações — contrato da fase 1, seção 9.6 F3 e risco R5.
-// Uso: node scripts/bench-notes.ts
-//
-// Cofre real em pasta temporária (`os.tmpdir()`), aplicação montada com `createApp` e chamada
-// por `app.request` (sem abrir porta), senha de teste e KDF mínimo — o KDF só afeta login, não
-// o salvamento medido. Nada aqui toca a pasta `data/` do repositório.
 import { randomUUID } from 'node:crypto';
 import { arch, cpus, platform, release, totalmem } from 'node:os';
 import { DEFAULT_PAGE_SIZE, editorDocSchema, NOTE_LIMITS } from '@cupula/contracts';
@@ -13,25 +7,16 @@ import type { App } from '../apps/server/src/env.ts';
 type JsonObject = Record<string, unknown>;
 type MutableText = { type: 'text'; text: string };
 
-/** Gravações cronometradas em cada cenário de salvamento. */
 const REALISTIC_WRITES = 300;
 const NEAR_LIMIT_WRITES = 100;
 const TINY_WRITES = 100;
-/** Gravações de aquecimento (não entram nos percentis). */
 const WARMUP_WRITES = 15;
-/** Repetições das leituras de grafo e de árvore. */
 const GRAPH_READS = 30;
 const TREE_FIRST_PAGE_READS = 20;
-/** Grafo: 500 páginas com 4 menções cada = 2 000 arestas. */
 const GRAPH_PAGES = 500;
 const GRAPH_LINKS_PER_PAGE = 4;
-/** Árvore: 1 000 filhas sob uma raiz. */
 const TREE_CHILDREN = 1_000;
 const TREE_PAGE_SIZE = 100;
-
-/* ------------------------------------------------------------------------------------------------
- * Saída (sem `console`: o lint proíbe log em script de produção)
- * ---------------------------------------------------------------------------------------------- */
 
 function say(line = ''): void {
   process.stdout.write(`${line}\n`);
@@ -55,7 +40,6 @@ interface TimingStats {
   readonly mean: number;
 }
 
-/** Percentil por posto mais próximo: `ceil(p/100 * n) - 1`. */
 function percentiles(samples: readonly number[]): TimingStats {
   const sorted = [...samples].sort((left, right) => left - right);
   const n = sorted.length;
@@ -91,10 +75,6 @@ function printStats(label: string, stats: TimingStats): void {
       `máx ${fixed(stats.max).padStart(7)} ms`,
   );
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Documentos do editor (vocabulário fechado do contrato, seção 6.1)
- * ---------------------------------------------------------------------------------------------- */
 
 function paragraph(text: string): JsonObject {
   return {
@@ -165,7 +145,6 @@ function wordsOf(text: string): number {
   return trimmed.length === 0 ? 0 : trimmed.split(/\s+/u).length;
 }
 
-/** Frases em pt-BR, com ~20 palavras cada, para o documento realista. */
 const SENTENCES: readonly string[] = [
   'A revisão do planejamento semanal começa pelas tarefas que ficaram abertas e pelos compromissos confirmados na agenda.',
   'Cada nota guarda o contexto suficiente para a próxima conversa não precisar começar do zero outra vez.',
@@ -180,11 +159,9 @@ interface BuiltDoc {
   readonly words: number;
   readonly textCharacters: number;
   readonly bytes: number;
-  /** Nó de texto mutável que garante hash novo a cada gravação. */
   readonly counter: MutableText;
 }
 
-/** Documento realista: ~2 000 palavras, títulos, listas, citação e tabela pequena. */
 function buildRealisticDoc(withTable: boolean): BuiltDoc {
   const counter: MutableText = { type: 'text', text: 'revisão 000000' };
   const content: JsonObject[] = [];
@@ -275,7 +252,6 @@ function buildRealisticDoc(withTable: boolean): BuiltDoc {
   };
 }
 
-/** Corpo minúsculo: um parágrafo curto, para separar o custo do conteúdo do custo fixo. */
 function buildTinyDoc(): BuiltDoc {
   const counter: MutableText = { type: 'text', text: 'texto 000000' };
   const text = counter.text;
@@ -295,10 +271,6 @@ function buildTinyDoc(): BuiltDoc {
   };
 }
 
-/**
- * Documento perto do teto de 512 KiB (seção 2.1): caracteres acentuados (`ã`, 2 bytes em UTF-8)
- * gastam bytes sem estourar o teto de 300 000 caracteres de texto somado.
- */
 function buildNearLimitDoc(): BuiltDoc {
   const filler = 'ã'.repeat(4_000);
   const counter: MutableText = { type: 'text', text: `${'ã'.repeat(3_994)}000000` };
@@ -321,7 +293,6 @@ function buildNearLimitDoc(): BuiltDoc {
     }
   }
 
-  // Último parágrafo do tamanho que sobra até o orçamento, mantendo a folga dos metadados.
   const partial = Math.floor(
     (budget - Buffer.byteLength(JSON.stringify(docOf(content))) - 300) / 2,
   );
@@ -333,17 +304,12 @@ function buildNearLimitDoc(): BuiltDoc {
   const doc = docOf(content);
   return {
     doc,
-    // Preenchimento sem palavras reais: só bytes e caracteres importam neste cenário.
     words: 0,
     textCharacters: characters,
     bytes: Buffer.byteLength(JSON.stringify(doc)),
     counter,
   };
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Chamadas HTTP
- * ---------------------------------------------------------------------------------------------- */
 
 function assertStatus(response: Response, expected: number): void {
   if (response.status !== expected) {
@@ -377,7 +343,6 @@ async function createPage(app: App, cookie: string, body: JsonObject): Promise<J
   return readJson(response);
 }
 
-/** `PATCH /pages/:id/content` cronometrado da chamada ao corpo lido; devolve a revisão nova. */
 async function saveContent(
   app: App,
   cookie: string,
@@ -401,7 +366,6 @@ async function saveContent(
   return numberField(body, 'revision');
 }
 
-/** Grava o mesmo documento com o marcador trocado, `count` vezes, com revisão em dia. */
 async function writeRepeatedly(
   app: App,
   cookie: string,
@@ -419,10 +383,6 @@ async function writeRepeatedly(
   return revision;
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Cenário 1–3: gravação de conteúdo
- * ---------------------------------------------------------------------------------------------- */
-
 interface SaveScenario {
   readonly label: string;
   readonly built: BuiltDoc;
@@ -434,7 +394,6 @@ interface SavesResult {
   readonly realistic: SaveScenario;
   readonly nearLimit: SaveScenario;
   readonly tiny: SaveScenario;
-  /** Mesmo texto do realista, sem a tabela: validação barata, para isolar o FTS. */
   readonly realisticNoTable: SaveScenario;
 }
 
@@ -570,10 +529,6 @@ async function measureSaves(): Promise<SavesResult> {
   };
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Cenário 4: grafo com 500 nós e ~2 000 arestas
- * ---------------------------------------------------------------------------------------------- */
-
 function linkDoc(targets: readonly string[]): JsonObject {
   const inline: JsonObject[] = [];
   targets.forEach((target, index) => {
@@ -649,10 +604,6 @@ async function measureGraph(): Promise<GraphResult> {
 
   return { pages: GRAPH_PAGES, links, nodes, edges, truncated, stats: percentiles(samples) };
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Cenário 5: árvore com 1 000 filhas, paginada
- * ---------------------------------------------------------------------------------------------- */
 
 interface PageListBody {
   readonly items: readonly JsonObject[];
@@ -748,10 +699,6 @@ async function measureTree(): Promise<TreeResult> {
   };
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Máquina e execução
- * ---------------------------------------------------------------------------------------------- */
-
 function describeMachine(): readonly string[] {
   const cpu = cpus()[0];
   const model = cpu?.model ?? 'CPU não identificada';
@@ -814,10 +761,6 @@ function printSaves(result: SavesResult): void {
   );
   say();
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Diagnóstico: custo da validação Zod do documento (3–4 validações por gravação)
- * ---------------------------------------------------------------------------------------------- */
 
 interface ValidationProbe {
   readonly label: string;

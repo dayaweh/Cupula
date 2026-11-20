@@ -14,19 +14,8 @@ import type { EntityRegistry } from '../registry.ts';
 import { folderStamp } from '../time.ts';
 
 export const EXPORT_DATA_FILE = 'data.json';
-/** Sufixo da pasta provisória; ver `EXPORT_PARTIAL_NAME` em `partials.ts`. */
 const PARTIAL_SUFFIX = '.partial';
-/**
- * Segredos de sessão não saem na exportação. O mapa do índice de busca (`search_docs`) é
- * derivado e aponta para `rowid`s que só valem neste banco.
- */
 export const EXPORT_EXCLUDED_TABLES: readonly string[] = ['sessions', 'search_docs'];
-/**
- * Estado operacional desta máquina, não dado da pessoa: a importação ignora essas tabelas
- * mesmo que venham no `data.json`. Um caminho em `backups` vindo de fora chegaria ao `rm`
- * da limpeza; `jobs` agendaria tarefas arbitrárias; `search_docs` apontaria para documentos
- * de outro índice. O cofre novo cria as tarefas padrão e refaz o índice.
- */
 export const IMPORT_EXCLUDED_TABLES: readonly string[] = [
   'sessions',
   'backups',
@@ -45,7 +34,6 @@ export const exportDataSchema = z.strictObject({
 });
 export type ExportData = z.infer<typeof exportDataSchema>;
 
-/** Retrato JSON gravado em `activity_log`; qualquer coisa fora de objeto é ignorada. */
 function parseSnapshot(value: string | number | null): JsonObject | null {
   if (typeof value !== 'string') {
     return null;
@@ -62,11 +50,6 @@ function parseSnapshot(value: string | number | null): JsonObject | null {
   return Object.fromEntries(Object.entries(parsed));
 }
 
-/**
- * Linhas antigas de `activity_log` ainda podem ter o conteúdo de arquivo ou de modelo no
- * retrato (gravado antes da correção de SEG-1-01). A exportação aplica a mesma limpeza do
- * retrato novo, então nem histórico antigo sai em claro no `data.json`.
- */
 function sanitizeActivityRow(registry: EntityRegistry, row: TableRow): TableRow {
   const entityType = row['entity_type'];
   const definition = typeof entityType === 'string' ? registry.find(entityType) : undefined;
@@ -84,7 +67,6 @@ function sanitizeActivityRow(registry: EntityRegistry, row: TableRow): TableRow 
 }
 
 export interface ExporterService {
-  /** Grava `exports/<carimbo>/` em claro: `data.json` e `files/<id>` decifrados. */
   exportAll(ctx: Ctx): Promise<ExportResult>;
 }
 
@@ -102,8 +84,6 @@ export function createExporterService(core: Core): ExporterService {
       ) {
         dir = path.join(root, `${stamp}-${attempt}`);
       }
-      // Tudo é escrito em `<carimbo>.partial` e só ganha o nome final quando termina: uma
-      // falha no meio nunca deixa cópia em claro com cara de exportação completa (REV-0-02).
       const partial = `${dir}${PARTIAL_SUFFIX}`;
       let tables: Record<string, TableRow[]> = {};
       let exported = 0;
@@ -111,7 +91,6 @@ export function createExporterService(core: Core): ExporterService {
       try {
         await mkdir(path.join(partial, FILES_DIR), { recursive: true });
 
-        // Leitura em uma transação: todas as tabelas saem do mesmo instante.
         tables = core.transaction(() => {
           const dump: Record<string, TableRow[]> = {};
           for (const table of listTables(core.handle)) {
@@ -132,7 +111,6 @@ export function createExporterService(core: Core): ExporterService {
           { flag: 'wx' },
         );
 
-        // Inclui os excluídos logicamente: a exportação é "todas as linhas", e o blob ainda existe.
         const rows = core.db
           .select({ id: files.id, storageKey: files.storageKey })
           .from(files)

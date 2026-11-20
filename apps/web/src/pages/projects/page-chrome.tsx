@@ -5,14 +5,6 @@ import type { ReactNode } from 'react';
 import { Link, NavLink } from 'react-router';
 import { useCupolas } from '../../api/cupolas-hooks.ts';
 
-/**
- * Casca das telas de Projetos (contrato da fase 6, seções 7.1, 7.2, 7.3 e 7.8).
- *
- * O título, as três visões e o seletor de cúpula ficam iguais no quadro, na lista e no
- * arquivo; a cúpula escolhida vive na URL (`?cupula=`) para o link continuar valendo. A tela
- * de cúpulas troca o cabeçalho e esconde o seletor.
- */
-
 export type ProjectsView = 'board' | 'list' | 'archive' | 'cupolas';
 
 export function cupolaHref(path: string, cupolaId: string | undefined): string {
@@ -92,7 +84,6 @@ export function ProjectsChrome({ active, cupolaId, onCupolaChange, actions }: Pr
   );
 }
 
-/** Link para as cúpulas, no mesmo cabeçalho das três visões. */
 export function CupolasLink({ cupolaId }: { readonly cupolaId?: string | undefined }) {
   const t = useT();
   return (

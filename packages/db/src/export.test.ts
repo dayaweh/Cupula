@@ -110,8 +110,6 @@ describe('exportação genérica', () => {
       ])
       .run();
 
-    // Projetos (fase 6): cúpula pessoal com os seis status, nota de cúpula com os filhos,
-    // projeto, marco, área por membro, tarefa e bloco de tempo.
     const cupolaId = seedPersonalCupola(source, { userId, now });
     const statusId = String(
       source.sqlite
@@ -234,7 +232,6 @@ describe('exportação genérica', () => {
     expect(dump.get('users')).toHaveLength(1);
     expect(dump.get('tags')).toHaveLength(2);
     expect(dump.get('settings')?.[0]?.['value_json']).toBe('{"theme":"dark"}');
-    // Tabelas novas e os filhos da nota de cúpula saem no despejo.
     expect(dump.get('cupolas')).toHaveLength(1);
     expect(dump.get('cupola_members')).toHaveLength(1);
     expect(dump.get('project_statuses')).toHaveLength(6);
@@ -247,9 +244,7 @@ describe('exportação genérica', () => {
     expect(dump.get('links')).toHaveLength(1);
     expect(dump.get('taggings')).toHaveLength(1);
     expect(dump.get('files')).toHaveLength(1);
-    // Exportar/importar não cria sessão: quem restaura entra do mesmo jeito.
     expect(dump.get('sessions')).toEqual([]);
-    // O resultado precisa caber em JSON sem perda.
     expect(JSON.parse(JSON.stringify(Object.fromEntries(dump)))).toEqual(Object.fromEntries(dump));
 
     const loadAll = target.sqlite.transaction(() => {

@@ -94,68 +94,41 @@ import { reindexUser } from './services/search.ts';
 import { cachedSettings, readSettings, REAUTH_REQUIRED_MESSAGE } from './services/settings.ts';
 
 export const SESSION_TTL_MS = 7 * 24 * 60 * 60_000;
-/** No máximo uma escrita de `last_seen_at` por sessão neste intervalo. */
 export const LAST_SEEN_WRITE_INTERVAL_MS = 60_000;
 const MAX_TOKEN_LENGTH = 128;
 const MAX_USER_AGENT_LENGTH = 300;
 const DEFAULT_DISPLAY_NAME = 'Você';
-/**
- * Loopback da porta padrão do app. Só é usado quando o cofre é montado sem
- * `google.redirectUri` (chamada direta em teste de domínio); o servidor sempre passa a porta
- * real por `apps/server/src/main.ts`.
- */
 const DEFAULT_GOOGLE_REDIRECT_URI = 'http://127.0.0.1:4317/api/v1/integrations/google/callback';
 
-/** Texto de ambiente sem espaços; vazio vira `null` (2.2: sem credencial o app sobe normal). */
 function trimmedOrNull(value: string | null | undefined): string | null {
   const trimmed = value?.trim() ?? '';
   return trimmed.length === 0 ? null : trimmed;
 }
 
 export interface CupulaOptions {
-  /** Pasta de dados (`CUPULA_DATA_DIR`). */
   readonly dataDir: string;
-  /** Relógio em milissegundos UTC. Padrão: `Date.now`. */
   readonly now?: Clock;
   readonly logger?: Logger;
   readonly scheduler?: {
-    /** Liga o laço do agendador assim que o cofre abre. Padrão: desligado. */
     readonly autoStart?: boolean;
     readonly intervalMs?: number;
   };
-  /**
-   * SOMENTE PARA TESTES: parâmetros de KDF fracos, para os testes não levarem meio segundo
-   * por senha. O servidor nunca passa esta opção.
-   */
   readonly testKdf?: KdfParams;
-  /**
-   * Opções da integração com o Google. O servidor monta este bloco a partir do `.env` e da
-   * porta real (`apps/server/src/main.ts`); sem ele, o cofre lê `GOOGLE_CLIENT_ID`/
-   * `GOOGLE_CLIENT_SECRET` do ambiente e a integração fica `configured: false`.
-   */
   readonly google?: GoogleConnectionOptions;
-  /**
-   * SOMENTE PARA TESTES: subchave `tokens` conhecida, para provar que `close()` a zera. O
-   * servidor nunca passa esta opção: a subchave é sempre derivada da chave mestra (2.3).
-   */
   readonly testTokensKey?: Buffer;
 }
 
-/** O que o servidor sabe da integração antes de a chave mestra ser derivada (2.2 e 4.4). */
 export interface GoogleConnectionOptions {
   readonly clientId?: string | null;
   readonly clientSecret?: string | null;
-  /** Loopback da porta real do servidor; o padrão só vale para chamada de teste. */
   readonly redirectUri?: string;
 }
 
 export interface SessionMeta {
   readonly userAgent?: string;
-  /** Id da requisição, só para o log de falhas de autenticação. */
   readonly requestId?: string;
 }
 
-/** Onde a senha foi pedida; entra no log de falhas, nunca a senha. */
 type AuthAction = 'login' | 'unlock' | 'change-password' | 'reauth';
 
 interface AuthAudit {
@@ -164,17 +137,11 @@ interface AuthAudit {
 }
 
 export interface AuthenticateOptions {
-  /**
-   * A requisição é ação da pessoa e renova o prazo de inatividade. Requisição de fundo
-   * (consulta periódica) passa `false`: valida e aplica o bloqueio, sem renovar. Padrão: sim.
-   */
   readonly activity?: boolean;
 }
 
-/** `PATCH /settings`: a alteração e, quando ela troca a pasta de backup, a senha mestra. */
 export type SettingsUpdate = SettingsPatch;
 
-/** Devolvido por setup e login. O `token` vai para o cookie e não é guardado em lugar nenhum. */
 export interface SessionGrant {
   readonly token: string;
   readonly sessionId: string;
@@ -193,7 +160,6 @@ export interface ImportResult {
   readonly tables: number;
   readonly rows: number;
   readonly files: number;
-  /** Arquivos listados em `files` cujo conteúdo não veio na pasta da exportação. */
   readonly missingFiles: number;
 }
 
@@ -204,7 +170,6 @@ interface OpenState {
   readonly userId: string;
   readonly dbKey: Buffer;
   readonly filesKey: Buffer;
-  /** Subchave `tokens` (2.3): cifra o refresh token e o `code_verifier`; some no `close()`. */
   readonly tokensKey: Buffer;
 }
 
@@ -213,17 +178,6 @@ function readCount(row: unknown): number {
   return typeof value === 'number' ? value : 0;
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Importação: linhas das seis tabelas novas da fase 4 (SEG-4-02)
- * ---------------------------------------------------------------------------------------------- */
-
-/**
- * A importação entrega cada linha crua a `loadTable`, e o banco só barra o que tem `CHECK`.
- * Sem esta conferência uma exportação hostil entra com `life_area_id`/`habit_id`/`page_id` de
- * outro `user_id` e com valores que a API nunca aceitaria (target negativo, dia inexistente,
- * `1e308`). A régua aqui é a mesma do contrato (3.1 e 6.3) e da importação: a linha inválida
- * derruba a importação inteira, dentro da transação, com mensagem fechada e sem citar o dado.
- */
 const IMPORT_VALIDATED_TABLES: ReadonlySet<string> = new Set([
   'habits',
   'habit_logs',
@@ -231,7 +185,6 @@ const IMPORT_VALIDATED_TABLES: ReadonlySet<string> = new Set([
   'goal_checkins',
   'goal_milestones',
   'life_wheel_scores',
-  // Fase 5 (I9): as oito tabelas de Finanças entram na mesma conferência de dono e limites.
   'finance_accounts',
   'finance_categories',
   'finance_transactions',
@@ -242,7 +195,6 @@ const IMPORT_VALIDATED_TABLES: ReadonlySet<string> = new Set([
   'goal_finance_accounts',
 ]);
 
-/** Referências das tabelas novas: o pai precisa existir **e** ser do mesmo dono. */
 const IMPORT_OWNER_REFERENCES: readonly {
   readonly child: string;
   readonly column: string;
@@ -257,7 +209,6 @@ const IMPORT_OWNER_REFERENCES: readonly {
   { child: 'goal_checkins', column: 'goal_id', parent: 'goals' },
   { child: 'goal_milestones', column: 'goal_id', parent: 'goals' },
   { child: 'life_wheel_scores', column: 'life_area_id', parent: 'life_areas' },
-  // Fase 5 (I9): conta, nota, categoria, recorrência, lote e meta de cada linha.
   { child: 'finance_accounts', column: 'page_id', parent: 'pages' },
   { child: 'finance_categories', column: 'parent_id', parent: 'finance_categories' },
   { child: 'finance_transactions', column: 'account_id', parent: 'finance_accounts' },
@@ -399,7 +350,6 @@ function importEnum<T extends string>(
   return value;
 }
 
-/** Dia real do calendário; `floor` exige o piso de início de hábito e de meta (SEG-4-01). */
 function importDay(
   row: TableRow,
   key: string,
@@ -436,7 +386,6 @@ function importMonth(row: TableRow, key: string, table: string): string {
   return value;
 }
 
-/** Colunas padrão de toda tabela do contrato (`id`, dono e instantes). */
 function importBaseColumns(row: TableRow, table: string): void {
   importId(row, 'id', table);
   importId(row, 'user_id', table);
@@ -598,11 +547,6 @@ function importColor(row: TableRow, table: string): void {
   }
 }
 
-/**
- * `csv_mapping` guarda JSON validado; o objeto precisa passar pelo schema **fechado** do
- * contrato (2.9 e 6.1), o mesmo da API — um mapeamento fora dele faria o cliente recusar a
- * conta inteira (SEG-5-04).
- */
 function importCsvMapping(row: TableRow, table: string): void {
   const value = row['csv_mapping'];
   if (value === null || value === undefined) {
@@ -622,7 +566,6 @@ function importCsvMapping(row: TableRow, table: string): void {
   }
 }
 
-/** Exceções da recorrência: lista de dias `AAAA-MM-DD`, no teto do contrato (2.5). */
 function importRecurrenceExceptions(row: TableRow, table: string): void {
   const value = row['exceptions'];
   if (value === null || value === undefined) {
@@ -663,7 +606,6 @@ function importNullableMonth(row: TableRow, key: string, table: string): string 
   return value;
 }
 
-/** Valor de lançamento/recorrência com a regra de sinal do contrato (2.1 e 2.3). */
 function importTransactionAmount(row: TableRow, table: string): number {
   const amount = importInt(row, 'amount_cents', table, -MONEY_MAX_CENTS, MONEY_MAX_CENTS);
   const kind = importEnum(row, 'kind', FINANCE_TRANSACTION_KINDS, table);
@@ -677,7 +619,6 @@ function importTransactionAmount(row: TableRow, table: string): number {
   return amount;
 }
 
-/** Categoria obrigatória em receita/despesa, proibida em transferência e ajuste (2.3). */
 function importTransactionCategory(row: TableRow, table: string): string | null {
   const kind = importEnum(row, 'kind', FINANCE_TRANSACTION_KINDS, table);
   const categoryId = importNullableId(row, 'category_id', table);
@@ -691,7 +632,6 @@ function importTransactionCategory(row: TableRow, table: string): string | null 
   return categoryId;
 }
 
-/** Transferência aponta para outra conta; os demais tipos não têm destino (2.3). */
 function importTransactionTransfer(row: TableRow, table: string): string | null {
   const kind = importEnum(row, 'kind', FINANCE_TRANSACTION_KINDS, table);
   const accountId = importId(row, 'account_id', table);
@@ -813,8 +753,6 @@ function validateFinanceRecurrencesRow(row: TableRow, table: string): void {
     invalidImportRow(table);
   }
   const rrule = importString(row, 'rrule', LIMITS.rrule, table);
-  // A mesma regra da API: gramática da fase 2 restrita a WEEKLY, MONTHLY e YEARLY (2.5 e
-  // SEG-5-04). Regra fora dela seria importada e depois pulada com aviso na materialização.
   if (!financeRruleSchema.safeParse(rrule).success) {
     invalidImportRow(table);
   }
@@ -889,7 +827,6 @@ const IMPORT_ROW_VALIDATORS: Readonly<Record<string, (row: TableRow, table: stri
   goal_finance_accounts: validateGoalFinanceAccountsRow,
 };
 
-/** Confere formato e limites de cada linha antes de qualquer `INSERT`. */
 function validateImportRows(table: string, rows: readonly TableRow[]): void {
   const validate = IMPORT_ROW_VALIDATORS[table];
   if (validate === undefined) {
@@ -900,7 +837,6 @@ function validateImportRows(table: string, rows: readonly TableRow[]): void {
   }
 }
 
-/** Dono de cada linha das tabelas novas precisa existir (FK para `users`). */
 function assertImportedUsers(handle: DatabaseHandle): void {
   for (const table of IMPORT_VALIDATED_TABLES) {
     const row = handle.sqlite
@@ -914,11 +850,6 @@ function assertImportedUsers(handle: DatabaseHandle): void {
   }
 }
 
-/**
- * Referência entre donos: `life_area_id`, `habit_id`, `page_id` e `goal_id` precisam apontar
- * para uma linha do **mesmo** `user_id`. Roda depois das cargas, dentro da transação, antes do
- * `COMMIT` (as FKs estão deferidas) — uma linha hostil derruba a importação inteira.
- */
 function assertImportedOwners(handle: DatabaseHandle): void {
   for (const reference of IMPORT_OWNER_REFERENCES) {
     const row = handle.sqlite
@@ -934,10 +865,6 @@ function assertImportedOwners(handle: DatabaseHandle): void {
   }
 }
 
-/**
- * Objeto único do processo: guarda o estado (`uninitialized | sealed | open`), a pasta de
- * dados e, com o cofre aberto, o banco, a chave de arquivos, os serviços e o agendador.
- */
 export class Vault {
   readonly dataDir: string;
   readonly #now: Clock;
@@ -947,7 +874,6 @@ export class Vault {
   readonly #google: GoogleConnectionOptions | undefined;
   readonly #schedulerOptions: NonNullable<CupulaOptions['scheduler']>;
   readonly #throttle: PasswordThrottle;
-  /** Último uso de cada sessão, exato; o banco recebe isso no máximo uma vez por minuto. */
   readonly #lastSeen = new Map<string, number>();
   #open: OpenState | undefined;
   #queue: Promise<unknown> = Promise.resolve();
@@ -970,7 +896,6 @@ export class Vault {
     return existsSync(this.#keystorePath) ? 'sealed' : 'uninitialized';
   }
 
-  /** Serviços de domínio. Só existem com o cofre aberto. */
   get services(): Services {
     return this.#requireOpen().services;
   }
@@ -979,7 +904,6 @@ export class Vault {
     return this.#requireOpen().scheduler;
   }
 
-  /** Contexto de uma requisição do usuário autenticado. */
   ctx(session: { readonly userId: string }, requestId: string): Ctx {
     return userCtx(session.userId, requestId, this.#now);
   }
@@ -1002,10 +926,6 @@ export class Vault {
     return this.#open;
   }
 
-  /**
-   * Fila única para tudo que deriva chave: cada derivação aloca 256 MiB, e pedidos
-   * simultâneos não podem multiplicar isso. Também impede dois setups ao mesmo tempo.
-   */
   #exclusive<T>(run: () => Promise<T>): Promise<T> {
     const result = this.#queue.then(run, run);
     this.#queue = result.catch(() => undefined);
@@ -1030,17 +950,12 @@ export class Vault {
       assertPasswordPolicy(password);
     } catch (error) {
       if (error instanceof WeakPasswordError) {
-        // A mensagem da política só fala de tamanho; nunca repete a senha.
         throw new ValidationError(error.message);
       }
       throw error;
     }
   }
 
-  /**
-   * Confere a senha desembrulhando a chave mestra. Com a espera ativa nem tenta derivar.
-   * Quem chama zera a chave devolvida.
-   */
   async #verifyPassword(password: string, audit: AuthAudit): Promise<Buffer> {
     await this.#assertAllowed(audit);
     const keystore = await this.#readKeystore();
@@ -1058,7 +973,6 @@ export class Vault {
     return masterKey;
   }
 
-  /** Confere o limite de tentativas e deixa rastro no log quando ele recusa (ASVS V7). */
   async #assertAllowed(audit: AuthAudit): Promise<void> {
     try {
       await this.#throttle.assertAllowed();
@@ -1075,7 +989,6 @@ export class Vault {
     }
   }
 
-  /** Conta a falha e a registra no log, com a contagem; nunca com a senha. */
   async #registerFailure(audit: AuthAudit): Promise<void> {
     const { failures, delayMs } = await this.#throttle.registerFailure();
     this.#logger.warn('Senha incorreta.', {
@@ -1115,7 +1028,6 @@ export class Vault {
     const services = createServices(core, this.#googleServiceOptions(tokensKey));
     const scheduler = new Scheduler(core);
     registerDefaultJobs(scheduler, core, services, {
-      // Sessão expirada pela limpeza também sai do mapa em memória (REV-0-25).
       onSessionsEnded: (ids) => {
         for (const id of ids) {
           this.#lastSeen.delete(id);
@@ -1125,11 +1037,6 @@ export class Vault {
     return { core, services, scheduler, userId, dbKey, filesKey, tokensKey };
   }
 
-  /**
-   * Opções do serviço do Google (4.4). A subchave `tokens` vem da chave mestra, nunca do
-   * banco; as credenciais vêm do bloco do servidor ou, na falta dele, do ambiente. Nenhum
-   * valor daqui vai para log (6.4).
-   */
   #googleServiceOptions(tokensKey: Buffer): GoogleServiceOptions {
     const google = this.#google;
     const clientId = trimmedOrNull(
@@ -1148,20 +1055,12 @@ export class Vault {
 
   #activate(open: OpenState): void {
     ensureDefaultJobs(open.scheduler, open.core, open.userId);
-    // Fase 5 (4.7): cobrir os dias em que o app ficou fechado. Falhar aqui não impede abrir o
-    // cofre: o job diário tenta de novo, e o log não leva dado do usuário.
     try {
       open.services.financeRecurrences.materializeDue(userCtx(open.userId, 'startup', this.#now));
     } catch {
       this.#logger.warn('Materialização de recorrências falhou na abertura do cofre.');
     }
-    // Cofre novo e cofre antigo ganham o calendário "Pessoal" **aqui**, na abertura: o
-    // primeiro uso da fase 2 precisa de destino para evento, e `GET /calendars` não escreve
-    // (REV-2-02 e SEG-2-10). Idempotente: com calendário, não faz nada.
     open.services.calendars.ensureDefault(userCtx(open.userId, 'startup', this.#now));
-    // Fase 6 (2.1 e 3.3): todo usuário tem a cúpula pessoal com os seis status. A migração
-    // `0013` roda antes de existir usuário no cofre novo, então a linha nasce aqui, na
-    // ativação (setup, login e restauração), idempotente pela leitura prévia do seed.
     seedPersonalCupola(open.core.handle, { userId: open.userId, now: this.#now() });
     this.#open = open;
     if (this.#schedulerOptions.autoStart === true) {
@@ -1178,7 +1077,6 @@ export class Vault {
     const ctx = userCtx(userId, 'auth', this.#now);
     const sessionId = core.mutate(
       ctx,
-      // Sem retrato: a linha da sessão tem o hash do token, que não vai para o histórico.
       { action: 'custom', entityType: 'session', entityId: userId, summary, snapshot: () => null },
       () => {
         const [row] = core.db
@@ -1205,10 +1103,6 @@ export class Vault {
     return { token, sessionId, userId, expiresAt };
   }
 
-  /**
-   * Cria cofre de chaves e banco. O `keystore.json` é gravado por último: se algo falhar
-   * antes, a pasta volta a ficar sem banco e o estado continua `uninitialized`.
-   */
   async #initialize(
     password: string,
     seed: (open: OpenState) => Promise<void>,
@@ -1233,7 +1127,6 @@ export class Vault {
     try {
       dbKey = deriveSubkey(masterKey, 'db');
       filesKey = deriveSubkey(masterKey, 'files');
-      // Fase 3 (2.3): subchave própria dos segredos de integração; morre no `close()`.
       tokensKey = this.#testTokensKey ?? deriveSubkey(masterKey, 'tokens');
     } finally {
       zeroize(masterKey);
@@ -1243,7 +1136,6 @@ export class Vault {
     try {
       handle = openDatabase({ path: this.#dbPath, key: dbKey });
       migrate(handle);
-      // O usuário provisório só serve para montar os serviços; a semente define o definitivo.
       const draft = this.#buildOpenState(handle, dbKey, filesKey, tokensKey, '');
       await seed(draft);
       const user = handle.db
@@ -1272,7 +1164,6 @@ export class Vault {
     }
   }
 
-  /** Só em `uninitialized`: cria o cofre, o banco, o usuário, as áreas padrão e a primeira sessão. */
   setup(password: string, meta: SessionMeta = {}): Promise<SessionGrant> {
     return this.#exclusive(async () => {
       const open = await this.#initialize(password, (draft) => {
@@ -1287,8 +1178,6 @@ export class Vault {
             throw new Error('O usuário não foi criado.');
           }
           seedLifeAreas(draft.core.db, user.id, now);
-          // Fase 5 (2.3): o cofre novo já nasce com o conjunto padrão de categorias, junto
-          // das áreas da vida. Cofres anteriores à 0011 recebem na primeira leitura.
           seedFinanceCategories(draft.core.db, user.id, now);
         });
         return Promise.resolve();
@@ -1298,10 +1187,6 @@ export class Vault {
     });
   }
 
-  /**
-   * Só em `uninitialized`: cria o cofre com a senha dada e carrega uma exportação
-   * (`data.json` e `files/<id>`), cifrando os arquivos de novo. Não cria sessão.
-   */
   setupFromExport(password: string, exportDir: string): Promise<ImportResult> {
     return this.#exclusive(async () => {
       if (this.state !== 'uninitialized') {
@@ -1324,8 +1209,6 @@ export class Vault {
       const tables = Object.entries(parsed.data.tables).filter(
         ([name]) => !IMPORT_EXCLUDED_TABLES.includes(name),
       );
-      // A pasta já foi conferida vazia: sai agora para que, se a importação falhar, a limpeza
-      // de `#initialize` leve junto os blobs gravados por esta execução (REV-0-15).
       if (existsSync(filesDir)) {
         await rmdir(filesDir);
       }
@@ -1336,10 +1219,7 @@ export class Vault {
       const open = await this.#initialize(password, async ({ core }) => {
         try {
           core.transaction(() => {
-            // A ordem das tabelas no JSON não segue as chaves estrangeiras.
             core.handle.sqlite.pragma('defer_foreign_keys = ON');
-            // SEG-4-02: linha a linha nas seis tabelas novas, antes de qualquer INSERT. Uma
-            // linha hostil derruba a transação inteira e a importação não fica pela metade.
             for (const [name, tableRows] of tables) {
               if (IMPORT_VALIDATED_TABLES.has(name)) {
                 validateImportRows(name, tableRows);
@@ -1361,14 +1241,11 @@ export class Vault {
         const fileRows = parsed.data.tables.files ?? [];
         for (const row of fileRows) {
           const { id, storage_key: storageKey, sha256 } = row;
-          // Os ids viram nome de arquivo logo abaixo: só passa o que for id de verdade.
           if (!isId(id) || !isId(storageKey)) {
             throw new ValidationError('A exportação tem um arquivo com identificador inválido.');
           }
           const source = path.join(exportDir, FILES_DIR, id);
           if (!existsSync(source)) {
-            // A linha entra (a exportação pode ter vindo sem o arquivo), mas quem importou
-            // fica sabendo quantos ficaram de fora.
             missingFiles += 1;
             continue;
           }
@@ -1380,7 +1257,6 @@ export class Vault {
           fileCount += 1;
         }
 
-        // O índice de busca não vai na exportação: é refeito a partir dos dados.
         core.transaction(() => {
           const everyone = core.db
             .select({ id: users.id })
@@ -1402,7 +1278,6 @@ export class Vault {
     });
   }
 
-  /** Abre o banco: migra (com backup antes, se o banco já tinha dados) e acha o usuário. */
   async #unseal(masterKey: Buffer): Promise<OpenState> {
     if (!existsSync(this.#dbPath)) {
       throw new InvalidStateError('O banco de dados não está na pasta de dados.');
@@ -1422,7 +1297,6 @@ export class Vault {
           handle,
           dataDir: this.dataDir,
           fileStore: new DiskFileStore(path.join(this.dataDir, FILES_DIR)),
-          // Sempre na pasta padrão: as preferências estão no banco que ainda vai ser migrado.
           root: path.join(this.dataDir, BACKUPS_DIR),
           kind: 'pre_migration',
           now: this.#now(),
@@ -1459,11 +1333,6 @@ export class Vault {
     }
   }
 
-  /**
-   * Na abertura, nenhuma exportação ou backup está em andamento neste processo: pasta
-   * provisória que sobrou é de um processo que caiu no meio (REV-0-02 e REV-0-14). A de
-   * exportação tem dados em claro e não pode ficar esquecida no disco.
-   */
   async #removeOrphanPartials(open: OpenState): Promise<void> {
     await removeOrphanPartials(
       path.join(this.dataDir, EXPORTS_DIR),
@@ -1480,7 +1349,6 @@ export class Vault {
     }
   }
 
-  /** Encerra todas as sessões vivas do usuário. */
   #endAllSessions(open: OpenState): void {
     const now = this.#now();
     open.core.transaction(() => {
@@ -1493,10 +1361,6 @@ export class Vault {
     this.#lastSeen.clear();
   }
 
-  /**
-   * Em `sealed`, abre o banco e encerra as sessões que ficaram de antes; em `open`, só
-   * confere a senha. Cria uma sessão.
-   */
   login(password: string, meta: SessionMeta = {}): Promise<SessionGrant> {
     return this.#exclusive(async () => {
       if (this.state === 'uninitialized') {
@@ -1509,8 +1373,6 @@ export class Vault {
       try {
         if (this.#open === undefined) {
           const open = await this.#unseal(masterKey);
-          // Reiniciar encerra o acesso: um cookie de antes não pode voltar a valer só
-          // porque alguém fez login depois.
           this.#endAllSessions(open);
           await this.#removeOrphanPartials(open);
           this.#activate(open);
@@ -1543,11 +1405,6 @@ export class Vault {
     this.#lastSeen.delete(sessionId);
   }
 
-  /**
-   * Valida o token do cookie. Aplica a expiração absoluta e o bloqueio por inatividade
-   * (marcando `locked_at`). Lança `UnauthorizedError` se não houver sessão válida, o que
-   * inclui o cofre fechado: reiniciar o servidor encerra o acesso até novo login.
-   */
   authenticate(token: string, options: AuthenticateOptions = {}): AuthenticatedSession {
     const open = this.#open;
     if (open === undefined || token.length === 0 || token.length > MAX_TOKEN_LENGTH) {
@@ -1593,7 +1450,6 @@ export class Vault {
     return { userId: row.userId, sessionId: row.id, locked, expiresAt: row.expiresAt };
   }
 
-  /** Bloqueio manual da sessão. */
   lock(sessionId: string): void {
     const open = this.#requireOpen();
     const session = this.#findSession(open, sessionId);
@@ -1618,13 +1474,9 @@ export class Vault {
           .run();
       },
     );
-    // SEG-3-08: bloquear = esquecer o access token do Google por enquanto. O cofre continua
-    // aberto (o job de polling segue rodando), então o próximo poll renova o token: custa um
-    // `refresh` e tira da memória um segredo que ninguém precisa enquanto a tela está travada.
     open.services.googleAccounts.dispose();
   }
 
-  /** Desbloqueia a sessão conferindo a senha (sujeito ao limite de tentativas). */
   unlock(sessionId: string, password: string, requestId = 'auth'): Promise<void> {
     return this.#exclusive(async () => {
       const open = this.#requireOpen();
@@ -1652,7 +1504,6 @@ export class Vault {
     });
   }
 
-  /** Encerra a sessão. Idempotente. */
   logout(sessionId: string): void {
     const open = this.#requireOpen();
     const session = open.core.db
@@ -1678,10 +1529,6 @@ export class Vault {
     );
   }
 
-  /**
-   * Troca a senha mestra: reembrulha a chave mestra, grava o cofre de forma atômica e
-   * encerra as outras sessões. Banco e arquivos não são recriptografados.
-   */
   changePassword(
     sessionId: string,
     currentPassword: string,
@@ -1743,10 +1590,6 @@ export class Vault {
     });
   }
 
-  /**
-   * Reautenticação para ação sensível: confere a senha mestra de uma sessão aberta e
-   * desbloqueada, com o mesmo limite de tentativas do login. Senha errada é o erro genérico.
-   */
   confirmPassword(sessionId: string, password: string, requestId: string): Promise<void> {
     return this.#exclusive(async () => {
       const open = this.#requireOpen();
@@ -1758,11 +1601,6 @@ export class Vault {
     });
   }
 
-  /**
-   * Altera as preferências. Trocar a pasta de backup exige a senha mestra na mesma chamada:
-   * quem tem só a sessão (cookie vazado, XSS, agente) não redireciona os backups. A pasta é
-   * validada antes de a senha ser conferida, para entrada inválida não gastar tentativa.
-   */
   async updateSettings(ctx: Ctx, sessionId: string, input: SettingsUpdate): Promise<Settings> {
     const { password, ...patch } = input;
     const { settings } = this.services;
@@ -1776,13 +1614,11 @@ export class Vault {
     return this.services.settings.patch(ctx, patch, { reauthenticated: true });
   }
 
-  /** Exportação completa em claro: exige a senha mestra na mesma chamada. */
   async exportPlain(ctx: Ctx, sessionId: string, password: string): Promise<ExportResult> {
     await this.confirmPassword(sessionId, password, ctx.requestId);
     return this.services.exporter.exportAll(ctx);
   }
 
-  /** Fecha o banco e zera as chaves da memória. O estado volta a `sealed`. */
   close(): void {
     const open = this.#open;
     if (open === undefined) {
@@ -1790,21 +1626,16 @@ export class Vault {
     }
     this.#open = undefined;
     open.scheduler.stop();
-    // Fase 3 (2.3 e 4.4): o cache de access token morre antes do banco — nenhum token sobra
-    // em memória depois do fechamento.
     open.services.googleAccounts.dispose();
     open.core.handle.close();
     zeroize(open.dbKey);
     zeroize(open.filesKey);
-    // Fase 3 (2.3 e 6.4): a subchave `tokens` não sobrevive ao fechamento; o cache de access
-    // token em memória morre junto com o objeto de serviços que a segura.
     zeroize(open.tokensKey);
     this.#lastSeen.clear();
     this.#logger.info('Cofre fechado.');
   }
 }
 
-/** Ponto de entrada único do domínio. */
 export function createCupula(options: CupulaOptions): Vault {
   return new Vault(options);
 }

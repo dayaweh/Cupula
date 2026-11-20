@@ -19,12 +19,6 @@ import type { ActivityService } from './activity.ts';
 import { createRoutinesService } from './routines.ts';
 import type { RoutinesService } from './routines.ts';
 
-/**
- * `RoutinesService` (contrato da fase 2, tarefa B4 e seções 2.5, 2.8, 2.9, 4.5 e 6.6):
- * dias da semana normalizados, passos substituídos por lista, marcação por dia idempotente,
- * `day()` com contagem, revisão otimista (S7), isolamento por usuário (S6) e desfazer.
- */
-
 let env: OpenVault;
 let handle: DatabaseHandle;
 let core: Core;
@@ -55,7 +49,6 @@ afterEach(() => {
   cleanup();
 });
 
-/** Dia local de hoje no fuso padrão do usuário (`America/Sao_Paulo`). */
 function today(): string {
   return formatDay(env.clock.now(), 'America/Sao_Paulo');
 }
@@ -99,7 +92,6 @@ function conflictOf(run: () => unknown): ConflictError {
   throw new Error('esperava ConflictError');
 }
 
-/** Semeia uma rotina direto na tabela, para teto, isolamento e ordem sem passar pelo serviço. */
 function seedRoutine(userId: string, title: string, position: number, days = '0,1,2,3,4,5,6') {
   const id = newId();
   const now = env.clock.now();
@@ -383,7 +375,6 @@ describe('rotina: passos substituídos por lista', () => {
 
     const row = handle.db.select().from(routineSteps).where(eq(routineSteps.id, alongar.id)).get();
     expect(row?.deletedAt).not.toBeNull();
-    // A rotina perde a contagem do passo excluído, mas o histórico do dia continua lá.
     const day = service.day(ctx, today()).items[0];
     expect(day?.steps.map((step) => step.title)).toEqual(['Acordar', 'Sair']);
     expect(day).toMatchObject({ total: 2, checked: 0, done: false });
@@ -444,7 +435,6 @@ describe('rotina: passos substituídos por lista', () => {
         })),
       }),
     ).toThrow(ValidationError);
-    // Nenhuma das recusas mexeu na lista.
     expect(stepTitles(service.get(ctx, routine.id))).toEqual(['Um', 'Dois']);
   });
 
@@ -521,7 +511,6 @@ describe('rotina: marcação de passo por dia', () => {
     expect(marked.steps[0]?.checkedAt).not.toBeNull();
     expect(checkedRows(agua.id, today())).toHaveLength(1);
 
-    // Marcar de novo devolve o mesmo estado e não cria uma segunda linha.
     const again = service.check(ctx, routine.id, {
       stepId: agua.id,
       day: today(),
@@ -531,7 +520,6 @@ describe('rotina: marcação de passo por dia', () => {
     expect(again.steps[0]?.checkedAt).toBe(marked.steps[0]?.checkedAt);
     expect(checkedRows(agua.id, today())).toHaveLength(1);
 
-    // Desmarcar exclui logicamente; desmarcar de novo não muda nada.
     const unmarked = service.check(ctx, routine.id, {
       stepId: agua.id,
       day: today(),
@@ -546,7 +534,6 @@ describe('rotina: marcação de passo por dia', () => {
     expect(stillUnmarked.checked).toBe(0);
     expect(checkedRows(agua.id, today())).toHaveLength(1);
 
-    // Marcar de novo restaura a mesma linha, sem duplicar.
     const restored = service.check(ctx, routine.id, {
       stepId: agua.id,
       day: today(),
@@ -728,17 +715,14 @@ describe('rotina: exclusão e desfazer', () => {
     }
     const day = today();
 
-    // Marcar cria; desfazer desmarca.
     service.check(ctx, routine.id, { stepId: step.id, day, checked: true });
     activity.undo(ctx, entryOf('routine_check', 'create').id);
     expect(service.day(ctx, day).items[0]).toMatchObject({ checked: 0, done: false });
 
-    // Marcar de novo restaura a linha (não cria outra); desfazer volta a desmarcar.
     service.check(ctx, routine.id, { stepId: step.id, day, checked: true });
     activity.undo(ctx, entryOf('routine_check', 'restore').id);
     expect(service.day(ctx, day).items[0]).toMatchObject({ checked: 0 });
 
-    // Desmarcar exclui; desfazer volta a marcar.
     service.check(ctx, routine.id, { stepId: step.id, day, checked: true });
     service.check(ctx, routine.id, { stepId: step.id, day, checked: false });
     activity.undo(ctx, entryOf('routine_check', 'delete').id);
@@ -764,8 +748,6 @@ describe('rotina: exclusão e desfazer', () => {
       steps: [{ title: 'Água' }],
     });
 
-    // O retrato da criação não confere mais com o estado atual (revisão 2): o desfazer
-    // genérico recusa em vez de apagar uma rotina que já foi editada.
     expect(() => activity.undo(ctx, creation.id)).toThrow(ConflictError);
     expect(service.get(ctx, routine.id)).toMatchObject({ revision: 2 });
   });
@@ -806,7 +788,6 @@ describe('rotina: isolamento por usuário (S6)', () => {
       service.check(ctx, mine.id, { stepId: theirStep, day: today(), checked: true }),
     ).toThrow(NotFoundError);
 
-    // `pageId` de outro usuário é 404 no criar e no atualizar (6.6).
     expect(() => createRoutine({ pageId: theirPage })).toThrow(NotFoundError);
     expect(() =>
       service.update(ctx, mine.id, {
@@ -815,7 +796,6 @@ describe('rotina: isolamento por usuário (S6)', () => {
       }),
     ).toThrow(NotFoundError);
 
-    // Nada do outro usuário foi alterado.
     const theirRow = handle.db.select().from(routines).where(eq(routines.id, theirs)).get();
     expect(theirRow?.deletedAt).toBeNull();
     expect(theirRow?.title).toBe('Rotina alheia');

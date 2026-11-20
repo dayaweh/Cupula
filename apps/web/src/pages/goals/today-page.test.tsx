@@ -6,18 +6,6 @@ import { AppProviders } from '../../app.tsx';
 import { FakeApi } from '../../test/fake-api.ts';
 import { GoalsTodayPage } from './today-page.tsx';
 
-/*
- * Aba Hoje de Metas e Hábitos (contrato da fase 4, seções 7.1, 7.3 e 7.4).
- *
- * O que este teste protege: o registro rápido com um toque, o retorno otimista com reversão
- * quando a API falha, o aviso "Desfazer" que escreve a inversa, o bloco de metas ativas com
- * percentual e status, os estados vazio/carregando/erro e o texto com HTML aparecendo literal.
- *
- * O relógio do navegador fica no instante do fake: o dia da tela vem do fuso do usuário
- * (REV-4-03 e REV-4-20) e precisa coincidir com o "hoje" do servidor falso.
- */
-
-/** O fake nasce em 2026-11-13: é o dia que `GET /habits/today` devolve para esse instante. */
 const DAY = '2026-11-13';
 const FAKE_NOW = Date.UTC(2026, 10, 13, 15, 0);
 
@@ -62,7 +50,6 @@ describe('aba Hoje: registro rápido', () => {
       delta: 250,
     });
 
-    // O aviso segura o desfazer por cinco segundos e o desfazer é a escrita inversa.
     await user.click(await screen.findByRole('button', { name: 'Desfazer' }));
     await waitFor(() => {
       expect(api.habitLogs).toEqual([]);
@@ -85,7 +72,6 @@ describe('aba Hoje: registro rápido', () => {
     await user.click(screen.getByRole('button', { name: 'Registrar 250 ml em Água' }));
 
     expect(await screen.findByText('Não deu para registrar o hábito')).toBeInTheDocument();
-    // O retrato otimista volta ao que o servidor tem: nada foi somado.
     expect(await screen.findByText('0/1.000 ml')).toBeInTheDocument();
     expect(api.habitLogs).toEqual([]);
   });

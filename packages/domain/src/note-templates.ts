@@ -21,33 +21,13 @@ import type {
 import { newId } from '@cupula/db';
 import { registerBuiltinNoteTemplates } from './services/pages.ts';
 
-/**
- * Os sete modelos embutidos de Anotações (contrato da fase 1, seção 2.12).
- *
- * Eles são constantes de código, não linhas de `note_templates`: assim uma correção de texto
- * chega a todos os usuários sem migração, e ninguém consegue quebrar o modelo de fábrica. Para
- * editar um embutido, a pessoa duplica e passa a ter um modelo próprio.
- *
- * Todo documento é válido pelo `editorDocSchema` (seção 6.1): `blockId` único por nó de bloco,
- * nós dentro da lista fechada e profundidade bem abaixo do teto. Os `ref` são estáveis
- * (`b.<slug>`) e combinam com `noteTemplateRefSchema`.
- *
- * O texto é em português do Brasil. Importar este módulo instala o catálogo no
- * `PagesService` (`registerBuiltinNoteTemplates`), que é o ponto previsto pela B1.
- */
-
 export interface BuiltinNoteTemplate {
-  /** `b.<slug>`: referência estável do modelo embutido. */
   readonly ref: string;
   readonly name: string;
   readonly description: string;
   readonly icon: string;
   readonly doc: EditorDoc;
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Construtores do documento (mantêm o arquivo legível e garantem `blockId` novo em cada nó)
- * ---------------------------------------------------------------------------------------------- */
 
 function text(value: string): TextNode {
   return { type: 'text', text: value };
@@ -58,7 +38,6 @@ function paragraph(content: readonly EditorInlineNode[] = []): ParagraphNode {
 }
 
 function phrase(value: string): ParagraphNode {
-  // Célula vazia de tabela é um parágrafo sem texto: o schema recusa nó `text` vazio.
   return value.length > 0 ? paragraph([text(value)]) : paragraph();
 }
 
@@ -144,10 +123,6 @@ function details(summary: string, ...content: EditorBlock[]): DetailsNode {
 function doc(...content: EditorBlock[]): EditorDoc {
   return { type: 'doc', attrs: { version: 1 }, content };
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Catálogo
- * ---------------------------------------------------------------------------------------------- */
 
 export const BUILTIN_NOTE_TEMPLATES: readonly BuiltinNoteTemplate[] = [
   {
@@ -282,18 +257,12 @@ const templatesByRef = new Map<string, BuiltinNoteTemplate>(
   BUILTIN_NOTE_TEMPLATES.map((template): [string, BuiltinNoteTemplate] => [template.ref, template]),
 );
 
-/** Modelo embutido pelo `ref`; nulo para `b.<slug>` desconhecido. */
 export function findBuiltinNoteTemplate(ref: string): BuiltinNoteTemplate | null {
   return templatesByRef.get(ref) ?? null;
 }
 
-/**
- * Documento do modelo embutido — a forma que `registerBuiltinNoteTemplates` espera (B1).
- * Devolve `null` (e não lança) para referência desconhecida, que vira `404` no serviço de páginas.
- */
 export function builtinNoteTemplateDoc(ref: string): EditorDoc | null {
   return templatesByRef.get(ref)?.doc ?? null;
 }
 
-// Instala o catálogo ao carregar. A B1 deixou este ponto de propósito para a B5 (seção 2.12).
 registerBuiltinNoteTemplates(builtinNoteTemplateDoc);

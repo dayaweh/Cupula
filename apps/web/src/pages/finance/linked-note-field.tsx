@@ -4,16 +4,7 @@ import { useState } from 'react';
 import { usePage } from '../../api/notes-hooks.ts';
 import { NotePickerDialog, type NoteTarget } from '../calendar/note-picker.tsx';
 
-/**
- * Campo "Nota ligada" dos formulários de conta e de recorrência (contrato da fase 5, I4).
- *
- * O caminho é o mesmo do lançamento (`transaction-form.tsx`): busca pelo `NotePickerDialog`,
- * mostra o título da nota escolhida e deixa desligar. O `pageId` entra no rascunho e vai no
- * `create`/`update`; o painel da nota já lista contas, lançamentos e recorrências (QA-5-08).
- */
-
 export interface LinkedNoteFieldProps {
-  /** Nota ligada; vazio quando não há vínculo. */
   readonly pageId: string;
   readonly onChange: (pageId: string) => void;
   readonly disabled?: boolean;

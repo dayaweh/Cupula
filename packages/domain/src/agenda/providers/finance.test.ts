@@ -17,13 +17,6 @@ import type { FinanceTransactionsService } from '../../services/finance-transact
 import type { AgendaBudget, AgendaRange } from '../registry.ts';
 import { createFinanceProvider } from './finance.ts';
 
-/**
- * Provedor de vencimentos do feed (contrato da fase 5, seção 2.4 e I1). O foco aqui é o
- * total **líquido** da fatura: o estorno lançado como receita no cartão abate as compras do
- * mesmo mês da fatura, com piso zero (REV-5-22), como no total devolvido por
- * `finance-transactions.ts`.
- */
-
 const TZ = 'America/Sao_Paulo';
 
 let env: OpenVault;
@@ -92,7 +85,6 @@ function fixture(): Fixture {
   return { bankId: bank.id, cardId: card.id, expenseId: expense.id, incomeId: income.id };
 }
 
-/** Itens de fatura da janela de fevereiro de 2027, pelo provedor real. */
 function statementItems(ids: Fixture) {
   const range: AgendaRange = {
     from: zonedDateTimeToInstant('2027-02-01', '00:00', TZ),

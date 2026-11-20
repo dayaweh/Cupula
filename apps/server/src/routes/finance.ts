@@ -20,21 +20,6 @@ import { ctxOf } from '../env.ts';
 import type { App, RouteDeps } from '../env.ts';
 import { errorResponse, jsonBody, jsonContent, OK } from '../http.ts';
 
-/**
- * Rotas HTTP de contas e categorias de Finanças (contrato da fase 5, seções 2.2, 2.3, 4.2, 5
- * e 6).
- *
- * A ordem é a do contrato: `PUT /finance/accounts/order` vem antes de `/finance/accounts/{id}`
- * e `PUT /finance/categories/order` antes de `/finance/categories/{id}`, senão `order` seria
- * lida como identificador. Nenhuma rota fala com o banco: leitura e escrita passam pelo
- * `FinanceAccountsService` e pelo `FinanceCategoriesService`, que filtram por usuário e
- * devolvem `404` para id de outro usuário (6.2), nunca `403`.
- *
- * Saldo, dívida, disponível e revisão são calculados no serviço: os schemas de entrada do
- * contrato são estritos e não aceitam campo calculado (6.1 e 6.6). A edição da conta confere
- * `baseRevision` (409 com `details.currentRevision`) e o teto de contas responde `409` (6.4).
- */
-
 const tags = ['finance'];
 
 const accountList = createRoute({
@@ -189,7 +174,6 @@ const categoryDelete = createRoute({
   },
 });
 
-/** Registro das rotas de contas e categorias, com as fixas antes das que recebem id. */
 export function registerFinanceRoutes(app: App, { vault }: RouteDeps): void {
   app.openapi(accountList, (c) =>
     c.json(vault.services.financeAccounts.list(ctxOf(c, vault), c.req.valid('query')), 200),
@@ -197,7 +181,6 @@ export function registerFinanceRoutes(app: App, { vault }: RouteDeps): void {
   app.openapi(accountCreate, (c) =>
     c.json(vault.services.financeAccounts.create(ctxOf(c, vault), c.req.valid('json')), 201),
   );
-  // `/finance/accounts/order` antes de `/finance/accounts/{id}`: `order` não é um id.
   app.openapi(accountOrder, (c) =>
     c.json(vault.services.financeAccounts.reorder(ctxOf(c, vault), c.req.valid('json')), 200),
   );
@@ -242,7 +225,6 @@ export function registerFinanceRoutes(app: App, { vault }: RouteDeps): void {
   app.openapi(categoryCreate, (c) =>
     c.json(vault.services.financeCategories.create(ctxOf(c, vault), c.req.valid('json')), 201),
   );
-  // `/finance/categories/order` antes de `/finance/categories/{id}` pelo mesmo motivo.
   app.openapi(categoryOrder, (c) =>
     c.json(vault.services.financeCategories.reorder(ctxOf(c, vault), c.req.valid('json')), 200),
   );

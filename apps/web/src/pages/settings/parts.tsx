@@ -22,18 +22,14 @@ import {
 import { ArrowDown, ArrowUp, Ban, Pencil, Trash2 } from 'lucide-react';
 import { useId, useRef, useState, type ReactNode, type SyntheticEvent } from 'react';
 
-/* ---------- Bloco de uma seção ---------- */
-
 export interface SettingsCardProps {
   title?: string;
   description?: ReactNode;
-  /** Ação à direita do título (ex.: "Nova tag"). */
   action?: ReactNode;
   children: ReactNode;
   className?: string;
 }
 
-/** Cartão de configurações: título pequeno, explicação e o conteúdo. */
 export function SettingsCard({
   title,
   description,
@@ -67,9 +63,6 @@ export function SettingsCard({
   );
 }
 
-/* ---------- Cor ---------- */
-
-/** Bolinha com a cor escolhida pela pessoa; sem cor, um tom neutro do papel. */
 export function ColorDot({ color, className }: { color: string | null; className?: string }) {
   return (
     <span
@@ -143,8 +136,6 @@ function ColorField({ value, onChange }: ColorFieldProps) {
   );
 }
 
-/* ---------- Diálogo de criar e editar (nome + cor) ---------- */
-
 export interface EntityValues {
   name: string;
   color: string | null;
@@ -158,7 +149,6 @@ export interface EntityDialogProps {
   maxNameLength: number;
   submitLabel: string;
   pending: boolean;
-  /** Erro vindo do servidor para o campo nome (ex.: nome repetido). */
   nameError?: string | undefined;
   onSubmit: (values: EntityValues) => void;
 }
@@ -179,7 +169,6 @@ function EntityForm({
   const [localError, setLocalError] = useState<string | undefined>(undefined);
   const [submittedName, setSubmittedName] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  // O erro do servidor vale para o nome que foi enviado; ao editar o campo, some.
   const serverError = nameError && submittedName === name.trim() ? nameError : undefined;
 
   const submit = (event: SyntheticEvent) => {
@@ -226,7 +215,6 @@ function EntityForm({
   );
 }
 
-/** Diálogo de nome e cor, usado por tags e por áreas da vida. */
 export function EntityDialog({ open, onOpenChange, ...form }: EntityDialogProps) {
   const t = useT();
   return (
@@ -242,8 +230,6 @@ export function EntityDialog({ open, onOpenChange, ...form }: EntityDialogProps)
     </Dialog>
   );
 }
-
-/* ---------- Confirmação de exclusão ---------- */
 
 export interface ConfirmDeleteProps {
   open: boolean;
@@ -283,8 +269,6 @@ export function ConfirmDelete({
   );
 }
 
-/* ---------- Lista de itens com nome e cor ---------- */
-
 export interface EntityItem {
   id: string;
   name: string;
@@ -293,13 +277,11 @@ export interface EntityItem {
 
 export interface EntityListProps<T extends EntityItem> {
   items: readonly T[];
-  /** Nome acessível da lista. */
   label: string;
   editLabel: (name: string) => string;
   deleteLabel: (name: string) => string;
   onEdit: (item: T) => void;
   onDelete: (item: T) => void;
-  /** Com reordenação: rótulos e ação dos botões de subir e descer. */
   move?: {
     upLabel: (name: string) => string;
     downLabel: (name: string) => string;

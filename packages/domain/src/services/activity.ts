@@ -35,18 +35,12 @@ function isUndoable(registry: EntityRegistry, row: ActivityLogEntry): boolean {
 
 export interface ActivityService {
   list(ctx: Ctx, query: ActivityListQuery): ActivityPage;
-  /** Desfaz a entrada e devolve a nova entrada criada (com `undoOfId`). */
   undo(ctx: Ctx, activityId: string): ActivityEntry;
 }
 
 export function createActivityService(core: Core): ActivityService {
   const { db, registry } = core;
 
-  /**
-   * Retrato para a API sem as colunas de conteúdo. Vale também para linhas gravadas antes da
-   * correção de SEG-1-01: o histórico antigo de arquivo ou modelo não volta a aparecer em
-   * claro na tela (a exportação aplica a mesma limpeza em `exporter.ts`).
-   */
   function publicSnapshot(entityType: string, value: JsonObject | null): JsonObject | null {
     if (value === null) {
       return null;
@@ -74,7 +68,6 @@ export function createActivityService(core: Core): ActivityService {
     };
   }
 
-  /** Marca a entrada como desfeita e devolve a entrada nova que o desfazer gravou. */
   function finish(ctx: Ctx, entryId: string, now: number): ActivityEntry {
     db.update(activityLog)
       .set({ undoneAt: now, ...touch(now) })
@@ -134,7 +127,6 @@ export function createActivityService(core: Core): ActivityService {
         const { entityType, entityId } = entry;
         const now = ctx.now();
 
-        // Tipo sem tabela (ordem das áreas): o manipulador sabe retratar e restaurar.
         const handler = registry.findUndoHandler(entityType);
         if (handler !== undefined) {
           const current = handler.snapshot(db, ctx.userId, entityId);
@@ -160,8 +152,6 @@ export function createActivityService(core: Core): ActivityService {
             },
             () => {
               handler.restore(db, ctx.userId, entityId, before, now);
-              // O `mutate` não sincroniza com retrato explícito; o manipulador diz o que
-              // mais voltou ao índice (subtarefas, exceções, série nova excluída).
               handler.resync?.(db, ctx.userId, entityId, before, core);
             },
           );
@@ -176,8 +166,6 @@ export function createActivityService(core: Core): ActivityService {
         if (current === null) {
           throw new ConflictError('O registro não existe mais.');
         }
-        // Só desfaz se o registro ainda está como esta entrada o deixou: aplicar o `before`
-        // por cima de uma alteração mais nova a apagaria sem aviso (REV-0-01).
         if (entry.afterJson === null || !sameSnapshot(current, entry.afterJson)) {
           throw new ConflictError(UNDO_STALE_MESSAGE);
         }
@@ -219,11 +207,6 @@ export function createActivityService(core: Core): ActivityService {
                 }
                 registry.setDeleted(db, definition, ctx.userId, entityId, null, now);
               } else {
-                // A própria entrada `update` pode ter excluído a linha logicamente — é o
-                // caso do incremento que zera o dia (REV-4-04): o `after` traz `deletedAt`
-                // preenchido. Aí o desfazer devolve o retrato anterior inteiro, inclusive o
-                // `deletedAt` nulo, restaurando o valor de antes. Uma exclusão feita por
-                // outra entrada continua sendo conflito (REV-0-01).
                 const deletedByEntry =
                   entry.afterJson !== null && entry.afterJson['deletedAt'] !== null;
                 if (isDeleted && !deletedByEntry) {
@@ -232,8 +215,6 @@ export function createActivityService(core: Core): ActivityService {
                 if (entry.beforeJson === null) {
                   throw new ConflictError('O registro foi excluído e não pode voltar ao que era.');
                 }
-                // `deletedAt` fica como está ao desfazer uma alteração comum: desfazer não
-                // exclui nem restaura. Quando a entrada excluiu, ele volta ao valor anterior.
                 const fields = Object.fromEntries(
                   Object.entries(entry.beforeJson).filter(
                     ([key]) => deletedByEntry || key !== 'deletedAt',

@@ -62,38 +62,21 @@ import {
 import { t } from '@cupula/i18n';
 import { API_PREFIX, apiRequest, isApiError, type ApiError } from './client.ts';
 
-/**
- * Cliente de Finanças (contrato da fase 5, seções 2.1 a 2.9, 5 e 6).
- *
- * Dinheiro é inteiro em centavos (2.1): o cliente não converte nem arredonda nada — texto vira
- * centavos no domínio (`parseBrl`), e o que chega aqui é sempre `integer`. Nenhum campo
- * calculado (saldo, dívida, estado de fatura, progresso de orçamento) é enviado: a escrita é a
- * do contrato e o cálculo volta pronto na resposta.
- *
- * Conta, lançamento e recorrência têm `baseRevision`; o `409` vira `FinanceConflictError`, no
- * mesmo formato do conflito de hábito (`HabitConflictError`), para a tela oferecer "manter a
- * minha" ou "usar a do servidor". A importação é multipart e vive em `finance-import.ts`.
- */
-
 const encode = encodeURIComponent;
 
-/** Tamanho de página da lista de lançamentos; o teto do servidor é 100. */
 export const FINANCE_TRANSACTION_PAGE_SIZE = 50;
 
-/** Recurso que sobe `revision` a cada alteração efetiva (2.2, 2.3 e 2.5). */
 export type FinanceConflictEntity =
   'finance_account' | 'finance_transaction' | 'finance_recurrence';
 
 export interface FinanceConflictOptions {
   readonly entity: FinanceConflictEntity;
   readonly entityId: string;
-  /** Revisão atual no servidor; é a `baseRevision` de um novo envio "manter a minha". */
   readonly currentRevision: number;
   readonly updatedAt: number;
   readonly cause: ApiError;
 }
 
-/** `409` de revisão otimista de conta, lançamento ou recorrência (mesmo formato dos hábitos). */
 export class FinanceConflictError extends Error {
   readonly entity: FinanceConflictEntity;
   readonly entityId: string;
@@ -116,7 +99,6 @@ export function isFinanceConflict(error: unknown): error is FinanceConflictError
   return error instanceof FinanceConflictError;
 }
 
-/** Traduz o `409` de revisão; qualquer outro erro volta como veio. */
 function financeConflict(
   entity: FinanceConflictEntity,
   id: string,
@@ -134,7 +116,6 @@ function financeConflict(
   });
 }
 
-/** Toda escrita com `baseRevision` mapeia o `409`, como as de hábito e de rotina. */
 async function writeFinance<T>(
   entity: FinanceConflictEntity,
   id: string,
@@ -148,11 +129,6 @@ async function writeFinance<T>(
   }
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Consultas (seção 5)
- * ---------------------------------------------------------------------------------------------- */
-
-/** `GET /finance/accounts`: lista curta, com as arquivadas quando pedidas (2.2). */
 export const listFinanceAccounts = (
   includeArchived = false,
   signal?: AbortSignal,
@@ -171,7 +147,6 @@ export const getFinanceAccount = (id: string, signal?: AbortSignal): Promise<Fin
     ...(signal ? { signal } : {}),
   });
 
-/** `GET /finance/categories`: a árvore de um nível, na ordem manual (2.3). */
 export const listFinanceCategories = (signal?: AbortSignal): Promise<FinanceCategoryList> =>
   apiRequest({
     path: '/finance/categories',
@@ -179,7 +154,6 @@ export const listFinanceCategories = (signal?: AbortSignal): Promise<FinanceCate
     ...(signal ? { signal } : {}),
   });
 
-/** Filtros da lista e da exportação CSV (5 e 2.9). */
 export interface FinanceTransactionFilters {
   readonly from: string;
   readonly to: string;
@@ -209,7 +183,6 @@ function transactionQuery(filters: FinanceTransactionFilters): Record<string, st
   };
 }
 
-/** `GET /finance/transactions`: página por cursor, com os filtros do contrato (5). */
 export const listFinanceTransactions = (
   query: FinanceTransactionListRequest,
   signal?: AbortSignal,
@@ -235,11 +208,6 @@ export const getFinanceTransaction = (
     ...(signal ? { signal } : {}),
   });
 
-/**
- * `GET /finance/transactions/export.csv`: o mesmo filtro da lista, no endereço que o
- * navegador baixa com `Content-Disposition: attachment` (6.5). O servidor gera o arquivo;
- * o cliente só monta a URL.
- */
 export function financeTransactionsExportUrl(filters: FinanceTransactionFilters): string {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(transactionQuery(filters))) {
@@ -249,7 +217,6 @@ export function financeTransactionsExportUrl(filters: FinanceTransactionFilters)
   return `${API_PREFIX}/finance/transactions/export.csv${search ? `?${search}` : ''}`;
 }
 
-/** `GET /finance/cards/:id/statements?from=&to=`: até 24 faturas (2.4). */
 export const listCardStatements = (
   cardId: string,
   from: string,
@@ -263,7 +230,6 @@ export const listCardStatements = (
     ...(signal ? { signal } : {}),
   });
 
-/** `GET /finance/cards/:id/statements/:month`: a fatura com os itens (2.4). */
 export const getCardStatement = (
   cardId: string,
   month: string,
@@ -292,7 +258,6 @@ export const getFinanceRecurrence = (
     ...(signal ? { signal } : {}),
   });
 
-/** `GET /finance/subscriptions`: próxima cobrança, custo mensal e anual (2.5). */
 export const listFinanceSubscriptions = (signal?: AbortSignal): Promise<FinanceSubscriptions> =>
   apiRequest({
     path: '/finance/subscriptions',
@@ -300,7 +265,6 @@ export const listFinanceSubscriptions = (signal?: AbortSignal): Promise<FinanceS
     ...(signal ? { signal } : {}),
   });
 
-/** `GET /finance/budgets/:month`: orçado, gasto e progresso por categoria (2.6). */
 export const getFinanceBudget = (
   month: string,
   signal?: AbortSignal,
@@ -310,10 +274,6 @@ export const getFinanceBudget = (
     schema: financeBudgetMonthSchema,
     ...(signal ? { signal } : {}),
   });
-
-/* ------------------------------------------------------------------------------------------------
- * Painéis (seção 2.8)
- * ---------------------------------------------------------------------------------------------- */
 
 export const getCategoriesReport = (
   month: string,
@@ -326,7 +286,6 @@ export const getCategoriesReport = (
     ...(signal ? { signal } : {}),
   });
 
-/** Receita × despesa dos últimos `months` meses (1 a 12). */
 export const getIncomeExpenseReport = (
   months = 12,
   signal?: AbortSignal,
@@ -338,7 +297,6 @@ export const getIncomeExpenseReport = (
     ...(signal ? { signal } : {}),
   });
 
-/** Patrimônio líquido no fim de cada mês, até 60 meses (6.4). */
 export const getNetWorthReport = (
   from: string,
   to: string,
@@ -351,7 +309,6 @@ export const getNetWorthReport = (
     ...(signal ? { signal } : {}),
   });
 
-/** Projeção do mês; sem `month`, o servidor usa o mês corrente (2.8). */
 export const getMonthProjection = (
   month?: string,
   signal?: AbortSignal,
@@ -363,7 +320,6 @@ export const getMonthProjection = (
     ...(signal ? { signal } : {}),
   });
 
-/** Maiores despesas do período, até 10 (2.8). */
 export const getTopExpensesReport = (
   from: string,
   to: string,
@@ -377,7 +333,6 @@ export const getTopExpensesReport = (
     ...(signal ? { signal } : {}),
   });
 
-/** Fluxo de caixa futuro; sem os dias, o servidor usa a janela de 90 (2.8). */
 export const getCashFlowReport = (
   from?: string,
   to?: string,
@@ -390,7 +345,6 @@ export const getCashFlowReport = (
     ...(signal ? { signal } : {}),
   });
 
-/** `GET /finance/overview?month=`: a visão geral da tela em uma chamada (7.1). */
 export const getFinanceOverview = (
   month?: string,
   signal?: AbortSignal,
@@ -401,10 +355,6 @@ export const getFinanceOverview = (
     schema: financeOverviewSchema,
     ...(signal ? { signal } : {}),
   });
-
-/* ------------------------------------------------------------------------------------------------
- * Contas e categorias (2.2 e 2.3)
- * ---------------------------------------------------------------------------------------------- */
 
 export const createFinanceAccount = (input: FinanceAccountCreateInput): Promise<FinanceAccount> =>
   apiRequest({
@@ -441,7 +391,6 @@ export const unarchiveFinanceAccount = (id: string): Promise<FinanceAccount> =>
     schema: financeAccountSchema,
   });
 
-/** "Atualizar saldo" do investimento: a diferença vira ajuste (2.2). */
 export const adjustFinanceAccount = (
   id: string,
   input: FinanceAccountAdjustInput,
@@ -491,7 +440,6 @@ export const updateFinanceCategory = (
     schema: financeCategorySchema,
   });
 
-/** Apagar categoria com lançamentos exige a categoria que os recebe (2.3). */
 export const deleteFinanceCategory = (id: string, moveTo?: string): Promise<{ ok: true }> =>
   apiRequest({
     method: 'DELETE',
@@ -510,10 +458,6 @@ export const reorderFinanceCategories = (
     schema: financeCategoryListSchema,
   });
 
-/* ------------------------------------------------------------------------------------------------
- * Lançamentos (2.3 e 2.4)
- * ---------------------------------------------------------------------------------------------- */
-
 export const createFinanceTransaction = (
   input: FinanceTransactionCreateInput,
 ): Promise<FinanceTransaction> =>
@@ -524,7 +468,6 @@ export const createFinanceTransaction = (
     schema: financeTransactionSchema,
   });
 
-/** `scope` só vale para parcela; o servidor responde o lançamento atualizado. */
 export const updateFinanceTransaction = (
   id: string,
   input: FinanceTransactionUpdateInput,
@@ -551,7 +494,6 @@ export const deleteFinanceTransaction = (
     schema: financeDeleteResultSchema,
   });
 
-/** `POST …/clear`: previsto vira efetivado, com valor corrigido se a conta variou (4.3). */
 export const clearFinanceTransaction = (
   id: string,
   input: FinanceTransactionClearInput = {},
@@ -563,7 +505,6 @@ export const clearFinanceTransaction = (
     schema: financeTransactionSchema,
   });
 
-/** `POST …/statements/:month/pay`: transferência da conta pagadora para o cartão (2.4). */
 export const payFinanceStatement = (
   cardId: string,
   month: string,
@@ -575,10 +516,6 @@ export const payFinanceStatement = (
     body: input,
     schema: financeStatementPaymentResultSchema,
   });
-
-/* ------------------------------------------------------------------------------------------------
- * Recorrências e assinaturas (2.5)
- * ---------------------------------------------------------------------------------------------- */
 
 export const createFinanceRecurrence = (
   input: FinanceRecurrenceCreateInput,
@@ -617,7 +554,6 @@ export const resumeFinanceRecurrence = (id: string): Promise<FinanceRecurrence> 
     schema: financeRecurrenceSchema,
   });
 
-/** Pular uma ocorrência grava a exceção e não materializa o dia (2.5). */
 export const skipFinanceRecurrence = (
   id: string,
   input: FinanceRecurrenceSkipInput,
@@ -636,11 +572,6 @@ export const deleteFinanceRecurrence = (id: string): Promise<{ ok: true }> =>
     schema: financeDeleteResultSchema,
   });
 
-/* ------------------------------------------------------------------------------------------------
- * Orçamento (2.6)
- * ---------------------------------------------------------------------------------------------- */
-
-/** `PUT /finance/budgets/default/:categoryId`: valor que vale de `startMonth` em diante. */
 export const setFinanceBudgetDefault = (
   categoryId: string,
   input: FinanceBudgetDefaultInput,
@@ -652,7 +583,6 @@ export const setFinanceBudgetDefault = (
     schema: financeBudgetMonthSchema,
   });
 
-/** `PUT /finance/budgets/:month/:categoryId`: ajuste do mês; `null` remove o ajuste (2.6). */
 export const setFinanceBudgetMonth = (
   month: string,
   categoryId: string,

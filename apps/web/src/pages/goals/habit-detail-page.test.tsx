@@ -6,18 +6,6 @@ import { AppProviders } from '../../app.tsx';
 import { FakeApi } from '../../test/fake-api.ts';
 import { HabitDetailPage } from './habit-detail-page.tsx';
 
-/*
- * Detalhe do hábito (contrato da fase 4, seções 4.1, 5.1, 7.2 e 7.5).
- *
- * O que este teste protege: o calendário de calor navegável por setas com o valor anunciado,
- * a sequência e o recorde, as taxas por semana/mês/ano, a listagem de metas ligadas e o
- * registro retroativo — que aceita dia passado e **recusa** dia futuro antes de chamar a API.
- *
- * O relógio é fixado no mesmo instante do fake (`2026-11-13 15:00 UTC`): as telas de hábito
- * resolvem o "hoje" no fuso do usuário (REV-4-20), então sem isso o dia padrão do registro
- * retroativo andaria com a data real.
- */
-
 const DAY = '2026-11-13';
 const FAKE_NOW = Date.UTC(2026, 10, 13, 15, 0);
 
@@ -55,7 +43,6 @@ describe('detalhe do hábito: calor', () => {
 
     const { container } = renderDetail(api, agua.id);
 
-    // O calor espera a estatística: o rótulo do dia com valor só existe depois dela.
     const withValue = await waitFor(() => {
       const cell = container.querySelector<SVGRectElement>('rect[aria-label*="2 de 3 L"]');
       expect(cell).not.toBeNull();
@@ -99,14 +86,12 @@ describe('detalhe do hábito: calor', () => {
     await waitFor(() => {
       expect(statsCalls()).toHaveLength(2);
     });
-    // Uma chamada principal (calor, sequência e taxas) e uma do balde do gráfico.
     expect(
       statsCalls()
         .map((call) => call.query.get('bucket'))
         .sort(),
     ).toEqual(['day', 'week']);
 
-    // Trocar o balde refaz só a chamada do gráfico: o calor e a sequência não são relidos.
     await user.selectOptions(screen.getByLabelText('Agrupar por'), 'month');
     await waitFor(() => {
       expect(statsCalls().filter((call) => call.query.get('bucket') === 'month')).toHaveLength(1);
@@ -138,13 +123,11 @@ describe('detalhe do hábito: calor', () => {
   });
 
   it('usa as taxas do servidor: em hábito semanal a semana conta pela meta (2.5)', async () => {
-    // Sábado no fuso do usuário: a semana de 08/11 a 14/11 está inteira.
     const saturday = Date.UTC(2026, 10, 14, 15, 0);
     vi.mocked(Date.now).mockReturnValue(saturday);
     const api = new FakeApi();
     api.now = saturday;
     api.install();
-    // Meta de 4 dias por semana, 3 cumpridos nesta semana e nenhum na anterior.
     const ler = api.addHabit('Ler', {
       kind: 'check',
       frequency: 'weekly',
@@ -158,7 +141,6 @@ describe('detalhe do hábito: calor', () => {
     renderDetail(api, ler.id);
 
     expect(await screen.findByText('Sequência atual')).toBeInTheDocument();
-    // Somar os pontos diários da série daria 0 de 0; a taxa correta vem do servidor (3 de 4).
     expect(await screen.findByText('75%')).toBeInTheDocument();
     expect(screen.getByText('3 de 4')).toBeInTheDocument();
   });

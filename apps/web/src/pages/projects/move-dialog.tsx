@@ -5,19 +5,10 @@ import { ArrowRight } from 'lucide-react';
 import { kindLabel } from './project-format.ts';
 import { useMoveProject } from './project-move.ts';
 
-/**
- * "Mover para…" do card (contrato da fase 6, seções 7.2 e 7.10).
- *
- * É o caminho de teclado e de leitor de tela para mudar o status, sem depender de arrastar:
- * o diálogo prende o foco, lista os status permitidos e anuncia o resultado no `aria-live` da
- * tela. O tipo do status vai junto do nome para a pessoa saber o efeito da mudança.
- */
-
 export interface MoveProjectDialogProps {
   readonly project: ProjectCard | null;
   readonly statuses: readonly ProjectStatus[];
   readonly onOpenChange: (open: boolean) => void;
-  /** Entram só estes tipos; o arquivo usa para reabrir sem voltar ao cancelado. */
   readonly allowedKinds?: readonly ProjectStatus['kind'][];
   readonly title?: string;
   readonly description?: string;

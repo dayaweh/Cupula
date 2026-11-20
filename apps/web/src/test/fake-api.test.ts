@@ -26,17 +26,6 @@
 import { describe, expect, it } from 'vitest';
 import { FakeApi } from './fake-api.ts';
 
-/*
- * Fidelidade do duplo de testes ao servidor (REV-2-06, contrato da fase 2, seções 2.8, 2.10
- * e 5.2).
- *
- * O duplo existia aceitando o que o servidor recusa — `pageId`, `reminderMinutes`,
- * `calendarId` e `rrule` em `scope=this` — e não subia a revisão da série na escrita da
- * exceção. Foi assim que o REV-2-01 (a edição "só este" sempre `400`) passou pelos testes de
- * tela. Estes casos comparam o duplo com o que `packages/domain` e `apps/server` fazem:
- * `apps/server/src/routes/events.test.ts` ("só este" grava a exceção e devolve `revision: 2`).
- */
-
 const HOUR = 3_600_000;
 
 function request(method: string, path: string, body?: unknown): Promise<Response> {
@@ -81,7 +70,6 @@ describe('fake-api: escopo "só este" como o servidor (REV-2-06)', () => {
     expect(response.status).toBe(400);
     const body = (await response.json()) as { error: { message: string } };
     expect(body.error.message).toBe('Este campo é da série; altere com o escopo "todos".');
-    // Nada foi gravado: a exceção não nasce e a revisão não sobe.
     expect(api.eventExceptions).toEqual([]);
     expect(api.events[0]?.revision).toBe(1);
   });
@@ -99,7 +87,6 @@ describe('fake-api: escopo "só este" como o servidor (REV-2-06)', () => {
     });
 
     expect(response.status).toBe(200);
-    // O servidor devolve `revision: 2` (bumpRevision em writeOccurrenceThis).
     expect(await response.json()).toEqual({ eventId: event.id, revision: 2, split: null });
     expect(api.eventExceptions[0]).toMatchObject({ recurrenceAt: start, title: 'Só esta' });
     expect(api.events[0]?.revision).toBe(2);
@@ -150,19 +137,12 @@ describe('fake-api: primeiro uso como o servidor (REV-2-02)', () => {
     expect(body.items).toHaveLength(1);
     expect(body.items[0]).toMatchObject({ name: 'Pessoal', isDefault: true, palette: 'blue' });
 
-    // Idempotente: a segunda leitura de `ensureDefault` não cria outro "Pessoal".
     const again = (await (await request('GET', '/calendars')).json()) as { items: unknown[] };
     expect(again.items).toHaveLength(1);
     expect(api.calendars).toHaveLength(1);
   });
 });
 
-/**
- * O duplo do Google precisa devolver o mesmo número do servidor (REV-3-17):
- * `readOnly` conta `accessRole !== 'owner'` (2.1) e a desconexão conta/apaga só os eventos
- * importados vivos dos calendários-espelho (2.11). Antes, a tela era testada contra "sempre 0
- * eventos" e "só reader é somente leitura".
- */
 describe('fake-api: Google como o servidor (REV-3-17)', () => {
   it('readOnly conta writer e writerWithoutPrivateAccess, como o servidor', () => {
     const api = new FakeApi();
@@ -187,7 +167,6 @@ describe('fake-api: Google como o servidor (REV-3-17)', () => {
     });
     api.addEvent({ calendarId: mirror.id, title: 'Outro importado', origin: 'google' });
     const localEvent = api.addEvent({ calendarId: local.id, title: 'Local' });
-    // Um importado já excluído logicamente não entra na contagem (REV-3-19 no domínio).
     const tombstone = api.events.find(
       (item) => item.id !== imported.id && item.origin === 'google',
     );
@@ -221,7 +200,6 @@ describe('fake-api: Google como o servidor (REV-3-17)', () => {
     expect(api.events.find((item) => item.id === imported.id)?.deletedAt).toBe(api.now);
     expect(api.events.find((item) => item.id === localEvent.id)?.deletedAt).toBeNull();
 
-    // O feed não devolve o importado apagado; o local continua.
     const from = 0;
     const to = api.now + 86_400_000;
     const events = (await (await request('GET', `/events?from=${from}&to=${to}`)).json()) as {
@@ -230,12 +208,6 @@ describe('fake-api: Google como o servidor (REV-3-17)', () => {
     expect(events.items.map((item) => item.id)).toEqual([localEvent.id]);
   });
 });
-
-/*
- * Fase 4: hábitos, metas e Roda da Vida (contrato 5.1 a 5.3). O fake não implementa a regra
- * de sequência nem a projeção do domínio; devolve valores determinísticos coerentes com os
- * schemas de saída, para as telas da D3–D5 serem construídas contra ele.
- */
 
 interface HabitTodayBody {
   day: string;
@@ -350,12 +322,10 @@ describe('fake-api: hábitos (fase 4, seção 5.1)', () => {
     expect(body.error.details.currentRevision).toBe(2);
 
     await request('POST', `/habits/${habit.id}/archive`);
-    // O dia do arquivamento ainda é agendado, como no serviço (2.4 e REV-4-13).
     const sameDay = (await (
       await request('GET', '/habits/today?day=2026-11-13')
     ).json()) as HabitTodayBody;
     expect(sameDay.items.map((item) => item.habitId)).toEqual([habit.id]);
-    // Do dia seguinte em diante, não.
     api.now = Date.UTC(2026, 10, 14, 15, 0);
     const nextDay = (await (
       await request('GET', '/habits/today?day=2026-11-14')
@@ -459,7 +429,6 @@ describe('fake-api: metas (fase 4, seção 5.2)', () => {
     const api = new FakeApi().install();
     const goal = api.addGoal('Reforma', { kind: 'milestones' });
     const first = await request('POST', `/goals/${goal.id}/milestones`, { title: 'Cozinha' });
-    // O servidor responde 200 com o detalhe da meta, não o marco isolado (5.2).
     expect(first.status).toBe(200);
     const firstBody = (await first.json()) as GoalDetailBody;
     expect(firstBody.milestones.map((item) => item.title)).toEqual(['Cozinha']);
@@ -544,7 +513,6 @@ describe('fake-api: Roda da Vida (fase 4, seção 5.3)', () => {
     const listed = (await (await request('GET', '/life-wheel?from=2026-01&to=2026-11')).json()) as {
       items: { month: string; scores: unknown[] }[];
     };
-    // O serviço devolve todos os meses do intervalo; o vazio significa "não avaliado".
     expect(listed.items).toHaveLength(11);
     expect(listed.items[0]).toEqual({ month: '2026-01', scores: [] });
     expect(listed.items.at(-1)?.month).toBe('2026-11');
@@ -554,10 +522,6 @@ describe('fake-api: Roda da Vida (fase 4, seção 5.3)', () => {
     expect((await request('GET', '/life-wheel?from=2026-11&to=2026-10')).status).toBe(400);
   });
 });
-
-/* ------------------------------------------------------------------------------------------------
- * Fase 4: hábitos no feed e desfazer da exclusão (contratos 2.8, 3.4 e I1/I8)
- * ---------------------------------------------------------------------------------------------- */
 
 describe('fake-api: hábito no feed da agenda (fase 4, 2.8)', () => {
   const FROM = Date.UTC(2026, 10, 13);
@@ -589,13 +553,11 @@ describe('fake-api: hábito no feed da agenda (fase 4, 2.8)', () => {
       unit: 'ml',
       done: true,
     });
-    // Dia seguinte sem registro: valor zero e não cumprido.
     expect(items[1]?.meta).toMatchObject({ value: 0, done: false });
   });
 
   it('respeita dias da semana, início e arquivamento', async () => {
     const api = new FakeApi().install();
-    // 13/11/2026 é sexta-feira: um hábito só de segunda não aparece no fim de semana.
     const monday = api.addHabit('Corrida', {
       kind: 'check',
       frequency: 'weekdays',
@@ -613,7 +575,6 @@ describe('fake-api: hábito no feed da agenda (fase 4, 2.8)', () => {
     const habits = body.items.filter((item) => item.kind === 'habit');
 
     expect(habits.some((item) => item.id === monday.id)).toBe(false);
-    // O dia do arquivamento ainda conta; do dia seguinte em diante, não (2.4).
     expect(habits.filter((item) => item.id === archived.id)).toHaveLength(1);
   });
 });
@@ -649,10 +610,6 @@ describe('fake-api: desfazer a exclusão do hábito (fase 4, I8)', () => {
     expect(listBody.items.map((item) => item.id)).toEqual([habit.id]);
   });
 });
-
-/* ------------------------------------------------------------------------------------------------
- * Fase 4: o fake alinhado ao servidor (REV-4-13)
- * ---------------------------------------------------------------------------------------------- */
 
 describe('fake-api: desfazer da meta e dos itens dela (fase 4, I8)', () => {
   function entryOf(
@@ -700,7 +657,6 @@ describe('fake-api: desfazer da meta e dos itens dela (fase 4, I8)', () => {
     const goal = api.addGoal('Reforma', { kind: 'milestones' });
     const numeric = api.addGoal('Páginas', { startValue: 0, targetValue: 600 });
 
-    // Check-in criado: desfazer apaga o registro.
     await request('POST', `/goals/${numeric.id}/checkins`, { day: '2026-11-13', value: 10 });
     const checkinEntry = (await page()).items.find(
       (item) => item.action === 'create' && item.entityType === 'goal_checkin',
@@ -709,7 +665,6 @@ describe('fake-api: desfazer da meta e dos itens dela (fase 4, I8)', () => {
     await request('POST', `/activity/${checkinEntry.id}/undo`);
     expect(api.goalCheckins[0]?.deletedAt).not.toBeNull();
 
-    // Marco criado: desfazer apaga; marco alterado: desfazer devolve o título anterior.
     const created = await request('POST', `/goals/${goal.id}/milestones`, { title: 'Piso' });
     const createdBody = (await created.json()) as GoalDetailBody;
     if (createdBody.milestones[0] === undefined) throw new Error('Sem marco criado.');
@@ -739,7 +694,6 @@ describe('fake-api: desfazer da meta e dos itens dela (fase 4, I8)', () => {
     await request('POST', `/activity/${updateEntry.id}/undo`);
     expect(api.goalMilestones.find((item) => item.id === milestoneId)?.title).toBe('Telhado');
 
-    // Marco excluído: desfazer o traz de volta.
     await request('DELETE', `/goals/${goal.id}/milestones/${milestoneId}`);
     const deleteEntry = (await page()).items.find(
       (item) =>
@@ -760,7 +714,6 @@ describe('fake-api: estatística e meta alinhadas ao serviço (REV-4-13)', () =>
       kind: 'check',
       startDay: '2022-01-01',
     });
-    // 200 dias seguidos há mais de três anos.
     for (let index = 0; index < 200; index += 1) {
       const day = new Date(Date.UTC(2022, 0, 1 + index)).toISOString().slice(0, 10);
       api.addHabitLog(habit.id, day, 1);
@@ -775,7 +728,6 @@ describe('fake-api: estatística e meta alinhadas ao serviço (REV-4-13)', () =>
   it('o valor atual manual é o último por dia, não o último criado', async () => {
     const api = new FakeApi().install();
     const goal = api.addGoal('Páginas', { startValue: 0, targetValue: 600 });
-    // Criado depois, mas de um dia anterior: não pode valer mais que o do dia 13.
     api.addGoalCheckin(goal.id, '2026-11-13', 50);
     api.addGoalCheckin(goal.id, '2026-11-10', 500);
 
@@ -785,7 +737,6 @@ describe('fake-api: estatística e meta alinhadas ao serviço (REV-4-13)', () =>
 
   it('a taxa semanal usa a meta proporcional da semana', async () => {
     const api = new FakeApi().install();
-    // Semana completa (domingo a sábado) para a meta não ser proporcional a dias cobertos.
     api.now = Date.UTC(2026, 10, 15, 15, 0);
     const habit = api.addHabit('Corrida', {
       kind: 'check',
@@ -793,7 +744,6 @@ describe('fake-api: estatística e meta alinhadas ao serviço (REV-4-13)', () =>
       timesPerWeek: 4,
       startDay: '2026-11-08',
     });
-    // Três dias cumpridos de quatro pedidos na semana 08–14/11.
     for (const day of ['2026-11-09', '2026-11-10', '2026-11-11']) {
       api.addHabitLog(habit.id, day, 1);
     }
@@ -808,7 +758,6 @@ describe('fake-api: estatística e meta alinhadas ao serviço (REV-4-13)', () =>
 
   it('as taxas de semana, mês e ano correntes saem do fake (2.5 e 5.1)', async () => {
     const api = new FakeApi().install();
-    // Sábado 14/11 no fuso do usuário: a semana de 08 a 14 está inteira.
     api.now = Date.UTC(2026, 10, 14, 15, 0);
     const habit = api.addHabit('Corrida', { kind: 'check', startDay: '2026-11-01' });
     for (const day of ['2026-11-09', '2026-11-10', '2026-11-11']) {
@@ -818,7 +767,6 @@ describe('fake-api: estatística e meta alinhadas ao serviço (REV-4-13)', () =>
     const stats = (await (
       await request('GET', `/habits/${habit.id}/stats?from=2026-11-01&to=2026-11-14&bucket=day`)
     ).json()) as HabitStatsBody;
-    // A tela não soma nada: semana e mês correntes já vêm calculados.
     expect(stats.rates.week).toMatchObject({ from: '2026-11-08', done: 3, scheduled: 7 });
     expect(stats.rates.month).toMatchObject({ from: '2026-11-01', done: 3, scheduled: 14 });
     expect(stats.rates.year).toMatchObject({ from: '2026-01-01', done: 3, scheduled: 14 });
@@ -844,12 +792,6 @@ describe('fake-api: estatística e meta alinhadas ao serviço (REV-4-13)', () =>
     expect(checkinBody.progress.currentValue).toBe(120);
   });
 });
-
-/*
- * Finanças no fake (fase 5, D1): o saldo, a fatura, o orçamento, o feed e a meta precisam ser
- * coerentes, porque as telas D2–D5 vão ser feitas contra ele. Os casos abaixo repetem as
- * regras 2.2, 2.4, 2.6, I1 e I3.
- */
 
 interface FinanceAccountBody {
   id: string;
@@ -1156,7 +1098,6 @@ describe('fake-api: importação de extrato (fase 5, 2.9)', () => {
     } as const;
     record.csvMapping = saved;
 
-    // Sem `mapping` no envio, vale o salvo na conta — e a prévia diz qual foi aplicado.
     const form = new FormData();
     form.set('accountId', account.id);
     form.set('format', 'csv');
@@ -1178,7 +1119,6 @@ describe('fake-api: importação de extrato (fase 5, 2.9)', () => {
     };
     expect(preview.mapping).toEqual(saved);
 
-    // O OFX não tem colunas: o campo vem nulo, nunca ausente.
     const ofxForm = new FormData();
     ofxForm.set('accountId', account.id);
     ofxForm.set('format', 'ofx');
@@ -1210,18 +1150,10 @@ describe('fake-api: importação de extrato (fase 5, 2.9)', () => {
   });
 });
 
-/*
- * Fase 5, tarefa W: o contrato de saída mudou depois das telas (orçamento com `defaultCents`
- * e `monthCents`, fatura da visão geral com o cartão dono). O duplo precisa continuar
- * respondendo exatamente o que os schemas de `@cupula/contracts` aceitam em **toda** rota de
- * Finanças — é o que permite as telas (que validam a resposta) serem testadas contra ele.
- */
-
 interface SchemaLike {
   parse: (value: unknown) => unknown;
 }
 
-/** Confere o corpo da resposta pelo schema de saída do contrato e devolve o corpo lido. */
 async function expectSchema(response: Response, schema: unknown): Promise<unknown> {
   expect(response.status).toBeLessThan(300);
   const body: unknown = await response.json();
@@ -1229,7 +1161,6 @@ async function expectSchema(response: Response, schema: unknown): Promise<unknow
   return body;
 }
 
-/** Cenário com todas as entidades de Finanças que as rotas de saída devolvem. */
 function financeScenario(): {
   api: FakeApi;
   checking: { id: string };
@@ -1624,7 +1555,6 @@ describe('fake-api: orçamento com padrão e ajuste do mês (fase 5, 2.6)', () =
       monthCents: null,
     });
 
-    // Categoria sem orçamento não entra na lista, mesmo com gasto (como o `budgetMonth`).
     const other = api.addFinanceCategory('Transporte', 'expense');
     api.addFinanceTransaction('Ônibus', {
       accountId: account.id,
@@ -1667,15 +1597,12 @@ describe('fake-api: total do orçamento com mãe e filha (fase 5, 2.6)', () => {
     const byId = new Map(body.items.map((item) => [item.categoryId, item]));
     expect(byId.get(home.id)).toMatchObject({ budgetCents: 100_000, spentCents: 20_000 });
     expect(byId.get(market.id)).toMatchObject({ budgetCents: 30_000, spentCents: 20_000 });
-    // A mãe já leva o gasto da filha: somar as duas linhas contaria 200 de gasto e diria
-    // que o orçamento do mês é 1.300, quando a pessoa definiu 1.000 para a árvore.
     expect(body.totalBudgetCents).toBe(100_000);
     expect(body.totalSpentCents).toBe(20_000);
   });
 });
 
 describe('fake-api: recorrência financeira no último dia do mês (fase 5, 2.5)', () => {
-  /** Próximas ocorrências que o fake publica na recorrência, com o relógio em `now`. */
   async function nextOccurrences(api: FakeApi, recurrenceId: string): Promise<string[]> {
     const response = await request('GET', `/finance/recurrences/${recurrenceId}`);
     return ((await response.json()) as { nextOccurrences: string[] }).nextOccurrences;
@@ -1756,14 +1683,12 @@ describe('fake-api: fatura da visão geral com o cartão dono (fase 5, 7.1)', ()
       accountName: 'Visa',
       totalCents: 10_000,
     });
-    // O vencimento de fatura não vira "próximo vencimento": a visão geral tem a seção dele.
     expect(body.upcomingBills.map((bill) => bill.description)).not.toContain('Fatura Visa');
   });
 
   it('a fatura do mês atual aparece zerada; a seguinte, só se tiver movimento', async () => {
     const api = new FakeApi().install();
     const card = api.addFinanceAccount('Visa', 'credit_card', { closingDay: 3, dueDay: 10 });
-    // Compra que cai na fatura de dezembro (depois do fechamento de novembro).
     api.addFinanceTransaction('Mercado', {
       accountId: card.id,
       kind: 'expense',
@@ -1815,7 +1740,6 @@ describe('fake-api: exportação CSV como o servidor (fase 5, 2.9)', () => {
     );
     expect(filtered.status).toBe(200);
     expect(filtered.headers.get('Content-Disposition')).toContain('attachment');
-    // BOM UTF-8 nos primeiros bytes (o `text()` do `Response` descarta o BOM na decodificação).
     const bytes = new Uint8Array(await filtered.clone().arrayBuffer());
     expect([bytes[0], bytes[1], bytes[2]]).toEqual([0xef, 0xbb, 0xbf]);
     const filteredText = await filtered.text();
@@ -1829,7 +1753,6 @@ describe('fake-api: exportação CSV como o servidor (fase 5, 2.9)', () => {
       '/finance/transactions/export.csv?from=2026-11-01&to=2026-11-30',
     );
     const text = await all.text();
-    // Valor com milhar e vírgula, sem R$; célula que abre fórmula ganha o apóstrofo.
     expect(text).toContain(';12.345,67;');
     expect(text).toContain(`"'=HYPERLINK(""http://x"")"`);
     expect(text).toContain("'@import");
@@ -1919,20 +1842,13 @@ describe('fake-api: desfazer da recorrência (fase 5, I8)', () => {
   });
 });
 
-/*
- * Fidelidade ao servidor nos três pontos em que o duplo divergia (REV-5-16 a 18):
- * estado da fatura (ordem de prioridade), parcelas (mesmo dia e uma fatura por mês) e o
- * patrimônio histórico da conta arquivada (só sai do dia seguinte ao arquivamento).
- */
 describe('fake-api: fatura e patrimônio como o servidor (REV-5-16 a 18)', () => {
-  /** Muda o relógio do fake e lê o estado da fatura pedida. */
   async function stateAt(
     api: FakeApi,
     cardId: string,
     statementMonth: string,
     day: string,
   ): Promise<string> {
-    // 15:00 UTC é 12:00 em São Paulo: o dia local é o mesmo em qualquer fuso do produto.
     api.now = Date.parse(`${day}T15:00:00Z`);
     const response = await request('GET', `/finance/cards/${cardId}/statements/${statementMonth}`);
     return ((await response.json()) as FinanceStatementBody).state;
@@ -1959,24 +1875,18 @@ describe('fake-api: fatura e patrimônio como o servidor (REV-5-16 a 18)', () =>
       });
     };
 
-    // Fatura de dezembro: fecha 03/12, vence 10/12.
     expect(await stateAt(api, card.id, '2026-12', '2026-12-01')).toBe('open');
-    // No dia do fechamento o servidor ainda diz `open` (só o dia seguinte fecha).
     expect(await stateAt(api, card.id, '2026-12', '2026-12-03')).toBe('open');
     expect(await stateAt(api, card.id, '2026-12', '2026-12-04')).toBe('closed');
     expect(await stateAt(api, card.id, '2026-12', '2026-12-11')).toBe('overdue');
 
-    // Pagamento parcial antes do fechamento já é `partial`, não `open`.
     pay(5_000);
     expect(await stateAt(api, card.id, '2026-12', '2026-12-01')).toBe('partial');
-    // Parcial e vencida é `overdue` (o vencimento vence o parcial).
     expect(await stateAt(api, card.id, '2026-12', '2026-12-11')).toBe('overdue');
 
-    // Completando o pagamento, a fatura fica paga em qualquer dia.
     pay(5_000);
     expect(await stateAt(api, card.id, '2026-12', '2026-12-11')).toBe('paid');
 
-    // Fatura sem compras: aberta até o fechamento e fechada depois dele.
     expect(await stateAt(api, card.id, '2027-05', '2027-05-03')).toBe('open');
     expect(await stateAt(api, card.id, '2027-05', '2027-05-04')).toBe('closed');
   });
@@ -1995,7 +1905,6 @@ describe('fake-api: fatura e patrimônio como o servidor (REV-5-16 a 18)', () =>
       installmentCount: 3,
     });
     expect(notebook.status).toBe(201);
-    // Mover a compra de fatura é edição explícita: o mês pedido é o da primeira parcela.
     const course = await request('POST', '/finance/transactions', {
       kind: 'expense',
       day: '2026-11-05',
@@ -2046,7 +1955,6 @@ describe('fake-api: fatura e patrimônio como o servidor (REV-5-16 a 18)', () =>
     const report = (await response.json()) as {
       items: { month: string; balanceCents: number }[];
     };
-    // Agosto é antes do saldo inicial; setembro, outubro e novembro preservam o histórico.
     expect(report.items.map((item) => [item.month, item.balanceCents])).toEqual([
       ['2026-08', 0],
       ['2026-09', 100_000],

@@ -1,10 +1,3 @@
-/**
- * Projetos — o bloco de tempo concluído: arrastar a tarefa para a grade, criar o bloco e
- * concluí-la; o bloco fica e a Agenda diz, em texto e ícone, que a tarefa já foi feita.
- *
- * Prova o ciclo da 2.7 que a parte 2 deixou pronta; o bloco e a conclusão são os daquela
- * passada (mesmo cofre e mesmo run).
- */
 import { expect } from '@playwright/test';
 import { localDayInput } from '../lib.mjs';
 import { apiExpect, capture, ensureVault } from './common.mjs';

@@ -11,16 +11,6 @@ import {
 } from '../test-helpers.ts';
 import type { Signed } from '../test-helpers.ts';
 
-/**
- * Testes HTTP das cúpulas (contrato da fase 6, seções 2.1, 5.1 e 6.7).
- *
- * Cobre o que só a rota prova: a lista com a pessoal semeada na abertura do cofre, criar,
- * ler, renomear com revisão, apagar (recusando a pessoal e a cúpula com projeto) e a
- * leitura de membros com o dono. A matriz de papéis com usuário sintético é provada nos
- * serviços (B2); aqui a sessão do cofre é de um usuário só e as rotas de papel existem para
- * a importação/teste e para a fase de multiusuário (5.1).
- */
-
 afterEach(cleanup);
 
 async function createCupola(signed: Signed, name = 'Casa'): Promise<Record<string, unknown>> {
@@ -76,8 +66,6 @@ describe('cúpulas: lista, criação, leitura, renome e exclusão (5.1)', () => 
     expect(renamed.status).toBe(200);
     expect(await readJson(renamed)).toMatchObject({ name: 'Casa da praia', revision: 2 });
 
-    // A cúpula pessoal não é renomeada? Ela pode ser renomeada pelo dono; o que não pode é
-    // ser apagada (2.1). A recusa de exclusão vem no próximo teste.
     const deleted = await call(signed.app, `${API}/cupolas/${id}`, {
       method: 'DELETE',
       cookie: signed.cookie,

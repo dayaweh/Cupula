@@ -21,7 +21,6 @@ import { habitsKeys } from './habits-hooks.ts';
 import { goalsKeys } from './goals-hooks.ts';
 import { lifeWheelKeys } from './life-wheel-hooks.ts';
 
-/** Chaves de cache, uma por recurso. */
 export const queryKeys = {
   settings: ['settings'],
   activity: ['activity'],
@@ -37,18 +36,14 @@ export const queryKeys = {
 } as const satisfies Record<string, QueryKey>;
 
 const ACTIVITY_PAGE_SIZE = 30;
-/** Cursor da primeira página do log: nenhum. */
 const FIRST_PAGE: string | undefined = undefined;
 const NOTIFICATION_LIMIT = 30;
-/** Teto do contador do sino: acima disso mostra "99+". */
 export const UNREAD_LIMIT = 100;
 export const NOTIFICATION_POLL_MS = 60_000;
 
 function invalidate(client: QueryClient, keys: readonly QueryKey[]): Promise<unknown> {
   return Promise.all(keys.map((queryKey) => client.invalidateQueries({ queryKey })));
 }
-
-/* ---------- Preferências ---------- */
 
 export function useSettings() {
   return useQuery({ queryKey: queryKeys.settings, queryFn: api.getSettings });
@@ -65,8 +60,6 @@ export function usePatchSettings() {
   });
 }
 
-/* ---------- Atividades ---------- */
-
 export function useActivity() {
   return useInfiniteQuery({
     queryKey: queryKeys.activity,
@@ -80,12 +73,9 @@ export function useUndoActivity() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.undoActivity(id),
-    // Desfazer pode mexer em qualquer recurso: todas as listas são refeitas.
     onSuccess: () => client.invalidateQueries(),
   });
 }
-
-/* ---------- Tags ---------- */
 
 export function useTags() {
   return useQuery({ queryKey: queryKeys.tags, queryFn: api.listTags });
@@ -117,8 +107,6 @@ export function useDeleteTag() {
   });
 }
 
-/* ---------- Áreas da vida ---------- */
-
 export function useLifeAreas() {
   return useQuery({ queryKey: queryKeys.lifeAreas, queryFn: api.listLifeAreas });
 }
@@ -146,15 +134,11 @@ export function useDeleteLifeArea() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.deleteLifeArea(id),
-    // Apagar área não apaga hábito nem meta (I7): eles ficam "sem área". O cache deles
-    // precisa acompanhar na hora, senão o formulário reenvia o `lifeAreaId` antigo e recebe
-    // 404 (REV-4-10). A Roda também lê as áreas.
     onSuccess: () =>
       invalidate(client, [...lifeAreaKeys, habitsKeys.all, goalsKeys.all, lifeWheelKeys.all]),
   });
 }
 
-/** Grava a ordem inteira de uma vez: uma transação e uma entrada de atividade. */
 export function useReorderLifeAreas() {
   const client = useQueryClient();
   return useMutation({
@@ -163,10 +147,7 @@ export function useReorderLifeAreas() {
   });
 }
 
-/* ---------- Lembretes ---------- */
-
 export const REMINDER_PAGE_SIZE = 20;
-/** Só os que ainda pedem ação: concluídos e dispensados ficam fora do cartão. */
 export const OPEN_REMINDER_STATUSES = 'pending,fired';
 
 export function useReminders() {
@@ -210,12 +191,6 @@ export function useDeleteReminder() {
   });
 }
 
-/* ---------- Notificações ---------- */
-
-/**
- * Não lidas, para o contador do sino: refaz a cada 60 s e quando a janela volta ao foco.
- * Toda busca do contador é de fundo: não renova a sessão no servidor.
- */
 export function useUnreadNotifications() {
   return useQuery({
     queryKey: queryKeys.unreadNotifications,
@@ -227,7 +202,6 @@ export function useUnreadNotifications() {
   });
 }
 
-/** As mais recentes, lidas ou não, para a lista do popover. */
 export function useRecentNotifications(enabled: boolean) {
   return useQuery({
     queryKey: queryKeys.recentNotifications,
@@ -245,8 +219,6 @@ export function useMarkNotificationRead() {
   });
 }
 
-/* ---------- Busca ---------- */
-
 export function useSearch(query: string) {
   const q = query.trim();
   return useQuery({
@@ -256,8 +228,6 @@ export function useSearch(query: string) {
     placeholderData: keepPreviousData,
   });
 }
-
-/* ---------- Backup, exportação e sistema ---------- */
 
 export function useBackups() {
   return useQuery({ queryKey: queryKeys.backups, queryFn: api.listBackups });

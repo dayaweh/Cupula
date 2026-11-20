@@ -8,18 +8,8 @@ import {
   projectStatuses,
 } from './schema/index.ts';
 
-/** Nome da cúpula pessoal criada na migração `0013` e no `setup` (2.1). */
 export const PERSONAL_CUPOLA_NAME = 'Pessoal';
 
-/**
- * Semeia a cúpula pessoal de um usuário: uma `cupolas` com `is_personal = 1`, uma linha
- * `owner` em `cupola_members` e os seis status padrão da 2.3.
- *
- * É idempotente: se o usuário já tem cúpula pessoal viva, devolve o id dela sem tocar em
- * nada (reabrir o cofre ou rodar `ensurePersonal` de novo não duplica cúpula nem status).
- * A migração `0013` faz o mesmo em SQL para o usuário existente; esta função é o caminho
- * do domínio para usuário novo e para base restaurada sem a linha.
- */
 export function seedPersonalCupola(
   handle: DatabaseHandle,
   options: { userId: string; now: number },

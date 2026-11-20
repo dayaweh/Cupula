@@ -73,7 +73,6 @@ describe('tarefas — entrada', () => {
         dueDate: '2026-11-15',
       }).success,
     ).toBe(false);
-    // Limpar o instante e manter a data é permitido.
     expect(
       taskUpdateInputSchema.safeParse({
         baseRevision: 1,
@@ -123,7 +122,6 @@ describe('tarefas — entrada', () => {
     expect(
       taskUpdateInputSchema.safeParse({ baseRevision: 1, reminderOffsetMinutes: null }).success,
     ).toBe(true);
-    // O detalhe devolve o offset; sem ele o detalhe não é o da tarefa.
     const detail = { ...summary, notes: null, tagIds: [], subtasks: [] };
     expect(taskDetailSchema.safeParse({ ...detail, reminderOffsetMinutes: 30 }).success).toBe(true);
     expect(taskDetailSchema.safeParse({ ...detail, reminderOffsetMinutes: null }).success).toBe(
@@ -180,11 +178,9 @@ describe('tarefas — entrada', () => {
     expect(
       taskCreateInputSchema.safeParse({ title: 'x', projectId: ID, milestoneId: OTHER_ID }).success,
     ).toBe(true);
-    // Marco só existe com projeto (2.6).
     expect(taskCreateInputSchema.safeParse({ title: 'x', milestoneId: OTHER_ID }).success).toBe(
       false,
     );
-    // Subtarefa herda a leitura pelo pai e não é tarefa de projeto (2.4).
     expect(
       taskCreateInputSchema.safeParse({ title: 'x', parentId: ID, projectId: OTHER_ID }).success,
     ).toBe(false);
@@ -199,7 +195,6 @@ describe('tarefas — entrada', () => {
       taskUpdateInputSchema.safeParse({ baseRevision: 1, parentId: ID, projectId: OTHER_ID })
         .success,
     ).toBe(false);
-    // Limpar projeto e marco é permitido.
     expect(
       taskUpdateInputSchema.safeParse({ baseRevision: 1, projectId: null, milestoneId: null })
         .success,
@@ -234,7 +229,6 @@ describe('tarefas — entrada', () => {
     expect(
       taskTimeBlockInputSchema.safeParse({ startAt: start, endAt: start - minute }).success,
     ).toBe(false);
-    // A entrada genérica de evento não cria bloco: o vínculo só vem da rota (5.4).
     expect(
       taskTimeBlockInputSchema.safeParse({ startAt: start, endAt: start + minute, taskId: ID })
         .success,
@@ -245,7 +239,6 @@ describe('tarefas — entrada', () => {
 describe('tarefas — respostas', () => {
   it('resumo, lista e detalhe com subtarefas', () => {
     expect(taskSummarySchema.safeParse(summary).success).toBe(true);
-    // O resumo carrega o marco do projeto, nulo quando a tarefa é avulsa (2.6).
     expect(taskSummarySchema.parse({ ...summary, milestoneId: OTHER_ID }).milestoneId).toBe(
       OTHER_ID,
     );

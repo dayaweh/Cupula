@@ -40,14 +40,6 @@ import { CaptureBox } from './capture-box.tsx';
 import { NotesShell } from './notes-shell.tsx';
 import { pinnedFirst } from './pin-order.ts';
 
-/*
- * Tela inicial de Anotações (contrato da fase 1, seções 2.16, 7.1 e 7.3).
- *
- * Captura rápida no topo, Caixa de Entrada, Favoritos, Recentes, atalhos para modelos e,
- * na casca, a árvore. Cada lista tem seu carregando, seu vazio curto e sua falha com "tentar
- * de novo"; a área inteira vazia vira um convite grande, nunca uma lista muda.
- */
-
 function PageRow({ page, showDate }: { page: PageSummary; showDate?: boolean }) {
   const t = useT();
   const title = page.title.trim() || t('notes.tree.untitled');
@@ -120,7 +112,6 @@ interface PageListSectionProps {
   readonly showDate?: boolean;
 }
 
-/** Cartão de uma lista curta de páginas, com os três estados da seção 7.3. */
 function PageListSection({
   title,
   icon,
@@ -173,7 +164,6 @@ interface TemplatesSectionProps {
   readonly onUse: (template: NoteTemplateSummary) => void;
 }
 
-/** Atalhos para os modelos: um clique cria a nota já com o documento do modelo. */
 function TemplatesSection({
   templates,
   loading,
@@ -245,7 +235,6 @@ function TemplatesSection({
   );
 }
 
-/** Visão geral da área: captura, Caixa de Entrada, Favoritos, Recentes e modelos. */
 export function NotesHomePage() {
   const t = useT();
   useDocumentTitle(t('nav.areas.notes'));
@@ -266,8 +255,6 @@ export function NotesHomePage() {
     ),
   );
   const inboxPages = inbox.data?.pages.flatMap((page) => page.items) ?? [];
-  // “Fixar no topo” vale também nas listas curtas: as fixadas sobem, o resto fica na ordem
-  // do servidor (Recentes por edição, Favoritos por atualização).
   const favoritePages = pinnedFirst(favorites.data?.pages.flatMap((page) => page.items) ?? []);
   const recentPages = pinnedFirst(recent.data?.items ?? []);
 
@@ -371,7 +358,6 @@ export function NotesHomePage() {
                 </Button>
               }
             />
-            {/* Mesmo sem páginas, os modelos são um bom começo: ficam à mão. */}
             <div className="mx-auto w-full max-w-2xl">{templatesCard}</div>
           </div>
         ) : (

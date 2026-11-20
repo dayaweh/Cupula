@@ -15,8 +15,6 @@ import {
   signedMovementCents,
 } from './balances.ts';
 
-/** Tabela de casos dos saldos e do patrimônio (contrato da fase 5, 2.2 e 2.4). */
-
 function account(overrides: Partial<AccountBalanceInput> = {}): AccountBalanceInput {
   return {
     accountId: 'checking',
@@ -402,7 +400,6 @@ describe('saldos: netWorth e nonCardBalance', () => {
 });
 
 describe('saldos: agregado por conta (6.4 e 5.4)', () => {
-  /** Agregado sem dia, equivalente a `movements` até `day` (é o corte que o serviço faz no SQL). */
   function totalsUntil(day: string): AccountMovementTotal[] {
     const byKey = new Map<
       string,

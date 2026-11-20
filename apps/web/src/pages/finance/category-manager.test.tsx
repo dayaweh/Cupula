@@ -10,14 +10,6 @@ import { FakeApi } from '../../test/fake-api.ts';
 import { FinanceAccountsPage } from './accounts-page.tsx';
 import { todayDay } from './finance-format.ts';
 
-/*
- * Gerenciador de categorias (contrato da fase 5, seção 2.3), contra a fake-api.
- *
- * A árvore é de dois níveis: raiz e subcategoria, cada uma de receita ou despesa. O que este
- * teste protege: criar raiz e filha com o tipo certo, e apagar com lançamentos **escolhendo
- * quem recebe** — sem escolha o servidor recusa (409) e a tela pede a escolha em vez de sumir.
- */
-
 function renderAccounts(api: FakeApi) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: 0 }, mutations: { retry: false } },
@@ -117,7 +109,6 @@ describe('categorias de Finanças', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Apagar Mercado' }));
     const confirm = within(dialog).getByRole('alertdialog', { name: 'Apagar "Mercado"?' });
 
-    // Sem destino, o servidor recusa porque há lançamentos (2.3).
     await user.click(within(confirm).getByRole('button', { name: 'Apagar categoria' }));
     expect(
       await within(confirm).findByText('Esta categoria tem lançamentos. Escolha para onde mover.'),

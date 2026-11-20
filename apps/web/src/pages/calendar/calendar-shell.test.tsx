@@ -16,24 +16,9 @@ import {
   todayInZone,
 } from './calendar-shell.tsx';
 
-/*
- * Casca e barra do calendário (contrato da fase 2, seções 7.1, 7.2, 7.4–7.7 e 9.5/E2; fase 3,
- * seções 7.4 e 7.5).
- *
- * O que este teste protege é o que a casca é dona: período e visão no endereço (`?view=`,
- * `?data=`), abas Calendário/Tarefas/Rotinas, calendários e fontes com visibilidade,
- * atalhos de teclado, a atmosfera azul da área, os estados da 7.5 e a gaveta do celular.
- * As visões (D2) entram pelos encaixes e são exercitadas nos testes delas.
- *
- * Fase 3: o status do Google e o "sincronizar agora" na barra lateral, a sincronização ao
- * voltar o foco com o intervalo mínimo de 30 s (2.5) e a marca de espelhado no diálogo (7.4).
- */
-
 const LAZY_TIMEOUT = 10_000;
 const SP = 'America/Sao_Paulo';
-/** O fake nasce em 2026-11-13 15:00 UTC: 12:00 em São Paulo. */
 const TODAY = '2026-11-13';
-/** "Hoje" é o dia em que o teste roda, no fuso do produto; não o do fake. */
 const REAL_TODAY = todayInZone(SP);
 
 function toMillis(day: string, hour: number): number {
@@ -65,7 +50,6 @@ describe('datas e janelas do período', () => {
 
   it('converte dia local em instante UTC no fuso do usuário, com horário de verão', () => {
     expect(dayStartInZone('2026-11-15', SP)).toBe(Date.UTC(2026, 10, 15, 3));
-    // 8 de março de 2026: Nova York sai do horário de verão às 2h; a meia-noite ainda é EST.
     expect(dayStartInZone('2026-03-08', 'America/New_York')).toBe(Date.UTC(2026, 2, 8, 5));
     expect(dayStartInZone('2026-07-01', 'America/New_York')).toBe(Date.UTC(2026, 6, 1, 4));
   });
@@ -107,7 +91,6 @@ interface Scenario {
   readonly calendarId: string;
 }
 
-/** Um calendário, um evento, uma tarefa e uma rotina nos dias do fake. */
 function scenario(): Scenario {
   const api = new FakeApi();
   const calendar = api.addCalendar('Pessoal');
@@ -132,7 +115,6 @@ async function openArea(path: string, api: FakeApi) {
   return view;
 }
 
-/** Abre a visão Agenda, onde os itens de dia inteiro (prazo e marco) são botões próprios. */
 function openProjectCalendar(api: FakeApi) {
   return openArea(`/calendario?view=agenda&data=${TODAY}`, api);
 }
@@ -150,7 +132,6 @@ describe('casca do calendário', () => {
     expect(within(tabs).getByRole('link', { name: 'Tarefas' })).toBeInTheDocument();
     expect(within(tabs).getByRole('link', { name: 'Rotinas' })).toBeInTheDocument();
 
-    // A visão de mês da D2 entra pelo encaixe, com a grade e o evento do feed.
     const month = await screen.findByRole('region', { name: 'Mês' }, { timeout: LAZY_TIMEOUT });
     expect(within(month).getAllByText(/Dentista/).length).toBeGreaterThan(0);
 
@@ -177,7 +158,6 @@ describe('casca do calendário', () => {
     await waitFor(() => {
       expect(router.state.location.search).toContain('view=week');
     });
-    // A D3 publicou a visão de semana: o encaixe da casca agora é a grade de horários.
     expect(
       await screen.findByRole('region', { name: 'Semana' }, { timeout: LAZY_TIMEOUT }),
     ).toBeInTheDocument();
@@ -256,16 +236,12 @@ describe('casca do calendário', () => {
 
   it('cofre novo ganha "Pessoal" na primeira leitura e cria o segundo pelo botão (REV-2-02)', async () => {
     const user = userEvent.setup();
-    // Cofre recém-criado: `GET /calendars` vazio. O servidor cria "Pessoal" na primeira
-    // leitura (`ensureDefault`), e o duplo reproduz isso — é o que faz o primeiro uso criar
-    // evento sem tela extra.
     const api = new FakeApi();
     renderApp(`/calendario?view=agenda&data=${TODAY}`, { api });
 
     expect(await screen.findByRole('checkbox', { name: 'Pessoal' })).toBeVisible();
     expect(screen.getByText('Padrão')).toBeInTheDocument();
 
-    // O botão da barra lateral cria o segundo calendário, com nome e cor da paleta.
     await user.click(screen.getByRole('button', { name: 'Novo calendário' }));
 
     const dialog = await screen.findByRole('dialog', { name: 'Novo calendário' });
@@ -279,7 +255,6 @@ describe('casca do calendário', () => {
         palette: 'violet',
       });
     });
-    // A lista da barra lateral é refeita com o calendário novo.
     expect(await screen.findByRole('checkbox', { name: 'Trabalho' })).toBeVisible();
     await waitFor(() => {
       expect(screen.queryByRole('dialog', { name: 'Novo calendário' })).not.toBeInTheDocument();
@@ -329,11 +304,6 @@ describe('casca do calendário', () => {
     });
   });
 
-  /*
-   * Fase 6, I2 (2.7 e 7.7): o prazo e cada marco de projeto são itens de dia inteiro na fonte
-   * "Projetos". A cor e o ícone vêm do projeto; clicar leva ao detalhe. Esconder a fonte
-   * esconde só os marcadores, nunca as tarefas (que são `tasks`).
-   */
   it('prazo e marco de projeto aparecem na fonte Projetos e abrem o projeto', async () => {
     const user = userEvent.setup();
     const { api } = scenario();
@@ -406,8 +376,6 @@ describe('casca do calendário', () => {
     ).not.toBeInTheDocument();
   });
 
-  /* Fase 6, 2.7 e 7.7: o painel lista as tarefas abertas, o menu abre o diálogo com dia, hora
-     e duração e o salvar cria o bloco pela rota de bloco — sempre em calendário local. */
   it('o painel "Tarefas para agendar" cria o bloco pela rota de bloco (2.7 e 7.7)', async () => {
     const user = userEvent.setup();
     const { api } = scenario();
@@ -434,7 +402,6 @@ describe('casca do calendário', () => {
     expect(within(dialog).getByLabelText('Dia')).toHaveValue(TODAY);
     expect(within(dialog).getByLabelText('Início')).toHaveValue('09:00');
     expect(within(dialog).getByLabelText('Duração (minutos)')).toHaveValue(45);
-    // O seletor só tem o calendário local do cenário.
     expect(within(dialog).queryByRole('option', { name: /Google/ })).toBeNull();
 
     await user.click(within(dialog).getByRole('button', { name: 'Salvar' }));
@@ -448,7 +415,6 @@ describe('casca do calendário', () => {
     expect((body?.endAt ?? 0) - (body?.startAt ?? 0)).toBe(45 * 60_000);
     expect(body?.calendarId).toEqual(expect.any(String));
 
-    // O bloco entra no feed como evento; concluir a tarefa mantém o bloco (2.7).
     expect(
       await screen.findByRole(
         'button',
@@ -485,8 +451,6 @@ describe('casca do calendário', () => {
 
   it('fonte desligada nas preferências não aparece na grade', async () => {
     const { api } = scenario();
-    // O fake ainda não mescla o bloco `calendar` no PATCH (lacuna da E1); aqui o estado
-    // inicial já vem com a fonte desligada, que é o que a casca precisa respeitar.
     api.settings = {
       ...api.settings,
       calendar: { ...api.settings.calendar, hiddenSources: ['tasks'] },
@@ -499,11 +463,6 @@ describe('casca do calendário', () => {
     expect(within(agenda).queryByRole('button', { name: /Pagar conta/ })).not.toBeInTheDocument();
   });
 
-  /*
-   * Fase 5, decisão 15 e QA-5-06: o vencimento aparece sem passar pela barra lateral — a
-   * fonte "Finanças" nasce ligada (só "Hábitos" tem padrão próprio, fora da grade, decisão
-   * 14). Quem já desligou continua desligado: é o `hiddenSources` gravado, não outro padrão.
-   */
   it('fonte "Finanças" nasce ligada e o vencimento aparece na Agenda e na grade (QA-5-06)', async () => {
     const { api } = scenario();
     const account = api.addFinanceAccount('Nubank', 'checking', { openingBalanceCents: 200_000 });
@@ -521,7 +480,6 @@ describe('casca do calendário', () => {
     expect(
       await screen.findByRole('button', { name: /dia inteiro, Netflix, conta/ }),
     ).toBeInTheDocument();
-    // "Hábitos" continua fora da grade por padrão (decisão 14).
     expect(screen.getByRole('checkbox', { name: /Hábitos/ })).not.toBeChecked();
   });
 
@@ -547,8 +505,6 @@ describe('casca do calendário', () => {
     expect(screen.queryByRole('button', { name: /Netflix/ })).not.toBeInTheDocument();
   });
 
-  // QA-5-03: o chip da grade é o lugar mais visível do vencimento (I1) e precisa abrir o
-  // mesmo destino que a linha da Agenda, não ficar inerte.
   it('clique no vencimento da grade abre o destino que a Agenda usa (QA-5-03)', async () => {
     const user = userEvent.setup();
     const { api } = scenario();
@@ -601,7 +557,6 @@ describe('casca do calendário', () => {
     const before = router.state.location.search;
 
     const search = screen.getByRole('button', { name: /Buscar ou comandar/ });
-    // Campo de texto de verdade: o menu de comandos tem um campo de busca.
     await user.click(search);
     const field = await screen.findByRole('combobox');
     await user.type(field, 'm');
@@ -631,7 +586,6 @@ describe('casca do calendário', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Abrir calendários e fontes' }));
     const drawer = await screen.findByRole('dialog');
-    // O diálogo modal esconde o resto do app da árvore de acessibilidade: só a gaveta conta.
     expect(within(drawer).getByRole('checkbox', { name: 'Pessoal' })).toBeVisible();
     expect(within(drawer).getByRole('checkbox', { name: 'Rotinas' })).toBeChecked();
 
@@ -648,7 +602,6 @@ describe('casca do calendário', () => {
     await screen.findByRole('heading', { name: 'Calendário' }, { timeout: LAZY_TIMEOUT });
 
     const tabs = screen.getByRole('navigation', { name: 'Seções do calendário' });
-    // A aba aponta para a rota nova de Projetos; `/calendario/tarefas` deixou de ser tela.
     await user.click(within(tabs).getByRole('link', { name: 'Tarefas' }));
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/projetos/tarefas');
@@ -664,19 +617,12 @@ describe('casca do calendário', () => {
   });
 });
 
-/*
- * Diálogo de evento ligado à API (2.2, 2.8, 2.10, 2.13 e 2.14): criar pelo botão e pelo
- * atalho, editar clicando no item da agenda, abrir por `?evento=`, salvar com escopo e
- * tratar o `409` com as duas saídas. Os corpos das chamadas são os do contrato, não os do
- * formulário: é isto que o teste confere no fake.
- */
 describe('diálogo de evento', () => {
   it('cria um evento pelo botão da barra e ele entra no feed', async () => {
     const user = userEvent.setup();
     const { api, calendarId } = scenario();
     renderApp(`/calendario?view=day&data=2026-11-20`, { api });
 
-    // A grade de dia (D3) chega por import lazy; o botão já está na barra.
     await screen.findByRole('region', { name: 'Dia' }, { timeout: LAZY_TIMEOUT });
     await user.click(screen.getByRole('button', { name: 'Novo evento' }));
 
@@ -696,7 +642,6 @@ describe('diálogo de evento', () => {
         pageId: null,
       });
     });
-    // O diálogo fecha depois de salvar.
     await waitFor(() => {
       expect(screen.queryByRole('dialog', { name: 'Novo evento' })).not.toBeInTheDocument();
     });
@@ -720,7 +665,6 @@ describe('diálogo de evento', () => {
 
     const dialog = await screen.findByRole('dialog', { name: 'Novo evento' });
     expect(within(dialog).getByRole('radio', { name: 'Pessoal' })).toBeChecked();
-    // O espelho do Google entra na lista com a marca e aceita o evento novo.
     expect(within(dialog).getByRole('img', { name: 'do Google' })).toBeInTheDocument();
     await user.click(within(dialog).getByRole('radio', { name: 'Trabalho' }));
     await user.type(within(dialog).getByLabelText('Título'), 'Planejamento');
@@ -743,7 +687,6 @@ describe('diálogo de evento', () => {
       origin: 'google',
       googleCalendarId: 'trabalho@example.com',
     });
-    // Mesmo bloco que a tela de Configurações › Calendário grava pela rota de settings.
     api.settings = {
       ...api.settings,
       calendar: { ...api.settings.calendar, defaultCalendarId: work.id },
@@ -796,7 +739,6 @@ describe('diálogo de evento', () => {
     const user = userEvent.setup();
     const api = new FakeApi();
     const calendar = api.addCalendar('Pessoal');
-    // Próxima ocorrência a dez dias: a paleta manda só `?evento=`, sem `data`.
     const day = addDays(REAL_TODAY, 10);
     const start = dayStartInZone(day, SP) + 9 * 3_600_000;
     const series = api.addEvent({
@@ -815,11 +757,8 @@ describe('diálogo de evento', () => {
       { timeout: LAZY_TIMEOUT },
     );
     expect(within(dialog).getByLabelText('Título')).toHaveValue('Retorno');
-    // O formulário abre no dia da próxima ocorrência (e não na série com a janela de hoje).
     expect(within(dialog).getByDisplayValue(`${day}T09:00`)).toBeInTheDocument();
 
-    // E a ocorrência está em foco: salvar pergunta o escopo (2.10). Sem a resolução, o
-    // diálogo abriria a série e o "Salvar" aplicaria "todos" sem perguntar.
     await user.click(within(dialog).getByRole('button', { name: 'Salvar' }));
     const scope = await screen.findByRole('alertdialog', { name: 'Alterar a repetição' });
     expect(within(scope).getByRole('radio', { name: /Só este/ })).toBeChecked();
@@ -870,7 +809,6 @@ describe('diálogo de evento', () => {
     await user.type(title, 'Reunião com o time');
     await user.click(within(dialog).getByRole('button', { name: 'Salvar' }));
 
-    // Série pergunta o escopo (2.10); "só este" já vem escolhido.
     const scope = await screen.findByRole('alertdialog', { name: 'Alterar a repetição' });
     expect(within(scope).getByRole('radio', { name: /Só este/ })).toBeChecked();
     await user.click(within(scope).getByRole('button', { name: 'Alterar' }));
@@ -883,13 +821,10 @@ describe('diálogo de evento', () => {
         occurrence: series.startAt,
         title: 'Reunião com o time',
       });
-      // A exceção não guarda nota, lembretes nem regra: o corpo de "só este" não os leva
-      // (REV-2-01) e o duplo, fiel ao servidor, responderia 400 se levassem (REV-2-06).
       expect(patch?.body).not.toHaveProperty('pageId');
       expect(patch?.body).not.toHaveProperty('reminderMinutes');
       expect(patch?.body).not.toHaveProperty('rrule');
     });
-    // A edição "só este" fecha o diálogo: o servidor aceitou a exceção.
     await waitFor(() => {
       expect(screen.queryByRole('dialog', { name: 'Editar evento' })).not.toBeInTheDocument();
     });
@@ -915,7 +850,6 @@ describe('diálogo de evento', () => {
       { timeout: LAZY_TIMEOUT },
     );
 
-    // Um lembrete e uma nota escolhidos no formulário.
     await user.click(within(dialog).getByRole('checkbox', { name: '10 minutos antes' }));
     await user.click(within(dialog).getByRole('button', { name: 'Ligar a uma nota' }));
     const picker = await screen.findByRole('dialog', { name: 'Ligar a uma nota' });
@@ -932,7 +866,6 @@ describe('diálogo de evento', () => {
       });
       expect(api.callsTo('PUT', `/events/${series.id}/page`)[0]?.body).toEqual({ pageId: page.id });
     });
-    // O PATCH em si continua sem os campos da série, e a exceção nasce com o título.
     const patch = api.callsTo('PATCH', `/events/${series.id}`)[0];
     expect(patch?.body).not.toHaveProperty('reminderMinutes');
     expect(patch?.body).not.toHaveProperty('pageId');
@@ -964,7 +897,6 @@ describe('diálogo de evento', () => {
         occurrence: series.startAt,
       });
     });
-    // O evento novo é uma cópia única, sem regra (4.3).
     await waitFor(() => {
       expect(api.events.filter((item) => item.deletedAt === null)).toHaveLength(2);
     });
@@ -1006,7 +938,6 @@ describe('diálogo de evento', () => {
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/');
     });
-    // Destino montado pelo servidor no feed (`meta.link`), não adivinhado pela tela.
     expect(router.state.location.search).toBe(`?lembrete=${reminder.id}`);
   });
 
@@ -1028,7 +959,6 @@ describe('diálogo de evento', () => {
       { name: 'Editar evento' },
       { timeout: LAZY_TIMEOUT },
     );
-    // Outra aba grava primeiro: a revisão do servidor passa a 2.
     await fetch(`/api/v1/events/${event.id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', 'X-Cupula-Request': '1' },
@@ -1040,7 +970,6 @@ describe('diálogo de evento', () => {
     await user.type(title, 'Dentista (aqui)');
     await user.click(within(dialog).getByRole('button', { name: 'Salvar' }));
 
-    // Barra de conflito com as duas saídas (2.8); o texto digitado continua no formulário.
     expect(await screen.findByText('O evento mudou em outra aba')).toBeInTheDocument();
     expect(within(dialog).getByLabelText('Título')).toHaveValue('Dentista (aqui)');
 
@@ -1089,7 +1018,6 @@ describe('diálogo de evento', () => {
 
     await user.click(within(dialog).getByRole('button', { name: 'Usar a do servidor' }));
 
-    // O formulário remonta com o que está no servidor, e a barra de conflito some.
     await waitFor(() => {
       expect(within(dialog).getByLabelText('Título')).toHaveValue('Dentista (outra aba)');
     });
@@ -1104,7 +1032,6 @@ describe('diálogo de evento', () => {
 
     renderApp(`/calendario?view=day&data=2026-11-20`, { api });
     await screen.findByRole('region', { name: 'Dia' }, { timeout: LAZY_TIMEOUT });
-    // O dia vazio tem o botão no estado vazio **e** na barra: qualquer um abre o diálogo.
     const [newEventButton] = screen.getAllByRole('button', { name: 'Novo evento' });
     expect(newEventButton).toBeDefined();
     if (newEventButton === undefined) return;
@@ -1129,10 +1056,8 @@ describe('diálogo de evento', () => {
 });
 
 describe('casca do calendário: Google Calendar (fase 3, 7.4, 7.5 e I18)', () => {
-  /** Conta conectada, um calendário local e o espelho do Google escolhido. */
   function googleScenario(): FakeApi {
     const api = new FakeApi();
-    // O relógio do fake anda com o do teste: o status relativo da 7.5 depende disso.
     api.now = Date.now();
     api.connectGoogle('dona@exemplo.com');
     api.addCalendar('Pessoal');
@@ -1236,17 +1161,11 @@ describe('regra do foco para sincronizar (contrato da fase 3, 2.5)', () => {
     expect(
       shouldSyncOnFocus({ connected: true, syncing: false, lastSyncAt: NOW - 5_000, now: NOW }),
     ).toBe(false);
-    // A borda dos 30 s já libera a rodada.
     expect(
       shouldSyncOnFocus({ connected: true, syncing: false, lastSyncAt: NOW - 30_000, now: NOW }),
     ).toBe(true);
   });
 });
-
-/* ------------------------------------------------------------------------------------------------
- * Fase 4, decisão 14 (pergunta 1): hábito fora da grade por padrão, com a fonte "Hábitos"
- * ligando a grade; a visão Agenda mostra sempre.
- * ---------------------------------------------------------------------------------------------- */
 
 describe('hábitos no calendário (fase 4, decisão 14)', () => {
   function withHabit(): { api: FakeApi; habitId: string } {
@@ -1275,7 +1194,6 @@ describe('hábitos no calendário (fase 4, decisão 14)', () => {
     renderApp(`/calendario?view=month&data=${TODAY}`, { api });
 
     const month = await screen.findByRole('region', { name: 'Mês' }, { timeout: LAZY_TIMEOUT });
-    // O evento prova que o feed da grade carregou; o hábito não está nele.
     expect(await within(month).findByText(/Dentista/)).toBeInTheDocument();
     expect(within(month).queryByText('Água')).toBeNull();
 

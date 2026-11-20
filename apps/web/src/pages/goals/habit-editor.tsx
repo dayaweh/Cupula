@@ -27,27 +27,10 @@ import { NotePickerDialog, type NoteTarget } from '../calendar/note-picker.tsx';
 import { isDayKey, todayInZone } from './habit-date.ts';
 import { useUserTimeZone } from './habit-time-zone.ts';
 
-/*
- * Formulário de hábito (contrato da fase 4, seções 2.3, 2.4, 3.1, 6.1 e 7.3).
- *
- * Todos os campos do hábito, com as regras cruzadas do contrato: caixa não tem meta, unidade
- * nem incremento; quantidade exige meta > 0 e incremento de até dez vezes a meta; dias da
- * semana só em `weekdays` e vezes por semana só em `weekly`; lembrete é `HH:MM` opcional.
- *
- * **R5**: mudar a meta diária recalcula sequência e calor do histórico inteiro (a regra é
- * única e usa a meta atual, 2.3). O formulário avisa antes de salvar, sem impedir: corrigir a
- * meta é legítimo, o número é que fica honesto.
- *
- * A escrita leva `baseRevision`; `409` vira a barra de duas saídas ("manter a minha" ou "usar
- * a do servidor"), como no editor de rotina.
- */
-
 export interface HabitEditorProps {
   readonly open: boolean;
-  /** Hábito em edição; `null` cria um novo. */
   readonly habit: HabitDetail | null;
   readonly onOpenChange: (open: boolean) => void;
-  /** Chamado depois de uma gravação bem-sucedida, com o hábito do servidor. */
   readonly onSaved?: ((habit: HabitDetail) => void) | undefined;
 }
 
@@ -83,7 +66,6 @@ interface DraftErrors {
   startDay?: string;
 }
 
-/** Ordem de exibição dos dias (domingo primeiro, como a semana do app). */
 const WEEK_DAYS = [0, 1, 2, 3, 4, 5, 6] as const;
 
 const DAY_LABEL = [
@@ -98,7 +80,6 @@ const DAY_LABEL = [
 
 const DECIMAL = /^\d+(\.\d{1,3})?$/;
 
-/** Número positivo com até três casas; `null` quando o texto não serve (6.1). */
 function positiveNumber(text: string): number | null {
   const trimmed = text.trim().replace(',', '.');
   if (!DECIMAL.test(trimmed)) return null;
@@ -141,13 +122,8 @@ function draftFrom(habit: HabitDetail | null, today: string): Draft {
   };
 }
 
-/** Diálogo controlado: quem abre decide o que fazer com o hábito salvo. */
 export function HabitEditor({ open, habit, onOpenChange, onSaved }: HabitEditorProps) {
   const t = useT();
-  /*
-   * "Usar a do servidor" recarrega o retrato e remonta o formulário: o rascunho local dá lugar
-   * ao que está no servidor sem fechar o diálogo (mesma saída do editor de rotina).
-   */
   const [snapshot, setSnapshot] = useState<HabitDetail | null>(habit);
   const [version, setVersion] = useState(0);
 
@@ -197,7 +173,6 @@ function HabitForm({ habit, onOpenChange, onSaved, onReloaded }: HabitFormProps)
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickedTitle, setPickedTitle] = useState<string | null>(null);
 
-  // A nota ligada: o título vem da página, para a pessoa saber o que está ligado (I5).
   const page = usePage(draft.pageId);
   const pageTitle = pickedTitle ?? page.data?.title ?? null;
 
@@ -220,7 +195,6 @@ function HabitForm({ habit, onOpenChange, onSaved, onReloaded }: HabitFormProps)
     ? Number(draft.timesPerWeekInput.trim())
     : null;
 
-  // R5: a meta mudou num hábito de quantidade já existente — o passado será recalculado.
   const targetChanged =
     habit !== null &&
     habit.kind === 'quantity' &&

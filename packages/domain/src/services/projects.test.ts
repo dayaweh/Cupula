@@ -36,18 +36,6 @@ import type { ProjectsService } from './projects.ts';
 import { createTasksService } from './tasks.ts';
 import type { TasksService } from './tasks.ts';
 
-/**
- * Projetos (contrato da fase 6, seções 2.2 a 2.6, 4.4 e 6.2), na ordem de testes da 9.2:
- * CRUD e filtros do quadro/lista/arquivo; status de outra cúpula 404; nota ligada;
- * `setArea` por membro; apagar projeto; apagar marco; overview; matriz de papéis.
- *
- * O caso "apagar status com `moveTo` recalcula o `closed_at`" (item 3 da 9.2) abre este
- * arquivo, porque é aqui que o projeto é observado pelo método público. As cúpulas e os
- * membros vêm do `CupolasService`; as tarefas são semeadas no banco, como manda a divisão
- * de pistas (o vínculo do lado das tarefas é de B5). O usuário sintético vive no mesmo
- * banco, sem sessão de navegador (2.1 e 6.7).
- */
-
 let env: OpenVault;
 let handle: DatabaseHandle;
 let core: Core;
@@ -79,8 +67,6 @@ beforeEach(async () => {
   activity = createActivityService(core);
   tasksService = createTasksService(core);
   reminders = createRemindersService(core);
-  // A cúpula pessoal é semeada na abertura do cofre na produção; aqui o cofre novo nasce
-  // sem ela, então a semente do banco é chamada como `ensurePersonal` faria (2.1).
   cupolas.ensurePersonal(ctx);
 });
 
@@ -100,7 +86,6 @@ function ctxOf(userId: string): Ctx {
   return userCtx(userId, 'req-teste', env.clock.now);
 }
 
-/** `Casa` com os seis status padrão, criada pelo serviço de cúpulas (B2). */
 function casa(): CupolaSummary {
   return cupolas.create(ctx, { name: 'Casa' });
 }
@@ -113,7 +98,6 @@ function statusIdOf(cupolaId: string, name: string, who: Ctx = ctx): string {
   return status.id;
 }
 
-/** Tarefa semeada direto no banco: o vínculo pelo serviço de tarefas é da pista B5. */
 function seedTask(options: {
   userId?: string;
   title?: string;
@@ -175,23 +159,19 @@ describe('apagar status com moveTo recalcula o closed_at (9.2 item 3)', () => {
     env.clock.advance(60_000);
     const movedAt = env.clock.now();
 
-    // Sem `moveTo`, com projeto, o apagar é recusado.
     expect(() => {
       statuses.remove(ctx, activeStatus);
     }).toThrow(ConflictError);
 
     statuses.remove(ctx, activeStatus, doneStatus);
 
-    // O projeto que estava no status apagado foi para "Concluído" e fechou agora.
     expect(projects.get(ctx, open.id).status.id).toBe(doneStatus);
     expect(projects.get(ctx, open.id).closedAt).toBe(movedAt);
-    // O que já estava fechado não foi tocado pela remoção (2.3).
     expect(projects.get(ctx, closed.id).closedAt).toBe(at);
     expect(statuses.list(ctx, space.id).items.map((status) => status.id)).not.toContain(
       activeStatus,
     );
 
-    // O desfazer devolve o status e o status/`closed_at` de cada projeto (3.4).
     const entry = activity
       .list(ctx, { limit: 20, entityType: 'project_status_delete', entityId: activeStatus })
       .items.at(0);
@@ -251,7 +231,6 @@ describe('criar, ler, editar e filtrar projetos (9.2 item 1)', () => {
     });
     expect(projects.get(ctx, project.id)).toEqual(project);
 
-    // O atraso é derivado no servidor: prazo no passado e status fora de done/cancelled.
     const overdue = projects.create(ctx, {
       cupolaId: space.id,
       name: 'Atrasado',
@@ -259,7 +238,6 @@ describe('criar, ler, editar e filtrar projetos (9.2 item 1)', () => {
     });
     expect(overdue.isOverdue).toBe(true);
 
-    // Criado direto num status fechado, o projeto já nasce com `closed_at` (2.3).
     const doneStatus = statusIdOf(space.id, 'Concluído');
     const bornClosed = projects.create(ctx, {
       cupolaId: space.id,
@@ -267,7 +245,6 @@ describe('criar, ler, editar e filtrar projetos (9.2 item 1)', () => {
       statusId: doneStatus,
     });
     expect(bornClosed).toMatchObject({ status: { id: doneStatus }, closedAt: env.clock.now() });
-    // Concluído não conta como atrasado, mesmo com prazo no passado (2.5).
     const finishedLate = projects.create(ctx, {
       cupolaId: space.id,
       name: 'Feito com atraso',
@@ -276,7 +253,6 @@ describe('criar, ler, editar e filtrar projetos (9.2 item 1)', () => {
     });
     expect(finishedLate.isOverdue).toBe(false);
 
-    // Sem `cupolaId`, o projeto nasce na cúpula pessoal e o quadro padrão é o dela (5.3).
     const personalProject = projects.create(ctx, { name: 'Meu projeto' });
     expect(personalProject.cupolaId).toBe(cupolas.ensurePersonal(ctx).id);
     expect(
@@ -321,7 +297,6 @@ describe('criar, ler, editar e filtrar projetos (9.2 item 1)', () => {
     });
     expect(reopened).toMatchObject({ status: { id: activeStatus }, closedAt: null });
 
-    // O prazo nunca fica antes do início, nem na edição parcial.
     expect(() =>
       projects.update(ctx, project.id, reopened.revision, { dueDay: '2027-01-31' }),
     ).toThrow(ValidationError);
@@ -353,7 +328,6 @@ describe('criar, ler, editar e filtrar projetos (9.2 item 1)', () => {
     const dropped = make('Jardim', cancelled, null);
 
     const board = projects.board(ctx, space.id);
-    // Uma coluna por status na ordem, menos `cancelled` (2.3).
     expect(board.statuses.map((group) => group.status.name)).toEqual([
       'Ideia',
       'Planejado',
@@ -371,7 +345,6 @@ describe('criar, ler, editar e filtrar projetos (9.2 item 1)', () => {
     expect(board.archiveCount).toBe(1);
     expect(board.cupola).toMatchObject({ id: space.id, role: 'owner', projectCount: 6 });
 
-    // Lista: agrupada por tipo na ordem `not_started`, `active`, `paused`, `done`.
     expect(projects.list(ctx, space.id).items.map((card) => card.name)).toEqual([
       'Pintar a sala',
       'Bancada',
@@ -379,21 +352,17 @@ describe('criar, ler, editar e filtrar projetos (9.2 item 1)', () => {
       'Armários',
       'Demolição',
     ]);
-    // Arquivo: só cancelados, do fechamento mais recente.
     expect(projects.archive(ctx, space.id).items.map((card) => card.name)).toEqual(['Jardim']);
 
-    // Filtro pelo tipo do status, nunca pelo nome que a pessoa deu.
     expect(
       projects.list(ctx, space.id, { statusKind: 'active' }).items.map((card) => card.name),
     ).toEqual(['Bancada', 'Trocar o piso']);
-    // Filtro de prazo no fuso do usuário.
     const dueNames = (due: 'overdue' | 'week' | 'month' | 'none') =>
       projects.list(ctx, space.id, { due }).items.map((card) => card.name);
     expect(dueNames('overdue')).toEqual(['Bancada']);
     expect(dueNames('week')).toEqual(['Pintar a sala']);
     expect(dueNames('month')).toEqual(['Pintar a sala', 'Trocar o piso']);
     expect(dueNames('none')).toEqual(['Armários']);
-    // Busca por nome e por descrição (sem achar por texto que não está em nenhum).
     expect(projects.list(ctx, space.id, { q: 'COZINHA' }).items).toEqual([]);
     expect(projects.list(ctx, space.id, { q: 'piso' }).items.map((card) => card.name)).toEqual([
       'Trocar o piso',
@@ -420,12 +389,10 @@ describe('status de outra cúpula responde 404 (9.2 item 4)', () => {
     expect(() => projects.update(ctx, project.id, project.revision, { statusId: foreign })).toThrow(
       NotFoundError,
     );
-    // E o status do projeto continua o de origem.
     expect(projects.get(ctx, project.id).status.name).toBe('Ideia');
   });
 });
 
-/** Página pessoal semeada direto: o serviço de páginas é da pista B4. */
 function seedPage(
   userId: string,
   options: { title?: string; parentId?: string | null; cupolaId?: string | null } = {},
@@ -471,14 +438,12 @@ describe('nota ligada: vincular e desvincular (9.2 item 5)', () => {
       pageId,
       note: { pageId, title: 'Nota da reforma', deletedAt: null, myRole: 'owner' },
     });
-    // A nota é plana e passa a pertencer à cúpula do projeto (2.2).
     expect(pageRow(pageId)).toEqual({ cupolaId: space.id, parentId: null });
 
     const unlinked = projects.update(ctx, project.id, linked.revision, { pageId: null });
     expect(unlinked).toMatchObject({ pageId: null, note: null });
     expect(pageRow(pageId)).toEqual({ cupolaId: null, parentId: null });
 
-    // O desfazer da nota religa a página e devolve o vínculo do projeto (3.4).
     const entries = activity.list(ctx, {
       limit: 20,
       entityType: 'project_note',
@@ -517,14 +482,12 @@ describe('nota ligada: vincular e desvincular (9.2 item 5)', () => {
     const project = projects.create(ctx, { cupolaId: space.id, name: 'Reforma' });
     const sibling = projects.create(ctx, { cupolaId: space.id, name: 'Pintura' });
 
-    // Página com subpágina não vira nota.
     const parentPage = seedPage(ctx.userId, { title: 'Pai' });
     seedPage(ctx.userId, { title: 'Filha', parentId: parentPage });
     expect(() =>
       projects.update(ctx, project.id, project.revision, { pageId: parentPage }),
     ).toThrow(ConflictError);
 
-    // A página na lixeira é recusada.
     const trashPage = seedPage(ctx.userId, { title: 'Na lixeira' });
     handle.db
       .update(pages)
@@ -535,21 +498,18 @@ describe('nota ligada: vincular e desvincular (9.2 item 5)', () => {
       ConflictError,
     );
 
-    // A página de outro usuário responde 404 (não confirma existência).
     const maria = syntheticUser('Maria');
     const foreignPage = seedPage(maria, { title: 'Da Maria' });
     expect(() =>
       projects.update(ctx, project.id, project.revision, { pageId: foreignPage }),
     ).toThrow(NotFoundError);
 
-    // Um projeto por nota: a segunda ligação é recusada.
     const pageId = seedPage(ctx.userId, { title: 'Nota única' });
     const linked = projects.update(ctx, project.id, project.revision, { pageId });
     expect(() => projects.update(ctx, sibling.id, sibling.revision, { pageId })).toThrow(
       ConflictError,
     );
 
-    // A nota de um projeto não pode estar em outra cúpula.
     const otherPage = seedPage(ctx.userId, { title: 'Já na cúpula', cupolaId: other.id });
     expect(() => projects.update(ctx, project.id, linked.revision, { pageId: otherPage })).toThrow(
       ConflictError,
@@ -563,7 +523,6 @@ describe('nota ligada: vincular e desvincular (9.2 item 5)', () => {
     expect(project.note).toMatchObject({ pageId, deletedAt: null, myRole: 'owner' });
     expect(pageRow(pageId).cupolaId).toBe(space.id);
 
-    // A nota na lixeira continua visível no projeto, com a data e o papel de quem vê (2.2).
     const maria = syntheticUser('Maria');
     cupolas.addMember(ctx, space.id, maria, 'viewer');
     const trashedAt = env.clock.now() + 1_000;
@@ -612,7 +571,6 @@ describe('a área da vida é de cada membro (9.2 item 6)', () => {
     const mariaArea = seedLifeArea(maria, 'Estudos');
 
     projects.setArea(ctx, project.id, ownerArea);
-    // `viewer` também organiza a própria área: não é 403 (4.4).
     projects.setArea(mariaCtx, project.id, mariaArea);
 
     expect(projects.get(ctx, project.id).lifeAreaId).toBe(ownerArea);
@@ -624,7 +582,6 @@ describe('a área da vida é de cada membro (9.2 item 6)', () => {
       projects.board(mariaCtx, space.id).statuses.flatMap((group) => group.projects),
     ).toMatchObject([{ lifeAreaId: mariaArea }]);
 
-    // O filtro de área é o do requester.
     expect(
       projects.list(ctx, space.id, { areaId: ownerArea }).items.map((card) => card.id),
     ).toEqual([project.id]);
@@ -633,16 +590,13 @@ describe('a área da vida é de cada membro (9.2 item 6)', () => {
       projects.list(mariaCtx, space.id, { areaId: mariaArea }).items.map((card) => card.id),
     ).toEqual([project.id]);
 
-    // Área de outro usuário responde 404 e não muda a linha de ninguém.
     const strangerArea = seedLifeArea(syntheticUser('Estranho'));
     expect(() => projects.setArea(ctx, project.id, strangerArea)).toThrow(NotFoundError);
 
-    // Limpar remove só a linha do requester; a do dono fica.
     projects.setArea(mariaCtx, project.id, null);
     expect(projects.get(mariaCtx, project.id).lifeAreaId).toBeNull();
     expect(projects.get(ctx, project.id).lifeAreaId).toBe(ownerArea);
 
-    // O desfazer devolve a escolha anterior (3.4).
     const entry = activity
       .list(mariaCtx, { limit: 20, entityType: 'project_area', entityId: project.id })
       .items.at(0);
@@ -684,7 +638,6 @@ describe('apagar projeto (9.2 item 7)', () => {
     const withNote = projects.update(ctx, project.id, project.revision, { pageId });
     expect(withNote.pageId).toBe(pageId);
 
-    // Só o dono apaga; `editor` recebe 403.
     expect(() => {
       projects.remove(mariaCtx, project.id);
     }).toThrow(ForbiddenError);
@@ -692,15 +645,12 @@ describe('apagar projeto (9.2 item 7)', () => {
     projects.remove(ctx, project.id);
 
     expect(() => projects.get(ctx, project.id)).toThrow(NotFoundError);
-    // As tarefas não são apagadas: voltam para "Avulsas" na mesma transação (2.2).
     expect(tasksService.get(ctx, ownerTask).projectId).toBeNull();
     expect(taskLinks(ownerTask)).toEqual({ projectId: null, milestoneId: null });
     expect(tasksService.get(mariaCtx, mariaTask).projectId).toBeNull();
     expect(taskLinks(mariaTask)).toEqual({ projectId: null, milestoneId: null });
-    // A nota volta a ser pessoal e a área do membro some.
     expect(pageRow(pageId)).toEqual({ cupolaId: null, parentId: null });
 
-    // O desfazer devolve projeto, marcos, áreas, nota e o vínculo de cada tarefa (3.4).
     const entry = activity
       .list(ctx, { limit: 20, entityType: 'project_delete', entityId: project.id })
       .items.at(0);
@@ -735,19 +685,16 @@ describe('apagar projeto (9.2 item 7)', () => {
       .list(ctx, { limit: 20, entityType: 'project_delete', entityId: project.id })
       .items.at(0);
 
-    // Outro projeto religa a mesma nota antes do desfazer (R12).
     const sibling = projects.create(ctx, { cupolaId: space.id, name: 'Pintura' });
     projects.update(ctx, sibling.id, sibling.revision, { pageId });
 
     expect(() => activity.undo(ctx, entry?.id ?? '')).toThrow(ConflictError);
-    // Nada do desfazer ficou pela metade: o projeto continua apagado e a nota, no irmão.
     expect(() => projects.get(ctx, project.id)).toThrow(NotFoundError);
     expect(projects.get(ctx, sibling.id).pageId).toBe(pageId);
     expect(seedMilestoneRow(milestoneId)?.deletedAt).not.toBeNull();
   });
 });
 
-/** Linha de marco lida direto: o projeto pode estar apagado e o detalhe não existe. */
 function seedMilestoneRow(milestoneId: string): { deletedAt: number | null } | undefined {
   const row = handle.db
     .select({ deletedAt: projectMilestoneRows.deletedAt })
@@ -757,10 +704,6 @@ function seedMilestoneRow(milestoneId: string): { deletedAt: number | null } | u
   return row;
 }
 
-/**
- * Vínculo da tarefa lido direto: o `TaskSummary` da fase 2 ainda não devolve `milestoneId`
- * e o vínculo do lado das tarefas é da pista B5.
- */
 function taskLinks(taskId: string): { projectId: string | null; milestoneId: string | null } {
   const row = handle.db
     .select({ projectId: tasks.projectId, milestoneId: tasks.milestoneId })
@@ -821,7 +764,6 @@ describe('marcos: criar, editar, apagar e devolver tarefas (9.2 item 8)', () => 
       projects.updateMilestone(ctx, project.id, later.id, later.revision, { title: 'Outro' }),
     ).toThrow(ConflictError);
 
-    // Marco de outro projeto responde 404.
     const sibling = projects.create(ctx, { cupolaId: space.id, name: 'Pintura' });
     expect(() => projects.updateMilestone(ctx, sibling.id, later.id, 1, { title: 'X' })).toThrow(
       NotFoundError,
@@ -831,7 +773,6 @@ describe('marcos: criar, editar, apagar e devolver tarefas (9.2 item 8)', () => 
     }).toThrow(NotFoundError);
 
     projects.removeMilestone(ctx, project.id, earlier.id);
-    // A tarefa não é apagada: volta para "Sem marco" (2.6).
     expect(tasksService.get(ctx, atEarlier).id).toBe(atEarlier);
     expect(taskLinks(atEarlier)).toEqual({ projectId: project.id, milestoneId: null });
     expect(
@@ -858,7 +799,6 @@ describe('progresso automático e manual (2.5)', () => {
       name: 'Reforma',
       manualProgress: 40,
     });
-    // Sem tarefa contável, o manual vale e o modo é `manual`.
     expect(projects.get(ctx, project.id).progress).toEqual({
       percent: 40,
       mode: 'manual',
@@ -872,7 +812,6 @@ describe('progresso automático e manual (2.5)', () => {
     seedTask({ projectId: project.id, title: 'Recorrente', rrule: 'FREQ=WEEKLY' });
     seedTask({ projectId: project.id, title: 'Feita também', status: 'done' });
     const detail = projects.get(ctx, project.id);
-    // Contáveis: 3 (duas feitas e uma aberta); cancelada e recorrente ficam fora (2.5).
     expect(detail.progress).toEqual({ percent: 67, mode: 'tasks', done: 2, total: 3 });
     expect(projects.progress(ctx, project.id)).toEqual(detail.progress);
     expect(detail).toMatchObject({
@@ -881,12 +820,10 @@ describe('progresso automático e manual (2.5)', () => {
       tasksCancelled: 1,
       tasksRecurring: 1,
     });
-    // Com tarefa contável, a API recusa o manual (400) em vez de ignorar em silêncio.
     expect(() => projects.update(ctx, project.id, detail.revision, { manualProgress: 60 })).toThrow(
       ValidationError,
     );
 
-    // O manual volta a valer quando a última contável sai (aqui, cancelando a aberta).
     handle.db.update(tasks).set({ status: 'cancelled' }).where(eq(tasks.id, openTask)).run();
     expect(projects.progress(ctx, project.id)).toEqual({
       percent: 100,
@@ -930,7 +867,6 @@ describe('overview da Início (9.2 item 9)', () => {
       statusId: active,
       dueDay: addDays(today, 40),
     });
-    // A cúpula pessoal também entra: o overview varre todas as cúpulas acessíveis (5.3).
     const personal = cupolas.ensurePersonal(ctx);
     projects.create(ctx, {
       cupolaId: personal.id,
@@ -938,7 +874,6 @@ describe('overview da Início (9.2 item 9)', () => {
       statusId: statusIdOf(personal.id, 'Em andamento'),
       dueDay: addDays(today, 25),
     });
-    // Cúpula de outra pessoa não entra.
     const mariaCtx = ctxOf(syntheticUser('Maria'));
     const mariaSpace = cupolas.ensurePersonal(mariaCtx);
     projects.create(mariaCtx, {
@@ -1050,7 +985,6 @@ describe('aba Agenda do projeto (2.7)', () => {
       meta: { projectId: project.id, milestoneId: milestone.id, projectItem: 'milestone' },
     });
 
-    // A janela é a mesma do feed: mais de 62 dias é recusado.
     expect(() =>
       projects.agenda(ctx, project.id, { from, to: from + 63 * 24 * 60 * 60_000 }),
     ).toThrow(ValidationError);
@@ -1094,7 +1028,6 @@ describe('matriz de papéis do projeto (6.2)', () => {
     const from = env.clock.now() - 24 * 60 * 60_000;
     const to = env.clock.now() + 10 * 24 * 60 * 60_000;
 
-    // `viewer` lê tudo e escolhe a própria área.
     expect(projects.get(mariaCtx, project.id).id).toBe(project.id);
     expect(
       projects.board(mariaCtx, space.id).statuses.flatMap((group) => group.projects),
@@ -1106,7 +1039,6 @@ describe('matriz de papéis do projeto (6.2)', () => {
     expect(projects.progress(mariaCtx, project.id).mode).toBe('empty');
     expect(() => projects.setArea(mariaCtx, project.id, null)).not.toThrow();
 
-    // `viewer` recebe 403 em toda escrita de projeto e marco.
     expect(() => projects.create(mariaCtx, { cupolaId: space.id, name: 'X' })).toThrow(
       ForbiddenError,
     );
@@ -1126,7 +1058,6 @@ describe('matriz de papéis do projeto (6.2)', () => {
       projects.remove(mariaCtx, project.id);
     }).toThrow(ForbiddenError);
 
-    // `editor` cria e edita conteúdo, mas não apaga projeto.
     const byEditor = projects.create(joaoCtx, {
       cupolaId: space.id,
       name: 'Do João',
@@ -1149,7 +1080,6 @@ describe('matriz de papéis do projeto (6.2)', () => {
       projects.remove(joaoCtx, project.id);
     }).toThrow(ForbiddenError);
 
-    // Não-membro não confirma existência: 404 em leitura e em escrita.
     expect(() => projects.get(strangerCtx, project.id)).toThrow(NotFoundError);
     expect(() => projects.tasks(strangerCtx, project.id)).toThrow(NotFoundError);
     expect(() => projects.agenda(strangerCtx, project.id, { from, to })).toThrow(NotFoundError);
@@ -1189,20 +1119,17 @@ describe('visão "Tarefas" de /projetos (2.10 e 5.3)', () => {
       position: 1,
     });
     const travel = seedTask({ title: 'Reservar hotel', projectId: viagem.id });
-    // Tarefa avulsa de outra pessoa não entra na visão de quem pediu (2.4).
     seedTask({ userId: maria, title: 'Avulsa da Maria' });
 
     const all = projects.allTasks(ctx, { limit: 100 }).items;
     expect(all.map((item) => item.id).sort()).toEqual([own, first, second, travel].sort());
 
-    // Cada grupo é contíguo e "Avulsas" fecha a lista (5.3).
     const groups = all.map((item) => item.projectId);
     const runs = groups.filter((value, index) => value !== groups[index - 1]);
     expect(new Set(runs).size).toBe(runs.length);
     expect(groups.at(-1)).toBeNull();
     expect(all.at(-1)?.title).toBe('Avulsa minha');
 
-    // Nome e paleta do projeto acompanham a tarefa; Avulsas vem nulo.
     const byId = new Map(all.map((item) => [item.id, item]));
     expect(byId.get(first)).toMatchObject({
       projectName: 'Reforma',
@@ -1219,7 +1146,6 @@ describe('visão "Tarefas" de /projetos (2.10 e 5.3)', () => {
       projectPalette: null,
     });
 
-    // Cursor: duas páginas de dois itens dão a lista inteira, uma vez cada.
     const firstPage = projects.allTasks(ctx, { limit: 2 });
     expect(firstPage.items).toHaveLength(2);
     const cursor = firstPage.nextCursor;
@@ -1266,16 +1192,12 @@ describe('visão "Tarefas" de /projetos (2.10 e 5.3)', () => {
     expect(projects.allTasks(ctx, { limit: 100, areaId: area }).items.map((i) => i.id)).toEqual([
       reformaTask,
     ]);
-    // O prazo é o do projeto: a avulsa não tem prazo, então `overdue` a deixa de fora.
-    // O prazo é o do projeto: a avulsa não tem projeto, então fica fora de qualquer filtro
-    // de projeto. `overdue` pega o projeto vencido; `none`, o projeto sem prazo.
     expect(projects.allTasks(ctx, { limit: 100, due: 'overdue' }).items.map((i) => i.id)).toEqual([
       reformaTask,
     ]);
     expect(projects.allTasks(ctx, { limit: 100, due: 'none' }).items.map((i) => i.id)).toEqual([
       travelTask,
     ]);
-    // Projeto de outra cúpula continua acessível: sou dono das duas.
     expect(
       projects.allTasks(ctx, { limit: 100, cupolaId: other.id }).items.map((i) => i.id),
     ).toEqual([travelTask]);
@@ -1283,7 +1205,6 @@ describe('visão "Tarefas" de /projetos (2.10 e 5.3)', () => {
 });
 
 describe('sino do prazo e dos marcos (I5 e 4.7)', () => {
-  /** Chaves `entidade:id` das pendentes do sino, ordenadas. */
   function pendingKeysOf(who: Ctx): string[] {
     return reminders
       .list(who, { status: 'pending', limit: 100 })
@@ -1313,13 +1234,11 @@ describe('sino do prazo e dos marcos (I5 e 4.7)', () => {
       [`project:${project.id}`, `project_milestone:${milestone.id}`].sort(),
     );
 
-    // Concluir o projeto tira o aviso do prazo **e** dos marcos: fechado não avisa (I5).
     projects.update(ctx, project.id, project.revision, {
       statusId: statusIdOf(space.id, 'Concluído'),
     });
     expect(pendingKeys()).toEqual([]);
 
-    // Apagar o marco tira só o aviso dele; o prazo do projeto continua.
     const partial = projects.create(ctx, {
       cupolaId: space.id,
       name: 'Parcial',
@@ -1336,7 +1255,6 @@ describe('sino do prazo e dos marcos (I5 e 4.7)', () => {
     projects.remove(ctx, partial.id);
     expect(pendingKeys()).toEqual([]);
 
-    // Desligar `remindEnabled` limpa prazo e marcos, e o horizonte não recria.
     const quiet = projects.create(ctx, {
       cupolaId: space.id,
       name: 'Obra',
@@ -1350,7 +1268,6 @@ describe('sino do prazo e dos marcos (I5 e 4.7)', () => {
     refreshReminderHorizon(core, ctx);
     expect(pendingKeys()).toEqual([]);
 
-    // Editar o dia do marco limpa a pendente; o horizonte recria na data nova.
     const moving = projects.create(ctx, {
       cupolaId: space.id,
       name: 'Mudança',
@@ -1373,7 +1290,6 @@ describe('sino do prazo e dos marcos (I5 e 4.7)', () => {
     expect(newDue).toBeTypeOf('number');
     expect(newDue).not.toBe(oldDue);
 
-    // Apagar o projeto limpa prazo e marcos de uma vez.
     projects.remove(ctx, moving.id);
     expect(pendingKeys()).toEqual([]);
   });

@@ -1,29 +1,3 @@
-// Medições de desempenho de Projetos — contrato da fase 6, seção 9.5 (F3) e 6.5 (tetos).
-// Uso: node scripts/bench-projects.ts [quadro|detalhe|agenda|metas|bloco|diagnostico|todos]
-//
-// Cada execução abre um cofre novo em `os.tmpdir()` (nunca a pasta `data/`) e mede as rotas
-// reais por `app.request` (sem abrir porta): Host, Origin, CSRF, sessão, validação Zod, serviço
-// de domínio e SQLite. Nenhuma rede é usada e a pasta temporária é apagada no fim.
-//
-// Conjunto semeado (9.5 F3 e 6.5): 200 projetos em duas cúpulas (o teto é 100 por cúpula), um
-// deles com 1 000 tarefas e 50 marcos, 50 000 tarefas de primeiro nível no total, 50 metas de
-// fonte `project` e blocos de tempo no projeto de detalhe. Tudo entra pelos serviços reais
-// (`ProjectsService`, `TasksService`, `GoalsService` e `TasksService.createTimeBlock`); a única
-// leitura por fora é a contagem final, para conferir a semeadura.
-//
-// Cenários (metas de 9.5 F3, números em `docs/medicoes/fase-6.md`):
-// 1. `GET /projects?view=board` em cada cúpula (meta p95 < 120 ms);
-// 2. `GET /projects/{id}` e `GET /projects/{id}/tasks` do projeto com 1 000 tarefas (p95 < 100 ms);
-// 3. `GET /projects/{id}/agenda` e `GET /agenda/feed` em 62 dias, com a fonte Projetos e os
-//    blocos (p95 < 80 ms);
-// 4. `GET /goals` com 50 metas de fonte `project` — o `readMany` (p95 < 50 ms);
-// 5. `POST /tasks/{id}/time-blocks` (p95 < 50 ms);
-// 6. diagnóstico — lista, arquivo, visão Tarefas por cursor, overview, serviço sem a rota e o
-//    filtro do quadro, todos fora das metas.
-//
-// A contagem de consultas instrumenta o `prepare` do driver (`better-sqlite3`): o drizzle
-// prepara uma instrução por `.get()`/`.all()`/`.run()`, então uma preparação é uma consulta. A
-// instrumentação fica neste processo de medição, nunca no código do app.
 import { mkdtempSync, rmSync } from 'node:fs';
 import { arch, cpus, platform, release, tmpdir, totalmem } from 'node:os';
 import path from 'node:path';
@@ -55,7 +29,6 @@ const TIME_ZONE = DEFAULT_TIME_ZONE;
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 
-/** Tetos do contrato 6.5 que definem a forma do conjunto. */
 const PROJECTS = 200;
 const PROJECTS_PER_CUPOLA = 100;
 const TASKS = 50_000;
@@ -69,13 +42,10 @@ const BLOCKS = 200;
 const AGENDA_DAYS = 62;
 const TASK_HISTORY_DAYS = 1_095;
 
-/** Leituras cronometradas por cenário e aquecimento fora dos percentis. */
 const REPS = 200;
 const WARMUP = 10;
-/** Criação de bloco também é 200 medidas: cada uma grava uma linha nova, como na tela. */
 const BLOCK_REPS = 200;
 const BLOCK_WARMUP = 10;
-/** Página da visão Tarefas: o padrão do contrato (100 por página). */
 const TASK_PAGE_SIZE = 100;
 
 const TEST_KDF = { memoryKiB: 8, iterations: 1, parallelism: 1 } as const;
@@ -102,7 +72,6 @@ interface TimingStats {
   readonly mean: number;
 }
 
-/** Percentil por posto mais próximo: `ceil(p/100 * n) - 1`. */
 function percentiles(samples: readonly number[]): TimingStats {
   const sorted = [...samples].sort((left, right) => left - right);
   const n = sorted.length;
@@ -319,7 +288,6 @@ function seed(bench: Bench, access: SeedAccess): Seed {
       palette: palette(index),
       priority: index % 4 === 0 ? 'high' : index % 4 === 1 ? 'medium' : 'none',
       startDay: addDays(today, -120),
-      // Todos os prazos caem na janela de 62 dias: é o pior caso da fonte Projetos.
       dueDay: addDays(today, index % AGENDA_DAYS),
     };
     const project = services.projects.create(ctx, input);
@@ -448,10 +416,6 @@ function seed(bench: Bench, access: SeedAccess): Seed {
   };
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Amostras
- * ---------------------------------------------------------------------------------------------- */
-
 interface Sample {
   readonly elapsed: number;
   readonly body: Record<string, unknown>;
@@ -552,10 +516,6 @@ async function measure(
   return { label, stats, items: itemCount(last.body), serviceQueries, routeQueries };
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Cenário 1: quadro
- * ---------------------------------------------------------------------------------------------- */
-
 async function benchBoard(bench: Bench, counter: QueryCounter, seed: Seed): Promise<void> {
   say('Cenário 1 — GET /projects?view=board (meta p95 < 120 ms)');
   const services = bench.vault.services;
@@ -589,10 +549,6 @@ async function benchBoard(bench: Bench, counter: QueryCounter, seed: Seed): Prom
   printStats('as duas cúpulas em sequência (200 projetos, 50 000 tarefas)', percentiles(samples));
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Cenário 2: detalhe
- * ---------------------------------------------------------------------------------------------- */
-
 async function benchDetail(bench: Bench, counter: QueryCounter, seed: Seed): Promise<void> {
   say('Cenário 2 — detalhe do projeto com 1 000 tarefas (meta p95 < 100 ms)');
   const services = bench.vault.services;
@@ -613,10 +569,6 @@ async function benchDetail(bench: Bench, counter: QueryCounter, seed: Seed): Pro
     100,
   );
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Cenário 3: agenda
- * ---------------------------------------------------------------------------------------------- */
 
 async function benchAgenda(bench: Bench, counter: QueryCounter, seed: Seed): Promise<void> {
   say('Cenário 3 — agenda de 62 dias com a fonte Projetos e blocos (meta p95 < 80 ms)');
@@ -659,10 +611,6 @@ async function benchAgenda(bench: Bench, counter: QueryCounter, seed: Seed): Pro
   );
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Cenário 4: metas de fonte projeto (readMany)
- * ---------------------------------------------------------------------------------------------- */
-
 async function benchGoals(bench: Bench, counter: QueryCounter): Promise<void> {
   say(`Cenário 4 — GET /goals com ${String(PROJECT_GOALS)} metas de fonte projeto (p95 < 50 ms)`);
   const services = bench.vault.services;
@@ -675,10 +623,6 @@ async function benchGoals(bench: Bench, counter: QueryCounter): Promise<void> {
     50,
   );
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Cenário 5: criar bloco de tempo
- * ---------------------------------------------------------------------------------------------- */
 
 async function benchBlock(bench: Bench, counter: QueryCounter, seed: Seed): Promise<void> {
   say('Cenário 5 — POST /tasks/{id}/time-blocks (meta p95 < 50 ms)');
@@ -711,10 +655,6 @@ async function benchBlock(bench: Bench, counter: QueryCounter, seed: Seed): Prom
   );
   printMeta('criar bloco de tempo ligado à tarefa', stats.p95, 50);
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Diagnóstico
- * ---------------------------------------------------------------------------------------------- */
 
 function serviceSamples(run: () => void, reps = 50): TimingStats {
   for (let index = 0; index < WARMUP; index += 1) run();
@@ -832,10 +772,6 @@ async function benchDiagnostics(bench: Bench, counter: QueryCounter, seed: Seed)
   services.goals.list(bench.ctx, { archived: false });
   say(`  consultas de GET /goals com ${String(PROJECT_GOALS)} metas: ${String(counter.read())}`);
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Execução
- * ---------------------------------------------------------------------------------------------- */
 
 async function main(): Promise<void> {
   say('Cúpula — medições de Projetos (fase 6, 9.5 F3)');

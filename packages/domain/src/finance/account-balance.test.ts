@@ -3,13 +3,6 @@ import { ValidationError } from '../errors.ts';
 import { accountActiveAt, accountBalanceFromTotal } from './account-balance.ts';
 import type { AccountBalanceInput } from './balances.ts';
 
-/**
- * Saldo de uma conta a partir do agregado por conta (contrato da fase 5, seções 2.2 e 6.4):
- * é a parte pura do caminho que substitui a série diária no detalhe e na lista (5.5 das
- * medições). A equivalência com `accountBalance` é provada no teste do serviço, com
- * lançamentos de verdade no banco.
- */
-
 function account(overrides: Partial<AccountBalanceInput> = {}): AccountBalanceInput {
   return {
     accountId: 'conta',

@@ -8,14 +8,6 @@ import {
   timestampSchema,
 } from './common.ts';
 
-/**
- * Metas (contrato da fase 4, seções 2.6, 3.1, 4.1, 4.3, 5.2 e 6.1).
- *
- * Meta tem tipo (numérica, sim/não ou por marcos) e fonte (manual ou por hábito). Progresso,
- * percentual, ritmo ideal, projeção e status são **cálculo**: só existem na saída (2.6), e a
- * entrada é estrita para que nenhum deles entre pela porta da frente.
- */
-
 export const GOAL_KINDS = ['numeric', 'boolean', 'milestones'] as const;
 export const goalKindSchema = z.enum(GOAL_KINDS);
 export type GoalKind = z.infer<typeof goalKindSchema>;
@@ -51,24 +43,11 @@ const revisionSchema = z.int().min(1);
 
 const positionSchema = z.int().min(0).max(100_000);
 
-/**
- * Dia de início da meta com piso (6.1 e SEG-4-01): sem ele, um `start_day` como
- * `0100-01-01` faria a métrica `days` da fonte por hábito percorrer séculos por chamada.
- * O mesmo piso vale para hábito (`MIN_START_DAY`), e o serviço repete a conferência.
- */
 const goalStartDaySchema = daySchema.refine(
   (day) => day >= MIN_START_DAY,
   `O início da meta não pode ser anterior a ${MIN_START_DAY}.`,
 );
 
-// ---------------------------------------------------------------------------------------
-// Números de meta (6.1)
-// ---------------------------------------------------------------------------------------
-
-/**
- * Casas decimais de um valor, pela forma mais curta que o motor imprime. Notação
- * exponencial devolve `null` e é recusada, como em `habits.ts`.
- */
 function decimalPlaces(value: number): number | null {
   const text = String(value);
   if (!/^-?\d+(\.\d+)?$/.test(text)) {
@@ -78,7 +57,6 @@ function decimalPlaces(value: number): number | null {
   return dot === -1 ? 0 : text.length - dot - 1;
 }
 
-/** Valor de meta: até 4 casas e módulo até 1 000 000 000 (3.1 e 6.1). */
 const goalValueSchema = z
   .number()
   .refine(Number.isFinite, 'Número inválido.')
@@ -89,17 +67,12 @@ const goalValueSchema = z
     return places !== null && places <= 4;
   }, 'Use no máximo 4 casas decimais.');
 
-// ---------------------------------------------------------------------------------------
-// Texto (6.1)
-// ---------------------------------------------------------------------------------------
-
 const goalTitleSchema = singleLineText(LIMITS.goalTitle);
 
 const milestoneTitleSchema = singleLineText(LIMITS.goalMilestoneTitle);
 
 const goalUnitSchema = singleLineText(LIMITS.unit);
 
-/** Descrição e nota aceitam quebras de linha; o resto dos controles é recusado. */
 function multilineText(max: number) {
   return z
     .string()
@@ -114,16 +87,11 @@ const goalDescriptionSchema = multilineText(LIMITS.goalDescription);
 
 const goalNoteSchema = multilineText(LIMITS.note);
 
-/** Contas ligadas à meta financeira: 1 a 10, sem repetir (2.7 da fase 5). */
 const goalFinanceAccountIdsSchema = z
   .array(idSchema)
   .min(1, 'Escolha ao menos uma conta.')
   .max(GOAL_FINANCE_ACCOUNTS_MAX)
   .refine((ids) => new Set(ids).size === ids.length, 'Conta repetida na meta.');
-
-// ---------------------------------------------------------------------------------------
-// Regras cruzadas (2.6, 3.1)
-// ---------------------------------------------------------------------------------------
 
 interface GoalCrossFields {
   readonly kind?: GoalKind | undefined;
@@ -144,22 +112,15 @@ function isFilled(value: unknown): boolean {
   return value !== undefined && value !== null;
 }
 
-/**
- * Regras que dependem de mais de um campo. Na criação o estado inteiro é conhecido; na
- * edição só o que veio no patch é conferido, e a coerência com o que já está gravado fica
- * com o serviço (4.3), como nas rotinas.
- */
 function goalIssues(value: GoalCrossFields, creating: boolean): string[] {
   const issues: string[] = [];
 
-  // O alvo nunca é igual ao valor inicial, qualquer que seja o tipo (2.6).
   if (isFilled(value.startValue) && isFilled(value.targetValue)) {
     if ((value.startValue ?? 0) === (value.targetValue ?? 0)) {
       issues.push('O alvo precisa ser diferente do valor inicial.');
     }
   }
 
-  // `numeric` exige inicial e alvo na criação; os outros tipos não têm nenhum dos três.
   if (value.kind === 'numeric') {
     if (creating) {
       if (!isFilled(value.startValue)) {
@@ -181,8 +142,6 @@ function goalIssues(value: GoalCrossFields, creating: boolean): string[] {
     }
   }
 
-  // `habit_id` e `habit_metric` só existem com `source = habit`, que só aceita `numeric`.
-  // `finance_metric` e `finance_account_ids` só existem com `source = finance` (2.7 da fase 5).
   const source = value.source ?? (creating ? 'manual' : undefined);
   if (source === 'habit') {
     if (value.kind !== undefined && value.kind !== 'numeric') {
@@ -216,7 +175,6 @@ function goalIssues(value: GoalCrossFields, creating: boolean): string[] {
     if (isFilled(value.habitMetric)) {
       issues.push('Só meta alimentada por hábito tem métrica.');
     }
-    // A unidade da meta financeira é "R$", fixa (2.7 da fase 5).
     if (isFilled(value.unit) && value.unit !== 'R$') {
       issues.push('A unidade da meta financeira é "R$".');
     }
@@ -234,7 +192,6 @@ function goalIssues(value: GoalCrossFields, creating: boolean): string[] {
       issues.push('Só meta financeira tem contas ligadas.');
     }
   } else if (source === 'project') {
-    // Meta de projeto é numérica, com unidade fixa "tarefas" (2.8 da fase 6).
     if (value.kind !== undefined && value.kind !== 'numeric') {
       issues.push('Meta de projeto só pode ser numérica.');
     }
@@ -258,7 +215,6 @@ function goalIssues(value: GoalCrossFields, creating: boolean): string[] {
     }
   }
 
-  // O projeto só existe na fonte de projeto (2.8).
   if (source !== undefined && source !== 'project' && isFilled(value.projectId)) {
     issues.push('Só meta de projeto tem projeto ligado.');
   }
@@ -277,10 +233,6 @@ function addIssues(ctx: z.RefinementCtx, issues: readonly string[]): void {
     ctx.addIssue({ code: 'custom', message });
   }
 }
-
-// ---------------------------------------------------------------------------------------
-// Saída
-// ---------------------------------------------------------------------------------------
 
 /** Progresso resumido que acompanha a meta nas listas (5.2). */
 export const goalProgressSummarySchema = z.object({
@@ -325,10 +277,6 @@ export const goalSchema = z.object({
   source: goalSourceSchema,
   habitId: idSchema.nullable(),
   habitMetric: goalHabitMetricSchema.nullable(),
-  /**
-   * Métrica da fonte `finance`; nula nas outras fontes (2.7 da fase 5). O padrão deixa a
-   * leitura tolerante a resposta antiga, enquanto o serviço da fase 5 ainda não preenche.
-   */
   financeMetric: goalFinanceMetricSchema.nullable().default(null),
   /** Contas da fonte `finance`; lista vazia nas outras fontes (2.7 da fase 5). */
   financeAccountIds: z.array(idSchema).max(GOAL_FINANCE_ACCOUNTS_MAX).default([]),
@@ -350,11 +298,6 @@ export const goalSchema = z.object({
    * só com os registros até a exclusão e a tela oferece "converter para manual" (4.3).
    */
   habitRemoved: z.boolean(),
-  /**
-   * Verdadeiro quando alguma conta ligada à fonte `finance` foi removida ou arquivada: a tela
-   * mostra o aviso, como no "hábito removido" (2.7 da fase 5). Falso nas outras fontes. O
-   * padrão mantém a leitura de resposta antiga válida até o serviço da fase 5 preencher.
-   */
   financeAccountWarning: z.boolean().default(false),
   createdAt: timestampSchema,
   updatedAt: timestampSchema,
@@ -398,10 +341,6 @@ export const goalProgressSchema = z.object({
   projection: goalSeriesPointSchema.nullable(),
 });
 export type GoalProgress = z.infer<typeof goalProgressSchema>;
-
-// ---------------------------------------------------------------------------------------
-// Entrada
-// ---------------------------------------------------------------------------------------
 
 export const goalCreateInputSchema = z
   .strictObject({

@@ -31,7 +31,6 @@ import {
 const ID = '01938f3e-7b2a-7c41-9d3e-5a1b2c3d4e5f';
 const OTHER_ID = '01938f3e-7b2a-7c41-9d3e-5a1b2c3d4e60';
 
-// Mínimo aceito: cúpula e nome. O resto tem padrão no serviço.
 const minimal = { cupolaId: ID, name: 'Reforma da cozinha' };
 
 describe('projeto — listas fechadas', () => {
@@ -139,7 +138,6 @@ describe('projeto — entrada (2.2 e 6.1)', () => {
   });
 
   it('a criação aceita a área do criador, no formato de id das áreas da vida', () => {
-    // 4.4 e 5.3: `create` grava a área do criador junto com o projeto.
     expect(projectCreateInputSchema.safeParse({ ...minimal, lifeAreaId: ID }).success).toBe(true);
     expect(projectCreateInputSchema.safeParse({ ...minimal, lifeAreaId: null }).success).toBe(true);
     expect(projectCreateInputSchema.safeParse({ ...minimal }).success).toBe(true);
@@ -162,14 +160,12 @@ describe('projeto — entrada (2.2 e 6.1)', () => {
         dueDay: '2026-03-09',
       }).success,
     ).toBe(false);
-    // Cúpula e área não entram na edição (2.2 e 4.4).
     expect(projectUpdateInputSchema.safeParse({ baseRevision: 1, cupolaId: ID }).success).toBe(
       false,
     );
     expect(projectUpdateInputSchema.safeParse({ baseRevision: 1, lifeAreaId: ID }).success).toBe(
       false,
     );
-    // Campo calculado não entra na escrita (5.7).
     expect(projectUpdateInputSchema.safeParse({ baseRevision: 1, closedAt: 1 }).success).toBe(
       false,
     );
@@ -337,7 +333,6 @@ describe('projeto — saída, quadro e detalhe (5.3)', () => {
       projectCardSchema.safeParse({ ...card, progress: { ...card.progress, mode: 'auto' } })
         .success,
     ).toBe(false);
-    // Área e padrão de abertura são só saída: campo calculado não entra na escrita.
     expect(projectCreateInputSchema.safeParse({ ...minimal, isOverdue: true }).success).toBe(false);
     expect(
       projectCreateInputSchema.safeParse({ ...minimal, progress: card.progress }).success,
@@ -477,7 +472,6 @@ describe('projeto — saída, quadro e detalhe (5.3)', () => {
         upcoming: [{ ...overview.upcoming[0], kind: 'start' }],
       }).success,
     ).toBe(false);
-    // O cartão da Início mostra até 3 ativos (7.9).
     expect(
       projectOverviewSchema.safeParse({ ...overview, active: [card, card, card, card] }).success,
     ).toBe(false);

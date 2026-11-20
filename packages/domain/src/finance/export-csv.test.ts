@@ -4,11 +4,6 @@ import { CSV_MAX_DATA_ROWS, applyMapping, detectMapping, parseCsv } from './impo
 import type { CsvExportRow } from './export-csv.ts';
 import { exportTransactionsCsv, formatExportCents } from './export-csv.ts';
 
-/**
- * Tabela de casos da exportação CSV (contrato da fase 5, 2.9 e 6.6): BOM, `;`, decimal
- * vírgula, CRLF, aspas, proteção contra fórmula e ida e volta exportar → importar.
- */
-
 const ROWS: readonly CsvExportRow[] = [
   {
     day: '2026-01-15',

@@ -1,24 +1,3 @@
-// Medições de desempenho de metas e hábitos — contrato da fase 4, seções 9.5 (F3) e 6.4.
-// Uso: node scripts/bench-habits.ts [stats|today|feed|extras|todos]
-//
-// Cada cenário abre um cofre novo em `os.tmpdir()` (nunca a pasta `data/`) com o cofre e os
-// serviços de verdade: `createCupula`, senha de teste e KDF mínimo (o KDF só pesa no setup e
-// no login). As leituras cronometradas passam por `app.request` (sem abrir porta), então a
-// pilha é a real: Host, Origin, CSRF, sessão, validação Zod, serviço de domínio e SQLite. O
-// caminho só-serviço também é medido para separar o custo do domínio do custo da rota. Nenhuma
-// rede é usada.
-//
-// Cenários (os números vão para `docs/medicoes/fase-4.md`):
-// 1. `GET /habits/:id/stats` com 3 anos de logs diários num hábito de quantidade (meta < 50 ms);
-// 2. `GET /habits/today` com 100 hábitos ativos e logs da semana (meta < 30 ms; no máximo 3
-//    consultas por chamada, 6.4);
-// 3. `GET /agenda/feed` de um mês com 50 hábitos (meta < 80 ms);
-// 4. extra: `GET /goals` com 200 metas (metade com fonte `habit`) e `refreshReminderHorizon`
-//    com 100 hábitos com lembrete (tempo e `capped`).
-//
-// A contagem de consultas instrumenta `prepare` do driver (`better-sqlite3`): cada `.get()`,
-// `.all()` e `.run()` do drizzle prepara a instrução antes de executar, então uma preparação é
-// uma consulta. A instrumentação fica neste processo de medição, nunca no código do app.
 import { mkdtempSync, rmSync } from 'node:fs';
 import { arch, cpus, platform, release, tmpdir, totalmem } from 'node:os';
 import path from 'node:path';
@@ -49,35 +28,20 @@ import { API, call, readJson, sessionCookie } from '../apps/server/src/test-help
 
 const PORT = 4317;
 const PASSWORD = 'senha mestra de medição de hábitos';
-/** Fuso padrão do produto (2.2): é nele que o servidor calcula o dia do usuário. */
 const TIME_ZONE = DEFAULT_TIME_ZONE;
 
-/** Janela de estatística do contrato (6.3): três anos, o teto de `LIMITS.habitStatsWindowDays`. */
 const STATS_WINDOW_DAYS = 1_095;
-/** Dias de log semeados no cenário 1: a janela inteira mais o dia de início. */
 const STATS_LOG_DAYS = STATS_WINDOW_DAYS + 1;
-/** Hábitos ativos do cenário 2 (o teto de 6.3). */
 const TODAY_HABITS = 100;
-/** Hábitos do feed do mês (9.5 F3). */
 const FEED_HABITS = 50;
-/** Metas do cenário extra (o teto de 6.3), metade alimentada por hábito. */
 const GOALS = 200;
-/** Hábitos com lembrete no horizonte (9.5 F3 e 2.9). */
 const HORIZON_HABITS = 100;
-/** Leituras cronometradas por cenário e aquecimento fora dos percentis. */
 const REPS = 200;
 const WARMUP = 10;
-/** Rodadas extras do horizonte depois da primeira (estado estável). */
 const HORIZON_ROUNDS = 3;
-/** Dias de log semeados para os hábitos do cenário extra. */
 const EXTRA_LOG_DAYS = 7;
 
-/** KDF mínimo só para o setup/login não pesarem nas medições (o servidor nunca usa isto). */
 const TEST_KDF = { memoryKiB: 8, iterations: 1, parallelism: 1 } as const;
-
-/* ------------------------------------------------------------------------------------------------
- * Saída
- * ---------------------------------------------------------------------------------------------- */
 
 function say(line = ''): void {
   process.stdout.write(`${line}\n`);
@@ -101,7 +65,6 @@ interface TimingStats {
   readonly mean: number;
 }
 
-/** Percentil por posto mais próximo: `ceil(p/100 * n) - 1`. */
 function percentiles(samples: readonly number[]): TimingStats {
   const sorted = [...samples].sort((left, right) => left - right);
   const n = sorted.length;
@@ -136,23 +99,16 @@ function printStats(label: string, stats: TimingStats): void {
 
 const metaResults: string[] = [];
 
-/** Registra e imprime o veredito de uma checagem do contrato. */
 function printCheck(label: string, passed: boolean, detail: string): void {
   const verdict = passed ? 'passou' : 'NÃO passou';
   say(`  contrato "${label}": ${detail} — ${verdict}`);
   metaResults.push(`${label}: ${detail} — ${verdict}`);
 }
 
-/** Veredito de uma meta de tempo do contrato (9.5 F3). */
 function printMeta(label: string, p95: number, meta: number): void {
   printCheck(label, p95 < meta, `p95 ${fixed(p95)} ms, meta < ${String(meta)} ms`);
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Contador de consultas SQL
- * ---------------------------------------------------------------------------------------------- */
-
-/** Uma instrução que chega ao SQLite (o `prepare` do driver nunca recebe outro tipo de texto). */
 const STATEMENT_PATTERN = /^\s*(?:select|insert|update|delete|with)\b/iu;
 
 interface QueryCounter {
@@ -188,21 +144,14 @@ function installQueryCounter(): QueryCounter {
   };
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Datas
- * ---------------------------------------------------------------------------------------------- */
-
-/** Dia local de hoje no fuso do usuário, calculado pela função do domínio. */
 function todayKey(): string {
   return formatDay(Date.now(), TIME_ZONE);
 }
 
-/** Primeiro dia do mês de `day` (`AAAA-MM-01`). */
 function monthStartOf(day: string): string {
   return `${day.slice(0, 7)}-01`;
 }
 
-/** Primeiro dia do mês seguinte: o fim exclusivo da janela de um mês. */
 function nextMonthStartOf(day: string): string {
   const parts = day.split('-');
   const year = Number(parts[0] ?? '0');
@@ -211,10 +160,6 @@ function nextMonthStartOf(day: string): string {
     ? `${String(year + 1)}-01-01`
     : `${String(year)}-${String(month + 1).padStart(2, '0')}-01`;
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Cofre + aplicação
- * ---------------------------------------------------------------------------------------------- */
 
 interface Bench {
   readonly vault: Vault;
@@ -225,7 +170,6 @@ interface Bench {
   close(): void;
 }
 
-/** Log de avisos: só para diagnóstico de medição (nunca sai no fluxo normal). */
 const warnings: string[] = [];
 
 const captureLogger: Logger = {
@@ -236,7 +180,6 @@ const captureLogger: Logger = {
   error: () => undefined,
 };
 
-/** Cofre novo em pasta temporária, aplicação por cima e sessão aberta (sem porta). */
 async function openBench(): Promise<Bench> {
   const dataDir = mkdtempSync(path.join(tmpdir(), 'cupula-bench-habits-'));
   const vault = createCupula({ dataDir, logger: captureLogger, testKdf: TEST_KDF });
@@ -267,14 +210,8 @@ async function openBench(): Promise<Bench> {
   };
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Semeadura pelos serviços de verdade
- * ---------------------------------------------------------------------------------------------- */
-
-/** Dias da semana do grupo `weekdays` quando o cenário não pede outros. */
 const DEFAULT_WEEKDAYS = [1, 3, 5] as const;
 
-/** Campos de frequência da mistura `daily`/`weekdays`/`weekly` (2.4), ciclando pelo índice. */
 function frequencyFields(
   index: number,
   weekdays: readonly number[] = DEFAULT_WEEKDAYS,
@@ -293,16 +230,13 @@ function createHabit(bench: Bench, input: HabitCreateInput): HabitDetail {
   return bench.vault.services.habits.create(bench.ctx, input);
 }
 
-/** Parâmetros comuns da semeadura de hábito, com um índice para a mistura de frequências. */
 interface HabitSeed {
   readonly startDay: string;
   readonly index: number;
-  /** Dias do grupo `weekdays`; o padrão é `[1, 3, 5]` (segunda, quarta e sexta). */
   readonly weekdays?: readonly number[];
   readonly reminderTime?: string;
 }
 
-/** Um hábito está agendado no dia pelo índice da mistura? Só o grupo `weekdays` filtra. */
 function seedScheduled(seed: HabitSeed, day: string): boolean {
   if (seed.index % 3 !== 1) {
     return true;
@@ -310,7 +244,6 @@ function seedScheduled(seed: HabitSeed, day: string): boolean {
   return (seed.weekdays ?? DEFAULT_WEEKDAYS).includes(weekdayOfDay(day));
 }
 
-/** Hábito de quantidade com meta, unidade e incremento (3 L de água, 20 páginas). */
 function quantityInput(title: string, seed: HabitSeed): HabitCreateInput {
   return {
     title,
@@ -324,7 +257,6 @@ function quantityInput(title: string, seed: HabitSeed): HabitCreateInput {
   };
 }
 
-/** Hábito de caixa, metade da mistura do cenário 2. */
 function checkInput(title: string, seed: HabitSeed): HabitCreateInput {
   return {
     title,
@@ -338,21 +270,15 @@ function setLog(bench: Bench, habitId: string, day: string, value: number): void
   bench.vault.services.habits.setLog(bench.ctx, habitId, day, value);
 }
 
-/** Valor determinístico do dia (sem aleatoriedade: duas rodadas medem o mesmo dado). */
 function logValue(offset: number): number {
   return 1.75 + (offset % 6) * 0.25;
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Amostras
- * ---------------------------------------------------------------------------------------------- */
 
 interface RouteSample {
   readonly elapsed: number;
   readonly body: Record<string, unknown>;
 }
 
-/** Uma leitura pela rota real, cronometrada da requisição até o corpo ser lido. */
 async function routeSample(bench: Bench, url: string): Promise<RouteSample> {
   const start = performance.now();
   const response = await call(bench.app, url, { cookie: bench.cookie });
@@ -366,7 +292,6 @@ function itemCount(body: Record<string, unknown>): number {
   return Array.isArray(items) ? items.length : 0;
 }
 
-/** `n` amostras cronometradas depois do aquecimento (que não entra nos percentis). */
 async function collectSamples(
   run: () => Promise<RouteSample>,
   reps = REPS,
@@ -382,10 +307,8 @@ async function collectSamples(
   return { samples, last };
 }
 
-/** Repetições da chamada só-serviço, que serve de comparação com a rota. */
 const SERVICE_REPS = 20;
 
-/** Amostras cronometradas de uma chamada síncrona ao serviço (aquecimento fora). */
 function collectServiceSamples(run: () => void, reps = SERVICE_REPS): number[] {
   for (let index = 0; index < WARMUP; index += 1) run();
   const samples: number[] = [];
@@ -396,10 +319,6 @@ function collectServiceSamples(run: () => void, reps = SERVICE_REPS): number[] {
   }
   return samples;
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Cenário 1: estatística com 3 anos de logs diários
- * ---------------------------------------------------------------------------------------------- */
 
 async function benchStats(): Promise<void> {
   say('Cenário 1 — GET /habits/:id/stats com 3 anos de logs diários (meta p95 < 50 ms)');
@@ -482,8 +401,6 @@ async function benchStats(): Promise<void> {
         printStats(variant.label, stats);
         say(`  ${integer(pointCount)} pontos na série desta variante`);
       } else {
-        // Serviço sem a rota: separa o custo do domínio do custo de HTTP + serialização.
-        // Também com 200 repetições: é a variante "serviço equivalente" da tarefa.
         const samples = collectServiceSamples(() => {
           bench.vault.services.habits.stats(bench.ctx, habit.id, query);
         }, REPS);
@@ -502,8 +419,6 @@ async function benchStats(): Promise<void> {
     printMeta('stats 3 anos, por mês, pela rota', monthP95, 50);
     printMeta('stats 3 anos, por dia, pela rota (pior caso)', dayRouteP95, 50);
 
-    // Piso do dia de início (SEG-4-01): com `2000-01-01`, sequência e recorde varrem ~9 800
-    // dias; antes do piso, `0100-01-01` fazia a mesma chamada varrer ~700 mil (~900 ms).
     const ancient = createHabit(bench, {
       title: 'Hábito desde 2000',
       kind: 'check',
@@ -527,18 +442,12 @@ async function benchStats(): Promise<void> {
   }
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Cenário 2: hábitos do dia com 100 hábitos ativos
- * ---------------------------------------------------------------------------------------------- */
-
 async function benchToday(counter: QueryCounter): Promise<void> {
   say('Cenário 2 — GET /habits/today com 100 hábitos ativos (meta p95 < 30 ms, 3 consultas)');
   const bench = await openBench();
   try {
     const today = todayKey();
     const startDay = addDays(today, -30);
-    // O grupo `weekdays` inclui o dia de hoje (e outro dia da semana): os 100 hábitos ativos
-    // ficam agendados hoje, que é o pior caso de `GET /habits/today` (o teto de 6.3).
     const todayWeekday = weekdayOfDay(today);
     const seeds: HabitSeed[] = [];
     const habitIds: string[] = [];
@@ -554,7 +463,6 @@ async function benchToday(counter: QueryCounter): Promise<void> {
       habitIds.push(createHabit(bench, input).id);
     }
 
-    // Logs da semana corrente (domingo a hoje, `weekStartsOn` padrão 0) nos dias agendados.
     const seedStart = performance.now();
     const weekStart = addDays(today, -todayWeekday);
     let seededLogs = 0;
@@ -580,9 +488,6 @@ async function benchToday(counter: QueryCounter): Promise<void> {
     printStats('GET /habits/today (100 ativos, logs da semana)', percentiles(samples));
     say(`  itens devolvidos: ${String(itemCount(last.body))}`);
 
-    // Consultas por chamada: no serviço (o número do contrato, 6.4) e na rota inteira.
-    // Uma chamada aquece o cache de preferências (SEG-4-07): depois dela, o fuso não custa
-    // consulta nenhuma e o número medido é o do estado normal de uma sessão.
     bench.vault.services.habits.today(bench.ctx);
     counter.reset();
     const service = bench.vault.services.habits.today(bench.ctx);
@@ -621,10 +526,6 @@ async function benchToday(counter: QueryCounter): Promise<void> {
   }
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Cenário 3: feed da agenda de um mês com 50 hábitos
- * ---------------------------------------------------------------------------------------------- */
-
 interface FeedWalk {
   readonly pages: number;
   readonly items: number;
@@ -632,7 +533,6 @@ interface FeedWalk {
   readonly elapsed: number;
 }
 
-/** Caminhada completa pela janela (cursor até o fim), como a tela faria com "carregar mais". */
 async function feedWalk(bench: Bench, from: number, to: number): Promise<FeedWalk> {
   const start = performance.now();
   let cursor: string | null = null;
@@ -721,10 +621,6 @@ async function benchFeed(): Promise<void> {
   }
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Cenário 4: metas com 200 itens e horizonte com 100 hábitos
- * ---------------------------------------------------------------------------------------------- */
-
 interface HorizonRun {
   readonly elapsed: number;
   readonly ran: number;
@@ -732,7 +628,6 @@ interface HorizonRun {
   readonly lastError: string | null;
 }
 
-/** Executa o job do horizonte pelo caminho público (`enqueue` + `tick`), como o agendador. */
 async function runHorizon(bench: Bench): Promise<HorizonRun> {
   bench.vault.scheduler.enqueue(bench.ctx.userId, JOB_KINDS.agendaReminderHorizon, Date.now());
   const start = performance.now();
@@ -755,8 +650,6 @@ async function benchExtras(counter: QueryCounter): Promise<void> {
 
   const bench = await openBench();
   try {
-    // A rodada inicial do agendador roda as tarefas padrão (todas vencem na abertura do
-    // cofre) antes da semeadura: depois dela, só o job enfileirado por nós fica vencido.
     const preTick = await bench.vault.scheduler.tick();
     say(
       `  aquecimento do agendador: ${String(preTick.ran)} tarefas padrão em cofre vazio ` +
@@ -851,7 +744,6 @@ async function benchExtras(counter: QueryCounter): Promise<void> {
         `${String(itemCount(route.body))} na rota · ` +
         `${fixed(serviceStats.p50 / Math.max(1, list.items.length))} ms por meta no p50`,
     );
-    // REV-4-07: o número não cresce com o número de metas (antes eram 701 para 200 metas).
     printCheck(
       'consultas em GET /goals com 200 metas',
       serviceQueries <= 7,
@@ -859,8 +751,6 @@ async function benchExtras(counter: QueryCounter): Promise<void> {
         `(antes 701 / 702)`,
     );
 
-    // Horizonte: 7 dias por hábito (divergência registrada da 2.9, SEG-4-06); a rodada cabe
-    // no teto de 2 000 pendentes, então `capped` deve ser falso.
     const first = await runHorizon(bench);
     const capped = first.lastError !== null && first.lastError.includes('atingiu');
     say(
@@ -885,10 +775,6 @@ async function benchExtras(counter: QueryCounter): Promise<void> {
   }
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Execução
- * ---------------------------------------------------------------------------------------------- */
-
 async function main(): Promise<void> {
   say('Cúpula — medições de metas e hábitos (fase 4, 9.5 F3)');
   say('');
@@ -898,10 +784,8 @@ async function main(): Promise<void> {
   say(`Node: ${process.version}`);
   say('');
 
-  // Antes de qualquer cofre: o contador é do processo de medição, nunca do app.
   const counter = installQueryCounter();
 
-  // `node scripts/bench-habits.ts <cenário>` roda um só, para ajustar sem repetir tudo.
   const only = process.argv[2] ?? 'todos';
   if (only === 'todos' || only === 'stats') await benchStats();
   if (only === 'stats') return;

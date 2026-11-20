@@ -12,15 +12,6 @@ import {
 } from '../test-helpers.ts';
 import type { Signed } from '../test-helpers.ts';
 
-/**
- * Testes HTTP do feed da agenda (contrato da fase 2, seções 2.7, 4.6, 5.1, 6.4, 6.7 e
- * 9.3 C1).
- *
- * O foco é o que só a rota prova: as cinco fontes na mesma janela, a fonte desconhecida
- * recusada (`400`), a janela de 63 dias recusada (S3), o `truncated` quando o orçamento
- * corta e a paginação por cursor do feed.
- */
-
 afterEach(cleanup);
 
 const TZ = 'America/Sao_Paulo';
@@ -162,7 +153,6 @@ describe('agenda: feed', () => {
     const reminderItem = items.find((item) => item.kind === 'reminder');
     expect(reminderItem).toMatchObject({
       title: 'Tomar remédio',
-      // Avulso tem destino: o cartão de lembretes da Início (QA-2-08).
       navigable: true,
     });
     expect(reminderItem?.meta).toBeDefined();
@@ -173,7 +163,6 @@ describe('agenda: feed', () => {
         : undefined;
     expect(reminderLink).toMatch(/^\/\?lembrete=/);
 
-    // Filtrar por uma fonte devolve só ela.
     const onlyReminders = await readItems(
       await call(signed.app, feedUrl(now - DAY, now + 2 * DAY, '&sources=reminders'), {
         cookie: signed.cookie,
@@ -194,7 +183,6 @@ describe('agenda: feed', () => {
     });
     expect(unknown.status).toBe(400);
 
-    // Janela invertida também é recusada.
     expect(
       (await call(signed.app, feedUrl(now + DAY, now), { cookie: signed.cookie })).status,
     ).toBe(400);
@@ -256,9 +244,6 @@ describe('agenda: feed', () => {
     const now = Date.now();
     const end = now + 62 * DAY;
 
-    // Sete séries diárias na janela de 62 dias dão 434 ocorrências (62 por série): acima
-    // do orçamento de 400 por fonte. Uma série sozinha não chega a 400 ocorrências dentro
-    // de 62 dias, então o teste prova o teto da fonte (6.4) — e não gasta 401 criações.
     for (let index = 0; index < 7; index += 1) {
       const startAt = now + HOUR + index * 60_000;
       const response = await call(signed.app, `${API}/events`, {
@@ -285,8 +270,6 @@ describe('agenda: feed', () => {
     expect(onlyEvents.truncated).toBe(true);
     expect(onlyEvents.nextCursor === null).toBe(false);
 
-    // Somando rotinas e lembretes recorrentes, o total passa de 1 000 e o orçamento
-    // global também trunca (400 por fonte e 1 000 no total).
     for (let index = 0; index < 7; index += 1) {
       const response = await call(signed.app, `${API}/routines`, {
         cookie: signed.cookie,

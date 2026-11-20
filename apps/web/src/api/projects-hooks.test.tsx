@@ -19,15 +19,6 @@ import {
   useUpdateProject,
 } from './projects-hooks.ts';
 
-/*
- * Hooks de Projetos (contrato da fase 6, seção 5.8).
- *
- * O que está em teste: as chaves, a lista do quadro e as invalidações. Escrita de projeto e
- * status refaz `['projects']`, `['agenda']` e `['search']`; escrita de tarefa (o bloco)
- * refaz também `['goals']`; a área refaz `['projects']` e `['life-areas']`; o `409` sobe sem
- * tocar no cache.
- */
-
 function setup() {
   const api = new FakeApi().install();
   const client = new QueryClient({

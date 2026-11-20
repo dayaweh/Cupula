@@ -30,7 +30,6 @@ function toBackup(row: BackupRow): Backup {
   };
 }
 
-/** Registra na tabela `backups` uma pasta já gravada. Também usado no backup pré-migração. */
 export function recordBackup(
   core: Core,
   ctx: Ctx,
@@ -72,11 +71,9 @@ export function recordBackup(
 }
 
 export interface BackupsService {
-  /** Os mais recentes primeiro, no máximo `query.limit`. */
   list(ctx: Ctx, query: LimitQuery): BackupList;
   create(ctx: Ctx, kind: BackupKind): Promise<Backup>;
   verify(ctx: Ctx, id: string): Promise<BackupVerifyResult>;
-  /** Apaga os automáticos além dos `keep` mais recentes (padrão: o das preferências). */
   prune(ctx: Ctx, keep?: number): Promise<{ removed: number }>;
 }
 
@@ -164,7 +161,6 @@ export function createBackupsService(core: Core): BackupsService {
         .all()
         .slice(Math.max(0, limit));
 
-      // Raiz atual e a padrão (dentro da pasta de dados, onde ficam os de antes da troca).
       const configured = readSettings(db, ctx.userId).backup.dir;
       const defaultRoot = path.join(core.dataDir, BACKUPS_DIR);
       const roots = configured === null ? [defaultRoot] : [configured, defaultRoot];
@@ -173,7 +169,6 @@ export function createBackupsService(core: Core): BackupsService {
         if (refusal === null) {
           await rm(row.path, { recursive: true, force: true });
         } else if (refusal !== 'missing') {
-          // A linha sai da lista; a pasta fica. O log não leva o caminho.
           core.logger.warn('Backup antigo não apagado: a pasta não passou na conferência.', {
             backupId: row.id,
             reason: refusal,

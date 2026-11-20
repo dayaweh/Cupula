@@ -12,18 +12,6 @@ import { ctxOf } from '../env.ts';
 import type { App, RouteDeps } from '../env.ts';
 import { errorResponse, jsonContent } from '../http.ts';
 
-/**
- * Vínculos, backlinks e grafo (contrato da fase 1, seções 2.5, 2.15, 5.2 e 9.3 C2).
- *
- * `GET /pages/graph` é estática e precisa ser registrada **antes** de `GET /pages/:id`
- * (tarefa C1): por isso `registerPageLinkRoutes` deve ser chamado antes de
- * `registerPageRoutes` em `app.ts`. `GET /pages/:id/backlinks` não conflita, porque tem um
- * segmento a mais do que `/pages/:id`.
- *
- * Nada aqui fala com o banco: a rota valida a entrada com o contrato e repassa ao
- * `PageLinksService`, que já filtra por usuário e resolve título × id (2.5).
- */
-
 const tags = ['pages'];
 
 const graphRoute = createRoute({
@@ -41,10 +29,6 @@ const graphRoute = createRoute({
   },
 });
 
-/**
- * `GET /pages/link-targets` (fase 1, SEG-1-06; fase 6, 4.5 e 5.5): o `cupolaId` vem do
- * contrato e, sem ele, o autocomplete é pessoal.
- */
 const linkTargetsRoute = createRoute({
   method: 'get',
   path: '/api/v1/pages/link-targets',
@@ -76,10 +60,8 @@ const backlinksRoute = createRoute({
 });
 
 export function registerPageLinkRoutes(app: App, { vault }: RouteDeps): void {
-  // Estática antes de `/pages/{id}` (ordem do contrato, seção 5).
   app.openapi(linkTargetsRoute, (c) => {
     const { q, cupolaId } = c.req.valid('query');
-    // Sem `cupolaId` o autocomplete é pessoal; com ele, só a mesma cúpula (4.5).
     return c.json(vault.services.pageLinks.linkTargets(ctxOf(c, vault), q, cupolaId ?? null), 200);
   });
 

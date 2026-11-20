@@ -9,14 +9,6 @@ import { describe, expect, it } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { ProjectsTasksPage } from './tasks.tsx';
 
-/*
- * Visão "Tarefas" de Projetos (contrato da fase 6, seções 2.4, 2.10, 5.3 e 7.6).
- *
- * A tela lê `GET /projects/tasks`: todas as tarefas que a pessoa pode ver, agrupadas por
- * projeto e pela seção "Avulsas", com filtros, cursor e a conclusão no próprio item. Em
- * 360 px vira uma lista de cartões, sem tabela.
- */
-
 function todayDay(now: number): string {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'America/Sao_Paulo',
@@ -94,7 +86,6 @@ describe('visão de tarefas', () => {
     expect(within(avulsas).getByText('Lavar a louça')).toBeVisible();
     expect(within(avulsas).queryByText('Comprar piso')).toBeNull();
 
-    // Em 360 px a visão é uma lista de cartões, nunca uma tabela.
     expect(screen.queryByRole('table')).toBeNull();
     expect(document.querySelector('[data-area="projects"]')).not.toBeNull();
   });

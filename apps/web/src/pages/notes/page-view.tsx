@@ -103,22 +103,10 @@ import { TagPicker } from './tag-picker.tsx';
 import { useNoteAutosave, registerPendingSaveFlush } from './use-note-autosave.ts';
 import { VersionPanel } from './version-panel.tsx';
 
-/** Tamanho máximo de cada página de linhas do banco de dados (teto de `GET .../rows`). */
 const NOTE_DB_ROWS_PAGE_SIZE = 100;
 
-/*
- * Nota aberta (contrato da fase 1, seções 7.1 a 7.6 e 9.5/E3).
- *
- * A página vem de `GET /pages/:id` (metadados + documento + revisão + trilha). O editor é
- * controlado pelo autosave: cada edição válida passa por `onDocChange`, que espera 800 ms e
- * grava com revisão otimista. `409` vira a barra de três saídas; erro de rede vira o estado
- * "não consegui salvar" com o texto intacto. A lixeira abre somente para leitura.
- */
-
-/** Tempo que o bloco do lembrete fica realçado ao abrir `/anotacoes/<id>#b-<blockId>`. */
 export const REMINDER_HIGHLIGHT_MS = 2_400;
 
-/** Painéis da nota: no desktop são abas; no celular, folhas de tela cheia (7.7). */
 type MobilePanel = 'versions' | 'backlinks' | 'attached';
 
 const PANEL_TITLE_KEY = {
@@ -127,14 +115,12 @@ const PANEL_TITLE_KEY = {
   attached: 'notes.attached.title',
 } as const satisfies Record<MobilePanel, MessageKey>;
 
-/** Rótulo do papel na cúpula, na nota de projeto (7.5). */
 const CUPOLA_ROLE_KEY = {
   owner: 'projetos.nota.roles.owner',
   editor: 'projetos.nota.roles.editor',
   viewer: 'projetos.nota.roles.viewer',
 } as const satisfies Record<CupolaRole, MessageKey>;
 
-/** Localiza o bloco pelo `blockId` (UniqueID usa `data-blockid`; o banco repete em `-id`). */
 function findReminderBlock(blockId: string): HTMLElement | null {
   for (const candidate of document.querySelectorAll<HTMLElement>(
     '[data-blockid], [data-block-id]',
@@ -149,7 +135,6 @@ function findReminderBlock(blockId: string): HTMLElement | null {
   return null;
 }
 
-/** Retângulo do realce, em coordenadas de viewport (o realce é `fixed`). */
 interface ReminderHighlight {
   readonly blockId: string;
   readonly top: number;
@@ -171,7 +156,6 @@ function sameHighlight(current: ReminderHighlight | null, next: ReminderHighligh
 
 interface EditorBoundaryProps {
   readonly children: ReactNode;
-  /** Recebe o erro fatal do editor; a nota congela o autosave e mostra o estado de erro. */
   readonly onError: (error: unknown) => void;
   readonly fallback: ReactNode;
 }
@@ -180,11 +164,6 @@ interface EditorBoundaryState {
   readonly failed: boolean;
 }
 
-/**
- * Rede de proteção do editor (QA-1-01). O `NoteEditor` já avisa a falha de carga por
- * `onError`; este limite cobre o que escapar dele (erro de renderização do próprio editor).
- * A nota mostra o estado de erro e o detalhe técnico fica no console, nunca na tela.
- */
 class EditorBoundary extends Component<EditorBoundaryProps, EditorBoundaryState> {
   override state: EditorBoundaryState = { failed: false };
 
@@ -193,7 +172,6 @@ class EditorBoundary extends Component<EditorBoundaryProps, EditorBoundaryState>
   }
 
   override componentDidCatch(error: Error): void {
-    // Detalhe técnico só aqui: a tela mostra a mensagem para a pessoa (QA-1-13).
     console.error('[cupula/web] falha ao montar o editor da nota:', error);
     this.props.onError(error);
   }
@@ -226,7 +204,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** `fileId`s de imagem e arquivo referenciados pelo documento. */
 function collectFileIds(doc: EditorDoc): string[] {
   const ids = new Set<string>();
   const visit = (node: unknown): void => {
@@ -242,7 +219,6 @@ function collectFileIds(doc: EditorDoc): string[] {
   return [...ids].slice(0, 200);
 }
 
-/** Metadados dos anexos do documento, para os cartões de arquivo do editor. */
 function useResolvedFiles(doc: EditorDoc): Record<string, NoteFileInfo> {
   const ids = useMemo(() => collectFileIds(doc), [doc]);
   const results = useQueries({
@@ -268,26 +244,11 @@ function useResolvedFiles(doc: EditorDoc): Record<string, NoteFileInfo> {
   return files;
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Itens desta nota (fase 2, 2.13 e 9.5/E5)
- *
- * A nota mostra o que está preso a ela por `page_id` — tarefas, eventos e lembretes — em uma
- * rota só (`GET /pages/:id/attached`, teto de 50 de cada) e oferece "virar tarefa" para os
- * itens de checklist do documento. O item continua na nota: a tarefa nasce com o texto
- * copiado e o `page_id` preenchido (`POST /tasks/from-checklist`, 4.4).
- *
- * O `blockId` do item é o do primeiro bloco dentro dele (o parágrafo que carrega o texto);
- * quando o documento vier sem ele, vale o `blockId` da lista. O serviço confere que o bloco
- * existe no documento salvo, então a lista só oferece itens que já foram gravados.
- * ---------------------------------------------------------------------------------------------- */
-
-/** Um item de checklist do documento, com o bloco que o ancora. */
 export interface ChecklistItem {
   readonly blockId: string;
   readonly text: string;
 }
 
-/** Texto visível de nós inline (`texto`, quebra de linha e wiki-link). */
 function inlineText(nodes: readonly EditorInlineNode[] | undefined): string {
   if (nodes === undefined) return '';
   return nodes
@@ -299,7 +260,6 @@ function inlineText(nodes: readonly EditorInlineNode[] | undefined): string {
     .join('');
 }
 
-/** Texto de um bloco: o parágrafo é o caso comum; listas e células somam os filhos. */
 function blockText(block: EditorBlock): string {
   switch (block.type) {
     case 'paragraph':
@@ -332,7 +292,6 @@ function blockText(block: EditorBlock): string {
   }
 }
 
-/** Primeiro `blockId` dentro do bloco (o parágrafo do item vem antes de tudo). */
 function firstBlockId(block: EditorBlock): string | null {
   if ('attrs' in block) {
     const attrs: unknown = block.attrs;
@@ -345,7 +304,6 @@ function firstBlockId(block: EditorBlock): string | null {
   return null;
 }
 
-/** Filhos blocados de um nó, para a busca de checklists aninhados. */
 function blockChildren(block: EditorBlock): readonly EditorBlock[] {
   switch (block.type) {
     case 'bulletList':
@@ -373,7 +331,6 @@ function blockChildren(block: EditorBlock): readonly EditorBlock[] {
   }
 }
 
-/** Itens de checklist do documento, na ordem em que aparecem (teto do painel). */
 export function collectChecklistItems(doc: EditorDoc): ChecklistItem[] {
   const items: ChecklistItem[] = [];
 
@@ -394,7 +351,6 @@ export function collectChecklistItems(doc: EditorDoc): ChecklistItem[] {
   return items.slice(0, PAGE_ATTACHED_LIMIT);
 }
 
-/** `['page-attached', pageId]`: o painel da nota e a invalidação depois de criar a tarefa. */
 function attachedKey(pageId: string) {
   return ['page-attached', pageId] as const;
 }
@@ -412,10 +368,6 @@ function useAttachedItems(pageId: string, enabled = true) {
   });
 }
 
-/**
- * Painel "Itens desta nota": o que está preso à nota e os itens de checklist que podem
- * virar tarefa. Fica na aba própria no desktop e na folha cheia no celular (7.7).
- */
 function AttachedPanel({
   page,
   doc,
@@ -471,7 +423,6 @@ function AttachedPanel({
     linked.financeTransactions.length +
     linked.financeRecurrences.length;
   const empty = attached.isSuccess && attachedCount === 0 && checklist.length === 0;
-  /** Tarefas já presas à nota: o item com o mesmo texto não oferece "virar tarefa" de novo. */
   const taskTitles = new Set(linked.tasks.map((task) => task.title.trim()));
 
   return (
@@ -549,7 +500,6 @@ function AttachedPanel({
   );
 }
 
-/** Título visível, com o `h1` só para leitores de tela (o `aria-labelledby` do editor). */
 function PageTitle({
   page,
   titleId,
@@ -726,11 +676,6 @@ function TrashBanner() {
   );
 }
 
-/**
- * Selo da nota de projeto (fase 6, 7.5): identifica a cúpula, o papel de quem lê e o atalho
- * para o projeto. O aviso lembra que a nota acompanha o projeto — desvincular não apaga o
- * conteúdo, só devolve a página ao dono dos dados (2.2).
- */
 function CupolaNoteBanner({
   page,
   project,
@@ -779,7 +724,6 @@ function CupolaNoteBanner({
   );
 }
 
-/** A nota em si: cabeçalho editável, autosave, conflito e editor. */
 function NotePage({ page }: { page: PageDetail }) {
   const t = useT();
   const navigate = useNavigate();
@@ -791,11 +735,6 @@ function NotePage({ page }: { page: PageDetail }) {
   const createTemplate = useCreateNoteTemplate();
   const trash = useTrashPage();
   const [trashOpen, setTrashOpen] = useState(false);
-  /**
-   * Nota de cúpula (fase 6, 4.5 e 7.5): o papel vem no detalhe. `viewer` lê; `editor` e
-   * `owner` escrevem; só o `owner` manda para a lixeira. Página pessoal (`cupolaId` nulo)
-   * continua exatamente como na fase 1.
-   */
   const cupolaNote = page.cupolaId !== null;
   const canWrite = page.myRole === 'owner' || page.myRole === 'editor';
   const isOwner = page.myRole === 'owner';
@@ -807,22 +746,9 @@ function NotePage({ page }: { page: PageDetail }) {
     readOnly,
   });
   const files = useResolvedFiles(autosave.doc);
-  /**
-   * O projeto ligado vem do painel de itens (`GET /pages/:id/attached`, 4.5): é o que dá nome
-   * ao selo e o destino do atalho. A consulta é a mesma do painel, então não há leitura extra.
-   */
   const attached = useAttachedItems(page.id, cupolaNote);
   const project = attached.data?.project ?? null;
   const flushBeforeDatabase = autosave.flushForRestore;
-  /**
-   * Campos e linhas do bloco "Banco de dados" (contrato 2.3/5.3). As funções são ligadas à
-   * página aqui; o editor só conhece `blockId`.
-   *
-   * O serviço exige que o `blockId` exista no documento **já salvo** da página (4.5): um bloco
-   * recém-inserido ainda não chegou ao servidor quando o node view pede as linhas. Por isso toda
-   * chamada adianta o autosave primeiro (`flushForRestore`); sem edição pendente ele responde na
-   * hora, sem PATCH extra.
-   */
   const databaseApi = useMemo<NoteDatabaseApi>(() => {
     const ensureSaved = async (): Promise<void> => {
       const revision = await flushBeforeDatabase();
@@ -857,26 +783,21 @@ function NotePage({ page }: { page: PageDetail }) {
         await ensureSaved();
         return deleteNoteDbRow(page.id, blockId, rowId);
       },
-      // O campo `file` do banco usa o mesmo upload dos anexos da nota, com `pageId` (QA-1-15).
       uploadFile: (file) => uploadPageAttachment(page.id, file),
     };
   }, [flushBeforeDatabase, page.id]);
   const [reminderHighlight, setReminderHighlight] = useState<ReminderHighlight | null>(null);
-  /** Revisão em que o editor falhou; se o servidor trouxer outra, a nota tenta abrir de novo. */
   const [editorFailedRevision, setEditorFailedRevision] = useState<number | null>(null);
   const editorFailed = editorFailedRevision === autosave.revision;
   const freezeAutosave = autosave.freeze;
   const flushBeforeTrash = autosave.flushBeforeTrash;
-  // A árvore (na casca) pode mandar esta nota para a lixeira; o DELETE espera este flush.
   useEffect(() => registerPendingSaveFlush(page.id, flushBeforeTrash), [page.id, flushBeforeTrash]);
 
   const onEditorError = useCallback(() => {
-    // Nada de PATCH depois disso: o debounce pendente é descartado e o flush de saída não grava.
     freezeAutosave();
     setEditorFailedRevision(autosave.revision);
   }, [autosave.revision, freezeAutosave]);
 
-  // Lembrete de bloco (REV-1-08): `/anotacoes/<id>#b-<blockId>` rola e realça o bloco.
   useEffect(() => {
     const match = /^#b-(.+)$/.exec(location.hash);
     if (!match) return;
@@ -954,7 +875,6 @@ function NotePage({ page }: { page: PageDetail }) {
   const lastPanel = useRef<MobilePanel>('versions');
   const panelWasOpen = useRef(false);
 
-  // Fecha a folha de versões/backlinks/itens e devolve o foco ao botão que a abriu.
   useEffect(() => {
     if (mobilePanel !== null) {
       lastPanel.current = mobilePanel;
@@ -978,8 +898,6 @@ function NotePage({ page }: { page: PageDetail }) {
     [files],
   );
 
-  // Autocomplete do `[[ ]]`: a função é estável e o editor a lê na hora da digitação.
-  // Na nota de cúpula, o `cupolaId` limita as sugestões à mesma cúpula (4.5).
   const searchLinkTargets = useCallback(
     async (term: string, signal?: AbortSignal) => {
       const result = await listLinkTargets(term, signal, page.cupolaId);
@@ -1006,10 +924,6 @@ function NotePage({ page }: { page: PageDetail }) {
     });
   };
 
-  /**
-   * Dono da cúpula manda a nota para a lixeira (2.2): o autosave vai primeiro, porque o
-   * `DELETE` fecha a página; depois o projeto continua, mostrando "nota na lixeira".
-   */
   const confirmTrash = () => {
     void (async () => {
       const flushed = await autosave.flushBeforeTrash();
@@ -1050,10 +964,6 @@ function NotePage({ page }: { page: PageDetail }) {
     );
   };
 
-  /**
-   * “Exportar em Markdown” (QA-1-11): usa a rota que já existe (`GET /pages/:id/export.md`) e
-   * entrega o arquivo pelo mesmo caminho de download do navegador, sem montar URL na mão.
-   */
   const exportMarkdown = () => {
     void (async () => {
       try {
@@ -1194,7 +1104,6 @@ function NotePage({ page }: { page: PageDetail }) {
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2 max-lg:[&_button]:min-h-12">
           {readOnly ? null : autosave.conflict ? (
-            // A barra de conflito já anuncia o 409; um segundo aria-live com o mesmo teor duplicaria.
             <p id={statusId} className="sr-only">
               {t('editor.save.conflict')}
             </p>
@@ -1429,11 +1338,6 @@ function NotePage({ page }: { page: PageDetail }) {
   );
 }
 
-/**
- * Nota na lixeira: caminho suportado da leitura (REV-1-12). O detalhe responde `404`, então a
- * lista da lixeira identifica a página e a tela mostra só metadados e o aviso, sem editor.
- * `NotePage` não tem mais ramos de "nota na lixeira": eles eram inalcançáveis.
- */
 function TrashedLookupPage({ pageId }: { pageId: string }) {
   const t = useT();
   const trash = useQuery({
@@ -1549,7 +1453,6 @@ function PageRoute({ pageId }: { pageId: string }) {
   return <NotePage key={page.data.id} page={page.data} />;
 }
 
-/** Rota `/anotacoes/:pageId`: a nota aberta. */
 export function NotesPageView() {
   const { pageId } = useParams<{ pageId: string }>();
   const t = useT();

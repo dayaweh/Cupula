@@ -37,12 +37,6 @@ import type { OpenVault } from '../test-helpers.ts';
 import { automaticVersionDue, CONTENT_ACTIVITY_SUMMARY } from './pages-content.ts';
 import type { Services } from './index.ts';
 
-/**
- * Testes da parte 2 de `PagesService` (contrato da fase 1, tarefa B2): conteúdo com revisão
- * otimista, vínculos `[[ ]]`, anexos, aposentadoria de blocos, atividade agrupada, purga,
- * lixeira cheia e exportação Markdown (S3, S4, S9, S10 e S12).
- */
-
 let env: OpenVault;
 let ctx: Ctx;
 let services: Services;
@@ -56,10 +50,6 @@ beforeEach(async () => {
 afterEach(() => {
   cleanup();
 });
-
-/* ------------------------------------------------------------------------------------------------
- * Construtores de documento
- * ---------------------------------------------------------------------------------------------- */
 
 function paragraph(text?: string): EditorBlock {
   return {
@@ -100,7 +90,6 @@ function docWithDatabase(blockId: string): EditorDoc {
   return docWith({ type: 'databaseBlock', attrs: { blockId, view: 'table' } });
 }
 
-/** Blocos aninhados: o nível 9 falha na validação estrutural (seção 6.1). */
 function nestedBlockquotes(levels: number): EditorBlock {
   let block: EditorBlock = paragraph('fundo');
   for (let level = 0; level < levels; level += 1) {
@@ -125,7 +114,6 @@ function expectError(run: () => unknown): DomainError {
   throw new Error('A operação deveria ter falhado.');
 }
 
-/** Segunda conexão, para semear linhas que o serviço não cria (arquivo, versão, banco). */
 async function raw<T>(run: (handle: DatabaseHandle) => T): Promise<T> {
   const handle = await rawHandle(env.dataDir);
   try {
@@ -135,7 +123,6 @@ async function raw<T>(run: (handle: DatabaseHandle) => T): Promise<T> {
   }
 }
 
-/** Arquivo do usuário com blob no disco, no mesmo layout do `DiskFileStore`. */
 async function seedFile(originalName: string, ownerId = ctx.userId): Promise<string> {
   const id = newId();
   await raw((handle) => {
@@ -171,7 +158,6 @@ function revisionOf(pageId: string): number {
   return services.pages.get(ctx, pageId).revision;
 }
 
-/** `updated_at` do documento da página no mapa do índice de busca. */
 async function searchUpdatedAt(pageId: string): Promise<unknown> {
   return raw((handle) => {
     const value: unknown = handle.sqlite
@@ -183,10 +169,6 @@ async function searchUpdatedAt(pageId: string): Promise<unknown> {
     return value;
   });
 }
-
-/* ------------------------------------------------------------------------------------------------
- * S3 e S4 — validação do documento
- * ---------------------------------------------------------------------------------------------- */
 
 describe('saveContent: documento inválido (S3)', () => {
   it('recusa nó fora da lista, style no nó e href data:', () => {
@@ -290,8 +272,6 @@ describe('saveContent: limites do documento (S4)', () => {
 
     expect(expectError(() => save(page.id, 1, tableWithStyle))).toBeInstanceOf(ValidationError);
 
-    // O mesmo documento sem o atributo proibido passa (união discriminada aceita célula e
-    // cabeçalho como antes).
     const validTable = {
       type: 'doc',
       attrs: { version: 1 },
@@ -315,11 +295,6 @@ describe('saveContent: limites do documento (S4)', () => {
   });
 });
 
-/* ------------------------------------------------------------------------------------------------
- * Registro gravado corrompido: erro controlado, sem exceção bruta (R5)
- * ---------------------------------------------------------------------------------------------- */
-
-/** Escreve o `content_json` cru da página, simulando um registro corrompido no banco. */
 async function corruptContentJson(pageId: string, value: string): Promise<void> {
   await raw((handle) => {
     handle.sqlite
@@ -364,10 +339,6 @@ describe('documento gravado corrompido (R5)', () => {
   });
 });
 
-/* ------------------------------------------------------------------------------------------------
- * S10 — revisão otimista e hash
- * ---------------------------------------------------------------------------------------------- */
-
 describe('saveContent: revisão e hash', () => {
   it('grava, sobe a revisão e atualiza content_updated_at sem tocar em updated_at', () => {
     const page = services.pages.create(ctx, { title: 'Nota' });
@@ -376,7 +347,6 @@ describe('saveContent: revisão e hash', () => {
     const result = save(page.id, 1, docWithText('primeira versão'));
     expect(result.revision).toBe(2);
     expect(result.updatedAt).toBe(env.clock.now());
-    // B3 ligada em `createServices`: a primeira gravação efetiva já cria a automática.
     expect(result.versionId).not.toBeNull();
 
     const detail = services.pages.get(ctx, page.id);
@@ -384,7 +354,6 @@ describe('saveContent: revisão e hash', () => {
     expect(detail.contentUpdatedAt).toBe(env.clock.now());
     expect(detail.updatedAt).toBe(page.updatedAt);
     expect(JSON.stringify(detail.doc)).toContain('primeira versão');
-    // A busca acompanha a gravação (seção 2.13).
     expect(
       services.search.query(ctx, { q: 'primeira', limit: 5 }).items.map((hit) => hit.entityId),
     ).toContain(page.id);
@@ -402,7 +371,6 @@ describe('saveContent: revisão e hash', () => {
     expect(detail.revision).toBe(2);
     expect(JSON.stringify(detail.doc)).toContain('texto da primeira aba');
     expect(JSON.stringify(detail.doc)).not.toContain('texto da segunda aba');
-    // A busca continua com o texto que ficou gravado.
     expect(
       services.search.query(ctx, { q: 'primeira', limit: 5 }).items.map((hit) => hit.entityId),
     ).toContain(page.id);
@@ -425,7 +393,6 @@ describe('saveContent: revisão e hash', () => {
     expect(await searchUpdatedAt(page.id)).toBe(before);
     expect(revisionOf(page.id)).toBe(2);
 
-    // Reenvio com revisão velha é conflito mesmo com o documento igual (2.7): nada é gravado.
     expect(expectError(() => save(page.id, 1, doc))).toBeInstanceOf(ConflictError);
     expect(revisionOf(page.id)).toBe(2);
   });
@@ -444,7 +411,6 @@ describe('saveContent: revisão e hash', () => {
     });
     expect(indexed.length).toBe(NOTE_LIMITS.indexedTextLength);
 
-    // `content_text` continua guardando o texto até o teto de 100 000 (contrato 2.1).
     const stored = await raw((handle) => {
       const row = handle.db
         .select({ contentText: pageContents.contentText })
@@ -456,10 +422,6 @@ describe('saveContent: revisão e hash', () => {
     expect(stored.length).toBe(body.length);
   });
 });
-
-/* ------------------------------------------------------------------------------------------------
- * Atividade agrupada (seção 2.8)
- * ---------------------------------------------------------------------------------------------- */
 
 describe('saveContent: atividade agrupada', () => {
   it('100 gravações em 10 minutos geram uma linha de atividade, sem conteúdo', () => {
@@ -487,7 +449,6 @@ describe('saveContent: atividade agrupada', () => {
     expect(entry.after).toBeNull();
     expect(JSON.stringify(entry)).not.toContain('texto 99');
 
-    // Passada a janela, a próxima gravação abre outra linha.
     env.clock.advance(10 * 60_000);
     save(page.id, 101, docWithText('depois da janela'));
     expect(
@@ -497,10 +458,6 @@ describe('saveContent: atividade agrupada', () => {
     ).toHaveLength(2);
   });
 });
-
-/* ------------------------------------------------------------------------------------------------
- * Vínculos [[ ]] (seção 2.5)
- * ---------------------------------------------------------------------------------------------- */
 
 describe('saveContent: vínculos [[ ]]', () => {
   it('resolve por título exato e deixa pendente o que não existe', () => {
@@ -608,10 +565,6 @@ describe('saveContent: vínculos [[ ]]', () => {
     expect(target.id).toBeTruthy();
   });
 });
-
-/* ------------------------------------------------------------------------------------------------
- * Anexos e blocos que sumiram
- * ---------------------------------------------------------------------------------------------- */
 
 describe('saveContent: anexos referenciados', () => {
   it('reconcilia attachments com a ordem do documento e revive o que volta', async () => {
@@ -740,10 +693,6 @@ describe('saveContent: blocos que sumiram do documento', () => {
   });
 });
 
-/* ------------------------------------------------------------------------------------------------
- * Gatilho de versão automática (seção 2.6)
- * ---------------------------------------------------------------------------------------------- */
-
 describe('saveContent: gatilho de versão automática', () => {
   it('a instância de versões do cofre cria a automática e devolve o id', () => {
     const page = services.pages.create(ctx, { title: 'Versionada' });
@@ -798,10 +747,6 @@ describe('saveContent: gatilho de versão automática', () => {
     ).toBe(true);
   });
 });
-
-/* ------------------------------------------------------------------------------------------------
- * S9 — exportação Markdown
- * ---------------------------------------------------------------------------------------------- */
 
 describe('exportMarkdown (S9)', () => {
   it('título, nome de anexo e link hostis não geram HTML nem quebram o front matter', async () => {
@@ -893,10 +838,6 @@ describe('exportMarkdown (S9)', () => {
   });
 });
 
-/* ------------------------------------------------------------------------------------------------
- * S12 — purga
- * ---------------------------------------------------------------------------------------------- */
-
 describe('purge (S12)', () => {
   it('apaga conteúdo, versões, banco, vínculos, tags, anexos e histórico; sobra o backup', async () => {
     const page = services.pages.create(ctx, { title: 'Purgável' });
@@ -905,7 +846,6 @@ describe('purge (S12)', () => {
     const fileId = await seedFile('foto.png');
     const blockId = newId();
 
-    // Documento da página: imagem + `[[Vizinha]]` (vínculo como origem).
     save(
       page.id,
       1,
@@ -919,7 +859,6 @@ describe('purge (S12)', () => {
         { type: 'databaseBlock', attrs: { blockId, view: 'table' } },
       ),
     );
-    // A vizinha menciona a página purgada (vínculo como destino).
     save(other.id, 1, docWithWikilink('Purgável'));
 
     const tag = services.tags.create(ctx, { name: 'Viagem' });
@@ -981,7 +920,6 @@ describe('purge (S12)', () => {
         .run();
     });
 
-    // Backup antigo: é o único resquício que o contrato admite (seção 2.9 / R10).
     const backup = await services.backups.create(ctx, 'manual');
     expect(existsSync(backup.path)).toBe(true);
 
@@ -1062,10 +1000,8 @@ describe('purge (S12)', () => {
     expect(remaining.files).toEqual([]);
     expect(remaining.activity).toEqual([]);
 
-    // Blob apagado do disco; o backup antigo continua lá.
     expect(existsSync(path.join(env.dataDir, blobRelativePath(fileId)))).toBe(false);
     expect(existsSync(backup.path)).toBe(true);
-    // A página viva que mencionava a purgada continua inteira.
     expect(services.pages.get(ctx, other.id).title).toBe('Vizinha');
   });
 
@@ -1073,8 +1009,6 @@ describe('purge (S12)', () => {
     const fileId = await seedFile('imagem.png');
     const other = services.pages.create(ctx, { title: 'Outra nota' });
 
-    // A outra nota já teve este anexo e o retirou: a linha de `attachments` é excluída, e o
-    // documento atual não cita mais o arquivo. É exatamente a armadilha do REV-1-06.
     await raw((handle) => {
       const now = env.clock.now();
       handle.db
@@ -1093,7 +1027,6 @@ describe('purge (S12)', () => {
         .run();
     });
 
-    // Outra página usa o mesmo arquivo e é purgada.
     const holder = services.pages.create(ctx, { title: 'Dona do arquivo' });
     save(holder.id, 1, docWithImage(fileId));
     services.pages.trash(ctx, holder.id);
@@ -1103,7 +1036,6 @@ describe('purge (S12)', () => {
     expect(existsSync(path.join(env.dataDir, blobRelativePath(fileId)))).toBe(false);
     expect(() => services.files.getMeta(ctx, fileId)).toThrow(NotFoundError);
 
-    // A página viva que só tem a referência excluída continua intacta.
     expect(services.pages.get(ctx, other.id).title).toBe('Outra nota');
   });
 
@@ -1115,7 +1047,6 @@ describe('purge (S12)', () => {
       originalName: 'diario.txt',
       pageId: page.id,
     });
-    // Exclusão lógica do arquivo antes da purga: o histórico dele fica para trás hoje.
     services.files.delete(ctx, meta.id);
 
     services.pages.trash(ctx, page.id);

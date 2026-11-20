@@ -2,18 +2,6 @@ import { TIME_ZONE, type MessageKey } from '@cupula/i18n';
 import { useT } from '@cupula/i18n/react';
 import { Field, Select } from '@cupula/ui';
 
-/**
- * Fuso do evento (contrato da fase 2, seções 2.2, 6.2, 7.2 e 9.4/D4).
- *
- * O fuso é do **evento**, não do usuário: um voo marcado em Lisboa continua às 9h de
- * Lisboa. Este arquivo reúne o seletor de fuso e as conversões de hora de parede
- * (`AAAA-MM-DDTHH:MM`) para instante UTC, todas com `Intl` — sem dependência nova.
- *
- * A pista D não importa o domínio, então as conversões ficam aqui, com a mesma regra de
- * `packages/domain/src/calendar-time.ts`: hora que não existe (adiantamento) cai no
- * primeiro instante válido depois do buraco; hora que existe duas vezes usa a primeira.
- */
-
 export const WEEKDAY_CODES = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'] as const;
 export type WeekdayCode = (typeof WEEKDAY_CODES)[number];
 
@@ -21,7 +9,6 @@ const MS_PER_DAY = 86_400_000;
 const DATE_TIME_INPUT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/;
 const DAY_INPUT = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-/** Índice de `Date#getUTCDay()` (0 = domingo) para o código de dois caracteres. */
 const WEEKDAY_BY_INDEX: readonly WeekdayCode[] = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
 
 export interface ZonedClockParts {
@@ -60,7 +47,6 @@ function clockFormatter(timeZone: string): Intl.DateTimeFormat | null {
   }
 }
 
-/** Fuso válido para `Intl` (6.2). `UTC` é aceito explicitamente. */
 export function isValidTimeZone(timeZone: string): boolean {
   return clockFormatter(timeZone) !== null;
 }
@@ -77,10 +63,6 @@ function utcClockParts(instant: number): ZonedClockParts {
   };
 }
 
-/**
- * Relógio de parede do fuso no instante dado. Fuso que o `Intl` recusa cai no fuso do
- * app (6.2) e, no limite, em UTC — nunca lança.
- */
 export function zonedClockParts(instant: number, timeZone: string): ZonedClockParts {
   const formatter = clockFormatter(timeZone) ?? clockFormatter(TIME_ZONE);
   if (formatter === null) return utcClockParts(instant);
@@ -111,7 +93,6 @@ function pad(value: number, size = 2): string {
   return String(value).padStart(size, '0');
 }
 
-/** Instante → valor de `<input type="datetime-local">` no fuso pedido. */
 export function zonedDateTimeInputValue(instant: number, timeZone: string): string {
   const parts = zonedClockParts(instant, timeZone);
   return `${pad(parts.year, 4)}-${pad(parts.month)}-${pad(parts.day)}T${pad(parts.hour)}:${pad(parts.minute)}`;
@@ -122,14 +103,12 @@ function wallClockAt(instant: number, timeZone: string): number {
   return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second);
 }
 
-/** Diferença, em ms, entre o relógio local do fuso e o UTC naquele instante. */
 function zoneOffsetMs(instant: number, timeZone: string): number {
   return wallClockAt(instant, timeZone) - instant;
 }
 
 const TRANSITION_WINDOW_MS = 36 * 60 * 60 * 1_000;
 
-/** Primeiro instante em que o deslocamento muda perto do relógio de parede. */
 function findTransition(wallSeconds: number, timeZone: string): number | null {
   let low = wallSeconds - TRANSITION_WINDOW_MS;
   let high = wallSeconds + TRANSITION_WINDOW_MS;
@@ -146,12 +125,6 @@ function findTransition(wallSeconds: number, timeZone: string): number | null {
   return high;
 }
 
-/**
- * Relógio de parede (ms "como se UTC") → instante UTC, com a regra de 2.2:
- * hora inexistente vai para o primeiro instante válido depois do buraco; hora ambígua
- * usa a primeira ocorrência. É a mesma regra de `calendar-time.ts`, replicada aqui
- * porque a pista D não importa o domínio.
- */
 function wallClockToInstant(wall: number, timeZone: string): number {
   const whole = Math.trunc(wall);
   const fraction = wall - whole;
@@ -174,7 +147,6 @@ function wallClockToInstant(wall: number, timeZone: string): number {
   return seconds - after + fraction;
 }
 
-/** Valor de `<input type="datetime-local">` lido no fuso pedido, em milissegundos UTC. */
 export function parseZonedDateTimeInput(value: string, timeZone: string): number | null {
   const match = DATE_TIME_INPUT.exec(value);
   if (match === null) return null;
@@ -202,7 +174,6 @@ interface DayParts {
   readonly day: number;
 }
 
-/** Interpreta `AAAA-MM-DD` e recusa dia inexistente (30 de fevereiro, 31 de abril…). */
 export function dayParts(day: string): DayParts | null {
   const match = DAY_INPUT.exec(day);
   if (match === null) return null;
@@ -221,7 +192,6 @@ export function dayParts(day: string): DayParts | null {
   return { year, month, day: date };
 }
 
-/** Último instante do dia local no fuso (23:59:59.999), em UTC ms. */
 export function endOfDayInstant(day: string, timeZone: string): number | null {
   const parts = dayParts(day);
   if (parts === null) return null;
@@ -229,7 +199,6 @@ export function endOfDayInstant(day: string, timeZone: string): number | null {
   return wallClockToInstant(wall, timeZone);
 }
 
-/** Dia da semana de uma data de calendário (`AAAA-MM-DD`), sem depender do fuso. */
 export function dayOfWeekOf(day: string): WeekdayCode {
   const parts = dayParts(day);
   if (parts === null) return 'MO';
@@ -237,17 +206,14 @@ export function dayOfWeekOf(day: string): WeekdayCode {
   return WEEKDAY_BY_INDEX[index] ?? 'MO';
 }
 
-/** Dia do mês (1–31) de uma data de calendário. */
 export function dayOfMonthOf(day: string): number {
   return dayParts(day)?.day ?? 1;
 }
 
-/** Mês (1–12) de uma data de calendário. */
 export function monthOfDay(day: string): number {
   return dayParts(day)?.month ?? 1;
 }
 
-/** Soma dias corridos a uma data de calendário. */
 export function addDaysToDay(day: string, amount: number): string {
   const parts = dayParts(day);
   if (parts === null) return day;
@@ -255,7 +221,6 @@ export function addDaysToDay(day: string, amount: number): string {
   return `${pad(shifted.getUTCFullYear(), 4)}-${pad(shifted.getUTCMonth() + 1)}-${pad(shifted.getUTCDate())}`;
 }
 
-/** Deslocamento atual do fuso (`GMT-3`), para o rótulo das opções. */
 export function zoneOffsetLabel(timeZone: string, instant: number = Date.now()): string {
   let formatter = offsetFormatters.get(timeZone);
   if (formatter === undefined) {
@@ -279,7 +244,6 @@ interface ZoneGroup {
   readonly zones: readonly string[];
 }
 
-/** Lista curta e curada; quem abrir um fuso fora dela continua conseguindo salvar. */
 const ZONE_GROUPS: readonly ZoneGroup[] = [
   {
     id: 'brazil',
@@ -395,18 +359,14 @@ function zoneOptionLabel(zone: string): string {
 }
 
 export interface TimezoneSelectProps {
-  /** IANA do evento. */
   readonly value: string;
   readonly onChange: (timeZone: string) => void;
-  /** Fuso do sistema, oferecido como primeira opção ("usar o fuso do sistema"). */
   readonly systemTimeZone: string;
   readonly disabled?: boolean | undefined;
   readonly label?: string | undefined;
-  /** Texto de ajuda; o padrão é o do evento. Configurações passa o do usuário (QA-2-05). */
   readonly help?: string | undefined;
 }
 
-/** Seletor de fuso do evento (7.2): lista IANA curta + fuso do sistema. */
 export function TimezoneSelect({
   value,
   onChange,

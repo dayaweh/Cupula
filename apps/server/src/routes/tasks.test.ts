@@ -14,19 +14,9 @@ import {
 } from '../test-helpers.ts';
 import type { Signed } from '../test-helpers.ts';
 
-/**
- * Testes HTTP das rotas de tarefas (contrato da fase 2, seções 5.3, 6.4 e 9.3 C2).
- *
- * A aplicação é a de `createApp`, com todas as proteções da fase 0 e as rotas da fase 2
- * registradas — o mesmo caminho que o navegador usa. O foco é o que só a rota prova:
- * `/tasks/today` em uma chamada, paginação por cursor, `409` com `details.currentRevision`,
- * os erros específicos e a tarefa nascida de item de checklist.
- */
-
 afterEach(cleanup);
 
 const MISSING_ID = '01234567-89ab-7def-8123-456789abcdef';
-/** Fuso padrão do usuário (`users.timezone`, 2.2). */
 const TIME_ZONE = 'America/Sao_Paulo';
 
 function today(): string {
@@ -52,11 +42,6 @@ interface ForeignIds {
   readonly lifeAreaId: string;
 }
 
-/**
- * Ids de outro usuário (S6), no padrão de `files.test.ts`: outro cofre, com o `userId` do
- * dono dele, cria a tarefa, a nota e usa uma das áreas da vida padrão. O cofre é fechado em
- * seguida; para a API daqui eles são ids válidos que não existem nesta conta.
- */
 async function foreignIds(): Promise<ForeignIds> {
   const other = createHarness();
   const grant = await other.vault.setup(PASSWORD);
@@ -108,7 +93,6 @@ describe('tarefas: CRUD e revisão', () => {
     expect(updated.status).toBe(200);
     expect(await readJson(updated)).toMatchObject({ id, title: 'Comprar pão e café', revision: 2 });
 
-    // Segunda escrita com a revisão velha não sobrescreve nada (2.8).
     const stale = await call(signed.app, `${API}/tasks/${id}`, {
       method: 'PATCH',
       cookie: signed.cookie,
@@ -133,7 +117,6 @@ describe('tarefas: CRUD e revisão', () => {
     expect(record(result.task)).toMatchObject({ id, status: 'done', revision: 3 });
     expect(record(result.task).completedAt).toBeTypeOf('number');
 
-    // Concluir de novo é recusado com o erro específico da rota (5.3).
     const twice = await call(signed.app, `${API}/tasks/${id}/complete`, {
       method: 'POST',
       cookie: signed.cookie,
@@ -209,7 +192,6 @@ describe('tarefas: listas, hoje e cursor', () => {
     expect(await viewIds('no_date')).toEqual([]);
     expect(await viewIds('all')).toHaveLength(3);
 
-    // Duas páginas de um item: a segunda continua de onde a primeira parou.
     const first = await readJson(
       await call(signed.app, `${API}/tasks?view=all&limit=1`, { cookie: signed.cookie }),
     );
@@ -241,7 +223,6 @@ describe('tarefas: listas, hoje e cursor', () => {
     expect(todayItems.map((item) => text(record(item).title))).toEqual(['Tomar remédio']);
     expect(overdueItems.map((item) => text(record(item).title))).toEqual(['Pagar conta']);
 
-    // A data explícita escolhe o bloco: no dia +5, as duas tarefas com data ficam atrasadas.
     const explicit = await readJson(
       await call(signed.app, `${API}/tasks/today?date=${dayOffset(5)}`, { cookie: signed.cookie }),
     );
@@ -324,7 +305,6 @@ describe('tarefas: ordem, nota e checklist', () => {
     expect(created.status).toBe(201);
     const task = await readJson(created);
     expect(task).toMatchObject({ title: 'Levar o lixo', pageId, status: 'open', revision: 1 });
-    // O item continua no documento da nota (2.13); a tarefa nasce com o texto copiado.
     const note = await readJson(
       await call(signed.app, `${API}/pages/${pageId}`, { cookie: signed.cookie }),
     );
@@ -386,7 +366,6 @@ describe('S6: tarefa, nota e área de outro usuário dão 404', () => {
     const signed = await signedIn();
     const foreign = await foreignIds();
 
-    // Na criação, o 404 vem antes de qualquer linha nova (o `mutate` não deixa resto).
     expect(
       (
         await call(signed.app, `${API}/tasks`, {
@@ -455,7 +434,6 @@ describe('bloco de tempo da tarefa (2.7 e 5.4)', () => {
     expect(response.status).toBe(201);
     const block = await readJson(response);
     const blockId = text(block.id);
-    // Bloco é evento local, sem dia inteiro e sem repetição (2.7); o título é o da tarefa.
     expect(block).toMatchObject({
       id: blockId,
       taskId,
@@ -467,13 +445,11 @@ describe('bloco de tempo da tarefa (2.7 e 5.4)', () => {
       origin: 'local',
     });
 
-    // `taskId` e a ocorrência só aparecem no detalhe do evento (5.4).
     const eventDetail = await readJson(
       await call(signed.app, `${API}/events/${blockId}`, { cookie: signed.cookie }),
     );
     expect(eventDetail).toMatchObject({ id: blockId, taskId, taskOccurrenceAt: null });
 
-    // Duração fora de 5–480 minutos é recusada com 400 (6.4).
     const tooLong = await call(signed.app, `${API}/tasks/${taskId}/time-blocks`, {
       cookie: signed.cookie,
       json: { startAt, endAt: startAt + 600 * 60_000 },
@@ -481,7 +457,6 @@ describe('bloco de tempo da tarefa (2.7 e 5.4)', () => {
     expect(tooLong.status).toBe(400);
     expect((await readError(tooLong)).code).toBe('validation_error');
 
-    // Apagar a tarefa apaga o bloco na mesma transação (2.7).
     expect(
       (
         await call(signed.app, `${API}/tasks/${taskId}`, {
@@ -515,7 +490,6 @@ describe('bloco de tempo da tarefa (2.7 e 5.4)', () => {
         taskId: text(task.id),
       },
     });
-    // O schema de entrada genérico é fechado: o vínculo só nasce na rota de bloco (5.4).
     expect(response.status).toBe(400);
     expect((await readError(response)).code).toBe('validation_error');
   });

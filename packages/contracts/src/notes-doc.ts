@@ -1,18 +1,6 @@
 import { z } from 'zod';
 import { blockIdSchema, idSchema, LIMITS } from './common.ts';
 
-/**
- * Vocabulário fechado do documento do editor (contrato da fase 1, seções 2.2 e 6.1).
- *
- * O documento é JSON no formato ProseMirror e é a única fonte da verdade do conteúdo da nota
- * (seção 2.1). Este arquivo não depende de TipTap nem de DOM: serve ao servidor (validação), ao
- * domínio (texto derivado e exportação Markdown) e ao editor (mapeamento um-para-um para
- * extensões).
- *
- * Nada aqui interpreta HTML. `docToMarkdown` gera Markdown puro, com escape de tudo o que o
- * usuário digita e sem HTML cru (seções 2.14 e 6.2).
- */
-
 /** Nós da lista fechada da seção 6.1, na ordem da tabela. */
 export const EDITOR_NODES = [
   'doc',
@@ -127,7 +115,6 @@ export const NOTE_LIMITS = Object.freeze({
   colwidthCount: 12,
 });
 
-/** Chave de campo do bloco de banco de dados (seção 3.1). */
 const databaseFieldKeySchema = z
   .string()
   .max(40)
@@ -163,7 +150,6 @@ export function safeHref(value: string): boolean {
     }
   }
 
-  // Caminho interno absoluto: `/anotacoes/...#b-...`. Uma barra só; `//` já foi recusado.
   return /^\/(?!\/)[^\s\\]+$/.test(value);
 }
 
@@ -173,11 +159,6 @@ const hrefSchema = z
   .max(NOTE_LIMITS.href)
   .refine(safeHref, 'Link não permitido: use http, https, mailto ou um caminho interno.');
 
-/**
- * `wikilink.target` é título digitado, não URL (seção 6.1). Recusa esquema, `://`, `<`/`>`,
- * quebra de linha e caractere de controle — o que impede que o alvo vire link ou HTML na
- * exportação (S11).
- */
 const wikilinkTargetSchema = z
   .string()
   .min(1, 'Informe o título da nota.')
@@ -191,12 +172,6 @@ const wikilinkTargetSchema = z
     'O título não pode conter esquema de URL.',
   );
 
-/**
- * Todas as uniões de nós são discriminadas por `type`: cada alternativa tem um literal próprio,
- * então o Zod resolve o ramo por uma consulta direta em vez de tentar as outras (a `z.union`
- * tentava todas e criava uma árvore de erros descartada só para descobrir o tipo — o custo por
- * célula de tabela da R5 vinha daí).
- */
 const markSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('bold') }),
   z.strictObject({ type: z.literal('italic') }),
@@ -338,23 +313,12 @@ interface LevelSchemas {
   readonly listItem: z.ZodType<ListItemNode>;
   readonly taskItem: z.ZodType<TaskItemNode>;
   readonly tableRow: z.ZodType<TableRowNode>;
-  /** `tableCell` e `tableHeader` já unidos por discriminante, prontos para a linha. */
   readonly cell: z.ZodType<TableCellNode | TableHeaderNode>;
   readonly column: z.ZodType<ColumnNode>;
 }
 
 const neverSchema: z.ZodType<never> = z.never();
 
-/**
- * O schema é construído de baixo para cima: `blockAt(8)` só tem blocos que não aninham nada,
- * `blockAt(7)` pode conter `blockAt(8)` e assim por diante. Documento com 9 níveis falha na
- * validação estrutural, antes de qualquer percurso (seção 6.1).
- *
- * Cada nível monta as próprias uniões com `z.discriminatedUnion` sobre os objetos concretos
- * daquele nível (por isso `cell` é montado aqui e não no nível de cima: a união precisa das
- * alternativas concretas para o discriminante funcionar). O tipo declarado nas interfaces
- * continua sendo o `EditorDoc` escrito à mão.
- */
 function buildLevel(level: number): LevelSchemas {
   const next = level < NOTE_LIMITS.depth ? buildLevel(level + 1) : null;
 
@@ -810,11 +774,6 @@ function codeFence(content: string): string {
   return '`'.repeat(Math.max(3, longest + 1));
 }
 
-/**
- * Código também não pode sair como HTML cru no `.md` (contrato 2.14): `<` e `>` viram
- * entidades, que dentro da cerca aparecem como estão (SEG-1-11). A cerca já é mais longa que
- * qualquer sequência de crases do conteúdo, então nada escapa do bloco.
- */
 function escapeCodeBlockHtml(content: string): string {
   return content.replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }
@@ -972,7 +931,6 @@ function renderBlock(node: EditorBlock, indent: string, options: MarkdownOptions
     case 'paragraph':
       return `${indent}${inlineToMarkdown(node.content)}`;
     case 'heading': {
-      // O título da página já é o `h1`; o nível 1 do documento vira `##` (seção 7.5).
       const prefix = '#'.repeat(node.attrs.level + 1);
       return `${indent}${prefix} ${inlineToMarkdown(node.content)}`.trimEnd();
     }
@@ -1078,11 +1036,6 @@ export function docToMarkdown(doc: EditorDoc, options: MarkdownOptions = {}): st
 
   return parts.filter((part) => part.length > 0).join('\n\n');
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Tipos do documento. São declarados à mão (e não inferidos do Zod) para que o editor e o
- * domínio consumam uma união discriminada legível, sem `any` e sem `as`.
- * ---------------------------------------------------------------------------------------------- */
 
 export interface BlockIdAttrs {
   readonly blockId: string;

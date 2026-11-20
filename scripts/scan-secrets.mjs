@@ -1,17 +1,6 @@
-// Varredura de segredos antes do commit, sem dependências. Roda pelo hook `.githooks/pre-commit`
-// (ative uma vez com `npm run prepare`). Lê o conteúdo que está em stage, não o da pasta, e
-// falha listando arquivo, linha e tipo, sem imprimir o segredo. Se o `gitleaks` estiver no
-// PATH, roda `gitleaks protect --staged` também.
-//
-// Uso: node scripts/scan-secrets.mjs           (arquivos em stage)
-//      node scripts/scan-secrets.mjs --all     (todos os arquivos versionados; para conferir)
-//
-// Linha que precisa de um valor parecido com segredo e não é segredo (ex.: documentação)
-// pode levar o comentário `scan-secrets: allow`.
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 
-/** Padrões de segredo. A ordem não importa; cada linha é reportada uma vez por tipo. */
 export const PATTERNS = [
   { kind: 'chave privada PEM', regex: /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/ },
   { kind: 'chave da Anthropic', regex: /sk-ant-[A-Za-z0-9_-]{20,}/ },
@@ -23,8 +12,6 @@ export const PATTERNS = [
     regex: /client[_-]?secret["']?\s*[:=]\s*["'`]?[A-Za-z0-9_\-./+=~]{8,}/i,
   },
   {
-    // Atribuição com literal longo, sem espaço, com letra e dígito: `password = "..."`,
-    // `api_key: '...'`. Frases de teste (`'senha-mestra-de-teste'`) e modelos com `${}` passam.
     kind: 'senha, segredo ou token em literal',
     regex:
       /(?:password|passwd|secret|token|api[_-]?key|apikey|access[_-]?key)["']?\s*[:=]\s*["'`](?=[^"'`\s]*\d)(?=[^"'`\s]*[A-Za-z])[^"'`\s${}]{16,}["'`]/i,
@@ -32,11 +19,9 @@ export const PATTERNS = [
 ];
 
 const ALLOW_MARKER = 'scan-secrets: allow';
-// `.env` de verdade nunca entra; os modelos sem valores, sim.
 const ENV_FILE = /^\.env(?:\..+)?$/i;
 const ENV_TEMPLATE = /^\.env\.(?:example|sample|template|dist)$/i;
 
-/** Achados de um arquivo: `{ line, kind }`, sem o valor encontrado. */
 export function scanText(text) {
   const findings = [];
   const lines = text.split(/\r?\n/);
@@ -51,7 +36,6 @@ export function scanText(text) {
   return findings;
 }
 
-/** Verdadeiro para um `.env` real (não os modelos `.env.example` e afins). */
 export function isRealEnvFile(file) {
   const name = path.basename(file);
   return ENV_FILE.test(name) && !ENV_TEMPLATE.test(name);
@@ -76,7 +60,6 @@ function listFiles(all, cwd) {
 }
 
 function readContent(file, all, cwd) {
-  // Em stage, o que vai para o commit é o índice (`:arquivo`), não a pasta.
   return git(['show', all ? `HEAD:${file}` : `:${file}`], cwd);
 }
 
@@ -84,7 +67,6 @@ function isBinary(buffer) {
   return buffer.subarray(0, 8000).includes(0);
 }
 
-/** Roda a varredura e devolve o código de saída (0 limpo, 1 com achados). */
 export function run({
   all = false,
   cwd = process.cwd(),

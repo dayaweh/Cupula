@@ -56,7 +56,6 @@ export function LifeAreasSection() {
       return;
     }
     create.mutate(
-      // A área nova entra no fim da lista.
       { ...values, position: items.length },
       {
         onSuccess: () => {

@@ -14,16 +14,7 @@ import { agendaKeys } from './agenda-hooks.ts';
 import * as cupolasApi from './cupolas.ts';
 import { projectsKeys } from './projects-hooks.ts';
 
-/**
- * Hooks de Cúpulas (contrato da fase 6, seções 5.1 e 5.8).
- *
- * As chaves são `['cupolas']`, `['cupolas', id]` e `['cupolas', id, 'members']`. Criar ou
- * apagar cúpula mexe nos status e no quadro, então `['projects']` e `['project-statuses']`
- * também são refeitos; remover membro devolve tarefas para "Avulsas" e mexe no feed.
- */
-
 export const cupolasKeys = {
-  /** Prefixo de tudo que é cúpula (5.8). */
   all: ['cupolas'] as const,
   detail: (id: string) => ['cupolas', id] as const,
   members: (id: string) => ['cupolas', id, 'members'] as const,
@@ -33,14 +24,9 @@ function invalidate(client: QueryClient, keys: readonly QueryKey[]): Promise<unk
   return Promise.all(keys.map((queryKey) => client.invalidateQueries({ queryKey })));
 }
 
-/** Criar/apagar cúpula cria/apaga os seis status e muda o seletor do quadro (5.8). */
 function cupolaStructureKeys(): QueryKey[] {
   return [cupolasKeys.all, projectsKeys.all, projectsKeys.statusesAll, agendaKeys.search];
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Consultas (seção 5.1)
- * ---------------------------------------------------------------------------------------------- */
 
 export function useCupolas() {
   return useQuery({
@@ -64,10 +50,6 @@ export function useCupolaMembers(id: string, enabled = true) {
     enabled: enabled && id.length > 0,
   });
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Escritas (seção 5.1)
- * ---------------------------------------------------------------------------------------------- */
 
 export function useCreateCupola() {
   const client = useQueryClient();
@@ -110,7 +92,6 @@ export interface SetCupolaMemberRoleVariables {
   readonly input: CupolaMemberRoleInput;
 }
 
-/** O `409` de revisão sobe como `CupolaConflictError`; o cache só é tocado no sucesso. */
 export function useSetCupolaMemberRole() {
   const client = useQueryClient();
   return useMutation({
@@ -121,7 +102,6 @@ export function useSetCupolaMemberRole() {
   });
 }
 
-/** Remover membro move as tarefas dele para "Avulsas" e apaga as áreas (2.4). */
 export function useRemoveCupolaMember() {
   const client = useQueryClient();
   return useMutation({

@@ -7,13 +7,6 @@ import { ReportPanel } from './report-panel.tsx';
 import { monthLabel, monthTick } from './finance-format.ts';
 import { chartCurrency } from './overview-shared.tsx';
 
-/*
- * Painel "Receita × despesa" (contrato da fase 5, seção 2.8): os últimos meses, mês a mês,
- * sem transferência nem ajuste. A janela vai até 12 meses, o teto do contrato; o padrão é
- * 12. Duas séries com legenda e a tabela equivalente abaixo do gráfico.
- */
-
-/** Janelas oferecidas; 12 é o teto de `GET /finance/reports/income-expense` (5). */
 const WINDOWS = [3, 6, 12] as const;
 
 export function ReportIncomeExpense() {
@@ -24,8 +17,6 @@ export function ReportIncomeExpense() {
   const items = query.data?.items ?? [];
   const first = items[0]?.month;
   const last = items.at(-1)?.month;
-  // Sem lançamento efetivado na janela o servidor devolve meses zerados; desenhar o eixo
-  // "R$ 0,00 … R$ 0,01" parecia gráfico quebrado (QA-5-07). Série vazia cai no estado vazio.
   const hasData = items.some((item) => item.incomeCents !== 0 || item.expenseCents !== 0);
   const series: LineSeries[] = [
     {

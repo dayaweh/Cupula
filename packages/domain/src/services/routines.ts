@@ -38,39 +38,14 @@ import { findLive } from './pages-tree.ts';
 import { createRemindersService } from './reminders.ts';
 import { userTimeZone } from './settings.ts';
 
-/**
- * `RoutinesService` (contrato da fase 2, seções 2.5, 2.8, 2.9, 4.5 e 5.4).
- *
- * Rotina é ritual do dia, não evento nem hábito (2.5): horário, dias da semana e passos
- * marcáveis **por dia** em `routine_checks`. Não há `rrule` nem exceção por ocorrência —
- * se hoje não deu, os passos ficam sem marcar e o dia fica registrado assim.
- *
- * Toda escrita passa por `Core.mutate` (2.9): rotina, passo e marcação são entidades do
- * registro (3.4), então o desfazer genérico devolve cada uma ao estado anterior. A marcação
- * é idempotente por `(passo, dia)`: marcar de novo devolve o mesmo estado, e a linha já
- * excluída é restaurada em vez de duplicada.
- */
-
 const MISSING_MESSAGE = 'Rotina não encontrada.';
 const STEP_MISSING_MESSAGE = 'Passo da rotina não encontrado.';
 const CONFLICT_MESSAGE = 'A rotina mudou em outra aba. Recarregue antes de salvar.';
 const TOO_MANY_ROUTINES_MESSAGE = 'Limite de rotinas atingido.';
 const TOO_MANY_STEPS_MESSAGE = `Uma rotina vai até ${LIMITS.routineSteps} passos.`;
 
-/**
- * Raio de dias em que marcar um passo vale (4.5: "recusa `day` fora do intervalo de ±1 ano de
- * hoje"). O ano bissexto entra na conta, então o limite é 366 e não 365.
- */
 const CHECK_DAY_RADIUS = 366;
 
-/* ------------------------------------------------------------------------------------------------
- * Dias da semana
- * ---------------------------------------------------------------------------------------------- */
-
-/**
- * `days_of_week` normalizado: inteiros 0–6, únicos e em ordem crescente (4.5). O contrato já
- * recusa repetição, mas o serviço é a última linha antes do banco e normaliza de novo.
- */
 function normalizeDaysOfWeek(days: readonly number[]): number[] {
   const unique = new Set<number>();
   for (const day of days) {
@@ -85,10 +60,6 @@ function normalizeDaysOfWeek(days: readonly number[]): number[] {
   return [...unique].sort((left, right) => left - right);
 }
 
-/**
- * Lê a coluna `days_of_week` (`1,2,3`). Valor corrompido é ignorado em vez de derrubar a
- * leitura: a rotina some do dia, mas o resto da lista continua funcionando.
- */
 function storedDaysOfWeek(row: RoutineRow): number[] {
   const days = new Set<number>();
   for (const token of row.daysOfWeek.split(',')) {
@@ -99,10 +70,6 @@ function storedDaysOfWeek(row: RoutineRow): number[] {
   }
   return [...days].sort((left, right) => left - right);
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Leitura de linhas
- * ---------------------------------------------------------------------------------------------- */
 
 function findRoutine(db: CupulaDatabase, userId: string, id: string): RoutineRow {
   const row = db
@@ -116,7 +83,6 @@ function findRoutine(db: CupulaDatabase, userId: string, id: string): RoutineRow
   return row;
 }
 
-/** Passo do usuário e **desta** rotina; id de outra rotina ou de outro usuário é 404 (6.6). */
 function findStep(
   db: CupulaDatabase,
   userId: string,
@@ -149,7 +115,6 @@ function stepsOfRoutine(db: CupulaDatabase, userId: string, routineId: string): 
     .all();
 }
 
-/** Passos das rotinas da lista, em uma consulta só (a lista curta vai até 50 rotinas). */
 function stepsByRoutine(
   db: CupulaDatabase,
   userId: string,
@@ -185,10 +150,6 @@ function liveRoutinesInOrder(db: CupulaDatabase, userId: string): RoutineRow[] {
     .limit(LIMITS.routines)
     .all();
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Conversão para o contrato
- * ---------------------------------------------------------------------------------------------- */
 
 function toSummary(row: RoutineRow): RoutineSummary {
   return {
@@ -227,7 +188,6 @@ function detailOf(db: CupulaDatabase, userId: string, id: string): RoutineDetail
   return toDetail(row, stepsOfRoutine(db, userId, row.id));
 }
 
-/** Uma marcação viva por passo no dia pedido. */
 function checksOfDay(
   db: CupulaDatabase,
   userId: string,
@@ -241,10 +201,6 @@ function checksOfDay(
   return new Map(rows.map((row) => [row.stepId, row]));
 }
 
-/**
- * Estado de um dia: os passos **vivos** e quais estão marcados. Passo excluído sai da conta
- * e a marcação antiga dele continua no banco, coerente com o histórico (4.5).
- */
 function dayStatusOf(
   row: RoutineRow,
   day: string,
@@ -272,16 +228,10 @@ function dayStatusOf(
     durationMinutes: row.durationMinutes,
     total: stepItems.length,
     checked,
-    // Rotina sem passo não está "feita": não há o que marcar, e dizer que sim esconderia
-    // uma rotina que a pessoa esqueceu de montar.
     done: stepItems.length > 0 && checked === stepItems.length,
     steps: stepItems,
   };
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Revisão otimista (2.8)
- * ---------------------------------------------------------------------------------------------- */
 
 function assertRevision(row: RoutineRow, baseRevision: number): void {
   if (row.revision !== baseRevision) {
@@ -292,10 +242,6 @@ function assertRevision(row: RoutineRow, baseRevision: number): void {
   }
 }
 
-/**
- * Dia aceitável para marcar: existe no calendário e está a até um ano de hoje, no fuso do
- * usuário (4.5). Hoje sai do relógio da requisição, não de `Date.now()`, para o teste controlar.
- */
 function assertCheckableDay(db: CupulaDatabase, userId: string, day: string, now: number): void {
   parseDay(day);
   const today = formatDay(now, userTimeZone(db, userId));
@@ -304,36 +250,23 @@ function assertCheckableDay(db: CupulaDatabase, userId: string, day: string, now
   }
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Serviço
- * ---------------------------------------------------------------------------------------------- */
-
 export interface RoutinesService {
-  /** `GET /routines`: lista curta com os passos de cada rotina (4.5). */
   list(ctx: Ctx): RoutineList;
   get(ctx: Ctx, id: string): RoutineDetail;
   create(ctx: Ctx, input: RoutineCreateInput): RoutineDetail;
   update(ctx: Ctx, id: string, input: RoutineUpdateInput): RoutineDetail;
-  /** Exclusão lógica da rotina. Passos e marcações ficam para o desfazer e para o histórico. */
   delete(ctx: Ctx, id: string): void;
-  /** `PUT /routines/:id/steps`: a lista completa na ordem final (4.5). */
   replaceSteps(ctx: Ctx, id: string, input: RoutineStepsInput): RoutineDetail;
-  /** `POST /routines/:id/check`: marca ou desmarca um passo no dia, idempotente. */
   check(ctx: Ctx, id: string, input: RoutineCheckInput): RoutineDayStatus;
-  /** `GET /routines/today`: rotinas ativas no dia, na ordem da lista, com o estado dos passos. */
   day(ctx: Ctx, date: string): RoutineDayList;
 }
 
-/** Passo pedido por `replaceSteps`; ausência de `id` cria um passo novo. */
 type StepPlan = RoutineStepsInput['steps'][number];
 
 export function createRoutinesService(core: Core): RoutinesService {
   const { db } = core;
-  // Editar horário, dias ou offset invalida as pendentes futuras (2.11); o job do horizonte
-  // recria as que continuarem valendo.
   const reminders = createRemindersService(core);
 
-  /** Valida um passo da lista antes de qualquer escrita (a transação é de cada `mutate`). */
   function validateStepPlan(plan: StepPlan, seen: Set<string>): void {
     if (plan.title.trim() === '') {
       throw new ValidationError('O passo precisa de um texto.');
@@ -386,8 +319,6 @@ export function createRoutinesService(core: Core): RoutinesService {
             findLive(db, ctx.userId, input.pageId);
           }
 
-          // Entra no fim por padrão; `position` explícita é gravada como veio (o contrato não
-          // tem reordenação de rotina nesta fase, só a ordem da lista).
           const last = db
             .select({ value: max(routines.position) })
             .from(routines)
@@ -424,7 +355,6 @@ export function createRoutinesService(core: Core): RoutinesService {
         { action: 'update', entityType: 'routine', entityId: id, summary: 'Rotina alterada' },
         () => {
           const row = findRoutine(db, ctx.userId, id);
-          // Revisão conferida **antes** de qualquer `set`: divergência não grava nada (2.8).
           assertRevision(row, input.baseRevision);
           if (input.pageId !== undefined && input.pageId !== null) {
             findLive(db, ctx.userId, input.pageId);
@@ -451,7 +381,6 @@ export function createRoutinesService(core: Core): RoutinesService {
             })
             .where(and(eq(routines.userId, ctx.userId), eq(routines.id, id)))
             .run();
-          // Editar a rotina apaga as pendentes futuras na mesma transação (2.11).
           reminders.clearPendingForItem(ctx, 'routine', id);
           return detailOf(db, ctx.userId, id);
         },
@@ -464,13 +393,10 @@ export function createRoutinesService(core: Core): RoutinesService {
         { action: 'delete', entityType: 'routine', entityId: id, summary: 'Rotina excluída' },
         () => {
           findRoutine(db, ctx.userId, id);
-          // Só a rotina sai: os passos ficam vivos para o desfazer genérico devolver a
-          // rotina com a lista intacta, e as marcações ficam como histórico do dia.
           db.update(routines)
             .set(softDelete(ctx.now()))
             .where(and(eq(routines.userId, ctx.userId), eq(routines.id, id)))
             .run();
-          // Apagar o item apaga as pendentes na mesma transação (2.11).
           reminders.clearPendingForItem(ctx, 'routine', id);
         },
       );
@@ -495,7 +421,6 @@ export function createRoutinesService(core: Core): RoutinesService {
 
       const removed = current.filter((step) => !seen.has(step.id));
 
-      // Lista idêntica não é alteração efetiva: nada é gravado e a revisão não sobe (2.8).
       const unchanged =
         removed.length === 0 &&
         input.steps.every((plan, position) => {
@@ -511,8 +436,6 @@ export function createRoutinesService(core: Core): RoutinesService {
         return detailOf(db, ctx.userId, id);
       }
 
-      // A revisão sobe primeiro: assim a entrada do desfazer que a pessoa vê por último é a
-      // de um passo, e quem ficou com a revisão velha já recebe 409 no meio do caminho.
       core.mutate(
         ctx,
         {
@@ -616,8 +539,6 @@ export function createRoutinesService(core: Core): RoutinesService {
         );
       });
 
-      // O documento de busca da rotina é o título mais o texto dos passos (3.5); a revisão
-      // foi gravada antes das mudanças nos passos, então o índice é refeito agora.
       core.syncSearch(ctx.userId, 'routine', id, toJsonObject(findRoutine(db, ctx.userId, id)));
       return detailOf(db, ctx.userId, id);
     },
@@ -627,8 +548,6 @@ export function createRoutinesService(core: Core): RoutinesService {
       assertCheckableDay(db, ctx.userId, input.day, ctx.now());
       findStep(db, ctx.userId, id, input.stepId);
 
-      // Sem `scoped`: a linha excluída também interessa, para ser restaurada em vez de
-      // duplicada (o índice único vale só para as vivas).
       const existing = db
         .select()
         .from(routineChecks)

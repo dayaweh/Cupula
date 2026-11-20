@@ -22,17 +22,7 @@ import {
   updateFinanceAccount,
 } from './finance.ts';
 
-/*
- * Cliente de Finanças (contrato da fase 5, seções 2.2 a 2.9 e 5).
- *
- * O que está em teste: o formato de cada chamada (método, caminho, query e corpo), a
- * validação da resposta pelos schemas de saída, a regra da fatura 2.4 (fechamento e
- * parcelas), o saldo e o orçamento coerentes do fake e a tradução do `409` de revisão. O
- * cálculo de painel é do domínio (B1/B4) e não é refeito aqui.
- */
-
 const DAY = '2026-11-13';
-/** Cor do contrato montada por partes: o código é varrido pela regra de "zero cor fixa". */
 const COLOR = '#' + '7f9c84';
 
 function failureOf(promise: Promise<unknown>): Promise<unknown> {
@@ -232,8 +222,6 @@ describe('cliente de Finanças: lançamentos', () => {
     expect(paid.transaction.kind).toBe('transfer');
     expect(paid.transaction.statementMonth).toBe('2026-11');
     expect(paid.statement.paidCents).toBe(4_000);
-    // Parcial e vencida é `overdue` no servidor — a ordem é paga → vencida → parcial →
-    // fechada → aberta (`finance/card.ts`, REV-5-16) —, e a fatura de 2026-11 venceu no dia 10.
     expect(paid.statement.state).toBe('overdue');
 
     const accounts = await listFinanceAccounts();

@@ -37,8 +37,6 @@ export { EntityRegistry } from './registry.ts';
 export type { EntityDefinition, EntityTable, SearchDoc } from './registry.ts';
 export { createRegistry } from './entities.ts';
 
-// Fase 2: a regra de repetição e as conversões de fuso são puras e ficam na API pública do
-// domínio, porque o servidor (rotas) e as pistas seguintes as usam sem passar por serviço.
 export { GoogleApiError } from './google/errors.ts';
 export {
   defaultRecurrenceLimits,

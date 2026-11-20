@@ -5,14 +5,6 @@ import { FakeApi } from '../../test/fake-api.ts';
 import { renderApp } from '../../test/render-app.tsx';
 import { todayClock } from './today-agenda.tsx';
 
-/*
- * Captura rápida da Início (contrato da fase 2, seção 2.14 e teste de integração I7).
- *
- * O destino padrão continua sendo a Caixa de Entrada das Anotações; "Tarefa" cria a tarefa
- * pela rota própria (`POST /tasks`) e o prazo de hoje é escolha explícita. Nada de linguagem
- * natural nesta fase.
- */
-
 const CLOCK = todayClock(Date.now(), 'America/Sao_Paulo');
 
 function captureForm(): HTMLElement {

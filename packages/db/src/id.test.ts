@@ -14,7 +14,6 @@ describe('newId', () => {
     const after = Date.now();
     const ms = Number.parseInt(id.replaceAll('-', '').slice(0, 12), 16);
     expect(ms).toBeGreaterThanOrEqual(before);
-    // O relógio lógico pode adiantar alguns milissegundos quando o contador esgota.
     expect(ms).toBeLessThanOrEqual(after + 50);
   });
 

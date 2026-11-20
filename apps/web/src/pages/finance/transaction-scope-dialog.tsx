@@ -10,17 +10,8 @@ import {
   Button,
 } from '@cupula/ui';
 
-/**
- * Escopo de edição ou exclusão de parcela (contrato da fase 5, seção 2.4).
- *
- * Uma compra parcelada são linhas independentes com o mesmo `installmentGroupId`. Editar ou
- * apagar pergunta **só esta** ou **esta e as próximas**, e o servidor aplica o escopo com
- * desfazer do grupo (I8). O diálogo é o mesmo nos dois caminhos para o vocabulário não mudar.
- */
-
 export interface TransactionScopeDialogProps {
   readonly open: boolean;
-  /** O que vai acontecer, para o texto não ser genérico. */
   readonly description: string;
   readonly onOpenChange: (open: boolean) => void;
   readonly onChoose: (scope: FinanceEditScope) => void;

@@ -3,15 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { currentMonth } from './life-wheel-months.ts';
 import { goalSourceText, todayDay } from './goal-status.tsx';
 
-/*
- * Dia e mês padrão no fuso **do usuário** (2.2 e REV-4-20).
- *
- * O caso é a virada do dia e do mês: o mesmo instante é 30/11 em São Paulo e 01/12 em
- * Kiritimati (UTC+14). Antes, o formulário de check-in e o mês da Roda usavam o fuso fixo do
- * produto e discordavam do servidor, que grava no fuso do usuário.
- */
-
-/** 30/11/2026 20:30 em São Paulo; 01/12/2026 13:30 em Kiritimati. */
 const BOUNDARY = Date.UTC(2026, 10, 30, 23, 30);
 
 describe('dia e mês no fuso do usuário', () => {

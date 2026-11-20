@@ -20,10 +20,7 @@ export const searchDocs = sqliteTable(
     entityId: text('entity_id').notNull(),
     ftsRowid: integer('fts_rowid').notNull(),
   },
-  (t) => [
-    // Linhas deste mapa são apagadas de vez, nunca logicamente: o índice não é parcial.
-    uniqueIndex('search_docs_entity_uq').on(t.userId, t.entityType, t.entityId),
-  ],
+  (t) => [uniqueIndex('search_docs_entity_uq').on(t.userId, t.entityType, t.entityId)],
 );
 
 export type SearchDocRow = typeof searchDocs.$inferSelect;

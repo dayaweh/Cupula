@@ -6,15 +6,6 @@ import { useRef, useState, type ChangeEvent } from 'react';
 import { useErrorToast } from '../../api/feedback.ts';
 import { useUploadPageAttachment, useUpdatePage } from '../../api/notes-hooks.ts';
 
-/**
- * Seletor de capa (contrato da fase 1, seções 2.10, 7.2 e 9.5/E3).
- *
- * A capa é um anexo cifrado: o upload vai por `POST /files` com `pageId` no multipart
- * (`useUploadPageAttachment`), e o `fileId` devolvido vira `coverFileId` da página. A imagem
- * é servida pela rota de arquivos, na mesma origem; SVG não entra (o `accept` e o servidor
- * recusam o que não for raster).
- */
-
 const COVER_ACCEPT = 'image/png,image/jpeg,image/webp,image/avif';
 
 export interface CoverPickerProps {

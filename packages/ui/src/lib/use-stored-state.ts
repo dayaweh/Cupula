@@ -1,10 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { readStored, writeStored } from './storage.ts';
 
-/**
- * Estado salvo no localStorage, restrito a um conjunto fechado de valores.
- * Também acompanha mudanças feitas em outra aba.
- */
 export function useStoredState<T extends string>(
   key: string,
   allowed: readonly T[],

@@ -11,11 +11,6 @@ import type { OpenVault } from '../test-helpers.ts';
 import { PAGE_MOVE_TYPE, PAGE_TRASH_TYPE, registerBuiltinNoteTemplates } from './pages.ts';
 import type { Services } from './index.ts';
 
-/**
- * Testes da parte 1 de `PagesService` (contrato da fase 1, tarefa B1): árvore, metadados,
- * movimento com anti-ciclo e profundidade, lixeira com subárvore, desfazer e isolamento.
- */
-
 let env: OpenVault;
 let ctx: Ctx;
 let services: Services;
@@ -49,7 +44,6 @@ function activity(entityType?: string) {
   }).items;
 }
 
-/** Segunda conexão, para semear linhas que o serviço não cria (arquivo, modelo, outro usuário). */
 async function raw<T>(run: (handle: DatabaseHandle) => T): Promise<T> {
   const handle = await rawHandle(env.dataDir);
   try {
@@ -99,13 +93,11 @@ describe('árvore de páginas', () => {
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
     );
 
-    // `position` explícita abre espaço entre os irmãos.
     const c = services.pages.create(ctx, { title: 'C', position: 1 });
     const roots = services.pages.list(ctx, LIST).items;
     expect(roots.map((page) => page.id)).toEqual([a.id, c.id, b.id]);
     expect(roots.map((page) => page.position)).toEqual([0, 1, 2]);
 
-    // Título e busca acompanham a alteração (registro de entidades, seção 3.4).
     services.pages.update(ctx, a.id, { title: 'Relatório anual', icon: '📄' });
     expect(services.pages.get(ctx, a.id)).toMatchObject({
       title: 'Relatório anual',
@@ -124,7 +116,6 @@ describe('árvore de páginas', () => {
       parentId: root.id,
     });
 
-    // `inbox: true` ignora `parentId` e marca a captura (seção 2.16).
     expect(quick.parentId).toBeNull();
     expect(quick.inboxedAt).toBe(env.clock.now());
     expect(ids(services.pages.list(ctx, LIST))).toEqual([root.id]);
@@ -160,7 +151,6 @@ describe('árvore de páginas', () => {
     const page = services.pages.create(ctx, { title: 'Da reunião', templateRef: templateId });
     expect(services.pages.get(ctx, page.id).doc).toEqual(templateDoc);
     expect(() => services.pages.create(ctx, { templateRef: newId() })).toThrow(NotFoundError);
-    // Sem catálogo embutido instalado, `b.<slug>` não resolve (o catálogo é da B5).
     expect(() => services.pages.create(ctx, { templateRef: 'b.reuniao' })).toThrow(NotFoundError);
 
     registerBuiltinNoteTemplates((ref) => (ref === 'b.reuniao' ? templateDoc : null));
@@ -207,7 +197,6 @@ describe('árvore de páginas', () => {
     expect(services.pages.get(ctx, a.id).isPinned).toBe(true);
     expect(ids(services.pages.listFavorites(ctx, LIST))).toEqual([a.id]);
     expect(ids(services.pages.listRecent(ctx, { limit: 10 }))).toEqual([b.id, a.id]);
-    // Metadados não contam como edição de conteúdo (seção 2.7).
     expect(services.pages.get(ctx, a.id).contentUpdatedAt).toBe(a.contentUpdatedAt);
 
     services.pages.update(ctx, a.id, { isFavorite: false });
@@ -280,7 +269,6 @@ describe('profundidade e ciclo', () => {
       ConflictError,
     );
 
-    // Mover uma subárvore conta os níveis abaixo dela.
     const root = services.pages.create(ctx, { title: 'Raiz nova' });
     services.pages.create(ctx, { title: 'Filha da raiz nova', parentId: root.id });
     expect(() => services.pages.move(ctx, root.id, { parentId: deepest, position: 0 })).toThrow(
@@ -374,7 +362,6 @@ describe('mover e desfazer', () => {
     services.pages.move(ctx, a.id, { parentId: null, position: 0 });
     expect(ids(services.pages.list(ctx, LIST))).toEqual([a.id, c.id, b.id]);
 
-    // Regra da fase 0: só se desfaz o estado ainda igual ao que a entrada deixou.
     expect(() => services.activity.undo(ctx, first.id)).toThrow(ConflictError);
     expect(ids(services.pages.list(ctx, LIST))).toEqual([a.id, c.id, b.id]);
   });
@@ -408,7 +395,6 @@ describe('lixeira e restauração', () => {
     });
     expect(() => services.pages.trash(ctx, a.id)).toThrow(ConflictError);
 
-    // Filha não volta enquanto a mãe continua na lixeira (seção 2.9).
     expect(() => services.pages.restore(ctx, b.id)).toThrow(ConflictError);
 
     const restored = services.pages.restore(ctx, a.id);
@@ -462,7 +448,6 @@ describe('lixeira e restauração', () => {
     const a = services.pages.create(ctx, { title: 'Mãe' });
     const b = services.pages.create(ctx, { title: 'Filha', parentId: a.id });
 
-    // A filha é apagada antes da mãe; o retrato da lixeira da mãe precisa guardar isso.
     services.pages.trash(ctx, b.id);
     const daughterDeletedAt = services.pages
       .listTrash(ctx, LIST)
@@ -478,7 +463,6 @@ describe('lixeira e restauração', () => {
       throw new Error('faltou a entrada da lixeira da mãe');
     }
 
-    // Desfazer devolve a mãe; a filha continua exatamente na lixeira, com o carimbo antigo.
     services.activity.undo(ctx, entry.id);
     expect(services.pages.get(ctx, a.id).id).toBe(a.id);
     const trash = services.pages.listTrash(ctx, LIST);
@@ -502,7 +486,6 @@ describe('lixeira e restauração', () => {
 
     env.clock.advance(1_000);
     services.pages.restore(ctx, a.id);
-    // Restaurar a mãe traz a filha junto (contrato 2.9).
     expect(services.pages.get(ctx, b.id).deletedAt).toBeNull();
 
     const entry = activity(PAGE_TRASH_TYPE).find((item) => item.action === 'restore');
@@ -640,7 +623,6 @@ describe('atividade e isolamento', () => {
     expect(() => services.pages.get(ctx, mine.id)).not.toThrow();
     expect(ids(services.pages.list(ctx, LIST))).toEqual([mine.id]);
 
-    // O mesmo serviço, com o contexto do outro usuário, enxerga só o que é dele.
     const otherCtx: Ctx = {
       userId: otherUser,
       actor: { type: 'user', id: otherUser },

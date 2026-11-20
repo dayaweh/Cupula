@@ -40,22 +40,6 @@ import { ImportResult } from './import-result.tsx';
 import { ImportAlert, ImportStepIndicator, type ImportStepItem } from './import-steps.tsx';
 import { ImportUploadStep } from './import-upload-step.tsx';
 
-/**
- * Importação de extrato e exportação CSV (contrato da fase 5, seções 2.9, 6.3, 6.5 e 7.1).
- *
- * O fluxo tem três passos — **Envio**, **Mapeamento** (só no CSV) e **Prévia** — e termina no
- * resultado, com o desfazer do lote. A conta é escolhida entre as não arquivadas; o arquivo
- * não é lido aqui e o teto de 5 MB é conferido na tela antes do envio. A prévia multipart é a
- * única fonte das linhas: duplicados, categoria sugerida e erros já vêm do servidor, e a tela
- * só decide o que entra. O mapeamento do CSV começa do `mapping` que a **prévia** devolveu —
- * o enviado, o salvo na conta ou o detectado pelo servidor —, nunca do `csvMapping` lido da
- * conta, e **reenvia a prévia** quando muda.
- *
- * Erro de prévia ou de confirmação (inclusive a prévia que expirou em 15 minutos) volta ao
- * envio com a conta escolhida preservada; o lote confirmado pode ser apagado inteiro no
- * resultado. A exportação ao lado baixa pelo endereço do cliente, sem `blob:` (6.5).
- */
-
 interface FlowAlert {
   readonly tone: 'danger' | 'warning';
   readonly title: string;
@@ -90,11 +74,8 @@ export function FinanceImportPage() {
   const [batch, setBatch] = useState<FinanceImportBatch | null>(null);
   const [undone, setUndone] = useState(false);
 
-  /** Assinatura do mapeamento da última prévia: evita reenviar o mesmo mapeamento. */
   const lastMapping = useRef<string | null>(null);
-  /** Resposta velha não sobrescreve a nova quando duas prévias se cruzam. */
   const requestSeq = useRef(0);
-  /** A primeira pintura não rouba o foco; trocar de etapa leva o foco ao título dela. */
   const firstRender = useRef(true);
 
   const accounts = useMemo(() => accountsQuery.data?.items ?? [], [accountsQuery.data]);
@@ -105,7 +86,6 @@ export function FinanceImportPage() {
     [mappingForm],
   );
 
-  /** Prévia completa: uma resposta velha é descartada pela sequência (2.9). */
   const fetchPreview = useCallback(
     async (request: FinanceImportPreviewRequest): Promise<FinanceImportPreview | null> => {
       const seq = requestSeq.current + 1;
@@ -127,7 +107,6 @@ export function FinanceImportPage() {
     if (detected !== null) setFormat(detected);
   };
 
-  /** Passo 1: valida conta e arquivo, envia a prévia e segue para o mapeamento ou a prévia. */
   const send = () => {
     const tooLarge = file !== null && isFileTooLarge(file);
     setAccountProblem(accountId === '');
@@ -138,8 +117,6 @@ export function FinanceImportPage() {
 
     void (async () => {
       try {
-        // Sem `mapping`: vale o salvo na conta ou a detecção do servidor, e a resposta diz
-        // qual foi aplicado — é dele que o passo de mapeamento começa (item 1 da rodada 2).
         const data = await fetchPreview({ accountId, format, file });
         if (data === null) return;
         if (format === 'ofx') {
@@ -162,7 +139,6 @@ export function FinanceImportPage() {
     })();
   };
 
-  /** Passo 2: qualquer mudança no mapeamento refaz a prévia (com respiro de 300 ms). */
   useEffect(() => {
     if (step !== 'mapping' || file === null || accountId === '' || mapping === null) return;
     const signature = mappingSignature(mapping);
@@ -183,7 +159,6 @@ export function FinanceImportPage() {
     };
   }, [step, file, accountId, mapping, fetchPreview, t]);
 
-  /** Ao trocar de etapa (ou concluir), o foco vai para o título do que apareceu. */
   useEffect(() => {
     if (firstRender.current) {
       firstRender.current = false;
@@ -200,7 +175,6 @@ export function FinanceImportPage() {
     document.getElementById(id)?.focus();
   }, [step, batch]);
 
-  /** Uma falha na prévia do mapeamento não prende a tela: o botão tenta de novo. */
   const retryMapping = () => {
     if (file === null || mapping === null) return;
     void (async () => {
@@ -258,12 +232,10 @@ export function FinanceImportPage() {
     });
   };
 
-  /** Passo 3: confirma as linhas marcadas; erro ou prévia expirada voltam ao envio. */
   const confirm = () => {
     if (preview === null) return;
     const rows = commitRows(preview, choices);
     if (!rows.some((row) => row.include)) return;
-    // A prévia já desabilita o botão; esta guarda evita o envio se a validação local faltar.
     if (rows.some((row) => row.include && row.categoryId === undefined)) return;
     commitImport.mutate(
       { previewToken: preview.previewToken, rows: [...rows] },

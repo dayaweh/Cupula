@@ -3,21 +3,10 @@ import { useT } from '@cupula/i18n/react';
 import { Button } from '@cupula/ui';
 import { TriangleAlert } from 'lucide-react';
 
-/**
- * Barra de resolução do conflito de revisão (contrato da fase 1, seções 2.7 e 7.4).
- *
- * Aparece quando `PATCH /pages/:id/content` responde `409`: o texto da pessoa continua no
- * editor até ela escolher uma das três saídas. A barra não descarta nada sozinha — é a escolha
- * explícita que decide o que fica no servidor.
- */
-
-/** Qual das três saídas está em andamento (desabilita as outras). */
 export type ConflictAction = 'keep' | 'server' | 'copy';
 
 export interface ConflictBarProps {
-  /** Revisão que está no servidor agora (`details.currentRevision` do `409`). */
   readonly currentRevision: number;
-  /** Instante da última gravação de conteúdo no servidor. */
   readonly updatedAt: number;
   readonly busy: ConflictAction | null;
   readonly onKeepMine: () => void;

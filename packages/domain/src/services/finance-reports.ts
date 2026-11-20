@@ -67,79 +67,21 @@ import type { CashFlowItem, ExpenseEntry, MonthKindTotal } from '../finance/repo
 import { financeExpenseCategories } from './finance-budgets.ts';
 import { userTimeZone } from './settings.ts';
 
-/**
- * `FinanceReportsService` (contrato da fase 5, seções 2.8, 4.5, 6.4 e 7.1).
- *
- * Um método por painel e `overview()` para a visão geral numa chamada. **Toda** a agregação
- * acontece no SQL (`SUM ... GROUP BY` nos índices da 3.1): o serviço nunca carrega os
- * lançamentos em memória para somar, e a regra de cada painel fica no módulo puro
- * `finance/reports.ts` — servidor e telas recebem o resultado pronto (2.8).
- *
- * Regras que valem para o arquivo inteiro:
- *
- * - o mês de um gasto é o da **fatura** quando houver (`statement_month`, 2.4) e o do `day`
- *   nas demais contas; é a mesma régua do orçamento (2.6), para a barra de orçamento e o
- *   painel de gastos não discordarem. A ocorrência de recorrência virtual segue a mesma
- *   régua (`statementFor`), senão ela mudaria de mês ao ser materializada (REV-5-08);
- * - receita, despesa e projeção usam só lançamentos **efetivados** (2.8); previsão entra
- *   como previsão, nunca somada ao efetivado;
- * - transferência e ajuste não são receita nem despesa: o módulo puro os descarta;
- * - janelas: patrimônio até 60 meses (`LIMITS.financeReportMonths`), fluxo de caixa até 365
- *   dias (`LIMITS.financeCashFlowDays`), maiores gastos até 10, faturas até 24;
- * - as ocorrências de recorrência são expandidas pelo módulo puro `finance/recurrences.ts`
- *   lendo `finance_recurrences` direto — o serviço de recorrências é da B3 e pode chegar
- *   depois; a ocorrência que já virou lançamento (materializada) não é contada duas vezes;
- * - nenhum valor, descrição, nome de conta ou categoria vai para log (6.3).
- *
- * **Custo (6.4, 5.2, 5.3 e 5.4).** Cada leitura é feita **uma vez** por chamada:
- *
- * - a visão geral lê os movimentos uma vez, num agregado de uma linha por conta e tipo, e
- *   dele tira o patrimônio e os saldos das contas (não chama o serviço de contas, que
- *   refaria a mesma agregação); lê o mês uma vez, com tipo, status e categoria, e dele tira
- *   orçamento e receita × despesa (não chama o serviço de orçamento, que refaria a leitura);
- * - as faturas de **todos** os cartões saem de duas consultas (compras e pagamentos), sem
- *   uma consulta por cartão (REV-5-13);
- * - o filtro do mês efetivo é dividido em duas partes, cada uma usando um índice: o
- *   `statement_month` do cartão e o intervalo de `day` das demais contas. A expressão
- *   `coalesce(statement_month, substr(day, 1, 7))` não usava índice nenhum (5.3);
- * - o fluxo de caixa pede o saldo de partida como uma linha por conta, e não a série diária
- *   do histórico inteiro (5.4).
- */
-
-/** Janela padrão do fluxo de caixa futuro (2.8). */
 const DEFAULT_CASH_FLOW_DAYS = 90;
-/** Horizonte dos "próximos vencimentos" da visão geral (7.1). */
 const OVERVIEW_BILL_HORIZON_DAYS = 30;
-/** Faturas mostradas por cartão na visão geral: a atual e a seguinte. */
 const OVERVIEW_CARD_MONTHS = 2;
-/** Meses anteriores que a projeção usa para a despesa variável (2.8, pergunta 8). */
 const PROJECTION_HISTORY_MONTHS = 3;
-/**
- * Até onde a ocorrência virtual pode cair antes do mês da fatura pedido: uma compra depois
- * do fechamento, num cartão que vence antes de fechar, vence dois meses à frente (2.4).
- */
 const OCCURRENCE_MONTH_LOOKBACK = 2;
 
 export interface FinanceReportsService {
-  /** `GET /finance/reports/categories?month=`: gastos por categoria no mês (2.8). */
   categories(ctx: Ctx, month: string): FinanceCategoriesReport;
-  /** `GET /finance/reports/income-expense?months=`: receita × despesa dos últimos meses. */
   incomeExpense(ctx: Ctx, query: FinanceIncomeExpenseQuery): FinanceIncomeExpenseReport;
-  /** `GET /finance/reports/net-worth?from=&to=`: patrimônio no fim de cada mês (2.8). */
   netWorth(ctx: Ctx, query: FinanceNetWorthQuery): FinanceNetWorthReport;
-  /** `GET /finance/reports/month-projection?month=`: projeção do mês (2.8, pergunta 8). */
   monthProjection(ctx: Ctx, query: FinanceMonthProjectionQuery): FinanceMonthProjection;
-  /** `GET /finance/reports/top-expenses?from=&to=&limit=`: as maiores despesas (2.8). */
   topExpenses(ctx: Ctx, query: FinanceTopExpensesQuery): FinanceTopExpensesReport;
-  /** `GET /finance/reports/cash-flow?from=&to=`: saldo dia a dia dos próximos dias (2.8). */
   cashFlow(ctx: Ctx, query: FinanceCashFlowQuery): FinanceCashFlowReport;
-  /** `GET /finance/overview?month=`: a visão geral da tela em uma chamada (7.1). */
   overview(ctx: Ctx, query: FinanceOverviewQuery): FinanceOverview;
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Leitura de contas (2.2, 2.4 e 6.4)
- * ---------------------------------------------------------------------------------------------- */
 
 function liveAccountRows(db: CupulaDatabase, userId: string): FinanceAccountRow[] {
   return db
@@ -162,10 +104,6 @@ function accountInputOf(row: FinanceAccountRow, timeZone: string): AccountBalanc
   };
 }
 
-/**
- * Ids das contas vivas, sem arquivadas: é o filtro que faz o `statement_month` do mês usar o
- * índice por conta em vez de varrer o índice inteiro (5.3).
- */
 function liveAccountIds(db: CupulaDatabase, userId: string): string[] {
   return db
     .select({ id: financeAccounts.id })
@@ -176,11 +114,6 @@ function liveAccountIds(db: CupulaDatabase, userId: string): string[] {
     .map((row) => row.id);
 }
 
-/**
- * Item de `GET /finance/accounts` a partir do saldo do dia: a mesma montagem do serviço de
- * contas (2.2 e 2.4), que aqui não é chamado para não refazer a agregação de movimentos
- * (5.2). A conta arquivada fica de fora da lista, como lá.
- */
 function accountOf(
   row: FinanceAccountRow,
   input: AccountBalanceInput,
@@ -211,28 +144,12 @@ function accountOf(
   };
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Agregados de movimentos (2.2, 2.8, 5.4 e 6.4)
- * ---------------------------------------------------------------------------------------------- */
-
-/**
- * Faixa de dias de cada conta no agregado: só o que a conta existia para receber — do dia de
- * abertura em diante (2.2). Vem de um `JOIN` com `finance_accounts`, e não de um `OR` por
- * conta: o `OR` faz o planejador varrer a tabela inteira a cada consulta, enquanto o join deixa
- * a varredura por faixa no índice `(user_id, conta, dia)`.
- */
 function openingDayOf() {
   return gte(financeTransactions.day, financeAccounts.openingDay);
 }
 
-/** Tipo de um lançamento somado no agregado por conta (2.2). */
 type SignedKind = 'income' | 'expense' | 'adjustment' | 'transfer';
 
-/**
- * As quatro somas de um grupo, por tipo: é o agregado que o módulo de saldo consome. A
- * transferência sai só do lado da origem; o destino vem de uma leitura própria, como em
- * `movementTotals` do serviço de contas.
- */
 interface KindSums {
   readonly accountId: string;
   readonly incomeCents: number;
@@ -241,7 +158,6 @@ interface KindSums {
   readonly transferCents: number;
 }
 
-/** Uma linha por conta e tipo, no formato do módulo de saldo e **sem** o dia (5.4). */
 function accountMovementTotalsOf(sums: KindSums): AccountMovementTotal[] {
   const totals: AccountMovementTotal[] = [];
   const add = (kind: SignedKind, side: MovementSide, totalCents: number): void => {
@@ -256,16 +172,6 @@ function accountMovementTotalsOf(sums: KindSums): AccountMovementTotal[] {
   return totals;
 }
 
-/**
- * Varredura sequencial dos lançamentos efetivados até um dia, agrupada por conta (e por mês,
- * na série do patrimônio). `NOT INDEXED` é de propósito: a consulta soma o histórico inteiro de
- * todas as contas, então o caminho por índice — o de conta e dia, que o planejador escolhe por
- * causa do `IN` — acrescenta uma busca na tabela por linha só para ler `status` e
- * `amount_cents`. Medido no bench com 50 mil lançamentos: 74 ms (p50) na varredura sequencial
- * contra 155 ms pelo índice (5.4). O corte no `openingDay` de cada conta (2.2) vai na própria
- * varredura; o do arquivamento não precisa dela: a conta arquivada antes do dia pedido não soma
- * (o módulo puro a descarta) e, depois dele, nenhum movimento da janela fica de fora.
- */
 function scanMovementGroups(
   db: CupulaDatabase,
   userId: string,
@@ -300,12 +206,6 @@ function scanMovementGroups(
   `);
 }
 
-/**
- * Totais **efetivados** até um dia, uma linha por conta e tipo (6.4 e 5.4): o saldo de um dia
- * sem a série diária, que é tudo o que a visão geral e o saldo de partida do fluxo de caixa
- * precisam. A transferência aparece dos dois lados — origem e destino —, como o módulo de
- * saldo espera (`finance/balances.ts`).
- */
 function movementTotalsByAccount(
   db: CupulaDatabase,
   userId: string,
@@ -355,11 +255,6 @@ function movementTotalsByAccount(
   return totals;
 }
 
-/**
- * Totais **efetivados** até um dia, uma linha por conta, **mês** e tipo: a série que a
- * evolução do patrimônio precisa, mas no mês em vez do dia (5.7). O dia do grupo é o último
- * do mês, então a fotografia do fim do mês vê exatamente o que entrou nele.
- */
 function monthlyMovementTotals(
   db: CupulaDatabase,
   userId: string,
@@ -418,14 +313,6 @@ function monthlyMovementTotals(
   return movements;
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Agregados do mês efetivo (2.4, 2.6, 2.8 e 5.3)
- * ---------------------------------------------------------------------------------------------- */
-
-/**
- * Soma de um tipo (e status) num mês, como o banco entrega (agregado). O `month` é sempre o
- * mês efetivo — o da fatura quando houver —, que é a régua do orçamento e dos painéis.
- */
 interface MonthKindStatusTotal {
   readonly month: string;
   readonly kind: FinanceTransactionKind;
@@ -433,19 +320,6 @@ interface MonthKindStatusTotal {
   readonly totalCents: number;
 }
 
-/**
- * Receita e despesa por mês da janela, com o status: o mesmo agregado serve ao efetivado
- * (painel e projeção) e ao previsto (projeção). A leitura vai em **duas partes**, cada uma
- * com o índice que tem (5.3):
- *
- * - cartão: `statement_month` entre os meses, pelo índice
- *   `(user_id, account_id, statement_month)` — com as contas no `IN`, o planejador faz uma
- *   busca por conta e mês em vez de varrer o índice inteiro;
- * - demais contas: `statement_month IS NULL` e `day` no intervalo, pelo índice
- *   `(user_id, day)`.
- *
- * A expressão `coalesce(statement_month, substr(day, 1, 7))` não usava índice nenhum.
- */
 function monthKindTotals(
   db: CupulaDatabase,
   userId: string,
@@ -515,7 +389,6 @@ function monthKindTotals(
   return totals;
 }
 
-/** Soma de um tipo num mês, com todos os status (orçamento) ou só o efetivado (painel). */
 function monthKindTotal(
   totals: readonly MonthKindStatusTotal[],
   month: string,
@@ -535,7 +408,6 @@ function monthKindTotal(
   return total;
 }
 
-/** Despesa por categoria no mês efetivo, já no formato do módulo puro (2.6 e 2.8). */
 interface MonthCategoryTotal {
   readonly kind: FinanceTransactionKind;
   readonly status: FinanceStatus;
@@ -543,11 +415,6 @@ interface MonthCategoryTotal {
   readonly totalCents: number;
 }
 
-/**
- * Lançamentos do mês agrupados por tipo, status e categoria, em duas partes indexadas como
- * `monthKindTotals` (5.3). É a leitura única de que a visão geral tira o orçamento (despesa
- * por categoria, efetivada e prevista) e a receita × despesa efetivada (5.2).
- */
 function monthCategoryTotals(
   db: CupulaDatabase,
   userId: string,
@@ -609,10 +476,6 @@ function monthCategoryTotals(
   }));
 }
 
-/**
- * Despesa por categoria no mês efetivo, para o módulo puro do orçamento e o painel de gastos
- * (2.6 e 2.8). `status` escolhe entre incluir os previstos (orçamento) ou só o efetivado.
- */
 function monthExpenseTotals(
   rows: readonly MonthCategoryTotal[],
   status?: FinanceStatus,
@@ -630,10 +493,6 @@ function monthExpenseTotals(
   return [...byCategory].map(([categoryId, totalCents]) => ({ categoryId, totalCents }));
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Orçamento (2.6) — leitura direta, sem depender do serviço da B4
- * ---------------------------------------------------------------------------------------------- */
-
 function liveBudgetRules(db: CupulaDatabase, userId: string): BudgetRule[] {
   return db
     .select()
@@ -648,12 +507,6 @@ function liveBudgetRules(db: CupulaDatabase, userId: string): BudgetRule[] {
     }));
 }
 
-/**
- * Painel do orçamento do mês a partir do gasto já lido (2.6): a regra do painel é do módulo
- * puro `budgetMonth`, e o padrão e o ajuste de cada categoria saem de `effectiveBudget` sobre
- * as mesmas regras — a leitura que o serviço de orçamento faria, sem repetir a agregação de
- * despesa (5.2).
- */
 function budgetItemsOf(
   month: string,
   categories: readonly CategoryNode[],
@@ -670,22 +523,11 @@ function budgetItemsOf(
   }));
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Recorrências (2.5 e 2.8) — leitura direta, sem depender do serviço da B3
- * ---------------------------------------------------------------------------------------------- */
-
 interface PendingOccurrence {
   readonly day: string;
   readonly recurrence: FinanceRecurrenceRow;
 }
 
-/**
- * Ocorrências **virtuais** no intervalo, ou seja, as que ainda não viraram lançamento (2.5).
- * A expansão é do módulo puro `finance/recurrences.ts`; a materializada (mesmo
- * `recurrence_id` e `occurrence_day`) sai da lista, porque já está nos agregados do banco —
- * contá-la de novo inflaria a projeção e o fluxo de caixa. A conferência do que já foi
- * materializado usa o índice único `(recurrence_id, occurrence_day)` das séries lidas.
- */
 function pendingOccurrences(
   db: CupulaDatabase,
   ctx: Ctx,
@@ -709,10 +551,6 @@ function pendingOccurrences(
     return [];
   }
 
-  // `INDEXED BY`: sem estatísticas (`ANALYZE`) o planejador escolhe `page_idx`, varre os 50
-  // mil lançamentos e ignora o índice único `(recurrence_id, occurrence_day)` — a diferença
-  // medida é de 135 ms para 0,1 ms. A consulta continua escopada por dono e pelo par da
-  // série; o índice só diz por onde começar.
   const materializedRows = db.all<{
     recurrenceId: string | null;
     occurrenceDay: string | null;
@@ -755,11 +593,6 @@ function pendingOccurrences(
   return pending;
 }
 
-/**
- * Mês efetivo de uma ocorrência virtual (2.4): o da fatura quando a conta é cartão — a mesma
- * conta de `statementFor` que o lançamento materializado recebe —, e o do dia nas demais
- * contas. Sem isso a ocorrência muda de mês no dia em que é materializada (REV-5-08).
- */
 function occurrenceMonth(
   entry: PendingOccurrence,
   cardsById: ReadonlyMap<string, FinanceAccountRow>,
@@ -771,21 +604,11 @@ function occurrenceMonth(
   return statementFor(entry.day, card.closingDay, card.dueDay);
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Faturas (2.4) — totais por cartão e mês numa leitura só
- * ---------------------------------------------------------------------------------------------- */
-
 interface StatementTotals {
   readonly totalByMonth: Map<string, number>;
   readonly paidByMonth: Map<string, number>;
 }
 
-/**
- * Totais de compras e pagamentos de fatura por cartão e mês (2.4), em **duas** consultas para
- * todos os cartões juntos (REV-5-13): compras pelo índice `(user_id, account_id,
- * statement_month)` e pagamentos pelo de transferências. O serviço emitia duas consultas por
- * cartão, o que crescia com o número de cartões.
- */
 function statementTotals(
   db: CupulaDatabase,
   userId: string,
@@ -862,7 +685,6 @@ function statementTotals(
   return totals;
 }
 
-/** Cartões com fechamento e vencimento, que são os únicos que têm fatura (2.4). */
 function statementCardsOf(cards: readonly FinanceAccountRow[]): FinanceAccountRow[] {
   return cards.filter(
     (card) => card.kind === 'credit_card' && card.closingDay !== null && card.dueDay !== null,
@@ -893,7 +715,6 @@ function statementSummaryOf(
   };
 }
 
-/** Vencimentos de fatura ainda em aberto dentro da janela do fluxo de caixa (2.8). */
 function cardStatementDues(
   db: CupulaDatabase,
   userId: string,
@@ -908,7 +729,6 @@ function cardStatementDues(
   if (statementCards.length === 0) {
     return dues;
   }
-  // Uma leitura para todos os cartões, e não duas por cartão (REV-5-13).
   const totals = statementTotals(
     db,
     userId,
@@ -941,10 +761,6 @@ function cardStatementDues(
   return dues;
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Serviço
- * ---------------------------------------------------------------------------------------------- */
-
 export function createFinanceReportsService(core: Core): FinanceReportsService {
   const { db } = core;
 
@@ -966,7 +782,6 @@ export function createFinanceReportsService(core: Core): FinanceReportsService {
       monthIndex(month);
       const categories = financeExpenseCategories(db, ctx.userId);
       const known = new Set(categories.map((category) => category.categoryId));
-      // Painel de gastos mostra só o que foi **efetivado** (2.8); previsão é a projeção.
       const totals = monthExpenseTotals(
         monthCategoryTotals(db, ctx.userId, liveAccountIds(db, ctx.userId), month),
         'cleared',
@@ -1039,8 +854,6 @@ export function createFinanceReportsService(core: Core): FinanceReportsService {
       const { rows } = accountsOf(ctx, timeZone);
       const cardsById = new Map(rows.map((row) => [row.id, row]));
 
-      // Efetivado e previsto do mês e a despesa efetivada dos meses anteriores completos saem
-      // da mesma leitura, em duas partes indexadas (5.3).
       const firstHistory = Math.max(current - PROJECTION_HISTORY_MONTHS, monthIndex('1000-01'));
       const totals = monthKindTotals(
         db,
@@ -1050,8 +863,6 @@ export function createFinanceReportsService(core: Core): FinanceReportsService {
         month,
       );
 
-      // Ocorrências virtuais: a janela começa antes do mês porque uma compra no cartão entra
-      // no mês da fatura, que pode ser até dois meses depois do dia (2.4 e REV-5-08).
       const occurrenceStart = monthFromIndex(Math.max(current - OCCURRENCE_MONTH_LOOKBACK, 0));
       let occurrenceIncome = 0;
       let occurrenceExpense = 0;
@@ -1151,8 +962,6 @@ export function createFinanceReportsService(core: Core): FinanceReportsService {
       const from = query.from ?? today;
       const to = query.to ?? addDays(today, DEFAULT_CASH_FLOW_DAYS - 1);
       const { rows, inputs } = accountsOf(ctx, timeZone);
-      // O saldo de partida é o do dia anterior a `from`, uma linha por conta (5.4): não é a
-      // série do histórico inteiro, que o gráfico não usa.
       const accountTotals = movementTotalsByAccount(db, ctx.userId, inputs, addDays(from, -1));
 
       const plannedRows = db
@@ -1214,7 +1023,6 @@ export function createFinanceReportsService(core: Core): FinanceReportsService {
       monthIndex(month);
       const { rows, inputs } = accountsOf(ctx, timeZone);
 
-      // Movimentos uma vez: patrimônio e saldos das contas saem do mesmo agregado (5.2).
       const accountTotals = movementTotalsByAccount(db, ctx.userId, inputs, today);
       const netWorthCents = netWorthFromTotals(inputs, accountTotals, today);
       const balances = accountBalancesFromTotals(inputs, accountTotals, today);
@@ -1231,7 +1039,6 @@ export function createFinanceReportsService(core: Core): FinanceReportsService {
         accounts.push(accountOf(row, input, balance.balanceCents));
       }
 
-      // O mês uma vez: orçamento e receita × despesa saem da mesma leitura (5.2 e 5.3).
       const monthRows = monthCategoryTotals(
         db,
         ctx.userId,
@@ -1257,7 +1064,6 @@ export function createFinanceReportsService(core: Core): FinanceReportsService {
         }
       }
 
-      // Próximos vencimentos: previstos do horizonte curto e ocorrências ainda virtuais (2.5).
       const until = addDays(today, OVERVIEW_BILL_HORIZON_DAYS);
       const plannedRows = db
         .select({
@@ -1312,8 +1118,6 @@ export function createFinanceReportsService(core: Core): FinanceReportsService {
         return byDescription !== 0 ? byDescription : left.accountId < right.accountId ? -1 : 1;
       });
 
-      // Faturas: a atual de cada cartão ativo (mesmo zerada) e a seguinte quando tem compra,
-      // com as duas consultas de `statementTotals` para todos os cartões (REV-5-13).
       const currentMonth = monthOfDay(today);
       const lastMonth = monthFromIndex(monthIndex(currentMonth) + OVERVIEW_CARD_MONTHS - 1);
       const statementCards = statementCardsOf(rows).filter((card) => card.archivedAt === null);

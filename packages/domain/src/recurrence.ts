@@ -22,28 +22,10 @@ import { ValidationError } from './errors.ts';
  */
 const { RRule, Weekday } = rrule;
 
-/**
- * Regra de repetição (contrato da fase 2, seções 2.1, 2.10, 4.1 e 6.1).
- *
- * O módulo é puro: não lê banco nem ambiente. A biblioteca `rrule` interpreta a
- * regra; aqui ficam a forma canônica e os tetos que impedem expansão explosiva.
- *
- * A **gramática** (lista fechada de partes, normalização e recusa de valor inválido) não
- * mora aqui: é a de `@cupula/contracts` (`rrule.ts`), a mesma que a rota usa. Com uma fonte
- * só, uma regra não pode ser aceita pela rota e recusada pelo serviço (REV-2-11); este
- * módulo só traduz as partes para o `rrule` e acrescenta a expansão.
- *
- * Toda recorrência é expandida em **hora de parede** do fuso do evento (o mesmo
- * caminho de `time.ts`): assim "todo dia às 9h" continua às 9h quando o
- * deslocamento muda. Cada ocorrência só vira instante UTC na saída.
- */
-
 const DAY_MS = 24 * 60 * 60 * 1_000;
 
-/** Maior instante representável por `Date` (o mesmo teto de `timestampSchema`). */
 const MAX_DATE_MS = 8_640_000_000_000_000;
 
-/** Horizonte máximo de busca de `nextAfter` quando a regra não tem `UNTIL`. */
 const NEXT_HORIZON_MS = 50 * 365 * DAY_MS;
 
 const RULE_PREFIX = 'RRULE:';
@@ -69,28 +51,22 @@ const FREQUENCY_VALUE: Record<RuleFrequency, Frequency> = {
   YEARLY: RRule.YEARLY,
 };
 
-/** Dias máximos de cada mês quando fevereiro pode ser bissexto. */
 const MAX_DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] as const;
 
 const ALL_MONTHS: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 
-/** Ocorrência concreta de uma série. */
 export interface Occurrence {
   readonly startAt: number;
-  /** UTC ms; para dia inteiro, meia-noite local do dia seguinte ao fim. */
   readonly endAt: number;
-  /** Chave estável da ocorrência: início que a regra daria, antes de exceções. */
   readonly recurrenceAt: number;
   readonly allDay: boolean;
 }
 
-/** Janela de consulta em UTC ms. */
 export interface RecurrenceRange {
   readonly from: number;
   readonly to: number;
 }
 
-/** Exceção já carregada pelo serviço (2.1). Campo nulo herda da série. */
 export interface SeriesException {
   readonly recurrenceAt: number;
   readonly kind: 'cancelled' | 'override';
@@ -99,44 +75,21 @@ export interface SeriesException {
   readonly allDay?: boolean | null;
 }
 
-/** Série como o serviço a monta antes de expandir. */
 export interface SeriesInput {
-  /** Início da primeira ocorrência, UTC ms. */
   readonly startAt: number;
   readonly endAt: number;
   readonly allDay: boolean;
   readonly timeZone: string;
-  /** Regra canônica de 6.1; nulo = evento único. */
   readonly rrule: string | null;
   readonly exceptions?: readonly SeriesException[];
 }
 
-/**
- * Orçamento de trabalho **agregado** de uma consulta (SEG-2-01, item 2 da correção).
- *
- * Conta candidatos que o `rrule` percorre, não as ocorrências aceitas: é o custo real de uma
- * série antiga. O teto por série (`maxIterations`) protege uma linha; este orçamento protege a
- * requisição inteira. Quem cria e distribui é o serviço; o expansor só desconta e sinaliza
- * quando precisou de mais um candidato do que ainda havia.
- *
- * O objeto é mutável de propósito: o provedor o repassa a cada `expandSeries` e o serviço lê
- * o que sobrou. `exhausted` é a sonda de truncamento — mesmo desenho do item `limit + 1` do
- * orçamento de itens.
- */
 export interface RecurrenceWork {
-  /** Candidatos que ainda podem ser gerados nesta consulta. */
   remaining: number;
-  /** `true` quando uma série pediu mais candidatos do que o orçamento tinha. */
   exhausted: boolean;
-  /**
-   * Observador de candidatos por série, só para teste (SEG-2-01). Produção nunca informa:
-   * é por aqui que o teste do feed prova **trabalho** (quantos candidatos cada série percorreu)
-   * em vez de cronometrar a consulta, que depende da máquina.
-   */
   readonly onSeries?: ((candidates: number) => void) | undefined;
 }
 
-/** Cria um orçamento de trabalho com o teto informado (SEG-2-01). */
 export function createRecurrenceWork(
   limit: number,
   onSeries?: (candidates: number) => void,
@@ -148,17 +101,14 @@ export function createRecurrenceWork(
   };
 }
 
-/** Tetos da seção 6.4 que a expansão respeita. */
 export interface RecurrenceLimits {
   readonly maxOccurrences: number;
   readonly maxIterations: number;
   readonly maxCount: number;
   readonly maxRuleLength: number;
-  /** Instante de referência para a janela aceita de `UNTIL`. */
   readonly now: number;
 }
 
-/** Limites padrão da seção 6.4, ancorados no instante informado. */
 export function defaultRecurrenceLimits(now: number): RecurrenceLimits {
   return {
     maxOccurrences: LIMITS.occurrencesPerSeries,
@@ -175,7 +125,6 @@ interface SeriesGeometry {
   readonly timeZone: string;
   readonly allDay: boolean;
   readonly durationMs: number;
-  /** Dias corridos de um evento de dia inteiro (`end_date` inclusivo → ≥ 1). */
   readonly allDayDays: number;
 }
 
@@ -183,14 +132,6 @@ function invalidRule(): ValidationError {
   return new ValidationError('Regra de recorrência inválida.');
 }
 
-/**
- * Interpreta e valida a regra pela gramática compartilhada de `@cupula/contracts`.
- *
- * `enforceUntilWindow` separa **escrita** de **leitura** (SEG-2-02): na escrita a janela de
- * `UNTIL` (hoje − 5 anos a hoje + 50 anos) é regra de entrada; na leitura a forma continua
- * sendo conferida, mas `UNTIL` antigo não é erro — é série terminada, e o expansor devolve
- * vazio em vez de derrubar o feed inteiro.
- */
 function parseRule(
   input: string,
   limits: RecurrenceLimits,
@@ -255,11 +196,6 @@ function canonicalText(parts: RuleParts): string {
   return withoutPrefix.replaceAll('+', '');
 }
 
-/**
- * Valida e devolve a forma canônica da regra (6.1). Usada só na escrita. A ordem
- * das partes é fixa (FREQ, INTERVAL, COUNT, UNTIL, BYDAY, BYMONTHDAY, BYMONTH,
- * BYSETPOS, WKST) e valores equivalentes geram o mesmo texto.
- */
 export function parseAndCanonicalize(input: string, limits: RecurrenceLimits): string {
   return canonicalText(parseRule(input, limits, true));
 }
@@ -279,7 +215,6 @@ function fastForwardWallStart(parts: RuleParts, startWall: number, targetWall: n
   const interval = Math.max(1, parts.interval);
   if (parts.freq === 'DAILY' || parts.freq === 'WEEKLY') {
     const stepMs = (parts.freq === 'DAILY' ? 1 : 7) * interval * DAY_MS;
-    // Um período de folga: o `dtstart` novo fica antes da janela e nenhuma ocorrência se perde.
     const steps = Math.floor((targetWall - startWall) / stepMs) - 1;
     return steps > 0 ? startWall + steps * stepMs : startWall;
   }
@@ -301,7 +236,6 @@ function fastForwardWallStart(parts: RuleParts, startWall: number, targetWall: n
   return startWall;
 }
 
-/** Soma meses de parede preservando o dia; nulo quando o mês de destino não tem esse dia. */
 function shiftWallMonths(wall: number, months: number): number | null {
   const base = new Date(wall);
   const day = base.getUTCDate();
@@ -317,11 +251,6 @@ function shiftWallMonths(wall: number, months: number): number | null {
   return shifted.getTime();
 }
 
-/**
- * Teto de candidatos que um período da regra pode produzir. É o que prova que um
- * `BYSETPOS` maior que o período nunca casa: sem essa prova, o `rrule` percorre
- * períodos até o ano 9999 (contrato 6.1 e R1).
- */
 function maxCandidatesPerPeriod(parts: RuleParts): number {
   const weekdayCount = parts.byDay.length;
   const monthCount = parts.byMonth.length > 0 ? parts.byMonth.length : 12;
@@ -463,16 +392,6 @@ function toWall(date: Date): number {
   return date.getTime();
 }
 
-/**
- * Expande a série dentro da janela, aplicando as exceções já carregadas pelo
- * serviço. Devolve no máximo `limits.maxOccurrences` ocorrências e nunca itera
- * mais que `limits.maxIterations` vezes. Estourar o teto não é erro (4.1).
- *
- * `work` é o orçamento agregado da consulta (SEG-2-01): quando informado, o número de
- * candidatos desta série também fica limitado pelo que ainda resta no total, e um candidato
- * a mais é gerado só para provar que havia corte (`exhausted`). O candidato extra é ocorrência
- * real e volta na lista; quem interrompe a varredura é o provedor.
- */
 export function expandSeries(
   series: SeriesInput,
   range: RecurrenceRange,
@@ -520,14 +439,10 @@ export function expandSeries(
     startWall,
     wallClockAt(range.from, timeZone) - geometry.durationMs - DAY_MS,
   );
-  // Avança o `dtstart` por períodos inteiros até a janela: reduz a varredura de anos de
-  // histórico a poucos períodos (SEG-2-01).
   const rule = ruleFromParts(parts, fastForwardWallStart(parts, startWall, searchFrom), untilWall);
 
   const result: Occurrence[] = [];
   let generated = 0;
-  // Teto de candidatos desta série: o da 6.4 e, quando há orçamento agregado, o que resta
-  // da consulta mais o candidato de sonda (SEG-2-01).
   const iterationCap =
     work === undefined
       ? limits.maxIterations
@@ -551,8 +466,6 @@ export function expandSeries(
   });
 
   if (work !== undefined) {
-    // Observador de teste antes de descontar: `generated` inclui o candidato de sonda que
-    // provou o corte, então o total observado é o trabalho real da consulta (SEG-2-01).
     work.onSeries?.(generated);
     if (generated > work.remaining) {
       work.exhausted = true;
@@ -562,8 +475,6 @@ export function expandSeries(
     }
   }
 
-  // Exceção que move para dentro da janela uma ocorrência original de fora: o
-  // expansor não a gerou, mas o serviço a carregou (2.1).
   for (const exception of exceptions.values()) {
     if (
       exception.kind !== 'override' ||
@@ -590,11 +501,6 @@ export function expandSeries(
   return result.slice(0, limits.maxOccurrences);
 }
 
-/**
- * Próxima ocorrência estritamente depois de `instant`, já com exceções. Devolve
- * `null` quando a regra terminou (`COUNT`/`UNTIL`) ou quando não há próxima dentro
- * do horizonte aceito. Usado pela tarefa recorrente rolante (2.4 e S15).
- */
 export function nextAfter(
   series: SeriesInput,
   instant: number,
@@ -628,8 +534,6 @@ export function nextAfter(
   if (untilWall !== null && untilWall < startWall) {
     return null;
   }
-  // Não prendemos o cursor ao início: `between` já começa em `dtstart` e assim a
-  // primeira ocorrência continua valendo quando `instant` é anterior à série.
   const cursorWall = wallClockAt(instant, timeZone);
   const rule = ruleFromParts(parts, fastForwardWallStart(parts, startWall, cursorWall), untilWall);
   const horizon = untilWall ?? Math.min(cursorWall + NEXT_HORIZON_MS, MAX_DATE_MS);
@@ -658,15 +562,12 @@ export function nextAfter(
       return false;
     });
   } catch {
-    // `occurrence` fora do alcance de `Date` (ou do `rrule`) é 400, nunca 500 (SEG-2-03).
     throw new ValidationError('Ocorrência inválida.');
   }
   return found;
 }
 
-/** Contexto necessário para recalcular `COUNT` numa divisão de série. */
 export interface SplitAnchor {
-  /** Início da série original, UTC ms. */
   readonly startAt: number;
   readonly timeZone: string;
 }
@@ -676,18 +577,6 @@ export interface SplitRuleResult {
   readonly after: string;
 }
 
-/**
- * Divide a regra em "antes do corte" e "a partir do corte" (2.10).
- *
- * A série velha recebe `UNTIL = corte − 1 ms` e perde `COUNT`. A série nova
- * mantém as demais partes; com `COUNT`, o valor é recalculado como
- * `COUNT − ocorrências anteriores ao corte` (o corte continua incluído), e o
- * `UNTIL` original é herdado quando não há `COUNT`.
- *
- * O contrato assinatura `splitRule(rule, cutoff, limits)` não carrega o início da
- * série nem o fuso, mas os dois são indispensáveis para contar as ocorrências.
- * Por isso o quarto parâmetro, opcional só quando a regra não tem `COUNT`.
- */
 export function splitRule(
   rule: string,
   cutoff: number,

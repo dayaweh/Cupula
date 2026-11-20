@@ -1,31 +1,8 @@
 import { FINANCE_IMPORT_MAX_BYTES } from '@cupula/contracts';
 import { ValidationError } from '../../errors.ts';
 
-/**
- * Decodificação do arquivo de extrato (contrato da fase 5, seções 2.9, 4.1 e 6.3).
- *
- * Módulo **puro**: recebe bytes e devolve texto. Não lê arquivo, não grava, não usa relógio
- * e não toca a rede — quem chama já tem os bytes na memória.
- *
- * Regras escritas:
- *
- * - o teto de 5 MB (`FINANCE_IMPORT_MAX_BYTES`) é conferido **antes** de decodificar, então
- *   um arquivo grande demais é recusado sem pagar o custo da conversão (6.3);
- * - byte nulo é sinal de conteúdo binário e recusa o arquivo inteiro, antes de qualquer
- *   decodificação;
- * - UTF-8 é tentado primeiro, com ou sem BOM. Extrato de banco brasileiro costuma vir em
- *   Windows-1252 e, nesse caso, a conversão é feita pela tabela de 0x80 a 0x9F desta
- *   unidade (sem `TextDecoder` alternativo e sem dependência): nenhum byte é adivinhado;
- * - o BOM UTF-8 é descartado (não faz parte do texto do extrato).
- */
-
-/** Motivo fechado da recusa do arquivo inteiro; a tela traduz o código (6.3). */
 export type ImportFileErrorReason = 'too_large' | 'binary' | 'too_many_rows';
 
-/**
- * Erro de arquivo (não de linha). A mensagem é genérica de propósito: nunca ecoa nome de
- * arquivo, conteúdo ou dado do extrato (6.3).
- */
 export class ImportFileError extends ValidationError {
   readonly reason: ImportFileErrorReason;
 
@@ -47,38 +24,38 @@ const BYTE_MASK = 0xff;
  * significa "mesmo caractere do Latin-1" (o que inclui os bytes indefinidos da tabela).
  */
 const WINDOWS_1252_HIGH: readonly (string | null)[] = [
-  '€', // 0x80
-  null, // 0x81
-  '‚', // 0x82
-  'ƒ', // 0x83
-  '„', // 0x84
-  '…', // 0x85
-  '†', // 0x86
-  '‡', // 0x87
-  'ˆ', // 0x88
-  '‰', // 0x89
-  'Š', // 0x8a
-  '‹', // 0x8b
-  'Œ', // 0x8c
-  null, // 0x8d
-  'Ž', // 0x8e
-  null, // 0x8f
-  null, // 0x90
-  '‘', // 0x91
-  '’', // 0x92
-  '“', // 0x93
-  '”', // 0x94
-  '•', // 0x95
-  '–', // 0x96
-  '—', // 0x97
-  '˜', // 0x98
-  '™', // 0x99
-  'š', // 0x9a
-  '›', // 0x9b
-  'œ', // 0x9c
-  null, // 0x9d
-  'ž', // 0x9e
-  'Ÿ', // 0x9f
+  '€',
+  null,
+  '‚',
+  'ƒ',
+  '„',
+  '…',
+  '†',
+  '‡',
+  'ˆ',
+  '‰',
+  'Š',
+  '‹',
+  'Œ',
+  null,
+  'Ž',
+  null,
+  null,
+  '‘',
+  '’',
+  '“',
+  '”',
+  '•',
+  '–',
+  '—',
+  '˜',
+  '™',
+  'š',
+  '›',
+  'œ',
+  null,
+  'ž',
+  'Ÿ',
 ];
 
 function hasUtf8Bom(bytes: Uint8Array): boolean {
@@ -112,10 +89,6 @@ function decodeWindows1252(bytes: Uint8Array): string {
   return parts.join('');
 }
 
-/**
- * Bytes do arquivo para texto: teto de 5 MB, recusa de binário e UTF-8 com queda para
- * Windows-1252 (2.9 e 6.3).
- */
 export function decodeImportText(bytes: Uint8Array): string {
   if (bytes.byteLength > FINANCE_IMPORT_MAX_BYTES) {
     throw new ImportFileError('too_large', 'O arquivo é grande demais para importar.');

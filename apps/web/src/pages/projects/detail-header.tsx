@@ -10,15 +10,6 @@ import { DetailManualProgress } from './detail-manual-progress.tsx';
 import { DETAIL_AREA_BY_PALETTE, DETAIL_PRIORITY_KEY, formatDetailDay } from './detail-format.ts';
 import { ProjectDeleteDialog } from './project-delete.tsx';
 
-/**
- * Cabeçalho do detalhe do projeto (contrato da fase 6, seções 2.2, 2.3, 2.5 e 7.4).
- *
- * Ícone/cor, nome, cúpula, status, prioridade, datas, a área de quem vê, o progresso e o
- * controle manual quando não há tarefa contável. O status muda pelo seletor "Mover para…"
- * (o mesmo caminho de teclado do quadro); a área é pessoal e qualquer papel pode trocar a
- * sua, inclusive o leitor. Cor sempre com texto: atraso leva ícone e a palavra "Atrasado".
- */
-
 export interface DetailHeaderProps {
   readonly project: ProjectDetail;
   readonly cupolaName: string | null;

@@ -45,13 +45,6 @@ import type { FinanceImportCtx, FinanceImportService } from './finance-import.ts
 import { createFinanceTransactionsService } from './finance-transactions.ts';
 import type { FinanceExpenseChange, FinanceTransactionsService } from './finance-transactions.ts';
 
-/**
- * Importação de extrato (contrato da fase 5, seções 2.9, 4.5, 6.3 e 6.4): CSV e OFX sintéticos
- * ponta a ponta, mapeamento salvo reaproveitado, duplicado certo e provável, categoria
- * sugerida, prévia amarrada ao dono e à sessão, expiração, tetos, entidade não expandida,
- * desfazer do lote e nenhum conteúdo do extrato no log.
- */
-
 const ACCOUNT_OPENING = '2026-01-01';
 const FILE_NAME = 'extrato.csv';
 
@@ -98,7 +91,6 @@ beforeEach(async () => {
   imports = createFinanceImportService(core);
   activity = createActivityService(core);
   ctx = { ...env.ctx, sessionId: 'sessao-a' };
-  // Semeia a árvore padrão antes dos testes usarem os nomes dela.
   categories.list(env.ctx);
 });
 
@@ -202,13 +194,11 @@ function preview(
   });
 }
 
-/** Categoria de cada linha pelo sinal do valor, como a tela escolhe (REV-5-03). */
 interface CommitCategories {
   readonly income: string;
   readonly expense: string;
 }
 
-/** Marca todas as linhas válidas, com a categoria do tipo de cada uma (REV-5-03). */
 function commitRows(
   result: FinanceImportPreview,
   categories: CommitCategories,
@@ -258,7 +248,6 @@ describe('CSV ponta a ponta', () => {
       errorCount: 0,
     });
     expect(result.previewToken).toMatch(/^[A-Za-z0-9_-]{16,}$/u);
-    // O mapeamento aplicado volta na prévia para a tela oferecer o ajuste (item 3).
     expect(result.mapping).toMatchObject({
       separator: ';',
       decimal: 'comma',
@@ -276,7 +265,6 @@ describe('CSV ponta a ponta', () => {
       duplicate: 'none',
       error: null,
     });
-    // A prévia não grava lançamento nem lote.
     expect(allTransactions()).toHaveLength(0);
     expect(core.db.select().from(financeImportBatches).all()).toHaveLength(0);
 
@@ -295,13 +283,11 @@ describe('CSV ponta a ponta', () => {
 
     const rows = batchRows(batch.id);
     expect(rows).toHaveLength(3);
-    // Valor sempre positivo; o sinal do extrato virou tipo (2.3).
     expect(rows.map((row) => [row.kind, row.amountCents, row.day, row.status])).toEqual([
       ['expense', 4_590, '2026-11-05', 'cleared'],
       ['income', 150_000, '2026-11-06', 'cleared'],
       ['expense', 21_000, '2026-11-07', 'cleared'],
     ]);
-    // A categoria é por linha e precisa casar com o sinal do valor (2.9; REV-5-03).
     expect(rows.map((row) => row.categoryId)).toEqual([mercado.id, salario.id, mercado.id]);
     expect(accounts.get(env.ctx, account.id).balanceCents).toBe(200_000 - 4_590 + 150_000 - 21_000);
   });
@@ -327,8 +313,6 @@ describe('CSV ponta a ponta', () => {
       amountColumn: 2,
     });
 
-    // Mesmas duas linhas de dados, agora **sem** cabeçalho: a detecção proporia `headerRows: 0`,
-    // mas o mapeamento salvo (1 linha de cabeçalho) pula a primeira linha.
     const withoutHeader = [
       '05/11/2026;Padaria São João;-45,90',
       '06/11/2026;PIX recebido;1.500,00',
@@ -376,7 +360,6 @@ describe('CSV ponta a ponta', () => {
       rows: commitRows(result, { income: salario.id, expense: mercado.id }),
     });
     const [row] = batchRows(batch.id);
-    // Compra em 05/11 depois do fechamento (dia 3) cai na fatura que fecha em dezembro.
     expect(row?.statementMonth).toBe('2026-12');
   });
 });
@@ -388,7 +371,6 @@ describe('OFX ponta a ponta', () => {
     const salario = categoryOf('Salário', 'income');
     const result = preview(account.id, OFX_SIMPLE, { format: 'ofx', fileName: 'extrato.ofx' });
     expect(result.totalRows).toBe(2);
-    // OFX não tem colunas: a prévia devolve `mapping` nulo, não ausente (item 3).
     expect(result.mapping).toBeNull();
     expect(result.rows[0]).toMatchObject({
       externalId: '202611050001',
@@ -406,7 +388,6 @@ describe('OFX ponta a ponta', () => {
       '202611050001',
       '202611060002',
     ]);
-    // O OFX não tem mapeamento de colunas para salvar na conta.
     expect(accounts.get(env.ctx, account.id).csvMapping).toBeNull();
   });
 
@@ -445,7 +426,6 @@ describe('duplicados', () => {
     expect(second.duplicateCount).toBe(2);
     expect(second.rows.every((row) => row.duplicate === 'certain')).toBe(true);
 
-    // Só uma linha nova entra; as duas certas continuam fora, mesmo marcadas.
     const withNew = OFX_SIMPLE.replace(
       '</BANKTRANLIST>',
       [
@@ -504,7 +484,6 @@ describe('duplicados', () => {
       status: 'cleared',
     });
 
-    // Extrato da conta de destino: a entrada de R$ 500 é a transferência já gravada (2.9).
     const received = preview(
       savings.id,
       ['Data;Descrição;Valor', '10/11/2026;Transferência para poupança;500,00'].join('\n'),
@@ -512,14 +491,12 @@ describe('duplicados', () => {
     expect(received.rows.map((row) => row.duplicate)).toEqual(['probable']);
     expect(received.duplicateCount).toBe(1);
 
-    // Saída na conta de origem continua casando pelo valor negativo do extrato.
     const sent = preview(
       origin.id,
       ['Data;Descrição;Valor', '10/11/2026;Transferência para poupança;-500,00'].join('\n'),
     );
     expect(sent.rows.map((row) => row.duplicate)).toEqual(['probable']);
 
-    // O sinal da entrada é positivo: um débito de mesmo dia e descrição não casa.
     const wrongSign = preview(
       savings.id,
       ['Data;Descrição;Valor', '10/11/2026;Transferência para poupança;-500,00'].join('\n'),
@@ -549,7 +526,6 @@ describe('duplicados', () => {
     const result = preview(account.id, text);
     expect(result.rows.map((row) => row.duplicate)).toEqual(['probable', 'none']);
 
-    // Desmarcado (padrão), o provável fica de fora.
     const batch = imports.commit(ctx, {
       previewToken: result.previewToken,
       rows: commitRows(
@@ -562,7 +538,6 @@ describe('duplicados', () => {
     expect(batch.duplicateCount).toBe(1);
     expect(allTransactions()).toHaveLength(2);
 
-    // Marcado explicitamente, ele entra, como manda 2.9.
     const again = preview(account.id, text);
     const second = imports.commit(ctx, {
       previewToken: again.previewToken,
@@ -662,7 +637,6 @@ describe('prévia na memória', () => {
       }),
     ).toThrow(NotFoundError);
 
-    // A prévia continua valendo para quem a criou.
     expect(() =>
       imports.commit(ctx, {
         previewToken: result.previewToken,
@@ -783,7 +757,6 @@ describe('tetos e validação', () => {
     expect(() => preview(account.id, CSV_SIMPLE)).toThrow(
       'A conta está arquivada. Desarquive antes de importar o extrato.',
     );
-    // Nada foi lido nem guardado: a recusa é a primeira coisa da prévia.
     expect(allTransactions()).toHaveLength(0);
   });
 
@@ -827,7 +800,6 @@ describe('desfazer', () => {
       imports.undoBatch(env.ctx, batch.id);
     }).toThrow(NotFoundError);
 
-    // A entrada de Atividades do lote é desfazível e devolve lote e lançamentos.
     const entry = core.db
       .select()
       .from(activityLog)
@@ -866,7 +838,6 @@ describe('log', () => {
     expect(text).not.toContain('4590');
     expect(text).not.toContain('2026-11-05');
     expect(text).not.toContain(FILE_NAME);
-    // Nenhuma linha de log foi produzida pelo serviço de importação.
     expect(logs).toHaveLength(0);
   });
 });
@@ -899,7 +870,6 @@ describe('desfazer a exclusão do lote pela atividade', () => {
     activity.undo(env.ctx, entry.id);
     expect(allTransactions().filter((row) => row.deletedAt === null)).toHaveLength(0);
 
-    // Desfazer a entrada de exclusão criada pelo desfazer devolve tudo de novo.
     const undoEntry = core.db
       .select()
       .from(activityLog)
@@ -941,12 +911,10 @@ describe('alerta de orçamento (REV-5-07)', () => {
       rows: commitRows(result, { income: salario.id, expense: mercado.id }),
     });
 
-    // Duas despesas em novembro valem um aviso só; dezembro é outro par (2.6).
     expect(calls.map((call) => call.change)).toEqual([
       { categoryId: mercado.id, month: '2026-11' },
       { categoryId: mercado.id, month: '2026-12' },
     ]);
-    // O gancho roda depois da transação: as quatro linhas já estão gravadas.
     expect(calls.every((call) => call.rowsWritten === 4)).toBe(true);
   });
 
@@ -989,7 +957,6 @@ describe('alerta de orçamento (REV-5-07)', () => {
       previewToken: result.previewToken,
       rows: commitRows(result, { income: salario.id, expense: mercado.id }),
     });
-    // Compra em 05/11 depois do fechamento (dia 3) entra na fatura de dezembro (2.4).
     expect(months).toEqual(['2026-12']);
   });
 });
@@ -1007,8 +974,6 @@ describe('conta', () => {
 describe('mapeamento salvo (item 2) e soma segura (SEG-5-09)', () => {
   it('recusa na prévia o mapeamento salvo na conta fora do schema', () => {
     const account = checking();
-    // JSON estruturalmente aceitável, mas com valor e descrição na mesma coluna: o schema
-    // fechado recusa, e a prévia não pode confiar no que veio do banco.
     core.db
       .update(financeAccounts)
       .set({
@@ -1027,7 +992,6 @@ describe('mapeamento salvo (item 2) e soma segura (SEG-5-09)', () => {
 
     expect(() => preview(account.id, CSV_SIMPLE)).toThrow(ValidationError);
     expect(() => preview(account.id, CSV_SIMPLE)).toThrow(/mapeamento salvo/i);
-    // Nada foi gravado e nenhuma prévia ficou viva.
     expect(allTransactions()).toHaveLength(0);
   });
 
@@ -1035,8 +999,6 @@ describe('mapeamento salvo (item 2) e soma segura (SEG-5-09)', () => {
     const account = checking();
     const mercado = categoryOf('Mercado');
     const salario = categoryOf('Salário', 'income');
-    // O saldo fica exatamente no inteiro seguro: qualquer receita nova estoura. A carga entra
-    // de uma vez, como um histórico longo de verdade (SEG-5-09).
     handle.sqlite.pragma('synchronous = OFF');
     const perRow = MONEY_MAX_CENTS;
     const count = Math.floor((Number.MAX_SAFE_INTEGER - 200_000) / perRow);
@@ -1064,7 +1026,6 @@ describe('mapeamento salvo (item 2) e soma segura (SEG-5-09)', () => {
         rows: commitRows(result, { income: salario.id, expense: mercado.id }),
       }),
     ).toThrow(SUM_OVERFLOW_MESSAGE);
-    // A transação voltou inteira: nenhum lote e nenhum lançamento importado.
     expect(core.db.select().from(financeImportBatches).all()).toHaveLength(0);
     expect(
       core.db

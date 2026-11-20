@@ -20,31 +20,13 @@ import { timeInZone } from './agenda-item.tsx';
 import { localDay, type ExternalDrop } from './fullcalendar-adapter.tsx';
 import { parseZonedDateTimeInput } from './timezone-select.tsx';
 
-/**
- * Painel "Tarefas para agendar" e diálogo do bloco de tempo (contrato da fase 6, 2.7 e 7.7).
- *
- * O arrastar em si é do `Draggable` do `@fullcalendar/interaction` já instalado na fase 2: o
- * painel só marca cada tarefa aberta com `data-task-drag`, e o adaptador da grade recebe o
- * `drop` e abre este diálogo. Nenhuma chamada de API mora aqui — a casca liga o formulário a
- * `POST /tasks/:id/time-blocks` e cuida dos avisos.
- *
- * Regras da 2.7 que o módulo garante sem depender da tela:
- * - a duração fica **sempre** entre 5 e 480 minutos (`LIMITS.projectBlockMinutes*`);
- * - sem duração no gesto, vale a estimativa da tarefa ou 30 min;
- * - soltar no mês (dia inteiro) cai às 09:00, como a 7.7 pede;
- * - o bloco só entra em calendário **local**: o espelho do Google nem aparece no seletor.
- */
-
 const MINUTE_MS = 60_000;
 
-/** Janela de duração do bloco, a mesma do contrato (5–480 min). */
 export const BLOCK_MIN_MINUTES = LIMITS.projectBlockMinutesMin;
 export const BLOCK_MAX_MINUTES = LIMITS.projectBlockMinutesMax;
 
-/** Duração padrão quando a tarefa não tem estimativa (2.7). */
 export const BLOCK_DEFAULT_MINUTES = 30;
 
-/** Hora local em que soltar no mês cai (7.7). */
 export const BLOCK_DEFAULT_HOUR = 9;
 
 export interface TaskBlockWindow {
@@ -52,7 +34,6 @@ export interface TaskBlockWindow {
   readonly endAt: number;
 }
 
-/** Duração dentro da janela de 5 a 480; ausente ou inválida cai nos 30 min padrão. */
 export function clampBlockMinutes(minutes: number | null | undefined): number {
   if (minutes === null || minutes === undefined || !Number.isFinite(minutes)) {
     return BLOCK_DEFAULT_MINUTES;
@@ -60,12 +41,10 @@ export function clampBlockMinutes(minutes: number | null | undefined): number {
   return Math.min(BLOCK_MAX_MINUTES, Math.max(BLOCK_MIN_MINUTES, Math.round(minutes)));
 }
 
-/** A duração da tarefa, já presa à janela de 5 a 480 (2.7). */
 export function defaultBlockMinutes(task: Pick<TaskSummary, 'estimateMinutes'>): number {
   return clampBlockMinutes(task.estimateMinutes);
 }
 
-/** Intervalo a partir de um início e de uma duração em minutos. */
 export function blockWindowAt(startAt: number, minutes: number): TaskBlockWindow {
   return { startAt, endAt: startAt + clampBlockMinutes(minutes) * MINUTE_MS };
 }
@@ -74,7 +53,6 @@ function dayAtHour(day: string, hour: number, timeZone: string): number | null {
   return parseZonedDateTimeInput(`${day}T${String(hour).padStart(2, '0')}:00`, timeZone);
 }
 
-/** Bloco pedido pelo menu "Agendar bloco…": o dia escolhido às 09:00 locais (7.7). */
 export function blockWindowFromMenu(
   task: Pick<TaskSummary, 'estimateMinutes'>,
   day: string,
@@ -84,10 +62,6 @@ export function blockWindowFromMenu(
   return blockWindowAt(startAt, defaultBlockMinutes(task));
 }
 
-/**
- * Bloco criado ao soltar a tarefa na grade (2.7). Na grade de horários o horário é o do
- * gesto; no mês (`allDay`), a 7.7 fixa 09:00. A duração é sempre a da tarefa, presa a 5–480.
- */
 export function blockWindowFromDrop(
   drop: ExternalDrop,
   task: Pick<TaskSummary, 'estimateMinutes'>,
@@ -100,26 +74,18 @@ export function blockWindowFromDrop(
   return blockWindowAt(drop.date, defaultBlockMinutes(task));
 }
 
-/** Calendários que aceitam bloco: só os locais (2.7 e 6.4). */
 export function localCalendars(calendars: readonly CalendarSummary[]): readonly CalendarSummary[] {
   return calendars.filter((calendar) => calendar.origin === 'local');
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Painel
- * ---------------------------------------------------------------------------------------------- */
-
 export interface TaskSchedulePanelProps {
-  /** Tarefas visíveis na pessoa; o painel filtra as abertas de primeiro nível (2.4). */
   readonly tasks: readonly TaskSummary[];
   readonly loading: boolean;
   readonly error: unknown;
   readonly onRetry: () => void;
-  /** Abre o diálogo com dia, hora e duração para teclado e celular (7.7). */
   readonly onSchedule: (task: TaskSummary) => void;
 }
 
-/** Só tarefa aberta e de primeiro nível vira bloco; subtarefa se lê dentro do pai (2.4). */
 export function schedulableTasks(tasks: readonly TaskSummary[]): readonly TaskSummary[] {
   return tasks.filter((task) => task.status === 'open' && task.parentId === null);
 }
@@ -136,11 +102,6 @@ export function TaskSchedulePanel({
   const listRef = useRef<HTMLUListElement | null>(null);
   const items = schedulableTasks(tasks);
 
-  /*
-   * O `Draggable` escuta o painel inteiro e usa `itemSelector` para achar a tarefa arrastada.
-   * Ele não guarda nada: quem cria o bloco é o `drop` do adaptador, que abre o diálogo. Recriar
-   * quando a lista muda mantém os ouvintes ligados aos itens novos.
-   */
   useEffect(() => {
     const element = listRef.current;
     if (element === null) return;
@@ -207,18 +168,11 @@ export function TaskSchedulePanel({
   );
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Diálogo
- * ---------------------------------------------------------------------------------------------- */
-
 export interface TimeBlockDialogProps {
-  /** Tarefa que vira bloco; o título é o do momento da criação (2.7). */
   readonly task: Pick<TaskSummary, 'id' | 'title' | 'estimateMinutes'>;
   readonly timeZone: string;
   readonly calendars: readonly CalendarSummary[];
-  /** Calendário preferido (Configurações); só vale se for local, como a 2.7 manda. */
   readonly defaultCalendarId?: string | null | undefined;
-  /** Intervalo inicial: do gesto na grade ou do menu, sempre já com a duração padrão. */
   readonly initial: TaskBlockWindow;
   readonly busy: boolean;
   readonly onOpenChange: (open: boolean) => void;

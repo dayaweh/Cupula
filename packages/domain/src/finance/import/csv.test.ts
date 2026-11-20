@@ -10,11 +10,6 @@ import {
 } from './csv.ts';
 import { decodeImportText, ImportFileError } from './decode.ts';
 
-/**
- * Tabela de casos do leitor CSV e do mapeamento (contrato da fase 5, 2.9 e 6.3): separador,
- * decimal, aspas, quebra de linha em campo, débito/crédito, datas, erros por linha e tetos.
- */
-
 function lines(...value: readonly string[]): string {
   return value.join('\r\n');
 }
@@ -251,7 +246,6 @@ describe('importação CSV: applyMapping', () => {
     expect(rows.map((row) => row.amountCents)).toEqual([-4_590, 150_000, null, null]);
     expect(rows.map((row) => row.error)).toEqual([null, null, 'invalid_amount', 'invalid_amount']);
 
-    // No dialeto de ponto, `0.00` (com ou sem sinal) também é célula vazia.
     const dot: FinanceCsvMapping = {
       separator: ';',
       decimal: 'dot',
@@ -305,7 +299,6 @@ describe('importação CSV: applyMapping', () => {
       -123_456, 1_234_500, 4_590,
     ]);
 
-    // Vírgula fora de grupo de milhar é recusada (2.9), como no modo vírgula.
     const invalid = parseCsv(
       lines(
         'Data;Descrição;Valor',

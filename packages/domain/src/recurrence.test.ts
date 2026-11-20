@@ -76,11 +76,6 @@ function measure(run: () => void): number {
   return best;
 }
 
-/**
- * Instala a contagem de vezes que o expansor percorreu a regra. A checagem de "regra que
- * nunca casa" (6.1) tem de decidir **antes** de chamar o `rrule`; é essa contagem que
- * prova a ausência de laço, sem depender do relógio da máquina.
- */
 function spyOnRuleWalking(): { walked: () => number; restore: () => void } {
   const spy = vi.spyOn(RRule.prototype, 'between');
   return {
@@ -93,7 +88,6 @@ function spyOnRuleWalking(): { walked: () => number; restore: () => void } {
 
 describe('regra de repetição: validação e forma canônica (6.1)', () => {
   it('uma fonte só: o veredito do contrato e o do serviço coincidem (REV-2-11)', () => {
-    // Lista com os casos em que as duas gramáticas já divergiram e com os limites do 6.1.
     const rules = [
       'FREQ=DAILY',
       'FREQ=WEEKLY;BYDAY=MO,WE,FR',
@@ -126,7 +120,6 @@ describe('regra de repetição: validação e forma canônica (6.1)', () => {
       })();
       expect(serviceSays, rule).toBe(routeSays);
     }
-    // E o caso que a rota aceitava e o serviço recusava agora é recusado pelos dois.
     expect(isValidRrule('FREQ=MONTHLY;BYDAY=1MO,01MO')).toBe(false);
     expect(() => parseAndCanonicalize('FREQ=MONTHLY;BYDAY=1MO,01MO', LIMITS)).toThrow(
       ValidationError,
@@ -152,9 +145,6 @@ describe('regra de repetição: validação e forma canônica (6.1)', () => {
       ';'.repeat(400),
       'FREQ=DAILY;'.concat('X'.repeat(600)),
     ];
-    // A recusa é da lista fechada, **antes** do parser: a biblioteca `rrule` só é
-    // instanciada para regra aceita, e `toString` é o caminho da forma canônica. A
-    // contagem prova a ordem sem depender do tempo da máquina (6.1).
     const spy = vi.spyOn(RRule.prototype, 'toString');
     try {
       for (const rule of invalid) {
@@ -181,8 +171,6 @@ describe('regra de repetição: validação e forma canônica (6.1)', () => {
       const elapsed = measure(() => {
         occurrences = expandSeries(series, window, LIMITS);
       });
-      // O trabalho é limitado pelo teto de ocorrências da 6.4, e é isso que o teto de
-      // tempo está protegendo: 62 dias nunca geram mais que a janela.
       expect(occurrences.length).toBeLessThanOrEqual(62);
       expect(elapsed).toBeLessThan(50);
     }
@@ -233,7 +221,6 @@ describe('expansão de série', () => {
     try {
       expect(expandSeries(series, window, LIMITS)).toEqual([]);
       expect(nextAfter(series, NOW, LIMITS)).toBeNull();
-      // Zero chamadas ao iterador da biblioteca: a checagem de 6.1 decidiu antes.
       expect(spy.walked()).toBe(0);
     } finally {
       spy.restore();
@@ -273,8 +260,6 @@ describe('expansão de série', () => {
     const range: RecurrenceRange = { from: NOW, to: NOW + 62 * DAY };
     expect(expandSeries(old, range, LIMITS)).toHaveLength(62);
 
-    // Aquece e mede a mediana de 10 rodadas. Antes do avanço do `dtstart` esta série (1970)
-    // custava ~100 ms por expansão; a recente sempre custou poucos milissegundos.
     const times: number[] = [];
     for (let round = 0; round < 10; round += 1) {
       const startedAt = performance.now();
@@ -293,14 +278,12 @@ describe('expansão de série', () => {
     const starts = (series: SeriesInput): number[] =>
       expandSeries(series, window, LIMITS).map((occurrence) => occurrence.startAt);
 
-    // Semanal com dois dias: 1970 e 2026, ambos começando numa segunda, mesma grade.
     const weeklyRule = 'FREQ=WEEKLY;BYDAY=MO,WE';
     const oldWeekly = timedSeries(weeklyRule, '1970-01-05', '09:00');
     const newWeekly = timedSeries(weeklyRule, '2026-11-02', '09:00');
     expect(starts(oldWeekly)).toEqual(starts(newWeekly));
     expect(starts(oldWeekly)).toHaveLength(5);
 
-    // Mensal no último dia útil: a fase do ordinal também é preservada.
     const monthlyRule = 'FREQ=MONTHLY;BYDAY=-1FR';
     expect(starts(timedSeries(monthlyRule, '1970-01-30', '09:00'))).toEqual(
       starts(timedSeries(monthlyRule, '2026-10-30', '09:00')),
@@ -309,9 +292,7 @@ describe('expansão de série', () => {
 
   it('UNTIL vencido é série terminada na leitura e regra inválida na escrita (SEG-2-02)', () => {
     const rule = 'FREQ=DAILY;UNTIL=20150101T000000Z';
-    // Escrita: a janela de `UNTIL` continua sendo regra de entrada.
     expect(() => parseAndCanonicalize(rule, LIMITS)).toThrow(ValidationError);
-    // Leitura: forma válida, `UNTIL` antigo → nenhuma ocorrência, sem exceção.
     expect(expandSeries(timedSeries(rule), { from: NOW, to: NOW + DAY }, LIMITS)).toEqual([]);
     expect(nextAfter(timedSeries(rule), NOW, LIMITS)).toBeNull();
   });
@@ -319,19 +300,16 @@ describe('expansão de série', () => {
   it('ocorrência no extremo do `Date` não estoura o rrule (SEG-2-03)', () => {
     const series = timedSeries('FREQ=DAILY');
     const max = 8_640_000_000_000_000;
-    // Os dois extremos do `timestampSchema` respondem "sem próxima", nunca um erro do rrule.
     expect(() => nextAfter(series, max, LIMITS)).not.toThrow();
     expect(nextAfter(series, max, LIMITS)).toBeNull();
     expect(nextAfter(series, max - 1, LIMITS)).toBeNull();
   });
 
   it('não confunde regra rara com regra impossível', () => {
-    // 2029 começa numa segunda-feira, então o ano tem 53 segundas.
     const fiftyThird = timedSeries('FREQ=YEARLY;BYDAY=53MO', '2026-01-05');
     expect(starts(expandSeries(fiftyThird, rangeFrom('2029-12-30', 3), LIMITS))).toEqual([
       Date.UTC(2029, 11, 31, 12),
     ]);
-    // `5MO` num mês existe em alguns meses; `BYSETPOS=5` num mês com cinco segundas existe.
     const fifth = timedSeries('FREQ=MONTHLY;BYDAY=MO;BYSETPOS=5', '2026-01-05');
     expect(expandSeries(fifth, rangeFrom('2029-01-01', 366), LIMITS).length).toBeGreaterThan(0);
   });
@@ -460,13 +438,11 @@ describe('expansão de série', () => {
     const series = timedSeries('FREQ=DAILY');
     const window = rangeFrom('2026-11-15', 62);
 
-    // Fatia pequena: o expansor gera o que cabia mais um candidato, que é a prova do corte.
     const small = createRecurrenceWork(10);
     const cut = expandSeries(series, window, LIMITS, small);
     expect(cut).toHaveLength(11);
     expect(small).toEqual({ remaining: 0, exhausted: true });
 
-    // Fatia folgada: a série inteira cabe e o orçamento só é debitado.
     const ample = createRecurrenceWork(1_000);
     const full = expandSeries(series, window, LIMITS, ample);
     expect(full).toHaveLength(62);
@@ -474,7 +450,6 @@ describe('expansão de série', () => {
     expect(ample.remaining).toBeGreaterThanOrEqual(1_000 - 62);
     expect(ample.remaining).toBeLessThan(1_000);
 
-    // Orçamento zerado ainda entrega a sonda, nunca uma série vazia sem aviso.
     const none = createRecurrenceWork(0);
     expect(expandSeries(series, window, LIMITS, none)).toHaveLength(1);
     expect(none.exhausted).toBe(true);
@@ -526,7 +501,7 @@ describe('próxima ocorrência (parte de S15)', () => {
 });
 
 describe('divisão de série: splitRule (2.10)', () => {
-  const cutoff = Date.UTC(2026, 10, 18, 12); // quarta ocorrência da série diária
+  const cutoff = Date.UTC(2026, 10, 18, 12);
 
   it('recalcula COUNT e fecha a série velha com UNTIL', () => {
     const result = splitRule('FREQ=DAILY;COUNT=10', cutoff, LIMITS, {

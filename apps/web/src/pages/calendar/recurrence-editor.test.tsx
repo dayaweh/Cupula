@@ -3,14 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { RecurrenceEditor, ruleFromPreset } from './recurrence-editor.tsx';
 
-/*
- * Editor de recorrência (seções 2.1, 2.10 e 6.1): presets, modo personalizado e a
- * forma canônica que sai daqui. O texto canônico é o mesmo que o domínio produz
- * (`FREQ`, `INTERVAL`, `COUNT`, `UNTIL`, `BYDAY`, `BYMONTHDAY`, `BYMONTH`, `BYSETPOS`,
- * `WKST`), então o teste compara strings exatas em vez de "contém".
- */
-
-const START_DAY = '2026-11-18'; // quarta-feira
+const START_DAY = '2026-11-18';
 const TIME_ZONE = 'America/Sao_Paulo';
 
 function renderEditor(value: string | null, onChange = vi.fn()) {

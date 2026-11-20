@@ -54,27 +54,6 @@ import type { GoogleConflictView } from '../../api/google-hooks.ts';
 import { GoogleStatusLine } from '../settings/google-status-line.tsx';
 import { GoogleMirrorMark } from './google-mirror-mark.tsx';
 
-/*
- * Barra lateral do calendário (contrato da fase 2, seções 2.3, 3.6, 7.2 e 7.4; fase 3, 7.4 e 7.5).
- *
- * Duas listas curtas: os **calendários** do usuário (visibilidade e cor) e as
- * **fontes** do feed (o `hiddenSources` das preferências). A cor nunca é o único
- * indício: cada paleta vira `data-area` sobre os tokens `--area-*` que já existem,
- * e cada fonte carrega o seu ícone (7.4).
- *
- * Na fase 3, o calendário-espelho do Google ganha a nuvem ao lado do nome (7.4) e a
- * seção do Google mostra o status curto da sincronização e o botão "sincronizar agora"
- * (7.1). A linha de status é a mesma das Configurações (`GoogleStatusLine`): um só lugar
- * traduz os treze códigos de erro fechados e anuncia a mudança em `aria-live` (7.5).
- *
- * O componente é só de apresentação: as mutações ficam na casca, que é quem
- * conhece os hooks e os avisos de erro.
- */
-
-/**
- * Paletas do contrato → área do design system cujos tokens carregam a cor. É o
- * mapa que evita `#RRGGBB` no dado e reaproveita o contraste já validado (2.3).
- */
 export const PALETTE_AREA: Readonly<Record<CalendarPalette, AreaId>> = {
   blue: 'calendar',
   amber: 'notes',
@@ -97,17 +76,13 @@ const PALETTE_LABEL_KEY = {
   magenta: 'calendar.shell.palettes.magenta',
 } as const satisfies Record<CalendarPalette, MessageKey>;
 
-/** Identidade das fontes do feed: ícone por fonte e área que dá a cor (7.4). */
 export const SOURCE_ICON: Readonly<Record<AgendaSourceId, LucideIcon>> = {
   events: CalendarDays,
   tasks: SquareCheck,
   routines: ListChecks,
   reminders: AlarmClock,
-  // Fase 4: hábito é constância que cresce; o broto o distingue das outras fontes.
   habits: Sprout,
-  // Fase 5: vencimento de conta e de fatura usa a carteira das Finanças.
   finance: Wallet,
-  // Fase 6, I2: a fonte "Projetos" veste o ícone e a área de Projetos (7.7).
   projects: FolderKanban,
 };
 
@@ -116,11 +91,8 @@ export const SOURCE_AREA: Readonly<Record<AgendaSourceId, AreaId>> = {
   tasks: 'goals',
   routines: 'finance',
   reminders: 'notes',
-  // A área de Metas e Hábitos (pêssego) também veste a fonte nova (contrato 7.1).
   habits: 'goals',
-  // Fase 5, decisão 15: a fonte `finance` veste a área das Finanças (sálvia).
   finance: 'finance',
-  // Fase 6, I2: prazo e marco de projeto vestem a área de Projetos (violeta).
   projects: 'projects',
 };
 
@@ -141,20 +113,13 @@ const SOURCE_IDS: readonly AgendaSourceId[] = [
   'reminders',
   'habits',
   'finance',
-  // Fase 6, I2: prazo e marco de projeto na fonte "Projetos", ligada por padrão (2.7 e 7.7).
   'projects',
 ];
 
-/**
- * Integração com o Google na barra lateral (fase 3, 7.4 e 7.5). Nulo quando não há conta
- * conectada nem conta pedindo reconexão: aí a barra continua só local, como na fase 2.
- */
 export interface CalendarGoogleSidebar {
   readonly status: GoogleStatus;
-  /** Uma rodada manual ou do polling está em andamento. */
   readonly syncing: boolean;
   readonly onSyncNow: () => void;
-  /** Conflitos resolvidos nas últimas 24 h, com o título do evento (2.6 e REV-3-10). */
   readonly conflicts?: readonly GoogleConflictView[] | undefined;
 }
 
@@ -163,31 +128,18 @@ export interface CalendarSidebarProps {
   readonly calendarsLoading: boolean;
   readonly calendarsError: boolean;
   readonly onRetryCalendars: () => void;
-  /** Abre o formulário de novo calendário (REV-2-02): primeiro uso e "mais um". */
   readonly onCreateCalendar: () => void;
-  /** Abre o formulário de renomear/cor do calendário existente. */
   readonly onEditCalendar: (calendar: CalendarSummary) => void;
-  /** Pede a exclusão do calendário (a casca confirma; o servidor recusa calendário com evento). */
   readonly onDeleteCalendar: (calendar: CalendarSummary) => void;
-  /** Calendário com escrita em andamento: só ele fica desabilitado. */
   readonly busyCalendarId: string | null;
   readonly onToggleCalendar: (calendar: CalendarSummary, visible: boolean) => void;
   readonly onChangePalette: (calendar: CalendarSummary, palette: CalendarPalette) => void;
   readonly hiddenSources: readonly AgendaSourceId[];
   readonly sourcesBusy: boolean;
   readonly onToggleSource: (source: AgendaSourceId) => void;
-  /**
-   * Hábitos na grade de mês/semana/dia (fase 4, decisão 14, pergunta 1). Fora da grade por
-   * padrão; a fonte "Hábitos" aqui liga e desliga **a grade**, sem esconder a visão Agenda.
-   */
   readonly habitsInGrid: boolean;
   readonly onToggleHabitsInGrid: () => void;
-  /** Estado da conexão com o Google; ausente ou nulo, a seção não aparece (7.4). */
   readonly google?: CalendarGoogleSidebar | null | undefined;
-  /**
-   * Painel "Tarefas para agendar" (fase 6, 7.7), montado pela casca porque ele conhece as
-   * tarefas, o `Draggable` e o diálogo do bloco. A barra lateral só reserva o lugar.
-   */
   readonly schedulePanel?: ReactNode | undefined;
 }
 
@@ -214,14 +166,12 @@ export function CalendarSidebar({
   schedulePanel,
 }: CalendarSidebarProps) {
   const t = useT();
-  // Duas instâncias convivem (coluna fixa e gaveta do celular): os ids precisam ser únicos.
   const prefix = useId();
   const calendarsTitleId = `${prefix}-calendarios`;
   const googleTitleId = `${prefix}-google`;
   const googleHelpId = `${prefix}-google-ajuda`;
   const sourcesTitleId = `${prefix}-fontes`;
 
-  // O botão só roda com a conta conectada; o motivo do bloqueio vai no `aria-describedby` (7.5).
   const googleActive = google !== null && google.status.status === 'connected';
   const syncHelp =
     google === null
@@ -305,10 +255,7 @@ export function CalendarSidebar({
                       <bdi>{calendar.name}</bdi>
                     </span>
                   </label>
-                  {/* 7.4: o calendário espelho do Google mostra a nuvem ao lado do nome. */}
                   <GoogleMirrorMark origin={calendar.origin} className="shrink-0" />
-                  {/* 2.9 e 7.4: escondido, ou sem conta conectada, ele continua na barra
-                      dizendo que não está sincronizando. */}
                   {mirrored && (!calendar.isVisible || !googleActive) ? (
                     <Badge tone="outline" size="sm">
                       {t('calendar.google.notSyncing')}
@@ -361,8 +308,6 @@ export function CalendarSidebar({
                         ))}
                       </DropdownMenuRadioGroup>
                       <DropdownMenuSeparator />
-                      {/* 2.9: calendário do Google não se apaga pela Cúpula; o caminho certo é
-                          desmarcar em Configurações › Integrações (REV-3-21). */}
                       {mirrored ? (
                         <p className="max-w-64 px-2.5 py-1.5 text-sm text-ink-3">
                           {t('calendar.shell.calendarDeleteGoogle')}
@@ -387,7 +332,6 @@ export function CalendarSidebar({
         )}
       </section>
 
-      {/* Fase 3, 7.4 e 7.5: status curto e "sincronizar agora" na barra lateral. */}
       {google === null ? null : (
         <>
           <Separator />
@@ -439,8 +383,6 @@ export function CalendarSidebar({
             const checkboxId = `${prefix}-fonte-${source}`;
             const Icon = SOURCE_ICON[source];
             const label = t(SOURCE_LABEL_KEY[source]);
-            // O hábito é a exceção da fase 4: a caixa dele não esconde a fonte, liga a fonte
-            // **na grade** (a visão Agenda mostra sempre, decisão 14).
             const checked = source === 'habits' ? habitsInGrid : !hiddenSources.includes(source);
             return (
               <li key={source} className={rowClass}>
@@ -478,7 +420,6 @@ export function CalendarSidebar({
         </ul>
       </section>
 
-      {/* Fase 6, 7.7: painel "Tarefas para agendar" no fim da barra, depois das fontes. */}
       {schedulePanel === undefined ? null : (
         <>
           <Separator />
@@ -489,22 +430,12 @@ export function CalendarSidebar({
   );
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Formulário de calendário (REV-2-02)
- *
- * O contrato 4.2 e 5.2 têm o CRUD inteiro; a barra lateral é o lugar de criar e renomear, como a
- * 7.2 já previa para o `DropdownMenu`. O formulário é só de apresentação: a casca é dona dos
- * hooks (`useCreateCalendar`/`useUpdateCalendar`) e dos avisos. Nome e cor são o mínimo que a
- * pessoa precisa para o primeiro uso; visibilidade continua no `Checkbox` de cada linha.
- * ---------------------------------------------------------------------------------------------- */
-
 export interface CalendarFormValues {
   readonly name: string;
   readonly palette: CalendarPalette;
 }
 
 export interface CalendarFormDialogProps {
-  /** `create` cria do zero; `rename` edita nome e cor do calendário em foco. */
   readonly mode: 'create' | 'rename';
   readonly initial: CalendarFormValues;
   readonly busy: boolean;

@@ -18,7 +18,6 @@ function listRecursive(dir: string): string[] {
     .sort();
 }
 
-/** Corrompe o banco do backup e reescreve o manifesto para o SHA-256 continuar coerente. */
 async function corruptDatabase(backupDir: string): Promise<void> {
   const dbPath = path.join(backupDir, 'cupula.db');
   const bytes = readFileSync(dbPath);
@@ -74,7 +73,6 @@ describe('restoreBackup com conferência de integridade', () => {
     env.vault.close();
     await corruptDatabase(backup.path);
 
-    // O manifesto e os SHA-256 estão coerentes; só a integridade interna do banco falha.
     const dbBefore = readFileSync(path.join(env.dataDir, 'cupula.db'));
     const listingBefore = listRecursive(env.dataDir);
 
@@ -90,7 +88,6 @@ describe('restoreBackup com conferência de integridade', () => {
     expect(readFileSync(path.join(env.dataDir, 'cupula.db')).equals(dbBefore)).toBe(true);
     expect(listRecursive(env.dataDir)).toEqual(listingBefore);
 
-    // O cofre anterior continua abrindo e com o dado de antes.
     const grant = await env.vault.login(PASSWORD);
     expect(env.vault.services.tags.list(env.vault.ctx(grant, 'r')).items).toMatchObject([
       { name: 'Dado que fica' },

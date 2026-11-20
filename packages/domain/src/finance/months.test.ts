@@ -11,8 +11,6 @@ import {
   monthsBetween,
 } from './months.ts';
 
-/** Tabela de casos do calendário de meses (contrato da fase 5, 2.4, 2.6 e 2.8). */
-
 describe('meses: daysInMonth e endOfMonth', () => {
   const cases: readonly {
     readonly month: string;

@@ -230,11 +230,9 @@ describe('settings', () => {
   it('a semana começa no domingo por padrão (decisão 11 do dono)', () => {
     expect(DEFAULT_SETTINGS.calendar.weekStartsOn).toBe(0);
     expect(DEFAULT_SETTINGS.calendar.hiddenSources).toEqual([]);
-    // Fase 5 (decisão 15 e QA-5-06): "Finanças" nasce visível; a barra lateral esconde.
     expect(DEFAULT_SETTINGS.calendar.hiddenSources).not.toContain('finance');
     expect(DEFAULT_SETTINGS.calendar.defaultCalendarId).toBeNull();
     expect(DEFAULT_SETTINGS.calendar.timeZone).toBeNull();
-    // Fase 4 (REV-4-12): `habitsInGrid` é explícito e desligado por padrão.
     expect(DEFAULT_SETTINGS.calendar.habitsInGrid).toBe(false);
     expect(settingsSchema.parse(DEFAULT_SETTINGS).calendar).toHaveProperty('habitsInGrid', false);
   });
@@ -260,8 +258,6 @@ describe('settings', () => {
     ).toBe(true);
     expect(settingsPatchSchema.safeParse({ calendar: { weekStartsOn: 7 } }).success).toBe(false);
     expect(settingsPatchSchema.safeParse({ calendar: { weekStartsOn: 1.5 } }).success).toBe(false);
-    // Fase 4 (REV-4-12): a fonte de hábitos só é controlada por `habitsInGrid`; a visão
-    // Agenda sempre mostra. `hiddenSources` recusa a fonte, em vez de aceitar as duas formas.
     expect(settingsPatchSchema.safeParse({ calendar: { hiddenSources: ['habits'] } }).success).toBe(
       false,
     );

@@ -18,20 +18,10 @@ import { userTimeZone } from '../../services/settings.ts';
 import type { AgendaBudget, AgendaProvider, AgendaRange } from '../registry.ts';
 import { compareAgendaOccurrences } from '../registry.ts';
 
-/**
- * Provedor de rotinas do feed (contrato da fase 2, seções 2.5, 2.7, 2.8, 5.1 e 7.4).
- *
- * Decisão do dono (11): a rotina **ocupa um bloco de horário** na grade, no dia em que os
- * `days_of_week` mandam. O item traz `checkedSteps` e `totalSteps` para o chip mostrar o
- * progresso do dia sem outra consulta. Rotina inativa não aparece.
- */
-
 const MINUTE_MS = 60_000;
 
-/** Identidade visual da fonte: área de finanças (7.4), na cor `green` (2.3). */
 const ROUTINE_PALETTE = 'green' as const;
 
-/** `HH:MM` do banco; o serviço valida na escrita, mas leitura tolera dado antigo. */
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 interface DayEntry {
@@ -39,7 +29,6 @@ interface DayEntry {
   readonly weekday: number;
 }
 
-/** `days_of_week` (`1,2,3`); valor corrompido é ignorado, como em `routines.ts`. */
 function parseDaysOfWeek(value: string): Set<number> {
   const days = new Set<number>();
   for (const token of value.split(',')) {
@@ -76,7 +65,6 @@ function stepsByRoutine(
   return result;
 }
 
-/** Marcações dos dias da janela (`passo` por `rotina|dia`), em uma consulta só. */
 function checksByRoutineDay(
   db: Core['db'],
   userId: string,
@@ -155,7 +143,6 @@ export function createRoutinesProvider(core: Core): AgendaProvider {
         return [];
       }
       const timeZone = userTimeZone(db, ctx.userId);
-      // Um dia para trás cobre rotina que começa antes da meia-noite e termina na janela.
       const firstDay = addDays(formatDay(range.from, timeZone), -1);
       const lastDay = formatDay(range.to - 1, timeZone);
       const span = daysBetween(firstDay, lastDay);
@@ -185,7 +172,6 @@ export function createRoutinesProvider(core: Core): AgendaProvider {
 
       const result: AgendaOccurrence[] = [];
       for (const row of routineRows) {
-        // Dado antigo com horário inválido não derruba o feed: a rotina só não aparece.
         if (!TIME_PATTERN.test(row.startTime)) {
           continue;
         }
@@ -211,7 +197,6 @@ export function createRoutinesProvider(core: Core): AgendaProvider {
           );
         }
       }
-      // A varredura é por rotina e por dia; a grade é por início. Ordena antes de cortar.
       result.sort(compareAgendaOccurrences);
       return result.slice(0, budget.limit + 1);
     },

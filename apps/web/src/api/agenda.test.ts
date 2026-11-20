@@ -37,7 +37,6 @@ function dayWithEverything(): { api: FakeApi; calendarId: string; eventId: strin
     entityId: page.id,
     blockId: api.id(),
   });
-  // Lembrete preso ao evento: é aviso do item, não vira outro item na grade (2.6).
   api.addReminder('Reunião em 10 min', Date.UTC(2026, 10, 13, 9, 50), 'pending', {
     entityType: 'event',
     entityId: event.id,
@@ -162,7 +161,6 @@ describe('cliente da Agenda: feed', () => {
   it('lista as fontes com ícone e paletas', async () => {
     new FakeApi().install();
     const sources = await getAgendaSources();
-    // Fase 4: o hábito entra como fonte própria do feed (contrato 2.8).
     expect(sources.items.map((item) => item.id)).toEqual([
       'events',
       'tasks',

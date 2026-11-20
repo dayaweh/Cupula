@@ -2,12 +2,6 @@ import { describe, expect, it } from 'vitest';
 import type { DedupeCandidate } from './dedupe.ts';
 import { duplicateKind, markDuplicates, normalizeDescription, probableKey } from './dedupe.ts';
 
-/**
- * Tabela de casos de duplicados (contrato da fase 5, 2.9): normalização da descrição,
- * duplicado certo pelo `FITID`, provável por dia + valor + descrição e repetição dentro do
- * próprio arquivo.
- */
-
 const MERCADO: DedupeCandidate = {
   day: '2026-01-15',
   description: 'Mercado São José',
@@ -113,8 +107,6 @@ describe('importação: markDuplicates', () => {
   });
 
   it('cada lançamento existente consome no máximo uma linha do arquivo', () => {
-    // Um `Uber 15,00` já na conta cobre uma das duas corridas do extrato; a segunda não é
-    // duplicada da primeira (multiconjunto, não conjunto).
     const uber: DedupeCandidate = {
       day: '2026-01-10',
       description: 'Uber',

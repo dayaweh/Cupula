@@ -21,7 +21,6 @@ beforeEach(async () => {
   env = await openVault();
   scheduler = env.vault.scheduler;
   handle = await rawHandle(env.dataDir);
-  // As tarefas padrão ficam para longe: cada teste cuida só das suas.
   handle.db
     .update(jobs)
     .set({ runAt: env.clock.now() + 365 * 24 * HOUR })
@@ -62,7 +61,6 @@ describe('agendador', () => {
     });
     expect(job(future)).toMatchObject({ status: 'pending', attempts: 0, finishedAt: null });
 
-    // Tarefa concluída não roda de novo.
     expect(await scheduler.tick()).toEqual({ ran: 0, failed: 0, recovered: 0 });
     env.clock.advance(MINUTE);
     expect((await scheduler.tick()).ran).toBe(1);
@@ -117,7 +115,6 @@ describe('agendador', () => {
     expect(row.lastError).not.toContain('hunter2');
     expect(row.lastError).not.toContain('segredo');
 
-    // Antes do prazo não tenta de novo.
     env.clock.advance(MINUTE - 1);
     expect((await scheduler.tick()).ran).toBe(0);
     env.clock.advance(1);
@@ -158,7 +155,6 @@ describe('agendador', () => {
       return undefined;
     });
     const id = scheduler.enqueue(env.grant.userId, 'teste.presa', env.clock.now());
-    // Simula um processo que caiu no meio da execução.
     handle.db
       .update(jobs)
       .set({ status: 'running', lockedAt: env.clock.now() })
@@ -177,8 +173,6 @@ describe('agendador', () => {
 
   it('ticks sobrepostos não executam a mesma tarefa duas vezes', async () => {
     let runs = 0;
-    // Portão em vez de espera: a segunda chamada só precisa acontecer com a primeira
-    // suspensa no `await` (REV-0-35, teste sem depender de tempo).
     let release: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -209,7 +203,6 @@ describe('agendador', () => {
     await expect.poll(() => runs, { timeout: 2000 }).toBe(1);
     scheduler.stop();
     expect(scheduler.running).toBe(false);
-    // Fechar o cofre também para o laço.
     scheduler.start(5);
     env.vault.close();
     expect(scheduler.running).toBe(false);
@@ -257,7 +250,6 @@ describe('tarefas da fase 0', () => {
     ).toMatchObject([{ title: 'Tomar remédio' }]);
     const fire = scheduler.list(env.ctx, LIST).items.find((item) => item.kind === 'reminders.fire');
     expect(fire).toMatchObject({ status: 'pending', runAt: env.clock.now() + MINUTE });
-    // A ação fica no histórico como do sistema.
     const entry = services.activity.list(env.ctx, { limit: 1, entityType: 'reminder' }).items[0];
     expect(entry).toMatchObject({ actorType: 'system', summary: 'Lembrete disparado' });
   });
@@ -287,10 +279,8 @@ describe('tarefas da fase 0', () => {
       .list(env.ctx, LIST)
       .items.find((item) => item.kind === 'backup.daily');
     expect(backupJob?.status).toBe('pending');
-    // 03:00 em America/Sao_Paulo (UTC-3), no futuro e a menos de um dia.
     expect(new Date(backupJob?.runAt ?? 0).toISOString().slice(11, 19)).toBe('06:00:00');
 
-    // Desligado: não cria backup, mas continua agendado.
     services.settings.patch(env.ctx, { backup: { enabled: false } });
     expect((await runBackup()).failed).toBe(0);
     expect(services.backups.list(env.ctx, LIST).items).toHaveLength(2);

@@ -8,44 +8,22 @@ import {
   type ChartTone,
 } from './chart-support.tsx';
 
-/*
- * Gráfico de barras por balde, com linha de meta opcional. A escala começa em
- * zero: barra partida de outro ponto mente sobre a proporção.
- *
- * Duas defesas de leitura: a coluna do eixo Y cresce com o rótulo formatado
- * (QA-4-04) e o eixo X mostra um subconjunto de rótulos, calculado pela largura
- * da barra — 53 semanas não cabem lado a lado (QA-4-05).
- */
-
 export interface BarDatum {
   id: string;
-  /** Rótulo do balde (mês, semana, categoria). */
   label: string;
   value: number;
-  /** Tom por token; o padrão é o da área. */
   tone?: ChartTone;
 }
 
 export interface BarChartProps {
   bars: readonly BarDatum[];
-  /**
-   * Eixo das barras: `vertical` (padrão da fase 4) ou `horizontal`, para rótulos
-   * longos — nome de categoria, descrição de despesa — que não cabem no rodapé.
-   */
   orientation?: 'vertical' | 'horizontal';
-  /** Linha de meta horizontal, na mesma escala das barras. */
   target?: number;
-  /** Rótulo da linha de meta: aparece na legenda e na tabela. */
   targetLabel?: string;
-  /** Teto do eixo vertical; calculado dos dados quando omitido. */
   max?: number;
-  /** Quantidade de marcas do eixo vertical. */
   yTicks?: number;
-  /** Formata um valor (eixo, tabela). */
   formatValue: (value: number) => string;
-  /** Cabeçalho da coluna dos baldes na tabela. */
   bucketHeader: string;
-  /** Cabeçalho da coluna de valores na tabela. */
   valueHeader: string;
   summary: string;
   tableLabel: string;
@@ -57,7 +35,6 @@ export interface BarChartProps {
 
 const WIDTH = 640;
 const HEIGHT = 220;
-/** Coluna mínima do eixo Y (números curtos) e teto para não engolir a área do gráfico. */
 const AXIS_MIN = 48;
 const AXIS_MAX = 200;
 const RIGHT = 16;
@@ -65,27 +42,20 @@ const TOP = 16;
 const BOTTOM = 30;
 const FONT = 10;
 const MAX_LABEL = 8;
-/** Folga entre dois rótulos do eixo X: sem ela, as caixas de texto se tocam. */
 const LABEL_GAP = 8;
-/** Altura de uma linha do gráfico horizontal. */
 const ROW_HEIGHT = 28;
-/** Rótulo da categoria no gráfico horizontal: cabe na coluna da esquerda. */
 const HORIZONTAL_LABEL_MAX = 28;
-/** Coluna da esquerda no horizontal: mínimo confortável e teto de 40 % da largura. */
 const HORIZONTAL_AXIS_MIN = 72;
 const HORIZONTAL_AXIS_MAX = 220;
 const HORIZONTAL_AXIS_SHARE = 0.4;
-/** Coluna dos valores no fim da barra: o rótulo formatado mais largo manda. */
 const VALUE_GUTTER_MIN = 56;
 const VALUE_GUTTER_MAX = 180;
 
-/** Rótulo do eixo: encurta quando há muitas barras para não sobrepor. */
 function shortLabel(label: string, many: boolean): string {
   if (!many || label.length <= MAX_LABEL) return label;
   return `${label.slice(0, MAX_LABEL - 1)}…`;
 }
 
-/** Rótulo de categoria no horizontal: corta no fim, a tabela guarda o nome inteiro. */
 function horizontalLabel(label: string): string {
   if (label.length <= HORIZONTAL_LABEL_MAX) return label;
   return `${label.slice(0, HORIZONTAL_LABEL_MAX - 1)}…`;
@@ -122,10 +92,6 @@ export function BarChart({
   );
 
   const horizontal = orientation === 'horizontal';
-  /*
-   * O horizontal reserva a coluna dos rótulos (nomes longos) e a coluna dos valores, que
-   * fica alinhada à direita como uma tabela. O vertical mantém a geometria da fase 4.
-   */
   const left = horizontal
     ? Math.min(
         WIDTH * HORIZONTAL_AXIS_SHARE,
@@ -156,10 +122,6 @@ export function BarChart({
   const rowHeight = bars.length > 0 ? plotHeight / bars.length : plotHeight;
   const barHeight = Math.min(18, Math.max(4, rowHeight * 0.55));
 
-  /*
-   * Um rótulo a cada `labelStep` barras, ancorado no fim da série (o período atual), para
-   * o rodapé não virar uma faixa preta. `slot` é a largura de uma barra na tela.
-   */
   const widestLabel = bars.reduce(
     (width, bar) =>
       Math.max(width, approximateTextWidth(shortLabel(bar.label, bars.length > 8), FONT)),

@@ -1,6 +1,5 @@
 import { useLayoutEffect } from 'react';
 
-// Quantas camadas (diálogo, gaveta, paleta) pedem a trava ao mesmo tempo.
 let locks = 0;
 let restore: (() => void) | null = null;
 
@@ -9,8 +8,6 @@ function lock(): void {
   if (locks > 1) return;
   const root = document.documentElement;
   const body = document.body;
-  // Largura da barra de rolagem que vai sumir: vira respiro no <body> para o
-  // conteúdo não dar um salto para o lado.
   const gap = Math.max(0, window.innerWidth - root.clientWidth);
   const previous = { overflow: root.style.overflow, paddingRight: body.style.paddingRight };
   root.style.overflow = 'hidden';

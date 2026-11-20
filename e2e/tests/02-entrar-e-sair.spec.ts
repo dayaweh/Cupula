@@ -18,7 +18,6 @@ test.describe('entrar e sair', () => {
     await chooseInUserMenu(page, 'Sair');
     await expect(page.getByRole('heading', { name: 'Que bom ver você' })).toBeVisible();
 
-    // Senha errada: uma única mensagem, sem dizer se a senha existe.
     const password = page.getByLabel('Senha mestra');
     await password.fill('senha que não é a certa');
     await page.getByRole('button', { name: 'Entrar' }).click();
@@ -28,7 +27,6 @@ test.describe('entrar e sair', () => {
       }),
     ).toBeVisible();
 
-    // Caminho feliz.
     await password.fill(PASSWORD);
     await page.getByRole('button', { name: 'Entrar' }).click();
     await expectHome(page);
@@ -37,7 +35,6 @@ test.describe('entrar e sair', () => {
   test('depois de cinco falhas seguidas, a sexta mostra a contagem e desabilita o botão', async ({
     page,
   }) => {
-    // Estado limpo: o limite é global e sobrevive a reinícios.
     resetPasswordThrottle();
 
     await page.goto('/');
@@ -53,7 +50,6 @@ test.describe('entrar e sair', () => {
       ).toBeVisible();
     }
 
-    // A sexta tentativa não chega a conferir a senha: o servidor responde 429 com espera.
     await password.fill('senha errada 6');
     await submit.click();
     await expect(
@@ -63,7 +59,6 @@ test.describe('entrar e sair', () => {
     await expect(waiting).toBeVisible();
     await expect(waiting).toBeDisabled();
 
-    // Devolve o limite ao estado vazio para não travar o resto da suíte.
     resetPasswordThrottle();
     await page.reload();
     await expect(page.getByRole('heading', { name: 'Que bom ver você' })).toBeVisible();

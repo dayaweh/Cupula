@@ -34,20 +34,6 @@ import { AccountRow } from './account-row.tsx';
 import { CategoryManager } from './category-manager.tsx';
 import { accountKindLabel } from './finance-labels.ts';
 
-/**
- * Contas e cartões (contrato da fase 5, seções 2.2, 2.4 e 7.1).
- *
- * Patrimônio líquido no topo, contas agrupadas por tipo e os cartões com dívida e disponível.
- * O saldo vem do servidor e é `SUM` indexado na leitura (6.4): a tela nunca recalcula, e o
- * patrimônio é o da visão geral — a tela não soma contas por conta própria (REV-5-12).
- * Arquivar
- * pede confirmação e avisa quando a conta ainda tem saldo; apagar é recusado pelo domínio
- * quando há lançamentos, e a tela oferece arquivar em vez de insistir (2.2).
- *
- * Reordenar usa subir e descer, então o teclado não depende de arrastar. As categorias abrem
- * no mesmo lugar, num diálogo com a árvore de dois níveis (2.3).
- */
-
 type EditorState =
   { readonly mode: 'create' } | { readonly mode: 'edit'; readonly account: FinanceAccount };
 
@@ -79,9 +65,6 @@ export function FinanceAccountsPage() {
   const all = [...(accounts.data?.items ?? [])].sort(byPosition);
   const active = all.filter((account) => account.archivedAt === null);
   const archived = all.filter((account) => account.archivedAt !== null);
-  // Patrimônio é regra do servidor (2.2 e 2.8): a tela mostra o número da visão geral em vez
-  // de somar os saldos da lista (REV-5-12), que divergiria assim que a regra de arquivamento
-  // ou de cartão mudasse.
   const netWorthCents = overview.data?.netWorthCents ?? null;
   const cards = active.filter((account) => account.kind === 'credit_card');
   const pending = reorder.isPending || archive.isPending || unarchive.isPending || remove.isPending;

@@ -1,10 +1,3 @@
-/**
- * Doctor: uma conferência somente-leitura que responde "esta instância merece ser dirigida?".
- *
- * Confere processo vivo, dono da porta, resposta de `/api/v1/status`, versão do servidor,
- * pasta de dados temporária (nunca a `data/` do repositório) e se o `apps/web/dist` não mudou
- * desde a subida. Uma falha aqui invalida qualquer prova: encerre e suba outra instância.
- */
 import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

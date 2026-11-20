@@ -1,5 +1,3 @@
-// Confere as licenças das dependências de produção contra uma lista permitida.
-// Lê o package-lock.json para não precisar de dependência extra.
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -19,12 +17,6 @@ export const ALLOWED = new Set([
   'Python-2.0',
 ]);
 
-/**
- * Avalia uma expressão SPDX com a precedência da especificação: `AND` antes de `OR`,
- * parênteses para agrupar. Em `MIT AND GPL-3.0` as duas licenças valem, então a
- * expressão só é aceita se todas estiverem na lista; em `MIT OR GPL-3.0`, basta uma
- * (REV-0-12).
- */
 export function licenseAllowed(expression, allowed = ALLOWED) {
   const tokens = expression.match(/\(|\)|[A-Za-z0-9.+-]+/g) ?? [];
   let index = 0;
@@ -37,7 +29,6 @@ export function licenseAllowed(expression, allowed = ALLOWED) {
       if (tokens[index] === ')') index += 1;
       return value;
     }
-    // `WITH` (exceção de licença) não muda a lista permitida: a licença base decide.
     if (token === undefined || token === ')') return false;
     return allowed.has(token);
   }
@@ -61,7 +52,6 @@ export function licenseAllowed(expression, allowed = ALLOWED) {
   }
 
   const result = parseOr();
-  // Sobrou token sem operador: expressão malformada não é aceita por engano.
   return index === tokens.length && result;
 }
 

@@ -29,7 +29,6 @@ function indexSql(handle: DatabaseHandle, name: string): string {
   return row;
 }
 
-/** Linhas de `EXPLAIN QUERY PLAN` como texto, sem confiar no formato do driver. */
 function planLines(value: unknown): string {
   return JSON.stringify(value);
 }
@@ -205,7 +204,6 @@ describe('esquema de Anotações', () => {
     const [first] = handle.db.insert(noteDbFields).values(values).returning().all();
     expect(() => handle.db.insert(noteDbFields).values(values).run()).toThrow(/UNIQUE/);
 
-    // Chave e tipo fora da regra são recusados mesmo por SQL direto.
     const insert = handle.sqlite.prepare(
       `INSERT INTO note_db_fields
          (id, user_id, created_at, updated_at, page_id, block_id, key, label, field_type, position)
@@ -316,12 +314,10 @@ describe('esquema de Anotações', () => {
       relation: 'mentions',
       ...stamps,
     };
-    // Resolvido continua único por origem, destino e relação.
     const resolved = { ...base, targetId: '018f0000-0000-7000-8000-000000000041' };
     handle.db.insert(links).values(resolved).run();
     expect(() => handle.db.insert(links).values(resolved).run()).toThrow(/UNIQUE/);
 
-    // Pendente: mesmo título não duplica; outro título coexiste com o resolvido.
     const pending = { ...base, targetTitleKey: 'ideias' };
     handle.db.insert(links).values(pending).run();
     expect(() => handle.db.insert(links).values(pending).run()).toThrow(/UNIQUE/);

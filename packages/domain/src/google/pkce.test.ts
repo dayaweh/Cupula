@@ -2,10 +2,6 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { codeChallengeFor, createPkcePair, newState } from './pkce.ts';
 
-/**
- * PKCE e `state` (contrato da fase 3, 2.2 e 6.2).
- */
-
 const FIXED_RANDOM = (size: number): Buffer => Buffer.alloc(size, 7);
 
 describe('pkce', () => {

@@ -14,18 +14,6 @@ import {
   type WeekdayCode,
 } from './timezone-select.tsx';
 
-/**
- * Editor de recorrência (contrato da fase 2, seções 2.1, 2.10, 6.1, 7.2 e 9.4/D4).
- *
- * Presets cobrem o uso comum e o modo personalizado cobre o resto. O que o editor
- * devolve é a **RRULE canônica** de `packages/contracts`: a ordem das partes é fixa
- * (FREQ, INTERVAL, COUNT, UNTIL, BYDAY, BYMONTHDAY, BYMONTH, BYSETPOS, WKST) e o texto
- * passa por `isValidRrule` antes de sair — o servidor canonicaliza de novo na escrita,
- * então este texto é só uma prévia fiel, nunca a fonte da verdade.
- *
- * O editor não chama API: recebe a regra atual e devolve a nova por `onChange`.
- */
-
 type RuleFrequency = 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY';
 export type RecurrenceMode =
   'none' | 'daily' | 'weekdays' | 'weekly' | 'monthly' | 'yearly' | 'custom';
@@ -47,11 +35,9 @@ interface RuleState {
   readonly ends: EndsMode;
   readonly count: string;
   readonly untilDay: string;
-  /** Partes que a interface não edita (BYSETPOS, WKST, BYDAY com ordinal) e preserva. */
   readonly preserved: readonly PreservedPart[];
 }
 
-/** Código de erro de uma regra personalizada; a mensagem sai do i18n no componente. */
 type RuleError = 'interval' | 'weekDays' | 'monthDay' | 'month' | 'count' | 'until' | 'invalid';
 
 interface RuleResult {
@@ -157,7 +143,6 @@ function formatUntil(instant: number): string {
   );
 }
 
-/** `UNTIL` (instante UTC) → dia local do evento. */
 function untilDayOf(value: string, timeZone: string): string | null {
   const match = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/.exec(value);
   if (match === null) return null;
@@ -173,14 +158,9 @@ function untilDayOf(value: string, timeZone: string): string | null {
   const instant = Date.UTC(year, month - 1, day, hour, minute, second);
   const check = new Date(instant);
   if (check.getUTCDate() !== day || check.getUTCMonth() !== month - 1) return null;
-  // O último instante do dia local fica no mesmo dia local, em qualquer fuso.
   return zonedDateTimeInputValue(instant, timeZone).slice(0, 10);
 }
 
-/**
- * Regra de um preset. É exportada para que o teste confira o texto canônico sem passar
- * pela interface; todos os presets assumem o padrão de término "nunca".
- */
 export function ruleFromPreset(preset: RecurrenceMode, startDay: string): string | null {
   switch (preset) {
     case 'none':
@@ -382,14 +362,10 @@ const ERROR_KEYS: Readonly<Record<RuleError, MessageKey>> = {
 };
 
 export interface RecurrenceEditorProps {
-  /** RRULE canônica atual; `null` = não repete. */
   readonly value: string | null;
-  /** Início do evento (`AAAA-MM-DD`): base dos presets "toda semana", "todo mês"… */
   readonly startDay: string;
-  /** Fuso do evento, usado para converter o fim da série em `UNTIL`. */
   readonly timeZone: string;
   readonly onChange: (rrule: string | null) => void;
-  /** Avisa o diálogo quando a regra editada está inválida (bloqueia "Salvar"). */
   readonly onValidityChange?: ((valid: boolean) => void) | undefined;
   readonly disabled?: boolean | undefined;
 }
@@ -406,8 +382,6 @@ export function RecurrenceEditor({
   const baseId = useId();
   const [state, setState] = useState<RuleState>(() => parseRuleState(value, startDay, timeZone));
 
-  // Mudar a data de início (ou o fuso) de um preset muda a regra: "toda semana" passa a
-  // cair no novo dia da semana e "até uma data" recalcula o `UNTIL` no novo fuso.
   const lastContext = useRef({ startDay, timeZone });
   useEffect(() => {
     const previous = lastContext.current;

@@ -5,13 +5,6 @@ import { describe, expect, it } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { renderApp } from '../../test/render-app.tsx';
 
-/*
- * E4: painéis de versões/backlinks, grafo, lixeira e modelos.
- *
- * O editor é o de verdade; os stubs de layout são os mesmos dos testes de `packages/editor`
- * (o ProseMirror mede a seleção para rolar e o jsdom não tem layout).
- */
-
 const LAZY_TIMEOUT = 10_000;
 
 function emptyRectList(): DOMRectList {
@@ -257,7 +250,6 @@ describe('grafo de links', () => {
     const circle = diagram.querySelector('circle');
     expect(circle).not.toBeNull();
     expect(Number(circle?.getAttribute('r'))).toBeGreaterThanOrEqual(18);
-    // O rótulo cabe inteiro: com um nó, o nome longo não nasce truncado.
     expect(diagram.textContent).toContain('Referências de estudo');
     expect(unica.title).toBe('Referências de estudo');
   });

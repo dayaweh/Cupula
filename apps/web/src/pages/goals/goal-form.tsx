@@ -60,23 +60,8 @@ import {
   todayDay,
 } from './goal-status.tsx';
 
-/**
- * Formulário de meta em diálogo (contrato da fase 4, seções 2.6, 4.3, 7.2 e 7.5).
- *
- * Tipo, fonte e as regras cruzadas do contrato ficam aqui, com mensagem em cada campo:
- * alvo igual ao inicial, fonte por hábito só em meta numérica, hábito e métrica obrigatórios,
- * prazo nunca antes do início. A edição leva `baseRevision` e o `409` vira a barra de duas
- * saídas — "manter a minha" ou "usar a do servidor" —, como no editor de rotina.
- *
- * A nota ligada (`pageId`, I5) usa o mesmo `NotePickerDialog` do editor de hábito: a meta
- * não tem seletor próprio e o painel da nota já lista metas (REV-4-15).
- *
- * Texto é sempre texto: nada de HTML, e a descrição aceita quebras de linha sem interpretação.
- */
-
 export interface GoalFormProps {
   readonly open: boolean;
-  /** Meta em edição; `null` cria uma nova. */
   readonly goal: Goal | null;
   readonly onOpenChange: (open: boolean) => void;
   readonly onSaved?: ((goal: Goal) => void) | undefined;
@@ -100,15 +85,11 @@ interface Draft {
   readonly source: GoalSource;
   readonly habitId: string;
   readonly habitMetric: GoalHabitMetric;
-  /** Métrica da fonte `finance` (2.7 da fase 5); só vale com `source = finance`. */
   readonly financeMetric: GoalFinanceMetric;
-  /** Contas ligadas à fonte `finance`, na ordem em que foram escolhidas. */
   readonly financeAccountIds: readonly string[];
-  /** Projeto da fonte `project` (2.8 da fase 6); vazio nas outras fontes. */
   readonly projectId: string;
   readonly startDay: string;
   readonly dueDay: string;
-  /** Nota ligada (`page_id`), vazia quando não há vínculo (I5). */
   readonly pageId: string;
 }
 
@@ -146,11 +127,6 @@ function draftOf(goal: Goal | null, today: string): Draft {
       pageId: '',
     };
   }
-  /*
-   * Meta financeira guarda o alvo em reais, e o campo digita reais com vírgula pelo mesmo
-   * `parseBrl` de Finanças (2.1 da fase 5): o texto de volta sai do `formatBrlInput`, para a
-   * edição não trocar o número.
-   */
   const finance = goal.source === 'finance';
   const project = goal.source === 'project';
   return {
@@ -178,12 +154,10 @@ function draftOf(goal: Goal | null, today: string): Draft {
   };
 }
 
-/** Mesmas contas, em qualquer ordem: o vínculo da meta não depende da ordem da escolha. */
 function sameIds(left: readonly string[], right: readonly string[]): boolean {
   return left.length === right.length && left.every((id) => right.includes(id));
 }
 
-/** Diálogo controlado: quem abre decide o que fazer com a meta salva. */
 export function GoalForm({ open, goal, onOpenChange, onSaved }: GoalFormProps) {
   const t = useT();
   const [snapshot, setSnapshot] = useState<Goal | null>(goal);
@@ -257,7 +231,6 @@ function GoalFormBody({ goal, onOpenChange, onSaved, onReloaded }: GoalFormBodyP
   const [pickedTitle, setPickedTitle] = useState<string | null>(null);
   const [accountSearch, setAccountSearch] = useState('');
 
-  // O título da nota ligada: a pessoa precisa saber o que está ligado (I5).
   const page = usePage(draft.pageId);
   const pageTitle = pickedTitle ?? page.data?.title ?? null;
 
@@ -269,11 +242,6 @@ function GoalFormBody({ goal, onOpenChange, onSaved, onReloaded }: GoalFormBodyP
   const financeSource = draft.source === 'finance';
   const projectSource = draft.source === 'project';
 
-  /*
-   * Contas da meta financeira (2.7 da fase 5): só entram as abertas e que não são cartão. A
-   * conta arquivada ou apagada que já estava ligada continua visível (e marcada) para a edição
-   * não desfazer o vínculo em silêncio — o detalhe mostra o aviso e o caminho para Contas.
-   */
   const accountItems = accounts.data?.items ?? [];
   const accountIds = new Set(accountItems.map((account) => account.id));
   const accountChoices = accountItems.filter(
@@ -293,10 +261,6 @@ function GoalFormBody({ goal, onOpenChange, onSaved, onReloaded }: GoalFormBodyP
 
   const selectedAccounts = new Set(draft.financeAccountIds);
 
-  /*
-   * O hábito de uma meta antiga pode ter sido removido: ele continua escolhível para a
-   * edição não trocar a fonte sem querer; o detalhe oferece "converter para manual".
-   */
   const habitMissing =
     draft.habitId.length > 0 && !habitItems.some((habit) => habit.id === draft.habitId);
   const habitChoices = habitItems.filter((habit) => habit.id !== draft.habitId);
@@ -318,23 +282,16 @@ function GoalFormBody({ goal, onOpenChange, onSaved, onReloaded }: GoalFormBodyP
     });
   };
 
-  /** Reais digitados num campo de meta comum (`600`) viram o texto de moeda (`600,00`). */
   const toMoneyText = (text: string): string => {
     const value = parseGoalNumber(text);
     return value === null ? '' : formatBrlInput(Math.round(value * 100));
   };
 
-  /** Caminho de volta ao trocar para uma fonte que não é de finanças (`10.000,00` → `10000`). */
   const toNumberText = (text: string): string => {
     const cents = parseBrl(text);
     return cents === null ? '' : String(cents / 100);
   };
 
-  /**
-   * Troca de fonte com o alvo convertido junto: entrar em finanças fixa `numeric` e "R$",
-   * sair devolve o número simples que as outras fontes leem. A conversão evita obrigar a
-   * pessoa a redigitar o valor só por causa da fonte.
-   */
   const changeSource = (source: GoalSource) => {
     setErrors({});
     if (source === 'finance') {
@@ -365,12 +322,6 @@ function GoalFormBody({ goal, onOpenChange, onSaved, onReloaded }: GoalFormBodyP
     });
   };
 
-  /*
-   * Valor alvo: em reais, lido pelo `parseBrl` único de Finanças (2.1 e 2.7 da fase 5). A meta
-   * guarda reais; o texto digitado é convertido para centavos e de volta, sem `parseFloat`.
-   * O valor inicial da meta financeira é zero (o progresso vem das contas); numa edição, o
-   * que estiver gravado é preservado para a tela não reescrever dado que ela não mostra.
-   */
   const targetCents = financeSource ? parseBrl(draft.targetValueText) : null;
   const startValue = financeSource
     ? goal !== null && goal.source === 'finance'
@@ -394,7 +345,6 @@ function GoalFormBody({ goal, onOpenChange, onSaved, onReloaded }: GoalFormBodyP
       found.startDay = t('goals.goals.form.startDayRequired');
     }
     if (numeric) {
-      // A meta financeira não pede valor inicial: o progresso vem das contas (2.7).
       if (!financeSource) {
         if (draft.startValueText.trim().length === 0) {
           found.startValue = t('goals.goals.form.startValueRequired');
@@ -444,17 +394,7 @@ function GoalFormBody({ goal, onOpenChange, onSaved, onReloaded }: GoalFormBodyP
 
   const buildInput = (): GoalCreateInput | null => {
     if (numeric && (startValue === null || targetValue === null)) return null;
-    /*
-     * Meta cujo hábito foi removido guarda o `habitId` antigo: reenviá-lo faria o serviço
-     * conferir um hábito excluído (4.3). Ao editar nesse estado, o vínculo fica como está —
-     * a conversão para manual é a ação explícita do detalhe.
-     */
     const keepRemovedHabit = goal !== null && habitSource && habitMissing;
-    /*
-     * Conta apagada não pode ser reenviada (o serviço responde 404 em 6.2). Quando a seleção
-     * não mudou, o campo fica de fora e o servidor preserva o vínculo — é o que mantém o
-     * aviso de "conta removida" visível. Mudou a seleção, vão só as contas que ainda existem.
-     */
     const keepFinanceLinks =
       goal !== null &&
       financeSource &&

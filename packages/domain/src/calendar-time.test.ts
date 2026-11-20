@@ -26,14 +26,12 @@ const UTC = 'UTC';
 
 describe('calendário: dia inteiro como data local', () => {
   it('meia-noite local vira o instante UTC do fuso', () => {
-    // São Paulo é UTC−3: 15/11/2026 00:00 local = 03:00 UTC.
     expect(dayStartMs('2026-11-15', SAO_PAULO)).toBe(Date.UTC(2026, 10, 15, 3));
     expect(dayStartMs('2026-11-15', UTC)).toBe(Date.UTC(2026, 10, 15));
   });
 
   it('o dia inteiro nasce como data local, sem andar um dia', () => {
     expect(formatDay(dayStartMs('2026-11-15', SAO_PAULO), SAO_PAULO)).toBe('2026-11-15');
-    // 23:59 de 14/11 em UTC ainda é 14/11 em São Paulo.
     expect(formatDay(Date.UTC(2026, 10, 15, 2, 59), SAO_PAULO)).toBe('2026-11-14');
     expect(formatDay(Date.UTC(2026, 10, 15, 3), SAO_PAULO)).toBe('2026-11-15');
   });

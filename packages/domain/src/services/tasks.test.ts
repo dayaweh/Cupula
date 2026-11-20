@@ -42,14 +42,6 @@ import type { EventsService } from './events.ts';
 import { createTasksService, TASK_DELETE_TYPE, TASK_MOVE_TYPE } from './tasks.ts';
 import type { TasksService } from './tasks.ts';
 
-/**
- * Testes de `TasksService` (contrato da fase 2, tarefa B3): criação, quatro listas, cursor,
- * subtarefas de profundidade 2, conclusão rolante (S15), revisão otimista (S7),
- * `createFromChecklist`, reordenação com desfazer, isolamento por usuário (S6) e o teto de
- * 50 000 tarefas (6.4). O serviço é instanciado direto porque `services/index.ts` é do
- * orquestrador.
- */
-
 const TIME_ZONE = 'America/Sao_Paulo';
 const LIST: TaskListQuery = { view: 'all', limit: 50 };
 
@@ -93,7 +85,6 @@ function listIds(view: TaskView, extra: Partial<TaskListQuery> = {}): string[] {
   return service.list(ctx, { ...LIST, view, ...extra }).items.map((task) => task.id);
 }
 
-/** Entradas de atividade, mais recentes primeiro. */
 function entries() {
   return activity.list(ctx, { limit: 100 }).items;
 }
@@ -112,7 +103,6 @@ function countPrepared(needle: string, run: () => void): number {
   }
 }
 
-/** Linha crua da tarefa, para conferir as chaves de ordenação materializadas. */
 function rawTask(taskId: string) {
   return handle.db.select().from(tasks).where(eq(tasks.id, taskId)).get();
 }
@@ -126,7 +116,6 @@ function completionRows(taskId: string) {
     .all();
 }
 
-/** Segunda conexão, para semear linhas que o serviço não cria (outro usuário, 50 000). */
 async function raw<T>(run: (handle: DatabaseHandle) => T): Promise<T> {
   const extra = await rawHandle(env.dataDir);
   try {
@@ -202,7 +191,6 @@ describe('criação e leitura', () => {
     expect(cleared.reminderOffsetMinutes).toBeNull();
     expect(cleared.revision).toBe(task.revision + 1);
 
-    // O serviço é a última linha antes do banco: fora da faixa não grava nada.
     expect(() =>
       service.update(ctx, task.id, {
         baseRevision: cleared.revision,
@@ -288,7 +276,6 @@ describe('listas', () => {
     expect(listIds('upcoming')).toEqual([upcomingDate.id, upcomingTime.id]);
     expect(listIds('overdue')).toEqual([overdue.id]);
     expect(listIds('no_date')).toEqual([noDate.id]);
-    // A atrasada não é duplicada em Hoje: as duas consultas somam na tela (2.4).
     expect(listIds('today')).not.toContain(overdue.id);
     expect(listIds('all')).toEqual([
       overdue.id,
@@ -361,7 +348,6 @@ describe('listas', () => {
     service.create(ctx, { title: 'Atrasada', dueDate: addDays(today, -1) });
     service.create(ctx, { title: 'Hoje', dueDate: today });
     expect(countPrepared('from "tasks"', () => void service.today(ctx))).toBe(1);
-    // A lista paginada continua sendo uma consulta.
     expect(countPrepared('from "tasks"', () => void service.list(ctx, LIST))).toBe(1);
   });
 
@@ -373,7 +359,6 @@ describe('listas', () => {
       dueAt: zonedDateTimeToInstant(addDays(today, 1), '09:00', TIME_ZONE),
     });
 
-    // Mesmo desenho de `pageOf` (visão de pendências, primeiro nível, ordem e cursor da 5.3).
     const compiled = core.db
       .select()
       .from(tasks)
@@ -428,7 +413,6 @@ describe('subtarefas', () => {
     expect(() =>
       service.update(ctx, child.id, { baseRevision: child.revision, parentId: child.id }),
     ).toThrow(ValidationError);
-    // Tarefa com filhas não vira subtarefa (senão passaria de dois níveis).
     expect(() =>
       service.update(ctx, parent.id, { baseRevision: parent.revision, parentId: child.id }),
     ).toThrow(ConflictError);
@@ -475,7 +459,6 @@ describe('conclusão', () => {
       revision: task.revision + 1,
     });
     expect(result.next?.id).toBe(task.id);
-    // A tarefa é a mesma linha: nenhuma instância materializada.
     expect(service.list(ctx, LIST).items).toHaveLength(1);
     expect(listIds('today')).toEqual([]);
 
@@ -486,7 +469,6 @@ describe('conclusão', () => {
       completedAt: now,
     });
 
-    // Concluir de novo (cedo) mantém a data futura e registra a ocorrência seguinte.
     const again = service.complete(ctx, task.id, { baseRevision: result.task.revision });
     expect(again.task.dueDate).toBe(addDays(today, 1));
     expect(completionRows(task.id)).toHaveLength(2);
@@ -534,7 +516,6 @@ describe('conclusão', () => {
       revision: done.task.revision + 1,
     });
 
-    // Reabrir o que já está aberto é idempotente e não altera a revisão.
     const again = service.reopen(ctx, task.id, { baseRevision: reopened.revision });
     expect(again.revision).toBe(reopened.revision);
     expect(entries()[0]?.action).toBe('update');
@@ -615,7 +596,6 @@ describe('reordenação', () => {
 
 describe('desfazer', () => {
   it('desfazer a conclusão devolve o estado e desfazer a criação apaga', () => {
-    // Criação, conclusão e exclusão são desfazíveis pelo retrato genérico da linha (2.9).
     const task = service.create(ctx, { title: 'Desfazer', dueDate: today });
     const createEntry = entries()[0];
     if (createEntry === undefined) {
@@ -731,7 +711,6 @@ describe('nota, tags e checklist', () => {
       status: 'open',
     });
     expect(listIds('no_date')).toContain(task.id);
-    // O item continua no documento: não removemos conteúdo da nota (4.4).
     expect(JSON.stringify(env.vault.services.pages.get(ctx, page.id).doc)).toContain(blockId);
 
     expect(() =>
@@ -825,14 +804,12 @@ describe('isolamento por usuário (S6)', () => {
     );
     expect(() => service.linkPage(ctx, otherTask, { pageId: null })).toThrow(NotFoundError);
 
-    // Referências alheias em escrita e em filtro são 404, não vínculo silencioso.
     expect(() => service.create(ctx, { title: 'X', parentId: otherTask })).toThrow(NotFoundError);
     expect(() => service.create(ctx, { title: 'X', pageId: otherPage })).toThrow(NotFoundError);
     expect(() => service.create(ctx, { title: 'X', lifeAreaId: otherArea })).toThrow(NotFoundError);
     expect(() => service.list(ctx, { ...LIST, parentId: otherTask })).toThrow(NotFoundError);
     expect(() => service.list(ctx, { ...LIST, pageId: otherPage })).toThrow(NotFoundError);
 
-    // O mesmo serviço, com o contexto do outro usuário, enxerga só o que é dele.
     const otherCtx: Ctx = {
       userId: otherUser,
       actor: { type: 'user', id: otherUser },
@@ -852,7 +829,6 @@ describe('limites', () => {
   it('recusa a tarefa 50 001', async () => {
     await raw((handle) => {
       const now = env.clock.now();
-      // Uma instrução só: semear 50 000 linhas uma a uma deixaria o teste lento.
       handle.sqlite
         .prepare(
           `with recursive n(i) as (select 1 union all select i + 1 from n where i < ?)
@@ -871,7 +847,6 @@ describe('limites', () => {
     const other = seedProject(cupolaId, 'Outra obra');
     await raw((handle) => {
       const now = env.clock.now();
-      // 999 tarefas de primeiro nível, para a milésima ainda caber (o teto é 1 000).
       handle.sqlite
         .prepare(
           `with recursive n(i) as (select 1 union all select i + 1 from n where i < ?)
@@ -887,16 +862,13 @@ describe('limites', () => {
       ConflictError,
     );
 
-    // Avulsa e projeto com vaga continuam entrando.
     const free = service.create(ctx, { title: 'Avulsa' });
     expect(free.projectId).toBeNull();
     expect(service.create(ctx, { title: 'Outra', projectId: other }).projectId).toBe(other);
 
-    // Levar uma tarefa para o projeto cheio também é recusado (troca de projeto).
     expect(() =>
       service.update(ctx, free.id, { baseRevision: free.revision, projectId: project }),
     ).toThrow(ConflictError);
-    // A tarefa que já está no projeto pode ser editada sem passar pelo teto.
     expect(
       service.update(ctx, last.id, { baseRevision: last.revision, title: 'A milésima editada' })
         .title,
@@ -904,14 +876,6 @@ describe('limites', () => {
   });
 });
 
-/* ------------------------------------------------------------------------------------------------
- * Fase 6 (B5, se��es 2.4, 2.6, 2.7 e 4.6): tarefas de projeto
- * ---------------------------------------------------------------------------------------------- */
-
-/**
- * Projeto e marco s�o semeados pelo banco porque `ProjectsService` � da pista B3. O status vem
- * da c�pula pessoal criada na abertura do cofre (`ensurePersonal`), como a FK exige.
- */
 function seedProject(cupolaId: string, name = 'Reforma'): string {
   const status = handle.db
     .select({ id: projectStatuses.id })
@@ -1012,7 +976,6 @@ describe('fase 6: projeto e marco da tarefa', () => {
     expect(() =>
       service.create(ctx, { title: 'Filha', parentId: parent.id, projectId: project }),
     ).toThrow(ValidationError);
-    // A tarefa que j� � mar de um projeto tamb�m n�o pode virar subtarefa.
     const inProject = service.create(ctx, { title: 'No projeto', projectId: project });
     expect(() =>
       service.update(ctx, inProject.id, { baseRevision: inProject.revision, parentId: parent.id }),
@@ -1037,7 +1000,6 @@ describe('fase 6: projeto e marco da tarefa', () => {
     service.move(ctx, second.id, { beforeId: first.id, baseRevision: second.revision });
     expect(service.get(ctx, first.id).position).toBe(1);
 
-    // Trocar de marco p�e no fim do grupo novo e fecha o buraco no antigo (2.6).
     const cross = service.move(ctx, a.id, {
       beforeId: null,
       baseRevision: service.get(ctx, a.id).revision,
@@ -1046,7 +1008,6 @@ describe('fase 6: projeto e marco da tarefa', () => {
     expect(cross).toMatchObject({ milestoneId: m2, position: 0 });
     expect(service.get(ctx, b.id).position).toBe(0);
 
-    // O beforeId precisa estar no grupo de destino.
     expect(() =>
       service.move(ctx, first.id, {
         beforeId: a.id,
@@ -1062,7 +1023,6 @@ describe('fase 6: projeto e marco da tarefa', () => {
     const b = service.create(ctx, { title: 'B', projectId: project });
     const c = service.create(ctx, { title: 'C', projectId: project });
     service.move(ctx, c.id, { beforeId: a.id, baseRevision: c.revision });
-    // Ordem do grupo de origem: C, A, B; A sai para o marco M2.
     service.move(ctx, a.id, {
       beforeId: null,
       baseRevision: service.get(ctx, a.id).revision,
@@ -1095,7 +1055,6 @@ describe('fase 6: papel na c�pula do projeto', () => {
     const viewerCtx = ctxOf(viewerId);
 
     expect(service.get(viewerCtx, task.id)).toMatchObject({ id: task.id, projectId: project });
-    // A subtarefa herda a leitura do pai (2.4).
     expect(service.get(viewerCtx, subtask.id)).toMatchObject({ id: subtask.id, projectId: null });
     expect(() =>
       service.update(viewerCtx, task.id, { baseRevision: task.revision, title: 'Outra' }),

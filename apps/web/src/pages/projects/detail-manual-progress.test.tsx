@@ -5,13 +5,6 @@ import { FakeApi } from '../../test/fake-api.ts';
 import { DetailManualProgress } from './detail-manual-progress.tsx';
 import { loadProject, renderDetailView } from './detail-harness.test-utils.tsx';
 
-/*
- * Progresso manual (contrato da fase 6, seções 2.5 e 7.4).
- *
- * O controle só existe quando `progress.mode` é `manual` ou `empty` — projeto sem tarefa
- * contável. O valor é inteiro de 0 a 100 e sobe pela `PATCH /projects/:id`, com `baseRevision`.
- */
-
 describe('progresso manual do projeto', () => {
   it('salva um valor de 0 a 100 quando não há tarefa contável', async () => {
     const user = userEvent.setup();

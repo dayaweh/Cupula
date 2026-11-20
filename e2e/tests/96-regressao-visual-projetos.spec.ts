@@ -3,19 +3,6 @@ import { CHANGE_HEADERS, PASSWORD } from '../support.ts';
 import { expect, test } from './fixtures.ts';
 import { freezeClockAt, signIn } from './helpers.ts';
 
-/**
- * Baselines visuais da fase 6 (contrato, seções 1, 7 e 9.5/F2): quadro, lista, detalhe com
- * nota, editor da nota de projeto, arquivo e cúpulas, nos temas claro e escuro, a 1280 px e a
- * 360 px.
- *
- * O conjunto é montado pela API num `beforeAll` idempotente e vive na cúpula "Casa", como no
- * spec `95`: a captura não depende do que os fluxos deixaram no cofre (os fluxos rodam no
- * projeto `mobile`, depois destas capturas). Datas fixas: o projeto ativo não tem prazo, o
- * projeto "Pintura da sala" tem prazo no passado de propósito (o atraso é estável em qualquer
- * dia) e o cancelado tem prazo fixo no arquivo. O relógio da página é ancorado na semeadura,
- * como em `91`, para o painel de versões da nota dizer sempre "há 4 horas".
- */
-
 const THEMES = ['light', 'dark'] as const;
 
 const CUPOLA_NAME = 'Casa';
@@ -36,10 +23,6 @@ let notePageId = '';
 function frozenNow(): string {
   return new Date(seedInstant + FROZEN_OFFSET_MS).toISOString();
 }
-
-/* ------------------------------------------------------------------------------------------------
- * API e documentos
- * ---------------------------------------------------------------------------------------------- */
 
 type JsonObject = Record<string, unknown>;
 
@@ -152,10 +135,6 @@ function taskList(items: readonly { readonly text: string; readonly checked?: bo
 function doc(...content: readonly JsonObject[]): JsonObject {
   return { type: 'doc', attrs: { version: 1 }, content };
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Semeadura
- * ---------------------------------------------------------------------------------------------- */
 
 async function ensureVault(request: APIRequestContext): Promise<void> {
   const status = await apiGet(request, '/api/v1/status');
@@ -400,10 +379,6 @@ test.beforeAll(async ({ request }) => {
   await seedVisualData(request);
   seedInstant = Date.now();
 });
-
-/* ------------------------------------------------------------------------------------------------
- * Capturas
- * ---------------------------------------------------------------------------------------------- */
 
 async function settle(page: Page): Promise<void> {
   await page.evaluate(() => document.fonts.ready);

@@ -7,14 +7,6 @@ import { Link } from 'react-router';
 import { ProjectCardMenu } from './project-card-menu.tsx';
 import { AREA_BY_PALETTE, formatProjectDay, kindLabel, priorityLabel } from './project-format.ts';
 
-/**
- * Linha da lista e do arquivo de Projetos (contrato da fase 6, seções 7.3 e 7.10).
- *
- * No desktop é uma linha; em 360 px os mesmos campos empilham dentro do cartão, sem tabela
- * que force rolagem horizontal. Progresso, atraso e área vêm do servidor; o menu do card é o
- * mesmo do quadro, então "Mover para…" funciona sem ponteiro fino.
- */
-
 export interface ProjectRowProps {
   readonly project: ProjectCard;
   readonly areas: readonly LifeArea[];

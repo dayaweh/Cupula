@@ -10,7 +10,6 @@ export interface LoadErrorProps {
   className?: string;
 }
 
-/** Estado de erro de uma busca de dados, sempre com "tentar de novo". */
 export function LoadError({ title, error, onRetry, size = 'md', className }: LoadErrorProps) {
   const t = useT();
   return (
@@ -29,7 +28,6 @@ export function LoadError({ title, error, onRetry, size = 'md', className }: Loa
 }
 
 export interface LoadingRowsProps {
-  /** Anunciado a leitores de tela enquanto carrega. */
   label: string;
   rows?: number;
   className?: string;
@@ -37,7 +35,6 @@ export interface LoadingRowsProps {
 
 const WIDTHS = ['w-2/3', 'w-1/2', 'w-3/5', 'w-2/5'] as const;
 
-/** Esqueleto de uma lista: linhas de larguras variadas, com o anúncio de carregamento. */
 export function LoadingRows({ label, rows = 3, className }: LoadingRowsProps) {
   return (
     <div role="status" aria-label={label} className={cn('grid gap-4 py-2', className)}>

@@ -5,14 +5,12 @@ import { FAKE_PASSWORD, FakeApi } from '../test/fake-api.ts';
 import { renderApp } from '../test/render-app.tsx';
 
 const GREETING = /^(Bom dia|Boa tarde|Boa noite)\.$/;
-/** Os `waitFor` de foco esperam efeitos e diálogos do Radix: 10 s cobrem a suíte inteira. */
 const FOCUS_TIMEOUT = { timeout: 10_000 };
 
 function apiIn(state: Partial<Pick<FakeApi, 'state' | 'authenticated' | 'locked'>>): FakeApi {
   return Object.assign(new FakeApi(), state);
 }
 
-/** Chaves e valores guardados, em sequência. */
 function storedEntries(storage: Storage): string[] {
   const entries: string[] = [];
   for (let index = 0; index < storage.length; index += 1) {
@@ -42,7 +40,6 @@ describe('portão de sessão', () => {
       await screen.findByRole('heading', { level: 1, name: 'Boas-vindas à Cúpula' }),
     ).toBeInTheDocument();
     expect(screen.getByText('Não existe recuperação de senha')).toBeInTheDocument();
-    // Nenhuma rota protegida é chamada antes de haver sessão.
     expect(api.calls.map((call) => call.path)).toEqual(['/status']);
   });
 
@@ -202,7 +199,6 @@ describe('entrar', () => {
       vi.advanceTimersByTime(10_000);
     });
     expect(screen.getByRole('button', { name: /^Aguarde 0:(20|19)$/ })).toBeDisabled();
-    // Enter no campo não fura a espera.
     await user.type(screen.getByLabelText('Senha mestra'), `${FAKE_PASSWORD}{Enter}`);
     expect(api.callsTo('POST', '/auth/login')).toHaveLength(1);
 
@@ -228,7 +224,6 @@ describe('bloqueio', () => {
     renderApp('/atividades', { api });
     const undo = await screen.findByRole('button', { name: 'Desfazer: Lembrete criado' });
 
-    // O servidor bloqueou por inatividade; o cliente só descobre na próxima chamada.
     api.locked = true;
     await user.click(undo);
 
@@ -237,7 +232,6 @@ describe('bloqueio', () => {
     await waitFor(() => {
       expect(password).toHaveFocus();
     }, FOCUS_TIMEOUT);
-    // Nada de toast de erro: a tela de bloqueio já explica.
     expect(screen.queryByText('Não deu para desfazer')).not.toBeInTheDocument();
 
     await user.type(password, 'senha errada mesmo{Enter}');
@@ -319,14 +313,12 @@ describe('a senha nunca vai para o armazenamento do navegador', () => {
       api: apiIn({ state: 'uninitialized', authenticated: false }),
     });
 
-    // Criar a senha.
     await user.type(await screen.findByLabelText('Senha mestra'), FAKE_PASSWORD);
     await user.type(screen.getByLabelText('Repita a senha'), FAKE_PASSWORD);
     await user.click(screen.getByRole('checkbox'));
     await user.click(screen.getByRole('button', { name: 'Criar senha e entrar' }));
     await screen.findByRole('heading', { level: 1, name: GREETING });
 
-    // Bloquear e desbloquear.
     await user.click(screen.getByRole('button', { name: 'Sessão' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Bloquear agora' }));
     const dialog = await screen.findByRole('dialog', { name: 'Sessão bloqueada' });
@@ -335,7 +327,6 @@ describe('a senha nunca vai para o armazenamento do navegador', () => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
 
-    // Trocar a senha.
     await import('../pages/settings/settings-page.tsx');
     await act(() => router.navigate('/configuracoes/seguranca'));
     await user.type(await screen.findByLabelText('Senha atual'), FAKE_PASSWORD);
@@ -344,7 +335,6 @@ describe('a senha nunca vai para o armazenamento do navegador', () => {
     await user.click(screen.getByRole('button', { name: 'Trocar senha' }));
     await screen.findByText('Senha mestra trocada');
 
-    // Sair, errar a senha e entrar.
     await user.click(screen.getByRole('button', { name: 'Sessão' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Sair' }));
     const password = await screen.findByLabelText('Senha mestra');
@@ -369,10 +359,8 @@ describe('a senha nunca vai para o armazenamento do navegador', () => {
       expect(stored).not.toContain(secret);
       expect(window.location.href).not.toContain(encodeURIComponent(secret));
       expect(document.cookie).not.toContain(secret);
-      // A senha também não fica em campo nenhum depois de enviada.
       expect(document.body.innerHTML).not.toContain(secret);
     }
-    // Só as chamadas de autenticação levaram senha, e só no corpo.
     for (const call of api.calls) {
       const carriesSecret = secrets.some((secret) => (call.rawBody ?? '').includes(secret));
       expect(carriesSecret).toBe(call.path.startsWith('/auth/') && call.rawBody !== '{}');

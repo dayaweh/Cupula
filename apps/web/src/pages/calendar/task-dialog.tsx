@@ -27,7 +27,6 @@ import { Trash2, TriangleAlert } from 'lucide-react';
 import { useState, type SyntheticEvent } from 'react';
 import { PRIORITY_LABEL_KEY } from './task-item.tsx';
 
-/** Rótulo curto de um offset de lembrete, igual ao do evento (2.11). */
 function reminderLabel(minutes: number, t: Translate): string {
   if (minutes === 0) return t('calendar.event.reminderOnTime');
   if (minutes % 1_440 === 0) return t('calendar.event.reminderDays', { count: minutes / 1_440 });
@@ -35,23 +34,8 @@ function reminderLabel(minutes: number, t: Translate): string {
   return t('calendar.event.reminderMinutes', { count: minutes });
 }
 
-/**
- * Diálogo de tarefa (contrato da fase 2, seções 2.4, 2.8, 2.13 e 7.2–7.7).
- *
- * Reúne numa folha só o que a tarefa tem: título, prazo (nenhum, um dia ou data e hora),
- * prioridade com nome e cor, repetição, estimativa, lembrete, tags, notas, nota ligada e
- * subtarefas. Como o diálogo de evento, **não chama API**: recebe os valores iniciais e
- * devolve o que a tela deve salvar, o que deixa o `409` de revisão (2.8) como uma barra
- * dentro do próprio formulário, com "manter a minha" e "usar a do servidor".
- *
- * O formulário só monta quando os valores iniciais existem (`initial !== null`): no modo
- * de edição o detalhe da tarefa (notas, tags, subtarefas) chega depois do resumo, e
- * montar antes misturaria campos vazios com os do servidor.
- */
-
 export type TaskDueMode = 'none' | 'day' | 'time';
 
-/** O que o formulário entrega para a tela salvar. */
 export interface TaskFormValues {
   readonly title: string;
   readonly notes: string | null;
@@ -60,12 +44,10 @@ export interface TaskFormValues {
   readonly priority: TaskPriority;
   readonly rrule: string | null;
   readonly estimateMinutes: number | null;
-  /** Lembrete da tarefa, em minutos antes (2.11 e QA-2-07); nulo = sem aviso. */
   readonly reminderOffsetMinutes: number | null;
   readonly tagIds: readonly string[];
 }
 
-/** `409` de revisão: o que a barra precisa mostrar (2.8). */
 export interface TaskConflictState {
   readonly currentRevision: number;
   readonly updatedAt: number;
@@ -74,12 +56,9 @@ export interface TaskConflictState {
 export interface TaskDialogProps {
   readonly open: boolean;
   readonly mode: 'create' | 'edit';
-  /** Valores iniciais; `null` enquanto o detalhe da tarefa em edição carrega. */
   readonly initial: TaskFormValues | null;
-  /** Id da nota ligada à tarefa em edição (`null` = sem nota). */
   readonly pageId: string | null;
   readonly tags: readonly Tag[];
-  /** Subtarefas da tarefa em edição, na ordem do servidor. */
   readonly subtasks: readonly TaskSummary[];
   readonly today: string;
   readonly pending: boolean;
@@ -98,7 +77,6 @@ export interface TaskDialogProps {
   readonly onUnlinkNote: () => void;
 }
 
-/** Dia local (`AAAA-MM-DD`) de um instante no fuso do app. */
 export function dateKeyOf(instant: number): string {
   const { year, month, day } = zonedParts(instant);
   const yearText = String(year).padStart(4, '0');
@@ -107,7 +85,6 @@ export function dateKeyOf(instant: number): string {
   return `${yearText}-${monthText}-${dayText}`;
 }
 
-/** Tipo de prazo que os valores representam. */
 export function dueModeOf(values: TaskFormValues): TaskDueMode {
   if (values.dueAt !== null) return 'time';
   if (values.dueDate !== null) return 'day';
@@ -116,16 +93,11 @@ export function dueModeOf(values: TaskFormValues): TaskDueMode {
 
 export type RecurrenceMode = 'none' | 'daily' | 'weekdays' | 'weekly' | 'monthly' | 'custom';
 
-/**
- * Lembretes oferecidos para a tarefa (2.11 e QA-2-07): um offset só, de 0 a 1 440 minutos.
- * São os mesmos valores do evento, para a pessoa não ter duas escalas de aviso no app.
- */
 export const TASK_REMINDER_PRESETS: readonly number[] = [0, 5, 10, 15, 30, 60, 120, 1_440];
 
 const WEEKDAY_CODES = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'] as const;
 const WEEKDAYS_RULE = 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR';
 
-/** Código do dia da semana (`SU`…`SA`) de um `AAAA-MM-DD`; `MO` se a data for inválida. */
 function weekdayCodeOf(day: string): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
   if (match === null) return 'MO';
@@ -137,7 +109,6 @@ function weekdayCodeOf(day: string): string {
   return code ?? 'MO';
 }
 
-/** Regra de repetição de um preset, derivada do dia escolhido (semana e mês). */
 export function ruleForMode(
   mode: RecurrenceMode,
   day: string,
@@ -154,7 +125,6 @@ export function ruleForMode(
   return custom;
 }
 
-/** Reverso de `ruleForMode`: qual preset a regra existente representa. */
 export function recurrenceModeOf(rule: string | null): RecurrenceMode {
   if (rule === null || rule.length === 0) return 'none';
   if (rule === 'FREQ=DAILY') return 'daily';
@@ -174,7 +144,6 @@ function isDayKey(day: string): boolean {
   return new Date(instant).getUTCDate() === Number(date);
 }
 
-/** Barra do conflito de revisão da tarefa (2.8 e 7.5). */
 function TaskConflictBar({
   conflict,
   busy,
@@ -483,7 +452,6 @@ function TaskForm({
         </Field>
       </div>
 
-      {/* Aviso da tarefa (2.11): um offset só, como o contrato guarda (QA-2-07). */}
       <Field
         label={t('calendar.tasks.dialog.reminder')}
         help={t('calendar.tasks.dialog.reminderHint')}

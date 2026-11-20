@@ -25,24 +25,6 @@ import { formatDayLong, isDayKey, todayInZone } from './calendar-shell.tsx';
 import { RoutineCard, RoutineListRow } from './routine-card.tsx';
 import { RoutineEditor } from './routine-editor.tsx';
 
-/**
- * Tela de rotinas (contrato da fase 2, seções 2.5, 7.1, 7.2 e 7.5–7.7, pista E4).
- *
- * Duas listas, uma verdade cada:
- *
- * - **Hoje** vem de `GET /routines/today`: as rotinas ativas do dia com o estado de cada
- *   passo. Marcar um passo é do cartão (`routine-card.tsx`), que anuncia a contagem em
- *   `aria-live` (7.6) e invalida o dia no cache (5.7).
- * - **Todas as rotinas** vem de `GET /routines`: o que existe, inclusive pausadas, com as
- *   ações de editar e excluir.
- *
- * Histórico de execução não é tela nesta fase (2.5): o dia mostra o dia. Os estados de
- * vazio, carregando e erro são os de 7.5, e conflito de revisão fica no editor, nunca aqui.
- *
- * O destino `?rotina=<id>` (2.14) abre o editor da rotina: é por onde a notificação e a
- * busca chegam.
- */
-
 type EditorState =
   { readonly mode: 'create' } | { readonly mode: 'edit'; readonly routine: RoutineDetail };
 
@@ -60,11 +42,6 @@ export default function RoutinesPage() {
   const settings = useSettings();
   const timeZone = settings.data?.calendar.timeZone ?? TIME_ZONE;
 
-  /*
-   * `?rotina=<id>&dia=<AAAA-MM-DD>` é o destino da busca e da notificação (2.14): abre o
-   * editor da rotina e mostra o bloco daquele dia, não o de hoje. Sem `?rotina`, o
-   * parâmetro `dia` é ignorado e a tela continua sendo a do dia.
-   */
   const linkedId = params.get('rotina');
   const requestedDay = params.get('dia');
   const linkedDay =
@@ -92,11 +69,6 @@ export default function RoutinesPage() {
     { checked: 0, total: 0 },
   );
 
-  /*
-   * O destino `?rotina=<id>` (2.14) abre o editor assim que a lista chega, sem efeito:
-   * o estado derivado some quando o parâmetro é limpo, e o que a pessoa abriu na tela
-   * manda mais que o link.
-   */
   const linked = linkedId === null ? undefined : routineItems.find((item) => item.id === linkedId);
   const editorView: EditorState | null =
     editor ?? (linked === undefined ? null : { mode: 'edit', routine: linked });
@@ -105,7 +77,6 @@ export default function RoutinesPage() {
     setEditor({ mode: 'create' });
   };
 
-  // O cartão do dia só conhece o id; o detalhe (passos, lembrete, ativa) vem da lista.
   const openEdit = (routineId: string) => {
     const found = routineItems.find((item) => item.id === routineId);
     if (found !== undefined) setEditor({ mode: 'edit', routine: found });
@@ -114,7 +85,6 @@ export default function RoutinesPage() {
   const closeEditor = () => {
     setEditor(null);
     if (!params.has('rotina') && !params.has('dia')) return;
-    // O parâmetro é de uma chegada só: limpo, recarregar a tela não reabre o diálogo.
     const next = new URLSearchParams(params);
     next.delete('rotina');
     next.delete('dia');
@@ -261,7 +231,6 @@ export default function RoutinesPage() {
         </>
       )}
 
-      {/* Remonta por destino: reabrir para outra rotina nunca herda o rascunho anterior. */}
       <RoutineEditor
         key={editorKey(editorView)}
         open={editorView !== null}

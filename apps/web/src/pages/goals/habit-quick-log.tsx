@@ -7,22 +7,6 @@ import { useState } from 'react';
 import { useErrorToast } from '../../api/feedback.ts';
 import { useClearHabitLog, useIncrementHabitLog, useSetHabitLog } from '../../api/habits-hooks.ts';
 
-/*
- * Registro rápido de hábito (contrato da fase 4, seções 2.3, 7.3 e 7.4; I2).
- *
- * Um toque registra: o botão grande tem o incremento ("+250 ml"), o botão − é discreto e o
- * hábito de caixa usa a caixa de marcar. O `increment` **soma no servidor**, nunca lê-e-grava
- * no cliente (2.3) — dois toques em duas abas somam os dois. A tela aplica o valor antes da
- * resposta e o hook devolve o retrato anterior se a API falhar (otimista com reversão).
- *
- * Depois de cada registro, um aviso com "Desfazer" fica 5 s na tela; desfazer é a escrita
- * inversa (incremento negativo, ou zerar o dia), então o servidor continua sendo a verdade.
- *
- * O mesmo componente serve a aba Hoje, a Início e o detalhe do hábito: ele recebe o item de
- * `GET /habits/today`, que já traz valor, meta, cumprido e a semana (5.1).
- */
-
-/** Valor do dia como texto: "1,5/3 L"; sem meta, só o valor ("0"). */
 export function habitValueText(item: HabitTodayItem): string {
   const value = formatNumber(item.value, { maximumFractionDigits: 3 });
   if (item.target === null) return value;
@@ -30,7 +14,6 @@ export function habitValueText(item: HabitTodayItem): string {
   return item.unit === null ? `${value}/${target}` : `${value}/${target} ${item.unit}`;
 }
 
-/** Incremento do toque; sem `step` gravado, a meta é o passo (padrão da 3.1). */
 export function habitStepOf(item: HabitTodayItem): number {
   if (item.step !== null && item.step > 0) return item.step;
   if (item.target !== null && item.target > 0) return item.target;
@@ -39,9 +22,7 @@ export function habitStepOf(item: HabitTodayItem): number {
 
 export interface HabitQuickLogProps {
   readonly item: HabitTodayItem;
-  /** Abre o detalhe do hábito; sem ele, o título é só texto. */
   readonly onOpen?: (() => void) | undefined;
-  /** `inline` na Início (linha única); `card` na aba Hoje e no detalhe. */
   readonly variant?: 'card' | 'inline' | undefined;
 }
 
@@ -66,7 +47,6 @@ export function HabitQuickLog({ item, onOpen, variant = 'card' }: HabitQuickLogP
     notifyError(error, t('goals.habits.quick.failed'));
   };
 
-  /** Aviso de 5 s com a ação inversa: o servidor desfaz, não só a tela. */
   const undoToast = (title: string, undo: () => void) => {
     toast({
       tone: 'success',

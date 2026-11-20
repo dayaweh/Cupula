@@ -15,15 +15,6 @@ import {
 } from '../test-helpers.ts';
 import type { Signed } from '../test-helpers.ts';
 
-/**
- * Testes HTTP da importação de extrato (contrato da fase 5, seções 2.9, 4.5, 5 e 6.3).
- *
- * Cobre o caminho multipart da prévia, o commit, o desfazer do lote, o mapeamento salvo na
- * conta, duplicado certo e provável, o OFX sem expansão de entidade, o teto de 5 MB e o de
- * 10 000 linhas, o 404 de prévia de outra pessoa ou de outra sessão, o 409 de token
- * inválido, CSRF/sessão e nenhum conteúdo do extrato no log.
- */
-
 afterEach(cleanup);
 
 const CSV = [
@@ -149,7 +140,6 @@ async function preview(
   return { response, body: response.status === 200 ? await readJson(response) : {} };
 }
 
-/** Categoria de cada linha pelo sinal do valor, como a tela escolhe (REV-5-03). */
 interface CommitCategories {
   readonly income: string;
   readonly expense: string;
@@ -213,7 +203,6 @@ describe('prévia e commit', () => {
       importedCount: 3,
       duplicateCount: 0,
     });
-    // Nenhum conteúdo do extrato volta no lote.
     expect(Object.keys(created.body).sort()).toEqual([
       'accountId',
       'createdAt',
@@ -232,7 +221,6 @@ describe('prévia e commit', () => {
       }),
     );
     expect(transactions).toHaveLength(3);
-    // A lista não promete ordem entre dias: compara por dia, com a categoria de cada sinal.
     const ordered = [...transactions].sort((left, right) =>
       String(left.day).localeCompare(String(right.day)),
     );
@@ -251,7 +239,6 @@ describe('prévia e commit', () => {
       await call(signed.app, `${API}/finance/accounts/${accountId}`, { cookie: signed.cookie }),
     );
     expect(account.balanceCents).toBe(200_000 - 4_590 + 150_000 - 21_000);
-    // O mapeamento aplicado fica salvo na conta (2.9).
     expect(account.csvMapping).toMatchObject({
       separator: ';',
       decimal: 'comma',
@@ -295,7 +282,6 @@ describe('prévia e commit', () => {
     const first = await preview(signed, fileForm({ accountId, format: 'csv', content: CSV }));
     await commit(signed, first.body, { income: salario.id, expense: mercado.id });
 
-    // As mesmas duas linhas de dados, sem cabeçalho: o mapeamento salvo pula a primeira.
     const second = await preview(
       signed,
       fileForm({
@@ -361,12 +347,10 @@ describe('duplicados', () => {
     const again = await preview(signed, fileForm({ accountId, format: 'ofx', content: OFX }));
     expect(again.body.duplicateCount).toBe(2);
     expect(rowsOf(again.body).every((row) => row.duplicate === 'certain')).toBe(true);
-    // Mesmo marcadas, as duas linhas certas não entram: não há nada novo para importar.
     const refused = await commit(signed, again.body, categories);
     expect(refused.response.status).toBe(400);
     expect((await readError(refused.response)).code).toBe('validation_error');
 
-    // Provável: mesma descrição normalizada e mesmo valor, sem FITID (CSV).
     const probable = await preview(
       signed,
       fileForm({
@@ -424,7 +408,6 @@ describe('prévia de outro dono ou de outra sessão', () => {
     const salario = await defaultCategory(signed, 'income', 'Salário');
     const { body } = await preview(signed, fileForm({ accountId, format: 'csv', content: CSV }));
 
-    // Outra sessão do mesmo usuário (login de novo no mesmo cofre).
     const relogin = await call(signed.app, `${API}/auth/login`, { json: { password: PASSWORD } });
     expect(relogin.status).toBe(200);
     const secondCookie = sessionCookie(relogin);
@@ -440,8 +423,6 @@ describe('prévia de outro dono ou de outra sessão', () => {
     expect(otherSession.status).toBe(404);
     expect((await readError(otherSession)).code).toBe('not_found');
 
-    // Outra pessoa: outro cofre conta como outro dono; aqui basta trocar o token por um que
-    // não existe, que é o mesmo caminho de recusa do token inválido.
     const invalid = await call(signed.app, `${API}/finance/imports/commit`, {
       cookie: signed.cookie,
       json: {
@@ -452,7 +433,6 @@ describe('prévia de outro dono ou de outra sessão', () => {
     expect(invalid.status).toBe(409);
     expect((await readError(invalid)).code).toBe('invalid_state');
 
-    // O dono e a sessão que enviaram continuam podendo confirmar.
     const owner = await commit(signed, body, { income: salario.id, expense: mercado.id });
     expect(owner.response.status).toBe(201);
   });
@@ -568,7 +548,6 @@ describe('segurança', () => {
     });
     expect(anonymous.status).toBe(401);
 
-    // Payload inválido (linha repetida) é recusado antes do serviço.
     const invalid = await call(signed.app, `${API}/finance/imports/commit`, {
       cookie: signed.cookie,
       json: {

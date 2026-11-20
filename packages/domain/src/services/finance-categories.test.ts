@@ -10,12 +10,6 @@ import { cleanup, openVault, rawHandle } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
 import type { Services } from './index.ts';
 
-/**
- * Categorias (contrato da fase 5, seções 2.3, 4.2 e 6.4): árvore de um nível, `kind` do
- * filho, movimentação ao apagar (lançamentos e orçamentos, com desfazer) e a semeadura
- * padrão nos dois caminhos.
- */
-
 let env: OpenVault;
 let ctx: Ctx;
 let services: Services;
@@ -83,7 +77,6 @@ describe('árvore e semeadura', () => {
     ]);
     const food = named('expense', 'Alimentação');
     expect(food.children.map((child) => child.name)).toEqual(['Mercado', 'Restaurante']);
-    // Todas as filhas são do mesmo tipo do pai (2.3).
     for (const root of roots) {
       for (const child of root.children) {
         expect(child).toMatchObject({ parentId: root.id, kind: root.kind });
@@ -91,7 +84,7 @@ describe('árvore e semeadura', () => {
     }
 
     const count = flat().length;
-    expect(flat()).toHaveLength(count); // segunda leitura não semeia de novo
+    expect(flat()).toHaveLength(count);
   });
 
   it('usuário que nunca teve categoria recebe a semeadura preguiçosa', async () => {
@@ -112,7 +105,6 @@ describe('árvore e semeadura', () => {
     }
     const other = userCtx(otherUser, 'req-outro', env.clock.now);
     expect(services.financeCategories.list(other).items).toHaveLength(14);
-    // Segunda leitura continua idempotente.
     expect(services.financeCategories.list(other).items).toHaveLength(14);
   });
 
@@ -161,11 +153,9 @@ describe('árvore e semeadura', () => {
         parentId: travel.id,
       }),
     ).toThrow(ValidationError);
-    // Mãe com filha não vira filha (dois níveis).
     expect(() =>
       services.financeCategories.update(ctx, travel.id, { parentId: named('expense', 'Lazer').id }),
     ).toThrow(ValidationError);
-    // Filha não sobe com filhas próprias; sem filhas, sobe.
     expect(
       services.financeCategories.update(ctx, ticket.id, { parentId: null }).parentId,
     ).toBeNull();
@@ -190,7 +180,6 @@ describe('apagar com lançamento e orçamento', () => {
       description: 'Compra',
     });
 
-    // Orçamento no banco (o serviço é da B4): o padrão precisa acompanhar a categoria.
     const budgetId = newId();
     const handle = await rawHandle(env.dataDir);
     try {
@@ -228,7 +217,6 @@ describe('apagar com lançamento e orçamento', () => {
       afterMove.close();
     }
 
-    // Desfazer devolve a categoria, o lançamento e o orçamento ao lugar.
     const entry = services.activity.list(ctx, { limit: 100, entityType: 'finance_category_delete' })
       .items[0];
     if (entry === undefined) {
@@ -268,8 +256,6 @@ describe('apagar com lançamento e orçamento', () => {
       remindDaysBefore: 2,
     });
 
-    // Sem destino, a exclusão é recusada com o motivo (antes, a série ficava órfã e a
-    // materialização falhava em silêncio).
     let message = '';
     try {
       services.financeCategories.remove(ctx, source.id, null);
@@ -285,7 +271,6 @@ describe('apagar com lançamento e orçamento', () => {
     services.financeCategories.remove(ctx, source.id, target.id);
     expect(services.financeRecurrences.get(ctx, recurrence.id).categoryId).toBe(target.id);
 
-    // Desfazer devolve a categoria e a recorrência ao lugar.
     const entry = services.activity.list(ctx, { limit: 100, entityType: 'finance_category_delete' })
       .items[0];
     if (entry === undefined) {
@@ -295,8 +280,6 @@ describe('apagar com lançamento e orçamento', () => {
     expect(flat().map((item) => item.id)).toContain(source.id);
     expect(services.financeRecurrences.get(ctx, recurrence.id).categoryId).toBe(source.id);
 
-    // Excluindo de novo com destino, a materialização volta a criar o lançamento na categoria
-    // nova: o vencimento não some sem virar lançamento.
     services.financeCategories.remove(ctx, source.id, target.id);
     expect(services.financeRecurrences.materializeDue(ctx)).toMatchObject({ created: 1 });
     const planned = services.financeTransactions.list(ctx, {

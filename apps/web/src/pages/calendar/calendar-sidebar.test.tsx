@@ -4,18 +4,6 @@ import type { CalendarSummary, GoogleStatus } from '@cupula/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { CalendarSidebar } from './calendar-sidebar.tsx';
 
-/*
- * Barra lateral do calendário (contrato da fase 2, seções 7.2 e REV-2-02; fase 3, 7.4 e 7.5).
- *
- * O servidor garante "Pessoal" na primeira leitura (`ensureDefault`), mas a lista pode chegar
- * vazia (resposta antiga, cofre restaurado). O estado vazio precisa **guiar** o primeiro uso,
- * não só dizer que não há nada: é esta a diferença que o REV-2-02 apontou.
- *
- * Fase 3: o calendário-espelho do Google mostra a nuvem ao lado do nome e "não sincronizando"
- * quando está desmarcado (2.9); a seção do Google traz o status curto e o "sincronizar agora",
- * desligado com o motivo no `aria-describedby` (7.5).
- */
-
 function renderSidebar(overrides: Partial<Parameters<typeof CalendarSidebar>[0]> = {}) {
   const onCreateCalendar = vi.fn();
   const onEditCalendar = vi.fn();
@@ -104,7 +92,6 @@ describe('barra lateral: estado vazio do calendário (REV-2-02)', () => {
   });
 });
 
-/** Calendário-espelho do Google, como a API devolve (2.9). */
 function googleCalendar(overrides: Partial<CalendarSummary> = {}): CalendarSummary {
   return {
     id: '0199c0de-0000-7000-8000-0000000000bb',
@@ -121,7 +108,6 @@ function googleCalendar(overrides: Partial<CalendarSummary> = {}): CalendarSumma
   };
 }
 
-/** `GoogleStatus` mínimo: os testes mexem só no que a barra lateral mostra. */
 function googleStatus(overrides: Partial<GoogleStatus> = {}): GoogleStatus {
   return {
     configured: true,
@@ -188,7 +174,6 @@ describe('barra lateral: calendário espelho do Google (fase 3, 7.4)', () => {
 
     await user.click(screen.getByRole('button', { name: 'Ações de Trabalho' }));
 
-    // O servidor responde `409` a `DELETE /calendars/:id` de espelho (2.9); a tela não oferece.
     expect(screen.queryByRole('menuitem', { name: 'Apagar calendário' })).toBeNull();
     expect(
       screen.getByText(
@@ -205,7 +190,6 @@ describe('barra lateral: fontes do feed (fase 5, decisão 15)', () => {
 
     const finance = screen.getByRole('checkbox', { name: /Finanças/ });
     expect(finance).toBeChecked();
-    // Hábitos é a exceção da fase 4: fora da grade por padrão, controlado por `habitsInGrid`.
     expect(screen.getByRole('checkbox', { name: /Hábitos/ })).not.toBeChecked();
   });
 

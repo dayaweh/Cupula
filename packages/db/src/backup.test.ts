@@ -57,7 +57,6 @@ describe('backupDatabase e verifyDatabaseFile', () => {
     await expect(backupDatabase(source, dest)).rejects.toThrow(BackupDestinationExistsError);
     source.close();
     expect(readFileSync(dest, 'utf8')).toBe('conteúdo anterior');
-    // Nenhum temporário fica para trás.
     expect(readdirSync(temp.dir).filter((name) => name.endsWith('.tmp'))).toEqual([]);
   });
 
@@ -71,7 +70,6 @@ describe('backupDatabase e verifyDatabaseFile', () => {
       'copia.db',
     ]);
 
-    // Pasta de destino inexistente: a cópia falha e não sobra nem o nome final nem temporário.
     const missing = join(temp.dir, 'nao-existe', 'copia.db');
     await expect(backupDatabase(source, missing)).rejects.toThrow();
     source.close();

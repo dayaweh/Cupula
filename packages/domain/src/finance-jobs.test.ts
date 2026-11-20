@@ -17,12 +17,6 @@ import { createFinanceCategoriesService } from './services/finance-categories.ts
 import { createFinanceRecurrencesService } from './services/finance-recurrences.ts';
 import { JOB_KINDS } from './services/index.ts';
 
-/**
- * Job `finance.materialize` (contrato da fase 5, seções 4.4 e 4.7): registrado e agendado na
- * abertura do cofre, diário, com o ponto de retomada no `payload_json` e materialização
- * chamada também no `#activate` do cofre (dias com o app fechado).
- */
-
 const TZ = 'America/Sao_Paulo';
 const DAY_MS = 24 * 60 * 60_000;
 const TEST_KDF = { memoryKiB: 8, iterations: 1, parallelism: 1 };
@@ -190,8 +184,6 @@ describe('cursor entre rodadas (SEG-2-01)', () => {
     }).items;
     expect(materialized).toHaveLength(6);
     expect(materialized.every((item) => item.occurrenceDay !== null)).toBe(true);
-    // Seis ocorrências com orçamento de uma por rodada: a última rodada termina com o cursor
-    // em `null` porque não sobrou nada (e nada se repete).
     expect(rounds).toBe(6);
   });
 });

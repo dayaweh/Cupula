@@ -5,10 +5,6 @@ import { useCallback } from 'react';
 import { useErrorToast } from '../api/feedback.ts';
 import { usePatchSettings } from '../api/hooks.ts';
 
-/**
- * Tema e densidade: a troca vale na hora neste navegador (e fica na preferência local, que
- * evita o flash ao abrir) e é salva no servidor, que é quem vale entre navegadores.
- */
 export function useAppearance() {
   const t = useT();
   const { choice, setChoice } = useTheme();
@@ -27,7 +23,6 @@ export function useAppearance() {
     [mutate, notifyError, t],
   );
 
-  /** Só salva no servidor: para quem já trocou o tema local (o alternador do cabeçalho). */
   const persistTheme = useCallback(
     (theme: ThemeChoice) => {
       save({ theme });

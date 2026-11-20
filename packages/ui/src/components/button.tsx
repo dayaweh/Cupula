@@ -31,7 +31,6 @@ export const buttonVariants = cva(base, {
 });
 
 export interface ButtonProps extends ComponentProps<'button'>, VariantProps<typeof buttonVariants> {
-  /** Renderiza o filho (ex.: um link) com a aparência de botão. */
   asChild?: boolean;
   loading?: boolean;
   iconStart?: ReactNode;
@@ -81,7 +80,6 @@ export const iconButtonVariants = cva(base, {
 
 export interface IconButtonProps
   extends Omit<ComponentProps<'button'>, 'aria-label'>, VariantProps<typeof iconButtonVariants> {
-  /** Nome acessível: o botão não tem texto visível. */
   label: string;
   loading?: boolean;
 }

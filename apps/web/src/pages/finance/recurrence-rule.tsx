@@ -3,20 +3,6 @@ import { Field, Input, Select } from '@cupula/ui';
 import { ruleFromPreset } from '../calendar/recurrence-editor.tsx';
 import { dayOfMonthOf, dayOfWeekOf, monthOfDay } from '../calendar/timezone-select.tsx';
 
-/**
- * Regra da recorrência financeira (contrato da fase 5, seção 2.5).
- *
- * A gramática é a da fase 2 (`packages/contracts/src/rrule.ts`), restrita a `WEEKLY`,
- * `MONTHLY` e `YEARLY` com `INTERVAL`: nada de motor novo. O editor da fase 2
- * (`pages/calendar/recurrence-editor.tsx`) cobre também `DAILY`, `COUNT` e dias múltiplos, que
- * a recorrência financeira não aceita — por isso aqui os presets dele são reutilizados
- * (`ruleFromPreset`) e o resto da tela só oferece o que o contrato permite. O `endDay` não
- * entra na RRULE: ele é campo próprio da recorrência (`startDay`/`endDay`, 3.1).
- *
- * O dia da série vem da data de início: mensal no dia do início (31 cai no último dia dos
- * meses curtos pela expansão do domínio) e anual no mês e dia do início.
- */
-
 export type FinanceRuleFrequency = 'WEEKLY' | 'MONTHLY' | 'YEARLY';
 
 export const FINANCE_RULE_FREQUENCIES: readonly FinanceRuleFrequency[] = [
@@ -25,7 +11,6 @@ export const FINANCE_RULE_FREQUENCIES: readonly FinanceRuleFrequency[] = [
   'YEARLY',
 ];
 
-/** Intervalos do contrato: o mesmo teto do editor da fase 2. */
 export const FINANCE_RULE_INTERVAL_MAX = 366;
 
 export interface FinanceRuleState {
@@ -39,10 +24,6 @@ const PRESET_BY_FREQUENCY = {
   YEARLY: 'yearly',
 } as const satisfies Record<FinanceRuleFrequency, 'weekly' | 'monthly' | 'yearly'>;
 
-/**
- * RRULE canônica da recorrência. Com intervalo 1 sai direto do preset da fase 2 (mesma ordem
- * de partes do contrato); com intervalo maior, `INTERVAL` entra depois de `FREQ`.
- */
 export function financeRrule(
   frequency: FinanceRuleFrequency,
   interval: number,
@@ -66,7 +47,6 @@ export function financeRrule(
   return parts.join(';');
 }
 
-/** Lê a regra gravada de volta para os campos da tela; fora da gramática, assume mensal. */
 export function parseFinanceRule(rrule: string): FinanceRuleState {
   const frequency = /(?:^|;)FREQ=(WEEKLY|MONTHLY|YEARLY)(?:;|$)/.exec(rrule)?.[1];
   const intervalText = /(?:^|;)INTERVAL=(\d+)(?:;|$)/.exec(rrule)?.[1];
@@ -118,20 +98,14 @@ const MONTH_KEYS = [
 
 export interface RecurrenceRuleProps {
   readonly frequency: FinanceRuleFrequency;
-  /** Texto do campo, como o usuário digitou; o parse fica com o formulário. */
   readonly interval: string;
   readonly startDay: string;
   readonly disabled?: boolean | undefined;
   readonly onFrequencyChange: (frequency: FinanceRuleFrequency) => void;
   readonly onIntervalChange: (interval: string) => void;
-  /** Erro do intervalo, já traduzido pelo formulário. */
   readonly error?: string | undefined;
 }
 
-/**
- * Campos da regra: frequência (semanal, mensal, anual), intervalo e a prévia em português.
- * O texto da RRULE não aparece na tela; quem grava é `financeRrule`, com a data de início.
- */
 export function RecurrenceRuleFields({
   frequency,
   interval,

@@ -13,14 +13,6 @@ import {
 } from './cupolas.ts';
 import { isApiError } from './client.ts';
 
-/*
- * Cliente de Cúpulas (contrato da fase 6, seções 5.1 e 5.8).
- *
- * O fake é o servidor: ele cria a cúpula pessoal na primeira leitura, com os seis status
- * padrão, e responde 404 para id inexistente. O que está em teste aqui é o formato de cada
- * chamada, a validação das respostas e o `409` de revisão.
- */
-
 function setup(): FakeApi {
   return new FakeApi().install();
 }

@@ -7,32 +7,12 @@ import { expect, test } from './fixtures.ts';
 import { freezeClockAt, isList, isRecord, localDayInput } from './helpers.ts';
 import { CHANGE_HEADERS, PASSWORD } from '../support.ts';
 
-/**
- * Fluxo do critério de pronto da integração com o Google Calendar (contrato da fase 3, seções 1,
- * 9.6/F2 e 6.9): conectar pelo botão da tela com o servidor falso, escolher dois calendários,
- * ver os eventos na grade com a marca de espelhado, criar evento na Cúpula e vê-lo no "Google",
- * mudar o título lá e vê-lo aqui depois de "sincronizar agora", apagar uma ocorrência de série
- * dos dois lados, erro de sincronização no sino abrindo as Configurações, conflito com o
- * resultado na tela e desconexão mantendo os eventos.
- *
- * Nenhuma rede real e nenhuma conta real: o "Google" é o `test-support/google-fake-server.ts` na
- * porta fixa do contrato (4452), subido por este spec. O servidor do app aponta para ele pelas
- * variáveis `CUPULA_E2E` e `CUPULA_GOOGLE_TEST_ENDPOINTS` (ver `playwright.config.ts`); o falso
- * roda no processo do teste, então as fixtures e as falhas injetadas são chamadas de cá, e o app
- * fala com ele por HTTP em loopback.
- *
- * Os testes rodam só no projeto `desktop` (1280 px): a marca de espelhado do chip precisa da
- * grade, e os eventos criados aqui não podem entrar nas capturas de `92`. O primeiro teste
- * conecta a conta; os seguintes dependem dela, na ordem do arquivo.
- */
-
 const FAKE_PORT = 4452;
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
 const WEB_DIST = path.join(REPO_ROOT, 'apps', 'web', 'dist');
 const TIME_ZONE = 'America/Sao_Paulo';
 const DAY_MS = 24 * 60 * 60_000;
 
-/** Calendários do falso: dois próprios (escolhíveis) e um compartilhado (só leitura). */
 const PRIMARY_ID = 'pessoal.cupula@exemplo.com';
 const WORK_ID = 'trabalho.cupula@exemplo.com';
 const SHARED_ID = 'equipe.cupula@exemplo.com';
@@ -41,9 +21,7 @@ const CONSULTA = 'Consulta médica';
 const CONFLITO = 'Reunião de conflito';
 const SERIES = 'Standup semanal';
 
-/** Título que o Google passa a ter depois de mudar o evento no falso. */
 const CONSULTA_REMOTA = 'Consulta médica (remarcada)';
-/** Título da edição local antes do conflito e o que o Google devolve (mais recente). */
 const CONFLITO_LOCAL = `${CONFLITO} (Cúpula)`;
 const CONFLITO_REMOTO = `${CONFLITO} (Google)`;
 
@@ -53,26 +31,19 @@ let seriesId = '';
 let consultaId = '';
 let conflitoId = '';
 
-/** O falso do teste; falha alto se o `beforeAll` não rodou (projeto errado). */
 function server(): GoogleFakeServer {
   if (fake === null) throw new Error('O servidor falso do Google não foi iniciado neste projeto.');
   return fake;
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Datas (São Paulo não tem horário de verão: o deslocamento é fixo em −03:00)
- * ---------------------------------------------------------------------------------------------- */
-
 function instantOf(day: string, time: string): number {
   return Date.parse(`${day}T${time}:00-03:00`);
 }
 
-/** Instante no formato do Google (`AAAA-MM-DDTHH:MM:SSZ`). */
 function isoAt(day: string, time: string): string {
   return new Date(instantOf(day, time)).toISOString();
 }
 
-/** `AAAA-MM-DD` somado de dias. */
 function addDays(day: string, amount: number): string {
   const parts = day.split('-');
   const date = new Date(
@@ -82,7 +53,6 @@ function addDays(day: string, amount: number): string {
   return date.toISOString().slice(0, 10);
 }
 
-/** Dia da semana do `RRULE` (0 = domingo). */
 function weekdayCode(day: string): string {
   const parts = day.split('-');
   const weekday = new Date(
@@ -92,7 +62,6 @@ function weekdayCode(day: string): string {
   return codes[weekday] ?? 'MO';
 }
 
-/** `20261116T120000Z`, como o `EXDATE` da série é enviado (2.8). */
 function compactUtc(instant: number): string {
   return new Date(instant)
     .toISOString()
@@ -100,19 +69,10 @@ function compactUtc(instant: number): string {
     .replace(/\.\d{3}Z$/u, 'Z');
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Apoio da tela e da API
- * ---------------------------------------------------------------------------------------------- */
-
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 }
 
-/**
- * Abre o cofre e mantém a sessão da página. Em execução só deste spec o cofre ainda está
- * "uninitialized" (quem cria é o primeiro acesso, de outro arquivo); aqui se escolhe setup ou
- * login, como o helper das outras suítes faz no `signIn`.
- */
 async function openVault(page: Page): Promise<void> {
   const status = await page.request.get('/api/v1/status');
   const body: unknown = await status.json();
@@ -124,21 +84,14 @@ async function openVault(page: Page): Promise<void> {
   expect(response.ok(), `abertura do cofre falhou (${response.status()})`).toBe(true);
 }
 
-/** Cartão do Google nas Configurações › Integrações (é o `group` com o título do cartão). */
 function googleCard(page: Page) {
   return page.getByRole('group', { name: 'Google Calendar' });
 }
 
-/** Linha `aria-live` do status da sincronização. */
 function statusLine(page: Page) {
   return page.getByRole('status', { name: 'Status da sincronização' });
 }
 
-/**
- * "Sincronizar agora" pela tela. A trava de 10 s do contrato (2.5) devolve `429` se dois testes
- * sincronizarem em sequência; o instante da última rodada manual é acompanhado aqui e o clique só
- * acontece quando a janela passou.
- */
 let lastManualSyncAt = 0;
 
 async function waitForSyncWindow(page: Page): Promise<void> {
@@ -165,8 +118,6 @@ async function syncNowFromSettings(page: Page): Promise<void> {
       await expect(page.getByText('Sincronização concluída').first()).toBeVisible();
       return;
     }
-    // A trava de 10 s do servidor (2.5) continua valendo entre uma rodada e a seguinte, mesmo
-    // quando o estado local daqui se perde (o servidor é outro processo); espera o que falta.
     if (response.status() !== 429) {
       throw new Error(`POST /integrations/google/sync respondeu ${response.status()}`);
     }
@@ -181,7 +132,6 @@ async function syncNowFromSettings(page: Page): Promise<void> {
   throw new Error('A sincronização não passou da trava de 10 s.');
 }
 
-/** Abre o calendário numa visão e num dia, como a busca e as notificações fazem. */
 async function openCalendar(
   page: Page,
   view: 'month' | 'week' | 'day' | 'agenda',
@@ -192,12 +142,10 @@ async function openCalendar(
   await expect(page.getByRole('tab', { name: 'Agenda' })).toBeVisible();
 }
 
-/** Item do feed na tela (chip da grade, linha da agenda ou cartão da Início). */
 function feedItem(page: Page, title: string) {
   return page.getByRole('button', { name: new RegExp(escapeRegExp(title)) });
 }
 
-/** Títulos do feed de eventos num intervalo (a mesma rota que as telas leem). */
 async function feedTitles(page: Page, from: number, to: number): Promise<string[]> {
   const response = await page.request.get(
     `/api/v1/agenda/feed?from=${String(from)}&to=${String(to)}&sources=events&limit=100`,
@@ -214,7 +162,6 @@ async function feedTitles(page: Page, from: number, to: number): Promise<string[
   return titles;
 }
 
-/** Diálogo de escopo da fase 2 (2.10), usado para apagar só esta ocorrência. */
 async function chooseScope(page: Page, scope: 'Só este' | 'Este e os próximos' | 'Todos') {
   const dialog = page.getByRole('alertdialog', { name: 'Apagar da repetição' });
   await expect(dialog).toBeVisible();
@@ -222,7 +169,6 @@ async function chooseScope(page: Page, scope: 'Só este' | 'Este e os próximos'
   await dialog.getByRole('button', { name: 'Apagar' }).click();
 }
 
-/** Token de acesso válido no falso, o que o app acabou de usar (é fictício e só do falso). */
 function fakeAccessToken(): string {
   const access = server().getTokens().access;
   const token = access.at(-1);
@@ -230,7 +176,6 @@ function fakeAccessToken(): string {
   return token;
 }
 
-/** Muda um evento direto no "Google" (o mesmo `PATCH` que a pessoa faria lá). */
 async function patchRemote(
   calendarId: string,
   eventId: string,
@@ -253,15 +198,9 @@ async function patchRemote(
   await response.text();
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Semeadura do falso
- * ---------------------------------------------------------------------------------------------- */
-
 async function startFixtureServer(): Promise<void> {
   const started = await startGoogleFakeServer({ port: FAKE_PORT });
   fake = started;
-  // Relógio do falso no presente: os eventos criados aqui aparecem na grade de hoje, e a regra
-  // "vence a alteração mais recente" (2.6) compara o `updated` remoto com o `updated_at` local.
   started.setNow(Date.now());
 
   started.addCalendar({
@@ -304,12 +243,6 @@ async function startFixtureServer(): Promise<void> {
   seriesId = series.id;
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Configuração do projeto
- * ---------------------------------------------------------------------------------------------- */
-
-// O navegador precisa navegar para o authorize do falso em `127.0.0.1`; toda outra origem
-// continua barrada pela fixture de saúde da página.
 test.use({ externalHosts: ['127.0.0.1'] });
 
 test.beforeEach(({}, testInfo) => {
@@ -329,10 +262,6 @@ test.afterAll(async ({}, testInfo) => {
   await fake?.close();
   fake = null;
 });
-
-/* ------------------------------------------------------------------------------------------------
- * S28 — o build do front não fala com o Google
- * ---------------------------------------------------------------------------------------------- */
 
 test('S28 — nenhum arquivo de apps/web/dist cita o Google', () => {
   const files: string[] = [];
@@ -356,14 +285,8 @@ test('S28 — nenhum arquivo de apps/web/dist cita o Google', () => {
       offenders.push(path.relative(WEB_DIST, file));
     }
   }
-  // S28 do contrato (6.8): nenhuma requisição para o Google sai do front; a CSP continua
-  // `connect-src 'self'` e o fluxo OAuth é navegação de documento montada pelo servidor.
   expect(offenders, 'arquivos do build com domínio do Google').toEqual([]);
 });
-
-/* ------------------------------------------------------------------------------------------------
- * Fluxos do critério de pronto
- * ---------------------------------------------------------------------------------------------- */
 
 test('conecta pelo botão, escolhe dois calendários e vê os eventos com a marca de espelhado', async ({
   page,
@@ -373,13 +296,10 @@ test('conecta pelo botão, escolhe dois calendários e vê os eventos com a marc
   await expect(page.getByRole('heading', { level: 2, name: 'Integrações' })).toBeVisible();
 
   const card = googleCard(page);
-  // Estado desconectado, com a promessa do 2.11: nada sai sem o dono habilitar.
   await expect(
     card.getByText('Conecte a conta para espelhar os eventos dos calendários que você escolher.'),
   ).toBeVisible();
 
-  // 2.2: o botão chama a API e navega para o authorize; o falso devolve `code` + `state` e o
-  // callback do servidor termina em `?google=conectado`.
   await card.getByRole('button', { name: 'Conectar Google' }).click();
   await page.waitForURL(/\/configuracoes\/integracoes\?google=conectado/u);
   await expect(page.getByRole('status', { name: 'Resultado da conexão' })).toContainText(
@@ -388,7 +308,6 @@ test('conecta pelo botão, escolhe dois calendários e vê os eventos com a marc
   await expect(card.getByText(PRIMARY_ID)).toBeVisible();
   await expect(card.getByText('Ainda não sincronizou')).toBeVisible();
 
-  // 2.9: escolha dos dois calendários próprios, com o compartilhado desabilitado e o motivo.
   await card.getByRole('button', { name: 'Escolher calendários' }).click();
   const picker = page.getByRole('dialog', { name: 'Calendários do Google' });
   await expect(picker).toBeVisible();
@@ -411,16 +330,13 @@ test('conecta pelo botão, escolhe dois calendários e vê os eventos com a marc
   const chosen = card.getByRole('list', { name: 'Calendários do Google escolhidos' });
   await expect(chosen.getByRole('listitem')).toHaveCount(2);
 
-  // A rodada traz os eventos das fixtures para os espelhos e grava a última sincronização.
   await syncNowFromSettings(page);
   await expect(statusLine(page)).toContainText('Última sincronização');
 
-  // 7.4 e QA-3-04: a grade mostra a nuvem de "do Google" no chip, não só no nome acessível.
   await openCalendar(page, 'week', today);
   await expect(feedItem(page, CONSULTA).first()).toBeVisible();
   await expect(page.locator('.fc-event [data-google-mark]').first()).toBeVisible();
 
-  // A agenda (a via acessível) já mostrava a marca; continua mostrando.
   await openCalendar(page, 'agenda', today);
   await expect(feedItem(page, CONSULTA).first()).toBeVisible();
   await expect(page.locator('[data-google-mark]').first()).toBeVisible();
@@ -437,14 +353,12 @@ test('cria evento na Cúpula escolhendo o calendário espelho e ele chega ao Goo
   const dialog = page.getByRole('dialog', { name: 'Novo evento' });
   await expect(dialog).toBeVisible();
   await dialog.getByLabel('Título').fill(title);
-  // QA-3-05: o calendário de destino é a escolha do diálogo; "Trabalho QA" é o espelho.
   await dialog.getByRole('radio', { name: /Trabalho QA/u }).click();
   await dialog.getByLabel('Início', { exact: true }).fill(`${today}T14:00`);
   await dialog.getByLabel('Fim', { exact: true }).fill(`${today}T15:00`);
   await dialog.getByRole('button', { name: 'Salvar' }).click();
   await expect(page.getByText('Evento criado').first()).toBeVisible();
 
-  // A escrita entra na fila (2.5) e a rodada empurra o estado atual.
   await syncNowFromSettings(page);
   const remote = server()
     .listEvents(WORK_ID)
@@ -458,7 +372,6 @@ test('cria evento na Cúpula escolhendo o calendário espelho e ele chega ao Goo
   );
   expect(server().countRequests({ method: 'POST', pathIncludes: '/events' })).toBeGreaterThan(0);
 
-  // E continua na agenda local, no calendário espelho.
   await openCalendar(page, 'day', today);
   await expect(feedItem(page, title).first()).toBeVisible();
 });
@@ -473,8 +386,6 @@ test('mudar o título no Google aparece depois de "sincronizar agora" e o status
   await openCalendar(page, 'agenda', today);
   await expect(feedItem(page, CONSULTA_REMOTA).first()).toBeVisible();
 
-  // 7.3: "última sincronização há 2 minutos", em texto relativo com o instante absoluto no
-  // `title`. O relógio da página é congelado 2 minutos à frente da rodada e a tela recarrega.
   const twoMinutesLater = new Date(Date.now() + 2 * 60_000).toISOString();
   await freezeClockAt(page, twoMinutesLater);
   await page.goto('/configuracoes/integracoes');
@@ -484,7 +395,6 @@ test('mudar o título no Google aparece depois de "sincronizar agora" e o status
 test('apagar uma ocorrência de série nos dois lados', async ({ page }) => {
   await openVault(page);
 
-  // Lado Cúpula → Google: "só este" + apagar reescreve a `recurrence` do mestre com `EXDATE`.
   await openCalendar(page, 'agenda', today);
   await feedItem(page, SERIES).first().click();
   const dialog = page.getByRole('dialog', { name: 'Editar evento' });
@@ -498,8 +408,6 @@ test('apagar uma ocorrência de série nos dois lados', async ({ page }) => {
   const master = server().getEvent(WORK_ID, seriesId);
   expect(master?.recurrence ?? []).toContain(`EXDATE:${compactUtc(instantOf(today, '09:00'))}`);
 
-  // Lado Google → Cúpula: a ocorrência da semana que vem é cancelada no falso; depois da
-  // rodada ela sai do feed, sem tocar nas outras.
   const nextWeek = addDays(today, 7);
   server().addException(WORK_ID, seriesId, {
     originalStartTime: { dateTime: isoAt(nextWeek, '09:00'), timeZone: TIME_ZONE },
@@ -510,8 +418,6 @@ test('apagar uma ocorrência de série nos dois lados', async ({ page }) => {
   const titles = await feedTitles(page, from, from + DAY_MS - 1);
   expect(titles.filter((title) => title === SERIES)).toHaveLength(0);
 
-  // A ocorrência de hoje (já apagada na Cúpula) e a da semana seguinte (cancelada no Google)
-  // não voltam; as seguintes continuam na série.
   const fortnight = instantOf(addDays(today, 14), '00:00');
   const others = await feedTitles(page, fortnight, fortnight + 7 * DAY_MS);
   expect(others).toContain(SERIES);
@@ -523,8 +429,6 @@ test('erro de sincronização vira aviso no sino que abre as Configurações', a
   const card = googleCard(page);
   await expect(card.getByRole('button', { name: 'Sincronizar agora' })).toBeEnabled();
 
-  // 2.5 e 7.3: falha transitória no puxar vira código fechado no status, nunca a mensagem crua.
-  // Só o `GET` (a puxada) falha: um `POST` de envio pendente consumiria a falha injetada.
   server().failNext({ status: 500, method: 'GET', pathIncludes: '/events' });
   await waitForSyncWindow(page);
   await card.getByRole('button', { name: 'Sincronizar agora' }).click();
@@ -533,7 +437,6 @@ test('erro de sincronização vira aviso no sino que abre as Configurações', a
   await expect(statusLine(page)).toContainText('O Google teve um problema');
   await expect(card.getByText('Erro na sincronização')).toBeVisible();
 
-  // I14: o aviso chega ao sino e abre a seção certa.
   await page.getByRole('button', { name: /^Notificações/u }).click();
   const notice = page.getByRole('link', { name: /Falha ao sincronizar com o Google/u });
   await expect(notice).toBeVisible();
@@ -553,8 +456,6 @@ test('conflito resolvido: o Google vence e o resultado aparece na tela', async (
   await dialog.getByRole('button', { name: 'Salvar' }).click();
   await expect(page.getByText('Evento salvo').first()).toBeVisible();
 
-  // O "Google" muda o mesmo evento depois, com `updated` 10 minutos à frente do relógio local:
-  // o envio bate em `412` e a regra do 2.6 dá o remoto como vencedor.
   server().setNow(Date.now() + 10 * 60_000);
   await patchRemote(WORK_ID, conflitoId, { summary: CONFLITO_REMOTO });
 
@@ -566,7 +467,6 @@ test('conflito resolvido: o Google vence e o resultado aparece na tela', async (
   await expect(list).toContainText(CONFLITO_REMOTO);
   await expect(list).toContainText('o Google venceu');
 
-  // E o evento local ficou com a versão do Google, sem segunda linha do tempo.
   await openCalendar(page, 'agenda', today);
   await expect(feedItem(page, CONFLITO_REMOTO).first()).toBeVisible();
 });
@@ -582,7 +482,6 @@ test('desconectar mantendo os eventos e seguir usando o calendário local sem re
   await card.getByRole('button', { name: 'Desconectar' }).click();
   const dialog = page.getByRole('alertdialog', { name: 'Desconectar o Google?' });
   await expect(dialog).toBeVisible();
-  // 2.11: manter é o padrão; apagar é escolha explícita.
   await expect(
     dialog.getByRole('checkbox', { name: 'Apagar também os eventos importados' }),
   ).not.toBeChecked();
@@ -594,13 +493,11 @@ test('desconectar mantendo os eventos e seguir usando o calendário local sem re
   ).toBeVisible();
   expect(server().countRequests({ method: 'POST', pathIncludes: '/revoke' })).toBeGreaterThan(0);
 
-  // Os eventos importados ficam, com a marca, e os espelhos dizem que não sincronizam.
   await openCalendar(page, 'agenda', today);
   await expect(feedItem(page, CONSULTA_REMOTA).first()).toBeVisible();
   await expect(page.locator('[data-google-mark]').first()).toBeVisible();
   await expect(page.getByText('não sincronizando').first()).toBeVisible();
 
-  // Uso local não fala com o Google: nem requisição de escrita, nem chamada de status.
   const before = server().requests.length;
   await page.getByRole('button', { name: 'Novo evento' }).click();
   const create = page.getByRole('dialog', { name: 'Novo evento' });

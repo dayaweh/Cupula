@@ -12,14 +12,6 @@ import { ctxOf } from '../env.ts';
 import type { App, RouteDeps } from '../env.ts';
 import { errorResponse, jsonBody, jsonContent, OK } from '../http.ts';
 
-/**
- * Modelos de nota (contrato da fase 1, seções 2.12, 4.6, 5.4 e 9.3 C2).
- *
- * Os sete embutidos vêm de código e não estão no banco: `PATCH` e `DELETE` neles dão `403`
- * (para mudar, a pessoa duplica). Próprios seguem o CRUD normal, com nome único por usuário
- * (`409`) e teto de 100. `ref` é `b.<slug>` ou o UUID do modelo próprio.
- */
-
 const tags = ['templates'];
 
 const templateListRoute = createRoute({

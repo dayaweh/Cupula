@@ -4,14 +4,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { renderApp } from '../../test/render-app.tsx';
 
-/*
- * E2: casca, árvore, captura rápida e tela inicial de Anotações.
- *
- * Tudo roda contra a fake-api (`test/fake-api.ts`), que responde no formato dos contratos.
- * A rota é lazy; o primeiro teste confere o anúncio de carregamento e os seguintes esperam
- * o bloco com folga para não depender do transformador sob carga.
- */
-
 const LAZY_TIMEOUT = 10_000;
 
 async function openNotes(api: FakeApi = new FakeApi()) {
@@ -36,7 +28,6 @@ describe('casca e tela inicial de Anotações', () => {
     expect(
       await screen.findByRole('heading', { name: 'Suas anotações começam aqui' }),
     ).toBeInTheDocument();
-    // A captura fica em destaque e o botão "Criar nota" aparece no cabeçalho e no vazio.
     expect(screen.getAllByRole('button', { name: 'Criar nota' }).length).toBeGreaterThan(0);
     expect(
       await screen.findByRole('heading', { name: 'Nenhuma página ainda' }),
@@ -84,7 +75,6 @@ describe('casca e tela inicial de Anotações', () => {
     expect(within(inbox).getByRole('link', { name: /Captura solta/ })).toBeInTheDocument();
     expect(within(favorites).getByRole('link', { name: /Página favorita/ })).toBeInTheDocument();
     expect(within(recent).getByRole('link', { name: /Mexida hoje/ })).toBeInTheDocument();
-    // A captura não aparece duas vezes: a árvore só lista o que já saiu da Caixa de Entrada.
     expect(screen.queryByRole('treeitem', { name: 'Captura solta' })).not.toBeInTheDocument();
   });
 
@@ -264,7 +254,6 @@ describe('árvore de páginas', () => {
     const dataTransfer = { setData: vi.fn(), effectAllowed: 'none' };
 
     fireEvent.dragStart(daughterRow, { dataTransfer });
-    // A linha marcada como “sendo arrastada” é a filha; a mãe fica intacta.
     expect(daughterRow).toHaveClass('opacity-50');
     expect(motherRow).not.toHaveClass('opacity-50');
 
@@ -297,8 +286,6 @@ describe('árvore de páginas', () => {
 
     await waitFor(() => {
       const body = api.callsTo('PUT', `/pages/${source.id}/move`)[0]?.body;
-      // A árvore carregou 50 raízes; o servidor recebe um valor acima do total e faz o clamp
-      // ao fim real (REV-1-18), em vez de inserir na posição 50.
       expect(body).toEqual({ parentId: null, position: 100_000 });
     });
     expect(await screen.findByText('Página movida')).toBeInTheDocument();

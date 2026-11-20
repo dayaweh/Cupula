@@ -8,10 +8,6 @@ import { NotFoundPage, RouteErrorPage, HomePage } from './pages/pages.tsx';
 import { LoadingRows } from './pages/query-state.tsx';
 import { AppShell } from './shell/app-shell.tsx';
 
-/*
- * Telas fora da Inicial entram em blocos próprios: o primeiro carregamento só baixa
- * a casca e a tela pedida. A Inicial fica no bloco principal por ser o destino padrão.
- */
 const AreaPlaceholderPage = lazy(() =>
   import('./pages/area-placeholder.tsx').then((module) => ({
     default: module.AreaPlaceholderPage,
@@ -30,10 +26,6 @@ const StyleguidePage = lazy(() =>
     default: module.StyleguidePage,
   })),
 );
-/*
- * Anotações inteiras (casca, árvore, captura e telas) ficam num bloco próprio: o editor é o
- * maior pacote do app e a Tela Inicial não pode pagar por ele (seção 8.4).
- */
 const NotesHomePage = lazy(() =>
   import('./pages/notes/index.ts').then((module) => ({ default: module.NotesHomePage })),
 );
@@ -51,22 +43,13 @@ const NotesTemplatesPage = lazy(() =>
 const NotesGraphPage = lazy(() =>
   import('./pages/notes/index.ts').then((module) => ({ default: module.NotesGraphPage })),
 );
-/*
- * Calendário inteiro (casca, barra, visões e as abas de Tarefas e Rotinas) num bloco
- * próprio: o FullCalendar e as telas do dia não pesam no primeiro carregamento.
- */
 const CalendarArea = lazy(() =>
   import('./pages/calendar/index.ts').then((module) => ({ default: module.CalendarArea })),
 );
 const CalendarPage = lazy(() =>
   import('./pages/calendar/index.ts').then((module) => ({ default: module.CalendarPage })),
 );
-// As abas têm módulo próprio (E3/E4) e entram no mesmo bloco lazy da área.
 const CalendarRoutinesPage = lazy(() => import('./pages/calendar/routines-page.tsx'));
-/*
- * Projetos (fase 6, seção 7.1) num bloco próprio, como Finanças: quadro, lista, arquivo,
- * cúpulas, visão Tarefas e detalhe só chegam quando a área é aberta.
- */
 const ProjectsBoardPage = lazy(() =>
   import('./pages/projects/board.tsx').then((module) => ({
     default: module.ProjectsBoardPage,
@@ -97,10 +80,6 @@ const ProjectDetailPage = lazy(() =>
     default: module.ProjectDetailPage,
   })),
 );
-/*
- * Metas e Hábitos (fase 4, seção 7.1) num bloco próprio: gráficos e telas da área não pesam
- * no primeiro carregamento.
- */
 const goalsModule = () => import('./pages/goals/index.ts');
 const GoalsArea = lazy(() => goalsModule().then((m) => ({ default: m.GoalsArea })));
 const GoalsTodayPage = lazy(() => goalsModule().then((m) => ({ default: m.GoalsTodayPage })));
@@ -109,7 +88,6 @@ const HabitDetailPage = lazy(() => goalsModule().then((m) => ({ default: m.Habit
 const GoalsListPage = lazy(() => goalsModule().then((m) => ({ default: m.GoalsListPage })));
 const GoalDetailPage = lazy(() => goalsModule().then((m) => ({ default: m.GoalDetailPage })));
 const LifeWheelPage = lazy(() => goalsModule().then((m) => ({ default: m.LifeWheelPage })));
-/* Finanças (fase 5, seção 7.1) num bloco próprio, como Metas. */
 const financeModule = () => import('./pages/finance/index.ts');
 const FinanceArea = lazy(() => financeModule().then((m) => ({ default: m.FinanceArea })));
 const FinanceOverviewPage = lazy(() =>
@@ -137,7 +115,6 @@ const FinanceImportPage = lazy(() =>
   financeModule().then((m) => ({ default: m.FinanceImportPage })),
 );
 
-/** Enquanto o bloco da tela chega, o conteúdo anuncia que está carregando. */
 function RouteFallback() {
   const t = useT();
   return <LoadingRows label={t('common.loading')} rows={4} />;
@@ -147,16 +124,8 @@ function defer(node: ReactNode) {
   return <Suspense fallback={<RouteFallback />}>{node}</Suspense>;
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Projetos: última visão e destinos antigos (contrato da fase 6, seções 2.10, 7.1, 7.3 e 7.6)
- * ---------------------------------------------------------------------------------------------- */
-
 const PROJECTS_VIEW_KEY = 'cupula.projects.last-view';
 
-/**
- * A visão escolhida é lembrada por pessoa (7.3). A URL manda; a preferência só decide o
- * padrão de quem entra na área sem dizer qual visão quer.
- */
 function ProjectsViewMemory({
   view,
   children,
@@ -170,12 +139,10 @@ function ProjectsViewMemory({
   return <>{children}</>;
 }
 
-/** Em tela estreita a lista é o modo recomendado e o padrão (7.2 e 7.10). */
 function isNarrowViewport(): boolean {
   return typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 639px)').matches;
 }
 
-/** Visão lembrada por pessoa; sem escolha gravada, o quadro é o padrão do contrato. */
 function storedProjectsView(): 'board' | 'list' {
   return readStored(PROJECTS_VIEW_KEY) === 'list' ? 'list' : 'board';
 }
@@ -187,11 +154,6 @@ function searchWithout(search: URLSearchParams, name: string): string {
   return text.length === 0 ? '' : `?${text}`;
 }
 
-/**
- * Entrada de `/projetos`: aceita o endereço canônico do contrato (`?vista=`) e manda cada
- * visão para a sua rota. Sem `vista`, o quadro abre em tela larga e a lista, em 360 px.
- * O bloco do quadro é carregado só quando esta rota é pedida.
- */
 const ProjectsIndexPage = lazy(() => {
   function ProjectsIndexGate() {
     const [params] = useSearchParams();
@@ -202,11 +164,6 @@ const ProjectsIndexPage = lazy(() => {
     if (vista === null && isNarrowViewport()) {
       return <Navigate to={`/projetos/lista${searchWithout(params, 'vista')}`} replace />;
     }
-    /*
-     * A entrada sem `cupula` é a da barra lateral: ela abre a última visão escolhida. O
-     * link "Quadro" das telas leva `?cupula=`, então continua indo ao quadro mesmo quando
-     * a preferência é a lista.
-     */
     if (vista === null && !params.has('cupula') && storedProjectsView() === 'list') {
       return <Navigate to={`/projetos/lista${searchWithout(params, 'vista')}`} replace />;
     }
@@ -219,26 +176,21 @@ const ProjectsIndexPage = lazy(() => {
   return Promise.resolve({ default: ProjectsIndexGate });
 });
 
-/** `/calendario/tarefas` deixou de ser tela: o destino novo leva `tarefa` e `dia` (2.10). */
 function CalendarTasksRedirect() {
   const location = useLocation();
   return <Navigate to={{ pathname: '/projetos/tarefas', search: location.search }} replace />;
 }
 
-/** Rotas do app. Exportadas para os testes montarem um roteador em memória. */
 export const routes: RouteObject[] = [
   {
     path: '/',
     element: <AppShell />,
     children: [
       {
-        // Sem caminho: só existe para o erro de uma tela não derrubar a casca.
         errorElement: <RouteErrorPage />,
         children: [
           { index: true, element: <HomePage /> },
           {
-            // Um bloco lazy para `/calendario/*` (7.1). Mês e agenda chegam pelos encaixes
-            // da casca (import lazy); semana e dia entram quando a D3 publicar as visões.
             path: 'calendario',
             element: defer(<CalendarArea />),
             children: [
@@ -260,7 +212,6 @@ export const routes: RouteObject[] = [
             path: 'anotacoes/grafo',
             element: defer(<NotesGraphPage />),
           },
-          // E3: nota aberta com editor e autosave.
           { path: 'anotacoes/:pageId', element: defer(<NotesPageView />) },
           {
             path: 'metas',
@@ -288,7 +239,6 @@ export const routes: RouteObject[] = [
               { path: 'importar', element: defer(<FinanceImportPage />) },
             ],
           },
-          // Fase 6: as rotas fixas vêm antes de `/projetos/:projectId` (7.1).
           { path: 'projetos', element: defer(<ProjectsIndexPage />) },
           {
             path: 'projetos/lista',

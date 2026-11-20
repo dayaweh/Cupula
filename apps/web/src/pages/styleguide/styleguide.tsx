@@ -32,7 +32,6 @@ import {
   TypeSection,
 } from './foundations.tsx';
 
-// Mesmos ids usados pelas seções, na ordem em que aparecem.
 const index = [
   { id: 'preferencias', key: 'styleguide.sections.preferences' },
   { id: 'cores', key: 'styleguide.sections.colors' },
@@ -60,7 +59,6 @@ const index = [
   { id: 'rolagem', key: 'styleguide.sections.scroll' },
 ] as const satisfies readonly { id: string; key: MessageKey }[];
 
-/** Página interna: todos os tokens e componentes, em todos os estados. */
 export function StyleguidePage() {
   const t = useT();
   usePageTitle(t('styleguide.title'));

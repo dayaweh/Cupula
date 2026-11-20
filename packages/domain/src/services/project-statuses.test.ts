@@ -19,15 +19,6 @@ import { createProjectStatusesService } from './project-statuses.ts';
 import type { ProjectStatusesService } from './project-statuses.ts';
 import { createRemindersService } from './reminders.ts';
 
-/**
- * Status por cúpula (contrato da fase 6, seções 2.3, 4.3 e 6.2).
- *
- * O tipo é fixo e a ordem manda no quadro; renomear e recolorir não mudam o tipo. Apagar o
- * último status é recusado, e apagar um status com projeto exige `moveTo` da mesma cúpula
- * (esse caso, com o `closed_at` recalculado, vive em `projects.test.ts`, onde o projeto é
- * observado pelo serviço).
- */
-
 let env: OpenVault;
 let handle: DatabaseHandle;
 let core: Core;
@@ -60,7 +51,6 @@ afterEach(() => {
   cleanup();
 });
 
-/** Usuário sintético no mesmo banco: sem sessão, só a linha de `users` (2.1). */
 function syntheticUser(displayName: string): string {
   const id = newId();
   const now = env.clock.now();
@@ -87,7 +77,6 @@ describe('status por tipo e por ordem (2.3)', () => {
     ]);
     expect(list.map((status) => status.position)).toEqual([0, 1, 2, 3, 4, 5]);
     expect(list.every((status) => status.cupolaId === personal.id)).toBe(true);
-    // Sem `cupolaId` a lista é a da cúpula pessoal (5.3).
     expect(statuses.list(ctx, personal.id).items).toEqual(list);
   });
 
@@ -99,12 +88,10 @@ describe('status por tipo e por ordem (2.3)', () => {
       throw new Error('faltou o status da cúpula');
     }
 
-    // O id basta: a cúpula vem da própria linha, sem varrer a lista de cúpulas (5.2).
     expect(statuses.get(ctx, fromCasa.id)).toEqual(fromCasa);
     expect(statuses.get(ctx, fromCasa.id).cupolaId).toBe(casa.id);
     expect(() => statuses.get(ctx, personal.id)).toThrow(NotFoundError);
 
-    // Estranho (sem papel) recebe 404, nunca confirma a existência (6.2).
     expect(() => statuses.get(ctxOf(syntheticUser('Estranho')), fromCasa.id)).toThrow(
       NotFoundError,
     );
@@ -142,7 +129,6 @@ describe('status por tipo e por ordem (2.3)', () => {
     expect(() => statuses.update(ctx, created.id, created.revision, { name: 'Outra' })).toThrow(
       ConflictError,
     );
-    // O nome é único na cúpula sem diferenciar maiúsculas.
     expect(() => statuses.create(ctx, { name: 'ideia', kind: 'active', palette: 'blue' })).toThrow(
       ConflictError,
     );
@@ -197,7 +183,6 @@ describe('papéis do status (6.2)', () => {
       palette: 'red',
     });
 
-    // `viewer` lê e recebe 403 em qualquer escrita de status.
     expect(statuses.list(mariaCtx, casa.id).items).toHaveLength(7);
     expect(() =>
       statuses.create(mariaCtx, {
@@ -214,7 +199,6 @@ describe('papéis do status (6.2)', () => {
       statuses.remove(mariaCtx, created.id);
     }).toThrow(ForbiddenError);
 
-    // `editor` edita e reordena, mas apagar status é do dono.
     expect(
       statuses.update(joaoCtx, created.id, created.revision, { palette: 'amber' }),
     ).toMatchObject({ palette: 'amber', revision: created.revision + 1 });
@@ -225,11 +209,9 @@ describe('papéis do status (6.2)', () => {
     }).toThrow(ForbiddenError);
     expect(editorMembership.role).toBe('editor');
 
-    // O dono apaga.
     statuses.remove(ctx, created.id);
     expect(statuses.list(ctx, casa.id).items.map((status) => status.id)).not.toContain(created.id);
 
-    // Não-membro não confirma existência: 404 na leitura e na escrita.
     const strangerCtx = ctxOf(syntheticUser('Estranho'));
     expect(() => statuses.list(strangerCtx, casa.id)).toThrow(NotFoundError);
     expect(() => statuses.update(strangerCtx, created.id, 1, { name: 'X' })).toThrow(NotFoundError);

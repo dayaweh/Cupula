@@ -14,16 +14,13 @@ export const THEME_CHOICES = ['light', 'dark', 'system'] as const;
 export type ThemeChoice = (typeof THEME_CHOICES)[number];
 export type ResolvedTheme = 'light' | 'dark';
 
-/** Mesma chave lida pelo script anti-flash (`apps/web/public/theme-init.js`). */
 export const THEME_STORAGE_KEY = 'cupula.theme';
 
 const DARK_QUERY = '(prefers-color-scheme: dark)';
 const TRANSITION_MS = 450;
 
 interface ThemeContextValue {
-  /** Preferência da pessoa. */
   choice: ThemeChoice;
-  /** Tema efetivamente aplicado. */
   resolved: ResolvedTheme;
   setChoice: (choice: ThemeChoice) => void;
 }
@@ -56,8 +53,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   useLayoutEffect(() => {
     const root = document.documentElement;
-    // Na primeira pintura o script anti-flash já deixou o atributo certo:
-    // a transição só entra em trocas feitas depois disso.
     if (!first.current && root.getAttribute('data-theme') !== resolved) {
       root.setAttribute('data-theme-transition', '');
       window.clearTimeout(timer.current);

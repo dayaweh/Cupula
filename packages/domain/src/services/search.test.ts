@@ -4,14 +4,6 @@ import type { Ctx } from '../ctx.ts';
 import { cleanup, openVault, rawHandle, START } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
 
-/**
- * Busca global com o dia da ocorrência (contrato 2.14 e QA-2-12/QA-2-18).
- *
- * O índice FTS guarda id e tipo; o dia da próxima ocorrência é calculado na leitura, com a
- * mesma expansão da agenda (exceções incluídas). Sem ele a paleta abria a rotina e o evento
- * no dia de hoje, mesmo quando a ocorrência encontrada era de outro dia.
- */
-
 const TZ = 'America/Sao_Paulo';
 const TODAY = formatDay(START, TZ);
 
@@ -79,7 +71,6 @@ describe('busca: próximo dia da ocorrência', () => {
       rrule: 'FREQ=WEEKLY;BYDAY=MO',
     });
 
-    // Hoje (15/01/2027) a próxima segunda é 18/01, não 07/12 do início da série.
     expect(TODAY).toBe('2027-01-15');
     expect(dayOf(env, ctx, 'violão')).toBe('2027-01-18');
   });
@@ -138,11 +129,6 @@ describe('busca: próximo dia da ocorrência', () => {
   });
 });
 
-/**
- * Busca de hábito e meta (contrato da fase 4, seções 2.10/3.4 e teste I6): hábito entra pelo
- * título e meta pelo título mais a descrição. Criar, editar, apagar e desfazer mexem no índice
- * pela mesma porta das outras entidades; hábito e meta não têm dia de ocorrência.
- */
 describe('busca: hábito e meta (I6)', () => {
   function hits(term: string) {
     if (env === undefined) throw new Error('cofre ausente');
@@ -179,7 +165,6 @@ describe('busca: hábito e meta (I6)', () => {
     expect(hits('paginas')).toEqual([
       expect.objectContaining({ entityType: 'goal', entityId: goal.id, title: 'Ler mais' }),
     ]);
-    // A descrição é corpo, não título: o tipo e o destino saem do mesmo resultado.
     expect(hits('marco')[0]).toMatchObject({ entityType: 'goal', entityId: goal.id, day: null });
   });
 
@@ -229,11 +214,6 @@ describe('busca: hábito e meta (I6)', () => {
   });
 });
 
-/**
- * Busca de finanças (contrato da fase 5, seções 2.10/I5 e 3.4): conta pelo nome, lançamento
- * pela descrição e pela nota, recorrência pela descrição. A conta de outro usuário não
- * aparece, ainda que o termo seja o mesmo.
- */
 describe('busca: finanças (I5)', () => {
   function hits(term: string) {
     if (env === undefined) throw new Error('cofre ausente');
@@ -286,7 +266,6 @@ describe('busca: finanças (I5)', () => {
         title: 'Pão de queijo',
       }),
     ]);
-    // A nota é corpo do documento: o mesmo lançamento responde pelo texto dela.
     expect(hits('esquina')[0]).toMatchObject({
       entityType: 'finance_transaction',
       entityId: transaction.id,
@@ -346,13 +325,11 @@ describe('busca: projetos (fase 6, 2.9 e I8)', () => {
       palette: 'amber',
     });
 
-    // O índice é por pessoa (2.4): o dono acha o projeto pelo nome e pela descrição.
     expect(hits('reforma')).toEqual([
       expect.objectContaining({
         entityType: 'project',
         entityId: project.id,
         title: 'Reforma da cozinha',
-        // Projeto não tem dia de ocorrência: a paleta abre `/projetos/<id>`.
         day: null,
       }),
     ]);

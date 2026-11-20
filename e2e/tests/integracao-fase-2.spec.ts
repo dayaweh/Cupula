@@ -13,19 +13,6 @@ import {
   unique,
 } from './helpers.ts';
 
-/**
- * Integrações entre áreas da fase 2 (contrato, seção 2.16, achado REV-2-08): I1, I2, I6, I7,
- * I8 e I10 no navegador de verdade.
- *
- * Cada teste prepara o mínimo pela API (uma nota com checklist, uma série, uma rotina) e faz na
- * tela o que o contrato manda provar — "virar tarefa" no painel da nota, captura rápida da
- * Início, paleta de comandos, clique no item do calendário. As leituras de conferência usam a
- * API porque a afirmação é sobre o vínculo (`page_id`, link do bloco), não sobre pixels.
- *
- * Os dois tamanhos de tela rodam no projeto `mobile`, como em `calendario.spec.ts`: os fluxos
- * criam dados no dia de hoje e não podem contaminar as capturas visuais de `90`/`92`.
- */
-
 type Viewport = 'desktop' | 'mobile';
 
 const TIME_ZONE = 'America/Sao_Paulo';
@@ -34,7 +21,6 @@ function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 }
 
-/** Dia da semana (0 = domingo) de um dia de calendário, sem passar pelo fuso. */
 function weekdayOf(day: string): number {
   const parts = day.split('-');
   return new Date(
@@ -42,7 +28,6 @@ function weekdayOf(day: string): number {
   ).getUTCDay();
 }
 
-/** Hora de parede de um instante no fuso do app. */
 function wallClockAsUtc(instant: number): number {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone: TIME_ZONE,
@@ -66,7 +51,6 @@ function wallClockAsUtc(instant: number): number {
   );
 }
 
-/** Instante UTC de um dia (`AAAA-MM-DD`) e hora (`HH:MM`) de parede em São Paulo. */
 function instantOf(day: string, time: string): number {
   const dayParts = day.split('-');
   const timeParts = time.split(':');
@@ -86,18 +70,15 @@ function instantOf(day: string, time: string): number {
   return guess;
 }
 
-/** Item do feed na tela (linha da agenda ou cartão da Início). */
 function feedItem(page: Page, title: string): Locator {
   return page.getByRole('button', { name: new RegExp(escapeRegExp(title)) });
 }
 
-/** Abre a visão de agenda no dia pedido, como a busca e a notificação fazem. */
 async function openAgenda(page: Page, day: string): Promise<void> {
   await page.goto(`/calendario?view=agenda&data=${day}`);
   await expect(page.getByRole('heading', { level: 1, name: 'Calendário' })).toBeVisible();
 }
 
-/** Painel "Itens desta nota": aba no computador, folha cheia no celular (7.7). */
 async function openAttachedPanel(page: Page, viewport: Viewport): Promise<Locator> {
   if (viewport === 'mobile') {
     await page.getByRole('button', { name: 'Itens da nota' }).click();
@@ -111,7 +92,6 @@ async function openAttachedPanel(page: Page, viewport: Viewport): Promise<Locato
   return panel;
 }
 
-/** Paleta de comandos aberta pelo botão do cabeçalho: digita e devolve a opção do resultado. */
 async function searchInPalette(page: Page, query: string, title: string): Promise<Locator> {
   await page.getByRole('button', { name: /Buscar ou comandar/ }).click();
   const input = page.getByPlaceholder('Para onde vamos?');
@@ -122,7 +102,6 @@ async function searchInPalette(page: Page, query: string, title: string): Promis
   return option;
 }
 
-/** Nota com um item de checklist e um parágrafo com bloco fixo (para o lembrete de bloco). */
 async function seedNote(
   page: Page,
   title: string,
@@ -164,7 +143,6 @@ async function seedNote(
   return { id: idFrom(created, 'POST /pages'), blockId, checklistBlockId };
 }
 
-/** Rotina ativa hoje, criada pela API (o cartão e os passos já existem quando a tela abre). */
 async function seedRoutineToday(page: Page, title: string): Promise<string> {
   const created = await apiCreate(page, '/api/v1/routines', {
     title,
@@ -239,7 +217,6 @@ function defineFlows(viewport: Viewport): void {
       await expect(page.getByText('Tarefa criada a partir do item').first()).toBeVisible();
       await expect(panel.getByText('Já é tarefa').first()).toBeVisible();
 
-      // A tarefa nasce ligada à nota (2.13) e aparece em "Sem data".
       const attached = await page.request.get(`/api/v1/pages/${seeded.id}/attached`);
       expect(attached.ok(), 'GET /pages/:id/attached falhou').toBe(true);
       const body: unknown = await attached.json();
@@ -301,7 +278,6 @@ function defineFlows(viewport: Viewport): void {
 
       await page.goto('/');
 
-      // Evento: abre o diálogo de edição com o título da série.
       await (await searchInPalette(page, marker, `${marker} evento`)).click();
       const eventDialog = page.getByRole('dialog', { name: 'Editar evento' });
       await expect(eventDialog).toBeVisible();
@@ -353,7 +329,6 @@ function defineFlows(viewport: Viewport): void {
         page.getByRole('heading', { name: /^(Bom dia|Boa tarde|Boa noite)\.$/ }),
       ).toBeVisible();
 
-      // O feed é o mesmo do calendário (2.7): os quatro tipos saem dele.
       const agenda = page.getByRole('region', { name: 'Agenda de hoje' });
       await expect(
         agenda.getByRole('button', { name: new RegExp(escapeRegExp(eventTitle)) }),
@@ -368,7 +343,6 @@ function defineFlows(viewport: Viewport): void {
         agenda.getByRole('button', { name: new RegExp(escapeRegExp(reminderTitle)) }),
       ).toBeVisible();
 
-      // A tarefa e a rotina também aparecem com a caixa de marcar.
       const today = page.getByRole('region', { name: 'Tarefas e rotinas do dia' });
       await expect(today.getByRole('checkbox', { name: `Concluir: ${taskTitle}` })).toBeVisible();
       await expect(today.getByText(routineTitle)).toBeVisible();

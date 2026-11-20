@@ -20,14 +20,6 @@ import {
 import { cupolaRoleSchema, cupolaSummarySchema } from './cupolas.ts';
 import { TASK_PRIORITIES, taskPrioritySchema, taskSummarySchema } from './tasks.ts';
 
-/**
- * Projetos (contrato da fase 6, seções 2.2 a 2.6 e 5.3).
- *
- * A prioridade é a mesma lista e o mesmo sentido da tarefa; a paleta é a do design system,
- * nunca `#RRGGBB`. Progresso, contadores, atraso, `closedAt` e o objeto de status são
- * **saída**: nenhum deles entra pela escrita (5.7).
- */
-
 /** Prioridade do projeto: a mesma lista da tarefa (2.2). */
 export const PROJECT_PRIORITIES = TASK_PRIORITIES;
 export const projectPrioritySchema = taskPrioritySchema;
@@ -55,19 +47,16 @@ const revisionSchema = z.int().min(1);
 
 const projectNameSchema = singleLineText(LIMITS.projectName);
 
-/** Descrição curta em texto puro, sem HTML (2.2); quebras de linha não são aceitas. */
 const projectDescriptionSchema = z
   .string()
   .trim()
   .max(LIMITS.projectDescription, `Use no máximo ${LIMITS.projectDescription} caracteres.`)
   .refine((value) => !/\p{Cc}/u.test(value), 'Caracteres de controle não são aceitos.');
 
-/** Nome de ícone do design system: minúsculas, dígitos e hífen. */
 const ICON_NAME_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
 
 const GRAPHEME_SEGMENTER = new Intl.Segmenter('pt-BR', { granularity: 'grapheme' });
 
-/** Emoji é um grafema pictográfico; qualquer coisa com vários grafemas não é ícone. */
 function isEmoji(value: string): boolean {
   if ([...GRAPHEME_SEGMENTER.segment(value)].length !== 1) {
     return false;
@@ -75,7 +64,6 @@ function isEmoji(value: string): boolean {
   return /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(value);
 }
 
-/** Ícone do projeto: a mesma regra do hábito (2.2 e 6.1), nunca URL nem marcação. */
 function isProjectIcon(value: string): boolean {
   if (value.length === 0 || value.length > LIMITS.iconName) {
     return false;
@@ -87,10 +75,8 @@ const projectIconSchema = z
   .string()
   .refine(isProjectIcon, 'Ícone inválido: use um emoji ou um nome de ícone.');
 
-/** `manual_progress`: inteiro de 0 a 100 (2.5). */
 const manualProgressSchema = z.int().min(0).max(100);
 
-/** Datas do projeto: `start_day ≤ due_day` quando as duas existem (2.2). */
 function dayIssues(value: {
   readonly startDay?: string | null | undefined;
   readonly dueDay?: string | null | undefined;
@@ -104,23 +90,16 @@ function dayIssues(value: {
 }
 
 const createFields = {
-  /** Ausente vale a cúpula pessoal (5.3). */
   cupolaId: idSchema.optional(),
   name: projectNameSchema,
   description: projectDescriptionSchema.nullable().optional(),
   icon: projectIconSchema.nullable().optional(),
   palette: projectPaletteSchema.optional(),
   priority: projectPrioritySchema.optional(),
-  /** Ausente cai no primeiro status `not_started` por posição (2.3). */
   statusId: idSchema.optional(),
   startDay: daySchema.nullable().optional(),
   dueDay: daySchema.nullable().optional(),
-  /** Nota ligada; a página precisa ser pessoal, sem subpáginas e da mesma cúpula (2.2). */
   pageId: idSchema.nullable().optional(),
-  /**
-   * Área da vida do criador (4.4 e 5.3): grava a linha de `project_member_areas` dele.
-   * A área de cada membro muda depois por `PUT /projects/:id/area`, nunca pela edição.
-   */
   lifeAreaId: idSchema.nullable().optional(),
   remindEnabled: z.boolean().optional(),
   manualProgress: manualProgressSchema.nullable().optional(),
@@ -142,7 +121,6 @@ const updateFields = {
   statusId: idSchema.optional(),
   startDay: daySchema.nullable().optional(),
   dueDay: daySchema.nullable().optional(),
-  /** `null` desvincula a nota (4.4). */
   pageId: idSchema.nullable().optional(),
   remindEnabled: z.boolean().optional(),
   manualProgress: manualProgressSchema.nullable().optional(),
@@ -161,10 +139,6 @@ export const projectUpdateInputSchema = z
     }
   });
 export type ProjectUpdateInput = z.infer<typeof projectUpdateInputSchema>;
-
-// ---------------------------------------------------------------------------------------
-// Status por cúpula (2.3)
-// ---------------------------------------------------------------------------------------
 
 /** Tipo fixo de status: a leitura pergunta ao tipo, nunca ao nome (2.3). */
 export const PROJECT_STATUS_KINDS = [
@@ -239,10 +213,6 @@ export const projectStatusDeleteQuerySchema = z.strictObject({
 });
 export type ProjectStatusDeleteQuery = z.infer<typeof projectStatusDeleteQuerySchema>;
 
-// ---------------------------------------------------------------------------------------
-// Nota e área do projeto (2.2)
-// ---------------------------------------------------------------------------------------
-
 /**
  * Nota ligada ao projeto, como o detalhe devolve: a página compartilhada com a cúpula.
  * `deletedAt` preenchido significa "nota na lixeira"; `myRole` é o papel de quem pediu.
@@ -272,10 +242,6 @@ export const projectAreaInputSchema = z.strictObject({
   lifeAreaId: idSchema.nullable(),
 });
 export type ProjectAreaInput = z.infer<typeof projectAreaInputSchema>;
-
-// ---------------------------------------------------------------------------------------
-// Saída do projeto (5.3)
-// ---------------------------------------------------------------------------------------
 
 /** Como o percentual foi obtido (2.5): pelas tarefas, manual ou vazio. */
 export const PROJECT_PROGRESS_MODES = ['tasks', 'manual', 'empty'] as const;
@@ -463,10 +429,6 @@ export const projectOverviewSchema = z.object({
   upcoming: z.array(projectOverviewEntrySchema).max(LIMITS.projectMilestones + LIMITS.projects),
 });
 export type ProjectOverview = z.infer<typeof projectOverviewSchema>;
-
-// ---------------------------------------------------------------------------------------
-// Marcos e exclusão (5.3)
-// ---------------------------------------------------------------------------------------
 
 const milestoneTitleSchema = singleLineText(LIMITS.projectName);
 

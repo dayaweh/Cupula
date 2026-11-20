@@ -14,16 +14,6 @@ import {
 } from '../test-helpers.ts';
 import type { Signed } from '../test-helpers.ts';
 
-/**
- * Testes HTTP das metas (contrato da fase 4, seções 4.3, 5.2 e 6).
- *
- * Cobre o que só a rota prova: a lista com progresso resumido e filtro de status, o
- * detalhe com marcos e registros, `POST .../complete` e `/reopen`, os check-ins manuais, a
- * fonte `habit`, a ordem das metas e dos marcos, o `409` de revisão e de teto, e as recusas
- * de 6.6 — número não finito, dia inválido e futuro, campo calculado na entrada e
- * referência de outro usuário (404).
- */
-
 afterEach(cleanup);
 
 const MISSING_ID = '01234567-89ab-7def-8123-456789abcdef';
@@ -78,10 +68,6 @@ interface ForeignGoal {
   readonly checkinId: string;
 }
 
-/**
- * Meta, marco, registro, hábito, área e nota de outro usuário, no padrão de
- * `routines.test.ts`: outro cofre cria os registros e é fechado.
- */
 async function foreignGoal(): Promise<ForeignGoal> {
   const other = createHarness();
   const grant = await other.vault.setup(PASSWORD);
@@ -197,10 +183,8 @@ describe('metas: CRUD, progresso e revisão', () => {
     });
     expect(listOf(body.real)).toHaveLength(1);
     expect(listOf(body.ideal)).toHaveLength(2);
-    // Com velocidade positiva, há data de chegada projetada (2.6).
     expect(record(body.projection ?? {}).day).toBeTypeOf('string');
 
-    // O detalhe traz o registro e o progresso resumido.
     const detail = await readJson(
       await call(signed.app, `${API}/goals/${id}`, { cookie: signed.cookie }),
     );
@@ -223,7 +207,6 @@ describe('metas: CRUD, progresso e revisão', () => {
       ),
     ).toHaveLength(0);
 
-    // Apagar o registro devolve o progresso ao inicial (4.3).
     const withoutCheckin = await readJson(
       await call(signed.app, `${API}/goals/${id}/checkins/${text(detailCheckins[0]?.id)}`, {
         method: 'DELETE',
@@ -445,7 +428,6 @@ describe('metas: CRUD, progresso e revisão', () => {
       await call(signed.app, `${API}/goals/${id}/progress`, { cookie: signed.cookie }),
     );
     expect(progress).toMatchObject({ currentValue: 204.5 });
-    // A série do hábito tem a linha de partida e o dia com registro (4.1).
     expect(listOf(progress.real).length).toBeGreaterThanOrEqual(1);
   });
 
@@ -513,7 +495,6 @@ describe('metas: validação, teto e referência alheia (6.1, 6.3 e 6.6)', () =>
     });
     expect(beforeStart.status).toBe(400);
 
-    // `percent`, `status` e os demais cálculos não entram pela porta da frente (5.4).
     for (const extra of [{ percent: 10 }, { status: 'on_track' }, { progress: { percent: 10 } }]) {
       const rejected = await call(signed.app, `${API}/goals`, {
         cookie: signed.cookie,
@@ -534,8 +515,6 @@ describe('metas: validação, teto e referência alheia (6.1, 6.3 e 6.6)', () =>
     });
     expect(calculatedPatch.status).toBe(400);
 
-    // Regras cruzadas do contrato: numeral sem alvo, alvo igual ao inicial, unidade fora do
-    // tipo e marco em meta que não é de marcos (2.6).
     expect(
       (
         await call(signed.app, `${API}/goals`, {
@@ -573,8 +552,6 @@ describe('metas: validação, teto e referência alheia (6.1, 6.3 e 6.6)', () =>
       (await call(signed.app, `${API}/goals?status=talvez`, { cookie: signed.cookie })).status,
     ).toBe(400);
 
-    // Piso do dia de início (SEG-4-01): nem pela rota `0100-01-01` entra, na criação nem na
-    // edição, e o serviço repete a mesma mensagem fechada.
     const ancient = await call(signed.app, `${API}/goals`, {
       cookie: signed.cookie,
       json: {
@@ -708,7 +685,6 @@ describe('metas: validação, teto e referência alheia (6.1, 6.3 e 6.6)', () =>
       expect((await readError(response)).code).toBe('not_found');
     }
 
-    // Marco e registro de outra conta numa meta minha também são 404.
     const mine = await createGoal(signed, {
       title: 'Minha meta de marcos',
       kind: 'milestones',
@@ -738,7 +714,6 @@ describe('metas: validação, teto e referência alheia (6.1, 6.3 e 6.6)', () =>
       ).status,
     ).toBe(404);
 
-    // Reordenar com id alheio (ou inexistente) responde 404, não 400 (SEG-4-03).
     const order = await call(signed.app, `${API}/goals/order`, {
       method: 'PUT',
       cookie: signed.cookie,

@@ -2,14 +2,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { zonedDateTimeToInstant } from '../calendar-time.ts';
 import { cleanup, openVault } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
-/**
- * Desfazer de um arrasto de ocorrência (QA-2-15).
- *
- * O gesto grava uma exceção `override`. Desfazer com uma **segunda escrita** deixava a
- * exceção no banco com os mesmos campos da série: a ocorrência ficava presa naquele horário
- * e "Todos" não a movia mais. O histórico agora guarda o retrato da ocorrência e o desfazer
- * devolve o estado exato — inclusive removendo a exceção criada.
- */
 
 const TZ = 'America/Sao_Paulo';
 
@@ -70,14 +62,12 @@ describe('desfazer o arrasto de uma ocorrência', () => {
       from: at('2027-01-18', '00:00'),
       to: at('2027-01-19', '00:00'),
     });
-    // Nenhum `override` sobra: a ocorrência voltou a ser a da série, e a revisão também.
     expect(afterUndo.exceptions).toEqual([]);
     expect(afterUndo.revision).toBe(1);
     expect(feedStarts(opened, at('2027-01-18', '00:00'), at('2027-01-19', '00:00'))).toEqual([
       occurrence,
     ]);
 
-    // O caso que travava: "Todos" agora move a ocorrência junto com o resto da série.
     opened.vault.services.events.update(ctx, event.id, {
       baseRevision: afterUndo.revision,
       scope: 'all',
@@ -94,7 +84,6 @@ describe('desfazer o arrasto de uma ocorrência', () => {
     const ctx = opened.ctx;
     const occurrence = at('2027-01-18', '10:00');
 
-    // "Só este" muda o título; depois o arrasto muda o horário.
     const renamed = opened.vault.services.events.update(ctx, event.id, {
       baseRevision: 1,
       scope: 'this',
@@ -117,7 +106,6 @@ describe('desfazer o arrasto de uma ocorrência', () => {
     });
     expect(afterUndo.exceptions).toHaveLength(1);
     expect(afterUndo.exceptions[0]?.title).toBe('Reunião só desta semana');
-    // O horário da exceção voltou a herdar a série (era nulo antes do arrasto).
     expect(afterUndo.exceptions[0]?.startAt).toBeNull();
     expect(afterUndo.exceptions[0]?.endAt).toBeNull();
   });
@@ -160,7 +148,6 @@ describe('desfazer o arrasto de uma ocorrência', () => {
     });
     opened.vault.services.activity.undo(ctx, moved.activityId ?? '');
 
-    // A próxima ocorrência continua sendo a da regra, sete dias depois.
     const nextWeek = feedStarts(opened, at('2027-01-25', '00:00'), at('2027-01-26', '00:00'));
     expect(nextWeek).toEqual([at('2027-01-25', '10:00')]);
   });

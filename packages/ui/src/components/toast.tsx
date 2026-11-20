@@ -45,9 +45,7 @@ export interface ToastOptions {
   title: string;
   description?: string;
   tone?: ToastTone;
-  /** Milissegundos na tela. Padrão: 5000. */
   duration?: number;
-  /** Ação opcional. `altText` descreve um caminho alternativo para leitores de tela. */
   action?: { label: string; altText: string; onClick: () => void };
 }
 
@@ -62,23 +60,14 @@ interface ToastContextValue {
 
 const ToastContext = createContext<ToastContextValue | null>(null);
 
-/** Atalho que leva o foco à região de avisos. O Radix Toast escuta por ele no documento. */
 export const TOAST_HOTKEY_LABEL = 'F8';
 
 export interface ToastProviderProps {
-  /** Nome da região de avisos. `{hotkey}` vira o atalho que leva o foco até ela (F8). */
   regionLabel: string;
   closeLabel: string;
   children: ReactNode;
 }
 
-/**
- * Fila de avisos. A região é um `role="region"` nomeado e cada aviso é
- * anunciado por aria-live (cortesia do primitivo do Radix). O atalho também é
- * do Radix: a região é focável e o F8 leva o foco até ela. O rótulo chega com
- * `{hotkey}` porque quem chama não conhece o atalho; a interpolação é feita
- * aqui também para o anúncio do aria-live, que recebe o nome pelo Provider.
- */
 export function ToastProvider({ regionLabel, closeLabel, children }: ToastProviderProps) {
   const label = regionLabel.replace('{hotkey}', TOAST_HOTKEY_LABEL);
   const hotkey = [TOAST_HOTKEY_LABEL];
@@ -88,7 +77,6 @@ export function ToastProvider({ regionLabel, closeLabel, children }: ToastProvid
   const toast = useCallback((options: ToastOptions) => {
     nextId.current += 1;
     const id = nextId.current;
-    // No máximo quatro na tela: os mais antigos saem.
     setToasts((current) => [...current, { ...options, id, open: true }].slice(-4));
   }, []);
 
@@ -96,7 +84,6 @@ export function ToastProvider({ regionLabel, closeLabel, children }: ToastProvid
     setToasts((current) =>
       current.map((entry) => (entry.id === id ? { ...entry, open: false } : entry)),
     );
-    // Dá tempo para a animação de saída antes de tirar da lista.
     window.setTimeout(() => {
       setToasts((current) => current.filter((entry) => entry.id !== id));
     }, 400);

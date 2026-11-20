@@ -1,7 +1,3 @@
-/**
- * Finanças: cria uma conta pela tela, lança uma despesa pelo diálogo de lançamento e confere o
- * mesmo dado na lista, na API de lançamentos e no saldo da conta.
- */
 import { expect } from '@playwright/test';
 import path from 'node:path';
 import { assert, brl, localDayInput } from '../lib.mjs';
@@ -42,7 +38,6 @@ export async function run({ page, state, runId }) {
   );
   artifacts.push(saveApi(flowDir, '02-api-accounts', 'GET /api/v1/finance/accounts', accounts));
 
-  // Lançamento rápido: valor primeiro, depois tipo, conta, categoria, data e descrição.
   await page.goto(`${state.url}/financas/lancamentos`, { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { level: 1, name: 'Finanças' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Novo lançamento', exact: true })).toBeVisible();
@@ -72,7 +67,6 @@ export async function run({ page, state, runId }) {
   await expect(card).toContainText('25,50');
   artifacts.push(...(await capture(page, flowDir, '04-lancamento-na-lista')));
 
-  // Leitura pela API: a mesma linha, centavos e tipo, e o saldo que a despesa mudou.
   const transactions = await apiExpect(
     page,
     'GET',
@@ -117,7 +111,6 @@ export async function run({ page, state, runId }) {
     ),
   );
 
-  // Segunda visão, depois de recarregar: o lançamento continua e o saldo fecha.
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(
     page

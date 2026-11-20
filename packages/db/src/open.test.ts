@@ -84,7 +84,6 @@ describe('openDatabase', () => {
     // 1 = NORMAL
     expect(handle.sqlite.pragma('synchronous', { simple: true })).toBe(1);
     handle.close();
-    // Fechar duas vezes não pode lançar.
     handle.close();
   });
 

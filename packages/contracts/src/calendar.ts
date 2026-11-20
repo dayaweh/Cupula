@@ -1,13 +1,6 @@
 import { z } from 'zod';
 import { idSchema, LIMITS, singleLineText, timestampSchema } from './common.ts';
 
-/**
- * Calendários locais do usuário (contrato da fase 2, seções 2.3, 3.1 e 5.2).
- *
- * `palette` é uma enumeração de oito nomes do design system, nunca `#RRGGBB`: o front
- * aplica `data-area="<paleta>"` sobre os tokens `--area-*` já existentes (2.3).
- */
-
 export const CALENDAR_PALETTES = [
   'blue',
   'amber',

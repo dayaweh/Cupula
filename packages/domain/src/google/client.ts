@@ -5,26 +5,6 @@ import { GOOGLE_ENDPOINTS } from './endpoints.ts';
 import type { GoogleEndpoints } from './endpoints.ts';
 import { GoogleApiError, classifyGoogleError } from './errors.ts';
 
-/**
- * Cliente HTTP do Google Calendar (contrato da fase 3, 2.4, 4.1, 6.3, 6.5 e S20/S21).
- *
- * Um módulo só, com `fetch` nativo e nada de SDK:
- *
- * - **Sem redirecionamento** (`redirect: 'error'`): se o Google responder `302`, a chamada
- *   falha; não seguimos para host nenhum.
- * - **`AbortSignal.timeout(8 000)`** combinado com o `AbortSignal` do job, para o
- *   desligamento não deixar chamada pendurada.
- * - **Sem token na URL**: `Authorization: Bearer` é cabeçalho e o corpo nunca entra em log.
- * - **Corpo limitado**: 1 MiB na resposta normal, 64 KiB no JSON de erro. Acima disso é
- *   `network` e a rodada acaba.
- * - **Ids validados** antes de entrar no caminho (`googleCalendarIdSchema`) e ainda
- *   `encodeURIComponent`; `/`, `..`, `?` e `#` nunca passam.
- * - **Log só com `{ status, code, attempt }`** (6.4): nem corpo, nem cabeçalho, nem token.
- *
- * O cliente é uma fábrica (`createGoogleCalendarClient`) para o servidor falso entrar nos
- * testes sem tocar em produção.
- */
-
 const MAX_RESPONSE_BYTES = 1_024 * 1_024;
 const MAX_ERROR_BYTES = 64 * 1_024;
 const DEFAULT_TIMEOUT_MS = GOOGLE_LIMITS.requestTimeoutMs;
@@ -43,7 +23,6 @@ const PRINTABLE_ETAG = /^[\x20-\x7e]{1,128}$/u;
 export const EVENT_LIST_FIELDS =
   'items(id,etag,updated,status,eventType,summary,description,location,hangoutLink,start,end,recurrence,recurringEventId,originalStartTime,reminders,iCalUID,extendedProperties),nextPageToken,nextSyncToken';
 
-/** Campos que o logger do cliente pode ver (6.4). */
 export interface GoogleClientLog {
   readonly status: number | null;
   readonly code: GoogleErrorCode;
@@ -60,7 +39,6 @@ export interface GoogleHttpDeps {
   readonly timeoutMs?: number | undefined;
 }
 
-/** `start`/`end` como o Google devolve: `date` (dia inteiro) ou `dateTime` + `timeZone`. */
 export interface RemoteEventTime {
   readonly date?: string | undefined;
   readonly dateTime?: string | undefined;
@@ -77,9 +55,7 @@ export interface RemoteEventReminders {
   readonly overrides: readonly RemoteEventReminder[];
 }
 
-/** Evento remoto no formato em que o cliente o entrega ao adaptador (`map.ts`). */
 export interface RemoteEvent {
-  /** Vazio quando o JSON veio sem `id`; o adaptador recusa e conta (6.3). */
   readonly id: string;
   readonly etag: string | null;
   readonly updated: string | null;
@@ -99,7 +75,6 @@ export interface RemoteEvent {
   readonly extendedProperties: Readonly<Record<string, string>> | null;
 }
 
-/** Calendário do `calendarList` como o cliente o entrega ao serviço de contas. */
 export interface RemoteCalendar {
   readonly id: string;
   readonly summary: string;
@@ -176,13 +151,11 @@ export interface DeleteEventInput {
   readonly attempt?: number | undefined;
 }
 
-/** Opções das chamadas cuja assinatura do contrato 4.1 não carrega `signal`. */
 export interface GoogleCallOptions {
   readonly signal?: AbortSignal | undefined;
   readonly attempt?: number | undefined;
 }
 
-/** Interface do cliente do contrato 4.1. */
 export interface GoogleCalendarClient {
   listCalendars(accessToken: string, signal: AbortSignal): Promise<RemoteCalendar[]>;
   listEvents(input: ListEventsInput): Promise<RemoteEventPage>;
@@ -253,7 +226,6 @@ function arrayField(source: Record<string, unknown>, key: string): unknown[] {
   return Array.isArray(value) ? value : [];
 }
 
-/** Nome curto e seguro para o `reason` de uma resposta de erro. */
 function safeReason(value: string | null): string | null {
   if (value === null || !GOOGLE_ERROR_REASON.test(value)) {
     return null;
@@ -349,10 +321,6 @@ function logFailure(
   deps.logger?.warn({ status, code, attempt });
 }
 
-/**
- * Requisição JSON de baixo nível. Exportada porque o fluxo OAuth (`oauth.ts`) usa o mesmo
- * cliente, o mesmo timeout, o mesmo limite de corpo e o mesmo logger — sem duplicar defesa.
- */
 export async function requestGoogleJson(
   deps: GoogleHttpDeps,
   request: JsonRequest,
@@ -405,7 +373,6 @@ export async function requestGoogleJson(
     throw new GoogleApiError('network', { status: response.status, reason: null });
   }
   if (text === null) {
-    // Corpo acima do teto: não há como confiar no conteúdo; a rodada termina (S21).
     logFailure(deps, 'network', response.status, attempt);
     throw new GoogleApiError('network', { status: response.status, reason: null });
   }
@@ -539,7 +506,6 @@ function toExtendedProperties(value: unknown): Record<string, string> | null {
   return Object.keys(result).length === 0 ? null : result;
 }
 
-/** Lê um item de evento do JSON; `null` só quando o item não é um objeto. */
 export function toRemoteEvent(value: unknown): RemoteEvent | null {
   if (!isRecord(value)) {
     return null;
@@ -603,10 +569,6 @@ function googleErrorIs(error: unknown, status: number): boolean {
   return error instanceof GoogleApiError && error.status === status;
 }
 
-/**
- * Cria o cliente com os endpoints e a implementação de `fetch` injetáveis.
- * Produção chama `createGoogleCalendarClient()` e usa `GOOGLE_ENDPOINTS`.
- */
 export function createGoogleCalendarClient(
   deps: GoogleCalendarClientDeps = {},
 ): GoogleCalendarClient {
@@ -665,7 +627,6 @@ export function createGoogleCalendarClient(
         throw new ValidationError('Sincronização incremental não aceita busca por iCalUID.');
       }
       // Conjunto congelado (2.5): o Google exige os mesmos parâmetros em todas as chamadas.
-      // `fields` corta convidados/Meet/anexos da resposta (SEG-3-02), sem mudar o que modelamos.
       url.searchParams.set('fields', EVENT_LIST_FIELDS);
       url.searchParams.set('showDeleted', 'true');
       url.searchParams.set('singleEvents', 'false');
@@ -719,7 +680,6 @@ export function createGoogleCalendarClient(
         });
         return requireRemoteEvent(json);
       } catch (error) {
-        // Sumiu no Google (404) ou foi apagado (410): o chamador resolve como conflito.
         if (googleErrorIs(error, 404) || googleErrorIs(error, 410)) {
           return null;
         }

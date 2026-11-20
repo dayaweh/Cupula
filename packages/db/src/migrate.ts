@@ -3,10 +3,8 @@ import { migrate as drizzleMigrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { readMigrationFiles } from 'drizzle-orm/migrator';
 import type { DatabaseHandle } from './open.ts';
 
-/** Pasta das migrações, exposta para testes que precisam aplicar só um prefixo delas. */
 export const MIGRATIONS_FOLDER = fileURLToPath(new URL('../drizzle', import.meta.url));
 
-/** Tabela de controle criada pelo migrador do Drizzle. */
 export const MIGRATIONS_TABLE = '__drizzle_migrations';
 
 function readNumber(row: unknown, column: string): number | undefined {
@@ -17,10 +15,6 @@ function readNumber(row: unknown, column: string): number | undefined {
   return typeof value === 'number' ? value : undefined;
 }
 
-/**
- * Conta as migrações ainda não aplicadas, pelo mesmo critério do migrador do Drizzle:
- * são pendentes as que têm carimbo maior que o da última registrada no banco.
- */
 function countPending(handle: DatabaseHandle): number {
   const migrations = readMigrationFiles({ migrationsFolder: MIGRATIONS_FOLDER });
 

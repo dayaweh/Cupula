@@ -29,16 +29,6 @@ import type { CupolasService } from './cupolas.ts';
 import { createTasksService } from './tasks.ts';
 import type { TasksService } from './tasks.ts';
 
-/**
- * Cúpulas (contrato da fase 6, seções 2.1, 2.4, 4.2 e 6.2): cúpula pessoal idempotente, CRUD
- * com revisão otimista, membros e papéis, cúpula pessoal sem membro, cúpula com projeto que
- * não apaga e a remoção de membro que move as tarefas dele para "Avulsas", apaga as áreas
- * dele, **mantém a nota na cúpula** e tira o acesso.
- *
- * Projeto e tarefa são semeados direto pelo banco porque `ProjectsService` é da pista B3.
- * O usuário sintético vive no mesmo banco, sem sessão de navegador (2.1 e 6.7).
- */
-
 let env: OpenVault;
 let handle: DatabaseHandle;
 let core: Core;
@@ -71,7 +61,6 @@ afterEach(() => {
   cleanup();
 });
 
-/** Usuário sintético no mesmo banco: sem sessão, só a linha de `users` (2.1). */
 function syntheticUser(displayName: string): string {
   const id = newId();
   const now = env.clock.now();
@@ -83,10 +72,6 @@ function ctxOf(userId: string): Ctx {
   return userCtx(userId, 'req-teste', env.clock.now);
 }
 
-/**
- * Status da cúpula lidos direto do banco: `ProjectStatusesService` é da pista B3, e a
- * semeadura dos seis status é observada por aqui só neste teste.
- */
 function statusNames(cupolaId: string): string[] {
   return handle.db
     .select({ name: projectStatuses.name })
@@ -97,10 +82,6 @@ function statusNames(cupolaId: string): string[] {
     .map((row) => row.name);
 }
 
-/**
- * Projeto semeado direto no banco: o `ProjectsService` é da pista B3. O status vem da
- * própria cúpula, como a FK exige.
- */
 function seedProject(cupolaId: string, userId: string, name = 'Reforma'): string {
   const status = handle.db
     .select({ id: projectStatuses.id })
@@ -136,7 +117,6 @@ function seedProject(cupolaId: string, userId: string, name = 'Reforma'): string
   return id;
 }
 
-/** Marco semeado direto: `ProjectsService` é de B3; a FK exige o mesmo projeto. */
 function seedMilestone(projectId: string, userId: string, day = '2027-02-10'): string {
   const id = newId();
   const now = env.clock.now();
@@ -203,7 +183,6 @@ function seedArea(options: { userId: string; projectId: string; lifeAreaId: stri
     .run();
 }
 
-/** Nota de cúpula semeada direto: o vínculo é `PATCH /projects/:id { pageId }` (B3, 2.2). */
 function seedPage(userId: string, cupolaId: string): string {
   const id = newId();
   const now = env.clock.now();
@@ -222,11 +201,6 @@ function seedPage(userId: string, cupolaId: string): string {
   return id;
 }
 
-/**
- * Leituras diretas de linha alheia: não há método público nesta pista para a área do membro
- * nem para a nota da cúpula (`ProjectsService` e `resolvePageAccess` são de B3 e B4), então o
- * teste observa o estado gravado aqui.
- */
 function areaRows(projectId: string, userId: string): string[] {
   return handle.db
     .select({ lifeAreaId: projectMemberAreas.lifeAreaId })
@@ -270,7 +244,6 @@ function taskMilestone(taskId: string): string | null {
   return row?.milestoneId ?? null;
 }
 
-/** Id do vínculo de membro: `CupolaMember` não expõe o id da linha (o contrato não pede). */
 function membershipOf(cupolaId: string, userId: string): string | null {
   const row = handle.db
     .select({ id: cupolaMembers.id })
@@ -324,7 +297,6 @@ describe('criar, listar, renomear e apagar (4.2 e 5.1)', () => {
       projectCount: 0,
     });
     expect(cupolas.list(ctx).items.map((item) => item.name)).toEqual(['Pessoal', 'Casa']);
-    // `create` já cria os seis status padrão da 2.3, na ordem do contrato.
     expect(statusNames(casa.id)).toEqual([
       'Ideia',
       'Planejado',
@@ -345,7 +317,6 @@ describe('criar, listar, renomear e apagar (4.2 e 5.1)', () => {
     expect(cupolas.list(ctx).items.map((item) => item.id)).toEqual([personal.id]);
     expect(() => cupolas.get(ctx, renamed.id)).toThrow(NotFoundError);
 
-    // O desfazer devolve a cúpula, os membros e os status na mesma transação (3.4).
     const entry = activity
       .list(ctx, { limit: 20, entityType: 'cupola_delete', entityId: renamed.id })
       .items.at(0);
@@ -369,7 +340,6 @@ describe('membros e papéis (2.1 e 6.7)', () => {
     const mariaCtx = ctxOf(maria);
     const strangerCtx = ctxOf(syntheticUser('Estranho'));
 
-    // Não-membro não vê a cúpula em lugar nenhum (404, nunca 403).
     expect(cupolas.list(mariaCtx).items).toEqual([]);
     expect(() => cupolas.get(mariaCtx, casa.id)).toThrow(NotFoundError);
     expect(() => cupolas.members(mariaCtx, casa.id)).toThrow(NotFoundError);
@@ -389,7 +359,6 @@ describe('membros e papéis (2.1 e 6.7)', () => {
     expect(cupolas.list(mariaCtx).items).toMatchObject([{ id: casa.id, role: 'viewer' }]);
     expect(() => cupolas.addMember(ctx, casa.id, maria, 'editor')).toThrow(ConflictError);
 
-    // `viewer` lê e recebe 403 em qualquer escrita de cúpula ou de membro.
     expect(() => cupolas.rename(mariaCtx, casa.id, casa.revision, 'Nossa casa')).toThrow(
       ForbiddenError,
     );
@@ -400,7 +369,6 @@ describe('membros e papéis (2.1 e 6.7)', () => {
       ForbiddenError,
     );
 
-    // O dono promove; revisão velha responde 409.
     const editor = cupolas.setRole(ctx, casa.id, maria, 'editor', member.revision);
     expect(editor).toMatchObject({ role: 'editor', revision: member.revision + 1 });
     expect(() => cupolas.setRole(ctx, casa.id, maria, 'viewer', member.revision)).toThrow(
@@ -408,12 +376,10 @@ describe('membros e papéis (2.1 e 6.7)', () => {
     );
     expect(cupolas.get(mariaCtx, casa.id).role).toBe('editor');
 
-    // `editor` continua sem apagar cúpula nem mexer em membros.
     expect(() => {
       cupolas.remove(mariaCtx, casa.id);
     }).toThrow(ForbiddenError);
 
-    // O dono nunca é rebaixado nem removido, e ninguém vira segundo dono.
     const owner = cupolas.members(ctx, casa.id).items.find((item) => item.role === 'owner');
     expect(() => cupolas.setRole(ctx, casa.id, ctx.userId, 'editor', owner?.revision ?? 0)).toThrow(
       ConflictError,
@@ -422,7 +388,6 @@ describe('membros e papéis (2.1 e 6.7)', () => {
       ConflictError,
     );
 
-    // Nem id de cúpula alheia confirma existência (404 em toda escrita).
     expect(() => cupolas.rename(strangerCtx, casa.id, casa.revision, 'Alheia')).toThrow(
       NotFoundError,
     );
@@ -453,7 +418,6 @@ describe('cúpula pessoal é privada (2.1)', () => {
     expect(cupolas.members(ctx, personal.id).items).toMatchObject([
       { userId: ctx.userId, role: 'owner' },
     ]);
-    // E continua invisível para quem não é o dono (404).
     expect(() => cupolas.get(ctxOf(maria), personal.id)).toThrow(NotFoundError);
     expect(() => cupolas.members(ctxOf(maria), personal.id)).toThrow(NotFoundError);
   });
@@ -501,7 +465,6 @@ describe('remover membro (2.4 e 6.7)', () => {
     const areaId = seedLifeArea(maria);
     seedArea({ userId: maria, projectId, lifeAreaId: areaId });
 
-    // Só o dono remove, e nunca o próprio dono.
     expect(() => {
       cupolas.removeMember(mariaCtx, casa.id, ctx.userId);
     }).toThrow(ForbiddenError);
@@ -514,25 +477,18 @@ describe('remover membro (2.4 e 6.7)', () => {
 
     cupolas.removeMember(ctx, casa.id, maria);
 
-    // A tarefa dela volta para "Avulsas" (projeto e marco nulos), sem ser apagada. O
-    // `milestoneId` só entra na saída do serviço de tarefas na pista B5; aqui o vínculo é
-    // observado na linha, e o projeto pela interface pública.
     expect(tasksService.get(mariaCtx, mariaTask).projectId).toBeNull();
     expect(taskMilestone(mariaTask)).toBeNull();
-    // A tarefa do dono não é tocada.
     expect(tasksService.get(ctx, ownerTask).projectId).toBe(projectId);
     expect(taskMilestone(ownerTask)).toBeNull();
-    // A área dela some; a nota do projeto continua na cúpula.
     expect(areaRows(projectId, maria)).toEqual([]);
     expect(pageCupola(pageId)).toBe(casa.id);
     expect(projectPage(projectId)).toBe(pageId);
-    // E o removido perde o acesso à cúpula e aos projetos (404).
     expect(() => cupolas.get(mariaCtx, casa.id)).toThrow(NotFoundError);
     expect(() => cupolas.members(mariaCtx, casa.id)).toThrow(NotFoundError);
     expect(cupolas.list(mariaCtx).items).toEqual([]);
     expect(cupolas.get(ctx, casa.id).memberCount).toBe(1);
 
-    // O desfazer devolve tarefas, áreas e acesso, sem tirar a nota da cúpula.
     const entry = activity
       .list(ctx, { limit: 20, entityType: 'cupola_member_remove', entityId: membershipId })
       .items.at(0);

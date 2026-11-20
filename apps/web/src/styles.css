@@ -1,5 +1,4 @@
 @import 'tailwindcss';
 @import '@cupula/ui/styles.css';
 
-/* As classes usadas pelos componentes do design system também entram no CSS. */
 @source '../../../packages/ui/src';

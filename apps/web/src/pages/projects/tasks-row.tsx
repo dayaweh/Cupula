@@ -6,17 +6,8 @@ import { CalendarDays, Repeat } from 'lucide-react';
 import { Link } from 'react-router';
 import { formatProjectDay, priorityLabel } from './project-format.ts';
 
-/**
- * Linha da visão "Tarefas" (contrato da fase 6, seções 2.4, 2.10, 7.6 e 7.10).
- *
- * A caixa de marcar conclui ou reabre a tarefa ali mesmo; o título abre o detalhe do
- * projeto com `?tarefa=` para o foco cair nela. Prioridade, atraso e recorrência sempre
- * levam texto além da cor. Em 360 px a linha quebra em duas faixas e os alvos crescem.
- */
-
 const DAY_KEY = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-/** Tom do selo por prioridade, sempre com o rótulo ao lado (nunca só a cor). */
 const PRIORITY_TONE = {
   none: 'neutral',
   low: 'info',
@@ -24,7 +15,6 @@ const PRIORITY_TONE = {
   high: 'danger',
 } as const;
 
-/** Meio-dia UTC do dia `AAAA-MM-DD`: formatar no fuso do app não cai no dia anterior. */
 function dayNoon(day: string): number {
   const match = DAY_KEY.exec(day);
   if (match === null) return Date.now();

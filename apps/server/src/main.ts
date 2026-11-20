@@ -24,8 +24,6 @@ const logger = createLineLogger((line) => {
   process.stdout.write(`${line}\n`);
 });
 
-// O .env da raiz vale para o servidor; o terminal tem prioridade. Arquivo malformado
-// impede a subida em vez de deixar a configuração pela metade (valores não vão para o log).
 try {
   loadProjectEnv();
 } catch {
@@ -35,11 +33,8 @@ try {
 
 const port = resolvePort(process.env);
 const dataDir = resolveDataDir(process.env);
-// Fase 3 (2.2 e 4.4): as credenciais do cliente Desktop vêm do `.env` e nunca vão para log;
-// sem elas o servidor sobe do mesmo jeito e o status responde `configured: false`.
 const googleCredentials = googleCredentialsFromEnv(process.env);
 
-// O agendador liga sozinho quando o cofre abre (setup ou login).
 const vault = createCupula({
   dataDir,
   logger,
@@ -52,9 +47,7 @@ const vault = createCupula({
 });
 const app = createApp({ vault, port, logger, version: readVersion() });
 
-// Só em 127.0.0.1, sem opção de ambiente para outro endereço: a Cúpula não é exposta na rede.
 const server = serve({ fetch: app.fetch, port, hostname: LOOPBACK_HOST }, (info) => {
-  // Escuta em 127.0.0.1, mas o endereço para abrir no navegador é o canônico.
   logger.info('Servidor no ar.', {
     url: canonicalOrigin(info.port),
     address: info.address,
@@ -78,11 +71,8 @@ function shutdown(signal: string): void {
   let jobDone = Promise.resolve();
   if (vault.state === 'open') {
     vault.scheduler.stop();
-    // Backup ou exportação em andamento termina antes de o banco fechar e as chaves serem
-    // zeradas; o limite de 3 s abaixo continua valendo (REV-0-13).
     jobDone = vault.scheduler.idle();
   }
-  // Para de aceitar conexões; as abertas terminam e o processo sai sozinho.
   server.close(() => {
     void jobDone.then(() => {
       vault.close();

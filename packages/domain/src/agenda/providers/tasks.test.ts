@@ -16,11 +16,6 @@ import type { TasksService } from '../../services/tasks.ts';
 import type { AgendaBudget, AgendaRange } from '../registry.ts';
 import { createTasksProvider } from './tasks.ts';
 
-/**
- * Provedor de tarefas do feed com projeto (contrato da fase 6, 2.7 e I2): a ocorrência veste
- * a paleta do projeto e leva nome e paleta no `meta`; sem projeto continua `orange`.
- */
-
 const TZ = 'America/Sao_Paulo';
 
 let env: OpenVault;

@@ -6,21 +6,14 @@ const MAX_SEQUENCE = 0xfff;
 let lastMs = 0;
 let sequence = 0;
 
-/**
- * UUIDv7 em minúsculas. Os 12 bits de `rand_a` funcionam como contador dentro do mesmo
- * milissegundo, o que mantém os ids crescentes mesmo quando vários nascem juntos
- * ou o relógio do sistema recua.
- */
 export function newId(): string {
   const now = Date.now();
   if (now > lastMs) {
     lastMs = now;
-    // Começa na metade inferior para sobrar espaço de contagem no milissegundo.
     sequence = randomInt(0, 0x800);
   } else {
     sequence += 1;
     if (sequence > MAX_SEQUENCE) {
-      // Contador esgotado: avança o relógio lógico em vez de repetir ou voltar.
       lastMs += 1;
       sequence = 0;
     }

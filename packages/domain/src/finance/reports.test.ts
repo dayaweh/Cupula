@@ -11,8 +11,6 @@ import {
   topExpenses,
 } from './reports.ts';
 
-/** Tabela de casos dos seis painéis (contrato da fase 5, 2.8). */
-
 const categories: readonly CategoryNode[] = [
   { categoryId: 'food', name: 'Alimentação', parentId: null },
   { categoryId: 'market', name: 'Mercado', parentId: 'food' },
@@ -171,7 +169,6 @@ describe('painéis: projeção do mês', () => {
   };
 
   it('efetivado + previsto + média diária dos últimos meses × dias restantes', () => {
-    // 90 000 centavos em 90 dias = 1 000 por dia; faltam 13 dias em março.
     expect(monthProjection(base)).toEqual({
       month: '2026-03',
       today: '2026-03-18',
@@ -225,7 +222,6 @@ describe('painéis: projeção do mês', () => {
   });
 
   it('média arredonda meio para cima', () => {
-    // 3 000 centavos em 90 dias = 33,33 → 33 por dia × 13 dias = 429.
     const projection = monthProjection({
       ...base,
       variableExpenseByMonth: [
@@ -446,16 +442,13 @@ describe('painéis: fluxo de caixa futuro', () => {
       inflowCents: 0,
       outflowCents: 10_000,
     });
-    // Transferência entre contas de dinheiro não muda o saldo total.
     expect(report.items[3]).toEqual({
       day: '2026-01-05',
       balanceCents: 160_000,
       inflowCents: 0,
       outflowCents: 0,
     });
-    // Despesa no cartão não tira dinheiro.
     expect(report.items[4]?.balanceCents).toBe(160_000);
-    // Pagamento de fatura e vencimento saem do caixa.
     expect(report.items[5]?.balanceCents).toBe(140_000);
     expect(report.items[6]?.balanceCents).toBe(125_000);
     expect(report.items[8]).toEqual({
@@ -517,11 +510,6 @@ describe('painéis: fluxo de caixa futuro', () => {
     expect(report.items[0]?.balanceCents).toBe(99_000);
   });
 
-  /*
-   * QA-5-05: com a janela começando no dia de abertura das contas, o dia anterior não tem
-   * saldo — a conta ainda não existia. O saldo inicial dela entra no próprio dia de abertura;
-   * o de quem já existia continua no saldo de partida.
-   */
   it('conta aberta no primeiro dia da janela entra com o saldo inicial no próprio dia (QA-5-05)', () => {
     const report = cashFlow({
       accounts: [
@@ -564,7 +552,6 @@ describe('painéis: fluxo de caixa futuro', () => {
       ],
     });
 
-    // O saldo de partida é o das contas que já existiam no dia anterior.
     expect(report.initialBalanceCents).toBe(10_000);
     expect(report.items[0]).toEqual({
       day: '2026-01-02',
@@ -572,7 +559,6 @@ describe('painéis: fluxo de caixa futuro', () => {
       inflowCents: 0,
       outflowCents: 3_990,
     });
-    // Cartão não entra no caixa, nem com o saldo inicial.
     expect(report.items[1]?.balanceCents).toBe(125_910);
   });
 

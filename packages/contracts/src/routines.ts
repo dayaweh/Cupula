@@ -8,17 +8,8 @@ import {
   timeOfDaySchema,
 } from './common.ts';
 
-/**
- * Rotinas (contrato da fase 2, seções 2.5, 3.1, 4.5 e 5.4).
- *
- * Rotina é ritual do dia, não evento nem hábito: horário, dias da semana, passos e uma
- * marcação por passo e por dia (`AAAA-MM-DD` no fuso do usuário). Não tem `rrule`, não
- * tem exceção por ocorrência e não vai ao Google.
- */
-
 const revisionSchema = z.int().min(1);
 
-/** Dias da semana: 0 = domingo. O banco guarda `1,2,3`; a API expõe lista de inteiros. */
 const daysOfWeekSchema = z
   .array(z.int().min(0).max(6))
   .min(1, 'Escolha ao menos um dia.')
@@ -143,7 +134,6 @@ export const routineUpdateInputSchema = z
 export type RoutineUpdateInput = z.infer<typeof routineUpdateInputSchema>;
 
 const routineStepInputSchema = z.strictObject({
-  /** Passo existente; ausente cria um passo novo. */
   id: idSchema.optional(),
   title: singleLineText(LIMITS.routineStepTitle),
   durationMinutes: stepDurationSchema.nullable().optional(),

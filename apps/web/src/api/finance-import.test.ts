@@ -3,14 +3,6 @@ import { FakeApi } from '../test/fake-api.ts';
 import { commitFinanceImport, previewFinanceImport, undoFinanceImport } from './finance-import.ts';
 import { isApiError } from './client.ts';
 
-/*
- * Cliente da importação de extrato (contrato da fase 5, seções 2.9 e 6.3).
- *
- * O que está em teste: o envio **multipart** da prévia (conta, formato, mapeamento e arquivo),
- * a leitura de CSV e OFX pelo fake com duplicados, a confirmação do lote e o desfazer dele.
- * O arquivo nunca é lido pelo cliente; as linhas chegam prontas do servidor.
- */
-
 const DAY = '2026-11-05';
 
 const CSV_MAPPING = {
@@ -79,10 +71,7 @@ describe('prévia da importação: multipart (2.9)', () => {
     expect(JSON.parse(mappingValue)).toEqual(CSV_MAPPING);
     expect(form?.get('file')).toBeInstanceOf(File);
     expect(call?.headers.get('X-Cupula-Request')).toBe('1');
-    // O `Content-Type` do multipart tem o boundary; o cliente não o define à mão.
     expect(call?.headers.get('Content-Type')).toBeNull();
-    // O mapeamento **não** é gravado na conta pela prévia: como no servidor (2.9), ele só fica
-    // salvo no commit do lote. Até lá a conta continua com o mapeamento que tinha.
     expect(api.financeAccounts[0]?.csvMapping).toBeNull();
 
     await commitFinanceImport({
@@ -92,7 +81,6 @@ describe('prévia da importação: multipart (2.9)', () => {
         { line: 3, include: false },
       ],
     });
-    // Confirmado o lote, o mapeamento aplicado fica na conta para o próximo extrato (2.9).
     expect(api.financeAccounts[0]?.csvMapping).toEqual(CSV_MAPPING);
   });
 

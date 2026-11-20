@@ -4,14 +4,6 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { AgendaView, groupByDay } from './views/agenda-view.tsx';
 
-/*
- * Visão de agenda (contrato da fase 2, seções 7.5, 7.6 e 7.7).
- *
- * É a visão acessível oficial do calendário: lista por dia, itens em ordem cronológica,
- * anúncio no `aria-live` e os três estados dentro da área do feed (vazio, carregando e
- * erro), sem tirar a barra de ferramentas do ar.
- */
-
 const SP = 'America/Sao_Paulo';
 const CALENDAR_ID = '0199c0de-0000-7000-8000-0000000000aa';
 
@@ -117,7 +109,6 @@ describe('visão de agenda', () => {
       'quinta-feira, 19 de novembro de 2026',
     ]);
 
-    // Dentro do dia 17, o dia inteiro vem antes do item com hora.
     expect(itemButtons().map((button) => button.getAttribute('aria-label'))).toEqual([
       '09:00–10:00, Dentista, evento',
       'dia inteiro, Viagem, evento',
@@ -226,7 +217,6 @@ describe('visão de agenda', () => {
     render(<AgendaView items={items} timeZone={SP} />);
 
     expect(screen.getByRole('region', { name: 'Agenda por dia' })).toBeInTheDocument();
-    // Tab percorre em ordem cronológica, sem parar em nada entre os itens.
     expect(itemButtons().map((button) => button.getAttribute('data-kind'))).toEqual([
       'event',
       'event',
@@ -249,9 +239,7 @@ describe('agrupamento por dia', () => {
     };
     const groups = groupByDay([lateEvent, allDay], 'UTC');
 
-    // 22:00 em São Paulo é 01:00 UTC do dia seguinte.
     expect(groups.map((group) => group.day)).toEqual(['2026-11-16', '2026-11-17']);
-    // O dia inteiro não "anda" de dia quando o fuso do usuário é outro.
     expect(groups[1]?.items).toEqual([allDay]);
     expect(groupByDay([lateEvent], SP)[0]?.day).toBe('2026-11-15');
   });

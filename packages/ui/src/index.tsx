@@ -1,6 +1,3 @@
-// Design system da Cúpula. Os estilos entram por `@cupula/ui/styles.css`.
-// Nenhum componente carrega texto próprio: rótulos chegam por props (i18n é de quem usa).
-
 export { cn } from './lib/cn.ts';
 export { readStored, writeStored } from './lib/storage.ts';
 export { useStoredState } from './lib/use-stored-state.ts';

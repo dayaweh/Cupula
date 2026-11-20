@@ -27,21 +27,7 @@ import type {
   ProjectTaskListRequest,
 } from './projects.ts';
 
-/**
- * Hooks de Projetos (contrato da fase 6, seções 5.2 a 5.4 e 5.8).
- *
- * Chaves: `['projects']`, `['projects', cupolaId, view, filtros]`, `['projects', id]`,
- * `['projects', id, 'tasks']`, `['projects', id, 'agenda', from, to]`,
- * `['projects', 'overview']` e `['project-statuses', cupolaId]`.
- *
- * Invalidação da 5.8: escrita de projeto/status refaz quadro, lista, overview e busca;
- * escrita de tarefa (inclusive o bloco de tempo) refaz `['projects']`, o detalhe,
- * `['agenda']`, `['goals']` e `['search']`; mudar a área refaz `['projects']` e
- * `['life-areas']`. Editar a nota é da pista do editor (D7) e refaz `['notes']` também.
- */
-
 export const projectsKeys = {
-  /** Prefixo de tudo que é projeto (5.8). */
   all: ['projects'] as const,
   board: (query: ProjectListRequest) =>
     ['projects', query.cupolaId ?? null, 'board', ...filtersKey(query)] as const,
@@ -54,7 +40,6 @@ export const projectsKeys = {
   agenda: (id: string, window: ProjectAgendaWindow) =>
     ['projects', id, 'agenda', window.from, window.to] as const,
   overview: ['projects', 'overview'] as const,
-  /** `GET /projects/tasks`: a visão "Tarefas", por filtro e cursor (5.8). */
   taskItems: (query: ProjectTaskListRequest) =>
     [
       'projects',
@@ -67,10 +52,6 @@ export const projectsKeys = {
       query.cursor ?? null,
       query.limit ?? projectsApi.PROJECT_TASK_PAGE_SIZE,
     ] as const,
-  /**
-   * Visão "Tarefas" em páginas encadeadas: a chave não leva o cursor, que vive no
-   * `pageParam`; "carregar mais" só anexa a página seguinte (2.10 e 5.3).
-   */
   taskItemsInfinite: (query: ProjectTaskListRequest) =>
     [
       'projects',
@@ -83,9 +64,7 @@ export const projectsKeys = {
       query.due ?? null,
       query.limit ?? projectsApi.PROJECT_TASK_PAGE_SIZE,
     ] as const,
-  /** `['project-statuses', cupolaId]` (5.8). */
   statuses: (cupolaId?: string) => ['project-statuses', cupolaId ?? null] as const,
-  /** Prefixo de todas as listas de status. */
   statusesAll: ['project-statuses'] as const,
 } as const;
 
@@ -97,22 +76,13 @@ function invalidate(client: QueryClient, keys: readonly QueryKey[]): Promise<unk
   return Promise.all(keys.map((queryKey) => client.invalidateQueries({ queryKey })));
 }
 
-/**
- * Escrita de projeto, marco ou status: `['projects']` cobre quadro, lista, arquivo, detalhe,
- * tarefas, agenda e overview; o feed e a busca mudam junto (prazo, marco e nome).
- */
 function projectWriteKeys(): QueryKey[] {
   return [projectsKeys.all, agendaKeys.feeds, agendaKeys.search];
 }
 
-/** Escrita de tarefa (bloco de tempo incluso): o progresso do projeto e a meta mudam. */
 function taskWriteKeys(): QueryKey[] {
   return [projectsKeys.all, agendaKeys.feeds, agendaKeys.search, goalsKeys.all];
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Consultas (seções 5.2 e 5.3)
- * ---------------------------------------------------------------------------------------------- */
 
 export function useProjectBoard(query: ProjectListRequest = {}) {
   return useQuery({
@@ -166,7 +136,6 @@ export function useProjectOverview() {
   });
 }
 
-/** `GET /projects/statuses?cupolaId=`: colunas do quadro e opções do editor (5.2). */
 export function useProjectStatuses(cupolaId?: string) {
   return useQuery({
     queryKey: projectsKeys.statuses(cupolaId),
@@ -174,7 +143,6 @@ export function useProjectStatuses(cupolaId?: string) {
   });
 }
 
-/** `GET /projects/tasks`: a visão "Tarefas", paginada por cursor (5.3). */
 export function useProjectTaskItems(query: ProjectTaskListRequest = {}) {
   return useQuery({
     queryKey: projectsKeys.taskItems(query),
@@ -182,10 +150,6 @@ export function useProjectTaskItems(query: ProjectTaskListRequest = {}) {
   });
 }
 
-/**
- * A mesma visão com "carregar mais" (2.10 e 7.6): cada página pede o `nextCursor` da
- * anterior; trocar qualquer filtro começa da primeira página.
- */
 export function useProjectTaskItemsInfinite(query: ProjectTaskListRequest = {}) {
   return useInfiniteQuery({
     queryKey: projectsKeys.taskItemsInfinite(query),
@@ -198,10 +162,6 @@ export function useProjectTaskItemsInfinite(query: ProjectTaskListRequest = {}) 
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Escritas do projeto (seção 5.3)
- * ---------------------------------------------------------------------------------------------- */
 
 export function useCreateProject() {
   const client = useQueryClient();
@@ -219,7 +179,6 @@ export interface UpdateProjectVariables {
   readonly input: ProjectUpdateInput;
 }
 
-/** O `409` sobe como `ProjectConflictError`; o cache só é tocado no sucesso (5.8). */
 export function useUpdateProject() {
   const client = useQueryClient();
   return useMutation({
@@ -227,7 +186,6 @@ export function useUpdateProject() {
     onSuccess: (project, variables) => {
       client.setQueryData(projectsKeys.detail(variables.id), project);
       const keys: QueryKey[] = projectWriteKeys();
-      // Vincular ou desvincular a nota mexe na página e nas listas de Anotações (2.2).
       if (variables.input.pageId !== undefined) {
         keys.push(['pages'], notesKeys.search);
         if (project.pageId !== null) {
@@ -244,7 +202,6 @@ export interface SetProjectAreaVariables {
   readonly input: ProjectAreaInput;
 }
 
-/** A área é do requester: a Roda e os filtros de área são refeitos junto (2.2). */
 export function useSetProjectArea() {
   const client = useQueryClient();
   return useMutation({
@@ -308,7 +265,6 @@ export interface RemoveProjectMilestoneVariables {
   readonly milestoneId: string;
 }
 
-/** Apagar marco devolve as tarefas para "Sem marco" (2.6). */
 export function useRemoveProjectMilestone() {
   const client = useQueryClient();
   return useMutation({
@@ -320,10 +276,6 @@ export function useRemoveProjectMilestone() {
     },
   });
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Status por cúpula (seção 5.2)
- * ---------------------------------------------------------------------------------------------- */
 
 export function useCreateProjectStatus() {
   const client = useQueryClient();
@@ -353,7 +305,6 @@ export interface DeleteProjectStatusVariables {
   readonly moveTo?: string;
 }
 
-/** Com projeto no status, `moveTo` é obrigatório (2.3); o quadro e o arquivo são refeitos. */
 export function useDeleteProjectStatus() {
   const client = useQueryClient();
   return useMutation({
@@ -378,18 +329,12 @@ export function useReorderProjectStatuses() {
   });
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Bloco de tempo (seção 5.4)
- * ---------------------------------------------------------------------------------------------- */
-
 export interface CreateTimeBlockVariables {
   readonly taskId: string;
   readonly input: TaskTimeBlockInput;
-  /** Projeto da tarefa, quando a tela já sabe; refina a invalidação do detalhe (5.8). */
   readonly projectId?: string;
 }
 
-/** Criar bloco é escrita de tarefa e de evento: o feed e a Agenda do projeto mudam (2.7). */
 export function useCreateTimeBlock() {
   const client = useQueryClient();
   return useMutation({

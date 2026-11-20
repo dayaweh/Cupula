@@ -8,13 +8,6 @@ import { FakeApi } from '../../test/fake-api.ts';
 import { ExportCsvPanel } from './export-csv-panel.tsx';
 import { firstDayOfMonth, lastDayOfMonth, monthOf, todayDay } from './finance-format.ts';
 
-/*
- * Exportação CSV (contrato da fase 5, seções 2.9, 6.5 e 7.1).
- *
- * O botão é um `<a download>` para o endereço do servidor, com os filtros escolhidos na URL:
- * nada de `blob:` no front, e a CSP não muda. Período inválido tira o link e explica.
- */
-
 function renderPanel(api: FakeApi) {
   const account = api.addFinanceAccount('Nubank', 'checking');
   const parent = api.addFinanceCategory('Alimentação', 'expense');

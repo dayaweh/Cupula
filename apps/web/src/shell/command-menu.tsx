@@ -34,7 +34,6 @@ import { useSessionActions } from './session-actions.ts';
 
 const SEARCH_DEBOUNCE_MS = 250;
 
-/** O valor só muda depois de `delay` ms sem digitação. */
 function useDebounced(value: string, delay: number): string {
   const [debounced, setDebounced] = useState(value);
   useEffect(() => {
@@ -48,25 +47,12 @@ function useDebounced(value: string, delay: number): string {
   return debounced;
 }
 
-/** Hoje (`AAAA-MM-DD`) no fuso do app, no mesmo formato dos destinos da 2.14. */
 function todayKeyNow(): string {
   const { year, month, day } = zonedParts(Date.now());
   const pad = (value: number, size = 2) => String(value).padStart(size, '0');
   return `${pad(year, 4)}-${pad(month)}-${pad(day)}`;
 }
 
-/**
- * Destino de um resultado da busca global; `null` quando o tipo ainda não tem tela.
- *
- * Os três tipos da fase 2 têm endereço próprio (contrato 2.14 e 5.7): a paleta não é dona
- * dessas telas, só entrega o id e o **dia da próxima ocorrência** no formato que cada uma
- * espera (`SearchHit.day`, calculado no servidor — QA-2-12 e QA-2-18).
- *
- * - o **evento** abre `/calendario?evento=<id>&data=<dia>`; sem dia no resultado (tipo
- *   antigo), a casca continua resolvendo a próxima ocorrência a partir de hoje (REV-2-15);
- * - a **rotina** leva `/calendario/rotinas?rotina=<id>&dia=<dia>`; sem dia, cai no dia de
- *   hoje, que é o comportamento anterior.
- */
 function hitDestination(hit: SearchHit): string | null {
   const id = encodeURIComponent(hit.entityId);
   if (hit.entityType === 'page') return `/anotacoes/${id}`;
@@ -79,24 +65,16 @@ function hitDestination(hit: SearchHit): string | null {
   if (hit.entityType === 'routine') {
     return `/calendario/rotinas?rotina=${id}&dia=${hit.day ?? todayKeyNow()}`;
   }
-  // Lembrete mora no cartão da Início; o id abre a linha dele lá (o mesmo destino que o
-  // servidor monta no feed e na notificação, 2.14/QA-2-08).
   if (hit.entityType === 'reminder') return `/?lembrete=${id}`;
-  // Fase 4 (I6): hábito e meta têm tela própria na área `/metas` e abrem no detalhe pelo id.
   if (hit.entityType === 'habit') return `/metas/habitos/${id}`;
   if (hit.entityType === 'goal') return `/metas/metas/${id}`;
-  // Fase 5 (I5): conta abre o detalhe; lançamento abre a lista com o item em foco; a
-  // recorrência abre a tela de recorrências.
   if (hit.entityType === 'finance_account') return `/financas/contas/${id}`;
   if (hit.entityType === 'finance_transaction') return `/financas/lancamentos?lancamento=${id}`;
   if (hit.entityType === 'finance_recurrence') return '/financas/recorrencias';
-  // Fase 6 (I8): o projeto abre o detalhe; a tarefa entra pela visão Tarefas (2.10).
   if (hit.entityType === 'project') return `/projetos/${id}`;
-  // Arquivos (e qualquer tipo novo) não têm tela: melhor não navegar do que cair no Início.
   return null;
 }
 
-/** Ícone do resultado por tipo: cada área com o seu, como no feed (7.4). */
 function hitIcon(hit: SearchHit) {
   if (hit.entityType === 'event') return <CalendarDays aria-hidden="true" />;
   if (hit.entityType === 'task') return <SquareCheck aria-hidden="true" />;
@@ -111,7 +89,6 @@ function hitIcon(hit: SearchHit) {
   return <FileText aria-hidden="true" />;
 }
 
-/** Rótulo do tipo, no mesmo vocabulário do feed e do painel da nota. */
 function hitTypeLabel(hit: SearchHit, t: Translate): string {
   switch (hit.entityType) {
     case 'event':
@@ -144,7 +121,6 @@ export interface CommandMenuProps {
   onOpenChange: (open: boolean) => void;
 }
 
-/** A paleta do app: busca global, ir para qualquer área, tema, densidade e sessão. */
 export function CommandMenu({ open, onOpenChange }: CommandMenuProps) {
   const t = useT();
   const navigate = useNavigate();
@@ -157,7 +133,6 @@ export function CommandMenu({ open, onOpenChange }: CommandMenuProps) {
 
   const handleOpenChange = useCallback(
     (next: boolean) => {
-      // A busca não fica guardada: a paleta sempre abre limpa.
       if (!next) setQuery('');
       onOpenChange(next);
     },
@@ -168,7 +143,6 @@ export function CommandMenu({ open, onOpenChange }: CommandMenuProps) {
     const go = (path: string) => () => {
       void navigate(path);
     };
-    // Resultado de tipo sem tela não navega; não cai no Início por engano (QA-1-03).
     const hitAction = (hit: SearchHit): (() => void) => {
       const destination = hitDestination(hit);
       return destination === null ? () => undefined : go(destination);
@@ -192,8 +166,6 @@ export function CommandMenu({ open, onOpenChange }: CommandMenuProps) {
                 label: hit.title,
                 icon: hitIcon(hit),
                 hint: hitTypeLabel(hit, t),
-                // O filtro da paleta compara com o texto digitado: o resultado veio do
-                // servidor para esse texto, então ele entra como palavra-chave.
                 keywords: [query, searchText, hit.snippet],
                 onSelect: hitAction(hit),
               })),
@@ -212,7 +184,6 @@ export function CommandMenu({ open, onOpenChange }: CommandMenuProps) {
             label: t('palette.commands.newTransaction'),
             icon: <Plus aria-hidden="true" />,
             keywords: [t('palette.keywords.newTransaction')],
-            // Fase 5 (I5 e 7.2): a tela de lançamentos lê `novo` e abre o formulário rápido.
             onSelect: go('/financas/lancamentos?novo=1'),
           },
           ...AREAS.map((area) => {

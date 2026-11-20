@@ -18,14 +18,6 @@ import {
   updateHabit,
 } from './habits.ts';
 
-/*
- * Cliente de Hábitos (contrato da fase 4, seções 5.1 e 5.5).
- *
- * O que está em teste: o formato de cada chamada (método, caminho, query e corpo), a validação
- * da resposta pelos schemas de saída e a tradução do `409` de revisão. O cálculo de sequência
- * e calor é do domínio (B1) e não é refeito aqui.
- */
-
 const DAY = '2026-11-13';
 
 function failureOf(promise: Promise<unknown>): Promise<unknown> {
@@ -211,7 +203,6 @@ describe('cliente de Hábitos: registro do dia', () => {
     const minus = await incrementHabitLog(habit.id, DAY, { delta: -100 });
     expect(minus.value).toBe(1_900);
     expect(minus.done).toBe(false);
-    // O incremento nunca deixa o dia abaixo de zero (4.2).
     const floor = await incrementHabitLog(habit.id, DAY, { delta: -5_000 });
     expect(floor.value).toBe(0);
     expect(api.habitLogs).toEqual([]);

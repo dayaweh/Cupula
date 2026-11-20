@@ -4,15 +4,6 @@ import { Button, Card } from '@cupula/ui';
 import { CheckCircle2, RotateCcw, Undo2 } from 'lucide-react';
 import { Link } from 'react-router';
 
-/**
- * Resultado da importação (contrato da fase 5, seções 2.9 e 7.1).
- *
- * Mostra quantos lançamentos entraram e quantos duplicados ficaram de fora, oferece o
- * **desfazer do lote inteiro** (o servidor apaga as linhas do `import_batch_id`) e o link para
- * os lançamentos filtrados pela conta. Depois do desfazer, a mesma tela confirma o que
- * aconteceu e deixa começar outro extrato.
- */
-
 export interface ImportResultProps {
   batch: FinanceImportBatch;
   undone: boolean;
@@ -21,7 +12,6 @@ export interface ImportResultProps {
   onAgain: () => void;
 }
 
-/** Rota da lista de lançamentos filtrada pela conta do lote (7.1). */
 export function transactionsHref(accountId: string): string {
   const params = new URLSearchParams({ accountId });
   return `/financas/lancamentos?${params.toString()}`;

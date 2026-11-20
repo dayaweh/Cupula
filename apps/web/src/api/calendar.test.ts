@@ -22,7 +22,6 @@ import { isApiError } from './client.ts';
 const DAY = 24 * 60 * 60 * 1_000;
 const HOUR = 60 * 60 * 1_000;
 
-/** Erro de uma chamada que deveria falhar, sem `as` para calar o tipo. */
 async function failureOf(promise: Promise<unknown>): Promise<unknown> {
   return promise.then(
     () => null,
@@ -42,7 +41,6 @@ describe('cliente de Calendário: calendários', () => {
     const created = await createCalendar({ name: 'Família', palette: 'green', isDefault: true });
     expect(created.name).toBe('Família');
     expect(created.isDefault).toBe(true);
-    // Trocar o padrão desmarca o anterior (4.2).
     expect((await listCalendars()).items.find((item) => item.id === pessoal.id)?.isDefault).toBe(
       false,
     );
@@ -68,8 +66,6 @@ describe('cliente de Calendário: calendários', () => {
 
     await deleteEvent(event.id, { scope: 'all' });
     expect(await deleteCalendar(calendar.id)).toEqual({ ok: true, events: 0 });
-    // Sem calendário nenhum, a leitura seguinte aplica o primeiro uso de novo e cria
-    // "Pessoal" (4.2, `ensureDefault`) — o apagado não volta.
     const after = await listCalendars();
     expect(after.items).toHaveLength(1);
     expect(after.items[0]?.name).toBe('Pessoal');
@@ -115,7 +111,6 @@ describe('cliente de Calendário: eventos', () => {
       endDate: '2026-11-15',
       timeZone: 'America/Sao_Paulo',
     });
-    // O fake trata o dia em UTC: 00:00 do dia até 00:00 do dia seguinte (2.2).
     expect(allDay.startAt).toBe(Date.UTC(2026, 10, 15));
     expect(allDay.endAt).toBe(Date.UTC(2026, 10, 16));
     expect(allDay.startDate).toBe('2026-11-15');
@@ -188,7 +183,6 @@ describe('cliente de Calendário: eventos', () => {
     expect(error.eventId).toBe(event.id);
     expect(error.currentRevision).toBe(2);
     expect(error.updatedAt).toBe(api.now);
-    // Nada foi gravado pelo envio perdedor.
     expect((await getEvent(event.id)).title).toBe('Dentista (novo)');
   });
 
@@ -225,8 +219,6 @@ describe('cliente de Calendário: eventos', () => {
       end: start + DAY + HOUR,
     });
     expect(result.split).toBeNull();
-    // A revisão da série sobe mesmo com a escrita na exceção (bumpRevision no serviço, 2.8):
-    // é o que o duplo passou a reproduzir depois do REV-2-06.
     expect(result.revision).toBe(2);
 
     const detail = await getEvent(event.id);
@@ -284,7 +276,6 @@ describe('cliente de Calendário: eventos', () => {
     expect(detail.exceptions.map((item) => item.kind)).toEqual(['cancelled']);
     expect(detail.exceptions[0]?.startAt).toBeNull();
 
-    // O DELETE vai com o escopo na query string e sem corpo.
     const call = api.callsTo('DELETE', `/events/${event.id}`)[0];
     expect(call?.query.get('scope')).toBe('this');
     expect(call?.query.get('occurrence')).toBe(String(start));

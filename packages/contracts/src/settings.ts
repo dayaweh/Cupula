@@ -19,14 +19,8 @@ export const autoLockMinutesSchema = z.int().min(AUTO_LOCK_MINUTES_MIN).max(AUTO
 
 const backupFields = {
   enabled: z.boolean(),
-  /** Hora local do backup diário, `HH:MM`. */
   time: timeOfDaySchema,
-  /** Quantos backups automáticos manter. */
   keep: z.int().min(BACKUP_KEEP_MIN).max(BACKUP_KEEP_MAX),
-  /**
-   * Pasta raiz dos backups (caminho absoluto local); nulo usa `data/backups`. Aqui só o
-   * tamanho e os caracteres; a regra do caminho (unidade, sem rede, sem `..`) é do domínio.
-   */
   dir: z
     .string()
     .min(1)
@@ -38,18 +32,7 @@ const backupFields = {
 export const backupSettingsSchema = z.strictObject(backupFields);
 export type BackupSettings = z.infer<typeof backupSettingsSchema>;
 
-/**
- * Preferências do calendário (fase 2, 3.6). `weekStartsOn` começa em 0 (domingo, decisão 11
- * do dono); `timeZone` é a **única** forma de editar `users.timezone` e é nulo quando o
- * usuário não trocou o padrão do produto.
- */
 const weekStartsOnSchema = z.int().min(0).max(6);
-/**
- * Fontes que a barra lateral do calendário pode esconder. "Hábitos" **não** entra: a fonte
- * tem um controle próprio (`habitsInGrid`, decisão 14), que só vale para a grade — a visão
- * Agenda sempre mostra o hábito. Aceitar as duas formas daria dois caminhos contraditórios
- * para "esconder hábitos" (REV-4-12).
- */
 const hiddenSourcesSchema = z
   .array(agendaSourceIdSchema)
   .max(LIMITS.agendaSources)
@@ -65,16 +48,6 @@ const calendarFields = {
   hiddenSources: hiddenSourcesSchema,
   defaultCalendarId: idSchema.nullable(),
   timeZone: timeZoneSchema.nullable(),
-  /**
-   * Hábitos na grade de mês/semana/dia (fase 4, decisão 14, pergunta 1). Fora da grade por
-   * padrão; a visão Agenda (lista) e a Agenda de hoje mostram sempre. É preferência própria,
-   * **não** `hiddenSources`: a fonte de hábitos só é controlada por este campo, e a Agenda
-   * sempre a mostra (REV-4-12).
-   *
-   * O campo é **explícito**: a leitura sempre traz o booleano (`false` por padrão), como o
-   * resto do bloco. Blocos gravados antes da fase 4, sem o campo, continuam legíveis porque
-   * ele tem padrão `false` no schema.
-   */
   habitsInGrid: z.boolean().default(false),
 };
 
@@ -126,15 +99,9 @@ export const DEFAULT_SETTINGS: Settings = Object.freeze({
   backup: Object.freeze({ enabled: true, time: '03:00', keep: 14, dir: null }),
   calendar: Object.freeze({
     weekStartsOn: 0,
-    // Lista vazia: nada escondido. A fonte "Finanças" nasce **ligada** (fase 5, decisão 15 e
-    // QA-5-06): vencimentos aparecem na Agenda, na Agenda de hoje e na grade, e a barra
-    // lateral serve para esconder. Só "Hábitos" tem padrão próprio, fora da grade
-    // (`habitsInGrid`, fase 4, decisão 14).
     hiddenSources: Object.freeze<AgendaSourceId[]>([]),
     defaultCalendarId: null,
     timeZone: null,
-    // Desligado por padrão: hábito só entra na grade se a pessoa ligar "Hábitos" na barra
-    // lateral do calendário (fase 4, decisão 14).
     habitsInGrid: false,
   }),
 });

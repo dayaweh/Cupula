@@ -14,10 +14,6 @@ import { errorResponse, jsonContent, OK } from '../http.ts';
 
 const tags = ['files'];
 const FILE_FIELD = 'file';
-/**
- * CSP das respostas com conteúdo enviado pelo usuário: nada roda, nada carrega e nada
- * embute a resposta (SEG-1-09). O `X-Frame-Options: DENY` continua como defesa legada.
- */
 export const USER_CONTENT_CSP = "sandbox; default-src 'none'; frame-ancestors 'none'";
 /**
  * CSP do PDF. Mantém o `sandbox` (sem `allow-scripts`) e acrescenta só
@@ -25,7 +21,6 @@ export const USER_CONTENT_CSP = "sandbox; default-src 'none'; frame-ancestors 'n
  * Chrome roda numa moldura da extensão dele; o `sandbox` desta resposta não o bloqueia.
  */
 export const PDF_CONTENT_CSP = "sandbox; default-src 'none'; frame-ancestors 'self'";
-/** Tipo com prévia em moldura. Todo o resto continua `DENY`/`frame-ancestors 'none'`. */
 const PDF_MIME = 'application/pdf';
 
 const uploadRoute = createRoute({
@@ -37,7 +32,6 @@ const uploadRoute = createRoute({
     body: {
       required: true,
       content: {
-        // Schema só para a documentação: o multipart é lido e conferido na própria rota.
         'multipart/form-data': {
           schema: {
             type: 'object',
@@ -97,11 +91,6 @@ function encodeRfc5987(value: string): string {
   );
 }
 
-/**
- * `Content-Disposition` montado aqui a partir do nome já saneado pelo domínio. O
- * `filename=` de reserva fica só com ASCII imprimível, sem aspas nem barra invertida; o
- * nome completo vai em `filename*`.
- */
 export function contentDisposition(content: Pick<FileContent, 'disposition' | 'safeName'>): string {
   const fallback = content.safeName.replace(/[^\x20-\x7e]|["\\]/g, '_');
   return `${content.disposition}; filename="${fallback}"; filename*=UTF-8''${encodeRfc5987(content.safeName)}`;
@@ -112,8 +101,6 @@ export function registerFileRoutes(app: App, { vault }: RouteDeps): void {
     const ctx = ctxOf(c, vault);
     let form: FormData;
     try {
-      // Lê o corpo inteiro na memória. O teto já foi aplicado por `bodyLimits` antes de
-      // chegar aqui, e o domínio também cifra o arquivo inteiro na memória.
       form = await c.req.formData();
     } catch {
       throw new ValidationError('Não foi possível ler o envio. Use multipart/form-data.');
@@ -134,7 +121,6 @@ export function registerFileRoutes(app: App, { vault }: RouteDeps): void {
       throw new RequestValidationError('form', parsed.error.issues);
     }
 
-    // O tipo declarado no multipart (`file.type`) não é lido: o domínio decide pelo conteúdo.
     const meta = await vault.services.files.upload(ctx, {
       bytes: new Uint8Array(await file.arrayBuffer()),
       originalName: parsed.data.originalName ?? file.name,
@@ -149,8 +135,6 @@ export function registerFileRoutes(app: App, { vault }: RouteDeps): void {
   app.openapi(contentRoute, async (c) => {
     const content = await vault.services.files.getContent(ctxOf(c, vault), c.req.valid('param').id);
     const contentType = content.mime === 'text/plain' ? 'text/plain; charset=utf-8' : content.mime;
-    // Só o PDF pode entrar em moldura, e só da própria origem (spike P1); o resto do
-    // conteúdo do usuário continua `DENY` (o middleware põe o cabeçalho quando falta).
     const isPdf = content.mime === PDF_MIME;
     const headers: Record<string, string> = {
       'Content-Type': contentType,

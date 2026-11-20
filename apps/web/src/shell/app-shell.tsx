@@ -23,7 +23,6 @@ import { UserMenu } from './user-menu.tsx';
 export const SIDEBAR_STORAGE_KEY = 'cupula.sidebar';
 const SIDEBAR_STATES = ['open', 'collapsed'] as const;
 
-/** O que a casca oferece às telas. */
 export interface ShellContext {
   openPalette: () => void;
 }
@@ -32,7 +31,6 @@ export function useShell(): ShellContext {
   return useOutletContext<ShellContext>();
 }
 
-/** Verdadeiro depois que a página rola: o cabeçalho ganha fundo e fio. */
 function useScrolled(): boolean {
   const [scrolled, setScrolled] = useState(false);
   useEffect(() => {
@@ -48,20 +46,15 @@ function useScrolled(): boolean {
   return scrolled;
 }
 
-/** A casca do app: barra lateral, cabeçalho, atmosfera da área e o conteúdo da rota. */
 export function AppShell() {
   const t = useT();
   const { pathname } = useLocation();
   const area = areaForPath(pathname);
-  // Uma "tela" é o primeiro trecho do endereço: as seções das Configurações trocam o
-  // conteúdo sem refazer a entrada nem tirar o foco da navegação delas.
   const screen = pathname.split('/')[1] ?? '';
   const lastScreen = useRef(screen);
   useEffect(() => {
     if (lastScreen.current === screen) return;
     lastScreen.current = screen;
-    // Ao trocar de tela, o foco vai para o conteúdo novo (quem usa teclado ou leitor de
-    // tela continua dali, e não do link em que clicou).
     document.getElementById('conteudo')?.focus({ preventScroll: true });
   }, [screen]);
   const [sidebar, setSidebar] = useStoredState(SIDEBAR_STORAGE_KEY, SIDEBAR_STATES, 'open');
@@ -116,7 +109,6 @@ export function AppShell() {
             scrolled ? 'border-line bg-paper/85 backdrop-blur-md' : 'border-transparent',
           )}
         >
-          {/* O gatilho fica dentro do Dialog: é para ele que o foco volta ao fechar a gaveta. */}
           <Dialog open={drawerOpen} onOpenChange={setDrawerOpen}>
             <DialogTrigger asChild>
               <IconButton label={t('nav.openMenu')} className="md:hidden">
@@ -167,7 +159,6 @@ export function AppShell() {
         </header>
 
         <main id="conteudo" tabIndex={-1} className="min-w-0 flex-1 outline-none">
-          {/* A chave refaz a entrada a cada rota: transição curta entre telas. */}
           <div
             key={screen}
             className="mx-auto w-full max-w-6xl animate-rise-in px-4 pt-6 pb-20 sm:px-page sm:pt-10"

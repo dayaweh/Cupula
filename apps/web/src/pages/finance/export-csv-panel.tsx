@@ -12,21 +12,11 @@ import {
   useTodayKey,
 } from './finance-format.ts';
 
-/**
- * Exportação CSV (contrato da fase 5, seções 2.9, 6.5 e 7.1).
- *
- * O arquivo é gerado **no servidor** e baixa pelo próprio endereço do cliente
- * (`GET /finance/transactions/export.csv`), num `<a download>`: nada de `blob:` montado no
- * navegador, o que a CSP da fase 1 não precisa autorizar. Os filtros são os da lista —
- * período, conta e categoria —, com o mês corrente como começo.
- */
-
 export interface ExportCsvPanelProps {
   accounts: readonly FinanceAccount[];
   categories: readonly FinanceCategory[];
 }
 
-/** Categorias para o filtro, sem separar por tipo: a exportação aceita as duas. */
 function categoryFilterOptions(
   categories: readonly FinanceCategory[],
 ): readonly { readonly id: string; readonly label: string }[] {

@@ -33,40 +33,13 @@ import { ctxOf } from '../env.ts';
 import type { App, RouteDeps } from '../env.ts';
 import { errorResponse, jsonBody, jsonContent, OK } from '../http.ts';
 
-/**
- * Rotas HTTP de recorrências, assinaturas, orçamento e painéis de Finanças (contrato da fase
- * 5, seções 2.5, 2.6, 2.8, 4.4, 4.5, 5, 6.4 e 7.1).
- *
- * Nenhuma rota fala com o banco: recorrências passam pelo `FinanceRecurrencesService`, o
- * orçamento pelo `FinanceBudgetsService` e os seis painéis mais a visão geral pelo
- * `FinanceReportsService`. Todos filtram por usuário e devolvem `404` para id de outro
- * usuário (6.2), nunca `403`; a revisão otimista da recorrência responde `409` com
- * `details.currentRevision` e o teto de recorrências também responde `409` (6.4).
- *
- * A ordem de registro é a do contrato: `PUT /finance/budgets/default/{categoryId}` vem
- * **antes** de `PUT /finance/budgets/{month}/{categoryId}`, senão `default` seria lido como
- * mês. As rotas de relatório são fixas (`/finance/reports/...`) e não colidem com nada.
- *
- * Painéis com janela têm teto no contrato (60 meses no patrimônio e 365 dias no fluxo de
- * caixa): a janela acima do teto é recusada pela validação (`400`), antes de chegar ao
- * serviço. Nenhum campo calculado — progresso, gasto, percentual, próximo vencimento — entra
- * pela porta da frente: os schemas de entrada do contrato são estritos (6.1 e 6.6).
- */
-
 const tags = ['finance'];
 
-/** Mês na URL: `AAAA-MM` com validação de calendário do contrato. */
 const monthParamsSchema = z.strictObject({ month: monthSchema });
 
-/** Categoria na URL das rotas de orçamento. */
 const budgetDefaultParamsSchema = z.strictObject({ categoryId: idSchema });
 
-/** Mês e categoria na URL do ajuste de orçamento. */
 const budgetMonthParamsSchema = z.strictObject({ month: monthSchema, categoryId: idSchema });
-
-/* ---------------------------------------------------------------------------------------------
- * Recorrências e assinaturas (2.5)
- * ------------------------------------------------------------------------------------------- */
 
 const recurrenceList = createRoute({
   method: 'get',
@@ -171,10 +144,6 @@ const subscriptionList = createRoute({
   },
 });
 
-/* ---------------------------------------------------------------------------------------------
- * Orçamento mensal (2.6)
- * ------------------------------------------------------------------------------------------- */
-
 const budgetMonth = createRoute({
   method: 'get',
   path: '/api/v1/finance/budgets/{month}',
@@ -213,10 +182,6 @@ const budgetSetMonth = createRoute({
     default: errorResponse,
   },
 });
-
-/* ---------------------------------------------------------------------------------------------
- * Painéis e visão geral (2.8 e 7.1)
- * ------------------------------------------------------------------------------------------- */
 
 const categoriesReport = createRoute({
   method: 'get',
@@ -302,7 +267,6 @@ const overview = createRoute({
   },
 });
 
-/** Registro das rotas de recorrências, orçamento e painéis. */
 export function registerFinancePlanningRoutes(app: App, { vault }: RouteDeps): void {
   app.openapi(recurrenceList, (c) =>
     c.json(vault.services.financeRecurrences.list(ctxOf(c, vault)), 200),
@@ -350,8 +314,6 @@ export function registerFinancePlanningRoutes(app: App, { vault }: RouteDeps): v
   app.openapi(budgetMonth, (c) =>
     c.json(vault.services.financeBudgets.month(ctxOf(c, vault), c.req.valid('param').month), 200),
   );
-  // `/finance/budgets/default/{categoryId}` antes de `/finance/budgets/{month}/{categoryId}`:
-  // `default` não é um mês.
   app.openapi(budgetSetDefault, (c) =>
     c.json(
       vault.services.financeBudgets.setDefault(

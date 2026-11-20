@@ -5,15 +5,6 @@ import { Link } from 'react-router';
 import { AREA_BY_PALETTE } from './project-format.ts';
 import { TasksRow } from './tasks-row.tsx';
 
-/**
- * Grupos da visão "Tarefas" (contrato da fase 6, seções 2.10, 5.3 e 7.6).
- *
- * O servidor ordena por projeto (Avulsas no fim) e, dentro do grupo, pela ordem da tarefa.
- * A tela agrupa os itens contíguos pelo `projectId`, então uma página nova que comece no
- * meio de um projeto continua o mesmo grupo em vez de repetir o cabeçalho. "Avulsas" é a
- * seção sem projeto; ali não há link nem cor.
- */
-
 export interface ProjectTaskGroup {
   readonly projectId: string | null;
   readonly projectName: string | null;
@@ -21,7 +12,6 @@ export interface ProjectTaskGroup {
   readonly tasks: readonly ProjectTaskItem[];
 }
 
-/** Agrupa na ordem de chegada e deixa "Avulsas" no fim (5.3). */
 export function groupProjectTasks(items: readonly ProjectTaskItem[]): ProjectTaskGroup[] {
   const groups = new Map<string | null, ProjectTaskGroup>();
   for (const item of items) {

@@ -133,8 +133,6 @@ describe('importação — prévia (2.9)', () => {
       errorCount: 0,
     };
     expect(financeImportPreviewSchema.safeParse(preview).success).toBe(true);
-    // Item 1 da rodada 2: o mapeamento aplicado volta sempre — nulo no OFX, nunca ausente —,
-    // porque é dele que a tela começa o formulário.
     expect(financeImportPreviewSchema.safeParse({ ...preview, mapping: null }).success).toBe(true);
     expect(financeImportPreviewSchema.safeParse({ ...preview, mapping: undefined }).success).toBe(
       false,

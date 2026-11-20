@@ -4,13 +4,6 @@ import { FakeApi } from '../test/fake-api.ts';
 import { isApiError } from './client.ts';
 import { listLifeWheel, saveLifeWheelMonth } from './life-wheel.ts';
 
-/*
- * Cliente da Roda da Vida (contrato da fase 4, seções 5.3 e 5.5).
- *
- * Uma avaliação por mês (`AAAA-MM`), com as áreas da vida do usuário na ordem delas; o `PUT`
- * substitui o mês inteiro. O fake valida as mesmas regras de forma e de mês futuro.
- */
-
 const MONTH = '2026-11';
 
 function area(api: FakeApi, name: string, position: number): LifeArea {
@@ -78,7 +71,6 @@ describe('cliente da Roda da Vida', () => {
     expect(replaced.scores[0]?.score).toBe(4);
     expect(api.lifeWheelScores).toHaveLength(1);
 
-    // Lista vazia apaga a avaliação do mês (4.4). O mês continua no intervalo, sem nota.
     await saveLifeWheelMonth(MONTH, { scores: [] });
     expect((await listLifeWheel(MONTH, MONTH)).items).toEqual([{ month: MONTH, scores: [] }]);
   });

@@ -15,8 +15,6 @@ export const AREA_IDS = [
 ] as const;
 export type AreaId = (typeof AREA_IDS)[number];
 
-/* ---------- AreaSeal: o selo com o ícone da área ---------- */
-
 const sealVariants = cva(
   'inline-grid shrink-0 place-items-center bg-area-soft text-area-deep [&_svg]:shrink-0',
   {
@@ -39,8 +37,6 @@ export function AreaSeal({ area, size, className, ...props }: AreaSealProps) {
   return <span data-area={area} className={cn(sealVariants({ size }), className)} {...props} />;
 }
 
-/* ---------- PageHeader ---------- */
-
 const headerVariants = cva('flex flex-wrap items-start gap-x-6 gap-y-4', {
   variants: { spacing: { md: 'mb-8', lg: 'mb-12' } },
   defaultVariants: { spacing: 'md' },
@@ -50,7 +46,6 @@ const headingVariants = cva('font-display font-normal text-balance text-ink', {
   variants: {
     scale: {
       page: 'text-3xl tracking-snug sm:text-4xl',
-      /* Corpo editorial: só para a saudação da Tela Inicial. */
       editorial: 'text-4xl leading-tight font-light tracking-display sm:text-5xl',
     },
   },
@@ -64,7 +59,6 @@ export interface PageHeaderProps
     VariantProps<typeof headingVariants> {
   title: string;
   description?: ReactNode;
-  /** Ícone da página, mostrado num selo na cor da área atual. */
   icon?: ReactNode;
   actions?: ReactNode;
 }
@@ -99,13 +93,10 @@ export function PageHeader({
   );
 }
 
-/* ---------- AreaAtmosphere ---------- */
-
 const atmosphereVariants = cva(
   'area-atmosphere pointer-events-none absolute inset-x-0 top-0 -z-10',
   {
     variants: {
-      /* A atmosfera é luz no papel, não fundo colorido: as duas são contidas. */
       intensity: { whisper: 'opacity-60', soft: 'opacity-100' },
       reach: { short: 'h-72', tall: 'h-[min(70vh,34rem)]' },
     },
@@ -118,11 +109,6 @@ export interface AreaAtmosphereProps
   area: AreaId;
 }
 
-/**
- * Lavagem suave na cor-assinatura da área, no topo do contêiner (que precisa
- * ser `relative` e criar contexto de empilhamento). Ao trocar `area` no mesmo
- * elemento, a cor transiciona.
- */
 export function AreaAtmosphere({
   area,
   intensity,

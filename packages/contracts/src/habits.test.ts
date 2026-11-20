@@ -85,7 +85,6 @@ describe('hábitos — entrada', () => {
     expect(habitCreateInputSchema.safeParse({ ...check, target: 1 }).success).toBe(false);
     expect(habitCreateInputSchema.safeParse({ ...check, unit: 'min' }).success).toBe(false);
     expect(habitCreateInputSchema.safeParse({ ...check, step: 1 }).success).toBe(false);
-    // Nulo limpa o campo e é aceito.
     expect(habitCreateInputSchema.safeParse({ ...check, target: null }).success).toBe(true);
   });
 
@@ -193,7 +192,6 @@ describe('hábitos — entrada', () => {
   });
 
   it('dia de início respeita o piso de MIN_START_DAY (SEG-4-01)', () => {
-    // Sem piso, `0100-01-01` faria sequência, recorde e `days` varrerem ~700 mil dias.
     expect(habitCreateInputSchema.safeParse({ ...daily, startDay: '0100-01-01' }).success).toBe(
       false,
     );
@@ -206,7 +204,6 @@ describe('hábitos — entrada', () => {
     expect(habitCreateInputSchema.safeParse({ ...daily, startDay: '2000-02-29' }).success).toBe(
       true,
     );
-    // A edição tem o mesmo piso.
     expect(
       habitUpdateInputSchema.safeParse({ baseRevision: 1, startDay: '0100-01-01' }).success,
     ).toBe(false);
@@ -294,7 +291,6 @@ describe('hábitos — entrada', () => {
         daysOfWeek: [1, 1],
       }).success,
     ).toBe(false);
-    // Só os dias mudam: não há frequência no patch para contradizer (4.2).
     expect(habitUpdateInputSchema.safeParse({ baseRevision: 1, daysOfWeek: [1, 2] }).success).toBe(
       true,
     );
@@ -524,7 +520,6 @@ describe('hábitos — respostas', () => {
       }).success,
     ).toBe(false);
     expect(habitComparisonSchema.safeParse(stats.comparison).success).toBe(true);
-    // As três taxas correntes são obrigatórias e seguem a forma de `habitPeriod` (2.5).
     expect(
       habitStatsSchema.safeParse({
         ...stats,

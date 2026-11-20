@@ -1,10 +1,3 @@
-/**
- * Projetos — membros com papel: a tela do dono lista os membros em leitura, com o papel de
- * cada um e o aviso de que o compartilhamento real chega na fase de multiusuário.
- *
- * Os membros `viewer`/`editor` foram semeados pelo domínio no mesmo banco (usuário sintético,
- * sem sessão), como os testes fazem; a matriz de 403/404 está em `papeis/papeis.json`.
- */
 import { expect } from '@playwright/test';
 import { apiExpect, capture, ensureVault } from './common.mjs';
 

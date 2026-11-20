@@ -14,7 +14,6 @@ import {
   type HabitLogLike,
 } from './stats.ts';
 
-/** Mapa dia → valor que conta cada leitura, para provar que o mapa não é remontado. */
 class CountingValues extends Map<string, number> implements HabitDayValues {
   reads = 0;
 
@@ -641,11 +640,6 @@ describe('estatísticas: mapa por dia reutilizado (REV-4-08)', () => {
     );
   });
 
-  /**
-   * Prova o custo O(dias + registros) de REV-4-08: com o mapa pronto, cada balde só percorre
-   * os próprios dias. Antes, `completionRate` remontava o mapa a cada balde (1 096 baldes ×
-   * 1 096 registros na janela de três anos).
-   */
   it('cada balde lê só os próprios dias, não a lista inteira', () => {
     const habit = makeHabit({ kind: 'check', startDay: '2026-01-01' });
     const counting = new CountingValues();
@@ -654,12 +648,9 @@ describe('estatísticas: mapa por dia reutilizado (REV-4-08)', () => {
     }
     counting.reset();
 
-    // Quatro baldes semanais cobrindo 28 dias: no máximo uma leitura por dia do balde.
     const buckets = series(counting, '2026-01-04', '2026-01-31', 'week', 0);
     expect(buckets).toHaveLength(4);
     expect(counting.reads).toBeLessThanOrEqual(28);
-    // A taxa de um balde também só percorre os dias dele (duas leituras por dia: soma e
-    // "cumprido"), nunca os 400 registros do mapa inteiro.
     counting.reset();
     completionRate(habit, counting, '2026-01-01', '2026-01-07', '2026-01-28', 0, 'UTC');
     expect(counting.reads).toBeLessThanOrEqual(14);

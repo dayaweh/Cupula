@@ -1,7 +1,3 @@
-// Formatadores fixados em português do Brasil e no fuso de São Paulo.
-// A Cúpula é de uma pessoa, num lugar: o resultado não pode depender da
-// configuração da máquina nem do fuso do processo.
-
 export const FORMAT_LOCALE = 'pt-BR';
 export const TIME_ZONE = 'America/Sao_Paulo';
 
@@ -54,7 +50,6 @@ interface ZonedParts {
   hour: number;
 }
 
-/** Ano, mês, dia e hora da data como vistos em São Paulo. */
 export function zonedParts(input: DateInput): ZonedParts {
   const parts: ZonedParts = { year: 0, month: 0, day: 0, hour: 0 };
   for (const part of partsFormat.formatToParts(toDate(input))) {
@@ -70,22 +65,18 @@ export function zonedParts(input: DateInput): ZonedParts {
   return parts;
 }
 
-/** `12/11/2026` */
 export function formatDate(input: DateInput): string {
   return dateFormat.format(toDate(input));
 }
 
-/** `12 de novembro de 2026`; com `weekday`, `quinta-feira, 12 de novembro de 2026`. */
 export function formatDateLong(input: DateInput, options: { weekday?: boolean } = {}): string {
   return (options.weekday ? dateFullFormat : dateLongFormat).format(toDate(input));
 }
 
-/** `14:05` (24 horas) */
 export function formatTime(input: DateInput): string {
   return timeFormat.format(toDate(input));
 }
 
-/** Dias de calendário (em São Paulo) de `now` até `input`. Negativo = passado. */
 function calendarDaysBetween(input: DateInput, now: DateInput): number {
   const a = zonedParts(input);
   const b = zonedParts(now);
@@ -94,10 +85,6 @@ function calendarDaysBetween(input: DateInput, now: DateInput): number {
   );
 }
 
-/**
- * Data relativa por dia de calendário: `hoje`, `ontem`, `amanhã`,
- * `há 3 dias`, `em 2 semanas`, `há 4 meses`, `em 2 anos`.
- */
 export function formatRelativeDate(input: DateInput, now: DateInput = Date.now()): string {
   const days = calendarDaysBetween(input, now);
   const distance = Math.abs(days);
@@ -123,11 +110,6 @@ const dayMonthYearFormat = new Intl.DateTimeFormat(FORMAT_LOCALE, {
   year: 'numeric',
 });
 
-/**
- * Dia de um compromisso, preciso o bastante para agir: `hoje`, `amanhã`, `ontem`; nos
- * próximos dias, o dia da semana (`sexta-feira`); depois, a data (`20 de nov.`, e o ano
- * quando não é o corrente). "Na próxima semana" não diz em que dia.
- */
 export function formatDayLabel(input: DateInput, now: DateInput = Date.now()): string {
   const days = calendarDaysBetween(input, now);
   if (Math.abs(days) <= 1) return relativeFormat.format(days, 'day');
@@ -136,10 +118,6 @@ export function formatDayLabel(input: DateInput, now: DateInput = Date.now()): s
   return (sameYear ? dayMonthFormat : dayMonthYearFormat).format(toDate(input));
 }
 
-/**
- * Moeda a partir de CENTAVOS inteiros: `formatCurrency(123456)` → `R$ 1.234,56`.
- * Dinheiro nunca circula como número quebrado; valor não inteiro é erro de quem chamou.
- */
 export function formatCurrency(cents: number): string {
   if (!Number.isSafeInteger(cents)) {
     throw new RangeError('formatCurrency espera centavos inteiros.');
@@ -149,7 +127,6 @@ export function formatCurrency(cents: number): string {
   return currencyFormat.format(cents / 100).replace(/ /g, ' ');
 }
 
-/** `1.234,5` */
 export function formatNumber(
   value: number,
   options: { maximumFractionDigits?: number } = {},
@@ -158,7 +135,6 @@ export function formatNumber(
   return new Intl.NumberFormat(FORMAT_LOCALE, options).format(value);
 }
 
-/** Percentual a partir de uma razão: `formatPercent(0.256)` → `25,6%`. */
 export function formatPercent(
   ratio: number,
   options: { maximumFractionDigits?: number } = {},
@@ -171,7 +147,6 @@ export function formatPercent(
 
 export type DayPeriod = 'morning' | 'afternoon' | 'evening';
 
-/** Período do dia em São Paulo, para a saudação. */
 export function dayPeriod(input: DateInput = Date.now()): DayPeriod {
   const { hour } = zonedParts(input);
   if (hour >= 5 && hour < 12) return 'morning';
@@ -190,7 +165,6 @@ const minuteFormat = new Intl.DateTimeFormat('en-US', {
   hourCycle: 'h23',
 });
 
-/** O mesmo instante lido como se o relógio de São Paulo fosse UTC. */
 function wallClockAsUtc(timestamp: number): number {
   const parts = { year: 0, month: 0, day: 0, hour: 0, minute: 0 };
   for (const part of minuteFormat.formatToParts(new Date(timestamp))) {
@@ -207,10 +181,6 @@ function wallClockAsUtc(timestamp: number): number {
   return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute);
 }
 
-/**
- * Valor de um `<input type="datetime-local">` (`AAAA-MM-DDTHH:MM`), lido como hora de
- * São Paulo, em milissegundos UTC. Devolve `null` se o texto não for uma data válida.
- */
 export function parseLocalDateTime(value: string): number | null {
   const match = LOCAL_DATE_TIME.exec(value);
   if (!match) return null;
@@ -226,7 +196,6 @@ export function parseLocalDateTime(value: string): number | null {
   }
   const wanted = Date.UTC(year, month - 1, day, hour, minute);
   if (Number.isNaN(wanted) || new Date(wanted).getUTCDate() !== day) return null;
-  // Duas passadas: a segunda acerta o caso de o deslocamento mudar perto da data.
   let guess = wanted;
   for (let pass = 0; pass < 2; pass += 1) {
     guess += wanted - wallClockAsUtc(guess);
@@ -234,14 +203,12 @@ export function parseLocalDateTime(value: string): number | null {
   return guess;
 }
 
-/** `12/11/2026, 14:05` */
 export function formatDateTime(input: DateInput): string {
   return `${formatDate(input)}, ${formatTime(input)}`;
 }
 
 const BYTE_UNITS = ['B', 'kB', 'MB', 'GB', 'TB'] as const;
 
-/** Tamanho de arquivo: `0 B`, `12,5 kB`, `3,2 MB` (base 1024). */
 export function formatBytes(bytes: number): string {
   let value = Math.max(0, bytes);
   let unit = 0;

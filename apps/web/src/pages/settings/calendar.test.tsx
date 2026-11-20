@@ -4,14 +4,6 @@ import { describe, expect, it } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { renderApp } from '../../test/render-app.tsx';
 
-/*
- * Seção Calendário das Configurações (contrato da fase 2, seções 2.2 e 3.6, QA-2-05).
- *
- * A API já aceitava `calendar.weekStartsOn` e `calendar.timeZone`; o que faltava era a tela.
- * O fuso é a única forma de editar `users.timezone` (3.6), então a seção usa o mesmo seletor
- * IANA do diálogo de evento.
- */
-
 /**
  * Espera a tela terminar de montar sem relógio (REV-3-20): o mesmo módulo que o roteador
  * carrega por `lazy()` é aguardado aqui, e o `act` deixa o React commitar o Suspense e as
@@ -86,9 +78,7 @@ describe('configurações: calendário (QA-2-05)', () => {
     await settleApp(router);
 
     const select = await screen.findByLabelText('Calendário padrão');
-    // Nulo = primeiro da lista, como o contrato da fase 2 (3.6) define.
     expect(select).toHaveValue('');
-    // O espelho vem marcado como do Google no texto da opção (a cor fica nos tokens do app).
     expect(await screen.findByRole('option', { name: 'Trabalho (Google)' })).toBeInTheDocument();
     await waitFor(() => {
       expect(select).toBeEnabled();

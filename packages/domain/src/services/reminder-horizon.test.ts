@@ -58,12 +58,6 @@ import type { RoutinesService } from './routines.ts';
 import { createTasksService } from './tasks.ts';
 import type { TasksService } from './tasks.ts';
 
-/**
- * Horizonte de lembretes, expansão de `rrule` do lembrete avulso, links de notificação e
- * poda do histórico (contrato da fase 2, tarefa B6, S10, S13 e seções 2.11, 2.12, 2.14,
- * 4.8 e 6.4).
- */
-
 const TZ = 'America/Sao_Paulo';
 const DAY_MS = 24 * 60 * 60_000;
 const MINUTE_MS = 60_000;
@@ -174,7 +168,6 @@ describe('horizonte de lembretes (2.11)', () => {
     ]);
     expect(rows.map((row) => row.occurrenceAt)).toEqual([startAt, startAt]);
 
-    // Rodar de novo não duplica nem apaga.
     expect(refreshReminderHorizon(core, ctx)).toMatchObject({
       created: 0,
       removed: 0,
@@ -183,7 +176,6 @@ describe('horizonte de lembretes (2.11)', () => {
     });
     expect(pendingOf('event', event.id)).toHaveLength(2);
 
-    // Diária: 30 dias à frente, nunca além do horizonte.
     const series = timedEvent(now + 60 * MINUTE_MS, [0], {
       title: 'Diário',
       endAt: now + 120 * MINUTE_MS,
@@ -199,7 +191,6 @@ describe('horizonte de lembretes (2.11)', () => {
 
   it('lê as exceções de todas as séries numa consulta só (REV-2-09)', () => {
     const now = env.clock.now();
-    // Quatro séries com lembrete, cada uma com uma exceção própria na primeira ocorrência.
     const series = [0, 1, 2, 3].map((index) => {
       const startAt = now + (index + 1) * DAY_MS + 60 * MINUTE_MS;
       const event = timedEvent(startAt, [10], {
@@ -221,7 +212,6 @@ describe('horizonte de lembretes (2.11)', () => {
       }),
     ).toBe(1);
 
-    // O lote não perde a exceção de nenhuma série: todas continuam com a pendência da ocorrência.
     for (const event of series) {
       expect(pendingOf('event', event.id).length).toBeGreaterThan(0);
     }
@@ -239,7 +229,6 @@ describe('horizonte de lembretes (2.11)', () => {
       startAt: moved,
       endAt: moved + 60 * MINUTE_MS,
     });
-    // A limpeza é imediata, na mesma transação da edição (2.11): não espera o job.
     expect(pendingOf('event', event.id)).toEqual([]);
     expect(refreshReminderHorizon(core, ctx)).toMatchObject({
       created: 1,
@@ -272,7 +261,6 @@ describe('horizonte de lembretes (2.11)', () => {
       throw new Error('Esperava a linha de lembrete da ocorrência.');
     }
 
-    // O horizonte só reconcilia ocorrência futura (2.11): a vencida fica para o `fire`.
     expect(refreshReminderHorizon(core, ctx)).toMatchObject({ removed: 0, pending: 1 });
     expect(pendingOf('event', event.id)).toHaveLength(1);
 
@@ -297,7 +285,6 @@ describe('horizonte de lembretes (2.11)', () => {
     expect(rows[0]?.dueAt).toBe((rows[0]?.occurrenceAt ?? 0) - 15 * MINUTE_MS);
     expect(rows.every((row) => formatDay(row.occurrenceAt ?? 0, TZ) >= today)).toBe(true);
     expect(rows.every((row) => row.title === 'Rotina da manhã')).toBe(true);
-    // Rotina inativa não gera lembrete; desativar limpa as pendentes na hora (2.11).
     routinesService.update(ctx, routine.id, {
       baseRevision: routine.revision,
       isActive: false,
@@ -330,14 +317,12 @@ describe('horizonte de lembretes (2.11)', () => {
     expect(pendingOf('task', task.id)).toMatchObject([
       { occurrenceAt: dueAt, dueAt: dueAt - 10 * MINUTE_MS, title: 'Pagar conta' },
     ]);
-    // Tarefa de dia inteiro ancora na meia-noite local, a mesma chave de `task_completions`.
     expect(pendingOf('task', dayTask.id)).toMatchObject([
       { occurrenceAt: dayStartMs(tomorrow, TZ), dueAt: dayStartMs(tomorrow, TZ) - 30 * MINUTE_MS },
     ]);
     expect(pendingOf('task', withoutReminder.id)).toEqual([]);
     expect(pendingOf('task', undated.id)).toEqual([]);
 
-    // Editar o prazo apaga as pendentes futuras na mesma transação (2.11).
     const moved = dueAt + 2 * 60 * MINUTE_MS;
     const updated = tasksService.update(ctx, task.id, {
       baseRevision: task.revision,
@@ -347,8 +332,6 @@ describe('horizonte de lembretes (2.11)', () => {
     expect(refreshReminderHorizon(core, ctx)).toMatchObject({ created: 1, removed: 0 });
     expect(pendingOf('task', task.id).map((row) => row.dueAt)).toEqual([moved - 10 * MINUTE_MS]);
 
-    // Concluir move o prazo: a pendente da ocorrência antiga sai na hora e não volta — a
-    // tarefa sem regra fecha, e tarefa concluída não avisa (2.11).
     tasksService.complete(ctx, task.id, { baseRevision: updated.revision });
     expect(pendingOf('task', task.id)).toEqual([]);
     expect(refreshReminderHorizon(core, ctx)).toMatchObject({ created: 0, removed: 0 });
@@ -362,7 +345,6 @@ describe('horizonte de lembretes (2.11)', () => {
     const result = refreshReminderHorizon(core, ctx, { maxPending: 2 });
     expect(result).toMatchObject({ created: 2, pending: 2, capped: true });
 
-    // Com o teto atingido, o job falha; a mensagem leva a contagem e nada do item.
     const job = createReminderHorizonJob(core, { maxPending: 2 });
     const run = {
       id: 'job-1',
@@ -412,7 +394,6 @@ describe('soneca por ocorrência (2.11)', () => {
         .items.map((item) => item.reminderId),
     ).toEqual([second.id]);
 
-    // A adiada continua pendente e só dispara depois da soneca.
     env.clock.advance(61 * MINUTE_MS);
     expect(reminders.fireDue(ctx)).toEqual({ fired: 1 });
     expect(
@@ -536,8 +517,6 @@ describe('expansão de rrule do lembrete avulso (2.12 e S10)', () => {
 
   it('S10: regra antiga inválida não derruba o laço, marca fired e não vaza a regra no log', () => {
     const now = env.clock.now();
-    // Dado antigo da fase 0: gravado sem validação, direto no banco. A escrita pelo serviço
-    // recusaria `FREQ=MINUTELY` (6.1), e é por isso que o cenário precisa da linha crua.
     const invalidId = newId();
     handle.db
       .insert(reminderTable)
@@ -555,7 +534,6 @@ describe('expansão de rrule do lembrete avulso (2.12 e S10)', () => {
       .run();
     const healthy = reminders.create(ctx, { title: 'Saudável', dueAt: now - 1 });
 
-    // O laço segue com o segundo lembrete mesmo com o primeiro inválido.
     expect(reminders.fireDue(ctx)).toEqual({ fired: 2 });
     const fired = reminders.list(ctx, { limit: 10, status: 'fired' }).items;
     expect(fired.map((row) => row.id).sort()).toEqual([invalidId, healthy.id].sort());
@@ -563,7 +541,6 @@ describe('expansão de rrule do lembrete avulso (2.12 e S10)', () => {
     expect(warns).toHaveLength(1);
     expect(warns[0]).not.toContain('MINUTELY');
     expect(warns[0]).not.toContain('Regra quebrada');
-    // As duas notificações saíram: o aviso perdido não é silencioso.
     expect(
       notifications
         .list(ctx, { limit: 10, unreadOnly: false })
@@ -610,7 +587,6 @@ describe('link da notificação (2.14 e S13)', () => {
     expect(links.get('Consulta')).toBe(`/calendario?evento=${event.id}&data=${day}`);
     expect(links.get('Comprar café')).toBe(`/calendario/tarefas?tarefa=${task.id}`);
     expect(links.get('Alongar')).toBe(`/calendario/rotinas?rotina=${routine.id}&dia=${day}`);
-    // O lembrete avulso tem destino: o cartão de lembretes da Início (QA-2-08).
     expect(links.get('Regar as plantas')).toBe(`/?lembrete=${standalone.id}`);
     for (const link of links.values()) {
       expect(link).not.toContain(' ');
@@ -692,7 +668,6 @@ describe('avisos de finanças (fase 5, I2)', () => {
     refreshReminderHorizon(core, ctx);
     expect(pendingOf('finance', bill.id)).toHaveLength(1);
 
-    // Materializado e ainda previsto: o aviso continua valendo.
     financeRecurrences.materializeDue(ctx, '2027-01-20');
     refreshReminderHorizon(core, ctx);
     expect(pendingOf('finance', bill.id)).toHaveLength(1);
@@ -760,7 +735,6 @@ describe('avisos de finanças (fase 5, I2)', () => {
       description: 'Devolução maior',
     });
 
-    // A fatura fica em zero, e não em 10 000: nada a pagar, nada a avisar.
     expect(refreshReminderHorizon(core, ctx)).toMatchObject({ created: 0 });
     expect(pendingOf('finance', card.id)).toEqual([]);
   });
@@ -792,7 +766,6 @@ describe('avisos de finanças (fase 5, I2)', () => {
     });
     expect(refreshReminderHorizon(core, ctx)).toMatchObject({ created: 1 });
 
-    // O que falta pagar é 7 000, e não 10 000: o pagamento do líquido fecha a fatura.
     financeTransactions.payStatement(ctx, card.id, '2027-02', account.id, 7_000, '2027-01-15');
     refreshReminderHorizon(core, ctx);
     expect(pendingOf('finance', card.id)).toEqual([]);
@@ -870,7 +843,6 @@ describe('avisos de projeto (fase 6, 2.9 e I5)', () => {
     const projects = createProjectsService(core);
     expect(refreshReminderHorizon(core, ctx)).toMatchObject({ created: 2 });
 
-    // Desligar já limpa as pendentes na hora; o horizonte não recria (I5).
     projects.update(ctx, projectId, projects.get(ctx, projectId).revision, {
       remindEnabled: false,
     });
@@ -878,13 +850,11 @@ describe('avisos de projeto (fase 6, 2.9 e I5)', () => {
     expect(pendingOf('project', projectId)).toEqual([]);
     expect(pendingOf('project_milestone', milestoneId)).toEqual([]);
 
-    // Religar recria os dois avisos.
     projects.update(ctx, projectId, projects.get(ctx, projectId).revision, {
       remindEnabled: true,
     });
     expect(refreshReminderHorizon(core, ctx)).toMatchObject({ created: 2 });
 
-    // Concluído não avisa mais, e as pendentes saem.
     const statuses = createProjectStatusesService(core);
     const cupolaId = projects.get(ctx, projectId).cupolaId;
     const done = statuses.list(ctx, cupolaId).items.find((status) => status.kind === 'done');
@@ -1009,7 +979,6 @@ describe('poda do histórico (4.8 e 6.4)', () => {
       startDay: formatDay(old, TZ),
     });
 
-    // A meta de projeto segura o histórico da tarefa do projeto; a avulsa é podada.
     expect(pruneAgendaHistory(core, ctx)).toMatchObject({ taskCompletions: 1 });
     expect(
       handle.db
@@ -1019,7 +988,6 @@ describe('poda do histórico (4.8 e 6.4)', () => {
         .map((row) => row.taskId),
     ).toEqual([projectTask.id]);
 
-    // Sem a meta viva, o histórico volta à poda de 2 anos.
     goals.remove(ctx, goal.id);
     expect(pruneAgendaHistory(core, ctx)).toMatchObject({ taskCompletions: 1 });
     expect(handle.db.select().from(taskCompletions).all()).toEqual([]);
@@ -1108,12 +1076,6 @@ describe('poda do histórico (4.8 e 6.4)', () => {
 describe('orçamento por rodada do horizonte (SEG-2-01)', () => {
   const BUDGET = 500;
 
-  /**
-   * Insere `count` séries antigas em lotes de 100 (uma transação por lote, como uma
-   * restauração faria). Antes era um `insert` por série: com 1 000 séries o teste passava de
-   * 3 s e estourava o teto de 20 s do Vitest sob a suíte inteira — falha de relógio, não de
-   * regra. O volume e o que é afirmado continuam os mesmos.
-   */
   function ancientYearlySeries(count: number, month: number, dayOfMonth: number): void {
     const now = env.clock.now();
     const rrule = `FREQ=YEARLY;BYMONTH=${String(month)};BYMONTHDAY=${String(dayOfMonth)}`;
@@ -1149,10 +1111,6 @@ describe('orçamento por rodada do horizonte (SEG-2-01)', () => {
 
   it(
     '1 000 séries antigas respeitam o orçamento e completam nas rodadas seguintes',
-    // Teto de harness, não meta de tempo: o que o teste prova está contado (rondas,
-    // `iterations` por rodada, lembretes criados). Criar 1 000 lembretes leva ~3 s isolado e
-    // já passou de 17 s com a suíte inteira mais carga na máquina; os 20 s padrão do Vitest
-    // são para teste comum, e um estouro ali não significava regressão nenhuma.
     { timeout: 90_000 },
     () => {
       const now = env.clock.now();
@@ -1173,7 +1131,6 @@ describe('orçamento por rodada do horizonte (SEG-2-01)', () => {
         rounds += 1;
         expect(rounds).toBeLessThan(100);
         expect(result.capped).toBe(false);
-        // A rodada nunca passa do orçamento de candidatos (SEG-2-01).
         expect(result.iterations).toBeLessThanOrEqual(BUDGET);
         created += result.created;
         iterations += result.iterations;
@@ -1183,12 +1140,8 @@ describe('orçamento por rodada do horizonte (SEG-2-01)', () => {
         }
       }
 
-      // Completou em mais de uma rodada e não perdeu lembrete: uma pendência por série.
       expect(rounds).toBeGreaterThan(1);
       expect(iterations).toBeLessThanOrEqual(rounds * BUDGET);
-      // Prova de trabalho, não de relógio (SEG-2-01): cada série de 1970 custa **um** candidato,
-      // porque a expansão avança o `dtstart` até a janela. Sem esse avanço seriam ~56 por série
-      // (um por ano desde 1970), ou ~56 000 no total; aqui o total é o número de séries.
       expect(iterations).toBe(1_000);
       expect(created).toBe(1_000);
       expect(pendingCount()).toBe(1_000);
@@ -1233,13 +1186,11 @@ describe('orçamento por rodada do horizonte (SEG-2-01)', () => {
       expect(outcome?.nextRunAt).toBe(now + 60 * MINUTE_MS);
     }
 
-    // Primeira rodada: só a fatia do orçamento, e o cursor fica gravado para a próxima.
     await runRound();
     expect(storedPayload()).not.toBeNull();
     expect(pendingCount()).toBe(100);
     expect(pendingCount()).toBeLessThan(300);
 
-    // As rodadas seguintes retomam do cursor e completam o ciclo; aí ele volta a nulo.
     let rounds = 1;
     while (storedPayload() !== null) {
       rounds += 1;
@@ -1250,10 +1201,6 @@ describe('orçamento por rodada do horizonte (SEG-2-01)', () => {
     expect(pendingCount()).toBe(300);
   });
 });
-
-/* ------------------------------------------------------------------------------------------------
- * Lembretes de hábito (contrato da fase 4, seção 2.9 e I3)
- * ---------------------------------------------------------------------------------------------- */
 
 describe('lembretes de hábito (I3)', () => {
   const REMINDER_TIME = '22:00';
@@ -1290,12 +1237,10 @@ describe('lembretes de hábito (I3)', () => {
     expect(rows.map(dayOf)).toEqual(
       Array.from({ length: HABIT_REMINDER_HORIZON_DAYS }, (_, index) => addDays(today, index)),
     );
-    // O lembrete de hábito não tem antecedência: vence no horário do próprio dia.
     expect(rows.every((row) => row.dueAt === row.occurrenceAt)).toBe(true);
     expect(rows.every((row) => row.title === 'Beber água')).toBe(true);
     expect(rows.every((row) => row.entityType === 'habit')).toBe(true);
 
-    // Idempotente: a segunda rodada não duplica nada.
     expect(refreshReminderHorizon(core, ctx)).toMatchObject({
       created: 0,
       removed: 0,
@@ -1310,14 +1255,11 @@ describe('lembretes de hábito (I3)', () => {
 
     const today = formatDay(env.clock.now(), TZ);
     const week = weekOf(today, 0);
-    // Cumprir hoje cancela o aviso de hoje; a semana atinge a meta (1 vez).
     habitsService.setLog(ctx, habit.id, today, 1);
     expect(daysOf(habit.id)).not.toContain(today);
 
     refreshReminderHorizon(core, ctx);
     const after = daysOf(habit.id);
-    // O resto da semana corrente também deixa de avisar; a semana seguinte volta se couber
-    // no horizonte curto (num sábado ele termina hoje, e não há dia seguinte para avisar).
     const expected = Array.from({ length: HABIT_REMINDER_HORIZON_DAYS }, (_, index) =>
       addDays(today, index),
     ).filter((day) => day > week.to);
@@ -1337,7 +1279,6 @@ describe('lembretes de hábito (I3)', () => {
     expect(cancelled.map(dayOf)).not.toContain(today);
     expect(cancelled).toHaveLength(HABIT_REMINDER_HORIZON_DAYS - 1);
 
-    // Desfazer o registro não ressuscita o aviso na hora.
     const entry = activity
       .list(ctx, { limit: 10 })
       .items.find((item) => item.entityType === 'habit_log' && item.action === 'create');
@@ -1347,7 +1288,6 @@ describe('lembretes de hábito (I3)', () => {
     activity.undo(ctx, entry.id);
     expect(pendingOf('habit', habit.id)).toHaveLength(HABIT_REMINDER_HORIZON_DAYS - 1);
 
-    // A rodada seguinte do horizonte recria, porque o horário ainda está no futuro (2.9).
     refreshReminderHorizon(core, ctx);
     expect(daysOf(habit.id)).toContain(today);
     expect(pendingOf('habit', habit.id)).toHaveLength(HABIT_REMINDER_HORIZON_DAYS);
@@ -1359,11 +1299,9 @@ describe('lembretes de hábito (I3)', () => {
     const today = formatDay(env.clock.now(), TZ);
     expect(daysOf(habit.id)).toContain(today);
 
-    // Registrar como cumprido antes do horário cancela a pendente do dia (I3).
     habitsService.setLog(ctx, habit.id, today, 1);
     expect(daysOf(habit.id)).not.toContain(today);
 
-    // A rodada seguinte com o dia **ainda cumprido** não pode trazer o aviso de volta.
     const result = refreshReminderHorizon(core, ctx);
     expect(result.created).toBe(0);
     expect(daysOf(habit.id)).not.toContain(today);
@@ -1378,7 +1316,6 @@ describe('lembretes de hábito (I3)', () => {
     habitsService.archive(ctx, habit.id);
     const result = refreshReminderHorizon(core, ctx);
     expect(result.removed).toBe(HABIT_REMINDER_HORIZON_DAYS - 1);
-    // O dia do arquivamento ainda é agendado (2.4); depois dele, não.
     expect(daysOf(habit.id)).toEqual([formatDay(env.clock.now(), TZ)]);
 
     env.clock.advance(DAY_MS);
@@ -1408,7 +1345,6 @@ describe('lembretes de hábito (I3)', () => {
     const first = createHabit();
     createHabit({ title: 'Ler', reminderTime: '07:00' });
 
-    // Um candidato: só o primeiro hábito é lido e o evento não tem fatia nenhuma.
     const result = refreshReminderHorizon(core, ctx, { iterationBudget: 1 });
     expect(result.iterations).toBe(1);
     expect(pendingOf('habit', first.id).length).toBeGreaterThan(0);
@@ -1417,11 +1353,8 @@ describe('lembretes de hábito (I3)', () => {
   it('com o teto apertado cria o aviso mais próximo primeiro, de qualquer fonte (SEG-2-01)', () => {
     const now = env.clock.now();
     const today = formatDay(now, TZ);
-    // Evento amanhã às 09:00: o aviso mais próximo da janela.
     const event = timedEvent(zonedDateTimeToInstant(addDays(today, 1), '09:00', TZ), [0]);
 
-    // Hábito semeado direto com início daqui a 3 dias (o serviço recusa início futuro): o
-    // primeiro aviso dele fica depois do evento, mas ainda dentro do horizonte curto.
     const habitId = newId();
     handle.db
       .insert(habits)
@@ -1442,11 +1375,9 @@ describe('lembretes de hábito (I3)', () => {
 
     const first = refreshReminderHorizon(core, ctx, { maxPending: 1 });
     expect(first).toMatchObject({ created: 1, capped: true, pending: 1 });
-    // A vaga é do aviso de amanhã, não do hábito daqui a 3 dias.
     expect(pendingOf('event', event.id)).toHaveLength(1);
     expect(pendingOf('habit', habitId)).toEqual([]);
 
-    // Com uma vaga a mais entra o hábito, e o aviso mais próximo dele — nunca um dia além.
     const second = refreshReminderHorizon(core, ctx, { maxPending: 2 });
     expect(second).toMatchObject({ created: 1, capped: true, pending: 2 });
     expect(pendingOf('habit', habitId).map(dayOf)).toEqual([addDays(today, 3)]);

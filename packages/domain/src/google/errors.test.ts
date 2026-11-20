@@ -6,10 +6,6 @@ import {
   isTransientGoogleError,
 } from './errors.ts';
 
-/**
- * Classificação de erro e recuo (contrato da fase 3, 2.5, 4.3, 6.4 e 6.7).
- */
-
 describe('classifyGoogleError (4.3 e 6.7)', () => {
   it('classifica status e reason do Google nos códigos fechados', () => {
     expect(classifyGoogleError(401)).toBe('unauthorized');

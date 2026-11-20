@@ -14,33 +14,6 @@ import {
   signIn,
 } from './helpers.ts';
 
-/**
- * Baselines visuais da fase 4 (contrato, seções 1, 7 e 9.5/F2): aba **Hoje**, detalhe de
- * hábito com calor, detalhe de meta com real × ritmo ideal e **Roda da Vida**, nos temas claro
- * e escuro, a 1280 px e a 360 px.
- *
- * Relógio e dados fixos, como no spec `92`: o instante `2026-02-10T13:00:00Z` é terça-feira,
- * 10:00 em São Paulo, e **todo** o conjunto semeado é relativo a ele — hábito começando em
- * 2026-01-05, registros de 1 a 10 de fevereiro, meta de 1 de janeiro a 31 de março, Roda de
- * fevereiro de 2026. Semear é idempotente: a primeira captura cria o conjunto, as outras o
- * encontram pronto.
- *
- * O dia congelado está no **passado** de propósito: o servidor recusa registro futuro (4.2) e
- * a estatística de hábito é calculada entre o início e o dia pedido (2.5 e 5.1). O que o
- * servidor calcula com o "hoje" real fica estável do jeito que a tela desenha: a meta está
- * concluída (100 %, "Concluída") e a data de chegada projetada é o único texto que muda de um
- * dia para o outro — ele é mascarado, como o `<time>` das outras baselines.
- *
- * A Roda é fotografada pelo cartão do radar: a página inteira traria as áreas da vida criadas
- * pelos testes anteriores de Configurações, que não são o que esta baseline mede.
- *
- * Como no spec `92`, estas capturas rodam no projeto `desktop` **antes** dos fluxos (que só
- * rodam no `mobile`). O cofre do projeto `mobile`, que roda depois, encontra os dois hábitos
- * semeados aqui: as baselines de `90` mostram o cartão "Hábitos de hoje" da Início com eles e
- * com valor zero — determinístico, porque os registros são de fevereiro e o relógio de `90`
- * é outro dia congelado sem registro nenhum.
- */
-
 const FROZEN_NOW = '2026-02-10T13:00:00.000Z';
 const WATER = 'Beber água';
 const READING = 'Ler';
@@ -50,7 +23,6 @@ const WHEEL_MONTH = '2026-02';
 
 type Theme = 'light' | 'dark';
 
-/** Registros do hábito de água: sete dias cumpridos e três parciais (recorde de 5 seguidos). */
 const WATER_LOGS: readonly (readonly [string, number])[] = [
   ['2026-02-01', 3],
   ['2026-02-02', 1.5],
@@ -64,13 +36,11 @@ const WATER_LOGS: readonly (readonly [string, number])[] = [
   ['2026-02-10', 1.5],
 ];
 
-/** Registros do hábito de leitura: dois dias cumpridos na semana de 8 a 14 de fevereiro. */
 const READING_LOGS: readonly (readonly [string, number])[] = [
   ['2026-02-09', 25],
   ['2026-02-10', 20],
 ];
 
-/** Registros da meta manual: chega ao alvo em 9 de fevereiro (meta concluída). */
 const READING_CHECKINS: readonly (readonly [string, number])[] = [
   ['2026-01-10', 120],
   ['2026-01-24', 250],
@@ -88,16 +58,11 @@ interface Seeded {
   readonly readingGoalId: string;
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Semeadura pela API
- * ---------------------------------------------------------------------------------------------- */
-
 interface NamedRow {
   readonly id: string;
   readonly title: string;
 }
 
-/** Itens `{ id, title }` de uma lista da API, conferidos em tempo de execução. */
 function namedRows(body: Record<string, unknown>, what: string): NamedRow[] {
   const items = body['items'];
   if (!isList(items)) throw new Error(`Resposta de ${what} sem lista de itens.`);
@@ -111,7 +76,6 @@ function namedRows(body: Record<string, unknown>, what: string): NamedRow[] {
   return rows;
 }
 
-/** `POST` que responde `200` (marco e registro de progresso devolvem a meta inteira). */
 async function postOk(page: Page, target: string, data: unknown): Promise<Record<string, unknown>> {
   const response = await page.request.post(target, { headers: CHANGE_HEADERS, data });
   const body: unknown = await response.json();
@@ -120,7 +84,6 @@ async function postOk(page: Page, target: string, data: unknown): Promise<Record
   return body;
 }
 
-/** Cria o hábito pela API quando ele ainda não existe e devolve o id. */
 async function ensureHabit(
   page: Page,
   rows: readonly NamedRow[],
@@ -134,7 +97,6 @@ async function ensureHabit(
   return idFrom(created, 'POST /habits');
 }
 
-/** Grava os valores do dia (absolutos, idempotentes) de um hábito semeado. */
 async function setLogs(
   page: Page,
   habitId: string,
@@ -145,7 +107,6 @@ async function setLogs(
   }
 }
 
-/** Meta numérica concluída, com os registros de progresso que a levam ao alvo. */
 async function ensureReadingGoal(page: Page, rows: readonly NamedRow[]): Promise<string> {
   const found = rows.find((row) => row.title === GOAL_READING);
   if (found !== undefined) return found.id;
@@ -166,7 +127,6 @@ async function ensureReadingGoal(page: Page, rows: readonly NamedRow[]): Promise
   return goalId;
 }
 
-/** Meta por marcos com dois de três marcos concluídos (67 %, sem prazo). */
 async function ensureRemodelGoal(page: Page, rows: readonly NamedRow[]): Promise<string> {
   const found = rows.find((row) => row.title === GOAL_REMODEL);
   if (found !== undefined) return found.id;
@@ -199,7 +159,6 @@ async function ensureRemodelGoal(page: Page, rows: readonly NamedRow[]): Promise
   return goalId;
 }
 
-/** Roda da Vida de fevereiro de 2026 nas quatro primeiras áreas da vida do usuário. */
 async function seedWheel(page: Page): Promise<void> {
   const list = await apiGet(page, '/api/v1/life-areas');
   const items = list['items'];
@@ -221,7 +180,6 @@ async function seedWheel(page: Page): Promise<void> {
   });
 }
 
-/** O conjunto fixo das quatro telas fotografadas; idempotente por título. */
 async function seedVisualData(page: Page): Promise<Seeded> {
   const habitRows = namedRows(await apiGet(page, '/api/v1/habits?archived=true'), 'GET /habits');
   const waterId = await ensureHabit(page, habitRows, {
@@ -251,18 +209,12 @@ async function seedVisualData(page: Page): Promise<Seeded> {
 
   const goalRows = namedRows(await apiGet(page, '/api/v1/goals?archived=true'), 'GET /goals');
   const readingGoalId = await ensureReadingGoal(page, goalRows);
-  // A meta por marcos aparece na aba Hoje; o id não é usado nas capturas.
   await ensureRemodelGoal(page, goalRows);
   await seedWheel(page);
 
   return { waterId, readingGoalId };
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Capturas
- * ---------------------------------------------------------------------------------------------- */
-
-/** A fonte precisa ter carregado antes da foto, senão o texto muda de largura. */
 async function settle(page: Page): Promise<void> {
   await page.evaluate(() => document.fonts.ready);
   await page.mouse.move(2, 2);
@@ -272,11 +224,8 @@ interface Screen {
   readonly name: string;
   readonly path: (seeded: Seeded) => string;
   readonly fullPage: boolean;
-  /** Espera o conteúdo da tela estar desenhado. */
   readonly ready: (page: Page, seeded: Seeded) => Promise<void>;
-  /** Elemento fotografado em vez da página inteira. */
   readonly target?: (page: Page) => Locator;
-  /** Além do `<time>` de sempre: texto que o servidor calcula com o dia real de hoje. */
   readonly extraMask?: (page: Page) => Locator;
 }
 
@@ -318,7 +267,6 @@ const screens: readonly Screen[] = [
       await expect(page.getByText('600 páginas de 600 páginas')).toBeVisible();
       await expect(page.getByText('Concluída').first()).toBeVisible();
     },
-    // A chegada prevista é o dia de hoje do servidor (2.6): muda a cada dia, então é mascarada.
     extraMask: (page) => page.getByText('Chegada prevista').locator('..').locator('dd'),
   },
   {
@@ -373,9 +321,6 @@ function defineCaptures(width: 1280 | 360): void {
   defineShots(width);
 }
 
-// As duas larguras rodam no projeto `desktop`, antes dos fluxos de `calendario.spec.ts` e
-// `metas-habitos.spec.ts` (que só rodam no projeto `mobile`): o cofre das capturas tem apenas o
-// que os testes de telas das fases 0 a 3 deixaram — nada de hábito, meta ou Roda.
 test.describe('baselines de Metas e Hábitos em 1280 px', () => {
   test.use({ viewport: { width: 1280, height: 800 } });
   defineCaptures(1280);

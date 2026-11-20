@@ -7,15 +7,6 @@ import type {
 import type { MessageKey } from '@cupula/i18n';
 import type { AreaId } from '@cupula/ui';
 
-/**
- * Formatos da página de detalhe do projeto (contrato da fase 6, seções 2.2, 2.5 e 7.4).
- *
- * As datas chegam como `AAAA-MM-DD` local e são formatadas sem passar pelo fuso da máquina.
- * As paletas do contrato viram `data-area` sobre os tokens do design system, nunca hex livre.
- * As chaves de rótulo ficam num bloco próprio (`projetos.detail.*`) para não depender do
- * bloco da pista D2, que é dona do quadro, da lista e do arquivo.
- */
-
 export const DETAIL_AREA_BY_PALETTE = {
   blue: 'calendar',
   amber: 'notes',
@@ -39,7 +30,6 @@ export const DETAIL_PRIORITY_VALUES = ['low', 'medium', 'high'] as const;
 
 const DAY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-/** `2026-11-19` → `19/11/2026`; texto devolvido como veio quando não é dia. */
 export function formatDetailDay(day: string): string {
   const match = DAY_PATTERN.exec(day);
   if (match === null) return day;
@@ -48,7 +38,6 @@ export function formatDetailDay(day: string): string {
   return `${date}/${month}/${year}`;
 }
 
-/** Dia real do calendário (`2026-02-30` é recusado), como o contrato da 6.1 exige. */
 export function isValidDetailDay(day: string): boolean {
   const match = DAY_PATTERN.exec(day);
   if (match === null) return false;
@@ -63,7 +52,6 @@ export function isValidDetailDay(day: string): boolean {
   );
 }
 
-/** Soma dias a uma chave `AAAA-MM-DD` (aritmética de calendário, sem fuso). */
 export function addDetailDays(day: string, days: number): string {
   const match = DAY_PATTERN.exec(day);
   if (match === null) return day;
@@ -88,7 +76,6 @@ function dayKeyFormatter(timeZone: string): Intl.DateTimeFormat {
   return formatter;
 }
 
-/** O dia local (`AAAA-MM-DD`) de um instante no fuso do usuário. */
 export function detailDayKeyOf(instant: number, timeZone: string): string {
   return dayKeyFormatter(timeZone).format(new Date(instant));
 }
@@ -124,7 +111,6 @@ function wallClockAsUtc(instant: number, timeZone: string): number {
   );
 }
 
-/** Meia-noite local do dia, em UTC ms (duas passadas acertam o deslocamento e o DST). */
 export function detailDayStartOf(day: string, timeZone: string): number {
   const match = DAY_PATTERN.exec(day);
   if (match === null) return Number.NaN;
@@ -138,10 +124,8 @@ export function detailDayStartOf(day: string, timeZone: string): number {
   return guess;
 }
 
-/** Janela máxima do feed da agenda: 62 dias (2.7). */
 export const DETAIL_AGENDA_DAYS = 62;
 
-/** Um prazo futuro do projeto: o prazo final ou um marco, para a aba Agenda. */
 export interface ProjectDeadline {
   readonly key: string;
   readonly kind: 'deadline' | 'milestone';
@@ -150,10 +134,6 @@ export interface ProjectDeadline {
   readonly milestoneId: string | null;
 }
 
-/**
- * Próximos prazos do projeto a partir de hoje, em ordem de dia: o prazo final e cada marco.
- * Marco já passado fica de fora; o prazo atrasado continua na lista porque ainda importa.
- */
 export function upcomingDeadlines(
   project: Pick<ProjectDetail, 'dueDay' | 'milestones'>,
   today: string,

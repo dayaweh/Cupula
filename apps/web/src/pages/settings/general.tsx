@@ -15,8 +15,6 @@ import { useSession } from '../../session/session.tsx';
 import { useAppearance } from '../../shell/appearance.ts';
 import { SettingsCard } from './parts.tsx';
 
-/* ---------- Aparência ---------- */
-
 const THEME_LABELS = {
   light: 'theme.light',
   dark: 'theme.dark',
@@ -106,8 +104,6 @@ export function AppearanceSection() {
   );
 }
 
-/* ---------- Segurança ---------- */
-
 const AUTO_LOCK_CHOICES = [1, 5, 10, 15, 30, 60, 120] as const;
 
 function AutoLockCard({ settings }: { settings: Settings }) {
@@ -116,7 +112,6 @@ function AutoLockCard({ settings }: { settings: Settings }) {
   const notifyError = useErrorToast();
   const patch = usePatchSettings();
   const current = settings.autoLockMinutes;
-  // Um valor fora da lista (definido por outro meio) continua aparecendo como opção.
   const choices = [...new Set<number>([...AUTO_LOCK_CHOICES, current])].sort((a, b) => a - b);
   const describe = (minutes: number) =>
     minutes % 60 === 0
@@ -198,7 +193,6 @@ function ChangePasswordCard() {
     else if (found.confirm) confirmInput.current?.focus();
     if (found.current || found.next || found.confirm) return;
 
-    // As senhas saem dos campos assim que são enviadas.
     const input = { currentPassword: current, newPassword: next };
     setCurrent('');
     setNext('');

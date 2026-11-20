@@ -14,12 +14,6 @@ import { useSession } from './session.tsx';
 const ACTIVITY_EVENTS = ['pointerdown', 'keydown', 'wheel', 'touchstart'] as const;
 const IDLE_CHECK_MS = 15_000;
 
-/**
- * Acompanha o bloqueio por inatividade. O servidor conta a inatividade pelas requisições
- * com atividade; as consultas periódicas (notificações) vão marcadas como segundo plano
- * e não renovam a sessão. Assim, depois do tempo configurado sem toque nem tecla, o
- * cliente pede o bloqueio ao servidor.
- */
 function IdleLock({ minutes }: { minutes: number }) {
   const { lock } = useSession();
   const lastActivity = useRef(0);
@@ -34,7 +28,6 @@ function IdleLock({ minutes }: { minutes: number }) {
     }
     const timer = window.setInterval(() => {
       if (Date.now() - lastActivity.current >= minutes * 60_000) {
-        // Falha de rede aqui não tem a quem avisar: a próxima chamada mostra o estado real.
         lock().catch(() => undefined);
       }
     }, IDLE_CHECK_MS);
@@ -49,10 +42,6 @@ function IdleLock({ minutes }: { minutes: number }) {
   return null;
 }
 
-/**
- * Com a sessão aberta: aplica o tema e a densidade salvos no servidor (a cópia local só
- * evita o flash na abertura) e liga o bloqueio por inatividade.
- */
 function SessionServices() {
   const { data } = useSettings();
   const { setChoice } = useTheme();
@@ -70,17 +59,11 @@ function SessionServices() {
   return data ? <IdleLock minutes={data.autoLockMinutes} /> : null;
 }
 
-/**
- * Portão de sessão: decide entre carregamento, primeiro acesso, entrada e o app. O app
- * (`children`) só é montado com sessão válida; bloqueado, continua montado por baixo da
- * tela de desbloqueio, para a pessoa voltar exatamente aonde estava.
- */
 export function SessionGate({ children }: { children: ReactNode }) {
   const t = useT();
   const { phase, locked } = useSession();
   const previous = useRef(phase);
 
-  // Ao passar de uma tela de autenticação para o app, o foco vai para o conteúdo.
   useEffect(() => {
     const cameFromAuth = previous.current === 'setup' || previous.current === 'login';
     previous.current = phase;

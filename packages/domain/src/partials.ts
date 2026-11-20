@@ -2,17 +2,9 @@ import { lstat, readdir, realpath, rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { Logger } from './ctx.ts';
 
-/** Pasta provisória de uma exportação: `<carimbo>.partial`, com `-N` se o carimbo repetir. */
 export const EXPORT_PARTIAL_NAME = /^\d{8}-\d{6}(-\d{1,3})?\.partial$/;
-/** Pasta provisória de um backup: `.<carimbo>-<12 hex>.partial`. */
 export const BACKUP_PARTIAL_NAME = /^\.\d{8}-\d{6}-[0-9a-f]{12}\.partial$/;
 
-/**
- * Apaga as pastas provisórias que sobraram de uma exportação ou backup interrompido
- * (queda do processo no meio). Mesma regra da limpeza de backups: só apaga o que tem o
- * nome do padrão, não é ligação simbólica nem junção e cujo caminho real é filho direto
- * do caminho real da raiz. Nunca lança: falha vira aviso no log, sem caminho.
- */
 export async function removeOrphanPartials(
   root: string,
   pattern: RegExp,
@@ -26,7 +18,6 @@ export async function removeOrphanPartials(
     }
     realRoot = await realpath(root);
   } catch {
-    // Raiz ainda não existe: nada para limpar.
     return 0;
   }
 

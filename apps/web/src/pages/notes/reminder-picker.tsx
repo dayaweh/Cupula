@@ -17,15 +17,6 @@ import { useErrorToast } from '../../api/feedback.ts';
 import { useCreateReminder } from '../../api/hooks.ts';
 import { isolateDirection } from './text-isolation.ts';
 
-/**
- * Lembrete preso a um bloco (contrato da fase 1, seções 2.11, 7.2 e 9.5/E3).
- *
- * O bloco não guarda o lembrete: a linha vai para `reminders` com `entityType: 'page'`,
- * `entityId` da nota e `blockId` do trecho escolhido. A lista de trechos vem do documento
- * aberto, então o aviso aponta para um bloco que existe agora; o link da notificação é
- * montado pelo servidor (`/anotacoes/<id>#b-<blockId>`).
- */
-
 interface BlockOption {
   readonly id: string;
   readonly label: string;
@@ -42,7 +33,6 @@ function nodeText(node: unknown): string {
   return Array.isArray(content) ? content.map(nodeText).join(' ') : '';
 }
 
-/** Blocos de topo com `blockId` e algum texto, na ordem do documento (até 50). */
 export function blockOptionsOf(doc: EditorDoc): BlockOption[] {
   const options: BlockOption[] = [];
   for (const node of doc.content) {

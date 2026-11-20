@@ -4,15 +4,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { renderApp } from '../../test/render-app.tsx';
 
-/*
- * Seção Integrações das Configurações (contrato da fase 3, seções 7.1, 7.3, 7.5 e I18).
- *
- * A tela roda contra a `fake-api` da D1. O que está em teste: a seção entra na navegação, o
- * estado vem sempre de `GET …/status`, "sincronizar agora" muda o status sem recarregar, o
- * aviso do callback é um código fechado, a desconexão mostra a contagem que o servidor
- * devolveu e S28/S29 valem no DOM renderizado.
- */
-
 /**
  * Espera a tela terminar de montar sem depender de relógio (REV-3-20).
  *
@@ -38,7 +29,6 @@ async function settleApp(router: ReturnType<typeof renderApp>['router']): Promis
       });
     });
   }
-  // Deixa o `FakeApi` (promessa já resolvida) e o React Query atravessarem as microtasks.
   await act(async () => {
     for (let turn = 0; turn < 10; turn += 1) {
       await Promise.resolve();
@@ -85,7 +75,6 @@ describe('configurações: integrações', () => {
       await waitFor(() => {
         expect(api.callsTo('POST', '/integrations/google/connect')).toHaveLength(1);
       });
-      // Nenhum token chega ao front: o estado continua em `GET …/status`.
       expect(screen.queryByText(/access_token|refresh_token/)).toBeNull();
     } finally {
       errors.mockRestore();
@@ -112,7 +101,6 @@ describe('configurações: integrações', () => {
     expect(live).toHaveTextContent('Última sincronização');
     expect(live).toHaveTextContent('agora mesmo');
 
-    // S28: nada de endereço do Google no DOM; S29: nenhum link hostil.
     const text = document.body.textContent;
     expect(text).not.toContain('googleapis.com');
     expect(text).not.toContain('accounts.google.com');
@@ -151,7 +139,6 @@ describe('configurações: integrações', () => {
     const user = userEvent.setup();
     const api = connectedApi();
     api.addGoogleCalendar('Pessoal', { isSelected: true });
-    // O servidor responde `502` com o `GoogleErrorCode` no envelope; a mensagem crua não aparece.
     api.forced.set('POST /integrations/google/sync', {
       status: 502,
       body: { error: { code: 'server_error', message: 'detalhe-interno-do-google' } },
@@ -209,8 +196,6 @@ describe('configurações: integrações', () => {
     const user = userEvent.setup();
     const api = connectedApi();
     api.addGoogleCalendar('Pessoal', { isSelected: true });
-    // A tela usa o número do servidor: a rota forçada prova isso com um valor que o fake não
-    // produziria sozinho (o fake agora conta os importados de verdade — REV-3-17).
     api.forced.set('POST /integrations/google/disconnect', {
       status: 200,
       body: { revoked: false, events: 412, kept: false },

@@ -9,7 +9,6 @@ class ResizeObserverStub {
   disconnect(): void {}
 }
 
-/** matchMedia controlável: os testes de tema trocam `systemDark.value` e disparam a mudança. */
 export const systemDark = {
   value: false,
   listeners: new Set<() => void>(),

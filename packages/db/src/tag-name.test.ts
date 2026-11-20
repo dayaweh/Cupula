@@ -9,9 +9,7 @@ describe('tagNameKey', () => {
   });
 
   it('dá a mesma chave para formas Unicode diferentes do mesmo nome', () => {
-    // "é" pré-composto e "e" seguido de acento combinante.
     expect(tagNameKey('café')).toBe(tagNameKey('café'));
-    // Letras de largura total (compatibilidade) viram as comuns.
     expect(tagNameKey('ＡＢ')).toBe('ab');
   });
 

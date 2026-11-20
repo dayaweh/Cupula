@@ -1,9 +1,3 @@
-/**
- * Primeiro acesso e entrar: cria o cofre pela tela de boas-vindas, vê a recusa de senha fraca,
- * entra na casca, sai pelo menu da sessão, vê a recusa genérica e entra de novo.
- *
- * Só roda numa instância recém-subida: depois que o cofre existe, o primeiro acesso não volta.
- */
 import { expect } from '@playwright/test';
 import path from 'node:path';
 import { PASSWORD, assert } from '../lib.mjs';
@@ -13,11 +7,7 @@ export const name = 'acesso';
 export const description =
   'primeiro acesso pela tela (senha fraca recusada, cofre criado) e ciclo sair/entrar';
 
-/**
- * O passo de senha errada é uma recusa deliberada do servidor (401). O Chrome registra toda
- * resposta 4xx como erro de console; o fluxo aceita exatamente essa linha e registra no resumo.
- * Qualquer outro erro de console continua reprovando a prova.
- */
+// O Chrome registra toda resposta 4xx como erro de console, inclusive o 401 da senha errada.
 export const allowedConsoleErrors = ['status of 401'];
 
 export async function run({ page, state, api, apiExpect }) {
@@ -41,7 +31,6 @@ export async function run({ page, state, api, apiExpect }) {
     name: 'Entendi que não há como recuperar a senha.',
   });
 
-  // Política de senha: a tela recusa antes de criar o cofre.
   await password.fill('curta');
   await confirm.fill('curta');
   await acknowledge.check();
@@ -49,7 +38,6 @@ export async function run({ page, state, api, apiExpect }) {
   await expect(page.getByText('A senha precisa ter no mínimo 10 caracteres.')).toBeVisible();
   artifacts.push(...(await capture(page, flowDir, '02-senha-fraca-recusada')));
 
-  // Caminho feliz: cria o cofre e chega à Tela Inicial.
   await password.fill(PASSWORD);
   await confirm.fill(PASSWORD);
   await page.getByRole('button', { name: 'Criar senha e entrar' }).click();
@@ -65,13 +53,11 @@ export async function run({ page, state, api, apiExpect }) {
   assert(authenticated.body.authenticated === true, 'O status não confirma a sessão recém-criada.');
   artifacts.push(saveApi(flowDir, '03-status-autenticado', 'GET /api/v1/status', authenticated));
 
-  // Sair pelo menu da sessão.
   await page.getByRole('button', { name: 'Sessão' }).click();
   await page.getByRole('menuitem', { name: 'Sair' }).click();
   await expect(page.getByRole('heading', { name: 'Que bom ver você' })).toBeVisible();
   artifacts.push(...(await capture(page, flowDir, '04-depois-de-sair')));
 
-  // Senha errada: mensagem única, sem revelar nada; depois a senha certa entra.
   await page.getByLabel('Senha mestra').fill('senha que não é a certa');
   await page.getByRole('button', { name: 'Entrar' }).click();
   await expect(

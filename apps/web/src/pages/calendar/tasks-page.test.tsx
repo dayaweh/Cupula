@@ -11,13 +11,6 @@ import { dateKeyOf } from './task-dialog.tsx';
 import { todayKey } from './task-item.tsx';
 import { TasksPage } from './tasks-page.tsx';
 
-/*
- * Tela de Tarefas (seções 2.4, 2.8, 2.13, 7.1, 7.2, 7.5 e 7.6) contra a fake-api:
- * as quatro listas, captura rápida, concluir e reabrir com anúncio, edição com
- * prioridade/tags/nota, subtarefas, ordenação, exclusão, o `409` de revisão e os estados
- * vazio e erro. O `today` é o mesmo do app (fuso de São Paulo), para os prazos baterem.
- */
-
 const DAY = 86_400_000;
 const TODAY = todayKey(Date.now());
 
@@ -114,7 +107,6 @@ describe('tela de tarefas', () => {
     expect(await within(todayList()).findByRole('button', { name: 'Comprar leite' })).toBeVisible();
     expect(screen.getByText('Tarefa criada: Comprar leite.')).toBeInTheDocument();
     expect(api.callsTo('POST', '/tasks')).toHaveLength(1);
-    // O campo limpa depois de criar, pronto para a próxima.
     expect(field).toHaveValue('');
   });
 
@@ -126,7 +118,6 @@ describe('tela de tarefas', () => {
 
     await user.click(await screen.findByRole('checkbox', { name: 'Concluir Regar plantas' }));
     expect(await screen.findByText('Tarefa concluída: Regar plantas.')).toBeInTheDocument();
-    // A lista por data só traz abertas, como o servidor: a concluída sai de Hoje.
     await waitFor(() => {
       expect(within(todayList()).queryByRole('button', { name: 'Regar plantas' })).toBeNull();
     });
@@ -140,7 +131,6 @@ describe('tela de tarefas', () => {
     expect(await screen.findByText('Tarefa reaberta: Regar plantas.')).toBeInTheDocument();
     expect(api.callsTo('POST', `/tasks/${task.id}/complete`)).toHaveLength(1);
     expect(api.callsTo('POST', `/tasks/${task.id}/reopen`)).toHaveLength(1);
-    // Reaberta, ela volta para a lista do dia.
     await user.click(screen.getByRole('tab', { name: 'Hoje' }));
     expect(await within(todayList()).findByRole('button', { name: 'Regar plantas' })).toBeVisible();
   });
@@ -167,21 +157,18 @@ describe('tela de tarefas', () => {
     expect(await within(todayList()).findByRole('button', { name: 'Comprar pão' })).toBeVisible();
     expect(within(todayList()).getByRole('button', { name: 'Lavar roupa' })).toBeVisible();
 
-    // Por tag: só a tarefa com a tag fica na lista.
     await user.selectOptions(screen.getByLabelText('Filtrar por tag'), TAG.id);
     await waitFor(() => {
       expect(within(todayList()).queryByRole('button', { name: 'Lavar roupa' })).toBeNull();
     });
     expect(within(todayList()).getByRole('button', { name: 'Comprar pão' })).toBeVisible();
 
-    // Por nota: o seletor busca a nota e o filtro vale junto com a tag.
     await user.click(screen.getByRole('button', { name: 'Todas as notas' }));
     const picker = await screen.findByRole('dialog', { name: 'Ligar a uma nota' });
     await user.type(within(picker).getByLabelText('Buscar nota'), 'Casa');
     await user.click(await within(picker).findByRole('button', { name: 'Casa' }));
     expect(await screen.findByRole('button', { name: 'Casa' })).toBeInTheDocument();
 
-    // Limpar filtros devolve a lista inteira.
     await user.click(screen.getByRole('button', { name: 'Limpar filtros' }));
     expect(await within(todayList()).findByRole('button', { name: 'Lavar roupa' })).toBeVisible();
     expect(screen.getByLabelText('Filtrar por tag')).toHaveValue('');
@@ -212,7 +199,6 @@ describe('tela de tarefas', () => {
 
     await user.click(await screen.findByRole('checkbox', { name: 'Concluir Revisar o caixa' }));
     expect(await screen.findByText(/Tarefa concluída: Revisar o caixa\. Próxima em/)).toBeVisible();
-    // Continua aberta: o checkbox segue oferecendo concluir a próxima ocorrência.
     expect(screen.getByRole('checkbox', { name: 'Concluir Revisar o caixa' })).toBeVisible();
   });
 
@@ -257,7 +243,6 @@ describe('tela de tarefas', () => {
   it('abre a tarefa do link ?tarefa=<id> e fecha sem reabrir', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    // Tarefa de amanhã: não está na lista de Hoje, mas o link abre o diálogo mesmo assim.
     const task = api.addTask('Pagar conta', { dueDate: TOMORROW });
     renderTasks(api, `/calendario/tarefas?tarefa=${task.id}`);
 
@@ -349,7 +334,6 @@ describe('tela de tarefas', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Editar tarefa' });
     await within(dialog).findByDisplayValue('Revisar contrato');
 
-    // Outra aba salvou primeiro: a revisão do servidor sobe e o PATCH fica velho.
     const record = api.tasks.find((item) => item.id === task.id);
     if (record === undefined) throw new Error('Tarefa do teste não encontrada no fake.');
     record.revision += 1;

@@ -4,17 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { renderApp } from '../../test/render-app.tsx';
 
-/*
- * E5: foco e fechamento das gavetas no celular.
- *
- * O layout de 360/768 é conferido no navegador; aqui ficam os invariantes que o jsdom
- * consegue provar: a gaveta prende o foco, fecha com Escape e devolve o foco ao gatilho; os
- * painéis de versões/backlinks abrem em tela cheia e fecham pelo botão com o foco de volta.
- */
-
 const LAZY_TIMEOUT = 10_000;
 
-/** Título com marca de direção: o texto seguinte não pode rearrumar o rótulo em volta. */
 const DIRECTIONAL_TITLE = 'Projeto\u202Egnp.exe';
 
 async function expectIsolatedText(text: string): Promise<HTMLElement[]> {

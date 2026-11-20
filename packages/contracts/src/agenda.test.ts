@@ -72,11 +72,9 @@ describe('janela do feed (6.4)', () => {
   });
 
   it('recusa fim de janela fora do calendário aceito, com mensagem própria (SEG-2-09)', () => {
-    // O teto de `Date` estoura a aritmética de dias dos provedores: o feed recusa antes.
     const max = 8_640_000_000_000_000;
     expect(agendaRangeBounds(max - DAY_MS, max)).toEqual({ ok: false, reason: 'horizon' });
     expect(agendaRangeBounds(FROM, max)).toEqual({ ok: false, reason: 'window' });
-    // Exatamente no teto (com janela curta) ainda é aceito.
     expect(agendaRangeBounds(AGENDA_MAX_INSTANT - DAY_MS, AGENDA_MAX_INSTANT).ok).toBe(true);
     expect(agendaRangeErrorMessage('horizon')).toBe(
       'O fim do feed passa do limite de data aceito.',
@@ -162,7 +160,6 @@ describe('ocorrência do feed (5.1)', () => {
         meta: { taskId: ID, status: 'open', priority: 'high', checkedSteps: 2, totalSteps: 3 },
       }).success,
     ).toBe(true);
-    // Item de hábito (2.8): valor do dia, meta, unidade e cumprido no `meta`.
     expect(
       agendaOccurrenceSchema.safeParse({
         ...occurrence,
@@ -178,7 +175,6 @@ describe('ocorrência do feed (5.1)', () => {
         meta: { habitId: ID, value: 1.5, target: 3, unit: 'a'.repeat(25) },
       }).success,
     ).toBe(false);
-    // Vencimento de finanças (fase 5, I1): `bill` com a origem da cobrança no `meta`.
     expect(
       agendaOccurrenceSchema.safeParse({
         ...occurrence,
@@ -238,7 +234,6 @@ describe('ocorrência do feed (5.1)', () => {
         meta: { projectId: ID, projectName: 'Reforma', projectItem: 'start' },
       }).success,
     ).toBe(false);
-    // Tarefa com projeto leva a paleta e o nome do projeto no `meta` (2.7).
     expect(
       agendaOccurrenceSchema.safeParse({
         ...occurrence,
@@ -290,14 +285,12 @@ describe('fontes do feed (5.1)', () => {
     expect(agendaSourceSchema.safeParse({ ...source, id: 'habit' }).success).toBe(false);
     expect(agendaSourceSchema.safeParse({ ...source, palettes: [] }).success).toBe(false);
     expect(agendaSourceListSchema.safeParse({ items: [source] }).success).toBe(true);
-    // Fase 4: a fonte "Hábitos" entra no feed (2.8 e decisão 14).
     expect(agendaSourceSchema.safeParse({ ...source, id: 'habits' }).success).toBe(true);
     expect(
       agendaSourceListSchema.safeParse({
         items: [{ ...source, id: 'habits', label: 'Hábitos' }],
       }).success,
     ).toBe(true);
-    // Fase 5: "Finanças" entra no feed com o item `bill` (I1).
     expect(
       agendaSourceSchema.safeParse({
         ...source,
@@ -306,7 +299,6 @@ describe('fontes do feed (5.1)', () => {
         icon: 'wallet',
       }).success,
     ).toBe(true);
-    // Fase 6: "Projetos" entra no feed com o item `project` (I2).
     expect(
       agendaSourceSchema.safeParse({
         ...source,

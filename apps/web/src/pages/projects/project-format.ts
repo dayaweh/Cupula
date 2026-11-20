@@ -2,15 +2,6 @@ import type { CalendarPalette, ProjectPriority, ProjectStatusKind } from '@cupul
 import type { MessageKey, Translate } from '@cupula/i18n';
 import type { AreaId } from '@cupula/ui';
 
-/**
- * Rótulos e formatos do quadro, da lista e do arquivo de Projetos (contrato da fase 6,
- * seções 2.3, 7.2, 7.3 e 7.8).
- *
- * O **tipo** do status é a fonte de verdade da leitura; o nome é só o rótulo que a pessoa deu.
- * Por isso o quadro, a lista e o editor mostram o tipo junto do nome, e o filtro fala em tipo.
- * A paleta vira `data-area` sobre os tokens do design system — nunca `#RRGGBB`.
- */
-
 export const KIND_LABEL_KEY = {
   not_started: 'projetos.kind.not_started',
   active: 'projetos.kind.active',
@@ -56,7 +47,6 @@ export const AREA_BY_PALETTE = {
   magenta: 'dreams',
 } as const satisfies Record<CalendarPalette, AreaId>;
 
-/** As oito paletas do contrato, na ordem dos tokens. */
 export const PROJECT_PALETTE_OPTIONS = [
   'blue',
   'amber',
@@ -76,7 +66,6 @@ export const KIND_OPTIONS = [
   'cancelled',
 ] as const satisfies readonly ProjectStatusKind[];
 
-/** Ordem dos grupos da lista (2.3): cancelado só no arquivo. */
 export const LIST_KIND_ORDER = [
   'not_started',
   'active',
@@ -100,7 +89,6 @@ export function priorityLabel(t: Translate, priority: ProjectPriority): string {
   return t(PRIORITY_LABEL_KEY[priority]);
 }
 
-/** `2026-11-19` → `19/11/2026`, sem depender do fuso da máquina. */
 export function formatProjectDay(day: string): string {
   const [year, month, date] = day.split('-');
   if (year === undefined || month === undefined || date === undefined) return day;

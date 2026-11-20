@@ -10,15 +10,10 @@ export const BACKUPS_DIR = 'backups';
 export const EXPORTS_DIR = 'exports';
 export const PRESERVED_PREFIX = '_antes-da-restauracao-';
 
-/** Onde o `DiskFileStore` guarda o blob: `files/<2 primeiros caracteres>/<id>`. */
 export function blobRelativePath(key: string): string {
   return `${FILES_DIR}/${key.slice(0, 2)}/${key}`;
 }
 
-/**
- * Escrita atômica: grava em um temporário na mesma pasta, força a ida ao disco e
- * renomeia. Quem lê vê o arquivo antigo ou o novo, nunca um pela metade.
- */
 export async function writeFileAtomic(target: string, content: string): Promise<void> {
   const temp = path.join(
     path.dirname(target),

@@ -43,18 +43,13 @@ import { staticFiles } from './static.ts';
 
 export interface AppOptions {
   readonly vault: Vault;
-  /** Porta em que o servidor atende: entra na lista fechada de `Host` e de `Origin`. */
   readonly port: number;
   readonly logger: Logger;
-  /** Pasta do front compilado. Padrão: `apps/web/dist`. */
   readonly webDist?: string;
-  /** Versão informada em `GET /status` e no OpenAPI. */
   readonly version?: string;
-  /** Relógio usado no `Max-Age` do cookie; deve ser o mesmo do cofre. Padrão: `Date.now`. */
   readonly now?: Clock;
 }
 
-/** Monta a aplicação sem abrir porta: os testes chamam `app.request(...)`. */
 export function createApp(options: AppOptions): App {
   const { vault, port, logger } = options;
   const deps: RouteDeps = {
@@ -64,7 +59,6 @@ export function createApp(options: AppOptions): App {
   };
 
   const app = new OpenAPIHono<AppEnv>({
-    // Falha de validação vira erro e segue para o tratador único.
     defaultHook: (result) => {
       if (!result.success) {
         throw new RequestValidationError(result.target, result.error.issues);
@@ -82,8 +76,6 @@ export function createApp(options: AppOptions): App {
         }),
   );
 
-  // A ordem é a do contrato ("Segurança HTTP"). Os cabeçalhos são postos na volta, por
-  // isso o middleware deles envolve as conferências e cobre também as recusas.
   app.use('*', requestLog(logger));
   app.use('*', securityHeaders());
   app.use('*', hostAllowlist(port));
@@ -97,46 +89,25 @@ export function createApp(options: AppOptions): App {
   registerCoreRoutes(app, deps);
   registerFileRoutes(app, deps);
   registerSystemRoutes(app, deps);
-  // Rotas estáticas sob /pages (ex.: /pages/graph) antes de /pages/{id}.
   registerPageLinkRoutes(app, deps);
   registerNoteDatabaseRoutes(app, deps);
   registerTemplateRoutes(app, deps);
   registerPageExportRoutes(app, deps);
   registerPageRoutes(app, deps);
   registerPageVersionRoutes(app, deps);
-  // Fase 2 (9.3 C2): cada registro põe as rotas estáticas (`/tasks/today`,
-  // `/routines/today` e `/tasks/from-checklist`) antes de `{id}`.
   registerTaskRoutes(app, deps);
   registerRoutineRoutes(app, deps);
-  // Fase 2 (9.3 C1): calendários, eventos e o feed da agenda. O feed é o único caminho
-  // para "o que tem neste intervalo" (4.6).
   registerCalendarRoutes(app, deps);
   registerEventRoutes(app, deps);
   registerAgendaRoutes(app, deps);
-  // Fase 3 (9.3 C1): a integração com o Google. O callback é da C2; "sincronizar agora" e
-  // conflitos só entram quando o motor (B3/B4) expuser a interface no serviço.
   registerGoogleRoutes(app, deps);
-  // Fase 4 (9.3 C1): hábitos, metas e Roda da Vida. Cada registro põe as rotas fixas
-  // (`/habits/today`, `/habits/order`, `/goals/order` e `/goals/{id}/milestones/order`)
-  // antes das que recebem parâmetro.
   registerHabitRoutes(app, deps);
   registerGoalRoutes(app, deps);
   registerLifeWheelRoutes(app, deps);
-  // Fase 5 (9.3 C1): contas, categorias, lançamentos e cartão. As rotas fixas
-  // (`/finance/accounts/order`, `/finance/categories/order` e
-  // `/finance/transactions/export.csv`) vêm antes das que recebem parâmetro.
   registerFinanceRoutes(app, deps);
   registerFinanceTransactionRoutes(app, deps);
-  // Fase 5 (2.5, 2.6, 2.8 e 5): recorrências e assinaturas, orçamento, os seis painéis e a
-  // visão geral. `PUT /finance/budgets/default/{categoryId}` vem antes de
-  // `/finance/budgets/{month}/{categoryId}`: `default` não é um mês.
   registerFinancePlanningRoutes(app, deps);
-  // Fase 5 (2.9 e 5): importação de extrato CSV/OFX. A prévia é multipart; o commit e o
-  // desfazer são JSON. Nenhuma rota fala com o banco direto.
   registerFinanceImportRoutes(app, deps);
-  // Fase 6 (9.3 C1): cúpulas, status, projetos e marcos. Em `projects.ts`, as rotas
-  // estáticas (`/projects/statuses`, `/projects/statuses/order` e `/projects/overview`) vêm
-  // antes de `/projects/{id}`.
   registerCupolaRoutes(app, deps);
   registerProjectRoutes(app, deps);
 

@@ -48,32 +48,12 @@ import type { Occurrence, SeriesException, SeriesInput } from '../recurrence.ts'
 import { toJsonObject } from '../registry.ts';
 import type { UndoHandler } from '../registry.ts';
 
-/**
- * Motor das ocorrências de evento (contrato da fase 2, seções 2.1, 2.2, 2.9, 2.10 e 3.4).
- *
- * A série mora em `events`; uma ocorrência alterada ou cancelada mora em
- * `event_exceptions`, identificada por `recurrence_at` (o início que a regra daria).
- * Este módulo concentra o que `events.ts` precisa para escrever: validação da ocorrência
- * contra a regra, conversão de dia inteiro × horário, os três escopos e os dois
- * manipuladores de desfazer sem tabela (`event_series` e `event_delete`).
- *
- * A dependência é de mão única — `events.ts` importa daqui —, o que evita ciclo entre os
- * dois módulos.
- */
-
 const DAY_MS = 24 * 60 * 60 * 1_000;
 
-/** Tipos de log sem tabela própria (3.4). */
 export const EVENT_SERIES_TYPE = 'event_series';
 export const EVENT_DELETE_TYPE = 'event_delete';
-/**
- * Ocorrência alterada (QA-2-15). A exceção não é entidade de topo, mas o desfazer precisa
- * devolver exatamente o estado anterior daquela ocorrência — inclusive remover a exceção
- * criada por um arrasto. Por isso a escrita de `scope=this` tem um retrato próprio.
- */
 export const EVENT_OCCURRENCE_TYPE = 'event_occurrence';
 
-/** Campos que uma ocorrência pode sobrescrever (2.1); os demais ficam na série. */
 export interface EventPatch {
   readonly calendarId?: string;
   readonly title?: string;
@@ -93,7 +73,6 @@ export interface EventPatch {
   readonly status?: EventStatus;
 }
 
-/** Estado resolvido que vai para a linha de `events`. */
 interface EventValues {
   calendarId: string;
   title: string;
@@ -137,11 +116,6 @@ interface ExceptionValues {
   status: EventStatus | null;
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Leitura de linha e tradução para o contrato
- * ---------------------------------------------------------------------------------------------- */
-
-/** Linha viva do evento; qualquer outro estado é `404` (6.6). */
 export function findEventRow(db: CupulaDatabase, userId: string, id: string): EventRow {
   const row = db
     .select()
@@ -154,7 +128,6 @@ export function findEventRow(db: CupulaDatabase, userId: string, id: string): Ev
   return row;
 }
 
-/** Linha do evento em qualquer estado (inclusive excluída), para retratos de desfazer. */
 function eventRowAnyState(db: CupulaDatabase, userId: string, id: string): EventRow | undefined {
   return db
     .select()
@@ -163,11 +136,6 @@ function eventRowAnyState(db: CupulaDatabase, userId: string, id: string): Event
     .get();
 }
 
-/**
- * Revisão otimista (2.8): a escrita carrega a revisão que o cliente leu. Divergiu, a
- * resposta é `409` com a revisão atual e nada é gravado. O `baseRevision` é obrigatório
- * por contrato — ausente é `400`, para cliente novo não escrever por cima.
- */
 export function assertBaseRevision(row: EventRow, baseRevision: number): void {
   if (!Number.isInteger(baseRevision) || baseRevision < 1) {
     throw new ValidationError('Revisão base do evento inválida.');
@@ -180,7 +148,6 @@ export function assertBaseRevision(row: EventRow, baseRevision: number): void {
   }
 }
 
-/** Calendário do usuário que precisa existir e estar vivo (6.6). */
 export function findCalendarRow(db: CupulaDatabase, userId: string, id: string): void {
   const row = db
     .select({ id: calendars.id })
@@ -192,7 +159,6 @@ export function findCalendarRow(db: CupulaDatabase, userId: string, id: string):
   }
 }
 
-/** Nota do evento: precisa ser do usuário e estar viva (2.13 e 6.6). */
 export function assertLivePage(db: CupulaDatabase, userId: string, pageId: string): void {
   const row = db
     .select({ id: pages.id })
@@ -257,14 +223,12 @@ export function toEventDetail(
     linkUrl: row.linkUrl,
     travelMinutes: row.travelMinutes,
     reminderMinutes: row.reminderMinutes === null ? null : [...row.reminderMinutes],
-    // Bloco de tempo de tarefa (fase 6, 2.7): só saída; a entrada genérica nunca os aceita.
     taskId: row.taskId,
     taskOccurrenceAt: row.taskOccurrenceAt,
     exceptions: exceptions.slice(0, LIMITS.eventExceptions).map(toEventException),
   };
 }
 
-/** Exceções vivas da série, na ordem da chave (inclusive excluídas quando pedido). */
 function exceptionRows(
   db: CupulaDatabase,
   userId: string,
@@ -285,13 +249,6 @@ function exceptionRows(
     .all();
 }
 
-/**
- * Exceções da janela pedida (ou todas, quando não há janela), com teto de 500.
- *
- * A janela usa `recurrence_at` — a chave original da ocorrência —, com o fim exclusivo
- * como toda consulta por faixa. Quando a leitura pede uma ocorrência específica, ela é
- * incluída mesmo que a exceção a tenha movido para fora da janela.
- */
 export function listExceptionRows(
   db: CupulaDatabase,
   userId: string,
@@ -323,11 +280,6 @@ export function listExceptionRows(
     .all();
 }
 
-/**
- * Exceções vivas de várias séries em **uma** consulta, agrupadas por série e limitadas ao
- * teto de cada uma (2.1). É o caminho do job do horizonte, que antes fazia uma consulta por
- * evento (REV-2-09); o provedor do feed segue o mesmo desenho.
- */
 export function listExceptionRowsForEvents(
   db: CupulaDatabase,
   userId: string,
@@ -382,10 +334,6 @@ function findLiveException(
     .get();
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Validação de entrada (defesa em profundidade: a rota já valida com Zod)
- * ---------------------------------------------------------------------------------------------- */
-
 function assertText(value: string, max: number, allowNewlines: boolean): string {
   if (value.length > max) {
     throw new ValidationError('Texto do evento longo demais.');
@@ -409,7 +357,6 @@ function normalizedLocation(value: string | null): string | null {
   return value === null ? null : assertText(value.trim(), LIMITS.eventLocation, false);
 }
 
-/** Link do evento: vazio vira nulo; o resto passa por `safeEventLink` (6.3). */
 function normalizedLink(value: string | null): string | null {
   if (value === null) {
     return null;
@@ -435,7 +382,6 @@ function assertTravelMinutes(value: number | null): number | null {
   return value;
 }
 
-/** Ordena, remove repetição e confere o teto de três offsets (2.11). */
 export function normalizeReminderMinutes(value: readonly number[]): number[] {
   if (value.length > LIMITS.eventReminders) {
     throw new ValidationError('No máximo três lembretes por evento.');
@@ -450,7 +396,6 @@ export function normalizeReminderMinutes(value: readonly number[]): number[] {
   return [...unique].sort((left, right) => left - right);
 }
 
-/** Valida e devolve a regra canônica (6.1). */
 export function canonicalRule(rule: string, now: number): string {
   return parseAndCanonicalize(rule, defaultRecurrenceLimits(now));
 }
@@ -511,7 +456,6 @@ function resolveCreateTimes(input: {
   };
 }
 
-/** Aplica as mudanças de tempo sobre a linha atual, tratando troca de dia inteiro × horário. */
 function resolveUpdateTimes(row: EventRow, patch: EventPatch, timeZone: string): ResolvedTimes {
   if ((patch.startAt === undefined) !== (patch.endAt === undefined)) {
     throw new ValidationError('Informe início e fim juntos.');
@@ -529,7 +473,6 @@ function resolveUpdateTimes(row: EventRow, patch: EventPatch, timeZone: string):
     let startDate = patch.startDate ?? row.startDate;
     let endDate = patch.endDate ?? row.endDate;
     if (startDate === null || endDate === null) {
-      // Troca de horário para dia inteiro sem datas: deriva os dias do intervalo atual.
       startDate = formatDay(row.startAt, zone);
       endDate = formatDay(row.endAt - 1, zone);
     }
@@ -545,7 +488,6 @@ function resolveUpdateTimes(row: EventRow, patch: EventPatch, timeZone: string):
   let endAt = patch.endAt;
   if (startAt === undefined || endAt === undefined) {
     if (row.allDay) {
-      // Troca de dia inteiro para horário sem instantes: usa a meia-noite local dos dias.
       if (row.startDate === null || row.endDate === null) {
         throw new ValidationError('Evento com horário exige startAt e endAt.');
       }
@@ -560,10 +502,6 @@ function resolveUpdateTimes(row: EventRow, patch: EventPatch, timeZone: string):
   assertTimedSpan(startAt, endAt);
   return { allDay: false, startAt, endAt, startDate: null, endDate: null };
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Montagem dos valores da série
- * ---------------------------------------------------------------------------------------------- */
 
 export function createValues(
   db: CupulaDatabase,
@@ -654,10 +592,6 @@ export function updateValues(
   };
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Ocorrências: validação contra a regra
- * ---------------------------------------------------------------------------------------------- */
-
 function seriesOf(row: EventRow, exceptions: readonly SeriesException[] = []): SeriesInput {
   return {
     startAt: row.startAt,
@@ -669,10 +603,6 @@ function seriesOf(row: EventRow, exceptions: readonly SeriesException[] = []): S
   };
 }
 
-/**
- * Confere que `occurrence` é uma ocorrência da **regra** (sem exceções) e devolve o
- * intervalo original dela. É o que impede exceção órfã (2.1, R6 e S9).
- */
 export function assertRuleOccurrence(row: EventRow, occurrence: number, now: number): Occurrence {
   if (!Number.isFinite(occurrence)) {
     throw new ValidationError('Ocorrência inválida.');
@@ -696,10 +626,6 @@ export function assertRuleOccurrence(row: EventRow, occurrence: number, now: num
   return found;
 }
 
-/**
- * Ocorrência efetiva com a exceção aplicada (ou nulo quando cancelada). Precisa do banco
- * porque a exceção não é entidade de topo (3.4) e só existe dentro da série.
- */
 export function effectiveOccurrence(
   db: CupulaDatabase,
   row: EventRow,
@@ -736,10 +662,6 @@ function applyExceptionRow(
     allDay,
   };
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Escopo `this`: uma exceção
- * ---------------------------------------------------------------------------------------------- */
 
 const THIS_FORBIDDEN_FIELDS: readonly (keyof EventPatch)[] = [
   'calendarId',
@@ -800,10 +722,6 @@ function timeFieldsTouched(patch: EventPatch): boolean {
   );
 }
 
-/**
- * Monta os campos da exceção de `scope=this`. Campo não enviado herda o que já estava na
- * exceção (ou a série); nulo também herda, como manda a 3.1.
- */
 function buildThisValues(
   row: EventRow,
   base: Occurrence,
@@ -900,8 +818,6 @@ function writeException(
   values: ExceptionValues,
 ): void {
   if (!hasAnyOverride(values) && values.kind === 'override') {
-    // Sem nenhum campo próprio a ocorrência volta a herdar a série: a exceção some.
-    // `cancelled` não tem campos por definição e continua gravada (3.1).
     if (existing !== undefined) {
       db.update(eventExceptions)
         .set(softDelete(now))
@@ -911,7 +827,6 @@ function writeException(
     return;
   }
   if (existing === undefined) {
-    // Teto de exceções por série (6.4): a leitura carrega no máximo 500.
     const total = db
       .select({ n: sql<number>`count(*)` })
       .from(eventExceptions)
@@ -945,7 +860,6 @@ function writeException(
     .run();
 }
 
-/** Escrita de uma ocorrência (`scope=this`). */
 export function writeOccurrenceThis(
   db: CupulaDatabase,
   ctx: Ctx,
@@ -962,7 +876,6 @@ export function writeOccurrenceThis(
   return { eventId: row.id, revision, split: null };
 }
 
-/** "Apagar só este": grava uma exceção cancelada (2.10). */
 export function cancelOccurrenceThis(
   db: CupulaDatabase,
   ctx: Ctx,
@@ -985,10 +898,6 @@ export function cancelOccurrenceThis(
   return { eventId: row.id, revision, split: null };
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Escopo `following`: divisão da série
- * ---------------------------------------------------------------------------------------------- */
-
 export function seriesEntityId(oldEventId: string, newEventId: string, occurrence: number): string {
   return `${oldEventId}:${newEventId}:${String(occurrence)}`;
 }
@@ -996,10 +905,6 @@ export function seriesEntityId(oldEventId: string, newEventId: string, occurrenc
 export interface SeriesEntityId {
   readonly oldEventId: string;
   readonly newEventId: string;
-  /**
-   * Ocorrência do corte: as exceções a partir dela são as que a divisão move. Nulo em
-   * entradas de histórico gravadas antes de a ocorrência entrar no `entityId`.
-   */
   readonly occurrence: number | null;
 }
 
@@ -1016,7 +921,6 @@ export function parseSeriesEntityId(entityId: string): SeriesEntityId {
     throw new ValidationError('Retrato da série inválido.');
   }
   if (parts.length === 2) {
-    // Entrada antiga (`<velho>:<novo>`): sem o corte, o desfazer religa as exceções todas.
     return { oldEventId, newEventId, occurrence: null };
   }
   if (occurrenceText === undefined || !/^\d{1,17}$/.test(occurrenceText)) {
@@ -1062,10 +966,6 @@ function insertSeries(
     .run();
 }
 
-/**
- * Divide a série em `occurrence`: a velha termina em `occurrence − 1 ms` e a nova começa
- * nela, recebendo as exceções a partir do corte (2.10). A edição pedida aplica-se à nova.
- */
 export function splitSeriesForUpdate(
   db: CupulaDatabase,
   core: Core,
@@ -1127,11 +1027,6 @@ export function splitSeriesForUpdate(
   };
 }
 
-/**
- * "Apagar este e os próximos": a série velha termina antes do corte e a parte nova nasce
- * já excluída, com as exceções que caíram junto. O desfazer `event_series` devolve a regra
- * antiga e ressuscita as exceções.
- */
 export function splitSeriesForDelete(
   db: CupulaDatabase,
   ctx: Ctx,
@@ -1186,11 +1081,6 @@ export function splitSeriesForDelete(
   };
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Exclusão da série inteira
- * ---------------------------------------------------------------------------------------------- */
-
-/** Soft delete da série e das exceções vivas; a busca do evento sai do índice. */
 export function deleteWholeSeries(
   db: CupulaDatabase,
   core: Core,
@@ -1209,10 +1099,6 @@ export function deleteWholeSeries(
   core.syncSearch(ctx.userId, 'event', row.id, null);
   return { eventId: row.id, revision: row.revision + 1, split: null };
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Desfazer sem tabela (2.9)
- * ---------------------------------------------------------------------------------------------- */
 
 function readNullableString(snapshot: JsonObject, key: string): string | null {
   const value = snapshot[key];
@@ -1233,23 +1119,6 @@ function readIdList(snapshot: JsonObject, key: string): string[] {
   return value.filter((item): item is string => typeof item === 'string');
 }
 
-/**
- * Retrato da divisão de série (2.9): `{ oldEventId, newEventId, oldUntil, movedExceptionIds }`.
- *
- * - `oldUntil` guarda a regra **inteira** da série velha antes da divisão, e não só o
- *   `UNTIL`: a divisão troca `COUNT` por `UNTIL`, então sem a regra completa não há como
- *   voltar (o nome segue o contrato, o conteúdo é o que o desfazer precisa).
- * - `newEventId` é nulo antes da divisão; o id real vai no `entityId` composto
- *   (`<velho>:<novo>:<ocorrência>`), porque o retrato precisa ser determinístico antes e
- *   depois da escrita para o desfazer conseguir comparar.
- * - `movedExceptionIds` é o conjunto de exceções que a divisão leva para a série nova —
- *   as da série **velha** com `recurrenceAt >= occurrence` antes da escrita, e as da série
- *   nova (inclusive excluídas pela divisão de "apagar este e os próximos") depois. É o mesmo
- *   conjunto de linhas: a divisão só muda `event_id` e, no caso da exclusão, `deleted_at`
- *   (REV-2-14). O desfazer religa só estes ids.
- * - `oldRevision`/`newRevision` guardam as revisões das duas séries: editar qualquer uma
- *   depois da divisão invalida o desfazer com `409`, em vez de apagar a edição (SEG-2-05).
- */
 function seriesSnapshot(
   db: CupulaDatabase,
   userId: string,
@@ -1261,14 +1130,11 @@ function seriesSnapshot(
   const newRow = eventRowAnyState(db, userId, newEventId);
   const movedIds = (): string[] => {
     if (newRow !== undefined) {
-      // Depois da divisão: as mesmas linhas, agora na série nova (a de "apagar" nasce excluída).
       return exceptionRows(db, userId, newEventId, true).map((row) => row.id);
     }
     if (occurrence === null) {
-      // Retrato antigo (sem o corte) tomado antes da escrita: só existe com a série nova.
       return [];
     }
-    // Antes da divisão: as exceções vivas que estão no corte ou depois dele.
     return db
       .select({ id: eventExceptions.id })
       .from(eventExceptions)
@@ -1287,9 +1153,6 @@ function seriesSnapshot(
     oldEventId,
     newEventId: newRow === undefined ? null : newEventId,
     oldUntil: oldRow?.rrule ?? null,
-    // As revisões entram no retrato para o desfazer perceber edição posterior em qualquer
-    // das duas séries: sem elas, desfazer a divisão apagava a edição feita na série nova,
-    // sem `409` (SEG-2-05).
     oldRevision: oldRow?.revision ?? null,
     newRevision: newRow?.revision ?? null,
     movedExceptionIds: movedIds().sort((left, right) => left.localeCompare(right)),
@@ -1310,13 +1173,11 @@ export const eventSeriesUndo: UndoHandler = {
       .where(and(eq(events.userId, userId), eq(events.id, oldEventId)))
       .run();
     if (occurrence === null) {
-      // Entrada antiga (sem o corte no `entityId`): volta tudo o que está na série nova.
       db.update(eventExceptions)
         .set({ eventId: oldEventId, deletedAt: null, ...touch(now) })
         .where(and(eq(eventExceptions.userId, userId), eq(eventExceptions.eventId, newEventId)))
         .run();
     } else {
-      // Só as exceções que a divisão levou (ou apagou junto) voltam para a série velha e vivas.
       for (const exceptionId of readIdList(snapshot, 'movedExceptionIds')) {
         db.update(eventExceptions)
           .set({ eventId: oldEventId, deletedAt: null, ...touch(now) })
@@ -1324,7 +1185,6 @@ export const eventSeriesUndo: UndoHandler = {
           .run();
       }
     }
-    // A série nova deixa de existir para todos os efeitos.
     db.update(events)
       .set(softDelete(now))
       .where(and(eq(events.userId, userId), eq(events.id, newEventId)))
@@ -1332,21 +1192,14 @@ export const eventSeriesUndo: UndoHandler = {
   },
   resync(db, userId, entityId, _snapshot, core) {
     const { oldEventId, newEventId } = parseSeriesEntityId(entityId);
-    // A série velha volta a valer: o documento antigo é regravado a partir da linha atual.
     const oldRow = eventRowAnyState(db, userId, oldEventId);
     if (oldRow !== undefined) {
       core.syncSearch(userId, 'event', oldEventId, toJsonObject(oldRow));
     }
-    // A série nova saiu da lista de eventos vivos: o documento não pode continuar na busca.
     core.syncSearch(userId, 'event', newEventId, null);
   },
 };
 
-/**
- * Retrato da exclusão da série: `{ eventId, exceptionIds }`, com as exceções vivas que
- * caíram junto (`exceptionIds` fica vazio depois da exclusão, porque todas foram
- * marcadas como excluídas).
- */
 function deleteSnapshot(db: CupulaDatabase, userId: string, eventId: string): JsonObject {
   return {
     eventId,
@@ -1374,20 +1227,11 @@ export const eventDeleteUndo: UndoHandler = {
     }
   },
   resync(db, userId, entityId, _snapshot, core) {
-    // Apagar tirou o evento do índice; desfazer precisa pôr de volta (REV-2-03).
     const row = eventRowAnyState(db, userId, entityId);
     core.syncSearch(userId, 'event', entityId, row === undefined ? null : toJsonObject(row));
   },
 };
 
-/* ------------------------------------------------------------------------------------------------
- * Desfazer de uma ocorrência (QA-2-15)
- * ---------------------------------------------------------------------------------------------- */
-
-/**
- * Id composto da ocorrência alterada: `<eventId>:<recurrenceAt>`. Determinístico antes e
- * depois da escrita, como o da divisão de série — é o que o histórico compara.
- */
 export function occurrenceEntityId(eventId: string, occurrence: number): string {
   return `${eventId}:${String(occurrence)}`;
 }
@@ -1426,11 +1270,6 @@ function snapshotOfException(row: EventExceptionRow | undefined): JsonObject | n
   };
 }
 
-/**
- * Retrato da ocorrência: a exceção viva daquele `recurrenceAt` (ou `null`, quando a
- * ocorrência ainda é a da série) e a revisão da série. Desfazer remove ou restaura a
- * exceção e devolve a revisão, sem gravar uma segunda mudança (QA-2-15).
- */
 function occurrenceSnapshot(db: CupulaDatabase, userId: string, entityId: string): JsonObject {
   const { eventId, occurrence } = parseOccurrenceEntityId(entityId);
   const row = eventRowAnyState(db, userId, eventId);
@@ -1501,7 +1340,6 @@ export const eventOccurrenceUndo: UndoHandler = {
     const current = findLiveException(db, userId, eventId, occurrence);
     const before = snapshot['exception'];
     if (before === null || before === undefined) {
-      // A ocorrência volta a ser a da série: a exceção criada pelo gesto deixa de existir.
       if (current !== undefined) {
         db.update(eventExceptions)
           .set(softDelete(now))

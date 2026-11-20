@@ -1,13 +1,5 @@
 import type { FinanceCategory, FinanceCategoryChild, FinanceCategoryKind } from '@cupula/contracts';
 
-/**
- * Árvore de categorias de um nível (contrato da fase 5, seção 2.3).
- *
- * A API devolve as mães já com as filhas. Lista e formulários só precisam de duas leituras:
- * o **caminho** de uma categoria (`Alimentação › Mercado`) e as opções de um seletor na ordem
- * da árvore. As duas saem daqui, sem duplicar a regra em cada tela.
- */
-
 export type FinanceCategoryNode = FinanceCategoryChild | FinanceCategory;
 
 export function categoriesOf(
@@ -17,7 +9,6 @@ export function categoriesOf(
   return items.filter((item) => item.kind === kind);
 }
 
-/** `id` → caminho legível; a filha leva o nome da mãe na frente. */
 export function categoryLabels(items: readonly FinanceCategory[]): Map<string, string> {
   const labels = new Map<string, string>();
   for (const root of items) {
@@ -35,11 +26,6 @@ export interface CategoryOption {
   readonly parentName: string | null;
 }
 
-/**
- * Opções do seletor de categoria: mães na ordem e, logo abaixo de cada uma, as filhas.
- * `excludeId` tira a própria categoria e as filhas dela — ninguém move lançamentos para
- * dentro de si mesmo.
- */
 export function categoryOptions(
   items: readonly FinanceCategory[],
   kind: FinanceCategoryKind,

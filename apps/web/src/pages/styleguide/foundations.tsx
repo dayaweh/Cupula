@@ -35,8 +35,6 @@ import { useState } from 'react';
 import { AREAS } from '../../areas.ts';
 import { Demo, Section, TokenLabel, useTokenValues } from './kit.tsx';
 
-/* ---------- Cores ---------- */
-
 const colorGroups = [
   {
     key: 'styleguide.colors.surfaces',
@@ -86,7 +84,6 @@ const allColorTokens = colorGroups.flatMap((group) => [...group.tokens]);
 function Swatch({ token, value, fallback }: { token: string; value: string; fallback: string }) {
   return (
     <li className="grid min-w-0 gap-2">
-      {/* O estilo em linha só aponta para o token: a cor continua vindo do arquivo de tokens. */}
       <span
         aria-hidden="true"
         className="block h-14 rounded-md border border-line-strong shadow-relief"
@@ -124,8 +121,6 @@ export function ColorsSection() {
     </Section>
   );
 }
-
-/* ---------- Cores por área ---------- */
 
 const areaTones = [
   { tone: 'soft', key: 'styleguide.areas.soft' },
@@ -184,9 +179,6 @@ export function AreasSection() {
   );
 }
 
-/* ---------- Tipografia ---------- */
-
-// Classes escritas por extenso: o Tailwind só gera o que encontra no código.
 const typeScale = [
   { token: '--text-5xl', className: 'text-5xl', display: true },
   { token: '--text-4xl', className: 'text-4xl', display: true },
@@ -208,7 +200,6 @@ const weights = [
   { className: 'font-semibold', key: 'styleguide.type.weightSemibold' },
 ] as const satisfies readonly { className: string; key: MessageKey }[];
 
-// Data fixa para os exemplos não mudarem a cada visita: 12/11/2026, 14:05 em São Paulo.
 const SAMPLE_DATE = Date.UTC(2026, 10, 12, 17, 5);
 const SAMPLE_PAST = Date.UTC(2026, 10, 9, 15, 0);
 
@@ -295,8 +286,6 @@ export function TypeSection() {
     </Section>
   );
 }
-
-/* ---------- Espaçamento, raios, sombras ---------- */
 
 const spacingSteps = [
   { name: '1', className: 'w-1' },
@@ -438,8 +427,6 @@ export function ShadowsSection() {
   );
 }
 
-/* ---------- Movimento ---------- */
-
 const motionTokens = ['--dur-1', '--dur-2', '--dur-3', '--dur-spring', '--dur-atmosphere'] as const;
 
 export function MotionSection() {
@@ -496,9 +483,6 @@ export function MotionSection() {
   );
 }
 
-/* ---------- Ícones ---------- */
-
-// O nome mostrado é o identificador do ícone no código, não texto de interface.
 const uiIcons: readonly { name: string; icon: LucideIcon }[] = [
   { name: 'Search', icon: Search },
   { name: 'Settings', icon: Settings },

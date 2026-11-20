@@ -29,23 +29,11 @@ import { defaultRecurrenceLimits, nextAfter, parseAndCanonicalize } from '../rec
 import type { SeriesInput } from '../recurrence.ts';
 import { userTimeZone } from './settings.ts';
 
-/** Duração fictícia da série de um lembrete: `nextAfter` só usa o início da ocorrência. */
 const MINUTE_MS = 60_000;
 
-/**
- * Tipos de item da agenda que geram lembrete por ocorrência (2.11 e fase 4, 2.9). `habit`
- * entrou na fase 4: o lembrete do hábito é o aviso do horário dele naquele dia. `finance`
- * entrou na fase 5 (I2): o aviso do vencimento aponta para a recorrência ou para o cartão da
- * fatura, e o `entity_id` diz qual dos dois é. `project` e `project_milestone` entraram na
- * fase 6 (I5): prazo final e marco apontam para o projeto (2.9).
- */
 export type ReminderItemType =
   'event' | 'task' | 'routine' | 'habit' | 'finance' | 'project' | 'project_milestone';
 
-/**
- * Mapeador único de lembrete para o contrato (REV-2-19): a lista de lembretes e o painel
- * "itens desta nota" (`pages.ts`) usam este.
- */
 export function toReminder(row: ReminderRow): Reminder {
   return {
     id: row.id,
@@ -63,15 +51,10 @@ export function toReminder(row: ReminderRow): Reminder {
   };
 }
 
-/** Dia local da ocorrência (ou do vencimento) no fuso do usuário, `AAAA-MM-DD`. */
 function occurrenceDay(row: ReminderRow, timeZone: string): string {
   return formatDay(row.occurrenceAt ?? row.dueAt, timeZone);
 }
 
-/**
- * O item da agenda que gerou a linha ainda existe? Item apagado não pode avisar: a linha
- * pendente é descartada no disparo, mesmo quando o item saiu entre a geração e o vencimento.
- */
 function itemIsLive(
   db: CupulaDatabase,
   userId: string,
@@ -109,7 +92,6 @@ function itemIsLive(
       );
     }
     case 'habit': {
-      // Hábito arquivado não avisa mais: arquivar é "sai da rotina", e o histórico fica.
       const row = db
         .select({ archivedAt: habits.archivedAt })
         .from(habits)
@@ -118,8 +100,6 @@ function itemIsLive(
       return row !== undefined && row.archivedAt === null;
     }
     case 'finance': {
-      // O id é de recorrência (aviso do vencimento) ou de cartão (aviso da fatura). Em
-      // qualquer um dos dois, apagado ou arquivado não avisa (fase 5, I2).
       const recurrence = db
         .select({ id: financeRecurrences.id })
         .from(financeRecurrences)
@@ -148,8 +128,6 @@ function itemIsLive(
       return account !== undefined && account.archivedAt === null;
     }
     case 'project': {
-      // O aviso do prazo só vale enquanto o projeto está vivo, aberto e a pessoa continua
-      // membro da cúpula (fase 6, I5 e 6.2). O projeto é do criador, não do dono do lembrete.
       const row = db
         .select({ closedAt: projects.closedAt })
         .from(projects)
@@ -166,7 +144,6 @@ function itemIsLive(
       return row !== undefined && row.closedAt === null;
     }
     case 'project_milestone': {
-      // O aviso do marco morre com o marco ou com o projeto; concluído/cancelado não avisa.
       const row = db
         .select({ closedAt: projects.closedAt })
         .from(projectMilestones)
@@ -194,22 +171,10 @@ function itemIsLive(
   }
 }
 
-/**
- * Tela que já existe para o lembrete avulso (QA-2-08): o cartão de lembretes da Tela Inicial,
- * onde ele pode ser concluído ou excluído. O id vai na query para a tela achar o item; a rota
- * é a mesma que a paleta de comandos usa para lembrete (2.14).
- */
 export function standaloneReminderLink(reminderId: string): string {
   return `/?lembrete=${encodeURIComponent(reminderId)}`;
 }
 
-/**
- * Link da notificação, montado **pelo servidor** a partir de ids e datas (contrato da fase 2,
- * seção 2.14): nunca leva texto do usuário no caminho. Os destinos são os mesmos da paleta de
- * comandos (5.7). Lembrete preso a bloco abre a nota no bloco (fase 1, 2.11); lembrete avulso
- * abre a lista de lembretes; lembrete preso a outra entidade sem tela própria fica sem link,
- * como na fase 0.
- */
 function notificationLink(
   db: CupulaDatabase,
   userId: string,
@@ -239,8 +204,6 @@ function notificationLink(
     case 'habit':
       return `/metas/habitos/${id}`;
     case 'finance': {
-      // Recorrência abre a lista de recorrências; o cartão abre o extrato da fatura. O id é
-      // de um dos dois e o banco diz qual (fase 5, I1 e I2).
       const recurrence = db
         .select({ id: financeRecurrences.id })
         .from(financeRecurrences)
@@ -252,11 +215,8 @@ function notificationLink(
       return `/financas/contas/${id}`;
     }
     case 'project':
-      // O prazo e o marco abrem o detalhe do projeto (fase 6, 2.7 e I5).
       return `/projetos/${id}`;
     case 'project_milestone': {
-      // O id do lembrete é o do marco; o destino é o projeto dele, com o membro conferido
-      // pela cúpula (6.2).
       const row = db
         .select({ projectId: projectMilestones.projectId })
         .from(projectMilestones)
@@ -278,7 +238,6 @@ function notificationLink(
   }
 }
 
-/** `blockId` só faz sentido em lembrete de página, e a página precisa estar junto. */
 function assertBlockTarget(
   entityType: string | null,
   entityId: string | null,
@@ -294,31 +253,14 @@ export interface RemindersService {
   create(ctx: Ctx, input: ReminderCreateInput): Reminder;
   update(ctx: Ctx, id: string, input: ReminderUpdateInput): Reminder;
   delete(ctx: Ctx, id: string): void;
-  /** Transforma os lembretes vencidos do usuário em notificações, uma vez cada. */
   fireDue(ctx: Ctx): { fired: number };
-  /**
-   * Cria a linha de **uma ocorrência** de evento, tarefa ou rotina (2.11). Idempotente pelo
-   * índice único parcial; devolve `null` quando a linha já existe.
-   */
   createForOccurrence(ctx: Ctx, input: ReminderOccurrenceInput): Reminder | null;
-  /**
-   * Apaga logicamente as pendentes **futuras** de um item (2.11). O item deve chamar isto ao
-   * ser editado ou apagado; o job do horizonte recria o que continuar valendo.
-   */
   clearPendingForItem(ctx: Ctx, entityType: ReminderItemType, entityId: string): number;
-  /**
-   * Apaga logicamente as pendentes de um item para **todos** os usuários, na transação da
-   * escrita que o invalidou. O item lido só pelo ator deixaria o aviso dos outros membros
-   * para sempre (SEG-6-06).
-   */
   clearPendingForItemEverywhere(entityType: ReminderItemType, entityId: string): number;
-  /** Como `clearPendingForItemEverywhere`, restrito às pendentes de um usuário. */
   clearPendingForUserItem(userId: string, entityType: ReminderItemType, entityId: string): number;
-  /** Apaga logicamente uma pendente pelo id, sem desfazer (uso do job do horizonte). */
   discardPending(ctx: Ctx, id: string): void;
 }
 
-/** Linha de lembrete de uma ocorrência de item da agenda (2.11). */
 export interface ReminderOccurrenceInput {
   readonly title: string;
   readonly dueAt: number;
@@ -342,7 +284,6 @@ export function createRemindersService(core: Core): RemindersService {
     return row;
   }
 
-  /** Exclusão lógica de uma pendente gerada pelo horizonte (estado derivado, 2.11). */
   function discard(ctx: Ctx, id: string): void {
     core.mutate(
       ctx,
@@ -366,12 +307,6 @@ export function createRemindersService(core: Core): RemindersService {
     );
   }
 
-  /**
-   * Exclusão lógica das pendentes de um item, de todos os usuários ou só de um. Não entra no
-   * histórico: é estado derivado do horizonte, e a limpeza alcança a linha de outro membro,
-   * que não tem `ctx` nesta transação (SEG-6-06). Item apagado ou fechado não dispara, então
-   * a pendência já vencida também sai.
-   */
   function discardPendingOfItem(
     entityType: ReminderItemType,
     entityId: string,
@@ -398,8 +333,6 @@ export function createRemindersService(core: Core): RemindersService {
         registry.get(query.entityType);
       }
       const statuses = query.status?.split(',').filter(isReminderStatus);
-      // `source` (5.5) é um filtro derivado de `entity_type`: `standalone` é o avulso. A
-      // fonte `project` cobre o prazo (`project`) e o marco (`project_milestone`) da fase 6.
       const sourceCondition =
         query.source === undefined
           ? undefined
@@ -435,9 +368,6 @@ export function createRemindersService(core: Core): RemindersService {
       const entityId = input.entityId ?? null;
       const blockId = input.blockId ?? null;
       assertBlockTarget(entityType, entityId, blockId);
-      // Lembrete avulso com regra guarda o início da série em `occurrence_at`: é o `dtstart`
-      // com que `COUNT`/`UNTIL` são contados a cada disparo (2.12). A regra é canonicalizada
-      // na escrita (6.1), como em evento e tarefa: a leitura nunca interpreta texto do usuário.
       const rrule =
         input.rrule === undefined || input.rrule === null
           ? null
@@ -479,19 +409,15 @@ export function createRemindersService(core: Core): RemindersService {
           const rescheduled =
             input.dueAt !== undefined ||
             (input.snoozedUntil !== undefined && input.snoozedUntil !== null);
-          // Adiar ou remarcar um lembrete já disparado o arma de novo.
           const status =
             input.status ?? (rescheduled && row.status === 'fired' ? 'pending' : row.status);
           const dueAt = input.dueAt ?? row.dueAt;
-          // Regra nova também passa pela forma canônica (6.1); `null` desliga a repetição.
           const rrule =
             input.rrule === undefined
               ? row.rrule
               : input.rrule === null
                 ? null
                 : parseAndCanonicalize(input.rrule, defaultRecurrenceLimits(ctx.now()));
-          // Remarcar um avulso recorrente recomeça a série na data nova; avulso sem regra e
-          // lembrete de item mantêm o `occurrence_at` que já tinham.
           const occurrenceAt =
             rrule === null
               ? row.occurrenceAt
@@ -556,17 +482,13 @@ export function createRemindersService(core: Core): RemindersService {
             entityType: 'reminder',
             entityId: id,
             summary: 'Lembrete disparado',
-            // A notificação criada aqui não volta atrás: desfazer só armaria o lembrete de
-            // novo e geraria uma segunda notificação (REV-0-05).
             undoable: false,
           },
           () => {
             const row = find(ctx, id);
-            // Conferido de novo dentro da transação: é isso que garante "uma vez só".
             if (row.status !== 'pending') {
               return;
             }
-            // Item apagado entre a geração e o vencimento não avisa: a pendente sai.
             if (
               row.entityType !== null &&
               row.occurrenceAt !== null &&
@@ -579,9 +501,6 @@ export function createRemindersService(core: Core): RemindersService {
                 .run();
               return;
             }
-            // Lembrete avulso com `rrule` anda para a próxima ocorrência (2.12). A série
-            // começa no `occurrence_at` guardado na criação/edição, para `COUNT` continuar
-            // contando do começo mesmo depois de vários disparos.
             let nextAt: number | null = null;
             if (row.rrule !== null) {
               try {
@@ -595,8 +514,6 @@ export function createRemindersService(core: Core): RemindersService {
                 };
                 nextAt = nextAfter(series, now, defaultRecurrenceLimits(now))?.startAt ?? null;
               } catch {
-                // Dado antigo gravado sem validação (fase 0) não derruba o laço: o lembrete
-                // vira `fired` e a rodada continua. O log não leva o texto da regra (S10).
                 core.logger.warn(
                   'Lembrete com regra de repetição inválida; marcado como disparado.',
                   { requestId: ctx.requestId },
@@ -655,8 +572,6 @@ export function createRemindersService(core: Core): RemindersService {
           entityType: 'reminder',
           entityId: id,
           summary: 'Lembrete da ocorrência gerado',
-          // Estado derivado do item: o job recria no próximo ciclo, não há o que desfazer
-          // (2.9 e 2.11).
           undoable: false,
         },
         () => {

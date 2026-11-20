@@ -107,7 +107,6 @@ describe('roda da vida — intervalo (6.3)', () => {
     expect(
       lifeWheelRangeQuerySchema.safeParse({ from: '2026-01', to: '2026-12', extra: 1 }).success,
     ).toBe(false);
-    // Exatamente 24 meses, contando o mês inicial e o final.
     expect(lifeWheelRangeQuerySchema.safeParse({ from: '2026-01', to: '2027-12' }).success).toBe(
       true,
     );

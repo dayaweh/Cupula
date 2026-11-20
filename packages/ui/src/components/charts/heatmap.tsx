@@ -2,55 +2,27 @@ import { useRef, useState, type KeyboardEvent } from 'react';
 import { cn } from '../../lib/cn.ts';
 import { ChartShell, type ChartTableColumn, type ChartTableRow } from './chart-support.tsx';
 
-/*
- * Calendário de calor: uma grade semana × dia (até 53 colunas = 12 meses).
- *
- * Desenhado em SVG pelo React, sem biblioteca. O nível (0–4) escolhe só classes
- * de token: quanto mais cheio, mais escuro o tom da área. As células são
- * navegáveis com as setas (roving tabindex) e cada uma anuncia o próprio
- * rótulo, que chega pronto do chamador (textos são de i18n, fora do pacote).
- *
- * Na tabela equivalente, cada linha é uma **semana**: o cabeçalho de linha traz o
- * mês agrupador e a data do primeiro dia da semana, tirada do `id` da célula
- * (`AAAA-MM-DD`, a chave do dia no app). Antes a linha só repetia o mês e todas
- * as semanas de novembro ficavam indistinguíveis (REV-4-14).
- */
-
-/** Uma célula do calendário. `null` é um dia fora da janela (buraco na grade). */
 export interface HeatmapCell {
-  /** Identificador estável da célula; no app é a chave do dia (`AAAA-MM-DD`). */
   id: string;
-  /** Nível 0–4; fora da faixa é limitado. */
   level: number;
-  /** Nome acessível da célula, já traduzido pelo chamador. */
   label: string;
 }
 
 export interface HeatmapMonthLabel {
-  /** Coluna (semana) em que o mês começa. */
   column: number;
   label: string;
 }
 
 export interface HeatmapProps {
-  /**
-   * Uma coluna por semana, em ordem cronológica (até 53). Cada coluna traz 7
-   * posições em ordem canônica: 0 = domingo … 6 = sábado.
-   */
   weeks: readonly (readonly (HeatmapCell | null)[])[];
-  /** Rótulos dos dias em ordem canônica 0–6. */
   dayLabels: readonly string[];
-  /** Rótulo de mês na coluna em que ele começa. */
   monthLabels?: readonly HeatmapMonthLabel[];
-  /** Primeiro dia da semana (0 = domingo): muda a ordem das linhas e das setas. */
   weekStartsOn?: number;
   summary: string;
   tableLabel: string;
   chartLabel: string;
   tableCaption: string;
-  /** Cabeçalho da coluna que nomeia cada semana na tabela. */
   weekHeader: string;
-  /** Cabeçalho da coluna de níveis na tabela. */
   levelHeader: string;
   emptyLabel: string;
   className?: string;
@@ -64,7 +36,6 @@ const TOP = 18;
 const MAX_WEEKS = 53;
 const MISSING = '—';
 
-/** Cinco degraus de tom da área: nenhum valor de cor, só classes de token. */
 const LEVEL_CLASS: Record<number, string> = {
   0: 'fill-surface-2',
   1: 'fill-area-mid/25',
@@ -73,19 +44,16 @@ const LEVEL_CLASS: Record<number, string> = {
   4: 'fill-area-deep',
 };
 
-/** Nível válido: inteiro de 0 a 4; `NaN`/infinito viram 0. */
 function levelOf(level: number): number {
   if (!Number.isFinite(level)) return 0;
   return Math.min(4, Math.max(0, Math.round(level)));
 }
 
-/** Ordem das linhas: começa em `weekStartsOn` e dá a volta. */
 function dayOrder(weekStartsOn: number): number[] {
   const start = Number.isFinite(weekStartsOn) ? Math.round(weekStartsOn) % 7 : 0;
   return Array.from({ length: 7 }, (_, index) => (start + index) % 7);
 }
 
-/** Mês vigente em cada coluna: o rótulo vale até o próximo começar. */
 function monthsByColumn(
   count: number,
   monthLabels: readonly HeatmapMonthLabel[],
@@ -106,15 +74,10 @@ function monthsByColumn(
 
 const DAY_KEY = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-/** `AAAA-MM-DD` como `dd/mm`: identificação curta da semana na tabela. */
 function shortDay(day: string): string {
   return `${day.slice(8, 10)}/${day.slice(5, 7)}`;
 }
 
-/**
- * Data do primeiro dia da semana, quando os `id` das células são chaves de dia. Sem
- * nenhuma célula datada (chamador que usa outro id), a semana fica só com o mês.
- */
 function weekStartOf(week: readonly (HeatmapCell | null)[]): string | null {
   let first: string | null = null;
   for (const cell of week) {
@@ -124,7 +87,6 @@ function weekStartOf(week: readonly (HeatmapCell | null)[]): string | null {
   return first;
 }
 
-/** Cabeçalho de linha: `nov · 16/11` — o mês agrupa e a data identifica a semana. */
 function weekHeading(month: string, week: readonly (HeatmapCell | null)[]): string {
   const start = weekStartOf(week);
   if (start === null) return month;

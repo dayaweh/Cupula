@@ -1,30 +1,11 @@
 import { ValidationError } from './errors.ts';
 
-/**
- * Conversões entre data/hora de parede e instante UTC por fuso IANA (contrato da
- * fase 2, seções 2.2 e 6.2).
- *
- * - Evento com horário: instante UTC + fuso IANA do evento.
- * - Evento de dia inteiro: `AAAA-MM-DD` local; o instante é a meia-noite local
- *   (do dia e do dia seguinte ao fim, porque `end_date` é inclusivo).
- *
- * O caminho é o mesmo de `time.ts`: `Intl.DateTimeFormat`, sem dependência nova.
- * Regras de horário de verão exigidas pelo contrato:
- *
- * - hora que não existe (adiantamento): usa o primeiro instante válido depois do
- *   buraco;
- * - hora que existe duas vezes (atraso): usa a primeira ocorrência.
- */
-
 const DAY_MS = 24 * 60 * 60 * 1_000;
 const HOUR_MS = 60 * 60 * 1_000;
-/** Janela de busca de transição de fuso; cobre com folga qualquer DST. */
 const TRANSITION_WINDOW_MS = 36 * HOUR_MS;
 
-/** Fuso padrão do produto (`users.timezone` da fase 0). */
 export const DEFAULT_TIME_ZONE = 'America/Sao_Paulo';
 
-/** Formato aceito antes de consultar o `Intl` do processo (6.2). */
 const TIME_ZONE_PATTERN = /^[A-Za-z][A-Za-z0-9_+\-/]{1,63}$/;
 
 const WEEKDAY_NAMES = [
@@ -37,7 +18,6 @@ const WEEKDAY_NAMES = [
   'sábado',
 ] as const;
 
-/** Partes de um instante no relógio do fuso. `weekday` segue `Date#getUTCDay`. */
 export interface ZonedParts {
   readonly year: number;
   readonly month: number;
@@ -99,10 +79,6 @@ export function isSupportedTimeZone(name: string): boolean {
   }
 }
 
-/**
- * Valida o fuso na escrita. A mensagem é genérica de propósito: não ecoa o valor
- * recebido (6.2).
- */
 export function assertSupportedTimeZone(name: string): string {
   if (!isSupportedTimeZone(name)) {
     throw new ValidationError('Fuso inválido.');
@@ -110,10 +86,6 @@ export function assertSupportedTimeZone(name: string): string {
   return name;
 }
 
-/**
- * Fuso para leitura: banco restaurado de outra máquina pode ter um nome que o
- * processo atual não conhece. Cai para `fallback` em vez de derrubar a consulta.
- */
 export function resolveTimeZone(name: string, fallback: string = DEFAULT_TIME_ZONE): string {
   if (isSupportedTimeZone(name)) {
     return name;
@@ -129,7 +101,6 @@ function millisecondsOf(instant: number): number {
   return ((instant % 1_000) + 1_000) % 1_000;
 }
 
-/** Partes do relógio local do fuso no instante dado. */
 export function toZonedParts(instant: number, timeZone: string): ZonedParts {
   if (!Number.isFinite(instant)) {
     throw new ValidationError('Instante inválido.');
@@ -146,11 +117,6 @@ export function toZonedParts(instant: number, timeZone: string): ZonedParts {
   return { year, month, day, hour, minute, second, weekday };
 }
 
-/**
- * Relógio local do fuso expresso como se fosse UTC, em ms. É a unidade em que o
- * expansor de recorrência trabalha (hora de parede), preservando 9h às 9h mesmo
- * quando o deslocamento muda.
- */
 export function wallClockAt(instant: number, timeZone: string): number {
   const parts = toZonedParts(instant, timeZone);
   return (
@@ -159,15 +125,10 @@ export function wallClockAt(instant: number, timeZone: string): number {
   );
 }
 
-/** Diferença, em ms, entre o relógio local do fuso e o UTC naquele instante. */
 export function zoneOffsetMs(instant: number, timeZone: string): number {
   return wallClockAt(instant, timeZone) - instant;
 }
 
-/**
- * Primeiro instante em que o deslocamento muda perto de `wallSeconds`, ou nulo se
- * não houver transição por perto. Usado só para resolver hora inexistente.
- */
 function findTransition(wallSeconds: number, timeZone: string): number | null {
   let low = wallSeconds - TRANSITION_WINDOW_MS;
   let high = wallSeconds + TRANSITION_WINDOW_MS;
@@ -186,11 +147,6 @@ function findTransition(wallSeconds: number, timeZone: string): number | null {
   return high;
 }
 
-/**
- * Instante UTC correspondente a um relógio local (ms "como se UTC"). Resolve DST:
- * hora inexistente vai para o fim do buraco; hora ambígua usa a primeira
- * ocorrência (instante menor).
- */
 export function instantAtWallClock(wallClock: number, timeZone: string): number {
   if (!Number.isFinite(wallClock)) {
     throw new ValidationError('Data e hora inválidas.');
@@ -200,8 +156,6 @@ export function instantAtWallClock(wallClock: number, timeZone: string): number 
   const fraction = wallClock - whole;
   const seconds = Math.floor(whole / 1_000) * 1_000;
 
-  // Os deslocamentos em vigor perto do horário de parede dão os candidatos. Num
-  // atraso de DST há dois válidos; num adiantamento, nenhum.
   const offsets = new Set<number>();
   for (const probe of [seconds - TRANSITION_WINDOW_MS, seconds, seconds + TRANSITION_WINDOW_MS]) {
     offsets.add(zoneOffsetMs(probe, zone));
@@ -221,18 +175,15 @@ export function instantAtWallClock(wallClock: number, timeZone: string): number 
   if (transition !== null) {
     return transition + fraction;
   }
-  // Sem transição identificável (base tz exótica): usa o deslocamento posterior.
   const after = zoneOffsetMs(seconds + TRANSITION_WINDOW_MS, zone);
   return seconds - after + fraction;
 }
 
-/** Dia local `AAAA-MM-DD` de um instante. */
 export function formatDay(instant: number, timeZone: string): string {
   const parts = toZonedParts(instant, timeZone);
   return `${padded(parts.year, 4)}-${padded(parts.month)}-${padded(parts.day)}`;
 }
 
-/** Dia local de um relógio de parede (que já está expresso como se UTC). */
 export function wallClockDay(wallClock: number): string {
   const date = new Date(wallClock);
   return `${padded(date.getUTCFullYear(), 4)}-${padded(date.getUTCMonth() + 1)}-${padded(
@@ -240,7 +191,6 @@ export function wallClockDay(wallClock: number): string {
   )}`;
 }
 
-/** Valida `AAAA-MM-DD` real (recusa 2026-02-30, 13º mês, etc.). */
 export function parseDay(day: string): {
   readonly year: number;
   readonly month: number;
@@ -263,7 +213,6 @@ export function parseDay(day: string): {
   return { year, month, date };
 }
 
-/** Soma (ou subtrai) dias corridos a uma data local, sem passar por fuso. */
 export function addDays(day: string, days: number): string {
   const parsed = parseDay(day);
   if (!Number.isInteger(days)) {
@@ -275,7 +224,6 @@ export function addDays(day: string, days: number): string {
   )}`;
 }
 
-/** Diferença em dias corridos: `end - start`. */
 export function daysBetween(startDay: string, endDay: string): number {
   const start = parseDay(startDay);
   const end = parseDay(endDay);
@@ -284,19 +232,16 @@ export function daysBetween(startDay: string, endDay: string): number {
   return Math.round(diff / DAY_MS);
 }
 
-/** Dia da semana de uma data local (0 = domingo). */
 export function weekdayOfDay(day: string): number {
   const parsed = parseDay(day);
   return new Date(Date.UTC(parsed.year, parsed.month - 1, parsed.date)).getUTCDay();
 }
 
-/** Meia-noite local do dia, em UTC ms (primeiro instante válido se a meia-noite não existir). */
 export function dayStartMs(day: string, timeZone: string): number {
   const parsed = parseDay(day);
   return instantAtWallClock(Date.UTC(parsed.year, parsed.month - 1, parsed.date), timeZone);
 }
 
-/** Relógio de parede de uma data local + `HH:MM`. */
 export function dayTimeToWallClock(day: string, time: string): number {
   const parsed = parseDay(day);
   const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(time);
@@ -306,15 +251,10 @@ export function dayTimeToWallClock(day: string, time: string): number {
   return Date.UTC(parsed.year, parsed.month - 1, parsed.date, Number(match[1]), Number(match[2]));
 }
 
-/** Data local + `HH:MM` no fuso, em UTC ms. */
 export function zonedDateTimeToInstant(day: string, time: string, timeZone: string): number {
   return instantAtWallClock(dayTimeToWallClock(day, time), timeZone);
 }
 
-/**
- * Intervalo de um evento de dia inteiro (2.2): `start_date`/`end_date` são
- * inclusivos; `end_at` é a meia-noite local do dia seguinte ao `end_date`.
- */
 export function allDayRange(
   startDate: string,
   endDate: string,
@@ -329,7 +269,6 @@ export function allDayRange(
   };
 }
 
-/** Nome do dia da semana, para texto de interface. */
 export function weekdayName(weekday: number): string {
   return WEEKDAY_NAMES[((weekday % 7) + 7) % 7] ?? WEEKDAY_NAMES[0];
 }

@@ -23,15 +23,6 @@ import { registerSystemRoutes } from './system.ts';
 import { API, call, cleanup, PORT, readError, signedIn } from '../test-helpers.ts';
 import type { Harness, Signed } from '../test-helpers.ts';
 
-/**
- * Exportação Markdown por HTTP (contrato da fase 1, seções 2.14, 6.6 S9 e 9.3 C2).
- *
- * O `app.ts` ganha `registerPageExportRoutes` no fechamento da pista C; até lá o teste monta a
- * mesma pilha de `createApp` e registra a rota ao final. O título hostil é semeado pelo
- * domínio de propósito: a rota de criação de página (C1) recusa quebra de linha, e o que se
- * prova aqui é que o **download** não quebra o cabeçalho nem gera HTML.
- */
-
 const MISSING_ID = '01234567-89ab-7def-8123-456789abcdef';
 
 function createNotesApp(harness: Harness): App {
@@ -86,7 +77,6 @@ async function seeded(): Promise<Seeded> {
   };
 }
 
-/** Cabeçalhos que toda resposta de conteúdo do usuário carrega (S9). */
 function expectDownloadHeaders(response: Response): string {
   expect(response.headers.get('content-type')).toBe('text/markdown; charset=utf-8');
   expect(response.headers.get('x-content-type-options')).toBe('nosniff');

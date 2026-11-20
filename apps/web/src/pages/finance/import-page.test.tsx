@@ -9,15 +9,6 @@ import { describe, expect, it } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { FinanceImportPage } from './import-page.tsx';
 
-/*
- * Importação de extrato pela tela (contrato da fase 5, seções 2.9, 6.3, 7.1 e 7.3).
- *
- * Os três passos contra a fake-api: envio com formato pela extensão, mapeamento do CSV que
- * refaz a prévia, prévia com duplicados e erros, confirmação e desfazer do lote. A prévia
- * expirada volta ao envio com a conta escolhida; o arquivo grande é recusado antes de sair
- * da tela; e a tabela de 360 px é a mesma, com `data-label` em cada célula.
- */
-
 const CSV_WITH_HEADER = [
   'Data;Descrição;Valor',
   '05/11/2026;Padaria;-45,90',
@@ -96,14 +87,12 @@ describe('importação de extrato', () => {
       'aria-current',
       'step',
     );
-    // Sem mapeamento salvo, o formulário começa da proposta que o servidor guardou.
     expect(screen.getByText('Começou da proposta do servidor para este arquivo.')).toBeVisible();
     const previewCalls = () => api.callsTo('POST', '/finance/imports/preview');
     await waitFor(() => {
       expect(previewCalls()).toHaveLength(1);
     });
 
-    // Trocar as linhas de cabeçalho refaz a prévia com o mapeamento novo.
     fireEvent.change(screen.getByLabelText('Linhas de cabeçalho a pular'), {
       target: { value: '1' },
     });
@@ -132,7 +121,6 @@ describe('importação de extrato', () => {
     expect(screen.getByText('-R$ 45,90')).toBeVisible();
     expect(screen.getByText('-R$ 20,00')).toBeVisible();
 
-    // Marcar e desmarcar tudo, com a contagem e o botão acompanhando.
     await user.click(screen.getByRole('checkbox', { name: 'Desmarcar todas as linhas' }));
     expect(screen.getByText('0 de 2 linhas marcadas para importar.')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Importar 0 lançamentos' })).toBeDisabled();
@@ -166,8 +154,6 @@ describe('importação de extrato', () => {
     const user = userEvent.setup();
     const api = new FakeApi();
     const account = api.addFinanceAccount('Nubank', 'checking');
-    // O que está salvo na conta é diferente do que a prévia aplicou: a tela tem de seguir a
-    // resposta, não o campo da conta (item 1 da rodada 2).
     const onAccount: FinanceCsvMapping = {
       separator: ',',
       decimal: 'dot',
@@ -215,7 +201,6 @@ describe('importação de extrato', () => {
     expect(screen.getByLabelText('Formato da data')).toHaveValue('DD/MM/AAAA');
     expect(screen.getByLabelText('Linhas de cabeçalho a pular')).toHaveValue(1);
 
-    // A tela não manda o mapeamento salvo nem lê a conta para montar o formulário.
     const sent = api.callsTo('POST', '/finance/imports/preview')[0]?.form?.get('mapping');
     expect(sent).toBeNull();
     expect(api.callsTo('GET', `/finance/accounts/${account.id}`)).toHaveLength(0);
@@ -241,7 +226,6 @@ describe('importação de extrato', () => {
       'step',
     );
     expect(await screen.findByText('2 de 2 linhas marcadas para importar.')).toBeVisible();
-    // A descrição do arquivo chega na linha editável da prévia.
     expect(screen.getByLabelText('Descrição da linha 1')).toHaveValue('Padaria');
     expect(screen.getByLabelText('Descrição da linha 2')).toHaveValue('Salário');
 
@@ -264,7 +248,6 @@ describe('importação de extrato', () => {
     await user.click(screen.getByRole('button', { name: 'Enviar extrato' }));
     expect(await screen.findByRole('heading', { name: 'Prévia' })).toBeVisible();
 
-    // Sem categoria sugerida, a linha marcada já nasce barrada.
     expect(screen.getByLabelText('Categoria da linha 1')).toHaveValue('');
     expect(screen.getByText('Escolha a categoria da linha 1.')).toBeVisible();
     expect(screen.getByText('Escolha a categoria da linha 2.')).toBeVisible();
@@ -275,7 +258,6 @@ describe('importação de extrato', () => {
     expect(confirm).toBeDisabled();
     expect(api.callsTo('POST', '/finance/imports/commit')).toHaveLength(0);
 
-    // Escolher as duas categorias libera a confirmação, antes de qualquer requisição.
     await user.selectOptions(screen.getByLabelText('Categoria da linha 1'), food.id);
     await user.selectOptions(screen.getByLabelText('Categoria da linha 2'), salary.id);
     expect(screen.queryByText('Escolha a categoria da linha 1.')).toBeNull();
@@ -306,7 +288,6 @@ describe('importação de extrato', () => {
 
     const probable = await screen.findByRole('checkbox', { name: 'Importar a linha 1' });
     expect(probable).not.toBeChecked();
-    // Provável duplicado pode ser marcado; duplicado certo, não.
     expect(probable).toBeEnabled();
     expect(screen.getByText('1 de 2 linhas marcadas para importar.')).toBeVisible();
     expect(
@@ -347,7 +328,6 @@ describe('importação de extrato', () => {
       screen.getByText('Já importado nesta conta: o código do banco é o mesmo. Não entra de novo.'),
     ).toBeVisible();
 
-    // Desmarca a linha nova e marca tudo de novo: a travada continua fora.
     const fresh = screen.getByRole('checkbox', { name: 'Importar a linha 2' });
     expect(fresh).toBeChecked();
     await user.click(fresh);
@@ -461,20 +441,17 @@ describe('importação de extrato', () => {
     expect(first).not.toBeChecked();
     expect(screen.getByText('1 de 2 linhas marcadas para importar.')).toBeVisible();
 
-    // A etapa anterior abre pelo teclado, sem perder a conta e o arquivo.
     const back = within(stepper()).getByRole('button', { name: 'Envio' });
     back.focus();
     await user.keyboard('{Enter}');
     expect(await screen.findByRole('heading', { name: 'Envio' })).toHaveFocus();
 
-    // A tabela é a mesma em 360 px: cada célula tem o rótulo que vira cartão.
     await user.click(screen.getByRole('button', { name: 'Enviar extrato' }));
     await user.click(await screen.findByRole('button', { name: 'Continuar para a prévia' }));
     const table = await screen.findByRole('table', { name: 'Linhas do extrato para importar' });
     expect(table.className).toContain('max-sm:block');
     const firstCell = within(table).getAllByRole('cell')[0];
     expect(firstCell).toHaveAttribute('data-label', 'Importar');
-    // Os botões das etapas têm alvo de 44 px no celular (REV-5-25).
     for (const label of ['Envio', 'Prévia']) {
       expect(within(stepper()).getByRole('button', { name: label }).className).toContain(
         'max-sm:min-h-11',

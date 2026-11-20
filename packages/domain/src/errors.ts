@@ -1,15 +1,9 @@
 import type { ErrorCode } from '@cupula/contracts';
 
-/** Mensagem única para qualquer falha de senha: não revela o motivo. */
 export const AUTH_FAILED_MESSAGE = 'Não foi possível autenticar. Confira a senha e tente de novo.';
 
-/**
- * Base dos erros de domínio. A mensagem é escrita para o usuário e nunca contém
- * dado sensível; `code` é estável e vem da lista fechada de `@cupula/contracts`.
- */
 export abstract class DomainError extends Error {
   abstract readonly code: ErrorCode;
-  /** Dados extras seguros para a resposta da API. */
   readonly details: Readonly<Record<string, unknown>> | undefined;
 
   constructor(message: string, details?: Readonly<Record<string, unknown>>) {
@@ -41,7 +35,6 @@ export class ForbiddenError extends DomainError {
   }
 }
 
-/** A sessão existe, mas está bloqueada por inatividade ou a pedido. */
 export class LockedError extends DomainError {
   readonly code = 'locked';
   constructor(message = 'Sessão bloqueada. Digite a senha para continuar.') {
@@ -66,7 +59,6 @@ export class RateLimitedError extends DomainError {
   }
 }
 
-/** O banco está fechado: é preciso fazer login antes. */
 export class SealedError extends DomainError {
   readonly code = 'sealed';
   constructor(message = 'O cofre está fechado. Faça login para abrir.') {
@@ -74,7 +66,6 @@ export class SealedError extends DomainError {
   }
 }
 
-/** A operação não vale no estado atual do servidor (ex.: setup com cofre já criado). */
 export class InvalidStateError extends DomainError {
   readonly code = 'invalid_state';
 }
@@ -83,7 +74,6 @@ export class PayloadTooLargeError extends DomainError {
   readonly code = 'payload_too_large';
 }
 
-/** Dado gravado não confere com o esperado (blob adulterado, backup corrompido). */
 export class IntegrityError extends DomainError {
   readonly code = 'integrity_error';
 }
@@ -114,11 +104,6 @@ export function errorCodeOf(error: unknown): string | undefined {
 
 const MAX_SANITIZED_LENGTH = 200;
 
-/**
- * Texto seguro para `jobs.last_error` e para o log. Só a mensagem de erros de domínio
- * (escritas por nós) é aproveitada; de qualquer outro erro sai apenas o nome e o código,
- * porque a mensagem pode carregar caminho, SQL ou conteúdo do usuário.
- */
 export function sanitizeError(error: unknown): string {
   if (error instanceof DomainError) {
     return `${error.code}: ${error.message}`.slice(0, MAX_SANITIZED_LENGTH);

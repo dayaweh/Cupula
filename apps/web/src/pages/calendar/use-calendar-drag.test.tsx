@@ -12,14 +12,6 @@ import {
   type MoveResult,
 } from './use-calendar-drag.ts';
 
-/*
- * Arrastar e redimensionar na grade (contrato da fase 2, seções 2.8, 2.10, 7.6 e 7.7).
- *
- * O gesto do FullCalendar é do adaptador; o que este teste protege é a **política**: só
- * evento se move, um gesto por vez, série assume "só este" com aviso e desfazer, `409`
- * descarta o gesto e avisa, e o `aria-live` diz onde o evento ficou.
- */
-
 const SP = 'America/Sao_Paulo';
 const CALENDAR_ID = '0199c0de-0000-7000-8000-0000000000aa';
 
@@ -59,7 +51,6 @@ const task: AgendaOccurrence = {
   meta: { status: 'open' },
 };
 
-/** Gesto como o adaptador o entrega: referência, novo intervalo e o `revert` da grade. */
 function dragChange(
   occurrence: AgendaOccurrence,
   start: number,
@@ -137,15 +128,10 @@ function toasts(): HTMLElement {
 async function dragAndSettle(): Promise<void> {
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Arrastar' }));
-    // Um giro de microtask: a continuação do `onMove` (já resolvido) roda aqui dentro.
     await Promise.resolve();
   });
 }
 
-/**
- * Deixa virar commit um trabalho assíncrono já disparado por uma interação anterior (o
- * desfazer do aviso, por exemplo): ele também só atravessa microtasks.
- */
 async function flushUpdates(): Promise<void> {
   await act(async () => {
     await Promise.resolve();
@@ -180,7 +166,6 @@ describe('arrastar e redimensionar', () => {
     const onMove = vi.fn<MoveHandler>(() =>
       Promise.resolve<MoveResult>({ status: 'moved', scope: 'all' }),
     );
-    // Mesmo início, fim meia hora depois: foi a borda de baixo que andou.
     const { change } = dragChange(event, sp(15, 9), sp(15, 10, 30));
     renderProbe({ items: [event], change, onMove });
 

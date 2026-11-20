@@ -9,10 +9,6 @@ import {
 } from './map.ts';
 import type { LocalEventInput, MapRemoteResult, MappedRemote } from './map.ts';
 
-/**
- * Adaptador do evento (contrato da fase 3, 2.7, 6.3, S21, S29 e R10).
- */
-
 const NOW = Date.UTC(2026, 10, 16, 12, 0, 0);
 const ZONE = 'America/Sao_Paulo';
 const LISBON = 'Europe/Lisbon';

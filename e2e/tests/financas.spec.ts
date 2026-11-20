@@ -19,35 +19,6 @@ import {
   unique,
 } from './helpers.ts';
 
-/**
- * Fluxo do critério de pronto de Finanças (contrato da fase 5, seção 1 e 9.5/F2, achados do QA
- * da fase 5): criar as contas "Nubank" (corrente, saldo inicial R$ 2.000,00), "Carteira"
- * (dinheiro), "Poupança" e o cartão "Visa" (fecha dia 3, vence dia 10); lançar a despesa de
- * R$ 45,90 em "Alimentação › Mercado" com o cupom anexado; transferir R$ 100,00 e ver os dois
- * saldos mudarem; comprar R$ 600,00 em 3× no cartão e ver cada parcela na fatura certa, pagando
- * a primeira pela corrente; criar a recorrência "Aluguel, R$ 1.500,00, todo dia 5" e ver o
- * vencimento no calendário e o aviso no sino; confirmar um pagamento previsto e desfazer um
- * lançamento; definir o orçamento de R$ 800,00 em Alimentação com a barra e o alerta de 80 %;
- * criar a assinatura "Netflix" e ver o custo anual; criar a meta "Reserva de emergência
- * R$ 10.000" ligada à poupança e vê-la mudar com um depósito; importar um OFX e um CSV com os
- * duplicados detectados; exportar CSV; e ver os seis painéis.
- *
- * O que é pré-requisito de outra prova entra pela API (`ensureAccounts`); o que o teste precisa
- * provar — o diálogo de conta, o lançamento rápido pela tecla `N`, o anexo, a transferência, as
- * parcelas, o pagamento da fatura, a recorrência, o orçamento, a meta e a prévia da importação —
- * é feito na tela, com os mesmos controles que a pessoa usa. As conferências de saldo, estado
- * de fatura e duplicidade consultam a API porque são afirmações sobre o servidor (2.2, 2.4, 2.6
- * e 2.9).
- *
- * Datas relativas ao dia de hoje (`localDayInput`), como em `metas-habitos.spec.ts`: o servidor
- * decide o status do lançamento pelo dia local (2.3), então um dia fixo no passado mudaria o
- * resultado. O que depende de mês é calculado a partir de hoje (fatura do cartão, dia 5).
- *
- * Os fluxos rodam no projeto `mobile` (o último da configuração), como `calendario.spec.ts` e
- * `metas-habitos.spec.ts`: eles criam contas, lançamentos e metas, e as baselines visuais de
- * `90` a `95` não podem vê-los. Os dois tamanhos (360 e 1280) rodam aqui, com `test.use`.
- */
-
 type Viewport = 'desktop' | 'mobile';
 
 const FIXTURES = path.join(import.meta.dirname, 'fixtures');
@@ -59,16 +30,10 @@ const CARD_CLOSING_DAY = 3;
 const CARD_DUE_DAY = 10;
 const CARD_LIMIT = '5.000,00';
 
-/* ------------------------------------------------------------------------------------------------
- * Datas e dinheiro
- * ---------------------------------------------------------------------------------------------- */
-
-/** Mês (`AAAA-MM`) de um dia. */
 function monthOf(day: string): string {
   return day.slice(0, 7);
 }
 
-/** Soma meses a `AAAA-MM`, atravessando o ano. */
 function shiftMonth(month: string, delta: number): string {
   const index = Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1 + delta;
   const year = Math.floor(index / 12);
@@ -76,24 +41,20 @@ function shiftMonth(month: string, delta: number): string {
   return `${String(year).padStart(4, '0')}-${number}`;
 }
 
-/** Fatura de uma compra: até o dia do fechamento cai na fatura do mês, depois na seguinte (2.4). */
 function statementMonthFor(day: string, closingDay: number): string {
   const dayOfMonth = Number(day.slice(8, 10));
   return dayOfMonth <= closingDay ? monthOf(day) : shiftMonth(monthOf(day), 1);
 }
 
-/** O primeiro dia 5 que ainda não passou (`todo dia 5`, 2.5). */
 function nextFifth(day: string): string {
   const thisMonth = `${monthOf(day)}-05`;
   return thisMonth >= day ? thisMonth : `${shiftMonth(monthOf(day), 1)}-05`;
 }
 
-/** `05/12/2026`, como `formatDate` das telas. */
 function dayText(day: string): string {
   return `${day.slice(8, 10)}/${day.slice(5, 7)}/${day.slice(0, 4)}`;
 }
 
-/** `R$ 1.954,10`, como `formatCurrency` (centavos inteiros, espaço comum). */
 function brl(cents: number): string {
   const negative = cents < 0;
   const abs = Math.abs(cents);
@@ -101,15 +62,10 @@ function brl(cents: number): string {
   return `${negative ? '-' : ''}R$ ${whole},${String(abs % 100).padStart(2, '0')}`;
 }
 
-/** `1.954,10`, como o formulário digita reais. */
 function brlInput(cents: number): string {
   const whole = String(Math.trunc(cents / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
   return `${whole},${String(cents % 100).padStart(2, '0')}`;
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Leitura e semeadura pela API
- * ---------------------------------------------------------------------------------------------- */
 
 interface Accounts {
   readonly nubank: AccountRow;
@@ -172,14 +128,12 @@ async function accountBalance(page: Page, id: string): Promise<number> {
   return balance;
 }
 
-/** As quatro contas do critério, criadas pela tela na primeira prova e encontradas depois. */
 async function ensureAccounts(page: Page, viewport: Viewport): Promise<Accounts> {
   const today = localDayInput();
   const base = {
     openingDay: today,
     openingBalanceCents: 0,
   };
-  // Uma leitura só: a lista com as quatro contas é o que decide quais faltam criar.
   const rows = accountRows(await apiGet(page, '/api/v1/finance/accounts?archived=true'));
   return {
     nubank: await ensureAccount(page, rows, {
@@ -209,7 +163,6 @@ async function ensureAccounts(page: Page, viewport: Viewport): Promise<Accounts>
   };
 }
 
-/** Categoria mãe (e, quando pedida, a subcategoria) de um tipo. */
 async function categoryId(
   page: Page,
   kind: 'income' | 'expense',
@@ -239,17 +192,11 @@ async function categoryId(
   throw new Error(`Categoria "${parentName}" (${kind}) não encontrada.`);
 }
 
-/**
- * Janela larga para as leituras de conferência: a lista de lançamentos exige `from`/`to` (5), e
- * as provas espalham os lançamentos entre o passado (importação, junho de 2025) e o futuro
- * (previsto, dez dias à frente).
- */
 function wideWindow(): Record<string, string> {
   const today = localDayInput();
   return { from: addDays(today, -3_650), to: addDays(today, 365) };
 }
 
-/** Lançamentos de um filtro, conferidos em tempo de execução. */
 async function listTransactions(
   page: Page,
   query: Record<string, string>,
@@ -265,7 +212,6 @@ async function transactionByDescription(page: Page, description: string): Promis
   return found;
 }
 
-/** Meta pelo título (a lista inclui arquivadas, para o caso de execuções antigas). */
 async function goalIdByTitle(page: Page, title: string): Promise<string> {
   const body = await apiGet(page, '/api/v1/goals?archived=true');
   const items = body['items'];
@@ -277,7 +223,6 @@ async function goalIdByTitle(page: Page, title: string): Promise<string> {
   throw new Error(`A meta "${title}" não apareceu na lista.`);
 }
 
-/** Recorrência pelo título. */
 async function recurrenceIdByDescription(page: Page, description: string): Promise<string> {
   const body = await apiGet(page, '/api/v1/finance/recurrences');
   const items = body['items'];
@@ -289,10 +234,6 @@ async function recurrenceIdByDescription(page: Page, description: string): Promi
   throw new Error(`A recorrência "${description}" não apareceu na lista.`);
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Diálogos e telas (o que o teste precisa provar)
- * ---------------------------------------------------------------------------------------------- */
-
 interface AccountForm {
   readonly name: string;
   readonly kind: 'checking' | 'savings' | 'cash' | 'investment' | 'credit_card';
@@ -301,7 +242,6 @@ interface AccountForm {
   readonly limit?: string;
 }
 
-/** Cria uma conta pelo diálogo "Nova conta" da tela de contas. */
 async function createAccount(page: Page, form: AccountForm): Promise<void> {
   await page.getByRole('button', { name: 'Nova conta' }).click();
   const dialog = page.getByRole('dialog', { name: 'Nova conta' });
@@ -338,21 +278,16 @@ interface TransactionForm {
   readonly attachment?: string;
 }
 
-/** Abre o lançamento rápido com a tecla `N`, que é o caminho de teclado do contrato (7.2). */
 async function openQuickForm(page: Page): Promise<Locator> {
   await page.goto('/financas/lancamentos');
   await expect(page.getByRole('heading', { level: 1, name: 'Finanças' })).toBeVisible();
-  // A página de lançamentos é lazy: o cabeçalho é da casca e aparece antes do componente que
-  // registra o atalho. O botão "Novo lançamento" garante que a tela já montou de fato.
   await expect(page.getByRole('button', { name: 'Novo lançamento', exact: true })).toBeVisible();
-  // O atalho vive no documento e o foco está no corpo depois da navegação (7.2).
   await page.keyboard.press('n');
   const dialog = page.getByRole('dialog', { name: 'Novo lançamento' });
   await expect(dialog).toBeVisible();
   return dialog;
 }
 
-/** Preenche o lançamento rápido; o valor entra primeiro, como no contrato (7.2). */
 async function fillTransaction(editor: Locator, form: TransactionForm): Promise<void> {
   await editor.getByLabel('Valor', { exact: true }).fill(form.amount);
   if (form.kind !== undefined) {
@@ -379,8 +314,6 @@ async function fillTransaction(editor: Locator, form: TransactionForm): Promise<
   }
   if (form.attachment !== undefined) {
     const page = editor.page();
-    // O `input[type=file]` é `sr-only` e tem o mesmo nome acessível do botão: clicar pelo texto
-    // do botão evita a ambiguidade e abre o seletor do sistema (é o caminho da pessoa, 7.2).
     const [chooser] = await Promise.all([
       page.waitForEvent('filechooser'),
       editor.getByText('Escolher arquivos').click(),
@@ -390,18 +323,14 @@ async function fillTransaction(editor: Locator, form: TransactionForm): Promise<
   }
 }
 
-/** Salva e fecha o formulário (que fica aberto para o próximo, como o contrato pede). */
 async function saveTransaction(page: Page, editor: Locator): Promise<void> {
   await editor.getByLabel('Valor', { exact: true }).focus();
   await page.keyboard.press('Enter');
   await expect(page.getByText('Lançamento salvo').first()).toBeVisible();
-  // "Cancelar" só fecha: salvar mantém o formulário aberto para o próximo lançamento (7.2). O
-  // `Esc` não serve aqui porque o foco pode estar no aviso depois do salvamento.
   await editor.getByRole('button', { name: 'Cancelar' }).click();
   await expect(editor).toBeHidden();
 }
 
-/** A linha da lista de lançamentos com a descrição pedida. */
 function transactionCard(page: Page, description: string): Locator {
   return page
     .getByRole('list', { name: 'Lançamentos do filtro' })
@@ -410,14 +339,9 @@ function transactionCard(page: Page, description: string): Locator {
     .first();
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Fluxos
- * ---------------------------------------------------------------------------------------------- */
-
 function defineFlows(viewport: Viewport): void {
   test.describe('Finanças', () => {
     test.beforeEach(async ({ page }) => {
-      // O cofre já existe: o fixture de `page` o cria antes desta navegação (fixtures.ts).
       await signIn(page);
     });
 
@@ -429,8 +353,6 @@ function defineFlows(viewport: Viewport): void {
       const carteira = unique('Carteira', viewport);
       const poupanca = unique('Poupança', viewport);
       const visa = unique('Visa', viewport);
-      // A descrição é única por projeto: a rodada do computador roda depois da do celular e a
-      // busca por texto acharia a linha da outra rodada (que já tem anexo).
       const description = unique('Mercado', viewport);
 
       await page.goto('/financas/contas');
@@ -461,14 +383,12 @@ function defineFlows(viewport: Viewport): void {
         limit: CARD_LIMIT,
       });
 
-      // O cartão mostra o ciclo que o critério pede.
       const visaRow = page.getByRole('listitem').filter({ hasText: visa }).first();
       await expect(visaRow).toContainText('Fecha dia 3 · Vence dia 10');
       await expect(visaRow).toContainText(brl(500_000));
 
       const account = await accountByName(page, nubank);
       const editor = await openQuickForm(page);
-      // Teclado: o atalho `N` abriu o formulário e o foco já está no valor (7.2).
       await page.keyboard.type('45,90');
       await editor.getByLabel('Conta', { exact: true }).selectOption({ label: nubank });
       await editor
@@ -490,7 +410,6 @@ function defineFlows(viewport: Viewport): void {
       await expect(card).toContainText('Alimentação › Mercado');
       await expect(card.getByLabel(`Anexos de ${description}`)).toBeVisible();
 
-      // O anexo sobe depois de salvar (I7): o servidor conta a referência viva.
       await expect
         .poll(async () => (await transactionByDescription(page, description)).attachmentCount)
         .toBe(1);
@@ -522,7 +441,6 @@ function defineFlows(viewport: Viewport): void {
       await expect(card).toContainText('Transferência');
       await expect(card).toContainText(`para ${accounts.carteira.name}`);
 
-      // Uma linha só, com as duas pontas (2.3).
       await expect
         .poll(async () => accountBalance(page, accounts.nubank.id))
         .toBe(beforeFrom - 10_000);
@@ -575,7 +493,6 @@ function defineFlows(viewport: Viewport): void {
         expect(row.statementMonth).toBe(shiftMonth(firstMonth, index));
       }
 
-      // Cada parcela na fatura certa, pela tela do cartão (2.4).
       await page.goto(`/financas/contas/${accounts.visa.id}?mes=${firstMonth}`);
       await expect(page.getByText('1/3').first()).toBeVisible();
       await page.getByRole('button', { name: 'Próxima fatura' }).click();
@@ -583,7 +500,6 @@ function defineFlows(viewport: Viewport): void {
       await page.getByRole('button', { name: 'Próxima fatura' }).click();
       await expect(page.getByText('3/3').first()).toBeVisible();
 
-      // Pagar a fatura pela corrente é uma transferência para o cartão (2.4).
       await page.goto(`/financas/contas/${accounts.visa.id}?mes=${firstMonth}`);
       await page.getByRole('button', { name: 'Pagar fatura' }).click();
       const dialog = page.getByRole('dialog', { name: 'Pagar fatura' });
@@ -594,7 +510,6 @@ function defineFlows(viewport: Viewport): void {
       await dialog.getByRole('button', { name: 'Pagar', exact: true }).click();
 
       await expect(page.getByText('Fatura paga').first()).toBeVisible();
-      // QA-5-02: o diálogo fecha no sucesso e não fica apontando para a fatura seguinte.
       await expect(dialog).toBeHidden();
       await expect(page.getByText('Paga').first()).toBeVisible();
       await expect(page.getByText('Falta pagar R$ 0,00')).toBeVisible();
@@ -604,7 +519,6 @@ function defineFlows(viewport: Viewport): void {
     test('cria o aluguel recorrente, vê o vencimento no calendário e o aviso no sino', async ({
       page,
     }) => {
-      // O job de lembretes roda a cada minuto; a espera do sino precisa de folga (como em 08).
       test.setTimeout(150_000);
       const today = localDayInput();
       const occurrence = nextFifth(today);
@@ -635,32 +549,18 @@ function defineFlows(viewport: Viewport): void {
       await expect(item).toContainText(brl(150_000));
       await expect(item).toContainText(`Próxima em ${dayText(occurrence)}`);
 
-      // O vencimento aparece na Agenda (fonte "Finanças", I1 e decisão 15).
       await page.goto(`/calendario?view=agenda&data=${occurrence}`);
       await expect(page.getByRole('heading', { level: 1, name: 'Calendário' })).toBeVisible();
       const bill = page.getByRole('button', {
         name: new RegExp(`^dia inteiro, ${escapeRegExp(description)}, conta$`, 'u'),
       });
       await expect(bill).toBeVisible();
-      // O item leva à recorrência, onde o pagamento é conferido.
       await page.getByRole('button', { name: `Pagar ${description}` }).click();
       await expect(page).toHaveURL(/\/financas\/recorrencias\?recorrencia=/u);
       const edit = page.getByRole('dialog', { name: 'Editar recorrência' });
       await expect(edit).toBeVisible();
       await expect(edit.getByLabel('Avisar antes', { exact: true })).toHaveValue('2');
 
-      /*
-       * O aviso do sino nasce do horizonte de lembretes (I2), que roda de hora em hora e não
-       * tem rota: `GET /system/jobs` só lista o estado, nenhuma rota executa uma tarefa, e o
-       * e2e não pode esperar 1 h. O spec cria o lembrete que o horizonte criaria — mesmo título
-       * e vínculo com a recorrência — com o `dueAt` já vencido, e prova o caminho que ainda é
-       * real: o job `reminders.fire` (60 s) entrega a notificação no sino. O que fica de fora é
-       * o **cálculo** do horizonte (a data do aviso, 2 dias antes), que tem teste próprio em
-       * `reminder-horizon.test.ts`; a semeadura manual é a limitação registrada aqui. Para
-       * fechar essa lacuna no e2e seria preciso uma rota de teste no servidor (por exemplo
-       * `POST /api/v1/system/jobs/{kind}/run`, só com `CUPULA_E2E=1`, que roda
-       * `agenda.reminder_horizon` na hora) — o servidor não a tem, e esta tarefa não a cria.
-       */
       const recurrenceId = await recurrenceIdByDescription(page, description);
       await apiCreate(page, '/api/v1/reminders', {
         title: description,
@@ -693,13 +593,6 @@ function defineFlows(viewport: Viewport): void {
     });
 
     test('confirma um pagamento previsto e desfaz um lançamento', async ({ page }) => {
-      /*
-       * "Confirmar o pagamento" é o `POST /finance/transactions/:id/clear` sobre um previsto, o
-       * mesmo caminho que o "Pagar" da Agenda usa na ocorrência que o job materializa (2.5 e
-       * 4.7). O e2e não consegue disparar o job diário de materialização (o app não tem rota, e o
-       * cofre só o roda na abertura e a cada 24 h), então o previsto é criado pela tela com data
-       * futura — que é o status que o domínio dá a um lançamento agendado (2.3).
-       */
       const today = localDayInput();
       const accounts = await ensureAccounts(page, viewport);
       const day = addDays(today, 10);
@@ -715,7 +608,6 @@ function defineFlows(viewport: Viewport): void {
       });
       await saveTransaction(page, editor);
 
-      // Data futura nasce prevista (2.3); o filtro do endereço mostra só o dia dela.
       await page.goto(`/financas/lancamentos?from=${day}&to=${day}`);
       const card = transactionCard(page, description);
       await expect(card).toContainText('Previsto');
@@ -724,9 +616,6 @@ function defineFlows(viewport: Viewport): void {
       await expect(card).not.toContainText('Previsto');
       expect((await transactionByDescription(page, description)).status).toBe('cleared');
 
-      // Desfazer a exclusão pelo aviso (QA-5-01, I8). O botão "Desfazer" é procurado dentro do
-      // aviso "Lançamento apagado": o toast de "Lançamento confirmado" de pouco antes ainda
-      // pode estar na tela, e o texto do botão é o mesmo nos dois.
       await card.getByRole('button', { name: `Apagar ${description}` }).click();
       const confirm = page.getByRole('alertdialog', { name: 'Apagar o lançamento?' });
       await confirm.getByRole('button', { name: 'Apagar lançamento' }).click();
@@ -746,14 +635,11 @@ function defineFlows(viewport: Viewport): void {
       const accounts = await ensureAccounts(page, viewport);
       const foodId = await categoryId(page, 'expense', 'Alimentação');
 
-      // Padrão de R$ 800,00 valendo para todo mês a partir do mês corrente (2.6).
       await apiPut(page, `/api/v1/finance/budgets/default/${foodId}`, {
         amountCents: 80_000,
         startMonth: month,
       });
 
-      // O que já foi gasto no mês é global (o outro tamanho de tela também lança): completa o
-      // total até 80 % exatos quando ainda não chegou lá.
       const budget = await apiGet(page, `/api/v1/finance/budgets/${month}`);
       const budgetItems = budget['items'];
       if (!isList(budgetItems)) throw new Error('GET /finance/budgets sem lista de itens.');
@@ -794,7 +680,6 @@ function defineFlows(viewport: Viewport): void {
       );
       await expect(row).toContainText('% do orçamento');
 
-      // O alerta de 80 % nasce na escrita do lançamento (I10) e fica no sino.
       const notices = await listNotifications(page, 100);
       expect(notices.map((notice) => notice.title)).toContain('Orçamento de Alimentação: 80%');
     });
@@ -858,9 +743,6 @@ function defineFlows(viewport: Viewport): void {
       await page.goto(`/metas/metas/${goalId}`);
       await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
       await expect(page.getByText('Contas da meta')).toBeVisible();
-      // A página tem dois progressos com o mesmo rótulo (o anel e a barra fina). O texto exato
-      // do percentual evita casar com "100%", "50%" ou "70%" de outros pontos da página — o
-      // mesmo vale para "5%" e "75%", "25%" —, e o `aria-valuetext` da barra confirma o valor.
       const bar = page
         .getByRole('progressbar', { name: `Progresso de ${title}` })
         .and(page.locator('[aria-valuetext]'));
@@ -868,7 +750,6 @@ function defineFlows(viewport: Viewport): void {
       await expect(bar).toHaveAttribute('aria-valuetext', '0%');
       await expect(page.getByText(brl(0) + ' de ' + brl(1_000_000))).toBeVisible();
 
-      // O depósito na poupança muda a meta sem tocar nela (I3).
       const editor = await openQuickForm(page);
       await fillTransaction(editor, {
         kind: 'transfer',
@@ -893,7 +774,6 @@ function defineFlows(viewport: Viewport): void {
       await page.goto('/financas/importar');
       await expect(page.getByRole('heading', { level: 1, name: 'Finanças' })).toBeVisible();
 
-      /** Envio do arquivo até a prévia (o mapeamento do CSV pede um passo a mais). */
       const upload = async (file: string, format: 'ofx' | 'csv'): Promise<void> => {
         await page.getByLabel('Conta do extrato').selectOption({ label: accounts.nubank.name });
         await page.getByLabel('Formato do arquivo').selectOption(format);
@@ -912,7 +792,6 @@ function defineFlows(viewport: Viewport): void {
         await expect(page.getByRole('heading', { name: 'Prévia', exact: true })).toBeVisible();
       };
 
-      /** Escolhe a categoria de todas as linhas marcadas (o servidor exige uma). */
       const chooseCategories = async (): Promise<void> => {
         const selects = page.getByLabel(/^Categoria da linha \d+$/u);
         const count = await selects.count();
@@ -920,13 +799,10 @@ function defineFlows(viewport: Viewport): void {
         for (let index = 0; index < count; index += 1) {
           const select = selects.nth(index);
           if (!(await select.isEnabled())) continue;
-          // A primeira opção depois do "Sem categoria" é uma categoria do tipo da linha (o
-          // seletor só lista receita para receita e despesa para despesa, 2.9).
           await select.selectOption({ index: 1 });
         }
       };
 
-      // OFX: duas linhas novas, categorias escolhidas e confirmação.
       await upload(OFX_FIXTURE, 'ofx');
       await chooseCategories();
       await page.getByRole('button', { name: 'Importar 2 lançamentos' }).click();
@@ -934,18 +810,13 @@ function defineFlows(viewport: Viewport): void {
       await expect(
         page.getByText('2 lançamentos importados de extrato-financas.ofx.'),
       ).toBeVisible();
-      // O resultado não oferece "importar outro" antes de desfazer; recarregar volta ao envio e
-      // é o caminho de quem quer importar um segundo arquivo.
       await page.goto('/financas/importar');
 
-      // De novo: o FITID já importado trava as linhas e nada entra (2.9).
       await upload(OFX_FIXTURE, 'ofx');
       await expect(page.getByText('Já importado', { exact: true })).toHaveCount(2);
       await expect(page.getByRole('button', { name: 'Importar 0 lançamentos' })).toBeDisabled();
       await page.goto('/financas/importar');
 
-      // CSV: mapeamento detectado e uma importação; depois o mesmo dia, valor e descrição
-      // aparecem como provável duplicado, desmarcados.
       await upload(CSV_FIXTURE, 'csv');
       await chooseCategories();
       await page.getByRole('button', { name: 'Importar 2 lançamentos' }).click();
@@ -960,7 +831,6 @@ function defineFlows(viewport: Viewport): void {
       await expect(page.getByText('2 linhas duplicadas ficaram de fora.')).toBeVisible();
       await expect(page.getByRole('button', { name: 'Importar 0 lançamentos' })).toBeDisabled();
 
-      // Exportar CSV: o arquivo é do servidor, com BOM, ponto e vírgula e vírgula decimal.
       const filters = page.getByRole('group', { name: 'Filtros da exportação' });
       await filters.getByLabel('De').fill('2025-06-01');
       await filters.getByLabel('Até').fill('2025-06-30');
@@ -995,12 +865,10 @@ function defineFlows(viewport: Viewport): void {
         await expect(panel.getByRole('button', { name: 'Ver como tabela' })).toBeVisible();
       }
 
-      // Cada painel tem a tabela equivalente (7.2); a de categorias é a que está desenhada.
       const categories = page.getByRole('region', { name: 'Gastos por categoria', exact: true });
       await categories.getByRole('button', { name: 'Ver como tabela' }).click();
       await expect(categories.getByRole('table').first()).toBeVisible();
       await categories.getByRole('button', { name: 'Ver como gráfico' }).click();
-      // A tabela equivalente do gráfico sai; a de subcategorias, que é da tela, fica.
       await expect(categories.getByRole('table')).toHaveCount(1);
 
       expect(pageHealth.cspViolations, 'violação de CSP em Relatórios').toEqual([]);
@@ -1009,8 +877,6 @@ function defineFlows(viewport: Viewport): void {
   });
 }
 
-// O projeto `mobile` é o último da configuração: os fluxos rodam nele para não mexer no cofre
-// que as capturas visuais veem (as baselines de `90` a `95` são do projeto `desktop`).
 test.beforeEach(({}, testInfo) => {
   test.skip(
     testInfo.project.name !== 'mobile',

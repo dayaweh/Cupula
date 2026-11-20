@@ -6,15 +6,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { GoogleCard, GoogleDisconnectNotice, type GoogleCardProps } from './google-card.tsx';
 
-/*
- * Cartão do Google nas Configurações (contrato da fase 3, seções 2.11, 7.3 e 7.5).
- *
- * Cobre os sete estados da 7.3, o diálogo da decisão 12 (manter por padrão, apagar como
- * segunda opção explícita, com a contagem de calendários), o `aria-live` do status, a
- * tradução dos códigos fechados e as garantias de S28/S29: nada de token, nada de HTML do
- * Google e nenhum endereço do Google vindo de texto remoto.
- */
-
 const NOW = Date.UTC(2026, 10, 16, 12, 0);
 
 function status(overrides: Partial<GoogleStatus> = {}): GoogleStatus {
@@ -75,10 +66,6 @@ function props(overrides: Partial<GoogleCardProps> = {}): GoogleCardProps {
   };
 }
 
-/**
- * O cartão conectado usa os hooks do React Query (conflitos da 2.6 desde o REV-3-10), então o
- * render de teste precisa de um provider e de um `fetch` falso — como no app de verdade.
- */
 function renderCard(overrides: Partial<GoogleCardProps> = {}, api = new FakeApi()) {
   api.install();
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -108,8 +95,6 @@ describe('cartão do Google: estados da 7.3', () => {
 
     expect(screen.getByText(/GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET/)).toBeInTheDocument();
     expect(screen.getByText('README.md')).toBeInTheDocument();
-    // REV-3-18 foi encerrado pelo dono do produto: o app não serve o README.md, então o
-    // cartão nomeia o arquivo sem link. A 7.3 fica atendida pelo texto, não por um `<a>`.
     expect(screen.queryByRole('link', { name: /README/ })).toBeNull();
     const button = screen.getByRole('button', { name: 'Conectar Google' });
     expect(button).toBeDisabled();
@@ -153,7 +138,6 @@ describe('cartão do Google: estados da 7.3', () => {
       'polite',
     );
 
-    // S28: nada de endereço do Google, nada de token.
     const text = document.body.textContent;
     expect(text).not.toContain('googleapis.com');
     expect(text).not.toContain('accounts.google.com');
@@ -300,7 +284,6 @@ describe('cartão do Google: conflitos resolvidos (2.6 e REV-3-10)', () => {
   it('conta os das últimas 24 h e lista título, vencedor e quando', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    // O fake nasce em 13/11; a contagem é relativa ao relógio real do navegador.
     api.now = Date.now() - 60_000;
     const calendar = api.addCalendar('Pessoal');
     const event = api.addEvent({

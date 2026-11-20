@@ -1,7 +1,3 @@
-/**
- * Detalhe do projeto em 1280 no tema escuro, depois de a tela carregar (a captura do fluxo
- * principal pegou o esqueleto de carregamento).
- */
 import { expect } from '@playwright/test';
 import { apiExpect, capture, ensureVault } from './common.mjs';
 

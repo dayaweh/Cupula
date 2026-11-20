@@ -15,18 +15,6 @@ import { ctxOf } from '../env.ts';
 import type { App, RouteDeps } from '../env.ts';
 import { errorResponse, jsonBody, jsonContent, OK } from '../http.ts';
 
-/**
- * Banco de dados do bloco (contrato da fase 1, seções 2.3, 4.5, 5.3 e 9.3 C2).
- *
- * Campos e linhas vivem em tabelas próprias, ligados por `(page_id, block_id)`; o documento
- * guarda só a configuração de exibição (2.3) e editar célula não regrava a nota. O
- * `blockId` precisa existir no documento como `databaseBlock`: bloco inexistente dá `404`,
- * bloco de outro tipo dá `400` (decisão da B4, seção 4.5).
- *
- * A escrita passa pelo `NoteDatabasesService`, que usa `core.transaction` — nada desta área
- * entra no `activity_log` (2.8).
- */
-
 const tags = ['pages'];
 
 const fieldListRoute = createRoute({

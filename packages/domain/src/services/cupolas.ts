@@ -34,24 +34,6 @@ import { toJsonObject } from '../registry.ts';
 import type { UndoHandler } from '../registry.ts';
 import { createRemindersService } from './reminders.ts';
 
-/**
- * `CupolasService` (contrato da fase 6, seções 2.1, 2.4, 4.2 e 6.2).
- *
- * A cúpula é o espaço com dono e membros onde moram os projetos. O dono é `cupolas.user_id`,
- * mas **quem manda é o papel** em `cupola_members`, inclusive para o dono: a cúpula pessoal
- * nasce com uma linha `owner` e é recriada por `ensurePersonal` quando a base restaurada vem
- * sem ela. Toda leitura começa em `requireCupola`, que devolve 404 para não-membro (nunca
- * 403, para não confirmar a existência) e só depois pergunta o papel.
- *
- * `removeMember` é a escrita de consequência coletiva desta pista: as tarefas que o removido
- * criou nos projetos da cúpula voltam para "Avulsas", as áreas dele somem e a **nota fica na
- * cúpula** — o removido perde o acesso, os demais seguem lendo o conteúdo. O retrato do
- * desfazer guarda a linha do membro, o vínculo de cada tarefa e as áreas, no molde de
- * `life_area_delete`.
- *
- * Nenhum nome de cúpula ou de membro vai para log.
- */
-
 const MISSING_MESSAGE = 'Cúpula não encontrada.';
 const CONFLICT_MESSAGE = 'A cúpula mudou em outra aba. Recarregue antes de salvar.';
 const TOO_MANY_MESSAGE = `Você já tem ${String(LIMITS.cupolas)} cúpulas.`;
@@ -68,24 +50,16 @@ const HAS_PROJECTS_MESSAGE =
 const NAME_MESSAGE = 'Nome da cúpula inválido.';
 const INVALID_SNAPSHOT_MESSAGE = 'Retrato da remoção de membro inválido.';
 
-/* ------------------------------------------------------------------------------------------------
- * Remover membro: retrato e desfazer (2.4 e 3.4)
- * ---------------------------------------------------------------------------------------------- */
-
 interface MemberRemoveSnapshot {
-  /** Linha de `cupola_members` inteira: o papel, a revisão e o `deleted_at` de cada estado. */
   readonly membership: JsonObject;
-  /** Vínculo das tarefas que o removido criou nos projetos da cúpula, na ordem do id. */
   readonly tasks: readonly {
     readonly id: string;
     readonly projectId: string;
     readonly milestoneId: string | null;
   }[];
-  /** Áreas do removido nesses projetos, **inclusive excluídas**, como em `life_area_delete`. */
   readonly areas: readonly JsonObject[];
 }
 
-/** Projetos da cúpula **inclusive excluídos**: a nota e tarefas soltas não podem escapar. */
 function cupolaProjectIds(db: CupulaDatabase, cupolaId: string): string[] {
   return db
     .select({ id: projects.id })
@@ -196,11 +170,6 @@ function readMemberRemoveSnapshot(snapshot: JsonObject): MemberRemoveSnapshot {
   return { membership: row, tasks: taskLinks, areas };
 }
 
-/**
- * Restaura o estado do retrato **anterior** à remoção: o membro volta (papel e revisão
- * originais), as tarefas voltam ao projeto e ao marco e as áreas são religadas. A nota nunca
- * é tocada — ela não sai da cúpula (2.4).
- */
 function restoreMemberRemove(
   db: CupulaDatabase,
   snapshot: MemberRemoveSnapshot,
@@ -242,11 +211,9 @@ function restoreMemberRemove(
   }
 }
 
-/** Desfazer da remoção de membro: devolve tarefas, áreas e acesso (2.4 e 6.7). */
 const cupolaMemberRemoveUndo: UndoHandler = {
   type: CUPOLA_MEMBER_REMOVE_TYPE,
   snapshot(db, _userId, entityId) {
-    // `user_id` da linha é o membro, não o dono que age: o retrato lê pelo id do vínculo.
     return memberRemoveSnapshot(db, entityId);
   },
   restore(db, _userId, _entityId, snapshot, now) {
@@ -254,11 +221,6 @@ const cupolaMemberRemoveUndo: UndoHandler = {
   },
 };
 
-/* ------------------------------------------------------------------------------------------------
- * Leitura (2.1, 6.2)
- * ---------------------------------------------------------------------------------------------- */
-
-/** Linha do membro vivo, ou nulo. `cupola_members.user_id` é o **membro**, não o dono. */
 function findMembership(
   db: CupulaDatabase,
   cupolaId: string,
@@ -313,19 +275,13 @@ function toSummary(db: CupulaDatabase, row: CupolaRow, role: CupolaRole): Cupola
 }
 
 export interface CupolasService {
-  /** Cria a cúpula pessoal se ela não existir e devolve sempre a mesma (2.1). */
   ensurePersonal(ctx: Ctx): CupolaSummary;
-  /** `GET /cupolas`: só as cúpulas de que a pessoa participa. */
   list(ctx: Ctx): CupolaList;
-  /** `GET /cupolas/:id`: 404 para não-membro, qualquer papel lê (6.2). */
   get(ctx: Ctx, id: string): CupolaSummary;
   create(ctx: Ctx, input: CupolaCreateInput): CupolaSummary;
-  /** `PATCH /cupolas/:id`: só o dono renomeia (5.1). */
   rename(ctx: Ctx, id: string, baseRevision: number, name: string): CupolaSummary;
-  /** `DELETE /cupolas/:id`: dono; recusa a pessoal e a cúpula com projeto vivo (2.1). */
   remove(ctx: Ctx, id: string): void;
   members(ctx: Ctx, id: string): CupolaMemberList;
-  /** `PATCH /cupolas/:id/members/:userId`: dono, e o dono nunca é rebaixado (6.7). */
   setRole(
     ctx: Ctx,
     id: string,
@@ -333,9 +289,7 @@ export interface CupolasService {
     role: CupolaRole,
     baseRevision: number,
   ): CupolaMember;
-  /** `DELETE /cupolas/:id/members/:userId`: dono; nunca o dono da cúpula (2.4). */
   removeMember(ctx: Ctx, id: string, userId: string): void;
-  /** Só domínio e teste: não há rota de convite nesta fase (2.1). */
   addMember(ctx: Ctx, cupolaId: string, userId: string, role: CupolaRole): CupolaMember;
 }
 
@@ -347,7 +301,6 @@ export function createCupolasService(core: Core): CupolasService {
     core.registry.registerUndoHandler(cupolaMemberRemoveUndo);
   }
 
-  /** Cúpula viva e papel de quem pediu; 404 quando não é membro, escondendo a existência (6.2). */
   function requireCupola(ctx: Ctx, id: string): { row: CupolaRow; role: CupolaRole } {
     const row = db
       .select()
@@ -358,8 +311,6 @@ export function createCupolasService(core: Core): CupolasService {
       throw new NotFoundError(MISSING_MESSAGE);
     }
     const membership = findMembership(db, id, ctx.userId);
-    // A cúpula pessoal do dono é sempre `owner`, mesmo que a linha do membro se perca numa
-    // restauração (2.1 e 6.2).
     const role =
       membership?.role ?? (row.isPersonal && row.userId === ctx.userId ? 'owner' : undefined);
     if (role === undefined) {
@@ -376,10 +327,6 @@ export function createCupolasService(core: Core): CupolasService {
     return trimmed;
   }
 
-  /**
-   * Cúpula nova com a linha `owner` do dono e os seis status padrão da 2.3, na mesma
-   * transação. A pessoal usa `seedPersonalCupola`, do banco; as demais passam por aqui.
-   */
   function insertCupola(options: {
     id: string;
     userId: string;
@@ -446,21 +393,11 @@ export function createCupolasService(core: Core): CupolasService {
     };
   }
 
-  /**
-   * Retrato explícito da linha de membro: o registro genérico filtra por `user_id`, e aqui o
-   * `user_id` é o **membro**, não o dono que edita. Serve ao histórico (mostra o antes e o
-   * depois); o desfazer da remoção tem manipulador próprio (`cupola_member_remove`).
-   */
   function memberSnapshot(membershipId: string): JsonObject | null {
     const row = db.select().from(cupolaMembers).where(eq(cupolaMembers.id, membershipId)).get();
     return row === undefined ? null : toJsonObject(row);
   }
 
-  /**
-   * Escrita de membro com retrato explícito e sem desfazer genérico: a linha pertence ao
-   * membro, então `registry.snapshot` (que filtra o ator) não a alcança. O desfazer da
-   * remoção, que devolve acesso, tarefas e áreas, tem manipulador próprio (2.4).
-   */
   function raiseMemberActivity(
     ctx: Ctx,
     membershipId: string,
@@ -485,14 +422,11 @@ export function createCupolasService(core: Core): CupolasService {
 
   return {
     ensurePersonal(ctx) {
-      // A semente mora no banco (`seedPersonalCupola`), a mesma da migração e do `setup`.
-      // Idempotente por índice único e por leitura prévia; não grava atividade (é sistema).
       const id = seedPersonalCupola(core.handle, { userId: ctx.userId, now: ctx.now() });
       return detailOf(ctx, id);
     },
 
     list(ctx) {
-      // O vínculo é a linha de membro; a cúpula pessoal vem primeiro, como na tela.
       const rows = db
         .select({ cupola: cupolas, role: cupolaMembers.role })
         .from(cupolas)
@@ -578,8 +512,6 @@ export function createCupolasService(core: Core): CupolasService {
         },
         () => {
           const now = ctx.now();
-          // Membros e status vão junto, na mesma transação (2.1); a nota e os projetos vivos
-          // não existem aqui, porque cúpula com projeto é recusada acima.
           db.update(cupolaMembers)
             .set(softDelete(now))
             .where(and(eq(cupolaMembers.cupolaId, id), isNull(cupolaMembers.deletedAt)))
@@ -622,7 +554,6 @@ export function createCupolasService(core: Core): CupolasService {
       if (membership === undefined) {
         throw new NotFoundError('Membro não encontrado.');
       }
-      // O dono não é rebaixado e ninguém vira segundo dono: a cúpula tem um dono só (6.7).
       if (userId === row.userId || membership.role === 'owner') {
         throw new ConflictError(OWNER_DEMOTE_MESSAGE);
       }
@@ -640,8 +571,6 @@ export function createCupolasService(core: Core): CupolasService {
           entityId: membership.id,
           summary: 'Papel alterado',
           snapshot: () => memberSnapshot(membership.id),
-          // O registro genérico filtra por `user_id` do ator; a linha é do membro. O papel
-          // volta inteiro pelo desfazer da remoção, que tem manipulador próprio.
           undoable: false,
         },
         () => {
@@ -679,8 +608,6 @@ export function createCupolasService(core: Core): CupolasService {
         () => {
           const now = ctx.now();
           const projectIds = cupolaProjectIds(db, id);
-          // O sino do removido não continua com o nome de projeto ou marco de uma cúpula que
-          // ele deixou (I5 e SEG-6-06).
           for (const projectId of projectIds) {
             reminders.clearPendingForUserItem(userId, 'project', projectId);
           }
@@ -694,8 +621,6 @@ export function createCupolasService(core: Core): CupolasService {
               reminders.clearPendingForUserItem(userId, 'project_milestone', milestone.id);
             }
           }
-          // Tarefas do removido nos projetos da cúpula voltam para "Avulsas": projeto e marco
-          // nulos, sem apagar a tarefa nem mexer em subtarefas (2.4).
           if (projectIds.length > 0) {
             db.update(tasks)
               .set({
@@ -712,7 +637,6 @@ export function createCupolasService(core: Core): CupolasService {
                 ),
               )
               .run();
-            // As áreas dele somem; as dos outros membros não mudam (2.2 e 6.3).
             db.update(projectMemberAreas)
               .set(softDelete(now))
               .where(
@@ -723,7 +647,6 @@ export function createCupolasService(core: Core): CupolasService {
               )
               .run();
           }
-          // A nota fica na cúpula: nenhuma linha de `pages` ou de `projects` é tocada aqui.
           db.update(cupolaMembers)
             .set(softDelete(now))
             .where(eq(cupolaMembers.id, membership.id))

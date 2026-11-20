@@ -9,16 +9,6 @@ import { useFinanceCategories, useFinanceTransactions } from '../../api/finance-
 import { LoadError, LoadingRows } from '../query-state.tsx';
 import { dayInstant, lastDayOfMonth, monthOf, shiftMonth, useTodayKey } from './finance-format.ts';
 
-/**
- * Extrato da conta (contrato da fase 5, seções 2.2 e 7.1).
- *
- * A lista vem paginada por cursor do hook de lançamentos, filtrada por `accountId`; o saldo
- * da tela é o que o servidor calculou (`balanceCents`), nunca uma soma feita aqui. Cada linha
- * diz o tipo por texto e o valor leva sinal (receita soma, despesa sai), além da cor do token:
- * previsto aparece marcado e não entra no saldo. Transferência é uma linha só, com a conta de
- * destino escrita quando ela existe na lista carregada.
- */
-
 const KIND_KEY = {
   income: 'finance.accountDetail.kinds.income',
   expense: 'finance.accountDetail.kinds.expense',
@@ -59,7 +49,6 @@ const AMOUNT_TONE = {
 
 export interface AccountStatementListProps {
   readonly account: FinanceAccount;
-  /** Contas vivas, para escrever o destino da transferência. */
   readonly accounts: readonly FinanceAccount[];
 }
 

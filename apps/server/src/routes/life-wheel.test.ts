@@ -13,15 +13,6 @@ import {
   text,
 } from '../test-helpers.ts';
 
-/**
- * Testes HTTP da Roda da Vida (contrato da fase 4, seções 4.4, 5.3 e 6).
- *
- * Cobre o que só a rota prova: a leitura por intervalo (incluindo os meses sem avaliação),
- * a substituição do mês inteiro, a nota de texto guardada literalmente, a recusa de mês
- * futuro e de intervalo acima de 24 meses, a área de outro usuário (404) e a ausência de
- * sessão ou de CSRF.
- */
-
 afterEach(cleanup);
 
 const TIME_ZONE = 'America/Sao_Paulo';
@@ -30,7 +21,6 @@ function today(): string {
   return formatDay(Date.now(), TIME_ZONE);
 }
 
-/** `AAAA-MM` deslocado `offset` meses do mês corrente. */
 function monthFromToday(offset: number): string {
   const current = today();
   const index = Number(current.slice(0, 4)) * 12 + Number(current.slice(5, 7)) - 1 + offset;
@@ -50,7 +40,6 @@ function listOf(value: unknown): Record<string, unknown>[] {
   return Array.isArray(value) ? value.map(record) : [];
 }
 
-/** Área da vida de outro usuário: id válido que não existe nesta conta. */
 async function foreignArea(): Promise<string> {
   const other = createHarness();
   const grant = await other.vault.setup(PASSWORD);
@@ -123,7 +112,6 @@ describe('roda da vida: leitura e escrita do mês', () => {
     expect(readBack).toHaveLength(1);
     expect(listOf(readBack[0]?.scores)).toHaveLength(2);
 
-    // A escrita substitui o mês inteiro: o que não veio na lista sai (4.4).
     const replaced = await readJson(
       await call(signed.app, `${API}/life-wheel/${current}`, {
         method: 'PUT',
@@ -184,7 +172,6 @@ describe('roda da vida: validação e referência alheia (6.1, 6.3 e 6.6)', () =
     });
     expect(impossible.status).toBe(400);
 
-    // O mês também é conferido na leitura.
     expect(
       (
         await call(signed.app, `${API}/life-wheel?from=2026-13&to=2026-12`, {

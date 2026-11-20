@@ -16,16 +16,6 @@ import {
   type RowChoice,
 } from './import-model.tsx';
 
-/**
- * Passo 3 — prévia e confirmação (contrato da fase 5, seções 2.9 e 7.3).
- *
- * A tabela traz linha, data, descrição (editável), valor e situação da duplicidade. "Já
- * importado" vem desmarcado e travado, com a explicação ao lado; "provável duplicado" vem
- * desmarcado e pode ser marcado; linha com erro também fica travada e mostra só o número e o
- * motivo — nunca o conteúdo do arquivo (6.3). A categoria sugerida vem escolhida e pode ser
- * trocada. Em 360 px a tabela vira cartões, com o mesmo conteúdo e os mesmos controles.
- */
-
 export interface ImportPreviewStepProps {
   preview: FinanceImportPreview;
   choices: Readonly<Record<number, RowChoice>>;
@@ -75,11 +65,6 @@ export function ImportPreviewStep({
   const selected = selectable.filter((row) => choices[row.line]?.include === true);
   const allSelected = selectable.length > 0 && selected.length === selectable.length;
   const someSelected = selected.length > 0 && !allSelected;
-  /*
-   * Categoria é obrigatória no servidor para toda linha importada. A prévia valida antes de
-   * enviar (QA-5-09): a linha marcada sem categoria ganha a mensagem ao lado e o botão de
-   * confirmar fica desabilitado, em vez de a chamada voltar `400`.
-   */
   const missingCategory = selected.filter(
     (row) => (choices[row.line]?.categoryId ?? '').length === 0,
   );

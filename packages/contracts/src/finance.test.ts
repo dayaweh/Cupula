@@ -80,10 +80,6 @@ const ID = '01938f3e-7b2a-7c41-9d3e-5a1b2c3d4e5f';
 const OTHER_ID = '01938f3e-7b2a-7c41-9d3e-5a1b2c3d4e60';
 const THIRD_ID = '01938f3e-7b2a-7c41-9d3e-5a1b2c3d4e61';
 
-// ---------------------------------------------------------------------------------------
-// Fixtures de saída
-// ---------------------------------------------------------------------------------------
-
 const account = {
   id: ID,
   name: 'Nubank',
@@ -202,10 +198,6 @@ const csvMapping = {
   amountColumn: 2,
 };
 
-// ---------------------------------------------------------------------------------------
-// Listas e dinheiro
-// ---------------------------------------------------------------------------------------
-
 describe('finanças — listas fechadas (2.2 a 2.5)', () => {
   it('tipo de conta, lançamento, categoria e as demais listas são as do contrato', () => {
     expect(FINANCE_ACCOUNT_KINDS).toEqual([
@@ -285,10 +277,6 @@ describe('finanças — centavos (2.1 e 6.1)', () => {
   });
 });
 
-// ---------------------------------------------------------------------------------------
-// Contas
-// ---------------------------------------------------------------------------------------
-
 describe('finanças — contas (2.2 e 2.4)', () => {
   const checking = {
     name: 'Nubank',
@@ -316,7 +304,6 @@ describe('finanças — contas (2.2 e 2.4)', () => {
     expect(
       financeAccountCreateInputSchema.safeParse({ ...card, creditLimitCents: null }).success,
     ).toBe(true);
-    // Cartão exige fechamento e vencimento.
     expect(
       financeAccountCreateInputSchema.safeParse({ ...card, closingDay: undefined }).success,
     ).toBe(false);
@@ -327,13 +314,11 @@ describe('finanças — contas (2.2 e 2.4)', () => {
       false,
     );
     expect(financeAccountCreateInputSchema.safeParse({ ...card, dueDay: 0 }).success).toBe(false);
-    // Fora do cartão, fechamento, vencimento e limite são proibidos.
     for (const extra of [{ closingDay: 3 }, { dueDay: 10 }, { creditLimitCents: 100_000 }]) {
       expect(financeAccountCreateInputSchema.safeParse({ ...checking, ...extra }).success).toBe(
         false,
       );
     }
-    // O saldo inicial do cartão nunca é positivo.
     expect(
       financeAccountCreateInputSchema.safeParse({ ...card, openingBalanceCents: 1 }).success,
     ).toBe(false);
@@ -343,14 +328,12 @@ describe('finanças — contas (2.2 e 2.4)', () => {
     expect(
       financeAccountCreateInputSchema.safeParse({ ...card, openingBalanceCents: -1.5 }).success,
     ).toBe(false);
-    // Limite negativo é recusado em qualquer tipo.
     expect(
       financeAccountCreateInputSchema.safeParse({ ...card, creditLimitCents: -1 }).success,
     ).toBe(false);
   });
 
   it('nome, dia e cor têm limites', () => {
-    // A cor é opcional na entrada: o serviço aplica o padrão da área (2.2).
     expect(
       financeAccountCreateInputSchema.safeParse({
         name: 'Nubank',
@@ -503,7 +486,6 @@ describe('finanças — contas (2.2 e 2.4)', () => {
         creditColumn: 3,
       }).success,
     ).toBe(true);
-    // Coluna de valor e par débito/crédito juntos: recusado.
     expect(
       financeCsvMappingSchema.safeParse({
         ...csvMapping,
@@ -511,11 +493,9 @@ describe('finanças — contas (2.2 e 2.4)', () => {
         creditColumn: 3,
       }).success,
     ).toBe(false);
-    // Nenhum caminho de valor: recusado.
     expect(financeCsvMappingSchema.safeParse({ ...csvMapping, amountColumn: null }).success).toBe(
       false,
     );
-    // Só um dos dois lados do par: recusado.
     expect(
       financeCsvMappingSchema.safeParse({
         ...csvMapping,
@@ -523,7 +503,6 @@ describe('finanças — contas (2.2 e 2.4)', () => {
         debitColumn: 2,
       }).success,
     ).toBe(false);
-    // Colunas repetidas ou iguais a data/descrição: recusado.
     expect(financeCsvMappingSchema.safeParse({ ...csvMapping, descriptionColumn: 0 }).success).toBe(
       false,
     );
@@ -541,7 +520,6 @@ describe('finanças — contas (2.2 e 2.4)', () => {
         amountColumn: null,
       }).success,
     ).toBe(false);
-    // Separador, decimal, data e cabeçalho dentro da lista.
     expect(financeCsvMappingSchema.safeParse({ ...csvMapping, separator: '|' }).success).toBe(
       false,
     );
@@ -555,10 +533,6 @@ describe('finanças — contas (2.2 e 2.4)', () => {
     expect(financeCsvMappingSchema.safeParse({ ...csvMapping, extra: true }).success).toBe(false);
   });
 });
-
-// ---------------------------------------------------------------------------------------
-// Categorias
-// ---------------------------------------------------------------------------------------
 
 describe('finanças — categorias (2.3)', () => {
   const category = {
@@ -659,10 +633,6 @@ describe('finanças — categorias (2.3)', () => {
     ).toBe(false);
   });
 });
-
-// ---------------------------------------------------------------------------------------
-// Lançamentos
-// ---------------------------------------------------------------------------------------
 
 describe('finanças — lançamentos (2.3 e 2.4)', () => {
   const expense = {
@@ -989,7 +959,6 @@ describe('finanças — lançamentos (2.3 e 2.4)', () => {
         totals: { incomeCents: 500_000, expenseCents: 4_590, netCents: 495_410 },
       }).success,
     ).toBe(true);
-    // Os totais do filtro inteiro são obrigatórios e aceitam soma acima do teto de um valor.
     expect(
       financeTransactionListSchema.safeParse({ items: [transaction], nextCursor: null }).success,
     ).toBe(false);
@@ -1013,10 +982,6 @@ describe('finanças — lançamentos (2.3 e 2.4)', () => {
     ).toBe(false);
   });
 });
-
-// ---------------------------------------------------------------------------------------
-// Cartão
-// ---------------------------------------------------------------------------------------
 
 describe('finanças — cartão (2.4)', () => {
   const statementItem = {
@@ -1106,10 +1071,6 @@ describe('finanças — cartão (2.4)', () => {
     ).toBe(true);
   });
 });
-
-// ---------------------------------------------------------------------------------------
-// Recorrências e assinaturas
-// ---------------------------------------------------------------------------------------
 
 describe('finanças — recorrências (2.5)', () => {
   const create = {
@@ -1296,10 +1257,6 @@ describe('finanças — recorrências (2.5)', () => {
   });
 });
 
-// ---------------------------------------------------------------------------------------
-// Orçamento e painéis
-// ---------------------------------------------------------------------------------------
-
 describe('finanças — orçamento (2.6)', () => {
   it('a saída do mês tem orçado, gasto, percentual e limiar', () => {
     expect(
@@ -1354,7 +1311,6 @@ describe('finanças — orçamento (2.6)', () => {
     expect(financeBudgetMonthItemSchema.safeParse({ ...budgetItem, monthCents: -1 }).success).toBe(
       false,
     );
-    // Os dois campos são obrigatórios na saída: a tela sempre sabe de onde vem o orçado.
     const withoutDefault: Record<string, unknown> = { ...budgetItem };
     delete withoutDefault['defaultCents'];
     expect(financeBudgetMonthItemSchema.safeParse(withoutDefault).success).toBe(false);
@@ -1398,8 +1354,6 @@ describe('finanças — painéis (2.8 e 6.4)', () => {
   });
 
   it('os números da query são lidos como texto no contrato (REV-5-20)', () => {
-    // O fio sempre entrega texto (`?months=6`); a coerção e os limites são do contrato, e a
-    // rota não mantém cópia própria (REV-5-20).
     expect(financeIncomeExpenseQuerySchema.parse({ months: '6' })).toEqual({ months: 6 });
     expect(financeIncomeExpenseQuerySchema.safeParse({ months: '13' }).success).toBe(false);
     expect(financeIncomeExpenseQuerySchema.safeParse({ months: 'seis' }).success).toBe(false);
@@ -1489,7 +1443,6 @@ describe('finanças — painéis (2.8 e 6.4)', () => {
       statements: [{ ...statementSummary, accountId: ID, accountName: 'Visa' }],
     };
     expect(financeOverviewSchema.safeParse(overview).success).toBe(true);
-    // A fatura da visão geral leva o cartão dono junto (7.1).
     expect(
       financeOverviewStatementSchema.safeParse({
         ...statementSummary,
@@ -1527,12 +1480,6 @@ describe('finanças — painéis (2.8 e 6.4)', () => {
   });
 });
 
-/*
- * SEG-5-03: saldo, patrimônio, gasto e total de relatório são **somas**, e a régua delas é o
- * inteiro seguro (2.1 e 6.6), não o teto de um valor isolado. Duas parcelas do teto já passam
- * de `MONEY_MAX_CENTS`; com o schema antigo o servidor respondia 200 e o cliente recusava o
- * corpo inteiro ("formato inesperado").
- */
 describe('finanças — tetos de soma na saída (SEG-5-03)', () => {
   const aboveValueCeiling = 2 * MONEY_MAX_CENTS;
   const aboveSafeInteger = Number.MAX_SAFE_INTEGER + 1;
@@ -1595,7 +1542,6 @@ describe('finanças — tetos de soma na saída (SEG-5-03)', () => {
         totalSpentCents: aboveValueCeiling,
       }).success,
     ).toBe(true);
-    // A entrada continua com o teto por valor: o agregado é só da saída.
     expect(
       financeBudgetDefaultInputSchema.safeParse({
         amountCents: MONEY_MAX_CENTS + 1,

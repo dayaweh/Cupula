@@ -9,14 +9,6 @@ import { getProject, getProjectTasks } from '../../api/projects.ts';
 import type { FakeApi } from '../../test/fake-api.ts';
 import { ProjectDetailPage } from './detail.tsx';
 
-/**
- * Apoio dos testes da página de detalhe do projeto (contrato da fase 6, seção 7.4).
- *
- * O harness monta os mesmos provedores da tela real (i18n, React Query e toast) sobre a
- * fake-api, como `board.test.tsx`. `loadProject` lê o detalhe pela rota pública, para o teste
- * de componente receber exatamente o que o servidor manda.
- */
-
 export function renderDetailView(api: FakeApi, entry: string, element: ReactElement) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: 0 }, mutations: { retry: false } },
@@ -34,7 +26,6 @@ export function renderDetailView(api: FakeApi, entry: string, element: ReactElem
   return { api, client, ...view };
 }
 
-/** A página inteira na rota `/projetos/:projectId`, como o roteador da pista D4 liga (7.1). */
 export function renderProjectDetailPage(api: FakeApi, projectId: string) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: 0 }, mutations: { retry: false } },
@@ -56,7 +47,6 @@ export function renderProjectDetailPage(api: FakeApi, projectId: string) {
   return { api, client, ...view };
 }
 
-/** O detalhe do projeto pela rota `GET /projects/:id`, já dentro do fake instalado. */
 export async function loadProject(api: FakeApi, projectId: string): Promise<ProjectDetail> {
   api.install();
   return getProject(projectId);
@@ -67,7 +57,6 @@ export async function loadTaskGroups(api: FakeApi, projectId: string) {
   return getProjectTasks(projectId);
 }
 
-/** Cria uma área da vida no estado do fake (o mesmo preparo de `board.test.tsx`). */
 export function addLifeArea(api: FakeApi, name: string): LifeArea {
   const area: LifeArea = {
     id: api.id(),
@@ -82,7 +71,6 @@ export function addLifeArea(api: FakeApi, name: string): LifeArea {
   return area;
 }
 
-/** Troca o papel do usuário do fake numa cúpula, como um membro importado (2.1). */
 export function setRole(api: FakeApi, cupolaId: string, role: CupolaRole): void {
   const member = api.cupolaMembers.find(
     (item) => item.cupolaId === cupolaId && item.deletedAt === null,
@@ -91,7 +79,6 @@ export function setRole(api: FakeApi, cupolaId: string, role: CupolaRole): void 
   member.role = role;
 }
 
-/** O dia local de hoje no fuso do produto, como `board.test.tsx`. */
 export function todayDay(now: number): string {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'America/Sao_Paulo',
