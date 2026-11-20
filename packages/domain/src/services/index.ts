@@ -145,7 +145,7 @@ export interface Services {
   readonly financeBudgets: FinanceBudgetsService;
   readonly financeReports: FinanceReportsService;
   readonly financeImport: FinanceImportService;
-  readonly googleAccounts: GoogleAccountsService & GoogleSyncSurface;
+  readonly googleAccounts: GoogleAccountsWithSync;
   readonly googleSync: GoogleMotorService;
   readonly googleConflicts: GoogleConflictsService;
   readonly googleMirror: GoogleMirrorService;
@@ -156,6 +156,8 @@ export interface GoogleSyncSurface {
   conflicts(ctx: Ctx, query: LimitQuery): GoogleConflictList;
   dispose(): void;
 }
+
+export interface GoogleAccountsWithSync extends GoogleAccountsService, GoogleSyncSurface {}
 
 export interface GoogleServiceOptions {
   readonly tokensKey: Buffer;

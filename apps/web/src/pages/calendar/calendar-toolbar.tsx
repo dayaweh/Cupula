@@ -23,14 +23,8 @@ import {
   Plus,
   type LucideIcon,
 } from 'lucide-react';
-import type { CalendarViewId } from './fullcalendar-adapter.tsx';
-
-export const CALENDAR_VIEW_ORDER = [
-  'month',
-  'week',
-  'day',
-  'agenda',
-] as const satisfies readonly CalendarViewId[];
+import type { CalendarViewId } from './views.ts';
+import { CALENDAR_VIEW_IDS } from './views.ts';
 
 const VIEW_ICON: Readonly<Record<CalendarViewId, LucideIcon>> = {
   month: CalendarDays,
@@ -146,7 +140,7 @@ export function CalendarToolbar({
 
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <TabsList aria-label={t('calendar.shell.viewsLabel')} className="min-w-0">
-          {CALENDAR_VIEW_ORDER.map((id) => {
+          {CALENDAR_VIEW_IDS.map((id) => {
             const Icon = VIEW_ICON[id];
             return (
               <TabsTrigger

@@ -56,6 +56,7 @@ export function createApp(options: AppOptions): App {
     vault,
     now: options.now ?? Date.now,
     version: options.version ?? '0.0.0',
+    port,
   };
 
   const app = new OpenAPIHono<AppEnv>({

@@ -1,3 +1,4 @@
+import { LIMITS } from '@cupula/contracts';
 import { useT } from '@cupula/i18n/react';
 import { Button, Field, Input, Kbd, Select } from '@cupula/ui';
 import { Plus } from 'lucide-react';
@@ -16,8 +17,6 @@ export interface QuickAddProps {
   readonly onCreate: (input: QuickAddInput) => Promise<void>;
 }
 
-const TITLE_LIMIT = 300;
-
 export function QuickAdd({ today, pending, onCreate }: QuickAddProps) {
   const t = useT();
   const [text, setText] = useState('');
@@ -26,7 +25,7 @@ export function QuickAdd({ today, pending, onCreate }: QuickAddProps) {
 
   const submit = (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const title = text.replace(/\s+/gu, ' ').trim().slice(0, TITLE_LIMIT);
+    const title = text.replace(/\s+/gu, ' ').trim().slice(0, LIMITS.taskTitle);
     if (title.length === 0) {
       field.current?.focus();
       return;
@@ -51,7 +50,7 @@ export function QuickAdd({ today, pending, onCreate }: QuickAddProps) {
       <Field label={t('calendar.tasks.quickAdd.label')}>
         <Input
           ref={field}
-          maxLength={TITLE_LIMIT}
+          maxLength={LIMITS.taskTitle}
           dir="auto"
           value={text}
           placeholder={t('calendar.tasks.quickAdd.placeholder')}

@@ -2,16 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { arch, cpus, platform, release, tmpdir, totalmem } from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
-import { sql } from 'drizzle-orm';
-import {
-  addDays,
-  Core,
-  createCupula,
-  createRegistry,
-  DEFAULT_TIME_ZONE,
-  formatDay,
-  userCtx,
-} from '@cupula/domain';
+import { addDays, createCupula, DEFAULT_TIME_ZONE, formatDay, userCtx } from '@cupula/domain';
 import type { Ctx, Logger, Vault } from '@cupula/domain';
 import type {
   FinanceCsvMapping,
@@ -21,9 +12,6 @@ import type {
   FinanceTransactionListQuery,
   GoalCreateInput,
 } from '@cupula/contracts';
-import { financeTransactions } from '@cupula/db';
-import { DiskFileStore } from '@cupula/storage';
-import { createFinanceImportService } from '../packages/domain/src/services/finance-import.ts';
 import type {
   FinanceImportCtx,
   FinanceImportService,
@@ -232,26 +220,19 @@ interface SeedAccess {
   close(): void;
 }
 
-async function openSeedAccess(dataDir: string): Promise<SeedAccess> {
-  const handle = await rawHandle(dataDir, PASSWORD);
-  const core = new Core({
-    handle,
-    registry: createRegistry(),
-    dataDir,
-    fileStore: new DiskFileStore(path.join(dataDir, 'files-bench-finance')),
-    filesKey: Buffer.alloc(32, 41),
-    dbKey: Buffer.alloc(32, 42),
-    logger: captureLogger,
-    now: Date.now,
-  });
+async function openSeedAccess(bench: Bench): Promise<SeedAccess> {
+  const handle = await rawHandle(bench.dataDir, PASSWORD);
   return {
-    imports: createFinanceImportService(core),
+    imports: bench.vault.services.financeImport,
     countTransactions(): number {
-      const row = core.db
-        .select({ n: sql<number>`count(*)` })
-        .from(financeTransactions)
+      const row: unknown = handle.sqlite
+        .prepare('SELECT count(*) AS n FROM "finance_transactions"')
         .get();
-      return row?.n ?? 0;
+      if (typeof row !== 'object' || row === null) {
+        return 0;
+      }
+      const { n } = row as { n?: unknown };
+      return typeof n === 'number' ? n : 0;
     },
     close(): void {
       handle.close();
@@ -1030,8 +1011,7 @@ function benchImport(bench: Bench, counter: QueryCounter, seed: Seed, access: Se
       `${String(counted.totalRows)}, prováveis duplicadas ${String(counted.duplicateCount)}`,
   );
   say(
-    `  rota multipart não medida: \`vault.services.financeImport\` ainda não está registrado ` +
-      `nesta árvore; a prévia foi medida pelo \`createFinanceImportService\` (mesmo serviço).`,
+    `  rota multipart não medida; a prévia foi medida pelo mesmo \`vault.services.financeImport\`.`,
   );
   printCheck(
     'prévia de importação de 10 000 linhas',
@@ -1091,7 +1071,7 @@ async function main(): Promise<void> {
 
   const only = process.argv[2] ?? 'todos';
   const bench = await openBench();
-  const access = await openSeedAccess(bench.dataDir);
+  const access = await openSeedAccess(bench);
   try {
     const seedStart = performance.now();
     const seeded = seed(bench, access);

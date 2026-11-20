@@ -93,7 +93,7 @@ function buildNotesApp(vault: Harness['vault'], logger: Logger, options: BuildOp
   app.use('*', contentTypeGuard());
   app.use('*', sessionGuard(vault));
 
-  const deps: RouteDeps = { vault, now: Date.now, version: '9.9.9' };
+  const deps: RouteDeps = { vault, now: Date.now, version: '9.9.9', port: PORT };
   registerAuthRoutes(app, deps);
   if (options.includeOtherRoutes === true) {
     registerPageLinkRoutes(app, deps);

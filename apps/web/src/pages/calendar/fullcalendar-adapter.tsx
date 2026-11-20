@@ -33,15 +33,13 @@ import { useT } from '@cupula/i18n/react';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { stripInjectedIconFont } from './fullcalendar-font-guard.tsx';
 import { CALENDAR_TIME_ZONE_PLUGIN } from './fullcalendar-time-zone.ts';
+import type { CalendarViewId } from './views.ts';
 
 export {
   installIconFontRuleFilter,
   isIconFontRule,
   stripInjectedIconFont,
 } from './fullcalendar-font-guard.tsx';
-
-export const CALENDAR_VIEW_IDS = ['month', 'week', 'day', 'agenda'] as const;
-export type CalendarViewId = (typeof CALENDAR_VIEW_IDS)[number];
 
 const FULLCALENDAR_VIEW: Readonly<Record<CalendarViewId, string>> = {
   month: 'dayGridMonth',

@@ -70,7 +70,7 @@ function createNotesApp(harness: Harness): App {
   app.use('*', contentTypeGuard());
   app.use('*', sessionGuard(harness.vault));
 
-  const deps: RouteDeps = { vault: harness.vault, now: Date.now, version: '9.9.9' };
+  const deps: RouteDeps = { vault: harness.vault, now: Date.now, version: '9.9.9', port: PORT };
   registerAuthRoutes(app, deps);
   registerCoreRoutes(app, deps);
   registerFileRoutes(app, deps);

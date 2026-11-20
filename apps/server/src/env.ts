@@ -29,6 +29,7 @@ export interface RouteDeps {
   readonly vault: Vault;
   readonly now: Clock;
   readonly version: string;
+  readonly port: number;
 }
 
 export const API_PREFIX = '/api/v1';

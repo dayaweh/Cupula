@@ -172,3 +172,19 @@ describe('cúpulas: lista, criação, leitura, renome e exclusão (5.1)', () => 
     expect(blank.status).toBe(400);
   });
 });
+
+describe('OpenAPI das cúpulas (5.1)', () => {
+  it('nomeia o parâmetro do membro como memberId', async () => {
+    const signed = await signedIn();
+    const document = await readJson(
+      await call(signed.app, `${API}/openapi.json`, { cookie: signed.cookie }),
+    );
+    const paths = document.paths;
+    if (typeof paths !== 'object' || paths === null) {
+      throw new Error('o documento não tem paths.');
+    }
+    const routes = Object.keys(paths);
+    expect(routes).toContain(`${API}/cupolas/{id}/members/{memberId}`);
+    expect(routes).not.toContain(`${API}/cupolas/{id}/members/{userId}`);
+  });
+});

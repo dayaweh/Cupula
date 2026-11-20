@@ -81,7 +81,7 @@ import { undoActivity } from '../../api/resources.ts';
 import { useDocumentTitle } from '../../shell/document-title.ts';
 import { LoadError } from '../query-state.tsx';
 import { billDestination, internalOccurrenceLink } from './agenda-item.tsx';
-import { CALENDAR_VIEW_ORDER, CalendarToolbar } from './calendar-toolbar.tsx';
+import { CalendarToolbar } from './calendar-toolbar.tsx';
 import {
   CalendarFormDialog,
   CalendarSidebar,
@@ -95,7 +95,7 @@ import {
   type EventLinkedPage,
   type EventSaveInput,
 } from './event-dialog.tsx';
-import type { CalendarViewId, ExternalDrop } from './fullcalendar-adapter.tsx';
+import type { ExternalDrop } from './fullcalendar-adapter.tsx';
 import { googleMirrorOf } from './google-mirror-mark.tsx';
 import { NotePickerDialog } from './note-picker.tsx';
 import {
@@ -107,6 +107,7 @@ import {
 } from './task-schedule.tsx';
 import { parseZonedDateTimeInput } from './timezone-select.tsx';
 import type { MoveHandler, MoveRequest, MoveResult } from './use-calendar-drag.ts';
+import { CALENDAR_VIEW_IDS, type CalendarViewId } from './views.ts';
 
 const DAY_MS = 86_400_000;
 const DAY_KEY = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -782,7 +783,7 @@ export function shouldSyncOnFocus({
 }
 
 function isCalendarView(value: string | null): value is CalendarViewId {
-  return value !== null && CALENDAR_VIEW_ORDER.some((id) => id === value);
+  return value !== null && CALENDAR_VIEW_IDS.some((id) => id === value);
 }
 
 function useNarrowLayout(): boolean {

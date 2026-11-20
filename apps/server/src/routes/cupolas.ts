@@ -18,7 +18,7 @@ import { errorResponse, jsonBody, jsonContent, OK } from '../http.ts';
 
 const tags = ['cupolas'];
 
-const cupolaMemberParamsSchema = z.strictObject({ id: idSchema, userId: idSchema });
+const cupolaMemberParamsSchema = z.strictObject({ id: idSchema, memberId: idSchema });
 
 const cupolaList = createRoute({
   method: 'get',
@@ -87,7 +87,7 @@ const cupolaMembers = createRoute({
 
 const cupolaMemberRole = createRoute({
   method: 'patch',
-  path: '/api/v1/cupolas/{id}/members/{userId}',
+  path: '/api/v1/cupolas/{id}/members/{memberId}',
   tags,
   summary: 'Muda o papel do membro (dono; o dono nunca é rebaixado)',
   request: { params: cupolaMemberParamsSchema, body: jsonBody(cupolaMemberRoleInputSchema) },
@@ -99,7 +99,7 @@ const cupolaMemberRole = createRoute({
 
 const cupolaMemberRemove = createRoute({
   method: 'delete',
-  path: '/api/v1/cupolas/{id}/members/{userId}',
+  path: '/api/v1/cupolas/{id}/members/{memberId}',
   tags,
   summary: 'Remove o membro (dono; nunca o dono da cúpula)',
   request: { params: cupolaMemberParamsSchema },
@@ -119,16 +119,16 @@ export function registerCupolaRoutes(app: App, { vault }: RouteDeps): void {
     c.json(vault.services.cupolas.members(ctxOf(c, vault), c.req.valid('param').id), 200),
   );
   app.openapi(cupolaMemberRole, (c) => {
-    const { id, userId } = c.req.valid('param');
+    const { id, memberId } = c.req.valid('param');
     const { baseRevision, role } = c.req.valid('json');
     return c.json(
-      vault.services.cupolas.setRole(ctxOf(c, vault), id, userId, role, baseRevision),
+      vault.services.cupolas.setRole(ctxOf(c, vault), id, memberId, role, baseRevision),
       200,
     );
   });
   app.openapi(cupolaMemberRemove, (c) => {
-    const { id, userId } = c.req.valid('param');
-    vault.services.cupolas.removeMember(ctxOf(c, vault), id, userId);
+    const { id, memberId } = c.req.valid('param');
+    vault.services.cupolas.removeMember(ctxOf(c, vault), id, memberId);
     return c.json(OK, 200);
   });
 

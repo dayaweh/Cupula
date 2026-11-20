@@ -14,10 +14,8 @@ import {
   googleSyncResultSchema,
   limitQuerySchema,
 } from '@cupula/contracts';
-import type { GoogleConflictList, GoogleSyncResult, LimitQuery } from '@cupula/contracts';
-import { GoogleApiError, InvalidStateError } from '@cupula/domain';
-import type { Ctx, GoogleAccountsService } from '@cupula/domain';
-import { canonicalOrigin, resolvePort } from '../config.ts';
+import { GoogleApiError } from '@cupula/domain';
+import { canonicalOrigin } from '../config.ts';
 import { HttpError } from '../errors.ts';
 import { ctxOf, GOOGLE_CALLBACK_PATH } from '../env.ts';
 import type { App, AppEnv, RouteDeps } from '../env.ts';
@@ -184,20 +182,6 @@ export const GOOGLE_CONFLICTS_ROUTE = createRoute({
   },
 });
 
-interface GoogleSyncSurface {
-  readonly syncNow: (ctx: Ctx) => GoogleSyncResult | Promise<GoogleSyncResult>;
-  readonly conflicts: (ctx: Ctx, query: LimitQuery) => GoogleConflictList;
-}
-
-function hasGoogleSync(
-  service: GoogleAccountsService,
-): service is GoogleAccountsService & GoogleSyncSurface {
-  return (
-    typeof Reflect.get(service, 'syncNow') === 'function' &&
-    typeof Reflect.get(service, 'conflicts') === 'function'
-  );
-}
-
 async function translateGoogle<T>(run: () => Promise<T>): Promise<T> {
   try {
     return await run();
@@ -210,8 +194,7 @@ async function translateGoogle<T>(run: () => Promise<T>): Promise<T> {
 }
 
 export function registerGoogleRoutes(app: App, deps: RouteDeps): void {
-  const { vault } = deps;
-  const port = resolvePort(process.env);
+  const { vault, port } = deps;
 
   app.openapi(
     googleCallback,
@@ -272,18 +255,10 @@ export function registerGoogleRoutes(app: App, deps: RouteDeps): void {
 }
 
 export function registerGoogleMotorRoutes(app: App, { vault }: RouteDeps): void {
-  app.openapi(GOOGLE_SYNC_ROUTE, async (c) => {
-    const accounts = vault.services.googleAccounts;
-    if (!hasGoogleSync(accounts)) {
-      throw new InvalidStateError('A sincronização ainda não está disponível nesta versão.');
-    }
-    return c.json(await accounts.syncNow(ctxOf(c, vault)), 200);
-  });
-  app.openapi(GOOGLE_CONFLICTS_ROUTE, (c) => {
-    const accounts = vault.services.googleAccounts;
-    if (!hasGoogleSync(accounts)) {
-      throw new InvalidStateError('Os conflitos ainda não estão disponíveis nesta versão.');
-    }
-    return c.json(accounts.conflicts(ctxOf(c, vault), c.req.valid('query')), 200);
-  });
+  app.openapi(GOOGLE_SYNC_ROUTE, async (c) =>
+    c.json(await vault.services.googleAccounts.syncNow(ctxOf(c, vault)), 200),
+  );
+  app.openapi(GOOGLE_CONFLICTS_ROUTE, (c) =>
+    c.json(vault.services.googleAccounts.conflicts(ctxOf(c, vault), c.req.valid('query')), 200),
+  );
 }
