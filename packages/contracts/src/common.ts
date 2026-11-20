@@ -153,16 +153,25 @@ export const timeOfDaySchema = z
 
 const TIME_ZONE_PATTERN = /^[A-Za-z][A-Za-z0-9_+\-/]{1,63}$/;
 
+const knownTimeZones = new Map<string, boolean>();
+
 export function isKnownTimeZone(name: string): boolean {
-  if (!TIME_ZONE_PATTERN.test(name)) {
-    return false;
+  const cached = knownTimeZones.get(name);
+  if (cached !== undefined) {
+    return cached;
   }
-  try {
-    new Intl.DateTimeFormat('en-US', { timeZone: name });
-    return true;
-  } catch {
-    return false;
+  let known = TIME_ZONE_PATTERN.test(name);
+  if (known) {
+    try {
+      new Intl.DateTimeFormat('en-US', { timeZone: name });
+    } catch {
+      known = false;
+    }
   }
+  if (knownTimeZones.size < 1_000) {
+    knownTimeZones.set(name, known);
+  }
+  return known;
 }
 
 export const timeZoneSchema = z.string().max(64).refine(isKnownTimeZone, 'Fuso inválido.');
