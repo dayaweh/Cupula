@@ -4,11 +4,15 @@ import {
   HABIT_HEATMAP_DAYS,
   LIMITS,
   PAGE_ATTACHED_LIMIT,
+  PERSON_PHOTO_MAX_BYTES,
   TASK_VIEWS,
   agendaFeedQuerySchema,
   calendarCreateInputSchema,
   calendarUpdateInputSchema,
   CALENDAR_PALETTES,
+  circleCreateInputSchema,
+  circleOrderInputSchema,
+  circleUpdateInputSchema,
   cupolaCreateInputSchema,
   cupolaMemberRoleInputSchema,
   cupolaRenameInputSchema,
@@ -69,6 +73,19 @@ import {
   lifeWheelRangeQuerySchema,
   lifeWheelSaveInputSchema,
   monthSchema,
+  peopleImportCommitInputSchema,
+  PEOPLE_IMPORT_CARDS,
+  PEOPLE_IMPORT_MAX_BYTES,
+  peopleListQuerySchema,
+  personCadenceInputSchema,
+  personCreateInputSchema,
+  personDateInputSchema,
+  personDateUpdateInputSchema,
+  personInteractionCreateInputSchema,
+  personInteractionUpdateInputSchema,
+  personNoteInputSchema,
+  personSnoozeInputSchema,
+  personUpdateInputSchema,
   projectAgendaQuerySchema,
   projectAreaInputSchema,
   projectCreateInputSchema,
@@ -176,6 +193,16 @@ import {
   type PageVersionDetail,
   type PageVersionKind,
   type PageVersionSummary,
+  type Circle,
+  type CircleRef,
+  type PeopleImportPreview,
+  type PeopleImportPreviewRow,
+  type PersonDate,
+  type PersonDetail,
+  type PersonInteraction,
+  type PersonInteractionKind,
+  type PersonMentionResolved,
+  type PersonSummary,
   type ProjectCard,
   type ProjectDetail,
   type ProjectMilestone,
@@ -642,6 +669,176 @@ interface FakeProjectAreaRecord {
   revision: number;
 }
 
+interface FakeCircleRecord {
+  id: string;
+  name: string;
+  nameKey: string;
+  palette: CalendarPalette;
+  position: number;
+  revision: number;
+  createdAt: number;
+  updatedAt: number;
+  deletedAt: number | null;
+}
+
+interface FakePersonRecord {
+  id: string;
+  name: string;
+  nameKey: string;
+  nickname: string | null;
+  photoFileId: string | null;
+  company: string | null;
+  role: string | null;
+  metWhere: string | null;
+  pageId: string | null;
+  lifeAreaId: string | null;
+  birthMonth: number | null;
+  birthDay: number | null;
+  birthYear: number | null;
+  remindDaysBefore: number;
+  contactEveryDays: number | null;
+  cadenceStartedDay: string | null;
+  contactSnoozedUntil: string | null;
+  importBatchId: string | null;
+  revision: number;
+  createdAt: number;
+  updatedAt: number;
+  deletedAt: number | null;
+}
+
+interface FakePersonEmailRecord {
+  id: string;
+  personId: string;
+  label: string;
+  address: string;
+  addressKey: string;
+  revision: number;
+  deletedAt: number | null;
+}
+
+interface FakePersonPhoneRecord {
+  id: string;
+  personId: string;
+  label: string;
+  number: string;
+  numberKey: string;
+  revision: number;
+  deletedAt: number | null;
+}
+
+interface FakePersonLinkRecord {
+  id: string;
+  personId: string;
+  label: string;
+  url: string;
+  revision: number;
+  deletedAt: number | null;
+}
+
+interface FakePersonCircleRecord {
+  personId: string;
+  circleId: string;
+  revision: number;
+  deletedAt: number | null;
+}
+
+interface FakePersonInteractionRecord {
+  id: string;
+  personId: string;
+  kind: PersonInteractionKind;
+  occurredOn: string;
+  summary: string;
+  revision: number;
+  createdAt: number;
+  updatedAt: number;
+  deletedAt: number | null;
+}
+
+interface FakePersonDateRecord {
+  id: string;
+  personId: string;
+  label: string;
+  month: number;
+  day: number;
+  year: number | null;
+  yearly: boolean;
+  revision: number;
+  deletedAt: number | null;
+}
+
+interface FakeEventPersonRecord {
+  eventId: string;
+  personId: string;
+  revision: number;
+  deletedAt: number | null;
+}
+
+interface FakeTaskPersonRecord {
+  taskId: string;
+  personId: string;
+  revision: number;
+  deletedAt: number | null;
+}
+
+interface FakePersonImportBatchRecord {
+  id: string;
+  fileName: string;
+  contactCount: number;
+  importedCount: number;
+  duplicateCount: number;
+  skippedCount: number;
+  createdAt: number;
+  deletedAt: number | null;
+}
+
+interface FakePeoplePreviewRecord {
+  fileName: string;
+  rows: PeopleImportPreviewRow[];
+  body: string;
+}
+
+export interface FakePersonOptions {
+  nickname?: string | null;
+  photoFileId?: string | null;
+  company?: string | null;
+  role?: string | null;
+  metWhere?: string | null;
+  birthMonth?: number | null;
+  birthDay?: number | null;
+  birthYear?: number | null;
+  emails?: readonly { label: string; address: string }[];
+  phones?: readonly { label: string; number: string }[];
+  links?: readonly { label: string; url: string }[];
+  circleIds?: readonly string[];
+  tagIds?: readonly string[];
+  lifeAreaId?: string | null;
+  pageId?: string | null;
+  remindDaysBefore?: number;
+  contactEveryDays?: number | null;
+  cadenceStartedDay?: string | null;
+  contactSnoozedUntil?: string | null;
+  importBatchId?: string | null;
+}
+
+export interface FakeCircleOptions {
+  palette?: CalendarPalette;
+  position?: number;
+}
+
+export interface FakePersonInteractionOptions {
+  kind?: PersonInteractionKind;
+  occurredOn?: string;
+  summary?: string;
+}
+
+export interface FakePersonDateOptions {
+  label: string;
+  month: number;
+  day: number;
+  year?: number | null;
+  yearly?: boolean;
+}
+
 const FAKE_USER_ID = '00000000-0000-7000-8000-fffffffffff1';
 const FAKE_USER_NAME = 'Você';
 
@@ -796,6 +993,7 @@ export interface FakeEventOptions {
   status?: EventStatus;
   origin?: 'local' | 'google';
   taskId?: string | null;
+  personIds?: readonly string[];
 }
 
 export interface FakeTaskOptions {
@@ -838,6 +1036,7 @@ export interface FakePageOptions {
 export interface FakeProjectTaskOptions extends FakeTaskOptions {
   projectId?: string | null;
   milestoneId?: string | null;
+  personIds?: readonly string[];
 }
 
 export interface FakeCupolaOptions {
@@ -1396,6 +1595,21 @@ export class FakeApi {
   projectMilestones: FakeProjectMilestoneRecord[] = [];
   projectAreas: FakeProjectAreaRecord[] = [];
   personFeedItems: AgendaOccurrence[] = [];
+  circles: FakeCircleRecord[] = [];
+  people: FakePersonRecord[] = [];
+  personEmails: FakePersonEmailRecord[] = [];
+  personPhones: FakePersonPhoneRecord[] = [];
+  personLinks: FakePersonLinkRecord[] = [];
+  personCircles: FakePersonCircleRecord[] = [];
+  personInteractions: FakePersonInteractionRecord[] = [];
+  personDates: FakePersonDateRecord[] = [];
+  eventPeople: FakeEventPersonRecord[] = [];
+  taskPeople: FakeTaskPersonRecord[] = [];
+  personImportBatches: FakePersonImportBatchRecord[] = [];
+  #peoplePreviews = new Map<string, FakePeoplePreviewRecord>();
+  #consumedPeoplePreviews = new Set<string>();
+  #mentionLinks = new Map<string, string>();
+  #peoplePreviewOrder = 0;
   #milestoneUndo = new Map<
     string,
     { title: string; dueDay: string | null; doneAt: number | null; deletedAt: number | null }
@@ -1433,6 +1647,28 @@ export class FakeApi {
   #nextId = 1;
   #nextGoogleState = 1;
   #googleSyncGate: { promise: Promise<void>; release: () => void } | null = null;
+
+  constructor() {
+    const seeds: readonly [string, CalendarPalette][] = [
+      ['Família', 'magenta'],
+      ['Amigos', 'teal'],
+      ['Trabalho', 'blue'],
+      ['Conhecidos', 'amber'],
+    ];
+    for (const [index, [name, palette]] of seeds.entries()) {
+      this.circles.push({
+        id: this.id(),
+        name,
+        nameKey: noteTitleKey(name),
+        palette,
+        position: index,
+        revision: 1,
+        createdAt: this.now,
+        updatedAt: this.now,
+        deletedAt: null,
+      });
+    }
+  }
 
   id(): string {
     const id = `00000000-0000-7000-8000-${this.#nextId.toString(16).padStart(12, '0')}`;
@@ -1690,6 +1926,7 @@ export class FakeApi {
       deletedAt: null,
     };
     this.events.push(record);
+    this.#setEventPeople(record.id, options.personIds ?? []);
     return this.#eventDetail(record);
   }
 
@@ -1719,11 +1956,126 @@ export class FakeApi {
       deletedAt: null,
     };
     this.tasks.push(record);
+    this.#setTaskPeople(record.id, options.personIds ?? []);
     if (record.projectId !== null && record.rrule === null) {
       const project = this.#projectRecord(record.projectId);
       if (project !== undefined) project.manualProgress = null;
     }
     return this.#taskDetail(record);
+  }
+
+  addLifeArea(name: string): LifeArea {
+    const area: LifeArea = {
+      id: this.id(),
+      name,
+      color: null,
+      icon: null,
+      position: this.lifeAreas.length,
+      createdAt: this.now,
+      updatedAt: this.now,
+    };
+    this.lifeAreas.push(area);
+    return area;
+  }
+
+  addCircle(name: string, options: FakeCircleOptions = {}): Circle {
+    const record: FakeCircleRecord = {
+      id: this.id(),
+      name,
+      nameKey: noteTitleKey(name),
+      palette: options.palette ?? 'blue',
+      position: options.position ?? this.circles.filter((item) => item.deletedAt === null).length,
+      revision: 1,
+      createdAt: this.now,
+      updatedAt: this.now,
+      deletedAt: null,
+    };
+    this.circles.push(record);
+    return this.#circleOutput(record);
+  }
+
+  addPerson(name: string, options: FakePersonOptions = {}): PersonSummary {
+    const record: FakePersonRecord = {
+      id: this.id(),
+      name,
+      nameKey: noteTitleKey(name),
+      nickname: options.nickname ?? null,
+      photoFileId: options.photoFileId ?? null,
+      company: options.company ?? null,
+      role: options.role ?? null,
+      metWhere: options.metWhere ?? null,
+      pageId: options.pageId ?? null,
+      lifeAreaId: options.lifeAreaId ?? null,
+      birthMonth: options.birthMonth ?? null,
+      birthDay: options.birthDay ?? null,
+      birthYear: options.birthYear ?? null,
+      remindDaysBefore: options.remindDaysBefore ?? 3,
+      contactEveryDays: options.contactEveryDays ?? null,
+      cadenceStartedDay: options.cadenceStartedDay ?? null,
+      contactSnoozedUntil: options.contactSnoozedUntil ?? null,
+      importBatchId: options.importBatchId ?? null,
+      revision: 1,
+      createdAt: this.now,
+      updatedAt: this.now,
+      deletedAt: null,
+    };
+    this.people.push(record);
+    for (const email of options.emails ?? []) {
+      this.personEmails.push(this.#newPersonEmail(record.id, email));
+    }
+    for (const phone of options.phones ?? []) {
+      this.personPhones.push(this.#newPersonPhone(record.id, phone));
+    }
+    for (const link of options.links ?? []) {
+      this.personLinks.push({ ...this.#newPersonLink(record.id, link) });
+    }
+    this.#setPersonCircles(record.id, options.circleIds ?? []);
+    if (options.tagIds !== undefined) {
+      this.taggings = this.taggings.filter(
+        (item) => !(item.entityType === 'person' && item.entityId === record.id),
+      );
+      this.taggings.push({
+        entityType: 'person',
+        entityId: record.id,
+        tagIds: [...options.tagIds],
+      });
+    }
+    return this.#personSummary(record);
+  }
+
+  addPersonInteraction(
+    personId: string,
+    options: FakePersonInteractionOptions = {},
+  ): PersonInteraction {
+    const record: FakePersonInteractionRecord = {
+      id: this.id(),
+      personId,
+      kind: options.kind ?? 'other',
+      occurredOn: options.occurredOn ?? dayOf(this.now),
+      summary: options.summary ?? 'Interação',
+      revision: 1,
+      createdAt: this.now,
+      updatedAt: this.now,
+      deletedAt: null,
+    };
+    this.personInteractions.push(record);
+    return this.#manualInteraction(record);
+  }
+
+  addPersonDate(personId: string, options: FakePersonDateOptions): PersonDate {
+    const record: FakePersonDateRecord = {
+      id: this.id(),
+      personId,
+      label: options.label,
+      month: options.month,
+      day: options.day,
+      year: options.year ?? null,
+      yearly: options.yearly ?? true,
+      revision: 1,
+      deletedAt: null,
+    };
+    this.personDates.push(record);
+    return this.#personDateOutput(record);
   }
 
   addRoutine(title: string, options: FakeRoutineOptions = {}): RoutineDetail {
@@ -3203,6 +3555,780 @@ export class FakeApi {
     return this.events.find((item) => item.id === id && item.deletedAt === null);
   }
 
+  #vcardUnescape(value: string): string {
+    return value.replace(/\\([\\,;nN])/g, (_match, character: string) =>
+      character === 'n' || character === 'N' ? ' ' : character,
+    );
+  }
+
+  #vcardBirthday(value: string): { month: number; day: number; year: number | null } | null {
+    const clean = value.trim().split('T')[0] ?? '';
+    const full = /^(\d{4})-?(\d{2})-?(\d{2})$/.exec(clean);
+    if (full !== null) {
+      return {
+        year: Number(full[1]),
+        month: Number(full[2]),
+        day: Number(full[3]),
+      };
+    }
+    const partial = /^--(\d{2})-?(\d{2})$/.exec(clean);
+    if (partial !== null) {
+      return { year: null, month: Number(partial[1]), day: Number(partial[2]) };
+    }
+    return null;
+  }
+
+  #parseVCardCards(text: string): {
+    name: string | null;
+    nickname: string | null;
+    company: string | null;
+    emails: string[];
+    phones: string[];
+    birthday: { month: number; day: number; year: number | null } | null;
+    photo: boolean;
+  }[] {
+    const lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+    const unfolded: string[] = [];
+    for (const line of lines) {
+      if ((line.startsWith(' ') || line.startsWith('\t')) && unfolded.length > 0) {
+        const last = unfolded[unfolded.length - 1] ?? '';
+        unfolded[unfolded.length - 1] = last + line.slice(1);
+      } else {
+        unfolded.push(line);
+      }
+    }
+    const cards: {
+      name: string | null;
+      nickname: string | null;
+      company: string | null;
+      emails: string[];
+      phones: string[];
+      birthday: { month: number; day: number; year: number | null } | null;
+      photo: boolean;
+    }[] = [];
+    let current: {
+      fullName: string | null;
+      fallbackName: string | null;
+      nickname: string | null;
+      company: string | null;
+      emails: string[];
+      phones: string[];
+      birthday: { month: number; day: number; year: number | null } | null;
+      photo: boolean;
+    } | null = null;
+
+    for (const line of unfolded) {
+      const trimmed = line.trim();
+      if (trimmed === '') continue;
+      if (/^BEGIN:VCARD$/i.test(trimmed)) {
+        current = {
+          fullName: null,
+          fallbackName: null,
+          nickname: null,
+          company: null,
+          emails: [],
+          phones: [],
+          birthday: null,
+          photo: false,
+        };
+        continue;
+      }
+      if (/^END:VCARD$/i.test(trimmed)) {
+        if (current !== null) {
+          cards.push({
+            name: current.fullName ?? current.fallbackName,
+            nickname: current.nickname,
+            company: current.company,
+            emails: current.emails,
+            phones: current.phones,
+            birthday: current.birthday,
+            photo: current.photo,
+          });
+        }
+        current = null;
+        continue;
+      }
+      if (current === null) continue;
+      const separator = line.indexOf(':');
+      if (separator <= 0) continue;
+      const property = line.slice(0, separator);
+      const value = line.slice(separator + 1);
+      const key = (property.split(';')[0] ?? '').split('.').pop()?.toUpperCase() ?? '';
+      if (key === 'FN') {
+        current.fullName = this.#vcardUnescape(value).trim();
+      } else if (key === 'N') {
+        const parts = value.split(';').map((part) => this.#vcardUnescape(part).trim());
+        const given = parts[0] ?? '';
+        const family = parts[1] ?? '';
+        current.fallbackName = `${given} ${family}`.replace(/\s+/g, ' ').trim();
+      } else if (key === 'NICKNAME') {
+        if (current.nickname === null) {
+          const first = value.split(',')[0] ?? '';
+          current.nickname = this.#vcardUnescape(first).trim();
+        }
+      } else if (key === 'EMAIL') {
+        current.emails.push(value.trim());
+      } else if (key === 'TEL') {
+        current.phones.push(value.trim().replace(/^tel:/i, ''));
+      } else if (key === 'BDAY') {
+        current.birthday = this.#vcardBirthday(value);
+      } else if (key === 'ORG') {
+        if (current.company === null) {
+          const first = value.split(';')[0] ?? '';
+          current.company = this.#vcardUnescape(first).trim();
+        }
+      } else if (key === 'PHOTO') {
+        current.photo = value.trim() !== '';
+      }
+    }
+    return cards;
+  }
+
+  #classifyVCard(
+    card: { name: string | null; emails: string[]; phones: string[] },
+    seen: {
+      emails: Map<string, { line: number }>;
+      phones: Map<string, { line: number }>;
+      names: Map<string, { line: number }>;
+    },
+  ): { duplicate: 'none' | 'email' | 'phone' | 'name'; duplicateOf: unknown } {
+    for (const email of card.emails) {
+      const key = email.trim().toLowerCase();
+      const inFile = seen.emails.get(key);
+      if (inFile !== undefined) return { duplicate: 'email', duplicateOf: inFile };
+      const existing = this.people.find(
+        (person) =>
+          person.deletedAt === null &&
+          this.personEmails.some(
+            (item) =>
+              item.personId === person.id && item.deletedAt === null && item.addressKey === key,
+          ),
+      );
+      if (existing !== undefined) {
+        return { duplicate: 'email', duplicateOf: { personId: existing.id, name: existing.name } };
+      }
+    }
+    for (const phone of card.phones) {
+      const key = phone.replace(/\D/g, '');
+      const inFile = seen.phones.get(key);
+      if (inFile !== undefined) return { duplicate: 'phone', duplicateOf: inFile };
+      const existing = this.people.find(
+        (person) =>
+          person.deletedAt === null &&
+          this.personPhones.some(
+            (item) =>
+              item.personId === person.id && item.deletedAt === null && item.numberKey === key,
+          ),
+      );
+      if (existing !== undefined) {
+        return { duplicate: 'phone', duplicateOf: { personId: existing.id, name: existing.name } };
+      }
+    }
+    const nameKey = noteTitleKey(card.name ?? '');
+    if (nameKey !== '') {
+      const inFile = seen.names.get(nameKey);
+      if (inFile !== undefined) return { duplicate: 'name', duplicateOf: inFile };
+      const existing = this.people.find(
+        (person) => person.deletedAt === null && person.nameKey === nameKey,
+      );
+      if (existing !== undefined) {
+        return { duplicate: 'name', duplicateOf: { personId: existing.id, name: existing.name } };
+      }
+    }
+    return { duplicate: 'none', duplicateOf: null };
+  }
+
+  #peopleImportPreview(form: FormData, call: FakeCall): Promise<Response> {
+    const route = 'POST /people/imports/preview';
+    const forced = this.forced.get(route);
+    if (forced) return Promise.resolve(this.#respond(forced));
+    const conditional = this.forcedWhen.get(route)?.find((entry) => entry.when(call));
+    if (conditional) return Promise.resolve(this.#respond(conditional.reply));
+    if (call.headers.get('X-Cupula-Request') !== '1') {
+      return Promise.resolve(this.#respond(fail(403, 'forbidden', 'Requisição recusada.')));
+    }
+    const file = form.get('file');
+    if (!(file instanceof File)) {
+      return Promise.resolve(
+        this.#respond(fail(400, 'validation_error', 'Envie o arquivo .vcf no campo "file".')),
+      );
+    }
+    if (file.size > PEOPLE_IMPORT_MAX_BYTES) {
+      return Promise.resolve(
+        this.#respond(fail(413, 'payload_too_large', 'O arquivo passa de 10 MB.')),
+      );
+    }
+    const fileName = file.name.split(/[\\/]/).pop() ?? 'contatos.vcf';
+    return file.text().then((text) => {
+      const cards = this.#parseVCardCards(text);
+      if (cards.length === 0) {
+        return this.#respond(fail(400, 'validation_error', 'O arquivo não tem cartões vCard.'));
+      }
+      if (cards.length > PEOPLE_IMPORT_CARDS) {
+        return this.#respond(fail(409, 'conflict', 'O arquivo passa de 2 000 cartões.'));
+      }
+      const seen = {
+        emails: new Map<string, { line: number }>(),
+        phones: new Map<string, { line: number }>(),
+        names: new Map<string, { line: number }>(),
+      };
+      const rows: PeopleImportPreviewRow[] = cards.map((card, index) => {
+        const line = index + 1;
+        const classification = this.#classifyVCard(card, seen);
+        for (const email of card.emails) {
+          seen.emails.set(email.trim().toLowerCase(), { line });
+        }
+        for (const phone of card.phones) {
+          seen.phones.set(phone.replace(/\D/g, ''), { line });
+        }
+        if ((card.name ?? '').trim() !== '')
+          seen.names.set(noteTitleKey(card.name ?? ''), { line });
+        const error =
+          (card.name ?? '').trim() === ''
+            ? 'no_name'
+            : (card.name ?? '').length > LIMITS.peopleName
+              ? 'invalid_name'
+              : null;
+        return {
+          line,
+          name: card.name,
+          nickname: card.nickname,
+          company: card.company,
+          emails: card.emails,
+          phones: card.phones,
+          birthday: card.birthday,
+          duplicate: classification.duplicate,
+          duplicateOf: classification.duplicateOf as PeopleImportPreviewRow['duplicateOf'],
+          photo: card.photo ? 'ignored' : 'none',
+          photoReason: card.photo ? 'not_image' : null,
+          error,
+          include: error === null && classification.duplicate === 'none',
+        };
+      });
+      this.#peoplePreviewOrder += 1;
+      const previewToken = `preview_${String(this.#peoplePreviewOrder)}_${this.id().replaceAll('-', '')}`;
+      const preview: PeopleImportPreview = {
+        previewToken,
+        fileName,
+        totalCards: rows.length,
+        duplicateCount: rows.filter((row) => row.duplicate !== 'none').length,
+        errorCount: rows.filter((row) => row.error !== null).length,
+        ignoredPhotoCount: rows.filter((row) => row.photo === 'ignored').length,
+        rows,
+      };
+      this.#peoplePreviews.set(previewToken, { fileName, rows, body: text });
+      return this.#respond(ok(preview));
+    });
+  }
+
+  #alivePerson(id: string): FakePersonRecord | undefined {
+    return this.people.find((item) => item.id === id && item.deletedAt === null);
+  }
+
+  #personRecord(id: string): FakePersonRecord | undefined {
+    return this.people.find((item) => item.id === id);
+  }
+
+  #aliveCircle(id: string): FakeCircleRecord | undefined {
+    return this.circles.find((item) => item.id === id && item.deletedAt === null);
+  }
+
+  #circleOutput(record: FakeCircleRecord): Circle {
+    return {
+      id: record.id,
+      name: record.name,
+      palette: record.palette,
+      position: record.position,
+      personCount: this.personCircles.filter(
+        (item) => item.circleId === record.id && item.deletedAt === null,
+      ).length,
+      revision: record.revision,
+    };
+  }
+
+  #personTagIds(personId: string): string[] {
+    return (
+      this.taggings.find((item) => item.entityType === 'person' && item.entityId === personId)
+        ?.tagIds ?? []
+    );
+  }
+
+  #personCirclesOf(personId: string): CircleRef[] {
+    const ids = new Set(
+      this.personCircles
+        .filter((item) => item.personId === personId && item.deletedAt === null)
+        .map((item) => item.circleId),
+    );
+    return this.circles
+      .filter((item) => item.deletedAt === null && ids.has(item.id))
+      .sort((a, b) => a.position - b.position)
+      .map((item) => ({
+        id: item.id,
+        name: item.name,
+        palette: item.palette,
+      }));
+  }
+
+  #setPersonCircles(personId: string, circleIds: readonly string[]): void {
+    const wanted = new Set(circleIds);
+    for (const link of this.personCircles) {
+      if (link.personId === personId && link.deletedAt === null && !wanted.has(link.circleId)) {
+        link.deletedAt = this.now;
+      }
+    }
+    for (const circleId of circleIds) {
+      const existing = this.personCircles.find(
+        (item) => item.personId === personId && item.circleId === circleId,
+      );
+      if (existing === undefined) {
+        this.personCircles.push({ personId, circleId, revision: 1, deletedAt: null });
+      } else if (existing.deletedAt !== null) {
+        existing.deletedAt = null;
+        existing.revision += 1;
+      }
+    }
+  }
+
+  #setEventPeople(eventId: string, personIds: readonly string[]): void {
+    const wanted = new Set(personIds);
+    for (const link of this.eventPeople) {
+      if (link.eventId === eventId && link.deletedAt === null && !wanted.has(link.personId)) {
+        link.deletedAt = this.now;
+      }
+    }
+    for (const personId of personIds) {
+      const existing = this.eventPeople.find(
+        (item) => item.eventId === eventId && item.personId === personId,
+      );
+      if (existing === undefined) {
+        this.eventPeople.push({ eventId, personId, revision: 1, deletedAt: null });
+      } else if (existing.deletedAt !== null) {
+        existing.deletedAt = null;
+        existing.revision += 1;
+      }
+    }
+  }
+
+  #eventPeopleIds(eventId: string): string[] {
+    return this.eventPeople
+      .filter((item) => item.eventId === eventId && item.deletedAt === null)
+      .map((item) => item.personId);
+  }
+
+  #eventPeopleRefs(eventId: string) {
+    return this.#eventPeopleIds(eventId).flatMap((personId) => {
+      const person = this.#alivePerson(personId);
+      return person === undefined
+        ? []
+        : [
+            {
+              id: person.id,
+              name: person.name,
+              nickname: person.nickname,
+              photoFileId: person.photoFileId,
+            },
+          ];
+    });
+  }
+
+  #setTaskPeople(taskId: string, personIds: readonly string[]): void {
+    const wanted = new Set(personIds);
+    for (const link of this.taskPeople) {
+      if (link.taskId === taskId && link.deletedAt === null && !wanted.has(link.personId)) {
+        link.deletedAt = this.now;
+      }
+    }
+    for (const personId of personIds) {
+      const existing = this.taskPeople.find(
+        (item) => item.taskId === taskId && item.personId === personId,
+      );
+      if (existing === undefined) {
+        this.taskPeople.push({ taskId, personId, revision: 1, deletedAt: null });
+      } else if (existing.deletedAt !== null) {
+        existing.deletedAt = null;
+        existing.revision += 1;
+      }
+    }
+  }
+
+  #taskPeopleIds(taskId: string): string[] {
+    return this.taskPeople
+      .filter((item) => item.taskId === taskId && item.deletedAt === null)
+      .map((item) => item.personId);
+  }
+
+  #taskPeopleRefs(taskId: string) {
+    return this.#taskPeopleIds(taskId).flatMap((personId) => {
+      const person = this.#alivePerson(personId);
+      return person === undefined
+        ? []
+        : [
+            {
+              id: person.id,
+              name: person.name,
+              nickname: person.nickname,
+              photoFileId: person.photoFileId,
+            },
+          ];
+    });
+  }
+
+  #derivedMeetings(personId: string): { event: FakeEventRecord; day: string }[] {
+    const linked = new Set(
+      this.eventPeople
+        .filter((item) => item.personId === personId && item.deletedAt === null)
+        .map((item) => item.eventId),
+    );
+    return this.events
+      .filter(
+        (event) =>
+          linked.has(event.id) &&
+          event.deletedAt === null &&
+          event.origin === 'local' &&
+          event.rrule === null &&
+          event.status !== 'cancelled' &&
+          event.startAt <= this.now,
+      )
+      .map((event) => ({ event, day: dayOf(event.startAt) }));
+  }
+
+  #lastContactDay(personId: string): string | null {
+    const days = [
+      ...this.personInteractions
+        .filter((item) => item.personId === personId && item.deletedAt === null)
+        .map((item) => item.occurredOn),
+      ...this.#derivedMeetings(personId).map((item) => item.day),
+    ].sort();
+    return days.length === 0 ? null : (days[days.length - 1] ?? null);
+  }
+
+  #cadenceOf(person: FakePersonRecord): { nextDueDay: string | null; isDue: boolean } {
+    const every = person.contactEveryDays;
+    if (every === null) return { nextDueDay: null, isDue: false };
+    const anchor =
+      this.#lastContactDay(person.id) ?? person.cadenceStartedDay ?? dayOf(person.createdAt);
+    const base = shiftDay(anchor, every);
+    const snoozed = person.contactSnoozedUntil;
+    const nextDueDay = snoozed !== null && snoozed > base ? snoozed : base;
+    return { nextDueDay, isDue: dayOf(this.now) >= nextDueDay };
+  }
+
+  #birthdayOccurrence(year: number, month: number, day: number): number {
+    const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    return Date.UTC(year, month - 1, Math.min(day, lastDay));
+  }
+
+  #nextBirthdayOf(
+    person: FakePersonRecord,
+  ): { day: string; occurrenceDay: string; year: number } | null {
+    if (person.birthMonth === null || person.birthDay === null) return null;
+    const today = dayOf(this.now);
+    const todayYear = Number(today.slice(0, 4));
+    let year = todayYear;
+    let occurrence = this.#birthdayOccurrence(year, person.birthMonth, person.birthDay);
+    if (dayOf(occurrence) < today) {
+      year += 1;
+      occurrence = this.#birthdayOccurrence(year, person.birthMonth, person.birthDay);
+    }
+    return { day: dayOf(occurrence).slice(5), occurrenceDay: dayOf(occurrence), year };
+  }
+
+  #personSummary(record: FakePersonRecord): PersonSummary {
+    const next = this.#nextBirthdayOf(record);
+    const cadence = this.#cadenceOf(record);
+    return {
+      id: record.id,
+      name: record.name,
+      nickname: record.nickname,
+      photoFileId: record.photoFileId,
+      company: record.company,
+      role: record.role,
+      circles: this.#personCirclesOf(record.id),
+      tagIds: this.#personTagIds(record.id),
+      lifeAreaId: record.lifeAreaId,
+      birthday:
+        record.birthMonth === null || record.birthDay === null
+          ? null
+          : { month: record.birthMonth, day: record.birthDay, year: record.birthYear },
+      nextBirthday:
+        next === null
+          ? null
+          : {
+              day: next.day,
+              age: record.birthYear === null ? null : next.year - record.birthYear,
+            },
+      lastContactDay: this.#lastContactDay(record.id),
+      contactEveryDays: record.contactEveryDays,
+      nextDueDay: cadence.nextDueDay,
+      isDue: cadence.isDue,
+      revision: record.revision,
+    };
+  }
+
+  #personEmailsOf(personId: string) {
+    return this.personEmails
+      .filter((item) => item.personId === personId && item.deletedAt === null)
+      .map((item) => ({ id: item.id, label: item.label, address: item.address }));
+  }
+
+  #personPhonesOf(personId: string) {
+    return this.personPhones
+      .filter((item) => item.personId === personId && item.deletedAt === null)
+      .map((item) => ({ id: item.id, label: item.label, number: item.number }));
+  }
+
+  #personLinksOf(personId: string) {
+    return this.personLinks
+      .filter((item) => item.personId === personId && item.deletedAt === null)
+      .map((item) => ({ id: item.id, label: item.label, url: item.url }));
+  }
+
+  #personDatesOf(personId: string): PersonDate[] {
+    return this.personDates
+      .filter((item) => item.personId === personId && item.deletedAt === null)
+      .sort((a, b) => a.month - b.month || a.day - b.day || a.id.localeCompare(b.id))
+      .map((item) => this.#personDateOutput(item));
+  }
+
+  #personDateOutput(record: FakePersonDateRecord): PersonDate {
+    return {
+      id: record.id,
+      personId: record.personId,
+      label: record.label,
+      month: record.month,
+      day: record.day,
+      year: record.year,
+      yearly: record.yearly,
+      revision: record.revision,
+    };
+  }
+
+  #manualInteraction(record: FakePersonInteractionRecord): PersonInteraction {
+    return {
+      id: record.id,
+      personId: record.personId,
+      kind: record.kind,
+      occurredOn: record.occurredOn,
+      summary: record.summary,
+      derived: false,
+      revision: record.revision,
+    };
+  }
+
+  #mentionRefsOf(doc: EditorDoc): { personId: string; name: string }[] {
+    const refs = new Map<string, string>();
+    const visit = (node: unknown): void => {
+      if (!isRecord(node)) return;
+      if (node['type'] === 'personMention') {
+        const attrs = node['attrs'];
+        if (isRecord(attrs)) {
+          const personId = attrs['personId'];
+          const name = attrs['name'];
+          if (typeof personId === 'string' && typeof name === 'string') {
+            refs.set(personId, name);
+          }
+        }
+      }
+      const content = node['content'];
+      if (Array.isArray(content)) {
+        for (const child of content) visit(child);
+      }
+    };
+    for (const block of doc.content) visit(block);
+    return [...refs].map(([personId, name]) => ({ personId, name }));
+  }
+
+  #mentionLinkId(pageId: string, personId: string): string {
+    const key = `${pageId}:${personId}`;
+    const existing = this.#mentionLinks.get(key);
+    if (existing !== undefined) return existing;
+    const id = this.id();
+    this.#mentionLinks.set(key, id);
+    return id;
+  }
+
+  #pageTakenByPerson(pageId: string, exceptPersonId?: string): boolean {
+    return this.people.some(
+      (person) =>
+        person.deletedAt === null && person.pageId === pageId && person.id !== exceptPersonId,
+    );
+  }
+
+  #pagesMentioning(personId: string): FakePageRecord[] {
+    return this.pages
+      .filter(
+        (page) =>
+          page.deletedAt === null &&
+          page.cupolaId === null &&
+          this.#mentionRefsOf(page.doc).some((ref) => ref.personId === personId),
+      )
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+
+  #aliveTasksOfPerson(personId: string): FakeTaskRecord[] {
+    const ids = new Set(
+      this.taskPeople
+        .filter((item) => item.personId === personId && item.deletedAt === null)
+        .map((item) => item.taskId),
+    );
+    return this.tasks.filter((item) => item.deletedAt === null && ids.has(item.id));
+  }
+
+  #aliveEventsOfPerson(personId: string): FakeEventRecord[] {
+    const ids = new Set(
+      this.eventPeople
+        .filter((item) => item.personId === personId && item.deletedAt === null)
+        .map((item) => item.eventId),
+    );
+    return this.events.filter((item) => item.deletedAt === null && ids.has(item.id));
+  }
+
+  #personCounters(personId: string) {
+    const notes = this.#pagesMentioning(personId);
+    return {
+      interactions: this.personInteractions.filter(
+        (item) => item.personId === personId && item.deletedAt === null,
+      ).length,
+      mentions: notes.reduce((total, page) => total + this.#mentionRefsOf(page.doc).length, 0),
+      notes: notes.length,
+      events: this.#aliveEventsOfPerson(personId).length,
+      tasks: this.#aliveTasksOfPerson(personId).length,
+    };
+  }
+
+  #personDetail(record: FakePersonRecord): PersonDetail {
+    const page = record.pageId === null ? undefined : this.#record(record.pageId);
+    const tasks = this.#aliveTasksOfPerson(record.id)
+      .filter((item) => item.status === 'open')
+      .sort((a, b) => (dueOf(a) ?? Number.MAX_SAFE_INTEGER) - (dueOf(b) ?? Number.MAX_SAFE_INTEGER))
+      .slice(0, 5)
+      .map((item) => this.#taskSummary(item));
+    const events = this.#aliveEventsOfPerson(record.id)
+      .sort((a, b) => b.startAt - a.startAt)
+      .slice(0, 5)
+      .map((item) => this.#eventSummary(item));
+    return {
+      ...this.#personSummary(record),
+      metWhere: record.metWhere,
+      emails: this.#personEmailsOf(record.id),
+      phones: this.#personPhonesOf(record.id),
+      links: this.#personLinksOf(record.id),
+      page:
+        page === undefined ? null : { id: page.id, title: page.title, deletedAt: page.deletedAt },
+      dates: this.#personDatesOf(record.id),
+      cadence: {
+        startedDay: record.cadenceStartedDay,
+        snoozedUntil: record.contactSnoozedUntil,
+      },
+      counters: this.#personCounters(record.id),
+      importBatchId: record.importBatchId,
+      createdAt: record.createdAt,
+      updatedAt: record.updatedAt,
+      recentTasks: tasks,
+      recentEvents: events,
+    };
+  }
+
+  #newPersonEmail(
+    personId: string,
+    input: { label: string; address: string },
+  ): FakePersonEmailRecord {
+    return {
+      id: this.id(),
+      personId,
+      label: input.label,
+      address: input.address,
+      addressKey: input.address.trim().toLowerCase(),
+      revision: 1,
+      deletedAt: null,
+    };
+  }
+
+  #newPersonPhone(
+    personId: string,
+    input: { label: string; number: string },
+  ): FakePersonPhoneRecord {
+    return {
+      id: this.id(),
+      personId,
+      label: input.label,
+      number: input.number,
+      numberKey: input.number.replace(/\D/g, ''),
+      revision: 1,
+      deletedAt: null,
+    };
+  }
+
+  #newPersonLink(personId: string, input: { label: string; url: string }): FakePersonLinkRecord {
+    return {
+      id: this.id(),
+      personId,
+      label: input.label,
+      url: input.url,
+      revision: 1,
+      deletedAt: null,
+    };
+  }
+
+  #peopleMatching(
+    query: {
+      q?: string | undefined;
+      circleId?: string | undefined;
+      tagId?: string | undefined;
+      areaId?: string | undefined;
+      cadence?: 'due' | 'on' | 'off' | undefined;
+    },
+    exclude?: string,
+  ): FakePersonRecord[] {
+    const term = noteTitleKey(query.q ?? '');
+    const digits = (query.q ?? '').replace(/\D/g, '');
+    return this.people.filter((person) => {
+      if (person.deletedAt !== null || person.id === exclude) return false;
+      if (
+        query.circleId !== undefined &&
+        !this.personCircles.some(
+          (link) =>
+            link.personId === person.id &&
+            link.circleId === query.circleId &&
+            link.deletedAt === null,
+        )
+      ) {
+        return false;
+      }
+      if (query.tagId !== undefined && !this.#personTagIds(person.id).includes(query.tagId)) {
+        return false;
+      }
+      if (query.areaId !== undefined && person.lifeAreaId !== query.areaId) return false;
+      const cadence = this.#cadenceOf(person);
+      if (query.cadence === 'due' && !cadence.isDue) return false;
+      if (query.cadence === 'on' && person.contactEveryDays === null) return false;
+      if (query.cadence === 'off' && person.contactEveryDays !== null) return false;
+      if (term === '' && digits.length === 0) return true;
+      const haystack = [
+        noteTitleKey(person.name),
+        noteTitleKey(person.nickname ?? ''),
+        noteTitleKey(person.company ?? ''),
+        noteTitleKey(person.role ?? ''),
+        ...this.personEmails
+          .filter((item) => item.personId === person.id && item.deletedAt === null)
+          .map((item) => item.addressKey),
+        ...this.personPhones
+          .filter((item) => item.personId === person.id && item.deletedAt === null)
+          .map((item) => item.numberKey),
+      ];
+      if (haystack.some((value) => value.includes(term))) return true;
+      if (digits.length >= 3) {
+        return this.personPhones.some(
+          (item) =>
+            item.personId === person.id &&
+            item.deletedAt === null &&
+            item.numberKey.includes(digits),
+        );
+      }
+      return false;
+    });
+  }
+
   #eventSummary(record: FakeEventRecord): EventSummary {
     return {
       id: record.id,
@@ -3235,6 +4361,7 @@ export class FakeApi {
       taskId: record.taskId,
       taskOccurrenceAt: record.taskOccurrenceAt,
       exceptions: this.#exceptionsOf(record.id),
+      people: this.#eventPeopleRefs(record.id),
     };
   }
 
@@ -3652,6 +4779,7 @@ export class FakeApi {
       reminderOffsetMinutes: record.reminderOffsetMinutes,
       tagIds: [...record.tagIds],
       subtasks: this.#subtasksOf(record.id).map((item) => this.#taskSummary(item)),
+      people: this.#taskPeopleRefs(record.id),
     };
   }
 
@@ -5231,6 +6359,9 @@ export class FakeApi {
     if (method === 'POST' && path === '/finance/imports/preview' && init.body instanceof FormData) {
       return this.#financePreview(init.body, call);
     }
+    if (method === 'POST' && path === '/people/imports/preview' && init.body instanceof FormData) {
+      return this.#peopleImportPreview(init.body, call);
+    }
     return Promise.resolve(this.#reply(method, path, url, body, headers, init.body, call));
   }
 
@@ -6084,6 +7215,32 @@ export class FakeApi {
       return ok(meta, 201);
     }
 
+    const pageMentionsMatch = /^\/pages\/([^/]+)\/mentions$/.exec(path);
+    if (pageMentionsMatch && method === 'GET') {
+      const id = pageMentionsMatch[1];
+      const record = id === undefined ? undefined : this.#alive(id);
+      if (!id || !record) return fail(404, 'not_found', 'Página não encontrada.');
+      const items: PersonMentionResolved[] = this.#mentionRefsOf(record.doc)
+        .slice(0, LIMITS.personMentionsPerPage)
+        .map((ref) => {
+          const person = this.#alivePerson(ref.personId);
+          return person === undefined
+            ? {
+                personId: ref.personId,
+                name: ref.name,
+                photoFileId: null,
+                deleted: true,
+              }
+            : {
+                personId: person.id,
+                name: person.name,
+                photoFileId: person.photoFileId,
+                deleted: false,
+              };
+        });
+      return ok({ items });
+    }
+
     const pageAttachedMatch = /^\/pages\/([^/]+)\/attached$/.exec(path);
     if (pageAttachedMatch && method === 'GET') {
       const id = pageAttachedMatch[1];
@@ -6161,6 +7318,954 @@ export class FakeApi {
         record.updatedAt = this.now;
         return ok(this.#summary(record));
       }
+    }
+
+    if (route === 'GET /circles') {
+      const items = this.circles
+        .filter((item) => item.deletedAt === null)
+        .sort((a, b) => a.position - b.position || a.createdAt - b.createdAt)
+        .map((item) => this.#circleOutput(item));
+      return ok({ items });
+    }
+
+    if (route === 'POST /circles') {
+      const parsed = circleCreateInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Círculo inválido.');
+      const alive = this.circles.filter((item) => item.deletedAt === null);
+      if (alive.length >= LIMITS.circles)
+        return fail(409, 'conflict', 'Teto de círculos atingido.');
+      const key = noteTitleKey(parsed.data.name);
+      if (alive.some((item) => item.nameKey === key)) {
+        return fail(409, 'conflict', 'Já existe um círculo com esse nome.');
+      }
+      const created = this.addCircle(parsed.data.name, { palette: parsed.data.palette });
+      return ok(created, 201);
+    }
+
+    if (route === 'PUT /circles/order') {
+      const parsed = circleOrderInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Ordem de círculos inválida.');
+      const alive = this.circles.filter((item) => item.deletedAt === null);
+      const ids = parsed.data.ids;
+      if (ids.length !== alive.length || alive.some((item) => !ids.includes(item.id))) {
+        return fail(400, 'validation_error', 'A ordem precisa incluir todos os círculos.');
+      }
+      for (const [position, id] of ids.entries()) {
+        const record = alive.find((item) => item.id === id);
+        if (record !== undefined) record.position = position;
+      }
+      return ok({
+        items: ids.flatMap((id) => {
+          const record = alive.find((item) => item.id === id);
+          return record === undefined ? [] : [this.#circleOutput(record)];
+        }),
+      });
+    }
+
+    const circleMatch = /^\/circles\/([^/]+)$/.exec(path);
+    if (circleMatch !== null) {
+      const circle = circleMatch[1] === undefined ? undefined : this.#aliveCircle(circleMatch[1]);
+      if (!circle) return fail(404, 'not_found', 'Círculo não encontrado.');
+      if (method === 'PATCH') {
+        const parsed = circleUpdateInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Círculo inválido.');
+        if (parsed.data.baseRevision !== circle.revision) {
+          return failWithDetails(409, 'conflict', 'O círculo mudou em outra aba.', {
+            currentRevision: circle.revision,
+            updatedAt: circle.updatedAt,
+          });
+        }
+        if (parsed.data.name !== undefined) {
+          const key = noteTitleKey(parsed.data.name);
+          const duplicate = this.circles.some(
+            (item) => item.id !== circle.id && item.deletedAt === null && item.nameKey === key,
+          );
+          if (duplicate) return fail(409, 'conflict', 'Já existe um círculo com esse nome.');
+          circle.name = parsed.data.name;
+          circle.nameKey = key;
+        }
+        if (parsed.data.palette !== undefined) circle.palette = parsed.data.palette;
+        circle.revision += 1;
+        circle.updatedAt = this.now;
+        return ok(this.#circleOutput(circle));
+      }
+      if (method === 'DELETE') {
+        const personCount = this.personCircles.filter(
+          (item) => item.circleId === circle.id && item.deletedAt === null,
+        ).length;
+        for (const link of this.personCircles) {
+          if (link.circleId === circle.id && link.deletedAt === null) link.deletedAt = this.now;
+        }
+        circle.deletedAt = this.now;
+        circle.updatedAt = this.now;
+        return ok({ ok: true, personCount });
+      }
+    }
+
+    if (route === 'GET /people') {
+      const raw: Record<string, unknown> = {};
+      for (const key of ['q', 'circleId', 'tagId', 'areaId', 'cadence', 'sort', 'cursor']) {
+        const value = query.get(key);
+        if (value !== null) raw[key] = value;
+      }
+      const limit = query.get('limit');
+      if (limit !== null) raw['limit'] = limit;
+      const parsed = peopleListQuerySchema.safeParse(raw);
+      if (!parsed.success) return fail(400, 'validation_error', 'Filtro de pessoas inválido.');
+      const data = parsed.data;
+      const items = this.#peopleMatching(data);
+      if (data.sort === 'lastContact') {
+        items.sort(
+          (a, b) =>
+            (this.#lastContactDay(b.id) ?? '').localeCompare(this.#lastContactDay(a.id) ?? '') ||
+            a.nameKey.localeCompare(b.nameKey),
+        );
+      } else if (data.sort === 'due') {
+        items.sort(
+          (a, b) =>
+            (this.#cadenceOf(a).nextDueDay ?? '9999-12-31').localeCompare(
+              this.#cadenceOf(b).nextDueDay ?? '9999-12-31',
+            ) || a.nameKey.localeCompare(b.nameKey),
+        );
+      } else {
+        items.sort((a, b) => a.nameKey.localeCompare(b.nameKey) || a.id.localeCompare(b.id));
+      }
+      const summaries = items.map((item) => this.#personSummary(item));
+      return ok(paginate(summaries, query));
+    }
+
+    if (route === 'GET /people/overview') {
+      const today = dayOf(this.now);
+      const birthdays = this.#peopleMatching({})
+        .flatMap((person) => {
+          const next = this.#nextBirthdayOf(person);
+          if (next === null) return [];
+          const daysUntil = daysBetweenDays(today, next.occurrenceDay);
+          if (daysUntil < 0 || daysUntil > 30) return [];
+          return [
+            {
+              personId: person.id,
+              name: person.name,
+              photoFileId: person.photoFileId,
+              day: next.day,
+              age: person.birthYear === null ? null : next.year - person.birthYear,
+              daysUntil,
+            },
+          ];
+        })
+        .sort((a, b) => a.daysUntil - b.daysUntil || a.name.localeCompare(b.name))
+        .slice(0, 3);
+      const toContact = this.#peopleMatching({})
+        .filter((person) => this.#cadenceOf(person).isDue)
+        .sort(
+          (a, b) =>
+            (this.#cadenceOf(a).nextDueDay ?? '').localeCompare(
+              this.#cadenceOf(b).nextDueDay ?? '',
+            ) || a.nameKey.localeCompare(b.nameKey),
+        )
+        .slice(0, 3)
+        .map((person) => {
+          const nextDueDay = this.#cadenceOf(person).nextDueDay ?? today;
+          return {
+            personId: person.id,
+            name: person.name,
+            photoFileId: person.photoFileId,
+            lastContactDay: this.#lastContactDay(person.id),
+            nextDueDay,
+            daysOverdue: Math.max(0, daysBetweenDays(nextDueDay, today)),
+          };
+        });
+      return ok({ birthdays, toContact });
+    }
+
+    if (route === 'GET /people/to-contact') {
+      const items = this.#peopleMatching({})
+        .filter((person) => this.#cadenceOf(person).isDue)
+        .sort(
+          (a, b) =>
+            (this.#cadenceOf(a).nextDueDay ?? '').localeCompare(
+              this.#cadenceOf(b).nextDueDay ?? '',
+            ) || a.nameKey.localeCompare(b.nameKey),
+        )
+        .map((person) => this.#personSummary(person));
+      return ok({ items, nextCursor: null });
+    }
+
+    if (route === 'GET /people/birthdays') {
+      const month = Number(query.get('month'));
+      if (!Number.isInteger(month) || month < 1 || month > 12) {
+        return fail(400, 'validation_error', 'Mês inválido.');
+      }
+      const items = this.#peopleMatching({})
+        .filter((person) => person.birthMonth === month)
+        .flatMap((person) => {
+          const next = this.#nextBirthdayOf(person);
+          if (next === null) return [];
+          return [
+            {
+              personId: person.id,
+              name: person.name,
+              photoFileId: person.photoFileId,
+              day: next.day,
+              age: person.birthYear === null ? null : next.year - person.birthYear,
+            },
+          ];
+        })
+        .sort((a, b) => a.day.localeCompare(b.day) || a.name.localeCompare(b.name));
+      return ok({ month, items });
+    }
+
+    if (route === 'GET /people/mention-targets') {
+      const term = (query.get('q') ?? '').trim();
+      if (term === '') return fail(400, 'validation_error', 'Digite o que procurar.');
+      const limit = Math.min(8, Math.max(1, Number(query.get('limit') ?? '8')));
+      const key = noteTitleKey(term);
+      const items = this.#peopleMatching({})
+        .filter(
+          (person) =>
+            noteTitleKey(person.name).includes(key) ||
+            noteTitleKey(person.nickname ?? '').includes(key),
+        )
+        .sort((a, b) => a.nameKey.localeCompare(b.nameKey))
+        .slice(0, limit)
+        .map((person) => ({
+          id: person.id,
+          name: person.name,
+          nickname: person.nickname,
+          photoFileId: person.photoFileId,
+        }));
+      return ok({ items });
+    }
+
+    const personCollectionMatch =
+      /^\/people\/([^/]+)\/(impact|notes|tasks|events|interactions|dates)$/.exec(path);
+    if (personCollectionMatch !== null && method === 'GET') {
+      const personId = personCollectionMatch[1] ?? '';
+      const collection = personCollectionMatch[2];
+      const person = this.#alivePerson(personId);
+      if (person === undefined) return fail(404, 'not_found', 'Pessoa não encontrada.');
+
+      if (collection === 'impact') {
+        const counters = this.#personCounters(person.id);
+        return ok({
+          mentions: counters.mentions,
+          notes: counters.notes,
+          events: counters.events,
+          tasks: counters.tasks,
+          interactions: counters.interactions,
+        });
+      }
+
+      if (collection === 'dates') {
+        return ok({ items: this.#personDatesOf(person.id) });
+      }
+
+      if (collection === 'interactions') {
+        const manual: PersonInteraction[] = this.personInteractions
+          .filter((item) => item.personId === person.id && item.deletedAt === null)
+          .map((item) => this.#manualInteraction(item));
+        const derived: PersonInteraction[] = this.#derivedMeetings(person.id).map((item) => ({
+          id: item.event.id,
+          derived: true,
+          eventId: item.event.id,
+          kind: 'meeting',
+          occurredOn: item.day,
+          summary: item.event.title,
+        }));
+        const items = [...manual, ...derived].sort(
+          (a, b) => b.occurredOn.localeCompare(a.occurredOn) || b.id.localeCompare(a.id),
+        );
+        return ok(paginate(items, query));
+      }
+
+      if (collection === 'tasks') {
+        const status = query.get('status') ?? 'all';
+        if (status !== 'open' && status !== 'all') {
+          return fail(400, 'validation_error', 'Filtro de tarefas inválido.');
+        }
+        const items = this.#aliveTasksOfPerson(person.id)
+          .filter((item) => status === 'all' || item.status === 'open')
+          .sort(
+            (a, b) =>
+              (dueOf(a) ?? Number.MAX_SAFE_INTEGER) - (dueOf(b) ?? Number.MAX_SAFE_INTEGER) ||
+              a.position - b.position ||
+              a.id.localeCompare(b.id),
+          )
+          .map((item) => ({
+            ...this.#taskSummary(item),
+            parentTitle:
+              item.parentId === null ? null : (this.#aliveTask(item.parentId)?.title ?? null),
+          }));
+        return ok(paginate(items, query));
+      }
+
+      if (collection === 'events') {
+        const from = Number(query.get('from') ?? '');
+        const to = Number(query.get('to') ?? '');
+        if (!Number.isInteger(from) || !Number.isInteger(to) || to <= from) {
+          return fail(400, 'validation_error', 'Intervalo inválido.');
+        }
+        if (to - from > 62 * DAY_MS) {
+          return fail(400, 'validation_error', 'A janela de eventos passa de 62 dias.');
+        }
+        const items = this.#aliveEventsOfPerson(person.id)
+          .filter((event) => event.startAt < to && (event.rrule !== null || event.endAt > from))
+          .sort((a, b) => a.startAt - b.startAt || a.id.localeCompare(b.id))
+          .map((event) => this.#eventSummary(event));
+        return ok({ items });
+      }
+
+      const notes = this.#pagesMentioning(person.id);
+      const items = notes.map((page) => ({
+        linkId: this.#mentionLinkId(page.id, person.id),
+        pageId: page.id,
+        title: page.title,
+        icon: page.icon,
+        updatedAt: page.updatedAt,
+      }));
+      return ok(paginate(items, query));
+    }
+
+    if (route === 'POST /people/imports') {
+      const parsed = peopleImportCommitInputSchema.safeParse(body);
+      if (!parsed.success)
+        return fail(400, 'validation_error', 'Confirmação de importação inválida.');
+      const preview = this.#peoplePreviews.get(parsed.data.previewToken);
+      if (preview === undefined) {
+        return this.#consumedPeoplePreviews.has(parsed.data.previewToken)
+          ? fail(409, 'invalid_state', 'A prévia expirou. Envie o arquivo de novo.')
+          : fail(404, 'not_found', 'Prévia não encontrada.');
+      }
+      const includeByLine = new Map(
+        parsed.data.rows.map((row) => [row.line, row.include] as const),
+      );
+      const seen = {
+        emails: new Map<string, { line: number }>(),
+        phones: new Map<string, { line: number }>(),
+        names: new Map<string, { line: number }>(),
+      };
+      const batch: FakePersonImportBatchRecord = {
+        id: this.id(),
+        fileName: preview.fileName,
+        contactCount: preview.rows.length,
+        importedCount: 0,
+        duplicateCount: 0,
+        skippedCount: 0,
+        createdAt: this.now,
+        deletedAt: null,
+      };
+      for (const row of preview.rows) {
+        const classification = this.#classifyVCard(
+          { name: row.name, emails: row.emails, phones: row.phones },
+          seen,
+        );
+        for (const email of row.emails) {
+          seen.emails.set(email.trim().toLowerCase(), { line: row.line });
+        }
+        for (const phone of row.phones) {
+          seen.phones.set(phone.replace(/\D/g, ''), { line: row.line });
+        }
+        if ((row.name ?? '').trim() !== '')
+          seen.names.set(noteTitleKey(row.name ?? ''), { line: row.line });
+        if (classification.duplicate !== 'none') batch.duplicateCount += 1;
+        if (includeByLine.get(row.line) !== true || row.error !== null) continue;
+        if ((row.name ?? '').trim() === '') continue;
+        this.addPerson(row.name ?? '', {
+          nickname: row.nickname,
+          company: row.company,
+          birthMonth: row.birthday?.month ?? null,
+          birthDay: row.birthday?.day ?? null,
+          birthYear: row.birthday?.year ?? null,
+          emails: row.emails.map((address) => ({ label: 'Pessoal', address })),
+          phones: row.phones.map((number) => ({ label: 'Celular', number })),
+          importBatchId: batch.id,
+        });
+        batch.importedCount += 1;
+      }
+      batch.skippedCount = batch.contactCount - batch.importedCount;
+      this.personImportBatches.push(batch);
+      this.#peoplePreviews.delete(parsed.data.previewToken);
+      this.#consumedPeoplePreviews.add(parsed.data.previewToken);
+      return ok(
+        {
+          id: batch.id,
+          fileName: batch.fileName,
+          contactCount: batch.contactCount,
+          importedCount: batch.importedCount,
+          duplicateCount: batch.duplicateCount,
+          skippedCount: batch.skippedCount,
+          createdAt: batch.createdAt,
+        },
+        201,
+      );
+    }
+
+    const peopleImportMatch = /^\/people\/imports\/([^/]+)$/.exec(path);
+    if (peopleImportMatch !== null && method === 'DELETE') {
+      const batch = this.personImportBatches.find(
+        (item) => item.id === peopleImportMatch[1] && item.deletedAt === null,
+      );
+      if (batch === undefined) return fail(404, 'not_found', 'Lote não encontrado.');
+      batch.deletedAt = this.now;
+      for (const person of this.people) {
+        if (person.importBatchId === batch.id && person.deletedAt === null) {
+          person.deletedAt = this.now;
+          person.updatedAt = this.now;
+        }
+      }
+      return ok({ ok: true });
+    }
+
+    if (/^\/people\/export\.vcf$/.test(path) && method === 'GET') {
+      const photos = query.get('photos') !== '0';
+      const filters: {
+        circleId?: string;
+        tagId?: string;
+        areaId?: string;
+      } = {};
+      const circleId = query.get('circleId');
+      const tagId = query.get('tagId');
+      const areaId = query.get('areaId');
+      if (circleId !== null) filters.circleId = circleId;
+      if (tagId !== null) filters.tagId = tagId;
+      if (areaId !== null) filters.areaId = areaId;
+      const selected = this.#peopleMatching(filters).sort(
+        (a, b) => a.nameKey.localeCompare(b.nameKey) || a.id.localeCompare(b.id),
+      );
+      if (selected.length > LIMITS.peopleExportPeople) {
+        return fail(409, 'conflict', 'Use um filtro ou exporte sem fotos.');
+      }
+      const escape = (value: string): string =>
+        value
+          .replace(/\\/g, '\\\\')
+          .replace(/\r/g, '')
+          .replace(/\n/g, '\\n')
+          .replace(/;/g, '\\;')
+          .replace(/,/g, '\\,');
+      const pad = (value: number): string => String(value).padStart(2, '0');
+      const lines: string[] = [];
+      for (const person of selected) {
+        lines.push('BEGIN:VCARD', 'VERSION:3.0');
+        lines.push(`FN:${escape(person.name)}`);
+        lines.push(`N:${escape(person.name)};;;;`);
+        if (person.nickname !== null) lines.push(`NICKNAME:${escape(person.nickname)}`);
+        if (person.birthMonth !== null && person.birthDay !== null) {
+          lines.push(
+            `BDAY:${
+              person.birthYear === null
+                ? `--${pad(person.birthMonth)}${pad(person.birthDay)}`
+                : `${String(person.birthYear)}-${pad(person.birthMonth)}-${pad(person.birthDay)}`
+            }`,
+          );
+        }
+        for (const email of this.personEmails.filter(
+          (item) => item.personId === person.id && item.deletedAt === null,
+        )) {
+          lines.push(`EMAIL;TYPE=${escape(email.label)}:${escape(email.address)}`);
+        }
+        for (const phone of this.personPhones.filter(
+          (item) => item.personId === person.id && item.deletedAt === null,
+        )) {
+          lines.push(`TEL;TYPE=${escape(phone.label)}:${escape(phone.number)}`);
+        }
+        if (person.company !== null) lines.push(`ORG:${escape(person.company)}`);
+        if (person.role !== null) lines.push(`TITLE:${escape(person.role)}`);
+        for (const link of this.personLinks.filter(
+          (item) => item.personId === person.id && item.deletedAt === null,
+        )) {
+          lines.push(`URL;TYPE=${escape(link.label)}:${escape(link.url)}`);
+        }
+        if (person.metWhere !== null) lines.push(`NOTE:${escape(person.metWhere)}`);
+        if (photos && person.photoFileId !== null) {
+          lines.push('PHOTO;ENCODING=b;TYPE=PNG:iVBORw0KGgo=');
+        }
+        lines.push('END:VCARD');
+      }
+      return {
+        status: 200,
+        body: null,
+        headers: {
+          'Content-Disposition': 'attachment; filename="pessoas.vcf"',
+        },
+        raw: { text: `${lines.join('\r\n')}\r\n`, contentType: 'text/vcard; charset=utf-8' },
+      };
+    }
+
+    const personMatch = /^\/people\/([^/]+)$/.exec(path);
+    if (personMatch !== null && method === 'GET') {
+      const personId = personMatch[1] ?? '';
+      const person = this.#alivePerson(personId);
+      if (person === undefined) return fail(404, 'not_found', 'Pessoa não encontrada.');
+      return ok(this.#personDetail(person));
+    }
+
+    if (route === 'POST /people') {
+      const parsed = personCreateInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Pessoa inválida.');
+      const data = parsed.data;
+      if (data.circleIds !== undefined) {
+        for (const circleId of data.circleIds) {
+          if (this.#aliveCircle(circleId) === undefined) {
+            return fail(404, 'not_found', 'Círculo não encontrado.');
+          }
+        }
+      }
+      if (data.pageId !== undefined && data.pageId !== null) {
+        const page = this.#alive(data.pageId);
+        if (page === undefined) return fail(404, 'not_found', 'Página não encontrada.');
+        const taken = this.#pageTakenByPerson(page.id);
+        if (page.cupolaId !== null || taken) {
+          return fail(409, 'conflict', 'A página já está ligada a outra pessoa.');
+        }
+      }
+      if (
+        data.lifeAreaId !== undefined &&
+        data.lifeAreaId !== null &&
+        !this.lifeAreas.some((area) => area.id === data.lifeAreaId)
+      ) {
+        return fail(404, 'not_found', 'Área da vida não encontrada.');
+      }
+      const created = this.addPerson(data.name, {
+        nickname: data.nickname ?? null,
+        company: data.company ?? null,
+        role: data.role ?? null,
+        metWhere: data.metWhere ?? null,
+        birthMonth: data.birthday?.month ?? null,
+        birthDay: data.birthday?.day ?? null,
+        birthYear: data.birthday?.year ?? null,
+        emails: data.emails ?? [],
+        phones: data.phones ?? [],
+        links: data.links ?? [],
+        circleIds: data.circleIds ?? [],
+        tagIds: data.tagIds ?? [],
+        lifeAreaId: data.lifeAreaId ?? null,
+        pageId: data.pageId ?? null,
+        remindDaysBefore: data.remindDaysBefore ?? 3,
+        contactEveryDays: data.contactEveryDays ?? null,
+        cadenceStartedDay:
+          data.contactEveryDays === null || data.contactEveryDays === undefined
+            ? null
+            : dayOf(this.now),
+      });
+      for (const date of data.dates ?? []) {
+        this.personDates.push({
+          id: this.id(),
+          personId: created.id,
+          label: date.label,
+          month: date.month,
+          day: date.day,
+          year: date.year ?? null,
+          yearly: date.yearly,
+          revision: 1,
+          deletedAt: null,
+        });
+      }
+      const record = this.people.find((item) => item.id === created.id);
+      if (record === undefined) return fail(404, 'not_found', 'Pessoa não encontrada.');
+      return ok(this.#personDetail(record), 201);
+    }
+
+    const personActionMatch = /^\/people\/([^/]+)\/(photo|contact|snooze|cadence|note)$/.exec(path);
+    if (personActionMatch !== null) {
+      const personId = personActionMatch[1] ?? '';
+      const action = personActionMatch[2];
+      const person = this.#alivePerson(personId);
+      if (person === undefined) return fail(404, 'not_found', 'Pessoa não encontrada.');
+
+      const expectRevision = (revision: number): Reply | null =>
+        revision === person.revision
+          ? null
+          : failWithDetails(409, 'conflict', 'A pessoa mudou em outra aba.', {
+              currentRevision: person.revision,
+              updatedAt: person.updatedAt,
+            });
+
+      if (action === 'photo' && method === 'PUT') {
+        const form = requestBody instanceof FormData ? requestBody : null;
+        if (form === null) return fail(400, 'validation_error', 'Envie multipart/form-data.');
+        const file = form.get('file');
+        if (!(file instanceof File)) {
+          return fail(400, 'validation_error', 'Envie exatamente um arquivo no campo "file".');
+        }
+        const revision = Number(form.get('baseRevision'));
+        const conflict = expectRevision(revision);
+        if (conflict !== null) return conflict;
+        if (file.size > PERSON_PHOTO_MAX_BYTES) {
+          return fail(413, 'payload_too_large', 'A foto passa de 5 MB.');
+        }
+        if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+          return fail(400, 'validation_error', 'A foto precisa ser PNG, JPG ou WEBP.');
+        }
+        const meta: FileMeta = {
+          id: this.id(),
+          mime: file.type,
+          size: file.size,
+          sha256: 'a'.repeat(64),
+          originalName: file.name,
+          safeName: file.name.replace(/[^\w.\- ]/g, '_'),
+          disposition: 'inline',
+          width: 512,
+          height: 512,
+          createdAt: this.now,
+          updatedAt: this.now,
+        };
+        this.files.push(meta);
+        person.photoFileId = meta.id;
+        person.revision += 1;
+        person.updatedAt = this.now;
+        return ok(this.#personDetail(person));
+      }
+
+      if (action === 'photo' && method === 'DELETE') {
+        const revision = Number(query.get('baseRevision'));
+        const conflict = expectRevision(revision);
+        if (conflict !== null) return conflict;
+        person.photoFileId = null;
+        person.revision += 1;
+        person.updatedAt = this.now;
+        return ok(this.#personDetail(person));
+      }
+
+      if (action === 'contact' && method === 'POST') {
+        this.personInteractions.push({
+          id: this.id(),
+          personId: person.id,
+          kind: 'other',
+          occurredOn: dayOf(this.now),
+          summary: 'Falei com ela',
+          revision: 1,
+          createdAt: this.now,
+          updatedAt: this.now,
+          deletedAt: null,
+        });
+        person.contactSnoozedUntil = null;
+        person.revision += 1;
+        person.updatedAt = this.now;
+        return ok(this.#personDetail(person));
+      }
+
+      if (action === 'snooze' && method === 'POST') {
+        const parsed = personSnoozeInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Adiamento inválido.');
+        const today = dayOf(this.now);
+        const base = this.#cadenceOf(person).nextDueDay;
+        const target = shiftDay(today, parsed.data.days);
+        person.contactSnoozedUntil = base !== null && base > target ? base : target;
+        person.revision += 1;
+        person.updatedAt = this.now;
+        return ok(this.#personDetail(person));
+      }
+
+      if (action === 'cadence' && method === 'PUT') {
+        const parsed = personCadenceInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Cadência inválida.');
+        const conflict = expectRevision(parsed.data.baseRevision);
+        if (conflict !== null) return conflict;
+        if (parsed.data.everyDays === null) {
+          person.contactEveryDays = null;
+          person.cadenceStartedDay = null;
+        } else {
+          if (person.contactEveryDays === null) person.cadenceStartedDay = dayOf(this.now);
+          person.contactEveryDays = parsed.data.everyDays;
+        }
+        person.revision += 1;
+        person.updatedAt = this.now;
+        return ok(this.#personDetail(person));
+      }
+
+      if (action === 'note' && method === 'PUT') {
+        const parsed = personNoteInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Nota inválida.');
+        const conflict = expectRevision(parsed.data.baseRevision);
+        if (conflict !== null) return conflict;
+        if (parsed.data.pageId !== null) {
+          const page = this.#alive(parsed.data.pageId);
+          if (page === undefined) return fail(404, 'not_found', 'Página não encontrada.');
+          if (page.cupolaId !== null || this.#pageTakenByPerson(page.id, person.id)) {
+            return fail(409, 'conflict', 'A página já está ligada a outra pessoa.');
+          }
+        }
+        person.pageId = parsed.data.pageId;
+        person.revision += 1;
+        person.updatedAt = this.now;
+        return ok(this.#personDetail(person));
+      }
+    }
+
+    const personInteractionMatch = /^\/people\/([^/]+)\/interactions\/([^/]+)$/.exec(path);
+    if (personInteractionMatch !== null) {
+      const personId = personInteractionMatch[1] ?? '';
+      const interactionId = personInteractionMatch[2] ?? '';
+      const person = this.#alivePerson(personId);
+      if (person === undefined) return fail(404, 'not_found', 'Pessoa não encontrada.');
+      const interaction = this.personInteractions.find(
+        (item) =>
+          item.id === interactionId && item.personId === person.id && item.deletedAt === null,
+      );
+      if (interaction === undefined) {
+        return fail(404, 'not_found', 'Interação não encontrada.');
+      }
+      if (method === 'PATCH') {
+        const parsed = personInteractionUpdateInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Interação inválida.');
+        if (parsed.data.baseRevision !== interaction.revision) {
+          return failWithDetails(409, 'conflict', 'A interação mudou em outra aba.', {
+            currentRevision: interaction.revision,
+            updatedAt: interaction.updatedAt,
+          });
+        }
+        if (parsed.data.kind !== undefined) interaction.kind = parsed.data.kind;
+        if (parsed.data.occurredOn !== undefined) interaction.occurredOn = parsed.data.occurredOn;
+        if (parsed.data.summary !== undefined) interaction.summary = parsed.data.summary;
+        interaction.revision += 1;
+        interaction.updatedAt = this.now;
+        return ok(this.#manualInteraction(interaction));
+      }
+      if (method === 'DELETE') {
+        interaction.deletedAt = this.now;
+        return ok({ ok: true });
+      }
+    }
+
+    const personDateMatch = /^\/people\/([^/]+)\/dates\/([^/]+)$/.exec(path);
+    if (personDateMatch !== null) {
+      const personId = personDateMatch[1] ?? '';
+      const dateId = personDateMatch[2] ?? '';
+      const person = this.#alivePerson(personId);
+      if (person === undefined) return fail(404, 'not_found', 'Pessoa não encontrada.');
+      const date = this.personDates.find(
+        (item) => item.id === dateId && item.personId === person.id && item.deletedAt === null,
+      );
+      if (date === undefined) return fail(404, 'not_found', 'Data não encontrada.');
+      if (method === 'PATCH') {
+        const parsed = personDateUpdateInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Data inválida.');
+        if (parsed.data.baseRevision !== date.revision) {
+          return failWithDetails(409, 'conflict', 'A data mudou em outra aba.', {
+            currentRevision: date.revision,
+            updatedAt: this.now,
+          });
+        }
+        if (parsed.data.label !== undefined) date.label = parsed.data.label;
+        if (parsed.data.month !== undefined) date.month = parsed.data.month;
+        if (parsed.data.day !== undefined) date.day = parsed.data.day;
+        if (parsed.data.year !== undefined) date.year = parsed.data.year;
+        if (parsed.data.yearly !== undefined) date.yearly = parsed.data.yearly;
+        date.revision += 1;
+        return ok(this.#personDateOutput(date));
+      }
+      if (method === 'DELETE') {
+        date.deletedAt = this.now;
+        return ok({ ok: true });
+      }
+    }
+
+    const personDatesMatch = /^\/people\/([^/]+)\/dates$/.exec(path);
+    if (personDatesMatch !== null && method === 'POST') {
+      const person = this.#alivePerson(personDatesMatch[1] ?? '');
+      if (person === undefined) return fail(404, 'not_found', 'Pessoa não encontrada.');
+      const parsed = personDateInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Data inválida.');
+      if (this.#personDatesOf(person.id).length >= LIMITS.personDates) {
+        return fail(409, 'conflict', 'Teto de datas atingido.');
+      }
+      const created: FakePersonDateRecord = {
+        id: this.id(),
+        personId: person.id,
+        label: parsed.data.label,
+        month: parsed.data.month,
+        day: parsed.data.day,
+        year: parsed.data.year ?? null,
+        yearly: parsed.data.yearly,
+        revision: 1,
+        deletedAt: null,
+      };
+      this.personDates.push(created);
+      return ok(this.#personDateOutput(created), 201);
+    }
+
+    const personInteractionsMatch = /^\/people\/([^/]+)\/interactions$/.exec(path);
+    if (personInteractionsMatch !== null && method === 'POST') {
+      const person = this.#alivePerson(personInteractionsMatch[1] ?? '');
+      if (person === undefined) return fail(404, 'not_found', 'Pessoa não encontrada.');
+      const parsed = personInteractionCreateInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Interação inválida.');
+      if (
+        this.personInteractions.filter(
+          (item) => item.personId === person.id && item.deletedAt === null,
+        ).length >= LIMITS.personInteractions
+      ) {
+        return fail(409, 'conflict', 'Teto de interações atingido.');
+      }
+      const created: FakePersonInteractionRecord = {
+        id: this.id(),
+        personId: person.id,
+        kind: parsed.data.kind,
+        occurredOn: parsed.data.occurredOn,
+        summary: parsed.data.summary,
+        revision: 1,
+        createdAt: this.now,
+        updatedAt: this.now,
+        deletedAt: null,
+      };
+      this.personInteractions.push(created);
+      return ok(this.#manualInteraction(created), 201);
+    }
+
+    if (personMatch !== null && method === 'PATCH') {
+      const person = this.#alivePerson(personMatch[1] ?? '');
+      if (person === undefined) return fail(404, 'not_found', 'Pessoa não encontrada.');
+      const parsed = personUpdateInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Pessoa inválida.');
+      const data = parsed.data;
+      if (data.baseRevision !== person.revision) {
+        return failWithDetails(409, 'conflict', 'A pessoa mudou em outra aba.', {
+          currentRevision: person.revision,
+          updatedAt: person.updatedAt,
+        });
+      }
+      if (data.circleIds !== undefined) {
+        for (const circleId of data.circleIds) {
+          if (this.#aliveCircle(circleId) === undefined) {
+            return fail(404, 'not_found', 'Círculo não encontrado.');
+          }
+        }
+      }
+      if (data.pageId !== undefined && data.pageId !== null) {
+        const page = this.#alive(data.pageId);
+        if (page === undefined) return fail(404, 'not_found', 'Página não encontrada.');
+        if (page.cupolaId !== null || this.#pageTakenByPerson(page.id, person.id)) {
+          return fail(409, 'conflict', 'A página já está ligada a outra pessoa.');
+        }
+      }
+      if (
+        data.lifeAreaId !== undefined &&
+        data.lifeAreaId !== null &&
+        !this.lifeAreas.some((area) => area.id === data.lifeAreaId)
+      ) {
+        return fail(404, 'not_found', 'Área da vida não encontrada.');
+      }
+      if (data.name !== undefined) {
+        person.name = data.name;
+        person.nameKey = noteTitleKey(data.name);
+      }
+      if (data.nickname !== undefined) person.nickname = data.nickname;
+      if (data.company !== undefined) person.company = data.company;
+      if (data.role !== undefined) person.role = data.role;
+      if (data.metWhere !== undefined) person.metWhere = data.metWhere;
+      if (data.birthday !== undefined) {
+        person.birthMonth = data.birthday?.month ?? null;
+        person.birthDay = data.birthday?.day ?? null;
+        person.birthYear = data.birthday?.year ?? null;
+      }
+      if (data.remindDaysBefore !== undefined) person.remindDaysBefore = data.remindDaysBefore;
+      if (data.contactEveryDays !== undefined) {
+        if (data.contactEveryDays === null) {
+          person.contactEveryDays = null;
+          person.cadenceStartedDay = null;
+        } else {
+          if (person.contactEveryDays === null) person.cadenceStartedDay = dayOf(this.now);
+          person.contactEveryDays = data.contactEveryDays;
+        }
+      }
+      if (data.lifeAreaId !== undefined) person.lifeAreaId = data.lifeAreaId;
+      if (data.pageId !== undefined) person.pageId = data.pageId;
+      if (data.emails !== undefined) {
+        for (const item of this.personEmails) {
+          if (item.personId === person.id && item.deletedAt === null) item.deletedAt = this.now;
+        }
+        for (const email of data.emails) {
+          this.personEmails.push(this.#newPersonEmail(person.id, email));
+        }
+      }
+      if (data.phones !== undefined) {
+        for (const item of this.personPhones) {
+          if (item.personId === person.id && item.deletedAt === null) item.deletedAt = this.now;
+        }
+        for (const phone of data.phones) {
+          this.personPhones.push(this.#newPersonPhone(person.id, phone));
+        }
+      }
+      if (data.links !== undefined) {
+        for (const item of this.personLinks) {
+          if (item.personId === person.id && item.deletedAt === null) item.deletedAt = this.now;
+        }
+        for (const link of data.links) {
+          this.personLinks.push(this.#newPersonLink(person.id, link));
+        }
+      }
+      if (data.dates !== undefined) {
+        for (const item of this.personDates) {
+          if (item.personId === person.id && item.deletedAt === null) item.deletedAt = this.now;
+        }
+        for (const date of data.dates) {
+          this.personDates.push({
+            id: this.id(),
+            personId: person.id,
+            label: date.label,
+            month: date.month,
+            day: date.day,
+            year: date.year ?? null,
+            yearly: date.yearly,
+            revision: 1,
+            deletedAt: null,
+          });
+        }
+      }
+      if (data.circleIds !== undefined) this.#setPersonCircles(person.id, data.circleIds);
+      if (data.tagIds !== undefined) {
+        this.taggings = this.taggings.filter(
+          (item) => !(item.entityType === 'person' && item.entityId === person.id),
+        );
+        this.taggings.push({ entityType: 'person', entityId: person.id, tagIds: [...data.tagIds] });
+      }
+      person.revision += 1;
+      person.updatedAt = this.now;
+      return ok(this.#personDetail(person));
+    }
+
+    if (personMatch !== null && method === 'DELETE') {
+      const person = this.#alivePerson(personMatch[1] ?? '');
+      if (person === undefined) return fail(404, 'not_found', 'Pessoa não encontrada.');
+      const counters = this.#personCounters(person.id);
+      for (const item of this.personEmails) {
+        if (item.personId === person.id) item.deletedAt = this.now;
+      }
+      for (const item of this.personPhones) {
+        if (item.personId === person.id) item.deletedAt = this.now;
+      }
+      for (const item of this.personLinks) {
+        if (item.personId === person.id) item.deletedAt = this.now;
+      }
+      for (const item of this.personCircles) {
+        if (item.personId === person.id) item.deletedAt = this.now;
+      }
+      for (const item of this.personDates) {
+        if (item.personId === person.id) item.deletedAt = this.now;
+      }
+      for (const item of this.personInteractions) {
+        if (item.personId === person.id) item.deletedAt = this.now;
+      }
+      for (const item of this.eventPeople) {
+        if (item.personId === person.id) item.deletedAt = this.now;
+      }
+      for (const item of this.taskPeople) {
+        if (item.personId === person.id) item.deletedAt = this.now;
+      }
+      person.pageId = null;
+      person.photoFileId = null;
+      person.deletedAt = this.now;
+      person.updatedAt = this.now;
+      return ok({
+        ok: true,
+        impact: {
+          mentions: counters.mentions,
+          notes: counters.notes,
+          events: counters.events,
+          tasks: counters.tasks,
+          interactions: counters.interactions,
+        },
+      });
     }
 
     if (route === 'GET /tags') return ok({ items: this.tags });
@@ -6565,6 +8670,7 @@ export class FakeApi {
         deletedAt: null,
       };
       this.events.push(record);
+      this.#setEventPeople(record.id, data.personIds ?? []);
       return ok(this.#eventDetail(record), 201);
     }
 
@@ -6681,7 +8787,21 @@ export class FakeApi {
         const scope = isRecord(body) ? body['scope'] : undefined;
         const occurrence =
           isRecord(body) && typeof body['occurrence'] === 'number' ? body['occurrence'] : null;
-        return this.#writeEvent(record, scope, occurrence, patch);
+        const personIds = isRecord(body) ? body['personIds'] : undefined;
+        const reply = this.#writeEvent(record, scope, occurrence, patch);
+        if (reply.status === 200 && Array.isArray(personIds)) {
+          const ids = personIds.filter((id): id is string => typeof id === 'string');
+          const eventId =
+            isRecord(reply.body) && typeof reply.body['eventId'] === 'string'
+              ? reply.body['eventId']
+              : record.id;
+          this.#setEventPeople(eventId, ids);
+          const split = isRecord(reply.body) ? reply.body['split'] : null;
+          if (isRecord(split) && typeof split['newEventId'] === 'string') {
+            this.#setEventPeople(split['newEventId'], ids);
+          }
+        }
+        return reply;
       }
 
       if (method === 'DELETE') {
@@ -7578,6 +9698,7 @@ export class FakeApi {
         deletedAt: null,
       };
       this.tasks.push(record);
+      this.#setTaskPeople(record.id, data.personIds ?? []);
       if (projectId !== null && record.rrule === null) {
         const project = this.#projectRecord(projectId);
         if (project !== undefined) project.manualProgress = null;
@@ -7836,6 +9957,7 @@ export class FakeApi {
         if (data.estimateMinutes !== undefined) record.estimateMinutes = data.estimateMinutes;
         if (data.lifeAreaId !== undefined) record.lifeAreaId = data.lifeAreaId;
         if (data.tagIds !== undefined) record.tagIds = [...data.tagIds];
+        if (data.personIds !== undefined) this.#setTaskPeople(record.id, data.personIds);
         if (data.dueAt !== undefined) {
           record.dueAt = data.dueAt;
           if (data.dueAt !== null) record.dueDate = null;

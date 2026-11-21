@@ -16,6 +16,7 @@ import {
   usePageBacklinks,
   usePageChildren,
   usePageContent,
+  usePageMentions,
   usePageVersions,
   useReplaceNoteDbFields,
   useSavePageContent,
@@ -361,5 +362,81 @@ describe('hooks de Anotações: banco de dados e anexos', () => {
       expect(upload.result.current.data?.mime).toBe('image/png');
     });
     expect(upload.result.current.data?.disposition).toBe('inline');
+  });
+});
+
+function invalidated(client: QueryClient, key: Parameters<QueryClient['getQueryState']>[0]) {
+  return client.getQueryState(key)?.isInvalidated;
+}
+
+function mentionDoc(api: FakeApi, personId: string, name: string): EditorDoc {
+  return {
+    type: 'doc',
+    attrs: { version: 1 },
+    content: [
+      {
+        type: 'paragraph',
+        attrs: { blockId: api.id() },
+        content: [
+          { type: 'text', text: 'Almocei com ' },
+          { type: 'personMention', attrs: { personId, name } },
+        ],
+      },
+    ],
+  };
+}
+
+describe('hooks de Anotações: menções de pessoa (2.7)', () => {
+  it('usa a chave `pages/:id/mentions` e resolve o documento', async () => {
+    const { api, wrapper } = setup();
+    const helena = api.addPerson('Helena Prado');
+    const page = api.addPage('Diário', { doc: mentionDoc(api, helena.id, 'Helena Prado') });
+
+    expect(notesKeys.pageMentions(page.id)).toEqual(['pages', page.id, 'mentions']);
+
+    const mentions = renderHook(() => usePageMentions(page.id), { wrapper });
+    await waitFor(() => {
+      expect(mentions.result.current.isSuccess).toBe(true);
+    });
+    expect(mentions.result.current.data?.items).toEqual([
+      { personId: helena.id, name: 'Helena Prado', photoFileId: null, deleted: false },
+    ]);
+  });
+
+  it('salvar com menção refaz as notas e o detalhe da pessoa; sem menção não mexe', async () => {
+    const { api, client, wrapper } = setup();
+    const helena = api.addPerson('Helena Prado');
+    const page = api.addPage('Diário');
+    client.setQueryData(notesKeys.pageContent(page.id), {});
+    client.setQueryData(['people', helena.id], {});
+    client.setQueryData(['people', helena.id, 'notes'], { items: [] });
+    client.setQueryData(['people', 'list', null, null, null, null, null, null], { items: [] });
+
+    const save = renderHook(() => useSavePageContent(), { wrapper });
+    await act(async () => {
+      await save.result.current.mutateAsync({
+        pageId: page.id,
+        input: {
+          baseRevision: page.revision,
+          doc: mentionDoc(api, helena.id, 'Helena Prado'),
+        },
+      });
+    });
+
+    expect(invalidated(client, ['people', helena.id])).toBe(true);
+    expect(invalidated(client, ['people', helena.id, 'notes'])).toBe(true);
+    expect(invalidated(client, ['people', 'list', null, null, null, null, null, null])).toBe(true);
+
+    const current = client.getQueryData<{ revision: number }>(notesKeys.pageContent(page.id));
+    const plain = api.addPage('Sem menção');
+    client.setQueryData(['people', 'sem-menção'], {});
+    await act(async () => {
+      await save.result.current.mutateAsync({
+        pageId: plain.id,
+        input: { baseRevision: plain.revision, doc: docWith('só texto', api) },
+      });
+    });
+    expect(current).toBeDefined();
+    expect(invalidated(client, ['people', 'sem-menção'])).toBe(false);
   });
 });

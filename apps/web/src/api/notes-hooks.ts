@@ -41,6 +41,7 @@ export const notesKeys = {
   linkTargets: (q: string, cupolaId: string | null = null) =>
     ['pages', 'link-targets', cupolaId, q] as const,
   linkTargetsAll: ['pages', 'link-targets'] as const,
+  pageMentions: (pageId: string) => ['pages', pageId, 'mentions'] as const,
   page: (id: string) => ['page', id] as const,
   pageContent: (id: string) => ['page-content', id] as const,
   versions: (pageId: string) => ['page-versions', pageId] as const,
@@ -89,6 +90,13 @@ function childrenQuery(parentId: string | null, cursor: string | undefined) {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function hasPersonMention(node: unknown): boolean {
+  if (!isRecord(node)) return false;
+  if (node['type'] === 'personMention') return true;
+  const content = node['content'];
+  return Array.isArray(content) && content.some((child) => hasPersonMention(child));
 }
 
 function cachedParentOf(client: QueryClient, id: string): string | null {
@@ -201,6 +209,14 @@ export function usePageVersion(pageId: string, versionId: string | null) {
     queryKey: notesKeys.version(pageId, versionId ?? ''),
     queryFn: ({ signal }) => api.getPageVersion(pageId, versionId ?? '', signal),
     enabled: pageId.length > 0 && versionId !== null,
+  });
+}
+
+export function usePageMentions(pageId: string) {
+  return useQuery({
+    queryKey: notesKeys.pageMentions(pageId),
+    queryFn: ({ signal }) => api.getPageMentions(pageId, signal),
+    enabled: pageId.length > 0,
   });
 }
 
@@ -387,6 +403,7 @@ export function useSavePageContent() {
         notesKeys.backlinksAll,
         notesKeys.search,
       ];
+      if (hasPersonMention(variables.input.doc)) keys.push(['people']);
       if (result.versionId !== null) keys.push(notesKeys.versions(variables.pageId));
       return invalidate(client, keys);
     },

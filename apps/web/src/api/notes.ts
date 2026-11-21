@@ -23,6 +23,7 @@ import {
   pageVersionRestoreResultSchema,
   pageVersionSessionEndResultSchema,
   pageVersionSummarySchema,
+  personMentionListSchema,
   type CursorQuery,
   type FileMeta,
   type NoteDbFieldList,
@@ -58,6 +59,7 @@ import {
   type PageVersionSessionEndResult,
   type PageVersionSummary,
   type PageVersionCreateInput,
+  type PersonMentionList,
 } from '@cupula/contracts';
 import { t } from '@cupula/i18n';
 import { ApiError, API_PREFIX, REQUEST_HEADER, apiRequest, isApiError } from './client.ts';
@@ -289,6 +291,13 @@ export const createSessionEndVersion = (pageId: string): Promise<PageVersionSess
     method: 'POST',
     path: `/pages/${encode(pageId)}/versions/session-end`,
     schema: pageVersionSessionEndResultSchema,
+  });
+
+export const getPageMentions = (pageId: string, signal?: AbortSignal): Promise<PersonMentionList> =>
+  apiRequest({
+    path: `/pages/${encode(pageId)}/mentions`,
+    schema: personMentionListSchema,
+    ...(signal ? { signal } : {}),
   });
 
 export const listPageBacklinks = (

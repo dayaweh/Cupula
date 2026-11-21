@@ -2,6 +2,7 @@ import type { EditorDoc } from '@cupula/contracts';
 import { describe, expect, it } from 'vitest';
 import { FakeApi } from '../test/fake-api.ts';
 import { ApiError } from './client.ts';
+import { deletePerson } from './people.ts';
 import {
   createNoteDbRow,
   createNoteTemplate,
@@ -14,6 +15,7 @@ import {
   getNoteTemplate,
   getPage,
   getPageGraph,
+  getPageMentions,
   getPageVersion,
   isPageContentConflict,
   listFavoritePages,
@@ -393,5 +395,51 @@ describe('cliente de Anotações: anexos e exportação', () => {
     const error = await failureOf(exportPageMarkdown('00000000-0000-7000-8000-000000000099'));
     expect(error).toBeInstanceOf(ApiError);
     if (error instanceof ApiError) expect(error.status).toBe(404);
+  });
+});
+
+describe('cliente de Anotações: menções de pessoa (2.7)', () => {
+  it('resolve os ids do documento uma vez, com nome, foto e deleted', async () => {
+    const api = new FakeApi().install();
+    const helena = api.addPerson('Helena Prado');
+    const tomas = api.addPerson('Tomás Alves');
+    const page = api.addPage('Diário', {
+      doc: {
+        type: 'doc',
+        attrs: { version: 1 },
+        content: [
+          {
+            type: 'paragraph',
+            attrs: { blockId: api.id() },
+            content: [
+              { type: 'personMention', attrs: { personId: helena.id, name: 'Helena Prado' } },
+              { type: 'text', text: ' e ' },
+              { type: 'personMention', attrs: { personId: tomas.id, name: 'Tomás Alves' } },
+              { type: 'personMention', attrs: { personId: helena.id, name: 'Helena Prado' } },
+            ],
+          },
+        ],
+      },
+    });
+
+    const mentions = await getPageMentions(page.id);
+    expect(mentions.items).toEqual([
+      { personId: helena.id, name: 'Helena Prado', photoFileId: null, deleted: false },
+      { personId: tomas.id, name: 'Tomás Alves', photoFileId: null, deleted: false },
+    ]);
+
+    await deletePerson(tomas.id);
+
+    const afterDelete = await getPageMentions(page.id);
+    expect(afterDelete.items[1]).toEqual({
+      personId: tomas.id,
+      name: 'Tomás Alves',
+      photoFileId: null,
+      deleted: true,
+    });
+    expect((await getPage(page.id)).doc).toEqual(page.doc);
+
+    const missing = await failureOf(getPageMentions('00000000-0000-7000-8000-00000000dead'));
+    expect(missing).toBeInstanceOf(ApiError);
   });
 });
