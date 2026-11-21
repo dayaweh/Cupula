@@ -1,6 +1,14 @@
 import { and, eq } from 'drizzle-orm';
 import type { SearchQuery, SearchResult } from '@cupula/contracts';
-import { eventExceptions, events, projects, routines, scoped, searchIndex } from '@cupula/db';
+import {
+  eventExceptions,
+  events,
+  people,
+  projects,
+  routines,
+  scoped,
+  searchIndex,
+} from '@cupula/db';
 import type { CupulaDatabase, EventException as EventExceptionRow } from '@cupula/db';
 import { addDays, formatDay, weekdayOfDay } from '../calendar-time.ts';
 import type { Core } from '../core.ts';
@@ -130,6 +138,14 @@ export function createSearchService(core: Core): SearchService {
         return false;
       }
       return cupolaRoleOf(db, row.cupolaId, ctx.userId) !== null;
+    }
+    if (entityType === 'person') {
+      const row = db
+        .select({ id: people.id })
+        .from(people)
+        .where(and(scoped(people, ctx.userId), eq(people.id, entityId)))
+        .get();
+      return row !== undefined;
     }
     return true;
   }

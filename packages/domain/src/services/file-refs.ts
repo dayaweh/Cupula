@@ -8,6 +8,7 @@ import {
   pageContents,
   pages,
   pageVersions,
+  people,
 } from '@cupula/db';
 import type { CupulaDatabase } from '@cupula/db';
 
@@ -58,6 +59,11 @@ export function fileHasLiveReference(db: CupulaDatabase, fileId: string): boolea
       .where(
         and(jsonMentions(customFieldValues.valueJson, fileId), isNull(customFieldValues.deletedAt)),
       )
+      .get(),
+    db
+      .select({ n: total })
+      .from(people)
+      .where(and(eq(people.photoFileId, fileId), isNull(people.deletedAt)))
       .get(),
   ];
   return checks.some((row) => (row?.n ?? 0) > 0);
