@@ -1,10 +1,28 @@
 import type { ProjectTaskItem } from '@cupula/contracts';
 import { formatDayLabel, formatTime } from '@cupula/i18n';
 import { useT } from '@cupula/i18n/react';
-import { Badge, Checkbox, cn } from '@cupula/ui';
-import { CalendarDays, Repeat } from 'lucide-react';
+import {
+  Badge,
+  Checkbox,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  IconButton,
+  cn,
+} from '@cupula/ui';
+import {
+  ArrowDown,
+  ArrowDownToLine,
+  ArrowUp,
+  ArrowUpToLine,
+  CalendarDays,
+  MoreHorizontal,
+  Repeat,
+} from 'lucide-react';
 import { Link } from 'react-router';
 import { formatProjectDay, priorityLabel } from './project-format.ts';
+import type { TaskMoveAction } from './tasks-move.ts';
 
 const DAY_KEY = /^(\d{4})-(\d{2})-(\d{2})$/;
 
@@ -42,10 +60,22 @@ export interface TasksRowProps {
   readonly now: number;
   readonly busy: boolean;
   readonly highlighted: boolean;
+  readonly canMoveUp: boolean;
+  readonly canMoveDown: boolean;
   readonly onToggle: (task: ProjectTaskItem) => void;
+  readonly onMove: (task: ProjectTaskItem, action: TaskMoveAction) => void;
 }
 
-export function TasksRow({ task, now, busy, highlighted, onToggle }: TasksRowProps) {
+export function TasksRow({
+  task,
+  now,
+  busy,
+  highlighted,
+  canMoveUp,
+  canMoveDown,
+  onToggle,
+  onMove,
+}: TasksRowProps) {
   const t = useT();
   const done = task.status === 'done';
   const overdue = isOverdue(task, now);
@@ -146,6 +176,56 @@ export function TasksRow({ task, now, busy, highlighted, onToggle }: TasksRowPro
           )}
         </div>
       </div>
+
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <IconButton
+            label={t('projetos.tasksPage.taskMenu', { title: task.title })}
+            size="sm"
+            className="max-sm:min-h-11 max-sm:min-w-11"
+          >
+            <MoreHorizontal aria-hidden="true" />
+          </IconButton>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem
+            disabled={!canMoveUp}
+            onSelect={() => {
+              onMove(task, 'up');
+            }}
+          >
+            <ArrowUp aria-hidden="true" />
+            {t('projetos.tasksPage.moveUp', { title: task.title })}
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            disabled={!canMoveDown}
+            onSelect={() => {
+              onMove(task, 'down');
+            }}
+          >
+            <ArrowDown aria-hidden="true" />
+            {t('projetos.tasksPage.moveDown', { title: task.title })}
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            disabled={!canMoveUp}
+            onSelect={() => {
+              onMove(task, 'top');
+            }}
+          >
+            <ArrowUpToLine aria-hidden="true" />
+            {t('projetos.tasksPage.moveTop', { title: task.title })}
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            disabled={!canMoveDown}
+            onSelect={() => {
+              onMove(task, 'bottom');
+            }}
+          >
+            <ArrowDownToLine aria-hidden="true" />
+            {t('projetos.tasksPage.moveBottom', { title: task.title })}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </li>
   );
 }

@@ -1400,6 +1400,13 @@ export class FakeApi {
     { title: string; dueDay: string | null; doneAt: number | null; deletedAt: number | null }
   >();
   #lifeWheelUndo = new Map<string, FakeLifeWheelScoreRecord[]>();
+  #taskMoveUndo = new Map<
+    string,
+    {
+      readonly positions: readonly { id: string; position: number }[];
+      readonly milestoneId: string | null;
+    }
+  >();
   google: FakeGoogleState = {
     configured: true,
     status: 'disconnected',
@@ -6322,6 +6329,17 @@ export class FakeApi {
           ];
         }
       }
+      if (entry.entityType === 'task_move') {
+        const saved = this.#taskMoveUndo.get(entry.id);
+        if (saved !== undefined) {
+          for (const item of saved.positions) {
+            const task = this.tasks.find((row) => row.id === item.id);
+            if (task !== undefined) task.position = item.position;
+          }
+          const moved = this.tasks.find((row) => row.id === entry.entityId);
+          if (moved !== undefined) moved.milestoneId = saved.milestoneId;
+        }
+      }
       if (entry.entityType === 'finance_transaction_edit' && entry.action === 'delete') {
         const record = this.financeTransactions.find((item) => item.id === entry.entityId);
         if (record !== undefined) {
@@ -7771,6 +7789,10 @@ export class FakeApi {
         )
         .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
       siblings.splice(index, 0, record);
+      const previousOrder = [...previousGroup, record]
+        .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id))
+        .map((item) => ({ id: item.id, position: item.position }));
+      const previousMilestoneId = record.milestoneId;
       for (const [position, item] of siblings.entries()) item.position = position;
       record.milestoneId = milestoneId;
       record.revision += 1;
@@ -7778,6 +7800,11 @@ export class FakeApi {
       if (groupChanged) {
         for (const [position, item] of previousGroup.entries()) item.position = position;
       }
+      const entry = this.log('update', 'task_move', record.id, 'Tarefa reordenada');
+      this.#taskMoveUndo.set(entry.id, {
+        positions: previousOrder,
+        milestoneId: previousMilestoneId,
+      });
       return ok(this.#taskSummary(record));
     }
 

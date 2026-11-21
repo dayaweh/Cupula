@@ -1,6 +1,8 @@
 import {
+  AGENDA_LIMITS,
   TASK_VIEWS,
   type AgendaFeed,
+  type AgendaOccurrence,
   type AgendaSourceId,
   type CalendarCreateInput,
   type CalendarUpdateInput,
@@ -44,6 +46,13 @@ import type { TaskListRequest } from './tasks.ts';
 
 export const AGENDA_PAGE_SIZE = 100;
 
+export const AGENDA_GRID_MAX_PAGES = Math.ceil(AGENDA_LIMITS.items / AGENDA_PAGE_SIZE);
+
+export interface AgendaGridFeed {
+  readonly items: readonly AgendaOccurrence[];
+  readonly truncated: boolean;
+}
+
 export interface AgendaWindow {
   readonly from: number;
   readonly to: number;
@@ -58,6 +67,8 @@ function sourcesKey(sources: readonly AgendaSourceId[] | undefined): string | nu
 export const agendaKeys = {
   feed: (window: AgendaWindow, sources?: readonly AgendaSourceId[]) =>
     ['agenda', window.from, window.to, sourcesKey(sources)] as const,
+  gridFeed: (window: AgendaWindow, sources?: readonly AgendaSourceId[]) =>
+    ['agenda', window.from, window.to, sourcesKey(sources), 'grid'] as const,
   feeds: ['agenda'] as const,
   sources: ['agenda-sources'] as const,
   calendars: ['calendars'] as const,
@@ -127,6 +138,41 @@ export function useAgendaFeed(
       ),
     initialPageParam: FIRST_PAGE,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
+    placeholderData: keepPreviousData,
+    enabled: enabled && window.to > window.from,
+  });
+}
+
+export function useAgendaGridFeed(
+  window: AgendaWindow,
+  sources?: readonly AgendaSourceId[],
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: agendaKeys.gridFeed(window, sources),
+    queryFn: async ({ signal }) => {
+      const items: AgendaOccurrence[] = [];
+      let truncated = false;
+      let cursor: string | undefined;
+      for (let page = 0; page < AGENDA_GRID_MAX_PAGES; page += 1) {
+        const feed = await agendaApi.getAgendaFeed(
+          {
+            from: window.from,
+            to: window.to,
+            limit: AGENDA_PAGE_SIZE,
+            ...(sources === undefined || sources.length === 0 ? {} : { sources: [...sources] }),
+            ...(cursor === undefined ? {} : { cursor }),
+          },
+          signal,
+        );
+        items.push(...feed.items);
+        truncated = truncated || feed.truncated;
+        if (feed.nextCursor === null) break;
+        cursor = feed.nextCursor;
+        if (page === AGENDA_GRID_MAX_PAGES - 1) truncated = true;
+      }
+      return { items, truncated };
+    },
     placeholderData: keepPreviousData,
     enabled: enabled && window.to > window.from,
   });

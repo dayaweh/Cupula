@@ -5,6 +5,7 @@ import type {
   TaskDetail,
   TaskSummary,
 } from '@cupula/contracts';
+import type { MessageKey } from '@cupula/i18n';
 import { useT } from '@cupula/i18n/react';
 import {
   AlertDialog,
@@ -16,6 +17,7 @@ import {
   Button,
   EmptyState,
   PageHeader,
+  useToast,
 } from '@cupula/ui';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Plus, SquareCheck } from 'lucide-react';
@@ -27,6 +29,7 @@ import {
   useCreateTask,
   useDeleteTask,
   useLinkTaskPage,
+  useMoveTask,
   useReopenTask,
   useTask,
   useUpdateTask,
@@ -53,10 +56,19 @@ import {
 import { todayKey } from '../calendar/task-item.tsx';
 import { TasksFilters, type DueFilter, type StatusKindFilter } from './tasks-filters.tsx';
 import { TasksGroups, groupProjectTasks } from './tasks-groups.tsx';
+import { beforeIdForMove, siblingsOf, type TaskMoveAction } from './tasks-move.ts';
 import { TasksQuickAdd } from './tasks-quick-add.tsx';
+import { undoTaskMove } from './tasks-undo.ts';
 
 type EditingState =
   { readonly mode: 'create' } | { readonly mode: 'edit'; readonly task: TaskSummary };
+
+const MOVE_ANNOUNCE = {
+  up: 'projetos.tasksPage.movedUp',
+  down: 'projetos.tasksPage.movedDown',
+  top: 'projetos.tasksPage.movedTop',
+  bottom: 'projetos.tasksPage.movedBottom',
+} as const satisfies Record<TaskMoveAction, MessageKey>;
 
 export function ProjectsTasksPage() {
   const t = useT();
@@ -128,8 +140,10 @@ export function ProjectsTasksPage() {
   const update = useUpdateTask();
   const complete = useCompleteTask();
   const reopen = useReopenTask();
+  const move = useMoveTask();
   const remove = useDeleteTask();
   const linkPage = useLinkTaskPage();
+  const { toast } = useToast();
 
   const flat = items.data?.pages.flatMap((page) => page.items) ?? [];
   const groups = groupProjectTasks(flat);
@@ -156,6 +170,57 @@ export function ProjectsTasksPage() {
 
   const announce = (message: string) => {
     setAnnouncement(message);
+  };
+
+  const moveInGroup = (task: ProjectTaskItem, action: TaskMoveAction) => {
+    const group = groups.find((item) => item.projectId === task.projectId);
+    if (group === undefined) return;
+    const siblings = siblingsOf(group.tasks, task);
+    const index = siblings.findIndex((item) => item.id === task.id);
+    if (index < 0) return;
+    if ((action === 'up' || action === 'top') && index === 0) return;
+    if ((action === 'down' || action === 'bottom') && index === siblings.length - 1) return;
+    move.mutate(
+      {
+        id: task.id,
+        input: {
+          beforeId: beforeIdForMove(siblings, index, action),
+          baseRevision: task.revision,
+        },
+      },
+      {
+        onSuccess: () => {
+          announce(t(MOVE_ANNOUNCE[action], { title: task.title }));
+          toast({
+            tone: 'success',
+            title: t('projetos.tasksPage.reordered'),
+            description: task.title,
+            action: {
+              label: t('projetos.tasksPage.undo'),
+              altText: t('projetos.tasksPage.undoAlt', { title: task.title }),
+              onClick: () => {
+                void (async () => {
+                  try {
+                    const undone = await undoTaskMove(task.id);
+                    if (!undone) {
+                      toast({ tone: 'danger', title: t('projetos.tasksPage.undoFailed') });
+                      return;
+                    }
+                    await client.invalidateQueries({ queryKey: projectsKeys.all });
+                    toast({ tone: 'success', title: t('projetos.tasksPage.undone') });
+                  } catch (error) {
+                    notifyError(error, t('projetos.tasksPage.undoFailed'));
+                  }
+                })();
+              },
+            },
+          });
+        },
+        onError: (error) => {
+          notifyError(error, t('projetos.tasksPage.moveFailed'));
+        },
+      },
+    );
   };
 
   const invalidateDetail = (id: string) =>
@@ -476,6 +541,7 @@ export function ProjectsTasksPage() {
             busyId={busyId}
             highlightedId={highlightedId}
             onToggle={toggle}
+            onMove={moveInGroup}
           />
 
           {items.hasNextPage ? (

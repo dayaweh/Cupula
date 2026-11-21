@@ -617,6 +617,71 @@ describe('casca do calendário', () => {
   });
 });
 
+describe('grade com mais itens que uma página do feed', () => {
+  it('o mês mostra o item que ficou na segunda página', async () => {
+    const { api, calendarId } = scenario();
+    for (let index = 0; index < 105; index += 1) {
+      const day = String(1 + Math.floor(index / 21)).padStart(2, '0');
+      const start = toMillis(`2026-11-${day}`, 8) + (index % 21) * 60_000;
+      api.addEvent({
+        calendarId,
+        title: `Enchimento ${String(index + 1).padStart(3, '0')}`,
+        startAt: start,
+        endAt: start + 30 * 60_000,
+      });
+    }
+    api.addEvent({
+      calendarId,
+      title: 'Item da segunda página',
+      startAt: toMillis('2026-11-25', 9),
+      endAt: toMillis('2026-11-25', 10),
+    });
+
+    renderApp(`/calendario?view=month&data=${TODAY}`, { api });
+
+    const month = await screen.findByRole('region', { name: 'Mês' }, { timeout: LAZY_TIMEOUT });
+    expect(
+      await within(month).findAllByText(/Item da segunda página/, undefined, {
+        timeout: LAZY_TIMEOUT,
+      }),
+    ).not.toHaveLength(0);
+  });
+
+  it('a semana e o dia mostram o item que ficou na segunda página', async () => {
+    const user = userEvent.setup();
+    const { api, calendarId } = scenario();
+    for (let index = 0; index < 105; index += 1) {
+      const start = Date.UTC(2026, 10, 18, 10 + 3, index);
+      api.addEvent({
+        calendarId,
+        title: `Enchimento ${String(index + 1).padStart(3, '0')}`,
+        startAt: start,
+        endAt: start + 30 * 60_000,
+      });
+    }
+    api.addEvent({
+      calendarId,
+      title: 'Item no fim do dia',
+      startAt: Date.UTC(2026, 10, 18, 11 + 3, 50),
+      endAt: Date.UTC(2026, 10, 18, 12 + 3, 20),
+    });
+
+    renderApp('/calendario?view=week&data=2026-11-18', { api });
+
+    const week = await screen.findByRole('region', { name: 'Semana' }, { timeout: LAZY_TIMEOUT });
+    expect(
+      await within(week).findAllByText(/Item no fim do dia/, undefined, { timeout: LAZY_TIMEOUT }),
+    ).not.toHaveLength(0);
+
+    await user.click(screen.getByRole('tab', { name: 'Dia' }));
+
+    const day = await screen.findByRole('region', { name: 'Dia' }, { timeout: LAZY_TIMEOUT });
+    expect(
+      await within(day).findAllByText(/Item no fim do dia/, undefined, { timeout: LAZY_TIMEOUT }),
+    ).not.toHaveLength(0);
+  });
+});
+
 describe('diálogo de evento', () => {
   it('cria um evento pelo botão da barra e ele entra no feed', async () => {
     const user = userEvent.setup();

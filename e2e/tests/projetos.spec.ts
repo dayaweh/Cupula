@@ -34,6 +34,8 @@ interface Names {
   readonly blockTask: string;
   readonly goal: string;
   readonly avulsa: string;
+  readonly reorderFirst: string;
+  readonly reorderSecond: string;
 }
 
 function namesOf(viewport: Viewport): Names {
@@ -48,6 +50,8 @@ function namesOf(viewport: Viewport): Names {
     blockTask: unique('Falar com o pedreiro', viewport),
     goal: unique('Concluir 10 tarefas da reforma', viewport),
     avulsa: unique('Tarefa avulsa da mudança', viewport),
+    reorderFirst: unique('Medir a bancada', viewport),
+    reorderSecond: unique('Escolher o azulejo', viewport),
   };
 }
 
@@ -961,6 +965,42 @@ function defineFlows(viewport: Viewport): void {
       const avulsas = page.getByRole('region', { name: 'Avulsas', exact: true });
       await expect(avulsas).toBeVisible();
       await expect(avulsas.getByText(names.avulsa, { exact: true })).toBeVisible();
+    });
+
+    test('reordena a tarefa pelo menu na visão Tarefas e desfaz', async ({ page }) => {
+      const names = namesOf(viewport);
+      const fixture = await ensureProject(page, viewport);
+      await ensureTask(page, fixture.projectId, names.reorderFirst, {});
+      await ensureTask(page, fixture.projectId, names.reorderSecond, {});
+
+      await page.goto('/projetos/tarefas');
+      await expect(page.getByRole('heading', { level: 1, name: 'Tarefas' })).toBeVisible();
+      const group = page.getByRole('region', { name: names.project, exact: true });
+      await expect(group.getByText(names.reorderFirst, { exact: true })).toBeVisible();
+      await expect(group.getByText(names.reorderSecond, { exact: true })).toBeVisible();
+
+      const titles = () =>
+        group
+          .getByRole('listitem')
+          .evaluateAll((rows) => rows.map((row) => row.getAttribute('aria-label') ?? ''));
+      const secondBeforeFirst = async (): Promise<boolean> => {
+        const list = await titles();
+        const first = list.indexOf(names.reorderFirst);
+        const second = list.indexOf(names.reorderSecond);
+        return first >= 0 && second >= 0 && second < first;
+      };
+
+      await expect.poll(secondBeforeFirst).toBe(false);
+      await group.getByRole('button', { name: `Ações de ${names.reorderSecond}` }).click();
+      await page.getByRole('menuitem', { name: `Mover ${names.reorderSecond} para cima` }).click();
+      await expect(
+        page.getByText(`Tarefa movida para cima: ${names.reorderSecond}.`),
+      ).toBeVisible();
+      await expect.poll(secondBeforeFirst).toBe(true);
+
+      await page.getByRole('button', { name: 'Desfazer', exact: true }).first().click();
+      await expect(page.getByText('Ordem desfeita').first()).toBeVisible();
+      await expect.poll(secondBeforeFirst).toBe(false);
     });
 
     test('apaga o projeto, devolve as tarefas para Avulsas e desfaz', async ({ page }) => {

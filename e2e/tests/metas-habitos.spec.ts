@@ -4,6 +4,7 @@ import {
   apiCreate,
   apiGet,
   apiPut,
+  defaultCalendarId,
   freezeClockAt,
   idFrom,
   isList,
@@ -533,6 +534,71 @@ function defineFlows(viewport: Viewport): void {
       await agendaItem.click();
       await expect(page).toHaveURL(new RegExp(`/metas/habitos/${habitId}$`, 'u'));
       await expect(page.getByRole('heading', { level: 2, name: title })).toBeVisible();
+    });
+
+    test('a grade do mês mostra o item que ficou na segunda página do feed', async ({ page }) => {
+      await freezeClockAt(page, AGENDA_FIXED_NOW);
+      const calendarId = await defaultCalendarId(page);
+      const day = AGENDA_FIXED_DAY;
+      const fillTitle = unique('Enchimento da grade', viewport);
+      for (let hour = 0; hour < 11; hour += 1) {
+        await apiCreate(page, '/api/v1/events', {
+          calendarId,
+          title: `${fillTitle} ${String(hour)}`,
+          startAt: Date.UTC(2025, 5, 1, 8 + hour + 3),
+          endAt: Date.UTC(2025, 5, 1, 8 + hour + 3) + 30 * 60_000,
+          timeZone: TIME_ZONE,
+          rrule: 'FREQ=DAILY;COUNT=10',
+        });
+      }
+      const title = unique('Item da segunda página na grade', viewport);
+      await apiCreate(page, '/api/v1/events', {
+        calendarId,
+        title,
+        startAt: Date.UTC(2025, 5, 25, 20 + 3),
+        endAt: Date.UTC(2025, 5, 25, 20 + 3) + 30 * 60_000,
+        timeZone: TIME_ZONE,
+      });
+
+      const from = Date.UTC(2025, 5, 1, 3);
+      const feedQuery = `/api/v1/agenda/feed?from=${String(from)}&to=${String(
+        from + 42 * 86_400_000,
+      )}&sources=events&limit=100`;
+      const first = await apiGet(page, feedQuery);
+      const firstItems = first['items'];
+      if (!isList(firstItems)) throw new Error('GET /agenda/feed sem lista de itens.');
+      const titlesOf = (items: readonly unknown[]): string[] =>
+        items.flatMap((item) =>
+          isRecord(item) && typeof item['title'] === 'string' ? [item['title']] : [],
+        );
+      expect(titlesOf(firstItems)).not.toContain(title);
+      let cursor = first['nextCursor'];
+      if (typeof cursor !== 'string') throw new Error('A primeira página não tinha cursor.');
+      let found = false;
+      for (let pageIndex = 0; pageIndex < 4 && typeof cursor === 'string'; pageIndex += 1) {
+        const next = await apiGet(page, `${feedQuery}&cursor=${encodeURIComponent(cursor)}`);
+        const nextItems = next['items'];
+        if (!isList(nextItems)) throw new Error('GET /agenda/feed sem lista de itens.');
+        if (titlesOf(nextItems).includes(title)) {
+          found = true;
+          break;
+        }
+        cursor = next['nextCursor'];
+      }
+      expect(found).toBe(true);
+
+      await page.goto(`/calendario?view=month&data=${day}`);
+      await expect(page.getByRole('heading', { level: 1, name: 'Calendário' })).toBeVisible();
+      if (viewport === 'mobile') {
+        const dayCell = page.locator('button[data-day="2025-06-25"]');
+        await expect(dayCell).not.toHaveAttribute('aria-label', /sem itens/u);
+        await expect(dayCell).toHaveAttribute('aria-label', /\d+ eventos?/u);
+      } else {
+        const month = page.getByRole('region', { name: 'Mês' });
+        await expect(
+          month.getByRole('button', { name: new RegExp(escapeRegExp(title), 'u') }),
+        ).toBeVisible();
+      }
     });
 
     test('não mostra erro de CSP em nenhuma tela de Metas e Hábitos nem no calendário', async ({

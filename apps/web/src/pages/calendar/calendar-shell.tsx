@@ -56,6 +56,7 @@ import {
   selectAgendaItems,
   selectTaskItems,
   useAgendaFeed,
+  useAgendaGridFeed,
   useCalendars,
   useCreateCalendar,
   useCreateEvent,
@@ -760,6 +761,7 @@ export function CalendarViewFrame({
 }
 
 const NO_CALENDARS: readonly CalendarSummary[] = [];
+const NO_ITEMS: readonly AgendaOccurrence[] = [];
 const MOBILE_QUERY = '(max-width: 639px)';
 
 const FOCUS_SYNC_MIN_GAP_MS = 30_000;
@@ -1301,7 +1303,23 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
     [view, date, timeZone, weekStartsOn],
   );
 
-  const feed = useAgendaFeed(agendaWindow, feedSources, feedEnabled);
+  const gridMode = view !== 'agenda';
+  const gridFeed = useAgendaGridFeed(agendaWindow, feedSources, feedEnabled && gridMode);
+  const pageFeed = useAgendaFeed(agendaWindow, feedSources, feedEnabled && !gridMode);
+  const feedItems = gridMode
+    ? (gridFeed.data?.items ?? NO_ITEMS)
+    : selectAgendaItems(pageFeed.data);
+  const feedPending = gridMode ? gridFeed.isPending : pageFeed.isPending;
+  const feedFetching = gridMode ? gridFeed.isFetching : pageFeed.isFetching;
+  const feedError = gridMode ? gridFeed.error : pageFeed.error;
+  const feedTruncated = gridMode
+    ? (gridFeed.data?.truncated ?? false)
+    : (pageFeed.data?.pages.some((page) => page.truncated) ?? false);
+  const feedHasMore = !gridMode && pageFeed.hasNextPage;
+  const loadMoreFeed = useCallback(() => {
+    if (gridMode) return;
+    if (pageFeed.hasNextPage && !pageFeed.isFetchingNextPage) void pageFeed.fetchNextPage();
+  }, [gridMode, pageFeed]);
 
   const calendarsQuery = useCalendars();
   const calendars = calendarsQuery.data?.items ?? NO_CALENDARS;
@@ -1317,17 +1335,17 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
 
   const items = useMemo(
     () =>
-      selectAgendaItems(feed.data).filter((occurrence) => {
+      feedItems.filter((occurrence) => {
         if (!visibleSources.includes(KIND_SOURCE[occurrence.kind])) return false;
         if (occurrence.kind !== 'event') return true;
         return occurrence.sourceId === null || !hiddenCalendarIds.has(occurrence.sourceId);
       }),
-    [feed.data, visibleSources, hiddenCalendarIds],
+    [feedItems, visibleSources, hiddenCalendarIds],
   );
 
   const linkedRequest = useMemo<EventDialogRequest | null>(() => {
     if (linkedEventId === null) return null;
-    if (feedEnabled && feed.isPending) return null;
+    if (feedEnabled && feedPending) return null;
     const day = requestedDay ?? resolvedLinkedDay;
     const inFeed =
       day === null
@@ -1345,7 +1363,7 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
       day,
     };
   }, [
-    feed.isPending,
+    feedPending,
     feedEnabled,
     items,
     linkedEventId,
@@ -1662,7 +1680,7 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
 
   const queryClient = useQueryClient();
   const moveEvent = useMoveEvent();
-  const refetchFeed = feed.refetch;
+  const refetchFeed = gridMode ? gridFeed.refetch : pageFeed.refetch;
 
   const moveOccurrence = useCallback(
     async (request: MoveRequest): Promise<MoveResult> => {
@@ -1955,10 +1973,8 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
                 timeZone={timeZone}
                 items={items}
                 calendars={calendars}
-                hasMore={feed.hasNextPage}
-                onLoadMore={() => {
-                  if (feed.hasNextPage && !feed.isFetchingNextPage) void feed.fetchNextPage();
-                }}
+                hasMore={feedHasMore}
+                onLoadMore={loadMoreFeed}
                 onCreateEvent={openCreate}
                 periodLabel={label}
                 sourceLabels={sourceLabels}
@@ -1966,13 +1982,13 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
                 onOpenDay={openDay}
                 onMove={moveOccurrence}
                 onDropTask={dropTask}
-                loading={feedEnabled && feed.isPending}
-                refreshing={feedEnabled && feed.isFetching && !feed.isPending}
-                error={feedEnabled ? feed.error : null}
+                loading={feedEnabled && feedPending}
+                refreshing={feedEnabled && feedFetching && !feedPending}
+                error={feedEnabled ? feedError : null}
                 onRetry={() => {
-                  void feed.refetch();
+                  void refetchFeed();
                 }}
-                truncated={feed.data?.pages.some((page) => page.truncated) ?? false}
+                truncated={feedTruncated}
                 onShowAgenda={showAgenda}
               />
             </TabsContent>

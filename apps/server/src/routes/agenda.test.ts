@@ -238,6 +238,37 @@ describe('agenda: feed', () => {
     expect([...firstItems, ...secondItems].map((item) => item.id)).toEqual(ids);
   });
 
+  it('a janela de um mês com mais itens que a página devolve tudo ao seguir o cursor', async () => {
+    const signed = await signedIn();
+    const calendarId = await createCalendar(signed);
+    const now = Date.now();
+    const ids: string[] = [];
+    for (let index = 0; index < 120; index += 1) {
+      ids.push(
+        await createEvent(signed, calendarId, now + index * 60_000, `Evento ${String(index)}`),
+      );
+    }
+    const from = now - DAY;
+    const to = now + 30 * DAY;
+    const walked: string[] = [];
+    let cursor: string | null = null;
+    for (let page = 0; page < 5; page += 1) {
+      const suffix = `&sources=events&limit=100${cursor === null ? '' : `&cursor=${encodeURIComponent(cursor)}`}`;
+      const feed = await readJson(
+        await call(signed.app, feedUrl(from, to, suffix), { cookie: signed.cookie }),
+      );
+      expect(feed.truncated).toBe(false);
+      const items = itemsOf(feed);
+      expect(items.length).toBeLessThanOrEqual(100);
+      walked.push(...items.map((item) => text(item.id)));
+      const next = feed.nextCursor;
+      cursor = next === null ? null : text(next);
+      if (cursor === null) break;
+    }
+    expect(cursor).toBeNull();
+    expect(walked).toEqual(ids);
+  });
+
   it('S3: 401 ocorrências de uma fonte e mais de 1 000 itens na janela viram truncated', async () => {
     const signed = await signedIn();
     const calendarId = await createCalendar(signed);

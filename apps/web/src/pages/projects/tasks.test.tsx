@@ -439,6 +439,105 @@ describe('visão de tarefas', () => {
     ).toBeInTheDocument();
   });
 
+  it('reordena a tarefa pelo menu, anuncia e desfaz', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    api.now = Date.now();
+    const casa = api.addCupola('Casa');
+    const reforma = api.addProject('Reforma da cozinha', { cupolaId: casa.id });
+    const first = api.addTask('Comprar piso', { projectId: reforma.id });
+    const second = api.addTask('Lavar a louça', { projectId: reforma.id });
+
+    renderTasks(api);
+
+    await screen.findByRole('region', { name: 'Reforma da cozinha' });
+    await user.click(screen.getByRole('button', { name: 'Ações de Lavar a louça' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Mover Lavar a louça para cima' }));
+
+    await waitFor(() => {
+      expect(api.callsTo('POST', `/tasks/${second.id}/move`)[0]?.body).toMatchObject({
+        baseRevision: 1,
+        beforeId: first.id,
+      });
+    });
+    expect(await screen.findByText('Tarefa movida para cima: Lavar a louça.')).toBeVisible();
+    await waitFor(() => {
+      expect(api.tasks.find((item) => item.id === second.id)?.position).toBe(0);
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Desfazer' }));
+
+    await waitFor(() => {
+      expect(api.tasks.find((item) => item.id === second.id)?.position).toBe(1);
+    });
+    expect(api.tasks.find((item) => item.id === first.id)?.position).toBe(0);
+    expect(await screen.findByText('Ordem desfeita')).toBeVisible();
+  });
+
+  it('leva a tarefa ao topo e ao fim do grupo pelo menu', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    api.now = Date.now();
+    const casa = api.addCupola('Casa');
+    const reforma = api.addProject('Reforma da cozinha', { cupolaId: casa.id });
+    const first = api.addTask('Comprar piso', { projectId: reforma.id });
+    api.addTask('Lavar a louça', { projectId: reforma.id });
+    const third = api.addTask('Pintar a parede', { projectId: reforma.id });
+
+    renderTasks(api);
+
+    await screen.findByRole('region', { name: 'Reforma da cozinha' });
+    await user.click(screen.getByRole('button', { name: 'Ações de Comprar piso' }));
+    expect(screen.getByRole('menuitem', { name: 'Mover Comprar piso para cima' })).toHaveAttribute(
+      'data-disabled',
+    );
+    await user.keyboard('{Escape}');
+
+    await user.click(screen.getByRole('button', { name: 'Ações de Pintar a parede' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Mover Pintar a parede para o topo' }));
+
+    await waitFor(() => {
+      expect(api.callsTo('POST', `/tasks/${third.id}/move`)[0]?.body).toMatchObject({
+        beforeId: first.id,
+      });
+    });
+    expect(await screen.findByText('Tarefa movida para o topo: Pintar a parede.')).toBeVisible();
+
+    await user.click(screen.getByRole('button', { name: 'Ações de Pintar a parede' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Mover Pintar a parede para o fim' }));
+
+    await waitFor(() => {
+      expect(api.callsTo('POST', `/tasks/${third.id}/move`)[1]?.body).toMatchObject({
+        beforeId: null,
+      });
+    });
+    expect(await screen.findByText('Tarefa movida para o fim: Pintar a parede.')).toBeVisible();
+  });
+
+  it('reordena dentro do grupo de ordem do contrato, sem atravessar o marco', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    api.now = Date.now();
+    const casa = api.addCupola('Casa');
+    const reforma = api.addProject('Reforma da cozinha', { cupolaId: casa.id });
+    const milestone = api.addProjectMilestone(reforma.id, 'Demolição', '2026-11-20');
+    const first = api.addTask('Comprar piso', { projectId: reforma.id });
+    api.addTask('Escolher a bancada', { projectId: reforma.id, milestoneId: milestone.id });
+    const third = api.addTask('Pintar a parede', { projectId: reforma.id });
+
+    renderTasks(api);
+
+    await screen.findByRole('region', { name: 'Reforma da cozinha' });
+    await user.click(screen.getByRole('button', { name: 'Ações de Pintar a parede' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Mover Pintar a parede para cima' }));
+
+    await waitFor(() => {
+      expect(api.callsTo('POST', `/tasks/${third.id}/move`)[0]?.body).toMatchObject({
+        beforeId: first.id,
+      });
+    });
+  });
+
   it('exclui a tarefa com confirmação', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();

@@ -3,6 +3,7 @@ import { useT } from '@cupula/i18n/react';
 import { FolderKanban, Layers, Palette } from 'lucide-react';
 import { Link } from 'react-router';
 import { AREA_BY_PALETTE } from './project-format.ts';
+import { siblingKey, type TaskMoveAction } from './tasks-move.ts';
 import { TasksRow } from './tasks-row.tsx';
 
 export interface ProjectTaskGroup {
@@ -39,15 +40,30 @@ export interface TasksGroupsProps {
   readonly busyId: string | null;
   readonly highlightedId: string | null;
   readonly onToggle: (task: ProjectTaskItem) => void;
+  readonly onMove: (task: ProjectTaskItem, action: TaskMoveAction) => void;
 }
 
-export function TasksGroups({ groups, now, busyId, highlightedId, onToggle }: TasksGroupsProps) {
+export function TasksGroups({
+  groups,
+  now,
+  busyId,
+  highlightedId,
+  onToggle,
+  onMove,
+}: TasksGroupsProps) {
   const t = useT();
 
   return (
     <div className="grid gap-6">
       {groups.map((group) => {
         const headingId = `projetos-tarefas-${group.projectId ?? 'avulsas'}`;
+        const siblingCounts = new Map<string, number>();
+        const siblingIndexes = new Map<string, number>();
+        for (const task of group.tasks) {
+          const key = siblingKey(task);
+          siblingIndexes.set(task.id, siblingCounts.get(key) ?? 0);
+          siblingCounts.set(key, (siblingCounts.get(key) ?? 0) + 1);
+        }
         return (
           <section
             key={group.projectId ?? 'avulsas'}
@@ -92,16 +108,24 @@ export function TasksGroups({ groups, now, busyId, highlightedId, onToggle }: Ta
             </div>
 
             <ul role="list" className="grid gap-2">
-              {group.tasks.map((task) => (
-                <TasksRow
-                  key={task.id}
-                  task={task}
-                  now={now}
-                  busy={busyId === task.id}
-                  highlighted={highlightedId === task.id}
-                  onToggle={onToggle}
-                />
-              ))}
+              {group.tasks.map((task) => {
+                const key = siblingKey(task);
+                const siblingIndex = siblingIndexes.get(task.id) ?? 0;
+                const siblingCount = siblingCounts.get(key) ?? 1;
+                return (
+                  <TasksRow
+                    key={task.id}
+                    task={task}
+                    now={now}
+                    busy={busyId === task.id}
+                    highlighted={highlightedId === task.id}
+                    canMoveUp={siblingIndex > 0}
+                    canMoveDown={siblingIndex < siblingCount - 1}
+                    onToggle={onToggle}
+                    onMove={onMove}
+                  />
+                );
+              })}
             </ul>
           </section>
         );
