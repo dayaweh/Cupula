@@ -1,4 +1,4 @@
-import type { EditorDoc, EditorNodeName } from '@cupula/contracts';
+import type { EditorDoc, EditorNodeName, PersonMentionResolved } from '@cupula/contracts';
 import { safeHref } from '@cupula/contracts';
 import { t } from '@cupula/i18n';
 import { Extension, getSchema, mergeAttributes } from '@tiptap/core';
@@ -27,8 +27,10 @@ import { createNoteNodeLiveOptions } from './nodes/live-options.ts';
 import type {
   NoteLinkTargetSearch,
   NoteDatabaseApi,
+  NoteMentionTargetSearch,
   NoteNodeLiveOptions,
 } from './nodes/live-options.ts';
+import { PersonMention } from './nodes/person-mention.ts';
 import { NoteTable } from './nodes/table.ts';
 import { NoteDetails, NoteDetailsContent, NoteDetailsSummary } from './nodes/toggle.ts';
 import { Wikilink } from './nodes/wikilink.ts';
@@ -149,6 +151,12 @@ export interface NoteExtensionsOptions {
   readonly loadBlob?: ((fileId: string) => Promise<Blob>) | undefined;
   /** Busca de páginas para o autocomplete do `[[ ]]` (seção 5.1), injetada pela tela. */
   readonly searchLinkTargets?: NoteLinkTargetSearch | undefined;
+  /** Busca de pessoas para o autocomplete do `@` (seção 2.7), injetada pela tela. */
+  readonly searchMentionTargets?: NoteMentionTargetSearch | undefined;
+  /** Resolve o id da menção para nome, foto e estado (seção 2.7). */
+  readonly resolveMention?: ((personId: string) => PersonMentionResolved | null) | undefined;
+  /** Abre a pessoa do chip sem recarregar a nota. */
+  readonly onOpenPerson?: ((personId: string) => void) | undefined;
   /**
    * Campos e linhas do bloco "Banco de dados" (seções 2.3, 4.5 e 5.3). Sem ela, o bloco mostra
    * só a configuração guardada no documento.
@@ -252,6 +260,9 @@ export function createNoteExtensions(options: NoteExtensionsOptions = {}): Exten
       blobCache: options.blobCache,
       loadBlob: options.loadBlob,
       searchLinkTargets: options.searchLinkTargets,
+      searchMentionTargets: options.searchMentionTargets,
+      resolveMention: options.resolveMention,
+      onOpenPerson: options.onOpenPerson,
       onCreateFromWikilink: options.onCreateFromWikilink,
       onOpenPage: options.onOpenPage,
       databaseApi: options.databaseApi,
@@ -345,6 +356,10 @@ export function createNoteExtensions(options: NoteExtensionsOptions = {}): Exten
     Wikilink.configure({
       onCreateFromWikilink: options.onCreateFromWikilink,
       onOpenPage: options.onOpenPage,
+      liveOptions: live,
+    }),
+    PersonMention.configure({
+      onOpenPerson: options.onOpenPerson,
       liveOptions: live,
     }),
     createDocumentVersionExtension(),

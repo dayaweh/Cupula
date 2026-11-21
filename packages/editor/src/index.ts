@@ -77,6 +77,7 @@ export { createNoteNodeLiveOptions } from './nodes/live-options.ts';
 export type {
   NoteDatabaseApi,
   NoteLinkTargetSearch,
+  NoteMentionTargetSearch,
   NoteNodeLiveOptions,
   NoteNodeLiveValues,
 } from './nodes/live-options.ts';
@@ -98,6 +99,22 @@ export {
   insertWikilink,
 } from './wikilink-menu.tsx';
 export type { WikilinkMenuProps, WikilinkTrigger } from './wikilink-menu.tsx';
+export {
+  PERSON_MENTION_MENU_ID,
+  PERSON_MENTION_SEARCH_DEBOUNCE_MS,
+  PERSON_MENTION_TRIGGER,
+  PersonMentionMenu,
+  detectPersonMentionTrigger,
+  insertPersonMention,
+} from './person-mention-menu.tsx';
+export type { PersonMentionMenuProps, PersonMentionTrigger } from './person-mention-menu.tsx';
+export {
+  PersonMention,
+  isSafePersonMentionName,
+  personHref,
+  personInitials,
+} from './nodes/person-mention.ts';
+export type { PersonMentionOptions } from './nodes/person-mention.ts';
 export {
   BLOCK_MENU_ID,
   BlockHandle,

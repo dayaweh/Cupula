@@ -1,4 +1,4 @@
-import type { PageLinkTarget } from '@cupula/contracts';
+import type { PageLinkTarget, PersonMentionResolved, PersonMentionTarget } from '@cupula/contracts';
 import type {
   FileMeta,
   NoteDbFieldList,
@@ -30,6 +30,11 @@ export type NoteLinkTargetSearch = (
   term: string,
   signal?: AbortSignal,
 ) => Promise<readonly PageLinkTarget[]>;
+
+export type NoteMentionTargetSearch = (
+  term: string,
+  signal?: AbortSignal,
+) => Promise<readonly PersonMentionTarget[]>;
 
 /**
  * Campos e linhas do bloco "Banco de dados" (contrato da fase 1, seções 2.3, 4.5 e 5.3).
@@ -67,6 +72,9 @@ export interface NoteNodeLiveValues {
   readonly blobCache?: BlobUrlCache | undefined;
   readonly loadBlob?: ((fileId: string) => Promise<Blob>) | undefined;
   readonly searchLinkTargets?: NoteLinkTargetSearch | undefined;
+  readonly searchMentionTargets?: NoteMentionTargetSearch | undefined;
+  readonly resolveMention?: ((personId: string) => PersonMentionResolved | null) | undefined;
+  readonly onOpenPerson?: ((personId: string) => void) | undefined;
   readonly onCreateFromWikilink?: ((title: string) => void) | undefined;
   readonly onOpenPage?: ((pageId: string) => void) | undefined;
   readonly databaseApi?: NoteDatabaseApi | undefined;

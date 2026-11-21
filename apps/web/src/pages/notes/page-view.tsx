@@ -98,6 +98,12 @@ import { BacklinksPanel } from './backlinks-panel.tsx';
 import { ConflictBar } from './conflict-bar.tsx';
 import { CoverPicker } from './cover-picker.tsx';
 import { NotesShell } from './notes-shell.tsx';
+import {
+  PersonMentionCreateDialog,
+  usePersonMentionResolver,
+  usePersonMentionSearch,
+  type PersonMentionCreateRequest,
+} from './person-mentions.tsx';
 import { ReminderPicker } from './reminder-picker.tsx';
 import { TagPicker } from './tag-picker.tsx';
 import { useNoteAutosave, registerPendingSaveFlush } from './use-note-autosave.ts';
@@ -255,6 +261,7 @@ function inlineText(nodes: readonly EditorInlineNode[] | undefined): string {
     .map((node) => {
       if (node.type === 'text') return node.text;
       if (node.type === 'wikilink') return node.attrs.target;
+      if (node.type === 'personMention') return node.attrs.name;
       return ' ';
     })
     .join('');
@@ -421,7 +428,8 @@ function AttachedPanel({
     linked.goals.length +
     linked.financeAccounts.length +
     linked.financeTransactions.length +
-    linked.financeRecurrences.length;
+    linked.financeRecurrences.length +
+    (linked.person === undefined || linked.person === null ? 0 : 1);
   const empty = attached.isSuccess && attachedCount === 0 && checklist.length === 0;
   const taskTitles = new Set(linked.tasks.map((task) => task.title.trim()));
 
@@ -456,6 +464,20 @@ function AttachedPanel({
       ) : null}
 
       <AttachedLists attached={linked} />
+
+      {linked.person === undefined || linked.person === null ? null : (
+        <AttachedGroup title={t('editor.personMention.attachedTitle')}>
+          <Link
+            to={`/pessoas/${encodeURIComponent(linked.person.id)}`}
+            aria-label={t('editor.personMention.attachedOpen', { name: linked.person.name })}
+            className="flex min-h-11 min-w-0 items-center gap-2 rounded-md border border-line bg-surface px-2.5 py-2 text-md text-ink hover:border-line-strong hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+          >
+            <span className="min-w-0 flex-1 truncate">
+              <bdi>{linked.person.name}</bdi>
+            </span>
+          </Link>
+        </AttachedGroup>
+      )}
 
       <AttachedGroup title={t('notes.attached.checklist')}>
         {checklist.length === 0 ? (
@@ -748,6 +770,15 @@ function NotePage({ page }: { page: PageDetail }) {
   const files = useResolvedFiles(autosave.doc);
   const attached = useAttachedItems(page.id, cupolaNote);
   const project = attached.data?.project ?? null;
+  const searchMentionTargets = usePersonMentionSearch();
+  const resolveMention = usePersonMentionResolver(page.id, !cupolaNote);
+  const [mentionCreate, setMentionCreate] = useState<PersonMentionCreateRequest | null>(null);
+  const requestCreatePerson = useCallback(
+    (name: string, onCreated: PersonMentionCreateRequest['onCreated']) => {
+      setMentionCreate({ name, onCreated });
+    },
+    [],
+  );
   const flushBeforeDatabase = autosave.flushForRestore;
   const databaseApi = useMemo<NoteDatabaseApi>(() => {
     const ensureSaved = async (): Promise<void> => {
@@ -1167,10 +1198,16 @@ function NotePage({ page }: { page: PageDetail }) {
                 onUpload={() => undefined}
                 resolveFile={resolveFile}
                 searchLinkTargets={searchLinkTargets}
+                searchMentionTargets={cupolaNote ? undefined : searchMentionTargets}
+                resolveMention={cupolaNote ? undefined : resolveMention}
                 databaseApi={databaseApi}
                 onOpenPage={(pageId) => {
                   void navigate(`/anotacoes/${pageId}`);
                 }}
+                onOpenPerson={(personId) => {
+                  void navigate(`/pessoas/${personId}`);
+                }}
+                onCreatePerson={cupolaNote ? undefined : requestCreatePerson}
                 onCreateFromWikilink={
                   cupolaNote
                     ? undefined
@@ -1333,6 +1370,16 @@ function NotePage({ page }: { page: PageDetail }) {
             </div>
           </AlertDialogContent>
         </AlertDialog>
+
+        {mentionCreate === null ? null : (
+          <PersonMentionCreateDialog
+            key={mentionCreate.name}
+            request={mentionCreate}
+            onClose={() => {
+              setMentionCreate(null);
+            }}
+          />
+        )}
       </article>
     </NotesShell>
   );

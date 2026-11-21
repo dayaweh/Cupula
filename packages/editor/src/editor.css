@@ -923,6 +923,60 @@ img.ProseMirror-separator {
   outline-offset: 2px;
 }
 
+/* ---- Menção de pessoa: chip com avatar ou iniciais (2.7) ---- */
+
+.note-editor__surface .note-person-mention {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  border-radius: var(--radius-sm);
+  padding-inline: 0.15rem;
+  color: var(--action-ink);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.note-editor__surface .note-person-mention:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+.note-editor__surface .note-person-mention:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.note-editor__surface .note-person-mention__name {
+  overflow-wrap: anywhere;
+}
+
+.note-editor__surface .note-person-mention--deleted {
+  color: inherit;
+  cursor: text;
+  text-decoration: none;
+}
+
+.note-person-mention__avatar {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  inline-size: 1.15rem;
+  block-size: 1.15rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--area-people-soft, var(--surface-3));
+  color: var(--area-people-deep, var(--ink-2));
+  font-size: 0.58rem;
+  font-weight: var(--font-weight-semibold);
+  line-height: 1;
+}
+
+.note-person-mention__avatar img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+
 .note-editor[data-read-only='true'] .note-editor__surface {
   color: var(--ink-2);
 }

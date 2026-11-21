@@ -1,5 +1,5 @@
 import { editorDocSchema } from '@cupula/contracts';
-import type { EditorDoc } from '@cupula/contracts';
+import type { EditorDoc, PersonMentionResolved, PersonMentionTarget } from '@cupula/contracts';
 import { useT } from '@cupula/i18n/react';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import type { EditorProps } from '@tiptap/pm/view';
@@ -24,8 +24,14 @@ import type { PdfPreviewRenderer } from './nodes/file-block.ts';
 import type { NoteFileResolver } from './nodes/file-info.ts';
 import { readStringAttribute } from './nodes/attributes.ts';
 import { createNoteNodeLiveOptions } from './nodes/live-options.ts';
-import type { NoteDatabaseApi, NoteLinkTargetSearch } from './nodes/live-options.ts';
+import type {
+  NoteDatabaseApi,
+  NoteLinkTargetSearch,
+  NoteMentionTargetSearch,
+} from './nodes/live-options.ts';
 import { filesFromTransfer } from './paste.ts';
+import { PersonMentionMenu, detectPersonMentionTrigger } from './person-mention-menu.tsx';
+import type { PersonMentionTrigger } from './person-mention-menu.tsx';
 import { SlashMenu, detectSlashTrigger } from './slash-menu.tsx';
 import type { SlashTrigger } from './slash-menu.tsx';
 import { WikilinkMenu, detectWikilinkTrigger } from './wikilink-menu.tsx';
@@ -91,6 +97,18 @@ export interface NoteEditorProps {
    * ainda nasce ao digitar `[[título]]`, mas a lista de sugestões não abre.
    */
   readonly searchLinkTargets?: NoteLinkTargetSearch | undefined;
+  /**
+   * Busca de pessoas para o autocomplete do `@` (`GET /people/mention-targets`). Sem ela o
+   * gatilho da menção não aparece (nota de cúpula não oferece pessoa).
+   */
+  readonly searchMentionTargets?: NoteMentionTargetSearch | undefined;
+  /** Resolve o id da menção para nome, foto e estado (`GET /pages/:id/mentions`). */
+  readonly resolveMention?: ((personId: string) => PersonMentionResolved | null) | undefined;
+  /** Abre a pessoa do chip sem recarregar a tela. */
+  readonly onOpenPerson?: ((personId: string) => void) | undefined;
+  /** Convite "Criar pessoa" do menu da menção; recebe o nome digitado e avisa ao criar. */
+  readonly onCreatePerson?:
+    ((name: string, onCreated: (person: PersonMentionTarget) => void) => void) | undefined;
   /**
    * Campos e linhas do bloco "Banco de dados" (seções 2.3, 4.5 e 5.3). A tela liga as funções à
    * página; sem elas o bloco mostra só a configuração de visão guardada no documento.
@@ -292,6 +310,10 @@ function NoteEditorSurface(props: NoteEditorProps) {
     resolveFile,
     renderPdfPreview,
     searchLinkTargets,
+    searchMentionTargets,
+    resolveMention,
+    onOpenPerson,
+    onCreatePerson,
     databaseApi,
     onPickImage,
     onPickFile,
@@ -342,6 +364,9 @@ function NoteEditorSurface(props: NoteEditorProps) {
       renderPdfPreview,
       blobCache,
       searchLinkTargets,
+      searchMentionTargets,
+      resolveMention,
+      onOpenPerson,
       databaseApi,
     }),
   );
@@ -387,8 +412,11 @@ function NoteEditorSurface(props: NoteEditorProps) {
   const appliedFileSignature = useRef<string | null>(null);
   const dismissedSlash = useRef<{ readonly from: number; readonly to: number } | null>(null);
   const dismissedWikilink = useRef<{ readonly from: number; readonly to: number } | null>(null);
+  const dismissedMention = useRef<{ readonly from: number; readonly to: number } | null>(null);
+  const appliedMentionResolver = useRef(resolveMention);
   const [slash, setSlash] = useState<SlashTrigger | null>(null);
   const [wikilink, setWikilink] = useState<WikilinkTrigger | null>(null);
+  const [mention, setMention] = useState<PersonMentionTrigger | null>(null);
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   /** Arquivos aceitos que ainda não viraram bloco, contados no teto de 200 (seção 6.4). */
@@ -411,6 +439,9 @@ function NoteEditorSurface(props: NoteEditorProps) {
       renderPdfPreview,
       blobCache,
       searchLinkTargets,
+      searchMentionTargets,
+      resolveMention,
+      onOpenPerson,
       databaseApi,
     });
   }, [
@@ -421,6 +452,9 @@ function NoteEditorSurface(props: NoteEditorProps) {
     renderPdfPreview,
     resolveFile,
     searchLinkTargets,
+    searchMentionTargets,
+    resolveMention,
+    onOpenPerson,
     databaseApi,
   ]);
 
@@ -495,61 +529,75 @@ function NoteEditorSurface(props: NoteEditorProps) {
     appliedFileSignature.current = signature;
   }, [doc, editor, liveOptions, resolveFile, revision, supported]);
 
-  // Menu `/` (seção 9.4/D3) e autocomplete do `[[ ]]` (seção 2.5): observam digitação e
-  // movimento do cursor; o foco nunca sai do editor. Quando os dois gatilhos aparecem no mesmo
-  // bloco, vence o mais recente (o outro menu não pode agir sobre uma faixa que já mudou).
+  // Menu `/` (seção 9.4/D3), autocomplete do `[[ ]]` (seção 2.5) e menção `@` (seção 2.7):
+  // observam digitação e movimento do cursor; o foco nunca sai do editor. Quando mais de um
+  // gatilho aparece no mesmo bloco, vence o mais recente (o outro menu não pode agir sobre uma
+  // faixa que já mudou).
   useEffect(() => {
     if (readOnly || !supported) return;
+
+    type AnyTrigger = { readonly from: number; readonly to: number; readonly query: string };
+    type DismissedRef = { current: { from: number; to: number } | null };
+
+    function apply<T extends AnyTrigger>(
+      next: T | null,
+      dismissed: DismissedRef,
+      set: (value: T | null | ((current: T | null) => T | null)) => void,
+    ): void {
+      if (next === null) {
+        dismissed.current = null;
+        set(null);
+      } else if (
+        dismissed.current !== null &&
+        dismissed.current.from === next.from &&
+        next.to >= dismissed.current.to
+      ) {
+        set(null);
+      } else {
+        dismissed.current = null;
+        set((current) =>
+          current !== null &&
+          current.from === next.from &&
+          current.to === next.to &&
+          current.query === next.query
+            ? current
+            : next,
+        );
+      }
+    }
 
     const sync = (): void => {
       const slashNext = detectSlashTrigger(editor);
       const wikilinkNext = searchLinkTargets === undefined ? null : detectWikilinkTrigger(editor);
-      const wikilinkWins =
-        wikilinkNext !== null && (slashNext === null || wikilinkNext.from > slashNext.from);
+      const mentionNext =
+        searchMentionTargets === undefined ? null : detectPersonMentionTrigger(editor);
 
-      const nextSlash = slashNext !== null && !wikilinkWins ? slashNext : null;
-      if (nextSlash === null) {
-        dismissedSlash.current = null;
-        setSlash(null);
-      } else if (
-        dismissedSlash.current !== null &&
-        dismissedSlash.current.from === nextSlash.from &&
-        nextSlash.to >= dismissedSlash.current.to
-      ) {
-        setSlash(null);
-      } else {
-        dismissedSlash.current = null;
-        setSlash((current) =>
-          current !== null &&
-          current.from === nextSlash.from &&
-          current.to === nextSlash.to &&
-          current.query === nextSlash.query
-            ? current
-            : nextSlash,
-        );
+      let winner: 'slash' | 'wikilink' | 'mention' | null = null;
+      let winnerFrom = -1;
+      if (slashNext !== null) {
+        winner = 'slash';
+        winnerFrom = slashNext.from;
+      }
+      if (wikilinkNext !== null && wikilinkNext.from >= winnerFrom) {
+        winner = 'wikilink';
+        winnerFrom = wikilinkNext.from;
+      }
+      if (mentionNext !== null && mentionNext.from >= winnerFrom) {
+        winner = 'mention';
+        winnerFrom = mentionNext.from;
       }
 
-      const nextWikilink = wikilinkWins ? wikilinkNext : null;
-      if (nextWikilink === null) {
-        dismissedWikilink.current = null;
-        setWikilink(null);
-      } else if (
-        dismissedWikilink.current !== null &&
-        dismissedWikilink.current.from === nextWikilink.from &&
-        nextWikilink.to >= dismissedWikilink.current.to
-      ) {
-        setWikilink(null);
-      } else {
-        dismissedWikilink.current = null;
-        setWikilink((current) =>
-          current !== null &&
-          current.from === nextWikilink.from &&
-          current.to === nextWikilink.to &&
-          current.query === nextWikilink.query
-            ? current
-            : nextWikilink,
-        );
-      }
+      apply(slashNext !== null && winner === 'slash' ? slashNext : null, dismissedSlash, setSlash);
+      apply(
+        wikilinkNext !== null && winner === 'wikilink' ? wikilinkNext : null,
+        dismissedWikilink,
+        setWikilink,
+      );
+      apply(
+        mentionNext !== null && winner === 'mention' ? mentionNext : null,
+        dismissedMention,
+        setMention,
+      );
     };
 
     editor.on('update', sync);
@@ -559,7 +607,7 @@ function NoteEditorSurface(props: NoteEditorProps) {
       editor.off('update', sync);
       editor.off('selectionUpdate', sync);
     };
-  }, [editor, readOnly, searchLinkTargets, supported]);
+  }, [editor, readOnly, searchLinkTargets, searchMentionTargets, supported]);
 
   const dismissSlash = useCallback(() => {
     setSlash((current) => {
@@ -578,6 +626,21 @@ function NoteEditorSurface(props: NoteEditorProps) {
       return null;
     });
   }, []);
+
+  const dismissMention = useCallback(() => {
+    setMention((current) => {
+      if (current !== null) {
+        dismissedMention.current = { from: current.from, to: current.to };
+      }
+      return null;
+    });
+  }, []);
+
+  useEffect(() => {
+    if (appliedMentionResolver.current === resolveMention) return;
+    appliedMentionResolver.current = resolveMention;
+    liveOptions.notify();
+  }, [liveOptions, resolveMention]);
 
   /**
    * Caminho único de anexo: confere os limites do cliente, avisa a tela (`onUpload`), sobe cada
@@ -759,6 +822,15 @@ function NoteEditorSurface(props: NoteEditorProps) {
           trigger={wikilink}
           searchLinkTargets={searchLinkTargets}
           onDismiss={dismissWikilink}
+        />
+      )}
+      {readOnly || mention === null || searchMentionTargets === undefined ? null : (
+        <PersonMentionMenu
+          editor={editor}
+          trigger={mention}
+          searchMentionTargets={searchMentionTargets}
+          onDismiss={dismissMention}
+          {...(onCreatePerson === undefined ? {} : { onCreatePerson })}
         />
       )}
     </div>
