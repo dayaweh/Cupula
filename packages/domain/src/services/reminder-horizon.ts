@@ -92,7 +92,7 @@ const DAY_MS = 24 * 60 * 60_000;
 const HOUR_MS = 60 * 60_000;
 const MINUTE_MS = 60_000;
 
-const ITEM_TYPES: readonly HorizonReminderType[] = [
+const ITEM_TYPES: readonly ReminderItemType[] = [
   'event',
   'task',
   'routine',
@@ -112,16 +112,12 @@ const FINANCE_REMIND_DAYS_MAX = 30;
 const PROJECT_REMIND_DAYS_BEFORE = 1;
 const PROJECT_REMIND_TIME = '09:00';
 
-export type PersonReminderType = 'person_birthday' | 'person_date' | 'person_cadence';
-
-type HorizonReminderType = ReminderItemType | PersonReminderType;
-
 const PERSON_REMIND_TIME = '09:00';
 
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 interface DesiredReminder {
-  readonly entityType: HorizonReminderType;
+  readonly entityType: ReminderItemType;
   readonly entityId: string;
   readonly occurrenceAt: number;
   readonly dueAt: number;
@@ -970,7 +966,7 @@ function collectPersonReminders(
   };
 
   const push = (
-    entityType: PersonReminderType,
+    entityType: ReminderItemType,
     entityId: string,
     title: string,
     day: string,
@@ -1305,10 +1301,7 @@ export function refreshReminderHorizon(
       capped = true;
       break;
     }
-    const createdReminder = remindersService.createForOccurrence(ctx, {
-      ...want,
-      entityType: want.entityType as ReminderItemType,
-    });
+    const createdReminder = remindersService.createForOccurrence(ctx, want);
     if (createdReminder === null) {
       continue;
     }

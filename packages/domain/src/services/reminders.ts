@@ -14,6 +14,8 @@ import {
   financeAccounts,
   financeRecurrences,
   habits,
+  people,
+  personDates,
   projectMilestones,
   projects,
   routines,
@@ -30,7 +32,16 @@ import type { NextSeriesInput } from '../recurrence.ts';
 import { userTimeZone } from './settings.ts';
 
 export type ReminderItemType =
-  'event' | 'task' | 'routine' | 'habit' | 'finance' | 'project' | 'project_milestone';
+  | 'event'
+  | 'task'
+  | 'routine'
+  | 'habit'
+  | 'finance'
+  | 'project'
+  | 'project_milestone'
+  | 'person_birthday'
+  | 'person_date'
+  | 'person_cadence';
 
 export function toReminder(row: ReminderRow): Reminder {
   return {
@@ -164,6 +175,33 @@ function itemIsLive(
         .get();
       return row !== undefined && row.closedAt === null;
     }
+    case 'person_birthday':
+    case 'person_cadence': {
+      return (
+        db
+          .select({ id: people.id })
+          .from(people)
+          .where(and(eq(people.userId, userId), eq(people.id, entityId), isNull(people.deletedAt)))
+          .get() !== undefined
+      );
+    }
+    case 'person_date': {
+      const row = db
+        .select({ personId: personDates.personId })
+        .from(personDates)
+        .innerJoin(people, eq(people.id, personDates.personId))
+        .where(
+          and(
+            eq(personDates.userId, userId),
+            eq(personDates.id, entityId),
+            isNull(personDates.deletedAt),
+            eq(people.userId, userId),
+            isNull(people.deletedAt),
+          ),
+        )
+        .get();
+      return row !== undefined;
+    }
     default:
       return true;
   }
@@ -230,6 +268,26 @@ function notificationLink(
         .where(eq(projectMilestones.id, id))
         .get();
       return row === undefined ? null : `/projetos/${encodeURIComponent(row.projectId)}`;
+    }
+    case 'person_birthday':
+    case 'person_cadence':
+      return `/pessoas/${id}?aba=datas`;
+    case 'person_date': {
+      const row = db
+        .select({ personId: personDates.personId })
+        .from(personDates)
+        .innerJoin(people, eq(people.id, personDates.personId))
+        .where(
+          and(
+            eq(personDates.userId, userId),
+            eq(personDates.id, id),
+            isNull(personDates.deletedAt),
+            eq(people.userId, userId),
+            isNull(people.deletedAt),
+          ),
+        )
+        .get();
+      return row === undefined ? null : `/pessoas/${encodeURIComponent(row.personId)}?aba=datas`;
     }
     default:
       return null;

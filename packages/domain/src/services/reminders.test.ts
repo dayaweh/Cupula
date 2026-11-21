@@ -1,18 +1,21 @@
 import path from 'node:path';
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { newId, people, personDates, users } from '@cupula/db';
 import { DiskFileStore } from '@cupula/storage';
 import { Core } from '../core.ts';
-import { silentLogger } from '../ctx.ts';
+import { silentLogger, userCtx } from '../ctx.ts';
 import type { Ctx } from '../ctx.ts';
 import { createRegistry } from '../entities.ts';
 import { cleanup, openVault, rawHandle } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
 import { createCupolasService } from './cupolas.ts';
 import { createNotificationsService } from './notifications.ts';
+import { createPeopleService } from './people.ts';
 import { createProjectStatusesService } from './project-statuses.ts';
 import { createProjectsService } from './projects.ts';
 import { createRemindersService } from './reminders.ts';
-import type { RemindersService } from './reminders.ts';
+import type { ReminderItemType, RemindersService } from './reminders.ts';
 
 const MINUTE_MS = 60_000;
 
@@ -80,11 +83,7 @@ function projectFixture(): ProjectFixture {
   };
 }
 
-function pend(
-  entityType: 'project' | 'project_milestone',
-  entityId: string,
-  title = 'Aviso',
-): void {
+function pend(entityType: ReminderItemType, entityId: string, title = 'Aviso'): void {
   reminders.createForOccurrence(ctx, {
     title,
     dueAt: env.clock.now() - MINUTE_MS,
@@ -182,5 +181,108 @@ describe('item apagado ou fechado não avisa (I5)', () => {
     pend('project', projectId);
     expect(reminders.fireDue(ctx)).toEqual({ fired: 0 });
     expect(pendingRows()).toEqual([]);
+  });
+});
+
+function personFixture(): { readonly personId: string; readonly dateId: string } {
+  const helena = createPeopleService(core).create(ctx, {
+    name: 'Helena Prado',
+    birthday: { month: 1, day: 20, year: 1992 },
+    dates: [{ label: 'Casamento', month: 1, day: 30, year: 2018, yearly: true }],
+    contactEveryDays: 30,
+  });
+  const date = helena.dates[0];
+  if (date === undefined) throw new Error('faltou a data');
+  return { personId: helena.id, dateId: date.id };
+}
+
+function softDeletePerson(personId: string): void {
+  handle.db.update(people).set({ deletedAt: env.clock.now() }).where(eq(people.id, personId)).run();
+}
+
+function softDeleteDate(dateId: string): void {
+  handle.db
+    .update(personDates)
+    .set({ deletedAt: env.clock.now() })
+    .where(eq(personDates.id, dateId))
+    .run();
+}
+
+describe('link da notificação de pessoa (fase 7, 7.12)', () => {
+  it('o aviso do aniversário e o da cadência abrem a pessoa na aba de datas', () => {
+    const { personId } = personFixture();
+    pend('person_birthday', personId, 'Aniversário · Helena Prado');
+    pend('person_cadence', personId, 'Falar com Helena Prado');
+
+    expect(reminders.fireDue(ctx)).toEqual({ fired: 2 });
+    expect(notifications.list(ctx, { limit: 10, unreadOnly: false }).items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          title: 'Aniversário · Helena Prado',
+          link: `/pessoas/${personId}?aba=datas`,
+        }),
+        expect.objectContaining({
+          title: 'Falar com Helena Prado',
+          link: `/pessoas/${personId}?aba=datas`,
+        }),
+      ]),
+    );
+  });
+
+  it('o aviso da data abre a pessoa dona da data', () => {
+    const { personId, dateId } = personFixture();
+    pend('person_date', dateId, 'Casamento · Helena Prado');
+
+    expect(reminders.fireDue(ctx)).toEqual({ fired: 1 });
+    expect(notifications.list(ctx, { limit: 10, unreadOnly: false }).items[0]).toMatchObject({
+      title: 'Casamento · Helena Prado',
+      link: `/pessoas/${personId}?aba=datas`,
+    });
+  });
+});
+
+describe('pessoa ou data apagada não avisa (fase 7, 2.12)', () => {
+  it('pessoa apagada descarta o aniversário e a cadência', () => {
+    const { personId } = personFixture();
+    pend('person_birthday', personId);
+    pend('person_cadence', personId);
+    softDeletePerson(personId);
+
+    expect(reminders.fireDue(ctx)).toEqual({ fired: 0 });
+    expect(pendingRows()).toEqual([]);
+    expect(notifications.list(ctx, { limit: 10, unreadOnly: false }).items).toEqual([]);
+  });
+
+  it('data apagada descarta o aviso da data', () => {
+    const { dateId } = personFixture();
+    pend('person_date', dateId);
+    softDeleteDate(dateId);
+
+    expect(reminders.fireDue(ctx)).toEqual({ fired: 0 });
+    expect(pendingRows()).toEqual([]);
+  });
+
+  it('data viva de pessoa apagada não avisa', () => {
+    const { personId, dateId } = personFixture();
+    pend('person_date', dateId);
+    softDeletePerson(personId);
+
+    expect(reminders.fireDue(ctx)).toEqual({ fired: 0 });
+    expect(pendingRows()).toEqual([]);
+  });
+
+  it('pessoa de outro dono não avisa', () => {
+    const strangerId = newId();
+    handle.db
+      .insert(users)
+      .values({ id: strangerId, displayName: 'Outra pessoa', createdAt: 1, updatedAt: 1 })
+      .run();
+    const strangerCtx = userCtx(strangerId, 'req-teste', env.clock.now);
+    const other = createPeopleService(core).create(strangerCtx, { name: 'Tomás Reis' });
+    pend('person_birthday', other.id, 'Aniversário · Tomás Reis');
+
+    expect(reminders.fireDue(ctx)).toEqual({ fired: 0 });
+    expect(pendingRows()).toEqual([]);
+    expect(notifications.list(ctx, { limit: 10, unreadOnly: false }).items).toEqual([]);
   });
 });
