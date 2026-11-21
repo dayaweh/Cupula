@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { hasPendingMigrations, migrate, MIGRATIONS_FOLDER, MIGRATIONS_TABLE } from './migrate.ts';
 import type { DatabaseHandle } from './open.ts';
 import { seedPersonalCupola } from './projects-seed.ts';
+import { ensureDefaultCircles } from './people-seed.ts';
 import {
   calendarAccounts,
   calendarOutbox,
@@ -80,6 +81,17 @@ const CONTRACT_TABLES = [
   'projects',
   'project_milestones',
   'project_member_areas',
+  'people',
+  'circles',
+  'person_circles',
+  'person_interactions',
+  'person_dates',
+  'person_emails',
+  'person_phones',
+  'person_links',
+  'event_people',
+  'task_people',
+  'person_import_batches',
 ];
 
 function columnNames(handle: DatabaseHandle, table: string): string[] {
@@ -184,7 +196,7 @@ describe('migrate', () => {
 
   it('aplica do zero e não reaplica', () => {
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 14 });
+    expect(migrate(handle)).toEqual({ applied: 15 });
     expect(hasPendingMigrations(handle)).toBe(false);
     expect(migrate(handle)).toEqual({ applied: 0 });
   });
@@ -223,7 +235,7 @@ describe('migrate', () => {
     insertDoc.run('tag', tagId, userId, 'Viagem', 'passaporte');
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 12 });
+    expect(migrate(handle)).toEqual({ applied: 13 });
     expect(hasPendingMigrations(handle)).toBe(false);
 
     expect(handle.sqlite.prepare('SELECT name FROM tags WHERE id = ?').pluck().get(tagId)).toBe(
@@ -384,7 +396,7 @@ describe('migrate', () => {
     }
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 10 });
+    expect(migrate(handle)).toEqual({ applied: 11 });
     expect(hasPendingMigrations(handle)).toBe(false);
 
     const expectedCounts: Record<string, number> = {
@@ -2797,6 +2809,1151 @@ describe('migrate', () => {
     expect(() =>
       insertSourceGoal.run('018f0000-0000-7000-8000-000000001021', userId, now, now, 'project'),
     ).not.toThrow();
+  });
+
+  it('aplica 0014 (Pessoas) sobre banco 0013 com dados de todas as áreas sem perder linha', () => {
+    applyMigrationsUpTo(handle, 14);
+
+    const now = 1_700_000_000_000;
+    const userId = '018f0000-0000-7000-8000-000000001100';
+    const lifeAreaId = '018f0000-0000-7000-8000-000000001101';
+    const fileId = '018f0000-0000-7000-8000-000000001102';
+    const pageId = '018f0000-0000-7000-8000-000000001103';
+    const childPageId = '018f0000-0000-7000-8000-000000001104';
+    const tagId = '018f0000-0000-7000-8000-000000001105';
+    const calendarId = '018f0000-0000-7000-8000-000000001106';
+    const localEventId = '018f0000-0000-7000-8000-000000001107';
+    const googleEventId = '018f0000-0000-7000-8000-000000001108';
+    const parentTaskId = '018f0000-0000-7000-8000-000000001109';
+    const childTaskId = '018f0000-0000-7000-8000-00000000110a';
+    const routineId = '018f0000-0000-7000-8000-00000000110b';
+    const stepId = '018f0000-0000-7000-8000-00000000110c';
+    const habitId = '018f0000-0000-7000-8000-00000000110d';
+    const goalId = '018f0000-0000-7000-8000-00000000110e';
+    const financeAccountId = '018f0000-0000-7000-8000-00000000110f';
+    const categoryId = '018f0000-0000-7000-8000-000000001110';
+    const projectId = '018f0000-0000-7000-8000-000000001111';
+    const milestoneId = '018f0000-0000-7000-8000-000000001112';
+    const reminderId = '018f0000-0000-7000-8000-000000001113';
+    const calendarAccountId = '018f0000-0000-7000-8000-000000001114';
+    const otherUserId = '018f0000-0000-7000-8000-000000001128';
+    const deletedUserId = '018f0000-0000-7000-8000-000000001129';
+
+    handle.sqlite
+      .prepare(
+        `INSERT INTO users (id, created_at, updated_at, display_name, locale, timezone)
+         VALUES (?, ?, ?, 'Pessoa', 'pt-BR', 'America/Sao_Paulo')`,
+      )
+      .run(userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO users (id, created_at, updated_at, display_name, locale, timezone)
+         VALUES (?, ?, ?, 'Outra', 'pt-BR', 'America/Sao_Paulo')`,
+      )
+      .run(otherUserId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO users (id, created_at, updated_at, deleted_at, display_name, locale, timezone)
+         VALUES (?, ?, ?, ?, 'Excluída', 'pt-BR', 'America/Sao_Paulo')`,
+      )
+      .run(deletedUserId, now, now, now - 1);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO life_areas (id, user_id, created_at, updated_at, name, position)
+         VALUES (?, ?, ?, ?, 'Casa', 0)`,
+      )
+      .run(lifeAreaId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO files
+           (id, user_id, created_at, updated_at, storage_key, sha256, mime, size, original_name)
+         VALUES (?, ?, ?, ?, 'k1', 'h1', 'image/png', 120, 'capa.png')`,
+      )
+      .run(fileId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO pages
+           (id, user_id, created_at, updated_at, title, title_key, cover_file_id)
+         VALUES (?, ?, ?, ?, 'Reforma', 'reforma', ?)`,
+      )
+      .run(pageId, userId, now, now, fileId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO pages (id, user_id, created_at, updated_at, title, title_key, parent_id)
+         VALUES (?, ?, ?, ?, 'Cozinha', 'cozinha', ?)`,
+      )
+      .run(childPageId, userId, now, now, pageId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO page_contents
+           (id, user_id, created_at, updated_at, page_id, content_json, content_text, content_bytes, content_hash, revision)
+         VALUES (?, ?, ?, ?, ?, '{"type":"doc"}', 'texto', 5, 'hash-1', 2)`,
+      )
+      .run('018f0000-0000-7000-8000-000000001115', userId, now, now, pageId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO page_versions
+           (id, user_id, created_at, updated_at, page_id, title, content_json, kind, actor_type, revision, size)
+         VALUES (?, ?, ?, ?, ?, 'Reforma', '{"type":"doc"}', 'auto', 'user', 1, 5)`,
+      )
+      .run('018f0000-0000-7000-8000-000000001116', userId, now, now, pageId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO attachments (id, user_id, created_at, updated_at, file_id, entity_type, entity_id)
+         VALUES (?, ?, ?, ?, ?, 'page', ?)`,
+      )
+      .run('018f0000-0000-7000-8000-000000001117', userId, now, now, fileId, pageId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO tags (id, user_id, created_at, updated_at, name, name_key)
+         VALUES (?, ?, ?, ?, 'Casa', 'casa')`,
+      )
+      .run(tagId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO taggings (id, user_id, created_at, updated_at, tag_id, entity_type, entity_id)
+         VALUES (?, ?, ?, ?, ?, 'page', ?)`,
+      )
+      .run('018f0000-0000-7000-8000-000000001118', userId, now, now, tagId, pageId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO links
+           (id, user_id, created_at, updated_at, source_type, source_id, target_type, target_id, relation)
+         VALUES (?, ?, ?, ?, 'page', ?, 'page', ?, 'mentions')`,
+      )
+      .run('018f0000-0000-7000-8000-000000001119', userId, now, now, pageId, childPageId);
+
+    const cupolaId = seedPersonalCupola(handle, { userId, now });
+    const statusId = String(
+      handle.sqlite
+        .prepare('SELECT id FROM project_statuses WHERE cupola_id = ? ORDER BY position LIMIT 1')
+        .pluck()
+        .get(cupolaId),
+    );
+    handle.sqlite
+      .prepare(
+        `INSERT INTO projects
+           (id, user_id, created_at, updated_at, cupola_id, status_id, name, palette, page_id,
+            remind_enabled, manual_progress, revision)
+         VALUES (?, ?, ?, ?, ?, ?, 'Reforma da cozinha', 'amber', ?, 1, 40, 2)`,
+      )
+      .run(projectId, userId, now, now, cupolaId, statusId, pageId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO project_milestones
+           (id, user_id, created_at, updated_at, project_id, title, day, revision)
+         VALUES (?, ?, ?, ?, ?, 'Demolição', '2026-12-01', 3)`,
+      )
+      .run(milestoneId, userId, now, now, projectId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO project_member_areas
+           (id, user_id, created_at, updated_at, project_id, life_area_id, revision)
+         VALUES (?, ?, ?, ?, ?, ?, 1)`,
+      )
+      .run('018f0000-0000-7000-8000-00000000111a', userId, now, now, projectId, lifeAreaId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO tasks
+           (id, user_id, created_at, updated_at, title, due_date, status, priority, position, revision,
+            due_key, priority_rank, project_id, milestone_id)
+         VALUES (?, ?, ?, ?, 'Pintar', '2026-11-20', 'done', 'high', 0, 4, ?, 3, ?, ?)`,
+      )
+      .run(parentTaskId, userId, now, now, now, projectId, milestoneId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO tasks
+           (id, user_id, created_at, updated_at, title, status, parent_id, position, revision,
+            due_key, priority_rank, project_id)
+         VALUES (?, ?, ?, ?, 'Comprar tinta', 'open', ?, 0, 2, 8000000000000000, 0, ?)`,
+      )
+      .run(childTaskId, userId, now, now, parentTaskId, projectId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO task_completions
+           (id, user_id, created_at, updated_at, task_id, occurrence_at, completed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run('018f0000-0000-7000-8000-00000000111b', userId, now, now, parentTaskId, now, now);
+
+    handle.sqlite
+      .prepare(
+        `INSERT INTO calendars (id, user_id, created_at, updated_at, name, palette)
+         VALUES (?, ?, ?, ?, 'Pessoal', 'green')`,
+      )
+      .run(calendarId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO events
+           (id, user_id, created_at, updated_at, calendar_id, title, start_at, end_at, time_zone, task_id)
+         VALUES (?, ?, ?, ?, ?, 'Consulta', ?, ?, 'America/Sao_Paulo', ?)`,
+      )
+      .run(
+        localEventId,
+        userId,
+        now,
+        now,
+        calendarId,
+        now + 3_600_000,
+        now + 7_200_000,
+        parentTaskId,
+      );
+    handle.sqlite
+      .prepare(
+        `INSERT INTO events
+           (id, user_id, created_at, updated_at, calendar_id, title, start_at, end_at, time_zone,
+            origin, google_event_id)
+         VALUES (?, ?, ?, ?, ?, 'Do Google', ?, ?, 'America/Sao_Paulo', 'google', 'g-1')`,
+      )
+      .run(googleEventId, userId, now, now, calendarId, now + 10, now + 20);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO event_exceptions
+           (id, user_id, created_at, updated_at, event_id, recurrence_at, kind, title)
+         VALUES (?, ?, ?, ?, ?, ?, 'override', 'Outro')`,
+      )
+      .run('018f0000-0000-7000-8000-00000000111c', userId, now, now, localEventId, now + 3_600_000);
+
+    handle.sqlite
+      .prepare(
+        `INSERT INTO routines
+           (id, user_id, created_at, updated_at, title, start_time, duration_minutes, days_of_week, position)
+         VALUES (?, ?, ?, ?, 'Manhã', '07:00', 60, '1,2,3,4,5', 0)`,
+      )
+      .run(routineId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO routine_steps (id, user_id, created_at, updated_at, routine_id, title, position)
+         VALUES (?, ?, ?, ?, ?, 'Beber água', 0)`,
+      )
+      .run(stepId, userId, now, now, routineId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO routine_checks
+           (id, user_id, created_at, updated_at, routine_id, step_id, day, checked_at)
+         VALUES (?, ?, ?, ?, ?, ?, '2026-11-16', ?)`,
+      )
+      .run('018f0000-0000-7000-8000-00000000111d', userId, now, now, routineId, stepId, now);
+
+    handle.sqlite
+      .prepare(
+        `INSERT INTO habits (id, user_id, created_at, updated_at, title, kind, frequency, start_day)
+         VALUES (?, ?, ?, ?, 'Água', 'quantity', 'daily', '2026-01-01')`,
+      )
+      .run(habitId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO habit_logs (id, user_id, created_at, updated_at, habit_id, day, value)
+         VALUES (?, ?, ?, ?, ?, '2026-11-16', 2.5)`,
+      )
+      .run('018f0000-0000-7000-8000-00000000111e', userId, now, now, habitId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO goals
+           (id, user_id, created_at, updated_at, title, life_area_id, kind, unit, start_value,
+            target_value, source, habit_id, habit_metric, start_day, due_day, page_id, position, revision)
+         VALUES (?, ?, ?, ?, 'Ler 600 páginas', ?, 'numeric', 'páginas', 0, 600, 'habit', ?, 'sum',
+                 '2026-01-01', '2026-12-31', ?, 0, 3)`,
+      )
+      .run(goalId, userId, now, now, lifeAreaId, habitId, pageId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO goal_checkins (id, user_id, created_at, updated_at, goal_id, day, value, note)
+         VALUES (?, ?, ?, ?, ?, '2026-11-10', 20, 'de manhã')`,
+      )
+      .run('018f0000-0000-7000-8000-00000000111f', userId, now, now, goalId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO goal_milestones
+           (id, user_id, created_at, updated_at, goal_id, title, due_day, done_at, position)
+         VALUES (?, ?, ?, ?, ?, 'Primeiro capítulo', '2026-03-01', ?, 0)`,
+      )
+      .run('018f0000-0000-7000-8000-000000001120', userId, now, now, goalId, now);
+
+    handle.sqlite
+      .prepare(
+        `INSERT INTO finance_accounts
+           (id, user_id, created_at, updated_at, name, kind, opening_balance_cents, opening_day, color)
+         VALUES (?, ?, ?, ?, 'Corrente', 'checking', 0, '2026-01-01', '#5b7f6a')`,
+      )
+      .run(financeAccountId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO finance_categories (id, user_id, created_at, updated_at, name, kind, color)
+         VALUES (?, ?, ?, ?, 'Mercado', 'expense', '#8f9eb0')`,
+      )
+      .run(categoryId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO finance_transactions
+           (id, user_id, created_at, updated_at, kind, day, amount_cents, account_id, category_id,
+            description, status, revision)
+         VALUES (?, ?, ?, ?, 'expense', '2026-11-15', 4200, ?, ?, 'Feira', 'cleared', 2)`,
+      )
+      .run('018f0000-0000-7000-8000-000000001121', userId, now, now, financeAccountId, categoryId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO goal_finance_accounts (id, user_id, created_at, updated_at, goal_id, account_id)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run('018f0000-0000-7000-8000-000000001122', userId, now, now, goalId, financeAccountId);
+
+    handle.sqlite
+      .prepare(
+        `INSERT INTO reminders
+           (id, user_id, created_at, updated_at, entity_type, entity_id, occurrence_at, title, due_at, status)
+         VALUES (?, ?, ?, ?, 'event', ?, ?, 'Consulta', ?, 'pending')`,
+      )
+      .run(reminderId, userId, now, now, localEventId, now + 3_600_000, now + 3_000_000);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO notifications (id, user_id, created_at, updated_at, reminder_id, title)
+         VALUES (?, ?, ?, ?, ?, 'Consulta')`,
+      )
+      .run('018f0000-0000-7000-8000-000000001123', userId, now, now, reminderId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO jobs (id, user_id, created_at, updated_at, kind, run_at, status, attempts)
+         VALUES (?, ?, ?, ?, 'agenda.reminder_horizon', ?, 'pending', 0)`,
+      )
+      .run('018f0000-0000-7000-8000-000000001124', userId, now, now, now + 1000);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO activity_log
+           (id, user_id, created_at, updated_at, actor_type, action, entity_type, entity_id, summary)
+         VALUES (?, ?, ?, ?, 'user', 'create', 'event', ?, 'Evento criado')`,
+      )
+      .run('018f0000-0000-7000-8000-000000001125', userId, now, now, localEventId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO settings (id, user_id, created_at, updated_at, key, value_json)
+         VALUES (?, ?, ?, ?, 'tema', '"escuro"')`,
+      )
+      .run('018f0000-0000-7000-8000-000000001126', userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO calendar_accounts (id, user_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?)`,
+      )
+      .run(calendarAccountId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO calendar_mirror_series
+           (id, user_id, created_at, updated_at, account_id, calendar_id, google_event_id, summary, reason, rule_text)
+         VALUES (?, ?, ?, ?, ?, ?, 'g-2', 'Alongar', 'unsupported_parts', 'FREQ=DAILY;X=1')`,
+      )
+      .run('018f0000-0000-7000-8000-000000001127', userId, now, now, calendarAccountId, calendarId);
+
+    const populated = [
+      'users',
+      'life_areas',
+      'files',
+      'pages',
+      'page_contents',
+      'page_versions',
+      'attachments',
+      'tags',
+      'taggings',
+      'links',
+      'cupolas',
+      'cupola_members',
+      'project_statuses',
+      'projects',
+      'project_milestones',
+      'project_member_areas',
+      'calendars',
+      'events',
+      'event_exceptions',
+      'tasks',
+      'task_completions',
+      'routines',
+      'routine_steps',
+      'routine_checks',
+      'habits',
+      'habit_logs',
+      'goals',
+      'goal_checkins',
+      'goal_milestones',
+      'finance_accounts',
+      'finance_categories',
+      'finance_transactions',
+      'goal_finance_accounts',
+      'reminders',
+      'notifications',
+      'jobs',
+      'activity_log',
+      'settings',
+      'calendar_accounts',
+      'calendar_mirror_series',
+    ];
+    const countsBefore = new Map(populated.map((table) => [table, countRows(handle, table)]));
+    const projectsBefore = handle.sqlite
+      .prepare(
+        `SELECT id, revision, status_id, page_id, manual_progress, updated_at
+           FROM projects ORDER BY id`,
+      )
+      .all();
+    const tasksBefore = handle.sqlite
+      .prepare(
+        `SELECT id, revision, project_id, milestone_id, parent_id, updated_at FROM tasks ORDER BY id`,
+      )
+      .all();
+    const eventsBefore = handle.sqlite
+      .prepare('SELECT id, revision, task_id, calendar_id, updated_at FROM events ORDER BY id')
+      .all();
+    const goalsBefore = handle.sqlite
+      .prepare('SELECT id, revision, habit_id, page_id, life_area_id, updated_at FROM goals')
+      .all();
+    const pagesBefore = handle.sqlite
+      .prepare('SELECT id, parent_id, cover_file_id FROM pages ORDER BY id')
+      .all();
+    const linksBefore = handle.sqlite
+      .prepare('SELECT id, source_id, target_id, relation, updated_at FROM links')
+      .all();
+    const remindersBefore = handle.sqlite
+      .prepare('SELECT id, entity_id, occurrence_at, status, updated_at FROM reminders')
+      .all();
+    const tablesBefore = tableSqlMap(handle);
+
+    expect(hasPendingMigrations(handle)).toBe(true);
+    expect(migrateUpTo(handle, 15)).toEqual({ applied: 1 });
+
+    for (const [table, expected] of countsBefore) {
+      expect(countRows(handle, table), table).toBe(expected);
+    }
+    expect(handle.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+
+    expect(
+      handle.sqlite
+        .prepare(
+          `SELECT id, revision, status_id, page_id, manual_progress, updated_at
+             FROM projects ORDER BY id`,
+        )
+        .all(),
+    ).toEqual(projectsBefore);
+    expect(
+      handle.sqlite
+        .prepare(
+          `SELECT id, revision, project_id, milestone_id, parent_id, updated_at FROM tasks ORDER BY id`,
+        )
+        .all(),
+    ).toEqual(tasksBefore);
+    expect(
+      handle.sqlite
+        .prepare('SELECT id, revision, task_id, calendar_id, updated_at FROM events ORDER BY id')
+        .all(),
+    ).toEqual(eventsBefore);
+    expect(
+      handle.sqlite
+        .prepare('SELECT id, revision, habit_id, page_id, life_area_id, updated_at FROM goals')
+        .all(),
+    ).toEqual(goalsBefore);
+    expect(
+      handle.sqlite.prepare('SELECT id, parent_id, cover_file_id FROM pages ORDER BY id').all(),
+    ).toEqual(pagesBefore);
+    expect(
+      handle.sqlite
+        .prepare('SELECT id, source_id, target_id, relation, updated_at FROM links')
+        .all(),
+    ).toEqual(linksBefore);
+    expect(
+      handle.sqlite
+        .prepare('SELECT id, entity_id, occurrence_at, status, updated_at FROM reminders')
+        .all(),
+    ).toEqual(remindersBefore);
+
+    const tablesAfter = tableSqlMap(handle);
+    for (const [name, sql] of tablesBefore) {
+      expect(tablesAfter.get(name), name).toBe(sql);
+      expect(tablesAfter.get(name), name).not.toContain('__new_');
+    }
+
+    for (const table of [
+      'people',
+      'person_circles',
+      'person_interactions',
+      'person_dates',
+      'person_emails',
+      'person_phones',
+      'person_links',
+      'event_people',
+      'task_people',
+      'person_import_batches',
+    ]) {
+      expect(countRows(handle, table), table).toBe(0);
+    }
+
+    expect(
+      handle.sqlite
+        .prepare(
+          `SELECT user_id, name, name_key, palette, position, revision
+             FROM circles WHERE user_id = ? ORDER BY position`,
+        )
+        .all(userId),
+    ).toEqual([
+      {
+        user_id: userId,
+        name: 'Família',
+        name_key: 'familia',
+        palette: 'magenta',
+        position: 0,
+        revision: 1,
+      },
+      {
+        user_id: userId,
+        name: 'Amigos',
+        name_key: 'amigos',
+        palette: 'teal',
+        position: 1,
+        revision: 1,
+      },
+      {
+        user_id: userId,
+        name: 'Trabalho',
+        name_key: 'trabalho',
+        palette: 'blue',
+        position: 2,
+        revision: 1,
+      },
+      {
+        user_id: userId,
+        name: 'Conhecidos',
+        name_key: 'conhecidos',
+        palette: 'amber',
+        position: 3,
+        revision: 1,
+      },
+    ]);
+    for (const id of handle.sqlite.prepare('SELECT id FROM circles').pluck().all()) {
+      expect(String(id)).toMatch(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+      );
+    }
+    expect(
+      handle.sqlite
+        .prepare('SELECT count(*) FROM circles WHERE user_id = ?')
+        .pluck()
+        .get(otherUserId),
+    ).toBe(4);
+    expect(
+      handle.sqlite
+        .prepare('SELECT count(*) FROM circles WHERE user_id = ?')
+        .pluck()
+        .get(deletedUserId),
+    ).toBe(0);
+    expect(countRows(handle, 'circles')).toBe(8);
+
+    expect(handle.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  });
+
+  it('pessoas: a semente dos círculos nasce uma vez por usuário e o círculo apagado não volta', () => {
+    migrate(handle);
+
+    const now = 1_700_000_000_000;
+    const userId = insertUser(handle, 'Semente');
+    const otherUserId = insertUser(handle, 'Outro');
+
+    expect(ensureDefaultCircles(handle, { userId, now })).toHaveLength(4);
+    expect(ensureDefaultCircles(handle, { userId, now: now + 1 })).toEqual([]);
+    expect(countRows(handle, 'circles')).toBe(4);
+
+    expect(
+      handle.sqlite
+        .prepare(
+          `SELECT name, name_key, palette, position, revision
+             FROM circles WHERE user_id = ? ORDER BY position`,
+        )
+        .all(userId),
+    ).toEqual([
+      { name: 'Família', name_key: 'familia', palette: 'magenta', position: 0, revision: 1 },
+      { name: 'Amigos', name_key: 'amigos', palette: 'teal', position: 1, revision: 1 },
+      { name: 'Trabalho', name_key: 'trabalho', palette: 'blue', position: 2, revision: 1 },
+      { name: 'Conhecidos', name_key: 'conhecidos', palette: 'amber', position: 3, revision: 1 },
+    ]);
+
+    expect(ensureDefaultCircles(handle, { userId: otherUserId, now })).toHaveLength(4);
+    expect(countRows(handle, 'circles')).toBe(8);
+
+    handle.sqlite
+      .prepare('UPDATE circles SET deleted_at = ? WHERE user_id = ? AND name_key = ?')
+      .run(now + 2, userId, 'amigos');
+    expect(ensureDefaultCircles(handle, { userId, now: now + 3 })).toEqual([]);
+    expect(
+      handle.sqlite
+        .prepare('SELECT count(*) FROM circles WHERE user_id = ? AND deleted_at is null')
+        .pluck()
+        .get(userId),
+    ).toBe(3);
+    expect(
+      handle.sqlite.prepare('SELECT count(*) FROM circles WHERE user_id = ?').pluck().get(userId),
+    ).toBe(4);
+
+    expect(migrate(handle)).toEqual({ applied: 0 });
+    expect(ensureDefaultCircles(handle, { userId, now: now + 4 })).toEqual([]);
+    expect(
+      handle.sqlite.prepare('SELECT count(*) FROM circles WHERE user_id = ?').pluck().get(userId),
+    ).toBe(4);
+    expect(handle.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  });
+
+  it('pessoas: os índices únicos recusam duplicata e liberam depois da exclusão lógica', () => {
+    migrate(handle);
+
+    const now = 1_700_000_000_000;
+    const userId = insertUser(handle, 'Únicos');
+    const pageId = '018f0000-0000-7000-8000-000000003001';
+    const otherPageId = '018f0000-0000-7000-8000-000000003002';
+    const fileId = '018f0000-0000-7000-8000-000000003003';
+    const calendarId = '018f0000-0000-7000-8000-000000003004';
+    const eventId = '018f0000-0000-7000-8000-000000003005';
+    const taskId = '018f0000-0000-7000-8000-000000003006';
+    const personId = '018f0000-0000-7000-8000-000000003007';
+    const otherPersonId = '018f0000-0000-7000-8000-000000003008';
+    const circleId = '018f0000-0000-7000-8000-000000003009';
+
+    handle.sqlite
+      .prepare(
+        `INSERT INTO pages (id, user_id, created_at, updated_at, title, title_key)
+         VALUES (?, ?, ?, ?, 'Helena', 'helena')`,
+      )
+      .run(pageId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO pages (id, user_id, created_at, updated_at, title, title_key)
+         VALUES (?, ?, ?, ?, 'Tomás', 'tomas')`,
+      )
+      .run(otherPageId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO files
+           (id, user_id, created_at, updated_at, storage_key, sha256, mime, size, original_name)
+         VALUES (?, ?, ?, ?, 'k1', 'h1', 'image/png', 100, 'helena.png')`,
+      )
+      .run(fileId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO calendars (id, user_id, created_at, updated_at, name, palette)
+         VALUES (?, ?, ?, ?, 'Pessoal', 'blue')`,
+      )
+      .run(calendarId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO events
+           (id, user_id, created_at, updated_at, calendar_id, title, start_at, end_at, time_zone)
+         VALUES (?, ?, ?, ?, ?, 'Almoço', ?, ?, 'America/Sao_Paulo')`,
+      )
+      .run(eventId, userId, now, now, calendarId, now + 3_600_000, now + 7_200_000);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO tasks (id, user_id, created_at, updated_at, title, status, position)
+         VALUES (?, ?, ?, ?, 'Ligar', 'open', 0)`,
+      )
+      .run(taskId, userId, now, now);
+
+    const insertPerson = handle.sqlite.prepare(
+      `INSERT INTO people
+         (id, user_id, created_at, updated_at, name, name_key, page_id, photo_file_id, revision)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+    );
+    insertPerson.run(personId, userId, now, now, 'Helena Prado', 'helena prado', pageId, fileId);
+    expect(() =>
+      insertPerson.run(otherPersonId, userId, now, now, 'Tomás', 'tomas', pageId, null),
+    ).toThrow(/UNIQUE/);
+    expect(() =>
+      insertPerson.run(otherPersonId, userId, now, now, 'Tomás', 'tomas', otherPageId, fileId),
+    ).toThrow(/UNIQUE/);
+
+    handle.sqlite.prepare('UPDATE people SET deleted_at = ? WHERE id = ?').run(now + 1, personId);
+    expect(() =>
+      insertPerson.run(otherPersonId, userId, now, now, 'Tomás', 'tomas', pageId, fileId),
+    ).not.toThrow();
+    handle.sqlite
+      .prepare('UPDATE people SET deleted_at = ? WHERE id = ?')
+      .run(now + 2, otherPersonId);
+
+    const insertCircle = handle.sqlite.prepare(
+      `INSERT INTO circles
+         (id, user_id, created_at, updated_at, name, name_key, palette, position, revision)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+    );
+    insertCircle.run(circleId, userId, now, now, 'Trabalho', 'trabalho', 'blue', 0);
+    expect(() =>
+      insertCircle.run(
+        '018f0000-0000-7000-8000-00000000300a',
+        userId,
+        now,
+        now,
+        'trabalho',
+        'trabalho',
+        'teal',
+        1,
+      ),
+    ).toThrow(/UNIQUE/);
+    handle.sqlite.prepare('UPDATE circles SET deleted_at = ? WHERE id = ?').run(now + 3, circleId);
+    expect(() =>
+      insertCircle.run(
+        '018f0000-0000-7000-8000-00000000300a',
+        userId,
+        now,
+        now,
+        'TRABALHO',
+        'trabalho',
+        'teal',
+        1,
+      ),
+    ).not.toThrow();
+
+    const insertMembership = handle.sqlite.prepare(
+      `INSERT INTO person_circles (id, user_id, created_at, updated_at, person_id, circle_id, revision)
+       VALUES (?, ?, ?, ?, ?, ?, 1)`,
+    );
+    insertMembership.run(
+      '018f0000-0000-7000-8000-00000000300b',
+      userId,
+      now,
+      now,
+      personId,
+      circleId,
+    );
+    expect(() =>
+      insertMembership.run(
+        '018f0000-0000-7000-8000-00000000300c',
+        userId,
+        now,
+        now,
+        personId,
+        circleId,
+      ),
+    ).toThrow(/UNIQUE/);
+    handle.sqlite
+      .prepare('UPDATE person_circles SET deleted_at = ? WHERE id = ?')
+      .run(now + 4, '018f0000-0000-7000-8000-00000000300b');
+    expect(() =>
+      insertMembership.run(
+        '018f0000-0000-7000-8000-00000000300c',
+        userId,
+        now,
+        now,
+        personId,
+        circleId,
+      ),
+    ).not.toThrow();
+
+    const insertEventPerson = handle.sqlite.prepare(
+      `INSERT INTO event_people (id, user_id, created_at, updated_at, event_id, person_id, revision)
+       VALUES (?, ?, ?, ?, ?, ?, 1)`,
+    );
+    insertEventPerson.run(
+      '018f0000-0000-7000-8000-00000000300d',
+      userId,
+      now,
+      now,
+      eventId,
+      personId,
+    );
+    expect(() =>
+      insertEventPerson.run(
+        '018f0000-0000-7000-8000-00000000300e',
+        userId,
+        now,
+        now,
+        eventId,
+        personId,
+      ),
+    ).toThrow(/UNIQUE/);
+
+    const insertTaskPerson = handle.sqlite.prepare(
+      `INSERT INTO task_people (id, user_id, created_at, updated_at, task_id, person_id, revision)
+       VALUES (?, ?, ?, ?, ?, ?, 1)`,
+    );
+    insertTaskPerson.run(
+      '018f0000-0000-7000-8000-00000000300f',
+      userId,
+      now,
+      now,
+      taskId,
+      personId,
+    );
+    expect(() =>
+      insertTaskPerson.run(
+        '018f0000-0000-7000-8000-000000003010',
+        userId,
+        now,
+        now,
+        taskId,
+        personId,
+      ),
+    ).toThrow(/UNIQUE/);
+
+    expect(indexSql(handle, 'people_page_uq')).toMatch(/^CREATE UNIQUE INDEX/);
+    expect(indexSql(handle, 'people_page_uq')).toContain(
+      'WHERE "page_id" is not null and "deleted_at" is null',
+    );
+    expect(indexSql(handle, 'people_photo_uq')).toMatch(/^CREATE UNIQUE INDEX/);
+    expect(indexSql(handle, 'circles_user_name_uq')).toMatch(/^CREATE UNIQUE INDEX/);
+    expect(indexSql(handle, 'person_circles_uq')).toContain(
+      '(`person_id`,`circle_id`) WHERE "deleted_at" is null',
+    );
+    expect(indexSql(handle, 'event_people_uq')).toContain(
+      '(`event_id`,`person_id`) WHERE "deleted_at" is null',
+    );
+    expect(indexSql(handle, 'task_people_uq')).toContain(
+      '(`task_id`,`person_id`) WHERE "deleted_at" is null',
+    );
+    expect(handle.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  });
+
+  it('pessoas: as chaves estrangeiras recusam id inexistente e os CHECK recusam valor fora da faixa', () => {
+    migrate(handle);
+
+    const now = 1_700_000_000_000;
+    const userId = insertUser(handle, 'Chaves');
+    const personId = '018f0000-0000-7000-8000-000000004001';
+    const circleId = '018f0000-0000-7000-8000-000000004002';
+    const missingId = '018f0000-0000-7000-8000-0000000040ff';
+
+    handle.sqlite
+      .prepare(
+        `INSERT INTO circles
+           (id, user_id, created_at, updated_at, name, name_key, palette, position, revision)
+         VALUES (?, ?, ?, ?, 'Família', 'familia', 'magenta', 0, 1)`,
+      )
+      .run(circleId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO people (id, user_id, created_at, updated_at, name, name_key, revision)
+         VALUES (?, ?, ?, ?, 'Helena', 'helena', 1)`,
+      )
+      .run(personId, userId, now, now);
+
+    const insertPerson = handle.sqlite.prepare(
+      `INSERT INTO people
+         (id, user_id, created_at, updated_at, name, name_key, photo_file_id, page_id, life_area_id,
+          import_batch_id, revision)
+       VALUES (?, ?, ?, ?, 'Tomás', 'tomas', ?, ?, ?, ?, 1)`,
+    );
+    expect(() =>
+      insertPerson.run(
+        '018f0000-0000-7000-8000-000000004003',
+        userId,
+        now,
+        now,
+        missingId,
+        null,
+        null,
+        null,
+      ),
+    ).toThrow(/FOREIGN KEY/);
+    expect(() =>
+      insertPerson.run(
+        '018f0000-0000-7000-8000-000000004004',
+        userId,
+        now,
+        now,
+        null,
+        missingId,
+        null,
+        null,
+      ),
+    ).toThrow(/FOREIGN KEY/);
+    expect(() =>
+      insertPerson.run(
+        '018f0000-0000-7000-8000-000000004005',
+        userId,
+        now,
+        now,
+        null,
+        null,
+        missingId,
+        null,
+      ),
+    ).toThrow(/FOREIGN KEY/);
+    expect(() =>
+      insertPerson.run(
+        '018f0000-0000-7000-8000-000000004006',
+        userId,
+        now,
+        now,
+        null,
+        null,
+        null,
+        missingId,
+      ),
+    ).toThrow(/FOREIGN KEY/);
+
+    expect(() =>
+      handle.sqlite
+        .prepare(
+          `INSERT INTO person_circles (id, user_id, created_at, updated_at, person_id, circle_id, revision)
+           VALUES (?, ?, ?, ?, ?, ?, 1)`,
+        )
+        .run('018f0000-0000-7000-8000-000000004007', userId, now, now, missingId, circleId),
+    ).toThrow(/FOREIGN KEY/);
+    expect(() =>
+      handle.sqlite
+        .prepare(
+          `INSERT INTO person_circles (id, user_id, created_at, updated_at, person_id, circle_id, revision)
+           VALUES (?, ?, ?, ?, ?, ?, 1)`,
+        )
+        .run('018f0000-0000-7000-8000-000000004008', userId, now, now, personId, missingId),
+    ).toThrow(/FOREIGN KEY/);
+
+    expect(() =>
+      handle.sqlite
+        .prepare(
+          `INSERT INTO event_people (id, user_id, created_at, updated_at, event_id, person_id, revision)
+           VALUES (?, ?, ?, ?, ?, ?, 1)`,
+        )
+        .run('018f0000-0000-7000-8000-000000004009', userId, now, now, missingId, personId),
+    ).toThrow(/FOREIGN KEY/);
+    expect(() =>
+      handle.sqlite
+        .prepare(
+          `INSERT INTO task_people (id, user_id, created_at, updated_at, task_id, person_id, revision)
+           VALUES (?, ?, ?, ?, ?, ?, 1)`,
+        )
+        .run('018f0000-0000-7000-8000-00000000400a', userId, now, now, missingId, personId),
+    ).toThrow(/FOREIGN KEY/);
+
+    const insertBirth = handle.sqlite.prepare(
+      `INSERT INTO people
+         (id, user_id, created_at, updated_at, name, name_key, birth_month, birth_day, birth_year,
+          remind_days_before, contact_every_days, contact_snoozed_until, revision)
+       VALUES (?, ?, ?, ?, 'X', 'x', ?, ?, ?, ?, ?, ?, 1)`,
+    );
+    expect(() =>
+      insertBirth.run(
+        '018f0000-0000-7000-8000-00000000400b',
+        userId,
+        now,
+        now,
+        13,
+        10,
+        null,
+        3,
+        null,
+        null,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertBirth.run(
+        '018f0000-0000-7000-8000-00000000400c',
+        userId,
+        now,
+        now,
+        11,
+        32,
+        null,
+        3,
+        null,
+        null,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertBirth.run(
+        '018f0000-0000-7000-8000-00000000400d',
+        userId,
+        now,
+        now,
+        11,
+        12,
+        1700,
+        3,
+        null,
+        null,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertBirth.run(
+        '018f0000-0000-7000-8000-00000000400e',
+        userId,
+        now,
+        now,
+        11,
+        null,
+        null,
+        3,
+        null,
+        null,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertBirth.run(
+        '018f0000-0000-7000-8000-00000000400f',
+        userId,
+        now,
+        now,
+        11,
+        12,
+        1992,
+        31,
+        null,
+        null,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertBirth.run(
+        '018f0000-0000-7000-8000-000000004010',
+        userId,
+        now,
+        now,
+        11,
+        12,
+        1992,
+        3,
+        0,
+        null,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertBirth.run(
+        '018f0000-0000-7000-8000-000000004011',
+        userId,
+        now,
+        now,
+        11,
+        12,
+        1992,
+        3,
+        3651,
+        null,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertBirth.run(
+        '018f0000-0000-7000-8000-000000004012',
+        userId,
+        now,
+        now,
+        11,
+        12,
+        1992,
+        3,
+        30,
+        '2026-11-1',
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertBirth.run(
+        '018f0000-0000-7000-8000-000000004013',
+        userId,
+        now,
+        now,
+        2,
+        29,
+        1992,
+        3,
+        30,
+        '2026-11-15',
+      ),
+    ).not.toThrow();
+
+    const insertDate = handle.sqlite.prepare(
+      `INSERT INTO person_dates
+         (id, user_id, created_at, updated_at, person_id, label, month, day, year, yearly, revision)
+       VALUES (?, ?, ?, ?, ?, 'Casamento', ?, ?, ?, ?, 1)`,
+    );
+    expect(() =>
+      insertDate.run(
+        '018f0000-0000-7000-8000-000000004014',
+        userId,
+        now,
+        now,
+        personId,
+        13,
+        1,
+        2018,
+        0,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertDate.run(
+        '018f0000-0000-7000-8000-000000004015',
+        userId,
+        now,
+        now,
+        personId,
+        4,
+        0,
+        2018,
+        0,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertDate.run(
+        '018f0000-0000-7000-8000-000000004016',
+        userId,
+        now,
+        now,
+        personId,
+        5,
+        3,
+        null,
+        0,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertDate.run(
+        '018f0000-0000-7000-8000-000000004017',
+        userId,
+        now,
+        now,
+        personId,
+        5,
+        3,
+        null,
+        1,
+      ),
+    ).not.toThrow();
+
+    expect(() =>
+      handle.sqlite
+        .prepare(
+          `INSERT INTO person_interactions
+             (id, user_id, created_at, updated_at, person_id, kind, occurred_on, summary, revision)
+           VALUES (?, ?, ?, ?, ?, 'bogus', '2026-11-15', 'Ligação', 1)`,
+        )
+        .run('018f0000-0000-7000-8000-000000004018', userId, now, now, personId),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      handle.sqlite
+        .prepare(
+          `INSERT INTO person_interactions
+             (id, user_id, created_at, updated_at, person_id, kind, occurred_on, summary, revision)
+           VALUES (?, ?, ?, ?, ?, 'call', '2026-11-15', 'Ligação', 1)`,
+        )
+        .run('018f0000-0000-7000-8000-000000004019', userId, now, now, personId),
+    ).not.toThrow();
+
+    expect(() =>
+      handle.sqlite
+        .prepare(
+          `INSERT INTO person_emails
+             (id, user_id, created_at, updated_at, person_id, label, address, address_key, revision)
+           VALUES (?, ?, ?, ?, ?, 'Pessoal', 'helena@exemplo.com', 'helena@exemplo.com', 1)`,
+        )
+        .run('018f0000-0000-7000-8000-00000000401a', userId, now, now, missingId),
+    ).toThrow(/FOREIGN KEY/);
+    expect(() =>
+      handle.sqlite
+        .prepare(
+          `INSERT INTO person_phones
+             (id, user_id, created_at, updated_at, person_id, label, number, number_key, revision)
+           VALUES (?, ?, ?, ?, ?, 'Celular', '+55 11 98765-4321', '5511987654321', 1)`,
+        )
+        .run('018f0000-0000-7000-8000-00000000401b', userId, now, now, missingId),
+    ).toThrow(/FOREIGN KEY/);
+    expect(() =>
+      handle.sqlite
+        .prepare(
+          `INSERT INTO person_links
+             (id, user_id, created_at, updated_at, person_id, label, url, revision)
+           VALUES (?, ?, ?, ?, ?, 'Instagram', 'https://instagram.com/helena', 1)`,
+        )
+        .run('018f0000-0000-7000-8000-00000000401c', userId, now, now, missingId),
+    ).toThrow(/FOREIGN KEY/);
+
+    expect(handle.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
   });
 
   it('projetos: únicos parciais, semeadura idempotente e chaves estrangeiras', () => {

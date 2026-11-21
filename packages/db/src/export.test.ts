@@ -39,11 +39,13 @@ describe('exportação genérica', () => {
       'calendar_outbox',
       'calendar_sync_conflicts',
       'calendars',
+      'circles',
       'cupola_members',
       'cupolas',
       'custom_field_defs',
       'custom_field_values',
       'event_exceptions',
+      'event_people',
       'events',
       'files',
       'finance_accounts',
@@ -70,6 +72,14 @@ describe('exportação genérica', () => {
       'page_contents',
       'page_versions',
       'pages',
+      'people',
+      'person_circles',
+      'person_dates',
+      'person_emails',
+      'person_import_batches',
+      'person_interactions',
+      'person_links',
+      'person_phones',
       'project_member_areas',
       'project_milestones',
       'project_statuses',
@@ -83,6 +93,7 @@ describe('exportação genérica', () => {
       'taggings',
       'tags',
       'task_completions',
+      'task_people',
       'tasks',
       'users',
     ]);
@@ -258,6 +269,184 @@ describe('exportação genérica', () => {
     for (const table of tables) {
       expect(dumpTable(target, table), table).toEqual(dump.get(table));
     }
+  });
+
+  it('leva as tabelas de Pessoas com filhos, foto e menção na ida e volta', () => {
+    const now = 1_700_000_000_000;
+    const userId = insertUser(source, 'Pessoas');
+
+    const lifeAreaId = '018f0000-0000-7000-8000-000000000150';
+    const photoFileId = '018f0000-0000-7000-8000-000000000151';
+    const pageId = '018f0000-0000-7000-8000-000000000152';
+    const circleId = '018f0000-0000-7000-8000-000000000153';
+    const batchId = '018f0000-0000-7000-8000-000000000154';
+    const personId = '018f0000-0000-7000-8000-000000000155';
+    const calendarId = '018f0000-0000-7000-8000-000000000156';
+    const eventId = '018f0000-0000-7000-8000-000000000157';
+    const taskId = '018f0000-0000-7000-8000-000000000158';
+
+    source.sqlite
+      .prepare(
+        `INSERT INTO life_areas (id, user_id, created_at, updated_at, name, position)
+         VALUES (?, ?, ?, ?, 'Casa', 0)`,
+      )
+      .run(lifeAreaId, userId, now, now);
+    source.sqlite
+      .prepare(
+        `INSERT INTO files
+           (id, user_id, created_at, updated_at, storage_key, sha256, mime, size, original_name)
+         VALUES (?, ?, ?, ?, 'foto-k', 'foto-h', 'image/webp', 2048, 'helena.webp')`,
+      )
+      .run(photoFileId, userId, now, now);
+    source.sqlite
+      .prepare(
+        `INSERT INTO pages (id, user_id, created_at, updated_at, title, title_key)
+         VALUES (?, ?, ?, ?, 'Helena', 'helena')`,
+      )
+      .run(pageId, userId, now, now);
+    source.sqlite
+      .prepare(
+        `INSERT INTO circles
+           (id, user_id, created_at, updated_at, name, name_key, palette, position, revision)
+         VALUES (?, ?, ?, ?, 'Família', 'familia', 'magenta', 0, 1)`,
+      )
+      .run(circleId, userId, now, now);
+    source.sqlite
+      .prepare(
+        `INSERT INTO person_import_batches
+           (id, user_id, created_at, updated_at, file_name, contact_count, imported_count,
+            duplicate_count, skipped_count)
+         VALUES (?, ?, ?, ?, 'contatos.vcf', 10, 8, 1, 1)`,
+      )
+      .run(batchId, userId, now, now);
+    source.sqlite
+      .prepare(
+        `INSERT INTO people
+           (id, user_id, created_at, updated_at, name, name_key, nickname, photo_file_id, company,
+            role, met_where, page_id, life_area_id, birth_month, birth_day, birth_year,
+            remind_days_before, contact_every_days, cadence_started_day, contact_snoozed_until,
+            import_batch_id, revision)
+         VALUES (?, ?, ?, ?, 'Helena Prado', 'helena prado', 'Hel', ?, 'Ateliê', 'Ceramista',
+                 'Feira de arte', ?, ?, 11, 12, 1992, 3, 30, '2026-01-01', '2026-02-01', ?, 4)`,
+      )
+      .run(personId, userId, now, now, photoFileId, pageId, lifeAreaId, batchId);
+    source.sqlite
+      .prepare(
+        `INSERT INTO person_circles (id, user_id, created_at, updated_at, person_id, circle_id, revision)
+         VALUES (?, ?, ?, ?, ?, ?, 2)`,
+      )
+      .run('018f0000-0000-7000-8000-000000000159', userId, now, now, personId, circleId);
+    source.sqlite
+      .prepare(
+        `INSERT INTO person_interactions
+           (id, user_id, created_at, updated_at, person_id, kind, occurred_on, summary, revision)
+         VALUES (?, ?, ?, ?, ?, 'meeting', '2026-11-10', 'Almoço no centro', 1)`,
+      )
+      .run('018f0000-0000-7000-8000-00000000015a', userId, now, now, personId);
+    source.sqlite
+      .prepare(
+        `INSERT INTO person_dates
+           (id, user_id, created_at, updated_at, person_id, label, month, day, year, yearly, revision)
+         VALUES (?, ?, ?, ?, ?, 'Casamento', 5, 3, 2018, 1, 1)`,
+      )
+      .run('018f0000-0000-7000-8000-00000000015b', userId, now, now, personId);
+    source.sqlite
+      .prepare(
+        `INSERT INTO person_emails
+           (id, user_id, created_at, updated_at, person_id, label, address, address_key, revision)
+         VALUES (?, ?, ?, ?, ?, 'Pessoal', 'Helena@Exemplo.com', 'helena@exemplo.com', 1)`,
+      )
+      .run('018f0000-0000-7000-8000-00000000015c', userId, now, now, personId);
+    source.sqlite
+      .prepare(
+        `INSERT INTO person_phones
+           (id, user_id, created_at, updated_at, person_id, label, number, number_key, revision)
+         VALUES (?, ?, ?, ?, ?, 'Celular', '+55 (11) 98765-4321', '5511987654321', 1)`,
+      )
+      .run('018f0000-0000-7000-8000-00000000015d', userId, now, now, personId);
+    source.sqlite
+      .prepare(
+        `INSERT INTO person_links
+           (id, user_id, created_at, updated_at, person_id, label, url, revision)
+         VALUES (?, ?, ?, ?, ?, 'Instagram', 'https://instagram.com/helena', 1)`,
+      )
+      .run('018f0000-0000-7000-8000-00000000015e', userId, now, now, personId);
+    source.sqlite
+      .prepare(
+        `INSERT INTO links
+           (id, user_id, created_at, updated_at, source_type, source_id, target_type, target_id,
+            relation, meta_json)
+         VALUES (?, ?, ?, ?, 'page', ?, 'person', ?, 'mentions', '{"name":"Helena Prado"}')`,
+      )
+      .run('018f0000-0000-7000-8000-00000000015f', userId, now, now, pageId, personId);
+    source.sqlite
+      .prepare(
+        `INSERT INTO calendars (id, user_id, created_at, updated_at, name, palette)
+         VALUES (?, ?, ?, ?, 'Pessoal', 'blue')`,
+      )
+      .run(calendarId, userId, now, now);
+    source.sqlite
+      .prepare(
+        `INSERT INTO events
+           (id, user_id, created_at, updated_at, calendar_id, title, start_at, end_at, time_zone)
+         VALUES (?, ?, ?, ?, ?, 'Almoço', ?, ?, 'America/Sao_Paulo')`,
+      )
+      .run(eventId, userId, now, now, calendarId, now - 3_600_000, now - 1_800_000);
+    source.sqlite
+      .prepare(
+        `INSERT INTO tasks (id, user_id, created_at, updated_at, title, status, position)
+         VALUES (?, ?, ?, ?, 'Ligar para Helena', 'open', 0)`,
+      )
+      .run(taskId, userId, now, now);
+    source.sqlite
+      .prepare(
+        `INSERT INTO event_people (id, user_id, created_at, updated_at, event_id, person_id, revision)
+         VALUES (?, ?, ?, ?, ?, ?, 1)`,
+      )
+      .run('018f0000-0000-7000-8000-000000000160', userId, now, now, eventId, personId);
+    source.sqlite
+      .prepare(
+        `INSERT INTO task_people (id, user_id, created_at, updated_at, task_id, person_id, revision)
+         VALUES (?, ?, ?, ?, ?, ?, 1)`,
+      )
+      .run('018f0000-0000-7000-8000-000000000161', userId, now, now, taskId, personId);
+
+    const tables = listTables(source);
+    const dump = new Map(tables.map((table) => [table, dumpTable(source, table)]));
+    expect(dump.get('people')).toHaveLength(1);
+    expect(dump.get('people')?.[0]).toMatchObject({
+      id: personId,
+      photo_file_id: photoFileId,
+      page_id: pageId,
+      life_area_id: lifeAreaId,
+      import_batch_id: batchId,
+      revision: 4,
+    });
+    expect(dump.get('circles')).toHaveLength(1);
+    expect(dump.get('person_circles')).toHaveLength(1);
+    expect(dump.get('person_interactions')).toHaveLength(1);
+    expect(dump.get('person_dates')).toHaveLength(1);
+    expect(dump.get('person_emails')).toHaveLength(1);
+    expect(dump.get('person_phones')).toHaveLength(1);
+    expect(dump.get('person_links')).toHaveLength(1);
+    expect(dump.get('event_people')).toHaveLength(1);
+    expect(dump.get('task_people')).toHaveLength(1);
+    expect(dump.get('person_import_batches')).toHaveLength(1);
+    expect(dump.get('files')?.map((row) => row['id'])).toContain(photoFileId);
+    expect(dump.get('links')?.map((row) => row['relation'])).toContain('mentions');
+
+    const loadAll = target.sqlite.transaction(() => {
+      target.sqlite.pragma('defer_foreign_keys = ON');
+      for (const table of tables) {
+        loadTable(target, table, dump.get(table) ?? []);
+      }
+    });
+    loadAll();
+
+    for (const table of tables) {
+      expect(dumpTable(target, table), table).toEqual(dump.get(table));
+    }
+    expect(target.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
   });
 
   it('recusa nome de tabela que não existe ou não é de dados', () => {

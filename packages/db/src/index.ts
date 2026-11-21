@@ -15,6 +15,8 @@ export { backupDatabase, BackupDestinationExistsError, verifyDatabaseFile } from
 export type { VerifyResult } from './backup.ts';
 export { isId, newId } from './id.ts';
 export { PERSONAL_CUPOLA_NAME, seedPersonalCupola } from './projects-seed.ts';
+export { DEFAULT_CIRCLES, ensureDefaultCircles } from './people-seed.ts';
+export { emailKey, personNameKey, phoneDigits } from './person-keys.ts';
 export { notDeleted, restore, scoped, softDelete, touch } from './scope.ts';
 export { searchIndex } from './search.ts';
 export { tagNameKey } from './tag-name.ts';

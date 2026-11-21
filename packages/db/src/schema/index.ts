@@ -14,3 +14,4 @@ export * from './google.ts';
 export * from './goals.ts';
 export * from './finance.ts';
 export * from './projects.ts';
+export * from './people.ts';
