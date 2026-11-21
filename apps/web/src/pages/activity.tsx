@@ -124,6 +124,7 @@ const ENTITY_LABELS = {
   circle_delete: 'people.activity.circleDelete',
   person_import: 'people.activity.personImport',
   person_import_undo: 'people.activity.personImportUndo',
+  person_import_batch: 'people.activity.personImportBatch',
 } as const satisfies Record<ActivityEntityType, MessageKey>;
 
 function ActivityRow({ entry, now }: { entry: ActivityEntry; now: number }) {

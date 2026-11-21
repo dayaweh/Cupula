@@ -75,10 +75,11 @@ const PEOPLE_TYPES: readonly (readonly [string, string])[] = [
   ['circle_delete', 'Exclusão de círculo'],
   ['person_import', 'Importação de contatos'],
   ['person_import_undo', 'Importação de contatos'],
+  ['person_import_batch', 'Lote de importação de contatos'],
 ];
 
 describe('Atividades: rótulos dos tipos de Pessoas (fase 7, 2.12)', () => {
-  it('traduz os dez tipos novos, sem identificador cru', async () => {
+  it('traduz os onze tipos novos, sem identificador cru', async () => {
     const api = new FakeApi().install();
     for (const [type, label] of PEOPLE_TYPES) {
       api.log('create', type, `id-${type}`, `Resumo de ${label}`);

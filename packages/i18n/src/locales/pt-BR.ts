@@ -4622,6 +4622,7 @@ export const ptBR = {
       circleDelete: 'Exclusão de círculo',
       personImport: 'Importação de contatos',
       personImportUndo: 'Importação de contatos',
+      personImportBatch: 'Lote de importação de contatos',
     },
   },
 } as const;
