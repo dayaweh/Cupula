@@ -80,6 +80,26 @@ const ProjectDetailPage = lazy(() =>
     default: module.ProjectDetailPage,
   })),
 );
+const PeopleListPage = lazy(() =>
+  import('./pages/people/people-page.tsx').then((module) => ({
+    default: module.PeoplePage,
+  })),
+);
+const PeopleToContactPage = lazy(() =>
+  import('./pages/people/to-contact-page.tsx').then((module) => ({
+    default: module.ToContactPage,
+  })),
+);
+const PeopleBirthdaysPage = lazy(() =>
+  import('./pages/people/birthdays-page.tsx').then((module) => ({
+    default: module.BirthdaysPage,
+  })),
+);
+const PersonDetailPage = lazy(() =>
+  import('./pages/people/person-page.tsx').then((module) => ({
+    default: module.PersonPage,
+  })),
+);
 const goalsModule = () => import('./pages/goals/index.ts');
 const GoalsArea = lazy(() => goalsModule().then((m) => ({ default: m.GoalsArea })));
 const GoalsTodayPage = lazy(() => goalsModule().then((m) => ({ default: m.GoalsTodayPage })));
@@ -252,7 +272,10 @@ export const routes: RouteObject[] = [
           { path: 'projetos/cupulas', element: defer(<CupolasPage />) },
           { path: 'projetos/tarefas', element: defer(<ProjectsTasksPage />) },
           { path: 'projetos/:projectId', element: defer(<ProjectDetailPage />) },
-          { path: 'pessoas', element: defer(<AreaPlaceholderPage area="people" />) },
+          { path: 'pessoas', element: defer(<PeopleListPage />) },
+          { path: 'pessoas/a-contatar', element: defer(<PeopleToContactPage />) },
+          { path: 'pessoas/aniversarios', element: defer(<PeopleBirthdaysPage />) },
+          { path: 'pessoas/:personId', element: defer(<PersonDetailPage />) },
           { path: 'viagens', element: defer(<AreaPlaceholderPage area="travel" />) },
           { path: 'sonhos', element: defer(<AreaPlaceholderPage area="dreams" />) },
           { path: ACTIVITY_PATH.slice(1), element: defer(<ActivityPage />) },

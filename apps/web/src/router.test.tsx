@@ -227,3 +227,69 @@ describe('rotas de projetos', () => {
     }
   });
 });
+
+describe('rotas de pessoas', () => {
+  it('/pessoas abre a lista', async () => {
+    const api = new FakeApi();
+    api.now = Date.now();
+    api.addPerson('Helena Prado');
+    renderApp('/pessoas', { api });
+
+    expect(
+      await screen.findByRole('region', { name: 'Pessoas' }, { timeout: LAZY_TIMEOUT }),
+    ).toBeVisible();
+    expect(await screen.findByRole('link', { name: 'Helena Prado' })).toBeVisible();
+  });
+
+  it('/pessoas/a-contatar abre a visão A contatar', async () => {
+    const api = new FakeApi();
+    api.now = Date.now();
+    renderApp('/pessoas/a-contatar', { api });
+
+    expect(
+      await screen.findByRole('region', { name: 'Pessoas a contatar' }, { timeout: LAZY_TIMEOUT }),
+    ).toBeVisible();
+    expect(await screen.findByText('Ninguém para contatar agora')).toBeVisible();
+  });
+
+  it('/pessoas/aniversarios abre a visão de aniversários', async () => {
+    const api = new FakeApi();
+    api.now = Date.now();
+    renderApp('/pessoas/aniversarios', { api });
+
+    expect(
+      await screen.findByRole('region', { name: 'Aniversários' }, { timeout: LAZY_TIMEOUT }),
+    ).toBeVisible();
+  });
+
+  it('/pessoas/:personId abre o detalhe provisório', async () => {
+    const api = new FakeApi();
+    api.now = Date.now();
+    const helena = api.addPerson('Helena Prado');
+    renderApp(`/pessoas/${helena.id}`, { api });
+
+    expect(
+      await screen.findByRole(
+        'heading',
+        { level: 1, name: 'Helena Prado' },
+        { timeout: LAZY_TIMEOUT },
+      ),
+    ).toBeVisible();
+    expect(screen.getByText('O detalhe da pessoa chega na próxima etapa.')).toBeVisible();
+  });
+
+  it('carrega cada tela de pessoas num bloco lazy', () => {
+    for (const path of [
+      'pessoas',
+      'pessoas/a-contatar',
+      'pessoas/aniversarios',
+      'pessoas/:personId',
+    ]) {
+      const element = route(path).element;
+      expect(isValidElement(element), path).toBe(true);
+      if (!isValidElement(element)) continue;
+      expect(element.type, path).toBe(Symbol.for('react.suspense'));
+      expect(isLazyElement(childOf(element)), path).toBe(true);
+    }
+  });
+});
