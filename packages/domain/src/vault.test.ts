@@ -465,6 +465,53 @@ describe('subchave tokens da integração (fase 3, 2.3)', () => {
   });
 });
 
+describe('serviços de Pessoas em createServices (fase 7, B7)', () => {
+  it('expõe pessoas, círculos, importação e menções', async () => {
+    const { vault, ctx } = await openVault();
+    const { people, circles, personImport, personMentions, pages } = vault.services;
+
+    const circle = circles.create(ctx, { name: 'Vizinhança', palette: 'teal' });
+    const helena = people.create(ctx, { name: 'Helena Prado', circleIds: [circle.id] });
+    expect(people.list(ctx, { sort: 'name', limit: 10 }).items).toMatchObject([{ id: helena.id }]);
+    expect(circles.list(ctx).items.find((item) => item.id === circle.id)).toMatchObject({
+      personCount: 1,
+    });
+
+    const note = pages.create(ctx, { title: 'Sem menção' });
+    expect(personMentions.mentions(ctx, note.id).items).toEqual([]);
+
+    const exported = await personImport.exportVCard(ctx, { photos: false });
+    expect(exported.content).toContain('BEGIN:VCARD');
+    expect(exported.content).toContain('FN:Helena Prado');
+  });
+});
+
+describe('semente dos círculos (fase 7, B7)', () => {
+  it('setup cria Família, Amigos, Trabalho e Conhecidos, e apagar não volta ao reabrir', async () => {
+    const dataDir = tempDir();
+    const clock = createClock();
+    const vault = newVault(dataDir, clock);
+    const grant = await vault.setup(PASSWORD);
+    const ctx = vault.ctx(grant, 'r1');
+
+    const seed = vault.services.circles.list(ctx).items;
+    expect(seed.map(({ name, palette, position }) => ({ name, palette, position }))).toEqual([
+      { name: 'Família', palette: 'magenta', position: 0 },
+      { name: 'Amigos', palette: 'teal', position: 1 },
+      { name: 'Trabalho', palette: 'blue', position: 2 },
+      { name: 'Conhecidos', palette: 'amber', position: 3 },
+    ]);
+    for (const circle of seed) {
+      vault.services.circles.remove(ctx, circle.id);
+    }
+    vault.close();
+
+    const reopened = newVault(dataDir, clock);
+    const again = await reopened.login(PASSWORD);
+    expect(reopened.services.circles.list(reopened.ctx(again, 'r2')).items).toEqual([]);
+  });
+});
+
 function personalCupola(
   vault: Vault,
   ctx: Ctx,

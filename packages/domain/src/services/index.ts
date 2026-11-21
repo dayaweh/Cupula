@@ -99,6 +99,14 @@ import type { PagesService } from './pages.ts';
 import { createRemindersService } from './reminders.ts';
 import type { RemindersService } from './reminders.ts';
 import { createAgendaPruneJob, createReminderHorizonJob } from './reminder-horizon.ts';
+import { createPeopleService } from './people.ts';
+import type { PeopleService } from './people.ts';
+import { createCirclesService } from './circles.ts';
+import type { CirclesService } from './circles.ts';
+import { createPersonImportService } from './person-import.ts';
+import type { PersonImportService } from './person-import.ts';
+import { createPersonMentionsService } from './person-mentions.ts';
+import type { PersonMentionsService } from './person-mentions.ts';
 import { createRoutinesService } from './routines.ts';
 import type { RoutinesService } from './routines.ts';
 import { createSearchService } from './search.ts';
@@ -145,6 +153,10 @@ export interface Services {
   readonly financeBudgets: FinanceBudgetsService;
   readonly financeReports: FinanceReportsService;
   readonly financeImport: FinanceImportService;
+  readonly people: PeopleService;
+  readonly circles: CirclesService;
+  readonly personImport: PersonImportService;
+  readonly personMentions: PersonMentionsService;
   readonly googleAccounts: GoogleAccountsWithSync;
   readonly googleSync: GoogleMotorService;
   readonly googleConflicts: GoogleConflictsService;
@@ -270,6 +282,10 @@ export function createServices(core: Core, google?: GoogleServiceOptions): Servi
         financeBudgets.checkBudgetAlerts(ctx, change);
       },
     }),
+    people: createPeopleService(core),
+    circles: createCirclesService(core),
+    personImport: createPersonImportService(core),
+    personMentions: createPersonMentionsService(core),
     calendars: createCalendarsService(core),
     events: createEventsService(core, {
       outbox: googleMotor.pushService,
@@ -430,6 +446,7 @@ export type {
   AgendaService,
   BackupsService,
   CalendarsService,
+  CirclesService,
   EventsService,
   ExporterService,
   FilesService,
@@ -455,6 +472,9 @@ export type {
   PageLinksService,
   PageVersionsService,
   PagesService,
+  PeopleService,
+  PersonImportService,
+  PersonMentionsService,
   RemindersService,
   SearchService,
   SettingsService,

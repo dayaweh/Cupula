@@ -87,6 +87,7 @@ export { ensureDefaultJobs, JOB_KINDS, registerDefaultJobs } from './services/in
 export type {
   ActivityService,
   BackupsService,
+  CirclesService,
   ExporterService,
   FilesService,
   GoogleAccountsService,
@@ -94,12 +95,16 @@ export type {
   LifeAreasService,
   LinksService,
   NotificationsService,
+  PeopleService,
+  PersonImportService,
+  PersonMentionsService,
   RemindersService,
   SearchService,
   Services,
   SettingsService,
   TagsService,
 } from './services/index.ts';
+export type { PersonImportCtx, PersonImportPreviewRequest } from './services/person-import.ts';
 export type { FileContent, FileUploadInput } from './services/files.ts';
 export { dispositionFor, sanitizeFileName } from './services/file-type.ts';
 export { DEFAULT_LIFE_AREAS } from './services/life-areas.ts';

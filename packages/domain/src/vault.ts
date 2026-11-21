@@ -4,6 +4,7 @@ import { mkdir, readFile, rm, rmdir } from 'node:fs/promises';
 import path from 'node:path';
 import { and, asc, eq, ne } from 'drizzle-orm';
 import {
+  CIRCLE_PALETTES,
   FINANCE_ACCOUNT_KINDS,
   FINANCE_CATEGORY_KINDS,
   FINANCE_IMPORT_FORMATS,
@@ -18,9 +19,11 @@ import {
   GOAL_SOURCES,
   HABIT_FREQUENCIES,
   HABIT_KINDS,
+  isSafePersonUrl,
   LIMITS,
   MIN_START_DAY,
   MONEY_MAX_CENTS,
+  PERSON_INTERACTION_KINDS,
 } from '@cupula/contracts';
 import type { ExportResult, ServerState, Settings, SettingsPatch } from '@cupula/contracts';
 import {
@@ -86,6 +89,7 @@ import {
 import { Scheduler } from './scheduler.ts';
 import { recordBackup } from './services/backups.ts';
 import { EXPORT_DATA_FILE, exportDataSchema, IMPORT_EXCLUDED_TABLES } from './services/exporter.ts';
+import { insertDefaultCircles } from './services/circles.ts';
 import { createServices, ensureDefaultJobs, registerDefaultJobs } from './services/index.ts';
 import type { GoogleServiceOptions, Services } from './services/index.ts';
 import { seedFinanceCategories } from './services/finance-categories.ts';
@@ -193,6 +197,17 @@ const IMPORT_VALIDATED_TABLES: ReadonlySet<string> = new Set([
   'finance_budget_alerts',
   'finance_import_batches',
   'goal_finance_accounts',
+  'people',
+  'circles',
+  'person_circles',
+  'person_interactions',
+  'person_dates',
+  'person_emails',
+  'person_phones',
+  'person_links',
+  'event_people',
+  'task_people',
+  'person_import_batches',
 ]);
 
 const IMPORT_OWNER_REFERENCES: readonly {
@@ -226,6 +241,21 @@ const IMPORT_OWNER_REFERENCES: readonly {
   { child: 'finance_import_batches', column: 'account_id', parent: 'finance_accounts' },
   { child: 'goal_finance_accounts', column: 'goal_id', parent: 'goals' },
   { child: 'goal_finance_accounts', column: 'account_id', parent: 'finance_accounts' },
+  { child: 'people', column: 'photo_file_id', parent: 'files' },
+  { child: 'people', column: 'page_id', parent: 'pages' },
+  { child: 'people', column: 'life_area_id', parent: 'life_areas' },
+  { child: 'people', column: 'import_batch_id', parent: 'person_import_batches' },
+  { child: 'person_circles', column: 'person_id', parent: 'people' },
+  { child: 'person_circles', column: 'circle_id', parent: 'circles' },
+  { child: 'person_interactions', column: 'person_id', parent: 'people' },
+  { child: 'person_dates', column: 'person_id', parent: 'people' },
+  { child: 'person_emails', column: 'person_id', parent: 'people' },
+  { child: 'person_phones', column: 'person_id', parent: 'people' },
+  { child: 'person_links', column: 'person_id', parent: 'people' },
+  { child: 'event_people', column: 'event_id', parent: 'events' },
+  { child: 'event_people', column: 'person_id', parent: 'people' },
+  { child: 'task_people', column: 'task_id', parent: 'tasks' },
+  { child: 'task_people', column: 'person_id', parent: 'people' },
 ];
 
 const IMPORT_DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
@@ -810,6 +840,151 @@ function validateGoalFinanceAccountsRow(row: TableRow, table: string): void {
   importId(row, 'account_id', table);
 }
 
+const IMPORT_PHONE_KEY_PATTERN = /^\d{8,20}$/;
+
+function isRealMonthDay(month: number, day: number): boolean {
+  const date = new Date(Date.UTC(2024, month - 1, day));
+  return date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+function validatePeopleRow(row: TableRow, table: string): void {
+  importBaseColumns(row, table);
+  importString(row, 'name', LIMITS.peopleName, table);
+  importString(row, 'name_key', LIMITS.peopleName, table);
+  importNullableString(row, 'nickname', LIMITS.peopleNickname, table);
+  importNullableId(row, 'photo_file_id', table);
+  importNullableString(row, 'company', LIMITS.peopleCompany, table);
+  importNullableString(row, 'role', LIMITS.peopleRole, table);
+  importNullableString(row, 'met_where', LIMITS.peopleMetWhere, table);
+  importNullableId(row, 'page_id', table);
+  importNullableId(row, 'life_area_id', table);
+  const month = importNullableInt(row, 'birth_month', table, 1, 12);
+  const day = importNullableInt(row, 'birth_day', table, 1, 31);
+  importNullableInt(row, 'birth_year', table, LIMITS.peopleBirthYearMin, LIMITS.peopleBirthYearMax);
+  importInt(row, 'remind_days_before', table, 0, LIMITS.personRemindDaysMax);
+  importNullableInt(
+    row,
+    'contact_every_days',
+    table,
+    LIMITS.personContactEveryDaysMin,
+    LIMITS.personContactEveryDaysMax,
+  );
+  importDay(row, 'cadence_started_day', table, false);
+  importDay(row, 'contact_snoozed_until', table, false);
+  importNullableId(row, 'import_batch_id', table);
+  importInt(row, 'revision', table, 1, Number.MAX_SAFE_INTEGER);
+
+  if ((month === null) !== (day === null)) {
+    invalidImportRow(table);
+  }
+  if (month !== null && day !== null && !isRealMonthDay(month, day)) {
+    invalidImportRow(table);
+  }
+}
+
+function validateCirclesRow(row: TableRow, table: string): void {
+  importBaseColumns(row, table);
+  importString(row, 'name', LIMITS.personCircleName, table);
+  importString(row, 'name_key', LIMITS.personCircleName, table);
+  importEnum(row, 'palette', CIRCLE_PALETTES, table);
+  importInt(row, 'position', table, 0, 100_000);
+  importInt(row, 'revision', table, 1, Number.MAX_SAFE_INTEGER);
+}
+
+function validatePersonCirclesRow(row: TableRow, table: string): void {
+  importBaseColumns(row, table);
+  importId(row, 'person_id', table);
+  importId(row, 'circle_id', table);
+  importInt(row, 'revision', table, 1, Number.MAX_SAFE_INTEGER);
+}
+
+function validatePersonInteractionsRow(row: TableRow, table: string): void {
+  importBaseColumns(row, table);
+  importId(row, 'person_id', table);
+  importEnum(row, 'kind', PERSON_INTERACTION_KINDS, table);
+  importDay(row, 'occurred_on', table, true);
+  importString(row, 'summary', LIMITS.personInteractionSummary, table);
+  importInt(row, 'revision', table, 1, Number.MAX_SAFE_INTEGER);
+}
+
+function validatePersonDatesRow(row: TableRow, table: string): void {
+  importBaseColumns(row, table);
+  importId(row, 'person_id', table);
+  importString(row, 'label', LIMITS.personDateLabel, table);
+  const month = importInt(row, 'month', table, 1, 12);
+  const day = importInt(row, 'day', table, 1, 31);
+  const year = importNullableInt(
+    row,
+    'year',
+    table,
+    LIMITS.peopleBirthYearMin,
+    LIMITS.peopleBirthYearMax,
+  );
+  const yearly = importInt(row, 'yearly', table, 0, 1);
+  importInt(row, 'revision', table, 1, Number.MAX_SAFE_INTEGER);
+
+  if (!isRealMonthDay(month, day)) {
+    invalidImportRow(table);
+  }
+  if (yearly === 0 && year === null) {
+    invalidImportRow(table);
+  }
+}
+
+function validatePersonEmailsRow(row: TableRow, table: string): void {
+  importBaseColumns(row, table);
+  importId(row, 'person_id', table);
+  importString(row, 'label', LIMITS.personContactLabel, table);
+  importString(row, 'address', LIMITS.personEmail, table);
+  importString(row, 'address_key', LIMITS.personEmail, table);
+  importInt(row, 'revision', table, 1, Number.MAX_SAFE_INTEGER);
+}
+
+function validatePersonPhonesRow(row: TableRow, table: string): void {
+  importBaseColumns(row, table);
+  importId(row, 'person_id', table);
+  importString(row, 'label', LIMITS.personContactLabel, table);
+  importString(row, 'number', LIMITS.personPhone, table);
+  const numberKey = importString(row, 'number_key', 20, table);
+  if (!IMPORT_PHONE_KEY_PATTERN.test(numberKey)) {
+    invalidImportRow(table);
+  }
+  importInt(row, 'revision', table, 1, Number.MAX_SAFE_INTEGER);
+}
+
+function validatePersonLinksRow(row: TableRow, table: string): void {
+  importBaseColumns(row, table);
+  importId(row, 'person_id', table);
+  importString(row, 'label', LIMITS.personContactLabel, table);
+  const url = importString(row, 'url', LIMITS.personUrl, table);
+  if (!isSafePersonUrl(url)) {
+    invalidImportRow(table);
+  }
+  importInt(row, 'revision', table, 1, Number.MAX_SAFE_INTEGER);
+}
+
+function validateEventPeopleRow(row: TableRow, table: string): void {
+  importBaseColumns(row, table);
+  importId(row, 'event_id', table);
+  importId(row, 'person_id', table);
+  importInt(row, 'revision', table, 1, Number.MAX_SAFE_INTEGER);
+}
+
+function validateTaskPeopleRow(row: TableRow, table: string): void {
+  importBaseColumns(row, table);
+  importId(row, 'task_id', table);
+  importId(row, 'person_id', table);
+  importInt(row, 'revision', table, 1, Number.MAX_SAFE_INTEGER);
+}
+
+function validatePersonImportBatchesRow(row: TableRow, table: string): void {
+  importBaseColumns(row, table);
+  importString(row, 'file_name', 255, table);
+  for (const key of ['contact_count', 'imported_count', 'duplicate_count', 'skipped_count']) {
+    importInt(row, key, table, 0, LIMITS.peopleImportContacts);
+  }
+}
+
 const IMPORT_ROW_VALIDATORS: Readonly<Record<string, (row: TableRow, table: string) => void>> = {
   habits: validateHabitsRow,
   habit_logs: validateHabitLogsRow,
@@ -825,6 +1000,17 @@ const IMPORT_ROW_VALIDATORS: Readonly<Record<string, (row: TableRow, table: stri
   finance_budget_alerts: validateFinanceBudgetAlertsRow,
   finance_import_batches: validateFinanceImportBatchesRow,
   goal_finance_accounts: validateGoalFinanceAccountsRow,
+  people: validatePeopleRow,
+  circles: validateCirclesRow,
+  person_circles: validatePersonCirclesRow,
+  person_interactions: validatePersonInteractionsRow,
+  person_dates: validatePersonDatesRow,
+  person_emails: validatePersonEmailsRow,
+  person_phones: validatePersonPhonesRow,
+  person_links: validatePersonLinksRow,
+  event_people: validateEventPeopleRow,
+  task_people: validateTaskPeopleRow,
+  person_import_batches: validatePersonImportBatchesRow,
 };
 
 function validateImportRows(table: string, rows: readonly TableRow[]): void {
@@ -1179,6 +1365,7 @@ export class Vault {
           }
           seedLifeAreas(draft.core.db, user.id, now);
           seedFinanceCategories(draft.core.db, user.id, now);
+          insertDefaultCircles(draft.core.db, user.id, now);
         });
         return Promise.resolve();
       });
@@ -1216,6 +1403,7 @@ export class Vault {
       let rows = 0;
       let fileCount = 0;
       let missingFiles = 0;
+      const exportedCircles = parsed.data.tables['circles'] ?? [];
       const open = await this.#initialize(password, async ({ core }) => {
         try {
           core.transaction(() => {
@@ -1230,6 +1418,16 @@ export class Vault {
             }
             assertImportedUsers(core.handle);
             assertImportedOwners(core.handle);
+            if (exportedCircles.length === 0) {
+              const everyone = core.db
+                .select({ id: users.id })
+                .from(users)
+                .where(notDeleted(users))
+                .all();
+              for (const user of everyone) {
+                insertDefaultCircles(core.db, user.id, this.#now());
+              }
+            }
           });
         } catch (error) {
           if (error instanceof UnknownTableError) {

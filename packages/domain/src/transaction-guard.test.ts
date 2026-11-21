@@ -20,6 +20,7 @@ const ALLOWED = [
   'services/note-databases.ts',
   'services/page-versions.ts',
   'services/pages-content.ts',
+  'services/person-import.ts',
   'services/search.ts',
   'services/tags.ts',
 ];
