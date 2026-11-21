@@ -16,6 +16,7 @@ import {
   Globe,
   ListChecks,
   SquareCheck,
+  UsersRound,
   Wallet,
   type LucideIcon,
 } from 'lucide-react';
@@ -43,6 +44,7 @@ const ICON_BY_NAME = {
   'alarm-clock': AlarmClock,
   wallet: Wallet,
   'folder-kanban': FolderKanban,
+  'users-round': UsersRound,
 } as const satisfies Record<AgendaIconName, LucideIcon>;
 
 const KIND_LABEL_KEY = {
@@ -53,6 +55,7 @@ const KIND_LABEL_KEY = {
   habit: 'calendar.views.kinds.habit',
   bill: 'finance.calendar.kind',
   project: 'projetos.calendar.kindProject',
+  person: 'people.calendar.kindPerson',
 } as const satisfies Record<AgendaKind, MessageKey>;
 
 const COUNT_KEY = {
@@ -63,7 +66,15 @@ const COUNT_KEY = {
   habit: 'calendar.views.counts.habit',
   bill: 'finance.calendar.count',
   project: 'projetos.calendar.countProject',
+  person: 'people.calendar.count',
 } as const satisfies Record<AgendaKind, MessageKey>;
+
+function kindLabel(occurrence: AgendaOccurrence, t: Translate): string {
+  if (occurrence.kind !== 'person') return t(KIND_LABEL_KEY[occurrence.kind]);
+  if (occurrence.meta.personItem === 'birthday') return t('people.calendar.kindBirthday');
+  if (occurrence.meta.personItem === 'date') return t('people.calendar.kindDate');
+  return t(KIND_LABEL_KEY.person);
+}
 
 const timeFormatters = new Map<string, Intl.DateTimeFormat>();
 
@@ -170,7 +181,7 @@ export function agendaItemLabel({
   t,
 }: AgendaItemLabelInput): string {
   const when = occurrenceWhen(occurrence, displayTimeZone, t);
-  const kind = t(KIND_LABEL_KEY[occurrence.kind]);
+  const kind = kindLabel(occurrence, t);
   const name =
     occurrence.kind === 'event' && sourceLabel !== null && sourceLabel !== undefined
       ? t('calendar.views.itemLabelSource', {

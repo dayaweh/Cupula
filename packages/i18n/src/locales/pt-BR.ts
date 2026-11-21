@@ -4602,4 +4602,26 @@ export const ptBR = {
   metasProjeto: {
     removed: 'Projeto removido',
   },
+
+  people: {
+    calendar: {
+      source: 'Pessoas',
+      kindBirthday: 'aniversário',
+      kindDate: 'data',
+      kindPerson: 'pessoa',
+      count: { one: '{count} aniversário', other: '{count} aniversários' },
+    },
+    activity: {
+      personDelete: 'Exclusão de pessoa',
+      personCircles: 'Círculos da pessoa',
+      personContact: 'Contato com a pessoa',
+      personCadence: 'Cadência da pessoa',
+      personInteractionDelete: 'Exclusão de interação',
+      personDateDelete: 'Exclusão de data',
+      personPhoto: 'Foto da pessoa',
+      circleDelete: 'Exclusão de círculo',
+      personImport: 'Importação de contatos',
+      personImportUndo: 'Importação de contatos',
+    },
+  },
 } as const;

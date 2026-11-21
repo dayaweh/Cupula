@@ -167,6 +167,10 @@ export function occurrenceDestination(occurrence: AgendaOccurrence, day: string)
       if (projectId === undefined) return null;
       return `/projetos/${encodeURIComponent(projectId)}`;
     }
+    case 'person': {
+      const personId = occurrence.meta.personId ?? occurrence.id;
+      return `/pessoas/${encodeURIComponent(personId)}?aba=datas`;
+    }
   }
 }
 

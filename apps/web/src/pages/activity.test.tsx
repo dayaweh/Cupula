@@ -63,3 +63,34 @@ describe('Atividades: rótulos dos tipos de entidade', () => {
     }
   });
 });
+
+const PEOPLE_TYPES: readonly (readonly [string, string])[] = [
+  ['person_delete', 'Exclusão de pessoa'],
+  ['person_circles', 'Círculos da pessoa'],
+  ['person_contact', 'Contato com a pessoa'],
+  ['person_cadence', 'Cadência da pessoa'],
+  ['person_interaction_delete', 'Exclusão de interação'],
+  ['person_date_delete', 'Exclusão de data'],
+  ['person_photo', 'Foto da pessoa'],
+  ['circle_delete', 'Exclusão de círculo'],
+  ['person_import', 'Importação de contatos'],
+  ['person_import_undo', 'Importação de contatos'],
+];
+
+describe('Atividades: rótulos dos tipos de Pessoas (fase 7, 2.12)', () => {
+  it('traduz os dez tipos novos, sem identificador cru', async () => {
+    const api = new FakeApi().install();
+    for (const [type, label] of PEOPLE_TYPES) {
+      api.log('create', type, `id-${type}`, `Resumo de ${label}`);
+    }
+    renderActivity(api);
+
+    await waitFor(() => {
+      expect(screen.getAllByText('Exclusão de pessoa').length).toBeGreaterThan(0);
+    });
+    for (const [type, label] of PEOPLE_TYPES) {
+      expect(screen.getAllByText(label).length).toBeGreaterThan(0);
+      expect(screen.queryByText(type)).not.toBeInTheDocument();
+    }
+  });
+});

@@ -516,6 +516,89 @@ describe('chip do vencimento (fase 5, I1)', () => {
   });
 });
 
+const birthday: AgendaOccurrence = {
+  kind: 'person',
+  id: '0199c0de-0000-7000-8000-0000000000d1',
+  occurrenceAt: sp(12, 0),
+  title: 'Ana · 34 anos',
+  start: sp(12, 0),
+  end: sp(13, 0),
+  allDay: true,
+  timeZone: SP,
+  palette: 'magenta',
+  icon: 'users-round',
+  sourceId: null,
+  navigable: true,
+  meta: {
+    personId: '0199c0de-0000-7000-8000-0000000000d1',
+    personName: 'Ana',
+    personItem: 'birthday',
+    age: 34,
+  },
+};
+
+const anniversaryDate: AgendaOccurrence = {
+  kind: 'person',
+  id: '0199c0de-0000-7000-8000-0000000000d2',
+  occurrenceAt: sp(12, 0),
+  title: 'Ana · Casamento',
+  start: sp(12, 0),
+  end: sp(13, 0),
+  allDay: true,
+  timeZone: SP,
+  palette: 'magenta',
+  icon: 'users-round',
+  sourceId: null,
+  navigable: true,
+  meta: {
+    personId: '0199c0de-0000-7000-8000-0000000000d1',
+    personName: 'Ana',
+    personItem: 'date',
+    dateId: '0199c0de-0000-7000-8000-0000000000d2',
+    label: 'Casamento',
+  },
+};
+
+describe('marcador de pessoa (fase 7, 2.5 e 7.12)', () => {
+  it('o aniversário é dia inteiro, na paleta magenta, com o ícone de pessoas e a idade', () => {
+    render(<AgendaItem occurrence={birthday} displayTimeZone={SP} />);
+
+    const item = screen.getByRole('button', {
+      name: 'dia inteiro, Ana · 34 anos, aniversário',
+    });
+    expect(item).toHaveAttribute('data-kind', 'person');
+    expect(item).toHaveAttribute('data-icon', 'users-round');
+    expect(item).toHaveAttribute('data-palette', 'magenta');
+    expect(within(item).getByText('Ana · 34 anos')).toBeInTheDocument();
+  });
+
+  it('a data personalizada leva o rótulo da pessoa e o tipo data', () => {
+    render(<AgendaItem occurrence={anniversaryDate} displayTimeZone={SP} />);
+
+    const item = screen.getByRole('button', {
+      name: 'dia inteiro, Ana · Casamento, data',
+    });
+    expect(item).toHaveAttribute('data-icon', 'users-round');
+    expect(within(item).getByText('Ana · Casamento')).toBeInTheDocument();
+  });
+
+  it('a contagem do dia diz "1 aniversário" e "2 aniversários"', () => {
+    expect(agendaSummary([birthday], t)).toBe('1 aniversário');
+    expect(
+      agendaSummary([birthday, { ...birthday, id: '0199c0de-0000-7000-8000-0000000000d3' }], t),
+    ).toBe('2 aniversários');
+  });
+
+  it('o rótulo puro segue o contrato, sem depender do React', () => {
+    expect(agendaItemLabel({ occurrence: birthday, displayTimeZone: SP, t })).toBe(
+      'dia inteiro, Ana · 34 anos, aniversário',
+    );
+    expect(agendaItemLabel({ occurrence: anniversaryDate, displayTimeZone: SP, t })).toBe(
+      'dia inteiro, Ana · Casamento, data',
+    );
+  });
+});
+
 describe('ação do vencimento (fase 5, I1)', () => {
   it('confirma o lançamento previsto pelo clear', async () => {
     const user = userEvent.setup();

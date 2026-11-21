@@ -210,6 +210,24 @@ describe('barra lateral: fontes do feed (fase 5, decisão 15)', () => {
 
     expect(screen.getByRole('checkbox', { name: /Projetos/ })).not.toBeChecked();
   });
+
+  it('a fonte "Pessoas" nasce ligada e alterna pela barra lateral (fase 7, 2.5 e 7.12)', async () => {
+    const user = userEvent.setup();
+    const onToggleSource = vi.fn();
+    renderSidebar({ onToggleSource });
+
+    const people = screen.getByRole('checkbox', { name: 'Pessoas' });
+    expect(people).toBeChecked();
+
+    await user.click(people);
+    expect(onToggleSource).toHaveBeenCalledWith('people');
+  });
+
+  it('fonte "Pessoas" desligada nas preferências aparece desmarcada', () => {
+    renderSidebar({ hiddenSources: ['people'] });
+
+    expect(screen.getByRole('checkbox', { name: 'Pessoas' })).not.toBeChecked();
+  });
 });
 
 describe('barra lateral: status do Google (fase 3, 7.1 e 7.5)', () => {

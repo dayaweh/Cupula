@@ -1,3 +1,4 @@
+import type { AgendaOccurrence } from '@cupula/contracts';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
@@ -679,6 +680,71 @@ describe('grade com mais itens que uma página do feed', () => {
     expect(
       await within(day).findAllByText(/Item no fim do dia/, undefined, { timeout: LAZY_TIMEOUT }),
     ).not.toHaveLength(0);
+  });
+});
+
+describe('fonte "Pessoas" no calendário (fase 7, 2.5 e 7.12)', () => {
+  const ANA = '0199c0de-0000-7000-8000-0000000000e1';
+
+  function personBirthday(): AgendaOccurrence {
+    return {
+      kind: 'person',
+      id: ANA,
+      occurrenceAt: toMillis('2026-11-13', 0),
+      title: 'Ana · 34 anos',
+      start: toMillis('2026-11-13', 0),
+      end: toMillis('2026-11-14', 0),
+      allDay: true,
+      timeZone: SP,
+      palette: 'magenta',
+      icon: 'users-round',
+      sourceId: null,
+      navigable: true,
+      meta: { personId: ANA, personName: 'Ana', personItem: 'birthday', age: 34 },
+    };
+  }
+
+  it('o aniversário marca o dia inteiro e abre o detalhe da pessoa na aba Datas', async () => {
+    const user = userEvent.setup();
+    const { api } = scenario();
+    api.personFeedItems.push(personBirthday());
+
+    const { router } = await openProjectCalendar(api);
+
+    const marker = await screen.findByRole(
+      'button',
+      { name: 'dia inteiro, Ana · 34 anos, aniversário' },
+      { timeout: LAZY_TIMEOUT },
+    );
+    expect(marker).toHaveAttribute('data-icon', 'users-round');
+    expect(marker).toHaveAttribute('data-palette', 'magenta');
+
+    await user.click(marker);
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(`/pessoas/${ANA}`);
+    });
+    expect(router.state.location.search).toBe('?aba=datas');
+  });
+
+  it('desligar "Pessoas" tira só o marcador, não os outros itens', async () => {
+    const { api } = scenario();
+    api.personFeedItems.push(personBirthday());
+    api.settings = {
+      ...api.settings,
+      calendar: { ...api.settings.calendar, hiddenSources: ['people'] },
+    };
+
+    await openProjectCalendar(api);
+
+    expect(
+      await screen.findByRole(
+        'button',
+        { name: /09:00–10:00, Dentista/ },
+        { timeout: LAZY_TIMEOUT },
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Pessoas' })).not.toBeChecked();
+    expect(screen.queryByRole('button', { name: /Ana · 34 anos/ })).toBeNull();
   });
 });
 

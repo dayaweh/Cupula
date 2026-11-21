@@ -114,6 +114,16 @@ const ENTITY_LABELS = {
   project_area: 'projetos.activity.projectArea',
   cupola_delete: 'projetos.activity.cupolaDelete',
   cupola_member_remove: 'projetos.activity.cupolaMemberRemove',
+  person_delete: 'people.activity.personDelete',
+  person_circles: 'people.activity.personCircles',
+  person_contact: 'people.activity.personContact',
+  person_cadence: 'people.activity.personCadence',
+  person_interaction_delete: 'people.activity.personInteractionDelete',
+  person_date_delete: 'people.activity.personDateDelete',
+  person_photo: 'people.activity.personPhoto',
+  circle_delete: 'people.activity.circleDelete',
+  person_import: 'people.activity.personImport',
+  person_import_undo: 'people.activity.personImportUndo',
 } as const satisfies Record<ActivityEntityType, MessageKey>;
 
 function ActivityRow({ entry, now }: { entry: ActivityEntry; now: number }) {

@@ -90,6 +90,29 @@ describe('destino do item do feed', () => {
     ).toBeNull();
   });
 
+  it('o aniversário abre o detalhe da pessoa na aba Datas (fase 7, 2.5)', () => {
+    expect(
+      occurrenceDestination(
+        {
+          ...REMINDER,
+          kind: 'person',
+          id: '0199c0de-0000-7000-8000-0000000000e1',
+          title: 'Ana · 34 anos',
+          allDay: true,
+          palette: 'magenta',
+          icon: 'users-round',
+          meta: {
+            personId: '0199c0de-0000-7000-8000-0000000000e1',
+            personName: 'Ana',
+            personItem: 'birthday',
+            age: 34,
+          },
+        },
+        '2026-11-15',
+      ),
+    ).toBe('/pessoas/0199c0de-0000-7000-8000-0000000000e1?aba=datas');
+  });
+
   it('o vencimento leva ao cartão, à recorrência ou à conta (fase 5, I1)', () => {
     const base: AgendaOccurrence = {
       ...REMINDER,
@@ -237,6 +260,39 @@ describe('agenda de hoje na Início', () => {
 
     await waitFor(() => {
       expect(router.state.location.pathname).toBe(`/metas/habitos/${agua.id}`);
+    });
+  });
+
+  it('o aniversário de hoje aparece na agenda da Início e abre a pessoa (fase 7, I1)', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const ana = '0199c0de-0000-7000-8000-0000000000e1';
+    api.personFeedItems.push({
+      kind: 'person',
+      id: ana,
+      occurrenceAt: CLOCK.from,
+      title: 'Ana · 34 anos',
+      start: CLOCK.from,
+      end: CLOCK.from + 24 * HOUR,
+      allDay: true,
+      timeZone: TIME_ZONE,
+      palette: 'magenta',
+      icon: 'users-round',
+      sourceId: null,
+      navigable: true,
+      meta: { personId: ana, personName: 'Ana', personItem: 'birthday', age: 34 },
+    });
+    const { router } = renderApp('/', { api });
+
+    const agenda = await agendaRegion();
+    const item = await within(agenda).findByRole('button', {
+      name: 'dia inteiro, Ana · 34 anos, aniversário',
+    });
+    expect(within(agenda).getByText('1 aniversário')).toBeInTheDocument();
+
+    await user.click(item);
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(`/pessoas/${ana}`);
     });
   });
 

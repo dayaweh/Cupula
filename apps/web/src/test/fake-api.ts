@@ -1395,6 +1395,7 @@ export class FakeApi {
   projects: FakeProjectRecord[] = [];
   projectMilestones: FakeProjectMilestoneRecord[] = [];
   projectAreas: FakeProjectAreaRecord[] = [];
+  personFeedItems: AgendaOccurrence[] = [];
   #milestoneUndo = new Map<
     string,
     { title: string; dueDay: string | null; doneAt: number | null; deletedAt: number | null }
@@ -5158,6 +5159,7 @@ export class FakeApi {
       'habits',
       'finance',
       'projects',
+      'people',
     ];
     const wanted = new Set(sources);
     const items: AgendaOccurrence[] = [
@@ -5171,6 +5173,9 @@ export class FakeApi {
         ? this.projects
             .filter((item) => item.deletedAt === null)
             .flatMap((item) => this.#projectMarkerItems(item, from, to))
+        : []),
+      ...(wanted.has('people')
+        ? this.personFeedItems.filter((item) => item.start < to && item.end > from)
         : []),
     ].sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
 

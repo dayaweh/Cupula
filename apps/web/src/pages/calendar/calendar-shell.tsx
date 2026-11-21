@@ -526,6 +526,7 @@ const KIND_SOURCE: Readonly<Record<AgendaKind, AgendaSourceId>> = {
   habit: 'habits',
   bill: 'finance',
   project: 'projects',
+  person: 'people',
 };
 
 export function CalendarGridSkeleton({ label }: { label: string }) {
@@ -1651,6 +1652,11 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
           const milestoneId = occurrence.meta.milestoneId;
           const hash = milestoneId === undefined ? '' : `#marco-${encodeURIComponent(milestoneId)}`;
           void navigate(`/projetos/${encodeURIComponent(projectId)}${hash}`);
+          return;
+        }
+        case 'person': {
+          const personId = occurrence.meta.personId ?? occurrence.id;
+          void navigate(`/pessoas/${encodeURIComponent(personId)}?aba=datas`);
           return;
         }
         case 'bill': {

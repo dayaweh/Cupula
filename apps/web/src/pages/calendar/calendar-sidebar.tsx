@@ -46,6 +46,7 @@ import {
   Sprout,
   SquareCheck,
   Trash2,
+  UsersRound,
   Wallet,
   type LucideIcon,
 } from 'lucide-react';
@@ -84,6 +85,7 @@ export const SOURCE_ICON: Readonly<Record<AgendaSourceId, LucideIcon>> = {
   habits: Sprout,
   finance: Wallet,
   projects: FolderKanban,
+  people: UsersRound,
 };
 
 export const SOURCE_AREA: Readonly<Record<AgendaSourceId, AreaId>> = {
@@ -94,6 +96,7 @@ export const SOURCE_AREA: Readonly<Record<AgendaSourceId, AreaId>> = {
   habits: 'goals',
   finance: 'finance',
   projects: 'projects',
+  people: 'people',
 };
 
 export const SOURCE_LABEL_KEY = {
@@ -104,6 +107,7 @@ export const SOURCE_LABEL_KEY = {
   habits: 'calendar.shell.sourceHabits',
   finance: 'finance.calendar.source',
   projects: 'projetos.calendar.sourceProjects',
+  people: 'people.calendar.source',
 } as const satisfies Record<AgendaSourceId, MessageKey>;
 
 const SOURCE_IDS: readonly AgendaSourceId[] = [
@@ -114,6 +118,7 @@ const SOURCE_IDS: readonly AgendaSourceId[] = [
   'habits',
   'finance',
   'projects',
+  'people',
 ];
 
 export interface CalendarGoogleSidebar {
