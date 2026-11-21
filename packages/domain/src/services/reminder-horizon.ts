@@ -9,6 +9,7 @@ import {
   isNull,
   lt,
   lte,
+  max,
   ne,
   notExists,
   or,
@@ -19,6 +20,7 @@ import type { Habit } from '@cupula/contracts';
 import {
   cupolaMembers,
   eventExceptions,
+  eventPeople,
   events,
   financeAccounts,
   financeRecurrences,
@@ -27,6 +29,9 @@ import {
   habits,
   goals,
   jobs,
+  people,
+  personDates,
+  personInteractions,
   projectMilestones,
   projects,
   projectStatuses,
@@ -47,6 +52,7 @@ import {
   weekdayOfDay,
   zonedDateTimeToInstant,
 } from '../calendar-time.ts';
+import { personDayWindowFilter } from '../agenda/providers/people.ts';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
 import { IntegrityError, ValidationError } from '../errors.ts';
@@ -55,6 +61,10 @@ import { monthFromIndex, monthIndex, monthOfDay } from '../finance/months.ts';
 import { reminderDays } from '../finance/recurrences.ts';
 import { archivedDay, isScheduledOn, scheduledDays, weekOf } from '../habits/schedule.ts';
 import { isDone } from '../habits/stats.ts';
+import { cadenceState } from '../people/cadence.ts';
+import { lastContactDay } from '../people/contact.ts';
+import { occurrencesInRange } from '../people/dates.ts';
+import type { PersonDateInput } from '../people/dates.ts';
 import { createRecurrenceWork, defaultRecurrenceLimits, expandSeries } from '../recurrence.ts';
 import type { RecurrenceWork, SeriesException, SeriesInput } from '../recurrence.ts';
 import type { JobHandler } from '../scheduler.ts';
@@ -82,7 +92,7 @@ const DAY_MS = 24 * 60 * 60_000;
 const HOUR_MS = 60 * 60_000;
 const MINUTE_MS = 60_000;
 
-const ITEM_TYPES: readonly ReminderItemType[] = [
+const ITEM_TYPES: readonly HorizonReminderType[] = [
   'event',
   'task',
   'routine',
@@ -90,6 +100,9 @@ const ITEM_TYPES: readonly ReminderItemType[] = [
   'finance',
   'project',
   'project_milestone',
+  'person_birthday',
+  'person_date',
+  'person_cadence',
 ];
 
 const FINANCE_STATEMENT_REMIND_DAYS = 2;
@@ -99,10 +112,16 @@ const FINANCE_REMIND_DAYS_MAX = 30;
 const PROJECT_REMIND_DAYS_BEFORE = 1;
 const PROJECT_REMIND_TIME = '09:00';
 
+export type PersonReminderType = 'person_birthday' | 'person_date' | 'person_cadence';
+
+type HorizonReminderType = ReminderItemType | PersonReminderType;
+
+const PERSON_REMIND_TIME = '09:00';
+
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 interface DesiredReminder {
-  readonly entityType: ReminderItemType;
+  readonly entityType: HorizonReminderType;
   readonly entityId: string;
   readonly occurrenceAt: number;
   readonly dueAt: number;
@@ -924,6 +943,248 @@ function collectProjectReminders(
   return iterations;
 }
 
+function collectPersonReminders(
+  core: Core,
+  ctx: Ctx,
+  now: number,
+  horizonEnd: number,
+  timeZone: string,
+  desired: Map<string, DesiredReminder>,
+  scanned: Set<string>,
+  iterationBudget: number,
+): number {
+  const { db } = core;
+  const firstDay = formatDay(now, timeZone);
+  const lastDay = formatDay(horizonEnd, timeZone);
+  let iterations = 0;
+
+  const reminderWindowForDay = (
+    day: string,
+    daysBefore: number,
+  ): { readonly occurrenceAt: number; readonly dueAt: number } | null => {
+    const dueAt = zonedDateTimeToInstant(addDays(day, -daysBefore), PERSON_REMIND_TIME, timeZone);
+    if (dueAt < now || dueAt >= horizonEnd) {
+      return null;
+    }
+    return { occurrenceAt: dayStartMs(day, timeZone), dueAt };
+  };
+
+  const push = (
+    entityType: PersonReminderType,
+    entityId: string,
+    title: string,
+    day: string,
+    daysBefore: number,
+  ): void => {
+    const window = reminderWindowForDay(day, daysBefore);
+    if (window === null) {
+      return;
+    }
+    desired.set(keyOf({ entityType, entityId, ...window }), {
+      entityType,
+      entityId,
+      ...window,
+      title,
+    });
+  };
+
+  if (iterations >= iterationBudget) {
+    return iterations;
+  }
+
+  const birthdays = db
+    .select({
+      id: people.id,
+      name: people.name,
+      month: people.birthMonth,
+      day: people.birthDay,
+      year: people.birthYear,
+      remindDaysBefore: people.remindDaysBefore,
+    })
+    .from(people)
+    .where(
+      and(
+        scoped(people, ctx.userId),
+        isNotNull(people.birthMonth),
+        isNotNull(people.birthDay),
+        personDayWindowFilter(people.birthMonth, people.birthDay, firstDay, lastDay),
+      ),
+    )
+    .orderBy(asc(people.birthMonth), asc(people.birthDay), asc(people.id))
+    .limit(Math.max(1, iterationBudget - iterations))
+    .all();
+
+  for (const row of birthdays) {
+    if (iterations >= iterationBudget) {
+      return iterations;
+    }
+    iterations += 1;
+    scanned.add(`person_birthday:${row.id}`);
+    if (row.month === null || row.day === null) {
+      continue;
+    }
+    for (const occurrence of occurrencesInRange(
+      { birthday: { month: row.month, day: row.day, year: row.year }, dates: [] },
+      firstDay,
+      lastDay,
+    )) {
+      push(
+        'person_birthday',
+        row.id,
+        `Aniversário · ${row.name}`,
+        occurrence.day,
+        row.remindDaysBefore,
+      );
+    }
+  }
+
+  if (iterations >= iterationBudget) {
+    return iterations;
+  }
+
+  const dates = db
+    .select({
+      id: personDates.id,
+      personName: people.name,
+      label: personDates.label,
+      month: personDates.month,
+      day: personDates.day,
+      year: personDates.year,
+      yearly: personDates.yearly,
+      remindDaysBefore: people.remindDaysBefore,
+    })
+    .from(personDates)
+    .innerJoin(people, eq(people.id, personDates.personId))
+    .where(
+      and(
+        scoped(personDates, ctx.userId),
+        scoped(people, ctx.userId),
+        personDayWindowFilter(personDates.month, personDates.day, firstDay, lastDay),
+      ),
+    )
+    .orderBy(asc(personDates.month), asc(personDates.day), asc(personDates.id))
+    .limit(Math.max(1, iterationBudget - iterations))
+    .all();
+
+  for (const row of dates) {
+    if (iterations >= iterationBudget) {
+      return iterations;
+    }
+    iterations += 1;
+    scanned.add(`person_date:${row.id}`);
+    const date: PersonDateInput = {
+      id: row.id,
+      label: row.label,
+      month: row.month,
+      day: row.day,
+      year: row.year,
+      yearly: row.yearly,
+    };
+    for (const occurrence of occurrencesInRange(
+      { birthday: null, dates: [date] },
+      firstDay,
+      lastDay,
+    )) {
+      push(
+        'person_date',
+        row.id,
+        `${row.label} · ${row.personName}`,
+        occurrence.day,
+        row.remindDaysBefore,
+      );
+    }
+  }
+
+  if (iterations >= iterationBudget) {
+    return iterations;
+  }
+
+  const interactionDays = new Map(
+    db
+      .select({
+        personId: personInteractions.personId,
+        day: max(personInteractions.occurredOn),
+      })
+      .from(personInteractions)
+      .where(scoped(personInteractions, ctx.userId))
+      .groupBy(personInteractions.personId)
+      .all()
+      .flatMap((row) => (row.day === null ? [] : [[row.personId, row.day] as const])),
+  );
+
+  const eventDays = new Map(
+    db
+      .select({
+        personId: eventPeople.personId,
+        day: max(events.startAt),
+      })
+      .from(eventPeople)
+      .innerJoin(events, eq(events.id, eventPeople.eventId))
+      .where(
+        and(
+          scoped(eventPeople, ctx.userId),
+          scoped(events, ctx.userId),
+          eq(events.origin, 'local'),
+          isNull(events.rrule),
+          ne(events.status, 'cancelled'),
+          lte(events.startAt, now),
+        ),
+      )
+      .groupBy(eventPeople.personId)
+      .all()
+      .flatMap((row) =>
+        row.day === null ? [] : [[row.personId, formatDay(row.day, timeZone)] as const],
+      ),
+  );
+
+  const cadences = db
+    .select({
+      id: people.id,
+      name: people.name,
+      everyDays: people.contactEveryDays,
+      startedDay: people.cadenceStartedDay,
+      snoozedUntil: people.contactSnoozedUntil,
+    })
+    .from(people)
+    .where(and(scoped(people, ctx.userId), isNotNull(people.contactEveryDays)))
+    .orderBy(asc(people.id))
+    .limit(Math.max(1, iterationBudget - iterations))
+    .all();
+
+  for (const row of cadences) {
+    if (iterations >= iterationBudget) {
+      return iterations;
+    }
+    iterations += 1;
+    scanned.add(`person_cadence:${row.id}`);
+    if (row.everyDays === null) {
+      continue;
+    }
+    const interactionDay = interactionDays.get(row.id);
+    const eventDay = eventDays.get(row.id);
+    const last = lastContactDay(
+      interactionDay === undefined ? [] : [interactionDay],
+      eventDay === undefined ? [] : [eventDay],
+      firstDay,
+    );
+    const state = cadenceState(
+      {
+        everyDays: row.everyDays,
+        lastContactDay: last,
+        startedDay: row.startedDay,
+        snoozedUntil: row.snoozedUntil,
+      },
+      firstDay,
+    );
+    if (state.nextDueDay === null) {
+      continue;
+    }
+    push('person_cadence', row.id, `Falar com ${row.name}`, state.nextDueDay, 0);
+  }
+
+  return iterations;
+}
+
 export function refreshReminderHorizon(
   core: Core,
   ctx: Ctx,
@@ -969,10 +1230,20 @@ export function refreshReminderHorizon(
     scanned,
     Math.max(0, iterationBudget - habitIterations - projectIterations),
   );
+  const personIterations = collectPersonReminders(
+    core,
+    ctx,
+    now,
+    horizonEnd,
+    timeZone,
+    desired,
+    scanned,
+    Math.max(0, iterationBudget - habitIterations - projectIterations - financeIterations),
+  );
   const eventScan = collectEventReminders(core, ctx, now, horizonEnd, desired, {
     iterationBudget: Math.max(
       0,
-      iterationBudget - habitIterations - projectIterations - financeIterations,
+      iterationBudget - habitIterations - projectIterations - financeIterations - personIterations,
     ),
     after: options.after ?? null,
   });
@@ -1034,7 +1305,13 @@ export function refreshReminderHorizon(
       capped = true;
       break;
     }
-    remindersService.createForOccurrence(ctx, want);
+    const createdReminder = remindersService.createForOccurrence(ctx, {
+      ...want,
+      entityType: want.entityType as ReminderItemType,
+    });
+    if (createdReminder === null) {
+      continue;
+    }
     pending += 1;
     created += 1;
   }
@@ -1044,7 +1321,12 @@ export function refreshReminderHorizon(
     removed,
     pending,
     capped,
-    iterations: habitIterations + projectIterations + financeIterations + eventScan.iterations,
+    iterations:
+      habitIterations +
+      projectIterations +
+      financeIterations +
+      personIterations +
+      eventScan.iterations,
     nextCursor: eventScan.nextCursor,
   };
 }

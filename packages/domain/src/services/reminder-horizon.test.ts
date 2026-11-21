@@ -4,11 +4,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EventCreateInput, FinanceRecurrenceCreateInput } from '@cupula/contracts';
 import {
   eventExceptions,
+  eventPeople as eventPeopleTable,
   events,
   financeRecurrences as financeRecurrenceTable,
   habits,
   jobs,
   newId,
+  people as peopleTable,
+  personDates as personDatesTable,
+  personInteractions as personInteractionsTable,
+  personNameKey,
   reminders as reminderTable,
   routineChecks,
   taskCompletions,
@@ -1381,5 +1386,325 @@ describe('lembretes de hábito (I3)', () => {
     const second = refreshReminderHorizon(core, ctx, { maxPending: 2 });
     expect(second).toMatchObject({ created: 1, capped: true, pending: 2 });
     expect(pendingOf('habit', habitId).map(dayOf)).toEqual([addDays(today, 3)]);
+  });
+});
+
+describe('avisos de pessoa (fase 7, 2.4, 2.5 e I2)', () => {
+  function addPerson(input: {
+    readonly name: string;
+    readonly birthMonth?: number;
+    readonly birthDay?: number;
+    readonly birthYear?: number;
+    readonly remindDaysBefore?: number;
+    readonly contactEveryDays?: number;
+    readonly cadenceStartedDay?: string;
+    readonly contactSnoozedUntil?: string;
+  }): string {
+    const id = newId();
+    const now = env.clock.now();
+    handle.db
+      .insert(peopleTable)
+      .values({
+        id,
+        userId: ctx.userId,
+        createdAt: now,
+        updatedAt: now,
+        name: input.name,
+        nameKey: personNameKey(input.name),
+        birthMonth: input.birthMonth ?? null,
+        birthDay: input.birthDay ?? null,
+        birthYear: input.birthYear ?? null,
+        remindDaysBefore: input.remindDaysBefore ?? 3,
+        contactEveryDays: input.contactEveryDays ?? null,
+        cadenceStartedDay: input.cadenceStartedDay ?? null,
+        contactSnoozedUntil: input.contactSnoozedUntil ?? null,
+      })
+      .run();
+    return id;
+  }
+
+  function addDate(input: {
+    readonly personId: string;
+    readonly label: string;
+    readonly month: number;
+    readonly day: number;
+    readonly year?: number | null;
+    readonly yearly: boolean;
+  }): string {
+    const id = newId();
+    const now = env.clock.now();
+    handle.db
+      .insert(personDatesTable)
+      .values({
+        id,
+        userId: ctx.userId,
+        createdAt: now,
+        updatedAt: now,
+        personId: input.personId,
+        label: input.label,
+        month: input.month,
+        day: input.day,
+        year: input.year ?? null,
+        yearly: input.yearly,
+      })
+      .run();
+    return id;
+  }
+
+  it('avisa o aniversário 3 dias antes, às 09:00 locais, uma vez por ocorrência', () => {
+    const helena = addPerson({
+      name: 'Helena Prado',
+      birthMonth: 1,
+      birthDay: 20,
+      birthYear: 1992,
+    });
+
+    expect(refreshReminderHorizon(core, ctx)).toMatchObject({ created: 1, capped: false });
+
+    expect(pendingOf('person_birthday', helena)).toMatchObject([
+      {
+        title: 'Aniversário · Helena Prado',
+        occurrenceAt: dayStartMs('2027-01-20', TZ),
+        dueAt: zonedDateTimeToInstant('2027-01-17', '09:00', TZ),
+        status: 'pending',
+        entityType: 'person_birthday',
+        entityId: helena,
+      },
+    ]);
+
+    expect(refreshReminderHorizon(core, ctx)).toMatchObject({ created: 0, removed: 0 });
+    expect(pendingOf('person_birthday', helena)).toHaveLength(1);
+  });
+
+  it('avisa cada data anual e a única no dia dela, e a edição recria o pendente', () => {
+    const helena = addPerson({ name: 'Helena Prado' });
+    const casamento = addDate({
+      personId: helena,
+      label: 'Casamento',
+      month: 1,
+      day: 30,
+      year: 2018,
+      yearly: true,
+    });
+    const formatura = addDate({
+      personId: helena,
+      label: 'Formatura',
+      month: 2,
+      day: 10,
+      year: 2027,
+      yearly: false,
+    });
+    const viagem = addDate({
+      personId: helena,
+      label: 'Viagem',
+      month: 2,
+      day: 10,
+      year: 2026,
+      yearly: false,
+    });
+
+    refreshReminderHorizon(core, ctx);
+
+    expect(pendingOf('person_date', casamento)).toMatchObject([
+      {
+        title: 'Casamento · Helena Prado',
+        occurrenceAt: dayStartMs('2027-01-30', TZ),
+        dueAt: zonedDateTimeToInstant('2027-01-27', '09:00', TZ),
+      },
+    ]);
+    expect(pendingOf('person_date', formatura)).toMatchObject([
+      {
+        title: 'Formatura · Helena Prado',
+        occurrenceAt: dayStartMs('2027-02-10', TZ),
+        dueAt: zonedDateTimeToInstant('2027-02-07', '09:00', TZ),
+      },
+    ]);
+    expect(pendingOf('person_date', viagem)).toEqual([]);
+
+    handle.db
+      .update(personDatesTable)
+      .set({ day: 31 })
+      .where(eq(personDatesTable.id, casamento))
+      .run();
+
+    expect(refreshReminderHorizon(core, ctx)).toMatchObject({ created: 1, removed: 1 });
+    expect(pendingOf('person_date', casamento)).toMatchObject([
+      {
+        occurrenceAt: dayStartMs('2027-01-31', TZ),
+        dueAt: zonedDateTimeToInstant('2027-01-28', '09:00', TZ),
+      },
+    ]);
+  });
+
+  it('avisa a cadência às 09:00 do dia do prazo, uma vez, e a interação adia o prazo', () => {
+    const helena = addPerson({
+      name: 'Helena Prado',
+      contactEveryDays: 20,
+      cadenceStartedDay: '2027-01-01',
+    });
+
+    expect(refreshReminderHorizon(core, ctx)).toMatchObject({ created: 1 });
+
+    expect(pendingOf('person_cadence', helena)).toMatchObject([
+      {
+        title: 'Falar com Helena Prado',
+        occurrenceAt: dayStartMs('2027-01-21', TZ),
+        dueAt: zonedDateTimeToInstant('2027-01-21', '09:00', TZ),
+        status: 'pending',
+      },
+    ]);
+
+    expect(refreshReminderHorizon(core, ctx)).toMatchObject({ created: 0, removed: 0 });
+    expect(pendingOf('person_cadence', helena)).toHaveLength(1);
+
+    handle.db
+      .insert(personInteractionsTable)
+      .values({
+        id: newId(),
+        userId: ctx.userId,
+        createdAt: env.clock.now(),
+        updatedAt: env.clock.now(),
+        personId: helena,
+        kind: 'message',
+        occurredOn: '2027-01-15',
+        summary: 'Contei as novidades',
+      })
+      .run();
+
+    expect(refreshReminderHorizon(core, ctx)).toMatchObject({ created: 1, removed: 1 });
+    expect(pendingOf('person_cadence', helena)).toMatchObject([
+      {
+        occurrenceAt: dayStartMs('2027-02-04', TZ),
+        dueAt: zonedDateTimeToInstant('2027-02-04', '09:00', TZ),
+      },
+    ]);
+  });
+
+  it('o encontro derivado do evento local passado ancora a cadência e o do Google não', () => {
+    const helena = addPerson({
+      name: 'Helena Prado',
+      contactEveryDays: 20,
+      cadenceStartedDay: '2027-01-01',
+    });
+    const local = eventsService.create(ctx, {
+      calendarId,
+      title: 'Almoço',
+      allDay: false,
+      startAt: zonedDateTimeToInstant('2027-01-14', '12:00', TZ),
+      endAt: zonedDateTimeToInstant('2027-01-14', '13:00', TZ),
+      timeZone: TZ,
+    });
+    const googleId = newId();
+    handle.db
+      .insert(events)
+      .values({
+        id: googleId,
+        userId: ctx.userId,
+        calendarId,
+        title: 'Reunião',
+        allDay: false,
+        startAt: zonedDateTimeToInstant('2027-01-15', '03:00', TZ),
+        endAt: zonedDateTimeToInstant('2027-01-15', '04:00', TZ),
+        timeZone: TZ,
+        origin: 'google',
+        status: 'confirmed',
+        rrule: null,
+        revision: 1,
+        createdAt: env.clock.now(),
+        updatedAt: env.clock.now(),
+      })
+      .run();
+    for (const eventId of [local.id, googleId]) {
+      handle.db
+        .insert(eventPeopleTable)
+        .values({
+          id: newId(),
+          userId: ctx.userId,
+          createdAt: env.clock.now(),
+          updatedAt: env.clock.now(),
+          eventId,
+          personId: helena,
+        })
+        .run();
+    }
+
+    expect(refreshReminderHorizon(core, ctx)).toMatchObject({ created: 1 });
+    expect(pendingOf('person_cadence', helena)).toMatchObject([
+      {
+        occurrenceAt: dayStartMs('2027-02-03', TZ),
+        dueAt: zonedDateTimeToInstant('2027-02-03', '09:00', TZ),
+      },
+    ]);
+  });
+
+  it('lê o último contato de todas as pessoas numa consulta só e respeita o orçamento', () => {
+    const names = ['Helena Prado', 'Tomás Reis', 'Bia Nunes'];
+    for (const name of names) {
+      addPerson({ name, contactEveryDays: 20, cadenceStartedDay: '2027-01-15' });
+    }
+
+    expect(countPrepared('person_interactions', () => refreshReminderHorizon(core, ctx))).toBe(1);
+
+    const capped = refreshReminderHorizon(core, ctx, { iterationBudget: 2 });
+    expect(capped.iterations).toBe(2);
+  });
+
+  it('editar o aniversário remove o aviso antigo e cria o novo', () => {
+    const helena = addPerson({
+      name: 'Helena Prado',
+      birthMonth: 1,
+      birthDay: 20,
+      birthYear: 1992,
+    });
+    refreshReminderHorizon(core, ctx);
+
+    handle.db.update(peopleTable).set({ birthDay: 22 }).where(eq(peopleTable.id, helena)).run();
+
+    expect(refreshReminderHorizon(core, ctx)).toMatchObject({ created: 1, removed: 1 });
+    expect(pendingOf('person_birthday', helena)).toMatchObject([
+      {
+        occurrenceAt: dayStartMs('2027-01-22', TZ),
+        dueAt: zonedDateTimeToInstant('2027-01-19', '09:00', TZ),
+      },
+    ]);
+  });
+
+  it('o N dias antes é o da pessoa e vale para a data também', () => {
+    const helena = addPerson({ name: 'Helena Prado', remindDaysBefore: 0 });
+    const casamento = addDate({
+      personId: helena,
+      label: 'Casamento',
+      month: 1,
+      day: 18,
+      year: 2018,
+      yearly: true,
+    });
+
+    refreshReminderHorizon(core, ctx);
+
+    expect(pendingOf('person_date', casamento)).toMatchObject([
+      {
+        title: 'Casamento · Helena Prado',
+        occurrenceAt: dayStartMs('2027-01-18', TZ),
+        dueAt: zonedDateTimeToInstant('2027-01-18', '09:00', TZ),
+      },
+    ]);
+  });
+
+  it('dispensar o aviso não recria a mesma ocorrência', () => {
+    const helena = addPerson({
+      name: 'Helena Prado',
+      birthMonth: 1,
+      birthDay: 20,
+      birthYear: 1992,
+    });
+    expect(refreshReminderHorizon(core, ctx)).toMatchObject({ created: 1 });
+    const [pending] = pendingOf('person_birthday', helena);
+    if (pending === undefined) throw new Error('faltou o aviso do aniversário');
+    reminders.update(ctx, pending.id, { status: 'dismissed' });
+
+    const after = refreshReminderHorizon(core, ctx);
+    expect(after).toMatchObject({ created: 0 });
+    expect(pendingOf('person_birthday', helena)).toEqual([]);
   });
 });

@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { newId, users } from '@cupula/db';
+import { eq } from 'drizzle-orm';
+import { newId, people, personNameKey, users } from '@cupula/db';
+import type { DatabaseHandle } from '@cupula/db';
 import { DEFAULT_TIME_ZONE, formatDay } from '../calendar-time.ts';
 import { userCtx } from '../ctx.ts';
 import { cleanup, openVault, rawHandle } from '../test-helpers.ts';
@@ -259,6 +261,99 @@ describe('área da vida do projeto é de cada membro (fase 6, 2.2 e I7)', () => 
 
       activity.undo(ctx, entry?.id ?? '');
       expect(projects.get(ctx, alive.id).lifeAreaId).toBe(area.id);
+    } finally {
+      handle.close();
+    }
+  });
+});
+
+describe('área da vida da pessoa (fase 7, 4.7 e I9)', () => {
+  function addPerson(
+    handle: DatabaseHandle,
+    userId: string,
+    name: string,
+    lifeAreaId: string | null,
+    now: number,
+  ): string {
+    const id = newId();
+    handle.db
+      .insert(people)
+      .values({
+        id,
+        userId,
+        createdAt: now,
+        updatedAt: now,
+        name,
+        nameKey: personNameKey(name),
+        lifeAreaId,
+      })
+      .run();
+    return id;
+  }
+
+  function personLink(handle: DatabaseHandle, id: string): string | null {
+    const row = handle.db
+      .select({ lifeAreaId: people.lifeAreaId })
+      .from(people)
+      .where(eq(people.id, id))
+      .get();
+    return row?.lifeAreaId ?? null;
+  }
+
+  it('apagar a área limpa só a ligação da pessoa e o desfazer religa', async () => {
+    env = await openVault();
+    const ctx = env.ctx;
+    const { activity, lifeAreas } = env.vault.services;
+    const handle = await rawHandle(env.dataDir);
+    try {
+      const area = lifeAreas.create(ctx, { name: 'Igreja' });
+      const otherArea = lifeAreas.list(ctx).items.find((item) => item.id !== area.id);
+      if (otherArea === undefined) throw new Error('faltaram as áreas padrão');
+      const now = env.clock.now();
+      const helena = addPerson(handle, ctx.userId, 'Helena Prado', area.id, now);
+      const tomas = addPerson(handle, ctx.userId, 'Tomás Reis', otherArea.id, now);
+
+      lifeAreas.delete(ctx, area.id);
+
+      expect(personLink(handle, helena)).toBeNull();
+      expect(personLink(handle, tomas)).toBe(otherArea.id);
+
+      const entry = activity
+        .list(ctx, { limit: 20, entityType: 'life_area_delete', entityId: area.id })
+        .items.at(0);
+      expect(entry?.before).toMatchObject({ areaId: area.id, personIds: [helena] });
+      expect(entry?.after).toMatchObject({ areaId: area.id, personIds: [] });
+
+      activity.undo(ctx, entry?.id ?? '');
+
+      expect(personLink(handle, helena)).toBe(area.id);
+      expect(personLink(handle, tomas)).toBe(otherArea.id);
+    } finally {
+      handle.close();
+    }
+  });
+
+  it('desfazer não sobrescreve a área escolhida depois da exclusão', async () => {
+    env = await openVault();
+    const ctx = env.ctx;
+    const { activity, lifeAreas } = env.vault.services;
+    const handle = await rawHandle(env.dataDir);
+    try {
+      const area = lifeAreas.create(ctx, { name: 'Igreja' });
+      const otherArea = lifeAreas.list(ctx).items.find((item) => item.id !== area.id);
+      if (otherArea === undefined) throw new Error('faltaram as áreas padrão');
+      const now = env.clock.now();
+      const helena = addPerson(handle, ctx.userId, 'Helena Prado', area.id, now);
+
+      lifeAreas.delete(ctx, area.id);
+      handle.db.update(people).set({ lifeAreaId: otherArea.id }).where(eq(people.id, helena)).run();
+
+      const entry = activity
+        .list(ctx, { limit: 20, entityType: 'life_area_delete', entityId: area.id })
+        .items.at(0);
+      activity.undo(ctx, entry?.id ?? '');
+
+      expect(personLink(handle, helena)).toBe(otherArea.id);
     } finally {
       handle.close();
     }

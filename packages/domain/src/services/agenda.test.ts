@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   events as eventsTable,
   newId,
+  people as peopleTable,
+  personNameKey,
   reminders as remindersTable,
   tasks as tasksTable,
 } from '@cupula/db';
@@ -176,6 +178,31 @@ function createEvent(overrides: Partial<EventCreateInput> = {}) {
   });
 }
 
+function addPersonRow(input: {
+  readonly name: string;
+  readonly birthMonth: number;
+  readonly birthDay: number;
+  readonly birthYear?: number;
+}): string {
+  const id = newId();
+  const now = env.clock.now();
+  core.db
+    .insert(peopleTable)
+    .values({
+      id,
+      userId: ctx.userId,
+      createdAt: now,
+      updatedAt: now,
+      name: input.name,
+      nameKey: personNameKey(input.name),
+      birthMonth: input.birthMonth,
+      birthDay: input.birthDay,
+      birthYear: input.birthYear ?? null,
+    })
+    .run();
+  return id;
+}
+
 function fakeProvider(id: AgendaSourceId, count: number, start = 0): AgendaProvider {
   return {
     id,
@@ -233,7 +260,7 @@ describe('janela e fontes', () => {
     expect(() => resolveAgendaProviders(registry, ['habitos'])).toThrow(ValidationError);
   });
 
-  it('GET /agenda/sources devolve a identidade visual das sete fontes (7.4 e decisão 15)', () => {
+  it('GET /agenda/sources devolve a identidade visual das oito fontes (7.4 e decisão 15)', () => {
     const sources = agenda.sources(ctx).items;
     expect(sources.map((source) => source.id)).toEqual([
       'events',
@@ -243,12 +270,19 @@ describe('janela e fontes', () => {
       'habits',
       'finance',
       'projects',
+      'people',
     ]);
     expect(sources.find((source) => source.id === 'finance')).toEqual({
       id: 'finance',
       label: 'Finanças',
       icon: 'wallet',
       palettes: ['green'],
+    });
+    expect(sources.find((source) => source.id === 'people')).toEqual({
+      id: 'people',
+      label: 'Pessoas',
+      icon: 'users-round',
+      palettes: ['magenta'],
     });
     expect(sources.find((source) => source.id === 'events')).toMatchObject({
       label: 'Eventos',
@@ -273,6 +307,29 @@ describe('janela e fontes', () => {
       label: 'Hábitos',
       icon: 'list-checks',
       palettes: ['orange'],
+    });
+  });
+
+  it('a fonte Pessoas vem registrada e o feed devolve o aniversário de dia inteiro (I1)', () => {
+    const helena = addPersonRow({
+      name: 'Helena Prado',
+      birthMonth: 11,
+      birthDay: 12,
+      birthYear: 1992,
+    });
+
+    const result = feed(rangeQuery('2027-11-10', '2027-11-15', { sources: ['people'] }));
+
+    expect(result.items).toHaveLength(1);
+    expect(result.items[0]).toMatchObject({
+      kind: 'person',
+      id: helena,
+      title: 'Helena Prado · 35 anos',
+      allDay: true,
+      palette: 'magenta',
+      icon: 'users-round',
+      navigable: true,
+      meta: { personId: helena, personName: 'Helena Prado', personItem: 'birthday', age: 35 },
     });
   });
 });
@@ -1042,5 +1099,21 @@ describe('provedor novo (I11)', () => {
     expect(custom.sources(ctx).items).toEqual([
       { id: 'tasks', label: 'Fonte de teste', icon: 'alarm-clock', palettes: ['blue'] },
     ]);
+  });
+});
+
+describe('cursor da fonte de pessoa (2.5)', () => {
+  it('pagina o marcador de pessoa pelo cursor', () => {
+    const helena = addPersonRow({ name: 'Helena Prado', birthMonth: 11, birthDay: 12 });
+    const tomas = addPersonRow({ name: 'Tomás Reis', birthMonth: 11, birthDay: 13 });
+    const query = rangeQuery('2027-11-01', '2027-12-01', { sources: ['people'], limit: 1 });
+
+    const first = feed(query);
+    expect(first.items.map((item) => item.id)).toEqual([helena]);
+    expect(first.nextCursor).not.toBeNull();
+
+    const second = feed({ ...query, cursor: first.nextCursor ?? undefined });
+    expect(second.items.map((item) => item.id)).toEqual([tomas]);
+    expect(second.nextCursor).toBeNull();
   });
 });
