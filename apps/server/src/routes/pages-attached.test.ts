@@ -146,6 +146,7 @@ describe('GET /pages/:id/attached', () => {
       financeTransactions: [],
       financeRecurrences: [],
       project: null,
+      person: null,
     });
   });
 });

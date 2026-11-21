@@ -2,7 +2,12 @@ import { randomUUID } from 'node:crypto';
 import type { Context, MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { routePath } from 'hono/route';
-import { FINANCE_IMPORT_MAX_BYTES, MAX_FILE_BYTES } from '@cupula/contracts';
+import {
+  FINANCE_IMPORT_MAX_BYTES,
+  MAX_FILE_BYTES,
+  PEOPLE_IMPORT_MAX_BYTES,
+  PERSON_PHOTO_MAX_BYTES,
+} from '@cupula/contracts';
 import { PayloadTooLargeError } from '@cupula/domain';
 import type { Logger } from '@cupula/domain';
 import { canonicalHost, canonicalOrigin, LEGACY_HOSTNAMES, LOOPBACK_HOST } from './config.ts';
@@ -15,6 +20,8 @@ type Middleware = MiddlewareHandler<AppEnv>;
 export const MAX_JSON_BYTES = 1024 * 1024;
 export const MAX_UPLOAD_BODY_BYTES = MAX_FILE_BYTES + 1024 * 1024;
 export const MAX_FINANCE_IMPORT_BODY_BYTES = FINANCE_IMPORT_MAX_BYTES + 1024 * 1024;
+export const MAX_PEOPLE_IMPORT_BODY_BYTES = PEOPLE_IMPORT_MAX_BYTES + 1024 * 1024;
+export const MAX_PERSON_PHOTO_BODY_BYTES = PERSON_PHOTO_MAX_BYTES + 1024 * 1024;
 
 /**
  * Hash de CSP do `<style>` que o FullCalendar 6.1.22 injeta (contrato da fase 2, 6.5,
@@ -78,8 +85,23 @@ export function isFinanceImportPreviewRequest(method: string, pathname: string):
   return method === 'POST' && pathname === `${API_PREFIX}/finance/imports/preview`;
 }
 
+export function isPeopleImportPreviewRequest(method: string, pathname: string): boolean {
+  return method === 'POST' && pathname === `${API_PREFIX}/people/imports/preview`;
+}
+
+const PERSON_PHOTO_PATH = new RegExp(`^${API_PREFIX}/people/[^/]+/photo$`, 'u');
+
+export function isPersonPhotoRequest(method: string, pathname: string): boolean {
+  return method === 'PUT' && PERSON_PHOTO_PATH.test(pathname);
+}
+
 function isMultipartRequest(method: string, pathname: string): boolean {
-  return isUploadRequest(method, pathname) || isFinanceImportPreviewRequest(method, pathname);
+  return (
+    isUploadRequest(method, pathname) ||
+    isFinanceImportPreviewRequest(method, pathname) ||
+    isPeopleImportPreviewRequest(method, pathname) ||
+    isPersonPhotoRequest(method, pathname)
+  );
 }
 
 export function requestLog(logger: Logger): Middleware {
@@ -237,6 +259,18 @@ export function bodyLimits(): Middleware {
       throw new PayloadTooLargeError('O arquivo passa do limite de 5 MB.');
     },
   });
+  const peopleImportPreview = bodyLimit({
+    maxSize: MAX_PEOPLE_IMPORT_BODY_BYTES,
+    onError: () => {
+      throw new PayloadTooLargeError('O arquivo passa do limite de 10 MiB.');
+    },
+  });
+  const personPhoto = bodyLimit({
+    maxSize: MAX_PERSON_PHOTO_BODY_BYTES,
+    onError: () => {
+      throw new PayloadTooLargeError('A foto passa do limite de 5 MiB.');
+    },
+  });
   return (c, next) => {
     const { method, path } = c.req;
     if (isUploadRequest(method, path)) {
@@ -244,6 +278,12 @@ export function bodyLimits(): Middleware {
     }
     if (isFinanceImportPreviewRequest(method, path)) {
       return importPreview(c, next);
+    }
+    if (isPeopleImportPreviewRequest(method, path)) {
+      return peopleImportPreview(c, next);
+    }
+    if (isPersonPhotoRequest(method, path)) {
+      return personPhoto(c, next);
     }
     return json(c, next);
   };

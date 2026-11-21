@@ -8,6 +8,7 @@ import { registerAgendaRoutes } from './routes/agenda.ts';
 import { registerAuthRoutes } from './routes/auth.ts';
 import { registerCalendarRoutes } from './routes/calendars.ts';
 import { registerCoreRoutes } from './routes/core.ts';
+import { registerCircleRoutes } from './routes/circles.ts';
 import { registerCupolaRoutes } from './routes/cupolas.ts';
 import { registerEventRoutes } from './routes/events.ts';
 import { registerFileRoutes } from './routes/files.ts';
@@ -24,6 +25,8 @@ import { registerPageExportRoutes } from './routes/page-export.ts';
 import { registerPageLinkRoutes } from './routes/page-links.ts';
 import { registerPageVersionRoutes } from './routes/page-versions.ts';
 import { registerPageRoutes } from './routes/pages.ts';
+import { registerPeopleImportRoutes } from './routes/people-import.ts';
+import { registerPeopleRoutes } from './routes/people.ts';
 import { registerProjectRoutes } from './routes/projects.ts';
 import { registerRoutineRoutes } from './routes/routines.ts';
 import { registerSystemRoutes } from './routes/system.ts';
@@ -111,6 +114,9 @@ export function createApp(options: AppOptions): App {
   registerFinanceImportRoutes(app, deps);
   registerCupolaRoutes(app, deps);
   registerProjectRoutes(app, deps);
+  registerCircleRoutes(app, deps);
+  registerPeopleImportRoutes(app, deps);
+  registerPeopleRoutes(app, deps);
 
   app.get('*', staticFiles(options.webDist ?? defaultWebDist()));
   return app;

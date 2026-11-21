@@ -18,6 +18,7 @@ import {
   pageTrashQuerySchema,
   pageTrashResultSchema,
   pageUpdateInputSchema,
+  personMentionListSchema,
 } from '@cupula/contracts';
 import type { PageTrashResult } from '@cupula/contracts';
 import { pageDocumentBytes, PayloadTooLargeError } from '@cupula/domain';
@@ -181,6 +182,20 @@ const pageAttached = createRoute({
   },
 });
 
+const pageMentions = createRoute({
+  method: 'get',
+  path: '/api/v1/pages/{id}/mentions',
+  tags,
+  summary: 'Resolve os ids de pessoa do documento da nota (nome, foto e se foi apagada)',
+  description:
+    'Até 500 ids presentes no documento, só pessoa viva ou apagada do dono da nota. Nota de cúpula devolve lista vazia (2.7 e 6.4).',
+  request: { params: idParamsSchema },
+  responses: {
+    200: jsonContent(personMentionListSchema, 'Menções resolvidas.'),
+    default: errorResponse,
+  },
+});
+
 function documentOf(value: unknown): unknown {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     return undefined;
@@ -236,6 +251,9 @@ export function registerPageRoutes(app: App, { vault }: RouteDeps): void {
   );
   app.openapi(pageAttached, (c) =>
     c.json(vault.services.pages.attached(ctxOf(c, vault), c.req.valid('param').id), 200),
+  );
+  app.openapi(pageMentions, (c) =>
+    c.json(vault.services.personMentions.mentions(ctxOf(c, vault), c.req.valid('param').id), 200),
   );
 
   app.openapi(pageGet, (c) =>
