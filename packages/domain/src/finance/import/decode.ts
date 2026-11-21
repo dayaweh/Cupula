@@ -89,12 +89,21 @@ function decodeWindows1252(bytes: Uint8Array): string {
   return parts.join('');
 }
 
-export function decodeImportText(bytes: Uint8Array): string {
-  if (bytes.byteLength > FINANCE_IMPORT_MAX_BYTES) {
-    throw new ImportFileError('too_large', 'O arquivo é grande demais para importar.');
+export interface DecodeTextFileOptions {
+  readonly maxBytes: number;
+  readonly tooLargeMessage?: string;
+  readonly binaryMessage?: string;
+}
+
+const DEFAULT_TOO_LARGE_MESSAGE = 'O arquivo é grande demais para importar.';
+const DEFAULT_BINARY_MESSAGE = 'O arquivo não é um extrato de texto.';
+
+export function decodeTextFile(bytes: Uint8Array, options: DecodeTextFileOptions): string {
+  if (bytes.byteLength > options.maxBytes) {
+    throw new ImportFileError('too_large', options.tooLargeMessage ?? DEFAULT_TOO_LARGE_MESSAGE);
   }
   if (hasNullByte(bytes)) {
-    throw new ImportFileError('binary', 'O arquivo não é um extrato de texto.');
+    throw new ImportFileError('binary', options.binaryMessage ?? DEFAULT_BINARY_MESSAGE);
   }
 
   const body = hasUtf8Bom(bytes) ? bytes.subarray(3) : bytes;
@@ -105,4 +114,12 @@ export function decodeImportText(bytes: Uint8Array): string {
     // então nenhum conteúdo é perdido e nenhum byte é reinterpretado como UTF-8.
     return decodeWindows1252(body);
   }
+}
+
+export function decodeImportText(bytes: Uint8Array): string {
+  return decodeTextFile(bytes, {
+    maxBytes: FINANCE_IMPORT_MAX_BYTES,
+    tooLargeMessage: DEFAULT_TOO_LARGE_MESSAGE,
+    binaryMessage: DEFAULT_BINARY_MESSAGE,
+  });
 }

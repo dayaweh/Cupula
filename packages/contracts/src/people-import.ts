@@ -23,6 +23,7 @@ export const PEOPLE_IMPORT_ROW_ERRORS = [
   'too_many_properties',
   'invalid_photo',
   'duplicate_property',
+  'invalid_value',
 ] as const;
 export const peopleImportRowErrorSchema = z.enum(PEOPLE_IMPORT_ROW_ERRORS);
 export type PeopleImportRowError = z.infer<typeof peopleImportRowErrorSchema>;

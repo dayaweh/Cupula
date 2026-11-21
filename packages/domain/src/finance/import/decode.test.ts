@@ -1,6 +1,6 @@
 import { FINANCE_IMPORT_MAX_BYTES } from '@cupula/contracts';
 import { describe, expect, it } from 'vitest';
-import { decodeImportText, ImportFileError } from './decode.ts';
+import { decodeImportText, decodeTextFile, ImportFileError } from './decode.ts';
 
 const utf8 = new TextEncoder();
 
@@ -42,6 +42,23 @@ function expectFileError(run: () => string, reason: string): void {
   }
   throw new Error('Era esperado um ImportFileError.');
 }
+
+describe('importação: decodeTextFile compartilhado', () => {
+  it('usa o teto e a mensagem de quem chama', () => {
+    expect(decodeTextFile(utf8.encode('abc'), { maxBytes: 3 })).toBe('abc');
+    expect(() =>
+      decodeTextFile(new Uint8Array(4).fill(0x61), {
+        maxBytes: 3,
+        tooLargeMessage: 'O vCard passa do limite.',
+      }),
+    ).toThrow('O vCard passa do limite.');
+    expectFileError(
+      () => decodeTextFile(new Uint8Array(4).fill(0x61), { maxBytes: 3 }),
+      'too_large',
+    );
+    expectFileError(() => decodeTextFile(new Uint8Array([0x61, 0x00]), { maxBytes: 3 }), 'binary');
+  });
+});
 
 describe('importação: decodeImportText', () => {
   it('decodifica UTF-8 sem BOM', () => {

@@ -53,6 +53,7 @@ describe('vCard — listas e tetos (2.9 e 5.7)', () => {
       'too_many_properties',
       'invalid_photo',
       'duplicate_property',
+      'invalid_value',
     ]);
     expect(personPhotoReasonSchema.safeParse('not_square').success).toBe(true);
     expect(personPhotoReasonSchema.safeParse('svg').success).toBe(false);

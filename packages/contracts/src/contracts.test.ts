@@ -460,6 +460,7 @@ describe('atividade — tipos da fase 7 e tetos de Pessoas (5.7)', () => {
       'circle_delete',
       'person_import',
       'person_import_undo',
+      'person_import_batch',
     ];
     for (const type of types) {
       expect(ACTIVITY_ENTITY_TYPES).toContain(type);

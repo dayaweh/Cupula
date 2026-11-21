@@ -87,6 +87,7 @@ export const ACTIVITY_ENTITY_TYPES = [
   'circle_delete',
   'person_import',
   'person_import_undo',
+  'person_import_batch',
 ] as const;
 export type ActivityEntityType = (typeof ACTIVITY_ENTITY_TYPES)[number];
 
