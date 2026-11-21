@@ -9,8 +9,13 @@ import {
   calendarOutbox,
   calendars,
   eventExceptions,
+  eventPeople,
   events,
   newId,
+  people,
+  personEmails,
+  personNameKey,
+  personPhones,
 } from '@cupula/db';
 import type { DatabaseHandle } from '@cupula/db';
 import { DiskFileStore } from '@cupula/storage';
@@ -35,6 +40,7 @@ import type { GoogleCalendarClient, RemoteEvent } from '../google/client.ts';
 import { GoogleApiError } from '../google/errors.ts';
 import { cleanup, openVault, rawHandle } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
+import { createEventsService } from './events.ts';
 import { createGoogleConflictsService } from './google-conflicts.ts';
 import type { GoogleConflictsService } from './google-conflicts.ts';
 import { createGooglePushService } from './google-sync-push.ts';
@@ -1052,5 +1058,86 @@ describe('correções do envio (REV-3-01, 04, 05, 11 e 13)', () => {
     expect(eventRow(id)?.googleEventId).toBeNull();
     expect(pendingRows()).toHaveLength(0);
     expect(outboxRows()[0]?.lastErrorCode).toBe('invalid_request');
+  });
+});
+
+describe('fase 7: nada de Pessoas vai ao Google (I6)', () => {
+  it('evento com pessoa sai sem attendees e sem nenhum dado de pessoa no corpo', async () => {
+    const helena = newId();
+    handle.db
+      .insert(people)
+      .values({
+        id: helena,
+        userId: ctx.userId,
+        createdAt: START,
+        updatedAt: START,
+        name: 'Helena Prado',
+        nameKey: personNameKey('Helena Prado'),
+        nickname: 'Hel',
+        revision: 1,
+      })
+      .run();
+    handle.db
+      .insert(personEmails)
+      .values({
+        userId: ctx.userId,
+        createdAt: START,
+        updatedAt: START,
+        personId: helena,
+        label: 'Pessoal',
+        address: 'helena@example.com',
+        addressKey: 'helena@example.com',
+        revision: 1,
+      })
+      .run();
+    handle.db
+      .insert(personPhones)
+      .values({
+        userId: ctx.userId,
+        createdAt: START,
+        updatedAt: START,
+        personId: helena,
+        label: 'Celular',
+        number: '(11) 98765-4321',
+        numberKey: '11987654321',
+        revision: 1,
+      })
+      .run();
+
+    const eventsService = createEventsService(core, {
+      outbox: push,
+      findMirror: () => ({ accountId, calendarId: googleLocalCalendarId }),
+    });
+    const created = eventsService.create(ctx, {
+      calendarId: googleLocalCalendarId,
+      title: 'Almoço',
+      allDay: false,
+      startAt: EVENT_START,
+      endAt: EVENT_END,
+      timeZone: TZ,
+      personIds: [helena],
+    });
+    expect(created.people?.map((person) => person.name)).toEqual(['Helena Prado']);
+
+    fake.clearRequests();
+    const outcome = await runPush();
+    expect(outcome.pushed).toBe(1);
+
+    const eventRequests = fake.requests.filter((request) => request.path.includes('/events'));
+    expect(eventRequests.length).toBeGreaterThan(0);
+    for (const request of eventRequests) {
+      expect(request.body).not.toContain('attendees');
+      expect(request.body).not.toContain('Helena');
+      expect(request.body).not.toContain('helena@example.com');
+      expect(request.body).not.toContain('11987654321');
+    }
+
+    const remote = fake.listEvents(PRIMARY)[0];
+    expect(remote).toBeDefined();
+    expect(remote?.['attendees']).toBeUndefined();
+    expect(eventsService.get(ctx, created.id).people).toHaveLength(1);
+    expect(
+      handle.db.select().from(eventPeople).where(eq(eventPeople.eventId, created.id)).all(),
+    ).toHaveLength(1);
   });
 });

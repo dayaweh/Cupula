@@ -11,6 +11,7 @@ import type {
 import {
   calendars,
   eventExceptions,
+  eventPeople,
   events,
   newId,
   pages,
@@ -1206,6 +1207,19 @@ function deleteSnapshot(db: CupulaDatabase, userId: string, eventId: string): Js
     exceptionIds: exceptionRows(db, userId, eventId)
       .map((row) => row.id)
       .sort((left, right) => left.localeCompare(right)),
+    personLinkIds: db
+      .select({ id: eventPeople.id })
+      .from(eventPeople)
+      .where(
+        and(
+          eq(eventPeople.userId, userId),
+          eq(eventPeople.eventId, eventId),
+          isNull(eventPeople.deletedAt),
+        ),
+      )
+      .orderBy(asc(eventPeople.id))
+      .all()
+      .map((link) => link.id),
   };
 }
 
@@ -1223,6 +1237,12 @@ export const eventDeleteUndo: UndoHandler = {
       db.update(eventExceptions)
         .set({ deletedAt: null, ...touch(now) })
         .where(and(eq(eventExceptions.userId, userId), eq(eventExceptions.id, exceptionId)))
+        .run();
+    }
+    for (const linkId of readIdList(snapshot, 'personLinkIds')) {
+      db.update(eventPeople)
+        .set({ deletedAt: null, ...touch(now) })
+        .where(and(eq(eventPeople.userId, userId), eq(eventPeople.id, linkId)))
         .run();
     }
   },

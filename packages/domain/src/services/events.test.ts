@@ -1,13 +1,17 @@
 import path from 'node:path';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { LIMITS } from '@cupula/contracts';
 import type { EventCreateInput, EventListQuery, EventUpdateInput } from '@cupula/contracts';
 import {
   calendars as calendarTableRef,
+  eventPeople,
   events,
   newId,
   pages,
+  people,
+  personInteractions,
+  personNameKey,
   projectStatuses,
   projects,
   tagNameKey,
@@ -24,6 +28,8 @@ import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '.
 import { defaultRecurrenceLimits, parseAndCanonicalize } from '../recurrence.ts';
 import { cleanup, openVault, rawHandle } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
+import { createActivityService } from './activity.ts';
+import type { ActivityService } from './activity.ts';
 import { createCalendarsService } from './calendars.ts';
 import type { CalendarsService } from './calendars.ts';
 import { createCupolasService } from './cupolas.ts';
@@ -49,6 +55,7 @@ let calendars: CalendarsService;
 let service: EventsService;
 let tasks: TasksService;
 let cupolas: CupolasService;
+let activity: ActivityService;
 let calendarId: string;
 
 beforeEach(async () => {
@@ -71,6 +78,7 @@ beforeEach(async () => {
   service = createEventsService(core);
   tasks = createTasksService(core);
   cupolas = createCupolasService(core);
+  activity = createActivityService(core);
   calendarId = calendars.ensureDefault(ctx).id;
 });
 
@@ -672,6 +680,34 @@ function userCtxOf(userId: string): Ctx {
   };
 }
 
+function seedPerson(name: string, userId = ctx.userId): string {
+  const id = newId();
+  const now = env.clock.now();
+  handle.db
+    .insert(people)
+    .values({
+      id,
+      userId,
+      createdAt: now,
+      updatedAt: now,
+      name,
+      nameKey: personNameKey(name),
+      revision: 1,
+    })
+    .run();
+  return id;
+}
+
+function liveEventPeople(eventId: string): string[] {
+  return handle.db
+    .select({ personId: eventPeople.personId })
+    .from(eventPeople)
+    .where(and(eq(eventPeople.eventId, eventId), isNull(eventPeople.deletedAt)))
+    .orderBy(eventPeople.personId)
+    .all()
+    .map((row) => row.personId);
+}
+
 describe('fase 6: o bloco de tempo continua local e na janela (6.4)', () => {
   it('recusa calend�rio do Google, dia inteiro, repeti��o e dura��o fora da faixa', () => {
     const task = tasks.create(ctx, { title: 'Bloco local', dueDate: '2026-11-20' });
@@ -756,5 +792,130 @@ describe('fase 6: o bloco de tempo continua local e na janela (6.4)', () => {
     expect(() => service.get(ctx, own.id)).toThrow(NotFoundError);
     expect(tasks.get(ctx, task.id).id).toBe(task.id);
     expect(service.get(memberCtx, block.id).taskId).toBe(task.id);
+  });
+});
+
+describe('fase 7: pessoas no evento', () => {
+  it('cria o evento com pessoas e o detalhe devolve id, nome, apelido e foto (2.8)', () => {
+    const helena = seedPerson('Helena Prado');
+    const tomas = seedPerson('Tomás');
+
+    const created = service.create(ctx, {
+      ...timed(at('2026-11-20', '09:00'), at('2026-11-20', '10:00')),
+      personIds: [helena, tomas],
+    });
+
+    expect(created.people).toEqual([
+      { id: helena, name: 'Helena Prado', nickname: null, photoFileId: null },
+      { id: tomas, name: 'Tomás', nickname: null, photoFileId: null },
+    ]);
+    expect(service.get(ctx, created.id).people).toEqual(created.people);
+    expect(liveEventPeople(created.id)).toEqual([helena, tomas].sort());
+  });
+
+  it('a edição substitui o conjunto e a lista vazia desliga todas (2.8)', () => {
+    const helena = seedPerson('Helena Prado');
+    const tomas = seedPerson('Tomás');
+    const created = service.create(ctx, {
+      ...timed(at('2026-11-20', '09:00'), at('2026-11-20', '10:00')),
+      personIds: [helena, tomas],
+    });
+
+    service.update(ctx, created.id, { baseRevision: 1, personIds: [tomas] });
+    expect(service.get(ctx, created.id).people?.map((person) => person.id)).toEqual([tomas]);
+
+    service.update(ctx, created.id, { baseRevision: 2, personIds: [] });
+    expect(service.get(ctx, created.id).people).toEqual([]);
+    expect(liveEventPeople(created.id)).toEqual([]);
+  });
+
+  it('recusa acima de 50 pessoas, pessoa inexistente e pessoa de outro dono com 404 (2.8)', () => {
+    const ids = Array.from({ length: LIMITS.eventPeople + 1 }, () => newId());
+    const base = timed(at('2026-11-20', '09:00'), at('2026-11-20', '10:00'));
+    expect(() => service.create(ctx, { ...base, personIds: ids })).toThrow(ValidationError);
+    expect(() => service.create(ctx, { ...base, personIds: [newId()] })).toThrow(NotFoundError);
+
+    const created = service.create(ctx, base);
+    expect(() => service.update(ctx, created.id, { baseRevision: 1, personIds: ids })).toThrow(
+      ValidationError,
+    );
+    expect(() =>
+      service.update(ctx, created.id, { baseRevision: 1, personIds: [newId()] }),
+    ).toThrow(NotFoundError);
+
+    const otherUser = syntheticUser('Outra pessoa');
+    const foreign = seedPerson('Alheia', otherUser);
+    expect(() => service.create(ctx, { ...base, personIds: [foreign] })).toThrow(NotFoundError);
+    expect(() =>
+      service.update(ctx, created.id, { baseRevision: 1, personIds: [foreign] }),
+    ).toThrow(NotFoundError);
+
+    const fifty = Array.from({ length: LIMITS.eventPeople }, () => seedPerson('Pessoa'));
+    const full = service.create(ctx, { ...base, personIds: fifty });
+    expect(full.people).toHaveLength(LIMITS.eventPeople);
+  });
+
+  it('apagar o evento desliga os vínculos e o desfazer devolve (2.8)', () => {
+    const helena = seedPerson('Helena Prado');
+    const created = service.create(ctx, {
+      ...timed(at('2026-11-20', '09:00'), at('2026-11-20', '10:00')),
+      personIds: [helena],
+    });
+
+    service.delete(ctx, created.id, { scope: 'all' });
+    expect(() => service.get(ctx, created.id)).toThrow(NotFoundError);
+    expect(liveEventPeople(created.id)).toEqual([]);
+
+    const removeEntry = activity
+      .list(ctx, { limit: 50 })
+      .items.find((entry) => entry.entityType === 'event_delete');
+    if (removeEntry === undefined) {
+      throw new Error('a exclusão deveria estar no histórico');
+    }
+    expect(removeEntry.before?.['personLinkIds']).toEqual([expect.any(String)]);
+    activity.undo(ctx, removeEntry.id);
+    expect(service.get(ctx, created.id).people?.map((person) => person.id)).toEqual([helena]);
+    expect(liveEventPeople(created.id)).toEqual([helena]);
+  });
+
+  it('insere pessoas sem tocar em interação, contato ou cadência da pessoa (I5)', () => {
+    const helena = seedPerson('Helena Prado');
+    const created = service.create(ctx, {
+      ...timed(at('2026-11-20', '09:00'), at('2026-11-20', '10:00')),
+      personIds: [helena],
+    });
+    service.update(ctx, created.id, { baseRevision: 1, title: 'Encontro' });
+    service.update(ctx, created.id, { baseRevision: 2, personIds: [helena] });
+
+    expect(handle.db.select().from(personInteractions).all()).toEqual([]);
+    expect(
+      activity.list(ctx, { limit: 50 }).items.filter((e) => e.entityType.startsWith('person')),
+    ).toEqual([]);
+  });
+
+  it('evento espelhado do Google não ganha vínculo na importação (2.8)', () => {
+    const importedId = newId();
+    const now = env.clock.now();
+    handle.db
+      .insert(events)
+      .values({
+        id: importedId,
+        userId: ctx.userId,
+        createdAt: now,
+        updatedAt: now,
+        calendarId,
+        title: 'Do Google',
+        allDay: false,
+        startAt: at('2026-11-21', '09:00'),
+        endAt: at('2026-11-21', '10:00'),
+        timeZone: TZ,
+        origin: 'google',
+        googleEventId: 'google-abc',
+        revision: 1,
+      })
+      .run();
+
+    expect(service.get(ctx, importedId).people).toEqual([]);
+    expect(liveEventPeople(importedId)).toEqual([]);
   });
 });

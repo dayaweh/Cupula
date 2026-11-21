@@ -19,6 +19,7 @@ import type {
   CupolaRole,
   EventDetail,
   EventList,
+  PersonRef,
   TaskCompleteInput,
   TaskCompleteResult,
   TaskCreateInput,
@@ -41,6 +42,7 @@ import {
   newId,
   pageContents,
   pages,
+  people,
   projects,
   scoped,
   softDelete,
@@ -48,6 +50,7 @@ import {
   TASK_UNDATED_DUE_KEY,
   tasks,
   taskCompletions,
+  taskPeople,
   touch,
 } from '@cupula/db';
 import type { CupulaDatabase, JsonObject, Task as TaskRow } from '@cupula/db';
@@ -85,6 +88,9 @@ const MAX_SUBTASKS = LIMITS.subtasksPerTask;
 const MAX_PROJECT_TASKS = LIMITS.projectTasks;
 const PROJECT_LIMIT_MESSAGE = `Um projeto tem no máximo ${String(LIMITS.projectTasks)} tarefas.`;
 
+const MAX_TASK_PEOPLE = LIMITS.taskPeople;
+const TASK_PEOPLE_LIMIT_MESSAGE = `Uma tarefa tem no máximo ${String(LIMITS.taskPeople)} pessoas.`;
+
 const UNDATED_DUE_KEY = TASK_UNDATED_DUE_KEY;
 
 const TODAY_BLOCK_LIMIT = 50;
@@ -92,6 +98,7 @@ const TODAY_BLOCK_LIMIT = 50;
 const MISSING_MESSAGE = 'Tarefa não encontrada.';
 const PAGE_MESSAGE = 'Nota não encontrada.';
 const LIFE_AREA_MESSAGE = 'Área da vida não encontrada.';
+const PERSON_MESSAGE = 'Pessoa não encontrada.';
 const SUBTASK_DEPTH_MESSAGE = 'Uma subtarefa não pode ter subtarefas.';
 const SUBTASK_PROJECT_MESSAGE = 'Uma subtarefa não entra em projeto.';
 const MILESTONE_WITHOUT_PROJECT_MESSAGE = 'Marco só existe com projeto.';
@@ -453,6 +460,7 @@ interface TaskDeleteSnapshot {
   readonly taskId: string;
   readonly childIds: readonly string[];
   readonly blockIds: readonly string[];
+  readonly personLinkIds: readonly string[];
 }
 
 function taskDeleteSnapshot(
@@ -478,18 +486,28 @@ function taskDeleteSnapshot(
     .orderBy(asc(events.id))
     .all()
     .map((block) => block.id);
-  return { taskId, childIds, blockIds };
+  const personLinkIds = db
+    .select({ id: taskPeople.id })
+    .from(taskPeople)
+    .where(and(inArray(taskPeople.taskId, [taskId, ...childIds]), isNull(taskPeople.deletedAt)))
+    .orderBy(asc(taskPeople.id))
+    .all()
+    .map((link) => link.id);
+  return { taskId, childIds, blockIds, personLinkIds };
 }
 
 function readDeleteSnapshot(snapshot: JsonObject): TaskDeleteSnapshot {
   const { taskId, childIds } = snapshot;
   const blockValues = snapshot['blockIds'] ?? [];
+  const personLinkValues = snapshot['personLinkIds'] ?? [];
   if (
     typeof taskId !== 'string' ||
     !Array.isArray(childIds) ||
     !childIds.every((id) => typeof id === 'string') ||
     !Array.isArray(blockValues) ||
-    !blockValues.every((id) => typeof id === 'string')
+    !blockValues.every((id) => typeof id === 'string') ||
+    !Array.isArray(personLinkValues) ||
+    !personLinkValues.every((id) => typeof id === 'string')
   ) {
     throw new ValidationError('Retrato da tarefa inválido.');
   }
@@ -497,6 +515,7 @@ function readDeleteSnapshot(snapshot: JsonObject): TaskDeleteSnapshot {
     taskId,
     childIds: childIds.filter((id): id is string => typeof id === 'string'),
     blockIds: blockValues.filter((id): id is string => typeof id === 'string'),
+    personLinkIds: personLinkValues.filter((id): id is string => typeof id === 'string'),
   };
 }
 
@@ -506,7 +525,7 @@ export const taskDeleteUndo: UndoHandler = {
     return taskDeleteSnapshot(db, userId, entityId);
   },
   restore(db, userId, _entityId, snapshot, now) {
-    const { taskId, childIds, blockIds } = readDeleteSnapshot(snapshot);
+    const { taskId, childIds, blockIds, personLinkIds } = readDeleteSnapshot(snapshot);
     for (const id of [taskId, ...childIds]) {
       db.update(tasks)
         .set({ deletedAt: null, ...touch(now) })
@@ -517,6 +536,12 @@ export const taskDeleteUndo: UndoHandler = {
       db.update(events)
         .set({ deletedAt: null, ...touch(now) })
         .where(eq(events.id, id))
+        .run();
+    }
+    for (const id of personLinkIds) {
+      db.update(taskPeople)
+        .set({ deletedAt: null, ...touch(now) })
+        .where(eq(taskPeople.id, id))
         .run();
     }
   },
@@ -632,6 +657,95 @@ export function createTasksService(core: Core): TasksService {
     }
   }
 
+  function assertPeople(userId: string, personIds: readonly string[]): string[] {
+    const wanted = [...new Set(personIds)];
+    if (wanted.length > MAX_TASK_PEOPLE) {
+      throw new ValidationError(TASK_PEOPLE_LIMIT_MESSAGE);
+    }
+    if (wanted.length === 0) {
+      return wanted;
+    }
+    const found = db
+      .select({ id: people.id })
+      .from(people)
+      .where(and(scoped(people, userId), inArray(people.id, wanted)))
+      .all();
+    if (found.length !== wanted.length) {
+      throw new NotFoundError(PERSON_MESSAGE);
+    }
+    return wanted;
+  }
+
+  function peopleOf(userId: string, taskId: string): PersonRef[] {
+    return db
+      .select({
+        id: people.id,
+        name: people.name,
+        nickname: people.nickname,
+        photoFileId: people.photoFileId,
+      })
+      .from(taskPeople)
+      .innerJoin(
+        people,
+        and(
+          eq(people.id, taskPeople.personId),
+          eq(people.userId, userId),
+          isNull(people.deletedAt),
+        ),
+      )
+      .where(
+        and(
+          eq(taskPeople.userId, userId),
+          eq(taskPeople.taskId, taskId),
+          isNull(taskPeople.deletedAt),
+        ),
+      )
+      .orderBy(asc(people.name), asc(people.id))
+      .all();
+  }
+
+  function setTaskPeople(
+    userId: string,
+    taskId: string,
+    personIds: readonly string[],
+    now: number,
+  ): void {
+    const wanted = assertPeople(userId, personIds);
+    const current = db
+      .select({ id: taskPeople.id, personId: taskPeople.personId })
+      .from(taskPeople)
+      .where(
+        and(
+          eq(taskPeople.userId, userId),
+          eq(taskPeople.taskId, taskId),
+          isNull(taskPeople.deletedAt),
+        ),
+      )
+      .all();
+    const kept = new Set(wanted);
+    const present = new Set(current.map((link) => link.personId));
+    for (const link of current) {
+      if (!kept.has(link.personId)) {
+        db.update(taskPeople).set(softDelete(now)).where(eq(taskPeople.id, link.id)).run();
+      }
+    }
+    for (const personId of wanted) {
+      if (present.has(personId)) {
+        continue;
+      }
+      db.insert(taskPeople)
+        .values({
+          userId,
+          createdAt: now,
+          updatedAt: now,
+          taskId,
+          personId,
+          revision: 1,
+        })
+        .run();
+    }
+  }
+
   function childCount(ctx: Ctx, taskId: string): number {
     const row = db
       .select({ n: sql<number>`count(*)` })
@@ -737,6 +851,7 @@ export function createTasksService(core: Core): TasksService {
       notes: row.notes,
       reminderOffsetMinutes: row.reminderOffsetMinutes,
       tagIds: tags.listTaggings(dataCtx, { entityType: 'task', entityId: row.id }).tagIds,
+      people: ctx.userId === row.userId ? peopleOf(row.userId, row.id) : [],
       subtasks: subtasks.map(toTaskSummary),
     };
   }
@@ -879,6 +994,9 @@ export function createTasksService(core: Core): TasksService {
     }
     if (input.tagIds !== undefined) {
       tags.setTaggings(ctx, { entityType: 'task', entityId: id, tagIds: input.tagIds });
+    }
+    if (input.personIds !== undefined) {
+      setTaskPeople(ctx.userId, id, input.personIds, now);
     }
   }
 
@@ -1036,7 +1154,8 @@ export function createTasksService(core: Core): TasksService {
           if (
             row.userId !== ctx.userId &&
             ((input.pageId !== undefined && input.pageId !== row.pageId) ||
-              (input.lifeAreaId !== undefined && input.lifeAreaId !== row.lifeAreaId))
+              (input.lifeAreaId !== undefined && input.lifeAreaId !== row.lifeAreaId) ||
+              input.personIds !== undefined)
           ) {
             throw new NotFoundError(MISSING_MESSAGE);
           }
@@ -1163,6 +1282,9 @@ export function createTasksService(core: Core): TasksService {
           if (input.tagIds !== undefined) {
             tags.setTaggings(dataCtx, { entityType: 'task', entityId: id, tagIds: input.tagIds });
           }
+          if (input.personIds !== undefined) {
+            setTaskPeople(dataCtx.userId, id, input.personIds, now);
+          }
           reminders.clearPendingForItem(dataCtx, 'task', id);
           return detailOf(ctx, loadLive(ctx, id, 'viewer').row);
         },
@@ -1283,6 +1405,15 @@ export function createTasksService(core: Core): TasksService {
             reminders.clearPendingForItem(dataCtx, 'task', child.id);
             core.syncSearch(dataCtx.userId, 'task', child.id, null);
           }
+          db.update(taskPeople)
+            .set(softDelete(now))
+            .where(
+              and(
+                scoped(taskPeople, dataCtx.userId),
+                inArray(taskPeople.taskId, [row.id, ...children.map((c) => c.id)]),
+              ),
+            )
+            .run();
           const blocks = db
             .select({ id: events.id, userId: events.userId })
             .from(events)

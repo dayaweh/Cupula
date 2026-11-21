@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, isNotNull, lt, or } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, or } from 'drizzle-orm';
 import { LIMITS } from '@cupula/contracts';
 import type {
   EventCreateInput,
@@ -12,8 +12,9 @@ import type {
   EventScopeQuery,
   EventUpdateInput,
   EventWriteResult,
+  PersonRef,
 } from '@cupula/contracts';
-import { events, newId, scoped, tasks, touch } from '@cupula/db';
+import { eventPeople, events, newId, people, scoped, softDelete, tasks, touch } from '@cupula/db';
 import type { CalendarEvent as EventRow } from '@cupula/db';
 import { formatDay, resolveTimeZone } from '../calendar-time.ts';
 import { afterKeyCursor, encodeCursor, toKeyPage } from '../core.ts';
@@ -56,6 +57,10 @@ import { createRemindersService } from './reminders.ts';
 const DAY_MS = 24 * 60 * 60 * 1_000;
 
 const LIST_SCAN_ROUNDS = 20;
+
+const MAX_EVENT_PEOPLE = LIMITS.eventPeople;
+const EVENT_PEOPLE_LIMIT_MESSAGE = `Um evento tem no máximo ${String(LIMITS.eventPeople)} pessoas.`;
+const PERSON_MESSAGE = 'Pessoa não encontrada.';
 
 export interface EventGetOptions {
   readonly from?: number;
@@ -171,6 +176,95 @@ export function createEventsService(core: Core, google: EventsGoogleOptions = {}
   const { db } = core;
   const reminders = createRemindersService(core);
 
+  function assertPeople(userId: string, personIds: readonly string[]): string[] {
+    const wanted = [...new Set(personIds)];
+    if (wanted.length > MAX_EVENT_PEOPLE) {
+      throw new ValidationError(EVENT_PEOPLE_LIMIT_MESSAGE);
+    }
+    if (wanted.length === 0) {
+      return wanted;
+    }
+    const found = db
+      .select({ id: people.id })
+      .from(people)
+      .where(and(scoped(people, userId), inArray(people.id, wanted)))
+      .all();
+    if (found.length !== wanted.length) {
+      throw new NotFoundError(PERSON_MESSAGE);
+    }
+    return wanted;
+  }
+
+  function peopleOf(userId: string, eventId: string): PersonRef[] {
+    return db
+      .select({
+        id: people.id,
+        name: people.name,
+        nickname: people.nickname,
+        photoFileId: people.photoFileId,
+      })
+      .from(eventPeople)
+      .innerJoin(
+        people,
+        and(
+          eq(people.id, eventPeople.personId),
+          eq(people.userId, userId),
+          isNull(people.deletedAt),
+        ),
+      )
+      .where(
+        and(
+          eq(eventPeople.userId, userId),
+          eq(eventPeople.eventId, eventId),
+          isNull(eventPeople.deletedAt),
+        ),
+      )
+      .orderBy(asc(people.name), asc(people.id))
+      .all();
+  }
+
+  function setEventPeople(
+    userId: string,
+    eventId: string,
+    personIds: readonly string[],
+    now: number,
+  ): void {
+    const wanted = assertPeople(userId, personIds);
+    const current = db
+      .select({ id: eventPeople.id, personId: eventPeople.personId })
+      .from(eventPeople)
+      .where(
+        and(
+          eq(eventPeople.userId, userId),
+          eq(eventPeople.eventId, eventId),
+          isNull(eventPeople.deletedAt),
+        ),
+      )
+      .all();
+    const kept = new Set(wanted);
+    const present = new Set(current.map((link) => link.personId));
+    for (const link of current) {
+      if (!kept.has(link.personId)) {
+        db.update(eventPeople).set(softDelete(now)).where(eq(eventPeople.id, link.id)).run();
+      }
+    }
+    for (const personId of wanted) {
+      if (present.has(personId)) {
+        continue;
+      }
+      db.insert(eventPeople)
+        .values({
+          userId,
+          createdAt: now,
+          updatedAt: now,
+          eventId,
+          personId,
+          revision: 1,
+        })
+        .run();
+    }
+  }
+
   function enqueue(ctx: Ctx, eventId: string, operation: 'upsert' | 'delete'): void {
     const outbox = google.outbox;
     const findMirror = google.findMirror;
@@ -244,6 +338,7 @@ export function createEventsService(core: Core, google: EventsGoogleOptions = {}
       ...detail,
       externalUpdatedAt: row.externalUpdatedAt,
       googleRecurringEventId: row.googleRecurringEventId,
+      people: peopleOf(ctx.userId, id),
     };
   }
 
@@ -254,6 +349,7 @@ export function createEventsService(core: Core, google: EventsGoogleOptions = {}
     scopeInput: EventScope | undefined,
     occurrenceInput: number | undefined,
     patch: EventPatch,
+    personIds: readonly string[] | undefined,
     withActivity: boolean,
   ): EventWriteResult {
     const current = findEventRow(db, ctx.userId, id);
@@ -278,6 +374,9 @@ export function createEventsService(core: Core, google: EventsGoogleOptions = {}
           const row = findEventRow(db, ctx.userId, id);
           assertBaseRevision(row, baseRevision);
           const result = splitSeriesForUpdate(db, core, ctx, row, patch, occurrence, newEventId);
+          if (personIds !== undefined) {
+            setEventPeople(ctx.userId, id, personIds, ctx.now());
+          }
           reminders.clearPendingForItem(ctx, 'event', id);
           reminders.clearPendingForItem(ctx, 'event', newEventId);
           enqueueWrite(ctx, newEventId, { oldEventId: id });
@@ -303,6 +402,9 @@ export function createEventsService(core: Core, google: EventsGoogleOptions = {}
           const row = findEventRow(db, ctx.userId, id);
           assertBaseRevision(row, baseRevision);
           const result = writeOccurrenceThis(db, ctx, row, patch, occurrence);
+          if (personIds !== undefined) {
+            setEventPeople(ctx.userId, id, personIds, ctx.now());
+          }
           reminders.clearPendingForItem(ctx, 'event', id);
           enqueueWrite(ctx, id, null);
           return result;
@@ -327,6 +429,9 @@ export function createEventsService(core: Core, google: EventsGoogleOptions = {}
           .set({ ...values, revision, ...touch(now) })
           .where(and(eq(events.userId, ctx.userId), eq(events.id, id)))
           .run();
+        if (personIds !== undefined) {
+          setEventPeople(ctx.userId, id, personIds, now);
+        }
         reminders.clearPendingForItem(ctx, 'event', id);
         enqueueWrite(ctx, id, null);
         return { eventId: id, revision, split: null };
@@ -409,8 +514,14 @@ export function createEventsService(core: Core, google: EventsGoogleOptions = {}
               ...values,
             })
             .run();
+          if (input.personIds !== undefined) {
+            setEventPeople(ctx.userId, id, input.personIds, now);
+          }
           enqueueWrite(ctx, id, null);
-          return toEventDetail(findEventRow(db, ctx.userId, id), []);
+          return {
+            ...toEventDetail(findEventRow(db, ctx.userId, id), []),
+            people: peopleOf(ctx.userId, id),
+          };
         },
       );
     },
@@ -423,6 +534,7 @@ export function createEventsService(core: Core, google: EventsGoogleOptions = {}
         input.scope,
         input.occurrence,
         updatePatch(input),
+        input.personIds,
         false,
       );
     },
@@ -435,6 +547,7 @@ export function createEventsService(core: Core, google: EventsGoogleOptions = {}
         input.scope,
         input.occurrence,
         movePatch(input),
+        undefined,
         true,
       );
     },
@@ -496,6 +609,17 @@ export function createEventsService(core: Core, google: EventsGoogleOptions = {}
         () => {
           const row = findEventRow(db, ctx.userId, id);
           const result = deleteWholeSeries(db, core, ctx, row);
+          const now = ctx.now();
+          db.update(eventPeople)
+            .set(softDelete(now))
+            .where(
+              and(
+                eq(eventPeople.userId, ctx.userId),
+                eq(eventPeople.eventId, id),
+                isNull(eventPeople.deletedAt),
+              ),
+            )
+            .run();
           reminders.clearPendingForItem(ctx, 'event', id);
           enqueue(ctx, id, 'delete');
           return result;
@@ -548,7 +672,10 @@ export function createEventsService(core: Core, google: EventsGoogleOptions = {}
             })
             .run();
           enqueueWrite(ctx, newEventId, null);
-          return toEventDetail(findEventRow(db, ctx.userId, newEventId), []);
+          return {
+            ...toEventDetail(findEventRow(db, ctx.userId, newEventId), []),
+            people: [],
+          };
         },
       );
     },

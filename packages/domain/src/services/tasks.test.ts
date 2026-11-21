@@ -2,10 +2,14 @@ import path from 'node:path';
 import { and, asc, desc, eq, isNull } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  files,
   lifeAreas,
   newId,
   pageContents,
   pages,
+  people,
+  personInteractions,
+  personNameKey,
   projectMilestones,
   projects,
   projectStatuses,
@@ -13,6 +17,7 @@ import {
   tagNameKey,
   tasks,
   taskCompletions,
+  taskPeople,
   users,
 } from '@cupula/db';
 import type { DatabaseHandle } from '@cupula/db';
@@ -928,6 +933,63 @@ function syntheticUser(displayName: string): string {
   return id;
 }
 
+function seedPerson(
+  name: string,
+  options: {
+    readonly nickname?: string;
+    readonly userId?: string;
+    readonly photoFileId?: string;
+  } = {},
+): string {
+  const id = newId();
+  const now = env.clock.now();
+  handle.db
+    .insert(people)
+    .values({
+      id,
+      userId: options.userId ?? ctx.userId,
+      createdAt: now,
+      updatedAt: now,
+      name,
+      nameKey: personNameKey(name),
+      nickname: options.nickname ?? null,
+      photoFileId: options.photoFileId ?? null,
+      revision: 1,
+    })
+    .run();
+  return id;
+}
+
+function seedPhoto(): string {
+  const id = newId();
+  const now = env.clock.now();
+  handle.db
+    .insert(files)
+    .values({
+      id,
+      userId: ctx.userId,
+      createdAt: now,
+      updatedAt: now,
+      storageKey: `files/${id}`,
+      sha256: 'a'.repeat(64),
+      mime: 'image/webp',
+      size: 1_024,
+      originalName: 'foto.webp',
+    })
+    .run();
+  return id;
+}
+
+function liveTaskPeople(taskId: string): string[] {
+  return handle.db
+    .select({ personId: taskPeople.personId })
+    .from(taskPeople)
+    .where(and(eq(taskPeople.taskId, taskId), isNull(taskPeople.deletedAt)))
+    .orderBy(asc(taskPeople.personId))
+    .all()
+    .map((row) => row.personId);
+}
+
 function ctxOf(userId: string): Ctx {
   return {
     userId,
@@ -1184,5 +1246,148 @@ describe('fase 6: blocos de tempo da tarefa', () => {
       items: [expect.objectContaining({ id: block.id })],
       nextCursor: null,
     });
+  });
+});
+
+describe('fase 7: pessoas na tarefa', () => {
+  it('cria a tarefa com pessoas e o detalhe devolve id, nome, apelido e foto (2.8)', () => {
+    const photoFileId = seedPhoto();
+    const helena = seedPerson('Helena Prado', { nickname: 'Hel', photoFileId });
+    const tomas = seedPerson('Tomás');
+
+    const task = service.create(ctx, {
+      title: 'Almoço com as duas',
+      personIds: [tomas, helena],
+    });
+
+    expect(task.people).toEqual([
+      { id: helena, name: 'Helena Prado', nickname: 'Hel', photoFileId },
+      { id: tomas, name: 'Tomás', nickname: null, photoFileId: null },
+    ]);
+    expect(service.get(ctx, task.id).people).toEqual(task.people);
+    expect(liveTaskPeople(task.id)).toEqual([helena, tomas].sort());
+  });
+
+  it('a edição substitui o conjunto e a lista vazia desliga todas (2.8)', () => {
+    const helena = seedPerson('Helena Prado');
+    const tomas = seedPerson('Tomás');
+    const task = service.create(ctx, { title: 'Ligar', personIds: [helena, tomas] });
+
+    const onlyTomas = service.update(ctx, task.id, {
+      baseRevision: task.revision,
+      personIds: [tomas],
+    });
+    expect(onlyTomas.people?.map((person) => person.id)).toEqual([tomas]);
+
+    const cleared = service.update(ctx, task.id, {
+      baseRevision: onlyTomas.revision,
+      personIds: [],
+    });
+    expect(cleared.people).toEqual([]);
+    expect(liveTaskPeople(task.id)).toEqual([]);
+
+    const untouched = service.update(ctx, task.id, {
+      baseRevision: cleared.revision,
+      title: 'Ligar de novo',
+    });
+    expect(untouched.people).toEqual([]);
+  });
+
+  it('recusa acima de 20 pessoas, pessoa inexistente e pessoa de outro dono com 404 (2.8)', () => {
+    const ids = Array.from({ length: LIMITS.taskPeople + 1 }, () => newId());
+    expect(() => service.create(ctx, { title: 'X', personIds: ids })).toThrow(ValidationError);
+    expect(() => service.create(ctx, { title: 'X', personIds: [newId()] })).toThrow(NotFoundError);
+
+    const task = service.create(ctx, { title: 'Y' });
+    expect(() =>
+      service.update(ctx, task.id, { baseRevision: task.revision, personIds: ids }),
+    ).toThrow(ValidationError);
+    expect(() =>
+      service.update(ctx, task.id, { baseRevision: task.revision, personIds: [newId()] }),
+    ).toThrow(NotFoundError);
+
+    const otherUser = syntheticUser('Outra pessoa');
+    const foreign = seedPerson('Alheia', { userId: otherUser });
+    expect(() => service.create(ctx, { title: 'Z', personIds: [foreign] })).toThrow(NotFoundError);
+    expect(() =>
+      service.update(ctx, task.id, { baseRevision: task.revision, personIds: [foreign] }),
+    ).toThrow(NotFoundError);
+
+    const twenty = Array.from({ length: LIMITS.taskPeople }, () => seedPerson('Pessoa'));
+    const full = service.create(ctx, { title: 'Cheia', personIds: twenty });
+    expect(full.people).toHaveLength(LIMITS.taskPeople);
+  });
+
+  it('concluir e reabrir não mexem em contato, interação nem cadência (I4)', () => {
+    const helena = seedPerson('Helena Prado');
+    const task = service.create(ctx, {
+      title: 'Preparar café',
+      dueDate: today,
+      personIds: [helena],
+    });
+
+    const done = service.complete(ctx, task.id, { baseRevision: task.revision });
+    expect(done.task.people?.map((person) => person.id)).toEqual([helena]);
+    expect(handle.db.select().from(personInteractions).all()).toEqual([]);
+    expect(liveTaskPeople(task.id)).toEqual([helena]);
+    expect(entries().filter((entry) => entry.entityType.startsWith('person'))).toEqual([]);
+
+    const reopened = service.reopen(ctx, task.id, { baseRevision: done.task.revision });
+    expect(reopened.people?.map((person) => person.id)).toEqual([helena]);
+    expect(handle.db.select().from(personInteractions).all()).toEqual([]);
+  });
+
+  it('membro da cúpula não lê nem escreve as pessoas da tarefa do dono (2.13)', () => {
+    const cupola = cupolas.create(ctx, { name: 'Casa' });
+    const memberId = syntheticUser('Edna');
+    cupolas.addMember(ctx, cupola.id, memberId, 'editor');
+    const project = seedProject(cupola.id);
+    const helena = seedPerson('Helena Prado');
+    const outra = seedPerson('Outra');
+    const task = service.create(ctx, {
+      title: 'Do projeto',
+      projectId: project,
+      personIds: [helena],
+    });
+    const memberCtx = ctxOf(memberId);
+
+    expect(service.get(memberCtx, task.id).people).toEqual([]);
+    expect(service.list(ctx, LIST).items[0]).not.toHaveProperty('people');
+    expect(() =>
+      service.update(memberCtx, task.id, { baseRevision: 1, personIds: [helena] }),
+    ).toThrow(NotFoundError);
+    expect(() =>
+      service.update(memberCtx, task.id, { baseRevision: 1, personIds: [outra] }),
+    ).toThrow(NotFoundError);
+
+    const renamed = service.update(memberCtx, task.id, { baseRevision: 1, title: 'Renomeada' });
+    expect(renamed.people).toEqual([]);
+    expect(service.get(ctx, task.id).people?.map((person) => person.id)).toEqual([helena]);
+  });
+
+  it('apagar a tarefa desliga os vínculos e o desfazer devolve, inclusive da subtarefa (2.8)', () => {
+    const helena = seedPerson('Helena Prado');
+    const tomas = seedPerson('Tomás');
+    const parent = service.create(ctx, { title: 'Mudança', personIds: [helena] });
+    const child = service.create(ctx, {
+      title: 'Caixas',
+      parentId: parent.id,
+      personIds: [tomas],
+    });
+
+    service.remove(ctx, parent.id);
+    expect(() => service.get(ctx, parent.id)).toThrow(NotFoundError);
+    expect(liveTaskPeople(parent.id)).toEqual([]);
+    expect(liveTaskPeople(child.id)).toEqual([]);
+
+    const removeEntry = entries().find((entry) => entry.entityType === TASK_DELETE_TYPE);
+    if (removeEntry === undefined) {
+      throw new Error('a exclusão deveria estar no histórico');
+    }
+    activity.undo(ctx, removeEntry.id);
+    expect(service.get(ctx, parent.id).people?.map((person) => person.id)).toEqual([helena]);
+    expect(service.get(ctx, child.id).people?.map((person) => person.id)).toEqual([tomas]);
+    expect(liveTaskPeople(parent.id)).toEqual([helena]);
+    expect(liveTaskPeople(child.id)).toEqual([tomas]);
   });
 });
