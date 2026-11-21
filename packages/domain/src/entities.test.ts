@@ -6,8 +6,12 @@ import {
   calendarAccounts,
   calendarMirrorSeries,
   calendarSyncConflicts,
+  circles,
   cupolaMembers,
   cupolas,
+  eventPeople,
+  events,
+  files,
   financeAccounts,
   financeBudgets,
   financeCategories,
@@ -21,18 +25,30 @@ import {
   habits,
   lifeAreas,
   lifeWheelScores,
+  links,
   newId,
   pages,
+  people,
+  personCircles,
+  personDates,
+  personEmails,
+  personImportBatches,
+  personInteractions,
+  personLinks,
+  personPhones,
   projectMemberAreas,
   projectMilestones,
   projects,
   projectStatuses,
   routines,
   routineSteps,
+  taggings,
+  tags,
+  taskPeople,
   tasks,
 } from '@cupula/db';
 import type { CupulaDatabase, JsonObject } from '@cupula/db';
-import { NotFoundError, ValidationError } from './errors.ts';
+import { ConflictError, NotFoundError, ValidationError } from './errors.ts';
 import { createRegistry, projectNoteState } from './entities.ts';
 import type { UndoHandler } from './registry.ts';
 import { cleanup, openVault, rawHandle } from './test-helpers.ts';
@@ -1042,6 +1058,881 @@ describe('registro de entidades da fase 6 (contrato, seção 3.4)', () => {
 
     expect(
       db.select().from(projectMemberAreas).where(eq(projectMemberAreas.id, graph.areaId)).get(),
+    ).toMatchObject({ deletedAt: now });
+
+    handle.close();
+  });
+});
+
+interface PersonGraph {
+  readonly areaId: string;
+  readonly circleId: string;
+  readonly personId: string;
+  readonly notePageId: string;
+  readonly photoFileId: string;
+  readonly emailId: string;
+  readonly phoneId: string;
+  readonly personLinkId: string;
+  readonly dateId: string;
+  readonly personCircleId: string;
+  readonly interactionId: string;
+  readonly eventId: string;
+  readonly eventPersonId: string;
+  readonly taskId: string;
+  readonly taskPersonId: string;
+  readonly mentionLinkId: string;
+  readonly tagId: string;
+  readonly taggingId: string;
+}
+
+function seedPersonGraph(
+  db: CupulaDatabase,
+  options: { userId: string; now: number; calendarId: string },
+): PersonGraph {
+  const { userId, now, calendarId } = options;
+  const graph = {
+    areaId: newId(),
+    circleId: newId(),
+    personId: newId(),
+    notePageId: newId(),
+    photoFileId: newId(),
+    emailId: newId(),
+    phoneId: newId(),
+    personLinkId: newId(),
+    dateId: newId(),
+    personCircleId: newId(),
+    interactionId: newId(),
+    eventId: newId(),
+    eventPersonId: newId(),
+    taskId: newId(),
+    taskPersonId: newId(),
+    mentionLinkId: newId(),
+    tagId: newId(),
+    taggingId: newId(),
+  };
+  const stamps = { userId, createdAt: now, updatedAt: now };
+  db.insert(lifeAreas)
+    .values({ ...stamps, id: graph.areaId, name: 'Casa', position: 0 })
+    .run();
+  db.insert(pages)
+    .values({ ...stamps, id: graph.notePageId, title: 'Helena', titleKey: 'helena' })
+    .run();
+  db.insert(files)
+    .values({
+      ...stamps,
+      id: graph.photoFileId,
+      storageKey: `photos/${graph.photoFileId}`,
+      sha256: 'a'.repeat(64),
+      mime: 'image/webp',
+      size: 1_024,
+      originalName: 'helena.webp',
+    })
+    .run();
+  db.insert(circles)
+    .values({
+      ...stamps,
+      id: graph.circleId,
+      name: 'Família',
+      nameKey: 'familia',
+      palette: 'magenta',
+      position: 0,
+      revision: 1,
+    })
+    .run();
+  db.insert(people)
+    .values({
+      ...stamps,
+      id: graph.personId,
+      name: 'Helena Prado',
+      nameKey: 'helena prado',
+      nickname: 'Hel',
+      photoFileId: graph.photoFileId,
+      company: 'Prado Arquitetura',
+      role: 'Arquiteta',
+      metWhere: 'Festa da Ana',
+      pageId: graph.notePageId,
+      lifeAreaId: graph.areaId,
+      birthMonth: 11,
+      birthDay: 12,
+      birthYear: 1992,
+      revision: 1,
+    })
+    .run();
+  db.insert(personEmails)
+    .values({
+      ...stamps,
+      id: graph.emailId,
+      personId: graph.personId,
+      label: 'Pessoal',
+      address: 'helena@example.com',
+      addressKey: 'helena@example.com',
+      revision: 1,
+    })
+    .run();
+  db.insert(personPhones)
+    .values({
+      ...stamps,
+      id: graph.phoneId,
+      personId: graph.personId,
+      label: 'Celular',
+      number: '(11) 98765-4321',
+      numberKey: '11987654321',
+      revision: 1,
+    })
+    .run();
+  db.insert(personLinks)
+    .values({
+      ...stamps,
+      id: graph.personLinkId,
+      personId: graph.personId,
+      label: 'Instagram',
+      url: 'https://instagram.com/helena',
+      revision: 1,
+    })
+    .run();
+  db.insert(personDates)
+    .values({
+      ...stamps,
+      id: graph.dateId,
+      personId: graph.personId,
+      label: 'Casamento',
+      month: 5,
+      day: 3,
+      year: 2018,
+      yearly: true,
+      revision: 1,
+    })
+    .run();
+  db.insert(personCircles)
+    .values({
+      ...stamps,
+      id: graph.personCircleId,
+      personId: graph.personId,
+      circleId: graph.circleId,
+      revision: 1,
+    })
+    .run();
+  db.insert(personInteractions)
+    .values({
+      ...stamps,
+      id: graph.interactionId,
+      personId: graph.personId,
+      kind: 'call',
+      occurredOn: '2026-11-10',
+      summary: 'Liguei para combinar o almoço',
+      revision: 1,
+    })
+    .run();
+  db.insert(events)
+    .values({
+      ...stamps,
+      id: graph.eventId,
+      calendarId,
+      title: 'Almoço com a Helena',
+      startAt: now - 86_400_000,
+      endAt: now - 82_800_000,
+      timeZone: 'America/Sao_Paulo',
+    })
+    .run();
+  db.insert(eventPeople)
+    .values({
+      ...stamps,
+      id: graph.eventPersonId,
+      eventId: graph.eventId,
+      personId: graph.personId,
+      revision: 1,
+    })
+    .run();
+  db.insert(tasks)
+    .values({ ...stamps, id: graph.taskId, title: 'Ligar para a Helena' })
+    .run();
+  db.insert(taskPeople)
+    .values({
+      ...stamps,
+      id: graph.taskPersonId,
+      taskId: graph.taskId,
+      personId: graph.personId,
+      revision: 1,
+    })
+    .run();
+  db.insert(links)
+    .values({
+      ...stamps,
+      id: graph.mentionLinkId,
+      sourceType: 'page',
+      sourceId: graph.notePageId,
+      targetType: 'person',
+      targetId: graph.personId,
+      targetTitleKey: null,
+      relation: 'mentions',
+      metaJson: { name: 'Helena Prado' },
+    })
+    .run();
+  db.insert(tags)
+    .values({ ...stamps, id: graph.tagId, name: 'Família', nameKey: 'familia' })
+    .run();
+  db.insert(taggings)
+    .values({
+      ...stamps,
+      id: graph.taggingId,
+      tagId: graph.tagId,
+      entityType: 'person',
+      entityId: graph.personId,
+    })
+    .run();
+  return graph;
+}
+
+function softDeletePersonGraph(db: CupulaDatabase, graph: PersonGraph, now: number): void {
+  db.update(people)
+    .set({
+      deletedAt: now,
+      updatedAt: now,
+      pageId: null,
+      photoFileId: null,
+      revision: 2,
+    })
+    .where(eq(people.id, graph.personId))
+    .run();
+  for (const table of [personEmails, personPhones, personLinks, personDates, personCircles]) {
+    db.update(table)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(eq(table.personId, graph.personId))
+      .run();
+  }
+  db.update(personInteractions)
+    .set({ deletedAt: now, updatedAt: now })
+    .where(eq(personInteractions.personId, graph.personId))
+    .run();
+  db.update(eventPeople)
+    .set({ deletedAt: now, updatedAt: now })
+    .where(eq(eventPeople.personId, graph.personId))
+    .run();
+  db.update(taskPeople)
+    .set({ deletedAt: now, updatedAt: now })
+    .where(eq(taskPeople.personId, graph.personId))
+    .run();
+  db.update(links)
+    .set({ deletedAt: now, updatedAt: now })
+    .where(eq(links.id, graph.mentionLinkId))
+    .run();
+  db.update(taggings)
+    .set({ deletedAt: now, updatedAt: now })
+    .where(eq(taggings.id, graph.taggingId))
+    .run();
+  db.update(files)
+    .set({ deletedAt: now, updatedAt: now })
+    .where(eq(files.id, graph.photoFileId))
+    .run();
+}
+
+describe('registro de entidades da fase 7 (contrato, seção 3.4)', () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('pessoa é pesquisável e o documento de busca tem os dígitos do telefone', async () => {
+    const env = await openVault();
+    const handle = await rawHandle(env.dataDir);
+    const now = env.clock.now();
+    const userId = env.grant.userId;
+    const personId = newId();
+    const stamps = { userId, createdAt: now, updatedAt: now };
+    handle.db
+      .insert(people)
+      .values({
+        ...stamps,
+        id: personId,
+        name: 'Helena Prado',
+        nameKey: 'helena prado',
+        nickname: 'Hel',
+        company: 'Prado Arquitetura',
+        role: 'Arquiteta',
+        revision: 1,
+      })
+      .run();
+    handle.db
+      .insert(personEmails)
+      .values({
+        ...stamps,
+        id: newId(),
+        personId,
+        label: 'Pessoal',
+        address: 'Helena@Example.com',
+        addressKey: 'helena@example.com',
+        revision: 1,
+      })
+      .run();
+    handle.db
+      .insert(personPhones)
+      .values({
+        ...stamps,
+        id: newId(),
+        personId,
+        label: 'Celular',
+        number: '(11) 98765-4321',
+        numberKey: '11987654321',
+        revision: 1,
+      })
+      .run();
+    handle.db
+      .insert(personLinks)
+      .values({
+        ...stamps,
+        id: newId(),
+        personId,
+        label: 'Instagram',
+        url: 'https://instagram.com/helena',
+        revision: 1,
+      })
+      .run();
+
+    const registry = createRegistry();
+    expect(registry.searchableTypes()).toContain('person');
+    const doc = registry.get('person').searchDoc;
+    expect(doc).toBeTypeOf('function');
+    if (doc === undefined) {
+      return;
+    }
+    const personRow = handle.db.select().from(people).where(eq(people.id, personId)).get();
+    if (personRow === undefined) {
+      throw new Error('Pessoa de teste ausente.');
+    }
+    expect(doc(personRow, handle.db)).toEqual({
+      title: 'Helena Prado',
+      body: [
+        'Hel',
+        'Prado Arquitetura',
+        'Arquiteta',
+        'Helena@Example.com',
+        'helena@example.com',
+        '(11) 98765-4321',
+        '11987654321',
+        'Instagram',
+      ].join('\n'),
+    });
+
+    handle.close();
+  });
+
+  it('declara os tipos novos sem repetição e com o vínculo da tabela 3.4', async () => {
+    const registry = createRegistry();
+    const expected = [
+      ['person', people, true],
+      ['circle', circles, false],
+      ['person_circle', personCircles, false],
+      ['person_interaction', personInteractions, false],
+      ['person_date', personDates, false],
+      ['person_email', personEmails, false],
+      ['person_phone', personPhones, false],
+      ['person_link', personLinks, false],
+      ['event_person', eventPeople, false],
+      ['task_person', taskPeople, false],
+    ] as const;
+    for (const [type, table, linkable] of expected) {
+      const definition = registry.get(type);
+      expect(definition.table).toBe(table);
+      expect(definition.linkable).toBe(linkable);
+      expect(definition.undoable).toBe(true);
+    }
+    expect(new Set(registry.types()).size).toBe(registry.types().length);
+    expect(registry.searchableTypes()).toContain('person');
+    for (const type of [
+      'circle',
+      'person_circle',
+      'person_interaction',
+      'person_date',
+      'person_email',
+      'person_phone',
+      'person_link',
+      'event_person',
+      'task_person',
+    ]) {
+      expect(registry.get(type).searchDoc).toBeUndefined();
+    }
+    expect(registry.findUndoHandler('person_import_batch')).toBeDefined();
+    expect(() => {
+      registry.register(registry.get('person'));
+    }).toThrow(/registrado duas vezes/);
+
+    const env = await openVault();
+    const handle = await rawHandle(env.dataDir);
+    expect(() => {
+      registry.assertLinkable(handle.db, env.grant.userId, 'person', newId());
+    }).toThrow(NotFoundError);
+    expect(() => {
+      registry.assertLinkable(handle.db, env.grant.userId, 'person_email', newId());
+    }).toThrow(ValidationError);
+    handle.close();
+  });
+
+  it('apagar pessoa tem retrato e restaura filhos, interações, vínculos, menção, foto e nota', async () => {
+    const env = await openVault();
+    const handle = await rawHandle(env.dataDir);
+    const { db } = handle;
+    const now = env.clock.now();
+    const userId = env.grant.userId;
+    const calendar = env.vault.services.calendars.list(env.ctx).items[0];
+    if (calendar === undefined) {
+      throw new Error('Calendário padrão ausente.');
+    }
+    const graph = seedPersonGraph(db, { userId, now, calendarId: calendar.id });
+    const handler = handlerFor('person_delete');
+
+    const before = handler.snapshot(db, userId, graph.personId);
+    expect(before).toMatchObject({
+      person: {
+        name: 'Helena Prado',
+        pageId: graph.notePageId,
+        photoFileId: graph.photoFileId,
+        deletedAt: null,
+      },
+      emails: [{ id: graph.emailId, address: 'helena@example.com' }],
+      phones: [{ id: graph.phoneId, numberKey: '11987654321' }],
+      personLinks: [{ id: graph.personLinkId, label: 'Instagram' }],
+      dates: [{ id: graph.dateId, label: 'Casamento' }],
+      taggings: [{ id: graph.taggingId, tagId: graph.tagId }],
+      circles: [{ id: graph.personCircleId, circleId: graph.circleId }],
+      interactions: [{ id: graph.interactionId, kind: 'call' }],
+      eventPeople: [{ id: graph.eventPersonId, eventId: graph.eventId }],
+      taskPeople: [{ id: graph.taskPersonId, taskId: graph.taskId }],
+      mentions: [{ id: graph.mentionLinkId }],
+      photo: { id: graph.photoFileId, deletedAt: null },
+    });
+
+    softDeletePersonGraph(db, graph, now);
+    const after = handler.snapshot(db, userId, graph.personId);
+    expect(after).not.toEqual(before);
+    const activityId = recordEntry(db, {
+      userId,
+      now,
+      action: 'delete',
+      entityType: 'person_delete',
+      entityId: graph.personId,
+      before,
+      after,
+    });
+    env.vault.services.activity.undo(env.ctx, activityId);
+
+    expect(db.select().from(people).where(eq(people.id, graph.personId)).get()).toMatchObject({
+      deletedAt: null,
+      name: 'Helena Prado',
+      pageId: graph.notePageId,
+      photoFileId: graph.photoFileId,
+    });
+    expect(
+      db.select().from(personEmails).where(eq(personEmails.id, graph.emailId)).get(),
+    ).toMatchObject({ deletedAt: null, address: 'helena@example.com' });
+    expect(
+      db.select().from(personPhones).where(eq(personPhones.id, graph.phoneId)).get(),
+    ).toMatchObject({ deletedAt: null, numberKey: '11987654321' });
+    expect(
+      db.select().from(personLinks).where(eq(personLinks.id, graph.personLinkId)).get(),
+    ).toMatchObject({ deletedAt: null, label: 'Instagram' });
+    expect(
+      db.select().from(personDates).where(eq(personDates.id, graph.dateId)).get(),
+    ).toMatchObject({ deletedAt: null, label: 'Casamento', yearly: true });
+    expect(
+      db.select().from(personCircles).where(eq(personCircles.id, graph.personCircleId)).get(),
+    ).toMatchObject({ deletedAt: null, circleId: graph.circleId });
+    expect(
+      db
+        .select()
+        .from(personInteractions)
+        .where(eq(personInteractions.id, graph.interactionId))
+        .get(),
+    ).toMatchObject({ deletedAt: null, kind: 'call' });
+    expect(
+      db.select().from(eventPeople).where(eq(eventPeople.id, graph.eventPersonId)).get(),
+    ).toMatchObject({ deletedAt: null, eventId: graph.eventId });
+    expect(
+      db.select().from(taskPeople).where(eq(taskPeople.id, graph.taskPersonId)).get(),
+    ).toMatchObject({ deletedAt: null, taskId: graph.taskId });
+    expect(db.select().from(links).where(eq(links.id, graph.mentionLinkId)).get()).toMatchObject({
+      deletedAt: null,
+      relation: 'mentions',
+      targetId: graph.personId,
+    });
+    expect(db.select().from(taggings).where(eq(taggings.id, graph.taggingId)).get()).toMatchObject({
+      deletedAt: null,
+      tagId: graph.tagId,
+    });
+    expect(db.select().from(files).where(eq(files.id, graph.photoFileId)).get()).toMatchObject({
+      deletedAt: null,
+    });
+
+    handle.close();
+  });
+
+  it('`person_import_batch` desfaz o lote, as pessoas e os filhos', async () => {
+    const env = await openVault();
+    const handle = await rawHandle(env.dataDir);
+    const { db } = handle;
+    const now = env.clock.now();
+    const userId = env.grant.userId;
+    const stamps = { userId, createdAt: now, updatedAt: now };
+    const batchId = newId();
+    const firstId = newId();
+    const secondId = newId();
+    const firstEmailId = newId();
+    const secondEmailId = newId();
+    db.insert(personImportBatches)
+      .values({
+        ...stamps,
+        id: batchId,
+        fileName: 'contatos.vcf',
+        contactCount: 2,
+        importedCount: 2,
+        duplicateCount: 0,
+        skippedCount: 0,
+      })
+      .run();
+    db.insert(people)
+      .values([
+        {
+          ...stamps,
+          id: firstId,
+          name: 'Helena Prado',
+          nameKey: 'helena prado',
+          importBatchId: batchId,
+          revision: 1,
+        },
+        {
+          ...stamps,
+          id: secondId,
+          name: 'Tomás Lima',
+          nameKey: 'tomas lima',
+          importBatchId: batchId,
+          revision: 1,
+        },
+      ])
+      .run();
+    db.insert(personEmails)
+      .values([
+        {
+          ...stamps,
+          id: firstEmailId,
+          personId: firstId,
+          label: 'Pessoal',
+          address: 'helena@example.com',
+          addressKey: 'helena@example.com',
+          revision: 1,
+        },
+        {
+          ...stamps,
+          id: secondEmailId,
+          personId: secondId,
+          label: 'Trabalho',
+          address: 'tomas@example.com',
+          addressKey: 'tomas@example.com',
+          revision: 1,
+        },
+      ])
+      .run();
+    const handler = handlerFor('person_import_batch');
+    const before = handler.snapshot(db, userId, batchId);
+    expect(before).toMatchObject({
+      batch: { id: batchId, fileName: 'contatos.vcf', deletedAt: null },
+      people: [{ id: firstId }, { id: secondId }],
+    });
+
+    db.update(people)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(eq(people.importBatchId, batchId))
+      .run();
+    db.update(personEmails)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(and(eq(personEmails.personId, firstId), eq(personEmails.id, firstEmailId)))
+      .run();
+    db.update(personImportBatches)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(eq(personImportBatches.id, batchId))
+      .run();
+    const after = handler.snapshot(db, userId, batchId);
+    const activityId = recordEntry(db, {
+      userId,
+      now,
+      action: 'delete',
+      entityType: 'person_import_batch',
+      entityId: batchId,
+      before,
+      after,
+    });
+    env.vault.services.activity.undo(env.ctx, activityId);
+
+    expect(
+      db.select().from(personImportBatches).where(eq(personImportBatches.id, batchId)).get(),
+    ).toMatchObject({ deletedAt: null, fileName: 'contatos.vcf' });
+    expect(
+      db
+        .select()
+        .from(people)
+        .where(and(eq(people.importBatchId, batchId), isNull(people.deletedAt)))
+        .all(),
+    ).toHaveLength(2);
+    expect(
+      db.select().from(personEmails).where(eq(personEmails.id, firstEmailId)).get(),
+    ).toMatchObject({ deletedAt: null, address: 'helena@example.com' });
+
+    handle.close();
+  });
+
+  it('`person_photo` devolve o arquivo antigo e o vínculo', async () => {
+    const env = await openVault();
+    const handle = await rawHandle(env.dataDir);
+    const { db } = handle;
+    const now = env.clock.now();
+    const userId = env.grant.userId;
+    const calendar = env.vault.services.calendars.list(env.ctx).items[0];
+    if (calendar === undefined) {
+      throw new Error('Calendário padrão ausente.');
+    }
+    const graph = seedPersonGraph(db, { userId, now, calendarId: calendar.id });
+    const newFileId = newId();
+    const handler = handlerFor('person_photo');
+    const before = handler.snapshot(db, userId, graph.personId);
+    expect(before).toMatchObject({
+      person: { photoFileId: graph.photoFileId },
+      photo: { id: graph.photoFileId, deletedAt: null },
+    });
+
+    db.insert(files)
+      .values({
+        userId,
+        createdAt: now,
+        updatedAt: now,
+        id: newFileId,
+        storageKey: `photos/${newFileId}`,
+        sha256: 'b'.repeat(64),
+        mime: 'image/webp',
+        size: 2_048,
+        originalName: 'helena-nova.webp',
+      })
+      .run();
+    db.update(files)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(eq(files.id, graph.photoFileId))
+      .run();
+    db.update(people)
+      .set({ photoFileId: newFileId, revision: 2, updatedAt: now })
+      .where(eq(people.id, graph.personId))
+      .run();
+    const after = handler.snapshot(db, userId, graph.personId);
+    const activityId = recordEntry(db, {
+      userId,
+      now,
+      action: 'update',
+      entityType: 'person_photo',
+      entityId: graph.personId,
+      before,
+      after,
+    });
+    env.vault.services.activity.undo(env.ctx, activityId);
+
+    expect(db.select().from(people).where(eq(people.id, graph.personId)).get()).toMatchObject({
+      photoFileId: graph.photoFileId,
+      revision: 1,
+    });
+    expect(db.select().from(files).where(eq(files.id, graph.photoFileId)).get()).toMatchObject({
+      deletedAt: null,
+    });
+    expect(db.select().from(files).where(eq(files.id, newFileId)).get()).toMatchObject({
+      deletedAt: now,
+    });
+
+    handle.close();
+  });
+
+  it('`circle_delete` devolve as associações sem apagar a pessoa', async () => {
+    const env = await openVault();
+    const handle = await rawHandle(env.dataDir);
+    const { db } = handle;
+    const now = env.clock.now();
+    const userId = env.grant.userId;
+    const calendar = env.vault.services.calendars.list(env.ctx).items[0];
+    if (calendar === undefined) {
+      throw new Error('Calendário padrão ausente.');
+    }
+    const graph = seedPersonGraph(db, { userId, now, calendarId: calendar.id });
+    const handler = handlerFor('circle_delete');
+    const before = handler.snapshot(db, userId, graph.circleId);
+    expect(before).toMatchObject({
+      circle: { id: graph.circleId, name: 'Família', deletedAt: null },
+      associations: [{ id: graph.personCircleId, personId: graph.personId, deletedAt: null }],
+    });
+
+    db.update(personCircles)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(eq(personCircles.circleId, graph.circleId))
+      .run();
+    db.update(circles)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(eq(circles.id, graph.circleId))
+      .run();
+    const after = handler.snapshot(db, userId, graph.circleId);
+    const activityId = recordEntry(db, {
+      userId,
+      now,
+      action: 'delete',
+      entityType: 'circle_delete',
+      entityId: graph.circleId,
+      before,
+      after,
+    });
+    env.vault.services.activity.undo(env.ctx, activityId);
+
+    expect(db.select().from(circles).where(eq(circles.id, graph.circleId)).get()).toMatchObject({
+      deletedAt: null,
+      name: 'Família',
+    });
+    expect(
+      db.select().from(personCircles).where(eq(personCircles.id, graph.personCircleId)).get(),
+    ).toMatchObject({ deletedAt: null, circleId: graph.circleId, personId: graph.personId });
+    expect(db.select().from(people).where(eq(people.id, graph.personId)).get()).toMatchObject({
+      deletedAt: null,
+      name: 'Helena Prado',
+    });
+
+    handle.close();
+  });
+
+  it('`person_link`, `event_person` e `task_person` são desfazíveis pelo registro genérico', async () => {
+    const env = await openVault();
+    const handle = await rawHandle(env.dataDir);
+    const { db } = handle;
+    const now = env.clock.now();
+    const userId = env.grant.userId;
+    const calendar = env.vault.services.calendars.list(env.ctx).items[0];
+    if (calendar === undefined) {
+      throw new Error('Calendário padrão ausente.');
+    }
+    const graph = seedPersonGraph(db, { userId, now, calendarId: calendar.id });
+    const registry = createRegistry();
+    const cases = [
+      ['person_link', personLinks, graph.personLinkId],
+      ['event_person', eventPeople, graph.eventPersonId],
+      ['task_person', taskPeople, graph.taskPersonId],
+    ] as const;
+
+    for (const [type, table, id] of cases) {
+      const definition = registry.get(type);
+      const before = registry.snapshot(db, definition, userId, id);
+      expect(before).toMatchObject({ id, deletedAt: null });
+      db.update(table).set({ deletedAt: now, updatedAt: now }).where(eq(table.id, id)).run();
+      const after = registry.snapshot(db, definition, userId, id);
+      const activityId = recordEntry(db, {
+        userId,
+        now,
+        action: 'delete',
+        entityType: type,
+        entityId: id,
+        before,
+        after,
+      });
+      env.vault.services.activity.undo(env.ctx, activityId);
+      expect(db.select().from(table).where(eq(table.id, id)).get()).toMatchObject({
+        deletedAt: null,
+      });
+    }
+
+    handle.close();
+  });
+
+  it('`taggings` da pessoa é desfazível pelo serviço de tags', async () => {
+    const env = await openVault();
+    const handle = await rawHandle(env.dataDir);
+    const { db } = handle;
+    const now = env.clock.now();
+    const userId = env.grant.userId;
+    const calendar = env.vault.services.calendars.list(env.ctx).items[0];
+    if (calendar === undefined) {
+      throw new Error('Calendário padrão ausente.');
+    }
+    const graph = seedPersonGraph(db, { userId, now, calendarId: calendar.id });
+    const { services } = env.vault;
+
+    services.tags.setTaggings(env.ctx, {
+      entityType: 'person',
+      entityId: graph.personId,
+      tagIds: [],
+    });
+    const entry = services.activity.list(env.ctx, {
+      limit: 20,
+      entityType: 'tagging',
+      entityId: graph.personId,
+    }).items[0];
+    expect(entry).toMatchObject({ undoable: true, action: 'update' });
+    expect(
+      services.tags.listTaggings(env.ctx, { entityType: 'person', entityId: graph.personId })
+        .tagIds,
+    ).toEqual([]);
+
+    if (entry === undefined) {
+      throw new Error('Atividade das tags ausente.');
+    }
+    services.activity.undo(env.ctx, entry.id);
+
+    expect(
+      services.tags.listTaggings(env.ctx, { entityType: 'person', entityId: graph.personId })
+        .tagIds,
+    ).toEqual([graph.tagId]);
+
+    handle.close();
+  });
+
+  it('desfazer pessoa com a nota já ligada a outra pessoa ou a uma cúpula responde 409', async () => {
+    const env = await openVault();
+    const handle = await rawHandle(env.dataDir);
+    const { db } = handle;
+    const now = env.clock.now();
+    const userId = env.grant.userId;
+    const calendar = env.vault.services.calendars.list(env.ctx).items[0];
+    if (calendar === undefined) {
+      throw new Error('Calendário padrão ausente.');
+    }
+    const graph = seedPersonGraph(db, { userId, now, calendarId: calendar.id });
+    const handler = handlerFor('person_delete');
+    const before = handler.snapshot(db, userId, graph.personId);
+    softDeletePersonGraph(db, graph, now);
+    const after = handler.snapshot(db, userId, graph.personId);
+    const activityId = recordEntry(db, {
+      userId,
+      now,
+      action: 'delete',
+      entityType: 'person_delete',
+      entityId: graph.personId,
+      before,
+      after,
+    });
+
+    const cupolaId = newId();
+    db.insert(cupolas)
+      .values({ userId, createdAt: now, updatedAt: now, id: cupolaId, name: 'Casa', revision: 1 })
+      .run();
+    db.update(pages).set({ cupolaId }).where(eq(pages.id, graph.notePageId)).run();
+    expect(() => env.vault.services.activity.undo(env.ctx, activityId)).toThrow(ConflictError);
+
+    db.update(pages).set({ cupolaId: null }).where(eq(pages.id, graph.notePageId)).run();
+    db.insert(people)
+      .values({
+        userId,
+        createdAt: now,
+        updatedAt: now,
+        id: newId(),
+        name: 'Tomás Lima',
+        nameKey: 'tomas lima',
+        pageId: graph.notePageId,
+        revision: 1,
+      })
+      .run();
+    expect(() => env.vault.services.activity.undo(env.ctx, activityId)).toThrow(ConflictError);
+
+    expect(db.select().from(people).where(eq(people.id, graph.personId)).get()).toMatchObject({
+      deletedAt: now,
+      pageId: null,
+    });
+    expect(
+      db.select().from(personEmails).where(eq(personEmails.id, graph.emailId)).get(),
     ).toMatchObject({ deletedAt: now });
 
     handle.close();

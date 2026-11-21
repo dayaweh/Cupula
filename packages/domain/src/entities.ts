@@ -8,8 +8,10 @@ import {
   calendarMirrorSeries,
   calendars,
   calendarSyncConflicts,
+  circles,
   cupolaMembers,
   cupolas,
+  eventPeople,
   events,
   files,
   financeAccounts,
@@ -26,12 +28,21 @@ import {
   lifeAreas,
   lifeWheelScores,
   links,
+  newId,
   noteDbRows,
   noteTemplates,
   notifications,
   pageContents,
   pageVersions,
   pages,
+  people,
+  personCircles,
+  personDates,
+  personEmails,
+  personImportBatches,
+  personInteractions,
+  personLinks,
+  personPhones,
   projectMemberAreas,
   projectMilestones,
   projects,
@@ -40,7 +51,9 @@ import {
   routineChecks,
   routines,
   routineSteps,
+  taggings,
   tags,
+  taskPeople,
   tasks,
 } from '@cupula/db';
 import type { CupulaDatabase, JsonObject } from '@cupula/db';
@@ -387,6 +400,132 @@ export const projectMilestoneEntity: EntityDefinition = {
 export const projectMemberAreaEntity: EntityDefinition = {
   type: 'project_member_area',
   table: projectMemberAreas,
+  linkable: false,
+  undoable: true,
+};
+
+function personSearchDoc(row: JsonObject, db: CupulaDatabase): SearchDoc | null {
+  const personId = row.id;
+  const userId = row.userId;
+  if (typeof personId !== 'string' || typeof userId !== 'string') {
+    return null;
+  }
+  const emails = db
+    .select({ address: personEmails.address, addressKey: personEmails.addressKey })
+    .from(personEmails)
+    .where(
+      and(
+        eq(personEmails.userId, userId),
+        eq(personEmails.personId, personId),
+        isNull(personEmails.deletedAt),
+      ),
+    )
+    .orderBy(asc(personEmails.createdAt), asc(personEmails.id))
+    .all();
+  const phones = db
+    .select({ number: personPhones.number, numberKey: personPhones.numberKey })
+    .from(personPhones)
+    .where(
+      and(
+        eq(personPhones.userId, userId),
+        eq(personPhones.personId, personId),
+        isNull(personPhones.deletedAt),
+      ),
+    )
+    .orderBy(asc(personPhones.createdAt), asc(personPhones.id))
+    .all();
+  const personLinkRows = db
+    .select({ label: personLinks.label })
+    .from(personLinks)
+    .where(
+      and(
+        eq(personLinks.userId, userId),
+        eq(personLinks.personId, personId),
+        isNull(personLinks.deletedAt),
+      ),
+    )
+    .orderBy(asc(personLinks.createdAt), asc(personLinks.id))
+    .all();
+  return {
+    title: text(row.name),
+    body: searchBody([
+      text(row.nickname),
+      text(row.company),
+      text(row.role),
+      ...emails.flatMap((email) => [text(email.address), text(email.addressKey)]),
+      ...phones.flatMap((phone) => [text(phone.number), text(phone.numberKey)]),
+      ...personLinkRows.map((link) => text(link.label)),
+    ]),
+  };
+}
+
+export const personEntity: EntityDefinition = {
+  type: 'person',
+  table: people,
+  linkable: true,
+  undoable: true,
+  searchDoc: personSearchDoc,
+};
+
+export const circleEntity: EntityDefinition = {
+  type: 'circle',
+  table: circles,
+  linkable: false,
+  undoable: true,
+};
+
+export const personCircleEntity: EntityDefinition = {
+  type: 'person_circle',
+  table: personCircles,
+  linkable: false,
+  undoable: true,
+};
+
+export const personInteractionEntity: EntityDefinition = {
+  type: 'person_interaction',
+  table: personInteractions,
+  linkable: false,
+  undoable: true,
+};
+
+export const personDateEntity: EntityDefinition = {
+  type: 'person_date',
+  table: personDates,
+  linkable: false,
+  undoable: true,
+};
+
+export const personEmailEntity: EntityDefinition = {
+  type: 'person_email',
+  table: personEmails,
+  linkable: false,
+  undoable: true,
+};
+
+export const personPhoneEntity: EntityDefinition = {
+  type: 'person_phone',
+  table: personPhones,
+  linkable: false,
+  undoable: true,
+};
+
+export const personLinkEntity: EntityDefinition = {
+  type: 'person_link',
+  table: personLinks,
+  linkable: false,
+  undoable: true,
+};
+
+export const eventPersonEntity: EntityDefinition = {
+  type: 'event_person',
+  table: eventPeople,
+  linkable: false,
+  undoable: true,
+};
+
+export const taskPersonEntity: EntityDefinition = {
+  type: 'task_person',
+  table: taskPeople,
   linkable: false,
   undoable: true,
 };
@@ -746,6 +885,532 @@ export const cupolaDeleteUndo: UndoHandler = {
 
 export const CUPOLA_MEMBER_REMOVE_TYPE = 'cupola_member_remove';
 
+export const PERSON_DELETE_TYPE = 'person_delete';
+export const PERSON_PHOTO_TYPE = 'person_photo';
+export const CIRCLE_DELETE_TYPE = 'circle_delete';
+export const PERSON_IMPORT_BATCH_TYPE = 'person_import_batch';
+export const TAGGING_TYPE = 'tagging';
+
+interface PersonState {
+  readonly person: JsonObject;
+  readonly emails: readonly JsonObject[];
+  readonly phones: readonly JsonObject[];
+  readonly personLinks: readonly JsonObject[];
+  readonly dates: readonly JsonObject[];
+  readonly taggings: readonly JsonObject[];
+  readonly circles: readonly JsonObject[];
+  readonly interactions: readonly JsonObject[];
+  readonly eventPeople: readonly JsonObject[];
+  readonly taskPeople: readonly JsonObject[];
+  readonly mentions: readonly JsonObject[];
+  readonly photo: JsonObject | null;
+}
+
+function liveChildRows(
+  db: CupulaDatabase,
+  table: EntityTable,
+  userId: string,
+  conditions: SQL | undefined,
+): JsonObject[] {
+  return db
+    .select()
+    .from(table)
+    .where(and(eq(table.userId, userId), isNull(table.deletedAt), conditions))
+    .orderBy(asc(table.createdAt), asc(table.id))
+    .all()
+    .map(toJsonObject);
+}
+
+export function personDeleteSnapshot(
+  db: CupulaDatabase,
+  userId: string,
+  personId: string,
+): JsonObject | null {
+  const person = db
+    .select()
+    .from(people)
+    .where(and(eq(people.userId, userId), eq(people.id, personId)))
+    .get();
+  if (person === undefined) {
+    return null;
+  }
+  const photo =
+    person.photoFileId === null
+      ? undefined
+      : db
+          .select()
+          .from(files)
+          .where(and(eq(files.userId, userId), eq(files.id, person.photoFileId)))
+          .get();
+  return {
+    person: toJsonObject(person),
+    emails: liveChildRows(db, personEmails, userId, eq(personEmails.personId, personId)),
+    phones: liveChildRows(db, personPhones, userId, eq(personPhones.personId, personId)),
+    personLinks: liveChildRows(db, personLinks, userId, eq(personLinks.personId, personId)),
+    dates: liveChildRows(db, personDates, userId, eq(personDates.personId, personId)),
+    taggings: liveChildRows(
+      db,
+      taggings,
+      userId,
+      and(eq(taggings.entityType, 'person'), eq(taggings.entityId, personId)),
+    ),
+    circles: liveChildRows(db, personCircles, userId, eq(personCircles.personId, personId)),
+    interactions: liveChildRows(
+      db,
+      personInteractions,
+      userId,
+      eq(personInteractions.personId, personId),
+    ),
+    eventPeople: liveChildRows(db, eventPeople, userId, eq(eventPeople.personId, personId)),
+    taskPeople: liveChildRows(db, taskPeople, userId, eq(taskPeople.personId, personId)),
+    mentions: liveChildRows(
+      db,
+      links,
+      userId,
+      and(
+        eq(links.targetType, 'person'),
+        eq(links.targetId, personId),
+        eq(links.relation, 'mentions'),
+      ),
+    ),
+    photo: photo === undefined ? null : toJsonObject(photo),
+  };
+}
+
+function readPersonState(value: unknown, message: string): PersonState {
+  const snapshot = readObject(value, message);
+  return {
+    person: readObject(snapshot.person, message),
+    emails: readObjects(snapshot.emails, message),
+    phones: readObjects(snapshot.phones, message),
+    personLinks: readObjects(snapshot.personLinks, message),
+    dates: readObjects(snapshot.dates, message),
+    taggings: readObjects(snapshot.taggings, message),
+    circles: readObjects(snapshot.circles, message),
+    interactions: readObjects(snapshot.interactions, message),
+    eventPeople: readObjects(snapshot.eventPeople, message),
+    taskPeople: readObjects(snapshot.taskPeople, message),
+    mentions: readObjects(snapshot.mentions, message),
+    photo: readObjectOrNull(snapshot.photo, message),
+  };
+}
+
+function restorePersonState(
+  db: CupulaDatabase,
+  _userId: string,
+  state: PersonState,
+  now: number,
+): void {
+  if (state.photo !== null) {
+    writeRow(db, files, state.photo, now);
+  }
+  writeRow(db, people, state.person, now);
+  for (const row of state.emails) {
+    writeRow(db, personEmails, row, now);
+  }
+  for (const row of state.phones) {
+    writeRow(db, personPhones, row, now);
+  }
+  for (const row of state.personLinks) {
+    writeRow(db, personLinks, row, now);
+  }
+  for (const row of state.dates) {
+    writeRow(db, personDates, row, now);
+  }
+  for (const row of state.taggings) {
+    writeRow(db, taggings, row, now);
+  }
+  for (const row of state.circles) {
+    writeRow(db, personCircles, row, now);
+  }
+  for (const row of state.interactions) {
+    writeRow(db, personInteractions, row, now);
+  }
+  for (const row of state.eventPeople) {
+    writeRow(db, eventPeople, row, now);
+  }
+  for (const row of state.taskPeople) {
+    writeRow(db, taskPeople, row, now);
+  }
+  for (const row of state.mentions) {
+    writeRow(db, links, row, now);
+  }
+}
+
+function assertPersonDestination(
+  db: CupulaDatabase,
+  userId: string,
+  state: PersonState,
+  message: string,
+): void {
+  const person = state.person;
+  const personId = readRowId(person, message);
+  if (requiredString(person.userId, message) !== userId) {
+    conflict();
+  }
+  const pageId = readNullableString(person.pageId);
+  if (pageId !== null) {
+    const page = db.select().from(pages).where(eq(pages.id, pageId)).get();
+    if (
+      page === undefined ||
+      page.deletedAt !== null ||
+      page.cupolaId !== null ||
+      page.userId !== userId
+    ) {
+      conflict();
+    }
+    const others = db
+      .select({ id: people.id })
+      .from(people)
+      .where(and(eq(people.pageId, pageId), isNull(people.deletedAt)))
+      .all();
+    if (others.some((row) => row.id !== personId)) {
+      conflict();
+    }
+  }
+  const areaId = readNullableString(person.lifeAreaId);
+  if (areaId !== null) {
+    const area = db.select().from(lifeAreas).where(eq(lifeAreas.id, areaId)).get();
+    if (area === undefined || area.userId !== userId) {
+      conflict();
+    }
+  }
+  for (const row of [...state.emails, ...state.phones, ...state.personLinks, ...state.dates]) {
+    if (readNullableString(row.userId) !== userId) {
+      conflict();
+    }
+  }
+  for (const row of state.circles) {
+    if (readNullableString(row.userId) !== userId) {
+      conflict();
+    }
+    const circleId = readNullableString(row.circleId);
+    const circle =
+      circleId === null
+        ? undefined
+        : db.select().from(circles).where(eq(circles.id, circleId)).get();
+    if (circle === undefined || circle.userId !== userId) {
+      conflict();
+    }
+  }
+  for (const row of state.taggings) {
+    if (readNullableString(row.userId) !== userId) {
+      conflict();
+    }
+    const tagId = readNullableString(row.tagId);
+    const tag = tagId === null ? undefined : db.select().from(tags).where(eq(tags.id, tagId)).get();
+    if (tag === undefined || tag.userId !== userId) {
+      conflict();
+    }
+  }
+  for (const row of state.interactions) {
+    if (readNullableString(row.userId) !== userId) {
+      conflict();
+    }
+  }
+  for (const row of [...state.eventPeople, ...state.taskPeople, ...state.mentions]) {
+    if (readNullableString(row.userId) !== userId) {
+      conflict();
+    }
+  }
+  if (state.photo !== null) {
+    if (
+      readNullableString(state.photo.userId) !== userId ||
+      readRowId(state.photo, message) !== readNullableString(person.photoFileId)
+    ) {
+      conflict();
+    }
+  }
+}
+
+export const personDeleteUndo: UndoHandler = {
+  type: PERSON_DELETE_TYPE,
+  snapshot(db, userId, entityId) {
+    return personDeleteSnapshot(db, userId, entityId);
+  },
+  restore(db, userId, _entityId, snapshot, now) {
+    restorePersonState(
+      db,
+      userId,
+      readPersonState(snapshot, 'Retrato da exclusão de pessoa inválido.'),
+      now,
+    );
+  },
+  resync(db, userId, entityId, _snapshot, core) {
+    const row = db.select().from(people).where(eq(people.id, entityId)).get();
+    core.syncSearch(
+      row?.userId ?? userId,
+      'person',
+      entityId,
+      row === undefined ? null : toJsonObject(row),
+    );
+  },
+};
+
+function personPhotoSnapshot(
+  db: CupulaDatabase,
+  userId: string,
+  personId: string,
+): JsonObject | null {
+  const person = db
+    .select()
+    .from(people)
+    .where(and(eq(people.userId, userId), eq(people.id, personId)))
+    .get();
+  if (person === undefined) {
+    return null;
+  }
+  const photo =
+    person.photoFileId === null
+      ? undefined
+      : db
+          .select()
+          .from(files)
+          .where(and(eq(files.userId, userId), eq(files.id, person.photoFileId)))
+          .get();
+  return {
+    person: toJsonObject(person),
+    photo: photo === undefined ? null : toJsonObject(photo),
+  };
+}
+
+export const personPhotoUndo: UndoHandler = {
+  type: PERSON_PHOTO_TYPE,
+  snapshot(db, userId, entityId) {
+    return personPhotoSnapshot(db, userId, entityId);
+  },
+  restore(db, userId, entityId, snapshot, now) {
+    const message = 'Retrato da foto da pessoa inválido.';
+    const state = readObject(snapshot, message);
+    const person = readObject(state.person, message);
+    const photo = readObjectOrNull(state.photo, message);
+    const current = db.select().from(people).where(eq(people.id, entityId)).get();
+    const restoreFileId = readNullableString(person.photoFileId);
+    const currentFileId = current?.photoFileId ?? null;
+    if (currentFileId !== null && currentFileId !== restoreFileId) {
+      const currentFile = db
+        .select()
+        .from(files)
+        .where(and(eq(files.userId, userId), eq(files.id, currentFileId)))
+        .get();
+      if (currentFile !== undefined) {
+        db.update(files)
+          .set({ deletedAt: currentFile.deletedAt ?? now, updatedAt: now })
+          .where(eq(files.id, currentFileId))
+          .run();
+      }
+    }
+    if (photo !== null) {
+      writeRow(db, files, photo, now);
+    }
+    writeRow(db, people, person, now);
+  },
+};
+
+export function circleDeleteSnapshot(
+  db: CupulaDatabase,
+  userId: string,
+  circleId: string,
+): JsonObject | null {
+  const circle = db
+    .select()
+    .from(circles)
+    .where(and(eq(circles.userId, userId), eq(circles.id, circleId)))
+    .get();
+  if (circle === undefined) {
+    return null;
+  }
+  return {
+    circle: toJsonObject(circle),
+    associations: liveChildRows(db, personCircles, userId, eq(personCircles.circleId, circleId)),
+  };
+}
+
+export const circleDeleteUndo: UndoHandler = {
+  type: CIRCLE_DELETE_TYPE,
+  snapshot(db, userId, entityId) {
+    return circleDeleteSnapshot(db, userId, entityId);
+  },
+  restore(db, _userId, _entityId, snapshot, now) {
+    const message = 'Retrato da exclusão de círculo inválido.';
+    const state = readObject(snapshot, message);
+    writeRow(db, circles, readObject(state.circle, message), now);
+    for (const row of readObjects(state.associations, message)) {
+      writeRow(db, personCircles, row, now);
+    }
+  },
+};
+
+interface ImportBatchState {
+  readonly batch: JsonObject;
+  readonly people: readonly { readonly id: string; readonly state: PersonState }[];
+}
+
+function readImportBatchState(snapshot: JsonObject): ImportBatchState {
+  const message = 'Retrato da importação de contatos inválido.';
+  const batch = readObject(snapshot.batch, message);
+  if (!Array.isArray(snapshot.people)) {
+    throw new ValidationError(message);
+  }
+  return {
+    batch,
+    people: snapshot.people.map((item) => {
+      const entry = readObject(item, message);
+      const id = readRowId(entry, message);
+      return { id, state: readPersonState(entry.state, message) };
+    }),
+  };
+}
+
+export function personImportBatchSnapshot(
+  db: CupulaDatabase,
+  userId: string,
+  batchId: string,
+): JsonObject | null {
+  const batch = db
+    .select()
+    .from(personImportBatches)
+    .where(and(eq(personImportBatches.userId, userId), eq(personImportBatches.id, batchId)))
+    .get();
+  if (batch === undefined) {
+    return null;
+  }
+  const rows = db
+    .select({ id: people.id })
+    .from(people)
+    .where(and(eq(people.userId, userId), eq(people.importBatchId, batchId)))
+    .orderBy(asc(people.createdAt), asc(people.id))
+    .all();
+  return {
+    batch: toJsonObject(batch),
+    people: rows.map((row) => ({ id: row.id, state: personDeleteSnapshot(db, userId, row.id) })),
+  };
+}
+
+export const personImportBatchUndo: UndoHandler = {
+  type: PERSON_IMPORT_BATCH_TYPE,
+  snapshot(db, userId, entityId) {
+    return personImportBatchSnapshot(db, userId, entityId);
+  },
+  restore(db, userId, _entityId, snapshot, now) {
+    const state = readImportBatchState(snapshot);
+    writeRow(db, personImportBatches, state.batch, now);
+    for (const item of state.people) {
+      restorePersonState(db, userId, item.state, now);
+    }
+  },
+  resync(db, userId, _entityId, snapshot, core) {
+    const state = readImportBatchState(snapshot);
+    for (const item of state.people) {
+      const row = db.select().from(people).where(eq(people.id, item.id)).get();
+      core.syncSearch(
+        row?.userId ?? userId,
+        'person',
+        item.id,
+        row === undefined ? null : toJsonObject(row),
+      );
+    }
+  },
+};
+
+function taggingSnapshot(db: CupulaDatabase, entityId: string): JsonObject | null {
+  const row = db
+    .select({ entityType: taggings.entityType })
+    .from(taggings)
+    .where(eq(taggings.entityId, entityId))
+    .orderBy(asc(taggings.createdAt), asc(taggings.id))
+    .get();
+  if (row === undefined) {
+    return null;
+  }
+  const live = db
+    .select({ tagId: taggings.tagId })
+    .from(taggings)
+    .where(
+      and(
+        eq(taggings.entityType, row.entityType),
+        eq(taggings.entityId, entityId),
+        isNull(taggings.deletedAt),
+      ),
+    )
+    .orderBy(asc(taggings.tagId))
+    .all();
+  return { entityType: row.entityType, entityId, tagIds: live.map((item) => item.tagId) };
+}
+
+function readTagIds(value: unknown, message: string): string[] {
+  if (!Array.isArray(value)) {
+    throw new ValidationError(message);
+  }
+  return value.map((item: unknown) => {
+    if (typeof item !== 'string') {
+      throw new ValidationError(message);
+    }
+    return item;
+  });
+}
+
+export const taggingUndo: UndoHandler = {
+  type: TAGGING_TYPE,
+  snapshot(db, _userId, entityId) {
+    return taggingSnapshot(db, entityId);
+  },
+  restore(db, userId, entityId, snapshot, now) {
+    const message = 'Retrato das tags inválido.';
+    const entityType = requiredString(snapshot.entityType, message);
+    const tagIds = readTagIds(snapshot.tagIds, message);
+    const wanted = new Set(tagIds);
+    const rows = db
+      .select()
+      .from(taggings)
+      .where(and(eq(taggings.entityType, entityType), eq(taggings.entityId, entityId)))
+      .all();
+    const kept = new Set<string>();
+    for (const tagId of tagIds) {
+      const candidates = rows
+        .filter((row) => row.tagId === tagId)
+        .sort((a, b) => b.createdAt - a.createdAt || b.id.localeCompare(a.id));
+      const keep = candidates[0];
+      if (keep === undefined) {
+        const owner = rows[0]?.userId ?? userId;
+        db.insert(taggings)
+          .values({
+            id: newId(),
+            userId: owner,
+            createdAt: now,
+            updatedAt: now,
+            tagId,
+            entityType,
+            entityId,
+          })
+          .run();
+        continue;
+      }
+      kept.add(keep.id);
+      for (const row of candidates) {
+        const deletedAt = row.id === keep.id ? null : (row.deletedAt ?? now);
+        if (row.deletedAt !== deletedAt) {
+          db.update(taggings)
+            .set({ deletedAt, updatedAt: now })
+            .where(eq(taggings.id, row.id))
+            .run();
+        }
+      }
+    }
+    for (const row of rows) {
+      if (kept.has(row.id) || wanted.has(row.tagId)) {
+        continue;
+      }
+      if (row.deletedAt === null) {
+        db.update(taggings)
+          .set({ deletedAt: now, updatedAt: now })
+          .where(eq(taggings.id, row.id))
+          .run();
+      }
+    }
+  },
+};
+
 export const UNDO_STALE_MESSAGE =
   'Este item foi alterado depois; desfaça primeiro a alteração mais recente.';
 
@@ -957,6 +1622,53 @@ export function assertUndoDestination(
       assertLiveRole(db, userId, cupolaId, 'owner');
       return;
     }
+    case PERSON_DELETE_TYPE: {
+      const message = 'Retrato da exclusão de pessoa inválido.';
+      assertPersonDestination(db, userId, readPersonState(snapshot, message), message);
+      return;
+    }
+    case PERSON_IMPORT_BATCH_TYPE: {
+      const message = 'Retrato da importação de contatos inválido.';
+      const state = readImportBatchState(snapshot);
+      if (requiredString(state.batch.userId, message) !== userId) {
+        conflict();
+      }
+      for (const item of state.people) {
+        assertPersonDestination(db, userId, item.state, message);
+      }
+      return;
+    }
+    case PERSON_PHOTO_TYPE: {
+      const message = 'Retrato da foto da pessoa inválido.';
+      const state = readObject(snapshot, message);
+      const person = readObject(state.person, message);
+      if (requiredString(person.userId, message) !== userId) {
+        conflict();
+      }
+      const photo = readObjectOrNull(state.photo, message);
+      if (photo !== null && requiredString(photo.userId, message) !== userId) {
+        conflict();
+      }
+      return;
+    }
+    case CIRCLE_DELETE_TYPE: {
+      const message = 'Retrato da exclusão de círculo inválido.';
+      const state = readObject(snapshot, message);
+      const circle = readObject(state.circle, message);
+      const circleId = readRowId(circle, message);
+      if (requiredString(circle.userId, message) !== userId) {
+        conflict();
+      }
+      for (const row of readObjects(state.associations, message)) {
+        if (
+          requiredString(row.userId, message) !== userId ||
+          readNullableString(row.circleId) !== circleId
+        ) {
+          conflict();
+        }
+      }
+      return;
+    }
     case 'project': {
       const cupolaId = requiredString(snapshot.cupolaId, 'Retrato do projeto inválido.');
       assertLiveRole(db, userId, cupolaId, 'editor');
@@ -1054,6 +1766,16 @@ export function createRegistry(): EntityRegistry {
   registry.register(projectStatusEntity);
   registry.register(projectMilestoneEntity);
   registry.register(projectMemberAreaEntity);
+  registry.register(personEntity);
+  registry.register(circleEntity);
+  registry.register(personCircleEntity);
+  registry.register(personInteractionEntity);
+  registry.register(personDateEntity);
+  registry.register(personEmailEntity);
+  registry.register(personPhoneEntity);
+  registry.register(personLinkEntity);
+  registry.register(eventPersonEntity);
+  registry.register(taskPersonEntity);
   registry.registerUndoHandler(projectDeleteUndo);
   registry.registerUndoHandler(projectNoteUndo);
   registry.registerUndoHandler(projectAreaUndo);
@@ -1061,5 +1783,10 @@ export function createRegistry(): EntityRegistry {
   registry.registerUndoHandler(projectMilestoneDeleteUndo);
   registry.registerUndoHandler(cupolaDeleteUndo);
   registry.registerUndoHandler(lifeAreaOrderUndo);
+  registry.registerUndoHandler(personDeleteUndo);
+  registry.registerUndoHandler(personImportBatchUndo);
+  registry.registerUndoHandler(personPhotoUndo);
+  registry.registerUndoHandler(circleDeleteUndo);
+  registry.registerUndoHandler(taggingUndo);
   return registry;
 }
