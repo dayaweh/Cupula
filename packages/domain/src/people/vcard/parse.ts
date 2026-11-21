@@ -122,6 +122,7 @@ const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
 const CONTROL_TEST = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
 const EMAIL_PATTERN = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
 const PROPERTY_NAME = /^[A-Za-z0-9-]+$/;
+const PHOTO_PROPERTY_START = /^(?:[A-Za-z0-9-]+\.)?PHOTO[;:]/i;
 const SINGULAR = new Map([
   ['FN', 'FN'],
   ['N', 'N'],
@@ -137,6 +138,7 @@ const SINGULAR = new Map([
 interface PhysicalLine {
   readonly text: string;
   readonly line: number;
+  readonly photo: boolean;
 }
 
 interface RawProperty {
@@ -162,16 +164,21 @@ function splitLines(text: string, maxLineLength: number): PhysicalLine[] {
     const previous = lines[lines.length - 1];
     if ((value.startsWith(' ') || value.startsWith('\t')) && previous !== undefined) {
       const merged = previous.text + value.slice(1);
-      if (merged.length > maxLineLength) {
+      if (!previous.photo && merged.length > maxLineLength) {
         throw new VCardFileError('line_too_long', 'O arquivo tem uma linha longa demais.');
       }
-      lines[lines.length - 1] = { text: merged, line: previous.line };
+      lines[lines.length - 1] = {
+        text: merged,
+        line: previous.line,
+        photo: previous.photo,
+      };
       return;
     }
-    if (value.length > maxLineLength) {
+    const photo = PHOTO_PROPERTY_START.test(value);
+    if (!photo && value.length > maxLineLength) {
       throw new VCardFileError('line_too_long', 'O arquivo tem uma linha longa demais.');
     }
-    lines.push({ text: value, line: index + 1 });
+    lines.push({ text: value, line: index + 1, photo });
   });
   return lines;
 }
@@ -407,6 +414,13 @@ function decodeBase64(payload: string): Buffer | null {
   return Buffer.from(compact, 'base64');
 }
 
+const BASE64_OVERHEAD = 4 / 3;
+const PHOTO_ENCODED_SLACK = 1024 * 1024;
+
+function maxEncodedPhotoLength(maxPhotoBytes: number): number {
+  return Math.ceil(maxPhotoBytes * BASE64_OVERHEAD) + PHOTO_ENCODED_SLACK;
+}
+
 function applyPhoto(state: CardState, property: RawProperty, limits: Required<VCardLimits>): void {
   const value = property.value.trim();
   let payload: string | null = null;
@@ -438,6 +452,12 @@ function applyPhoto(state: CardState, property: RawProperty, limits: Required<VC
     payload = value;
   }
 
+  if (payload.length > maxEncodedPhotoLength(limits.maxPhotoBytes)) {
+    state.photoState = 'ignored';
+    state.photoReason = 'too_large';
+    return;
+  }
+
   const bytes = decodeBase64(payload);
   if (bytes === null) {
     state.photoState = 'ignored';
@@ -448,7 +468,6 @@ function applyPhoto(state: CardState, property: RawProperty, limits: Required<VC
   if (bytes.length > limits.maxPhotoBytes) {
     state.photoState = 'ignored';
     state.photoReason = 'too_large';
-    state.errors.add('invalid_photo');
     return;
   }
   if (hasActiveMarkup(bytes)) {

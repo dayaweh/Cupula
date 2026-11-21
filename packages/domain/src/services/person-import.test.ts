@@ -591,6 +591,31 @@ describe('foto do vCard', () => {
     expect(peopleRows()).toHaveLength(0);
     expect(batchRows()).toHaveLength(0);
   });
+
+  it('aceita foto de ~1 MiB e ignora só a foto acima de 5 MiB, sem recusar o cartão', async () => {
+    const base = png(64, 64);
+    const oneMiB = Buffer.concat([base, Buffer.alloc(1024 * 1024 - base.length)]);
+    const kept = preview(
+      fileOf(card(['FN:Um MiB', `PHOTO;ENCODING=b:${oneMiB.toString('base64')}`])),
+    );
+    expect(rowOf(kept, 1)).toMatchObject({ photo: 'kept', photoReason: null, error: null });
+
+    const huge = Buffer.concat([base, Buffer.alloc(5 * 1024 * 1024 + 1 - base.length)]);
+    const ignored = preview(
+      fileOf(card(['FN:Acima do Teto', `PHOTO;ENCODING=b:${huge.toString('base64')}`])),
+    );
+    expect(rowOf(ignored, 1)).toMatchObject({
+      photo: 'ignored',
+      photoReason: 'too_large',
+      error: null,
+      include: true,
+    });
+    expect(ignored.ignoredPhotoCount).toBe(1);
+
+    const batch = await commit(ignored);
+    expect(batch.importedCount).toBe(1);
+    expect(peopleRows()[0]?.photoFileId ?? null).toBeNull();
+  });
 });
 
 describe('desfazer o lote', () => {

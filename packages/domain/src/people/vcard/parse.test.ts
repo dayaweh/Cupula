@@ -348,7 +348,27 @@ describe('vCard: foto', () => {
         maxPhotoBytes: 10,
       },
     ).cards[0];
-    expect(result?.error).toBe('invalid_photo');
+    expect(result?.error).toBeNull();
+    expect(result?.photoState).toBe('ignored');
+    expect(result?.photoReason).toBe('too_large');
+  });
+
+  it('aceita foto de ~1 MiB acima do teto de linha e mantém', () => {
+    const base = png(100, 100);
+    const bytes = Buffer.concat([base, Buffer.alloc(1024 * 1024 - base.length)]);
+    const result = photoOf([`PHOTO;ENCODING=b:${bytes.toString('base64')}`]);
+    expect(result?.error).toBeNull();
+    expect(result?.photoState).toBe('kept');
+    expect(result?.photo?.bytes.byteLength).toBe(bytes.length);
+  });
+
+  it('ignora foto acima de 5 MiB com motivo, sem recusar o cartão', () => {
+    const base = png(100, 100);
+    const bytes = Buffer.concat([base, Buffer.alloc(5 * 1024 * 1024 + 1 - base.length)]);
+    const result = photoOf([`PHOTO;ENCODING=b:${bytes.toString('base64')}`]);
+    expect(result?.error).toBeNull();
+    expect(result?.name).toBe('Helena');
+    expect(result?.photoState).toBe('ignored');
     expect(result?.photoReason).toBe('too_large');
   });
 
