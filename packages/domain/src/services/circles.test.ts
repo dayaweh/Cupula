@@ -49,6 +49,9 @@ beforeEach(async () => {
     people: createPeopleService(core),
     activity: createActivityService(core),
   };
+  for (const circle of fixture.circles.list(fixture.ctx).items) {
+    fixture.circles.remove(fixture.ctx, circle.id);
+  }
 });
 
 afterEach(() => {

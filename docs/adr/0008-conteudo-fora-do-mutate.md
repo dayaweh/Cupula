@@ -16,6 +16,8 @@ Na fase 0, toda escrita de dado do usuário passa por `Core.mutate`: a mudança 
 
 **Acréscimo da fase 5 (Finanças).** Três caminhos novos entraram na lista de exceções, cada um com motivo próprio: `services/finance-transactions.ts` (o lote interno `createMany`, usado pela materialização de recorrências, grava a linha do lançamento, a atividade e o documento de busca juntos, com o teto da soma conferido no fim), `services/finance-import.ts` (o `commit` do extrato grava o lote e os lançamentos importados numa transação só, com **uma** entrada de atividade para o lote e o retrato de todas as linhas) e `services/finance-categories.ts` (a semeadura preguiçosa das categorias padrão, estado de partida do cofre na primeira leitura, sem histórico por desenho). Nos dois primeiros a transação é do lote, e o desfazer continua sendo o do `mutate` que registra a atividade; nenhum deles abre um caminho de escrita paralelo.
 
+**Acréscimo da fase 7 (Pessoas).** `services/person-import.ts` entra pela mesma razão do import de extrato: o `commit` do vCard grava o lote, as pessoas importadas, os filhos e a foto numa transação só, com **uma** entrada de atividade para o lote e o retrato de todas as linhas.
+
 ## Regra que impede a exceção de se espalhar
 
 `packages/domain/src/transaction-guard.test.ts` lista os únicos arquivos que podem chamar `transaction(...)` direto. Um arquivo novo nessa lista precisa de justificativa aqui ou num ADR próprio.

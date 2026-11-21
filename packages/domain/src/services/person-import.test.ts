@@ -2,7 +2,6 @@ import path from 'node:path';
 import { and, eq, isNull } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
-  circles,
   emailKey,
   lifeAreas,
   newId,
@@ -784,21 +783,13 @@ describe('exportação', () => {
       throw new Error('faltou a Helena');
     }
     const now = env.clock.now();
-    const circleId = newId();
-    handle.db
-      .insert(circles)
-      .values({
-        id: circleId,
-        userId: ctx.userId,
-        createdAt: now,
-        updatedAt: now,
-        name: 'Família',
-        nameKey: personNameKey('Família'),
-        palette: 'magenta',
-        position: 0,
-        revision: 1,
-      })
-      .run();
+    const family = env.vault.services.circles
+      .list(ctx)
+      .items.find((circle) => circle.name === 'Família');
+    if (family === undefined) {
+      throw new Error('faltou o círculo Família');
+    }
+    const circleId = family.id;
     handle.db
       .insert(personCircles)
       .values({

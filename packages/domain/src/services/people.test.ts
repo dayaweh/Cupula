@@ -1067,8 +1067,12 @@ describe('pessoa: impacto, vínculos e exclusão', () => {
 
 describe('pessoa: lista, busca e cursor', () => {
   it('filtra por círculo, tag e área', () => {
-    const first = fixture.circles.create(fixture.ctx, { name: 'Família', palette: 'magenta' });
-    const second = fixture.circles.create(fixture.ctx, { name: 'Amigos', palette: 'teal' });
+    const seeded = fixture.circles.list(fixture.ctx).items;
+    const first = seeded.find((circle) => circle.name === 'Família');
+    const second = seeded.find((circle) => circle.name === 'Amigos');
+    if (first === undefined || second === undefined) {
+      throw new Error('faltaram os círculos padrão');
+    }
     const tag = fixture.tags.create(fixture.ctx, { name: 'Vizinha' });
     const area = fixture.areas.create(fixture.ctx, { name: 'Casa' });
 

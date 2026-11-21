@@ -1132,8 +1132,8 @@ function seedPersonGraph(
     .values({
       ...stamps,
       id: graph.circleId,
-      name: 'Família',
-      nameKey: 'familia',
+      name: 'Vizinhança',
+      nameKey: 'vizinhanca',
       palette: 'magenta',
       position: 0,
       revision: 1,
@@ -1757,7 +1757,7 @@ describe('registro de entidades da fase 7 (contrato, seção 3.4)', () => {
     const handler = handlerFor('circle_delete');
     const before = handler.snapshot(db, userId, graph.circleId);
     expect(before).toMatchObject({
-      circle: { id: graph.circleId, name: 'Família', deletedAt: null },
+      circle: { id: graph.circleId, name: 'Vizinhança', deletedAt: null },
       associations: [{ id: graph.personCircleId, personId: graph.personId, deletedAt: null }],
     });
 
@@ -1783,7 +1783,7 @@ describe('registro de entidades da fase 7 (contrato, seção 3.4)', () => {
 
     expect(db.select().from(circles).where(eq(circles.id, graph.circleId)).get()).toMatchObject({
       deletedAt: null,
-      name: 'Família',
+      name: 'Vizinhança',
     });
     expect(
       db.select().from(personCircles).where(eq(personCircles.id, graph.personCircleId)).get(),
