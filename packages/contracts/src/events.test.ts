@@ -14,6 +14,7 @@ import {
   eventUpdateInputSchema,
   eventWriteResultSchema,
   isValidRrule,
+  LIMITS,
   rruleInputSchema,
   safeEventLink,
   timeZoneSchema,
@@ -408,5 +409,70 @@ describe('eventos — escrita com escopo e revisão (2.8 e 2.10)', () => {
     expect(eventUpdateInputSchema.safeParse({ baseRevision: 1, taskId: OTHER_ID }).success).toBe(
       false,
     );
+  });
+});
+
+describe('evento com pessoas (2.8)', () => {
+  const person = { id: OTHER_ID, name: 'Helena Prado', nickname: 'Hel', photoFileId: ID };
+
+  it('criação e edição aceitam até 50 pessoas', () => {
+    expect(eventCreateInputSchema.safeParse({ ...createInput, personIds: [ID] }).success).toBe(
+      true,
+    );
+    expect(
+      eventCreateInputSchema.safeParse({
+        ...createInput,
+        personIds: Array.from({ length: LIMITS.eventPeople }, () => ID),
+      }).success,
+    ).toBe(true);
+    expect(
+      eventCreateInputSchema.safeParse({
+        ...createInput,
+        personIds: Array.from({ length: LIMITS.eventPeople + 1 }, () => ID),
+      }).success,
+    ).toBe(false);
+    expect(eventUpdateInputSchema.safeParse({ baseRevision: 1, personIds: [] }).success).toBe(true);
+    expect(
+      eventUpdateInputSchema.safeParse({
+        baseRevision: 1,
+        personIds: Array.from({ length: LIMITS.eventPeople + 1 }, () => ID),
+      }).success,
+    ).toBe(false);
+    expect(
+      eventCreateInputSchema.safeParse({ ...createInput, personIds: ['helena'] }).success,
+    ).toBe(false);
+  });
+
+  it('o detalhe devolve as pessoas e nunca como convidados no Google', () => {
+    const detail = {
+      ...createInput,
+      id: OTHER_ID,
+      status: 'confirmed',
+      revision: 1,
+      origin: 'local',
+      pageId: null,
+      startDate: null,
+      endDate: null,
+      rrule: null,
+      createdAt: 1,
+      updatedAt: 1,
+      description: null,
+      location: null,
+      linkUrl: null,
+      travelMinutes: null,
+      reminderMinutes: null,
+      exceptions: [],
+    };
+    expect(eventDetailSchema.safeParse({ ...detail, people: [person] }).success).toBe(true);
+    expect(eventDetailSchema.safeParse({ ...detail, people: [] }).success).toBe(true);
+    expect(
+      eventDetailSchema.safeParse({ ...detail, people: [{ id: OTHER_ID, name: 'Helena' }] })
+        .success,
+    ).toBe(false);
+    const withAttendees = eventDetailSchema.parse({
+      ...detail,
+      attendees: [{ email: 'helena@exemplo.com' }],
+    });
+    expect(withAttendees).not.toHaveProperty('attendees');
   });
 });

@@ -25,6 +25,9 @@ export const REMINDER_SOURCES = [
   'habit',
   'finance',
   'project',
+  'person_birthday',
+  'person_date',
+  'person_cadence',
 ] as const;
 export const reminderSourceSchema = z.enum(REMINDER_SOURCES);
 export type ReminderSource = z.infer<typeof reminderSourceSchema>;

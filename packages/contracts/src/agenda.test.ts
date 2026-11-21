@@ -31,6 +31,7 @@ describe('feed da agenda — listas fechadas', () => {
       'habits',
       'finance',
       'projects',
+      'people',
     ]);
     expect(AGENDA_ICONS).toEqual([
       'calendar-days',
@@ -39,6 +40,7 @@ describe('feed da agenda — listas fechadas', () => {
       'alarm-clock',
       'wallet',
       'folder-kanban',
+      'users-round',
     ]);
     expect(AGENDA_KINDS).toEqual([
       'event',
@@ -48,6 +50,7 @@ describe('feed da agenda — listas fechadas', () => {
       'habit',
       'bill',
       'project',
+      'person',
     ]);
     expect(AGENDA_LIMITS).toMatchObject({
       windowDays: 62,
@@ -309,6 +312,80 @@ describe('fontes do feed (5.1)', () => {
     ).toBe(true);
     expect(
       agendaFeedQuerySchema.safeParse({ from: FROM, to: TO, sources: 'projects' }).success,
+    ).toBe(true);
+  });
+});
+
+describe('marcador de pessoa (fase 7, 2.5)', () => {
+  const birthday = {
+    kind: 'person',
+    id: ID,
+    occurrenceAt: FROM,
+    title: 'Helena Prado · 34 anos',
+    start: FROM,
+    end: FROM,
+    allDay: true,
+    timeZone: 'America/Sao_Paulo',
+    palette: 'magenta',
+    icon: 'users-round',
+    sourceId: null,
+    navigable: true,
+    meta: { personId: ID, personName: 'Helena Prado', personItem: 'birthday', age: 34 },
+  };
+
+  it('o aniversário é dia inteiro, magenta e com a pessoa no meta', () => {
+    expect(agendaOccurrenceSchema.safeParse(birthday).success).toBe(true);
+    expect(
+      agendaOccurrenceSchema.safeParse({
+        ...birthday,
+        title: 'Helena Prado · Casamento',
+        meta: {
+          personId: ID,
+          personName: 'Helena Prado',
+          personItem: 'date',
+          dateId: OTHER_ID,
+          label: 'Casamento',
+        },
+      }).success,
+    ).toBe(true);
+    expect(
+      agendaOccurrenceSchema.safeParse({
+        ...birthday,
+        meta: { personId: ID, personName: 'Helena Prado', personItem: 'anniversary' },
+      }).success,
+    ).toBe(false);
+    expect(
+      agendaOccurrenceSchema.safeParse({
+        ...birthday,
+        meta: { personId: ID, personName: 'Helena Prado', personItem: 'birthday', age: -1 },
+      }).success,
+    ).toBe(false);
+    expect(agendaOccurrenceSchema.safeParse({ ...birthday, palette: 'teal' }).success).toBe(true);
+    expect(agendaOccurrenceSchema.safeParse({ ...birthday, icon: 'calendar-days' }).success).toBe(
+      true,
+    );
+  });
+
+  it('a fonte people entra na query e na lista de fontes', () => {
+    expect(agendaFeedQuerySchema.safeParse({ from: FROM, to: TO, sources: 'people' }).success).toBe(
+      true,
+    );
+    expect(
+      agendaFeedQueryInputSchema.safeParse({
+        from: String(FROM),
+        to: String(TO),
+        sources: 'events,people',
+      }).success,
+    ).toBe(true);
+    const source = { id: 'people', label: 'Pessoas', icon: 'users-round', palettes: ['magenta'] };
+    expect(agendaSourceSchema.safeParse(source).success).toBe(true);
+    expect(
+      agendaSourceListSchema.safeParse({
+        items: [
+          { id: 'events', label: 'Eventos', icon: 'calendar-days', palettes: ['blue'] },
+          { id: 'people', label: 'Pessoas', icon: 'users-round', palettes: ['magenta'] },
+        ],
+      }).success,
     ).toBe(true);
   });
 });

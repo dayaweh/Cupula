@@ -7,6 +7,7 @@ import {
   LIMITS,
   pageLimitSchema,
   pageSchema,
+  personRefSchema,
   singleLineText,
   timestampSchema,
 } from './common.ts';
@@ -105,6 +106,7 @@ export const taskDetailSchema = taskSummarySchema.extend({
   reminderOffsetMinutes: reminderOffsetSchema.nullable(),
   tagIds: z.array(idSchema).max(LIMITS.tagIdsPerEntity),
   subtasks: z.array(taskSummarySchema).max(LIMITS.subtasksPerTask),
+  people: z.array(personRefSchema).max(LIMITS.taskPeople).optional(),
 });
 export type TaskDetail = z.infer<typeof taskDetailSchema>;
 
@@ -139,6 +141,7 @@ export const taskCreateInputSchema = z
     projectId: idSchema.nullable().optional(),
     milestoneId: idSchema.nullable().optional(),
     tagIds: z.array(idSchema).max(LIMITS.tagIdsPerEntity).optional(),
+    personIds: z.array(idSchema).max(LIMITS.taskPeople).optional(),
   })
   .superRefine((value, ctx) => {
     for (const message of dueIssues(value)) {
@@ -168,6 +171,7 @@ export const taskUpdateInputSchema = z
     projectId: idSchema.nullable().optional(),
     milestoneId: idSchema.nullable().optional(),
     tagIds: z.array(idSchema).max(LIMITS.tagIdsPerEntity).optional(),
+    personIds: z.array(idSchema).max(LIMITS.taskPeople).optional(),
   })
   .superRefine((value, ctx) => {
     const fields: Record<string, unknown> = { ...value };

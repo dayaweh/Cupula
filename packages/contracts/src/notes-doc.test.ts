@@ -33,6 +33,7 @@ import type {
   ListItemNode,
   OrderedListNode,
   ParagraphNode,
+  PersonMentionNode,
   TableCellNode,
   TableHeaderNode,
   TableNode,
@@ -68,6 +69,10 @@ function wikilink(target: string, pageId?: string): WikilinkNode {
     type: 'wikilink',
     attrs: pageId === undefined ? { target } : { target, pageId },
   };
+}
+
+function personMention(personId: string, name: string): PersonMentionNode {
+  return { type: 'personMention', attrs: { personId, name } };
 }
 
 function paragraph(content: readonly EditorInlineNode[] = []): ParagraphNode {
@@ -239,6 +244,7 @@ const fullDoc: EditorDoc = doc([
     hardBreak(),
     text('depois', [link('https://exemplo.com', 'Exemplo')]),
   ]),
+  paragraph([text('Almocei com '), personMention(uid(), 'Helena Prado')]),
   paragraph([
     text('todas as marcas', [
       BOLD,
@@ -258,7 +264,13 @@ function collectTypes(node: EditorDoc | EditorBlock | EditorInlineNode, found: S
     for (const child of node.content) collectTypes(child, found);
     return;
   }
-  if (node.type === 'text' || node.type === 'hardBreak' || node.type === 'wikilink') return;
+  if (
+    node.type === 'text' ||
+    node.type === 'hardBreak' ||
+    node.type === 'wikilink' ||
+    node.type === 'personMention'
+  )
+    return;
   if (!('content' in node)) return;
   for (const child of node.content ?? []) collectTypes(child, found);
 }
@@ -325,6 +337,7 @@ describe('vocabulário do documento', () => {
       'fileBlock',
       'databaseBlock',
       'wikilink',
+      'personMention',
       'text',
       'hardBreak',
     ]);
@@ -934,5 +947,77 @@ describe('modelos embutidos (seção 2.12)', () => {
     const first = docToMarkdown(value, { title: ref });
     expect(first).toBe(docToMarkdown(value, { title: ref }));
     expect(first.length).toBeGreaterThan(0);
+  });
+});
+
+describe('menção de pessoa no documento (2.7)', () => {
+  function mentionDoc(attrs: Record<string, unknown>): unknown {
+    return {
+      type: 'doc',
+      attrs: { version: 1 },
+      content: [
+        {
+          type: 'paragraph',
+          attrs: { blockId: uid() },
+          content: [{ type: 'personMention', attrs }],
+        },
+      ],
+    };
+  }
+
+  it('aceita personId e nome no meio do texto', () => {
+    expect(
+      editorDocSchema.safeParse(
+        doc([paragraph([text('Almocei com '), personMention(uid(), 'Helena Prado'), text('.')])]),
+      ).success,
+    ).toBe(true);
+  });
+
+  it('recusa atributo de mais e personId que não é UUID', () => {
+    expect(
+      editorDocSchema.safeParse(
+        mentionDoc({ personId: uid(), name: 'Helena Prado', href: 'javascript:alert(1)' }),
+      ).success,
+    ).toBe(false);
+    expect(
+      editorDocSchema.safeParse(mentionDoc({ personId: 'helena', name: 'Helena' })).success,
+    ).toBe(false);
+    expect(editorDocSchema.safeParse(mentionDoc({ name: 'Helena' })).success).toBe(false);
+    expect(editorDocSchema.safeParse(mentionDoc({ personId: uid() })).success).toBe(false);
+  });
+
+  it('o nome é uma linha de 1 a 120, sem controle', () => {
+    expect(editorDocSchema.safeParse(mentionDoc({ personId: uid(), name: 'H' })).success).toBe(
+      true,
+    );
+    expect(
+      editorDocSchema.safeParse(mentionDoc({ personId: uid(), name: 'a'.repeat(120) })).success,
+    ).toBe(true);
+    expect(
+      editorDocSchema.safeParse(mentionDoc({ personId: uid(), name: 'a'.repeat(121) })).success,
+    ).toBe(false);
+    expect(editorDocSchema.safeParse(mentionDoc({ personId: uid(), name: '' })).success).toBe(
+      false,
+    );
+    expect(editorDocSchema.safeParse(mentionDoc({ personId: uid(), name: '  ' })).success).toBe(
+      false,
+    );
+    expect(
+      editorDocSchema.safeParse(mentionDoc({ personId: uid(), name: 'Helena\nPrado' })).success,
+    ).toBe(false);
+    expect(
+      editorDocSchema.safeParse(mentionDoc({ personId: uid(), name: 'Helena\u0000Prado' })).success,
+    ).toBe(false);
+  });
+
+  it('o texto puro e o Markdown usam o nome da menção', () => {
+    const value = doc([
+      paragraph([text('Almocei com '), personMention(uid(), 'Helena Prado'), text('.')]),
+    ]);
+    expect(docToPlainText(value)).toBe('Almocei com Helena Prado.');
+    expect(docToMarkdown(value)).toContain('@Helena Prado');
+    expect(docToMarkdown(doc([paragraph([personMention(uid(), 'Helena *Prado*')])]))).toContain(
+      '@Helena \\*Prado\\*',
+    );
   });
 });

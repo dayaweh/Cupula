@@ -29,3 +29,6 @@ export * from './agenda.ts';
 export * from './google.ts';
 export * from './cupolas.ts';
 export * from './projects.ts';
+export * from './people.ts';
+export * from './circles.ts';
+export * from './people-import.ts';

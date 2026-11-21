@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  LIMITS,
   TASK_PRIORITIES,
   TASK_STATUSES,
   TASK_VIEWS,
@@ -283,6 +284,51 @@ describe('tarefas — respostas', () => {
         today: Array.from({ length: 51 }, () => summary),
         overdue: [],
       }).success,
+    ).toBe(false);
+  });
+});
+
+describe('tarefa com pessoas (2.8)', () => {
+  const person = { id: OTHER_ID, name: 'Helena Prado', nickname: 'Hel', photoFileId: null };
+
+  it('criação e edição aceitam até 20 pessoas', () => {
+    expect(taskCreateInputSchema.safeParse({ title: 'Ligar', personIds: [ID] }).success).toBe(true);
+    expect(
+      taskCreateInputSchema.safeParse({
+        title: 'Ligar',
+        personIds: Array.from({ length: LIMITS.taskPeople }, () => ID),
+      }).success,
+    ).toBe(true);
+    expect(
+      taskCreateInputSchema.safeParse({
+        title: 'Ligar',
+        personIds: Array.from({ length: LIMITS.taskPeople + 1 }, () => ID),
+      }).success,
+    ).toBe(false);
+    expect(taskUpdateInputSchema.safeParse({ baseRevision: 1, personIds: [] }).success).toBe(true);
+    expect(
+      taskUpdateInputSchema.safeParse({
+        baseRevision: 1,
+        personIds: Array.from({ length: LIMITS.taskPeople + 1 }, () => ID),
+      }).success,
+    ).toBe(false);
+    expect(taskCreateInputSchema.safeParse({ title: 'Ligar', personIds: ['helena'] }).success).toBe(
+      false,
+    );
+  });
+
+  it('o detalhe devolve as pessoas com nome, apelido e foto', () => {
+    const detail = {
+      ...summary,
+      notes: null,
+      reminderOffsetMinutes: null,
+      tagIds: [],
+      subtasks: [],
+    };
+    expect(taskDetailSchema.safeParse({ ...detail, people: [person] }).success).toBe(true);
+    expect(taskDetailSchema.safeParse({ ...detail, people: [] }).success).toBe(true);
+    expect(
+      taskDetailSchema.safeParse({ ...detail, people: [{ id: OTHER_ID, name: 'Helena' }] }).success,
     ).toBe(false);
   });
 });

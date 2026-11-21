@@ -77,6 +77,16 @@ export const ACTIVITY_ENTITY_TYPES = [
   'project_area',
   'cupola_delete',
   'cupola_member_remove',
+  'person_delete',
+  'person_circles',
+  'person_contact',
+  'person_cadence',
+  'person_interaction_delete',
+  'person_date_delete',
+  'person_photo',
+  'circle_delete',
+  'person_import',
+  'person_import_undo',
 ] as const;
 export type ActivityEntityType = (typeof ACTIVITY_ENTITY_TYPES)[number];
 

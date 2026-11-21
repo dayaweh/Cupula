@@ -7,6 +7,7 @@ import {
   LIMITS,
   pageLimitSchema,
   pageSchema,
+  personRefSchema,
   timestampQuerySchema,
   timestampSchema,
   timeZoneSchema,
@@ -208,6 +209,7 @@ export const eventDetailSchema = eventSummarySchema.extend({
   googleRecurringEventId: z.string().max(320).nullable().optional(),
   taskId: idSchema.nullable().optional(),
   taskOccurrenceAt: timestampSchema.nullable().optional(),
+  people: z.array(personRefSchema).max(LIMITS.eventPeople).optional(),
 });
 export type EventDetail = z.infer<typeof eventDetailSchema>;
 
@@ -245,6 +247,7 @@ export const eventCreateInputSchema = z
     reminderMinutes: reminderMinutesListSchema.nullable().optional(),
     pageId: idSchema.nullable().optional(),
     status: eventStatusSchema.optional(),
+    personIds: z.array(idSchema).max(LIMITS.eventPeople).optional(),
   })
   .superRefine((value, ctx) => {
     for (const message of allDayIssues(value)) {
@@ -274,6 +277,7 @@ export const eventUpdateInputSchema = z
     reminderMinutes: reminderMinutesListSchema.nullable().optional(),
     pageId: idSchema.nullable().optional(),
     status: eventStatusSchema.optional(),
+    personIds: z.array(idSchema).max(LIMITS.eventPeople).optional(),
   })
   .superRefine((value, ctx) => {
     const fields: Record<string, unknown> = { ...value };

@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { blockIdSchema, idSchema, LIMITS } from './common.ts';
+import { personMentionAttrsSchema } from './people.ts';
+import type { PersonMentionAttrs } from './people.ts';
 
 export const EDITOR_NODES = [
   'doc',
@@ -27,6 +29,7 @@ export const EDITOR_NODES = [
   'fileBlock',
   'databaseBlock',
   'wikilink',
+  'personMention',
   'text',
   'hardBreak',
 ] as const;
@@ -181,10 +184,16 @@ const wikilinkNodeSchema = z.strictObject({
   }),
 }) satisfies z.ZodType<WikilinkNode>;
 
+const personMentionNodeSchema = z.strictObject({
+  type: z.literal('personMention'),
+  attrs: personMentionAttrsSchema,
+}) satisfies z.ZodType<PersonMentionNode>;
+
 const inlineNodeSchema = z.discriminatedUnion('type', [
   textNodeSchema,
   hardBreakNodeSchema,
   wikilinkNodeSchema,
+  personMentionNodeSchema,
 ]) satisfies z.ZodType<EditorInlineNode>;
 
 const blockIdAttrsSchema = z.strictObject({ blockId: blockIdSchema });
@@ -470,6 +479,7 @@ function nodeChildren(
     case 'text':
     case 'hardBreak':
     case 'wikilink':
+    case 'personMention':
     case 'horizontalRule':
     case 'imageBlock':
     case 'fileBlock':
@@ -569,7 +579,8 @@ function inlineToPlainText(content: readonly EditorInlineNode[] | undefined): st
   for (const node of content) {
     if (node.type === 'text') text += node.text;
     else if (node.type === 'hardBreak') text += '\n';
-    else text += node.attrs.target;
+    else if (node.type === 'wikilink') text += node.attrs.target;
+    else text += node.attrs.name;
   }
   return text;
 }
@@ -789,6 +800,7 @@ function inlineToMarkdown(content: readonly EditorInlineNode[] | undefined): str
     .map((node) => {
       if (node.type === 'text') return renderTextNode(node);
       if (node.type === 'hardBreak') return '  \n';
+      if (node.type === 'personMention') return `@${escapeMarkdownText(node.attrs.name)}`;
       return `[[${escapeMarkdownText(node.attrs.target)}]]`;
     })
     .join('');
@@ -1001,7 +1013,12 @@ export interface WikilinkNode {
   };
 }
 
-export type EditorInlineNode = TextNode | HardBreakNode | WikilinkNode;
+export interface PersonMentionNode {
+  readonly type: 'personMention';
+  readonly attrs: PersonMentionAttrs;
+}
+
+export type EditorInlineNode = TextNode | HardBreakNode | WikilinkNode | PersonMentionNode;
 
 export interface SimpleMark {
   readonly type: Exclude<EditorMarkName, 'link'>;

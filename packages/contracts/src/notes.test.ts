@@ -216,6 +216,22 @@ describe('páginas: schemas da seção 5.1', () => {
     ).toBe(false);
   });
 
+  it('o painel attached mostra a pessoa dona da nota, nula fora da nota de pessoa (2.7)', () => {
+    const base = { tasks: [], events: [], reminders: [] };
+    expect(pageAttachedSchema.parse(base).person).toBeUndefined();
+    expect(pageAttachedSchema.parse({ ...base, person: null }).person).toBeNull();
+
+    const person = { id: ID, name: 'Helena Prado', photoFileId: OTHER_ID };
+    expect(pageAttachedSchema.parse({ ...base, person }).person).toEqual(person);
+    expect(
+      pageAttachedSchema.parse({ ...base, person: { ...person, photoFileId: null } }).person,
+    ).toEqual({ ...person, photoFileId: null });
+    expect(
+      pageAttachedSchema.safeParse({ ...base, person: { ...person, photoFileId: 'foto' } }).success,
+    ).toBe(false);
+    expect(pageAttachedSchema.safeParse({ ...base, person: { id: ID } }).success).toBe(false);
+  });
+
   it('captura rápida aceita inbox, modelo e documento', () => {
     expect(
       pageCreateInputSchema.safeParse({

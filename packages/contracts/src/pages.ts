@@ -23,6 +23,13 @@ export const pageAttachedProjectSchema = z.object({
 });
 export type PageAttachedProject = z.infer<typeof pageAttachedProjectSchema>;
 
+export const pageAttachedPersonSchema = z.object({
+  id: idSchema,
+  name: z.string().min(1),
+  photoFileId: idSchema.nullable(),
+});
+export type PageAttachedPerson = z.infer<typeof pageAttachedPersonSchema>;
+
 export const pageAttachedSchema = z.object({
   tasks: z.array(taskSummarySchema).max(PAGE_ATTACHED_LIMIT),
   events: z.array(eventSummarySchema).max(PAGE_ATTACHED_LIMIT),
@@ -33,5 +40,6 @@ export const pageAttachedSchema = z.object({
   financeTransactions: z.array(pageAttachedLinkSchema).max(PAGE_ATTACHED_LIMIT).default([]),
   financeRecurrences: z.array(pageAttachedLinkSchema).max(PAGE_ATTACHED_LIMIT).default([]),
   project: pageAttachedProjectSchema.nullable().default(null),
+  person: pageAttachedPersonSchema.nullable().optional(),
 });
 export type PageAttached = z.infer<typeof pageAttachedSchema>;

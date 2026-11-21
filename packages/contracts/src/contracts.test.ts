@@ -290,10 +290,22 @@ describe('lembretes', () => {
       'habit',
       'finance',
       'project',
+      'person_birthday',
+      'person_date',
+      'person_cadence',
     ]);
     expect(reminderSourceSchema.safeParse('project').success).toBe(true);
     expect(reminderSourceSchema.safeParse('project_milestone').success).toBe(false);
     expect(reminderListQuerySchema.safeParse({ source: 'project' }).success).toBe(true);
+  });
+
+  it('as fontes de Pessoas entram no sino (fase 7, 3.2)', () => {
+    for (const source of ['person_birthday', 'person_date', 'person_cadence']) {
+      expect(reminderSourceSchema.safeParse(source).success).toBe(true);
+      expect(reminderListQuerySchema.safeParse({ source }).success).toBe(true);
+    }
+    expect(reminderSourceSchema.safeParse('person').success).toBe(false);
+    expect(reminderSourceSchema.safeParse('person_interaction').success).toBe(false);
   });
 
   it('exige entityType e entityId juntos', () => {
@@ -370,7 +382,7 @@ describe('erros', () => {
 });
 
 describe('tetos da fase 6 e fonte escondível (5.7 e 3.2)', () => {
-  it('LIMITS ganha os tetos de projeto e a agenda sobe para sete fontes e seis ícones', () => {
+  it('LIMITS mantém os tetos de projeto e a agenda sobe para oito fontes e sete ícones', () => {
     expect(LIMITS).toMatchObject({
       cupolaName: 80,
       projectName: 120,
@@ -385,12 +397,12 @@ describe('tetos da fase 6 e fonte escondível (5.7 e 3.2)', () => {
       projectTasks: 1_000,
       projectBlockMinutesMin: 5,
       projectBlockMinutesMax: 480,
-      agendaSources: 7,
-      agendaIcons: 6,
+      agendaSources: 8,
+      agendaIcons: 7,
     });
   });
 
-  it('a barra lateral aceita esconder Projetos, e continua recusando Hábitos', () => {
+  it('a barra lateral aceita esconder Projetos e Pessoas, e continua recusando Hábitos', () => {
     expect(
       settingsPatchSchema.safeParse({ calendar: { hiddenSources: ['projects'] } }).success,
     ).toBe(true);
@@ -398,6 +410,9 @@ describe('tetos da fase 6 e fonte escondível (5.7 e 3.2)', () => {
       settingsPatchSchema.safeParse({ calendar: { hiddenSources: ['projects', 'finance'] } })
         .success,
     ).toBe(true);
+    expect(settingsPatchSchema.safeParse({ calendar: { hiddenSources: ['people'] } }).success).toBe(
+      true,
+    );
     expect(settingsPatchSchema.safeParse({ calendar: { hiddenSources: ['habits'] } }).success).toBe(
       false,
     );
@@ -429,5 +444,66 @@ describe('atividade — tipos da fase 6 (3.4)', () => {
     }
     expect(new Set(ACTIVITY_ENTITY_TYPES).size).toBe(ACTIVITY_ENTITY_TYPES.length);
     expect(isActivityEntityType('projeto')).toBe(false);
+  });
+});
+
+describe('atividade — tipos da fase 7 e tetos de Pessoas (5.7)', () => {
+  it('os tipos próprios de Pessoas eram os do contrato, sem repetição', () => {
+    const types = [
+      'person_delete',
+      'person_circles',
+      'person_contact',
+      'person_cadence',
+      'person_interaction_delete',
+      'person_date_delete',
+      'person_photo',
+      'circle_delete',
+      'person_import',
+      'person_import_undo',
+    ];
+    for (const type of types) {
+      expect(ACTIVITY_ENTITY_TYPES).toContain(type);
+      expect(isActivityEntityType(type)).toBe(true);
+    }
+    expect(new Set(ACTIVITY_ENTITY_TYPES).size).toBe(ACTIVITY_ENTITY_TYPES.length);
+    expect(isActivityEntityType('person')).toBe(false);
+    expect(isActivityEntityType('circle')).toBe(false);
+  });
+
+  it('LIMITS ganha os tetos de Pessoas (5.7)', () => {
+    expect(LIMITS).toMatchObject({
+      peopleName: 120,
+      peopleNickname: 60,
+      peopleCompany: 120,
+      peopleRole: 120,
+      peopleMetWhere: 280,
+      personCircleName: 40,
+      personDateLabel: 60,
+      personContactLabel: 40,
+      personEmail: 254,
+      personPhone: 40,
+      personUrl: 2_048,
+      personInteractionSummary: 280,
+      people: 5_000,
+      circles: 30,
+      circlesPerPerson: 20,
+      personEmails: 10,
+      personPhones: 10,
+      personLinks: 20,
+      personDates: 50,
+      personInteractions: 1_000,
+      personMentionsPerPage: 500,
+      taskPeople: 20,
+      eventPeople: 50,
+      peopleImportContacts: 2_000,
+      peopleExportPeople: 1_000,
+      peopleBirthYearMin: 1_800,
+      peopleBirthYearMax: 2_100,
+      personContactEveryDaysMin: 1,
+      personContactEveryDaysMax: 3_650,
+      personRemindDaysMax: 30,
+      peoplePhotoSide: 512,
+      peoplePhotoMinSide: 64,
+    });
   });
 });

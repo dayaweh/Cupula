@@ -45,8 +45,8 @@ export const LIMITS = Object.freeze({
   agendaWindowDays: 62,
   agendaItems: 1_000,
   agendaItemsPerSource: 400,
-  agendaSources: 7,
-  agendaIcons: 6,
+  agendaSources: 8,
+  agendaIcons: 7,
   taskTitle: 300,
   taskNotes: 10_000,
   tasks: 50_000,
@@ -109,6 +109,39 @@ export const LIMITS = Object.freeze({
   projectTasks: 1_000,
   projectBlockMinutesMin: 5,
   projectBlockMinutesMax: 480,
+
+  peopleName: 120,
+  peopleNickname: 60,
+  peopleCompany: 120,
+  peopleRole: 120,
+  peopleMetWhere: 280,
+  personCircleName: 40,
+  personDateLabel: 60,
+  personContactLabel: 40,
+  personEmail: 254,
+  personPhone: 40,
+  personUrl: 2_048,
+  personInteractionSummary: 280,
+  people: 5_000,
+  circles: 30,
+  circlesPerPerson: 20,
+  personEmails: 10,
+  personPhones: 10,
+  personLinks: 20,
+  personDates: 50,
+  personInteractions: 1_000,
+  personMentionsPerPage: 500,
+  taskPeople: 20,
+  eventPeople: 50,
+  peopleImportContacts: 2_000,
+  peopleExportPeople: 1_000,
+  peopleBirthYearMin: 1_800,
+  peopleBirthYearMax: 2_100,
+  personContactEveryDaysMin: 1,
+  personContactEveryDaysMax: 3_650,
+  personRemindDaysMax: 30,
+  peoplePhotoSide: 512,
+  peoplePhotoMinSide: 64,
 });
 
 export const WEEKDAY_MIN = 0;
@@ -126,6 +159,14 @@ export type BlockId = z.infer<typeof blockIdSchema>;
 
 export const idParamsSchema = z.strictObject({ id: idSchema });
 export type IdParams = z.infer<typeof idParamsSchema>;
+
+export const personRefSchema = z.object({
+  id: idSchema,
+  name: z.string().max(LIMITS.peopleName),
+  nickname: z.string().max(LIMITS.peopleNickname).nullable(),
+  photoFileId: idSchema.nullable(),
+});
+export type PersonRef = z.infer<typeof personRefSchema>;
 
 export const timestampSchema = z.int().min(0).max(8_640_000_000_000_000);
 

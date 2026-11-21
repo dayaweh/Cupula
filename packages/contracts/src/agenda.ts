@@ -22,6 +22,7 @@ export const AGENDA_SOURCE_IDS = [
   'habits',
   'finance',
   'projects',
+  'people',
 ] as const;
 export const agendaSourceIdSchema = z.enum(AGENDA_SOURCE_IDS);
 export type AgendaSourceId = z.infer<typeof agendaSourceIdSchema>;
@@ -33,6 +34,7 @@ export const AGENDA_ICONS = [
   'alarm-clock',
   'wallet',
   'folder-kanban',
+  'users-round',
 ] as const;
 export const agendaIconSchema = z.enum(AGENDA_ICONS);
 export type AgendaIconName = z.infer<typeof agendaIconSchema>;
@@ -45,6 +47,7 @@ export const AGENDA_KINDS = [
   'habit',
   'bill',
   'project',
+  'person',
 ] as const;
 export const agendaKindSchema = z.enum(AGENDA_KINDS);
 export type AgendaKind = z.infer<typeof agendaKindSchema>;
@@ -125,6 +128,12 @@ export const agendaOccurrenceMetaSchema = z.object({
   projectItem: z.enum(['deadline', 'milestone']).optional(),
   projectPalette: calendarPaletteSchema.optional(),
   origin: agendaOriginSchema.optional(),
+  personId: idSchema.optional(),
+  personName: z.string().max(LIMITS.peopleName).optional(),
+  personItem: z.enum(['birthday', 'date']).optional(),
+  age: z.int().min(0).optional(),
+  dateId: idSchema.optional(),
+  label: z.string().max(LIMITS.personDateLabel).optional(),
 });
 export type AgendaOccurrenceMeta = z.infer<typeof agendaOccurrenceMetaSchema>;
 
