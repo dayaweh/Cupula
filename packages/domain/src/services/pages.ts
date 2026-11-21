@@ -8,6 +8,7 @@ import type {
   EventSummary,
   PageAncestor,
   PageAttachedLink,
+  PageAttachedPerson,
   PageAttachedProject,
   PageContentResult,
   PageCreateInput,
@@ -34,6 +35,7 @@ import {
   noteTemplates,
   pageContents,
   pages,
+  people,
   projects,
   reminders,
   routines,
@@ -64,6 +66,7 @@ import { createPageLinksService } from './page-links.ts';
 import { assertDocumentFileRefs, createPagesContentService } from './pages-content.ts';
 import type { AutoVersionFn, PageContentSaveInput, PageExport } from './pages-content.ts';
 import { findAny, findLive, pageRowById, subtreeRows } from './pages-tree.ts';
+import { reconcilePersonMentions } from './person-mentions.ts';
 import { toReminder } from './reminders.ts';
 import { toTaskSummary } from './tasks.ts';
 
@@ -546,6 +549,7 @@ export interface PageAttached {
   readonly financeTransactions: PageAttachedLink[];
   readonly financeRecurrences: PageAttachedLink[];
   readonly project: PageAttachedProject | null;
+  readonly person: PageAttachedPerson | null;
 }
 
 function unlinkPageItems(
@@ -571,7 +575,8 @@ function unlinkPageItems(
       | 'finance_account'
       | 'finance_transaction'
       | 'finance_recurrence'
-      | 'project',
+      | 'project'
+      | 'person',
     entityIds: readonly string[],
     update: (id: string) => void,
   ): void => {
@@ -591,6 +596,20 @@ function unlinkPageItems(
       );
     }
   };
+
+  const personIds = core.db
+    .select({ id: people.id })
+    .from(people)
+    .where(and(scope(people.userId), inArray(people.pageId, ids)))
+    .all()
+    .map((row) => row.id);
+  detach('person', personIds, (id) => {
+    core.db
+      .update(people)
+      .set({ pageId: null, revision: sql`${people.revision} + 1`, ...touch(now) })
+      .where(and(scope(people.userId), eq(people.id, id)))
+      .run();
+  });
 
   const projectIds = core.db
     .select({ id: projects.id })
@@ -792,6 +811,11 @@ function attachedOf(db: CupulaDatabase, userId: string, pageId: string): PageAtt
     .from(projects)
     .where(and(eq(projects.pageId, pageId), isNull(projects.deletedAt)))
     .get();
+  const personRow = db
+    .select({ id: people.id, name: people.name, photoFileId: people.photoFileId })
+    .from(people)
+    .where(and(scoped(people, userId), eq(people.pageId, pageId)))
+    .get();
   return {
     tasks: taskRows.map(toTaskSummary),
     events: eventRows.map(toEventSummary),
@@ -827,6 +851,7 @@ function attachedOf(db: CupulaDatabase, userId: string, pageId: string): PageAtt
       archived: false,
     })),
     project: projectRow ?? null,
+    person: personRow ?? null,
   };
 }
 
@@ -1147,6 +1172,7 @@ export function createPagesService(core: Core, deps: PagesServiceDeps = {}): Pag
           });
 
           pageLinks.resolvePendingLinks(ctx, { id, title, titleKey });
+          reconcilePersonMentions(db, ctx.userId, id, doc, now);
 
           return detailOf(db, ctx.userId, findLive(db, ctx.userId, id), null);
         },

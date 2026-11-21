@@ -47,6 +47,7 @@ import {
 } from './pages-content.ts';
 import type { PageContentSaveInput } from './pages-content.ts';
 import { resolvePageAccess } from './page-access.ts';
+import { reconcilePersonMentions } from './person-mentions.ts';
 import { pageContentHash } from './pages.ts';
 
 export const MAX_AUTO_VERSIONS = 50;
@@ -625,6 +626,7 @@ export function createPageVersionsService(core: Core, deps: PageVersionsDeps): P
             }
             restoredData = true;
           }
+          reconcilePersonMentions(db, dataOwnerId, pageId, doc, now);
         },
       });
 

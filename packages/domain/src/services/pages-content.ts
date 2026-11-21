@@ -59,6 +59,7 @@ import { sanitizeFileName } from './file-type.ts';
 import { softDeleteMissingBlocks } from './note-databases.ts';
 import { resolveLivePageAccess, resolvePageAccess } from './page-access.ts';
 import { reconcilePageLinks } from './page-links.ts';
+import { containsPersonMentions, reconcilePersonMentions } from './person-mentions.ts';
 import { subtreeRows } from './pages-tree.ts';
 
 const PAGE_ENTITY = 'page';
@@ -70,6 +71,7 @@ const FILE_MISSING_MESSAGE = 'Arquivo do anexo não encontrado.';
 const TOO_MANY_ATTACHMENTS_MESSAGE = `A nota aceita no máximo ${MAX_ATTACHMENTS_PER_PAGE} anexos.`;
 const CONTENT_CORRUPT_MESSAGE = 'O conteúdo da nota está corrompido.';
 const INVALID_DOC_MESSAGE = 'Documento da nota inválido.';
+const CUPOLA_MENTION_MESSAGE = 'Nota de projeto não aceita menção de pessoa.';
 
 export const CONTENT_ACTIVITY_WINDOW_MS = 10 * 60_000;
 export const AUTO_VERSION_MIN_TEXT_CHARS = 200;
@@ -137,6 +139,7 @@ function childNodes(node: EditorNode): readonly EditorNode[] {
     case 'text':
     case 'hardBreak':
     case 'wikilink':
+    case 'personMention':
     case 'horizontalRule':
     case 'imageBlock':
     case 'fileBlock':
@@ -862,6 +865,9 @@ export function createPagesContentService(core: Core, deps: PagesContentDeps): P
       }
       const access = resolveLivePageAccess(db, ctx.userId, id, 'write');
       const dataOwnerId = access.dataOwnerId;
+      if (access.cupolaId !== null && containsPersonMentions(doc)) {
+        throw new ValidationError(CUPOLA_MENTION_MESSAGE);
+      }
       const fileIds = assertDocumentFileRefs(db, [dataOwnerId, ctx.userId], doc);
 
       return core.transaction(() => {
@@ -909,6 +915,7 @@ export function createPagesContentService(core: Core, deps: PagesContentDeps): P
         input.withinTransaction?.({ current, now, unchanged: false });
 
         reconcilePageLinks(core, ctx, id, doc);
+        reconcilePersonMentions(db, dataOwnerId, id, doc, now);
         reconcileAttachments(db, dataOwnerId, id, fileIds, now);
         softDeleteMissingBlocks(
           dataOwnerId === ctx.userId ? ctx : { ...ctx, userId: dataOwnerId },
