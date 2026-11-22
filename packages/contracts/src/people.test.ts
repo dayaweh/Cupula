@@ -413,6 +413,7 @@ describe('pessoa — saída (5.6)', () => {
         },
       ],
       cadence: { startedDay: '2026-10-01', snoozedUntil: '2026-12-01' },
+      remindDaysBefore: 3,
       counters: { interactions: 3, mentions: 1, notes: 1, events: 2, tasks: 1 },
       importBatchId: null,
       createdAt: 1,
@@ -435,6 +436,8 @@ describe('pessoa — saída (5.6)', () => {
     expect(personDetailSchema.safeParse({ ...detail, counters: { interactions: 1 } }).success).toBe(
       false,
     );
+    expect(personDetailSchema.safeParse({ ...detail, remindDaysBefore: 31 }).success).toBe(false);
+    expect(personDetailSchema.safeParse({ ...detail, remindDaysBefore: 0 }).success).toBe(true);
   });
 });
 

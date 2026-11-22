@@ -262,7 +262,7 @@ describe('rotas de pessoas', () => {
     ).toBeVisible();
   });
 
-  it('/pessoas/:personId abre o detalhe provisório', async () => {
+  it('/pessoas/:personId abre o detalhe real com as abas', async () => {
     const api = new FakeApi();
     api.now = Date.now();
     const helena = api.addPerson('Helena Prado');
@@ -275,7 +275,14 @@ describe('rotas de pessoas', () => {
         { timeout: LAZY_TIMEOUT },
       ),
     ).toBeVisible();
-    expect(screen.getByText('O detalhe da pessoa chega na próxima etapa.')).toBeVisible();
+    expect(screen.getByRole('tab', { name: 'Visão geral' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(screen.getByRole('tab', { name: 'Interações' })).toBeVisible();
+    expect(screen.getByRole('tab', { name: 'Notas e menções' })).toBeVisible();
+    expect(screen.getByRole('tab', { name: 'Datas' })).toBeVisible();
+    expect(screen.queryByText('O detalhe da pessoa chega na próxima etapa.')).toBeNull();
   });
 
   it('carrega cada tela de pessoas num bloco lazy', () => {

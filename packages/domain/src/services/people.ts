@@ -951,6 +951,7 @@ export function createPeopleService(core: Core): PeopleService {
       page: page ?? null,
       dates: dateRows(ctx.userId, row.id).map(toPersonDate),
       cadence,
+      remindDaysBefore: row.remindDaysBefore,
       counters: countersOf(ctx, row.id),
       importBatchId: row.importBatchId,
       createdAt: row.createdAt,

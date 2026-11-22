@@ -45,9 +45,10 @@ export interface QuickCreatePersonProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly circles: readonly Circle[];
+  readonly onMore?: (() => void) | undefined;
 }
 
-export function QuickCreatePerson({ open, onOpenChange, circles }: QuickCreatePersonProps) {
+export function QuickCreatePerson({ open, onOpenChange, circles, onMore }: QuickCreatePersonProps) {
   const t = useT();
   const { toast } = useToast();
   const notifyError = useErrorToast();
@@ -146,6 +147,20 @@ export function QuickCreatePerson({ open, onOpenChange, circles }: QuickCreatePe
             </Select>
           </Field>
           <div className="flex justify-end gap-2">
+            {onMore === undefined ? null : (
+              <Button
+                type="button"
+                variant="secondary"
+                className="max-sm:min-h-11"
+                onClick={() => {
+                  reset();
+                  onOpenChange(false);
+                  onMore();
+                }}
+              >
+                {t('people.quickCreate.more')}
+              </Button>
+            )}
             <Button type="submit" disabled={create.isPending}>
               {t('people.quickCreate.submit')}
             </Button>

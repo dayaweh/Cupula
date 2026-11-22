@@ -268,6 +268,8 @@ describe('pessoa: listas, nota, área e tags', () => {
     expect(created.tagIds).toEqual([tag.id]);
     expect(created.lifeAreaId).toBe(area.id);
     expect(created.page).toEqual({ id: page.id, title: 'Helena', deletedAt: null });
+    expect(created.remindDaysBefore).toBe(7);
+    expect(fixture.people.get(fixture.ctx, created.id).remindDaysBefore).toBe(7);
     const row = fixture.handle.db.select().from(people).where(eq(people.id, created.id)).get();
     expect(row?.remindDaysBefore).toBe(7);
   });

@@ -446,6 +446,7 @@ export const personDetailSchema = personSummarySchema.extend({
   page: personPageRefSchema.nullable(),
   dates: z.array(personDateSchema).max(LIMITS.personDates),
   cadence: personCadenceStateSchema,
+  remindDaysBefore: z.int().min(0).max(LIMITS.personRemindDaysMax),
   counters: personCountersSchema,
   importBatchId: idSchema.nullable(),
   createdAt: timestampSchema,

@@ -4821,6 +4821,7 @@ export const ptBR = {
       noteEmpty: 'Nenhuma nota ligada ainda.',
       openNote: 'Abrir nota',
       pickNote: 'Escolher nota',
+      changeNote: 'Trocar nota',
       createNote: 'Criar nota',
       unlinkNote: 'Desvincular',
       noteInTrash: 'Nota na lixeira',
@@ -4963,6 +4964,7 @@ export const ptBR = {
       deleteAlt: 'Apagar {name}',
       deleteTitle: 'Apagar {name}?',
       deleteDescription: {
+        zero: '{count} pessoas sairão deste círculo; elas não serão apagadas.',
         one: '{count} pessoa sairá deste círculo; ela não será apagada.',
         other: '{count} pessoas sairão deste círculo; elas não serão apagadas.',
       },

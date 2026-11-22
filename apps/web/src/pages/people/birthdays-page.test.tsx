@@ -1,18 +1,21 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
-import { describe, expect, it } from 'vitest';
-import { zonedParts } from '@cupula/i18n';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppProviders } from '../../app.tsx';
 import { FakeApi } from '../../test/fake-api.ts';
 import { BirthdaysPage } from './birthdays-page.tsx';
 
 function currentMonth(): number {
-  return zonedParts(Date.now()).month;
+  return new Date(Date.now()).getUTCMonth() + 1;
 }
 
 function currentYear(): number {
-  return zonedParts(Date.now()).year;
+  return new Date(Date.now()).getUTCFullYear();
+}
+
+function currentDay(): number {
+  return new Date(Date.now()).getUTCDate();
 }
 
 function renderBirthdays(api = new FakeApi()) {
@@ -28,11 +31,17 @@ function renderBirthdays(api = new FakeApi()) {
 }
 
 describe('visão Aniversários', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it('mostra dia, nome, idade e faltam N dias no mês corrente', async () => {
+    const fixedNow = Date.UTC(2026, 10, 21, 15, 0);
+    vi.spyOn(Date, 'now').mockReturnValue(fixedNow);
     const api = new FakeApi();
-    api.now = Date.now();
+    api.now = fixedNow;
     const month = currentMonth();
-    const day = zonedParts(Date.now()).day;
+    const day = currentDay();
     const helena = api.addPerson('Helena Prado', {
       birthMonth: month,
       birthDay: day,

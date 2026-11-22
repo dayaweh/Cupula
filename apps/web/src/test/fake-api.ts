@@ -1610,6 +1610,7 @@ export class FakeApi {
   #consumedPeoplePreviews = new Set<string>();
   #mentionLinks = new Map<string, string>();
   #peoplePreviewOrder = 0;
+  #personUndo = new Map<string, () => void>();
   #milestoneUndo = new Map<
     string,
     { title: string; dueDay: string | null; doneAt: number | null; deletedAt: number | null }
@@ -1784,6 +1785,18 @@ export class FakeApi {
       createdAt: this.now,
     };
     this.activity.unshift(entry);
+    return entry;
+  }
+
+  #logPersonUndo(
+    action: ActivityEntry['action'],
+    entityType: string,
+    entityId: string,
+    summary: string,
+    restore: () => void,
+  ): ActivityEntry {
+    const entry = this.log(action, entityType, entityId, summary);
+    this.#personUndo.set(entry.id, restore);
     return entry;
   }
 
@@ -4220,6 +4233,7 @@ export class FakeApi {
         startedDay: record.cadenceStartedDay,
         snoozedUntil: record.contactSnoozedUntil,
       },
+      remindDaysBefore: record.remindDaysBefore,
       counters: this.#personCounters(record.id),
       importBatchId: record.importBatchId,
       createdAt: record.createdAt,
@@ -7393,11 +7407,17 @@ export class FakeApi {
         const personCount = this.personCircles.filter(
           (item) => item.circleId === circle.id && item.deletedAt === null,
         ).length;
-        for (const link of this.personCircles) {
-          if (link.circleId === circle.id && link.deletedAt === null) link.deletedAt = this.now;
-        }
+        const unlinked = this.personCircles.filter(
+          (item) => item.circleId === circle.id && item.deletedAt === null,
+        );
+        for (const link of unlinked) link.deletedAt = this.now;
         circle.deletedAt = this.now;
         circle.updatedAt = this.now;
+        this.#logPersonUndo('delete', 'circle_delete', circle.id, 'Círculo apagado', () => {
+          circle.deletedAt = null;
+          circle.updatedAt = this.now;
+          for (const link of unlinked) link.deletedAt = null;
+        });
         return ok({ ok: true, personCount });
       }
     }
@@ -7910,9 +7930,13 @@ export class FakeApi {
           updatedAt: this.now,
         };
         this.files.push(meta);
+        const previousPhoto = person.photoFileId;
         person.photoFileId = meta.id;
         person.revision += 1;
         person.updatedAt = this.now;
+        this.#logPersonUndo('update', 'person_photo', person.id, 'Foto atualizada', () => {
+          person.photoFileId = previousPhoto;
+        });
         return ok(this.#personDetail(person));
       }
 
@@ -7920,14 +7944,18 @@ export class FakeApi {
         const revision = Number(query.get('baseRevision'));
         const conflict = expectRevision(revision);
         if (conflict !== null) return conflict;
+        const previousPhoto = person.photoFileId;
         person.photoFileId = null;
         person.revision += 1;
         person.updatedAt = this.now;
+        this.#logPersonUndo('delete', 'person_photo', person.id, 'Foto removida', () => {
+          person.photoFileId = previousPhoto;
+        });
         return ok(this.#personDetail(person));
       }
 
       if (action === 'contact' && method === 'POST') {
-        this.personInteractions.push({
+        const createdInteraction: FakePersonInteractionRecord = {
           id: this.id(),
           personId: person.id,
           kind: 'other',
@@ -7937,10 +7965,16 @@ export class FakeApi {
           createdAt: this.now,
           updatedAt: this.now,
           deletedAt: null,
-        });
+        };
+        this.personInteractions.push(createdInteraction);
+        const previousSnooze = person.contactSnoozedUntil;
         person.contactSnoozedUntil = null;
         person.revision += 1;
         person.updatedAt = this.now;
+        this.#logPersonUndo('update', 'person_contact', person.id, 'Contato registrado', () => {
+          createdInteraction.deletedAt = this.now;
+          person.contactSnoozedUntil = previousSnooze;
+        });
         return ok(this.#personDetail(person));
       }
 
@@ -7950,9 +7984,13 @@ export class FakeApi {
         const today = dayOf(this.now);
         const base = this.#cadenceOf(person).nextDueDay;
         const target = shiftDay(today, parsed.data.days);
+        const previousSnooze = person.contactSnoozedUntil;
         person.contactSnoozedUntil = base !== null && base > target ? base : target;
         person.revision += 1;
         person.updatedAt = this.now;
+        this.#logPersonUndo('update', 'person_cadence', person.id, 'Contato adiado', () => {
+          person.contactSnoozedUntil = previousSnooze;
+        });
         return ok(this.#personDetail(person));
       }
 
@@ -7961,6 +7999,8 @@ export class FakeApi {
         if (!parsed.success) return fail(400, 'validation_error', 'Cadência inválida.');
         const conflict = expectRevision(parsed.data.baseRevision);
         if (conflict !== null) return conflict;
+        const previousEvery = person.contactEveryDays;
+        const previousStarted = person.cadenceStartedDay;
         if (parsed.data.everyDays === null) {
           person.contactEveryDays = null;
           person.cadenceStartedDay = null;
@@ -7970,6 +8010,10 @@ export class FakeApi {
         }
         person.revision += 1;
         person.updatedAt = this.now;
+        this.#logPersonUndo('update', 'person_cadence', person.id, 'Cadência alterada', () => {
+          person.contactEveryDays = previousEvery;
+          person.cadenceStartedDay = previousStarted;
+        });
         return ok(this.#personDetail(person));
       }
 
@@ -7985,9 +8029,19 @@ export class FakeApi {
             return fail(409, 'conflict', 'A página já está ligada a outra pessoa.');
           }
         }
+        const beforePageId = person.pageId;
         person.pageId = parsed.data.pageId;
         person.revision += 1;
         person.updatedAt = this.now;
+        this.#logPersonUndo(
+          'update',
+          'person_note',
+          person.id,
+          parsed.data.pageId === null ? 'Nota desvinculada' : 'Nota ligada',
+          () => {
+            person.pageId = beforePageId;
+          },
+        );
         return ok(this.#personDetail(person));
       }
     }
@@ -8023,6 +8077,15 @@ export class FakeApi {
       }
       if (method === 'DELETE') {
         interaction.deletedAt = this.now;
+        this.#logPersonUndo(
+          'delete',
+          'person_interaction_delete',
+          interaction.id,
+          'Interação apagada',
+          () => {
+            interaction.deletedAt = null;
+          },
+        );
         return ok({ ok: true });
       }
     }
@@ -8056,6 +8119,9 @@ export class FakeApi {
       }
       if (method === 'DELETE') {
         date.deletedAt = this.now;
+        this.#logPersonUndo('delete', 'person_date_delete', date.id, 'Data apagada', () => {
+          date.deletedAt = null;
+        });
         return ok({ ok: true });
       }
     }
@@ -8228,6 +8294,32 @@ export class FakeApi {
       const person = this.#alivePerson(personMatch[1] ?? '');
       if (person === undefined) return fail(404, 'not_found', 'Pessoa não encontrada.');
       const counters = this.#personCounters(person.id);
+      const previousPage = person.pageId;
+      const previousPhoto = person.photoFileId;
+      const aliveEmails = this.personEmails.filter(
+        (item) => item.personId === person.id && item.deletedAt === null,
+      );
+      const alivePhones = this.personPhones.filter(
+        (item) => item.personId === person.id && item.deletedAt === null,
+      );
+      const aliveLinks = this.personLinks.filter(
+        (item) => item.personId === person.id && item.deletedAt === null,
+      );
+      const aliveCircles = this.personCircles.filter(
+        (item) => item.personId === person.id && item.deletedAt === null,
+      );
+      const aliveDates = this.personDates.filter(
+        (item) => item.personId === person.id && item.deletedAt === null,
+      );
+      const aliveInteractions = this.personInteractions.filter(
+        (item) => item.personId === person.id && item.deletedAt === null,
+      );
+      const aliveEventLinks = this.eventPeople.filter(
+        (item) => item.personId === person.id && item.deletedAt === null,
+      );
+      const aliveTaskLinks = this.taskPeople.filter(
+        (item) => item.personId === person.id && item.deletedAt === null,
+      );
       for (const item of this.personEmails) {
         if (item.personId === person.id) item.deletedAt = this.now;
       }
@@ -8256,6 +8348,20 @@ export class FakeApi {
       person.photoFileId = null;
       person.deletedAt = this.now;
       person.updatedAt = this.now;
+      this.#logPersonUndo('delete', 'person_delete', person.id, 'Pessoa apagada', () => {
+        person.deletedAt = null;
+        person.pageId = previousPage;
+        person.photoFileId = previousPhoto;
+        person.updatedAt = this.now;
+        for (const item of aliveEmails) item.deletedAt = null;
+        for (const item of alivePhones) item.deletedAt = null;
+        for (const item of aliveLinks) item.deletedAt = null;
+        for (const item of aliveCircles) item.deletedAt = null;
+        for (const item of aliveDates) item.deletedAt = null;
+        for (const item of aliveInteractions) item.deletedAt = null;
+        for (const item of aliveEventLinks) item.deletedAt = null;
+        for (const item of aliveTaskLinks) item.deletedAt = null;
+      });
       return ok({
         ok: true,
         impact: {
@@ -8397,6 +8503,8 @@ export class FakeApi {
       if (!entry) return fail(404, 'not_found', 'Registro não encontrado.');
       if (entry.undoneAt !== null) return fail(409, 'conflict', 'Esta ação já foi desfeita.');
       entry.undoneAt = this.now;
+      const personRestore = this.#personUndo.get(entry.id);
+      if (personRestore !== undefined) personRestore();
       if (entry.action === 'create' && entry.entityType === 'reminder') {
         this.reminders = this.reminders.filter((item) => item.id !== entry.entityId);
       }

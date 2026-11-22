@@ -10,6 +10,8 @@ import { useLifeAreas, useTags } from '../../api/hooks.ts';
 import { usePeopleList } from '../../api/people-hooks.ts';
 import { useDocumentTitle } from '../../shell/document-title.ts';
 import { LoadError, LoadingRows } from '../query-state.tsx';
+import { CircleDialog } from './circle-dialog.tsx';
+import { PersonForm } from './person-form.tsx';
 import { NEW_PERSON_SHORTCUT, QuickCreatePerson, useNewPersonShortcut } from './quick-create.tsx';
 import { PeopleFilters } from './people-filters.tsx';
 import { PeopleList } from './people-list.tsx';
@@ -45,12 +47,14 @@ export interface PeopleChromeProps {
 export function PeopleChrome({ active, children }: PeopleChromeProps) {
   const t = useT();
   const [createOpen, setCreateOpen] = useState(false);
+  const [circlesOpen, setCirclesOpen] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
   const circles = useCircles();
   useDocumentTitle(t('people.pages.title'));
   const openCreate = useCallback(() => {
     setCreateOpen(true);
   }, []);
-  useNewPersonShortcut(openCreate, !createOpen);
+  useNewPersonShortcut(openCreate, !createOpen && !formOpen && !circlesOpen);
 
   return (
     <div data-area="people" className="grid gap-5">
@@ -59,14 +63,25 @@ export function PeopleChrome({ active, children }: PeopleChromeProps) {
         description={t('areas.people.description')}
         icon={<UsersRound aria-hidden="true" />}
         actions={
-          <Button
-            className="max-sm:min-h-11"
-            aria-keyshortcuts={NEW_PERSON_SHORTCUT}
-            iconStart={<Plus aria-hidden="true" />}
-            onClick={openCreate}
-          >
-            {t('people.pages.newPerson')}
-          </Button>
+          <>
+            <Button
+              variant="secondary"
+              className="max-sm:min-h-11"
+              onClick={() => {
+                setCirclesOpen(true);
+              }}
+            >
+              {t('people.circles.title')}
+            </Button>
+            <Button
+              className="max-sm:min-h-11"
+              aria-keyshortcuts={NEW_PERSON_SHORTCUT}
+              iconStart={<Plus aria-hidden="true" />}
+              onClick={openCreate}
+            >
+              {t('people.pages.newPerson')}
+            </Button>
+          </>
         }
       />
 
@@ -93,7 +108,12 @@ export function PeopleChrome({ active, children }: PeopleChromeProps) {
         open={createOpen}
         onOpenChange={setCreateOpen}
         circles={circles.data?.items ?? []}
+        onMore={() => {
+          setFormOpen(true);
+        }}
       />
+      <PersonForm open={formOpen} onOpenChange={setFormOpen} />
+      <CircleDialog open={circlesOpen} onOpenChange={setCirclesOpen} />
     </div>
   );
 }
