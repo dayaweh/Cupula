@@ -7550,6 +7550,7 @@ export class FakeApi {
       position: record.position,
       checkedCount: items.filter((item) => item.checked).length,
       itemCount: items.length,
+      revision: record.revision,
       items: items.map((item) => ({
         id: item.id,
         title: item.title,
