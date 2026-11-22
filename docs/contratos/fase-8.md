@@ -777,7 +777,7 @@ Formas de saída (contratos em `packages/contracts/src/travel.ts`, `travel-money
 - `TravelChecklistTemplate`: `{ id, name, position, items: { id, title, position }[], revision }`.
 - `TravelPhoto`: `{ id, fileId, caption, takenDay, position, revision }`.
 - `TravelPlace`: `{ id, name, city, country, countryCode, lat, lon, note, kind, tripId, itineraryItemId, visitedDay, revision }`.
-- `TravelOverview`: `{ next: TravelOverviewTrip | null, current: TravelOverviewTrip | null, wish: TravelPlace | null }`; `TravelOverviewTrip` = `{ tripId, name, coverFileId, startDay, endDay, status, daysUntil, dayNumber, totalDays, destinationCode, nextReservation: { type, title, startAt, timeZone } | null, checklist: { name, checkedCount, itemCount } | null }`.
+- `TravelOverview`: `{ next: TravelOverviewTrip | null, current: TravelOverviewTrip | null, wish: TravelPlace | null }`; `TravelOverviewTrip` = `{ tripId, name, coverFileId, startDay, endDay, status, daysUntil, dayNumber, totalDays, destinationCode, originCode, todayItems, nextReservation: { type, title, startAt, timeZone } | null, checklist: { name, checkedCount, itemCount } | null }`. `originCode` é a origem do primeiro voo da viagem (ou `null`, e o cartão mostra só o destino); `todayItems` são até 4 itens do roteiro de hoje (reservas derivadas incluídas), `{ time, title }`, só em `current`.
 - `TravelMapData`: `{ stops, reservations, places, visitedCountryCodes }`.
 - `TravelPlaceSearch`: `{ items: { displayName, name, city, country, countryCode, lat, lon }[] }`.
 
@@ -974,7 +974,8 @@ O cartão **"Próxima viagem"** é construído **depois** do protótipo estátic
 
 - **Visual**: a capa ao fundo com véu água-marinha; o código ou nome do destino em letras grandes ("LIS"), com um voo tracejado da origem ao destino; a contagem regressiva em dígitos de painel de aeroporto, com virada suave que respeita `prefers-reduced-motion`; um canhoto picotado com a próxima reserva e o horário; e um anel com o progresso da checklist.
 - **Durante a viagem**: vira "Dia 3 de 7" com o roteiro de hoje (até 4 itens com hora).
-- **Sem viagem marcada**: mostra um lugar **sorteado** de "Quero conhecer", com "Criar viagem para cá".
+- **Sem viagem marcada**: mostra um lugar **sorteado** de "Quero conhecer", com "Planejar viagem" (cria a viagem sonho do lugar; o "Criar viagem para cá" fica no cartão do globo).
+- **Desenho aprovado**: `design/prototipos/embarque/` (aprovado pelo dono em 22/11/2026); as medidas e cores estão no `NOTAS.md` de lá.
 - **Sem nada**: o cartão não aparece.
 - Funciona em claro, escuro e 360 px, com texto equivalente para leitor de tela (o destino e a contagem não são só imagem) e link para a viagem.
 
@@ -1133,6 +1134,8 @@ Cada pista possui seus arquivos e não edita os das outras: **P** só `design/pr
 17. **Outras integrações.** Início: cartão "Próxima viagem" no estilo cartão de embarque, com a capa ao fundo e véu água-marinha, o código ou nome do destino em letras grandes ("LIS") com um voo tracejado da origem ao destino, a contagem regressiva em dígitos de painel de aeroporto com virada suave que respeita a preferência por menos movimento, um canhoto picotado com a próxima reserva e o horário e um anel com o progresso do checklist; durante a viagem vira "Dia 3 de 7" com o roteiro de hoje; sem viagem marcada mostra um lugar sorteado de "Quero conhecer"; funciona em claro, escuro e 360 px; e um protótipo HTML estático é aprovado pelo dono antes de construir, numa pista própria, em `design/prototipos/`. Busca Ctrl+K: viagens, reservas pelo código de confirmação e lugares. Sino: aviso antes de cada reserva, com padrão de 24 h para voo e 3 h para as outras, configurável. Modelo de nota "viagem": cria a nota já ligada. Projetos continuam sem viagens.
 18. **Processo.** Igual ao da fase 7: TDD nas costuras combinadas, sendo a principal o teste de rota HTTP (Hono, domínio e banco temporário reais) e as secundárias as jornadas e2e e a baseline visual; os testes de tela com a `fake-api` só para regras visuais. Depois: segurança, revisão de código, QA no Chrome com a `verify-cupula`, medições e documentação. O código não leva comentários. Regra nova: o contrato lista toda tela que cada decisão exige, com a tabela "decisão → telas" na seção de front (7.2), porque na fase 7 faltou a tela do vCard.
 19. **Testes sem rede.** Nenhum teste chama AwesomeAPI, Frankfurter, OpenFreeMap ou Nominatim. Os clientes externos ficam atrás de uma interface injetável, com fakes.
+
+20. **Escolhas do contrato aprovadas (22/11/2026).** O dono aprovou as escolhas que o contrato fez onde não havia decisão: metas da seção 9.6 (M); moeda ISO 4217 em menor unidade com taxa escalada por 1e8 e 30 moedas; reserva derivada no roteiro na leitura, com fuso próprio; cotação do dia exato, senão anterior mais próximo, senão posterior; cache de mapas de 256 MiB e 30 dias; galeria de 10 MiB, 200 fotos, redução a 2 560 px no navegador e primeira foto como capa; diário com cabeçalho por dia só acrescentado; lugares sempre pessoais; pagador padrão é o ator, só pagador ou `owner` desmarca pago e o `owner` apaga a viagem levando os lançamentos; modelos "Mala" e "Antes de sair"; CSP só com `worker-src 'self' blob:`; dependência de runtime só `maplibre-gl` e os contornos como asset. Também aprovou o protótipo do cartão de embarque (9.1).
 
 ## 12. Anexo — o que foi conferido no código
 
