@@ -285,8 +285,8 @@ nome), como antes — a correção cortou linhas e trabalho, não consultas.
 
 **Meta:** p95 < 100 ms — **passou** com folga de 11× a 12×. **Consultas por chamada:** 19 no serviço
 e 20 na rota, iguais nas duas rodadas. O cartão da Início caiu de 307,79 para 163,66–169,65 ms no p50
-só de efeito colateral (a projeção de 15 colunas da lista e o agregado de último contato), mas
-**continua fora de qualquer meta do 9.6** (seção 9).
+só de efeito colateral (a projeção de 15 colunas da lista e o agregado de último contato), e foi
+corrigido de vez na revisão de código (seção 11).
 
 ### 5.3 "A contatar" e aniversários (meta p95 < 80 ms cada)
 
@@ -444,12 +444,8 @@ repetiram em todas as execuções limpas.
 ## 9. O que ficou de fora
 
 - **O cartão da Início (`GET /people/overview`)**: 163,66 a 169,65 ms no p50 e 227,97 a 240,67 ms no
-  p95. Não é meta do 9.6 (o contrato o cita como integração, I8), mas é a rota mais pesada de
-  Pessoas. A causa é a mesma que a lista tinha: carrega as 5 000 pessoas, o último contato de todas
-  e monta 5 000 resumos para devolver até 3 aniversários de 30 dias e 3 atrasadas. A correção seria
-  a mesma dos aniversários de 4.5 (janela de mês/dia no SQL com `people_birth_idx`) mais o agregado
-  estreito de "A contatar"; não foi feita para não ampliar o escopo desta pista. O contrato da fase 6
-  deixou o `overview` de Projetos no mesmo lugar (226–232 ms).
+  p95. Não é meta do 9.6 (o contrato o cita como integração, I8), mas era a rota mais pesada de
+  Pessoas. A correção entrou na revisão de código (pista R) e está na seção 11.
 - **Ordenar no SQL por último contato/prazo**: resolveria os 84,28 ms do extra de B2 com `LIMIT` em
   vez de trazer 5 000 linhas. Fica para quando a ordenação por último contato virar meta.
 - **Rede, build, Playwright e a suíte inteira**: não rodados por esta tarefa, de propósito. Nenhuma
@@ -492,7 +488,52 @@ O balanço:
 - **"A contatar" e aniversários deixaram de ler o que não iam usar** (filhos de quem não venceu, as
   5 000 pessoas para achar 380); foram as duas maiores quedas relativas (2,2× e 11×).
 
-## 11. Como reproduzir
+## 11. Correção do cartão da Início (pista R)
+
+A revisão de código apontou o `overview` como a rota mais pesada (seção 9) e pediu menos de 100 ms
+p95 com o conjunto de 5 000 pessoas. A medição abaixo é do mesmo script, mesmo conjunto e mesma
+máquina, com `node scripts/bench-people.ts detalhe` antes e depois da correção.
+
+### 11.1 Antes
+
+Execução de 23h15, semeadura em 188,5 s.
+
+| Variante                             | n   | p50 (ms) | p95 (ms)   | p99 (ms) | máx (ms) | consultas (serviço/rota) |
+| ------------------------------------ | --- | -------- | ---------- | -------- | -------- | ------------------------ |
+| extra: cartão da Início (`overview`) | 100 | 159,46   | **187,70** | 207,88   | 211,96   | 7 / 8                    |
+
+O caminho carregava as 5 000 pessoas, os círculos e as tags de todas, o último contato de todas e
+montava 5 000 resumos para devolver até 3 aniversários e 3 atrasadas.
+
+### 11.2 Correção
+
+`PeopleService.overview` passou a fazer só o que a resposta usa:
+
+- **Aniversários:** uma consulta com `personDayWindowFilter(birth_month, birth_day, hoje, hoje+30)`
+  (o mesmo filtro da agenda e do sino, que usa `people_birth_idx`) e a montagem de `nextBirthdays`
+  só para quem cai na janela; o teto de 3 continua em `nextBirthdays`.
+- **A contatar:** uma consulta restrita a `contact_every_days is not null` (índice
+  `people_cadence_idx`), o último contato **só dessas pessoas** (uma consulta; a mesma função
+  compartilhada com o horizonte de lembretes) e `toContactOrder` sobre elas, com o corte de 3.
+- **Fora:** círculos e tags não entram no cartão; os 5 000 resumos e o agregado de último contato de
+  todas as pessoas saíram.
+
+### 11.3 Depois
+
+Duas execuções: `node scripts/bench-people.ts detalhe` às 23h26 (semeadura em 156,5 s) e o alias
+oficial `npm run bench:people -- detalhe` às 23h33.
+
+| Variante                             | Rodada | n   | p50 (ms) | p95 (ms)  | p99 (ms) | máx (ms) | consultas (serviço/rota) |
+| ------------------------------------ | ------ | --- | -------- | --------- | -------- | -------- | ------------------------ |
+| extra: cartão da Início (`overview`) | 1      | 100 | 25,59    | **28,93** | 30,07    | 30,54    | 5 / 6                    |
+| extra: cartão da Início (`overview`) | 2      | 100 | 27,21    | **40,11** | 49,78    | 53,07    | 5 / 6                    |
+
+O p95 caiu de 187,70 para **28,93 ms** na primeira rodada e **40,11 ms** na segunda (5,8× a 6,5×),
+com duas consultas a menos e sem carregar filhos que o cartão não mostra. A variação entre as duas
+rodadas de depois é a mesma da máquina nas seções 5 e 8; a distância para o antes é de desenho. A
+meta informal de < 100 ms do cartão passou com folga de 2,5× a 3,4×.
+
+## 12. Como reproduzir
 
 ```sh
 npm run bench:people                 # todos os cenários (8 a 10 min nesta máquina)

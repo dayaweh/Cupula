@@ -9,7 +9,6 @@ import {
   isNull,
   lt,
   lte,
-  max,
   ne,
   notExists,
   or,
@@ -20,7 +19,6 @@ import type { Habit } from '@cupula/contracts';
 import {
   cupolaMembers,
   eventExceptions,
-  eventPeople,
   events,
   financeAccounts,
   financeRecurrences,
@@ -31,7 +29,6 @@ import {
   jobs,
   people,
   personDates,
-  personInteractions,
   projectMilestones,
   projects,
   projectStatuses,
@@ -62,13 +59,13 @@ import { reminderDays } from '../finance/recurrences.ts';
 import { archivedDay, isScheduledOn, scheduledDays, weekOf } from '../habits/schedule.ts';
 import { isDone } from '../habits/stats.ts';
 import { cadenceState } from '../people/cadence.ts';
-import { lastContactDay } from '../people/contact.ts';
 import { occurrencesInRange } from '../people/dates.ts';
 import type { PersonDateInput } from '../people/dates.ts';
 import { createRecurrenceWork, defaultRecurrenceLimits, expandSeries } from '../recurrence.ts';
 import type { RecurrenceWork, SeriesException, SeriesInput } from '../recurrence.ts';
 import type { JobHandler } from '../scheduler.ts';
 import { listExceptionRowsForEvents } from './events-occurrences.ts';
+import { loadLastContactDays } from './last-contact.ts';
 import { toHabit } from './habits.ts';
 import { createRemindersService } from './reminders.ts';
 import type { ReminderItemType } from './reminders.ts';
@@ -1091,44 +1088,6 @@ function collectPersonReminders(
     return iterations;
   }
 
-  const interactionDays = new Map(
-    db
-      .select({
-        personId: personInteractions.personId,
-        day: max(personInteractions.occurredOn),
-      })
-      .from(personInteractions)
-      .where(scoped(personInteractions, ctx.userId))
-      .groupBy(personInteractions.personId)
-      .all()
-      .flatMap((row) => (row.day === null ? [] : [[row.personId, row.day] as const])),
-  );
-
-  const eventDays = new Map(
-    db
-      .select({
-        personId: eventPeople.personId,
-        day: max(events.startAt),
-      })
-      .from(eventPeople)
-      .innerJoin(events, eq(events.id, eventPeople.eventId))
-      .where(
-        and(
-          scoped(eventPeople, ctx.userId),
-          scoped(events, ctx.userId),
-          eq(events.origin, 'local'),
-          isNull(events.rrule),
-          ne(events.status, 'cancelled'),
-          lte(events.startAt, now),
-        ),
-      )
-      .groupBy(eventPeople.personId)
-      .all()
-      .flatMap((row) =>
-        row.day === null ? [] : [[row.personId, formatDay(row.day, timeZone)] as const],
-      ),
-  );
-
   const cadences = db
     .select({
       id: people.id,
@@ -1142,6 +1101,13 @@ function collectPersonReminders(
     .orderBy(asc(people.id))
     .limit(Math.max(1, iterationBudget - iterations))
     .all();
+  const lastContacts = loadLastContactDays(
+    db,
+    ctx.userId,
+    cadences.map((row) => row.id),
+    now,
+    timeZone,
+  );
 
   for (const row of cadences) {
     if (iterations >= iterationBudget) {
@@ -1152,17 +1118,10 @@ function collectPersonReminders(
     if (row.everyDays === null) {
       continue;
     }
-    const interactionDay = interactionDays.get(row.id);
-    const eventDay = eventDays.get(row.id);
-    const last = lastContactDay(
-      interactionDay === undefined ? [] : [interactionDay],
-      eventDay === undefined ? [] : [eventDay],
-      firstDay,
-    );
     const state = cadenceState(
       {
         everyDays: row.everyDays,
-        lastContactDay: last,
+        lastContactDay: lastContacts.get(row.id) ?? null,
         startedDay: row.startedDay,
         snoozedUntil: row.snoozedUntil,
       },

@@ -51,6 +51,7 @@ import {
   routineChecks,
   routines,
   routineSteps,
+  softDelete,
   taggings,
   tags,
   taskPeople,
@@ -1208,6 +1209,88 @@ export const personPhotoUndo: UndoHandler = {
   },
 };
 
+export const personEditUndo: UndoHandler = {
+  type: 'person',
+  snapshot(db, userId, entityId) {
+    const person = db
+      .select()
+      .from(people)
+      .where(and(eq(people.userId, userId), eq(people.id, entityId)))
+      .get();
+    if (person === undefined) {
+      return null;
+    }
+    return {
+      person: toJsonObject(person),
+      emails: liveChildRows(db, personEmails, userId, eq(personEmails.personId, entityId)),
+      phones: liveChildRows(db, personPhones, userId, eq(personPhones.personId, entityId)),
+      personLinks: liveChildRows(db, personLinks, userId, eq(personLinks.personId, entityId)),
+      dates: liveChildRows(db, personDates, userId, eq(personDates.personId, entityId)),
+      taggings: liveChildRows(
+        db,
+        taggings,
+        userId,
+        and(eq(taggings.entityType, 'person'), eq(taggings.entityId, entityId)),
+      ),
+      circles: liveChildRows(db, personCircles, userId, eq(personCircles.personId, entityId)),
+    };
+  },
+  restore(db, userId, entityId, snapshot, now) {
+    const message = 'Retrato da edição de pessoa inválido.';
+    const state = readObject(snapshot, message);
+    const person = readObject(state.person, message);
+    const emails = readObjects(state.emails, message);
+    const phones = readObjects(state.phones, message);
+    const personLinksRows = readObjects(state.personLinks, message);
+    const dates = readObjects(state.dates, message);
+    const taggingsRows = readObjects(state.taggings, message);
+    const circlesRows = readObjects(state.circles, message);
+    for (const table of [personEmails, personPhones, personLinks, personDates]) {
+      db.update(table)
+        .set(softDelete(now))
+        .where(and(eq(table.userId, userId), eq(table.personId, entityId)))
+        .run();
+    }
+    db.update(taggings)
+      .set(softDelete(now))
+      .where(
+        and(
+          eq(taggings.userId, userId),
+          eq(taggings.entityType, 'person'),
+          eq(taggings.entityId, entityId),
+        ),
+      )
+      .run();
+    db.update(personCircles)
+      .set(softDelete(now))
+      .where(and(eq(personCircles.userId, userId), eq(personCircles.personId, entityId)))
+      .run();
+    writeRow(db, people, person, now);
+    for (const row of emails) {
+      writeRow(db, personEmails, row, now);
+    }
+    for (const row of phones) {
+      writeRow(db, personPhones, row, now);
+    }
+    for (const row of personLinksRows) {
+      writeRow(db, personLinks, row, now);
+    }
+    for (const row of dates) {
+      writeRow(db, personDates, row, now);
+    }
+    for (const row of taggingsRows) {
+      writeRow(db, taggings, row, now);
+    }
+    for (const row of circlesRows) {
+      writeRow(db, personCircles, row, now);
+    }
+  },
+  resync(db, userId, entityId, _snapshot, core) {
+    const row = db.select().from(people).where(eq(people.id, entityId)).get();
+    core.syncSearch(userId, 'person', entityId, row === undefined ? null : toJsonObject(row));
+  },
+};
+
 export function circleDeleteSnapshot(
   db: CupulaDatabase,
   userId: string,
@@ -1626,6 +1709,33 @@ export function assertUndoDestination(
         'Retrato da remoção de membro inválido.',
       );
       assertLiveRole(db, userId, cupolaId, 'owner');
+      return;
+    }
+    case 'person': {
+      if (snapshot['person'] === undefined) {
+        return;
+      }
+      const message = 'Retrato da edição de pessoa inválido.';
+      const state = readObject(snapshot, message);
+      assertPersonDestination(
+        db,
+        userId,
+        {
+          person: readObject(state.person, message),
+          emails: readObjects(state.emails, message),
+          phones: readObjects(state.phones, message),
+          personLinks: readObjects(state.personLinks, message),
+          dates: readObjects(state.dates, message),
+          taggings: readObjects(state.taggings, message),
+          circles: readObjects(state.circles, message),
+          interactions: [],
+          eventPeople: [],
+          taskPeople: [],
+          mentions: [],
+          photo: null,
+        },
+        message,
+      );
       return;
     }
     case PERSON_DELETE_TYPE: {

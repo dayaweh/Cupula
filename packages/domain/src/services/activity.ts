@@ -5,7 +5,7 @@ import type { ActivityAction, ActivityLogEntry, JsonObject } from '@cupula/db';
 import { afterCursor, toPage } from '../core.ts';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
-import { assertUndoDestination, UNDO_STALE_MESSAGE } from '../entities.ts';
+import { assertUndoDestination, personEditUndo, UNDO_STALE_MESSAGE } from '../entities.ts';
 import { ConflictError, isUniqueViolation, NotFoundError, ValidationError } from '../errors.ts';
 import { redactActivityRow, sameSnapshot } from '../registry.ts';
 import type { EntityRegistry } from '../registry.ts';
@@ -127,7 +127,13 @@ export function createActivityService(core: Core): ActivityService {
         const { entityType, entityId } = entry;
         const now = ctx.now();
 
-        const handler = registry.findUndoHandler(entityType);
+        const editSnapshot =
+          entityType === 'person' &&
+          action === 'update' &&
+          entry.afterJson !== null &&
+          entry.afterJson['person'] !== undefined;
+        const handler =
+          registry.findUndoHandler(entityType) ?? (editSnapshot ? personEditUndo : undefined);
         if (handler !== undefined) {
           const current = handler.snapshot(db, ctx.userId, entityId);
           if (

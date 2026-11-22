@@ -10,6 +10,8 @@ import {
   PERSON_SNOOZE_DAYS,
   agendaRangeBounds,
   agendaRangeErrorMessage,
+  isRealDayInYear,
+  isRealMonthDay,
   isSafePersonUrl,
 } from '@cupula/contracts';
 import type {
@@ -32,7 +34,6 @@ import type {
   PersonInteractionCreateInput,
   PersonInteractionList,
   PersonMentionTarget,
-  PersonNoteItem,
   PersonNotesList,
   PersonSort,
   PersonSummary,
@@ -85,15 +86,17 @@ import { addDays, formatDay } from '../calendar-time.ts';
 import { afterCursor, encodeCursor } from '../core.ts';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
+import { personDayWindowFilter } from '../agenda/providers/people.ts';
 import { ConflictError, NotFoundError, PayloadTooLargeError, ValidationError } from '../errors.ts';
 import {
   PERSON_DELETE_TYPE,
   PERSON_PHOTO_TYPE,
   personDeleteUndo,
+  personEditUndo,
   personPhotoUndo,
 } from '../entities.ts';
 import { cadenceState } from '../people/cadence.ts';
-import { derivedMeetings, lastContactDay, mergeInteractions } from '../people/contact.ts';
+import { derivedMeetings, mergeInteractions } from '../people/contact.ts';
 import type { ContactEvent, DerivedMeeting } from '../people/contact.ts';
 import { ageOn, nextBirthday } from '../people/dates.ts';
 import { nextBirthdays, toContactOrder } from '../people/overview.ts';
@@ -102,6 +105,8 @@ import { assertBelowLimit, toJsonObject } from '../registry.ts';
 import type { UndoHandler } from '../registry.ts';
 import { replacePersonCircles } from './circles.ts';
 import { detectMime, imageDimensions, sanitizeFileName } from './file-type.ts';
+import { loadLastContactDays } from './last-contact.ts';
+import { listPersonNotes } from './person-mentions.ts';
 import { toEventSummary } from './events-occurrences.ts';
 import { userTimeZone } from './settings.ts';
 import { toTaskSummary } from './tasks.ts';
@@ -153,9 +158,7 @@ const CADENCE_MESSAGE = 'Cadência inválida.';
 const CONTROL_CHARS = /\p{Cc}/u;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_PATTERN = /^[+()\-.\s\d]+$/;
-const MONTH_DAYS = [0, 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] as const;
 const DERIVED_MEETING_LIMIT = 1_000;
-const LAST_CONTACT_WIDE = 1_000;
 const DUE_NULL_KEY = '9999-12-31';
 
 type PersonReminderItem = 'person_birthday' | 'person_date' | 'person_cadence';
@@ -239,25 +242,6 @@ export interface PeopleService {
 
 function fold(value: string): string {
   return personNameKey(value);
-}
-
-function isLeapYear(year: number): boolean {
-  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
-}
-
-function isRealMonthDay(month: number, day: number): boolean {
-  if (!Number.isInteger(month) || month < 1 || month > 12) {
-    return false;
-  }
-  const limit = MONTH_DAYS[month] ?? 0;
-  return Number.isInteger(day) && day >= 1 && day <= limit;
-}
-
-function isRealDayInYear(year: number, month: number, day: number): boolean {
-  if (!isRealMonthDay(month, day)) {
-    return false;
-  }
-  return month !== 2 || day !== 29 || isLeapYear(year);
 }
 
 function assertYear(year: number | null): void {
@@ -703,64 +687,7 @@ export function createPeopleService(core: Core): PeopleService {
   }
 
   function loadLastContact(ctx: Ctx, personIds: readonly string[]): Map<string, string | null> {
-    const result = new Map<string, string | null>();
-    if (personIds.length === 0) {
-      return result;
-    }
-    const now = ctx.now();
-    const timeZone = userTimeZone(db, ctx.userId);
-    const today = formatDay(now, timeZone);
-    const wide = personIds.length > LAST_CONTACT_WIDE;
-    const interactionScope = wide
-      ? scoped(personInteractions, ctx.userId)
-      : and(
-          scoped(personInteractions, ctx.userId),
-          inArray(personInteractions.personId, personIds),
-        );
-    const interactions = db
-      .select({
-        personId: personInteractions.personId,
-        day: sql<string>`max(${personInteractions.occurredOn})`,
-      })
-      .from(personInteractions)
-      .where(interactionScope)
-      .groupBy(personInteractions.personId)
-      .all();
-    const eventScope = wide
-      ? scoped(eventPeople, ctx.userId)
-      : and(scoped(eventPeople, ctx.userId), inArray(eventPeople.personId, personIds));
-    const eventDays = db
-      .select({ personId: eventPeople.personId, startedAt: sql<number>`max(${events.startAt})` })
-      .from(eventPeople)
-      .innerJoin(events, and(eq(events.id, eventPeople.eventId), isNull(events.deletedAt)))
-      .where(
-        and(
-          eventScope,
-          eq(events.origin, 'local'),
-          isNull(events.rrule),
-          ne(events.status, 'cancelled'),
-          lte(events.startAt, now),
-        ),
-      )
-      .groupBy(eventPeople.personId)
-      .all();
-    const manual = new Map(interactions.map((row) => [row.personId, row.day]));
-    const derived = new Map(
-      eventDays.map((row) => [row.personId, formatDay(row.startedAt, timeZone)]),
-    );
-    for (const personId of personIds) {
-      const manualDay = manual.get(personId);
-      const derivedDay = derived.get(personId);
-      result.set(
-        personId,
-        lastContactDay(
-          manualDay === undefined ? [] : [manualDay],
-          derivedDay === undefined ? [] : [derivedDay],
-          today,
-        ),
-      );
-    }
-    return result;
+    return loadLastContactDays(db, ctx.userId, personIds, ctx.now(), userTimeZone(db, ctx.userId));
   }
 
   function extrasFor(ctx: Ctx, personIds: readonly string[]): SummaryExtras {
@@ -1424,28 +1351,17 @@ export function createPeopleService(core: Core): PeopleService {
     }
   }
 
-  function overviewSource(rows: readonly SummaryPersonRow[], summaries: readonly PersonSummary[]) {
-    const byId = new Map(rows.map((row) => [row.id, row]));
-    return summaries.map((summary): OverviewPerson => {
-      const row = byId.get(summary.id);
-      return {
-        id: summary.id,
-        name: summary.name,
-        photoFileId: summary.photoFileId,
-        birthday:
-          summary.birthday === null
-            ? null
-            : {
-                month: summary.birthday.month,
-                day: summary.birthday.day,
-                year: summary.birthday.year ?? null,
-              },
-        contactEveryDays: summary.contactEveryDays,
-        cadenceStartedDay: row?.cadenceStartedDay ?? null,
-        contactSnoozedUntil: row?.contactSnoozedUntil ?? null,
-        lastContactDay: summary.lastContactDay,
-      };
-    });
+  function toOverviewPerson(row: SummaryPersonRow, lastContactDay: string | null): OverviewPerson {
+    return {
+      id: row.id,
+      name: row.name,
+      photoFileId: row.photoFileId,
+      birthday: birthdayOf(row),
+      contactEveryDays: row.contactEveryDays,
+      cadenceStartedDay: row.cadenceStartedDay,
+      contactSnoozedUntil: row.contactSnoozedUntil,
+      lastContactDay,
+    };
   }
 
   function relationshipFilters(ctx: Ctx, personId: string): SQL[] {
@@ -1586,71 +1502,6 @@ export function createPeopleService(core: Core): PeopleService {
       nextCursor:
         after.length > query.limit && last !== undefined
           ? encodeKeyCursor(last.occurredOn, last.id)
-          : null,
-    };
-  }
-
-  function notesOf(
-    ctx: Ctx,
-    personId: string,
-    query: { cursor?: string; limit: number },
-  ): PersonNotesList {
-    const rows = db
-      .select({
-        linkId: links.id,
-        pageId: pages.id,
-        title: pages.title,
-        icon: pages.icon,
-        updatedAt: pages.updatedAt,
-      })
-      .from(links)
-      .innerJoin(
-        pages,
-        and(
-          eq(pages.id, links.sourceId),
-          eq(pages.userId, ctx.userId),
-          isNull(pages.cupolaId),
-          isNull(pages.deletedAt),
-        ),
-      )
-      .where(
-        and(
-          scoped(links, ctx.userId),
-          eq(links.sourceType, 'page'),
-          eq(links.targetType, 'person'),
-          eq(links.targetId, personId),
-          eq(links.relation, 'mentions'),
-        ),
-      )
-      .orderBy(desc(pages.updatedAt), desc(links.id))
-      .all();
-    const items: PersonNoteItem[] = rows.map((row) => ({
-      linkId: row.linkId,
-      pageId: row.pageId,
-      title: row.title,
-      icon: row.icon,
-      updatedAt: row.updatedAt,
-    }));
-    const position = query.cursor === undefined ? null : decodeKeyCursor(query.cursor);
-    const after =
-      position === null
-        ? items
-        : items.filter((item) =>
-            isAfterDescKey(
-              { key: position.key, id: position.id },
-              {
-                key: String(item.updatedAt),
-                id: item.linkId,
-              },
-            ),
-          );
-    const page = after.slice(0, query.limit);
-    const last = page.at(-1);
-    return {
-      items: page,
-      nextCursor:
-        after.length > query.limit && last !== undefined
-          ? encodeKeyCursor(String(last.updatedAt), last.linkId)
           : null,
     };
   }
@@ -1975,6 +1826,7 @@ export function createPeopleService(core: Core): PeopleService {
         patch.contactEveryDays === undefined ? row.contactEveryDays : patch.contactEveryDays;
       assertEveryDays(contactEveryDays);
       const today = todayOf(ctx);
+      const enablingCadence = contactEveryDays !== null && row.contactEveryDays === null;
       const cadenceStartedDay =
         contactEveryDays === null
           ? null
@@ -1990,7 +1842,13 @@ export function createPeopleService(core: Core): PeopleService {
         row.contactEveryDays !== contactEveryDays || row.cadenceStartedDay !== cadenceStartedDay;
       return core.mutate(
         ctx,
-        { action: 'update', entityType: 'person', entityId: id, summary: 'Pessoa alterada' },
+        {
+          action: 'update',
+          entityType: 'person',
+          entityId: id,
+          summary: 'Pessoa alterada',
+          snapshot: () => personEditUndo.snapshot(db, ctx.userId, id),
+        },
         () => {
           const now = ctx.now();
           if (birthdayChanged || remindChanged) {
@@ -2015,7 +1873,8 @@ export function createPeopleService(core: Core): PeopleService {
               remindDaysBefore: patch.remindDaysBefore ?? row.remindDaysBefore,
               contactEveryDays,
               cadenceStartedDay,
-              contactSnoozedUntil: contactEveryDays === null ? null : row.contactSnoozedUntil,
+              contactSnoozedUntil:
+                contactEveryDays === null || enablingCadence ? null : row.contactSnoozedUntil,
               revision: row.revision + 1,
               ...touch(now),
             })
@@ -2039,7 +1898,9 @@ export function createPeopleService(core: Core): PeopleService {
           if (circleIds !== null) {
             replacePersonCircles(db, ctx.userId, id, circleIds, now);
           }
-          return detailOf(ctx, findPerson(ctx, id));
+          const updated = findPerson(ctx, id);
+          core.syncSearch(ctx.userId, 'person', id, toJsonObject(updated));
+          return detailOf(ctx, updated);
         },
       );
     },
@@ -2127,6 +1988,7 @@ export function createPeopleService(core: Core): PeopleService {
             .set({ pageId: null, photoFileId: null, ...softDelete(now) })
             .where(and(scoped(people, ctx.userId), eq(people.id, id)))
             .run();
+          core.syncSearch(ctx.userId, 'person', id, null);
         },
       );
       return { ok: true, impact };
@@ -2139,17 +2001,37 @@ export function createPeopleService(core: Core): PeopleService {
 
     overview(ctx) {
       const today = todayOf(ctx);
-      const rows = livePersonRows(ctx);
-      const extras = extrasFor(
-        ctx,
-        rows.map((row) => row.id),
+      const birthdayRows = db
+        .select(SUMMARY_COLUMNS)
+        .from(people)
+        .where(
+          and(
+            scoped(people, ctx.userId),
+            isNotNull(people.birthMonth),
+            isNotNull(people.birthDay),
+            personDayWindowFilter(people.birthMonth, people.birthDay, today, addDays(today, 30)),
+          ),
+        )
+        .all();
+      const birthdays = nextBirthdays(
+        birthdayRows.map((row) => toOverviewPerson(row, null)),
+        today,
+        30,
       );
-      const summaries = rows.map((row) => toSummary(row, extras, today));
-      const source = overviewSource(rows, summaries);
-      return {
-        birthdays: nextBirthdays(source, today, 30),
-        toContact: toContactOrder(source, today).slice(0, PERSON_OVERVIEW_ITEMS),
-      };
+      const cadenceRows = db
+        .select(SUMMARY_COLUMNS)
+        .from(people)
+        .where(and(scoped(people, ctx.userId), isNotNull(people.contactEveryDays)))
+        .all();
+      const lastContact = loadLastContact(
+        ctx,
+        cadenceRows.map((row) => row.id),
+      );
+      const toContact = toContactOrder(
+        cadenceRows.map((row) => toOverviewPerson(row, lastContact.get(row.id) ?? null)),
+        today,
+      ).slice(0, PERSON_OVERVIEW_ITEMS);
+      return { birthdays, toContact };
     },
 
     toContact(ctx) {
@@ -2256,8 +2138,7 @@ export function createPeopleService(core: Core): PeopleService {
     },
 
     notes(ctx, id, query) {
-      findPerson(ctx, id);
-      return notesOf(ctx, id, query);
+      return listPersonNotes(db, ctx.userId, id, query);
     },
 
     async setPhoto(ctx, id, bytes, fileName, baseRevision) {
@@ -2358,6 +2239,7 @@ export function createPeopleService(core: Core): PeopleService {
           entityType: 'person',
           entityId: id,
           summary: 'Nota da pessoa alterada',
+          snapshot: () => personEditUndo.snapshot(db, ctx.userId, id),
         },
         () => {
           db.update(people)
@@ -2374,6 +2256,7 @@ export function createPeopleService(core: Core): PeopleService {
       assertRevision(row, baseRevision);
       assertEveryDays(everyDays);
       const today = todayOf(ctx);
+      const enabling = everyDays !== null && row.contactEveryDays === null;
       const startedDay =
         everyDays === null
           ? null
@@ -2397,7 +2280,7 @@ export function createPeopleService(core: Core): PeopleService {
             .set({
               contactEveryDays: everyDays,
               cadenceStartedDay: startedDay,
-              contactSnoozedUntil: everyDays === null ? null : row.contactSnoozedUntil,
+              contactSnoozedUntil: everyDays === null || enabling ? null : row.contactSnoozedUntil,
               revision: row.revision + 1,
               ...touch(now),
             })
@@ -2413,13 +2296,13 @@ export function createPeopleService(core: Core): PeopleService {
         throw new ValidationError('Adiamento inválido.');
       }
       const row = findPerson(ctx, id);
+      if (row.contactEveryDays === null) {
+        throw new ConflictError('Ligue a cadência antes de adiar o contato.');
+      }
       const today = todayOf(ctx);
       const lastContact = loadLastContact(ctx, [id]).get(id) ?? null;
       const anchor = lastContact ?? row.cadenceStartedDay;
-      const base =
-        row.contactEveryDays === null || anchor === null
-          ? null
-          : addDays(anchor, row.contactEveryDays);
+      const base = anchor === null ? null : addDays(anchor, row.contactEveryDays);
       const target = addDays(today, days);
       const until = base !== null && base > target ? base : target;
       return core.mutate(

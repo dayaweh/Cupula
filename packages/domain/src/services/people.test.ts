@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   eventPeople,
@@ -9,6 +9,7 @@ import {
   people,
   personDates,
   personInteractions,
+  searchDocs,
   searchIndex,
   taskPeople,
   users,
@@ -378,6 +379,44 @@ describe('pessoa: listas, nota, área e tags', () => {
 
     const cleared = fixture.people.update(fixture.ctx, first.id, 2, { phones: [] });
     expect(cleared.phones).toEqual([]);
+  });
+
+  it('desfazer a edição devolve e-mails, telefones, redes, datas, tags e círculos', () => {
+    const circle = fixture.circles.list(fixture.ctx).items[0];
+    if (circle === undefined) throw new Error('faltou o círculo semeado');
+    const tag = fixture.tags.create(fixture.ctx, { name: 'Vizinha' });
+    const created = fixture.people.create(fixture.ctx, {
+      name: 'Helena Prado',
+      emails: [{ label: 'Pessoal', address: 'helena@exemplo.com' }],
+      phones: [{ label: 'Celular', number: '11987654321' }],
+      links: [{ label: 'Instagram', url: 'https://instagram.com/helena' }],
+      dates: [{ label: 'Casamento', month: 5, day: 3, year: 2018, yearly: true }],
+      circleIds: [circle.id],
+      tagIds: [tag.id],
+    });
+
+    fixture.people.update(fixture.ctx, created.id, 1, {
+      emails: [{ label: 'Trabalho', address: 'helena@trabalho.com' }],
+      phones: [],
+      links: [],
+      dates: [],
+      circleIds: [],
+      tagIds: [],
+    });
+
+    const entry = fixture.activity
+      .list(fixture.ctx, { limit: 20, entityType: 'person' })
+      .items.find((item) => item.action === 'update' && item.entityId === created.id);
+    expect(entry?.id).toBeDefined();
+    fixture.activity.undo(fixture.ctx, entry?.id ?? '');
+
+    const after = fixture.people.get(fixture.ctx, created.id);
+    expect(after.emails.map((email) => email.address)).toEqual(['helena@exemplo.com']);
+    expect(after.phones.map((phone) => phone.number)).toEqual(['11987654321']);
+    expect(after.links.map((link) => link.label)).toEqual(['Instagram']);
+    expect(after.dates.map((date) => date.label)).toEqual(['Casamento']);
+    expect(after.circles.map((item) => item.id)).toEqual([circle.id]);
+    expect(after.tagIds).toEqual([tag.id]);
   });
 
   it('normaliza e-mail e telefone para busca sem perder o texto digitado', () => {
@@ -877,6 +916,33 @@ describe('pessoa: cadência e "a contatar"', () => {
     expect(pushed.cadence.snoozedUntil).toBe(addDays(today(), 7));
     expect(pushed.isDue).toBe(false);
     expect(pushed.lastContactDay).toBeNull();
+  });
+
+  it('adiar exige a cadência ligada', () => {
+    const created = fixture.people.create(fixture.ctx, { name: 'Helena' });
+    expect(() => fixture.people.snooze(fixture.ctx, created.id, 3)).toThrow(ConflictError);
+  });
+
+  it('ligar a cadência zera o adiamento antigo, por setCadence e por PATCH', () => {
+    const first = fixture.people.create(fixture.ctx, { name: 'Helena' });
+    fixture.handle.db
+      .update(people)
+      .set({ contactSnoozedUntil: addDays(today(), 7) })
+      .where(eq(people.id, first.id))
+      .run();
+    const cadenced = fixture.people.setCadence(fixture.ctx, first.id, 1, 1);
+    expect(cadenced.cadence.snoozedUntil).toBeNull();
+    expect(cadenced.nextDueDay).toBe(addDays(today(), 1));
+
+    const second = fixture.people.create(fixture.ctx, { name: 'Tomás' });
+    fixture.handle.db
+      .update(people)
+      .set({ contactSnoozedUntil: addDays(today(), 7) })
+      .where(eq(people.id, second.id))
+      .run();
+    const patched = fixture.people.update(fixture.ctx, second.id, 1, { contactEveryDays: 1 });
+    expect(patched.cadence.snoozedUntil).toBeNull();
+    expect(patched.nextDueDay).toBe(addDays(today(), 1));
   });
 
   it('desligar a cadência limpa o prazo e mantém as interações', () => {
@@ -1396,15 +1462,30 @@ describe('busca: pessoa viva e do dono', () => {
   it('acha a pessoa e some da busca quando ela é apagada, voltando no desfazer', () => {
     const created = fixture.people.create(fixture.ctx, { name: 'Helena Prado' });
     expect(hits('helena')[0]).toMatchObject({ entityType: 'person', entityId: created.id });
+    const docOf = () =>
+      fixture.handle.db
+        .select()
+        .from(searchDocs)
+        .where(
+          and(
+            eq(searchDocs.userId, fixture.ctx.userId),
+            eq(searchDocs.entityType, 'person'),
+            eq(searchDocs.entityId, created.id),
+          ),
+        )
+        .get();
+    expect(docOf()).toBeDefined();
 
     fixture.people.remove(fixture.ctx, created.id);
     expect(hits('helena')).toEqual([]);
+    expect(docOf()).toBeUndefined();
 
     const entry = fixture.activity
       .list(fixture.ctx, { limit: 10, entityType: 'person_delete' })
       .items.find((item) => item.entityId === created.id);
     fixture.activity.undo(fixture.ctx, entry?.id ?? '');
     expect(hits('helena')[0]).toMatchObject({ entityType: 'person', entityId: created.id });
+    expect(docOf()).toBeDefined();
   });
 
   it('não devolve entrada de índice que aponta para pessoa de outro dono', () => {
