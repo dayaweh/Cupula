@@ -39,6 +39,8 @@ import {
   taskCompletions,
   tasks,
   touch,
+  travelReservations,
+  travelTrips,
 } from '@cupula/db';
 import type { JsonObject } from '@cupula/db';
 import {
@@ -50,6 +52,7 @@ import {
   zonedDateTimeToInstant,
 } from '../calendar-time.ts';
 import { personDayWindowFilter } from '../agenda/providers/people.ts';
+import { travelVisibleFilter } from '../agenda/providers/travel.ts';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
 import { IntegrityError, ValidationError } from '../errors.ts';
@@ -89,7 +92,7 @@ const DAY_MS = 24 * 60 * 60_000;
 const HOUR_MS = 60 * 60_000;
 const MINUTE_MS = 60_000;
 
-const ITEM_TYPES: readonly ReminderItemType[] = [
+const ITEM_TYPES: readonly HorizonItemType[] = [
   'event',
   'task',
   'routine',
@@ -100,7 +103,13 @@ const ITEM_TYPES: readonly ReminderItemType[] = [
   'person_birthday',
   'person_date',
   'person_cadence',
+  'travel_reservation',
 ];
+
+type HorizonItemType = ReminderItemType | 'travel_reservation';
+
+const TRAVEL_FLIGHT_REMIND_MINUTES = 24 * 60;
+const TRAVEL_DEFAULT_REMIND_MINUTES = 3 * 60;
 
 const FINANCE_STATEMENT_REMIND_DAYS = 2;
 
@@ -114,7 +123,7 @@ const PERSON_REMIND_TIME = '09:00';
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 interface DesiredReminder {
-  readonly entityType: ReminderItemType;
+  readonly entityType: HorizonItemType;
   readonly entityId: string;
   readonly occurrenceAt: number;
   readonly dueAt: number;
@@ -1136,6 +1145,94 @@ function collectPersonReminders(
   return iterations;
 }
 
+function collectTravelReservationReminders(
+  core: Core,
+  ctx: Ctx,
+  now: number,
+  horizonEnd: number,
+  desired: Map<string, DesiredReminder>,
+  scanned: Set<string>,
+  iterationBudget: number,
+): number {
+  if (iterationBudget <= 0) {
+    return 0;
+  }
+  const rows = core.db
+    .select({
+      id: travelReservations.id,
+      type: travelReservations.type,
+      title: travelReservations.title,
+      place: travelReservations.place,
+      startAt: travelReservations.startAt,
+      remindMinutes: travelReservations.remindMinutes,
+    })
+    .from(travelReservations)
+    .innerJoin(travelTrips, eq(travelTrips.id, travelReservations.tripId))
+    .where(
+      and(
+        isNull(travelReservations.deletedAt),
+        ne(travelReservations.status, 'cancelled'),
+        gt(travelReservations.startAt, now),
+        lt(travelReservations.startAt, horizonEnd),
+        isNull(travelTrips.deletedAt),
+        ne(travelTrips.status, 'cancelled'),
+        ne(travelTrips.status, 'dream'),
+        eq(travelTrips.remindEnabled, true),
+        travelVisibleFilter(core.db, ctx.userId),
+      ),
+    )
+    .orderBy(asc(travelReservations.startAt), asc(travelReservations.id))
+    .limit(Math.max(1, iterationBudget))
+    .all();
+
+  let iterations = 0;
+  for (const row of rows) {
+    if (iterations >= iterationBudget) {
+      break;
+    }
+    iterations += 1;
+    scanned.add(`travel_reservation:${row.id}`);
+    const minutes =
+      row.remindMinutes ??
+      (row.type === 'flight' ? TRAVEL_FLIGHT_REMIND_MINUTES : TRAVEL_DEFAULT_REMIND_MINUTES);
+    const want: DesiredReminder = {
+      entityType: 'travel_reservation',
+      entityId: row.id,
+      occurrenceAt: row.startAt,
+      dueAt: row.startAt - minutes * MINUTE_MS,
+      title: row.place === null ? row.title : `${row.title} · ${row.place}`,
+    };
+    desired.set(keyOf(want), want);
+  }
+  return iterations;
+}
+
+function liveTravelReservationIds(core: Core, ctx: Ctx, ids: readonly string[]): Set<string> {
+  if (ids.length === 0) {
+    return new Set();
+  }
+  return new Set(
+    core.db
+      .select({ id: travelReservations.id })
+      .from(travelReservations)
+      .innerJoin(travelTrips, eq(travelTrips.id, travelReservations.tripId))
+      .where(
+        and(
+          inArray(travelReservations.id, ids),
+          isNull(travelReservations.deletedAt),
+          ne(travelReservations.status, 'cancelled'),
+          isNull(travelTrips.deletedAt),
+          ne(travelTrips.status, 'cancelled'),
+          ne(travelTrips.status, 'dream'),
+          eq(travelTrips.remindEnabled, true),
+          travelVisibleFilter(core.db, ctx.userId),
+        ),
+      )
+      .all()
+      .map((row) => row.id),
+  );
+}
+
 export function refreshReminderHorizon(
   core: Core,
   ctx: Ctx,
@@ -1191,10 +1288,27 @@ export function refreshReminderHorizon(
     scanned,
     Math.max(0, iterationBudget - habitIterations - projectIterations - financeIterations),
   );
+  const travelIterations = collectTravelReservationReminders(
+    core,
+    ctx,
+    now,
+    horizonEnd,
+    desired,
+    scanned,
+    Math.max(
+      0,
+      iterationBudget - habitIterations - projectIterations - financeIterations - personIterations,
+    ),
+  );
   const eventScan = collectEventReminders(core, ctx, now, horizonEnd, desired, {
     iterationBudget: Math.max(
       0,
-      iterationBudget - habitIterations - projectIterations - financeIterations - personIterations,
+      iterationBudget -
+        habitIterations -
+        projectIterations -
+        financeIterations -
+        personIterations -
+        travelIterations,
     ),
     after: options.after ?? null,
   });
@@ -1218,12 +1332,28 @@ export function refreshReminderHorizon(
     .all();
 
   const remindersService = createRemindersService(core);
+  const liveTravel = liveTravelReservationIds(
+    core,
+    ctx,
+    existing
+      .filter((row) => row.entityType === 'travel_reservation' && row.entityId !== null)
+      .map((row) => row.entityId as string),
+  );
   let removed = 0;
   const kept = new Set<string>();
   for (const row of existing) {
     const key = keyOf(row);
     if (desired.has(key)) {
       kept.add(key);
+      continue;
+    }
+    if (
+      row.entityType === 'travel_reservation' &&
+      row.entityId !== null &&
+      !liveTravel.has(row.entityId)
+    ) {
+      remindersService.discardPending(ctx, row.id);
+      removed += 1;
       continue;
     }
     if (row.occurrenceAt === null || row.occurrenceAt <= now) {
@@ -1256,7 +1386,10 @@ export function refreshReminderHorizon(
       capped = true;
       break;
     }
-    const createdReminder = remindersService.createForOccurrence(ctx, want);
+    const createdReminder = remindersService.createForOccurrence(ctx, {
+      ...want,
+      entityType: want.entityType as ReminderItemType,
+    });
     if (createdReminder === null) {
       continue;
     }
@@ -1274,6 +1407,7 @@ export function refreshReminderHorizon(
       projectIterations +
       financeIterations +
       personIterations +
+      travelIterations +
       eventScan.iterations,
     nextCursor: eventScan.nextCursor,
   };

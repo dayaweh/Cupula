@@ -8,6 +8,8 @@ import {
   personNameKey,
   reminders as remindersTable,
   tasks as tasksTable,
+  travelReservations as travelReservationsTable,
+  travelTrips as travelTripsTable,
 } from '@cupula/db';
 import type { DatabaseHandle } from '@cupula/db';
 import type {
@@ -203,6 +205,52 @@ function addPersonRow(input: {
   return id;
 }
 
+function addTravelRow(input: {
+  readonly name: string;
+  readonly startDay: string;
+  readonly endDay: string;
+  readonly reservationAt: number;
+}): { tripId: string; reservationId: string } {
+  const tripId = newId();
+  const reservationId = newId();
+  const now = env.clock.now();
+  core.db
+    .insert(travelTripsTable)
+    .values({
+      id: tripId,
+      userId: ctx.userId,
+      createdAt: now,
+      updatedAt: now,
+      name: input.name,
+      status: 'planning',
+      startDay: input.startDay,
+      endDay: input.endDay,
+      timeZone: 'Europe/Lisbon',
+      revision: 1,
+    })
+    .run();
+  core.db
+    .insert(travelReservationsTable)
+    .values({
+      id: reservationId,
+      userId: ctx.userId,
+      createdAt: now,
+      updatedAt: now,
+      tripId,
+      type: 'flight',
+      title: 'Voo TP123',
+      startAt: input.reservationAt,
+      endAt: input.reservationAt + 2 * 60 * MINUTE_MS,
+      timeZone: 'Europe/Lisbon',
+      place: 'Lisboa',
+      status: 'confirmed',
+      paid: false,
+      revision: 1,
+    })
+    .run();
+  return { tripId, reservationId };
+}
+
 function fakeProvider(id: AgendaSourceId, count: number, start = 0): AgendaProvider {
   return {
     id,
@@ -260,7 +308,7 @@ describe('janela e fontes', () => {
     expect(() => resolveAgendaProviders(registry, ['habitos'])).toThrow(ValidationError);
   });
 
-  it('GET /agenda/sources devolve a identidade visual das oito fontes (7.4 e decisão 15)', () => {
+  it('GET /agenda/sources devolve a identidade visual das nove fontes (7.4 e decisão 15)', () => {
     const sources = agenda.sources(ctx).items;
     expect(sources.map((source) => source.id)).toEqual([
       'events',
@@ -271,6 +319,7 @@ describe('janela e fontes', () => {
       'finance',
       'projects',
       'people',
+      'travel',
     ]);
     expect(sources.find((source) => source.id === 'finance')).toEqual({
       id: 'finance',
@@ -283,6 +332,12 @@ describe('janela e fontes', () => {
       label: 'Pessoas',
       icon: 'users-round',
       palettes: ['magenta'],
+    });
+    expect(sources.find((source) => source.id === 'travel')).toEqual({
+      id: 'travel',
+      label: 'Viagens',
+      icon: 'plane',
+      palettes: ['teal'],
     });
     expect(sources.find((source) => source.id === 'events')).toMatchObject({
       label: 'Eventos',
@@ -331,6 +386,37 @@ describe('janela e fontes', () => {
       navigable: true,
       meta: { personId: helena, personName: 'Helena Prado', personItem: 'birthday', age: 35 },
     });
+  });
+
+  it('a fonte Viagens vem registrada e o cursor do feed pagina a faixa e a reserva', () => {
+    const { tripId, reservationId } = addTravelRow({
+      name: 'Lisboa e Porto 2027',
+      startDay: '2027-03-03',
+      endDay: '2027-03-09',
+      reservationAt: zonedDateTimeToInstant('2027-03-03', '22:40', 'Europe/Lisbon'),
+    });
+
+    const first = feed(rangeQuery('2027-03-01', '2027-03-12', { sources: ['travel'], limit: 1 }));
+    expect(first.items.map((item) => [item.kind, item.id])).toEqual([['trip', tripId]]);
+    expect(first.items[0]).toMatchObject({
+      allDay: true,
+      palette: 'teal',
+      icon: 'plane',
+      meta: { tripId, tripName: 'Lisboa e Porto 2027', tripStatus: 'booked' },
+    });
+    expect(first.nextCursor).not.toBeNull();
+
+    const second = feed(
+      rangeQuery('2027-03-01', '2027-03-12', {
+        sources: ['travel'],
+        limit: 1,
+        cursor: first.nextCursor ?? '',
+      }),
+    );
+    expect(second.items.map((item) => [item.kind, item.id])).toEqual([
+      ['trip_reservation', reservationId],
+    ]);
+    expect(second.nextCursor).toBeNull();
   });
 });
 

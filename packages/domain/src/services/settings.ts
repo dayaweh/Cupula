@@ -15,7 +15,15 @@ import { nextTimeOfDay } from '../time.ts';
 
 export const BACKUP_JOB_KIND = 'backup.daily';
 
-const KEYS = ['theme', 'density', 'locale', 'autoLockMinutes', 'backup', 'calendar'] as const;
+const KEYS = [
+  'theme',
+  'density',
+  'locale',
+  'autoLockMinutes',
+  'backup',
+  'calendar',
+  'online',
+] as const;
 type SettingKey = (typeof KEYS)[number];
 
 function sanitizeStoredCalendar(value: JsonValue): JsonValue {
@@ -151,12 +159,15 @@ export function createSettingsService(core: Core): SettingsService {
   }
 
   function applyPatch(ctx: Ctx, current: DeepReadonly<Settings>, input: SettingsPatch): Settings {
-    const { backup: backupPatch, calendar: calendarPatch, ...simple } = input;
+    const { backup: backupPatch, calendar: calendarPatch, online: onlinePatch, ...simple } = input;
     const next: Settings = { ...current };
     if (simple.theme !== undefined) next.theme = simple.theme;
     if (simple.density !== undefined) next.density = simple.density;
     if (simple.locale !== undefined) next.locale = simple.locale;
     if (simple.autoLockMinutes !== undefined) next.autoLockMinutes = simple.autoLockMinutes;
+    if (onlinePatch !== undefined) {
+      next.online = { enabled: onlinePatch.enabled };
+    }
     if (backupPatch !== undefined) {
       next.backup = {
         enabled: backupPatch.enabled ?? current.backup.enabled,

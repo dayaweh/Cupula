@@ -18,6 +18,7 @@ import {
   scoped,
   softDelete,
   touch,
+  travelTrips,
 } from '@cupula/db';
 import type { CupulaDatabase, JsonObject, LifeArea as LifeAreaRow } from '@cupula/db';
 import type { Core } from '../core.ts';
@@ -106,6 +107,7 @@ interface LifeAreaDeleteSnapshot {
   readonly habitIds: readonly string[];
   readonly goalIds: readonly string[];
   readonly personIds: readonly string[];
+  readonly tripIds: readonly string[];
   readonly projectAreas: readonly ProjectAreaPair[];
   readonly deleted: boolean;
 }
@@ -183,12 +185,34 @@ function lifeAreaDeleteSnapshot(
     .orderBy(asc(people.id))
     .all()
     .map((person) => person.id);
-  return { areaId, habitIds, goalIds, personIds, projectAreas, deleted: row.deletedAt !== null };
+  const tripIds = db
+    .select({ id: travelTrips.id })
+    .from(travelTrips)
+    .where(
+      and(
+        eq(travelTrips.userId, userId),
+        eq(travelTrips.lifeAreaId, areaId),
+        isNull(travelTrips.deletedAt),
+      ),
+    )
+    .orderBy(asc(travelTrips.id))
+    .all()
+    .map((trip) => trip.id);
+  return {
+    areaId,
+    habitIds,
+    goalIds,
+    personIds,
+    tripIds,
+    projectAreas,
+    deleted: row.deletedAt !== null,
+  };
 }
 
 function readLifeAreaDeleteSnapshot(snapshot: JsonObject): LifeAreaDeleteSnapshot {
   const { areaId, habitIds, goalIds, deleted } = snapshot;
   const personIds = snapshot['personIds'] ?? [];
+  const tripIds = snapshot['tripIds'] ?? [];
   const projectAreas = readProjectAreaPairs(snapshot['projectAreas'] ?? []);
   if (
     typeof areaId !== 'string' ||
@@ -196,11 +220,12 @@ function readLifeAreaDeleteSnapshot(snapshot: JsonObject): LifeAreaDeleteSnapsho
     !isStringArray(habitIds) ||
     !isStringArray(goalIds) ||
     !isStringArray(personIds) ||
+    !isStringArray(tripIds) ||
     projectAreas === null
   ) {
     throw new ValidationError('Retrato da área inválida.');
   }
-  return { areaId, habitIds, goalIds, personIds, projectAreas, deleted };
+  return { areaId, habitIds, goalIds, personIds, tripIds, projectAreas, deleted };
 }
 
 function applyLifeAreaDeleteState(
@@ -239,6 +264,16 @@ function applyLifeAreaDeleteState(
         ),
       )
       .run();
+    db.update(travelTrips)
+      .set({ lifeAreaId: null, revision: sql`${travelTrips.revision} + 1`, ...touch(now) })
+      .where(
+        and(
+          eq(travelTrips.userId, userId),
+          eq(travelTrips.lifeAreaId, snapshot.areaId),
+          isNull(travelTrips.deletedAt),
+        ),
+      )
+      .run();
     return;
   }
   db.update(lifeAreas)
@@ -265,6 +300,23 @@ function applyLifeAreaDeleteState(
     db.update(people)
       .set({ lifeAreaId: snapshot.areaId, revision: sql`${people.revision} + 1`, ...touch(now) })
       .where(and(eq(people.userId, userId), eq(people.id, personId), isNull(people.lifeAreaId)))
+      .run();
+  }
+  for (const tripId of snapshot.tripIds) {
+    db.update(travelTrips)
+      .set({
+        lifeAreaId: snapshot.areaId,
+        revision: sql`${travelTrips.revision} + 1`,
+        ...touch(now),
+      })
+      .where(
+        and(
+          eq(travelTrips.userId, userId),
+          eq(travelTrips.id, tripId),
+          isNull(travelTrips.lifeAreaId),
+          isNull(travelTrips.deletedAt),
+        ),
+      )
       .run();
   }
   for (const pair of snapshot.projectAreas) {
@@ -479,6 +531,7 @@ export function createLifeAreasService(core: Core): LifeAreasService {
               habitIds: [],
               goalIds: [],
               personIds: [],
+              tripIds: [],
               projectAreas: [],
               deleted: true,
             },

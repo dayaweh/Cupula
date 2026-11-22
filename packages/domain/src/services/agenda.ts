@@ -20,6 +20,7 @@ import { createProjectsProvider } from '../agenda/providers/projects.ts';
 import { createRemindersProvider } from '../agenda/providers/reminders.ts';
 import { createRoutinesProvider } from '../agenda/providers/routines.ts';
 import { createTasksProvider } from '../agenda/providers/tasks.ts';
+import { createTravelProvider } from '../agenda/providers/travel.ts';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
 import { ValidationError } from '../errors.ts';
@@ -42,7 +43,7 @@ interface FeedCursor {
 }
 
 const CURSOR_PATTERN =
-  /^(\d{1,16})\.([0-9a-f-]{36})\.(\d{1,16})\.(event|task|routine|reminder|habit|bill|project|person)$/;
+  /^(\d{1,16})\.([0-9a-f-]{36})\.(\d{1,16})\.(event|task|routine|reminder|habit|bill|project|person|trip|trip_reservation|trip_item)$/;
 
 function encodeFeedCursor(item: AgendaOccurrence): string {
   return Buffer.from(`${item.start}.${item.id}.${item.occurrenceAt}.${item.kind}`, 'utf8').toString(
@@ -110,6 +111,7 @@ export function createDefaultAgendaRegistry(core: Core): AgendaRegistry {
   registry.register(createFinanceProvider(core));
   registry.register(createProjectsProvider(core));
   registry.register(createPeopleProvider(core));
+  registry.register(createTravelProvider(core));
   return registry;
 }
 
