@@ -108,6 +108,10 @@ function attachedFixture(pageId: string): PageAttached {
       },
     ],
     project: null,
+    travelTrip: {
+      id: '00000000-0000-7000-8000-0000000000d1',
+      name: 'Lisboa e Porto 2027',
+    },
   };
 }
 
@@ -162,6 +166,16 @@ describe('painel de itens da nota', () => {
       'href',
       '/financas/recorrencias',
     );
+  });
+
+  it('mostra a viagem ligada ao diário, com link para a viagem (fase 8)', () => {
+    const pageId = '00000000-0000-7000-8000-0000000000f3';
+    const panel = renderAttachedLists(attachedFixture(pageId));
+
+    expect(within(panel).getByRole('heading', { name: 'Viagens' })).toBeInTheDocument();
+    expect(
+      within(panel).getByRole('link', { name: 'Abrir a viagem Lisboa e Porto 2027' }),
+    ).toHaveAttribute('href', '/viagens/00000000-0000-7000-8000-0000000000d1');
   });
 
   it('lista tarefas, eventos e lembretes presos à nota (I5)', async () => {

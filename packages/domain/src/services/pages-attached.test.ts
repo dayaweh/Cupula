@@ -1,10 +1,12 @@
 import path from 'node:path';
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { newId, tasks as tasksTable, users } from '@cupula/db';
+import { newId, tasks as tasksTable, travelTrips as travelTripsTable, users } from '@cupula/db';
 import type { DatabaseHandle } from '@cupula/db';
 import { DiskFileStore } from '@cupula/storage';
 import { zonedDateTimeToInstant } from '../calendar-time.ts';
 import { Core } from '../core.ts';
+import { userCtx } from '../ctx.ts';
 import type { Ctx } from '../ctx.ts';
 import { createRegistry } from '../entities.ts';
 import { cleanup, openVault, rawHandle } from '../test-helpers.ts';
@@ -32,6 +34,8 @@ import { createRoutinesService } from './routines.ts';
 import type { RoutinesService } from './routines.ts';
 import { createTasksService } from './tasks.ts';
 import type { TasksService } from './tasks.ts';
+import { createTravelTripsService } from './travel-trips.ts';
+import type { TravelTripsService } from './travel-trips.ts';
 
 const TZ = 'America/Sao_Paulo';
 const MINUTE_MS = 60_000;
@@ -51,6 +55,7 @@ let financeAccounts: FinanceAccountsService;
 let financeCategories: FinanceCategoriesService;
 let financeTransactions: FinanceTransactionsService;
 let financeRecurrences: FinanceRecurrencesService;
+let trips: TravelTripsService;
 let calendarId: string;
 
 beforeEach(async () => {
@@ -78,6 +83,7 @@ beforeEach(async () => {
   financeCategories = createFinanceCategoriesService(core);
   financeTransactions = createFinanceTransactionsService(core);
   financeRecurrences = createFinanceRecurrencesService(core);
+  trips = createTravelTripsService(core);
   calendarId = createCalendarsService(core).ensureDefault(ctx).id;
 });
 
@@ -219,6 +225,36 @@ describe('itens da nota (I5 e S11)', () => {
       project: null,
       person: null,
     });
+  });
+
+  it('attached lista a viagem do diário e esconde viagem apagada ou sem acesso', () => {
+    const page = pages.create(ctx, { title: 'Diário de Lisboa e Porto' });
+    const trip = trips.create(ctx, { name: 'Lisboa e Porto 2027' });
+    trips.update(ctx, trip.id, trip.revision, { pageId: page.id });
+
+    expect(pages.attached(ctx, page.id).travelTrip).toEqual({
+      id: trip.id,
+      name: 'Lisboa e Porto 2027',
+    });
+
+    const otherUserId = newId();
+    const now = env.clock.now();
+    handle.db
+      .insert(users)
+      .values({ id: otherUserId, displayName: 'Outra pessoa', createdAt: now, updatedAt: now })
+      .run();
+    const otherCtx = userCtx(otherUserId, 'req-outra-viagem', env.clock.now);
+    const foreign = trips.create(otherCtx, { name: 'Viagem alheia' });
+    const otherPage = pages.create(ctx, { title: 'Nota sem viagem acessível' });
+    handle.db
+      .update(travelTripsTable)
+      .set({ pageId: otherPage.id })
+      .where(eq(travelTripsTable.id, foreign.id))
+      .run();
+    expect(pages.attached(ctx, otherPage.id).travelTrip).toBeUndefined();
+
+    trips.remove(ctx, trip.id);
+    expect(pages.attached(ctx, page.id).travelTrip).toBeUndefined();
   });
 
   it('S11: purgar a nota desliga page_id e não apaga tarefa, evento nem rotina', async () => {

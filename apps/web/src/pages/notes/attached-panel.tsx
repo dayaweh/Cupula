@@ -2,7 +2,15 @@ import type { PageAttached } from '@cupula/contracts';
 import { formatDate, formatDateTime } from '@cupula/i18n';
 import { useT } from '@cupula/i18n/react';
 import { Badge } from '@cupula/ui';
-import { AlarmClock, CalendarDays, Landmark, ReceiptText, Repeat, Target } from 'lucide-react';
+import {
+  AlarmClock,
+  CalendarDays,
+  Landmark,
+  Plane,
+  ReceiptText,
+  Repeat,
+  Target,
+} from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 
@@ -34,9 +42,29 @@ export function AttachedLists({ attached }: AttachedListsProps) {
     financeTransactions,
     financeRecurrences,
   } = attached;
+  const travelTrip = attached.travelTrip ?? null;
 
   return (
     <>
+      {travelTrip === null ? null : (
+        <AttachedGroup title={t('notes.attached.trips')}>
+          <ul className="grid gap-1.5">
+            <li className="min-w-0">
+              <Link
+                to={`/viagens/${encodeURIComponent(travelTrip.id)}`}
+                aria-label={t('notes.attached.openTrip', { title: travelTrip.name })}
+                className={LINK_CLASS}
+              >
+                <Plane aria-hidden="true" className="size-4 shrink-0 text-ink-3" />
+                <span className="min-w-0 flex-1 truncate">
+                  <bdi>{travelTrip.name}</bdi>
+                </span>
+              </Link>
+            </li>
+          </ul>
+        </AttachedGroup>
+      )}
+
       {tasks.length === 0 ? null : (
         <AttachedGroup title={t('notes.attached.tasks')}>
           <ul className="grid gap-1.5">

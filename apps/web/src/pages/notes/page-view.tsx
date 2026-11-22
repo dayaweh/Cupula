@@ -429,6 +429,7 @@ function AttachedPanel({
     linked.financeAccounts.length +
     linked.financeTransactions.length +
     linked.financeRecurrences.length +
+    (linked.travelTrip === undefined ? 0 : 1) +
     (linked.person === undefined || linked.person === null ? 0 : 1);
   const empty = attached.isSuccess && attachedCount === 0 && checklist.length === 0;
   const taskTitles = new Set(linked.tasks.map((task) => task.title.trim()));

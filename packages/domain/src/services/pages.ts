@@ -45,6 +45,7 @@ import {
   tagNameKey,
   tasks,
   touch,
+  travelTrips,
 } from '@cupula/db';
 import type {
   CalendarEvent,
@@ -60,6 +61,7 @@ import type { Ctx } from '../ctx.ts';
 import { ConflictError, IntegrityError, NotFoundError, ValidationError } from '../errors.ts';
 import { assertBelowLimit, toJsonObject } from '../registry.ts';
 import type { UndoHandler } from '../registry.ts';
+import { travelRoleOf } from '../travel/access.ts';
 import { toEventSummary } from './events-occurrences.ts';
 import { resolveLivePageAccess, resolvePageAccess } from './page-access.ts';
 import { createPageLinksService } from './page-links.ts';
@@ -550,6 +552,7 @@ export interface PageAttached {
   readonly financeRecurrences: PageAttachedLink[];
   readonly project: PageAttachedProject | null;
   readonly person: PageAttachedPerson | null;
+  readonly travelTrip?: { readonly id: string; readonly name: string };
 }
 
 function unlinkPageItems(
@@ -816,6 +819,20 @@ function attachedOf(db: CupulaDatabase, userId: string, pageId: string): PageAtt
     .from(people)
     .where(and(scoped(people, userId), eq(people.pageId, pageId)))
     .get();
+  const travelTripRow = db
+    .select({
+      id: travelTrips.id,
+      name: travelTrips.name,
+      userId: travelTrips.userId,
+      cupolaId: travelTrips.cupolaId,
+    })
+    .from(travelTrips)
+    .where(and(eq(travelTrips.pageId, pageId), isNull(travelTrips.deletedAt)))
+    .get();
+  const travelTrip =
+    travelTripRow !== undefined && travelRoleOf(db, userId, travelTripRow) !== null
+      ? { id: travelTripRow.id, name: travelTripRow.name }
+      : null;
   return {
     tasks: taskRows.map(toTaskSummary),
     events: eventRows.map(toEventSummary),
@@ -852,6 +869,7 @@ function attachedOf(db: CupulaDatabase, userId: string, pageId: string): PageAtt
     })),
     project: projectRow ?? null,
     person: personRow ?? null,
+    ...(travelTrip === null ? {} : { travelTrip }),
   };
 }
 

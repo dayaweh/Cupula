@@ -1150,7 +1150,7 @@ A construção fechou o contrato com os ajustes abaixo. Onde o texto original e 
 - **`travel_trip_edit` e `travel_budget_plan` são os tipos de atividade** da edição da viagem e do orçamento, no lugar do genérico `travel_budget`; a edição grava um retrato agregado com a viagem, as paradas, as posições do roteiro e as tags (e, em cúpula, a área, a meta, a conta e a cúpula da nota). (B2, B3, FX1, FX3)
 - **O `PUT .../paid` aceita `accountId`** além de `paid` e `baseRevision`, para o diálogo de pagamento perguntar a conta como a 7.6 pede; `POST`/`PATCH` de reserva continuam recusando `paid: true` com 400. (FX1, FX4)
 - **A nota do diário é ligada e desligada pelo `pageId` no `PATCH /travel/trips/:id`**, não por rota própria. (FX2)
-- **O `PageAttached.travelTrip` não é preenchido**: o schema existe e a 2.1/4.10 manda listar a viagem, mas `attachedOf` ainda não consulta `travel_trips.page_id`, então o painel de itens ligados da nota não mostra a viagem nesta fase. (B2, pendência de código)
+- **O `PageAttached.travelTrip` é preenchido pelo `attachedOf`** quando a nota é o diário de uma viagem viva e acessível: viagem apagada ou sem papel na cúpula não aparece (a resposta omite o campo), e o painel de itens ligados mostra a viagem com link para `/viagens/<id>`. (correção de fechamento)
 - **O `SearchHit` carrega `tripId`** para a reserva abrir a viagem certa e a paleta não varrer viagens. (FX3, FX4)
 - **`TravelChecklist` expõe `revision`**, que a saída da 5.7 não listava, porque o `PATCH` exige `baseRevision`. (B4)
 - **`TravelTrip` ganhou `remindEnabled`, `destination`, `nextReservation` e `checklist`** (além de `days`, `counts` e `page`, que a saída já tinha), para o cartão da lista e o interruptor do sino. (FX2, FX4)
