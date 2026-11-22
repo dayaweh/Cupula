@@ -108,6 +108,46 @@ import {
   taskFromChecklistInputSchema,
   taskTimeBlockInputSchema,
   taskUpdateInputSchema,
+  RATE_SCALE,
+  convertToBrlCents,
+  travelBudgetInputSchema,
+  travelChecklistApplyInputSchema,
+  travelChecklistCreateInputSchema,
+  travelChecklistItemCreateInputSchema,
+  travelChecklistItemUpdateInputSchema,
+  travelChecklistTemplateCreateInputSchema,
+  travelChecklistTemplateUpdateInputSchema,
+  travelChecklistUpdateInputSchema,
+  travelCompanionInputSchema,
+  travelExpenseCreateInputSchema,
+  travelExpenseRateInputSchema,
+  travelExpenseUpdateInputSchema,
+  travelGeocodeQuerySchema,
+  travelItineraryItemCreateInputSchema,
+  travelItineraryItemUpdateInputSchema,
+  travelItineraryMoveInputSchema,
+  travelPhotoOrderInputSchema,
+  travelPhotoUpdateInputSchema,
+  travelPlaceCreateInputSchema,
+  travelPlaceListQuerySchema,
+  travelPlaceSearchQuerySchema,
+  travelPlaceTripInputSchema,
+  travelPlaceUpdateInputSchema,
+  travelPlaceVisitInputSchema,
+  travelRateQuerySchema,
+  travelRateRefreshInputSchema,
+  travelReservationCreateInputSchema,
+  travelReservationListQuerySchema,
+  travelReservationPaidInputSchema,
+  travelReservationUpdateInputSchema,
+  travelTripAccountInputSchema,
+  travelTripAreaInputSchema,
+  travelTripCoverInputSchema,
+  travelTripCreateInputSchema,
+  travelTripGoalInputSchema,
+  travelTripListQuerySchema,
+  travelTripOrderInputSchema,
+  travelTripUpdateInputSchema,
   type ActivityEntry,
   type AgendaOccurrence,
   type AgendaSource,
@@ -225,6 +265,32 @@ import {
   type TaskPriority,
   type TaskStatus,
   type TaskSummary,
+  type PersonRef,
+  type TravelBudgetCategory,
+  type TravelBudgetSummary,
+  type TravelChecklist,
+  type TravelChecklistTemplate,
+  type TravelCompanion,
+  type TravelExpense,
+  type TravelItinerary,
+  type TravelItineraryDay,
+  type TravelItineraryItem,
+  type TravelMapData,
+  type TravelOverview,
+  type TravelOverviewTrip,
+  type TravelPhoto,
+  type TravelPlace,
+  type TravelPlaceKind,
+  type TravelRate,
+  type TravelRateOrigin,
+  type TravelReservation,
+  type TravelReservationType,
+  type TravelStatus,
+  type TravelStop,
+  type TravelTrip,
+  type TravelTripDetail,
+  type TravelTripImpact,
+  type TravelTripRef,
 } from '@cupula/contracts';
 import { vi } from 'vitest';
 import { daysBetween } from '../pages/people/people-format.ts';
@@ -544,6 +610,7 @@ interface FakeFinanceTransactionRecord {
   externalId: string | null;
   autoClear: boolean;
   pageId: string | null;
+  travelExpenseId?: string | null;
   tagIds: string[];
   revision: number;
   createdAt: number;
@@ -1527,6 +1594,538 @@ interface FakeEventPatch {
   status?: EventStatus;
 }
 
+interface FakeTravelTripRecord {
+  id: string;
+  name: string;
+  cupolaId: string | null;
+  status: 'dream' | 'planning' | 'cancelled';
+  startDay: string | null;
+  endDay: string | null;
+  timeZone: string;
+  coverFileId: string | null;
+  lifeAreaId: string | null;
+  pageId: string | null;
+  defaultAccountId: string | null;
+  budgetTotalCents: number;
+  remindEnabled: boolean;
+  goalId: string | null;
+  wishPlaceId: string | null;
+  position: number;
+  revision: number;
+  createdAt: number;
+  updatedAt: number;
+  deletedAt: number | null;
+}
+
+interface FakeTravelStopRecord {
+  id: string;
+  tripId: string;
+  city: string;
+  country: string;
+  countryCode: string | null;
+  startDay: string;
+  endDay: string;
+  timeZone: string | null;
+  lat: number | null;
+  lon: number | null;
+  position: number;
+  revision: number;
+  deletedAt: number | null;
+}
+
+interface FakeTravelItineraryRecord {
+  id: string;
+  tripId: string;
+  day: string | null;
+  position: number;
+  title: string;
+  time: string | null;
+  place: string | null;
+  note: string | null;
+  link: string | null;
+  revision: number;
+  deletedAt: number | null;
+}
+
+interface FakeTravelReservationRecord {
+  id: string;
+  tripId: string;
+  type: TravelReservationType;
+  title: string;
+  startAt: number;
+  endAt: number;
+  timeZone: string;
+  place: string | null;
+  confirmationCode: string | null;
+  amountMinor: number | null;
+  currency: string | null;
+  status: 'pending' | 'confirmed' | 'cancelled';
+  paid: boolean;
+  paidExpenseId: string | null;
+  remindMinutes: number | null;
+  note: string | null;
+  airline: string | null;
+  flightNumber: string | null;
+  origin: string | null;
+  destination: string | null;
+  address: string | null;
+  checkIn: string | null;
+  checkOut: string | null;
+  fileIds: string[];
+  revision: number;
+  createdAt: number;
+  updatedAt: number;
+  deletedAt: number | null;
+}
+
+interface FakeTravelExpenseRecord {
+  id: string;
+  tripId: string;
+  category: TravelBudgetCategory;
+  description: string;
+  day: string;
+  amountMinor: number;
+  currency: string;
+  rateScaled: number;
+  rateSource: 'api' | 'manual';
+  rateDay: string;
+  brlCents: number;
+  accountId: string;
+  paidByUserId: string;
+  reservationId: string | null;
+  transactionId: string | null;
+  revision: number;
+  createdAt: number;
+  updatedAt: number;
+  deletedAt: number | null;
+}
+
+interface FakeTravelBudgetRecord {
+  tripId: string;
+  category: TravelBudgetCategory;
+  plannedCents: number;
+  revision: number;
+}
+
+interface FakeTravelRateRecord {
+  currency: string;
+  day: string;
+  rateScaled: number;
+  source: TravelRateOrigin;
+  fetchedAt: number;
+}
+
+interface FakeTravelChecklistTemplateRecord {
+  id: string;
+  name: string;
+  position: number;
+  revision: number;
+  deletedAt: number | null;
+}
+
+interface FakeTravelChecklistTemplateItemRecord {
+  id: string;
+  templateId: string;
+  title: string;
+  position: number;
+  deletedAt: number | null;
+}
+
+interface FakeTravelChecklistRecord {
+  id: string;
+  tripId: string;
+  templateId: string | null;
+  name: string;
+  position: number;
+  revision: number;
+  deletedAt: number | null;
+}
+
+interface FakeTravelChecklistItemRecord {
+  id: string;
+  checklistId: string;
+  title: string;
+  checked: boolean;
+  position: number;
+  taskId: string | null;
+  revision: number;
+  deletedAt: number | null;
+}
+
+interface FakeTravelPhotoRecord {
+  id: string;
+  tripId: string;
+  fileId: string;
+  position: number;
+  caption: string | null;
+  takenDay: string | null;
+  revision: number;
+  deletedAt: number | null;
+}
+
+interface FakeTravelPlaceRecord {
+  id: string;
+  name: string;
+  city: string;
+  country: string;
+  countryCode: string | null;
+  lat: number | null;
+  lon: number | null;
+  note: string | null;
+  kind: TravelPlaceKind;
+  tripId: string | null;
+  itineraryItemId: string | null;
+  visitedDay: string | null;
+  revision: number;
+  createdAt: number;
+  updatedAt: number;
+  deletedAt: number | null;
+}
+
+interface FakeTravelCompanionRecord {
+  tripId: string;
+  personId: string;
+  revision: number;
+  deletedAt: number | null;
+}
+
+export interface FakeTravelStopOptions {
+  city: string;
+  country: string;
+  countryCode?: string | null | undefined;
+  startDay: string;
+  endDay: string;
+  timeZone?: string | null | undefined;
+  lat?: number | null | undefined;
+  lon?: number | null | undefined;
+}
+
+export interface FakeTravelTripOptions {
+  cupolaId?: string | null;
+  lifeAreaId?: string | null;
+  tagIds?: string[];
+  status?: 'dream' | 'planning' | 'cancelled';
+  startDay?: string | null;
+  endDay?: string | null;
+  timeZone?: string;
+  defaultAccountId?: string | null;
+  budgetTotalCents?: number;
+  remindEnabled?: boolean;
+  goalId?: string | null;
+  wishPlaceId?: string | null;
+  position?: number;
+  stops?: FakeTravelStopOptions[];
+  createNote?: boolean;
+  seedChecklists?: boolean;
+}
+
+export interface FakeTravelItineraryOptions {
+  day?: string | null;
+  title: string;
+  time?: string | null;
+  place?: string | null;
+  note?: string | null;
+  link?: string | null;
+}
+
+export interface FakeTravelReservationOptions {
+  type?: TravelReservationType;
+  title?: string;
+  startAt: number;
+  endAt: number;
+  timeZone?: string;
+  place?: string | null;
+  confirmationCode?: string | null;
+  amountMinor?: number | null;
+  currency?: string | null;
+  status?: 'pending' | 'confirmed' | 'cancelled';
+  paid?: boolean;
+  remindMinutes?: number | null;
+  note?: string | null;
+  flight?: {
+    airline?: string | null;
+    number?: string | null;
+    origin?: string | null;
+    destination?: string | null;
+  };
+  stay?: { address?: string | null; checkIn?: string | null; checkOut?: string | null };
+}
+
+export interface FakeTravelExpenseOptions {
+  category?: TravelBudgetCategory;
+  description?: string;
+  day?: string;
+  amountMinor: number;
+  currency?: string;
+  rateScaled?: number;
+  rateSource?: 'api' | 'manual';
+  accountId?: string;
+}
+
+export interface FakeTravelPhotoOptions {
+  caption?: string | null;
+  takenDay?: string | null;
+  fileName?: string;
+}
+
+export interface FakeTravelPlaceOptions {
+  city?: string;
+  country?: string;
+  countryCode?: string | null;
+  lat?: number | null;
+  lon?: number | null;
+  note?: string | null;
+  kind?: TravelPlaceKind;
+  tripId?: string | null;
+  itineraryItemId?: string | null;
+  visitedDay?: string | null;
+}
+
+function travelZonedDay(instant: number, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date(instant));
+  const value = (type: string): string => parts.find((part) => part.type === type)?.value ?? '';
+  return `${value('year')}-${value('month')}-${value('day')}`;
+}
+
+function travelZonedClock(instant: number, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone,
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date(instant));
+  const value = (type: string): string => parts.find((part) => part.type === type)?.value ?? '00';
+  return `${value('hour')}:${value('minute')}`;
+}
+
+function travelZonedInstant(day: string, time: string, timeZone: string): number {
+  const [year, month, date] = day.split('-').map(Number);
+  const [hours, minutes] = time.split(':').map(Number);
+  const guess = Date.UTC(year ?? 0, (month ?? 1) - 1, date ?? 1, hours ?? 0, minutes ?? 0);
+  const offsetAt = (instant: number): number => {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(new Date(instant));
+    const value = (type: string): number =>
+      Number(parts.find((part) => part.type === type)?.value ?? '0');
+    const local = Date.UTC(
+      value('year'),
+      value('month') - 1,
+      value('day'),
+      value('hour'),
+      value('minute'),
+      value('second'),
+    );
+    return local - instant;
+  };
+  let instant = guess - offsetAt(guess);
+  instant = guess - offsetAt(instant);
+  if (offsetAt(instant) !== offsetAt(guess)) instant = guess - offsetAt(instant);
+  return instant;
+}
+
+function travelRangeDays(startDay: string, endDay: string): string[] {
+  const days: string[] = [];
+  let day = startDay;
+  for (let guard = 0; guard < 366 && day <= endDay; guard += 1) {
+    days.push(day);
+    day = shiftDay(day, 1);
+  }
+  return days;
+}
+
+function travelDayDistance(startDay: string, endDay: string): number {
+  const start = instantOfDay(startDay);
+  const end = instantOfDay(endDay);
+  if (start === null || end === null) return 0;
+  return Math.round((end - start) / DAY_MS);
+}
+
+function travelEffectiveRange(
+  trip: { startDay: string | null; endDay: string | null },
+  stops: readonly { startDay: string; endDay: string }[],
+): { startDay: string; endDay: string } | null {
+  if (stops.length > 0) {
+    const startDay = stops.map((stop) => stop.startDay).sort()[0] ?? null;
+    const endDay =
+      stops
+        .map((stop) => stop.endDay)
+        .sort()
+        .at(-1) ?? null;
+    if (startDay === null || endDay === null) return null;
+    return { startDay, endDay };
+  }
+  if (trip.startDay === null || trip.endDay === null) return null;
+  return { startDay: trip.startDay, endDay: trip.endDay };
+}
+
+function travelStatusOf(input: {
+  stored: 'dream' | 'planning' | 'cancelled';
+  range: { startDay: string; endDay: string } | null;
+  hasConfirmedReservation: boolean;
+  today: string;
+}): TravelStatus {
+  if (input.stored === 'cancelled') return 'cancelled';
+  if (input.range === null) return 'dream';
+  if (input.range.startDay <= input.today && input.today <= input.range.endDay) return 'ongoing';
+  if (input.today > input.range.endDay) return 'done';
+  if (input.hasConfirmedReservation && input.today < input.range.startDay) return 'booked';
+  return 'planning';
+}
+
+function travelPickRate<T extends { day: string }>(rows: readonly T[], day: string): T | undefined {
+  const sorted = [...rows].sort((a, b) => a.day.localeCompare(b.day));
+  const exact = sorted.find((row) => row.day === day);
+  if (exact !== undefined) return exact;
+  const before = sorted.filter((row) => row.day < day).at(-1);
+  if (before !== undefined) return before;
+  return sorted[0];
+}
+
+const FAKE_TRAVEL_CURRENCY_RATES: Readonly<Record<string, number>> = {
+  BRL: RATE_SCALE,
+  USD: 545_000_000,
+  EUR: 612_000_000,
+  GBP: 705_000_000,
+  JPY: 3_600_000,
+  ARS: 550_000,
+  CAD: 400_000_000,
+  AUD: 360_000_000,
+  CHF: 640_000_000,
+};
+
+function fakeTravelRate(currency: string): number {
+  return FAKE_TRAVEL_CURRENCY_RATES[currency] ?? 500_000_000;
+}
+
+const FAKE_TRAVEL_BUDGET_CATEGORIES: readonly TravelBudgetCategory[] = [
+  'transport',
+  'stay',
+  'food',
+  'tours',
+  'shopping',
+  'other',
+];
+
+const FAKE_TRAVEL_RESERVATION_CATEGORY: Readonly<
+  Record<TravelReservationType, TravelBudgetCategory>
+> = {
+  flight: 'transport',
+  stay: 'stay',
+  car: 'transport',
+  train: 'transport',
+  tour: 'tours',
+  restaurant: 'food',
+  other: 'other',
+};
+
+const FAKE_TRAVEL_CATEGORY_NAME: Readonly<Record<TravelBudgetCategory, string>> = {
+  transport: 'Transporte',
+  stay: 'Hospedagem',
+  food: 'Alimentação',
+  tours: 'Passeios',
+  shopping: 'Compras',
+  other: 'Outros',
+};
+
+const FAKE_TRAVEL_GEOCODE = [
+  {
+    displayName: 'Sintra, Lisboa, Portugal',
+    name: 'Sintra',
+    city: 'Sintra',
+    country: 'Portugal',
+    countryCode: 'PT' as const,
+    lat: 38.8029,
+    lon: -9.3817,
+  },
+  {
+    displayName: 'Lisboa, Portugal',
+    name: 'Lisboa',
+    city: 'Lisboa',
+    country: 'Portugal',
+    countryCode: 'PT' as const,
+    lat: 38.7223,
+    lon: -9.1393,
+  },
+  {
+    displayName: 'Porto, Portugal',
+    name: 'Porto',
+    city: 'Porto',
+    country: 'Portugal',
+    countryCode: 'PT' as const,
+    lat: 41.1579,
+    lon: -8.6291,
+  },
+  {
+    displayName: 'Paris, Île-de-France, França',
+    name: 'Paris',
+    city: 'Paris',
+    country: 'França',
+    countryCode: 'FR' as const,
+    lat: 48.8566,
+    lon: 2.3522,
+  },
+  {
+    displayName: 'Tóquio, Japão',
+    name: 'Tóquio',
+    city: 'Tóquio',
+    country: 'Japão',
+    countryCode: 'JP' as const,
+    lat: 35.6762,
+    lon: 139.6503,
+  },
+];
+
+const FAKE_TRAVEL_WORLD = {
+  type: 'FeatureCollection' as const,
+  features: [
+    {
+      type: 'Feature' as const,
+      properties: { name: 'Portugal', iso_a2: 'PT' },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [-9.5, 36.9],
+            [-6.2, 36.9],
+            [-6.2, 42.2],
+            [-9.5, 42.2],
+            [-9.5, 36.9],
+          ],
+        ],
+      },
+    },
+    {
+      type: 'Feature' as const,
+      properties: { name: 'Brasil', iso_a2: 'BR' },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [-74, -34],
+            [-34, -34],
+            [-34, 5],
+            [-74, 5],
+            [-74, -34],
+          ],
+        ],
+      },
+    },
+  ],
+};
+
 export class FakeApi {
   state: ServerState = 'open';
   authenticated = true;
@@ -1606,6 +2205,25 @@ export class FakeApi {
   #mentionLinks = new Map<string, string>();
   #peoplePreviewOrder = 0;
   #personUndo = new Map<string, () => void>();
+  travelTrips: FakeTravelTripRecord[] = [];
+  travelStops: FakeTravelStopRecord[] = [];
+  travelItinerary: FakeTravelItineraryRecord[] = [];
+  travelReservations: FakeTravelReservationRecord[] = [];
+  travelExpenses: FakeTravelExpenseRecord[] = [];
+  travelBudgets: FakeTravelBudgetRecord[] = [];
+  travelRates: FakeTravelRateRecord[] = [];
+  travelChecklistTemplates: FakeTravelChecklistTemplateRecord[] = [];
+  travelChecklistTemplateItems: FakeTravelChecklistTemplateItemRecord[] = [];
+  travelChecklists: FakeTravelChecklistRecord[] = [];
+  travelChecklistItems: FakeTravelChecklistItemRecord[] = [];
+  travelPhotos: FakeTravelPhotoRecord[] = [];
+  travelPlaces: FakeTravelPlaceRecord[] = [];
+  travelCompanions: FakeTravelCompanionRecord[] = [];
+  #travelTemplatesSeeded = false;
+  #travelMoveUndo = new Map<
+    string,
+    readonly { id: string; day: string | null; position: number }[]
+  >();
   #milestoneUndo = new Map<
     string,
     { title: string; dueDay: string | null; doneAt: number | null; deletedAt: number | null }
@@ -2085,6 +2703,161 @@ export class FakeApi {
     };
     this.personDates.push(record);
     return this.#personDateOutput(record);
+  }
+
+  addTravelTrip(name: string, options: FakeTravelTripOptions = {}): TravelTripDetail {
+    const record: FakeTravelTripRecord = {
+      id: this.id(),
+      name,
+      cupolaId: options.cupolaId ?? null,
+      status: options.status ?? (options.startDay ? 'planning' : 'dream'),
+      startDay: options.startDay ?? null,
+      endDay: options.endDay ?? null,
+      timeZone: options.timeZone ?? 'America/Sao_Paulo',
+      coverFileId: null,
+      lifeAreaId: options.lifeAreaId ?? null,
+      pageId: null,
+      defaultAccountId: options.defaultAccountId ?? null,
+      budgetTotalCents: options.budgetTotalCents ?? 0,
+      remindEnabled: options.remindEnabled ?? true,
+      goalId: options.goalId ?? null,
+      wishPlaceId: options.wishPlaceId ?? null,
+      position:
+        options.position ?? this.travelTrips.filter((item) => item.deletedAt === null).length,
+      revision: 1,
+      createdAt: this.now,
+      updatedAt: this.now,
+      deletedAt: null,
+    };
+    this.travelTrips.push(record);
+    for (const stop of options.stops ?? []) this.#travelAddStop(record.id, stop);
+    if (options.tagIds !== undefined) {
+      this.taggings = this.taggings.filter(
+        (item) => !(item.entityType === 'travel_trip' && item.entityId === record.id),
+      );
+      this.taggings.push({
+        entityType: 'travel_trip',
+        entityId: record.id,
+        tagIds: [...options.tagIds],
+      });
+    }
+    if (options.createNote === true) {
+      const page = this.addPage(name);
+      record.pageId = page.id;
+    }
+    if (options.seedChecklists === true) this.#travelSeedTripChecklists(record);
+    return this.#travelTripDetail(record);
+  }
+
+  addTravelStop(tripId: string, options: FakeTravelStopOptions): TravelStop {
+    const record = this.#travelAddStop(tripId, options);
+    return this.#travelStopOutput(record);
+  }
+
+  addTravelItineraryItem(tripId: string, options: FakeTravelItineraryOptions): TravelItineraryItem {
+    const record: FakeTravelItineraryRecord = {
+      id: this.id(),
+      tripId,
+      day: options.day ?? null,
+      position: this.travelItinerary.filter(
+        (item) =>
+          item.tripId === tripId && item.day === (options.day ?? null) && item.deletedAt === null,
+      ).length,
+      title: options.title,
+      time: options.time ?? null,
+      place: options.place ?? null,
+      note: options.note ?? null,
+      link: options.link ?? null,
+      revision: 1,
+      deletedAt: null,
+    };
+    this.travelItinerary.push(record);
+    return this.#travelItemOutput(record);
+  }
+
+  addTravelReservation(tripId: string, options: FakeTravelReservationOptions): TravelReservation {
+    const record = this.#travelAddReservation(tripId, options);
+    return this.#travelReservationOutput(record);
+  }
+
+  addTravelExpense(tripId: string, options: FakeTravelExpenseOptions): TravelExpense {
+    const trip = this.#travelTrip(tripId);
+    if (trip === undefined) throw new Error('Viagem inexistente no fake.');
+    const currency = options.currency ?? 'BRL';
+    const day = options.day ?? dayOf(this.now);
+    const record = this.#travelCreateExpense(trip, {
+      category: options.category ?? 'other',
+      description: options.description ?? 'Gasto',
+      day,
+      amountMinor: options.amountMinor,
+      currency,
+      rateScaled:
+        options.rateScaled ?? (currency === 'BRL' ? RATE_SCALE : fakeTravelRate(currency)),
+      rateSource: options.rateSource ?? 'api',
+      rateDay: day,
+      ...(options.accountId === undefined ? {} : { accountId: options.accountId }),
+      paidByUserId: FAKE_USER_ID,
+      reservationId: null,
+    });
+    return this.#travelExpenseOutput(record);
+  }
+
+  addTravelPhoto(tripId: string, options: FakeTravelPhotoOptions = {}): TravelPhoto {
+    const record = this.#travelAddPhoto(tripId, options.fileName ?? 'foto.jpg', 2_048);
+    if (options.caption !== undefined) record.caption = options.caption;
+    if (options.takenDay !== undefined) record.takenDay = options.takenDay;
+    return this.#travelPhotoOutput(record);
+  }
+
+  addTravelPlace(name: string, options: FakeTravelPlaceOptions = {}): TravelPlace {
+    const kind = options.kind ?? 'wish';
+    const record: FakeTravelPlaceRecord = {
+      id: this.id(),
+      name,
+      city: options.city ?? name,
+      country: options.country ?? 'Portugal',
+      countryCode: options.countryCode ?? null,
+      lat: options.lat ?? null,
+      lon: options.lon ?? null,
+      note: options.note ?? null,
+      kind,
+      tripId: options.tripId ?? null,
+      itineraryItemId: options.itineraryItemId ?? null,
+      visitedDay: kind === 'visited' ? (options.visitedDay ?? dayOf(this.now)) : null,
+      revision: 1,
+      createdAt: this.now,
+      updatedAt: this.now,
+      deletedAt: null,
+    };
+    this.travelPlaces.push(record);
+    return this.#travelPlaceOutput(record);
+  }
+
+  addTravelRate(
+    currency: string,
+    day: string,
+    rateScaled: number = fakeTravelRate(currency),
+    source: TravelRateOrigin = 'awesomeapi',
+  ): TravelRate {
+    const record: FakeTravelRateRecord = {
+      currency,
+      day,
+      rateScaled,
+      source,
+      fetchedAt: this.now,
+    };
+    this.travelRates = this.travelRates.filter(
+      (item) => !(item.currency === currency && item.day === day),
+    );
+    this.travelRates.push(record);
+    return {
+      currency: record.currency as TravelRate['currency'],
+      day: record.day,
+      rateScaled: record.rateScaled,
+      source: record.source,
+      stale: false,
+      fetchedAt: record.fetchedAt,
+    };
   }
 
   addRoutine(title: string, options: FakeRoutineOptions = {}): RoutineDetail {
@@ -2919,6 +3692,18 @@ export class FakeApi {
   }
 
   #financeTransactionOutput(record: FakeFinanceTransactionRecord): FinanceTransaction {
+    const travelExpense =
+      record.travelExpenseId === undefined || record.travelExpenseId === null
+        ? undefined
+        : this.travelExpenses.find(
+            (item) => item.id === record.travelExpenseId && item.deletedAt === null,
+          );
+    const travelTrip =
+      travelExpense === undefined
+        ? undefined
+        : this.travelTrips.find(
+            (item) => item.id === travelExpense.tripId && item.deletedAt === null,
+          );
     return {
       id: record.id,
       kind: record.kind,
@@ -2940,6 +3725,19 @@ export class FakeApi {
       importBatchId: record.importBatchId,
       autoClear: record.autoClear,
       pageId: record.pageId,
+      ...(travelExpense === undefined || travelTrip === undefined
+        ? {}
+        : {
+            travelExpenseId: travelExpense.id,
+            travel: {
+              tripId: travelTrip.id,
+              tripName: travelTrip.name,
+              expenseId: travelExpense.id,
+              amountMinor: travelExpense.amountMinor,
+              currency: travelExpense.currency,
+              rateScaled: travelExpense.rateScaled,
+            },
+          }),
       revision: record.revision,
       tagIds: [...record.tagIds],
       attachmentCount: this.financeAttachments.filter((item) => item.transactionId === record.id)
@@ -6298,6 +7096,7 @@ export class FakeApi {
       'finance',
       'projects',
       'people',
+      'travel',
     ];
     const wanted = new Set(sources);
     const items: AgendaOccurrence[] = [
@@ -6315,6 +7114,7 @@ export class FakeApi {
       ...(wanted.has('people')
         ? this.personFeedItems.filter((item) => item.start < to && item.end > from)
         : []),
+      ...(wanted.has('travel') ? this.#travelFeedItems(from, to) : []),
     ].sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
 
     const limit = Math.max(1, parsed.data.limit);
@@ -6326,6 +7126,1135 @@ export class FakeApi {
       truncated: false,
       nextCursor: next < items.length ? String(next) : null,
     });
+  }
+
+  #travelTrip(id: string): FakeTravelTripRecord | undefined {
+    return this.travelTrips.find((item) => item.id === id && item.deletedAt === null);
+  }
+
+  #travelStops(tripId: string): FakeTravelStopRecord[] {
+    return this.travelStops
+      .filter((item) => item.tripId === tripId && item.deletedAt === null)
+      .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
+  }
+
+  #travelReservations(tripId: string): FakeTravelReservationRecord[] {
+    return this.travelReservations
+      .filter((item) => item.tripId === tripId && item.deletedAt === null)
+      .sort((a, b) => a.startAt - b.startAt || a.id.localeCompare(b.id));
+  }
+
+  #travelRange(trip: FakeTravelTripRecord): { startDay: string; endDay: string } | null {
+    return travelEffectiveRange(trip, this.#travelStops(trip.id));
+  }
+
+  #travelTripDays(trip: FakeTravelTripRecord): string[] {
+    const range = this.#travelRange(trip);
+    return range === null ? [] : travelRangeDays(range.startDay, range.endDay);
+  }
+
+  #travelStatus(trip: FakeTravelTripRecord): TravelStatus {
+    return travelStatusOf({
+      stored: trip.status,
+      range: this.#travelRange(trip),
+      hasConfirmedReservation: this.#travelReservations(trip.id).some(
+        (item) => item.status === 'confirmed',
+      ),
+      today: dayOf(this.now),
+    });
+  }
+
+  #travelTripOutput(trip: FakeTravelTripRecord): TravelTrip {
+    const range = this.#travelRange(trip);
+    const page = trip.pageId === null ? undefined : this.#alive(trip.pageId);
+    return {
+      id: trip.id,
+      name: trip.name,
+      cupolaId: trip.cupolaId,
+      myRole: trip.cupolaId === null ? null : 'owner',
+      status: this.#travelStatus(trip),
+      startDay: range?.startDay ?? null,
+      endDay: range?.endDay ?? null,
+      days: range === null ? 0 : travelDayDistance(range.startDay, range.endDay) + 1,
+      timeZone: trip.timeZone,
+      coverFileId: trip.coverFileId,
+      lifeAreaId: trip.lifeAreaId,
+      tagIds: this.taggings
+        .filter((item) => item.entityType === 'travel_trip' && item.entityId === trip.id)
+        .flatMap((item) => item.tagIds),
+      page: page === undefined ? null : { id: page.id, title: page.title },
+      defaultAccountId: trip.defaultAccountId,
+      budgetTotalCents: trip.budgetTotalCents,
+      goalId: trip.goalId,
+      counts: {
+        stops: this.#travelStops(trip.id).length,
+        reservations: this.#travelReservations(trip.id).length,
+        expenses: this.travelExpenses.filter(
+          (item) => item.tripId === trip.id && item.deletedAt === null,
+        ).length,
+        photos: this.travelPhotos.filter(
+          (item) => item.tripId === trip.id && item.deletedAt === null,
+        ).length,
+      },
+      revision: trip.revision,
+      createdAt: trip.createdAt,
+      updatedAt: trip.updatedAt,
+    };
+  }
+
+  #travelTripRef(trip: FakeTravelTripRecord): TravelTripRef {
+    const range = this.#travelRange(trip);
+    return {
+      id: trip.id,
+      name: trip.name,
+      startDay: range?.startDay ?? null,
+      endDay: range?.endDay ?? null,
+      status: this.#travelStatus(trip),
+      coverFileId: trip.coverFileId,
+    };
+  }
+
+  #travelTripDetail(trip: FakeTravelTripRecord): TravelTripDetail {
+    const wishPlace =
+      trip.wishPlaceId === null
+        ? undefined
+        : this.travelPlaces.find((item) => item.id === trip.wishPlaceId && item.deletedAt === null);
+    return {
+      ...this.#travelTripOutput(trip),
+      stops: this.#travelStops(trip.id).map((item) => this.#travelStopOutput(item)),
+      budget: this.#travelBudget(trip),
+      checklists: this.travelChecklists
+        .filter((item) => item.tripId === trip.id && item.deletedAt === null)
+        .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id))
+        .map((item) => this.#travelChecklistOutput(item)),
+      nextReservation: (() => {
+        const next = this.#travelReservations(trip.id).find((item) => item.status !== 'cancelled');
+        return next === undefined ? null : this.#travelReservationOutput(next);
+      })(),
+      companions: this.travelCompanions
+        .filter((item) => item.tripId === trip.id && item.deletedAt === null)
+        .map((item) => this.#travelCompanionOutput(item))
+        .flatMap((item) => (item.person === null ? [] : [item.person])),
+      wishPlace: wishPlace === undefined ? null : this.#travelPlaceOutput(wishPlace),
+    };
+  }
+
+  #travelStopOutput(record: FakeTravelStopRecord): TravelStop {
+    return {
+      id: record.id,
+      tripId: record.tripId,
+      city: record.city,
+      country: record.country,
+      countryCode: record.countryCode as TravelStop['countryCode'],
+      startDay: record.startDay,
+      endDay: record.endDay,
+      timeZone: record.timeZone,
+      lat: record.lat,
+      lon: record.lon,
+      position: record.position,
+      revision: record.revision,
+    };
+  }
+
+  #travelAddStop(tripId: string, options: FakeTravelStopOptions): FakeTravelStopRecord {
+    const record: FakeTravelStopRecord = {
+      id: this.id(),
+      tripId,
+      city: options.city,
+      country: options.country,
+      countryCode: options.countryCode ?? null,
+      startDay: options.startDay,
+      endDay: options.endDay,
+      timeZone: options.timeZone ?? null,
+      lat: options.lat ?? null,
+      lon: options.lon ?? null,
+      position: this.#travelStops(tripId).length,
+      revision: 1,
+      deletedAt: null,
+    };
+    this.travelStops.push(record);
+    return record;
+  }
+
+  #travelItemOutput(record: FakeTravelItineraryRecord): TravelItineraryItem {
+    return {
+      id: record.id,
+      day: record.day,
+      position: record.position,
+      title: record.title,
+      time: record.time,
+      place: record.place,
+      note: record.note,
+      link: record.link,
+      derived: false,
+      revision: record.revision,
+    };
+  }
+
+  #travelDerivedItem(record: FakeTravelReservationRecord): TravelItineraryItem {
+    return {
+      id: `${record.id}:r`,
+      derived: true,
+      reservationId: record.id,
+      day: travelZonedDay(record.startAt, record.timeZone),
+      time: travelZonedClock(record.startAt, record.timeZone),
+      title: record.title,
+      type: record.type,
+      place: record.place,
+      status: record.status,
+    };
+  }
+
+  #travelDayItems(tripId: string, day: string | null): TravelItineraryItem[] {
+    const manual = this.travelItinerary
+      .filter((item) => item.tripId === tripId && item.day === day && item.deletedAt === null)
+      .sort(
+        (a, b) =>
+          (a.time === null ? 1 : 0) - (b.time === null ? 1 : 0) ||
+          (a.time ?? '').localeCompare(b.time ?? '') ||
+          a.position - b.position ||
+          a.id.localeCompare(b.id),
+      )
+      .map((item) => this.#travelItemOutput(item));
+    if (day === null) return manual;
+    const derived = this.#travelReservations(tripId)
+      .filter(
+        (item) =>
+          item.status !== 'cancelled' && travelZonedDay(item.startAt, item.timeZone) === day,
+      )
+      .map((item) => this.#travelDerivedItem(item));
+    return [...derived, ...manual];
+  }
+
+  #travelItinerary(trip: FakeTravelTripRecord): TravelItinerary {
+    const days: TravelItineraryDay[] = this.#travelTripDays(trip).map((day) => ({
+      day,
+      items: this.#travelDayItems(trip.id, day),
+    }));
+    return {
+      days,
+      undated: { day: null, items: this.#travelDayItems(trip.id, null) },
+    };
+  }
+
+  #travelBudget(trip: FakeTravelTripRecord): TravelBudgetSummary {
+    const budgets = this.travelBudgets.filter((item) => item.tripId === trip.id);
+    const plannedOf = (category: TravelBudgetCategory): number =>
+      budgets.find((item) => item.category === category)?.plannedCents ?? 0;
+    const expenses = this.travelExpenses.filter(
+      (item) => item.tripId === trip.id && item.deletedAt === null,
+    );
+    const reservations = this.#travelReservations(trip.id).filter(
+      (item) => item.status !== 'cancelled' && !item.paid && item.amountMinor !== null,
+    );
+    const predictedOf = (category: TravelBudgetCategory): number =>
+      reservations
+        .filter((item) => FAKE_TRAVEL_RESERVATION_CATEGORY[item.type] === category)
+        .reduce((sum, item) => sum + this.#travelReservationBrl(item), 0);
+    const realizedOf = (category: TravelBudgetCategory): number =>
+      expenses
+        .filter((item) => item.category === category)
+        .reduce((sum, item) => sum + item.brlCents, 0);
+    const categories = FAKE_TRAVEL_BUDGET_CATEGORIES.map((category) => {
+      const plannedCents = plannedOf(category);
+      const realizedCents = realizedOf(category);
+      return {
+        category,
+        plannedCents,
+        predictedCents: predictedOf(category),
+        realizedCents,
+        percent: plannedCents === 0 ? 0 : Math.round((realizedCents * 100) / plannedCents),
+      };
+    });
+    const plannedCents = categories.reduce((sum, item) => sum + item.plannedCents, 0);
+    const realizedCents = categories.reduce((sum, item) => sum + item.realizedCents, 0);
+    const payers = new Map<string, number>();
+    for (const item of expenses) {
+      payers.set(item.paidByUserId, (payers.get(item.paidByUserId) ?? 0) + item.brlCents);
+    }
+    const goal = trip.goalId === null ? undefined : this.#goalRecord(trip.goalId);
+    return {
+      totalCents: trip.budgetTotalCents,
+      plannedCents,
+      predictedCents: categories.reduce((sum, item) => sum + item.predictedCents, 0),
+      realizedCents,
+      remainingCents: plannedCents - realizedCents,
+      percent: plannedCents === 0 ? 0 : Math.round((realizedCents * 100) / plannedCents),
+      categories,
+      payers: [...payers.entries()].map(([userId, brlCents]) => ({
+        userId,
+        name: userId === FAKE_USER_ID ? FAKE_USER_NAME : 'Você',
+        brlCents,
+      })),
+      goal:
+        goal === undefined || goal.kind !== 'numeric'
+          ? null
+          : {
+              id: goal.id,
+              title: goal.title,
+              percent: this.#travelGoalPercent(goal),
+              currentValue: this.#travelGoalCurrentValue(goal),
+              targetValue: goal.targetValue ?? 0,
+            },
+    };
+  }
+
+  #travelGoalCurrentValue(goal: FakeGoalRecord): number {
+    const last = this.goalCheckins
+      .filter((item) => item.goalId === goal.id && item.deletedAt === null)
+      .sort((a, b) => b.day.localeCompare(a.day) || b.createdAt - a.createdAt)[0];
+    return last?.value ?? goal.startValue ?? 0;
+  }
+
+  #travelGoalPercent(goal: FakeGoalRecord): number {
+    const start = goal.startValue ?? 0;
+    const target = goal.targetValue ?? 0;
+    if (target === start) return 100;
+    const current = this.#travelGoalCurrentValue(goal);
+    return Math.max(0, Math.min(100, Math.round(((current - start) * 100) / (target - start))));
+  }
+
+  #travelReservationBrl(record: FakeTravelReservationRecord): number {
+    if (record.amountMinor === null || record.currency === null) return 0;
+    const day = travelZonedDay(record.startAt, record.timeZone);
+    const rate =
+      record.currency === 'BRL'
+        ? RATE_SCALE
+        : (travelPickRate(
+            this.travelRates.filter((item) => item.currency === record.currency),
+            day,
+          )?.rateScaled ?? fakeTravelRate(record.currency));
+    const converted = convertToBrlCents({
+      amountMinor: record.amountMinor,
+      currency: record.currency,
+      rateScaled: rate,
+    });
+    return converted.ok ? converted.brlCents : 0;
+  }
+
+  #travelReservationOutput(record: FakeTravelReservationRecord): TravelReservation {
+    return {
+      id: record.id,
+      tripId: record.tripId,
+      type: record.type,
+      title: record.title,
+      startAt: record.startAt,
+      endAt: record.endAt,
+      timeZone: record.timeZone,
+      place: record.place,
+      confirmationCode: record.confirmationCode,
+      amountMinor: record.amountMinor,
+      currency: record.currency as TravelReservation['currency'],
+      amountBrlCents:
+        record.amountMinor === null || record.currency === null
+          ? null
+          : this.#travelReservationBrl(record),
+      status: record.status,
+      paid: record.paid,
+      paidExpenseId: record.paidExpenseId,
+      remindMinutes: record.remindMinutes,
+      note: record.note,
+      flight:
+        record.type === 'flight'
+          ? {
+              airline: record.airline,
+              number: record.flightNumber,
+              origin: record.origin,
+              destination: record.destination,
+            }
+          : null,
+      stay:
+        record.type === 'stay'
+          ? { address: record.address, checkIn: record.checkIn, checkOut: record.checkOut }
+          : null,
+      files: record.fileIds.flatMap((fileId) => {
+        const file = this.files.find((item) => item.id === fileId);
+        return file === undefined
+          ? []
+          : [{ id: file.id, name: file.originalName, size: file.size, mime: file.mime }];
+      }),
+      revision: record.revision,
+    };
+  }
+
+  #travelAddReservation(
+    tripId: string,
+    options: FakeTravelReservationOptions,
+  ): FakeTravelReservationRecord {
+    const type = options.type ?? 'other';
+    const record: FakeTravelReservationRecord = {
+      id: this.id(),
+      tripId,
+      type,
+      title: options.title ?? 'Reserva',
+      startAt: options.startAt,
+      endAt: options.endAt,
+      timeZone: options.timeZone ?? 'America/Sao_Paulo',
+      place: options.place ?? null,
+      confirmationCode: options.confirmationCode ?? null,
+      amountMinor: options.amountMinor ?? null,
+      currency: options.currency ?? null,
+      status: options.status ?? 'pending',
+      paid: options.paid ?? false,
+      paidExpenseId: null,
+      remindMinutes: options.remindMinutes ?? null,
+      note: options.note ?? null,
+      airline: options.flight?.airline ?? null,
+      flightNumber: options.flight?.number ?? null,
+      origin: options.flight?.origin ?? null,
+      destination: options.flight?.destination ?? null,
+      address: options.stay?.address ?? null,
+      checkIn: options.stay?.checkIn ?? null,
+      checkOut: options.stay?.checkOut ?? null,
+      fileIds: [],
+      revision: 1,
+      createdAt: this.now,
+      updatedAt: this.now,
+      deletedAt: null,
+    };
+    this.travelReservations.push(record);
+    return record;
+  }
+
+  #travelExpenseOutput(record: FakeTravelExpenseRecord): TravelExpense {
+    return {
+      id: record.id,
+      tripId: record.tripId,
+      category: record.category,
+      description: record.description,
+      day: record.day,
+      amountMinor: record.amountMinor,
+      currency: record.currency as TravelExpense['currency'],
+      rateScaled: record.rateScaled,
+      rateSource: record.rateSource,
+      rateDay: record.rateDay,
+      brlCents: record.brlCents,
+      accountId: record.accountId,
+      paidByUserId: record.paidByUserId,
+      paidByName: record.paidByUserId === FAKE_USER_ID ? FAKE_USER_NAME : 'Você',
+      reservationId: record.reservationId,
+      transactionId: record.transactionId,
+      revision: record.revision,
+    };
+  }
+
+  #travelChecklistOutput(record: FakeTravelChecklistRecord): TravelChecklist {
+    const items = this.travelChecklistItems
+      .filter((item) => item.checklistId === record.id && item.deletedAt === null)
+      .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
+    return {
+      id: record.id,
+      tripId: record.tripId,
+      name: record.name,
+      templateId: record.templateId,
+      position: record.position,
+      checkedCount: items.filter((item) => item.checked).length,
+      itemCount: items.length,
+      items: items.map((item) => ({
+        id: item.id,
+        title: item.title,
+        checked: item.checked,
+        position: item.position,
+        taskId: item.taskId,
+        revision: item.revision,
+      })),
+    };
+  }
+
+  #travelTemplateOutput(record: FakeTravelChecklistTemplateRecord): TravelChecklistTemplate {
+    return {
+      id: record.id,
+      name: record.name,
+      position: record.position,
+      items: this.travelChecklistTemplateItems
+        .filter((item) => item.templateId === record.id && item.deletedAt === null)
+        .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id))
+        .map((item) => ({ id: item.id, title: item.title, position: item.position })),
+      revision: record.revision,
+    };
+  }
+
+  #travelPlaceOutput(record: FakeTravelPlaceRecord): TravelPlace {
+    return {
+      id: record.id,
+      name: record.name,
+      city: record.city,
+      country: record.country,
+      countryCode: record.countryCode as TravelPlace['countryCode'],
+      lat: record.lat,
+      lon: record.lon,
+      note: record.note,
+      kind: record.kind,
+      tripId: record.tripId,
+      itineraryItemId: record.itineraryItemId,
+      visitedDay: record.visitedDay,
+      revision: record.revision,
+    };
+  }
+
+  #travelCompanionOutput(record: FakeTravelCompanionRecord): TravelCompanion {
+    const person = this.#alivePerson(record.personId);
+    const ref: PersonRef | null =
+      person === undefined
+        ? null
+        : {
+            id: person.id,
+            name: person.name,
+            nickname: person.nickname,
+            photoFileId: person.photoFileId,
+          };
+    return { personId: record.personId, person: ref, revision: record.revision };
+  }
+
+  #travelEnsureTemplates(): void {
+    if (this.#travelTemplatesSeeded) return;
+    const templates: readonly [string, readonly string[]][] = [
+      ['Mala', ['Documentos', 'Remédios', 'Carregadores', 'Roupas', 'Necessaire']],
+      [
+        'Antes de sair',
+        ['Reservas conferidas', 'Check-in feito', 'Documentos à mão', 'Casa fechada'],
+      ],
+    ];
+    for (const [name, items] of templates) {
+      const record: FakeTravelChecklistTemplateRecord = {
+        id: this.id(),
+        name,
+        position: this.travelChecklistTemplates.filter((item) => item.deletedAt === null).length,
+        revision: 1,
+        deletedAt: null,
+      };
+      this.travelChecklistTemplates.push(record);
+      for (const [index, title] of items.entries()) {
+        this.travelChecklistTemplateItems.push({
+          id: this.id(),
+          templateId: record.id,
+          title,
+          position: index,
+          deletedAt: null,
+        });
+      }
+    }
+    this.#travelTemplatesSeeded = true;
+  }
+
+  #travelSeedTripChecklists(trip: FakeTravelTripRecord): void {
+    this.#travelEnsureTemplates();
+    for (const template of this.travelChecklistTemplates.filter(
+      (item) => item.deletedAt === null,
+    )) {
+      this.#travelApplyTemplate(trip, template);
+    }
+  }
+
+  #travelApplyTemplate(
+    trip: FakeTravelTripRecord,
+    template: FakeTravelChecklistTemplateRecord,
+  ): FakeTravelChecklistRecord {
+    const checklist: FakeTravelChecklistRecord = {
+      id: this.id(),
+      tripId: trip.id,
+      templateId: template.id,
+      name: template.name,
+      position: this.travelChecklists.filter(
+        (item) => item.tripId === trip.id && item.deletedAt === null,
+      ).length,
+      revision: 1,
+      deletedAt: null,
+    };
+    this.travelChecklists.push(checklist);
+    const items = this.travelChecklistTemplateItems
+      .filter((item) => item.templateId === template.id && item.deletedAt === null)
+      .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
+    for (const [index, item] of items.entries()) {
+      this.travelChecklistItems.push({
+        id: this.id(),
+        checklistId: checklist.id,
+        title: item.title,
+        checked: false,
+        position: index,
+        taskId: null,
+        revision: 1,
+        deletedAt: null,
+      });
+    }
+    return checklist;
+  }
+
+  #travelAddPhoto(tripId: string, fileName: string, size: number): FakeTravelPhotoRecord {
+    const meta: FileMeta = {
+      id: this.id(),
+      mime: 'image/jpeg',
+      size,
+      sha256: 'a'.repeat(64),
+      originalName: fileName,
+      safeName: fileName.replace(/[^\w.\- ]/g, '_'),
+      disposition: 'inline',
+      width: 2560,
+      height: 1440,
+      createdAt: this.now,
+      updatedAt: this.now,
+    };
+    this.files.push(meta);
+    const record: FakeTravelPhotoRecord = {
+      id: this.id(),
+      tripId,
+      fileId: meta.id,
+      position: this.travelPhotos.filter(
+        (item) => item.tripId === tripId && item.deletedAt === null,
+      ).length,
+      caption: null,
+      takenDay: null,
+      revision: 1,
+      deletedAt: null,
+    };
+    this.travelPhotos.push(record);
+    const trip = this.#travelTrip(tripId);
+    if (trip !== undefined && trip.coverFileId === null) {
+      trip.coverFileId = meta.id;
+      trip.revision += 1;
+      trip.updatedAt = this.now;
+    }
+    return record;
+  }
+
+  #travelPhotoOutput(record: FakeTravelPhotoRecord): TravelPhoto {
+    return {
+      id: record.id,
+      fileId: record.fileId,
+      caption: record.caption,
+      takenDay: record.takenDay,
+      position: record.position,
+      revision: record.revision,
+    };
+  }
+
+  #travelRateFor(
+    currency: string,
+    day: string,
+  ): { record: FakeTravelRateRecord; stale: boolean } | null {
+    const rows = this.travelRates.filter((item) => item.currency === currency);
+    const picked = travelPickRate(rows, day);
+    return picked === undefined ? null : { record: picked, stale: picked.day !== day };
+  }
+
+  #travelRateOutput(currency: string, day: string): TravelRate | null {
+    const picked = this.#travelRateFor(currency, day);
+    if (picked === null) return null;
+    return {
+      currency: picked.record.currency as TravelRate['currency'],
+      day: picked.record.day,
+      rateScaled: picked.record.rateScaled,
+      source: picked.record.source,
+      stale: picked.stale,
+      fetchedAt: picked.record.fetchedAt,
+    };
+  }
+
+  #travelStoreRate(currency: string, day: string): FakeTravelRateRecord {
+    const record: FakeTravelRateRecord = {
+      currency,
+      day,
+      rateScaled: fakeTravelRate(currency),
+      source: 'awesomeapi',
+      fetchedAt: this.now,
+    };
+    this.travelRates = this.travelRates.filter(
+      (item) => !(item.currency === currency && item.day === day),
+    );
+    this.travelRates.push(record);
+    return record;
+  }
+
+  #travelEnsureCategories(): void {
+    let parent = this.financeCategories.find(
+      (item) => item.deletedAt === null && item.parentId === null && item.name === 'Viagem',
+    );
+    if (parent === undefined) {
+      parent = {
+        id: this.id(),
+        name: 'Viagem',
+        kind: 'expense',
+        parentId: null,
+        color: FAKE_FINANCE_COLOR,
+        icon: 'plane',
+        position: this.#financeCategoryRoots().length,
+        deletedAt: null,
+      };
+      this.financeCategories.push(parent);
+    }
+    for (const category of FAKE_TRAVEL_BUDGET_CATEGORIES) {
+      const name = FAKE_TRAVEL_CATEGORY_NAME[category];
+      const exists = this.financeCategories.some(
+        (item) => item.deletedAt === null && item.parentId === parent.id && item.name === name,
+      );
+      if (!exists) {
+        this.financeCategories.push({
+          id: this.id(),
+          name,
+          kind: 'expense',
+          parentId: parent.id,
+          color: FAKE_FINANCE_COLOR,
+          icon: null,
+          position: 0,
+          deletedAt: null,
+        });
+      }
+    }
+  }
+
+  #travelCategoryId(category: TravelBudgetCategory): string | null {
+    this.#travelEnsureCategories();
+    const parent = this.financeCategories.find(
+      (item) => item.deletedAt === null && item.parentId === null && item.name === 'Viagem',
+    );
+    if (parent === undefined) return null;
+    return (
+      this.financeCategories.find(
+        (item) =>
+          item.deletedAt === null &&
+          item.parentId === parent.id &&
+          item.name === FAKE_TRAVEL_CATEGORY_NAME[category],
+      )?.id ?? null
+    );
+  }
+
+  #travelCreateExpense(
+    trip: FakeTravelTripRecord,
+    input: {
+      category: TravelBudgetCategory;
+      description: string;
+      day: string;
+      amountMinor: number;
+      currency: string;
+      rateScaled: number;
+      rateSource: 'api' | 'manual';
+      rateDay: string;
+      accountId?: string;
+      paidByUserId: string;
+      reservationId: string | null;
+    },
+  ): FakeTravelExpenseRecord {
+    const accountId = input.accountId ?? trip.defaultAccountId;
+    if (accountId === null) throw new Error('Viagem sem conta no fake.');
+    const converted = convertToBrlCents({
+      amountMinor: input.amountMinor,
+      currency: input.currency,
+      rateScaled: input.rateScaled,
+    });
+    if (!converted.ok) throw new Error('Conversão inválida no fake.');
+    const record: FakeTravelExpenseRecord = {
+      id: this.id(),
+      tripId: trip.id,
+      category: input.category,
+      description: input.description,
+      day: input.day,
+      amountMinor: input.amountMinor,
+      currency: input.currency,
+      rateScaled: input.rateScaled,
+      rateSource: input.rateSource,
+      rateDay: input.rateDay,
+      brlCents: converted.brlCents,
+      accountId,
+      paidByUserId: input.paidByUserId,
+      reservationId: input.reservationId,
+      transactionId: null,
+      revision: 1,
+      createdAt: this.now,
+      updatedAt: this.now,
+      deletedAt: null,
+    };
+    this.travelExpenses.push(record);
+    const transaction: FakeFinanceTransactionRecord = {
+      id: this.id(),
+      kind: 'expense',
+      day: record.day,
+      amountCents: record.brlCents,
+      accountId: record.accountId,
+      transferAccountId: null,
+      categoryId: this.#travelCategoryId(record.category),
+      description: record.description,
+      note: `Viagem: ${trip.name}`,
+      paymentMethod: null,
+      status: 'cleared',
+      statementMonth: null,
+      installmentGroupId: null,
+      installmentIndex: null,
+      installmentCount: null,
+      recurrenceId: null,
+      occurrenceDay: null,
+      importBatchId: null,
+      externalId: null,
+      autoClear: false,
+      pageId: null,
+      travelExpenseId: record.id,
+      tagIds: [],
+      revision: 1,
+      createdAt: this.now,
+      updatedAt: this.now,
+      deletedAt: null,
+    };
+    this.financeTransactions.push(transaction);
+    record.transactionId = transaction.id;
+    return record;
+  }
+
+  #travelUpdateExpenseTransaction(record: FakeTravelExpenseRecord): void {
+    const transaction = this.financeTransactions.find(
+      (item) => item.id === record.transactionId && item.deletedAt === null,
+    );
+    if (transaction === undefined) return;
+    const trip = this.#travelTrip(record.tripId);
+    transaction.day = record.day;
+    transaction.amountCents = record.brlCents;
+    transaction.accountId = record.accountId;
+    transaction.categoryId = this.#travelCategoryId(record.category);
+    transaction.description = record.description;
+    transaction.note = trip === undefined ? transaction.note : `Viagem: ${trip.name}`;
+    transaction.updatedAt = this.now;
+  }
+
+  #travelDeleteExpense(record: FakeTravelExpenseRecord): void {
+    record.deletedAt = this.now;
+    if (record.transactionId !== null) {
+      const transaction = this.financeTransactions.find((item) => item.id === record.transactionId);
+      if (transaction !== undefined) transaction.deletedAt = this.now;
+    }
+  }
+
+  #travelRateForExpense(currency: string, day: string): { rateScaled: number; rateDay: string } {
+    if (currency === 'BRL') return { rateScaled: RATE_SCALE, rateDay: day };
+    const picked = this.#travelRateFor(currency, day);
+    if (picked === null) return { rateScaled: fakeTravelRate(currency), rateDay: day };
+    return { rateScaled: picked.record.rateScaled, rateDay: picked.record.day };
+  }
+
+  #travelSyncStoredStatus(trip: FakeTravelTripRecord): void {
+    if (trip.status === 'cancelled') return;
+    trip.status = this.#travelRange(trip) === null ? 'dream' : 'planning';
+  }
+
+  #travelUndateItemsOutsideRange(trip: FakeTravelTripRecord): void {
+    const range = this.#travelRange(trip);
+    for (const item of this.travelItinerary) {
+      if (item.tripId !== trip.id || item.deletedAt !== null || item.day === null) continue;
+      if (range === null || item.day < range.startDay || item.day > range.endDay) {
+        item.day = null;
+        item.revision += 1;
+      }
+    }
+  }
+
+  #travelSearchHits(term: string): FakeSearchHit[] {
+    const needle = term.trim().toLowerCase();
+    if (needle === '') return [];
+    const hits: FakeSearchHit[] = [];
+    for (const trip of this.travelTrips.filter((item) => item.deletedAt === null)) {
+      const stops = this.#travelStops(trip.id);
+      const haystack = [trip.name, ...stops.map((stop) => `${stop.city} ${stop.country}`)]
+        .join(' ')
+        .toLowerCase();
+      if (haystack.includes(needle)) {
+        hits.push({
+          entityType: 'travel_trip',
+          entityId: trip.id,
+          title: trip.name,
+          snippet: stops.map((stop) => stop.city).join(' · '),
+          day: this.#travelRange(trip)?.startDay ?? null,
+        });
+      }
+    }
+    for (const reservation of this.travelReservations.filter((item) => item.deletedAt === null)) {
+      const trip = this.#travelTrip(reservation.tripId);
+      if (trip === undefined) continue;
+      const haystack = [
+        reservation.title,
+        reservation.place ?? '',
+        reservation.confirmationCode ?? '',
+        reservation.airline ?? '',
+        reservation.flightNumber ?? '',
+      ]
+        .join(' ')
+        .toLowerCase();
+      if (haystack.includes(needle)) {
+        hits.push({
+          entityType: 'travel_reservation',
+          entityId: reservation.id,
+          title: reservation.title,
+          snippet: [reservation.place, reservation.confirmationCode]
+            .filter((value): value is string => value !== null)
+            .join(' · '),
+          day: travelZonedDay(reservation.startAt, reservation.timeZone),
+        });
+      }
+    }
+    for (const place of this.travelPlaces.filter((item) => item.deletedAt === null)) {
+      const haystack = [place.name, place.city, place.country, place.note ?? '']
+        .join(' ')
+        .toLowerCase();
+      if (haystack.includes(needle)) {
+        hits.push({
+          entityType: 'travel_place',
+          entityId: place.id,
+          title: place.name,
+          snippet: `${place.city}, ${place.country}`,
+          day: place.visitedDay,
+        });
+      }
+    }
+    return hits;
+  }
+
+  #travelFeedItems(from: number, to: number): AgendaOccurrence[] {
+    const items: AgendaOccurrence[] = [];
+    for (const trip of this.travelTrips.filter((item) => item.deletedAt === null)) {
+      const range = this.#travelRange(trip);
+      const status = this.#travelStatus(trip);
+      if (range === null || status === 'cancelled' || status === 'dream') continue;
+      const start = travelZonedInstant(range.startDay, '00:00', trip.timeZone);
+      const end = travelZonedInstant(shiftDay(range.endDay, 1), '00:00', trip.timeZone);
+      if (start >= to || end <= from) continue;
+      items.push({
+        kind: 'trip',
+        id: trip.id,
+        occurrenceAt: start,
+        title: trip.name,
+        start,
+        end,
+        allDay: true,
+        timeZone: trip.timeZone,
+        palette: 'teal',
+        icon: 'plane',
+        sourceId: 'travel',
+        navigable: true,
+        meta: { tripId: trip.id, tripName: trip.name, tripStatus: status },
+      });
+      for (const reservation of this.#travelReservations(trip.id)) {
+        if (reservation.status === 'cancelled') continue;
+        if (reservation.startAt >= to || reservation.endAt <= from) continue;
+        items.push({
+          kind: 'trip_reservation',
+          id: reservation.id,
+          occurrenceAt: reservation.startAt,
+          title:
+            reservation.place === null
+              ? reservation.title
+              : `${reservation.title} · ${reservation.place}`,
+          start: reservation.startAt,
+          end: reservation.endAt,
+          allDay: false,
+          timeZone: reservation.timeZone,
+          palette: 'teal',
+          icon: reservation.type === 'flight' ? 'plane' : 'ticket',
+          sourceId: 'travel',
+          navigable: true,
+          meta: {
+            tripId: trip.id,
+            reservationId: reservation.id,
+            reservationType: reservation.type,
+            ...(reservation.place === null ? {} : { place: reservation.place }),
+            ...(reservation.confirmationCode === null
+              ? {}
+              : { confirmationCode: reservation.confirmationCode }),
+          },
+        });
+      }
+      for (const item of this.travelItinerary) {
+        if (
+          item.tripId !== trip.id ||
+          item.deletedAt !== null ||
+          item.day === null ||
+          item.time === null
+        ) {
+          continue;
+        }
+        const start = travelZonedInstant(item.day, item.time, trip.timeZone);
+        const end = start + 3_600_000;
+        if (start >= to || end <= from) continue;
+        items.push({
+          kind: 'trip_item',
+          id: item.id,
+          occurrenceAt: start,
+          title: item.title,
+          start,
+          end,
+          allDay: false,
+          timeZone: trip.timeZone,
+          palette: 'teal',
+          icon: 'map-pin',
+          sourceId: 'travel',
+          navigable: true,
+          meta: {
+            tripId: trip.id,
+            itemId: item.id,
+            ...(item.place === null ? {} : { place: item.place }),
+          },
+        });
+      }
+    }
+    return items;
+  }
+
+  #travelOverview(): TravelOverview {
+    const today = dayOf(this.now);
+    const candidates = this.travelTrips.filter(
+      (item) => item.deletedAt === null && this.#travelRange(item) !== null,
+    );
+    const currentTrip = candidates.find((item) => {
+      const range = this.#travelRange(item);
+      if (range === null) return false;
+      return (
+        this.#travelStatus(item) === 'ongoing' && range.startDay <= today && today <= range.endDay
+      );
+    });
+    const nextTrip = candidates
+      .filter((item) => {
+        const range = this.#travelRange(item);
+        return range !== null && range.startDay > today && this.#travelStatus(item) !== 'cancelled';
+      })
+      .sort((a, b) => {
+        const rangeA = this.#travelRange(a);
+        const rangeB = this.#travelRange(b);
+        return (rangeA?.startDay ?? '').localeCompare(rangeB?.startDay ?? '');
+      })[0];
+    const wish =
+      currentTrip === undefined && nextTrip === undefined
+        ? this.travelPlaces
+            .filter((item) => item.deletedAt === null && item.kind === 'wish')
+            .sort((a, b) => a.id.localeCompare(b.id))[0]
+        : undefined;
+    return {
+      next: nextTrip === undefined ? null : this.#travelOverviewTrip(nextTrip, 'next'),
+      current: currentTrip === undefined ? null : this.#travelOverviewTrip(currentTrip, 'current'),
+      wish: wish === undefined ? null : this.#travelPlaceOutput(wish),
+    };
+  }
+
+  #travelOverviewTrip(trip: FakeTravelTripRecord, mode: 'next' | 'current'): TravelOverviewTrip {
+    const range = this.#travelRange(trip);
+    const today = dayOf(this.now);
+    const stops = this.#travelStops(trip.id);
+    const reservations = this.#travelReservations(trip.id).filter(
+      (item) => item.status !== 'cancelled',
+    );
+    const flight = reservations.find((item) => item.type === 'flight');
+    const nextReservation = reservations[0];
+    const checklists = this.travelChecklists
+      .filter((item) => item.tripId === trip.id && item.deletedAt === null)
+      .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
+    const checklist = checklists.find((item) => item.name === 'Mala') ?? checklists[0];
+    const todayItems =
+      mode === 'current'
+        ? this.#travelDayItems(trip.id, today)
+            .filter((item) => item.time !== null)
+            .slice(0, 4)
+            .map((item) => ({ time: item.time ?? null, title: item.title }))
+        : [];
+    return {
+      tripId: trip.id,
+      name: trip.name,
+      coverFileId: trip.coverFileId,
+      startDay: range?.startDay ?? null,
+      endDay: range?.endDay ?? null,
+      status: this.#travelStatus(trip),
+      daysUntil:
+        mode === 'next' && range !== null ? travelDayDistance(today, range.startDay) : null,
+      dayNumber:
+        mode === 'current' && range !== null ? travelDayDistance(range.startDay, today) + 1 : null,
+      totalDays: range === null ? 0 : travelDayDistance(range.startDay, range.endDay) + 1,
+      destinationCode:
+        flight?.destination ??
+        (stops[0] === undefined ? null : stops[0].city.slice(0, 3).toUpperCase()),
+      originCode: flight?.origin ?? null,
+      todayItems,
+      nextReservation:
+        nextReservation === undefined
+          ? null
+          : {
+              type: nextReservation.type,
+              title: nextReservation.title,
+              startAt: nextReservation.startAt,
+              timeZone: nextReservation.timeZone,
+            },
+      checklist:
+        checklist === undefined
+          ? null
+          : {
+              name: checklist.name,
+              checkedCount: this.travelChecklistItems.filter(
+                (item) =>
+                  item.checklistId === checklist.id && item.deletedAt === null && item.checked,
+              ).length,
+              itemCount: this.travelChecklistItems.filter(
+                (item) => item.checklistId === checklist.id && item.deletedAt === null,
+              ).length,
+            },
+    };
+  }
+
+  #travelImpact(trip: FakeTravelTripRecord): TravelTripImpact {
+    const expenses = this.travelExpenses.filter(
+      (item) => item.tripId === trip.id && item.deletedAt === null,
+    );
+    return {
+      stops: this.#travelStops(trip.id).length,
+      reservations: this.#travelReservations(trip.id).length,
+      expenses: expenses.length,
+      expensesCents: expenses.reduce((sum, item) => sum + item.brlCents, 0),
+      photos: this.travelPhotos.filter((item) => item.tripId === trip.id && item.deletedAt === null)
+        .length,
+      itineraryItems: this.travelItinerary.filter(
+        (item) => item.tripId === trip.id && item.deletedAt === null,
+      ).length,
+      checklists: this.travelChecklists.filter(
+        (item) => item.tripId === trip.id && item.deletedAt === null,
+      ).length,
+    };
+  }
+
+  #travelConflict(entity: { revision: number; updatedAt?: number }): Reply {
+    return failWithDetails(409, 'conflict', 'A viagem mudou em outra aba.', {
+      currentRevision: entity.revision,
+      updatedAt: entity.updatedAt ?? this.now,
+    });
+  }
+
+  #travelPayReservation(
+    trip: FakeTravelTripRecord,
+    record: FakeTravelReservationRecord,
+  ): { ok: true } | { ok: false; reply: Reply } {
+    if (record.paid) return { ok: true };
+    if (record.amountMinor === null || record.currency === null) {
+      return {
+        ok: false,
+        reply: fail(400, 'validation_error', 'Marcar como pago exige o valor da reserva.'),
+      };
+    }
+    const accountId =
+      trip.defaultAccountId ??
+      this.financeAccounts.find((item) => item.deletedAt === null && item.archivedAt === null)
+        ?.id ??
+      null;
+    if (accountId === null) {
+      return { ok: false, reply: fail(409, 'conflict', 'Escolha uma conta para a viagem.') };
+    }
+    const day = travelZonedDay(record.startAt, record.timeZone);
+    const rate = this.#travelRateForExpense(record.currency, day);
+    const expense = this.#travelCreateExpense(trip, {
+      category: FAKE_TRAVEL_RESERVATION_CATEGORY[record.type],
+      description: record.title,
+      day,
+      amountMinor: record.amountMinor,
+      currency: record.currency,
+      rateScaled: rate.rateScaled,
+      rateSource: 'api',
+      rateDay: rate.rateDay,
+      accountId,
+      paidByUserId: FAKE_USER_ID,
+      reservationId: record.id,
+    });
+    record.paid = true;
+    record.paidExpenseId = expense.id;
+    return { ok: true };
   }
 
   install(): this {
@@ -8602,7 +10531,12 @@ export class FakeApi {
 
     if (route === 'GET /search') {
       const q = (query.get('q') ?? '').toLowerCase();
-      return ok({ items: this.searchHits.filter((hit) => hit.title.toLowerCase().includes(q)) });
+      return ok({
+        items: [
+          ...this.searchHits.filter((hit) => hit.title.toLowerCase().includes(q)),
+          ...this.#travelSearchHits(query.get('q') ?? ''),
+        ],
+      });
     }
 
     if (route === 'GET /backups') return ok({ items: this.backups });
@@ -11295,6 +13229,10 @@ export class FakeApi {
         ...(query.get('status') === null ? {} : { status: query.get('status') ?? '' }),
         ...(query.get('kind') === null ? {} : { kind: query.get('kind') ?? '' }),
         ...(query.get('q') === null ? {} : { q: query.get('q') ?? '' }),
+        ...(query.get('travel') === null ? {} : { travel: query.get('travel') ?? '' }),
+        ...(query.get('travelTripId') === null
+          ? {}
+          : { travelTripId: query.get('travelTripId') ?? '' }),
         ...(query.get('cursor') === null ? {} : { cursor: query.get('cursor') ?? '' }),
         ...(query.get('limit') === null ? {} : { limit: query.get('limit') ?? '' }),
       });
@@ -11307,6 +13245,11 @@ export class FakeApi {
         .filter((item) => {
           if (item.deletedAt !== null) return false;
           if (item.day < data.from || item.day > data.to) return false;
+          if (data.travel === true && (item.travelExpenseId ?? null) === null) return false;
+          if (data.travelTripId !== undefined) {
+            const expense = this.travelExpenses.find((entry) => entry.id === item.travelExpenseId);
+            if (expense === undefined || expense.tripId !== data.travelTripId) return false;
+          }
           if (
             data.accountId !== undefined &&
             item.accountId !== data.accountId &&
@@ -11816,6 +13759,18 @@ export class FakeApi {
       if (!record) return fail(404, 'not_found', 'Lançamento não encontrado.');
 
       if (method === 'GET') return ok(this.#financeTransactionOutput(record));
+
+      if (record.travelExpenseId !== undefined && record.travelExpenseId !== null) {
+        if (method === 'PATCH' || method === 'DELETE') {
+          const expense = this.travelExpenses.find((item) => item.id === record.travelExpenseId);
+          return failWithDetails(
+            409,
+            'conflict',
+            'Edite esse gasto na viagem.',
+            expense === undefined ? {} : { tripId: expense.tripId },
+          );
+        }
+      }
 
       if (method === 'PATCH') {
         const parsed = financeTransactionUpdateInputSchema.safeParse(body);
@@ -12548,6 +14503,1795 @@ export class FakeApi {
       const raw = Number(query.get('limit') ?? '50');
       const limit = Number.isFinite(raw) ? Math.min(50, Math.max(1, Math.trunc(raw))) : 50;
       return ok({ items: this.google.conflicts.slice(0, limit) });
+    }
+
+    if (route === 'GET /travel/trips/overview') return ok(this.#travelOverview());
+
+    if (route === 'PUT /travel/trips/order') {
+      const parsed = travelTripOrderInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Ordem de viagens inválida.');
+      for (const [index, id] of parsed.data.ids.entries()) {
+        const trip = this.#travelTrip(id);
+        if (trip === undefined) return fail(404, 'not_found', 'Viagem não encontrada.');
+        trip.position = index;
+        trip.updatedAt = this.now;
+      }
+      return ok({ ok: true });
+    }
+
+    if (route === 'GET /travel/trips') {
+      const rawQuery = Object.fromEntries(query.entries());
+      const parsed = travelTripListQuerySchema.safeParse({
+        ...rawQuery,
+        ...(rawQuery.year === undefined ? {} : { year: Number(rawQuery.year) }),
+      });
+      if (!parsed.success) return fail(400, 'validation_error', 'Filtro de viagens inválido.');
+      const data = parsed.data;
+      const needle = data.q?.toLowerCase() ?? null;
+      const candidates = this.travelTrips
+        .filter((trip) => {
+          if (trip.deletedAt !== null) return false;
+          if (data.status !== undefined && this.#travelStatus(trip) !== data.status) return false;
+          if (data.cupolaId !== undefined && trip.cupolaId !== data.cupolaId) return false;
+          if (data.areaId !== undefined && trip.lifeAreaId !== data.areaId) return false;
+          if (
+            data.tagId !== undefined &&
+            !this.taggings.some(
+              (item) =>
+                item.entityType === 'travel_trip' &&
+                item.entityId === trip.id &&
+                item.tagIds.includes(data.tagId as string),
+            )
+          ) {
+            return false;
+          }
+          const range = this.#travelRange(trip);
+          if (data.year !== undefined) {
+            const year = range === null ? null : Number(range.startDay.slice(0, 4));
+            if (year !== data.year) return false;
+          }
+          if (needle !== null) {
+            const stops = this.#travelStops(trip.id);
+            const haystack = [trip.name, ...stops.map((stop) => `${stop.city} ${stop.country}`)]
+              .join(' ')
+              .toLowerCase();
+            if (!haystack.includes(needle)) return false;
+          }
+          return true;
+        })
+        .sort((a, b) => {
+          if (data.sort === 'name') return a.name.localeCompare(b.name, 'pt-BR');
+          if (data.sort === 'created') return b.createdAt - a.createdAt;
+          const rangeA = this.#travelRange(a);
+          const rangeB = this.#travelRange(b);
+          return (
+            (rangeA?.startDay ?? '9999-12-31').localeCompare(rangeB?.startDay ?? '9999-12-31') ||
+            a.position - b.position ||
+            a.id.localeCompare(b.id)
+          );
+        });
+      const start = Math.max(0, Number(data.cursor ?? '0') || 0);
+      const page = candidates.slice(start, start + data.limit);
+      const next = start + data.limit;
+      return ok({
+        items: page.map((item) => this.#travelTripOutput(item)),
+        nextCursor: next < candidates.length ? String(next) : null,
+      });
+    }
+
+    if (route === 'POST /travel/trips') {
+      const parsed = travelTripCreateInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Viagem inválida.');
+      const data = parsed.data;
+      if (this.travelTrips.filter((item) => item.deletedAt === null).length >= LIMITS.travelTrips) {
+        return fail(409, 'conflict', 'Teto de viagens atingido.');
+      }
+      if (
+        data.cupolaId !== undefined &&
+        data.cupolaId !== null &&
+        !this.cupolas.some((item) => item.id === data.cupolaId)
+      ) {
+        return fail(404, 'not_found', 'Cúpula não encontrada.');
+      }
+      if (
+        data.lifeAreaId !== undefined &&
+        data.lifeAreaId !== null &&
+        !this.lifeAreas.some((item) => item.id === data.lifeAreaId)
+      ) {
+        return fail(404, 'not_found', 'Área da vida não encontrada.');
+      }
+      const defaultAccountId =
+        data.defaultAccountId !== undefined
+          ? data.defaultAccountId
+          : (this.financeAccounts.find(
+              (item) => item.deletedAt === null && item.archivedAt === null,
+            )?.id ?? null);
+      if (
+        defaultAccountId !== null &&
+        !this.financeAccounts.some(
+          (item) => item.id === defaultAccountId && item.deletedAt === null,
+        )
+      ) {
+        return fail(404, 'not_found', 'Conta não encontrada.');
+      }
+      const hasDates = data.startDay !== undefined && data.startDay !== null;
+      const trip = this.addTravelTrip(data.name, {
+        cupolaId: data.cupolaId ?? null,
+        lifeAreaId: data.lifeAreaId ?? null,
+        tagIds: data.tagIds ?? [],
+        status: data.status ?? (hasDates ? 'planning' : 'dream'),
+        startDay: data.startDay ?? null,
+        endDay: data.endDay ?? null,
+        ...(data.timeZone === undefined ? {} : { timeZone: data.timeZone }),
+        defaultAccountId,
+        budgetTotalCents: data.budgetTotalCents ?? 0,
+        remindEnabled: data.remindEnabled ?? true,
+        goalId: data.goalId ?? null,
+        wishPlaceId: data.wishPlaceId ?? null,
+        stops: data.stops ?? [],
+        createNote: true,
+        seedChecklists: true,
+      });
+      const record = this.#travelTrip(trip.id);
+      if (record === undefined) return fail(404, 'not_found', 'Viagem não encontrada.');
+      this.#travelSyncStoredStatus(record);
+      for (const category of FAKE_TRAVEL_BUDGET_CATEGORIES) {
+        this.travelBudgets.push({ tripId: record.id, category, plannedCents: 0, revision: 1 });
+      }
+      this.log('create', 'travel_trip', record.id, 'Viagem criada');
+      return ok(this.#travelTripDetail(record), 201);
+    }
+
+    const travelTripImpactMatch = /^\/travel\/trips\/([^/]+)\/impact$/.exec(path);
+    if (travelTripImpactMatch !== null && method === 'GET') {
+      const trip = this.#travelTrip(travelTripImpactMatch[1] ?? '');
+      if (trip === undefined) return fail(404, 'not_found', 'Viagem não encontrada.');
+      return ok(this.#travelImpact(trip));
+    }
+
+    const travelTripActionMatch = /^\/travel\/trips\/([^/]+)\/(cover|area|goal|account)$/.exec(
+      path,
+    );
+    if (travelTripActionMatch !== null && method === 'PUT') {
+      const trip = this.#travelTrip(travelTripActionMatch[1] ?? '');
+      if (trip === undefined) return fail(404, 'not_found', 'Viagem não encontrada.');
+      const action = travelTripActionMatch[2];
+      if (action === 'cover') {
+        const parsed = travelTripCoverInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Capa inválida.');
+        if (parsed.data.baseRevision !== trip.revision) return this.#travelConflict(trip);
+        const photo = this.travelPhotos.find(
+          (item) =>
+            item.id === parsed.data.photoId && item.tripId === trip.id && item.deletedAt === null,
+        );
+        if (photo === undefined) return fail(404, 'not_found', 'Foto não encontrada.');
+        trip.coverFileId = photo.fileId;
+      }
+      if (action === 'area') {
+        const parsed = travelTripAreaInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Área inválida.');
+        if (
+          parsed.data.lifeAreaId !== null &&
+          !this.lifeAreas.some((item) => item.id === parsed.data.lifeAreaId)
+        ) {
+          return fail(404, 'not_found', 'Área da vida não encontrada.');
+        }
+        trip.lifeAreaId = parsed.data.lifeAreaId;
+      }
+      if (action === 'goal') {
+        const parsed = travelTripGoalInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Meta inválida.');
+        if (
+          parsed.data.goalId !== null &&
+          !this.goals.some((item) => item.id === parsed.data.goalId && item.deletedAt === null)
+        ) {
+          return fail(404, 'not_found', 'Meta não encontrada.');
+        }
+        trip.goalId = parsed.data.goalId;
+      }
+      if (action === 'account') {
+        const parsed = travelTripAccountInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Conta inválida.');
+        if (parsed.data.accountId !== null) {
+          const account = this.financeAccounts.find(
+            (item) => item.id === parsed.data.accountId && item.deletedAt === null,
+          );
+          if (account === undefined) return fail(404, 'not_found', 'Conta não encontrada.');
+          if (account.archivedAt !== null) {
+            return fail(409, 'conflict', 'Escolha uma conta ativa para a viagem.');
+          }
+        }
+        trip.defaultAccountId = parsed.data.accountId;
+      }
+      trip.revision += 1;
+      trip.updatedAt = this.now;
+      this.log('update', 'travel_trip', trip.id, 'Viagem alterada');
+      return ok(this.#travelTripDetail(trip));
+    }
+
+    const travelTripMapMatch = /^\/travel\/trips\/([^/]+)\/map$/.exec(path);
+    if (travelTripMapMatch !== null && method === 'GET') {
+      const trip = this.#travelTrip(travelTripMapMatch[1] ?? '');
+      if (trip === undefined) return fail(404, 'not_found', 'Viagem não encontrada.');
+      const places = this.travelPlaces.filter(
+        (item) => item.deletedAt === null && (item.tripId === trip.id || item.kind === 'visited'),
+      );
+      const countries = [
+        ...new Set(
+          this.travelPlaces
+            .filter(
+              (item) =>
+                item.deletedAt === null && item.kind === 'visited' && item.countryCode !== null,
+            )
+            .map((item) => item.countryCode as string),
+        ),
+      ];
+      return ok({
+        stops: this.#travelStops(trip.id).map((item) => this.#travelStopOutput(item)),
+        reservations: this.#travelReservations(trip.id).map((item) =>
+          this.#travelReservationOutput(item),
+        ),
+        places: places.map((item) => this.#travelPlaceOutput(item)),
+        visitedCountryCodes: countries as TravelMapData['visitedCountryCodes'],
+      });
+    }
+
+    const travelTripMatch = /^\/travel\/trips\/([^/]+)$/.exec(path);
+    if (travelTripMatch !== null && method === 'GET') {
+      const trip = this.#travelTrip(travelTripMatch[1] ?? '');
+      if (trip === undefined) return fail(404, 'not_found', 'Viagem não encontrada.');
+      return ok(this.#travelTripDetail(trip));
+    }
+
+    if (travelTripMatch !== null && method === 'PATCH') {
+      const trip = this.#travelTrip(travelTripMatch[1] ?? '');
+      if (trip === undefined) return fail(404, 'not_found', 'Viagem não encontrada.');
+      const parsed = travelTripUpdateInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Viagem inválida.');
+      const data = parsed.data;
+      if (data.baseRevision !== trip.revision) return this.#travelConflict(trip);
+      if (
+        data.lifeAreaId !== undefined &&
+        data.lifeAreaId !== null &&
+        !this.lifeAreas.some((item) => item.id === data.lifeAreaId)
+      ) {
+        return fail(404, 'not_found', 'Área da vida não encontrada.');
+      }
+      if (data.name !== undefined) trip.name = data.name;
+      if (data.cupolaId !== undefined) {
+        if (data.cupolaId !== null && !this.cupolas.some((item) => item.id === data.cupolaId)) {
+          return fail(404, 'not_found', 'Cúpula não encontrada.');
+        }
+        trip.cupolaId = data.cupolaId;
+      }
+      if (data.lifeAreaId !== undefined) trip.lifeAreaId = data.lifeAreaId;
+      if (data.startDay !== undefined) trip.startDay = data.startDay;
+      if (data.endDay !== undefined) trip.endDay = data.endDay;
+      if (data.timeZone !== undefined) trip.timeZone = data.timeZone;
+      if (data.defaultAccountId !== undefined) trip.defaultAccountId = data.defaultAccountId;
+      if (data.budgetTotalCents !== undefined) trip.budgetTotalCents = data.budgetTotalCents;
+      if (data.remindEnabled !== undefined) trip.remindEnabled = data.remindEnabled;
+      if (data.goalId !== undefined) trip.goalId = data.goalId;
+      if (data.wishPlaceId !== undefined) trip.wishPlaceId = data.wishPlaceId;
+      if (data.status !== undefined) trip.status = data.status;
+      if (data.stops !== undefined) {
+        for (const stop of this.travelStops) {
+          if (stop.tripId === trip.id && stop.deletedAt === null) stop.deletedAt = this.now;
+        }
+        for (const stop of data.stops) this.#travelAddStop(trip.id, stop);
+      }
+      if (data.tagIds !== undefined) {
+        this.taggings = this.taggings.filter(
+          (item) => !(item.entityType === 'travel_trip' && item.entityId === trip.id),
+        );
+        this.taggings.push({
+          entityType: 'travel_trip',
+          entityId: trip.id,
+          tagIds: [...data.tagIds],
+        });
+      }
+      this.#travelSyncStoredStatus(trip);
+      this.#travelUndateItemsOutsideRange(trip);
+      trip.revision += 1;
+      trip.updatedAt = this.now;
+      this.log('update', 'travel_trip', trip.id, 'Viagem alterada');
+      return ok(this.#travelTripDetail(trip));
+    }
+
+    if (travelTripMatch !== null && method === 'DELETE') {
+      const trip = this.#travelTrip(travelTripMatch[1] ?? '');
+      if (trip === undefined) return fail(404, 'not_found', 'Viagem não encontrada.');
+      trip.deletedAt = this.now;
+      for (const stop of this.travelStops) if (stop.tripId === trip.id) stop.deletedAt = this.now;
+      for (const item of this.travelItinerary) {
+        if (item.tripId === trip.id) item.deletedAt = this.now;
+      }
+      for (const reservation of this.travelReservations) {
+        if (reservation.tripId === trip.id) reservation.deletedAt = this.now;
+      }
+      for (const expense of this.travelExpenses) {
+        if (expense.tripId === trip.id && expense.deletedAt === null) {
+          this.#travelDeleteExpense(expense);
+        }
+      }
+      for (const photo of this.travelPhotos) {
+        if (photo.tripId === trip.id) photo.deletedAt = this.now;
+      }
+      for (const checklist of this.travelChecklists) {
+        if (checklist.tripId === trip.id) checklist.deletedAt = this.now;
+      }
+      for (const companion of this.travelCompanions) {
+        if (companion.tripId === trip.id) companion.deletedAt = this.now;
+      }
+      this.travelBudgets = this.travelBudgets.filter((item) => item.tripId !== trip.id);
+      this.log('delete', 'travel_trip_delete', trip.id, 'Viagem excluída');
+      return ok({ ok: true });
+    }
+
+    const travelItineraryMatch = /^\/travel\/trips\/([^/]+)\/itinerary$/.exec(path);
+    if (travelItineraryMatch !== null) {
+      const trip = this.#travelTrip(travelItineraryMatch[1] ?? '');
+      if (trip === undefined) return fail(404, 'not_found', 'Viagem não encontrada.');
+      if (method === 'GET') return ok(this.#travelItinerary(trip));
+      if (method === 'POST') {
+        const parsed = travelItineraryItemCreateInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Item de roteiro inválido.');
+        const range = this.#travelRange(trip);
+        if (
+          parsed.data.day !== null &&
+          (range === null || parsed.data.day < range.startDay || parsed.data.day > range.endDay)
+        ) {
+          return fail(400, 'validation_error', 'O dia precisa estar dentro das datas da viagem.');
+        }
+        if (
+          this.travelItinerary.filter((item) => item.tripId === trip.id && item.deletedAt === null)
+            .length >= LIMITS.travelItineraryItemsPerTrip
+        ) {
+          return fail(409, 'conflict', 'Teto de itens de roteiro atingido.');
+        }
+        const record: FakeTravelItineraryRecord = {
+          id: this.id(),
+          tripId: trip.id,
+          day: parsed.data.day,
+          position:
+            parsed.data.position ??
+            this.travelItinerary.filter(
+              (item) =>
+                item.tripId === trip.id && item.day === parsed.data.day && item.deletedAt === null,
+            ).length,
+          title: parsed.data.title,
+          time: parsed.data.time ?? null,
+          place: parsed.data.place ?? null,
+          note: parsed.data.note ?? null,
+          link: parsed.data.link ?? null,
+          revision: 1,
+          deletedAt: null,
+        };
+        this.travelItinerary.push(record);
+        this.log('create', 'travel_itinerary_item', record.id, 'Item de roteiro criado');
+        return ok(this.#travelItemOutput(record), 201);
+      }
+    }
+
+    const travelItineraryItemMatch = /^\/travel\/trips\/([^/]+)\/itinerary\/([^/]+)$/.exec(path);
+    if (travelItineraryItemMatch !== null) {
+      const trip = this.#travelTrip(travelItineraryItemMatch[1] ?? '');
+      if (trip === undefined) return fail(404, 'not_found', 'Viagem não encontrada.');
+      const item = this.travelItinerary.find(
+        (entry) =>
+          entry.id === travelItineraryItemMatch[2] &&
+          entry.tripId === trip.id &&
+          entry.deletedAt === null,
+      );
+      if (item === undefined) return fail(404, 'not_found', 'Item de roteiro não encontrado.');
+      if (method === 'PATCH') {
+        const parsed = travelItineraryItemUpdateInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Item de roteiro inválido.');
+        if (parsed.data.baseRevision !== item.revision) return this.#travelConflict(item);
+        if (parsed.data.day !== undefined && parsed.data.day !== null) {
+          const range = this.#travelRange(trip);
+          if (
+            range === null ||
+            parsed.data.day < range.startDay ||
+            parsed.data.day > range.endDay
+          ) {
+            return fail(400, 'validation_error', 'O dia precisa estar dentro das datas da viagem.');
+          }
+        }
+        if (parsed.data.day !== undefined) item.day = parsed.data.day;
+        if (parsed.data.title !== undefined) item.title = parsed.data.title;
+        if (parsed.data.time !== undefined) item.time = parsed.data.time;
+        if (parsed.data.place !== undefined) item.place = parsed.data.place;
+        if (parsed.data.note !== undefined) item.note = parsed.data.note;
+        if (parsed.data.link !== undefined) item.link = parsed.data.link;
+        item.revision += 1;
+        this.log('update', 'travel_itinerary_item', item.id, 'Item de roteiro alterado');
+        return ok(this.#travelItemOutput(item));
+      }
+      if (method === 'DELETE') {
+        item.deletedAt = this.now;
+        this.log('delete', 'travel_itinerary_item', item.id, 'Item de roteiro excluído');
+        return ok({ ok: true });
+      }
+    }
+
+    const travelItineraryMoveMatch = /^\/travel\/trips\/([^/]+)\/itinerary\/([^/]+)\/move$/.exec(
+      path,
+    );
+    if (travelItineraryMoveMatch !== null && method === 'POST') {
+      const trip = this.#travelTrip(travelItineraryMoveMatch[1] ?? '');
+      if (trip === undefined) return fail(404, 'not_found', 'Viagem não encontrada.');
+      const item = this.travelItinerary.find(
+        (entry) =>
+          entry.id === travelItineraryMoveMatch[2] &&
+          entry.tripId === trip.id &&
+          entry.deletedAt === null,
+      );
+      if (item === undefined) return fail(404, 'not_found', 'Item de roteiro não encontrado.');
+      const parsed = travelItineraryMoveInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Movimento inválido.');
+      if (parsed.data.baseRevision !== item.revision) return this.#travelConflict(item);
+      if (parsed.data.day !== null) {
+        const range = this.#travelRange(trip);
+        if (range === null || parsed.data.day < range.startDay || parsed.data.day > range.endDay) {
+          return fail(400, 'validation_error', 'O dia precisa estar dentro das datas da viagem.');
+        }
+      }
+      const siblings = this.travelItinerary
+        .filter(
+          (entry) =>
+            entry.tripId === trip.id &&
+            entry.day === parsed.data.day &&
+            entry.deletedAt === null &&
+            entry.id !== item.id,
+        )
+        .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
+      if (
+        parsed.data.beforeId !== null &&
+        !siblings.some((entry) => entry.id === parsed.data.beforeId)
+      ) {
+        return fail(400, 'validation_error', 'O item de referência precisa ser do mesmo dia.');
+      }
+      const previous = this.travelItinerary
+        .filter((entry) => entry.tripId === trip.id && entry.deletedAt === null)
+        .map((entry) => ({ id: entry.id, day: entry.day, position: entry.position }));
+      const index =
+        parsed.data.beforeId === null
+          ? siblings.length
+          : siblings.findIndex((entry) => entry.id === parsed.data.beforeId);
+      siblings.splice(index, 0, item);
+      item.day = parsed.data.day;
+      for (const [position, entry] of siblings.entries()) entry.position = position;
+      const undo = this.log('update', 'travel_itinerary_move', item.id, 'Item movido');
+      this.#travelMoveUndo.set(undo.id, previous);
+      return ok(this.#travelItinerary(trip));
+    }
+
+    const travelItineraryTaskMatch = /^\/travel\/trips\/([^/]+)\/itinerary\/([^/]+)\/task$/.exec(
+      path,
+    );
+    if (travelItineraryTaskMatch !== null && method === 'POST') {
+      const trip = this.#travelTrip(travelItineraryTaskMatch[1] ?? '');
+      if (trip === undefined) return fail(404, 'not_found', 'Viagem não encontrada.');
+      const item = this.travelItinerary.find(
+        (entry) =>
+          entry.id === travelItineraryTaskMatch[2] &&
+          entry.tripId === trip.id &&
+          entry.deletedAt === null,
+      );
+      if (item === undefined) return fail(404, 'not_found', 'Item de roteiro não encontrado.');
+      const task = this.addTask(item.title, trip.pageId === null ? {} : { pageId: trip.pageId });
+      this.log('create', 'task', task.id, 'Tarefa criada do roteiro');
+      return ok({ taskId: task.id }, 201);
+    }
+
+    const travelReservationsMatch = /^\/travel\/trips\/([^/]+)\/reservations$/.exec(path);
+    if (travelReservationsMatch !== null) {
+      const trip = this.#travelTrip(travelReservationsMatch[1] ?? '');
+      if (trip === undefined) return fail(404, 'not_found', 'Viagem não encontrada.');
+      if (method === 'GET') {
+        const parsed = travelReservationListQuerySchema.safeParse(
+          Object.fromEntries(query.entries()),
+        );
+        if (!parsed.success) return fail(400, 'validation_error', 'Filtro de reservas inválido.');
+        const items = this.#travelReservations(trip.id).filter(
+          (item) =>
+            (parsed.data.type === undefined || item.type === parsed.data.type) &&
+            (parsed.data.status === undefined || item.status === parsed.data.status) &&
+            (parsed.data.paid === undefined || item.paid === parsed.data.paid),
+        );
+        return ok({ items: items.map((item) => this.#travelReservationOutput(item)) });
+      }
+      if (method === 'POST') {
+        const parsed = travelReservationCreateInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Reserva inválida.');
+        if (this.#travelReservations(trip.id).length >= LIMITS.travelReservationsPerTrip) {
+          return fail(409, 'conflict', 'Teto de reservas atingido.');
+        }
+        const data = parsed.data;
+        const record = this.#travelAddReservation(trip.id, {
+          type: data.type,
+          title: data.title,
+          startAt: data.startAt,
+          endAt: data.endAt,
+          timeZone: data.timeZone,
+          place: data.place ?? null,
+          confirmationCode: data.confirmationCode ?? null,
+          amountMinor: data.amountMinor ?? null,
+          currency: data.currency ?? null,
+          status: data.status ?? 'pending',
+          paid: false,
+          remindMinutes: data.remindMinutes ?? null,
+          note: data.note ?? null,
+          ...(data.type === 'flight'
+            ? {
+                flight: {
+                  airline: data.airline ?? null,
+                  number: data.flightNumber ?? null,
+                  origin: data.origin ?? null,
+                  destination: data.destination ?? null,
+                },
+              }
+            : {}),
+          ...(data.type === 'stay'
+            ? {
+                stay: {
+                  address: data.address ?? null,
+                  checkIn: data.checkIn ?? null,
+                  checkOut: data.checkOut ?? null,
+                },
+              }
+            : {}),
+        });
+        if (data.paid === true) {
+          const paid = this.#travelPayReservation(trip, record);
+          if (!paid.ok) return paid.reply;
+        }
+        this.log('create', 'travel_reservation', record.id, 'Reserva criada');
+        return ok(this.#travelReservationOutput(record), 201);
+      }
+    }
+
+    const travelReservationMatch = /^\/travel\/trips\/([^/]+)\/reservations\/([^/]+)$/.exec(path);
+    if (travelReservationMatch !== null) {
+      const trip = this.#travelTrip(travelReservationMatch[1] ?? '');
+      if (trip === undefined) return fail(404, 'not_found', 'Viagem não encontrada.');
+      const record = this.travelReservations.find(
+        (item) =>
+          item.id === travelReservationMatch[2] &&
+          item.tripId === trip.id &&
+          item.deletedAt === null,
+      );
+      if (record === undefined) return fail(404, 'not_found', 'Reserva não encontrada.');
+      if (method === 'GET') return ok(this.#travelReservationOutput(record));
+      if (method === 'PATCH') {
+        const parsed = travelReservationUpdateInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Reserva inválida.');
+        if (parsed.data.baseRevision !== record.revision) return this.#travelConflict(record);
+        const data = parsed.data;
+        if (data.startAt !== undefined || data.endAt !== undefined) {
+          const startAt = data.startAt ?? record.startAt;
+          const endAt = data.endAt ?? record.endAt;
+          if (endAt <= startAt || endAt - startAt > LIMITS.travelReservationMaxDays * DAY_MS) {
+            return fail(400, 'validation_error', 'Intervalo da reserva inválido.');
+          }
+        }
+        if (data.type !== undefined) record.type = data.type;
+        if (data.title !== undefined) record.title = data.title;
+        if (data.startAt !== undefined) record.startAt = data.startAt;
+        if (data.endAt !== undefined) record.endAt = data.endAt;
+        if (data.timeZone !== undefined) record.timeZone = data.timeZone;
+        if (data.place !== undefined) record.place = data.place;
+        if (data.confirmationCode !== undefined) record.confirmationCode = data.confirmationCode;
+        if (data.amountMinor !== undefined) record.amountMinor = data.amountMinor;
+        if (data.currency !== undefined) record.currency = data.currency;
+        if (data.status !== undefined) record.status = data.status;
+        if (data.remindMinutes !== undefined) record.remindMinutes = data.remindMinutes;
+        if (data.note !== undefined) record.note = data.note;
+        if (data.airline !== undefined) record.airline = data.airline;
+        if (data.flightNumber !== undefined) record.flightNumber = data.flightNumber;
+        if (data.origin !== undefined) record.origin = data.origin;
+        if (data.destination !== undefined) record.destination = data.destination;
+        if (data.address !== undefined) record.address = data.address;
+        if (data.checkIn !== undefined) record.checkIn = data.checkIn;
+        if (data.checkOut !== undefined) record.checkOut = data.checkOut;
+        record.revision += 1;
+        record.updatedAt = this.now;
+        this.log('update', 'travel_reservation', record.id, 'Reserva alterada');
+        return ok(this.#travelReservationOutput(record));
+      }
+      if (method === 'DELETE') {
+        record.deletedAt = this.now;
+        for (const expense of this.travelExpenses) {
+          if (expense.reservationId === record.id) expense.reservationId = null;
+        }
+        this.log('delete', 'travel_reservation_delete', record.id, 'Reserva excluída');
+        return ok({ ok: true });
+      }
+    }
+
+    const travelReservationPaidMatch =
+      /^\/travel\/trips\/([^/]+)\/reservations\/([^/]+)\/paid$/.exec(path);
+    if (travelReservationPaidMatch !== null && method === 'PUT') {
+      const trip = this.#travelTrip(travelReservationPaidMatch[1] ?? '');
+      if (trip === undefined) return fail(404, 'not_found', 'Viagem não encontrada.');
+      const record = this.travelReservations.find(
+        (item) =>
+          item.id === travelReservationPaidMatch[2] &&
+          item.tripId === trip.id &&
+          item.deletedAt === null,
+      );
+      if (record === undefined) return fail(404, 'not_found', 'Reserva não encontrada.');
+      const parsed = travelReservationPaidInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Pedido inválido.');
+      if (parsed.data.baseRevision !== record.revision) return this.#travelConflict(record);
+      if (parsed.data.paid) {
+        const paid = this.#travelPayReservation(trip, record);
+        if (!paid.ok) return paid.reply;
+      } else {
+        const expense = this.travelExpenses.find(
+          (item) => item.id === record.paidExpenseId && item.deletedAt === null,
+        );
+        if (expense === undefined) return fail(409, 'conflict', 'Apague o gasto na viagem.');
+        this.#travelDeleteExpense(expense);
+        record.paid = false;
+        record.paidExpenseId = null;
+      }
+      record.revision += 1;
+      record.updatedAt = this.now;
+      this.log('update', 'travel_reservation', record.id, 'Reserva atualizada');
+      return ok(this.#travelReservationOutput(record));
+    }
+
+    const travelReservationFilesMatch =
+      /^\/travel\/trips\/([^/]+)\/reservations\/([^/]+)\/files$/.exec(path);
+    if (travelReservationFilesMatch !== null && method === 'POST') {
+      const trip = this.#travelTrip(travelReservationFilesMatch[1] ?? '');
+      if (trip === undefined) return fail(404, 'not_found', 'Viagem não encontrada.');
+      const record = this.travelReservations.find(
+        (item) =>
+          item.id === travelReservationFilesMatch[2] &&
+          item.tripId === trip.id &&
+          item.deletedAt === null,
+      );
+      if (record === undefined) return fail(404, 'not_found', 'Reserva não encontrada.');
+      const form = requestBody instanceof FormData ? requestBody : null;
+      if (form === null) return fail(400, 'validation_error', 'Envie multipart/form-data.');
+      const file = form.get('file');
+      if (!(file instanceof File)) {
+        return fail(400, 'validation_error', 'Envie exatamente um arquivo no campo "file".');
+      }
+      if (file.size > 50 * 1024 * 1024) {
+        return fail(413, 'payload_too_large', 'O anexo passa de 50 MB.');
+      }
+      if (record.fileIds.length >= LIMITS.travelReservationFiles) {
+        return fail(409, 'conflict', 'Teto de anexos da reserva atingido.');
+      }
+      const meta: FileMeta = {
+        id: this.id(),
+        mime: file.type === '' ? 'application/octet-stream' : file.type,
+        size: file.size,
+        sha256: 'a'.repeat(64),
+        originalName: file.name,
+        safeName: file.name.replace(/[^\w.\- ]/g, '_'),
+        disposition: 'attachment',
+        width: null,
+        height: null,
+        createdAt: this.now,
+        updatedAt: this.now,
+      };
+      this.files.push(meta);
+      record.fileIds.push(meta.id);
+      record.revision += 1;
+      record.updatedAt = this.now;
+      this.log('update', 'travel_reservation', record.id, 'Anexo adicionado');
+      return ok(this.#travelReservationOutput(record), 201);
+    }
+
+    const travelReservationFileMatch =
+      /^\/travel\/trips\/([^/]+)\/reservations\/([^/]+)\/files\/([^/]+)$/.exec(path);
+    if (travelReservationFileMatch !== null && method === 'DELETE') {
+      const trip = this.#travelTrip(travelReservationFileMatch[1] ?? '');
+      if (trip === undefined) return fail(404, 'not_found', 'Viagem não encontrada.');
+      const record = this.travelReservations.find(
+        (item) =>
+          item.id === travelReservationFileMatch[2] &&
+          item.tripId === trip.id &&
+          item.deletedAt === null,
+      );
+      if (record === undefined) return fail(404, 'not_found', 'Reserva não encontrada.');
+      const fileId = travelReservationFileMatch[3] ?? '';
+      if (!record.fileIds.includes(fileId)) return fail(404, 'not_found', 'Anexo não encontrado.');
+      record.fileIds = record.fileIds.filter((item) => item !== fileId);
+      record.revision += 1;
+      record.updatedAt = this.now;
+      this.log('update', 'travel_reservation', record.id, 'Anexo removido');
+      return ok(this.#travelReservationOutput(record));
+    }
+
+    if (route === 'GET /travel/rates') {
+      const parsed = travelRateQuerySchema.safeParse(Object.fromEntries(query.entries()));
+      if (!parsed.success) return fail(400, 'validation_error', 'Moeda inválida.');
+      const day = parsed.data.day ?? dayOf(this.now);
+      const rate = this.#travelRateOutput(parsed.data.currency, day);
+      if (rate === null) return fail(404, 'not_found', 'Cotação não encontrada.');
+      return ok(rate);
+    }
+
+    if (route === 'POST /travel/rates/refresh') {
+      const parsed = travelRateRefreshInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Pedido de cotação inválido.');
+      if (!this.settings.online.enabled) {
+        return fail(409, 'invalid_state', 'Recursos online desligados nos Ajustes.');
+      }
+      const day = parsed.data.day ?? dayOf(this.now);
+      this.#travelStoreRate(parsed.data.currency, day);
+      const rate = this.#travelRateOutput(parsed.data.currency, day);
+      if (rate === null) return fail(404, 'not_found', 'Cotação não encontrada.');
+      return ok(rate);
+    }
+
+    const travelBudgetMatch = /^\/travel\/trips\/([^/]+)\/budget$/.exec(path);
+    if (travelBudgetMatch !== null) {
+      const trip = this.#travelTrip(travelBudgetMatch[1] ?? '');
+      if (trip === undefined) return fail(404, 'not_found', 'Viagem não encontrada.');
+      if (method === 'GET') return ok(this.#travelBudget(trip));
+      if (method === 'PUT') {
+        const parsed = travelBudgetInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Orçamento inválido.');
+        trip.budgetTotalCents = parsed.data.totalCents;
+        for (const item of parsed.data.categories) {
+          const existing = this.travelBudgets.find(
+            (entry) => entry.tripId === trip.id && entry.category === item.category,
+          );
+          if (existing === undefined) {
+            this.travelBudgets.push({
+              tripId: trip.id,
+              category: item.category,
+              plannedCents: item.plannedCents,
+              revision: 1,
+            });
+          } else {
+            existing.plannedCents = item.plannedCents;
+            existing.revision += 1;
+          }
+        }
+        trip.revision += 1;
+        trip.updatedAt = this.now;
+        this.log('update', 'travel_budget', trip.id, 'Orçamento alterado');
+        return ok(this.#travelBudget(trip));
+      }
+    }
+
+    const travelExpensesMatch = /^\/travel\/trips\/([^/]+)\/expenses$/.exec(path);
+    if (travelExpensesMatch !== null) {
+      const trip = this.#travelTrip(travelExpensesMatch[1] ?? '');
+      if (trip === undefined) return fail(404, 'not_found', 'Viagem não encontrada.');
+      if (method === 'GET') {
+        const category = query.get('category');
+        const items = this.travelExpenses
+          .filter(
+            (item) =>
+              item.tripId === trip.id &&
+              item.deletedAt === null &&
+              (category === null || item.category === category),
+          )
+          .sort(
+            (a, b) =>
+              b.day.localeCompare(a.day) || b.createdAt - a.createdAt || a.id.localeCompare(b.id),
+          );
+        const limit = Math.max(1, Number(query.get('limit') ?? '50'));
+        const start = Math.max(0, Number(query.get('cursor') ?? '0') || 0);
+        const page = items.slice(start, start + limit);
+        const next = start + limit;
+        return ok({
+          items: page.map((item) => this.#travelExpenseOutput(item)),
+          nextCursor: next < items.length ? String(next) : null,
+        });
+      }
+      if (method === 'POST') {
+        const parsed = travelExpenseCreateInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Gasto inválido.');
+        const data = parsed.data;
+        if (data.day > dayOf(this.now)) {
+          return fail(400, 'validation_error', 'O dia do gasto não pode estar no futuro.');
+        }
+        if (
+          this.travelExpenses.filter((item) => item.tripId === trip.id && item.deletedAt === null)
+            .length >= LIMITS.travelExpensesPerTrip
+        ) {
+          return fail(409, 'conflict', 'Teto de gastos atingido.');
+        }
+        const accountId = data.accountId ?? trip.defaultAccountId;
+        if (accountId === null) {
+          return fail(409, 'conflict', 'Escolha uma conta para a viagem.');
+        }
+        const account = this.financeAccounts.find(
+          (item) => item.id === accountId && item.deletedAt === null,
+        );
+        if (account === undefined) return fail(404, 'not_found', 'Conta não encontrada.');
+        if (account.archivedAt !== null) {
+          return fail(409, 'conflict', 'Escolha uma conta ativa para o gasto.');
+        }
+        let rateScaled: number;
+        let rateSource: 'api' | 'manual';
+        let rateDay: string;
+        if (data.rateScaled !== undefined) {
+          rateScaled = data.rateScaled;
+          rateSource = data.rateSource ?? 'manual';
+          rateDay = data.day;
+        } else if (data.currency === 'BRL') {
+          rateScaled = RATE_SCALE;
+          rateSource = 'api';
+          rateDay = data.day;
+        } else {
+          if (!this.settings.online.enabled) {
+            return fail(
+              409,
+              'invalid_state',
+              'Recursos online desligados nos Ajustes; informe a taxa.',
+            );
+          }
+          const rate = this.#travelRateFor(data.currency, data.day);
+          if (rate === null) {
+            return fail(409, 'invalid_state', 'Sem cotação para o dia; informe a taxa.');
+          }
+          rateScaled = rate.record.rateScaled;
+          rateSource = 'api';
+          rateDay = rate.record.day;
+        }
+        const converted = convertToBrlCents({
+          amountMinor: data.amountMinor,
+          currency: data.currency,
+          rateScaled,
+        });
+        if (!converted.ok) return fail(409, 'conflict', 'Valor fora do limite.');
+        const record = this.#travelCreateExpense(trip, {
+          category: data.category,
+          description: data.description,
+          day: data.day,
+          amountMinor: data.amountMinor,
+          currency: data.currency,
+          rateScaled,
+          rateSource,
+          rateDay,
+          accountId,
+          paidByUserId: FAKE_USER_ID,
+          reservationId: null,
+        });
+        this.log('create', 'travel_expense', record.id, 'Gasto criado');
+        return ok(this.#travelExpenseOutput(record), 201);
+      }
+    }
+
+    const travelExpenseMatch = /^\/travel\/trips\/([^/]+)\/expenses\/([^/]+)$/.exec(path);
+    if (travelExpenseMatch !== null) {
+      const trip = this.#travelTrip(travelExpenseMatch[1] ?? '');
+      if (trip === undefined) return fail(404, 'not_found', 'Viagem não encontrada.');
+      const record = this.travelExpenses.find(
+        (item) =>
+          item.id === travelExpenseMatch[2] && item.tripId === trip.id && item.deletedAt === null,
+      );
+      if (record === undefined) return fail(404, 'not_found', 'Gasto não encontrado.');
+      if (method === 'PATCH') {
+        const parsed = travelExpenseUpdateInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Gasto inválido.');
+        if (parsed.data.baseRevision !== record.revision) return this.#travelConflict(record);
+        const data = parsed.data;
+        const day = data.day ?? record.day;
+        if (day > dayOf(this.now)) {
+          return fail(400, 'validation_error', 'O dia do gasto não pode estar no futuro.');
+        }
+        if (data.accountId !== undefined) {
+          const account = this.financeAccounts.find(
+            (item) => item.id === data.accountId && item.deletedAt === null,
+          );
+          if (account === undefined) return fail(404, 'not_found', 'Conta não encontrada.');
+          if (account.archivedAt !== null) {
+            return fail(409, 'conflict', 'Escolha uma conta ativa para o gasto.');
+          }
+          record.accountId = data.accountId;
+        }
+        const currency = data.currency ?? record.currency;
+        let rateScaled = record.rateScaled;
+        let rateSource = record.rateSource;
+        let rateDay = record.rateDay;
+        if (data.rateScaled !== undefined) {
+          rateScaled = data.rateScaled;
+          rateSource = data.rateSource ?? 'manual';
+          rateDay = day;
+        } else if (data.rateSource === 'api') {
+          const rate = this.#travelRateForExpense(currency, day);
+          rateScaled = rate.rateScaled;
+          rateSource = 'api';
+          rateDay = rate.rateDay;
+        } else if (
+          rateSource !== 'manual' &&
+          (data.currency !== undefined || data.day !== undefined)
+        ) {
+          const rate = this.#travelRateForExpense(currency, day);
+          rateScaled = rate.rateScaled;
+          rateSource = 'api';
+          rateDay = rate.rateDay;
+        }
+        if (data.category !== undefined) record.category = data.category;
+        if (data.description !== undefined) record.description = data.description;
+        record.day = day;
+        if (data.amountMinor !== undefined) record.amountMinor = data.amountMinor;
+        record.currency = currency;
+        record.rateScaled = rateScaled;
+        record.rateSource = rateSource;
+        record.rateDay = rateDay;
+        const converted = convertToBrlCents({
+          amountMinor: record.amountMinor,
+          currency: record.currency,
+          rateScaled: record.rateScaled,
+        });
+        if (!converted.ok) return fail(409, 'conflict', 'Valor fora do limite.');
+        record.brlCents = converted.brlCents;
+        record.revision += 1;
+        record.updatedAt = this.now;
+        this.#travelUpdateExpenseTransaction(record);
+        this.log('update', 'travel_expense', record.id, 'Gasto alterado');
+        return ok(this.#travelExpenseOutput(record));
+      }
+      if (method === 'DELETE') {
+        this.#travelDeleteExpense(record);
+        this.log('delete', 'travel_expense_delete', record.id, 'Gasto excluído');
+        return ok({ ok: true });
+      }
+    }
+
+    const travelExpenseRateMatch = /^\/travel\/trips\/([^/]+)\/expenses\/([^/]+)\/rate$/.exec(path);
+    if (travelExpenseRateMatch !== null && method === 'PUT') {
+      const trip = this.#travelTrip(travelExpenseRateMatch[1] ?? '');
+      if (trip === undefined) return fail(404, 'not_found', 'Viagem não encontrada.');
+      const record = this.travelExpenses.find(
+        (item) =>
+          item.id === travelExpenseRateMatch[2] &&
+          item.tripId === trip.id &&
+          item.deletedAt === null,
+      );
+      if (record === undefined) return fail(404, 'not_found', 'Gasto não encontrado.');
+      const parsed = travelExpenseRateInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Taxa inválida.');
+      if (parsed.data.baseRevision !== record.revision) return this.#travelConflict(record);
+      record.rateScaled = parsed.data.rateScaled;
+      record.rateSource = 'manual';
+      record.rateDay = record.day;
+      const converted = convertToBrlCents({
+        amountMinor: record.amountMinor,
+        currency: record.currency,
+        rateScaled: record.rateScaled,
+      });
+      if (!converted.ok) return fail(409, 'conflict', 'Valor fora do limite.');
+      record.brlCents = converted.brlCents;
+      record.revision += 1;
+      record.updatedAt = this.now;
+      this.#travelUpdateExpenseTransaction(record);
+      this.log('update', 'travel_rate_manual', record.id, 'Taxa corrigida');
+      return ok(this.#travelExpenseOutput(record));
+    }
+
+    const travelExpenseTransactionMatch =
+      /^\/travel\/trips\/([^/]+)\/expenses\/([^/]+)\/transaction$/.exec(path);
+    if (travelExpenseTransactionMatch !== null && method === 'POST') {
+      const trip = this.#travelTrip(travelExpenseTransactionMatch[1] ?? '');
+      if (trip === undefined) return fail(404, 'not_found', 'Viagem não encontrada.');
+      const record = this.travelExpenses.find(
+        (item) =>
+          item.id === travelExpenseTransactionMatch[2] &&
+          item.tripId === trip.id &&
+          item.deletedAt === null,
+      );
+      if (record === undefined) return fail(404, 'not_found', 'Gasto não encontrado.');
+      if (
+        record.transactionId !== null &&
+        this.financeTransactions.some(
+          (item) => item.id === record.transactionId && item.deletedAt === null,
+        )
+      ) {
+        return fail(409, 'conflict', 'O lançamento existe.');
+      }
+      const transaction: FakeFinanceTransactionRecord = {
+        id: this.id(),
+        kind: 'expense',
+        day: record.day,
+        amountCents: record.brlCents,
+        accountId: record.accountId,
+        transferAccountId: null,
+        categoryId: this.#travelCategoryId(record.category),
+        description: record.description,
+        note: `Viagem: ${trip.name}`,
+        paymentMethod: null,
+        status: 'cleared',
+        statementMonth: null,
+        installmentGroupId: null,
+        installmentIndex: null,
+        installmentCount: null,
+        recurrenceId: null,
+        occurrenceDay: null,
+        importBatchId: null,
+        externalId: null,
+        autoClear: false,
+        pageId: null,
+        travelExpenseId: record.id,
+        tagIds: [],
+        revision: 1,
+        createdAt: this.now,
+        updatedAt: this.now,
+        deletedAt: null,
+      };
+      this.financeTransactions.push(transaction);
+      record.transactionId = transaction.id;
+      record.revision += 1;
+      record.updatedAt = this.now;
+      this.log('update', 'travel_expense', record.id, 'Lançamento recriado');
+      return ok(this.#travelExpenseOutput(record));
+    }
+
+    if (route === 'GET /travel/checklist-templates') {
+      this.#travelEnsureTemplates();
+      return ok({
+        items: this.travelChecklistTemplates
+          .filter((item) => item.deletedAt === null)
+          .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id))
+          .map((item) => this.#travelTemplateOutput(item)),
+      });
+    }
+
+    if (route === 'POST /travel/checklist-templates') {
+      const parsed = travelChecklistTemplateCreateInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Modelo inválido.');
+      this.#travelEnsureTemplates();
+      if (
+        this.travelChecklistTemplates.filter((item) => item.deletedAt === null).length >=
+        LIMITS.travelChecklistTemplates
+      ) {
+        return fail(409, 'conflict', 'Teto de modelos atingido.');
+      }
+      const template: FakeTravelChecklistTemplateRecord = {
+        id: this.id(),
+        name: parsed.data.name,
+        position: this.travelChecklistTemplates.filter((item) => item.deletedAt === null).length,
+        revision: 1,
+        deletedAt: null,
+      };
+      this.travelChecklistTemplates.push(template);
+      for (const [index, item] of parsed.data.items.entries()) {
+        this.travelChecklistTemplateItems.push({
+          id: this.id(),
+          templateId: template.id,
+          title: item.title,
+          position: index,
+          deletedAt: null,
+        });
+      }
+      this.log('create', 'travel_checklist_template', template.id, 'Modelo criado');
+      return ok(this.#travelTemplateOutput(template), 201);
+    }
+
+    const travelTemplateMatch = /^\/travel\/checklist-templates\/([^/]+)$/.exec(path);
+    if (travelTemplateMatch !== null) {
+      const template = this.travelChecklistTemplates.find(
+        (item) => item.id === travelTemplateMatch[1] && item.deletedAt === null,
+      );
+      if (template === undefined) return fail(404, 'not_found', 'Modelo não encontrado.');
+      if (method === 'PATCH') {
+        const parsed = travelChecklistTemplateUpdateInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Modelo inválido.');
+        if (parsed.data.baseRevision !== template.revision) return this.#travelConflict(template);
+        if (parsed.data.name !== undefined) template.name = parsed.data.name;
+        if (parsed.data.position !== undefined) template.position = parsed.data.position;
+        if (parsed.data.items !== undefined) {
+          for (const item of this.travelChecklistTemplateItems) {
+            if (item.templateId === template.id && item.deletedAt === null) {
+              item.deletedAt = this.now;
+            }
+          }
+          for (const [index, item] of parsed.data.items.entries()) {
+            this.travelChecklistTemplateItems.push({
+              id: this.id(),
+              templateId: template.id,
+              title: item.title,
+              position: index,
+              deletedAt: null,
+            });
+          }
+        }
+        template.revision += 1;
+        this.log('update', 'travel_checklist_template', template.id, 'Modelo alterado');
+        return ok(this.#travelTemplateOutput(template));
+      }
+      if (method === 'DELETE') {
+        template.deletedAt = this.now;
+        for (const item of this.travelChecklistTemplateItems) {
+          if (item.templateId === template.id) item.deletedAt = this.now;
+        }
+        this.log('delete', 'travel_checklist_template', template.id, 'Modelo excluído');
+        return ok({ ok: true });
+      }
+    }
+
+    const travelChecklistsMatch = /^\/travel\/trips\/([^/]+)\/checklists$/.exec(path);
+    if (travelChecklistsMatch !== null) {
+      const trip = this.#travelTrip(travelChecklistsMatch[1] ?? '');
+      if (trip === undefined) return fail(404, 'not_found', 'Viagem não encontrada.');
+      if (method === 'GET') {
+        return ok({
+          items: this.travelChecklists
+            .filter((item) => item.tripId === trip.id && item.deletedAt === null)
+            .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id))
+            .map((item) => this.#travelChecklistOutput(item)),
+        });
+      }
+      if (method === 'POST') {
+        const parsed = travelChecklistCreateInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Checklist inválida.');
+        if (
+          this.travelChecklists.filter((item) => item.tripId === trip.id && item.deletedAt === null)
+            .length >= LIMITS.travelChecklistsPerTrip
+        ) {
+          return fail(409, 'conflict', 'Teto de checklists atingido.');
+        }
+        const template =
+          parsed.data.templateId === undefined || parsed.data.templateId === null
+            ? undefined
+            : this.travelChecklistTemplates.find(
+                (item) => item.id === parsed.data.templateId && item.deletedAt === null,
+              );
+        if (
+          parsed.data.templateId !== undefined &&
+          parsed.data.templateId !== null &&
+          template === undefined
+        ) {
+          return fail(404, 'not_found', 'Modelo não encontrado.');
+        }
+        const checklist: FakeTravelChecklistRecord = {
+          id: this.id(),
+          tripId: trip.id,
+          templateId: template?.id ?? null,
+          name: parsed.data.name,
+          position: this.travelChecklists.filter(
+            (item) => item.tripId === trip.id && item.deletedAt === null,
+          ).length,
+          revision: 1,
+          deletedAt: null,
+        };
+        this.travelChecklists.push(checklist);
+        if (template !== undefined) {
+          const items = this.travelChecklistTemplateItems
+            .filter((item) => item.templateId === template.id && item.deletedAt === null)
+            .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
+          for (const [index, item] of items.entries()) {
+            this.travelChecklistItems.push({
+              id: this.id(),
+              checklistId: checklist.id,
+              title: item.title,
+              checked: false,
+              position: index,
+              taskId: null,
+              revision: 1,
+              deletedAt: null,
+            });
+          }
+        }
+        this.log('create', 'travel_checklist', checklist.id, 'Checklist criada');
+        return ok(this.#travelChecklistOutput(checklist), 201);
+      }
+    }
+
+    const travelChecklistApplyMatch = /^\/travel\/trips\/([^/]+)\/checklists\/apply$/.exec(path);
+    if (travelChecklistApplyMatch !== null && method === 'POST') {
+      const trip = this.#travelTrip(travelChecklistApplyMatch[1] ?? '');
+      if (trip === undefined) return fail(404, 'not_found', 'Viagem não encontrada.');
+      const parsed = travelChecklistApplyInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Modelo inválido.');
+      const template = this.travelChecklistTemplates.find(
+        (item) => item.id === parsed.data.templateId && item.deletedAt === null,
+      );
+      if (template === undefined) return fail(404, 'not_found', 'Modelo não encontrado.');
+      if (
+        this.travelChecklists.filter((item) => item.tripId === trip.id && item.deletedAt === null)
+          .length >= LIMITS.travelChecklistsPerTrip
+      ) {
+        return fail(409, 'conflict', 'Teto de checklists atingido.');
+      }
+      const checklist = this.#travelApplyTemplate(trip, template);
+      this.log('create', 'travel_checklist_apply', checklist.id, 'Modelo aplicado');
+      return ok(this.#travelChecklistOutput(checklist), 201);
+    }
+
+    const travelChecklistMatch = /^\/travel\/trips\/([^/]+)\/checklists\/([^/]+)$/.exec(path);
+    if (travelChecklistMatch !== null) {
+      const trip = this.#travelTrip(travelChecklistMatch[1] ?? '');
+      if (trip === undefined) return fail(404, 'not_found', 'Viagem não encontrada.');
+      const checklist = this.travelChecklists.find(
+        (item) =>
+          item.id === travelChecklistMatch[2] && item.tripId === trip.id && item.deletedAt === null,
+      );
+      if (checklist === undefined) return fail(404, 'not_found', 'Checklist não encontrada.');
+      if (method === 'PATCH') {
+        const parsed = travelChecklistUpdateInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Checklist inválida.');
+        if (parsed.data.baseRevision !== checklist.revision) {
+          return this.#travelConflict(checklist);
+        }
+        if (parsed.data.name !== undefined) checklist.name = parsed.data.name;
+        if (parsed.data.position !== undefined) checklist.position = parsed.data.position;
+        checklist.revision += 1;
+        this.log('update', 'travel_checklist', checklist.id, 'Checklist alterada');
+        return ok(this.#travelChecklistOutput(checklist));
+      }
+      if (method === 'DELETE') {
+        checklist.deletedAt = this.now;
+        for (const item of this.travelChecklistItems) {
+          if (item.checklistId === checklist.id) item.deletedAt = this.now;
+        }
+        this.log('delete', 'travel_checklist', checklist.id, 'Checklist excluída');
+        return ok({ ok: true });
+      }
+    }
+
+    const travelChecklistItemsMatch = /^\/travel\/trips\/([^/]+)\/checklists\/([^/]+)\/items$/.exec(
+      path,
+    );
+    if (travelChecklistItemsMatch !== null && method === 'POST') {
+      const trip = this.#travelTrip(travelChecklistItemsMatch[1] ?? '');
+      if (trip === undefined) return fail(404, 'not_found', 'Viagem não encontrada.');
+      const checklist = this.travelChecklists.find(
+        (item) =>
+          item.id === travelChecklistItemsMatch[2] &&
+          item.tripId === trip.id &&
+          item.deletedAt === null,
+      );
+      if (checklist === undefined) return fail(404, 'not_found', 'Checklist não encontrada.');
+      const parsed = travelChecklistItemCreateInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Item inválido.');
+      if (
+        this.travelChecklistItems.filter(
+          (item) => item.checklistId === checklist.id && item.deletedAt === null,
+        ).length >= LIMITS.travelChecklistItems
+      ) {
+        return fail(409, 'conflict', 'Teto de itens da checklist atingido.');
+      }
+      const item: FakeTravelChecklistItemRecord = {
+        id: this.id(),
+        checklistId: checklist.id,
+        title: parsed.data.title,
+        checked: false,
+        position:
+          parsed.data.position ??
+          this.travelChecklistItems.filter(
+            (entry) => entry.checklistId === checklist.id && entry.deletedAt === null,
+          ).length,
+        taskId: null,
+        revision: 1,
+        deletedAt: null,
+      };
+      this.travelChecklistItems.push(item);
+      this.log('update', 'travel_checklist', checklist.id, 'Item adicionado');
+      return ok(
+        {
+          id: item.id,
+          title: item.title,
+          checked: item.checked,
+          position: item.position,
+          taskId: item.taskId,
+          revision: item.revision,
+        },
+        201,
+      );
+    }
+
+    const travelChecklistItemMatch =
+      /^\/travel\/trips\/([^/]+)\/checklists\/([^/]+)\/items\/([^/]+)$/.exec(path);
+    if (travelChecklistItemMatch !== null) {
+      const trip = this.#travelTrip(travelChecklistItemMatch[1] ?? '');
+      if (trip === undefined) return fail(404, 'not_found', 'Viagem não encontrada.');
+      const checklist = this.travelChecklists.find(
+        (item) =>
+          item.id === travelChecklistItemMatch[2] &&
+          item.tripId === trip.id &&
+          item.deletedAt === null,
+      );
+      if (checklist === undefined) return fail(404, 'not_found', 'Checklist não encontrada.');
+      const item = this.travelChecklistItems.find(
+        (entry) =>
+          entry.id === travelChecklistItemMatch[3] &&
+          entry.checklistId === checklist.id &&
+          entry.deletedAt === null,
+      );
+      if (item === undefined) return fail(404, 'not_found', 'Item não encontrado.');
+      if (method === 'PATCH') {
+        const parsed = travelChecklistItemUpdateInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Item inválido.');
+        if (parsed.data.baseRevision !== item.revision) return this.#travelConflict(item);
+        if (parsed.data.title !== undefined) item.title = parsed.data.title;
+        if (parsed.data.checked !== undefined) item.checked = parsed.data.checked;
+        if (parsed.data.position !== undefined) item.position = parsed.data.position;
+        item.revision += 1;
+        this.log('update', 'travel_checklist', checklist.id, 'Item alterado');
+        return ok({
+          id: item.id,
+          title: item.title,
+          checked: item.checked,
+          position: item.position,
+          taskId: item.taskId,
+          revision: item.revision,
+        });
+      }
+      if (method === 'DELETE') {
+        item.deletedAt = this.now;
+        this.log('update', 'travel_checklist', checklist.id, 'Item excluído');
+        return ok({ ok: true });
+      }
+    }
+
+    const travelChecklistItemTaskMatch =
+      /^\/travel\/trips\/([^/]+)\/checklists\/([^/]+)\/items\/([^/]+)\/task$/.exec(path);
+    if (travelChecklistItemTaskMatch !== null && method === 'POST') {
+      const trip = this.#travelTrip(travelChecklistItemTaskMatch[1] ?? '');
+      if (trip === undefined) return fail(404, 'not_found', 'Viagem não encontrada.');
+      const item = this.travelChecklistItems.find(
+        (entry) =>
+          entry.id === travelChecklistItemTaskMatch[3] &&
+          entry.deletedAt === null &&
+          this.travelChecklists.some(
+            (checklist) =>
+              checklist.id === entry.checklistId &&
+              checklist.tripId === trip.id &&
+              checklist.deletedAt === null,
+          ),
+      );
+      if (item === undefined) return fail(404, 'not_found', 'Item não encontrado.');
+      if (item.taskId !== null) return fail(409, 'conflict', 'O item já virou tarefa.');
+      const task = this.addTask(item.title, trip.pageId === null ? {} : { pageId: trip.pageId });
+      item.taskId = task.id;
+      item.revision += 1;
+      this.log('create', 'travel_checklist_item_task', item.id, 'Item virou tarefa');
+      return ok({ taskId: task.id }, 201);
+    }
+
+    const travelPhotosMatch = /^\/travel\/trips\/([^/]+)\/photos$/.exec(path);
+    if (travelPhotosMatch !== null) {
+      const trip = this.#travelTrip(travelPhotosMatch[1] ?? '');
+      if (trip === undefined) return fail(404, 'not_found', 'Viagem não encontrada.');
+      if (method === 'GET') {
+        return ok({
+          items: this.travelPhotos
+            .filter((item) => item.tripId === trip.id && item.deletedAt === null)
+            .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id))
+            .map((item) => this.#travelPhotoOutput(item)),
+        });
+      }
+      if (method === 'POST') {
+        const form = requestBody instanceof FormData ? requestBody : null;
+        if (form === null) return fail(400, 'validation_error', 'Envie multipart/form-data.');
+        const file = form.get('file');
+        if (!(file instanceof File)) {
+          return fail(400, 'validation_error', 'Envie exatamente um arquivo no campo "file".');
+        }
+        if (file.size > LIMITS.travelPhotoUploadMaxBytes) {
+          return fail(413, 'payload_too_large', 'A foto passa de 10 MB.');
+        }
+        if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+          return fail(400, 'validation_error', 'A foto precisa ser PNG, JPG ou WEBP.');
+        }
+        if (
+          this.travelPhotos.filter((item) => item.tripId === trip.id && item.deletedAt === null)
+            .length >= LIMITS.travelPhotosPerTrip
+        ) {
+          return fail(409, 'conflict', 'Teto de fotos atingido.');
+        }
+        const record = this.#travelAddPhoto(trip.id, file.name, file.size);
+        record.caption = null;
+        this.log('create', 'travel_photo', record.id, 'Foto adicionada');
+        return ok(this.#travelPhotoOutput(record), 201);
+      }
+    }
+
+    const travelPhotoOrderMatch = /^\/travel\/trips\/([^/]+)\/photos\/order$/.exec(path);
+    if (travelPhotoOrderMatch !== null && method === 'PUT') {
+      const trip = this.#travelTrip(travelPhotoOrderMatch[1] ?? '');
+      if (trip === undefined) return fail(404, 'not_found', 'Viagem não encontrada.');
+      const parsed = travelPhotoOrderInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Ordem de fotos inválida.');
+      for (const [index, id] of parsed.data.ids.entries()) {
+        const photo = this.travelPhotos.find(
+          (item) => item.id === id && item.tripId === trip.id && item.deletedAt === null,
+        );
+        if (photo === undefined) return fail(404, 'not_found', 'Foto não encontrada.');
+        photo.position = index;
+      }
+      return ok({ ok: true });
+    }
+
+    const travelPhotoMatch = /^\/travel\/trips\/([^/]+)\/photos\/([^/]+)$/.exec(path);
+    if (travelPhotoMatch !== null) {
+      const trip = this.#travelTrip(travelPhotoMatch[1] ?? '');
+      if (trip === undefined) return fail(404, 'not_found', 'Viagem não encontrada.');
+      const photo = this.travelPhotos.find(
+        (item) =>
+          item.id === travelPhotoMatch[2] && item.tripId === trip.id && item.deletedAt === null,
+      );
+      if (photo === undefined) return fail(404, 'not_found', 'Foto não encontrada.');
+      if (method === 'PATCH') {
+        const parsed = travelPhotoUpdateInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Foto inválida.');
+        if (parsed.data.baseRevision !== photo.revision) return this.#travelConflict(photo);
+        if (parsed.data.caption !== undefined) photo.caption = parsed.data.caption;
+        if (parsed.data.takenDay !== undefined) photo.takenDay = parsed.data.takenDay;
+        photo.revision += 1;
+        return ok(this.#travelPhotoOutput(photo));
+      }
+      if (method === 'DELETE') {
+        photo.deletedAt = this.now;
+        if (trip.coverFileId === photo.fileId) {
+          trip.coverFileId = null;
+          trip.revision += 1;
+          trip.updatedAt = this.now;
+        }
+        this.log('delete', 'travel_photo', photo.id, 'Foto excluída');
+        return ok({ ok: true });
+      }
+    }
+
+    if (route === 'GET /travel/places/timeline') {
+      const visited = this.travelPlaces
+        .filter((item) => item.deletedAt === null && item.kind === 'visited')
+        .sort((a, b) => (b.visitedDay ?? '').localeCompare(a.visitedDay ?? ''));
+      const years = new Map<number, { countries: string[]; places: TravelPlace[] }>();
+      for (const place of visited) {
+        const year = Number((place.visitedDay ?? '0000').slice(0, 4));
+        const bucket = years.get(year) ?? { countries: [], places: [] };
+        if (place.countryCode !== null && !bucket.countries.includes(place.countryCode)) {
+          bucket.countries.push(place.countryCode);
+        }
+        bucket.places.push(this.#travelPlaceOutput(place));
+        years.set(year, bucket);
+      }
+      return ok({
+        countryCount: new Set(
+          visited
+            .map((item) => item.countryCode)
+            .filter((value): value is string => value !== null),
+        ).size,
+        cityCount: new Set(visited.map((item) => `${item.city}|${item.countryCode ?? ''}`)).size,
+        years: [...years.entries()]
+          .sort((a, b) => b[0] - a[0])
+          .map(([year, bucket]) => ({ year, ...bucket })),
+      });
+    }
+
+    if (route === 'GET /travel/places/search') {
+      const rawSearch = Object.fromEntries(query.entries());
+      const parsed = travelPlaceSearchQuerySchema.safeParse({
+        ...rawSearch,
+        ...(rawSearch.limit === undefined ? {} : { limit: Number(rawSearch.limit) }),
+      });
+      if (!parsed.success) return fail(400, 'validation_error', 'Busca inválida.');
+      const needle = parsed.data.q.toLowerCase();
+      const items = this.travelPlaces
+        .filter(
+          (item) =>
+            item.deletedAt === null &&
+            `${item.name} ${item.city} ${item.country}`.toLowerCase().includes(needle),
+        )
+        .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
+        .slice(0, parsed.data.limit)
+        .map((item) => this.#travelPlaceOutput(item));
+      return ok({ items });
+    }
+
+    if (route === 'GET /travel/places') {
+      const parsed = travelPlaceListQuerySchema.safeParse(Object.fromEntries(query.entries()));
+      if (!parsed.success) return fail(400, 'validation_error', 'Filtro de lugares inválido.');
+      const needle = parsed.data.q?.toLowerCase() ?? null;
+      const candidates = this.travelPlaces
+        .filter(
+          (item) =>
+            item.deletedAt === null &&
+            (parsed.data.kind === undefined || item.kind === parsed.data.kind) &&
+            (needle === null ||
+              `${item.name} ${item.city} ${item.country} ${item.note ?? ''}`
+                .toLowerCase()
+                .includes(needle)),
+        )
+        .sort(
+          (a, b) =>
+            a.kind.localeCompare(b.kind) ||
+            a.name.localeCompare(b.name, 'pt-BR') ||
+            a.id.localeCompare(b.id),
+        );
+      return ok({
+        items: candidates.map((item) => this.#travelPlaceOutput(item)),
+        nextCursor: null,
+      });
+    }
+
+    if (route === 'POST /travel/places') {
+      const parsed = travelPlaceCreateInputSchema.safeParse(body);
+      if (!parsed.success) return fail(400, 'validation_error', 'Lugar inválido.');
+      if (
+        this.travelPlaces.filter((item) => item.deletedAt === null).length >= LIMITS.travelPlaces
+      ) {
+        return fail(409, 'conflict', 'Teto de lugares atingido.');
+      }
+      const data = parsed.data;
+      const kind = data.kind ?? 'wish';
+      const record: FakeTravelPlaceRecord = {
+        id: this.id(),
+        name: data.name,
+        city: data.city,
+        country: data.country,
+        countryCode: data.countryCode ?? null,
+        lat: data.lat ?? null,
+        lon: data.lon ?? null,
+        note: data.note ?? null,
+        kind,
+        tripId: data.tripId ?? null,
+        itineraryItemId: data.itineraryItemId ?? null,
+        visitedDay: kind === 'visited' ? (data.visitedDay ?? dayOf(this.now)) : null,
+        revision: 1,
+        createdAt: this.now,
+        updatedAt: this.now,
+        deletedAt: null,
+      };
+      this.travelPlaces.push(record);
+      this.log('create', 'travel_place', record.id, 'Lugar criado');
+      return ok(this.#travelPlaceOutput(record), 201);
+    }
+
+    const travelPlaceMatch = /^\/travel\/places\/([^/]+)$/.exec(path);
+    if (travelPlaceMatch !== null) {
+      const place = this.travelPlaces.find(
+        (item) => item.id === travelPlaceMatch[1] && item.deletedAt === null,
+      );
+      if (place === undefined) return fail(404, 'not_found', 'Lugar não encontrado.');
+      if (method === 'PATCH') {
+        const parsed = travelPlaceUpdateInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Lugar inválido.');
+        if (parsed.data.baseRevision !== place.revision) return this.#travelConflict(place);
+        if (parsed.data.name !== undefined) place.name = parsed.data.name;
+        if (parsed.data.city !== undefined) place.city = parsed.data.city;
+        if (parsed.data.country !== undefined) place.country = parsed.data.country;
+        if (parsed.data.countryCode !== undefined) {
+          place.countryCode = parsed.data.countryCode;
+        }
+        if (parsed.data.lat !== undefined) place.lat = parsed.data.lat;
+        if (parsed.data.lon !== undefined) place.lon = parsed.data.lon;
+        if (parsed.data.note !== undefined) place.note = parsed.data.note;
+        if (parsed.data.visitedDay !== undefined) place.visitedDay = parsed.data.visitedDay;
+        place.revision += 1;
+        place.updatedAt = this.now;
+        this.log('update', 'travel_place', place.id, 'Lugar alterado');
+        return ok(this.#travelPlaceOutput(place));
+      }
+      if (method === 'DELETE') {
+        place.deletedAt = this.now;
+        this.log('delete', 'travel_place', place.id, 'Lugar excluído');
+        return ok({ ok: true });
+      }
+    }
+
+    const travelPlaceActionMatch = /^\/travel\/places\/([^/]+)\/(visit|wish|trip)$/.exec(path);
+    if (travelPlaceActionMatch !== null && method === 'POST') {
+      const place = this.travelPlaces.find(
+        (item) => item.id === travelPlaceActionMatch[1] && item.deletedAt === null,
+      );
+      if (place === undefined) return fail(404, 'not_found', 'Lugar não encontrado.');
+      const action = travelPlaceActionMatch[2];
+      if (action === 'visit') {
+        const parsed = travelPlaceVisitInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Visita inválida.');
+        place.kind = 'visited';
+        place.visitedDay = parsed.data.day;
+        place.tripId = parsed.data.tripId ?? null;
+        place.itineraryItemId = parsed.data.itineraryItemId ?? null;
+        place.revision += 1;
+        place.updatedAt = this.now;
+        this.log('update', 'travel_place', place.id, 'Lugar visitado');
+        return ok(this.#travelPlaceOutput(place));
+      }
+      if (action === 'wish') {
+        place.kind = 'wish';
+        place.visitedDay = null;
+        place.tripId = null;
+        place.itineraryItemId = null;
+        place.revision += 1;
+        place.updatedAt = this.now;
+        this.log('update', 'travel_place', place.id, 'Lugar desejado');
+        return ok(this.#travelPlaceOutput(place));
+      }
+      const parsed = travelPlaceTripInputSchema.safeParse(body ?? {});
+      if (!parsed.success) return fail(400, 'validation_error', 'Viagem inválida.');
+      const name = parsed.data.name ?? `${place.city}, ${place.country}`;
+      const trip = this.addTravelTrip(name, {
+        lifeAreaId: parsed.data.lifeAreaId ?? null,
+        tagIds: parsed.data.tagIds ?? [],
+        cupolaId: parsed.data.cupolaId ?? null,
+        ...(parsed.data.timeZone === undefined ? {} : { timeZone: parsed.data.timeZone }),
+        defaultAccountId: parsed.data.defaultAccountId ?? null,
+        budgetTotalCents: parsed.data.budgetTotalCents ?? 0,
+        remindEnabled: parsed.data.remindEnabled ?? true,
+        wishPlaceId: place.id,
+        createNote: true,
+        seedChecklists: true,
+      });
+      const record = this.#travelTrip(trip.id);
+      if (record === undefined) return fail(404, 'not_found', 'Viagem não encontrada.');
+      for (const category of FAKE_TRAVEL_BUDGET_CATEGORIES) {
+        this.travelBudgets.push({ tripId: record.id, category, plannedCents: 0, revision: 1 });
+      }
+      this.log('create', 'travel_trip', record.id, 'Viagem sonho criada');
+      return ok(this.#travelTripDetail(record), 201);
+    }
+
+    const travelCompanionsMatch = /^\/travel\/trips\/([^/]+)\/companions$/.exec(path);
+    if (travelCompanionsMatch !== null) {
+      const trip = this.#travelTrip(travelCompanionsMatch[1] ?? '');
+      if (trip === undefined) return fail(404, 'not_found', 'Viagem não encontrada.');
+      if (method === 'GET') {
+        return ok({
+          items: this.travelCompanions
+            .filter((item) => item.tripId === trip.id && item.deletedAt === null)
+            .map((item) => this.#travelCompanionOutput(item)),
+        });
+      }
+      if (method === 'POST') {
+        const parsed = travelCompanionInputSchema.safeParse(body);
+        if (!parsed.success) return fail(400, 'validation_error', 'Companheiro inválido.');
+        if (this.#alivePerson(parsed.data.personId) === undefined) {
+          return fail(404, 'not_found', 'Pessoa não encontrada.');
+        }
+        const alive = this.travelCompanions.filter(
+          (item) => item.tripId === trip.id && item.deletedAt === null,
+        );
+        if (alive.some((item) => item.personId === parsed.data.personId)) {
+          return fail(409, 'conflict', 'A pessoa já é companheira da viagem.');
+        }
+        if (alive.length >= LIMITS.travelCompanionsPerTrip) {
+          return fail(409, 'conflict', 'Teto de companheiros atingido.');
+        }
+        const record: FakeTravelCompanionRecord = {
+          tripId: trip.id,
+          personId: parsed.data.personId,
+          revision: 1,
+          deletedAt: null,
+        };
+        this.travelCompanions.push(record);
+        this.log('create', 'travel_companion', trip.id, 'Companheiro adicionado');
+        return ok(this.#travelCompanionOutput(record), 201);
+      }
+    }
+
+    const travelCompanionMatch = /^\/travel\/trips\/([^/]+)\/companions\/([^/]+)$/.exec(path);
+    if (travelCompanionMatch !== null && method === 'DELETE') {
+      const trip = this.#travelTrip(travelCompanionMatch[1] ?? '');
+      if (trip === undefined) return fail(404, 'not_found', 'Viagem não encontrada.');
+      const record = this.travelCompanions.find(
+        (item) =>
+          item.tripId === trip.id &&
+          item.personId === travelCompanionMatch[2] &&
+          item.deletedAt === null,
+      );
+      if (record === undefined) return fail(404, 'not_found', 'Companheiro não encontrado.');
+      record.deletedAt = this.now;
+      this.log('delete', 'travel_companion', trip.id, 'Companheiro removido');
+      return ok({ ok: true });
+    }
+
+    const personTripsMatch = /^\/people\/([^/]+)\/trips$/.exec(path);
+    if (personTripsMatch !== null && method === 'GET') {
+      const person = this.#alivePerson(personTripsMatch[1] ?? '');
+      if (person === undefined) return fail(404, 'not_found', 'Pessoa não encontrada.');
+      const tripIds = new Set(
+        this.travelCompanions
+          .filter((item) => item.personId === person.id && item.deletedAt === null)
+          .map((item) => item.tripId),
+      );
+      const items = this.travelTrips
+        .filter((item) => item.deletedAt === null && tripIds.has(item.id))
+        .sort((a, b) => {
+          const rangeA = this.#travelRange(a);
+          const rangeB = this.#travelRange(b);
+          return (rangeA?.startDay ?? '9999-12-31').localeCompare(rangeB?.startDay ?? '9999-12-31');
+        })
+        .map((item) => this.#travelTripRef(item));
+      return ok({ items });
+    }
+
+    if (route === 'GET /travel/geocode') {
+      const parsed = travelGeocodeQuerySchema.safeParse(Object.fromEntries(query.entries()));
+      if (!parsed.success) return fail(400, 'validation_error', 'Busca inválida.');
+      if (!this.settings.online.enabled) {
+        return fail(409, 'invalid_state', 'Recursos online desligados nos Ajustes.');
+      }
+      const items = FAKE_TRAVEL_GEOCODE.filter(
+        (item) =>
+          item.name.toLowerCase().includes(parsed.data.q.toLowerCase()) ||
+          item.displayName.toLowerCase().includes(parsed.data.q.toLowerCase()),
+      ).slice(0, LIMITS.travelGeocodeResults);
+      return ok({ items });
+    }
+
+    if (route === 'GET /travel/world') {
+      return ok(FAKE_TRAVEL_WORLD);
+    }
+
+    if (route === 'GET /map/style.json') {
+      if (!this.settings.online.enabled) {
+        return fail(409, 'invalid_state', 'Recursos online desligados nos Ajustes.');
+      }
+      return ok({
+        version: 8,
+        name: 'fake',
+        sources: {
+          openfreemap: {
+            type: 'vector',
+            tiles: [`${PREFIX}/map/tiles/{z}/{x}/{y}`],
+            maxzoom: 14,
+          },
+        },
+        sprite: `${PREFIX}/map/sprite/basic`,
+        glyphs: `${PREFIX}/map/fonts/{fontstack}/{range}`,
+        layers: [
+          { id: 'background', type: 'background', paint: { 'background-color': '#dfeef0' } },
+        ],
+      });
+    }
+
+    const travelTileMatch = /^\/map\/tiles\/([^/]+)\/([^/]+)\/([^/]+)$/.exec(path);
+    if (travelTileMatch !== null && method === 'GET') {
+      if (!this.settings.online.enabled) {
+        return fail(409, 'invalid_state', 'Recursos online desligados nos Ajustes.');
+      }
+      const z = Number(travelTileMatch[1]);
+      const x = Number(travelTileMatch[2]);
+      const y = Number(travelTileMatch[3]);
+      if (
+        !Number.isInteger(z) ||
+        !Number.isInteger(x) ||
+        !Number.isInteger(y) ||
+        z < 0 ||
+        z > 14 ||
+        x < 0 ||
+        y < 0 ||
+        x >= 2 ** z ||
+        y >= 2 ** z
+      ) {
+        return fail(400, 'validation_error', 'Tile inválido.');
+      }
+      return {
+        status: 200,
+        body: null,
+        raw: { text: `tile:${z}/${x}/${y}`, contentType: 'application/vnd.mapbox-vector-tile' },
+      };
+    }
+
+    const travelGlyphMatch = /^\/map\/fonts\/([^/]+)\/([^/]+)$/.exec(path);
+    if (travelGlyphMatch !== null && method === 'GET') {
+      if (!this.settings.online.enabled) {
+        return fail(409, 'invalid_state', 'Recursos online desligados nos Ajustes.');
+      }
+      return {
+        status: 200,
+        body: null,
+        raw: { text: 'glyph', contentType: 'application/x-protobuf' },
+      };
+    }
+
+    const travelSpriteMatch = /^\/map\/sprite\/([^/]+)$/.exec(path);
+    if (travelSpriteMatch !== null && method === 'GET') {
+      if (!this.settings.online.enabled) {
+        return fail(409, 'invalid_state', 'Recursos online desligados nos Ajustes.');
+      }
+      const name = decodeURIComponent(travelSpriteMatch[1] ?? '');
+      if (name !== 'basic' && name !== 'basic@2x') {
+        return fail(404, 'not_found', 'Sprite não encontrado.');
+      }
+      return { status: 200, body: null, raw: { text: 'sprite', contentType: 'image/png' } };
     }
 
     return fail(404, 'not_found', 'Rota não encontrada.');
