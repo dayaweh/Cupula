@@ -1,11 +1,13 @@
 import { t } from '@cupula/i18n';
 import { describe, expect, it } from 'vitest';
+import { formatBirthday } from './person-detail-format.ts';
 import {
   cadenceLabel,
   daysBetween,
   daysUntilMonthDay,
   formatMonthDay,
   lastContactLabel,
+  monthDay,
   monthName,
   overdueLabel,
   shiftDay,
@@ -19,7 +21,12 @@ describe('formato de pessoas', () => {
   });
 
   it('mostra o aniversário como dia/mês', () => {
+    expect(monthDay(11, 12)).toBe('11-12');
     expect(formatMonthDay('11-12')).toBe('12/11');
+    expect(formatMonthDay(monthDay(7, 3))).toBe('03/07');
+    expect(formatBirthday({ month: 11, day: 12, year: 1992 })).toBe('12/11 de 1992');
+    expect(formatBirthday({ month: 11, day: 12, year: null })).toBe('12/11');
+    expect(formatBirthday(null)).toBe('');
     expect(monthName(11)).toBe('Novembro');
   });
 

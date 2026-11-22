@@ -12,6 +12,7 @@ import { useDocumentTitle } from '../../shell/document-title.ts';
 import { LoadError, LoadingRows } from '../query-state.tsx';
 import { CircleDialog } from './circle-dialog.tsx';
 import { PersonForm } from './person-form.tsx';
+import { PeopleTransferMenu } from './people-transfer.tsx';
 import { NEW_PERSON_SHORTCUT, QuickCreatePerson, useNewPersonShortcut } from './quick-create.tsx';
 import { PeopleFilters } from './people-filters.tsx';
 import { PeopleList } from './people-list.tsx';
@@ -73,6 +74,7 @@ export function PeopleChrome({ active, children }: PeopleChromeProps) {
             >
               {t('people.circles.title')}
             </Button>
+            <PeopleTransferMenu />
             <Button
               className="max-sm:min-h-11"
               aria-keyshortcuts={NEW_PERSON_SHORTCUT}

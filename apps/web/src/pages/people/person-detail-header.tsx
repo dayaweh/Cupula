@@ -17,10 +17,9 @@ import { useMarkPersonContacted, usePerson, useSnoozePerson } from '../../api/pe
 import { useLifeAreas, useTags } from '../../api/hooks.ts';
 import { PersonAvatar } from './person-avatar.tsx';
 import { PersonDeleteDialog } from './person-detail-delete.tsx';
-import { formatMonthDay } from './person-detail-format.ts';
+import { AREA_BY_PALETTE, cadenceLabel, formatMonthDay, monthDay } from './people-format.ts';
 import { PersonForm } from './person-form.tsx';
 import { undoPersonActivity } from './person-undo.ts';
-import { AREA_BY_PALETTE, cadenceLabel } from './people-format.ts';
 
 export interface PersonDetailHeaderProps {
   readonly person: PersonDetail;
@@ -49,6 +48,10 @@ export function PersonDetailHeader({ person }: PersonDetailHeaderProps) {
   const companyLine = [person.company, person.role].filter(
     (value): value is string => value !== null,
   );
+  const birthdayDay =
+    person.birthday === null
+      ? null
+      : formatMonthDay(monthDay(person.birthday.month, person.birthday.day));
 
   const offerUndo = (entityType: string, title: string, name: string) => {
     toast({
@@ -129,14 +132,12 @@ export function PersonDetailHeader({ person }: PersonDetailHeaderProps) {
               </p>
             )}
             <p className="text-sm text-ink-2">
-              {person.birthday === null
+              {person.birthday === null || birthdayDay === null
                 ? t('people.person.noBirthday')
                 : person.birthday.year === null || person.birthday.year === undefined
-                  ? t('people.person.birthday', {
-                      day: formatMonthDay(person.birthday.month, person.birthday.day),
-                    })
+                  ? t('people.person.birthday', { day: birthdayDay })
                   : t('people.person.birthdayWithYear', {
-                      day: formatMonthDay(person.birthday.month, person.birthday.day),
+                      day: birthdayDay,
                       year: String(person.birthday.year),
                     })}
             </p>

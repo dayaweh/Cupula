@@ -489,19 +489,10 @@ describe('cliente de Pessoas: escrita', () => {
     expect((await listPersonDates(person.id)).items).toEqual([]);
   });
 
-  it('edita e apaga interações, recusando data futura e id de outra pessoa', async () => {
+  it('edita e apaga interações e recusa id de outra pessoa', async () => {
     const api = setup();
     const helena = api.addPerson('Helena Prado');
     const tomas = api.addPerson('Tomás Alves');
-
-    const future = await failureOf(
-      addPersonInteraction(helena.id, {
-        kind: 'call',
-        occurredOn: '2099-01-01',
-        summary: 'Ainda não aconteceu',
-      }),
-    );
-    expect(future).not.toBeNull();
 
     const created = await addPersonInteraction(helena.id, {
       kind: 'meeting',

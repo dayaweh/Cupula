@@ -1,3 +1,5 @@
+import { readFileSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import { CHANGE_HEADERS } from '../support.ts';
@@ -176,12 +178,6 @@ async function personDetail(page: Page, id: string): Promise<Record<string, unkn
 function numberField(body: Record<string, unknown>, key: string): number {
   const value = body[key];
   if (typeof value !== 'number') throw new Error(`Campo "${key}" ausente na pessoa.`);
-  return value;
-}
-
-function stringField(body: Record<string, unknown>, key: string): string {
-  const value = body[key];
-  if (typeof value !== 'string') throw new Error(`Campo "${key}" ausente na resposta.`);
   return value;
 }
 
@@ -805,36 +801,39 @@ function defineFlows(viewport: Viewport): void {
       expect(pageHealth.cspViolations, 'violações de CSP no Ctrl+K').toEqual([]);
       expect(pageHealth.consoleErrors, 'erros no console no Ctrl+K').toEqual([]);
     });
-    test('exporta .vcf, importa com duplicado pulado, cria mesmo assim e desfaz o lote', async ({
+    test('exporta pela tela, importa com duplicado pulado, cria mesmo assim e desfaz o lote', async ({
       page,
       pageHealth,
     }) => {
       const names = namesOf(viewport);
       const helena = await ensurePerson(page, names.helena);
       const email = `duplicada.${viewport}@exemplo.com`;
+      const phone = '(11) 98765-4321';
       const current = await personDetail(page, helena.id);
       const patched = await callApi(page, 'PATCH', `/api/v1/people/${helena.id}`, {
         baseRevision: numberField(current, 'revision'),
         emails: [{ label: 'Pessoal', address: email }],
-        phones: [{ label: 'Celular', number: '(11) 98765-4321' }],
+        phones: [{ label: 'Celular', number: phone }],
         birthday: { month: 11, day: 12, year: 1992 },
       });
       expect(patched.status, JSON.stringify(patched.body)).toBe(200);
 
-      const exported = await page.request.get('/api/v1/people/export.vcf?photos=0', {
-        headers: CHANGE_HEADERS,
-      });
-      expect(exported.status()).toBe(200);
-      expect(exported.headers()['content-type']).toContain('text/vcard');
-      expect(exported.headers()['content-disposition']).toContain('attachment');
-      expect(exported.headers()['content-security-policy']).toContain('sandbox');
-      const vcf = await exported.text();
-      const lines = vcf.replace(/\r\n[ \t]/gu, '').split(/\r\n|\n|\r/u);
+      await page.goto('/pessoas');
+      await expect(page.getByRole('heading', { level: 1, name: 'Pessoas' })).toBeVisible();
+      await page.getByRole('button', { name: 'Importar e exportar contatos' }).click();
+      const downloadPromise = page.waitForEvent('download');
+      await page.getByRole('menuitem', { name: 'Exportar todas as pessoas (.vcf)' }).click();
+      const download = await downloadPromise;
+      expect(download.suggestedFilename()).toBe('pessoas.vcf');
+      const downloadedPath = await download.path();
+      const exported = readFileSync(downloadedPath, 'utf8');
+      const lines = exported.replace(/\r\n[ \t]/gu, '').split(/\r\n|\n|\r/u);
       expect(lines).toContain('BEGIN:VCARD');
       expect(lines).toContain(`FN:${names.helena}`);
       expect(lines).toContain(`EMAIL;TYPE=Pessoal:${email}`);
-      expect(lines).toContain('TEL;TYPE=Celular:(11) 98765-4321');
+      expect(lines).toContain(`TEL;TYPE=Celular:${phone}`);
       expect(lines).toContain('BDAY:1992-11-12');
+      await expect(page.getByText('Exportação pronta').first()).toBeVisible();
 
       const photo = await page.evaluate(() => {
         const canvas = document.createElement('canvas');
@@ -848,6 +847,7 @@ function defineFlows(viewport: Viewport): void {
       });
       expect(photo.length).toBeGreaterThan(0);
       const nina = unique('Nina Ribeiro', viewport);
+      const repeated = unique('Helena repetida', viewport);
       const cards = [
         'BEGIN:VCARD',
         'VERSION:3.0',
@@ -858,91 +858,70 @@ function defineFlows(viewport: Viewport): void {
         'END:VCARD',
         'BEGIN:VCARD',
         'VERSION:3.0',
-        `FN:${unique('Helena repetida', viewport)}`,
+        `FN:${repeated}`,
         `EMAIL:${email}`,
         'END:VCARD',
         '',
       ];
-      const content = cards.join('\r\n');
-
-      const previewResponse = await page.request.post('/api/v1/people/imports/preview', {
-        headers: CHANGE_HEADERS,
-        multipart: {
-          file: { name: 'contatos.vcf', mimeType: 'text/vcard', buffer: Buffer.from(content) },
-        },
-      });
-      expect(previewResponse.status()).toBe(200);
-      const preview: unknown = await previewResponse.json();
-      if (!isRecord(preview)) throw new Error('Prévia do vCard sem objeto.');
-      const token = stringField(preview, 'previewToken');
-      const rows = preview['rows'];
-      if (!isList(rows)) throw new Error('Prévia do vCard sem linhas.');
-      const first = rows[0];
-      const second = rows[1];
-      if (!isRecord(first) || !isRecord(second)) throw new Error('Prévia do vCard incompleta.');
-      expect(first['name']).toBe(nina);
-      expect(first['duplicate']).toBe('none');
-      expect(first['photo']).toBe('kept');
-      expect(second['duplicate']).toBe('email');
-      expect(isRecord(second['duplicateOf']) ? second['duplicateOf']['personId'] : null).toBe(
-        helena.id,
+      const cardPath = path.join(
+        os.tmpdir(),
+        `cupula-pessoas-${viewport}-${String(Date.now())}.vcf`,
       );
+      writeFileSync(cardPath, cards.join('\r\n'), 'utf8');
 
-      const commit = await callApi(page, 'POST', '/api/v1/people/imports', {
-        previewToken: token,
-        rows: [
-          { line: numberField(first, 'line'), include: true },
-          { line: numberField(second, 'line'), include: false },
-        ],
-      });
-      expect(commit.status, JSON.stringify(commit.body)).toBe(201);
-      if (!isRecord(commit.body)) throw new Error('Lote de importação sem objeto.');
-      const batchId = stringField(commit.body, 'id');
-      expect(commit.body['importedCount']).toBe(1);
-      expect(commit.body['duplicateCount']).toBe(1);
+      await page.getByRole('button', { name: 'Importar e exportar contatos' }).click();
+      await page.getByRole('menuitem', { name: 'Importar contatos (.vcf)' }).click();
+      let dialog = page.getByRole('dialog', { name: 'Importar contatos' });
+      await expect(dialog).toBeVisible();
+      await dialog.getByLabel('Arquivo .vcf').setInputFiles(cardPath);
+      await dialog.getByRole('button', { name: 'Ver prévia' }).click();
+      await expect(
+        dialog.getByText('2 cartões · 1 duplicado · nenhum erro · nenhuma foto ignorada'),
+      ).toBeVisible();
+      await expect(dialog.getByText('Foto será importada')).toBeVisible();
+      await expect(dialog.getByText(`Duplicado: mesmo e-mail de ${names.helena}`)).toBeVisible();
+      await expect(dialog.getByLabel(/^Importar a linha \d+$/u)).toBeChecked();
+      await expect(dialog.getByLabel(/^Criar mesmo assim a linha \d+$/u)).not.toBeChecked();
+
+      await dialog.getByRole('button', { name: 'Importar 1 contato' }).click();
+      await expect(page.getByText('Contatos importados').first()).toBeVisible();
+      dialog = page.getByRole('dialog', { name: 'Importar contatos' });
+      await expect(dialog).toBeHidden();
+      await expect(page.getByRole('article', { name: nina })).toBeVisible();
       const imported = await personByName(page, nina);
       expect(imported).toBeDefined();
       if (imported !== undefined) {
         const detail = await personDetail(page, imported.id);
         expect(detail['photoFileId']).toEqual(expect.any(String));
-        expect(detail['importBatchId']).toBe(batchId);
+        expect(detail['importBatchId']).toEqual(expect.any(String));
       }
-      expect(await personByName(page, unique('Helena repetida', viewport))).toBeUndefined();
+      expect(await personByName(page, repeated)).toBeUndefined();
 
-      const undone = await callApi(page, 'DELETE', `/api/v1/people/imports/${batchId}`, null);
-      expect(undone.status, JSON.stringify(undone.body)).toBe(200);
+      await page.getByRole('button', { name: 'Desfazer', exact: true }).last().click();
+      await expect(page.getByText('Lote desfeito').first()).toBeVisible();
+      await expect(page.getByRole('article', { name: nina })).toHaveCount(0);
       expect(await personByName(page, nina)).toBeUndefined();
 
-      const secondPreviewResponse = await page.request.post('/api/v1/people/imports/preview', {
-        headers: CHANGE_HEADERS,
-        multipart: {
-          file: { name: 'contatos.vcf', mimeType: 'text/vcard', buffer: Buffer.from(content) },
-        },
-      });
-      expect(secondPreviewResponse.status()).toBe(200);
-      const secondPreview: unknown = await secondPreviewResponse.json();
-      if (!isRecord(secondPreview)) throw new Error('Segunda prévia sem objeto.');
-      const secondRows = secondPreview['rows'];
-      if (!isList(secondRows)) throw new Error('Segunda prévia sem linhas.');
-      const forced = await callApi(page, 'POST', '/api/v1/people/imports', {
-        previewToken: stringField(secondPreview, 'previewToken'),
-        rows: secondRows
-          .filter((item): item is Record<string, unknown> => isRecord(item))
-          .map((item) => ({ line: numberField(item, 'line'), include: true })),
-      });
-      expect(forced.status, JSON.stringify(forced.body)).toBe(201);
-      if (!isRecord(forced.body)) throw new Error('Segundo lote sem objeto.');
-      expect(forced.body['importedCount']).toBe(2);
-      const repeated = await personByName(page, unique('Helena repetida', viewport));
-      expect(repeated).toBeDefined();
-      const secondUndo = await callApi(
-        page,
-        'DELETE',
-        `/api/v1/people/imports/${stringField(forced.body, 'id')}`,
-        null,
-      );
-      expect(secondUndo.status, JSON.stringify(secondUndo.body)).toBe(200);
-      expect(await personByName(page, unique('Helena repetida', viewport))).toBeUndefined();
+      await page.getByRole('button', { name: 'Importar e exportar contatos' }).click();
+      await page.getByRole('menuitem', { name: 'Importar contatos (.vcf)' }).click();
+      dialog = page.getByRole('dialog', { name: 'Importar contatos' });
+      await expect(dialog).toBeVisible();
+      await dialog.getByLabel('Arquivo .vcf').setInputFiles(cardPath);
+      await dialog.getByRole('button', { name: 'Ver prévia' }).click();
+      await expect(dialog.getByText('1 de 2 marcados para importar')).toBeVisible();
+      await dialog.getByLabel(/^Criar mesmo assim a linha \d+$/u).click();
+      await expect(dialog.getByText('2 de 2 marcados para importar')).toBeVisible();
+      await dialog.getByRole('button', { name: 'Importar 2 contatos' }).click();
+      await expect(page.getByText('Contatos importados').last()).toBeVisible();
+      await expect(page.getByRole('article', { name: nina })).toBeVisible();
+      await expect(page.getByRole('article', { name: repeated })).toBeVisible();
+      expect(await personByName(page, repeated)).toBeDefined();
+
+      await page.getByRole('button', { name: 'Desfazer', exact: true }).last().click();
+      await expect(page.getByText('Lote desfeito').last()).toBeVisible();
+      await expect(page.getByRole('article', { name: nina })).toHaveCount(0);
+      await expect(page.getByRole('article', { name: repeated })).toHaveCount(0);
+      expect(await personByName(page, repeated)).toBeUndefined();
 
       expect(pageHealth.cspViolations, 'violações de CSP no vCard').toEqual([]);
       expect(pageHealth.consoleErrors, 'erros no console no vCard').toEqual([]);

@@ -227,6 +227,7 @@ import {
   type TaskSummary,
 } from '@cupula/contracts';
 import { vi } from 'vitest';
+import { daysBetween } from '../pages/people/people-format.ts';
 
 export const FAKE_GRANTED_SCOPES = [
   'https://www.googleapis.com/auth/calendar.events.owned',
@@ -1396,13 +1397,6 @@ function isoWeekKey(day: string): string {
   firstThursday.setUTCDate(firstThursday.getUTCDate() - firstWeekday + 3);
   const week = 1 + Math.round((target.getTime() - firstThursday.getTime()) / (7 * DAY_MS));
   return `${target.getUTCFullYear()}-W${String(week).padStart(2, '0')}`;
-}
-
-function daysBetweenDays(from: string, to: string): number {
-  const start = instantOfDay(from);
-  const end = instantOfDay(to);
-  if (start === null || end === null) return 0;
-  return Math.round((end - start) / DAY_MS);
 }
 
 function heatLevel(kind: HabitKind, target: number | null, value: number): number {
@@ -5069,7 +5063,7 @@ export class FakeApi {
         const weekFrom = weekStart > start ? weekStart : start;
         const weekEnd = shiftDay(weekStart, 6);
         const weekTo = weekEnd < end ? weekEnd : end;
-        const covered = daysBetweenDays(weekFrom, weekTo) + 1;
+        const covered = daysBetween(weekFrom, weekTo) + 1;
         const proportionalTarget = (target * covered) / 7;
         let doneDays = 0;
         for (let day = weekFrom; day <= weekTo; day = shiftDay(day, 1)) {
@@ -5233,7 +5227,7 @@ export class FakeApi {
       year: this.#habitPeriod(record, `${anchor.slice(0, 4)}-01-01`, anchor),
     };
     const previousTo = shiftDay(query.from, -1);
-    const previousFrom = shiftDay(query.from, -(daysBetweenDays(query.from, query.to) + 1));
+    const previousFrom = shiftDay(query.from, -(daysBetween(query.from, query.to) + 1));
     let comparison: HabitComparison | null = null;
     if (previousFrom >= record.startDay) {
       const previous = this.#habitPeriod(record, previousFrom, previousTo);
@@ -5355,8 +5349,8 @@ export class FakeApi {
     if (record.dueDay === null) return 'no_due';
     if (record.dueDay < today) return 'behind';
     if (record.kind === 'numeric' && record.startValue !== null && record.targetValue !== null) {
-      const span = daysBetweenDays(record.startDay, record.dueDay);
-      const elapsed = Math.max(0, daysBetweenDays(record.startDay, today));
+      const span = daysBetween(record.startDay, record.dueDay);
+      const elapsed = Math.max(0, daysBetween(record.startDay, today));
       const ideal = span <= 0 ? 100 : Math.min(100, (elapsed / span) * 100);
       if (percent < ideal - 5) return 'behind';
     }
@@ -5412,7 +5406,7 @@ export class FakeApi {
 
     let projection: GoalProgress['projection'] = null;
     if (record.kind === 'numeric' && record.startValue !== null && record.targetValue !== null) {
-      const elapsed = daysBetweenDays(record.startDay, today);
+      const elapsed = daysBetween(record.startDay, today);
       const remaining = record.targetValue - currentValue;
       const speed = elapsed <= 0 ? 0 : (currentValue - record.startValue) / elapsed;
       if (speed > 0 && remaining > 0) {
@@ -7462,7 +7456,7 @@ export class FakeApi {
         .flatMap((person) => {
           const next = this.#nextBirthdayOf(person);
           if (next === null) return [];
-          const daysUntil = daysBetweenDays(today, next.occurrenceDay);
+          const daysUntil = daysBetween(today, next.occurrenceDay);
           if (daysUntil < 0 || daysUntil > 30) return [];
           return [
             {
@@ -7494,7 +7488,7 @@ export class FakeApi {
             photoFileId: person.photoFileId,
             lastContactDay: this.#lastContactDay(person.id),
             nextDueDay,
-            daysOverdue: Math.max(0, daysBetweenDays(nextDueDay, today)),
+            daysOverdue: Math.max(0, daysBetween(nextDueDay, today)),
           };
         });
       return ok({ birthdays, toContact });

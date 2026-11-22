@@ -16,9 +16,8 @@ import {
   useUpdatePerson,
   useUpdatePersonDate,
 } from '../../api/people-hooks.ts';
-import { formatMonthDay } from './person-detail-format.ts';
+import { formatMonthDay, monthDay, monthName } from './people-format.ts';
 import { undoPersonActivity } from './person-undo.ts';
-import { monthName } from './people-format.ts';
 
 const MONTHS = Array.from({ length: 12 }, (_, index) => index + 1);
 const DAYS = Array.from({ length: 31 }, (_, index) => index + 1);
@@ -458,7 +457,7 @@ export function PersonDates({ person }: PersonDatesProps) {
                       <bdi>{date.label}</bdi>
                     </p>
                     <span className="text-sm text-ink-2 tabular-nums">
-                      {formatMonthDay(date.month, date.day)}
+                      {formatMonthDay(monthDay(date.month, date.day))}
                       {date.year === null ? '' : `/${date.year}`}
                       {date.yearly ? t('people.dates.yearlySuffix') : ''}
                     </span>

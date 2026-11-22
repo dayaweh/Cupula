@@ -5,6 +5,7 @@ import type {
   EventSummary,
 } from '@cupula/contracts';
 import type { MessageKey, Translate } from '@cupula/i18n';
+import { formatMonthDay, monthDay } from './people-format.ts';
 
 export const INTERACTION_KIND_LABEL_KEY = {
   call: 'people.interactions.kindCall',
@@ -44,19 +45,10 @@ export function circlePaletteLabel(t: Translate, palette: CalendarPalette): stri
   return t(CIRCLE_PALETTE_LABEL_KEY[palette]);
 }
 
-export function pad2(value: number): string {
-  return String(value).padStart(2, '0');
-}
-
-export function formatMonthDay(month: number, day: number): string {
-  return `${pad2(day)}/${pad2(month)}`;
-}
-
 export function formatBirthday(birthday: PersonBirthday | null): string {
   if (birthday === null) return '';
-  return birthday.year === null || birthday.year === undefined
-    ? formatMonthDay(birthday.month, birthday.day)
-    : `${formatMonthDay(birthday.month, birthday.day)} de ${birthday.year}`;
+  const day = formatMonthDay(monthDay(birthday.month, birthday.day));
+  return birthday.year === null || birthday.year === undefined ? day : `${day} de ${birthday.year}`;
 }
 
 export function formatDay(day: string): string {

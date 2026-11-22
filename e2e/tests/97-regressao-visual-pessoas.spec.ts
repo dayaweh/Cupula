@@ -1,3 +1,6 @@
+import { writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { CHANGE_HEADERS, PASSWORD } from '../support.ts';
 import { expect, test } from './fixtures.ts';
@@ -25,6 +28,27 @@ let helenaId = '';
 let tomasId = '';
 let zefaId = '';
 let mentionPageId = '';
+let importCardPath = '';
+
+const IMPORT_CARDS = [
+  'BEGIN:VCARD',
+  'VERSION:3.0',
+  'FN:Nina Ribeiro',
+  'EMAIL;TYPE=INTERNET:nina.ribeiro@exemplo.com',
+  'TEL;TYPE=CELL:+55 11 91234-5678',
+  `PHOTO;ENCODING=b:${Buffer.from('nao-e-imagem').toString('base64')}`,
+  'END:VCARD',
+  'BEGIN:VCARD',
+  'VERSION:3.0',
+  'FN:Helena Repetida',
+  'EMAIL:helena@exemplo.com',
+  'END:VCARD',
+  'BEGIN:VCARD',
+  'VERSION:3.0',
+  'EMAIL:anonimo@exemplo.com',
+  'END:VCARD',
+  '',
+].join('\r\n');
 
 type JsonObject = Record<string, unknown>;
 
@@ -353,6 +377,8 @@ async function seedVisualData(request: APIRequestContext): Promise<void> {
 test.beforeAll(async ({ request }) => {
   await ensureVault(request);
   await seedVisualData(request);
+  importCardPath = path.join(os.tmpdir(), 'contatos-baseline.vcf');
+  writeFileSync(importCardPath, IMPORT_CARDS, 'utf8');
 });
 
 test.afterAll(async ({ request }) => {
@@ -460,6 +486,30 @@ const screens: readonly Screen[] = [
       const form = page.getByRole('form', { name: 'Nova pessoa' });
       await expect(form).toBeVisible();
       await expect(form.getByText('Identidade', { exact: true })).toBeVisible();
+    },
+  },
+  {
+    name: 'importar-contatos',
+    path: () => '/pessoas',
+    dialog: true,
+    ready: async (page) => {
+      await expect(page.getByRole('heading', { level: 1, name: 'Pessoas' })).toBeVisible();
+      await page.getByRole('button', { name: 'Importar e exportar contatos' }).click();
+      await page.getByRole('menuitem', { name: 'Importar contatos (.vcf)' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Importar contatos' });
+      await expect(dialog).toBeVisible();
+      await dialog.getByLabel('Arquivo .vcf').setInputFiles(importCardPath);
+      await dialog.getByRole('button', { name: 'Ver prévia' }).click();
+      await expect(
+        dialog.getByText('3 cartões · 1 duplicado · 1 com erro · 1 foto ignorada'),
+      ).toBeVisible();
+      await expect(dialog.getByText('1 de 3 marcados para importar')).toBeVisible();
+      await expect(dialog.getByText('Duplicado: mesmo e-mail de Helena Prado')).toBeVisible();
+      await expect(dialog.getByText('Foto ignorada: não é PNG, JPG ou WEBP')).toBeVisible();
+      await expect(dialog.getByText('Erro: cartão sem nome')).toBeVisible();
+      await dialog.evaluate((element) => {
+        element.scrollTop = 0;
+      });
     },
   },
   {
