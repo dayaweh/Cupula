@@ -17,6 +17,7 @@ import type { MapCache } from './map-cache.ts';
 const DEFAULT_STYLE = 'liberty';
 const OFFLINE_MESSAGE = 'Recursos online desligados nos Ajustes.';
 const ABSOLUTE_URL = /(?:https?:)?\/\//u;
+const BACKSLASH = /\\/gu;
 const MAX_DEPTH = 20;
 
 export interface MapProxyDeps {
@@ -41,7 +42,7 @@ function sanitize(value: unknown, depth: number): unknown {
     return undefined;
   }
   if (typeof value === 'string') {
-    return ABSOLUTE_URL.test(value) ? undefined : value;
+    return ABSOLUTE_URL.test(value.replace(BACKSLASH, '/')) ? undefined : value;
   }
   if (Array.isArray(value)) {
     const items: unknown[] = [];

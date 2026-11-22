@@ -8,6 +8,9 @@ import {
   routines,
   scoped,
   searchIndex,
+  travelPlaces,
+  travelReservations,
+  travelTrips,
 } from '@cupula/db';
 import type { CupulaDatabase, EventException as EventExceptionRow } from '@cupula/db';
 import { addDays, formatDay, weekdayOfDay } from '../calendar-time.ts';
@@ -16,6 +19,7 @@ import type { Ctx } from '../ctx.ts';
 import { NotFoundError } from '../errors.ts';
 import { defaultRecurrenceLimits, nextAfter } from '../recurrence.ts';
 import type { SeriesException, SeriesInput } from '../recurrence.ts';
+import { travelRoleOf } from '../travel/access.ts';
 import { cupolaRoleOf, resolveLivePageAccess } from './page-access.ts';
 import { userTimeZone } from './settings.ts';
 
@@ -144,6 +148,34 @@ export function createSearchService(core: Core): SearchService {
         .select({ id: people.id })
         .from(people)
         .where(and(scoped(people, ctx.userId), eq(people.id, entityId)))
+        .get();
+      return row !== undefined;
+    }
+    if (entityType === 'travel_trip') {
+      const row = db.select().from(travelTrips).where(eq(travelTrips.id, entityId)).get();
+      return (
+        row !== undefined && row.deletedAt === null && travelRoleOf(db, ctx.userId, row) !== null
+      );
+    }
+    if (entityType === 'travel_reservation') {
+      const row = db
+        .select({ tripId: travelReservations.tripId, deletedAt: travelReservations.deletedAt })
+        .from(travelReservations)
+        .where(eq(travelReservations.id, entityId))
+        .get();
+      if (row === undefined || row.deletedAt !== null) {
+        return false;
+      }
+      const trip = db.select().from(travelTrips).where(eq(travelTrips.id, row.tripId)).get();
+      return (
+        trip !== undefined && trip.deletedAt === null && travelRoleOf(db, ctx.userId, trip) !== null
+      );
+    }
+    if (entityType === 'travel_place') {
+      const row = db
+        .select({ id: travelPlaces.id })
+        .from(travelPlaces)
+        .where(and(scoped(travelPlaces, ctx.userId), eq(travelPlaces.id, entityId)))
         .get();
       return row !== undefined;
     }

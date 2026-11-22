@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { MONEY_MAX_CENTS } from '@cupula/contracts';
 import { API, call, readError, readItems, readJson, text } from '../test-helpers.ts';
 import { openTravelHarness, type TravelHarness } from './travel-test-helpers.ts';
 
@@ -241,5 +242,83 @@ describe('orçamento e gastos', () => {
       { cookie: current().cookie },
     );
     expect(await readItems(transactions)).toHaveLength(0);
+  });
+
+  it('estouro de conversão responde 409 sem gravar gasto nem lançamento', async () => {
+    harness = await openTravelHarness();
+    const { id, accountId } = await setupTrip();
+
+    const overflow = await call(current().app, `${API}/travel/trips/${id}/expenses`, {
+      cookie: current().cookie,
+      json: {
+        category: 'other',
+        description: 'Estouro',
+        day: '2027-01-10',
+        amountMinor: MONEY_MAX_CENTS,
+        currency: 'EUR',
+        rateScaled: 9_000_000_000_000_000,
+        rateSource: 'manual',
+        accountId,
+      },
+    });
+    expect(overflow.status).toBe(409);
+    expect(await readError(overflow)).toMatchObject({ code: 'conflict' });
+
+    expect(
+      await readItems(
+        await call(current().app, `${API}/travel/trips/${id}/expenses`, {
+          cookie: current().cookie,
+        }),
+      ),
+    ).toHaveLength(0);
+    expect(
+      await readItems(
+        await call(
+          current().app,
+          `${API}/finance/transactions?from=2027-01-01&to=2027-12-31&travel=1&limit=20`,
+          { cookie: current().cookie },
+        ),
+      ),
+    ).toHaveLength(0);
+  });
+
+  it('o lançamento da viagem é só leitura no Finanças e não nasce pela rota genérica', async () => {
+    harness = await openTravelHarness();
+    const { id, accountId } = await setupTrip();
+    const expense = await createExpense(id, accountId);
+    const transactionId = text(expense.transactionId);
+    const expenseId = text(expense.id);
+
+    const patched = await call(current().app, `${API}/finance/transactions/${transactionId}`, {
+      cookie: current().cookie,
+      method: 'PATCH',
+      json: { baseRevision: 1, description: 'Editado por fora' },
+    });
+    expect(patched.status).toBe(409);
+    expect(await readError(patched)).toMatchObject({
+      code: 'conflict',
+      message: 'Edite esse gasto na viagem.',
+      details: { tripId: id },
+    });
+
+    const deleted = await call(current().app, `${API}/finance/transactions/${transactionId}`, {
+      cookie: current().cookie,
+      method: 'DELETE',
+    });
+    expect(deleted.status).toBe(409);
+
+    const generic = await call(current().app, `${API}/finance/transactions`, {
+      cookie: current().cookie,
+      json: {
+        kind: 'expense',
+        day: '2027-01-10',
+        amountCents: 1_000,
+        accountId,
+        description: 'Cópia',
+        travelExpenseId: expenseId,
+      },
+    });
+    expect(generic.status).toBe(400);
+    expect(await readError(generic)).toMatchObject({ code: 'validation_error' });
   });
 });

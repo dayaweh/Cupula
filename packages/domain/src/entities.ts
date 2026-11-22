@@ -2822,6 +2822,19 @@ export function assertUndoDestination(
       }
       return;
     }
+    case 'travel_reservation_delete':
+    case 'travel_reservation_paid': {
+      const message =
+        entityType === 'travel_reservation_paid'
+          ? 'Retrato do pagamento da reserva inválido.'
+          : 'Retrato da exclusão da reserva inválido.';
+      const reservation = readObjectOrNull(snapshot.reservation, message);
+      if (reservation === null) {
+        return;
+      }
+      assertTravelTripAccess(db, requiredString(reservation.tripId, message), userId, 'editor');
+      return;
+    }
     case 'project': {
       const cupolaId = requiredString(snapshot.cupolaId, 'Retrato do projeto inválido.');
       assertLiveRole(db, userId, cupolaId, 'editor');

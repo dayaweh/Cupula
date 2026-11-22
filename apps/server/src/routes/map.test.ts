@@ -34,7 +34,8 @@ describe('repasse de mapa', () => {
     expect(style.status).toBe(200);
     const text = await style.text();
     expect(text).not.toContain('openfreemap.org');
-    expect(text).not.toMatch(/https?:\/\//u);
+    expect(text).not.toMatch(/https?:/iu);
+    expect(text).not.toContain('evil.example');
     const parsed = JSON.parse(text) as {
       sources: Record<string, { tiles: string[] }>;
       glyphs: string;
@@ -84,6 +85,29 @@ describe('repasse de mapa', () => {
       cookie: current().cookie,
     });
     expect(sprite.status).toBe(400);
+  });
+
+  it('recusa travessia codificada, barra codificada e query de host antes de qualquer fetch', async () => {
+    harness = await openTravelHarness();
+    const paths = [
+      '/map/tiles/%2e%2e/0/0',
+      '/map/tiles/0/0/0%2f..%2f',
+      '/map/fonts/%2e%2e%2Fetc/0-255',
+      '/map/fonts/Noto%2FSans/0-255',
+      '/map/fonts/Noto%20Sans/0-255%2e%2e',
+      '/map/sprite/%2e%2e',
+      '/map/sprite/basic%2F..%2Fsecret',
+      '/map/style.json?style=..%2F..%2Fetc',
+      '/map/style.json?style=liberty&url=https%3A%2F%2Fevil.example',
+    ];
+    for (const path of paths) {
+      const response = await call(current().app, `${API}${path}`, { cookie: current().cookie });
+      expect([400, 404]).toContain(response.status);
+      expect(await readError(response)).toMatchObject({
+        code: response.status === 404 ? 'not_found' : 'validation_error',
+      });
+    }
+    expect(current().maps.callCount()).toBe(0);
   });
 
   it('com recursos online desligados responde 409 e não chama o cliente', async () => {

@@ -91,9 +91,14 @@ describe('http externo: host e caminho fechados (6.2)', () => {
     expect(init?.redirect).toBe('error');
     expect(init?.credentials).toBe('omit');
     expect(init?.cache).toBe('no-store');
+    expect(init?.signal).toBeInstanceOf(AbortSignal);
     const headers = new Headers(init?.headers);
     expect(headers.get('user-agent')).toBe('Cupula/0.0 (app local)');
     expect(headers.get('accept')).toBe('*/*');
+    expect([...headers.keys()].sort()).toEqual(['accept', 'user-agent']);
+    expect(headers.get('cookie')).toBeNull();
+    expect(headers.get('referer')).toBeNull();
+    expect(headers.get('authorization')).toBeNull();
   });
 });
 

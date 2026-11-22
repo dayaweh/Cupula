@@ -59,6 +59,38 @@ describe('repasse de mapas: estilo reescrito (6.2)', () => {
     expect(fake.callCount()).toBe(1);
   });
 
+  it('descarta URL absoluta com esquema em maiúsculas ou barra invertida', async () => {
+    const source = {
+      version: 8,
+      name: 'Fake',
+      metadata: {
+        icon: 'HTTPS://evil.example/icon.png',
+        alt: 'HtTp://evil.example/alt',
+        note: String.raw`https:\\evil.example\\nota`,
+        attribution: '© OpenFreeMap © OpenStreetMap',
+      },
+      sources: {
+        openmaptiles: {
+          type: 'vector',
+          url: 'HTTPS://evil.example/planet',
+          tiles: ['https://evil.example/{z}/{x}/{y}'],
+          attribution: '© OpenFreeMap © OpenStreetMap',
+        },
+      },
+      layers: [],
+    };
+    const fake = createFakeMapTileClient({
+      style: Buffer.from(JSON.stringify(source), 'utf8'),
+    });
+    const cache = await createMapCache({ dir, now: () => clock });
+    const service = createMapProxyService({ client: fake.client, cache, online: () => true });
+    const asset = await service.style(ctx(), 'liberty');
+    const json = Buffer.from(asset.bytes).toString('utf8');
+    expect(json).not.toContain('evil.example');
+    expect(json).not.toMatch(/https?:/iu);
+    expect(json).toContain('© OpenFreeMap © OpenStreetMap');
+  });
+
   it('serve estilo, tiles, glifos e sprites com o tipo certo', async () => {
     const fake = await proxy();
     const service = fake.service;

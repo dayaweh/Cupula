@@ -247,6 +247,26 @@ describe('galeria: foto cifrada e capa', () => {
     expect(fixture.photos.list(fixture.ctx, tripId).items).toEqual([]);
   });
 
+  it('recusa PNG poliglota e MIME mentiroso', async () => {
+    const tripId = trip();
+    const polyglot = Buffer.concat([
+      PNG,
+      Buffer.from('<!doctype html><html><script>alert(1)</script></html>'),
+    ]);
+    await expect(
+      fixture.photos.upload(fixture.ctx, tripId, polyglot, 'poliglota.png'),
+    ).rejects.toThrow(ValidationError);
+    await expect(
+      fixture.photos.upload(
+        fixture.ctx,
+        tripId,
+        Buffer.from('<!doctype html><html><body>foto</body></html>'),
+        'foto.png',
+      ),
+    ).rejects.toThrow(ValidationError);
+    expect(fixture.photos.list(fixture.ctx, tripId).items).toEqual([]);
+  });
+
   it('recusa a 201ª foto e o papel abaixo de editor', async () => {
     const tripId = trip();
     for (let index = 0; index < LIMITS.travelPhotosPerTrip; index += 1) {
