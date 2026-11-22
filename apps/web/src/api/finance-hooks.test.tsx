@@ -63,7 +63,15 @@ describe('chaves de cache de finanças', () => {
       '2026-11',
     ]);
     expect(financeKeys.overview()).toEqual(['finance', 'overview', null]);
-    expect(financeKeys.transactions({ from: '2026-11-01', to: DAY, accountId: 'a1' })).toEqual([
+    expect(
+      financeKeys.transactions({
+        from: '2026-11-01',
+        to: DAY,
+        accountId: 'a1',
+        travel: true,
+        travelTripId: 't1',
+      }),
+    ).toEqual([
       'finance',
       'transactions',
       '2026-11-01',
@@ -74,6 +82,8 @@ describe('chaves de cache de finanças', () => {
       null,
       null,
       null,
+      true,
+      't1',
     ]);
   });
 });

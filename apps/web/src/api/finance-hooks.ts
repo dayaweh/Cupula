@@ -48,6 +48,8 @@ export const financeKeys = {
       filters.status ?? null,
       filters.kind ?? null,
       filters.q ?? null,
+      filters.travel ?? null,
+      filters.travelTripId ?? null,
     ] as const,
   transaction: (id: string) => ['finance', 'transactions', 'item', id] as const,
   statementsAll: ['finance', 'statement'] as const,

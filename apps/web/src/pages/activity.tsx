@@ -137,6 +137,7 @@ const ENTITY_LABELS = {
   travel_expense: 'travel.activity.expense',
   travel_expense_delete: 'travel.activity.expenseDelete',
   travel_budget: 'travel.activity.budget',
+  travel_budget_plan: 'travel.activity.budgetPlan',
   travel_rate_manual: 'travel.activity.rateManual',
   travel_checklist: 'travel.activity.checklist',
   travel_checklist_apply: 'travel.activity.checklistApply',

@@ -35,7 +35,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useCircles } from '../api/circles-hooks.ts';
 import { useSearch } from '../api/hooks.ts';
-import { TRAVEL_TRIPS_PAGE_SIZE, listTravelReservations, listTravelTrips } from '../api/travel.ts';
 import { ACTIVITY_PATH, AREAS, SETTINGS_PATH, STYLEGUIDE_PATH } from '../areas.ts';
 import { PersonAvatar } from '../pages/people/person-avatar.tsx';
 import { QuickCreatePerson } from '../pages/people/quick-create.tsx';
@@ -84,30 +83,13 @@ function hitDestination(hit: SearchHit): string | null {
   if (hit.entityType === 'project') return `/projetos/${id}`;
   if (hit.entityType === 'person') return `/pessoas/${id}`;
   if (hit.entityType === 'travel_trip') return `/viagens/${id}`;
+  if (hit.entityType === 'travel_reservation') {
+    const tripId = hit.tripId;
+    if (typeof tripId !== 'string' || tripId.length === 0) return '/viagens';
+    return `/viagens/${encodeURIComponent(tripId)}?aba=reservas&reserva=${id}`;
+  }
   if (hit.entityType === 'travel_place') return `/viagens/quero-conhecer?lugar=${id}`;
   return null;
-}
-
-async function travelReservationDestination(reservationId: string): Promise<string> {
-  try {
-    let cursor: string | undefined;
-    do {
-      const page = await listTravelTrips({
-        limit: TRAVEL_TRIPS_PAGE_SIZE,
-        ...(cursor === undefined ? {} : { cursor }),
-      });
-      for (const trip of page.items) {
-        const reservations = await listTravelReservations(trip.id);
-        if (reservations.items.some((item) => item.id === reservationId)) {
-          return `/viagens/${encodeURIComponent(trip.id)}?aba=reservas&reserva=${encodeURIComponent(reservationId)}`;
-        }
-      }
-      cursor = page.nextCursor ?? undefined;
-    } while (cursor !== undefined);
-  } catch {
-    return '/viagens';
-  }
-  return '/viagens';
 }
 
 function hitIcon(hit: SearchHit) {
@@ -199,13 +181,6 @@ export function CommandMenu({ open, onOpenChange }: CommandMenuProps) {
       void navigate(path);
     };
     const hitAction = (hit: SearchHit): (() => void) => {
-      if (hit.entityType === 'travel_reservation') {
-        return () => {
-          void travelReservationDestination(hit.entityId).then((destination) => {
-            go(destination)();
-          });
-        };
-      }
       const destination = hitDestination(hit);
       return destination === null ? () => undefined : go(destination);
     };

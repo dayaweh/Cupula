@@ -399,36 +399,36 @@ describe('paleta: destino por tipo da busca (I8)', () => {
     );
   });
 
-  it('reserva achada pelo código abre a aba de reservas da viagem certa (I10)', async () => {
+  it('reserva abre a aba certa pelo tripId do resultado, sem varrer viagens (I10, REV-8-25)', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    const trip = api.addTravelTrip('Lisboa e Porto 2027', {
-      startDay: '2026-11-25',
-      endDay: '2026-11-30',
-    });
-    const reservation = api.addTravelReservation(trip.id, {
-      type: 'stay',
+    const tripId = '00000000-0000-7000-8000-0000000000a1';
+    const reservationId = '00000000-0000-7000-8000-0000000000a2';
+    api.searchHits.push({
+      entityType: 'travel_reservation',
+      entityId: reservationId,
       title: 'Hotel Avenida',
-      startAt: Date.parse('2026-11-25T15:00:00Z'),
-      endAt: Date.parse('2026-11-30T11:00:00Z'),
-      timeZone: 'Europe/Lisbon',
-      confirmationCode: 'ZXCV99',
+      snippet: 'Lisboa · ZXCV99',
+      day: '2026-11-25',
+      tripId,
     });
     const { router } = renderApp('/', { api });
 
     await user.keyboard('{Control>}k{/Control}');
-    await user.keyboard('ZXCV99');
+    await user.keyboard('Hotel');
     const option = await screen.findByRole('option', { name: /Hotel Avenida/ });
     expect(within(option).getByText('Reserva')).toBeInTheDocument();
     await user.click(option);
 
     await waitFor(
       () => {
-        expect(router.state.location.pathname).toBe(`/viagens/${trip.id}`);
+        expect(router.state.location.pathname).toBe(`/viagens/${tripId}`);
       },
       { timeout: 10_000 },
     );
-    expect(router.state.location.search).toBe(`?aba=reservas&reserva=${reservation.id}`);
+    expect(router.state.location.search).toBe(`?aba=reservas&reserva=${reservationId}`);
+    expect(api.callsTo('GET', '/travel/trips')).toHaveLength(0);
+    expect(api.calls.filter((call) => call.path.endsWith('/reservations'))).toHaveLength(0);
   });
 
   it('lugar achado pelo nome abre "Quero conhecer" com o lugar em foco (I10)', async () => {

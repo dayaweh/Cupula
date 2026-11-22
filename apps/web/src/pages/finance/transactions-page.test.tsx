@@ -497,6 +497,58 @@ describe('lista de lançamentos', () => {
     expect(within(totals).queryByText('R$ 45,90')).toBeNull();
   });
 
+  it('escolhe a viagem no filtro e pede os totais ao servidor (REV-8-27)', async () => {
+    const user = userEvent.setup();
+    const { api, checking, market } = baseFixture();
+    api.addFinanceTransaction('Mercado', {
+      accountId: checking.id,
+      categoryId: market.id,
+      day: dayInMonth(8),
+      amountCents: 4_590,
+    });
+    const lisbon = api.addTravelTrip('Lisboa');
+    api.addTravelExpense(lisbon.id, {
+      category: 'food',
+      description: 'Jantar em Alfama',
+      day: dayInMonth(10),
+      amountMinor: 4_500,
+      accountId: checking.id,
+    });
+    const porto = api.addTravelTrip('Porto');
+    api.addTravelExpense(porto.id, {
+      category: 'stay',
+      description: 'Hotel em Cedofeita',
+      day: dayInMonth(11),
+      amountMinor: 30_000,
+      accountId: checking.id,
+    });
+    renderPage(api);
+
+    const list = await findRows();
+    expect(await within(list).findByText('Jantar em Alfama')).toBeVisible();
+    expect(within(list).getByText('Hotel em Cedofeita')).toBeVisible();
+
+    await user.selectOptions(screen.getByLabelText('Viagens'), '1');
+    await user.selectOptions(await screen.findByLabelText('Viagem'), lisbon.id);
+
+    await waitFor(() => {
+      expect(screen.queryByText('Hotel em Cedofeita')).toBeNull();
+    });
+    const filtered = screen.getByRole('list', { name: 'Lançamentos do filtro' });
+    expect(within(filtered).getByText('Jantar em Alfama')).toBeVisible();
+    expect(within(filtered).queryByText('Mercado')).toBeNull();
+
+    const totals = screen.getByRole('region', { name: 'Totais do filtro' });
+    expect(within(totals).getByText('R$ 45,00')).toBeVisible();
+    expect(within(totals).queryByText('R$ 300,00')).toBeNull();
+
+    const calls = api.calls.filter(
+      (call) => call.method === 'GET' && call.path === '/finance/transactions',
+    );
+    expect(calls.at(-1)?.query.get('travel')).toBe('1');
+    expect(calls.at(-1)?.query.get('travelTripId')).toBe(lisbon.id);
+  });
+
   it('abre o lançamento de viagem em leitura, com editar na viagem', async () => {
     const user = userEvent.setup();
     const { api, checking } = baseFixture();

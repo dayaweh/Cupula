@@ -84,11 +84,12 @@ const TRAVEL_TYPES: readonly (readonly [string, string])[] = [
   ['travel_reservation', 'Reserva'],
   ['travel_reservation_paid', 'Reserva paga'],
   ['travel_reservation_file', 'Anexo da reserva'],
+  ['travel_budget_plan', 'Planejamento do orçamento'],
   ['travel_checklist_template', 'Modelo de checklist'],
 ];
 
 describe('Atividades: rótulos dos tipos de Viagens (fase 8, 2.12)', () => {
-  it('traduz os seis tipos que faltavam, sem identificador cru', async () => {
+  it('traduz os sete tipos que faltavam, sem identificador cru', async () => {
     const api = new FakeApi().install();
     for (const [type, label] of TRAVEL_TYPES) {
       api.log('create', type, `id-${type}`, `Resumo de ${label}`);

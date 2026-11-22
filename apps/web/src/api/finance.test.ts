@@ -262,6 +262,43 @@ describe('cliente de Finanças: lançamentos', () => {
     expect(params.get('q')).toBe('mercado');
     expect(params.get('cursor')).toBeNull();
   });
+
+  it('filtra por viagem no servidor, pela query do contrato (2.7, REV-8-27)', async () => {
+    const api = new FakeApi().install();
+    const account = api.addFinanceAccount('Nubank', 'checking');
+    const lisbon = api.addTravelTrip('Lisboa');
+    const porto = api.addTravelTrip('Porto');
+    api.addTravelExpense(lisbon.id, {
+      category: 'food',
+      description: 'Jantar em Alfama',
+      day: '2026-11-10',
+      amountMinor: 4_500,
+      currency: 'BRL',
+      accountId: account.id,
+    });
+    api.addTravelExpense(porto.id, {
+      category: 'stay',
+      description: 'Hotel em Cedofeita',
+      day: '2026-11-12',
+      amountMinor: 30_000,
+      currency: 'BRL',
+      accountId: account.id,
+    });
+
+    const list = await listFinanceTransactions({
+      from: '2026-11-01',
+      to: DAY,
+      travel: true,
+      travelTripId: lisbon.id,
+    });
+
+    expect(list.items.map((item) => item.description)).toEqual(['Jantar em Alfama']);
+    const call = api.calls.filter(
+      (entry) => entry.method === 'GET' && entry.path === '/finance/transactions',
+    );
+    expect(call.at(-1)?.query.get('travel')).toBe('1');
+    expect(call.at(-1)?.query.get('travelTripId')).toBe(lisbon.id);
+  });
 });
 
 describe('cliente de Finanças: categorias, orçamento e visão geral', () => {

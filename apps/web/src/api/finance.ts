@@ -163,6 +163,8 @@ export interface FinanceTransactionFilters {
   readonly status?: FinanceStatus;
   readonly kind?: FinanceTransactionKind;
   readonly q?: string;
+  readonly travel?: boolean;
+  readonly travelTripId?: string;
 }
 
 export interface FinanceTransactionListRequest extends FinanceTransactionFilters {
@@ -180,6 +182,8 @@ function transactionQuery(filters: FinanceTransactionFilters): Record<string, st
     status: filters.status,
     kind: filters.kind,
     q: filters.q,
+    travel: filters.travel === true ? '1' : undefined,
+    travelTripId: filters.travelTripId,
   };
 }
 
