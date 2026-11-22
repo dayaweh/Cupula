@@ -2,7 +2,10 @@ import type { Tag, TaskSummary } from '@cupula/contracts';
 import { parseLocalDateTime } from '@cupula/i18n';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
+import { AppProviders } from '../../app.tsx';
+import { FakeApi } from '../../test/fake-api.ts';
 import { TaskDialog, type TaskDialogProps, type TaskFormValues } from './task-dialog.tsx';
 
 const TODAY = '2026-11-18';
@@ -25,6 +28,7 @@ const BASE: TaskFormValues = {
   estimateMinutes: null,
   reminderOffsetMinutes: null,
   tagIds: [],
+  people: [],
 };
 
 function summary(overrides: Partial<TaskSummary> & { title: string }): TaskSummary {
@@ -58,7 +62,9 @@ const HOTEL = summary({
 });
 const SUBTASKS: readonly TaskSummary[] = [PASSAGENS, HOTEL];
 
-function renderDialog(overrides: Partial<TaskDialogProps> = {}) {
+function renderDialog(overrides: Partial<TaskDialogProps> = {}, api = new FakeApi()) {
+  api.now = Date.now();
+  api.install();
   const onSubmit = vi.fn<(values: TaskFormValues) => void>();
   const onOpenChange = vi.fn<(open: boolean) => void>();
   const onDelete = vi.fn();
@@ -95,8 +101,15 @@ function renderDialog(overrides: Partial<TaskDialogProps> = {}) {
     ...overrides,
   };
 
-  render(<TaskDialog {...props} />);
+  render(
+    <AppProviders initialStatus={api.status()}>
+      <MemoryRouter>
+        <TaskDialog {...props} />
+      </MemoryRouter>
+    </AppProviders>,
+  );
   return {
+    api,
     onSubmit,
     onOpenChange,
     onDelete,
@@ -269,5 +282,85 @@ describe('diálogo de tarefa', () => {
     expect(screen.getByRole('dialog', { name: 'Editar tarefa' })).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('Carregando as tarefas');
     expect(screen.queryByLabelText('Título')).not.toBeInTheDocument();
+  });
+
+  it('escolhe pessoas para a tarefa e devolve os ids (9.5 E5)', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const helena = api.addPerson('Helena Prado');
+    const callbacks = renderDialog({}, api);
+
+    await user.type(screen.getByLabelText('Título'), 'Almoço com a Helena');
+    await user.type(screen.getByLabelText('Buscar pessoas para adicionar'), 'hel');
+    await user.click(await screen.findByRole('button', { name: /Helena Prado/ }));
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+
+    const saved = callbacks.onSubmit.mock.calls.at(-1)?.[0];
+    expect(saved?.people?.map((person) => person.id)).toEqual([helena.id]);
+  });
+
+  it('mostra o chip com remover, o link da pessoa e o limite de 20', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const helena = api.addPerson('Helena Prado');
+    renderDialog(
+      {
+        mode: 'edit',
+        initial: {
+          ...BASE,
+          title: 'Almoço com a Helena',
+          people: [{ id: helena.id, name: helena.name, nickname: null, photoFileId: null }],
+        },
+      },
+      api,
+    );
+
+    const selected = screen.getByRole('list', { name: 'Pessoas escolhidas' });
+    expect(within(selected).getByText('Helena Prado')).toBeVisible();
+    expect(screen.getByText('Máximo de 20 pessoas.')).toBeVisible();
+
+    expect(screen.getByRole('link', { name: 'Helena Prado' })).toHaveAttribute(
+      'href',
+      `/pessoas/${helena.id}`,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Remover Helena Prado' }));
+    expect(screen.queryByText('Helena Prado')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Helena Prado' })).not.toBeInTheDocument();
+  });
+
+  it('esconde o campo quando o detalhe não traz pessoas (não é dono) e não envia personIds', async () => {
+    const user = userEvent.setup();
+    const callbacks = renderDialog({
+      mode: 'edit',
+      initial: { ...BASE, title: 'Tarefa da cúpula', people: null },
+    });
+
+    expect(screen.queryByLabelText('Buscar pessoas para adicionar')).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText('Título'), 'Tarefa da cúpula!');
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+
+    expect(callbacks.onSubmit.mock.calls.at(-1)?.[0].people).toBeNull();
+  });
+
+  it('não reenvia as pessoas quando o conjunto não mudou', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const helena = api.addPerson('Helena Prado');
+    const callbacks = renderDialog(
+      {
+        mode: 'edit',
+        initial: {
+          ...BASE,
+          title: 'Almoço com a Helena',
+          people: [{ id: helena.id, name: helena.name, nickname: null, photoFileId: null }],
+        },
+      },
+      api,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+
+    expect(callbacks.onSubmit.mock.calls.at(-1)?.[0].people).toBeNull();
   });
 });

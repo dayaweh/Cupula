@@ -1,7 +1,10 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { CalendarSummary } from '@cupula/contracts';
+import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
+import { AppProviders } from '../../app.tsx';
+import { FakeApi } from '../../test/fake-api.ts';
 import {
   EventDialog,
   type EventDialogProps,
@@ -27,6 +30,7 @@ const BASE_VALUES: EventFormValues = {
   reminderMinutes: [],
   rrule: null,
   page: null,
+  people: [],
 };
 
 const SERIES_VALUES: EventFormValues = {
@@ -35,7 +39,9 @@ const SERIES_VALUES: EventFormValues = {
   rrule: 'FREQ=WEEKLY;BYDAY=WE',
 };
 
-function renderDialog(overrides: Partial<EventDialogProps> = {}) {
+function renderDialog(overrides: Partial<EventDialogProps> = {}, api = new FakeApi()) {
+  api.now = Date.now();
+  api.install();
   const onSubmit = vi.fn<(input: EventSaveInput) => void>();
   const onDelete = vi.fn();
   const onKeepMine = vi.fn();
@@ -55,8 +61,14 @@ function renderDialog(overrides: Partial<EventDialogProps> = {}) {
     onPickPage,
     ...overrides,
   };
-  render(<EventDialog {...props} />);
-  return { onSubmit, onDelete, onKeepMine, onUseServer, onPickPage };
+  render(
+    <AppProviders initialStatus={api.status()}>
+      <MemoryRouter>
+        <EventDialog {...props} />
+      </MemoryRouter>
+    </AppProviders>,
+  );
+  return { api, onSubmit, onDelete, onKeepMine, onUseServer, onPickPage };
 }
 
 describe('diálogo de evento', () => {
@@ -316,17 +328,24 @@ describe('diálogo de evento', () => {
   it('recarrega o formulário quando o servidor vence o conflito', async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn<(input: EventSaveInput) => void>();
+    const wrap = (node: React.ReactNode) => (
+      <AppProviders>
+        <MemoryRouter>{node}</MemoryRouter>
+      </AppProviders>
+    );
     const { rerender } = render(
-      <EventDialog
-        open
-        mode="edit"
-        initial={BASE_VALUES}
-        occurrence={null}
-        revision={1}
-        systemTimeZone={TIME_ZONE}
-        onOpenChange={() => undefined}
-        onSubmit={onSubmit}
-      />,
+      wrap(
+        <EventDialog
+          open
+          mode="edit"
+          initial={BASE_VALUES}
+          occurrence={null}
+          revision={1}
+          systemTimeZone={TIME_ZONE}
+          onOpenChange={() => undefined}
+          onSubmit={onSubmit}
+        />,
+      ),
     );
 
     const title = screen.getByLabelText('Título');
@@ -334,16 +353,18 @@ describe('diálogo de evento', () => {
     expect(title).toHaveValue('Minha versão');
 
     rerender(
-      <EventDialog
-        open
-        mode="edit"
-        initial={{ ...BASE_VALUES, title: 'Versão do servidor' }}
-        occurrence={null}
-        revision={2}
-        systemTimeZone={TIME_ZONE}
-        onOpenChange={() => undefined}
-        onSubmit={onSubmit}
-      />,
+      wrap(
+        <EventDialog
+          open
+          mode="edit"
+          initial={{ ...BASE_VALUES, title: 'Versão do servidor' }}
+          occurrence={null}
+          revision={2}
+          systemTimeZone={TIME_ZONE}
+          onOpenChange={() => undefined}
+          onSubmit={onSubmit}
+        />,
+      ),
     );
 
     expect(screen.getByLabelText('Título')).toHaveValue('Versão do servidor');
@@ -362,6 +383,65 @@ describe('diálogo de evento', () => {
     expect(screen.getByText('Use um número de 1 a 500.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Salvar' })).toBeDisabled();
     expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('escolhe pessoas para o evento e devolve os ids (9.5 E5)', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const helena = api.addPerson('Helena Prado');
+    const { onSubmit } = renderDialog({}, api);
+
+    await user.type(screen.getByLabelText('Título'), 'Jantar com a Helena');
+    await user.type(screen.getByLabelText('Buscar pessoas para adicionar'), 'hel');
+    await user.click(await screen.findByRole('button', { name: /Helena Prado/ }));
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+
+    const saved = onSubmit.mock.calls.at(-1)?.[0];
+    expect(saved?.values.people.map((person) => person.id)).toEqual([helena.id]);
+  });
+
+  it('mostra o chip com remover, o link da pessoa e o limite de 50', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const helena = api.addPerson('Helena Prado');
+    renderDialog(
+      {
+        mode: 'edit',
+        initial: {
+          ...BASE_VALUES,
+          title: 'Jantar com a Helena',
+          people: [{ id: helena.id, name: helena.name, nickname: null, photoFileId: null }],
+        },
+      },
+      api,
+    );
+
+    const selected = screen.getByRole('list', { name: 'Pessoas escolhidas' });
+    expect(within(selected).getByText('Helena Prado')).toBeVisible();
+    expect(screen.getByText('Máximo de 50 pessoas.')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Helena Prado' })).toHaveAttribute(
+      'href',
+      `/pessoas/${helena.id}`,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Remover Helena Prado' }));
+    expect(screen.queryByText('Helena Prado')).not.toBeInTheDocument();
+  });
+
+  it('avisa num evento do Google que as pessoas não viram convidados', () => {
+    renderDialog({ mirror: { kind: 'event', updatedAt: 1 } });
+
+    expect(
+      screen.getByText('As pessoas ficam só na Cúpula: elas não viram convidados no Google.'),
+    ).toBeVisible();
+  });
+
+  it('não mostra o aviso do Google num evento local', () => {
+    renderDialog();
+
+    expect(
+      screen.queryByText('As pessoas ficam só na Cúpula: elas não viram convidados no Google.'),
+    ).not.toBeInTheDocument();
   });
 });
 

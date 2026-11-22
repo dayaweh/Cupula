@@ -638,4 +638,23 @@ describe('visão de tarefas', () => {
     await user.click(screen.getByRole('button', { name: 'Tentar de novo' }));
     expect(await screen.findByText('Depois do erro')).toBeVisible();
   });
+
+  it('esconde o campo Pessoas na tarefa de outro dono (2.13)', async () => {
+    const api = new FakeApi();
+    api.now = Date.now();
+    const casa = api.addCupola('Casa');
+    const reforma = api.addProject('Reforma da cozinha', { cupolaId: casa.id });
+    const task = api.addTask('Comprar piso', { projectId: reforma.id });
+    const record = api.tasks.find((item) => item.id === task.id);
+    if (record === undefined) throw new Error('Tarefa ausente.');
+    record.userId = '00000000-0000-7000-8000-fffffffffff2';
+
+    renderTasks(api, `/projetos/tarefas?tarefa=${task.id}`);
+
+    const dialog = await screen.findByRole('dialog', { name: 'Editar tarefa' });
+    await within(dialog).findByDisplayValue('Comprar piso');
+    expect(
+      within(dialog).queryByLabelText('Buscar pessoas para adicionar'),
+    ).not.toBeInTheDocument();
+  });
 });

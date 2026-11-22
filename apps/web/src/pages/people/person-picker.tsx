@@ -4,6 +4,7 @@ import { Button, Field, IconButton, Input } from '@cupula/ui';
 import { useQuery } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { useId, useState } from 'react';
+import { Link } from 'react-router';
 import { listPeople } from '../../api/people.ts';
 import { PersonAvatar } from './person-avatar.tsx';
 
@@ -69,10 +70,16 @@ export function PersonPicker({
               key={person.id}
               className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-line bg-surface-2 py-0.5 pr-1 pl-0.5"
             >
-              <PersonAvatar name={person.name} photoFileId={person.photoFileId} size="sm" />
-              <span className="min-w-0 text-sm text-ink">
-                <bdi>{person.name}</bdi>
-              </span>
+              <Link
+                to={`/pessoas/${encodeURIComponent(person.id)}`}
+                aria-label={person.name}
+                className="inline-flex min-w-0 items-center gap-1.5 rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+              >
+                <PersonAvatar name={person.name} photoFileId={person.photoFileId} size="sm" />
+                <span className="min-w-0 text-sm text-ink">
+                  <bdi>{person.name}</bdi>
+                </span>
+              </Link>
               <IconButton
                 size="sm"
                 label={t('people.picker.remove', { name: person.name })}

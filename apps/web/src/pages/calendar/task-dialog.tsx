@@ -1,4 +1,10 @@
-import type { Tag, TaskPriority, TaskSummary } from '@cupula/contracts';
+import {
+  LIMITS,
+  type PersonRef,
+  type Tag,
+  type TaskPriority,
+  type TaskSummary,
+} from '@cupula/contracts';
 import {
   formatDateTime,
   formatTime,
@@ -25,6 +31,7 @@ import {
 } from '@cupula/ui';
 import { Trash2, TriangleAlert } from 'lucide-react';
 import { useState, type SyntheticEvent } from 'react';
+import { PersonPicker } from '../people/person-picker.tsx';
 import { PRIORITY_LABEL_KEY } from './task-item.tsx';
 
 function reminderLabel(minutes: number, t: Translate): string {
@@ -46,6 +53,7 @@ export interface TaskFormValues {
   readonly estimateMinutes: number | null;
   readonly reminderOffsetMinutes: number | null;
   readonly tagIds: readonly string[];
+  readonly people: readonly PersonRef[] | null;
 }
 
 export interface TaskConflictState {
@@ -144,6 +152,12 @@ function isDayKey(day: string): boolean {
   return new Date(instant).getUTCDate() === Number(date);
 }
 
+function samePeople(left: readonly PersonRef[], right: readonly PersonRef[]): boolean {
+  if (left.length !== right.length) return false;
+  const ids = new Set(right.map((person) => person.id));
+  return left.every((person) => ids.has(person.id));
+}
+
 function TaskConflictBar({
   conflict,
   busy,
@@ -235,6 +249,10 @@ function TaskForm({
     initial.estimateMinutes === null ? '' : String(initial.estimateMinutes),
   );
   const [tagIds, setTagIds] = useState<string[]>([...initial.tagIds]);
+  const [people, setPeople] = useState<readonly PersonRef[]>(initial.people ?? []);
+  const initialPeople = initial.people ?? [];
+  const canEditPeople = initial.people !== null;
+  const peopleChanged = canEditPeople && !samePeople(people, initialPeople);
   const [reminder, setReminder] = useState(
     initial.reminderOffsetMinutes === null ? 'none' : String(initial.reminderOffsetMinutes),
   );
@@ -289,6 +307,7 @@ function TaskForm({
       estimateMinutes,
       reminderOffsetMinutes: reminder === 'none' ? null : Number(reminder),
       tagIds,
+      people: peopleChanged ? people : null,
     });
   };
 
@@ -511,6 +530,10 @@ function TaskForm({
           </div>
         )}
       </div>
+
+      {canEditPeople ? (
+        <PersonPicker value={people} onChange={setPeople} max={LIMITS.taskPeople} />
+      ) : null}
 
       <Field label={t('calendar.tasks.dialog.notes')}>
         <Textarea

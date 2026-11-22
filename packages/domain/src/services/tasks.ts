@@ -851,7 +851,7 @@ export function createTasksService(core: Core): TasksService {
       notes: row.notes,
       reminderOffsetMinutes: row.reminderOffsetMinutes,
       tagIds: tags.listTaggings(dataCtx, { entityType: 'task', entityId: row.id }).tagIds,
-      people: ctx.userId === row.userId ? peopleOf(row.userId, row.id) : [],
+      ...(ctx.userId === row.userId ? { people: peopleOf(row.userId, row.id) } : {}),
       subtasks: subtasks.map(toTaskSummary),
     };
   }

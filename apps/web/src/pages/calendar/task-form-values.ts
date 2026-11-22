@@ -12,6 +12,7 @@ export function editValues(detail: TaskDetail): TaskFormValues {
     estimateMinutes: detail.estimateMinutes,
     reminderOffsetMinutes: detail.reminderOffsetMinutes,
     tagIds: detail.tagIds,
+    people: detail.people ?? null,
   };
 }
 
@@ -26,6 +27,7 @@ export function createValues(dueDate: string | null): TaskFormValues {
     estimateMinutes: null,
     reminderOffsetMinutes: null,
     tagIds: [],
+    people: [],
   };
 }
 
@@ -41,6 +43,7 @@ export function updateInput(values: TaskFormValues, baseRevision: number): TaskU
     estimateMinutes: values.estimateMinutes,
     reminderOffsetMinutes: values.reminderOffsetMinutes,
     tagIds: [...values.tagIds],
+    ...(values.people === null ? {} : { personIds: values.people.map((person) => person.id) }),
   };
 }
 
@@ -55,5 +58,6 @@ export function createInput(values: TaskFormValues): TaskCreateInput {
     estimateMinutes: values.estimateMinutes,
     reminderOffsetMinutes: values.reminderOffsetMinutes,
     tagIds: [...values.tagIds],
+    ...(values.people === null ? {} : { personIds: values.people.map((person) => person.id) }),
   };
 }

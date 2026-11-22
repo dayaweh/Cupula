@@ -1347,7 +1347,7 @@ describe('fase 7: pessoas na tarefa', () => {
     });
     const memberCtx = ctxOf(memberId);
 
-    expect(service.get(memberCtx, task.id).people).toEqual([]);
+    expect(service.get(memberCtx, task.id)).not.toHaveProperty('people');
     expect(service.list(ctx, LIST).items[0]).not.toHaveProperty('people');
     expect(() =>
       service.update(memberCtx, task.id, { baseRevision: 1, personIds: [helena] }),
@@ -1357,7 +1357,7 @@ describe('fase 7: pessoas na tarefa', () => {
     ).toThrow(NotFoundError);
 
     const renamed = service.update(memberCtx, task.id, { baseRevision: 1, title: 'Renomeada' });
-    expect(renamed.people).toEqual([]);
+    expect(renamed).not.toHaveProperty('people');
     expect(service.get(ctx, task.id).people?.map((person) => person.id)).toEqual([helena]);
   });
 

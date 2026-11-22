@@ -1,6 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
+import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import type { PersonRef } from '@cupula/contracts';
 import { AppProviders } from '../../app.tsx';
@@ -25,7 +26,9 @@ function renderPicker(api: FakeApi, props: Partial<PersonPickerProps> = {}) {
   api.install();
   const view = render(
     <AppProviders initialStatus={api.status()}>
-      <Harness {...props} />
+      <MemoryRouter>
+        <Harness {...props} />
+      </MemoryRouter>
     </AppProviders>,
   );
   return { api, ...view };
@@ -95,5 +98,20 @@ describe('seletor de pessoas', () => {
 
     expect(screen.getByText('Escolha uma pessoa.')).toBeVisible();
     expect(screen.getByText('Até 20.')).toBeVisible();
+  });
+
+  it('abre a pessoa pelo link do chip, mantendo o botão de remover', () => {
+    const api = new FakeApi();
+    api.now = Date.now();
+    const helena = api.addPerson('Helena Prado');
+    renderPicker(api, {
+      value: [{ id: helena.id, name: helena.name, nickname: null, photoFileId: null }],
+    });
+
+    expect(screen.getByRole('link', { name: 'Helena Prado' })).toHaveAttribute(
+      'href',
+      `/pessoas/${helena.id}`,
+    );
+    expect(screen.getByRole('button', { name: 'Remover Helena Prado' })).toBeVisible();
   });
 });

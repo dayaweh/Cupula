@@ -367,6 +367,7 @@ export function createEventValues(
     reminderMinutes: [],
     rrule: null,
     page: null,
+    people: [],
   };
 }
 
@@ -403,6 +404,7 @@ export function eventValuesFromDetail(
     reminderMinutes: detail.reminderMinutes ?? [],
     rrule: detail.rrule,
     page,
+    people: detail.people ?? [],
   };
 }
 
@@ -438,6 +440,7 @@ export function eventCreateInputFrom(
     rrule: values.rrule,
     reminderMinutes: values.reminderMinutes.length === 0 ? null : [...values.reminderMinutes],
     pageId: values.page === null ? null : values.page.id,
+    personIds: values.people.map((person) => person.id),
   };
 }
 
@@ -474,6 +477,7 @@ export function eventUpdateInputFrom(
         }
       : {}),
     ...(seriesFields && page !== undefined ? { pageId: page === null ? null : page.id } : {}),
+    ...(seriesFields ? { personIds: values.people.map((person) => person.id) } : {}),
   };
 }
 

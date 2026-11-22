@@ -1,4 +1,10 @@
-import { LIMITS, safeEventLink, type CalendarSummary, type EventScope } from '@cupula/contracts';
+import {
+  LIMITS,
+  safeEventLink,
+  type CalendarSummary,
+  type EventScope,
+  type PersonRef,
+} from '@cupula/contracts';
 import { TIME_ZONE, formatDateTime, type Translate } from '@cupula/i18n';
 import { useT } from '@cupula/i18n/react';
 import {
@@ -24,6 +30,7 @@ import {
   Textarea,
 } from '@cupula/ui';
 import { useId, useState, type SyntheticEvent } from 'react';
+import { PersonPicker } from '../people/person-picker.tsx';
 import { PALETTE_AREA } from './calendar-sidebar.tsx';
 import { ConflictBar, type ConflictAction } from './conflict-bar.tsx';
 import { RecurrenceEditor } from './recurrence-editor.tsx';
@@ -59,6 +66,7 @@ export interface EventFormValues {
   readonly reminderMinutes: readonly number[];
   readonly rrule: string | null;
   readonly page: EventLinkedPage | null;
+  readonly people: readonly PersonRef[];
 }
 
 export interface EventSaveInput {
@@ -111,6 +119,7 @@ interface EventFormState {
   readonly reminders: readonly number[];
   readonly rrule: string | null;
   readonly page: EventLinkedPage | null;
+  readonly people: readonly PersonRef[];
 }
 
 interface EventFormErrors {
@@ -148,6 +157,7 @@ function stateFromValues(initial: EventFormValues): EventFormState {
     reminders: initial.reminderMinutes,
     rrule: initial.rrule,
     page: initial.page,
+    people: initial.people,
   };
 }
 
@@ -364,6 +374,7 @@ function EventDialogForm({
       reminderMinutes: [...form.reminders].sort((left, right) => left - right),
       rrule: form.rrule,
       page: form.page,
+      people: form.people,
     };
 
     if (mode === 'edit' && mirrorInstance) {
@@ -611,6 +622,20 @@ function EventDialogForm({
               }}
             />
           </Field>
+
+          <div className="grid gap-2">
+            <PersonPicker
+              value={form.people}
+              onChange={(people) => {
+                update({ people });
+              }}
+              max={LIMITS.eventPeople}
+              disabled={submitting}
+            />
+            {mirror === null && currentCalendar?.origin !== 'google' ? null : (
+              <p className="text-sm text-ink-3">{t('people.linked.googleNotice')}</p>
+            )}
+          </div>
 
           {mirrored ? (
             <Field label={t('calendar.event.link')} help={t('calendar.event.linkGoogleHelp')}>

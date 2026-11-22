@@ -391,6 +391,7 @@ interface FakeEventRecord {
 }
 
 interface FakeTaskRecord extends Omit<TaskDetail, 'subtasks'> {
+  userId: string;
   milestoneId: string | null;
   deletedAt: number | null;
 }
@@ -1946,6 +1947,7 @@ export class FakeApi {
   addTask(title: string, options: FakeProjectTaskOptions = {}): TaskDetail {
     const record: FakeTaskRecord = {
       id: this.id(),
+      userId: FAKE_USER_ID,
       title,
       dueAt: options.dueAt ?? null,
       dueDate: options.dueDate ?? null,
@@ -4793,7 +4795,7 @@ export class FakeApi {
       reminderOffsetMinutes: record.reminderOffsetMinutes,
       tagIds: [...record.tagIds],
       subtasks: this.#subtasksOf(record.id).map((item) => this.#taskSummary(item)),
-      people: this.#taskPeopleRefs(record.id),
+      ...(record.userId === FAKE_USER_ID ? { people: this.#taskPeopleRefs(record.id) } : {}),
     };
   }
 
@@ -9779,6 +9781,7 @@ export class FakeApi {
       }
       const record: FakeTaskRecord = {
         id: this.id(),
+        userId: FAKE_USER_ID,
         title: data.title,
         dueAt: data.dueAt ?? null,
         dueDate: data.dueDate ?? null,
@@ -9820,6 +9823,7 @@ export class FakeApi {
       if (!this.#alive(parsed.data.pageId)) return fail(404, 'not_found', 'Página não encontrada.');
       const record: FakeTaskRecord = {
         id: this.id(),
+        userId: FAKE_USER_ID,
         title: parsed.data.text,
         dueAt: null,
         dueDate: null,

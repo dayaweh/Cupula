@@ -5083,6 +5083,9 @@ export const ptBR = {
       error: 'Não foi possível buscar pessoas.',
       noSelected: 'Nenhuma pessoa escolhida.',
     },
+    linked: {
+      googleNotice: 'As pessoas ficam só na Cúpula: elas não viram convidados no Google.',
+    },
     inicio: {
       loading: 'Carregando as pessoas',
       errorTitle: 'As pessoas não carregaram',
