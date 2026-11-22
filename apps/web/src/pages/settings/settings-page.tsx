@@ -7,6 +7,7 @@ import {
   Cloud,
   DatabaseBackup,
   FileOutput,
+  Globe,
   Info,
   LayoutGrid,
   Palette,
@@ -30,6 +31,7 @@ import { BackupSection, ExportSection } from './backup.tsx';
 import { CalendarSettingsSection } from './calendar.tsx';
 import { AppearanceSection, SecuritySection } from './general.tsx';
 import { IntegrationsSection } from './integrations.tsx';
+import { OnlineSection } from './online.tsx';
 import { SettingsCard } from './parts.tsx';
 import { TagsSection } from './tags.tsx';
 
@@ -43,6 +45,7 @@ export const SETTINGS_SECTIONS = [
   { slug: 'aparencia', icon: Palette, labelKey: 'settings.sections.appearance' },
   { slug: 'calendario', icon: CalendarClock, labelKey: 'settings.sections.calendar' },
   { slug: 'integracoes', icon: Cloud, labelKey: 'settings.sections.integrations' },
+  { slug: 'online', icon: Globe, labelKey: 'settings.online.title' },
   { slug: 'seguranca', icon: ShieldCheck, labelKey: 'settings.sections.security' },
   { slug: 'backup', icon: DatabaseBackup, labelKey: 'settings.sections.backup' },
   { slug: 'exportar', icon: FileOutput, labelKey: 'settings.sections.export' },
@@ -94,6 +97,8 @@ function SectionBody({ slug }: { slug: SectionSlug }) {
       );
     case 'integracoes':
       return <IntegrationsSection />;
+    case 'online':
+      return <WithSettings>{(settings) => <OnlineSection settings={settings} />}</WithSettings>;
     case 'seguranca':
       return <WithSettings>{(settings) => <SecuritySection settings={settings} />}</WithSettings>;
     case 'backup':

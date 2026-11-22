@@ -78,6 +78,33 @@ const PEOPLE_TYPES: readonly (readonly [string, string])[] = [
   ['person_import_batch', 'Lote de importação de contatos'],
 ];
 
+const TRAVEL_TYPES: readonly (readonly [string, string])[] = [
+  ['travel_trip_edit', 'Viagem'],
+  ['travel_itinerary_item', 'Item de roteiro'],
+  ['travel_reservation', 'Reserva'],
+  ['travel_reservation_paid', 'Reserva paga'],
+  ['travel_reservation_file', 'Anexo da reserva'],
+  ['travel_checklist_template', 'Modelo de checklist'],
+];
+
+describe('Atividades: rótulos dos tipos de Viagens (fase 8, 2.12)', () => {
+  it('traduz os seis tipos que faltavam, sem identificador cru', async () => {
+    const api = new FakeApi().install();
+    for (const [type, label] of TRAVEL_TYPES) {
+      api.log('create', type, `id-${type}`, `Resumo de ${label}`);
+    }
+    renderActivity(api);
+
+    await waitFor(() => {
+      expect(screen.getAllByText('Viagem').length).toBeGreaterThan(0);
+    });
+    for (const [type, label] of TRAVEL_TYPES) {
+      expect(screen.getAllByText(label).length).toBeGreaterThan(0);
+      expect(screen.queryByText(type)).not.toBeInTheDocument();
+    }
+  });
+});
+
 describe('Atividades: rótulos dos tipos de Pessoas (fase 7, 2.12)', () => {
   it('traduz os onze tipos novos, sem identificador cru', async () => {
     const api = new FakeApi().install();

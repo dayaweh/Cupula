@@ -367,4 +367,105 @@ describe('paleta: destino por tipo da busca (I8)', () => {
     );
     expect(router.state.location.search).toBe('?novo=1');
   });
+
+  it('viagem encontrada pela parada abre o detalhe (I10)', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const trip = api.addTravelTrip('Lisboa e Porto 2027', {
+      startDay: '2026-11-25',
+      endDay: '2026-11-30',
+      stops: [
+        {
+          city: 'Lisboa',
+          country: 'Portugal',
+          startDay: '2026-11-25',
+          endDay: '2026-11-30',
+        },
+      ],
+    });
+    const { router } = renderApp('/', { api });
+
+    await user.keyboard('{Control>}k{/Control}');
+    await user.keyboard('Lisboa');
+    const option = await screen.findByRole('option', { name: /Lisboa e Porto 2027/ });
+    expect(within(option).getByText('Viagem')).toBeInTheDocument();
+    await user.click(option);
+
+    await waitFor(
+      () => {
+        expect(router.state.location.pathname).toBe(`/viagens/${trip.id}`);
+      },
+      { timeout: 10_000 },
+    );
+  });
+
+  it('reserva achada pelo código abre a aba de reservas da viagem certa (I10)', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const trip = api.addTravelTrip('Lisboa e Porto 2027', {
+      startDay: '2026-11-25',
+      endDay: '2026-11-30',
+    });
+    const reservation = api.addTravelReservation(trip.id, {
+      type: 'stay',
+      title: 'Hotel Avenida',
+      startAt: Date.parse('2026-11-25T15:00:00Z'),
+      endAt: Date.parse('2026-11-30T11:00:00Z'),
+      timeZone: 'Europe/Lisbon',
+      confirmationCode: 'ZXCV99',
+    });
+    const { router } = renderApp('/', { api });
+
+    await user.keyboard('{Control>}k{/Control}');
+    await user.keyboard('ZXCV99');
+    const option = await screen.findByRole('option', { name: /Hotel Avenida/ });
+    expect(within(option).getByText('Reserva')).toBeInTheDocument();
+    await user.click(option);
+
+    await waitFor(
+      () => {
+        expect(router.state.location.pathname).toBe(`/viagens/${trip.id}`);
+      },
+      { timeout: 10_000 },
+    );
+    expect(router.state.location.search).toBe(`?aba=reservas&reserva=${reservation.id}`);
+  });
+
+  it('lugar achado pelo nome abre "Quero conhecer" com o lugar em foco (I10)', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const place = api.addTravelPlace('Sintra', { city: 'Sintra', country: 'Portugal' });
+    const { router } = renderApp('/', { api });
+
+    await user.keyboard('{Control>}k{/Control}');
+    await user.keyboard('Sintra');
+    const option = await screen.findByRole('option', { name: /Sintra/ });
+    expect(within(option).getByText('Lugar')).toBeInTheDocument();
+    await user.click(option);
+
+    await waitFor(
+      () => {
+        expect(router.state.location.pathname).toBe('/viagens/quero-conhecer');
+      },
+      { timeout: 10_000 },
+    );
+    expect(router.state.location.search).toBe(`?lugar=${place.id}`);
+  });
+
+  it('comando "Nova viagem" abre a criação (F6)', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const { router } = renderApp('/', { api });
+
+    await user.keyboard('{Control>}k{/Control}');
+    const option = await screen.findByRole('option', { name: /^Nova viagem$/ });
+    await user.click(option);
+
+    await waitFor(
+      () => {
+        expect(router.state.location.pathname).toBe('/viagens/nova');
+      },
+      { timeout: 10_000 },
+    );
+  });
 });

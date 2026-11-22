@@ -13,9 +13,11 @@ import {
   ListChecks,
   Lock,
   LogOut,
+  MapPin,
   Monitor,
   Moon,
   Palette,
+  Plane,
   Plus,
   ReceiptText,
   Repeat,
@@ -25,6 +27,7 @@ import {
   SquareCheck,
   Sun,
   Target,
+  Ticket,
   UserPlus,
   UsersRound,
 } from 'lucide-react';
@@ -32,6 +35,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useCircles } from '../api/circles-hooks.ts';
 import { useSearch } from '../api/hooks.ts';
+import { TRAVEL_TRIPS_PAGE_SIZE, listTravelReservations, listTravelTrips } from '../api/travel.ts';
 import { ACTIVITY_PATH, AREAS, SETTINGS_PATH, STYLEGUIDE_PATH } from '../areas.ts';
 import { PersonAvatar } from '../pages/people/person-avatar.tsx';
 import { QuickCreatePerson } from '../pages/people/quick-create.tsx';
@@ -79,7 +83,31 @@ function hitDestination(hit: SearchHit): string | null {
   if (hit.entityType === 'finance_recurrence') return '/financas/recorrencias';
   if (hit.entityType === 'project') return `/projetos/${id}`;
   if (hit.entityType === 'person') return `/pessoas/${id}`;
+  if (hit.entityType === 'travel_trip') return `/viagens/${id}`;
+  if (hit.entityType === 'travel_place') return `/viagens/quero-conhecer?lugar=${id}`;
   return null;
+}
+
+async function travelReservationDestination(reservationId: string): Promise<string> {
+  try {
+    let cursor: string | undefined;
+    do {
+      const page = await listTravelTrips({
+        limit: TRAVEL_TRIPS_PAGE_SIZE,
+        ...(cursor === undefined ? {} : { cursor }),
+      });
+      for (const trip of page.items) {
+        const reservations = await listTravelReservations(trip.id);
+        if (reservations.items.some((item) => item.id === reservationId)) {
+          return `/viagens/${encodeURIComponent(trip.id)}?aba=reservas&reserva=${encodeURIComponent(reservationId)}`;
+        }
+      }
+      cursor = page.nextCursor ?? undefined;
+    } while (cursor !== undefined);
+  } catch {
+    return '/viagens';
+  }
+  return '/viagens';
 }
 
 function hitIcon(hit: SearchHit) {
@@ -100,6 +128,9 @@ function hitIcon(hit: SearchHit) {
       </span>
     );
   }
+  if (hit.entityType === 'travel_trip') return <Plane aria-hidden="true" />;
+  if (hit.entityType === 'travel_reservation') return <Ticket aria-hidden="true" />;
+  if (hit.entityType === 'travel_place') return <MapPin aria-hidden="true" />;
   return <FileText aria-hidden="true" />;
 }
 
@@ -127,6 +158,12 @@ function hitTypeLabel(hit: SearchHit, t: Translate): string {
       return t('projetosInicio.paletteType');
     case 'person':
       return t('people.inicio.paletteType');
+    case 'travel_trip':
+      return t('travel.activity.trip');
+    case 'travel_reservation':
+      return t('travel.activity.reservation');
+    case 'travel_place':
+      return t('travel.activity.place');
     default:
       return t('palette.hitTypes.item');
   }
@@ -162,6 +199,13 @@ export function CommandMenu({ open, onOpenChange }: CommandMenuProps) {
       void navigate(path);
     };
     const hitAction = (hit: SearchHit): (() => void) => {
+      if (hit.entityType === 'travel_reservation') {
+        return () => {
+          void travelReservationDestination(hit.entityId).then((destination) => {
+            go(destination)();
+          });
+        };
+      }
       const destination = hitDestination(hit);
       return destination === null ? () => undefined : go(destination);
     };
@@ -197,6 +241,13 @@ export function CommandMenu({ open, onOpenChange }: CommandMenuProps) {
         id: 'navigate',
         heading: t('palette.groups.navigate'),
         items: [
+          {
+            id: 'new-trip',
+            label: t('travel.list.create'),
+            icon: <Plane aria-hidden="true" />,
+            keywords: [t('travel.nav.trips'), t('travel.activity.trip')],
+            onSelect: go('/viagens/nova'),
+          },
           {
             id: 'new-finance-transaction',
             label: t('palette.commands.newTransaction'),

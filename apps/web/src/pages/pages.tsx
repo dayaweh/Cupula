@@ -25,6 +25,7 @@ import { TodayHabits } from './home/today-habits.tsx';
 import { TodayPeople } from './home/today-people.tsx';
 import { TodayProjects } from './home/today-projects.tsx';
 import { TodayTasks } from './home/today-tasks.tsx';
+import { TodayTrip } from './home/today-trip.tsx';
 
 export const usePageTitle = useDocumentTitle;
 
@@ -177,6 +178,7 @@ export function HomePage() {
       />
       <div className="grid max-w-3xl gap-5">
         <HomeQuickCapture />
+        <TodayTrip />
         <TodayAgenda />
         <TodayTasks />
         <TodayHabits />
