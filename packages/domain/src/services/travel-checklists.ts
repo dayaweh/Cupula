@@ -14,6 +14,7 @@ import type {
   TravelChecklistUpdateInput,
 } from '@cupula/contracts';
 import {
+  ensureTravelChecklistTemplates,
   newId,
   pages,
   softDelete,
@@ -31,7 +32,7 @@ import type {
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
 import { ConflictError, NotFoundError, ValidationError } from '../errors.ts';
-import { travelChecklistApplySnapshot } from '../entities.ts';
+import { travelChecklistApplySnapshot, travelChecklistTemplateSnapshot } from '../entities.ts';
 import { loadTripForEdit, requireTrip } from '../travel/access.ts';
 import { createTasksService } from './tasks.ts';
 
@@ -47,17 +48,6 @@ const TOO_MANY_ITEMS_MESSAGE = `Uma checklist tem no máximo ${String(LIMITS.tra
 const TOO_MANY_TEMPLATES_MESSAGE = `Você já tem ${String(LIMITS.travelChecklistTemplates)} modelos.`;
 const TOO_MANY_TEMPLATE_ITEMS_MESSAGE = `Um modelo tem no máximo ${String(LIMITS.travelTemplateItems)} itens.`;
 const ALREADY_TASK_MESSAGE = 'O item já virou tarefa.';
-
-const DEFAULT_TEMPLATES = [
-  {
-    name: 'Mala',
-    items: ['Documentos', 'Remédios', 'Carregadores', 'Roupas', 'Necessaire'],
-  },
-  {
-    name: 'Antes de sair',
-    items: ['Reservas conferidas', 'Check-in feito', 'Documentos à mão', 'Casa fechada'],
-  },
-] as const;
 
 const CHECKLIST_APPLY_TYPE = 'travel_checklist_apply';
 const TEMPLATE_TYPE = 'travel_checklist_template';
@@ -98,13 +88,6 @@ export interface TravelChecklistsService {
     patch: Omit<TravelChecklistItemUpdateInput, 'baseRevision'>,
   ): TravelChecklistItem;
   removeItem(ctx: Ctx, tripId: string, checklistId: string, itemId: string): void;
-  setChecked(
-    ctx: Ctx,
-    tripId: string,
-    checklistId: string,
-    itemId: string,
-    checked: boolean,
-  ): TravelChecklistItem;
   toTask(
     ctx: Ctx,
     tripId: string,
@@ -192,35 +175,7 @@ export function createTravelChecklistsService(core: Core): TravelChecklistsServi
     if (any !== undefined) {
       return;
     }
-    const now = core.now();
-    DEFAULT_TEMPLATES.forEach((template, position) => {
-      const templateId = newId();
-      db.insert(travelChecklistTemplates)
-        .values({
-          id: templateId,
-          userId,
-          createdAt: now,
-          updatedAt: now,
-          name: template.name,
-          position,
-          revision: 1,
-        })
-        .run();
-      template.items.forEach((title, itemPosition) => {
-        db.insert(travelChecklistTemplateItems)
-          .values({
-            id: newId(),
-            userId,
-            createdAt: now,
-            updatedAt: now,
-            templateId,
-            title,
-            position: itemPosition,
-            revision: 1,
-          })
-          .run();
-      });
-    });
+    ensureTravelChecklistTemplates(core.handle, { userId, now: core.now() });
   }
 
   function ownTemplate(ctx: Ctx, id: string): TravelChecklistTemplateRow {
@@ -322,6 +277,10 @@ export function createTravelChecklistsService(core: Core): TravelChecklistsServi
     return () => travelChecklistApplySnapshot(db, '', checklistId);
   }
 
+  function templateSnapshot(templateId: string) {
+    return () => travelChecklistTemplateSnapshot(db, '', templateId);
+  }
+
   function checklistById(tripId: string, id: string): TravelChecklist {
     return toChecklist(liveChecklist(tripId, id), itemsOf(id));
   }
@@ -330,6 +289,7 @@ export function createTravelChecklistsService(core: Core): TravelChecklistsServi
     ctx: Ctx,
     checklistId: string,
     tripId: string,
+    ownerId: string,
     name: string,
     templateId: string | null,
     titles: readonly string[],
@@ -339,7 +299,7 @@ export function createTravelChecklistsService(core: Core): TravelChecklistsServi
     db.insert(travelChecklists)
       .values({
         id: checklistId,
-        userId: ctx.userId,
+        userId: ownerId,
         createdAt: now,
         updatedAt: now,
         tripId,
@@ -355,7 +315,7 @@ export function createTravelChecklistsService(core: Core): TravelChecklistsServi
       db.insert(travelChecklistItems)
         .values({
           id: newId(),
-          userId: ctx.userId,
+          userId: ownerId,
           createdAt: now,
           updatedAt: now,
           checklistId,
@@ -427,6 +387,7 @@ export function createTravelChecklistsService(core: Core): TravelChecklistsServi
           entityType: TEMPLATE_TYPE,
           entityId: id,
           summary: 'Modelo de checklist criado',
+          snapshot: templateSnapshot(id),
         },
         () => {
           const now = ctx.now();
@@ -487,6 +448,7 @@ export function createTravelChecklistsService(core: Core): TravelChecklistsServi
           entityType: TEMPLATE_TYPE,
           entityId: id,
           summary: 'Modelo de checklist alterado',
+          snapshot: templateSnapshot(id),
         },
         () => {
           const now = ctx.now();
@@ -539,6 +501,7 @@ export function createTravelChecklistsService(core: Core): TravelChecklistsServi
           entityType: TEMPLATE_TYPE,
           entityId: id,
           summary: 'Modelo de checklist excluído',
+          snapshot: templateSnapshot(id),
         },
         () => {
           const now = ctx.now();
@@ -562,7 +525,7 @@ export function createTravelChecklistsService(core: Core): TravelChecklistsServi
     },
 
     applyTemplate(ctx, tripId, templateId) {
-      loadTripForEdit(db, ctx, tripId);
+      const trip = loadTripForEdit(db, ctx, tripId);
       const template = templateById(ctx, templateId);
       const alive = db
         .select({ total: sql<number>`count(*)` })
@@ -592,6 +555,7 @@ export function createTravelChecklistsService(core: Core): TravelChecklistsServi
             ctx,
             checklistId,
             tripId,
+            trip.userId,
             template.name,
             template.id,
             template.items.map((item) => item.title),
@@ -603,7 +567,7 @@ export function createTravelChecklistsService(core: Core): TravelChecklistsServi
     },
 
     create(ctx, tripId, input) {
-      loadTripForEdit(db, ctx, tripId);
+      const trip = loadTripForEdit(db, ctx, tripId);
       const name = requiredText(input.name, LIMITS.travelChecklistName, NAME_MESSAGE);
       const template =
         input.templateId === undefined || input.templateId === null
@@ -637,6 +601,7 @@ export function createTravelChecklistsService(core: Core): TravelChecklistsServi
             ctx,
             checklistId,
             tripId,
+            trip.userId,
             name,
             template?.id ?? null,
             template?.items.map((item) => item.title) ?? [],
@@ -708,7 +673,7 @@ export function createTravelChecklistsService(core: Core): TravelChecklistsServi
     },
 
     addItem(ctx, tripId, checklistId, input) {
-      loadTripForEdit(db, ctx, tripId);
+      const trip = loadTripForEdit(db, ctx, tripId);
       liveChecklist(tripId, checklistId);
       const title = requiredText(input.title, LIMITS.travelChecklistItemTitle, ITEM_TITLE_MESSAGE);
       const items = itemsOf(checklistId);
@@ -735,7 +700,7 @@ export function createTravelChecklistsService(core: Core): TravelChecklistsServi
           db.insert(travelChecklistItems)
             .values({
               id,
-              userId: ctx.userId,
+              userId: trip.userId,
               createdAt: now,
               updatedAt: now,
               checklistId,
@@ -760,13 +725,20 @@ export function createTravelChecklistsService(core: Core): TravelChecklistsServi
         patch.title === undefined
           ? row.title
           : requiredText(patch.title, LIMITS.travelChecklistItemTitle, ITEM_TITLE_MESSAGE);
+      const onlyChecked = patch.title === undefined && patch.position === undefined;
+      const summary =
+        onlyChecked && patch.checked !== undefined
+          ? patch.checked
+            ? 'Item da checklist marcado'
+            : 'Item da checklist desmarcado'
+          : 'Item da checklist alterado';
       core.mutate(
         ctx,
         {
           action: 'update',
           entityType: CHECKLIST_APPLY_TYPE,
           entityId: checklistId,
-          summary: 'Item da checklist alterado',
+          summary,
           snapshot: checklistSnapshot(checklistId),
         },
         () => {
@@ -808,30 +780,6 @@ export function createTravelChecklistsService(core: Core): TravelChecklistsServi
           recompute(checklistId);
         },
       );
-    },
-
-    setChecked(ctx, tripId, checklistId, itemId, checked) {
-      loadTripForEdit(db, ctx, tripId);
-      liveChecklist(tripId, checklistId);
-      const row = liveItem(checklistId, itemId);
-      core.mutate(
-        ctx,
-        {
-          action: 'update',
-          entityType: CHECKLIST_APPLY_TYPE,
-          entityId: checklistId,
-          summary: checked ? 'Item da checklist marcado' : 'Item da checklist desmarcado',
-          snapshot: checklistSnapshot(checklistId),
-        },
-        () => {
-          db.update(travelChecklistItems)
-            .set({ checked, revision: row.revision + 1, ...touch(ctx.now()) })
-            .where(eq(travelChecklistItems.id, itemId))
-            .run();
-          recompute(checklistId);
-        },
-      );
-      return toItem(liveItem(checklistId, itemId));
     },
 
     toTask(ctx, tripId, checklistId, itemId) {

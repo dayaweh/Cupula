@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
-import { and, asc, eq, isNotNull, lt, lte } from 'drizzle-orm';
-import { notDeleted, sessions, softDelete, users } from '@cupula/db';
+import { and, eq, isNotNull, lt, lte } from 'drizzle-orm';
+import { notDeleted, sessions, softDelete } from '@cupula/db';
 import type { GoogleConflictList, GoogleSyncResult, LimitQuery } from '@cupula/contracts';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
@@ -267,16 +267,8 @@ function productionRateClient(): TravelRateClient {
   };
 }
 
-function createOnlineChecker(core: Core): () => boolean {
-  return () => {
-    const owner = core.db
-      .select({ id: users.id })
-      .from(users)
-      .where(notDeleted(users))
-      .orderBy(asc(users.createdAt), asc(users.id))
-      .get();
-    return owner === undefined ? true : onlineEnabled(core.db, owner.id);
-  };
+function createOnlineChecker(core: Core): (ctx: Ctx) => boolean {
+  return (ctx) => onlineEnabled(core.db, ctx.userId);
 }
 
 function lazyMapCache(dir: string): MapCache {

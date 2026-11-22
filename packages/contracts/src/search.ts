@@ -22,6 +22,7 @@ export const searchHitSchema = z.object({
   title: z.string(),
   snippet: z.string(),
   day: daySchema.nullable().default(null),
+  tripId: z.string().nullable().optional(),
 });
 export type SearchHit = z.infer<typeof searchHitSchema>;
 

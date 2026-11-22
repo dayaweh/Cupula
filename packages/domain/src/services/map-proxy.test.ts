@@ -31,7 +31,11 @@ async function proxy(
 ): Promise<FakeMapTileClient & { service: ReturnType<typeof createMapProxyService> }> {
   const fake = createFakeMapTileClient();
   const cache = await createMapCache({ dir, now: () => clock });
-  const service = createMapProxyService({ client: fake.client, cache, online: () => online });
+  const service = createMapProxyService({
+    client: fake.client,
+    cache,
+    online: () => online,
+  });
   return { ...fake, service };
 }
 
@@ -130,6 +134,21 @@ describe('repasse de mapas: cache em disco (2.8)', () => {
     await expect(service.tile(ctx(), 3, 2, 1)).rejects.toBeInstanceOf(ExternalError);
     await expect(service.tile(ctx(), 3, 2, 1)).rejects.toBeInstanceOf(ExternalError);
     expect(failing.callCount()).toBe(2);
+  });
+
+  it('o interruptor é de quem pede, não do primeiro usuário', async () => {
+    const fake = createFakeMapTileClient();
+    const cache = await createMapCache({ dir, now: () => clock });
+    const service = createMapProxyService({
+      client: fake.client,
+      cache,
+      online: (request) => request.userId === 'u1',
+    });
+    await expect(service.tile(ctx(), 1, 0, 0)).resolves.toBeDefined();
+    await expect(service.tile({ ...ctx(), userId: 'u2' }, 1, 0, 0)).rejects.toBeInstanceOf(
+      InvalidStateError,
+    );
+    expect(fake.callCount()).toBe(1);
   });
 });
 

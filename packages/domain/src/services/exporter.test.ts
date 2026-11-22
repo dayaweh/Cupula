@@ -268,7 +268,9 @@ async function populateTravel(target: OpenVault): Promise<TravelFixture> {
   if (bag === undefined || firstItem === undefined) {
     throw new Error('faltou a checklist Mala');
   }
-  travelChecklists.setChecked(ctx, trip.id, bag.id, firstItem.id, true);
+  travelChecklists.updateItem(ctx, trip.id, bag.id, firstItem.id, firstItem.revision, {
+    checked: true,
+  });
 
   const place = travelPlaces.create(ctx, {
     name: 'Sintra',

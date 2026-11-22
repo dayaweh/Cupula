@@ -13,13 +13,13 @@ const OFFLINE_MESSAGE = 'Recursos online desligados nos Ajustes.';
 
 export interface TravelGeocodingDeps {
   readonly client: PlaceSearchClient;
-  readonly online: () => boolean;
+  readonly online: (ctx: Ctx) => boolean;
   readonly now?: (() => number) | undefined;
   readonly wait?: ((ms: number) => Promise<void>) | undefined;
 }
 
 export interface TravelGeocodingService {
-  search(_ctx: Ctx, term: string): Promise<TravelPlaceSearch>;
+  search(ctx: Ctx, term: string): Promise<TravelPlaceSearch>;
 }
 
 interface CacheEntry {
@@ -44,8 +44,8 @@ export function createTravelGeocodingService(deps: TravelGeocodingDeps): TravelG
   let tail: Promise<unknown> = Promise.resolve();
   let lastStartedAt: number | null = null;
 
-  function assertOnline(): void {
-    if (!deps.online()) {
+  function assertOnline(ctx: Ctx): void {
+    if (!deps.online(ctx)) {
       throw new InvalidStateError(OFFLINE_MESSAGE);
     }
   }
@@ -95,8 +95,8 @@ export function createTravelGeocodingService(deps: TravelGeocodingDeps): TravelG
   }
 
   return {
-    async search(_ctx, term) {
-      assertOnline();
+    async search(ctx, term) {
+      assertOnline(ctx);
       const query = cleanPlaceTerm(term);
       const key = normalize(query);
       const hit = stored(key);

@@ -2,6 +2,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   activityLog,
+  attachments,
   calendarAccountCalendars,
   calendarAccounts,
   calendarMirrorSeries,
@@ -50,7 +51,6 @@ import {
   travelChecklistItems,
   travelChecklists,
   travelChecklistTemplateItems,
-  travelChecklistTemplates,
   travelCompanions,
   travelExpenses,
   travelItineraryItems,
@@ -60,10 +60,11 @@ import {
   travelReservations,
   travelStops,
   travelTrips,
+  users,
 } from '@cupula/db';
 import type { CupulaDatabase, JsonObject } from '@cupula/db';
 import { ConflictError, NotFoundError, ValidationError } from './errors.ts';
-import { createRegistry, projectNoteState } from './entities.ts';
+import { assertUndoDestination, createRegistry, projectNoteState } from './entities.ts';
 import type { UndoHandler } from './registry.ts';
 import { cleanup, openVault, rawHandle } from './test-helpers.ts';
 
@@ -599,6 +600,12 @@ function seedProjectGraph(db: CupulaDatabase, userId: string, now: number): Proj
     ])
     .run();
   return graph;
+}
+
+function otherUser(db: CupulaDatabase, name: string, now: number): string {
+  const id = newId();
+  db.insert(users).values({ id, displayName: name, createdAt: now, updatedAt: now }).run();
+  return id;
 }
 
 function recordEntry(
@@ -2130,7 +2137,6 @@ describe('registro de entidades da fase 8 (contrato, seção 3.4)', () => {
       ['travel_rate', travelRates, false],
       ['travel_checklist', travelChecklists, false],
       ['travel_checklist_item', travelChecklistItems, false],
-      ['travel_checklist_template', travelChecklistTemplates, false],
       ['travel_checklist_template_item', travelChecklistTemplateItems, false],
       ['travel_place', travelPlaces, true],
       ['travel_companion', travelCompanions, false],
@@ -2143,6 +2149,7 @@ describe('registro de entidades da fase 8 (contrato, seção 3.4)', () => {
     }
     expect(registry.findUndoHandler('travel_expense')).toBeDefined();
     expect(registry.findUndoHandler('travel_photo')).toBeDefined();
+    expect(registry.findUndoHandler('travel_checklist_template')).toBeDefined();
     expect(new Set(registry.types()).size).toBe(registry.types().length);
     expect(registry.searchableTypes()).toEqual(
       expect.arrayContaining(['travel_trip', 'travel_reservation', 'travel_place']),
@@ -2154,7 +2161,6 @@ describe('registro de entidades da fase 8 (contrato, seção 3.4)', () => {
       'travel_rate',
       'travel_checklist',
       'travel_checklist_item',
-      'travel_checklist_template',
       'travel_checklist_template_item',
       'travel_companion',
     ]) {
@@ -2292,6 +2298,355 @@ describe('registro de entidades da fase 8 (contrato, seção 3.4)', () => {
     expect(
       db.select().from(travelStops).where(eq(travelStops.id, graph.stopId)).get(),
     ).toMatchObject({ deletedAt: now });
+
+    handle.close();
+  });
+
+  it('desfazer a exclusão da viagem devolve a cúpula e o pai da nota', async () => {
+    const env = await openVault();
+    const handle = await rawHandle(env.dataDir);
+    const { db } = handle;
+    const now = env.clock.now();
+    const userId = env.grant.userId;
+    const graph = seedTravelGraph(db, { userId, now });
+    const cupolaId = newId();
+    const parentId = newId();
+    db.insert(cupolas)
+      .values({ id: cupolaId, userId, createdAt: now, updatedAt: now, name: 'Casa' })
+      .run();
+    db.insert(pages)
+      .values({
+        id: parentId,
+        userId,
+        createdAt: now,
+        updatedAt: now,
+        title: 'Viagens',
+        titleKey: 'viagens',
+      })
+      .run();
+    db.update(pages).set({ cupolaId, parentId }).where(eq(pages.id, graph.pageId)).run();
+    const handler = handlerFor('travel_trip_delete');
+
+    const before = handler.snapshot(db, userId, graph.tripId);
+    expect(before).toMatchObject({ page: { id: graph.pageId, cupolaId, parentId } });
+
+    softDeleteTravelGraph(db, graph, now);
+    db.update(pages)
+      .set({ cupolaId: null, parentId: null, updatedAt: now })
+      .where(eq(pages.id, graph.pageId))
+      .run();
+    const after = handler.snapshot(db, userId, graph.tripId);
+    const activityId = recordEntry(db, {
+      userId,
+      now,
+      action: 'delete',
+      entityType: 'travel_trip_delete',
+      entityId: graph.tripId,
+      before,
+      after,
+    });
+    env.vault.services.activity.undo(env.ctx, activityId);
+
+    expect(db.select().from(pages).where(eq(pages.id, graph.pageId)).get()).toMatchObject({
+      deletedAt: null,
+      cupolaId,
+      parentId,
+    });
+
+    handle.close();
+  });
+
+  it('o retrato da exclusão da viagem traz os filhos criados por outro membro', async () => {
+    const env = await openVault();
+    const handle = await rawHandle(env.dataDir);
+    const { db } = handle;
+    const now = env.clock.now();
+    const userId = env.grant.userId;
+    const graph = seedTravelGraph(db, { userId, now });
+    const memberId = otherUser(db, 'Editor', now);
+    const editorItemId = newId();
+    const editorChecklistId = newId();
+    const editorChecklistItemId = newId();
+    const editorCompanionId = newId();
+    const stamps = { createdAt: now, updatedAt: now };
+    db.insert(travelItineraryItems)
+      .values({
+        ...stamps,
+        id: editorItemId,
+        userId: memberId,
+        tripId: graph.tripId,
+        day: '2027-03-04',
+        position: 1,
+        title: 'Jantar',
+        revision: 1,
+      })
+      .run();
+    db.insert(travelChecklists)
+      .values({
+        ...stamps,
+        id: editorChecklistId,
+        userId: memberId,
+        tripId: graph.tripId,
+        name: 'Do editor',
+        position: 1,
+        checkedCount: 0,
+        itemCount: 1,
+        revision: 1,
+      })
+      .run();
+    db.insert(travelChecklistItems)
+      .values({
+        ...stamps,
+        id: editorChecklistItemId,
+        userId: memberId,
+        checklistId: editorChecklistId,
+        title: 'Escova',
+        checked: false,
+        position: 0,
+        revision: 1,
+      })
+      .run();
+    db.insert(travelCompanions)
+      .values({
+        ...stamps,
+        id: editorCompanionId,
+        userId: memberId,
+        tripId: graph.tripId,
+        personId: graph.personId,
+        revision: 1,
+      })
+      .run();
+    const handler = handlerFor('travel_trip_delete');
+
+    const before = handler.snapshot(db, userId, graph.tripId);
+    expect(before).toMatchObject({
+      itineraryItems: [{ id: graph.itemId }, { id: editorItemId }],
+      checklists: [{ id: graph.checklistId }, { id: editorChecklistId }],
+      checklistItems: [{ id: graph.checklistItemId }, { id: editorChecklistItemId }],
+      companions: [{ id: graph.companionId }, { id: editorCompanionId }],
+    });
+
+    softDeleteTravelGraph(db, graph, now);
+    db.update(travelChecklistItems)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(eq(travelChecklistItems.checklistId, editorChecklistId))
+      .run();
+    const after = handler.snapshot(db, userId, graph.tripId);
+    const activityId = recordEntry(db, {
+      userId,
+      now,
+      action: 'delete',
+      entityType: 'travel_trip_delete',
+      entityId: graph.tripId,
+      before,
+      after,
+    });
+    env.vault.services.activity.undo(env.ctx, activityId);
+
+    for (const [table, id] of [
+      [travelItineraryItems, editorItemId],
+      [travelChecklists, editorChecklistId],
+      [travelChecklistItems, editorChecklistItemId],
+      [travelCompanions, editorCompanionId],
+    ] as const) {
+      expect(db.select().from(table).where(eq(table.id, id)).get()).toMatchObject({
+        deletedAt: null,
+      });
+    }
+    expect(
+      db.select().from(travelItineraryItems).where(eq(travelItineraryItems.id, editorItemId)).get(),
+    ).toMatchObject({ userId: memberId });
+
+    handle.close();
+  });
+
+  it('o desfazer genérico ignora o ator e confere o papel atual na cúpula', async () => {
+    const env = await openVault();
+    const handle = await rawHandle(env.dataDir);
+    const { db } = handle;
+    const now = env.clock.now();
+    const userId = env.grant.userId;
+    const graph = seedTravelGraph(db, { userId, now });
+    const editorId = otherUser(db, 'Editor', now);
+    const cupolaId = newId();
+    db.insert(cupolas)
+      .values({ id: cupolaId, userId, createdAt: now, updatedAt: now, name: 'Casa' })
+      .run();
+    db.insert(cupolaMembers)
+      .values({
+        id: newId(),
+        userId: editorId,
+        createdAt: now,
+        updatedAt: now,
+        cupolaId,
+        role: 'editor',
+      })
+      .run();
+    db.update(travelTrips).set({ cupolaId }).where(eq(travelTrips.id, graph.tripId)).run();
+    const registry = createRegistry();
+    const ctx = env.vault.ctx({ userId: editorId }, 'req-editor');
+
+    expect(
+      registry.snapshot(db, registry.get('travel_trip'), editorId, graph.tripId),
+    ).toMatchObject({ id: graph.tripId, name: 'Lisboa e Porto 2027' });
+
+    const tripBefore = registry.snapshot(db, registry.get('travel_trip'), userId, graph.tripId);
+    db.update(travelTrips)
+      .set({ name: 'Depois', revision: 2, updatedAt: now })
+      .where(eq(travelTrips.id, graph.tripId))
+      .run();
+    const tripAfter = registry.snapshot(db, registry.get('travel_trip'), userId, graph.tripId);
+    const tripActivity = recordEntry(db, {
+      userId: editorId,
+      now,
+      action: 'update',
+      entityType: 'travel_trip',
+      entityId: graph.tripId,
+      before: tripBefore,
+      after: tripAfter,
+    });
+    env.vault.services.activity.undo(ctx, tripActivity);
+    expect(
+      db.select().from(travelTrips).where(eq(travelTrips.id, graph.tripId)).get(),
+    ).toMatchObject({ name: 'Lisboa e Porto 2027' });
+
+    const budgetBefore = registry.snapshot(
+      db,
+      registry.get('travel_budget'),
+      userId,
+      graph.budgetId,
+    );
+    db.update(travelBudgets)
+      .set({ plannedCents: 300_000, revision: 2, updatedAt: now })
+      .where(eq(travelBudgets.id, graph.budgetId))
+      .run();
+    const budgetAfter = registry.snapshot(
+      db,
+      registry.get('travel_budget'),
+      userId,
+      graph.budgetId,
+    );
+    const budgetActivity = recordEntry(db, {
+      userId: editorId,
+      now,
+      action: 'update',
+      entityType: 'travel_budget',
+      entityId: graph.budgetId,
+      before: budgetBefore,
+      after: budgetAfter,
+    });
+    env.vault.services.activity.undo(ctx, budgetActivity);
+    expect(
+      db.select().from(travelBudgets).where(eq(travelBudgets.id, graph.budgetId)).get(),
+    ).toMatchObject({ plannedCents: 120_000 });
+
+    const lateBefore = registry.snapshot(db, registry.get('travel_trip'), userId, graph.tripId);
+    db.update(travelTrips)
+      .set({ name: 'Depois de novo', revision: 3, updatedAt: now })
+      .where(eq(travelTrips.id, graph.tripId))
+      .run();
+    const lateAfter = registry.snapshot(db, registry.get('travel_trip'), userId, graph.tripId);
+    const lateActivity = recordEntry(db, {
+      userId: editorId,
+      now,
+      action: 'update',
+      entityType: 'travel_trip',
+      entityId: graph.tripId,
+      before: lateBefore,
+      after: lateAfter,
+    });
+    db.update(cupolaMembers)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(and(eq(cupolaMembers.cupolaId, cupolaId), eq(cupolaMembers.userId, editorId)))
+      .run();
+    expect(() => env.vault.services.activity.undo(ctx, lateActivity)).toThrow(ConflictError);
+    expect(
+      db.select().from(travelTrips).where(eq(travelTrips.id, graph.tripId)).get(),
+    ).toMatchObject({ name: 'Depois de novo' });
+
+    handle.close();
+  });
+
+  it('`travel_cover` e `travel_reservation_file` conferem o papel atual e o destino', async () => {
+    const env = await openVault();
+    const handle = await rawHandle(env.dataDir);
+    const { db } = handle;
+    const now = env.clock.now();
+    const userId = env.grant.userId;
+    const graph = seedTravelGraph(db, { userId, now });
+    const editorId = otherUser(db, 'Editor', now);
+    const cupolaId = newId();
+    const fileId = newId();
+    const attachmentId = newId();
+    db.insert(cupolas)
+      .values({ id: cupolaId, userId, createdAt: now, updatedAt: now, name: 'Casa' })
+      .run();
+    db.insert(cupolaMembers)
+      .values({
+        id: newId(),
+        userId: editorId,
+        createdAt: now,
+        updatedAt: now,
+        cupolaId,
+        role: 'editor',
+      })
+      .run();
+    db.update(travelTrips).set({ cupolaId }).where(eq(travelTrips.id, graph.tripId)).run();
+    db.insert(files)
+      .values({
+        id: fileId,
+        userId,
+        createdAt: now,
+        updatedAt: now,
+        storageKey: fileId,
+        sha256: 'd'.repeat(64),
+        mime: 'application/pdf',
+        size: 2_048,
+        originalName: 'bilhete.pdf',
+      })
+      .run();
+    db.insert(attachments)
+      .values({
+        id: attachmentId,
+        userId,
+        createdAt: now,
+        updatedAt: now,
+        fileId,
+        entityType: 'travel_reservation',
+        entityId: graph.reservationId,
+        position: 0,
+      })
+      .run();
+
+    const cover = { tripId: graph.tripId, coverFileId: graph.photoFileId };
+    expect(() => {
+      assertUndoDestination(db, editorId, 'travel_cover', graph.tripId, cover);
+    }).not.toThrow();
+    expect(() => {
+      assertUndoDestination(db, editorId, 'travel_cover', graph.tripId, {
+        tripId: graph.tripId,
+        coverFileId: newId(),
+      });
+    }).toThrow(ConflictError);
+
+    const fileRow = db.select().from(files).where(eq(files.id, fileId)).get() ?? null;
+    const attachmentRow =
+      db.select().from(attachments).where(eq(attachments.id, attachmentId)).get() ?? null;
+    const fileSnapshot = { file: fileRow, attachments: [attachmentRow] } as unknown as JsonObject;
+    expect(() => {
+      assertUndoDestination(db, editorId, 'travel_reservation_file', fileId, fileSnapshot);
+    }).not.toThrow();
+
+    db.update(cupolaMembers)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(and(eq(cupolaMembers.cupolaId, cupolaId), eq(cupolaMembers.userId, editorId)))
+      .run();
+    expect(() => {
+      assertUndoDestination(db, editorId, 'travel_cover', graph.tripId, cover);
+    }).toThrow(ConflictError);
+    expect(() => {
+      assertUndoDestination(db, editorId, 'travel_reservation_file', fileId, fileSnapshot);
+    }).toThrow(ConflictError);
 
     handle.close();
   });

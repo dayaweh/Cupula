@@ -3,6 +3,7 @@ import type { SQL } from 'drizzle-orm';
 import { LIMITS, NOTE_LIMITS } from '@cupula/contracts';
 import type { CupolaRole } from '@cupula/contracts';
 import {
+  attachments,
   calendarAccountCalendars,
   calendarAccounts,
   calendarMirrorSeries,
@@ -655,13 +656,6 @@ export const travelChecklistItemEntity: EntityDefinition = {
   undoable: true,
 };
 
-export const travelChecklistTemplateEntity: EntityDefinition = {
-  type: 'travel_checklist_template',
-  table: travelChecklistTemplates,
-  linkable: false,
-  undoable: true,
-};
-
 export const travelChecklistTemplateItemEntity: EntityDefinition = {
   type: 'travel_checklist_template_item',
   table: travelChecklistTemplateItems,
@@ -930,6 +924,92 @@ export const travelChecklistApplyUndo: UndoHandler = {
   type: TRAVEL_CHECKLIST_APPLY_TYPE,
 };
 
+export const TRAVEL_CHECKLIST_TEMPLATE_TYPE = 'travel_checklist_template';
+
+interface TravelChecklistTemplateState {
+  readonly template: JsonObject | null;
+  readonly items: readonly JsonObject[];
+}
+
+export function travelChecklistTemplateSnapshot(
+  db: CupulaDatabase,
+  _userId: string,
+  templateId: string,
+): JsonObject {
+  const template = db
+    .select()
+    .from(travelChecklistTemplates)
+    .where(eq(travelChecklistTemplates.id, templateId))
+    .get();
+  if (template === undefined) {
+    return { template: null, items: [] };
+  }
+  const items = db
+    .select()
+    .from(travelChecklistTemplateItems)
+    .where(eq(travelChecklistTemplateItems.templateId, templateId))
+    .orderBy(asc(travelChecklistTemplateItems.position), asc(travelChecklistTemplateItems.id))
+    .all();
+  return { template: toJsonObject(template), items: items.map(toJsonObject) };
+}
+
+function readTravelChecklistTemplateState(snapshot: JsonObject): TravelChecklistTemplateState {
+  const message = 'Retrato do modelo de checklist inválido.';
+  const state = readObject(snapshot, message);
+  return {
+    template: readObjectOrNull(state.template, message),
+    items: readObjects(state.items, message),
+  };
+}
+
+const travelChecklistTemplateUndoBase: Omit<UndoHandler, 'type'> = {
+  snapshot(db, userId, entityId) {
+    return travelChecklistTemplateSnapshot(db, userId, entityId);
+  },
+  restore(db, _userId, entityId, snapshot, now) {
+    const state = readTravelChecklistTemplateState(snapshot);
+    if (state.template === null) {
+      db.update(travelChecklistTemplateItems)
+        .set({ deletedAt: now, updatedAt: now })
+        .where(
+          and(
+            eq(travelChecklistTemplateItems.templateId, entityId),
+            isNull(travelChecklistTemplateItems.deletedAt),
+          ),
+        )
+        .run();
+      db.update(travelChecklistTemplates)
+        .set({ deletedAt: now, updatedAt: now })
+        .where(
+          and(
+            eq(travelChecklistTemplates.id, entityId),
+            isNull(travelChecklistTemplates.deletedAt),
+          ),
+        )
+        .run();
+      return;
+    }
+    writeRow(db, travelChecklistTemplates, state.template, now);
+    db.update(travelChecklistTemplateItems)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(
+        and(
+          eq(travelChecklistTemplateItems.templateId, entityId),
+          isNull(travelChecklistTemplateItems.deletedAt),
+        ),
+      )
+      .run();
+    for (const item of state.items) {
+      writeRow(db, travelChecklistTemplateItems, item, now);
+    }
+  },
+};
+
+export const travelChecklistTemplateUndo: UndoHandler = {
+  ...travelChecklistTemplateUndoBase,
+  type: TRAVEL_CHECKLIST_TEMPLATE_TYPE,
+};
+
 export const TRAVEL_ITINERARY_MOVE_TYPE = 'travel_itinerary_move';
 
 function travelItineraryOrder(
@@ -1031,6 +1111,20 @@ export const travelItineraryMoveUndo: UndoHandler = {
 
 export const TRAVEL_TRIP_DELETE_TYPE = 'travel_trip_delete';
 
+function childRows(
+  db: CupulaDatabase,
+  table: EntityTable,
+  conditions: SQL | undefined,
+): JsonObject[] {
+  return db
+    .select()
+    .from(table)
+    .where(and(isNull(table.deletedAt), conditions))
+    .orderBy(asc(table.createdAt), asc(table.id))
+    .all()
+    .map(toJsonObject);
+}
+
 export function travelTripDeleteSnapshot(
   db: CupulaDatabase,
   _userId: string,
@@ -1040,21 +1134,14 @@ export function travelTripDeleteSnapshot(
   if (trip === undefined) {
     return null;
   }
-  const owner = trip.userId;
-  const stops = liveChildRows(db, travelStops, owner, eq(travelStops.tripId, tripId));
-  const itineraryItems = liveChildRows(
+  const stops = childRows(db, travelStops, eq(travelStops.tripId, tripId));
+  const itineraryItems = childRows(
     db,
     travelItineraryItems,
-    owner,
     eq(travelItineraryItems.tripId, tripId),
   );
-  const reservations = liveChildRows(
-    db,
-    travelReservations,
-    owner,
-    eq(travelReservations.tripId, tripId),
-  );
-  const expenses = liveChildRows(db, travelExpenses, owner, eq(travelExpenses.tripId, tripId));
+  const reservations = childRows(db, travelReservations, eq(travelReservations.tripId, tripId));
+  const expenses = childRows(db, travelExpenses, eq(travelExpenses.tripId, tripId));
   const transactions = expenses.flatMap((expense) => {
     const transactionId = readNullableString(expense.transactionId);
     if (transactionId === null) {
@@ -1067,7 +1154,7 @@ export function travelTripDeleteSnapshot(
       .get();
     return row === undefined ? [] : [toJsonObject(row)];
   });
-  const photos = liveChildRows(db, travelPhotos, owner, eq(travelPhotos.tripId, tripId));
+  const photos = childRows(db, travelPhotos, eq(travelPhotos.tripId, tripId));
   const photoFiles = photos.flatMap((photo) => {
     const fileId = readNullableString(photo.fileId);
     if (fileId === null) {
@@ -1076,35 +1163,36 @@ export function travelTripDeleteSnapshot(
     const row = db.select().from(files).where(eq(files.id, fileId)).get();
     return row === undefined ? [] : [toJsonObject(row)];
   });
-  const budgets = liveChildRows(db, travelBudgets, owner, eq(travelBudgets.tripId, tripId));
-  const checklists = liveChildRows(
-    db,
-    travelChecklists,
-    owner,
-    eq(travelChecklists.tripId, tripId),
-  );
+  const budgets = childRows(db, travelBudgets, eq(travelBudgets.tripId, tripId));
+  const checklists = childRows(db, travelChecklists, eq(travelChecklists.tripId, tripId));
   const checklistItems = checklists.flatMap((checklist) =>
-    liveChildRows(
+    childRows(
       db,
       travelChecklistItems,
-      owner,
       eq(travelChecklistItems.checklistId, readRowId(checklist, 'Retrato de viagem inválido.')),
     ),
   );
-  const companions = liveChildRows(
-    db,
-    travelCompanions,
-    owner,
-    eq(travelCompanions.tripId, tripId),
-  );
-  const tripTaggings = liveChildRows(
+  const companions = childRows(db, travelCompanions, eq(travelCompanions.tripId, tripId));
+  const tripTaggings = childRows(
     db,
     taggings,
-    owner,
     and(eq(taggings.entityType, 'travel_trip'), eq(taggings.entityId, tripId)),
   );
+  const page =
+    trip.pageId === null
+      ? undefined
+      : db
+          .select({
+            id: pages.id,
+            cupolaId: pages.cupolaId,
+            parentId: pages.parentId,
+          })
+          .from(pages)
+          .where(eq(pages.id, trip.pageId))
+          .get();
   return {
     trip: toJsonObject(trip),
+    page: page === undefined ? null : toJsonObject(page),
     stops,
     itineraryItems,
     reservations,
@@ -1122,6 +1210,7 @@ export function travelTripDeleteSnapshot(
 
 function readTravelTripDeleteState(snapshot: JsonObject): {
   readonly trip: JsonObject;
+  readonly page: JsonObject | null;
   readonly stops: readonly JsonObject[];
   readonly itineraryItems: readonly JsonObject[];
   readonly reservations: readonly JsonObject[];
@@ -1139,6 +1228,7 @@ function readTravelTripDeleteState(snapshot: JsonObject): {
   const state = readObject(snapshot, message);
   return {
     trip: readObject(state.trip, message),
+    page: readObjectOrNull(state.page, message),
     stops: readObjects(state.stops, message),
     itineraryItems: readObjects(state.itineraryItems, message),
     reservations: readObjects(state.reservations, message),
@@ -1162,6 +1252,17 @@ export const travelTripDeleteUndo: UndoHandler = {
   restore(db, _userId, _entityId, snapshot, now) {
     const state = readTravelTripDeleteState(snapshot);
     writeRow(db, travelTrips, state.trip, now);
+    if (state.page !== null) {
+      const message = 'Retrato da exclusão de viagem inválido.';
+      db.update(pages)
+        .set({
+          cupolaId: readNullableString(state.page.cupolaId),
+          parentId: readNullableString(state.page.parentId),
+          updatedAt: now,
+        })
+        .where(eq(pages.id, readRowId(state.page, message)))
+        .run();
+    }
     for (const row of state.stops) {
       writeRow(db, travelStops, row, now);
     }
@@ -2437,6 +2538,41 @@ function assertTravelPageFree(db: CupulaDatabase, tripId: string, pageId: string
   }
 }
 
+function snapshotReservationOfFile(
+  db: CupulaDatabase,
+  fileId: string,
+  snapshot: JsonObject,
+): string | null {
+  const live = db
+    .select({ entityId: attachments.entityId })
+    .from(attachments)
+    .where(
+      and(
+        eq(attachments.fileId, fileId),
+        eq(attachments.entityType, 'travel_reservation'),
+        isNull(attachments.deletedAt),
+      ),
+    )
+    .get();
+  if (live !== undefined) {
+    return live.entityId;
+  }
+  const rows = snapshot.attachments;
+  if (!Array.isArray(rows)) {
+    return null;
+  }
+  for (const entry of rows) {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+      continue;
+    }
+    const entityId = entry['entityId'];
+    if (typeof entityId === 'string') {
+      return entityId;
+    }
+  }
+  return null;
+}
+
 function assertTravelFilesFree(
   db: CupulaDatabase,
   tripId: string,
@@ -2684,6 +2820,24 @@ export function assertUndoDestination(
         conflict();
       }
       assertTravelPageFree(db, tripId, readNullableString(trip.pageId));
+      if (state.page !== null) {
+        const pageId = readRowId(state.page, message);
+        const live = db
+          .select({
+            cupolaId: pages.cupolaId,
+            parentId: pages.parentId,
+            deletedAt: pages.deletedAt,
+          })
+          .from(pages)
+          .where(eq(pages.id, pageId))
+          .get();
+        if (live === undefined || live.deletedAt !== null) {
+          conflict();
+        }
+        if (live.cupolaId !== null || live.parentId !== null) {
+          conflict();
+        }
+      }
       for (const expense of state.expenses) {
         const expenseId = readRowId(expense, message);
         const transactionId = readNullableString(expense.transactionId);
@@ -2804,6 +2958,23 @@ export function assertUndoDestination(
       }
       return;
     }
+    case TRAVEL_CHECKLIST_TEMPLATE_TYPE: {
+      const state = readTravelChecklistTemplateState(snapshot);
+      if (state.template === null) {
+        return;
+      }
+      const message = 'Retrato do modelo de checklist inválido.';
+      const templateId = readRowId(state.template, message);
+      if (requiredString(state.template.userId, message) !== userId) {
+        conflict();
+      }
+      for (const item of state.items) {
+        if (readNullableString(item.templateId) !== templateId) {
+          conflict();
+        }
+      }
+      return;
+    }
     case TRAVEL_ITINERARY_MOVE_TYPE: {
       const state = readTravelItineraryMoveState(snapshot);
       assertTravelTripAccess(db, state.tripId, userId, 'editor');
@@ -2817,6 +2988,77 @@ export function assertUndoDestination(
           .where(eq(travelItineraryItems.id, item.id))
           .get();
         if (row === undefined || row.deletedAt !== null || row.tripId !== state.tripId) {
+          conflict();
+        }
+      }
+      return;
+    }
+    case 'travel_trip':
+      assertTravelTripAccess(db, entityId, userId, 'editor');
+      return;
+    case 'travel_budget':
+      assertTravelTripAccess(
+        db,
+        requiredString(snapshot.tripId, 'Retrato do orçamento da viagem inválido.'),
+        userId,
+        'editor',
+      );
+      return;
+    case 'travel_cover': {
+      const message = 'Retrato da capa da viagem inválido.';
+      const tripId = requiredString(snapshot.tripId, message);
+      const coverFileId = readNullableString(snapshot.coverFileId);
+      assertTravelTripAccess(db, tripId, userId, 'editor');
+      if (coverFileId !== null) {
+        const photo = db
+          .select({ id: travelPhotos.id })
+          .from(travelPhotos)
+          .where(
+            and(
+              eq(travelPhotos.tripId, tripId),
+              eq(travelPhotos.fileId, coverFileId),
+              isNull(travelPhotos.deletedAt),
+            ),
+          )
+          .get();
+        if (photo === undefined) {
+          conflict();
+        }
+      }
+      return;
+    }
+    case 'travel_reservation_file': {
+      const message = 'Retrato do anexo da reserva inválido.';
+      const reservationId = snapshotReservationOfFile(db, entityId, snapshot);
+      if (reservationId === null) {
+        conflict();
+      }
+      const reservation = db
+        .select({ tripId: travelReservations.tripId, deletedAt: travelReservations.deletedAt })
+        .from(travelReservations)
+        .where(eq(travelReservations.id, reservationId))
+        .get();
+      if (reservation === undefined || reservation.deletedAt !== null) {
+        conflict();
+      }
+      assertTravelTripAccess(db, reservation.tripId, userId, 'editor');
+      const holders = db
+        .select({ entityId: attachments.entityId })
+        .from(attachments)
+        .where(
+          and(
+            eq(attachments.fileId, entityId),
+            eq(attachments.entityType, 'travel_reservation'),
+            isNull(attachments.deletedAt),
+          ),
+        )
+        .all();
+      if (holders.some((row) => row.entityId !== reservationId)) {
+        conflict();
+      }
+      const otherFiles = readObjects(snapshot.attachments, message);
+      for (const row of otherFiles) {
+        if (readNullableString(row.fileId) !== entityId) {
           conflict();
         }
       }
@@ -2951,7 +3193,6 @@ export function createRegistry(): EntityRegistry {
   registry.register(travelRateEntity);
   registry.register(travelChecklistEntity);
   registry.register(travelChecklistItemEntity);
-  registry.register(travelChecklistTemplateEntity);
   registry.register(travelChecklistTemplateItemEntity);
   registry.register(travelCompanionEntity);
   registry.registerUndoHandler(projectDeleteUndo);
@@ -2974,6 +3215,7 @@ export function createRegistry(): EntityRegistry {
   registry.registerUndoHandler(travelExpenseDeleteUndo);
   registry.registerUndoHandler(travelPhotoUndo);
   registry.registerUndoHandler(travelChecklistApplyUndo);
+  registry.registerUndoHandler(travelChecklistTemplateUndo);
   registry.registerUndoHandler(travelItineraryMoveUndo);
   return registry;
 }

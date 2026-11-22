@@ -1266,4 +1266,138 @@ describe('exportação e importação', () => {
       }),
     ).resolves.toMatchObject({ missingFiles: 0 });
   });
+
+  it('recusa referência de viagem para outro dono na importação (REV-8-32)', async () => {
+    const env = await openVault();
+    const { services } = env.vault;
+    const trip = services.travelTrips.create(env.ctx, {
+      name: 'Lisboa 2027',
+      startDay: '2027-03-03',
+      endDay: '2027-03-09',
+    });
+    services.travelItinerary.create(env.ctx, trip.id, { day: '2027-03-04', title: 'Alfama' });
+    const account = services.financeAccounts.create(env.ctx, {
+      name: 'Conta da viagem',
+      kind: 'checking',
+      openingBalanceCents: 0,
+      openingDay: '2026-11-22',
+    });
+    services.travelTrips.setDefaultAccount(env.ctx, trip.id, account.id);
+    const exported = await services.exporter.exportAll(env.ctx);
+    env.vault.close();
+    const dataPath = path.join(exported.path, 'data.json');
+    const original = readFileSync(dataPath, 'utf8');
+
+    type Row = Record<string, string | number | null>;
+    type Tables = Record<string, Row[]>;
+    const OTHER_USER = '01938f3e-7b2a-7c41-9d3e-5a1b2c3d4e6e';
+    const OTHER_TRIP = '01938f3e-7b2a-7c41-9d3e-5a1b2c3d4e6f';
+    const OTHER_ACCOUNT = '01938f3e-7b2a-7c41-9d3e-5a1b2c3d4e70';
+
+    function firstRow(tables: Tables, table: string): Row {
+      const row = tables[table]?.[0];
+      if (row === undefined) throw new Error(`a exportação não tem ${table}`);
+      return row;
+    }
+
+    function addOtherOwner(tables: Tables): void {
+      tables.users = [
+        ...(tables.users ?? []),
+        {
+          id: OTHER_USER,
+          created_at: 1,
+          updated_at: 1,
+          deleted_at: null,
+          display_name: 'Outra pessoa',
+          locale: 'pt-BR',
+          timezone: 'UTC',
+        },
+      ];
+      tables.travel_trips = [
+        ...(tables.travel_trips ?? []),
+        {
+          ...firstRow(tables, 'travel_trips'),
+          id: OTHER_TRIP,
+          user_id: OTHER_USER,
+          name: 'Viagem alheia',
+          cupola_id: null,
+          cover_file_id: null,
+          page_id: null,
+          default_account_id: null,
+          goal_id: null,
+          wish_place_id: null,
+        },
+      ];
+      tables.finance_accounts = [
+        ...(tables.finance_accounts ?? []),
+        {
+          ...firstRow(tables, 'finance_accounts'),
+          id: OTHER_ACCOUNT,
+          user_id: OTHER_USER,
+          name: 'Conta alheia',
+        },
+      ];
+    }
+
+    const cases: readonly { readonly name: string; readonly mutate: (tables: Tables) => void }[] = [
+      {
+        name: 'item de roteiro em viagem de outro dono',
+        mutate: (tables) => {
+          addOtherOwner(tables);
+          firstRow(tables, 'travel_itinerary_items')['trip_id'] = OTHER_TRIP;
+        },
+      },
+      {
+        name: 'orçamento em viagem de outro dono',
+        mutate: (tables) => {
+          addOtherOwner(tables);
+          firstRow(tables, 'travel_budgets')['trip_id'] = OTHER_TRIP;
+        },
+      },
+      {
+        name: 'checklist em viagem de outro dono',
+        mutate: (tables) => {
+          addOtherOwner(tables);
+          firstRow(tables, 'travel_checklists')['trip_id'] = OTHER_TRIP;
+        },
+      },
+      {
+        name: 'conta padrão de outro dono',
+        mutate: (tables) => {
+          addOtherOwner(tables);
+          firstRow(tables, 'travel_trips')['default_account_id'] = OTHER_ACCOUNT;
+        },
+      },
+    ];
+
+    for (const [index, testCase] of cases.entries()) {
+      const data = JSON.parse(original) as { tables: Tables };
+      testCase.mutate(data.tables);
+      writeFileSync(dataPath, JSON.stringify(data));
+      const target = path.join(tempDir(), `viagem-hostil-${String(index)}`);
+      const outcome = await importExport({
+        dataDir: target,
+        exportDir: exported.path,
+        password: PASSWORD,
+        testKdf: TEST_KDF,
+      }).then(
+        () => null,
+        (error: unknown) => error,
+      );
+      if (outcome === null) {
+        throw new Error(`a importação aceitou a linha de viagem hostil: ${testCase.name}`);
+      }
+      expect(outcome, testCase.name).toBeInstanceOf(ValidationError);
+    }
+
+    writeFileSync(dataPath, original);
+    await expect(
+      importExport({
+        dataDir: path.join(tempDir(), 'viagem-honesta'),
+        exportDir: exported.path,
+        password: PASSWORD,
+        testKdf: TEST_KDF,
+      }),
+    ).resolves.toMatchObject({ missingFiles: 0 });
+  });
 });

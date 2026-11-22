@@ -104,8 +104,14 @@ export class Core {
         })
         .run();
 
-      if (definition?.searchDoc !== undefined && spec.snapshot === undefined) {
-        this.syncSearch(ctx.userId, spec.entityType, spec.entityId, after);
+      if (definition?.searchDoc !== undefined) {
+        const row =
+          spec.snapshot === undefined
+            ? after
+            : this.registry.rawRow(this.db, definition, spec.entityId);
+        const ownerId =
+          row !== null && typeof row['userId'] === 'string' ? row['userId'] : ctx.userId;
+        this.syncSearch(ownerId, spec.entityType, spec.entityId, row);
       }
       return { result, activityId };
     });

@@ -182,13 +182,49 @@ export function createSearchService(core: Core): SearchService {
     return true;
   }
 
+  function tripIdOfHit(ctx: Ctx, entityType: string, entityId: string): string | null {
+    if (entityType !== 'travel_reservation') {
+      return null;
+    }
+    const row = db
+      .select({ tripId: travelReservations.tripId, deletedAt: travelReservations.deletedAt })
+      .from(travelReservations)
+      .where(eq(travelReservations.id, entityId))
+      .get();
+    if (row === undefined || row.deletedAt !== null) {
+      return null;
+    }
+    const trip = db.select().from(travelTrips).where(eq(travelTrips.id, row.tripId)).get();
+    if (trip === undefined || trip.deletedAt !== null) {
+      return null;
+    }
+    return travelRoleOf(db, ctx.userId, trip) === null ? null : row.tripId;
+  }
+
+  function hitVisibility(
+    ctx: Ctx,
+    entityType: string,
+    entityId: string,
+  ): { readonly visible: boolean; readonly tripId: string | null } {
+    if (entityType === 'travel_reservation') {
+      const tripId = tripIdOfHit(ctx, entityType, entityId);
+      return { visible: tripId !== null, tripId };
+    }
+    return { visible: stillVisible(ctx, entityType, entityId), tripId: null };
+  }
+
   return {
     query(ctx, input) {
       input.entityTypes?.forEach((type) => core.registry.get(type));
       const wanted = Number.isFinite(input.limit) ? Math.max(1, Math.trunc(input.limit)) : 1;
       let fetchLimit = Math.min(wanted, MAX_SEARCH_FETCH);
       let hits: ReturnType<typeof searchIndex.query> = [];
-      let visible: ReturnType<typeof searchIndex.query> = [];
+      let checked: {
+        readonly hit: (typeof hits)[number];
+        readonly visible: boolean;
+        readonly tripId: string | null;
+      }[] = [];
+      let visible: typeof checked = [];
       for (let round = 0; round < MAX_SEARCH_ROUNDS; round += 1) {
         hits = searchIndex.query(core.handle, {
           userId: ctx.userId,
@@ -196,7 +232,11 @@ export function createSearchService(core: Core): SearchService {
           limit: fetchLimit,
           ...(input.entityTypes === undefined ? {} : { entityTypes: input.entityTypes }),
         });
-        visible = hits.filter((hit) => stillVisible(ctx, hit.entityType, hit.entityId));
+        checked = hits.map((hit) => ({
+          hit,
+          ...hitVisibility(ctx, hit.entityType, hit.entityId),
+        }));
+        visible = checked.filter((entry) => entry.visible);
         if (
           visible.length >= wanted ||
           hits.length < fetchLimit ||
@@ -209,11 +249,12 @@ export function createSearchService(core: Core): SearchService {
       visible = visible.slice(0, wanted);
       const now = ctx.now();
       return {
-        items: visible.map((hit) => ({
+        items: visible.map(({ hit, tripId }) => ({
           entityType: hit.entityType,
           entityId: hit.entityId,
           title: hit.title,
           snippet: hit.snippet,
+          tripId,
           day:
             hit.entityType === 'event'
               ? nextEventDay(db, ctx.userId, now, hit.entityId)

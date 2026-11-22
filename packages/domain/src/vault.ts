@@ -240,6 +240,7 @@ const IMPORT_OWNER_REFERENCES: readonly {
   readonly child: string;
   readonly column: string;
   readonly parent: string;
+  readonly ownerColumn?: string;
 }[] = [
   { child: 'habits', column: 'life_area_id', parent: 'life_areas' },
   { child: 'habits', column: 'page_id', parent: 'pages' },
@@ -282,6 +283,40 @@ const IMPORT_OWNER_REFERENCES: readonly {
   { child: 'event_people', column: 'person_id', parent: 'people' },
   { child: 'task_people', column: 'task_id', parent: 'tasks' },
   { child: 'task_people', column: 'person_id', parent: 'people' },
+  { child: 'travel_trips', column: 'cover_file_id', parent: 'files' },
+  { child: 'travel_trips', column: 'life_area_id', parent: 'life_areas' },
+  { child: 'travel_trips', column: 'page_id', parent: 'pages' },
+  { child: 'travel_trips', column: 'default_account_id', parent: 'finance_accounts' },
+  { child: 'travel_trips', column: 'goal_id', parent: 'goals' },
+  { child: 'travel_trips', column: 'wish_place_id', parent: 'travel_places' },
+  { child: 'travel_stops', column: 'trip_id', parent: 'travel_trips' },
+  { child: 'travel_itinerary_items', column: 'trip_id', parent: 'travel_trips' },
+  { child: 'travel_reservations', column: 'trip_id', parent: 'travel_trips' },
+  { child: 'travel_expenses', column: 'trip_id', parent: 'travel_trips' },
+  { child: 'travel_expenses', column: 'reservation_id', parent: 'travel_reservations' },
+  {
+    child: 'travel_expenses',
+    column: 'account_id',
+    parent: 'finance_accounts',
+    ownerColumn: 'paid_by_user_id',
+  },
+  {
+    child: 'travel_expenses',
+    column: 'transaction_id',
+    parent: 'finance_transactions',
+    ownerColumn: 'paid_by_user_id',
+  },
+  { child: 'travel_budgets', column: 'trip_id', parent: 'travel_trips' },
+  { child: 'travel_checklists', column: 'trip_id', parent: 'travel_trips' },
+  { child: 'travel_checklist_items', column: 'checklist_id', parent: 'travel_checklists' },
+  {
+    child: 'travel_checklist_template_items',
+    column: 'template_id',
+    parent: 'travel_checklist_templates',
+  },
+  { child: 'travel_photos', column: 'trip_id', parent: 'travel_trips' },
+  { child: 'travel_photos', column: 'file_id', parent: 'files' },
+  { child: 'travel_companions', column: 'person_id', parent: 'people' },
 ];
 
 const IMPORT_DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
@@ -1335,9 +1370,10 @@ function assertImportedUsers(handle: DatabaseHandle): void {
 
 function assertImportedOwners(handle: DatabaseHandle): void {
   for (const reference of IMPORT_OWNER_REFERENCES) {
+    const ownerColumn = reference.ownerColumn ?? 'user_id';
     const row = handle.sqlite
       .prepare(
-        `SELECT count(*) AS n FROM "${reference.child}" c LEFT JOIN "${reference.parent}" p ON p.id = c."${reference.column}" WHERE c."${reference.column}" IS NOT NULL AND (p.id IS NULL OR p.user_id <> c.user_id)`,
+        `SELECT count(*) AS n FROM "${reference.child}" c LEFT JOIN "${reference.parent}" p ON p.id = c."${reference.column}" WHERE c."${reference.column}" IS NOT NULL AND (p.id IS NULL OR p.user_id <> c."${ownerColumn}")`,
       )
       .get();
     if (readCount(row) > 0) {

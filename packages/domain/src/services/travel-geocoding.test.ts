@@ -135,4 +135,18 @@ describe('busca de lugar: entrada e interruptor (2.13)', () => {
     );
     expect(fake.callCount()).toBe(0);
   });
+
+  it('o interruptor é de quem pede, não do dono do cofre', async () => {
+    const fake = createFakePlaceSearchClient();
+    const service = createTravelGeocodingService({
+      client: fake.client,
+      online: (request) => request.userId === 'u1',
+    });
+    await expect(service.search(ctx(), 'Sintra')).resolves.toBeDefined();
+    await expect(service.search({ ...ctx(), userId: 'u2' }, 'Porto')).rejects.toBeInstanceOf(
+      InvalidStateError,
+    );
+    await expect(service.search(ctx(), 'Sintra')).resolves.toBeDefined();
+    expect(fake.callCount()).toBe(1);
+  });
 });

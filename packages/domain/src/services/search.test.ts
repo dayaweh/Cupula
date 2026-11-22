@@ -369,3 +369,43 @@ describe('busca: projetos (fase 6, 2.9 e I8)', () => {
     ).toHaveLength(1);
   });
 });
+
+describe('busca: viagens (fase 8, 3.4 e I10)', () => {
+  it('o hit da reserva traz a viagem para a paleta abrir o destino certo', async () => {
+    env = await openVault();
+    const ctx = env.ctx;
+    const { travelTrips, travelReservations, search } = env.vault.services;
+    const trip = travelTrips.create(ctx, {
+      name: 'Lisboa 2027',
+      startDay: '2027-03-03',
+      endDay: '2027-03-09',
+    });
+    const startAt = zonedDateTimeToInstant('2027-03-03', '22:40', 'Europe/Lisbon');
+    travelReservations.create(ctx, trip.id, {
+      type: 'flight',
+      title: 'Voo TP123 · Lisboa',
+      startAt,
+      endAt: startAt + 90 * 60_000,
+      timeZone: 'Europe/Lisbon',
+      place: 'Aeroporto de Lisboa',
+      confirmationCode: 'ABC123',
+      airline: 'TAP',
+      flightNumber: 'TP123',
+      origin: 'GRU',
+      destination: 'LIS',
+      status: 'confirmed',
+    });
+
+    const items = search.query(ctx, { q: 'ABC123', limit: 10 }).items;
+    expect(items).toEqual([
+      expect.objectContaining({
+        entityType: 'travel_reservation',
+        tripId: trip.id,
+      }),
+    ]);
+    expect(search.query(ctx, { q: 'Lisboa', limit: 10 }).items).toContainEqual(
+      expect.objectContaining({ entityType: 'travel_trip', entityId: trip.id }),
+    );
+    expect(search.query(ctx, { q: 'Lisboa', limit: 10 }).items[0]?.tripId).toBeNull();
+  });
+});

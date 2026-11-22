@@ -23,7 +23,7 @@ const MAX_DEPTH = 20;
 export interface MapProxyDeps {
   readonly client: MapTileClient;
   readonly cache: MapCache;
-  readonly online: () => boolean;
+  readonly online: (ctx: Ctx) => boolean;
 }
 
 export interface MapProxyService {
@@ -112,8 +112,8 @@ export function rewriteMapStyle(bytes: Uint8Array): Buffer {
 }
 
 export function createMapProxyService(deps: MapProxyDeps): MapProxyService {
-  function assertOnline(): void {
-    if (!deps.online()) {
+  function assertOnline(ctx: Ctx): void {
+    if (!deps.online(ctx)) {
       throw new InvalidStateError(OFFLINE_MESSAGE);
     }
   }
@@ -129,8 +129,8 @@ export function createMapProxyService(deps: MapProxyDeps): MapProxyService {
   }
 
   return {
-    async style(_ctx, name = DEFAULT_STYLE) {
-      assertOnline();
+    async style(ctx, name = DEFAULT_STYLE) {
+      assertOnline(ctx);
       const style = assertMapStyleName(name);
       return cached(`style:${style}`, async () => {
         const asset = await deps.client.style(style);
@@ -138,8 +138,8 @@ export function createMapProxyService(deps: MapProxyDeps): MapProxyService {
       });
     },
 
-    async tile(_ctx, z, x, y) {
-      assertOnline();
+    async tile(ctx, z, x, y) {
+      assertOnline(ctx);
       assertMapTile(z, x, y);
       return cached(`tile:${z}/${x}/${y}`, async () => {
         const asset = await deps.client.tile(z, x, y);
@@ -147,8 +147,8 @@ export function createMapProxyService(deps: MapProxyDeps): MapProxyService {
       });
     },
 
-    async glyphs(_ctx, font, range) {
-      assertOnline();
+    async glyphs(ctx, font, range) {
+      assertOnline(ctx);
       assertMapFont(font);
       assertMapGlyphRange(range);
       return cached(`glyph:${font}/${range}`, async () => {
@@ -157,8 +157,8 @@ export function createMapProxyService(deps: MapProxyDeps): MapProxyService {
       });
     },
 
-    async sprite(_ctx, name) {
-      assertOnline();
+    async sprite(ctx, name) {
+      assertOnline(ctx);
       const sprite = assertMapSpriteName(name);
       return cached(`sprite:${sprite}`, async () => {
         const asset = await deps.client.sprite(sprite);

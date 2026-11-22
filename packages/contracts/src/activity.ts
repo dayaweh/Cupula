@@ -100,6 +100,7 @@ export const ACTIVITY_ENTITY_TYPES = [
   'travel_expense',
   'travel_expense_delete',
   'travel_budget',
+  'travel_budget_plan',
   'travel_rate_manual',
   'travel_checklist',
   'travel_checklist_apply',

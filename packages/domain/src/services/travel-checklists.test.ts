@@ -1,7 +1,15 @@
 import path from 'node:path';
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { LIMITS } from '@cupula/contracts';
-import { newId, users } from '@cupula/db';
+import {
+  DEFAULT_TRAVEL_CHECKLISTS,
+  newId,
+  travelChecklistItems,
+  travelChecklists,
+  travelChecklistTemplateItems,
+  users,
+} from '@cupula/db';
 import type { DatabaseHandle } from '@cupula/db';
 import { DiskFileStore } from '@cupula/storage';
 import { Core } from '../core.ts';
@@ -157,6 +165,53 @@ describe('checklists: modelos pessoais', () => {
     ).toEqual([expect.objectContaining({ title: 'Óculos' })]);
   });
 
+  it('desfazer a troca de itens de um modelo devolve os itens antigos', () => {
+    const created = fixture.checklists.createTemplate(fixture.ctx, {
+      name: 'Modelo',
+      items: [{ title: 'A' }, { title: 'B' }],
+    });
+    fixture.checklists.updateTemplate(fixture.ctx, created.id, 1, {
+      name: 'Modelo novo',
+      items: [{ title: 'C' }],
+    });
+
+    undoBySummary('Modelo de checklist alterado');
+
+    const restored = fixture.checklists
+      .templates(fixture.ctx)
+      .items.find((item) => item.id === created.id);
+    expect(restored?.name).toBe('Modelo');
+    expect(restored?.revision).toBe(1);
+    expect(restored?.items.map((item) => item.title)).toEqual(['A', 'B']);
+  });
+
+  it('desfazer a criação do modelo apaga o modelo e os itens', () => {
+    const created = fixture.checklists.createTemplate(fixture.ctx, {
+      name: 'Praia',
+      items: [{ title: 'Protetor solar' }, { title: 'Canga' }],
+    });
+
+    undoBySummary('Modelo de checklist criado');
+
+    expect(
+      fixture.checklists.templates(fixture.ctx).items.some((item) => item.id === created.id),
+    ).toBe(false);
+    const live = fixture.handle.db
+      .select()
+      .from(travelChecklistTemplateItems)
+      .where(eq(travelChecklistTemplateItems.templateId, created.id))
+      .all();
+    expect(live.every((item) => item.deletedAt !== null)).toBe(true);
+  });
+
+  it('a semente preguiçosa usa a fonte única dos modelos padrão', () => {
+    const stranger = syntheticUser('Sem semente');
+    const seeded = fixture.checklists.templates(stranger);
+    expect(seeded.items.map((item) => [item.name, item.items.map((value) => value.title)])).toEqual(
+      DEFAULT_TRAVEL_CHECKLISTS.map((template) => [template.name, [...template.items]]),
+    );
+  });
+
   it('isola os modelos por dono', () => {
     const stranger = syntheticUser('Estranho');
     const mine = fixture.checklists.templates(fixture.ctx).items[0];
@@ -227,12 +282,13 @@ describe('checklists: da viagem', () => {
     const item = mala?.items[0];
     expect(mala?.checkedCount).toBe(0);
 
-    const marked = fixture.checklists.setChecked(
+    const marked = fixture.checklists.updateItem(
       fixture.ctx,
       tripId,
       mala?.id ?? '',
       item?.id ?? '',
-      true,
+      item?.revision ?? 1,
+      { checked: true },
     );
     expect(marked.checked).toBe(true);
     expect(marked.revision).toBe(2);
@@ -291,6 +347,57 @@ describe('checklists: da viagem', () => {
     ).toThrow(ConflictError);
   });
 
+  it('checklist e itens criados por editor nascem com o dono dos dados da viagem', () => {
+    const cupolaId = fixture.cupolas.create(fixture.ctx, { name: 'Casa' }).id;
+    const editor = syntheticUser('Editor');
+    fixture.cupolas.addMember(fixture.ctx, cupolaId, editor.userId, 'editor');
+    const shared = fixture.trips.create(fixture.ctx, {
+      name: 'Da casa',
+      cupolaId,
+      startDay: '2027-03-03',
+      endDay: '2027-03-09',
+    });
+
+    const created = fixture.checklists.create(editor, shared.id, { name: 'Do editor' });
+    fixture.checklists.addItem(editor, shared.id, created.id, { title: 'Escova' });
+
+    const rows = fixture.handle.db
+      .select()
+      .from(travelChecklists)
+      .where(eq(travelChecklists.id, created.id))
+      .all();
+    expect(rows[0]?.userId).toBe(fixture.ctx.userId);
+    const items = fixture.handle.db
+      .select()
+      .from(travelChecklistItems)
+      .where(eq(travelChecklistItems.checklistId, created.id))
+      .all();
+    expect(items).toEqual([expect.objectContaining({ userId: fixture.ctx.userId })]);
+  });
+
+  it('apagar a viagem e desfazer devolve a checklist criada pelo editor', () => {
+    const cupolaId = fixture.cupolas.create(fixture.ctx, { name: 'Casa' }).id;
+    const editor = syntheticUser('Editor');
+    fixture.cupolas.addMember(fixture.ctx, cupolaId, editor.userId, 'editor');
+    const shared = fixture.trips.create(fixture.ctx, {
+      name: 'Da casa',
+      cupolaId,
+      startDay: '2027-03-03',
+      endDay: '2027-03-09',
+    });
+    const created = fixture.checklists.create(editor, shared.id, { name: 'Do editor' });
+    fixture.checklists.addItem(editor, shared.id, created.id, { title: 'Escova' });
+
+    fixture.trips.remove(fixture.ctx, shared.id);
+    undoBySummary('Viagem excluída');
+
+    const restored = fixture.checklists
+      .list(fixture.ctx, shared.id)
+      .items.find((item) => item.id === created.id);
+    expect(restored).toMatchObject({ name: 'Do editor' });
+    expect(restored?.items.map((item) => item.title)).toEqual(['Escova']);
+  });
+
   it('respeita o teto de checklists e o papel da cúpula', () => {
     const tripId = trip();
     for (let index = 2; index < LIMITS.travelChecklistsPerTrip; index += 1) {
@@ -318,12 +425,13 @@ describe('checklists: da viagem', () => {
     );
     const sharedChecklist = fixture.checklists.list(fixture.ctx, shared).items[0];
     expect(() =>
-      fixture.checklists.setChecked(
+      fixture.checklists.updateItem(
         viewer,
         shared,
         sharedChecklist?.id ?? '',
         sharedChecklist?.items[0]?.id ?? '',
-        true,
+        sharedChecklist?.items[0]?.revision ?? 1,
+        { checked: true },
       ),
     ).toThrow(ForbiddenError);
     expect(() => fixture.checklists.list(syntheticUser('Estranho'), shared)).toThrow(NotFoundError);

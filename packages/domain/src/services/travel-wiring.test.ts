@@ -3,7 +3,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { crc32, deflateSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ACTIVITY_ENTITY_TYPES } from '@cupula/contracts';
-import { dumpTable } from '@cupula/db';
+import { dumpTable, newId, users } from '@cupula/db';
 import type { DatabaseHandle } from '@cupula/db';
 import { DiskFileStore } from '@cupula/storage';
 import { DEFAULT_TIME_ZONE, formatDay } from '../calendar-time.ts';
@@ -284,6 +284,29 @@ describe('fiação dos serviços de Viagens', () => {
     const found = await services.travelGeocoding.search(env.ctx, 'Sintra');
     expect(found.items.map((item) => item.name)).toEqual(['Sintra', 'Lisboa']);
     expect(places.callCount()).toBe(1);
+  });
+
+  it('o interruptor online vale para quem pede, não para o primeiro usuário', async () => {
+    const { services, env, handle, maps, places } = current();
+    const memberId = newId();
+    const now = env.clock.now();
+    handle.db
+      .insert(users)
+      .values({ id: memberId, displayName: 'Membro', createdAt: now, updatedAt: now })
+      .run();
+    const memberCtx = env.vault.ctx({ userId: memberId }, 'req-membro');
+
+    services.settings.patch(env.ctx, { online: { enabled: false } });
+
+    await expect(services.travelGeocoding.search(env.ctx, 'Sintra')).rejects.toBeInstanceOf(
+      InvalidStateError,
+    );
+    await expect(services.mapProxy.style(env.ctx)).rejects.toBeInstanceOf(InvalidStateError);
+    const found = await services.travelGeocoding.search(memberCtx, 'Sintra');
+    expect(found.items.map((item) => item.name)).toEqual(['Sintra', 'Lisboa']);
+    await expect(services.mapProxy.style(memberCtx)).resolves.toBeDefined();
+    expect(places.callCount()).toBe(1);
+    expect(maps.callCount()).toBe(1);
   });
 
   it('sem injeção, os clientes de produção usam o fetch global', async () => {

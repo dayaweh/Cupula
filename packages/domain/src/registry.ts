@@ -208,16 +208,17 @@ export class EntityRegistry {
   snapshot(
     db: CupulaDatabase,
     definition: EntityDefinition,
-    userId: string,
+    _userId: string,
     id: string,
   ): JsonObject | null {
+    const row = this.rawRow(db, definition, id);
+    return row === null ? null : redactActivityRow(definition, row);
+  }
+
+  rawRow(db: CupulaDatabase, definition: EntityDefinition, id: string): JsonObject | null {
     const { table } = definition;
-    const row = db
-      .select()
-      .from(table)
-      .where(and(eq(table.id, id), eq(table.userId, userId)))
-      .get();
-    return row === undefined ? null : redactActivityRow(definition, toJsonObject(row));
+    const row = db.select().from(table).where(eq(table.id, id)).get();
+    return row === undefined ? null : toJsonObject(row);
   }
 
   liveRows(db: CupulaDatabase, definition: EntityDefinition, userId: string): JsonObject[] {
@@ -235,8 +236,13 @@ export class EntityRegistry {
     if (!definition.linkable) {
       throw new ValidationError('Este tipo de entidade não aceita vínculos.');
     }
-    const row = this.snapshot(db, definition, userId, id);
-    if (row === null || row.deletedAt !== null) {
+    const { table } = definition;
+    const row = db
+      .select({ id: table.id, deletedAt: table.deletedAt })
+      .from(table)
+      .where(and(eq(table.id, id), eq(table.userId, userId)))
+      .get();
+    if (row === undefined || row.deletedAt !== null) {
       throw new NotFoundError('O registro referenciado não existe.');
     }
   }
@@ -244,21 +250,21 @@ export class EntityRegistry {
   setDeleted(
     db: CupulaDatabase,
     definition: EntityDefinition,
-    userId: string,
+    _userId: string,
     id: string,
     deletedAt: number | null,
     now: number,
   ): void {
     const { table } = definition;
     db.run(
-      sql`update ${table} set ${sql.identifier(table.deletedAt.name)} = ${deletedAt}, ${sql.identifier(table.updatedAt.name)} = ${now} where ${eq(table.id, id)} and ${eq(table.userId, userId)}`,
+      sql`update ${table} set ${sql.identifier(table.deletedAt.name)} = ${deletedAt}, ${sql.identifier(table.updatedAt.name)} = ${now} where ${eq(table.id, id)}`,
     );
   }
 
   applySnapshot(
     db: CupulaDatabase,
     definition: EntityDefinition,
-    userId: string,
+    _userId: string,
     id: string,
     snapshot: JsonObject,
     now: number,
@@ -276,8 +282,6 @@ export class EntityRegistry {
     if (assignments.length === 0) {
       return;
     }
-    db.run(
-      sql`update ${table} set ${sql.join(assignments, sql`, `)} where ${eq(table.id, id)} and ${eq(table.userId, userId)}`,
-    );
+    db.run(sql`update ${table} set ${sql.join(assignments, sql`, `)} where ${eq(table.id, id)}`);
   }
 }
