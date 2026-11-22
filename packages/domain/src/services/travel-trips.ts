@@ -10,6 +10,7 @@ import {
 import type {
   EditorBlock,
   EditorDoc,
+  PersonRef,
   TravelBudgetGoal,
   TravelBudgetSummary,
   TravelChecklist,
@@ -40,6 +41,7 @@ import {
   newId,
   pageContents,
   pages,
+  people,
   softDelete,
   taggings,
   tags,
@@ -1093,6 +1095,27 @@ export function createTravelTripsService(core: Core): TravelTripsService {
     };
   }
 
+  function companionsOf(ctx: Ctx, tripId: string): PersonRef[] {
+    return db
+      .select({
+        id: people.id,
+        name: people.name,
+        nickname: people.nickname,
+        photoFileId: people.photoFileId,
+      })
+      .from(travelCompanions)
+      .innerJoin(people, and(eq(people.id, travelCompanions.personId), isNull(people.deletedAt)))
+      .where(
+        and(
+          eq(travelCompanions.userId, ctx.userId),
+          eq(travelCompanions.tripId, tripId),
+          isNull(travelCompanions.deletedAt),
+        ),
+      )
+      .orderBy(asc(travelCompanions.createdAt), asc(travelCompanions.id))
+      .all();
+  }
+
   function detailOf(ctx: Ctx, row: TravelTripRow): TravelTripDetail {
     const today = todayOf(ctx);
     const bag = bagFor(row);
@@ -1111,6 +1134,7 @@ export function createTravelTripsService(core: Core): TravelTripsService {
       budget: budgetOf(row, today),
       checklists: liveChecklists(row.id),
       nextReservation: nextReservationOf(row.id, rates, today, ctx.now()),
+      companions: companionsOf(ctx, row.id),
       wishPlace: wishPlace === undefined || wishPlace === null ? null : toPlaceRow(wishPlace),
     };
   }
@@ -1353,12 +1377,7 @@ export function createTravelTripsService(core: Core): TravelTripsService {
     const existing = db
       .select({ id: travelChecklistTemplates.id })
       .from(travelChecklistTemplates)
-      .where(
-        and(
-          eq(travelChecklistTemplates.userId, userId),
-          isNull(travelChecklistTemplates.deletedAt),
-        ),
-      )
+      .where(eq(travelChecklistTemplates.userId, userId))
       .limit(1)
       .get();
     if (existing !== undefined) {

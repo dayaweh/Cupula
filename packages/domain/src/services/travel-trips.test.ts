@@ -33,8 +33,14 @@ import { createLifeAreasService } from './life-areas.ts';
 import type { LifeAreasService } from './life-areas.ts';
 import { createPagesService } from './pages.ts';
 import type { PagesService } from './pages.ts';
+import { createPeopleService } from './people.ts';
+import type { PeopleService } from './people.ts';
 import { createTagsService } from './tags.ts';
 import type { TagsService } from './tags.ts';
+import { createTravelChecklistsService } from './travel-checklists.ts';
+import type { TravelChecklistsService } from './travel-checklists.ts';
+import { createTravelCompanionsService } from './travel-companions.ts';
+import type { TravelCompanionsService } from './travel-companions.ts';
 import { createTravelTripsService } from './travel-trips.ts';
 import type { TravelTripsService } from './travel-trips.ts';
 import { fileHasLiveReference } from './file-refs.ts';
@@ -52,6 +58,9 @@ interface Fixture {
   readonly tags: TagsService;
   readonly activity: ActivityService;
   readonly goals: GoalsService;
+  readonly people: PeopleService;
+  readonly companions: TravelCompanionsService;
+  readonly checklists: TravelChecklistsService;
 }
 
 let fixture: Fixture;
@@ -82,6 +91,9 @@ async function openFixture(): Promise<Fixture> {
     tags: createTagsService(core),
     activity: createActivityService(core),
     goals: createGoalsService(core),
+    people: createPeopleService(core),
+    companions: createTravelCompanionsService(core),
+    checklists: createTravelChecklistsService(core),
   };
 }
 
@@ -791,5 +803,50 @@ describe('viagem: exclusão com desfazer', () => {
       expensesCents: 27_540,
     });
     expect(fileHasLiveReference(fixture.handle.db, fileId)).toBe(true);
+  });
+});
+
+describe('viagem: companheiros no detalhe e semente dos modelos', () => {
+  it('o detalhe traz só os companheiros de quem lê', () => {
+    const cupolaId = fixture.cupolas.create(fixture.ctx, { name: 'Casa' }).id;
+    const member = syntheticUser('Membro da Casa');
+    fixture.cupolas.addMember(fixture.ctx, cupolaId, member.userId, 'viewer');
+    const created = fixture.trips.create(fixture.ctx, {
+      name: 'Casa na praia',
+      cupolaId,
+      startDay: '2027-03-03',
+      endDay: '2027-03-09',
+    });
+    const helena = fixture.people.create(fixture.ctx, { name: 'Helena' });
+    const paulo = fixture.people.create(member, { name: 'Paulo' });
+    fixture.companions.add(fixture.ctx, created.id, helena.id);
+    fixture.companions.add(member, created.id, paulo.id);
+
+    expect(fixture.trips.get(fixture.ctx, created.id).companions).toEqual([
+      { id: helena.id, name: 'Helena', nickname: null, photoFileId: null },
+    ]);
+    expect(fixture.trips.get(member, created.id).companions).toEqual([
+      { id: paulo.id, name: 'Paulo', nickname: null, photoFileId: null },
+    ]);
+  });
+
+  it('a viagem sem companheiro traz a lista vazia', () => {
+    const created = fixture.trips.create(fixture.ctx, { name: 'Sozinha' });
+
+    expect(created.companions).toEqual([]);
+  });
+
+  it('criar viagem não ressuscita modelo de checklist apagado', () => {
+    const templates = fixture.checklists.templates(fixture.ctx).items;
+    expect(templates.map((item) => item.name)).toEqual(['Mala', 'Antes de sair']);
+    for (const template of templates) {
+      fixture.checklists.removeTemplate(fixture.ctx, template.id);
+    }
+    expect(fixture.checklists.templates(fixture.ctx).items).toEqual([]);
+
+    const created = fixture.trips.create(fixture.ctx, { name: 'Sem modelos' });
+
+    expect(created.checklists).toEqual([]);
+    expect(fixture.checklists.templates(fixture.ctx).items).toEqual([]);
   });
 });
