@@ -322,6 +322,7 @@ describe('saveContent: menções de pessoa', () => {
     );
     expect(error).toBeInstanceOf(ValidationError);
     expect(error.code).toBe('validation_error');
+    expect(error.message).toBe('Nota de cúpula não aceita menção de pessoa.');
     expect(pages.get(ctx, page.id).revision).toBe(1);
     expect(JSON.stringify(pages.get(ctx, page.id).doc)).not.toContain('personMention');
     expect(links.list(ctx, { entityType: 'person', entityId: personId, limit: 100 }).items).toEqual(

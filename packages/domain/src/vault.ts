@@ -19,6 +19,7 @@ import {
   GOAL_SOURCES,
   HABIT_FREQUENCIES,
   HABIT_KINDS,
+  isRealMonthDay,
   isSafePersonUrl,
   LIMITS,
   MIN_START_DAY,
@@ -840,12 +841,7 @@ function validateGoalFinanceAccountsRow(row: TableRow, table: string): void {
   importId(row, 'account_id', table);
 }
 
-const IMPORT_PHONE_KEY_PATTERN = /^\d{8,20}$/;
-
-function isRealMonthDay(month: number, day: number): boolean {
-  const date = new Date(Date.UTC(2024, month - 1, day));
-  return date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
-}
+const IMPORT_PHONE_KEY_PATTERN = /^\d+$/;
 
 function validatePeopleRow(row: TableRow, table: string): void {
   importBaseColumns(row, table);
@@ -945,8 +941,12 @@ function validatePersonPhonesRow(row: TableRow, table: string): void {
   importId(row, 'person_id', table);
   importString(row, 'label', LIMITS.personContactLabel, table);
   importString(row, 'number', LIMITS.personPhone, table);
-  const numberKey = importString(row, 'number_key', 20, table);
-  if (!IMPORT_PHONE_KEY_PATTERN.test(numberKey)) {
+  const numberKey = importString(row, 'number_key', LIMITS.personPhoneDigitsMax, table);
+  if (
+    !IMPORT_PHONE_KEY_PATTERN.test(numberKey) ||
+    numberKey.length < LIMITS.personPhoneDigitsMin ||
+    numberKey.length > LIMITS.personPhoneDigitsMax
+  ) {
     invalidImportRow(table);
   }
   importInt(row, 'revision', table, 1, Number.MAX_SAFE_INTEGER);

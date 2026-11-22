@@ -1,4 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import {
+  emailKey as storedEmailKey,
+  personNameKey,
+  phoneDigits as storedPhoneDigits,
+} from '@cupula/db';
 import type { DuplicateCard, DuplicatePerson } from './duplicates.ts';
 import { classifyDuplicate, emailKey, nameKey, phoneDigits } from './duplicates.ts';
 
@@ -23,6 +28,18 @@ function card(patch: Partial<DuplicateCard> = {}): DuplicateCard {
 }
 
 describe('duplicados: chaves normalizadas', () => {
+  it('usa a mesma chave que o banco grava', () => {
+    for (const value of ['Família', 'HELENA Prado', ' ação ']) {
+      expect(nameKey(value)).toBe(personNameKey(value));
+    }
+    for (const value of ['  Helena@Example.COM ', 'josé@exemplo.com']) {
+      expect(emailKey(value)).toBe(storedEmailKey(value));
+    }
+    for (const value of ['+55 (11) 98765-4321', 'sem número']) {
+      expect(phoneDigits(value)).toBe(storedPhoneDigits(value));
+    }
+  });
+
   it('e-mail é aparado, normalizado e em minúsculas', () => {
     expect(emailKey('  Helena@Example.COM ')).toBe('helena@example.com');
   });

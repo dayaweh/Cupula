@@ -71,7 +71,7 @@ const FILE_MISSING_MESSAGE = 'Arquivo do anexo não encontrado.';
 const TOO_MANY_ATTACHMENTS_MESSAGE = `A nota aceita no máximo ${MAX_ATTACHMENTS_PER_PAGE} anexos.`;
 const CONTENT_CORRUPT_MESSAGE = 'O conteúdo da nota está corrompido.';
 const INVALID_DOC_MESSAGE = 'Documento da nota inválido.';
-const CUPOLA_MENTION_MESSAGE = 'Nota de projeto não aceita menção de pessoa.';
+const CUPOLA_MENTION_MESSAGE = 'Nota de cúpula não aceita menção de pessoa.';
 
 export const CONTENT_ACTIVITY_WINDOW_MS = 10 * 60_000;
 export const AUTO_VERSION_MIN_TEXT_CHARS = 200;

@@ -1,5 +1,15 @@
+import {
+  isRealDayInYear,
+  isRealMonthDay,
+  LIMITS,
+  PEOPLE_IMPORT_CARDS,
+  PEOPLE_IMPORT_MAX_LINE_LENGTH,
+  PEOPLE_IMPORT_PROPERTIES_PER_CARD,
+  PERSON_PHOTO_MAX_BYTES,
+} from '@cupula/contracts';
+import { phoneDigits } from '@cupula/db';
 import { ValidationError } from '../../errors.ts';
-import { imageDimensions } from '../../services/file-type.ts';
+import { hasActiveMarkup, imageDimensions, rasterMimeFromMagic } from '../../services/file-type.ts';
 import type { PersonBirthday } from '../dates.ts';
 
 export type VCardFileErrorReason =
@@ -97,23 +107,23 @@ export interface VCardParseResult {
 }
 
 export const VCARD_LIMITS: Required<VCardLimits> = {
-  maxCards: 2_000,
-  maxProperties: 200,
-  maxLineLength: 10_000,
-  maxPhotoBytes: 5 * 1024 * 1024,
-  maxPhotoSide: 512,
-  maxName: 120,
-  maxEmail: 254,
-  maxPhone: 40,
-  maxUrl: 2_048,
-  maxNickname: 60,
-  maxCompany: 120,
-  maxRole: 120,
+  maxCards: PEOPLE_IMPORT_CARDS,
+  maxProperties: PEOPLE_IMPORT_PROPERTIES_PER_CARD,
+  maxLineLength: PEOPLE_IMPORT_MAX_LINE_LENGTH,
+  maxPhotoBytes: PERSON_PHOTO_MAX_BYTES,
+  maxPhotoSide: LIMITS.peoplePhotoSide,
+  maxName: LIMITS.peopleName,
+  maxEmail: LIMITS.personEmail,
+  maxPhone: LIMITS.personPhone,
+  maxUrl: LIMITS.personUrl,
+  maxNickname: LIMITS.peopleNickname,
+  maxCompany: LIMITS.peopleCompany,
+  maxRole: LIMITS.peopleRole,
 };
 
-const EMAIL_MAX_EMAILS = 10;
-const EMAIL_MAX_PHONES = 10;
-const EMAIL_MAX_LINKS = 20;
+const EMAIL_MAX_EMAILS = LIMITS.personEmails;
+const EMAIL_MAX_PHONES = LIMITS.personPhones;
+const EMAIL_MAX_LINKS = LIMITS.personLinks;
 const MAX_TYPE_VALUES = 10;
 const MAX_TYPE_LENGTH = 40;
 
@@ -374,37 +384,9 @@ function singleLine(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
 }
 
-const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const DATA_URI = /^data:([^;,]+)((?:;[^,]*)*),(.*)$/is;
 const BASE64_PAYLOAD = /^[A-Za-z0-9+/]*={0,2}$/;
 const IMAGE_MEDIA_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
-const ACTIVE_MARKUP =
-  /<(?:!doctype\s+html|html|head|body|script|iframe|object|embed|style|img|form|meta|link|base|svg)[\s>/]/i;
-const SNIFF_BYTES = 64 * 1024;
-
-function hasActiveMarkup(bytes: Buffer): boolean {
-  return ACTIVE_MARKUP.test(bytes.subarray(0, SNIFF_BYTES).toString('latin1'));
-}
-
-function sniffPhotoMime(bytes: Buffer): string | null {
-  if (
-    bytes.length >= PNG_SIGNATURE.length &&
-    bytes.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE)
-  ) {
-    return 'image/png';
-  }
-  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
-    return 'image/jpeg';
-  }
-  if (
-    bytes.length >= 12 &&
-    bytes.toString('latin1', 0, 4) === 'RIFF' &&
-    bytes.toString('latin1', 8, 12) === 'WEBP'
-  ) {
-    return 'image/webp';
-  }
-  return null;
-}
 
 function decodeBase64(payload: string): Buffer | null {
   const compact = payload.replace(/\s+/g, '');
@@ -476,7 +458,7 @@ function applyPhoto(state: CardState, property: RawProperty, limits: Required<VC
     return;
   }
 
-  const mime = sniffPhotoMime(bytes);
+  const mime = rasterMimeFromMagic(bytes);
   const dimensions = mime === null ? null : imageDimensions(mime, bytes);
   if (mime === null || dimensions === null) {
     state.photoState = 'ignored';
@@ -547,21 +529,17 @@ function parseEmail(
   return { label: typeLabel(property, 'Pessoal'), address };
 }
 
-function digitsOf(number: string): string {
-  return number.replace(/\D/g, '');
-}
-
 function parsePhone(
   property: RawProperty,
   decoded: DecodedValue,
   limits: Required<VCardLimits>,
 ): VCardPhone | null {
   const trimmed = decoded.text.trim().replace(/^tel:/i, '').trim();
-  const digits = digitsOf(trimmed);
+  const digits = phoneDigits(trimmed);
   if (trimmed.length === 0 || trimmed.length > limits.maxPhone) {
     return null;
   }
-  if (digits.length < 8 || digits.length > 20) {
+  if (digits.length < LIMITS.personPhoneDigitsMin || digits.length > LIMITS.personPhoneDigitsMax) {
     return null;
   }
   return { label: typeLabel(property, 'Pessoal'), number: trimmed };
@@ -597,23 +575,17 @@ function parseLink(
   };
 }
 
-function isLeapYear(year: number): boolean {
-  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
-}
-
 function validDate(month: number, day: number, year: number | null): boolean {
-  if (!Number.isInteger(month) || month < 1 || month > 12) {
+  if (!isRealMonthDay(month, day)) {
     return false;
   }
-  if (!Number.isInteger(day) || day < 1 || day > 31) {
+  if (year === null) {
+    return true;
+  }
+  if (year < LIMITS.peopleBirthYearMin || year > LIMITS.peopleBirthYearMax) {
     return false;
   }
-  if (year !== null && (!Number.isInteger(year) || year < 1800 || year > 2100)) {
-    return false;
-  }
-  const leap = year === null ? true : isLeapYear(year);
-  const limits = [0, 31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-  return day <= (limits[month] ?? 0);
+  return isRealDayInYear(year, month, day);
 }
 
 function parseDateValue(text: string): PersonBirthday | null {
@@ -801,7 +773,7 @@ function finishCard(state: CardState, limits: Required<VCardLimits>): VCardCard 
   const name = singleLine(state.fn ?? state.n ?? '');
   if (name.length === 0) {
     state.errors.add('no_name');
-  } else if (Array.from(name).length > limits.maxName) {
+  } else if (name.length > limits.maxName) {
     state.errors.add('invalid_name');
   }
   const error = ERROR_ORDER.find((candidate) => state.errors.has(candidate)) ?? null;

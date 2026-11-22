@@ -829,6 +829,51 @@ describe('fase 7: pessoas no evento', () => {
     expect(liveEventPeople(created.id)).toEqual([]);
   });
 
+  it('editar esta e as seguintes leva as pessoas para a série nova (2.8)', () => {
+    const helena = seedPerson('Helena Prado');
+    const tomas = seedPerson('Tomás');
+    const startAt = at('2026-11-16', '09:00');
+    const created = service.create(ctx, {
+      ...timed(startAt, at('2026-11-16', '10:00')),
+      rrule: 'FREQ=WEEKLY;COUNT=4',
+      personIds: [helena],
+    });
+
+    const result = service.update(ctx, created.id, {
+      baseRevision: 1,
+      scope: 'following',
+      occurrence: at('2026-11-23', '09:00'),
+      personIds: [tomas],
+    });
+
+    expect(result.eventId).not.toBe(created.id);
+    expect(service.get(ctx, result.eventId).people?.map((person) => person.id)).toEqual([tomas]);
+    expect(service.get(ctx, created.id).people?.map((person) => person.id)).toEqual([helena]);
+    expect(liveEventPeople(created.id)).toEqual([helena]);
+    expect(liveEventPeople(result.eventId)).toEqual([tomas]);
+  });
+
+  it('mover esta e as seguintes mantém as pessoas na série nova (2.8)', () => {
+    const helena = seedPerson('Helena Prado');
+    const startAt = at('2026-11-16', '09:00');
+    const created = service.create(ctx, {
+      ...timed(startAt, at('2026-11-16', '10:00')),
+      rrule: 'FREQ=WEEKLY;COUNT=4',
+      personIds: [helena],
+    });
+
+    const result = service.move(ctx, created.id, {
+      baseRevision: 1,
+      scope: 'following',
+      occurrence: at('2026-11-23', '09:00'),
+      start: at('2026-11-23', '11:00'),
+      end: at('2026-11-23', '12:00'),
+    });
+
+    expect(result.eventId).not.toBe(created.id);
+    expect(service.get(ctx, result.eventId).people?.map((person) => person.id)).toEqual([helena]);
+  });
+
   it('recusa acima de 50 pessoas, pessoa inexistente e pessoa de outro dono com 404 (2.8)', () => {
     const ids = Array.from({ length: LIMITS.eventPeople + 1 }, () => newId());
     const base = timed(at('2026-11-20', '09:00'), at('2026-11-20', '10:00'));

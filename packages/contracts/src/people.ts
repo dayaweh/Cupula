@@ -49,12 +49,12 @@ const contactEveryDaysSchema = z
   .min(LIMITS.personContactEveryDaysMin)
   .max(LIMITS.personContactEveryDaysMax);
 
-function isRealMonthDay(month: number, day: number): boolean {
+export function isRealMonthDay(month: number, day: number): boolean {
   const date = new Date(Date.UTC(2024, month - 1, day));
   return date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
 
-function isRealDayInYear(year: number, month: number, day: number): boolean {
+export function isRealDayInYear(year: number, month: number, day: number): boolean {
   const date = new Date(Date.UTC(year, month - 1, day));
   return date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
@@ -132,8 +132,8 @@ export const personPhoneInputSchema = z.strictObject({
     .refine((value) => PHONE_DISPLAY_PATTERN.test(value), 'Telefone inválido.')
     .refine((value) => {
       const digits = value.replace(/\D/g, '').length;
-      return digits >= 8 && digits <= 20;
-    }, 'Telefone precisa de 8 a 20 dígitos.'),
+      return digits >= LIMITS.personPhoneDigitsMin && digits <= LIMITS.personPhoneDigitsMax;
+    }, `Telefone precisa de ${LIMITS.personPhoneDigitsMin} a ${LIMITS.personPhoneDigitsMax} dígitos.`),
 });
 export type PersonPhoneInput = z.infer<typeof personPhoneInputSchema>;
 
@@ -242,16 +242,9 @@ export type PersonInteractionParams = z.infer<typeof personInteractionParamsSche
 export const personDateParamsSchema = z.strictObject({ id: idSchema, dateId: idSchema });
 export type PersonDateParams = z.infer<typeof personDateParamsSchema>;
 
-function todayUtcDay(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
 const interactionSummarySchema = singleLineText(LIMITS.personInteractionSummary);
 
-const occurredOnSchema = daySchema.refine(
-  (value) => value <= todayUtcDay(),
-  'A data da interação não pode ser futura.',
-);
+const occurredOnSchema = daySchema;
 
 export const personInteractionCreateInputSchema = z.strictObject({
   kind: personInteractionKindSchema,

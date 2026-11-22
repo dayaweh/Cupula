@@ -1,3 +1,6 @@
+import { LIMITS } from '@cupula/contracts';
+import { emailKey, personNameKey, phoneDigits } from '@cupula/db';
+
 export type DuplicateKind = 'none' | 'email' | 'phone' | 'name';
 
 export interface DuplicatePerson {
@@ -23,30 +26,15 @@ export interface DuplicateVerdict {
   readonly source: DuplicateSource | null;
 }
 
-const NON_DIGITS = /\D/g;
-const MIN_PHONE_DIGITS = 8;
-const MAX_PHONE_DIGITS = 20;
+const MIN_PHONE_DIGITS = LIMITS.personPhoneDigitsMin;
+const MAX_PHONE_DIGITS = LIMITS.personPhoneDigitsMax;
 
-export function emailKey(address: string): string {
-  return address.trim().normalize('NFC').toLowerCase();
-}
-
-export function phoneDigits(number: string): string {
-  return number.replace(NON_DIGITS, '');
-}
+export { emailKey, phoneDigits };
+export const nameKey = personNameKey;
 
 function phoneKey(number: string): string | null {
   const digits = phoneDigits(number);
   return digits.length >= MIN_PHONE_DIGITS && digits.length <= MAX_PHONE_DIGITS ? digits : null;
-}
-
-export function nameKey(name: string): string {
-  return name
-    .trim()
-    .normalize('NFKC')
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .toLocaleLowerCase('pt-BR');
 }
 
 interface KeyIndex {

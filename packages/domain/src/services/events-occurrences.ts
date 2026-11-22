@@ -1006,6 +1006,30 @@ export function splitSeriesForUpdate(
     .where(and(eq(events.userId, ctx.userId), eq(events.id, row.id)))
     .run();
   insertSeries(db, ctx.userId, now, newEventId, values, 1, null);
+  const links = db
+    .select({ personId: eventPeople.personId })
+    .from(eventPeople)
+    .where(
+      and(
+        eq(eventPeople.userId, ctx.userId),
+        eq(eventPeople.eventId, row.id),
+        isNull(eventPeople.deletedAt),
+      ),
+    )
+    .all();
+  for (const link of links) {
+    db.insert(eventPeople)
+      .values({
+        id: newId(),
+        userId: ctx.userId,
+        createdAt: now,
+        updatedAt: now,
+        eventId: newEventId,
+        personId: link.personId,
+        revision: 1,
+      })
+      .run();
+  }
   db.update(eventExceptions)
     .set({ eventId: newEventId, ...touch(now) })
     .where(

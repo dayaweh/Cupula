@@ -375,7 +375,7 @@ export function createEventsService(core: Core, google: EventsGoogleOptions = {}
           assertBaseRevision(row, baseRevision);
           const result = splitSeriesForUpdate(db, core, ctx, row, patch, occurrence, newEventId);
           if (personIds !== undefined) {
-            setEventPeople(ctx.userId, id, personIds, ctx.now());
+            setEventPeople(ctx.userId, result.eventId, personIds, ctx.now());
           }
           reminders.clearPendingForItem(ctx, 'event', id);
           reminders.clearPendingForItem(ctx, 'event', newEventId);
@@ -671,10 +671,34 @@ export function createEventsService(core: Core, google: EventsGoogleOptions = {}
               origin: 'local',
             })
             .run();
+          const links = db
+            .select({ personId: eventPeople.personId })
+            .from(eventPeople)
+            .where(
+              and(
+                eq(eventPeople.userId, ctx.userId),
+                eq(eventPeople.eventId, id),
+                isNull(eventPeople.deletedAt),
+              ),
+            )
+            .all();
+          for (const link of links) {
+            db.insert(eventPeople)
+              .values({
+                id: newId(),
+                userId: ctx.userId,
+                createdAt: now,
+                updatedAt: now,
+                eventId: newEventId,
+                personId: link.personId,
+                revision: 1,
+              })
+              .run();
+          }
           enqueueWrite(ctx, newEventId, null);
           return {
             ...toEventDetail(findEventRow(db, ctx.userId, newEventId), []),
-            people: [],
+            people: peopleOf(ctx.userId, newEventId),
           };
         },
       );

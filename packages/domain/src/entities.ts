@@ -889,6 +889,7 @@ export const PERSON_DELETE_TYPE = 'person_delete';
 export const PERSON_PHOTO_TYPE = 'person_photo';
 export const CIRCLE_DELETE_TYPE = 'circle_delete';
 export const PERSON_IMPORT_BATCH_TYPE = 'person_import_batch';
+export const PERSON_IMPORT_UNDO_TYPE = 'person_import_undo';
 export const TAGGING_TYPE = 'tagging';
 
 interface PersonState {
@@ -1313,6 +1314,11 @@ export const personImportBatchUndo: UndoHandler = {
   },
 };
 
+export const personImportUndo: UndoHandler = {
+  ...personImportBatchUndo,
+  type: PERSON_IMPORT_UNDO_TYPE,
+};
+
 function taggingSnapshot(db: CupulaDatabase, entityId: string): JsonObject | null {
   const row = db
     .select({ entityType: taggings.entityType })
@@ -1627,7 +1633,8 @@ export function assertUndoDestination(
       assertPersonDestination(db, userId, readPersonState(snapshot, message), message);
       return;
     }
-    case PERSON_IMPORT_BATCH_TYPE: {
+    case PERSON_IMPORT_BATCH_TYPE:
+    case PERSON_IMPORT_UNDO_TYPE: {
       const message = 'Retrato da importação de contatos inválido.';
       const state = readImportBatchState(snapshot);
       if (requiredString(state.batch.userId, message) !== userId) {
@@ -1785,6 +1792,7 @@ export function createRegistry(): EntityRegistry {
   registry.registerUndoHandler(lifeAreaOrderUndo);
   registry.registerUndoHandler(personDeleteUndo);
   registry.registerUndoHandler(personImportBatchUndo);
+  registry.registerUndoHandler(personImportUndo);
   registry.registerUndoHandler(personPhotoUndo);
   registry.registerUndoHandler(circleDeleteUndo);
   registry.registerUndoHandler(taggingUndo);

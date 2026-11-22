@@ -160,6 +160,12 @@ describe('vCard: nome', () => {
     expect(parseVCard(text).cards[0]?.error).toBe('invalid_name');
   });
 
+  it('conta o nome em unidades UTF-16, como a API da pessoa', () => {
+    const text = card([`FN:${'😀'.repeat(61)}`]);
+    expect(parseVCard(text).cards[0]?.error).toBe('invalid_name');
+    expect(parseVCard(card(['FN:' + '😀'.repeat(60)])).cards[0]?.error).toBeNull();
+  });
+
   it('marca valor com caractere de controle literal', () => {
     const text = card(['FN:Helena\u0001Prado']);
     expect(parseVCard(text).cards[0]?.error).toBe('invalid_value');

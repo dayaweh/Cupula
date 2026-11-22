@@ -1,3 +1,4 @@
+import { PEOPLE_EXPORT_PEOPLE, PEOPLE_EXPORT_PHOTO_BYTES } from '@cupula/contracts';
 import { ConflictError } from '../../errors.ts';
 import type { PersonBirthday } from '../dates.ts';
 
@@ -40,8 +41,8 @@ export interface VCardWriteOptions {
   readonly maxTotalPhotoBytes?: number;
 }
 
-const MAX_PEOPLE = 1_000;
-const MAX_TOTAL_PHOTO_BYTES = 50 * 1024 * 1024;
+const MAX_PEOPLE = PEOPLE_EXPORT_PEOPLE;
+const MAX_TOTAL_PHOTO_BYTES = PEOPLE_EXPORT_PHOTO_BYTES;
 const MAX_LINE_OCTETS = 75;
 const BIDI_MARKS = /[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
 const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;

@@ -19,8 +19,30 @@ function isTextualMime(mime: string): boolean {
   return mime.startsWith('text/') || mime.endsWith('+xml') || mime === 'application/xml';
 }
 
-function hasActiveMarkup(bytes: Buffer): boolean {
+export function hasActiveMarkup(bytes: Buffer): boolean {
   return ACTIVE_MARKUP.test(bytes.subarray(0, SNIFF_CHARS).toString('latin1'));
+}
+
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+export function rasterMimeFromMagic(bytes: Buffer): string | null {
+  if (
+    bytes.length >= PNG_SIGNATURE.length &&
+    bytes.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE)
+  ) {
+    return 'image/png';
+  }
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return 'image/jpeg';
+  }
+  if (
+    bytes.length >= 12 &&
+    bytes.toString('latin1', 0, 4) === 'RIFF' &&
+    bytes.toString('latin1', 8, 12) === 'WEBP'
+  ) {
+    return 'image/webp';
+  }
+  return null;
 }
 
 function sniffMarkup(text: string): string | null {

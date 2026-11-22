@@ -1,3 +1,4 @@
+import { LIMITS } from '@cupula/contracts';
 import { addDays, daysBetween, parseDay } from '../calendar-time.ts';
 import { ValidationError } from '../errors.ts';
 
@@ -15,8 +16,8 @@ export interface CadenceState {
   readonly isDue: boolean;
 }
 
-const MIN_EVERY_DAYS = 1;
-const MAX_EVERY_DAYS = 3_650;
+const MIN_EVERY_DAYS = LIMITS.personContactEveryDaysMin;
+const MAX_EVERY_DAYS = LIMITS.personContactEveryDaysMax;
 
 const IDLE: CadenceState = {
   anchorDay: null,

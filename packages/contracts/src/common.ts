@@ -128,6 +128,8 @@ export const LIMITS = Object.freeze({
   personEmails: 10,
   personPhones: 10,
   personLinks: 20,
+  personPhoneDigitsMin: 8,
+  personPhoneDigitsMax: 20,
   personDates: 50,
   personInteractions: 1_000,
   personMentionsPerPage: 500,

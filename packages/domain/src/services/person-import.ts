@@ -19,14 +19,17 @@ import type {
 import { decryptBlob, encryptBlob } from '@cupula/crypto';
 import {
   circles,
+  eventPeople,
   files,
   lifeAreas,
+  links,
   newId,
   people,
   personCircles,
   personDates,
   personEmails,
   personImportBatches,
+  personInteractions,
   personLinks,
   personNameKey,
   personPhones,
@@ -34,11 +37,12 @@ import {
   softDelete,
   taggings,
   tags,
+  taskPeople,
 } from '@cupula/db';
 import type { CupulaDatabase, PersonImportBatch as PersonImportBatchRow } from '@cupula/db';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
-import { PERSON_IMPORT_BATCH_TYPE, personImportBatchSnapshot } from '../entities.ts';
+import { PERSON_IMPORT_UNDO_TYPE, personImportBatchSnapshot } from '../entities.ts';
 import {
   ConflictError,
   InvalidStateError,
@@ -212,8 +216,7 @@ function previewName(card: VCardCard): string | null {
   if (card.name.length === 0) {
     return null;
   }
-  const chars = Array.from(card.name);
-  return chars.length > LIMITS.peopleName ? chars.slice(0, LIMITS.peopleName).join('') : card.name;
+  return card.name.length > LIMITS.peopleName ? card.name.slice(0, LIMITS.peopleName) : card.name;
 }
 
 interface PreviewRowsInput {
@@ -694,7 +697,7 @@ export function createPersonImportService(core: Core): PersonImportService {
         ctx,
         {
           action: 'delete',
-          entityType: PERSON_IMPORT_BATCH_TYPE,
+          entityType: PERSON_IMPORT_UNDO_TYPE,
           entityId: id,
           summary: 'Importação desfeita',
           snapshot: () => personImportBatchSnapshot(db, ctx.userId, id),
@@ -708,8 +711,35 @@ export function createPersonImportService(core: Core): PersonImportService {
                 .where(and(scoped(table, ctx.userId), inArray(table.personId, personIds)))
                 .run();
             }
-            db.update(people)
+            for (const table of [personInteractions, personCircles, eventPeople, taskPeople]) {
+              db.update(table)
+                .set(softDelete(now))
+                .where(and(scoped(table, ctx.userId), inArray(table.personId, personIds)))
+                .run();
+            }
+            db.update(taggings)
               .set(softDelete(now))
+              .where(
+                and(
+                  scoped(taggings, ctx.userId),
+                  eq(taggings.entityType, 'person'),
+                  inArray(taggings.entityId, personIds),
+                ),
+              )
+              .run();
+            db.update(links)
+              .set(softDelete(now))
+              .where(
+                and(
+                  scoped(links, ctx.userId),
+                  eq(links.targetType, 'person'),
+                  eq(links.relation, 'mentions'),
+                  inArray(links.targetId, personIds),
+                ),
+              )
+              .run();
+            db.update(people)
+              .set({ pageId: null, photoFileId: null, ...softDelete(now) })
               .where(and(scoped(people, ctx.userId), inArray(people.id, personIds)))
               .run();
           }

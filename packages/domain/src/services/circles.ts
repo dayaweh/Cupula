@@ -9,6 +9,7 @@ import type {
 } from '@cupula/contracts';
 import {
   circles,
+  insertDefaultCircles,
   newId,
   people,
   personCircles,
@@ -29,15 +30,7 @@ export const CIRCLE_ORDER_TYPE = 'circle_order';
 const DUPLICATE_MESSAGE = 'Já existe um círculo com esse nome.';
 const NAME_MESSAGE = 'Nome do círculo inválido.';
 
-export const DEFAULT_CIRCLES: readonly {
-  readonly name: string;
-  readonly palette: CirclePalette;
-}[] = [
-  { name: 'Família', palette: 'magenta' },
-  { name: 'Amigos', palette: 'teal' },
-  { name: 'Trabalho', palette: 'blue' },
-  { name: 'Conhecidos', palette: 'amber' },
-];
+export { insertDefaultCircles } from '@cupula/db';
 
 export interface CirclesService {
   list(ctx: Ctx): CircleList;
@@ -98,28 +91,6 @@ export const circleOrderUndo = {
     applyOrder(db, userId, readIds(snapshot), now);
   },
 };
-
-export function insertDefaultCircles(db: CupulaDatabase, userId: string, now: number): void {
-  const existing = db.select({ id: circles.id }).from(circles).where(scoped(circles, userId)).get();
-  if (existing !== undefined) {
-    return;
-  }
-  DEFAULT_CIRCLES.forEach((circle, position) => {
-    db.insert(circles)
-      .values({
-        id: newId(),
-        userId,
-        createdAt: now,
-        updatedAt: now,
-        name: circle.name,
-        nameKey: personNameKey(circle.name),
-        palette: circle.palette,
-        position,
-        revision: 1,
-      })
-      .run();
-  });
-}
 
 export function replacePersonCircles(
   db: CupulaDatabase,

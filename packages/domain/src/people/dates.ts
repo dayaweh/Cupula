@@ -1,3 +1,4 @@
+import { isRealDayInYear, isRealMonthDay, LIMITS } from '@cupula/contracts';
 import { daysBetween, parseDay } from '../calendar-time.ts';
 import { ValidationError } from '../errors.ts';
 
@@ -29,22 +30,15 @@ export interface PersonOccurrenceSource {
   readonly dates: readonly PersonDateInput[];
 }
 
-const MONTH_DAYS = [0, 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] as const;
-
 function padded(value: number): string {
   return String(value).padStart(2, '0');
-}
-
-function isLeapYear(year: number): boolean {
-  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
 }
 
 function assertMonthDay(month: number, day: number): void {
   if (!Number.isInteger(month) || month < 1 || month > 12) {
     throw new ValidationError('Mês inválido.');
   }
-  const limit = MONTH_DAYS[month] ?? 0;
-  if (!Number.isInteger(day) || day < 1 || day > limit) {
+  if (!isRealMonthDay(month, day)) {
     throw new ValidationError('Dia inválido.');
   }
 }
@@ -53,7 +47,11 @@ function assertYear(year: number | null): void {
   if (year === null) {
     return;
   }
-  if (!Number.isInteger(year) || year < 1800 || year > 2100) {
+  if (
+    !Number.isInteger(year) ||
+    year < LIMITS.peopleBirthYearMin ||
+    year > LIMITS.peopleBirthYearMax
+  ) {
     throw new ValidationError('Ano inválido.');
   }
 }
@@ -68,17 +66,10 @@ function dayOf(year: number, month: number, day: number): string {
 }
 
 function resolveDay(year: number, month: number, day: number, yearly: boolean): string | null {
-  if (month === 2 && day === 29 && !isLeapYear(year)) {
+  if (month === 2 && day === 29 && !isRealDayInYear(year, 2, 29)) {
     return yearly ? dayOf(year, 2, 28) : null;
   }
-  const check = new Date(Date.UTC(year, month - 1, day));
-  if (check.getUTCFullYear() !== year || check.getUTCMonth() !== month - 1) {
-    return null;
-  }
-  if (check.getUTCDate() !== day) {
-    return null;
-  }
-  return dayOf(year, month, day);
+  return isRealDayInYear(year, month, day) ? dayOf(year, month, day) : null;
 }
 
 function birthdayOccurrenceIn(year: number, birth: PersonBirthday): string {

@@ -2,20 +2,28 @@ import path from 'node:path';
 import { and, eq, isNull } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  calendars,
+  circles,
   emailKey,
+  eventPeople,
+  events,
   lifeAreas,
+  links,
   newId,
   people,
   personCircles,
   personDates,
   personEmails,
   personImportBatches,
+  personInteractions,
   personLinks,
   personNameKey,
   personPhones,
   phoneDigits,
   taggings,
   tags,
+  taskPeople,
+  tasks,
   users,
 } from '@cupula/db';
 import type { DatabaseHandle } from '@cupula/db';
@@ -654,7 +662,7 @@ describe('desfazer o lote', () => {
 
     const entry = activity
       .list(ctx, { limit: 100 })
-      .items.find((item) => item.entityType === 'person_import_batch' && item.action === 'delete');
+      .items.find((item) => item.entityType === 'person_import_undo' && item.action === 'delete');
     if (entry === undefined) {
       throw new Error('faltou a atividade do desfazer');
     }
@@ -671,6 +679,120 @@ describe('desfazer o lote', () => {
         .all(),
     ).toHaveLength(1);
     expect(Buffer.from((await files.getContent(ctx, person.photoFileId)).bytes)).toEqual(original);
+  });
+
+  it('apaga interações, círculos, tags e vínculos e o desfazer devolve', async () => {
+    const result = preview(fileOf(card(['FN:Helena Prado', 'EMAIL:helena@exemplo.com'])));
+    const batch = await commit(result);
+    const person = peopleRows()[0];
+    if (person === undefined) {
+      throw new Error('faltou a pessoa importada');
+    }
+    const circle = handle.db.select().from(circles).get();
+    const calendar = handle.db.select().from(calendars).get();
+    if (circle === undefined || calendar === undefined) {
+      throw new Error('faltou círculo ou calendário');
+    }
+    const now = ctx.now();
+    const base = { userId: ctx.userId, createdAt: now, updatedAt: now, deletedAt: null };
+    handle.db
+      .insert(personCircles)
+      .values({ ...base, id: newId(), personId: person.id, circleId: circle.id, revision: 1 })
+      .run();
+    handle.db
+      .insert(personInteractions)
+      .values({
+        ...base,
+        id: newId(),
+        personId: person.id,
+        kind: 'call',
+        occurredOn: '2026-11-01',
+        summary: 'Ligação',
+        revision: 1,
+      })
+      .run();
+    const tagId = newId();
+    handle.db
+      .insert(tags)
+      .values({ ...base, id: tagId, name: 'Vizinha', nameKey: 'vizinha', color: null })
+      .run();
+    handle.db
+      .insert(taggings)
+      .values({
+        ...base,
+        id: newId(),
+        tagId,
+        entityType: 'person',
+        entityId: person.id,
+      })
+      .run();
+    const eventId = newId();
+    handle.db
+      .insert(events)
+      .values({
+        ...base,
+        id: eventId,
+        calendarId: calendar.id,
+        title: 'Almoço',
+        allDay: false,
+        startAt: now - 86_400_000,
+        endAt: now - 82_800_000,
+        timeZone: 'America/Sao_Paulo',
+        origin: 'local',
+        revision: 1,
+      })
+      .run();
+    handle.db
+      .insert(eventPeople)
+      .values({ ...base, id: newId(), eventId, personId: person.id, revision: 1 })
+      .run();
+    const taskId = newId();
+    handle.db
+      .insert(tasks)
+      .values({ ...base, id: taskId, title: 'Ligar', revision: 1 })
+      .run();
+    handle.db
+      .insert(taskPeople)
+      .values({ ...base, id: newId(), taskId, personId: person.id, revision: 1 })
+      .run();
+    handle.db
+      .insert(links)
+      .values({
+        ...base,
+        id: newId(),
+        sourceType: 'page',
+        sourceId: newId(),
+        targetType: 'person',
+        targetId: person.id,
+        relation: 'mentions',
+        metaJson: { name: 'Helena Prado' },
+      })
+      .run();
+
+    const countLive = (rows: readonly { readonly deletedAt: number | null }[]): number =>
+      rows.filter((row) => row.deletedAt === null).length;
+
+    await imports.undoBatch(ctx, batch.id);
+    expect(countLive(handle.db.select().from(personCircles).all())).toBe(0);
+    expect(countLive(handle.db.select().from(personInteractions).all())).toBe(0);
+    expect(countLive(handle.db.select().from(taggings).all())).toBe(0);
+    expect(countLive(handle.db.select().from(eventPeople).all())).toBe(0);
+    expect(countLive(handle.db.select().from(taskPeople).all())).toBe(0);
+    expect(countLive(handle.db.select().from(links).all())).toBe(0);
+
+    const entry = activity
+      .list(ctx, { limit: 100 })
+      .items.find((item) => item.entityType === 'person_import_undo' && item.action === 'delete');
+    if (entry === undefined) {
+      throw new Error('faltou a atividade do desfazer');
+    }
+    activity.undo(ctx, entry.id);
+    expect(countLive(handle.db.select().from(personCircles).all())).toBe(1);
+    expect(countLive(handle.db.select().from(personInteractions).all())).toBe(1);
+    expect(countLive(handle.db.select().from(taggings).all())).toBe(1);
+    expect(countLive(handle.db.select().from(eventPeople).all())).toBe(1);
+    expect(countLive(handle.db.select().from(taskPeople).all())).toBe(1);
+    expect(countLive(handle.db.select().from(links).all())).toBe(1);
   });
 
   it('lote de outro dono responde 404', () => {

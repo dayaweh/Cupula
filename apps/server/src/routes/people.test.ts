@@ -1,5 +1,5 @@
 import { deflateSync } from 'node:zlib';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { formatDay } from '@cupula/domain';
 import {
   PERSON_PHOTO_MAX_BYTES,
@@ -827,5 +827,31 @@ describe('pessoa: tarefas, eventos, impacto, notas e menções', () => {
       await call(signed.app, `${API}/people/${id}/impact`, { cookie: signed.cookie }),
     );
     expect(impact).toMatchObject({ mentions: 1, notes: 1, events: 1, tasks: 1, interactions: 0 });
+  });
+});
+
+describe('pessoa: interação no fuso do usuário', () => {
+  it('aceita a data de hoje local mesmo quando o UTC ainda está no dia anterior', async () => {
+    vi.useFakeTimers({ now: Date.UTC(2026, 10, 21, 10, 30) });
+    try {
+      const signed = await signedIn();
+      const settings = await call(signed.app, `${API}/settings`, {
+        method: 'PATCH',
+        cookie: signed.cookie,
+        json: { calendar: { timeZone: 'Pacific/Kiritimati' } },
+      });
+      expect(settings.status).toBe(200);
+      const created = await createPerson(signed, { name: 'Helena Prado' });
+      const id = text(created.id);
+
+      const interaction = await call(signed.app, `${API}/people/${id}/interactions`, {
+        cookie: signed.cookie,
+        json: { kind: 'call', occurredOn: '2026-11-22', summary: 'Ligação de hoje' },
+      });
+      expect(interaction.status).toBe(201);
+      expect(await readJson(interaction)).toMatchObject({ occurredOn: '2026-11-22' });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

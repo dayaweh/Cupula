@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  isRealDayInYear,
+  isRealMonthDay,
   LIMITS,
   PERSON_INTERACTION_KINDS,
   peopleListQuerySchema,
@@ -34,6 +36,16 @@ const ID = '01938f3e-7b2a-7c41-9d3e-5a1b2c3d4e5f';
 const OTHER_ID = '01938f3e-7b2a-7c41-9d3e-5a1b2c3d4e60';
 
 const minimal = { name: 'Helena Prado' };
+
+describe('pessoa — dia real no calendário', () => {
+  it('aceita 29/02 e recusa o dia que não existe naquele ano', () => {
+    expect(isRealMonthDay(2, 29)).toBe(true);
+    expect(isRealMonthDay(4, 31)).toBe(false);
+    expect(isRealDayInYear(2024, 2, 29)).toBe(true);
+    expect(isRealDayInYear(2025, 2, 29)).toBe(false);
+    expect(isRealDayInYear(2026, 4, 31)).toBe(false);
+  });
+});
 
 describe('pessoa — entrada (2.1 e 5.7)', () => {
   it('exige nome de uma linha de 1 a 120', () => {
@@ -463,7 +475,7 @@ describe('interação — entrada e saída (2.3)', () => {
     ).toBe(false);
   });
 
-  it('a data não pode ser futura e precisa existir', () => {
+  it('a data precisa existir; o futuro é decidido pelo serviço no fuso do usuário', () => {
     const base = { kind: 'message', occurredOn: today, summary: 'Oi' };
     expect(personInteractionCreateInputSchema.safeParse(base).success).toBe(true);
     expect(
@@ -471,7 +483,7 @@ describe('interação — entrada e saída (2.3)', () => {
     ).toBe(false);
     expect(
       personInteractionCreateInputSchema.safeParse({ ...base, occurredOn: tomorrow }).success,
-    ).toBe(false);
+    ).toBe(true);
     expect(
       personInteractionCreateInputSchema.safeParse({ ...base, occurredOn: '20/11/2026' }).success,
     ).toBe(false);
@@ -536,7 +548,7 @@ describe('interação — entrada e saída (2.3)', () => {
         baseRevision: 1,
         occurredOn: tomorrow,
       }).success,
-    ).toBe(false);
+    ).toBe(true);
   });
 
   it('a lista de interações pagina por cursor', () => {
