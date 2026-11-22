@@ -1,5 +1,6 @@
-import { and, asc, eq, inArray, isNull, max, sql } from 'drizzle-orm';
-import { DEFAULT_FINANCE_COLOR, LIMITS } from '@cupula/contracts';
+import { and, asc, eq, inArray, isNotNull, isNull, max, sql } from 'drizzle-orm';
+import { DEFAULT_FINANCE_COLOR, LIMITS, TRAVEL_BUDGET_CATEGORIES } from '@cupula/contracts';
+import type { TravelBudgetCategory } from '@cupula/contracts';
 import type {
   FinanceCategory,
   FinanceCategoryChild,
@@ -37,6 +38,17 @@ const NEEDS_MOVE_RECURRENCE_MESSAGE =
 const MOVE_KIND_MESSAGE = 'A categoria de destino precisa ser do mesmo tipo desta.';
 const KIND_CHANGE_MESSAGE =
   'Não dá para trocar o tipo de uma categoria que tem lançamentos ou subcategorias.';
+export const TRAVEL_CATEGORY_PARENT_NAME = 'Viagem';
+export const TRAVEL_CATEGORY_NAMES: Readonly<Record<TravelBudgetCategory, string>> = Object.freeze({
+  transport: 'Transporte',
+  stay: 'Hospedagem',
+  food: 'Alimentação',
+  tours: 'Passeios',
+  shopping: 'Compras',
+  other: 'Outros',
+});
+export const TRAVEL_CATEGORY_MOVE_MESSAGE =
+  'Lançamento de viagem só pode ir para a categoria "Viagem".';
 
 export const FINANCE_CATEGORY_ORDER_TYPE = 'finance_category_order';
 export const FINANCE_CATEGORY_DELETE_TYPE = 'finance_category_delete';
@@ -133,6 +145,116 @@ function liveCategories(db: CupulaDatabase, userId: string): FinanceCategoryRow[
     )
     .limit(LIMITS.financeCategories)
     .all();
+}
+
+function travelParentOf(db: CupulaDatabase, userId: string): FinanceCategoryRow | undefined {
+  return db
+    .select()
+    .from(financeCategories)
+    .where(
+      and(
+        scoped(financeCategories, userId),
+        eq(financeCategories.kind, 'expense'),
+        eq(financeCategories.name, TRAVEL_CATEGORY_PARENT_NAME),
+        isNull(financeCategories.parentId),
+      ),
+    )
+    .orderBy(asc(financeCategories.position), asc(financeCategories.id))
+    .get();
+}
+
+function nextCategoryPosition(db: CupulaDatabase, userId: string, parentId: string | null): number {
+  const row = db
+    .select({ value: max(financeCategories.position) })
+    .from(financeCategories)
+    .where(
+      and(
+        scoped(financeCategories, userId),
+        parentId === null
+          ? isNull(financeCategories.parentId)
+          : eq(financeCategories.parentId, parentId),
+      ),
+    )
+    .get();
+  return (row?.value ?? -1) + 1;
+}
+
+export function ensureTravelCategories(db: CupulaDatabase, userId: string, now: number): string {
+  let parent = travelParentOf(db, userId);
+  if (parent === undefined) {
+    const id = newId();
+    db.insert(financeCategories)
+      .values({
+        id,
+        userId,
+        createdAt: now,
+        updatedAt: now,
+        name: TRAVEL_CATEGORY_PARENT_NAME,
+        kind: 'expense',
+        parentId: null,
+        color: DEFAULT_FINANCE_COLOR,
+        icon: null,
+        position: nextCategoryPosition(db, userId, null),
+      })
+      .run();
+    parent = findCategory(db, userId, id);
+  }
+  for (const category of TRAVEL_BUDGET_CATEGORIES) {
+    const name = TRAVEL_CATEGORY_NAMES[category];
+    const existing = db
+      .select({ id: financeCategories.id })
+      .from(financeCategories)
+      .where(
+        and(
+          scoped(financeCategories, userId),
+          eq(financeCategories.parentId, parent.id),
+          eq(financeCategories.name, name),
+        ),
+      )
+      .get();
+    if (existing !== undefined) {
+      continue;
+    }
+    db.insert(financeCategories)
+      .values({
+        id: newId(),
+        userId,
+        createdAt: now,
+        updatedAt: now,
+        name,
+        kind: 'expense',
+        parentId: parent.id,
+        color: parent.color,
+        icon: null,
+        position: nextCategoryPosition(db, userId, parent.id),
+      })
+      .run();
+  }
+  return parent.id;
+}
+
+export function travelCategoryId(
+  db: CupulaDatabase,
+  userId: string,
+  category: TravelBudgetCategory,
+  now: number,
+): string {
+  const parentId = ensureTravelCategories(db, userId, now);
+  const row = db
+    .select({ id: financeCategories.id })
+    .from(financeCategories)
+    .where(
+      and(
+        scoped(financeCategories, userId),
+        eq(financeCategories.parentId, parentId),
+        eq(financeCategories.name, TRAVEL_CATEGORY_NAMES[category]),
+      ),
+    )
+    .get();
+  if (row === undefined) {
+    throw new NotFoundError(MISSING_MESSAGE);
+  }
+  return row.id;
 }
 
 function findCategory(db: CupulaDatabase, userId: string, id: string): FinanceCategoryRow {
@@ -643,6 +765,27 @@ export function createFinanceCategoriesService(core: Core): FinanceCategoriesSer
 
           const now = ctx.now();
           if (target !== null) {
+            const travelLinked = db
+              .select({ id: financeTransactions.id })
+              .from(financeTransactions)
+              .where(
+                and(
+                  scoped(financeTransactions, ctx.userId),
+                  eq(financeTransactions.categoryId, id),
+                  isNotNull(financeTransactions.travelExpenseId),
+                  isNull(financeTransactions.deletedAt),
+                ),
+              )
+              .all();
+            if (travelLinked.length > 0) {
+              const travelParent = travelParentOf(db, ctx.userId);
+              const insideTravel =
+                travelParent !== undefined &&
+                (target.id === travelParent.id || target.parentId === travelParent.id);
+              if (!insideTravel) {
+                throw new ConflictError(TRAVEL_CATEGORY_MOVE_MESSAGE);
+              }
+            }
             db.update(financeTransactions)
               .set({ categoryId: target.id, ...touch(now) })
               .where(

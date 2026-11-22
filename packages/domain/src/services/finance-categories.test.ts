@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { newId, users } from '@cupula/db';
+import { eq } from 'drizzle-orm';
+import { newId, travelExpenses, travelTrips, users } from '@cupula/db';
 import type { FinanceCategory } from '@cupula/contracts';
 import { DEFAULT_FINANCE_COLOR } from '@cupula/contracts';
 import { formatDay } from '../calendar-time.ts';
@@ -9,6 +10,7 @@ import { ConflictError, NotFoundError, ValidationError } from '../errors.ts';
 import { cleanup, openVault, rawHandle } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
 import type { Services } from './index.ts';
+import { ensureTravelCategories } from './finance-categories.ts';
 
 let env: OpenVault;
 let ctx: Ctx;
@@ -337,5 +339,110 @@ describe('cor padr�o da categoria (2.3)', () => {
       kind: 'expense',
     });
     expect(created.color).toBe(DEFAULT_FINANCE_COLOR);
+  });
+});
+
+describe('categoria "Viagem"', () => {
+  it('semeia a mãe e as seis filhas por preguiça, sem duplicar', async () => {
+    const handle = await rawHandle(env.dataDir);
+    try {
+      ensureTravelCategories(handle.db, ctx.userId, env.clock.now());
+      ensureTravelCategories(handle.db, ctx.userId, env.clock.now());
+    } finally {
+      handle.close();
+    }
+    const roots = tree().filter((item) => item.name === 'Viagem');
+    expect(roots).toHaveLength(1);
+    const travel = roots[0];
+    expect(travel?.kind).toBe('expense');
+    expect(travel?.children.map((item) => item.name)).toEqual([
+      'Transporte',
+      'Hospedagem',
+      'Alimentação',
+      'Passeios',
+      'Compras',
+      'Outros',
+    ]);
+  });
+
+  it('recusa mover lançamento de viagem para fora de "Viagem"', async () => {
+    const handle = await rawHandle(env.dataDir);
+    ensureTravelCategories(handle.db, ctx.userId, env.clock.now());
+    const travel = tree().find((item) => item.name === 'Viagem');
+    const transport = travel?.children.find((item) => item.name === 'Transporte');
+    const shopping = travel?.children.find((item) => item.name === 'Compras');
+    if (travel === undefined || transport === undefined || shopping === undefined) {
+      handle.close();
+      throw new Error('faltaram as categorias de viagem');
+    }
+    const wallet = account();
+    const now = env.clock.now();
+    const tripId = newId();
+    handle.db
+      .insert(travelTrips)
+      .values({
+        id: tripId,
+        userId: ctx.userId,
+        createdAt: now,
+        updatedAt: now,
+        name: 'Lisboa e Porto 2027',
+        status: 'planning',
+        timeZone: TIME_ZONE,
+        defaultAccountId: wallet.id,
+        position: 0,
+        revision: 1,
+      })
+      .run();
+    const expenseId = newId();
+    handle.db
+      .insert(travelExpenses)
+      .values({
+        id: expenseId,
+        userId: ctx.userId,
+        createdAt: now,
+        updatedAt: now,
+        tripId,
+        category: 'transport',
+        description: 'Voo Lisboa',
+        day: today(),
+        amountMinor: 42_000,
+        currency: 'EUR',
+        rateScaled: 612_000_000,
+        rateSource: 'api',
+        rateDay: today(),
+        brlCents: 257_040,
+        accountId: wallet.id,
+        paidByUserId: ctx.userId,
+        revision: 1,
+      })
+      .run();
+    const transactionId = services.financeTransactions.createTravelTransaction(ctx, {
+      userId: ctx.userId,
+      travelExpenseId: expenseId,
+      day: today(),
+      amountCents: 257_040,
+      accountId: wallet.id,
+      categoryId: transport.id,
+      description: 'Voo Lisboa',
+      note: 'Viagem: Lisboa e Porto 2027',
+    });
+    handle.db
+      .update(travelExpenses)
+      .set({ transactionId })
+      .where(eq(travelExpenses.id, expenseId))
+      .run();
+    handle.close();
+
+    const leisure = tree().find((item) => item.kind === 'expense' && item.name === 'Lazer');
+    if (leisure === undefined) {
+      throw new Error('faltou Lazer');
+    }
+    expect(() => {
+      services.financeCategories.remove(ctx, transport.id, leisure.id);
+    }).toThrow(ConflictError);
+
+    services.financeCategories.remove(ctx, transport.id, shopping.id);
+    const moved = services.financeTransactions.get(ctx, transactionId);
+    expect(moved.categoryId).toBe(shopping.id);
   });
 });

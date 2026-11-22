@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, lte, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 import { LIMITS, MONEY_MAX_CENTS } from '@cupula/contracts';
@@ -18,6 +18,7 @@ import type {
   FinanceTransactionTotals,
   FinanceTransactionUpdateInput,
   FinanceTransactionKind,
+  TravelTransactionBadge,
 } from '@cupula/contracts';
 import {
   attachments,
@@ -30,6 +31,8 @@ import {
   taggings,
   tags,
   touch,
+  travelExpenses,
+  travelTrips,
 } from '@cupula/db';
 import type {
   CupulaDatabase,
@@ -156,10 +159,58 @@ function findCategory(db: CupulaDatabase, userId: string, id: string): FinanceCa
   return row;
 }
 
+interface TravelBadge {
+  readonly expenseId: string;
+  readonly badge: TravelTransactionBadge;
+}
+
+function travelBadgesOf(db: CupulaDatabase, ids: readonly string[]): Map<string, TravelBadge> {
+  const result = new Map<string, TravelBadge>();
+  if (ids.length === 0) {
+    return result;
+  }
+  const rows = db
+    .select({
+      transactionId: financeTransactions.id,
+      expenseId: travelExpenses.id,
+      amountMinor: travelExpenses.amountMinor,
+      currency: travelExpenses.currency,
+      rateScaled: travelExpenses.rateScaled,
+      tripId: travelTrips.id,
+      tripName: travelTrips.name,
+    })
+    .from(financeTransactions)
+    .innerJoin(
+      travelExpenses,
+      and(
+        eq(travelExpenses.id, financeTransactions.travelExpenseId),
+        isNull(travelExpenses.deletedAt),
+      ),
+    )
+    .innerJoin(travelTrips, eq(travelTrips.id, travelExpenses.tripId))
+    .where(inArray(financeTransactions.id, [...ids]))
+    .all();
+  for (const row of rows) {
+    result.set(row.transactionId, {
+      expenseId: row.expenseId,
+      badge: {
+        tripId: row.tripId,
+        tripName: row.tripName,
+        expenseId: row.expenseId,
+        amountMinor: row.amountMinor,
+        currency: row.currency,
+        rateScaled: row.rateScaled,
+      },
+    });
+  }
+  return result;
+}
+
 function toTransaction(
   row: FinanceTransactionRow,
   tagIds: readonly string[],
   attachmentCount: number,
+  travel: TravelBadge | undefined,
 ): FinanceTransaction {
   return {
     id: row.id,
@@ -182,6 +233,8 @@ function toTransaction(
     importBatchId: row.importBatchId,
     autoClear: row.autoClear,
     pageId: row.pageId,
+    travelExpenseId: travel?.expenseId ?? null,
+    travel: travel?.badge ?? null,
     revision: row.revision,
     tagIds: [...tagIds],
     attachmentCount,
@@ -255,8 +308,14 @@ function toTransactions(
   const ids = rows.map((row) => row.id);
   const tagsById = tagIdsOf(db, userId, ids);
   const attachmentsById = attachmentCountsOf(db, userId, ids);
+  const travelById = travelBadgesOf(db, ids);
   return rows.map((row) =>
-    toTransaction(row, tagsById.get(row.id) ?? [], attachmentsById.get(row.id) ?? 0),
+    toTransaction(
+      row,
+      tagsById.get(row.id) ?? [],
+      attachmentsById.get(row.id) ?? 0,
+      travelById.get(row.id),
+    ),
   );
 }
 
@@ -347,6 +406,26 @@ function transactionFilterConditions(
       ? undefined
       : sql`(${financeTransactions.description} like ${likePattern(query.q)} escape '\\'
           or ${financeTransactions.note} like ${likePattern(query.q)} escape '\\')`,
+    query.travel === true
+      ? inArray(
+          financeTransactions.travelExpenseId,
+          db
+            .select({ id: travelExpenses.id })
+            .from(travelExpenses)
+            .where(isNull(travelExpenses.deletedAt)),
+        )
+      : undefined,
+    query.travelTripId === undefined
+      ? undefined
+      : inArray(
+          financeTransactions.travelExpenseId,
+          db
+            .select({ id: travelExpenses.id })
+            .from(travelExpenses)
+            .where(
+              and(eq(travelExpenses.tripId, query.travelTripId), isNull(travelExpenses.deletedAt)),
+            ),
+        ),
   ];
 }
 
@@ -831,6 +910,30 @@ export interface FinanceExpenseChange {
   readonly month: string;
 }
 
+export const TRAVEL_TRANSACTION_EDIT_MESSAGE = 'Edite esse gasto na viagem.';
+
+export interface TravelTransactionWriteInput {
+  readonly userId: string;
+  readonly travelExpenseId: string;
+  readonly day: string;
+  readonly amountCents: number;
+  readonly accountId: string;
+  readonly categoryId: string;
+  readonly description: string;
+  readonly note: string | null;
+}
+
+export interface TravelTransactionUpdateInput {
+  readonly userId: string;
+  readonly transactionId: string;
+  readonly day: string;
+  readonly amountCents: number;
+  readonly accountId: string;
+  readonly categoryId: string;
+  readonly description: string;
+  readonly note: string | null;
+}
+
 export interface FinanceTransactionBatchItem extends FinanceTransactionCreateInput {
   readonly recurrenceId?: string;
   readonly occurrenceDay?: string;
@@ -878,6 +981,9 @@ export interface FinanceTransactionsService {
   ): FinanceStatementPaymentResult;
   statement(ctx: Ctx, cardId: string, month: string): FinanceStatement;
   statements(ctx: Ctx, cardId: string, fromMonth: string, toMonth: string): FinanceCardStatements;
+  createTravelTransaction(ctx: Ctx, input: TravelTransactionWriteInput): string;
+  updateTravelTransaction(ctx: Ctx, input: TravelTransactionUpdateInput): void;
+  deleteTravelTransaction(ctx: Ctx, userId: string, transactionId: string): void;
 }
 
 export function createFinanceTransactionsService(
@@ -913,6 +1019,79 @@ export function createFinanceTransactionsService(
     if ((row?.n ?? 0) + adding > transactionLimit) {
       throw new ConflictError(TOO_MANY_MESSAGE);
     }
+  }
+
+  function assertBelowLimitFor(userId: string, adding: number): void {
+    const row = db
+      .select({ n: sql<number>`count(*)` })
+      .from(financeTransactions)
+      .where(scoped(financeTransactions, userId))
+      .get();
+    if ((row?.n ?? 0) + adding > transactionLimit) {
+      throw new ConflictError(TOO_MANY_MESSAGE);
+    }
+  }
+
+  function assertNotTravel(ctx: Ctx, row: FinanceTransactionRow): void {
+    if (row.travelExpenseId === null) {
+      return;
+    }
+    const expense = db
+      .select({ tripId: travelExpenses.tripId })
+      .from(travelExpenses)
+      .where(eq(travelExpenses.id, row.travelExpenseId))
+      .get();
+    throw new ConflictError(TRAVEL_TRANSACTION_EDIT_MESSAGE, {
+      tripId: expense?.tripId ?? null,
+    });
+  }
+
+  function travelTransaction(userId: string, transactionId: string): FinanceTransactionRow {
+    const row = db
+      .select()
+      .from(financeTransactions)
+      .where(
+        and(
+          scoped(financeTransactions, userId),
+          eq(financeTransactions.id, transactionId),
+          isNull(financeTransactions.deletedAt),
+        ),
+      )
+      .get();
+    if (row === undefined) {
+      throw new NotFoundError(MISSING_MESSAGE);
+    }
+    return row;
+  }
+
+  function travelState(input: {
+    readonly userId: string;
+    readonly day: string;
+    readonly amountCents: number;
+    readonly accountId: string;
+    readonly categoryId: string;
+    readonly description: string;
+    readonly note: string | null;
+  }): { readonly state: TransactionState; readonly account: FinanceAccountRow } {
+    parseDay(input.day);
+    assertText(input.description, input.note);
+    const lookups = databaseLookups(db, input.userId);
+    const account = lookups.account(input.accountId);
+    const state: TransactionState = {
+      kind: 'expense',
+      day: input.day,
+      amountCents: input.amountCents,
+      accountId: input.accountId,
+      transferAccountId: null,
+      categoryId: input.categoryId,
+      description: input.description,
+      note: input.note,
+      status: 'cleared',
+      statementMonth:
+        account.kind === 'credit_card' ? statementMonthOf(account, input.day, undefined) : null,
+    };
+    const refs = assertState(state, lookups);
+    return { state, account: refs.account };
   }
 
   function assertPage(ctx: Ctx, pageId: string | null): void {
@@ -1194,7 +1373,7 @@ export function createFinanceTransactionsService(
         });
         insertRow(row);
         recordCreatedRow(ctx, row);
-        created.push(toTransaction(row, [], 0));
+        created.push(toTransaction(row, [], 0, undefined));
 
         if (state.kind === 'expense' && state.categoryId !== null) {
           const month = state.statementMonth ?? monthOfDay(state.day);
@@ -1492,6 +1671,9 @@ export function createFinanceTransactionsService(
     },
 
     create(ctx, input) {
+      if ('travelExpenseId' in input) {
+        throw new ValidationError('O lançamento de viagem nasce do gasto da viagem.');
+      }
       return createTransaction(ctx, input);
     },
 
@@ -1504,6 +1686,7 @@ export function createFinanceTransactionsService(
         throw new ValidationError(INSTALLMENT_CHANGE_MESSAGE);
       }
       const anchor = findTransaction(db, ctx.userId, id);
+      assertNotTravel(ctx, anchor);
       if (anchor.revision !== input.baseRevision) {
         throw new ConflictError(CONFLICT_MESSAGE, {
           currentRevision: anchor.revision,
@@ -1624,6 +1807,7 @@ export function createFinanceTransactionsService(
 
     remove(ctx, id, scope) {
       const anchor = findTransaction(db, ctx.userId, id);
+      assertNotTravel(ctx, anchor);
       const entityId =
         scope === 'following' && anchor.installmentGroupId !== null
           ? anchor.installmentGroupId
@@ -1751,6 +1935,86 @@ export function createFinanceTransactionsService(
       return {
         items: months.map((month) => summaryFor(card, month, today, totals)),
       };
+    },
+
+    createTravelTransaction(ctx, input) {
+      return core.transaction(() => {
+        assertBelowLimitFor(input.userId, 1);
+        const { state, account } = travelState(input);
+        const id = newId();
+        const now = ctx.now();
+        db.insert(financeTransactions)
+          .values({
+            id,
+            userId: input.userId,
+            createdAt: now,
+            updatedAt: now,
+            kind: state.kind,
+            day: state.day,
+            amountCents: state.amountCents,
+            accountId: state.accountId,
+            transferAccountId: null,
+            categoryId: state.categoryId,
+            description: state.description,
+            note: state.note,
+            paymentMethod: null,
+            status: state.status,
+            statementMonth: state.statementMonth,
+            installmentGroupId: null,
+            installmentIndex: null,
+            installmentCount: null,
+            recurrenceId: null,
+            occurrenceDay: null,
+            importBatchId: null,
+            externalId: null,
+            travelExpenseId: input.travelExpenseId,
+            autoClear: false,
+            pageId: null,
+            revision: 1,
+          })
+          .run();
+        assertAccountSumsSafe(db, input.userId, [account]);
+        return id;
+      });
+    },
+
+    updateTravelTransaction(ctx, input) {
+      core.transaction(() => {
+        const row = travelTransaction(input.userId, input.transactionId);
+        const { state, account } = travelState(input);
+        db.update(financeTransactions)
+          .set({
+            day: state.day,
+            amountCents: state.amountCents,
+            accountId: state.accountId,
+            categoryId: state.categoryId,
+            description: state.description,
+            note: state.note,
+            statementMonth: state.statementMonth,
+            revision: row.revision + 1,
+            ...touch(ctx.now()),
+          })
+          .where(
+            and(
+              scoped(financeTransactions, input.userId),
+              eq(financeTransactions.id, input.transactionId),
+            ),
+          )
+          .run();
+        assertAccountSumsSafe(db, input.userId, [account]);
+      });
+    },
+
+    deleteTravelTransaction(ctx, userId, transactionId) {
+      core.transaction(() => {
+        travelTransaction(userId, transactionId);
+        db.update(financeTransactions)
+          .set(softDelete(ctx.now()))
+          .where(
+            and(scoped(financeTransactions, userId), eq(financeTransactions.id, transactionId)),
+          )
+          .run();
+      });
     },
   };
 }

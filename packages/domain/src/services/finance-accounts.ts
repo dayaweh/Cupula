@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, lte, max, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, isNull, lte, max, or, sql } from 'drizzle-orm';
 import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 import { DEFAULT_FINANCE_COLOR, LIMITS, MONEY_MAX_CENTS } from '@cupula/contracts';
 import type {
@@ -19,6 +19,7 @@ import {
   scoped,
   softDelete,
   touch,
+  travelExpenses,
 } from '@cupula/db';
 import type {
   CupulaDatabase,
@@ -46,6 +47,8 @@ const USED_MESSAGE =
   'Esta conta tem lançamentos e não pode ser excluída. Arquive a conta para tirá-la das listas.';
 const USED_BY_RECURRENCE_MESSAGE =
   'Esta conta é usada por uma recorrência e não pode ser excluída. Exclua ou mude a recorrência antes, ou arquive a conta.';
+const USED_BY_TRAVEL_MESSAGE =
+  'Esta conta tem gastos de viagem e não pode ser excluída. Troque a conta dos gastos antes, ou arquive a conta.';
 const TOO_MANY_MESSAGE = `Você já tem ${String(LIMITS.financeAccounts)} contas.`;
 const CARD_DAY_MESSAGE = 'Cartão de crédito exige o dia de fechamento e o de vencimento.';
 const NOT_CARD_MESSAGE = 'Só cartão de crédito tem fechamento, vencimento e limite.';
@@ -557,6 +560,14 @@ export function createFinanceAccountsService(core: Core): FinanceAccountsService
         },
         () => {
           findAccount(db, ctx.userId, id);
+          const travelCount = db
+            .select({ n: sql<number>`count(*)` })
+            .from(travelExpenses)
+            .where(and(eq(travelExpenses.accountId, id), isNull(travelExpenses.deletedAt)))
+            .get();
+          if ((travelCount?.n ?? 0) > 0) {
+            throw new ConflictError(USED_BY_TRAVEL_MESSAGE, { count: travelCount?.n ?? 0 });
+          }
           if (countLiveRecurrences(ctx, id) > 0) {
             throw new ConflictError(USED_BY_RECURRENCE_MESSAGE);
           }

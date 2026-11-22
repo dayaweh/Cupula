@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { financeTransactions, newId, users } from '@cupula/db';
+import { financeTransactions, newId, travelExpenses, travelTrips, users } from '@cupula/db';
 import type {
   FinanceAccount,
   FinanceTransactionCreateInput,
@@ -14,6 +14,7 @@ import type { AccountBalanceInput, MovementTotal } from '../finance/balances.ts'
 import { cleanup, openVault, rawHandle } from '../test-helpers.ts';
 import type { OpenVault } from '../test-helpers.ts';
 import type { Services } from './index.ts';
+import { ensureTravelCategories } from './finance-categories.ts';
 
 let env: OpenVault;
 let ctx: Ctx;
@@ -596,5 +597,63 @@ describe('cor padr�o da conta (2.2)', () => {
       openingDay: '2026-01-01',
     });
     expect(account.color).toBe(DEFAULT_FINANCE_COLOR);
+  });
+});
+
+describe('conta com gasto de viagem', () => {
+  it('recusa apagar a conta usada por gasto de viagem, com a contagem', async () => {
+    const account = checking();
+    const handle = await rawHandle(env.dataDir);
+    ensureTravelCategories(handle.db, ctx.userId, env.clock.now());
+    const now = env.clock.now();
+    const tripId = newId();
+    handle.db
+      .insert(travelTrips)
+      .values({
+        id: tripId,
+        userId: ctx.userId,
+        createdAt: now,
+        updatedAt: now,
+        name: 'Lisboa e Porto 2027',
+        status: 'planning',
+        timeZone: TIME_ZONE,
+        defaultAccountId: account.id,
+        position: 0,
+        revision: 1,
+      })
+      .run();
+    handle.db
+      .insert(travelExpenses)
+      .values({
+        id: newId(),
+        userId: ctx.userId,
+        createdAt: now,
+        updatedAt: now,
+        tripId,
+        category: 'transport',
+        description: 'Voo Lisboa',
+        day: today(),
+        amountMinor: 42_000,
+        currency: 'EUR',
+        rateScaled: 612_000_000,
+        rateSource: 'api',
+        rateDay: today(),
+        brlCents: 257_040,
+        accountId: account.id,
+        paidByUserId: ctx.userId,
+        revision: 1,
+      })
+      .run();
+    handle.close();
+
+    expect(() => {
+      services.financeAccounts.remove(ctx, account.id);
+    }).toThrow(ConflictError);
+    try {
+      services.financeAccounts.remove(ctx, account.id);
+    } catch (error) {
+      expect((error as ConflictError).details).toEqual({ count: 1 });
+    }
+    expect(services.financeAccounts.archive(ctx, account.id).archivedAt).not.toBeNull();
   });
 });

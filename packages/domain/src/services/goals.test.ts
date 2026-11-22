@@ -17,6 +17,7 @@ import {
   projects as projectsTable,
   taskCompletions,
   tasks as tasksTable,
+  travelTrips,
   users,
 } from '@cupula/db';
 import type {
@@ -1622,5 +1623,47 @@ describe('meta de projeto (contrato da fase 6, 2.8 e I4)', () => {
       projectId,
       projectRemoved: true,
     });
+  });
+});
+
+describe('meta ligada à viagem', () => {
+  function seedTrip(goalId: string): string {
+    const now = env.clock.now();
+    const id = newId();
+    handle.db
+      .insert(travelTrips)
+      .values({
+        id,
+        userId: ctx.userId,
+        createdAt: now,
+        updatedAt: now,
+        name: 'Lisboa e Porto 2027',
+        status: 'planning',
+        timeZone: TIME_ZONE,
+        goalId,
+        position: 0,
+        revision: 1,
+      })
+      .run();
+    return id;
+  }
+
+  it('apagar a meta limpa a ligação da viagem', () => {
+    const goal = createNumeric();
+    const tripId = seedTrip(goal.id);
+    service.remove(ctx, goal.id);
+    const trip = handle.db.select().from(travelTrips).where(eq(travelTrips.id, tripId)).get();
+    expect(trip?.goalId).toBeNull();
+  });
+
+  it('lê a meta ligada de uma vez para o orçamento', () => {
+    const goal = createNumeric();
+    const readings = service.readMany(ctx, [goal.id]);
+    expect(readings.get(goal.id)).toMatchObject({
+      id: goal.id,
+      title: 'Ler 600 páginas',
+      targetValue: 100,
+    });
+    expect(readings.get(newId())).toBeUndefined();
   });
 });

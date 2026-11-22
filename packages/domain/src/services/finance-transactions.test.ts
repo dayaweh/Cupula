@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import path from 'node:path';
+import { eq } from 'drizzle-orm';
 import { LIMITS, MONEY_MAX_CENTS } from '@cupula/contracts';
 import { newId } from '@cupula/db';
 import { DiskFileStore } from '@cupula/storage';
@@ -14,6 +15,8 @@ import type { OpenVault } from '../test-helpers.ts';
 import { fileHasLiveReference } from './file-refs.ts';
 import { SUM_OVERFLOW_MESSAGE } from '../finance/money.ts';
 import { createFinanceTransactionsService } from './finance-transactions.ts';
+import { ensureTravelCategories } from './finance-categories.ts';
+import { newId as newRowId, travelExpenses, travelTrips } from '@cupula/db';
 import type { Services } from './index.ts';
 
 let env: OpenVault;
@@ -1245,5 +1248,168 @@ describe('teto da soma na escrita (SEG-5-09)', () => {
         description: 'Carteira',
       }),
     ).not.toThrow();
+  });
+});
+
+async function travelSetup(): Promise<{
+  tripId: string;
+  expenseId: string;
+  transactionId: string;
+}> {
+  const handle = await rawHandle(env.dataDir);
+  const account = bank();
+  ensureTravelCategories(handle.db, ctx.userId, env.clock.now());
+  const tree = services.financeCategories.list(ctx).items;
+  const travel = tree.find((item) => item.name === 'Viagem');
+  const transport = travel?.children.find((item) => item.name === 'Transporte');
+  if (travel === undefined || transport === undefined) {
+    handle.close();
+    throw new Error('faltaram as categorias de viagem');
+  }
+  const now = env.clock.now();
+  const tripId = newRowId();
+  handle.db
+    .insert(travelTrips)
+    .values({
+      id: tripId,
+      userId: ctx.userId,
+      createdAt: now,
+      updatedAt: now,
+      name: 'Lisboa e Porto 2027',
+      status: 'planning',
+      timeZone: TIME_ZONE,
+      defaultAccountId: account.id,
+      position: 0,
+      revision: 1,
+    })
+    .run();
+  const expenseId = newRowId();
+  handle.db
+    .insert(travelExpenses)
+    .values({
+      id: expenseId,
+      userId: ctx.userId,
+      createdAt: now,
+      updatedAt: now,
+      tripId,
+      category: 'transport',
+      description: 'Voo Lisboa',
+      day: today(),
+      amountMinor: 42_000,
+      currency: 'EUR',
+      rateScaled: 612_000_000,
+      rateSource: 'api',
+      rateDay: today(),
+      brlCents: 257_040,
+      accountId: account.id,
+      paidByUserId: ctx.userId,
+      revision: 1,
+    })
+    .run();
+  const transactionId = services.financeTransactions.createTravelTransaction(ctx, {
+    userId: ctx.userId,
+    travelExpenseId: expenseId,
+    day: today(),
+    amountCents: 257_040,
+    accountId: account.id,
+    categoryId: transport.id,
+    description: 'Voo Lisboa',
+    note: 'Viagem: Lisboa e Porto 2027',
+  });
+  handle.db
+    .update(travelExpenses)
+    .set({ transactionId })
+    .where(eq(travelExpenses.id, expenseId))
+    .run();
+  handle.close();
+  return { tripId, expenseId, transactionId };
+}
+
+describe('lançamento de viagem', () => {
+  it('mostra o selo da viagem e o valor original na lista', async () => {
+    const { tripId, expenseId, transactionId } = await travelSetup();
+    const item = listAll().find((entry) => entry.id === transactionId);
+    expect(item?.travelExpenseId).toBe(expenseId);
+    expect(item?.travel).toEqual({
+      tripId,
+      tripName: 'Lisboa e Porto 2027',
+      expenseId,
+      amountMinor: 42_000,
+      currency: 'EUR',
+      rateScaled: 612_000_000,
+    });
+  });
+
+  it('filtra por viagem e por lançamentos de viagem', async () => {
+    const { tripId, transactionId } = await travelSetup();
+    services.financeTransactions.create(ctx, {
+      kind: 'expense',
+      day: today(),
+      amountCents: 1_000,
+      accountId: bank().id,
+      categoryId: category('expense', 'Lazer').id,
+      description: 'Cinema',
+    });
+
+    const travelOnly = services.financeTransactions.list(ctx, {
+      from: '2020-01-01',
+      to: '2099-12-31',
+      limit: 100,
+      travel: true,
+    });
+    expect(travelOnly.items.map((item) => item.id)).toEqual([transactionId]);
+    expect(travelOnly.totals.expenseCents).toBe(257_040);
+
+    const byTrip = services.financeTransactions.list(ctx, {
+      from: '2020-01-01',
+      to: '2099-12-31',
+      limit: 100,
+      travelTripId: tripId,
+    });
+    expect(byTrip.items.map((item) => item.id)).toEqual([transactionId]);
+
+    const otherTrip = services.financeTransactions.list(ctx, {
+      from: '2020-01-01',
+      to: '2099-12-31',
+      limit: 100,
+      travelTripId: newRowId(),
+    });
+    expect(otherTrip.items).toHaveLength(0);
+  });
+
+  it('recusa editar e apagar o lançamento no Finanças', async () => {
+    const { tripId, transactionId } = await travelSetup();
+    const current = services.financeTransactions.get(ctx, transactionId);
+    try {
+      services.financeTransactions.update(
+        ctx,
+        transactionId,
+        { baseRevision: current.revision, description: 'Outra' },
+        'one',
+      );
+      throw new Error('deveria recusar');
+    } catch (error) {
+      expect(error).toBeInstanceOf(ConflictError);
+      expect((error as ConflictError).message).toBe('Edite esse gasto na viagem.');
+      expect((error as ConflictError).details).toEqual({ tripId });
+    }
+    expect(() => {
+      services.financeTransactions.remove(ctx, transactionId, 'one');
+    }).toThrow(ConflictError);
+  });
+
+  it('recusa travelExpenseId na criação pela rota do Finanças', async () => {
+    const { expenseId } = await travelSetup();
+    expect(() =>
+      services.financeTransactions.create(ctx, {
+        kind: 'expense',
+        day: today(),
+        amountCents: 1_000,
+        accountId: bank().id,
+        categoryId: category('expense', 'Lazer').id,
+        description: 'Tentativa',
+        travelExpenseId: expenseId,
+      } as never),
+    ).toThrow(ValidationError);
   });
 });

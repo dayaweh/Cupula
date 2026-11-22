@@ -37,6 +37,7 @@ import {
   scoped,
   softDelete,
   touch,
+  travelTrips,
 } from '@cupula/db';
 import type {
   CupulaDatabase,
@@ -622,6 +623,14 @@ export interface GoalsServiceOptions {
   readonly sources?: GoalSourceRegistry;
 }
 
+export interface GoalReading {
+  readonly id: string;
+  readonly title: string;
+  readonly percent: number;
+  readonly currentValue: number;
+  readonly targetValue: number;
+}
+
 export interface GoalsService {
   list(ctx: Ctx, query: GoalListQuery): GoalList;
   get(ctx: Ctx, id: string): GoalDetail;
@@ -645,6 +654,7 @@ export interface GoalsService {
   removeMilestone(ctx: Ctx, id: string, milestoneId: string): GoalDetail;
   reorderMilestones(ctx: Ctx, id: string, input: GoalMilestoneOrderInput): GoalDetail;
   progress(ctx: Ctx, id: string): GoalProgress;
+  readMany(ctx: Ctx, ids: readonly string[]): Map<string, GoalReading>;
 }
 
 interface EvaluatedGoal {
@@ -1299,6 +1309,10 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
             .set(softDelete(ctx.now()))
             .where(and(eq(goals.userId, ctx.userId), eq(goals.id, row.id)))
             .run();
+          db.update(travelTrips)
+            .set({ goalId: null, ...touch(ctx.now()) })
+            .where(and(eq(travelTrips.userId, ctx.userId), eq(travelTrips.goalId, row.id)))
+            .run();
         },
       );
     },
@@ -1611,6 +1625,32 @@ export function createGoalsService(core: Core, options: GoalsServiceOptions = {}
         ideal: [...built.ideal],
         projection: projectionOf(evaluated.input),
       };
+    },
+
+    readMany(ctx, ids) {
+      const result = new Map<string, GoalReading>();
+      for (const id of ids) {
+        if (result.has(id)) {
+          continue;
+        }
+        const row = db
+          .select()
+          .from(goals)
+          .where(and(eq(goals.id, id), isNull(goals.deletedAt)))
+          .get();
+        if (row === undefined) {
+          continue;
+        }
+        const evaluated = evaluatedOf({ ...ctx, userId: row.userId }, row);
+        result.set(id, {
+          id: row.id,
+          title: row.title,
+          percent: evaluated.goal.progress.percent,
+          currentValue: evaluated.goal.progress.currentValue,
+          targetValue: row.targetValue ?? 0,
+        });
+      }
+      return result;
     },
   };
 }
