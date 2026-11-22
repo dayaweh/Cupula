@@ -185,11 +185,7 @@ function startRecord(state: ParserState): void {
   }
 }
 
-/**
- * Lê o texto em registros RFC 4180. Linhas totalmente vazias são ignoradas (extratos trazem
- * linhas em branco), mas a numeração física continua correta. Passar de `maxRecords`
- * registros recusa o arquivo na hora.
- */
+/** Lê o texto em registros RFC 4180; linhas em branco são ignoradas, mas a numeração física continua correta. */
 export function parseCsv(text: string, options: ParseCsvOptions = {}): ParsedCsv {
   const body = stripBom(text);
   const separator = options.separator ?? detectSeparator(body);
@@ -349,7 +345,6 @@ function readHeaderColumns(record: CsvRecord): HeaderColumns {
     if (value.length === 0) {
       return;
     }
-    // Débito e crédito antes de "valor": "Valor Débito" é coluna de débito, não de valor.
     if (debitColumn === null && headerMatches(value, DEBIT_WORDS)) {
       debitColumn = column;
       return;
@@ -513,11 +508,7 @@ function readAmountCell(text: string, decimal: FinanceCsvDecimal): CellAmount {
   }
 }
 
-/**
- * Célula de valor do par débito/crédito. Zero conta como célula vazia: extrato bancário
- * escreve `0,00` na coluna que não se aplica (2.9). A coluna de valor único continua
- * recusando zero, porque receita, despesa e ajuste nunca valem zero (2.1 e 2.3).
- */
+/** Zero conta como célula vazia: extrato bancário escreve `0,00` na coluna que não se aplica. */
 function readPairAmountCell(text: string, decimal: FinanceCsvDecimal): CellAmount {
   const trimmed = text.trim();
   if (trimmed.length === 0) {

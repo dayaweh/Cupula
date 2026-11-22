@@ -75,14 +75,12 @@ describe('calendário: dia inteiro como data local', () => {
 
 describe('calendário: horário de verão nos dois sentidos', () => {
   it('Nova York: hora que não existe cai no primeiro instante válido depois do buraco', () => {
-    // 08/03/2026: o relógio pula de 02:00 para 03:00 (EDT, UTC−4).
     expect(zonedDateTimeToInstant('2026-03-08', '02:30', NEW_YORK)).toBe(Date.UTC(2026, 2, 8, 7));
     expect(formatDay(Date.UTC(2026, 2, 8, 7), NEW_YORK)).toBe('2026-03-08');
     expect(wallClockAt(Date.UTC(2026, 2, 8, 7), NEW_YORK)).toBe(Date.UTC(2026, 2, 8, 3));
   });
 
   it('Nova York: hora que existe duas vezes usa a primeira ocorrência', () => {
-    // 01/11/2026: 02:00 volta para 01:00 (EST, UTC−5). 01:30 ocorre às 05:30Z e às 06:30Z.
     expect(zonedDateTimeToInstant('2026-11-01', '01:30', NEW_YORK)).toBe(
       Date.UTC(2026, 10, 1, 5, 30),
     );
@@ -92,12 +90,9 @@ describe('calendário: horário de verão nos dois sentidos', () => {
   });
 
   it('São Paulo histórico: adiantamento à meia-noite e atraso às 23h', () => {
-    // 04/11/2018: 00:00 virou 01:00 (UTC−2). A meia-noite não existiu.
     expect(dayStartMs('2018-11-04', SAO_PAULO)).toBe(Date.UTC(2018, 10, 4, 3));
     expect(wallClockAt(Date.UTC(2018, 10, 4, 3), SAO_PAULO)).toBe(Date.UTC(2018, 10, 4, 1));
 
-    // 17/02/2019: 00:00 voltou para 23:00 do dia 16. 23:30 do dia 16 existe duas vezes;
-    // a primeira ocorrência é 01:30Z (UTC−2).
     expect(zonedDateTimeToInstant('2019-02-16', '23:30', SAO_PAULO)).toBe(
       Date.UTC(2019, 1, 17, 1, 30),
     );
@@ -144,8 +139,7 @@ describe('fuso aceito: formato e resolução do Intl (6.2)', () => {
   });
 
   it('aceita nomes IANA válidos que o Node não lista em supportedValuesOf', () => {
-    // Firefox, Safari e o Google mandam estes nomes; `Intl.supportedValuesOf` do Node só
-    // devolve os canônicos do ICU e os recusava, e o evento caía no fuso padrão deslocado.
+    // `Intl.supportedValuesOf` do Node só devolve os canônicos do ICU; os navegadores mandam outros nomes válidos.
     for (const zone of [
       'Asia/Kolkata',
       'Europe/Kyiv',

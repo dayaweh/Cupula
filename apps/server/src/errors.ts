@@ -40,8 +40,7 @@ export class RequestValidationError extends Error {
 
 const MAX_REPORTED_FIELDS = 20;
 const SAFE_KEY = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
-// As mensagens padrão do Zod são em inglês e algumas repetem o que foi enviado (nomes de
-// chave, por exemplo). Só passam adiante as mensagens escritas nos contratos.
+// As mensagens padrão do Zod vêm em inglês e ecoam o valor enviado; só as dos contratos passam.
 const ZOD_DEFAULT_MESSAGE = /^(Invalid|Too big|Too small|Unrecognized|Expected|Required)/;
 
 const GENERIC_MESSAGES: Readonly<Record<string, string>> = Object.freeze({

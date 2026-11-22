@@ -325,8 +325,6 @@ describe('configurações', () => {
     const strip = within(nav).getByRole('list');
     expect(strip).toHaveClass('scroll-fade-x');
 
-    // jsdom não tem layout nem scrollIntoView: simula a faixa estreita com transbordo
-    // e anota qual seção foi trazida para a vista.
     Object.defineProperty(strip, 'scrollWidth', { configurable: true, value: 640 });
     Object.defineProperty(strip, 'clientWidth', { configurable: true, value: 390 });
     const scrolled: HTMLElement[] = [];

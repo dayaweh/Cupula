@@ -124,10 +124,6 @@ interface DesiredReminder {
   readonly title: string;
 }
 
-/**
- * Lê o estado mutável do orçamento. A chamada de função evita o estreitamento do TypeScript:
- * `expandSeries` altera o mesmo objeto, e o compilador não vê a mutação de fora.
- */
 function workExhausted(work: RecurrenceWork): boolean {
   return work.exhausted;
 }

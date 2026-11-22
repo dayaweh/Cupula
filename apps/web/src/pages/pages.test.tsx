@@ -130,7 +130,6 @@ describe('limite de erro', () => {
   }
 
   it('uma tela que quebra vira ErrorState com mensagem para a pessoa, sem o detalhe técnico', () => {
-    // O React registra o erro capturado no console; aqui ele é esperado.
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const router = createMemoryRouter(
       [

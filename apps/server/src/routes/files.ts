@@ -15,11 +15,7 @@ import { errorResponse, jsonContent, OK } from '../http.ts';
 const tags = ['files'];
 const FILE_FIELD = 'file';
 export const USER_CONTENT_CSP = "sandbox; default-src 'none'; frame-ancestors 'none'";
-/**
- * CSP do PDF. Mantém o `sandbox` (sem `allow-scripts`) e acrescenta só
- * `frame-ancestors 'self'`, para a prévia no editor. Spike P1: o visualizador nativo do
- * Chrome roda numa moldura da extensão dele; o `sandbox` desta resposta não o bloqueia.
- */
+/** O visualizador de PDF do Chrome precisa da moldura sem `sandbox`; a CSP da resposta mantém o sandbox sem `allow-scripts`. */
 export const PDF_CONTENT_CSP = "sandbox; default-src 'none'; frame-ancestors 'self'";
 const PDF_MIME = 'application/pdf';
 
@@ -111,8 +107,7 @@ export function registerFileRoutes(app: App, { vault }: RouteDeps): void {
     if (uploads.length !== 1 || !(file instanceof File)) {
       throw new ValidationError('Envie exatamente um arquivo no campo "file".');
     }
-    // `Object.fromEntries` cria propriedade própria para `__proto__`; um objeto literal
-    // descartaria o campo em silêncio e o `strictObject` não o veria (SEG-1-13).
+    // `Object.fromEntries` cria propriedade própria para `__proto__`; um objeto literal a descartaria.
     const fields: Record<string, unknown> = Object.fromEntries(
       [...form.entries()].filter(([name]) => name !== FILE_FIELD),
     );

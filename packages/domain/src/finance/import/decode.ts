@@ -110,8 +110,7 @@ export function decodeTextFile(bytes: Uint8Array, options: DecodeTextFileOptions
   try {
     return new TextDecoder('utf-8', { fatal: true }).decode(body);
   } catch {
-    // Extrato de banco brasileiro fora do UTF-8: a tabela do Windows-1252 cobre todo byte,
-    // então nenhum conteúdo é perdido e nenhum byte é reinterpretado como UTF-8.
+    // Extrato brasileiro fora do UTF-8: a tabela do Windows-1252 cobre todo byte sem perder conteúdo.
     return decodeWindows1252(body);
   }
 }

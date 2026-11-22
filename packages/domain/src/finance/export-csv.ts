@@ -32,10 +32,7 @@ const STATUS_LABELS: Readonly<Record<FinanceStatus, string>> = {
 /** Caracteres que abrem fórmula no Excel/LibreOffice; tab e CR também são recusados (2.9). */
 const DANGEROUS_FIRST = new Set(['=', '+', '-', '@', '\t', '\r']);
 
-/**
- * Centavos para o texto da coluna Valor: sinal, milhar com ponto e decimal com vírgula,
- * sem `R$` (para o Excel reconhecer como número). `-4590` vira `-45,90`.
- */
+/** O Excel só reconhece número sem `R$`: sinal, milhar com ponto e decimal com vírgula. */
 export function formatExportCents(cents: number): string {
   if (!Number.isSafeInteger(cents)) {
     throw new ValidationError('Valor em centavos inválido.');

@@ -71,10 +71,7 @@ const undoRoute = createRoute({
   },
 });
 
-/**
- * Campos de texto do multipart. `Object.fromEntries` cria propriedade própria para
- * `__proto__`; um objeto literal descartaria o campo em silêncio (SEG-1-13).
- */
+/** `Object.fromEntries` cria propriedade própria para `__proto__`; um objeto literal descartaria o campo. */
 function textFieldsOf(form: FormData): Record<string, unknown> {
   return Object.fromEntries([...form.entries()].filter(([name]) => name !== FILE_FIELD));
 }

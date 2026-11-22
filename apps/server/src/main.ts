@@ -78,7 +78,6 @@ function shutdown(signal: string): void {
       vault.close();
     });
   });
-  // Conexão ociosa do navegador não pode segurar o encerramento.
   setTimeout(() => {
     vault.close();
     process.exit(0);

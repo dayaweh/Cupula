@@ -94,10 +94,6 @@ function entries() {
   return activity.list(ctx, { limit: 100 }).items;
 }
 
-/**
- * Conta as instruções SQL preparadas durante `run` cujo texto contém `needle`. O driver não
- * tem cache de preparo: cada consulta passa por `prepare`, então o número é o de consultas.
- */
 function countPrepared(needle: string, run: () => void): number {
   const spy = vi.spyOn(handle.sqlite, 'prepare');
   try {

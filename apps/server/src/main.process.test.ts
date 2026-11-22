@@ -7,15 +7,6 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
-/**
- * Fumaça de processo do servidor entregue (QA-2-01).
- *
- * O Vitest transforma os módulos e resolve a interoperabilidade do CJS sozinho; por isso um
- * `import { RRule } from 'rrule'` passava nos testes e derrubava `node apps/server/src/main.ts`
- * com `SyntaxError` no processo de verdade. Este teste sobe o `main.ts` pelo Node nativo, com
- * pasta de dados temporária e porta livre, e só passa quando o servidor anuncia que está no ar.
- */
-
 const MAIN = path.join(import.meta.dirname, 'main.ts');
 type ServerProcess = ChildProcessByStdio<null, Readable, Readable>;
 const READY_LINE = 'Servidor no ar.';

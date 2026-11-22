@@ -14,12 +14,7 @@ const MAX_INSTANCE_PAGE_SIZE = 2_500;
 const DEFAULT_INSTANCE_PAGE_SIZE = 250;
 const GOOGLE_ERROR_REASON = /^[A-Za-z0-9_.-]{1,64}$/u;
 const PRINTABLE_ETAG = /^[\x20-\x7e]{1,128}$/u;
-/**
- * Campos que a puxada realmente usa (SEG-3-02). Sem `fields`, o Google devolve o recurso
- * inteiro (convidados, `conferenceData`, anexos) e 2 500 itens ricos passam do teto de 1 MiB
- * do cliente — a página nunca é aceita e o calendário fica sem sincronizar. O adaptador ignora
- * tudo o que não está nesta lista, então pedir menos não perde nada.
- */
+/** Sem `fields`, o Google devolve o recurso inteiro e a página passa do teto de 1 MiB do cliente. */
 export const EVENT_LIST_FIELDS =
   'items(id,etag,updated,status,eventType,summary,description,location,hangoutLink,start,end,recurrence,recurringEventId,originalStartTime,reminders,iCalUID,extendedProperties),nextPageToken,nextSyncToken';
 
@@ -91,10 +86,7 @@ export interface RemoteEventPage {
   readonly nextSyncToken: string | null;
 }
 
-/**
- * Corpo de escrita. `PATCH` mescla: `description`/`location` nulos limpam o campo; campos que
- * não modelamos (`attendees`, `conferenceData`, `attachments`) simplesmente não aparecem.
- */
+/** `PATCH` mescla: `description`/`location` nulos limpam o campo; campos não modelados não aparecem. */
 export interface RemoteEventBody {
   readonly summary: string;
   readonly description: string | null;
@@ -194,11 +186,7 @@ interface JsonRequest {
   readonly signal?: AbortSignal | undefined;
   readonly attempt?: number | undefined;
   readonly maxBytes?: number | undefined;
-  /**
-   * `410 Gone` de um item (`events.get/patch/delete`, `instances`) significa "o evento não
-   * existe mais"; só em `events.list` ele fala do `syncToken` (REV-3-04). Com esta opção a
-   * classificação vira `not_found` em vez de `sync_token_expired`.
-   */
+  /** `410` de item (`events.get/patch/delete`, `instances`) é "não existe mais"; só em `events.list` fala do `syncToken`. */
   readonly goneMeansDeleted?: boolean | undefined;
 }
 

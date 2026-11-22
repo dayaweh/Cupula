@@ -8,9 +8,8 @@ const INVALID_MESSAGE =
 
 const CONTROL = /[\p{Cc}\p{Cf}]/u;
 const WINDOWS_DRIVE_ROOT = /^[A-Za-z]:[\\/]/;
-// Caracteres que o Windows não aceita em nome de pasta (o `:` também barra fluxos alternativos).
+// Regras de nome do Windows: caracteres proibidos e nomes de dispositivo (valem com extensão).
 const WINDOWS_FORBIDDEN = /[<>:"|?*]/;
-// Nomes de dispositivo: valem com qualquer extensão e espaços no fim (`NUL.txt`, `con `).
 const WINDOWS_DEVICE = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$)$/i;
 
 function fail(): never {

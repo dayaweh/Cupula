@@ -196,11 +196,6 @@ function collectDatabaseBlockIds(doc: EditorDoc): string[] {
   return result;
 }
 
-/**
- * Linha de conteúdo da página. JSON ilegível no banco (registro corrompido) vira
- * `IntegrityError` em vez de `SyntaxError` com pilha: a coluna é `mode: 'json'`, então o
- * `JSON.parse` acontece na leitura da linha.
- */
 function contentRow(db: CupulaDatabase, userId: string, pageId: string): PageContent | undefined {
   try {
     return db
@@ -613,8 +608,7 @@ async function purgePages(
       )
       .run();
 
-    // 5. as linhas de `pages` (uma instrução só: as chaves estrangeiras são conferidas ao fim
-    // dela, e os itens já perderam `page_id` no passo 0).
+    // O SQLite confere as chaves estrangeiras no fim da instrução; por isso as linhas de `pages` saem juntas.
     db.delete(pages)
       .where(and(eq(pages.userId, userId), inArray(pages.id, uniqueIds)))
       .run();

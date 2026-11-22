@@ -1,7 +1,5 @@
-// O FullCalendar 6 não publica
-// CSS: ele cria **um** elemento `<style data-fullcalendar>` (sem texto) e insere as regras
-// por `sheet.insertRule`. O navegador confere a CSP no texto do elemento — que é vazio —,
-// então o hash que autoriza o calendário é o SHA-256 da string vazia, e não o do CSS.
+// O FullCalendar cria um `<style data-fullcalendar>` vazio e insere as regras por `insertRule`;
+// a CSP confere o texto do elemento, então o hash é o SHA-256 da string vazia.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -107,7 +105,6 @@ async function measure(names) {
   return result;
 }
 
-/** Roda cada conjunto num processo próprio: o estado do FullCalendar é de módulo. */
 function perPackage() {
   const rows = [];
   for (const name of ALL) {

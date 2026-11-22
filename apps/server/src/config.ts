@@ -4,11 +4,7 @@ export const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..');
 
 export const DEFAULT_PORT = 4317;
 export const LOOPBACK_HOST = '127.0.0.1';
-/**
- * Nome pelo qual o navegador chega à Cúpula. Os navegadores resolvem `*.localhost` para o
- * loopback sem DNS, e um nome próprio isola o cookie de sessão dos outros serviços em
- * `127.0.0.1` e `localhost` (cookies não se separam por porta). Ver ADR 0003.
- */
+/** O navegador resolve `*.localhost` sem DNS e separa o cookie do host; cookies não se separam por porta. */
 export const CANONICAL_HOSTNAME = 'cupula.localhost';
 export const LEGACY_HOSTNAMES: readonly string[] = ['127.0.0.1', 'localhost'];
 

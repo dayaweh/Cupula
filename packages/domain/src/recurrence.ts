@@ -14,12 +14,7 @@ import {
 } from './calendar-time.ts';
 import { ValidationError } from './errors.ts';
 
-/**
- * `rrule` é um bundle CJS/UMD sem exports nomeados detectáveis pelo Node (QA-2-01): o
- * `import { RRule, Weekday } from 'rrule'` derrubava `node apps/server/src/main.ts` com
- * `SyntaxError` e o Vitest escondia isso porque transforma o módulo. O import padrão recebe
- * o `module.exports` nos dois mundos; as classes saem dele uma vez só.
- */
+// `rrule` é bundle CJS/UMD sem exports nomeados para o Node: o import padrão recebe o `module.exports`.
 const { RRule, Weekday } = rrule;
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
@@ -209,14 +204,7 @@ export function parseAndCanonicalize(input: string, limits: RecurrenceLimits): s
   return canonicalText(parseRule(input, limits, true));
 }
 
-/**
- * Avança o início de parede da regra por **períodos inteiros** até a janela de leitura,
- * preservando a fase (SEG-2-01). Sem isso o `rrule` varre desde `dtstart`: uma diária de
- * 1970 gasta ~20 000 dias de iteração para entregar 62 ocorrências (~100 ms por série).
- *
- * Só vale para regra **sem `COUNT`**: com `COUNT`, o teto de 500 ocorrências já limita a
- * varredura, e deslocar `dtstart` mudaria a contagem. `UNTIL` é absoluto e não muda.
- */
+/** Sem deslocar `dtstart`, o `rrule` varre desde 1970 e gasta ~100 ms por série; só vale sem `COUNT`. */
 function fastForwardWallStart(parts: RuleParts, startWall: number, targetWall: number): number {
   if (targetWall <= startWall || parts.count !== null) {
     return startWall;
@@ -239,7 +227,6 @@ function fastForwardWallStart(parts: RuleParts, startWall: number, targetWall: n
     if (shifted !== null) {
       return shifted;
     }
-    // Mês que não tem o dia do início (31 em fevereiro) não existe para a regra: recua um passo.
     steps -= 1;
   }
   return startWall;
@@ -285,19 +272,7 @@ function maxCandidatesPerPeriod(parts: RuleParts): number {
   }
 }
 
-/**
- * Regra válida que nunca casa. A checagem vem antes do expansor porque o `rrule`
- * percorre períodos até o ano 9999 procurando um candidato — num `FREQ=DAILY`
- * isso são milhões de iterações e segundos de CPU (6.1 e R1). As famílias
- * reconhecidas são:
- *
- * - `BYMONTH` com `BYMONTHDAY` que não existe em nenhum ano (30 de fevereiro);
- * - `BYDAY` com ordinal de mês impossível (`5MO` é o máximo de um mês);
- * - `BYSETPOS` maior que o número de candidatos que o período comporta.
- *
- * Uma regra que passe por aqui pode ainda não casar em casos raros (combinação de
- * ordinal com `BYMONTHDAY`); aí o teto de iterações do serviço é a rede de baixo.
- */
+/** O `rrule` percorre até o ano 9999 procurando candidato; famílias impossíveis são recusadas antes. */
 function ruleCannotMatch(parts: RuleParts): boolean {
   if (parts.byMonthDay.length > 0) {
     const months = parts.byMonth.length > 0 ? parts.byMonth : ALL_MONTHS;

@@ -144,10 +144,6 @@ function pendingOf(entityType: string, entityId: string) {
     .items.filter((row) => row.entityType === entityType);
 }
 
-/**
- * Conta as instruções SQL preparadas durante `run` cujo texto contém `needle`. O driver não
- * tem cache de preparo: cada consulta passa por `prepare`, então o número é o de consultas.
- */
 function countPrepared(needle: string, run: () => void): number {
   const spy = vi.spyOn(handle.sqlite, 'prepare');
   try {

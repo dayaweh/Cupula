@@ -23,20 +23,7 @@ export const MAX_FINANCE_IMPORT_BODY_BYTES = FINANCE_IMPORT_MAX_BYTES + 1024 * 1
 export const MAX_PEOPLE_IMPORT_BODY_BYTES = PEOPLE_IMPORT_MAX_BYTES + 1024 * 1024;
 export const MAX_PERSON_PHOTO_BODY_BYTES = PERSON_PHOTO_MAX_BYTES + 1024 * 1024;
 
-/**
- * Hash de CSP do `<style>` que o FullCalendar 6.1.22 injeta (contrato da fase 2, 6.5,
- * spike P1 relatado em `docs/seguranca/fase-2-spike-csp.md`).
- *
- * O pacote não publica CSS: na montagem ele cria **um** `<style data-fullcalendar>` sem
- * texto e insere as 249 regras por `sheet.insertRule`. A CSP confere o texto do elemento
- * — vazio —, então o hash que autoriza o calendário é o SHA-256 da string vazia. O hash
- * do texto das regras **não** autoriza o elemento (conferido no Chrome; ver o relatório).
- *
- * Consequências, registradas para quem subir a versão: o CSS continua vindo de JS, então
- * este hash não cobre o conteúdo das regras; o que mantém a política fechada é
- * `script-src 'self'` e a ausência de HTML injetado. `node scripts/calendar-csp-hashes.mjs
- * --check` (e o teste S14) falha quando o FullCalendar deixa o elemento vazio de ser vazio.
- */
+/** O FullCalendar cria um `<style data-fullcalendar>` vazio e insere as regras por `insertRule`; a CSP confere o texto vazio, então o hash é o da string vazia (conferido no Chrome). */
 export const CALENDAR_STYLE_HASH = 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=';
 
 export const CALENDAR_STYLE_HASHES = [CALENDAR_STYLE_HASH] as const;
@@ -219,9 +206,7 @@ export function originCheck(port: number): Middleware {
     }
     const site = c.req.header('sec-fetch-site')?.toLowerCase();
     const trusted = site === undefined || site === 'same-origin' || site === 'none';
-    // O callback do Google chega como navegação `cross-site` e sem `Origin` (5.1 item 3); a
-    // exceção é a mesma do `Host` — só `GET`, caminho exato e loopback. `Origin` presente
-    // continua tendo de ser o canônico: um `Origin` hostil no callback é `403` (S18).
+    // O callback do Google chega como navegação `cross-site` sem `Origin`; `Origin` presente continua tendo de ser o canônico.
     if (!trusted && !isDocumentNavigation(c) && !isGoogleCallbackRequest(c, port)) {
       throw refused();
     }

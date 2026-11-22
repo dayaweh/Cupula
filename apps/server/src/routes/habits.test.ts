@@ -476,7 +476,6 @@ describe('hábitos: validação, teto e referência alheia (6.1, 6.3 e 6.6)', ()
     const habit = await createHabit(signed);
     const id = text(habit.id);
 
-    // `1e400` vira `Infinity` no JSON e é recusado antes do serviço (6.1).
     const infinite = await call(signed.app, `${API}/habits/${id}/logs/${today()}`, {
       method: 'PUT',
       cookie: signed.cookie,

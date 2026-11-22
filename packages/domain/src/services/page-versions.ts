@@ -73,7 +73,6 @@ function findContent(db: CupulaDatabase, userId: string, pageId: string): PageCo
       .where(and(scoped(pageContents, userId), eq(pageContents.pageId, pageId)))
       .get();
   } catch (error) {
-    // `content_json` é `mode: 'json'`: JSON ilegível na leitura também é conteúdo corrompido.
     if (error instanceof SyntaxError) {
       throw new IntegrityError(CORRUPT_DOC_MESSAGE);
     }
@@ -110,10 +109,6 @@ function findVersion(
   return row;
 }
 
-/**
- * `content_json` e `data_json` são `mode: 'json'`: JSON ilegível no banco vira erro controlado
- * na leitura da linha, sem `SyntaxError` vazando para o cliente.
- */
 function readVersionRow<T>(read: () => T): T {
   try {
     return read();

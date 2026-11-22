@@ -55,15 +55,6 @@ function starts(occurrences: readonly Occurrence[]): number[] {
   return occurrences.map((occurrence) => occurrence.startAt);
 }
 
-/**
- * Menor de várias medidas do mesmo trabalho.
- *
- * O teto de 50 ms da 6.1 é sobre o trabalho do expansor, não sobre a pausa do escalonador:
- * sob a suíte inteira em paralelo uma medição isolada pega 60–70 ms de um processo
- * desalocado no meio, e o teste reprova sem que nada tenha ficado mais lento. Repetir e
- * ficar com a menor mede o trabalho de verdade — um laço de fato gasta segundos em
- * **todas** as rodadas, então a proteção continua valendo.
- */
 const MEASURE_ROUNDS = 7;
 
 function measure(run: () => void): number {

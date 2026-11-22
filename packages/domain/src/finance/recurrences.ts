@@ -66,22 +66,8 @@ function ruleParts(rrule: string): RruleParts {
 }
 
 /**
- * Traduz o dia pedido pela regra no contrato (2.5): o dia que não existe no mês cai no
- * **último dia do mês**. No `rrule` puro, `BYMONTHDAY=30` pula fevereiro e `BYMONTHDAY=31`
- * pula fevereiro, abril, junho, setembro e novembro — a ocorrência sumia do fluxo de caixa,
- * dos lembretes e da materialização. O contrato só cita o dia 31; a mesma regra vale para
- * 29 e 30 (e para 29 de fevereiro no anual), que é a intenção declarada dele.
- *
- * O caminho é: manter os dias pedidos, acrescentar o token de último dia (`-1`) e, na
- * expansão, aceitar o último dia apenas nos meses em que o dia pedido não existe
- * (`keepsMonthDay`). Nada de motor novo e nada além disso muda de comportamento; a regra
- * semanal não tem "dia 31" e sai intacta.
- *
- * Regra com `COUNT`: a contagem do RFC é sobre **candidatos**, então o token extra a
- * antecipa (uma regra de 12 vezes no dia 30 pode render menos ocorrências aceitas). A tela
- * de Finanças não cria `COUNT` — `financeRrule` monta só `FREQ`/`INTERVAL`/`BYDAY`/
- * `BYMONTHDAY`/`BYMONTH` e a 2.5 restringe a regra a intervalo, início e fim —, mas a
- * gramática da API aceita; o dia que não existe nunca fica de fora.
+ * O `rrule` pula o dia inexistente (`BYMONTHDAY=30` em fevereiro); o contrato manda cair no
+ * último dia do mês, por isso o token `-1` acompanha os dias pedidos.
  */
 function normalizeRule(parts: RruleParts, rrule: string, startDay: string): NormalizedRule {
   const monthly = parts.freq === 'MONTHLY';

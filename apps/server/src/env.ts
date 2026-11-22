@@ -73,11 +73,7 @@ export function googleCredentialsFromEnv(env: Env = process.env): GoogleClientCr
   };
 }
 
-/**
- * `redirect_uri` do callback: loopback na porta real do servidor (2.2 e 6.2). O Google só
- * aceita IP de loopback para app instalado; o `Location` de volta é montado no host canônico
- * pela C2, nunca com o `Host` recebido.
- */
+/** O Google só aceita IP de loopback como `redirect_uri` de app instalado. */
 export function googleRedirectUri(port: number): string {
   return `http://${LOOPBACK_HOST}:${port}${GOOGLE_CALLBACK_PATH}`;
 }

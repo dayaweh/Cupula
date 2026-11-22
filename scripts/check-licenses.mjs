@@ -63,7 +63,6 @@ function main() {
   for (const [path, entry] of Object.entries(lock.packages)) {
     if (!path.includes('node_modules/') || entry.dev || entry.link) continue;
     const manifestPath = join(root, path, 'package.json');
-    // Pacotes opcionais de outra plataforma não ficam instalados.
     if (!existsSync(manifestPath)) continue;
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
     const license = typeof manifest.license === 'string' ? manifest.license : 'DESCONHECIDA';

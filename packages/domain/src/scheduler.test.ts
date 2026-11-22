@@ -337,20 +337,16 @@ describe('nextTimeOfDay', () => {
   it('fuso inválido cai para UTC e o resultado é sempre futuro', () => {
     const now = at('2026-11-12T12:00:00Z');
     expect(nextTimeOfDay(now, '13:00', 'Lugar/Inexistente')).toBe(at('2026-11-12T13:00:00Z'));
-    // Virada do horário de verão em Nova York (1º/11/2026).
     const result = nextTimeOfDay(at('2026-10-31T10:00:00Z'), '03:00', 'America/New_York');
     expect(result).toBe(at('2026-11-01T08:00:00Z'));
   });
 
   it('horário que não existe no adiantamento vai para o fim do buraco', () => {
-    // 8/3/2026: em Nova York o relógio salta de 02:00 para 03:00. 02:30 não existe;
-    // o próximo instante válido é 03:00 EDT (07:00Z), não o dia seguinte.
     const result = nextTimeOfDay(at('2026-03-07T17:00:00Z'), '02:30', 'America/New_York');
     expect(result).toBe(at('2026-03-08T07:00:00Z'));
   });
 
   it('horário repetido no atraso usa a primeira ocorrência', () => {
-    // 1/11/2026: 01:30 acontece duas vezes em Nova York; agenda a primeira (EDT).
     const result = nextTimeOfDay(at('2026-10-31T12:00:00Z'), '01:30', 'America/New_York');
     expect(result).toBe(at('2026-11-01T05:30:00Z'));
   });

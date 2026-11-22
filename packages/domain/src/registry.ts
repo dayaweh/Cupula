@@ -270,7 +270,6 @@ export class EntityRegistry {
         continue;
       }
       const value: unknown = key === 'updatedAt' ? now : snapshot[key];
-      // Nulo não passa pelo mapeador: uma coluna JSON o transformaria no texto "null".
       const driverValue: unknown = value === null ? null : column.mapToDriverValue(value);
       assignments.push(sql`${sql.identifier(column.name)} = ${driverValue}`);
     }

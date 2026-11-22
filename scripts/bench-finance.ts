@@ -110,10 +110,6 @@ interface QueryCounter {
   read(): number;
 }
 
-/**
- * Instrumenta o `prepare` do driver para contar instruções. O drizzle chama `prepare` uma vez
- * por `.get()`/`.all()`/`.run()`, então o contador é o número de consultas SQL da chamada.
- */
 function installQueryCounter(): QueryCounter {
   let count = 0;
   const prototype: object = Database.prototype;

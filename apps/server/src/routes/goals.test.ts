@@ -462,7 +462,6 @@ describe('metas: validação, teto e referência alheia (6.1, 6.3 e 6.6)', () =>
     const goal = await createGoal(signed, { startDay: daysFromToday(-5) });
     const id = text(goal.id);
 
-    // `1e400` vira `Infinity` no JSON e é recusado antes do serviço (6.1).
     const infinite = await call(signed.app, `${API}/goals/${id}/checkins`, {
       method: 'POST',
       cookie: signed.cookie,

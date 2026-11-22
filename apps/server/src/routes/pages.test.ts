@@ -866,7 +866,6 @@ function record(value: unknown): Record<string, unknown> {
   return Object.fromEntries(Object.entries(value));
 }
 
-/** Lista JSON para leitura dos testes: `Array.isArray` sozinho alargaria para `any[]`. */
 function itemsOf(value: unknown): unknown[] {
   const items: unknown[] = [];
   if (Array.isArray(value)) {

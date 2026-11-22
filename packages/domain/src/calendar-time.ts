@@ -55,17 +55,7 @@ function readPart(
   return parts.find((part) => part.type === type)?.value ?? '0';
 }
 
-/**
- * Confere o formato e se o `Intl.DateTimeFormat` do processo **resolve** o nome (6.2).
- *
- * A lista de `Intl.supportedValuesOf('timeZone')` é só a dos canônicos do ICU do Node:
- * nomes IANA válidos e atuais que Firefox, Safari e o Google mandam (`Asia/Kolkata`,
- * `Europe/Kyiv`, `America/Argentina/Buenos_Aires`, `Etc/UTC`) ficavam de fora, e outros
- * (`Asia/Calcutta`, `Europe/Kiev`) passavam. A resolução do próprio `Intl` é a mesma que
- * formata as datas, então aceitar o que ela resolve não amplia nada além do que o processo
- * já sabe usar; o formato (regex) continua sendo a primeira barreira, e lixo, caminho e
- * deslocamento numérico continuam recusados (`SECURITY.md`, "Fuso vindo do cliente").
- */
+// O `Intl` do processo é a autoridade: a lista de `supportedValuesOf` do Node só traz os canônicos do ICU e recusa nomes válidos que os navegadores mandam.
 export function isSupportedTimeZone(name: string): boolean {
   return isKnownTimeZone(name);
 }

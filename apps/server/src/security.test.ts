@@ -874,7 +874,6 @@ describe('S18: callback do Google — exceção estreita de Host, método, camin
       const { app } = await signedIn();
       const response = await call(app, CALLBACK, { method, headers: { Host: LOOPBACK } });
       expect(response.status).toBe(403);
-      // HEAD não tem corpo por definição; os outros saem no envelope de erro de sempre.
       if (method !== 'HEAD') {
         expect((await readError(response)).code).toBe('forbidden');
       }

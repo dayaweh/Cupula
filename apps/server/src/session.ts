@@ -5,10 +5,7 @@ import type { AuthenticatedSession, Clock, SessionGrant, Vault } from '@cupula/d
 import { API_PREFIX, GOOGLE_CALLBACK_PATH, isApiPath } from './env.ts';
 import type { AppEnv } from './env.ts';
 
-/**
- * O prefixo `__Host-` obriga `Secure`, `Path=/` e ausência de `Domain`: o navegador recusa
- * o cookie se alguém tentar defini-lo de outro jeito ou a partir de outro host.
- */
+/** `__Host-` exige `Secure`, `Path=/` e ausência de `Domain`; o navegador recusa o cookie fora disso. */
 export const SESSION_COOKIE = '__Host-cupula_session';
 export const BACKGROUND_HEADER = 'x-cupula-background';
 
@@ -26,9 +23,7 @@ const LOCK_EXEMPT_ROUTES = new Set([
   `POST ${API_PREFIX}/auth/logout`,
 ]);
 
-// `Secure` mesmo em http: `cupula.localhost` é contexto seguro para o navegador, que aceita e
-// devolve o cookie ali (conferido no Chrome) e o esconde de páginas http de outros hosts.
-// Sem `Domain`, o cookie vale só para o host exato.
+// `cupula.localhost` é contexto seguro para o navegador, que aceita e devolve o cookie `Secure` em http.
 const COOKIE_BASE = { httpOnly: true, secure: true, sameSite: 'Strict', path: '/' } as const;
 
 export function setSessionCookie(c: Context, grant: SessionGrant, now: Clock): void {
@@ -68,7 +63,6 @@ export function readSession(
 export function sessionGuard(vault: Vault): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     if (isApiPath(c.req.path)) {
-      // HEAD é atendido pela rota GET correspondente.
       const method = c.req.method === 'HEAD' ? 'GET' : c.req.method;
       const key = `${method} ${c.req.path}`;
       if (!PUBLIC_ROUTES.has(key)) {

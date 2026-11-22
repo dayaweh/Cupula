@@ -801,14 +801,7 @@ function eventTimes(
   };
 }
 
-/**
- * Monta o corpo de escrita a partir da linha local (2.7). Só os campos que modelamos vão no
- * `PATCH`: `attendees`, `conferenceData` e `attachments` não aparecem e o Google os preserva.
- *
- * `description` e `location` vão sempre (nulos limpam); `recurrence` só quando há regra ou
- * exceção, salvo `clearRecurrence`; `reminders` só quando há lembrete — nulo não envia o campo
- * e o evento herda o padrão do calendário do Google.
- */
+/** Só os campos modelados vão no `PATCH`; `attendees`, `conferenceData` e `attachments` o Google preserva. */
 export function toRemoteEventBody(
   input: LocalEventInput,
   options: RemoteBodyOptions = {},
