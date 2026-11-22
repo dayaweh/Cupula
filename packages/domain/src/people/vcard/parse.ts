@@ -119,7 +119,7 @@ const MAX_TYPE_LENGTH = 40;
 
 const BIDI_MARKS = /[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
 const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
-const CONTROL_TEST = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
+const CONTROL_TEST = /[\u0000-\u0008\u000A-\u001F\u007F]/;
 const EMAIL_PATTERN = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
 const PROPERTY_NAME = /^[A-Za-z0-9-]+$/;
 const PHOTO_PROPERTY_START = /^(?:[A-Za-z0-9-]+\.)?PHOTO[;:]/i;
@@ -527,7 +527,7 @@ function typeLabel(property: RawProperty, fallback: string): string {
     return fallback;
   }
   for (const value of values) {
-    const label = unquote(value);
+    const label = unquote(value).replace(CONTROL_CHARS, '').replace(BIDI_MARKS, '');
     if (label.length > 0 && label.length <= MAX_TYPE_LENGTH) {
       return label;
     }

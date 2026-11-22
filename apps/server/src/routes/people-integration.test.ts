@@ -292,6 +292,8 @@ describe('nada de Pessoas vai ao Google', () => {
 
     const person = await createPerson(signed, {
       name: 'Helena Prado',
+      birthday: daysAhead(10),
+      dates: [{ label: 'Casamento Secreto', month: 5, day: 3, yearly: true }],
       emails: [{ label: 'Pessoal', address: 'helena@exemplo.com' }],
       phones: [{ label: 'Celular', number: '+55 11 98765-4321' }],
     });
@@ -333,6 +335,8 @@ describe('nada de Pessoas vai ao Google', () => {
       expect(request.body).not.toContain('Helena');
       expect(request.body).not.toContain('helena@exemplo.com');
       expect(request.body).not.toContain('11987654321');
+      expect(request.body).not.toContain('Casamento Secreto');
+      expect(request.body).not.toContain('personIds');
     }
     const remote = fake.listEvents(PRIMARY)[0];
     expect(remote).toBeDefined();
@@ -352,6 +356,7 @@ describe('nada de Pessoas vai ao Google', () => {
     const person = await createPerson(signed, {
       name: 'Helena Prado',
       birthday: daysAhead(2),
+      dates: [{ label: 'Casamento Secreto', month: 5, day: 3, yearly: true }],
       emails: [{ label: 'Pessoal', address: 'helena@exemplo.com' }],
     });
     expect(fake.countRequests()).toBe(0);

@@ -1,6 +1,6 @@
 import { deflateSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
-import { LIMITS } from '@cupula/contracts';
+import { LIMITS, PEOPLE_IMPORT_MAX_BYTES } from '@cupula/contracts';
 import {
   API,
   call,
@@ -8,7 +8,9 @@ import {
   createHarness,
   PASSWORD,
   readError,
+  readItems,
   readJson,
+  sessionCookie,
   signedIn,
   text,
 } from '../test-helpers.ts';
@@ -79,9 +81,9 @@ function png(width: number, height = width, trailer?: Buffer): Buffer {
   ]);
 }
 
-function photoForm(bytes: Buffer, baseRevision: number): FormData {
+function photoForm(bytes: Buffer, baseRevision: number, mime = 'image/png'): FormData {
   const form = new FormData();
-  form.set('file', new Blob([new Uint8Array(bytes)], { type: 'image/png' }), 'foto.png');
+  form.set('file', new Blob([new Uint8Array(bytes)], { type: mime }), 'foto.png');
   form.set('baseRevision', String(baseRevision));
   return form;
 }
@@ -114,6 +116,9 @@ interface Foreign {
   readonly pageId: string;
   readonly photoFileId: string;
   readonly taskId: string;
+  readonly tagId: string;
+  readonly areaId: string;
+  readonly batchId: string;
 }
 
 async function foreignWorld(): Promise<Foreign> {
@@ -138,6 +143,19 @@ async function foreignWorld(): Promise<Foreign> {
   const page = services.pages.create(ctx, { title: 'Nota alheia' });
   const withPhoto = await services.people.setPhoto(ctx, person.id, png(256), 'a.png', 1);
   const task = services.tasks.create(ctx, { title: 'Tarefa alheia', personIds: [person.id] });
+  const tag = services.tags.create(ctx, { name: 'Tag alheia' });
+  const area = services.lifeAreas.create(ctx, { name: 'Área alheia' });
+  const previewCtx = { ...ctx, sessionId: 'sessao-alheia' };
+  const preview = services.personImport.preview(previewCtx, {
+    bytes: new TextEncoder().encode(
+      ['BEGIN:VCARD', 'VERSION:3.0', 'FN:Contato alheio', 'END:VCARD'].join(CRLF),
+    ),
+    fileName: 'alheio.vcf',
+  });
+  const batch = await services.personImport.commit(previewCtx, {
+    previewToken: preview.previewToken,
+    rows: [{ line: 1, include: true }],
+  });
   other.vault.close();
   return {
     personId: person.id,
@@ -147,6 +165,9 @@ async function foreignWorld(): Promise<Foreign> {
     pageId: page.id,
     photoFileId: text(withPhoto.photoFileId),
     taskId: task.id,
+    tagId: tag.id,
+    areaId: area.id,
+    batchId: batch.id,
   };
 }
 
@@ -161,6 +182,29 @@ describe('404 de outro dono na matriz de rotas de pessoa', () => {
     const id = foreign.personId;
     const from = Date.now() - 86_400_000;
     const to = Date.now();
+    const ownTask = await readJson(
+      await call(signed.app, `${API}/tasks`, {
+        cookie: signed.cookie,
+        json: { title: 'Tarefa minha' },
+      }),
+    );
+    const [calendar] = await readItems(
+      await call(signed.app, `${API}/calendars`, { cookie: signed.cookie }),
+    );
+    const startAt = to + 3_600_000;
+    const ownEvent = await readJson(
+      await call(signed.app, `${API}/events`, {
+        cookie: signed.cookie,
+        json: {
+          calendarId: text(calendar?.id),
+          title: 'Evento meu',
+          allDay: false,
+          startAt,
+          endAt: startAt + 3_600_000,
+          timeZone: 'America/Sao_Paulo',
+        },
+      }),
+    );
 
     const cases: readonly (readonly [
       string,
@@ -206,9 +250,17 @@ describe('404 de outro dono na matriz de rotas de pessoa', () => {
       ['DELETE', `/people/${id}/photo?baseRevision=1`, undefined, undefined],
       ['PATCH', `/circles/${foreign.circleId}`, { baseRevision: 1, name: 'x' }, undefined],
       ['DELETE', `/circles/${foreign.circleId}`, undefined, undefined],
+      ['PUT', '/circles/order', { ids: [foreign.circleId] }, undefined],
       ['GET', `/pages/${foreign.pageId}/mentions`, undefined, undefined],
       ['GET', `/files/${foreign.photoFileId}`, undefined, undefined],
-      ['DELETE', `/people/imports/${MISSING_ID}`, undefined, undefined],
+      ['GET', `/files/${foreign.photoFileId}/meta`, undefined, undefined],
+      ['DELETE', `/people/imports/${foreign.batchId}`, undefined, undefined],
+      ['GET', `/people/export.vcf?circleId=${foreign.circleId}`, undefined, undefined],
+      ['GET', `/people/export.vcf?tagId=${foreign.tagId}`, undefined, undefined],
+      ['GET', `/people/export.vcf?areaId=${foreign.areaId}`, undefined, undefined],
+      ['PUT', '/taggings', { entityType: 'person', entityId: id, tagIds: [] }, undefined],
+      ['PATCH', `/tasks/${text(ownTask.id)}`, { baseRevision: 1, personIds: [id] }, undefined],
+      ['PATCH', `/events/${text(ownEvent.id)}`, { baseRevision: 1, personIds: [id] }, undefined],
     ];
 
     for (const [method, route, body, headers] of cases) {
@@ -246,6 +298,85 @@ describe('404 de outro dono na matriz de rotas de pessoa', () => {
       });
       expect([item.route, response.status]).toEqual([item.route, 404]);
     }
+  });
+});
+
+describe('404 de filho no pai errado do mesmo dono', () => {
+  it('interação e data de outra pessoa respondem 404, e a nota de outra pessoa responde 409', async () => {
+    const signed = await signedIn();
+    const first = await readJson(
+      await call(signed.app, `${API}/people`, { cookie: signed.cookie, json: { name: 'Helena' } }),
+    );
+    const second = await readJson(
+      await call(signed.app, `${API}/people`, { cookie: signed.cookie, json: { name: 'Tomás' } }),
+    );
+    const firstId = text(first.id);
+    const secondId = text(second.id);
+
+    const interaction = await readJson(
+      await call(signed.app, `${API}/people/${secondId}/interactions`, {
+        cookie: signed.cookie,
+        json: { kind: 'call', occurredOn: '2026-01-02', summary: 'Ligação' },
+      }),
+    );
+    const date = await readJson(
+      await call(signed.app, `${API}/people/${secondId}/dates`, {
+        cookie: signed.cookie,
+        json: { label: 'Casamento', month: 5, day: 3, yearly: true },
+      }),
+    );
+
+    const cases: readonly (readonly [string, string, Record<string, unknown> | undefined])[] = [
+      [
+        'PATCH',
+        `/people/${firstId}/interactions/${text(interaction.id)}`,
+        { baseRevision: 1, summary: 'x' },
+      ],
+      ['DELETE', `/people/${firstId}/interactions/${text(interaction.id)}`, undefined],
+      ['PATCH', `/people/${firstId}/dates/${text(date.id)}`, { baseRevision: 1, label: 'x' }],
+      ['DELETE', `/people/${firstId}/dates/${text(date.id)}`, undefined],
+    ];
+    for (const [method, route, body] of cases) {
+      const response = await call(signed.app, `${API}${route}`, {
+        method,
+        cookie: signed.cookie,
+        ...(body === undefined ? {} : { json: body }),
+      });
+      expect([route, response.status]).toEqual([route, 404]);
+      expect([route, (await readError(response)).code]).toEqual([route, 'not_found']);
+    }
+
+    const page = await readJson(
+      await call(signed.app, `${API}/pages`, { cookie: signed.cookie, json: { title: 'Tomás' } }),
+    );
+    const pageId = text(page.id);
+
+    expect(
+      (
+        await call(signed.app, `${API}/people/${secondId}/note`, {
+          method: 'PUT',
+          cookie: signed.cookie,
+          json: { pageId, baseRevision: 1 },
+        })
+      ).status,
+    ).toBe(200);
+
+    const linked = await call(signed.app, `${API}/people/${firstId}/note`, {
+      method: 'PUT',
+      cookie: signed.cookie,
+      json: { pageId, baseRevision: 1 },
+    });
+    expect(linked.status).toBe(409);
+    expect((await readError(linked)).code).toBe('conflict');
+    expect(
+      (
+        await call(signed.app, `${API}/people/${firstId}`, {
+          method: 'PATCH',
+          cookie: signed.cookie,
+          json: { baseRevision: 1, pageId },
+        })
+      ).status,
+    ).toBe(409);
   });
 });
 
@@ -288,6 +419,161 @@ describe('menção de pessoa é sempre pessoal', () => {
     expect(mentions).toEqual({ items: [] });
   });
 
+  it('vínculo de menção numa nota de cúpula não entra nas notas, nos contadores nem no impacto', async () => {
+    const signed = await signedIn();
+    const person = await readJson(
+      await call(signed.app, `${API}/people`, {
+        cookie: signed.cookie,
+        json: { name: 'Helena Prado' },
+      }),
+    );
+    const personId = text(person.id);
+    const cupola = await readJson(
+      await call(signed.app, `${API}/cupolas`, {
+        cookie: signed.cookie,
+        json: { name: 'Casa' },
+      }),
+    );
+    const page = await readJson(
+      await call(signed.app, `${API}/pages`, {
+        cookie: signed.cookie,
+        json: { title: 'Nota compartilhada' },
+      }),
+    );
+    const pageId = text(page.id);
+    const project = await call(signed.app, `${API}/projects`, {
+      cookie: signed.cookie,
+      json: { cupolaId: text(cupola.id), name: 'Reforma', pageId },
+    });
+    expect(project.status).toBe(201);
+
+    const link = await call(signed.app, `${API}/links`, {
+      cookie: signed.cookie,
+      json: {
+        sourceType: 'page',
+        sourceId: pageId,
+        targetType: 'person',
+        targetId: personId,
+        relation: 'mentions',
+        meta: { name: 'Helena Prado' },
+      },
+    });
+    expect(link.status).toBe(201);
+
+    const notes = await readJson(
+      await call(signed.app, `${API}/people/${personId}/notes`, { cookie: signed.cookie }),
+    );
+    expect(notes).toEqual({ items: [], nextCursor: null });
+
+    const detail = await readJson(
+      await call(signed.app, `${API}/people/${personId}`, { cookie: signed.cookie }),
+    );
+    expect(detail).toMatchObject({ counters: { mentions: 0, notes: 0 } });
+
+    const impact = await readJson(
+      await call(signed.app, `${API}/people/${personId}/impact`, { cookie: signed.cookie }),
+    );
+    expect(impact).toMatchObject({ mentions: 0, notes: 0 });
+  });
+
+  it('menção a id forjado responde 400 e a id de outro cofre vira texto sem link', async () => {
+    const signed = await signedIn();
+    const page = await readJson(
+      await call(signed.app, `${API}/pages`, { cookie: signed.cookie, json: { title: 'Nota' } }),
+    );
+    const pageId = text(page.id);
+
+    const forged = await call(signed.app, `${API}/pages/${pageId}/content`, {
+      method: 'PATCH',
+      cookie: signed.cookie,
+      json: {
+        baseRevision: numeric(page.revision),
+        doc: docWithMention(pageId, 'nao-e-um-uuid', 'Forjada'),
+      },
+    });
+    expect(forged.status).toBe(400);
+    expect((await readError(forged)).code).toBe('validation_error');
+
+    const foreign = await foreignWorld();
+    const saved = await call(signed.app, `${API}/pages/${pageId}/content`, {
+      method: 'PATCH',
+      cookie: signed.cookie,
+      json: {
+        baseRevision: numeric(page.revision),
+        doc: docWithMention(pageId, foreign.personId, 'Helena Disfarçada'),
+      },
+    });
+    expect(saved.status).toBe(200);
+
+    const mentions = await readJson(
+      await call(signed.app, `${API}/pages/${pageId}/mentions`, { cookie: signed.cookie }),
+    );
+    expect(mentions).toEqual({
+      items: [
+        {
+          personId: foreign.personId,
+          name: 'Helena Disfarçada',
+          photoFileId: null,
+          deleted: true,
+        },
+      ],
+    });
+    expect(
+      (
+        await call(signed.app, `${API}/people/${foreign.personId}/notes`, {
+          cookie: signed.cookie,
+        })
+      ).status,
+    ).toBe(404);
+    const content = await readJson(
+      await call(signed.app, `${API}/pages/${pageId}`, { cookie: signed.cookie }),
+    );
+    expect(JSON.stringify(content.doc)).toContain('Helena Disfarçada');
+  });
+
+  it('apagar a pessoa deixa a menção como texto e a nota continua salvável', async () => {
+    const signed = await signedIn();
+    const person = await readJson(
+      await call(signed.app, `${API}/people`, { cookie: signed.cookie, json: { name: 'Helena' } }),
+    );
+    const page = await readJson(
+      await call(signed.app, `${API}/pages`, { cookie: signed.cookie, json: { title: 'Nota' } }),
+    );
+    const pageId = text(page.id);
+    const doc = docWithMention(pageId, text(person.id), 'Helena');
+
+    const saved = await call(signed.app, `${API}/pages/${pageId}/content`, {
+      method: 'PATCH',
+      cookie: signed.cookie,
+      json: { baseRevision: numeric(page.revision), doc },
+    });
+    expect(saved.status).toBe(200);
+    const baseRevision = numeric((await readJson(saved)).revision);
+
+    expect(
+      (
+        await call(signed.app, `${API}/people/${text(person.id)}`, {
+          method: 'DELETE',
+          cookie: signed.cookie,
+        })
+      ).status,
+    ).toBe(200);
+
+    const mentions = await readJson(
+      await call(signed.app, `${API}/pages/${pageId}/mentions`, { cookie: signed.cookie }),
+    );
+    expect(mentions).toEqual({
+      items: [{ personId: text(person.id), name: 'Helena', photoFileId: null, deleted: true }],
+    });
+
+    const resaved = await call(signed.app, `${API}/pages/${pageId}/content`, {
+      method: 'PATCH',
+      cookie: signed.cookie,
+      json: { baseRevision, doc },
+    });
+    expect(resaved.status).toBe(200);
+  });
+
   it('menção a id desconhecido não cria link e a nota continua salvável', async () => {
     const signed = await signedIn();
     const page = await readJson(
@@ -306,6 +592,59 @@ describe('menção de pessoa é sempre pessoal', () => {
     expect(mentions).toMatchObject({
       items: [{ personId: MISSING_ID, name: 'Ninguém', photoFileId: null, deleted: true }],
     });
+  });
+});
+
+describe('prévia de vCard presa ao dono e à sessão', () => {
+  it('token de outra sessão do mesmo cofre responde 404', async () => {
+    const signed = await signedIn();
+    const preview = await call(signed.app, `${API}/people/imports/preview`, {
+      method: 'POST',
+      cookie: signed.cookie,
+      body: vcardForm(['BEGIN:VCARD', 'VERSION:3.0', 'FN:Helena Prado', 'END:VCARD'].join(CRLF)),
+    });
+    expect(preview.status).toBe(200);
+    const token = text((await readJson(preview)).previewToken);
+
+    const login = await call(signed.app, `${API}/auth/login`, {
+      json: { password: PASSWORD },
+    });
+    expect(login.status).toBe(200);
+    const otherCookie = sessionCookie(login);
+    expect(otherCookie).not.toBe(signed.cookie);
+
+    const commit = await call(signed.app, `${API}/people/imports`, {
+      cookie: otherCookie,
+      json: { previewToken: token, rows: [{ line: 1, include: true }] },
+    });
+    expect(commit.status).toBe(404);
+    expect((await readError(commit)).code).toBe('not_found');
+  });
+});
+
+describe('filtros e busca não confirmam pessoa, círculo, tag ou área de outro dono', () => {
+  it('devolvem lista vazia sem expor o item alheio', async () => {
+    const signed = await signedIn();
+    const foreign = await foreignWorld();
+    for (const query of [
+      `circleId=${foreign.circleId}`,
+      `tagId=${foreign.tagId}`,
+      `areaId=${foreign.areaId}`,
+      `q=${encodeURIComponent('Pessoa de outro cofre')}`,
+    ]) {
+      const response = await call(signed.app, `${API}/people?${query}`, {
+        cookie: signed.cookie,
+      });
+      expect([query, response.status]).toEqual([query, 200]);
+      expect([query, (await readJson(response)).items]).toEqual([query, []]);
+    }
+    const targets = await call(
+      signed.app,
+      `${API}/people/mention-targets?q=${encodeURIComponent('Pessoa de outro cofre')}`,
+      { cookie: signed.cookie },
+    );
+    expect(targets.status).toBe(200);
+    expect(await readJson(targets)).toEqual({ items: [] });
   });
 });
 
@@ -331,6 +670,43 @@ describe('foto poliglota', () => {
       expect(response.status).toBe(400);
       expect((await readError(response)).code).toBe('validation_error');
     }
+  });
+
+  it('decide o tipo pelos magic bytes e recusa GIF, AVIF e MIME mentiroso', async () => {
+    const signed = await signedIn();
+    const person = await readJson(
+      await call(signed.app, `${API}/people`, { cookie: signed.cookie, json: { name: 'Tomás' } }),
+    );
+    const id = text(person.id);
+    const cases: readonly (readonly [Buffer, string])[] = [
+      [Buffer.concat([Buffer.from('GIF89a', 'latin1'), Buffer.alloc(32)]), 'image/png'],
+      [
+        Buffer.concat([
+          Buffer.from([0x00, 0x00, 0x00, 0x20]),
+          Buffer.from('ftypavif', 'latin1'),
+          Buffer.alloc(16),
+        ]),
+        'image/png',
+      ],
+      [Buffer.from('<html><script>alert(1)</script></html>'), 'image/jpeg'],
+      [png(63), 'image/png'],
+    ];
+    for (const [bytes, mime] of cases) {
+      const response = await call(signed.app, `${API}/people/${id}/photo`, {
+        method: 'PUT',
+        cookie: signed.cookie,
+        body: photoForm(bytes, 1, mime),
+      });
+      expect([mime, bytes.length, response.status]).toEqual([mime, bytes.length, 400]);
+      expect((await readError(response)).code).toBe('validation_error');
+    }
+
+    const validWithWrongMime = await call(signed.app, `${API}/people/${id}/photo`, {
+      method: 'PUT',
+      cookie: signed.cookie,
+      body: photoForm(png(64), 1, 'application/octet-stream'),
+    });
+    expect(validWithWrongMime.status).toBe(200);
   });
 
   it('não aceita multipart em rota humana de JSON', async () => {
@@ -385,16 +761,97 @@ describe('vCard hostil', () => {
       'FN:Base64 Ruim',
       'PHOTO;ENCODING=b:%%%nao-e-base64%%%',
       'END:VCARD',
+      'BEGIN:VCARD',
+      'VERSION:3.0',
+      'FN:Vetor',
+      `PHOTO;VALUE=uri:data:image/svg+xml;base64,${Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>').toString('base64')}`,
+      'END:VCARD',
     ].join(CRLF);
     const response = await preview(hostilePhoto);
     expect(response.status).toBe(200);
     const body = await readJson(response);
     const rows = Array.isArray(body.rows) ? body.rows.map(record) : [];
-    expect(rows).toHaveLength(2);
+    expect(rows).toHaveLength(3);
     for (const row of rows) {
       expect(row.photo === 'ignored' || row.error !== null).toBe(true);
     }
     expect(rows[0]?.photo).toBe('ignored');
+    expect(rows[2]?.photo).toBe('ignored');
+    expect(rows[2]?.photoReason).toBe('not_image');
+  });
+
+  it('recusa dobra infinita e 10 MiB + 1, e lê QP/charset malformados sem quebrar', async () => {
+    const signed = await signedIn();
+    const preview = (content: string): Promise<Response> =>
+      call(signed.app, `${API}/people/imports/preview`, {
+        method: 'POST',
+        cookie: signed.cookie,
+        body: vcardForm(content),
+      });
+
+    const folded = [
+      'BEGIN:VCARD',
+      'VERSION:3.0',
+      'FN:Helena',
+      ...Array.from({ length: 150 }, () => ` ${'x'.repeat(80)}`),
+      'END:VCARD',
+    ].join(CRLF);
+    expect((await preview(folded)).status).toBe(409);
+
+    const hugeForm = new FormData();
+    hugeForm.set(
+      'file',
+      new Blob([new Uint8Array(PEOPLE_IMPORT_MAX_BYTES + 1).fill(0x61)], {
+        type: 'text/vcard',
+      }),
+      'grande.vcf',
+    );
+    const huge = await call(signed.app, `${API}/people/imports/preview`, {
+      method: 'POST',
+      cookie: signed.cookie,
+      body: hugeForm,
+    });
+    expect(huge.status).toBe(413);
+
+    const malformed = await preview(
+      [
+        'BEGIN:VCARD',
+        'VERSION:3.0',
+        'FN;ENCODING=QUOTED-PRINTABLE;CHARSET=:Helena=ZZPrado=',
+        'EMAIL;ENCODING=QUOTED-PRINTABLE;CHARSET=X-NADA:helena@exemplo.com',
+        'END:VCARD',
+      ].join(CRLF),
+    );
+    expect(malformed.status).toBe(200);
+    const malformedBody = await readJson(malformed);
+    const malformedRows = Array.isArray(malformedBody.rows) ? malformedBody.rows.map(record) : [];
+    expect(malformedRows[0]).toMatchObject({
+      name: 'Helena=ZZPrado=',
+      error: null,
+      emails: ['helena@exemplo.com'],
+    });
+
+    const literalBreak = await preview(
+      [
+        'BEGIN:VCARD',
+        'VERSION:3.0',
+        'FN;ENCODING=QUOTED-PRINTABLE:Helena=0APrado',
+        'END:VCARD',
+        'BEGIN:VCARD',
+        'VERSION:3.0',
+        'FN:Helena\u0001Prado',
+        'END:VCARD',
+      ].join(CRLF),
+    );
+    expect(literalBreak.status).toBe(200);
+    const breakBody = await readJson(literalBreak);
+    const breakRows = Array.isArray(breakBody.rows) ? breakBody.rows.map(record) : [];
+    expect(breakRows).toHaveLength(2);
+    for (const row of breakRows) {
+      expect(row.error).toBe('invalid_value');
+      expect(row.include).toBe(false);
+    }
+    expect(breakRows[0]?.name).toBe('Helena Prado');
   });
 
   it('a exportação escapa `;`, `,` e `\\` e não cria propriedade nova', async () => {
@@ -418,6 +875,31 @@ describe('vCard hostil', () => {
       json: { name: 'Helena\r\nEMAIL:malicioso@exemplo.com' },
     });
     expect(injected.status).toBe(400);
+  });
+
+  it('exporta fórmula como texto literal, com anexo, nosniff e CSP sandbox', async () => {
+    const signed = await signedIn();
+    const created = await call(signed.app, `${API}/people`, {
+      cookie: signed.cookie,
+      json: { name: '=1+1', company: '+55', metWhere: '@soma' },
+    });
+    expect(created.status).toBe(201);
+
+    const response = await call(signed.app, `${API}/people/export.vcf?photos=0`, {
+      cookie: signed.cookie,
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-disposition')).toMatch(
+      /^attachment; filename="pessoas\.vcf"$/,
+    );
+    expect(response.headers.get('content-security-policy')).toContain('sandbox');
+    expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+
+    const raw = await response.text();
+    expect(raw).toContain('FN:=1+1');
+    expect(raw).toContain('ORG:+55');
+    expect(raw).toContain('NOTE:@soma');
+    expect(raw.split(CRLF).filter((line) => line.startsWith('FN:'))).toHaveLength(1);
   });
 });
 
@@ -453,6 +935,43 @@ describe('tetos e log', () => {
     });
     expect(tooManyPeople.status).toBe(400);
 
+    const tooManyEventPeople = await call(signed.app, `${API}/events`, {
+      cookie: signed.cookie,
+      json: {
+        calendarId: '01234567-89ab-7def-8123-456789abcdef',
+        title: 'Evento',
+        allDay: false,
+        startAt: Date.now() + 3_600_000,
+        endAt: Date.now() + 7_200_000,
+        timeZone: 'America/Sao_Paulo',
+        personIds: Array.from({ length: LIMITS.eventPeople + 1 }, () => text(person.id)),
+      },
+    });
+    expect(tooManyEventPeople.status).toBe(400);
+
+    const tooManyDates = await call(signed.app, `${API}/people`, {
+      cookie: signed.cookie,
+      json: {
+        name: 'Datas demais',
+        dates: Array.from({ length: LIMITS.personDates + 1 }, () => ({
+          label: 'Data',
+          month: 1,
+          day: 1,
+          yearly: true,
+        })),
+      },
+    });
+    expect(tooManyDates.status).toBe(400);
+
+    const tooManyCircles = await call(signed.app, `${API}/people`, {
+      cookie: signed.cookie,
+      json: {
+        name: 'Helena',
+        circleIds: Array.from({ length: LIMITS.circlesPerPerson + 1 }, () => text(person.id)),
+      },
+    });
+    expect(tooManyCircles.status).toBe(400);
+
     const hugeList = await call(signed.app, `${API}/people?limit=${LIMITS.pageSize + 1}`, {
       cookie: signed.cookie,
     });
@@ -482,8 +1001,42 @@ describe('tetos e log', () => {
       cookie: signed.cookie,
     });
 
+    const circle = await readJson(
+      await call(signed.app, `${API}/circles`, {
+        cookie: signed.cookie,
+        json: { name: 'Círculo Secreto', palette: 'teal' },
+      }),
+    );
+    await call(signed.app, `${API}/circles/${text(circle.id)}`, {
+      method: 'DELETE',
+      cookie: signed.cookie,
+    });
+    const preview = await call(signed.app, `${API}/people/imports/preview`, {
+      method: 'POST',
+      cookie: signed.cookie,
+      body: vcardForm(
+        [
+          'BEGIN:VCARD',
+          'VERSION:3.0',
+          'FN:Segredo Vazado',
+          'EMAIL:segredo@exemplo.com',
+          'END:VCARD',
+        ].join(CRLF),
+      ),
+    });
+    expect(preview.status).toBe(200);
+
     const serialized = JSON.stringify(signed.logs);
-    for (const secret of ['Helena', 'helena@exemplo.com', '98765', 'Feira secreta', 'quebrado']) {
+    for (const secret of [
+      'Helena',
+      'helena@exemplo.com',
+      '98765',
+      'Feira secreta',
+      'quebrado',
+      'Círculo Secreto',
+      'Segredo Vazado',
+      'segredo@exemplo.com',
+    ]) {
       expect([secret, serialized.includes(secret)]).toEqual([secret, false]);
     }
   });

@@ -165,6 +165,24 @@ describe('vCard: nome', () => {
     expect(parseVCard(text).cards[0]?.error).toBe('invalid_value');
   });
 
+  it('marca quebra de linha literal vinda de QUOTED-PRINTABLE como valor inválido', () => {
+    const text = card(['FN;ENCODING=QUOTED-PRINTABLE:Helena=0APrado=0D']);
+    const result = parseVCard(text).cards[0];
+    expect(result?.error).toBe('invalid_value');
+    expect(result?.name).toBe('Helena Prado');
+  });
+
+  it('lê QUOTED-PRINTABLE e CHARSET malformados sem quebrar o cartão', () => {
+    const text = card([
+      'FN;ENCODING=QUOTED-PRINTABLE;CHARSET=:Helena=ZZPrado=',
+      'EMAIL;ENCODING=QUOTED-PRINTABLE;CHARSET=X-NADA:helena@example.com',
+    ]);
+    const result = parseVCard(text).cards[0];
+    expect(result?.error).toBeNull();
+    expect(result?.name).toBe('Helena=ZZPrado=');
+    expect(result?.emails).toEqual([{ label: 'Pessoal', address: 'helena@example.com' }]);
+  });
+
   it('marca propriedade singular repetida', () => {
     const text = card(['FN:Helena', 'FN:Outra']);
     expect(parseVCard(text).cards[0]?.error).toBe('duplicate_property');
@@ -203,6 +221,20 @@ describe('vCard: contato', () => {
     const text = card(['FN:Helena', 'EMAIL;TYPE="trabalho, antigo":helena@example.com']);
     expect(parseVCard(text).cards[0]?.emails).toEqual([
       { label: 'trabalho, antigo', address: 'helena@example.com' },
+    ]);
+  });
+
+  it('limpa caractere de controle e marca de direção do rótulo TYPE', () => {
+    const text = card([
+      'FN:Helena',
+      'EMAIL;TYPE=tra\u0001ba\u202Elho:helena@example.com',
+      'TEL;TYPE=cel\u0001ular:+55 11 98765-4321',
+    ]);
+    expect(parseVCard(text).cards[0]?.emails).toEqual([
+      { label: 'trabalho', address: 'helena@example.com' },
+    ]);
+    expect(parseVCard(text).cards[0]?.phones).toEqual([
+      { label: 'celular', number: '+55 11 98765-4321' },
     ]);
   });
 
