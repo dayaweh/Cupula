@@ -85,7 +85,9 @@ describe('gaveta do celular', () => {
     await user.click(open);
     await user.click(within(screen.getByRole('dialog')).getByRole('link', { name: 'Pessoas' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 1, name: 'Pessoas' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Pessoas' }, { timeout: 5_000 }),
+    ).toBeInTheDocument();
   });
 });
 
@@ -190,7 +192,8 @@ describe('rotas', () => {
         area.id !== 'calendar' &&
         area.id !== 'goals' &&
         area.id !== 'finance' &&
-        area.id !== 'projects',
+        area.id !== 'projects' &&
+        area.id !== 'people',
     ).map((area) => [area.path]),
   )('%s diz que a área chega em uma fase futura', (path) => {
     renderApp(path);

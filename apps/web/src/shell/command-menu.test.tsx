@@ -259,6 +259,80 @@ describe('paleta: destino por tipo da busca (I8)', () => {
     );
   });
 
+  it('pessoa abre o detalhe, com as iniciais e o tipo Pessoa (7.10 e I7)', async () => {
+    const { user, option, router } = await openPaletteWith({
+      entityType: 'person',
+      entityId: '00000000-0000-7000-8000-0000000000b1',
+      title: 'Helena Prado',
+    });
+    expect(within(option).getByText('Pessoa')).toBeInTheDocument();
+    expect(within(option).getByText('HP')).toBeInTheDocument();
+    await user.keyboard('{Enter}');
+
+    await waitFor(
+      () => {
+        expect(router.state.location.pathname).toBe(
+          '/pessoas/00000000-0000-7000-8000-0000000000b1',
+        );
+      },
+      { timeout: 10_000 },
+    );
+  });
+
+  it('comando "Nova pessoa" abre a criação rápida e cria (7.10)', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    renderApp('/', { api });
+
+    await user.keyboard('{Control>}k{/Control}');
+    const option = await screen.findByRole('option', { name: /^Nova pessoa$/ });
+    await user.click(option);
+
+    const dialog = await screen.findByRole('dialog', { name: 'Nova pessoa' });
+    await user.type(within(dialog).getByLabelText('Nome'), 'Tomás Albuquerque');
+    await user.click(within(dialog).getByRole('button', { name: 'Criar pessoa' }));
+
+    await waitFor(() => {
+      expect(api.callsTo('POST', '/people')).toHaveLength(1);
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Nova pessoa' })).not.toBeInTheDocument();
+    });
+  });
+
+  it('comandos de Pessoas levam à lista, a contatar e aos aniversários (7.10)', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    const { router } = renderApp('/', { api });
+
+    await user.keyboard('{Control>}k{/Control}');
+    await user.click(await screen.findByRole('option', { name: /^Ir para Pessoas$/ }));
+    await waitFor(
+      () => {
+        expect(router.state.location.pathname).toBe('/pessoas');
+      },
+      { timeout: 10_000 },
+    );
+
+    await user.keyboard('{Control>}k{/Control}');
+    await user.click(await screen.findByRole('option', { name: /^A contatar$/ }));
+    await waitFor(
+      () => {
+        expect(router.state.location.pathname).toBe('/pessoas/a-contatar');
+      },
+      { timeout: 10_000 },
+    );
+
+    await user.keyboard('{Control>}k{/Control}');
+    await user.click(await screen.findByRole('option', { name: /^Aniversários$/ }));
+    await waitFor(
+      () => {
+        expect(router.state.location.pathname).toBe('/pessoas/aniversarios');
+      },
+      { timeout: 10_000 },
+    );
+  });
+
   it('comando "Projetos" abre o quadro (7.9)', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();

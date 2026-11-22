@@ -4,6 +4,7 @@ import { useT } from '@cupula/i18n/react';
 import { CommandPalette, type CommandPaletteGroup, type ThemeChoice } from '@cupula/ui';
 import {
   AlarmClock,
+  Cake,
   CalendarDays,
   FileText,
   FolderKanban,
@@ -24,11 +25,16 @@ import {
   SquareCheck,
   Sun,
   Target,
+  UserPlus,
+  UsersRound,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
+import { useCircles } from '../api/circles-hooks.ts';
 import { useSearch } from '../api/hooks.ts';
 import { ACTIVITY_PATH, AREAS, SETTINGS_PATH, STYLEGUIDE_PATH } from '../areas.ts';
+import { PersonAvatar } from '../pages/people/person-avatar.tsx';
+import { QuickCreatePerson } from '../pages/people/quick-create.tsx';
 import { useAppearance } from './appearance.ts';
 import { useSessionActions } from './session-actions.ts';
 
@@ -72,6 +78,7 @@ function hitDestination(hit: SearchHit): string | null {
   if (hit.entityType === 'finance_transaction') return `/financas/lancamentos?lancamento=${id}`;
   if (hit.entityType === 'finance_recurrence') return '/financas/recorrencias';
   if (hit.entityType === 'project') return `/projetos/${id}`;
+  if (hit.entityType === 'person') return `/pessoas/${id}`;
   return null;
 }
 
@@ -86,6 +93,13 @@ function hitIcon(hit: SearchHit) {
   if (hit.entityType === 'finance_transaction') return <ReceiptText aria-hidden="true" />;
   if (hit.entityType === 'finance_recurrence') return <Repeat aria-hidden="true" />;
   if (hit.entityType === 'project') return <FolderKanban aria-hidden="true" />;
+  if (hit.entityType === 'person') {
+    return (
+      <span aria-hidden="true">
+        <PersonAvatar name={hit.title} photoFileId={null} size="sm" />
+      </span>
+    );
+  }
   return <FileText aria-hidden="true" />;
 }
 
@@ -111,6 +125,8 @@ function hitTypeLabel(hit: SearchHit, t: Translate): string {
       return t('palette.hitTypes.financeRecurrence');
     case 'project':
       return t('projetosInicio.paletteType');
+    case 'person':
+      return t('people.inicio.paletteType');
     default:
       return t('palette.hitTypes.item');
   }
@@ -127,6 +143,8 @@ export function CommandMenu({ open, onOpenChange }: CommandMenuProps) {
   const { theme: choice, density, changeTheme, changeDensity } = useAppearance();
   const { lockNow, signOut } = useSessionActions();
   const [query, setQuery] = useState('');
+  const [quickCreateOpen, setQuickCreateOpen] = useState(false);
+  const circles = useCircles();
   const searchText = useDebounced(query, SEARCH_DEBOUNCE_MS).trim();
   const search = useSearch(open ? searchText : '');
   const hits = searchText.length > 0 && query.trim().length > 0 ? search.data?.items : undefined;
@@ -222,6 +240,42 @@ export function CommandMenu({ open, onOpenChange }: CommandMenuProps) {
         ],
       },
       {
+        id: 'people',
+        heading: t('people.pages.title'),
+        items: [
+          {
+            id: 'new-person',
+            label: t('people.inicio.paletteNewPerson'),
+            icon: <UserPlus aria-hidden="true" />,
+            keywords: [t('people.pages.title'), t('people.quickCreate.title')],
+            onSelect: () => {
+              setQuickCreateOpen(true);
+            },
+          },
+          {
+            id: 'go-people',
+            label: t('people.inicio.paletteGoPeople'),
+            icon: <UsersRound aria-hidden="true" />,
+            keywords: [t('people.pages.title')],
+            onSelect: go('/pessoas'),
+          },
+          {
+            id: 'go-people-to-contact',
+            label: t('people.inicio.paletteToContact'),
+            icon: <AlarmClock aria-hidden="true" />,
+            keywords: [t('people.pages.title'), t('people.area.toContact')],
+            onSelect: go('/pessoas/a-contatar'),
+          },
+          {
+            id: 'go-people-birthdays',
+            label: t('people.inicio.paletteBirthdays'),
+            icon: <Cake aria-hidden="true" />,
+            keywords: [t('people.pages.title'), t('people.area.birthdays')],
+            onSelect: go('/pessoas/aniversarios'),
+          },
+        ],
+      },
+      {
         id: 'appearance',
         heading: t('palette.groups.appearance'),
         items: [
@@ -294,17 +348,24 @@ export function CommandMenu({ open, onOpenChange }: CommandMenuProps) {
   ]);
 
   return (
-    <CommandPalette
-      open={open}
-      onOpenChange={handleOpenChange}
-      groups={groups}
-      label={t('palette.label')}
-      placeholder={t('palette.placeholder')}
-      emptyText={t('palette.empty')}
-      closeKeyLabel={t('common.escapeKey')}
-      query={query}
-      onQueryChange={setQuery}
-      busy={open && searchText.length > 0 && search.isFetching}
-    />
+    <>
+      <CommandPalette
+        open={open}
+        onOpenChange={handleOpenChange}
+        groups={groups}
+        label={t('palette.label')}
+        placeholder={t('palette.placeholder')}
+        emptyText={t('palette.empty')}
+        closeKeyLabel={t('common.escapeKey')}
+        query={query}
+        onQueryChange={setQuery}
+        busy={open && searchText.length > 0 && search.isFetching}
+      />
+      <QuickCreatePerson
+        open={quickCreateOpen}
+        onOpenChange={setQuickCreateOpen}
+        circles={circles.data?.items ?? []}
+      />
+    </>
   );
 }
