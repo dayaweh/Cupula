@@ -49,14 +49,14 @@ function ContactRow({
         aria-label={t('people.inicio.contactAlt', { name })}
         disabled={contact.isPending}
         onClick={() => {
-          contact.mutate(personId, {
-            onSuccess: () => {
+          void contact
+            .mutateAsync(personId)
+            .then(() => {
               toast({ tone: 'success', title: t('people.inicio.contacted', { name }) });
-            },
-            onError: (error) => {
+            })
+            .catch((error: unknown) => {
               notifyError(error, t('people.inicio.contactFailed'));
-            },
-          });
+            });
         }}
       >
         {t('people.inicio.contact')}

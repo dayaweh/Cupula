@@ -114,11 +114,44 @@ describe('diálogo de círculos', () => {
       expect(api.callsTo('DELETE', `/circles/${conhecidos.id}`)).toHaveLength(1);
     });
     expect(await screen.findByText('Círculo apagado')).toBeVisible();
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Círculos' })).toBeNull();
+    });
     await user.click(await screen.findByText('Desfazer'));
 
     await waitFor(() => {
       expect(api.circles[3]?.deletedAt).toBeNull();
     });
-    expect(await within(dialog).findByLabelText('Nome do círculo Conhecidos')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Círculos' }));
+    const reopened = await screen.findByRole('dialog', { name: 'Círculos' });
+    expect(await within(reopened).findByLabelText('Nome do círculo Conhecidos')).toBeVisible();
+  });
+
+  it('mostra a contagem atualizada ao abrir depois de criar uma pessoa', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    api.now = Date.now();
+    const conhecidos = api.circles[3];
+    if (conhecidos === undefined) throw new Error('Sem círculo semeado.');
+    renderPeople(api);
+
+    await screen.findByText('Nenhuma pessoa ainda');
+    await user.click(screen.getByRole('button', { name: 'Nova pessoa' }));
+    const create = await screen.findByRole('dialog', { name: 'Nova pessoa' });
+    await user.type(within(create).getByLabelText('Nome'), 'Tomás Vieira');
+    await user.selectOptions(within(create).getByLabelText('Círculo'), conhecidos.id);
+    await user.click(within(create).getByRole('button', { name: 'Criar pessoa' }));
+    await waitFor(() => {
+      expect(api.callsTo('POST', '/people')).toHaveLength(1);
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Círculos' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Círculos' });
+    expect(await within(dialog).findByText('1 pessoa')).toBeVisible();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Apagar Conhecidos' }));
+    const confirm = await screen.findByRole('alertdialog', { name: 'Apagar Conhecidos?' });
+    await user.click(within(confirm).getByRole('button', { name: 'Apagar círculo' }));
+    expect(await screen.findByText('Círculo apagado')).toBeVisible();
   });
 });

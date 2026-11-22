@@ -21,9 +21,10 @@ import {
 } from '@cupula/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, ChevronUp } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { isApiError } from '../../api/client.ts';
 import {
+  circlesKeys,
   useCircles,
   useCreateCircle,
   useDeleteCircle,
@@ -54,6 +55,10 @@ export function CircleDialog({ open, onOpenChange }: CircleDialogProps) {
   const [createError, setCreateError] = useState<string | null>(null);
 
   const items = circles.data?.items ?? [];
+
+  useEffect(() => {
+    if (open) void client.invalidateQueries({ queryKey: circlesKeys.all });
+  }, [open, client]);
 
   const submitCreate = () => {
     if (name.trim() === '') {
@@ -100,7 +105,7 @@ export function CircleDialog({ open, onOpenChange }: CircleDialogProps) {
       <DialogContent
         size="lg"
         closeLabel={t('common.close')}
-        className="max-h-[calc(100dvh-2rem)] overflow-y-auto max-sm:h-dvh max-sm:max-w-none max-sm:rounded-none max-sm:border-0"
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto max-sm:max-h-[100dvh] max-sm:h-dvh max-sm:w-[calc(100%+2rem)] max-sm:max-w-none max-sm:rounded-none max-sm:border-0"
       >
         <DialogHeader>
           <DialogTitle>{t('people.circles.title')}</DialogTitle>
@@ -136,6 +141,7 @@ export function CircleDialog({ open, onOpenChange }: CircleDialogProps) {
                   }}
                   onDeleted={(count) => {
                     const label = circle.name;
+                    onOpenChange(false);
                     toast({
                       tone: 'neutral',
                       title: t('people.circles.deleted'),
@@ -262,17 +268,17 @@ function CircleRow({ circle, first, last, onMoveUp, onMoveDown, onDeleted }: Cir
 
   const confirmDelete = () => {
     const count = circle.personCount;
-    remove.mutate(circle.id, {
-      onSuccess: () => {
+    void remove
+      .mutateAsync(circle.id)
+      .then(() => {
         setConfirming(false);
         window.setTimeout(() => {
           onDeleted(count);
         }, 0);
-      },
-      onError: (error) => {
+      })
+      .catch((error: unknown) => {
         notifyError(error, t('people.circles.deleteFailed'));
-      },
-    });
+      });
   };
 
   return (

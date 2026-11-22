@@ -66,28 +66,25 @@ function ToContactCard({ person }: { readonly person: PersonSummary }) {
   };
 
   const markContacted = () => {
-    contact.mutate(person.id, {
-      onSuccess: () => {
+    void contact
+      .mutateAsync(person.id)
+      .then(() => {
         offerUndo('person_contact', t('people.toContact.contacted', { name: person.name }));
-      },
-      onError: (error) => {
+      })
+      .catch((error: unknown) => {
         notifyError(error, t('people.toContact.contactFailed'));
-      },
-    });
+      });
   };
 
   const snoozeFor = (days: 1 | 3 | 7) => {
-    snooze.mutate(
-      { id: person.id, input: { days } },
-      {
-        onSuccess: () => {
-          offerUndo('person_cadence', t('people.toContact.snoozed', { name: person.name }));
-        },
-        onError: (error) => {
-          notifyError(error, t('people.toContact.snoozeFailed'));
-        },
-      },
-    );
+    void snooze
+      .mutateAsync({ id: person.id, input: { days } })
+      .then(() => {
+        offerUndo('person_cadence', t('people.toContact.snoozed', { name: person.name }));
+      })
+      .catch((error: unknown) => {
+        notifyError(error, t('people.toContact.snoozeFailed'));
+      });
   };
 
   return (

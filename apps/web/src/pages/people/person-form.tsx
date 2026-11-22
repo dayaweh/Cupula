@@ -56,7 +56,7 @@ export function PersonForm({ open, onOpenChange, personId = null, initialName }:
       <DialogContent
         size="lg"
         closeLabel={t('common.close')}
-        className="max-h-[calc(100dvh-2rem)] overflow-y-auto max-sm:h-dvh max-sm:max-w-none max-sm:rounded-none max-sm:border-0"
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto max-sm:max-h-[100dvh] max-sm:h-dvh max-sm:w-[calc(100%+2rem)] max-sm:max-w-none max-sm:rounded-none max-sm:border-0"
       >
         <DialogHeader>
           <DialogTitle>
