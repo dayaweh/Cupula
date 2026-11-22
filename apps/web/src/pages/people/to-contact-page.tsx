@@ -33,12 +33,15 @@ function ToContactCard({ person }: { readonly person: PersonSummary }) {
   const undo = useUndoActivity();
   const titleId = useId();
 
-  const offerUndo = (entityType: UndoEntity, title: string) => {
+  const offerUndo = (entityType: UndoEntity, title: string, altText: string) => {
     void listActivity(undefined, 10)
       .then((page) => {
         const entry = page.items.find(
           (item) =>
-            item.entityType === entityType && item.entityId === person.id && item.undoneAt === null,
+            item.undoable &&
+            item.entityType === entityType &&
+            item.entityId === person.id &&
+            item.undoneAt === null,
         );
         toast({
           tone: 'success',
@@ -48,13 +51,16 @@ function ToContactCard({ person }: { readonly person: PersonSummary }) {
             : {
                 action: {
                   label: t('people.toContact.undo'),
-                  altText: t('people.toContact.undoAlt', { name: person.name }),
+                  altText,
                   onClick: () => {
-                    undo.mutate(entry.id, {
-                      onError: (error) => {
+                    void undo
+                      .mutateAsync(entry.id)
+                      .then(() => {
+                        toast({ tone: 'success', title: t('people.person.undone') });
+                      })
+                      .catch((error: unknown) => {
                         notifyError(error, t('people.toContact.undoFailed'));
-                      },
-                    });
+                      });
                   },
                 },
               }),
@@ -69,7 +75,11 @@ function ToContactCard({ person }: { readonly person: PersonSummary }) {
     void contact
       .mutateAsync(person.id)
       .then(() => {
-        offerUndo('person_contact', t('people.toContact.contacted', { name: person.name }));
+        offerUndo(
+          'person_contact',
+          t('people.toContact.contacted', { name: person.name }),
+          t('people.toContact.undoAlt', { name: person.name }),
+        );
       })
       .catch((error: unknown) => {
         notifyError(error, t('people.toContact.contactFailed'));
@@ -80,7 +90,11 @@ function ToContactCard({ person }: { readonly person: PersonSummary }) {
     void snooze
       .mutateAsync({ id: person.id, input: { days } })
       .then(() => {
-        offerUndo('person_cadence', t('people.toContact.snoozed', { name: person.name }));
+        offerUndo(
+          'person_cadence',
+          t('people.toContact.snoozed', { name: person.name }),
+          t('people.toContact.undoSnoozeAlt', { name: person.name }),
+        );
       })
       .catch((error: unknown) => {
         notifyError(error, t('people.toContact.snoozeFailed'));

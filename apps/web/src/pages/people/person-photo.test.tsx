@@ -127,9 +127,13 @@ describe('foto da pessoa', () => {
       '1',
     );
     expect(await screen.findByText('Foto removida')).toBeVisible();
-    await user.click(await screen.findByText('Desfazer'));
+    expect(screen.queryByRole('button', { name: 'Desfazer' })).toBeNull();
+    await user.click(
+      await within(dialog).findByRole('button', { name: 'Desfazer remoção da foto' }),
+    );
     await waitFor(() => {
       expect(api.people.find((item) => item.id === helena.id)?.photoFileId).not.toBeNull();
     });
+    expect(await within(dialog).findByRole('button', { name: 'Remover foto' })).toBeVisible();
   });
 });

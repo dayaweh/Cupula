@@ -64,6 +64,18 @@ function personWriteKeys(): QueryKey[] {
   return [peopleKeys.all, agendaKeys.feeds, notesKeys.search, peopleKeys.overview];
 }
 
+function peopleAfterDeleteKeys(): QueryKey[] {
+  return [
+    ['people', 'list'],
+    ['people', 'birthdays'],
+    ['people', 'mention-targets'],
+    peopleKeys.overview,
+    peopleKeys.toContact,
+    agendaKeys.feeds,
+    notesKeys.search,
+  ];
+}
+
 function personDetailWriteKeys(id: string): QueryKey[] {
   return [peopleKeys.detail(id), peopleKeys.toContact, peopleKeys.overview, agendaKeys.feeds];
 }
@@ -216,9 +228,8 @@ export function useDeletePerson() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => peopleApi.deletePerson(id),
-    onSuccess: (_result, id) => {
-      client.removeQueries({ queryKey: peopleKeys.detail(id), exact: true });
-      return invalidate(client, [...personWriteKeys(), peopleKeys.toContact]);
+    onSuccess: () => {
+      return invalidate(client, peopleAfterDeleteKeys());
     },
   });
 }

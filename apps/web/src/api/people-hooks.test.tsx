@@ -202,10 +202,13 @@ describe('hooks de Pessoas: invalidação', () => {
     expect(invalidated(client, agendaKeys.feeds)).toBe(true);
   });
 
-  it('apagar remove o detalhe do cache e refaz as visões', async () => {
+  it('apagar refaz as visões sem tocar nas consultas da pessoa apagada', async () => {
     const { api, client, wrapper } = setup();
     const person = api.addPerson('Helena Prado');
     client.setQueryData(peopleKeys.detail(person.id), {});
+    client.setQueryData(peopleKeys.impact(person.id), {});
+    client.setQueryData(peopleKeys.tasks(person.id), { items: [] });
+    client.setQueryData(peopleKeys.events(person.id, { from: 1, to: 2 }), { items: [] });
     client.setQueryData(peopleKeys.list({}), { items: [] });
     client.setQueryData(peopleKeys.toContact, { items: [] });
     client.setQueryData(peopleKeys.overview, { birthdays: [], toContact: [] });
@@ -217,7 +220,11 @@ describe('hooks de Pessoas: invalidação', () => {
       await remove.result.current.mutateAsync(person.id);
     });
 
-    expect(client.getQueryData(peopleKeys.detail(person.id))).toBeUndefined();
+    expect(client.getQueryData(peopleKeys.detail(person.id))).toEqual({});
+    expect(invalidated(client, peopleKeys.detail(person.id))).toBeFalsy();
+    expect(invalidated(client, peopleKeys.impact(person.id))).toBeFalsy();
+    expect(invalidated(client, peopleKeys.tasks(person.id))).toBeFalsy();
+    expect(invalidated(client, peopleKeys.events(person.id, { from: 1, to: 2 }))).toBeFalsy();
     expect(invalidated(client, peopleKeys.list({}))).toBe(true);
     expect(invalidated(client, peopleKeys.toContact)).toBe(true);
     expect(invalidated(client, peopleKeys.overview)).toBe(true);

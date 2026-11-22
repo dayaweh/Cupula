@@ -4794,6 +4794,7 @@ export const ptBR = {
       snoozeFailed: 'Não foi possível adiar o contato',
       undo: 'Desfazer',
       undoAlt: 'Desfazer o contato com {name}',
+      undoSnoozeAlt: 'Desfazer o adiamento do contato com {name}',
       undoFailed: 'Não foi possível desfazer',
     },
     birthdays: {
@@ -5056,6 +5057,7 @@ export const ptBR = {
       choose: 'Enviar foto',
       change: 'Trocar foto',
       remove: 'Remover foto',
+      undo: 'Desfazer remoção da foto',
       hint: 'PNG, JPG ou WEBP até 5 MB. O recorte é quadrado e sai com 512 px.',
       invalidType: 'Use uma imagem PNG, JPG ou WEBP.',
       tooLarge: 'A imagem passa de 5 MB.',
@@ -5072,7 +5074,6 @@ export const ptBR = {
       uploadFailed: 'Não foi possível enviar a foto.',
       removed: 'Foto removida',
       removeFailed: 'Não foi possível remover a foto',
-      undoAlt: 'Desfazer a remoção da foto de {name}',
       preview: 'Prévia da foto',
     },
     form: {

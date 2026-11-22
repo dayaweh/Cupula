@@ -99,6 +99,7 @@ export interface PersonPhotoFieldProps {
   readonly photoFileId: string | null;
   readonly onPick: (file: File) => void;
   readonly onRemove: () => void;
+  readonly onUndo?: (() => void) | undefined;
   readonly busy?: boolean;
   readonly error?: string | undefined;
   readonly disabled?: boolean;
@@ -109,6 +110,7 @@ export function PersonPhotoField({
   photoFileId,
   onPick,
   onRemove,
+  onUndo,
   busy = false,
   error,
   disabled = false,
@@ -181,6 +183,18 @@ export function PersonPhotoField({
               {t('people.photo.remove')}
             </Button>
           )}
+          {photoFileId === null && onUndo !== undefined ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="max-sm:min-h-11"
+              disabled={disabled || busy}
+              onClick={onUndo}
+            >
+              {t('people.photo.undo')}
+            </Button>
+          ) : null}
         </div>
       </div>
       <p className="text-sm text-ink-3">{t('people.photo.hint')}</p>

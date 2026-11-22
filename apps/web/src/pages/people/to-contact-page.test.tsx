@@ -84,6 +84,47 @@ describe('visão A contatar', () => {
     expect(api.callsTo('POST', `/people/${helena.id}/snooze`)[0]?.body).toEqual({ days: 3 });
   });
 
+  it('desfaz o contato pelo aviso e devolve a pessoa à lista', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    api.now = Date.now();
+    const today = todayDayKey();
+    api.addPerson('Helena Prado', {
+      contactEveryDays: 7,
+      cadenceStartedDay: shiftDay(today, -30),
+    });
+    renderToContact(api);
+
+    const list = await screen.findByRole('region', { name: 'Pessoas a contatar' });
+    await within(list).findByRole('link', { name: 'Helena Prado' });
+    await user.click(within(list).getByRole('button', { name: 'Falei com Helena Prado' }));
+    await user.click(await screen.findByRole('button', { name: 'Desfazer' }));
+
+    expect(await screen.findByText('Ação desfeita')).toBeVisible();
+    expect(await within(list).findByRole('link', { name: 'Helena Prado' })).toBeVisible();
+  });
+
+  it('desfaz o adiamento pelo aviso e devolve a pessoa à lista', async () => {
+    const user = userEvent.setup();
+    const api = new FakeApi();
+    api.now = Date.now();
+    const today = todayDayKey();
+    api.addPerson('Helena Prado', {
+      contactEveryDays: 7,
+      cadenceStartedDay: shiftDay(today, -30),
+    });
+    renderToContact(api);
+
+    const list = await screen.findByRole('region', { name: 'Pessoas a contatar' });
+    await within(list).findByRole('link', { name: 'Helena Prado' });
+    await user.click(within(list).getByRole('button', { name: 'Adiar contato com Helena Prado' }));
+    await user.click(await screen.findByRole('menuitem', { name: '3 dias' }));
+    await user.click(await screen.findByRole('button', { name: 'Desfazer' }));
+
+    expect(await screen.findByText('Ação desfeita')).toBeVisible();
+    expect(await within(list).findByRole('link', { name: 'Helena Prado' })).toBeVisible();
+  });
+
   it('mostra o vazio e o atalho para ligar a cadência', async () => {
     renderToContact();
 

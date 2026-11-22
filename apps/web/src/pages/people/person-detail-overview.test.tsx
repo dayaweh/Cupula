@@ -57,6 +57,20 @@ describe('visão geral da pessoa', () => {
     expect(screen.getByRole('button', { name: 'Copiar helena@exemplo.com' })).toBeVisible();
   });
 
+  it('mostra o prazo futuro da cadência sem dizer que vence hoje', async () => {
+    const api = new FakeApi();
+    api.now = Date.now();
+    const helena = api.addPerson('Helena Prado', {
+      contactEveryDays: 30,
+      cadenceStartedDay: todayDayKey(),
+    });
+    renderPerson(api, `/pessoas/${helena.id}`);
+
+    const dueLabels = await screen.findAllByText('Vence em 30 dias');
+    expect(dueLabels.length).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByText('Vence hoje')).toBeNull();
+  });
+
   it('mostra tarefas e eventos ligados com destino e contadores', async () => {
     const api = new FakeApi();
     api.now = Date.now();

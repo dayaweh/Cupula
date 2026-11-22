@@ -89,8 +89,11 @@ import type { Ctx } from '../ctx.ts';
 import { personDayWindowFilter } from '../agenda/providers/people.ts';
 import { ConflictError, NotFoundError, PayloadTooLargeError, ValidationError } from '../errors.ts';
 import {
+  CONTACTED_SUMMARY,
   PERSON_DELETE_TYPE,
   PERSON_PHOTO_TYPE,
+  personCadenceSnapshot,
+  personContactSnapshot,
   personDeleteUndo,
   personEditUndo,
   personPhotoUndo,
@@ -114,7 +117,6 @@ import { toTaskSummary } from './tasks.ts';
 export const MISSING_PERSON_MESSAGE = 'Pessoa não encontrada.';
 export const PERSON_INTERACTION_DELETE_TYPE = 'person_interaction_delete';
 export const PERSON_DATE_DELETE_TYPE = 'person_date_delete';
-export const CONTACTED_SUMMARY = 'Falei com ela';
 
 const CONFLICT_MESSAGE = 'A pessoa mudou em outra aba. Recarregue antes de salvar.';
 const PEOPLE_LIMIT_MESSAGE = `O limite de ${String(LIMITS.people)} pessoas foi atingido.`;
@@ -2312,8 +2314,7 @@ export function createPeopleService(core: Core): PeopleService {
           entityType: 'person_cadence',
           entityId: id,
           summary: 'Prazo de contato adiado',
-          undoable: false,
-          snapshot: () => null,
+          snapshot: () => personCadenceSnapshot(db, ctx.userId, id),
         },
         () => {
           const now = ctx.now();
@@ -2337,8 +2338,7 @@ export function createPeopleService(core: Core): PeopleService {
           entityType: 'person_contact',
           entityId: id,
           summary: 'Contato com a pessoa registrado',
-          undoable: false,
-          snapshot: () => null,
+          snapshot: () => personContactSnapshot(db, ctx.userId, id),
         },
         () => {
           const now = ctx.now();

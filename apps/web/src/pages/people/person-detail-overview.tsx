@@ -10,7 +10,7 @@ import { useLinkPersonNote, usePersonEvents, usePersonTasks } from '../../api/pe
 import { createPage } from '../../api/notes.ts';
 import { NotePickerDialog, type NoteTarget } from '../calendar/note-picker.tsx';
 import { formatEventWhen } from './person-detail-format.ts';
-import { lastContactLabel, overdueLabel } from './people-format.ts';
+import { cadenceLabel, lastContactLabel } from './people-format.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
 
@@ -240,9 +240,7 @@ export function PersonDetailOverview({ person }: PersonDetailOverviewProps) {
           <div className="grid gap-0.5">
             <dt className="text-xs text-ink-3 uppercase">{t('people.overview.nextDue')}</dt>
             <dd className="text-md text-ink">
-              {person.nextDueDay === null
-                ? t('people.person.cadenceOff')
-                : overdueLabel(person.nextDueDay, t)}
+              {person.nextDueDay === null ? t('people.person.cadenceOff') : cadenceLabel(person, t)}
             </dd>
           </div>
         </dl>

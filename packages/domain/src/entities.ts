@@ -888,6 +888,9 @@ export const CUPOLA_MEMBER_REMOVE_TYPE = 'cupola_member_remove';
 
 export const PERSON_DELETE_TYPE = 'person_delete';
 export const PERSON_PHOTO_TYPE = 'person_photo';
+export const PERSON_CONTACT_TYPE = 'person_contact';
+export const PERSON_CADENCE_TYPE = 'person_cadence';
+export const CONTACTED_SUMMARY = 'Falei com ela';
 export const CIRCLE_DELETE_TYPE = 'circle_delete';
 export const PERSON_IMPORT_BATCH_TYPE = 'person_import_batch';
 export const PERSON_IMPORT_UNDO_TYPE = 'person_import_undo';
@@ -1175,6 +1178,109 @@ function personPhotoSnapshot(
     photo: photo === undefined ? null : toJsonObject(photo),
   };
 }
+
+export function personContactSnapshot(
+  db: CupulaDatabase,
+  userId: string,
+  personId: string,
+): JsonObject | null {
+  const person = db
+    .select()
+    .from(people)
+    .where(and(eq(people.userId, userId), eq(people.id, personId)))
+    .get();
+  if (person === undefined) {
+    return null;
+  }
+  const contactInteractionIds = db
+    .select({ id: personInteractions.id })
+    .from(personInteractions)
+    .where(
+      and(
+        eq(personInteractions.userId, userId),
+        eq(personInteractions.personId, personId),
+        eq(personInteractions.summary, CONTACTED_SUMMARY),
+        isNull(personInteractions.deletedAt),
+      ),
+    )
+    .orderBy(asc(personInteractions.id))
+    .all()
+    .map((row) => row.id);
+  return { person: toJsonObject(person), contactInteractionIds };
+}
+
+export function personCadenceSnapshot(
+  db: CupulaDatabase,
+  userId: string,
+  personId: string,
+): JsonObject | null {
+  const person = db
+    .select()
+    .from(people)
+    .where(and(eq(people.userId, userId), eq(people.id, personId)))
+    .get();
+  return person === undefined ? null : { person: toJsonObject(person) };
+}
+
+export const personContactUndo: UndoHandler = {
+  type: PERSON_CONTACT_TYPE,
+  snapshot(db, userId, entityId) {
+    return personContactSnapshot(db, userId, entityId);
+  },
+  restore(db, userId, entityId, snapshot, now) {
+    const message = 'Retrato do contato com a pessoa inválido.';
+    const state = readObject(snapshot, message);
+    const person = readObject(state.person, message);
+    if (
+      readRowId(person, message) !== entityId ||
+      readNullableString(person.userId) !== userId ||
+      !Array.isArray(state.contactInteractionIds)
+    ) {
+      throw new ValidationError(message);
+    }
+    const keep = new Set(
+      state.contactInteractionIds.filter((id): id is string => typeof id === 'string'),
+    );
+    const live = db
+      .select({ id: personInteractions.id })
+      .from(personInteractions)
+      .where(
+        and(
+          eq(personInteractions.userId, userId),
+          eq(personInteractions.personId, entityId),
+          eq(personInteractions.summary, CONTACTED_SUMMARY),
+          isNull(personInteractions.deletedAt),
+        ),
+      )
+      .all();
+    for (const row of live) {
+      if (keep.has(row.id)) {
+        continue;
+      }
+      db.update(personInteractions)
+        .set({ deletedAt: now, updatedAt: now })
+        .where(eq(personInteractions.id, row.id))
+        .run();
+    }
+    writeRow(db, people, person, now);
+  },
+};
+
+export const personCadenceUndo: UndoHandler = {
+  type: PERSON_CADENCE_TYPE,
+  snapshot(db, userId, entityId) {
+    return personCadenceSnapshot(db, userId, entityId);
+  },
+  restore(db, userId, entityId, snapshot, now) {
+    const message = 'Retrato da cadência da pessoa inválido.';
+    const state = readObject(snapshot, message);
+    const person = readObject(state.person, message);
+    if (readRowId(person, message) !== entityId || readNullableString(person.userId) !== userId) {
+      throw new ValidationError(message);
+    }
+    writeRow(db, people, person, now);
+  },
+};
 
 export const personPhotoUndo: UndoHandler = {
   type: PERSON_PHOTO_TYPE,
@@ -1904,6 +2010,8 @@ export function createRegistry(): EntityRegistry {
   registry.registerUndoHandler(personImportBatchUndo);
   registry.registerUndoHandler(personImportUndo);
   registry.registerUndoHandler(personPhotoUndo);
+  registry.registerUndoHandler(personContactUndo);
+  registry.registerUndoHandler(personCadenceUndo);
   registry.registerUndoHandler(circleDeleteUndo);
   registry.registerUndoHandler(taggingUndo);
   return registry;

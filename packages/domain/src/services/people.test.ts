@@ -903,6 +903,37 @@ describe('pessoa: cadência e "a contatar"', () => {
     );
   });
 
+  it('desfaz "falei com ela" e o adiamento pelo histórico', () => {
+    const created = fixture.people.create(fixture.ctx, { name: 'Helena' });
+    fixture.people.setCadence(fixture.ctx, created.id, 30, 1);
+    fixture.env.clock.advance(31 * 24 * 60 * 60_000);
+
+    fixture.people.markContacted(fixture.ctx, created.id);
+    const contact = fixture.activity
+      .list(fixture.ctx, { limit: 10, entityType: 'person_contact' })
+      .items.find((item) => item.entityId === created.id && item.undoneAt === null);
+    expect(contact?.undoable).toBe(true);
+    fixture.activity.undo(fixture.ctx, contact?.id ?? '');
+    const restored = fixture.people.get(fixture.ctx, created.id);
+    expect(restored.lastContactDay).toBeNull();
+    expect(restored.isDue).toBe(true);
+
+    fixture.people.snooze(fixture.ctx, created.id, 7);
+    const snooze = fixture.activity
+      .list(fixture.ctx, { limit: 10, entityType: 'person_cadence' })
+      .items.find(
+        (item) =>
+          item.entityId === created.id &&
+          item.undoneAt === null &&
+          item.summary === 'Prazo de contato adiado',
+      );
+    expect(snooze?.undoable).toBe(true);
+    fixture.activity.undo(fixture.ctx, snooze?.id ?? '');
+    const resnoozed = fixture.people.get(fixture.ctx, created.id);
+    expect(resnoozed.cadence.snoozedUntil).toBeNull();
+    expect(resnoozed.isDue).toBe(true);
+  });
+
   it('adiar usa a base da cadência quando ela é maior que hoje + dias', () => {
     const created = fixture.people.create(fixture.ctx, { name: 'Helena' });
     fixture.people.setCadence(fixture.ctx, created.id, 30, 1);

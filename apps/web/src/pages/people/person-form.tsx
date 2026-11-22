@@ -165,6 +165,7 @@ function PersonFormBody({ detail, initialName, onOpenChange, onRefresh }: Person
   const removePhoto = useDeletePersonPhoto();
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [photoFileId, setPhotoFileId] = useState<string | null>(detail?.photoFileId ?? null);
+  const [photoUndoId, setPhotoUndoId] = useState<string | null>(null);
   const [photoError, setPhotoError] = useState<string | undefined>(undefined);
 
   const [name, setName] = useState(detail?.name ?? initialName ?? '');
@@ -326,6 +327,7 @@ function PersonFormBody({ detail, initialName, onOpenChange, onRefresh }: Person
 
   const pickPhoto = (file: File) => {
     setPhotoError(undefined);
+    setPhotoUndoId(null);
     if (detail === undefined) {
       setPhotoFile(file);
       return;
@@ -353,34 +355,14 @@ function PersonFormBody({ detail, initialName, onOpenChange, onRefresh }: Person
       setPhotoFileId(null);
       return;
     }
+    const previousId = photoFileId;
     removePhoto.mutate(
       { id: detail.id, baseRevision: detail.revision },
       {
         onSuccess: () => {
           setPhotoFileId(null);
-          toast({
-            tone: 'success',
-            title: t('people.photo.removed'),
-            action: {
-              label: t('people.person.undo'),
-              altText: t('people.photo.undoAlt', { name: name.trim() }),
-              onClick: () => {
-                void (async () => {
-                  try {
-                    const restored = await undoPersonActivity(['person_photo'], detail.id);
-                    if (!restored) {
-                      toast({ tone: 'danger', title: t('people.person.undoFailed') });
-                      return;
-                    }
-                    onRefresh?.();
-                    toast({ tone: 'success', title: t('people.person.undone') });
-                  } catch (error) {
-                    notifyError(error, t('people.person.undoFailed'));
-                  }
-                })();
-              },
-            },
-          });
+          setPhotoUndoId(previousId);
+          toast({ tone: 'success', title: t('people.photo.removed') });
         },
         onError: (error) => {
           const message = t('people.photo.removeFailed');
@@ -389,6 +371,25 @@ function PersonFormBody({ detail, initialName, onOpenChange, onRefresh }: Person
         },
       },
     );
+  };
+
+  const undoPhotoRemoval = () => {
+    if (detail === undefined || photoUndoId === null) return;
+    void (async () => {
+      try {
+        const restored = await undoPersonActivity(['person_photo'], detail.id);
+        if (!restored) {
+          toast({ tone: 'danger', title: t('people.person.undoFailed') });
+          return;
+        }
+        setPhotoFileId(photoUndoId);
+        setPhotoUndoId(null);
+        onRefresh?.();
+        toast({ tone: 'success', title: t('people.person.undone') });
+      } catch (error) {
+        notifyError(error, t('people.person.undoFailed'));
+      }
+    })();
   };
 
   const submit = () => {
@@ -555,6 +556,7 @@ function PersonFormBody({ detail, initialName, onOpenChange, onRefresh }: Person
           error={photoError}
           onPick={pickPhoto}
           onRemove={removeCurrentPhoto}
+          onUndo={detail !== undefined && photoUndoId !== null ? undoPhotoRemoval : undefined}
         />
         <div className="grid gap-3 sm:grid-cols-2">
           <Field
