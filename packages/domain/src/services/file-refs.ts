@@ -9,6 +9,8 @@ import {
   pages,
   pageVersions,
   people,
+  travelPhotos,
+  travelTrips,
 } from '@cupula/db';
 import type { CupulaDatabase } from '@cupula/db';
 
@@ -64,6 +66,16 @@ export function fileHasLiveReference(db: CupulaDatabase, fileId: string): boolea
       .select({ n: total })
       .from(people)
       .where(and(eq(people.photoFileId, fileId), isNull(people.deletedAt)))
+      .get(),
+    db
+      .select({ n: total })
+      .from(travelPhotos)
+      .where(and(eq(travelPhotos.fileId, fileId), isNull(travelPhotos.deletedAt)))
+      .get(),
+    db
+      .select({ n: total })
+      .from(travelTrips)
+      .where(and(eq(travelTrips.coverFileId, fileId), isNull(travelTrips.deletedAt)))
       .get(),
   ];
   return checks.some((row) => (row?.n ?? 0) > 0);

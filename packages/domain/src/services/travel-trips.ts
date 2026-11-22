@@ -1,0 +1,2158 @@
+import { and, asc, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import {
+  LIMITS,
+  MONEY_MAX_CENTS,
+  TRAVEL_BUDGET_CATEGORIES,
+  TRAVEL_STORED_STATUSES,
+  editorDocSchema,
+  travelDayRangeIssues,
+} from '@cupula/contracts';
+import type {
+  EditorBlock,
+  EditorDoc,
+  TravelBudgetGoal,
+  TravelBudgetSummary,
+  TravelChecklist,
+  TravelOverview,
+  TravelOverviewTrip,
+  TravelPlace,
+  TravelReservation,
+  TravelStop,
+  TravelTrip,
+  TravelTripCounts,
+  TravelTripCreateInput,
+  TravelTripDetail,
+  TravelTripImpact,
+  TravelTripList,
+  TravelTripListQuery,
+  TravelTripUpdateInput,
+} from '@cupula/contracts';
+import {
+  attachments,
+  cupolaMembers,
+  cupolas,
+  financeAccounts,
+  financeTransactions,
+  files,
+  goalCheckins,
+  goals,
+  lifeAreas,
+  newId,
+  pageContents,
+  pages,
+  softDelete,
+  taggings,
+  tags,
+  travelBudgets,
+  travelChecklistItems,
+  travelChecklists,
+  travelChecklistTemplateItems,
+  travelChecklistTemplates,
+  travelCompanions,
+  travelExpenses,
+  travelItineraryItems,
+  travelPhotos,
+  travelPlaces,
+  travelRates,
+  travelReservations,
+  travelStops,
+  travelTrips,
+  touch,
+  users,
+} from '@cupula/db';
+import type {
+  CupulaDatabase,
+  TravelReservation as TravelReservationRow,
+  TravelStop as TravelStopRow,
+  TravelTrip as TravelTripRow,
+} from '@cupula/db';
+import { assertSupportedTimeZone, daysBetween, formatDay } from '../calendar-time.ts';
+import type { Core } from '../core.ts';
+import type { Ctx } from '../ctx.ts';
+import {
+  ConflictError,
+  ForbiddenError,
+  isUniqueViolation,
+  NotFoundError,
+  ValidationError,
+} from '../errors.ts';
+import { travelItineraryMoveSnapshot, travelTripDeleteSnapshot } from '../entities.ts';
+import { builtinNoteTemplateDoc } from '../note-templates.ts';
+import { canOwn } from '../projects/roles.ts';
+import { assertBelowLimit, toJsonObject } from '../registry.ts';
+import type { JsonObject } from '@cupula/db';
+import { budgetSummary, predictedFromReservations } from '../travel/budget.ts';
+import { cupolaRoleOf, requireTrip, travelRoleOf } from '../travel/access.ts';
+import {
+  daysOutside,
+  effectiveRange,
+  daysUntil as daysUntilRange,
+  tripDays,
+  tripDurationDays,
+} from '../travel/dates.ts';
+import { derivedReservationItem } from '../travel/itinerary.ts';
+import { convertToBrl } from '../travel/money.ts';
+import { pickRate, rateDayFor } from '../travel/rates.ts';
+import { statusOf } from '../travel/status.ts';
+import { createPagesService, storedPageContent } from './pages.ts';
+import { userTimeZone } from './settings.ts';
+
+const CONFLICT_MESSAGE = 'A viagem mudou em outra aba. Recarregue antes de salvar.';
+const MISSING_PHOTO_MESSAGE = 'Foto não encontrada.';
+const MISSING_AREA_MESSAGE = 'Área da vida não encontrada.';
+const MISSING_GOAL_MESSAGE = 'Meta não encontrada.';
+const MISSING_ACCOUNT_MESSAGE = 'Conta não encontrada.';
+const ARCHIVED_ACCOUNT_MESSAGE = 'A conta está arquivada. Escolha outra.';
+const MISSING_PLACE_MESSAGE = 'Lugar não encontrado.';
+const MISSING_TAG_MESSAGE = 'Tag não encontrada.';
+const NAME_MESSAGE = 'Nome da viagem inválido.';
+const CUPOLA_MOVE_MESSAGE = 'Não dá para mover a viagem de cúpula nesta fase.';
+const ACCOUNT_OWNER_MESSAGE = 'Só o dono da viagem troca a conta padrão.';
+const TOO_MANY_TRIPS_MESSAGE = `Você já tem ${String(LIMITS.travelTrips)} viagens.`;
+const TOO_MANY_STOPS_MESSAGE = `Uma viagem tem no máximo ${String(LIMITS.travelStopsPerTrip)} paradas.`;
+const CURSOR_MESSAGE = 'Cursor de paginação inválido.';
+const NOTE_TEMPLATE_MESSAGE = 'O modelo de viagem não está disponível.';
+const DEFAULT_TEMPLATES = [
+  {
+    name: 'Mala',
+    items: ['Documentos', 'Remédios', 'Carregadores', 'Roupas', 'Necessaire'],
+  },
+  {
+    name: 'Antes de sair',
+    items: ['Reservas conferidas', 'Check-in feito', 'Documentos à mão', 'Casa fechada'],
+  },
+] as const;
+const TRAVEL_COVER_TYPE = 'travel_cover';
+
+interface StopWrite {
+  readonly city: string;
+  readonly country: string;
+  readonly countryCode: string | null;
+  readonly startDay: string;
+  readonly endDay: string;
+  readonly timeZone: string | null;
+  readonly latE6: number | null;
+  readonly lonE6: number | null;
+  readonly position: number;
+}
+
+interface TripBag {
+  readonly stops: readonly TravelStopRow[];
+  readonly tagIds: readonly string[];
+  readonly counts: TravelTripCounts;
+  readonly confirmed: boolean;
+}
+
+interface CoverSnapshot {
+  readonly tripId: string;
+  readonly coverFileId: string | null;
+}
+
+export interface TravelTripsService {
+  list(ctx: Ctx, query: TravelTripListQuery): TravelTripList;
+  get(ctx: Ctx, id: string): TravelTripDetail;
+  overview(ctx: Ctx): TravelOverview;
+  create(ctx: Ctx, input: TravelTripCreateInput): TravelTripDetail;
+  update(
+    ctx: Ctx,
+    id: string,
+    baseRevision: number,
+    patch: Omit<TravelTripUpdateInput, 'baseRevision'>,
+  ): TravelTripDetail;
+  remove(ctx: Ctx, id: string): TravelTripImpact;
+  reorder(ctx: Ctx, ids: readonly string[]): void;
+  setCover(ctx: Ctx, id: string, photoId: string, baseRevision: number): TravelTripDetail;
+  setArea(ctx: Ctx, id: string, lifeAreaId: string | null): TravelTripDetail;
+  setGoal(ctx: Ctx, id: string, goalId: string | null): TravelTripDetail;
+  setDefaultAccount(ctx: Ctx, id: string, accountId: string | null): TravelTripDetail;
+  impact(ctx: Ctx, id: string): TravelTripImpact;
+}
+
+function emptyCounts(): TravelTripCounts {
+  return { stops: 0, reservations: 0, expenses: 0, photos: 0 };
+}
+
+function liveStopsOf(db: CupulaDatabase, tripIds: readonly string[]): TravelStopRow[] {
+  if (tripIds.length === 0) {
+    return [];
+  }
+  return db
+    .select()
+    .from(travelStops)
+    .where(and(inArray(travelStops.tripId, [...tripIds]), isNull(travelStops.deletedAt)))
+    .orderBy(asc(travelStops.position), asc(travelStops.id))
+    .all();
+}
+
+function groupStops(rows: readonly TravelStopRow[]): Map<string, TravelStopRow[]> {
+  const map = new Map<string, TravelStopRow[]>();
+  for (const row of rows) {
+    const bucket = map.get(row.tripId);
+    if (bucket === undefined) {
+      map.set(row.tripId, [row]);
+    } else {
+      bucket.push(row);
+    }
+  }
+  return map;
+}
+
+function readCounts(db: CupulaDatabase, tripIds: readonly string[]): Map<string, TravelTripCounts> {
+  const map = new Map<string, TravelTripCounts>();
+  for (const id of tripIds) {
+    map.set(id, emptyCounts());
+  }
+  if (tripIds.length === 0) {
+    return map;
+  }
+  const count = sql<number>`count(*)`;
+  const bump = (tripId: string, key: keyof TravelTripCounts, n: number): void => {
+    const current = map.get(tripId);
+    if (current !== undefined) {
+      map.set(tripId, { ...current, [key]: n });
+    }
+  };
+  const sources = [
+    {
+      table: travelStops,
+      column: travelStops.tripId,
+      deletedAt: travelStops.deletedAt,
+      key: 'stops',
+    },
+    {
+      table: travelReservations,
+      column: travelReservations.tripId,
+      deletedAt: travelReservations.deletedAt,
+      key: 'reservations',
+    },
+    {
+      table: travelExpenses,
+      column: travelExpenses.tripId,
+      deletedAt: travelExpenses.deletedAt,
+      key: 'expenses',
+    },
+    {
+      table: travelPhotos,
+      column: travelPhotos.tripId,
+      deletedAt: travelPhotos.deletedAt,
+      key: 'photos',
+    },
+  ] as const;
+  for (const source of sources) {
+    const rows = db
+      .select({ tripId: source.column, n: count })
+      .from(source.table)
+      .where(and(inArray(source.column, [...tripIds]), isNull(source.deletedAt)))
+      .groupBy(source.column)
+      .all();
+    for (const row of rows) {
+      if (typeof row.tripId === 'string') {
+        bump(row.tripId, source.key, row.n);
+      }
+    }
+  }
+  return map;
+}
+
+function confirmedTrips(db: CupulaDatabase, tripIds: readonly string[]): Set<string> {
+  if (tripIds.length === 0) {
+    return new Set();
+  }
+  const rows = db
+    .select({ tripId: travelReservations.tripId })
+    .from(travelReservations)
+    .where(
+      and(
+        inArray(travelReservations.tripId, [...tripIds]),
+        eq(travelReservations.status, 'confirmed'),
+        isNull(travelReservations.deletedAt),
+      ),
+    )
+    .groupBy(travelReservations.tripId)
+    .all();
+  return new Set(rows.map((row) => row.tripId));
+}
+
+function readTagIds(
+  db: CupulaDatabase,
+  ownerId: string,
+  tripIds: readonly string[],
+): Map<string, string[]> {
+  const map = new Map<string, string[]>();
+  for (const id of tripIds) {
+    map.set(id, []);
+  }
+  if (tripIds.length === 0) {
+    return map;
+  }
+  const rows = db
+    .select({ entityId: taggings.entityId, tagId: taggings.tagId })
+    .from(taggings)
+    .innerJoin(tags, and(eq(tags.id, taggings.tagId), isNull(tags.deletedAt)))
+    .where(
+      and(
+        eq(taggings.userId, ownerId),
+        eq(taggings.entityType, 'travel_trip'),
+        inArray(taggings.entityId, [...tripIds]),
+        isNull(taggings.deletedAt),
+      ),
+    )
+    .orderBy(asc(taggings.tagId))
+    .all();
+  for (const row of rows) {
+    const bucket = map.get(row.entityId);
+    if (bucket !== undefined) {
+      bucket.push(row.tagId);
+    }
+  }
+  return map;
+}
+
+function toStop(row: TravelStopRow): TravelStop {
+  return {
+    id: row.id,
+    tripId: row.tripId,
+    city: row.city,
+    country: row.country,
+    countryCode: row.countryCode as TravelStop['countryCode'],
+    startDay: row.startDay,
+    endDay: row.endDay,
+    timeZone: row.timeZone,
+    lat: row.latE6 === null ? null : row.latE6 / 1_000_000,
+    lon: row.lonE6 === null ? null : row.lonE6 / 1_000_000,
+    position: row.position,
+    revision: row.revision,
+  };
+}
+
+function toPlaceRow(row: {
+  readonly id: string;
+  readonly name: string;
+  readonly city: string;
+  readonly country: string;
+  readonly countryCode: string | null;
+  readonly latE6: number | null;
+  readonly lonE6: number | null;
+  readonly note: string | null;
+  readonly kind: 'wish' | 'visited';
+  readonly tripId: string | null;
+  readonly itineraryItemId: string | null;
+  readonly visitedDay: string | null;
+  readonly revision: number;
+}): TravelPlace {
+  return {
+    id: row.id,
+    name: row.name,
+    city: row.city,
+    country: row.country,
+    countryCode: row.countryCode as TravelPlace['countryCode'],
+    lat: row.latE6 === null ? null : row.latE6 / 1_000_000,
+    lon: row.lonE6 === null ? null : row.lonE6 / 1_000_000,
+    note: row.note,
+    kind: row.kind,
+    tripId: row.tripId,
+    itineraryItemId: row.itineraryItemId,
+    visitedDay: row.visitedDay,
+    revision: row.revision,
+  };
+}
+
+function codeFromPlace(value: string | null): string | null {
+  if (value === null) {
+    return null;
+  }
+  const folded = value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '');
+  return folded.length === 0 ? null : folded.slice(0, 3);
+}
+
+function sameDigits(value: number): number {
+  return Math.round(value * 1_000_000);
+}
+
+function headingText(block: EditorBlock): string {
+  if (block.type !== 'heading') {
+    return '';
+  }
+  const nodes = block.content ?? [];
+  return nodes.map((node) => (node.type === 'text' ? node.text : '')).join('');
+}
+
+function isDiaryHeading(block: EditorBlock): boolean {
+  return block.type === 'heading' && block.attrs.level === 1 && headingText(block) === 'Diário';
+}
+
+function dayHeading(day: string, number: number): EditorBlock {
+  return {
+    type: 'heading',
+    attrs: { blockId: newId(), level: 2 },
+    content: [{ type: 'text', text: `Dia ${String(number)} — ${day}` }],
+  };
+}
+
+interface DiaryResult {
+  readonly doc: EditorDoc;
+  readonly changed: boolean;
+}
+
+function ensureDiary(doc: EditorDoc, days: readonly string[]): DiaryResult {
+  const content: EditorBlock[] = [...doc.content];
+  let diaryIndex = content.findIndex(isDiaryHeading);
+  let changed = false;
+  if (diaryIndex < 0) {
+    content.push({
+      type: 'heading',
+      attrs: { blockId: newId(), level: 1 },
+      content: [{ type: 'text', text: 'Diário' }],
+    });
+    diaryIndex = content.length - 1;
+    changed = true;
+  }
+  const known = new Set<string>();
+  for (let index = diaryIndex + 1; index < content.length; index += 1) {
+    const block = content[index];
+    if (block === undefined) {
+      continue;
+    }
+    if (block.type === 'heading' && block.attrs.level === 1) {
+      break;
+    }
+    if (block.type === 'heading' && block.attrs.level === 2) {
+      const match = /^Dia \d+ — (\d{4}-\d{2}-\d{2})$/.exec(headingText(block));
+      if (match?.[1] !== undefined) {
+        known.add(match[1]);
+      }
+    }
+  }
+  days.forEach((day, index) => {
+    if (known.has(day)) {
+      return;
+    }
+    content.push(dayHeading(day, index + 1));
+    changed = true;
+  });
+  return { doc: { ...doc, content }, changed };
+}
+
+function coverSnapshotOf(db: CupulaDatabase, tripId: string): JsonObject {
+  const row = db
+    .select({ coverFileId: travelTrips.coverFileId })
+    .from(travelTrips)
+    .where(eq(travelTrips.id, tripId))
+    .get();
+  return { tripId, coverFileId: row?.coverFileId ?? null };
+}
+
+function readCoverSnapshot(snapshot: JsonObject): CoverSnapshot {
+  const tripId = snapshot.tripId;
+  const coverFileId = snapshot.coverFileId;
+  if (typeof tripId !== 'string') {
+    throw new ValidationError('Retrato da capa da viagem inválido.');
+  }
+  if (coverFileId !== null && typeof coverFileId !== 'string') {
+    throw new ValidationError('Retrato da capa da viagem inválido.');
+  }
+  return { tripId, coverFileId };
+}
+
+export function createTravelTripsService(core: Core): TravelTripsService {
+  const { db } = core;
+  const pagesService = createPagesService(core);
+
+  if (core.registry.findUndoHandler(TRAVEL_COVER_TYPE) === undefined) {
+    core.registry.registerUndoHandler({
+      type: TRAVEL_COVER_TYPE,
+      snapshot(database, _userId, entityId) {
+        return coverSnapshotOf(database, entityId);
+      },
+      restore(database, _userId, _entityId, snapshot, now) {
+        const state = readCoverSnapshot(snapshot);
+        database
+          .update(travelTrips)
+          .set({ coverFileId: state.coverFileId, updatedAt: now })
+          .where(eq(travelTrips.id, state.tripId))
+          .run();
+      },
+    });
+  }
+
+  function todayOf(ctx: Ctx): string {
+    return formatDay(ctx.now(), userTimeZone(db, ctx.userId));
+  }
+
+  function bagFor(row: TravelTripRow): TripBag {
+    const tagIds = readTagIds(db, row.userId, [row.id]).get(row.id) ?? [];
+    const counts = readCounts(db, [row.id]).get(row.id) ?? emptyCounts();
+    return {
+      stops: liveStopsOf(db, [row.id]),
+      tagIds,
+      counts,
+      confirmed: confirmedTrips(db, [row.id]).has(row.id),
+    };
+  }
+
+  function pageOf(row: TravelTripRow): { id: string; title: string } | null {
+    if (row.pageId === null) {
+      return null;
+    }
+    const page = db
+      .select({ id: pages.id, title: pages.title })
+      .from(pages)
+      .where(eq(pages.id, row.pageId))
+      .get();
+    return page === undefined ? null : { id: page.id, title: page.title };
+  }
+
+  function toTrip(
+    row: TravelTripRow,
+    bag: TripBag,
+    role: string | null,
+    today: string,
+  ): TravelTrip {
+    const range = effectiveRange(row, bag.stops);
+    const status = statusOf({
+      stored: row.status,
+      range,
+      hasConfirmedReservation: bag.confirmed,
+      today,
+    });
+    return {
+      id: row.id,
+      name: row.name,
+      cupolaId: row.cupolaId,
+      myRole: role as TravelTrip['myRole'],
+      status,
+      startDay: range?.startDay ?? null,
+      endDay: range?.endDay ?? null,
+      days: tripDurationDays(range),
+      timeZone: row.timeZone,
+      coverFileId: row.coverFileId,
+      lifeAreaId: row.lifeAreaId,
+      tagIds: [...bag.tagIds],
+      page: pageOf(row),
+      defaultAccountId: row.defaultAccountId,
+      budgetTotalCents: row.budgetTotalCents,
+      goalId: row.goalId,
+      counts: bag.counts,
+      revision: row.revision,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+    };
+  }
+
+  function visibleRole(row: TravelTripRow, ctx: Ctx): string | null {
+    return row.cupolaId === null ? null : travelRoleOf(db, ctx.userId, row);
+  }
+
+  function liveChecklists(tripId: string): TravelChecklist[] {
+    const checklists = db
+      .select()
+      .from(travelChecklists)
+      .where(and(eq(travelChecklists.tripId, tripId), isNull(travelChecklists.deletedAt)))
+      .orderBy(asc(travelChecklists.position), asc(travelChecklists.id))
+      .all();
+    if (checklists.length === 0) {
+      return [];
+    }
+    const items = db
+      .select()
+      .from(travelChecklistItems)
+      .where(
+        and(
+          inArray(
+            travelChecklistItems.checklistId,
+            checklists.map((checklist) => checklist.id),
+          ),
+          isNull(travelChecklistItems.deletedAt),
+        ),
+      )
+      .orderBy(asc(travelChecklistItems.position), asc(travelChecklistItems.id))
+      .all();
+    return checklists.map((checklist) => ({
+      id: checklist.id,
+      tripId: checklist.tripId,
+      name: checklist.name,
+      templateId: checklist.templateId,
+      position: checklist.position,
+      checkedCount: checklist.checkedCount,
+      itemCount: checklist.itemCount,
+      items: items
+        .filter((item) => item.checklistId === checklist.id)
+        .map((item) => ({
+          id: item.id,
+          title: item.title,
+          checked: item.checked,
+          position: item.position,
+          taskId: item.taskId,
+          revision: item.revision,
+        })),
+    }));
+  }
+
+  function reservationsOf(tripId: string): TravelReservationRow[] {
+    return db
+      .select()
+      .from(travelReservations)
+      .where(and(eq(travelReservations.tripId, tripId), isNull(travelReservations.deletedAt)))
+      .orderBy(asc(travelReservations.startAt), asc(travelReservations.id))
+      .all();
+  }
+
+  function rateRows(ownerId: string) {
+    return db
+      .select({
+        currency: travelRates.currency,
+        day: travelRates.day,
+        rateScaled: travelRates.rateScaled,
+      })
+      .from(travelRates)
+      .where(and(eq(travelRates.userId, ownerId), isNull(travelRates.deletedAt)))
+      .all();
+  }
+
+  function brlOf(
+    row: TravelReservationRow,
+    rates: readonly { currency: string; day: string; rateScaled: number }[],
+    today: string,
+  ): number | null {
+    if (row.amountMinor === null || row.currency === null) {
+      return null;
+    }
+    const day = formatDay(row.startAt, row.timeZone);
+    const rate = pickRate(
+      rates.filter((entry) => entry.currency === row.currency),
+      rateDayFor(day, today),
+    );
+    if (rate === null) {
+      return null;
+    }
+    const converted = (() => {
+      try {
+        return convertToBrl({
+          amountMinor: row.amountMinor,
+          currency: row.currency,
+          rateScaled: rate.rateScaled,
+        });
+      } catch {
+        return null;
+      }
+    })();
+    return converted;
+  }
+
+  function paidExpenseIdOf(reservationId: string): string | null {
+    const row = db
+      .select({ id: travelExpenses.id })
+      .from(travelExpenses)
+      .where(and(eq(travelExpenses.reservationId, reservationId), isNull(travelExpenses.deletedAt)))
+      .get();
+    return row?.id ?? null;
+  }
+
+  function filesOf(reservationId: string): TravelReservation['files'] {
+    return db
+      .select({
+        id: files.id,
+        name: files.originalName,
+        size: files.size,
+        mime: files.mime,
+      })
+      .from(attachments)
+      .innerJoin(files, and(eq(files.id, attachments.fileId), isNull(files.deletedAt)))
+      .where(
+        and(
+          eq(attachments.entityType, 'travel_reservation'),
+          eq(attachments.entityId, reservationId),
+          isNull(attachments.deletedAt),
+        ),
+      )
+      .orderBy(asc(attachments.position), asc(attachments.id))
+      .all();
+  }
+
+  function toReservation(
+    row: TravelReservationRow,
+    rates: readonly { currency: string; day: string; rateScaled: number }[],
+    today: string,
+  ): TravelReservation {
+    return {
+      id: row.id,
+      tripId: row.tripId,
+      type: row.type,
+      title: row.title,
+      startAt: row.startAt,
+      endAt: row.endAt,
+      timeZone: row.timeZone,
+      place: row.place,
+      confirmationCode: row.confirmationCode,
+      amountMinor: row.amountMinor,
+      currency: row.currency as TravelReservation['currency'],
+      amountBrlCents: brlOf(row, rates, today),
+      status: row.status,
+      paid: row.paid,
+      paidExpenseId: paidExpenseIdOf(row.id),
+      remindMinutes: row.remindMinutes,
+      note: row.note,
+      flight:
+        row.type === 'flight'
+          ? {
+              airline: row.airline,
+              number: row.flightNumber,
+              origin: row.origin,
+              destination: row.destination,
+            }
+          : null,
+      stay:
+        row.type === 'stay'
+          ? { address: row.address, checkIn: row.checkIn, checkOut: row.checkOut }
+          : null,
+      files: filesOf(row.id),
+      revision: row.revision,
+    };
+  }
+
+  function nextReservationOf(
+    tripId: string,
+    rates: readonly { currency: string; day: string; rateScaled: number }[],
+    today: string,
+    now: number,
+  ): TravelReservation | null {
+    const rows = reservationsOf(tripId).filter((row) => row.status !== 'cancelled');
+    const upcoming = rows.find((row) => row.startAt >= now) ?? rows[0];
+    return upcoming === undefined ? null : toReservation(upcoming, rates, today);
+  }
+
+  function goalOf(trip: TravelTripRow): TravelBudgetGoal | null {
+    if (trip.goalId === null) {
+      return null;
+    }
+    const row = db
+      .select()
+      .from(goals)
+      .where(and(eq(goals.id, trip.goalId), isNull(goals.deletedAt)))
+      .get();
+    if (row === undefined) {
+      return null;
+    }
+    const checkin = db
+      .select({ value: goalCheckins.value })
+      .from(goalCheckins)
+      .where(and(eq(goalCheckins.goalId, row.id), isNull(goalCheckins.deletedAt)))
+      .orderBy(desc(goalCheckins.day), desc(goalCheckins.id))
+      .get();
+    const currentValue = checkin?.value ?? row.startValue ?? 0;
+    const targetValue = row.targetValue ?? 0;
+    return {
+      id: row.id,
+      title: row.title,
+      percent: targetValue > 0 ? Math.round((currentValue / targetValue) * 100) : 0,
+      currentValue,
+      targetValue,
+    };
+  }
+
+  function budgetOf(trip: TravelTripRow, today: string): TravelBudgetSummary {
+    const planned = db
+      .select()
+      .from(travelBudgets)
+      .where(and(eq(travelBudgets.tripId, trip.id), isNull(travelBudgets.deletedAt)))
+      .all();
+    const expenses = db
+      .select({
+        category: travelExpenses.category,
+        brlCents: travelExpenses.brlCents,
+        paidByUserId: travelExpenses.paidByUserId,
+      })
+      .from(travelExpenses)
+      .where(and(eq(travelExpenses.tripId, trip.id), isNull(travelExpenses.deletedAt)))
+      .all();
+    const reservations = reservationsOf(trip.id)
+      .filter((row) => row.status !== 'cancelled')
+      .map((row) => ({
+        type: row.type,
+        status: row.status,
+        paid: row.paid,
+        amountMinor: row.amountMinor,
+        currency: row.currency,
+        startAt: row.startAt,
+        timeZone: row.timeZone,
+      }));
+    const realizedByCategory = new Map<string, number>();
+    const payers = new Map<string, number>();
+    for (const expense of expenses) {
+      realizedByCategory.set(
+        expense.category,
+        (realizedByCategory.get(expense.category) ?? 0) + expense.brlCents,
+      );
+      payers.set(expense.paidByUserId, (payers.get(expense.paidByUserId) ?? 0) + expense.brlCents);
+    }
+    const predicted = predictedFromReservations(reservations, rateRows(trip.userId), today);
+    const summary = budgetSummary({
+      total: trip.budgetTotalCents,
+      planned: planned.map((row) => ({ category: row.category, cents: row.plannedCents })),
+      predicted,
+      realized: TRAVEL_BUDGET_CATEGORIES.map((category) => ({
+        category,
+        cents: realizedByCategory.get(category) ?? 0,
+      })),
+    });
+    const payerRows = [...payers.entries()].map(([userId, brlCents]) => {
+      const user = db
+        .select({ name: users.displayName })
+        .from(users)
+        .where(eq(users.id, userId))
+        .get();
+      return { userId, name: user?.name ?? '', brlCents };
+    });
+    payerRows.sort((left, right) => right.brlCents - left.brlCents);
+    return {
+      ...summary,
+      categories: summary.categories.map((line) => ({ ...line })),
+      payers: payerRows,
+      goal: goalOf(trip),
+    };
+  }
+
+  function detailOf(ctx: Ctx, row: TravelTripRow): TravelTripDetail {
+    const today = todayOf(ctx);
+    const bag = bagFor(row);
+    const rates = rateRows(row.userId);
+    const wishPlace =
+      row.wishPlaceId === null
+        ? null
+        : db
+            .select()
+            .from(travelPlaces)
+            .where(and(eq(travelPlaces.id, row.wishPlaceId), isNull(travelPlaces.deletedAt)))
+            .get();
+    return {
+      ...toTrip(row, bag, visibleRole(row, ctx), today),
+      stops: bag.stops.map(toStop),
+      budget: budgetOf(row, today),
+      checklists: liveChecklists(row.id),
+      nextReservation: nextReservationOf(row.id, rates, today, ctx.now()),
+      wishPlace: wishPlace === undefined || wishPlace === null ? null : toPlaceRow(wishPlace),
+    };
+  }
+
+  function requireName(name: string): string {
+    const trimmed = name.trim();
+    if (trimmed.length === 0 || trimmed.length > LIMITS.travelTripName || /\p{Cc}/u.test(trimmed)) {
+      throw new ValidationError(NAME_MESSAGE);
+    }
+    return trimmed;
+  }
+
+  function assertDayPair(startDay: string | null, endDay: string | null): void {
+    const issues = travelDayRangeIssues(startDay, endDay);
+    if (issues[0] !== undefined) {
+      throw new ValidationError(issues[0]);
+    }
+  }
+
+  function assertOwnArea(ownerId: string, lifeAreaId: string): void {
+    const row = db
+      .select({ id: lifeAreas.id })
+      .from(lifeAreas)
+      .where(
+        and(
+          eq(lifeAreas.id, lifeAreaId),
+          eq(lifeAreas.userId, ownerId),
+          isNull(lifeAreas.deletedAt),
+        ),
+      )
+      .get();
+    if (row === undefined) {
+      throw new NotFoundError(MISSING_AREA_MESSAGE);
+    }
+  }
+
+  function assertOwnGoal(ownerId: string, goalId: string): void {
+    const row = db
+      .select({ id: goals.id })
+      .from(goals)
+      .where(and(eq(goals.id, goalId), eq(goals.userId, ownerId), isNull(goals.deletedAt)))
+      .get();
+    if (row === undefined) {
+      throw new NotFoundError(MISSING_GOAL_MESSAGE);
+    }
+  }
+
+  function assertOwnPlace(ownerId: string, placeId: string): void {
+    const row = db
+      .select({ id: travelPlaces.id })
+      .from(travelPlaces)
+      .where(
+        and(
+          eq(travelPlaces.id, placeId),
+          eq(travelPlaces.userId, ownerId),
+          isNull(travelPlaces.deletedAt),
+        ),
+      )
+      .get();
+    if (row === undefined) {
+      throw new NotFoundError(MISSING_PLACE_MESSAGE);
+    }
+  }
+
+  function assertOwnTags(ownerId: string, tagIds: readonly string[]): string[] {
+    const wanted = [...new Set(tagIds)];
+    if (wanted.length > LIMITS.travelTagsPerTrip) {
+      throw new ValidationError(
+        `Uma viagem tem no máximo ${String(LIMITS.travelTagsPerTrip)} tags.`,
+      );
+    }
+    if (wanted.length === 0) {
+      return [];
+    }
+    const rows = db
+      .select({ id: tags.id })
+      .from(tags)
+      .where(and(eq(tags.userId, ownerId), inArray(tags.id, wanted), isNull(tags.deletedAt)))
+      .all();
+    if (rows.length !== wanted.length) {
+      throw new NotFoundError(MISSING_TAG_MESSAGE);
+    }
+    return wanted.sort();
+  }
+
+  function assertAccount(ownerId: string, accountId: string): void {
+    const row = db
+      .select({ id: financeAccounts.id, archivedAt: financeAccounts.archivedAt })
+      .from(financeAccounts)
+      .where(
+        and(
+          eq(financeAccounts.id, accountId),
+          eq(financeAccounts.userId, ownerId),
+          isNull(financeAccounts.deletedAt),
+        ),
+      )
+      .get();
+    if (row === undefined) {
+      throw new NotFoundError(MISSING_ACCOUNT_MESSAGE);
+    }
+    if (row.archivedAt !== null) {
+      throw new ConflictError(ARCHIVED_ACCOUNT_MESSAGE);
+    }
+  }
+
+  function defaultAccountFor(ownerId: string): string | null {
+    const row = db
+      .select({ id: financeAccounts.id })
+      .from(financeAccounts)
+      .where(
+        and(
+          eq(financeAccounts.userId, ownerId),
+          isNull(financeAccounts.deletedAt),
+          isNull(financeAccounts.archivedAt),
+        ),
+      )
+      .orderBy(asc(financeAccounts.position), asc(financeAccounts.id))
+      .get();
+    return row?.id ?? null;
+  }
+
+  function validateStops(stops: readonly StopWrite[] | undefined): StopWrite[] | undefined {
+    if (stops === undefined) {
+      return undefined;
+    }
+    if (stops.length > LIMITS.travelStopsPerTrip) {
+      throw new ValidationError(TOO_MANY_STOPS_MESSAGE);
+    }
+    return stops.map((stop) => {
+      const city = stop.city.trim();
+      const country = stop.country.trim();
+      if (city.length === 0 || city.length > LIMITS.travelStopCity) {
+        throw new ValidationError('Cidade da parada inválida.');
+      }
+      if (country.length === 0 || country.length > LIMITS.travelStopCountry) {
+        throw new ValidationError('País da parada inválido.');
+      }
+      if (stop.endDay < stop.startDay) {
+        throw new ValidationError(
+          'A saída da parada precisa ser no mesmo dia da chegada ou depois.',
+        );
+      }
+      if (stop.timeZone !== null) {
+        assertSupportedTimeZone(stop.timeZone);
+      }
+      if ((stop.latE6 === null) !== (stop.lonE6 === null)) {
+        throw new ValidationError('Informe latitude e longitude juntas.');
+      }
+      return {
+        city,
+        country,
+        countryCode: stop.countryCode,
+        startDay: stop.startDay,
+        endDay: stop.endDay,
+        timeZone: stop.timeZone,
+        latE6: stop.latE6,
+        lonE6: stop.lonE6,
+        position: stop.position,
+      };
+    });
+  }
+
+  function inputStops(input: TravelTripCreateInput['stops']): StopWrite[] | undefined {
+    if (input === undefined) {
+      return undefined;
+    }
+    return input.map((stop, index) => ({
+      city: stop.city,
+      country: stop.country,
+      countryCode: stop.countryCode ?? null,
+      startDay: stop.startDay,
+      endDay: stop.endDay,
+      timeZone: stop.timeZone ?? null,
+      latE6: stop.lat === undefined || stop.lat === null ? null : sameDigits(stop.lat),
+      lonE6: stop.lon === undefined || stop.lon === null ? null : sameDigits(stop.lon),
+      position: stop.position ?? index,
+    }));
+  }
+
+  function insertStops(
+    trip: { id: string; userId: string },
+    stops: readonly StopWrite[],
+    now: number,
+  ): void {
+    for (const stop of stops) {
+      db.insert(travelStops)
+        .values({
+          id: newId(),
+          userId: trip.userId,
+          createdAt: now,
+          updatedAt: now,
+          tripId: trip.id,
+          city: stop.city,
+          country: stop.country,
+          countryCode: stop.countryCode,
+          startDay: stop.startDay,
+          endDay: stop.endDay,
+          timeZone: stop.timeZone,
+          latE6: stop.latE6,
+          lonE6: stop.lonE6,
+          position: stop.position,
+          revision: 1,
+        })
+        .run();
+    }
+  }
+
+  function writeTags(
+    ownerId: string,
+    tripId: string,
+    tagIds: readonly string[],
+    now: number,
+  ): void {
+    db.update(taggings)
+      .set(softDelete(now))
+      .where(
+        and(
+          eq(taggings.userId, ownerId),
+          eq(taggings.entityType, 'travel_trip'),
+          eq(taggings.entityId, tripId),
+        ),
+      )
+      .run();
+    for (const tagId of tagIds) {
+      db.insert(taggings)
+        .values({
+          id: newId(),
+          userId: ownerId,
+          createdAt: now,
+          updatedAt: now,
+          tagId,
+          entityType: 'travel_trip',
+          entityId: tripId,
+        })
+        .run();
+    }
+  }
+
+  function ensureTemplates(userId: string, now: number): void {
+    const existing = db
+      .select({ id: travelChecklistTemplates.id })
+      .from(travelChecklistTemplates)
+      .where(
+        and(
+          eq(travelChecklistTemplates.userId, userId),
+          isNull(travelChecklistTemplates.deletedAt),
+        ),
+      )
+      .limit(1)
+      .get();
+    if (existing !== undefined) {
+      return;
+    }
+    DEFAULT_TEMPLATES.forEach((template, position) => {
+      const templateId = newId();
+      db.insert(travelChecklistTemplates)
+        .values({
+          id: templateId,
+          userId,
+          createdAt: now,
+          updatedAt: now,
+          name: template.name,
+          position,
+          revision: 1,
+        })
+        .run();
+      template.items.forEach((title, itemPosition) => {
+        db.insert(travelChecklistTemplateItems)
+          .values({
+            id: newId(),
+            userId,
+            createdAt: now,
+            updatedAt: now,
+            templateId,
+            title,
+            position: itemPosition,
+            revision: 1,
+          })
+          .run();
+      });
+    });
+  }
+
+  function seedChecklists(trip: { id: string; userId: string }, now: number): void {
+    ensureTemplates(trip.userId, now);
+    const templates = db
+      .select()
+      .from(travelChecklistTemplates)
+      .where(
+        and(
+          eq(travelChecklistTemplates.userId, trip.userId),
+          isNull(travelChecklistTemplates.deletedAt),
+        ),
+      )
+      .orderBy(asc(travelChecklistTemplates.position), asc(travelChecklistTemplates.id))
+      .all();
+    const normal = (value: string): string =>
+      value
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase();
+    const chosen = DEFAULT_TEMPLATES.map((template) =>
+      templates.find((row) => normal(row.name) === normal(template.name)),
+    ).filter((template): template is (typeof templates)[number] => template !== undefined);
+    chosen.forEach((template, position) => {
+      const checklistId = newId();
+      const items = db
+        .select()
+        .from(travelChecklistTemplateItems)
+        .where(
+          and(
+            eq(travelChecklistTemplateItems.templateId, template.id),
+            isNull(travelChecklistTemplateItems.deletedAt),
+          ),
+        )
+        .orderBy(asc(travelChecklistTemplateItems.position), asc(travelChecklistTemplateItems.id))
+        .all();
+      db.insert(travelChecklists)
+        .values({
+          id: checklistId,
+          userId: trip.userId,
+          createdAt: now,
+          updatedAt: now,
+          tripId: trip.id,
+          templateId: template.id,
+          name: template.name,
+          position,
+          checkedCount: 0,
+          itemCount: items.length,
+          revision: 1,
+        })
+        .run();
+      items.forEach((item, itemPosition) => {
+        db.insert(travelChecklistItems)
+          .values({
+            id: newId(),
+            userId: trip.userId,
+            createdAt: now,
+            updatedAt: now,
+            checklistId,
+            title: item.title,
+            checked: false,
+            position: itemPosition,
+            revision: 1,
+          })
+          .run();
+      });
+    });
+  }
+
+  function seedBudgets(trip: { id: string; userId: string }, now: number): void {
+    for (const category of TRAVEL_BUDGET_CATEGORIES) {
+      db.insert(travelBudgets)
+        .values({
+          id: newId(),
+          userId: trip.userId,
+          createdAt: now,
+          updatedAt: now,
+          tripId: trip.id,
+          category,
+          plannedCents: 0,
+          revision: 1,
+        })
+        .run();
+    }
+  }
+
+  function createNote(
+    ctx: Ctx,
+    trip: { readonly id: string; readonly cupolaId: string | null; readonly name: string },
+    days: readonly string[],
+  ): string {
+    const template = builtinNoteTemplateDoc('b.trip');
+    if (template === null) {
+      throw new ValidationError(NOTE_TEMPLATE_MESSAGE);
+    }
+    const doc = ensureDiary(template, days).doc;
+    const page = pagesService.create(ctx, { title: trip.name, doc, icon: '✈️' });
+    if (trip.cupolaId !== null) {
+      db.update(pages)
+        .set({ cupolaId: trip.cupolaId, ...touch(ctx.now()) })
+        .where(eq(pages.id, page.id))
+        .run();
+    }
+    return page.id;
+  }
+
+  function appendDiaryDays(ctx: Ctx, pageId: string, days: readonly string[]): void {
+    const page = db.select().from(pages).where(eq(pages.id, pageId)).get();
+    if (page === undefined || page.deletedAt !== null) {
+      return;
+    }
+    const content = db
+      .select()
+      .from(pageContents)
+      .where(and(eq(pageContents.pageId, pageId), isNull(pageContents.deletedAt)))
+      .get();
+    if (content === undefined) {
+      return;
+    }
+    const parsed = editorDocSchema.safeParse(content.contentJson);
+    if (!parsed.success) {
+      return;
+    }
+    const next = ensureDiary(parsed.data, days);
+    if (!next.changed) {
+      return;
+    }
+    const stored = storedPageContent(next.doc);
+    const now = ctx.now();
+    db.update(pageContents)
+      .set({
+        contentJson: stored.json,
+        contentText: stored.text,
+        contentBytes: stored.bytes,
+        contentHash: stored.hash,
+        revision: content.revision + 1,
+        updatedAt: now,
+      })
+      .where(eq(pageContents.id, content.id))
+      .run();
+    db.update(pages).set({ contentUpdatedAt: now }).where(eq(pages.id, pageId)).run();
+  }
+
+  function impactOf(tripId: string): TravelTripImpact {
+    const counts = readCounts(db, [tripId]).get(tripId) ?? emptyCounts();
+    const expenses = db
+      .select({ brlCents: travelExpenses.brlCents })
+      .from(travelExpenses)
+      .where(and(eq(travelExpenses.tripId, tripId), isNull(travelExpenses.deletedAt)))
+      .all();
+    const items = db
+      .select({ id: travelItineraryItems.id })
+      .from(travelItineraryItems)
+      .where(and(eq(travelItineraryItems.tripId, tripId), isNull(travelItineraryItems.deletedAt)))
+      .all();
+    const checklists = db
+      .select({ id: travelChecklists.id })
+      .from(travelChecklists)
+      .where(and(eq(travelChecklists.tripId, tripId), isNull(travelChecklists.deletedAt)))
+      .all();
+    return {
+      stops: counts.stops,
+      reservations: counts.reservations,
+      expenses: counts.expenses,
+      expensesCents: expenses.reduce((total, row) => total + row.brlCents, 0),
+      photos: counts.photos,
+      itineraryItems: items.length,
+      checklists: checklists.length,
+    };
+  }
+
+  function accessibleCupolaIds(ctx: Ctx): string[] {
+    return db
+      .select({ id: cupolaMembers.cupolaId })
+      .from(cupolaMembers)
+      .innerJoin(cupolas, and(eq(cupolas.id, cupolaMembers.cupolaId), isNull(cupolas.deletedAt)))
+      .where(and(eq(cupolaMembers.userId, ctx.userId), isNull(cupolaMembers.deletedAt)))
+      .all()
+      .map((row) => row.id);
+  }
+
+  function visibleTrips(ctx: Ctx): TravelTripRow[] {
+    const cupolaIds = accessibleCupolaIds(ctx);
+    const condition =
+      cupolaIds.length === 0
+        ? and(isNull(travelTrips.cupolaId), eq(travelTrips.userId, ctx.userId))
+        : or(
+            and(isNull(travelTrips.cupolaId), eq(travelTrips.userId, ctx.userId)),
+            inArray(travelTrips.cupolaId, cupolaIds),
+          );
+    return db
+      .select()
+      .from(travelTrips)
+      .where(and(isNull(travelTrips.deletedAt), condition))
+      .orderBy(asc(travelTrips.position), asc(travelTrips.id))
+      .all();
+  }
+
+  function encodeTripCursor(id: string): string {
+    return Buffer.from(id, 'utf8').toString('base64url');
+  }
+
+  function decodeTripCursor(cursor: string): string {
+    const id = Buffer.from(cursor, 'base64url').toString('utf8');
+    if (!/^[0-9a-f-]{36}$/.test(id)) {
+      throw new ValidationError(CURSOR_MESSAGE);
+    }
+    return id;
+  }
+
+  function checklistOverview(
+    tripId: string,
+  ): { name: string; checkedCount: number; itemCount: number } | null {
+    const rows = db
+      .select()
+      .from(travelChecklists)
+      .where(and(eq(travelChecklists.tripId, tripId), isNull(travelChecklists.deletedAt)))
+      .orderBy(asc(travelChecklists.position), asc(travelChecklists.id))
+      .all();
+    if (rows.length === 0) {
+      return null;
+    }
+    const normal = (value: string): string =>
+      value
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase();
+    const chosen = rows.find((row) => normal(row.name) === 'mala') ?? rows[0];
+    if (chosen === undefined) {
+      return null;
+    }
+    return {
+      name: chosen.name,
+      checkedCount: chosen.checkedCount,
+      itemCount: chosen.itemCount,
+    };
+  }
+
+  function todayItemsOf(tripId: string, day: string): { time: string | null; title: string }[] {
+    const items = db
+      .select()
+      .from(travelItineraryItems)
+      .where(
+        and(
+          eq(travelItineraryItems.tripId, tripId),
+          eq(travelItineraryItems.day, day),
+          isNull(travelItineraryItems.deletedAt),
+        ),
+      )
+      .all()
+      .filter((row) => row.time !== null)
+      .map((row) => ({ time: row.time, title: row.title }));
+    const derived = reservationsOf(tripId)
+      .filter((row) => row.status !== 'cancelled')
+      .map((row) => derivedReservationItem(row))
+      .filter((item) => item.day === day)
+      .map((item) => ({ time: item.time, title: item.title }));
+    return [...items, ...derived]
+      .sort((left, right) => {
+        const leftTime = left.time ?? '99:99';
+        const rightTime = right.time ?? '99:99';
+        return leftTime === rightTime ? 0 : leftTime < rightTime ? -1 : 1;
+      })
+      .slice(0, 4);
+  }
+
+  function overviewTripOf(
+    ctx: Ctx,
+    row: TravelTripRow,
+    bag: TripBag,
+    today: string,
+    current: boolean,
+  ): TravelOverviewTrip {
+    const range = effectiveRange(row, bag.stops);
+    const status = statusOf({
+      stored: row.status,
+      range,
+      hasConfirmedReservation: bag.confirmed,
+      today,
+    });
+    const lastStop = bag.stops.at(-1) ?? bag.stops[0];
+    const flights = reservationsOf(row.id)
+      .filter((reservation) => reservation.type === 'flight' && reservation.status !== 'cancelled')
+      .sort((left, right) => left.startAt - right.startAt);
+    const origin = flights.find((reservation) => reservation.origin !== null)?.origin ?? null;
+    return {
+      tripId: row.id,
+      name: row.name,
+      coverFileId: row.coverFileId,
+      startDay: range?.startDay ?? null,
+      endDay: range?.endDay ?? null,
+      status,
+      daysUntil: daysUntilRange(range, today),
+      dayNumber: current && range !== null ? daysBetween(range.startDay, today) + 1 : null,
+      totalDays: tripDurationDays(range),
+      destinationCode: codeFromPlace(lastStop?.city ?? null),
+      originCode: codeFromPlace(origin),
+      todayItems: current ? todayItemsOf(row.id, today) : [],
+      nextReservation: (() => {
+        const upcoming = reservationsOf(row.id).find(
+          (reservation) => reservation.status !== 'cancelled' && reservation.startAt >= ctx.now(),
+        );
+        return upcoming === undefined
+          ? null
+          : {
+              type: upcoming.type,
+              title: upcoming.title,
+              startAt: upcoming.startAt,
+              timeZone: upcoming.timeZone,
+            };
+      })(),
+      checklist: checklistOverview(row.id),
+    };
+  }
+
+  function pickWish(ctx: Ctx, today: string): TravelPlace | null {
+    const rows = db
+      .select()
+      .from(travelPlaces)
+      .where(
+        and(
+          eq(travelPlaces.userId, ctx.userId),
+          eq(travelPlaces.kind, 'wish'),
+          isNull(travelPlaces.deletedAt),
+        ),
+      )
+      .orderBy(asc(travelPlaces.name), asc(travelPlaces.id))
+      .all();
+    if (rows.length === 0) {
+      return null;
+    }
+    const seed = `${ctx.userId}:${today}`;
+    let hash = 0;
+    for (const char of seed) {
+      hash = (hash * 31 + char.charCodeAt(0)) % 2_147_483_647;
+    }
+    const chosen = rows[hash % rows.length];
+    return chosen === undefined ? null : toPlaceRow(chosen);
+  }
+
+  function assertEditor(ctx: Ctx, id: string): TravelTripRow {
+    return requireTrip(db, ctx, id, 'editor').row;
+  }
+
+  function updateRow(
+    ctx: Ctx,
+    id: string,
+    values: Partial<typeof travelTrips.$inferInsert>,
+    summary: string,
+  ): TravelTripDetail {
+    core.mutate(ctx, { action: 'update', entityType: 'travel_trip', entityId: id, summary }, () => {
+      db.update(travelTrips)
+        .set({ ...values, ...touch(ctx.now()) })
+        .where(eq(travelTrips.id, id))
+        .run();
+    });
+    return detailOf(ctx, requireTrip(db, ctx, id, 'viewer').row);
+  }
+
+  return {
+    list(ctx, query) {
+      if (query.cupolaId !== undefined && cupolaRoleOf(db, ctx.userId, query.cupolaId) === null) {
+        throw new NotFoundError('Cúpula não encontrada.');
+      }
+      const today = todayOf(ctx);
+      const rows = visibleTrips(ctx).filter(
+        (row) => query.cupolaId === undefined || row.cupolaId === query.cupolaId,
+      );
+      const ids = rows.map((row) => row.id);
+      const stops = groupStops(liveStopsOf(db, ids));
+      const confirmed = confirmedTrips(db, ids);
+      const tagMap = new Map<string, string[]>();
+      const idsByOwner = new Map<string, string[]>();
+      for (const row of rows) {
+        const bucket = idsByOwner.get(row.userId);
+        if (bucket === undefined) {
+          idsByOwner.set(row.userId, [row.id]);
+        } else {
+          bucket.push(row.id);
+        }
+      }
+      for (const [ownerId, ownerIds] of idsByOwner) {
+        for (const [tripId, tagIds] of readTagIds(db, ownerId, ownerIds)) {
+          tagMap.set(tripId, tagIds);
+        }
+      }
+      const queryText = query.q?.trim().toLocaleLowerCase('pt-BR');
+      const tagFilter =
+        query.tagId === undefined
+          ? null
+          : new Set(
+              db
+                .select({ entityId: taggings.entityId })
+                .from(taggings)
+                .where(
+                  and(
+                    eq(taggings.entityType, 'travel_trip'),
+                    eq(taggings.tagId, query.tagId),
+                    inArray(taggings.entityId, ids.length === 0 ? [''] : ids),
+                    isNull(taggings.deletedAt),
+                  ),
+                )
+                .all()
+                .map((row) => row.entityId),
+            );
+      const yearStart = query.year === undefined ? null : `${String(query.year)}-01-01`;
+      const yearEnd = query.year === undefined ? null : `${String(query.year)}-12-31`;
+      const filtered = rows
+        .map((row) => {
+          const ownStops = stops.get(row.id) ?? [];
+          const range = effectiveRange(row, ownStops);
+          const status = statusOf({
+            stored: row.status,
+            range,
+            hasConfirmedReservation: confirmed.has(row.id),
+            today,
+          });
+          return { row, ownStops, range, status };
+        })
+        .filter((item) => {
+          if (query.status !== undefined && item.status !== query.status) {
+            return false;
+          }
+          if (query.areaId !== undefined && item.row.lifeAreaId !== query.areaId) {
+            return false;
+          }
+          if (tagFilter !== null && !tagFilter.has(item.row.id)) {
+            return false;
+          }
+          if (yearStart !== null && yearEnd !== null) {
+            if (
+              item.range === null ||
+              item.range.startDay > yearEnd ||
+              item.range.endDay < yearStart
+            ) {
+              return false;
+            }
+          }
+          if (queryText !== undefined && queryText.length > 0) {
+            const haystack = [
+              item.row.name,
+              ...item.ownStops.flatMap((stop) => [stop.city, stop.country]),
+            ]
+              .join(' ')
+              .toLocaleLowerCase('pt-BR');
+            if (!haystack.includes(queryText)) {
+              return false;
+            }
+          }
+          return true;
+        });
+      filtered.sort((left, right) => {
+        if (query.sort === 'name') {
+          const byName = left.row.name.localeCompare(right.row.name, 'pt-BR');
+          if (byName !== 0) {
+            return byName;
+          }
+        } else if (query.sort === 'created') {
+          if (left.row.createdAt !== right.row.createdAt) {
+            return right.row.createdAt - left.row.createdAt;
+          }
+        } else {
+          const leftDay = left.range?.startDay ?? '9999-12-31';
+          const rightDay = right.range?.startDay ?? '9999-12-31';
+          if (leftDay !== rightDay) {
+            return leftDay < rightDay ? -1 : 1;
+          }
+          if (left.row.position !== right.row.position) {
+            return left.row.position - right.row.position;
+          }
+        }
+        return left.row.id < right.row.id ? -1 : left.row.id > right.row.id ? 1 : 0;
+      });
+      let startIndex = 0;
+      if (query.cursor !== undefined) {
+        const cursorId = decodeTripCursor(query.cursor);
+        const index = filtered.findIndex((item) => item.row.id === cursorId);
+        if (index < 0) {
+          throw new ValidationError(CURSOR_MESSAGE);
+        }
+        startIndex = index + 1;
+      }
+      const page = filtered.slice(startIndex, startIndex + query.limit);
+      const pageIds = page.map((item) => item.row.id);
+      const pageCounts = readCounts(db, pageIds);
+      const nextCursor =
+        filtered.length > startIndex + query.limit && page.at(-1) !== undefined
+          ? encodeTripCursor(page.at(-1)?.row.id ?? '')
+          : null;
+      return {
+        items: page.map((item) =>
+          toTrip(
+            item.row,
+            {
+              stops: item.ownStops,
+              tagIds: tagMap.get(item.row.id) ?? [],
+              counts: pageCounts.get(item.row.id) ?? emptyCounts(),
+              confirmed: confirmed.has(item.row.id),
+            },
+            visibleRole(item.row, ctx),
+            today,
+          ),
+        ),
+        nextCursor,
+      };
+    },
+
+    get(ctx, id) {
+      const row = requireTrip(db, ctx, id, 'viewer').row;
+      return detailOf(ctx, row);
+    },
+
+    overview(ctx) {
+      const today = todayOf(ctx);
+      const rows = visibleTrips(ctx);
+      const ids = rows.map((row) => row.id);
+      const stops = groupStops(liveStopsOf(db, ids));
+      const confirmed = confirmedTrips(db, ids);
+      const entries = rows.map((row) => {
+        const bag: TripBag = {
+          stops: stops.get(row.id) ?? [],
+          tagIds: [],
+          counts: emptyCounts(),
+          confirmed: confirmed.has(row.id),
+        };
+        const range = effectiveRange(row, bag.stops);
+        const status = statusOf({
+          stored: row.status,
+          range,
+          hasConfirmedReservation: bag.confirmed,
+          today,
+        });
+        return { row, bag, range, status };
+      });
+      const currentEntry = entries.find((entry) => entry.status === 'ongoing') ?? null;
+      const nextEntry =
+        entries
+          .filter(
+            (entry) =>
+              entry.range !== null &&
+              entry.range.startDay > today &&
+              entry.status !== 'cancelled' &&
+              entry.status !== 'done' &&
+              entry.status !== 'dream',
+          )
+          .sort((left, right) => {
+            const leftDay = left.range?.startDay ?? '';
+            const rightDay = right.range?.startDay ?? '';
+            return leftDay < rightDay ? -1 : leftDay > rightDay ? 1 : 0;
+          })[0] ?? null;
+      return {
+        next:
+          nextEntry === null
+            ? null
+            : overviewTripOf(ctx, nextEntry.row, nextEntry.bag, today, false),
+        current:
+          currentEntry === null
+            ? null
+            : overviewTripOf(ctx, currentEntry.row, currentEntry.bag, today, true),
+        wish: nextEntry === null && currentEntry === null ? pickWish(ctx, today) : null,
+      };
+    },
+
+    create(ctx, input) {
+      if (input.status !== undefined && !TRAVEL_STORED_STATUSES.includes(input.status)) {
+        throw new ValidationError('Status da viagem inválido.');
+      }
+      const name = requireName(input.name);
+      let cupolaId: string | null = null;
+      if (input.cupolaId !== undefined && input.cupolaId !== null) {
+        const access = cupolaRoleOf(db, ctx.userId, input.cupolaId);
+        if (access === null) {
+          throw new NotFoundError('Cúpula não encontrada.');
+        }
+        if (access === 'viewer') {
+          throw new ForbiddenError();
+        }
+        cupolaId = input.cupolaId;
+      }
+      const stops = validateStops(inputStops(input.stops));
+      const startDay = input.startDay ?? null;
+      const endDay = input.endDay ?? null;
+      assertDayPair(startDay, endDay);
+      const range = effectiveRange({ startDay, endDay }, stops ?? []);
+      const stored =
+        input.status === 'cancelled' ? 'cancelled' : range === null ? 'dream' : 'planning';
+      const timeZone = input.timeZone ?? userTimeZone(db, ctx.userId);
+      assertSupportedTimeZone(timeZone);
+      if (input.lifeAreaId !== undefined && input.lifeAreaId !== null) {
+        assertOwnArea(ctx.userId, input.lifeAreaId);
+      }
+      if (input.goalId !== undefined && input.goalId !== null) {
+        assertOwnGoal(ctx.userId, input.goalId);
+      }
+      if (input.wishPlaceId !== undefined && input.wishPlaceId !== null) {
+        assertOwnPlace(ctx.userId, input.wishPlaceId);
+      }
+      const tagIds = input.tagIds === undefined ? [] : assertOwnTags(ctx.userId, input.tagIds);
+      if (input.defaultAccountId !== undefined && input.defaultAccountId !== null) {
+        assertAccount(ctx.userId, input.defaultAccountId);
+      }
+      const defaultAccountId =
+        input.defaultAccountId === undefined
+          ? defaultAccountFor(ctx.userId)
+          : input.defaultAccountId;
+      const budgetTotalCents = input.budgetTotalCents ?? 0;
+      if (budgetTotalCents < 0 || budgetTotalCents > MONEY_MAX_CENTS) {
+        throw new ValidationError('Orçamento da viagem inválido.');
+      }
+      const id = newId();
+      return core.mutate(
+        ctx,
+        { action: 'create', entityType: 'travel_trip', entityId: id, summary: 'Viagem criada' },
+        () => {
+          assertBelowLimit(db, travelTrips, ctx.userId, LIMITS.travelTrips, TOO_MANY_TRIPS_MESSAGE);
+          const now = ctx.now();
+          const position = db
+            .select({ n: sql<number>`count(*)` })
+            .from(travelTrips)
+            .where(and(eq(travelTrips.userId, ctx.userId), isNull(travelTrips.deletedAt)))
+            .get();
+          try {
+            db.insert(travelTrips)
+              .values({
+                id,
+                userId: ctx.userId,
+                createdAt: now,
+                updatedAt: now,
+                cupolaId,
+                name,
+                status: stored,
+                startDay,
+                endDay,
+                timeZone,
+                defaultAccountId,
+                budgetTotalCents,
+                remindEnabled: input.remindEnabled ?? true,
+                goalId: input.goalId ?? null,
+                wishPlaceId: input.wishPlaceId ?? null,
+                lifeAreaId: input.lifeAreaId ?? null,
+                position: position?.n ?? 0,
+                revision: 1,
+              })
+              .run();
+          } catch (error) {
+            if (isUniqueViolation(error)) {
+              throw new ConflictError('A meta escolhida já está ligada a outra viagem.');
+            }
+            throw error;
+          }
+          const trip = {
+            id,
+            userId: ctx.userId,
+            cupolaId,
+          };
+          if (stops !== undefined && stops.length > 0) {
+            insertStops(trip, stops, now);
+          }
+          writeTags(ctx.userId, id, tagIds, now);
+          seedBudgets(trip, now);
+          seedChecklists(trip, now);
+          const pageId = createNote(ctx, { id, cupolaId, name }, tripDays(range, timeZone));
+          db.update(travelTrips)
+            .set({ pageId, ...touch(now) })
+            .where(eq(travelTrips.id, id))
+            .run();
+          return detailOf(ctx, requireTrip(db, ctx, id, 'viewer').row);
+        },
+      );
+    },
+
+    update(ctx, id, baseRevision, patch) {
+      const access = requireTrip(db, ctx, id, 'editor');
+      const row = access.row;
+      if (Object.keys(patch).length === 0) {
+        throw new ValidationError('Informe ao menos um campo.');
+      }
+      if (row.revision !== baseRevision) {
+        throw new ConflictError(CONFLICT_MESSAGE, {
+          currentRevision: row.revision,
+          updatedAt: row.updatedAt,
+        });
+      }
+      if (patch.cupolaId !== undefined && patch.cupolaId !== row.cupolaId) {
+        throw new ConflictError(CUPOLA_MOVE_MESSAGE);
+      }
+      if (
+        patch.defaultAccountId !== undefined &&
+        patch.defaultAccountId !== row.defaultAccountId &&
+        !canOwn(access.role)
+      ) {
+        throw new ForbiddenError(ACCOUNT_OWNER_MESSAGE);
+      }
+      if (patch.status !== undefined && !TRAVEL_STORED_STATUSES.includes(patch.status)) {
+        throw new ValidationError('Status da viagem inválido.');
+      }
+      const startDay = patch.startDay === undefined ? row.startDay : patch.startDay;
+      const endDay = patch.endDay === undefined ? row.endDay : patch.endDay;
+      assertDayPair(startDay, endDay);
+      const timeZone = patch.timeZone ?? row.timeZone;
+      assertSupportedTimeZone(timeZone);
+      if (patch.lifeAreaId !== undefined && patch.lifeAreaId !== null) {
+        assertOwnArea(row.userId, patch.lifeAreaId);
+      }
+      if (patch.goalId !== undefined && patch.goalId !== null) {
+        assertOwnGoal(row.userId, patch.goalId);
+      }
+      if (patch.wishPlaceId !== undefined && patch.wishPlaceId !== null) {
+        assertOwnPlace(row.userId, patch.wishPlaceId);
+      }
+      if (patch.defaultAccountId !== undefined && patch.defaultAccountId !== null) {
+        assertAccount(row.userId, patch.defaultAccountId);
+      }
+      const stops = validateStops(inputStops(patch.stops));
+      const tagIds = patch.tagIds === undefined ? null : assertOwnTags(row.userId, patch.tagIds);
+      const existingStops = liveStopsOf(db, [id]);
+      const range = effectiveRange(
+        { startDay, endDay },
+        stops === undefined ? existingStops : stops,
+      );
+      const stored =
+        patch.status === 'cancelled'
+          ? 'cancelled'
+          : row.status === 'cancelled' && patch.status === undefined
+            ? 'cancelled'
+            : range === null
+              ? 'dream'
+              : 'planning';
+      const budgetTotalCents = patch.budgetTotalCents ?? row.budgetTotalCents;
+      if (budgetTotalCents < 0 || budgetTotalCents > MONEY_MAX_CENTS) {
+        throw new ValidationError('Orçamento da viagem inválido.');
+      }
+      const items = db
+        .select()
+        .from(travelItineraryItems)
+        .where(and(eq(travelItineraryItems.tripId, id), isNull(travelItineraryItems.deletedAt)))
+        .all();
+      const outside = daysOutside(range, items);
+      const spec =
+        outside.length === 0
+          ? {
+              action: 'update' as const,
+              entityType: 'travel_trip',
+              entityId: id,
+              summary: 'Viagem alterada',
+            }
+          : {
+              action: 'update' as const,
+              entityType: 'travel_itinerary_move',
+              entityId: id,
+              summary: 'Viagem encurtada',
+              snapshot: () => travelItineraryMoveSnapshot(db, ctx.userId, id),
+            };
+      return core.mutate(ctx, spec, () => {
+        const now = ctx.now();
+        if (stops !== undefined) {
+          db.update(travelStops)
+            .set(softDelete(now))
+            .where(and(eq(travelStops.tripId, id), isNull(travelStops.deletedAt)))
+            .run();
+          insertStops({ id, userId: row.userId }, stops, now);
+        }
+        if (tagIds !== null) {
+          writeTags(row.userId, id, tagIds, now);
+        }
+        try {
+          db.update(travelTrips)
+            .set({
+              name: patch.name === undefined ? row.name : requireName(patch.name),
+              status: stored,
+              startDay,
+              endDay,
+              timeZone,
+              lifeAreaId: patch.lifeAreaId === undefined ? row.lifeAreaId : patch.lifeAreaId,
+              defaultAccountId:
+                patch.defaultAccountId === undefined
+                  ? row.defaultAccountId
+                  : patch.defaultAccountId,
+              budgetTotalCents,
+              remindEnabled: patch.remindEnabled ?? row.remindEnabled,
+              goalId: patch.goalId === undefined ? row.goalId : patch.goalId,
+              wishPlaceId: patch.wishPlaceId === undefined ? row.wishPlaceId : patch.wishPlaceId,
+              revision: row.revision + 1,
+              ...touch(now),
+            })
+            .where(eq(travelTrips.id, id))
+            .run();
+        } catch (error) {
+          if (isUniqueViolation(error)) {
+            throw new ConflictError('A meta escolhida já está ligada a outra viagem.');
+          }
+          throw error;
+        }
+        if (row.pageId !== null) {
+          appendDiaryDays(ctx, row.pageId, tripDays(range, timeZone));
+        }
+        for (const item of outside) {
+          db.update(travelItineraryItems)
+            .set({
+              day: null,
+              revision: item.revision + 1,
+              ...touch(now),
+            })
+            .where(eq(travelItineraryItems.id, item.id))
+            .run();
+        }
+        const updated = requireTrip(db, ctx, id, 'viewer').row;
+        core.syncSearch(updated.userId, 'travel_trip', id, toJsonObject(updated));
+        return detailOf(ctx, updated);
+      });
+    },
+
+    remove(ctx, id) {
+      const access = requireTrip(db, ctx, id, 'owner');
+      const row = access.row;
+      const impact = impactOf(id);
+      core.mutate(
+        ctx,
+        {
+          action: 'delete',
+          entityType: 'travel_trip_delete',
+          entityId: id,
+          summary: 'Viagem excluída',
+          snapshot: () => travelTripDeleteSnapshot(db, ctx.userId, id),
+        },
+        () => {
+          const now = ctx.now();
+          const reservations = db
+            .select({ id: travelReservations.id })
+            .from(travelReservations)
+            .where(and(eq(travelReservations.tripId, id), isNull(travelReservations.deletedAt)))
+            .all();
+          const expenses = db
+            .select({ transactionId: travelExpenses.transactionId })
+            .from(travelExpenses)
+            .where(and(eq(travelExpenses.tripId, id), isNull(travelExpenses.deletedAt)))
+            .all();
+          for (const expense of expenses) {
+            if (expense.transactionId !== null) {
+              db.update(financeTransactions)
+                .set(softDelete(now))
+                .where(eq(financeTransactions.id, expense.transactionId))
+                .run();
+            }
+          }
+          const photos = db
+            .select({ fileId: travelPhotos.fileId })
+            .from(travelPhotos)
+            .where(and(eq(travelPhotos.tripId, id), isNull(travelPhotos.deletedAt)))
+            .all();
+          for (const photo of photos) {
+            db.update(files)
+              .set(softDelete(now))
+              .where(and(eq(files.id, photo.fileId), isNull(files.deletedAt)))
+              .run();
+          }
+          const checklists = db
+            .select({ id: travelChecklists.id })
+            .from(travelChecklists)
+            .where(and(eq(travelChecklists.tripId, id), isNull(travelChecklists.deletedAt)))
+            .all();
+          for (const checklist of checklists) {
+            db.update(travelChecklistItems)
+              .set(softDelete(now))
+              .where(
+                and(
+                  eq(travelChecklistItems.checklistId, checklist.id),
+                  isNull(travelChecklistItems.deletedAt),
+                ),
+              )
+              .run();
+          }
+          db.update(travelChecklists)
+            .set(softDelete(now))
+            .where(eq(travelChecklists.tripId, id))
+            .run();
+          db.update(travelPhotos).set(softDelete(now)).where(eq(travelPhotos.tripId, id)).run();
+          db.update(travelExpenses).set(softDelete(now)).where(eq(travelExpenses.tripId, id)).run();
+          db.update(travelReservations)
+            .set(softDelete(now))
+            .where(eq(travelReservations.tripId, id))
+            .run();
+          db.update(travelItineraryItems)
+            .set(softDelete(now))
+            .where(eq(travelItineraryItems.tripId, id))
+            .run();
+          db.update(travelStops).set(softDelete(now)).where(eq(travelStops.tripId, id)).run();
+          db.update(travelBudgets).set(softDelete(now)).where(eq(travelBudgets.tripId, id)).run();
+          db.update(travelCompanions)
+            .set(softDelete(now))
+            .where(eq(travelCompanions.tripId, id))
+            .run();
+          db.update(taggings)
+            .set(softDelete(now))
+            .where(and(eq(taggings.entityType, 'travel_trip'), eq(taggings.entityId, id)))
+            .run();
+          if (row.pageId !== null) {
+            db.update(pages)
+              .set({ cupolaId: null, parentId: null, ...touch(now) })
+              .where(eq(pages.id, row.pageId))
+              .run();
+          }
+          db.update(travelTrips).set(softDelete(now)).where(eq(travelTrips.id, id)).run();
+          core.syncSearch(row.userId, 'travel_trip', id, null);
+          for (const reservation of reservations) {
+            core.syncSearch(row.userId, 'travel_reservation', reservation.id, null);
+          }
+        },
+      );
+      return impact;
+    },
+
+    reorder(ctx, ids) {
+      const rows = ids.map((id) => requireTrip(db, ctx, id, 'editor').row);
+      core.transaction(() => {
+        rows.forEach((row, position) => {
+          if (row.position === position) {
+            return;
+          }
+          core.mutate(
+            ctx,
+            {
+              action: 'update',
+              entityType: 'travel_trip',
+              entityId: row.id,
+              summary: 'Ordem das viagens alterada',
+            },
+            () => {
+              db.update(travelTrips)
+                .set({ position, revision: row.revision + 1, ...touch(ctx.now()) })
+                .where(eq(travelTrips.id, row.id))
+                .run();
+            },
+          );
+        });
+      });
+    },
+
+    setCover(ctx, id, photoId, baseRevision) {
+      const row = assertEditor(ctx, id);
+      if (row.revision !== baseRevision) {
+        throw new ConflictError(CONFLICT_MESSAGE, {
+          currentRevision: row.revision,
+          updatedAt: row.updatedAt,
+        });
+      }
+      const photo = db
+        .select({ id: travelPhotos.id })
+        .from(travelPhotos)
+        .where(
+          and(
+            eq(travelPhotos.id, photoId),
+            eq(travelPhotos.tripId, id),
+            isNull(travelPhotos.deletedAt),
+          ),
+        )
+        .get();
+      if (photo === undefined) {
+        throw new NotFoundError(MISSING_PHOTO_MESSAGE);
+      }
+      const file = db
+        .select({ fileId: travelPhotos.fileId })
+        .from(travelPhotos)
+        .where(eq(travelPhotos.id, photoId))
+        .get();
+      core.mutate(
+        ctx,
+        {
+          action: 'update',
+          entityType: TRAVEL_COVER_TYPE,
+          entityId: id,
+          summary: 'Capa da viagem alterada',
+          snapshot: () => coverSnapshotOf(db, id),
+        },
+        () => {
+          db.update(travelTrips)
+            .set({
+              coverFileId: file?.fileId ?? null,
+              revision: row.revision + 1,
+              ...touch(ctx.now()),
+            })
+            .where(eq(travelTrips.id, id))
+            .run();
+        },
+      );
+      return detailOf(ctx, requireTrip(db, ctx, id, 'viewer').row);
+    },
+
+    setArea(ctx, id, lifeAreaId) {
+      const row = assertEditor(ctx, id);
+      if (lifeAreaId !== null) {
+        assertOwnArea(row.userId, lifeAreaId);
+      }
+      return updateRow(
+        ctx,
+        id,
+        { lifeAreaId, revision: row.revision + 1 },
+        'Área da viagem alterada',
+      );
+    },
+
+    setGoal(ctx, id, goalId) {
+      const row = assertEditor(ctx, id);
+      if (goalId !== null) {
+        assertOwnGoal(row.userId, goalId);
+      }
+      try {
+        return updateRow(
+          ctx,
+          id,
+          { goalId, revision: row.revision + 1 },
+          'Meta da viagem alterada',
+        );
+      } catch (error) {
+        if (isUniqueViolation(error)) {
+          throw new ConflictError('A meta escolhida já está ligada a outra viagem.');
+        }
+        throw error;
+      }
+    },
+
+    setDefaultAccount(ctx, id, accountId) {
+      const access = requireTrip(db, ctx, id, 'owner');
+      const row = access.row;
+      if (accountId !== null) {
+        assertAccount(row.userId, accountId);
+      }
+      return updateRow(
+        ctx,
+        id,
+        { defaultAccountId: accountId, revision: row.revision + 1 },
+        'Conta padrão da viagem alterada',
+      );
+    },
+
+    impact(ctx, id) {
+      requireTrip(db, ctx, id, 'viewer');
+      return impactOf(id);
+    },
+  };
+}
