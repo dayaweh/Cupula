@@ -170,6 +170,20 @@ describe('backup', () => {
     handle.sqlite.exec('DROP TABLE search_docs');
     handle.sqlite.exec('ALTER TABLE activity_log DROP COLUMN undoable');
     for (const table of [
+      'travel_checklist_items',
+      'travel_checklists',
+      'travel_checklist_template_items',
+      'travel_checklist_templates',
+      'travel_photos',
+      'travel_companions',
+      'travel_places',
+      'travel_expenses',
+      'travel_budgets',
+      'travel_rates',
+      'travel_reservations',
+      'travel_itinerary_items',
+      'travel_stops',
+      'travel_trips',
       'person_circles',
       'person_interactions',
       'person_dates',

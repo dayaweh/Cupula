@@ -133,6 +133,33 @@ describe('ciclo de vida', () => {
     expect(second.authenticate(another.token).locked).toBe(false);
   });
 
+  it('o setup semeia os modelos de checklist de Viagens uma vez só', async () => {
+    const { vault, dataDir, clock, grant } = await openVault();
+
+    const handle = await rawHandle(dataDir);
+    try {
+      expect(dumpTable(handle, 'travel_checklist_templates')).toHaveLength(2);
+      expect(dumpTable(handle, 'travel_checklist_template_items')).toHaveLength(9);
+    } finally {
+      handle.close();
+    }
+
+    const templates = vault.services.travelChecklists.templates(vault.ctx(grant, 'r-travel')).items;
+    expect(templates.map((template) => [template.name, template.items.length])).toEqual([
+      ['Mala', 5],
+      ['Antes de sair', 4],
+    ]);
+
+    vault.close();
+    const second = newVault(dataDir, clock);
+    const session = await second.login(PASSWORD);
+    expect(
+      second.services.travelChecklists
+        .templates(second.ctx(session, 'r-travel-2'))
+        .items.map((template) => template.name),
+    ).toEqual(['Mala', 'Antes de sair']);
+  });
+
   it('a cúpula pessoal nasce com o cofre, com os seis status, uma vez só', async () => {
     const { vault, dataDir, clock, ctx } = await openVault();
 

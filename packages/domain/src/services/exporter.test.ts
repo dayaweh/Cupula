@@ -191,6 +191,109 @@ async function populatePeople(target: OpenVault): Promise<PeopleFixture> {
   };
 }
 
+interface TravelFixture {
+  readonly tripId: string;
+  readonly reservationId: string;
+  readonly expenseId: string;
+  readonly photoFileId: string;
+  readonly placeId: string;
+  readonly personId: string;
+}
+
+async function populateTravel(target: OpenVault): Promise<TravelFixture> {
+  const ctx = target.ctx;
+  const {
+    financeAccounts,
+    tags,
+    travelTrips,
+    travelItinerary,
+    travelReservations,
+    travelChecklists,
+    travelPhotos,
+    travelPlaces,
+    travelCompanions,
+    people,
+  } = target.vault.services;
+  const tz = DEFAULT_TIME_ZONE;
+  const today = formatDay(target.clock.now(), tz);
+
+  const account = financeAccounts.create(ctx, {
+    name: 'Conta da viagem',
+    kind: 'checking',
+    openingBalanceCents: 0,
+    openingDay: today,
+  });
+  const tag = tags.create(ctx, { name: 'Europa' });
+  const trip = travelTrips.create(ctx, {
+    name: 'Lisboa e Porto 2027',
+    startDay: '2027-03-03',
+    endDay: '2027-03-09',
+    timeZone: 'Europe/Lisbon',
+    tagIds: [tag.id],
+    defaultAccountId: account.id,
+    stops: [
+      { city: 'Lisboa', country: 'Portugal', startDay: '2027-03-03', endDay: '2027-03-06' },
+      { city: 'Porto', country: 'Portugal', startDay: '2027-03-06', endDay: '2027-03-09' },
+    ],
+  });
+
+  travelItinerary.create(ctx, trip.id, { day: '2027-03-04', title: 'Alfama' });
+
+  const startAt = zonedDateTimeToInstant('2027-03-03', '22:40', 'Europe/Lisbon');
+  const reservation = travelReservations.create(ctx, trip.id, {
+    type: 'flight',
+    title: 'Voo para Lisboa',
+    startAt,
+    endAt: startAt + 2 * 60 * 60_000,
+    timeZone: 'Europe/Lisbon',
+    place: 'Lisboa',
+    confirmationCode: 'ABC123',
+    airline: 'TAP',
+    flightNumber: 'TP123',
+    origin: 'GRU',
+    destination: 'LIS',
+    status: 'confirmed',
+    amountMinor: 42_000,
+    currency: 'BRL',
+  });
+  const paid = await travelReservations.setPaid(ctx, trip.id, reservation.id, true, 1);
+  const expenseId = paid.paidExpenseId ?? '';
+  if (expenseId === '') {
+    throw new Error('faltou o gasto da reserva');
+  }
+
+  const photo = await travelPhotos.upload(ctx, trip.id, png(8), 'praça.png');
+  const bag = travelChecklists.list(ctx, trip.id).items.find((item) => item.name === 'Mala');
+  const firstItem = bag?.items[0];
+  if (bag === undefined || firstItem === undefined) {
+    throw new Error('faltou a checklist Mala');
+  }
+  travelChecklists.setChecked(ctx, trip.id, bag.id, firstItem.id, true);
+
+  const place = travelPlaces.create(ctx, {
+    name: 'Sintra',
+    city: 'Sintra',
+    country: 'Portugal',
+    countryCode: 'PT',
+    lat: 38.8029,
+    lon: -9.3817,
+    kind: 'visited',
+    visitedDay: '2027-03-05',
+    tripId: trip.id,
+  });
+  const helena = people.create(ctx, { name: 'Helena Prado' });
+  travelCompanions.add(ctx, trip.id, helena.id);
+
+  return {
+    tripId: trip.id,
+    reservationId: reservation.id,
+    expenseId,
+    photoFileId: photo.fileId,
+    placeId: place.id,
+    personId: helena.id,
+  };
+}
+
 describe('exportação das tabelas de projeto (fase 6, I10)', () => {
   it('leva cúpulas, status, projetos, marcos e áreas por membro', async () => {
     env = await openVault();
@@ -596,5 +699,342 @@ describe('ida e volta das tabelas de Pessoas (fase 7, I11)', () => {
     expect(
       second.services.circles.list(second.ctx(secondGrant, 'req-legado-2')).items,
     ).toHaveLength(4);
+  });
+});
+
+describe('importação valida as 14 tabelas de Viagens (fase 8, 3.3)', () => {
+  it('recusa linha fora do contrato nas tabelas de Viagens sem restaurar pela metade', async () => {
+    env = await openVault();
+    await populateTravel(env);
+    const exported = await env.vault.services.exporter.exportAll(env.ctx);
+    env.vault.close();
+    const dataPath = path.join(exported.path, EXPORT_DATA_FILE);
+    let original = readFileSync(dataPath, 'utf8');
+
+    type Row = Record<string, string | number | null>;
+    type Tables = Record<string, Row[]>;
+
+    const seeded = JSON.parse(original) as { tables: Tables };
+    if ((seeded.tables['travel_rates'] ?? []).length === 0) {
+      const now = env.clock.now();
+      seeded.tables['travel_rates'] = [
+        {
+          id: '01938f3e-7b2a-7c41-9d3e-5a1b2c3d4e70',
+          user_id: env.grant.userId,
+          created_at: now,
+          updated_at: now,
+          deleted_at: null,
+          currency: 'EUR',
+          day: '2027-03-01',
+          rate_scaled: 612_000_000,
+          source: 'manual',
+          fetched_at: now,
+        },
+      ];
+      original = JSON.stringify(seeded);
+    }
+
+    const first = (tables: Tables, table: string): Row => {
+      const row = tables[table]?.[0];
+      if (row === undefined) {
+        throw new Error(`faltou a linha de ${table}`);
+      }
+      return row;
+    };
+
+    const cases: readonly { readonly name: string; readonly mutate: (tables: Tables) => void }[] = [
+      {
+        name: 'viagem com status derivado gravado',
+        mutate: (tables) => {
+          first(tables, 'travel_trips')['status'] = 'booked';
+        },
+      },
+      {
+        name: 'viagem com data invertida',
+        mutate: (tables) => {
+          const row = first(tables, 'travel_trips');
+          row['start_day'] = '2027-03-09';
+          row['end_day'] = '2027-03-03';
+        },
+      },
+      {
+        name: 'parada com fim antes do início',
+        mutate: (tables) => {
+          const row = first(tables, 'travel_stops');
+          row['end_day'] = '2027-03-01';
+        },
+      },
+      {
+        name: 'parada com latitude fora da faixa',
+        mutate: (tables) => {
+          first(tables, 'travel_stops')['lat_e6'] = 91_000_000;
+        },
+      },
+      {
+        name: 'item de roteiro com dia inexistente',
+        mutate: (tables) => {
+          first(tables, 'travel_itinerary_items')['day'] = '2027-02-30';
+        },
+      },
+      {
+        name: 'reserva com tipo fora da lista',
+        mutate: (tables) => {
+          first(tables, 'travel_reservations')['type'] = 'boat';
+        },
+      },
+      {
+        name: 'reserva com fim antes do início',
+        mutate: (tables) => {
+          const row = first(tables, 'travel_reservations');
+          row['end_at'] = row['start_at'] ?? null;
+        },
+      },
+      {
+        name: 'reserva com moeda fora da lista',
+        mutate: (tables) => {
+          first(tables, 'travel_reservations')['currency'] = 'XYZ';
+        },
+      },
+      {
+        name: 'gasto com taxa zero',
+        mutate: (tables) => {
+          first(tables, 'travel_expenses')['rate_scaled'] = 0;
+        },
+      },
+      {
+        name: 'gasto com categoria fora da lista',
+        mutate: (tables) => {
+          first(tables, 'travel_expenses')['category'] = 'pets';
+        },
+      },
+      {
+        name: 'orçamento com categoria fora da lista',
+        mutate: (tables) => {
+          first(tables, 'travel_budgets')['category'] = 'pets';
+        },
+      },
+      {
+        name: 'cotação com dia inexistente',
+        mutate: (tables) => {
+          first(tables, 'travel_rates')['day'] = '2027-13-01';
+        },
+      },
+      {
+        name: 'checklist com nome vazio',
+        mutate: (tables) => {
+          first(tables, 'travel_checklists')['name'] = '';
+        },
+      },
+      {
+        name: 'item de checklist com marcação fora de 0 e 1',
+        mutate: (tables) => {
+          first(tables, 'travel_checklist_items')['checked'] = 2;
+        },
+      },
+      {
+        name: 'foto com posição negativa',
+        mutate: (tables) => {
+          first(tables, 'travel_photos')['position'] = -1;
+        },
+      },
+      {
+        name: 'lugar visitado sem o dia',
+        mutate: (tables) => {
+          first(tables, 'travel_places')['visited_day'] = null;
+        },
+      },
+      {
+        name: 'lugar com país fora da lista',
+        mutate: (tables) => {
+          first(tables, 'travel_places')['country_code'] = 'XX';
+        },
+      },
+      {
+        name: 'companheiro com revisão zero',
+        mutate: (tables) => {
+          first(tables, 'travel_companions')['revision'] = 0;
+        },
+      },
+      {
+        name: 'lançamento com vínculo de gasto inválido',
+        mutate: (tables) => {
+          first(tables, 'finance_transactions')['travel_expense_id'] = 'nao-e-um-id';
+        },
+      },
+    ];
+
+    for (const [index, testCase] of cases.entries()) {
+      const data = JSON.parse(original) as { tables: Tables };
+      testCase.mutate(data.tables);
+      writeFileSync(dataPath, JSON.stringify(data));
+      const base = tempDir();
+      const target = path.join(base, `viagens-hostil-${String(index)}`);
+      const outcome = await importExport({
+        dataDir: target,
+        exportDir: exported.path,
+        password: PASSWORD,
+        testKdf: TEST_KDF,
+      }).then(
+        () => null,
+        (error: unknown) => error,
+      );
+      expect(outcome, testCase.name).toBeInstanceOf(ValidationError);
+      expect(existsSync(path.join(target, 'cupula.db')), testCase.name).toBe(false);
+    }
+
+    writeFileSync(dataPath, original);
+  });
+});
+
+describe('ida e volta das tabelas de Viagens (fase 8, I13)', () => {
+  it('leva viagem, paradas, reserva paga, gasto, lançamento, checklist, foto, lugar e companheiro, recalcula contadores e reindexa a busca', async () => {
+    env = await openVault();
+    const original = env;
+    const fixture = await populateTravel(original);
+    const photo = await original.vault.services.files.getContent(original.ctx, fixture.photoFileId);
+    const exported = await original.vault.services.exporter.exportAll(original.ctx);
+    original.vault.close();
+
+    const dataPath = path.join(exported.path, EXPORT_DATA_FILE);
+    const data = JSON.parse(readFileSync(dataPath, 'utf8')) as {
+      tables: Record<string, Record<string, string | number | null>[]>;
+    };
+    const bagRow = data.tables['travel_checklists']?.find((row) => row['name'] === 'Mala');
+    if (bagRow === undefined) {
+      throw new Error('faltou a checklist Mala na exportação');
+    }
+    bagRow['checked_count'] = 9;
+    bagRow['item_count'] = 9;
+    writeFileSync(dataPath, JSON.stringify(data));
+
+    const targetDir = path.join(tempDir(), 'viagens-importadas');
+    const newPassword = 'senha do cofre de viagens';
+    const result = await importExport({
+      dataDir: targetDir,
+      exportDir: exported.path,
+      password: newPassword,
+      now: original.clock.now,
+      testKdf: TEST_KDF,
+    });
+    expect(result.missingFiles).toBe(0);
+
+    const imported = newVault(targetDir, original.clock);
+    const grant = await imported.login(newPassword);
+    const ctx = imported.ctx(grant, 'req-importado');
+    const { services } = imported;
+
+    const trip = services.travelTrips.get(ctx, fixture.tripId);
+    expect(trip).toMatchObject({
+      name: 'Lisboa e Porto 2027',
+      status: 'booked',
+      startDay: '2027-03-03',
+      endDay: '2027-03-09',
+      coverFileId: fixture.photoFileId,
+    });
+    expect(trip.stops.map((stop) => stop.city)).toEqual(['Lisboa', 'Porto']);
+    expect(trip.tagIds).toHaveLength(1);
+
+    const checklists = services.travelChecklists.list(ctx, fixture.tripId).items;
+    expect(checklists.find((item) => item.name === 'Mala')).toMatchObject({
+      checkedCount: 1,
+      itemCount: 5,
+    });
+
+    const reservation = services.travelReservations.get(ctx, fixture.tripId, fixture.reservationId);
+    expect(reservation).toMatchObject({
+      confirmationCode: 'ABC123',
+      status: 'confirmed',
+      paid: true,
+      amountMinor: 42_000,
+      paidExpenseId: fixture.expenseId,
+    });
+
+    const expenses = services.travelMoney.listExpenses(ctx, fixture.tripId, { limit: 20 }).items;
+    expect(expenses.map((item) => [item.id, item.brlCents, item.description])).toEqual([
+      [fixture.expenseId, 42_000, 'Voo para Lisboa'],
+    ]);
+    const transactions = services.financeTransactions.list(ctx, {
+      from: '2027-01-01',
+      to: '2027-12-31',
+      limit: 50,
+      travel: true,
+    }).items;
+    const badge = transactions.find((item) => item.travel !== null)?.travel;
+    expect(badge).toMatchObject({
+      tripId: fixture.tripId,
+      tripName: 'Lisboa e Porto 2027',
+    });
+
+    const storedPhoto = await services.files.getContent(ctx, fixture.photoFileId);
+    expect(storedPhoto.mime).toBe('image/png');
+    expect(storedPhoto.bytes.equals(photo.bytes)).toBe(true);
+
+    expect(services.travelPlaces.visited(ctx).items.map((item) => item.name)).toContain('Sintra');
+    expect(
+      services.travelCompanions.list(ctx, fixture.tripId).items.map((item) => item.personId),
+    ).toEqual([fixture.personId]);
+
+    expect(services.search.query(ctx, { q: 'Lisboa', limit: 10 }).items).toContainEqual(
+      expect.objectContaining({ entityType: 'travel_trip', entityId: fixture.tripId }),
+    );
+    expect(services.search.query(ctx, { q: 'ABC123', limit: 10 }).items).toContainEqual(
+      expect.objectContaining({
+        entityType: 'travel_reservation',
+        entityId: fixture.reservationId,
+      }),
+    );
+    expect(services.search.query(ctx, { q: 'Sintra', limit: 10 }).items).toContainEqual(
+      expect.objectContaining({ entityType: 'travel_place', entityId: fixture.placeId }),
+    );
+  });
+
+  it('exportação anterior à fase 8, sem modelos, semeia os dois uma vez', async () => {
+    env = await openVault();
+    const original = env;
+    const exported = await original.vault.services.exporter.exportAll(original.ctx);
+    original.vault.close();
+
+    const dataPath = path.join(exported.path, EXPORT_DATA_FILE);
+    const data = JSON.parse(readFileSync(dataPath, 'utf8')) as {
+      tables: Record<string, unknown[]>;
+    };
+    const travelTables = new Set([
+      'travel_trips',
+      'travel_stops',
+      'travel_itinerary_items',
+      'travel_reservations',
+      'travel_expenses',
+      'travel_budgets',
+      'travel_rates',
+      'travel_checklist_templates',
+      'travel_checklist_template_items',
+      'travel_checklists',
+      'travel_checklist_items',
+      'travel_photos',
+      'travel_places',
+      'travel_companions',
+    ]);
+    data.tables = Object.fromEntries(
+      Object.entries(data.tables).filter(([table]) => !travelTables.has(table)),
+    );
+    writeFileSync(dataPath, JSON.stringify(data));
+
+    for (const suffix of ['a', 'b'] as const) {
+      const targetDir = path.join(tempDir(), `cofre-anterior-a-viagens-${suffix}`);
+      await importExport({
+        dataDir: targetDir,
+        exportDir: exported.path,
+        password: PASSWORD,
+        now: original.clock.now,
+        testKdf: TEST_KDF,
+      });
+      const handle = await rawHandle(targetDir, PASSWORD);
+      try {
+        expect(dumpTable(handle, 'travel_checklist_templates')).toHaveLength(2);
+        expect(dumpTable(handle, 'travel_checklist_template_items')).toHaveLength(9);
+      } finally {
+        handle.close();
+      }
+    }
   });
 });

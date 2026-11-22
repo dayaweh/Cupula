@@ -673,6 +673,7 @@ describe('preferências', () => {
         timeZone: null,
         habitsInGrid: false,
       },
+      online: { enabled: true },
     });
     const patched = services.settings.patch(ctx, { theme: 'dark', backup: { keep: 3 } });
     expect(patched).toMatchObject({

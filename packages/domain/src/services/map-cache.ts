@@ -30,14 +30,20 @@ interface Meta {
   readonly lastAccess: number;
 }
 
+function isTestRun(): boolean {
+  return process.env.VITEST === 'true' || process.env.NODE_ENV === 'test';
+}
+
 function assertDir(dir: string): string {
   if (!path.isAbsolute(dir)) {
     throw new ValidationError('Pasta do cache de mapas inválida.');
   }
   const resolved = path.resolve(dir);
-  const forbidden = path.resolve(process.cwd(), 'data');
-  if (resolved === forbidden || resolved.startsWith(`${forbidden}${path.sep}`)) {
-    throw new ValidationError('Pasta do cache de mapas inválida.');
+  if (isTestRun()) {
+    const forbidden = path.resolve(process.cwd(), 'data');
+    if (resolved === forbidden || resolved.startsWith(`${forbidden}${path.sep}`)) {
+      throw new ValidationError('Pasta do cache de mapas inválida.');
+    }
   }
   return resolved;
 }

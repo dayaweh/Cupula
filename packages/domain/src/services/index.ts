@@ -1,10 +1,18 @@
 import { randomBytes } from 'node:crypto';
-import { and, eq, isNotNull, lt, lte } from 'drizzle-orm';
-import { notDeleted, sessions, softDelete } from '@cupula/db';
+import path from 'node:path';
+import { and, asc, eq, isNotNull, lt, lte } from 'drizzle-orm';
+import { notDeleted, sessions, softDelete, users } from '@cupula/db';
 import type { GoogleConflictList, GoogleSyncResult, LimitQuery } from '@cupula/contracts';
 import type { Core } from '../core.ts';
 import type { Ctx } from '../ctx.ts';
 import { IntegrityError } from '../errors.ts';
+import {
+  createAwesomeApiRateClient,
+  createFrankfurterRateClient,
+  createNominatimPlaceSearchClient,
+  createOpenFreeMapTileClient,
+} from '../external/index.ts';
+import type { MapTileClient, PlaceSearchClient, TravelRateClient } from '../external/index.ts';
 import { googleEndpointsFromEnv } from '../google/endpoints.ts';
 import type { GoogleEndpoints } from '../google/endpoints.ts';
 import { builtinNoteTemplateDoc } from '../note-templates.ts';
@@ -117,6 +125,28 @@ import { createTagsService } from './tags.ts';
 import type { TagsService } from './tags.ts';
 import { createTasksService } from './tasks.ts';
 import type { TasksService } from './tasks.ts';
+import { createMapCache } from './map-cache.ts';
+import type { MapCache } from './map-cache.ts';
+import { createMapProxyService } from './map-proxy.ts';
+import type { MapProxyService } from './map-proxy.ts';
+import { createTravelChecklistsService } from './travel-checklists.ts';
+import type { TravelChecklistsService } from './travel-checklists.ts';
+import { createTravelCompanionsService } from './travel-companions.ts';
+import type { TravelCompanionsService } from './travel-companions.ts';
+import { createTravelGeocodingService } from './travel-geocoding.ts';
+import type { TravelGeocodingService } from './travel-geocoding.ts';
+import { createTravelItineraryService } from './travel-itinerary.ts';
+import type { TravelItineraryService } from './travel-itinerary.ts';
+import { createTravelMoneyService, onlineEnabled } from './travel-money.ts';
+import type { TravelMoneyService } from './travel-money.ts';
+import { createTravelPhotosService } from './travel-photos.ts';
+import type { TravelPhotosService } from './travel-photos.ts';
+import { createTravelPlacesService } from './travel-places.ts';
+import type { TravelPlacesService } from './travel-places.ts';
+import { createTravelReservationsService } from './travel-reservations.ts';
+import type { TravelReservationsService } from './travel-reservations.ts';
+import { createTravelTripsService } from './travel-trips.ts';
+import type { TravelTripsService } from './travel-trips.ts';
 
 export interface Services {
   readonly settings: SettingsService;
@@ -161,6 +191,16 @@ export interface Services {
   readonly googleSync: GoogleMotorService;
   readonly googleConflicts: GoogleConflictsService;
   readonly googleMirror: GoogleMirrorService;
+  readonly travelTrips: TravelTripsService;
+  readonly travelItinerary: TravelItineraryService;
+  readonly travelReservations: TravelReservationsService;
+  readonly travelMoney: TravelMoneyService;
+  readonly travelChecklists: TravelChecklistsService;
+  readonly travelPhotos: TravelPhotosService;
+  readonly travelPlaces: TravelPlacesService;
+  readonly travelCompanions: TravelCompanionsService;
+  readonly mapProxy: MapProxyService;
+  readonly travelGeocoding: TravelGeocodingService;
 }
 
 export interface GoogleSyncSurface {
@@ -178,6 +218,75 @@ export interface GoogleServiceOptions {
   readonly clientSecret?: string | null | undefined;
   readonly endpoints?: GoogleEndpoints | undefined;
   readonly fetch?: typeof fetch | undefined;
+}
+
+export interface TravelExternalClients {
+  readonly rates?: TravelRateClient | undefined;
+  readonly places?: PlaceSearchClient | undefined;
+  readonly maps?: MapTileClient | undefined;
+}
+
+export interface CreateServicesOptions {
+  readonly google?: GoogleServiceOptions | undefined;
+  readonly external?: TravelExternalClients | undefined;
+}
+
+const MAP_CACHE_DIR = 'map-cache';
+
+function isCreateServicesOptions(
+  options: GoogleServiceOptions | CreateServicesOptions,
+): options is CreateServicesOptions {
+  return 'google' in options || 'external' in options;
+}
+
+function splitServicesOptions(options: GoogleServiceOptions | CreateServicesOptions): {
+  readonly google: GoogleServiceOptions | undefined;
+  readonly external: TravelExternalClients;
+} {
+  if (isCreateServicesOptions(options)) {
+    return { google: options.google, external: options.external ?? {} };
+  }
+  return { google: options, external: {} };
+}
+
+function productionRateClient(): TravelRateClient {
+  const primary = createAwesomeApiRateClient();
+  const fallback = createFrankfurterRateClient();
+  return {
+    async daily(pair, days) {
+      const points = await primary.daily(pair, days).catch(() => []);
+      if (points.length > 0) {
+        return points;
+      }
+      return fallback.daily(pair, days);
+    },
+    async on(pair, day) {
+      const point = await primary.on(pair, day).catch(() => null);
+      return point ?? fallback.on(pair, day);
+    },
+  };
+}
+
+function createOnlineChecker(core: Core): () => boolean {
+  return () => {
+    const owner = core.db
+      .select({ id: users.id })
+      .from(users)
+      .where(notDeleted(users))
+      .orderBy(asc(users.createdAt), asc(users.id))
+      .get();
+    return owner === undefined ? true : onlineEnabled(core.db, owner.id);
+  };
+}
+
+function lazyMapCache(dir: string): MapCache {
+  let creation: Promise<MapCache> | null = null;
+  const cacheOf = (): Promise<MapCache> => (creation ??= createMapCache({ dir }));
+  return {
+    read: async (key) => (await cacheOf()).read(key),
+    write: async (key, asset) => (await cacheOf()).write(key, asset),
+    totalBytes: async () => (await cacheOf()).totalBytes(),
+  };
 }
 
 const DEFAULT_GOOGLE_REDIRECT_URI = 'http://127.0.0.1:4317/api/v1/integrations/google/callback';
@@ -202,7 +311,11 @@ function googleAccountsOptions(google: GoogleServiceOptions | undefined): Google
   };
 }
 
-export function createServices(core: Core, google?: GoogleServiceOptions): Services {
+export function createServices(
+  core: Core,
+  options: GoogleServiceOptions | CreateServicesOptions = {},
+): Services {
+  const { google, external } = splitServicesOptions(options);
   core.registry.registerUndoHandler(pageMoveUndo);
   core.registry.registerUndoHandler(pageTrashUndo);
   core.registry.registerUndoHandler(calendarOrderUndo);
@@ -238,13 +351,34 @@ export function createServices(core: Core, google?: GoogleServiceOptions): Servi
   });
 
   const financeBudgets = createFinanceBudgetsService(core);
+  const goals = createGoalsService(core);
+  const reminders = createRemindersService(core);
+  const online = createOnlineChecker(core);
+  const travelMoney = createTravelMoneyService(core, {
+    rates: external.rates ?? productionRateClient(),
+    goals,
+  });
+  const travelReservations = createTravelReservationsService(core, {
+    money: travelMoney,
+    reminders,
+  });
+  const mapProxy = createMapProxyService({
+    client: external.maps ?? createOpenFreeMapTileClient(),
+    cache: lazyMapCache(path.join(core.dataDir, MAP_CACHE_DIR)),
+    online,
+  });
+  const travelGeocoding = createTravelGeocodingService({
+    client: external.places ?? createNominatimPlaceSearchClient(),
+    online,
+    now: core.now,
+  });
   return {
     settings: createSettingsService(core),
     activity: createActivityService(core),
     tags: createTagsService(core),
     lifeAreas: createLifeAreasService(core),
     links: createLinksService(core),
-    reminders: createRemindersService(core),
+    reminders,
     notifications: createNotificationsService(core),
     files: createFilesService(core),
     search: createSearchService(core),
@@ -258,7 +392,7 @@ export function createServices(core: Core, google?: GoogleServiceOptions): Servi
     tasks: createTasksService(core),
     routines: createRoutinesService(core),
     habits: createHabitsService(core),
-    goals: createGoalsService(core),
+    goals,
     lifeWheel: createLifeWheelService(core),
     cupolas: createCupolasService(core),
     projectStatuses: createProjectStatusesService(core),
@@ -286,6 +420,16 @@ export function createServices(core: Core, google?: GoogleServiceOptions): Servi
     circles: createCirclesService(core),
     personImport: createPersonImportService(core),
     personMentions: createPersonMentionsService(core),
+    travelTrips: createTravelTripsService(core),
+    travelItinerary: createTravelItineraryService(core),
+    travelReservations,
+    travelMoney,
+    travelChecklists: createTravelChecklistsService(core),
+    travelPhotos: createTravelPhotosService(core),
+    travelPlaces: createTravelPlacesService(core),
+    travelCompanions: createTravelCompanionsService(core),
+    mapProxy,
+    travelGeocoding,
     calendars: createCalendarsService(core),
     events: createEventsService(core, {
       outbox: googleMotor.pushService,
@@ -466,6 +610,7 @@ export type {
   LifeAreasService,
   LifeWheelService,
   LinksService,
+  MapProxyService,
   NoteDatabasesService,
   NoteTemplatesService,
   NotificationsService,
@@ -479,4 +624,13 @@ export type {
   SearchService,
   SettingsService,
   TagsService,
+  TravelChecklistsService,
+  TravelCompanionsService,
+  TravelGeocodingService,
+  TravelItineraryService,
+  TravelMoneyService,
+  TravelPhotosService,
+  TravelPlacesService,
+  TravelReservationsService,
+  TravelTripsService,
 };

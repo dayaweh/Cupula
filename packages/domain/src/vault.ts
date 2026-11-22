@@ -19,12 +19,22 @@ import {
   GOAL_SOURCES,
   HABIT_FREQUENCIES,
   HABIT_KINDS,
+  isKnownTimeZone,
   isRealMonthDay,
   isSafePersonUrl,
   LIMITS,
   MIN_START_DAY,
   MONEY_MAX_CENTS,
   PERSON_INTERACTION_KINDS,
+  TRAVEL_BUDGET_CATEGORIES,
+  TRAVEL_COUNTRY_CODES,
+  TRAVEL_CURRENCY_CODES,
+  TRAVEL_PLACE_KINDS,
+  TRAVEL_RATE_ORIGINS,
+  TRAVEL_RATE_SOURCES,
+  TRAVEL_RESERVATION_STATUSES,
+  TRAVEL_RESERVATION_TYPES,
+  TRAVEL_STORED_STATUSES,
 } from '@cupula/contracts';
 import type { ExportResult, ServerState, Settings, SettingsPatch } from '@cupula/contracts';
 import {
@@ -43,6 +53,7 @@ import {
 } from '@cupula/crypto';
 import type { KdfParams, Keystore } from '@cupula/crypto';
 import {
+  ensureTravelChecklistTemplates,
   hasPendingMigrations,
   isId,
   loadTable,
@@ -209,6 +220,20 @@ const IMPORT_VALIDATED_TABLES: ReadonlySet<string> = new Set([
   'event_people',
   'task_people',
   'person_import_batches',
+  'travel_trips',
+  'travel_stops',
+  'travel_itinerary_items',
+  'travel_reservations',
+  'travel_expenses',
+  'travel_budgets',
+  'travel_rates',
+  'travel_checklist_templates',
+  'travel_checklist_template_items',
+  'travel_checklists',
+  'travel_checklist_items',
+  'travel_photos',
+  'travel_places',
+  'travel_companions',
 ]);
 
 const IMPORT_OWNER_REFERENCES: readonly {
@@ -723,6 +748,263 @@ function validateFinanceCategoriesRow(row: TableRow, table: string): void {
   importInt(row, 'position', table, 0, 100_000);
 }
 
+const IMPORT_TIME_ZONE_MAX = 64;
+const IMPORT_TRAVEL_COORD_MAX = 180_000_000;
+const IMPORT_TRAVEL_SAFE_MAX = Number.MAX_SAFE_INTEGER;
+
+function importTimeZone(row: TableRow, key: string, table: string): string {
+  const value = importString(row, key, IMPORT_TIME_ZONE_MAX, table);
+  if (!isKnownTimeZone(value)) {
+    invalidImportRow(table);
+  }
+  return value;
+}
+
+function importNullableTimeZone(row: TableRow, key: string, table: string): string | null {
+  const value = importNullableString(row, key, IMPORT_TIME_ZONE_MAX, table);
+  if (value !== null && !isKnownTimeZone(value)) {
+    invalidImportRow(table);
+  }
+  return value;
+}
+
+function importTravelCurrency(row: TableRow, key: string, table: string): string {
+  const value = importString(row, key, 3, table);
+  if (!inList(value, TRAVEL_CURRENCY_CODES)) {
+    invalidImportRow(table);
+  }
+  return value;
+}
+
+function importNullableTravelCurrency(row: TableRow, key: string, table: string): string | null {
+  const value = importNullableString(row, key, 3, table);
+  if (value !== null && !inList(value, TRAVEL_CURRENCY_CODES)) {
+    invalidImportRow(table);
+  }
+  return value;
+}
+
+function importCountryCode(row: TableRow, key: string, table: string): string | null {
+  const value = importNullableString(row, key, 2, table);
+  if (value !== null && !inList(value, TRAVEL_COUNTRY_CODES)) {
+    invalidImportRow(table);
+  }
+  return value;
+}
+
+function validateTravelTripsRow(row: TableRow, table: string): void {
+  importBaseColumns(row, table);
+  importNullableId(row, 'cupola_id', table);
+  importString(row, 'name', LIMITS.travelTripName, table);
+  importNullableId(row, 'cover_file_id', table);
+  importNullableId(row, 'life_area_id', table);
+  importNullableId(row, 'page_id', table);
+  importEnum(row, 'status', TRAVEL_STORED_STATUSES, table);
+  const startDay = importDay(row, 'start_day', table, false);
+  const endDay = importDay(row, 'end_day', table, false);
+  if ((startDay === null) !== (endDay === null)) {
+    invalidImportRow(table);
+  }
+  if (startDay !== null && endDay !== null && endDay < startDay) {
+    invalidImportRow(table);
+  }
+  importTimeZone(row, 'time_zone', table);
+  importNullableId(row, 'default_account_id', table);
+  importInt(row, 'budget_total_cents', table, 0, MONEY_MAX_CENTS);
+  importInt(row, 'remind_enabled', table, 0, 1);
+  importNullableId(row, 'goal_id', table);
+  importNullableId(row, 'wish_place_id', table);
+  importInt(row, 'position', table, 0, 100_000);
+  importInt(row, 'revision', table, 1, IMPORT_TRAVEL_SAFE_MAX);
+}
+
+function validateTravelStopsRow(row: TableRow, table: string): void {
+  importBaseColumns(row, table);
+  importId(row, 'trip_id', table);
+  importString(row, 'city', LIMITS.travelStopCity, table);
+  importString(row, 'country', LIMITS.travelStopCountry, table);
+  importCountryCode(row, 'country_code', table);
+  const startDay = importDay(row, 'start_day', table, true);
+  const endDay = importDay(row, 'end_day', table, true);
+  if (startDay !== null && endDay !== null && endDay < startDay) {
+    invalidImportRow(table);
+  }
+  importNullableTimeZone(row, 'time_zone', table);
+  importNullableInt(row, 'lat_e6', table, -90_000_000, 90_000_000);
+  importNullableInt(row, 'lon_e6', table, -IMPORT_TRAVEL_COORD_MAX, IMPORT_TRAVEL_COORD_MAX);
+  importInt(row, 'position', table, 0, 100_000);
+  importInt(row, 'revision', table, 1, IMPORT_TRAVEL_SAFE_MAX);
+}
+
+function importTravelTime(row: TableRow, table: string): string | null {
+  const value = importNullableString(row, 'time', 5, table);
+  if (value !== null && !IMPORT_TIME_PATTERN.test(value)) {
+    invalidImportRow(table);
+  }
+  return value;
+}
+
+function importTravelLink(row: TableRow, table: string): string | null {
+  const value = importNullableString(row, 'link', LIMITS.travelItineraryLink, table);
+  if (value !== null && !/^https?:\/\//u.test(value)) {
+    invalidImportRow(table);
+  }
+  return value;
+}
+
+function validateTravelItineraryItemsRow(row: TableRow, table: string): void {
+  importBaseColumns(row, table);
+  importId(row, 'trip_id', table);
+  importDay(row, 'day', table, false);
+  importInt(row, 'position', table, 0, 100_000);
+  importString(row, 'title', LIMITS.travelItineraryTitle, table);
+  importTravelTime(row, table);
+  importNullableString(row, 'place', LIMITS.travelItineraryPlace, table);
+  importNullableString(row, 'note', LIMITS.travelItineraryNote, table);
+  importTravelLink(row, table);
+  importInt(row, 'revision', table, 1, IMPORT_TRAVEL_SAFE_MAX);
+}
+
+function validateTravelReservationsRow(row: TableRow, table: string): void {
+  importBaseColumns(row, table);
+  importId(row, 'trip_id', table);
+  importEnum(row, 'type', TRAVEL_RESERVATION_TYPES, table);
+  importString(row, 'title', LIMITS.travelReservationTitle, table);
+  const startAt = importInt(row, 'start_at', table, 0, IMPORT_TIMESTAMP_MAX);
+  const endAt = importInt(row, 'end_at', table, 0, IMPORT_TIMESTAMP_MAX);
+  if (endAt <= startAt) {
+    invalidImportRow(table);
+  }
+  importTimeZone(row, 'time_zone', table);
+  importNullableString(row, 'place', LIMITS.travelReservationPlace, table);
+  importNullableString(row, 'confirmation_code', LIMITS.travelConfirmationCode, table);
+  const amountMinor = importNullableInt(row, 'amount_minor', table, 1, IMPORT_TRAVEL_SAFE_MAX);
+  const currency = importNullableTravelCurrency(row, 'currency', table);
+  if ((amountMinor === null) !== (currency === null)) {
+    invalidImportRow(table);
+  }
+  importEnum(row, 'status', TRAVEL_RESERVATION_STATUSES, table);
+  importInt(row, 'paid', table, 0, 1);
+  importNullableInt(row, 'remind_minutes', table, 0, LIMITS.travelRemindMinutesMax);
+  importNullableString(row, 'note', LIMITS.travelReservationNote, table);
+  importNullableString(row, 'airline', LIMITS.travelAirline, table);
+  importNullableString(row, 'flight_number', LIMITS.travelFlightNumber, table);
+  importNullableString(row, 'origin', LIMITS.travelAirport, table);
+  importNullableString(row, 'destination', LIMITS.travelAirport, table);
+  importNullableString(row, 'address', LIMITS.travelAddress, table);
+  importNullableString(row, 'check_in', LIMITS.travelCheckIn, table);
+  importNullableString(row, 'check_out', LIMITS.travelCheckIn, table);
+  importInt(row, 'revision', table, 1, IMPORT_TRAVEL_SAFE_MAX);
+}
+
+function validateTravelExpensesRow(row: TableRow, table: string): void {
+  importBaseColumns(row, table);
+  importId(row, 'trip_id', table);
+  importEnum(row, 'category', TRAVEL_BUDGET_CATEGORIES, table);
+  importString(row, 'description', LIMITS.financeDescription, table);
+  importDay(row, 'day', table, true);
+  importInt(row, 'amount_minor', table, 1, IMPORT_TRAVEL_SAFE_MAX);
+  importTravelCurrency(row, 'currency', table);
+  importInt(row, 'rate_scaled', table, 1, IMPORT_TRAVEL_SAFE_MAX);
+  importEnum(row, 'rate_source', TRAVEL_RATE_SOURCES, table);
+  importDay(row, 'rate_day', table, true);
+  importInt(row, 'brl_cents', table, 1, MONEY_MAX_CENTS);
+  importNullableId(row, 'account_id', table);
+  importId(row, 'paid_by_user_id', table);
+  importNullableId(row, 'reservation_id', table);
+  importNullableId(row, 'transaction_id', table);
+  importInt(row, 'revision', table, 1, IMPORT_TRAVEL_SAFE_MAX);
+}
+
+function validateTravelBudgetsRow(row: TableRow, table: string): void {
+  importBaseColumns(row, table);
+  importId(row, 'trip_id', table);
+  importEnum(row, 'category', TRAVEL_BUDGET_CATEGORIES, table);
+  importInt(row, 'planned_cents', table, 0, MONEY_MAX_CENTS);
+  importInt(row, 'revision', table, 1, IMPORT_TRAVEL_SAFE_MAX);
+}
+
+function validateTravelRatesRow(row: TableRow, table: string): void {
+  importBaseColumns(row, table);
+  importTravelCurrency(row, 'currency', table);
+  importDay(row, 'day', table, true);
+  importInt(row, 'rate_scaled', table, 1, IMPORT_TRAVEL_SAFE_MAX);
+  importEnum(row, 'source', TRAVEL_RATE_ORIGINS, table);
+  importInt(row, 'fetched_at', table, 0, IMPORT_TIMESTAMP_MAX);
+}
+
+function validateTravelChecklistTemplatesRow(row: TableRow, table: string): void {
+  importBaseColumns(row, table);
+  importString(row, 'name', LIMITS.travelChecklistName, table);
+  importInt(row, 'position', table, 0, 100_000);
+  importInt(row, 'revision', table, 1, IMPORT_TRAVEL_SAFE_MAX);
+}
+
+function validateTravelChecklistTemplateItemsRow(row: TableRow, table: string): void {
+  importBaseColumns(row, table);
+  importId(row, 'template_id', table);
+  importString(row, 'title', LIMITS.travelChecklistItemTitle, table);
+  importInt(row, 'position', table, 0, 100_000);
+  importInt(row, 'revision', table, 1, IMPORT_TRAVEL_SAFE_MAX);
+}
+
+function validateTravelChecklistsRow(row: TableRow, table: string): void {
+  importBaseColumns(row, table);
+  importId(row, 'trip_id', table);
+  importNullableId(row, 'template_id', table);
+  importString(row, 'name', LIMITS.travelChecklistName, table);
+  importInt(row, 'position', table, 0, 100_000);
+  importInt(row, 'checked_count', table, 0, 100_000);
+  importInt(row, 'item_count', table, 0, 100_000);
+  importInt(row, 'revision', table, 1, IMPORT_TRAVEL_SAFE_MAX);
+}
+
+function validateTravelChecklistItemsRow(row: TableRow, table: string): void {
+  importBaseColumns(row, table);
+  importId(row, 'checklist_id', table);
+  importString(row, 'title', LIMITS.travelChecklistItemTitle, table);
+  importInt(row, 'checked', table, 0, 1);
+  importInt(row, 'position', table, 0, 100_000);
+  importNullableId(row, 'task_id', table);
+  importInt(row, 'revision', table, 1, IMPORT_TRAVEL_SAFE_MAX);
+}
+
+function validateTravelPhotosRow(row: TableRow, table: string): void {
+  importBaseColumns(row, table);
+  importId(row, 'trip_id', table);
+  importId(row, 'file_id', table);
+  importInt(row, 'position', table, 0, 100_000);
+  importNullableString(row, 'caption', LIMITS.travelPhotoCaption, table);
+  importDay(row, 'taken_day', table, false);
+  importInt(row, 'revision', table, 1, IMPORT_TRAVEL_SAFE_MAX);
+}
+
+function validateTravelPlacesRow(row: TableRow, table: string): void {
+  importBaseColumns(row, table);
+  importString(row, 'name', LIMITS.travelPlaceName, table);
+  importString(row, 'city', LIMITS.travelPlaceCity, table);
+  importString(row, 'country', LIMITS.travelPlaceCountry, table);
+  importCountryCode(row, 'country_code', table);
+  importNullableInt(row, 'lat_e6', table, -90_000_000, 90_000_000);
+  importNullableInt(row, 'lon_e6', table, -IMPORT_TRAVEL_COORD_MAX, IMPORT_TRAVEL_COORD_MAX);
+  importNullableString(row, 'note', LIMITS.travelPlaceNote, table);
+  const kind = importEnum(row, 'kind', TRAVEL_PLACE_KINDS, table);
+  importNullableId(row, 'trip_id', table);
+  importNullableId(row, 'itinerary_item_id', table);
+  const visitedDay = importDay(row, 'visited_day', table, false);
+  if (kind === 'visited' && visitedDay === null) {
+    invalidImportRow(table);
+  }
+  importInt(row, 'revision', table, 1, IMPORT_TRAVEL_SAFE_MAX);
+}
+
+function validateTravelCompanionsRow(row: TableRow, table: string): void {
+  importBaseColumns(row, table);
+  importId(row, 'trip_id', table);
+  importId(row, 'person_id', table);
+  importInt(row, 'revision', table, 1, IMPORT_TRAVEL_SAFE_MAX);
+}
+
 function validateFinanceTransactionsRow(row: TableRow, table: string): void {
   importBaseColumns(row, table);
   importTransactionAmount(row, table);
@@ -769,6 +1051,7 @@ function validateFinanceTransactionsRow(row: TableRow, table: string): void {
   importNullableString(row, 'external_id', 200, table);
   importInt(row, 'auto_clear', table, 0, 1);
   importNullableId(row, 'page_id', table);
+  importNullableId(row, 'travel_expense_id', table);
   importInt(row, 'revision', table, 1, Number.MAX_SAFE_INTEGER);
 }
 
@@ -1011,6 +1294,20 @@ const IMPORT_ROW_VALIDATORS: Readonly<Record<string, (row: TableRow, table: stri
   event_people: validateEventPeopleRow,
   task_people: validateTaskPeopleRow,
   person_import_batches: validatePersonImportBatchesRow,
+  travel_trips: validateTravelTripsRow,
+  travel_stops: validateTravelStopsRow,
+  travel_itinerary_items: validateTravelItineraryItemsRow,
+  travel_reservations: validateTravelReservationsRow,
+  travel_expenses: validateTravelExpensesRow,
+  travel_budgets: validateTravelBudgetsRow,
+  travel_rates: validateTravelRatesRow,
+  travel_checklist_templates: validateTravelChecklistTemplatesRow,
+  travel_checklist_template_items: validateTravelChecklistTemplateItemsRow,
+  travel_checklists: validateTravelChecklistsRow,
+  travel_checklist_items: validateTravelChecklistItemsRow,
+  travel_photos: validateTravelPhotosRow,
+  travel_places: validateTravelPlacesRow,
+  travel_companions: validateTravelCompanionsRow,
 };
 
 function validateImportRows(table: string, rows: readonly TableRow[]): void {
@@ -1366,6 +1663,7 @@ export class Vault {
           seedLifeAreas(draft.core.db, user.id, now);
           seedFinanceCategories(draft.core.db, user.id, now);
           insertDefaultCircles(draft.core.db, user.id, now);
+          ensureTravelChecklistTemplates(draft.core.handle, { userId: user.id, now });
         });
         return Promise.resolve();
       });
@@ -1437,6 +1735,16 @@ export class Vault {
         }
 
         const fileRows = parsed.data.tables.files ?? [];
+        if ((parsed.data.tables['travel_checklist_templates'] ?? []).length === 0) {
+          const everyone = core.db
+            .select({ id: users.id })
+            .from(users)
+            .where(notDeleted(users))
+            .all();
+          for (const user of everyone) {
+            ensureTravelChecklistTemplates(core.handle, { userId: user.id, now: this.#now() });
+          }
+        }
         for (const row of fileRows) {
           const { id, storage_key: storageKey, sha256 } = row;
           if (!isId(id) || !isId(storageKey)) {

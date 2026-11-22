@@ -23,6 +23,10 @@ const ALLOWED = [
   'services/person-import.ts',
   'services/search.ts',
   'services/tags.ts',
+  'services/travel-checklists.ts',
+  'services/travel-money.ts',
+  'services/travel-photos.ts',
+  'services/travel-trips.ts',
 ];
 
 const ROOT = import.meta.dirname;

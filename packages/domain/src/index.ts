@@ -83,17 +83,37 @@ export type { JobHandler, JobOutcome, JobRun, TickResult } from './scheduler.ts'
 
 export { THROTTLE_BASE_MS, THROTTLE_MAX_MS, THROTTLE_THRESHOLD } from './auth-state.ts';
 
+export {
+  createAwesomeApiRateClient,
+  createFrankfurterRateClient,
+  createNominatimPlaceSearchClient,
+  createOpenFreeMapTileClient,
+  EXTERNAL_HOSTS,
+  EXTERNAL_USER_AGENT,
+  ExternalError,
+} from './external/index.ts';
+export type {
+  ExternalHttpDeps,
+  MapAsset,
+  MapTileClient,
+  PlaceSearchClient,
+  TravelRateClient,
+  TravelRatePoint,
+} from './external/index.ts';
+
 export { ensureDefaultJobs, JOB_KINDS, registerDefaultJobs } from './services/index.ts';
 export type {
   ActivityService,
   BackupsService,
   CirclesService,
+  CreateServicesOptions,
   ExporterService,
   FilesService,
   GoogleAccountsService,
   GoogleServiceOptions,
   LifeAreasService,
   LinksService,
+  MapProxyService,
   NotificationsService,
   PeopleService,
   PersonImportService,
@@ -103,6 +123,16 @@ export type {
   Services,
   SettingsService,
   TagsService,
+  TravelChecklistsService,
+  TravelCompanionsService,
+  TravelExternalClients,
+  TravelGeocodingService,
+  TravelItineraryService,
+  TravelMoneyService,
+  TravelPhotosService,
+  TravelPlacesService,
+  TravelReservationsService,
+  TravelTripsService,
 } from './services/index.ts';
 export type { PersonImportCtx, PersonImportPreviewRequest } from './services/person-import.ts';
 export type { FileContent, FileUploadInput } from './services/files.ts';

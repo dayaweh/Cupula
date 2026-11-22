@@ -74,7 +74,7 @@ describe('cache de mapas: disco, validade e LRU (2.8 e 6.3)', () => {
     expect(await store.totalBytes()).toBe(0);
   });
 
-  it('recusa pasta relativa e a pasta data/ do repositório', async () => {
+  it('em teste, recusa pasta relativa e a pasta data/ do repositório', async () => {
     await expect(createMapCache({ dir: 'cache' })).rejects.toBeInstanceOf(ValidationError);
     await expect(
       createMapCache({ dir: path.join(process.cwd(), 'data', 'map-cache') }),
