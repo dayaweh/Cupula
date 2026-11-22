@@ -40,7 +40,6 @@ export function CaptureBox() {
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    // `isComposing` protege quem digita com teclado de composição (acentos e emojis).
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
       submit();

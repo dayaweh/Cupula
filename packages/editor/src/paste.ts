@@ -4,29 +4,7 @@ import { Plugin, PluginKey } from '@tiptap/pm/state';
 import DOMPurify from 'dompurify';
 import type { Config } from 'dompurify';
 
-/**
- * Colagem de HTML no editor (contrato da fase 1, seções 6.2 e 9.4/D4).
- *
- * Duas barreiras, como o contrato manda:
- *
- * 1. **DOMPurify** com lista de permissão alinhada a `EDITOR_NODES`/`EDITOR_MARKS`: só entram
- *    as tags que o parser do ProseMirror sabe transformar em nó ou marca do contrato, sem
- *    `style`, `script`, `iframe`, `svg`, `img`, atributos `on*` nem `href` fora de
- *    `safeHref` (`http`, `https`, `mailto` ou caminho interno).
- * 2. **Schema do ProseMirror**, que descarta por construção tudo o que não está no vocabulário
- *    fechado (seção 6.1).
- *
- * Imagem **nunca** vem de HTML colado: `<img>` não está na lista de permissão, então um `src`
- * remoto (ou `data:`) não vira bloco nem dispara download — a promessa da seção 2.10 é nunca
- * buscar URL externa. Imagem que chega como arquivo no clipboard sobe por `media/upload.ts`.
- *
- * O HTML saneado continua sendo só um intermediário: quem guarda o conteúdo é o JSON do
- * editor, e a saída do `NoteEditor` sempre passa em `editorDocSchema`.
- */
-
-/** Tags que podem sobreviver à colagem, uma para cada nó/marca do contrato que tem HTML. */
 export const PASTE_ALLOWED_TAGS = [
-  // blocos do contrato
   'p',
   'h1',
   'h2',
@@ -38,7 +16,6 @@ export const PASTE_ALLOWED_TAGS = [
   'pre',
   'code',
   'hr',
-  // inline do contrato
   'br',
   'strong',
   'b',
@@ -50,7 +27,6 @@ export const PASTE_ALLOWED_TAGS = [
   'u',
   'mark',
   'a',
-  // tabela do contrato
   'table',
   'thead',
   'tbody',
@@ -58,8 +34,6 @@ export const PASTE_ALLOWED_TAGS = [
   'tr',
   'th',
   'td',
-  // contêineres neutros que o navegador e editores de texto usam para agrupar parágrafos;
-  // não viram nó (os atributos caem), só preservam o texto e as quebras.
   'div',
   'span',
   'figure',
@@ -67,11 +41,6 @@ export const PASTE_ALLOWED_TAGS = [
   'aside',
 ] as const;
 
-/**
- * Atributos permitidos. `href`/`title` são da marca de link; `start` é da lista ordenada;
- * `colspan`/`rowspan`/`colwidth` são das células — todos normalizados logo depois do
- * saneamento para caber nos limites do contrato.
- */
 export const PASTE_ALLOWED_ATTRIBUTES = [
   'href',
   'title',
@@ -81,10 +50,6 @@ export const PASTE_ALLOWED_ATTRIBUTES = [
   'colwidth',
 ] as const;
 
-/**
- * Tags que nunca podem aparecer, mesmo que alguém mexa na lista de permissão: mídia embutida,
- * script, estilo e tudo o que executa ou carrega recurso externo.
- */
 const PASTE_FORBIDDEN_TAGS = [
   'script',
   'style',
@@ -111,28 +76,15 @@ const PASTE_FORBIDDEN_TAGS = [
   'slot',
 ] as const;
 
-/** Atributos que nunca sobrevivem, mesmo que a lista de atributos mude. */
 const PASTE_FORBIDDEN_ATTRIBUTES = ['style', 'class', 'id', 'src', 'srcset', 'data'] as const;
 
-/**
- * Mesma regra de `safeHref`, em regex: `http`, `https`, `mailto` ou caminho interno absoluto.
- * O DOMPurify decide por regex antes de qualquer verificação nossa; o passe de normalização
- * confere com `safeHref` de novo, que também olha tamanho e caracteres de controle.
- */
 export const SAFE_NOTE_HREF_PATTERN = /^(?:(?:https?|mailto):[^\s]+|\/(?!\/)[^\s\\]+)$/iu;
 
-/**
- * Configuração do DOMPurify. `ALLOWED_URI_REGEXP` repete a regra de `safeHref` como regex
- * porque o DOMPurify decide por regex antes de qualquer verificação nossa; a verificação
- * exata vem no passe de normalização, abaixo.
- */
 const PASTE_PURIFY_CONFIG = {
   ALLOWED_TAGS: [...PASTE_ALLOWED_TAGS],
   ALLOWED_ATTR: [...PASTE_ALLOWED_ATTRIBUTES],
   FORBID_TAGS: [...PASTE_FORBIDDEN_TAGS],
   FORBID_ATTR: [...PASTE_FORBIDDEN_ATTRIBUTES],
-  // Sem `data-*` e sem `aria-*`: um bloco nosso (`figure[data-type="imageBlock"]`) colado de
-  // outra nota não pode trazer `fileId` de terceiro nem atributo que o contrato não aceita.
   ALLOW_DATA_ATTR: false,
   ALLOW_ARIA_ATTR: false,
   ALLOW_UNKNOWN_PROTOCOLS: false,
@@ -140,7 +92,6 @@ const PASTE_PURIFY_CONFIG = {
   KEEP_CONTENT: true,
 } satisfies Config;
 
-/** Inteiro dentro do intervalo, ou `null` quando o atributo não é um número utilizável. */
 function parseIntInRange(value: string | null, min: number, max: number): number | null {
   if (value === null) return null;
   const parsed = Number.parseInt(value, 10);
@@ -148,7 +99,6 @@ function parseIntInRange(value: string | null, min: number, max: number): number
   return parsed;
 }
 
-/** Normaliza `colspan`/`rowspan` (1–10) para o contrato; valor inválido sai do HTML. */
 function normalizeSpan(element: Element, name: 'colspan' | 'rowspan'): void {
   const raw = element.getAttribute(name);
   if (raw === null) return;
@@ -157,7 +107,6 @@ function normalizeSpan(element: Element, name: 'colspan' | 'rowspan'): void {
   else element.setAttribute(name, String(value));
 }
 
-/** Normaliza `colwidth` (até 12 inteiros de 20 a 2 000); lista vazia sai do HTML. */
 function normalizeColwidth(element: Element): void {
   const raw = element.getAttribute('colwidth');
   if (raw === null) return;
@@ -173,12 +122,6 @@ function normalizeColwidth(element: Element): void {
   else element.setAttribute('colwidth', widths.join(','));
 }
 
-/**
- * Última conferência antes de entregar o HTML ao parser: `href` passa por `safeHref` de novo
- * (o regex do DOMPurify não vê espaços e caracteres de controle), `title` é truncado e os
- * atributos numéricos entram nos limites do contrato. Assim o que sai daqui gera documento
- * que `editorDocSchema` aceita.
- */
 function normalizePastedFragment(fragment: DocumentFragment): void {
   for (const anchor of fragment.querySelectorAll('a')) {
     const href = anchor.getAttribute('href');
@@ -206,10 +149,6 @@ function normalizePastedFragment(fragment: DocumentFragment): void {
   }
 }
 
-/**
- * Saneia o HTML que veio do clipboard. Devolve uma string pronta para o parser do ProseMirror;
- * nunca é renderizada no DOM da aplicação por conta própria.
- */
 export function sanitizePastedHtml(html: string): string {
   const fragment = DOMPurify.sanitize(html, {
     ...PASTE_PURIFY_CONFIG,
@@ -223,26 +162,18 @@ export function sanitizePastedHtml(html: string): string {
   return holder.innerHTML;
 }
 
-/* ---------- Arquivos do clipboard e do arrasto ---------- */
-
-/** Item de transferência com a forma mínima que o navegador garante (`DataTransferItem`). */
 export interface TransferItemLike {
   readonly kind: string;
   getAsFile(): File | null;
 }
 
-/**
- * Transferência com a forma mínima usada aqui; `DataTransfer` do navegador casa por estrutura,
- * e o teste passa um objeto simples.
- */
 export interface FileTransferLike {
   readonly files?: ArrayLike<File> | null | undefined;
   readonly items?: ArrayLike<TransferItemLike> | null | undefined;
 }
 
 /**
- * Arquivos de um `clipboardData`/`dataTransfer`: `files` primeiro (Chrome/Firefox) e `items`
- * como reserva (Safari expõe imagem em `items` com `files` vazio). Deduplica por identidade.
+ * `items` é a reserva para o Safari, que expõe a imagem em `items` com `files` vazio.
  */
 export function filesFromTransfer(transfer: FileTransferLike | null | undefined): File[] {
   if (transfer === null || transfer === undefined) return [];
@@ -275,12 +206,6 @@ export function filesFromTransfer(transfer: FileTransferLike | null | undefined)
   return files;
 }
 
-/* ---------- Extensão ---------- */
-
-/**
- * Plugue a sanitização no caminho de colagem do ProseMirror. `transformPastedHTML` é chamado
- * antes do parser; o schema do editor continua sendo a barreira que vale (seção 6.2).
- */
 export const NotePaste = Extension.create({
   name: 'notePaste',
 

@@ -5,11 +5,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { renderApp } from '../../test/render-app.tsx';
 
-/*
- * O jsdom não mede layout, e o ProseMirror chama `getClientRects`/`getBoundingClientRect`
- * para rolar até a seleção. Sem os stubs, cada tecla vira exceção dentro do observador de DOM
- * (o mesmo ajuste que os testes de `packages/editor` fazem).
- */
 function emptyRectList(): DOMRectList {
   return { length: 0, item: () => null, [Symbol.iterator]: () => [][Symbol.iterator]() };
 }

@@ -112,19 +112,6 @@ function toasts(): HTMLElement {
   return screen.getByRole('region', { name: 'Avisos (F8)' });
 }
 
-/**
- * Dispara o gesto e espera o que ele provoca: a promessa do `onMove` resolve no microtask (o
- * hook não agenda timer nenhum) e o aviso do Radix monta no commit seguinte. Quando o `act`
- * devolve, o anúncio e o aviso já estão no DOM, então as asserções não dependem de relógio.
- *
- * Antes daqui havia `waitFor`/`findBy*`, que param no teto de 1 000 ms do Testing Library
- * (tempo de parede). Isolado, cada teste levava dezenas de milissegundos; na suíte inteira
- * (quinze workers nos dezesseis núcleos) a mesma espera ficou várias vezes mais lenta e às
- * vezes estourava o teto — a falha era de orçamento de relógio, não de estado, porque o gesto
- * já tinha terminado quando o `act` devolve. Subir o teto só adiaria o problema: o `act`
- * espera o commit, não o cronômetro. O aviso, aliás, some sozinho em 5 s — outro prazo de
- * parede de que estas asserções não devem depender.
- */
 async function dragAndSettle(): Promise<void> {
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Arrastar' }));

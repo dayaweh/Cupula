@@ -8,40 +8,16 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { NoteLinkTargetSearch } from './nodes/live-options.ts';
 import { WIKILINK_TRIGGER, exactLinkTarget, isSafeWikilinkTarget } from './nodes/wikilink.ts';
 
-/**
- * Autocomplete do `[[ ]]` (contrato da fase 1, seções 2.5 e 5.1).
- *
- * - A lista abre quando a pessoa digita `[[` e filtra pelo texto até o cursor, consultando
- *   `searchLinkTargets` (a tela injeta `GET /pages/link-targets`).
- * - O foco **não sai do editor**: setas, `Enter`/`Tab` e `Escape` são tratados num ouvinte de
- *   `keydown` em fase de captura no próprio `.ProseMirror`, como no menu `/`.
- * - `Enter` insere o `wikilink` com `pageId`. Sem página com o título digitado, a última opção
- *   cria o vínculo pendente (sem `pageId`), que o domínio resolve na gravação.
- *
- * A lista é própria (`role="listbox"`) de propósito: com um menu Radix o foco sairia do texto.
- */
-
-/** Identificador do listbox, referenciado por `aria-controls` no editor. */
 export const WIKILINK_MENU_ID = 'note-wikilink-menu';
 
-/** Espera antes de consultar o servidor enquanto a pessoa digita. */
 export const WIKILINK_SEARCH_DEBOUNCE_MS = 120;
 
-/** Onde o `[[` está e o que já foi digitado depois dele. */
 export interface WikilinkTrigger {
-  /** Posição absoluta do primeiro `[`. */
   readonly from: number;
-  /** Posição do cursor (fim da consulta). */
   readonly to: number;
-  /** Texto entre `[[` e o cursor. */
   readonly query: string;
 }
 
-/**
- * Detecta a sequência `[[` a partir da seleção. Devolve `null` quando não há gatilho utilizável:
- * seleção com intervalo, bloco de código, `]]` já fechado ou consulta com colchete/quebra de
- * linha.
- */
 export function detectWikilinkTrigger(editor: Editor): WikilinkTrigger | null {
   if (!editor.isEditable) return null;
 
@@ -66,10 +42,6 @@ export function detectWikilinkTrigger(editor: Editor): WikilinkTrigger | null {
   };
 }
 
-/**
- * Substitui `[[consulta` pelo nó de vínculo, em uma transação só, e deixa o cursor depois dele.
- * O título passa pela mesma validação do contrato (sem URL, `<`/`>` ou quebra de linha).
- */
 export function insertWikilink(
   editor: Editor,
   trigger: WikilinkTrigger,
@@ -92,12 +64,10 @@ export function insertWikilink(
     editor.commands.focus();
     return true;
   } catch {
-    // O documento mudou entre a detecção e a escolha: nada é inserido.
     return false;
   }
 }
 
-/** Opção exibida na lista: uma página encontrada ou o convite a criar a que falta. */
 interface WikilinkOffer {
   readonly id: string;
   readonly kind: 'target' | 'create';
@@ -109,13 +79,10 @@ interface WikilinkOffer {
 export interface WikilinkMenuProps {
   readonly editor: Editor;
   readonly trigger: WikilinkTrigger;
-  /** Busca injetada pela tela (`GET /pages/link-targets`). */
   readonly searchLinkTargets: NoteLinkTargetSearch;
-  /** Fecha sem inserir (Escape, clique fora ou vínculo inserido). */
   readonly onDismiss: () => void;
 }
 
-/** Id estável da opção, usado por `aria-activedescendant`. */
 function optionId(offer: WikilinkOffer): string {
   return `note-wikilink-option-${offer.kind}-${offer.id}`;
 }
@@ -123,7 +90,6 @@ function optionId(offer: WikilinkOffer): string {
 export function WikilinkMenu({ editor, trigger, searchLinkTargets, onDismiss }: WikilinkMenuProps) {
   const translate = useT();
   const term = trigger.query.trim();
-  /** Última consulta concluída; consulta nova (termo diferente) já nasce em carregamento. */
   const [settled, setSettled] = useState<{
     readonly term: string;
     readonly items: readonly PageLinkTarget[];
@@ -135,8 +101,6 @@ export function WikilinkMenu({ editor, trigger, searchLinkTargets, onDismiss }: 
   const boxRef = useRef<HTMLDivElement | null>(null);
   const request = useRef(0);
 
-  // Busca com debounce e cancelamento: a resposta de uma consulta antiga não sobrescreve a nova.
-  // Nada de `setState` síncrono aqui: o estado só muda quando a resposta chega (ou falha).
   useEffect(() => {
     request.current += 1;
     const id = request.current;
@@ -189,8 +153,6 @@ export function WikilinkMenu({ editor, trigger, searchLinkTargets, onDismiss }: 
       : []),
   ];
 
-  // Consulta nova volta a apontar para a primeira opção (ajuste durante o render, como no
-  // menu `/`: evita um efeito só para zerar o índice).
   if (activeState.query !== trigger.query) {
     setActiveState({ query: trigger.query, index: 0 });
   }
@@ -200,7 +162,6 @@ export function WikilinkMenu({ editor, trigger, searchLinkTargets, onDismiss }: 
 
   const choose = useCallback(
     (offer: WikilinkOffer): void => {
-      // Relê o gatilho no momento da escolha: a consulta pode ter avançado desde a pintura.
       const current = detectWikilinkTrigger(editor) ?? trigger;
       if (insertWikilink(editor, current, { target: offer.title, pageId: offer.pageId })) {
         onDismiss();
@@ -219,9 +180,7 @@ export function WikilinkMenu({ editor, trigger, searchLinkTargets, onDismiss }: 
       const rect = view.dom.getBoundingClientRect();
       box.style.setProperty('--note-menu-left', `${Math.max(0, coords.left - rect.left)}px`);
       box.style.setProperty('--note-menu-top', `${Math.max(0, coords.bottom - rect.top + 4)}px`);
-    } catch {
-      // jsdom não mede layout: sem coordenadas, o CSS posiciona o menu no começo do bloco.
-    }
+    } catch {}
   }, [editor, trigger.from]);
 
   useEffect(() => {

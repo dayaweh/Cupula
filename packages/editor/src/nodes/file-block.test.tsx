@@ -9,20 +9,12 @@ import type { NoteExtensionsOptions } from '../extensions.ts';
 import type { PdfPreviewContext } from './file-block.ts';
 import type { NoteFileInfo } from './file-info.ts';
 
-/*
- * Bloco `fileBlock` (D2 e D6): cartão com nome, tamanho e tipo em todos os tipos, mais a prévia
- * de PDF do spike P1 quando o anexo é PDF e o `fileId` é um UUID canônico em minúsculas. A
- * moldura vai SEM `sandbox` (com qualquer `sandbox` o Chrome cai em `chrome-error`), com altura
- * por classe em `editor.css` — nunca `style` inline (CSP `style-src 'self'`).
- */
-
 const editors: Editor[] = [];
 
 function blockId(index: number): string {
   return `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`;
 }
 
-/** UUID do anexo (com letras, para o caso de maiúsculas ser de fato diferente). */
 const FILE_ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
 const PDF_INFO: NoteFileInfo = { name: 'contrato.pdf', mime: 'application/pdf', size: 5_242_880 };
 
@@ -60,7 +52,6 @@ function framesOf(element: HTMLElement): HTMLIFrameElement[] {
   return Array.from(element.querySelectorAll<HTMLIFrameElement>('iframe'));
 }
 
-/** Nenhum elemento do bloco pode carregar `style` inline (CSP `style-src 'self'`). */
 function styledElements(element: HTMLElement): Element[] {
   return Array.from(element.querySelectorAll('[style]'));
 }
@@ -123,7 +114,6 @@ describe('fileBlock (D6): prévia de PDF', () => {
     expect(frame).toHaveAttribute('title', 'Arquivo: contrato.pdf');
     expect(frame).toHaveAttribute('loading', 'lazy');
     expect(frame).toHaveAttribute('referrerpolicy', 'no-referrer');
-    // Spike P1: qualquer `sandbox` faz o visualizador do Chrome virar `chrome-error`.
     expect(frame.hasAttribute('sandbox')).toBe(false);
     expect(styledElements(element)).toHaveLength(0);
 

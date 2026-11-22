@@ -36,8 +36,6 @@ describe('deriveSubkey', () => {
     ['files', 'cupula/files/v1'],
     ['backup', 'cupula/backup/v1'],
   ] as const)('segue o HKDF-SHA256 com o info do contrato: %s', (purpose, info) => {
-    // HKDF refeito à mão (RFC 5869, sal vazio, um bloco). Trava o formato: mudar sal,
-    // info ou tamanho tornaria ilegíveis os dados já gravados.
     const prk = createHmac('sha256', Buffer.alloc(32)).update(masterKey).digest();
     const expected = createHmac('sha256', prk)
       .update(Buffer.concat([Buffer.from(info, 'utf8'), Buffer.from([1])]))
@@ -76,7 +74,6 @@ describe('encryptBlob e decryptBlob', () => {
 
   it('falha se qualquer byte for adulterado', () => {
     const blob = encryptBlob(key, plaintext, AAD);
-    // Um byte em cada região: versão, iv, tag e ciphertext.
     for (const index of [0, 1, 13, 29, blob.length - 1]) {
       const tampered = Buffer.from(blob);
       tampered[index] = (tampered[index] ?? 0) ^ 0x01;

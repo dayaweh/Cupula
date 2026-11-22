@@ -4841,8 +4841,16 @@ export const ptBR = {
       showLess: 'Mostrar menos',
       openTask: 'Abrir {title}',
       openEvent: 'Abrir {title}',
-      counters:
-        '{interactions} interações · {mentions} menções · {notes} notas · {events} eventos · {tasks} tarefas',
+      counters: '{interactions} · {mentions} · {notes} · {events} · {tasks}',
+      countInteractions: {
+        zero: '{count} interações',
+        one: '{count} interação',
+        other: '{count} interações',
+      },
+      countMentions: { zero: '{count} menções', one: '{count} menção', other: '{count} menções' },
+      countNotes: { zero: '{count} notas', one: '{count} nota', other: '{count} notas' },
+      countEvents: { zero: '{count} eventos', one: '{count} evento', other: '{count} eventos' },
+      countTasks: { zero: '{count} tarefas', one: '{count} tarefa', other: '{count} tarefas' },
       closed: 'Concluída',
     },
     notes: {

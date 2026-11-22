@@ -65,11 +65,6 @@ function scoreItem(item: CommandPaletteItem, search: string): number {
   return fuzzy < MIN_FUZZY_SCORE ? 0 : fuzzy * 0.8;
 }
 
-/**
- * Filtra e ordena aqui, e não no cmdk: a ordenação de grupos do cmdk 1.1 procura cada grupo
- * por um id interno que não bate com o atributo do elemento, então os grupos nunca trocavam
- * de lugar e "sair" escolhia "Tema: seguir o sistema" (grupo de cima) antes de "Sair".
- */
 function rankGroups(groups: readonly CommandPaletteGroup[], search: string): CommandPaletteGroup[] {
   if (normalize(search).length === 0) return [...groups];
   return groups
@@ -85,11 +80,6 @@ function rankGroups(groups: readonly CommandPaletteGroup[], search: string): Com
     .map(({ group, scored }) => ({ ...group, items: scored.map((entry) => entry.item) }));
 }
 
-/**
- * Paleta de comandos. Abre e fecha com Ctrl+K (ou Cmd+K), navega por setas,
- * Enter escolhe, Esc fecha. Sem `Command.Dialog` do cmdk: ele monta o
- * Overlay do Radix, que injeta <style> (ver overlays.tsx).
- */
 export function CommandPalette({
   open,
   onOpenChange,
@@ -117,8 +107,6 @@ export function CommandPalette({
     };
   }, [open, onOpenChange]);
 
-  // Sem gatilho fixo (abre por atalho), o Radix não sabe para onde devolver o
-  // foco: guardamos quem tinha o foco ao abrir e devolvemos ao fechar.
   const returnFocus = useRef<Element | null>(null);
 
   const [ownQuery, setOwnQuery] = useState('');

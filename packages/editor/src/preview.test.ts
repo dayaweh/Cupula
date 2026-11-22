@@ -3,11 +3,6 @@ import { describe, expect, it } from 'vitest';
 
 import { NOTE_PREVIEW_MAX_LENGTH, countWords, excerptFromText, notePreview } from './preview.ts';
 
-/*
- * Leitura da nota (contrato da fase 1, seção 9.4/D5): contagem de palavras e trecho inicial a
- * partir de `docToPlainText`. Sem DOM: é a mesma leitura que o resumo/cartão usa.
- */
-
 function blockId(index: number): string {
   return `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`;
 }

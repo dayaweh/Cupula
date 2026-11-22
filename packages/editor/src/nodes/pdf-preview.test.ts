@@ -5,12 +5,6 @@ import type { PdfPreviewContext } from './file-block.ts';
 import type { NoteFileInfo } from './file-info.ts';
 import { createPdfPreview, isPreviewablePdfFileId } from './pdf-preview.ts';
 
-/*
- * Renderizador padrão da prévia de PDF (D6, spike P1). A moldura aponta para
- * `GET /api/v1/files/:id`, NÃO leva `sandbox` (o visualizador nativo do Chrome não abre sob
- * sandbox) e não usa `style` inline: a altura fica em `editor.css`.
- */
-
 const FILE_ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
 const PDF_INFO: NoteFileInfo = { name: 'contrato.pdf', mime: 'application/pdf', size: 5_242_880 };
 
@@ -34,7 +28,6 @@ describe('prévia de PDF (D6)', () => {
     expect(frame.getAttribute('title')).toBe('Arquivo: contrato.pdf');
     expect(frame.getAttribute('loading')).toBe('lazy');
     expect(frame.getAttribute('referrerpolicy')).toBe('no-referrer');
-    // Spike P1: qualquer `sandbox`, até `allow-scripts`, vira `chrome-error` no Chrome 157.
     expect(frame.getAttribute('sandbox')).toBeNull();
   });
 

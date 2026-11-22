@@ -10,23 +10,6 @@ import { LinkDialog } from './link-dialog.tsx';
 import { EDITOR_SHORTCUTS } from './shortcuts.ts';
 import type { ShortcutEventLike } from './shortcuts.ts';
 
-/**
- * Barra de formatação do editor (contrato da fase 1, seções 7.5, 7.6 e 9.4/D5).
- *
- * - `role="toolbar"` com **roving tabindex**: o Tab entra uma vez e as setas ←/→ (Home/End)
- *   percorrem os botões, como o padrão ARIA de toolbar pede.
- * - Cada marca é um `aria-pressed` de verdade: o estado vem do editor (`isActive`), não de uma
- *   cópia local que poderia divergir do documento.
- * - `Mod+K` abre o diálogo de link (seção 7.5) tanto com o foco no texto quanto na barra; o
- *   atalho é publicado em `TOOLBAR_SHORTCUTS` para a tela de atalhos (`Ctrl/Cmd+/`).
- * - No celular (seção 7.6) a barra fica fixa no topo, com os comandos essenciais visíveis e o
- *   menu "⋯" com a transformação de bloco; o CSS garante alvo de 44 px e rolagem horizontal.
- * - `readOnly` devolve `null`: prévia e lixeira não ganham barra.
- *
- * Nada aqui importa de `packages/ui`: o pacote do editor não depende da biblioteca visual, então
- * os botões são `<button>` nativos com tokens do design system em `editor.css` (zero cor fixa).
- */
-
 export type ToolbarMarkId = 'bold' | 'italic' | 'underline' | 'strike' | 'code' | 'highlight';
 
 export type ToolbarItemId = ToolbarMarkId | 'link';
@@ -34,18 +17,12 @@ export type ToolbarItemId = ToolbarMarkId | 'link';
 export interface ToolbarItemDefinition {
   readonly id: ToolbarItemId;
   readonly labelKey: MessageKey;
-  /** Teclas do TipTap, em notação `Mod+B`, para `aria-keyshortcuts` e documentação. */
   readonly keys: string;
-  /** Glifo visível (o nome acessível vem de `labelKey`). */
   readonly glyph: string;
   readonly run: (editor: Editor) => void;
   readonly isActive: (editor: Editor) => boolean;
 }
 
-/**
- * Marcas da barra, na ordem do contrato 7.5: negrito, itálico, sublinhado, riscado, código,
- * realce e link. Cada `run` encadeia `focus()` para a digitação continuar de onde parou.
- */
 export const TOOLBAR_ITEMS: readonly ToolbarItemDefinition[] = Object.freeze([
   {
     id: 'bold',
@@ -112,17 +89,13 @@ export const TOOLBAR_ITEMS: readonly ToolbarItemDefinition[] = Object.freeze([
     labelKey: 'editor.toolbar.link',
     keys: 'Mod+K',
     glyph: '',
-    run: () => {
-      // Quem abre o diálogo é o componente: a marca só entra depois da validação.
-    },
+    run: () => {},
     isActive: (editor) => editor.isActive('link'),
   },
 ]);
 
-/** Atalho que abre o diálogo de link (documentado na lista publicada). */
 export const LINK_SHORTCUT = 'Mod+K';
 
-/** Forma ARIA de um atalho: `Mod+B` vira `Control+B Meta+B` (Windows e macOS). */
 export function ariaKeyShortcuts(keys: string): string {
   const tokens = keys.split('+');
   const withMod = tokens.includes('Mod');
@@ -138,11 +111,6 @@ export interface ToolbarShortcut {
   readonly labelKey: MessageKey;
 }
 
-/**
- * Atalhos publicados da barra de formatação. É a lista que a tela de atalhos (`Ctrl/Cmd+/`)
- * mostra; `a11y.test.tsx` confere que toda chave tem texto em pt-BR. O `Mod` significa `Ctrl`
- * no Windows/Linux e `Cmd` no macOS.
- */
 export const TOOLBAR_SHORTCUTS: readonly ToolbarShortcut[] = Object.freeze([
   { keys: 'Mod+B', labelKey: 'editor.toolbar.bold' },
   { keys: 'Mod+I', labelKey: 'editor.toolbar.italic' },
@@ -158,17 +126,12 @@ export const TOOLBAR_SHORTCUTS: readonly ToolbarShortcut[] = Object.freeze([
 
 const TOOLBAR_SHORTCUT_KEYS = new Set(TOOLBAR_SHORTCUTS.map((shortcut) => shortcut.keys));
 
-/**
- * Lista completa para o painel de atalhos (`Ctrl/Cmd+/`): a barra de formatação primeiro e, em
- * seguida, os atalhos do editor que ainda não apareceram (`/`, menu do bloco, Tab, desfazer…).
- * A chave repetida (`Mod+B`, `Mod+I`, `Mod+U`) fica com o rótulo da barra, sem duplicar linha.
- */
 export const ALL_EDITOR_SHORTCUTS: readonly ToolbarShortcut[] = Object.freeze([
   ...TOOLBAR_SHORTCUTS,
   ...EDITOR_SHORTCUTS.filter((shortcut) => !TOOLBAR_SHORTCUT_KEYS.has(shortcut.keys)),
 ]);
 
-/** `Mod+K` sem `Alt`/`Shift`: no Windows, `AltGr` chega como `Ctrl+Alt` e não deve abrir link. */
+/** `AltGr` chega como `Ctrl+Alt` no Windows e não deve abrir o link. */
 export function isLinkShortcut(event: ShortcutEventLike): boolean {
   const modifier = event.ctrlKey || event.metaKey;
   return modifier && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k';
@@ -183,7 +146,6 @@ export interface ToolbarBlockDefinition {
   readonly isActive: (editor: Editor) => boolean;
 }
 
-/** Menu "⋯" do celular (7.6) e transformação de bloco por teclado. */
 export const TOOLBAR_BLOCK_ITEMS: readonly ToolbarBlockDefinition[] = Object.freeze([
   {
     id: 'paragraph',
@@ -219,10 +181,8 @@ export const TOOLBAR_BLOCK_ITEMS: readonly ToolbarBlockDefinition[] = Object.fre
   },
 ]);
 
-/** Identificador do menu "⋯" e prefixo dos itens (`aria-controls`/`id`). */
 export const NOTE_TOOLBAR_MENU_ID = 'note-toolbar-menu';
 
-/** Href da marca de link sob a seleção, sem depender do `any` de `getAttributes`. */
 function linkHrefAtSelection(editor: Editor): string | null {
   const { state } = editor;
   const { selection } = state;
@@ -255,7 +215,6 @@ function linkHrefAtSelection(editor: Editor): string | null {
 
 export interface EditorToolbarProps {
   readonly editor: Editor;
-  /** Nota somente leitura (prévia, versão antiga, lixeira): sem barra. */
   readonly readOnly?: boolean | undefined;
 }
 
@@ -336,7 +295,6 @@ export function EditorToolbar({ editor, readOnly = false }: EditorToolbarProps) 
     [editor, openLink],
   );
 
-  // `Mod+K` com o foco no texto: captura antes do ProseMirror, que não trata o atalho.
   useEffect(() => {
     if (readOnly) return;
 
@@ -354,7 +312,6 @@ export function EditorToolbar({ editor, readOnly = false }: EditorToolbarProps) 
     };
   }, [editor, openLink, readOnly]);
 
-  // Abrir o menu "⋯" leva o foco ao primeiro item; fechar devolve ao gatilho.
   useEffect(() => {
     if (!menuOpen) return;
     menuItemRefs.current[0]?.focus();
@@ -436,7 +393,6 @@ export function EditorToolbar({ editor, readOnly = false }: EditorToolbarProps) 
         closeMenu(true);
         return;
       case 'Tab':
-        // Menu é um controle transitório: o Tab fecha e volta ao gatilho, sem prender o foco.
         closeMenu(true);
         return;
       default:

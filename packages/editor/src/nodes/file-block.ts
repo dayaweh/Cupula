@@ -10,33 +10,18 @@ import { createNoteNodeLiveOptions } from './live-options.ts';
 import type { NoteNodeLiveOptions } from './live-options.ts';
 import { createPdfPreview, isPreviewablePdfFileId } from './pdf-preview.ts';
 
-/**
- * Bloco `fileBlock` (contrato da fase 1, seções 2.10, 6.1 e 6.3).
- *
- * O bloco guarda `blockId`, `fileId` e `caption`; nome, tamanho e tipo vêm do resolvedor de
- * arquivos (API de arquivos, injetada pela tela). O cartão com nome, tamanho e link é o caminho
- * de todos os anexos e continua abaixo da prévia.
- *
- * PDF: o padrão é a prévia de `pdf-preview.ts` (spike P1) — moldura sem `sandbox`, `src` na
- * rota do anexo e `fileId` conferido como UUID antes da URL. Fora de PDF, ou com `fileId` fora
- * do formato, só o cartão. Quem chama ainda troca ou desliga a prévia por `renderPdfPreview`
- * (devolver `null` mantém o cartão).
- */
-
 export interface PdfPreviewContext {
   readonly fileId: string;
   readonly info: NoteFileInfo;
   readonly document: Document;
 }
 
-/** Monta a prévia de PDF; devolver `null` mantém o cartão. */
 export type PdfPreviewRenderer = (context: PdfPreviewContext) => HTMLElement | null;
 
 export interface FileBlockOptions {
   readonly HTMLAttributes: Record<string, string>;
   readonly resolveFile?: NoteFileResolver | undefined;
   readonly renderPdfPreview?: PdfPreviewRenderer | undefined;
-  /** Suporte estável das opções que mudam sem recriar o editor (metadados que chegam depois). */
   readonly liveOptions?: NoteNodeLiveOptions | undefined;
 }
 
@@ -72,8 +57,6 @@ function paintFileBlock(dom: HTMLElement, node: ProseMirrorNode, options: FilePa
       ? renderPreview({ fileId, info, document: doc })
       : null;
 
-  // A prévia vem primeiro; o cartão fica logo abaixo como alternativa acessível (nome,
-  // tamanho e link para o anexo). Sem prévia, o cartão é o bloco inteiro.
   if (preview === null) dom.append(card);
   else dom.append(preview, card);
 }
@@ -150,7 +133,6 @@ export const FileBlock = Node.create<FileBlockOptions>({
 
       const paint = (updated: ProseMirrorNode): void => {
         current = updated;
-        // Lê os valores na pintura, não na criação: o `resolveFile` pode ter chegado depois.
         const values = live.values();
         paintFileBlock(dom, current, {
           resolveFile: values.resolveFile,
@@ -160,8 +142,6 @@ export const FileBlock = Node.create<FileBlockOptions>({
 
       paint(node);
 
-      // Repinta quando a tela avisa que os metadados mudaram; o documento e o cursor ficam
-      // intocados (só o DOM do bloco é refeito).
       const unsubscribe = live.subscribe(() => {
         paint(current);
       });

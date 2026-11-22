@@ -13,11 +13,6 @@ import {
   withPositions,
 } from './database-fields.ts';
 
-/*
- * Regras puras do bloco de banco de dados (contrato 2.3, 3.1 e 4.5): chave de campo, conversão
- * para o `PUT /fields`, valor por tipo, ordenação e agrupamento do quadro.
- */
-
 const NOW = 1_700_000_000_000;
 
 function field(

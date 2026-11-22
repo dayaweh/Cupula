@@ -17,13 +17,6 @@ import {
 } from './slash-menu.tsx';
 import type { SlashCommandId, SlashTrigger } from './slash-menu.tsx';
 
-/*
- * Menu `/` do editor (contrato da fase 1, seções 7.3, 7.5 e 9.4/D3).
- *
- * Cobre filtro em português sem acento, abertura no bloco vazio (e só nele), inserção de bloco,
- * teclado com o foco no editor, `aria-activedescendant` e o placeholder vindo do i18n.
- */
-
 function emptyRectList(): DOMRectList {
   return { length: 0, item: () => null, [Symbol.iterator]: () => [][Symbol.iterator]() };
 }
@@ -195,7 +188,6 @@ describe('menu / (D3)', () => {
     await user.type(textbox, '/');
     await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{Enter}');
 
-    // Quarta opção da lista: lista com marcadores (imagem e arquivo abrem seletor).
     expect(blockTypes(lastSaved(onSave))).toContain('bulletList');
     expect(document.activeElement).toBe(textbox);
   });
@@ -212,7 +204,6 @@ describe('menu / (D3)', () => {
     expect(screen.queryByRole('listbox')).toBeNull();
     expect(document.activeElement).toBe(textbox);
 
-    // Enquanto a barra continua no bloco, o menu não reabre sozinho.
     await user.type(textbox, 'tab');
     expect(screen.queryByRole('listbox')).toBeNull();
   });
@@ -310,7 +301,6 @@ function mountEmptyEditor(): Editor {
   return editor;
 }
 
-/** Gatilho no começo do parágrafo vazio (a barra já foi apagada). */
 const TRIGGER: SlashTrigger = { from: 1, to: 1, query: '' };
 
 describe('inserção e conversão de blocos pelo menu (D3)', () => {

@@ -94,7 +94,6 @@ describe('S4 — fuso IANA de 6.2', () => {
   });
 
   it('aceita nomes IANA válidos que o Node não lista em supportedValuesOf', () => {
-    // O Node só lista os canônicos do ICU; os nomes de Firefox, Safari e Google o `Intl` resolve.
     for (const zone of [
       'Asia/Kolkata',
       'Europe/Kyiv',

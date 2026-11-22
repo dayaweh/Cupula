@@ -9,15 +9,6 @@ import type * as ExtensionsModule from './extensions.ts';
 import type { NoteExtensionsOptions } from './extensions.ts';
 import { NoteEditor } from './note-editor.tsx';
 
-/*
- * Falha ao carregar uma nota (QA-1-01).
- *
- * O erro do `appendTransaction` do Toggle derrubava o editor **e** deixava o autosave gravar um
- * documento vazio por cima do conteúdo salvo. Este arquivo força a falha na carga (extensão
- * extra que lança no primeiro `docChanged` de um documento com Toggle) e exige o contrato novo:
- * estado de erro visível, erro exposto por `onError` e nenhum `onSave`.
- */
-
 vi.mock('./extensions.ts', async () => {
   const actual = await vi.importActual<typeof ExtensionsModule>('./extensions.ts');
   const { Extension } = await import('@tiptap/core');
@@ -30,8 +21,6 @@ vi.mock('./extensions.ts', async () => {
         new Plugin({
           appendTransaction: (transactions, _oldState, newState) => {
             if (!transactions.some((transaction) => transaction.docChanged)) return null;
-            // Reproduz o defeito do QA-1-01: só o documento com Toggle derruba a carga. A
-            // transação assíncrona que cria os `blockId` do documento vazio segue normal.
             const hasDetails = (): boolean => {
               let found = false;
               newState.doc.descendants((node) => {
@@ -125,7 +114,6 @@ describe('NoteEditor: documento que não carrega (QA-1-01)', () => {
     expect(onError).toHaveBeenCalledOnce();
     expect(onError.mock.calls[0]?.[0]).toBeInstanceOf(Error);
 
-    // O erro não vira gravação: nada de documento vazio no servidor.
     await waitFor(() => {
       expect(screen.queryByRole('textbox')).toBeNull();
     });

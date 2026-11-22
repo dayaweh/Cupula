@@ -16,15 +16,6 @@ import {
 import { createNoteExtensions } from './extensions.ts';
 import { NoteEditor } from './note-editor.tsx';
 
-/*
- * Alça e menu do bloco (contrato da fase 1, seções 7.2, 7.5 e 9.4/D3).
- *
- * O arrasto de DOM real ("arrastar e soltar no lugar certo") não é simulável no jsdom sem
- * reimplementar o DnD; o que dá para testar — e é o que este arquivo faz — é a transação que move,
- * duplica, apaga e transforma o bloco, mais o caminho de teclado do menu. O arrasto de verdade
- * fica para a verificação no navegador (ver relatório).
- */
-
 function blockId(index: number): string {
   return `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`;
 }
@@ -66,7 +57,6 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-/** Texto de cada bloco de topo. */
 function texts(editor: Editor): readonly string[] {
   const out: string[] = [];
   editor.state.doc.forEach((node) => {
@@ -75,7 +65,6 @@ function texts(editor: Editor): readonly string[] {
   return out;
 }
 
-/** Posição do início do bloco de topo `index`. */
 function blockPos(editor: Editor, index: number): number {
   let pos = 0;
   for (let child = 0; child < index; child += 1) pos += editor.state.doc.child(child).nodeSize;
@@ -291,7 +280,6 @@ describe('menu do bloco pelo teclado (D3)', () => {
 
     await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{Enter}');
 
-    // "Título 3": o primeiro parágrafo vira título de nível 3.
     expect(screen.queryByRole('menu')).toBeNull();
 
     const saved = onSave.mock.calls.at(-1)?.[0];

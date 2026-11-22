@@ -120,7 +120,6 @@ export const noteDbFields = sqliteTable(
       .on(t.userId, t.pageId, t.blockId, t.position)
       .where(notDeletedSql),
     enumCheck('note_db_fields_field_type_ck', 'field_type', NOTE_DB_FIELD_TYPES),
-    // Chave da coluna: `^[a-z][a-z0-9_]{0,39}$` (GLOB não tem quantificador).
     check(
       'note_db_fields_key_ck',
       sql`"key" glob '[a-z]*' and length("key") <= 40 and "key" not glob '*[^a-z0-9_]*'`,

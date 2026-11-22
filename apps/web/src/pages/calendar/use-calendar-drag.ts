@@ -92,8 +92,6 @@ function matchesQuery(query: string, fallback: boolean): boolean {
 function useFinePointer(): boolean {
   const [fine, setFine] = useState(() => matchesQuery(FINE_POINTER_QUERY, true));
   useEffect(() => {
-    // Ambiente sem `matchMedia` (jsdom, renderização no servidor): fica o ponteiro fino,
-    // que é o caminho com gesto — o celular de verdade sempre tem `matchMedia`.
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
     const query = window.matchMedia(FINE_POINTER_QUERY);
     const update = () => {

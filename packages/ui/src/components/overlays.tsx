@@ -13,11 +13,8 @@ import { ScrollLock } from '../lib/scroll-lock.tsx';
 import { IconButton } from './button.tsx';
 
 /*
- * Diálogos sem `Overlay` do Radix: é ele que monta o react-remove-scroll, que
- * injeta um <style> em tempo de execução (proibido pela CSP do app). Aqui o
- * próprio Content ocupa a tela, desenha o véu e monta o <ScrollLock>, que trava
- * a rolagem pelo estilo do elemento. Foco preso, Esc e aria-hidden do
- * resto da página continuam por conta do Radix.
+ * Sem `Overlay` do Radix: ele monta o react-remove-scroll, que injeta um <style> em tempo de
+ * execução, proibido pela CSP. O Content ocupa a tela e o <ScrollLock> trava a rolagem.
  */
 
 const layer =
@@ -256,7 +253,6 @@ export function PopoverContent({ size, className, sideOffset, ...props }: Popove
   );
 }
 
-/** Não modal de propósito: o modo modal do Radix monta o react-remove-scroll. */
 export function DropdownMenu(props: ComponentProps<typeof MenuPrimitive.Root>) {
   return <MenuPrimitive.Root modal={false} {...props} />;
 }

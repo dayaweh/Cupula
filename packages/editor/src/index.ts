@@ -1,34 +1,3 @@
-/**
- * `@cupula/editor` — editor de notas da fase 1 e interface de IP2.
- *
- * ## `<NoteEditor />` (IP2, libera E3)
- *
- * O componente é controlado pela tela: o documento vem de `page_contents` e cada edição válida
- * sai por `onSave`, que a tela entrega ao autosave (seção 7.4). O editor **não** guarda cópia
- * própria do documento nem decide quando salvar.
- *
- * | Prop                 | Obrigatória | O que faz                                                                     |
- * | -------------------- | ----------- | ----------------------------------------------------------------------------- |
- * | `doc`                | sim         | Documento validado pelo contrato (`EditorDoc`), última versão do servidor.     |
- * | `revision`           | sim         | Revisão de `page_contents` a que `doc` corresponde (conflito entre abas).      |
- * | `onSave`             | sim         | Recebe cada documento que passou em `editorDocSchema`; descarte é silencioso.  |
- * | `onUpload`           | sim         | Aviso dos arquivos aceitos antes de subirem (limites de 2.10 conferidos).     |
- * | `readOnly`           | não         | Monta sem edição, sem barra e sem menu `/` (prévia, versão antiga, lixeira).   |
- * | `labelledBy`         | não         | `id` do `h1` do título da nota, para `aria-labelledby` (seção 7.5).            |
- * | `describedBy`        | não         | `id` do `SaveStatus`, para `aria-describedby` (seção 7.5).                     |
- * | `onCreateFromWikilink` | não       | Cria a nota de um `[[título]]` sem `pageId` (seção 2.5).                      |
- * | `onOpenPage`         | não         | Abre a nota de um `[[título]]` com `pageId` sem recarregar a tela.             |
- * | `resolveFile`        | não         | Metadados do anexo por `fileId` (nome/MIME/tamanho) para imagem e arquivo.    |
- * | `searchLinkTargets`  | não         | Busca de páginas do autocomplete do `[[ ]]` (seção 5.1).                     |
- * | `renderPdfPreview`   | não         | Prévia de PDF; padrão `createPdfPreview`. Devolver `null` deixa só o cartão.  |
- * | `onPickImage`        | não         | Seletor de arquivo do comando "Imagem"; sem ele o editor cria um `input`.      |
- * | `onError`            | não         | Falha ao criar/carregar a nota; a tela mostra o erro e nada é gravado.        |
- * | `databaseApi`        | não         | Campos e linhas do bloco "Banco de dados" (2.3/5.3), ligados à página.          |
- *
- * Os componentes de apoio (`EditorToolbar`, `SaveStatus`, `LinkDialog`) e as leituras de
- * `preview.ts` são exportados para E3 compor a tela sem reimplementar estado de salvamento,
- * diálogo de link ou contagem de palavras.
- */
 export { NoteEditor } from './note-editor.tsx';
 export type { NoteEditorProps } from './note-editor.tsx';
 export type { NoteExtensionsOptions } from './extensions.ts';

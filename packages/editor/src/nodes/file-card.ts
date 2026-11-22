@@ -3,30 +3,18 @@ import { formatBytes, t } from '@cupula/i18n';
 import { fileContentUrl } from './file-info.ts';
 import type { NoteFileInfo } from './file-info.ts';
 
-/**
- * Cartão de arquivo compartilhado pelos blocos `imageBlock` e `fileBlock` (seções 2.10 e 6.3).
- *
- * O cartão é o caminho seguro para tudo o que não pode virar mídia embutida: SVG, PDF (enquanto a
- * prévia não é decidida pelo spike P1) e imagem sem metadados. Tudo é montado com `textContent`
- * — nome de arquivo e legenda nunca viram HTML (S5/S11).
- */
-
 export interface FileCardOptions {
   readonly fileId: string;
   readonly info: NoteFileInfo | null;
-  /** Texto digitado pelo usuário (legenda); pode faltar. */
   readonly caption: string | null;
-  /** Aviso extra, como "SVG fica como download por segurança". */
   readonly note?: string | null;
 }
 
-/** Nome exibido: o do anexo, a legenda ou um rótulo neutro. */
 function cardName(info: NoteFileInfo | null, caption: string | null): string {
   const candidate = info?.name ?? caption ?? '';
   return candidate.trim().length > 0 ? candidate : t('editor.file.unnamed');
 }
 
-/** Cartão de arquivo como elemento de DOM, pronto para o node view. */
 export function createFileCard(document: Document, options: FileCardOptions): HTMLElement {
   const card = document.createElement('div');
   card.className = 'note-file';
@@ -48,8 +36,7 @@ export function createFileCard(document: Document, options: FileCardOptions): HT
   link.href = fileContentUrl(options.fileId);
   link.setAttribute('download', '');
   link.setAttribute('rel', 'noopener');
-  // `<bdi>` isola o nome do resto da linha: uma marca de direção (U+202E) vinda do
-  // servidor não inverte a ordem visual do trecho seguinte (SEG-1-04).
+  // `<bdi>` isola o nome: uma marca de direção (U+202E) não inverte o trecho seguinte.
   const isolated = document.createElement('bdi');
   isolated.textContent = name;
   link.append(isolated);

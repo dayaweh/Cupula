@@ -17,11 +17,7 @@ export type CalendarAccountStatus = (typeof CALENDAR_ACCOUNT_STATUSES)[number];
 export const CALENDAR_SYNC_RESULTS = ['ok', 'partial', 'error'] as const;
 export type CalendarSyncResult = (typeof CALENDAR_SYNC_RESULTS)[number];
 
-/**
- * `accessRole` do `calendarList` do Google, copiado como vem. Só `owner` pode ser
- * selecionado (2.1). Não passa por `enumCheck` porque dois valores têm maiúsculas e o
- * helper exige `snake_case` minúsculo; o `CHECK` é montado com a mesma lista constante.
- */
+/** O `accessRole` do Google vem com maiúsculas e o `enumCheck` exige minúsculas; o `CHECK` usa a lista constante. */
 export const CALENDAR_ACCESS_ROLES = [
   'owner',
   'writer',
@@ -60,7 +56,6 @@ export const calendarAccounts = sqliteTable(
   {
     ...baseColumns(),
     provider: text('provider', { enum: CALENDAR_ACCOUNT_PROVIDERS }).notNull().default('google'),
-    // O `id` do calendário `primary`, que é o e-mail da conta; nulo até conectar.
     accountEmail: text('account_email'),
     status: text('status', { enum: CALENDAR_ACCOUNT_STATUSES }).notNull().default('disconnected'),
     refreshTokenCipher: text('refresh_token_cipher'),
@@ -93,7 +88,6 @@ export const calendarAccountCalendars = sqliteTable(
     accountId: text('account_id')
       .notNull()
       .references(() => calendarAccounts.id),
-    // Id real do `calendarList` (o e-mail da conta no lugar de `primary`).
     googleCalendarId: text('google_calendar_id').notNull(),
     localCalendarId: text('local_calendar_id').references(() => calendars.id),
     summary: text('summary').notNull(),
@@ -141,12 +135,6 @@ export const calendarOauthStates = sqliteTable(
   ],
 );
 
-/**
- * Fila de saída do motor (2.5): a linha diz "este evento, no seu estado atual, precisa
- * ir". A linha aponta para a tabela local mesmo quando o evento já foi excluído
- * logicamente (tombstone). `next_attempt_at` não tem padrão no banco porque `DEFAULT`
- * não pode referenciar outra coluna; o serviço grava `created_at` na inserção.
- */
 export const calendarOutbox = sqliteTable(
   'calendar_outbox',
   {

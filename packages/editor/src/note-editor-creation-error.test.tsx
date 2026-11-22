@@ -7,13 +7,6 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type * as ExtensionsModule from './extensions.ts';
 import { NoteEditor } from './note-editor.tsx';
 
-/*
- * Falha na criação do editor (QA-1-01).
- *
- * Se uma extensão lança durante o render, a nota mostra o estado de erro em vez de derrubar a
- * tela inteira, o erro chega à tela por `onError` e nenhum `onSave` acontece.
- */
-
 vi.mock('./extensions.ts', async () => {
   const actual = await vi.importActual<typeof ExtensionsModule>('./extensions.ts');
 
@@ -51,7 +44,6 @@ describe('NoteEditor: falha na criação (QA-1-01)', () => {
   it('cai no estado de erro, avisa a tela e não salva', () => {
     const onSave = vi.fn<(doc: EditorDoc) => void>();
     const onError = vi.fn<(error: Error) => void>();
-    // O React registra o erro do limite no console; o teste não precisa do ruído.
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
     try {

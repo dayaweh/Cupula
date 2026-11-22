@@ -8,24 +8,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { NoteEditor, keyboardOpened } from './note-editor.tsx';
 import { createEmptyNoteDoc } from './extensions.ts';
 
-/*
- * Montagem do editor (contrato da fase 1, seções 6.5, 7.5 e 9.4/D1).
- *
- * Cobre o que a tarefa pede: documento vazio válido, documento de exemplo, saída sempre dentro
- * de `editorDocSchema`, `role="textbox"`/`aria-multiline`/`aria-labelledby` e nenhum `<style>`
- * injetado (a CSP fica em `style-src 'self'`, decisão 6.5).
- */
-
-/** UUID fixo e válido (o teste não depende de aleatoriedade). */
 function blockId(index: number): string {
   return `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`;
 }
 
-/*
- * O jsdom não mede layout: `Range`/`Element` não têm `getClientRects` nem
- * `getBoundingClientRect`, e o ProseMirror chama os dois para rolar até a seleção. Sem os
- * stubs abaixo toda digitação vira exceção não tratada dentro do observador de DOM.
- */
 function emptyRectList(): DOMRectList {
   return { length: 0, item: () => null, [Symbol.iterator]: () => [][Symbol.iterator]() };
 }
@@ -160,9 +146,7 @@ describe('NoteEditor (D1)', () => {
 
     expect(docToPlainText(SAMPLE_DOC)).toContain('Reunião de sexta');
     expect(screen.getByRole('textbox').textContent).toContain('Reunião de sexta');
-    // A tabela vira tabela de verdade, não div estilizada (seção 7.5).
     expect(document.querySelector('table th')?.textContent).toBe('assunto');
-    // O TipTap embrulha em `.tableWrapper`, que rola dentro do bloco no celular (7.6).
     expect(document.querySelector('.tableWrapper table th')?.textContent).toBe('assunto');
   });
 
@@ -178,7 +162,6 @@ describe('NoteEditor (D1)', () => {
 
     await user.click(screen.getByRole('textbox'));
     await user.type(screen.getByRole('textbox'), ' complemento');
-    // Enter divide o parágrafo: o `blockId` novo não pode repetir o do original (seção 6.1).
     await user.keyboard('{Enter}segundo parágrafo');
 
     expect(onSave).toHaveBeenCalled();
@@ -229,8 +212,6 @@ describe('NoteEditor (D1)', () => {
   });
 
   it('abre documento salvo com Toggle depois de um título (QA-1-01)', () => {
-    // O caso que derrubava a nota: documento salvo com `details` depois de outro bloco. O
-    // carregamento não pode lançar, não pode virar estado de erro e não pode salvar nada.
     const document: EditorDoc = {
       type: 'doc',
       attrs: { version: 1 },

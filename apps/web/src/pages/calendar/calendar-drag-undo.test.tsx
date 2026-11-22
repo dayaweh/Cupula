@@ -9,14 +9,6 @@ import { FakeApi } from '../../test/fake-api.ts';
 import { CalendarPage, type CalendarViewProps } from './calendar-shell.tsx';
 import type { MoveResult } from './use-calendar-drag.ts';
 
-/**
- * Desfazer o arrasto pela casca (QA-2-15). A visão de semana é substituída por uma sonda
- * que chama o `onMove` da casca e depois o `undo` que ela devolveu — é o mesmo caminho do
- * botão "Desfazer" do aviso da grade, sem depender do gesto do FullCalendar (que o jsdom
- * não consegue arrastar). O que este teste protege: o desfazer é o do histórico, não uma
- * segunda escrita que deixaria a exceção idêntica à série.
- */
-
 const HOUR = 60 * 60 * 1_000;
 const DAY = '2026-11-13';
 

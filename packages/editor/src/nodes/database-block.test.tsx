@@ -16,13 +16,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { NoteDatabaseApi } from './live-options.ts';
 import { NoteEditor } from '../note-editor.tsx';
 
-/*
- * Bloco "Banco de dados" (D8/QA-1-05): a configuração mora no documento; campos e linhas vêm da
- * API injetada pela tela. Os testes montam o `NoteEditor` de verdade com uma API de mentira e
- * cobrem o aceite: campo título desde a criação, os 7 tipos de campo, as 4 visões, quadro
- * agrupado, ordenação, estados de carga/erro/vazio e edição de célula que não regrava o documento.
- */
-
 const NOW = 1_700_000_000_000;
 const PAGE_ID = '00000000-0000-4000-8000-0000000000aa';
 
@@ -87,7 +80,6 @@ interface FakeDatabase {
   };
 }
 
-/** Banco de mentira com as mesmas trocas do serviço: `PUT` substitui a lista de campos. */
 function fakeDatabase(
   initial: {
     readonly fields?: readonly NoteDbField[];
@@ -107,7 +99,6 @@ function fakeDatabase(
     if (store.fail === kind) throw new Error(`falha de ${kind}`);
   };
 
-  /** Resposta assíncrona como a API de verdade (erro vira rejeição, não throw síncrono). */
   function reply<T>(work: () => T): Promise<T> {
     return Promise.resolve().then(work);
   }
@@ -234,7 +225,6 @@ function renderEditor(doc: EditorDoc, databaseApi: NoteDatabaseApi | undefined) 
   return { onSave, ...view };
 }
 
-/** Valor do último documento salvo no bloco. */
 function lastBlockAttrs(onSave: ReturnType<typeof vi.fn<(next: EditorDoc) => void>>) {
   const last = onSave.mock.calls.at(-1)?.[0];
   const block = last?.content.find((node) => node.type === 'databaseBlock');
@@ -382,7 +372,6 @@ describe('databaseBlock: campos e linhas (D8)', () => {
     await waitFor(() => {
       expect(store.rows[0]?.values['titulo']).toBe('Comprar pão');
     });
-    // Célula não regrava o documento (2.3): só a configuração de visão vai no nó.
     expect(onSave).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole('button', { name: 'Excluir a linha 1' }));
@@ -535,7 +524,6 @@ describe('databaseBlock: campos e linhas (D8)', () => {
       expect(store.fields.map((field) => field.key)).toEqual(['titulo', 'horas']);
     });
     expect(store.fields[1]).toMatchObject({ label: 'Horas', fieldType: 'number' });
-    // Nada disso mexe no documento: campo e linha são dados da base, não do nó.
     expect(onSave).not.toHaveBeenCalled();
 
     const rename = screen.getByRole('textbox', { name: 'Rótulo do campo Horas' });

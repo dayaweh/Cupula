@@ -229,9 +229,7 @@ export function useNoteAutosave({
       }
       try {
         await requestSessionEnd();
-      } catch {
-        // Falhar aqui não muda o que a pessoa vê: o documento já está salvo.
-      }
+      } catch {}
     })();
   }, [flushForRestore, readOnly, requestSessionEnd]);
 

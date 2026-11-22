@@ -77,18 +77,15 @@ export function openRawDatabase(
     fileMustExist: options.readonly === true,
   });
   try {
-    // Banco em memória (só com a opção explícita, conferida acima) nunca chega ao disco,
-    // e o SQLite3MC recusa chave nele. A chave continua sendo validada para o chamador
-    // ter o mesmo contrato.
+    // O SQLite3MC recusa chave em banco na memória; a chave continua sendo validada para quem chama.
     if (path !== MEMORY_PATH) {
       sqlite.pragma("cipher='sqlcipher'");
-      // PRAGMA não aceita parâmetro vinculado, por isso a chave entra interpolada. Isso só é
-      // seguro porque `keyToHex` garante exatamente 64 dígitos hexadecimais: nenhum outro
-      // caractere chega a este texto. A instrução não é registrada em log nem em erro.
+      // `PRAGMA` não aceita parâmetro vinculado; a chave só entra interpolada porque `keyToHex`
+      // garante 64 dígitos hexadecimais.
       sqlite.pragma(`key="x'${hex}'"`);
     }
-    // O SQLCipher só usa a chave na primeira leitura de página; sem esta consulta,
-    // uma chave errada passaria despercebida até o primeiro uso real.
+    // O SQLCipher só usa a chave na primeira leitura de página; sem esta consulta, chave errada
+    // passaria despercebida até o primeiro uso real.
     sqlite.prepare('SELECT count(*) FROM sqlite_master').get();
   } catch (error) {
     sqlite.close();

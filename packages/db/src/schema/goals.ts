@@ -93,8 +93,6 @@ export const goals = sqliteTable(
     targetValue: real('target_value'),
     source: text('source', { enum: GOAL_SOURCES }).notNull().default('manual'),
     habitId: text('habit_id').references(() => habits.id),
-    // Sem `CHECK`: a lista fechada vale pelo tipo, e acrescentar constraint no SQLite
-    // exigiria reconstruir a tabela (como em `event_exceptions.origin`).
     habitMetric: text('habit_metric', { enum: GOAL_HABIT_METRICS }),
     financeMetric: text('finance_metric', { enum: GOAL_FINANCE_METRICS }),
     projectId: text('project_id').references(() => projects.id),

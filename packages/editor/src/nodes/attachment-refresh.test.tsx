@@ -7,17 +7,6 @@ import type { NoteFileInfo } from './file-info.ts';
 import { NoteEditor } from '../note-editor.tsx';
 import type { PdfPreviewContext } from './file-block.ts';
 
-/*
- * Anexos que repintam quando os metadados chegam (fase 1, seções 2.10 e 5.5).
- *
- * Regressão do bug encontrado pelo e2e: o `useEditor` só aplica `setOptions` e o node view
- * guardava o `resolveFile` do primeiro render. O `GET /files/:id/meta` respondia 200, mas o
- * bloco continuava em cartão (imagem sem `<img>`, PDF sem `<iframe>`).
- *
- * O teste usa o `NoteEditor` de verdade e troca a prop `resolveFile` por outra função, que é o
- * que a tela faz quando o React Query resolve os metadados.
- */
-
 function emptyRectList(): DOMRectList {
   return { length: 0, item: () => null, [Symbol.iterator]: () => [][Symbol.iterator]() };
 }
@@ -158,8 +147,6 @@ describe('blocos de anexo repintam quando os metadados chegam', () => {
     const resolver = () => PDF_INFO;
     const { rerender } = renderEditor(PDF_DOC, resolver, renderPdfPreview);
 
-    // A montagem pode pintar mais de uma vez (conteúdo entra depois do editor criado); o que
-    // importa é que a tela renderizando de novo com os mesmos metadados não repinte.
     const callsBefore = renderPdfPreview.mock.calls.length;
     expect(callsBefore).toBeGreaterThan(0);
 

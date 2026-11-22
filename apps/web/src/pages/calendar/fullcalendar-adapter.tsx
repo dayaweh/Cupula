@@ -1,5 +1,3 @@
-// Primeiro import de propósito: instala o filtro do `@font-face` antes de qualquer pacote do
-// FullCalendar ser avaliado (QA-4-03). O FullCalendar injeta o CSS no import, não no render.
 import './fullcalendar-font-guard.tsx';
 import type {
   CalendarOptions,
@@ -72,10 +70,7 @@ export function firstDayOf(weekStartsOn: number): number {
 }
 
 /**
- * Altura da grade (QA-2-02). O contêiner das visões não tem altura própria e o FullCalendar
- * mede o pai: com `height: '100%'` o `.fc` ficava com **0 px** e a grade não aparecia (só a
- * fileira de cabeçalho). `auto` deixa a grade crescer com o conteúdo — os seis dias do mês e
- * as horas do dia — sem depender de altura do pai. O teste do adaptador afirma a opção.
+ * O FullCalendar mede o pai: com `height: '100%'` a grade fica com 0 px; `auto` deixa crescer.
  */
 export const CALENDAR_GRID_HEIGHT: NonNullable<CalendarOptions['height']> = 'auto';
 
@@ -104,10 +99,6 @@ export function occurrenceEventId(occurrence: AgendaOccurrence): string {
 
 const KIND_SET: ReadonlySet<string> = new Set(AGENDA_KINDS);
 
-/**
- * Desfaz `occurrenceEventId`. Devolve `null` em vez de lançar: o FullCalendar também
- * entrega eventos que não são nossos (seleção em andamento, por exemplo).
- */
 export function parseOccurrenceEventId(id: string): OccurrenceRef | null {
   const parts = id.split(':');
   if (parts.length !== 3) return null;
@@ -246,11 +237,6 @@ export function fromEventInput(input: { readonly id?: string | undefined }): Occ
   return input.id === undefined ? null : parseOccurrenceEventId(input.id);
 }
 
-/**
- * Nuvem do contrato 7.2 (o mesmo desenho do `Cloud` do `lucide-react`) desenhada com DOM
- * puro, porque o conteúdo do chip do FullCalendar não é React. `aria-hidden` fica por conta
- * do nome acessível do evento, que já termina em "do Google" (7.6).
- */
 function cloudIcon(): SVGSVGElement {
   const namespace = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(namespace, 'svg');
@@ -268,11 +254,6 @@ function cloudIcon(): SVGSVGElement {
   return svg;
 }
 
-/**
- * Check do bloco concluído (2.7), desenhado com DOM puro pela mesma razão da nuvem: o
- * conteúdo do chip do FullCalendar não é React. `aria-label` fica no `<span>` que envolve o
- * ícone, porque o nome acessível do botão é do adaptador e precisa trazer "concluída".
- */
 function checkIcon(doneLabel: string): HTMLSpanElement {
   const namespace = 'http://www.w3.org/2000/svg';
   const mark = document.createElement('span');
@@ -462,14 +443,8 @@ export function CalendarSurface({
   };
 
   /*
-   * Acessibilidade por cima do FullCalendar (7.6, REV-2-07). O que a biblioteca entrega, medido
-   * no spike P1: eventos são `<a tabindex="0">` sem `role` e sem `aria-label`; células são
-   * `role="gridcell"` sem nome; a tabela é `role="grid"` sem `aria-rowcount`/`aria-colcount`.
-   * Aqui cada evento vira botão com o nome do contrato, cada célula de dia ganha o nome
-   * "terça, 18 de novembro, 3 itens" e a tabela recebe as contagens. O que **não** dá para
-   * fazer com a biblioteca: `tabindex` por célula e navegação por setas dentro da grade (o
-   * callback de montagem da célula não permite refazer o foco) — por isso a tela oferece o
-   * atalho para a visão de agenda acessível (7.6).
+   * O FullCalendar entrega eventos como `<a>` sem `role` e células `gridcell` sem nome; o que
+   * segue completa nomes e contagens. `tabindex` por célula e setas não são possíveis.
    */
   const handleEventMount = (arg: EventMountArg): void => {
     const ref = fromEventInput({ id: arg.event.id });
@@ -540,9 +515,6 @@ export function CalendarSurface({
   const options: CalendarOptions = {
     plugins: [...CALENDAR_PLUGINS],
     locale: CALENDAR_LOCALE,
-    // Fuso do usuário (Configurações, 3.6 e QA-2-09). O core do FullCalendar só entende
-    // `local` e `UTC`; o plugin deste adaptador ensina o nome IANA, então a grade posiciona,
-    // formata e nomeia o dia no fuso configurado, mesmo com o computador em outro.
     timeZone,
     initialView: FULLCALENDAR_VIEW[view],
     initialDate: date,

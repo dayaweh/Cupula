@@ -8,11 +8,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createNoteExtensions } from '../extensions.ts';
 import type { NoteExtensionsOptions } from '../extensions.ts';
 
-/*
- * Bloco `callout` (D2): tom por token, ícone + rótulo, `role="note"` com nome acessível e JSON
- * que volta igual ao original (seções 6.1 e 7.5).
- */
-
 const editors: Editor[] = [];
 
 function blockId(index: number): string {

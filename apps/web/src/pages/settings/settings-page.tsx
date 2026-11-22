@@ -125,7 +125,6 @@ export function SettingsPage() {
     const list = strip.current;
     if (list === null || list.scrollWidth <= list.clientWidth) return;
     const active = list.querySelector<HTMLElement>('[aria-current="page"]');
-    // jsdom não implementa scrollIntoView; no navegador é o que centraliza a seção.
     if (active !== null && typeof active.scrollIntoView === 'function') {
       active.scrollIntoView({ block: 'nearest', inline: 'center' });
     }

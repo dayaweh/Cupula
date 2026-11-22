@@ -7,12 +7,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createNoteExtensions } from '../extensions.ts';
 import type { NoteExtensionsOptions } from '../extensions.ts';
 import type { NoteLinkTargetSearch } from './live-options.ts';
-/*
- * `wikilink` inline (D2): com `pageId` é link interno `/anotacoes/<id>`; sem `pageId` oferece
- * criar a nota na hora (resposta 4 do dono). O título é sempre texto, nunca HTML (S11).
- *
- * QA-1-08: vínculo pendente que já tem nota com o título exato passa a link ao abrir a nota.
- */
 
 const editors: Editor[] = [];
 
@@ -141,7 +135,6 @@ describe('wikilink (D2)', () => {
   });
 });
 
-/** Deixa as promessas/microtarefas da resolução pendente rodarem. */
 async function flush(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 0));
 }
@@ -154,7 +147,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
-/** `pageId` do `wikilink` do documento aberto, por título. */
 function pageIdOf(editor: Editor, title: string): unknown {
   let found: unknown = null;
 
@@ -192,7 +184,6 @@ describe('wikilink pendente resolvido ao abrir (QA-1-08)', () => {
 
     expect(search).toHaveBeenCalledWith('Nota futura');
     expect(screen.queryByRole('button', { name: 'Criar a nota "Nota futura"' })).toBeNull();
-    // O `pageId` voltou para o documento (o autosave grava sozinho).
     expect(pageIdOf(editor, 'Nota futura')).toBe(PAGE_ID);
   });
 
@@ -200,7 +191,6 @@ describe('wikilink pendente resolvido ao abrir (QA-1-08)', () => {
     const search = vi.fn<NoteLinkTargetSearch>(() => Promise.resolve([linkTarget('Nota futura')]));
     const editor = mount(wikilinkDoc(), { searchLinkTargets: search });
 
-    /** `true` para transação que entra no histórico (o desfazer poderia apagá-la). */
     const historyEntries: boolean[] = [];
     editor.on('transaction', ({ transaction }) => {
       if (transaction.docChanged) {

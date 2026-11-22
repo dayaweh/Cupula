@@ -82,11 +82,6 @@ interface ColorFieldProps {
   onChange: (color: string | null) => void;
 }
 
-/**
- * Escolha de cor pelo seletor nativo do sistema (a cor é um dado da pessoa, não um token).
- * O `<input type="color">` fica invisível por cima da amostra; "sem cor" é um estado nosso,
- * porque o controle nativo sempre tem algum valor.
- */
 function ColorField({ value, onChange }: ColorFieldProps) {
   const t = useT();
   const id = useId();

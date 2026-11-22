@@ -8,11 +8,6 @@ import { createNoteExtensions } from '../extensions.ts';
 import type { NoteExtensionsOptions } from '../extensions.ts';
 import type { NoteFileInfo } from './file-info.ts';
 
-/*
- * Bloco `imageBlock` (D2): o documento guarda `fileId`, nunca `src`; a URL é montada no front.
- * SVG nunca vira `<img>` (S7/6.3): sem metadados, MIME desconhecido ou SVG, o bloco é cartão.
- */
-
 const editors: Editor[] = [];
 
 function blockId(index: number): string {

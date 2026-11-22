@@ -11,17 +11,8 @@ export class BackupDestinationExistsError extends Error {
 }
 
 /**
- * Cópia consistente do banco em uso, criptografada com a mesma cifra e a mesma chave.
- *
- * Por que `VACUUM INTO` e não `sqlite.backup()`: nesta biblioteca a API de backup online
- * abre o destino sem chave, e o SQLite3MC recusa copiar de um banco cifrado para um
- * destino em claro ("incompatible source and target databases"). O `VACUUM INTO` lê em
- * uma única transação (retrato consistente), aceita o caminho como parâmetro e já grava
- * o destino cifrado. É síncrono por dentro; a assinatura assíncrona fica para o chamador
- * não depender disso.
- *
- * A cópia é gravada em um arquivo temporário ao lado do destino e renomeada no fim:
- * o nome final nunca aponta para um backup pela metade.
+ * `sqlite.backup()` abre o destino sem chave, e o SQLite3MC recusa copiar de banco cifrado
+ * para destino em claro; `VACUUM INTO` copia numa transação só e grava o destino cifrado.
  */
 export function backupDatabase(handle: DatabaseHandle, destPath: string): Promise<void> {
   return new Promise((resolve, reject) => {

@@ -4,12 +4,6 @@ import { describe, expect, it } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { renderApp } from '../../test/render-app.tsx';
 
-/**
- * Espera a tela terminar de montar sem relógio (REV-3-20): o mesmo módulo que o roteador
- * carrega por `lazy()` é aguardado aqui, e o `act` deixa o React commitar o Suspense e as
- * promessas do `FakeApi`. O `findBy*` padrão parava em 1 000 ms de parede e estourava na
- * suíte inteira em paralelo; nenhum `timeout` foi aumentado.
- */
 async function settleApp(router: ReturnType<typeof renderApp>['router']): Promise<void> {
   await act(async () => {
     await import('./settings-page.tsx');

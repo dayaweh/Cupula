@@ -323,7 +323,6 @@ describe('spike P1: o <style> que o FullCalendar injeta', () => {
     const hash = `sha256-${createHash('sha256').update(text, 'utf8').digest('base64')}`;
     expect(hash).toBe('sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=');
     expect(securitySource()).toContain(`CALENDAR_STYLE_HASH = '${hash}'`);
-    // O hash do texto das regras NÃO autoriza o elemento (conferido no Chrome).
     const rulesHash = createHash('sha256').update(rules().join('\n'), 'utf8').digest('base64');
     expect(rulesHash).not.toBe(hash.slice('sha256-'.length));
   });
@@ -465,8 +464,6 @@ describe('QA-3-02: o @font-face dos ícones é descartado na inserção', () => 
     expect(sheet.insertRule(font, 0)).toBe(-1);
     expect(sheet.cssRules).toHaveLength(0);
 
-    // O FullCalendar conta as posições antes do lote; com uma regra a menos, o índice seguinte
-    // passa do fim. O filtro limita ao tamanho atual em vez de lançar `IndexSizeError`.
     expect(sheet.insertRule('.fc-x { margin: 0; }', 4)).toBe(0);
     expect(sheet.cssRules).toHaveLength(1);
     expect([...sheet.cssRules].some((rule) => rule.cssText.startsWith('@font-face'))).toBe(false);

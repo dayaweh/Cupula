@@ -15,7 +15,6 @@ import type { KdfParams, Keystore } from './keystore.ts';
 
 const PASSWORD = 'senha-mestra-de-teste';
 const OTHER_PASSWORD = 'outra-senha-de-teste';
-// Parâmetros baratos para os testes não pagarem 64 MiB a cada derivação.
 const TEST_KDF: KdfParams = { memoryKiB: 256, iterations: 1, parallelism: 1 };
 const TEST = { kdfParams: TEST_KDF, allowWeakKdfForTests: true } as const;
 
@@ -48,8 +47,6 @@ describe('cofre de chaves', () => {
 
   it('deriva a KEK com Argon2id v1.3 e autentica versão e parâmetros como AAD', async () => {
     const { keystore, masterKey } = await createKeystore(PASSWORD, TEST);
-    // Caminho independente: `hash` devolve a string PHC, que declara algoritmo e versão.
-    // Abrir o embrulho à mão com essa KEK trava também o formato do AAD.
     const phc = await hash(PASSWORD, {
       salt: Buffer.from(keystore.kdf.salt, 'base64'),
       memoryCost: TEST_KDF.memoryKiB,
@@ -76,7 +73,6 @@ describe('cofre de chaves', () => {
     };
     const aad = `cupula/keystore/v1|argon2id|m=256|t=1|p=1|salt=${keystore.kdf.salt}`;
     expect(open(aad).equals(masterKey)).toBe(true);
-    // Com a KEK certa, só o AAD diferente já basta para a autenticação falhar.
     expect(() => open(aad.replace('v1', 'v2'))).toThrow();
     expect(() => open(aad.replace('t=1', 't=2'))).toThrow();
     expect(() => open('')).toThrow();
@@ -97,7 +93,6 @@ describe('cofre de chaves', () => {
       true,
     );
 
-    // Formas de compatibilidade também convergem (NFKC): "ﬁ" ligadura e largura total.
     const compat = await createKeystore('ﬁm-da-senha-ＡＢ', TEST);
     expect(
       (await unlockKeystore(compat.keystore, 'fim-da-senha-AB', TEST)).equals(compat.masterKey),
@@ -118,7 +113,6 @@ describe('cofre de chaves', () => {
   });
 
   it('a política vale para a senha já normalizada', async () => {
-    // Nove letras com acento: 18 pontos de código em NFD, 9 depois de normalizar.
     const nineInNfd = 'á'.repeat(9).normalize('NFD');
     expect(Array.from(nineInNfd)).toHaveLength(18);
     await expect(createKeystore(nineInNfd, TEST)).rejects.toBeInstanceOf(WeakPasswordError);

@@ -11,31 +11,12 @@ import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { BLOCK_ID_ATTRIBUTE } from './extensions.ts';
 import { isBlockMenuShortcut } from './shortcuts.ts';
 
-/**
- * Alça de bloco do editor (contrato da fase 1, seções 7.2, 7.5 e 9.4/D3).
- *
- * - Arrastar: `@tiptap/extension-drag-handle-react` faz o arrasto real do ProseMirror, então
- *   soltar move o bloco com o histórico certo. A alça aparece no hover (no toque longo, no
- *   celular — seção 7.6).
- * - Menu: o mesmo botão abre "Mover para cima/baixo", "Duplicar", "Transformar em…" e "Excluir".
- *   Arrastar é atalho, nunca o único caminho (seção 7.5).
- * - Teclado: `Ctrl/Cmd+Shift+B` (documentado em `shortcuts.ts`) abre o menu do bloco atual com o
- *   foco indo para o menu; `Escape` fecha e devolve o foco ao texto. Setas, Enter e Espaço
- *   percorrem e acionam os itens (`role="menu"` + `aria-activedescendant`).
- *
- * As operações de estrutura são funções puras sobre uma transação do ProseMirror, o que permite
- * testar "mover" sem simular arrasto de DOM.
- */
-
 export interface BlockPosition {
-  /** Posição do início do bloco dentro do documento. */
   readonly pos: number;
-  /** Índice do bloco entre os filhos do `doc`. */
   readonly index: number;
   readonly node: ProseMirrorNode;
 }
 
-/** Bloco de topo que contém `pos` (o `doc` é a lista de blocos da nota). */
 export function blockAtPos(state: EditorState, pos: number): BlockPosition | null {
   const { doc } = state;
   if (pos < 0 || pos > doc.content.size) return null;
@@ -50,7 +31,6 @@ export function blockAtPos(state: EditorState, pos: number): BlockPosition | nul
   return { pos: start, index, node: doc.child(index) };
 }
 
-/** Bloco que contém a seleção atual (o que a alça representa). */
 export function currentBlockPos(editor: Editor): number | null {
   const { selection } = editor.state;
   const { $from } = selection;
@@ -58,10 +38,6 @@ export function currentBlockPos(editor: Editor): number | null {
   return $from.before(1);
 }
 
-/**
- * Copia o bloco removendo os `blockId`s — o `UniqueID` gera ids novos na transação seguinte,
- * então duplicar não repete id (seção 6.1).
- */
 function stripBlockIds(node: ProseMirrorNode): ProseMirrorNode {
   if (node.isText) return node;
 
@@ -77,7 +53,6 @@ function stripBlockIds(node: ProseMirrorNode): ProseMirrorNode {
   return node.type.create(nextAttrs, children, node.marks);
 }
 
-/** Move o bloco `offset` posições (negativo sobe, positivo desce). */
 export function moveBlockByOffset(editor: Editor, pos: number, offset: number): boolean {
   const { state } = editor;
   const block = blockAtPos(state, pos);
@@ -104,7 +79,6 @@ export function moveBlockByOffset(editor: Editor, pos: number, offset: number): 
   return true;
 }
 
-/** Duplica o bloco logo abaixo dele, com `blockId`s novos. */
 export function duplicateBlock(editor: Editor, pos: number): boolean {
   const { state } = editor;
   const block = blockAtPos(state, pos);
@@ -119,7 +93,6 @@ export function duplicateBlock(editor: Editor, pos: number): boolean {
   return true;
 }
 
-/** Apaga o bloco; se o documento ficar vazio, deixa um parágrafo (o schema exige `block+`). */
 export function deleteBlock(editor: Editor, pos: number): boolean {
   const { state } = editor;
   const block = blockAtPos(state, pos);
@@ -139,7 +112,6 @@ export function deleteBlock(editor: Editor, pos: number): boolean {
   return true;
 }
 
-/** Alvos de "Transformar em…" nesta fase. */
 export type TransformTarget =
   | 'paragraph'
   | 'heading2'
@@ -161,7 +133,6 @@ const TRANSFORM_LABEL_KEYS = {
   codeBlock: 'editor.blockHandle.transforms.codeBlock',
 } as const satisfies Readonly<Record<TransformTarget, MessageKey>>;
 
-/** Ordem do submenu "Transformar em…". */
 export const TRANSFORM_TARGETS: readonly TransformTarget[] = Object.freeze([
   'paragraph',
   'heading2',
@@ -181,7 +152,6 @@ function requireNodeType(schema: Schema, name: string) {
   return type;
 }
 
-/** Conteúdo inline do bloco: o próprio, quando é de texto; senão, o texto extraído. */
 function inlineContentOf(node: ProseMirrorNode): Fragment {
   if (node.isTextblock) return node.content;
 
@@ -189,10 +159,6 @@ function inlineContentOf(node: ProseMirrorNode): Fragment {
   return text.length > 0 ? Fragment.from(node.type.schema.text(text)) : Fragment.empty;
 }
 
-/**
- * Troca o tipo do bloco preservando o texto. Blocos com estrutura própria (callout, tabela)
- * viram texto; listas e citações ganham um item/parágrafo com o conteúdo inline.
- */
 export function transformBlock(editor: Editor, pos: number, target: TransformTarget): boolean {
   const { state } = editor;
   const block = blockAtPos(state, pos);
@@ -253,10 +219,8 @@ export function transformBlock(editor: Editor, pos: number, target: TransformTar
   return true;
 }
 
-/** Ações imediatas do menu do bloco. */
 export type BlockActionId = 'move-up' | 'move-down' | 'duplicate' | 'delete';
 
-/** Executa uma ação do menu; devolve `false` quando não havia o que fazer (primeiro/último bloco). */
 export function runBlockAction(editor: Editor, pos: number, id: BlockActionId): boolean {
   switch (id) {
     case 'move-up':
@@ -291,10 +255,8 @@ interface BlockMenuTransformEntry {
 type BlockMenuEntry =
   BlockMenuActionEntry | BlockMenuTransformToggleEntry | BlockMenuTransformEntry;
 
-/** Identificador do menu do bloco (referenciado por `aria-controls`/`aria-activedescendant`). */
 export const BLOCK_MENU_ID = 'note-block-menu';
 
-/** Tempo do toque longo no celular antes de abrir o menu do bloco (seção 7.6). */
 export const LONG_PRESS_MS = 500;
 
 function entryId(entry: BlockMenuEntry): string {
@@ -374,9 +336,7 @@ function BlockMenu({ editor, pos, onClose }: BlockMenuProps) {
       const rect = view.dom.getBoundingClientRect();
       menu.style.setProperty('--note-menu-left', `${Math.max(0, coords.left - rect.left)}px`);
       menu.style.setProperty('--note-menu-top', `${Math.max(0, coords.bottom - rect.top + 4)}px`);
-    } catch {
-      // jsdom não mede layout: sem coordenadas, o CSS posiciona o menu no começo do bloco.
-    }
+    } catch {}
   }, [editor, pos]);
 
   const activate = (entry: BlockMenuEntry | undefined): void => {
@@ -486,8 +446,6 @@ export function BlockHandle({ editor }: BlockHandleProps) {
 
   const closeMenu = useCallback(() => {
     setMenuPos(null);
-    // Fechar remove o elemento focado; o foco volta ao texto no microtask seguinte, depois da
-    // remoção (senão o navegador joga o foco no `body`).
     queueMicrotask(() => {
       editor.commands.focus();
     });
@@ -512,8 +470,6 @@ export function BlockHandle({ editor }: BlockHandleProps) {
     };
   }, [editor, openMenu]);
 
-  // Celular (7.6): a alça não depende de hover. O toque longo no bloco abre o menu, que é o
-  // caminho principal; arrastar continua sendo atalho e o teclado tem Ctrl/Cmd+Shift+B.
   useEffect(() => {
     const surface = editor.view.dom;
     let timer: number | null = null;

@@ -792,7 +792,6 @@ function isCalendarView(value: string | null): value is CalendarViewId {
 function useNarrowLayout(): boolean {
   const [narrow, setNarrow] = useState(() => matchesMobile());
   useEffect(() => {
-    // Ambiente sem `matchMedia` (jsdom antigo, renderização no servidor): fica o mês.
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
     const query = window.matchMedia(MOBILE_QUERY);
     const update = () => {
@@ -1570,11 +1569,6 @@ export function CalendarPage({ views }: CalendarPageProps = {}) {
   const navigate = useNavigate();
 
   const [eventDialog, setEventDialog] = useState<EventDialogRequest | null>(null);
-  /*
-   * Foco de volta ao item que abriu o diálogo (7.6 e QA-2-11). O Radix restaura o foco sozinho
-   * quando o gatilho é um `DialogTrigger`, mas aqui o diálogo abre por clique/atalho/link: o
-   * elemento em foco é guardado na abertura e devolvido quando o diálogo fecha.
-   */
   const openerRef = useRef<HTMLElement | null>(null);
 
   const rememberOpener = useCallback(() => {

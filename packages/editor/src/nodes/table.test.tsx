@@ -7,11 +7,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createNoteExtensions } from '../extensions.ts';
 import { tableColumnCount } from './table.ts';
 
-/*
- * Tabela acessível (contrato 7.5, QA-1-07): `role="grid"`, `aria-rowcount`/`aria-colcount`
- * acompanhando linhas e colunas, cabeçalhos reais e `Tab` continuando a andar célula a célula.
- */
-
 const editors: Editor[] = [];
 
 function blockId(index: number): string {
@@ -90,7 +85,6 @@ function mount(content: EditorDoc): Editor {
   return editor;
 }
 
-/** Primeiro parágrafo do documento (o começo da primeira célula). */
 function firstCellParagraphPos(editor: Editor): number {
   let found = -1;
   editor.state.doc.descendants((node, pos) => {
@@ -109,7 +103,6 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-/** Deixa as microtarefas do plugin de ARIA rodarem. */
 async function flushMetrics(): Promise<void> {
   await Promise.resolve();
 }
@@ -124,7 +117,6 @@ describe('tabela acessível (QA-1-07)', () => {
     expect(table).toHaveAttribute('role', 'grid');
     expect(table).toHaveAttribute('aria-rowcount', '2');
     expect(table).toHaveAttribute('aria-colcount', '3');
-    // Cabeçalhos reais continuam sendo `<th>`.
     expect(editor.view.dom.querySelectorAll('th')).toHaveLength(3);
   });
 

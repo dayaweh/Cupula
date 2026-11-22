@@ -299,9 +299,7 @@ function TaskForm({
       () => {
         setSubtaskDraft('');
       },
-      () => {
-        // O aviso já saiu em toast na tela; o texto fica para tentar de novo.
-      },
+      () => {},
     );
   };
 

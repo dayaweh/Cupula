@@ -7,22 +7,10 @@ import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 
 import { readStringAttribute } from './attributes.ts';
 
-/**
- * Bloco `callout` (contrato da fase 1, seções 6.1 e 7.5).
- *
- * - `tone` vem de lista fechada de tokens (`info`, `warning`, `success`, `danger`); a cor mora no
- *   CSS, nunca no JSON.
- * - `emoji` é o ícone do bloco, limitado a 8 caracteres pelo contrato. Quando falta, cada tom tem
- *   um ícone padrão.
- * - Acessibilidade da 7.5: o bloco é `role="note"` com rótulo textual do tom (ícone + rótulo,
- *   cor nunca é o único indicador).
- */
-
 export interface CalloutOptions {
   readonly HTMLAttributes: Record<string, string>;
 }
 
-/** Ícone padrão de cada tom quando o documento não traz `emoji`. */
 export const CALLOUT_DEFAULT_EMOJI: Readonly<Record<EditorCalloutTone, string>> = Object.freeze({
   info: '💡',
   warning: '⚠️',
@@ -37,13 +25,11 @@ const TONE_LABEL_KEYS = {
   danger: 'editor.callout.tone.danger',
 } as const satisfies Readonly<Record<EditorCalloutTone, MessageKey>>;
 
-/** Tom válido do contrato (o schema Zod já recusa o resto; aqui é defesa para HTML colado). */
 export function isCalloutTone(value: string | null): value is EditorCalloutTone {
   if (value === null) return false;
   return EDITOR_CALLOUT_TONES.some((tone) => tone === value);
 }
 
-/** Rótulo em pt-BR do tom (usado no `aria-label` e no texto visível). */
 export function calloutToneLabel(tone: EditorCalloutTone): string {
   return t(TONE_LABEL_KEYS[tone]);
 }

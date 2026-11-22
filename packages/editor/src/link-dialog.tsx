@@ -3,37 +3,18 @@ import { useT } from '@cupula/i18n/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SubmitEventHandler, KeyboardEvent as ReactKeyboardEvent } from 'react';
 
-/**
- * Diálogo de link do editor (contrato da fase 1, seções 6.1, 7.5 e 9.4/D5).
- *
- * - Abre por `Mod+K` ou pelo botão "Link" da barra de formatação.
- * - Valida com `safeHref` do contrato **antes** de aplicar: `javascript:`, `data:`, `vbscript:`
- *   e qualquer coisa fora de http/https/mailto/caminho interno não viram marca de link. O
- *   `Link` do TipTap valida de novo, mas a barreira que a pessoa vê é esta.
- * - `role="dialog"` + `aria-modal`, título e dica ligados por `aria-labelledby`/`aria-describedby`,
- *   foco preso (Tab/Shift+Tab circulam) e Escape fecha.
- * - Ao fechar sem aplicar, o foco volta para quem abriu. Ao aplicar, o foco já foi para o editor;
- *   o retorno só acontece quando o diálogo ainda segurava o foco (Escape/Cancelar).
- */
-
 export const NOTE_LINK_DIALOG_ID = 'note-link-dialog';
 
-/** Elementos focáveis dentro do diálogo, na ordem do Tab. */
 const FOCUSABLE_SELECTOR = 'button:not([disabled]), input:not([disabled]), [href], [tabindex]';
 
-/** Endereço inicial do campo: `null`/`undefined` vira string vazia. */
 function initialValueOf(href: string | null | undefined): string {
   return typeof href === 'string' ? href : '';
 }
 
 export interface LinkDialogProps {
-  /** Chamado com um `href` que passou em `safeHref`. */
   readonly onSubmit: (href: string) => void;
-  /** Fecha sem aplicar. */
   readonly onClose: () => void;
-  /** `href` atual da seleção, para editar; `null` quando não há link. */
   readonly initialHref?: string | null | undefined;
-  /** Remove a marca de link; ausente esconde o botão. */
   readonly onRemove?: (() => void) | undefined;
 }
 
@@ -46,12 +27,10 @@ export function LinkDialog({ onSubmit, onClose, initialHref, onRemove }: LinkDia
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
-  /** O foco foi entregue ao editor ao aplicar? Então o desmonte não devolve para quem abriu. */
   const focusMoved = useRef(false);
   const [value, setValue] = useState(() => initialValueOf(initialHref));
   const [invalid, setInvalid] = useState(false);
 
-  // Foco inicial no campo e retorno ao elemento que abriu o diálogo.
   useEffect(() => {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     inputRef.current?.focus();

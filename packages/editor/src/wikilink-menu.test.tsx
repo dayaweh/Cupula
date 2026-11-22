@@ -9,15 +9,6 @@ import { NoteEditor } from './note-editor.tsx';
 import type { NoteLinkTargetSearch } from './nodes/live-options.ts';
 import { exactLinkTarget } from './nodes/wikilink.ts';
 
-/*
- * Autocomplete do `[[ ]]` (contrato da fase 1, seções 2.5 e 5.1).
- *
- * Cobre o contrato do fluxo: `[[` abre as sugestões sem tirar o foco do editor, o filtro vem de
- * `searchLinkTargets`, `Enter` insere o `wikilink` com `pageId` e, sem resultado, o vínculo fica
- * pendente (sem `pageId`) para o domínio resolver na gravação. O último caso é o caminho do e2e:
- * digitar `[[título]]` inteiro resolve pela busca, sem escolher na lista.
- */
-
 function emptyRectList(): DOMRectList {
   return { length: 0, item: () => null, [Symbol.iterator]: () => [][Symbol.iterator]() };
 }
@@ -51,14 +42,12 @@ function renderEditor(searchLinkTargets: NoteLinkTargetSearch) {
   return { onSave, textbox: screen.getByRole('textbox') };
 }
 
-/** Último documento entregue ao autosave. */
 function lastSaved(onSave: ReturnType<typeof vi.fn<(doc: EditorDoc) => void>>): EditorDoc {
   const saved = onSave.mock.calls.at(-1)?.[0];
   if (saved === undefined) throw new Error('onSave não foi chamado');
   return saved;
 }
 
-/** Primeiro `wikilink` do documento, onde os testes esperam que ele nasça. */
 function firstWikilink(doc: EditorDoc): {
   readonly target: string | null;
   readonly pageId: string | null;
@@ -70,7 +59,6 @@ function firstWikilink(doc: EditorDoc): {
   return { target: node.attrs.target, pageId: node.attrs.pageId ?? null };
 }
 
-// No user-event, `[` abre um descritor de tecla: um `[` literal se escreve `[[`.
 const OPEN = '[[[[';
 
 function exactSearch(targets: readonly PageLinkTarget[]): NoteLinkTargetSearch {
@@ -115,7 +103,6 @@ describe('autocomplete do [[ ]]', () => {
       target: 'Projeto X',
       pageId: PAGE_ID,
     });
-    // O menu fechou porque a sequência `[[` saiu do texto.
     await waitFor(() => {
       expect(screen.queryByRole('listbox', { name: 'Sugestões de notas' })).toBeNull();
     });
@@ -176,9 +163,7 @@ describe('autocomplete do [[ ]]', () => {
   it('título ambíguo não resolve sozinho (fica pendente, como no domínio)', () => {
     const other: PageLinkTarget = { id: blockId(10), title: 'projeto x', icon: null };
 
-    // Sem acento/caixa, um alvo só resolve.
     expect(exactLinkTarget([TARGET], 'projeto x')).toEqual(TARGET);
-    // Duas páginas vivas com o mesmo título normalizado: nada de escolher "a primeira".
     expect(exactLinkTarget([TARGET, other], 'Projeto X')).toBeNull();
   });
 

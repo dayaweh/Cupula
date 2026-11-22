@@ -525,7 +525,6 @@ function utf8Bytes(value: string): number {
   return new TextEncoder().encode(value).byteLength;
 }
 
-// O `.meta()` impede o gerador do OpenAPI de percorrer o schema recursivo.
 export const editorDocSchema: z.ZodType<EditorDoc> = z
   .strictObject({
     type: z.literal('doc'),
@@ -679,7 +678,6 @@ function escapeMarkdownText(value: string): string {
 function yamlString(value: string): string {
   const quoted = JSON.stringify(value);
   const text = typeof quoted === 'string' ? quoted : '""';
-  // `\u003c` é escape válido em escalar YAML de aspas duplas.
   return text.replaceAll('<', '\\u003c');
 }
 
@@ -737,7 +735,7 @@ function escapeCodeBlockHtml(content: string): string {
   return content.replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }
 
-// O `encodeURIComponent` deixa `!'()*` sem escapar.
+// O `encodeURIComponent` deixa `!'()*` sem escapar; a RFC 3986 exige o escape.
 function percentEncodeChar(char: string): string {
   return encodeURIComponent(char)
     .replaceAll('!', '%21')
@@ -775,7 +773,6 @@ function renderTextNode(node: TextNode): string {
   if (has('strike')) value = `~~${value}~~`;
   if (has('italic')) value = `*${value}*`;
   if (has('bold')) value = `**${value}**`;
-  // Markdown não tem sublinhado: o texto sai sem marca.
   if (link !== undefined && safeHref(link.attrs.href)) {
     const title = link.attrs.title;
     const suffix =

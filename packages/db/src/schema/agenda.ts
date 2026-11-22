@@ -126,9 +126,7 @@ export const eventExceptions = sqliteTable(
     googleEventId: text('google_event_id'),
     googleEtag: text('google_etag'),
     googleSyncHash: text('google_sync_hash'),
-    // Quem manda nesta exceção. Sem `CHECK` de propósito: acrescentar constraint no SQLite
-    // exige reconstruir a tabela, e a 0009 não reconstrói nenhuma (3.3). A lista fechada
-    // continua valendo pelo tipo `AgendaOrigin`.
+    // Sem `CHECK` de propósito: acrescentar constraint no SQLite exigiria reconstruir a tabela.
     origin: text('origin', { enum: AGENDA_ORIGINS }).notNull().default('local'),
   },
   (t) => [

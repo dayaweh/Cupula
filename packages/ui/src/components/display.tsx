@@ -175,10 +175,6 @@ export interface ScrollAreaProps
   label: string;
 }
 
-/**
- * Região rolável com a barra nativa afinada. O primitivo do Radix injeta um
- * <style> em tempo de execução, o que a CSP do app proíbe.
- */
 export function ScrollArea({ axis, label, className, ...props }: ScrollAreaProps) {
   return (
     <div

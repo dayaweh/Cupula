@@ -56,7 +56,6 @@ export function Textarea({ size, className, ...props }: TextareaProps) {
   return <textarea className={cn(textareaVariants({ size }), className)} {...field} {...props} />;
 }
 
-// O <select> nunca é "read-only": sem isso o fundo de leitura valeria sempre.
 const selectVariants = cva(`${control} select-native appearance-none pr-9 read-only:bg-surface`, {
   variants: {
     size: {
@@ -71,11 +70,6 @@ const selectVariants = cva(`${control} select-native appearance-none pr-9 read-o
 export interface SelectProps
   extends Omit<ComponentProps<'select'>, 'size'>, VariantProps<typeof selectVariants> {}
 
-/**
- * Seleção sobre o <select> nativo. O primitivo do Radix injeta um <style> em
- * tempo de execução, o que a CSP do app proíbe; o nativo ainda dá o melhor
- * comportamento em teclado, leitor de tela e celular.
- */
 export function Select({ size, className, children, ...props }: SelectProps) {
   const field = useFieldControl();
   return (

@@ -122,8 +122,7 @@ export function formatCurrency(cents: number): string {
   if (!Number.isSafeInteger(cents)) {
     throw new RangeError('formatCurrency espera centavos inteiros.');
   }
-  // O Intl separa "R$" do valor com espaço não separável; normalizamos para
-  // espaço comum, que é o que se digita e o que se compara em busca e teste.
+  // O Intl separa "R$" do valor com espaço não separável; normalizamos para espaço comum.
   return currencyFormat.format(cents / 100).replace(/ /g, ' ');
 }
 

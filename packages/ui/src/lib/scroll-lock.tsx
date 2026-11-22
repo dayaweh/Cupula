@@ -26,11 +26,6 @@ function unlock(): void {
   }
 }
 
-/**
- * Trava a rolagem da página enquanto estiver montado. Mexe só em estilo de
- * elemento pelo CSSOM, que a CSP do app permite; o react-remove-scroll usado
- * pelo Overlay do Radix injeta um <style> em tempo de execução, que ela proíbe.
- */
 export function ScrollLock(): null {
   useLayoutEffect(() => {
     lock();

@@ -7,22 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEmptyNoteDoc, createNoteExtensions } from './extensions.ts';
 import { filesFromTransfer, sanitizePastedHtml } from './paste.ts';
 
-/*
- * S1 (contrato da fase 1, seção 6.6): colar HTML com `<img onerror>`, `<script>`, `javascript:`
- * em `href`, `<style>`, `<iframe>`, `<svg onload>`, atributos `on*` e `style` não produz nó nem
- * atributo perigoso. Cobre variações com entidades HTML e maiúsculas.
- *
- * O caminho testado é o de produção: a extensão `NotePaste` instala `transformPastedHTML`
- * (DOMPurify com lista de permissão) e o parser do ProseMirror aplica o schema do contrato em
- * seguida. O documento resultante é validado com `editorDocSchema`.
- */
-
 const editors: Editor[] = [];
 
-/*
- * O jsdom não mede layout e não tem `ClipboardEvent` (o `view.pasteHTML` cria um por padrão).
- * Os stubs são só para o ProseMirror conseguir despachar a transação de colagem.
- */
 function emptyRectList(): DOMRectList {
   return { length: 0, item: () => null, [Symbol.iterator]: () => [][Symbol.iterator]() };
 }
@@ -45,7 +31,6 @@ interface PastedNote {
   readonly dom: string;
 }
 
-/** Cola o HTML no editor real (saneamento + parser) e valida o documento pelo contrato. */
 function paste(html: string): PastedNote {
   const element = document.createElement('div');
   document.body.append(element);
@@ -71,7 +56,6 @@ function paste(html: string): PastedNote {
   return { doc: parsed.data, dom: editor.view.dom.innerHTML };
 }
 
-/** Nada disto pode aparecer no DOM montado nem no JSON que iria para o servidor. */
 const DANGEROUS_DOM = [
   /<script/iu,
   /<style/iu,

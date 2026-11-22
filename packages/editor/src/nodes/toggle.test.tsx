@@ -7,11 +7,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { createNoteExtensions } from '../extensions.ts';
 
-/*
- * Bloco `details` (o "toggle", D2): `open` persistido no documento, botão com `aria-expanded` e
- * rótulo em pt-BR, resumo em texto real e JSON estável (seções 6.1 e 7.5).
- */
-
 const editors: Editor[] = [];
 
 function blockId(index: number): string {
@@ -61,7 +56,6 @@ function mount(content: EditorDoc): Editor {
   return editor;
 }
 
-/** Parágrafo comum, com texto e `blockId` do contrato. */
 function paragraph(index: number, text: string): EditorDoc['content'][number] {
   return {
     type: 'paragraph',
@@ -70,7 +64,6 @@ function paragraph(index: number, text: string): EditorDoc['content'][number] {
   };
 }
 
-/** Toggle fechado com resumo e um parágrafo escondido. */
 function toggle(index: number): EditorDoc['content'][number] {
   return {
     type: 'details',
@@ -85,7 +78,6 @@ function toggle(index: number): EditorDoc['content'][number] {
   };
 }
 
-/** Tabela 1x2 no formato do contrato, com um toggle logo depois. */
 function tableBlock(index: number): EditorDoc['content'][number] {
   return {
     type: 'table',
@@ -110,7 +102,6 @@ function tableBlock(index: number): EditorDoc['content'][number] {
   };
 }
 
-/** Documento salvo com o Toggle depois de outro bloco (QA-1-01). */
 function docWithToggleAfter(block: EditorDoc['content'][number]): EditorDoc {
   return {
     type: 'doc',
@@ -119,7 +110,6 @@ function docWithToggleAfter(block: EditorDoc['content'][number]): EditorDoc {
   };
 }
 
-/** Carrega o documento como o `NoteEditor` faz: editor vazio e depois `setContent`. */
 function load(doc: EditorDoc): Editor {
   return mount(doc);
 }
@@ -207,8 +197,6 @@ describe('details/toggle ao carregar um documento salvo (QA-1-01)', () => {
       const editor = load(document);
 
       expect(() => editor.getJSON()).not.toThrow();
-      // Igualdade total já prova que o Toggle e o texto escondido continuam no documento (nada
-      // foi apagado nem ganhou `blockId` novo ao carregar).
       expect(editor.getJSON()).toEqual(document);
     });
   }
@@ -224,7 +212,6 @@ describe('details/toggle ao carregar um documento salvo (QA-1-01)', () => {
           attrs: { blockId: blockId(41), tone: 'warning', emoji: null },
           content: [toggle(42)],
         },
-        // O `trailingNode` do StarterKit garante um parágrafo no fim; a nota salva também tem.
         paragraph(45, 'Depois do callout.'),
       ],
     };

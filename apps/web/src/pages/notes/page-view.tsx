@@ -858,9 +858,7 @@ function NotePage({ page }: { page: PageDetail }) {
         if (typeof target.scrollIntoView === 'function') {
           try {
             target.scrollIntoView({ block: 'center', behavior: reduced ? 'auto' : 'smooth' });
-          } catch {
-            // jsdom/navegador antigo pode não implementar `scrollIntoView`; o realce vale.
-          }
+          } catch {}
         }
       }
 
@@ -872,7 +870,6 @@ function NotePage({ page }: { page: PageDetail }) {
         width: rect.width,
         height: rect.height,
       };
-      // Realce em elemento próprio (fora do ProseMirror): não mexe no DOM do editor.
       setReminderHighlight((current) => (sameHighlight(current, next) ? current : next));
       return true;
     };

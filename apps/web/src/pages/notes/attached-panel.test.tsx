@@ -42,7 +42,6 @@ function emptyRectList(): DOMRectList {
   return { length: 0, item: () => null, [Symbol.iterator]: () => [][Symbol.iterator]() };
 }
 
-// O editor mede o documento; jsdom não implementa medidas (mesmo preparo de e5.test.tsx).
 Range.prototype.getClientRects = emptyRectList;
 Range.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 0, 0);
 Element.prototype.getClientRects = emptyRectList;

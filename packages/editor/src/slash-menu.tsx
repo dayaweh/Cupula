@@ -5,21 +5,6 @@ import type { Editor, JSONContent } from '@tiptap/core';
 import { Selection } from '@tiptap/pm/state';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-/**
- * Menu `/` do editor (contrato da fase 1, seções 7.2, 7.5 e 9.4/D3).
- *
- * - Abre quando a pessoa digita `/` no começo de um bloco vazio **ou** depois de um espaço, como
- *   no resto do app; a consulta é o texto entre a barra e o cursor.
- * - Filtra em português sem acento obrigatório: "titulo", "codigo" e "banco de dados" acham o
- *   bloco certo.
- * - O foco **não sai do editor**: as setas, `Enter` e `Escape` são tratados num ouvinte de
- *   `keydown` em fase de captura no próprio `.ProseMirror`, e a opção ativa é anunciada por
- *   `aria-activedescendant` + `aria-live` (seção 7.5).
- *
- * A lista é própria (`role="listbox"`) de propósito: o foco continua no texto, então um menu
- * Radix (que move o foco para dentro) atrapalharia (seção 7.2).
- */
-
 export type SlashCommandId =
   | 'table'
   | 'image'
@@ -38,11 +23,9 @@ export interface SlashCommandDefinition {
   readonly id: SlashCommandId;
   readonly labelKey: MessageKey;
   readonly descriptionKey: MessageKey;
-  /** Palavras que também encontram o comando, sem depender do rótulo traduzido. */
   readonly keywords: readonly string[];
 }
 
-/** Ordem de exibição com o menu aberto e sem consulta. */
 export const SLASH_COMMANDS: readonly SlashCommandDefinition[] = Object.freeze([
   {
     id: 'table',
@@ -118,13 +101,10 @@ export const SLASH_COMMANDS: readonly SlashCommandDefinition[] = Object.freeze([
   },
 ]);
 
-/** Identificador do listbox, referenciado por `aria-controls` no editor. */
 export const SLASH_MENU_ID = 'note-slash-menu';
 
-/** Símbolo da barra que abre o menu. */
 export const SLASH_TRIGGER = '/';
 
-/** Texto normalizado para comparação: sem acento, minúsculo e sem espaço nas pontas. */
 export function normalizeSlashText(value: string): string {
   return value
     .normalize('NFD')
@@ -133,10 +113,6 @@ export function normalizeSlashText(value: string): string {
     .trim();
 }
 
-/**
- * Filtra os comandos pela consulta. Cada palavra digitada precisa aparecer no rótulo, na
- * descrição ou nas palavras-chave — assim "banco dados" também acha "Banco de dados".
- */
 export function filterSlashCommands(
   query: string,
   translate: Translate = t,
@@ -161,20 +137,12 @@ export function filterSlashCommands(
   });
 }
 
-/** Onde a barra está e o que já foi digitado depois dela. */
 export interface SlashTrigger {
-  /** Posição absoluta do caractere `/`. */
   readonly from: number;
-  /** Posição do cursor (fim da consulta). */
   readonly to: number;
-  /** Texto entre a barra e o cursor. */
   readonly query: string;
 }
 
-/**
- * Detecta o gatilho do menu a partir da seleção. Devolve `null` quando não há barra utilizável:
- * seleção com intervalo, bloco de código ou barra colada em palavra ("abc/def" não abre menu).
- */
 export function detectSlashTrigger(editor: Editor): SlashTrigger | null {
   if (!editor.isEditable) return null;
 
@@ -201,12 +169,10 @@ export function detectSlashTrigger(editor: Editor): SlashTrigger | null {
   };
 }
 
-/** Parágrafo vazio usado nos blocos que o contrato exige com conteúdo. */
 function paragraph(): JSONContent {
   return { type: 'paragraph' };
 }
 
-/** Tabela de 3 por 3 com a primeira linha de cabeçalho. */
 function tableContent(): JSONContent {
   const rows: JSONContent[] = [];
   for (let row = 0; row < 3; row += 1) {
@@ -222,7 +188,6 @@ function tableContent(): JSONContent {
   return { type: 'table', content: rows };
 }
 
-/** Blocos inseridos por cada comando de estrutura. */
 function blocksOf(id: SlashCommandId): readonly JSONContent[] | null {
   switch (id) {
     case 'table':
@@ -256,10 +221,6 @@ function blocksOf(id: SlashCommandId): readonly JSONContent[] | null {
   }
 }
 
-/**
- * Substitui o bloco vazio pelo conteúdo novo, em uma transação só. Com texto antes da barra, o
- * bloco é inserido no cursor (o ProseMirror divide o parágrafo no ponto certo).
- */
 function insertBlocks(editor: Editor, blocks: readonly JSONContent[]): boolean {
   const { state } = editor;
   const { $from } = state.selection;
@@ -284,10 +245,6 @@ function insertBlocks(editor: Editor, blocks: readonly JSONContent[]): boolean {
   return true;
 }
 
-/**
- * Aplica um comando do menu. A barra e a consulta são apagadas antes; cada comando transforma o
- * bloco atual ou insere o bloco novo — nunca um nó fora do vocabulário do contrato.
- */
 export function applySlashCommand(
   editor: Editor,
   trigger: SlashTrigger,
@@ -297,9 +254,6 @@ export function applySlashCommand(
 
   if (!removed) return false;
 
-  // O bloco de imagem exige `fileId` existente (seção 6.1): a barra e a consulta saem do texto e
-  // quem chamou abre o seletor de arquivo; o upload (D4) insere o bloco com o `fileId` real.
-  // O comando "Arquivo" segue o mesmo caminho, com `accept` amplo para PDF, texto e o resto.
   if (id === 'image' || id === 'file') return true;
 
   const blocks = blocksOf(id);
@@ -322,15 +276,11 @@ export function applySlashCommand(
 export interface SlashMenuProps {
   readonly editor: Editor;
   readonly trigger: SlashTrigger;
-  /** Fecha sem inserir (Escape, clique fora ou comando aplicado). */
   readonly onDismiss: () => void;
-  /** Abre o seletor de arquivo do comando "Imagem" (o upload insere o bloco, D4). */
   readonly onPickImage?: (() => void) | undefined;
-  /** Abre o seletor de arquivo amplo do comando "Arquivo" (PDF, texto, o resto). */
   readonly onPickFile?: (() => void) | undefined;
 }
 
-/** Id estável da opção, usado por `aria-activedescendant`. */
 function optionId(id: SlashCommandId): string {
   return `note-slash-option-${id}`;
 }
@@ -342,7 +292,6 @@ export function SlashMenu({ editor, trigger, onDismiss, onPickImage, onPickFile 
   const [query, setQuery] = useState(trigger.query);
   const boxRef = useRef<HTMLDivElement | null>(null);
 
-  // Consulta nova volta a apontar para o primeiro comando (o índice antigo pode não existir).
   if (query !== trigger.query) {
     setQuery(trigger.query);
     setActiveIndex(0);
@@ -371,9 +320,7 @@ export function SlashMenu({ editor, trigger, onDismiss, onPickImage, onPickFile 
       const rect = view.dom.getBoundingClientRect();
       box.style.setProperty('--note-menu-left', `${Math.max(0, coords.left - rect.left)}px`);
       box.style.setProperty('--note-menu-top', `${Math.max(0, coords.bottom - rect.top + 4)}px`);
-    } catch {
-      // jsdom não mede layout: sem coordenadas, o CSS posiciona o menu no começo do bloco.
-    }
+    } catch {}
   }, [editor, trigger.from]);
 
   useEffect(() => {

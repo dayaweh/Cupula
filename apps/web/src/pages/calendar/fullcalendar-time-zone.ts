@@ -1,20 +1,8 @@
 import { createPlugin, type PluginDef } from '@fullcalendar/core';
 
 /**
- * Fuso do usuário dentro do FullCalendar (QA-2-09, contrato da fase 2, seções 2.2 e 7.5).
- *
- * O FullCalendar 6 só conhece `local` (fuso do navegador) e `UTC` sozinho: um nome IANA
- * passa pelo `DateEnv` como se fosse UTC, e a grade desenhava o evento na hora do relógio do
- * computador enquanto o título trazia a hora das Configurações (`views/month-view.tsx`). Em
- * máquina com o sistema em outro fuso, o chip dizia 06:00 e o bloco estava às 09:00 — o
- * defeito clássico de app de calendário.
- *
- * O gancho `namedTimeZonedImpl` é a via oficial da biblioteca para um fuso nomeado (é o que
- * os plugins de moment-timezone e luxon fazem). Aqui a conversão sai do `Intl` do próprio
- * navegador, sem dependência nova: `timestampToArray` devolve o relógio de parede do fuso no
- * instante pedido e `offsetForArray` devolve o deslocamento daquele relógio em minutos. Com
- * isso a grade posiciona, formata a hora do evento e nomeia o dia do mesmo fuso que o resto
- * do app já usa (`timeInZone`, `localDay`).
+ * O FullCalendar 6 só conhece `local` e `UTC`; um nome IANA passa pelo `DateEnv` como UTC. O
+ * gancho `namedTimeZonedImpl` é a via oficial da biblioteca, aqui sobre o `Intl` do navegador.
  */
 
 const WALL_CLOCK_PARTS = {
@@ -63,10 +51,6 @@ function asUtcMs(array: readonly number[]): number {
   );
 }
 
-/**
- * Implementação mínima de `NamedTimeZoneImpl` sobre o `Intl` (o formato que o FullCalendar
- * chama). A classe é estrutural: a biblioteca não reexporta o tipo base no pacote público.
- */
 export class IntlTimeZone {
   readonly timeZoneName: string;
   readonly formatter: Intl.DateTimeFormat;
@@ -80,7 +64,6 @@ export class IntlTimeZone {
     const parts = this.formatter.formatToParts(new Date(ms));
     return [
       partValue(parts, 'year'),
-      // `Intl` conta o mês de 1 a 12; o FullCalendar conta de 0 a 11.
       partValue(parts, 'month') - 1,
       partValue(parts, 'day'),
       partValue(parts, 'hour'),

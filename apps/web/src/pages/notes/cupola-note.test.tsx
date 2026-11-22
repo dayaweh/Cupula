@@ -131,7 +131,6 @@ describe('nota de projeto', () => {
     await openNote(api, pageId);
     const editor = screen.getByRole('textbox', { name: 'Reforma da cozinha' });
     await user.click(editor);
-    // No user-event, cada `[` literal é escrito `[[`: `[[[[` produz `[[`.
     await user.type(editor, '[[[[');
     await user.type(editor, 'Etapa');
 

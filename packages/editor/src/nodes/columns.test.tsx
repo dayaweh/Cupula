@@ -8,11 +8,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { createNoteExtensions } from '../extensions.ts';
 
-/*
- * Blocos `columns`/`column` (D2): 2 ou 3 colunas, cada uma com blocos do contrato, grupos
- * acessíveis e recusa de colunas dentro de colunas (decisão do coordenador; 7.5/7.6).
- */
-
 const editors: Editor[] = [];
 
 function blockId(index: number): string {
@@ -80,7 +75,6 @@ function mount(content: EditorDoc): Editor {
   return editor;
 }
 
-/** Existe `columns` dentro de `columns` no JSON? */
 function hasNestedColumns(blocks: readonly JSONContent[]): boolean {
   for (const block of blocks) {
     if (block.type !== 'columns') continue;

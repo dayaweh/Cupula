@@ -6,20 +6,10 @@ import { describe, expect, it } from 'vitest';
 import { BLOCK_ID_NODE_TYPES, EDITOR_PENDING_NODES, createNoteSchema } from './extensions.ts';
 import { isDocSupportedBySchema } from './extensions.ts';
 
-/*
- * Mapa entre o vocabulário fechado do contrato (`EDITOR_NODES`/`EDITOR_MARKS`, seção 6.1) e as
- * extensões do TipTap (seções 2.2, 9.4/D1 e 9.4/D2).
- *
- * A regra é um-para-um: todo nó do contrato tem extensão, toda extensão tem nó no contrato.
- * `EDITOR_PENDING_NODES` ficou vazio quando D2 entregou os blocos próprios; este teste exige que
- * continue vazio e que cada nó serialize e reparseie para o mesmo JSON.
- */
-
 const schema = createNoteSchema();
 const pending = new Set<string>(EDITOR_PENDING_NODES);
 const blockIdTypes = new Set<string>(BLOCK_ID_NODE_TYPES);
 
-/** UUID fixo e válido para o exemplo (o teste não depende de aleatoriedade). */
 function blockId(index: number): string {
   return `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`;
 }
@@ -32,11 +22,6 @@ function paragraph(text: string, block: number): EditorBlock {
   };
 }
 
-/**
- * Documento que cobre todo o vocabulário do contrato. Também é o teste de atributos: se a
- * extensão carregar atributo fora do contrato (por exemplo `align` em célula ou `target` em
- * link), `editorDocSchema` recusa.
- */
 const VOCABULARY_DOC: EditorDoc = {
   type: 'doc',
   attrs: { version: 1 },

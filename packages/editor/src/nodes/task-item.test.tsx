@@ -7,11 +7,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { createNoteExtensions } from '../extensions.ts';
 
-/*
- * Checklist (contrato 7.5, QA-1-09): a caixa de tarefa é anunciada em pt-BR, com o texto da
- * tarefa no nome acessível e um rótulo próprio quando a tarefa está vazia.
- */
-
 const editors: Editor[] = [];
 
 function blockId(index: number): string {

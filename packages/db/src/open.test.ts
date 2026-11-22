@@ -81,7 +81,6 @@ describe('openDatabase', () => {
     expect(handle.sqlite.pragma('journal_mode', { simple: true })).toBe('wal');
     expect(handle.sqlite.pragma('foreign_keys', { simple: true })).toBe(1);
     expect(handle.sqlite.pragma('busy_timeout', { simple: true })).toBe(5000);
-    // 1 = NORMAL
     expect(handle.sqlite.pragma('synchronous', { simple: true })).toBe(1);
     handle.close();
     handle.close();

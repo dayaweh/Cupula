@@ -14,7 +14,6 @@ function errorCode(error: unknown): string | undefined {
   return undefined;
 }
 
-/** Grava cada blob em `<raiz>/<2 primeiros caracteres>/<key>`. */
 export class DiskFileStore implements FileStore {
   readonly #root: string;
 
@@ -22,15 +21,11 @@ export class DiskFileStore implements FileStore {
     this.#root = path.resolve(rootDir);
   }
 
-  /** Valida a chave antes de qualquer acesso a disco e devolve o caminho do blob. */
   #pathFor(key: string): string {
-    // O `typeof` protege contra chamadas sem tipos; a regex não deixa passar separador,
-    // `..`, NUL, letra de unidade nem maiúscula.
     if (typeof key !== 'string' || !KEY_PATTERN.test(key)) {
       throw new InvalidStorageKeyError();
     }
     const resolved = path.resolve(this.#root, key.slice(0, 2), key);
-    // Defesa em profundidade: mesmo que a regex mude um dia, nada sai da raiz.
     if (!resolved.startsWith(this.#root + path.sep)) {
       throw new InvalidStorageKeyError();
     }
@@ -44,7 +39,6 @@ export class DiskFileStore implements FileStore {
     }
     await mkdir(path.dirname(target), { recursive: true });
 
-    // O temporário fica na mesma pasta para a troca final ser atômica (mesmo volume).
     const temp = `${target}.${randomBytes(8).toString('hex')}.tmp`;
     try {
       const handle = await open(temp, 'wx');
@@ -56,16 +50,13 @@ export class DiskFileStore implements FileStore {
       }
       await this.#publish(temp, target);
     } finally {
-      // Depois de publicar por `rename` o temporário já não existe; nos outros casos, limpa.
       await unlink(temp).catch(() => undefined);
     }
   }
 
-  /** Move o temporário para o destino sem nunca sobrescrever um blob existente. */
   async #publish(temp: string, target: string): Promise<void> {
     try {
-      // `link` falha com EEXIST se o destino existir, de forma atômica. `rename`
-      // sobrescreveria em silêncio se outra gravação tivesse terminado nesse meio-tempo.
+      // `link` falha com EEXIST de forma atômica; `rename` sobrescreveria em silêncio.
       await link(temp, target);
       return;
     } catch (error) {
@@ -133,7 +124,6 @@ export class DiskFileStore implements FileStore {
         continue;
       }
       for (const name of await this.#readDir(path.join(this.#root, shard))) {
-        // Ignora temporários de gravações interrompidas e qualquer arquivo estranho.
         if (KEY_PATTERN.test(name) && name.startsWith(shard)) {
           yield name;
         }
@@ -157,7 +147,6 @@ export class DiskFileStore implements FileStore {
       return await readdir(dir);
     } catch (error) {
       const code = errorCode(error);
-      // Raiz ainda não criada, ou um arquivo solto onde se esperava uma pasta.
       if (code === 'ENOENT' || code === 'ENOTDIR') {
         return [];
       }

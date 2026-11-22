@@ -2,7 +2,6 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup } from '@testing-library/react';
 import { afterEach, beforeEach, vi } from 'vitest';
 
-// O jsdom não traz estas APIs de navegador, usadas pelo Radix e pelo cmdk.
 class ResizeObserverStub {
   observe(): void {}
   unobserve(): void {}

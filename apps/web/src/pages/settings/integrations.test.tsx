@@ -4,16 +4,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { FakeApi } from '../../test/fake-api.ts';
 import { renderApp } from '../../test/render-app.tsx';
 
-/**
- * Espera a tela terminar de montar sem depender de relógio (REV-3-20).
- *
- * O `findBy*` do Testing Library para no teto de 1 000 ms de **tempo de parede**; com a suíte
- * inteira em paralelo, o carregamento dos blocos `lazy()` passava desse teto mesmo sem nada
- * errado no estado. Aqui a espera é o próprio evento: `await import()` do mesmo módulo que o
- * roteador pede — a primeira renderização já o disparou, então a promessa resolve quando o
- * bloco chega —, o `state.initialized` do roteador e um giro de microtasks dentro de `act`,
- * como o `use-calendar-drag.test.tsx` fez com os avisos. Sem `timeout` maior.
- */
 async function settleApp(router: ReturnType<typeof renderApp>['router']): Promise<void> {
   await act(async () => {
     await import('./settings-page.tsx');
@@ -66,7 +56,6 @@ describe('configurações: integrações', () => {
   it('desconectado: "Conectar Google" pede a URL de autorização ao servidor', async () => {
     const user = userEvent.setup();
     const api = new FakeApi();
-    // A navegação do jsdom não sai da página; o teste confere a chamada, não a saída.
     const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     try {
       const { router } = renderApp('/configuracoes/integracoes', { api });

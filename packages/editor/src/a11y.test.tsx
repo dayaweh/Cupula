@@ -11,22 +11,10 @@ import { NoteEditor } from './note-editor.tsx';
 import { SLASH_MENU_CHARACTER } from './shortcuts.ts';
 import { SaveStatus } from './save-status.tsx';
 
-/*
- * Acessibilidade, barra de formatação, link e anúncio do salvamento (contrato da fase 1,
- * seções 7.4, 7.5, 7.6 e 9.4/D5).
- *
- * Cobre o aceite de D5: `role="textbox"` com `aria-labelledby`/`aria-describedby`, títulos do
- * documento como h2/h3/h4, toolbar com navegação por setas e `aria-pressed`, diálogo de link com
- * foco preso, Escape devolvendo o foco e `javascript:` recusado, e o estado de salvamento em
- * `aria-live="polite"`.
- */
-
-/** UUID fixo e válido (o teste não depende de aleatoriedade). */
 function blockId(index: number): string {
   return `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`;
 }
 
-/* O jsdom não mede layout; o ProseMirror chama estas APIs ao rolar até a seleção. */
 function emptyRectList(): DOMRectList {
   return { length: 0, item: () => null, [Symbol.iterator]: () => [][Symbol.iterator]() };
 }
@@ -37,7 +25,6 @@ Element.prototype.getClientRects = emptyRectList;
 Element.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 0, 0);
 document.elementFromPoint = () => null;
 
-/** Documento com os três níveis de título do contrato (§ 7.5). */
 const HEADINGS_DOC: EditorDoc = {
   type: 'doc',
   attrs: { version: 1 },
@@ -161,7 +148,6 @@ describe('acessibilidade do editor (D5)', () => {
     await user.keyboard('{Enter}');
 
     expect(bold).toHaveAttribute('aria-pressed', 'true');
-    // O comando devolve o foco ao texto (no React o `focus` do TipTap é assíncrono).
     await waitFor(() => {
       expect(screen.getByRole('textbox')).toHaveFocus();
     });
@@ -211,10 +197,8 @@ describe('acessibilidade do editor (D5)', () => {
 
     expect(urlInput).toHaveFocus();
 
-    // Shift+Tab no primeiro campo vai para o último controle...
     await user.tab({ shift: true });
     expect(apply).toHaveFocus();
-    // ...e Tab no último volta para o primeiro: o foco não escapa do diálogo.
     await user.tab();
     expect(urlInput).toHaveFocus();
 
@@ -241,7 +225,6 @@ describe('acessibilidade do editor (D5)', () => {
     expect(urlInput).toHaveAttribute('aria-invalid', 'true');
     expect(urlInput).toHaveFocus();
 
-    // O texto da nota não recebeu marca nenhuma: `onSave` só viu a digitação, se houve.
     for (const [saved] of onSave.mock.calls) {
       expect(JSON.stringify(saved)).not.toContain('javascript:');
     }

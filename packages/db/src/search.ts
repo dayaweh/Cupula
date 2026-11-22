@@ -40,7 +40,6 @@ export function buildMatchExpression(input: string): string | null {
   const terms = input
     .replaceAll('\u0000', ' ')
     .split(/\s+/u)
-    // Termo sem letra nem número não gera token no `unicode61` e só atrapalharia a consulta.
     .filter((term) => /[\p{L}\p{N}]/u.test(term))
     .slice(0, MAX_TERMS)
     .map((term) => `"${term.replaceAll('"', '""')}"*`);
@@ -99,7 +98,7 @@ function remove(handle: DatabaseHandle, ref: SearchRef): void {
 
 function upsert(handle: DatabaseHandle, doc: SearchDocument, now: number = Date.now()): void {
   // FTS5 não tem chave única nem UPDATE barato de texto: troca-se o documento apagando e
-  // inserindo com o mesmo `rowid`, na mesma transação, e o mapa continua valendo.
+  // inserindo com o mesmo `rowid`.
   const replace = handle.sqlite.transaction(() => {
     const rowid = findRowid(handle, doc);
     const insert = handle.sqlite.prepare(

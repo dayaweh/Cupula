@@ -14,8 +14,8 @@ const KEY_BYTES = 32;
 const SALT_BYTES = 16;
 const IV_BYTES = 12;
 const TAG_BYTES = 16;
-// Valores dos enums `Algorithm.Argon2id` e `Version.V0x13` de @node-rs/argon2. São
-// `const enum` ambientes, que não podem ser importados com `isolatedModules`.
+// `Algorithm.Argon2id` e `Version.V0x13` de @node-rs/argon2: `const enum` ambiente, que não
+// pode ser importado com `isolatedModules`.
 const ARGON2ID = 2;
 const ARGON2_VERSION_0X13 = 1;
 
@@ -32,36 +32,28 @@ export interface Keystore {
     readonly memoryKiB: number;
     readonly iterations: number;
     readonly parallelism: number;
-    /** base64, 16 bytes */
     readonly salt: string;
   };
   readonly wrappedKey: {
-    /** base64, 12 bytes */
     readonly iv: string;
-    /** base64, 32 bytes */
     readonly ciphertext: string;
-    /** base64, 16 bytes */
     readonly tag: string;
   };
-  /** ISO 8601 */
   readonly createdAt: string;
 }
 
-/** Parâmetros usados em cofres novos e na troca de senha. */
 export const DEFAULT_KDF_PARAMS: KdfParams = Object.freeze({
   memoryKiB: 256 * 1024,
   iterations: 3,
   parallelism: 1,
 });
 
-/** Mínimo aceito ao ler um cofre. Abaixo disso o arquivo é tratado como adulterado. */
 export const MIN_KDF_PARAMS: KdfParams = Object.freeze({
   memoryKiB: 64 * 1024,
   iterations: 3,
   parallelism: 1,
 });
 
-/** Teto aceito ao ler um cofre: um arquivo adulterado não pode travar o processo no KDF. */
 export const MAX_KDF_PARAMS: KdfParams = Object.freeze({
   memoryKiB: 1024 * 1024,
   iterations: 10,
@@ -69,12 +61,10 @@ export const MAX_KDF_PARAMS: KdfParams = Object.freeze({
 });
 
 export interface CreateKeystoreOptions {
-  /** Somente para testes: troca `DEFAULT_KDF_PARAMS` por parâmetros mais baratos. */
   readonly kdfParams?: KdfParams;
 }
 
 export interface ParseKeystoreOptions {
-  /** Somente para testes: aceita parâmetros de KDF abaixo do mínimo de produção. */
   readonly allowWeakKdfForTests?: boolean;
 }
 
@@ -98,13 +88,11 @@ function readInteger(value: unknown, field: string): number {
   return value;
 }
 
-/** Valida base64 canônico com o tamanho exato e devolve a string original. */
 function readBase64(value: unknown, field: string, expectedBytes: number): string {
   if (typeof value !== 'string' || !/^[A-Za-z0-9+/]*={0,2}$/.test(value)) {
     throw new InvalidKeystoreError(`Cofre inválido: "${field}" precisa estar em base64.`);
   }
   const decoded = Buffer.from(value, 'base64');
-  // O decodificador do Node é tolerante; reencodar garante a forma canônica.
   if (decoded.length !== expectedBytes || decoded.toString('base64') !== value) {
     throw new InvalidKeystoreError(`Cofre inválido: "${field}" tem tamanho ou formato inesperado.`);
   }
@@ -127,7 +115,6 @@ function assertKdfParams(params: KdfParams, allowWeak: boolean): void {
   ) {
     throw new InvalidKeystoreError('Parâmetros do KDF acima do teto permitido.');
   }
-  // Piso absoluto do Argon2 (8 KiB por linha de paralelismo), que vale até em teste.
   if (parallelism < 1 || iterations < 1 || memoryKiB < 8 * parallelism) {
     throw new InvalidKeystoreError('Parâmetros do KDF inválidos.');
   }
@@ -141,10 +128,6 @@ function assertKdfParams(params: KdfParams, allowWeak: boolean): void {
   }
 }
 
-/**
- * Valida o conteúdo lido de `keystore.json`. Recusa parâmetros de KDF abaixo do mínimo
- * (rebaixamento por arquivo adulterado) e acima do teto (negação de serviço).
- */
 export function parseKeystore(value: unknown, options: ParseKeystoreOptions = {}): Keystore {
   const root = readRecord(value, 'keystore');
   if (root.version !== KEYSTORE_VERSION) {
@@ -191,9 +174,8 @@ async function deriveKek(password: string, salt: Buffer, params: KdfParams): Pro
   const passwordBytes = Buffer.from(password, 'utf8');
   try {
     return await hashRaw(passwordBytes, {
-      // Os enums do pacote não existem em tempo de execução (o objeto exportado é vazio),
-      // então o número literal é o único jeito de fixar algoritmo e versão. O teste
-      // "deriva a KEK com Argon2id v1.3" confere o resultado pela string PHC.
+      // Os enums do pacote não existem em tempo de execução (o objeto exportado é vazio); o número
+      // literal é o único jeito de fixar algoritmo e versão.
       // eslint-disable-next-line @typescript-eslint/no-unsafe-enum-assignment
       algorithm: ARGON2ID,
       // eslint-disable-next-line @typescript-eslint/no-unsafe-enum-assignment
@@ -209,10 +191,6 @@ async function deriveKek(password: string, salt: Buffer, params: KdfParams): Pro
   }
 }
 
-/**
- * AAD do embrulho: versão e parâmetros do KDF. Trocar qualquer um deles no arquivo
- * invalida a tag, mesmo que a KEK resultante fosse a mesma.
- */
 function wrapAad(kdf: Keystore['kdf']): Buffer {
   return Buffer.from(
     `cupula/keystore/v${KEYSTORE_VERSION}|${kdf.algorithm}|m=${kdf.memoryKiB}|t=${kdf.iterations}|p=${kdf.parallelism}|salt=${kdf.salt}`,
@@ -263,10 +241,6 @@ function resolveKdfParams(options: CreateKeystoreOptions): KdfParams {
   return options.kdfParams;
 }
 
-/**
- * Gera a chave mestra e o cofre que a guarda embrulhada pela senha.
- * Quem chama é dono da `masterKey` devolvida e deve zerá-la ao terminar.
- */
 export async function createKeystore(
   password: string,
   options: CreateKeystoreOptions = {},
@@ -284,19 +258,12 @@ export async function createKeystore(
   }
 }
 
-/**
- * Devolve a chave mestra. Senha errada e cofre adulterado lançam o mesmo
- * `InvalidPasswordError`. Cofre com forma inválida lança `InvalidKeystoreError`.
- */
 export async function unlockKeystore(
   keystore: Keystore,
   password: string,
   options: ParseKeystoreOptions = {},
 ): Promise<Buffer> {
-  // Revalida mesmo recebendo o tipo certo: os limites do KDF valem também para
-  // quem esqueceu de chamar `parseKeystore` ao ler o arquivo.
   const parsed = parseKeystore(keystore, options);
-  // Senha acima do teto nunca foi aceita na criação; recusa sem pagar o KDF.
   if (password.length > MAX_RAW_PASSWORD_LENGTH) {
     throw new InvalidPasswordError();
   }
@@ -314,7 +281,6 @@ export async function unlockKeystore(
     );
     decipher.setAAD(wrapAad(parsed.kdf));
     decipher.setAuthTag(Buffer.from(parsed.wrappedKey.tag, 'base64'));
-    // `update` devolve bytes ainda não autenticados; só saem daqui depois do `final`.
     const unverified = decipher.update(Buffer.from(parsed.wrappedKey.ciphertext, 'base64'));
     try {
       decipher.final();
@@ -328,7 +294,6 @@ export async function unlockKeystore(
   }
 }
 
-/** Troca a senha: reembrulha a mesma chave mestra com sal novo. */
 export async function rewrapKeystore(
   keystore: Keystore,
   currentPassword: string,

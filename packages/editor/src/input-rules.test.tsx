@@ -8,14 +8,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { createEmptyNoteDoc } from './extensions.ts';
 import { NoteEditor } from './note-editor.tsx';
 
-/*
- * Markdown ao digitar (contrato da fase 1, seções 7.5 e 9.4/D3).
- *
- * Cada caso digita a sintaxe num editor novo e confere o nó que ficou no documento salvo. A saída
- * passa por `editorDocSchema` em `lastSaved`, então uma regra que criasse atributo fora do
- * contrato também falharia aqui.
- */
-
 function emptyRectList(): DOMRectList {
   return { length: 0, item: () => null, [Symbol.iterator]: () => [][Symbol.iterator]() };
 }
@@ -51,7 +43,6 @@ function lastSaved(onSave: ReturnType<typeof vi.fn<(doc: EditorDoc) => void>>): 
 
 interface MarkdownCase {
   readonly name: string;
-  /** Texto digitado; `[[` é a forma de digitar um `[` literal no user-event. */
   readonly typed: string;
   readonly check: (doc: EditorDoc) => void;
 }

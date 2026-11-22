@@ -13,7 +13,6 @@ describe('sealSecret e openSecret', () => {
   it('faz a ida e a volta e não deixa o segredo no blob', () => {
     const sealed = sealSecret(TOKENS_KEY, LOCATION, REFRESH);
     expect(sealed).not.toContain('refresh-token');
-    // Coluna de texto: base64 do formato de `encryptBlob` (versão 1, iv 12, tag 16).
     const blob = Buffer.from(sealed, 'base64');
     expect(blob[0]).toBe(1);
     expect(blob).toHaveLength(1 + 12 + 16 + Buffer.byteLength(REFRESH, 'utf8'));

@@ -9,13 +9,6 @@ import {
 } from './shortcuts.ts';
 import type { ShortcutEventLike } from './shortcuts.ts';
 
-/*
- * Atalhos do editor (contrato da fase 1, seção 7.5).
- *
- * A lista é a fonte que a tela de atalhos (`Ctrl/Cmd+/`, D5) vai ler: aqui garantimos que o
- * atalho do menu do bloco está documentado e reconhecido, e que toda legenda tem texto em pt-BR.
- */
-
 function event(overrides: Partial<ShortcutEventLike> = {}): ShortcutEventLike {
   return {
     key: 'b',

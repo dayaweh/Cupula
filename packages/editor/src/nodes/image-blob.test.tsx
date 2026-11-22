@@ -10,13 +10,6 @@ import { BlobUrlCache } from '../media/blob-cache.ts';
 import { NoteEditor } from '../note-editor.tsx';
 import type { NoteFileInfo } from './file-info.ts';
 
-/*
- * Ligação do cache de blobs (D4) ao node view da imagem (D5, contrato § 2.10).
- *
- * Sem cache, o `src` continua sendo a rota de arquivos (comportamento de D2). Com cache, o blob é
- * buscado uma vez, vira URL `blob:` reaproveitada e a URL é revogada quando o editor desmonta.
- */
-
 function blockId(index: number): string {
   return `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`;
 }

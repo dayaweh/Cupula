@@ -17,13 +17,6 @@ import {
   uploadNoteFile,
 } from './upload.ts';
 
-/*
- * Anexos no editor (contrato da fase 1, seções 2.10, 6.4, 9.4/D4 e resposta 5 do dono):
- * limites de 50 MiB e 200 anexos antes do envio, upload pela rota real `POST /api/v1/files`,
- * estado de envio em `aria-live` e inserção de `imageBlock`/`fileBlock`, com erro que não
- * deixa bloco quebrado.
- */
-
 const FIXED_ID = '00000000-0000-4000-8000-000000000042';
 const editors: Editor[] = [];
 
@@ -57,7 +50,6 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-/** Arquivo com tamanho controlado sem alocar 50 MiB de memória no teste. */
 function fileWithSize(name: string, size: number, mime = 'image/png'): File {
   const file = new File(['x'], name, { type: mime });
   Object.defineProperty(file, 'size', { value: size, configurable: true });

@@ -10,45 +10,16 @@ import type { NoteFileResolver } from './file-info.ts';
 import { createNoteNodeLiveOptions } from './live-options.ts';
 import type { NoteNodeLiveOptions } from './live-options.ts';
 
-/**
- * Bloco `imageBlock` (contrato da fase 1, seções 2.10, 6.1, 6.3 e 7.5).
- *
- * O documento guarda apenas `blockId`, `fileId`, `alt`, `caption`, `width` e `height` — nunca
- * `src` livre. A URL de conteúdo é montada no front a partir do `fileId`
- * (`GET /api/v1/files/:id`, mesma origem).
- *
- * SVG nunca vira `<img>` (S7): o node view só cria a imagem quando o resolvedor de arquivos diz
- * que o MIME é raster permitido. Sem metadados, com MIME desconhecido ou SVG, o bloco mostra o
- * cartão de download. O `<img>` usa `loading="lazy"` e `decoding="async"` (2.10).
- *
- * **Cache de blobs (D4/D5, seção 2.10).** A rota responde `Cache-Control: private, no-store`, então
- * o editor injeta um `BlobUrlCache` (LRU de 50 entradas/100 MB). Com cache, o `src` da imagem é
- * uma URL `blob:` criada uma vez e reaproveitada em toda rolagem; sem cache (teste, uso isolado),
- * o `src` continua sendo a rota de arquivos. Nenhuma URL é revogada pelo node view: o cache é
- * compartilhado entre blocos e revoga tudo no desmonte do editor (`useBlobUrlCache`).
- */
-
 export interface ImageBlockOptions {
   readonly HTMLAttributes: Record<string, string>;
-  /** Metadados do anexo (nome/MIME/tamanho), injetados pela tela. */
   readonly resolveFile?: NoteFileResolver | undefined;
-  /** Cache LRU de URLs `blob:` dos anexos; ausente mantém a rota direta. */
   readonly blobCache?: BlobUrlCache | undefined;
-  /** Carrega o blob de um anexo; o padrão é `GET /api/v1/files/:id` nesta mesma origem. */
   readonly loadBlob?: ((fileId: string) => Promise<Blob>) | undefined;
-  /**
-   * Suporte estável das opções que mudam sem recriar o editor (metadados que chegam depois).
-   * Sem ele, as opções acima valem só no primeiro render.
-   */
   readonly liveOptions?: NoteNodeLiveOptions | undefined;
 }
 
 const IMAGE_LABEL_KEY = 'editor.image.label';
 
-/**
- * Blob do anexo pela rota real de arquivos (seção 2.10). `no-store` é exatamente o motivo de o
- * cache existir; falha é tratada por quem chama, que cai para o `src` direto.
- */
 export async function fetchAttachmentBlob(fileId: string): Promise<Blob> {
   const response = await fetch(fileContentUrl(fileId), {
     credentials: 'same-origin',
@@ -63,7 +34,6 @@ export async function fetchAttachmentBlob(fileId: string): Promise<Blob> {
   return response.blob();
 }
 
-/** Aplica largura/altura relativas (10–100) como medidas de layout, nunca como cor. */
 function applyImageSize(dom: HTMLElement, node: ProseMirrorNode): void {
   const width = readNumberAttribute(node.attrs, 'width');
   const height = readNumberAttribute(node.attrs, 'height');
@@ -79,14 +49,9 @@ interface PaintOptions {
   readonly resolveFile: NoteFileResolver | undefined;
   readonly blobCache: BlobUrlCache | undefined;
   readonly loadBlob: ((fileId: string) => Promise<Blob>) | undefined;
-  /** Ainda é o desenho atual do bloco? Evita `src` atrasado depois de troca/desmonte. */
   readonly isCurrent: () => boolean;
 }
 
-/**
- * Preenche o `<img>` com a URL do cache (ou direto na rota, sem cache). A carga é assíncrona;
- * o token de `isCurrent` garante que uma resposta velha não sobrescreve o bloco atual.
- */
 function applyImageSource(image: HTMLImageElement, fileId: string, options: PaintOptions): void {
   const { blobCache, isCurrent } = options;
   const loadBlob = options.loadBlob ?? fetchAttachmentBlob;
@@ -112,15 +77,12 @@ function applyImageSource(image: HTMLImageElement, fileId: string, options: Pain
       image.setAttribute('src', url);
     })
     .catch(() => {
-      // Falha de rede não deixa bloco quebrado: a rota direta ainda desenha a imagem (ou o
-      // navegador mostra o estado de erro padrão).
       if (!isCurrent()) return;
       image.removeAttribute('data-loading');
       image.setAttribute('src', fileContentUrl(fileId));
     });
 }
 
-/** Desenha o conteúdo do bloco: imagem quando seguro, cartão em todo o resto. */
 function paintImageBlock(dom: HTMLElement, node: ProseMirrorNode, options: PaintOptions): void {
   const doc = dom.ownerDocument;
   dom.replaceChildren();
@@ -287,8 +249,6 @@ export const ImageBlock = Node.create<ImageBlockOptions>({
         current = updated;
         generation += 1;
         const token = generation;
-        // Lê os valores agora, não na criação do node view: o `resolveFile` pode ter mudado
-        // desde o primeiro render (metadados do anexo chegaram depois).
         const values = live.values();
         paintImageBlock(dom, current, {
           resolveFile: values.resolveFile,
@@ -300,8 +260,6 @@ export const ImageBlock = Node.create<ImageBlockOptions>({
 
       paint(node);
 
-      // A tela avisa quando os metadados mudaram; repintar é barato e não toca no documento
-      // nem na seleção (o cursor continua onde estava).
       const unsubscribe = live.subscribe(() => {
         paint(current);
       });
@@ -314,12 +272,9 @@ export const ImageBlock = Node.create<ImageBlockOptions>({
           return true;
         },
         destroy: () => {
-          // As URLs `blob:` pertencem ao cache (compartilhado): quem revoga é o `dispose` do
-          // desmonte do editor. Aqui só impedimos resposta atrasada de tocar num bloco morto.
           alive = false;
           unsubscribe();
         },
-        // O bloco é atômico: nada dentro dele é conteúdo editável.
         ignoreMutation: () => true,
       };
     };

@@ -37,23 +37,6 @@ import type { NoteFileResolver } from './file-info.ts';
 import { createNoteNodeLiveOptions } from './live-options.ts';
 import type { NoteDatabaseApi, NoteNodeLiveOptions } from './live-options.ts';
 
-/**
- * Bloco `databaseBlock` (contrato da fase 1, seções 2.3, 4.5, 5.3, 7.5 e 7.6; QA-1-05).
- *
- * O documento guarda **só** a configuração de exibição (`blockId`, `view`, `title`, `groupField`,
- * `sortField` e `sortDir`). Campos e linhas vivem em `note_db_fields`/`note_db_rows` e chegam por
- * `databaseApi`, injetada pela tela: o pacote do editor não importa `@cupula/domain`, servidor nem
- * a API do app. Editar célula chama a API e **não** regrava o documento; trocar visão, ordenação ou
- * agrupamento muda o nó (configuração), como manda a 2.3.
- *
- * Acessibilidade (7.5): a tabela é `role="grid"` com `aria-rowcount`/`aria-colcount` e `<th>`
- * reais; cada célula editável é um controle rotulado pelo campo e pela linha; as visões, os
- * campos e o quadro têm nomes acessíveis e funcionam por teclado. Celular (7.6): a rolagem fica
- * contida no bloco (`.note-database__scroll`), nunca na página.
- *
- * R8: sete tipos de campo e quatro visões; nada de fórmula, relação ou automação.
- */
-
 const VIEW_LABEL_KEYS = {
   table: 'editor.database.views.table',
   list: 'editor.database.views.list',
@@ -71,7 +54,6 @@ const FIELD_TYPE_LABEL_KEYS = {
   file: 'editor.database.fieldTypes.file',
 } as const satisfies Readonly<Record<NoteDbFieldType, MessageKey>>;
 
-/** Visão válida do contrato; fora dela, tabela (defesa para HTML colado). */
 export function isDatabaseView(value: string | null): value is EditorDatabaseView {
   if (value === null) return false;
   return EDITOR_DATABASE_VIEWS.some((view) => view === value);
@@ -84,12 +66,10 @@ function databaseViewOf(node: ProseMirrorNode): EditorDatabaseView {
 
 const FIELD_KEY_PATTERN = /^[a-z][a-z0-9_]{0,39}$/;
 
-/** Chave de campo válida do contrato (seção 3.1); fora da regra, o atributo não entra. */
 function readFieldKey(value: string | null): string | null {
   return value !== null && FIELD_KEY_PATTERN.test(value) ? value : null;
 }
 
-/** Título do bloco limitado ao teto do contrato. */
 function readDatabaseTitle(value: string | null): string | undefined {
   if (value === null) return undefined;
   return value.slice(0, 120);
@@ -101,15 +81,9 @@ function readSortDir(value: string | null): 'asc' | 'desc' {
 
 export interface DatabaseBlockOptions {
   readonly HTMLAttributes: Record<string, string>;
-  /** Campos e linhas (API injetada pela tela); sem ela o bloco mostra só a configuração. */
   readonly databaseApi?: NoteDatabaseApi | undefined;
-  /** Suporte estável das opções que mudam sem recriar o editor. */
   readonly liveOptions?: NoteNodeLiveOptions | undefined;
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Célula: um controle por tipo de campo (4.5), com o mesmo nome acessível em todas as visões.
- * ---------------------------------------------------------------------------------------------- */
 
 interface DatabaseCellProps {
   readonly field: NoteDbField;
@@ -117,7 +91,6 @@ interface DatabaseCellProps {
   readonly rowIndex: number;
   readonly editable: boolean;
   readonly resolveFile: NoteFileResolver | undefined;
-  /** Upload pelo caminho dos anexos da nota; sem ele, o campo Arquivo mostra o id em texto. */
   readonly uploadFile?: ((file: File) => Promise<FileMeta>) | undefined;
   readonly onCommit: (value: NoteDbValue) => Promise<boolean>;
 }
@@ -134,8 +107,6 @@ function DatabaseCell({
   const t = useT();
   const value = row.values[field.key];
   const label = t('editor.database.cell', { field: field.label, row: String(rowIndex + 1) });
-  // O controle de texto guarda o rascunho até o blur/Enter; o valor gravado é a referência para
-  // não enviar PATCH à toa. O componente é remontado quando o tipo do campo muda (key no pai).
   const [text, setText] = useState(() => cellTextOf(field, value));
   const [invalid, setInvalid] = useState(false);
 
@@ -225,8 +196,6 @@ function DatabaseCell({
         className="note-database__input"
         aria-label={label}
         aria-invalid={invalid ? true : undefined}
-        // Com a coluna mais estreita, o valor é cortado com reticências; o `title` guarda o
-        // valor inteiro para quem precisa conferir sem entrar na edição (QA-1-14).
         title={text.length > 0 ? text : undefined}
         value={text}
         disabled={!editable}
@@ -261,13 +230,6 @@ interface FileCellProps {
   readonly onCommit: (value: NoteDbValue) => Promise<boolean>;
 }
 
-/**
- * Célula do campo `file` (QA-1-15).
- *
- * Com `uploadFile` (a nota real injeta o upload com `pageId`), a pessoa escolhe um arquivo pelo
- * botão, o upload vira anexo da nota e o id é gravado na linha. Sem ele — modelo e leitura — fica
- * o texto com o id, que era o único caminho antes.
- */
 function FileCell({
   field,
   label,
@@ -398,10 +360,6 @@ function FileCell({
     </span>
   );
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Painel de campos: criar, renomear, trocar tipo, reordenar, remover e editar opções de seleção.
- * ---------------------------------------------------------------------------------------------- */
 
 interface FieldPanelProps {
   readonly panelId: string;
@@ -665,10 +623,6 @@ function DatabaseFieldPanel({
     </section>
   );
 }
-
-/* ------------------------------------------------------------------------------------------------
- * Visões
- * ---------------------------------------------------------------------------------------------- */
 
 interface RowsViewProps {
   readonly fields: readonly NoteDbField[];
@@ -984,10 +938,6 @@ function DatabaseBoard(
   );
 }
 
-/* ------------------------------------------------------------------------------------------------
- * O node view
- * ---------------------------------------------------------------------------------------------- */
-
 interface DatabaseBlockViewProps extends NodeViewProps {
   readonly live: NoteNodeLiveOptions;
 }
@@ -1032,7 +982,6 @@ export function DatabaseBlockView({
       const listed = await api.listFields(blockId);
       let current = sortFields(listed.items);
       if (current.length === 0 && editor.isEditable) {
-        // O aceite pede o campo título desde a criação: bloco sem campo nenhum ganha "Título".
         const seeded = await api.saveFields(blockId, {
           fields: [defaultTitleField(translate('editor.database.titleField'))],
         });
@@ -1050,14 +999,11 @@ export function DatabaseBlockView({
   }, [api, blockId, editor.isEditable, translate]);
 
   useEffect(() => {
-    // Fora do corpo do efeito: o lint do React não aceita `setState` síncrono em efeito. A
-    // primeira carga já nasce com `status = 'loading'`.
     queueMicrotask(() => {
       void load();
     });
   }, [load]);
 
-  /** Recarrega do zero (botão do estado de erro). */
   const retry = useCallback((): void => {
     setStatus('loading');
     setError(null);

@@ -1,8 +1,3 @@
-/* ==========================================================================
-   CÚPULA · base
-   Só consome tokens. Nenhuma cor fixa aqui (há um teste que garante isso).
-   ========================================================================== */
-
 @layer base {
   html {
     background: var(--paper);
@@ -26,7 +21,6 @@
     isolation: isolate;
   }
 
-  /* Grão de papel sobre a página inteira: máscara de ruído tingida por --grain. */
   body::before {
     content: '';
     position: fixed;
@@ -51,8 +45,6 @@
     outline-offset: 2px;
   }
 
-  /* Troca de tema: transição curta só enquanto o atributo está presente,
-     para não animar a primeira pintura. */
   html[data-theme-transition],
   html[data-theme-transition] *,
   html[data-theme-transition] *::before,
@@ -75,13 +67,11 @@
   }
 }
 
-/* Títulos em Fraunces: eixos e aperto de letras vêm junto com a família. */
 .font-display {
   font-variation-settings: var(--display-axes);
   letter-spacing: var(--tracking-snug);
 }
 
-/* Superfície com grão próprio (ex.: barra lateral, que cobre o grão da página). */
 .paper-grain {
   position: relative;
   isolation: isolate;
@@ -97,7 +87,6 @@
   mask: var(--grain-texture) 0 0 / 240px 240px;
 }
 
-/* Atmosfera por área: luz na cor da área entrando pelo topo do papel. */
 .area-atmosphere {
   --atmosphere: var(--area-wash);
   transition: --atmosphere var(--dur-atmosphere) var(--ease-soft);
@@ -110,19 +99,12 @@
     );
 }
 
-/* Rolagem com barra fina nas cores do papel. */
 .scroll-area {
   scrollbar-width: thin;
   scrollbar-color: var(--line-strong) transparent;
   overscroll-behavior: contain;
 }
 
-/*
- * Faixa rolável na horizontal (seções das Configurações no celular): as bordas
- * esmaecem, avisando que há mais itens para os lados. A máscara usa a opacidade
- * de um token, então acompanha o tema e não depende do fundo atrás.
- * No computador a faixa vira uma coluna fixa e a máscara sai.
- */
 .scroll-fade-x {
   -webkit-mask-image: linear-gradient(
     to right,
@@ -146,13 +128,11 @@
   }
 }
 
-/* <select> nativo: onde o navegador permite, a lista também usa os tokens. */
 @supports (appearance: base-select) {
   .select-native,
   .select-native::picker(select) {
     appearance: base-select;
   }
-  /* No modo base-select o valor deixa de ser centrado pelo navegador. */
   .select-native {
     display: inline-flex;
     align-items: center;

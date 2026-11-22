@@ -3,13 +3,6 @@ import { coreColumns } from './columns.ts';
 
 const { id, ...timestamps } = coreColumns();
 
-/**
- * Mapa entidade → `rowid` do documento em `search_fts`. Colunas comuns de uma tabela FTS5
- * não têm índice: sem este mapa, trocar ou remover um documento varre o índice inteiro.
- * É estado derivado (refeito a partir das entidades), por isso fica fora da exportação e
- * não tem chave estrangeira para `users`: o índice de busca também não tem e precisa
- * aceitar documentos durante a reconstrução.
- */
 export const searchDocs = sqliteTable(
   'search_docs',
   {

@@ -1,18 +1,3 @@
-/* ==========================================================================
-   CÚPULA · tokens do design system (direção "Ateliê")
-   Papel, cerâmica, caderno bem cuidado.
-
-   Este é o ÚNICO arquivo do front que pode conter cor fixa. Todo o resto
-   (componentes, telas, CSS de base) consome estes tokens. Um teste varre o
-   código e falha se achar cor fora daqui.
-
-   Tema: o atributo `data-theme="light|dark"` no <html> é sempre o tema já
-   resolvido (o script anti-flash e o ThemeProvider resolvem "seguir o sistema").
-   Densidade: `data-density="comfortable|compact"` no <html>.
-   ========================================================================== */
-
-/* ---------- Fontes locais (pacotes fontsource; nada de CDN) ---------- */
-/* Fraunces "full": traz os eixos SOFT e WONK, usados nos títulos. */
 @font-face {
   font-family: 'Fraunces';
   font-style: normal;
@@ -96,40 +81,29 @@
     U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 
-/* A cor da atmosfera é registrada para poder transicionar entre áreas. */
 @property --atmosphere {
   syntax: '<color>';
   inherits: true;
   initial-value: transparent;
 }
 
-/* ==========================================================================
-   TEMA CLARO (padrão)
-   ========================================================================== */
 :root {
   color-scheme: light;
 
-  /* ---------- Superfícies ---------- */
-  /* Papel: fundo da página. Creme quente. */
   --paper: oklch(96.6% 0.013 85);
   --paper-deep: oklch(94.6% 0.016 84);
-  /* Cerâmica: cartões e controles. */
   --surface: oklch(99.2% 0.006 88);
   --surface-2: oklch(96.2% 0.012 85);
   --surface-3: oklch(93.2% 0.016 84);
 
-  /* ---------- Bordas ---------- */
   --line: oklch(90.5% 0.015 82);
   --line-strong: oklch(84% 0.02 80);
-  /* Contorno de controle: precisa de 3:1 contra a superfície. */
   --control: oklch(58% 0.03 78);
 
-  /* ---------- Texto (tinta) ---------- */
   --ink: oklch(26% 0.016 60);
   --ink-2: oklch(42% 0.016 65);
   --ink-3: oklch(49% 0.016 70);
 
-  /* ---------- Acento (sálvia profunda) ---------- */
   --action: oklch(46% 0.065 152);
   --action-strong: oklch(40% 0.065 152);
   --on-action: oklch(98.5% 0.01 100);
@@ -137,7 +111,6 @@
   --action-ink: oklch(40% 0.07 152);
   --focus: oklch(50% 0.09 152);
 
-  /* ---------- Estados ---------- */
   --success-soft: oklch(93.5% 0.03 150);
   --success-mid: oklch(65% 0.065 150);
   --success-ink: oklch(40% 0.065 152);
@@ -154,11 +127,6 @@
   --info-mid: oklch(66% 0.06 245);
   --info-ink: oklch(41% 0.065 245);
 
-  /* ---------- Cores-assinatura das áreas ----------
-     soft : clara (selo, etiqueta, trilho)
-     mid  : média (barra, anel, marcador; 3:1 contra a superfície)
-     deep : profunda (texto e ícone; 4.5:1 sobre soft, wash e superfícies)
-     wash : lavagem da atmosfera (texto normal passa AA sobre ela)          */
   --area-home-soft: oklch(90.5% 0.018 78);
   --area-home-mid: oklch(64% 0.02 78);
   --area-home-deep: oklch(40% 0.018 65);
@@ -184,7 +152,6 @@
   --area-finance-deep: oklch(40% 0.065 152);
   --area-finance-wash: oklch(94% 0.034 150);
 
-  /* Projetos: índigo-ardósia, entre a névoa do Calendário e a lavanda dos Sonhos. */
   --area-projects-soft: oklch(93.5% 0.026 275);
   --area-projects-mid: oklch(66% 0.065 275);
   --area-projects-deep: oklch(42% 0.075 275);
@@ -205,23 +172,16 @@
   --area-dreams-deep: oklch(42% 0.075 300);
   --area-dreams-wash: oklch(93.5% 0.032 300);
 
-  /* ---------- Materiais ---------- */
-  /* Tinta do grão de papel: o alfa regula a força da textura. */
   --grain: oklch(34% 0.03 60 / 0.085);
   --selection: oklch(88% 0.05 150);
   --veil: oklch(30% 0.02 60 / 0.28);
   --code: oklch(95.2% 0.012 82);
 
-  /* ---------- Sombras em camadas (quentes) ---------- */
   --shade-a: oklch(40% 0.04 60 / 0.05);
   --shade-b: oklch(40% 0.04 60 / 0.07);
   --gleam: oklch(100% 0 0 / 0.7);
 }
 
-/* ==========================================================================
-   TEMA ESCURO · grafite quente, desenhado à parte: superfícies sobem em vez
-   de escurecer, pastéis ficam dessaturados e as tintas ganham luz.
-   ========================================================================== */
 :root[data-theme='dark'] {
   color-scheme: dark;
 
@@ -317,44 +277,33 @@
   --gleam: oklch(100% 0 0 / 0.045);
 }
 
-/* ==========================================================================
-   TOKENS QUE NÃO MUDAM COM O TEMA
-   ========================================================================== */
 :root {
-  /* Sombras compostas a partir das tintas de sombra do tema. */
   --elevation-1: 0 1px 1px var(--shade-a), 0 2px 5px -1px var(--shade-a);
   --elevation-2:
     0 1px 1px var(--shade-a), 0 3px 8px -2px var(--shade-b), 0 12px 24px -12px var(--shade-b);
   --elevation-3:
     0 2px 4px var(--shade-a), 0 12px 28px -6px var(--shade-b), 0 32px 64px -24px var(--shade-b);
-  /* Fio de luz no topo: dá o relevo de cerâmica. */
   --relief: inset 0 1px 0 var(--gleam);
 
-  /* Grão de papel: ruído fino só em alfa, usado como máscara sobre --grain. */
   --grain-texture: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1.6 0 0 0 -0.55'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 
-  /* Fraunces: terminais arredondados (SOFT no máximo), sem "wonk". */
   --display-axes: 'SOFT' 100, 'WONK' 0;
 
-  /* ---------- Movimento ---------- */
   --dur-1: 120ms;
   --dur-2: 220ms;
   --dur-3: 420ms;
   --dur-spring: 560ms;
   --dur-atmosphere: 900ms;
 
-  /* ---------- Medidas da casca ---------- */
   --sidebar-open: 17rem;
   --sidebar-collapsed: 4.25rem;
   --header-height: 3.5rem;
 
-  /* ---------- Área atual (padrão: Início) ---------- */
   --area-soft: var(--area-home-soft);
   --area-mid: var(--area-home-mid);
   --area-deep: var(--area-home-deep);
   --area-wash: var(--area-home-wash);
 
-  /* ---------- Densidade: confortável (padrão) ---------- */
   --control-sm: 2rem;
   --control-md: 2.375rem;
   --control-lg: 2.875rem;
@@ -386,7 +335,6 @@
   }
 }
 
-/* Cada elemento com data-area recebe os quatro tons da sua área. */
 [data-area='home'] {
   --area-soft: var(--area-home-soft);
   --area-mid: var(--area-home-mid);
@@ -442,17 +390,12 @@
   --area-wash: var(--area-dreams-wash);
 }
 
-/* ==========================================================================
-   PONTE COM O TAILWIND 4
-   As classes utilitárias só enxergam tokens: a paleta padrão é apagada.
-   ========================================================================== */
 @theme static {
   --font-*: initial;
   --font-display: 'Fraunces', 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
   --font-sans: 'Figtree', 'Segoe UI', system-ui, sans-serif;
   --font-mono: ui-monospace, 'Cascadia Code', 'SF Mono', Consolas, monospace;
 
-  /* Escala tipográfica: passos de ~1,2 a partir do corpo, afinados à mão. */
   --text-*: initial;
   --text-2xs: 0.6875rem;
   --text-2xs--line-height: 1.45;
@@ -503,7 +446,6 @@
 
   --ease-*: initial;
   --ease-soft: cubic-bezier(0.3, 0.7, 0.2, 1);
-  /* Mola com um leve repique (aproximação em linear()). */
   --ease-spring: linear(
     0,
     0.009,
@@ -586,7 +528,6 @@
   --inset-shadow-*: initial;
   --drop-shadow-*: initial;
 
-  /* Medidas que mudam com a densidade. */
   --spacing-control-sm: var(--control-sm);
   --spacing-control-md: var(--control-md);
   --spacing-control-lg: var(--control-lg);

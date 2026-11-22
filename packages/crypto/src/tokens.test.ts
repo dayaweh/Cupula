@@ -17,7 +17,6 @@ describe('tokens', () => {
   });
 
   it('hash é estável, em hexadecimal e diferente por token', () => {
-    // Vetor conhecido de SHA-256("abc").
     expect(hashToken('abc')).toBe(
       'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
     );
@@ -70,7 +69,6 @@ describe('assertPasswordPolicy', () => {
   });
 
   it('conta caracteres, não unidades UTF-16', () => {
-    // Cinco emojis são dez unidades UTF-16, mas só cinco caracteres.
     expect(() => {
       assertPasswordPolicy('😀'.repeat(5));
     }).toThrow(WeakPasswordError);
@@ -78,21 +76,18 @@ describe('assertPasswordPolicy', () => {
 
   it('conta o tamanho depois de normalizar (NFKC)', () => {
     const nfd = (count: number): string => 'é'.repeat(count).normalize('NFD');
-    // 9 letras acentuadas em NFD são 18 pontos de código, mas 9 caracteres normalizados.
     expect(() => {
       assertPasswordPolicy(nfd(9));
     }).toThrow(WeakPasswordError);
     expect(() => {
       assertPasswordPolicy(nfd(10));
     }).not.toThrow();
-    // 1024 letras em NFD são 2048 unidades cruas e cabem; 1025 não.
     expect(() => {
       assertPasswordPolicy(nfd(1024));
     }).not.toThrow();
     expect(() => {
       assertPasswordPolicy(nfd(1025));
     }).toThrow(WeakPasswordError);
-    // Entrada crua absurda é recusada antes de normalizar.
     expect(() => {
       assertPasswordPolicy('a'.repeat(1024 * 4 + 1));
     }).toThrow(WeakPasswordError);

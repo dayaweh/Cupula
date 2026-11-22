@@ -1,16 +1,6 @@
 /*
- * Guarda do `@font-face` dos ícones do FullCalendar (QA-3-02 e QA-4-03).
- *
- * O FullCalendar injeta o CSS **durante o import** de cada pacote (`injectStyles` no topo do
- * módulo), antes de qualquer corpo de componente rodar. Instalar o filtro de `insertRule` no
- * corpo do adaptador chegava tarde: quando a regra `@font-face` entrava, o Chrome já pedia a
- * fonte `data:` e acusava violação de `font-src 'self'` no console (QA-4-03). Por isso este
- * módulo é importado **antes** de `@fullcalendar/*` no adaptador: a ordem de avaliação dos
- * imports garante que o filtro existe antes das regras.
- *
- * O filtro descarta a regra na inserção; a remoção por CSSOM continua como rede de segurança
- * para uma folha que já estivesse no documento (HMR, navegador sem o filtro). A CSP **não** é
- * afrouxada: `font-src 'self'` continua valendo.
+ * O FullCalendar injeta o CSS no import dos pacotes, e o `@font-face` em `data:` viola
+ * `font-src 'self'`; este módulo é importado antes dele para filtrar a regra na inserção.
  */
 
 export function isIconFontRule(rule: string): boolean {
@@ -25,14 +15,6 @@ function isInsertRule(value: unknown): value is InsertRule {
   return typeof value === 'function';
 }
 
-/**
- * Descarta o `@font-face` dos ícones **na inserção** (QA-3-02).
- *
- * O índice é limitado ao tamanho atual da folha porque o chamador conta as posições antes do
- * lote — sem isso, o `insertRule` seguinte lançaria `IndexSizeError`.
- *
- * Devolve a restauração do `insertRule` original; o módulo instala uma vez, no import.
- */
 export function installIconFontRuleFilter(): () => void {
   if (restoreIconFontRuleFilter !== null) return restoreIconFontRuleFilter;
   if (typeof CSSStyleSheet === 'undefined') return () => undefined;
@@ -75,6 +57,5 @@ export function stripInjectedIconFont(root: ParentNode = document): number {
   return removed;
 }
 
-// Instalado no import: precisa valer antes de o primeiro pacote do FullCalendar ser avaliado.
 installIconFontRuleFilter();
 stripInjectedIconFont();

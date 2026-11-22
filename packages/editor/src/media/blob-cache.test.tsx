@@ -3,12 +3,6 @@ import { describe, expect, it } from 'vitest';
 
 import { BlobUrlCache, useBlobUrlCache } from './blob-cache.ts';
 
-/*
- * Cache de URLs `blob:` dos anexos (contrato da fase 1, seção 2.10): LRU de 50 entradas ou
- * 100 MB e revogação com `URL.revokeObjectURL` ao descartar a entrada, ao substituí-la e ao
- * desmontar o componente — sem vazar o `Blob` na memória.
- */
-
 interface FakeUrls {
   readonly created: string[];
   readonly revoked: string[];

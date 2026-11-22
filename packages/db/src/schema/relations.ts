@@ -17,8 +17,6 @@ export const links = sqliteTable(
     metaJson: text('meta_json', { mode: 'json' }).$type<JsonObject>(),
   },
   (t) => [
-    // Também atende às consultas por usuário e por origem. Em SQLite, `NULL` não colide
-    // com `NULL`, então as linhas pendentes ficam fora deste índice.
     uniqueIndex('links_source_target_relation_uq')
       .on(t.userId, t.sourceType, t.sourceId, t.targetType, t.targetId, t.relation)
       .where(notDeletedSql),
@@ -34,9 +32,7 @@ export const tags = sqliteTable(
   {
     ...baseColumns(),
     name: text('name').notNull(),
-    // Nome normalizado por `tagNameKey` (sem acento, sem diferença de maiúsculas). Quem
-    // grava ou renomeia a tag preenche junto com `name`. Existe porque o `lower()` do
-    // SQLite só converte ASCII: "Ação" e "AÇÃO" não colidiriam em um índice com ele.
+    // O `lower()` do SQLite só converte ASCII: "Ação" e "AÇÃO" não colidiriam num índice com ele.
     nameKey: text('name_key').notNull(),
     color: text('color'),
   },

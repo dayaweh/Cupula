@@ -14,7 +14,6 @@ let root: string;
 let store: DiskFileStore;
 
 beforeEach(async () => {
-  // A raiz fica um nível abaixo da pasta temporária para dar para ver se algo escapou dela.
   sandbox = await mkdtemp(path.join(os.tmpdir(), 'cupula-storage-'));
   root = path.join(sandbox, 'files');
   store = new DiskFileStore(root);
@@ -150,7 +149,6 @@ describe('DiskFileStore: chaves maliciosas', () => {
     await expect(store.delete(key)).rejects.toBeInstanceOf(InvalidStorageKeyError);
     await expect(store.exists(key)).rejects.toBeInstanceOf(InvalidStorageKeyError);
     await expect(store.stat(key)).rejects.toBeInstanceOf(InvalidStorageKeyError);
-    // Nem a raiz foi criada: a recusa aconteceu antes de qualquer acesso a disco.
     expect(await readdir(sandbox)).toEqual([]);
   });
 

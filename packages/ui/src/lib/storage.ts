@@ -1,5 +1,4 @@
-// O localStorage pode lançar (modo privado, cota, política do navegador):
-// preferência de interface nunca deve derrubar o app por isso.
+// O localStorage pode lançar (modo privado, cota, política do navegador).
 
 export function readStored(key: string): string | null {
   try {
