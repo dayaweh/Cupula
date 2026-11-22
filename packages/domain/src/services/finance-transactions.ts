@@ -1022,6 +1022,7 @@ export function createFinanceTransactionsService(
       occurrenceDay: extra.occurrenceDay ?? null,
       importBatchId: null,
       externalId: null,
+      travelExpenseId: null,
       autoClear: extra.autoClear,
       pageId: extra.pageId,
       revision: 1,

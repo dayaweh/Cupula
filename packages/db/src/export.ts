@@ -88,7 +88,28 @@ export function loadTable(
         .join(', ')})`;
       handle.sqlite.prepare(sql).run(...names.map((name) => toSqlValue(row[name])));
     }
+    if (table === 'travel_checklist_items' || table === 'travel_checklists') {
+      recalculateTravelChecklistCounts(handle);
+    }
   });
   insertAll();
   return { inserted: rows.length };
+}
+
+export function recalculateTravelChecklistCounts(handle: DatabaseHandle): void {
+  handle.sqlite
+    .prepare(
+      `UPDATE "travel_checklists" SET
+         "checked_count" = (
+           SELECT count(*) FROM "travel_checklist_items" i
+            WHERE i."checklist_id" = "travel_checklists"."id" AND i."deleted_at" is null
+              AND i."checked" = 1
+         ),
+         "item_count" = (
+           SELECT count(*) FROM "travel_checklist_items" i
+            WHERE i."checklist_id" = "travel_checklists"."id" AND i."deleted_at" is null
+         )
+       WHERE "deleted_at" is null`,
+    )
+    .run();
 }

@@ -5,6 +5,7 @@ import { baseColumns } from './base.ts';
 import { enumCheck, notDeletedSql } from './columns.ts';
 import { goals } from './goals.ts';
 import { pages } from './notes.ts';
+import { travelExpenses } from './travel.ts';
 
 export const FINANCE_ACCOUNT_KINDS = [
   'checking',
@@ -218,6 +219,7 @@ export const financeTransactions = sqliteTable(
     occurrenceDay: text('occurrence_day'),
     importBatchId: text('import_batch_id').references(() => financeImportBatches.id),
     externalId: text('external_id'),
+    travelExpenseId: text('travel_expense_id').references((): AnySQLiteColumn => travelExpenses.id),
     autoClear: integer('auto_clear', { mode: 'boolean' }).notNull().default(false),
     pageId: text('page_id').references(() => pages.id),
     revision: integer('revision').notNull().default(1),
@@ -258,6 +260,9 @@ export const financeTransactions = sqliteTable(
     uniqueIndex('finance_transactions_external_uq')
       .on(t.accountId, t.externalId)
       .where(sql`"external_id" is not null and "deleted_at" is null`),
+    uniqueIndex('finance_transactions_travel_uq')
+      .on(t.travelExpenseId)
+      .where(sql`"travel_expense_id" is not null and "deleted_at" is null`),
     enumCheck('finance_transactions_kind_ck', 'kind', FINANCE_TRANSACTION_KINDS),
     enumCheck('finance_transactions_status_ck', 'status', FINANCE_STATUSES),
     enumCheck('finance_transactions_payment_method_ck', 'payment_method', FINANCE_PAYMENT_METHODS),

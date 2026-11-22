@@ -15,3 +15,4 @@ export * from './goals.ts';
 export * from './finance.ts';
 export * from './projects.ts';
 export * from './people.ts';
+export * from './travel.ts';

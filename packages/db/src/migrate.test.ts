@@ -5,6 +5,7 @@ import { hasPendingMigrations, migrate, MIGRATIONS_FOLDER, MIGRATIONS_TABLE } fr
 import type { DatabaseHandle } from './open.ts';
 import { seedPersonalCupola } from './projects-seed.ts';
 import { ensureDefaultCircles } from './people-seed.ts';
+import { ensureTravelChecklistTemplates } from './travel-seed.ts';
 import {
   calendarAccounts,
   calendarOutbox,
@@ -92,6 +93,20 @@ const CONTRACT_TABLES = [
   'event_people',
   'task_people',
   'person_import_batches',
+  'travel_trips',
+  'travel_stops',
+  'travel_itinerary_items',
+  'travel_reservations',
+  'travel_expenses',
+  'travel_budgets',
+  'travel_rates',
+  'travel_checklist_templates',
+  'travel_checklist_template_items',
+  'travel_checklists',
+  'travel_checklist_items',
+  'travel_photos',
+  'travel_places',
+  'travel_companions',
 ];
 
 function columnNames(handle: DatabaseHandle, table: string): string[] {
@@ -196,7 +211,7 @@ describe('migrate', () => {
 
   it('aplica do zero e não reaplica', () => {
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 15 });
+    expect(migrate(handle)).toEqual({ applied: 16 });
     expect(hasPendingMigrations(handle)).toBe(false);
     expect(migrate(handle)).toEqual({ applied: 0 });
   });
@@ -235,7 +250,7 @@ describe('migrate', () => {
     insertDoc.run('tag', tagId, userId, 'Viagem', 'passaporte');
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 13 });
+    expect(migrate(handle)).toEqual({ applied: 14 });
     expect(hasPendingMigrations(handle)).toBe(false);
 
     expect(handle.sqlite.prepare('SELECT name FROM tags WHERE id = ?').pluck().get(tagId)).toBe(
@@ -396,7 +411,7 @@ describe('migrate', () => {
     }
 
     expect(hasPendingMigrations(handle)).toBe(true);
-    expect(migrate(handle)).toEqual({ applied: 11 });
+    expect(migrate(handle)).toEqual({ applied: 12 });
     expect(hasPendingMigrations(handle)).toBe(false);
 
     const expectedCounts: Record<string, number> = {
@@ -4756,6 +4771,1830 @@ describe('migrate', () => {
         '018f0000-0000-7000-8000-0000000008ff',
       ),
     ).toThrow(/FOREIGN KEY/);
+    expect(handle.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  });
+
+  it('aplica 0015 (Viagens) sobre banco 0014 com dados de todas as áreas sem perder linha', () => {
+    applyMigrationsUpTo(handle, 15);
+
+    const now = 1_700_000_000_000;
+    const userId = '018f0000-0000-7000-8000-000000002000';
+    const otherUserId = '018f0000-0000-7000-8000-000000002001';
+    const deletedUserId = '018f0000-0000-7000-8000-000000002002';
+    const lifeAreaId = '018f0000-0000-7000-8000-000000002003';
+    const fileId = '018f0000-0000-7000-8000-000000002004';
+    const pageId = '018f0000-0000-7000-8000-000000002005';
+    const tagId = '018f0000-0000-7000-8000-000000002006';
+    const calendarId = '018f0000-0000-7000-8000-000000002007';
+    const eventId = '018f0000-0000-7000-8000-000000002008';
+    const googleEventId = '018f0000-0000-7000-8000-000000002009';
+    const parentTaskId = '018f0000-0000-7000-8000-00000000200a';
+    const childTaskId = '018f0000-0000-7000-8000-00000000200b';
+    const routineId = '018f0000-0000-7000-8000-00000000200c';
+    const stepId = '018f0000-0000-7000-8000-00000000200d';
+    const habitId = '018f0000-0000-7000-8000-00000000200e';
+    const goalId = '018f0000-0000-7000-8000-00000000200f';
+    const accountId = '018f0000-0000-7000-8000-000000002010';
+    const categoryId = '018f0000-0000-7000-8000-000000002011';
+    const transactionId = '018f0000-0000-7000-8000-000000002012';
+    const projectId = '018f0000-0000-7000-8000-000000002013';
+    const milestoneId = '018f0000-0000-7000-8000-000000002014';
+    const reminderId = '018f0000-0000-7000-8000-000000002015';
+    const personId = '018f0000-0000-7000-8000-000000002016';
+    const calendarAccountId = '018f0000-0000-7000-8000-000000002017';
+
+    const insertUserRow = handle.sqlite.prepare(
+      `INSERT INTO users (id, created_at, updated_at, deleted_at, display_name, locale, timezone)
+       VALUES (?, ?, ?, ?, ?, 'pt-BR', 'America/Sao_Paulo')`,
+    );
+    insertUserRow.run(userId, now, now, null, 'Viajante');
+    insertUserRow.run(otherUserId, now, now, null, 'Outra');
+    insertUserRow.run(deletedUserId, now, now, now - 1, 'Excluída');
+
+    handle.sqlite
+      .prepare(
+        `INSERT INTO life_areas (id, user_id, created_at, updated_at, name, position)
+         VALUES (?, ?, ?, ?, 'Lazer', 0)`,
+      )
+      .run(lifeAreaId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO files
+           (id, user_id, created_at, updated_at, storage_key, sha256, mime, size, original_name)
+         VALUES (?, ?, ?, ?, 'k1', 'h1', 'image/png', 120, 'capa.png')`,
+      )
+      .run(fileId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO pages
+           (id, user_id, created_at, updated_at, title, title_key, cover_file_id)
+         VALUES (?, ?, ?, ?, 'Lisboa', 'lisboa', ?)`,
+      )
+      .run(pageId, userId, now, now, fileId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO page_contents
+           (id, user_id, created_at, updated_at, page_id, content_json, content_text, content_bytes,
+            content_hash, revision)
+         VALUES (?, ?, ?, ?, ?, '{"type":"doc"}', 'texto', 5, 'hash-1', 2)`,
+      )
+      .run('018f0000-0000-7000-8000-000000002018', userId, now, now, pageId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO page_versions
+           (id, user_id, created_at, updated_at, page_id, title, content_json, kind, actor_type,
+            revision, size)
+         VALUES (?, ?, ?, ?, ?, 'Lisboa', '{"type":"doc"}', 'auto', 'user', 1, 5)`,
+      )
+      .run('018f0000-0000-7000-8000-000000002019', userId, now, now, pageId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO attachments (id, user_id, created_at, updated_at, file_id, entity_type, entity_id)
+         VALUES (?, ?, ?, ?, ?, 'page', ?)`,
+      )
+      .run('018f0000-0000-7000-8000-00000000201a', userId, now, now, fileId, pageId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO tags (id, user_id, created_at, updated_at, name, name_key)
+         VALUES (?, ?, ?, ?, 'Lazer', 'lazer')`,
+      )
+      .run(tagId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO taggings (id, user_id, created_at, updated_at, tag_id, entity_type, entity_id)
+         VALUES (?, ?, ?, ?, ?, 'page', ?)`,
+      )
+      .run('018f0000-0000-7000-8000-00000000201b', userId, now, now, tagId, pageId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO links
+           (id, user_id, created_at, updated_at, source_type, source_id, target_type, target_id,
+            relation)
+         VALUES (?, ?, ?, ?, 'page', ?, 'page', ?, 'mentions')`,
+      )
+      .run('018f0000-0000-7000-8000-00000000201c', userId, now, now, pageId, pageId);
+
+    const cupolaId = seedPersonalCupola(handle, { userId, now });
+    const statusId = String(
+      handle.sqlite
+        .prepare('SELECT id FROM project_statuses WHERE cupola_id = ? ORDER BY position LIMIT 1')
+        .pluck()
+        .get(cupolaId),
+    );
+    handle.sqlite
+      .prepare(
+        `INSERT INTO projects
+           (id, user_id, created_at, updated_at, cupola_id, status_id, name, palette, page_id,
+            remind_enabled, manual_progress, revision)
+         VALUES (?, ?, ?, ?, ?, ?, 'Viagem de férias', 'amber', ?, 1, 20, 2)`,
+      )
+      .run(projectId, userId, now, now, cupolaId, statusId, pageId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO project_milestones
+           (id, user_id, created_at, updated_at, project_id, title, day, revision)
+         VALUES (?, ?, ?, ?, ?, 'Reservar hotel', '2026-12-01', 3)`,
+      )
+      .run(milestoneId, userId, now, now, projectId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO tasks
+           (id, user_id, created_at, updated_at, title, due_date, status, priority, position,
+            revision, due_key, priority_rank, project_id, milestone_id)
+         VALUES (?, ?, ?, ?, 'Comprar passagem', '2026-11-20', 'done', 'high', 0, 4, ?, 3, ?, ?)`,
+      )
+      .run(parentTaskId, userId, now, now, now, projectId, milestoneId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO tasks
+           (id, user_id, created_at, updated_at, title, status, parent_id, position, revision,
+            due_key, priority_rank, project_id)
+         VALUES (?, ?, ?, ?, 'Escolher assento', 'open', ?, 0, 2, 8000000000000000, 0, ?)`,
+      )
+      .run(childTaskId, userId, now, now, parentTaskId, projectId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO task_completions
+           (id, user_id, created_at, updated_at, task_id, occurrence_at, completed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run('018f0000-0000-7000-8000-00000000201d', userId, now, now, parentTaskId, now, now);
+
+    handle.sqlite
+      .prepare(
+        `INSERT INTO calendars (id, user_id, created_at, updated_at, name, palette)
+         VALUES (?, ?, ?, ?, 'Pessoal', 'green')`,
+      )
+      .run(calendarId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO events
+           (id, user_id, created_at, updated_at, calendar_id, title, start_at, end_at, time_zone,
+            task_id)
+         VALUES (?, ?, ?, ?, ?, 'Consulta', ?, ?, 'America/Sao_Paulo', ?)`,
+      )
+      .run(eventId, userId, now, now, calendarId, now + 3_600_000, now + 7_200_000, parentTaskId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO events
+           (id, user_id, created_at, updated_at, calendar_id, title, start_at, end_at, time_zone,
+            origin, google_event_id)
+         VALUES (?, ?, ?, ?, ?, 'Do Google', ?, ?, 'America/Sao_Paulo', 'google', 'g-1')`,
+      )
+      .run(googleEventId, userId, now, now, calendarId, now + 10, now + 20);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO event_exceptions
+           (id, user_id, created_at, updated_at, event_id, recurrence_at, kind, title)
+         VALUES (?, ?, ?, ?, ?, ?, 'override', 'Outro')`,
+      )
+      .run('018f0000-0000-7000-8000-00000000201e', userId, now, now, eventId, now + 3_600_000);
+
+    handle.sqlite
+      .prepare(
+        `INSERT INTO routines
+           (id, user_id, created_at, updated_at, title, start_time, duration_minutes, days_of_week,
+            position)
+         VALUES (?, ?, ?, ?, 'Manhã', '07:00', 60, '1,2,3,4,5', 0)`,
+      )
+      .run(routineId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO routine_steps (id, user_id, created_at, updated_at, routine_id, title, position)
+         VALUES (?, ?, ?, ?, ?, 'Beber água', 0)`,
+      )
+      .run(stepId, userId, now, now, routineId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO routine_checks
+           (id, user_id, created_at, updated_at, routine_id, step_id, day, checked_at)
+         VALUES (?, ?, ?, ?, ?, ?, '2026-11-16', ?)`,
+      )
+      .run('018f0000-0000-7000-8000-00000000201f', userId, now, now, routineId, stepId, now);
+
+    handle.sqlite
+      .prepare(
+        `INSERT INTO habits (id, user_id, created_at, updated_at, title, kind, frequency, start_day)
+         VALUES (?, ?, ?, ?, 'Água', 'quantity', 'daily', '2026-01-01')`,
+      )
+      .run(habitId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO habit_logs (id, user_id, created_at, updated_at, habit_id, day, value)
+         VALUES (?, ?, ?, ?, ?, '2026-11-16', 2.5)`,
+      )
+      .run('018f0000-0000-7000-8000-000000002020', userId, now, now, habitId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO goals
+           (id, user_id, created_at, updated_at, title, life_area_id, kind, unit, start_value,
+            target_value, source, habit_id, habit_metric, start_day, due_day, page_id, position,
+            revision)
+         VALUES (?, ?, ?, ?, 'Ler 600 páginas', ?, 'numeric', 'páginas', 0, 600, 'habit', ?, 'sum',
+                 '2026-01-01', '2026-12-31', ?, 0, 3)`,
+      )
+      .run(goalId, userId, now, now, lifeAreaId, habitId, pageId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO goal_checkins (id, user_id, created_at, updated_at, goal_id, day, value, note)
+         VALUES (?, ?, ?, ?, ?, '2026-11-10', 20, 'de manhã')`,
+      )
+      .run('018f0000-0000-7000-8000-000000002021', userId, now, now, goalId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO goal_milestones
+           (id, user_id, created_at, updated_at, goal_id, title, due_day, done_at, position)
+         VALUES (?, ?, ?, ?, ?, 'Primeiro capítulo', '2026-03-01', ?, 0)`,
+      )
+      .run('018f0000-0000-7000-8000-000000002022', userId, now, now, goalId, now);
+
+    handle.sqlite
+      .prepare(
+        `INSERT INTO finance_accounts
+           (id, user_id, created_at, updated_at, name, kind, opening_balance_cents, opening_day,
+            color)
+         VALUES (?, ?, ?, ?, 'Corrente', 'checking', 0, '2026-01-01', '#5b7f6a')`,
+      )
+      .run(accountId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO finance_categories (id, user_id, created_at, updated_at, name, kind, color)
+         VALUES (?, ?, ?, ?, 'Mercado', 'expense', '#8f9eb0')`,
+      )
+      .run(categoryId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO finance_transactions
+           (id, user_id, created_at, updated_at, kind, day, amount_cents, account_id, category_id,
+            description, status, revision)
+         VALUES (?, ?, ?, ?, 'expense', '2026-11-15', 4200, ?, ?, 'Feira', 'cleared', 2)`,
+      )
+      .run(transactionId, userId, now, now, accountId, categoryId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO goal_finance_accounts (id, user_id, created_at, updated_at, goal_id, account_id)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run('018f0000-0000-7000-8000-000000002023', userId, now, now, goalId, accountId);
+
+    handle.sqlite
+      .prepare(
+        `INSERT INTO people (id, user_id, created_at, updated_at, name, name_key, page_id, revision)
+         VALUES (?, ?, ?, ?, 'Helena Prado', 'helena prado', ?, 3)`,
+      )
+      .run(personId, userId, now, now, pageId);
+    expect(ensureDefaultCircles(handle, { userId, now })).toHaveLength(4);
+    const circleId = String(
+      handle.sqlite
+        .prepare('SELECT id FROM circles WHERE user_id = ? ORDER BY position LIMIT 1')
+        .pluck()
+        .get(userId),
+    );
+    handle.sqlite
+      .prepare(
+        `INSERT INTO person_circles (id, user_id, created_at, updated_at, person_id, circle_id, revision)
+         VALUES (?, ?, ?, ?, ?, ?, 1)`,
+      )
+      .run('018f0000-0000-7000-8000-000000002024', userId, now, now, personId, circleId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO person_interactions
+           (id, user_id, created_at, updated_at, person_id, kind, occurred_on, summary, revision)
+         VALUES (?, ?, ?, ?, ?, 'call', '2026-11-10', 'Combinamos a viagem', 1)`,
+      )
+      .run('018f0000-0000-7000-8000-000000002025', userId, now, now, personId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO person_dates
+           (id, user_id, created_at, updated_at, person_id, label, month, day, year, yearly, revision)
+         VALUES (?, ?, ?, ?, ?, 'Aniversário', 11, 12, 1992, 1, 1)`,
+      )
+      .run('018f0000-0000-7000-8000-000000002026', userId, now, now, personId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO person_emails
+           (id, user_id, created_at, updated_at, person_id, label, address, address_key, revision)
+         VALUES (?, ?, ?, ?, ?, 'Pessoal', 'helena@exemplo.com', 'helena@exemplo.com', 1)`,
+      )
+      .run('018f0000-0000-7000-8000-000000002027', userId, now, now, personId);
+
+    handle.sqlite
+      .prepare(
+        `INSERT INTO reminders
+           (id, user_id, created_at, updated_at, entity_type, entity_id, occurrence_at, title,
+            due_at, status)
+         VALUES (?, ?, ?, ?, 'event', ?, ?, 'Consulta', ?, 'pending')`,
+      )
+      .run(reminderId, userId, now, now, eventId, now + 3_600_000, now + 3_000_000);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO notifications (id, user_id, created_at, updated_at, reminder_id, title)
+         VALUES (?, ?, ?, ?, ?, 'Consulta')`,
+      )
+      .run('018f0000-0000-7000-8000-000000002028', userId, now, now, reminderId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO jobs (id, user_id, created_at, updated_at, kind, run_at, status, attempts)
+         VALUES (?, ?, ?, ?, 'agenda.reminder_horizon', ?, 'pending', 0)`,
+      )
+      .run('018f0000-0000-7000-8000-000000002029', userId, now, now, now + 1000);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO activity_log
+           (id, user_id, created_at, updated_at, actor_type, action, entity_type, entity_id, summary)
+         VALUES (?, ?, ?, ?, 'user', 'create', 'event', ?, 'Evento criado')`,
+      )
+      .run('018f0000-0000-7000-8000-00000000202a', userId, now, now, eventId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO settings (id, user_id, created_at, updated_at, key, value_json)
+         VALUES (?, ?, ?, ?, 'tema', '"escuro"')`,
+      )
+      .run('018f0000-0000-7000-8000-00000000202b', userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO calendar_accounts (id, user_id, created_at, updated_at) VALUES (?, ?, ?, ?)`,
+      )
+      .run(calendarAccountId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO calendar_mirror_series
+           (id, user_id, created_at, updated_at, account_id, calendar_id, google_event_id, summary,
+            reason, rule_text)
+         VALUES (?, ?, ?, ?, ?, ?, 'g-2', 'Alongar', 'unsupported_parts', 'FREQ=DAILY;X=1')`,
+      )
+      .run('018f0000-0000-7000-8000-00000000202c', userId, now, now, calendarAccountId, calendarId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO custom_field_defs
+           (id, user_id, created_at, updated_at, entity_type, key, label, field_type)
+         VALUES (?, ?, ?, ?, 'page', 'idioma', 'Idioma', 'text')`,
+      )
+      .run('018f0000-0000-7000-8000-00000000202d', userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO life_wheel_scores
+           (id, user_id, created_at, updated_at, month, life_area_id, score)
+         VALUES (?, ?, ?, ?, '2026-11', ?, 7)`,
+      )
+      .run('018f0000-0000-7000-8000-00000000202e', userId, now, now, lifeAreaId);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO note_templates
+           (id, user_id, created_at, updated_at, name, name_key, content_json)
+         VALUES (?, ?, ?, ?, 'Reunião', 'reuniao', '{"type":"doc"}')`,
+      )
+      .run('018f0000-0000-7000-8000-00000000202f', userId, now, now);
+
+    const populated = [
+      'users',
+      'life_areas',
+      'files',
+      'pages',
+      'page_contents',
+      'page_versions',
+      'attachments',
+      'tags',
+      'taggings',
+      'links',
+      'cupolas',
+      'cupola_members',
+      'project_statuses',
+      'projects',
+      'project_milestones',
+      'calendars',
+      'events',
+      'event_exceptions',
+      'tasks',
+      'task_completions',
+      'routines',
+      'routine_steps',
+      'routine_checks',
+      'habits',
+      'habit_logs',
+      'goals',
+      'goal_checkins',
+      'goal_milestones',
+      'finance_accounts',
+      'finance_categories',
+      'finance_transactions',
+      'goal_finance_accounts',
+      'reminders',
+      'notifications',
+      'jobs',
+      'activity_log',
+      'settings',
+      'calendar_accounts',
+      'calendar_mirror_series',
+      'custom_field_defs',
+      'life_wheel_scores',
+      'note_templates',
+      'people',
+      'circles',
+      'person_circles',
+      'person_interactions',
+      'person_dates',
+      'person_emails',
+    ];
+    const rowsBefore = new Map(
+      populated.map((table) => [
+        table,
+        handle.sqlite.prepare(`SELECT * FROM "${table}" ORDER BY id`).all(),
+      ]),
+    );
+    const tablesBefore = tableSqlMap(handle);
+
+    expect(hasPendingMigrations(handle)).toBe(true);
+    expect(migrateUpTo(handle, 16)).toEqual({ applied: 1 });
+
+    for (const [table, rows] of rowsBefore) {
+      if (table === 'finance_transactions') {
+        continue;
+      }
+      expect(handle.sqlite.prepare(`SELECT * FROM "${table}" ORDER BY id`).all(), table).toEqual(
+        rows,
+      );
+    }
+    expect(handle.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+
+    const tablesAfter = tableSqlMap(handle);
+    for (const [name, sql] of tablesBefore) {
+      if (name === 'finance_transactions') {
+        continue;
+      }
+      expect(tablesAfter.get(name), name).toBe(sql);
+      expect(tablesAfter.get(name), name).not.toContain('__new_');
+    }
+    expect(tablesAfter.get('finance_transactions')).toContain(
+      'CREATE TABLE `finance_transactions`',
+    );
+    expect(tablesAfter.get('finance_transactions')).not.toContain('__new_');
+    expect(handle.sqlite.prepare('SELECT count(*) FROM finance_transactions').pluck().get()).toBe(
+      1,
+    );
+
+    const travelTables = [
+      'travel_trips',
+      'travel_stops',
+      'travel_itinerary_items',
+      'travel_reservations',
+      'travel_expenses',
+      'travel_budgets',
+      'travel_rates',
+      'travel_checklist_templates',
+      'travel_checklist_template_items',
+      'travel_checklists',
+      'travel_checklist_items',
+      'travel_photos',
+      'travel_places',
+      'travel_companions',
+    ];
+    for (const table of travelTables) {
+      expect(columnNames(handle, table), table).toEqual(
+        expect.arrayContaining(['id', 'user_id', 'created_at', 'updated_at', 'deleted_at']),
+      );
+    }
+    for (const table of travelTables.filter(
+      (table) => !table.startsWith('travel_checklist_template'),
+    )) {
+      expect(countRows(handle, table), table).toBe(0);
+    }
+    expect(handle.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  });
+
+  it('viagens: a coluna do lançamento entra sem reconstruir a tabela e não perde lançamento', () => {
+    applyMigrationsUpTo(handle, 15);
+
+    const now = 1_700_000_000_000;
+    const userId = '018f0000-0000-7000-8000-000000002100';
+    const accountId = '018f0000-0000-7000-8000-000000002101';
+    const categoryId = '018f0000-0000-7000-8000-000000002102';
+    const transactionId = '018f0000-0000-7000-8000-000000002103';
+
+    handle.sqlite
+      .prepare(
+        `INSERT INTO users (id, created_at, updated_at, display_name, locale, timezone)
+         VALUES (?, ?, ?, 'Lançamento', 'pt-BR', 'America/Sao_Paulo')`,
+      )
+      .run(userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO finance_accounts
+           (id, user_id, created_at, updated_at, name, kind, opening_balance_cents, opening_day,
+            color)
+         VALUES (?, ?, ?, ?, 'Corrente', 'checking', 0, '2026-01-01', '#5b7f6a')`,
+      )
+      .run(accountId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO finance_categories (id, user_id, created_at, updated_at, name, kind, color)
+         VALUES (?, ?, ?, ?, 'Mercado', 'expense', '#8f9eb0')`,
+      )
+      .run(categoryId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO finance_transactions
+           (id, user_id, created_at, updated_at, kind, day, amount_cents, account_id, category_id,
+            description, status, revision)
+         VALUES (?, ?, ?, ?, 'expense', '2026-11-15', 4200, ?, ?, 'Feira', 'cleared', 2)`,
+      )
+      .run(transactionId, userId, now, now, accountId, categoryId);
+    const before = handle.sqlite
+      .prepare(
+        `SELECT id, amount_cents, account_id, category_id, description, status, revision
+           FROM finance_transactions`,
+      )
+      .all();
+
+    expect(migrateUpTo(handle, 16)).toEqual({ applied: 1 });
+
+    expect(columnNames(handle, 'finance_transactions')).toContain('travel_expense_id');
+    expect(
+      handle.sqlite
+        .prepare(
+          `SELECT id, amount_cents, account_id, category_id, description, status, revision,
+                  travel_expense_id
+             FROM finance_transactions`,
+        )
+        .all(),
+    ).toEqual(
+      before.map((row) => ({ ...(row as Record<string, unknown>), travel_expense_id: null })),
+    );
+    expect(tableSqlMap(handle).get('finance_transactions')).toContain(
+      'CREATE TABLE `finance_transactions`',
+    );
+    expect(tableSqlMap(handle).get('finance_transactions')).not.toContain('__new_');
+    expect(indexSql(handle, 'finance_transactions_travel_uq')).toMatch(/^CREATE UNIQUE INDEX/);
+    expect(indexSql(handle, 'finance_transactions_travel_uq')).toContain(
+      'WHERE "travel_expense_id" is not null and "deleted_at" is null',
+    );
+    expect(handle.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  });
+
+  it('viagens: os modelos de checklist nascem uma vez por usuário e o modelo apagado não volta', () => {
+    applyMigrationsUpTo(handle, 15);
+
+    const now = 1_700_000_000_000;
+    const userId = '018f0000-0000-7000-8000-000000002200';
+    const otherUserId = '018f0000-0000-7000-8000-000000002201';
+    const deletedUserId = '018f0000-0000-7000-8000-000000002202';
+
+    const insertUserRow = handle.sqlite.prepare(
+      `INSERT INTO users (id, created_at, updated_at, deleted_at, display_name, locale, timezone)
+       VALUES (?, ?, ?, ?, ?, 'pt-BR', 'America/Sao_Paulo')`,
+    );
+    insertUserRow.run(userId, now, now, null, 'Mala');
+    insertUserRow.run(otherUserId, now, now, null, 'Outra');
+    insertUserRow.run(deletedUserId, now, now, now - 1, 'Excluída');
+
+    expect(migrateUpTo(handle, 16)).toEqual({ applied: 1 });
+
+    expect(
+      handle.sqlite
+        .prepare(
+          `SELECT user_id, name, position, revision, deleted_at
+             FROM travel_checklist_templates ORDER BY user_id, position`,
+        )
+        .all(),
+    ).toEqual([
+      { user_id: userId, name: 'Mala', position: 0, revision: 1, deleted_at: null },
+      { user_id: userId, name: 'Antes de sair', position: 1, revision: 1, deleted_at: null },
+      { user_id: otherUserId, name: 'Mala', position: 0, revision: 1, deleted_at: null },
+      { user_id: otherUserId, name: 'Antes de sair', position: 1, revision: 1, deleted_at: null },
+    ]);
+    expect(
+      handle.sqlite
+        .prepare(
+          `SELECT t.name AS template, i.title, i.position, i.revision, i.deleted_at
+             FROM travel_checklist_template_items i
+             JOIN travel_checklist_templates t ON t.id = i.template_id
+            WHERE t.user_id = ?
+            ORDER BY t.position, i.position`,
+        )
+        .all(userId),
+    ).toEqual([
+      { template: 'Mala', title: 'Documentos', position: 0, revision: 1, deleted_at: null },
+      { template: 'Mala', title: 'Remédios', position: 1, revision: 1, deleted_at: null },
+      { template: 'Mala', title: 'Carregadores', position: 2, revision: 1, deleted_at: null },
+      { template: 'Mala', title: 'Roupas', position: 3, revision: 1, deleted_at: null },
+      { template: 'Mala', title: 'Necessaire', position: 4, revision: 1, deleted_at: null },
+      {
+        template: 'Antes de sair',
+        title: 'Reservas conferidas',
+        position: 0,
+        revision: 1,
+        deleted_at: null,
+      },
+      {
+        template: 'Antes de sair',
+        title: 'Check-in feito',
+        position: 1,
+        revision: 1,
+        deleted_at: null,
+      },
+      {
+        template: 'Antes de sair',
+        title: 'Documentos à mão',
+        position: 2,
+        revision: 1,
+        deleted_at: null,
+      },
+      {
+        template: 'Antes de sair',
+        title: 'Casa fechada',
+        position: 3,
+        revision: 1,
+        deleted_at: null,
+      },
+    ]);
+    expect(countRows(handle, 'travel_checklist_templates')).toBe(4);
+    expect(countRows(handle, 'travel_checklist_template_items')).toBe(18);
+    for (const table of ['travel_checklist_templates', 'travel_checklist_template_items']) {
+      for (const id of handle.sqlite.prepare(`SELECT id FROM "${table}"`).pluck().all()) {
+        expect(String(id), table).toMatch(
+          /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+        );
+      }
+    }
+
+    expect(ensureTravelChecklistTemplates(handle, { userId, now })).toEqual([]);
+    expect(ensureTravelChecklistTemplates(handle, { userId: otherUserId, now })).toEqual([]);
+    expect(countRows(handle, 'travel_checklist_templates')).toBe(4);
+
+    const newUserId = insertUser(handle, 'Depois da migração');
+    expect(ensureTravelChecklistTemplates(handle, { userId: newUserId, now })).toHaveLength(2);
+    expect(ensureTravelChecklistTemplates(handle, { userId: newUserId, now: now + 1 })).toEqual([]);
+    expect(
+      handle.sqlite
+        .prepare('SELECT count(*) FROM travel_checklist_templates WHERE user_id = ?')
+        .pluck()
+        .get(newUserId),
+    ).toBe(2);
+    expect(
+      handle.sqlite
+        .prepare(
+          `SELECT count(*) FROM travel_checklist_template_items i
+             JOIN travel_checklist_templates t ON t.id = i.template_id
+            WHERE t.user_id = ?`,
+        )
+        .pluck()
+        .get(newUserId),
+    ).toBe(9);
+
+    handle.sqlite
+      .prepare(
+        'UPDATE travel_checklist_templates SET deleted_at = ? WHERE user_id = ? AND name = ?',
+      )
+      .run(now + 2, newUserId, 'Mala');
+    expect(ensureTravelChecklistTemplates(handle, { userId: newUserId, now: now + 3 })).toEqual([]);
+    expect(
+      handle.sqlite
+        .prepare('SELECT count(*) FROM travel_checklist_templates WHERE user_id = ?')
+        .pluck()
+        .get(newUserId),
+    ).toBe(2);
+
+    expect(migrate(handle)).toEqual({ applied: 0 });
+    expect(countRows(handle, 'travel_checklist_templates')).toBe(6);
+    expect(countRows(handle, 'travel_checklist_template_items')).toBe(27);
+    expect(handle.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  });
+
+  it('viagens: os índices únicos recusam duplicata e liberam depois da exclusão lógica', () => {
+    migrate(handle);
+
+    const now = 1_700_000_000_000;
+    const userId = insertUser(handle, 'Únicos da viagem');
+    const pageId = '018f0000-0000-7000-8000-000000003100';
+    const goalId = '018f0000-0000-7000-8000-000000003101';
+    const accountId = '018f0000-0000-7000-8000-000000003102';
+    const categoryId = '018f0000-0000-7000-8000-000000003103';
+    const fileId = '018f0000-0000-7000-8000-000000003104';
+    const personId = '018f0000-0000-7000-8000-000000003105';
+    const tripId = '018f0000-0000-7000-8000-000000003106';
+    const otherTripId = '018f0000-0000-7000-8000-000000003107';
+    const reservationId = '018f0000-0000-7000-8000-000000003108';
+    const transactionId = '018f0000-0000-7000-8000-000000003109';
+
+    handle.sqlite
+      .prepare(
+        `INSERT INTO pages (id, user_id, created_at, updated_at, title, title_key)
+         VALUES (?, ?, ?, ?, 'Lisboa', 'lisboa')`,
+      )
+      .run(pageId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO goals (id, user_id, created_at, updated_at, title, kind, start_day)
+         VALUES (?, ?, ?, ?, 'Viagem', 'numeric', '2026-01-01')`,
+      )
+      .run(goalId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO finance_accounts
+           (id, user_id, created_at, updated_at, name, kind, opening_balance_cents, opening_day,
+            color)
+         VALUES (?, ?, ?, ?, 'Corrente', 'checking', 0, '2026-01-01', '#5b7f6a')`,
+      )
+      .run(accountId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO finance_categories (id, user_id, created_at, updated_at, name, kind, color)
+         VALUES (?, ?, ?, ?, 'Viagem', 'expense', '#8f9eb0')`,
+      )
+      .run(categoryId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO files
+           (id, user_id, created_at, updated_at, storage_key, sha256, mime, size, original_name)
+         VALUES (?, ?, ?, ?, 'k1', 'h1', 'image/png', 100, 'lisboa.png')`,
+      )
+      .run(fileId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO people (id, user_id, created_at, updated_at, name, name_key, revision)
+         VALUES (?, ?, ?, ?, 'Helena', 'helena', 1)`,
+      )
+      .run(personId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO finance_transactions
+           (id, user_id, created_at, updated_at, kind, day, amount_cents, account_id, category_id,
+            description, status, revision)
+         VALUES (?, ?, ?, ?, 'expense', '2026-11-15', 4200, ?, ?, 'Feira', 'cleared', 1)`,
+      )
+      .run(transactionId, userId, now, now, accountId, categoryId);
+
+    const insertTrip = handle.sqlite.prepare(
+      `INSERT INTO travel_trips
+         (id, user_id, created_at, updated_at, name, status, time_zone, page_id, goal_id,
+          default_account_id, revision)
+       VALUES (?, ?, ?, ?, 'Lisboa e Porto', 'planning', 'Europe/Lisbon', ?, ?, ?, 1)`,
+    );
+    insertTrip.run(tripId, userId, now, now, pageId, goalId, accountId);
+    expect(() => insertTrip.run(otherTripId, userId, now, now, pageId, null, null)).toThrow(
+      /UNIQUE/,
+    );
+    expect(() => insertTrip.run(otherTripId, userId, now, now, null, goalId, null)).toThrow(
+      /UNIQUE/,
+    );
+    handle.sqlite
+      .prepare('UPDATE travel_trips SET deleted_at = ? WHERE id = ?')
+      .run(now + 1, tripId);
+    expect(() => insertTrip.run(otherTripId, userId, now, now, pageId, goalId, null)).not.toThrow();
+
+    const insertBudget = handle.sqlite.prepare(
+      `INSERT INTO travel_budgets
+         (id, user_id, created_at, updated_at, trip_id, category, planned_cents, revision)
+       VALUES (?, ?, ?, ?, ?, 'transport', 120000, 1)`,
+    );
+    insertBudget.run('018f0000-0000-7000-8000-00000000310a', userId, now, now, otherTripId);
+    expect(() =>
+      insertBudget.run('018f0000-0000-7000-8000-00000000310b', userId, now, now, otherTripId),
+    ).toThrow(/UNIQUE/);
+    handle.sqlite
+      .prepare('UPDATE travel_budgets SET deleted_at = ? WHERE id = ?')
+      .run(now + 2, '018f0000-0000-7000-8000-00000000310a');
+    expect(() =>
+      insertBudget.run('018f0000-0000-7000-8000-00000000310b', userId, now, now, otherTripId),
+    ).not.toThrow();
+
+    const insertPhoto = handle.sqlite.prepare(
+      `INSERT INTO travel_photos
+         (id, user_id, created_at, updated_at, trip_id, file_id, position, revision)
+       VALUES (?, ?, ?, ?, ?, ?, 0, 1)`,
+    );
+    insertPhoto.run('018f0000-0000-7000-8000-00000000310c', userId, now, now, otherTripId, fileId);
+    expect(() =>
+      insertPhoto.run(
+        '018f0000-0000-7000-8000-00000000310d',
+        userId,
+        now,
+        now,
+        otherTripId,
+        fileId,
+      ),
+    ).toThrow(/UNIQUE/);
+    handle.sqlite
+      .prepare('UPDATE travel_photos SET deleted_at = ? WHERE id = ?')
+      .run(now + 3, '018f0000-0000-7000-8000-00000000310c');
+    expect(() =>
+      insertPhoto.run(
+        '018f0000-0000-7000-8000-00000000310d',
+        userId,
+        now,
+        now,
+        otherTripId,
+        fileId,
+      ),
+    ).not.toThrow();
+
+    handle.sqlite
+      .prepare(
+        `INSERT INTO travel_reservations
+           (id, user_id, created_at, updated_at, trip_id, type, title, start_at, end_at, time_zone,
+            status, revision)
+         VALUES (?, ?, ?, ?, ?, 'flight', 'Voo TP123', ?, ?, 'Europe/Lisbon', 'confirmed', 1)`,
+      )
+      .run(reservationId, userId, now, now, otherTripId, now + 3_600_000, now + 7_200_000);
+
+    const insertExpense = handle.sqlite.prepare(
+      `INSERT INTO travel_expenses
+         (id, user_id, created_at, updated_at, trip_id, category, description, day, amount_minor,
+          currency, rate_scaled, rate_source, rate_day, brl_cents, account_id, paid_by_user_id,
+          reservation_id, transaction_id, revision)
+       VALUES (?, ?, ?, ?, ?, 'transport', 'Voo', '2026-11-15', 42000, 'EUR', 612000000, 'api',
+               '2026-11-15', 257040, ?, ?, ?, ?, 1)`,
+    );
+    insertExpense.run(
+      '018f0000-0000-7000-8000-00000000310e',
+      userId,
+      now,
+      now,
+      otherTripId,
+      accountId,
+      userId,
+      reservationId,
+      transactionId,
+    );
+    expect(() =>
+      insertExpense.run(
+        '018f0000-0000-7000-8000-00000000310f',
+        userId,
+        now,
+        now,
+        otherTripId,
+        accountId,
+        userId,
+        reservationId,
+        null,
+      ),
+    ).toThrow(/UNIQUE/);
+    expect(() =>
+      insertExpense.run(
+        '018f0000-0000-7000-8000-000000003110',
+        userId,
+        now,
+        now,
+        otherTripId,
+        accountId,
+        userId,
+        null,
+        transactionId,
+      ),
+    ).toThrow(/UNIQUE/);
+    handle.sqlite
+      .prepare('UPDATE travel_expenses SET deleted_at = ? WHERE id = ?')
+      .run(now + 4, '018f0000-0000-7000-8000-00000000310e');
+    expect(() =>
+      insertExpense.run(
+        '018f0000-0000-7000-8000-00000000310f',
+        userId,
+        now,
+        now,
+        otherTripId,
+        accountId,
+        userId,
+        reservationId,
+        transactionId,
+      ),
+    ).not.toThrow();
+
+    const insertCompanion = handle.sqlite.prepare(
+      `INSERT INTO travel_companions (id, user_id, created_at, updated_at, trip_id, person_id, revision)
+       VALUES (?, ?, ?, ?, ?, ?, 1)`,
+    );
+    insertCompanion.run(
+      '018f0000-0000-7000-8000-000000003111',
+      userId,
+      now,
+      now,
+      otherTripId,
+      personId,
+    );
+    expect(() =>
+      insertCompanion.run(
+        '018f0000-0000-7000-8000-000000003112',
+        userId,
+        now,
+        now,
+        otherTripId,
+        personId,
+      ),
+    ).toThrow(/UNIQUE/);
+    handle.sqlite
+      .prepare('UPDATE travel_companions SET deleted_at = ? WHERE id = ?')
+      .run(now + 5, '018f0000-0000-7000-8000-000000003111');
+    expect(() =>
+      insertCompanion.run(
+        '018f0000-0000-7000-8000-000000003112',
+        userId,
+        now,
+        now,
+        otherTripId,
+        personId,
+      ),
+    ).not.toThrow();
+
+    const insertRate = handle.sqlite.prepare(
+      `INSERT INTO travel_rates
+         (id, user_id, created_at, updated_at, currency, day, rate_scaled, source, fetched_at)
+       VALUES (?, ?, ?, ?, 'EUR', '2026-11-15', 612000000, 'awesomeapi', ?)`,
+    );
+    insertRate.run('018f0000-0000-7000-8000-000000003113', userId, now, now, now);
+    expect(() =>
+      insertRate.run('018f0000-0000-7000-8000-000000003114', userId, now, now, now),
+    ).toThrow(/UNIQUE/);
+    handle.sqlite
+      .prepare('UPDATE travel_rates SET deleted_at = ? WHERE id = ?')
+      .run(now + 6, '018f0000-0000-7000-8000-000000003113');
+    expect(() =>
+      insertRate.run('018f0000-0000-7000-8000-000000003114', userId, now, now, now),
+    ).not.toThrow();
+
+    expect(indexSql(handle, 'travel_trips_page_uq')).toMatch(/^CREATE UNIQUE INDEX/);
+    expect(indexSql(handle, 'travel_trips_page_uq')).toContain(
+      'WHERE "page_id" is not null and "deleted_at" is null',
+    );
+    expect(indexSql(handle, 'travel_trips_goal_uq')).toMatch(/^CREATE UNIQUE INDEX/);
+    expect(indexSql(handle, 'travel_budgets_uq')).toContain(
+      '(`trip_id`,`category`) WHERE "deleted_at" is null',
+    );
+    expect(indexSql(handle, 'travel_photos_uq')).toContain(
+      '(`trip_id`,`file_id`) WHERE "deleted_at" is null',
+    );
+    expect(indexSql(handle, 'travel_expenses_reservation_uq')).toContain(
+      'WHERE "reservation_id" is not null and "deleted_at" is null',
+    );
+    expect(indexSql(handle, 'travel_expenses_transaction_uq')).toContain(
+      'WHERE "transaction_id" is not null and "deleted_at" is null',
+    );
+    expect(indexSql(handle, 'travel_companions_uq')).toContain(
+      '(`user_id`,`trip_id`,`person_id`) WHERE "deleted_at" is null',
+    );
+    expect(indexSql(handle, 'travel_rates_uq')).toContain(
+      '(`user_id`,`currency`,`day`) WHERE "deleted_at" is null',
+    );
+    expect(indexSql(handle, 'finance_transactions_travel_uq')).toContain(
+      'WHERE "travel_expense_id" is not null and "deleted_at" is null',
+    );
+    expect(handle.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  });
+
+  it('viagens: as chaves estrangeiras recusam id inexistente e os CHECK recusam valor fora da faixa', () => {
+    migrate(handle);
+
+    const now = 1_700_000_000_000;
+    const userId = insertUser(handle, 'Chaves da viagem');
+    const missingId = '018f0000-0000-7000-8000-0000000040ff';
+    const pageId = '018f0000-0000-7000-8000-000000004100';
+    const goalId = '018f0000-0000-7000-8000-000000004101';
+    const accountId = '018f0000-0000-7000-8000-000000004102';
+    const categoryId = '018f0000-0000-7000-8000-000000004103';
+    const fileId = '018f0000-0000-7000-8000-000000004104';
+    const personId = '018f0000-0000-7000-8000-000000004105';
+    const tripId = '018f0000-0000-7000-8000-000000004106';
+    const reservationId = '018f0000-0000-7000-8000-000000004108';
+    const transactionId = '018f0000-0000-7000-8000-000000004109';
+    const checklistId = '018f0000-0000-7000-8000-00000000410a';
+
+    handle.sqlite
+      .prepare(
+        `INSERT INTO pages (id, user_id, created_at, updated_at, title, title_key)
+         VALUES (?, ?, ?, ?, 'Lisboa', 'lisboa')`,
+      )
+      .run(pageId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO goals (id, user_id, created_at, updated_at, title, kind, start_day)
+         VALUES (?, ?, ?, ?, 'Viagem', 'numeric', '2026-01-01')`,
+      )
+      .run(goalId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO finance_accounts
+           (id, user_id, created_at, updated_at, name, kind, opening_balance_cents, opening_day,
+            color)
+         VALUES (?, ?, ?, ?, 'Corrente', 'checking', 0, '2026-01-01', '#5b7f6a')`,
+      )
+      .run(accountId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO finance_categories (id, user_id, created_at, updated_at, name, kind, color)
+         VALUES (?, ?, ?, ?, 'Viagem', 'expense', '#8f9eb0')`,
+      )
+      .run(categoryId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO files
+           (id, user_id, created_at, updated_at, storage_key, sha256, mime, size, original_name)
+         VALUES (?, ?, ?, ?, 'k1', 'h1', 'image/png', 100, 'lisboa.png')`,
+      )
+      .run(fileId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO people (id, user_id, created_at, updated_at, name, name_key, revision)
+         VALUES (?, ?, ?, ?, 'Helena', 'helena', 1)`,
+      )
+      .run(personId, userId, now, now);
+    handle.sqlite
+      .prepare(
+        `INSERT INTO finance_transactions
+           (id, user_id, created_at, updated_at, kind, day, amount_cents, account_id, category_id,
+            description, status, revision)
+         VALUES (?, ?, ?, ?, 'expense', '2026-11-15', 4200, ?, ?, 'Feira', 'cleared', 1)`,
+      )
+      .run(transactionId, userId, now, now, accountId, categoryId);
+
+    const insertTrip = handle.sqlite.prepare(
+      `INSERT INTO travel_trips
+         (id, user_id, created_at, updated_at, name, status, time_zone, cupola_id, cover_file_id,
+          life_area_id, page_id, default_account_id, goal_id, wish_place_id, revision)
+       VALUES (?, ?, ?, ?, 'Lisboa', 'planning', 'Europe/Lisbon', ?, ?, ?, ?, ?, ?, ?, 1)`,
+    );
+    for (const column of [0, 1, 2, 3, 4, 5, 6]) {
+      const keys: (string | null)[] = [null, null, null, null, null, null, null];
+      keys[column] = missingId;
+      expect(
+        () =>
+          insertTrip.run(
+            `018f0000-0000-7000-8000-0000000041${10 + column}`,
+            userId,
+            now,
+            now,
+            ...keys,
+          ),
+        String(column),
+      ).toThrow(/FOREIGN KEY/);
+    }
+    insertTrip.run(tripId, userId, now, now, null, null, null, pageId, null, null, null);
+
+    const insertStop = handle.sqlite.prepare(
+      `INSERT INTO travel_stops
+         (id, user_id, created_at, updated_at, trip_id, city, country, start_day, end_day, lat_e6,
+          lon_e6, revision)
+       VALUES (?, ?, ?, ?, ?, 'Lisboa', 'Portugal', ?, ?, ?, ?, 1)`,
+    );
+    expect(() =>
+      insertStop.run(
+        '018f0000-0000-7000-8000-000000004120',
+        userId,
+        now,
+        now,
+        missingId,
+        '2027-03-03',
+        '2027-03-06',
+        null,
+        null,
+      ),
+    ).toThrow(/FOREIGN KEY/);
+
+    expect(() =>
+      handle.sqlite
+        .prepare(
+          `INSERT INTO travel_itinerary_items
+             (id, user_id, created_at, updated_at, trip_id, title, revision)
+           VALUES (?, ?, ?, ?, ?, 'Torre de Belém', 1)`,
+        )
+        .run('018f0000-0000-7000-8000-000000004121', userId, now, now, missingId),
+    ).toThrow(/FOREIGN KEY/);
+
+    expect(() =>
+      handle.sqlite
+        .prepare(
+          `INSERT INTO travel_reservations
+             (id, user_id, created_at, updated_at, trip_id, type, title, start_at, end_at, time_zone,
+              status, revision)
+           VALUES (?, ?, ?, ?, ?, 'flight', 'Voo', ?, ?, 'Europe/Lisbon', 'confirmed', 1)`,
+        )
+        .run(
+          '018f0000-0000-7000-8000-000000004122',
+          userId,
+          now,
+          now,
+          missingId,
+          now,
+          now + 3_600_000,
+        ),
+    ).toThrow(/FOREIGN KEY/);
+
+    const insertExpense = handle.sqlite.prepare(
+      `INSERT INTO travel_expenses
+         (id, user_id, created_at, updated_at, trip_id, category, description, day, amount_minor,
+          currency, rate_scaled, rate_source, rate_day, brl_cents, account_id, paid_by_user_id,
+          reservation_id, transaction_id, revision)
+       VALUES (?, ?, ?, ?, ?, 'transport', 'Voo', '2026-11-15', 42000, 'EUR', 612000000, 'api',
+               '2026-11-15', 257040, ?, ?, ?, ?, 1)`,
+    );
+    expect(() =>
+      insertExpense.run(
+        '018f0000-0000-7000-8000-000000004123',
+        userId,
+        now,
+        now,
+        missingId,
+        accountId,
+        userId,
+        null,
+        null,
+      ),
+    ).toThrow(/FOREIGN KEY/);
+    expect(() =>
+      insertExpense.run(
+        '018f0000-0000-7000-8000-000000004124',
+        userId,
+        now,
+        now,
+        tripId,
+        missingId,
+        userId,
+        null,
+        null,
+      ),
+    ).toThrow(/FOREIGN KEY/);
+    expect(() =>
+      insertExpense.run(
+        '018f0000-0000-7000-8000-000000004125',
+        userId,
+        now,
+        now,
+        tripId,
+        accountId,
+        missingId,
+        null,
+        null,
+      ),
+    ).toThrow(/FOREIGN KEY/);
+    expect(() =>
+      insertExpense.run(
+        '018f0000-0000-7000-8000-000000004126',
+        userId,
+        now,
+        now,
+        tripId,
+        accountId,
+        userId,
+        missingId,
+        null,
+      ),
+    ).toThrow(/FOREIGN KEY/);
+    expect(() =>
+      insertExpense.run(
+        '018f0000-0000-7000-8000-000000004127',
+        userId,
+        now,
+        now,
+        tripId,
+        accountId,
+        userId,
+        null,
+        missingId,
+      ),
+    ).toThrow(/FOREIGN KEY/);
+
+    expect(() =>
+      handle.sqlite
+        .prepare(
+          `INSERT INTO travel_budgets
+             (id, user_id, created_at, updated_at, trip_id, category, planned_cents, revision)
+           VALUES (?, ?, ?, ?, ?, 'transport', 0, 1)`,
+        )
+        .run('018f0000-0000-7000-8000-000000004128', userId, now, now, missingId),
+    ).toThrow(/FOREIGN KEY/);
+
+    expect(() =>
+      handle.sqlite
+        .prepare(
+          `INSERT INTO travel_checklist_template_items
+             (id, user_id, created_at, updated_at, template_id, title, position, revision)
+           VALUES (?, ?, ?, ?, ?, 'Documentos', 0, 1)`,
+        )
+        .run('018f0000-0000-7000-8000-000000004129', userId, now, now, missingId),
+    ).toThrow(/FOREIGN KEY/);
+
+    expect(() =>
+      handle.sqlite
+        .prepare(
+          `INSERT INTO travel_checklists
+             (id, user_id, created_at, updated_at, trip_id, template_id, name, revision)
+           VALUES (?, ?, ?, ?, ?, NULL, 'Mala', 1)`,
+        )
+        .run('018f0000-0000-7000-8000-00000000412a', userId, now, now, missingId),
+    ).toThrow(/FOREIGN KEY/);
+
+    expect(() =>
+      handle.sqlite
+        .prepare(
+          `INSERT INTO travel_checklist_items
+             (id, user_id, created_at, updated_at, checklist_id, title, revision)
+           VALUES (?, ?, ?, ?, ?, 'Roupas', 1)`,
+        )
+        .run('018f0000-0000-7000-8000-00000000412b', userId, now, now, missingId),
+    ).toThrow(/FOREIGN KEY/);
+
+    expect(() =>
+      handle.sqlite
+        .prepare(
+          `INSERT INTO travel_photos
+             (id, user_id, created_at, updated_at, trip_id, file_id, revision)
+           VALUES (?, ?, ?, ?, ?, ?, 1)`,
+        )
+        .run('018f0000-0000-7000-8000-00000000412c', userId, now, now, missingId, fileId),
+    ).toThrow(/FOREIGN KEY/);
+
+    expect(() =>
+      handle.sqlite
+        .prepare(
+          `INSERT INTO travel_places
+             (id, user_id, created_at, updated_at, name, city, country, kind, trip_id,
+              itinerary_item_id, visited_day, revision)
+           VALUES (?, ?, ?, ?, 'Lisboa', 'Lisboa', 'Portugal', 'wish', ?, NULL, NULL, 1)`,
+        )
+        .run('018f0000-0000-7000-8000-00000000412d', userId, now, now, missingId),
+    ).toThrow(/FOREIGN KEY/);
+    expect(() =>
+      handle.sqlite
+        .prepare(
+          `INSERT INTO travel_places
+             (id, user_id, created_at, updated_at, name, city, country, kind, trip_id,
+              itinerary_item_id, visited_day, revision)
+           VALUES (?, ?, ?, ?, 'Lisboa', 'Lisboa', 'Portugal', 'visited', NULL, ?, '2027-03-04', 1)`,
+        )
+        .run('018f0000-0000-7000-8000-00000000412e', userId, now, now, missingId),
+    ).toThrow(/FOREIGN KEY/);
+
+    expect(() =>
+      handle.sqlite
+        .prepare(
+          `INSERT INTO travel_companions
+             (id, user_id, created_at, updated_at, trip_id, person_id, revision)
+           VALUES (?, ?, ?, ?, ?, ?, 1)`,
+        )
+        .run('018f0000-0000-7000-8000-00000000412f', userId, now, now, tripId, missingId),
+    ).toThrow(/FOREIGN KEY/);
+
+    expect(() =>
+      handle.sqlite
+        .prepare('UPDATE finance_transactions SET travel_expense_id = ? WHERE id = ?')
+        .run(missingId, transactionId),
+    ).toThrow(/FOREIGN KEY/);
+
+    const insertTripCheck = handle.sqlite.prepare(
+      `INSERT INTO travel_trips
+         (id, user_id, created_at, updated_at, name, status, time_zone, start_day, end_day,
+          budget_total_cents, remind_enabled, revision)
+       VALUES (?, ?, ?, ?, 'X', ?, 'Europe/Lisbon', ?, ?, ?, ?, 1)`,
+    );
+    expect(() =>
+      insertTripCheck.run(
+        '018f0000-0000-7000-8000-000000004130',
+        userId,
+        now,
+        now,
+        'bogus',
+        null,
+        null,
+        0,
+        1,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertTripCheck.run(
+        '018f0000-0000-7000-8000-000000004131',
+        userId,
+        now,
+        now,
+        'planning',
+        '2027-03-03',
+        null,
+        0,
+        1,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertTripCheck.run(
+        '018f0000-0000-7000-8000-000000004132',
+        userId,
+        now,
+        now,
+        'planning',
+        '2027-03-09',
+        '2027-03-03',
+        0,
+        1,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertTripCheck.run(
+        '018f0000-0000-7000-8000-000000004133',
+        userId,
+        now,
+        now,
+        'planning',
+        null,
+        null,
+        -1,
+        1,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertTripCheck.run(
+        '018f0000-0000-7000-8000-000000004134',
+        userId,
+        now,
+        now,
+        'planning',
+        null,
+        null,
+        100000000000,
+        1,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertTripCheck.run(
+        '018f0000-0000-7000-8000-000000004135',
+        userId,
+        now,
+        now,
+        'planning',
+        null,
+        null,
+        0,
+        2,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertTripCheck.run(
+        '018f0000-0000-7000-8000-000000004136',
+        userId,
+        now,
+        now,
+        'dream',
+        null,
+        null,
+        0,
+        1,
+      ),
+    ).not.toThrow();
+
+    expect(() =>
+      insertStop.run(
+        '018f0000-0000-7000-8000-000000004137',
+        userId,
+        now,
+        now,
+        tripId,
+        '2027-03-06',
+        '2027-03-03',
+        null,
+        null,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertStop.run(
+        '018f0000-0000-7000-8000-000000004138',
+        userId,
+        now,
+        now,
+        tripId,
+        '2027-03-03',
+        '2027-03-06',
+        90000001,
+        null,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertStop.run(
+        '018f0000-0000-7000-8000-000000004139',
+        userId,
+        now,
+        now,
+        tripId,
+        '2027-03-03',
+        '2027-03-06',
+        null,
+        -180000001,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertStop.run(
+        '018f0000-0000-7000-8000-00000000413a',
+        userId,
+        now,
+        now,
+        tripId,
+        '2027-03-03',
+        '2027-03-06',
+        -90000000,
+        180000000,
+      ),
+    ).not.toThrow();
+
+    const insertReservation = handle.sqlite.prepare(
+      `INSERT INTO travel_reservations
+         (id, user_id, created_at, updated_at, trip_id, type, title, start_at, end_at, time_zone,
+          amount_minor, currency, status, paid, remind_minutes, revision)
+       VALUES (?, ?, ?, ?, ?, ?, 'Voo', ?, ?, 'Europe/Lisbon', ?, ?, ?, ?, ?, 1)`,
+    );
+    expect(() =>
+      insertReservation.run(
+        '018f0000-0000-7000-8000-00000000413b',
+        userId,
+        now,
+        now,
+        tripId,
+        'bogus',
+        now,
+        now + 1000,
+        null,
+        null,
+        'pending',
+        0,
+        null,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertReservation.run(
+        '018f0000-0000-7000-8000-00000000413c',
+        userId,
+        now,
+        now,
+        tripId,
+        'flight',
+        now + 1000,
+        now,
+        null,
+        null,
+        'pending',
+        0,
+        null,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertReservation.run(
+        '018f0000-0000-7000-8000-00000000413d',
+        userId,
+        now,
+        now,
+        tripId,
+        'flight',
+        now,
+        now + 1000,
+        0,
+        'EUR',
+        'pending',
+        0,
+        null,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertReservation.run(
+        '018f0000-0000-7000-8000-00000000413e',
+        userId,
+        now,
+        now,
+        tripId,
+        'flight',
+        now,
+        now + 1000,
+        100,
+        'XXX',
+        'pending',
+        0,
+        null,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertReservation.run(
+        '018f0000-0000-7000-8000-00000000413f',
+        userId,
+        now,
+        now,
+        tripId,
+        'flight',
+        now,
+        now + 1000,
+        100,
+        'EUR',
+        'bogus',
+        0,
+        null,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertReservation.run(
+        '018f0000-0000-7000-8000-000000004140',
+        userId,
+        now,
+        now,
+        tripId,
+        'flight',
+        now,
+        now + 1000,
+        100,
+        'EUR',
+        'pending',
+        2,
+        null,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertReservation.run(
+        '018f0000-0000-7000-8000-000000004141',
+        userId,
+        now,
+        now,
+        tripId,
+        'flight',
+        now,
+        now + 1000,
+        100,
+        'EUR',
+        'pending',
+        0,
+        -1,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertReservation.run(
+        '018f0000-0000-7000-8000-000000004142',
+        userId,
+        now,
+        now,
+        tripId,
+        'flight',
+        now,
+        now + 1000,
+        100,
+        'EUR',
+        'pending',
+        0,
+        10081,
+      ),
+    ).toThrow(/CHECK/);
+    insertReservation.run(
+      reservationId,
+      userId,
+      now,
+      now,
+      tripId,
+      'flight',
+      now,
+      now + 1000,
+      100,
+      'EUR',
+      'confirmed',
+      0,
+      1440,
+    );
+
+    const insertExpenseCheck = handle.sqlite.prepare(
+      `INSERT INTO travel_expenses
+         (id, user_id, created_at, updated_at, trip_id, category, description, day, amount_minor,
+          currency, rate_scaled, rate_source, rate_day, brl_cents, account_id, paid_by_user_id,
+          revision)
+       VALUES (?, ?, ?, ?, ?, ?, 'Voo', '2026-11-15', ?, 'EUR', ?, ?, '2026-11-15', ?, ?, ?, 1)`,
+    );
+    expect(() =>
+      insertExpenseCheck.run(
+        '018f0000-0000-7000-8000-000000004144',
+        userId,
+        now,
+        now,
+        tripId,
+        'bogus',
+        42000,
+        612000000,
+        'api',
+        257040,
+        accountId,
+        userId,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertExpenseCheck.run(
+        '018f0000-0000-7000-8000-000000004145',
+        userId,
+        now,
+        now,
+        tripId,
+        'transport',
+        42000,
+        612000000,
+        'bogus',
+        257040,
+        accountId,
+        userId,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertExpenseCheck.run(
+        '018f0000-0000-7000-8000-000000004146',
+        userId,
+        now,
+        now,
+        tripId,
+        'transport',
+        0,
+        612000000,
+        'api',
+        257040,
+        accountId,
+        userId,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertExpenseCheck.run(
+        '018f0000-0000-7000-8000-000000004147',
+        userId,
+        now,
+        now,
+        tripId,
+        'transport',
+        42000,
+        0,
+        'api',
+        257040,
+        accountId,
+        userId,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertExpenseCheck.run(
+        '018f0000-0000-7000-8000-000000004148',
+        userId,
+        now,
+        now,
+        tripId,
+        'transport',
+        42000,
+        612000000,
+        'api',
+        0,
+        accountId,
+        userId,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertExpenseCheck.run(
+        '018f0000-0000-7000-8000-000000004149',
+        userId,
+        now,
+        now,
+        tripId,
+        'transport',
+        42000,
+        612000000,
+        'api',
+        100000000000,
+        accountId,
+        userId,
+      ),
+    ).toThrow(/CHECK/);
+
+    expect(() =>
+      handle.sqlite
+        .prepare(
+          `INSERT INTO travel_budgets
+             (id, user_id, created_at, updated_at, trip_id, category, planned_cents, revision)
+           VALUES (?, ?, ?, ?, ?, 'transport', -1, 1)`,
+        )
+        .run('018f0000-0000-7000-8000-00000000414a', userId, now, now, tripId),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      handle.sqlite
+        .prepare(
+          `INSERT INTO travel_budgets
+             (id, user_id, created_at, updated_at, trip_id, category, planned_cents, revision)
+           VALUES (?, ?, ?, ?, ?, 'bogus', 0, 1)`,
+        )
+        .run('018f0000-0000-7000-8000-00000000414b', userId, now, now, tripId),
+    ).toThrow(/CHECK/);
+
+    const insertPlace = handle.sqlite.prepare(
+      `INSERT INTO travel_places
+         (id, user_id, created_at, updated_at, name, city, country, kind, trip_id, itinerary_item_id,
+          visited_day, lat_e6, lon_e6, revision)
+       VALUES (?, ?, ?, ?, 'Lisboa', 'Lisboa', 'Portugal', ?, ?, ?, ?, ?, ?, 1)`,
+    );
+    expect(() =>
+      insertPlace.run(
+        '018f0000-0000-7000-8000-00000000414c',
+        userId,
+        now,
+        now,
+        'bogus',
+        null,
+        null,
+        null,
+        null,
+        null,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertPlace.run(
+        '018f0000-0000-7000-8000-00000000414d',
+        userId,
+        now,
+        now,
+        'visited',
+        null,
+        null,
+        null,
+        null,
+        null,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertPlace.run(
+        '018f0000-0000-7000-8000-00000000414e',
+        userId,
+        now,
+        now,
+        'wish',
+        null,
+        null,
+        null,
+        90000001,
+        null,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertPlace.run(
+        '018f0000-0000-7000-8000-00000000414f',
+        userId,
+        now,
+        now,
+        'wish',
+        null,
+        null,
+        null,
+        null,
+        -180000001,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertPlace.run(
+        '018f0000-0000-7000-8000-000000004150',
+        userId,
+        now,
+        now,
+        'wish',
+        tripId,
+        null,
+        null,
+        38475800,
+        -9136980,
+      ),
+    ).not.toThrow();
+
+    handle.sqlite
+      .prepare(
+        `INSERT INTO travel_checklists
+           (id, user_id, created_at, updated_at, trip_id, name, revision)
+         VALUES (?, ?, ?, ?, ?, 'Mala', 1)`,
+      )
+      .run(checklistId, userId, now, now, tripId);
+    expect(() =>
+      handle.sqlite
+        .prepare(
+          `INSERT INTO travel_checklist_items
+             (id, user_id, created_at, updated_at, checklist_id, title, checked, revision)
+           VALUES (?, ?, ?, ?, ?, 'Roupas', 2, 1)`,
+        )
+        .run('018f0000-0000-7000-8000-000000004151', userId, now, now, checklistId),
+    ).toThrow(/CHECK/);
+
+    const insertRate = handle.sqlite.prepare(
+      `INSERT INTO travel_rates
+         (id, user_id, created_at, updated_at, currency, day, rate_scaled, source, fetched_at)
+       VALUES (?, ?, ?, ?, ?, '2026-11-15', ?, 'awesomeapi', ?)`,
+    );
+    expect(() =>
+      insertRate.run(
+        '018f0000-0000-7000-8000-000000004152',
+        userId,
+        now,
+        now,
+        'eur',
+        612000000,
+        now,
+      ),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertRate.run('018f0000-0000-7000-8000-000000004153', userId, now, now, 'EUR', 0, now),
+    ).toThrow(/CHECK/);
+    expect(() =>
+      insertRate.run(
+        '018f0000-0000-7000-8000-000000004154',
+        userId,
+        now,
+        now,
+        'EUR',
+        612000000,
+        now,
+      ),
+    ).not.toThrow();
+
     expect(handle.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
   });
 
