@@ -20,6 +20,8 @@ import {
   projects,
   routines,
   tasks,
+  travelReservations,
+  travelTrips,
 } from '@cupula/db';
 import type { CupulaDatabase, Reminder as ReminderRow } from '@cupula/db';
 import { formatDay } from '../calendar-time.ts';
@@ -29,6 +31,7 @@ import type { Ctx } from '../ctx.ts';
 import { NotFoundError, ValidationError } from '../errors.ts';
 import { defaultRecurrenceLimits, nextAfter, parseAndCanonicalize } from '../recurrence.ts';
 import type { NextSeriesInput } from '../recurrence.ts';
+import { travelRoleOf } from '../travel/access.ts';
 import { userTimeZone } from './settings.ts';
 
 export type ReminderItemType =
@@ -41,7 +44,8 @@ export type ReminderItemType =
   | 'project_milestone'
   | 'person_birthday'
   | 'person_date'
-  | 'person_cadence';
+  | 'person_cadence'
+  | 'travel_reservation';
 
 export function toReminder(row: ReminderRow): Reminder {
   return {
@@ -202,6 +206,38 @@ function itemIsLive(
         .get();
       return row !== undefined;
     }
+    case 'travel_reservation': {
+      const row = db
+        .select({
+          cupolaId: travelTrips.cupolaId,
+          ownerId: travelTrips.userId,
+          tripStatus: travelTrips.status,
+          remindEnabled: travelTrips.remindEnabled,
+          reservationStatus: travelReservations.status,
+        })
+        .from(travelReservations)
+        .innerJoin(travelTrips, eq(travelTrips.id, travelReservations.tripId))
+        .where(
+          and(
+            eq(travelReservations.id, entityId),
+            isNull(travelReservations.deletedAt),
+            isNull(travelTrips.deletedAt),
+          ),
+        )
+        .get();
+      if (row === undefined) {
+        return false;
+      }
+      if (
+        row.reservationStatus === 'cancelled' ||
+        row.tripStatus === 'cancelled' ||
+        row.tripStatus === 'dream' ||
+        !row.remindEnabled
+      ) {
+        return false;
+      }
+      return travelRoleOf(db, userId, { cupolaId: row.cupolaId, userId: row.ownerId }) !== null;
+    }
     default:
       return true;
   }
@@ -288,6 +324,16 @@ function notificationLink(
         )
         .get();
       return row === undefined ? null : `/pessoas/${encodeURIComponent(row.personId)}?aba=datas`;
+    }
+    case 'travel_reservation': {
+      const row = db
+        .select({ tripId: travelReservations.tripId })
+        .from(travelReservations)
+        .where(and(eq(travelReservations.id, id), isNull(travelReservations.deletedAt)))
+        .get();
+      return row === undefined
+        ? null
+        : `/viagens/${encodeURIComponent(row.tripId)}?aba=reservas&reserva=${id}`;
     }
     default:
       return null;

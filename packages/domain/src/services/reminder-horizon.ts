@@ -92,7 +92,7 @@ const DAY_MS = 24 * 60 * 60_000;
 const HOUR_MS = 60 * 60_000;
 const MINUTE_MS = 60_000;
 
-const ITEM_TYPES: readonly HorizonItemType[] = [
+const ITEM_TYPES: readonly ReminderItemType[] = [
   'event',
   'task',
   'routine',
@@ -105,8 +105,6 @@ const ITEM_TYPES: readonly HorizonItemType[] = [
   'person_cadence',
   'travel_reservation',
 ];
-
-type HorizonItemType = ReminderItemType | 'travel_reservation';
 
 const TRAVEL_FLIGHT_REMIND_MINUTES = 24 * 60;
 const TRAVEL_DEFAULT_REMIND_MINUTES = 3 * 60;
@@ -123,7 +121,7 @@ const PERSON_REMIND_TIME = '09:00';
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 interface DesiredReminder {
-  readonly entityType: HorizonItemType;
+  readonly entityType: ReminderItemType;
   readonly entityId: string;
   readonly occurrenceAt: number;
   readonly dueAt: number;
@@ -1386,10 +1384,7 @@ export function refreshReminderHorizon(
       capped = true;
       break;
     }
-    const createdReminder = remindersService.createForOccurrence(ctx, {
-      ...want,
-      entityType: want.entityType as ReminderItemType,
-    });
+    const createdReminder = remindersService.createForOccurrence(ctx, want);
     if (createdReminder === null) {
       continue;
     }
