@@ -853,6 +853,23 @@ Cada pista possui seus arquivos e não edita os das outras: A1 só `packages/con
 13. **Pista inicial F0 (pré-requisito).** Corrigir os dois defeitos abertos da fase 6: a grade do mês do calendário mostra só a primeira página do feed; reordenar tarefa pelo teclado na visão Tarefas. Já em construção por outro worker e registrada em 9.1.
 14. **Processo.** TDD nas costuras combinadas: a principal é o teste de rota HTTP (Hono, domínio e banco temporário reais); as secundárias são as jornadas e2e e a baseline visual 97; os testes de tela com a `fake-api` só para regras visuais. Depois: segurança, revisão de código, QA no Chrome com a `verify-cupula`, medições e documentação. **O código não leva comentários.**
 
+### 11.1 Ajustes da construção
+
+A construção fechou o contrato com os ajustes abaixo. Onde o texto original e o código divergem, vale o código, e o registro está em `docs/arquitetura.md`, "Pessoas (fase 7)". Nenhuma decisão do dono foi reaberta.
+
+- **Teto de `personIds` e das listas e campos responde `400` `validation_error` pelo zod**, não `409`; só os tetos de serviço (5 000 pessoas, 30 círculos, 1 000 na exportação) dão `409`, e tamanho de arquivo/foto dá `413`. (B5, C)
+- **A foto do vCard acima de 5 MiB não é erro de linha**: o cartão entra **sem foto**, com `photoReason: 'too_large'`. (B3)
+- **`invalid_value` entrou em `PEOPLE_IMPORT_ROW_ERRORS`**, para o valor com caractere de controle literal (inclusive a quebra de linha vinda de `QUOTED-PRINTABLE`); a lista da 2.9 passa a ter seis códigos. (B3)
+- **`DELETE /people/imports/:id` de lote já desfeito responde `404 not_found`**, não `409`: o lote excluído logicamente sai do escopo. (C)
+- **`personMentionTargetsQuerySchema` precisa de `z.coerce` no `limit`**, porque a query chega como texto; a rota usa uma cópia com coerção, e o contrato passa a exigir o mesmo. (C)
+- **Numa tarefa de projeto em cúpula, as pessoas ligadas só aparecem para o dono da tarefa.** (B5)
+- **O `NOTE` do vCard é ignorado na importação**; só a exportação o escreve, com o `met_where`. (C)
+- **A seção 7 não listava a tela de vCard**: `/pessoas` ganhou o menu **Importar/Exportar**, com o diálogo de prévia (duplicado pulado ou "criar mesmo assim", foto e motivo, desfazer do lote) e a exportação filtrada. (E8)
+- **`remindDaysBefore` entrou no `personDetailSchema`**, para a aba Datas mostrar e editar quantos dias antes o sino avisa. (E3)
+- **Numa tarefa de projeto em cúpula, `people` vem ausente (não vazio) para quem não é o dono da tarefa.** (E5)
+- **`POST /links` recusa a relation `mentions` quando uma das pontas é pessoa (400)**: a menção de pessoa nasce só pelo conteúdo da nota, e `related` e `mentions` entre páginas continuam aceitos. (S)
+- **O cartão da Início (`GET /people/overview`) passou a ter meta informal de 100 ms p95** e ficou em 29–40 ms depois da correção da revisão de código. (R)
+
 ## 12. Anexo — o que foi conferido no código
 
 - `packages/domain/src/agenda/registry.ts:28-35` define `AgendaProvider` (`id`, `label`, `palettes`, `icon`, `expand`), `:60-112` o registro com paleta/ícone validados, e `packages/domain/src/services/agenda.ts:102-112` registra os sete provedores atuais (o novo entra depois de `projects`).

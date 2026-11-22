@@ -1085,6 +1085,165 @@ Onde os dois divergem, vale o código (e o registro):
 - **Leitor de tela real, larguras intermediárias (768–1024 px), Firefox/Edge/Safari** não foram medidos; o QA cobriu 1280 e 360 px no Chrome, claro e escuro, com árvore ARIA.
 - **O relatório de revisão de código da fase 6 não está na árvore** (`docs/revisao/fase-6.md` não existe); os achados registrados são `R1` (`f210155`) e `CR2` (`d6a15d3`).
 
+## Pessoas (fase 7)
+
+Contrato em `docs/contratos/fase-7.md` (as 14 decisões do dono de 21/11/2026 estão na seção 11 e os ajustes da construção na 11.1); segurança em `docs/seguranca/fase-7.md`; revisão em `docs/revisao/fase-7.md`; QA em `docs/qa/fase-7.md`; números em `docs/medicoes/fase-7.md`; a decisão do dono é a 18 do `PROGRESSO.md`. As decisões estruturais estão em `docs/adr/0015-pessoas-e-mencoes.md`. **Zero dependência nova**: o leitor e o escritor de vCard são próprios (no molde do CSV/OFX da fase 5), o recorte da foto usa `canvas`/`toBlob` do navegador, a criptografia é a de `@cupula/crypto`, os indicadores são os gráficos da fase 4 e nenhuma rota ou tela fala com o banco (`package.json` e `package-lock.json` sem mudança em toda a fase). A CSP continua exatamente a da fase 6.
+
+**Pessoas é sempre pessoal (2.13 e ADR 0014).** A resposta a "esta área pode morar numa cúpula compartilhada?" é **não**: nome, telefone, e-mail, aniversário e foto são dados de alguém que não usa o app e não consentiu, e cada membro tem a própria relação com a pessoa. As 11 tabelas têm `user_id`, toda leitura e escrita passa por `scoped(user_id)`, não existe `cupola_id`, papel, membro nem rota de cúpula para pessoa, e id de outro dono responde **404** (nunca 403). A fase 13.5 reavalia uma "agenda de contatos da cúpula" sem reabrir este modelo.
+
+### Modelo das 11 tabelas
+
+A migração `0014_people.sql` cria as tabelas com `baseColumns()` (`id`, `user_id`, `created_at`, `updated_at`, `deleted_at`), os `CHECK` das listas fechadas e os índices parciais `deleted_at is null`, como nas fases anteriores. **Não há reconstrução de tabela**: nenhuma tabela existente ganha coluna.
+
+- **`people`** guarda `name` (1–120) e `name_key` normalizado, `nickname`, `photo_file_id` (FK de `files`), `company`, `role`, `met_where` ("como nos conhecemos", texto puro até 280), `page_id` (nota ligada, FK de `pages`), `life_area_id`, `birth_month`/`birth_day`/`birth_year`, `remind_days_before` (0–30, padrão 3), `contact_every_days` (nulo = cadência desligada), `cadence_started_day`, `contact_snoozed_until`, `import_batch_id` e `revision`. A pessoa **não** guarda senha, endereço, documento, dado bancário nem campo livre, **não tem `last_contact_at`** (o último contato é calculado na leitura, como hábito e meta não guardam progresso) e não tem "arquivada" nem purga própria: o ciclo é vivo → excluída logicamente, com desfazer. Índices: nome por dono, único parcial de `page_id`, único parcial de `photo_file_id`, área, aniversário, cadência e lote.
+- **`circles`** é a lista pessoal e ordenável: `name` 1–40 (único por dono sem diferenciar maiúsculas), `name_key`, `palette` (uma das oito do app), `position` e `revision`. **`person_circles`** liga pessoa e círculo, com único parcial `(person_id, circle_id)`; apagar o círculo remove só esses vínculos.
+- **`person_interactions`** guarda o que o dono registrou: `kind` fechado (`call`, `message`, `meeting`, `email`, `other`), `occurred_on` (dia real, hoje ou passado no fuso do usuário), nota até 280 e `revision`. O encontro derivado de evento local passado **não** vira linha.
+- **`person_dates`** guarda as datas personalizadas: rótulo 1–60, mês/dia reais, ano opcional (obrigatório quando `yearly = 0`) e `yearly` 0/1. O aniversário mora em `people`, não aqui.
+- **`person_emails`**, **`person_phones`** e **`person_links`** são os contatos vários: rótulo e valor, com a chave normalizada ao lado (`address_key`, `number_key` só com 8–20 dígitos); não há unicidade global, porque duas pessoas podem compartilhar e-mail ou telefone (casal, família).
+- **`event_people`** e **`task_people`** ligam um item a várias pessoas (até 50 por evento e 20 por tarefa), com único parcial por par e índice por pessoa. Não há tabela nova em `events`/`tasks`.
+- **`person_import_batches`** registra o lote de vCard: nome de arquivo sanitizado e os contadores de contatos, importados, duplicados e pulados.
+
+**Reuso sem esquema novo.** A menção usa `links` (`source_type = 'page'`, `target_type = 'person'`, `relation = 'mentions'`, `meta = { name }`), e o único `links_source_target_relation_uq` já impede menção repetida. A foto usa `files` mais `people.photo_file_id`, e `file-refs.ts` passou a contar a foto como referência viva. O sino usa `reminders.entity_type` (sem `CHECK` no banco) com `person_birthday`, `person_date` e `person_cadence`, e o único de ocorrência garante um aviso por vencimento. `pages`, `links`, `reminders`, `files`, `tasks` e `events` não ganharam coluna.
+
+**Semente dos círculos.** Família (magenta), Amigos (teal), Trabalho (blue) e Conhecidos (amber) nascem para o usuário existente na `0014` e no `setup` para usuário novo, com ids gerados no SQL e `not exists`, então reabrir o cofre não recria círculo apagado. A semente **não** roda na abertura; a importação de uma exportação anterior à fase 7 (sem `circles`) semeia uma vez.
+
+### Serviços, provedor de agenda, sino e menção
+
+As regras puras vivem em `packages/domain/src/people/` e recebem fuso, `today`, `now` e limites por parâmetro, como `habits/` e `goals/`: `dates.ts` (próximo aniversário, 29/02, idade, ocorrências na janela), `cadence.ts` (âncora, prazo, adiamento, `isDue`), `contact.ts` (último contato, encontros derivados e junção sem duplicar), `duplicates.ts` (precedência e-mail > telefone > nome, inclusive dentro do arquivo), `overview.ts` (cartão da Início) e `vcard/{parse,write}.ts`.
+
+- **`PeopleService`** (`services/people.ts`) faz o CRUD com revisão otimista, listas (e-mails, telefones, redes, datas, círculos, tags), nota ligada, área, cadência, "falei com ela", adiar, interações, datas, foto, impacto, visão geral, "a contatar", aniversários do mês, alvos da menção, notas que mencionam, tarefas e eventos ligados. `list` filtra e ordena sobre a linha da pessoa e só carrega círculos, tags e último contato **da página**; id de outra pessoa é 404 em toda rota.
+- **`CirclesService`** (`services/circles.ts`) faz o CRUD, a ordem numa escrita só, a remoção que não apaga pessoa (devolvendo quantas saíram) e a semente idempotente usada pelo `setup` e pela importação.
+- **`PersonImportService`** (`services/person-import.ts`) faz `preview`, `commit` e `undoBatch`; a prévia guarda os bytes em memória, presa ao `userId` **e** ao `sessionId`, com TTL de 15 min, 3 por sessão e 6 no processo, e o arquivo nunca é gravado.
+- **`person-mentions.ts`** reconcilia os nós `personMention` do documento em `links` na mesma transação do conteúdo e da restauração de versão (`reconcilePersonMentions`), resolve os ids para nome/foto/`deleted` (`resolveMentionTargets`) e lista as notas que mencionam a pessoa (`listPersonNotes`, com cursor).
+- **`last-contact.ts`** é a consulta única de último contato (interações + encontros derivados num `UNION ALL`), compartilhada pelo serviço e pelo horizonte de lembretes.
+
+**Menção como vínculo, não como backlink.** O editor ganhou o nó inline `personMention` (irmão do `wikilink`) com `personId` UUID e `name` de uma linha; o `@` no começo de palavra abre a lista por nome ou apelido, e "Criar pessoa 'X'" cria pelo próprio menu. O servidor não confia no documento: valida o nó, aceita só pessoa viva do mesmo dono e, se a pessoa não existe mais, deixa o nó como **texto simples** (o documento não é reescrito e a nota continua salvando). A menção só nasce em **nota pessoal**: nota de cúpula com menção responde 400 e o gatilho não aparece. `page-links.ts` não mudou — o vínculo `person` nunca vira backlink de página nem entra no grafo —, e a rota genérica `POST /links` recusa `relation: 'mentions'` quando uma das pontas é pessoa (400); a menção de pessoa nasce só pelo `saveContent`.
+
+**Tarefas e eventos.** `personIds` entra na criação e na edição de tarefa e evento, substitui o conjunto na mesma transação e valida pessoa viva do dono (404); o detalhe devolve `people`. Concluir a tarefa **não** é interação. Participantes nunca viram convidados: o envio ao Google monta o corpo sem `attendees` e ignora `personIds`, e importar do Google não cria pessoa nem vínculo. Numa tarefa de projeto em cúpula, as pessoas ligadas só aparecem para o **dono da tarefa**: para os outros membros, `people` vem **ausente** da resposta, não vazio.
+
+**Provedor de agenda `people`.** Aniversários e datas anuais (e a data única no dia dela) entram como item de **dia inteiro** dentro da janela de 62 dias, `kind = 'person'`, `palette = 'magenta'`, `icon = 'users-round'` e `meta = { personId, personName, personItem: 'birthday' | 'date', age?, dateId?, label? }`; o título leva o nome (e " · N anos" quando há ano) para a grade mostrar a idade sem abrir nada. O provedor resolve a janela por faixa de mês/dia nos índices de aniversário e de data, respeita o orçamento do feed e entra depois de `projects`. A fonte "Pessoas" nasce **ligada** (não está em `hiddenSources`) e clicar no item abre `/pessoas/<id>` (data rola até a aba Datas).
+
+**Sino.** O horizonte de lembretes ganhou `person_birthday`, `person_date` e `person_cadence`: aniversário e data avisam `remind_days_before` dias antes (0–30, padrão 3), às 09:00 locais, e a cadência avisa **uma vez** no dia do prazo. Duas pessoas/datas no mesmo dia geram dois avisos. Editar a pessoa, a data, o N ou a cadência, apagar a data/pessoa e desligar a cadência limpam o pendente, e o horizonte recria o que ainda vale — o mesmo único de ocorrência impede o aviso repetido.
+
+### vCard, foto, busca e privacidade
+
+**vCard.** Leitor e escritor próprios, sem dependência nova. Importa **3.0 e 4.0**; 2.1 ou versão ausente recusa o arquivo inteiro (400). A gramática é fechada: desdobramento de linha, propriedade com grupo e parâmetros entre aspas, `TYPE`/`PREF`/`ENCODING`/`CHARSET`/`VALUE` aceitos, escape `\\`, `\,`, `\;`, `\n`, `QUOTED-PRINTABLE` decodificado com `CHARSET`, `PHOTO` só `BASE64` ou `data:image/(png|jpeg|webp)`. Lê `FN` (ou `N`), `NICKNAME`, `BDAY`, `ANNIVERSARY`, `EMAIL`, `TEL`, `ORG`, `TITLE`, `URL` e `PHOTO`; o resto é ignorado — inclusive `NOTE`, que só a **exportação** escreve (com `met_where`). Os limites são aplicados antes de decodificar tudo: 10 MiB, 2 000 cartões, 200 propriedades por cartão e linha desdobrada de 10 000.
+
+- **Prévia**: multipart, leitura em memória, uma linha por cartão, duplicado calculado por e-mail, telefone ou nome (inclusive contra cartão anterior do mesmo arquivo) e marcado como "pular" por padrão, com "criar mesmo assim"; a foto vem com `none`, `kept` ou `ignored` e o motivo (`not_image`, `not_square`, `too_large`). Não há mesclar campo a campo.
+- **Confirmação**: recalcula o duplicado na hora, grava lote + pessoas + filhos + foto numa transação e sincroniza a busca. **Desfazer o lote** apaga logicamente o lote e o que ele criou — pessoas, filhos, foto, interações, círculos, tags, vínculos de tarefa/evento e links de menção —, e grava `person_import_undo`.
+- **Exportação** (`GET /people/export.vcf`): vCard 3.0 em UTF-8, CRLF, dobra em 75 octetos sem partir caractere, escape de `\`, `;`, `,` e quebra de linha; sai como anexo com nome sanitizado e CSP `sandbox`. Filtros por círculo, tag e área, `photos=0|1`, teto de 1 000 pessoas e 50 MiB de fotos.
+
+**Foto.** É um arquivo comum do cofre: PNG, JPG ou WEBP até 5 MiB, tipo decidido pelos **magic bytes** (nunca pela extensão), raster quadrado de 64 a 512 px e no máximo 40 megapixels; SVG, GIF, AVIF, HTML e poliglota são recusados. O recorte e a redução a 512 × 512 acontecem no **navegador** (`canvas`/`toBlob`), o que remove EXIF/GPS de brinde; o servidor só valida o que recebe, cifra com AES-256-GCM e AAD do id e serve por `GET /files/:id` com `nosniff`, CSP `sandbox` e inline só para raster seguro. Sem foto, a tela mostra as iniciais em `<span aria-hidden="true">` com o nome ao lado. Trocar ou apagar é exclusão lógica com desfazer. A foto do vCard passa pelo mesmo filtro e é ignorada com motivo quando não é raster quadrado até 512 px; acima de 5 MiB o cartão entra **sem** foto, com `photoReason: 'too_large'` (não é erro de linha).
+
+**Busca.** A pessoa é entidade do índice FTS que já existe, indexada por dono: título = nome; corpo = apelido, empresa, cargo, e-mails (texto e chave), telefones (texto e **blob só com os dígitos**) e rótulos das redes. É o blob que faz o Ctrl+K achar "98765" ou "11987654321" com o tokenizador do FTS. Criar, editar, importar e apagar ressincronizam o documento, o `reindex` inclui a pessoa e a `stillVisible` confere pessoa viva do mesmo dono. O autocomplete da menção usa a mesma busca, com até 8 alvos.
+
+**Privacidade.** O desenho é o de minimização e confinamento: o que entra é o que o dono digitou e precisa, com teto em cada campo; tudo fica no cofre cifrado (foto em AES-256-GCM); não há compartilhamento, cúpula, nuvem nem telemetria; nada de Pessoas vai ao Google (nem em evento espelhado) nem a provedor de IA nesta fase; e nenhum nome, apelido, e-mail, telefone, data, nota ou caminho de foto vai para o log — o erro de importação cita linha e código fechado, nunca o valor. Apagar a pessoa é exclusão lógica com desfazer: os dados saem de toda leitura, mas continuam no banco cifrado e nas exportações/backups já feitos até a rotação, o mesmo risco aceito das fases 1–6.
+
+### Limites e custo
+
+| Limite                                       | Valor                      | Resposta      |
+| -------------------------------------------- | -------------------------- | ------------- |
+| Pessoas no cofre                             | 5 000                      | `409`         |
+| Círculos / círculos por pessoa               | 30 / 20                    | `409` / `400` |
+| E-mails, telefones, redes e datas por pessoa | 10 / 10 / 20 / 50          | `400`         |
+| Interações por pessoa                        | 1 000                      | `400`         |
+| Pessoas por tarefa / por evento              | 20 / 50                    | `400`         |
+| Tags por pessoa                              | 100                        | `400`         |
+| Menções resolvidas por nota                  | 500                        | teto          |
+| Cartões por importação / propriedades        | 2 000 / 200                | `409` / linha |
+| Pessoas e fotos por exportação               | 1 000 / 50 MiB             | `409`         |
+| Arquivo `.vcf` / foto                        | 10 MiB / 5 MiB             | `413`         |
+| Lado da foto / megapixels                    | 512 px (mínimo 64) / 40 MP | `400`         |
+| Janela de eventos da pessoa e do feed        | 62 dias                    | `400`         |
+
+Os tetos de **lista e de campo** são do zod (`400 validation_error`); os tetos de **serviço** — 5 000 pessoas, 30 círculos, 1 000 na exportação — respondem `409`, e tamanho de arquivo/foto responde `413`. A lista não carrega filhos: resumo e último contato são agregados restritos à página, e "A contatar" lê só quem tem cadência. As medições estão em `docs/medicoes/fase-7.md`.
+
+### Migração 0014
+
+`packages/db/drizzle/0014_people.sql` cria as 11 tabelas e os índices, e semeia os quatro círculos do usuário existente com ids UUIDv7 gerados no SQL e `not exists`. O snapshot/journal do Drizzle acompanha. `migrate.test.ts` aplica a `0014` sobre um banco `0013` com dados de todas as áreas (notas com documento, versões, anexos e `[[ ]]`; tarefas com projeto, marco e subtarefa; eventos locais e do Google; hábitos, metas, finanças e cúpulas) e confere contagens, ids, revisões e FKs antes/depois, os quatro círculos uma vez por usuário e que uma segunda execução de `setup`/importação não duplica. `export.test.ts` confere que as 11 tabelas e os filhos saem no `data.json` e voltam com foto, vínculos e `links` de menção, com a busca reindexada.
+
+### API e fiação do servidor
+
+`apps/server/src/routes/{people,circles,people-import}.ts`, registrados em `app.ts`; os acréscimos ficam em `tasks.ts`, `events.ts`, `pages.ts` e nas rotas genéricas de `taggings`/`links`. Nenhuma rota fala com banco: todas chamam o serviço, que confere `baseRevision` (409 com `details.currentRevision`) e responde 404 para id de outro dono.
+
+| Área       | Rotas                                                                                                                                                                                                                        |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pessoas    | `GET/POST /people`, `GET/PATCH/DELETE /people/:id`, `GET /people/overview`, `GET /people/to-contact`, `GET /people/birthdays?month=`, `GET /people/mention-targets?q=&limit=`, `GET /people/:id/{impact,tasks,events,notes}` |
+| Círculos   | `GET/POST /circles`, `PATCH/DELETE /circles/:id`, `PUT /circles/order`                                                                                                                                                       |
+| Interações | `GET/POST /people/:id/interactions`, `PATCH/DELETE /people/:id/interactions/:interactionId`, `POST /people/:id/{contact,snooze}`, `PUT /people/:id/cadence`                                                                  |
+| Datas      | `GET/POST /people/:id/dates`, `PATCH/DELETE /people/:id/dates/:dateId`                                                                                                                                                       |
+| Foto, nota | `PUT/DELETE /people/:id/photo`, `PUT /people/:id/note`, `GET /pages/:id/mentions`, `PUT /taggings`                                                                                                                           |
+| vCard      | `POST /people/imports/preview` (multipart), `POST /people/imports`, `DELETE /people/imports/:id`, `GET /people/export.vcf`                                                                                                   |
+
+As rotas estáticas (`/people/overview`, `/people/to-contact`, `/people/birthdays`, `/people/mention-targets`, `/people/imports/*` e `/people/export.vcf`) entram antes de `/people/:id`, e `PUT /circles/order` antes de `/circles/:id`. O multipart existe na prévia de vCard e no upload da foto, com teto próprio e a exceção estreita de `contentTypeGuard`, como a prévia de extrato da fase 5.
+
+Os contratos são `packages/contracts/src/{people,circles,people-import}.ts`, com listas fechadas (`PERSON_INTERACTION_KINDS`, `PERSON_DUPLICATE_STATES`, `PERSON_PHOTO_STATES`, `PERSON_DUP_REASONS`, `CIRCLE_PALETTES`) e os tetos em `LIMITS`; os acréscimos vão em `notes-doc.ts` (`personMention`), `tasks.ts`/`events.ts` (`personIds` e `people` na saída), `agenda.ts` (fonte, `kind`, ícone e `meta`), `reminders.ts` (três fontes), `notes.ts` (`PageAttached.person`), `common.ts` e `index.ts`. Nenhum campo calculado (`lastContactDay`, `nextDueDay`, `isDue`, `age`, `personCount`, `photoFileId` na escrita) é aceito na entrada: os schemas são `strictObject`, e o teste de rota manda os calculados esperar `400`. No front, `apps/web/src/api/{people,circles,people-hooks,circles-hooks}.ts` usam `['people']`, `['people', 'list', filtros]`, `['people', id]` e as chaves de interações, datas, tarefas, eventos, notas, overview, a contatar, aniversários e alvos da menção, mais `['circles']` e `['pages', id, 'mentions']`.
+
+**A tela nunca recalcula.** Último contato, próximo prazo, atraso, idade, dias até o aniversário, contadores e o cartão da Início chegam prontos; a tela formata, escolhe ícone e avatar e desenha.
+
+### Integração (I1–I12)
+
+| Id  | Como está no código                                                                                                                                                                  |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| I1  | Provedor `agenda/providers/people.ts`: aniversário e data anual de dia inteiro, `magenta`, `users-round`, idade no título, fonte ligada por padrão e clique no detalhe.              |
+| I2  | Sino `person_birthday`/`person_date`/`person_cadence` às 09:00 locais, com `remind_days_before` e um aviso por ocorrência; editar/apagar limpa o pendente.                           |
+| I3  | Menção `@pessoa` no editor, `links` de menção reconciliados no salvar e no restaurar, aba "Notas e menções", `attached.person` e texto simples quando a pessoa some.                 |
+| I4  | `personIds` em tarefa, detalhe da pessoa com as tarefas e conclusão que não mexe em contato nem cadência.                                                                            |
+| I5  | Evento local passado e não recorrente vira encontro derivado na leitura; evento do Google, cancelado, futuro ou recorrente não conta; último contato soma as duas fontes.            |
+| I6  | Nada de Pessoas ao Google: o corpo enviado não tem `attendees` nem campo de pessoa, e o teste de integração contra o servidor falso confirma zero requisição com dado de pessoa.     |
+| I7  | Busca por nome, apelido, empresa, e-mail e dígitos do telefone; Ctrl+K e a paleta abrem `/pessoas/<id>`, com o comando "Nova pessoa".                                                |
+| I8  | `GET /people/overview` alimenta o cartão da Início com até 3 aniversários de 30 dias e até 3 atrasadas, escondido quando as duas listas estão vazias.                                |
+| I9  | Área da vida e tags do dono; apagar a área limpa só a ligação daquela pessoa, com desfazer; tags usam `taggings` com `entityType: 'person'`.                                         |
+| I10 | Atividade e desfazer em toda escrita (pessoa, círculo, interação, data, foto, lote e menção), com retrato agregado na edição da pessoa e `assertUndoDestination` antes de restaurar. |
+| I11 | Exportação e backup levam as 11 tabelas, os filhos, a foto e os `links` de menção; a importação valida as 11 tabelas, confere dono e reindexa.                                       |
+| I12 | Nenhuma rota, papel ou tela de cúpula para pessoa; nota ligada e menção são pessoais, e a matriz 404 cobre todo id de outro dono.                                                    |
+
+### Desempenho (números finais)
+
+Medição em `docs/medicoes/fase-7.md` (seções 5, 5.6 e 11), cofre temporário com 5 000 pessoas e 50 000 interações, rotas por `app.request` (pilha real) e 100 leituras por variante:
+
+| Cenário                                      | Meta do contrato | Antes        | Final (rodadas de referência) |
+| -------------------------------------------- | ---------------- | ------------ | ----------------------------- |
+| Lista com busca (`GET /people`)              | p95 < 100 ms     | 380 a 503 ms | **32 a 62 ms**                |
+| Detalhe com 1 000 interações                 | p95 < 100 ms     | 15,92 ms     | **8,00 a 9,15 ms**            |
+| "A contatar" (746 vencidas)                  | p95 < 80 ms      | 103,24 ms    | **46,79 a 67,50 ms**          |
+| Aniversários do mês (380 itens)              | p95 < 80 ms      | 50,22 ms     | **4,49 a 5,93 ms**            |
+| Importação de 1 000 contatos (prévia+commit) | < 3 s            | 2 169 ms     | **1 453 a 2 387 ms**          |
+| Cartão da Início (`overview`)                | p95 < 100 ms     | 187,70 ms    | **28,93 a 40,11 ms**          |
+| Extra: lista ordenada por último contato     | sem meta         | 335,01 ms    | **71,66 a 84,28 ms**          |
+
+As três correções que fecharam as metas foram: fatiar a lista em filtro → ordenação → página → filhos da página; trocar o `IN` de 5 000 ids pela consulta ampla de último contato (e manter o `IN` estreito até 1 000); e levar a busca para o SQL onde já havia chave normalizada (`name_key`, `address_key`, `number_key`). O cartão da Início foi corrigido na revisão de código, com a janela de aniversários no SQL e o último contato só de quem tem cadência. O feed só com a fonte Pessoas fica em 7 a 11 ms.
+
+### Divergências entre o contrato e o código
+
+Onde os dois divergem, vale o código (e o registro; a lista também está na 11.1 do contrato):
+
+- **Teto de `personIds` e das listas/campos responde `400`**, pelo zod, não `409`; só os tetos de serviço — 5 000 pessoas, 30 círculos, 1 000 na exportação — respondem `409`, e tamanho de arquivo responde `413`.
+- **A foto do vCard acima de 5 MiB não é erro de linha**: o cartão entra sem foto, com `photoReason: 'too_large'`.
+- **`invalid_value` entrou em `PEOPLE_IMPORT_ROW_ERRORS`** (valor com controle literal, inclusive quebra de linha vinda de `QUOTED-PRINTABLE`, é erro de linha).
+- **`DELETE /people/imports/:id` de lote já desfeito responde `404 not_found`**, não 409: o lote excluído logicamente sai do escopo.
+- **`personMentionTargetsQuerySchema` precisa de `z.coerce` no `limit`**; a rota usa uma cópia com coerção, e o contrato passou a registrar isso.
+- **Numa tarefa de projeto em cúpula, as pessoas só aparecem para o dono da tarefa**, e `people` vem **ausente** (não vazio) para os outros membros.
+- **O `NOTE` do vCard é ignorado na importação**; só a exportação o escreve, com `met_where`.
+- **A seção 7 do contrato não listava a tela de vCard**: `/pessoas` ganhou o menu Importar/Exportar, com diálogo de prévia, "criar mesmo assim", desfazer do lote e exportação filtrada.
+- **`remindDaysBefore` entrou no `personDetailSchema`**, para a aba Datas mostrar e editar quantos dias antes o sino avisa.
+- **`POST /links` recusa `relation: 'mentions'` com pessoa (400)**: a menção de pessoa nasce só pelo conteúdo da nota, e vínculos `related` e `mentions` entre páginas continuam aceitos.
+- **O cartão da Início passou a ter meta informal de 100 ms p95** e ficou em 29 a 40 ms depois da correção da revisão de código.
+
+### Limitações conhecidas da fase 7
+
+- **Encontro derivado não cobre evento recorrente.** Expandir uma série para trás não tem motor barato e a leitura ficaria imprevisível com 5 000 pessoas; a série continua ligada à pessoa, aparece em "Eventos" e o dono marca "falei com ela" quando quiser (R5, escolha de custo testada).
+- **A ordenação por último contato passa no fio.** Com 5 000 pessoas e 50 000 interações ela faz 71 a 84 ms no p95 (a meta do contrato é a lista com busca, que fica em 32 a 62 ms). Ordenar no SQL com uma subconsulta que una as duas fontes de contato é o próximo passo se ela virar meta.
+- **A prévia de vCard vive só na memória do processo.** Fechar o cofre, reiniciar o servidor ou trocar de sessão perde a prévia e a tela pede o arquivo de novo (`409 invalid_state`); o arquivo não fica em disco para ser apagado depois.
+- **Marcação ativa depois dos 64 KiB de um raster não é vista pelo sniff** (SEG-7-05). A resposta continua inerte (`nosniff`, CSP `sandbox`, inline só para raster seguro); se uma fase futura abrir imagem de terceiro em volume, o sniff deve cobrir o arquivo inteiro ou haver re-encode no servidor.
+- **A exportação `.vcf` não neutraliza fórmula** (SEG-7-06). vCard não é planilha e não tem motor de fórmula; o valor sai literal e escapado, e a decisão passa a ser de quem vier a abrir `.vcf` como planilha.
+- **O retrato da atividade leva os dados da pessoa** (nome, filhos, ids de vínculo e foto) porque é isso que o desfazer precisa. Fica no banco cifrado e sai na exportação em claro a pedido, como nas fases 1–6; nunca vai para o log.
+- **Desfazer a troca/exclusão da foto depois da limpeza de órfãos** não tem o que restaurar, o mesmo risco aceito dos anexos desde a fase 1 (R7).
+- **Relações entre pessoas não existem** e não entram nesta fase nem em fase futura (decisão 2): não há "mãe de", "trabalha com" nem grafo de pessoas.
+- **Google Contacts e a agenda de contatos da cúpula ficam para a fase 12 e a 13.5**; não há conector, upload nem sincronização de contatos, e nenhuma tela promete compartilhamento.
+- **O leitor de tela real, as larguras de 768–1024 px e Firefox/Edge/Safari não foram medidos**; o roteiro do QA é em 1280 e 360 px no Chrome, claro e escuro (`docs/qa/fase-7.md`), e o e2e guarda 8 jornadas e 32 baselines.
+- **Limites de escopo herdados**: sem mesclar contato campo a campo, sem anexo de arquivo na pessoa (só a foto), sem etiquetas de círculo aninhadas e sem reprocessar a foto no servidor.
+
 ## Desenvolvimento
 
 - `npm run dev` sobe o servidor e o Vite; abra `http://cupula.localhost:5173`. O proxy reescreve `Host` para `cupula.localhost:<porta da API>` e só troca o `Origin` do próprio front.
