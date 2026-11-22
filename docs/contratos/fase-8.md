@@ -1137,6 +1137,32 @@ Cada pista possui seus arquivos e não edita os das outras: **P** só `design/pr
 
 20. **Escolhas do contrato aprovadas (22/11/2026).** O dono aprovou as escolhas que o contrato fez onde não havia decisão: metas da seção 9.6 (M); moeda ISO 4217 em menor unidade com taxa escalada por 1e8 e 30 moedas; reserva derivada no roteiro na leitura, com fuso próprio; cotação do dia exato, senão anterior mais próximo, senão posterior; cache de mapas de 256 MiB e 30 dias; galeria de 10 MiB, 200 fotos, redução a 2 560 px no navegador e primeira foto como capa; diário com cabeçalho por dia só acrescentado; lugares sempre pessoais; pagador padrão é o ator, só pagador ou `owner` desmarca pago e o `owner` apaga a viagem levando os lançamentos; modelos "Mala" e "Antes de sair"; CSP só com `worker-src 'self' blob:`; dependência de runtime só `maplibre-gl` e os contornos como asset. Também aprovou o protótipo do cartão de embarque (9.1).
 
+### 11.21 Ajustes da construção
+
+A construção fechou o contrato com os ajustes abaixo. Onde o texto original e o código divergem, vale o código, e o registro está em `docs/arquitetura.md`, "Viagens (fase 8)". Nenhuma decisão do dono foi reaberta.
+
+- **`maplibre-gl` entrou na 6.19.0**, não em `^5` como a seção 8 dizia: a 6 já tem a projeção globo e o worker em arquivo próprio, e a licença é BSD-3-Clause (o texto dizia MIT). É a única dependência de runtime nova. (F5)
+- **O contorno é gerado por `scripts/build-world-outlines.mjs`**, com decodificador TopoJSON próprio e sem `topojson-client` (nem runtime nem devDependency); o GeoJSON resultante é versionado no front e no servidor. (F5)
+- **A CSP entregue é `worker-src 'self'`, sem `blob:`**, e não `worker-src 'self' blob:` como a 6.4 previa: o worker da MapLibre é um asset do bundle (`?url` + `setWorkerUrl`), não um `Blob`. É mais restritivo que o texto, e o teste de `travel-security.test.ts` exige essa forma. `connect-src 'self'` e `img-src 'self' blob: data:` continuam como estavam porque estilo, tiles, glifos e sprites passam pelo servidor. (C, F5, S)
+- **O `DELETE` das rotas de viagem devolve `{ ok: true }`**, não o impacto como a 5.1 sugeria; o diálogo de exclusão lê `GET /travel/trips/:id/impact`. (C, F1)
+- **Companheiros ganharam rotas próprias**: `GET/POST /travel/trips/:id/companions` e `DELETE /travel/trips/:id/companions/:personId`, com `personRef` na resposta e `{ ok }` na remoção. (B4, C)
+- **`travel/access.ts` nasceu na pista B2**, e não na B4 como a 9.7 lista, porque viagens e roteiro já dependiam dele; onde o planejamento e o código divergem, vale o código. (B2)
+- **`travel_trip_edit` e `travel_budget_plan` são os tipos de atividade** da edição da viagem e do orçamento, no lugar do genérico `travel_budget`; a edição grava um retrato agregado com a viagem, as paradas, as posições do roteiro e as tags (e, em cúpula, a área, a meta, a conta e a cúpula da nota). (B2, B3, FX1, FX3)
+- **O `PUT .../paid` aceita `accountId`** além de `paid` e `baseRevision`, para o diálogo de pagamento perguntar a conta como a 7.6 pede; `POST`/`PATCH` de reserva continuam recusando `paid: true` com 400. (FX1, FX4)
+- **A nota do diário é ligada e desligada pelo `pageId` no `PATCH /travel/trips/:id`**, não por rota própria. (FX2)
+- **O `PageAttached.travelTrip` não é preenchido**: o schema existe e a 2.1/4.10 manda listar a viagem, mas `attachedOf` ainda não consulta `travel_trips.page_id`, então o painel de itens ligados da nota não mostra a viagem nesta fase. (B2, pendência de código)
+- **O `SearchHit` carrega `tripId`** para a reserva abrir a viagem certa e a paleta não varrer viagens. (FX3, FX4)
+- **`TravelChecklist` expõe `revision`**, que a saída da 5.7 não listava, porque o `PATCH` exige `baseRevision`. (B4)
+- **`TravelTrip` ganhou `remindEnabled`, `destination`, `nextReservation` e `checklist`** (além de `days`, `counts` e `page`, que a saída já tinha), para o cartão da lista e o interruptor do sino. (FX2, FX4)
+- **A chave estável das categorias "Viagem" é `travel.categoryMap` nas preferências**, e não só o `name_key`: renomear a categoria não duplica nem quebra o `moveTo`, e se o dono apagar uma, a próxima escrita recria e regrava o mapa. (FX1)
+- **O harness de teste mora em `test-support/travel-harness.ts`**, fora de `src`: ele nasceu em `src` e saiu no fechamento (`6eb80d8`), com a guarda de import valendo. Os fakes de Viagens ficam em `packages/domain/src/test-support/` (`travel-fake-{rates,places,maps}.ts`), e não na raiz `test-support/`. (B6, B7)
+- **`travel_expense` e `travel_expense_delete` têm handler dedicado** (`travelExpenseUndo` e `travelExpenseDeleteUndo`), e não o tipo `travel_expense_undo` da 3.4. Os dois restauram gasto e lançamento juntos. (A3, B3, B4)
+- **A lista da 3.4 cresceu** com `travel_trip_edit`, `travel_itinerary_item`, `travel_reservation`, `travel_reservation_paid`, `travel_reservation_file`, `travel_budget_plan` e `travel_checklist_template`; `travel_budget`, `travel_rate_manual`, `travel_checklist` e `travel_checklist_item_task` ficaram sem uso e continuam registrados. (A1, B2, B3, B4)
+- **`GET /travel/places` não pagina**: a query só tem `kind` e `q` (sem `cursor`/`limit`), o teto é 2 000 e `nextCursor` vem nulo; `year` (lista de viagens) e `limit` (busca de lugar) chegam como texto e são convertidos na rota. (C, F1)
+- **O serviço de viagens tem `setPage`**, além dos métodos da 4.2, para o `PATCH` ligar/desligar o diário. (FX2)
+- **A tela de checklists cria pelo `POST /travel/trips/:id/checklists` com `templateId`**, e a rota `POST .../checklists/apply` continua existindo para o mesmo efeito; não há divergência de produto. (F3)
+- **O código não leva comentários**, como a decisão 18 manda; nenhum comentário novo entrou na fase, e resta só o `scan-secrets: allow` já existente.
+
 ## 12. Anexo — o que foi conferido no código
 
 - `packages/domain/src/agenda/registry.ts:28-35` define `AgendaProvider` (`id`, `label`, `palettes`, `icon`, `expand`), `:60-112` o registro com paleta/ícone validados, e `packages/domain/src/services/agenda.ts:103-114` registra os oito provedores atuais (o `travel` entra depois de `people`); `:44-45` é o cursor fechado por kind, que ganha os três novos.
