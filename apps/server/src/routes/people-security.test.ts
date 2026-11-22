@@ -458,7 +458,51 @@ describe('menção de pessoa é sempre pessoal', () => {
         meta: { name: 'Helena Prado' },
       },
     });
-    expect(link.status).toBe(201);
+    expect(link.status).toBe(400);
+    expect((await readError(link)).code).toBe('validation_error');
+
+    const related = await call(signed.app, `${API}/links`, {
+      cookie: signed.cookie,
+      json: {
+        sourceType: 'page',
+        sourceId: pageId,
+        targetType: 'person',
+        targetId: personId,
+        relation: 'related',
+      },
+    });
+    expect(related.status).toBe(201);
+
+    const otherPage = await readJson(
+      await call(signed.app, `${API}/pages`, {
+        cookie: signed.cookie,
+        json: { title: 'Outra nota' },
+      }),
+    );
+    const pageMention = await call(signed.app, `${API}/links`, {
+      cookie: signed.cookie,
+      json: {
+        sourceType: 'page',
+        sourceId: pageId,
+        targetType: 'page',
+        targetId: text(otherPage.id),
+        relation: 'mentions',
+      },
+    });
+    expect(pageMention.status).toBe(201);
+
+    const fromPerson = await call(signed.app, `${API}/links`, {
+      cookie: signed.cookie,
+      json: {
+        sourceType: 'person',
+        sourceId: personId,
+        targetType: 'page',
+        targetId: pageId,
+        relation: 'mentions',
+      },
+    });
+    expect(fromPerson.status).toBe(400);
+    expect((await readError(fromPerson)).code).toBe('validation_error');
 
     const notes = await readJson(
       await call(signed.app, `${API}/people/${personId}/notes`, { cookie: signed.cookie }),
@@ -474,6 +518,56 @@ describe('menção de pessoa é sempre pessoal', () => {
       await call(signed.app, `${API}/people/${personId}/impact`, { cookie: signed.cookie }),
     );
     expect(impact).toMatchObject({ mentions: 0, notes: 0 });
+  });
+
+  it('POST /links recusa menção de pessoa também em nota pessoal, e o saveContent continua criando', async () => {
+    const signed = await signedIn();
+    const person = await readJson(
+      await call(signed.app, `${API}/people`, {
+        cookie: signed.cookie,
+        json: { name: 'Helena Prado' },
+      }),
+    );
+    const page = await readJson(
+      await call(signed.app, `${API}/pages`, {
+        cookie: signed.cookie,
+        json: { title: 'Nota pessoal' },
+      }),
+    );
+    const pageId = text(page.id);
+    const personId = text(person.id);
+
+    const link = await call(signed.app, `${API}/links`, {
+      cookie: signed.cookie,
+      json: {
+        sourceType: 'page',
+        sourceId: pageId,
+        targetType: 'person',
+        targetId: personId,
+        relation: 'mentions',
+        meta: { name: 'Helena Prado' },
+      },
+    });
+    expect(link.status).toBe(400);
+    expect((await readError(link)).code).toBe('validation_error');
+
+    const saved = await call(signed.app, `${API}/pages/${pageId}/content`, {
+      method: 'PATCH',
+      cookie: signed.cookie,
+      json: {
+        baseRevision: numeric(page.revision),
+        doc: docWithMention(pageId, personId, 'Helena Prado'),
+      },
+    });
+    expect(saved.status).toBe(200);
+
+    const notes = await readJson(
+      await call(signed.app, `${API}/people/${personId}/notes`, { cookie: signed.cookie }),
+    );
+    expect(notes).toMatchObject({
+      items: [{ pageId, title: 'Nota pessoal' }],
+      nextCursor: null,
+    });
   });
 
   it('menção a id forjado responde 400 e a id de outro cofre vira texto sem link', async () => {

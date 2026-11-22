@@ -189,12 +189,25 @@ const linkList = createRoute({
   responses: { 200: jsonContent(linkListSchema, 'Vínculos.'), default: errorResponse },
 });
 
+const linkCreateBodySchema = linkCreateInputSchema.superRefine((value, ctx) => {
+  if (
+    value.relation === 'mentions' &&
+    (value.sourceType === 'person' || value.targetType === 'person')
+  ) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['relation'],
+      message: 'A menção de pessoa nasce só no conteúdo da nota.',
+    });
+  }
+});
+
 const linkCreate = createRoute({
   method: 'post',
   path: '/api/v1/links',
   tags: ['links'],
   summary: 'Cria um vínculo',
-  request: { body: jsonBody(linkCreateInputSchema) },
+  request: { body: jsonBody(linkCreateBodySchema) },
   responses: { 201: jsonContent(linkSchema, 'Vínculo criado.'), default: errorResponse },
 });
 
