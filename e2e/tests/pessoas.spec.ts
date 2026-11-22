@@ -452,7 +452,7 @@ function defineFlows(viewport: Viewport): void {
       await expect(picker).toBeVisible();
       await picker.getByLabel('Buscar nota').fill(names.note);
       await picker.getByRole('button', { name: names.note, exact: true }).click();
-      await expect(page.getByText('Nota ligada').first()).toBeVisible();
+      await expect(picker).toBeHidden();
       await expect(page.getByRole('link', { name: 'Abrir nota' })).toBeVisible();
 
       await page.getByRole('tab', { name: 'Notas e menções' }).click();
