@@ -76,9 +76,9 @@ import {
   NotFoundError,
   ValidationError,
 } from '../errors.ts';
-import { travelItineraryMoveSnapshot, travelTripDeleteSnapshot } from '../entities.ts';
+import { travelTripDeleteSnapshot } from '../entities.ts';
 import { builtinNoteTemplateDoc } from '../note-templates.ts';
-import { canOwn } from '../projects/roles.ts';
+import { assertRole, canOwn } from '../projects/roles.ts';
 import { assertBelowLimit, toJsonObject } from '../registry.ts';
 import type { JsonObject } from '@cupula/db';
 import { budgetSummary, predictedFromReservations } from '../travel/budget.ts';
@@ -123,6 +123,8 @@ const DEFAULT_TEMPLATES = [
   },
 ] as const;
 const TRAVEL_COVER_TYPE = 'travel_cover';
+const TRAVEL_TRIP_EDIT_TYPE = 'travel_trip_edit';
+const EDIT_SNAPSHOT_MESSAGE = 'Retrato da edição de viagem inválido.';
 
 interface StopWrite {
   readonly city: string;
@@ -458,6 +460,259 @@ function readCoverSnapshot(snapshot: JsonObject): CoverSnapshot {
   return { tripId, coverFileId };
 }
 
+interface TripEditItemState {
+  readonly id: string;
+  readonly day: string | null;
+  readonly position: number;
+  readonly revision: number;
+}
+
+interface TripEditState {
+  readonly trip: JsonObject;
+  readonly stops: readonly JsonObject[];
+  readonly items: readonly TripEditItemState[];
+  readonly tagIds: readonly string[];
+}
+
+function snapshotObject(value: unknown): JsonObject {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw new ValidationError(EDIT_SNAPSHOT_MESSAGE);
+  }
+  return value as JsonObject;
+}
+
+function snapshotText(value: unknown): string {
+  if (typeof value !== 'string') {
+    throw new ValidationError(EDIT_SNAPSHOT_MESSAGE);
+  }
+  return value;
+}
+
+function snapshotNullableText(value: unknown): string | null {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  if (typeof value !== 'string') {
+    throw new ValidationError(EDIT_SNAPSHOT_MESSAGE);
+  }
+  return value;
+}
+
+function snapshotInteger(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value)) {
+    throw new ValidationError(EDIT_SNAPSHOT_MESSAGE);
+  }
+  return value;
+}
+
+function snapshotNullableInteger(value: unknown): number | null {
+  return value === null || value === undefined ? null : snapshotInteger(value);
+}
+
+function snapshotFlag(value: unknown): boolean {
+  if (typeof value !== 'boolean') {
+    throw new ValidationError(EDIT_SNAPSHOT_MESSAGE);
+  }
+  return value;
+}
+
+function snapshotStoredStatus(value: unknown): 'dream' | 'planning' | 'cancelled' {
+  const text = snapshotText(value);
+  if (!TRAVEL_STORED_STATUSES.includes(text as 'dream' | 'planning' | 'cancelled')) {
+    throw new ValidationError(EDIT_SNAPSHOT_MESSAGE);
+  }
+  return text as 'dream' | 'planning' | 'cancelled';
+}
+
+function tripEditSnapshot(db: CupulaDatabase, tripId: string): JsonObject {
+  const trip = db.select().from(travelTrips).where(eq(travelTrips.id, tripId)).get();
+  if (trip === undefined) {
+    return { trip: null, stops: [], items: [], tagIds: [] };
+  }
+  const stops = db
+    .select()
+    .from(travelStops)
+    .where(and(eq(travelStops.tripId, tripId), isNull(travelStops.deletedAt)))
+    .orderBy(asc(travelStops.position), asc(travelStops.id))
+    .all();
+  const items = db
+    .select({
+      id: travelItineraryItems.id,
+      day: travelItineraryItems.day,
+      position: travelItineraryItems.position,
+      revision: travelItineraryItems.revision,
+    })
+    .from(travelItineraryItems)
+    .where(and(eq(travelItineraryItems.tripId, tripId), isNull(travelItineraryItems.deletedAt)))
+    .orderBy(asc(travelItineraryItems.position), asc(travelItineraryItems.id))
+    .all();
+  const tagIds = db
+    .select({ tagId: taggings.tagId })
+    .from(taggings)
+    .where(
+      and(
+        eq(taggings.userId, trip.userId),
+        eq(taggings.entityType, 'travel_trip'),
+        eq(taggings.entityId, tripId),
+        isNull(taggings.deletedAt),
+      ),
+    )
+    .all()
+    .map((row) => row.tagId)
+    .sort();
+  return {
+    trip: toJsonObject(trip),
+    stops: stops.map((row) => toJsonObject(row)),
+    items: items.map((row) => ({
+      id: row.id,
+      day: row.day,
+      position: row.position,
+      revision: row.revision,
+    })),
+    tagIds,
+  };
+}
+
+function readTripEditState(snapshot: JsonObject): TripEditState {
+  const trip = snapshotObject(snapshot.trip);
+  const rawStops = snapshot.stops;
+  const rawItems = snapshot.items;
+  const rawTagIds = snapshot.tagIds;
+  if (!Array.isArray(rawStops) || !Array.isArray(rawItems) || !Array.isArray(rawTagIds)) {
+    throw new ValidationError(EDIT_SNAPSHOT_MESSAGE);
+  }
+  return {
+    trip,
+    stops: rawStops.map(snapshotObject),
+    items: rawItems.map((value) => {
+      const row = snapshotObject(value);
+      return {
+        id: snapshotText(row.id),
+        day: snapshotNullableText(row.day),
+        position: snapshotInteger(row.position),
+        revision: snapshotInteger(row.revision),
+      };
+    }),
+    tagIds: rawTagIds.map(snapshotText),
+  };
+}
+
+function restoreTripEdit(
+  db: CupulaDatabase,
+  tripId: string,
+  actorId: string,
+  state: TripEditState,
+  now: number,
+): void {
+  const current = db.select().from(travelTrips).where(eq(travelTrips.id, tripId)).get();
+  if (current === undefined) {
+    throw new ConflictError(CONFLICT_MESSAGE);
+  }
+  const role = travelRoleOf(db, actorId, current);
+  if (role === null) {
+    throw new ForbiddenError();
+  }
+  assertRole(role, 'editor');
+  const trip = state.trip;
+  const ownerId = snapshotText(trip.userId);
+  db.update(travelStops)
+    .set(softDelete(now))
+    .where(and(eq(travelStops.tripId, tripId), isNull(travelStops.deletedAt)))
+    .run();
+  for (const stop of state.stops) {
+    const stopId = snapshotText(stop.id);
+    const values = {
+      tripId,
+      city: snapshotText(stop.city),
+      country: snapshotText(stop.country),
+      countryCode: snapshotNullableText(stop.countryCode),
+      startDay: snapshotText(stop.startDay),
+      endDay: snapshotText(stop.endDay),
+      timeZone: snapshotNullableText(stop.timeZone),
+      latE6: snapshotNullableInteger(stop.latE6),
+      lonE6: snapshotNullableInteger(stop.lonE6),
+      position: snapshotInteger(stop.position),
+      revision: snapshotInteger(stop.revision),
+      deletedAt: null,
+      updatedAt: now,
+    };
+    const existing = db
+      .select({ id: travelStops.id })
+      .from(travelStops)
+      .where(eq(travelStops.id, stopId))
+      .get();
+    if (existing === undefined) {
+      db.insert(travelStops)
+        .values({
+          id: stopId,
+          userId: ownerId,
+          createdAt: snapshotInteger(stop.createdAt),
+          ...values,
+        })
+        .run();
+    } else {
+      db.update(travelStops).set(values).where(eq(travelStops.id, stopId)).run();
+    }
+  }
+  for (const item of state.items) {
+    db.update(travelItineraryItems)
+      .set({
+        day: item.day,
+        position: item.position,
+        revision: item.revision,
+        updatedAt: now,
+      })
+      .where(eq(travelItineraryItems.id, item.id))
+      .run();
+  }
+  db.update(taggings)
+    .set(softDelete(now))
+    .where(
+      and(
+        eq(taggings.userId, ownerId),
+        eq(taggings.entityType, 'travel_trip'),
+        eq(taggings.entityId, tripId),
+      ),
+    )
+    .run();
+  for (const tagId of state.tagIds) {
+    db.insert(taggings)
+      .values({
+        id: newId(),
+        userId: ownerId,
+        createdAt: now,
+        updatedAt: now,
+        tagId,
+        entityType: 'travel_trip',
+        entityId: tripId,
+      })
+      .run();
+  }
+  db.update(travelTrips)
+    .set({
+      cupolaId: snapshotNullableText(trip.cupolaId),
+      name: snapshotText(trip.name),
+      coverFileId: snapshotNullableText(trip.coverFileId),
+      lifeAreaId: snapshotNullableText(trip.lifeAreaId),
+      pageId: snapshotNullableText(trip.pageId),
+      status: snapshotStoredStatus(trip.status),
+      startDay: snapshotNullableText(trip.startDay),
+      endDay: snapshotNullableText(trip.endDay),
+      timeZone: snapshotText(trip.timeZone),
+      defaultAccountId: snapshotNullableText(trip.defaultAccountId),
+      budgetTotalCents: snapshotInteger(trip.budgetTotalCents),
+      remindEnabled: snapshotFlag(trip.remindEnabled),
+      goalId: snapshotNullableText(trip.goalId),
+      wishPlaceId: snapshotNullableText(trip.wishPlaceId),
+      position: snapshotInteger(trip.position),
+      revision: snapshotInteger(trip.revision),
+      deletedAt: null,
+      updatedAt: now,
+    })
+    .where(eq(travelTrips.id, tripId))
+    .run();
+}
+
 export function createTravelTripsService(core: Core): TravelTripsService {
   const { db } = core;
   const pagesService = createPagesService(core);
@@ -475,6 +730,27 @@ export function createTravelTripsService(core: Core): TravelTripsService {
           .set({ coverFileId: state.coverFileId, updatedAt: now })
           .where(eq(travelTrips.id, state.tripId))
           .run();
+      },
+    });
+  }
+
+  if (core.registry.findUndoHandler(TRAVEL_TRIP_EDIT_TYPE) === undefined) {
+    core.registry.registerUndoHandler({
+      type: TRAVEL_TRIP_EDIT_TYPE,
+      snapshot(database, _userId, entityId) {
+        return tripEditSnapshot(database, entityId);
+      },
+      restore(database, userId, entityId, snapshot, now) {
+        restoreTripEdit(database, entityId, userId, readTripEditState(snapshot), now);
+      },
+      resync(database, userId, entityId, _snapshot, coreInstance) {
+        const row = database.select().from(travelTrips).where(eq(travelTrips.id, entityId)).get();
+        coreInstance.syncSearch(
+          row?.userId ?? userId,
+          'travel_trip',
+          entityId,
+          row === undefined ? null : toJsonObject(row),
+        );
       },
     });
   }
@@ -579,6 +855,7 @@ export function createTravelTripsService(core: Core): TravelTripsService {
       position: checklist.position,
       checkedCount: checklist.checkedCount,
       itemCount: checklist.itemCount,
+      revision: checklist.revision,
       items: items
         .filter((item) => item.checklistId === checklist.id)
         .map((item) => ({
@@ -1854,7 +2131,7 @@ export function createTravelTripsService(core: Core): TravelTripsService {
         .all();
       const outside = daysOutside(range, items);
       const spec =
-        outside.length === 0
+        outside.length === 0 && stops === undefined
           ? {
               action: 'update' as const,
               entityType: 'travel_trip',
@@ -1863,10 +2140,10 @@ export function createTravelTripsService(core: Core): TravelTripsService {
             }
           : {
               action: 'update' as const,
-              entityType: 'travel_itinerary_move',
+              entityType: TRAVEL_TRIP_EDIT_TYPE,
               entityId: id,
-              summary: 'Viagem encurtada',
-              snapshot: () => travelItineraryMoveSnapshot(db, ctx.userId, id),
+              summary: 'Viagem alterada',
+              snapshot: () => tripEditSnapshot(db, id),
             };
       return core.mutate(ctx, spec, () => {
         const now = ctx.now();

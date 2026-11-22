@@ -679,6 +679,7 @@ describe('checklist — entrada e saída (2.9, 9.2)', () => {
         { id: ID, title: 'Documentos', checked: true, position: 0, taskId: null, revision: 1 },
         { id: OTHER_ID, title: 'Remédios', checked: false, position: 1, taskId: ID, revision: 3 },
       ],
+      revision: 1,
     };
     expect(travelChecklistSchema.safeParse(checklist).success).toBe(true);
     expect(travelChecklistSchema.safeParse({ ...checklist, itemCount: -1 }).success).toBe(false);

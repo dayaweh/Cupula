@@ -339,14 +339,64 @@ describe('roteiro: mover, desfazer, Sem dia e encurtar', () => {
     expect(itemsOfDay(tripId, '2027-03-09')).toEqual([]);
   });
 
-  it('desfazer o encurtamento devolve o dia antigo ao item', () => {
+  it('desfazer o encurtamento devolve datas, paradas e dias dos itens num passo só', () => {
+    const tripId = fixture.trips.create(fixture.ctx, {
+      name: 'Lisboa e Porto 2027',
+      stops: [
+        { city: 'Lisboa', country: 'Portugal', startDay: '2027-03-03', endDay: '2027-03-06' },
+        { city: 'Porto', country: 'Portugal', startDay: '2027-03-06', endDay: '2027-03-09' },
+      ],
+    }).id;
+    fixture.itinerary.create(fixture.ctx, tripId, { day: '2027-03-08', title: 'Volta' });
+    fixture.itinerary.create(fixture.ctx, tripId, { day: '2027-03-09', title: 'Último dia' });
+    const shortened = fixture.trips.update(fixture.ctx, tripId, 1, {
+      stops: [
+        { city: 'Lisboa', country: 'Portugal', startDay: '2027-03-03', endDay: '2027-03-06' },
+      ],
+    });
+    expect(shortened.endDay).toBe('2027-03-06');
+    expect(shortened.stops).toHaveLength(1);
+    expect([...undatedOf(tripId)].sort()).toEqual(['Volta', 'Último dia'].sort());
+    fixture.activity.undo(fixture.ctx, activityOf('travel_trip_edit', tripId));
+    const restored = fixture.trips.get(fixture.ctx, tripId);
+    expect(restored.startDay).toBe('2027-03-03');
+    expect(restored.endDay).toBe('2027-03-09');
+    expect(restored.days).toBe(7);
+    expect(restored.stops.map((stop) => stop.city)).toEqual(['Lisboa', 'Porto']);
+    expect(itemsOfDay(tripId, '2027-03-08')).toEqual(['Volta']);
+    expect(itemsOfDay(tripId, '2027-03-09')).toEqual(['Último dia']);
+    expect(undatedOf(tripId)).toEqual([]);
+    expect(restored.revision).toBe(1);
+  });
+
+  it('desfaz o encurtamento só das datas', () => {
+    const tripId = trip();
+    fixture.itinerary.create(fixture.ctx, tripId, { day: '2027-03-08', title: 'Volta' });
+    fixture.itinerary.create(fixture.ctx, tripId, { day: '2027-03-09', title: 'Último dia' });
+    fixture.trips.update(fixture.ctx, tripId, 1, { endDay: '2027-03-07' });
+    expect(undatedOf(tripId)).toHaveLength(2);
+    fixture.activity.undo(fixture.ctx, activityOf('travel_trip_edit', tripId));
+    const restored = fixture.trips.get(fixture.ctx, tripId);
+    expect(restored.endDay).toBe('2027-03-09');
+    expect(restored.days).toBe(7);
+    expect(itemsOfDay(tripId, '2027-03-08')).toEqual(['Volta']);
+    expect(itemsOfDay(tripId, '2027-03-09')).toEqual(['Último dia']);
+    expect(undatedOf(tripId)).toEqual([]);
+  });
+
+  it('revisão divergente ao desfazer responde 409 sem restaurar pela metade', () => {
     const tripId = trip();
     fixture.itinerary.create(fixture.ctx, tripId, { day: '2027-03-08', title: 'Volta' });
     fixture.trips.update(fixture.ctx, tripId, 1, { endDay: '2027-03-07' });
+    const renamed = fixture.trips.update(fixture.ctx, tripId, 2, { name: 'Renomeada depois' });
+    expect(renamed.revision).toBe(3);
+    expect(() =>
+      fixture.activity.undo(fixture.ctx, activityOf('travel_trip_edit', tripId)),
+    ).toThrow(ConflictError);
+    const current = fixture.trips.get(fixture.ctx, tripId);
+    expect(current.name).toBe('Renomeada depois');
+    expect(current.endDay).toBe('2027-03-07');
     expect(undatedOf(tripId)).toEqual(['Volta']);
-    fixture.activity.undo(fixture.ctx, activityOf('travel_itinerary_move', tripId));
-    fixture.trips.update(fixture.ctx, tripId, 2, { endDay: '2027-03-09' });
-    expect(itemsOfDay(tripId, '2027-03-08')).toEqual(['Volta']);
   });
 
   it('transforma o item em tarefa com o título e a nota da viagem', () => {

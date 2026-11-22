@@ -713,6 +713,7 @@ export const travelChecklistSchema = z.object({
   checkedCount: z.int().min(0),
   itemCount: z.int().min(0),
   items: z.array(travelChecklistItemSchema).max(LIMITS.travelChecklistItems),
+  revision: z.int(),
 });
 export type TravelChecklist = z.infer<typeof travelChecklistSchema>;
 
@@ -1004,6 +1005,11 @@ export const travelCompanionSchema = z.object({
   revision: z.int(),
 });
 export type TravelCompanion = z.infer<typeof travelCompanionSchema>;
+
+export const travelCompanionListSchema = z.object({
+  items: z.array(travelCompanionSchema).max(LIMITS.travelCompanionsPerTrip),
+});
+export type TravelCompanionList = z.infer<typeof travelCompanionListSchema>;
 
 export const travelTripRefSchema = z.object({
   id: idSchema,

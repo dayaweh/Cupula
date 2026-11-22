@@ -41,6 +41,7 @@ import type {
   PersonTaskPage,
   PersonTasksQuery,
   PersonUpdateInput,
+  TravelTripRef,
 } from '@cupula/contracts';
 import { encryptBlob } from '@cupula/crypto';
 import {
@@ -71,6 +72,10 @@ import {
   taskPeople,
   tasks,
   touch,
+  travelCompanions,
+  travelReservations,
+  travelStops,
+  travelTrips,
 } from '@cupula/db';
 import type {
   CalendarEvent as EventRow,
@@ -106,6 +111,9 @@ import { nextBirthdays, toContactOrder } from '../people/overview.ts';
 import type { OverviewPerson } from '../people/overview.ts';
 import { assertBelowLimit, toJsonObject } from '../registry.ts';
 import type { UndoHandler } from '../registry.ts';
+import { travelRoleOf } from '../travel/access.ts';
+import { effectiveRange } from '../travel/dates.ts';
+import { statusOf } from '../travel/status.ts';
 import { replacePersonCircles } from './circles.ts';
 import { detectMime, imageDimensions, sanitizeFileName } from './file-type.ts';
 import { loadLastContactDays } from './last-contact.ts';
@@ -187,6 +195,7 @@ export interface PeopleService {
   birthdays(ctx: Ctx, month: number): PersonBirthdayMonth;
   mentionTargets(ctx: Ctx, term: string, limit: number): PersonMentionTarget[];
   notes(ctx: Ctx, id: string, query: { cursor?: string; limit: number }): PersonNotesList;
+  trips(ctx: Ctx, id: string): { readonly items: TravelTripRef[] };
   setPhoto(
     ctx: Ctx,
     id: string,
@@ -903,6 +912,93 @@ export function createPeopleService(core: Core): PeopleService {
       .map((row) => row.event);
   }
 
+  function tripsOf(ctx: Ctx, personId: string): TravelTripRef[] {
+    const linked = db
+      .select({ tripId: travelCompanions.tripId })
+      .from(travelCompanions)
+      .where(and(scoped(travelCompanions, ctx.userId), eq(travelCompanions.personId, personId)))
+      .all();
+    const tripIds = [...new Set(linked.map((row) => row.tripId))];
+    if (tripIds.length === 0) {
+      return [];
+    }
+    const today = todayOf(ctx);
+    const rows = db
+      .select()
+      .from(travelTrips)
+      .where(and(inArray(travelTrips.id, tripIds), isNull(travelTrips.deletedAt)))
+      .all()
+      .filter((row) => travelRoleOf(db, ctx.userId, row) !== null);
+    if (rows.length === 0) {
+      return [];
+    }
+    const visibleIds = rows.map((row) => row.id);
+    const stops = db
+      .select({
+        tripId: travelStops.tripId,
+        startDay: travelStops.startDay,
+        endDay: travelStops.endDay,
+      })
+      .from(travelStops)
+      .where(and(inArray(travelStops.tripId, visibleIds), isNull(travelStops.deletedAt)))
+      .all();
+    const confirmed = new Set(
+      db
+        .select({ tripId: travelReservations.tripId })
+        .from(travelReservations)
+        .where(
+          and(
+            inArray(travelReservations.tripId, visibleIds),
+            eq(travelReservations.status, 'confirmed'),
+            isNull(travelReservations.deletedAt),
+          ),
+        )
+        .groupBy(travelReservations.tripId)
+        .all()
+        .map((row) => row.tripId),
+    );
+    return rows
+      .map((row) => {
+        const range = effectiveRange(
+          row,
+          stops.filter((stop) => stop.tripId === row.id),
+        );
+        return {
+          id: row.id,
+          name: row.name,
+          startDay: range?.startDay ?? null,
+          endDay: range?.endDay ?? null,
+          status: statusOf({
+            stored: row.status,
+            range,
+            hasConfirmedReservation: confirmed.has(row.id),
+            today,
+          }),
+          coverFileId: row.coverFileId,
+          position: row.position,
+        };
+      })
+      .sort((left, right) => {
+        const leftDay = left.startDay ?? '9999-12-31';
+        const rightDay = right.startDay ?? '9999-12-31';
+        if (leftDay !== rightDay) {
+          return leftDay < rightDay ? -1 : 1;
+        }
+        if (left.position !== right.position) {
+          return left.position - right.position;
+        }
+        return left.name.localeCompare(right.name, 'pt-BR');
+      })
+      .map((row) => ({
+        id: row.id,
+        name: row.name,
+        startDay: row.startDay,
+        endDay: row.endDay,
+        status: row.status,
+        coverFileId: row.coverFileId,
+      }));
+  }
+
   function detailOf(ctx: Ctx, row: PersonRow): PersonDetail {
     const extras = extrasFor(ctx, [row.id]);
     const today = todayOf(ctx);
@@ -934,6 +1030,7 @@ export function createPeopleService(core: Core): PeopleService {
       updatedAt: row.updatedAt,
       recentTasks: recentTasksOf(ctx, row.id).map(toTaskSummary),
       recentEvents: recentEventsOf(ctx, row.id).map(toEventSummary),
+      trips: tripsOf(ctx, row.id),
     };
   }
 
@@ -2141,6 +2238,11 @@ export function createPeopleService(core: Core): PeopleService {
 
     notes(ctx, id, query) {
       return listPersonNotes(db, ctx.userId, id, query);
+    },
+
+    trips(ctx, id) {
+      findPerson(ctx, id);
+      return { items: tripsOf(ctx, id) };
     },
 
     async setPhoto(ctx, id, bytes, fileName, baseRevision) {
