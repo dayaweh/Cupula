@@ -1190,6 +1190,9 @@ function collectTravelReservationReminders(
     }
     iterations += 1;
     scanned.add(`travel_reservation:${row.id}`);
+    if (row.remindMinutes === 0) {
+      continue;
+    }
     const minutes =
       row.remindMinutes ??
       (row.type === 'flight' ? TRAVEL_FLIGHT_REMIND_MINUTES : TRAVEL_DEFAULT_REMIND_MINUTES);

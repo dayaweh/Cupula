@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { newId, users } from '@cupula/db';
+import { LIMITS } from '@cupula/contracts';
 import type { DatabaseHandle } from '@cupula/db';
 import { DiskFileStore } from '@cupula/storage';
 import { Core } from '../core.ts';
@@ -209,6 +210,22 @@ describe('roteiro: dias, criar, editar e apagar', () => {
     }).not.toThrow();
   });
 
+  it('recusa acima do teto global de itens do cofre', () => {
+    const tripId = trip();
+    const now = fixture.env.clock.now();
+    const insert = fixture.handle.sqlite.prepare(
+      'insert into travel_itinerary_items (id, user_id, created_at, updated_at, trip_id, day, position, title, revision) values (?, ?, ?, ?, ?, null, ?, ?, 1)',
+    );
+    fixture.handle.sqlite.transaction(() => {
+      for (let index = 0; index < LIMITS.travelItineraryItems; index += 1) {
+        insert.run(newId(), fixture.ctx.userId, now, now, tripId, index, `Item ${String(index)}`);
+      }
+    })();
+    expect(() =>
+      fixture.itinerary.create(fixture.ctx, tripId, { day: null, title: 'Mais' }),
+    ).toThrow(ConflictError);
+  });
+
   it('não deixa o item de uma viagem aparecer em outra', () => {
     const first = trip();
     const second = trip();
@@ -390,9 +407,12 @@ describe('roteiro: mover, desfazer, Sem dia e encurtar', () => {
     fixture.trips.update(fixture.ctx, tripId, 1, { endDay: '2027-03-07' });
     const renamed = fixture.trips.update(fixture.ctx, tripId, 2, { name: 'Renomeada depois' });
     expect(renamed.revision).toBe(3);
-    expect(() =>
-      fixture.activity.undo(fixture.ctx, activityOf('travel_trip_edit', tripId)),
-    ).toThrow(ConflictError);
+    const older = fixture.activity
+      .list(fixture.ctx, { limit: 50, entityType: 'travel_trip_edit', entityId: tripId })
+      .items.filter((item) => item.undoable)
+      .at(-1);
+    expect(older).toBeDefined();
+    expect(() => fixture.activity.undo(fixture.ctx, older?.id ?? '')).toThrow(ConflictError);
     const current = fixture.trips.get(fixture.ctx, tripId);
     expect(current.name).toBe('Renomeada depois');
     expect(current.endDay).toBe('2027-03-07');

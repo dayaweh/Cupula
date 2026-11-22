@@ -14,7 +14,7 @@ import {
 } from '@cupula/db';
 import type { DatabaseHandle } from '@cupula/db';
 import { DiskFileStore } from '@cupula/storage';
-import { dayStartMs, zonedDateTimeToInstant } from '../../calendar-time.ts';
+import { addDays, dayStartMs, formatDay, zonedDateTimeToInstant } from '../../calendar-time.ts';
 import { Core } from '../../core.ts';
 import { silentLogger, userCtx } from '../../ctx.ts';
 import type { Ctx } from '../../ctx.ts';
@@ -391,6 +391,27 @@ describe('provedor "Viagens" do feed (2.4 e I1)', () => {
     const provider = createTravelProvider(core);
     expect(provider.expand(member, window, budget).map((item) => item.id)).toEqual([tripId]);
     expect(provider.expand(stranger, window, budget)).toEqual([]);
+  });
+
+  it('usa o mesmo "hoje" do detalhe e da lista, no fuso do usuário', () => {
+    env.clock.advance(3 * 60 * 60_000);
+    const utcToday = formatDay(env.clock.now(), 'UTC');
+    const start = addDays(utcToday, 1);
+    const end = addDays(utcToday, 2);
+    const tripId = addTrip({
+      name: 'Kiritimati',
+      startDay: start,
+      endDay: end,
+      timeZone: 'Pacific/Kiritimati',
+    });
+    addReservation({
+      tripId,
+      startAt: zonedDateTimeToInstant(start, '10:00', 'Pacific/Kiritimati'),
+      timeZone: 'Pacific/Kiritimati',
+    });
+
+    const [trip] = expand(utcToday, addDays(utcToday, 3)).filter((item) => item.id === tripId);
+    expect(trip?.meta).toMatchObject({ tripId, tripStatus: 'booked' });
   });
 
   it('lê viagens, paradas, reservas e itens em lote, sem N+1', () => {

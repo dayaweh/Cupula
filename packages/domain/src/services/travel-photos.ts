@@ -98,7 +98,39 @@ function coverState(db: CupulaDatabase, tripId: string): JsonObject {
     .from(travelTrips)
     .where(eq(travelTrips.id, tripId))
     .get();
-  return { tripId, coverFileId: row?.coverFileId ?? null };
+  return { kind: 'cover', tripId, coverFileId: row?.coverFileId ?? null };
+}
+
+function photoOrderState(db: CupulaDatabase, tripId: string): JsonObject {
+  const rows = db
+    .select({
+      id: travelPhotos.id,
+      position: travelPhotos.position,
+      revision: travelPhotos.revision,
+    })
+    .from(travelPhotos)
+    .where(and(eq(travelPhotos.tripId, tripId), isNull(travelPhotos.deletedAt)))
+    .orderBy(asc(travelPhotos.position), asc(travelPhotos.id))
+    .all();
+  return {
+    kind: 'order',
+    tripId,
+    coverFileId: null,
+    positions: rows.map((row) => ({
+      id: row.id,
+      position: row.position,
+      revision: row.revision,
+    })),
+  };
+}
+
+function stateFor(db: CupulaDatabase, entityId: string): JsonObject {
+  const photo = db
+    .select({ tripId: travelPhotos.tripId })
+    .from(travelPhotos)
+    .where(eq(travelPhotos.id, entityId))
+    .get();
+  return photo === undefined ? coverState(db, entityId) : photoOrderState(db, photo.tripId);
 }
 
 function readCoverState(snapshot: JsonObject): CoverState {
@@ -110,22 +142,63 @@ function readCoverState(snapshot: JsonObject): CoverState {
   return { tripId, coverFileId };
 }
 
+interface PhotoOrderEntry {
+  readonly id: string;
+  readonly position: number;
+  readonly revision: number;
+}
+
+function readPhotoOrder(snapshot: JsonObject): PhotoOrderEntry[] {
+  const raw = snapshot.positions;
+  if (!Array.isArray(raw)) {
+    throw new ValidationError('Retrato da ordem das fotos inválido.');
+  }
+  return raw.map((value) => {
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+      throw new ValidationError('Retrato da ordem das fotos inválido.');
+    }
+    const row = value as Record<string, unknown>;
+    if (
+      typeof row.id !== 'string' ||
+      typeof row.position !== 'number' ||
+      typeof row.revision !== 'number'
+    ) {
+      throw new ValidationError('Retrato da ordem das fotos inválido.');
+    }
+    return { id: row.id, position: row.position, revision: row.revision };
+  });
+}
+
+function restoreCover(database: CupulaDatabase, snapshot: JsonObject, now: number): void {
+  if (snapshot.kind === 'order') {
+    for (const entry of readPhotoOrder(snapshot)) {
+      database
+        .update(travelPhotos)
+        .set({ position: entry.position, revision: entry.revision, updatedAt: now })
+        .where(eq(travelPhotos.id, entry.id))
+        .run();
+    }
+    return;
+  }
+  const state = readCoverState(snapshot);
+  database
+    .update(travelTrips)
+    .set({ coverFileId: state.coverFileId, updatedAt: now })
+    .where(eq(travelTrips.id, state.tripId))
+    .run();
+}
+
 export function createTravelPhotosService(core: Core): TravelPhotosService {
   const { db } = core;
 
   if (core.registry.findUndoHandler(COVER_TYPE) === undefined) {
     core.registry.registerUndoHandler({
       type: COVER_TYPE,
-      snapshot(database, _userId, tripId) {
-        return coverState(database, tripId);
+      snapshot(database, _userId, entityId) {
+        return stateFor(database, entityId);
       },
-      restore(database, _userId, _tripId, snapshot, now) {
-        const state = readCoverState(snapshot);
-        database
-          .update(travelTrips)
-          .set({ coverFileId: state.coverFileId, updatedAt: now })
-          .where(eq(travelTrips.id, state.tripId))
-          .run();
+      restore(database, _userId, _entityId, snapshot, now) {
+        restoreCover(database, snapshot, now);
       },
     });
   }
@@ -319,29 +392,28 @@ export function createTravelPhotosService(core: Core): TravelPhotosService {
         throw new ValidationError(CURSOR_MESSAGE);
       }
       const rows = ids.map((id) => livePhoto(tripId, id));
-      core.transaction(() => {
-        rows.forEach((row, position) => {
-          if (row.position === position) {
-            return;
-          }
-          core.mutate(
-            ctx,
-            {
-              action: 'update',
-              entityType: 'travel_photo',
-              entityId: row.id,
-              summary: 'Ordem das fotos alterada',
-              snapshot: capture(row.id),
-            },
-            () => {
-              db.update(travelPhotos)
-                .set({ position, revision: row.revision + 1, ...touch(ctx.now()) })
-                .where(eq(travelPhotos.id, row.id))
-                .run();
-            },
-          );
-        });
-      });
+      core.mutate(
+        ctx,
+        {
+          action: 'update',
+          entityType: COVER_TYPE,
+          entityId: rows[0]?.id ?? tripId,
+          summary: 'Ordem das fotos alterada',
+          snapshot: () => photoOrderState(db, tripId),
+        },
+        () => {
+          const now = ctx.now();
+          rows.forEach((row, position) => {
+            if (row.position === position) {
+              return;
+            }
+            db.update(travelPhotos)
+              .set({ position, revision: row.revision + 1, ...touch(now) })
+              .where(eq(travelPhotos.id, row.id))
+              .run();
+          });
+        },
+      );
     },
 
     setCover(ctx, tripId, photoId) {

@@ -1,7 +1,8 @@
-import path from 'node:path';
+﻿import path from 'node:path';
 import { eq } from 'drizzle-orm';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  attachments,
   files,
   newId,
   travelExpenses,
@@ -35,12 +36,23 @@ import { createPagesService } from './pages.ts';
 import type { PagesService } from './pages.ts';
 import { createPeopleService } from './people.ts';
 import type { PeopleService } from './people.ts';
+import { createTravelPlacesService } from './travel-places.ts';
+import type { TravelPlacesService } from './travel-places.ts';
+import { refreshReminderHorizon } from './reminder-horizon.ts';
+import { createRemindersService } from './reminders.ts';
+import type { RemindersService } from './reminders.ts';
 import { createTagsService } from './tags.ts';
 import type { TagsService } from './tags.ts';
 import { createTravelChecklistsService } from './travel-checklists.ts';
 import type { TravelChecklistsService } from './travel-checklists.ts';
 import { createTravelCompanionsService } from './travel-companions.ts';
 import type { TravelCompanionsService } from './travel-companions.ts';
+import { createTravelItineraryService } from './travel-itinerary.ts';
+import type { TravelItineraryService } from './travel-itinerary.ts';
+import { createTravelMoneyService } from './travel-money.ts';
+import type { TravelMoneyService } from './travel-money.ts';
+import { createTravelReservationsService } from './travel-reservations.ts';
+import type { TravelReservationsService } from './travel-reservations.ts';
 import { createTravelTripsService } from './travel-trips.ts';
 import type { TravelTripsService } from './travel-trips.ts';
 import { fileHasLiveReference } from './file-refs.ts';
@@ -61,6 +73,11 @@ interface Fixture {
   readonly people: PeopleService;
   readonly companions: TravelCompanionsService;
   readonly checklists: TravelChecklistsService;
+  readonly reservations: TravelReservationsService;
+  readonly reminders: RemindersService;
+  readonly places: TravelPlacesService;
+  readonly money: TravelMoneyService;
+  readonly itinerary: TravelItineraryService;
 }
 
 let fixture: Fixture;
@@ -94,6 +111,11 @@ async function openFixture(): Promise<Fixture> {
     people: createPeopleService(core),
     companions: createTravelCompanionsService(core),
     checklists: createTravelChecklistsService(core),
+    reservations: createTravelReservationsService(core),
+    reminders: createRemindersService(core),
+    places: createTravelPlacesService(core),
+    money: createTravelMoneyService(core),
+    itinerary: createTravelItineraryService(core),
   };
 }
 
@@ -159,6 +181,8 @@ function seedReservation(options: {
   status?: 'pending' | 'confirmed' | 'cancelled';
   origin?: string | null;
   destination?: string | null;
+  amountMinor?: number | null;
+  currency?: string | null;
 }): string {
   const id = newId();
   const now = fixture.env.clock.now();
@@ -175,8 +199,44 @@ function seedReservation(options: {
       timeZone: 'UTC',
       status: options.status ?? 'confirmed',
       paid: false,
+      amountMinor: options.amountMinor ?? null,
+      currency: options.currency ?? null,
       origin: options.origin ?? null,
       destination: options.destination ?? null,
+      revision: 1,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run();
+  return id;
+}
+
+function seedReservationExpense(tripId: string, reservationId: string, brlCents: number): string {
+  const id = newId();
+  const now = fixture.env.clock.now();
+  fixture.handle.db
+    .insert(travelExpenses)
+    .values({
+      id,
+      userId: fixture.ctx.userId,
+      tripId,
+      category: 'transport',
+      description: 'Voo Lisboa',
+      day: today(),
+      amountMinor: brlCents,
+      currency: 'BRL',
+      rateScaled: 100_000_000,
+      rateSource: 'api',
+      rateDay: today(),
+      brlCents,
+      reservationId,
+      accountId: fixture.accounts.create(fixture.ctx, {
+        name: `Conta ${id.slice(0, 4)}`,
+        kind: 'checking',
+        openingBalanceCents: 0,
+        openingDay: today(),
+      }).id,
+      paidByUserId: fixture.ctx.userId,
       revision: 1,
       createdAt: now,
       updatedAt: now,
@@ -244,13 +304,25 @@ function seedItineraryItem(
   return id;
 }
 
-function activityOf(entityType: string, entityId: string): string {
-  const page = fixture.activity.list(fixture.ctx, { limit: 50, entityType, entityId });
+function activityOf(entityType: string, entityId: string, who: Ctx = fixture.ctx): string {
+  const page = fixture.activity.list(who, { limit: 50, entityType, entityId });
   const entry = page.items.find((item) => item.undoable);
   if (entry === undefined) {
     throw new Error('faltou a atividade');
   }
   return entry.id;
+}
+
+function countListQueries(run: () => unknown): number {
+  const spy = vi.spyOn(fixture.handle.sqlite, 'prepare');
+  try {
+    run();
+    return spy.mock.calls
+      .map(([source]) => source.trimStart().toLowerCase())
+      .filter((source) => source.startsWith('select')).length;
+  } finally {
+    spy.mockRestore();
+  }
 }
 
 describe('viagem: CRUD, revisão e nota', () => {
@@ -414,6 +486,41 @@ describe('viagem: tags, área, capa, conta e diário', () => {
     expect(again.lifeAreaId).toBe(area.id);
   });
 
+  it('desfaz as tags, a área e a cúpula pelo retrato da viagem', () => {
+    const tag = fixture.tags.create(fixture.ctx, { name: 'Lazer' });
+    const area = fixture.areas.create(fixture.ctx, { name: 'Lazer', color: 'teal' });
+    const created = fixture.trips.create(fixture.ctx, { name: 'Tags e área' });
+
+    fixture.trips.update(fixture.ctx, created.id, 1, { tagIds: [tag.id] });
+    expect(fixture.trips.get(fixture.ctx, created.id).tagIds).toEqual([tag.id]);
+    fixture.activity.undo(fixture.ctx, activityOf('travel_trip_edit', created.id));
+    expect(fixture.trips.get(fixture.ctx, created.id).tagIds).toEqual([]);
+
+    fixture.trips.setArea(fixture.ctx, created.id, area.id);
+    expect(fixture.trips.get(fixture.ctx, created.id).lifeAreaId).toBe(area.id);
+    fixture.activity.undo(fixture.ctx, activityOf('travel_trip_edit', created.id));
+    expect(fixture.trips.get(fixture.ctx, created.id).lifeAreaId).toBeNull();
+  });
+
+  it('o editor da cúpula desfaz a edição e fica sem o papel depois de removido', () => {
+    const cupolaId = fixture.cupolas.create(fixture.ctx, { name: 'Casa' }).id;
+    const editor = syntheticUser('Edu Editor');
+    fixture.cupolas.addMember(fixture.ctx, cupolaId, editor.userId, 'editor');
+    const created = fixture.trips.create(fixture.ctx, { name: 'Casa na praia', cupolaId });
+
+    fixture.trips.update(editor, created.id, 1, { name: 'Casa na praia 2028' });
+    expect(fixture.trips.get(fixture.ctx, created.id).name).toBe('Casa na praia 2028');
+    fixture.activity.undo(editor, activityOf('travel_trip_edit', created.id, editor));
+    expect(fixture.trips.get(fixture.ctx, created.id).name).toBe('Casa na praia');
+
+    fixture.trips.update(editor, created.id, fixture.trips.get(editor, created.id).revision, {
+      name: 'Outra vez',
+    });
+    const entry = activityOf('travel_trip_edit', created.id, editor);
+    fixture.cupolas.removeMember(fixture.ctx, cupolaId, editor.userId);
+    expect(() => fixture.activity.undo(editor, entry)).toThrow(ConflictError);
+  });
+
   it('usa a primeira conta viva e deixa trocar a conta padrão', () => {
     const first = fixture.accounts.create(fixture.ctx, {
       name: 'Conta corrente',
@@ -489,6 +596,49 @@ describe('viagem: tags, área, capa, conta e diário', () => {
     expect(fixture.trips.get(fixture.ctx, created.id).revision).toBe(2);
   });
 
+  it('acrescenta os dias no fim da seção Diário, antes da próxima seção', () => {
+    const created = fixture.trips.create(fixture.ctx, {
+      name: 'Diário com notas',
+      startDay: '2027-03-03',
+      endDay: '2027-03-04',
+    });
+    if (created.page === null) {
+      throw new Error('faltou a nota ligada');
+    }
+    const note = fixture.pages.get(fixture.ctx, created.page.id);
+    fixture.pages.saveContent(fixture.ctx, created.page.id, {
+      baseRevision: note.revision,
+      doc: {
+        ...note.doc,
+        content: [
+          ...note.doc.content,
+          {
+            type: 'heading',
+            attrs: { blockId: newId(), level: 1 },
+            content: [{ type: 'text', text: 'Notas' }],
+          },
+          {
+            type: 'paragraph',
+            attrs: { blockId: newId() },
+            content: [{ type: 'text', text: 'Texto do dono' }],
+          },
+        ],
+      },
+    });
+    fixture.trips.update(fixture.ctx, created.id, 1, { endDay: '2027-03-05' });
+    const after = fixture.pages.get(fixture.ctx, created.page.id);
+    const texts = after.doc.content.map((block) =>
+      block.type === 'heading' || block.type === 'paragraph'
+        ? (block.content ?? []).map((node) => (node.type === 'text' ? node.text : '')).join('')
+        : '',
+    );
+    expect(texts.indexOf('Dia 3 — 2027-03-05')).toBeGreaterThan(
+      texts.indexOf('Dia 2 — 2027-03-04'),
+    );
+    expect(texts.indexOf('Dia 3 — 2027-03-05')).toBeLessThan(texts.indexOf('Notas'));
+    expect(texts.indexOf('Texto do dono')).toBeGreaterThan(texts.indexOf('Notas'));
+  });
+
   it('acrescenta um cabeçalho por dia e nunca reescreve o texto do dono', () => {
     const created = fixture.trips.create(fixture.ctx, {
       name: 'Diário',
@@ -532,6 +682,103 @@ describe('viagem: tags, área, capa, conta e diário', () => {
   });
 });
 
+describe('viagem: nota do diário', () => {
+  it('desvincula sem apagar a nota, desfaz o religar e recusa página de outro dono', () => {
+    const created = fixture.trips.create(fixture.ctx, { name: 'Diário' });
+    if (created.page === null) {
+      throw new Error('faltou a nota ligada');
+    }
+    const pageId = created.page.id;
+
+    const unlinked = fixture.trips.setPage(fixture.ctx, created.id, null);
+    expect(unlinked.page).toBeNull();
+    expect(fixture.pages.get(fixture.ctx, pageId).title).toBe('Diário');
+
+    fixture.activity.undo(fixture.ctx, activityOf('travel_trip_edit', created.id));
+    expect(fixture.trips.get(fixture.ctx, created.id).page?.id).toBe(pageId);
+
+    const other = syntheticUser('Outra pessoa');
+    const foreign = fixture.pages.create(other, { title: 'Do outro' });
+    expect(() => fixture.trips.setPage(fixture.ctx, created.id, foreign.id)).toThrow(NotFoundError);
+
+    const second = fixture.trips.create(fixture.ctx, { name: 'Outra viagem' });
+    if (second.page === null) {
+      throw new Error('faltou a segunda nota');
+    }
+    expect(() => fixture.trips.setPage(fixture.ctx, created.id, second.page?.id ?? '')).toThrow(
+      ConflictError,
+    );
+
+    const fresh = fixture.pages.create(fixture.ctx, { title: 'Diário novo' });
+    const linked = fixture.trips.setPage(fixture.ctx, created.id, fresh.id);
+    expect(linked.page).toEqual({ id: fresh.id, title: 'Diário novo' });
+  });
+});
+
+describe('viagem: orçamento vem do serviço de dinheiro', () => {
+  it('o detalhe e a aba Orçamento devolvem o mesmo realizado e a mesma meta', () => {
+    const goal = fixture.goals.create(fixture.ctx, {
+      title: 'Viagem',
+      kind: 'numeric',
+      startValue: 0,
+      targetValue: 100_000,
+      startDay: '2027-01-01',
+    });
+    const created = fixture.trips.create(fixture.ctx, {
+      name: 'Com orçamento',
+      goalId: goal.id,
+      startDay: '2027-03-03',
+      endDay: '2027-03-09',
+    });
+    seedExpense(created.id, 27_540);
+
+    const detail = fixture.trips.get(fixture.ctx, created.id);
+    const budget = fixture.money.budget(fixture.ctx, created.id);
+    expect(detail.budget).toEqual(budget);
+    expect(detail.budget.realizedCents).toBe(27_540);
+    expect(detail.budget.goal?.id).toBe(goal.id);
+  });
+});
+
+describe('viagem: próxima reserva no detalhe', () => {
+  it('converte a reserva em reais e lê o valor do gasto quando a reserva está paga', () => {
+    const created = fixture.trips.create(fixture.ctx, {
+      name: 'Lisboa',
+      startDay: '2027-03-03',
+      endDay: '2027-03-09',
+    });
+    const reservationId = seedReservation({
+      tripId: created.id,
+      startAt: fixture.env.clock.now() + 60 * 60_000,
+      amountMinor: 80_000,
+      currency: 'BRL',
+    });
+
+    const before = fixture.trips.get(fixture.ctx, created.id);
+    expect(before.nextReservation).toMatchObject({
+      id: reservationId,
+      amountMinor: 80_000,
+      amountBrlCents: 80_000,
+      paid: false,
+      paidExpenseId: null,
+    });
+
+    const expenseId = seedReservationExpense(created.id, reservationId, 9_500);
+    const after = fixture.trips.get(fixture.ctx, created.id);
+    expect(after.nextReservation).toMatchObject({
+      id: reservationId,
+      amountMinor: 9_500,
+      amountBrlCents: 9_500,
+      paid: true,
+      paidExpenseId: expenseId,
+    });
+    const listed = fixture.reservations
+      .list(fixture.ctx, created.id, {})
+      .items.find((item) => item.id === reservationId);
+    expect(after.nextReservation).toEqual(listed);
+  });
+});
+
 describe('viagem: overview e impacto da exclusão', () => {
   it('mostra a próxima viagem com destino, origem, contagem e checklist', () => {
     const start = addDays(today(), 20);
@@ -559,6 +806,20 @@ describe('viagem: overview e impacto da exclusão', () => {
     expect(overview.next?.checklist).toEqual({ name: 'Mala', checkedCount: 0, itemCount: 5 });
     expect(overview.next?.nextReservation?.type).toBe('flight');
     expect(overview.next?.todayItems).toEqual([]);
+  });
+
+  it('usa a primeira parada como destino do cartão da Início', () => {
+    const start = addDays(today(), 20);
+    const middle = addDays(today(), 23);
+    const end = addDays(today(), 26);
+    fixture.trips.create(fixture.ctx, {
+      name: 'Lisboa e Porto 2027',
+      stops: [
+        { city: 'Lisboa', country: 'Portugal', startDay: start, endDay: middle },
+        { city: 'Porto', country: 'Portugal', startDay: middle, endDay: end },
+      ],
+    });
+    expect(fixture.trips.overview(fixture.ctx).next?.destinationCode).toBe('LIS');
   });
 
   it('mostra a viagem em andamento com o dia e o roteiro de hoje', () => {
@@ -634,6 +895,95 @@ describe('viagem: overview e impacto da exclusão', () => {
 });
 
 describe('viagem: lista, cursor, filtros e 404', () => {
+  it('o item da lista traz destino, próxima reserva e o anel da checklist', () => {
+    const created = fixture.trips.create(fixture.ctx, {
+      name: 'Lisboa e Porto 2027',
+      stops: [
+        { city: 'Lisboa', country: 'Portugal', startDay: '2027-03-03', endDay: '2027-03-06' },
+        { city: 'Porto', country: 'Portugal', startDay: '2027-03-06', endDay: '2027-03-09' },
+      ],
+    });
+    const reservationId = seedReservation({
+      tripId: created.id,
+      startAt: fixture.env.clock.now() + 20 * 24 * 60 * 60_000,
+      title: 'Voo TP123',
+    });
+    const mala = created.checklists[0];
+    if (mala === undefined) {
+      throw new Error('faltou a checklist Mala');
+    }
+    for (const item of mala.items.slice(0, 3)) {
+      fixture.checklists.updateItem(fixture.ctx, created.id, mala.id, item.id, item.revision, {
+        checked: true,
+      });
+    }
+
+    const [listed] = fixture.trips.list(fixture.ctx, { limit: 10, sort: 'date' }).items;
+    expect(listed).toMatchObject({
+      id: created.id,
+      remindEnabled: true,
+      destination: { city: 'Lisboa', country: 'Portugal' },
+      nextReservation: { type: 'flight', title: 'Voo TP123' },
+      checklist: { name: 'Mala', checkedCount: 3, itemCount: 5 },
+    });
+    expect(listed?.nextReservation?.startAt).toBe(fixture.env.clock.now() + 20 * 24 * 60 * 60_000);
+    expect(listed?.nextReservation?.timeZone).toBe('UTC');
+    expect(fixture.trips.get(fixture.ctx, created.id).nextReservation?.id).toBe(reservationId);
+  });
+
+  it('o cursor continua depois da viagem apagada e não faz N+1 por linha', () => {
+    const first = fixture.trips.create(fixture.ctx, {
+      name: 'Março',
+      startDay: '2027-03-03',
+      endDay: '2027-03-09',
+    });
+    const second = fixture.trips.create(fixture.ctx, {
+      name: 'Junho',
+      startDay: '2027-06-01',
+      endDay: '2027-06-04',
+    });
+    fixture.trips.create(fixture.ctx, {
+      name: 'Dezembro',
+      startDay: '2027-12-20',
+      endDay: '2027-12-27',
+    });
+    const page = fixture.trips.list(fixture.ctx, { limit: 2, sort: 'date' });
+    expect(page.items.map((item) => item.id)).toEqual([first.id, second.id]);
+    fixture.trips.remove(fixture.ctx, second.id);
+    const next = fixture.trips.list(fixture.ctx, {
+      limit: 2,
+      sort: 'date',
+      ...(page.nextCursor === null ? {} : { cursor: page.nextCursor }),
+    });
+    expect(next.items.map((item) => item.name)).toEqual(['Dezembro']);
+  });
+
+  it('lê a página, as paradas, as tags, a checklist e as reservas em lote', () => {
+    const cupolaId = fixture.cupolas.create(fixture.ctx, { name: 'Casa' }).id;
+    for (let index = 0; index < 4; index += 1) {
+      fixture.trips.create(fixture.ctx, {
+        name: `Viagem ${String(index)}`,
+        cupolaId,
+        startDay: '2027-03-03',
+        endDay: '2027-03-05',
+      });
+    }
+    const small = countListQueries(() =>
+      fixture.trips.list(fixture.ctx, { limit: 50, sort: 'date' }),
+    );
+    fixture.trips.create(fixture.ctx, {
+      name: 'Viagem 5',
+      cupolaId,
+      startDay: '2027-04-01',
+      endDay: '2027-04-03',
+    });
+    const large = countListQueries(() =>
+      fixture.trips.list(fixture.ctx, { limit: 50, sort: 'date' }),
+    );
+    expect(large).toBe(small);
+    expect(large).toBeLessThanOrEqual(14);
+  });
+
   it('pagina por cursor na ordem das datas', () => {
     fixture.trips.create(fixture.ctx, {
       name: 'Março',
@@ -775,7 +1125,42 @@ describe('viagem: cúpula com papel', () => {
   });
 });
 
+describe('viagem: ordem numa escrita só', () => {
+  it('reordena as viagens com uma atividade e desfaz as três de uma vez', () => {
+    const first = fixture.trips.create(fixture.ctx, { name: 'A' });
+    const second = fixture.trips.create(fixture.ctx, { name: 'B' });
+    const third = fixture.trips.create(fixture.ctx, { name: 'C' });
+
+    fixture.trips.reorder(fixture.ctx, [third.id, second.id, first.id]);
+    expect(
+      fixture.trips.list(fixture.ctx, { limit: 10, sort: 'date' }).items.map((item) => item.name),
+    ).toEqual(['C', 'B', 'A']);
+    const entries = fixture.activity
+      .list(fixture.ctx, { limit: 20, entityType: 'travel_trip_edit' })
+      .items.filter((item) => item.summary === 'Ordem das viagens alterada');
+    expect(entries).toHaveLength(1);
+    fixture.activity.undo(fixture.ctx, entries[0]?.id ?? '');
+    expect(
+      fixture.trips.list(fixture.ctx, { limit: 10, sort: 'date' }).items.map((item) => item.name),
+    ).toEqual(['A', 'B', 'C']);
+  });
+});
+
 describe('viagem: exclusão com desfazer', () => {
+  it('o item criado pelo editor volta no desfazer da exclusão do dono', () => {
+    const cupolaId = fixture.cupolas.create(fixture.ctx, { name: 'Casa' }).id;
+    const editor = syntheticUser('Edu Editor');
+    fixture.cupolas.addMember(fixture.ctx, cupolaId, editor.userId, 'editor');
+    const created = fixture.trips.create(fixture.ctx, { name: 'Da casa', cupolaId });
+    fixture.itinerary.create(editor, created.id, { day: null, title: 'Jantar' });
+
+    fixture.trips.remove(fixture.ctx, created.id);
+    fixture.activity.undo(fixture.ctx, activityOf('travel_trip_delete', created.id));
+
+    const undated = fixture.itinerary.days(fixture.ctx, created.id).undated.items;
+    expect(undated.map((item) => ('title' in item ? item.title : ''))).toContain('Jantar');
+  });
+
   it('apaga os filhos e restaura tudo pelos ids originais', () => {
     const created = fixture.trips.create(fixture.ctx, {
       name: 'Para apagar',
@@ -803,6 +1188,97 @@ describe('viagem: exclusão com desfazer', () => {
       expensesCents: 27_540,
     });
     expect(fileHasLiveReference(fixture.handle.db, fileId)).toBe(true);
+  });
+});
+
+describe('viagem: exclusão limpa anexos e referências', () => {
+  it('apaga os anexos das reservas e desliga os lugares da viagem', () => {
+    const created = fixture.trips.create(fixture.ctx, {
+      name: 'Para limpar',
+      startDay: '2027-03-03',
+      endDay: '2027-03-09',
+    });
+    const reservationId = seedReservation({
+      tripId: created.id,
+      startAt: fixture.env.clock.now() + 60 * 60_000,
+    });
+    const fileId = newId();
+    seedFile(fileId);
+    const now = fixture.env.clock.now();
+    fixture.handle.db
+      .insert(attachments)
+      .values({
+        id: newId(),
+        userId: fixture.ctx.userId,
+        createdAt: now,
+        updatedAt: now,
+        fileId,
+        entityType: 'travel_reservation',
+        entityId: reservationId,
+        position: 0,
+      })
+      .run();
+    const place = fixture.places.create(fixture.ctx, {
+      name: 'Sintra',
+      city: 'Sintra',
+      country: 'Portugal',
+      kind: 'wish',
+    });
+    fixture.places.visit(fixture.ctx, place.id, { day: today(), tripId: created.id });
+    expect(fileHasLiveReference(fixture.handle.db, fileId)).toBe(true);
+
+    fixture.trips.remove(fixture.ctx, created.id);
+
+    expect(fileHasLiveReference(fixture.handle.db, fileId)).toBe(false);
+    const visited = fixture.places.visited(fixture.ctx).items.find((item) => item.id === place.id);
+    expect(visited?.tripId).toBeNull();
+    expect(visited?.itineraryItemId).toBeNull();
+  });
+});
+
+describe('viagem: sino de reserva limpo na hora', () => {
+  function pendingOf(who: Ctx, reservationId: string) {
+    return fixture.reminders
+      .list(who, { limit: 50, entityId: reservationId, status: 'pending' })
+      .items.filter((item) => item.entityType === 'travel_reservation');
+  }
+
+  it('apagar a viagem limpa o aviso sem esperar o horizonte', () => {
+    const created = fixture.trips.create(fixture.ctx, {
+      name: 'Com aviso',
+      startDay: '2027-03-03',
+      endDay: '2027-03-09',
+    });
+    const reservationId = seedReservation({
+      tripId: created.id,
+      startAt: fixture.env.clock.now() + 2 * 24 * 60 * 60_000,
+    });
+    refreshReminderHorizon(fixture.core, fixture.ctx);
+    expect(pendingOf(fixture.ctx, reservationId)).toHaveLength(1);
+
+    fixture.trips.remove(fixture.ctx, created.id);
+    expect(pendingOf(fixture.ctx, reservationId)).toEqual([]);
+  });
+
+  it('remover o membro limpa o aviso de viagem dele na hora', () => {
+    const cupolaId = fixture.cupolas.create(fixture.ctx, { name: 'Casa' }).id;
+    const editor = syntheticUser('Edu Editor');
+    fixture.cupolas.addMember(fixture.ctx, cupolaId, editor.userId, 'editor');
+    const created = fixture.trips.create(fixture.ctx, {
+      name: 'Da casa',
+      cupolaId,
+      startDay: '2027-03-03',
+      endDay: '2027-03-09',
+    });
+    const reservationId = seedReservation({
+      tripId: created.id,
+      startAt: fixture.env.clock.now() + 2 * 24 * 60 * 60_000,
+    });
+    refreshReminderHorizon(fixture.core, editor);
+    expect(pendingOf(editor, reservationId)).toHaveLength(1);
+
+    fixture.cupolas.removeMember(fixture.ctx, cupolaId, editor.userId);
+    expect(pendingOf(editor, reservationId)).toEqual([]);
   });
 });
 

@@ -94,6 +94,7 @@ export function createTravelProvider(core: Core): AgendaProvider {
         return [];
       }
       const userZone = userTimeZone(db, ctx.userId);
+      const today = formatDay(ctx.now(), userZone);
       const firstDay = formatDay(range.from, userZone);
       const lastDay = formatDay(range.to - 1, userZone);
       const wideFrom = addDays(firstDay, -1);
@@ -205,7 +206,7 @@ export function createTravelProvider(core: Core): AgendaProvider {
           stored: row.status,
           range: tripRange,
           hasConfirmedReservation: confirmed.has(row.id),
-          today: formatDay(ctx.now(), row.timeZone),
+          today,
         });
         push(tripOccurrence(row, tripRange, status));
       }

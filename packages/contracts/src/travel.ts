@@ -189,6 +189,7 @@ export const travelTripUpdateInputSchema = z
     remindEnabled: z.boolean().optional(),
     goalId: idSchema.nullable().optional(),
     wishPlaceId: idSchema.nullable().optional(),
+    pageId: idSchema.nullable().optional(),
     stops: stopsSchema.optional(),
   })
   .superRefine((value, ctx) => {
@@ -251,6 +252,27 @@ export const travelTripPageRefSchema = z.object({
 });
 export type TravelTripPageRef = z.infer<typeof travelTripPageRefSchema>;
 
+export const travelTripDestinationSchema = z.object({
+  city: z.string(),
+  country: z.string(),
+});
+export type TravelTripDestination = z.infer<typeof travelTripDestinationSchema>;
+
+export const travelTripNextReservationSchema = z.object({
+  type: travelReservationTypeSchema,
+  title: z.string(),
+  startAt: timestampSchema,
+  timeZone: z.string(),
+});
+export type TravelTripNextReservation = z.infer<typeof travelTripNextReservationSchema>;
+
+export const travelTripChecklistSchema = z.object({
+  name: z.string(),
+  checkedCount: z.int().min(0),
+  itemCount: z.int().min(0),
+});
+export type TravelTripChecklist = z.infer<typeof travelTripChecklistSchema>;
+
 export const travelTripCountsSchema = z.object({
   stops: z.int().min(0),
   reservations: z.int().min(0),
@@ -275,7 +297,11 @@ export const travelTripSchema = z.object({
   page: travelTripPageRefSchema.nullable(),
   defaultAccountId: idSchema.nullable(),
   budgetTotalCents: nonNegativeCentsSchema,
+  remindEnabled: z.boolean(),
   goalId: idSchema.nullable(),
+  destination: travelTripDestinationSchema.nullable(),
+  nextReservation: travelTripNextReservationSchema.nullable(),
+  checklist: travelTripChecklistSchema.nullable(),
   counts: travelTripCountsSchema,
   revision: z.int(),
   createdAt: timestampSchema,

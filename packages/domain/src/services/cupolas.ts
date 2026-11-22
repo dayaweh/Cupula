@@ -21,6 +21,8 @@ import {
   softDelete,
   tasks,
   touch,
+  travelReservations,
+  travelTrips,
   users,
 } from '@cupula/db';
 import type { CupulaDatabase, Cupola as CupolaRow, JsonObject } from '@cupula/db';
@@ -620,6 +622,15 @@ export function createCupolasService(core: Core): CupolasService {
             for (const milestone of milestones) {
               reminders.clearPendingForUserItem(userId, 'project_milestone', milestone.id);
             }
+          }
+          const travelReservationIds = db
+            .select({ id: travelReservations.id })
+            .from(travelReservations)
+            .innerJoin(travelTrips, eq(travelTrips.id, travelReservations.tripId))
+            .where(and(eq(travelTrips.cupolaId, id), isNull(travelReservations.deletedAt)))
+            .all();
+          for (const reservation of travelReservationIds) {
+            reminders.clearPendingForUserItem(userId, 'travel_reservation', reservation.id);
           }
           if (projectIds.length > 0) {
             db.update(tasks)

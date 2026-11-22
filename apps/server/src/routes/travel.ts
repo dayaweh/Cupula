@@ -523,7 +523,6 @@ export function registerTravelRoutes(app: App, { vault }: RouteDeps): void {
       200,
     );
   });
-
   app.openapi(travelTripMap, (c) => {
     const ctx = ctxOf(c, vault);
     const id = c.req.valid('param').id;

@@ -25,8 +25,6 @@ const ALLOWED = [
   'services/tags.ts',
   'services/travel-checklists.ts',
   'services/travel-money.ts',
-  'services/travel-photos.ts',
-  'services/travel-trips.ts',
 ];
 
 const ROOT = import.meta.dirname;

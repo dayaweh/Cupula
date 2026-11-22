@@ -1,4 +1,5 @@
-import { and, asc, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+﻿import { and, asc, eq, exists, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
+import type { SQL } from 'drizzle-orm';
 import {
   LIMITS,
   MONEY_MAX_CENTS,
@@ -11,7 +12,6 @@ import type {
   EditorBlock,
   EditorDoc,
   PersonRef,
-  TravelBudgetGoal,
   TravelBudgetSummary,
   TravelChecklist,
   TravelOverview,
@@ -32,16 +32,18 @@ import {
   attachments,
   cupolaMembers,
   cupolas,
+  DEFAULT_TRAVEL_CHECKLISTS,
+  ensureTravelChecklistTemplates,
   financeAccounts,
   financeTransactions,
   files,
-  goalCheckins,
   goals,
   lifeAreas,
   newId,
   pageContents,
   pages,
   people,
+  projects,
   softDelete,
   taggings,
   tags,
@@ -55,12 +57,10 @@ import {
   travelItineraryItems,
   travelPhotos,
   travelPlaces,
-  travelRates,
   travelReservations,
   travelStops,
   travelTrips,
   touch,
-  users,
 } from '@cupula/db';
 import type {
   CupulaDatabase,
@@ -80,10 +80,9 @@ import {
 } from '../errors.ts';
 import { travelTripDeleteSnapshot } from '../entities.ts';
 import { builtinNoteTemplateDoc } from '../note-templates.ts';
-import { assertRole, canOwn } from '../projects/roles.ts';
+import { canEdit, canOwn } from '../projects/roles.ts';
 import { assertBelowLimit, toJsonObject } from '../registry.ts';
 import type { JsonObject } from '@cupula/db';
-import { budgetSummary, predictedFromReservations } from '../travel/budget.ts';
 import { cupolaRoleOf, requireTrip, travelRoleOf } from '../travel/access.ts';
 import {
   daysOutside,
@@ -93,10 +92,11 @@ import {
   tripDurationDays,
 } from '../travel/dates.ts';
 import { derivedReservationItem } from '../travel/itinerary.ts';
-import { convertToBrl } from '../travel/money.ts';
-import { pickRate, rateDayFor } from '../travel/rates.ts';
 import { statusOf } from '../travel/status.ts';
 import { createPagesService, storedPageContent } from './pages.ts';
+import { createRemindersService } from './reminders.ts';
+import { createTravelMoneyService } from './travel-money.ts';
+import { createTravelReservationsService } from './travel-reservations.ts';
 import { userTimeZone } from './settings.ts';
 
 const CONFLICT_MESSAGE = 'A viagem mudou em outra aba. Recarregue antes de salvar.';
@@ -106,6 +106,7 @@ const MISSING_GOAL_MESSAGE = 'Meta não encontrada.';
 const MISSING_ACCOUNT_MESSAGE = 'Conta não encontrada.';
 const ARCHIVED_ACCOUNT_MESSAGE = 'A conta está arquivada. Escolha outra.';
 const MISSING_PLACE_MESSAGE = 'Lugar não encontrado.';
+const MISSING_PAGE_MESSAGE = 'Nota não encontrada.';
 const MISSING_TAG_MESSAGE = 'Tag não encontrada.';
 const NAME_MESSAGE = 'Nome da viagem inválido.';
 const CUPOLA_MOVE_MESSAGE = 'Não dá para mover a viagem de cúpula nesta fase.';
@@ -114,16 +115,6 @@ const TOO_MANY_TRIPS_MESSAGE = `Você já tem ${String(LIMITS.travelTrips)} viag
 const TOO_MANY_STOPS_MESSAGE = `Uma viagem tem no máximo ${String(LIMITS.travelStopsPerTrip)} paradas.`;
 const CURSOR_MESSAGE = 'Cursor de paginação inválido.';
 const NOTE_TEMPLATE_MESSAGE = 'O modelo de viagem não está disponível.';
-const DEFAULT_TEMPLATES = [
-  {
-    name: 'Mala',
-    items: ['Documentos', 'Remédios', 'Carregadores', 'Roupas', 'Necessaire'],
-  },
-  {
-    name: 'Antes de sair',
-    items: ['Reservas conferidas', 'Check-in feito', 'Documentos à mão', 'Casa fechada'],
-  },
-] as const;
 const TRAVEL_COVER_TYPE = 'travel_cover';
 const TRAVEL_TRIP_EDIT_TYPE = 'travel_trip_edit';
 const EDIT_SNAPSHOT_MESSAGE = 'Retrato da edição de viagem inválido.';
@@ -145,6 +136,10 @@ interface TripBag {
   readonly tagIds: readonly string[];
   readonly counts: TravelTripCounts;
   readonly confirmed: boolean;
+  readonly page: { id: string; title: string } | null;
+  readonly destination: { city: string; country: string } | null;
+  readonly nextReservation: TravelTrip['nextReservation'];
+  readonly checklist: TravelTrip['checklist'];
 }
 
 interface CoverSnapshot {
@@ -169,6 +164,7 @@ export interface TravelTripsService {
   setArea(ctx: Ctx, id: string, lifeAreaId: string | null): TravelTripDetail;
   setGoal(ctx: Ctx, id: string, goalId: string | null): TravelTripDetail;
   setDefaultAccount(ctx: Ctx, id: string, accountId: string | null): TravelTripDetail;
+  setPage(ctx: Ctx, id: string, pageId: string | null): TravelTripDetail;
   impact(ctx: Ctx, id: string): TravelTripImpact;
 }
 
@@ -416,12 +412,14 @@ function ensureDiary(doc: EditorDoc, days: readonly string[]): DiaryResult {
     changed = true;
   }
   const known = new Set<string>();
+  let sectionEnd = content.length;
   for (let index = diaryIndex + 1; index < content.length; index += 1) {
     const block = content[index];
     if (block === undefined) {
       continue;
     }
     if (block.type === 'heading' && block.attrs.level === 1) {
+      sectionEnd = index;
       break;
     }
     if (block.type === 'heading' && block.attrs.level === 2) {
@@ -431,13 +429,15 @@ function ensureDiary(doc: EditorDoc, days: readonly string[]): DiaryResult {
       }
     }
   }
+  const added: EditorBlock[] = [];
   days.forEach((day, index) => {
     if (known.has(day)) {
       return;
     }
-    content.push(dayHeading(day, index + 1));
+    added.push(dayHeading(day, index + 1));
     changed = true;
   });
+  content.splice(sectionEnd, 0, ...added);
   return { doc: { ...doc, content }, changed };
 }
 
@@ -447,7 +447,38 @@ function coverSnapshotOf(db: CupulaDatabase, tripId: string): JsonObject {
     .from(travelTrips)
     .where(eq(travelTrips.id, tripId))
     .get();
-  return { tripId, coverFileId: row?.coverFileId ?? null };
+  return { kind: 'cover', tripId, coverFileId: row?.coverFileId ?? null };
+}
+
+function coverEntryState(db: CupulaDatabase, entityId: string): JsonObject {
+  const photo = db
+    .select({ tripId: travelPhotos.tripId })
+    .from(travelPhotos)
+    .where(eq(travelPhotos.id, entityId))
+    .get();
+  if (photo === undefined) {
+    return coverSnapshotOf(db, entityId);
+  }
+  const rows = db
+    .select({
+      id: travelPhotos.id,
+      position: travelPhotos.position,
+      revision: travelPhotos.revision,
+    })
+    .from(travelPhotos)
+    .where(and(eq(travelPhotos.tripId, photo.tripId), isNull(travelPhotos.deletedAt)))
+    .orderBy(asc(travelPhotos.position), asc(travelPhotos.id))
+    .all();
+  return {
+    kind: 'order',
+    tripId: photo.tripId,
+    coverFileId: null,
+    positions: rows.map((row) => ({
+      id: row.id,
+      position: row.position,
+      revision: row.revision,
+    })),
+  };
 }
 
 function readCoverSnapshot(snapshot: JsonObject): CoverSnapshot {
@@ -462,6 +493,32 @@ function readCoverSnapshot(snapshot: JsonObject): CoverSnapshot {
   return { tripId, coverFileId };
 }
 
+function restoreCoverEntry(db: CupulaDatabase, snapshot: JsonObject, now: number): void {
+  if (snapshot.kind === 'order') {
+    const positions = snapshot.positions;
+    if (!Array.isArray(positions)) {
+      throw new ValidationError('Retrato da ordem das fotos inválido.');
+    }
+    for (const value of positions) {
+      const entry = snapshotObject(value);
+      db.update(travelPhotos)
+        .set({
+          position: snapshotInteger(entry.position),
+          revision: snapshotInteger(entry.revision),
+          updatedAt: now,
+        })
+        .where(eq(travelPhotos.id, snapshotText(entry.id)))
+        .run();
+    }
+    return;
+  }
+  const state = readCoverSnapshot(snapshot);
+  db.update(travelTrips)
+    .set({ coverFileId: state.coverFileId, updatedAt: now })
+    .where(eq(travelTrips.id, state.tripId))
+    .run();
+}
+
 interface TripEditItemState {
   readonly id: string;
   readonly day: string | null;
@@ -469,12 +526,26 @@ interface TripEditItemState {
   readonly revision: number;
 }
 
-interface TripEditState {
+interface TripEditSnapshotState {
+  readonly kind: 'trip';
   readonly trip: JsonObject;
   readonly stops: readonly JsonObject[];
   readonly items: readonly TripEditItemState[];
   readonly tagIds: readonly string[];
 }
+
+interface TripOrderEntry {
+  readonly id: string;
+  readonly position: number;
+  readonly revision: number;
+}
+
+interface TripOrderState {
+  readonly kind: 'order';
+  readonly positions: readonly TripOrderEntry[];
+}
+
+type TripEditState = TripEditSnapshotState | TripOrderState;
 
 function snapshotObject(value: unknown): JsonObject {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
@@ -563,6 +634,7 @@ function tripEditSnapshot(db: CupulaDatabase, tripId: string): JsonObject {
     .map((row) => row.tagId)
     .sort();
   return {
+    kind: 'trip',
     trip: toJsonObject(trip),
     stops: stops.map((row) => toJsonObject(row)),
     items: items.map((row) => ({
@@ -575,7 +647,67 @@ function tripEditSnapshot(db: CupulaDatabase, tripId: string): JsonObject {
   };
 }
 
+function tripOrderSnapshot(db: CupulaDatabase, userId: string): JsonObject {
+  const rows = db
+    .select({
+      id: travelTrips.id,
+      position: travelTrips.position,
+      revision: travelTrips.revision,
+    })
+    .from(travelTrips)
+    .where(
+      and(
+        isNull(travelTrips.deletedAt),
+        or(
+          and(isNull(travelTrips.cupolaId), eq(travelTrips.userId, userId)),
+          and(
+            isNotNull(travelTrips.cupolaId),
+            exists(
+              db
+                .select({ one: sql`1` })
+                .from(cupolaMembers)
+                .where(
+                  and(
+                    eq(cupolaMembers.cupolaId, travelTrips.cupolaId),
+                    eq(cupolaMembers.userId, userId),
+                    isNull(cupolaMembers.deletedAt),
+                  ),
+                ),
+            ),
+          ),
+        ),
+      ),
+    )
+    .orderBy(asc(travelTrips.position), asc(travelTrips.id))
+    .all();
+  return {
+    kind: 'order',
+    positions: rows.map((row) => ({
+      id: row.id,
+      position: row.position,
+      revision: row.revision,
+    })),
+  };
+}
+
 function readTripEditState(snapshot: JsonObject): TripEditState {
+  if (snapshot.kind === 'order') {
+    const raw = snapshot.positions;
+    if (!Array.isArray(raw)) {
+      throw new ValidationError(EDIT_SNAPSHOT_MESSAGE);
+    }
+    return {
+      kind: 'order',
+      positions: raw.map((value) => {
+        const row = snapshotObject(value);
+        return {
+          id: snapshotText(row.id),
+          position: snapshotInteger(row.position),
+          revision: snapshotInteger(row.revision),
+        };
+      }),
+    };
+  }
   const trip = snapshotObject(snapshot.trip);
   const rawStops = snapshot.stops;
   const rawItems = snapshot.items;
@@ -584,6 +716,7 @@ function readTripEditState(snapshot: JsonObject): TripEditState {
     throw new ValidationError(EDIT_SNAPSHOT_MESSAGE);
   }
   return {
+    kind: 'trip',
     trip,
     stops: rawStops.map(snapshotObject),
     items: rawItems.map((value) => {
@@ -606,15 +739,26 @@ function restoreTripEdit(
   state: TripEditState,
   now: number,
 ): void {
+  if (state.kind === 'order') {
+    for (const entry of state.positions) {
+      db.update(travelTrips)
+        .set({ position: entry.position, revision: entry.revision, updatedAt: now })
+        .where(eq(travelTrips.id, entry.id))
+        .run();
+    }
+    return;
+  }
   const current = db.select().from(travelTrips).where(eq(travelTrips.id, tripId)).get();
   if (current === undefined) {
     throw new ConflictError(CONFLICT_MESSAGE);
   }
   const role = travelRoleOf(db, actorId, current);
   if (role === null) {
-    throw new ForbiddenError();
+    throw new ConflictError(CONFLICT_MESSAGE);
   }
-  assertRole(role, 'editor');
+  if (!canEdit(role)) {
+    throw new ConflictError(CONFLICT_MESSAGE);
+  }
   const trip = state.trip;
   const ownerId = snapshotText(trip.userId);
   db.update(travelStops)
@@ -718,20 +862,18 @@ function restoreTripEdit(
 export function createTravelTripsService(core: Core): TravelTripsService {
   const { db } = core;
   const pagesService = createPagesService(core);
+  const reservationsService = createTravelReservationsService(core);
+  const moneyService = createTravelMoneyService(core);
+  const reminders = createRemindersService(core);
 
   if (core.registry.findUndoHandler(TRAVEL_COVER_TYPE) === undefined) {
     core.registry.registerUndoHandler({
       type: TRAVEL_COVER_TYPE,
       snapshot(database, _userId, entityId) {
-        return coverSnapshotOf(database, entityId);
+        return coverEntryState(database, entityId);
       },
       restore(database, _userId, _entityId, snapshot, now) {
-        const state = readCoverSnapshot(snapshot);
-        database
-          .update(travelTrips)
-          .set({ coverFileId: state.coverFileId, updatedAt: now })
-          .where(eq(travelTrips.id, state.tripId))
-          .run();
+        restoreCoverEntry(database, snapshot, now);
       },
     });
   }
@@ -739,20 +881,25 @@ export function createTravelTripsService(core: Core): TravelTripsService {
   if (core.registry.findUndoHandler(TRAVEL_TRIP_EDIT_TYPE) === undefined) {
     core.registry.registerUndoHandler({
       type: TRAVEL_TRIP_EDIT_TYPE,
-      snapshot(database, _userId, entityId) {
-        return tripEditSnapshot(database, entityId);
+      snapshot(database, userId, entityId) {
+        const row = database
+          .select({ id: travelTrips.id })
+          .from(travelTrips)
+          .where(eq(travelTrips.id, entityId))
+          .get();
+        return row === undefined
+          ? tripOrderSnapshot(database, userId)
+          : tripEditSnapshot(database, entityId);
       },
       restore(database, userId, entityId, snapshot, now) {
         restoreTripEdit(database, entityId, userId, readTripEditState(snapshot), now);
       },
       resync(database, userId, entityId, _snapshot, coreInstance) {
         const row = database.select().from(travelTrips).where(eq(travelTrips.id, entityId)).get();
-        coreInstance.syncSearch(
-          row?.userId ?? userId,
-          'travel_trip',
-          entityId,
-          row === undefined ? null : toJsonObject(row),
-        );
+        if (row === undefined) {
+          return;
+        }
+        coreInstance.syncSearch(row.userId, 'travel_trip', entityId, toJsonObject(row));
       },
     });
   }
@@ -761,27 +908,135 @@ export function createTravelTripsService(core: Core): TravelTripsService {
     return formatDay(ctx.now(), userTimeZone(db, ctx.userId));
   }
 
-  function bagFor(row: TravelTripRow): TripBag {
+  function pageRefsOf(pageIds: readonly string[]): Map<string, { id: string; title: string }> {
+    const map = new Map<string, { id: string; title: string }>();
+    if (pageIds.length === 0) {
+      return map;
+    }
+    const rows = db
+      .select({ id: pages.id, title: pages.title })
+      .from(pages)
+      .where(and(inArray(pages.id, [...pageIds]), isNull(pages.deletedAt)))
+      .all();
+    for (const row of rows) {
+      map.set(row.id, { id: row.id, title: row.title });
+    }
+    return map;
+  }
+
+  function nextReservationSummaries(
+    tripIds: readonly string[],
+    now: number,
+  ): Map<string, TravelTrip['nextReservation']> {
+    const map = new Map<string, TravelTrip['nextReservation']>();
+    for (const id of tripIds) {
+      map.set(id, null);
+    }
+    if (tripIds.length === 0) {
+      return map;
+    }
+    const rows = db
+      .select({
+        id: travelReservations.id,
+        tripId: travelReservations.tripId,
+        type: travelReservations.type,
+        title: travelReservations.title,
+        startAt: travelReservations.startAt,
+        timeZone: travelReservations.timeZone,
+      })
+      .from(travelReservations)
+      .where(
+        and(
+          inArray(travelReservations.tripId, [...tripIds]),
+          isNull(travelReservations.deletedAt),
+          ne(travelReservations.status, 'cancelled'),
+        ),
+      )
+      .orderBy(asc(travelReservations.startAt), asc(travelReservations.id))
+      .all();
+    const upcoming = new Map<string, (typeof rows)[number]>();
+    const first = new Map<string, (typeof rows)[number]>();
+    for (const row of rows) {
+      if (!first.has(row.tripId)) {
+        first.set(row.tripId, row);
+      }
+      if (row.startAt >= now && !upcoming.has(row.tripId)) {
+        upcoming.set(row.tripId, row);
+      }
+    }
+    for (const [tripId, row] of first) {
+      const chosen = upcoming.get(tripId) ?? row;
+      map.set(tripId, {
+        type: chosen.type,
+        title: chosen.title,
+        startAt: chosen.startAt,
+        timeZone: chosen.timeZone,
+      });
+    }
+    return map;
+  }
+
+  function normalName(value: string): string {
+    return value
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+  }
+
+  function checklistSummaries(tripIds: readonly string[]): Map<string, TravelTrip['checklist']> {
+    const map = new Map<string, TravelTrip['checklist']>();
+    for (const id of tripIds) {
+      map.set(id, null);
+    }
+    if (tripIds.length === 0) {
+      return map;
+    }
+    const rows = db
+      .select()
+      .from(travelChecklists)
+      .where(
+        and(inArray(travelChecklists.tripId, [...tripIds]), isNull(travelChecklists.deletedAt)),
+      )
+      .orderBy(asc(travelChecklists.position), asc(travelChecklists.id))
+      .all();
+    const byTrip = new Map<string, (typeof rows)[number][]>();
+    for (const row of rows) {
+      const bucket = byTrip.get(row.tripId);
+      if (bucket === undefined) {
+        byTrip.set(row.tripId, [row]);
+      } else {
+        bucket.push(row);
+      }
+    }
+    for (const [tripId, list] of byTrip) {
+      const chosen = list.find((row) => normalName(row.name) === 'mala') ?? list[0];
+      if (chosen !== undefined) {
+        map.set(tripId, {
+          name: chosen.name,
+          checkedCount: chosen.checkedCount,
+          itemCount: chosen.itemCount,
+        });
+      }
+    }
+    return map;
+  }
+
+  function bagFor(row: TravelTripRow, now: number): TripBag {
     const tagIds = readTagIds(db, row.userId, [row.id]).get(row.id) ?? [];
     const counts = readCounts(db, [row.id]).get(row.id) ?? emptyCounts();
+    const stops = liveStopsOf(db, [row.id]);
+    const firstStop = stops[0];
     return {
-      stops: liveStopsOf(db, [row.id]),
+      stops,
       tagIds,
       counts,
       confirmed: confirmedTrips(db, [row.id]).has(row.id),
+      page: row.pageId === null ? null : (pageRefsOf([row.pageId]).get(row.pageId) ?? null),
+      destination:
+        firstStop === undefined ? null : { city: firstStop.city, country: firstStop.country },
+      nextReservation: nextReservationSummaries([row.id], now).get(row.id) ?? null,
+      checklist: checklistSummaries([row.id]).get(row.id) ?? null,
     };
-  }
-
-  function pageOf(row: TravelTripRow): { id: string; title: string } | null {
-    if (row.pageId === null) {
-      return null;
-    }
-    const page = db
-      .select({ id: pages.id, title: pages.title })
-      .from(pages)
-      .where(eq(pages.id, row.pageId))
-      .get();
-    return page === undefined ? null : { id: page.id, title: page.title };
   }
 
   function toTrip(
@@ -810,10 +1065,14 @@ export function createTravelTripsService(core: Core): TravelTripsService {
       coverFileId: row.coverFileId,
       lifeAreaId: row.lifeAreaId,
       tagIds: [...bag.tagIds],
-      page: pageOf(row),
+      page: bag.page,
       defaultAccountId: row.defaultAccountId,
       budgetTotalCents: row.budgetTotalCents,
+      remindEnabled: row.remindEnabled,
       goalId: row.goalId,
+      destination: bag.destination,
+      nextReservation: bag.nextReservation,
+      checklist: bag.checklist,
       counts: bag.counts,
       revision: row.revision,
       createdAt: row.createdAt,
@@ -880,219 +1139,14 @@ export function createTravelTripsService(core: Core): TravelTripsService {
       .all();
   }
 
-  function rateRows(ownerId: string) {
-    return db
-      .select({
-        currency: travelRates.currency,
-        day: travelRates.day,
-        rateScaled: travelRates.rateScaled,
-      })
-      .from(travelRates)
-      .where(and(eq(travelRates.userId, ownerId), isNull(travelRates.deletedAt)))
-      .all();
-  }
-
-  function brlOf(
-    row: TravelReservationRow,
-    rates: readonly { currency: string; day: string; rateScaled: number }[],
-    today: string,
-  ): number | null {
-    if (row.amountMinor === null || row.currency === null) {
-      return null;
-    }
-    const day = formatDay(row.startAt, row.timeZone);
-    const rate = pickRate(
-      rates.filter((entry) => entry.currency === row.currency),
-      rateDayFor(day, today),
-    );
-    if (rate === null) {
-      return null;
-    }
-    const converted = (() => {
-      try {
-        return convertToBrl({
-          amountMinor: row.amountMinor,
-          currency: row.currency,
-          rateScaled: rate.rateScaled,
-        });
-      } catch {
-        return null;
-      }
-    })();
-    return converted;
-  }
-
-  function paidExpenseIdOf(reservationId: string): string | null {
-    const row = db
-      .select({ id: travelExpenses.id })
-      .from(travelExpenses)
-      .where(and(eq(travelExpenses.reservationId, reservationId), isNull(travelExpenses.deletedAt)))
-      .get();
-    return row?.id ?? null;
-  }
-
-  function filesOf(reservationId: string): TravelReservation['files'] {
-    return db
-      .select({
-        id: files.id,
-        name: files.originalName,
-        size: files.size,
-        mime: files.mime,
-      })
-      .from(attachments)
-      .innerJoin(files, and(eq(files.id, attachments.fileId), isNull(files.deletedAt)))
-      .where(
-        and(
-          eq(attachments.entityType, 'travel_reservation'),
-          eq(attachments.entityId, reservationId),
-          isNull(attachments.deletedAt),
-        ),
-      )
-      .orderBy(asc(attachments.position), asc(attachments.id))
-      .all();
-  }
-
-  function toReservation(
-    row: TravelReservationRow,
-    rates: readonly { currency: string; day: string; rateScaled: number }[],
-    today: string,
-  ): TravelReservation {
-    return {
-      id: row.id,
-      tripId: row.tripId,
-      type: row.type,
-      title: row.title,
-      startAt: row.startAt,
-      endAt: row.endAt,
-      timeZone: row.timeZone,
-      place: row.place,
-      confirmationCode: row.confirmationCode,
-      amountMinor: row.amountMinor,
-      currency: row.currency as TravelReservation['currency'],
-      amountBrlCents: brlOf(row, rates, today),
-      status: row.status,
-      paid: row.paid,
-      paidExpenseId: paidExpenseIdOf(row.id),
-      remindMinutes: row.remindMinutes,
-      note: row.note,
-      flight:
-        row.type === 'flight'
-          ? {
-              airline: row.airline,
-              number: row.flightNumber,
-              origin: row.origin,
-              destination: row.destination,
-            }
-          : null,
-      stay:
-        row.type === 'stay'
-          ? { address: row.address, checkIn: row.checkIn, checkOut: row.checkOut }
-          : null,
-      files: filesOf(row.id),
-      revision: row.revision,
-    };
-  }
-
-  function nextReservationOf(
-    tripId: string,
-    rates: readonly { currency: string; day: string; rateScaled: number }[],
-    today: string,
-    now: number,
-  ): TravelReservation | null {
+  function nextReservationOf(ctx: Ctx, tripId: string, now: number): TravelReservation | null {
     const rows = reservationsOf(tripId).filter((row) => row.status !== 'cancelled');
     const upcoming = rows.find((row) => row.startAt >= now) ?? rows[0];
-    return upcoming === undefined ? null : toReservation(upcoming, rates, today);
+    return upcoming === undefined ? null : reservationsService.get(ctx, tripId, upcoming.id);
   }
 
-  function goalOf(trip: TravelTripRow): TravelBudgetGoal | null {
-    if (trip.goalId === null) {
-      return null;
-    }
-    const row = db
-      .select()
-      .from(goals)
-      .where(and(eq(goals.id, trip.goalId), isNull(goals.deletedAt)))
-      .get();
-    if (row === undefined) {
-      return null;
-    }
-    const checkin = db
-      .select({ value: goalCheckins.value })
-      .from(goalCheckins)
-      .where(and(eq(goalCheckins.goalId, row.id), isNull(goalCheckins.deletedAt)))
-      .orderBy(desc(goalCheckins.day), desc(goalCheckins.id))
-      .get();
-    const currentValue = checkin?.value ?? row.startValue ?? 0;
-    const targetValue = row.targetValue ?? 0;
-    return {
-      id: row.id,
-      title: row.title,
-      percent: targetValue > 0 ? Math.round((currentValue / targetValue) * 100) : 0,
-      currentValue,
-      targetValue,
-    };
-  }
-
-  function budgetOf(trip: TravelTripRow, today: string): TravelBudgetSummary {
-    const planned = db
-      .select()
-      .from(travelBudgets)
-      .where(and(eq(travelBudgets.tripId, trip.id), isNull(travelBudgets.deletedAt)))
-      .all();
-    const expenses = db
-      .select({
-        category: travelExpenses.category,
-        brlCents: travelExpenses.brlCents,
-        paidByUserId: travelExpenses.paidByUserId,
-      })
-      .from(travelExpenses)
-      .where(and(eq(travelExpenses.tripId, trip.id), isNull(travelExpenses.deletedAt)))
-      .all();
-    const reservations = reservationsOf(trip.id)
-      .filter((row) => row.status !== 'cancelled')
-      .map((row) => ({
-        type: row.type,
-        status: row.status,
-        paid: row.paid,
-        amountMinor: row.amountMinor,
-        currency: row.currency,
-        startAt: row.startAt,
-        timeZone: row.timeZone,
-      }));
-    const realizedByCategory = new Map<string, number>();
-    const payers = new Map<string, number>();
-    for (const expense of expenses) {
-      realizedByCategory.set(
-        expense.category,
-        (realizedByCategory.get(expense.category) ?? 0) + expense.brlCents,
-      );
-      payers.set(expense.paidByUserId, (payers.get(expense.paidByUserId) ?? 0) + expense.brlCents);
-    }
-    const predicted = predictedFromReservations(reservations, rateRows(trip.userId), today);
-    const summary = budgetSummary({
-      total: trip.budgetTotalCents,
-      planned: planned.map((row) => ({ category: row.category, cents: row.plannedCents })),
-      predicted,
-      realized: TRAVEL_BUDGET_CATEGORIES.map((category) => ({
-        category,
-        cents: realizedByCategory.get(category) ?? 0,
-      })),
-    });
-    const payerRows = [...payers.entries()].map(([userId, brlCents]) => {
-      const user = db
-        .select({ name: users.displayName })
-        .from(users)
-        .where(eq(users.id, userId))
-        .get();
-      return { userId, name: user?.name ?? '', brlCents };
-    });
-    payerRows.sort((left, right) => right.brlCents - left.brlCents);
-    return {
-      ...summary,
-      categories: summary.categories.map((line) => ({ ...line })),
-      payers: payerRows,
-      goal: goalOf(trip),
-    };
+  function budgetOf(ctx: Ctx, tripId: string): TravelBudgetSummary {
+    return moneyService.budget(ctx, tripId);
   }
 
   function companionsOf(ctx: Ctx, tripId: string): PersonRef[] {
@@ -1118,8 +1172,7 @@ export function createTravelTripsService(core: Core): TravelTripsService {
 
   function detailOf(ctx: Ctx, row: TravelTripRow): TravelTripDetail {
     const today = todayOf(ctx);
-    const bag = bagFor(row);
-    const rates = rateRows(row.userId);
+    const bag = bagFor(row, ctx.now());
     const wishPlace =
       row.wishPlaceId === null
         ? null
@@ -1131,12 +1184,52 @@ export function createTravelTripsService(core: Core): TravelTripsService {
     return {
       ...toTrip(row, bag, visibleRole(row, ctx), today),
       stops: bag.stops.map(toStop),
-      budget: budgetOf(row, today),
+      budget: budgetOf(ctx, row.id),
       checklists: liveChecklists(row.id),
-      nextReservation: nextReservationOf(row.id, rates, today, ctx.now()),
+      nextReservation: nextReservationOf(ctx, row.id, ctx.now()),
       companions: companionsOf(ctx, row.id),
       wishPlace: wishPlace === undefined || wishPlace === null ? null : toPlaceRow(wishPlace),
     };
+  }
+
+  function assertLinkablePage(trip: TravelTripRow, pageId: string): void {
+    const page = db
+      .select({ id: pages.id, userId: pages.userId, cupolaId: pages.cupolaId })
+      .from(pages)
+      .where(and(eq(pages.id, pageId), isNull(pages.deletedAt)))
+      .get();
+    const visible =
+      page !== undefined &&
+      (trip.cupolaId === null
+        ? page.cupolaId === null && page.userId === trip.userId
+        : page.cupolaId === trip.cupolaId);
+    if (page === undefined || !visible) {
+      throw new NotFoundError(MISSING_PAGE_MESSAGE);
+    }
+    const otherTrip = db
+      .select({ id: travelTrips.id })
+      .from(travelTrips)
+      .where(and(eq(travelTrips.pageId, pageId), isNull(travelTrips.deletedAt)))
+      .get();
+    if (otherTrip !== undefined) {
+      throw new ConflictError('A nota já está ligada a outra viagem.');
+    }
+    const project = db
+      .select({ id: projects.id })
+      .from(projects)
+      .where(and(eq(projects.pageId, pageId), isNull(projects.deletedAt)))
+      .get();
+    if (project !== undefined) {
+      throw new ConflictError('A nota já está ligada a um projeto.');
+    }
+    const person = db
+      .select({ id: people.id })
+      .from(people)
+      .where(and(eq(people.pageId, pageId), isNull(people.deletedAt)))
+      .get();
+    if (person !== undefined) {
+      throw new ConflictError('A nota já está ligada a uma pessoa.');
+    }
   }
 
   function requireName(name: string): string {
@@ -1374,43 +1467,7 @@ export function createTravelTripsService(core: Core): TravelTripsService {
   }
 
   function ensureTemplates(userId: string, now: number): void {
-    const existing = db
-      .select({ id: travelChecklistTemplates.id })
-      .from(travelChecklistTemplates)
-      .where(eq(travelChecklistTemplates.userId, userId))
-      .limit(1)
-      .get();
-    if (existing !== undefined) {
-      return;
-    }
-    DEFAULT_TEMPLATES.forEach((template, position) => {
-      const templateId = newId();
-      db.insert(travelChecklistTemplates)
-        .values({
-          id: templateId,
-          userId,
-          createdAt: now,
-          updatedAt: now,
-          name: template.name,
-          position,
-          revision: 1,
-        })
-        .run();
-      template.items.forEach((title, itemPosition) => {
-        db.insert(travelChecklistTemplateItems)
-          .values({
-            id: newId(),
-            userId,
-            createdAt: now,
-            updatedAt: now,
-            templateId,
-            title,
-            position: itemPosition,
-            revision: 1,
-          })
-          .run();
-      });
-    });
+    ensureTravelChecklistTemplates(core.handle, { userId, now });
   }
 
   function seedChecklists(trip: { id: string; userId: string }, now: number): void {
@@ -1431,7 +1488,7 @@ export function createTravelTripsService(core: Core): TravelTripsService {
         .normalize('NFD')
         .replace(/[\u0300-\u036f]/g, '')
         .toLowerCase();
-    const chosen = DEFAULT_TEMPLATES.map((template) =>
+    const chosen = DEFAULT_TRAVEL_CHECKLISTS.map((template) =>
       templates.find((row) => normal(row.name) === normal(template.name)),
     ).filter((template): template is (typeof templates)[number] => template !== undefined);
     chosen.forEach((template, position) => {
@@ -1609,16 +1666,125 @@ export function createTravelTripsService(core: Core): TravelTripsService {
       .all();
   }
 
-  function encodeTripCursor(id: string): string {
-    return Buffer.from(id, 'utf8').toString('base64url');
+  function visibleCondition(ctx: Ctx): SQL {
+    return (
+      or(
+        and(isNull(travelTrips.cupolaId), eq(travelTrips.userId, ctx.userId)),
+        and(
+          isNotNull(travelTrips.cupolaId),
+          exists(
+            db
+              .select({ one: sql`1` })
+              .from(cupolaMembers)
+              .where(
+                and(
+                  eq(cupolaMembers.cupolaId, travelTrips.cupolaId),
+                  eq(cupolaMembers.userId, ctx.userId),
+                  isNull(cupolaMembers.deletedAt),
+                ),
+              ),
+          ),
+        ),
+      ) ?? sql`1 = 0`
+    );
   }
 
-  function decodeTripCursor(cursor: string): string {
-    const id = Buffer.from(cursor, 'base64url').toString('utf8');
-    if (!/^[0-9a-f-]{36}$/.test(id)) {
+  const effectiveStart = sql<string>`coalesce((select min(s.start_day) from travel_stops s where s.trip_id = ${travelTrips.id} and s.deleted_at is null), ${travelTrips.startDay}, '9999-12-31')`;
+  const effectiveEnd = sql<string>`coalesce((select max(s.end_day) from travel_stops s where s.trip_id = ${travelTrips.id} and s.deleted_at is null), ${travelTrips.endDay}, '0000-01-01')`;
+  const hasDates = sql`(exists(select 1 from travel_stops s where s.trip_id = ${travelTrips.id} and s.deleted_at is null) or (${travelTrips.startDay} is not null and ${travelTrips.endDay} is not null))`;
+
+  function statusExpression(today: string): SQL {
+    return sql`case
+      when ${travelTrips.status} = 'cancelled' then 'cancelled'
+      when not ${hasDates} then 'dream'
+      when ${today} < ${effectiveStart} then (
+        case when exists(select 1 from travel_reservations r where r.trip_id = ${travelTrips.id} and r.deleted_at is null and r.status = 'confirmed') then 'booked' else 'planning' end
+      )
+      when ${today} <= ${effectiveEnd} then 'ongoing'
+      else 'done'
+    end`;
+  }
+
+  type TripCursor =
+    | {
+        readonly sort: 'date';
+        readonly day: string;
+        readonly position: number;
+        readonly id: string;
+      }
+    | { readonly sort: 'name'; readonly name: string; readonly id: string }
+    | { readonly sort: 'created'; readonly createdAt: number; readonly id: string };
+
+  function encodeTripCursor(cursor: TripCursor): string {
+    return Buffer.from(JSON.stringify(cursor), 'utf8').toString('base64url');
+  }
+
+  function decodeTripCursor(cursor: string, sort: string): TripCursor {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
+    } catch {
       throw new ValidationError(CURSOR_MESSAGE);
     }
-    return id;
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new ValidationError(CURSOR_MESSAGE);
+    }
+    const record = parsed as Record<string, unknown>;
+    if (record.sort !== sort) {
+      throw new ValidationError(CURSOR_MESSAGE);
+    }
+    if (typeof record.id !== 'string' || !/^[0-9a-f-]{36}$/.test(record.id)) {
+      throw new ValidationError(CURSOR_MESSAGE);
+    }
+    if (sort === 'date') {
+      if (typeof record.day !== 'string' || typeof record.position !== 'number') {
+        throw new ValidationError(CURSOR_MESSAGE);
+      }
+      return { sort, day: record.day, position: record.position, id: record.id };
+    }
+    if (sort === 'name') {
+      if (typeof record.name !== 'string') {
+        throw new ValidationError(CURSOR_MESSAGE);
+      }
+      return { sort, name: record.name, id: record.id };
+    }
+    if (typeof record.createdAt !== 'number') {
+      throw new ValidationError(CURSOR_MESSAGE);
+    }
+    return { sort: 'created', createdAt: record.createdAt, id: record.id };
+  }
+
+  function cursorCondition(cursor: TripCursor): SQL {
+    if (cursor.sort === 'date') {
+      return sql`(${effectiveStart} > ${cursor.day}
+        or (${effectiveStart} = ${cursor.day} and ${travelTrips.position} > ${cursor.position})
+        or (${effectiveStart} = ${cursor.day} and ${travelTrips.position} = ${cursor.position} and ${travelTrips.id} > ${cursor.id}))`;
+    }
+    if (cursor.sort === 'name') {
+      return sql`(${travelTrips.name} > ${cursor.name}
+        or (${travelTrips.name} = ${cursor.name} and ${travelTrips.id} > ${cursor.id}))`;
+    }
+    return sql`(${travelTrips.createdAt} < ${cursor.createdAt}
+      or (${travelTrips.createdAt} = ${cursor.createdAt} and ${travelTrips.id} > ${cursor.id}))`;
+  }
+
+  function tripCursorOf(
+    sort: string,
+    row: TravelTripRow,
+    stops: readonly TravelStopRow[],
+  ): TripCursor {
+    if (sort === 'name') {
+      return { sort: 'name', name: row.name, id: row.id };
+    }
+    if (sort === 'created') {
+      return { sort: 'created', createdAt: row.createdAt, id: row.id };
+    }
+    return {
+      sort: 'date',
+      day: effectiveRange(row, stops)?.startDay ?? '9999-12-31',
+      position: row.position,
+      id: row.id,
+    };
   }
 
   function checklistOverview(
@@ -1691,7 +1857,7 @@ export function createTravelTripsService(core: Core): TravelTripsService {
       hasConfirmedReservation: bag.confirmed,
       today,
     });
-    const lastStop = bag.stops.at(-1) ?? bag.stops[0];
+    const firstStop = bag.stops[0];
     const flights = reservationsOf(row.id)
       .filter((reservation) => reservation.type === 'flight' && reservation.status !== 'cancelled')
       .sort((left, right) => left.startAt - right.startAt);
@@ -1706,7 +1872,7 @@ export function createTravelTripsService(core: Core): TravelTripsService {
       daysUntil: daysUntilRange(range, today),
       dayNumber: current && range !== null ? daysBetween(range.startDay, today) + 1 : null,
       totalDays: tripDurationDays(range),
-      destinationCode: codeFromPlace(lastStop?.city ?? null),
+      destinationCode: codeFromPlace(firstStop?.city ?? null),
       originCode: codeFromPlace(origin),
       todayItems: current ? todayItemsOf(row.id, today) : [],
       nextReservation: (() => {
@@ -1761,12 +1927,22 @@ export function createTravelTripsService(core: Core): TravelTripsService {
     values: Partial<typeof travelTrips.$inferInsert>,
     summary: string,
   ): TravelTripDetail {
-    core.mutate(ctx, { action: 'update', entityType: 'travel_trip', entityId: id, summary }, () => {
-      db.update(travelTrips)
-        .set({ ...values, ...touch(ctx.now()) })
-        .where(eq(travelTrips.id, id))
-        .run();
-    });
+    core.mutate(
+      ctx,
+      {
+        action: 'update',
+        entityType: TRAVEL_TRIP_EDIT_TYPE,
+        entityId: id,
+        summary,
+        snapshot: () => tripEditSnapshot(db, id),
+      },
+      () => {
+        db.update(travelTrips)
+          .set({ ...values, ...touch(ctx.now()) })
+          .where(eq(travelTrips.id, id))
+          .run();
+      },
+    );
     return detailOf(ctx, requireTrip(db, ctx, id, 'viewer').row);
   }
 
@@ -1776,15 +1952,64 @@ export function createTravelTripsService(core: Core): TravelTripsService {
         throw new NotFoundError('Cúpula não encontrada.');
       }
       const today = todayOf(ctx);
-      const rows = visibleTrips(ctx).filter(
-        (row) => query.cupolaId === undefined || row.cupolaId === query.cupolaId,
-      );
-      const ids = rows.map((row) => row.id);
-      const stops = groupStops(liveStopsOf(db, ids));
-      const confirmed = confirmedTrips(db, ids);
+      const queryText = query.q?.trim().toLocaleLowerCase('pt-BR');
+      const conditions: SQL[] = [isNull(travelTrips.deletedAt), visibleCondition(ctx)];
+      if (query.cupolaId !== undefined) {
+        conditions.push(sql`${travelTrips.cupolaId} = ${query.cupolaId}`);
+      }
+      if (query.areaId !== undefined) {
+        conditions.push(sql`${travelTrips.lifeAreaId} = ${query.areaId}`);
+      }
+      if (query.status !== undefined) {
+        conditions.push(sql`${statusExpression(today)} = ${query.status}`);
+      }
+      if (query.year !== undefined) {
+        const yearStart = `${String(query.year)}-01-01`;
+        const yearEnd = `${String(query.year)}-12-31`;
+        conditions.push(
+          sql`${hasDates} and ${effectiveStart} <= ${yearEnd} and ${effectiveEnd} >= ${yearStart}`,
+        );
+      }
+      if (query.tagId !== undefined) {
+        conditions.push(
+          sql`exists(select 1 from taggings g where g.entity_type = 'travel_trip' and g.entity_id = ${travelTrips.id} and g.tag_id = ${query.tagId} and g.deleted_at is null)`,
+        );
+      }
+      if (queryText !== undefined && queryText.length > 0) {
+        conditions.push(
+          sql`(instr(lower(${travelTrips.name}), ${queryText}) > 0
+            or exists(select 1 from travel_stops s where s.trip_id = ${travelTrips.id} and s.deleted_at is null
+              and (instr(lower(s.city), ${queryText}) > 0 or instr(lower(s.country), ${queryText}) > 0)))`,
+        );
+      }
+      if (query.cursor !== undefined) {
+        conditions.push(cursorCondition(decodeTripCursor(query.cursor, query.sort)));
+      }
+      const order =
+        query.sort === 'name'
+          ? [sql`${travelTrips.name} asc`, sql`${travelTrips.id} asc`]
+          : query.sort === 'created'
+            ? [sql`${travelTrips.createdAt} desc`, sql`${travelTrips.id} asc`]
+            : [
+                sql`${effectiveStart} asc`,
+                sql`${travelTrips.position} asc`,
+                sql`${travelTrips.id} asc`,
+              ];
+      const rows = db
+        .select()
+        .from(travelTrips)
+        .where(and(...conditions))
+        .orderBy(...order)
+        .limit(query.limit + 1)
+        .all();
+      const page = rows.slice(0, query.limit);
+      const pageIds = page.map((row) => row.id);
+      const stops = groupStops(liveStopsOf(db, pageIds));
+      const confirmed = confirmedTrips(db, pageIds);
+      const pageCounts = readCounts(db, pageIds);
       const tagMap = new Map<string, string[]>();
       const idsByOwner = new Map<string, string[]>();
-      for (const row of rows) {
+      for (const row of page) {
         const bucket = idsByOwner.get(row.userId);
         if (bucket === undefined) {
           idsByOwner.set(row.userId, [row.id]);
@@ -1797,124 +2022,47 @@ export function createTravelTripsService(core: Core): TravelTripsService {
           tagMap.set(tripId, tagIds);
         }
       }
-      const queryText = query.q?.trim().toLocaleLowerCase('pt-BR');
-      const tagFilter =
-        query.tagId === undefined
-          ? null
-          : new Set(
-              db
-                .select({ entityId: taggings.entityId })
-                .from(taggings)
-                .where(
-                  and(
-                    eq(taggings.entityType, 'travel_trip'),
-                    eq(taggings.tagId, query.tagId),
-                    inArray(taggings.entityId, ids.length === 0 ? [''] : ids),
-                    isNull(taggings.deletedAt),
-                  ),
-                )
-                .all()
-                .map((row) => row.entityId),
-            );
-      const yearStart = query.year === undefined ? null : `${String(query.year)}-01-01`;
-      const yearEnd = query.year === undefined ? null : `${String(query.year)}-12-31`;
-      const filtered = rows
-        .map((row) => {
-          const ownStops = stops.get(row.id) ?? [];
-          const range = effectiveRange(row, ownStops);
-          const status = statusOf({
-            stored: row.status,
-            range,
-            hasConfirmedReservation: confirmed.has(row.id),
-            today,
-          });
-          return { row, ownStops, range, status };
-        })
-        .filter((item) => {
-          if (query.status !== undefined && item.status !== query.status) {
-            return false;
-          }
-          if (query.areaId !== undefined && item.row.lifeAreaId !== query.areaId) {
-            return false;
-          }
-          if (tagFilter !== null && !tagFilter.has(item.row.id)) {
-            return false;
-          }
-          if (yearStart !== null && yearEnd !== null) {
-            if (
-              item.range === null ||
-              item.range.startDay > yearEnd ||
-              item.range.endDay < yearStart
-            ) {
-              return false;
-            }
-          }
-          if (queryText !== undefined && queryText.length > 0) {
-            const haystack = [
-              item.row.name,
-              ...item.ownStops.flatMap((stop) => [stop.city, stop.country]),
-            ]
-              .join(' ')
-              .toLocaleLowerCase('pt-BR');
-            if (!haystack.includes(queryText)) {
-              return false;
-            }
-          }
-          return true;
-        });
-      filtered.sort((left, right) => {
-        if (query.sort === 'name') {
-          const byName = left.row.name.localeCompare(right.row.name, 'pt-BR');
-          if (byName !== 0) {
-            return byName;
-          }
-        } else if (query.sort === 'created') {
-          if (left.row.createdAt !== right.row.createdAt) {
-            return right.row.createdAt - left.row.createdAt;
-          }
-        } else {
-          const leftDay = left.range?.startDay ?? '9999-12-31';
-          const rightDay = right.range?.startDay ?? '9999-12-31';
-          if (leftDay !== rightDay) {
-            return leftDay < rightDay ? -1 : 1;
-          }
-          if (left.row.position !== right.row.position) {
-            return left.row.position - right.row.position;
-          }
+      const pageRefs = pageRefsOf(page.flatMap((row) => (row.pageId === null ? [] : [row.pageId])));
+      const nextReservations = nextReservationSummaries(pageIds, ctx.now());
+      const checklists = checklistSummaries(pageIds);
+      const roles = new Map<string, string>();
+      if (page.some((row) => row.cupolaId !== null)) {
+        const memberships = db
+          .select({ cupolaId: cupolaMembers.cupolaId, role: cupolaMembers.role })
+          .from(cupolaMembers)
+          .where(and(eq(cupolaMembers.userId, ctx.userId), isNull(cupolaMembers.deletedAt)))
+          .all();
+        for (const row of memberships) {
+          roles.set(row.cupolaId, row.role);
         }
-        return left.row.id < right.row.id ? -1 : left.row.id > right.row.id ? 1 : 0;
-      });
-      let startIndex = 0;
-      if (query.cursor !== undefined) {
-        const cursorId = decodeTripCursor(query.cursor);
-        const index = filtered.findIndex((item) => item.row.id === cursorId);
-        if (index < 0) {
-          throw new ValidationError(CURSOR_MESSAGE);
-        }
-        startIndex = index + 1;
       }
-      const page = filtered.slice(startIndex, startIndex + query.limit);
-      const pageIds = page.map((item) => item.row.id);
-      const pageCounts = readCounts(db, pageIds);
-      const nextCursor =
-        filtered.length > startIndex + query.limit && page.at(-1) !== undefined
-          ? encodeTripCursor(page.at(-1)?.row.id ?? '')
-          : null;
+      const last = page.at(-1);
       return {
-        items: page.map((item) =>
-          toTrip(
-            item.row,
+        items: page.map((row) => {
+          const ownStops = stops.get(row.id) ?? [];
+          return toTrip(
+            row,
             {
-              stops: item.ownStops,
-              tagIds: tagMap.get(item.row.id) ?? [],
-              counts: pageCounts.get(item.row.id) ?? emptyCounts(),
-              confirmed: confirmed.has(item.row.id),
+              stops: ownStops,
+              tagIds: tagMap.get(row.id) ?? [],
+              counts: pageCounts.get(row.id) ?? emptyCounts(),
+              confirmed: confirmed.has(row.id),
+              page: row.pageId === null ? null : (pageRefs.get(row.pageId) ?? null),
+              destination:
+                ownStops[0] === undefined
+                  ? null
+                  : { city: ownStops[0].city, country: ownStops[0].country },
+              nextReservation: nextReservations.get(row.id) ?? null,
+              checklist: checklists.get(row.id) ?? null,
             },
-            visibleRole(item.row, ctx),
+            row.cupolaId === null ? null : (roles.get(row.cupolaId) ?? null),
             today,
-          ),
-        ),
-        nextCursor,
+          );
+        }),
+        nextCursor:
+          rows.length > query.limit && last !== undefined
+            ? encodeTripCursor(tripCursorOf(query.sort, last, stops.get(last.id) ?? []))
+            : null,
       };
     },
 
@@ -1930,11 +2078,19 @@ export function createTravelTripsService(core: Core): TravelTripsService {
       const stops = groupStops(liveStopsOf(db, ids));
       const confirmed = confirmedTrips(db, ids);
       const entries = rows.map((row) => {
+        const ownStops = stops.get(row.id) ?? [];
         const bag: TripBag = {
-          stops: stops.get(row.id) ?? [],
+          stops: ownStops,
           tagIds: [],
           counts: emptyCounts(),
           confirmed: confirmed.has(row.id),
+          page: null,
+          destination:
+            ownStops[0] === undefined
+              ? null
+              : { city: ownStops[0].city, country: ownStops[0].country },
+          nextReservation: null,
+          checklist: null,
         };
         const range = effectiveRange(row, bag.stops);
         const status = statusOf({
@@ -2124,6 +2280,9 @@ export function createTravelTripsService(core: Core): TravelTripsService {
       if (patch.defaultAccountId !== undefined && patch.defaultAccountId !== null) {
         assertAccount(row.userId, patch.defaultAccountId);
       }
+      if (patch.pageId !== undefined && patch.pageId !== null && patch.pageId !== row.pageId) {
+        assertLinkablePage(row, patch.pageId);
+      }
       const stops = validateStops(inputStops(patch.stops));
       const tagIds = patch.tagIds === undefined ? null : assertOwnTags(row.userId, patch.tagIds);
       const existingStops = liveStopsOf(db, [id]);
@@ -2149,21 +2308,13 @@ export function createTravelTripsService(core: Core): TravelTripsService {
         .where(and(eq(travelItineraryItems.tripId, id), isNull(travelItineraryItems.deletedAt)))
         .all();
       const outside = daysOutside(range, items);
-      const spec =
-        outside.length === 0 && stops === undefined
-          ? {
-              action: 'update' as const,
-              entityType: 'travel_trip',
-              entityId: id,
-              summary: 'Viagem alterada',
-            }
-          : {
-              action: 'update' as const,
-              entityType: TRAVEL_TRIP_EDIT_TYPE,
-              entityId: id,
-              summary: 'Viagem alterada',
-              snapshot: () => tripEditSnapshot(db, id),
-            };
+      const spec = {
+        action: 'update' as const,
+        entityType: TRAVEL_TRIP_EDIT_TYPE,
+        entityId: id,
+        summary: 'Viagem alterada',
+        snapshot: () => tripEditSnapshot(db, id),
+      };
       return core.mutate(ctx, spec, () => {
         const now = ctx.now();
         if (stops !== undefined) {
@@ -2193,6 +2344,7 @@ export function createTravelTripsService(core: Core): TravelTripsService {
               remindEnabled: patch.remindEnabled ?? row.remindEnabled,
               goalId: patch.goalId === undefined ? row.goalId : patch.goalId,
               wishPlaceId: patch.wishPlaceId === undefined ? row.wishPlaceId : patch.wishPlaceId,
+              pageId: patch.pageId === undefined ? row.pageId : patch.pageId,
               revision: row.revision + 1,
               ...touch(now),
             })
@@ -2289,6 +2441,23 @@ export function createTravelTripsService(core: Core): TravelTripsService {
             .run();
           db.update(travelPhotos).set(softDelete(now)).where(eq(travelPhotos.tripId, id)).run();
           db.update(travelExpenses).set(softDelete(now)).where(eq(travelExpenses.tripId, id)).run();
+          for (const reservation of reservations) {
+            reminders.clearPendingForItemEverywhere('travel_reservation', reservation.id);
+            db.update(attachments)
+              .set(softDelete(now))
+              .where(
+                and(
+                  eq(attachments.entityType, 'travel_reservation'),
+                  eq(attachments.entityId, reservation.id),
+                  isNull(attachments.deletedAt),
+                ),
+              )
+              .run();
+          }
+          db.update(travelPlaces)
+            .set({ tripId: null, itineraryItemId: null, ...touch(now) })
+            .where(eq(travelPlaces.tripId, id))
+            .run();
           db.update(travelReservations)
             .set(softDelete(now))
             .where(eq(travelReservations.tripId, id))
@@ -2325,28 +2494,28 @@ export function createTravelTripsService(core: Core): TravelTripsService {
 
     reorder(ctx, ids) {
       const rows = ids.map((id) => requireTrip(db, ctx, id, 'editor').row);
-      core.transaction(() => {
-        rows.forEach((row, position) => {
-          if (row.position === position) {
-            return;
-          }
-          core.mutate(
-            ctx,
-            {
-              action: 'update',
-              entityType: 'travel_trip',
-              entityId: row.id,
-              summary: 'Ordem das viagens alterada',
-            },
-            () => {
-              db.update(travelTrips)
-                .set({ position, revision: row.revision + 1, ...touch(ctx.now()) })
-                .where(eq(travelTrips.id, row.id))
-                .run();
-            },
-          );
-        });
-      });
+      core.mutate(
+        ctx,
+        {
+          action: 'update',
+          entityType: TRAVEL_TRIP_EDIT_TYPE,
+          entityId: ctx.userId,
+          summary: 'Ordem das viagens alterada',
+          snapshot: () => tripOrderSnapshot(db, ctx.userId),
+        },
+        () => {
+          const now = ctx.now();
+          rows.forEach((row, position) => {
+            if (row.position === position) {
+              return;
+            }
+            db.update(travelTrips)
+              .set({ position, revision: row.revision + 1, ...touch(now) })
+              .where(eq(travelTrips.id, row.id))
+              .run();
+          });
+        },
+      );
     },
 
     setCover(ctx, id, photoId, baseRevision) {
@@ -2444,6 +2613,13 @@ export function createTravelTripsService(core: Core): TravelTripsService {
         { defaultAccountId: accountId, revision: row.revision + 1 },
         'Conta padrão da viagem alterada',
       );
+    },
+    setPage(ctx, id, pageId) {
+      const row = assertEditor(ctx, id);
+      if (pageId !== null && pageId !== row.pageId) {
+        assertLinkablePage(row, pageId);
+      }
+      return updateRow(ctx, id, { pageId, revision: row.revision + 1 }, 'Nota da viagem alterada');
     },
 
     impact(ctx, id) {

@@ -214,12 +214,16 @@ export function groupByDay(
     }
   }
   const undated = undatedBox(items, days);
+  const known = new Set(days);
+  const outsideDerived = [...derivedByDay.entries()]
+    .filter(([day]) => !known.has(day))
+    .flatMap(([, list]) => list);
   return {
     days: days.map((day) => ({
       day,
       items: [...(manualByDay.get(day) ?? []), ...(derivedByDay.get(day) ?? [])].sort(compareItems),
     })),
-    undated: { day: null, items: undated },
+    undated: { day: null, items: [...undated, ...outsideDerived].sort(compareItems) },
   };
 }
 

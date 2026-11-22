@@ -32,70 +32,70 @@ Em volta disso, a mesma regra aparece em dois lugares: orçamento (dois `budgetO
 
 Quatorze sondas executadas com `npx tsx` contra os serviços reais e banco temporário, e apagadas no fim (P1–P10 e P12–P15; P11 é o teste existente de `setPaid`). A coluna "resultado real" é o que o código devolveu.
 
-| Caso | O que fazia | Esperado pelo contrato | Resultado real |
-| ---- | ----------- | ---------------------- | -------------- |
-| P1 | Gasto `€ 45,00`, taxa manual `6,12`; `updateExpense({ currency: 'BRL' })` | `brlCents = 4500`, taxa `RATE_SCALE` | **`brlCents = 27540`, taxa `612000000`** (REV-8-01) |
-| P2 | `predictedFromReservations` com uma reserva `BRL 800,00` pendente | previsto `stay = 80000` | **todas as categorias `0`** (REV-8-02) |
-| P3 | Viagem de cúpula criada pelo dono com a conta dele; editor cria gasto sem `accountId` | gasto criado na conta do editor | **`NotFoundError: Conta não encontrada.`** (REV-8-03) |
-| P4 | Editor cria item de roteiro; dono exclui a viagem; dono desfaz | item do editor de volta | **`Dia 04/03` com 0 itens** (REV-8-04) |
-| P5 | Editor cria checklist "Do editor"; dono exclui a viagem; dono desfaz | checklist de volta | **só `Mala` e `Antes de sair`** (REV-8-04) |
-| P6 | Editor envia anexo, apaga a reserva; editor desfaz | anexo de volta | **`files` volta com 0** (REV-8-05) |
-| P7 | Modelo com itens A e B; troca para C; desfaz | itens A e B | **itens ficam `['C']`** (REV-8-06) |
-| P8 | Viagem pessoal, `PATCH { tagIds: [tag] }`; desfaz | tags voltam a `[]` | **tag continua** (REV-8-07) |
-| P9 | Viagem de cúpula, editor muda só o nome; desfaz | nome anterior | **`before: null`; 409 "O registro não existe mais."** (REV-8-07) |
-| P10 | Lançamento do gasto apagado por fora; `updateExpense` | 409 com "recriar" | **404 "Lançamento não encontrado."** (REV-8-08) |
+| Caso | O que fazia                                                                           | Esperado pelo contrato               | Resultado real                                                   |
+| ---- | ------------------------------------------------------------------------------------- | ------------------------------------ | ---------------------------------------------------------------- |
+| P1   | Gasto `€ 45,00`, taxa manual `6,12`; `updateExpense({ currency: 'BRL' })`             | `brlCents = 4500`, taxa `RATE_SCALE` | **`brlCents = 27540`, taxa `612000000`** (REV-8-01)              |
+| P2   | `predictedFromReservations` com uma reserva `BRL 800,00` pendente                     | previsto `stay = 80000`              | **todas as categorias `0`** (REV-8-02)                           |
+| P3   | Viagem de cúpula criada pelo dono com a conta dele; editor cria gasto sem `accountId` | gasto criado na conta do editor      | **`NotFoundError: Conta não encontrada.`** (REV-8-03)            |
+| P4   | Editor cria item de roteiro; dono exclui a viagem; dono desfaz                        | item do editor de volta              | **`Dia 04/03` com 0 itens** (REV-8-04)                           |
+| P5   | Editor cria checklist "Do editor"; dono exclui a viagem; dono desfaz                  | checklist de volta                   | **só `Mala` e `Antes de sair`** (REV-8-04)                       |
+| P6   | Editor envia anexo, apaga a reserva; editor desfaz                                    | anexo de volta                       | **`files` volta com 0** (REV-8-05)                               |
+| P7   | Modelo com itens A e B; troca para C; desfaz                                          | itens A e B                          | **itens ficam `['C']`** (REV-8-06)                               |
+| P8   | Viagem pessoal, `PATCH { tagIds: [tag] }`; desfaz                                     | tags voltam a `[]`                   | **tag continua** (REV-8-07)                                      |
+| P9   | Viagem de cúpula, editor muda só o nome; desfaz                                       | nome anterior                        | **`before: null`; 409 "O registro não existe mais."** (REV-8-07) |
+| P10  | Lançamento do gasto apagado por fora; `updateExpense`                                 | 409 com "recriar"                    | **404 "Lançamento não encontrado."** (REV-8-08)                  |
 
 Também foram confirmados por sonda: o cabeçalho do diário fora da seção (P12: faixa 03–04/03, seção "Notas" adicionada, alargada até 06/03; conteúdo termina `... Notas, texto do dono, Dia 3, Dia 4`), a divergência de status entre detalhe e agenda (P13: detalhe `planning`, feed `ongoing` no mesmo instante), o desfazer da exclusão de viagem em cúpula sem a cúpula da nota (P14: `before: cupola`, `afterDelete: null`, `afterUndo: null`) e a taxa do cliente gravada como `api` (P15: `{ rateScaled: 500_000_000, rateSource: 'api' }` persiste `api`). O dia futuro do gasto de reserva (P11) está fixado no teste existente `travel-reservations.test.ts` (`day: '2027-03-03'`).
 
 ## 3. Tabela de achados
 
-| Id | Prioridade | Título | Local (disco) | Estado |
-| -- | ---------- | ------ | ------------- | ------ |
-| REV-8-01 | Alta | Trocar a moeda para BRL mantém a taxa estrangeira manual | `services/travel-money.ts:1092-1112`; `expense-form.tsx:192-199` | aberto |
-| REV-8-02 | Alta | Reserva em BRL não entra no previsto e fica sem valor em reais | `travel/budget.ts:127-140`; `services/travel-trips.ts:895-923` | aberto |
-| REV-8-03 | Alta | Editor não gasta/paga com a conta padrão da viagem; `paid` sem escolha de conta | `services/travel-money.ts:517-524,992-1055`; `travel-reservations.ts:986-1014`; `reservation-paid.tsx:37-47` | aberto |
-| REV-8-04 | Alta | Exclusão de viagem + desfazer perde filhos criados por outro membro | `travel-itinerary.ts:278`; `travel-checklists.ts:342,358,738`; `entities.ts:1044-1105,1608-1621` | aberto |
-| REV-8-05 | Alta | Desfazer exclusão de reserva por editor perde os anexos | `travel-reservations.ts:195-222,1069` | aberto |
-| REV-8-06 | Alta | Desfazer edição de modelo de checklist perde os itens | `travel-checklists.ts:470-530`; `entities.ts` (`travel_checklist_template`) | aberto |
-| REV-8-07 | Alta | Desfazer genérico por ator: tags não voltam, cúpula falha, orçamento e itens idem | `travel-trips.ts:2151-2166,2402-2447`; `core.ts:107-108`; `registry.ts:208-221,258-281`; `travel-money.ts:859-912` | aberto |
-| REV-8-08 | Alta | Lançamento sumido: editar/apagar responde 404 e trava o gasto | `travel-money.ts:1067-1069,1162-1190,1201-1203`; `finance-transactions.ts:1049-1059` | aberto |
-| REV-8-09 | Alta | Gasto de reserva paga nasce com dia futuro; lançamento em mês futuro | `travel-reservations.ts:986-1014`; `travel-reservations.test.ts:449-462` | aberto |
-| REV-8-10 | Média | `online` e cache de cotação valem para o primeiro usuário/dono, não o requisitante/pagador | `services/index.ts:270-279`; `travel-geocoding.ts:48-50`; `map-proxy.ts:115-118`; `travel-money.ts:725,850-852` | aberto |
-| REV-8-11 | Média | "Hoje" do status diverge entre detalhe/lista (fuso do usuário) e agenda (fuso da viagem) | `travel-trips.ts:760-762,1120,1778`; `agenda/providers/travel.ts:204-209` | aberto |
-| REV-8-12 | Média | Orçamento duplicado nos dois serviços, meta calculada à mão e sem agregação no banco | `travel-money.ts:729-792`; `travel-trips.ts:1007-1096`; contrato 4.5/4.10/6.9 | aberto |
-| REV-8-13 | Média | Lista faz N+1 (`pageOf`/`visibleRole`), pagina em memória e o cursor quebra se o item some | `travel-trips.ts:775-826,1773-1919` | aberto |
-| REV-8-14 | Média | Lista mostra só a primeira página (50) e não tem "carregar mais" | `travel-page.tsx:125-127,194-257`; `api/travel.ts:121,197` | aberto |
-| REV-8-15 | Média | Cartão da lista sem destino, próxima reserva e anel; `TravelTrip` não expõe os campos | `travel-list.tsx:9-53`; `contracts/travel.ts:262-284` | aberto |
-| REV-8-16 | Média | Não há rota nem tela para criar/desvincular a nota do diário | `contracts/travel.ts:176-203`; `trip-overview.tsx:180-196` | aberto |
-| REV-8-17 | Média | `remindEnabled` não sai no `TravelTrip` e não há interruptor na viagem | `contracts/travel.ts:262-284`; `travel-form.tsx`; `trip-overview.tsx` | aberto |
-| REV-8-18 | Média | Diário acrescenta os dias no fim do documento, fora da seção "Diário" | `travel-trips.ts:405-442` | aberto |
-| REV-8-19 | Média | Orçamento e ordem (viagens/fotos) fazem N escritas e N desfazer, não uma | `routes/travel-money.ts:155-169`; `travel-trips.ts:2326-2350`; `travel-photos.ts:316-345` | aberto |
-| REV-8-20 | Média | Apagar a viagem não limpa o sino; remover membro não limpa avisos de viagem | `travel-trips.ts:2226-2324`; `cupolas.ts:612-621` | aberto |
-| REV-8-21 | Média | Desfazer exclusão de viagem em cúpula não restaura a cúpula da nota | `travel-trips.ts:2310-2315`; `entities.ts:1034-1121` | aberto |
-| REV-8-22 | Média | Reserva derivada fora das datas efetivas desaparece do roteiro | `travel/itinerary.ts:186-224`; `travel-itinerary.ts:247` | aberto |
-| REV-8-23 | Média | `remindMinutes: 0` ("sem aviso") produz aviso | `reminder-horizon.ts:1193-1203` | aberto |
-| REV-8-24 | Média | Categorias "Viagem" resolvidas por nome, não `name_key`; renomear duplica e quebra o `moveTo` | `finance-categories.ts:150-260,765-788`; `schema/finance.ts:101-116` | aberto |
-| REV-8-25 | Média | Paleta de reserva varre todas as viagens/reservas; `SearchHit` sem `tripId` | `command-menu.tsx:91-111`; `entities.ts:580-593`; `services/search.ts:160-173` | aberto |
-| REV-8-26 | Média | Gasto de viagem não dispara alerta de orçamento do Finanças | `travel-money.ts:304`; `services/index.ts:402-418`; `finance-transactions.ts:1104-1109` | aberto |
-| REV-8-27 | Média | Extrato sem filtro por viagem; `FinanceTransactionFilters` sem `travel`/`travelTripId` | `api/finance.ts:157-184`; `transactions-page.tsx:134-171` | aberto |
-| REV-8-28 | Média | Decisões sem tela: cancelar viagem, ligar meta, recriar lançamento, atualizar gasto da reserva, membros | 7.2 × telas reais; `travel-form.tsx`; `trip-budget.tsx`; `trip-header.tsx`; `trip-overview.tsx` | aberto |
-| REV-8-29 | Média | Papel não esconde ações (editar/excluir/orçamento/gasto); editor vê apagar foto que o servidor recusa | `trip-header.tsx:205-239`; `trip-budget.tsx:65-74`; `expense-list.tsx`; `travel-photos.ts:280` | aberto |
-| REV-8-30 | Média | Anexo PDF abre em nova aba, não na moldura do app | `reservation-attachment.tsx:131-139` | aberto |
-| REV-8-31 | Média | `LIMITS.travelItineraryItems` (20 000 no cofre) não é aplicado | `travel-itinerary.ts:211-220` | aberto |
-| REV-8-32 | Média | Importação valida as linhas de viagem, mas não valida dono das FKs de viagem | `vault.ts:239-285,748-1010` | aberto |
-| REV-8-33 | Média | `travel-trips.toReservation` ignora o gasto: `nextReservation` fica velho e "não pago" | `travel-trips.ts:955-994` × `travel-reservations.ts:652-703` | aberto |
-| REV-8-34 | Média | `assertUndoDestination` sem `travel_cover`/`travel_reservation_file`; `travel_trip_edit` responde 403 em vez de 409 | `entities.ts:2467-2876`; `travel-trips.ts:602-716` | aberto |
-| REV-8-35 | Média | Taxa informada pelo cliente pode ser gravada como `api` e depois sobrescrita | `travel-money.ts:568-577`; `contracts/travel-money.ts:177-201` | aberto |
-| REV-8-36 | Baixa | Cartão da Início usa o último trecho como destino ("POR" no vez de "LIS") | `travel-trips.ts:1694,1709`; protótipo `embarque/index.html:210` | aberto |
-| REV-8-37 | Baixa | Estouro de `MONEY_MAX_CENTS` vira 500 do `CHECK`; `manualRate` aceita BRL ≠ 1 | `travel/money.ts:11-26`; `travel-money.ts:1192-1247` | aberto |
-| REV-8-38 | Baixa | Mesma regra escrita duas vezes: formatação, categorias de reserva, semente, `defaultReminder`, progresso | `travel-format.ts:147-163,201-211`; `travel-money.ts:73-83`; `travel/budget.ts:87-96`; `travel-trips.ts:117-126`; `travel-checklists.ts:51-60`; `db/travel-seed.ts:6-15`; `drizzle/0015_travel.sql:362-388` | aberto |
-| REV-8-39 | Baixa | Código morto/sem uso: `setChecked`, `travelPhotos.setCover`, tipos de atividade e hooks | `travel-checklists.ts:813-835`; `travel-photos.ts:347-370`; `activity.ts:91-111`; `travel-hooks.ts:305-335` | aberto |
-| REV-8-40 | Baixa | Fake-api não restaura `travel_trip_delete`, `travel_expense_delete` nem `travel_photo`; `no-fixed-colors` no hex antigo | `test/fake-api.ts`; F1/F4/F5 | aberto |
-| REV-8-41 | Baixa | Divergências de contrato a atualizar: DELETE devolve `{ok}`, CSP sem `blob:` no worker, `travel_expense_undo`, `$apply` | contrato 5.1/6.4/3.4/5.5 × código | aberto |
-| REV-8-42 | Baixa | `?status=sonho`, filtro "pessoal", ano em UTC e contagem só da página | `travel-filters.ts:31-33,58-116`; `travel-page.tsx:54-58,126,249-251` | aberto |
-| REV-8-43 | Baixa | Área/tags não aparecem na visão; viagem sonho do globo/Início nasce sem o formulário de área/tags | `trip-overview.tsx`; `travel-form.tsx`; `today-trip.tsx:388-405`; `globe-place-card.tsx:111-117` | aberto |
-| REV-8-44 | Baixa | Apagar viagem deixa anexos de reserva e referências de lugar apontando para a viagem apagada | `travel-trips.ts:2240-2320` | aberto |
-| REV-8-45 | Baixa | `travel-form` não edita o fuso da viagem | `travel-form.tsx` | aberto |
+| Id       | Prioridade | Título                                                                                                                  | Local (disco)                                                                                                                                                                                               | Estado                                                                                                                                                                                                                                                            |
+| -------- | ---------- | ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| REV-8-01 | Alta       | Trocar a moeda para BRL mantém a taxa estrangeira manual                                                                | `services/travel-money.ts:1092-1112`; `expense-form.tsx:192-199`                                                                                                                                            | aberto                                                                                                                                                                                                                                                            |
+| REV-8-02 | Alta       | Reserva em BRL não entra no previsto e fica sem valor em reais                                                          | `travel/budget.ts:127-140`; `services/travel-trips.ts:895-923`                                                                                                                                              | parcial: o detalhe lê o valor em reais do serviço de reservas (`travel-trips.test.ts`); o previsto usa `reservationBrlCents` (FX1, `travel/budget.test.ts`)                                                                                                       |
+| REV-8-03 | Alta       | Editor não gasta/paga com a conta padrão da viagem; `paid` sem escolha de conta                                         | `services/travel-money.ts:517-524,992-1055`; `travel-reservations.ts:986-1014`; `reservation-paid.tsx:37-47`                                                                                                | aberto                                                                                                                                                                                                                                                            |
+| REV-8-04 | Alta       | Exclusão de viagem + desfazer perde filhos criados por outro membro                                                     | `travel-itinerary.ts:278`; `travel-checklists.ts:342,358,738`; `entities.ts:1044-1105,1608-1621`                                                                                                            | corrigido (`entities.test.ts`, `travel-checklists.test.ts`); `travel-itinerary.ts:278` corrigido nesta rodada (`travel-trips.test.ts`)                                                                                                                            |
+| REV-8-05 | Alta       | Desfazer exclusão de reserva por editor perde os anexos                                                                 | `travel-reservations.ts:195-222,1069`                                                                                                                                                                       | aberto                                                                                                                                                                                                                                                            |
+| REV-8-06 | Alta       | Desfazer edição de modelo de checklist perde os itens                                                                   | `travel-checklists.ts:470-530`; `entities.ts` (`travel_checklist_template`)                                                                                                                                 | corrigido (`travel-checklists.test.ts`, `entities.test.ts`)                                                                                                                                                                                                       |
+| REV-8-07 | Alta       | Desfazer genérico por ator: tags não voltam, cúpula falha, orçamento e itens idem                                       | `travel-trips.ts:2151-2166,2402-2447`; `core.ts:107-108`; `registry.ts:208-221,258-281`; `travel-money.ts:859-912`                                                                                          | corrigido em `registry.ts`, `core.ts` e `entities.ts` (`entities.test.ts`); `travel-trips.ts` corrigido (`travel-trips.test.ts`: tags, área, meta/conta, cúpula e itens no `travel_trip_edit`); `travel-money.setBudget` usa o retrato `travel_budget_plan` (FX1) |
+| REV-8-08 | Alta       | Lançamento sumido: editar/apagar responde 404 e trava o gasto                                                           | `travel-money.ts:1067-1069,1162-1190,1201-1203`; `finance-transactions.ts:1049-1059`                                                                                                                        | aberto                                                                                                                                                                                                                                                            |
+| REV-8-09 | Alta       | Gasto de reserva paga nasce com dia futuro; lançamento em mês futuro                                                    | `travel-reservations.ts:986-1014`; `travel-reservations.test.ts:449-462`                                                                                                                                    | aberto                                                                                                                                                                                                                                                            |
+| REV-8-10 | Média      | `online` e cache de cotação valem para o primeiro usuário/dono, não o requisitante/pagador                              | `services/index.ts:270-279`; `travel-geocoding.ts:48-50`; `map-proxy.ts:115-118`; `travel-money.ts:725,850-852`                                                                                             | corrigido em `services/index.ts`, `travel-geocoding.ts` e `map-proxy.ts` (`map-proxy.test.ts`, `travel-geocoding.test.ts`, `travel-wiring.test.ts`); a taxa do gasto por pagador fica com a FX4                                                                   |
+| REV-8-11 | Média      | "Hoje" do status diverge entre detalhe/lista (fuso do usuário) e agenda (fuso da viagem)                                | `travel-trips.ts:760-762,1120,1778`; `agenda/providers/travel.ts:204-209`                                                                                                                                   | corrigido (`agenda/providers/travel.test.ts`)                                                                                                                                                                                                                     |
+| REV-8-12 | Média      | Orçamento duplicado nos dois serviços, meta calculada à mão e sem agregação no banco                                    | `travel-money.ts:729-792`; `travel-trips.ts:1007-1096`; contrato 4.5/4.10/6.9                                                                                                                               | corrigido (`travel-trips.test.ts`, `travel-money.test.ts`): o detalhe usa `travel-money.budget`, a fonte única do orçamento                                                                                                                                       |
+| REV-8-13 | Média      | Lista faz N+1 (`pageOf`/`visibleRole`), pagina em memória e o cursor quebra se o item some                              | `travel-trips.ts:775-826,1773-1919`                                                                                                                                                                         | corrigido (`travel-trips.test.ts`)                                                                                                                                                                                                                                |
+| REV-8-14 | Média      | Lista mostra só a primeira página (50) e não tem "carregar mais"                                                        | `travel-page.tsx:125-127,194-257`; `api/travel.ts:121,197`                                                                                                                                                  | aberto                                                                                                                                                                                                                                                            |
+| REV-8-15 | Média      | Cartão da lista sem destino, próxima reserva e anel; `TravelTrip` não expõe os campos                                   | `travel-list.tsx:9-53`; `contracts/travel.ts:262-284`                                                                                                                                                       | corrigido no contrato e no domínio (`travel-trips.test.ts`, `contracts/src/travel.test.ts`); o cartão fica com a FX4                                                                                                                                              |
+| REV-8-16 | Média      | Não há rota nem tela para criar/desvincular a nota do diário                                                            | `contracts/travel.ts:176-203`; `trip-overview.tsx:180-196`                                                                                                                                                  | corrigido no contrato, no domínio e no `PATCH /travel/trips/:id` (`pageId`) (`travel-trips.test.ts`, `apps/server/src/routes/travel.test.ts`); a tela fica com a FX4                                                                                              |
+| REV-8-17 | Média      | `remindEnabled` não sai no `TravelTrip` e não há interruptor na viagem                                                  | `contracts/travel.ts:262-284`; `travel-form.tsx`; `trip-overview.tsx`                                                                                                                                       | corrigido no contrato e na saída (`contracts/src/travel.test.ts`, `travel-trips.test.ts`); o interruptor fica com a FX4                                                                                                                                           |
+| REV-8-18 | Média      | Diário acrescenta os dias no fim do documento, fora da seção "Diário"                                                   | `travel-trips.ts:405-442`                                                                                                                                                                                   | corrigido (`travel-trips.test.ts`)                                                                                                                                                                                                                                |
+| REV-8-19 | Média      | Orçamento e ordem (viagens/fotos) fazem N escritas e N desfazer, não uma                                                | `routes/travel-money.ts:155-169`; `travel-trips.ts:2326-2350`; `travel-photos.ts:316-345`                                                                                                                   | parcial: ordem de viagens e de fotos numa escrita e um desfazer (`travel-trips.test.ts`, `travel-photos.test.ts`); o orçamento usa `setPlan` (FX1, `travel-money.test.ts`)                                                                                        |
+| REV-8-20 | Média      | Apagar a viagem não limpa o sino; remover membro não limpa avisos de viagem                                             | `travel-trips.ts:2226-2324`; `cupolas.ts:612-621`                                                                                                                                                           | corrigido (`travel-trips.test.ts`, `reminder-horizon-travel.test.ts`)                                                                                                                                                                                             |
+| REV-8-21 | Média      | Desfazer exclusão de viagem em cúpula não restaura a cúpula da nota                                                     | `travel-trips.ts:2310-2315`; `entities.ts:1034-1121`                                                                                                                                                        | corrigido em `entities.ts` (`entities.test.ts`), que já guarda `cupolaId`/`parentId` da nota no retrato                                                                                                                                                           |
+| REV-8-22 | Média      | Reserva derivada fora das datas efetivas desaparece do roteiro                                                          | `travel/itinerary.ts:186-224`; `travel-itinerary.ts:247`                                                                                                                                                    | corrigido (`travel/itinerary.test.ts`)                                                                                                                                                                                                                            |
+| REV-8-23 | Média      | `remindMinutes: 0` ("sem aviso") produz aviso                                                                           | `reminder-horizon.ts:1193-1203`                                                                                                                                                                             | corrigido (`reminder-horizon-travel.test.ts`)                                                                                                                                                                                                                     |
+| REV-8-24 | Média      | Categorias "Viagem" resolvidas por nome, não `name_key`; renomear duplica e quebra o `moveTo`                           | `finance-categories.ts:150-260,765-788`; `schema/finance.ts:101-116`                                                                                                                                        | aberto                                                                                                                                                                                                                                                            |
+| REV-8-25 | Média      | Paleta de reserva varre todas as viagens/reservas; `SearchHit` sem `tripId`                                             | `command-menu.tsx:91-111`; `entities.ts:580-593`; `services/search.ts:160-173`                                                                                                                              | corrigido no contrato e no domínio (`search.test.ts`); a paleta (`command-menu.tsx`) fica com a F6                                                                                                                                                                |
+| REV-8-26 | Média      | Gasto de viagem não dispara alerta de orçamento do Finanças                                                             | `travel-money.ts:304`; `services/index.ts:402-418`; `finance-transactions.ts:1104-1109`                                                                                                                     | aberto                                                                                                                                                                                                                                                            |
+| REV-8-27 | Média      | Extrato sem filtro por viagem; `FinanceTransactionFilters` sem `travel`/`travelTripId`                                  | `api/finance.ts:157-184`; `transactions-page.tsx:134-171`                                                                                                                                                   | aberto                                                                                                                                                                                                                                                            |
+| REV-8-28 | Média      | Decisões sem tela: cancelar viagem, ligar meta, recriar lançamento, atualizar gasto da reserva, membros                 | 7.2 × telas reais; `travel-form.tsx`; `trip-budget.tsx`; `trip-header.tsx`; `trip-overview.tsx`                                                                                                             | aberto                                                                                                                                                                                                                                                            |
+| REV-8-29 | Média      | Papel não esconde ações (editar/excluir/orçamento/gasto); editor vê apagar foto que o servidor recusa                   | `trip-header.tsx:205-239`; `trip-budget.tsx:65-74`; `expense-list.tsx`; `travel-photos.ts:280`                                                                                                              | aberto                                                                                                                                                                                                                                                            |
+| REV-8-30 | Média      | Anexo PDF abre em nova aba, não na moldura do app                                                                       | `reservation-attachment.tsx:131-139`                                                                                                                                                                        | aberto                                                                                                                                                                                                                                                            |
+| REV-8-31 | Média      | `LIMITS.travelItineraryItems` (20 000 no cofre) não é aplicado                                                          | `travel-itinerary.ts:211-220`                                                                                                                                                                               | corrigido (`travel-itinerary.test.ts`)                                                                                                                                                                                                                            |
+| REV-8-32 | Média      | Importação valida as linhas de viagem, mas não valida dono das FKs de viagem                                            | `vault.ts:239-285,748-1010`                                                                                                                                                                                 | corrigido (`backup.test.ts`)                                                                                                                                                                                                                                      |
+| REV-8-33 | Média      | `travel-trips.toReservation` ignora o gasto: `nextReservation` fica velho e "não pago"                                  | `travel-trips.ts:955-994` × `travel-reservations.ts:652-703`                                                                                                                                                | corrigido (`travel-trips.test.ts`): o detalhe usa o mapeador do serviço de reservas                                                                                                                                                                               |
+| REV-8-34 | Média      | `assertUndoDestination` sem `travel_cover`/`travel_reservation_file`; `travel_trip_edit` responde 403 em vez de 409     | `entities.ts:2467-2876`; `travel-trips.ts:602-716`                                                                                                                                                          | corrigido (`entities.test.ts`) no switch; `restoreTripEdit` responde 409 e é coberto por `travel-trips.test.ts`                                                                                                                                                   |
+| REV-8-35 | Média      | Taxa informada pelo cliente pode ser gravada como `api` e depois sobrescrita                                            | `travel-money.ts:568-577`; `contracts/travel-money.ts:177-201`                                                                                                                                              | aberto                                                                                                                                                                                                                                                            |
+| REV-8-36 | Baixa      | Cartão da Início usa o último trecho como destino ("POR" no vez de "LIS")                                               | `travel-trips.ts:1694,1709`; protótipo `embarque/index.html:210`                                                                                                                                            | corrigido (`travel-trips.test.ts`)                                                                                                                                                                                                                                |
+| REV-8-37 | Baixa      | Estouro de `MONEY_MAX_CENTS` vira 500 do `CHECK`; `manualRate` aceita BRL ≠ 1                                           | `travel/money.ts:11-26`; `travel-money.ts:1192-1247`                                                                                                                                                        | aberto                                                                                                                                                                                                                                                            |
+| REV-8-38 | Baixa      | Mesma regra escrita duas vezes: formatação, categorias de reserva, semente, `defaultReminder`, progresso                | `travel-format.ts:147-163,201-211`; `travel-money.ts:73-83`; `travel/budget.ts:87-96`; `travel-trips.ts:117-126`; `travel-checklists.ts:51-60`; `db/travel-seed.ts:6-15`; `drizzle/0015_travel.sql:362-388` | corrigido em parte (`travel-checklists.test.ts`): a semente usa a fonte única de `packages/db/src/travel-seed.ts`; `DEFAULT_TEMPLATES` de `travel-trips.ts`, categorias de reserva e `defaultReminder` ficam com a FX2/FX4                                        |
+| REV-8-39 | Baixa      | Código morto/sem uso: `setChecked`, `travelPhotos.setCover`, tipos de atividade e hooks                                 | `travel-checklists.ts:813-835`; `travel-photos.ts:347-370`; `activity.ts:91-111`; `travel-hooks.ts:305-335`                                                                                                 | corrigido em parte (`travel-checklists.test.ts`): `setChecked` saiu; os tipos de atividade da 3.4 ficam (removê-los quebra `Record<ActivityEntityType, MessageKey>` em `apps/web/src/pages/activity.tsx`, fora desta pista)                                       |
+| REV-8-40 | Baixa      | Fake-api não restaura `travel_trip_delete`, `travel_expense_delete` nem `travel_photo`; `no-fixed-colors` no hex antigo | `test/fake-api.ts`; F1/F4/F5                                                                                                                                                                                | aberto                                                                                                                                                                                                                                                            |
+| REV-8-41 | Baixa      | Divergências de contrato a atualizar: DELETE devolve `{ok}`, CSP sem `blob:` no worker, `travel_expense_undo`, `$apply` | contrato 5.1/6.4/3.4/5.5 × código                                                                                                                                                                           | aberto                                                                                                                                                                                                                                                            |
+| REV-8-42 | Baixa      | `?status=sonho`, filtro "pessoal", ano em UTC e contagem só da página                                                   | `travel-filters.ts:31-33,58-116`; `travel-page.tsx:54-58,126,249-251`                                                                                                                                       | aberto                                                                                                                                                                                                                                                            |
+| REV-8-43 | Baixa      | Área/tags não aparecem na visão; viagem sonho do globo/Início nasce sem o formulário de área/tags                       | `trip-overview.tsx`; `travel-form.tsx`; `today-trip.tsx:388-405`; `globe-place-card.tsx:111-117`                                                                                                            | aberto                                                                                                                                                                                                                                                            |
+| REV-8-44 | Baixa      | Apagar viagem deixa anexos de reserva e referências de lugar apontando para a viagem apagada                            | `travel-trips.ts:2240-2320`                                                                                                                                                                                 | corrigido na exclusão (`travel-trips.test.ts`); o desfazer precisa levar anexos e vínculos de lugar no retrato de `entities.ts` (FX3)                                                                                                                             |
+| REV-8-45 | Baixa      | `travel-form` não edita o fuso da viagem                                                                                | `travel-form.tsx`                                                                                                                                                                                           | aberto                                                                                                                                                                                                                                                            |
 
 ## 4. Detalhe dos achados altos
 
@@ -109,13 +109,18 @@ Também foram confirmados por sonda: o cabeçalho do diário fora da seção (P1
 
 ```ts
 const created = await money.createExpense(ctx, tripId, {
-  category: 'food', description: 'Jantar', day: today,
-  amountMinor: 4500, currency: 'EUR', rateScaled: 612_000_000, rateSource: 'manual',
+  category: 'food',
+  description: 'Jantar',
+  day: today,
+  amountMinor: 4500,
+  currency: 'EUR',
+  rateScaled: 612_000_000,
+  rateSource: 'manual',
 });
 const changed = await money.updateExpense(ctx, tripId, created.id, created.revision, {
   currency: 'BRL',
 });
-expect(changed.brlCents).toBe(4500);        // falha: 27540
+expect(changed.brlCents).toBe(4500); // falha: 27540
 expect(changed.rateScaled).toBe(RATE_SCALE); // falha: 612000000
 ```
 
@@ -130,10 +135,21 @@ expect(changed.rateScaled).toBe(RATE_SCALE); // falha: 612000000
 **Sonda (P2).**
 
 ```ts
-const result = predictedFromReservations([
-  { type: 'stay', status: 'pending', paid: false, amountMinor: 80000,
-    currency: 'BRL', startAt: Date.UTC(2026, 2, 3, 12), timeZone: 'America/Sao_Paulo' },
-], [], '2026-11-22');
+const result = predictedFromReservations(
+  [
+    {
+      type: 'stay',
+      status: 'pending',
+      paid: false,
+      amountMinor: 80000,
+      currency: 'BRL',
+      startAt: Date.UTC(2026, 2, 3, 12),
+      timeZone: 'America/Sao_Paulo',
+    },
+  ],
+  [],
+  '2026-11-22',
+);
 expect(result.find((line) => line.category === 'stay')?.cents).toBe(80000); // falha: 0
 ```
 
@@ -150,8 +166,11 @@ expect(result.find((line) => line.category === 'stay')?.cents).toBe(80000); // f
 ```ts
 const trip = trips.create(owner, { name: 'Casa', cupolaId, defaultAccountId: ownerAccount.id });
 const expense = await money.createExpense(editor, trip.id, {
-  category: 'food', description: 'Jantar', day: today,
-  amountMinor: 5000, currency: 'BRL',
+  category: 'food',
+  description: 'Jantar',
+  day: today,
+  amountMinor: 5000,
+  currency: 'BRL',
 });
 // falha: NotFoundError Conta não encontrada.
 ```
@@ -170,8 +189,9 @@ const expense = await money.createExpense(editor, trip.id, {
 const item = itinerary.create(editor, trip.id, { day: '2027-03-04', title: 'Jantar' });
 trips.remove(owner, trip.id);
 activity.undo(owner, activityOf('travel_trip_delete', trip.id));
-expect(itinerary.days(owner, trip.id).days.find((d) => d.day === '2027-03-04')?.items)
-  .toHaveLength(1); // falha: 0
+expect(itinerary.days(owner, trip.id).days.find((d) => d.day === '2027-03-04')?.items).toHaveLength(
+  1,
+); // falha: 0
 
 checklists.create(editor, trip.id, { name: 'Do editor' });
 trips.remove(owner, trip.id);
@@ -207,11 +227,18 @@ expect(reservations.get(owner, trip.id, reservation.id).files).toHaveLength(1); 
 **Sonda (P7).**
 
 ```ts
-const tpl = checklists.createTemplate(ctx, { name: 'Modelo', items: [{ title: 'A' }, { title: 'B' }] });
+const tpl = checklists.createTemplate(ctx, {
+  name: 'Modelo',
+  items: [{ title: 'A' }, { title: 'B' }],
+});
 checklists.updateTemplate(ctx, tpl.id, tpl.revision, { items: [{ title: 'C' }] });
 activity.undo(ctx, activityOf('travel_checklist_template', tpl.id));
-expect(checklists.templates(ctx).items.find((t) => t.id === tpl.id)?.items.map((i) => i.title))
-  .toEqual(['A', 'B']); // falha: ['C']
+expect(
+  checklists
+    .templates(ctx)
+    .items.find((t) => t.id === tpl.id)
+    ?.items.map((i) => i.title),
+).toEqual(['A', 'B']); // falha: ['C']
 ```
 
 **Correção.** Handler próprio (como `travel_checklist_apply`) que guarde o modelo **e** os itens (posições e revisions) e, no restore, soft-delete os itens atuais e reescreva os do retrato por id; `assertUndoDestination` confere o dono do modelo. Teste de domínio: editar/desfazer e editar itens/desfazer.
@@ -246,11 +273,16 @@ activity.undo(editor, activityOf('travel_trip', cupolaTrip.id)); // falha: 409; 
 **Sonda (P10).**
 
 ```ts
-handle.db.update(financeTransactions).set({ deletedAt: now })
-  .where(eq(financeTransactions.id, expense.transactionId!)).run();
-await expect(money.updateExpense(ctx, trip.id, expense.id, expense.revision, {
-  description: 'Jantar 2',
-})).rejects.toMatchObject({ code: 'conflict' }); // falha: 404
+handle.db
+  .update(financeTransactions)
+  .set({ deletedAt: now })
+  .where(eq(financeTransactions.id, expense.transactionId!))
+  .run();
+await expect(
+  money.updateExpense(ctx, trip.id, expense.id, expense.revision, {
+    description: 'Jantar 2',
+  }),
+).rejects.toMatchObject({ code: 'conflict' }); // falha: 404
 ```
 
 **Correção.** Uma checagem `transactionLive(row.transactionId, row.paidByUserId)` (a função já existe) antes de `updateExpense`/`manualRate` → `ConflictError(TRANSACTION_MISSING_MESSAGE)`; `removeExpense` deve apagar o gasto e **pular** a exclusão do lançamento quando ele já não existe. Teste de rota: apagar o lançamento por fora, `PATCH` → 409 com `code conflict`; `DELETE` → 200 e gasto some; `POST .../transaction` → recria.
@@ -266,8 +298,8 @@ await expect(money.updateExpense(ctx, trip.id, expense.id, expense.revision, {
 ```ts
 const paid = await reservations.setPaid(ctx, tripId, reservationId, true, 1);
 const expense = money.listExpenses(ctx, tripId, { limit: 10 }).items[0];
-expect(expense?.day).toBe(today());                    // falha: '2027-03-03'
-expect(expense?.rateDay).toBe('2026-11-22');           // ok (cotação do dia)
+expect(expense?.day).toBe(today()); // falha: '2027-03-03'
+expect(expense?.rateDay).toBe('2026-11-22'); // ok (cotação do dia)
 ```
 
 **Correção.** Separar as duas datas: `day = todayOf(ctx)` (dia local do pagamento, no fuso do usuário) e `rateDay` = dia do início da reserva (ou a cotação disponível mais próxima, como já faz `rateDayFor`). O lançamento passa a cair no mês do pagamento. Se o produto quiser manter o dia da reserva, o contrato 2.6/3.1 e a validação de dia futuro precisam mudar juntos — hoje eles se contradizem.
@@ -279,9 +311,10 @@ expect(expense?.rateDay).toBe('2026-11-22');           // ok (cotação do dia)
 `services/index.ts:270-279` (`createOnlineChecker`) pega o **primeiro usuário vivo do banco** e devolve o `online` dele; `travel-geocoding.ts:48-50` e `map-proxy.ts:115-118` chamam esse checker sem `ctx` (`_ctx` ignorado). `travel-money.ts:725,850-852` resolve a cotação e grava no cache com `trip.userId`, e `setPaid` usa `resolveMoney` do mesmo jeito. Consequências: o interruptor de um membro desliga a busca/mapa de todos; e o gasto de B usa o cache/interruptor de A (dono da viagem). A 2.13 diz "chave própria do usuário"; a 2.5 diz cache por usuário. Com um usuário só, o defeito fica invisível; a 2.14 prepara a cúpula. Correção: `online: (ctx) => onlineEnabled(db, ctx.userId)` nas dependências de mapa/geocoding, e `moneyFor(ctx, ctx.userId, ...)` para a taxa do gasto (o `user_id` da linha continua o dono dos dados). Teste: dois usuários com `online` opostos; o mapa/geocode de cada um responde conforme o seu; gasto de B grava em `travel_rates(B)`.
 
 ```ts
-setOnline(owner, false); setOnline(editor, true);
+setOnline(owner, false);
+setOnline(editor, true);
 await expect(geocode.search(editor, 'Sintra')).resolves.toBeDefined(); // falha: 409
-await expect(mapProxy.tile(editor, 1, 0, 0)).resolves.toBeDefined();   // falha: 409
+await expect(mapProxy.tile(editor, 1, 0, 0)).resolves.toBeDefined(); // falha: 409
 ```
 
 ### REV-8-11 — "Hoje" do status diverge entre detalhe/lista e agenda
@@ -299,8 +332,9 @@ Há dois `budgetOf`: `travel-money.ts:729-792` (bom: `ensureTravelCategories`, n
 ```ts
 const first = await list(ctx, { limit: 2, sort: 'date' });
 await trips.remove(ctx, second.id);
-await expect(list(ctx, { limit: 2, sort: 'date', cursor: first.nextCursor! }))
-  .resolves.toBeDefined(); // falha: ValidationError "Cursor de paginação inválido."
+await expect(
+  list(ctx, { limit: 2, sort: 'date', cursor: first.nextCursor! }),
+).resolves.toBeDefined(); // falha: ValidationError "Cursor de paginação inválido."
 ```
 
 ### REV-8-14 — Lista mostra só a primeira página (50) e não tem "carregar mais"
@@ -401,62 +435,62 @@ O switch de `entities.ts:2467-2876` cobre `travel_reservation_delete`/`paid` (S 
 
 ## 6. Auditoria da 7.2 (decisão → telas)
 
-| Decisão | O que o contrato pede | Estado no código |
-| ------- | --------------------- | ---------------- |
-| 1. Viagem | lista, nova, visão (capa, área, tags, nota, paradas), fotos (capa) | **parcial**: capa/nome/paradas/nota na visão; **área e tags só no diálogo de edição**; nota não cria/desvincula (REV-8-16/43) |
-| 2. Status | lista, detalhe, Início, calendário; sonho em `?status=sonho` | **parcial**: selos e calendário ok; **sem cancelar/descancelar** (REV-8-28); `?status=sonho` não é aceito, só `dream` (REV-8-42) |
-| 3. Roteiro | aba roteiro, dias, Sem dia, arrastar, Mover para, desfazer | atende (F3) |
-| 4. Reservas | lista, diálogo por tipo, anexos, pago, detalhe, derivado | atende no essencial; **pago sem escolher conta** (REV-8-03) e atualizar gasto sem tela (REV-8-28) |
-| 5. Agenda | calendário com fonte Viagens, faixa, reservas, itens | atende; status "hoje" divergente (REV-8-11) |
-| 6. Câmbio | campos de valor/moeda/cotação no gasto/reserva, aviso de outro dia | atende no essencial; BRL/previsto (REV-8-02), troca de moeda (REV-8-01) |
-| 7. Orçamento | aba orçamento, planejado × previsto × realizado, total, falta, quem pagou | atende visualmente; fonte duplicada (REV-8-12) |
-| 8. Finanças | selo, valor original, filtro Viagens, leitura, categorias, meta, orçamento | **parcial**: selo/leitura ok; **filtro por viagem ausente** (REV-8-27), **meta sem tela** (REV-8-28), alerta de orçamento (REV-8-26) |
-| 9. Globo | quero conhecer, por onde andei, mapa da viagem, cartão, pino | atende (F5) |
-| 10. Recursos online | Ajustes, globo contorno, Abrir no mapa | atende na tela; interruptor global no servidor (REV-8-10) |
-| 11. Checklists | aba, modelos, aplicar modelo, virar tarefa | atende; desfazer de modelo (REV-8-06), reordenar/renomear sem desfazer (baixa) |
-| 12. Documentos | nenhuma | atende |
-| 13. Diário, fotos, lugares | visão (diário), fotos, lugares | **parcial**: diário só abre (REV-8-16); fotos/lugares ok |
-| 14. Quero conhecer/Por onde andei | listas, globo, contagem, linha do tempo | atende |
-| 15. Pessoas | companheiros na visão, bloco no detalhe da pessoa | atende |
-| 16. Cúpula | seletor em nova/filtro, membros em leitura, quem pagou | **parcial**: seletor/quem pagou ok; **membros não aparecem** (REV-8-28); papéis não escondem ações (REV-8-29); conta/pagamento (REV-8-03) |
-| 17. Início/Ctrl+K/sino/modelo/projetos | cartão, paleta, sino, modelo | **parcial**: cartão/paleta/sino ok; **sem interruptor do sino** (REV-8-17); paleta de reserva N+1 (REV-8-25); cartão da Início usa o último trecho (REV-8-36) |
-| 18. Processo | esta tabela e a seção 9 | atende |
-| 19. Testes sem rede | fakes cobrem cotação/busca/globo | atende |
+| Decisão                                | O que o contrato pede                                                      | Estado no código                                                                                                                                              |
+| -------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. Viagem                              | lista, nova, visão (capa, área, tags, nota, paradas), fotos (capa)         | **parcial**: capa/nome/paradas/nota na visão; **área e tags só no diálogo de edição**; nota não cria/desvincula (REV-8-16/43)                                 |
+| 2. Status                              | lista, detalhe, Início, calendário; sonho em `?status=sonho`               | **parcial**: selos e calendário ok; **sem cancelar/descancelar** (REV-8-28); `?status=sonho` não é aceito, só `dream` (REV-8-42)                              |
+| 3. Roteiro                             | aba roteiro, dias, Sem dia, arrastar, Mover para, desfazer                 | atende (F3)                                                                                                                                                   |
+| 4. Reservas                            | lista, diálogo por tipo, anexos, pago, detalhe, derivado                   | atende no essencial; **pago sem escolher conta** (REV-8-03) e atualizar gasto sem tela (REV-8-28)                                                             |
+| 5. Agenda                              | calendário com fonte Viagens, faixa, reservas, itens                       | atende; status "hoje" divergente (REV-8-11)                                                                                                                   |
+| 6. Câmbio                              | campos de valor/moeda/cotação no gasto/reserva, aviso de outro dia         | atende no essencial; BRL/previsto (REV-8-02), troca de moeda (REV-8-01)                                                                                       |
+| 7. Orçamento                           | aba orçamento, planejado × previsto × realizado, total, falta, quem pagou  | atende visualmente; fonte duplicada (REV-8-12)                                                                                                                |
+| 8. Finanças                            | selo, valor original, filtro Viagens, leitura, categorias, meta, orçamento | **parcial**: selo/leitura ok; **filtro por viagem ausente** (REV-8-27), **meta sem tela** (REV-8-28), alerta de orçamento (REV-8-26)                          |
+| 9. Globo                               | quero conhecer, por onde andei, mapa da viagem, cartão, pino               | atende (F5)                                                                                                                                                   |
+| 10. Recursos online                    | Ajustes, globo contorno, Abrir no mapa                                     | atende na tela; interruptor global no servidor (REV-8-10)                                                                                                     |
+| 11. Checklists                         | aba, modelos, aplicar modelo, virar tarefa                                 | atende; desfazer de modelo (REV-8-06), reordenar/renomear sem desfazer (baixa)                                                                                |
+| 12. Documentos                         | nenhuma                                                                    | atende                                                                                                                                                        |
+| 13. Diário, fotos, lugares             | visão (diário), fotos, lugares                                             | **parcial**: diário só abre (REV-8-16); fotos/lugares ok                                                                                                      |
+| 14. Quero conhecer/Por onde andei      | listas, globo, contagem, linha do tempo                                    | atende                                                                                                                                                        |
+| 15. Pessoas                            | companheiros na visão, bloco no detalhe da pessoa                          | atende                                                                                                                                                        |
+| 16. Cúpula                             | seletor em nova/filtro, membros em leitura, quem pagou                     | **parcial**: seletor/quem pagou ok; **membros não aparecem** (REV-8-28); papéis não escondem ações (REV-8-29); conta/pagamento (REV-8-03)                     |
+| 17. Início/Ctrl+K/sino/modelo/projetos | cartão, paleta, sino, modelo                                               | **parcial**: cartão/paleta/sino ok; **sem interruptor do sino** (REV-8-17); paleta de reserva N+1 (REV-8-25); cartão da Início usa o último trecho (REV-8-36) |
+| 18. Processo                           | esta tabela e a seção 9                                                    | atende                                                                                                                                                        |
+| 19. Testes sem rede                    | fakes cobrem cotação/busca/globo                                           | atende                                                                                                                                                        |
 
 ## 7. Pendências das pistas, classificadas
 
-| Pendência | Classificação |
-| --------- | ------------- |
-| A3: handlers dedicados em `travel_expense`/`travel_expense_delete`, sem `travel_expense_undo` | **não é achado**: os dois restauram gasto+lançamento e o tipo existe na lista da 3.4. O nome `travel_expense_undo` do contrato é que está desalinhado; atualizar o texto (REV-8-41). |
-| A3: `travel_trip` (edição) e `travel_checklist` usam undo genérico | **achado**: REV-8-07 (genérico por ator + tags). `travel_checklist` genérico é código morto (REV-8-39); o serviço usa `travel_checklist_apply`. |
-| A3: lembretes de reserva não entram no retrato | **não é achado**: o horizonte reconcilia (`reminder-horizon.ts:1342-1353`). Mas apagar a viagem/remover membro não limpa na hora: REV-8-20 (média). |
-| F1: formas fixadas (companions, `{taskId}`, `{ok}`, `TravelTripDetail`, sem cursor em places, `TravelChecklist.revision`) | **não é achado**; a única divergência é o `DELETE` que o contrato diz "devolve o impacto" e a rota devolve `{ok}` (REV-8-41, baixa). |
-| B6: cache em `<dataDir>/map-cache`, `{fetch}`, verificador online | **não é achado**; o verificador é global por primeiro usuário (REV-8-10, média). |
-| F2: item da lista sem destino/próxima reserva/anel | **achado**: REV-8-15 (média). |
-| F2: filtro "pessoal" de cúpula ausente | **achado**: REV-8-42 (baixa). |
-| F2: diário só abre nota existente; sem rota/sela de criar/desvincular | **achado**: REV-8-16 (média). |
-| F2: toggle `remindEnabled` ausente | **achado**: REV-8-17 (média). |
-| F2: fake-api não restaura `travel_trip_delete` | **achado**: REV-8-40 (baixa, ferramenta de teste). |
-| F2: placeholders de F3/F4/F5 | **não é achado**: as abas já usam os componentes reais (`trip-page.tsx`). |
-| B2 follow-up: `travel_trip_edit` em tipos/rótulos/pt-BR | **não é achado**: presente (`activity.ts:91-111`, `activity.tsx:126-145`, pt-BR). |
-| B4: fiação/rotas de companions/places/photos/checklists/people.trips | **não é achado**; todas as rotas existem hoje. |
-| B4: `travel_photos` sem coluna de quem enviou; apagar só owner | **achado**: REV-8-29 (média) — o editor não apaga a própria foto. |
-| B4: servir foto de cúpula por `GET /files/:id` | **não é achado** no caminho funcional; a rota resolve por membro (S está auditando a impersonação). |
-| F4: filtro por viagem na tela | **achado**: REV-8-27 (média). |
-| F4: "recriar lançamento" sem tela | **achado**: REV-8-28 (média). |
-| F4: `FinanceTransactionFilters` sem travel/travelTripId | **achado**: REV-8-27 (média). |
-| F4: fake-api não restaura `travel_expense_delete` | **achado**: REV-8-40 (baixa). |
-| B3: tipos de atividade `travel_reservation_paid`/`file` | **não é achado**: estão em `ACTIVITY_ENTITY_TYPES` e com rótulo. |
-| B3: `setPaid`/gasto async; `paid:true` em POST/PATCH → 400; gasto de membro usa conta/árvore do pagador | **parcial**: `paid:true` 400 e árvore do pagador ok; **conta do pagador não** (REV-8-03, alta). `services.test` passa. |
-| F3: `PUT paid` sem escolha de conta | **achado**: REV-8-03 (alta). |
-| F3: "Nova checklist" usa POST com `templateId`, `/apply` sem uso | **não é achado**: a 5.5 permite criar de um modelo; a rota `/apply` extra é baixa (REV-8-39). |
-| F3: anexo PDF em nova aba | **achado**: REV-8-30 (média). |
-| F3: renomear/reordenar checklist e modelo sem desfazer | **achado baixo**: o servidor registra; a tela não oferece desfazer (REV-8-39, item de limpeza de UI). |
-| F5: CSP mínima `worker-src 'self'` sem `blob:` | **não é achado**: a F5 provou o worker por asset; é mais restritivo que o contrato. Atualizar a 6.4 (REV-8-41). |
-| F5: fake-api não restaura `travel_photo` no undo | **achado**: REV-8-40 (baixa). |
-| F5: `no-fixed-colors` falha no hex antigo do fake-api | **achado**: REV-8-40 (baixa, pré-existente da F1). |
-| F6: `SearchHit` da reserva sem `tripId`; paleta faz N requisições | **achado**: REV-8-25 (média). |
-| F6: `/viagens/quero-conhecer?lugar=` depende da F5 | **não é achado**: a wishlist consome `params.get('lugar')` (`wishlist-page.tsx:33`). |
+| Pendência                                                                                                                 | Classificação                                                                                                                                                                        |
+| ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A3: handlers dedicados em `travel_expense`/`travel_expense_delete`, sem `travel_expense_undo`                             | **não é achado**: os dois restauram gasto+lançamento e o tipo existe na lista da 3.4. O nome `travel_expense_undo` do contrato é que está desalinhado; atualizar o texto (REV-8-41). |
+| A3: `travel_trip` (edição) e `travel_checklist` usam undo genérico                                                        | **achado**: REV-8-07 (genérico por ator + tags). `travel_checklist` genérico é código morto (REV-8-39); o serviço usa `travel_checklist_apply`.                                      |
+| A3: lembretes de reserva não entram no retrato                                                                            | **não é achado**: o horizonte reconcilia (`reminder-horizon.ts:1342-1353`). Mas apagar a viagem/remover membro não limpa na hora: REV-8-20 (média).                                  |
+| F1: formas fixadas (companions, `{taskId}`, `{ok}`, `TravelTripDetail`, sem cursor em places, `TravelChecklist.revision`) | **não é achado**; a única divergência é o `DELETE` que o contrato diz "devolve o impacto" e a rota devolve `{ok}` (REV-8-41, baixa).                                                 |
+| B6: cache em `<dataDir>/map-cache`, `{fetch}`, verificador online                                                         | **não é achado**; o verificador é global por primeiro usuário (REV-8-10, média).                                                                                                     |
+| F2: item da lista sem destino/próxima reserva/anel                                                                        | **achado**: REV-8-15 (média).                                                                                                                                                        |
+| F2: filtro "pessoal" de cúpula ausente                                                                                    | **achado**: REV-8-42 (baixa).                                                                                                                                                        |
+| F2: diário só abre nota existente; sem rota/sela de criar/desvincular                                                     | **achado**: REV-8-16 (média).                                                                                                                                                        |
+| F2: toggle `remindEnabled` ausente                                                                                        | **achado**: REV-8-17 (média).                                                                                                                                                        |
+| F2: fake-api não restaura `travel_trip_delete`                                                                            | **achado**: REV-8-40 (baixa, ferramenta de teste).                                                                                                                                   |
+| F2: placeholders de F3/F4/F5                                                                                              | **não é achado**: as abas já usam os componentes reais (`trip-page.tsx`).                                                                                                            |
+| B2 follow-up: `travel_trip_edit` em tipos/rótulos/pt-BR                                                                   | **não é achado**: presente (`activity.ts:91-111`, `activity.tsx:126-145`, pt-BR).                                                                                                    |
+| B4: fiação/rotas de companions/places/photos/checklists/people.trips                                                      | **não é achado**; todas as rotas existem hoje.                                                                                                                                       |
+| B4: `travel_photos` sem coluna de quem enviou; apagar só owner                                                            | **achado**: REV-8-29 (média) — o editor não apaga a própria foto.                                                                                                                    |
+| B4: servir foto de cúpula por `GET /files/:id`                                                                            | **não é achado** no caminho funcional; a rota resolve por membro (S está auditando a impersonação).                                                                                  |
+| F4: filtro por viagem na tela                                                                                             | **achado**: REV-8-27 (média).                                                                                                                                                        |
+| F4: "recriar lançamento" sem tela                                                                                         | **achado**: REV-8-28 (média).                                                                                                                                                        |
+| F4: `FinanceTransactionFilters` sem travel/travelTripId                                                                   | **achado**: REV-8-27 (média).                                                                                                                                                        |
+| F4: fake-api não restaura `travel_expense_delete`                                                                         | **achado**: REV-8-40 (baixa).                                                                                                                                                        |
+| B3: tipos de atividade `travel_reservation_paid`/`file`                                                                   | **não é achado**: estão em `ACTIVITY_ENTITY_TYPES` e com rótulo.                                                                                                                     |
+| B3: `setPaid`/gasto async; `paid:true` em POST/PATCH → 400; gasto de membro usa conta/árvore do pagador                   | **parcial**: `paid:true` 400 e árvore do pagador ok; **conta do pagador não** (REV-8-03, alta). `services.test` passa.                                                               |
+| F3: `PUT paid` sem escolha de conta                                                                                       | **achado**: REV-8-03 (alta).                                                                                                                                                         |
+| F3: "Nova checklist" usa POST com `templateId`, `/apply` sem uso                                                          | **não é achado**: a 5.5 permite criar de um modelo; a rota `/apply` extra é baixa (REV-8-39).                                                                                        |
+| F3: anexo PDF em nova aba                                                                                                 | **achado**: REV-8-30 (média).                                                                                                                                                        |
+| F3: renomear/reordenar checklist e modelo sem desfazer                                                                    | **achado baixo**: o servidor registra; a tela não oferece desfazer (REV-8-39, item de limpeza de UI).                                                                                |
+| F5: CSP mínima `worker-src 'self'` sem `blob:`                                                                            | **não é achado**: a F5 provou o worker por asset; é mais restritivo que o contrato. Atualizar a 6.4 (REV-8-41).                                                                      |
+| F5: fake-api não restaura `travel_photo` no undo                                                                          | **achado**: REV-8-40 (baixa).                                                                                                                                                        |
+| F5: `no-fixed-colors` falha no hex antigo do fake-api                                                                     | **achado**: REV-8-40 (baixa, pré-existente da F1).                                                                                                                                   |
+| F6: `SearchHit` da reserva sem `tripId`; paleta faz N requisições                                                         | **achado**: REV-8-25 (média).                                                                                                                                                        |
+| F6: `/viagens/quero-conhecer?lugar=` depende da F5                                                                        | **não é achado**: a wishlist consome `params.get('lugar')` (`wishlist-page.tsx:33`).                                                                                                 |
 
 ## 8. Regressão de fases anteriores
 
@@ -471,17 +505,17 @@ O switch de `entities.ts:2467-2876` cobre `travel_reservation_delete`/`paid` (S 
 
 ## 9. Comandos e resultado
 
-| Comando | Resultado |
-| ------- | --------- |
-| `npx tsc -p tsconfig.json --noEmit` | ok, sem saída |
-| `npx tsc -p tsconfig.web.json --noEmit` | ok, sem saída |
-| `npx vitest run packages/domain/src/travel packages/domain/src/services/{travel-money,travel-reservations,travel-itinerary}.test.ts` | ok: 11 arquivos, 114 testes |
-| `npx vitest run packages/domain/src/services/{travel-trips,travel-checklists,travel-wiring,finance-transactions,services}.test.ts` | ok: 5 arquivos, 109 testes |
-| `npx vitest run packages/domain/src/services/{finance-categories,finance-accounts,goals,life-areas-travel,people-trips,settings-online,reminder-horizon-travel,agenda,exporter}.test.ts` | ok: 9 arquivos, 116 testes |
-| `npx vitest run apps/server/src/routes/{travel,travel-money,travel-reservations,travel-places,map,travel-integration}.test.ts` | ok: 6 arquivos, 28 testes |
-| `npx vitest run apps/server/src/routes/travel-security.test.ts apps/server/src/security.test.ts` | ok: 2 arquivos, 126 testes |
-| `npx vitest run packages/db/src/{migrate,export}.test.ts packages/domain/src/{backup,vault}.test.ts` | ok: 4 arquivos, 87 testes |
-| sondas P1–P10 e P12–P15 (tsx, banco temporário) | 14 falhas esperadas, cada uma um achado acima |
+| Comando                                                                                                                                                                                  | Resultado                                     |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| `npx tsc -p tsconfig.json --noEmit`                                                                                                                                                      | ok, sem saída                                 |
+| `npx tsc -p tsconfig.web.json --noEmit`                                                                                                                                                  | ok, sem saída                                 |
+| `npx vitest run packages/domain/src/travel packages/domain/src/services/{travel-money,travel-reservations,travel-itinerary}.test.ts`                                                     | ok: 11 arquivos, 114 testes                   |
+| `npx vitest run packages/domain/src/services/{travel-trips,travel-checklists,travel-wiring,finance-transactions,services}.test.ts`                                                       | ok: 5 arquivos, 109 testes                    |
+| `npx vitest run packages/domain/src/services/{finance-categories,finance-accounts,goals,life-areas-travel,people-trips,settings-online,reminder-horizon-travel,agenda,exporter}.test.ts` | ok: 9 arquivos, 116 testes                    |
+| `npx vitest run apps/server/src/routes/{travel,travel-money,travel-reservations,travel-places,map,travel-integration}.test.ts`                                                           | ok: 6 arquivos, 28 testes                     |
+| `npx vitest run apps/server/src/routes/travel-security.test.ts apps/server/src/security.test.ts`                                                                                         | ok: 2 arquivos, 126 testes                    |
+| `npx vitest run packages/db/src/{migrate,export}.test.ts packages/domain/src/{backup,vault}.test.ts`                                                                                     | ok: 4 arquivos, 87 testes                     |
+| sondas P1–P10 e P12–P15 (tsx, banco temporário)                                                                                                                                          | 14 falhas esperadas, cada uma um achado acima |
 
 A suíte inteira, `npm run build` e o e2e não foram rodados (fora do combinado; o disco estava sendo editado por S/F7).
 

@@ -38,6 +38,9 @@ const BEFORE_MESSAGE = 'O item de referência precisa estar no dia de destino.';
 const TOO_MANY_ITEMS_MESSAGE = `Uma viagem tem no máximo ${String(
   LIMITS.travelItineraryItemsPerTrip,
 )} itens de roteiro.`;
+const TOO_MANY_VAULT_ITEMS_MESSAGE = `Você já tem ${String(
+  LIMITS.travelItineraryItems,
+)} itens de roteiro.`;
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export interface TravelItineraryService {
@@ -208,7 +211,7 @@ export function createTravelItineraryService(core: Core): TravelItineraryService
     return (row?.value ?? -1) + 1;
   }
 
-  function assertItemLimit(tripId: string): void {
+  function assertItemLimit(tripId: string, ownerId: string): void {
     const row = db
       .select({ n: sql<number>`count(*)` })
       .from(travelItineraryItems)
@@ -216,6 +219,21 @@ export function createTravelItineraryService(core: Core): TravelItineraryService
       .get();
     if ((row?.n ?? 0) >= LIMITS.travelItineraryItemsPerTrip) {
       throw new ConflictError(TOO_MANY_ITEMS_MESSAGE);
+    }
+    const total = db
+      .select({ n: sql<number>`count(*)` })
+      .from(travelItineraryItems)
+      .innerJoin(travelTrips, eq(travelTrips.id, travelItineraryItems.tripId))
+      .where(
+        and(
+          eq(travelTrips.userId, ownerId),
+          isNull(travelTrips.deletedAt),
+          isNull(travelItineraryItems.deletedAt),
+        ),
+      )
+      .get();
+    if ((total?.n ?? 0) >= LIMITS.travelItineraryItems) {
+      throw new ConflictError(TOO_MANY_VAULT_ITEMS_MESSAGE);
     }
   }
 
@@ -252,7 +270,7 @@ export function createTravelItineraryService(core: Core): TravelItineraryService
     },
 
     create(ctx, tripId, input) {
-      requireTrip(db, ctx, tripId, 'editor');
+      const trip = requireTrip(db, ctx, tripId, 'editor').row;
       assertDay(input.day, tripId);
       const title = assertTitle(input.title);
       const time = assertTime(input.time ?? null);
@@ -270,12 +288,12 @@ export function createTravelItineraryService(core: Core): TravelItineraryService
           summary: 'Item do roteiro criado',
         },
         () => {
-          assertItemLimit(tripId);
+          assertItemLimit(tripId, trip.userId);
           const now = ctx.now();
           db.insert(travelItineraryItems)
             .values({
               id,
-              userId: ctx.userId,
+              userId: trip.userId,
               createdAt: now,
               updatedAt: now,
               tripId,

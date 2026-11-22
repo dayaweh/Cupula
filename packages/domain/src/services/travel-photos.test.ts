@@ -214,6 +214,30 @@ describe('galeria: foto cifrada e capa', () => {
     }).toThrow(NotFoundError);
   });
 
+  it('reordena a galeria com uma atividade e desfaz tudo de uma vez', async () => {
+    const tripId = trip();
+    const first = await fixture.photos.upload(fixture.ctx, tripId, PNG, 'a.png');
+    const second = await fixture.photos.upload(fixture.ctx, tripId, PNG, 'b.png');
+    const third = await fixture.photos.upload(fixture.ctx, tripId, PNG, 'c.png');
+
+    fixture.photos.reorder(fixture.ctx, tripId, [third.id, first.id, second.id]);
+    expect(fixture.photos.list(fixture.ctx, tripId).items.map((item) => item.id)).toEqual([
+      third.id,
+      first.id,
+      second.id,
+    ]);
+    const entries = fixture.activity
+      .list(fixture.ctx, { limit: 20, entityType: 'travel_cover' })
+      .items.filter((item) => item.summary === 'Ordem das fotos alterada');
+    expect(entries).toHaveLength(1);
+    fixture.activity.undo(fixture.ctx, entries[0]?.id ?? '');
+    expect(fixture.photos.list(fixture.ctx, tripId).items.map((item) => item.id)).toEqual([
+      first.id,
+      second.id,
+      third.id,
+    ]);
+  });
+
   it('recusa arquivo grande, raster acima do teto, SVG e HTML', async () => {
     const tripId = trip();
     const tooLarge = Buffer.alloc(LIMITS.travelPhotoUploadMaxBytes + 1, 0x41);

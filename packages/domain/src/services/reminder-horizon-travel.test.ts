@@ -221,6 +221,19 @@ describe('sino de reserva (2.14, 4.10 e I2)', () => {
     ]);
   });
 
+  it('aviso de zero minutos quer dizer sem aviso', () => {
+    const tripId = addTrip({});
+    const silent = addReservation({
+      tripId,
+      startAt: flightAt('2027-02-05', '22:40'),
+      remindMinutes: 0,
+    });
+    addReservation({ tripId, startAt: flightAt('2027-02-06', '10:00') });
+
+    expect(refreshReminderHorizon(core, ctx)).toMatchObject({ created: 1 });
+    expect(pendingOf(ctx, silent)).toEqual([]);
+  });
+
   it('sonho, viagem cancelada, aviso desligado e reserva cancelada ficam fora', () => {
     const dream = addTrip({ status: 'dream', startDay: null, endDay: null });
     addReservation({ tripId: dream, startAt: flightAt('2027-02-05', '10:00') });

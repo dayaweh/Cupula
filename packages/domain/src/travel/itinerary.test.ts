@@ -117,6 +117,23 @@ describe('roteiro: groupByDay', () => {
     expect(groups.undated).toEqual({ day: null, items: [undated, outside] });
   });
 
+  it('reserva fora das datas efetivas fica em Sem dia, sem sumir', () => {
+    const eve = {
+      ...FLIGHT,
+      id: 'res-eve',
+      startAt: Date.UTC(2027, 2, 2, 23, 0),
+      timeZone: 'Europe/Lisbon',
+    };
+    const groups = groupByDay([], [eve], days);
+    expect(groups.days.every((group) => group.items.length === 0)).toBe(true);
+    expect(groups.undated.items).toEqual([
+      expect.objectContaining({ id: 'res-eve:r', derived: true, day: '2027-03-02' }),
+    ]);
+    const dream = groupByDay([], [FLIGHT], []);
+    expect(dream.days).toEqual([]);
+    expect(dream.undated.items.map((item) => item.id)).toEqual(['res-1:r']);
+  });
+
   it('ordena por hora e depois por posição, sem hora no fim', () => {
     const late = makeItem({ id: 'item-late', day: '2027-03-03', position: 2, time: '18:00' });
     const early = makeItem({ id: 'item-early', day: '2027-03-03', position: 0, time: '09:00' });

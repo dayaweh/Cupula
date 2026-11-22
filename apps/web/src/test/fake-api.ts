@@ -1,4 +1,4 @@
-import {
+﻿import {
   DEFAULT_SETTINGS,
   GOOGLE_LIMITS,
   HABIT_HEATMAP_DAYS,
@@ -7167,6 +7167,23 @@ export class FakeApi {
   #travelTripOutput(trip: FakeTravelTripRecord): TravelTrip {
     const range = this.#travelRange(trip);
     const page = trip.pageId === null ? undefined : this.#alive(trip.pageId);
+    const stops = this.#travelStops(trip.id);
+    const firstStop = stops[0];
+    const reservations = this.#travelReservations(trip.id).filter(
+      (item) => item.status !== 'cancelled',
+    );
+    const upcoming = reservations.find((item) => item.startAt >= this.now) ?? reservations[0];
+    const checklists = this.travelChecklists
+      .filter((item) => item.tripId === trip.id && item.deletedAt === null)
+      .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
+    const checklist =
+      checklists.find(
+        (item) =>
+          item.name
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toLowerCase() === 'mala',
+      ) ?? checklists[0];
     return {
       id: trip.id,
       name: trip.name,
@@ -7185,7 +7202,30 @@ export class FakeApi {
       page: page === undefined ? null : { id: page.id, title: page.title },
       defaultAccountId: trip.defaultAccountId,
       budgetTotalCents: trip.budgetTotalCents,
+      remindEnabled: trip.remindEnabled,
       goalId: trip.goalId,
+      destination:
+        firstStop === undefined ? null : { city: firstStop.city, country: firstStop.country },
+      nextReservation:
+        upcoming === undefined
+          ? null
+          : {
+              type: upcoming.type,
+              title: upcoming.title,
+              startAt: upcoming.startAt,
+              timeZone: upcoming.timeZone,
+            },
+      checklist:
+        checklist === undefined
+          ? null
+          : (() => {
+              const output = this.#travelChecklistOutput(checklist);
+              return {
+                name: output.name,
+                checkedCount: output.checkedCount,
+                itemCount: output.itemCount,
+              };
+            })(),
       counts: {
         stops: this.#travelStops(trip.id).length,
         reservations: this.#travelReservations(trip.id).length,
@@ -7228,7 +7268,10 @@ export class FakeApi {
         .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id))
         .map((item) => this.#travelChecklistOutput(item)),
       nextReservation: (() => {
-        const next = this.#travelReservations(trip.id).find((item) => item.status !== 'cancelled');
+        const alive = this.#travelReservations(trip.id).filter(
+          (item) => item.status !== 'cancelled',
+        );
+        const next = alive.find((item) => item.startAt >= this.now) ?? alive[0];
         return next === undefined ? null : this.#travelReservationOutput(next);
       })(),
       companions: this.travelCompanions
@@ -14774,6 +14817,17 @@ export class FakeApi {
       if (data.remindEnabled !== undefined) trip.remindEnabled = data.remindEnabled;
       if (data.goalId !== undefined) trip.goalId = data.goalId;
       if (data.wishPlaceId !== undefined) trip.wishPlaceId = data.wishPlaceId;
+      if (data.pageId !== undefined) {
+        if (data.pageId !== null) {
+          const page = this.#alive(data.pageId);
+          if (page === undefined) return fail(404, 'not_found', 'Nota não encontrada.');
+          const other = this.travelTrips.find(
+            (item) => item.pageId === data.pageId && item.id !== trip.id && item.deletedAt === null,
+          );
+          if (other !== undefined) return fail(409, 'conflict', 'A nota já está ligada.');
+        }
+        trip.pageId = data.pageId;
+      }
       if (data.status !== undefined) trip.status = data.status;
       if (data.stops !== undefined) {
         for (const stop of this.travelStops) {

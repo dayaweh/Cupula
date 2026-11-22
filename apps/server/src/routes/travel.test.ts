@@ -92,6 +92,12 @@ describe('viagens: criar, listar, ler e editar', () => {
     expect(list.status).toBe(200);
     const page = await readJson(list);
     expect(Array.isArray(page.items) && page.items).toHaveLength(1);
+    const [listed] = Array.isArray(page.items) ? page.items.map(record) : [];
+    expect(listed).toMatchObject({
+      remindEnabled: true,
+      destination: { city: 'Lisboa', country: 'Portugal' },
+      checklist: { name: 'Mala' },
+    });
 
     const detail = await call(current().app, `${API}/travel/trips/${id}`, {
       cookie: current().cookie,
@@ -315,6 +321,36 @@ describe('viagens: mapa da viagem e filtros da lista', () => {
     });
     expect(removed.status).toBe(200);
     expect(await readJson(removed)).toEqual({ ok: true });
+  });
+});
+
+describe('viagem: nota do diário pela rota', () => {
+  it('desvincula sem apagar a nota e religa pelo patch da viagem', async () => {
+    harness = await openTravelHarness();
+    const trip = await createTrip({ name: 'Diário' });
+    const id = text(trip.id);
+    const pageId = text(record(trip.page).id);
+
+    const unlinked = await call(current().app, `${API}/travel/trips/${id}`, {
+      cookie: current().cookie,
+      method: 'PATCH',
+      json: { baseRevision: 1, pageId: null },
+    });
+    expect(unlinked.status).toBe(200);
+    expect(record(await readJson(unlinked)).page).toBeNull();
+
+    const note = await call(current().app, `${API}/pages/${pageId}`, {
+      cookie: current().cookie,
+    });
+    expect(note.status).toBe(200);
+
+    const relinked = await call(current().app, `${API}/travel/trips/${id}`, {
+      cookie: current().cookie,
+      method: 'PATCH',
+      json: { baseRevision: 2, pageId },
+    });
+    expect(relinked.status).toBe(200);
+    expect(record(await readJson(relinked)).page).toMatchObject({ id: pageId, title: 'Diário' });
   });
 });
 

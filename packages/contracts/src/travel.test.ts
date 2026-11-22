@@ -206,7 +206,16 @@ describe('viagem — saída (5.7)', () => {
     page: { id: OTHER_ID, title: 'Lisboa e Porto 2027' },
     defaultAccountId: null,
     budgetTotalCents: 500_000,
+    remindEnabled: true,
     goalId: null,
+    destination: { city: 'Lisboa', country: 'Portugal' },
+    nextReservation: {
+      type: 'flight',
+      title: 'Voo TP123',
+      startAt: 1_772_580_000_000,
+      timeZone: 'Europe/Lisbon',
+    },
+    checklist: { name: 'Mala', checkedCount: 3, itemCount: 12 },
     counts: { stops: 2, reservations: 1, expenses: 0, photos: 0 },
     revision: 3,
     createdAt: 1_760_000_000_000,
@@ -219,6 +228,27 @@ describe('viagem — saída (5.7)', () => {
     expect(travelTripSchema.safeParse({ ...trip, days: -1 }).success).toBe(false);
     expect(
       travelTripSchema.safeParse({ ...trip, startDay: null, endDay: null, days: 0 }).success,
+    ).toBe(true);
+  });
+
+  it('traz o sino, o destino, a próxima reserva e o anel da checklist', () => {
+    expect(travelTripSchema.safeParse({ ...trip, remindEnabled: undefined }).success).toBe(false);
+    expect(travelTripSchema.safeParse({ ...trip, destination: { city: 'Lisboa' } }).success).toBe(
+      false,
+    );
+    expect(travelTripSchema.safeParse({ ...trip, nextReservation: { type: 'voo' } }).success).toBe(
+      false,
+    );
+    expect(
+      travelTripSchema.safeParse({ ...trip, checklist: { name: 'Mala', checkedCount: 3 } }).success,
+    ).toBe(false);
+    expect(
+      travelTripSchema.safeParse({
+        ...trip,
+        destination: null,
+        nextReservation: null,
+        checklist: null,
+      }).success,
     ).toBe(true);
   });
 });
@@ -840,7 +870,10 @@ describe('detalhe, Início e linha do tempo (5.7)', () => {
       page: null,
       defaultAccountId: null,
       budgetTotalCents: 0,
+      remindEnabled: true,
       goalId: null,
+      destination: null,
+      checklist: null,
       counts: { stops: 0, reservations: 0, expenses: 0, photos: 0 },
       revision: 1,
       createdAt: 1_760_000_000_000,
